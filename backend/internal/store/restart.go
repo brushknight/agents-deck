@@ -27,6 +27,9 @@ func RestartRefusal(e Entry, force, needSession bool) string {
 	case needSession && e.SessionID == "":
 		return NoSession
 	}
+	if e.A.Status == model.Exited || e.A.Lost {
+		return "ended: agentctl resume brings it back"
+	}
 	if force {
 		return ""
 	}
