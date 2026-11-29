@@ -148,6 +148,9 @@ type Admin struct {
 	// handler as /local/telegram on the unix socket; telegram.Service). nil:
 	// no bridges (a demo).
 	Telegram http.Handler
+	// Restarter restarts agents on their own conversation (restart.go); nil:
+	// not available.
+	Restarter Restarter
 	// CLIDir is where "install the agentctl command" puts its link
 	// (~/.local/bin); Exe is the agentctl it links to.
 	CLIDir, Exe string
@@ -195,6 +198,9 @@ func (a *Admin) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/v1/open-data-folder", a.openData)
 
 	mux.HandleFunc("GET /admin/v1/agents", a.agents)
+	mux.HandleFunc("POST /admin/v1/agents/{id}/restart", a.restartAgent)
+	mux.HandleFunc("GET /admin/v1/agents/{id}/restart", a.restartStatus)
+	mux.HandleFunc("POST /admin/v1/agents/restart-idle", a.restartIdle)
 	mux.HandleFunc("POST /admin/v1/accounts/{name}/color", a.accountColor)
 	mux.HandleFunc("POST /admin/v1/accounts/{name}/default", a.accountDefault)
 	mux.HandleFunc("GET /admin/v1/projects", a.projectsList)

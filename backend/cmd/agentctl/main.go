@@ -153,6 +153,10 @@ const usage = `agentctl: runs and controls agents deck
   agentctl status [--json]       is the service running, does it start at login, where are its files
   agentctl doctor                is this computer ready to run agents: shell, tmux, tools, service,
                                  linger (Linux), network; says how to fix what's missing
+  agentctl restart <agent>... [--force] [--dry-run] | --all-idle [--dry-run]
+                                 restart agents on their own conversation (claude --resume), so their
+                                 connectors and tools load again; idle ones only unless --force. It
+                                 never starts a new conversation
   agentctl machines [invite | join <address> <code> | remove <name> | leave]
                                  the machines of a multi-node workspace: list them, make a one-time
                                  join code, join another machine's workspace, take one out
@@ -222,6 +226,8 @@ func main() {
 		err = move(args)
 	case "resume", "continue":
 		err = bringBack("resume", args)
+	case "restart":
+		err = restartCmd(args)
 	case "sessions", "s":
 		err = sessionsCmd(args)
 	case "sim":
@@ -1315,6 +1321,7 @@ func serve(args []string) error {
 	if srv.Telegram != nil {
 		adm.Telegram = srv.Telegram
 	}
+	wireRestart(adm, ctl, srv) // restart.go
 	adm.UsageEverySession = usageEverySession
 	// Each agent's project, by its folder.
 	st.Project = adm.ProjectOf
