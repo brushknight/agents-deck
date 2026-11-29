@@ -154,8 +154,8 @@ connectors and MCP tools load again, for example after an MCP server added tools
 **A restart keeps the conversation; it never starts a new one.** An agent with no session to resume
 is refused before anything is touched. If the resume fails, the agent stays ended on its conversation
 and `agentctl resume <agent>` can try again. Working agents and ones waiting on a question are skipped
-unless you add `--force`; shells, Codex agents (not yet) and sessions the deck didn't start are always
-skipped. `--dry-run` says what would happen. Each restart is in the audit log.
+unless you add `--force`; shells, Codex agents (not yet), ended agents (`agentctl resume` brings those
+back) and sessions the deck didn't start are always skipped. `--dry-run` says what would happen. Each restart is in the audit log.
 
 ## When the Mac is busy
 
