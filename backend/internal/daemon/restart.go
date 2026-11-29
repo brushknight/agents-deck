@@ -198,7 +198,7 @@ func (d *Daemon) restartNow(id string, force bool) model.RestartResult {
 		return model.RestartResult{ID: id, Result: model.RestartFailed, Reason: "no such agent"}
 	}
 	res := model.RestartResult{ID: id, Title: agentTitle(e)}
-	if r, why := check(e, true); r == model.RestartFailed { // checked again before anything stops
+	if r, why := check(e, force); r != "" { // checked again before anything stops: it may have ended or gone busy
 		res.Result, res.Reason = r, why
 		return res
 	}

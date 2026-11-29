@@ -258,6 +258,21 @@ func TestRestartRulesAndDryRun(t *testing.T) {
 	if r := d.Restart("ext001", true, false); r.Result != model.RestartSkipped || !strings.Contains(r.Reason, "not started by the deck") {
 		t.Fatalf("watched: %+v", r)
 	}
+	// Ended or lost: that's agentctl resume's job, never a restart's.
+	addRestartAgent(t, d, f, "ended1", sessA)
+	d.Store.Update("ended1", func(e *store.Entry) bool { e.SetStatus(model.Exited); return true })
+	addRestartAgent(t, d, f, "lost01", sessA)
+	d.Store.Update("lost01", func(e *store.Entry) bool { e.A.Lost = true; return true })
+	for _, id := range []string{"ended1", "lost01"} {
+		if r := d.Restart(id, true, false); r.Result != model.RestartSkipped || !strings.HasPrefix(r.Reason, "ended") {
+			t.Fatalf("%s: %+v", id, r)
+		}
+	}
+	for _, r := range d.RestartIdle(true) {
+		if (r.ID == "ended1" || r.ID == "lost01") && r.Result != model.RestartSkipped {
+			t.Fatalf("restart-idle took an ended agent: %+v", r)
+		}
+	}
 	time.Sleep(30 * time.Millisecond)
 	if sent, started := f.snapshot(); len(sent)+len(started) != 0 {
 		t.Fatalf("touched agents: %q %q", sent, started)
