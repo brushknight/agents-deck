@@ -57,6 +57,10 @@ type Daemon struct {
 	Cfg      Config
 	Agentctl string // absolute path of this binary, used in hook commands
 
+	restarting restarts // agents with a restart scheduled or running (restart.go)
+	// Audit records each restart's outcome (the audit log); nil: only the log.
+	Audit func(model.RestartResult)
+
 	mu        sync.Mutex
 	scans     sync.WaitGroup // screen reads started by Hook, so tests can wait for them
 	lastFocus time.Time

@@ -75,6 +75,7 @@ _agentctl() {
     'pair:pair a device'
     'devices:paired devices and boards'
     'machines:the machines of a multi-node workspace'
+    'restart:restart agents on their own conversation (tools reload)'
     'doctor:is this computer ready to run agents'
     'link:Deck Link boards (USB or Wi-Fi)'
     'ports:USB ports and what is on them'
@@ -116,7 +117,7 @@ _agentctl() {
         '--all[restore every lost agent without asking]' \
         '-y[do not ask]' \
         '*:agent or session:_agentctl_bring' ;;
-    attach|a|rm)
+    attach|a|rm|restart)
       (( CURRENT == 3 )) && _agentctl_agents ;;
     move|mv)
       (( CURRENT == 3 )) && _agentctl_agents ;;

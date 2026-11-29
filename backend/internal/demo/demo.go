@@ -36,6 +36,10 @@ type Demo struct {
 	// Name is the deck name a dataset file asks for ("" = the usual one).
 	Name string
 
+	rmu         sync.Mutex      // restarting
+	restarting  map[string]bool // agents with a restart under way (restart.go)
+	lastRestart map[string]model.RestartResult
+
 	ago  map[string]time.Duration    // by agent: how long ago it was last active when the fleet loaded
 	hats map[string]model.Hat        // by working folder: the hat a dataset file gives it
 	acts map[string][]model.Activity // by agent: what it does while it works, in order
