@@ -144,6 +144,19 @@ cmux and Orca; sessions started by hand in another terminal stay read-only. Ever
 against the token's scope and audited under its name. [mcp.md](mcp.md) has the tools and the
 security model.
 
+## Restart an agent (its tools reload)
+
+`agentctl restart <agent>` quits the agent's Claude and resumes **the same conversation** in the same
+slot: same deck id, title, folder, account and hat, and the same context, history and memory. Its
+connectors and MCP tools load again, for example after an MCP server added tools. `agentctl restart
+--all-idle` does every idle Claude agent, one at a time.
+
+**A restart keeps the conversation; it never starts a new one.** An agent with no session to resume
+is refused before anything is touched. If the resume fails, the agent stays ended on its conversation
+and `agentctl resume <agent>` can try again. Working agents and ones waiting on a question are skipped
+unless you add `--force`; shells, Codex agents (not yet) and sessions the deck didn't start are always
+skipped. `--dry-run` says what would happen. Each restart is in the audit log.
+
 ## When the Mac is busy
 
 The deck watches how busy the whole computer is (100% means every core busy). When the CPU stays
