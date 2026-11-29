@@ -153,9 +153,16 @@ const usage = `agentctl: runs and controls agents deck
   agentctl status [--json]       is the service running, does it start at login, where are its files
   agentctl doctor                is this computer ready to run agents: shell, tmux, tools, service,
                                  linger (Linux), network; says how to fix what's missing
+  agentctl restart <agent>... [--force] [--dry-run] | --all-idle [--dry-run]
+                                 restart agents on their own conversation (claude --resume), so their
+                                 connectors and tools load again; idle ones only unless --force. It
+                                 never starts a new conversation
   agentctl machines [invite | join <address> <code> | remove <name> | leave]
                                  the machines of a multi-node workspace: list them, make a one-time
                                  join code, join another machine's workspace, take one out
+  agentctl telegram [--bridge <id>] [setup | link <agent> | unlink | drop | pair | user <id> | off]
+                                 Telegram bridges: what you send or forward to a bot goes to its
+                                 linked agent as one prompt; setup stores the bot token and pairs you
   agentctl set term iterm|tmux|window
   agentctl set mouse tmux|native
                                  how focus shows an agent (default iterm); applies immediately
@@ -219,6 +226,8 @@ func main() {
 		err = move(args)
 	case "resume", "continue":
 		err = bringBack("resume", args)
+	case "restart":
+		err = restartCmd(args)
 	case "sessions", "s":
 		err = sessionsCmd(args)
 	case "sim":
@@ -261,6 +270,8 @@ func main() {
 		err = doctor(args)
 	case "machines", "machine":
 		err = machinesCmd(args)
+	case "telegram":
+		err = telegramCmd(args)
 	case "release-key":
 		err = releaseKeyCmd(args)
 	case "update":
@@ -1230,6 +1241,10 @@ func serve(args []string) error {
 		if err != nil {
 			return err
 		}
+		d.Isolated = paths.Separate()
+		if d.Isolated {
+			log.Printf("test deck (%s): not watching other apps (Orca, cmux, herdr, Codex, Claude sessions started elsewhere)", paths.Data())
+		}
 		d.Adopt()
 		go d.Run()
 		go d.WatchCodex()
@@ -1294,7 +1309,19 @@ func serve(args []string) error {
 		wifiStore = pki.FileKeystore{Dir: filepath.Join(paths.Data(), "keys")}
 	}
 	wifiDefault := &link.WifiDefault{Store: wifiStore}
+	// A demo never reads real messages: it runs the Telegram bridges only
+	// against a stand-in Bot API on this computer (AGENTS_DECK_TELEGRAM_API,
+	// for tests), with the bot tokens in wifiStore, the file keystore in the
+	// demo's data folder, never the Keychain. Their prompts go to the demo's
+	// simulated agents through the same Dispatch path as a real deck's.
+	if !*demoMode || telegramInDemo() {
+		srv.Telegram = startTelegram(srv, st, wifiStore, *demoMode) // telegram.go
+	}
 	adm := newAdmin(st, srv, self, *logFile)
+	if srv.Telegram != nil {
+		adm.Telegram = srv.Telegram
+	}
+	wireRestart(adm, ctl, srv) // restart.go
 	adm.UsageEverySession = usageEverySession
 	// Each agent's project, by its folder.
 	st.Project = adm.ProjectOf

@@ -143,6 +143,14 @@ type Admin struct {
 	NetworkOn bool
 	// Open shows a folder in the file manager (proc.Open).
 	Open func(path string) error
+
+	// Telegram serves /admin/v1/telegram, the Telegram bridges (the same
+	// handler as /local/telegram on the unix socket; telegram.Service). nil:
+	// no bridges (a demo).
+	Telegram http.Handler
+	// Restarter restarts agents on their own conversation (restart.go); nil:
+	// not available.
+	Restarter Restarter
 	// CLIDir is where "install the agentctl command" puts its link
 	// (~/.local/bin); Exe is the agentctl it links to.
 	CLIDir, Exe string
@@ -179,6 +187,10 @@ func (a *Admin) Handler() http.Handler {
 	a.jobs.init()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /admin/v1/system", a.system)
+	if a.Telegram != nil {
+		mux.HandleFunc("GET /admin/v1/telegram", a.Telegram.ServeHTTP)
+		mux.HandleFunc("POST /admin/v1/telegram", a.Telegram.ServeHTTP)
+	}
 	mux.HandleFunc("GET /admin/v1/settings", a.getSettings)
 	mux.HandleFunc("PATCH /admin/v1/settings", a.patchSettings)
 	mux.HandleFunc("POST /admin/v1/restart", a.restart)
@@ -186,6 +198,9 @@ func (a *Admin) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/v1/open-data-folder", a.openData)
 
 	mux.HandleFunc("GET /admin/v1/agents", a.agents)
+	mux.HandleFunc("POST /admin/v1/agents/{id}/restart", a.restartAgent)
+	mux.HandleFunc("GET /admin/v1/agents/{id}/restart", a.restartStatus)
+	mux.HandleFunc("POST /admin/v1/agents/restart-idle", a.restartIdle)
 	mux.HandleFunc("POST /admin/v1/accounts/{name}/color", a.accountColor)
 	mux.HandleFunc("POST /admin/v1/accounts/{name}/default", a.accountDefault)
 	mux.HandleFunc("GET /admin/v1/projects", a.projectsList)

@@ -17,7 +17,7 @@ In **Settings, Agents, MCP**, click **New token**, give it a name and pick what 
 |---|---|---|
 | `view` | look only | `list_agents`, `get_agent`, `list_queue`, `list_projects` |
 | `act` | can answer (the default) | also `send_prompt` (every mode), `cancel_queued`, `answer`, `interrupt` |
-| `admin` | can manage | also `start_agent`, `list_sessions`, `add_session`, `create_project`, `update_project`, `remove_project` |
+| `admin` | can manage | also `start_agent`, `list_sessions`, `add_session`, `create_project`, `update_project`, `remove_project`, `restart_agent`, `restart_idle_agents` |
 
 The token (`adk_` and 64 hex digits) is shown once, with the commands below filled in. The deck keeps
 only its SHA-256, so a lost token can't be shown again: revoke it and make another. The list shows
@@ -75,6 +75,8 @@ interrupt to stop it first".
 | `create_project` | admin | `name`, `folders` (full paths or `~/…`, at most 20), `tool`, `account` | adds a project, with the same checks as Settings: the folders exist, and a folder belongs to one project |
 | `update_project` | admin | `project` (name or id), `name`, `add_folders`, `remove_folders`, `tool`, `account` | renames it, adds or removes folders, changes what its agents start with; what is left out stays. The id stays the same |
 | `remove_project` | admin | `project` (name or id) | takes it off the list; its folders and agents stay, with no project |
+| `restart_agent` | admin | `agent_id`, `force` (optional) | restarts the agent **on its own conversation** (`claude --resume`), so its connectors and MCP tools load again: same id, title, folder, account and hat, context and history kept. It never starts a new conversation: no session to resume fails before anything is touched. Idle agents only unless `force`; shells, Codex and sessions the deck didn't start are skipped. It starts a second after the answer, so an agent can restart itself. Result: `{"id", "title", "result", "reason"}`, `result` `restarting`, `skipped` or `failed` |
+| `restart_idle_agents` | admin | `dry_run` (optional) | the same for every idle Claude agent the deck started, one at a time: `{"results": [{"id", "title", "result", "reason"}]}`, with `would restart` in a dry run |
 
 ## What can take a prompt
 
