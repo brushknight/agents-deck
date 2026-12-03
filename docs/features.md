@@ -429,7 +429,7 @@ is where you set that up.
   `.local` name doesn't reach. **New code** makes another one.
 - **Join a workspace** is the other side: type the machine's address and the code. Before anything
   is sent, the deck checks that the machine answering has the fingerprint the code carries, and
-  says so.
+  shows "Fingerprint matches <machine>" as soon as both are typed; **Join** waits for that check.
 - **When a machine is out of reach**: **Ask me** shows one card after 10 minutes away, to start a
   fresh agent here or wait; **Do nothing** leaves its tiles grey until it is back. Nothing restarts
   by itself.

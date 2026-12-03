@@ -4595,18 +4595,49 @@ function mnInvite() {
 
 // ---- Join a workspace: this machine joins one you already use ----
 
+// mnCheckSoon: once both fields are filled and stop changing, ask the
+// service whether that address is the machine that made the code. Join waits
+// for it. A newer edit drops an older answer.
+let mnCheckTimer = null;
+function mnCheckSoon(j) {
+  clearTimeout(mnCheckTimer);
+  const had = j.checked || j.checkErr || j.checking;
+  j.checked = null; j.checkErr = ''; j.checking = '';
+  if (!j.address || !j.code) { if (had) draw(true); return; }
+  const key = `${j.address} ${j.code}`;
+  mnCheckTimer = setTimeout(async () => {
+    j.checking = key;
+    draw(true);
+    try {
+      const r = await api('POST', '/admin/v1/machines/check', { address: j.address, code: j.code });
+      if (j.checking === key) j.checked = r;
+    } catch (ex) {
+      if (j.checking === key) j.checkErr = ex.message;
+    } finally {
+      if (j.checking === key) { j.checking = ''; draw(true); }
+    }
+  }, 600);
+}
+
 function mnJoin() {
-  const j = S.join || (S.join = { address: '', code: '', err: '', done: null });
+  const j = S.join || (S.join = { address: '', code: '', err: '', done: null, checked: null, checkErr: '', checking: '' });
   const line = () => `agentctl machines join ${j.address || '<address>'} ${j.code || '<code>'}`;
   const termLine = h('span', {}, line());
   const err = h('p', { class: 'sub err', role: 'alert' }, j.err);
   const input = (id, label, key, ph) => h('div', { class: 'field' }, h('label', { for: id }, label),
     h('input', { id, type: 'text', autocomplete: 'off', spellcheck: 'false', value: j[key], placeholder: ph, 'data-k': id, readOnly: !!j.done,
-      oninput: (e) => { j[key] = e.currentTarget.value.trim(); termLine.textContent = line(); } }));
+      oninput: (e) => { j[key] = e.currentTarget.value.trim(); termLine.textContent = line(); mnCheckSoon(j); } }));
   const rows = [];
-  if (j.done) {
-    rows.push(row(`Fingerprint matches ${j.done.name}`, `${fpShort(j.done.fingerprint)} · checked against the code, so no one in the middle can pose as it`,
+  // The other machine, checked against the code before Join (the code isn't
+  // used until Join).
+  const ok = j.done || j.checked;
+  if (ok) {
+    rows.push(row(`Fingerprint matches ${ok.name}`, `${fpShort(ok.fingerprint)} · checked against the code, so no one in the middle can pose as it`,
       h('span', { class: 'chip mnst ok' }, 'Checked')));
+  } else if (j.checkErr) {
+    rows.push(row('Not checked', j.checkErr, null));
+  } else if (j.checking) {
+    rows.push(row('Checking the fingerprint', `against ${j.address}`, null));
   }
   rows.push(row('After joining', 'Both decks become one. Each machine sees every agent and can act on it, and each keeps running its own agents.', null));
   const join = async (e) => {
@@ -4627,7 +4658,7 @@ function mnJoin() {
   };
   rows.push(h('div', { class: 'row' }, h('div', { class: 'r mnleft' }, j.done
     ? link('See the machines', '#machines', 'p')
-    : [btn('Join', join, 'p', { 'data-k': 'mn-join' }), link('Cancel', '#machines')])));
+    : [btn('Join', join, 'p', { 'data-k': 'mn-join', disabled: !j.checked }), link('Cancel', '#machines')])));
   return [mnSec('Join a workspace', `${thisLabel()} joins a machine you already use`, null,
     h('div', { class: 'blk fit mnform' },
       h('div', { class: 'fields' }, input('ja', 'Machine', 'address', 'home-1.local:7341'), input('jc', 'Code from Invite a machine', 'code', 'ABCDE-FGHIJ-…')),
