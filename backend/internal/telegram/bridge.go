@@ -34,8 +34,9 @@ type Config struct {
 
 // Result is how the deck took a prompt.
 type Result struct {
-	Queued   bool // false: typed in now
-	Position int  // queued: its place in the agent's queue (1 = next)
+	Queued   bool   // false: typed in now
+	Position int    // queued: its place in the agent's queue (1 = next)
+	ID       string // queued: its id in the queue, for InQueue
 }
 
 // AgentInfo is what the bridge knows about its linked agent.
@@ -52,6 +53,10 @@ var (
 	maxWait         = 60 * time.Second // a batch closes at the latest this long after its first message
 	retryDeliver    = time.Minute      // a delivery that failed (not held) is tried again after this
 	pollTimeout     = 50 * time.Second
+	followEvery     = 4 * time.Second  // a queued batch's place is checked, and typing… sent, this often
+	followQueued    = 12 * time.Hour   // a batch's place in line is followed this long at most
+	followTyping    = 30 * time.Minute // typing… shows this long at most
+	followGrace     = 15 * time.Second // a turn that doesn't start working by then shows no typing…
 )
 
 const (
@@ -66,6 +71,9 @@ type Bridge struct {
 	Inbox   string // <data>/telegram/<id>/inbox
 	Deliver func(agent, text string) (Result, error)
 	Agent   func(id string) (AgentInfo, bool)
+	// InQueue: a queued prompt's place in its agent's queue (1 = next);
+	// false once it left the queue (its turn started). Optional.
+	InQueue func(agent, id string) (int, bool)
 	Save    func(Config) error // persists the config (offset, pairing, link)
 	Limit   int                // the longest prompt the deck takes, in bytes
 	Logf    func(format string, args ...any)
@@ -522,19 +530,16 @@ func (b *Bridge) handle(ctx context.Context, m *Message) error {
 			}); err != nil {
 				return err
 			}
-			agent, _ := b.Config().DMAgent()
 			b.logf("paired with a Telegram account")
-			b.reply(ctx, m.Chat.ID, "Paired. Send or forward messages here: they go to "+agentText(agent)+".")
+			b.reply(ctx, m.Chat.ID, txtPaired(b.nameOf(b.Config().DMAgent())))
 			return nil
 		}
 		b.stranger(m.Chat.ID)
 		return nil
 	}
-	agent, _ := cfg.DMAgent()
 	switch cmd {
 	case "/start", "/help":
-		b.reply(ctx, m.Chat.ID, "Send or forward messages, photos and files: after a few quiet seconds they go to "+
-			agentText(agent)+" as one prompt. /status shows where things stand. To use me in a group, add me there and send /link.")
+		b.reply(ctx, m.Chat.ID, txtHelp(b.nameOf(cfg.DMAgent())))
 		return nil
 	case "/status":
 		b.reply(ctx, m.Chat.ID, b.statusText(m.Chat.ID))
@@ -543,11 +548,19 @@ func (b *Bridge) handle(ctx context.Context, m *Message) error {
 	return b.add(m)
 }
 
-func agentText(agent string) string {
+// nameOf is how an agent shows in the chat: its title, else the title it
+// had when linked, else "your agent"; never its id. "" for no agent.
+func (b *Bridge) nameOf(agent, title string) string {
 	if agent == "" {
-		return "no agent yet (link one: agentctl telegram link <agent id>)"
+		return ""
 	}
-	return agent
+	if info, ok := b.Agent(agent); ok && info.Title != "" {
+		title = info.Title
+	}
+	if title = clip(clean(title), 64); title != "" {
+		return title
+	}
+	return someAgent
 }
 
 // statusText is /status in one chat: its agent, and its own batches.
@@ -559,35 +572,25 @@ func (b *Bridge) statusText(chat int64) string {
 			cs = c
 		}
 	}
-	var s string
-	if cs.Agent == "" {
-		s = "Not linked to an agent: agentctl telegram link <agent id>."
-		if cs.Kind != KindDM {
-			s = fmt.Sprintf("Not linked to an agent: agentctl telegram link <agent id> --chat %d.", chat)
-		}
-	} else if info, ok := b.Agent(cs.Agent); !ok || info.Ended {
-		s = "Linked to " + cs.Agent + ", which has ended: re-link to deliver (agentctl telegram link <agent id>)."
-	} else {
-		s = fmt.Sprintf("Linked to %s (%s): %s", cs.Agent, info.Title, info.Status)
-		if info.Queued > 0 {
-			s += fmt.Sprintf(", %d queued", info.Queued)
-		}
-		s += "."
+	s := txtNotLinkedState
+	if cs.Agent != "" {
+		info, ok := b.Agent(cs.Agent)
+		s = txtStatus(b.nameOf(cs.Agent, cs.AgentTitle), info, ok)
 	}
 	if st.UserName != "" && cs.Kind == KindDM {
-		s += " Paired with " + clean(st.UserName) + "."
+		s += " " + txtPairedWith(clean(st.UserName))
 	}
 	if cs.ReadState == ReadCommands {
 		s += " " + notAdmin
 	}
-	if cs.Held > 0 {
-		s += " " + plural(cs.Held, "batch") + " held."
-	}
-	if cs.Waiting > 0 {
-		s += " " + plural(cs.Waiting, "batch") + " waiting to go."
+	switch {
+	case cs.Held > 0:
+		s += " " + txtHeldCount(cs.HeldMessages)
+	case cs.Waiting > 0:
+		s += " " + txtWaiting
 	}
 	if cs.Pending > 0 {
-		s += " " + plural(cs.Pending, "message") + " arriving."
+		s += " " + txtArriving(cs.Pending)
 	}
 	return s
 }
@@ -603,9 +606,26 @@ func command(m *Message) (string, string) {
 	return strings.ToLower(cmd), strings.TrimSpace(arg)
 }
 
-func (b *Bridge) reply(ctx context.Context, chat int64, text string) {
-	if err := b.API.SendMessage(ctx, chat, text); err != nil {
+func (b *Bridge) reply(ctx context.Context, chat int64, text string) int64 {
+	id, err := b.API.SendMessage(ctx, chat, text)
+	if err != nil {
 		b.logf("answering: %v", err)
+	}
+	return id
+}
+
+// say is the one answer about a batch: the first is sent, later ones edit
+// it, so the chat gets one line per batch. A failed edit sends it anew.
+func (b *Bridge) say(ctx context.Context, bt *Batch, text string) {
+	if bt.Reply != 0 {
+		err := b.API.EditMessageText(ctx, bt.Chat, bt.Reply, text)
+		if err == nil {
+			return
+		}
+		b.logf("batch %s: editing the answer: %v", bt.ID, err)
+	}
+	if id := b.reply(ctx, bt.Chat, text); id != 0 {
+		bt.Reply = id
 	}
 }
 
@@ -764,16 +784,21 @@ func (b *Bridge) processChat(chat int64) int {
 		if agent != "" && link != nil && !link.Left {
 			info, ok = b.Agent(agent)
 		}
+		w := batchWhat(bt)
+		name := b.nameOf(agent, "")
+		if link != nil {
+			name = b.nameOf(agent, link.AgentTitle)
+		}
 		if !ok || info.Ended {
-			why, msg := b.heldWhy(link, agent)
+			why, msg := heldWhy(link, agent, name, ok, w)
 			if !wasHeld || bt.Agent != agent || bt.Error != why { // once per batch and reason
 				bt.State, bt.Agent, bt.Error = stateHeld, agent, why
-				if err := bt.save(); err != nil {
-					b.logf("batch %s: %v", bt.ID, err)
-				}
 				b.logf("batch %s held: %s", bt.ID, why)
 				if msg != "" {
-					b.reply(ctx, bt.Chat, msg+" "+b.summary(bt).short)
+					b.say(ctx, bt, msg)
+				}
+				if err := bt.save(); err != nil {
+					b.logf("batch %s: %v", bt.ID, err)
 				}
 			}
 			return sent
@@ -783,11 +808,11 @@ func (b *Bridge) processChat(chat int64) int {
 		if err != nil {
 			first := bt.Error == "" || wasHeld
 			bt.State, bt.Error = stateReady, err.Error()
-			_ = bt.save()
 			b.logf("batch %s for %s: %v (again in %s)", bt.ID, agent, err, retryDeliver)
 			if first {
-				b.reply(ctx, bt.Chat, "Not delivered to "+agent+" yet ("+err.Error()+"), trying again: "+p.short)
+				b.say(ctx, bt, txtFailed(name, w, err))
 			}
+			_ = bt.save()
 			b.mu.Lock()
 			if q.retry != nil {
 				q.retry.Stop()
@@ -796,6 +821,15 @@ func (b *Bridge) processChat(chat int64) int {
 			b.mu.Unlock()
 			return sent
 		}
+		text := txtGot(name, w)
+		late := wasHeld || bt.Error != ""
+		if late {
+			text = txtDelivered(name, w)
+		}
+		if res.Queued {
+			text = txtQueued(name, w, res.Position)
+		}
+		b.say(ctx, bt, text+txtProblems(bt))
 		bt.State, bt.Agent, bt.Error, bt.Delivered = stateDelivered, agent, "", b.now()
 		bt.Queued, bt.Position, bt.WasHeld = res.Queued, res.Position, wasHeld
 		if err := bt.save(); err != nil {
@@ -805,40 +839,113 @@ func (b *Bridge) processChat(chat int64) int {
 		q.queue = q.queue[1:]
 		b.mu.Unlock()
 		sent++
-		how := "Sent to " + agent
+		how := "sent"
 		if res.Queued {
-			how = fmt.Sprintf("Queued for %s (%s in line)", agent, ordinal(res.Position))
+			how = "queued, " + ordinal(res.Position) + " in line"
 		}
 		if wasHeld {
 			how += ", held until now"
 		}
-		b.logf("batch %s: %s, %s", bt.ID, plural(len(bt.Messages), "message"), strings.ToLower(how[:1])+how[1:])
-		b.reply(ctx, bt.Chat, how+": "+p.short+p.problems)
+		b.logf("batch %s: %s to %s, %s", bt.ID, plural(len(bt.Messages), "message"), agent, how)
+		queueID := ""
+		if res.Queued {
+			queueID = res.ID
+		}
+		b.follow(bt.Chat, bt.Reply, agent, queueID, name, w, res.Position, late, txtProblems(bt))
 	}
+}
+
+// follow keeps a delivered batch's answer current, in the background: a
+// queued batch's place in line, then "got" once its turn starts (it left
+// the queue). While the agent then works, the chat shows typing…. Only
+// while the bridge runs.
+func (b *Bridge) follow(chat, msg int64, agent, queueID, name string, w what, pos int, late bool, tail string) {
+	b.mu.Lock()
+	ctx := b.ctx
+	b.mu.Unlock()
+	if ctx == nil || (queueID != "" && b.InQueue == nil) {
+		return
+	}
+	edit := func(text string) {
+		if msg == 0 {
+			return
+		}
+		if err := b.API.EditMessageText(ctx, chat, msg, text+tail); err != nil {
+			b.logf("chat %d: editing the answer: %v", chat, err)
+		}
+	}
+	go func() {
+		t := time.NewTicker(followEvery)
+		defer t.Stop()
+		tick := func() bool {
+			select {
+			case <-ctx.Done():
+				return false
+			case <-t.C:
+				return true
+			}
+		}
+		for until := b.now().Add(followQueued); queueID != ""; {
+			p, in := b.InQueue(agent, queueID)
+			switch {
+			case !in:
+				queueID = ""
+				if late {
+					edit(txtDelivered(name, w))
+				} else {
+					edit(txtGot(name, w))
+				}
+				continue
+			case p != pos:
+				pos = p
+				edit(txtQueued(name, w, pos))
+			}
+			if !tick() || b.now().After(until) {
+				return
+			}
+		}
+		start, working := b.now(), false
+		for b.now().Before(start.Add(followTyping)) {
+			info, ok := b.Agent(agent)
+			if !ok || info.Ended {
+				return
+			}
+			if info.Status == "running" {
+				working = true
+				if err := b.API.Typing(ctx, chat); err != nil {
+					b.logf("chat %d: typing: %v", chat, err)
+				}
+			} else if working || b.now().After(start.Add(followGrace)) {
+				return
+			}
+			if !tick() {
+				return
+			}
+		}
+	}()
 }
 
 // heldWhy says why a chat's batch can't go: the reason kept on the batch,
 // and the answer for the chat ("" when the bot can't answer there).
-func (b *Bridge) heldWhy(link *ChatLink, agent string) (string, string) {
+func heldWhy(link *ChatLink, agent, name string, found bool, w what) (string, string) {
 	switch {
 	case link == nil:
-		return "this chat isn't linked", "Held: this chat isn't linked any more."
+		return "this chat isn't linked", txtHeldNotLinked(w)
 	case link.Left:
 		return "the bot was removed from " + chatName(link), ""
-	case agent == "" && link.Kind == KindDM:
-		return "no linked agent", "Held: no agent linked. Link one to deliver: agentctl telegram link <agent id>."
 	case agent == "":
-		return "no linked agent", fmt.Sprintf("Held: this chat isn't linked to an agent yet. Link one to deliver: agentctl telegram link <agent id> --chat %d.", link.ChatID)
+		return "no linked agent", txtHeldNoAgent(w)
+	case !found:
+		return agent + " is gone", txtHeldGone(name, w)
 	}
-	return agent + " ended", "Held: " + agent + " ended, re-link to deliver (agentctl telegram link <agent id>)."
+	return agent + " ended", txtHeldEnded(name, w)
 }
 
 // built is a batch as a prompt.
 type built struct {
-	text     string
-	short    string // "3 messages, 2 images, 1 file"
-	problems string // "; too big for the Bot API (31 MB): clip.mov, open it in Telegram"
-	list     []string
+	text  string
+	short string // "3 messages, 2 images, 1 file"
+	list  []string
 }
 
 func (b *Bridge) summary(bt *Batch) built { return summarize(bt) }
@@ -865,11 +972,7 @@ func summarize(bt *Batch) built {
 	if files > 0 {
 		s += ", " + plural(files, "file")
 	}
-	out := built{short: s, list: problems}
-	if len(problems) > 0 {
-		out.problems = "; " + strings.Join(problems, "; ")
-	}
-	return out
+	return built{short: s, list: problems}
 }
 
 // build writes the batch's prompt: a first line, then each message in order
@@ -1008,30 +1111,6 @@ func clip(s string, n int) string {
 		s = s[:len(s)-1]
 	}
 	return strings.TrimRight(s, " \n") + "…"
-}
-
-func plural(n int, word string) string {
-	if n == 1 {
-		return "1 " + word
-	}
-	if strings.HasSuffix(word, "ch") {
-		return fmt.Sprintf("%d %ses", n, word)
-	}
-	return fmt.Sprintf("%d %ss", n, word)
-}
-
-func ordinal(n int) string {
-	suffix := "th"
-	switch {
-	case n%100 >= 11 && n%100 <= 13:
-	case n%10 == 1:
-		suffix = "st"
-	case n%10 == 2:
-		suffix = "nd"
-	case n%10 == 3:
-		suffix = "rd"
-	}
-	return fmt.Sprintf("%d%s", n, suffix)
 }
 
 // NewPairCode is a one-time code for /start: 8 letters and digits that are

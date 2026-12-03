@@ -41,6 +41,8 @@ type fakeAPI struct {
 	member  map[string]string // chat id: the bot's status there (getChatMember); "" is member
 	left    []string          // chat ids the bot left
 	sentTo  []string          // the chat id of each message sent
+	edits   []string          // "<message id>: <text>" for each editMessageText
+	typing  int               // sendChatAction calls
 	srv     *httptest.Server
 }
 
@@ -95,6 +97,11 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		f.sentTo = append(f.sentTo, r.Form.Get("chat_id"))
 		f.sent = append(f.sent, r.Form.Get("text"))
 		f.sentBy[token] = append(f.sentBy[token], r.Form.Get("text"))
+		result = map[string]any{"message_id": len(f.sent)}
+	case "editMessageText":
+		f.edits = append(f.edits, r.Form.Get("message_id")+": "+r.Form.Get("text"))
+	case "sendChatAction":
+		f.typing++
 	case "getFile":
 		id := r.Form.Get("file_id")
 		if f.fails[id] > 0 {
@@ -128,6 +135,21 @@ func (f *fakeAPI) replies() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.sent...)
+}
+
+// shown is the chat as it reads now: each message the bot sent, with its
+// last edit.
+func (f *fakeAPI) shown() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := append([]string(nil), f.sent...)
+	for _, e := range f.edits {
+		id, text, _ := strings.Cut(e, ": ")
+		if n, err := strconv.Atoi(id); err == nil && n >= 1 && n <= len(out) {
+			out[n-1] = text
+		}
+	}
+	return out
 }
 
 type delivered struct{ agent, text string }
@@ -214,7 +236,7 @@ func TestPairing(t *testing.T) {
 	if a, _ := h.saved.DMAgent(); h.saved.UserID != 42 || a != "q601r3" || len(h.saved.Chats) != 1 || h.saved.Chats[0].Kind != KindDM {
 		t.Fatalf("saved %+v", h.saved)
 	}
-	if r := f.replies(); len(r) != 1 || !strings.Contains(r[0], "Paired") || !strings.Contains(r[0], "q601r3") {
+	if r := f.replies(); len(r) != 1 || r[0] != "Paired. Send or forward messages here: they go to Sorting desk." {
 		t.Fatalf("pair answer %q", r)
 	}
 	// Someone else, even with the old code, and a group: silence, nothing kept.
@@ -333,7 +355,7 @@ func TestBatchEveryMediaType(t *testing.T) {
 	if caption < 0 || caption > strings.Index(p, "02-photo.jpg") || strings.Index(p, "02-photo.jpg") > strings.Index(p, "03-photo.jpg") {
 		t.Error("files not next to their text, in order")
 	}
-	if r := f.replies(); len(r) != 1 || r[0] != "Queued for q601r3 (2nd in line): 12 messages, 4 images, 8 files" {
+	if r := f.replies(); len(r) != 1 || r[0] != "Sorting desk is busy. Your 2 messages, 4 photos, a video, a GIF, a video message, a voice note, an audio file, a sticker and 2 files are 2nd in line." {
 		t.Errorf("answer %q", r)
 	}
 }
@@ -372,8 +394,9 @@ func TestTooBigAndFailedDownloads(t *testing.T) {
 		}
 	}
 	r := f.replies()
-	if len(r) != 1 || !strings.Contains(r[0], "too big for the Bot API (31 MB): screen_recording.mov") ||
-		!strings.Contains(r[0], "failed to download: broken.zip") {
+	if len(r) != 1 || r[0] != "Sorting desk is busy. Your message and a photo are 2nd in line. "+
+		"screen_recording.mov (31 MB) is too big for a bot to fetch: open it in Telegram. "+
+		"broken.zip didn't download: open it in Telegram. no-size.bin is too big for a bot to fetch: open it in Telegram." {
 		t.Errorf("answer %q", r)
 	}
 }
@@ -398,12 +421,12 @@ func TestHeldUntilRelink(t *testing.T) {
 	if s := h.Status(); s.Held != 1 || s.Waiting != 1 {
 		t.Fatalf("held %d waiting %d", s.Held, s.Waiting) // the second waits behind the held first
 	}
-	if r := f.replies(); len(r) != 1 || !strings.HasPrefix(r[0], "Held: q601r3 ended, re-link to deliver") {
+	if r := f.replies(); len(r) != 1 || r[0] != "Sorting desk has ended, so your message is waiting. To send it, link this chat to an agent in agents deck." {
 		t.Fatalf("answers %q", r)
 	}
 	// /status says so, read only.
 	must(t, h.handle(ctx, msg(3, 42, "/status")))
-	if r := f.replies(); !strings.Contains(r[1], "q601r3, which has ended") || !strings.Contains(r[1], "1 batch held") {
+	if r := f.replies(); r[1] != "Sorting desk has ended. Link this chat to another agent in agents deck. A message waits here." {
 		t.Fatalf("status %q", r[1])
 	}
 	// A restart in between keeps them.
@@ -420,9 +443,10 @@ func TestHeldUntilRelink(t *testing.T) {
 	if len(got) != 2 || got[0].agent != "k3f9a2" || !strings.Contains(got[0].text, "first batch") || !strings.Contains(got[1].text, "second batch") {
 		t.Fatalf("delivered %v", got)
 	}
-	r := f.replies()
-	if !strings.Contains(r[len(r)-2], "held until now") {
-		t.Errorf("answer %q", r[len(r)-2])
+	// The held answer turns into the delivery's; the batch behind it, never
+	// answered, gets its own.
+	if r := f.shown(); len(r) != 3 || r[0] != "Other desk is busy. Your message is 2nd in line." || r[2] != r[0] {
+		t.Errorf("chat %q", r)
 	}
 	if s := h.Status(); s.Held != 0 || s.Waiting != 0 {
 		t.Errorf("left %+v", s)
@@ -443,7 +467,7 @@ func TestDeliveryRetried(t *testing.T) {
 		defer mu.Unlock()
 		if fails > 0 {
 			fails--
-			return Result{}, errors.New("the queue for this agent is full")
+			return Result{}, ErrQueueFull
 		}
 		h.mu.Lock()
 		h.got = append(h.got, delivered{agent, text})
@@ -452,10 +476,10 @@ func TestDeliveryRetried(t *testing.T) {
 	}
 	must(t, h.handle(context.Background(), msg(1, 42, "made-up note")))
 	h.CloseNow()
-	waitFor(t, func() bool { return len(h.prompts()) == 1 && len(f.replies()) == 2 })
-	r := f.replies()
-	if len(r) != 2 || !strings.HasPrefix(r[0], "Not delivered to q601r3 yet (the queue for this agent is full)") || !strings.HasPrefix(r[1], "Sent to q601r3") {
-		t.Fatalf("answers %q", r)
+	waitFor(t, func() bool { return len(h.prompts()) == 1 && len(f.shown()) == 1 && f.shown()[0] != f.replies()[0] })
+	if r, s := f.replies(), f.shown(); len(r) != 1 || r[0] != "The queue for Sorting desk is full. Your message is kept and goes when there's room." ||
+		s[0] != "Delivered to Sorting desk · 1 message" {
+		t.Fatalf("answers %q, now %q", r, s)
 	}
 }
 
@@ -559,7 +583,7 @@ func TestNotLinked(t *testing.T) {
 	h := newHarness(t, f, Config{ID: "default", UserID: 42})
 	must(t, h.handle(context.Background(), msg(1, 42, "made-up note")))
 	h.CloseNow()
-	if len(h.prompts()) != 0 || !strings.HasPrefix(f.replies()[0], "Held: no agent linked") {
+	if len(h.prompts()) != 0 || f.replies()[0] != "No agent gets this chat yet, so your message is waiting. To send it, link this chat to an agent in agents deck." {
 		t.Fatalf("%v %q", h.prompts(), f.replies())
 	}
 	// A forwarded "/to" or "/status" is content, not a command.

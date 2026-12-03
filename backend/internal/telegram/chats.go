@@ -2,7 +2,6 @@ package telegram
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -178,9 +177,6 @@ func (b *Bridge) readState(ctx context.Context, chat int64) string {
 	return ReadCommands
 }
 
-// notAdmin is what to do when the bot isn't an admin of a group.
-const notAdmin = "I'm not an admin of this group, so I only see commands here. Make me an admin: group settings, Administrators, Add Admin, then pick me."
-
 // group handles a message in a group or supergroup. Only the paired account
 // counts; anyone else is counted and ignored without an answer, and their
 // text is never kept or logged.
@@ -194,11 +190,11 @@ func (b *Bridge) group(ctx context.Context, m *Message, cmd, arg string) error {
 	switch cmd {
 	case "/start", "/help":
 		if arg != "" && cmd == "/start" { // a pairing code shows to every member here
-			b.reply(ctx, cfg.UserID, "Pairing works only in our private chat, not in a group: send /start <code> here.")
+			b.reply(ctx, cfg.UserID, txtPairInGroup)
 			return nil
 		}
 		if link != nil {
-			b.reply(ctx, m.Chat.ID, "Messages here go to "+agentText(link.Agent)+". /status shows where things stand.")
+			b.reply(ctx, m.Chat.ID, txtGroupHelp(b.nameOf(link.Agent, link.AgentTitle)))
 		}
 		return nil
 	case "/link":
@@ -224,10 +220,10 @@ func (b *Bridge) linkGroup(ctx context.Context, m *Message) error {
 	}
 	read := b.readState(ctx, m.Chat.ID)
 	if read == ReadUnknown {
-		b.reply(ctx, m.Chat.ID, "I couldn't check whether I'm an admin here. Send /link again in a moment.")
+		b.reply(ctx, m.Chat.ID, txtAdminUnknown)
 		return nil
 	}
-	var agent string
+	var agent, title string
 	if err := b.Update(func(c *Config) {
 		l := c.chat(m.Chat.ID)
 		if l == nil {
@@ -235,19 +231,19 @@ func (b *Bridge) linkGroup(ctx context.Context, m *Message) error {
 			l = &c.Chats[len(c.Chats)-1]
 		}
 		l.Kind, l.Title, l.Left, l.ReadState = kind, clip(clean(m.Chat.Title), 128), false, read
-		agent = l.Agent
+		agent, title = l.Agent, l.AgentTitle
 	}); err != nil {
 		return err
 	}
 	b.logf("chat %d: linked (%s, reads %s)", m.Chat.ID, kind, read)
-	msg := "Linked. Messages here go to " + agentText(agent) + "."
+	msg := txtLinked(b.nameOf(agent, title))
 	switch {
 	case read != ReadAll:
 		// Listed, so agentctl telegram chats shows it, but no agent can be
 		// picked until the bot is an admin (my_chat_member says when).
-		msg = notAdmin + " Then link it to an agent: agentctl telegram link <agent id> --chat " + strconv.FormatInt(m.Chat.ID, 10)
+		msg = txtLinkNotAdmin
 	case agent == "":
-		msg = fmt.Sprintf("Linked. Point it at an agent: agentctl telegram link <agent id> --chat %d", m.Chat.ID)
+		msg = txtLinkedNoAgent
 	}
 	b.reply(ctx, m.Chat.ID, msg)
 	return nil

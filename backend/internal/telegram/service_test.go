@@ -298,7 +298,7 @@ func TestServiceUnlinkDropRecent(t *testing.T) {
 	f.mu.Lock()
 	last := f.sent[len(f.sent)-1]
 	f.mu.Unlock()
-	if !strings.HasPrefix(last, "Held: no agent linked") {
+	if !strings.HasPrefix(last, "No agent gets this chat yet, so your 2 messages are waiting.") {
 		t.Fatalf("bot said %q", last)
 	}
 	code, out = h.do(t, "POST", `{"op":"drop"}`)

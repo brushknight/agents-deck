@@ -22,6 +22,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
+	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/telegram"
@@ -52,16 +53,25 @@ func startTelegram(srv *server.Server, st *store.Store, keys pki.Keystore, demo 
 			var r struct {
 				Status   string `json:"status"`
 				Position int    `json:"position"`
+				ID       string `json:"id"`
 				Error    string `json:"error"`
 			}
 			_ = json.Unmarshal(out, &r)
 			if code >= 300 {
-				if r.Error == "" {
-					r.Error = http.StatusText(code)
-				}
-				return telegram.Result{}, errors.New(r.Error)
+				return telegram.Result{}, deliverErr(code, r.Error)
 			}
-			return telegram.Result{Queued: r.Status == "queued", Position: r.Position}, nil
+			return telegram.Result{Queued: r.Status == "queued", Position: r.Position, ID: r.ID}, nil
+		},
+		InQueue: func(agent, id string) (int, bool) {
+			if srv.Queue == nil {
+				return 0, false
+			}
+			for i, it := range srv.Queue.List(agent) {
+				if it.ID == id {
+					return i + 1, true
+				}
+			}
+			return 0, false
 		},
 		Agent: func(id string) (telegram.AgentInfo, bool) {
 			e, ok := st.Get(id)
@@ -86,6 +96,23 @@ func startTelegram(srv *server.Server, st *store.Store, keys pki.Keystore, demo 
 		log.Printf("telegram: %v", err)
 	}
 	return s
+}
+
+// deliverErr is the deck's answer to a prompt as the bridge words it.
+func deliverErr(code int, msg string) error {
+	switch {
+	case code == http.StatusNotFound:
+		return telegram.ErrAgentGone
+	case msg == server.ErrExited.Error():
+		return telegram.ErrAgentStopped
+	case msg == queue.ErrFull.Error():
+		return telegram.ErrQueueFull
+	case code == http.StatusUnprocessableEntity:
+		return telegram.ErrNoTyping
+	case msg == "":
+		msg = http.StatusText(code)
+	}
+	return errors.New(msg)
 }
 
 // standInAPI reads AGENTS_DECK_TELEGRAM_API, a stand-in for the Bot API in

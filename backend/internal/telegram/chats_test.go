@@ -216,7 +216,7 @@ func TestHeldOncePerBatch(t *testing.T) {
 	h.CloseNow()
 	var held int
 	for _, r := range f.replies()[n:] {
-		if strings.HasPrefix(r, "Held: this chat isn't linked to an agent yet") {
+		if strings.HasPrefix(r, "No agent gets this chat yet, so your 3 messages are waiting.") {
 			held++
 		}
 	}

@@ -1,12 +1,37 @@
 package main
 
 import (
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/queue"
+	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/telegram"
 )
+
+// The deck's answers to a prompt, as the bot words them.
+func TestDeliverErr(t *testing.T) {
+	for _, c := range []struct {
+		code int
+		msg  string
+		want error
+	}{
+		{http.StatusNotFound, server.ErrNotFound.Error(), telegram.ErrAgentGone},
+		{http.StatusConflict, server.ErrExited.Error(), telegram.ErrAgentStopped},
+		{http.StatusConflict, queue.ErrFull.Error(), telegram.ErrQueueFull},
+		{http.StatusUnprocessableEntity, server.ErrReadOnly.Error(), telegram.ErrNoTyping},
+	} {
+		if got := deliverErr(c.code, c.msg); !errors.Is(got, c.want) {
+			t.Errorf("%d %q: %v", c.code, c.msg, got)
+		}
+	}
+	if got := deliverErr(http.StatusInternalServerError, ""); got.Error() != "Internal Server Error" {
+		t.Errorf("%v", got)
+	}
+}
 
 // A real deck never takes the stand-in Bot API (it would hand a real token
 // to whatever listens there); a demo does, on this computer only.
