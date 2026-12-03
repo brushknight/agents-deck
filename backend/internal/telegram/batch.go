@@ -77,10 +77,10 @@ func newBatch(inbox string, t time.Time, first *Message) *Batch {
 		dir: filepath.Join(inbox, t.Format("2006-01-02"), id)}
 }
 
-// loadBatches reads every batch in the inbox that hasn't been delivered,
-// oldest first.
+// loadBatches reads every batch in the inbox (<inbox>/<chat>/<day>/<batch>)
+// that hasn't been delivered, oldest first.
 func loadBatches(inbox string) ([]*Batch, error) {
-	files, err := filepath.Glob(filepath.Join(inbox, "*", "*", "batch.json"))
+	files, err := filepath.Glob(filepath.Join(inbox, "*", "*", "*", "batch.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -133,11 +133,11 @@ type Delivery struct {
 	Dropped  int       `json:"dropped,omitempty"` // not a delivery: held messages dropped then (deleted from this computer)
 }
 
-// recentDeliveries reads the newest delivered batches in the inbox, newest
-// first, at most n. It looks at the newest days first.
+// recentDeliveries reads the newest delivered batches in the inbox, every
+// chat, newest first, at most n. It looks at the newest days first.
 func recentDeliveries(inbox string, n int) []Delivery {
-	days, _ := filepath.Glob(filepath.Join(inbox, "*"))
-	sort.Sort(sort.Reverse(sort.StringSlice(days)))
+	days, _ := filepath.Glob(filepath.Join(inbox, "*", "*"))
+	sort.Slice(days, func(i, j int) bool { return filepath.Base(days[i]) > filepath.Base(days[j]) })
 	var got []*Batch
 	for _, day := range days {
 		files, _ := filepath.Glob(filepath.Join(day, "*", "batch.json"))

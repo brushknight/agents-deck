@@ -38,11 +38,15 @@ type fakeAPI struct {
 	sentBy  map[string][]string // by token
 	fails   map[string]int      // file id: getFile failures left
 	tooBig  map[string]bool
+	member  map[string]string // chat id: the bot's status there (getChatMember); "" is member
+	left    []string          // chat ids the bot left
+	sentTo  []string          // the chat id of each message sent
 	srv     *httptest.Server
 }
 
 func newFake(t *testing.T) *fakeAPI {
-	f := &fakeAPI{fails: map[string]int{}, tooBig: map[string]bool{}, updates: map[string][]Update{}, sentBy: map[string][]string{}}
+	f := &fakeAPI{fails: map[string]int{}, tooBig: map[string]bool{}, updates: map[string][]Update{}, sentBy: map[string][]string{},
+		member: map[string]string{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -79,7 +83,16 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		result = ups
+	case "getChatMember":
+		st := f.member[r.Form.Get("chat_id")]
+		if st == "" {
+			st = "member"
+		}
+		result = map[string]any{"status": st}
+	case "leaveChat":
+		f.left = append(f.left, r.Form.Get("chat_id"))
 	case "sendMessage":
+		f.sentTo = append(f.sentTo, r.Form.Get("chat_id"))
 		f.sent = append(f.sent, r.Form.Get("text"))
 		f.sentBy[token] = append(f.sentBy[token], r.Form.Get("text"))
 	case "getFile":
@@ -198,7 +211,7 @@ func TestPairing(t *testing.T) {
 	if c := h.Config(); c.UserID != 42 || c.UserName != "Test User" || c.PairCode != "" {
 		t.Fatalf("not paired: %+v", c)
 	}
-	if h.saved.UserID != 42 || h.saved.Agent != "q601r3" {
+	if a, _ := h.saved.DMAgent(); h.saved.UserID != 42 || a != "q601r3" || len(h.saved.Chats) != 1 || h.saved.Chats[0].Kind != KindDM {
 		t.Fatalf("saved %+v", h.saved)
 	}
 	if r := f.replies(); len(r) != 1 || !strings.Contains(r[0], "Paired") || !strings.Contains(r[0], "q601r3") {

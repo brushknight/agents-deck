@@ -203,7 +203,7 @@ func TestTwoBridges(t *testing.T) {
 		return off["design"] == 501 && off["ops"] == 9002
 	})
 	for _, id := range []string{"design", "ops"} {
-		if m, _ := filepath.Glob(filepath.Join(h.Dir, id, "inbox", "*", "*", "batch.json")); len(m) != 1 {
+		if m, _ := filepath.Glob(filepath.Join(h.Dir, id, "inbox", "*", "*", "*", "batch.json")); len(m) != 1 {
 			t.Errorf("%s inbox: %v", id, m)
 		}
 	}
@@ -312,7 +312,7 @@ func TestServiceUnlinkDropRecent(t *testing.T) {
 	if n := len(h.prompts()); n != 1 {
 		t.Fatalf("delivered %d", n)
 	}
-	all, _ := filepath.Glob(filepath.Join(h.Dir, "default", "inbox", "*", "*", "batch.json"))
+	all, _ := filepath.Glob(filepath.Join(h.Dir, "default", "inbox", "*", "*", "*", "batch.json"))
 	for _, f := range all {
 		b, _ := os.ReadFile(f)
 		if strings.Contains(string(b), "made-up while unlinked") {
