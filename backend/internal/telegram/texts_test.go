@@ -108,21 +108,21 @@ func TestReplyWords(t *testing.T) {
 // linked, or "your agent".
 func TestRepliesNeverShowAgentIDs(t *testing.T) {
 	f := newFake(t)
-	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "q601r3"})
+	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "m4x8z1"})
 	ctx := context.Background()
 	must(t, h.handle(ctx, msg(1, 42, "/help")))
 	must(t, h.handle(ctx, msg(2, 42, "made-up note")))
 	h.CloseNow()
 	must(t, h.handle(ctx, msg(3, 42, "/status")))
 	h.mu.Lock()
-	delete(h.agents, "q601r3") // gone from the deck, title unknown
+	delete(h.agents, "m4x8z1") // gone from the deck, title unknown
 	h.mu.Unlock()
 	must(t, h.handle(ctx, msg(4, 42, "made-up note")))
 	h.CloseNow()
 	must(t, h.handle(ctx, msg(5, 42, "/status")))
 	r := f.shown()
 	for _, s := range r {
-		if strings.Contains(s, "q601r3") {
+		if strings.Contains(s, "m4x8z1") {
 			t.Errorf("an id in %q", s)
 		}
 	}
@@ -138,7 +138,7 @@ func TestAnswerFollowsTheQueue(t *testing.T) {
 	followEvery, followGrace = 5*time.Millisecond, 50*time.Millisecond
 	defer func() { followEvery, followGrace = oldEvery, oldGrace }()
 	f := newFake(t)
-	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "q601r3"})
+	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "m4x8z1"})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	h.Bridge.mu.Lock()
@@ -168,7 +168,7 @@ func TestAnswerFollowsTheQueue(t *testing.T) {
 	waitFor(t, func() bool { return f.shown()[0] == "Sorting desk got your message." })
 	waitFor(t, func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.typing >= 2 })
 	h.mu.Lock()
-	h.agents["q601r3"] = AgentInfo{Title: "Sorting desk", Status: "idle"} // the turn ended
+	h.agents["m4x8z1"] = AgentInfo{Title: "Sorting desk", Status: "idle"} // the turn ended
 	h.mu.Unlock()
 	time.Sleep(30 * time.Millisecond)
 	f.mu.Lock()

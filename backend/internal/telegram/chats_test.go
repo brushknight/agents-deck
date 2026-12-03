@@ -49,7 +49,7 @@ func (l *logs) all() string {
 }
 
 func chatHarness(t *testing.T, f *fakeAPI) (*harness, *logs) {
-	h := newHarness(t, f, Config{ID: "default", UserID: paired, UserName: "Test User", Agent: "q601r3"})
+	h := newHarness(t, f, Config{ID: "default", UserID: paired, UserName: "Test User", Agent: "m4x8z1"})
 	l := &logs{}
 	h.Logf = l.logf
 	h.SetBot(bots[testToken])
@@ -82,7 +82,7 @@ func TestTwoChatsTwoAgents(t *testing.T) {
 	for _, p := range got {
 		switch {
 		case strings.Contains(p.text, "private note"):
-			if p.agent != "q601r3" || strings.Contains(p.text, "in the group") {
+			if p.agent != "m4x8z1" || strings.Contains(p.text, "in the group") {
 				t.Errorf("private batch: %+v", p)
 			}
 		case strings.Contains(p.text, "group note"):
@@ -223,7 +223,7 @@ func TestHeldOncePerBatch(t *testing.T) {
 	if held != 1 {
 		t.Fatalf("%d held answers: %q", held, f.replies()[n:])
 	}
-	if got := h.prompts(); len(got) != 1 || got[0].agent != "q601r3" {
+	if got := h.prompts(); len(got) != 1 || got[0].agent != "m4x8z1" {
 		t.Fatalf("the private chat was blocked: %v", got)
 	}
 	h.process() // worked again: no second answer
@@ -272,14 +272,14 @@ func TestSupergroupMigration(t *testing.T) {
 	g := groupMsg(10, paired, "/link")
 	g.Chat.ID = old2
 	must(t, h.handle(ctx, g))
-	must(t, h.Update(func(c *Config) { c.chat(old2).Agent, c.chat(old2).AgentTitle = "q601r3", "Sorting desk" }))
+	must(t, h.Update(func(c *Config) { c.chat(old2).Agent, c.chat(old2).AgentTitle = "m4x8z1", "Sorting desk" }))
 	g2 := groupMsg(11, paired, "/link")
 	g2.Chat = Chat{ID: super2, Type: "supergroup", Title: "Made-up Team"}
 	must(t, h.handle(ctx, g2))
 	mv := groupMsg(12, stranger, "")
 	mv.Chat.ID, mv.MigrateToChatID = old2, super2
 	must(t, h.handle(ctx, mv))
-	if c := h.Config(); c.chat(old2) != nil || c.chat(super2).Agent != "q601r3" || c.chat(super2).AgentTitle != "Sorting desk" {
+	if c := h.Config(); c.chat(old2) != nil || c.chat(super2).Agent != "m4x8z1" || c.chat(super2).AgentTitle != "Sorting desk" {
 		t.Fatalf("both linked, then moved: %+v", c.Chats)
 	}
 }
@@ -291,7 +291,7 @@ func TestSupergroupMigration(t *testing.T) {
 func TestMigrateV1(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "telegram.json")
-	v1 := `{"bridges":[{"id":"default","userId":42,"userName":"Test User","agent":"q601r3","agentTitle":"Sorting desk","offset":7},` +
+	v1 := `{"bridges":[{"id":"default","userId":42,"userName":"Test User","agent":"m4x8z1","agentTitle":"Sorting desk","offset":7},` +
 		`{"id":"spare","agent":"k3f9a2"}]}`
 	must(t, os.WriteFile(path, []byte(v1), 0o600))
 	inbox := filepath.Join(dir, "telegram", "default", "inbox")
@@ -322,7 +322,7 @@ func TestMigrateV1(t *testing.T) {
 	check := func(s *Service) {
 		t.Helper()
 		c, _ := s.config("default")
-		if a, title := c.DMAgent(); len(c.Chats) != 1 || c.Chats[0].ChatID != 42 || c.Chats[0].Kind != KindDM || a != "q601r3" || title != "Sorting desk" || c.Agent != "" || c.Offset != 7 {
+		if a, title := c.DMAgent(); len(c.Chats) != 1 || c.Chats[0].ChatID != 42 || c.Chats[0].Kind != KindDM || a != "m4x8z1" || title != "Sorting desk" || c.Agent != "" || c.Offset != 7 {
 			t.Fatalf("default: %+v", c)
 		}
 		if sp, _ := s.config("spare"); len(sp.Chats) != 0 || sp.Agent != "k3f9a2" {

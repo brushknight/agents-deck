@@ -169,7 +169,7 @@ type harness struct {
 func newHarness(t *testing.T, f *fakeAPI, cfg Config) *harness {
 	h := &harness{f: f, inbox: filepath.Join(t.TempDir(), "inbox"),
 		agents: map[string]AgentInfo{
-			"q601r3": {Title: "Sorting desk", Status: "running", Queued: 1},
+			"m4x8z1": {Title: "Sorting desk", Status: "running", Queued: 1},
 			"k3f9a2": {Title: "Other desk", Status: "idle"},
 		}}
 	h.Bridge = h.bridge(t, cfg)
@@ -221,7 +221,7 @@ func must(t *testing.T, err error) {
 
 func TestPairing(t *testing.T) {
 	f := newFake(t)
-	h := newHarness(t, f, Config{ID: "default", PairCode: "ABCD2345", PairUntil: time.Now().Add(time.Minute), Agent: "q601r3"})
+	h := newHarness(t, f, Config{ID: "default", PairCode: "ABCD2345", PairUntil: time.Now().Add(time.Minute), Agent: "m4x8z1"})
 	ctx := context.Background()
 
 	must(t, h.handle(ctx, msg(1, 42, "/start WRONG000")))
@@ -233,7 +233,7 @@ func TestPairing(t *testing.T) {
 	if c := h.Config(); c.UserID != 42 || c.UserName != "Test User" || c.PairCode != "" {
 		t.Fatalf("not paired: %+v", c)
 	}
-	if a, _ := h.saved.DMAgent(); h.saved.UserID != 42 || a != "q601r3" || len(h.saved.Chats) != 1 || h.saved.Chats[0].Kind != KindDM {
+	if a, _ := h.saved.DMAgent(); h.saved.UserID != 42 || a != "m4x8z1" || len(h.saved.Chats) != 1 || h.saved.Chats[0].Kind != KindDM {
 		t.Fatalf("saved %+v", h.saved)
 	}
 	if r := f.replies(); len(r) != 1 || r[0] != "Paired. Send or forward messages here: they go to Sorting desk." {
@@ -264,7 +264,7 @@ func TestExpiredPairCode(t *testing.T) {
 // message order next to its text, original names kept and made unique.
 func TestBatchEveryMediaType(t *testing.T) {
 	f := newFake(t)
-	h := newHarness(t, f, Config{ID: "default", UserID: 42, UserName: "Test User", Agent: "q601r3"})
+	h := newHarness(t, f, Config{ID: "default", UserID: 42, UserName: "Test User", Agent: "m4x8z1"})
 	ctx := context.Background()
 	origin := &Origin{Type: "user", Date: 1794990000, SenderUser: &User{ID: 9, FirstName: "Sam", LastName: "Example"}}
 
@@ -319,8 +319,8 @@ func TestBatchEveryMediaType(t *testing.T) {
 	h.CloseNow()
 
 	got := h.prompts()
-	if len(got) != 1 || got[0].agent != "q601r3" {
-		t.Fatalf("want one prompt for q601r3, got %v", got)
+	if len(got) != 1 || got[0].agent != "m4x8z1" {
+		t.Fatalf("want one prompt for m4x8z1, got %v", got)
 	}
 	p := got[0].text
 	first, _, _ := strings.Cut(p, "\n")
@@ -367,7 +367,7 @@ func TestTooBigAndFailedDownloads(t *testing.T) {
 	f.fails["flaky"] = 2   // fails twice, the third try works
 	f.fails["broken"] = 99 // never works
 	f.tooBig["bigger"] = true
-	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "q601r3"})
+	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "m4x8z1"})
 	ctx := context.Background()
 	m1 := msg(1, 42, "made-up clip")
 	m1.Video = &Document{FileID: "huge", FileName: "screen recording.mov", FileSize: 31 << 20}
@@ -405,10 +405,10 @@ func TestTooBigAndFailedDownloads(t *testing.T) {
 // re-link delivers them.
 func TestHeldUntilRelink(t *testing.T) {
 	f := newFake(t)
-	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "q601r3"})
+	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "m4x8z1"})
 	ctx := context.Background()
 	h.mu.Lock()
-	h.agents["q601r3"] = AgentInfo{Title: "Sorting desk", Status: "exited", Ended: true}
+	h.agents["m4x8z1"] = AgentInfo{Title: "Sorting desk", Status: "exited", Ended: true}
 	h.mu.Unlock()
 
 	must(t, h.handle(ctx, msg(1, 42, "made-up first batch")))
@@ -459,7 +459,7 @@ func TestDeliveryRetried(t *testing.T) {
 	retryDeliver = 20 * time.Millisecond
 	defer func() { retryDeliver = old }()
 	f := newFake(t)
-	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "q601r3"})
+	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "m4x8z1"})
 	var mu sync.Mutex
 	fails := 1
 	h.Deliver = func(agent, text string) (Result, error) {
@@ -501,7 +501,7 @@ func TestRunCrashAndResume(t *testing.T) {
 	DefaultDebounce = 100 * time.Millisecond
 	defer func() { DefaultDebounce = old }()
 	f := newFake(t)
-	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "q601r3"})
+	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "m4x8z1"})
 	f.push(Update{ID: 100, Message: msg(1, 42, "made-up one")}, Update{ID: 101, Message: msg(2, 42, "made-up two")})
 
 	// A "crash" while the batch is open: Run stops before the debounce ends.
@@ -543,7 +543,7 @@ func TestRunCrashAndResume(t *testing.T) {
 // A message that can't be saved isn't confirmed to Telegram: the offset stays.
 func TestOffsetWaitsForDisk(t *testing.T) {
 	f := newFake(t)
-	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "q601r3"})
+	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "m4x8z1"})
 	must(t, os.MkdirAll(filepath.Dir(h.inbox), 0o700))
 	must(t, os.WriteFile(h.inbox, []byte("not a folder"), 0o600)) // the inbox can't be made
 	f.push(Update{ID: 7, Message: msg(1, 42, "made-up note")})
@@ -560,7 +560,7 @@ func TestOffsetWaitsForDisk(t *testing.T) {
 
 func TestLongBatchIsClipped(t *testing.T) {
 	f := newFake(t)
-	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "q601r3"})
+	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "m4x8z1"})
 	h.Limit = 4000
 	for i := range 6 {
 		must(t, h.handle(context.Background(), msg(int64(i), 42, strings.Repeat("made-up words ", 80))))

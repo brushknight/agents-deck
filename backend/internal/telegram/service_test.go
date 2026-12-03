@@ -59,7 +59,7 @@ func newService(t *testing.T, f *fakeAPI) *svcHarness {
 		},
 		Agent: func(id string) (AgentInfo, bool) {
 			switch id {
-			case "q601r3", "k3f9a2":
+			case "m4x8z1", "k3f9a2":
 				return AgentInfo{Title: "Desk " + id, Status: "idle"}, true
 			case "ended1":
 				return AgentInfo{Status: "exited", Ended: true}, true
@@ -96,7 +96,7 @@ func TestServiceSetupLinkStatusOff(t *testing.T) {
 	f := newFake(t)
 	h := newService(t, f)
 
-	if code, out := h.do(t, "POST", `{"op":"link","agent":"q601r3"}`); code != 400 || !strings.Contains(out, "no Telegram bridge yet") {
+	if code, out := h.do(t, "POST", `{"op":"link","agent":"m4x8z1"}`); code != 400 || !strings.Contains(out, "no Telegram bridge yet") {
 		t.Fatalf("link before setup: %d %s", code, out)
 	}
 	if code, out := h.do(t, "POST", `{"op":"setup","token":"999:wrong"}`); code != 400 || strings.Contains(out, "999:wrong") {
@@ -120,7 +120,7 @@ func TestServiceSetupLinkStatusOff(t *testing.T) {
 			t.Errorf("%s: %d, want %d", body, code, want)
 		}
 	}
-	if code, out := h.do(t, "POST", `{"op":"link","agent":"q601r3"}`); code != 200 || !strings.Contains(out, `"agent":"q601r3"`) {
+	if code, out := h.do(t, "POST", `{"op":"link","agent":"m4x8z1"}`); code != 200 || !strings.Contains(out, `"agent":"m4x8z1"`) {
 		t.Fatalf("link: %d %s", code, out)
 	}
 	if code, out := h.do(t, "POST", `{"op":"user","userId":42}`); code != 200 || !strings.Contains(out, `"userId":42`) {
@@ -130,7 +130,7 @@ func TestServiceSetupLinkStatusOff(t *testing.T) {
 		t.Fatalf("status: %d %s", code, out)
 	}
 	b, _ := os.ReadFile(h.Path)
-	if strings.Contains(string(b), testToken) || !strings.Contains(string(b), `"agent": "q601r3"`) || !strings.Contains(string(b), `"userId": 42`) {
+	if strings.Contains(string(b), testToken) || !strings.Contains(string(b), `"agent": "m4x8z1"`) || !strings.Contains(string(b), `"userId": 42`) {
 		t.Fatalf("telegram.json:\n%s", b)
 	}
 	if fi, _ := os.Stat(h.Path); fi.Mode().Perm() != 0o600 {
@@ -169,13 +169,13 @@ func TestTwoBridges(t *testing.T) {
 		t.Fatalf("same bot twice: %d %s", code, out)
 	}
 	mustOK(`{"op":"setup","bridge":"ops","token":"` + testToken2 + `"}`)
-	if code, out := h.do(t, "POST", `{"op":"link","agent":"q601r3"}`); code != 400 || !strings.Contains(out, "--bridge") {
+	if code, out := h.do(t, "POST", `{"op":"link","agent":"m4x8z1"}`); code != 400 || !strings.Contains(out, "--bridge") {
 		t.Fatalf("no bridge named with two: %d %s", code, out)
 	}
 	if code, _ := h.do(t, "POST", `{"op":"setup","bridge":"Bad Id","token":"x"}`); code != 400 {
 		t.Fatal("a bad id was taken")
 	}
-	mustOK(`{"op":"link","bridge":"design","agent":"q601r3"}`)
+	mustOK(`{"op":"link","bridge":"design","agent":"m4x8z1"}`)
 	mustOK(`{"op":"link","bridge":"ops","agent":"k3f9a2"}`)
 	mustOK(`{"op":"user","bridge":"design","userId":42}`)
 	mustOK(`{"op":"user","bridge":"ops","userId":43}`)
@@ -188,7 +188,7 @@ func TestTwoBridges(t *testing.T) {
 	for _, p := range h.prompts() {
 		byAgent[p.agent] = p.text
 	}
-	if !strings.Contains(byAgent["q601r3"], "made-up for design") || strings.Contains(byAgent["q601r3"], "ops") ||
+	if !strings.Contains(byAgent["m4x8z1"], "made-up for design") || strings.Contains(byAgent["m4x8z1"], "ops") ||
 		!strings.HasPrefix(byAgent["k3f9a2"], "[Telegram] 2 messages") {
 		t.Fatalf("prompts %v", byAgent)
 	}
@@ -237,11 +237,11 @@ func TestServiceRelinkDeliversHeld(t *testing.T) {
 	must(t, r.bridge.handle(context.Background(), msg(1, 42, "made-up held note")))
 	r.bridge.CloseNow()
 	waitFor(t, func() bool { return r.bridge.Status().Held == 1 })
-	code, out := h.do(t, "POST", `{"op":"link","agent":"q601r3"}`)
+	code, out := h.do(t, "POST", `{"op":"link","agent":"m4x8z1"}`)
 	if code != 200 || !strings.Contains(out, `"delivered":1`) {
 		t.Fatalf("relink: %d %s", code, out)
 	}
-	if p := h.prompts(); len(p) != 1 || p[0].agent != "q601r3" || !strings.Contains(p[0].text, "made-up held note") {
+	if p := h.prompts(); len(p) != 1 || p[0].agent != "m4x8z1" || !strings.Contains(p[0].text, "made-up held note") {
 		t.Fatalf("delivered %v", p)
 	}
 }
@@ -261,7 +261,7 @@ func TestServiceUnlinkDropRecent(t *testing.T) {
 		t.Fatal(out)
 	}
 	h.do(t, "POST", `{"op":"user","userId":42}`)
-	h.do(t, "POST", `{"op":"link","agent":"q601r3"}`)
+	h.do(t, "POST", `{"op":"link","agent":"m4x8z1"}`)
 	b := h.runOf("default").bridge
 	ctx := context.Background()
 	fw := msg(1, 42, "Made-up feedback about the receipt email.")
@@ -277,7 +277,7 @@ func TestServiceUnlinkDropRecent(t *testing.T) {
 		t.Fatalf("recent: %d %s", code, out)
 	}
 	d := res.Bridges[0].Recent[0]
-	if d.Agent != "q601r3" || !d.Queued || d.Position != 2 || d.Summary != "1 message" || d.From != "Sam Example" ||
+	if d.Agent != "m4x8z1" || !d.Queued || d.Position != 2 || d.Summary != "1 message" || d.From != "Sam Example" ||
 		!strings.HasPrefix(d.Snippet, "Made-up feedback") || res.Bridges[0].Ignored != 1 {
 		t.Fatalf("delivery %+v, ignored %d", d, res.Bridges[0].Ignored)
 	}
@@ -326,7 +326,7 @@ func TestServiceUnlinkDropRecent(t *testing.T) {
 	}
 	_, out = h.do(t, "GET", "?recent=1")
 	json.Unmarshal([]byte(out), &res)
-	if r := res.Bridges[0].Recent; len(r) != 2 || r[0].Dropped != 2 || r[0].Summary != "dropped 2 messages" || r[0].Agent != "" || r[1].Agent != "q601r3" {
+	if r := res.Bridges[0].Recent; len(r) != 2 || r[0].Dropped != 2 || r[0].Summary != "dropped 2 messages" || r[0].Agent != "" || r[1].Agent != "m4x8z1" {
 		t.Fatalf("recent after drop: %s", out)
 	}
 }
@@ -391,14 +391,14 @@ func TestServiceAgentTitle(t *testing.T) {
 	if code, out := h.do(t, "POST", `{"op":"setup","token":"`+testToken+`"}`); code != 200 {
 		t.Fatalf("setup: %d %s", code, out)
 	}
-	if code, out := h.do(t, "POST", `{"op":"link","agent":"q601r3"}`); code != 200 || !strings.Contains(out, `"agentTitle":"Desk q601r3"`) {
+	if code, out := h.do(t, "POST", `{"op":"link","agent":"m4x8z1"}`); code != 200 || !strings.Contains(out, `"agentTitle":"Desk m4x8z1"`) {
 		t.Fatalf("link: %d %s", code, out)
 	}
 	h.Agent = func(id string) (AgentInfo, bool) { return AgentInfo{}, false } // it left the deck
-	if code, out := h.do(t, "GET", ""); code != 200 || !strings.Contains(out, `"agentTitle":"Desk q601r3"`) {
+	if code, out := h.do(t, "GET", ""); code != 200 || !strings.Contains(out, `"agentTitle":"Desk m4x8z1"`) {
 		t.Fatalf("after it left: %d %s", code, out)
 	}
-	if b, _ := os.ReadFile(h.Path); !strings.Contains(string(b), `"agentTitle": "Desk q601r3"`) {
+	if b, _ := os.ReadFile(h.Path); !strings.Contains(string(b), `"agentTitle": "Desk m4x8z1"`) {
 		t.Fatalf("telegram.json:\n%s", b)
 	}
 	if code, out := h.do(t, "POST", `{"op":"unlink"}`); code != 200 || strings.Contains(out, "agentTitle") {
