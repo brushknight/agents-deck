@@ -2348,7 +2348,8 @@ function buildBar(a, body, view) {
       const kind = c.path.slice(pre.length).split('?')[0];
       return kind === 'prompt' ? `prompt “${c.body?.text || ''}”` : kind === 'answer' ? `answer ${c.body?.key || ''}` : kind;
     };
-    put(mnq, calls.map((c, i) => h('div', { class: 'abqd' }, h('span', { class: 'k2' }, i === 0 ? `${calls.length} wait` : `${i + 1}.`),
+    put(mnq, calls.length ? h('span', { class: 'ablbl' }, `${plural(calls.length, 'call waits', 'calls wait')} for ${machineOf(x)}`) : null,
+      calls.map((c, i) => h('div', { class: 'abqd' }, h('span', { class: 'k2' }, `${i + 1}.`),
       h('span', { class: 'qt', title: what(c) }, what(c)),
       h('button', { type: 'button', class: 'abu', 'aria-label': `Cancel the waiting ${what(c).slice(0, 60)}`, 'data-k': `mn-cancel-${c.key}`, onclick: async () => {
         try { await api('POST', '/admin/v1/outbox/cancel', { key: c.key }); say2(note, 'Cancelled: it won\'t go out'); } catch (ex) { say2(note, ex.status === 404 ? 'It went out already' : ex.message, ex.status !== 404); }
@@ -4694,13 +4695,20 @@ function awayBanner(m) {
   return [ban, open ? mnChooser(m) : null];
 }
 
+// branchesOf: "fix-login", "fix-login or main", or "the same branch".
+function branchesOf(list) {
+  const b = [...new Set(list.map((a) => a.branch).filter(Boolean))];
+  return b.length === 1 ? b[0] : b.length === 2 ? `${b[0]} or ${b[1]}` : 'the same branch';
+}
+
 // mnChooser: the agents of a machine that is away, the ones that were
 // waiting on you first. Each waits, unless you start a fresh one here.
 function mnChooser(m) {
   const list = agentsOn(m.name).sort((x, y) => Number(wasAsking(y)) - Number(wasAsking(x)) || (x.slot ?? 0) - (y.slot ?? 0));
   const offer = !!mnWords().askOffersStartHere;
   const rows = list.map((a) => {
-    const sub = wasAsking(a) ? `was waiting on you: ${askOf(a).q}` : a.lastPrompt ? `last prompt: ${a.lastPrompt.split('\n')[0].slice(0, 90)}` : tileMeta(a);
+    const sub = [wasAsking(a) ? `was waiting on you: ${askOf(a).q}` : a.lastPrompt ? `last prompt: ${a.lastPrompt.split('\n')[0].slice(0, 90)}` : tileMeta(a),
+      a.branch ? `on ${a.branch}` : ''].filter(Boolean).join(' · ');
     let right = h('span', { class: 'txt dim' }, 'waits');
     if (offer) {
       const key = `${a.cwd}|${a.branch || ''}`;
@@ -4714,13 +4722,15 @@ function mnChooser(m) {
           await api('POST', '/admin/v1/start-here', { folder: a.cwd, branch: a.branch || '', prompt: a.lastPrompt || '', title: agentName(a), tool: a.tool || '' });
           await load('state');
           updateDeck();
-        }, `Started ${agentName(a)} here${a.lastPrompt ? ', with its last prompt' : ''}. The one on ${m.name} keeps waiting.`), 'p', { 'data-k': `mn-here-${a.id}` });
+        }, `Started ${agentName(a)} here${a.lastPrompt ? ', with its last prompt' : ''}. The one on ${m.name} keeps waiting.`), '', { 'data-k': `mn-here-${a.id}` });
       } else if (c.why) right = [h('span', { class: 'txt dim' }, 'waits'), h('span', { class: 'txt dim mnwhy' }, `can't start here: ${c.why}`)];
     }
     return row(agentName(a), sub, right, { name: true, pic: agentLetter(a), id: `mn-ag-${a.id}`, cls: 'mnag' });
   });
   return h('div', { class: 'blk mnchoose', role: 'group', 'aria-label': `The agents on ${m.name}` },
-    h('div', { class: 'row thin' }, h('span', { class: 'txt grow' }, `They wait for ${m.name} unless you start a fresh one here${offer ? ' (same folder, same branch, its last prompt)' : ''}. Nothing starts without a click.`)),
+    h('div', { class: 'row thin' }, h('span', { class: 'txt grow' }, offer
+      ? `They wait for ${m.name} unless you start a fresh one here (same folder, same branch, its last prompt). The one on ${m.name} isn't stopped: once it's back, both work on ${branchesOf(list)}. Nothing starts without a click.`
+      : `They wait for ${m.name}. Nothing restarts by itself.`)),
     rows.length ? rows : h('div', { class: 'row' }, h('span', { class: 'txt dim' }, 'No agents there.')));
 }
 
