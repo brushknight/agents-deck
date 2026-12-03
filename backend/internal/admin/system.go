@@ -15,6 +15,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link"
+	"github.com/brushknight/agents-deck/backend/internal/node"
 	"github.com/brushknight/agents-deck/backend/internal/pets"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/update"
@@ -209,6 +210,10 @@ type Settings struct {
 	// CPUGuard: what the deck does when the computer is busy (cpuguard).
 	CPUGuard cpuguard.Setting `json:"cpuGuard"`
 
+	// OnAway: when a machine of the workspace is out of reach, "ask" (a
+	// machine.ask event after node.AskAfter, for a card) or "nothing".
+	OnAway string `json:"onAway"`
+
 	// Wifi is the network boards get on USB. Its password is never sent back.
 	Wifi struct {
 		SSID string `json:"ssid"`
@@ -250,6 +255,9 @@ func (a *Admin) SettingsNow() Settings {
 	pc := pets.ConfigOf(cfg["pets"])
 	s.Pets, s.PetFirstLevel, s.PetStep = pc.On, pc.FirstLevel, pc.Step
 	s.CPUGuard = cpuguard.FromConfig(cfg["cpuGuard"])
+	if s.OnAway = str(cfg, "onAway", node.DefaultOnAway); s.OnAway != node.OnAwayNothing {
+		s.OnAway = node.OnAwayAsk
+	}
 	s.Network = str(cfg, "deviceAddr", ":7341") != ""
 	s.NetworkRunning = a.NetworkOn
 	if a.WifiSSID != nil {
@@ -279,6 +287,7 @@ type SettingsPatch struct {
 	PetFirstLevel     *int64         `json:"petFirstLevel"`
 	PetStep           *float64       `json:"petStep"`
 	Network           *bool          `json:"network"`
+	OnAway            *string        `json:"onAway"`
 	Magic             *devices.Magic `json:"magic"` // the whole setting
 	// CPUGuard: the keys given change ({"hold": false}), the others stay.
 	CPUGuard json.RawMessage `json:"cpuGuard"`
@@ -319,6 +328,9 @@ func (a *Admin) patchSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	case p.Updates != nil && !oneOf(*p.Updates, UpdatesNotify, UpdatesAuto, UpdatesOff):
 		writeErr(w, http.StatusBadRequest, `updates must be "notify", "auto" or "off"`)
+		return
+	case p.OnAway != nil && !oneOf(*p.OnAway, node.OnAwayAsk, node.OnAwayNothing):
+		writeErr(w, http.StatusBadRequest, `onAway must be "ask" or "nothing"`)
 		return
 	case p.UsageEverySession != nil && a.UsageEverySession == nil:
 		writeErr(w, http.StatusNotImplemented, "reporting usage from every session is not available here")
@@ -390,6 +402,9 @@ func (a *Admin) patchSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if p.UsageEverySession != nil {
 			cfg["usageEverySession"] = *p.UsageEverySession
+		}
+		if p.OnAway != nil {
+			cfg["onAway"] = *p.OnAway
 		}
 		if p.Pets != nil || petLevels {
 			// Written as {"on", "firstLevel", "step"}; an older "pets": true reads the same.

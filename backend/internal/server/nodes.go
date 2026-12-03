@@ -2,12 +2,15 @@ package server
 
 // Multi-node (internal/node): the routes other machines of the workspace
 // call, on the device listener only (never on 127.0.0.1:7340 or the unix
-// socket), and the local ones `agentctl machines` calls on the unix socket.
+// socket), and the ones that run this machine's part: /local/machines for
+// `agentctl machines` on the unix socket, and the same handlers as
+// /admin/v1/machines for the dashboard (never on the network listener).
 
 import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -69,16 +72,27 @@ type MachineRow struct {
 	Scope    string    `json:"scope"`             // what it may do here
 }
 
-// localMachines adds the unix-socket routes behind `agentctl machines`.
-func (s *Server) localMachines(mux *http.ServeMux) {
+// noWorkspace says why this machine can't be in a workspace.
+const noWorkspace = "this machine isn't set up for a workspace (no network listener: deviceAddr is empty)"
+
+// machineRoutes adds the routes that run this machine's part of the
+// workspace under prefix: "/local/" (unix socket, `agentctl machines`) or
+// "/admin/v1/" (the dashboard and the unix socket). One implementation for
+// both; under /admin/v1, GET machines without a network listener answers
+// {"enabled": false, "why"} instead of 501, for the page to explain.
+func (s *Server) machineRoutes(mux *http.ServeMux, prefix string) {
 	need := func(w http.ResponseWriter) bool {
 		if s.Node == nil {
-			writeErr(w, http.StatusNotImplemented, "this machine isn't set up for a workspace (no network listener: deviceAddr is empty)")
+			writeErr(w, http.StatusNotImplemented, noWorkspace)
 			return false
 		}
 		return true
 	}
-	mux.HandleFunc("GET /local/machines", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+prefix+"machines", func(w http.ResponseWriter, r *http.Request) {
+		if s.Node == nil && prefix != "/local/" {
+			writeJSON(w, http.StatusOK, map[string]any{"enabled": false, "why": noWorkspace, "machines": []MachineRow{}, "words": machineWords()})
+			return
+		}
 		if !need(w) {
 			return
 		}
@@ -95,9 +109,14 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 			}
 			rows = append(rows, row)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"name": s.Node.Name, "machines": rows})
+		local := 0
+		if s.Node.LocalAgents != nil {
+			local = len(s.Node.LocalAgents())
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "name": s.Node.Name, "platform": node.Platform(),
+			"agents": local, "machines": rows, "words": machineWords()})
 	})
-	mux.HandleFunc("POST /local/machines/invite", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+prefix+"machines/invite", func(w http.ResponseWriter, r *http.Request) {
 		if !need(w) {
 			return
 		}
@@ -106,10 +125,15 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		addrs := s.joinAddresses()
+		cmd := "agentctl machines join <this machine's address>:" + s.Node.DevicePort + " " + code
+		if len(addrs) > 0 {
+			cmd = "agentctl machines join " + addrs[0] + " " + code
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"name": s.Node.Name, "code": code, "expires": exp,
-			"port": s.Node.DevicePort, "fingerprint": s.CA.Fingerprint()})
+			"port": s.Node.DevicePort, "fingerprint": s.CA.Fingerprint(), "command": cmd, "addresses": addrs})
 	})
-	mux.HandleFunc("POST /local/machines/join", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+prefix+"machines/join", func(w http.ResponseWriter, r *http.Request) {
 		if !need(w) {
 			return
 		}
@@ -125,9 +149,10 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 			writeErr(w, http.StatusBadGateway, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"name": x.Name, "address": x.Address, "scope": devices.NodeJoinScope})
+		writeJSON(w, http.StatusOK, map[string]any{"name": x.Name, "address": x.Address, "scope": devices.NodeJoinScope,
+			"fingerprint": x.CAFingerprint})
 	})
-	mux.HandleFunc("POST /local/machines/remove", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+prefix+"machines/remove", func(w http.ResponseWriter, r *http.Request) {
 		if !need(w) {
 			return
 		}
@@ -143,7 +168,7 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"name": b.Name, "told": told})
 	})
-	mux.HandleFunc("GET /local/outbox", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+prefix+"outbox", func(w http.ResponseWriter, r *http.Request) {
 		if !need(w) {
 			return
 		}
@@ -153,7 +178,7 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"outbox": rows})
 	})
-	mux.HandleFunc("POST /local/outbox/cancel", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+prefix+"outbox/cancel", func(w http.ResponseWriter, r *http.Request) {
 		if !need(w) {
 			return
 		}
@@ -171,7 +196,7 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 		}
 		writeErr(w, http.StatusNotFound, "no waiting call with that key (it went already, or was cancelled)")
 	})
-	mux.HandleFunc("POST /local/machines/leave", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+prefix+"machines/leave", func(w http.ResponseWriter, r *http.Request) {
 		if !need(w) {
 			return
 		}
@@ -182,6 +207,27 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"left": names})
 	})
+}
+
+// machineWords are what screens say about machines, from the service so no
+// screen types them: the word for a machine that can't be reached, how long
+// before "Ask me" asks, and what a machine that joins may do here.
+func machineWords() map[string]any {
+	return map[string]any{"away": node.AwayWord, "askAfterSeconds": int(node.AskAfter.Seconds()),
+		"joinScope": string(devices.NodeJoinScope)}
+}
+
+// joinAddresses are the host:port another machine can join this one at,
+// best first: the addresses boards find the deck at (the .local name, then
+// this computer's addresses), on the device port.
+func (s *Server) joinAddresses() []string {
+	out := []string{}
+	for _, h := range s.DeviceHosts {
+		if h != "" {
+			out = append(out, net.JoinHostPort(h, s.Node.DevicePort))
+		}
+	}
+	return out
 }
 
 // RunNode wires the workspace to this machine's agents and keeps the links

@@ -210,17 +210,20 @@ func (m *Manager) deliver(ctx context.Context, name string) {
 		m.omu.Lock()
 		dir := m.outboxDir(name)
 		_ = os.MkdirAll(filepath.Join(dir, "results"), 0o700)
+		var went []Call
 		for _, a := range answers {
 			_ = writeJSONFile(filepath.Join(dir, "results", a.Key+".json"), a)
 			for _, c := range calls {
 				if c.Key == a.Key {
 					_ = os.Remove(filepath.Join(dir, fmt.Sprintf("%012d.json", c.Seq)))
+					went = append(went, c)
 				}
 			}
 		}
 		m.inflight[name] = nil
 		pruneResults(filepath.Join(dir, "results"), m.clock())
 		m.omu.Unlock()
+		m.counted(name, went) // after omu: counted takes the link's lock
 		if err != nil || len(answers) < len(calls) {
 			return
 		}

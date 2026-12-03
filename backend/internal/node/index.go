@@ -338,6 +338,19 @@ func (m *Manager) RemoteAgents() []model.Agent {
 	return out
 }
 
+// agentCounts is how many agents each other machine runs, by name (its
+// last index here).
+func (m *Manager) agentCounts() map[string]int {
+	machines := m.List()
+	m.xmu.Lock()
+	defer m.xmu.Unlock()
+	out := make(map[string]int, len(machines))
+	for _, x := range machines {
+		out[x.Name] = len(m.remoteSetLocked(x.Name).Agents)
+	}
+	return out
+}
+
 // RemoteOwner says which machine an id@tag agent belongs to, and its id there.
 func (m *Manager) RemoteOwner(id string) (machine, localID string, ok bool) {
 	at := strings.LastIndexByte(id, '@')

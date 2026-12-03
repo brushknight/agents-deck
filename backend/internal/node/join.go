@@ -62,7 +62,8 @@ type joinAnswer struct {
 type Hello struct {
 	Name        string `json:"name"`
 	Version     string `json:"version"`
-	Fingerprint string `json:"fingerprint"` // its CA
+	Fingerprint string `json:"fingerprint"`        // its CA
+	Platform    string `json:"platform,omitempty"` // "macOS", "Linux", "Windows" (Platform)
 }
 
 // ---- the member's side (served on the device listener only) -----------------------------------
@@ -169,7 +170,7 @@ func (m *Manager) ServeJoinFinish(w http.ResponseWriter, r *http.Request, d devi
 
 // ServeHello: GET /node/v1/hello, for nodes.
 func (m *Manager) ServeHello(w http.ResponseWriter, r *http.Request, d devices.Device) {
-	writeJSON(w, http.StatusOK, Hello{Name: m.Name, Version: m.Version, Fingerprint: m.CA.Fingerprint()})
+	writeJSON(w, http.StatusOK, Hello{Name: m.Name, Version: m.Version, Fingerprint: m.CA.Fingerprint(), Platform: Platform()})
 }
 
 // ServeLeave: POST /node/v1/leave: the calling machine removed this one, or

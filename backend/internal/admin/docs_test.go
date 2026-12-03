@@ -25,6 +25,19 @@ func TestDocsListEveryCall(t *testing.T) {
 	for _, m := range regexp.MustCompile(`mux\.HandleFunc\("((?:GET|POST|PATCH|DELETE) /admin/v1/[^"]+)"`).FindAllStringSubmatch(string(src), -1) {
 		routed[m[1]] = true
 	}
+	// This machine's part of the workspace is served under /admin/v1 too,
+	// from the server package (machineRoutes, shared with /local/).
+	nodes, err := os.ReadFile("../server/nodes.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	machines := regexp.MustCompile(`mux\.HandleFunc\("(GET|POST) "\+prefix\+"([^"]+)"`).FindAllStringSubmatch(string(nodes), -1)
+	if len(machines) < 7 {
+		t.Fatalf("found only %d machine routes", len(machines))
+	}
+	for _, m := range machines {
+		routed[m[1]+" /admin/v1/"+m[2]] = true
+	}
 	if len(routed) < 15 {
 		t.Fatalf("found only %d routes", len(routed))
 	}
