@@ -146,7 +146,7 @@ type FieldGroup int32
 
 const (
 	FieldGroup_FIELDS_NONE    FieldGroup = 0
-	FieldGroup_FIELDS_TILE    FieldGroup = 1  // title, tool, status, status_since, folder, context, unseen, lost, focused, external, app, hat, account, activity.tool, subagent_count, attention_slot, queued, slowed, slowed_by_you, project, pet, out_until
+	FieldGroup_FIELDS_TILE    FieldGroup = 1  // title, tool, status, status_since, folder, context, unseen, lost, focused, external, app, hat, account, activity.tool, subagent_count, attention_slot, queued, slowed, slowed_by_you, project, pet, out_until, machine, machine_tag, reachable, machine_color
 	FieldGroup_FIELDS_CARD    FieldGroup = 2  // ai_title, cwd, branch, model, model_label, effort, activity.detail, last_prompt, last_answer, last_answer_at, error, resumable, attached, subagents, started_at, updated_at, last_active, project_folder
 	FieldGroup_FIELDS_PROMPT  FieldGroup = 4  // waiting
 	FieldGroup_FIELDS_NUMBERS FieldGroup = 8  // tokens, cost_usd, turns, cpu
@@ -2371,7 +2371,7 @@ type Agent struct {
 	OutUntilMs     int64                  `protobuf:"varint,44,opt,name=out_until_ms,json=outUntilMs,proto3" json:"out_until_ms,omitempty"`               // its account (or its model) is out of usage until then; 0 = not out
 	LastAnswer     string                 `protobuf:"bytes,45,opt,name=last_answer,json=lastAnswer,proto3" json:"last_answer,omitempty"`                  // its reply that ended its latest finished turn, as plain text
 	LastAnswerAtMs int64                  `protobuf:"varint,46,opt,name=last_answer_at_ms,json=lastAnswerAtMs,proto3" json:"last_answer_at_ms,omitempty"` // when it gave that reply; 0 = no answer yet
-	// Multi-node: the machine it runs on (card), its tag (the id is <id>@<tag>)
+	// Multi-node: the machine it runs on, its tag (the id is <id>@<tag>)
 	// and whether that machine can be reached now (tile): false = show it grey
 	// with its last known state. On a deck without other machines: "", "", true.
 	Machine    string `protobuf:"bytes,47,opt,name=machine,proto3" json:"machine,omitempty"`

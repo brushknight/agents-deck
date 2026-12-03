@@ -1008,6 +1008,28 @@ static void test_tiles(void)
 	CHECK(wt->options[1].selected && !wt->options[0].selected);
 	CHECK(wt->attention_slot == 4 && t.tiles[0].attention_slot == 0);
 	CHECK(wt->queued == 255 && t.tiles[0].queued == 0);
+	/* A deck of one: no letter, never gone (reachable isn't sent false). */
+	CHECK(t.tiles[0].machine_letter == 0 && !t.tiles[0].gone);
+
+	/* Two machines: this one's agent by its name, the other's by its tag
+	 * (lower case becomes upper), and gone while its machine is away. */
+	f = mk_agent("a", 0, agentsdeck_link_v1_Status_STATUS_IDLE, "zero");
+	strcpy(f.body.agent_changed.agent.machine, "mac");
+	f.body.agent_changed.agent.machine_color = 1;
+	f.body.agent_changed.agent.reachable = true;
+	deck_tiles_handle(&t, &f);
+	f = mk_agent("d@h", 3, agentsdeck_link_v1_Status_STATUS_WAITING, "away");
+	strcpy(f.body.agent_changed.agent.machine, "home-1");
+	strcpy(f.body.agent_changed.agent.machine_tag, "h");
+	f.body.agent_changed.agent.machine_color = 9; /* out of range: colour 0 */
+	f.body.agent_changed.agent.reachable = false;
+	deck_tiles_handle(&t, &f);
+	const deck_tile_t *mt = deck_tiles_find(&t, "a"), *rt = deck_tiles_find(&t, "d@h");
+	CHECK(mt && mt->machine_letter == 'M' && mt->machine_color == 1 && !mt->gone);
+	CHECK(rt && rt->machine_letter == 'H' && rt->machine_color == 0 && rt->gone);
+	CHECK(deck_machine_rgb(0) == 0x4FB3A6 && deck_machine_rgb(1) == 0xE8B94A && deck_machine_rgb(7) == 0xE07A5F);
+	CHECK(deck_machine_rgb(200) == 0x4FB3A6);
+	deck_tiles_remove(&t, "d@h"); /* the checks below count three */
 	CHECK(deck_tiles_count_status(&t, agentsdeck_link_v1_Status_STATUS_RUNNING) == 1);
 
 	/* Move b to slot 0, remove a. */

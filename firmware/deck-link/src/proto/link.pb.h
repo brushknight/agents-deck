@@ -29,7 +29,7 @@ typedef enum _agentsdeck_link_v1_Scope {
 /* Bits of Subscribe.fields. id and slot are always sent. */
 typedef enum _agentsdeck_link_v1_FieldGroup {
     agentsdeck_link_v1_FieldGroup_FIELDS_NONE = 0,
-    agentsdeck_link_v1_FieldGroup_FIELDS_TILE = 1, /* title, tool, status, status_since, folder, context, unseen, lost, focused, external, app, hat, account, activity.tool, subagent_count, attention_slot, queued, slowed, slowed_by_you, project, pet, out_until */
+    agentsdeck_link_v1_FieldGroup_FIELDS_TILE = 1, /* title, tool, status, status_since, folder, context, unseen, lost, focused, external, app, hat, account, activity.tool, subagent_count, attention_slot, queued, slowed, slowed_by_you, project, pet, out_until, machine, machine_tag, reachable, machine_color */
     agentsdeck_link_v1_FieldGroup_FIELDS_CARD = 2, /* ai_title, cwd, branch, model, model_label, effort, activity.detail, last_prompt, last_answer, last_answer_at, error, resumable, attached, subagents, started_at, updated_at, last_active, project_folder */
     agentsdeck_link_v1_FieldGroup_FIELDS_PROMPT = 4, /* waiting */
     agentsdeck_link_v1_FieldGroup_FIELDS_NUMBERS = 8, /* tokens, cost_usd, turns, cpu */
@@ -678,7 +678,7 @@ typedef struct _agentsdeck_link_v1_Agent {
     int64_t out_until_ms; /* its account (or its model) is out of usage until then; 0 = not out */
     char last_answer[160]; /* its reply that ended its latest finished turn, as plain text */
     int64_t last_answer_at_ms; /* when it gave that reply; 0 = no answer yet */
-    /* Multi-node: the machine it runs on (card), its tag (the id is <id>@<tag>)
+    /* Multi-node: the machine it runs on, its tag (the id is <id>@<tag>)
  and whether that machine can be reached now (tile): false = show it grey
  with its last known state. On a deck without other machines: "", "", true. */
     char machine[33];

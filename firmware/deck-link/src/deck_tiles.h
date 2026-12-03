@@ -59,6 +59,13 @@ typedef struct {
 	bool focused;
 	bool lost;
 	uint8_t queued; /* prompts waiting for its turn to end (Agent.queued, at most 255) */
+	/* Multi-machine: its machine's letter ('H'; 0 on a deck of one, where
+	 * nothing about machines shows), that machine's colour (0..7, draw
+	 * deck_machine_rgb(machine_color)), and gone: the machine is out of
+	 * reach, this is its last known state (draw it grey, "away"). */
+	char machine_letter;
+	uint8_t machine_color;
+	bool gone;
 	/* The prompt (needs FIELDS_PROMPT in the subscription). */
 	bool has_prompt;
 	char prompt_id[16];
@@ -96,6 +103,10 @@ int deck_tiles_count_status(const deck_tiles_t *t, agentsdeck_link_v1_Status sta
 const deck_tile_t *deck_tiles_first_waiting(const deck_tiles_t *t);
 /* The index of the tile's primary option, or -1. */
 int deck_tile_primary(const deck_tile_t *tile);
+
+/* A machine's colour as 0xRRGGBB, the same palette as every other screen
+ * (docs/protocol.md, Machines); out of range gives colour 0. */
+uint32_t deck_machine_rgb(uint8_t color);
 
 /* "running", "waiting", ... for logs and small screens. */
 const char *deck_status_name(agentsdeck_link_v1_Status status);
