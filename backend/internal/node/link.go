@@ -21,7 +21,9 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"runtime"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -33,6 +35,7 @@ var (
 	BackoffMin     = 1 * time.Second  // reconnecting: the first wait,
 	BackoffMax     = 60 * time.Second // doubling up to this
 	WatchEvery     = time.Second      // how often reachability is looked at
+	BackWait       = 30 * time.Second // machine.back waits at most this long for the outbox to drain
 )
 
 // AwayWord is what screens say about a machine that can't be reached. Every
@@ -63,38 +66,74 @@ type State struct {
 	AwaySince time.Time `json:"awaySince,omitzero"` // since when it can't be reached
 	RTTMs     int       `json:"rttMs,omitempty"`    // the last heartbeat's round trip
 	Version   string    `json:"version,omitempty"`
-	Waiting   int       `json:"waiting"` // calls in this machine's outbox for it
+	Platform  string    `json:"platform,omitempty"` // "macOS", "Linux" or "Windows", from its heartbeat
+	Agents    int       `json:"agents"`             // how many agents it runs (its last index)
+	Waiting   int       `json:"waiting"`            // calls in this machine's outbox for it
 	// OneWay: it calls this machine, but this machine can't reach it (its
 	// port 7341 closed, or no route): its calls arrive, ours wait.
 	OneWay bool `json:"oneWay,omitempty"`
 }
 
 // Event is what the link tells subscribers (the /v1/events stream): Kind
-// "machines" when any machine's state changed, "machine.ask" once per
-// absence (see OnAwayAsk).
+// "machines" when any machine's state changed (reachable, or how many calls
+// wait for it), "machine.ask" once per absence (see OnAwayAsk), and
+// "machine.back" once per return, with what went to it from the outbox.
 type Event struct {
-	Kind    string `json:"kind"`
-	Machine string `json:"machine,omitempty"`
-	Since   string `json:"since,omitempty"`
+	Kind      string     `json:"kind"`
+	Machine   string     `json:"machine,omitempty"`
+	Since     string     `json:"since,omitempty"` // when it went out of reach
+	Back      string     `json:"back,omitempty"`  // machine.back: when it was reachable again
+	Delivered *Delivered `json:"delivered,omitempty"`
+}
+
+// Delivered counts the waiting calls that went to a machine after it came
+// back, by kind (machine.back).
+type Delivered struct {
+	Prompts int `json:"prompts"`
+	Answers int `json:"answers"`
+	Other   int `json:"other"`
+}
+
+// comeback is a return being counted: from when the machine was reachable
+// again until its outbox drained (or BackWait passed).
+type comeback struct {
+	since, at time.Time
+	got       Delivered
 }
 
 type peer struct {
 	lastOK, heard, awaySince time.Time
 	rtt                      time.Duration
-	version                  string
+	version, platform        string
 	reachable, asked         bool
+	reachedOnce              bool      // reachable at some point in this run: a later flip is a return
+	waiting                  int       // calls waiting for it at the last watch (a change redraws the screens)
+	back                     *comeback // nil unless a return is being counted
 	wake                     chan struct{}
 	client                   *http.Client
+}
+
+// Platform is this machine's operating system as screens name it.
+func Platform() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "macOS"
+	case "linux":
+		return "Linux"
+	case "windows":
+		return "Windows"
+	}
+	return runtime.GOOS
 }
 
 // timings is a copy of the settings above, taken when Run starts, so the
 // link's goroutines never read the shared ones.
 type timings struct {
-	heartbeat, away, backoffMin, backoffMax, watch, ask time.Duration
+	heartbeat, away, backoffMin, backoffMax, watch, ask, back time.Duration
 }
 
 func current() timings {
-	return timings{HeartbeatEvery, AwayAfter, BackoffMin, BackoffMax, WatchEvery, AskAfter}
+	return timings{HeartbeatEvery, AwayAfter, BackoffMin, BackoffMax, WatchEvery, AskAfter, BackWait}
 }
 
 // linkState is the link's part of the Manager.
@@ -119,11 +158,18 @@ func (m *Manager) peer(name string) *peer {
 }
 
 // Heard notes a request from a machine. It doesn't make it reachable (this
-// machine's own dial decides that); it tells a one-way link apart.
+// machine's own dial decides that); it tells a one-way link apart. A machine
+// out of reach that calls is likely back: its loop tries at once instead of
+// waiting out its backoff (up to BackoffMax).
 func (m *Manager) Heard(name string) {
 	m.lmu.Lock()
-	m.peer(name).heard = m.clock()
+	p := m.peer(name)
+	p.heard = m.clock()
+	away := !p.reachable
 	m.lmu.Unlock()
+	if away {
+		m.Wake(name)
+	}
 }
 
 // Subscribe receives the link's events until cancel.
@@ -154,6 +200,7 @@ func (m *Manager) publish(e Event) {
 // States is every machine's state, by name.
 func (m *Manager) States() []State {
 	names := m.List()
+	agents := m.agentCounts()
 	m.lmu.Lock()
 	defer m.lmu.Unlock()
 	if m.tm == (timings{}) {
@@ -162,7 +209,8 @@ func (m *Manager) States() []State {
 	out := make([]State, 0, len(names))
 	for _, x := range names {
 		p := m.peer(x.Name)
-		s := State{Name: x.Name, Reachable: p.reachable, Version: p.version, Waiting: m.Pending(x.Name)}
+		s := State{Name: x.Name, Reachable: p.reachable, Version: p.version, Platform: p.platform,
+			Agents: agents[x.Name], Waiting: m.Pending(x.Name)}
 		if p.reachable {
 			s.RTTMs = int(p.rtt.Milliseconds())
 		} else {
@@ -231,6 +279,7 @@ func (m *Manager) dial(ctx context.Context, name string) {
 		} else {
 			backoff = 0
 			m.deliver(ctx, name)
+			m.backDrained(name)
 			if _, err := m.pushIndex(ctx, name); err != nil {
 				wait = min(wait, tm.backoffMin) // try again soon; the next beat decides reachability
 			}
@@ -283,7 +332,7 @@ func (m *Manager) beat(ctx context.Context, name string) error {
 	}
 	m.lmu.Lock()
 	p := m.peer(name)
-	p.lastOK, p.rtt, p.version = m.clock(), time.Since(start), h.Version
+	p.lastOK, p.rtt, p.version, p.platform = m.clock(), time.Since(start), h.Version, h.Platform
 	m.lmu.Unlock()
 	m.watch()
 	return nil
@@ -333,9 +382,14 @@ func (m *Manager) watch() {
 			changed = changed || flip
 			p.reachable = reach
 			if reach {
+				if p.reachedOnce && !p.awaySince.IsZero() { // a return, not the first dial of this run
+					p.back = &comeback{since: p.awaySince, at: now}
+				}
+				p.reachedOnce = true
 				p.awaySince, p.asked = time.Time{}, false
 				log.Printf("node: %s is reachable", name)
 			} else {
+				m.publishBackLocked(name, p) // gone again before it drained: what went so far
 				p.awaySince = last
 				if last.IsZero() {
 					p.awaySince = now
@@ -349,8 +403,57 @@ func (m *Manager) watch() {
 			p.asked = true
 			m.publish(Event{Kind: "machine.ask", Machine: name, Since: p.awaySince.UTC().Format(time.RFC3339)})
 		}
+		if p.back != nil && now.Sub(p.back.at) >= m.tm.back {
+			m.publishBackLocked(name, p) // still draining after BackWait: what went so far
+		}
+		if w := m.Pending(name); w != p.waiting {
+			p.waiting, changed = w, true
+		}
 	}
 	if changed {
 		m.publish(Event{Kind: "machines"})
 	}
+}
+
+// counted adds calls that went to a machine to the return being counted, if
+// one is (deliver, after their answers came).
+func (m *Manager) counted(name string, calls []Call) {
+	m.lmu.Lock()
+	defer m.lmu.Unlock()
+	b := m.peer(name).back
+	if b == nil {
+		return
+	}
+	for _, c := range calls {
+		switch path := strings.SplitN(c.Path, "?", 2)[0]; {
+		case strings.HasSuffix(path, "/prompt"):
+			b.got.Prompts++
+		case strings.HasSuffix(path, "/answer"):
+			b.got.Answers++
+		default:
+			b.got.Other++
+		}
+	}
+}
+
+// backDrained sends machine.back once the outbox for a machine that came
+// back is empty (dial, after deliver).
+func (m *Manager) backDrained(name string) {
+	if m.Pending(name) > 0 {
+		return // the rest goes on the next try, or BackWait sends what went
+	}
+	m.lmu.Lock()
+	defer m.lmu.Unlock()
+	m.publishBackLocked(name, m.peer(name))
+}
+
+// publishBackLocked sends the one machine.back of a return and ends it; lmu held.
+func (m *Manager) publishBackLocked(name string, p *peer) {
+	if p.back == nil {
+		return
+	}
+	got := p.back.got
+	m.publish(Event{Kind: "machine.back", Machine: name, Since: p.back.since.UTC().Format(time.RFC3339),
+		Back: p.back.at.UTC().Format(time.RFC3339), Delivered: &got})
+	p.back = nil
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/flash"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/node"
 	"github.com/brushknight/agents-deck/backend/internal/pets"
 	"github.com/brushknight/agents-deck/backend/internal/serial"
 	"github.com/brushknight/agents-deck/backend/internal/service"
@@ -945,5 +946,26 @@ func TestSettingsUsageEverySession(t *testing.T) {
 	}
 	if len(calls) != 2 || !calls[0] || calls[1] {
 		t.Errorf("calls %v", calls)
+	}
+}
+
+// "When a machine is out of reach": ask by default, read and written
+// through the settings as config.json "onAway", which the link reads live.
+func TestSettingsOnAway(t *testing.T) {
+	r := newRig(t)
+	if _, got := r.do(t, "GET", "/admin/v1/settings", ""); got["onAway"] != node.DefaultOnAway {
+		t.Errorf("default: %v", got["onAway"])
+	}
+	if code, out := r.do(t, "PATCH", "/admin/v1/settings", `{"onAway":"nothing"}`); code != 200 {
+		t.Fatalf("patch: %d %v", code, out)
+	}
+	if _, got := r.do(t, "GET", "/admin/v1/settings", ""); got["onAway"] != node.OnAwayNothing {
+		t.Errorf("after nothing: %v", got["onAway"])
+	}
+	if cfg, _ := os.ReadFile(r.a.Config); !strings.Contains(string(cfg), `"onAway": "nothing"`) {
+		t.Errorf("config.json:\n%s", cfg)
+	}
+	if code, _ := r.do(t, "PATCH", "/admin/v1/settings", `{"onAway":"later"}`); code != 400 {
+		t.Errorf("a value it doesn't know: %d", code)
 	}
 }

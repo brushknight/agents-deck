@@ -44,7 +44,7 @@ var limits = map[string]limit{
 	"AccountList.accounts": {count: 4},
 	"AccountInfo.name":     {size: 16}, "AccountInfo.color": {size: 12},
 	"MachineList.machines": {count: 4},
-	"MachineInfo.name":     {size: 33}, "MachineInfo.version": {size: 24},
+	"MachineInfo.name":     {size: 33}, "MachineInfo.version": {size: 24}, "MachineInfo.platform": {size: 12},
 	"QueueList.prompts": {count: 4}, "QueuedPrompt.id": {size: 8}, "QueuedPrompt.text": {size: 64}, "QueuedPrompt.by": {size: 24},
 	"Restore.agent_ids":     {size: 12, count: 16},
 	"RestoreResult.results": {count: 16},

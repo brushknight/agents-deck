@@ -194,6 +194,9 @@ type Server struct {
 	held    stash    // the magic trick: what the receiver holds (stash.go)
 	queue   delivery // typing queued prompts in (queue.go)
 	apiMux  http.Handler
+
+	adminOnce sync.Once
+	adminMux  http.Handler
 }
 
 // sharedAPI is one API mux for in-process callers (Dispatch).
@@ -682,11 +685,7 @@ func (s *Server) webHandler(hostOK func(*http.Request) bool, pre func(http.Respo
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/admin/") {
-			if s.Admin == nil {
-				writeErr(w, http.StatusNotFound, "this service has no management API")
-				return
-			}
-			s.audited("web", s.Admin).ServeHTTP(w, r)
+			s.audited("web", s.adminHandler()).ServeHTTP(w, r)
 			return
 		}
 		s.audited("web", api).ServeHTTP(w, r)
@@ -726,17 +725,34 @@ func ServeLocal(addr string, h http.Handler) error {
 	return srv.ListenAndServe()
 }
 
+// adminHandler is /admin/v1: the management API (internal/admin) and this
+// machine's part of the workspace (machineRoutes). The dashboard and the
+// unix socket serve it; the network listener never does.
+func (s *Server) adminHandler() http.Handler {
+	s.adminOnce.Do(func() {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/admin/", func(w http.ResponseWriter, r *http.Request) {
+			if s.Admin == nil {
+				writeErr(w, http.StatusNotFound, "this service has no management API")
+				return
+			}
+			s.Admin.ServeHTTP(w, r)
+		})
+		s.machineRoutes(mux, "/admin/v1/")
+		s.adminMux = mux
+	})
+	return s.adminMux
+}
+
 // ---- unix socket (hooks, CLI) --------------------------------------------
 
 func (s *Server) UnixHandler(lc LocalController) http.Handler {
 	api := s.api()
 	mux := http.NewServeMux()
 	mux.Handle("/v1/", s.audited("local", api))
-	if s.Admin != nil {
-		mux.Handle("/admin/v1/", s.audited("local", s.Admin))
-	}
+	mux.Handle("/admin/", s.audited("local", s.adminHandler()))
 	s.localDevices(mux)
-	s.localMachines(mux)
+	s.machineRoutes(mux, "/local/")
 	if s.LinkUpgrade != nil {
 		mux.HandleFunc("POST /local/link", s.LinkUpgrade)
 	}
