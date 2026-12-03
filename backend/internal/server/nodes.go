@@ -90,7 +90,7 @@ func (s *Server) machineRoutes(mux *http.ServeMux, prefix string) {
 	}
 	mux.HandleFunc("GET "+prefix+"machines", func(w http.ResponseWriter, r *http.Request) {
 		if s.Node == nil && prefix != "/local/" {
-			writeJSON(w, http.StatusOK, map[string]any{"enabled": false, "why": noWorkspace, "machines": []MachineRow{}})
+			writeJSON(w, http.StatusOK, map[string]any{"enabled": false, "why": noWorkspace, "machines": []MachineRow{}, "words": machineWords()})
 			return
 		}
 		if !need(w) {
@@ -114,7 +114,7 @@ func (s *Server) machineRoutes(mux *http.ServeMux, prefix string) {
 			local = len(s.Node.LocalAgents())
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "name": s.Node.Name, "platform": node.Platform(),
-			"agents": local, "machines": rows})
+			"agents": local, "machines": rows, "words": machineWords()})
 	})
 	mux.HandleFunc("POST "+prefix+"machines/invite", func(w http.ResponseWriter, r *http.Request) {
 		if !need(w) {
@@ -207,6 +207,14 @@ func (s *Server) machineRoutes(mux *http.ServeMux, prefix string) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"left": names})
 	})
+}
+
+// machineWords are what screens say about machines, from the service so no
+// screen types them: the word for a machine that can't be reached, how long
+// before "Ask me" asks, and what a machine that joins may do here.
+func machineWords() map[string]any {
+	return map[string]any{"away": node.AwayWord, "askAfterSeconds": int(node.AskAfter.Seconds()),
+		"joinScope": string(devices.NodeJoinScope)}
 }
 
 // joinAddresses are the host:port another machine can join this one at,

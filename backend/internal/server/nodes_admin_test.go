@@ -61,6 +61,9 @@ func TestAdminMachines(t *testing.T) {
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &r) != nil {
 			t.Fatalf("%s: %d %s", h.name, w.Code, w.Body)
 		}
+		if h.path != "/local/machines" && !strings.Contains(w.Body.String(), `"words":{"askAfterSeconds":600,"away":"`+node.AwayWord+`","joinScope":"admin"}`) {
+			t.Errorf("%s: words: %s", h.name, w.Body)
+		}
 		if !r.Enabled || r.Name != "studio" || r.Platform != node.Platform() || r.Agents != 2 || len(r.Machines) != 1 || r.Machines[0].Name != "attic" {
 			t.Errorf("%s: %s", h.name, w.Body)
 		}
