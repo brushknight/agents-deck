@@ -419,8 +419,8 @@ agents, and every machine sees and acts on all of them. **Machines**, under Deck
 is where you set that up.
 
 - **In this workspace** lists every machine: its letter and colour (the same on every machine),
-  platform, version, how many agents it runs, and whether it is online or out of reach (since
-  when). A machine that reaches this one while this one can't reach it says so: its port 7341 is
+  platform, version, how many agents it runs, the accounts its agents run in now (with more than
+  one account set up), and whether it is online or out of reach (since when). A machine that reaches this one while this one can't reach it says so: its port 7341 is
   likely closed. **Remove** takes a machine out (its own agents keep running there); **Leave** takes
   this machine out of the workspace.
 - **Invite a machine** makes a one-time code that works once, for 5 minutes, and carries this
