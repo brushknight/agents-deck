@@ -161,9 +161,9 @@ with. Set it up with `agentctl telegram` ([install.md](install.md#telegram)).
 - **One agent per chat.** `agentctl telegram link <agent>` picks the private chat's agent, and `--chat <title
   or id>` a group's (`agentctl telegram chats` lists them); every batch goes there, queued while the agent is
   busy. The bot answers each batch once, in the chat it came from, naming the agent by its title:
-  `Boss got your message and a photo.`, or `Boss is busy. Your 2 messages are next in line.` while it
+  `Night shift got your message and a photo.`, or `Night shift is busy. Your 2 messages are next in line.` while it
   waits. That same answer is edited when the turn starts, and the chat shows typing… while the agent
-  works. A batch that couldn't go at first ends as `Delivered to Boss · 2 messages`. `/status` in a
+  works. A batch that couldn't go at first ends as `Delivered to Night shift · 2 messages`. `/status` in a
   chat says where it stands.
 - **Nothing is lost.** Each message is saved in its chat's inbox (`telegram/<bridge>/inbox/<chat>/<date>/<batch>/`
   in the data folder) before Telegram is told it was read. If a chat has no agent, its agent has ended, or

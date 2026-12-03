@@ -89,7 +89,7 @@ func (w what) String() string {
 	return list(words)
 }
 
-// Counts is the batch in numbers, after "Delivered to Boss · ":
+// Counts is the batch in numbers, after "Delivered to Night shift · ":
 // "1 message", "2 messages and 1 photo".
 func (w what) Counts() string {
 	words := w.words(func(c count) string { return "1 " + c.one })
@@ -285,7 +285,7 @@ func agentOrNone(agent string) string {
 	return agent
 }
 
-// txtStatus is the agent part of /status: "Boss is working, 2 waiting."
+// txtStatus is the agent part of /status: "Night shift is working, 2 waiting."
 func txtStatus(agent string, info AgentInfo, found bool) string {
 	switch {
 	case !found:
