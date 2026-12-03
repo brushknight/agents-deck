@@ -533,7 +533,10 @@ panel, the menu bar, boards) draws that entry of one palette: teal `#4FB3A6`, ye
 `#8FA8E8`, pink `#D97BA6`, green `#9BC46B`, brown `#C98B6B`, purple `#B48FE0`, red `#E07A5F`. Going
 through the workspace's names in order, each machine takes the colour its FNV-1a hash picks, or the
 next free one, so no two share one up to eight machines. A colour can change when a machine joins or
-leaves, so screens take it from the service each time and don't keep it.
+leaves, so screens take it from the service each time and don't keep it. Later: joining is between two machines
+only, and a machine doesn't introduce the others it knows. With three machines where one joined only
+one of the others, the two can count different names and give a machine different colours (fine with
+two machines, as in 0.7.0).
 
 **Acting on another machine's agent.** Every `/v1/agents/<id>@<tag>/…` call (answer, prompt and the
 queue, interrupt, stop, rename; reading its queue too) is checked against the caller's scope on this
