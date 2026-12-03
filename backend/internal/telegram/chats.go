@@ -186,12 +186,6 @@ func (b *Bridge) group(ctx context.Context, m *Message, cmd, arg string) error {
 		b.stranger(m.Chat.ID)
 		return nil
 	}
-	if from := m.MigrateFromChatID; from != 0 {
-		return b.migrate(from, m.Chat.ID)
-	}
-	if to := m.MigrateToChatID; to != 0 {
-		return b.migrate(m.Chat.ID, to)
-	}
 	link := cfg.chat(m.Chat.ID)
 	switch cmd {
 	case "/start", "/help":
@@ -225,6 +219,10 @@ func (b *Bridge) linkGroup(ctx context.Context, m *Message) error {
 		kind = KindSupergroup
 	}
 	read := b.readState(ctx, m.Chat.ID)
+	if read == ReadUnknown {
+		b.reply(ctx, m.Chat.ID, "I couldn't check whether I'm an admin here. Send /link again in a moment.")
+		return nil
+	}
 	if read != ReadAll {
 		if l := b.Config().chat(m.Chat.ID); l != nil && l.ReadState != read {
 			_ = b.Update(func(c *Config) { c.chat(m.Chat.ID).ReadState = read })
@@ -336,6 +334,8 @@ func (b *Bridge) migrate(from, to int64) error {
 		for _, bt := range append(q.queue, q.open) {
 			if bt != nil {
 				bt.Chat = to
+				// mergeDir's "-2" suffix on a name clash isn't followed here; a
+				// clash needs the same second and message id in both chats.
 				bt.dir = filepath.Join(b.chatInbox(to), filepath.Base(filepath.Dir(bt.dir)), filepath.Base(bt.dir))
 			}
 		}
@@ -352,6 +352,9 @@ func (b *Bridge) migrate(from, to int64) error {
 			if c.chat(to) == nil {
 				l.ChatID, l.Kind = to, KindSupergroup
 				return
+			}
+			if n := c.chat(to); n.Agent == "" { // linked again before the move: keep the old link's agent
+				n.Agent, n.AgentTitle = l.Agent, l.AgentTitle
 			}
 			kept := c.Chats[:0]
 			for _, x := range c.Chats {

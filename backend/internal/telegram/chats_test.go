@@ -263,6 +263,24 @@ func TestSupergroupMigration(t *testing.T) {
 	if got := h.prompts(); len(got) != 1 || got[0].agent != "k3f9a2" {
 		t.Fatalf("delivered %v", got)
 	}
+
+	// The supergroup /link-ed before the move was handled: the old link's
+	// agent isn't lost with the old entry.
+	const super2, old2 = -1019, -1018
+	f.member[fmt.Sprint(old2)], f.member[fmt.Sprint(super2)] = "administrator", "administrator"
+	g := groupMsg(10, paired, "/link")
+	g.Chat.ID = old2
+	must(t, h.handle(ctx, g))
+	must(t, h.Update(func(c *Config) { c.chat(old2).Agent, c.chat(old2).AgentTitle = "q601r3", "Sorting desk" }))
+	g2 := groupMsg(11, paired, "/link")
+	g2.Chat = Chat{ID: super2, Type: "supergroup", Title: "Made-up Team"}
+	must(t, h.handle(ctx, g2))
+	mv := groupMsg(12, stranger, "")
+	mv.Chat.ID, mv.MigrateToChatID = old2, super2
+	must(t, h.handle(ctx, mv))
+	if c := h.Config(); c.chat(old2) != nil || c.chat(super2).Agent != "q601r3" || c.chat(super2).AgentTitle != "Sorting desk" {
+		t.Fatalf("both linked, then moved: %+v", c.Chats)
+	}
 }
 
 // v1 telegram.json, with an inbox holding a held, a waiting and a
