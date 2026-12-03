@@ -329,6 +329,8 @@ type BridgeStatus struct {
 	Error   string       `json:"error,omitempty"`
 	Inbox   string       `json:"inbox"`
 	Ignored int          `json:"ignored,omitempty"` // messages from other accounts, dropped (since the service started)
+	// IgnoredToday: the same, today only.
+	IgnoredToday int `json:"ignoredToday,omitempty"`
 	// PairUntil: while a pairing code waits for /start, when it runs out (the code itself is only in setup's or pair's answer).
 	PairUntil time.Time `json:"pairUntil,omitzero"`
 	// ErrorSince and RetryAt: with error, when it started and when the next try is (zero: none planned).
@@ -341,6 +343,12 @@ type BridgeStatus struct {
 	Dropped      int        `json:"dropped,omitempty"`   // only in the answer to drop: messages dropped
 	PairCode     string     `json:"pairCode,omitempty"`  // only in the answer to setup or pair
 	Delivered    int        `json:"delivered,omitempty"` // only in the answer to link: held batches that went
+	// Chat: only in the answer to link, unlink or answers with a chat: that chat.
+	Chat *ChatStatus `json:"chat,omitempty"`
+	// DeliveredMessages: only in the answer to link with a chat: held messages that went.
+	DeliveredMessages int `json:"deliveredMessages,omitempty"`
+	// Unlinked: only in the answer to unlink with a chat: the agent it had.
+	Unlinked string `json:"unlinked,omitempty"`
 }
 
 func (s *Service) status(id string) BridgeStatus {
@@ -366,6 +374,7 @@ func (s *Service) status(id string) BridgeStatus {
 		out.Chats = st.ChatStatus
 		out.Pending, out.Held, out.Waiting = st.Pending, st.Held, st.Waiting
 		out.Ignored, out.HeldSince, out.HeldMessages = st.Ignored, st.HeldSince, st.HeldMessages
+		out.IgnoredToday = st.IgnoredToday
 		if st.Error != "" {
 			out.Error, out.ErrorSince, out.RetryAt = st.Error, st.ErrorSince, st.RetryAt
 		}
@@ -381,6 +390,14 @@ func (s *Service) status(id string) BridgeStatus {
 		var sum ChatStatus
 		sum.countBatches(all)
 		out.Held, out.Waiting, out.HeldMessages, out.HeldSince = sum.Held, sum.Waiting, sum.HeldMessages, sum.HeldSince
+	}
+	for i := range out.Chats {
+		c := &out.Chats[i]
+		c.Last = lastDelivery(s.inbox(id), c.ChatID)
+		if c.Agent != "" && s.Agent != nil {
+			info, ok := s.Agent(c.Agent)
+			c.AgentEnded = !ok || info.Ended
+		}
 	}
 	s.refreshTitles(id, &out)
 	return out
@@ -423,11 +440,15 @@ func (s *Service) refreshTitles(id string, out *BridgeStatus) {
 
 // Request is POST /local/telegram.
 type Request struct {
-	Op     string `json:"op"`               // setup, pair, link, unlink, drop, user, retry, off, remove
+	Op     string `json:"op"`               // setup, pair, link, unlink, answers, drop, user, retry, off, remove
 	Bridge string `json:"bridge,omitempty"` // "" = the only bridge ("default" for the first setup)
 	Token  string `json:"token,omitempty"`  // setup
 	Agent  string `json:"agent,omitempty"`  // link
 	UserID int64  `json:"userId,omitempty"` // user
+	// Chat: link, unlink or answers for one chat, by its title or Telegram
+	// id ("": the private chat; for answers, the only chat).
+	Chat    string `json:"chat,omitempty"`
+	Answers string `json:"answers,omitempty"` // answers: telegram or mirror
 }
 
 // pick resolves a request's bridge id.
@@ -480,7 +501,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var req Request
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, `body must be {"op": "setup"|"pair"|"link"|"unlink"|"drop"|"user"|"retry"|"off"|"remove", "bridge": …}`)
+		writeErr(w, http.StatusBadRequest, `body must be {"op": "setup"|"pair"|"link"|"unlink"|"answers"|"drop"|"user"|"retry"|"off"|"remove", "bridge": …}`)
 		return
 	}
 	id, err := s.pick(req.Bridge, req.Op)
@@ -499,6 +520,14 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	out := s.status(id)
 	out.PairCode, out.Delivered, out.Dropped = extra.code, extra.delivered, extra.dropped
+	out.DeliveredMessages, out.Unlinked = extra.messages, extra.unlinked
+	if extra.chat != 0 {
+		for i := range out.Chats {
+			if out.Chats[i].ChatID == extra.chat {
+				out.Chat = &out.Chats[i]
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -506,6 +535,9 @@ type extra struct {
 	code      string
 	delivered int
 	dropped   int
+	messages  int   // held messages delivered by a chat's link
+	chat      int64 // the chat a link, unlink or answers acted on
+	unlinked  string
 }
 
 // update changes a bridge's config, through its running bridge if any.
@@ -565,7 +597,13 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 		}
 		s.restart(id)
 		s.waitBot(ctx, id)
-	case "link":
+	case "link", "unlink", "answers":
+		if req.Chat != "" || req.Op == "answers" {
+			return s.chatOp(ctx, id, req, &x)
+		}
+		if req.Op == "unlink" {
+			return s.unlinkDM(id, x)
+		}
 		if req.Agent == "" {
 			return http.StatusBadRequest, "which agent? agentctl telegram link <agent id>", x
 		}
@@ -593,19 +631,6 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 			return http.StatusInternalServerError, err.Error(), x
 		}
 		s.logf("telegram %s: linked to %s", id, req.Agent)
-	case "unlink":
-		// Messages from now on are held (and the bot says so) until a link.
-		if r := s.runOf(id); r != nil {
-			if err := r.bridge.Update(func(c *Config) { c.setDM("", "") }); err != nil {
-				return http.StatusInternalServerError, err.Error(), x
-			}
-			if _, err := r.bridge.Link(""); err != nil {
-				return http.StatusInternalServerError, err.Error(), x
-			}
-		} else if err := s.update(id, func(c *Config) { c.setDM("", "") }); err != nil {
-			return http.StatusInternalServerError, err.Error(), x
-		}
-		s.logf("telegram %s: unlinked", id)
 	case "drop":
 		n, err := s.dropHeld(id)
 		if err != nil {
@@ -655,6 +680,23 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 	default:
 		return http.StatusBadRequest, `"op" is setup, pair, link, unlink, drop, user, retry, off or remove`, x
 	}
+	return http.StatusOK, "", x
+}
+
+// unlinkDM unlinks the private chat: its messages from now on are held
+// (and the bot says so) until a link.
+func (s *Service) unlinkDM(id string, x extra) (int, string, extra) {
+	if r := s.runOf(id); r != nil {
+		if err := r.bridge.Update(func(c *Config) { c.setDM("", "") }); err != nil {
+			return http.StatusInternalServerError, err.Error(), x
+		}
+		if _, err := r.bridge.Link(""); err != nil {
+			return http.StatusInternalServerError, err.Error(), x
+		}
+	} else if err := s.update(id, func(c *Config) { c.setDM("", "") }); err != nil {
+		return http.StatusInternalServerError, err.Error(), x
+	}
+	s.logf("telegram %s: unlinked", id)
 	return http.StatusOK, "", x
 }
 

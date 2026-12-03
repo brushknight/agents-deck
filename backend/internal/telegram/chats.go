@@ -17,6 +17,9 @@ const (
 	KindGroup      = "group"
 	KindSupergroup = "supergroup"
 
+	AnswersTelegram = "telegram" // the default: a chat gets answers to what it sent
+	AnswersMirror   = "mirror"   // also the turns typed in the deck, as You: and Agent:
+
 	ReadAll      = "all"      // every message: a private chat, or a group where the bot is an admin
 	ReadCommands = "commands" // a group where the bot isn't an admin (any more): only commands reach it
 	ReadUnknown  = "unknown"
@@ -36,6 +39,7 @@ type ChatLink struct {
 	LinkedAt   time.Time `json:"linkedAt,omitzero"`
 	Left       bool      `json:"left,omitempty"`      // the bot was removed: its batches are held
 	ReadState  string    `json:"readState,omitempty"` // all, commands or unknown
+	Answers    string    `json:"answers,omitempty"`   // telegram (""), or mirror
 }
 
 // chat is the entry for a chat id, or nil.
@@ -223,14 +227,6 @@ func (b *Bridge) linkGroup(ctx context.Context, m *Message) error {
 		b.reply(ctx, m.Chat.ID, "I couldn't check whether I'm an admin here. Send /link again in a moment.")
 		return nil
 	}
-	if read != ReadAll {
-		if l := b.Config().chat(m.Chat.ID); l != nil && l.ReadState != read {
-			_ = b.Update(func(c *Config) { c.chat(m.Chat.ID).ReadState = read })
-		}
-		b.logf("chat %d: /link refused, the bot isn't an admin there", m.Chat.ID)
-		b.reply(ctx, m.Chat.ID, notAdmin+" Then send /link again.")
-		return nil
-	}
 	var agent string
 	if err := b.Update(func(c *Config) {
 		l := c.chat(m.Chat.ID)
@@ -243,9 +239,14 @@ func (b *Bridge) linkGroup(ctx context.Context, m *Message) error {
 	}); err != nil {
 		return err
 	}
-	b.logf("chat %d: linked (%s)", m.Chat.ID, kind)
+	b.logf("chat %d: linked (%s, reads %s)", m.Chat.ID, kind, read)
 	msg := "Linked. Messages here go to " + agentText(agent) + "."
-	if agent == "" {
+	switch {
+	case read != ReadAll:
+		// Listed, so agentctl telegram chats shows it, but no agent can be
+		// picked until the bot is an admin (my_chat_member says when).
+		msg = notAdmin + " Then link it to an agent: agentctl telegram link <agent id> --chat " + strconv.FormatInt(m.Chat.ID, 10)
+	case agent == "":
 		msg = fmt.Sprintf("Linked. Point it at an agent: agentctl telegram link <agent id> --chat %d", m.Chat.ID)
 	}
 	b.reply(ctx, m.Chat.ID, msg)
@@ -256,6 +257,10 @@ func (b *Bridge) linkGroup(ctx context.Context, m *Message) error {
 // only the chat id and the count are logged.
 func (b *Bridge) stranger(chat int64) {
 	b.mu.Lock()
+	if day := b.now().Format("2006-01-02"); day != b.ignoredDay {
+		b.ignoredDay, b.ignoredToday = day, 0
+	}
+	b.ignoredToday++
 	b.ignored++
 	n := b.ignored
 	q := b.q(chat)
@@ -415,6 +420,52 @@ func mergeDir(src, dst string) error {
 	}
 	os.Remove(src)
 	return nil
+}
+
+// AdminState asks Telegram whether the bot is an admin of a group now, and
+// keeps the answer: all, commands or unknown (Telegram couldn't be asked).
+func (b *Bridge) AdminState(ctx context.Context, chat int64) string {
+	read := b.readState(ctx, chat)
+	if read != ReadUnknown {
+		if err := b.Update(func(c *Config) {
+			if l := c.chat(chat); l != nil {
+				l.ReadState = read
+			}
+		}); err != nil {
+			b.logf("chat %d: %v", chat, err)
+		}
+	}
+	return read
+}
+
+// LinkChat points one chat at an agent ("" unlinks it) and delivers what it
+// held, in order. It returns how many messages went.
+func (b *Bridge) LinkChat(chat int64, agent, title string) (int, error) {
+	if err := b.Load(); err != nil {
+		return 0, err
+	}
+	before := b.waitingMessages(chat)
+	if err := b.Update(func(c *Config) {
+		if l := c.chat(chat); l != nil {
+			l.Agent, l.AgentTitle = agent, title
+		}
+	}); err != nil {
+		return 0, err
+	}
+	b.process()
+	return before - b.waitingMessages(chat), nil
+}
+
+func (b *Bridge) waitingMessages(chat int64) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n := 0
+	if q := b.chats[chat]; q != nil {
+		for _, bt := range q.queue {
+			n += len(bt.Messages)
+		}
+	}
+	return n
 }
 
 // chatName is how a chat shows in answers and logs.

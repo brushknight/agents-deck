@@ -82,6 +82,9 @@ type Bridge struct {
 	ignored  int
 	loaded   bool
 
+	ignoredDay   string // the day ignoredToday counts
+	ignoredToday int
+
 	work sync.Mutex // closing and delivering batches, one at a time
 }
 
@@ -162,11 +165,13 @@ func (b *Bridge) Load() error {
 // batches are held or waiting to go, and its last error.
 type Status struct {
 	Config
-	Pending int    `json:"pending,omitempty"`
-	Held    int    `json:"held,omitempty"`
-	Waiting int    `json:"waiting,omitempty"`
-	Ignored int    `json:"ignored,omitempty"` // messages from accounts that aren't paired, since the service started
-	Error   string `json:"error,omitempty"`
+	Pending int `json:"pending,omitempty"`
+	Held    int `json:"held,omitempty"`
+	Waiting int `json:"waiting,omitempty"`
+	Ignored int `json:"ignored,omitempty"` // messages from accounts that aren't paired, since the service started
+	// IgnoredToday: the same, today only.
+	IgnoredToday int    `json:"ignoredToday,omitempty"`
+	Error        string `json:"error,omitempty"`
 	// ErrorSince: when the current error started; RetryAt: the next try.
 	ErrorSince time.Time `json:"errorSince,omitzero"`
 	RetryAt    time.Time `json:"retryAt,omitzero"`
@@ -187,6 +192,12 @@ type ChatStatus struct {
 	Ignored      int       `json:"ignored,omitempty"`
 	HeldSince    time.Time `json:"heldSince,omitzero"`
 	HeldMessages int       `json:"heldMessages,omitempty"`
+	// Failed: batches whose delivery failed and will be tried again;
+	// FailedSince: when the oldest of them came in.
+	Failed      int       `json:"failed,omitempty"`
+	FailedSince time.Time `json:"failedSince,omitzero"`
+	Last        *Delivery `json:"last,omitempty"`       // the newest delivery
+	AgentEnded  bool      `json:"agentEnded,omitempty"` // its agent has exited or left the deck
 }
 
 // count adds a chat's batches to a status.
@@ -213,6 +224,12 @@ func (cs *ChatStatus) countBatches(bts []*Batch) {
 		case stateOpen:
 		default:
 			cs.Waiting++
+			if bt.Error != "" {
+				cs.Failed++
+				if cs.FailedSince.IsZero() || bt.Opened.Before(cs.FailedSince) {
+					cs.FailedSince = bt.Opened
+				}
+			}
 		}
 	}
 }
@@ -233,6 +250,9 @@ func (b *Bridge) Status() Status {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	s := Status{Config: b.cfg.clone(), Error: b.lastErr, Ignored: b.ignored, ErrorSince: b.errSince, RetryAt: b.retryAt}
+	if b.ignoredDay == b.now().Format("2006-01-02") {
+		s.IgnoredToday = b.ignoredToday
+	}
 	s.ChatStatus = chatStatuses(b.cfg, func(id int64) *chatQ { return b.chats[id] })
 	for _, id := range b.chatIDs() {
 		var cs ChatStatus
@@ -335,7 +355,7 @@ func (b *Bridge) Update(f func(*Config)) error {
 }
 
 func (b *Bridge) saveLocked() error {
-	if b.Save == nil {
+	if b.Save == nil { // a test bridge
 		return nil
 	}
 	return b.Save(b.cfg.clone())

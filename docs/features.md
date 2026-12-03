@@ -156,10 +156,11 @@ with. Set it up with `agentctl telegram` ([install.md](install.md#telegram)).
   else gets no answer, and their messages are counted but never kept. Pairing (`/start <code>`) works only
   in your private chat with the bot.
 - **Groups.** Make the bot an admin of the group, then send `/link` there. Without admin rights the bot sees
-  only commands, so `/link` says how to fix it and links nothing. If someone else adds the bot to a group,
-  it leaves. A group that becomes a supergroup stays linked.
-- **One agent per chat.** `agentctl telegram link <agent>` picks the private chat's agent; every batch goes
-  there, queued while the agent is busy. The bot answers each batch in the chat it came from: `Queued for
+  only commands, so `/link` says how to fix it, and the group can't get an agent until then. If someone
+  else adds the bot to a group, it leaves. A group that becomes a supergroup stays linked.
+- **One agent per chat.** `agentctl telegram link <agent>` picks the private chat's agent, and `--chat <title
+  or id>` a group's (`agentctl telegram chats` lists them); every batch goes there, queued while the agent is
+  busy. The bot answers each batch in the chat it came from: `Queued for
   k3f9a2 (2nd in line): 4 messages, 3 images, 1 file`. `/status` in a chat says where it stands.
 - **Nothing is lost.** Each message is saved in its chat's inbox (`telegram/<bridge>/inbox/<chat>/<date>/<batch>/`
   in the data folder) before Telegram is told it was read. If a chat has no agent, its agent has ended, or
