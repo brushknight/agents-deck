@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -350,6 +351,30 @@ func TestAwayWordInTheFlutterPackage(t *testing.T) {
 	}
 	if want := "const machineAwayWord = '" + node.AwayWord + "';"; !strings.Contains(string(b), want) {
 		t.Errorf("%s: want %q", p, want)
+	}
+}
+
+// The join page checks a code only once it looks whole (MN_CODE in
+// settings.js): a code from Invite must match it, or the check never fires.
+func TestJoinCodePatternInTheDashboard(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "web", "static", "settings.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`const MN_CODE = /(.+)/i;`).FindSubmatch(b)
+	if m == nil {
+		t.Fatal("settings.js: no MN_CODE")
+	}
+	re := regexp.MustCompile("(?i)" + string(m[1]))
+	d := newDeck(t, "studio")
+	for i := 0; i < 20; i++ {
+		code, _, err := d.s.Node.Invite()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !re.MatchString(code) {
+			t.Fatalf("Invite gave %q, which MN_CODE /%s/i doesn't match", code, m[1])
+		}
 	}
 }
 
