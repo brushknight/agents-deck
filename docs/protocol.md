@@ -52,7 +52,7 @@ mutating request whose `Origin` is not that host.
 | POST | `/v1/agents/{id}/resume` | – | `204` — restarts an exited Claude agent (`resumable: true`) on its previous conversation, same slot |
 | POST | `/v1/agents/{id}/pet/hatch` | – | `204`: hatches the agent's pet egg that is ready (`pet.ready`), once someone has seen it: the web does this when you open the agent or its pet. It gets its name, level and mystery hat, and every screen sees it. `409` when the egg isn't ready, has hatched already, or Agent pets is off; `404` unknown agent |
 | GET | `/v1/accounts` | – | `200` `{"accounts": [{"name": "work", "color": "yellow", "default": true}]}` — the Claude accounts agents can run in (`config.json` `"accounts"`); empty while only one is set up |
-| GET | `/v1/machines` | – | `200` `{"machines": [{"name": "attic", "reachable": true, "rttMs": 38, "version": "0.6.0", "platform": "Linux", "agents": 3, "waiting": 0}]}`: the other machines of a multi-node workspace ([Machines](#machines-multi-node)); `platform` is `macOS`, `Linux` or `Windows` (absent until it was reached once), `agents` how many agents it runs, `rttMs` absent under 1 ms; one that can't be reached has `"reachable": false` and `"awaySince"` (and `"oneWay": true` when it reaches this machine but this machine can't reach it), and screens call it "out of reach". `waiting` is how many calls wait in this machine's outbox for it. Empty without a workspace. `/v1/events` sends `event: machines` with the same body when one changes |
+| GET | `/v1/machines` | – | `200` `{"name": "studio", "color": 1, "machines": [{"name": "attic", "reachable": true, "rttMs": 38, "version": "0.6.0", "platform": "Linux", "agents": 3, "waiting": 0, "color": 0}]}`: this machine's name and colour (absent without other machines), and the other machines of a multi-node workspace ([Machines](#machines-multi-node)); `platform` is `macOS`, `Linux` or `Windows` (absent until it was reached once), `agents` how many agents it runs, `rttMs` absent under 1 ms; one that can't be reached has `"reachable": false` and `"awaySince"` (and `"oneWay": true` when it reaches this machine but this machine can't reach it), and screens call it "out of reach". `waiting` is how many calls wait in this machine's outbox for it. Empty without a workspace. `/v1/events` sends `event: machines` with the same body when one changes |
 | POST | `/v1/agents/{id}/handoff` | `{"account": "personal"}` | `200` `{"id": "k3f9a2"}` — continues a Claude session in another account, for when one runs out of usage: its transcript is copied into that account's folder and Claude resumes it there. An agent the deck started stops and comes back in the same slot (same `id`); a watched session keeps running in its own terminal and the copy starts as a new agent (its `id`) |
 | GET | `/v1/firmware/{board}/{version}` | – | `200` the app image (`application/octet-stream`, `ETag` and `X-Firmware-SHA256` its SHA-256); `206` for a `Range` request. **Network listener only, Deck Link boards only**: the board's certificate must belong to a board whose type runs that board's firmware (`403` otherwise), `503` while the service has no firmware catalog, `404` for a version it doesn't have. Every request is audited. A board fetches it after the deck's `FirmwareOffer` ([link/protocol.md](link/protocol.md#firmware-updates-over-wi-fi)); it is board management, not a command, so it has no Deck Link command of its own |
 
@@ -109,6 +109,7 @@ The full state is small (≤ a few KB per agent), so there are no deltas.
   "lastAnswerAt": "2026-10-08T00:48:10Z", // omitted until there is an answer: when it gave it
   "machine": "studio",            // multi-node: the machine it runs on; omitted without other machines
   "machineTag": "s",              // another machine's agent only: its id here is "k3f9a2@s" (see Machines)
+  "machineColor": 2,              // multi-node: its machine's colour, 0..7 (see Machines); omitted when 0
   "reachable": true,              // false: its machine is out of reach, this is its last known state (show it grey);
                                   // always true for this machine's own agents
   "waiting": null,                // Prompt, only when status == "waiting"
@@ -523,9 +524,16 @@ other machines keep a read-only copy (`remote-agents/<machine>.json`): transcrip
 are not copied. A record that claims an agent of the receiving machine is ignored. In `/v1/state`,
 Deck Link and `agentctl ls`, another machine's agents come after this machine's own, with `machine`,
 `machineTag` and an id of `<id>@<tag>` (the tag is the machine's first letter, longer when two
-machines share one); while their machine is out of reach they stay, `"reachable": false`, with their
+machines share one) and `machineColor`; while their machine is out of reach they stay, `"reachable": false`, with their
 last known state. `agentctl ls` gets a MACHINE column once another machine has joined, and `--on
 <machine>`.
+
+**Colours.** The service gives each machine a colour, 0..7, and every screen (the dashboard, the
+panel, the menu bar, boards) draws that entry of one palette: teal `#4FB3A6`, yellow `#E8B94A`, blue
+`#8FA8E8`, pink `#D97BA6`, green `#9BC46B`, brown `#C98B6B`, purple `#B48FE0`, red `#E07A5F`. Going
+through the workspace's names in order, each machine takes the colour its FNV-1a hash picks, or the
+next free one, so no two share one up to eight machines. A colour can change when a machine joins or
+leaves, so screens take it from the service each time and don't keep it.
 
 **Acting on another machine's agent.** Every `/v1/agents/<id>@<tag>/…` call (answer, prompt and the
 queue, interrupt, stop, rename; reading its queue too) is checked against the caller's scope on this

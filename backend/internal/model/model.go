@@ -106,6 +106,9 @@ type Agent struct {
 	// state); always true for this machine's own agents.
 	Machine       string     `json:"machine,omitempty"`
 	MachineTag    string     `json:"machineTag,omitempty"`
+	// MachineColor is that machine's colour, 0..7 (node.Colors): screens
+	// draw the machine's letter in it. 0 on a deck without other machines.
+	MachineColor int `json:"machineColor,omitempty"`
 	Reachable     bool       `json:"reachable"`
 	Waiting       *Prompt    `json:"waiting"`
 	Error         *ErrInfo   `json:"error"`

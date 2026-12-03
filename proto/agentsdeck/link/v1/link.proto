@@ -255,6 +255,9 @@ message Agent {
   string machine = 47;
   string machine_tag = 48;
   bool reachable = 49;
+  // That machine's colour, 0..7: draw its letter in palette entry n (the
+  // service picks it, so every screen agrees). 0 without other machines.
+  uint32 machine_color = 50;
 }
 
 message Activity {
@@ -551,6 +554,8 @@ message AccountInfo {
 // reachable; the word itself isn't sent.
 message MachineList {
   repeated MachineInfo machines = 1;
+  string this_name = 2;    // this deck's machine; "" without other machines
+  uint32 this_color = 3;   // its colour, 0..7
 }
 
 message MachineInfo {
@@ -563,6 +568,7 @@ message MachineInfo {
   bool one_way = 7;          // it reaches this deck, this deck can't reach it (port 7341?)
   string platform = 8;       // "macOS", "Linux" or "Windows"; empty until it was reached once
   uint32 agents = 9;         // how many agents it runs
+  uint32 color = 10;         // its colour, 0..7
 }
 
 message QueueList {

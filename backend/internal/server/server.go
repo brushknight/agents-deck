@@ -217,10 +217,15 @@ func (s *Server) api() http.Handler {
 	mux.HandleFunc("GET /v1/events", s.events)
 	mux.HandleFunc("GET /v1/machines", func(w http.ResponseWriter, r *http.Request) {
 		ms := []node.State{}
+		out := map[string]any{"machines": ms}
 		if s.Node != nil {
-			ms = s.Node.States()
+			if ms = s.Node.States(); len(ms) > 0 {
+				// This machine too, so a screen can draw its letter.
+				out["name"], out["color"] = s.Node.Name, s.Node.Colors()[s.Node.Name]
+			}
+			out["machines"] = ms
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"machines": ms})
+		writeJSON(w, http.StatusOK, out)
 	})
 	mux.HandleFunc("POST /v1/stash", s.postStash)
 	mux.HandleFunc("POST /v1/magic/view", s.postMagicView)

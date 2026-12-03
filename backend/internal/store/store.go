@@ -208,10 +208,10 @@ type Store struct {
 	// Limits is each account's usage limits, as the tools last reported
 	// them (nil: none are kept).
 	Limits func() []model.Limits
-	// Multi-node: Machine is this machine's name ("" without other machines:
-	// its agents then carry none); Remote is the other machines' agents, shown
+	// Multi-node: Machine is this machine's name and colour ("" and 0 without
+	// other machines: its agents then carry none); Remote is the other machines' agents, shown
 	// after this machine's own (nil: none).
-	Machine func() string
+	Machine func() (name string, color int)
 	Remote  func() []model.Agent
 
 	// The "Needs you" grid (attention.go): the clock and the random free
@@ -543,7 +543,7 @@ func (s *Store) snapshot(withRemote bool) model.State {
 		agents[i].OutUntil = limits.OutUntil(ls, agents[i], now)
 		agents[i].Reachable = true
 		if machine != nil {
-			agents[i].Machine = machine()
+			agents[i].Machine, agents[i].MachineColor = machine()
 		}
 	}
 	sort.Slice(agents, func(i, j int) bool { return agents[i].Slot < agents[j].Slot })

@@ -113,7 +113,7 @@ func (s *Server) machineRoutes(mux *http.ServeMux, prefix string) {
 		if s.Node.LocalAgents != nil {
 			local = len(s.Node.LocalAgents())
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "name": s.Node.Name, "version": s.Node.Version, "platform": node.Platform(),
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "name": s.Node.Name, "color": s.Node.Colors()[s.Node.Name], "version": s.Node.Version, "platform": node.Platform(),
 			"agents": local, "machines": rows, "words": machineWords()})
 	})
 	mux.HandleFunc("POST "+prefix+"machines/invite", func(w http.ResponseWriter, r *http.Request) {
@@ -247,11 +247,11 @@ func (s *Server) RunNode(ctx context.Context) {
 			return s.Dispatch(from, c.Method, c.Path, c.Body)
 		}
 	}
-	s.Store.Machine = func() string {
+	s.Store.Machine = func() (string, int) {
 		if len(n.List()) == 0 {
-			return ""
+			return "", 0
 		}
-		return n.Name
+		return n.Name, n.Colors()[n.Name]
 	}
 	s.Store.Remote = n.RemoteAgents
 	changes, stop := s.Store.Subscribe()
