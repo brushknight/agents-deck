@@ -4595,15 +4595,18 @@ function mnInvite() {
 
 // ---- Join a workspace: this machine joins one you already use ----
 
-// mnCheckSoon: once both fields are filled and stop changing, ask the
-// service whether that address is the machine that made the code. Join waits
-// for it. A newer edit drops an older answer.
+// mnCheckSoon: once both fields look complete (a whole code, and an address
+// with its port or a field you left) and stop changing, ask the service
+// whether that address is the machine that made the code. Join waits for it.
+// A newer edit drops an older answer.
+const MN_CODE = /^[A-Z2-7]{5}-[A-Z2-7]{5}-[0-9A-F]{16}$/i;
 let mnCheckTimer = null;
 function mnCheckSoon(j) {
   clearTimeout(mnCheckTimer);
   const had = j.checked || j.checkErr || j.checking;
   j.checked = null; j.checkErr = ''; j.checking = '';
-  if (!j.address || !j.code) { if (had) draw(true); return; }
+  const addrDone = j.addrLeft || /:\d{1,5}$/.test(j.address);
+  if (!j.address || !addrDone || !MN_CODE.test(j.code)) { if (had) draw(true); return; }
   const key = `${j.address} ${j.code}`;
   mnCheckTimer = setTimeout(async () => {
     j.checking = key;
@@ -4626,7 +4629,8 @@ function mnJoin() {
   const err = h('p', { class: 'sub err', role: 'alert' }, j.err);
   const input = (id, label, key, ph) => h('div', { class: 'field' }, h('label', { for: id }, label),
     h('input', { id, type: 'text', autocomplete: 'off', spellcheck: 'false', value: j[key], placeholder: ph, 'data-k': id, readOnly: !!j.done,
-      oninput: (e) => { j[key] = e.currentTarget.value.trim(); termLine.textContent = line(); mnCheckSoon(j); } }));
+      oninput: (e) => { j[key] = e.currentTarget.value.trim(); if (key === 'address') j.addrLeft = false; termLine.textContent = line(); mnCheckSoon(j); },
+      onblur: key === 'address' ? () => { if (j.address && !j.addrLeft) { j.addrLeft = true; mnCheckSoon(j); } } : null }));
   const rows = [];
   // The other machine, checked against the code before Join (the code isn't
   // used until Join).
