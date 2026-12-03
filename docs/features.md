@@ -434,6 +434,12 @@ is where you set that up.
   fresh agent here or wait; **Do nothing** leaves its tiles grey until it is back. Nothing restarts
   by itself.
 
+On **Home**, once there is more than one machine, every tile and every Needs you row carries the
+machine's letter in its colour, **By machine** groups the tiles under each machine (next to All and
+By project), and Panel view's header shows the machines' letters. While a machine is out of reach,
+its agents' tiles stay where they were, grey and dashed, saying so, with what they last showed; they
+leave Needs you until it is back. A deck of one machine looks as it always did.
+
 The page follows changes as they happen: a machine going out of reach or coming back shows within
 a second. Without the network listener (Network, "Paired devices over the network") a machine
 can't be in a workspace, and the page says so. From a terminal, `agentctl machines` does the same
