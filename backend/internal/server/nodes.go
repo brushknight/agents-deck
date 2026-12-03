@@ -113,7 +113,7 @@ func (s *Server) machineRoutes(mux *http.ServeMux, prefix string) {
 		if s.Node.LocalAgents != nil {
 			local = len(s.Node.LocalAgents())
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "name": s.Node.Name, "platform": node.Platform(),
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "name": s.Node.Name, "version": s.Node.Version, "platform": node.Platform(),
 			"agents": local, "machines": rows, "words": machineWords()})
 	})
 	mux.HandleFunc("POST "+prefix+"machines/invite", func(w http.ResponseWriter, r *http.Request) {
@@ -221,10 +221,11 @@ func machineWords() map[string]any {
 // best first: the addresses boards find the deck at (the .local name, then
 // this computer's addresses), on the device port.
 func (s *Server) joinAddresses() []string {
-	out := []string{}
+	out, seen := []string{}, map[string]bool{}
 	for _, h := range s.DeviceHosts {
-		if h != "" {
-			out = append(out, net.JoinHostPort(h, s.Node.DevicePort))
+		if a := net.JoinHostPort(h, s.Node.DevicePort); h != "" && !seen[a] {
+			seen[a] = true
+			out = append(out, a)
 		}
 	}
 	return out

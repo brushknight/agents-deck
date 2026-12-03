@@ -1319,3 +1319,54 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .tile.uout { border: 1px dashed var(--orange); --body: var(--dim); }
 .tile.uout .tm { color: var(--orange2); }
 .tile.uout .spr { opacity: 0.55; }
+
+/* Machines (multi-node): the machine letter, grey tiles of a machine out of reach, the Machines page. */
+/* the machine letter: a square in the machine's colour, ink letter; grey when out of reach */
+.mnl { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; font: 700 10px/1 var(--f-mono); color: var(--term); letter-spacing: 0; vertical-align: middle; }
+.mnl.sm { width: 14px; height: 14px; font-size: 9px; }
+.mnl.lg { width: 24px; height: 24px; font-size: 13px; }
+.mnl.off { background: var(--rule) !important; color: var(--muted); }
+/* on a tile: top left, opposite the account square */
+.tile { position: relative; }
+.tile > .mnl { position: absolute; top: 5px; left: 5px; z-index: 2; width: 13px; height: 13px; font-size: 8px; }
+.tile.wait > .mnl { box-shadow: 0 0 0 1px var(--term); }
+/* a tile whose machine is out of reach: where it was, grey and dashed */
+.tile.mngone { background: #0E0E0D !important; background-image: none !important; color: var(--dim) !important; outline: 1px dashed var(--edge); outline-offset: -1px; border-color: transparent !important; }
+.tile.mngone .spr { opacity: .35; filter: grayscale(1); }
+.tile.mngone .tm { color: var(--muted) !important; font-weight: 400 !important; }
+.tile.mngone .ring, .tile.mngone .ch { display: none; }
+/* in the Needs you list, on the right of each row */
+.rrow > .mnl.rr { margin-left: auto; align-self: center; }
+/* a status box beside the agent's other boxes, the same size */
+.mnbox { gap: 6px; }
+/* one size for status and buttons in a row (the status chip takes the small button's box) */
+.r .chip.mnst { height: 34px; padding: 0 12px; font-size: 12px; letter-spacing: 0.06em; }
+.r .chip.mnst::before { content: ""; width: 7px; height: 7px; background: currentColor; display: inline-block; }
+.r .btn.sm, .r .chip.mnst { min-width: 0; }
+.ico.mnico { border-color: transparent; background: none; }
+.mncode { display: block; font: 700 28px/40px var(--f-mono); letter-spacing: 0.08em; color: var(--ink); margin: 2px 0; }
+.mnwarn { color: var(--orange2); font-weight: 700; }
+.mnterm { margin-top: 16px; }
+.mnterm .tb { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.mnterm .tb i { width: 8px; height: 8px; background: var(--orange); display: inline-block; }
+.mnterm .tbody { padding: 12px 14px; color: var(--ink); }
+.mnterm .p { color: var(--orange); }
+.mnnote { margin: 10px 0 0; font-size: 13px; }
+.mnform .fields { padding: 16px 18px 6px; }
+.mnform .field { flex: 1 1 260px; }
+.mnq { margin-top: 6px; }
+.rrow .mnface { display: flex; align-items: center; justify-content: center; }
+.rrow.mnoff { opacity: .55; }
+/* the banner when a machine is out of reach, and when it is back */
+.banner.mnban { display: flex; align-items: center; gap: 12px; border-color: var(--edge); border-left: 4px solid var(--orange); color: var(--text); }
+.banner.mnban b { color: var(--ink); }
+.banner.mnban .grow { flex: 1; min-width: 0; }
+.banner.mnban.mnok { border-left-color: var(--ok); }
+/* the terminal hint under Start: room for "--on <machine>" (it was 50%) */
+.actions .term.cmd { max-width: 64%; }
+/* panel view header: which machines the panel shows */
+.mnpv { display: inline-flex; gap: 3px; margin-left: 10px; }
+
+.r.mnleft { margin-left: 0; }
+.mnterm .tb .grow { flex: 1; }
+.mnterm .tb .btn.link { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }

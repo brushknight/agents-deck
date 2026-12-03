@@ -304,7 +304,8 @@ func TestLinkNeverBlocks(t *testing.T) {
 	}
 }
 
-// Every word for "can't be reached" comes from node.AwayWord.
+// Every word for "can't be reached" comes from node.AwayWord: in Go, and in
+// the dashboard's scripts, which get it from GET /admin/v1/machines "words".
 func TestAwayWordOnlyFromTheConstant(t *testing.T) {
 	root := filepath.Join("..", "..")
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -320,6 +321,23 @@ func TestAwayWordOnlyFromTheConstant(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+func TestAwayWordNotTypedInTheDashboard(t *testing.T) {
+	dir := filepath.Join("..", "web", "static")
+	files, _ := filepath.Glob(filepath.Join(dir, "*.js"))
+	if len(files) == 0 {
+		t.Fatal("no scripts in " + dir)
+	}
+	for _, p := range files {
+		b, _ := os.ReadFile(p)
+		for _, line := range strings.Split(string(b), "\n") {
+			code, _, _ := strings.Cut(strings.TrimSpace(line), "// ") // comments may say it
+			if strings.Contains(code, node.AwayWord) {
+				t.Errorf("%s: %s", p, strings.TrimSpace(line))
+			}
+		}
+	}
 }
 
 // A machine that stopped isn't one way, even when its last call came after

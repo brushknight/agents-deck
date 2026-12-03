@@ -18,18 +18,24 @@ func TestAdminMachines(t *testing.T) {
 	a, b := newDeck(t, "studio"), newDeck(t, "attic")
 	for _, d := range []*deck{a, b} {
 		d.s.WebSession, d.s.LocalAddr = "websession", "127.0.0.1:7340"
-		d.s.DeviceHosts = []string{"192.0.2.10"}
+		d.s.DeviceHosts = []string{"192.0.2.10", "192.0.2.11", "192.0.2.10"} // an address twice (two interfaces): listed once
 	}
 	hdr := map[string]string{"Cookie": sessionCookie + "=websession", "Origin": "http://127.0.0.1:7340"}
 
 	// Invite on studio through the dashboard: the code, and the line to run.
 	w := do(a.s.LocalHandler(), "POST", "/admin/v1/machines/invite", "", hdr)
-	var inv struct{ Code, Command, Port, Fingerprint string }
+	var inv struct {
+		Code, Command, Port, Fingerprint string
+		Addresses                        []string
+	}
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &inv) != nil || inv.Code == "" {
 		t.Fatalf("invite: %d %s", w.Code, w.Body)
 	}
 	if want := "agentctl machines join 192.0.2.10:" + a.s.Node.DevicePort + " " + inv.Code; inv.Command != want {
 		t.Errorf("command: %q, want %q", inv.Command, want)
+	}
+	if len(inv.Addresses) != 2 {
+		t.Errorf("addresses: %v", inv.Addresses)
 	}
 	// Join from attic's dashboard: it says which CA it checked.
 	body, _ := json.Marshal(map[string]string{"address": a.addr, "code": inv.Code})
