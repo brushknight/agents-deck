@@ -440,6 +440,20 @@ By project), and Panel view's header shows the machines' letters. While a machin
 its agents' tiles stay where they were, grey and dashed, saying so, with what they last showed; they
 leave Needs you until it is back. A deck of one machine looks as it always did.
 
+While a machine is out of reach, a banner over Home says since when and for how long, that its
+agents keep running there, how many were waiting on you and how many calls wait for it. With
+**Ask me**, once it has been away long enough the banner offers **Choose agents** (its agents, the
+ones that were waiting on you first: each waits, or **Start a fresh one here** in the same folder
+on the same branch with its last prompt, offered only when that folder is on this machine and on
+that branch) and **Do nothing** (the banner goes until the next time). When the machine is back,
+a note says what went out to it ("3 waiting calls went out: 2 prompts, 1 answer. Nothing was
+restarted."), with OK.
+
+Another machine's agent opens beside the deck like any other, with its machine in the header
+and "On home-1" in its status. Prompts, answers and Interrupt go to it; while its machine is out
+of reach they wait for it, and the drawer lists them, each with Cancel. Its terminal is on its
+own machine: the drawer gives the `agentctl attach` line to run there.
+
 The page follows changes as they happen: a machine going out of reach or coming back shows within
 a second. Without the network listener (Network, "Paired devices over the network") a machine
 can't be in a workspace, and the page says so. From a terminal, `agentctl machines` does the same

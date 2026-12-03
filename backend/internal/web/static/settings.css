@@ -1363,6 +1363,12 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .banner.mnban b { color: var(--ink); }
 .banner.mnban .grow { flex: 1; min-width: 0; }
 .banner.mnban.mnok { border-left-color: var(--ok); }
+.mnbans { display: grid; gap: 8px; margin: 16px 40px 0 32px; }
+.mnbans .banner.mnban { margin: 0; }
+.mnbans .mnchoose { margin: 0; }
+.mnchoose .mnag > .mnl { margin-right: 12px; }
+.mnchoose .mnwhy { display: block; max-width: 420px; }
+.mnthere { margin: 6px 0 0; }
 /* the terminal hint under Start: room for "--on <machine>" (it was 50%) */
 .actions .term.cmd { max-width: 64%; }
 /* panel view header: which machines the panel shows */
