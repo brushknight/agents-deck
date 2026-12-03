@@ -103,6 +103,7 @@ type comeback struct {
 
 type peer struct {
 	lastOK, heard, awaySince time.Time
+	lostAt                   time.Time // when this machine decided it is out of reach (awaySince is its last answer)
 	rtt                      time.Duration
 	version, platform        string
 	reachable, asked         bool
@@ -215,7 +216,9 @@ func (m *Manager) States() []State {
 			s.RTTMs = int(p.rtt.Milliseconds())
 		} else {
 			s.AwaySince = p.awaySince
-			s.OneWay = !p.heard.IsZero() && m.clock().Sub(p.heard) < m.tm.away
+			// One way: it called after this machine lost it. A machine that
+			// simply stopped made its last call before that.
+			s.OneWay = !p.heard.IsZero() && p.heard.After(p.lostAt) && m.clock().Sub(p.heard) < m.tm.away
 		}
 		out = append(out, s)
 	}
@@ -390,7 +393,7 @@ func (m *Manager) watch() {
 				log.Printf("node: %s is reachable", name)
 			} else {
 				m.publishBackLocked(name, p) // gone again before it drained: what went so far
-				p.awaySince = last
+				p.awaySince, p.lostAt = last, now
 				if last.IsZero() {
 					p.awaySince = now
 				}

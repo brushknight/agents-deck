@@ -322,6 +322,25 @@ func TestAwayWordOnlyFromTheConstant(t *testing.T) {
 	})
 }
 
+// A machine that stopped isn't one way, even when its last call came after
+// this machine's last answered heartbeat: it called before it was lost.
+func TestLinkStoppedIsNotOneWay(t *testing.T) {
+	fast(t)
+	a, b, ra, rb, _ := pair(t)
+	run(t, a)
+	run(t, b)
+	waitFor(t, "both online", 2*time.Second, func() bool { return reachable(a, "attic") && reachable(b, "studio") })
+	rb.down()                      // studio's heartbeats to attic stop answering...
+	time.Sleep(node.AwayAfter / 2) // ...while attic still calls studio
+	ra.down()                      // then attic stops altogether
+	waitFor(t, "attic out of reach", node.AwayAfter+time.Second, func() bool { return !reachable(a, "attic") })
+	for end := time.Now().Add(node.AwayAfter); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if st := a.s.Node.States()[0]; st.OneWay {
+			t.Fatalf("a machine that stopped reads one way: %+v", st)
+		}
+	}
+}
+
 // Only one direction open (attic can't dial studio, studio can dial attic):
 // attic shows studio out of reach, one way, and its outbox waits; studio,
 // whose own dial works, shows attic online. Being called isn't reachable.
