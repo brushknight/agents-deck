@@ -412,6 +412,33 @@ network.
 The calls behind the page are the management API, `/admin/v1` ([protocol.md](protocol.md#management-api-adminv1)):
 on this computer only, never on the network.
 
+## Machines
+
+One deck can span several machines: your Mac and a server at home, say. Each machine runs its own
+agents, and every machine sees and acts on all of them. **Machines**, under Deck in the dashboard,
+is where you set that up.
+
+- **In this workspace** lists every machine: its letter and colour (the same on every machine),
+  platform, version, how many agents it runs, and whether it is online or out of reach (since
+  when). A machine that reaches this one while this one can't reach it says so: its port 7341 is
+  likely closed. **Remove** takes a machine out (its own agents keep running there); **Leave** takes
+  this machine out of the workspace.
+- **Invite a machine** makes a one-time code that works once, for 5 minutes, and carries this
+  machine's fingerprint. It shows the line to run on the new machine (`agentctl machines join
+  <address> <code>`), with this machine's other addresses under it for a network where the
+  `.local` name doesn't reach. **New code** makes another one.
+- **Join a workspace** is the other side: type the machine's address and the code. Before anything
+  is sent, the deck checks that the machine answering has the fingerprint the code carries, and
+  says so.
+- **When a machine is out of reach**: **Ask me** shows one card after 10 minutes away, to start a
+  fresh agent here or wait; **Do nothing** leaves its tiles grey until it is back. Nothing restarts
+  by itself.
+
+The page follows changes as they happen: a machine going out of reach or coming back shows within
+a second. Without the network listener (Network, "Paired devices over the network") a machine
+can't be in a workspace, and the page says so. From a terminal, `agentctl machines` does the same
+([protocol.md](protocol.md#machines-multi-node)).
+
 ## Settings
 
 `agentctl get` lists them; `agentctl set <key> <value>` changes them.

@@ -8,7 +8,7 @@ import {
 } from './deck-core.js';
 import { petSVG, heartSVG, petKind, levelAt, STAGES, STAGE_NAMES, STAGE_LEVEL, MOOD_NAMES, MAX_HEARTS } from './pets.js';
 
-const PAGES = ['home', 'agents', 'boards', 'network', 'general', 'updates', 'troubleshoot', 'about'];
+const PAGES = ['home', 'agents', 'machines', 'boards', 'network', 'general', 'updates', 'troubleshoot', 'about'];
 const SCOPES = [
   { value: 'view', text: 'Look only', icon: 'eye', title: 'Sees the deck, nothing more' },
   { value: 'act', text: 'Can answer', icon: 'reply', title: 'Sees the deck and answers agents' },
@@ -466,7 +466,7 @@ async function load(what) {
   const paths = {
     system: '/admin/v1/system', settings: '/admin/v1/settings', devices: '/admin/v1/devices',
     ports: '/admin/v1/ports', update: '/admin/v1/update', agents: '/admin/v1/agents', diag: '/admin/v1/diagnostics',
-    live: '/v1/live', state: '/v1/state', projects: '/admin/v1/projects', accounts: '/v1/accounts', mcp: '/admin/v1/mcp', bt: '/admin/v1/bluetooth', btBoards: '/admin/v1/bluetooth/boards', jobList: '/admin/v1/jobs', cpu: '/admin/v1/cpu',
+    live: '/v1/live', state: '/v1/state', machines: '/admin/v1/machines', projects: '/admin/v1/projects', accounts: '/v1/accounts', mcp: '/admin/v1/mcp', bt: '/admin/v1/bluetooth', btBoards: '/admin/v1/bluetooth/boards', jobList: '/admin/v1/jobs', cpu: '/admin/v1/cpu',
   };
   try {
     const r = await api('GET', paths[what]);
@@ -485,7 +485,7 @@ function needs(page) {
   return {
     home: ['update', 'devices', 'ports', 'state'], agent: ['state'], start: ['projects', 'agents', 'state', 'live'], general: ['settings'], agents: ['agents', 'live', 'settings'],
     boards: ['devices', 'ports', 'settings'], board: ['devices', 'ports', 'settings'], network: ['settings', 'devices'],
-    updates: ['update', 'devices'], troubleshoot: ['diag', 'system'], about: ['system', 'update', 'state'],
+    updates: ['update', 'devices'], machines: ['machines', 'settings'], troubleshoot: ['diag', 'system'], about: ['system', 'update', 'state'],
     newboard: ['ports', 'devices'], flash: ['devices', 'ports'],
   }[page] || [];
 }
@@ -4310,11 +4310,251 @@ function drawAbout() {
   ];
 }
 
+// ---- machines: the workspace's other machines (multi-node) ------------------------------------
+
+// Every word the page says about machines that the service decides (the word
+// for one out of reach, how long before Ask me asks, what a machine that
+// joins may do) comes from GET /admin/v1/machines "words", never from here.
+const mnWords = () => S.machines?.words || {};
+
+// A machine's colour: the same on every machine of the workspace and across
+// reloads. Each name takes the colour its hash picks, or the next free one,
+// going through the names in order, so two machines never share one.
+const MN_COLORS = ['#4FB3A6', '#E8B94A', '#8FA8E8', '#D97BA6', '#9BC46B', '#C98B6B', '#B48FE0', '#E07A5F'];
+function fnv(s) {
+  let x = 0x811c9dc5;
+  for (const b of new TextEncoder().encode(s)) x = Math.imul(x ^ b, 0x01000193) >>> 0;
+  return x;
+}
+function machineColors(names) {
+  const out = {}, taken = new Set();
+  for (const n of [...new Set(names)].sort()) {
+    let i = fnv(n) % MN_COLORS.length;
+    for (let k = 0; k < MN_COLORS.length && taken.has(i); k++) i = (i + 1) % MN_COLORS.length;
+    taken.add(i);
+    out[n] = MN_COLORS[i];
+  }
+  return out;
+}
+const mnNames = () => [S.machines?.name, ...(S.machines?.machines || []).map((m) => m.name)].filter(Boolean);
+function mnLetter(name, size = '', off = false) {
+  const el = h('span', { class: `mnl${size ? ` ${size}` : ''}${off ? ' off' : ''}`, 'aria-hidden': 'true' }, (name || '?')[0].toUpperCase());
+  if (!off) el.style.background = machineColors(mnNames())[name] || MN_COLORS[0];
+  return el;
+}
+
+// The machine's status: Online, or the away word with since when.
+function mnStatus(m) {
+  if (m.reachable) return h('span', { class: 'chip mnst ok' }, 'Online');
+  const w = mnWords().away || '';
+  return h('span', { class: 'chip mnst' }, m.awaySince ? `${w} since ${whenAt(m.awaySince)}` : w);
+}
+
+function mnMeta(m, self) {
+  const bits = [m.platform, m.version, plural(m.agents || 0, 'agent')];
+  if (!self && m.reachable && m.rttMs) bits.push(`${m.rttMs} ms`);
+  if (!self && m.reachable && !m.rttMs) bits.push('< 1 ms');
+  let s = bits.filter(Boolean).join(' · ');
+  if (!self && !m.reachable && m.oneWay) s += ' · it reaches this machine; this one can\'t reach it (its port 7341?)';
+  return s;
+}
+
+const thisLabel = () => ((S.machines?.platform || '') === 'macOS' ? 'this Mac' : 'this machine');
+
+// The rule over a section, its link without an arrow (as drawn).
+function mnSec(title, meta, more, ...content) {
+  return h('section', { class: 'sec', 'data-sec': title.toLowerCase() },
+    h('div', { class: 'rule' }, h('h2', {}, title), meta ? h('span', { class: 'm' }, meta) : null,
+      more ? h('a', { href: more[1] }, more[0]) : null),
+    ...content);
+}
+
+async function mnAct(el, path, body, ok) {
+  const r = await busy(el, () => api('POST', path, body));
+  if (!r) return null;
+  S.mnConfirm = null;
+  await load('machines');
+  toast(ok(r));
+  draw(true);
+  return r;
+}
+
+function mnRows(compact) {
+  const ms = S.machines;
+  const all = [{ ...ms, self: true, reachable: true }, ...(ms.machines || [])].sort((x, y) => x.name.localeCompare(y.name));
+  return h('div', { class: 'blk' }, all.map((m) => {
+    const self = !!m.self;
+    const c = S.mnConfirm;
+    if (!compact && c && c.name === m.name) {
+      const say = c.kind === 'leave'
+        ? 'Leave the workspace? This machine stops seeing the other machines\' agents, and they stop seeing its. Its own agents keep running here.'
+        : `Remove ${m.name}? It stops seeing this workspace's agents, and this machine stops seeing its. Its own agents keep running there.`;
+      return row(c.kind === 'leave' ? 'Leave this workspace' : `Remove ${m.name}`, say, [
+        btn('Keep it', () => { S.mnConfirm = null; draw(true); }, '', { 'data-k': 'mn-keep' }),
+        c.kind === 'leave'
+          ? btn('Leave', (e) => mnAct(e.currentTarget, '/admin/v1/machines/leave', {}, () => 'Left the workspace'), 'd')
+          : btn('Remove', (e) => mnAct(e.currentTarget, '/admin/v1/machines/remove', { name: m.name },
+            (r) => (r.told ? `Removed ${m.name}; it forgot this machine too` : `Removed ${m.name} here. It couldn't be reached: remove this machine there too`)), 'd'),
+      ], { pic: h('span', { class: 'ico mnico' }, mnLetter(m.name, 'lg', !m.reachable)) });
+    }
+    const meta = compact ? [m.platform, plural(m.agents || 0, 'agent'), !self && m.reachable && m.rttMs ? `${m.rttMs} ms` : null].filter(Boolean).join(' · ') : mnMeta(m, self);
+    const ask = (kind) => () => { S.mnConfirm = { kind, name: m.name }; draw(true); $('[data-k="mn-keep"]')?.focus(); };
+    const right = [mnStatus(m)];
+    if (self && !compact) right.push(link('Join a workspace', '#machines/join'));
+    if (self && (ms.machines || []).length) right.push(btn('Leave', ask('leave'), '', { 'data-k': 'mn-leave' }));
+    if (!self && !compact) right.push(btn('Remove', ask('remove'), '', { 'data-k': `mn-rm-${m.name}` }));
+    return row(h('span', {}, m.name, self ? [' ', chip(thisLabel())] : null), meta, right,
+      { pic: h('span', { class: 'ico mnico' }, mnLetter(m.name, 'lg', !m.reachable)), id: `mn-${m.name}` });
+  }));
+}
+
+const mnCount = () => 1 + (S.machines?.machines || []).length;
+
+function mnTerm(title, line, copyText) {
+  return h('div', { class: 'term mnterm' },
+    h('div', { class: 'tb' }, h('i', {}), h('span', { class: 'grow' }, title),
+      copyText ? btn('Copy', () => copied(copyText()), 'link', { 'aria-label': `Copy: ${title}` }) : null),
+    h('div', { class: 'tbody' }, h('span', { class: 'p' }, '$'), ' ', line));
+}
+
+// fpShort: a CA fingerprint as the code carries it, its first 16 hex digits
+// in fours ("sha256:4F2A 9C17 B0E3 55D8").
+const fpShort = (fp) => `sha256:${(fp || '').replace(/^sha256:/, '').replace(/[^0-9A-Fa-f]/g, '').slice(0, 16).toUpperCase().match(/.{1,4}/g)?.join(' ') || ''}`;
+
+function drawMachines() {
+  const ms = S.machines;
+  const out = [head('Machines', 'One deck,', 'every machine.')];
+  if (!ms.enabled) {
+    out.push(mnSec('In this workspace', null, null, h('div', { class: 'blk pad' },
+      h('p', { class: 'txt' }, 'Other machines reach this one over the network, and the network is off here, so it can\'t be in a workspace.'),
+      h('div', { class: 'actions' }, link('Turn it on in Network', '#network', 'p')))));
+    return out;
+  }
+  if (S.arg === 'invite') return out.concat(mnInvite());
+  if (S.arg === 'join') return out.concat(mnJoin());
+  out.push(mnSec('In this workspace', mnCount() > 1 ? `${plural(mnCount(), 'machine')}, equal` : 'just this one', ['Invite a machine', '#machines/invite'], mnRows(false)));
+  const mins = Math.round((mnWords().askAfterSeconds || 0) / 60);
+  const onAway = S.settings?.onAway || 'ask';
+  const choices = [
+    { value: 'ask', name: 'Ask me', sub: `after ${plural(mins, 'minute')} away, one card: start a fresh agent here, or wait` },
+    { value: 'nothing', name: 'Do nothing', sub: 'its tiles stay grey until it is back' },
+  ];
+  const group = h('div', { class: 'qlist', role: 'radiogroup', 'aria-label': `When a machine is ${mnWords().away || ''}` });
+  const pick = (v) => { if (v !== onAway) patchSettings({ onAway: v }); };
+  group.append(...choices.map((c) => h('button', {
+    type: 'button', class: `rrow pick2${c.value === onAway ? ' on' : ''}`, role: 'radio', 'aria-checked': c.value === onAway ? 'true' : 'false',
+    tabIndex: c.value === onAway ? 0 : -1, 'data-k': `mn-away-${c.value}`, onclick: () => pick(c.value), onkeydown: (e) => radioKeys(e, group, pick, choices),
+  }, h('span', { class: 'grow' }, h('span', { class: 'nm' }, c.name), h('span', { class: 'sub' }, c.sub)))));
+  out.push(mnSec(`When a machine is ${mnWords().away || ''}`, 'nothing restarts by itself', null, group));
+  out.push(mnSec('Trust', null, null, h('p', { class: 'txt dim mnnote' },
+    `Every machine in this workspace sees every agent, its prompts and answers, and can act on it (${scopeLower(mnWords().joinScope || 'admin')}: ${SCOPES.find((x) => x.value === mnWords().joinScope)?.title?.toLowerCase() || ''}). Invite only machines you trust.`)));
+  return out;
+}
+
+// ---- Invite a machine: a one-time code, its countdown and the line to run there ----
+
+let mnTick = 0;
+function mnCountdown() {
+  clearInterval(mnTick);
+  mnTick = setInterval(() => {
+    if (S.page !== 'machines' || S.arg !== 'invite') { clearInterval(mnTick); return; }
+    const el = document.querySelector('[data-mn-left]');
+    if (!el) return;
+    const left = Math.round((Date.parse(S.invite?.expires || 0) - Date.now()) / 1000);
+    if (left <= 0) { clearInterval(mnTick); draw(true); return; }
+    el.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  }, 1000);
+}
+
+async function mnNewCode(el) {
+  const r = await busy(el, () => api('POST', '/admin/v1/machines/invite', {}));
+  if (!r) return;
+  S.invite = r;
+  draw(true);
+  mnCountdown();
+}
+
+function mnInvite() {
+  const inv = S.invite;
+  const out = [];
+  const left = inv ? Math.round((Date.parse(inv.expires) - Date.now()) / 1000) : 0;
+  let card;
+  if (!inv) {
+    card = h('div', { class: 'cards' }, h('div', { class: 'blk fit' }, row('One-time code', 'Making one…', null)));
+  } else if (left <= 0) {
+    card = h('div', { class: 'cards' }, h('div', { class: 'blk fit' }, row('This code has run out', 'Codes work for 5 minutes, once. Make a new one.',
+      btn('New code', (e) => mnNewCode(e.currentTarget), 'p', { 'data-k': 'mn-new' }))));
+  } else {
+    card = h('div', { class: 'cards' }, h('div', { class: 'blk fit' }, row('One-time code', null,
+      [btn('Copy', () => copied(inv.code), '', { 'data-k': 'mn-copy' }), btn('New code', (e) => mnNewCode(e.currentTarget), '', { 'data-k': 'mn-new' })],
+      { below: [h('span', { class: 'mncode' }, inv.code),
+        h('span', { class: 'txt dim' }, 'works once · carries this machine\'s fingerprint · ',
+          h('b', { class: 'mnwarn', 'data-mn-left': '' }, `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`), ' left')] })));
+  }
+  const parts = [card];
+  if (inv && left > 0) {
+    parts.push(mnTerm('on the new machine', inv.command, () => inv.command));
+    const others = (inv.addresses || []).slice(1);
+    if (others.length) {
+      parts.push(h('div', { class: 'blk mnq' }, others.map((a) => {
+        const line = `agentctl machines join ${a} ${inv.code}`;
+        return h('div', { class: 'row' }, h('div', { class: 'grow' }, h('span', { class: 'txt dim mono' }, `or: ${line}`)),
+          h('div', { class: 'r' }, btn('Copy', () => copied(line), 'link', { 'aria-label': `Copy the line with ${a}` })));
+      })));
+    }
+  }
+  out.push(mnSec('Invite a machine', 'run on the new machine, or type it in its Settings', null, ...parts));
+  out.push(mnSec('Machines', mnCount() > 1 ? `${mnCount()}, equal` : 'just this one', null, mnRows(true)));
+  return out;
+}
+
+// ---- Join a workspace: this machine joins one you already use ----
+
+function mnJoin() {
+  const j = S.join || (S.join = { address: '', code: '', err: '', done: null });
+  const line = () => `agentctl machines join ${j.address || '<address>'} ${j.code || '<code>'}`;
+  const termLine = h('span', {}, line());
+  const err = h('p', { class: 'sub err', role: 'alert' }, j.err);
+  const input = (id, label, key, ph) => h('div', { class: 'field' }, h('label', { for: id }, label),
+    h('input', { id, type: 'text', autocomplete: 'off', spellcheck: 'false', value: j[key], placeholder: ph, 'data-k': id, readOnly: !!j.done,
+      oninput: (e) => { j[key] = e.currentTarget.value.trim(); termLine.textContent = line(); } }));
+  const rows = [];
+  if (j.done) {
+    rows.push(row(`Fingerprint matches ${j.done.name}`, `${fpShort(j.done.fingerprint)} · checked against the code, so no one in the middle can pose as it`,
+      h('span', { class: 'chip mnst ok' }, 'Checked')));
+  }
+  rows.push(row('After joining', 'Both decks become one. Each machine sees every agent and can act on it, and each keeps running its own agents.', null));
+  const join = async (e) => {
+    j.err = '';
+    const b = e.currentTarget;
+    b.disabled = true;
+    try {
+      const r = await api('POST', '/admin/v1/machines/join', { address: j.address, code: j.code });
+      j.done = r;
+      await load('machines');
+      toast(`Joined ${r.name}`);
+    } catch (ex) {
+      j.err = ex.message;
+    } finally {
+      if (b.isConnected) b.disabled = false;
+      draw(true);
+    }
+  };
+  rows.push(h('div', { class: 'row' }, h('div', { class: 'r mnleft' }, j.done
+    ? link('See the machines', '#machines', 'p')
+    : [btn('Join', join, 'p', { 'data-k': 'mn-join' }), link('Cancel', '#machines')])));
+  return [mnSec('Join a workspace', `${thisLabel()} joins a machine you already use`, null,
+    h('div', { class: 'blk fit mnform' },
+      h('div', { class: 'fields' }, input('ja', 'Machine', 'address', 'home-1.local:7341'), input('jc', 'Code from Invite a machine', 'code', 'ABCDE-FGHIJ-…')),
+      err, ...rows)),
+  mnTerm('the same from the terminal', termLine)];
+}
+
 // ---- pages and routing ------------------------------------------------------------------------
 
 const DRAW = {
   home: ['home-body', drawHome], agent: ['agent-body', drawAgent], start: ['start-body', drawStart], general: ['general-body', drawGeneral], agents: ['agents-body', drawAgents], boards: ['boards-body', drawBoards],
-  board: ['board-body', drawBoard], newboard: ['newboard-body', drawNewBoard], flash: ['newboard-body', drawFlash], network: ['network-body', drawNetwork],
+  board: ['board-body', drawBoard], newboard: ['newboard-body', drawNewBoard], flash: ['newboard-body', drawFlash], network: ['network-body', drawNetwork], machines: ['machines-body', drawMachines],
   updates: ['updates-body', drawUpdates], troubleshoot: ['troubleshoot-body', drawTroubleshoot], about: ['about-body', drawAbout],
 };
 
@@ -4348,6 +4588,7 @@ function parseHash() {
   if (page === 'agents') return ['agents', arg];
   if (page === 'help') return ['troubleshoot', ''];
   if (page === 'boards') return ['boards', arg];
+  if (page === 'machines') return ['machines', ['invite', 'join'].includes(arg) ? arg : ''];
   return [PAGES.includes(page) ? page : 'home', ''];
 }
 
@@ -4384,11 +4625,13 @@ async function route(initial) {
   document.title = `agents deck · ${navPage}`;
   drawTop();
   if (changed) $('#main').scrollTop = 0;
+  if (page === 'machines' && changed) { S.mnConfirm = null; S.join = null; if (arg !== 'invite') S.invite = null; }
   if (page === 'flash' && arg && !S.jobs[arg]) {
     try { S.jobs[arg] = await api('GET', `/admin/v1/jobs/${encodeURIComponent(arg)}`); } catch (e) { S.errors.job = e; }
   }
   await loadAll(...needs(page), ...extras(page));
   if (page === 'agents') await loadToday();
+  if (page === 'machines' && arg === 'invite' && changed && S.machines?.enabled) { draw(); await mnNewCode(); }
   draw();
   syncBar();
   if (page === 'agents' && ['projects', 'cpu', 'cpu-top'].includes(arg)) document.getElementById(arg)?.scrollIntoView({ block: 'start' });
@@ -4411,7 +4654,7 @@ async function refresh(force) {
     return;
   }
   showSystem(sys);
-  const busyUI = S.open.wifi || S.open.rename || S.open.project || S.pairing || S.confirmLoginOff || (S.mcpNew && !S.mcpNew.token);
+  const busyUI = S.open.wifi || S.open.rename || S.open.project || S.pairing || S.confirmLoginOff || S.mnConfirm || (S.mcpNew && !S.mcpNew.token);
   if (!force && (busyUI || ['general', 'about'].includes(page))) return;
   await loadAll(...needs(page), ...extras(page));
   if (page === 'agents') await loadToday();
@@ -4446,6 +4689,12 @@ function listenState() {
       if (['home', 'agent'].includes(S.page) && !S.panel) updateDeck();
       else if (S.page === 'home' && S.panel) updatePanel();
     });
+  });
+  // A machine came, went or has calls waiting: the Machines page follows.
+  stateES.addEventListener('machines', async () => {
+    if (S.page !== 'machines') return;
+    await load('machines');
+    if (S.page === 'machines') draw(false);
   });
   stateES.onerror = () => { if (stateES.readyState === EventSource.CLOSED) setTimeout(listenState, 3000); };
 }
