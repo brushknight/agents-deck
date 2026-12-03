@@ -101,6 +101,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('one machine: no letters; two: a letter per tile and grey when '
+      'out of reach', (tester) async {
+    await _pumpApp(tester, FakeAgentsSource.demo());
+    expect(find.byKey(const Key('agent-tile-machine')), findsNothing);
+    expect(find.byKey(const Key('agents-machines')), findsNothing);
+
+    final source = FakeAgentsSource.twoMachines();
+    await _pumpApp(tester, source);
+    expect(find.byKey(const Key('agent-tile-machine')), findsNWidgets(11));
+    expect(find.byKey(const Key('agents-machines')), findsOneWidget);
+    List<MachineLetter> letters(Finder f) =>
+        tester.widgetList<MachineLetter>(f).toList();
+    final onTiles = letters(find.byKey(const Key('agent-tile-machine')));
+    expect(onTiles.where((l) => l.name == 'home-1' && l.color == 0).length, 5);
+    expect(onTiles.where((l) => l.name == 'mac' && l.color == 1).length, 6);
+    expect(onTiles.any((l) => l.off), isFalse);
+    expect(find.text(machineAwayWord), findsNothing);
+
+    source.load(FakeAgentsSource.twoMachines(away: true).toJson());
+    await tester.pump();
+    // home-1 runs the odd slots: 5 of the 11 show its away word.
+    expect(find.text(machineAwayWord), findsNWidgets(5));
+    final bar = letters(
+      find.descendant(
+        of: find.byKey(const Key('agents-machines')),
+        matching: find.byType(MachineLetter),
+      ),
+    );
+    expect(
+      [for (final l in bar) '${l.name}:${l.off}'],
+      ['home-1:true', 'mac:false'],
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('tap opens the running agent card; esc closes it', (
     tester,
   ) async {

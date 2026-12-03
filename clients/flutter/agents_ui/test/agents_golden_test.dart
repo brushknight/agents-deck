@@ -48,6 +48,24 @@ void main() {
     );
   });
 
+  // Two machines: a letter on every tile and the machines by the page bars;
+  // then home-1 out of reach, its tiles grey with their last known state.
+  for (final away in [false, true]) {
+    testWidgets(
+      'agents two machines golden${away ? ', one out of reach' : ''}',
+      skip: !autoUpdateGoldenFiles,
+      (tester) async {
+        await pumpBoard(tester, FakeAgentsSource.twoMachines(away: away));
+        await expectLater(
+          find.byType(AgentsApp),
+          matchesGoldenFile(
+            'goldens/agents-machines${away ? '-away' : ''}.png',
+          ),
+        );
+      },
+    );
+  }
+
   testWidgets('agents hat picker golden', skip: !autoUpdateGoldenFiles, (
     tester,
   ) async {
