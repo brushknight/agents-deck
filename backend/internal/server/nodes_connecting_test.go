@@ -20,10 +20,15 @@ func state(d *deck, name string) node.State {
 }
 
 // On start, a machine reads connecting, never out of reach, until its first
-// heartbeat answers: no grey flash on the other machine's tiles.
+// heartbeat answers: no grey flash on the other machine's tiles. Watch ticks
+// are off (one an hour), so only the heartbeat itself ends connecting, and
+// it tells the screens (event: machines).
 func TestNoAwayBeforeTheFirstHeartbeat(t *testing.T) {
 	fast(t)
+	node.WatchEvery = time.Hour
 	a, b, _, _, _ := pair(t)
+	events, cancel := b.s.Node.Subscribe()
+	defer cancel()
 	a.s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "shop api", Tool: "claude", Status: model.Running}})
 	if s := state(b, "studio"); !s.Connecting || !s.Reachable || !s.AwaySince.IsZero() {
 		t.Fatalf("before the first heartbeat: %+v", s)
@@ -41,12 +46,21 @@ func TestNoAwayBeforeTheFirstHeartbeat(t *testing.T) {
 			t.Fatalf("its agent greyed before the first heartbeat: %+v", x)
 		}
 		if ok && !s.Connecting {
-			return // online, its agent there and reachable
+			break // online, its agent there and reachable
 		}
 		if time.Now().After(end) {
 			t.Fatalf("not online within 2 s: %+v", s)
 		}
-		time.Sleep(2 * time.Millisecond)
+	}
+	for {
+		select {
+		case e := <-events:
+			if e.Kind == "machines" {
+				return
+			}
+		case <-time.After(time.Second):
+			t.Fatal("no machines event when connecting ended")
+		}
 	}
 }
 
@@ -55,6 +69,7 @@ func TestNoAwayBeforeTheFirstHeartbeat(t *testing.T) {
 // wait in the outbox meanwhile.
 func TestConnectingThenAway(t *testing.T) {
 	fast(t)
+	node.WatchEvery = time.Hour // only the heartbeat giving up ends connecting
 	a, _, _, rb, _ := pair(t)
 	rb.mu.Lock()
 	rb.silent = true // accepts attic's connection, never answers

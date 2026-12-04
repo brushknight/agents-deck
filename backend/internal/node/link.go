@@ -113,7 +113,8 @@ type peer struct {
 	version, platform        string
 	reachable, asked         bool
 	reachedOnce              bool      // reachable at some point in this run: a later flip is a return
-	tried                    bool      // a heartbeat finished, either way, in this run: until then it is connecting, not away
+	tried                    bool      // watch saw this run's first heartbeat result: until then it is connecting, not away
+	failedOnce               bool      // a heartbeat failed in this run (watch turns it into tried)
 	waiting                  int       // calls waiting for it at the last watch (a change redraws the screens)
 	back                     *comeback // nil unless a return is being counted
 	wake                     chan struct{}
@@ -309,8 +310,9 @@ func (m *Manager) dial(ctx context.Context, name string) {
 			backoff = min(max(backoff*2, tm.backoffMin), tm.backoffMax)
 			wait = backoff
 			m.lmu.Lock()
-			first := !m.peer(name).tried
-			m.peer(name).tried = true
+			p := m.peer(name)
+			first := !p.failedOnce && p.lastOK.IsZero()
+			p.failedOnce = true
 			m.lmu.Unlock()
 			if first {
 				m.watch() // the first answer is in: away now, not at the next watch
@@ -371,7 +373,7 @@ func (m *Manager) beat(ctx context.Context, name string) error {
 	}
 	m.lmu.Lock()
 	p := m.peer(name)
-	p.lastOK, p.rtt, p.version, p.platform, p.tried = m.clock(), time.Since(start), h.Version, h.Platform, true
+	p.lastOK, p.rtt, p.version, p.platform = m.clock(), time.Since(start), h.Version, h.Platform
 	m.lmu.Unlock()
 	m.watch()
 	return nil
@@ -415,7 +417,12 @@ func (m *Manager) watch() {
 	changed := false
 	for name, p := range m.peers {
 		if !p.tried {
-			continue // connecting: its first heartbeat decides
+			if p.lastOK.IsZero() && !p.failedOnce {
+				continue // connecting: its first heartbeat decides
+			}
+			// The first answer is in: connecting ends here, with reachable
+			// decided under the same lock, so nothing reads it in between.
+			p.tried, changed = true, true
 		}
 		last := p.lastOK // only this machine's own dial counts (OneWay says the rest)
 		reach := !last.IsZero() && now.Sub(last) < m.tm.away
