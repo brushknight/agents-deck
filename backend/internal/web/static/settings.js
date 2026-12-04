@@ -4550,6 +4550,10 @@ function listenState() {
       else if (S.page === 'home' && S.panel) updatePanel();
     });
   });
+  stateES.addEventListener('traffic', (e) => { // one message between agents: a comet on its line
+    if (S.page !== 'map' || !mapView) return;
+    try { mapView.comet(JSON.parse(e.data)); } catch (x) { /* ignore */ }
+  });
   stateES.addEventListener('map', (e) => { // the team file or a view's positions changed
     if (S.page !== 'map' || !mapView) return;
     try { mapView.setData(JSON.parse(e.data)); } catch (x) { /* ignore */ }
