@@ -493,7 +493,7 @@ function needs(page) {
 // extras: what a page shows when it can, and does without (an older service
 // has no Bluetooth or MCP calls).
 function extras(page) {
-  return { updates: ['jobList'], home: ['projects', 'live', 'machines'], agent: ['accounts', 'machines'], boards: ['bt', 'btBoards', 'jobList'], board: ['bt', 'btBoards', 'jobList'], network: ['bt'], agents: ['mcp', 'projects', 'state', 'cpu', 'system'] }[page] || [];
+  return { updates: ['jobList'], home: ['projects', 'live', 'machines', 'settings'], agent: ['accounts', 'machines'], boards: ['bt', 'btBoards', 'jobList'], board: ['bt', 'btBoards', 'jobList'], network: ['bt'], agents: ['mcp', 'projects', 'state', 'cpu', 'system'] }[page] || [];
 }
 
 function firstError(page) {
@@ -1609,6 +1609,16 @@ const sending = new Map(); // prompt id -> { key, status }
 function agentKey(a) { return `${a.id}|${a.status}|${a.waiting?.id || ''}|${a.resumable ? 'r' : ''}|${a.account?.name || ''}|${(S.accounts || []).map((x) => x.name).join(',')}`; }
 const post = (a, path, body) => api('POST', `/v1/agents/${encodeURIComponent(a.id)}/${path}`, body);
 
+// goesOut: when a call waiting for machine n goes: once it is back, or, for a
+// machine still connecting (never away), once it answers.
+const goesOut = (n) => ((S.machines?.machines || []).find((m) => m.name === n)?.connecting ? 'goes out once it answers' : 'goes out once it is back');
+// waitsFor: a call for another machine's agent while that machine is out of
+// reach: it waits in this machine's outbox (202 {"waiting": machine}).
+const waitsFor = (r) => `waits for ${r.waiting}, ${goesOut(r.waiting)}.`.replace(/^w/, 'W');
+
+// terminalThere: where another machine's agent's terminal is.
+const terminalThere = (a) => `Its terminal is on ${machineOf(a)}`;
+
 // noteEl: one line under the actions that says what happened.
 function say2(note, text, bad) { note.textContent = text; note.classList.toggle('err', !!bad); }
 
@@ -1617,7 +1627,7 @@ function actButton(a, label, path, note, cls = '', ic = null) {
     const b = e.currentTarget;
     b.disabled = true;
     say2(note, `${label}: sending…`);
-    try { await post(a, path, {}); say2(note, `${label}: sent`); } catch (ex) { say2(note, `${label} didn't work: ${ex.message}`, true); }
+    try { const r = await post(a, path, {}); say2(note, r?.waiting ? `${label}: ${waitsFor(r)}` : `${label}: sent`); } catch (ex) { say2(note, `${label} didn't work: ${ex.message}`, true); }
     if (b.isConnected) b.disabled = false;
   } }, ic ? icon(ic, 14) : null, label);
 }
@@ -2242,7 +2252,12 @@ function buildBar(a, body, view) {
       sending.set(w.id, { key, status: 'sending' });
       lock(true);
       say2(note, `Sending ${key}…`);
-      try { await post(a, 'answer', { promptId: w.id, key }); sending.set(w.id, { key, status: 'sent' }); say2(note, `Sent ${key}. Waiting for the agent…`); } catch (ex) {
+      try {
+        const r = await post(a, 'answer', { promptId: w.id, key });
+        sending.set(w.id, { key, status: r?.waiting ? 'waits' : 'sent' });
+        say2(note, r?.waiting ? `${key}: ${waitsFor(r)}` : `Sent ${key}. Waiting for the agent…`);
+        if (r?.waiting) { await load('machines'); updateDeck(); }
+      } catch (ex) {
         sending.delete(w.id); lock(false);
         say2(note, ex.status === 409 ? 'The question changed: showing the latest.' : `Not sent: ${ex.message}`, true);
       }
@@ -2256,7 +2271,7 @@ function buildBar(a, body, view) {
       opts.push(b); list.append(b);
     }
     const s = sending.get(w.id);
-    if (s) { lock(true); say2(note, s.status === 'sent' ? `Sent ${s.key}. Waiting for the agent…` : `Sending ${s.key}…`); }
+    if (s) { lock(true); say2(note, s.status === 'waits' ? `${s.key}: waits for ${machineOf(a)}, ${goesOut(machineOf(a))}.` : s.status === 'sent' ? `Sent ${s.key}. Waiting for the agent…` : `Sending ${s.key}…`); }
     view.answer = (key) => { if ((w.options || []).some((o) => o.key === key)) answer(key); };
     const free = w.kind === 'input' || !(w.options || []).length;
     const own = typable ? ownRow(free ? 'What should it do?' : w.kind === 'permission' ? 'Tell it what to do instead' : 'Type your own answer', 'Send', false, async (text, input) => {
@@ -2293,7 +2308,8 @@ function buildBar(a, body, view) {
         try {
           const r = await post(a, 'prompt', { text, mode: 'queue' });
           input.value = '';
-          say2(note, r?.status === 'queued' ? `Queued${r.position > 1 ? `, number ${r.position}` : ''}: it goes in when ${r.position > 1 ? 'the turns before it end' : 'this turn ends'}.` : 'Sent.');
+          say2(note, r?.waiting ? waitsFor(r) : r?.status === 'queued' ? `Queued${r.position > 1 ? `, number ${r.position}` : ''}: it goes in when ${r.position > 1 ? 'the turns before it end' : 'this turn ends'}.` : 'Sent.');
+          if (r?.waiting) { await load('machines'); updateDeck(); }
           if (r?.status === 'queued') { await load('state'); updateDeck(); }
         } catch (ex) { say2(note, `Not sent: ${ex.message}`, true); }
       });
@@ -2309,9 +2325,11 @@ function buildBar(a, body, view) {
         doing.hidden = false; plain.hidden = true;
       } else {
         doingLbl.textContent = x.status === 'error' ? 'Error' : 'Status';
-        plain.textContent = x.status === 'error' ? (x.error?.message || 'unknown error')
+        const st = x.status === 'error' ? (x.error?.message || 'unknown error')
           : x.status === 'idle' ? `Finished ${rel(x.statusSince)} ago${x.unseen ? ' · nobody has looked yet' : ''}`
             : x.status === 'starting' ? 'Starting…' : `Ended ${rel(x.statusSince)} ago${x.resumable ? ' · it can resume' : ''}`;
+        // Another machine's agent: where it runs, and when it can't be reached.
+        plain.textContent = x.machineTag ? `On ${machineOf(x)}${gone(x) ? ` · ${awayWord()}` : ''} · ${st[0].toLowerCase()}${st.slice(1)}` : st;
         doing.hidden = true; plain.hidden = false;
       }
       // Finished or ended: what it answered; else what it was asked.
@@ -2331,14 +2349,48 @@ function buildBar(a, body, view) {
   // Panel view: a square Back first, as on the menu bar app's agent page
   const back = h('button', { type: 'button', class: 'btn sm sq', 'data-k': 'bar-back', 'aria-label': 'Back to the grid', title: 'Back to the grid · Esc', hidden: !S.panel, onclick: closeBar }, icon('back', 14, 2.2));
   acts.append(back);
-  if (a.status !== 'exited') acts.append(actButton(a, openLabel(a), 'focus', note));
+  // Another machine's agent: its terminal is there, so the button is off and
+  // the note under it says where (the button's tooltip says the same).
+  if (a.machineTag) {
+    acts.append(h('button', { type: 'button', class: 'btn sm', disabled: true, title: terminalThere(a) }, openLabel(a)));
+    say2(note, terminalThere(a));
+  }
+  else if (a.status !== 'exited') acts.append(actButton(a, openLabel(a), 'focus', note));
   else if (a.resumable) acts.append(actButton(a, 'Resume', 'resume', note));
   if (a.status === 'running' && (!a.external || inApp(a))) acts.append(actButton(a, 'Interrupt', 'interrupt', note));
   acts.append(h('span', { class: 'sp' }), h('a', { class: 'abfull', href: `#agent/${encodeURIComponent(a.id)}`, 'data-k': 'bar-full', title: 'The agent\'s whole page: handoff, Stop and more' }, 'Full page ↗'));
   const n = (a.waiting?.options || []).length;
   const hint = h('span', { class: 'abhint' }, [a.status === 'waiting' && n ? `1–${n} answers` : '', 'Esc closes', '← → next agent'].filter(Boolean).join(' · '));
 
-  put(body, head, mid, h('div', { class: 'abbottom' }, qEl, low, nums.el, acts, note, hint));
+  // Another machine's agent: the calls that wait for that machine, each with
+  // Cancel.
+  const mnq = h('div', { class: 'abq mnq' });
+  let mnqSig = null;
+  const updMnq = async (x) => {
+    const waiting = (S.machines?.machines || []).find((m) => m.name === machineOf(x))?.waiting || 0;
+    const want = x.machineTag ? `${waiting}` : '';
+    if (want === mnqSig) return;
+    mnqSig = want;
+    if (!x.machineTag || !waiting) { put(mnq); return; }
+    let rows = [];
+    try { rows = (await api('GET', '/admin/v1/outbox'))?.outbox || []; } catch (ex) { if (ex.status !== 401) say2(note, `Waiting calls: ${ex.message}`, true); return; }
+    if (mnqSig !== want) return;
+    const pre = `/v1/agents/${localID(x)}/`;
+    const calls = (rows.find((r) => r.machine === machineOf(x))?.waiting || []).filter((c) => c.path.startsWith(pre));
+    const what = (c) => {
+      const kind = c.path.slice(pre.length).split('?')[0];
+      return kind === 'prompt' ? `prompt “${c.body?.text || ''}”` : kind === 'answer' ? `answer ${c.body?.key || ''}` : kind;
+    };
+    put(mnq, calls.length ? h('span', { class: 'ablbl' }, `${plural(calls.length, 'call waits', 'calls wait')} for ${machineOf(x)}`) : null,
+      calls.map((c, i) => h('div', { class: 'abqd' }, h('span', { class: 'k2' }, `${i + 1}.`),
+      h('span', { class: 'qt', title: what(c) }, what(c)),
+      h('button', { type: 'button', class: 'abu', 'aria-label': `Cancel the waiting ${what(c).slice(0, 60)}`, 'data-k': `mn-cancel-${c.key}`, onclick: async () => {
+        try { await api('POST', '/admin/v1/outbox/cancel', { key: c.key }); say2(note, 'Cancelled: it won\'t go out'); } catch (ex) { say2(note, ex.status === 404 ? 'It went out already' : ex.message, ex.status !== 404); }
+        mnqSig = null; await load('machines'); updateDeck();
+      } }, 'cancel'))));
+  };
+
+  put(body, head, mid, h('div', { class: 'abbottom' }, mnq, qEl, low, nums.el, acts, note, hint));
   return (x) => {
     spr.hidden = !!x.pet;
     petBtn.hidden = petLine.hidden = prog.hidden = !x.pet;
@@ -2365,7 +2417,8 @@ function buildBar(a, body, view) {
       petBtn.setAttribute('aria-label', petBtn.title);
     } else setSprite(spr, poseOf(x), x.tool, x.hat, { bubble: false });
     put(meta, TOOL_NAMES[x.tool] || x.tool || '', x.account ? [' · ', h('i', { class: 'sw', style: `background:${acctColor(x.account)}` }), x.account.name] : null,
-      x.branch ? h('span', { class: 'dimx' }, ` · ${x.branch}`) : null);
+      x.branch ? h('span', { class: 'dimx' }, ` · ${x.branch}`) : null,
+      multiMachine() ? [h('span', { class: 'dimx' }, ' · '), agentLetter(x, 'sm'), h('span', { class: 'dimx' }, ` ${machineOf(x)}`)] : null);
     const since = rel(x.statusSince);
     const st = { running: 'working', waiting: 'needs you', error: 'error', idle: x.unseen ? 'hungry' : 'idle', starting: 'starting', exited: 'ended' }[x.status] || x.status;
     tag.textContent = `${st}${since ? ` · ${since}` : ''}`;
@@ -2375,6 +2428,7 @@ function buildBar(a, body, view) {
     sum.hidden = !s2;
     liveUpd(x);
     updQ(x);
+    updMnq(x);
     nums.update(x);
   };
 }
@@ -4505,7 +4559,7 @@ function drawMachines() {
   if (S.arg === 'join') return out.concat(mnJoin());
   out.push(mnSec('In this workspace', mnCount() > 1 ? `${plural(mnCount(), 'machine')}, equal` : 'just this one', ['Invite a machine', '#machines/invite'], mnRows(false)));
   const mins = Math.round((mnWords().askAfterSeconds || 0) / 60);
-  const onAway = S.settings?.onAway || 'ask';
+  const onAway = S.settings?.onAway || '';
   const choices = [
     { value: 'ask', name: 'Ask me', sub: `after ${plural(mins, 'minute')} away, one card: start a fresh agent here, or wait` },
     { value: 'nothing', name: 'Do nothing', sub: 'its tiles stay grey until it is back' },
@@ -4621,6 +4675,136 @@ function mnJoin() {
   mnTerm('the same from the terminal', termLine)];
 }
 
+// ---- a machine away, and back: the banners over Home ----------------------------------------
+// One per machine, newest first. Out of reach: since when, for how long,
+// that its agents keep running there, who was waiting on you and how many
+// calls wait for it; once the service asks (machine.ask, onAway "ask"),
+// Choose agents and Do nothing. Back (machine.back): when, what went out,
+// and OK. Every word for "can't be reached" and the wait come from the
+// service (GET /admin/v1/machines "words").
+
+const MN_DISMISS = 'settings.mnDismiss';
+const mnAsked = {}; // machine: the absence it asked about (its awaySince)
+const mnBack = {}; // machine: its machine.back event, until OK
+let mnChoose = ''; // the machine whose agents Choose agents lists
+const mnHere = new Map(); // "folder|branch": GET /admin/v1/start-here
+const sameTime = (x, y) => !!x && !!y && Math.abs(new Date(x) - new Date(y)) < 1500;
+function mnDismissed() { try { return JSON.parse(localStorage.getItem(MN_DISMISS) || '{}') || {}; } catch (e) { return {}; } }
+function mnDismiss(name, since) {
+  const d = mnDismissed();
+  if (since) d[name] = since; else delete d[name];
+  try { localStorage.setItem(MN_DISMISS, JSON.stringify(d)); } catch (e) { /* private window */ }
+}
+function forHow(since) {
+  const m = Math.max(0, Math.floor((Date.now() - new Date(since)) / 60000));
+  return m < 1 ? 'under a minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+}
+// mnAsks: the service asked about this absence, or would have by now.
+function mnAsks(m) {
+  if (S.settings?.onAway !== 'ask') return false;
+  const after = mnWords().askAfterSeconds;
+  return sameTime(mnAsked[m.name], m.awaySince) || (after > 0 && Date.now() - new Date(m.awaySince) >= after * 1000);
+}
+const agentsOn = (name) => agentsList().filter((a) => machineOf(a) === name);
+const wasAsking = (a) => a.status === 'waiting' || a.status === 'error';
+const localID = (a) => (a.machineTag ? a.id.slice(0, a.id.lastIndexOf('@')) : a.id);
+
+function wentLine(d) {
+  const n = (d?.prompts || 0) + (d?.answers || 0) + (d?.other || 0);
+  if (!n) return null;
+  const parts = [d.prompts && plural(d.prompts, 'prompt'), d.answers && plural(d.answers, 'answer'), d.other && plural(d.other, 'other call')].filter(Boolean);
+  return `${n} waiting ${n === 1 ? 'call' : 'calls'} went out: ${parts.join(', ')}. Nothing was restarted.`;
+}
+
+function awayBanner(m) {
+  const w = mnWords().away || '';
+  const asking = agentsOn(m.name).filter(wasAsking).length;
+  const asks = mnAsks(m);
+  const bits = [' · its agents keep running there, nothing restarts by itself'];
+  if (asking) bits.push(` · ${asking === 1 ? 'one was' : `${say(asking).toLowerCase()} were`} waiting on you`);
+  if (m.waiting) bits.push(` · ${plural(m.waiting, 'call waits', 'calls wait')} and ${m.waiting === 1 ? 'goes' : 'go'} out once it ${m.connecting ? 'answers' : 'is back'}`);
+  const open = mnChoose === m.name;
+  const ban = h('div', { class: 'banner mnban', role: 'status', 'data-mn': m.name }, mnLetter(m.name, '', true),
+    h('span', { class: 'grow' }, h('b', {}, `${m.name} is ${w} since ${whenAt(m.awaySince)} · ${forHow(m.awaySince)}`), bits.join('')),
+    asks ? btn(open ? 'Close the list' : 'Choose agents', () => { mnChoose = open ? '' : m.name; drawMnBans(); }, '', { 'data-k': `mn-choose-${m.name}`, 'aria-expanded': open ? 'true' : 'false' }) : null,
+    asks ? btn('Do nothing', () => { mnDismiss(m.name, m.awaySince); if (mnChoose === m.name) mnChoose = ''; drawMnBans(); }, '', { 'data-k': `mn-nothing-${m.name}` }) : null);
+  return [ban, open ? mnChooser(m) : null];
+}
+
+// branchesOf: "fix-login", "fix-login or main", or "the same branch".
+function branchesOf(list) {
+  const b = [...new Set(list.map((a) => a.branch).filter(Boolean))];
+  return b.length === 1 ? b[0] : b.length === 2 ? `${b[0]} or ${b[1]}` : 'the same branch';
+}
+
+// mnChooser: the agents of a machine that is away, the ones that were
+// waiting on you first. Each waits, unless you start a fresh one here.
+function mnChooser(m) {
+  const list = agentsOn(m.name).sort((x, y) => Number(wasAsking(y)) - Number(wasAsking(x)) || (x.slot ?? 0) - (y.slot ?? 0));
+  const offer = !!mnWords().askOffersStartHere;
+  const rows = list.map((a) => {
+    const sub = [wasAsking(a) ? `was waiting on you: ${askOf(a).q}` : a.lastPrompt ? `last prompt: ${a.lastPrompt.split('\n')[0].slice(0, 90)}` : tileMeta(a),
+      a.branch ? `on ${a.branch}` : ''].filter(Boolean).join(' · ');
+    let right = h('span', { class: 'txt dim' }, 'waits');
+    if (offer) {
+      const key = `${a.cwd}|${a.branch || ''}`;
+      const c = mnHere.get(key);
+      if (!c) {
+        mnHere.set(key, { pending: true });
+        api('GET', `/admin/v1/start-here?folder=${encodeURIComponent(a.cwd || '')}&branch=${encodeURIComponent(a.branch || '')}`)
+          .then((r) => { mnHere.set(key, r); drawMnBans(); }).catch(() => mnHere.delete(key));
+      } else if (c.ok) {
+        right = btn('Start a fresh one here', (e) => busy(e.currentTarget, async () => {
+          await api('POST', '/admin/v1/start-here', { folder: a.cwd, branch: a.branch || '', prompt: a.lastPrompt || '', title: agentName(a), tool: a.tool || '' });
+          await load('state');
+          updateDeck();
+        }, `Started ${agentName(a)} here${a.lastPrompt ? ', with its last prompt' : ''}. The one on ${m.name} keeps waiting.`), '', { 'data-k': `mn-here-${a.id}` });
+      } else if (c.why) right = [h('span', { class: 'txt dim' }, 'waits'), h('span', { class: 'txt dim mnwhy' }, `can't start here: ${c.why}`)];
+    }
+    return row(agentName(a), sub, right, { name: true, pic: agentLetter(a), id: `mn-ag-${a.id}`, cls: 'mnag' });
+  });
+  return h('div', { class: 'blk mnchoose', role: 'group', 'aria-label': `The agents on ${m.name}` },
+    h('div', { class: 'row thin' }, h('span', { class: 'txt grow' }, offer
+      ? `They wait for ${m.name} unless you start a fresh one here (same folder, same branch, its last prompt). The one on ${m.name} isn't stopped: once it's back, both work on ${branchesOf(list)}. Nothing starts without a click.`
+      : `They wait for ${m.name}. Nothing restarts by itself.`)),
+    rows.length ? rows : h('div', { class: 'row' }, h('span', { class: 'txt dim' }, 'No agents there.')));
+}
+
+function backBanner(name, e) {
+  const went = wentLine(e.delivered);
+  return h('div', { class: 'banner mnban mnok', role: 'status', 'data-mn': name }, mnLetter(name),
+    h('span', { class: 'grow' }, h('b', {}, `${name} is back · ${whenAt(e.back)}`), went ? ` · ${went}` : '. Nothing was waiting.'),
+    btn('OK', () => { delete mnBack[name]; drawMnBans(); }, '', { 'data-k': `mn-ok-${name}` }));
+}
+
+// drawMnBans: Home's banners, from the machines list and the events.
+let mnSig = '';
+function drawMnBans() {
+  const el = $('#mnbans');
+  if (!el) return;
+  const show = S.page === 'home' && !S.panel;
+  const dis = mnDismissed();
+  // Drawn again only when something it shows changed (focus stays put).
+  const ms = S.machines?.machines || [];
+  const sig = JSON.stringify([show, mnChoose, dis, Object.keys(mnBack), [...mnHere.values()].map((c) => c.ok ?? c.why ?? '-'),
+    ms.map((m) => [m.name, m.reachable, m.awaySince, m.waiting, !m.reachable && m.awaySince ? [forHow(m.awaySince), mnAsks(m)] : 0]),
+    agentsList().filter((a) => ms.some((m) => !m.reachable && m.name === machineOf(a))).map((a) => [a.id, a.status, agentName(a)])]);
+  if (sig === mnSig) return;
+  mnSig = sig;
+  const items = [];
+  for (const m of S.machines?.machines || []) {
+    const b = mnBack[m.name];
+    if (!m.reachable && m.awaySince) {
+      if (b && new Date(m.awaySince) > new Date(b.back)) delete mnBack[m.name]; // away again
+      if (!sameTime(dis[m.name], m.awaySince)) items.push({ at: m.awaySince, els: awayBanner(m) });
+    } else if (b) items.push({ at: b.back, els: [backBanner(m.name, b)] });
+  }
+  items.sort((x, y) => new Date(y.at) - new Date(x.at));
+  el.hidden = !show || !items.length;
+  put(el, ...(show ? items.flatMap((x) => x.els) : []));
+}
+setInterval(() => { if (!$('#mnbans')?.hidden && !document.querySelector('#mnbans :focus')) drawMnBans(); }, 30000); // "· 12 min"
+
 // ---- pages and routing ------------------------------------------------------------------------
 
 const DRAW = {
@@ -4644,6 +4828,7 @@ function draw(force = true) {
   }
   if (needs(page).some((n) => !S[n])) return;
   render(id, fn, force);
+  drawMnBans();
 }
 
 function parseHash() {
@@ -4771,7 +4956,24 @@ function listenState() {
       await Promise.all([load('machines'), load('state')]);
       if (S.page === 'home' && S.panel) updatePanel();
       else if (['home', 'agent'].includes(S.page)) updateDeck();
+      drawMnBans();
     }
+  });
+  // The service asks once per absence (onAway "ask"): Choose agents shows.
+  stateES.addEventListener('machine.ask', (ev) => {
+    try { const e = JSON.parse(ev.data); mnAsked[e.machine] = e.since; } catch (ex) { return; }
+    drawMnBans();
+  });
+  // Back, with what went out: the note takes the place of its banner.
+  stateES.addEventListener('machine.back', async (ev) => {
+    let e;
+    try { e = JSON.parse(ev.data); } catch (ex) { return; }
+    mnBack[e.machine] = e;
+    mnDismiss(e.machine, '');
+    delete mnAsked[e.machine];
+    if (mnChoose === e.machine) mnChoose = '';
+    await load('machines');
+    drawMnBans();
   });
   stateES.onerror = () => { if (stateES.readyState === EventSource.CLOSED) setTimeout(listenState, 3000); };
 }

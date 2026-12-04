@@ -58,6 +58,11 @@ var (
 	AskAfter      = 10 * time.Minute
 )
 
+// AskOffersStartHere: the Ask me card offers to start a fresh agent on this
+// machine for one on the machine that is away (when its folder is here, on
+// its branch). Open question; false leaves the card with Wait only.
+const AskOffersStartHere = true
+
 // State is what this machine knows about another one right now
 // (GET /v1/machines, Deck Link MachineList, `agentctl machines`).
 type State struct {

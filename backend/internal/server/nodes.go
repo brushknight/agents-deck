@@ -214,7 +214,7 @@ func (s *Server) machineRoutes(mux *http.ServeMux, prefix string) {
 // before "Ask me" asks, and what a machine that joins may do here.
 func machineWords() map[string]any {
 	return map[string]any{"away": node.AwayWord, "askAfterSeconds": int(node.AskAfter.Seconds()),
-		"joinScope": string(devices.NodeJoinScope)}
+		"joinScope": string(devices.NodeJoinScope), "askOffersStartHere": node.AskOffersStartHere}
 }
 
 // joinAddresses are the host:port another machine can join this one at,
