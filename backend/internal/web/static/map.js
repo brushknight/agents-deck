@@ -1128,8 +1128,9 @@ function shareChannel(jogs, y0, y1) {
 
 /**
  * The map's router: it lays out a pipe for every lead and report pair. The map reaches its routing
- * only through this: drawing (hierarchyPipes, and the comets that use its pipes). pipeRouter,
- * below, is the one implementation today; an ELK-based router would be a second implementation of this same typedef.
+ * only through this: drawing (hierarchyPipes, and the hit-testing and comets that use its pipes)
+ * and the design's preview of a line being drawn (snapPipe). pipeRouter, below, is the one
+ * implementation today; an ELK-based router would be a second implementation of this same typedef.
  * @typedef {Object} Router
  * @property {(lines: string[][], at: Map<string, MapNode>, dflt: Set<string>) => MapPipe[]} layPipes
  *   one pipe for every [lead, report] in lines, each with its a, b and path, given where the tiles
@@ -1908,6 +1909,404 @@ function strokeAlong(c, path, rev, from, to) {
   c.stroke();
 }
 
+// ---- the legend: what the tiles, lines and marks mean (the design) -----------------
+
+/**
+ * One agent state in the legend: a made-up agent in that state, drawn as the map draws it.
+ * @typedef {Object} LegendTile
+ * @property {string} label  the state, as the board words it
+ * @property {DeckAgent} agent
+ */
+/**
+ * One sample line in the legend.
+ * @typedef {Object} LegendLink
+ * @property {string} label
+ * @property {string|number} kind  "pipe", "sent", "back", "unknown", or a train of 1, 2 or 3 comets
+ */
+/**
+ * One problem mark in the legend.
+ * @typedef {Object} LegendMark
+ * @property {string} label
+ * @property {string} html  the mark (the board's fglyph)
+ */
+
+const LEGEND_K = 3; // the board draws its sample lines 3x and shows them at a third
+const LEGEND_TILE = 64; // a sample tile's width (the design)
+// The board's help button glyph, 20 px on the button.
+const LEGEND_ICON = (s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.6v.4"/></svg>`;
+
+/** legendAgent: the board's sample agent (a made-up name, a propeller hat) in one state.
+ * @param {string} id @param {Object<string, any>} state @returns {DeckAgent} */
+const legendAgent = (id, state) => ({ id: `legend:${id}`, title: 'Harbor Engineer', tool: 'claude', hat: { shape: 'propeller', color: 'ink' },
+  statusSince: new Date(Date.now() - 10 * 60000).toISOString(), ...state });
+
+/** @returns {LegendTile[]} the board's six states, in its order */
+const legendTiles = () => [
+  { label: 'working', agent: legendAgent('working', { status: 'running', activity: { tool: 'Bash' } }) },
+  { label: 'waiting', agent: legendAgent('waiting', { status: 'waiting', waiting: { kind: 'permission' } }) },
+  { label: 'idle', agent: legendAgent('idle', { status: 'idle' }) },
+  { label: 'hungry', agent: legendAgent('hungry', { status: 'idle', unseen: true }) },
+  { label: 'error', agent: legendAgent('error', { status: 'error' }) },
+  { label: 'exited', agent: legendAgent('exited', { status: 'exited' }) },
+];
+
+/** @type {LegendLink[]} */
+const LEGEND_LINKS = [
+  { label: 'reports to', kind: 'pipe' }, { label: 'sent', kind: 'sent' }, { label: 'back', kind: 'back' },
+  { label: 'unknown sender', kind: 'unknown' }, { label: '1 an hour', kind: 1 }, { label: '2–5 an hour', kind: 2 }, { label: '6+ an hour', kind: 3 },
+];
+
+/** @type {LegendMark[]} */
+const LEGEND_MARKS = [
+  { label: 'stuck', html: `<span class="mlg-fg">${CLOCK}</span>` },
+  { label: 'error', html: '<span class="mlg-fg ring"></span>' },
+  { label: 'orphan', html: '<span class="mlg-fg q">?</span>' },
+];
+
+/** legendLink: one sample line, 64 x 20: a reporting pipe, or a traffic route with comets held still
+ * in the map's colours (MOTION). @param {string|number} kind @returns {string} SVG markup */
+function legendLink(kind) {
+  const K = LEGEND_K, M = MOTION.comet, w = 64 * K, h = 20 * K, y = h / 2;
+  const x0 = kind === 'unknown' ? 18 * K : 2 * K, len = w - 2 * K - x0;
+  const d = `M${x0} ${y}H${w - 2 * K}`;
+  const gap = Math.ceil(len) + M.tail + 40;
+  // A comet with its head's front at distance at along the line.
+  const comet = (at) => `<path d="${d}" fill="none" stroke-linecap="round" stroke="${M.out.tail}" stroke-width="${M.width * K}" opacity="${M.out.tailAlpha}" stroke-dasharray="${M.tail} ${gap}" stroke-dashoffset="${-(at - M.tail)}"/>`
+    + `<path class="mlg-out" d="${d}" fill="none" stroke-linecap="round" stroke="${M.out.head}" stroke-width="${M.headWidth * K}" opacity="${M.out.headAlpha}" stroke-dasharray="${M.head} ${gap}" stroke-dashoffset="${-(at - M.head)}"/>`;
+  let marks = '';
+  if (kind === 'sent' || kind === 'unknown') marks = comet(len * 0.85);
+  else if (kind === 'back') { // a result runs back toward the line's start: held near the left end, head first
+    const from = (len * 0.15).toFixed(1);
+    marks = `<path d="${d}" fill="none" stroke-linecap="round" stroke="${M.back.tail}" stroke-width="${M.width * K}" opacity="${M.back.tailAlpha}" stroke-dasharray="0 ${from} ${M.tail} 999"/>`
+      + `<path class="mlg-back" d="${d}" fill="none" stroke-linecap="round" stroke="${M.back.head}" stroke-width="${M.headWidth * K}" opacity="${M.back.headAlpha}" stroke-dasharray="0 ${from} ${M.head} 999"/>`;
+  } else if (typeof kind === 'number') for (let q = 0; q < kind; q++) marks += comet((len * (q + 0.9)) / kind);
+  const qn = kind !== 'unknown' ? '' : `<circle cx="${8 * K}" cy="${y}" r="${7 * K}" fill="#141412" stroke="#7A776F" stroke-width="${1.5 * K}" stroke-dasharray="${3 * K} ${2 * K}"/>`
+    + `<text x="${8 * K}" y="${y + 3.5 * K}" font-family="Roboto Mono" font-weight="700" font-size="${9 * K}" fill="${QMARK}" text-anchor="middle">?</text>`;
+  // A reporting line is a solid pipe; every traffic sample sits on a route as the map draws it (ROUTE).
+  const base = kind === 'pipe' ? `<path d="${d}" fill="none" stroke="${PIPE}" stroke-width="${LINE_PX * K}"/>`
+    : `<path d="${d}" fill="none" stroke="${ROUTE.color}" stroke-width="${ROUTE.width * K}" stroke-dasharray="${ROUTE.dash.map((v) => v * K).join(' ')}"/>`;
+  return `<svg width="64" height="20" viewBox="0 0 ${w} ${h}" overflow="visible" aria-hidden="true">${base}${marks}${qn}</svg>`;
+}
+
+// MapLegend: the board's legend popover, opened from the help button at the bottom right. On the
+// wall (which hides that button) it opens from a button at the end of the top right tools, and
+// starts closed each time the wall comes on.
+class MapLegend {
+  /** @param {HTMLElement} cv the map's canvas element @param {MapDeps['tile']} tile */
+  constructor(cv, tile) {
+    this.tile = tile;
+    this.pop = el('div', { class: 'maplegend', role: 'note', 'aria-label': 'Legend', hidden: true });
+    // The comet heads' glow, from MOTION: the board blurs the sent head by its own px, the
+    // result's by 3x (it is drawn in the sample's 3x units).
+    const glow = (k, f) => k.glow.map((g) => `drop-shadow(0 0 ${g.blur * f}px ${g.color})`).join(' ') || 'none';
+    this.pop.style.setProperty('--mlg-out-glow', glow(MOTION.comet.out, 1));
+    this.pop.style.setProperty('--mlg-back-glow', glow(MOTION.comet.back, LEGEND_K));
+    this.pop.style.setProperty('--mlg-scale', String(LEGEND_TILE / T));
+    const label = 'Legend: what the tiles, lines and marks mean';
+    this.btn = el('button', { type: 'button', class: 'mapbar maphbtn', 'aria-label': label, title: label, 'aria-expanded': 'false', html: LEGEND_ICON(20), onclick: () => this.toggle() });
+    this.wallBtn = el('button', { type: 'button', class: 'maptb maplgd', 'aria-label': label, title: label, 'aria-expanded': 'false', html: LEGEND_ICON(18), onclick: () => this.toggle() });
+    cv.append(this.btn, this.pop);
+    cv.querySelector('.maptools')?.append(this.wallBtn);
+    let wall = cv.classList.contains('wall');
+    new MutationObserver(() => { if (cv.classList.contains('wall') !== wall) { wall = !wall; this.toggle(false); } }).observe(cv, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  /** @param {boolean} [open] */
+  toggle(open = this.pop.hidden) {
+    if (open) this.fill();
+    this.pop.hidden = !open;
+    for (const b of [this.btn, this.wallBtn]) { b.classList.toggle('on', open); b.setAttribute('aria-expanded', String(open)); }
+  }
+
+  // fill draws the legend; the tiles again on each opening, through the map's own tile drawing.
+  fill() {
+    const tiles = legendTiles().map(({ label, agent }) => {
+      const look = lookOf(agent);
+      return el('div', { class: 'mlg-it' }, el('div', { class: 'mlg-tile', inert: true }, el('div', { class: `mnode ${look}` }, this.tile(agent, look))), label);
+    });
+    const row = (swatch, label) => [el('span', { class: 'mlg-sw', html: swatch }), el('span', { text: label })];
+    this.pop.replaceChildren(
+      el('span', { class: 'mlg-k', text: 'Agents' }), el('div', { class: 'mlg-gr' }, ...tiles), el('hr'),
+      el('span', { class: 'mlg-k', text: 'Links' }), el('div', { class: 'mlg-ln' }, ...LEGEND_LINKS.flatMap((l) => row(legendLink(l.kind), l.label))), el('hr'),
+      el('span', { class: 'mlg-k', text: 'Problems' }), el('div', { class: 'mlg-ln' }, ...LEGEND_MARKS.flatMap((m) => row(m.html, m.label))));
+  }
+}
+
+// ---- the hover tooltip ------------------------------------------------------------------------
+
+// MapTip: who the hovered agent is and what it is on now, for every agent on the map. From the
+// design. A small
+// window above the tile (below it when the map's top edge is too near): its state glyph, its full
+// name and its state; then one line, cut to fit. It has nothing to press (a click opens the
+// sidebar, which holds the actions), so it never takes the pointer, and it hides while a drag, a
+// pan, a marquee, a wheel gesture or a menu is on.
+
+/**
+ * What the tooltip says for an agent now.
+ * @typedef {Object} TipLook
+ * @property {'working' | 'waiting' | 'check' | 'idle' | 'error'} state  the design's state: its glyph and colour
+ * @property {string} word  the state as written in the corner
+ * @property {keyof typeof TIP_ICON} icon  the line's icon
+ * @property {string} line  the line ("" leaves it out)
+ * @property {string} cls  the line's look: "tp-cmd" a command, "tp-ask" a question, "tp-bad" an error
+ */
+
+// The state glyphs (the design's GLY), each drawn in its state's colour (settings.css).
+const TIP_GLYPH = {
+  working: '<path d="M7 5l11 7-11 7z" fill="currentColor"></path>',
+  idle: '<path d="M15.5 4.5a7.5 7.5 0 1 0 4 12.6 6 6 0 0 1-4-12.6z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"></path>',
+  waiting: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4"></circle><path d="M9.4 9.4a2.7 2.7 0 1 1 3.8 2.5c-.8.4-1.2 1-1.2 1.9v.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"></path><circle cx="12" cy="17.4" r="1.4" fill="currentColor"></circle>',
+  check: '<circle cx="12" cy="12" r="6" fill="currentColor"></circle>',
+  error: '<rect x="4.5" y="4.5" width="15" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="2.6"></rect>',
+};
+// The line's icons (the design's IC).
+const TIP_ICON = {
+  term: '<rect x="3.5" y="4.5" width="17" height="15" rx="1"></rect><path d="M7.5 9.5l3 2.5-3 2.5M12.5 15h4"></path>',
+  ask: '<circle cx="12" cy="12" r="8.5"></circle><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.6v.4"></path>',
+  answer: '<path d="M4 5.5h16v10H9l-5 4z"></path>',
+  prompt: '<path d="M4 12l16-7-5 15-3-6z"></path><path d="M12 14l8-9"></path>',
+};
+const TIP = {
+  above: 32, // from the tooltip's bottom to the tile's top, past the project tag, at zoom 1
+  below: 14, // from the tile's bottom to the tooltip's top when it flips, at zoom 1
+  margin: 8, // kept clear of the map's edges
+};
+
+/** tipLook: the design's state and line for an agent, from GET /v1/state. @param {DeckAgent} a @returns {TipLook} */
+function tipLook(a) {
+  const first = (s) => String(s || '').split('\n')[0].trim();
+  if (a.status === 'running') {
+    const act = a.activity || {};
+    return { state: 'working', word: 'working', icon: 'term', line: first(act.detail) || String(act.tool || 'thinking').toLowerCase(), cls: 'tp-cmd' };
+  }
+  if (a.status === 'waiting') {
+    const w = a.waiting || {};
+    // A permission: its question, then what it asks about ("Run this command? make deploy").
+    const q = w.kind === 'permission' ? [first(w.title), first(w.detail)].filter(Boolean).join(' ')
+      : w.kind === 'question' ? first(w.detail) || first(w.title) : first(w.title) || first(w.detail);
+    return { state: 'waiting', word: 'waiting', icon: 'ask', line: q.charAt(0).toUpperCase() + q.slice(1), cls: 'tp-ask' };
+  }
+  if (a.status === 'error') return { state: 'error', word: 'error', icon: 'term', line: first(a.error?.message), cls: 'tp-bad' };
+  if (a.status === 'idle' && a.unseen) return { state: 'check', word: 'check', icon: 'answer', line: first(a.lastAnswer), cls: '' };
+  return { state: 'idle', word: a.status === 'starting' ? 'starting' : 'idle', icon: 'prompt', line: first(a.lastPrompt), cls: '' };
+}
+
+/** @param {string} paths @param {number} s @param {string} [attrs] */
+const tipSvg = (paths, s, attrs = '') => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"${attrs}>${paths}</svg>`;
+
+class MapTip {
+  /** @param {AgentMap} map */
+  constructor(map) {
+    this.map = map;
+    this.id = '';
+    this.sig = '';
+    this.box = el('div', { class: 'maptip', role: 'tooltip', hidden: true });
+    map.cv.append(this.box);
+    const cv = map.cv;
+    cv.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
+      const n = this.busy() ? null : e.target.closest?.('.mnode');
+      this.show(n && cv.contains(n) && !n.closest('.maplegend') ? n.dataset.id : '');
+    });
+    cv.addEventListener('pointerleave', () => this.show(''));
+    for (const ev of ['pointerdown', 'wheel', 'contextmenu']) cv.addEventListener(ev, () => this.show(''), { passive: true });
+  }
+
+  /** busy: a drag, pan, marquee, wheel gesture or menu is on. */
+  busy() {
+    const m = this.map;
+    return !!m.drag || m.moving || !m.menu.hidden || !m.picker.hidden;
+  }
+
+  /** show turns the tooltip to an agent ("" hides it). @param {string} id */
+  show(id) {
+    if (id === this.id) return;
+    this.map.nodes.get(this.id)?.classList.remove('tiphov');
+    this.id = id;
+    this.refresh();
+  }
+
+  // refresh draws the tooltip again for the agent's state now (the map calls it after each render).
+  refresh() {
+    const a = this.id ? this.map.deps.agents().find((x) => x.id === this.id) : null;
+    const tile = this.map.nodes.get(this.id);
+    // Exited agents get none: the design draws no exited state.
+    if (!a || !tile || a.status === 'exited' || this.busy()) {
+      tile?.classList.remove('tiphov');
+      this.box.hidden = true;
+      this.sig = '';
+      return;
+    }
+    tile.classList.add('tiphov');
+    const name = a.title || a.folder || 'agent';
+    const t = tipLook(a);
+    const sig = JSON.stringify([this.id, name, t]);
+    if (sig === this.sig && !this.box.hidden) { this.place(); return; }
+    this.sig = sig;
+    this.box.className = `maptip st-${t.state}`;
+    const parts = [el('div', { class: 'tp-hd' },
+      el('span', { class: 'tp-gl', html: tipSvg(TIP_GLYPH[t.state], 18) }),
+      el('span', { class: 'tp-name', text: name }),
+      el('span', { class: 'tp-st', text: t.word }))];
+    if (t.line) {
+      parts.push(el('div', { class: `tp-now ${t.cls}`.trim() },
+        el('span', { class: 'tp-ic', html: tipSvg(TIP_ICON[t.icon], 16, ' fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"') }),
+        el('span', { class: 'tp-tx', text: t.line })));
+    }
+    this.box.replaceChildren(...parts);
+    this.box.hidden = false;
+    this.place();
+  }
+
+  // place puts the tooltip above its tile, centred on it (the map calls it after each frame). It
+  // flips below the tile when the map's top edge is too near, and stays inside the map, its arrow
+  // still on the tile's middle.
+  place() {
+    if (this.box.hidden) return;
+    const tile = this.map.nodes.get(this.id);
+    if (!tile || this.busy()) { this.show(''); return; }
+    const r = tile.getBoundingClientRect(), c = this.map.cv.getBoundingClientRect();
+    const w = this.box.offsetWidth, h = this.box.offsetHeight, s = Math.min(1, this.map.s);
+    const mid = r.left + r.width / 2 - c.left;
+    const left = Math.max(TIP.margin, Math.min(mid - w / 2, c.width - TIP.margin - w));
+    let top = r.top - c.top - Math.max(10, TIP.above * s) - h;
+    const flip = top < TIP.margin;
+    if (flip) top = r.bottom - c.top + Math.max(8, TIP.below * s);
+    this.box.classList.toggle('dn', flip);
+    this.box.style.setProperty('left', `${Math.round(left)}px`);
+    this.box.style.setProperty('top', `${Math.round(top)}px`);
+    this.box.style.setProperty('--tp-cx', `${Math.round(Math.max(14, Math.min(w - 14, mid - left)))}px`);
+  }
+}
+
+// ---- reporting lines: editing them on the map (the design) ---------------------------------
+
+/**
+ * One reporting line: a lead and its report (a hierarchy MapPipe's a and b).
+ * @typedef {Object} LinkRef
+ * @property {string} a  the lead
+ * @property {string} b  the report
+ */
+/**
+ * A spot on a tile's edge where a connector dot sits, in map units from the tile's corner, and
+ * the way a line leaves it.
+ * @typedef {Object} DotSpot
+ * @property {number} x
+ * @property {number} y
+ * @property {number} nx
+ * @property {number} ny
+ */
+/**
+ * A line being drawn from a connector dot or a selected line's handle. mode "report": src is the
+ * lead, the agent it is dropped on becomes its report; mode "lead": src is the report, the agent
+ * it is dropped on becomes its lead.
+ * @typedef {Object} LinkWire
+ * @property {string} kind  "wire"
+ * @property {string} mode  "report" or "lead"
+ * @property {string} src  the agent the line starts from
+ * @property {string} side  the dot it leaves by: t, r, b or l
+ * @property {MapPoint} from  where it starts
+ * @property {MapPoint} at  the pointer
+ * @property {string} over  the valid agent under the pointer ("" for none)
+ * @property {string} hot  that agent's dot nearest the pointer
+ * @property {Set<string>} bad  the agents it can't be dropped on
+ * @property {LinkRef} [old]  the line being moved, when re-targeting
+ * @property {boolean} sticky  started from the action bar: it follows the pointer until the next press
+ */
+/**
+ * A change to who reports to whom: reportsTo[id] = to, or no entry for "".
+ * @typedef {Object} LinkChange
+ * @property {string} id
+ * @property {string} to
+ */
+/**
+ * A line dropped on an agent, waiting for the tick or the cross.
+ * @typedef {Object} LinkPlan
+ * @property {string} lead
+ * @property {string} report
+ * @property {string} src  the agent the drag started from: the confirm bar sits under it
+ * @property {LinkRef|null} old  the line it replaces, drawn as a ghost
+ * @property {LinkChange[]} changes
+ */
+/**
+ * A short message for an agent about its reporting line.
+ * @typedef {Object} LinkNote
+ * @property {string} to  the agent's id
+ * @property {string} text
+ */
+/**
+ * The agents a message couldn't reach, and why (the first error).
+ * @typedef {Object} LinkMissed
+ * @property {string[]} ids
+ * @property {string} why
+ */
+/**
+ * The confirm route for a lead and report, kept while they stay put.
+ * @typedef {Object} SnapMemo
+ * @property {string} key
+ * @property {MapPipe|null} pipe
+ */
+
+// LINK: how an edited line looks (the design), widths and dashes in screen pixels; hit is how
+// near the pointer must come to a line to hover it, stub how far a drawn line leaves its dot
+// before it turns (map units).
+const LINK = {
+  hover: '#E8E4DC', halo: 'rgba(232, 228, 220, 0.14)', haloW: 9, w: 2.5, sel: '#FF4D00',
+  ghost: 'rgba(255, 77, 0, 0.35)', ghostW: 2, ghostDash: [4, 6], dash: [7, 6], hit: 6, stub: 24,
+};
+
+/** @type {Object<string, DotSpot>} */
+const DOT_AT = {
+  t: { x: T / 2, y: 0, nx: 0, ny: -1 },
+  r: { x: T, y: T / 2, nx: 1, ny: 0 },
+  b: { x: T / 2, y: T, nx: 0, ny: 1 },
+  l: { x: 0, y: T / 2, nx: -1, ny: 0 },
+};
+
+// TELL: what both agents are told when a reporting line changes, typed in through the deck
+// (POST /v1/agents/{id}/prompt, mode queue: when the agent is idle, never in the middle of a turn).
+// Every message an agent gets about its reporting line is worded here.
+const TELL = {
+  name: (title, id) => `${title} (agent ${id})`,
+  report: (lead) => `You now report to ${lead}. You can message them through the agents deck.`,
+  lead: (report) => `${report} now reports to you. You can message them through the agents deck.`,
+  unReport: (old, now) => `You no longer report to ${old}.${now ? ` You report to ${now} again.` : ''}`,
+  unLead: (report) => `${report} no longer reports to you.`,
+};
+
+const lkSvg = (d, s, sw) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const LK_ICON = {
+  retarget: lkSvg('<path d="M5 19V13a5 5 0 0 1 5-5h9"/><path d="M15.5 4.5L19 8l-3.5 3.5"/><circle cx="5" cy="19" r="1.6" fill="currentColor"/>', 18, 1.9),
+  delete: lkSvg('<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>', 18, 1.9),
+  ok: lkSvg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 18, 2.4),
+  x: lkSvg('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>', 18, 2.2),
+  no: lkSvg('<circle cx="12" cy="12" r="8.5"/><path d="M6 18L18 6"/>', 16, 2.4),
+};
+
+/** sameLink: the same reporting line. @param {LinkRef|null} x @param {LinkRef|null} y */
+const sameLink = (x, y) => !!x && !!y && x.a === y.a && x.b === y.b;
+
+/** pipeDist: how far a point is from a pipe as drawn, corners included. @param {MapPipe} p
+ * @param {MapPoint} q @returns {number} */
+function pipeDist(p, q) {
+  let best = Infinity;
+  for (const g of pipePath(p).segs) {
+    let d;
+    if (g.c) {
+      let t = (Math.atan2(q.y - g.c.y, q.x - g.c.x) - g.a0) * Math.sign(g.turn);
+      t = ((t % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      d = t <= Math.abs(g.turn) ? Math.abs(Math.hypot(q.x - g.c.x, q.y - g.c.y) - g.r)
+        : Math.min(Math.hypot(q.x - g.a.x, q.y - g.a.y), Math.hypot(q.x - g.b.x, q.y - g.b.y));
+    } else {
+      const vx = g.b.x - g.a.x, vy = g.b.y - g.a.y;
+      const k = Math.max(0, Math.min(1, ((q.x - g.a.x) * vx + (q.y - g.a.y) * vy) / (vx * vx + vy * vy || 1)));
+      d = Math.hypot(q.x - g.a.x - k * vx, q.y - g.a.y - k * vy);
+    }
+    if (d < best) best = d;
+  }
+  return best;
+}
+
 // SNAP_ANCHOR: the point of a tile that lands on the grid when it is dragged: 'centre' puts tile
 // centres on grid points, so ports and pipes run on grid lines; 'corner' puts top-left corners there
 // (a tile is 5 grid steps wide, so its centre then sits half a step off). One line to switch; the
@@ -1919,6 +2318,54 @@ const ANCHOR = SNAP_ANCHOR === 'centre' ? T / 2 : 0; // from a tile's top-left t
 /** onGrid: where a tile's top-left goes so its anchor sits on the nearest grid point, on one axis.
  * @param {number} v a top-left coordinate @returns {number} */
 const onGrid = (v) => Math.round((v + ANCHOR) / GRID) * GRID - ANCHOR;
+
+// A dropped tile keeps at least this much air to every other tile and its tag: a grid step, the
+// gap of a no-lead grid's cells (144 apart), so a pipe can still pass between them.
+const DROP_AIR = GRID;
+
+/** freeSpot: the move nearest d, on the grid steps round it, that puts none of the tiles moved on
+ * or against another tile or its tag (DROP_AIR); d itself when it already does.
+ * @param {MapNode[]} moved @param {MapNode[]} others @param {MapPoint} d @returns {MapPoint} */
+function freeSpot(moved, others, d) {
+  const clear = (dx, dy) => moved.every((m) => others.every((o) => {
+    const x = m.x + dx, y = m.y + dy;
+    return x + T + DROP_AIR <= o.x || o.x + T + DROP_AIR <= x || y + T + DROP_AIR <= o.y - TAG_H || o.y + T + DROP_AIR <= y - TAG_H;
+  }));
+  if (clear(d.x, d.y)) return d;
+  let best = d, dist = Infinity;
+  // Rings of grid steps outwards, until no spot further in can be nearer than the best found.
+  for (let r = 1; r <= 40 && r <= dist; r++) {
+    for (let i = -r; i <= r; i++) {
+      for (let j = -r; j <= r; j++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+        const e = Math.hypot(i, j);
+        if (e < dist && clear(d.x + i * GRID, d.y + j * GRID)) { best = { x: d.x + i * GRID, y: d.y + j * GRID }; dist = e; }
+      }
+    }
+  }
+  return best;
+}
+
+/** freeRoute: a line being drawn, from its dot to the pointer: out of the dot, then square
+ * corners, as a pipe turns. @param {MapPoint} from @param {string} side @param {MapPoint} to @returns {MapPipe} */
+function freeRoute(from, side, to) {
+  const s = DOT_AT[side] || DOT_AT.b;
+  const o = { x: from.x + s.nx * LINK.stub, y: from.y + s.ny * LINK.stub };
+  return mkPipe('', '', [from, o, s.nx ? { x: o.x, y: to.y } : { x: to.x, y: o.y }, to]);
+}
+
+/** strokeLink strokes a pipe in one of the design's line looks. @param {CanvasRenderingContext2D} c
+ * @param {MapPipe} p @param {number} s the zoom @param {string} color @param {number} w width in
+ * screen pixels @param {number[]} [dash] @param {CanvasLineCap} [cap] */
+function strokeLink(c, p, s, color, w, dash, cap = 'butt') {
+  c.save();
+  c.strokeStyle = color;
+  c.lineWidth = w / s;
+  c.lineCap = cap;
+  c.setLineDash(dash ? dash.map((d) => d / s) : []);
+  strokePipe(c, p);
+  c.restore();
+}
 
 // ---- the map ----------------------------------------------------------------------------------
 
@@ -1946,6 +2393,8 @@ export class AgentMap {
     this.cv = el('div', { class: 'mapcv', tabindex: '0', 'aria-label': 'The agent map: drag to move agents, scroll to pan, ctrl and scroll to zoom' });
     this.canvas = el('canvas', { class: 'mappipes', 'aria-hidden': 'true' });
     this.world = el('div', { class: 'mapworld' });
+    this.marq = el('div', { class: 'mapmarq', hidden: true });
+    this.selbox = el('div', { class: 'mapselbox', hidden: true }, el('i'), el('i'), el('i'), el('i'));
     this.hint = el('div', { class: 'maphint', hidden: true }, el('b', { text: 'No projects yet' }),
       el('span', { text: 'Agents group by project. Add your project folders, and each agent gets its project\'s tag.' }),
       el('a', { class: 'btn', href: '#agents/projects', text: 'Set up projects' }));
@@ -1976,15 +2425,47 @@ export class AgentMap {
       el('span', { class: 'mapsep' }),
       filt('stuck', 'Show stuck agents', ICON.stuck), filt('error', 'Show agents in error', ICON.error), filt('orphan', 'Show orphans', ICON.orphan),
       el('span', { class: 'mapsep' }),
+      this.arrangeBtn = btn('Tidy up: every tile you haven\'t moved goes back in order', ICON.arrange, () => this.arrange()),
+      this.arrangeAllBtn = btn('Re-arrange all: every tile, including ones you placed', ICON.arrangeAll, () => this.askArrangeAll()),
       this.wallBtn = btn('Wall: full screen, for a screen on the wall (Esc leaves)', ICON.wall, () => this.setWall(!this.wall)));
     this.wallBtn.setAttribute('aria-pressed', 'false');
+    this.arrangeBtn.classList.add('maparr');
+    this.arrangeAllBtn.classList.add('maparr');
     this.lightBtn = btn('Light wall', ICON.light, () => this.setLight(!this.light));
     this.lightBtn.classList.add('maplight');
     tools.append(this.lightBtn);
     const zoom = el('div', { class: 'mapbar mapzoom', role: 'toolbar', 'aria-label': 'Zoom' },
       btn('Zoom out', ICON.minus, () => this.zoomStep(-1)), this.pct, btn('Zoom in', ICON.plus, () => this.zoomStep(1)),
       el('span', { class: 'mapsep' }), btn('Fit every agent', ICON.fit, () => this.fit()));
-    this.cv.append(this.canvas, this.world, tools, zoom, this.hint);
+    this.linkSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    this.linkSvg.setAttribute('class', 'maplink');
+    this.linkSvg.setAttribute('aria-hidden', 'true');
+    this.linkLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    this.linkSvg.append(this.linkLine);
+    this.linkSvg.classList.add('off');
+    this.menu = el('div', { class: 'mapmenu', role: 'menu', hidden: true });
+    this.picker = el('div', { class: 'mappick', role: 'dialog', 'aria-label': 'Who it reports to', hidden: true });
+    this.menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); this.closeMenus(); this.cv.focus({ preventScroll: true }); } });
+    // Editing a reporting line (the design): the selected line's handles and action bar, and the
+    // confirm bar of a line just dropped. Screen pixels, over the tiles.
+    /** @type {LinkRef|null} the line under the pointer */
+    this.lkHover = null;
+    /** @type {LinkRef|null} the selected line */
+    this.lkSel = null;
+    /** @type {LinkPlan|null} */
+    this.plan = null;
+    /** @type {SnapMemo} */
+    this.snapMemo = { key: '', pipe: null };
+    this.lkA = el('i', { class: 'lkh', 'data-end': 'a', title: 'Drag to give the report another lead', hidden: true });
+    this.lkB = el('i', { class: 'lkh', 'data-end': 'b', title: 'Drag to another agent: it reports to this lead instead', hidden: true });
+    this.lkRe = el('button', { type: 'button', class: 'lkb', 'aria-label': 'Move the line to another agent', title: 'Move the line to another agent', html: LK_ICON.retarget, onclick: () => this.startRetarget('b', true) });
+    this.lkDel = el('button', { type: 'button', class: 'lkb del', 'aria-label': 'Delete the line: back to the default lead', title: 'Delete the line: back to the default lead', html: LK_ICON.delete, onclick: () => this.unlink() });
+    this.lkBar = el('div', { class: 'lkbar', role: 'toolbar', 'aria-label': 'Reporting line', hidden: true }, this.lkRe, this.lkDel);
+    this.lkConf = el('div', { class: 'lkconf', role: 'dialog', 'aria-label': 'Save the reporting line', hidden: true });
+    this.lk = el('div', { class: 'maplk' }, this.lkA, this.lkB, this.lkBar, this.lkConf);
+    this.lk.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); this.cancelPlan(); this.lkSel = null; this.schedule(); this.cv.focus({ preventScroll: true }); } });
+    this.cv.append(this.canvas, this.world, this.marq, this.selbox, this.linkSvg, this.lk, tools, zoom, this.hint, this.menu, this.picker);
+    this.legend = new MapLegend(this.cv, deps.tile);
     root.replaceChildren(this.cv);
     halfVars(this.cv);
     this.setTool('arrow');
@@ -1997,6 +2478,8 @@ export class AgentMap {
     if (!m || !Array.isArray(m.nodes)) return;
     // Team names for the tags: read again with each map (the team file changes rarely; this is one small GET).
     this.deps.api('GET', '/v1/teams').then((f) => {
+      /** @type {TeamFileBody} */
+      this.teamFile = f || {};
       const t = teamTags(f);
       const key = JSON.stringify([t.root, [...t.of]]);
       if (key !== this.teamsKey) { this.teamsKey = key; this.teams = t; this.render(); }
@@ -2029,12 +2512,15 @@ export class AgentMap {
       let box = this.nodes.get(n.id);
       if (!box) {
         box = el('div', { class: 'mnode', 'data-id': n.id });
+        // Connector dots at the edge midpoints, shown on hover (the design), and the badge of an agent a line can't go to.
+        for (const side of Object.keys(DOT_AT)) box.append(el('i', { class: `mdot ${side}`, 'data-side': side, 'aria-hidden': 'true' }));
+        box.append(el('span', { class: 'lknob', 'aria-hidden': 'true', html: LK_ICON.no }));
         this.nodes.set(n.id, box);
         this.world.append(box);
       }
       this.fill(box, n, agents.get(n.id));
       const q = at.get(n.id);
-      // A tile the server moved (a new lead) glides to its new spot; nothing else does.
+      // A tile the server moved (a new lead, Tidy up) glides to its new spot; nothing else does.
       const was = this.placed.get(n.id);
       if (was && (was.x !== n.x || was.y !== n.y) && !this.drag) this.glide(box);
       this.placed.set(n.id, { x: n.x, y: n.y });
@@ -2043,9 +2529,11 @@ export class AgentMap {
     for (const [id, box] of this.nodes) {
       if (!seen.has(id)) { box.remove(); this.nodes.delete(id); this.sel.delete(id); this.looks.delete(id); this.placed.delete(id); }
     }
+    this.markWire();
     this.hint.hidden = this.deps.hasProjects() || !this.data.nodes.length;
     const known = new Set(this.data.nodes.map((n) => n.id));
     if ([...agents.keys()].some((id) => !known.has(id))) this.deps.reload();
+    this.tip?.refresh();
     this.schedule();
   }
 
@@ -2060,6 +2548,7 @@ export class AgentMap {
   fill(box, n, a) {
     let look = n.gone || !a ? 'gone' : lookOf(a);
     if (look === 'vivid' && this.filters.size && ![...this.filters].some((f) => FILTERS[f](n, a))) look = 'half';
+    if (look === 'vivid' && this.drag?.kind === 'wire' && this.drag.bad.has(n.id) && n.id !== this.drag.src) look = 'half'; // a line can't go to it
     this.looks.set(n.id, look);
     const [tagName, tagColor] = tagOf(a, this.teams, this.deps.hasProjects());
     const tagsel = !!tagName && tagName === this.selTag;
@@ -2107,6 +2596,7 @@ export class AgentMap {
     this.pct.textContent = `${Math.round(this.s * 100)}%`;
     this.drawn = { s: this.s, tx: this.tx, ty: this.ty };
     this.canvas.style.removeProperty('transform');
+    this.selbox.style.removeProperty('transform');
     // Below 1x the canvas draws at 1x pixel density.
     const dpr = this.s < 1 || this.wall ? 1 : window.devicePixelRatio || 1; // the wall draws at 1x, to save power
     if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
@@ -2120,6 +2610,7 @@ export class AgentMap {
     c.lineWidth = LINE_PX / this.s;
     c.lineJoin = 'round';
     const at = this.positions();
+    this.placeSelbox(at);
     const hier = hierarchyPipes(this.data, at, this.router);
     const half = (id) => this.looks.get(id) === 'half';
     this.pipes = [...hier, ...trafficPipes(this.data, at, hier)];
@@ -2127,7 +2618,9 @@ export class AgentMap {
     // colour: where they share their bus, it is one line, never the sum of them.
     const faint = new Path2D(), lit = new Path2D();
     const isLit = (p) => this.lit && (p.a === this.lit || p.b === this.lit);
-    for (const p of this.pipes) if (p.faint) tracePipe(isLit(p) ? lit : faint, p);
+    const moved = this.drag?.kind === 'wire' ? this.drag.old : this.plan?.old; // drawn as a ghost instead
+    const shownLine = (p) => !moved || p.traffic || !sameLink(p, moved);
+    for (const p of this.pipes) if (p.faint && shownLine(p)) tracePipe(isLit(p) ? lit : faint, p);
     c.strokeStyle = this.light ? PIPE_FAINT_LIGHT : PIPE_FAINT;
     c.stroke(faint);
     c.strokeStyle = pipeColor(false, this.light);
@@ -2145,19 +2638,26 @@ export class AgentMap {
         if (p.unknown) this.drawUnknown(c, p, half(p.b)); else strokeRoute(c, p, this.s, this.light, half(p.a) && half(p.b));
         continue;
       }
+      if (!shownLine(p)) continue;
       c.strokeStyle = pipeColor(half(p.a) && half(p.b), this.light);
       strokePipe(c, p);
     }
+    this.drawLinks(c, at);
     this.drawComets(c);
+    this.placeLinkUi();
+    this.tip?.place();
   }
 
-  // follow: a frame during a wheel gesture. The canvas keeps its last frame and moves with the
-  // camera by a CSS transform; the tiles keep their level of detail.
+  // follow: a frame during a wheel gesture. The canvas and the selection box keep their last
+  // frame and move with the camera by a CSS transform; the tiles keep their level of detail.
   // Everything is drawn again for the new zoom once the gesture settles.
   follow() {
     const k = this.s / this.drawn.s;
     const t = `translate(${this.tx - this.drawn.tx * k}px, ${this.ty - this.drawn.ty * k}px) scale(${k})`;
     this.canvas.style.setProperty('transform', t);
+    // The box sits at (left, top): its origin goes back to the map's corner.
+    this.selbox.style.setProperty('transform-origin', `${-parseFloat(this.selbox.style.left) || 0}px ${-parseFloat(this.selbox.style.top) || 0}px`);
+    this.selbox.style.setProperty('transform', t);
   }
 
   // wheelMoved: a wheel event moved the camera. Frames only move the layers until the wheel has
@@ -2324,6 +2824,7 @@ export class AgentMap {
     this.wallBtn.classList.toggle('on', on);
     this.wallBtn.setAttribute('aria-pressed', String(on));
     this.select([], false);
+    if (on) this.stopEditing(); // the wall only watches
     this.deps.wall(on);
     let light = false;
     try { light = localStorage.getItem('mapWallLight') === '1'; } catch (e) { /* private mode */ }
@@ -2361,6 +2862,30 @@ export class AgentMap {
     this.cv.classList.toggle('panning', t === 'hand');
   }
 
+  /** askArrangeAll: a short confirm under the Re-arrange all button. */
+  askArrangeAll() {
+    this.closeMenus();
+    const go = el('button', { type: 'button', role: 'menuitem', class: 'mapmi', text: 'Move every tile', onclick: () => { this.closeMenus(); this.arrange(true); } });
+    const no = el('button', { type: 'button', role: 'menuitem', class: 'mapmi', text: 'Cancel', onclick: () => { this.closeMenus(); this.cv.focus({ preventScroll: true }); } });
+    this.menu.replaceChildren(el('div', { class: 'mapmh', text: 'Re-arrange all' }), el('p', { class: 'mapmt', text: 'Moves every tile, including ones you placed.' }), go, no);
+    const b = this.arrangeAllBtn.getBoundingClientRect(), c = this.cv.getBoundingClientRect();
+    this.place(this.menu, { x: b.left - c.left, y: b.bottom - c.top + 6 });
+    no.focus({ preventScroll: true });
+  }
+
+  /** arrange puts every tile nobody moved by hand back in the automatic layout, and fits the map
+   * to it. Tiles you moved stay where you put them, unless all is set (Re-arrange all).
+   * @param {boolean} [all] */
+  async arrange(all = false) {
+    try {
+      await this.deps.api('PUT', `/v1/map/views/${encodeURIComponent(this.data.view.name)}`, all ? { arrange: true, all: true } : { arrange: true });
+      this.fitted = false; // the new layout comes with the next map: fit to it
+      this.deps.reload();
+    } catch (e) {
+      this.deps.toast(`Couldn't re-arrange: ${e.message || e}`, true);
+    }
+  }
+
   // saveView keeps where the map is looking, a moment after it stops moving.
   saveView() {
     this.autoFit = false; // someone moved it: from now on the map stays where they put it
@@ -2383,6 +2908,21 @@ export class AgentMap {
     this.schedule();
   }
 
+  // placeSelbox: a box with handles around two or more selected agents, in screen pixels. Each
+  // selected tile also shows its own orange edge (the design).
+  /** @param {Map<string, MapNode>} at */
+  placeSelbox(at) {
+    const ns = [...this.sel].map((id) => at.get(id)).filter(Boolean);
+    this.selbox.hidden = ns.length < 2;
+    if (ns.length < 2) return;
+    const pad = this.selTag ? 24 : 14, top = 30; // around the tiles and their project tags (a lit tag's ring needs more)
+    const x0 = Math.min(...ns.map((n) => n.x)) - pad, y0 = Math.min(...ns.map((n) => n.y)) - top;
+    const x1 = Math.max(...ns.map((n) => n.x + T)) + pad, y1 = Math.max(...ns.map((n) => n.y + T)) + pad;
+    const st = this.selbox.style;
+    st.setProperty('left', `${x0 * this.s + this.tx}px`); st.setProperty('top', `${y0 * this.s + this.ty}px`);
+    st.setProperty('width', `${(x1 - x0) * this.s}px`); st.setProperty('height', `${(y1 - y0) * this.s}px`);
+  }
+
   /** projectTiles: the ids of every tile under one project tag. @param {string} tag @returns {string[]} */
   projectTiles(tag) {
     return [...this.nodes].filter(([, box]) => box.dataset.tag === tag).map(([id]) => id);
@@ -2396,11 +2936,41 @@ export class AgentMap {
     const toMap = (p) => ({ x: (p.x - this.tx) / this.s, y: (p.y - this.ty) / this.s });
     // With the pointer captured the event's target is the map, so the tile is found by its spot.
     const nodeAt = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest('.mnode');
+    // A line being drawn follows the pointer, and finds the agent under it.
+    const wireMove = (e) => {
+      const d = /** @type {LinkWire} */ (this.drag);
+      d.at = toMap(local(e));
+      const over = nodeAt(e)?.dataset.id || '';
+      const ok = !!over && over !== d.src && !d.bad.has(over) && !(d.mode === 'report' && over === d.old?.b);
+      d.over = ok ? over : '';
+      d.hot = '';
+      const n = ok && this.positions().get(over);
+      if (n) {
+        let best = Infinity;
+        for (const [side, q] of Object.entries(DOT_AT)) {
+          const dd = Math.hypot(n.x + q.x - d.at.x, n.y + q.y - d.at.y);
+          if (dd < best) { best = dd; d.hot = side; }
+        }
+      }
+      this.markWire();
+      this.schedule();
+    };
+    // Hovering a line (not on a tile) draws it pale, for a click to select.
+    const hoverLink = (e) => {
+      const off = this.wall || this.moving || e.target.closest('.mnode, .mapbar, .maphint, .maplegend, .mapmenu, .mappick, .maptip, .lkbar, .lkconf, .lkh');
+      const ref = off ? null : this.linkAt(toMap(local(e)));
+      if (sameLink(ref, this.lkHover) || (!ref && !this.lkHover)) return;
+      this.lkHover = ref;
+      cv.classList.toggle('lkhov', !!ref);
+      this.schedule();
+    };
+    cv.addEventListener('pointerleave', () => { if (this.lkHover) { this.lkHover = null; cv.classList.remove('lkhov'); this.schedule(); } });
     document.addEventListener('fullscreenchange', () => { if (this.wall && document.fullscreenElement !== cv) this.setWall(false); });
     // The wheel, as in Figma: ctrl or cmd and the wheel zoom at the pointer (a trackpad pinch
     // arrives as a ctrl wheel); a plain wheel or a two-finger scroll pans, shift and a mouse wheel
     // pan sideways.
     cv.addEventListener('wheel', (e) => {
+      if (e.target.closest('.mappick, .mapmenu')) return; // the picker's list scrolls itself
       e.preventDefault();
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? cv.clientHeight : 1; // lines, pages, pixels
       const dx = e.deltaX * unit, dy = e.deltaY * unit;
@@ -2409,19 +2979,47 @@ export class AgentMap {
         this.anchor(this.s * Math.exp(Math.max(-WHEEL_STEP, Math.min(WHEEL_STEP, -dy * WHEEL_K))), p.x, p.y);
       } else if (e.shiftKey && !dx) this.tx -= dy;
       else { this.tx -= dx; this.ty -= dy; }
+      this.closeMenus();
       this.wheelMoved();
     }, { passive: false });
     cv.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.button !== 1) return;
-      if (e.target.closest('.mapbar, .maphint')) return;
+      if (this.drag?.kind === 'wire' && this.drag.sticky) { // re-target from the action bar: this press drops it
+        e.preventDefault();
+        const d = /** @type {LinkWire} */ (this.drag);
+        if (e.button === 0) wireMove(e); else d.over = '';
+        this.endWire(d);
+        return;
+      }
+      if (e.target.closest('.mapbar, .maphint, .maplegend, .mapmenu, .mappick, .maptip, .lkbar, .lkconf')) return;
+      this.closeMenus();
+      if (this.plan) this.cancelPlan(); // a press anywhere else drops the line not yet confirmed
       const p = local(e);
       const node = e.target.closest('.mnode');
+      const edit = !this.wall && e.button === 0 && this.tool !== 'hand' && !this.space;
+      const dot = edit && node && e.target.closest('.mdot');
+      const hdl = edit && e.target.closest('.lkh');
       e.preventDefault();
       cv.focus({ preventScroll: true, focusVisible: false });
       cv.setPointerCapture(e.pointerId);
-      if (e.button === 1 || this.tool === 'hand' || this.space || this.wall) {
+      if (hdl) {
+        this.startRetarget(hdl.dataset.end, false);
+      } else if (dot) {
+        // From a connector dot: the top one takes the agent a lead, the others give it a report.
+        const id = node.dataset.id, side = dot.dataset.side, n = this.positions().get(id);
+        const mode = side === 't' ? 'lead' : 'report';
+        const from = { x: n.x + DOT_AT[side].x, y: n.y + DOT_AT[side].y };
+        this.lkSel = null;
+        this.beginWire({ kind: 'wire', mode, src: id, side, from, at: from, over: '', hot: '', bad: this.badTargets(mode, id), sticky: false });
+      } else if (e.button === 0 && e.altKey && node && !this.wall && this.tool !== 'hand' && !this.space) {
+        // Option drag: a line from this tile to the one it should report to.
+        this.drag = { kind: 'link', id: node.dataset.id, from: p };
+        node.classList.add('linkfrom');
+        this.linkTo(p, p);
+      } else if (e.button === 1 || this.tool === 'hand' || this.space || this.wall) {
         this.drag = { kind: 'pan', from: p, t: { x: this.tx, y: this.ty } };
       } else if (node) {
+        this.lkSel = null;
         const id = node.dataset.id, was = this.sel.has(id);
         // On a project tag: every tile with that tag, then the same move. A click leaves them selected.
         const tag = e.target.closest('.ptag') ? node.dataset.tag : '';
@@ -2440,15 +3038,42 @@ export class AgentMap {
           this.world.prepend(g);
           return g;
         });
-      } else if (!e.shiftKey) this.select([], false);
+      } else {
+        const hit = edit && this.linkAt(toMap(p));
+        if (hit) { // a click on a line selects it
+          this.lkSel = hit;
+          this.lkHover = null;
+          cv.classList.remove('lkhov');
+          this.select([], false);
+          return;
+        }
+        if (this.lkSel) { this.lkSel = null; this.schedule(); } // empty canvas: nothing selected
+        if (!e.shiftKey) this.select([], false);
+        this.drag = { kind: 'marquee', from: toMap(p), base: new Set(this.sel) };
+      }
+      cv.classList.toggle('dragging', !!this.drag && this.drag.kind !== 'wire');
     });
     cv.addEventListener('pointermove', (e) => {
       const d = this.drag;
-      if (!d) return;
+      if (!d) { hoverLink(e); return; }
       const p = local(e);
-      if (d.kind === 'pan') {
+      if (d.kind === 'wire') {
+        wireMove(e);
+      } else if (d.kind === 'pan') {
         this.tx = d.t.x + p.x - d.from.x; this.ty = d.t.y + p.y - d.from.y;
         this.schedule();
+      } else if (d.kind === 'link') {
+        const box = this.nodes.get(d.id);
+        const r = box?.getBoundingClientRect(), c = cv.getBoundingClientRect();
+        const from = r ? { x: r.left + r.width / 2 - c.left, y: r.top - c.top } : d.from; // the tile's top edge
+        this.linkTo(from, p);
+        const over = nodeAt(e);
+        const to = over && over.dataset.id !== d.id ? over.dataset.id : '';
+        if (to !== d.over) {
+          if (d.over) this.nodes.get(d.over)?.classList.remove('linkto');
+          if (to) this.nodes.get(to)?.classList.add('linkto');
+          d.over = to;
+        }
       } else if (d.kind === 'move') {
         const q = toMap(p);
         d.raw = { x: q.x - d.from.x, y: q.y - d.from.y };
@@ -2459,14 +3084,28 @@ export class AgentMap {
           if (n && box) box.style.transform = `translate(${n.x + d.d.x}px, ${n.y + d.d.y}px)`;
         }
         this.schedule();
+      } else {
+        const q = toMap(p);
+        const x0 = Math.min(q.x, d.from.x), y0 = Math.min(q.y, d.from.y), x1 = Math.max(q.x, d.from.x), y1 = Math.max(q.y, d.from.y);
+        Object.assign(this.marq.style, { left: `${x0 * this.s + this.tx}px`, top: `${y0 * this.s + this.ty}px`, width: `${(x1 - x0) * this.s}px`, height: `${(y1 - y0) * this.s}px` });
+        this.marq.hidden = false;
+        const hit = this.data.nodes.filter((n) => n.x < x1 && n.x + T > x0 && n.y < y1 && n.y + T > y0).map((n) => n.id);
+        this.select([...d.base, ...hit], false);
       }
     });
     const end = () => {
       const d = this.drag;
-      if (!d) return;
+      if (!d || (d.kind === 'wire' && d.sticky)) return; // a sticky line waits for the next press
+      if (d.kind === 'wire') { this.endWire(/** @type {LinkWire} */ (d)); return; }
       this.drag = null;
-      cv.classList.remove('tagdrag');
+      this.marq.hidden = true;
+      cv.classList.remove('tagdrag', 'dragging');
       if (d.kind === 'pan') this.saveView();
+      if (d.kind === 'link') {
+        this.linkSvg.classList.add('off');
+        this.nodes.get(d.id)?.classList.remove('linkfrom');
+        if (d.over) { this.nodes.get(d.over)?.classList.remove('linkto'); this.relink(d.id, d.over); }
+      }
       if (d.kind === 'move') {
         for (const id of d.moving) this.nodes.get(id)?.classList.remove('lift');
         for (const g of d.ghosts) g.remove();
@@ -2500,11 +3139,23 @@ export class AgentMap {
     };
     cv.addEventListener('pointerover', hover);
     cv.addEventListener('pointerout', hover);
+    // Right click on a tile: its menu. The wall only watches: no menu there.
+    cv.addEventListener('contextmenu', (e) => {
+      if (e.target.closest('.mapbar, .maphint, .maplegend, .mapmenu, .mappick, .maptip')) return;
+      e.preventDefault();
+      const n = e.target.closest('.mnode');
+      if (!n || this.wall) { this.closeMenus(); return; }
+      this.openMenu(n.dataset.id, local(e));
+    });
     cv.addEventListener('keydown', (e) => {
       if (e.target !== cv) return; // keys on the map's own buttons and panels are theirs
       if (e.key === ' ') { this.space = true; cv.classList.add('panning'); e.preventDefault(); }
       else if (e.key === 'Escape') {
         if (this.wall) this.setWall(false);
+        else if (!this.menu.hidden || !this.picker.hidden) this.closeMenus();
+        else if (this.drag?.kind === 'wire') this.cancelWire();
+        else if (this.plan) this.cancelPlan();
+        else if (this.lkSel) { this.lkSel = null; this.schedule(); }
         else this.select([], false);
       }
       else if (e.key === 'w' || e.key === 'W') this.setWall(!this.wall);
@@ -2517,15 +3168,408 @@ export class AgentMap {
     });
     cv.addEventListener('blur', () => { this.space = false; cv.classList.toggle('panning', this.tool === 'hand'); });
     cv.addEventListener('keyup', (e) => { if (e.key === ' ') { this.space = false; cv.classList.toggle('panning', this.tool === 'hand'); } });
+    this.tip = new MapTip(this); // the hover tooltip: its own listeners
+  }
+
+  // ---- who reports to whom: set from the map, saved to the team file -------------------------
+
+  /** linkTo draws the line of an option drag, in the map's screen pixels. @param {MapPoint} a @param {MapPoint} b */
+  linkTo(a, b) {
+    for (const [k, v] of [['x1', a.x], ['y1', a.y], ['x2', b.x], ['y2', b.y]]) this.linkLine.setAttribute(k, String(Math.round(v)));
+    this.linkSvg.classList.remove('off');
+  }
+
+  /** titleOf: an agent's name as the deck shows it, or its id when it is gone. @param {string} id */
+  titleOf(id) {
+    const a = this.deps.agents().find((x) => x.id === id);
+    return a ? a.title || a.folder || id : id;
+  }
+
+  /** defaultParent: who id reports to with no reportsTo entry: its team's lead, or the top agent
+   * ("" for none). @param {string} id */
+  defaultParent(id) {
+    const f = this.teamFile || {};
+    for (const t of f.teams || []) if ((t.members || []).includes(id)) return t.lead;
+    return id === f.root ? '' : f.root || '';
+  }
+
+  closeMenus() {
+    this.menu.hidden = true;
+    this.picker.hidden = true;
+  }
+
+  /** place puts a menu at p (map screen pixels), inside the map. @param {HTMLElement} box @param {MapPoint} p */
+  place(box, p) {
+    box.hidden = false;
+    const x = Math.max(8, Math.min(p.x, this.cv.clientWidth - box.offsetWidth - 8));
+    const y = Math.max(8, Math.min(p.y, this.cv.clientHeight - box.offsetHeight - 8));
+    box.style.setProperty('left', `${x}px`);
+    box.style.setProperty('top', `${y}px`);
+  }
+
+  /** openMenu: a tile's menu, at p. @param {string} id @param {MapPoint} p */
+  openMenu(id, p) {
+    this.closeMenus();
+    if (!this.sel.has(id)) this.select([id], false);
+    const root = id === this.teamFile?.root;
+    const item = el('button', { type: 'button', role: 'menuitem', class: 'mapmi', text: 'Reports to…', disabled: root,
+      title: root ? 'The top agent reports to nobody' : 'Choose the agent it reports to', onclick: () => this.openPicker(id, p) });
+    this.menu.replaceChildren(el('div', { class: 'mapmh', text: this.titleOf(id) }), item);
+    this.place(this.menu, p);
+    item.focus({ preventScroll: true });
+  }
+
+  /** openPicker: the list of agents id can report to, with a filter box. @param {string} id @param {MapPoint} p */
+  openPicker(id, p) {
+    this.closeMenus();
+    const node = this.data.nodes.find((n) => n.id === id);
+    const cur = node?.parent || '';
+    const def = this.defaultParent(id);
+    const filter = el('input', { type: 'text', class: 'mappf', placeholder: 'Find an agent', 'aria-label': 'Find an agent', spellcheck: 'false', autocomplete: 'off' });
+    const list = el('div', { class: 'mappl', role: 'listbox' });
+    const choose = (to) => { this.closeMenus(); this.cv.focus({ preventScroll: true }); this.relink(id, to); };
+    const others = this.data.nodes.filter((n) => n.id !== id && !n.gone).map((n) => ({ id: n.id, title: this.titleOf(n.id) }))
+      .sort((a, b) => a.title.localeCompare(b.title));
+    const fill = () => {
+      const q = filter.value.trim().toLowerCase();
+      const rows = [];
+      if (!q) {
+        const label = def ? `Back to the default: ${this.titleOf(def)}` : 'Nobody';
+        rows.push(el('button', { type: 'button', role: 'option', class: `mappo dflt${this.teamFile?.reportsTo?.[id] ? '' : ' cur'}`, text: label,
+          title: 'Removes the choice made by hand', onclick: () => choose('') }));
+      }
+      for (const o of others) {
+        if (q && !o.title.toLowerCase().includes(q) && !o.id.includes(q)) continue;
+        rows.push(el('button', { type: 'button', role: 'option', class: `mappo${o.id === cur ? ' cur' : ''}`, onclick: () => choose(o.id) },
+          el('span', { text: o.title }), el('small', { text: o.id })));
+      }
+      if (!rows.length) rows.push(el('div', { class: 'mappe', text: 'No agent matches' }));
+      list.replaceChildren(...rows);
+    };
+    filter.addEventListener('input', fill);
+    filter.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); this.closeMenus(); this.cv.focus({ preventScroll: true }); }
+      else if (e.key === 'Enter') { e.preventDefault(); list.querySelector('.mappo:not(.dflt)')?.click(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); list.querySelector('.mappo')?.focus(); }
+    });
+    list.addEventListener('keydown', (e) => {
+      const at = /** @type {HTMLElement} */ (e.target);
+      if (e.key === 'Escape') { e.preventDefault(); this.closeMenus(); this.cv.focus({ preventScroll: true }); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); /** @type {HTMLElement} */ (at.nextElementSibling)?.focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); const prev = /** @type {HTMLElement} */ (at.previousElementSibling); if (prev) prev.focus(); else filter.focus(); }
+    });
+    fill();
+    this.picker.replaceChildren(el('div', { class: 'mapmh', text: `${this.titleOf(id)} reports to` }), filter, list);
+    this.place(this.picker, p);
+    filter.focus({ preventScroll: true });
+  }
+
+  /** relink saves who id reports to: the team file's reportsTo[id] = to, or no entry for "" (back to
+   * the default), and tells both agents. @param {string} id @param {string} to */
+  relink(id, to) {
+    return this.saveLinks([{ id, to }]);
+  }
+
+  /** saveLinks saves changes to who reports to whom in one PUT /v1/teams. The server checks the
+   * whole file and refuses a loop; the map comes back with event: map. Then each agent whose line
+   * changed is told, through the deck's queue (TELL). A message that can't be typed in leaves the
+   * change saved, and the toast says who wasn't told. @param {LinkChange[]} changes */
+  async saveLinks(changes) {
+    const who = this.titleOf(changes[0].id);
+    /** @type {Object<string, string>} */
+    let was = {};
+    try {
+      /** @type {TeamFileBody} */
+      const f = (await this.deps.api('GET', '/v1/teams')) || {};
+      f.version = f.version || 1;
+      was = { ...(f.reportsTo || {}) };
+      f.reportsTo = { ...was };
+      for (const ch of changes) { if (ch.to) f.reportsTo[ch.id] = ch.to; else delete f.reportsTo[ch.id]; }
+      await this.deps.api('PUT', '/v1/teams', f);
+      this.teamFile = f;
+    } catch (e) {
+      this.deps.toast(`Couldn't change who ${who} reports to: ${e.message || e}`, true);
+      return;
+    }
+    const name = (id) => TELL.name(this.titleOf(id), id);
+    /** @type {LinkNote[]} */
+    const notes = [];
+    for (const ch of changes) {
+      if (ch.to && was[ch.id] !== ch.to) {
+        notes.push({ to: ch.id, text: TELL.report(name(ch.to)) }, { to: ch.to, text: TELL.lead(name(ch.id)) });
+      } else if (!ch.to && was[ch.id]) {
+        const now = this.defaultParent(ch.id);
+        notes.push({ to: ch.id, text: TELL.unReport(name(was[ch.id]), now ? name(now) : '') }, { to: was[ch.id], text: TELL.unLead(name(ch.id)) });
+      }
+    }
+    const lead = changes[0].to || this.defaultParent(changes[0].id);
+    let msg = lead ? `${who} now reports to ${this.titleOf(lead)}` : `${who} reports to nobody now`;
+    const missed = await this.tell(notes);
+    if (missed.ids.length) {
+      const names = missed.ids.map((id) => this.titleOf(id)).join(' and ');
+      msg += `. ${names} ${missed.ids.length > 1 ? "weren't" : "wasn't"} told: ${missed.why}`;
+    }
+    this.deps.toast(msg, missed.ids.length > 0);
+    this.deps.reload();
+  }
+
+  /** tell queues each message for its agent (POST /v1/agents/{id}/prompt, mode queue).
+   * @param {LinkNote[]} notes @returns {Promise<LinkMissed>} */
+  async tell(notes) {
+    const res = await Promise.allSettled(notes.map((n) => this.deps.api('POST', `/v1/agents/${encodeURIComponent(n.to)}/prompt`, { text: n.text, mode: 'queue' })));
+    const ids = [];
+    let why = '';
+    res.forEach((r, i) => {
+      if (r.status !== 'rejected') return;
+      if (!ids.includes(notes[i].to)) ids.push(notes[i].to);
+      why = why || r.reason?.message || String(r.reason);
+    });
+    return { ids, why };
+  }
+
+  // ---- editing reporting lines on the map (the design) --------------------------------------------
+
+  /** linkAt: the reporting line within LINK.hit screen pixels of a map point, the nearest.
+   * @param {MapPoint} q @returns {LinkRef|null} */
+  linkAt(q) {
+    let best = null, bd = LINK.hit / this.s;
+    for (const p of this.pipes || []) {
+      if (p.traffic) continue;
+      const d = pipeDist(p, q);
+      if (d <= bd) { bd = d; best = p; }
+    }
+    return best ? { a: best.a, b: best.b } : null;
+  }
+
+  /** linkPipe: the pipe drawn for a reporting line now. @param {LinkRef|null} r @returns {MapPipe|null} */
+  linkPipe(r) {
+    return (r && (this.pipes || []).find((p) => !p.traffic && sameLink(p, r))) || null;
+  }
+
+  /** canDelete: the line was set by hand (reportsTo), so deleting it changes something. A line to a
+   * default lead (faint) or a team's lead has nothing to delete. @param {LinkRef} r */
+  canDelete(r) {
+    return this.teamFile?.reportsTo?.[r.b] === r.a;
+  }
+
+  /** badTargets: the agents a line from src can't be dropped on: itself, gone agents, the lead it
+   * has already (or the reports it has, for mode "report"), and any that would make a loop.
+   * @param {string} mode @param {string} src @returns {Set<string>} */
+  badTargets(mode, src) {
+    const parent = new Map(this.data.nodes.map((n) => [n.id, n.parent || '']));
+    const kids = new Map();
+    for (const [id, p] of parent) if (p) kids.set(p, [...(kids.get(p) || []), id]);
+    const under = (id) => { // every agent below id
+      const out = new Set(), todo = [id];
+      while (todo.length) for (const k of kids.get(todo.pop()) || []) if (!out.has(k)) { out.add(k); todo.push(k); }
+      return out;
+    };
+    const root = this.teamFile?.root || '';
+    const bad = new Set([src]);
+    const below = under(src);
+    for (const n of this.data.nodes) {
+      const x = n.id;
+      if (n.gone || !this.agentOn(x)) bad.add(x);
+      else if (mode === 'report' && (parent.get(x) === src || x === root || under(x).has(src))) bad.add(x);
+      else if (mode === 'lead' && (src === root || parent.get(src) === x || below.has(x))) bad.add(x);
+    }
+    return bad;
+  }
+
+  /** beginWire starts drawing a line. @param {LinkWire} d */
+  beginWire(d) {
+    this.drag = d;
+    this.lkHover = null;
+    this.cv.classList.remove('lkhov');
+    this.cv.classList.add('wiring');
+    this.render();
+  }
+
+  /** endWire: the line was let go (or, sticky, the next press): over a valid agent it waits for the
+   * confirm bar, anywhere else it goes. @param {LinkWire} d */
+  endWire(d) {
+    this.drag = null;
+    this.cv.classList.remove('wiring');
+    if (d.over) {
+      const lead = d.mode === 'report' ? d.src : d.over, report = d.mode === 'report' ? d.over : d.src;
+      /** @type {LinkChange[]} */
+      const changes = [{ id: report, to: lead }];
+      // Moving a line's lower end hands the lead a new report; the old one goes back to its default.
+      if (d.old && d.mode === 'report' && this.canDelete(d.old)) changes.push({ id: d.old.b, to: '' });
+      this.plan = { lead, report, src: d.src, old: d.old || null, changes };
+      this.lkSel = null;
+      this.fillConfirm();
+    }
+    this.render();
+    if (this.pending) { const m = this.pending; this.pending = null; this.setData(m); }
+  }
+
+  cancelWire() {
+    const d = /** @type {LinkWire} */ (this.drag);
+    d.over = '';
+    this.endWire(d);
+  }
+
+  cancelPlan() {
+    if (!this.plan) return;
+    this.plan = null;
+    this.lkConf.hidden = true;
+    this.schedule();
+  }
+
+  /** stopEditing drops every line edit in progress (the wall came on). */
+  stopEditing() {
+    if (this.drag?.kind === 'wire') this.cancelWire();
+    this.cancelPlan();
+    this.lkSel = null;
+    this.lkHover = null;
+    this.cv.classList.remove('lkhov');
+  }
+
+  /** startRetarget: drag one end of the selected line to another agent. End "b" moves the report
+   * end (the lead gets another report), "a" the lead end (the report gets another lead).
+   * @param {string} end @param {boolean} sticky from the action bar: it follows the pointer until the next press */
+  startRetarget(end, sticky) {
+    const r = this.lkSel, p = this.linkPipe(r);
+    if (!p || this.wall) return;
+    const first = p.pts[0], last = p.pts[p.pts.length - 1];
+    const mode = end === 'a' ? 'lead' : 'report', src = end === 'a' ? r.b : r.a;
+    const bad = this.badTargets(mode, src);
+    if (mode === 'report') bad.delete(r.b); // its own report: no change, but not a wrong one
+    const from = end === 'a' ? last : first;
+    this.beginWire({ kind: 'wire', mode, src, side: end === 'a' ? 't' : 'b', from, at: end === 'a' ? first : last, over: '', hot: '', bad, old: r, sticky });
+    if (sticky) this.cv.focus({ preventScroll: true });
+  }
+
+  /** unlink deletes the selected line: its reportsTo entry goes, and the report is back with its
+   * team's lead or the top agent. */
+  unlink() {
+    const r = this.lkSel;
+    if (!r || !this.canDelete(r)) return;
+    this.lkSel = null;
+    this.schedule();
+    this.saveLinks([{ id: r.b, to: '' }]);
+    this.cv.focus({ preventScroll: true });
+  }
+
+  /** markWire puts each tile in its part of the line being drawn: the start, a valid agent (small
+   * dots), the one under the pointer (orange edge and dot), or one it can't go to (half chroma and
+   * the no badge). */
+  markWire() {
+    const d = this.drag?.kind === 'wire' ? /** @type {LinkWire} */ (this.drag) : null;
+    const root = this.teamFile?.root || '';
+    for (const [id, box] of this.nodes) {
+      box.classList.toggle('lkroot', id === root);
+      const src = !!d && (id === d.src || (d.mode === 'report' && id === d.old?.b));
+      box.classList.toggle('lksrc', src);
+      box.classList.toggle('lkhot', !!d && id === d.over);
+      box.classList.toggle('lkno', !!d && !src && d.bad.has(id));
+      box.classList.toggle('lkok', !!d && !src && !d.bad.has(id) && id !== d.over);
+      const hot = !d ? '' : id === d.over ? d.hot : id === d.src && !d.old ? d.side : '';
+      if (hot) box.dataset.hot = hot; else delete box.dataset.hot;
+    }
+  }
+
+  /** snapPipe: the pipe a lead and report would get, routed by the map's own pipe layout.
+   * @param {string} lead @param {string} report @param {Map<string, MapNode>} at @returns {MapPipe|null} */
+  snapPipe(lead, report, at) {
+    const l = at.get(lead), r = at.get(report);
+    if (!l || !r) return null;
+    const key = `${lead}:${l.x}:${l.y}>${report}:${r.x}:${r.y}`;
+    if (this.snapMemo.key !== key) {
+      this.snapMemo = { key, pipe: this.router.layPipes([[lead, report]], at, new Set()).find((p) => p.a === lead && p.b === report) || null };
+    }
+    return this.snapMemo.pipe;
+  }
+
+  /** drawLinks: the hovered line, the selected one, a moved line's ghost, and the line being drawn
+   * or waiting for its confirm. @param {CanvasRenderingContext2D} c @param {Map<string, MapNode>} at */
+  drawLinks(c, at) {
+    const s = this.s;
+    const d = this.drag?.kind === 'wire' ? /** @type {LinkWire} */ (this.drag) : null;
+    const hov = !sameLink(this.lkHover, this.lkSel) && this.linkPipe(this.lkHover);
+    if (hov) {
+      strokeLink(c, hov, s, LINK.halo, LINK.haloW, undefined, 'round');
+      strokeLink(c, hov, s, LINK.hover, LINK.w);
+    }
+    const ghost = this.linkPipe(d ? d.old : this.plan?.old);
+    if (ghost) strokeLink(c, ghost, s, LINK.ghost, LINK.ghostW, LINK.ghostDash);
+    const sel = !ghost && this.linkPipe(this.lkSel);
+    if (sel) strokeLink(c, sel, s, LINK.sel, LINK.w);
+    let line = null;
+    if (d) {
+      if (d.over) line = this.snapPipe(d.mode === 'report' ? d.src : d.over, d.mode === 'report' ? d.over : d.src, at);
+      if (!line) line = freeRoute(d.from, d.side, d.at);
+    } else if (this.plan) line = this.snapPipe(this.plan.lead, this.plan.report, at);
+    if (line) strokeLink(c, line, s, LINK.sel, LINK.w, LINK.dash);
+  }
+
+  /** placeLinkUi puts the selected line's handles and action bar, and the confirm bar, where the
+   * camera has them now. */
+  placeLinkUi() {
+    if (this.lkSel && !this.linkPipe(this.lkSel)) this.lkSel = null; // the line is gone
+    const d = this.drag?.kind === 'wire' ? /** @type {LinkWire} */ (this.drag) : null;
+    const scr = (q) => ({ x: q.x * this.s + this.tx, y: q.y * this.s + this.ty });
+    const put = (box, q) => { box.style.setProperty('left', `${Math.round(q.x)}px`); box.style.setProperty('top', `${Math.round(q.y)}px`); };
+    const sel = this.linkPipe(d?.old || this.lkSel);
+    const first = sel?.pts[0], last = sel?.pts[sel.pts.length - 1];
+    // While an end is dragged only the other end keeps its handle.
+    this.lkA.hidden = !sel || this.wall || (!!d && d.mode === 'lead');
+    this.lkB.hidden = !sel || this.wall || (!!d && d.mode === 'report');
+    if (!this.lkA.hidden) put(this.lkA, scr(first));
+    if (!this.lkB.hidden) put(this.lkB, scr(last));
+    this.lkBar.hidden = !sel || !!d || this.wall;
+    if (!this.lkBar.hidden) {
+      this.lkDel.hidden = !this.canDelete(this.lkSel);
+      // Over the line's longest run across (the design: centred on it, its bottom 14 px above).
+      let run = null, best = -1;
+      for (let i = 1; i < sel.pts.length; i++) {
+        const u = sel.pts[i - 1], v = sel.pts[i];
+        if (Math.abs(u.y - v.y) < 0.5 && Math.abs(u.x - v.x) > best) { best = Math.abs(u.x - v.x); run = { x: (u.x + v.x) / 2, y: u.y }; }
+      }
+      const q = scr(run || { x: (first.x + last.x) / 2, y: (first.y + last.y) / 2 });
+      const w = this.lkBar.offsetWidth, h = this.lkBar.offsetHeight;
+      put(this.lkBar, { x: Math.max(8, Math.min(q.x - w / 2, this.cv.clientWidth - w - 8)), y: Math.max(8, Math.min(q.y - h - 14, this.cv.clientHeight - h - 8)) });
+    }
+    this.lkConf.hidden = !this.plan || !!d || this.wall;
+    if (!this.lkConf.hidden) {
+      const n = this.positions().get(this.plan.src);
+      if (!n) { this.cancelPlan(); return; }
+      const q = scr({ x: n.x, y: n.y + T });
+      const w = this.lkConf.offsetWidth, h = this.lkConf.offsetHeight;
+      put(this.lkConf, {
+        x: Math.max(8, Math.min(q.x - 30, this.cv.clientWidth - w - 8)),
+        y: Math.max(8, Math.min(q.y + Math.max(16, 62 * this.s), this.cv.clientHeight - h - 8)),
+      });
+    }
+  }
+
+  /** fillConfirm builds the confirm bar for the plan: lead's pet, an arrow, the report's pet, tick and cross. */
+  fillConfirm() {
+    const p = this.plan;
+    const pet = (id) => {
+      const spr = this.nodes.get(id)?.querySelector('.tile .spr');
+      return el('span', { class: 'lkpet' }, spr ? spr.cloneNode(true) : '');
+    };
+    const what = `${this.titleOf(p.report)} reports to ${this.titleOf(p.lead)}`;
+    const ok = el('button', { type: 'button', class: 'lkcb ok', 'aria-label': `Save: ${what}`, title: `Save: ${what}`, html: LK_ICON.ok,
+      onclick: () => { const changes = p.changes; this.cancelPlan(); this.saveLinks(changes); this.cv.focus({ preventScroll: true }); } });
+    const no = el('button', { type: 'button', class: 'lkcb', 'aria-label': 'Cancel', title: 'Cancel', html: LK_ICON.x,
+      onclick: () => { this.cancelPlan(); this.cv.focus({ preventScroll: true }); } });
+    this.lkConf.replaceChildren(pet(p.lead), el('i', { class: 'lkar', title: what }), pet(p.report), ok, no);
+    this.lkConf.hidden = false;
+    requestAnimationFrame(() => ok.focus({ preventScroll: true }));
   }
 
   /** @param {string} id */
   agentOn(id) { return this.deps.agents().some((a) => a.id === id); }
 
   // drop saves a move once, when the drag ends: only the nodes that moved. They stay where they were
-  // dropped, on the grid.
+  // dropped (the drag design, option 2), on the grid; if that spot is taken by another tile or its tag,
+  // they go to the nearest free one (freeSpot), so a tile never lands on another.
   /** @param {Set<string>} ids @param {MapPoint} d */
   async drop(ids, d) {
+    d = freeSpot(this.data.nodes.filter((n) => ids.has(n.id)), this.data.nodes.filter((n) => !ids.has(n.id)), d);
     const nodes = {};
     for (const n of this.data.nodes) {
       if (!ids.has(n.id)) continue;
@@ -2551,8 +3595,11 @@ const ICON = {
   stuck: svgI('<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>'),
   error: svgI('<rect x="5" y="5" width="14" height="14" stroke-width="2.4"/>'),
   orphan: svgI('<circle cx="12" cy="12" r="8.5"/><path d="M9.8 9.6a2.3 2.3 0 0 1 4.4.8c0 1.5-2.2 1.9-2.2 3.3M12 16.6h.01"/>'),
+  arrangeAll: svgI('<rect x="3.5" y="3.5" width="7" height="7"/><rect x="13.5" y="3.5" width="7" height="7"/><rect x="3.5" y="13.5" width="7" height="7"/><path d="M13.5 17a3.5 3.5 0 1 0 1-2.5M13.5 12.5v2.5h2.5"/>'),
+  arrange: svgI('<rect x="3.5" y="3.5" width="7" height="7"/><rect x="13.5" y="3.5" width="7" height="7"/><rect x="3.5" y="13.5" width="7" height="7"/><rect x="13.5" y="13.5" width="7" height="7"/>'),
   wall: svgI('<rect x="3" y="4.5" width="18" height="12" rx="1"/><path d="M8.5 20h7M12 16.5V20"/>'),
   light: svgI('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>'),
+  help: svgI('<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6M12 17h.01"/>'),
   minus: svgI('<path d="M6 12h12"/>'),
   plus: svgI('<path d="M6 12h12M12 6v12"/>'),
 };

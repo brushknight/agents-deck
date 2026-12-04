@@ -1341,7 +1341,7 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .mnode { position: absolute; left: 0; top: 0; width: 120px; height: 120px; }
 .mnode > .tile { width: 120px; height: 120px; cursor: default; }
 .mnode.lift { z-index: 4; }
-/* A tile the server moved glides there (a new lead); a dragged one follows the pointer. */
+/* A tile the server moved glides there (a new lead, Tidy up); a dragged one follows the pointer. */
 .mnode.glide:not(.lift) { transition: transform 250ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .mnode.glide { transition: none; } }
 /* Selected and hovered: the tile's own edge, where the context ring sits, turns one solid colour,
@@ -1351,20 +1351,87 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
    outside: an error tile keeps only its red one. */
 .mnode { --edge-sel: #FF4D00; --edge-hov: #8A867D; }
 .mnode:has(> .tile.wait) { --edge-sel: #F4F2EE; --edge-hov: #141412; }
-.mapcv:not(.wall) .mnode:not(.sel):hover > .tile { --map-edge: var(--edge-hov); }
+.mnode.tiphov:not(.sel) > .tile, .mapcv:not(.wall) .mnode:not(.sel):hover > .tile { --map-edge: var(--edge-hov); }
 .mnode.sel > .tile { --map-edge: var(--edge-sel); }
-.mapcv:not(.wall) .mnode:hover > .tile, .mnode.sel > .tile { border-color: var(--map-edge); box-shadow: inset 0 0 0 2px var(--map-edge); }
-.mapcv:not(.wall) .mnode:hover > .tile > .ring, .mnode.sel > .tile > .ring { background: var(--map-edge); padding: 2px; }
+.mnode.tiphov > .tile, .mapcv:not(.wall) .mnode:hover > .tile, .mnode.sel > .tile { border-color: var(--map-edge); box-shadow: inset 0 0 0 2px var(--map-edge); }
+.mnode.tiphov > .tile > .ring, .mapcv:not(.wall) .mnode:hover > .tile > .ring, .mnode.sel > .tile > .ring { background: var(--map-edge); padding: 2px; }
 .mnode .tile .tn { font-size: 10.5px; line-height: 14px; }
 .mnode .tile .tm { font-size: 9px; line-height: 12px; }
 .mapghost { position: absolute; left: 0; top: 0; width: 120px; height: 120px; border: 1.5px dashed var(--dim); background: rgba(122, 119, 111, 0.06); pointer-events: none; }
+.maphbtn { right: 20px; bottom: 20px; width: 46px; height: 46px; justify-content: center; color: var(--soft); cursor: pointer; padding: 0; border-radius: 0; }
+.maphbtn:hover { color: var(--ink); }
 /* An agent's sidebar over the map (the design): 460 px wide, full
    height, with a hard shadow to its left instead of the border; the map stays the same size
-   under it. The first-run hint moves left of it. */
+   under it. The help button, its legend and the first-run hint move left of it. */
 html:has(section.mappage:not([hidden])) .agentbar:not(.petv) { width: min(460px, 100vw); }
 html:has(section.mappage:not([hidden])) .agentbar { border-left: 0; }
 .barred:has(section.mappage:not([hidden])) .agentbar { box-shadow: -14px 0 0 rgba(10, 10, 10, 0.35); }
-.barred .mapcv:not(.wall) .maphint { right: 480px; }
+.barred .mapcv:not(.wall) .maphbtn, .barred .mapcv:not(.wall) .maplegend, .barred .mapcv:not(.wall) .maphint { right: 480px; }
+.maphbtn.on { background: var(--orange); color: var(--term); border-color: var(--orange); }
+/* Who reports to whom, set from the map: a tile's menu, the picker, and the option drag's line. */
+.mapmenu, .mappick { position: absolute; z-index: 6; display: flex; flex-direction: column; padding: 6px; background: var(--ground); border: 1px solid var(--rule); box-shadow: 6px 6px 0 var(--term); }
+.mapmenu[hidden], .mappick[hidden] { display: none; }
+.mapmenu { min-width: 180px; }
+.mappick { width: 280px; gap: 6px; }
+.mapmh { padding: 4px 6px 6px; font: 700 11px/14px var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mapmi, .mappo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; padding: 8px 8px; border: 0; background: transparent; color: var(--ink); font: 13px/16px var(--f-text); text-align: left; cursor: pointer; border-radius: 0; }
+.mapmi:hover:not(:disabled), .mappo:hover, .mapmi:focus-visible, .mappo:focus-visible { background: var(--hover); outline: none; }
+.mapmi:disabled { color: var(--dim); cursor: default; }
+.mapmt { margin: 0; padding: 0 6px 6px; max-width: 240px; font: 13px/18px var(--f-text); color: var(--ink); }
+.mappo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mappo small { flex: none; font: 11px/14px var(--f-mono); color: var(--dim); }
+.mappo.cur { box-shadow: inset 3px 0 0 var(--orange); }
+.mappo.dflt { color: var(--soft); border-bottom: 1px solid var(--rule); }
+.mappf { width: 100%; }
+.mappl { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; }
+.mappe { padding: 8px; color: var(--dim); font-size: 13px; }
+.maplink { position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.maplink.off { display: none; }
+.maplink line { stroke: var(--orange); stroke-width: 2; stroke-dasharray: 6 5; }
+.mnode.linkfrom::before, .mnode.linkto::before { content: ""; position: absolute; z-index: 2; inset: -5px; border: 2px dashed var(--orange); pointer-events: none; }
+.mnode.linkto::before { border-style: solid; background: rgba(255, 77, 0, 0.14); }
+/* Editing reporting lines (the design). Dots and badges sit in the tile's map units and keep
+   their screen size (--lk-inv is 1 / zoom); handles and bars are in screen pixels. */
+.mnode > .mdot { position: absolute; z-index: 5; display: none; box-sizing: content-box; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+  background: #E8E4DC; box-shadow: 0 0 0 2.5px #141412; transform: scale(var(--lk-inv, 1)); cursor: crosshair; }
+.mnode > .mdot.t { left: 60px; top: 0; }
+.mnode > .mdot.r { left: 120px; top: 60px; }
+.mnode > .mdot.b { left: 60px; top: 120px; }
+.mnode > .mdot.l { left: 0; top: 60px; }
+.mapcv:not(.wall):not(.wiring):not(.dragging):not(.moving) .mnode:hover > .mdot, .mapcv.wiring .mnode.lkhot > .mdot { display: block; }
+.mapcv:not(.wiring) .mnode > .mdot:hover, .mnode[data-hot="t"] > .mdot.t, .mnode[data-hot="r"] > .mdot.r, .mnode[data-hot="b"] > .mdot.b, .mnode[data-hot="l"] > .mdot.l {
+  width: 18px; height: 18px; margin: -9px 0 0 -9px; background: #FF4D00; box-shadow: 0 0 0 3px #141412, 0 0 0 5px rgba(255, 77, 0, 0.35); }
+.mapcv.wiring .mnode.lksrc[data-hot="t"] > .mdot.t, .mapcv.wiring .mnode.lksrc[data-hot="r"] > .mdot.r,
+.mapcv.wiring .mnode.lksrc[data-hot="b"] > .mdot.b, .mapcv.wiring .mnode.lksrc[data-hot="l"] > .mdot.l { display: block; }
+.mapcv.wiring .mnode.lkok > .mdot { display: block; width: 10px; height: 10px; margin: -5px 0 0 -5px; background: #7A776F; }
+.mnode.lkroot > .mdot.t { display: none !important; } /* the top agent reports to nobody */
+.mapcv.wiring .mnode.lkhot > .tile { --map-edge: #FF4D00; border-color: var(--map-edge); box-shadow: inset 0 0 0 2px var(--map-edge); }
+.mapcv.wiring .mnode.lksrc[data-hot] > .tile { --map-edge: var(--edge-hov); border-color: var(--map-edge); box-shadow: inset 0 0 0 2px var(--map-edge); }
+.mnode > .lknob { position: absolute; z-index: 5; left: 118px; top: 2px; display: none; box-sizing: content-box; width: 28px; height: 28px; margin: -16px 0 0 -16px;
+  align-items: center; justify-content: center; background: #1A1A18; color: #F2766B; border: 2px solid #141412; border-radius: 50%; transform: scale(var(--lk-inv, 1)); }
+.mapcv.wiring .mnode.lkno > .lknob { display: flex; }
+.mapworld.lod1 .mnode > .mdot, .mapworld.lod2 .mnode > .mdot, .mapworld.lod1 .mnode > .lknob, .mapworld.lod2 .mnode > .lknob { display: none !important; }
+.mapcv.lkhov, .mapcv.wiring, .mapcv.wiring .tile { cursor: crosshair; }
+.mapcv.lkhov { cursor: pointer; }
+.maplk { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.mapcv.moving .maplk, .mapcv.wall .maplk { display: none; }
+.maplk > * { position: absolute; left: 0; top: 0; pointer-events: auto; }
+.maplk > [hidden] { display: none; }
+.maplk .lkh { box-sizing: content-box; width: 12px; height: 12px; margin: -8.5px 0 0 -8.5px; background: #E8E4DC; border: 2.5px solid #FF4D00; cursor: grab; }
+.maplk .lkbar { display: flex; gap: 2px; padding: 3px; background: #1A1A18; border: 1px solid #3B3A36; box-shadow: 4px 4px 0 rgba(10, 10, 10, 0.55); }
+.maplk .lkb { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: none; color: #B5B1A8; cursor: pointer; }
+.maplk .lkb:hover, .maplk .lkb:focus-visible { background: #26251F; color: #E8E4DC; outline: none; }
+.maplk .lkb.del { color: #F2766B; }
+.maplk .lkb[hidden] { display: none; }
+.maplk .lkconf { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; background: #1A1A18; border: 1px solid #3B3A36; box-shadow: 6px 6px 0 rgba(10, 10, 10, 0.55); }
+.maplk .lkpet { display: block; width: 30px; line-height: 0; }
+.maplk .lkpet .spr { display: block; width: 30px; height: auto; margin: 0; position: static; }
+.maplk .lkpet svg { display: block; width: 30px; height: auto; }
+.maplk .lkar { position: relative; width: 46px; height: 2px; background: #FF4D00; }
+.maplk .lkar::after { content: ""; position: absolute; right: -1px; top: -4px; border: 5px solid transparent; border-left: 7px solid #FF4D00; border-right: 0; }
+.maplk .lkcb { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; color: #B5B1A8; background: #26251F; cursor: pointer; }
+.maplk .lkcb.ok { background: #FF4D00; color: #141412; }
+.maplk .lkcb:focus-visible { outline: 2px solid #E8E4DC; outline-offset: 2px; }
 .mnode.err::after { content: ""; position: absolute; inset: -8px; border: 3px solid var(--bad); border-radius: 5px; pointer-events: none;
   animation: maperr var(--map-err-ms) var(--map-err-ease) var(--map-err-loops); }
 @keyframes maperr { 0% { box-shadow: 0 0 0 0 rgba(242, 118, 107, 0.55); } 100% { box-shadow: 0 0 0 22px rgba(242, 118, 107, 0); } }
@@ -1398,6 +1465,12 @@ html:has(section.mappage:not([hidden])) .agentbar { border-left: 0; }
 .mapworld.lod2 .mnode.sel .chipv { border: 6px solid var(--edge-sel); }
 .mapworld.lod2 .chipv.wait { background: var(--orange); box-shadow: 0 0 0 10px var(--term), 0 0 0 18px var(--orange); }
 .mapworld.lod2 .chipv i, .mapworld.lod2 .chipv span { display: none; }
+.mapmarq { position: absolute; border: 2px solid var(--orange); background: rgba(255, 77, 0, 0.09); pointer-events: none; }
+.mapselbox { position: absolute; z-index: 4; border: 1.5px solid var(--orange); pointer-events: none; }
+.mapselbox[hidden] { display: none; }
+.mapselbox i { position: absolute; width: 8px; height: 8px; border: 1.5px solid var(--orange); background: var(--term); }
+.mapselbox i:nth-child(1) { left: -5px; top: -5px; } .mapselbox i:nth-child(2) { right: -5px; top: -5px; }
+.mapselbox i:nth-child(3) { left: -5px; bottom: -5px; } .mapselbox i:nth-child(4) { right: -5px; bottom: -5px; }
 /* the floating bars, in the app's style */
 .mapbar { position: absolute; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--ground); border: 1px solid var(--rule); }
 .maptools { left: 20px; top: 20px; }
@@ -1426,7 +1499,7 @@ html:has(section.mappage:not([hidden])) .agentbar { border-left: 0; }
 .maptb.f-stuck.on, .maptb.f-error.on, .maptb.f-orphan.on { color: var(--term); }
 /* The wall: the map alone, full screen. Only the tools stay, for the filters and the way back. */
 .mapcv.wall { position: fixed; inset: 0; z-index: 50; }
-.mapcv.wall .mapzoom, .mapcv.wall .maphint,
+.mapcv.wall .mapzoom, .mapcv.wall .maphbtn, .mapcv.wall .maphint,
 .mapcv.wall .maptools .maptb:nth-child(-n+2), .mapcv.wall .maptools .mapsep:first-of-type { display: none; }
 .mapcv.wall, .mapcv.wall .tile { cursor: grab; }
 /* Low power on the wall: the error ring holds still, and so do the drawings (frames cost power
@@ -1444,3 +1517,54 @@ html:has(section.mappage:not([hidden])) .agentbar { border-left: 0; }
 .mapcv.wall.light .maptb.f-stuck { color: #B08429; }
 .mapcv.wall.light .maptb.on { color: var(--term); }
 .mapcv.wall.light .mnode .orph b { background: #F2EFE8; }
+.mapcv.wall .maptools .maparr { display: none; }
+/* ---- map legend: what the tiles, lines and marks mean (map.js MapLegend), from the
+   design. It opens above the help
+   button; on the wall, below the top right tools, from the button at their end. */
+.maplegend { position: absolute; z-index: 6; right: 20px; bottom: 78px; width: 372px; display: flex; flex-direction: column; gap: 16px; padding: 18px 18px 16px;
+  background: var(--ground); border: 1px solid var(--rule); box-shadow: 10px 10px 0 var(--term); cursor: default; }
+.maplegend[hidden] { display: none; }
+.maplegend::after { content: ""; position: absolute; right: 16px; bottom: -8px; width: 14px; height: 14px; background: var(--ground);
+  border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); transform: rotate(45deg); }
+.maplegend .mlg-k { font: 500 11px/14px var(--f-mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.maplegend .mlg-gr { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8px; }
+.maplegend .mlg-it { display: flex; flex-direction: column; align-items: center; gap: 6px; font: 500 11px/14px var(--f-mono); color: var(--text); text-align: center; }
+.maplegend .mlg-tile { position: relative; width: 64px; height: 64px; pointer-events: none; }
+.maplegend .mlg-tile > .mnode { transform: scale(var(--mlg-scale)); transform-origin: 0 0; }
+.maplegend .mlg-ln { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 6px 12px; font: 500 12px/16px var(--f-mono); color: var(--text); }
+.maplegend .mlg-sw { display: flex; justify-content: center; }
+.maplegend .mlg-sw svg { display: block; }
+.maplegend .mlg-out { filter: var(--mlg-out-glow); }
+.maplegend .mlg-back { filter: var(--mlg-back-glow); }
+.maplegend hr { border: 0; border-top: 1px solid var(--rule); margin: 0; }
+.maplegend .mlg-fg { width: 20px; height: 20px; display: block; padding: 2px; border: 2px solid var(--term); background: #E8B94A; }
+.maplegend .mlg-fg.ring { background: transparent; border: 3px solid var(--bad); border-radius: 3px; padding: 0; }
+.maplegend .mlg-fg.q { background: transparent; border: 2.5px solid var(--orange); border-radius: 50%; padding: 0; color: var(--orange); font: 700 12px/15px var(--f-mono); text-align: center; }
+.maptools .maplgd { display: none; }
+.mapcv.wall .maptools .maplgd { display: flex; }
+.mapcv.wall .maplegend { top: 78px; bottom: auto; }
+.mapcv.wall .maplegend::after { top: -8px; bottom: auto; transform: rotate(225deg); }
+/* ---- map tooltip: who the hovered agent is and what it is on now (map.js MapTip), from the
+   design. Above the tile, below it near
+   the map's top edge; nothing in it to press, so it never takes the pointer. */
+.maptip { position: absolute; z-index: 6; left: 0; top: 0; width: max-content; display: flex; flex-direction: column; gap: 7px; padding: 11px 14px 12px;
+  background: #1A1A18; border: 1px solid #3B3A36; box-shadow: 6px 6px 0 rgba(10, 10, 10, 0.55); pointer-events: none; }
+.maptip[hidden] { display: none; }
+.maptip::after { content: ""; position: absolute; left: var(--tp-cx, 50%); bottom: -7px; width: 12px; height: 12px; background: #1A1A18;
+  border-right: 1px solid #3B3A36; border-bottom: 1px solid #3B3A36; transform: translateX(-50%) rotate(45deg); }
+.maptip.dn::after { bottom: auto; top: -7px; border: 0; border-left: 1px solid #3B3A36; border-top: 1px solid #3B3A36; }
+.maptip .tp-hd { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.maptip .tp-gl, .maptip .tp-ic { flex: none; line-height: 0; }
+.maptip .tp-name { font: 700 15px/20px var(--f-mono); color: #E8E4DC; white-space: nowrap; }
+.maptip .tp-st { margin-left: auto; padding-left: 14px; font: 700 10px/14px var(--f-mono); letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; }
+.maptip.st-working .tp-hd { color: #E8E4DC; }
+.maptip.st-idle .tp-hd { color: #8A867D; }
+.maptip.st-waiting .tp-hd, .maptip.st-check .tp-hd { color: #FF4D00; }
+.maptip.st-error .tp-hd { color: #F2766B; }
+/* The line: 380 px wide at most, the whole window included; the name above is never cut. */
+.maptip .tp-now { display: flex; align-items: center; gap: 9px; min-width: 0; max-width: 350px; font: 400 13px/18px var(--f-mono); color: #B5B1A8; }
+.maptip .tp-ic { color: #7A776F; }
+.maptip .tp-tx { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.maptip .tp-now.tp-cmd .tp-tx { color: #E8E4DC; }
+.maptip .tp-now.tp-ask .tp-tx, .maptip .tp-now.tp-ask .tp-ic { color: #FF4D00; }
+.maptip .tp-now.tp-bad .tp-tx, .maptip .tp-now.tp-bad .tp-ic { color: #F2766B; }
