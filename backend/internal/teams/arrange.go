@@ -50,23 +50,25 @@ import (
 // subtrees go on either side, as even as they go. So a parent's children
 // are one contiguous run in each row, ordered by x, and no subtree sits
 // inside another. The reports' block follows design board MAP-14 (compact
-// groups): 3 or 2 columns, tiles 46 apart across and 84 down (the lead to
-// its first row too), a short last row centred, and room on each side for
-// the pipes that feed its lower rows (22 out, then 9 apart). Agents of the
-// project whose parent is outside it (the top agent, say: MAP-14's
-// orphans) sit to the right of the block, level with its first row; such
-// teams go on the left, so the top agent's pipes to them don't pass over
-// the team. A lead's reports with no project join its bunch; reports from
-// another project stay in that project's bunch (their pipes may cross).
+// groups, build10.py compact2()): two columns, one on each side of a centre
+// channel the lead sits over, rows 84 apart (the lead to its first row
+// too), each row filled inner left, then inner right. The pipes to the
+// lower rows run down the channel: it is 70 wide, or 9 a pipe and 20 on
+// each side. More than 8 reports take four columns, 46 apart on each side.
+// Agents of the project whose parent is outside it (the top agent, say:
+// MAP-14's orphans) sit 70 to the right of the block, level with its first
+// row; such teams go on the left, so the top agent's pipes to them don't
+// pass over the team. A lead's reports with no project join its bunch;
+// reports from another project stay in that project's bunch (their pipes
+// may cross).
 //
-// Each block is about square: ceil(sqrt(n)) columns (at most 3 for a
-// team's reports, or one fewer), a little wider for the bunches in the
-// middle, and never wider than its agents need. Of those choices, of the
-// tiers and of the ways the middle wraps into rows, the arrangement takes
-// the one shown largest on a 1920x1080 screen, as a wall and as a desk
-// with the sidebar (the smaller of the two). Bunches stay bunchGap apart
-// and rows rowGap apart. Spots and frames moved by hand stay where they
-// are.
+// The other blocks are about square: ceil(sqrt(n)) columns, a little wider
+// for the bunches in the middle, and never wider than their agents need. Of
+// those choices, of the tiers and of the ways the middle wraps into rows,
+// the arrangement takes the one shown largest on a 1920x1080 screen, as a
+// wall and as a desk with the sidebar (the smaller of the two). Bunches
+// stay bunchGap apart and rows rowGap apart. Spots and frames moved by hand
+// stay where they are.
 
 // arrangeVersion is the arrangement Place follows. A view arranged by an
 // older one is arranged again, once, keeping what was moved by hand.
@@ -150,16 +152,17 @@ const (
 	maxTier2  = 3 // the most team bunches each end puts in its second tier
 )
 
-// A team's block, as on design board MAP-14 (compact groups): gaps between
-// tiles, and the channels its lower rows are fed down.
+// A team's block, as on design board MAP-14 (compact groups, build10.py
+// compact2()): gaps between tiles, and the channel down its middle.
 const (
-	teamColGap  = 46.0 // between columns: room for a bundle
-	teamRowGap  = 84.0 // between rows, and between the lead and its first row: the channel the lower rows' pipes run in
-	edge        = 22.0 // a block's first descent, out from its side
-	pipeGap     = 9.0  // between two pipes
-	orphanGap   = 70.0 // from a block's right edge to the agents beside it
-	margin      = (CellW - tile) / 2
-	teamMaxCols = 3 // a lead sits over 3 or 2 columns
+	teamColGap = 46.0 // between two columns on one side of the channel
+	teamRowGap = 84.0 // between rows, and between the lead and its first row
+	channelMin = 70.0 // the centre channel's width at least
+	channelPad = 20.0 // and its room beside the trunk's pipes
+	pipeGap    = 9.0  // between two pipes
+	orphanGap  = 70.0 // from a block's right edge to the agents beside it
+	margin     = (CellW - tile) / 2
+	wideAfter  = 8 // a lead with more reports than this gets four columns, not two
 )
 
 // The screens the map is fitted to, less the margin the map leaves around
@@ -238,41 +241,35 @@ func grid(ids []string, cols int) block {
 	return b
 }
 
-// compact lays a lead's reports out as on MAP-14: rows at most cols wide,
-// teamColGap and teamRowGap between tiles, a short last row centred. The
-// rows under the first are fed down the block's sides (those left of its
-// middle on the left, the others on the right), the first edge out and
-// pipeGap apart, so the block keeps room for those channels.
-func compact(ids []string, cols int) block {
+// compact lays a lead's reports out as on MAP-14 (build10.py compact2()):
+// cols columns (2, or 4 for many), half on each side of a centre channel,
+// teamColGap between two columns on one side and teamRowGap between rows.
+// Each row fills from the channel out: inner left, inner right, then outer
+// left, outer right. The pipes to the rows under the first run down the
+// channel (the trunk), so it is channelMin wide, or pipeGap a pipe and
+// channelPad on each side. It returns the block and the channel's centre,
+// which its lead sits over.
+func compact(ids []string, cols int) (block, float64) {
 	n := len(ids)
 	if n == 0 {
-		return block{}
+		return block{}, 0
 	}
-	cols, rows := rowsOf(n, cols)
-	bw := float64(cols)*tile + float64(cols-1)*teamColGap
-	var cells []cell
-	nl, nr := 0, 0
+	half := cols / 2
+	rows := (n + cols - 1) / cols
+	cc := math.Max(channelMin, float64(max(0, n-cols))*pipeGap+2*channelPad)
+	side := float64(half)*tile + float64(half-1)*teamColGap
+	b := block{w: margin + 2*side + cc + margin, h: float64(rows-1)*(tile+teamRowGap) + CellH}
 	for i, id := range ids {
-		r, c := i/cols, i%cols
-		inRow := min(cols, n-r*cols)
-		x := float64(c)*(tile+teamColGap) + float64(cols-inRow)*(tile+teamColGap)/2
-		cells = append(cells, cell{id, x, float64(r) * (tile + teamRowGap)})
-		if r > 0 && x+tile/2 >= bw/2 {
-			nr++
-		} else if r > 0 {
-			nl++
+		r, k := i/cols, i%cols
+		// d: how far out from the channel; even k on the left, odd on the right.
+		d := k / 2
+		x := margin + side + cc + float64(d)*(tile+teamColGap)
+		if k%2 == 0 {
+			x = margin + float64(half-1-d)*(tile+teamColGap)
 		}
+		b.cells = append(b.cells, cell{id, x, float64(r) * (tile + teamRowGap)})
 	}
-	side := func(k int) float64 {
-		if k == 0 {
-			return 0
-		}
-		return edge + float64(k-1)*pipeGap
-	}
-	l, rr := margin+side(nl), side(nr)+margin
-	b := block{w: l + bw + rr, h: float64(rows-1)*(tile+teamRowGap) + CellH}
-	b.add(block{cells: cells}, l, 0)
-	return b
+	return b, margin + side + cc/2
 }
 
 // square is the columns of a block of n about square: ceil(sqrt(n*wide)).
@@ -282,12 +279,11 @@ func square(n int, wide float64) int {
 
 // shape is one choice of block widths.
 type shape struct {
-	narrow int     // a team's reports: this many columns fewer than square (at most 3)
-	wide   float64 // the middle's bunches: this much wider than square
+	wide float64 // the middle's bunches: this much wider than square
 }
 
 // shapes are the choices, the squarest first: on a tie, the first wins.
-var shapes = []shape{{0, 1}, {0, 1.5}, {1, 1}, {1, 1.5}, {0, 2}, {1, 2}, {0, 0.6}, {1, 0.6}}
+var shapes = []shape{{1}, {1.5}, {2}, {0.6}}
 
 // forest is a bunch's agents as trees: its roots (agents whose parent is
 // outside the bunch) and each agent's children in the bunch, in the deck's
@@ -320,15 +316,19 @@ func (f *forest) tree(id string, s shape) block {
 		}
 	}
 	pieces := left
+	channel := math.NaN()
 	if len(leaves) > 0 {
-		cols := min(teamMaxCols, square(len(leaves), 1)) - s.narrow
-		if len(leaves) > 1 {
-			cols = max(2, cols)
+		cols := 2
+		if len(leaves) > wideAfter {
+			cols = 4
 		}
-		pieces = append(pieces, compact(leaves, cols))
+		b, c := compact(leaves, cols)
+		pieces = append(pieces, b)
+		channel = c
 	}
 	under := row(append(pieces, right...), subGap)
-	// id goes over the middle of its children's tiles in the first row.
+	// id goes over its reports' channel (MAP-14); with sub-leads, over the
+	// middle of its children's tiles in the first row.
 	x0, x1 := math.Inf(1), math.Inf(-1)
 	for _, c := range under.cells {
 		if c.y == 0 && slices.Contains(kids, c.id) {
@@ -336,6 +336,9 @@ func (f *forest) tree(id string, s shape) block {
 		}
 	}
 	lx := (x0+x1)/2 - tile/2 // id's tile, from under's left
+	if len(left) == 0 && len(right) == 0 && !math.IsNaN(channel) {
+		lx = channel - tile/2
+	}
 	shift := math.Max(0, margin-lx)
 	b := block{w: math.Max(under.w+shift, shift+lx+tile+margin), h: tile + teamRowGap + under.h}
 	b.cells = append(b.cells, cell{id, shift + lx, 0})

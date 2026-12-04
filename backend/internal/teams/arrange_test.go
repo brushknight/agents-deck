@@ -3,7 +3,6 @@ package teams
 import (
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -406,39 +405,36 @@ func TestArrangeFit(t *testing.T) {
 }
 
 func TestArrangeCompact(t *testing.T) {
-	// MAP-14: a lead over 3 or 2 columns, tiles 46 apart across and 84 down
-	// (the lead to its first row too), a short last row centred.
-	f := org([]int{5, 8, 4}, 3, 20)
+	// MAP-14 (build10.py compact2()): two columns of reports, one each side
+	// of a centre channel, the lead centred on it; rows fill inner left, then
+	// inner right, 84 apart. The offsets from the lead are compact2's own,
+	// for the board's workshop (6 reports, 3 rows: a trunk of 4, so a channel
+	// of 4 x 9 + 2 x 20 = 76) and reels (2 reports, one row: 70) teams.
+	f := org([]int{6, 2, 9}, 3, 20)
 	v, _ := OpenViews("")
 	at, _ := f.place(v, t0)
-	for _, lead := range []string{"lead00", "lead01", "lead02"} {
-		rows := map[float64][]float64{}
-		for _, a := range f.agents {
-			if a.Parent == lead {
-				rows[at[a.ID].Y] = append(rows[at[a.ID].Y], at[a.ID].X)
+	want := map[string][][2]float64{
+		"lead00": {{-98, 204}, {98, 204}, {-98, 408}, {98, 408}, {-98, 612}, {98, 612}},
+		"lead01": {{-95, 204}, {95, 204}},
+	}
+	for lead, offs := range want {
+		p := lead[4:]
+		for i, o := range offs {
+			id := fmt.Sprintf("m%s%02d", p, i)
+			if d := [2]float64{at[id].X - at[lead].X, at[id].Y - at[lead].Y}; d != o {
+				t.Errorf("%s is at %v from %s, want %v", id, d, lead, o)
 			}
 		}
-		first := math.Inf(1)
-		for y := range rows {
-			first = math.Min(first, y)
-		}
-		for y, xs := range rows {
-			if len(xs) > 3 || len(rows) > 1 && len(xs) < 2 && y == first {
-				t.Errorf("%s: a row of %d", lead, len(xs))
-			}
-			slices.Sort(xs)
-			for i := 1; i < len(xs); i++ {
-				if d := xs[i] - xs[i-1]; d != tile+46 {
-					t.Errorf("%s: tiles %g apart across", lead, d)
-				}
-			}
-			if d := y - at[lead].Y; math.Mod(d, tile+84) != 0 {
-				t.Errorf("%s: a row %g below the lead", lead, d)
-			}
-		}
-		if first-at[lead].Y != tile+84 {
-			t.Errorf("%s: first row %g below", lead, first-at[lead].Y)
-		}
+	}
+	// Nine reports take the wide block: four columns, 46 apart beside the
+	// channel, which a trunk of 5 makes 5 x 9 + 2 x 20 = 85 wide.
+	xs := map[float64]bool{}
+	for i := range 9 {
+		xs[at[fmt.Sprintf("m02%02d", i)].X-at["lead02"].X] = true
+	}
+	in := 85/2.0 + tile/2 // a tile beside the channel, from the lead's left
+	if len(xs) != 4 || !xs[-in] || !xs[-in-166] || !xs[in] || !xs[in+166] {
+		t.Errorf("nine reports at %v from their lead", xs)
 	}
 }
 
