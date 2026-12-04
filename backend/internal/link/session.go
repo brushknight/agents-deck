@@ -827,22 +827,7 @@ func (s *Session) command(f *linkpb.Frame) error {
 		})
 	case *linkpb.Frame_ListMachines:
 		return s.typed(f.Seq, "/v1/machines", func(raw []byte) *linkpb.Frame {
-			var r struct {
-				Machines []struct {
-					Name, Version, Platform string
-					Reachable, OneWay       bool
-					AwaySince               time.Time
-					RttMs, Waiting, Agents  int
-				}
-			}
-			_ = json.Unmarshal(raw, &r)
-			l := &linkpb.MachineList{}
-			for _, x := range r.Machines {
-				l.Machines = append(l.Machines, &linkpb.MachineInfo{Name: x.Name, Reachable: x.Reachable,
-					AwaySinceMs: uint64(max(ms(x.AwaySince), 0)), RttMs: uint32(x.RttMs), Version: x.Version, Waiting: uint32(x.Waiting), OneWay: x.OneWay,
-					Platform: x.Platform, Agents: uint32(x.Agents)})
-			}
-			return &linkpb.Frame{Body: &linkpb.Frame_MachineList{MachineList: l}}
+			return &linkpb.Frame{Body: &linkpb.Frame_MachineList{MachineList: machineList(raw)}}
 		})
 	case *linkpb.Frame_ListAccounts:
 		return s.typed(f.Seq, "/v1/accounts", func(raw []byte) *linkpb.Frame {
@@ -1003,4 +988,25 @@ var ErrClosed = errors.New("link closed")
 func utcOffset() int32 {
 	_, off := time.Now().Zone()
 	return int32(off)
+}
+
+// machineList is GET /v1/machines as a Deck Link MachineList.
+func machineList(raw []byte) *linkpb.MachineList {
+	var r struct {
+		Machines []struct {
+			Name, Version, Platform string
+			Reachable, OneWay       bool
+			Connecting              bool
+			AwaySince               time.Time
+			RttMs, Waiting, Agents  int
+		}
+	}
+	_ = json.Unmarshal(raw, &r)
+	l := &linkpb.MachineList{}
+	for _, x := range r.Machines {
+		l.Machines = append(l.Machines, &linkpb.MachineInfo{Name: x.Name, Reachable: x.Reachable,
+			AwaySinceMs: uint64(max(ms(x.AwaySince), 0)), RttMs: uint32(x.RttMs), Version: x.Version, Waiting: uint32(x.Waiting), OneWay: x.OneWay,
+			Platform: x.Platform, Agents: uint32(x.Agents), Connecting: x.Connecting})
+	}
+	return l
 }

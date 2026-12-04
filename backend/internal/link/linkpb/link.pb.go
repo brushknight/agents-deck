@@ -5213,16 +5213,18 @@ func (x *MachineList) GetMachines() []*MachineInfo {
 }
 
 type MachineInfo struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Reachable     bool                   `protobuf:"varint,2,opt,name=reachable,proto3" json:"reachable,omitempty"`
-	AwaySinceMs   uint64                 `protobuf:"varint,3,opt,name=away_since_ms,json=awaySinceMs,proto3" json:"away_since_ms,omitempty"` // since when it can't be reached; 0 while reachable
-	RttMs         uint32                 `protobuf:"varint,4,opt,name=rtt_ms,json=rttMs,proto3" json:"rtt_ms,omitempty"`                     // the last heartbeat's round trip, while reachable
-	Version       string                 `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
-	Waiting       uint32                 `protobuf:"varint,6,opt,name=waiting,proto3" json:"waiting,omitempty"`             // calls waiting in this deck's outbox for it
-	OneWay        bool                   `protobuf:"varint,7,opt,name=one_way,json=oneWay,proto3" json:"one_way,omitempty"` // it reaches this deck, this deck can't reach it (port 7341?)
-	Platform      string                 `protobuf:"bytes,8,opt,name=platform,proto3" json:"platform,omitempty"`            // "macOS", "Linux" or "Windows"; empty until it was reached once
-	Agents        uint32                 `protobuf:"varint,9,opt,name=agents,proto3" json:"agents,omitempty"`               // how many agents it runs
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Name        string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Reachable   bool                   `protobuf:"varint,2,opt,name=reachable,proto3" json:"reachable,omitempty"`
+	AwaySinceMs uint64                 `protobuf:"varint,3,opt,name=away_since_ms,json=awaySinceMs,proto3" json:"away_since_ms,omitempty"` // since when it can't be reached; 0 while reachable
+	RttMs       uint32                 `protobuf:"varint,4,opt,name=rtt_ms,json=rttMs,proto3" json:"rtt_ms,omitempty"`                     // the last heartbeat's round trip, while reachable
+	Version     string                 `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
+	Waiting     uint32                 `protobuf:"varint,6,opt,name=waiting,proto3" json:"waiting,omitempty"`             // calls waiting in this deck's outbox for it
+	OneWay      bool                   `protobuf:"varint,7,opt,name=one_way,json=oneWay,proto3" json:"one_way,omitempty"` // it reaches this deck, this deck can't reach it (port 7341?)
+	Platform    string                 `protobuf:"bytes,8,opt,name=platform,proto3" json:"platform,omitempty"`            // "macOS", "Linux" or "Windows"; empty until it was reached once
+	Agents      uint32                 `protobuf:"varint,9,opt,name=agents,proto3" json:"agents,omitempty"`               // how many agents it runs
+	// 10 is color (the machine colours).
+	Connecting    bool `protobuf:"varint,11,opt,name=connecting,proto3" json:"connecting,omitempty"` // the first heartbeat hasn't finished yet: shown as reachable, no round trip
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5318,6 +5320,13 @@ func (x *MachineInfo) GetAgents() uint32 {
 		return x.Agents
 	}
 	return 0
+}
+
+func (x *MachineInfo) GetConnecting() bool {
+	if x != nil {
+		return x.Connecting
+	}
+	return false
 }
 
 type QueueList struct {
@@ -6437,7 +6446,7 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\n" +
 	"is_default\x18\x03 \x01(\bR\tisDefault\"J\n" +
 	"\vMachineList\x12;\n" +
-	"\bmachines\x18\x01 \x03(\v2\x1f.agentsdeck.link.v1.MachineInfoR\bmachines\"\xfb\x01\n" +
+	"\bmachines\x18\x01 \x03(\v2\x1f.agentsdeck.link.v1.MachineInfoR\bmachines\"\x9b\x02\n" +
 	"\vMachineInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\treachable\x18\x02 \x01(\bR\treachable\x12\"\n" +
@@ -6447,7 +6456,10 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\awaiting\x18\x06 \x01(\rR\awaiting\x12\x17\n" +
 	"\aone_way\x18\a \x01(\bR\x06oneWay\x12\x1a\n" +
 	"\bplatform\x18\b \x01(\tR\bplatform\x12\x16\n" +
-	"\x06agents\x18\t \x01(\rR\x06agents\"]\n" +
+	"\x06agents\x18\t \x01(\rR\x06agents\x12\x1e\n" +
+	"\n" +
+	"connecting\x18\v \x01(\bR\n" +
+	"connecting\"]\n" +
 	"\tQueueList\x12:\n" +
 	"\aprompts\x18\x01 \x03(\v2 .agentsdeck.link.v1.QueuedPromptR\aprompts\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\rR\x05total\"d\n" +
