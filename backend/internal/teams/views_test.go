@@ -98,7 +98,7 @@ func TestViewsPlace(t *testing.T) {
 			project[a.ID] = a.Project.Name
 		}
 	}
-	// Someone dragged eng002 to where the second cell would be.
+	// Someone dragged eng002.
 	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"eng002": {groupPad + CellW, groupHead}}}, t0)
 	m := BuildMap(Empty(), agents, "Desk")
 	v.Place("Desk", &m, project, t0)
@@ -111,28 +111,28 @@ func TestViewsPlace(t *testing.T) {
 		at[n.ID] = Point{n.X, n.Y}
 	}
 	for id, p := range at {
+		if id == "eng002" { // moved by hand: it may sit on anything
+			continue
+		}
 		for other, q := range at {
-			if id < other && math.Abs(p.X-q.X) < CellW && math.Abs(p.Y-q.Y) < CellH {
+			if other != "eng002" && id < other && math.Abs(p.X-q.X) < CellW && math.Abs(p.Y-q.Y) < CellH {
 				t.Errorf("%s and %s overlap: %v %v", id, other, p, q)
 			}
 		}
-		if project[id] != "" && (p.X < g.X || p.X+CellW > g.X+g.W+1 || p.Y < g.Y || p.Y+CellH > g.Y+g.H+1) {
+		if project[id] != "" && (p.X < g.X || p.X+tile > g.X+g.W+1 || p.Y < g.Y || p.Y+tile > g.Y+g.H+1) {
 			t.Errorf("%s at %v is outside its group %+v", id, p, g)
 		}
 	}
 	if at["eng002"] != (Point{groupPad + CellW, groupHead}) {
 		t.Errorf("the dragged node moved: %v", at["eng002"])
 	}
-	if at["solo01"].Y >= 0 {
-		t.Errorf("an agent with no project sits in the groups: %v", at["solo01"])
-	}
-	// Placed spots are kept: a new agent doesn't move the others.
+	// A new agent arranges again; the dragged node stays.
 	m2 := BuildMap(Empty(), append(agents, model.Agent{ID: "eng005", Project: garden}), "Desk")
 	project["eng005"] = "Garden app"
 	v.Place("Desk", &m2, project, t0.Add(time.Hour))
 	for _, n := range m2.Nodes {
-		if p, ok := at[n.ID]; ok && (Point{n.X, n.Y}) != p {
-			t.Errorf("%s moved from %v to %v", n.ID, p, Point{n.X, n.Y})
+		if n.ID == "eng002" && (Point{n.X, n.Y}) != at["eng002"] {
+			t.Errorf("the dragged node moved to %v", Point{n.X, n.Y})
 		}
 	}
 }

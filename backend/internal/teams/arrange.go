@@ -2,27 +2,20 @@ package teams
 
 import (
 	"math"
-	"sort"
 	"strings"
 	"time"
 )
 
-// Arranging: where nodes go when nobody has moved them. Each project's group
-// holds its agents in levels, a team's lead above its members, at most
-// MaxCols cells wide. The groups wrap into rows to fill a 16:9 screen, and
-// the agents with no project sit centred above them. Spots and frames moved
-// by hand stay where they are.
+// Arranging: where nodes go when nobody has moved them. The team file's
+// hierarchy is a tree: the top agent at the top, each agent's reports in a
+// row below it, every subtree centred under its parent and clear of its
+// neighbours. Agents not in the team file are unassigned: they sit in a
+// compact grid to the right of the tree. Spots and frames moved by hand stay
+// where they are.
 
 // arrangeVersion is the arrangement Place follows. A view arranged by an
 // older one is arranged again, once, keeping what was moved by hand.
-const arrangeVersion = 2
-
-// The screen an arrangement is made for: 16:9, less the margin the map
-// leaves when it fits everything (80 on each side).
-const (
-	screenW = 1920.0 - 160
-	screenH = 1080.0 - 160
-)
+const arrangeVersion = 3
 
 // The first layout (arrangement 1): every group in one row at y 0, 4 cells
 // of 240 by 160 wide, and the agents with no project in rows of 8 above.
@@ -40,6 +33,10 @@ const (
 func (l *Layout) migrate() bool {
 	if l.Arranged >= arrangeVersion {
 		return false
+	}
+	if l.Arranged > 0 { // a later arrangement already marked what was moved by hand
+		l.Arranged = arrangeVersion
+		return true
 	}
 	for id, s := range l.Nodes {
 		if !s.Hand && !l.oldAuto(s) {
@@ -87,235 +84,172 @@ func (l *Layout) dropAuto() {
 	}
 }
 
-// covered says whether a tile at p would overlap a node already placed.
-func (l *Layout) covered(p Point) bool {
-	for _, s := range l.Nodes {
-		if math.Abs(s.X-p.X) < CellW && math.Abs(s.Y-p.Y) < CellH {
-			return true
-		}
-	}
-	return false
-}
-
-// freeCell is a free cell for a new node in project k's frame, below its
-// lead's row, without growing the frame. ok is false when there is none,
-// or the node has no project (the rows above the groups are arranged again).
-func (l *Layout) freeCell(k string) (p Point, ok bool) {
-	f, has := l.Groups[k]
-	if k == "" || !has {
-		return Point{}, false
-	}
-	cols, rows := int((f.W-2*groupPad)/CellW), int((f.H-groupHead-groupPad)/CellH)
-	for r := min(1, rows-1); r < rows; r++ {
-		for c := range cols {
-			if p = (Point{f.X + groupPad + float64(c)*CellW, f.Y + groupHead + float64(r)*CellH}); !l.covered(p) {
-				return p, true
-			}
-		}
-	}
-	return Point{}, false
-}
-
-// block is a group's cells before it has a place: each node's offset from
-// the frame's corner, and the frame's size.
-type block struct {
-	key, name string
-	at        map[string]Point
-	order     []string
-	w, h      float64
-}
-
-// cells lays out ids (in the deck's order) as a group: in levels by how
-// many of their bosses are in the group too, each level in rows of up to
-// cols cells, centred.
-func cells(ids []string, parent map[string]string) block {
-	in := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		in[id] = true
-	}
-	depth := func(id string) int {
-		d := 0
-		for p := parent[id]; in[p] && d < len(ids); p = parent[p] {
-			d++
-		}
-		return d
-	}
-	var levels [][]string
-	for _, id := range ids {
-		d := depth(id)
-		for len(levels) <= d {
-			levels = append(levels, nil)
-		}
-		levels[d] = append(levels[d], id)
-	}
-	widest := 0
-	for _, lv := range levels {
-		widest = max(widest, len(lv))
-	}
-	cols := min(widest, MaxCols, max(1, int(math.Ceil(math.Sqrt(float64(len(ids))*1.3)))))
-	b := block{at: map[string]Point{}, order: ids}
-	row := 0
-	for _, lv := range levels {
-		for i := 0; i < len(lv); i += cols {
-			chunk := lv[i:min(i+cols, len(lv))]
-			off := 0.0 // a level in one row is centred; wrapped rows start at the left, leaving room at the end
-			if len(lv) < cols {
-				off = float64(cols-len(chunk)) * CellW / 2
-			}
-			for j, id := range chunk {
-				b.at[id] = Point{groupPad + off + float64(j)*CellW, groupHead + float64(row)*CellH}
-			}
-			row++
-		}
-	}
-	b.w, b.h = 2*groupPad+float64(cols)*CellW, groupHead+groupPad+float64(row)*CellH
-	return b
-}
-
-// arrange places every node and group of m that l has no spot or frame
-// for. Frames moved by hand keep their place and take their new nodes;
-// the other groups wrap into rows (the row count that lets a 16:9 screen
-// show them largest), and the agents with no project go centred above.
-func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
-	parent := make(map[string]string, len(m.Nodes))
-	for _, n := range m.Nodes {
-		parent[n.ID] = n.Parent
-	}
-	names := map[string]string{}
-	for _, g := range m.Groups {
-		names[strings.ToLower(g.Project)] = g.Project
-	}
-	members := map[string][]string{}
-	var loose []string
-	for _, n := range m.Nodes {
-		if _, ok := l.Nodes[n.ID]; ok {
-			continue
-		}
-		if k := strings.ToLower(project[n.ID]); names[k] != "" {
-			members[k] = append(members[k], n.ID)
-		} else {
-			loose = append(loose, n.ID)
-		}
-	}
-	keys := make([]string, 0, len(names))
-	for k := range names {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	top := 0.0 // below every frame moved by hand
-	var blocks []block
-	for _, k := range keys {
-		b := cells(members[k], parent)
-		b.key, b.name = k, names[k]
-		if f, ok := l.Groups[k]; ok { // moved by hand: its new nodes go inside
-			f.H = math.Max(f.H, l.put(b, Point{f.X, f.Y}, now))
-			l.Groups[k] = f
-			top = math.Max(top, f.Y+f.H+groupGap)
-			continue
-		}
-		blocks = append(blocks, b)
-	}
-	rows := wrap(blocks, len(loose))
-	width := 0.0
-	for _, r := range rows {
-		width = math.Max(width, rowWidth(r))
-	}
-	y := top
-	for _, r := range rows {
-		x, h := (width-rowWidth(r))/2, 0.0
-		for _, b := range r {
-			fh := l.put(b, Point{x, y}, now)
-			l.Groups[b.key] = Frame{Project: b.name, X: x, Y: y, W: b.w, H: fh, At: now}
-			x += b.w + groupGap
-			h = math.Max(h, fh)
-		}
-		y += h + groupGap
-	}
-	// The agents with no project: rows centred above the groups.
-	cols := max(1, min(len(loose), int(math.Max(width, CellW)/CellW)))
-	for i := 0; i < len(loose); i += cols {
-		chunk := loose[i:min(i+cols, len(loose))]
-		x0 := (width - float64(len(chunk))*CellW + (CellW - tile)) / 2
-		for j, id := range chunk {
-			p := Point{math.Max(0, x0) + float64(j)*CellW, top - groupGap - float64(i/cols+1)*CellH}
-			for l.covered(p) {
-				p.Y -= CellH
-			}
-			l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: now}
-		}
-	}
-}
-
 // tile is a node's size on the map.
 const tile = 120.0
 
-// put places b's nodes with the frame's corner at o. A cell a node moved
-// by hand covers is skipped for the next free one, in the frame's columns.
-// It returns the frame's height, grown when a skip needed another row.
-func (l *Layout) put(b block, o Point, now time.Time) float64 {
-	cols := max(1, int((b.w-2*groupPad)/CellW))
-	h := b.h
-	for _, id := range b.order {
-		p := Point{o.X + b.at[id].X, o.Y + b.at[id].Y}
-		for i := 0; l.covered(p); i++ { // the cells after it, row by row
-			r := int((b.at[id].Y-groupHead)/CellH) + (i+1)/cols
-			p = Point{o.X + groupPad + float64((i+1)%cols)*CellW, o.Y + groupHead + float64(r)*CellH}
-		}
-		l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: now}
-		h = math.Max(h, p.Y-o.Y+CellH+groupPad)
-	}
-	return h
+// Spacing of the tree, in map units.
+const (
+	treeGap    = 60.0  // between neighbouring subtrees, on top of a cell's own gap
+	looseGap   = 240.0 // between the tree and the unassigned agents
+	looseCols  = 6     // the unassigned grid's width, in cells
+	wrapAt     = 6     // reports with no reports of their own wrap in rows this wide
+	unassigned = RoleSolo
+)
+
+// subtree is one node's part of the tree: its reports, and the room it all takes.
+type subtree struct {
+	id   string
+	kids []*subtree
+	grid bool // the reports are leaves in rows of wrapAt, not subtrees side by side
+	w, h float64
 }
 
-func rowWidth(r []block) float64 {
-	w := 0.0
-	for i, b := range r {
-		if i > 0 {
-			w += groupGap
+// grow builds id's subtree from kids (parent id -> report ids, in the deck's order).
+func grow(id string, kids map[string][]string, seen map[string]bool) *subtree {
+	seen[id] = true
+	t := &subtree{id: id}
+	leaves := true
+	for _, k := range kids[id] {
+		if seen[k] {
+			continue // a loop in the team file: each node is drawn once
 		}
-		w += b.w
+		c := grow(k, kids, seen)
+		t.kids = append(t.kids, c)
+		leaves = leaves && len(c.kids) == 0
+	}
+	switch {
+	case len(t.kids) == 0:
+		t.w, t.h = CellW, CellH
+	case leaves && len(t.kids) > wrapAt:
+		t.grid = true
+		rows := (len(t.kids) + wrapAt - 1) / wrapAt
+		t.w, t.h = wrapAt*CellW, CellH*float64(1+rows)
+	default:
+		for i, c := range t.kids {
+			if i > 0 {
+				t.w += treeGap
+			}
+			t.w += c.w
+			t.h = math.Max(t.h, c.h)
+		}
+		t.w, t.h = math.Max(t.w, CellW), t.h+CellH
+	}
+	return t
+}
+
+// place puts t with its room's top-left corner at (x, y). It returns the x
+// its top node is drawn at (where it would be, if it was moved by hand).
+func (l *Layout) place(t *subtree, x, y float64, now time.Time) float64 {
+	if t.grid || len(t.kids) == 0 {
+		l.spot(t.id, Point{x + t.w/2 - tile/2, y}, now)
+	}
+	if t.grid {
+		for i, c := range t.kids {
+			row := i / wrapAt
+			n := min(wrapAt, len(t.kids)-row*wrapAt) // a short last row is centred too
+			x0 := x + (t.w-float64(n)*CellW)/2
+			l.spot(c.id, Point{x0 + float64(i%wrapAt)*CellW + (CellW-tile)/2, y + CellH*float64(1+row)}, now)
+		}
+	}
+	if t.grid || len(t.kids) == 0 {
+		return x + t.w/2 - tile/2
+	}
+	cx := x
+	if w := t.kidsWidth(); w < t.w {
+		cx += (t.w - w) / 2
+	}
+	first, last := 0.0, 0.0
+	for i, c := range t.kids {
+		kx := l.place(c, cx, y+CellH, now)
+		if i == 0 {
+			first = kx
+		}
+		last = kx
+		cx += c.w + treeGap
+	}
+	// Over its reports' tiles, as a tidy tree draws it.
+	l.spot(t.id, Point{(first + last) / 2, y}, now)
+	return (first + last) / 2
+}
+
+func (t *subtree) kidsWidth() float64 {
+	w := 0.0
+	for i, c := range t.kids {
+		if i > 0 {
+			w += treeGap
+		}
+		w += c.w
 	}
 	return w
 }
 
-// wrap splits blocks (in order) into rows: of every row count, the one a
-// 16:9 screen shows largest, counting nLoose agents in rows above.
-func wrap(blocks []block, nLoose int) [][]block {
-	if len(blocks) == 0 {
-		return nil
+// spot places id at p, unless it was moved by hand.
+func (l *Layout) spot(id string, p Point, now time.Time) {
+	if s, ok := l.Nodes[id]; ok && s.Hand {
+		return
 	}
-	total := 0.0
-	for _, b := range blocks {
-		total += b.w + groupGap
+	l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: now}
+}
+
+// arrange places every node and group of m that nobody moved by hand: the
+// tree from the team file, then the unassigned agents in rows to its right,
+// then each project's frame around its agents.
+func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
+	in := make(map[string]bool, len(m.Nodes))
+	for _, n := range m.Nodes {
+		in[n.ID] = true
 	}
-	var best [][]block
-	bestScale := -1.0
-	for k := 1; k <= len(blocks); k++ {
-		target := total / float64(k)
-		var rows [][]block
-		var cur []block
-		for _, b := range blocks {
-			if len(cur) > 0 && rowWidth(append(cur, b)) > target {
-				rows, cur = append(rows, cur), nil
+	kids := map[string][]string{}
+	var roots, loose []string
+	for _, n := range m.Nodes {
+		switch {
+		case n.Role == unassigned:
+			loose = append(loose, n.ID)
+		case n.Parent != "" && in[n.Parent] && n.Parent != n.ID:
+			kids[n.Parent] = append(kids[n.Parent], n.ID)
+		default:
+			roots = append(roots, n.ID)
+		}
+	}
+	seen := map[string]bool{}
+	x := 0.0
+	for _, r := range roots {
+		if seen[r] {
+			continue
+		}
+		t := grow(r, kids, seen)
+		l.place(t, x, 0, now)
+		x += t.w + treeGap
+	}
+	for _, n := range m.Nodes { // in a loop with no way in from a root: placed as roots too
+		if !seen[n.ID] && n.Role != unassigned {
+			t := grow(n.ID, kids, seen)
+			l.place(t, x, 0, now)
+			x += t.w + treeGap
+		}
+	}
+	x0 := 0.0
+	if x > 0 {
+		x0 = x - treeGap + looseGap
+	}
+	for i, id := range loose {
+		l.spot(id, Point{x0 + float64(i%looseCols)*CellW, float64(i/looseCols) * CellH}, now)
+	}
+	// Each project's frame: around its agents, unless moved by hand.
+	for _, g := range m.Groups {
+		k := strings.ToLower(g.Project)
+		if f, ok := l.Groups[k]; ok && f.Hand {
+			continue
+		}
+		x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+		for id, p := range project {
+			if s, ok := l.Nodes[id]; ok && strings.ToLower(p) == k {
+				x0, y0, x1, y1 = math.Min(x0, s.X), math.Min(y0, s.Y), math.Max(x1, s.X+tile), math.Max(y1, s.Y+tile)
 			}
-			cur = append(cur, b)
 		}
-		rows = append(rows, cur)
-		w, h := 0.0, 0.0
-		for _, r := range rows {
-			rh := 0.0
-			for _, b := range r {
-				rh = math.Max(rh, b.h)
-			}
-			w, h = math.Max(w, rowWidth(r)), h+rh+groupGap
+		if math.IsInf(x0, 1) {
+			continue
 		}
-		if nLoose > 0 {
-			per := max(1, int(w/CellW))
-			h += float64((nLoose+per-1)/per) * CellH
-		}
-		if s := math.Min(screenW/w, screenH/h); s > bestScale {
-			best, bestScale = rows, s
-		}
+		l.Groups[k] = Frame{Project: g.Project, X: x0 - groupPad, Y: y0 - groupHead, W: x1 - x0 + 2*groupPad, H: y1 - y0 + groupHead + groupPad, At: now}
 	}
-	return best
 }

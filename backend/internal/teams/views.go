@@ -23,7 +23,6 @@ import (
 const (
 	CellW     = 150.0 // a node's cell: a tile and the gap around it
 	CellH     = 175.0 // taller: the project tag above the tile, and room for lines between rows
-	MaxCols   = 6     // a group is at most this many cells wide
 	groupPad  = 24.0  // a frame's inner margin
 	groupHead = 40.0  // room for the project's name at the top of a frame
 	groupGap  = 64.0  // between frames
@@ -276,9 +275,7 @@ func (v *Views) Subscribe() (<-chan struct{}, func()) {
 }
 
 // Place gives every node of m a spot and every group a frame, from view
-// name's layout. A node it hasn't seen yet takes a free cell in its
-// project's frame, or among the agents with no project, and keeps it. When
-// there is no free cell, or a project is new, everything nobody moved by
+// name's layout. When a node or project is new, everything nobody moved by
 // hand is arranged again (see arrange); spots and frames moved by hand never
 // move. project maps an agent id to its project's name ("" = none).
 func (v *Views) Place(name string, m *Map, project map[string]string, now time.Time) {
@@ -312,33 +309,25 @@ func (v *Views) Place(name string, m *Map, project map[string]string, now time.T
 	}
 }
 
-// placeAll adds what l is missing for m. It reports whether it changed l.
+// placeAll adds what l is missing for m. When a node or project is new,
+// everything nobody moved by hand is arranged again, so the tree stays a
+// tree. It reports whether it changed l.
 func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool {
-	missing := l.migrate() // a view from before arranging: arrange it once
-	changed := missing
+	missing := l.migrate() // a view from before the tree: arrange it once
 	for _, g := range m.Groups {
 		if _, ok := l.Groups[strings.ToLower(g.Project)]; !ok {
-			missing = true // a new project: arrange it among the others
+			missing = true
+		}
+	}
+	for _, n := range m.Nodes {
+		if _, ok := l.Nodes[n.ID]; !ok {
+			missing = true
 		}
 	}
 	if !missing {
-		for _, n := range m.Nodes {
-			if _, ok := l.Nodes[n.ID]; ok {
-				continue
-			}
-			p, ok := l.freeCell(strings.ToLower(project[n.ID]))
-			if !ok {
-				missing = true
-				break
-			}
-			l.Nodes[n.ID] = Spot{X: p.X, Y: p.Y, At: now}
-			changed = true
-		}
+		return false
 	}
-	if missing {
-		l.dropAuto()
-		arrange(l, m, project, now)
-		changed = true
-	}
-	return changed
+	l.dropAuto()
+	arrange(l, m, project, now)
+	return true
 }
