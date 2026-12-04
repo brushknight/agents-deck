@@ -157,3 +157,53 @@ func TestCheckGroup(t *testing.T) {
 		t.Fatalf("check a direct chat: %d %s", code, out)
 	}
 }
+
+// drop with a chat drops only that chat's held messages; forget takes a
+// group the bot was removed from off the list (and what it held), and
+// refuses a chat that is still the bot's.
+func TestDropChatAndForget(t *testing.T) {
+	f := newFake(t)
+	h := newService(t, f)
+	if code, out := h.do(t, "POST", `{"op":"setup","token":"`+testToken+`"}`); code != 200 {
+		t.Fatalf("setup: %d %s", code, out)
+	}
+	if code, out := h.do(t, "POST", `{"op":"user","userId":42}`); code != 200 {
+		t.Fatalf("user: %d %s", code, out)
+	}
+	b := h.runOf("default").bridge
+	ctx := context.Background()
+	f.mu.Lock()
+	f.member[fmt.Sprint(groupID)] = "administrator"
+	f.mu.Unlock()
+	must(t, b.handle(ctx, groupMsg(1, paired, "/link")))
+	must(t, b.Approve(ctx, groupID))
+	// Nothing linked: the group's two messages and the direct chat's one are held.
+	must(t, b.handle(ctx, groupMsg(2, paired, "made-up one")))
+	must(t, b.handle(ctx, groupMsg(3, paired, "made-up two")))
+	must(t, b.handle(ctx, msg(4, paired, "made-up direct")))
+	b.CloseNow()
+	if st := b.Status(); st.HeldMessages != 3 {
+		t.Fatalf("held %d", st.HeldMessages)
+	}
+	code, out := h.do(t, "POST", fmt.Sprintf(`{"op":"drop","chat":"%d"}`, groupID))
+	var st BridgeStatus
+	json.Unmarshal([]byte(out), &st)
+	if code != 200 || st.Dropped != 2 || st.Chat == nil || st.Chat.HeldMessages != 0 || st.HeldMessages != 1 {
+		t.Fatalf("drop the group: %d %s", code, out)
+	}
+	if code, out := h.do(t, "POST", fmt.Sprintf(`{"op":"forget","chat":"%d"}`, groupID)); code != 409 {
+		t.Fatalf("forget a chat still the bot's: %d %s", code, out)
+	}
+	must(t, b.handle(ctx, groupMsg(5, paired, "made-up three")))
+	b.CloseNow()
+	must(t, b.member(ctx, &ChatMemberUpdated{Chat: Chat{ID: groupID, Type: "group"}, From: User{ID: 99}, New: ChatMember{Status: "kicked"}}))
+	code, out = h.do(t, "POST", fmt.Sprintf(`{"op":"forget","chat":"%d"}`, groupID))
+	st = BridgeStatus{}
+	json.Unmarshal([]byte(out), &st)
+	if code != 200 || st.Dropped != 1 || st.Chat == nil || st.Chat.ChatID != groupID || b.Config().chat(groupID) != nil {
+		t.Fatalf("forget: %d %s", code, out)
+	}
+	if d := b.Status().HeldMessages; d != 1 {
+		t.Fatalf("the direct chat's held message went too: %d", d)
+	}
+}

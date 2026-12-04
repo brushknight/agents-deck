@@ -161,7 +161,7 @@ _agentctl() {
       if (( CURRENT == 3 )); then
         local -a sub; sub=('status:the bot and its chats' 'chats:each chat and its agent' 'setup:store a bot token and pair'
           'link:the agent a chat sends to (--chat)' 'unlink:hold a chat'"'"'s messages until a link'
-          'answers:what a chat gets back (telegram or mirror)' 'approve:let a waiting chat in' 'deny:remove a waiting chat' 'ack:close an alert' 'drop:drop held messages'
+          'answers:what a chat gets back (telegram or mirror)' 'approve:let a waiting chat in' 'deny:remove a waiting chat' 'ack:close an alert' 'drop:drop held messages (--chat: one chat'"'"'s)' 'forget:take a group the bot left off the list'
           'pair:pair your Telegram account again'
           'user:pair by Telegram user id' 'off:forget a bridge'"'"'s bot token')
         _describe -t telegram 'telegram command' sub

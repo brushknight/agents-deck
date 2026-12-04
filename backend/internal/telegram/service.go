@@ -483,7 +483,7 @@ func (s *Service) refreshTitles(id string, out *BridgeStatus) {
 
 // Request is POST /local/telegram.
 type Request struct {
-	Op     string `json:"op"`               // setup, pair, link, unlink, answers, check, approve, deny, ack, drop, user, retry, off, remove
+	Op     string `json:"op"`               // setup, pair, link, unlink, answers, check, approve, deny, ack, drop, forget, user, retry, off, remove
 	Bridge string `json:"bridge,omitempty"` // "" = the only bridge ("default" for the first setup)
 	Token  string `json:"token,omitempty"`  // setup
 	Agent  string `json:"agent,omitempty"`  // link
@@ -546,7 +546,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var req Request
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, `body must be {"op": "setup"|"pair"|"link"|"unlink"|"answers"|"check"|"approve"|"deny"|"ack"|"drop"|"user"|"retry"|"off"|"remove", "bridge": …}`)
+		writeErr(w, http.StatusBadRequest, `body must be {"op": "setup"|"pair"|"link"|"unlink"|"answers"|"check"|"approve"|"deny"|"ack"|"drop"|"forget"|"user"|"retry"|"off"|"remove", "bridge": …}`)
 		return
 	}
 	id, err := s.pick(req.Bridge, req.Op)
@@ -576,6 +576,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if extra.denied != nil {
 		out.Chat = extra.denied
 	}
+	if extra.forgot != nil {
+		out.Chat = extra.forgot
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -587,6 +590,7 @@ type extra struct {
 	chat      int64 // the chat a link, unlink or answers acted on
 	unlinked  string
 	denied    *ChatStatus // deny: the chat as it was
+	forgot    *ChatStatus // forget: the chat as it was
 }
 
 // update changes a bridge's config, through its running bridge if any.
@@ -697,11 +701,16 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 		}
 		s.logf("telegram %s: linked to %s", id, req.Agent)
 	case "drop":
+		if req.Chat != "" {
+			return s.chatOp(ctx, id, req, &x)
+		}
 		n, err := s.dropHeld(id)
 		if err != nil {
 			return http.StatusInternalServerError, err.Error(), x
 		}
 		x.dropped = n
+	case "forget":
+		return s.chatOp(ctx, id, req, &x)
 	case "user":
 		if req.UserID <= 0 {
 			return http.StatusBadRequest, "a Telegram user id is a positive number", x
@@ -743,7 +752,7 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 		}
 		s.logf("telegram %s: bot token removed, bridge off (its inbox and settings stay)", id)
 	default:
-		return http.StatusBadRequest, `"op" is setup, pair, link, unlink, answers, check, approve, deny, ack, drop, user, retry, off or remove`, x
+		return http.StatusBadRequest, `"op" is setup, pair, link, unlink, answers, check, approve, deny, ack, drop, forget, user, retry, off or remove`, x
 	}
 	switch req.Op {
 	case "setup", "pair", "user", "remove", "off", "drop":
@@ -769,6 +778,28 @@ func (s *Service) unlinkDM(id string, x extra) (int, string, extra) {
 	}
 	s.logf("telegram %s: unlinked", id)
 	return http.StatusOK, "", x
+}
+
+// bridgeFor is a bridge's running bridge, or one loaded from disk to change
+// what's there (its timers stopped).
+func (s *Service) bridgeFor(id string) (*Bridge, error) {
+	if r := s.runOf(id); r != nil {
+		return r.bridge, nil
+	}
+	c, _ := s.config(id)
+	b := NewBridge(c)
+	b.Inbox, b.Logf, b.Save = s.inbox(id), s.Logf, s.saveConfig
+	if err := b.Load(); err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	for _, q := range b.chats {
+		if q.timer != nil {
+			q.timer.Stop()
+		}
+	}
+	b.mu.Unlock()
+	return b, nil
 }
 
 // dropHeld drops a bridge's held batches, running or not; it returns how

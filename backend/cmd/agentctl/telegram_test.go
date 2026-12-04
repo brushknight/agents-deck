@@ -115,6 +115,9 @@ design-crit    group    –              –                not an admin yet    
 		{telegram.Request{Op: "approve"}, chat(crew, 0, ""), "release-crew approved. Messages there go to no agent yet (agentctl telegram link <agent id> --chat -1001)."},
 		{telegram.Request{Op: "deny"}, chat(sam, 0, ""), "Sam Example denied and removed. It needs a new code to ask again (agentctl telegram pair)."},
 		{telegram.Request{Op: "deny"}, chat(crew, 0, ""), "release-crew denied and removed."},
+		{telegram.Request{Op: "drop"}, telegram.BridgeStatus{Chat: &crew, Dropped: 2}, "Dropped 2 held messages from release-crew: deleted from this computer; they stay in Telegram."},
+		{telegram.Request{Op: "forget"}, telegram.BridgeStatus{Chat: &crew}, "release-crew is off the list. What it delivered stays in the inbox."},
+		{telegram.Request{Op: "forget"}, telegram.BridgeStatus{Chat: &crew, Dropped: 1}, "release-crew is off the list, and its 1 held message dropped. What it delivered stays in the inbox."},
 	} {
 		if got := chatDone(c.req, c.st); got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", c.req.Op, got, c.want)
