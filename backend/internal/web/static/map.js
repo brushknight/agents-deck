@@ -728,6 +728,126 @@ function strokeAlong(c, path, rev, from, to) {
   c.stroke();
 }
 
+// ---- the legend: what the tiles, lines and marks mean (agent map board MAP-07) -----------------
+
+/**
+ * One agent state in the legend: a made-up agent in that state, drawn as the map draws it.
+ * @typedef {Object} LegendTile
+ * @property {string} label  the state, as the board words it
+ * @property {DeckAgent} agent
+ */
+/**
+ * One sample line in the legend.
+ * @typedef {Object} LegendLink
+ * @property {string} label
+ * @property {string|number} kind  "pipe", "sent", "back", "unknown", or a train of 1, 2 or 3 comets
+ */
+/**
+ * One problem mark in the legend.
+ * @typedef {Object} LegendMark
+ * @property {string} label
+ * @property {string} html  the mark (the board's fglyph)
+ */
+
+const LEGEND_K = 3; // the board draws its sample lines 3x and shows them at a third (build.py legend)
+const LEGEND_TILE = 64; // a sample tile's width (build.py legend, mt)
+// The board's help button glyph (gen.py SVGI help), 20 px on the button.
+const LEGEND_ICON = (s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.6v.4"/></svg>`;
+
+/** legendAgent: the board's sample agent (a made-up name, a propeller hat) in one state.
+ * @param {string} id @param {Object<string, any>} state @returns {DeckAgent} */
+const legendAgent = (id, state) => ({ id: `legend:${id}`, title: 'Harbor Engineer', tool: 'claude', hat: { shape: 'propeller', color: 'ink' },
+  statusSince: new Date(Date.now() - 10 * 60000).toISOString(), ...state });
+
+/** @returns {LegendTile[]} the board's six states, in its order */
+const legendTiles = () => [
+  { label: 'working', agent: legendAgent('working', { status: 'running', activity: { tool: 'Bash' } }) },
+  { label: 'waiting', agent: legendAgent('waiting', { status: 'waiting', waiting: { kind: 'permission' } }) },
+  { label: 'idle', agent: legendAgent('idle', { status: 'idle' }) },
+  { label: 'hungry', agent: legendAgent('hungry', { status: 'idle', unseen: true }) },
+  { label: 'error', agent: legendAgent('error', { status: 'error' }) },
+  { label: 'exited', agent: legendAgent('exited', { status: 'exited' }) },
+];
+
+/** @type {LegendLink[]} */
+const LEGEND_LINKS = [
+  { label: 'reports to', kind: 'pipe' }, { label: 'sent', kind: 'sent' }, { label: 'back', kind: 'back' },
+  { label: 'unknown sender', kind: 'unknown' }, { label: '1 an hour', kind: 1 }, { label: '2–5 an hour', kind: 2 }, { label: '6+ an hour', kind: 3 },
+];
+
+/** @type {LegendMark[]} */
+const LEGEND_MARKS = [
+  { label: 'stuck', html: `<span class="mlg-fg">${CLOCK}</span>` },
+  { label: 'error', html: '<span class="mlg-fg ring"></span>' },
+  { label: 'orphan', html: '<span class="mlg-fg q">?</span>' },
+];
+
+/** legendLink: one sample line, 64 x 20, as the board draws it: the pipe, and comets held still
+ * in the map's colours (MOTION). @param {string|number} kind @returns {string} SVG markup */
+function legendLink(kind) {
+  const K = LEGEND_K, M = MOTION.comet, w = 64 * K, h = 20 * K, y = h / 2;
+  const x0 = kind === 'unknown' ? 18 * K : 2 * K, len = w - 2 * K - x0;
+  const d = `M${x0} ${y}H${w - 2 * K}`;
+  const gap = Math.ceil(len) + M.tail + 40;
+  // A comet with its head's front at distance at along the line (gen.py comets, frozen).
+  const comet = (at) => `<path d="${d}" fill="none" stroke-linecap="round" stroke="${M.out.tail}" stroke-width="${M.width * K}" opacity="${M.out.tailAlpha}" stroke-dasharray="${M.tail} ${gap}" stroke-dashoffset="${-(at - M.tail)}"/>`
+    + `<path class="mlg-out" d="${d}" fill="none" stroke-linecap="round" stroke="${M.out.head}" stroke-width="${M.headWidth * K}" opacity="${M.out.headAlpha}" stroke-dasharray="${M.head} ${gap}" stroke-dashoffset="${-(at - M.head)}"/>`;
+  let marks = '';
+  if (kind === 'sent' || kind === 'unknown') marks = comet(len * 0.85);
+  else if (kind === 'back') { // a result runs back toward the line's start: held near the left end, head first
+    const from = (len * 0.15).toFixed(1);
+    marks = `<path d="${d}" fill="none" stroke-linecap="round" stroke="${M.back.tail}" stroke-width="${M.width * K}" opacity="${M.back.tailAlpha}" stroke-dasharray="0 ${from} ${M.tail} 999"/>`
+      + `<path class="mlg-back" d="${d}" fill="none" stroke-linecap="round" stroke="${M.back.head}" stroke-width="${M.headWidth * K}" opacity="${M.back.headAlpha}" stroke-dasharray="0 ${from} ${M.head} 999"/>`;
+  } else if (typeof kind === 'number') for (let q = 0; q < kind; q++) marks += comet((len * (q + 0.9)) / kind);
+  const qn = kind !== 'unknown' ? '' : `<circle cx="${8 * K}" cy="${y}" r="${7 * K}" fill="#141412" stroke="#7A776F" stroke-width="${1.5 * K}" stroke-dasharray="${3 * K} ${2 * K}"/>`
+    + `<text x="${8 * K}" y="${y + 3.5 * K}" font-family="Roboto Mono" font-weight="700" font-size="${9 * K}" fill="${QMARK}" text-anchor="middle">?</text>`;
+  return `<svg width="64" height="20" viewBox="0 0 ${w} ${h}" overflow="visible" aria-hidden="true"><path d="${d}" fill="none" stroke="${PIPE}" stroke-width="${LINE_PX * K}"/>${marks}${qn}</svg>`;
+}
+
+// MapLegend: the board's legend popover, opened from the help button at the bottom right. On the
+// wall (which hides that button) it opens from a button at the end of the top right tools, and
+// starts closed each time the wall comes on.
+class MapLegend {
+  /** @param {HTMLElement} cv the map's canvas element @param {MapDeps['tile']} tile */
+  constructor(cv, tile) {
+    this.tile = tile;
+    this.pop = el('div', { class: 'maplegend', role: 'note', 'aria-label': 'Legend', hidden: true });
+    // The comet heads' glow, from MOTION: the board blurs the sent head by its own px, the
+    // result's by 3x (it is drawn in the sample's 3x units).
+    const glow = (k, f) => k.glow.map((g) => `drop-shadow(0 0 ${g.blur * f}px ${g.color})`).join(' ') || 'none';
+    this.pop.style.setProperty('--mlg-out-glow', glow(MOTION.comet.out, 1));
+    this.pop.style.setProperty('--mlg-back-glow', glow(MOTION.comet.back, LEGEND_K));
+    this.pop.style.setProperty('--mlg-scale', String(LEGEND_TILE / T));
+    const label = 'Legend: what the tiles, lines and marks mean';
+    this.btn = el('button', { type: 'button', class: 'mapbar maphbtn', 'aria-label': label, title: label, 'aria-expanded': 'false', html: LEGEND_ICON(20), onclick: () => this.toggle() });
+    this.wallBtn = el('button', { type: 'button', class: 'maptb maplgd', 'aria-label': label, title: label, 'aria-expanded': 'false', html: LEGEND_ICON(18), onclick: () => this.toggle() });
+    cv.append(this.btn, this.pop);
+    cv.querySelector('.maptools')?.append(this.wallBtn);
+    let wall = cv.classList.contains('wall');
+    new MutationObserver(() => { if (cv.classList.contains('wall') !== wall) { wall = !wall; this.toggle(false); } }).observe(cv, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  /** @param {boolean} [open] */
+  toggle(open = this.pop.hidden) {
+    if (open) this.fill();
+    this.pop.hidden = !open;
+    for (const b of [this.btn, this.wallBtn]) { b.classList.toggle('on', open); b.setAttribute('aria-expanded', String(open)); }
+  }
+
+  // fill draws the legend; the tiles again on each opening, through the map's own tile drawing.
+  fill() {
+    const tiles = legendTiles().map(({ label, agent }) => {
+      const look = lookOf(agent);
+      return el('div', { class: 'mlg-it' }, el('div', { class: 'mlg-tile', inert: true }, el('div', { class: `mnode ${look}` }, this.tile(agent, look))), label);
+    });
+    const row = (swatch, label) => [el('span', { class: 'mlg-sw', html: swatch }), el('span', { text: label })];
+    this.pop.replaceChildren(
+      el('span', { class: 'mlg-k', text: 'Agents' }), el('div', { class: 'mlg-gr' }, ...tiles), el('hr'),
+      el('span', { class: 'mlg-k', text: 'Links' }), el('div', { class: 'mlg-ln' }, ...LEGEND_LINKS.flatMap((l) => row(legendLink(l.kind), l.label))), el('hr'),
+      el('span', { class: 'mlg-k', text: 'Problems' }), el('div', { class: 'mlg-ln' }, ...LEGEND_MARKS.flatMap((m) => row(m.html, m.label))));
+  }
+}
+
 // ---- the map ----------------------------------------------------------------------------------
 
 export class AgentMap {
@@ -752,12 +872,6 @@ export class AgentMap {
     this.world = el('div', { class: 'mapworld' });
     this.marq = el('div', { class: 'mapmarq', hidden: true });
     this.selbox = el('div', { class: 'mapselbox', hidden: true }, el('i'), el('i'), el('i'), el('i'));
-    this.help = el('div', { class: 'maphelp', hidden: true, role: 'note' },
-      ...[['Click', 'select'], ['Shift click', 'add or remove'], ['Drag on the map', 'select with a box'], ['Drag a tile', 'move the selection'],
-        ['Space drag, H', 'pan'], ['Scroll', 'pan'], ['Ctrl scroll, + -', 'zoom'], ['Shift 1', 'fit every agent'], ['Double click, Enter', 'open the agent'], ['Esc', 'clear the selection'], ['W', 'the wall: full screen']]
-        .map(([k, v]) => el('div', {}, el('kbd', { text: k }), el('span', { text: v }))));
-    const helpBtn = el('button', { type: 'button', class: 'mapbar maphbtn', 'aria-label': 'Keys and mouse', title: 'Keys and mouse', 'aria-expanded': 'false', html: ICON.help,
-      onclick: () => { this.help.hidden = !this.help.hidden; helpBtn.setAttribute('aria-expanded', String(!this.help.hidden)); } });
     this.hint = el('div', { class: 'maphint', hidden: true }, el('b', { text: 'No projects yet' }),
       el('span', { text: 'Agents group by project. Add your project folders, and each agent gets its project\'s tag.' }),
       el('a', { class: 'btn', href: '#agents/projects', text: 'Set up projects' }));
@@ -802,7 +916,8 @@ export class AgentMap {
     const zoom = el('div', { class: 'mapbar mapzoom', role: 'toolbar', 'aria-label': 'Zoom' },
       btn('Zoom out', ICON.minus, () => this.zoomStep(-1)), this.pct, btn('Zoom in', ICON.plus, () => this.zoomStep(1)),
       el('span', { class: 'mapsep' }), btn('Fit every agent', ICON.fit, () => this.fit()));
-    this.cv.append(this.canvas, this.world, this.marq, this.selbox, tools, zoom, helpBtn, this.help, this.hint);
+    this.cv.append(this.canvas, this.world, this.marq, this.selbox, tools, zoom, this.hint);
+    this.legend = new MapLegend(this.cv, deps.tile);
     root.replaceChildren(this.cv);
     halfVars(this.cv);
     this.setTool('arrow');
@@ -1230,7 +1345,7 @@ export class AgentMap {
     }, { passive: false });
     cv.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.button !== 1) return;
-      if (e.target.closest('.mapbar, .maphint, .maphelp')) return;
+      if (e.target.closest('.mapbar, .maphint, .maplegend')) return;
       const p = local(e);
       const node = e.target.closest('.mnode');
       e.preventDefault();

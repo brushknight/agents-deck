@@ -1352,10 +1352,7 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .mapselbox i:nth-child(3) { left: -5px; bottom: -5px; } .mapselbox i:nth-child(4) { right: -5px; bottom: -5px; }
 .maphbtn { right: 20px; bottom: 20px; width: 46px; height: 46px; justify-content: center; color: var(--soft); cursor: pointer; padding: 0; border-radius: 0; }
 .maphbtn:hover { color: var(--ink); }
-.maphelp { position: absolute; z-index: 5; right: 20px; bottom: 76px; display: grid; gap: 6px; padding: 14px 16px; background: var(--ground); border: 1px solid var(--rule); font: 12px/16px var(--f-mono); color: var(--text); }
-.maphelp[hidden] { display: none; }
-.maphelp div { display: flex; justify-content: space-between; gap: 18px; }
-.maphelp kbd { font: inherit; color: var(--ink); }
+.maphbtn.on { background: var(--orange); color: var(--term); border-color: var(--orange); }
 .mnode.err::after { content: ""; position: absolute; inset: -8px; border: 3px solid var(--bad); border-radius: 5px; pointer-events: none;
   animation: maperr var(--map-err-ms) var(--map-err-ease) var(--map-err-loops); }
 @keyframes maperr { 0% { box-shadow: 0 0 0 0 rgba(242, 118, 107, 0.55); } 100% { box-shadow: 0 0 0 22px rgba(242, 118, 107, 0); } }
@@ -1413,7 +1410,7 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .maptb.f-stuck.on, .maptb.f-error.on, .maptb.f-orphan.on { color: var(--term); }
 /* The wall: the map alone, full screen. Only the tools stay, for the filters and the way back. */
 .mapcv.wall { position: fixed; inset: 0; z-index: 50; }
-.mapcv.wall .mapzoom, .mapcv.wall .maphbtn, .mapcv.wall .maphelp, .mapcv.wall .maphint,
+.mapcv.wall .mapzoom, .mapcv.wall .maphbtn, .mapcv.wall .maphint,
 .mapcv.wall .maptools .maptb:nth-child(-n+2), .mapcv.wall .maptools .mapsep:first-of-type { display: none; }
 .mapcv.wall, .mapcv.wall .tile { cursor: grab; }
 /* Low power on the wall: the error ring holds still, and so do the drawings (frames cost power
@@ -1432,3 +1429,29 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .mapcv.wall.light .maptb.on { color: var(--term); }
 .mapcv.wall.light .mnode .orph b { background: #F2EFE8; }
 .mapcv.wall .maptools .maparr { display: none; }
+/* ---- map legend: what the tiles, lines and marks mean (map.js MapLegend), from the agent map
+   board MAP-07 (agents-deck-design/agent-map gen.py, "legend popover"). It opens above the help
+   button; on the wall, below the top right tools, from the button at their end. */
+.maplegend { position: absolute; z-index: 6; right: 20px; bottom: 78px; width: 372px; display: flex; flex-direction: column; gap: 16px; padding: 18px 18px 16px;
+  background: var(--ground); border: 1px solid var(--rule); box-shadow: 10px 10px 0 var(--term); cursor: default; }
+.maplegend[hidden] { display: none; }
+.maplegend::after { content: ""; position: absolute; right: 16px; bottom: -8px; width: 14px; height: 14px; background: var(--ground);
+  border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); transform: rotate(45deg); }
+.maplegend .mlg-k { font: 500 11px/14px var(--f-mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.maplegend .mlg-gr { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8px; }
+.maplegend .mlg-it { display: flex; flex-direction: column; align-items: center; gap: 6px; font: 500 11px/14px var(--f-mono); color: var(--text); text-align: center; }
+.maplegend .mlg-tile { position: relative; width: 64px; height: 64px; pointer-events: none; }
+.maplegend .mlg-tile > .mnode { transform: scale(var(--mlg-scale)); transform-origin: 0 0; }
+.maplegend .mlg-ln { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 6px 12px; font: 500 12px/16px var(--f-mono); color: var(--text); }
+.maplegend .mlg-sw { display: flex; justify-content: center; }
+.maplegend .mlg-sw svg { display: block; }
+.maplegend .mlg-out { filter: var(--mlg-out-glow); }
+.maplegend .mlg-back { filter: var(--mlg-back-glow); }
+.maplegend hr { border: 0; border-top: 1px solid var(--rule); margin: 0; }
+.maplegend .mlg-fg { width: 20px; height: 20px; display: block; padding: 2px; border: 2px solid var(--term); background: #E8B94A; }
+.maplegend .mlg-fg.ring { background: transparent; border: 3px solid var(--bad); border-radius: 3px; padding: 0; }
+.maplegend .mlg-fg.q { background: transparent; border: 2.5px solid var(--orange); border-radius: 50%; padding: 0; color: var(--orange); font: 700 12px/15px var(--f-mono); text-align: center; }
+.maptools .maplgd { display: none; }
+.mapcv.wall .maptools .maplgd { display: flex; }
+.mapcv.wall .maplegend { top: 78px; bottom: auto; }
+.mapcv.wall .maplegend::after { top: -8px; bottom: auto; transform: rotate(225deg); }
