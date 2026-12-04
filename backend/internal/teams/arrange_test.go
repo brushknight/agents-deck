@@ -507,3 +507,32 @@ func TestArrangeNewTeam(t *testing.T) {
 		}
 	}
 }
+
+// TestArrangeLeadOutsideItsProject: a team's lead runs outside the project's
+// folders, so it has no project. It still heads its team: above its reports,
+// right over them, not in the row of the top agent's own reports.
+func TestArrangeLeadOutsideItsProject(t *testing.T) {
+	v, _ := OpenViews("")
+	f := org([]int{3, 4}, 2, 3)
+	delete(f.project, "lead01") // Team B's lead has no project
+	f.named = map[string]bool{"lead01": true}
+	at, _ := f.place(v, t0)
+	lead := at["lead01"]
+	x0, x1 := math.Inf(1), math.Inf(-1)
+	for id, n := range at {
+		if n.Parent == "lead01" {
+			if n.Y <= lead.Y {
+				t.Errorf("%s (y %v) is not below its lead (y %v)", id, n.Y, lead.Y)
+			}
+			x0, x1 = math.Min(x0, n.X), math.Max(x1, n.X)
+		}
+	}
+	if mid := lead.X + tile/2; mid < x0 || mid > x1+tile {
+		t.Errorf("lead01's middle %v is not over its reports (x %v to %v)", mid, x0, x1+tile)
+	}
+	for id, n := range at {
+		if strings.HasPrefix(id, "m01") && n.Y > lead.Y+3*CellH {
+			t.Errorf("%s sits far from its lead: y %v, lead y %v", id, n.Y, lead.Y)
+		}
+	}
+}

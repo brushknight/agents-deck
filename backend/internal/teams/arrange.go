@@ -1,6 +1,7 @@
 package teams
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -345,6 +346,32 @@ func (f *forest) block(s shape, wide float64) block {
 	return b
 }
 
+// leadsJoin gives a lead with no project its reports' project, when they
+// all share one (a team's manager often runs outside the project's folders),
+// so it heads its team's bunch rather than sitting with the agents of no
+// project. Only the layout sees it: the agent's own project doesn't change.
+func leadsJoin(project map[string]string, kids map[string][]string, parent map[string]string) map[string]string {
+	out := maps.Clone(project)
+	for lead, ks := range kids {
+		if project[lead] != "" || parent[lead] == "" { // the top agent stays above every bunch
+			continue
+		}
+		k, one := "", true
+		for _, c := range ks {
+			if p := project[c]; p == "" || k != "" && !strings.EqualFold(p, k) {
+				one = false
+				break
+			} else {
+				k = p
+			}
+		}
+		if one && k != "" {
+			out[lead] = k
+		}
+	}
+	return out
+}
+
 // arrange places every node and group of m that nobody moved by hand.
 func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 	kids := map[string][]string{}
@@ -361,6 +388,7 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 			parent[n.ID] = n.Parent
 		}
 	}
+	project = leadsJoin(project, kids, parent)
 	// The top agent: a lead with no parent, the one with the most reports.
 	root := ""
 	for _, n := range m.Nodes {
