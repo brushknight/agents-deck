@@ -1414,3 +1414,14 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
    on a screen that runs all day). */
 .mapcv.wall .mnode.err::after { animation: none; }
 .mapcv.wall .mnode .tile * { animation-play-state: paused; }
+/* On the wall the tools sit top right: the filters, the light switch and the way back. */
+.mapcv.wall .maptools { left: auto; right: 20px; }
+.maptools .maplight { display: none; }
+.mapcv.wall .maptools .maplight { display: flex; }
+/* The light wall: a pale ground, the tiles as they are. */
+.mapcv.wall.light { background-color: #F2EFE8; background-image: radial-gradient(#CFCAC0 1.2px, transparent 1.3px); }
+.mapcv.wall.light .mapbar { background: #FFFFFF; border-color: #D8D3C9; }
+.mapcv.wall.light .maptb { color: #55524B; }
+.mapcv.wall.light .maptb.f-stuck { color: #B08429; }
+.mapcv.wall.light .maptb.on { color: var(--term); }
+.mapcv.wall.light .mnode .orph b { background: #F2EFE8; }

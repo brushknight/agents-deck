@@ -67,6 +67,8 @@ const GAP = 9; // between bundled pipes (the website's agent lines)
 const R0 = 15; // a pipe's corner
 const PIPE = 'rgba(255, 255, 255, 0.12)'; // the website's pipe: the site's neutral grey
 const QMARK = '#9A968C'; // the "?" node: the site's muted ink
+const PIPE_LIGHT = 'rgba(10, 10, 10, 0.22)'; // the light wall's pipe
+const QMARK_LIGHT = '#55524B';
 const LINE_PX = 1.5; // a pipe's width on screen
 const MIN_ZOOM = 0.125; // the server's floor (teams.MaxZoom 8)
 const ZOOMS = [0.125, 0.15, 0.25, 0.35, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2];
@@ -141,7 +143,11 @@ const FILTERS = {
 // pipeColor: a line's colour. Half chroma only when both its agents are idle. The pipe is the
 // site's neutral grey; a tint, if one comes, goes here.
 /** @param {boolean} bothIdle */
-export const pipeColor = (bothIdle) => (bothIdle ? dim(PIPE) : PIPE);
+/** @param {boolean} bothIdle @param {boolean} [light] the light wall */
+export const pipeColor = (bothIdle, light = false) => {
+  const c = light ? PIPE_LIGHT : PIPE;
+  return bothIdle ? dim(c) : c;
+};
 
 // halfVars: the deck's CSS oranges at half chroma, as variables settings.css uses for a half
 // tile (the drawing's own colours go through dimDrawing). Set through the CSSOM: the page's
@@ -297,6 +303,7 @@ const COMET = {
   ms: 1500, gap: 220, tail: 72, head: 16, width: 3, headWidth: 3.25,
   out: { tail: '#f97316', tailAlpha: 0.32, head: '#ffe0bd', headAlpha: 0.68, glow: 'rgba(249, 115, 22, 0.75)' },
   back: { tail: '#E8E4DC', tailAlpha: 0.32, head: '#ffffff', headAlpha: 0.68, glow: 'rgba(232, 228, 220, 0.6)' },
+  backLight: { tail: '#2A2925', tailAlpha: 0.4, head: '#0A0A0A', headAlpha: 0.8, glow: 'rgba(10, 10, 10, 0.35)' },
 };
 
 // UNKNOWN: the sender of a message the deck couldn't tie to an agent (an MCP call without one).
@@ -399,6 +406,9 @@ export class AgentMap {
       el('span', { class: 'mapsep' }),
       this.wallBtn = btn('Wall: full screen, for a screen on the wall (Esc leaves)', ICON.wall, () => this.setWall(!this.wall)));
     this.wallBtn.setAttribute('aria-pressed', 'false');
+    this.lightBtn = btn('Light wall', ICON.light, () => this.setLight(!this.light));
+    this.lightBtn.classList.add('maplight');
+    tools.append(this.lightBtn);
     const zoom = el('div', { class: 'mapbar mapzoom', role: 'toolbar', 'aria-label': 'Zoom' },
       btn('Zoom out', ICON.minus, () => this.zoomStep(-1)), this.pct, btn('Zoom in', ICON.plus, () => this.zoomStep(1)),
       el('span', { class: 'mapsep' }), btn('Fit every agent', ICON.fit, () => this.fit()));
@@ -519,7 +529,7 @@ export class AgentMap {
     const half = (id) => this.looks.get(id) === 'half';
     this.pipes = [...hier, ...trafficPipes(this.data, at, hier)];
     for (const p of this.pipes) {
-      c.strokeStyle = pipeColor(half(p.a) && half(p.b));
+      c.strokeStyle = pipeColor(half(p.a) && half(p.b), this.light);
       if (p.unknown) this.drawUnknown(c, p, half(p.b)); else strokePipe(c, p);
     }
     this.drawComets(c);
@@ -530,13 +540,14 @@ export class AgentMap {
     const q = p.pts[0];
     c.save();
     c.setLineDash([4 / this.s, 4 / this.s]);
-    c.strokeStyle = pipeColor(dimmed);
+    c.strokeStyle = pipeColor(dimmed, this.light);
     c.beginPath();
     const e = p.pts[1], d = Math.hypot(e.x - q.x, e.y - q.y) || 1;
     c.moveTo(q.x + ((e.x - q.x) / d) * QNODE.r, q.y + ((e.y - q.y) / d) * QNODE.r); // from the circle's edge
     c.lineTo(e.x, e.y);
     c.stroke();
-    c.strokeStyle = dimmed ? dim(QMARK) : QMARK;
+    const mark = this.light ? QMARK_LIGHT : QMARK;
+    c.strokeStyle = dimmed ? dim(mark) : mark;
     c.lineWidth = 1.5 / this.s;
     c.beginPath();
     c.arc(q.x, q.y, QNODE.r, 0, Math.PI * 2);
@@ -580,7 +591,7 @@ export class AgentMap {
       if (head - COMET.tail / this.s > len) return false;
       // Colour says direction only: orange along the line (lead to report, or the way its first
       // message went), pale against it.
-      const look = m.rev ? COMET.back : COMET.out;
+      const look = m.rev ? (this.light ? COMET.backLight : COMET.back) : COMET.out;
       c.save();
       c.lineCap = 'round';
       c.globalAlpha = look.tailAlpha;
@@ -657,6 +668,9 @@ export class AgentMap {
     this.wallBtn.classList.toggle('on', on);
     this.wallBtn.setAttribute('aria-pressed', String(on));
     this.select([], false);
+    let light = false;
+    try { light = localStorage.getItem('mapWallLight') === '1'; } catch (e) { /* private mode */ }
+    this.setLight(on && light);
     if (on) {
       this.beforeWall = { s: this.s, tx: this.tx, ty: this.ty };
       this.cv.requestFullscreen?.().catch(() => {}); // a page without fullscreen still gets the wall look
@@ -665,6 +679,16 @@ export class AgentMap {
       if (this.beforeWall) Object.assign(this, this.beforeWall);
     }
     requestAnimationFrame(() => { if (this.wall) this.fit(); else this.schedule(); });
+  }
+
+  /** setLight: the wall on a light ground (remembered on this computer). @param {boolean} on */
+  setLight(on) {
+    this.light = on && !!this.wall;
+    this.cv.classList.toggle('light', this.light);
+    this.lightBtn.classList.toggle('on', on);
+    this.lightBtn.setAttribute('aria-pressed', String(on));
+    try { localStorage.setItem('mapWallLight', on ? '1' : ''); } catch (e) { /* private mode */ }
+    this.schedule();
   }
 
   /** @param {string} t */
@@ -850,6 +874,7 @@ const ICON = {
   error: svgI('<rect x="5" y="5" width="14" height="14" stroke-width="2.4"/>'),
   orphan: svgI('<circle cx="12" cy="12" r="8.5"/><path d="M9.8 9.6a2.3 2.3 0 0 1 4.4.8c0 1.5-2.2 1.9-2.2 3.3M12 16.6h.01"/>'),
   wall: svgI('<rect x="3" y="4.5" width="18" height="12" rx="1"/><path d="M8.5 20h7M12 16.5V20"/>'),
+  light: svgI('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>'),
   help: svgI('<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6M12 17h.01"/>'),
   minus: svgI('<path d="M6 12h12"/>'),
   plus: svgI('<path d="M6 12h12M12 6v12"/>'),
