@@ -131,3 +131,16 @@ func TestInAppAndHome(t *testing.T) {
 		t.Error("settings.css moves critters for reduced motion")
 	}
 }
+
+// Home's tile function is used as a callback (agents.map(tileFor)), so it
+// takes the agent only: a second parameter would get the index and break
+// Home's By project view and leaving Panel view.
+func TestTileForTakesTheAgentOnly(t *testing.T) {
+	js, _ := fs.ReadFile(web.Static(), "settings.js")
+	if !regexp.MustCompile(`const tileFor = \(a\) => `).Match(js) {
+		t.Error("tileFor must take the agent only")
+	}
+	if regexp.MustCompile(`function tileFor\(`).Match(js) {
+		t.Error("tileFor is declared again with other parameters")
+	}
+}

@@ -1010,9 +1010,12 @@ function tileClass(a) {
 
 // A tile, kept per agent and updated in place, so its critter keeps moving.
 const tileEls = new Map();
-// cache: Home's tiles, or the map's (one element sits in one place); deckDrag: Home's
-// drag to reorder.
-function tileFor(a, cache = tileEls, deckDrag = true) {
+// tileFor: Home's tile for a. It takes the agent only, so it is safe as a
+// callback (agents.map(tileFor)): map passes an index and the array too.
+const tileFor = (a) => tileIn(a, tileEls, true);
+// tileIn: a's tile in cache, Home's or the map's (one element sits in one
+// place); deckDrag: Home's drag to reorder.
+function tileIn(a, cache, deckDrag) {
   let t = cache.get(a.id);
   if (!t) {
     const ring = h('i', { class: 'ring', 'aria-hidden': 'true' });
@@ -4323,13 +4326,13 @@ const mapTileEls = new Map();
 // half chroma (dim), the drawing's own through dimDrawing; it is drawn again at full colour when
 // the agent wakes.
 function mapTile(a, look) {
-  const el = tileFor(a, mapTileEls, false);
+  const el = tileIn(a, mapTileEls, false);
   const t = mapTileEls.get(a.id);
   const half = look === 'half';
   if ((t.spr.dataset.half || '') !== (half ? t.spr.dataset.pose : '')) {
     if (!half) {
       delete t.spr.dataset.pose;
-      tileFor(a, mapTileEls, false);
+      tileIn(a, mapTileEls, false);
     } else {
       const svg = t.spr.querySelector('svg');
       if (svg) dimDrawing(svg);
