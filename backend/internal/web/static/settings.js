@@ -493,7 +493,7 @@ function needs(page) {
 // extras: what a page shows when it can, and does without (an older service
 // has no Bluetooth or MCP calls).
 function extras(page) {
-  return { updates: ['jobList'], home: ['projects', 'live'], agent: ['accounts'], boards: ['bt', 'btBoards', 'jobList'], board: ['bt', 'btBoards', 'jobList'], network: ['bt'], agents: ['mcp', 'projects', 'state', 'cpu', 'system'] }[page] || [];
+  return { updates: ['jobList'], home: ['projects', 'live', 'machines'], agent: ['accounts', 'machines'], boards: ['bt', 'btBoards', 'jobList'], board: ['bt', 'btBoards', 'jobList'], network: ['bt'], agents: ['mcp', 'projects', 'state', 'cpu', 'system'] }[page] || [];
 }
 
 function firstError(page) {
@@ -504,7 +504,9 @@ function firstError(page) {
 // ---- the chrome: counts in the sidebar and the bar on top ------------------------------------
 
 const agentsList = () => S.state?.agents || [];
-const needsYou = (a) => a.status === 'waiting' || a.status === 'error';
+// An agent on a machine out of reach doesn't count: nothing can reach it
+// until the machine is back (its tile stays grey with what it last showed).
+const needsYou = (a) => (a.status === 'waiting' || a.status === 'error') && a.reachable !== false;
 const boardsWaiting = (sys) => (sys?.boards?.pending || 0) + (sys?.ports?.new || 0);
 const appUpdate = (u) => !!u && ['ready', 'available'].includes(u.state);
 const updatesReady = (sys) => (appUpdate(sys?.update) ? 1 : 0) + (sys?.firmware_updates || 0);
@@ -1043,20 +1045,26 @@ function tileFor(a) {
     const qb = h('span', { class: 'qb', hidden: true });
     const el = h('a', { class: 'tile', href: `#home/${encodeURIComponent(a.id)}`, draggable: 'true', 'data-id': a.id }, ring, ch, qb, spr, tn, tm);
     wireDrag(el, a.id);
-    t = { el, ring, ch, qb, spr, tn, tm, sig: '' };
+    t = { el, ring, ch, qb, spr, tn, tm, mn: null, sig: '' };
     tileEls.set(a.id, t);
   }
   const cls = tileClass(a);
   const ready = !!a.pet?.ready && cls !== 'wait' && cls !== 'err';
   const out = outUntil(a) && cls !== 'wait' ? outUntil(a) : '';
-  const meta = ready ? 'ready to hatch' : out ? `out · ${whenText(out)}` : tileMeta(a);
+  const away = gone(a);
+  const meta = away ? awayWord() : ready ? 'ready to hatch' : out ? `out · ${whenText(out)}` : tileMeta(a);
+  const mn = multiMachine() ? `${machineOf(a)}|${machineColor(machineOf(a))}` : '';
   const pct = a.status === 'running' && !out ? ctxPct(a) : 0;
   const queued = a.queued || 0;
-  const sig = `${cls}|${agentName(a)}|${meta}|${pct}|${chipColor(a)}|${queued}|${a.id === S.arg ? 'cur' : ''}|${out}`;
+  const sig = `${cls}|${agentName(a)}|${meta}|${pct}|${chipColor(a)}|${queued}|${a.id === S.arg ? 'cur' : ''}|${out}|${mn}|${away}`;
   if (t.sig !== sig) {
     t.sig = sig;
     const cur = a.id === S.arg && S.page === 'home';
-    t.el.className = `tile ${cls}${ready ? ' hatchy' : ''}${out ? ' uout' : ''}${cur ? ' cur' : ''}`;
+    t.el.className = `tile ${cls}${ready ? ' hatchy' : ''}${out ? ' uout' : ''}${cur ? ' cur' : ''}${away ? ' mngone' : ''}`;
+    // The machine it runs on, once the workspace has more than this one.
+    t.mn?.remove();
+    t.mn = mn ? agentLetter(a) : null;
+    if (t.mn) t.el.prepend(t.mn);
     t.el.setAttribute('href', cur ? '#home' : `#home/${encodeURIComponent(a.id)}`);
     if (cur) t.el.setAttribute('aria-current', 'true'); else t.el.removeAttribute('aria-current');
     t.tn.textContent = agentName(a);
@@ -1068,7 +1076,7 @@ function tileFor(a) {
     t.qb.hidden = !queued;
     t.qb.textContent = `+${queued}`;
     t.qb.title = queued ? `${plural(queued, 'prompt')} queued: ${queued === 1 ? 'it goes' : 'they go'} in when this turn ends` : '';
-    t.el.setAttribute('aria-label', `${agentName(a)}, ${a.status === 'waiting' ? 'needs you' : meta}${queued ? `, ${queued} queued` : ''}`);
+    t.el.setAttribute('aria-label', `${agentName(a)}, ${a.status === 'waiting' && !away ? 'needs you' : meta}${queued ? `, ${queued} queued` : ''}${mn ? `, on ${machineOf(a)}` : ''}`);
   }
   if (a.pet) {
     // Woken from hibernation (it ate): the ice cracks off, once.
@@ -1148,17 +1156,19 @@ const HOME_PREF = 'settings.home';
 let homePref = { view: 'all', filter: 'all' };
 try {
   const v = JSON.parse(localStorage.getItem(HOME_PREF) || 'null');
-  if (v && ['all', 'project'].includes(v.view)) homePref = { view: v.view, filter: typeof v.filter === 'string' ? v.filter : 'all' };
+  if (v && ['all', 'project', 'machine'].includes(v.view)) homePref = { view: v.view, filter: typeof v.filter === 'string' ? v.filter : 'all' };
 } catch (e) { /* private window */ }
 function setHomePref(patch) {
   homePref = { ...homePref, ...patch };
   try { localStorage.setItem(HOME_PREF, JSON.stringify(homePref)); } catch (e) { /* private window */ }
 }
-// byProject: Home's grid is grouped now (the panel view and the agent
-// page's small deck keep their pages).
-const byProject = () => homePref.view === 'project' && S.page === 'home' && !S.panel && hasProjects();
+// byProject: Home's grid is grouped now, by project or by machine (the
+// panel view and the agent page's small deck keep their pages).
+const homeView = () => (homePref.view === 'project' && hasProjects() ? 'project' : homePref.view === 'machine' && multiMachine() ? 'machine' : 'all');
+const byProject = () => S.page === 'home' && !S.panel && homeView() !== 'all';
 const NO_PROJECT = 'none';
-const groupKey = (a) => a.project?.id || NO_PROJECT;
+const groupKey = (a) => (homeView() === 'machine' ? `m:${machineOf(a)}` : a.project?.id || NO_PROJECT);
+const homeGroups = () => (homeView() === 'machine' ? machineGroups() : projectGroups());
 const lastSegment = (p) => p.replace(/[/\\]+$/, '').split(/[/\\]/).pop() || p;
 // The switch shows once there are projects, or agents in one.
 const hasProjects = () => (S.projects?.projects || []).length > 0 || agentsList().some((a) => a.project);
@@ -1190,17 +1200,33 @@ function groupFolders(g) {
   return [...n].map(([path, c]) => ({ path, n: c })).sort((x, y) => at(x.path) - at(y.path) || y.n - x.n || x.path.localeCompare(y.path));
 }
 
+// machineGroups: the agents by the machine they run on, in the order of the
+// machines' names (as their letters go), each in the deck's order.
+function machineGroups() {
+  const groups = new Map();
+  for (const n of [...new Set(mnNames())].sort()) groups.set(n, { key: `m:${n}`, name: n, machine: n, agents: [] });
+  for (const a of bySlot()) {
+    const n = machineOf(a);
+    if (!groups.has(n)) groups.set(n, { key: `m:${n}`, name: n, machine: n, agents: [] });
+    groups.get(n).agents.push(a);
+  }
+  return [...groups.values()].filter((g) => g.agents.length).sort((x, y) => x.name.localeCompare(y.name));
+}
+
 // The shown filter: a group that is gone shows them all.
 const homeFilter = (groups) => (groups.some((g) => g.key === homePref.filter) ? homePref.filter : 'all');
 
 // homeBar: over the tiles: All or By project, and in By project a chip per
 // project (and No project) with its count.
 function homeBar() {
-  if (!hasProjects()) return null;
-  const view = seg('Show', [{ value: 'all', text: 'All' }, { value: 'project', text: 'By project' }], homePref.view,
+  if (!hasProjects() && !multiMachine()) return null;
+  const views = [{ value: 'all', text: 'All' }];
+  if (hasProjects()) views.push({ value: 'project', text: 'By project' });
+  if (multiMachine()) views.push({ value: 'machine', text: 'By machine' });
+  const view = seg('Show', views, homeView(),
     (v) => { setHomePref({ view: v }); updateDeck(); deck?.bar.querySelector('[aria-checked="true"]')?.focus(); }, { key: 'home-view' });
-  if (homePref.view !== 'project') return [view];
-  const groups = projectGroups();
+  if (homeView() === 'all') return [view];
+  const groups = homeGroups();
   const cur = homeFilter(groups);
   const chipBtn = (key, text, n) => h('button', {
     type: 'button', class: `chip fchip${cur === key ? ' fill' : ''}`, 'aria-pressed': cur === key ? 'true' : 'false', 'data-k': `home-filter:${key}`,
@@ -1214,7 +1240,7 @@ function homeBar() {
 // project so the tiles in it move only when they have to.
 const groupEls = new Map();
 function fillGroups() {
-  const groups = projectGroups();
+  const groups = homeGroups();
   const cur = homeFilter(groups);
   const els = groups.filter((g) => cur === 'all' || g.key === cur).map((g) => {
     let el = groupEls.get(g.key);
@@ -1223,7 +1249,8 @@ function fillGroups() {
       el.sec = h('section', { class: 'pgroup', 'data-group': g.key }, el.head, el.folders, el.grid);
       groupEls.set(g.key, el);
     }
-    el.head.replaceChildren(h('h2', {}, g.name), h('span', { class: 'm' }, plural(g.agents.length, 'agent')));
+    el.head.replaceChildren(h('h2', {}, g.machine ? machineLetter(g.machine, 'sm') : null, g.machine ? ' ' : null, g.name),
+      h('span', { class: 'm' }, g.machine && !machineReachable(g.machine) ? `${plural(g.agents.length, 'agent')} · ${awayWord()}` : plural(g.agents.length, 'agent')));
     const fs = groupFolders(g);
     el.folders.hidden = !fs.length;
     put(el.folders, ...fs.flatMap((f, i) => [i ? ' · ' : null, h('span', { title: f.path }, `${lastSegment(f.path)} ${f.n}`)]));
@@ -1235,7 +1262,7 @@ function fillGroups() {
 }
 
 // Home's order of agents, for stepping through them with ← →.
-const homeOrder = () => (byProject() ? projectGroups().flatMap((g) => g.agents) : bySlot());
+const homeOrder = () => (byProject() ? homeGroups().flatMap((g) => g.agents) : bySlot());
 
 // qrow: an agent that needs you, in the deck's side column.
 function qrow(a) {
@@ -1246,7 +1273,8 @@ function qrow(a) {
   setFace(spr, a, 'wait');
   face.append(spr);
   return h('a', { class: 'qrow', href: `#${S.page === 'home' ? 'home' : 'agent'}/${encodeURIComponent(a.id)}` }, face,
-    h('span', { class: 'grow' }, h('span', { class: 'eyebrow', title: agentName(a) }, agentName(a)), h('span', { class: 'mono q' }, askOf(a).q)));
+    h('span', { class: 'grow' }, h('span', { class: 'eyebrow', title: agentName(a) }, agentName(a)), h('span', { class: 'mono q' }, askOf(a).q)),
+    multiMachine() ? agentLetter(a, 'rr') : null);
 }
 
 // rrow: something ready for you, in the deck's side column.
@@ -1486,6 +1514,8 @@ function panelHead() {
   const all = agentsList();
   const wait = all.filter(needsYou).length, run = all.filter((a) => a.status === 'running').length;
   return h('div', { class: 'pvhead mono' }, h('span', { class: 'pvface' }, critter({ pose: 'hi', body: '#FF4D00', cut: '#000' })), h('span', {}, `×${all.length}`),
+    multiMachine() ? h('span', { class: 'mnpv', role: 'img', 'aria-label': `Machines: ${[...new Set(mnNames())].sort().map((n) => (machineReachable(n) ? n : `${n}, ${awayWord()}`)).join('; ')}` },
+      [...new Set(mnNames())].sort().map((n) => machineLetter(n, 'sm'))) : null,
     (S.deckPage || 0) === NEEDS ? h('span', { class: 'acc' }, ' · needs you') : null, h('span', { class: 'sp' }),
     wait ? h('span', { class: 'acc' }, `${wait} wait`) : null, wait && run ? ' · ' : null, run ? h('span', { class: 'acc' }, `${run} run`) : null);
 }
@@ -4360,12 +4390,27 @@ function machineColors(names) {
   }
   return out;
 }
-const mnNames = () => [S.machines?.name, ...(S.machines?.machines || []).map((m) => m.name)].filter(Boolean);
+// mnNames: every machine of the workspace (this one first), and any an agent
+// runs on that the list doesn't have yet.
+const mnNames = () => [...new Set([S.machines?.name, ...(S.machines?.machines || []).map((m) => m.name), ...agentsList().map((a) => a.machine)].filter(Boolean))];
+const machineColor = (name) => machineColors(mnNames())[name] || MN_COLORS[0];
 function mnLetter(name, size = '', off = false) {
   const el = h('span', { class: `mnl${size ? ` ${size}` : ''}${off ? ' off' : ''}`, 'aria-hidden': 'true' }, (name || '?')[0].toUpperCase());
-  if (!off) el.style.background = machineColors(mnNames())[name] || MN_COLORS[0];
+  el.style.background = machineColor(name); // .off greys it over this
   return el;
 }
+
+// Home and the deck show machines only once the workspace has more than
+// this one: a deck of one looks as it always did.
+const multiMachine = () => (S.machines?.machines || []).length > 0 || agentsList().some((a) => a.machineTag);
+const machineOf = (a) => a.machine || S.machines?.name || '';
+// gone: its machine is out of reach (what it shows is its last known state).
+const gone = (a) => a.reachable === false;
+const awayWord = () => mnWords().away || '';
+const machineReachable = (n) => n === S.machines?.name || ((S.machines?.machines || []).find((m) => m.name === n)?.reachable ??
+  !agentsList().some((a) => a.machine === n && gone(a)));
+const machineLetter = (n, size) => Object.assign(mnLetter(n, size, !machineReachable(n)), { title: machineReachable(n) ? n : `${n}, ${awayWord()}` });
+const agentLetter = (a, size = '') => Object.assign(mnLetter(machineOf(a), size, gone(a)), { title: `runs on ${machineOf(a)}` });
 
 // The machine's status: Connecting until its first heartbeat finishes, then
 // Online, or the away word with since when.
@@ -4716,11 +4761,17 @@ function listenState() {
       else if (S.page === 'home' && S.panel) updatePanel();
     });
   });
-  // A machine came, went or has calls waiting: the Machines page follows.
+  // A machine came, went or has calls waiting: the Machines page follows,
+  // and so do the tiles (their letters, grey while it is out of reach).
   stateES.addEventListener('machines', async () => {
-    if (S.page !== 'machines') return;
-    await load('machines');
-    if (S.page === 'machines') draw(false);
+    if (S.page === 'machines') {
+      await load('machines');
+      if (S.page === 'machines') draw(false);
+    } else if (['home', 'agent'].includes(S.page)) {
+      await Promise.all([load('machines'), load('state')]);
+      if (S.page === 'home' && S.panel) updatePanel();
+      else if (['home', 'agent'].includes(S.page)) updateDeck();
+    }
   });
   stateES.onerror = () => { if (stateES.readyState === EventSource.CLOSED) setTimeout(listenState, 3000); };
 }

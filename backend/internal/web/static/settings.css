@@ -1350,7 +1350,8 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .tile.mngone .tm { color: var(--muted) !important; font-weight: 400 !important; }
 .tile.mngone .ring, .tile.mngone .ch { display: none; }
 /* in the Needs you list, on the right of each row */
-.rrow > .mnl.rr { margin-left: auto; align-self: center; }
+.rrow > .mnl.rr, .qrow > .mnl.rr { margin-left: auto; align-self: center; }
+.pgroup .rule h2 .mnl { vertical-align: 2px; }
 /* a status box beside the agent's other boxes, the same size */
 .mnbox { gap: 6px; }
 /* one size for status and buttons in a row (the status chip takes the small button's box) */
