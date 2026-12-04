@@ -39,6 +39,7 @@ type fakeAPI struct {
 	fails   map[string]int      // file id: getFile failures left
 	tooBig  map[string]bool
 	member  map[string]string // chat id: the bot's status there (getChatMember); "" is member
+	members map[string]int    // chat id: its member count (getChatMemberCount); missing: an error
 	left    []string          // chat ids the bot left
 	sentTo  []string          // the chat id of each message sent
 	edits   []string          // "<message id>: <text>" for each editMessageText
@@ -48,7 +49,7 @@ type fakeAPI struct {
 
 func newFake(t *testing.T) *fakeAPI {
 	f := &fakeAPI{fails: map[string]int{}, tooBig: map[string]bool{}, updates: map[string][]Update{}, sentBy: map[string][]string{},
-		member: map[string]string{}}
+		member: map[string]string{}, members: map[string]int{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -91,6 +92,13 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 			st = "member"
 		}
 		result = map[string]any{"status": st}
+	case "getChatMemberCount":
+		n, ok := f.members[r.Form.Get("chat_id")]
+		if !ok {
+			json.NewEncoder(w).Encode(map[string]any{"ok": false, "error_code": 400, "description": "Bad Request: chat not found"})
+			return
+		}
+		result = n
 	case "leaveChat":
 		f.left = append(f.left, r.Form.Get("chat_id"))
 	case "sendMessage":
