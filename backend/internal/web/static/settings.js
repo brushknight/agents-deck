@@ -6,9 +6,10 @@ import {
   setSkew, now, fmtN, fmtCost, rel, ageMin, lastActive, lastShown, tilde, ctxPct, verb, TOOL_POSE, poseOf, codexThread, watched, inApp, openLabel, hungry,
   subsOnly, tileMeta, pillText, HAT_ART, HAT_COLORS, HAT_SHAPES, HAT_COLOR_NAMES, BOT_BODY, spriteSVG,
 } from './deck-core.js';
+import { AgentMap, dim, dimDrawing } from './map.js';
 import { petSVG, heartSVG, petKind, levelAt, STAGES, STAGE_NAMES, STAGE_LEVEL, MOOD_NAMES, MAX_HEARTS } from './pets.js';
 
-const PAGES = ['home', 'agents', 'boards', 'network', 'general', 'updates', 'troubleshoot', 'about'];
+const PAGES = ['home', 'agents', 'map', 'boards', 'network', 'general', 'updates', 'troubleshoot', 'about'];
 const SCOPES = [
   { value: 'view', text: 'Look only', icon: 'eye', title: 'Sees the deck, nothing more' },
   { value: 'act', text: 'Can answer', icon: 'reply', title: 'Sees the deck and answers agents' },
@@ -483,7 +484,7 @@ const loadAll = (...names) => Promise.all(names.map(load));
 
 function needs(page) {
   return {
-    home: ['update', 'devices', 'ports', 'state'], agent: ['state'], start: ['projects', 'agents', 'state', 'live'], general: ['settings'], agents: ['agents', 'live', 'settings'],
+    home: ['update', 'devices', 'ports', 'state'], map: ['state'], agent: ['state'], start: ['projects', 'agents', 'state', 'live'], general: ['settings'], agents: ['agents', 'live', 'settings'],
     boards: ['devices', 'ports', 'settings'], board: ['devices', 'ports', 'settings'], network: ['settings', 'devices'],
     updates: ['update', 'devices'], troubleshoot: ['diag', 'system'], about: ['system', 'update', 'state'],
     newboard: ['ports', 'devices'], flash: ['devices', 'ports'],
@@ -493,7 +494,7 @@ function needs(page) {
 // extras: what a page shows when it can, and does without (an older service
 // has no Bluetooth or MCP calls).
 function extras(page) {
-  return { updates: ['jobList'], home: ['projects', 'live'], agent: ['accounts'], boards: ['bt', 'btBoards', 'jobList'], board: ['bt', 'btBoards', 'jobList'], network: ['bt'], agents: ['mcp', 'projects', 'state', 'cpu', 'system'] }[page] || [];
+  return { updates: ['jobList'], home: ['projects', 'live'], map: ['projects'], agent: ['accounts'], boards: ['bt', 'btBoards', 'jobList'], board: ['bt', 'btBoards', 'jobList'], network: ['bt'], agents: ['mcp', 'projects', 'state', 'cpu', 'system'] }[page] || [];
 }
 
 function firstError(page) {
@@ -1009,8 +1010,10 @@ function tileClass(a) {
 
 // A tile, kept per agent and updated in place, so its critter keeps moving.
 const tileEls = new Map();
-function tileFor(a) {
-  let t = tileEls.get(a.id);
+// cache: Home's tiles, or the map's (one element sits in one place); deckDrag: Home's
+// drag to reorder.
+function tileFor(a, cache = tileEls, deckDrag = true) {
+  let t = cache.get(a.id);
   if (!t) {
     const ring = h('i', { class: 'ring', 'aria-hidden': 'true' });
     const ch = h('i', { class: 'ch', 'aria-hidden': 'true' });
@@ -1019,9 +1022,9 @@ function tileFor(a) {
     const tm = h('span', { class: 'tm' });
     const qb = h('span', { class: 'qb', hidden: true });
     const el = h('a', { class: 'tile', href: `#home/${encodeURIComponent(a.id)}`, draggable: 'true', 'data-id': a.id }, ring, ch, qb, spr, tn, tm);
-    wireDrag(el, a.id);
+    if (deckDrag) wireDrag(el, a.id);
     t = { el, ring, ch, qb, spr, tn, tm, sig: '' };
-    tileEls.set(a.id, t);
+    cache.set(a.id, t);
   }
   const cls = tileClass(a);
   const ready = !!a.pet?.ready && cls !== 'wait' && cls !== 'err';
@@ -4310,10 +4313,63 @@ function drawAbout() {
   ];
 }
 
+// ---- Map: every agent on one canvas (map.js) ------------------------------------------------
+
+let mapView = null;
+const mapRoot = h('div', { class: 'mapwrap' });
+const mapTileEls = new Map();
+
+// mapTile: an agent's deck tile for the map, in its look (map.js lookOf). Idle: every colour at
+// half chroma (dim), the drawing's own through dimDrawing; it is drawn again at full colour when
+// the agent wakes.
+function mapTile(a, look) {
+  const el = tileFor(a, mapTileEls, false);
+  const t = mapTileEls.get(a.id);
+  const half = look === 'half';
+  if ((t.spr.dataset.half || '') !== (half ? t.spr.dataset.pose : '')) {
+    if (!half) {
+      delete t.spr.dataset.pose;
+      tileFor(a, mapTileEls, false);
+    } else {
+      const svg = t.spr.querySelector('svg');
+      if (svg) dimDrawing(svg);
+    }
+    t.spr.dataset.half = half ? t.spr.dataset.pose : '';
+  }
+  const chip = tileClass(a) === 'wait' ? '#0A0A0A' : chipColor(a);
+  t.ch.style.background = half ? dim(chip) : chip;
+  return el;
+}
+
+// loadMap asks for the map: positions for agents that are new to it come with it.
+let mapLoading = false;
+async function loadMap() {
+  if (mapLoading) return;
+  mapLoading = true;
+  try {
+    const m = await api('GET', '/v1/map');
+    if (S.page === 'map') mapView?.setData(m);
+  } catch (e) {
+    if (e.status !== 401) toast(`The map didn't load: ${e.message}`, true);
+  } finally { mapLoading = false; }
+}
+
+function drawMap() {
+  if (!mapView) {
+    mapView = new AgentMap(mapRoot, {
+      tile: mapTile, agents: agentsList, api, toast, hasProjects,
+      open: (id) => { location.hash = `#home/${encodeURIComponent(id)}`; },
+    });
+  }
+  loadMap();
+  mapView.render();
+  return mapRoot;
+}
+
 // ---- pages and routing ------------------------------------------------------------------------
 
 const DRAW = {
-  home: ['home-body', drawHome], agent: ['agent-body', drawAgent], start: ['start-body', drawStart], general: ['general-body', drawGeneral], agents: ['agents-body', drawAgents], boards: ['boards-body', drawBoards],
+  home: ['home-body', drawHome], map: ['map-body', drawMap], agent: ['agent-body', drawAgent], start: ['start-body', drawStart], general: ['general-body', drawGeneral], agents: ['agents-body', drawAgents], boards: ['boards-body', drawBoards],
   board: ['board-body', drawBoard], newboard: ['newboard-body', drawNewBoard], flash: ['newboard-body', drawFlash], network: ['network-body', drawNetwork],
   updates: ['updates-body', drawUpdates], troubleshoot: ['troubleshoot-body', drawTroubleshoot], about: ['about-body', drawAbout],
 };
@@ -4444,8 +4500,13 @@ function listenState() {
       stateQueued = false;
       showSystem(S.system);
       if (['home', 'agent'].includes(S.page) && !S.panel) updateDeck();
+      else if (S.page === 'map') mapView?.render();
       else if (S.page === 'home' && S.panel) updatePanel();
     });
+  });
+  stateES.addEventListener('map', (e) => { // the team file or a view's positions changed
+    if (S.page !== 'map' || !mapView) return;
+    try { mapView.setData(JSON.parse(e.data)); } catch (x) { /* ignore */ }
   });
   stateES.onerror = () => { if (stateES.readyState === EventSource.CLOSED) setTimeout(listenState, 3000); };
 }
