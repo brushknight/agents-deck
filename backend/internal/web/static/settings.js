@@ -4357,16 +4357,21 @@ function mapTile(a, look) {
 // loadMap asks for the map: positions for agents that are new to it come with it. open says the
 // page is opening the map, the one time it may be arranged again; every other read keeps every
 // tile where it is but the ones that must move (a new agent, or one given a new lead).
+// An opening read asked for while another read is on its way runs right after it.
 let mapLoading = false;
+let mapOpenNext = false;
 async function loadMap(open = false) {
-  if (mapLoading) return;
+  if (mapLoading) { if (open) mapOpenNext = true; return; }
   mapLoading = true;
   try {
     const m = await api('GET', open ? '/v1/map?open=1' : '/v1/map');
     if (S.page === 'map') mapView?.setData(m);
   } catch (e) {
     if (e.status !== 401) toast(`The map didn't load: ${e.message}`, true);
-  } finally { mapLoading = false; }
+  } finally {
+    mapLoading = false;
+    if (mapOpenNext) { mapOpenNext = false; loadMap(true); }
+  }
 }
 
 // loadMapSoon: once a second at most, however many agents arrive at once.
