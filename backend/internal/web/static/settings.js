@@ -4810,6 +4810,57 @@ function tgNeedCard(n) {
     h('button', { type: 'button', class: 'btn sm tgreview', 'data-k': `tg-review:${n.c ? tgChatKey(n.b, n.c) : n.x.key}`, onclick: review }, 'Review'));
 }
 
+// tgChatCards: each chat's state where it happens, under the list: its
+// agent ended (what it holds), a delivery that didn't go in, the bot
+// removed from a group; and dropping a chat's held messages asks first.
+function tgChatCards(b) {
+  const t = S.tg, bot = tgBotName(b), out = [];
+  const keep = (text) => btn(text, () => { t.confirm = null; draw(true); }, '', { 'data-k': 'tg-keep' });
+  const dropAsk = (c) => () => { t.confirm = { kind: 'drop', id: b.id, chat: c.chatId }; draw(true); };
+  for (const c of tgChats(b)) {
+    if (c.approval !== 'approved') continue;
+    const name = tgChatName(c), key = tgChatKey(b, c), n = tgChatHeld(c);
+    const relink = () => { Object.assign(t, { relink: b.id, relinkChat: c.chatId, all: false, confirm: null }); draw(true); };
+    if (t.confirm?.id === b.id && t.confirm.chat === c.chatId && t.confirm.kind === 'drop') {
+      const where = c.kind === 'dm' ? 'your Telegram chat' : 'the Telegram group';
+      out.push(tgCard('Drop held messages', 'bad', h('p', { class: 'txt' }, `Drop ${plural(n, 'held message')} from ${name}? ${n === 1 ? 'It is' : 'They are'} deleted from this ${machine()}; ${n === 1 ? 'it stays' : 'they stay'} in ${where}.`),
+        tgActs(keep(n === 1 ? 'Keep it' : 'Keep them'), btn(`Drop ${plural(n, 'message')}`, async (e) => {
+          if (await tgPost('drop', { bridge: b.id, chat: String(c.chatId) }, e.currentTarget, (r) => `Dropped ${plural(r.dropped || 0, 'message')}`) !== undefined) { t.confirm = null; draw(true); }
+        }, 'd', { 'data-k': `tg-drop-yes:${key}` }))));
+      continue;
+    }
+    const forget = (e) => tgPost('forget', { bridge: b.id, chat: String(c.chatId) }, e.currentTarget, `${name} is off the list`).then((r) => { if (r !== undefined) { t.confirm = null; draw(true); } });
+    if (c.left && t.confirm?.id === b.id && t.confirm.chat === c.chatId && t.confirm.kind === 'forget') {
+      // What it holds would go too: asks first, Keep it the default.
+      const keepIt = btn('Keep it', () => { t.confirm = null; draw(true); }, 'def', { 'data-k': 'tg-keep' });
+      setTimeout(() => keepIt.isConnected && keepIt.focus());
+      out.push(tgCard('Remove, with messages held', 'bad', h('p', { class: 'txt' }, `Remove ${name} from the list? Its ${plural(n, 'held message')} ${n === 1 ? 'is' : 'are'} deleted from this ${machine()}; ${n === 1 ? 'it stays' : 'they stay'} in Telegram.`),
+        tgActs(keepIt, btn('Remove', forget, 'd', { 'data-k': `tg-forget-yes:${key}` }))));
+      continue;
+    }
+    if (c.left) {
+      out.push(tgCard(`${bot} removed from a group`, 'mut', tgLine(name, chip('bot removed', 'off', 'dot')),
+        h('p', { class: 'txt' }, `Someone removed ${bot} from ${name}. The chat stays in the list, unlinked, so you can see what went where. Add ${bot} back and send /link to use it again.`),
+        tgActs(btn('Remove from the list', n ? () => { t.confirm = { kind: 'forget', id: b.id, chat: c.chatId }; draw(true); } : forget, '', { 'data-k': `tg-forget:${key}` }))));
+      continue;
+    }
+    if (tgChatEnded(c) && n) {
+      const a = tgAgent(c.agent);
+      const at = a?.statusSince ? ` at ${hhmm(new Date(a.statusSince))}` : '';
+      out.push(tgCard('A chat\'s agent ended', 'wait', tgLine(`${name} → ${tgChatAgent(c)}`, chip(`held ${n}`, 'wait', 'dot')),
+        h('p', { class: 'txt' }, `${tgChatAgent(c)} ended${at}. ${plural(n, 'message')} from ${name} ${n === 1 ? 'is' : 'are'} waiting; link the chat to an agent to deliver ${n === 1 ? 'it' : 'them'}. Other chats are not affected.`),
+        tgActs(btn('Link elsewhere', relink, 'p', { 'data-k': `tg-ended-link:${key}` }), btn(n === 1 ? 'Drop it' : 'Drop them', dropAsk(c), '', { 'data-k': `tg-ended-drop:${key}` }))));
+    }
+    if (c.failed) {
+      const since = c.failedSince ? `${hhmm(new Date(c.failedSince))}: ` : '';
+      out.push(tgCard('Couldn\'t deliver', 'bad', tgLine(`${name} → ${tgChatAgent(c)}`, null), h('div', {}, chip(`${c.failed} failed`, 'bad', 'dot')),
+        h('p', { class: 'txt' }, `${since}it didn't go in. It is kept and tried again every minute; the chat's line then becomes "Delivered to ${tgChatAgent(c)}".`),
+        tgActs(btn('Try now', (e) => tgPost('retry', { bridge: b.id }, e.currentTarget), '', { 'data-k': `tg-retry:${key}` }), btn(c.failed === 1 ? 'Drop it' : 'Drop them', dropAsk(c), '', { 'data-k': `tg-failed-drop:${key}` }))));
+    }
+  }
+  return out.length ? h('div', { class: 'tgstates' }, out) : null;
+}
+
 // tgChatConfirm: unlinking one chat asks first.
 function tgChatConfirm(b) {
   const t = S.tg, c = (b.chats || []).find((x) => t.confirm?.id === b.id && x.chatId === t.confirm.chat);
@@ -4874,6 +4925,7 @@ function tgChatsSec(b) {
     h('div', { class: 'blk' }, chats.length ? chats.map((c) => tgChatRow(b, c))
       : row('No chats yet', b.userId ? 'Add the bot to a group as an admin and send /link there.' : 'Pair the bot first: the direct chat with you comes first.', null, { name: true, pic: h('span', { class: 'ico' }, icon('send', 16, 1.8)) })),
     tgChatConfirm(b),
+    tgChatCards(b),
     // Groups need the paired account: before pairing, only the direct chat shows.
     b.userId ? h('button', { type: 'button', class: 'tgslot', 'aria-expanded': S.tg.addGroup === b.id ? 'true' : 'false', 'data-k': `tg-addgroup:${b.id}`,
       onclick: () => { S.tg.addGroup = S.tg.addGroup === b.id ? '' : b.id; draw(true); } },

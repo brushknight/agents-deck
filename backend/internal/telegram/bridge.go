@@ -313,6 +313,19 @@ func (b *Bridge) DropHeld() (int, int, error) {
 	return batches, msgs, nil
 }
 
+// DropChat drops one chat's waiting batches (held, or behind a held one)
+// from this computer, like DropHeld for one chat. It returns how many
+// messages went.
+func (b *Bridge) DropChat(chat int64) (int, error) {
+	b.work.Lock()
+	defer b.work.Unlock()
+	n, msgs, err := b.dropChat(chat)
+	if n > 0 {
+		b.logf("chat %d: dropped %s (%s), deleted from this computer", chat, plural(n, "batch"), plural(msgs, "message"))
+	}
+	return msgs, err
+}
+
 // dropChat drops one chat's waiting batches (b.work held) and leaves a
 // tombstone in its inbox.
 func (b *Bridge) dropChat(chat int64) (int, int, error) {

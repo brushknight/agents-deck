@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -92,6 +93,39 @@ func (s *Service) chatOp(ctx context.Context, id string, req Request, x *extra) 
 		})
 	}
 	switch req.Op {
+	case "drop":
+		b, err := s.bridgeFor(id)
+		if err != nil {
+			return http.StatusInternalServerError, err.Error(), *x
+		}
+		n, err := b.DropChat(chat)
+		if err != nil {
+			return http.StatusInternalServerError, err.Error(), *x
+		}
+		x.dropped = n
+	case "forget":
+		// A group the bot was removed from leaves the list; what it held
+		// goes too. What was delivered stays in its inbox.
+		if !l.Left {
+			return http.StatusConflict, l.Title + " is still a chat of the bot: unlink it instead (forget is for a group the bot was removed from)", *x
+		}
+		b, err := s.bridgeFor(id)
+		if err != nil {
+			return http.StatusInternalServerError, err.Error(), *x
+		}
+		n, err := b.DropChat(chat)
+		if err != nil {
+			return http.StatusInternalServerError, err.Error(), *x
+		}
+		x.dropped = n
+		if err := b.Update(func(c *Config) {
+			c.Chats = slices.DeleteFunc(c.Chats, func(l ChatLink) bool { return l.ChatID == chat })
+		}); err != nil {
+			return http.StatusInternalServerError, err.Error(), *x
+		}
+		x.forgot = &ChatStatus{ChatLink: *l}
+		s.logf("telegram %s: chat %d forgotten", id, chat)
+		s.changed()
 	case "check":
 		if l.Kind == KindDM {
 			return http.StatusBadRequest, "check is for a group: whether the bot is an admin there", *x

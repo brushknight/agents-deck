@@ -1501,3 +1501,4 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 .tgneed-t > span { font: 500 12px/17px var(--f-mono); }
 .btn.tgreview { background: var(--term); color: var(--orange); border-color: var(--term); flex: none; }
 .btn.tgreview:hover:not(:disabled) { color: var(--ink); background: var(--term); }
+.tgacts > .btn.def { outline: 2px solid var(--ink); outline-offset: 3px; }

@@ -148,7 +148,8 @@ func telegramInDemo() bool {
 }
 
 // telegramCmd: agentctl telegram [--bridge <id>] [setup | chats | link <agent> [--chat <c>] | unlink [--chat <c>] |
-// answers telegram|mirror [--chat <c>] | approve [--chat <c>] [--yes] | deny [--chat <c>] | ack [<alert>] | drop | pair |
+// answers telegram|mirror [--chat <c>] | approve [--chat <c>] [--yes] | deny [--chat <c>] | ack [<alert>] | drop [--chat <c>] |
+// forget --chat <c> | pair |
 // user <id> | off | status].
 // Everything goes through the service (/local/telegram), which keeps each
 // bridge's token in the keystore; the token is read here without echo and
@@ -222,6 +223,11 @@ func telegramCmd(args []string) error {
 		req.Op = "unlink"
 	case "ack":
 		req.Op, req.Sender = "ack", argAt(args, 1)
+	case "forget":
+		if *chat == "" {
+			return errors.New("usage: agentctl telegram forget --chat <title or id>   (a group the bot was removed from)")
+		}
+		req.Op = "forget"
 	case "approve", "deny":
 		req.Op = sub
 		if sub == "approve" && !*yes {
@@ -235,13 +241,13 @@ func telegramCmd(args []string) error {
 	case "off":
 		req.Op = "off"
 	default:
-		return fmt.Errorf("unknown telegram command %q: setup, chats, link, unlink, answers, approve, deny, ack, drop, pair, user, off, status", sub)
+		return fmt.Errorf("unknown telegram command %q: setup, chats, link, unlink, answers, approve, deny, ack, drop, forget, pair, user, off, status", sub)
 	}
 	var st telegram.BridgeStatus
 	if err := callTimeout("POST", "/local/telegram", req, &st, 40*time.Second); err != nil {
 		return err
 	}
-	if st.Chat != nil { // link, unlink, answers, approve or deny for one chat
+	if st.Chat != nil { // link, unlink, answers, approve, deny, drop or forget for one chat
 		fmt.Println(chatDone(req, st))
 		return nil
 	}
@@ -342,6 +348,13 @@ func chatDone(req telegram.Request, st telegram.BridgeStatus) string {
 		answers = "mirror everything"
 	}
 	switch req.Op {
+	case "drop":
+		return fmt.Sprintf("Dropped %s from %s: deleted from this computer; they stay in Telegram.", plural(st.Dropped, "held message"), c.Title)
+	case "forget":
+		if st.Dropped > 0 {
+			return fmt.Sprintf("%s is off the list, and its %s dropped. What it delivered stays in the inbox.", c.Title, plural(st.Dropped, "held message"))
+		}
+		return c.Title + " is off the list. What it delivered stays in the inbox."
 	case "approve":
 		if c.Kind == telegram.KindDM {
 			return c.Title + " approved: paired. Messages there go to " + cmp.Or(c.Agent, "no agent yet (agentctl telegram link <agent id>)") + "."
