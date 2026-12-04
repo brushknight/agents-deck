@@ -1586,9 +1586,12 @@ const sending = new Map(); // prompt id -> { key, status }
 function agentKey(a) { return `${a.id}|${a.status}|${a.waiting?.id || ''}|${a.resumable ? 'r' : ''}|${a.account?.name || ''}|${(S.accounts || []).map((x) => x.name).join(',')}`; }
 const post = (a, path, body) => api('POST', `/v1/agents/${encodeURIComponent(a.id)}/${path}`, body);
 
+// goesOut: when a call waiting for machine n goes: once it is back, or, for a
+// machine still connecting (never away), once it answers.
+const goesOut = (n) => ((S.machines?.machines || []).find((m) => m.name === n)?.connecting ? 'goes out once it answers' : 'goes out once it is back');
 // waitsFor: a call for another machine's agent while that machine is out of
 // reach: it waits in this machine's outbox (202 {"waiting": machine}).
-const waitsFor = (r) => `waits for ${r.waiting}, goes out once it is back.`.replace(/^w/, 'W');
+const waitsFor = (r) => `waits for ${r.waiting}, ${goesOut(r.waiting)}.`.replace(/^w/, 'W');
 
 // terminalThere: where another machine's agent's terminal is.
 const terminalThere = (a) => `Its terminal is on ${machineOf(a)}`;
@@ -2245,7 +2248,7 @@ function buildBar(a, body, view) {
       opts.push(b); list.append(b);
     }
     const s = sending.get(w.id);
-    if (s) { lock(true); say2(note, s.status === 'waits' ? `${s.key}: waits for ${machineOf(a)}, goes out once it is back.` : s.status === 'sent' ? `Sent ${s.key}. Waiting for the agent…` : `Sending ${s.key}…`); }
+    if (s) { lock(true); say2(note, s.status === 'waits' ? `${s.key}: waits for ${machineOf(a)}, ${goesOut(machineOf(a))}.` : s.status === 'sent' ? `Sent ${s.key}. Waiting for the agent…` : `Sending ${s.key}…`); }
     view.answer = (key) => { if ((w.options || []).some((o) => o.key === key)) answer(key); };
     const free = w.kind === 'input' || !(w.options || []).length;
     const own = typable ? ownRow(free ? 'What should it do?' : w.kind === 'permission' ? 'Tell it what to do instead' : 'Type your own answer', 'Send', false, async (text, input) => {
@@ -4695,7 +4698,7 @@ function awayBanner(m) {
   const asks = mnAsks(m);
   const bits = [' · its agents keep running there, nothing restarts by itself'];
   if (asking) bits.push(` · ${asking === 1 ? 'one was' : `${say(asking).toLowerCase()} were`} waiting on you`);
-  if (m.waiting) bits.push(` · ${plural(m.waiting, 'call waits', 'calls wait')} and ${m.waiting === 1 ? 'goes' : 'go'} out once it is back`);
+  if (m.waiting) bits.push(` · ${plural(m.waiting, 'call waits', 'calls wait')} and ${m.waiting === 1 ? 'goes' : 'go'} out once it ${m.connecting ? 'answers' : 'is back'}`);
   const open = mnChoose === m.name;
   const ban = h('div', { class: 'banner mnban', role: 'status', 'data-mn': m.name }, mnLetter(m.name, '', true),
     h('span', { class: 'grow' }, h('b', {}, `${m.name} is ${w} since ${whenAt(m.awaySince)} · ${forHow(m.awaySince)}`), bits.join('')),
