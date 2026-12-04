@@ -28,6 +28,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/pki"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/store"
+	"github.com/brushknight/agents-deck/backend/internal/teams"
 )
 
 // Controller performs agent actions; the live daemon and demo mode implement it.
@@ -148,6 +149,9 @@ type Server struct {
 	// Projects is the project list MCP's project tools change (the admin
 	// service; nil: no project tools).
 	Projects ProjectBook
+	// Teams is the team file (teams.json): the hierarchy on the agent map.
+	// nil: none, and PUT /v1/teams is refused.
+	Teams *teams.Book
 
 	// Guard holds what can wait while the computer is busy (cpuguard):
 	// queued prompts. Starting agents is never held. nil: nothing is held.
@@ -219,6 +223,9 @@ func (s *Server) api() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"machines": ms})
 	})
+	mux.HandleFunc("GET /v1/teams", s.getTeams)
+	mux.HandleFunc("PUT /v1/teams", s.putTeams)
+	mux.HandleFunc("GET /v1/map", s.getMap)
 	mux.HandleFunc("POST /v1/stash", s.postStash)
 	mux.HandleFunc("POST /v1/magic/view", s.postMagicView)
 	mux.HandleFunc("POST /v1/agents/{id}/answer", func(w http.ResponseWriter, r *http.Request) {
@@ -541,7 +548,8 @@ func (s *Server) act(w http.ResponseWriter, err error) {
 	}
 }
 
-// events streams full snapshots: one on connect, one per change (debounced), pings every 15s.
+// events streams full snapshots: one on connect, one per change (debounced),
+// pings every 15s; "map" (the map of ?view=) when the team file changes.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
@@ -559,6 +567,16 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		c, cancel := s.Node.Subscribe()
 		defer cancel()
 		nodes = c
+	}
+	var team <-chan struct{} // "map" when the team file changed
+	if s.Teams != nil {
+		c, cancel := s.Teams.Subscribe()
+		defer cancel()
+		team = c
+	}
+	view, ok := viewOf(r)
+	if !ok {
+		view = teams.DefaultView
 	}
 	rc := http.NewResponseController(w)
 	send := func() bool {
@@ -588,6 +606,13 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			if !send() {
 				return
 			}
+		case <-team:
+			b, _ := json.Marshal(s.agentMap(r, view))
+			_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			if _, err := fmt.Fprintf(w, "event: map\ndata: %s\n\n", b); err != nil {
+				return
+			}
+			fl.Flush()
 		case e := <-nodes:
 			var b []byte
 			if e.Kind == "machines" {

@@ -159,7 +159,8 @@ func TestAgentParity(t *testing.T) {
 		Subagents: []model.Subagent{{ID: "s", Title: "sub", Type: "Explore", Tool: "Grep"}}, Queued: 2, Slowed: true, SlowedByYou: true, CPU: 12.5,
 		Pet: &model.Pet{Name: "Nib", Stage: "kid", Level: 6, Ate: 160000, LevelFrom: 152588, NextAt: 190735, Hearts: 3, Mood: "fed",
 			Ready: true, Hat: &model.PetHat{Shape: "devil horns", Color: "teal"}, HatchedAt: now},
-		StartedAt: now, UpdatedAt: now, LastActive: now.Add(-time.Hour), OutUntil: now.Add(time.Hour), Machine: "attic", MachineTag: "a", Reachable: true}
+		StartedAt: now, UpdatedAt: now, LastActive: now.Add(-time.Hour), OutUntil: now.Add(time.Hour), Machine: "attic", MachineTag: "a", Reachable: true,
+		Parent: "k3f9a2", Role: "member", Orphan: true, Stuck: true}
 	p := toPB(full, 1|2|4|8).ProtoReflect()
 	var missing []string
 	for i := range desc.Fields().Len() {
@@ -180,7 +181,7 @@ func TestAgentParity(t *testing.T) {
 	// A tile-only subscription leaves the card fields out.
 	tile := toPB(full, uint32(linkpb.FieldGroup_FIELDS_TILE))
 	if tile.Cwd != "" || tile.Waiting != nil || tile.Tokens != nil || tile.Title != "t" || tile.SubagentCount != 1 || tile.AttentionSlot != 2 ||
-		!tile.Slowed || !tile.SlowedByYou || tile.Cpu != 0 {
+		!tile.Slowed || !tile.SlowedByYou || tile.Cpu != 0 || !tile.Orphan || !tile.Stuck || tile.Parent != "" {
 		t.Errorf("tile fields: %+v", tile)
 	}
 	// The project goes with the tile, the folder it matched with the card;

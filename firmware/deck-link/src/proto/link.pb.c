@@ -99,6 +99,12 @@ PB_BIND(agentsdeck_link_v1_HatchPet, agentsdeck_link_v1_HatchPet, AUTO)
 PB_BIND(agentsdeck_link_v1_ListMachines, agentsdeck_link_v1_ListMachines, AUTO)
 
 
+PB_BIND(agentsdeck_link_v1_GetTeams, agentsdeck_link_v1_GetTeams, AUTO)
+
+
+PB_BIND(agentsdeck_link_v1_GetMap, agentsdeck_link_v1_GetMap, AUTO)
+
+
 PB_BIND(agentsdeck_link_v1_Move, agentsdeck_link_v1_Move, AUTO)
 
 
@@ -174,6 +180,18 @@ PB_BIND(agentsdeck_link_v1_AccountInfo, agentsdeck_link_v1_AccountInfo, AUTO)
 PB_BIND(agentsdeck_link_v1_MachineList, agentsdeck_link_v1_MachineList, 2)
 
 
+PB_BIND(agentsdeck_link_v1_TeamFile, agentsdeck_link_v1_TeamFile, 2)
+
+
+PB_BIND(agentsdeck_link_v1_TeamInfo, agentsdeck_link_v1_TeamInfo, 2)
+
+
+PB_BIND(agentsdeck_link_v1_ReportsTo, agentsdeck_link_v1_ReportsTo, AUTO)
+
+
+PB_BIND(agentsdeck_link_v1_MapProblems, agentsdeck_link_v1_MapProblems, 2)
+
+
 PB_BIND(agentsdeck_link_v1_MachineInfo, agentsdeck_link_v1_MachineInfo, AUTO)
 
 
@@ -211,6 +229,8 @@ PB_BIND(agentsdeck_link_v1_FirmwareStatus, agentsdeck_link_v1_FirmwareStatus, AU
 
 
 PB_BIND(agentsdeck_link_v1_Project, agentsdeck_link_v1_Project, AUTO)
+
+
 
 
 

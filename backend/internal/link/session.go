@@ -758,6 +758,8 @@ var Routes = map[string]string{
 	"send_prompt":    "POST /v1/agents/{id}/prompt",
 	"queue":          "GET /v1/agents/{id}/queue | POST /v1/agents/{id}/queue/{qid}/cancel",
 	"list_machines":  "GET /v1/machines",
+	"get_teams":      "GET /v1/teams",
+	"get_map":        "GET /v1/map",
 	"dismiss":        "POST /v1/agents/{id}/dismiss",
 	"resume":         "POST /v1/agents/{id}/resume",
 	"move":           "POST /v1/agents/{id}/move",
@@ -842,6 +844,46 @@ func (s *Session) command(f *linkpb.Frame) error {
 					AwaySinceMs: uint64(max(ms(x.AwaySince), 0)), RttMs: uint32(x.RttMs), Version: x.Version, Waiting: uint32(x.Waiting), OneWay: x.OneWay})
 			}
 			return &linkpb.Frame{Body: &linkpb.Frame_MachineList{MachineList: l}}
+		})
+	case *linkpb.Frame_GetTeams:
+		return s.typed(f.Seq, "/v1/teams", func(raw []byte) *linkpb.Frame {
+			var r struct {
+				Root  string
+				Teams []struct {
+					Name, Project, Lead string
+					Members             []string
+				}
+				ReportsTo map[string]string
+			}
+			_ = json.Unmarshal(raw, &r)
+			t := &linkpb.TeamFile{Root: r.Root}
+			for _, x := range r.Teams {
+				t.Teams = append(t.Teams, &linkpb.TeamInfo{Name: x.Name, Project: x.Project, Lead: x.Lead, Members: x.Members})
+			}
+			ids := make([]string, 0, len(r.ReportsTo))
+			for id := range r.ReportsTo {
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			for _, id := range ids {
+				t.ReportsTo = append(t.ReportsTo, &linkpb.ReportsTo{AgentId: id, Parent: r.ReportsTo[id]})
+			}
+			return &linkpb.Frame{Body: &linkpb.Frame_TeamFile{TeamFile: t}}
+		})
+	case *linkpb.Frame_GetMap:
+		path := "/v1/map"
+		if v := b.GetMap.GetView(); v != "" {
+			path += "?view=" + url.QueryEscape(v)
+		}
+		return s.typed(f.Seq, path, func(raw []byte) *linkpb.Frame {
+			var r struct {
+				Problems struct{ Stuck, Error, Orphan []string }
+			}
+			_ = json.Unmarshal(raw, &r)
+			p := r.Problems
+			return &linkpb.Frame{Body: &linkpb.Frame_MapProblems{MapProblems: &linkpb.MapProblems{
+				Stuck: p.Stuck, Error: p.Error, Orphan: p.Orphan,
+				StuckTotal: uint32(len(p.Stuck)), ErrorTotal: uint32(len(p.Error)), OrphanTotal: uint32(len(p.Orphan))}}}
 		})
 	case *linkpb.Frame_ListAccounts:
 		return s.typed(f.Seq, "/v1/accounts", func(raw []byte) *linkpb.Frame {

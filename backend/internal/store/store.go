@@ -13,6 +13,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/limits"
 	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/teams"
 )
 
 // Entry is one agent: the wire view plus private bookkeeping.
@@ -213,6 +214,14 @@ type Store struct {
 	// after this machine's own (nil: none).
 	Machine func() string
 	Remote  func() []model.Agent
+
+	// Team gives every agent, this machine's and the others', its parent,
+	// role and orphan mark from the team file (teams.Place). nil: none.
+	Team func(agents []model.Agent)
+	// StuckAfter is how long one of this machine's agents may work or wait
+	// with no status change before it is stuck (nil or 0: never). Other
+	// machines' agents come with their own machine's answer.
+	StuckAfter func() time.Duration
 
 	// The "Needs you" grid (attention.go): the clock and the random free
 	// spot (tests set both), how long an agent stays after it stops needing
@@ -513,7 +522,12 @@ func (s *Store) snapshot(withRemote bool) model.State {
 	}
 	hat, account, project, queued, slow, pet, lims := s.Hat, s.Account, s.Project, s.Queued, s.Slow, s.Pet, s.Limits
 	machine, remote := s.Machine, s.Remote
+	team, stuckAfter := s.Team, s.StuckAfter
 	s.mu.Unlock()
+	var after time.Duration
+	if stuckAfter != nil {
+		after = stuckAfter()
+	}
 	var counts map[string]int
 	if queued != nil {
 		counts = queued()
@@ -527,8 +541,9 @@ func (s *Store) snapshot(withRemote bool) model.State {
 	if lims != nil {
 		ls = lims()
 	}
-	now := time.Now()
+	now := s.now()
 	for i := range agents {
+		agents[i].Stuck = teams.Stuck(agents[i], now, after)
 		agents[i].Queued = counts[agents[i].ID]
 		by := slowedBy[agents[i].ID]
 		agents[i].Slowed, agents[i].SlowedByYou, agents[i].CPU = by != "", by == "you", cpu[agents[i].ID]
@@ -563,6 +578,9 @@ func (s *Store) snapshot(withRemote bool) model.State {
 			next++
 			agents = append(agents, a)
 		}
+	}
+	if team != nil {
+		team(agents)
 	}
 	return model.State{
 		Server: model.Server{Name: s.Name, Version: s.Version, Time: time.Now().UTC()},

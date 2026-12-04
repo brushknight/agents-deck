@@ -130,10 +130,18 @@ type Agent struct {
 	Project       *Project   `json:"project,omitempty"`       // the project its working folder is in (nil: none)
 	ProjectFolder string     `json:"projectFolder,omitempty"` // the project folder it matched, in full ("" = no project)
 	Pet           *Pet       `json:"pet,omitempty"`           // its pet (nil: Agent pets is off)
-	StartedAt     time.Time  `json:"startedAt"`
-	UpdatedAt     time.Time  `json:"updatedAt"`
-	LastActive    time.Time  `json:"lastActive,omitzero"` // its latest message sent or received (zero: not known yet)
-	OutUntil      time.Time  `json:"outUntil,omitzero"`   // its account (or its model) is out of usage until then (zero: not out)
+	// The hierarchy, from the team file (internal/teams): its parent's id
+	// ("" = none), its role (lead | member | solo), whether it is an orphan
+	// (its project has a team, but it has no live parent), and whether it is
+	// stuck (working or waiting with no status change for "stuck after").
+	Parent     string    `json:"parent"`
+	Role       string    `json:"role"`
+	Orphan     bool      `json:"orphan"`
+	Stuck      bool      `json:"stuck"`
+	StartedAt  time.Time `json:"startedAt"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+	LastActive time.Time `json:"lastActive,omitzero"` // its latest message sent or received (zero: not known yet)
+	OutUntil   time.Time `json:"outUntil,omitzero"`   // its account (or its model) is out of usage until then (zero: not out)
 }
 
 // Hat is the pixel hat an agent wears, picked by its working folder: shape
