@@ -48,6 +48,14 @@ func (l *logs) all() string {
 	return strings.Join(l.lines, "\n")
 }
 
+// linkApproved links the made-up group with /link and approves it here.
+func linkApproved(t *testing.T, h *harness, id int64) {
+	t.Helper()
+	ctx := context.Background()
+	must(t, h.handle(ctx, groupMsg(id, paired, "/link")))
+	must(t, h.Approve(ctx, groupID))
+}
+
 func chatHarness(t *testing.T, f *fakeAPI) (*harness, *logs) {
 	h := newHarness(t, f, Config{ID: "default", UserID: paired, UserName: "Test User", Agent: "m4x8z1"})
 	l := &logs{}
@@ -65,9 +73,9 @@ func TestTwoChatsTwoAgents(t *testing.T) {
 	h, _ := chatHarness(t, f)
 	ctx := context.Background()
 
-	must(t, h.handle(ctx, groupMsg(1, paired, "/link")))
+	linkApproved(t, h, 1)
 	c := h.Config().chat(groupID)
-	if c == nil || c.Kind != KindGroup || c.Title != "Made-up  Team" || c.ReadState != ReadAll || c.Agent != "" {
+	if c == nil || c.Kind != KindGroup || c.Title != "Made-up  Team" || c.ReadState != ReadAll || c.Agent != "" || !c.IsApproved() {
 		t.Fatalf("group entry %+v", c)
 	}
 	must(t, h.Update(func(c *Config) { c.chat(groupID).Agent = "k3f9a2" }))
@@ -98,7 +106,7 @@ func TestTwoChatsTwoAgents(t *testing.T) {
 		}
 	}
 	sent := f.chatsSent()
-	if len(sent) != 3 || sent[0] != fmt.Sprint(groupID) { // "Linked", then one answer per batch
+	if len(sent) != 4 || sent[0] != fmt.Sprint(groupID) || sent[1] != fmt.Sprint(groupID) { // "waiting", "Approved", then one answer per batch
 		t.Fatalf("answers went to %v (%q)", sent, f.replies())
 	}
 	st := h.Status()
@@ -147,8 +155,8 @@ func TestLinkNeedsAdmin(t *testing.T) {
 	h, _ := chatHarness(t, f)
 	ctx := context.Background()
 	f.member[fmt.Sprint(groupID)] = "member"
-	must(t, h.handle(ctx, groupMsg(1, paired, "/link")))
-	if c := h.Config().chat(groupID); c == nil || c.ReadState != ReadCommands || !strings.Contains(f.replies()[0], "Make me an admin") {
+	linkApproved(t, h, 1)
+	if c := h.Config().chat(groupID); c == nil || c.ReadState != ReadCommands || !strings.Contains(f.replies()[1], "Approved. I'm not an admin") {
 		t.Fatalf("/link without admin: %+v %q", h.Config().Chats, f.replies())
 	}
 	f.member[fmt.Sprint(groupID)] = "administrator"
@@ -185,7 +193,7 @@ func TestBotMembership(t *testing.T) {
 		t.Fatalf("chats %+v, left %v", h.Config().Chats, f.left)
 	}
 
-	must(t, h.handle(ctx, groupMsg(1, paired, "/link")))
+	linkApproved(t, h, 1)
 	must(t, h.Update(func(c *Config) { c.chat(groupID).Agent = "k3f9a2" }))
 	must(t, h.handle(ctx, groupMsg(2, paired, "made-up note")))
 	n := len(f.replies())
@@ -207,7 +215,7 @@ func TestHeldOncePerBatch(t *testing.T) {
 	f := newFake(t)
 	h, _ := chatHarness(t, f)
 	ctx := context.Background()
-	must(t, h.handle(ctx, groupMsg(1, paired, "/link")))
+	linkApproved(t, h, 1)
 	n := len(f.replies())
 	for i := range 3 {
 		must(t, h.handle(ctx, groupMsg(int64(2+i), paired, "made-up note")))
@@ -238,7 +246,7 @@ func TestSupergroupMigration(t *testing.T) {
 	f := newFake(t)
 	h, _ := chatHarness(t, f)
 	ctx := context.Background()
-	must(t, h.handle(ctx, groupMsg(1, paired, "/link")))
+	linkApproved(t, h, 1)
 	must(t, h.handle(ctx, groupMsg(2, paired, "made-up held note")))
 	h.CloseNow()
 	if h.Status().Held != 1 {
@@ -322,7 +330,7 @@ func TestMigrateV1(t *testing.T) {
 	check := func(s *Service) {
 		t.Helper()
 		c, _ := s.config("default")
-		if a, title := c.DMAgent(); len(c.Chats) != 1 || c.Chats[0].ChatID != 42 || c.Chats[0].Kind != KindDM || a != "m4x8z1" || title != "Sorting desk" || c.Agent != "" || c.Offset != 7 {
+		if a, title := c.DMAgent(); len(c.Chats) != 1 || c.Chats[0].ChatID != 42 || c.Chats[0].Kind != KindDM || !c.Chats[0].IsApproved() || a != "m4x8z1" || title != "Sorting desk" || c.Agent != "" || c.Offset != 7 {
 			t.Fatalf("default: %+v", c)
 		}
 		if sp, _ := s.config("spare"); len(sp.Chats) != 0 || sp.Agent != "k3f9a2" {
@@ -339,12 +347,12 @@ func TestMigrateV1(t *testing.T) {
 			t.Fatalf("left behind: %v", days)
 		}
 		b, _ := os.ReadFile(path)
-		if !strings.Contains(string(b), `"v": 2`) {
-			t.Fatalf("not v2:\n%s", b)
+		if !strings.Contains(string(b), `"v": 3`) {
+			t.Fatalf("not v3:\n%s", b)
 		}
 	}
 	check(s)
-	// Run again on a v1 file (as if the crash came before the v2 write): the
+	// Run again on a v1 file (as if the crash came before the new write): the
 	// backup isn't overwritten, nothing moves twice, nothing moves into itself.
 	must(t, os.WriteFile(path, []byte(strings.Replace(v1, `"offset":7`, `"offset":7,"debounceSeconds":3`, 1)), 0o600))
 	check(load())
@@ -354,7 +362,10 @@ func TestMigrateV1(t *testing.T) {
 	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
 		t.Errorf("telegram.json is %v", fi.Mode().Perm())
 	}
-	check(load()) // v2: left alone
+	check(load()) // v3: left alone
+	if _, err := os.Stat(path + ".v2.bak"); err == nil {
+		t.Error("a v1 file made a v2 backup")
+	}
 }
 
 // A whole session with a token the network can't reach: the token is in no

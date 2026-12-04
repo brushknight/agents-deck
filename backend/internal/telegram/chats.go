@@ -1,9 +1,11 @@
 package telegram
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,13 +24,18 @@ const (
 	ReadAll      = "all"      // every message: a private chat, or a group where the bot is an admin
 	ReadCommands = "commands" // a group where the bot isn't an admin (any more): only commands reach it
 	ReadUnknown  = "unknown"
+
+	// A chat's approval. Only an approved chat reaches an agent; a chat
+	// with no mark is pending, so a mistake fails closed.
+	Approved = "approved"
+	Pending  = "pending"
 )
 
 // ChatLink is one chat the bridge's bot serves: the private chat with the
 // paired account, or a group it linked with /link. Each goes to its own
-// agent. An entry is only ever made by the paired account (pairing, or
-// /link in a group where the bot is an admin), never because someone added
-// the bot somewhere.
+// agent. An entry is only ever made by a right pairing code or by the
+// paired account's /link, never because someone added the bot somewhere,
+// and it waits (pending) until it is approved on this computer.
 type ChatLink struct {
 	ChatID     int64     `json:"chatId"`
 	Kind       string    `json:"kind"`
@@ -39,6 +46,23 @@ type ChatLink struct {
 	Left       bool      `json:"left,omitempty"`      // the bot was removed: its batches are held
 	ReadState  string    `json:"readState,omitempty"` // all, commands or unknown
 	Answers    string    `json:"answers,omitempty"`   // telegram (""), or mirror
+	// Approval: approved, else pending. RequestedAt: when it asked;
+	// ApprovedAt: when it was approved. FromID and FromName: the account
+	// that asked (the right code, or /link), its name cleaned.
+	Approval    string    `json:"approval,omitempty"`
+	RequestedAt time.Time `json:"requestedAt,omitzero"`
+	ApprovedAt  time.Time `json:"approvedAt,omitzero"`
+	FromID      int64     `json:"fromId,omitempty"`
+	FromName    string    `json:"fromName,omitempty"`
+}
+
+// IsApproved: the chat may reach an agent.
+func (l *ChatLink) IsApproved() bool { return l != nil && l.Approval == Approved }
+
+func (l *ChatLink) approve(now time.Time) {
+	if l.Approval != Approved {
+		l.Approval, l.ApprovedAt = Approved, now
+	}
 }
 
 // chat is the entry for a chat id, or nil.
@@ -58,7 +82,8 @@ func (c Config) clone() Config {
 }
 
 // ensureDM: once paired, the private chat is an entry (its id is the user's),
-// and an agent linked before pairing moves into it.
+// and an agent linked before pairing moves into it. It is approved: the
+// user id is only ever set by an approval or by agentctl on this computer.
 func (c *Config) ensureDM(now time.Time) {
 	if c.UserID == 0 {
 		return
@@ -68,6 +93,7 @@ func (c *Config) ensureDM(now time.Time) {
 		c.Chats = append(c.Chats, ChatLink{ChatID: c.UserID, Kind: KindDM, LinkedAt: now, ReadState: ReadAll})
 		d = &c.Chats[len(c.Chats)-1]
 	}
+	d.approve(now)
 	if t := clip(clean(c.UserName), 128); t != "" {
 		d.Title = t
 	}
@@ -95,10 +121,54 @@ func (c *Config) setDM(agent, title string) {
 	c.Agent, c.AgentTitle = agent, title
 }
 
-// unpair keeps the private chat's agent for whoever pairs next.
+// unpair keeps the private chat's agent for whoever pairs next, and drops
+// a private chat still waiting for approval.
 func (c *Config) unpair() {
 	c.Agent, c.AgentTitle = c.DMAgent()
 	c.UserID, c.UserName = 0, ""
+	c.Chats = slices.DeleteFunc(c.Chats, func(l ChatLink) bool { return l.Kind == KindDM && !l.IsApproved() })
+}
+
+// pendingDM is the private chat waiting for approval from account id, or nil.
+func (c Config) pendingDM(id int64) *ChatLink {
+	if l := c.chat(id); l != nil && l.Kind == KindDM && !l.IsApproved() {
+		return l
+	}
+	return nil
+}
+
+// approveChat approves a waiting chat; a private chat pairs the account
+// that asked. It returns the chat's kind, "" when none was waiting.
+func (c *Config) approveChat(chat int64, now time.Time) string {
+	l := c.chat(chat)
+	if l == nil || l.IsApproved() {
+		return ""
+	}
+	if l.Kind == KindDM {
+		c.UserID, c.UserName = l.FromID, l.FromName
+	}
+	l.approve(now)
+	return l.Kind
+}
+
+// denyChat removes a waiting chat; false when none was waiting.
+func (c *Config) denyChat(chat int64) bool {
+	n := len(c.Chats)
+	c.Chats = slices.DeleteFunc(c.Chats, func(l ChatLink) bool { return l.ChatID == chat && !l.IsApproved() })
+	return len(c.Chats) < n
+}
+
+// approveAll marks every chat approved: the chats a file had before
+// approval existed were all made by the paired account.
+func approveAll(cfgs []Config, now time.Time) {
+	for i := range cfgs {
+		for j := range cfgs[i].Chats {
+			l := &cfgs[i].Chats[j]
+			if l.Approval != Approved {
+				l.Approval, l.ApprovedAt = Approved, cmp.Or(l.LinkedAt, now)
+			}
+		}
+	}
 }
 
 // retitle keeps agent's title in every chat linked to it.
@@ -187,18 +257,22 @@ func (b *Bridge) group(ctx context.Context, m *Message, cmd, arg string) error {
 		return nil
 	}
 	link := cfg.chat(m.Chat.ID)
+	switch {
+	case cmd == "/start" && arg != "": // a pairing code shows to every member here
+		b.reply(ctx, cfg.UserID, txtPairInGroup)
+		return nil
+	case cmd == "/link":
+		return b.linkGroup(ctx, m)
+	case link != nil && !link.IsApproved(): // waiting: nothing kept, the bot says so now and then
+		b.awaiting(ctx, m.Chat.ID, txtGroupAwaiting)
+		return nil
+	}
 	switch cmd {
 	case "/start", "/help":
-		if arg != "" && cmd == "/start" { // a pairing code shows to every member here
-			b.reply(ctx, cfg.UserID, txtPairInGroup)
-			return nil
-		}
 		if link != nil {
 			b.reply(ctx, m.Chat.ID, txtGroupHelp(b.nameOf(link.Agent, link.AgentTitle)))
 		}
 		return nil
-	case "/link":
-		return b.linkGroup(ctx, m)
 	case "/status":
 		if link != nil {
 			b.reply(ctx, m.Chat.ID, b.statusText(m.Chat.ID))
@@ -212,8 +286,13 @@ func (b *Bridge) group(ctx context.Context, m *Message, cmd, arg string) error {
 }
 
 // linkGroup makes a group a chat of this bridge (the paired account sent
-// /link there), or brings back one the bot had left.
+// /link there), or brings back one the bot had left. A new group waits for
+// approval on this computer: other members can reach its agent too.
 func (b *Bridge) linkGroup(ctx context.Context, m *Message) error {
+	if l := b.Config().chat(m.Chat.ID); l != nil && !l.IsApproved() {
+		b.awaiting(ctx, m.Chat.ID, txtGroupAwaiting)
+		return nil
+	}
 	kind := KindGroup
 	if m.Chat.Type == "supergroup" {
 		kind = KindSupergroup
@@ -224,16 +303,24 @@ func (b *Bridge) linkGroup(ctx context.Context, m *Message) error {
 		return nil
 	}
 	var agent, title string
+	var approved bool
 	if err := b.Update(func(c *Config) {
 		l := c.chat(m.Chat.ID)
 		if l == nil {
-			c.Chats = append(c.Chats, ChatLink{ChatID: m.Chat.ID, LinkedAt: b.now()})
+			now := b.now()
+			c.Chats = append(c.Chats, ChatLink{ChatID: m.Chat.ID, LinkedAt: now, Approval: Pending, RequestedAt: now,
+				FromID: m.From.ID, FromName: clip(clean(m.From.Name()), 64)})
 			l = &c.Chats[len(c.Chats)-1]
 		}
 		l.Kind, l.Title, l.Left, l.ReadState = kind, clip(clean(m.Chat.Title), 128), false, read
-		agent, title = l.Agent, l.AgentTitle
+		agent, title, approved = l.Agent, l.AgentTitle, l.IsApproved()
 	}); err != nil {
 		return err
+	}
+	if !approved {
+		b.logf("chat %d: waiting for approval (%s, reads %s)", m.Chat.ID, kind, read)
+		b.awaiting(ctx, m.Chat.ID, txtGroupAwaiting)
+		return nil
 	}
 	b.logf("chat %d: linked (%s, reads %s)", m.Chat.ID, kind, read)
 	msg := txtLinked(b.nameOf(agent, title))

@@ -60,8 +60,9 @@ var (
 )
 
 const (
-	maxBatch = 30 // a batch closes at once with this many messages
-	PairTTL  = 10 * time.Minute
+	maxBatch   = 30 // a batch closes at once with this many messages
+	PairTTL    = 10 * time.Minute
+	awaitEvery = 10 * time.Minute // a chat waiting for approval is told so at most this often
 )
 
 // Bridge is one bot bound to one Telegram account. Each of its chats (the
@@ -92,6 +93,8 @@ type Bridge struct {
 
 	ignoredDay   string // the day ignoredToday counts
 	ignoredToday int
+
+	saidAwait map[int64]time.Time // when each waiting chat was last told it waits
 
 	work sync.Mutex // closing and delivering batches, one at a time
 }
@@ -523,16 +526,13 @@ func (b *Bridge) handle(ctx context.Context, m *Message) error {
 	}
 	cfg := b.Config()
 	if cfg.UserID == 0 || m.From.ID != cfg.UserID {
+		if cfg.UserID == 0 && cfg.pendingDM(m.From.ID) != nil { // waiting: nothing kept
+			b.awaiting(ctx, m.Chat.ID, txtAwaitingApproval)
+			return nil
+		}
 		if cmd == "/start" && cfg.UserID == 0 && cfg.PairCode != "" && b.now().Before(cfg.PairUntil) &&
 			strings.EqualFold(pairDigits(arg), pairDigits(cfg.PairCode)) {
-			if err := b.Update(func(c *Config) {
-				c.UserID, c.UserName, c.PairCode, c.PairUntil = m.From.ID, m.From.Name(), "", time.Time{}
-			}); err != nil {
-				return err
-			}
-			b.logf("paired with a Telegram account")
-			b.reply(ctx, m.Chat.ID, txtPaired(b.nameOf(b.Config().DMAgent())))
-			return nil
+			return b.askApproval(ctx, m)
 		}
 		b.stranger(m.Chat.ID)
 		return nil
@@ -546,6 +546,98 @@ func (b *Bridge) handle(ctx context.Context, m *Message) error {
 		return nil
 	}
 	return b.add(m)
+}
+
+// askApproval: a right pairing code never lets anyone in by itself. The
+// code is used up, and the private chat waits, with who sent it, until it
+// is approved on this computer.
+func (b *Bridge) askApproval(ctx context.Context, m *Message) error {
+	now := b.now()
+	if err := b.Update(func(c *Config) {
+		c.PairCode, c.PairUntil = "", time.Time{}
+		l := c.chat(m.From.ID)
+		if l == nil {
+			c.Chats = append(c.Chats, ChatLink{ChatID: m.From.ID})
+			l = &c.Chats[len(c.Chats)-1]
+		}
+		name := clip(clean(m.From.Name()), 64)
+		*l = ChatLink{ChatID: m.From.ID, Kind: KindDM, Title: name, LinkedAt: now, ReadState: ReadAll,
+			Approval: Pending, RequestedAt: now, FromID: m.From.ID, FromName: name}
+	}); err != nil {
+		return err
+	}
+	b.logf("the right pairing code came in: the private chat waits for approval")
+	b.mu.Lock()
+	b.awaitSaid(m.Chat.ID, now)
+	b.mu.Unlock()
+	b.reply(ctx, m.Chat.ID, txtApprovalAsked)
+	return nil
+}
+
+// awaiting tells a chat that waits for approval that nothing is kept, at
+// most once every awaitEvery.
+func (b *Bridge) awaiting(ctx context.Context, chat int64, text string) {
+	b.mu.Lock()
+	last := b.saidAwait[chat]
+	now := b.now()
+	say := last.IsZero() || now.Sub(last) >= awaitEvery
+	if say {
+		b.awaitSaid(chat, now)
+	}
+	b.mu.Unlock()
+	if say {
+		b.reply(ctx, chat, text)
+	}
+}
+
+// awaitSaid notes when a chat was told it waits (b.mu held).
+func (b *Bridge) awaitSaid(chat int64, at time.Time) {
+	if b.saidAwait == nil {
+		b.saidAwait = map[int64]time.Time{}
+	}
+	b.saidAwait[chat] = at
+}
+
+// Approve lets a waiting chat in: a private chat pairs its account, a
+// group starts going to its agent. The chat is told.
+func (b *Bridge) Approve(ctx context.Context, chat int64) error {
+	var kind string
+	if err := b.Update(func(c *Config) { kind = c.approveChat(chat, b.now()) }); err != nil {
+		return err
+	}
+	if kind == "" {
+		return nil
+	}
+	b.mu.Lock()
+	delete(b.saidAwait, chat)
+	b.mu.Unlock()
+	cfg := b.Config()
+	l := cfg.chat(chat)
+	b.logf("chat %d: approved", chat)
+	msg := txtApproved(b.nameOf(l.Agent, l.AgentTitle))
+	if kind != KindDM && l.ReadState != ReadAll {
+		msg = txtApprovedNotAdmin
+	}
+	b.reply(ctx, chat, msg)
+	return nil
+}
+
+// Deny removes a waiting chat and tells it once. A private chat's account
+// stays unpaired: it needs a new code.
+func (b *Bridge) Deny(ctx context.Context, chat int64) error {
+	found := false
+	if err := b.Update(func(c *Config) { found = c.denyChat(chat) }); err != nil {
+		return err
+	}
+	if !found {
+		return nil
+	}
+	b.mu.Lock()
+	delete(b.saidAwait, chat)
+	b.mu.Unlock()
+	b.logf("chat %d: denied", chat)
+	b.reply(ctx, chat, txtDenied)
+	return nil
 }
 
 // nameOf is how an agent shows in the chat: its title, else the title it
@@ -637,6 +729,9 @@ func (b *Bridge) add(m *Message) error {
 	defer b.mu.Unlock()
 	now := b.now()
 	chat := m.Chat.ID
+	if !b.cfg.chat(chat).IsApproved() { // the gate: nothing from a chat that isn't approved is kept
+		return nil
+	}
 	q := b.q(chat)
 	if q.open == nil {
 		q.open = newBatch(b.chatInbox(chat), now, m)

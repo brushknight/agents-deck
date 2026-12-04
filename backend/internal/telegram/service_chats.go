@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // resolveChat finds a bridge's chat by its Telegram id or its title (any
@@ -128,6 +129,9 @@ func (s *Service) chatOp(ctx context.Context, id string, req Request, x *extra) 
 			}
 			title = info.Title
 		}
+		if !l.IsApproved() {
+			return http.StatusConflict, l.Title + " is waiting for approval: approve it first (agentctl telegram approve --chat " + strconv.FormatInt(chat, 10) + ")", *x
+		}
 		if l.Kind != KindDM {
 			if code, msg := s.checkAdmin(ctx, id, r, l); code != http.StatusOK {
 				return code, msg, *x
@@ -168,4 +172,65 @@ func (s *Service) checkAdmin(ctx context.Context, id string, r *run, l *ChatLink
 	}
 	return http.StatusConflict, bot + " isn't an admin in " + l.Title + ", so it would only see commands.\n" +
 		"Make it an admin: the group › Edit › Administrators › Add administrator › " + bot + ". Then run this again."
+}
+
+// approval is approve or deny for a chat that waits. Only this computer
+// can do either: the handler is served on the unix socket and on
+// 127.0.0.1 with the session cookie, never on the device listener, and no
+// MCP tool calls it.
+func (s *Service) approval(ctx context.Context, id string, req Request, x *extra) (int, string, extra) {
+	cfg, _ := s.config(id)
+	r := s.runOf(id)
+	if r != nil {
+		cfg = r.bridge.Config()
+	}
+	var l *ChatLink
+	if req.Chat != "" {
+		var err error
+		if l, err = resolveChat(cfg, req.Chat); err != nil {
+			return http.StatusBadRequest, err.Error(), *x
+		}
+		if l.IsApproved() {
+			return http.StatusConflict, l.Title + " is already approved", *x
+		}
+	} else {
+		var waiting []*ChatLink
+		for i := range cfg.Chats {
+			if !cfg.Chats[i].IsApproved() {
+				waiting = append(waiting, &cfg.Chats[i])
+			}
+		}
+		switch len(waiting) {
+		case 0:
+			return http.StatusConflict, "no chat is waiting for approval", *x
+		case 1:
+			l = waiting[0]
+		default:
+			return http.StatusBadRequest, fmt.Sprintf("%d chats are waiting: say which with --chat <title or id> (agentctl telegram chats lists them)", len(waiting)), *x
+		}
+	}
+	chat := *l
+	x.chat = chat.ChatID
+	if req.Op == "approve" && chat.Kind == KindDM && cfg.UserID != 0 && cfg.UserID != chat.FromID {
+		return http.StatusConflict, "this bridge is already paired with another account: pair again first (agentctl telegram pair)", *x
+	}
+	var err error
+	switch {
+	case r != nil && req.Op == "approve":
+		err = r.bridge.Approve(ctx, chat.ChatID)
+	case r != nil:
+		err = r.bridge.Deny(ctx, chat.ChatID)
+	case req.Op == "approve": // not running: the config only; the chat isn't told
+		err = s.update(id, func(c *Config) { c.approveChat(chat.ChatID, time.Now()) })
+	default:
+		err = s.update(id, func(c *Config) { c.denyChat(chat.ChatID) })
+	}
+	if err != nil {
+		return http.StatusInternalServerError, err.Error(), *x
+	}
+	if req.Op == "deny" {
+		x.denied = &ChatStatus{ChatLink: chat}
+	}
+	s.logf("telegram %s: chat %d %sd", id, chat.ChatID, req.Op)
+	return http.StatusOK, "", *x
 }

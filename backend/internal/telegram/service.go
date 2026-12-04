@@ -74,9 +74,10 @@ type run struct {
 	retry  time.Time // the next try after it
 }
 
-// fileVersion is telegram.json's layout: 2 has chats; a file without "v" is
-// v1 (one chat per bridge) and is migrated when read.
-const fileVersion = 2
+// fileVersion is telegram.json's layout: 2 has chats, 3 has their approval;
+// a file without "v" is v1 (one chat per bridge). Older files are moved up
+// when read.
+const fileVersion = 3
 
 type file struct {
 	V       int      `json:"v"`
@@ -108,8 +109,22 @@ func (s *Service) load() error {
 		return fmt.Errorf("%s: %w", filepath.Base(s.Path), err)
 	}
 	s.cfgs = f.Bridges
-	if f.V < fileVersion {
+	if f.V < 3 {
+		// Every chat from before approval existed was made by the paired
+		// account: approved once, here. In v3 a chat with no mark waits.
+		approveAll(s.cfgs, time.Now())
+	}
+	switch {
+	case f.V < 2:
 		return s.migrateLocked(b)
+	case f.V < fileVersion:
+		if err := s.backupLocked(b, f.V); err != nil {
+			return err
+		}
+		if err := s.writeLocked(); err != nil {
+			return err
+		}
+		s.logf("telegram: telegram.json moved to v%d (chat approval): its chats count as approved", fileVersion)
 	}
 	return nil
 }
@@ -344,7 +359,8 @@ type BridgeStatus struct {
 	Dropped      int        `json:"dropped,omitempty"`   // only in the answer to drop: messages dropped
 	PairCode     string     `json:"pairCode,omitempty"`  // only in the answer to setup or pair
 	Delivered    int        `json:"delivered,omitempty"` // only in the answer to link: held batches that went
-	// Chat: only in the answer to link, unlink or answers with a chat: that chat.
+	// Chat: only in the answer to link, unlink or answers with a chat, and
+	// to approve or deny: that chat (as it was, for deny).
 	Chat *ChatStatus `json:"chat,omitempty"`
 	// DeliveredMessages: only in the answer to link with a chat: held messages that went.
 	DeliveredMessages int `json:"deliveredMessages,omitempty"`
@@ -441,13 +457,14 @@ func (s *Service) refreshTitles(id string, out *BridgeStatus) {
 
 // Request is POST /local/telegram.
 type Request struct {
-	Op     string `json:"op"`               // setup, pair, link, unlink, answers, drop, user, retry, off, remove
+	Op     string `json:"op"`               // setup, pair, link, unlink, answers, approve, deny, drop, user, retry, off, remove
 	Bridge string `json:"bridge,omitempty"` // "" = the only bridge ("default" for the first setup)
 	Token  string `json:"token,omitempty"`  // setup
 	Agent  string `json:"agent,omitempty"`  // link
 	UserID int64  `json:"userId,omitempty"` // user
-	// Chat: link, unlink or answers for one chat, by its title or Telegram
-	// id ("": the private chat; for answers, the only chat).
+	// Chat: link, unlink, answers, approve or deny for one chat, by its
+	// title or Telegram id ("": the private chat; for answers, the only
+	// chat; for approve and deny, the only one waiting).
 	Chat    string `json:"chat,omitempty"`
 	Answers string `json:"answers,omitempty"` // answers: telegram or mirror
 }
@@ -502,7 +519,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var req Request
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, `body must be {"op": "setup"|"pair"|"link"|"unlink"|"answers"|"drop"|"user"|"retry"|"off"|"remove", "bridge": …}`)
+		writeErr(w, http.StatusBadRequest, `body must be {"op": "setup"|"pair"|"link"|"unlink"|"answers"|"approve"|"deny"|"drop"|"user"|"retry"|"off"|"remove", "bridge": …}`)
 		return
 	}
 	id, err := s.pick(req.Bridge, req.Op)
@@ -529,6 +546,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if extra.denied != nil {
+		out.Chat = extra.denied
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -539,6 +559,7 @@ type extra struct {
 	messages  int   // held messages delivered by a chat's link
 	chat      int64 // the chat a link, unlink or answers acted on
 	unlinked  string
+	denied    *ChatStatus // deny: the chat as it was
 }
 
 // update changes a bridge's config, through its running bridge if any.
@@ -598,6 +619,8 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 		}
 		s.restart(id)
 		s.waitBot(ctx, id)
+	case "approve", "deny":
+		return s.approval(ctx, id, req, &x)
 	case "link", "unlink", "answers":
 		if req.Chat != "" || req.Op == "answers" {
 			return s.chatOp(ctx, id, req, &x)
@@ -679,7 +702,7 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 		}
 		s.logf("telegram %s: bot token removed, bridge off (its inbox and settings stay)", id)
 	default:
-		return http.StatusBadRequest, `"op" is setup, pair, link, unlink, drop, user, retry, off or remove`, x
+		return http.StatusBadRequest, `"op" is setup, pair, link, unlink, answers, approve, deny, drop, user, retry, off or remove`, x
 	}
 	return http.StatusOK, "", x
 }

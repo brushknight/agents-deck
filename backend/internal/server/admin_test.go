@@ -184,3 +184,35 @@ func TestLoginNext(t *testing.T) {
 		t.Errorf("a wrong code: %d", c)
 	}
 }
+
+// Approving or denying a Telegram chat is only ever done on this computer:
+// the bridges' handler is on the unix socket and behind the dashboard's
+// session, never on the network listener, and no MCP tool reaches it, so
+// an agent told by a message to approve a chat can't.
+func TestTelegramApprovalNeverOnNetwork(t *testing.T) {
+	s, _ := newTestServer()
+	probe := &adminProbe{}
+	s.Admin, s.Telegram = probe, probe
+	h := s.DeviceHandler()
+	for _, dev := range []string{"viewer", "panel", "boss"} {
+		for _, p := range []string{"/admin/v1/telegram", "/local/telegram", "/v1/telegram", "/v1/../local/telegram"} {
+			for _, body := range []string{`{"op":"approve"}`, `{"op":"deny"}`} {
+				w := do(h, "POST", p, body, map[string]string{"Device": dev})
+				if loc := w.Header().Get("Location"); w.Code >= 300 && w.Code < 400 {
+					w = do(h, "POST", loc, body, map[string]string{"Device": dev})
+				}
+				if w.Code < 400 {
+					t.Errorf("POST %s as %q: %d", p, dev, w.Code)
+				}
+			}
+		}
+	}
+	if len(probe.calls) != 0 {
+		t.Fatalf("the network listener reached the Telegram handler: %v", probe.calls)
+	}
+	for _, tool := range mcpTools {
+		if n := strings.ToLower(tool.Name + " " + tool.Title); strings.Contains(n, "telegram") || strings.Contains(n, "approve") || strings.Contains(n, "chat") {
+			t.Errorf("an MCP tool could act on chats: %s", tool.Name)
+		}
+	}
+}

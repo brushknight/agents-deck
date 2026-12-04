@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -146,7 +147,7 @@ func telegramInDemo() bool {
 }
 
 // telegramCmd: agentctl telegram [--bridge <id>] [setup | chats | link <agent> [--chat <c>] | unlink [--chat <c>] |
-// answers telegram|mirror [--chat <c>] | drop | pair | user <id> | off | status].
+// answers telegram|mirror [--chat <c>] | approve [--chat <c>] | deny [--chat <c>] | drop | pair | user <id> | off | status].
 // Everything goes through the service (/local/telegram), which keeps each
 // bridge's token in the keystore; the token is read here without echo and
 // never printed.
@@ -154,6 +155,7 @@ func telegramCmd(args []string) error {
 	fs := flag.NewFlagSet("telegram", flag.ExitOnError)
 	bridge := fs.String("bridge", "", "the bridge `id` (needed when there are several)")
 	chat := fs.String("chat", "", "a chat's `title or Telegram id` (agentctl telegram chats lists them)")
+	yes := fs.Bool("yes", false, "approve without asking")
 	_ = fs.Parse(reorder(args, map[string]bool{"--bridge": true, "-bridge": true, "--chat": true, "-chat": true}))
 	args = fs.Args()
 	sub := "status"
@@ -216,18 +218,26 @@ func telegramCmd(args []string) error {
 		req.Op, req.UserID = "user", id
 	case "unlink":
 		req.Op = "unlink"
+	case "approve", "deny":
+		req.Op = sub
+		if sub == "approve" && !*yes {
+			ok, err := confirmApprove(*bridge, *chat, os.Stdin, os.Stdout, stdinTerminal())
+			if err != nil || !ok {
+				return err
+			}
+		}
 	case "drop":
 		req.Op = "drop"
 	case "off":
 		req.Op = "off"
 	default:
-		return fmt.Errorf("unknown telegram command %q: setup, chats, link, unlink, answers, drop, pair, user, off, status", sub)
+		return fmt.Errorf("unknown telegram command %q: setup, chats, link, unlink, answers, approve, deny, drop, pair, user, off, status", sub)
 	}
 	var st telegram.BridgeStatus
 	if err := callTimeout("POST", "/local/telegram", req, &st, 40*time.Second); err != nil {
 		return err
 	}
-	if st.Chat != nil { // link, unlink or answers for one chat
+	if st.Chat != nil { // link, unlink, answers, approve or deny for one chat
 		fmt.Println(chatDone(req, st))
 		return nil
 	}
@@ -296,6 +306,8 @@ func printChats(w io.Writer, b telegram.BridgeStatus) {
 			last = c.Last.At.Local().Format("15:04") + " · " + shortCount(c.Last.Summary)
 		}
 		switch {
+		case c.Approval != telegram.Approved:
+			agent, answers, last, held = "–", "–", "waiting for approval", "–"
 		case c.Left:
 			last, answers, held = "the bot was removed", "–", strconv.Itoa(c.HeldMessages)
 		case c.Kind != telegram.KindDM && c.ReadState != telegram.ReadAll:
@@ -314,7 +326,8 @@ func shortCount(s string) string {
 	return strings.ReplaceAll(s, " message", " msg")
 }
 
-// chatDone is the one line after link, unlink or answers for one chat.
+// chatDone is the one line after link, unlink, answers, approve or deny
+// for one chat.
 func chatDone(req telegram.Request, st telegram.BridgeStatus) string {
 	c := st.Chat
 	answers := "telegram only"
@@ -322,6 +335,16 @@ func chatDone(req telegram.Request, st telegram.BridgeStatus) string {
 		answers = "mirror everything"
 	}
 	switch req.Op {
+	case "approve":
+		if c.Kind == telegram.KindDM {
+			return c.Title + " approved: paired. Messages there go to " + cmp.Or(c.Agent, "no agent yet (agentctl telegram link <agent id>)") + "."
+		}
+		return c.Title + " approved. Messages there go to " + cmp.Or(c.Agent, "no agent yet (agentctl telegram link <agent id> --chat "+strconv.FormatInt(c.ChatID, 10)+")") + "."
+	case "deny":
+		if c.Kind == telegram.KindDM {
+			return c.Title + " denied and removed. It needs a new code to ask again (agentctl telegram pair)."
+		}
+		return c.Title + " denied and removed."
 	case "answers":
 		if c.Answers == telegram.AnswersMirror {
 			return c.Title + ": mirror everything  · deck turns go there too, as You: and Agent:"
@@ -398,8 +421,15 @@ func summaryLines(b telegram.BridgeStatus) []string {
 	case b.Bot == "":
 		bot, conn = "(checking the token)", "connecting"
 	}
-	linked, held, heldMsgs, failed := 0, 0, 0, 0
+	linked, held, heldMsgs, failed, waiting := 0, 0, 0, 0, 0
 	for _, c := range b.Chats {
+		if c.Approval != telegram.Approved {
+			waiting++
+			if c.Kind == telegram.KindDM && b.UserID == 0 {
+				paired = c.Title + " asked to pair: approve it (agentctl telegram approve)"
+			}
+			continue
+		}
 		if c.Agent != "" && !c.Left { // an ended agent is still linked: its chat holds
 			linked++
 		}
@@ -411,6 +441,9 @@ func summaryLines(b telegram.BridgeStatus) []string {
 	}
 	chats := fmt.Sprintf("%s: %d linked · %d held (%s) · %d failed · ignored today: %d from other accounts",
 		plural(len(b.Chats), "chat"), linked, held, plural(heldMsgs, "message"), failed, b.IgnoredToday)
+	if waiting > 0 {
+		chats += fmt.Sprintf(" · %d waiting for approval", waiting)
+	}
 	return []string{bot + " · " + paired + " · " + conn, chats}
 }
 
@@ -478,4 +511,67 @@ func printBridge(b telegram.BridgeStatus, named bool) {
 	if b.Error != "" {
 		fmt.Println("  Problem:    ", b.Error)
 	}
+}
+
+// confirmApprove asks before a chat is let in: what it sends runs as if
+// typed on this computer. Cancel is the default; only "y" or "yes" goes on.
+// Without a terminal it refuses: --yes says so instead.
+func confirmApprove(bridge, chat string, in io.Reader, out io.Writer, terminal bool) (bool, error) {
+	bs, err := telegramStatus(bridge)
+	if err != nil || bs == nil {
+		return false, err
+	}
+	name, err := waitingChat(bs[0], chat)
+	if err != nil {
+		return false, err
+	}
+	if !terminal {
+		return false, errors.New("approving lets " + name + " use Claude on this computer: run it in a terminal, or add --yes")
+	}
+	return askApprove(name, in, out), nil
+}
+
+// waitingChat is the name of the chat approve would act on, as the
+// service picks it; the service checks again.
+func waitingChat(b telegram.BridgeStatus, chat string) (string, error) {
+	var waiting []telegram.ChatStatus
+	for _, c := range b.Chats {
+		if c.Approval == telegram.Approved {
+			continue
+		}
+		if chat == "" || strings.EqualFold(c.Title, chat) || strconv.FormatInt(c.ChatID, 10) == chat {
+			waiting = append(waiting, c)
+		}
+	}
+	switch {
+	case len(waiting) == 1:
+		if c := waiting[0]; c.Kind == telegram.KindDM {
+			return cmp.Or(c.FromName, c.Title), nil
+		}
+		return cmp.Or(waiting[0].Title, strconv.FormatInt(waiting[0].ChatID, 10)), nil
+	case len(waiting) > 1:
+		return "", fmt.Errorf("%d chats are waiting: say which with --chat <title or id> (agentctl telegram chats lists them)", len(waiting))
+	case chat != "":
+		return "", fmt.Errorf("no chat %q is waiting for approval (agentctl telegram chats lists them)", chat)
+	}
+	return "", errors.New("no chat is waiting for approval")
+}
+
+func askApprove(name string, in io.Reader, out io.Writer) bool {
+	fmt.Fprintf(out, "⚠ Approve %s? Are you sure?\n"+
+		"This person will get full access to Claude through the linked agent. What they send runs as if you\n"+
+		"typed it on this computer: it can read and change files and run commands.\n"+
+		"Approve? [y/N] ", name)
+	line, _ := bufio.NewReader(in).ReadString('\n')
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "y", "yes":
+		return true
+	}
+	fmt.Fprintln(out, "Cancelled: nothing changed.")
+	return false
+}
+
+func stdinTerminal() bool {
+	fi, err := os.Stdin.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }

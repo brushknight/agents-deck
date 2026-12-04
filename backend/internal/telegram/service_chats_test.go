@@ -61,6 +61,16 @@ func TestServiceChatOps(t *testing.T) {
 		json.Unmarshal([]byte(out), &st)
 		return code, st, out
 	}
+	// Waiting for approval: no agent can be picked; approve lets it in.
+	if code, _, out := post(`{"op":"link","agent":"k3f9a2","chat":"Made-up  Team"}`); code != 409 || !strings.Contains(out, "waiting for approval: approve it first") {
+		t.Fatalf("link while waiting: %d %s", code, out)
+	}
+	if code, st, out := post(`{"op":"approve"}`); code != 200 || st.Chat == nil || st.Chat.ChatID != groupID || !st.Chat.IsApproved() {
+		t.Fatalf("approve: %d %s", code, out)
+	}
+	if code, _, out := post(`{"op":"approve"}`); code != 409 || !strings.Contains(out, "no chat is waiting") {
+		t.Fatalf("approve again: %d %s", code, out)
+	}
 	if code, _, out := post(`{"op":"link","agent":"k3f9a2","chat":"Made-up  Team"}`); code != 409 ||
 		!strings.Contains(out, `Deck isn't an admin in Made-up  Team, so it would only see commands.\nMake it an admin: the group › Edit › Administrators › Add administrator › Deck. Then run this again.`) {
 		t.Fatalf("link without admin: %d %s", code, out)

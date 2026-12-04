@@ -254,10 +254,6 @@ func txtFailed(agent string, w what, err error) string {
 
 // Commands and setup.
 
-func txtPaired(agent string) string {
-	return "Paired. Send or forward messages here: they go to " + agentOrNone(agent) + "."
-}
-
 func txtHelp(agent string) string {
 	return "Send or forward messages, photos and files: after a few quiet seconds they go to " + agentOrNone(agent) +
 		". /status shows where things stand. To use me in a group, add me there and send /link."
@@ -277,6 +273,19 @@ const (
 )
 
 func txtLinked(agent string) string { return "Linked. Messages here go to " + agent + "." }
+
+// Approval: a new chat waits until it is approved in agents deck.
+const (
+	txtApprovalAsked    = "Thanks. To finish, approve this chat in agents deck on your computer."
+	txtAwaitingApproval = "This chat is waiting for approval in agents deck. Nothing is kept until then."
+	txtGroupAwaiting    = "This group is waiting for approval in agents deck."
+	txtDenied           = "This chat wasn't approved."
+	txtApprovedNotAdmin = "Approved. " + txtLinkNotAdmin
+)
+
+func txtApproved(agent string) string {
+	return "Approved. Send or forward messages here: they go to " + agentOrNone(agent) + "."
+}
 
 func agentOrNone(agent string) string {
 	if agent == "" {
