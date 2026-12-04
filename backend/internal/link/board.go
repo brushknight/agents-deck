@@ -164,6 +164,12 @@ func Describe(f *linkpb.Frame) string {
 			}
 			line += fmt.Sprintf(" · %s [%s] (prompt %s)", a.Waiting.Title, strings.Join(opts, ", "), a.Waiting.Id)
 		}
+		if a.Machine != "" { // what a board draws: the letter, its colour, grey while away
+			line += fmt.Sprintf(" · on %s (%s, colour %d)", a.Machine, strings.ToUpper(a.Machine[:1]), a.MachineColor)
+			if !a.Reachable {
+				line += " · away"
+			}
+		}
 		return line
 	case *linkpb.Frame_AgentRemoved:
 		return "removed " + x.AgentRemoved.Id

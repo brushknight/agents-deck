@@ -68,6 +68,12 @@ static void fill(deck_tile_t *d, const agentsdeck_link_v1_Agent *a)
 	d->focused = a->focused;
 	d->lost = a->lost;
 	d->queued = a->queued > 255 ? 255 : (uint8_t)a->queued;
+	/* The tag starts with the machine's letter; this machine's own agents
+	 * have none, only the name. Neither: a deck of one. */
+	char l = a->machine_tag[0] ? a->machine_tag[0] : a->machine[0];
+	d->machine_letter = (l >= 'a' && l <= 'z') ? (char)(l - 'a' + 'A') : l;
+	d->machine_color = a->machine_color < 8 ? (uint8_t)a->machine_color : 0;
+	d->gone = d->machine_letter && !a->reachable;
 	if (a->has_waiting) {
 		const agentsdeck_link_v1_Prompt *p = &a->waiting;
 		d->has_prompt = true;
@@ -196,4 +202,19 @@ const char *deck_status_name(agentsdeck_link_v1_Status status)
 	case agentsdeck_link_v1_Status_STATUS_EXITED: return "exited";
 	default: return "unknown";
 	}
+}
+
+uint32_t deck_machine_rgb(uint8_t color)
+{
+	static const uint32_t palette[8] = {
+		0x4FB3A6, /* teal */
+		0xE8B94A, /* yellow */
+		0x8FA8E8, /* blue */
+		0xD97BA6, /* pink */
+		0x9BC46B, /* green */
+		0xC98B6B, /* brown */
+		0xB48FE0, /* purple */
+		0xE07A5F, /* red */
+	};
+	return palette[color < 8 ? color : 0];
 }
