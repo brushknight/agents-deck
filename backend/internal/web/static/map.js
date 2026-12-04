@@ -259,6 +259,7 @@ function el(tag, attrs = {}, ...kids) {
  * @property {string} a  one agent's id
  * @property {string} b  the other's
  * @property {boolean} [unknown]  from a "?" node: a sender the deck couldn't name
+ * @property {PipePath} [path]  how it is drawn (pipePath), built once
  */
 
 // QNODE: the "?" node, in map units: how far from its agent, and its radius.
@@ -278,27 +279,33 @@ function qnodeSpot(n, at) {
   return sides.find(free) || sides[0];
 }
 
-// The pipes follow board MAP-01: from a lead's bottom centre a short trunk down to a bus just
-// above its reports' row, the bus spanning only those reports, and a short drop into each
-// report's top centre. Reports wrapped in more rows get a bus above each row, reached by a
-// spine down the column gap nearest the lead's centre. Every lead and report pair is still a
-// pipe of its own (comets run from lead to report); pipes share the trunk and bus by drawing
-// over each other.
+// The pipes follow board MAP-01 (agents-deck-design/agent-map/gen.py, bundle() and hier_edges()):
+// every lead and report pair is a pipe of its own, never merged with another. A lead's pipes
+// leave its bottom side by side, GAP apart, and turn along one centre (radius R0, R0 + GAP, ...),
+// so they run together in parallel and peel off one by one. A report in the row under its lead
+// gets its pipe straight into its top. A report further down, behind other tiles, is reached
+// down a column gap (a gutter): its pipe turns into a lane of that gap, runs down it beside the
+// other lanes, and turns out of it again, in a second bundle, over the report's row. A report
+// that isn't below its lead (moved by hand) gets its pipe into its side, down the gap beside it.
 
 const TAG_H = 26; // the project tag above a tile, and a little air
-const BUS = 30; // a bus runs this far above its row's tiles (clear of their tags)
-const LANES = [10, 15, 20]; // traffic lanes under a row, below the next row's buses
+const DROP = 6; // a bundle's first corner starts this far under the tile (gen.py c_off)
+const DROP_TOP = 10; // and under the top agent
+const ROW_GAP = 55; // between rows when nothing says otherwise (teams.CellH less a tile)
+const LANE_PAD = 6; // a gutter's lanes keep this far from the tiles beside them
+const LANES = [10, 15, 20]; // traffic lanes under a row, above the hierarchy pipes' first corners
 
 /** mkPipe: a pipe through pts, with repeated and straight-through points dropped and a round
- * corner at every turn. @param {string} a @param {string} b @param {MapPoint[]} pts @returns {MapPipe} */
-function mkPipe(a, b, pts) {
-  const q = pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) > 0.5);
-  const out = q.filter((p, i) => {
-    if (i === 0 || i === q.length - 1) return true;
-    const s = q[i - 1], e = q[i + 1];
+ * corner at every turn. @param {string} a @param {string} b @param {MapPoint[]} pts
+ * @param {number[]} [radii] the radius at each inner point of pts (R0 when left out) @returns {MapPipe} */
+function mkPipe(a, b, pts, radii = []) {
+  const at = pts.map((p, i) => i).filter((i) => i === 0 || Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) > 0.5);
+  const keep = at.filter((j, k) => {
+    if (k === 0 || k === at.length - 1) return true;
+    const s = pts[at[k - 1]], p = pts[j], e = pts[at[k + 1]];
     return Math.abs((p.x - s.x) * (e.y - p.y) - (p.y - s.y) * (e.x - p.x)) > 0.5; // not on the line through its neighbours
   });
-  return { pts: out, radii: out.slice(2).map(() => R0), a, b };
+  return { pts: keep.map((i) => pts[i]), radii: keep.slice(1, -1).map((i) => radii[i - 1] ?? R0), a, b };
 }
 
 /** freeX: the x nearest want where a vertical run from y0 to y1 crosses no tile (or its tag),
@@ -317,10 +324,6 @@ function freeX(at, y0, y1, want, pad) {
  * @param {number} x @param {number} y0 @param {number} y1 */
 const colFree = (at, x, y0, y1) => freeX(at, y0, y1, x, 0) === x;
 
-/** busAbove: the y of the bus over a row whose tiles start at top, with the lead's bottom at pb.
- * @param {number} pb @param {number} top */
-const busAbove = (pb, top) => Math.max(top - BUS, pb + Math.min(12, (top - pb) / 2));
-
 /** rowsOf: nodes grouped into rows by their top (within half a tile), top row first.
  * @param {MapNode[]} ns @returns {MapNode[][]} */
 function rowsOf(ns) {
@@ -332,13 +335,57 @@ function rowsOf(ns) {
   return rows;
 }
 
-// hierarchyPipes: for every lead, its pipes to its reports (see above). A report that isn't
-// below its lead (moved by hand) gets a short route of its own: down under the lead, along to
-// the free column beside the report, and into its side.
+/**
+ * Where one pipe of a bundle leaves and turns (gen.py bundle()).
+ * @typedef {Object} BundleSlot
+ * @property {number} x  where it leaves
+ * @property {number} y  the y of its run; NaN: it goes straight on, with no turn
+ * @property {number} r  its turn's radius
+ */
+
+/** bundle: the board's bundle(): one pipe per target, leaving around px s apart in the targets'
+ * order. Pipes turning left share one corner centre, the outermost target's innermost (radius
+ * R0, its run highest), and so do pipes turning right; a run passes only over targets whose
+ * runs are lower. @param {number} px @param {number} c the top of the corners
+ * @param {number[]} xs the targets' x @param {number} s the spacing @returns {BundleSlot[]} in the order of xs */
+function bundle(px, c, xs, s) {
+  const order = xs.map((x, i) => i).sort((i, j) => xs[i] - xs[j]);
+  const sx = order.map((i, k) => px + (k - (order.length - 1) / 2) * s);
+  /** @type {BundleSlot[]} */
+  const out = [];
+  const left = [], right = [];
+  order.forEach((i, k) => {
+    if (xs[i] < sx[k] - 0.5) left.push(k); else if (xs[i] > sx[k] + 0.5) right.push(k); else out[i] = { x: sx[k], y: NaN, r: 0 };
+  });
+  left.forEach((k, j) => { out[order[k]] = { x: sx[k], y: c + R0 + j * s, r: R0 + j * s }; });
+  right.reverse().forEach((k, j) => { out[order[k]] = { x: sx[k], y: c + R0 + j * s, r: R0 + j * s }; });
+  return out;
+}
+
+/** turners: the most pipes that turn one way in a bundle of xs around px. @param {number} px
+ * @param {number[]} xs @param {number} s */
+function turners(px, xs, s) {
+  const sorted = [...xs].sort((p, q) => p - q);
+  const sx = sorted.map((x, k) => px + (k - (sorted.length - 1) / 2) * s);
+  return Math.max(sorted.filter((x, k) => x < sx[k] - 0.5).length, sorted.filter((x, k) => x > sx[k] + 0.5).length);
+}
+
+/**
+ * How one report's pipe gets there from its lead's bundle.
+ * @typedef {Object} Leg
+ * @property {MapNode} n  the report
+ * @property {string} via  "down" (straight into its top), "gutter" (down a column gap first) or "side" (into its side)
+ * @property {number} x  where the leg leaves the lead's bundle: the report's centre, its lane, or the gap beside it
+ * @property {number} [gx]  its gutter's centre (via "gutter")
+ */
+
+// hierarchyPipes: one pipe for every lead and report pair, bundled (see above).
 /** @param {MapData} m @param {Map<string, MapNode>} at @returns {MapPipe[]} */
 function hierarchyPipes(m, at) {
   const kids = new Map();
+  const led = new Set();
   for (const [p, c] of m.lines) {
+    led.add(c);
     if (at.has(p) && at.has(c) && p !== c) kids.set(p, [...(kids.get(p) || []), at.get(c)]);
   }
   const out = [];
@@ -346,44 +393,108 @@ function hierarchyPipes(m, at) {
     const pn = at.get(p);
     const px = pn.x + T / 2, pb = pn.y + T;
     const below = cs.filter((c) => c.y - TAG_H > pb + 8);
-    const rows = rowsOf(below);
-    if (rows.length) {
-      const top0 = Math.min(...rows[0].map((c) => c.y));
-      const y0 = busAbove(pb, top0); // the first bus: every pipe to a report below runs through it
-      const trunkOK = colFree(at, px, pb + 1, y0);
-      rows.forEach((row, k) => {
-        const top = Math.min(...row.map((c) => c.y));
-        const yb = k === 0 ? y0 : busAbove(Math.max(...rows[k - 1].map((c) => c.y)) + T, top);
-        // A row further down is reached down the free column nearest the lead's centre.
-        const sx = k === 0 && trunkOK ? px : freeX(at, trunkOK ? y0 : pb + 12, yb, px, 15);
-        for (const c of row) {
-          const cx = c.x + T / 2;
-          const start = trunkOK ? [{ x: px, y: pb }, { x: px, y: y0 }] : [{ x: px, y: pb }, { x: px, y: pb + 12 }, { x: sx, y: pb + 12 }];
-          out.push(mkPipe(p, c.id, [...start, { x: sx, y: start[start.length - 1].y }, { x: sx, y: yb }, { x: cx, y: yb }, { x: cx, y: c.y }]));
-        }
-      });
+    /** @type {Leg[]} */
+    const legs = [];
+    /** @type {Map<number, Leg[]>} a gutter's centre -> the legs down it */
+    const gutters = new Map();
+    for (const c of rowsOf(below).flat()) {
+      const cx = c.x + T / 2;
+      if (colFree(at, cx, pb + 8, c.y - TAG_H)) { legs.push({ n: c, via: 'down', x: cx }); continue; }
+      // Down the gap on the side nearer the lead (on a tie, the one with fewer lanes).
+      const gs = [c.x - 15, c.x + T + 15].map((w) => freeX(at, pb + 8, c.y - TAG_H, w, 15));
+      const d = gs.map((g) => Math.abs(g - px) + (gutters.get(Math.round(g))?.length || 0) * 0.01);
+      const gx = Math.round(d[0] <= d[1] ? gs[0] : gs[1]);
+      const leg = { n: c, via: 'gutter', x: gx, gx };
+      gutters.set(gx, [...(gutters.get(gx) || []), leg]);
+      legs.push(leg);
     }
-    for (const c of cs) if (!below.includes(c)) out.push(sideways(at, pn, c, p, c.id));
+    for (const c of cs) {
+      if (below.includes(c)) continue;
+      const right = c.x + T / 2 > px; // the report is to the right: in at its left side
+      legs.push({ n: c, via: 'side', x: freeX(at, pb + 8, c.y + T / 2, right ? c.x - 15 : c.x + T + 15, 15) });
+    }
+    // A gutter's lanes, left to right: pipes turning left, for the nearest row first, then pipes
+    // turning right, for the furthest row first; so a pipe leaving the gutter crosses no other.
+    for (const [gx, gl] of gutters) {
+      const key = (l) => (l.n.x + T / 2 < gx ? [0, l.n.y, l.n.x] : [1, -l.n.y, l.n.x]);
+      gl.sort((p, q) => { const a = key(p), b = key(q); return a[0] - b[0] || a[1] - b[1] || a[2] - b[2]; });
+      const sg = gl.length > 1 ? Math.min(GAP, (2 * (15 - LANE_PAD)) / (gl.length - 1)) : 0;
+      gl.forEach((l, j) => { l.x = gx + (j - (gl.length - 1) / 2) * sg; });
+    }
+    // The lead's bundle: its runs fit between the lead and the first row's tags.
+    const c0 = pb + (led.has(p) ? DROP : DROP_TOP);
+    const top0 = below.length ? Math.min(...below.map((c) => c.y)) : pb + ROW_GAP;
+    const xs = legs.map((l) => l.x);
+    const k = turners(px, xs, GAP) - 1;
+    const s = k > 0 ? Math.min(GAP, Math.max(3, (top0 - 12 - c0 - R0) / k)) : GAP;
+    const slots = bundle(px, c0, xs, s);
+    const turns = gutterTurns(at, gutters);
+    legs.forEach((l, i) => {
+      const { x: sx, y: ry, r } = slots[i];
+      const n = l.n, cx = n.x + T / 2;
+      const start = Number.isNaN(ry) ? [{ x: sx, y: pb }] : [{ x: sx, y: pb }, { x: sx, y: ry }];
+      const sr = Number.isNaN(ry) ? [] : [r];
+      if (l.via === 'down') {
+        out.push(mkPipe(p, n.id, [...start, { x: cx, y: start[start.length - 1].y }, { x: cx, y: n.y }], [...sr, R0]));
+      } else if (l.via === 'gutter') {
+        const t = turns.get(l);
+        out.push(mkPipe(p, n.id, [...start, { x: l.x, y: start[start.length - 1].y }, { x: l.x, y: t.y }, { x: cx, y: t.y }, { x: cx, y: n.y }], [...sr, R0, t.r, R0]));
+      } else {
+        const my = n.y + T / 2, edge = cx > px ? n.x : n.x + T;
+        out.push(mkPipe(p, n.id, [...start, { x: l.x, y: start[start.length - 1].y }, { x: l.x, y: my }, { x: edge, y: my }], [...sr, R0, R0]));
+      }
+    });
   }
   return out;
 }
 
-// sideways: a hierarchy pipe to a report that isn't below its lead: from the lead's bottom,
-// along under the lead's row to the free column on the near side of the report, up or down it,
-// and into the report's side, so it never runs along a bus over the report's row.
-/** @param {Map<string, MapNode>} at @param {MapNode} an @param {MapNode} bn @param {string} a @param {string} b @returns {MapPipe} */
-function sideways(at, an, bn, a, b) {
-  const ax = an.x + T / 2, ab = an.y + T, my = bn.y + T / 2;
-  const y1 = ab + 12;
-  const left = bn.x + T / 2 > ax; // the report is to the right: in at its left side
-  const gx = freeX(at, y1, my, left ? bn.x - 15 : bn.x + T + 15, 15);
-  return mkPipe(a, b, [{ x: ax, y: ab }, { x: ax, y: y1 }, { x: gx, y: y1 }, { x: gx, y: my }, { x: left ? bn.x : bn.x + T, y: my }]);
+/** gutterTurns: where each leg leaves its gutter: the second bundle, over its report's row.
+ * Legs leaving one side for one row turn along one centre, as the lead's do.
+ * @param {Map<string, MapNode>} at @param {Map<number, Leg[]>} gutters @returns {Map<Leg, BundleSlot>} */
+function gutterTurns(at, gutters) {
+  const out = new Map();
+  for (const [gx, gl] of gutters) {
+    for (const row of rowsOf(gl.map((l) => l.n))) {
+      const top = Math.min(...row.map((n) => n.y));
+      const ls = gl.filter((l) => row.includes(l.n));
+      const xs = [...ls.map((l) => l.x), ...ls.map((l) => l.n.x + T / 2)];
+      const lo = Math.min(...xs), hi = Math.max(...xs);
+      // The row above: the lowest tile bottom over this row's span, clear of this row's tags.
+      const above = [...at.values()].filter((o) => o.y + T <= top - TAG_H + 0.5 && o.y + T > top - 2 * T && o.x < hi && o.x + T > lo);
+      const c = (above.length ? Math.max(...above.map((o) => o.y + T)) : top - ROW_GAP) + DROP;
+      const left = ls.filter((l) => l.n.x + T / 2 < l.x).sort((p, q) => p.x - q.x);
+      const right = ls.filter((l) => l.n.x + T / 2 >= l.x).sort((p, q) => q.x - p.x);
+      const sg = gl.length > 1 ? gl[1].x - gl[0].x : GAP; // the lanes' spacing, for one centre
+      for (const side of [left, right]) side.forEach((l, j) => out.set(l, { x: l.x, y: c + R0 + j * sg, r: R0 + j * sg }));
+    }
+  }
+  return out;
+}
+
+/** clearX: where a traffic pipe runs down between rows: the x nearest want that keeps 4 from
+ * tiles (11 where it can) and, if it can, GAP from the hierarchy pipes' lanes there (GAP / 2 at least; a gap
+ * between columns is narrow). @param {Map<string, MapNode>} at @param {MapPipe[]} hier
+ * @param {number} y0 @param {number} y1 @param {number} want @returns {number} */
+function clearX(at, hier, y0, y1, want) {
+  const lo = Math.min(y0, y1), hi = Math.max(y0, y1);
+  const lanes = hier.flatMap((p) => p.pts.slice(1).flatMap((q, i) => {
+    const a = p.pts[i];
+    return Math.abs(a.x - q.x) < 0.5 && Math.min(a.y, q.y) < hi && Math.max(a.y, q.y) > lo ? [q.x] : [];
+  }));
+  const obs = [...at.values()].filter((o) => o.y - TAG_H < hi && o.y + T > lo);
+  const near = (x) => Math.min(Infinity, ...lanes.map((l) => Math.abs(l - x)));
+  const ok = (x) => near(x) >= GAP / 2 - 0.01 && !obs.some((o) => x > o.x - 4 && x < o.x + T + 4);
+  const cands = [want, ...obs.flatMap((o) => [o.x - 11, o.x + T + 11]),
+    ...lanes.flatMap((l) => [l - GAP, l + GAP, l - GAP / 2, l + GAP / 2])].filter(ok);
+  if (!cands.length) return freeX(at, y0, y1, want, 11);
+  const cost = (x) => Math.abs(x - want) + (near(x) < GAP - 0.01 ? 200 : 0);
+  return cands.reduce((b, x) => (cost(x) < cost(b) ? x : b));
 }
 
 // trafficPipes: a pipe of its own for every pair of agents that talked in the last 24 hours
 // with no hierarchy line between them (board MAP-03). Lines leave and enter tiles at the bottom
-// and run in lanes just under a row, above the buses to the next row, so they never run along a
-// hierarchy line. Agents in different rows are joined down a free column beside the higher one.
+// and run in lanes just under a row, above the first corners of the hierarchy pipes leaving it,
+// so they never run along a hierarchy pipe. Agents in different rows are joined down a free column beside the higher one.
 /** @param {MapData} m @param {Map<string, MapNode>} at @param {MapPipe[]} hier @returns {MapPipe[]} */
 function trafficPipes(m, at, hier) {
   const has = new Set(hier.flatMap((p) => [`${p.a}>${p.b}`, `${p.b}>${p.a}`]));
@@ -420,8 +531,8 @@ function trafficPipes(m, at, hier) {
       // agent's row: the long run stays under the lower row, clear of the buses above it.
       const up = an.y < bn.y ? an : bn, lo = up === an ? bn : an;
       const ux = up.x + T / 2, lx = lo.x + T / 2, ub = up.y + T, lb = lo.y + T;
-      const want = lo.x > up.x ? up.x + T + 11 : up.x - 11; // off the gap's centre, where a hierarchy spine runs
-      const gx = freeX(at, ub + LANES[0], lb + LANES[0], want, 11);
+      const want = lo.x > up.x ? up.x + T + 11 : up.x - 11; // off the gap's centre, where gutter lanes run
+      const gx = clearX(at, hier, ub + LANES[0], lb + LANES[0], want);
       const yu = lane(ub, ux, gx), yl = lane(lb, gx, lx);
       const pts = [{ x: ux, y: ub }, { x: ux, y: yu }, { x: gx, y: yu }, { x: gx, y: yl }, { x: lx, y: yl }, { x: lx, y: lb }];
       out.push(mkPipe(t.from, t.to, up === an ? pts : pts.reverse()));
@@ -430,17 +541,94 @@ function trafficPipes(m, at, hier) {
   return out;
 }
 
-/** strokePipe: the website's rounded(): straight runs, round corners. @param {CanvasRenderingContext2D} c @param {MapPipe} p */
-function strokePipe(c, p) {
+/**
+ * One piece of a pipe as drawn: a straight run, or a round corner (an arc).
+ * @typedef {Object} PipeSeg
+ * @property {MapPoint} a  where it starts
+ * @property {MapPoint} b  where it ends
+ * @property {number} len  its length along the pipe
+ * @property {MapPoint} [c]  a corner's centre
+ * @property {number} [r]  a corner's radius
+ * @property {number} [a0]  the angle the corner starts at
+ * @property {number} [turn]  the angle it turns through, signed as canvas angles go (positive: clockwise on screen)
+ */
+/**
+ * A pipe as drawn, from its a to its b: the one geometry its line and its comets both use.
+ * @typedef {Object} PipePath
+ * @property {PipeSeg[]} segs
+ * @property {number} len  the drawn length, corners included
+ */
+
+/** pipePath: a pipe's drawn path, the website's rounded() (gen.py rpipe()): straight runs and a
+ * round corner at each inner point, its radius cut to the runs beside it (a whole first or last
+ * run, half of any other). Built once per pipe. @param {MapPipe} p @returns {PipePath} */
+function pipePath(p) {
+  if (p.path) return p.path;
   const pts = p.pts.filter((q, i) => i === 0 || Math.hypot(q.x - p.pts[i - 1].x, q.y - p.pts[i - 1].y) > 0.5);
-  c.beginPath();
-  c.moveTo(pts[0].x, pts[0].y);
+  /** @type {PipeSeg[]} */
+  const segs = [];
+  let prev = pts[0];
+  const run = (b) => {
+    const len = Math.hypot(b.x - prev.x, b.y - prev.y);
+    if (len > 1e-6) segs.push({ a: prev, b, len });
+    prev = b;
+  };
   for (let i = 1; i < pts.length - 1; i++) {
     const a = pts[i - 1], q = pts[i], b = pts[i + 1];
-    const r = Math.min(p.radii[i - 1] ?? R0, Math.hypot(q.x - a.x, q.y - a.y) / (i > 1 ? 2 : 1), Math.hypot(b.x - q.x, b.y - q.y) / (i < pts.length - 2 ? 2 : 1));
-    c.arcTo(q.x, q.y, b.x, b.y, Math.max(0, r));
+    const l1 = Math.hypot(q.x - a.x, q.y - a.y), l2 = Math.hypot(b.x - q.x, b.y - q.y);
+    const ux = (q.x - a.x) / l1, uy = (q.y - a.y) / l1, vx = (b.x - q.x) / l2, vy = (b.y - q.y) / l2;
+    const cross = ux * vy - uy * vx;
+    const th = Math.atan2(Math.abs(cross), ux * vx + uy * vy); // how far it turns
+    if (th < 1e-3) continue;
+    const tan = Math.tan(th / 2);
+    // The corner's reach along each run (the radius, on a square corner), cut to the runs.
+    const d = Math.max(0, Math.min((p.radii[i - 1] ?? R0) * tan, l1 / (i > 1 ? 2 : 1), l2 / (i < pts.length - 2 ? 2 : 1)));
+    const r = d / tan;
+    const s1 = { x: q.x - ux * d, y: q.y - uy * d }, s2 = { x: q.x + vx * d, y: q.y + vy * d };
+    run(s1);
+    if (r < 1e-6) { run(q); continue; }
+    const sg = cross > 0 ? 1 : -1; // 1: a turn clockwise on screen
+    const c = { x: s1.x - sg * uy * r, y: s1.y + sg * ux * r };
+    segs.push({ a: s1, b: s2, len: r * th, c, r, a0: Math.atan2(s1.y - c.y, s1.x - c.x), turn: sg * th });
+    prev = s2;
   }
-  c.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+  run(pts[pts.length - 1]);
+  p.path = { segs, len: segs.reduce((s, g) => s + g.len, 0) };
+  return p.path;
+}
+
+/** traceAlong adds to the canvas path the part of a pipe's path between two distances from its
+ * start. @param {CanvasRenderingContext2D} c @param {PipePath} path @param {number} from @param {number} to */
+function traceAlong(c, path, from, to) {
+  from = Math.max(0, from);
+  to = Math.min(path.len, to);
+  if (to <= from) return;
+  let walked = 0, started = false;
+  for (const g of path.segs) {
+    const s0 = Math.max(from, walked) - walked, s1 = Math.min(to, walked + g.len) - walked;
+    if (s1 > s0) {
+      if (g.c) {
+        const ang = (s) => g.a0 + (g.turn * s) / g.len;
+        const t0 = ang(s0);
+        if (!started) { c.moveTo(g.c.x + g.r * Math.cos(t0), g.c.y + g.r * Math.sin(t0)); started = true; }
+        c.arc(g.c.x, g.c.y, g.r, t0, ang(s1), g.turn < 0);
+      } else {
+        const at = (s) => ({ x: g.a.x + ((g.b.x - g.a.x) * s) / g.len, y: g.a.y + ((g.b.y - g.a.y) * s) / g.len });
+        const p0 = at(s0), p1 = at(s1);
+        if (!started) { c.moveTo(p0.x, p0.y); started = true; }
+        c.lineTo(p1.x, p1.y);
+      }
+    }
+    walked += g.len;
+    if (walked >= to) break;
+  }
+}
+
+/** strokePipe strokes a whole pipe. @param {CanvasRenderingContext2D} c @param {MapPipe} p */
+function strokePipe(c, p) {
+  const path = pipePath(p);
+  c.beginPath();
+  traceAlong(c, path, 0, path.len);
   c.stroke();
 }
 
@@ -531,32 +719,12 @@ function busyness(traffic, a, b) {
 /** trainOf: comets per message, 1, 2 or 3, from the pair's last hour (1, 2 to 5, 6 or more). @param {number} n */
 const trainOf = (n) => (n >= 6 ? 3 : n >= 2 ? 2 : 1);
 
-/** pipePoints: a pipe's corners, from a to b (rev: b to a). @param {MapPipe} p @param {boolean} rev @returns {MapPoint[]} */
-const pipePoints = (p, rev) => (rev ? [...p.pts].reverse() : p.pts);
-
-/** @param {MapPoint[]} pts */
-const pathLength = (pts) => pts.slice(1).reduce((s, q, i) => s + Math.hypot(q.x - pts[i].x, q.y - pts[i].y), 0);
-
-/** strokeAlong strokes the part of a path between two distances from its start. @param {CanvasRenderingContext2D} c @param {MapPoint[]} pts @param {number} from @param {number} to */
-function strokeAlong(c, pts, from, to) {
-  from = Math.max(0, from);
-  if (to <= from) return;
+/** strokeAlong strokes the part of a pipe between two distances from its sender, along the same
+ * path the pipe is drawn with (its corners included): from a, or from b when rev.
+ * @param {CanvasRenderingContext2D} c @param {PipePath} path @param {boolean} rev @param {number} from @param {number} to */
+function strokeAlong(c, path, rev, from, to) {
   c.beginPath();
-  let walked = 0, started = false;
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i];
-    const seg = Math.hypot(b.x - a.x, b.y - a.y);
-    if (seg === 0) continue;
-    const s0 = Math.max(from, walked), s1 = Math.min(to, walked + seg);
-    if (s1 > s0) {
-      const at = (d) => ({ x: a.x + ((b.x - a.x) * (d - walked)) / seg, y: a.y + ((b.y - a.y) * (d - walked)) / seg });
-      const p0 = at(s0), p1 = at(s1);
-      if (!started) { c.moveTo(p0.x, p0.y); started = true; }
-      c.lineTo(p1.x, p1.y);
-    }
-    walked += seg;
-    if (walked >= to) break;
-  }
+  if (rev) traceAlong(c, path, path.len - to, path.len - from); else traceAlong(c, path, from, to);
   c.stroke();
 }
 
@@ -836,7 +1004,7 @@ export class AgentMap {
     if (this.comets.some((x) => x.pipe === p && now < x.t0 + x.ms)) return; // one train at a time on a line
     // How busy the pair is: a train of 1, 2 or 3 comets, each going along once, 1/n of a run apart.
     const n = trainOf(busyness(this.data.traffic, from, ev.to));
-    const ms = cometMs(pathLength(p.pts));
+    const ms = cometMs(pipePath(p).len); // the drawn length, corners included
     for (let i = 0; i < n; i++) this.comets.push({ pipe: p, rev: p.a !== from, t0: now + (i * ms) / n, ms });
     this.schedule();
   }
@@ -850,7 +1018,7 @@ export class AgentMap {
     this.comets = this.comets.filter((m) => {
       if (now < m.t0) return true; // later in its train
       if (now >= m.t0 + m.ms) return false;
-      const pts = pipePoints(m.pipe, m.rev);
+      const path = pipePath(m.pipe);
       const head = ((now - m.t0) / 1000) * M.speed; // linear: the head's distance from the sender
       // Colour says direction only: orange along the line (lead to report, or the way its first
       // message went), pale against it. Half chroma when both agents are idle, as the line is.
@@ -861,7 +1029,7 @@ export class AgentMap {
       c.globalAlpha = look.tailAlpha;
       c.strokeStyle = look.tail;
       c.lineWidth = M.width / this.s;
-      strokeAlong(c, pts, head - M.tail, head);
+      strokeAlong(c, path, m.rev, head - M.tail, head);
       c.globalAlpha = look.headAlpha;
       c.strokeStyle = look.head;
       c.lineWidth = M.headWidth / this.s;
@@ -869,7 +1037,7 @@ export class AgentMap {
       const glow = look.glow.map((g) => `drop-shadow(0 0 ${g.blur * this.s * dpr}px ${g.color})`).join(' ');
       if (FILTERS_2D) c.filter = glow || 'none';
       else if (look.glow.length) { c.shadowColor = look.glow[0].color; c.shadowBlur = look.glow[0].blur * this.s * dpr; }
-      strokeAlong(c, pts, head - M.head, head);
+      strokeAlong(c, path, m.rev, head - M.head, head);
       c.restore();
       return true;
     });
