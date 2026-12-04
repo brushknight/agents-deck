@@ -119,9 +119,17 @@ func (s *Service) load() error {
 	}
 	s.cfgs = f.Bridges
 	if f.V < 3 {
-		// Every chat from before approval existed was made by the paired
-		// account: approved once, here. In v3 a chat with no mark waits.
-		approveAll(s.cfgs, time.Now())
+		if _, err := os.Stat(s.Path + ".v2.bak"); f.V == 2 && err == nil {
+			// The move to v3 happened before, so an older build rewrote the
+			// file and dropped the approval marks: chats without one wait
+			// for approval again (fail closed), never approved here.
+			s.logf("telegram: an older agents deck rewrote telegram.json: chats wait for approval again")
+		} else {
+			// Every chat from before approval existed was made by the
+			// paired account: approved once, on the first move to v3. In
+			// v3 a chat with no mark waits.
+			approveAll(s.cfgs, time.Now())
+		}
 	}
 	switch {
 	case f.V < 2:

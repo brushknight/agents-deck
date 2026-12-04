@@ -257,3 +257,63 @@ func TestServiceApproval(t *testing.T) {
 		t.Fatalf("not saved: %+v", c.Chats)
 	}
 }
+
+// An older build (v2) that loads a v3 file drops the approval marks and
+// writes v2 back. With telegram.json.v2.bak there, the move to v3 already
+// happened: nothing is approved again, the chats without a mark wait.
+func TestOlderBuildRewriteFailsClosed(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "telegram.json")
+	s := &Service{Path: path, Dir: filepath.Join(dir, "telegram"), Logf: t.Logf}
+	// The first move: v2 → v3, approved, with the backup.
+	must(t, os.WriteFile(path, []byte(`{"v":2,"bridges":[{"id":"default","userId":42,"chats":[{"chatId":42,"kind":"dm"},{"chatId":-1001,"kind":"group","agent":"k3f9a2"}]}]}`), 0o600))
+	must(t, s.load())
+	// A group asks, so v3 holds an approved and a pending chat.
+	must(t, s.update("default", func(c *Config) {
+		c.Chats = append(c.Chats, ChatLink{ChatID: -1002, Kind: KindGroup, Approval: Pending, FromID: 42})
+	}))
+	// The older build rewrites it as v2, dropping the approval fields.
+	older := `{"v":2,"bridges":[{"id":"default","userId":42,"chats":[{"chatId":42,"kind":"dm"},{"chatId":-1001,"kind":"group","agent":"k3f9a2"},{"chatId":-1002,"kind":"group"}]}]}`
+	must(t, os.WriteFile(path, []byte(older), 0o600))
+	l := &logs{}
+	s = &Service{Path: path, Dir: filepath.Join(dir, "telegram"), Logf: l.logf}
+	must(t, s.load())
+	c, _ := s.config("default")
+	if c.chat(-1002).IsApproved() || c.chat(-1001).IsApproved() {
+		t.Fatalf("approved again after an older build's rewrite: %+v", c.Chats)
+	}
+	if !strings.Contains(l.all(), "an older agents deck rewrote telegram.json: chats wait for approval again") {
+		t.Fatalf("log:\n%s", l.all())
+	}
+	if b, _ := os.ReadFile(path); !strings.Contains(string(b), `"v": 3`) {
+		t.Fatalf("not v3:\n%s", b)
+	}
+	// The paired account's own direct chat is approved: it pairs only by approval or agentctl.
+	b := NewBridge(c)
+	if !b.Config().chat(42).IsApproved() {
+		t.Fatal("the paired account's direct chat")
+	}
+}
+
+// The account that sent the right code, while its direct chat waits, sends
+// /link in a group: it's told in the direct chat, at most once every 10
+// minutes, and nothing is posted in the group or kept.
+func TestLinkBeforeDirectChatApproved(t *testing.T) {
+	f := newFake(t)
+	clk := &clock{now: time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)}
+	h := newHarness(t, f, Config{ID: "default", PairCode: "ABCD2345", PairUntil: clk.Now().Add(time.Minute)})
+	h.Now = clk.Now
+	ctx := context.Background()
+	must(t, h.handle(ctx, msg(1, 42, "/start ABCD2345")))
+	must(t, h.handle(ctx, groupMsg(2, 42, "/link")))
+	must(t, h.handle(ctx, groupMsg(3, 42, "/link")))
+	clk.add(10 * time.Minute)
+	must(t, h.handle(ctx, groupMsg(4, 42, "/link")))
+	r, to := f.replies(), f.chatsSent()
+	if len(r) != 3 || r[1] != txtApproveDMFirst || r[2] != txtApproveDMFirst || to[1] != "42" || to[2] != "42" {
+		t.Fatalf("answers %q to %v", r, to)
+	}
+	if h.Config().chat(groupID) != nil {
+		t.Fatal("the group was linked")
+	}
+}

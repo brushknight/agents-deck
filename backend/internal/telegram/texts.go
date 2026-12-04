@@ -281,6 +281,9 @@ const (
 	txtGroupAwaiting    = "This group is waiting for approval in agents deck."
 	txtDenied           = "This chat wasn't approved."
 	txtApprovedNotAdmin = "Approved. " + txtLinkNotAdmin
+	// txtApproveDMFirst: in the direct chat, to an account whose direct
+	// chat still waits when it sends /link in a group.
+	txtApproveDMFirst = "Approve your direct chat in agents deck first."
 	// txtPrivate: the one answer to every failed try, so nothing tells a
 	// stranger whether a code was close.
 	txtPrivate = "This bot is private."

@@ -99,6 +99,7 @@ type Bridge struct {
 	ignoredToday int
 
 	saidAwait   map[int64]time.Time // when each waiting chat was last told it waits
+	saidFirst   map[int64]time.Time // when each waiting account was last told to approve its direct chat first
 	saidPrivate map[int64]time.Time // when each account was last told the bot is private
 
 	work sync.Mutex // closing and delivering batches, one at a time
@@ -582,7 +583,7 @@ func (b *Bridge) askApproval(ctx context.Context, m *Message) error {
 	b.logf("the right pairing code came in: the private chat waits for approval")
 	b.changed()
 	b.mu.Lock()
-	b.awaitSaid(m.Chat.ID, now)
+	noteSaid(&b.saidAwait, m.Chat.ID, now)
 	b.mu.Unlock()
 	b.reply(ctx, m.Chat.ID, txtApprovalAsked)
 	return nil
@@ -591,12 +592,18 @@ func (b *Bridge) askApproval(ctx context.Context, m *Message) error {
 // awaiting tells a chat that waits for approval that nothing is kept, at
 // most once every awaitEvery.
 func (b *Bridge) awaiting(ctx context.Context, chat int64, text string) {
+	b.sayEvery(ctx, &b.saidAwait, chat, chat, text)
+}
+
+// sayEvery sends text to chat at most once every awaitEvery for key, as
+// kept in *said.
+func (b *Bridge) sayEvery(ctx context.Context, said *map[int64]time.Time, key, chat int64, text string) {
 	b.mu.Lock()
-	last := b.saidAwait[chat]
+	last := (*said)[key]
 	now := b.now()
 	say := last.IsZero() || now.Sub(last) >= awaitEvery
 	if say {
-		b.awaitSaid(chat, now)
+		noteSaid(said, key, now)
 	}
 	b.mu.Unlock()
 	if say {
@@ -604,12 +611,12 @@ func (b *Bridge) awaiting(ctx context.Context, chat int64, text string) {
 	}
 }
 
-// awaitSaid notes when a chat was told it waits (b.mu held).
-func (b *Bridge) awaitSaid(chat int64, at time.Time) {
-	if b.saidAwait == nil {
-		b.saidAwait = map[int64]time.Time{}
+// noteSaid notes when key was last told (b.mu held).
+func noteSaid(said *map[int64]time.Time, key int64, at time.Time) {
+	if *said == nil {
+		*said = map[int64]time.Time{}
 	}
-	b.saidAwait[chat] = at
+	(*said)[key] = at
 }
 
 // Approve lets a waiting chat in: a private chat pairs its account, a
