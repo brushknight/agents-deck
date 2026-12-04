@@ -444,14 +444,74 @@ function strokePipe(c, p) {
 
 // ---- comets ---------------------------------------------------------------------------------
 
-// COMET: the website's comet, in screen pixels. A prompt runs orange from the sender; an answer
-// runs back in ink.
-const COMET = {
-  ms: 1500, gap: 220, tail: 72, head: 16, width: 3, headWidth: 3.25,
-  out: { tail: '#f97316', tailAlpha: 0.32, head: '#ffe0bd', headAlpha: 0.68, glow: 'rgba(249, 115, 22, 0.75)' },
-  back: { tail: '#E8E4DC', tailAlpha: 0.32, head: '#ffffff', headAlpha: 0.68, glow: 'rgba(232, 228, 220, 0.6)' },
-  backLight: { tail: '#2A2925', tailAlpha: 0.4, head: '#0A0A0A', headAlpha: 0.8, glow: 'rgba(10, 10, 10, 0.35)' },
+/**
+ * One comet colouring: the tail, and the head with its glow (CSS drop-shadow blur radius, in map
+ * units, so it grows and shrinks with the zoom as the board's does).
+ * @typedef {Object} CometLook
+ * @property {string} tail
+ * @property {number} tailAlpha
+ * @property {string} head
+ * @property {number} headAlpha
+ * @property {MapGlow[]} glow  a drop-shadow chain, in the board's order; empty: no glow
+ */
+/**
+ * One drop-shadow under a comet's head.
+ * @typedef {Object} MapGlow
+ * @property {number} blur  in map units
+ * @property {string} color
+ */
+/**
+ * The comet's motion, from the agent map board (agents-deck-design/agent-map/gen.py WEB and
+ * comets()). Lengths are in map units, widths in screen pixels.
+ * @typedef {Object} CometMotion
+ * @property {number} speed  map units a second; a comet takes (line + tail) / speed, linear
+ * @property {number} tail  the tail's length
+ * @property {number} head  the head's length, at the tail's front
+ * @property {number} width  the tail's width on screen
+ * @property {number} headWidth  the head's width on screen
+ * @property {number} wallFps  frames a second while a comet flies on the wall
+ * @property {CometLook} out  along the line (a prompt)
+ * @property {CometLook} back  against it (a result)
+ * @property {CometLook} backLight  against it, on the light wall
+ */
+/**
+ * Every motion the map draws on its canvas. The CSS animations (the error ring) take theirs from
+ * the --map-* custom properties in settings.css.
+ * @typedef {Object} MapMotion
+ * @property {CometMotion} comet
+ */
+/**
+ * A comet in flight.
+ * @typedef {Object} MapComet
+ * @property {MapPipe} pipe
+ * @property {boolean} rev  runs from the pipe's b to its a
+ * @property {number} t0  when it leaves the sender (performance.now)
+ * @property {number} ms  its run, from cometMs
+ */
+
+// MOTION: the map's canvas motion, in one place.
+// A comet is one event: it runs its line once, linear, and is gone. Its head starts at the
+// sender and runs (line + tail) at MOTION.comet.speed, so the tail leaves the line at the far
+// end. A train of n spaces its comets by 1/n of one comet's run, as the board does.
+/** @type {MapMotion} */
+const MOTION = {
+  comet: {
+    speed: 200, tail: 72, head: 16, width: 3, headWidth: 3.25, wallFps: 30,
+    out: { tail: '#f97316', tailAlpha: 0.32, head: '#ffe0bd', headAlpha: 0.68,
+      glow: [{ blur: 4.5, color: '#fb923c' }, { blur: 11, color: 'rgba(249, 115, 22, 0.75)' }] },
+    back: { tail: '#E8E4DC', tailAlpha: 0.32, head: '#ffffff', headAlpha: 0.68, glow: [{ blur: 4.5, color: 'rgba(232, 228, 220, 0.9)' }] },
+    backLight: { tail: '#1C1A17', tailAlpha: 0.32, head: '#1C1A17', headAlpha: 0.68, glow: [] },
+  },
 };
+
+// FILTERS_2D: the canvas takes CSS filters (drop-shadow chains, as the board draws the glow).
+const FILTERS_2D = typeof CanvasRenderingContext2D !== 'undefined' && 'filter' in CanvasRenderingContext2D.prototype;
+
+/** cometMs: how long one comet takes on a line of len map units. @param {number} len */
+const cometMs = (len) => ((len + MOTION.comet.tail) / MOTION.comet.speed) * 1000;
+
+/** dimLook: a comet look at half chroma, for a line between two idle agents. @param {CometLook} k @returns {CometLook} */
+const dimLook = (k) => ({ ...k, tail: dim(k.tail), head: dim(k.head), glow: k.glow.map((g) => ({ blur: g.blur, color: dim(g.color) })) });
 
 // UNKNOWN: the sender of a message the deck couldn't tie to an agent (an MCP call without one).
 // Such messages come from a small "?" node beside the agent that got them.
@@ -765,12 +825,14 @@ export class AgentMap {
     const from = ev.from === UNKNOWN ? unknownID(ev.to) : ev.from;
     const p = (this.pipes || []).find((q) => (q.a === from && q.b === ev.to) || (q.a === ev.to && q.b === from));
     if (!p) return; // not an agent's line (the web, a board), or a pair the map hasn't drawn yet
+    /** @type {MapComet[]} */
     this.comets = this.comets || [];
-    if (this.comets.some((x) => x.pipe === p && performance.now() - x.t0 < COMET.ms)) return; // one train at a time on a line
-    // How busy the pair is: a train of 1, 2 or 3 comets, each going along once.
+    const now = performance.now();
+    if (this.comets.some((x) => x.pipe === p && now < x.t0 + x.ms)) return; // one train at a time on a line
+    // How busy the pair is: a train of 1, 2 or 3 comets, each going along once, 1/n of a run apart.
     const n = trainOf(busyness(this.data.traffic, from, ev.to));
-    const t0 = performance.now();
-    for (let i = 0; i < n; i++) this.comets.push({ pipe: p, rev: p.a !== from, t0: t0 + i * COMET.gap });
+    const ms = cometMs(pathLength(p.pts));
+    for (let i = 0; i < n; i++) this.comets.push({ pipe: p, rev: p.a !== from, t0: now + (i * ms) / n, ms });
     this.schedule();
   }
 
@@ -778,33 +840,37 @@ export class AgentMap {
   drawComets(c) {
     if (!this.comets?.length) return;
     const now = performance.now();
+    const M = MOTION.comet;
+    const dpr = c.getTransform().a / this.s; // shadows are in canvas pixels, not map units
     this.comets = this.comets.filter((m) => {
       if (now < m.t0) return true; // later in its train
+      if (now >= m.t0 + m.ms) return false;
       const pts = pipePoints(m.pipe, m.rev);
-      const len = pathLength(pts);
-      const head = ((now - m.t0) / COMET.ms) * len; // sender to receiver in COMET.ms, however long the line
-      if (head - COMET.tail / this.s > len) return false;
+      const head = ((now - m.t0) / 1000) * M.speed; // linear: the head's distance from the sender
       // Colour says direction only: orange along the line (lead to report, or the way its first
-      // message went), pale against it.
-      const look = m.rev ? (this.light ? COMET.backLight : COMET.back) : COMET.out;
+      // message went), pale against it. Half chroma when both agents are idle, as the line is.
+      let look = m.rev ? (this.light ? M.backLight : M.back) : M.out;
+      if (this.looks.get(m.pipe.a) === 'half' && this.looks.get(m.pipe.b) === 'half') look = dimLook(look);
       c.save();
       c.lineCap = 'round';
       c.globalAlpha = look.tailAlpha;
       c.strokeStyle = look.tail;
-      c.lineWidth = COMET.width / this.s;
-      strokeAlong(c, pts, head - COMET.tail / this.s, head);
+      c.lineWidth = M.width / this.s;
+      strokeAlong(c, pts, head - M.tail, head);
       c.globalAlpha = look.headAlpha;
       c.strokeStyle = look.head;
-      c.lineWidth = COMET.headWidth / this.s;
-      c.shadowColor = look.glow;
-      c.shadowBlur = 11;
-      strokeAlong(c, pts, head - COMET.head / this.s, head);
+      c.lineWidth = M.headWidth / this.s;
+      // The board's glow is a CSS drop-shadow chain; a canvas without filters gets the first as a shadow.
+      const glow = look.glow.map((g) => `drop-shadow(0 0 ${g.blur * this.s * dpr}px ${g.color})`).join(' ');
+      if (FILTERS_2D) c.filter = glow || 'none';
+      else if (look.glow.length) { c.shadowColor = look.glow[0].color; c.shadowBlur = look.glow[0].blur * this.s * dpr; }
+      strokeAlong(c, pts, head - M.head, head);
       c.restore();
       return true;
     });
     if (!this.comets.length) return;
-    // Frames only while a comet flies; on the wall at most 30 a second.
-    if (this.wall) { clearTimeout(this.cometTimer); this.cometTimer = setTimeout(() => this.schedule(), 1000 / 30); } else this.schedule();
+    // Frames only while a comet flies; on the wall at most MOTION.comet.wallFps a second.
+    if (this.wall) { clearTimeout(this.cometTimer); this.cometTimer = setTimeout(() => this.schedule(), 1000 / M.wallFps); } else this.schedule();
   }
 
   /** positions: every node where it is drawn now (a drag moves some). @returns {Map<string, MapNode>} */

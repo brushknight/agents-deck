@@ -1327,6 +1327,9 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .page > section.mappage { flex: 1; gap: 0; min-height: 0; }
 .mappage > .body, .mapwrap { flex: 1; display: flex; gap: 0; min-height: 0; }
 .mapwrap { position: relative; }
+/* The map's CSS motion, defined once and used by reference (from the agent map board, gen.py:
+   .nd.err::before errp). Canvas motion (comets) is map.js MOTION. */
+.mapcv { --map-err-ms: 1.6s; --map-err-ease: ease-out; --map-err-loops: infinite; }
 .mapcv { position: absolute; inset: 0; overflow: hidden; outline: none; cursor: default; touch-action: none; user-select: none;
   background-color: var(--term); background-image: radial-gradient(#26251F 1.2px, transparent 1.3px); background-size: 24px 24px; }
 .mapcv.panning, .mapcv.panning .tile { cursor: grab; }
@@ -1353,7 +1356,8 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .maphelp[hidden] { display: none; }
 .maphelp div { display: flex; justify-content: space-between; gap: 18px; }
 .maphelp kbd { font: inherit; color: var(--ink); }
-.mnode.err::after { content: ""; position: absolute; inset: -8px; border: 3px solid var(--bad); border-radius: 5px; pointer-events: none; animation: maperr 1.6s ease-out infinite; }
+.mnode.err::after { content: ""; position: absolute; inset: -8px; border: 3px solid var(--bad); border-radius: 5px; pointer-events: none;
+  animation: maperr var(--map-err-ms) var(--map-err-ease) var(--map-err-loops); }
 @keyframes maperr { 0% { box-shadow: 0 0 0 0 rgba(242, 118, 107, 0.55); } 100% { box-shadow: 0 0 0 22px rgba(242, 118, 107, 0); } }
 @media (prefers-reduced-motion: reduce) { .mnode.err::after { animation: none; } }
 /* An idle agent on the map keeps its accent (at half chroma), not the deck's grey. */
