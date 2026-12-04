@@ -4,6 +4,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // adminProbe stands in for the management API and records every call that
@@ -214,5 +217,28 @@ func TestTelegramApprovalNeverOnNetwork(t *testing.T) {
 		if n := strings.ToLower(tool.Name + " " + tool.Title); strings.Contains(n, "telegram") || strings.Contains(n, "approve") || strings.Contains(n, "chat") {
 			t.Errorf("an MCP tool could act on chats: %s", tool.Name)
 		}
+	}
+}
+
+type fixedNotices []model.Notice
+
+func (n fixedNotices) Notices() []model.Notice { return n }
+
+// /v1/state carries what needs you outside an agent as counts, to every
+// screen: the dashboard, the unix socket and a paired device alike.
+func TestStateNotices(t *testing.T) {
+	s, _ := newTestServer()
+	since := time.Date(2026, 12, 4, 9, 12, 0, 0, time.UTC)
+	s.Store.Notices = fixedNotices{{Kind: model.NoticeTelegramApproval, Count: 1, Since: since}}
+	want := `"notices":[{"kind":"telegram_approval","count":1,"since":"2026-12-04T09:12:00Z"}]`
+	if w := do(s.DeviceHandler(), "GET", "/v1/state", "", map[string]string{"Device": "viewer"}); w.Code != 200 || !strings.Contains(w.Body.String(), want) {
+		t.Errorf("device: %d %s", w.Code, w.Body.String())
+	}
+	if w := do(s.UnixHandler(nil), "GET", "/v1/state", "", nil); !strings.Contains(w.Body.String(), want) {
+		t.Errorf("socket: %s", w.Body.String())
+	}
+	s.Store.Notices = fixedNotices{}
+	if w := do(s.UnixHandler(nil), "GET", "/v1/state", "", nil); strings.Contains(w.Body.String(), "notices") {
+		t.Errorf("nothing waits: %s", w.Body.String())
 	}
 }

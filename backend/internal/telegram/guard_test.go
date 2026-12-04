@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // guarded is an unpaired bridge waiting for a code, on a hand-moved clock.
@@ -320,5 +322,39 @@ func TestPendingOwnerLinkNotCounted(t *testing.T) {
 	c := h.Config()
 	if c.sender(userKey(42)) != nil || c.sender(chatKey(groupID)) != nil || c.sender(botWideSender) != nil || len(c.Alerts()) != 0 {
 		t.Fatalf("counted: %+v", c.Senders)
+	}
+}
+
+// The deck's notices are counts across every bridge, oldest first: chats
+// waiting for approval and open alerts. No names, no ids, no titles.
+func TestNoticesCountsOnly(t *testing.T) {
+	f := newFake(t)
+	h := newService(t, f)
+	if code, out := h.do(t, "POST", `{"op":"setup","token":"`+testToken+`"}`); code != 200 {
+		t.Fatalf("setup: %d %s", code, out)
+	}
+	if n := h.Notices(); len(n) != 0 {
+		t.Fatalf("nothing waits: %+v", n)
+	}
+	t0 := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	must(t, h.update("default", func(c *Config) {
+		c.Chats = append(c.Chats,
+			ChatLink{ChatID: 52710044, Kind: KindDM, Title: "Sam Example", FromName: "Sam Example", FromID: 52710044, RequestedAt: t0.Add(time.Hour)},
+			ChatLink{ChatID: -1004, Kind: KindGroup, Title: "night-crew", FromID: 42, RequestedAt: t0},
+			ChatLink{ChatID: -1005, Kind: KindGroup, Title: "approved-crew", Approval: Approved})
+		for range 6 {
+			c.fail("user:77", "Robin Vale", t0.Add(2*time.Hour))
+		}
+	}))
+	n := h.Notices()
+	want := []model.Notice{{Kind: model.NoticeTelegramApproval, Count: 2, Since: t0}, {Kind: model.NoticeTelegramAlert, Count: 1, Since: t0.Add(2 * time.Hour)}}
+	if fmt.Sprint(n) != fmt.Sprint(want) {
+		t.Fatalf("notices %+v, want %+v", n, want)
+	}
+	b, _ := json.Marshal(n)
+	for _, leak := range []string{"Sam", "Robin", "night", "52710044", "-1004", "77"} {
+		if strings.Contains(string(b), leak) {
+			t.Errorf("%q in the notices: %s", leak, b)
+		}
 	}
 }
