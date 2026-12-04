@@ -63,6 +63,16 @@ func (s *Server) agentMap(r *http.Request, view string) teams.Map {
 	agents := s.View(s.Store.Snapshot(), callerOf(r)).Agents
 	known := s.Teams == nil || s.Teams.Known() // before the file: a later save only makes it newer
 	m := teams.BuildMap(s.teamFile(), agents, view)
+	// Gone agents' spots go only with the team file known, the deck's full
+	// agent list, and no other machines (theirs come and go with them).
+	if known && s.DeckSettled != nil && s.DeckSettled() && (s.Node == nil || len(s.Node.List()) == 0) {
+		all := s.Store.Snapshot().Agents
+		ids := make([]string, len(all))
+		for i, a := range all {
+			ids[i] = a.ID
+		}
+		m.OnDeck(ids)
+	}
 	if s.Views != nil {
 		project := make(map[string]string, len(agents))
 		for _, a := range agents {

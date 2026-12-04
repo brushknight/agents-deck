@@ -211,3 +211,37 @@ func TestMapBeforeTeams(t *testing.T) {
 		t.Errorf("saved: arranged %d, e5 %+v", l.Arranged, l.Nodes["e5"])
 	}
 }
+
+// TestMapPrunesGone: the spots of agents gone from the deck and the team
+// file go only once the deck has its full agent list (DeckSettled); d4,
+// named in the team file but not on the deck, keeps its spot.
+func TestMapPrunesGone(t *testing.T) {
+	s := viewServer(t)
+	h := s.UnixHandler(nil)
+	if w := do(h, "PUT", "/v1/teams", gardenTeams, nil); w.Code != 204 {
+		t.Fatalf("PUT /v1/teams: %d %s", w.Code, w.Body)
+	}
+	getMapOf(t, s, "Desk")
+	if w := do(h, "PUT", "/v1/map/views/Desk", `{"nodes": {"d4": {"x": 2004, "y": 516}, "zz9": {"x": 2244, "y": 516}}}`, nil); w.Code != 204 {
+		t.Fatalf("PUT views: %d %s", w.Code, w.Body)
+	}
+	getMapOf(t, s, "Desk")
+	if l := s.Views.Get("Desk"); !l.Nodes["zz9"].Hand {
+		t.Fatalf("zz9's spot went before the deck had its agent list")
+	}
+	settled := false
+	s.DeckSettled = func() bool { return settled }
+	getMapOf(t, s, "Desk")
+	if _, ok := s.Views.Get("Desk").Nodes["zz9"]; !ok {
+		t.Fatalf("zz9's spot went before the deck settled")
+	}
+	settled = true
+	getMapOf(t, s, "Desk")
+	l := s.Views.Get("Desk")
+	if _, ok := l.Nodes["zz9"]; ok {
+		t.Errorf("zz9 (gone from the deck and the team file) kept its spot")
+	}
+	if !l.Nodes["d4"].Hand {
+		t.Errorf("d4 (still in the team file) lost its spot")
+	}
+}

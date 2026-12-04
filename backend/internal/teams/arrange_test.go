@@ -1089,3 +1089,110 @@ func TestArrangeGoldRows(t *testing.T) {
 		}
 	}
 }
+
+// TestRepackDragOut: a report dragged out of a five-report block, from each
+// slot, leaves the block as MAP-GOLD-drag frame 4 shows: the other four fill
+// two rows of two under the lead (columns at its centre ±120, the channel
+// keeping the dragged one's lane), in the deck's order, and nothing outside
+// the block moves. Tidy up brings the full block back.
+func TestRepackDragOut(t *testing.T) {
+	for slot := range 5 {
+		f := org([]int{5, 3}, 2, 4)
+		v, _ := OpenViews("")
+		before, _ := f.place(v, t0)
+		lead := before["lead00"]
+		cx := lead.X + tile/2
+		dragged := fmt.Sprintf("m00%02d", slot)
+		drop := Point{lead.X + 1500, lead.Y + 700}
+		if err := v.Apply("Desk", Move{Nodes: map[string]Point{dragged: drop}}, t0.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		for _, live := range []bool{true, false} { // the read after the drag, then a later open
+			at, _ := f.placeAs(v, t0.Add(2*time.Minute), live)
+			if n := at[dragged]; n.X != snap(drop.X) || n.Y != snap(drop.Y) {
+				t.Errorf("slot %d: the dragged report at (%g, %g), dropped at (%g, %g)", slot, n.X, n.Y, snap(drop.X), snap(drop.Y))
+			}
+			var rest []string
+			for i := range 5 {
+				if i != slot {
+					rest = append(rest, fmt.Sprintf("m00%02d", i))
+				}
+			}
+			for i, id := range rest {
+				wantX := cx - 120 - tile/2
+				if i%2 == 1 {
+					wantX = cx + 120 - tile/2
+				}
+				wantY := lead.Y + float64(1+i/2)*(tile+teamRowGap)
+				if n := at[id]; n.X != wantX || n.Y != wantY {
+					t.Errorf("slot %d (live %v): %s at (%g, %g), frame 4 has it at (%g, %g)", slot, live, id, n.X, n.Y, wantX, wantY)
+				}
+			}
+			for id, b := range before {
+				if id == dragged || slices.Contains(rest, id) {
+					continue
+				}
+				if n := at[id]; n.X != b.X || n.Y != b.Y {
+					t.Errorf("slot %d (live %v): %s outside the block moved (%g, %g) -> (%g, %g)", slot, live, id, b.X, b.Y, n.X, n.Y)
+				}
+			}
+			if o := overlaps(at); len(o) > 0 {
+				t.Errorf("slot %d: overlaps %v", slot, o)
+			}
+		}
+		if err := v.Apply("Desk", Move{Arrange: true}, t0.Add(3*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		at, _ := f.place(v, t0.Add(4*time.Minute))
+		for id, b := range before {
+			if n := at[id]; n.X != b.X || n.Y != b.Y {
+				t.Errorf("slot %d: after Tidy up %s at (%g, %g), was (%g, %g)", slot, id, n.X, n.Y, b.X, b.Y)
+			}
+		}
+	}
+}
+
+// TestPruneGone: a saved spot goes once its agent is neither on the deck nor
+// named in the team file; one the team file still names stays, and without
+// the deck's list (OnDeck) nothing goes.
+func TestPruneGone(t *testing.T) {
+	f := org([]int{2}, 1, 0)
+	v, _ := OpenViews("")
+	f.place(v, t0)
+	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"old001": {X: 2004, Y: 516}, "old002": {X: 2244, Y: 516}}}, t0.Add(time.Minute))
+	file := Empty()
+	file.Root = "top001"
+	file.ReportsTo = map[string]string{"old002": "top001"}
+	build := func() Map {
+		m := BuildMap(file, f.agents, "Desk")
+		return m
+	}
+	m := build()
+	v.Place("Desk", &m, f.project, t0.Add(2*time.Minute))
+	if l := v.Get("Desk"); len(l.Nodes) != len(f.agents)+2 {
+		t.Fatalf("without the deck's list a spot went: %d spots", len(l.Nodes))
+	}
+	var ids []string
+	for _, a := range f.agents {
+		ids = append(ids, a.ID)
+	}
+	for _, live := range []bool{true, false} {
+		m = build()
+		m.OnDeck(ids)
+		if live {
+			v.PlaceLive("Desk", &m, f.project, t0.Add(3*time.Minute))
+		} else {
+			v.Place("Desk", &m, f.project, t0.Add(3*time.Minute))
+		}
+		l := v.Get("Desk")
+		if _, ok := l.Nodes["old001"]; ok {
+			t.Errorf("live %v: the spot of old001 (gone from the deck and the team file) stayed", live)
+		}
+		if _, ok := l.Nodes["old002"]; !ok {
+			t.Errorf("live %v: the spot of old002 (still in the team file) went", live)
+		}
+		if len(l.Nodes) != len(f.agents)+1 {
+			t.Errorf("live %v: %d spots, want %d", live, len(l.Nodes), len(f.agents)+1)
+		}
+	}
+}

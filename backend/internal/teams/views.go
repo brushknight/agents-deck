@@ -46,6 +46,10 @@ type Layout struct {
 	// Rearrange: a re-arrange button was pressed; the next Place, live or
 	// not, arranges everything nobody moved by hand.
 	Rearrange bool `json:"rearrange,omitempty"`
+	// Repack: the agents dragged since the map was last placed. The next
+	// Place, live or not, closes the gap each leaves in its team's block
+	// (see repack).
+	Repack []string `json:"repack,omitempty"`
 }
 
 // Spot is where one node sits, and when it got there.
@@ -199,6 +203,7 @@ func (l Layout) clone() Layout {
 	for k, f := range l.Groups {
 		c.Groups[k] = f
 	}
+	c.Repack = slices.Clone(l.Repack)
 	return c
 }
 
@@ -264,6 +269,9 @@ func (v *Views) Apply(name string, m Move, at time.Time) error {
 			p = nearestFree(p, others, math.Inf(-1), math.Inf(1))
 		}
 		l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: at, Hand: true, Parent: old.Parent, Lead: old.Lead, Tree: old.Tree, Live: old.Live}
+		if !slices.Contains(l.Repack, id) && len(l.Repack) < MaxAgents {
+			l.Repack = append(l.Repack, id)
+		}
 	}
 	for name, g := range m.Groups {
 		name = strings.TrimSpace(name)
@@ -358,6 +366,9 @@ func (v *Views) place(name string, m *Map, project map[string]string, now time.T
 	} else {
 		changed = placeAll(&l, m, project, now.UTC())
 	}
+	if save && m.deck != nil {
+		changed = l.prune(m) || changed
+	}
 	if !save || !changed || !ValidView(name) || len(v.doc.Views) >= MaxViews && v.doc.Views[name].Nodes == nil {
 		v.mu.Unlock()
 	} else {
@@ -442,8 +453,9 @@ func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool 
 		}
 		l.Rearrange = false
 	}
+	packed := repack(l, m, now)
 	moved := unstack(l, m, now, false)
-	return stampTree(l, m) || missing || moved
+	return stampTree(l, m) || missing || moved || packed
 }
 
 // gridVersion is the arrangement that put the map on the grid, as MAP-GOLD.
@@ -668,8 +680,87 @@ func placeLive(l *Layout, m *Map, project map[string]string, now time.Time) bool
 		}
 	}
 	frames(l, m, project, touched, now)
+	packed := repack(l, m, now)
 	unstacked := unstack(l, m, now, true)
-	return len(moved) > 0 || unstacked
+	return len(moved) > 0 || unstacked || packed
+}
+
+// repack closes the gap each agent dragged since the last placing
+// (l.Repack) leaves in its team's block, as MAP-GOLD-drag frame 4: the
+// block's other reports are laid out again under its lead, which stays,
+// so they fill the emptied slot (a lone last report moves up, or centres)
+// and the block keeps its shape; the dragged one's pipe keeps its lane down
+// the channel. Nothing outside that block moves. It reports whether any
+// spot moved, or l.Repack was cleared.
+func repack(l *Layout, m *Map, now time.Time) bool {
+	if len(l.Repack) == 0 {
+		return false
+	}
+	ids := l.Repack
+	l.Repack = nil
+	kids, parent := treeOf(m)
+	root := ""
+	for _, n := range m.Nodes {
+		if n.Parent == "" && n.Role == RoleLead && (root == "" || len(kids[n.ID]) > len(kids[root])) {
+			root = n.ID
+		}
+	}
+	// The team each one left: the lead under the top agent (or under no
+	// one) its line goes up to. A team's lead dragged itself leaves no gap.
+	leads := map[string]bool{}
+	for _, id := range ids {
+		lead, seen := id, map[string]bool{}
+		for parent[lead] != "" && parent[lead] != root && !seen[lead] {
+			seen[lead] = true
+			lead = parent[lead]
+		}
+		if lead != id && lead != root {
+			leads[lead] = true
+		}
+	}
+	f := &forest{kids: map[string][]string{}, out: map[string]int{}}
+	for id, ks := range kids {
+		for _, k := range ks {
+			if l.Nodes[k].Hand {
+				f.out[id]++
+			} else {
+				f.kids[id] = append(f.kids[id], k)
+			}
+		}
+	}
+	for _, lead := range slices.Sorted(maps.Keys(leads)) {
+		at, ok := l.Nodes[lead]
+		if !ok {
+			continue
+		}
+		b := f.tree(lead)
+		dx := at.X - b.lead
+		for _, c := range b.cells {
+			if c.id == lead {
+				continue
+			}
+			s, ok := l.Nodes[c.id]
+			if p := snapPoint(Point{dx + c.x, at.Y + c.y}); !ok || s.X != p.X || s.Y != p.Y {
+				s.X, s.Y, s.At = p.X, p.Y, now
+				l.Nodes[c.id] = s
+			}
+		}
+	}
+	return true
+}
+
+// prune forgets the spots of agents that are gone: neither on the deck
+// (m.deck) nor named in the team file. One the team file still names keeps
+// its spot, for when it comes back.
+func (l *Layout) prune(m *Map) bool {
+	gone := false
+	for id := range l.Nodes {
+		if !m.deck[id] && !m.named[id] {
+			delete(l.Nodes, id)
+			gone = true
+		}
+	}
+	return gone
 }
 
 // stampTree keeps each spot's parent and lead as they are now (see Spot). It
