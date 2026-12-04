@@ -461,7 +461,7 @@ restarted."), with OK.
 Another machine's agent opens beside the deck like any other, with its machine in the header
 and "On home-1" in its status. Prompts, answers and Interrupt go to it; while its machine is out
 of reach they wait for it, and the drawer lists them, each with Cancel. Its terminal is on its
-own machine: the drawer gives the `agentctl attach` line to run there.
+own machine: **Open in terminal** is off, and the drawer says "Its terminal is on home-1".
 
 The page follows changes as they happen: a machine going out of reach or coming back shows within
 a second. Without the network listener (Network, "Paired devices over the network") a machine
