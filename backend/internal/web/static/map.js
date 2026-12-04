@@ -153,6 +153,11 @@ const FILTERS = {
   orphan: (n) => n.orphan,
 };
 
+// unassigned: an agent the team file doesn't name (a one-off or old session). The map hides
+// them unless "Show unassigned" is on.
+/** @param {MapNode} n */
+const unassigned = (n) => n.role === 'solo';
+
 // pipeColor: a line's colour. Half chroma only when both its agents are idle. The pipe is the
 // site's neutral grey; a tint, if one comes, goes here.
 /** @param {boolean} bothIdle */
@@ -419,6 +424,7 @@ export class AgentMap {
     const tools = el('div', { class: 'mapbar maptools', role: 'toolbar', 'aria-label': 'Tools' }, this.arrowBtn, this.handBtn,
       el('span', { class: 'mapsep' }),
       filt('stuck', 'Show stuck agents', ICON.stuck), filt('error', 'Show agents in error', ICON.error), filt('orphan', 'Show orphans', ICON.orphan),
+      this.unassignedBtn = btn('Show unassigned: agents not in the team file', ICON.unassigned, () => this.setUnassigned(!this.showUnassigned)),
       el('span', { class: 'mapsep' }),
       this.arrangeBtn = btn('Re-arrange: every tile you haven\'t moved goes back in order', ICON.arrange, () => this.arrange()),
       this.wallBtn = btn('Wall: full screen, for a screen on the wall (Esc leaves)', ICON.wall, () => this.setWall(!this.wall)));
@@ -427,6 +433,10 @@ export class AgentMap {
     this.lightBtn = btn('Light wall', ICON.light, () => this.setLight(!this.light));
     this.lightBtn.classList.add('maplight');
     tools.append(this.lightBtn);
+    this.showUnassigned = false;
+    try { this.showUnassigned = localStorage.getItem('mapUnassigned') === '1'; } catch (e) { /* private mode */ }
+    this.unassignedBtn.classList.toggle('on', this.showUnassigned);
+    this.unassignedBtn.setAttribute('aria-pressed', String(this.showUnassigned));
     const zoom = el('div', { class: 'mapbar mapzoom', role: 'toolbar', 'aria-label': 'Zoom' },
       btn('Zoom out', ICON.minus, () => this.zoomStep(-1)), this.pct, btn('Zoom in', ICON.plus, () => this.zoomStep(1)),
       el('span', { class: 'mapsep' }), btn('Fit every agent', ICON.fit, () => this.fit()));
@@ -464,7 +474,7 @@ export class AgentMap {
     const agents = new Map(this.deps.agents().map((a) => [a.id, a]));
     const seen = new Set();
     const at = this.positions(); // a drag in progress keeps its tiles where the pointer has them
-    for (const n of this.data.nodes) {
+    for (const n of this.shown()) {
       seen.add(n.id);
       let box = this.nodes.get(n.id);
       if (!box) {
@@ -480,7 +490,8 @@ export class AgentMap {
       if (!seen.has(id)) { box.remove(); this.nodes.delete(id); this.sel.delete(id); this.looks.delete(id); }
     }
     this.hint.hidden = this.deps.hasProjects() || !this.data.nodes.length;
-    if ([...agents.keys()].some((id) => !seen.has(id))) this.deps.reload();
+    const known = new Set(this.data.nodes.map((n) => n.id)); // hidden ones too: the map has them
+    if ([...agents.keys()].some((id) => !known.has(id))) this.deps.reload();
     this.schedule();
   }
 
@@ -664,11 +675,25 @@ export class AgentMap {
   /** positions: every node where it is drawn now (a drag moves some). @returns {Map<string, MapNode>} */
   positions() {
     const at = new Map();
-    for (const n of this.data.nodes) {
+    for (const n of this.shown()) {
       const d = this.drag?.moving?.has(n.id) ? this.drag.d : null;
       at.set(n.id, d ? { ...n, x: n.x + d.x, y: n.y + d.y } : n);
     }
     return at;
+  }
+
+  /** shown: the nodes drawn now (unassigned ones only with "Show unassigned" on). @returns {MapNode[]} */
+  shown() {
+    return this.showUnassigned ? this.data.nodes : this.data.nodes.filter((n) => !unassigned(n));
+  }
+
+  /** setUnassigned shows or hides the unassigned agents (remembered on this computer). @param {boolean} on */
+  setUnassigned(on) {
+    this.showUnassigned = on;
+    this.unassignedBtn.classList.toggle('on', on);
+    this.unassignedBtn.setAttribute('aria-pressed', String(on));
+    try { localStorage.setItem('mapUnassigned', on ? '1' : ''); } catch (e) { /* private mode */ }
+    this.render();
   }
 
   // ---- view -----------------------------------------------------------------------------------
@@ -682,7 +707,7 @@ export class AgentMap {
   }
 
   fit() {
-    const ns = this.data.nodes;
+    const ns = this.shown();
     if (!ns.length) return;
     const x0 = Math.min(...ns.map((n) => n.x)), y0 = Math.min(...ns.map((n) => n.y)) - 40;
     const x1 = Math.max(...ns.map((n) => n.x + T)), y1 = Math.max(...ns.map((n) => n.y + T));
@@ -869,7 +894,7 @@ export class AgentMap {
         const x0 = Math.min(q.x, d.from.x), y0 = Math.min(q.y, d.from.y), x1 = Math.max(q.x, d.from.x), y1 = Math.max(q.y, d.from.y);
         Object.assign(this.marq.style, { left: `${x0 * this.s + this.tx}px`, top: `${y0 * this.s + this.ty}px`, width: `${(x1 - x0) * this.s}px`, height: `${(y1 - y0) * this.s}px` });
         this.marq.hidden = false;
-        const hit = this.data.nodes.filter((n) => n.x < x1 && n.x + T > x0 && n.y < y1 && n.y + T > y0).map((n) => n.id);
+        const hit = this.shown().filter((n) => n.x < x1 && n.x + T > x0 && n.y < y1 && n.y + T > y0).map((n) => n.id);
         this.select([...d.base, ...hit], false);
       }
     });
@@ -951,6 +976,7 @@ const ICON = {
   arrange: svgI('<rect x="3.5" y="3.5" width="7" height="7"/><rect x="13.5" y="3.5" width="7" height="7"/><rect x="3.5" y="13.5" width="7" height="7"/><rect x="13.5" y="13.5" width="7" height="7"/>'),
   wall: svgI('<rect x="3" y="4.5" width="18" height="12" rx="1"/><path d="M8.5 20h7M12 16.5V20"/>'),
   light: svgI('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>'),
+  unassigned: svgI('<rect x="4" y="4" width="7" height="7"/><rect x="13" y="13" width="7" height="7" stroke-dasharray="2 2"/><path d="M7.5 11v4.5H13"/>'),
   help: svgI('<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6M12 17h.01"/>'),
   minus: svgI('<path d="M6 12h12"/>'),
   plus: svgI('<path d="M6 12h12M12 6v12"/>'),

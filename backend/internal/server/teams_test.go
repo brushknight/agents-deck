@@ -92,7 +92,8 @@ func TestTeamsAPI(t *testing.T) {
 	if last.ID != "d4" || !last.Gone || last.Parent != "b2" {
 		t.Errorf("gone member: %+v", last)
 	}
-	if len(m.Lines) != 3 || m.Problems.Orphan[0] != "e5" {
+	// e5 is an orphan on its own, but unassigned: not in the team file, so not a problem.
+	if len(m.Lines) != 3 || len(m.Problems.Orphan) != 0 {
 		t.Errorf("lines %v, problems %+v", m.Lines, m.Problems)
 	}
 	if w := do(h, "GET", "/v1/map?view=../x", "", nil); w.Code != 400 {

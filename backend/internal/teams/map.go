@@ -75,7 +75,9 @@ type Group struct {
 
 // BuildMap is the map of view for these agents (already placed: Place). Groups
 // go by project name, ignoring case. Positions and traffic are empty here:
-// the views file and the traffic log fill them.
+// the views file and the traffic log fill them. When the file has a tree (a
+// root or a team), unassigned agents (solo: not in the file) stay out of the
+// problem lists; with an empty file every agent counts.
 func BuildMap(f File, agents []model.Agent, view string) Map {
 	m := Map{View: View{Name: view, Zoom: 1}, Nodes: []Node{}, Groups: []Group{}, Lines: [][2]string{}, Traffic: []traffic.Pair{},
 		Problems: Problems{Stuck: []string{}, Error: []string{}, Orphan: []string{}}}
@@ -83,11 +85,21 @@ func BuildMap(f File, agents []model.Agent, view string) Map {
 	if err != nil {
 		parents = map[string]string{}
 	}
+	tree := f.Root != "" || len(f.Teams) > 0
 	live := map[string]bool{}
 	groups := map[string]bool{}
 	for _, a := range agents {
 		live[a.ID] = true
 		m.Nodes = append(m.Nodes, Node{ID: a.ID, Parent: a.Parent, Role: a.Role, Orphan: a.Orphan, Stuck: a.Stuck})
+		if a.Project != nil && a.Project.Name != "" {
+			if k := strings.ToLower(a.Project.Name); !groups[k] {
+				groups[k] = true
+				m.Groups = append(m.Groups, Group{Project: a.Project.Name})
+			}
+		}
+		if tree && a.Role == RoleSolo {
+			continue
+		}
 		if a.Stuck {
 			m.Problems.Stuck = append(m.Problems.Stuck, a.ID)
 		}
@@ -96,12 +108,6 @@ func BuildMap(f File, agents []model.Agent, view string) Map {
 		}
 		if a.Orphan {
 			m.Problems.Orphan = append(m.Problems.Orphan, a.ID)
-		}
-		if a.Project != nil && a.Project.Name != "" {
-			if k := strings.ToLower(a.Project.Name); !groups[k] {
-				groups[k] = true
-				m.Groups = append(m.Groups, Group{Project: a.Project.Name})
-			}
 		}
 	}
 	var ghosts []string

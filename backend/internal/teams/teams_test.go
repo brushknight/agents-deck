@@ -190,7 +190,7 @@ func TestBuildMap(t *testing.T) {
 	f := garden()
 	f.Teams[0].Project = "garden app"
 	Place(f, agents)
-	agents[3].Stuck = true
+	agents[1].Stuck = true
 	m := BuildMap(f, agents, "Wall")
 	if m.View.Name != "Wall" || m.View.Zoom != 1 {
 		t.Errorf("view: %+v", m.View)
@@ -214,11 +214,47 @@ func TestBuildMap(t *testing.T) {
 	if len(m.Groups) != 2 || m.Groups[0].Project != "Garden app" || m.Groups[1].Project != "tools" {
 		t.Errorf("groups: %+v", m.Groups)
 	}
-	if !reflect.DeepEqual(m.Problems, Problems{Stuck: []string{"tool01"}, Error: []string{"eng001"}, Orphan: []string{}}) {
+	if !reflect.DeepEqual(m.Problems, Problems{Stuck: []string{"lead01"}, Error: []string{"eng001"}, Orphan: []string{}}) {
 		t.Errorf("problems: %+v", m.Problems)
 	}
 	if m.Traffic == nil || len(m.Traffic) != 0 {
 		t.Errorf("traffic: %v", m.Traffic)
+	}
+}
+
+// Agents not in the team file (solo) stay out of the problem lists when the
+// file has a tree, and count like any other with an empty file.
+func TestBuildMapUnassigned(t *testing.T) {
+	mk := func() []model.Agent {
+		return []model.Agent{
+			agent("lead01", "garden-app", model.Error),
+			agent("solo01", "tools", model.Error),
+			agent("solo02", "garden-app", model.Running), // in a teamed project, no parent
+		}
+	}
+	for _, c := range []struct {
+		name string
+		f    File
+		want Problems
+	}{
+		{"root only", File{Version: 1, Root: "lead01"},
+			Problems{Stuck: []string{"lead01"}, Error: []string{"lead01"}, Orphan: []string{}}},
+		{"a team", File{Version: 1, Teams: []Team{{Name: "Garden", Project: "garden-app", Lead: "lead01"}}},
+			Problems{Stuck: []string{"lead01"}, Error: []string{"lead01"}, Orphan: []string{}}},
+		{"empty file", Empty(),
+			Problems{Stuck: []string{"lead01", "solo01", "solo02"}, Error: []string{"lead01", "solo01"}, Orphan: []string{}}},
+	} {
+		agents := mk()
+		Place(c.f, agents)
+		for i := range agents {
+			agents[i].Stuck = true
+		}
+		if c.name == "a team" && (agents[2].Role != RoleSolo || !agents[2].Orphan) {
+			t.Fatalf("%s: solo02 role %q orphan %v, want a solo orphan", c.name, agents[2].Role, agents[2].Orphan)
+		}
+		if m := BuildMap(c.f, agents, "Desk"); !reflect.DeepEqual(m.Problems, c.want) {
+			t.Errorf("%s: problems %+v, want %+v", c.name, m.Problems, c.want)
+		}
 	}
 }
 
