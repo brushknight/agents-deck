@@ -55,3 +55,15 @@ func TestPromptFileNamesKeepsTheText(t *testing.T) {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
 }
+
+// Each chat has its folder in the inbox: a private chat by the user's id, a
+// group by its negative id.
+func TestPromptFileNamesPerChat(t *testing.T) {
+	home := madeUpHome(t)
+	for _, chat := range []string{"1001", "-1001234567890"} {
+		file := filepath.Join(home, "telegram", "default", "inbox", chat, "2026-11-26", "145800-12", "01-photo.jpg")
+		if got := PromptFileNames("[Telegram] see image: " + file); got != "[Telegram] see image: 01-photo.jpg" {
+			t.Errorf("chat %s: %q", chat, got)
+		}
+	}
+}

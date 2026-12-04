@@ -22,12 +22,14 @@ type Config struct {
 	ID              string    `json:"id"`                   // a short name: "default", "design"…
 	UserID          int64     `json:"userId,omitempty"`     // the one Telegram account this bridge listens to
 	UserName        string    `json:"userName,omitempty"`   // its name, for the prompt's first line
-	Agent           string    `json:"agent,omitempty"`      // the linked agent: every batch goes to it
-	AgentTitle      string    `json:"agentTitle,omitempty"` // its title, last known: the app names it after it ended
+	Agent           string    `json:"agent,omitempty"`      // before pairing only: the agent the private chat will go to
+	AgentTitle      string    `json:"agentTitle,omitempty"` // its title, last known
 	DebounceSeconds int       `json:"debounceSeconds,omitempty"`
 	Offset          int64     `json:"offset,omitempty"` // the next Telegram update to read
 	PairCode        string    `json:"pairCode,omitempty"`
 	PairUntil       time.Time `json:"pairUntil,omitempty"`
+	// Chats: the private chat (once paired) and the groups linked with /link.
+	Chats []ChatLink `json:"chats,omitempty"`
 }
 
 // Result is how the deck took a prompt.
@@ -57,8 +59,8 @@ const (
 	PairTTL  = 10 * time.Minute
 )
 
-// Bridge is one bot bound to one Telegram account and linked to one agent.
-// Set its fields, then Run it.
+// Bridge is one bot bound to one Telegram account. Each of its chats (the
+// private chat, groups) goes to its own agent. Set its fields, then Run it.
 type Bridge struct {
 	API     *API
 	Inbox   string // <data>/telegram/<id>/inbox
@@ -71,10 +73,8 @@ type Bridge struct {
 
 	mu       sync.Mutex
 	cfg      Config
-	open     *Batch
-	queue    []*Batch // ready and held, oldest first
-	timer    *time.Timer
-	retry    *time.Timer
+	chats    map[int64]*chatQ // each chat's open and waiting batches
+	botID    int64
 	ctx      context.Context
 	lastErr  string
 	errSince time.Time // when the current error started
@@ -85,8 +85,13 @@ type Bridge struct {
 	work sync.Mutex // closing and delivering batches, one at a time
 }
 
-// NewBridge is a bridge for cfg; set its fields, then Load or Run it.
-func NewBridge(cfg Config) *Bridge { return &Bridge{cfg: cfg} }
+// NewBridge is a bridge for cfg; set its fields, then Load or Run it. A
+// paired cfg always has its private chat.
+func NewBridge(cfg Config) *Bridge {
+	cfg = cfg.clone()
+	cfg.ensureDM(time.Now())
+	return &Bridge{cfg: cfg}
+}
 
 func (b *Bridge) now() time.Time {
 	if b.Now != nil {
@@ -133,19 +138,22 @@ func (b *Bridge) Load() error {
 		return err
 	}
 	for _, bt := range all {
+		q := b.q(bt.Chat)
 		if bt.State == stateOpen {
-			if b.open != nil { // two open ones (shouldn't happen): the older goes first, as it is
-				b.open.State = stateReady
-				b.queue = append(b.queue, b.open)
+			if q.open != nil { // two open ones (shouldn't happen): the older goes first, as it is
+				q.open.State = stateReady
+				q.queue = append(q.queue, q.open)
 			}
-			b.open = bt
+			q.open = bt
 		} else {
-			b.queue = append(b.queue, bt)
+			q.queue = append(q.queue, bt)
 		}
 	}
 	b.loaded = true
-	if b.open != nil {
-		b.timer = time.AfterFunc(b.debounce(), b.closeOpen)
+	for id, q := range b.chats {
+		if q.open != nil {
+			q.timer = time.AfterFunc(b.debounce(), func() { b.closeOpen(id) })
+		}
 	}
 	return nil
 }
@@ -166,25 +174,75 @@ type Status struct {
 	HeldSince time.Time `json:"heldSince,omitzero"`
 	// HeldMessages: how many messages the held batches hold.
 	HeldMessages int `json:"heldMessages,omitempty"`
+	// ChatStatus: each chat, with its own counts (the ones above add them up).
+	ChatStatus []ChatStatus `json:"chatStatus,omitempty"`
+}
+
+// ChatStatus is one chat and its batches.
+type ChatStatus struct {
+	ChatLink
+	Pending      int       `json:"pending,omitempty"`
+	Held         int       `json:"held,omitempty"`
+	Waiting      int       `json:"waiting,omitempty"`
+	Ignored      int       `json:"ignored,omitempty"`
+	HeldSince    time.Time `json:"heldSince,omitzero"`
+	HeldMessages int       `json:"heldMessages,omitempty"`
+}
+
+// count adds a chat's batches to a status.
+func (cs *ChatStatus) count(q *chatQ) {
+	if q == nil {
+		return
+	}
+	cs.Ignored = q.ignored
+	if q.open != nil {
+		cs.Pending = len(q.open.Messages)
+	}
+	cs.countBatches(q.queue)
+}
+
+func (cs *ChatStatus) countBatches(bts []*Batch) {
+	for _, bt := range bts {
+		switch bt.State {
+		case stateHeld:
+			cs.Held++
+			cs.HeldMessages += len(bt.Messages)
+			if cs.HeldSince.IsZero() || bt.Opened.Before(cs.HeldSince) {
+				cs.HeldSince = bt.Opened
+			}
+		case stateOpen:
+		default:
+			cs.Waiting++
+		}
+	}
+}
+
+// chatStatuses is every chat of cfg with its counts, from q.
+func chatStatuses(cfg Config, q func(int64) *chatQ) []ChatStatus {
+	out := make([]ChatStatus, 0, len(cfg.Chats))
+	for _, l := range cfg.Chats {
+		cs := ChatStatus{ChatLink: l}
+		cs.count(q(l.ChatID))
+		out = append(out, cs)
+	}
+	return out
 }
 
 // Status reports the bridge.
 func (b *Bridge) Status() Status {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	s := Status{Config: b.cfg, Error: b.lastErr, Ignored: b.ignored, ErrorSince: b.errSince, RetryAt: b.retryAt}
-	if b.open != nil {
-		s.Pending = len(b.open.Messages)
-	}
-	for _, bt := range b.queue {
-		if bt.State == stateHeld {
-			s.Held++
-			s.HeldMessages += len(bt.Messages)
-			if s.HeldSince.IsZero() || bt.Opened.Before(s.HeldSince) {
-				s.HeldSince = bt.Opened
-			}
-		} else {
-			s.Waiting++
+	s := Status{Config: b.cfg.clone(), Error: b.lastErr, Ignored: b.ignored, ErrorSince: b.errSince, RetryAt: b.retryAt}
+	s.ChatStatus = chatStatuses(b.cfg, func(id int64) *chatQ { return b.chats[id] })
+	for _, id := range b.chatIDs() {
+		var cs ChatStatus
+		cs.count(b.chats[id])
+		s.Pending += cs.Pending
+		s.Held += cs.Held
+		s.Waiting += cs.Waiting
+		s.HeldMessages += cs.HeldMessages
+		if !cs.HeldSince.IsZero() && (s.HeldSince.IsZero() || cs.HeldSince.Before(s.HeldSince)) {
+			s.HeldSince = cs.HeldSince
 		}
 	}
 	return s
@@ -202,16 +260,37 @@ func (b *Bridge) DropHeld() (int, int, error) {
 	b.work.Lock()
 	defer b.work.Unlock()
 	b.mu.Lock()
-	q := b.queue
-	b.queue = nil
+	ids := b.chatIDs()
+	b.mu.Unlock()
+	batches, msgs := 0, 0
+	for _, id := range ids {
+		n, m, err := b.dropChat(id)
+		batches, msgs = batches+n, msgs+m
+		if err != nil {
+			return batches, msgs, err
+		}
+	}
+	if batches > 0 {
+		b.logf("dropped %s (%s), deleted from this computer", plural(batches, "batch"), plural(msgs, "message"))
+	}
+	return batches, msgs, nil
+}
+
+// dropChat drops one chat's waiting batches (b.work held) and leaves a
+// tombstone in its inbox.
+func (b *Bridge) dropChat(chat int64) (int, int, error) {
+	b.mu.Lock()
+	q := b.q(chat)
+	bts := q.queue
+	q.queue = nil
 	b.mu.Unlock()
 	batches, msgs := 0, 0
 	var firstErr error
-	for i, bt := range q {
+	for i, bt := range bts {
 		if err := b.removeBatch(bt); err != nil {
 			firstErr = err
 			b.mu.Lock()
-			b.queue = append(q[i:], b.queue...) // keep what couldn't be deleted
+			q.queue = append(bts[i:], q.queue...) // keep what couldn't be deleted
 			b.mu.Unlock()
 			break
 		}
@@ -220,12 +299,11 @@ func (b *Bridge) DropHeld() (int, int, error) {
 	}
 	if batches > 0 {
 		now := b.now()
-		tomb := &Batch{ID: now.Format("20060102-150405") + "-dropped", State: stateDropped, Opened: now, Delivered: now,
-			Dropped: msgs, dir: filepath.Join(b.Inbox, now.Format("2006-01-02"), now.Format("150405")+"-dropped")}
+		tomb := &Batch{ID: now.Format("20060102-150405") + "-dropped", State: stateDropped, Opened: now, Delivered: now, Chat: chat,
+			Dropped: msgs, dir: filepath.Join(b.chatInbox(chat), now.Format("2006-01-02"), now.Format("150405")+"-dropped")}
 		if err := tomb.save(); err != nil {
 			b.logf("dropped: writing the note: %v", err)
 		}
-		b.logf("dropped %s (%s), deleted from this computer", plural(batches, "batch"), plural(msgs, "message"))
 	}
 	return batches, msgs, firstErr
 }
@@ -244,7 +322,7 @@ func (b *Bridge) removeBatch(bt *Batch) error {
 func (b *Bridge) Config() Config {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.cfg
+	return b.cfg.clone()
 }
 
 // Update changes the config and saves it.
@@ -252,6 +330,7 @@ func (b *Bridge) Update(f func(*Config)) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	f(&b.cfg)
+	b.cfg.ensureDM(b.now())
 	return b.saveLocked()
 }
 
@@ -259,16 +338,16 @@ func (b *Bridge) saveLocked() error {
 	if b.Save == nil {
 		return nil
 	}
-	return b.Save(b.cfg)
+	return b.Save(b.cfg.clone())
 }
 
-// Link points the bridge at an agent and delivers what was held, in order.
-// It returns how many batches went.
+// Link points the private chat (before pairing: the bridge) at an agent and
+// delivers what was held, in order. It returns how many batches went.
 func (b *Bridge) Link(agent string) (int, error) {
 	if err := b.Load(); err != nil {
 		return 0, err
 	}
-	if err := b.Update(func(c *Config) { c.Agent = agent }); err != nil {
+	if err := b.Update(func(c *Config) { _, t := c.DMAgent(); c.setDM(agent, t) }); err != nil {
 		return 0, err
 	}
 	return b.process(), nil
@@ -313,13 +392,18 @@ func (b *Bridge) Run(ctx context.Context) error {
 		// skipped).
 		moved, stuck := false, false
 		for _, u := range ups {
-			if u.Message != nil {
-				if err := b.handle(ctx, u.Message); err != nil {
-					b.setErr("saving a message: " + err.Error())
-					b.logf("saving a message: %v (it will be read again)", err)
-					stuck = true
-					break
-				}
+			var err error
+			switch {
+			case u.Message != nil:
+				err = b.handle(ctx, u.Message)
+			case u.MyChatMember != nil:
+				err = b.member(ctx, u.MyChatMember)
+			}
+			if err != nil {
+				b.setErr("saving a message: " + err.Error())
+				b.logf("saving a message: %v (it will be read again)", err)
+				stuck = true
+				break
 			}
 			b.mu.Lock()
 			b.cfg.Offset, moved = u.ID+1, true
@@ -341,11 +425,13 @@ func (b *Bridge) Run(ctx context.Context) error {
 		}
 	}
 	b.mu.Lock()
-	if b.timer != nil {
-		b.timer.Stop()
-	}
-	if b.retry != nil {
-		b.retry.Stop()
+	for _, q := range b.chats {
+		if q.timer != nil {
+			q.timer.Stop()
+		}
+		if q.retry != nil {
+			q.retry.Stop()
+		}
 	}
 	b.mu.Unlock()
 	return nil
@@ -383,14 +469,30 @@ func pairDigits(s string) string {
 	}, s)
 }
 
-// handle takes one message: pairing, a command, or part of the open batch
-// (saved before it returns). Anyone but the paired account is ignored
-// without an answer.
+// handle takes one message: pairing, a command, or part of its chat's open
+// batch (saved before it returns). Anyone but the paired account is ignored
+// without an answer, in every chat.
 func (b *Bridge) handle(ctx context.Context, m *Message) error {
-	if m.Chat.Type != "private" || m.From == nil || m.From.IsBot {
+	if m.Chat.Type == "group" || m.Chat.Type == "supergroup" {
+		// A group that became a supergroup is followed whoever upgraded it.
+		if m.MigrateToChatID != 0 {
+			return b.migrate(m.Chat.ID, m.MigrateToChatID)
+		}
+		if m.MigrateFromChatID != 0 {
+			return b.migrate(m.MigrateFromChatID, m.Chat.ID)
+		}
+	}
+	if m.From == nil || m.From.IsBot {
 		return nil
 	}
 	cmd, arg := command(m)
+	switch m.Chat.Type {
+	case "group", "supergroup":
+		return b.group(ctx, m, cmd, arg)
+	case "private":
+	default:
+		return nil
+	}
 	cfg := b.Config()
 	if cfg.UserID == 0 || m.From.ID != cfg.UserID {
 		if cmd == "/start" && cfg.UserID == 0 && cfg.PairCode != "" && b.now().Before(cfg.PairUntil) &&
@@ -400,26 +502,22 @@ func (b *Bridge) handle(ctx context.Context, m *Message) error {
 			}); err != nil {
 				return err
 			}
+			agent, _ := b.Config().DMAgent()
 			b.logf("paired with a Telegram account")
-			b.reply(ctx, m.Chat.ID, "Paired. Send or forward messages here: they go to "+agentText(cfg.Agent)+".")
+			b.reply(ctx, m.Chat.ID, "Paired. Send or forward messages here: they go to "+agentText(agent)+".")
 			return nil
 		}
-		b.mu.Lock()
-		b.ignored++
-		n := b.ignored
-		b.mu.Unlock()
-		if n == 1 || n%50 == 0 {
-			b.logf("ignored %d message(s) from accounts that aren't paired", n)
-		}
+		b.stranger(m.Chat.ID)
 		return nil
 	}
+	agent, _ := cfg.DMAgent()
 	switch cmd {
 	case "/start", "/help":
 		b.reply(ctx, m.Chat.ID, "Send or forward messages, photos and files: after a few quiet seconds they go to "+
-			agentText(cfg.Agent)+" as one prompt. /status shows where things stand.")
+			agentText(agent)+" as one prompt. /status shows where things stand. To use me in a group, add me there and send /link.")
 		return nil
 	case "/status":
-		b.reply(ctx, m.Chat.ID, b.statusText())
+		b.reply(ctx, m.Chat.ID, b.statusText(m.Chat.ID))
 		return nil
 	}
 	return b.add(m)
@@ -432,31 +530,44 @@ func agentText(agent string) string {
 	return agent
 }
 
-func (b *Bridge) statusText() string {
+// statusText is /status in one chat: its agent, and its own batches.
+func (b *Bridge) statusText(chat int64) string {
 	st := b.Status()
+	var cs ChatStatus
+	for _, c := range st.ChatStatus {
+		if c.ChatID == chat {
+			cs = c
+		}
+	}
 	var s string
-	if st.Agent == "" {
+	if cs.Agent == "" {
 		s = "Not linked to an agent: agentctl telegram link <agent id>."
-	} else if info, ok := b.Agent(st.Agent); !ok || info.Ended {
-		s = "Linked to " + st.Agent + ", which has ended: re-link to deliver (agentctl telegram link <agent id>)."
+		if cs.Kind != KindDM {
+			s = fmt.Sprintf("Not linked to an agent: agentctl telegram link <agent id> --chat %d.", chat)
+		}
+	} else if info, ok := b.Agent(cs.Agent); !ok || info.Ended {
+		s = "Linked to " + cs.Agent + ", which has ended: re-link to deliver (agentctl telegram link <agent id>)."
 	} else {
-		s = fmt.Sprintf("Linked to %s (%s): %s", st.Agent, info.Title, info.Status)
+		s = fmt.Sprintf("Linked to %s (%s): %s", cs.Agent, info.Title, info.Status)
 		if info.Queued > 0 {
 			s += fmt.Sprintf(", %d queued", info.Queued)
 		}
 		s += "."
 	}
-	if st.UserName != "" {
-		s += " Paired with " + st.UserName + "."
+	if st.UserName != "" && cs.Kind == KindDM {
+		s += " Paired with " + clean(st.UserName) + "."
 	}
-	if st.Held > 0 {
-		s += " " + plural(st.Held, "batch") + " held."
+	if cs.ReadState == ReadCommands {
+		s += " " + notAdmin
 	}
-	if st.Waiting > 0 {
-		s += " " + plural(st.Waiting, "batch") + " waiting to go."
+	if cs.Held > 0 {
+		s += " " + plural(cs.Held, "batch") + " held."
 	}
-	if st.Pending > 0 {
-		s += " " + plural(st.Pending, "message") + " arriving."
+	if cs.Waiting > 0 {
+		s += " " + plural(cs.Waiting, "batch") + " waiting to go."
+	}
+	if cs.Pending > 0 {
+		s += " " + plural(cs.Pending, "message") + " arriving."
 	}
 	return s
 }
@@ -485,38 +596,41 @@ func (b *Bridge) add(m *Message) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := b.now()
-	if b.open == nil {
-		b.open = newBatch(b.Inbox, now, m)
+	chat := m.Chat.ID
+	q := b.q(chat)
+	if q.open == nil {
+		q.open = newBatch(b.chatInbox(chat), now, m)
 	}
-	if b.open.has(m.ID) { // read again after a crash
+	if q.open.has(m.ID) { // read again after a crash
 		return nil
 	}
-	b.open.Messages = append(b.open.Messages, *m)
-	if err := b.open.save(); err != nil {
-		b.open.Messages = b.open.Messages[:len(b.open.Messages)-1]
+	q.open.Messages = append(q.open.Messages, *m)
+	if err := q.open.save(); err != nil {
+		q.open.Messages = q.open.Messages[:len(q.open.Messages)-1]
 		return err
 	}
 	wait := b.debounce()
-	if left := maxWait - now.Sub(b.open.Opened); left < wait {
+	if left := maxWait - now.Sub(q.open.Opened); left < wait {
 		wait = max(left, 0)
 	}
-	if len(b.open.Messages) >= maxBatch {
+	if len(q.open.Messages) >= maxBatch {
 		wait = 0
 	}
-	if b.timer != nil {
-		b.timer.Stop()
+	if q.timer != nil {
+		q.timer.Stop()
 	}
-	b.timer = time.AfterFunc(wait, b.closeOpen)
+	q.timer = time.AfterFunc(wait, func() { b.closeOpen(chat) })
 	return nil
 }
 
-// closeOpen closes the open batch: its files are downloaded, it joins the
-// queue, and the queue is worked.
-func (b *Bridge) closeOpen() {
+// closeOpen closes a chat's open batch: its files are downloaded, it joins
+// that chat's queue, and the queues are worked.
+func (b *Bridge) closeOpen(chat int64) {
 	b.work.Lock()
 	b.mu.Lock()
-	bt := b.open
-	b.open = nil
+	q := b.q(chat)
+	bt := q.open
+	q.open = nil
 	b.mu.Unlock()
 	if bt != nil && len(bt.Messages) > 0 {
 		b.download(bt)
@@ -525,21 +639,26 @@ func (b *Bridge) closeOpen() {
 			b.logf("saving batch %s: %v", bt.ID, err)
 		}
 		b.mu.Lock()
-		b.queue = append(b.queue, bt)
+		q.queue = append(q.queue, bt)
 		b.mu.Unlock()
 	}
 	b.work.Unlock()
 	b.process()
 }
 
-// CloseNow closes the open batch at once.
+// CloseNow closes every chat's open batch at once.
 func (b *Bridge) CloseNow() {
 	b.mu.Lock()
-	if b.timer != nil {
-		b.timer.Stop()
+	ids := b.chatIDs()
+	for _, id := range ids {
+		if t := b.chats[id].timer; t != nil {
+			t.Stop()
+		}
 	}
 	b.mu.Unlock()
-	b.closeOpen()
+	for _, id := range ids {
+		b.closeOpen(id)
+	}
 }
 
 // download fetches every file of the batch into its folder. A file over the
@@ -582,77 +701,93 @@ func (b *Bridge) download(bt *Batch) {
 	}
 }
 
-// process delivers the queue in order. It stops at a batch it can't deliver,
-// so a newer batch never overtakes an older one: with the linked agent gone
-// the batch is held until a re-link; any other failure is tried again later.
-// It returns how many batches went.
+// process delivers every chat's queue, each in order. It returns how many
+// batches went.
 func (b *Bridge) process() int {
 	b.work.Lock()
 	defer b.work.Unlock()
+	b.mu.Lock()
+	ids := b.chatIDs()
+	b.mu.Unlock()
+	sent := 0
+	for _, id := range ids {
+		sent += b.processChat(id)
+	}
+	return sent
+}
+
+// processChat delivers one chat's queue in order (b.work held). It stops at
+// a batch it can't deliver, so a newer batch never overtakes an older one:
+// with no agent, an ended one, or the bot removed from the chat, the batch
+// is held until that changes; any other failure is tried again later.
+func (b *Bridge) processChat(chat int64) int {
 	ctx := b.context()
 	sent := 0
 	for {
 		b.mu.Lock()
-		if len(b.queue) == 0 {
+		q := b.q(chat)
+		if len(q.queue) == 0 {
 			b.mu.Unlock()
 			return sent
 		}
-		bt, cfg := b.queue[0], b.cfg
+		bt, cfg := q.queue[0], b.cfg.clone()
 		b.mu.Unlock()
 
+		link := cfg.chat(chat)
+		agent := ""
+		if link != nil {
+			agent = link.Agent
+		}
 		wasHeld := bt.State == stateHeld
 		var info AgentInfo
 		ok := false
-		if cfg.Agent != "" {
-			info, ok = b.Agent(cfg.Agent)
+		if agent != "" && link != nil && !link.Left {
+			info, ok = b.Agent(agent)
 		}
 		if !ok || info.Ended {
-			if !wasHeld || bt.Agent != cfg.Agent {
-				bt.State, bt.Agent = stateHeld, cfg.Agent
-				msg := "Held: no agent linked. Link one to deliver: agentctl telegram link <agent id>."
-				bt.Error = "no linked agent"
-				if cfg.Agent != "" {
-					bt.Error = cfg.Agent + " ended"
-					msg = "Held: " + cfg.Agent + " ended, re-link to deliver (agentctl telegram link <agent id>)."
-				}
+			why, msg := b.heldWhy(link, agent)
+			if !wasHeld || bt.Agent != agent || bt.Error != why { // once per batch and reason
+				bt.State, bt.Agent, bt.Error = stateHeld, agent, why
 				if err := bt.save(); err != nil {
 					b.logf("batch %s: %v", bt.ID, err)
 				}
-				b.logf("batch %s held: %s", bt.ID, bt.Error)
-				b.reply(ctx, bt.Chat, msg+" "+b.summary(bt).short)
+				b.logf("batch %s held: %s", bt.ID, why)
+				if msg != "" {
+					b.reply(ctx, bt.Chat, msg+" "+b.summary(bt).short)
+				}
 			}
 			return sent
 		}
-		p := b.build(bt, cfg)
-		res, err := b.Deliver(cfg.Agent, p.text)
+		p := b.build(bt, cfg, link)
+		res, err := b.Deliver(agent, p.text)
 		if err != nil {
 			first := bt.Error == "" || wasHeld
 			bt.State, bt.Error = stateReady, err.Error()
 			_ = bt.save()
-			b.logf("batch %s for %s: %v (again in %s)", bt.ID, cfg.Agent, err, retryDeliver)
+			b.logf("batch %s for %s: %v (again in %s)", bt.ID, agent, err, retryDeliver)
 			if first {
-				b.reply(ctx, bt.Chat, "Not delivered to "+cfg.Agent+" yet ("+err.Error()+"), trying again: "+p.short)
+				b.reply(ctx, bt.Chat, "Not delivered to "+agent+" yet ("+err.Error()+"), trying again: "+p.short)
 			}
 			b.mu.Lock()
-			if b.retry != nil {
-				b.retry.Stop()
+			if q.retry != nil {
+				q.retry.Stop()
 			}
-			b.retry = time.AfterFunc(retryDeliver, func() { b.process() })
+			q.retry = time.AfterFunc(retryDeliver, func() { b.process() })
 			b.mu.Unlock()
 			return sent
 		}
-		bt.State, bt.Agent, bt.Error, bt.Delivered = stateDelivered, cfg.Agent, "", b.now()
+		bt.State, bt.Agent, bt.Error, bt.Delivered = stateDelivered, agent, "", b.now()
 		bt.Queued, bt.Position, bt.WasHeld = res.Queued, res.Position, wasHeld
 		if err := bt.save(); err != nil {
 			b.logf("batch %s: %v", bt.ID, err)
 		}
 		b.mu.Lock()
-		b.queue = b.queue[1:]
+		q.queue = q.queue[1:]
 		b.mu.Unlock()
 		sent++
-		how := "Sent to " + cfg.Agent
+		how := "Sent to " + agent
 		if res.Queued {
-			how = fmt.Sprintf("Queued for %s (%s in line)", cfg.Agent, ordinal(res.Position))
+			how = fmt.Sprintf("Queued for %s (%s in line)", agent, ordinal(res.Position))
 		}
 		if wasHeld {
 			how += ", held until now"
@@ -660,6 +795,22 @@ func (b *Bridge) process() int {
 		b.logf("batch %s: %s, %s", bt.ID, plural(len(bt.Messages), "message"), strings.ToLower(how[:1])+how[1:])
 		b.reply(ctx, bt.Chat, how+": "+p.short+p.problems)
 	}
+}
+
+// heldWhy says why a chat's batch can't go: the reason kept on the batch,
+// and the answer for the chat ("" when the bot can't answer there).
+func (b *Bridge) heldWhy(link *ChatLink, agent string) (string, string) {
+	switch {
+	case link == nil:
+		return "this chat isn't linked", "Held: this chat isn't linked any more."
+	case link.Left:
+		return "the bot was removed from " + chatName(link), ""
+	case agent == "" && link.Kind == KindDM:
+		return "no linked agent", "Held: no agent linked. Link one to deliver: agentctl telegram link <agent id>."
+	case agent == "":
+		return "no linked agent", fmt.Sprintf("Held: this chat isn't linked to an agent yet. Link one to deliver: agentctl telegram link <agent id> --chat %d.", link.ChatID)
+	}
+	return agent + " ended", "Held: " + agent + " ended, re-link to deliver (agentctl telegram link <agent id>)."
 }
 
 // built is a batch as a prompt.
@@ -705,12 +856,15 @@ func summarize(bt *Batch) built {
 // with its text or caption and its files by absolute path. The whole text
 // is also saved as messages.md in the batch folder; a prompt over the
 // deck's limit keeps the start and points to it.
-func (b *Bridge) build(bt *Batch, cfg Config) built {
+func (b *Bridge) build(bt *Batch, cfg Config, link *ChatLink) built {
 	out := b.summary(bt)
 	count := plural(len(bt.Messages), "message")
 	first := "[Telegram] " + count
 	if cfg.UserName != "" {
 		first += " from " + clean(cfg.UserName)
+	}
+	if link != nil && link.Kind != KindDM {
+		first += " in the group " + chatName(link)
 	}
 	first += strings.TrimPrefix(out.short, count)
 

@@ -73,7 +73,12 @@ type run struct {
 	retry  time.Time // the next try after it
 }
 
+// fileVersion is telegram.json's layout: 2 has chats; a file without "v" is
+// v1 (one chat per bridge) and is migrated when read.
+const fileVersion = 2
+
 type file struct {
+	V       int      `json:"v"`
 	Bridges []Config `json:"bridges"`
 }
 
@@ -102,11 +107,15 @@ func (s *Service) load() error {
 		return fmt.Errorf("%s: %w", filepath.Base(s.Path), err)
 	}
 	s.cfgs = f.Bridges
+	if f.V < fileVersion {
+		return s.migrateLocked(b)
+	}
 	return nil
 }
 
 // saveConfig puts c in the list (by id) and writes the file, 0600.
 func (s *Service) saveConfig(c Config) error {
+	c.ensureDM(time.Now())
 	s.fmu.Lock()
 	defer s.fmu.Unlock()
 	found := false
@@ -138,7 +147,7 @@ func (s *Service) deleteConfig(id string) error {
 
 // writeLocked writes telegram.json, 0600; s.fmu is held.
 func (s *Service) writeLocked() error {
-	data, err := json.MarshalIndent(file{Bridges: s.cfgs}, "", "  ")
+	data, err := json.MarshalIndent(file{V: fileVersion, Bridges: s.cfgs}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -251,6 +260,7 @@ func (s *Service) poll(ctx context.Context, id string, r *run) {
 				s.logf("telegram %s: @%s is already bridge %s's bot; not started", id, me.Username, other)
 				return
 			}
+			r.bridge.SetBot(me)
 			s.mu.Lock()
 			r.bot, r.name, r.botID, r.err, r.since, r.retry = "@"+me.Username, me.FirstName, me.ID, "", time.Time{}, time.Time{}
 			s.mu.Unlock()
@@ -306,15 +316,19 @@ type BridgeStatus struct {
 	BotName  string `json:"botName,omitempty"` // the bot's display name
 	UserID   int64  `json:"userId,omitempty"`
 	UserName string `json:"userName,omitempty"`
-	Agent    string `json:"agent,omitempty"`
-	// AgentTitle: the linked agent's title, last known (kept after it ends or leaves the deck).
+	// Agent and AgentTitle: the private chat's agent (before pairing: the one
+	// it will go to) and its title, last known. Chats has every chat's.
+	Agent      string `json:"agent,omitempty"`
 	AgentTitle string `json:"agentTitle,omitempty"`
-	Pending    int    `json:"pending,omitempty"`
-	Held       int    `json:"held,omitempty"`
-	Waiting    int    `json:"waiting,omitempty"`
-	Error      string `json:"error,omitempty"`
-	Inbox      string `json:"inbox"`
-	Ignored    int    `json:"ignored,omitempty"` // messages from other accounts, dropped (since the service started)
+	// Chats: the private chat and the linked groups, each with its agent,
+	// what the bot can read there, and its own counts.
+	Chats   []ChatStatus `json:"chats,omitempty"`
+	Pending int          `json:"pending,omitempty"`
+	Held    int          `json:"held,omitempty"`
+	Waiting int          `json:"waiting,omitempty"`
+	Error   string       `json:"error,omitempty"`
+	Inbox   string       `json:"inbox"`
+	Ignored int          `json:"ignored,omitempty"` // messages from other accounts, dropped (since the service started)
 	// PairUntil: while a pairing code waits for /start, when it runs out (the code itself is only in setup's or pair's answer).
 	PairUntil time.Time `json:"pairUntil,omitzero"`
 	// ErrorSince and RetryAt: with error, when it started and when the next try is (zero: none planned).
@@ -331,7 +345,8 @@ type BridgeStatus struct {
 
 func (s *Service) status(id string) BridgeStatus {
 	cfg, _ := s.config(id)
-	out := BridgeStatus{ID: id, UserID: cfg.UserID, UserName: cfg.UserName, Agent: cfg.Agent, AgentTitle: cfg.AgentTitle, Inbox: s.inbox(id)}
+	agent, title := cfg.DMAgent()
+	out := BridgeStatus{ID: id, UserID: cfg.UserID, UserName: cfg.UserName, Agent: agent, AgentTitle: title, Inbox: s.inbox(id)}
 	if cfg.UserID == 0 && cfg.PairCode != "" {
 		out.PairUntil = cfg.PairUntil
 	}
@@ -346,47 +361,64 @@ func (s *Service) status(id string) BridgeStatus {
 	s.mu.Unlock()
 	if r != nil {
 		st := r.bridge.Status()
-		out.UserID, out.UserName, out.Agent, out.AgentTitle = st.UserID, st.UserName, st.Agent, st.AgentTitle
+		out.UserID, out.UserName = st.UserID, st.UserName
+		out.Agent, out.AgentTitle = st.Config.DMAgent()
+		out.Chats = st.ChatStatus
 		out.Pending, out.Held, out.Waiting = st.Pending, st.Held, st.Waiting
 		out.Ignored, out.HeldSince, out.HeldMessages = st.Ignored, st.HeldSince, st.HeldMessages
 		if st.Error != "" {
 			out.Error, out.ErrorSince, out.RetryAt = st.Error, st.ErrorSince, st.RetryAt
 		}
 	} else if all, err := loadBatches(s.inbox(id)); err == nil {
+		byChat := map[int64]*chatQ{}
 		for _, bt := range all {
-			if bt.State == stateHeld {
-				out.Held++
-				out.HeldMessages += len(bt.Messages)
-				if out.HeldSince.IsZero() || bt.Opened.Before(out.HeldSince) {
-					out.HeldSince = bt.Opened
-				}
-			} else if bt.State != stateOpen {
-				out.Waiting++
+			if byChat[bt.Chat] == nil {
+				byChat[bt.Chat] = &chatQ{}
 			}
+			byChat[bt.Chat].queue = append(byChat[bt.Chat].queue, bt)
 		}
+		out.Chats = chatStatuses(cfg, func(c int64) *chatQ { return byChat[c] })
+		var sum ChatStatus
+		sum.countBatches(all)
+		out.Held, out.Waiting, out.HeldMessages, out.HeldSince = sum.Held, sum.Waiting, sum.HeldMessages, sum.HeldSince
 	}
-	out.AgentTitle = s.refreshTitle(id, out.Agent, out.AgentTitle)
+	s.refreshTitles(id, &out)
 	return out
 }
 
-// refreshTitle keeps the linked agent's title up to date while it is on
+// refreshTitles keeps each linked agent's title up to date while it is on
 // the deck and runs, so the app can name it once it has ended or gone.
-func (s *Service) refreshTitle(id, agent, known string) string {
-	if agent == "" || s.Agent == nil {
-		return known
+func (s *Service) refreshTitles(id string, out *BridgeStatus) {
+	if s.Agent == nil {
+		return
 	}
-	info, ok := s.Agent(agent)
-	if !ok || info.Ended || info.Title == "" || info.Title == known {
-		return known
+	known := map[string]string{}
+	if out.Agent != "" {
+		known[out.Agent] = out.AgentTitle
 	}
-	if err := s.update(id, func(c *Config) {
-		if c.Agent == agent {
-			c.AgentTitle = info.Title
+	for _, c := range out.Chats {
+		if c.Agent != "" {
+			known[c.Agent] = c.AgentTitle
 		}
-	}); err != nil {
-		s.logf("telegram %s: keeping the agent's title: %v", id, err)
 	}
-	return info.Title
+	for agent, title := range known {
+		info, ok := s.Agent(agent)
+		if !ok || info.Ended || info.Title == "" || info.Title == title {
+			continue
+		}
+		if err := s.update(id, func(c *Config) { c.retitle(agent, info.Title) }); err != nil {
+			s.logf("telegram %s: keeping the agent's title: %v", id, err)
+			continue
+		}
+		if out.Agent == agent {
+			out.AgentTitle = info.Title
+		}
+		for i := range out.Chats {
+			if out.Chats[i].Agent == agent {
+				out.Chats[i].AgentTitle = info.Title
+			}
+		}
+	}
 }
 
 // Request is POST /local/telegram.
@@ -526,7 +558,8 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 		x.code = NewPairCode()
 		s.stop(id)
 		if err := s.update(id, func(c *Config) {
-			c.UserID, c.UserName, c.PairCode, c.PairUntil = 0, "", x.code, time.Now().Add(PairTTL)
+			c.unpair()
+			c.PairCode, c.PairUntil = x.code, time.Now().Add(PairTTL)
 		}); err != nil {
 			return http.StatusInternalServerError, err.Error(), x
 		}
@@ -547,29 +580,29 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 			}
 			title = info.Title
 		}
-		if err := s.update(id, func(c *Config) { c.AgentTitle = title }); err != nil {
-			return http.StatusInternalServerError, err.Error(), x
-		}
 		if r := s.runOf(id); r != nil {
+			if err := r.bridge.Update(func(c *Config) { a, _ := c.DMAgent(); c.setDM(a, title) }); err != nil {
+				return http.StatusInternalServerError, err.Error(), x
+			}
 			n, err := r.bridge.Link(req.Agent)
 			if err != nil {
 				return http.StatusInternalServerError, err.Error(), x
 			}
 			x.delivered = n
-		} else if err := s.update(id, func(c *Config) { c.Agent = req.Agent }); err != nil {
+		} else if err := s.update(id, func(c *Config) { c.setDM(req.Agent, title) }); err != nil {
 			return http.StatusInternalServerError, err.Error(), x
 		}
 		s.logf("telegram %s: linked to %s", id, req.Agent)
 	case "unlink":
 		// Messages from now on are held (and the bot says so) until a link.
 		if r := s.runOf(id); r != nil {
-			if err := r.bridge.Update(func(c *Config) { c.AgentTitle = "" }); err != nil {
+			if err := r.bridge.Update(func(c *Config) { c.setDM("", "") }); err != nil {
 				return http.StatusInternalServerError, err.Error(), x
 			}
 			if _, err := r.bridge.Link(""); err != nil {
 				return http.StatusInternalServerError, err.Error(), x
 			}
-		} else if err := s.update(id, func(c *Config) { c.Agent, c.AgentTitle = "", "" }); err != nil {
+		} else if err := s.update(id, func(c *Config) { c.setDM("", "") }); err != nil {
 			return http.StatusInternalServerError, err.Error(), x
 		}
 		s.logf("telegram %s: unlinked", id)
@@ -584,7 +617,8 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 			return http.StatusBadRequest, "a Telegram user id is a positive number", x
 		}
 		if err := s.update(id, func(c *Config) {
-			c.UserID, c.UserName, c.PairCode, c.PairUntil = req.UserID, "", "", time.Time{}
+			c.unpair()
+			c.UserID, c.PairCode, c.PairUntil = req.UserID, "", time.Time{}
 		}); err != nil {
 			return http.StatusInternalServerError, err.Error(), x
 		}
@@ -639,8 +673,10 @@ func (s *Service) dropHeld(id string) (int, error) {
 			return 0, err
 		}
 		b.mu.Lock()
-		if b.timer != nil {
-			b.timer.Stop()
+		for _, q := range b.chats {
+			if q.timer != nil {
+				q.timer.Stop()
+			}
 		}
 		b.mu.Unlock()
 	}

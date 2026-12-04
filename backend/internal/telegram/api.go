@@ -144,7 +144,7 @@ func (a *API) GetUpdates(ctx context.Context, offset int64, timeout time.Duratio
 	v := url.Values{
 		"offset":          {strconv.FormatInt(offset, 10)},
 		"timeout":         {strconv.Itoa(int(timeout / time.Second))},
-		"allowed_updates": {`["message"]`},
+		"allowed_updates": {`["message","my_chat_member"]`},
 	}
 	var ups []Update
 	err := a.call(ctx, "getUpdates", v, &ups)
@@ -158,6 +158,23 @@ func (a *API) SendMessage(ctx context.Context, chat int64, text string) error {
 		defer cancel()
 		return a.call(c, "sendMessage", url.Values{"chat_id": {strconv.FormatInt(chat, 10)}, "text": {text}}, nil)
 	})
+}
+
+// ChatMember returns the bot's (or anyone's) status in a chat: creator,
+// administrator, member, restricted, left or kicked.
+func (a *API) ChatMember(ctx context.Context, chat, user int64) (string, error) {
+	var m ChatMember
+	c, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	err := a.call(c, "getChatMember", url.Values{"chat_id": {strconv.FormatInt(chat, 10)}, "user_id": {strconv.FormatInt(user, 10)}}, &m)
+	return m.Status, err
+}
+
+// LeaveChat makes the bot leave a group.
+func (a *API) LeaveChat(ctx context.Context, chat int64) error {
+	c, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	return a.call(c, "leaveChat", url.Values{"chat_id": {strconv.FormatInt(chat, 10)}}, nil)
 }
 
 // Download saves a file the bot received to dst (0600), trying 3 times. It
@@ -220,10 +237,24 @@ func (a *API) download(ctx context.Context, fileID, dst string) (string, error) 
 	return f.Path, nil
 }
 
-// Update is one getUpdates entry; only messages are asked for.
+// Update is one getUpdates entry: a message, or the bot's own membership
+// in a chat changing (added, removed, made an admin).
 type Update struct {
-	ID      int64    `json:"update_id"`
-	Message *Message `json:"message"`
+	ID           int64              `json:"update_id"`
+	Message      *Message           `json:"message"`
+	MyChatMember *ChatMemberUpdated `json:"my_chat_member"`
+}
+
+// ChatMemberUpdated: someone (From) changed the bot's membership of Chat.
+type ChatMemberUpdated struct {
+	Chat Chat       `json:"chat"`
+	From User       `json:"from"`
+	New  ChatMember `json:"new_chat_member"`
+}
+
+// ChatMember is one account's status in a chat.
+type ChatMember struct {
+	Status string `json:"status"` // creator, administrator, member, restricted, left, kicked
 }
 
 // Message is the part of a Telegram message the bridge reads.
@@ -249,6 +280,9 @@ type Message struct {
 	ForwardSenderName string `json:"forward_sender_name"`
 	ForwardFromChat   *Chat  `json:"forward_from_chat"`
 	ForwardDate       int64  `json:"forward_date"`
+	// A group that became a supergroup: sent in the old chat (to) and the new one (from).
+	MigrateToChatID   int64 `json:"migrate_to_chat_id"`
+	MigrateFromChatID int64 `json:"migrate_from_chat_id"`
 }
 
 // User is a Telegram account.
