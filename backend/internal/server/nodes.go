@@ -133,6 +133,26 @@ func (s *Server) machineRoutes(mux *http.ServeMux, prefix string) {
 		writeJSON(w, http.StatusOK, map[string]any{"name": s.Node.Name, "code": code, "expires": exp,
 			"port": s.Node.DevicePort, "fingerprint": s.CA.Fingerprint(), "command": cmd, "addresses": addrs})
 	})
+	// Check, before Join: is this the machine that made the code? The code
+	// isn't used, so Join can follow.
+	mux.HandleFunc("POST "+prefix+"machines/check", func(w http.ResponseWriter, r *http.Request) {
+		if !need(w) {
+			return
+		}
+		var b struct{ Address, Code string }
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil || b.Address == "" || b.Code == "" {
+			writeErr(w, http.StatusBadRequest, `body must be {"address": "host[:port]", "code": "…"}`)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		name, fp, err := s.Node.Check(ctx, b.Address, b.Code)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"name": name, "fingerprint": fp})
+	})
 	mux.HandleFunc("POST "+prefix+"machines/join", func(w http.ResponseWriter, r *http.Request) {
 		if !need(w) {
 			return

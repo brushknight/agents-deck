@@ -37,8 +37,20 @@ func TestAdminMachines(t *testing.T) {
 	if len(inv.Addresses) != 2 {
 		t.Errorf("addresses: %v", inv.Addresses)
 	}
-	// Join from attic's dashboard: it says which CA it checked.
+	// Check first, from attic's dashboard: studio made the code, and the
+	// code isn't used (Join below still works). Attic itself didn't.
 	body, _ := json.Marshal(map[string]string{"address": a.addr, "code": inv.Code})
+	w = do(b.s.LocalHandler(), "POST", "/admin/v1/machines/check", string(body), hdr)
+	var chk struct{ Name, Fingerprint string }
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &chk) != nil || chk.Name != "studio" || chk.Fingerprint != a.s.CA.Fingerprint() {
+		t.Fatalf("check: %d %s", w.Code, w.Body)
+	}
+	wrong, _ := json.Marshal(map[string]string{"address": b.addr, "code": inv.Code})
+	if w := do(b.s.LocalHandler(), "POST", "/admin/v1/machines/check", string(wrong), hdr); w.Code != http.StatusBadGateway {
+		t.Errorf("check against a machine that didn't make the code: %d %s", w.Code, w.Body)
+	}
+
+	// Join from attic's dashboard: it says which CA it checked.
 	w = do(b.s.LocalHandler(), "POST", "/admin/v1/machines/join", string(body), hdr)
 	var joined struct{ Name, Fingerprint, Scope string }
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &joined) != nil {
@@ -82,7 +94,7 @@ func TestAdminMachines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"/admin/v1/machines", "/admin/v1/machines/invite", "/admin/v1/machines/join",
+	for _, p := range []string{"/admin/v1/machines", "/admin/v1/machines/invite", "/admin/v1/machines/check", "/admin/v1/machines/join",
 		"/admin/v1/machines/remove", "/admin/v1/machines/leave", "/admin/v1/outbox", "/admin/v1/outbox/cancel"} {
 		for _, m := range []string{"GET", "POST"} {
 			req, _ := http.NewRequest(m, "https://"+a.addr+p, strings.NewReader(`{"name":"attic","key":"k"}`))

@@ -190,11 +190,29 @@ func (m *Manager) forget(name, why string) {
 
 // ---- the joining machine's side -----------------------------------------------------------------
 
-// Join joins the workspace of the machine at address with a code it made.
-func (m *Manager) Join(ctx context.Context, address, code string) (Machine, error) {
+// checked is a code checked against the machine it names, before joining.
+type checked struct {
+	addr, base, secret string
+	ca                 caAnswer
+	theirCA            *x509.Certificate
+}
+
+// Check makes sure address is the machine that made code, without using the
+// code: its CA must match the fingerprint the code carries, and its listener
+// must be signed by that CA. It gives the machine's name and CA fingerprint,
+// so the dashboard can show both before Join.
+func (m *Manager) Check(ctx context.Context, address, code string) (name, fingerprint string, err error) {
+	c, err := m.check(ctx, address, code)
+	if err != nil {
+		return "", "", err
+	}
+	return c.ca.Name, pki.Fingerprint(c.theirCA.Raw), nil
+}
+
+func (m *Manager) check(ctx context.Context, address, code string) (checked, error) {
 	secret, fp, err := parseCode(code)
 	if err != nil {
-		return Machine{}, err
+		return checked{}, err
 	}
 	addr := address
 	if _, _, err := net.SplitHostPort(addr); err != nil {
@@ -209,21 +227,31 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 	}}}
 	resp, err := get(ctx, probe, base+"/node/v1/ca", &ca)
 	if err != nil {
-		return Machine{}, fmt.Errorf("can't reach %s: %w", addr, err)
+		return checked{}, fmt.Errorf("can't reach %s: %w", addr, err)
 	}
 	theirCA, err := parseCert([]byte(ca.CA))
 	if err != nil {
-		return Machine{}, fmt.Errorf("%s sent no CA: %w", addr, err)
+		return checked{}, fmt.Errorf("%s sent no CA: %w", addr, err)
 	}
 	if caShort(theirCA.Raw) != fp {
-		return Machine{}, errorf("%s isn't the machine that made this code (its CA fingerprint differs): check the address", addr)
+		return checked{}, errorf("%s isn't the machine that made this code (its CA fingerprint differs): check the address", addr)
 	}
 	if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 || resp.TLS.PeerCertificates[0].CheckSignatureFrom(theirCA) != nil {
-		return Machine{}, errorf("%s answers with a certificate its CA didn't sign: not joining", addr)
+		return checked{}, errorf("%s answers with a certificate its CA didn't sign: not joining", addr)
 	}
 	if ca.Name == m.Name {
-		return Machine{}, errorf("%s has this machine's name, %q: give one of them another name (machineName in config.json)", addr, m.Name)
+		return checked{}, errorf("%s has this machine's name, %q: give one of them another name (machineName in config.json)", addr, m.Name)
 	}
+	return checked{addr: addr, base: base, secret: secret, ca: ca, theirCA: theirCA}, nil
+}
+
+// Join joins the workspace of the machine at address with a code it made.
+func (m *Manager) Join(ctx context.Context, address, code string) (Machine, error) {
+	c, err := m.check(ctx, address, code)
+	if err != nil {
+		return Machine{}, err
+	}
+	addr, base, secret, ca, theirCA := c.addr, c.base, c.secret, c.ca, c.theirCA
 
 	// 2. Join with the code.
 	keyPEM, csrPEM, err := newKeyAndCSR(m.Name)
