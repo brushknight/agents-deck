@@ -73,8 +73,12 @@
  */
 
 const T = 120; // a tile, in map units
-const GAP = 9; // between bundled pipes (the website's agent lines)
-const R0 = 15; // a pipe's corner
+// The map's grid: a fifth of a tile. The background's dots sit on it, and a dragged tile lands on it.
+const GRID = T / 5;
+// The pipes run on half the grid (gen.py with AGENTMAP_GRID=1): every lane, bundle and corner the
+// router lays out is set from these two.
+const GAP = GRID / 2; // between bundled pipes: a bundle's lanes land on 12 points
+const R0 = GRID / 2; // a pipe's corner; nested corners grow by GAP (12, 24, 36), so they stay concentric
 const CHIP_ZOOM = 0.4; // below this zoom, tiles turn into name chips
 const PIPE = 'rgba(255, 255, 255, 0.12)'; // the website's pipe: the site's neutral grey
 const QMARK = '#9A968C'; // the "?" node: the site's muted ink
@@ -324,26 +328,33 @@ function qnodeSpot(n, at) {
 // fewest (CROSS_COST outweighs any detour). Lanes the bus's trunk takes are kept from the others.
 
 const TAG_H = 26; // the project tag above a tile, and a little air
-const DROP = 6; // a bundle's corner centres sit this far under the lead (gen.py bundle() c_off)
-const DROP_TOP = 10; // and under the top agent (gen.py hier_edges(), c_off=10)
-const ROW_GAP = 70; // between rows when nothing says otherwise (teams.CellH less a tile)
-const LANE_PAD = 6; // a corridor's lanes keep this far from the tiles beside them
-const EDGE = 8; // a bundle's pipes leave a tile this far in from its corners
+// On the grid a bundle's corner centres sit right on the lead's bottom edge (gen.py bundle(), c_off 0):
+// its first run is R0 under the lead.
+const DROP = 0; // under a lead
+const DROP_TOP = 0; // under the top agent
+const ROW_GAP = GRID * 3; // between rows when nothing says otherwise (the grid layout's RG)
+// A corridor's lanes keep at least this far from the tiles beside them. Lanes land on GAP points
+// when they have the room, so on the grid the nearest lane is GAP from a tile; LANE_PAD is how close
+// one comes when a corridor is short of room (one lane down a gap of GRID still fits).
+const LANE_PAD = GAP / 2;
+const EDGE = GAP; // a bundle's pipes leave a tile this far in from its corners
 // A bundle's runs stay this far above the tops of the row under it: clear of its project tags.
-// On MAP-01 (70 between rows) four runs deep reach 6 + 15 + 3 * 9 = 48: 22 above the row.
-const RUN_FLOOR = 22;
+// With 72 between rows, four runs deep reach 12 + 3 * 12 = 48: 24 above the row.
+const RUN_FLOOR = GRID;
 const MIN_SPACE = 3; // the closest two pipes come, when a bundle or a corridor is short of room
-const LANES = [10, 15, 20]; // traffic lanes under a row, above the hierarchy pipes' first corners
+// Traffic lanes under a row, half way between the hierarchy pipes' runs (12, 24, 36 under the row),
+// so a route never runs along a hierarchy pipe.
+const LANES = [GAP / 2, GAP * 1.5, GAP * 2.5];
 const CROSS_COST = 5000; // a crossing costs more than any detour a route could take instead
 const BUS_SPLIT_COST = 400; // a second bus from the top agent must save at least this much
 // A block's pipes that turn above their row (more than one column a side, build10.py compact2())
 // turn BRANCH_TOP under the row above, GAP apart.
-const BRANCH_TOP = 16;
+const BRANCH_TOP = GAP;
 // A block with no centre channel (MAP-14 r1, build10.py compact()) is fed down its sides instead:
 // the first descent RAIL_EDGE out from the block and the next GAP further, running in across the
 // channel above their row from RAIL_TOP under the row above, GAP apart.
-const RAIL_EDGE = 22;
-const RAIL_TOP = 14;
+const RAIL_EDGE = GRID;
+const RAIL_TOP = GAP;
 
 /** mkPipe: a pipe through pts, with repeated and straight-through points dropped and a round
  * corner at every turn. @param {string} a @param {string} b @param {MapPoint[]} pts
@@ -393,6 +404,11 @@ const spread = (band, k, s) => (k > 1 ? Math.min(s, band / (k - 1)) : s);
  * @property {number} r  the radius of its first corner (the turn from the drop into the run)
  */
 
+/** laneK: which lane of n, counted from the middle, the i-th of a bundle takes (gen.py bundle() on
+ * the grid): an odd bundle is centred, an even one sits half a lane right, so every lane lands on a
+ * GAP point when the centre does. @param {number} i @param {number} n @returns {number} */
+const laneK = (i, n) => Math.floor(i - (n - 1) / 2 + 0.5);
+
 /** bundle: gen.py bundle() (lines 200-222): the pipes from a lead's bottom centre (px, pb) to
  * xs, one per x, leaving GAP apart in the order of xs. The pipes turning left share one corner
  * centre, cOff under the lead and R0 in from the leftmost pipe: the k-th from the left turns with
@@ -407,7 +423,7 @@ const spread = (band, k, s) => (k > 1 ? Math.min(s, band / (k - 1)) : s);
 function bundle(px, pb, xs, cOff, top0) {
   const n = xs.length;
   const order = xs.map((x, i) => i).sort((i, j) => xs[i] - xs[j]);
-  const at = (s) => order.map((i, k) => px + (k - (n - 1) / 2) * s);
+  const at = (s) => order.map((i, k) => px + laneK(k, n) * s);
   const turns = (sx) => {
     const left = [], right = [];
     order.forEach((i, k) => { if (xs[i] < sx[k] - 0.5) left.push(k); else if (xs[i] > sx[k] + 0.5) right.push(k); });
@@ -643,7 +659,7 @@ function blockPipes(p, legs, at, lp, cOff, chans, held) {
   const firstL = left.filter((l) => ri(l) === 0).sort((a, b) => cx(a) - cx(b));
   const firstR = right.filter((l) => ri(l) === 0).sort((a, b) => cx(a) - cx(b));
   const order = [...firstL, ...deepL, ...mid, ...deepR.reverse(), ...firstR];
-  const ex = new Map(order.map((l, i) => [l, px + (i - (order.length - 1) / 2) * GAP]));
+  const ex = new Map(order.map((l, i) => [l, px + laneK(i, order.length) * GAP]));
   if ([...deepL, ...deepR].some((l) => ex.get(l) < inL + LANE_PAD || ex.get(l) > inR - LANE_PAD)) return [];
   // The turns above each lower row of a wider block: the farthest tile on a side turns highest.
   /** @type {Map<Leg, number>} */
@@ -754,7 +770,9 @@ function layBus(p, legs, at, zones, lp, px, y0, own) {
       const l = fa ? a + off : -Infinity, h = fb ? b - off : Infinity;
       if (l <= h) for (const w of want) xs.push(Math.min(Math.max(w, l), h));
     }
-    return [...new Set(xs)];
+    // On the half grid, as every other lane: the nearest GAP point still inside its opening.
+    const fit = (x) => openings(at, above(r), row.y).some(([a, b]) => x >= a + LANE_PAD - 0.01 && x <= b - LANE_PAD + 0.01);
+    return [...new Set(xs.map((x) => { const g = Math.round(x / GAP) * GAP; return fit(g) ? g : x; }))];
   });
   // The cheapest trunk, a row at a time: cost[q] is the cheapest way to spot q of the row.
   let cost = spots[0].map((x) => (first ? 0 : down(0, x) + Math.abs(x - px) * FAN_COST));
@@ -946,6 +964,12 @@ function shareLanes(legs) {
     g.sort((p, q) => { const u = key(p), v = key(q); return u[0] - v[0] || u[1] - v[1] || u[2] - v[2]; });
     const sg = spread(b - a - 2 * LANE_PAD, g.length, GAP), half = ((g.length - 1) * sg) / 2;
     const c = Math.min(Math.max(mid, a + LANE_PAD + half), b - LANE_PAD - half);
+    if (sg === GAP) { // the lanes on the half grid, as a bundle's: the centre on a GAP point, if it still fits
+      const k0 = laneK(0, g.length), k1 = laneK(g.length - 1, g.length);
+      const cs = [Math.round(c / GAP) * GAP, Math.floor(c / GAP) * GAP, Math.ceil(c / GAP) * GAP];
+      const cg = cs.find((x) => x + k0 * GAP >= a + LANE_PAD - 0.01 && x + k1 * GAP <= b - LANE_PAD + 0.01);
+      if (cg !== undefined) { g.forEach(([leg, s], j) => { leg.passes[s].x = cg + laneK(j, g.length) * GAP; }); continue; }
+    }
     g.forEach(([leg, s], j) => { leg.passes[s].x = c + j * sg - half; });
   }
 }
@@ -971,26 +995,39 @@ function shareChannel(jogs, y0, y1) {
   for (const j of jogs) j.y = y0 + track.get(j) * sv;
 }
 
+/**
+ * The map's router: it lays out a pipe for every lead and report pair. The map reaches its routing
+ * only through this: drawing (hierarchyPipes, and the hit-testing and comets that use its pipes)
+ * and MAP-13's preview of a line being drawn (snapPipe). pipeRouter, below, is the one
+ * implementation today; an ELK-based router would be a second implementation of this same typedef.
+ * @typedef {Object} Router
+ * @property {(lines: string[][], at: Map<string, MapNode>, dflt: Set<string>) => MapPipe[]} layPipes
+ *   one pipe for every [lead, report] in lines, each with its a, b and path, given where the tiles
+ *   are (at) and which reports' leads are theirs by default (dflt, drawn faint)
+ */
+
 // hierarchyPipes: one pipe for every lead and report pair (see above). First the fans of reports
 // right under their leads, which have no choice; then the buses, round those; then the pipes to
 // reports further down, round both.
 /**
  * The last pipes hierarchyPipes laid out, and what they were laid out for: comets draw a frame
- * at a time, and the pipes only change when the lines or the tiles do.
+ * at a time, and the pipes only change when the lines, the tiles or the router do.
  * @typedef {Object} HierMemo
  * @property {string} key
+ * @property {Router|null} router
  * @property {MapPipe[]} pipes
  */
 /** @type {HierMemo} */
-const hierMemo = { key: '', pipes: [] };
+const hierMemo = { key: '', router: null, pipes: [] };
 
-/** @param {MapData} m @param {Map<string, MapNode>} at @returns {MapPipe[]} */
-function hierarchyPipes(m, at) {
+/** @param {MapData} m @param {Map<string, MapNode>} at @param {Router} router @returns {MapPipe[]} */
+function hierarchyPipes(m, at, router) {
   const dflt = new Set(m.nodes.filter((n) => n.defaultParent).map((n) => n.id));
   const key = JSON.stringify(m.lines) + [...dflt].join(',') + [...at.values()].map((n) => `${n.id}:${n.x}:${n.y}`).join(',');
-  if (hierMemo.key === key) return hierMemo.pipes;
+  if (hierMemo.key === key && hierMemo.router === router) return hierMemo.pipes;
   hierMemo.key = key;
-  hierMemo.pipes = layPipes(m.lines, at, dflt);
+  hierMemo.router = router;
+  hierMemo.pipes = router.layPipes(m.lines, at, dflt);
   return hierMemo.pipes;
 }
 
@@ -1176,6 +1213,11 @@ function busPipe(b, l, s0, y0, r0) {
   pipe.faint = true;
   return pipe;
 }
+
+/** The map's router (see Router): MAP-01's bundles, the buses of the reports to a parent by
+ * default, MAP-14's team blocks (blockPipes) and the corridors between rows. Nothing outside the
+ * router calls these directly. @type {Router} */
+const pipeRouter = { layPipes };
 
 /** clearX: where a traffic pipe runs down between rows: the x nearest want that keeps 4 from
  * tiles (11 where it can) and, if it can, GAP from the hierarchy pipes' lanes there (GAP / 2 at least; a gap
@@ -1855,6 +1897,9 @@ function pipeDist(p, q) {
   return best;
 }
 
+/** onGrid: the nearest point of the map's grid on one axis. @param {number} v @returns {number} */
+const onGrid = (v) => Math.round(v / GRID) * GRID;
+
 /** freeRoute: a line being drawn, from its dot to the pointer: out of the dot, then square
  * corners, as a pipe turns. @param {MapPoint} from @param {string} side @param {MapPoint} to @returns {MapPipe} */
 function freeRoute(from, side, to) {
@@ -1889,6 +1934,8 @@ export class AgentMap {
     this.drawn = { s: 1, tx: 0, ty: 0 };
     this.moving = false; // a wheel gesture is on: frames only move the layers
     this.lit = ''; // the tile under the pointer: its faint pipes are drawn in the pipe colour
+    /** @type {Router} how the map lays out its pipes: every pipe it draws or previews comes from here */
+    this.router = pipeRouter;
     this.fitted = false;
     /** @type {Set<string>} */
     this.sel = new Set();
@@ -2078,10 +2125,10 @@ export class AgentMap {
     if (!w || !h) return;
     this.world.style.transform = `translate(${this.tx}px, ${this.ty}px) scale(${this.s})`;
     this.world.style.setProperty('--lk-inv', String(1 / this.s)); // dots and badges keep their screen size
-    let grid = 24 * this.s; // the dot grid thins out far away rather than turning to noise
-    while (grid < 12) grid *= 2;
+    const grid = (this.s >= 0.5 ? GRID : T) * this.s; // a dot every GRID, or every tile below half size, in map space
     this.cv.style.backgroundSize = `${grid}px ${grid}px`;
-    this.cv.style.backgroundPosition = `${this.tx}px ${this.ty}px`;
+    // A dot is drawn in the middle of its cell: half a cell back puts it on the grid's points, where tiles' corners land.
+    this.cv.style.backgroundPosition = `${this.tx - grid / 2}px ${this.ty - grid / 2}px`;
     if (this.moving) { this.follow(); return; }
     this.world.classList.toggle('lod1', this.s < CHIP_ZOOM && this.s >= 0.25); // chips below 40%: full tiles at a wide fleet's fit
     this.world.classList.toggle('lod2', this.s < 0.25);
@@ -2103,7 +2150,7 @@ export class AgentMap {
     c.lineJoin = 'round';
     const at = this.positions();
     this.placeSelbox(at);
-    const hier = hierarchyPipes(this.data, at);
+    const hier = hierarchyPipes(this.data, at, this.router);
     const half = (id) => this.looks.get(id) === 'half';
     this.pipes = [...hier, ...trafficPipes(this.data, at, hier)];
     // Faint pipes go into one path stroked once, and the hovered tile's into another in the pipe
@@ -2518,7 +2565,10 @@ export class AgentMap {
         if (tag) { this.select(this.projectTiles(tag), false, tag); cv.classList.add('tagdrag'); }
         else if (!this.sel.has(id)) this.select([id], e.shiftKey);
         // Shift on a selected agent takes it out on a click, but a drag moves it with the rest.
-        this.drag = { kind: 'move', from: toMap(p), d: { x: 0, y: 0 }, moving: new Set(this.sel), id, toggle: !tag && e.shiftKey && was && this.sel.size > 1, open: !tag && !e.shiftKey };
+        const lifted = this.data.nodes.filter((n) => this.sel.has(n.id));
+        // d is the move, snapped so the tiles' top-left corner lands on the grid; raw is the pointer's own.
+        this.drag = { kind: 'move', from: toMap(p), d: { x: 0, y: 0 }, raw: { x: 0, y: 0 }, corner: { x: Math.min(...lifted.map((n) => n.x)), y: Math.min(...lifted.map((n) => n.y)) },
+          moving: new Set(this.sel), id, toggle: !tag && e.shiftKey && was && this.sel.size > 1, open: !tag && !e.shiftKey };
         for (const m of this.drag.moving) this.nodes.get(m)?.classList.add('lift');
         // Ghosts: where the moving agents were, until the drop.
         this.drag.ghosts = this.data.nodes.filter((n) => this.drag.moving.has(n.id)).map((n) => {
@@ -2565,7 +2615,8 @@ export class AgentMap {
         }
       } else if (d.kind === 'move') {
         const q = toMap(p);
-        d.d = { x: q.x - d.from.x, y: q.y - d.from.y };
+        d.raw = { x: q.x - d.from.x, y: q.y - d.from.y };
+        d.d = { x: onGrid(d.corner.x + d.raw.x) - d.corner.x, y: onGrid(d.corner.y + d.raw.y) - d.corner.y };
         for (const id of d.moving) {
           const n = this.data.nodes.find((x) => x.id === id);
           const box = this.nodes.get(id);
@@ -2597,9 +2648,11 @@ export class AgentMap {
       if (d.kind === 'move') {
         for (const id of d.moving) this.nodes.get(id)?.classList.remove('lift');
         for (const g of d.ghosts) g.remove();
-        if (Math.hypot(d.d.x, d.d.y) * this.s > 3) {
+        if (Math.hypot(d.raw.x, d.raw.y) * this.s > 3 && (d.d.x || d.d.y)) {
           this.pending = null; // read before the drop
           this.drop(d.moving, d.d);
+        } else if (Math.hypot(d.raw.x, d.raw.y) * this.s > 3) {
+          this.render(); // dragged, but back on the grid point it started from: nothing moved
         } else {
           if (d.toggle) this.select([d.id], true); // shift click on a selected agent: out of the selection
           this.render(); // a click: back where it was
@@ -2963,7 +3016,7 @@ export class AgentMap {
     if (!l || !r) return null;
     const key = `${lead}:${l.x}:${l.y}>${report}:${r.x}:${r.y}`;
     if (this.snapMemo.key !== key) {
-      this.snapMemo = { key, pipe: layPipes([[lead, report]], at, new Set()).find((p) => p.a === lead && p.b === report) || null };
+      this.snapMemo = { key, pipe: this.router.layPipes([[lead, report]], at, new Set()).find((p) => p.a === lead && p.b === report) || null };
     }
     return this.snapMemo.pipe;
   }
