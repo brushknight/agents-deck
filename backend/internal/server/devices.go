@@ -197,14 +197,27 @@ func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 func (s *Server) audited(who string, h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = withCaller(r, who) // the stash knows who asks (stash.go)
-		if r.Method == http.MethodGet || s.Audit == nil {
+		if r.Method == http.MethodGet || s.Audit == nil && s.Traffic == nil {
 			h.ServeHTTP(w, r)
 			return
 		}
 		sw := &statusWriter{ResponseWriter: w, code: http.StatusOK}
+		var out http.ResponseWriter = sw
+		var capture *captureWriter
+		if s.Traffic != nil && isProjectStart(r.Method, r.URL.Path) {
+			capture = &captureWriter{statusWriter: sw} // the new agent's id, for the traffic event
+			out = capture
+		}
 		r, note := withNote(r) // a handler may add a detail (queue.go)
-		h.ServeHTTP(sw, r)
-		s.Audit.Log(devices.AuditEntry{Device: who, Action: r.Method + " " + r.URL.Path, Status: sw.code, Detail: *note})
+		h.ServeHTTP(out, r)
+		if s.Audit != nil {
+			s.Audit.Log(devices.AuditEntry{Device: who, Action: r.Method + " " + r.URL.Path, Status: sw.code, Detail: *note})
+		}
+		var body []byte
+		if capture != nil {
+			body = capture.buf.Bytes()
+		}
+		s.trafficAfter(who, r, sw.code, body) // traffic.go
 	})
 }
 

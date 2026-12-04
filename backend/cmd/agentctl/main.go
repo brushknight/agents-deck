@@ -46,6 +46,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/teams"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
+	"github.com/brushknight/agents-deck/backend/internal/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/web"
 )
 
@@ -1321,6 +1322,14 @@ func serve(args []string) error {
 	st.Team = func(agents []model.Agent) { teams.Place(teamBook.Get(), agents) }
 	st.StuckAfter = adm.StuckAfter
 	go st.WatchStuck(context.Background())
+	// Traffic: who sent which call to which agent, never the text; a day
+	// file each day (a demo keeps it in memory).
+	trafficDir := paths.TrafficDir()
+	if *demoMode {
+		trafficDir = ""
+	}
+	srv.Traffic = traffic.Open(trafficDir, adm.TrafficDays)
+	go srv.Traffic.Run(context.Background().Done())
 	// MCP's project tools change the same list, through the same checks.
 	srv.Projects = adm.MCPProjects()
 	meter := proc.NewCPUMeter()
