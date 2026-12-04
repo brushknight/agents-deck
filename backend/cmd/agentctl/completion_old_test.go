@@ -106,6 +106,10 @@ func TestCompletionFromEachScript(t *testing.T) {
 		if c := got[7]; !slices.Equal(c.cands, all) {
 			t.Errorf("everything: got %q, want %q", c.cands, all)
 		}
+		// The list shows the names as they are, not quoted for the line.
+		if c := got[1]; !slices.Contains(c.shown, "Harbor Designer") || !slices.Contains(c.shown, "Harbor Manager") {
+			t.Errorf("Harbor: the list shows %q", c.shown)
+		}
 		for _, c := range got {
 			for _, s := range c.shown {
 				if !slices.Contains(all, strings.TrimSpace(s)) {

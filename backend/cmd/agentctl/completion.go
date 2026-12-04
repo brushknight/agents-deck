@@ -27,7 +27,8 @@ _agentctl_values() {
   (( ${#vals} )) || return 1
   local m='m:{[:lower:][:upper:]}={[:upper:][:lower:]} l:|=* r:|=*'
   _description -V "$1" expl "$2"
-  compadd "${expl[@]}" -M "$m" -a vals
+  # -d: the list shows the names as they are, not quoted for the line.
+  compadd "${expl[@]}" -M "$m" -l -d vals -a vals
 }
 # _arguments for a command's own options and arguments: the words after the
 # command, as if it were the command line.
