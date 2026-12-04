@@ -276,20 +276,28 @@ function qnodeSpot(n, at) {
   return sides.find(free) || sides[0];
 }
 
-// The pipes follow board MAP-01 (agents-deck-design/agent-map/gen.py, bundle() and hier_edges()):
-// every lead and report pair is a pipe of its own, never merged with another. A lead's pipes
-// leave its bottom side by side, GAP apart, and turn along one centre (radius R0, R0 + GAP, ...),
-// so they run together in parallel and peel off one by one. A report in the row under its lead
-// gets its pipe straight into its top. A report further down, behind other tiles, is reached
-// down a column gap (a gutter): its pipe turns into a lane of that gap, runs down it beside the
-// other lanes, and turns out of it again, in a second bundle, over the report's row. A report
-// that isn't below its lead (moved by hand) gets its pipe into its side, down the gap beside it.
+// The pipes follow board MAP-01 (agents-deck-design/agent-map/gen.py, rpipe() and hier_edges()):
+// the faint 1.5 px line with round corners of radius R0, one for every lead and report pair, never
+// merged with another. They fan in at the lead: each pipe leaves the lead's bottom at a point of
+// its own, GAP apart and in the order its report lies, and turns with a corner of its own (never
+// a centre shared with another) at a height of its own. The pipe to the outermost report turns
+// highest, so no two cross. A lead with more pipes than its bottom has room for (the top agent,
+// once every agent with no team reports to it) also sends the outermost out of its sides, where
+// its row is free. A report in the row under its lead gets its pipe straight into its top. A
+// report further down, behind other tiles, is reached down the gaps between tiles (corridors):
+// a lane of its own in one corridor per row of bunches, a run across between rows of bunches,
+// and a turn into its top over its own row. A report that isn't below its lead (moved by hand)
+// gets its pipe into its side, down the gap beside it.
 
 const TAG_H = 26; // the project tag above a tile, and a little air
-const DROP = 6; // a bundle's first corner starts this far under the tile (gen.py c_off)
+const DROP = 6; // a fan's first corner starts this far under the lead (gen.py c_off)
 const DROP_TOP = 10; // and under the top agent
 const ROW_GAP = 55; // between rows when nothing says otherwise (teams.CellH less a tile)
-const LANE_PAD = 6; // a gutter's lanes keep this far from the tiles beside them
+const LANE_PAD = 6; // a corridor's lanes keep this far from the tiles beside them
+const EDGE = 8; // a fan's pipes leave a tile this far in from its corners
+const SIDE_TOP = 28; // and leave its sides this far under its top, clear of its badges
+const MIN_SPACE = 3; // the closest two pipes of a fan come
+const SIDE_SPACE = 6; // a fan leaves only from the lead's bottom while its pipes keep this far apart
 const LANES = [10, 15, 20]; // traffic lanes under a row, above the hierarchy pipes' first corners
 
 /** mkPipe: a pipe through pts, with repeated and straight-through points dropped and a round
@@ -317,10 +325,6 @@ function freeX(at, y0, y1, want, pad) {
   return cands.reduce((best, x) => (Math.abs(x - want) < Math.abs(best - want) ? x : best), cands[0] ?? want);
 }
 
-/** colFree: whether a vertical run at x from y0 to y1 crosses no tile. @param {Map<string, MapNode>} at
- * @param {number} x @param {number} y0 @param {number} y1 */
-const colFree = (at, x, y0, y1) => freeX(at, y0, y1, x, 0) === x;
-
 /** rowsOf: nodes grouped into rows by their top (within half a tile), top row first.
  * @param {MapNode[]} ns @returns {MapNode[][]} */
 function rowsOf(ns) {
@@ -332,139 +336,372 @@ function rowsOf(ns) {
   return rows;
 }
 
+/** spread: the spacing for k pipes in a band of the given height, s at most.
+ * @param {number} band @param {number} k @param {number} s */
+const spread = (band, k, s) => (k > 1 ? Math.min(s, band / (k - 1)) : s);
+
 /**
- * Where one pipe of a bundle leaves and turns (gen.py bundle()).
- * @typedef {Object} BundleSlot
- * @property {number} x  where it leaves
- * @property {number} y  the y of its run; NaN: it goes straight on, with no turn
- * @property {number} r  its turn's radius
+ * Where one pipe of a fan leaves its lead, and the height it runs across at.
+ * @typedef {Object} FanSlot
+ * @property {MapPoint} at  where it leaves: a point on the lead's bottom, or on a side
+ * @property {number} y  the height of its run; NaN: it goes straight down, with no run
  */
 
-/** bundle: the board's bundle(): one pipe per target, leaving around px s apart in the targets'
- * order. Pipes turning left share one corner centre, the outermost target's innermost (radius
- * R0, its run highest), and so do pipes turning right; a run passes only over targets whose
- * runs are lower. @param {number} px @param {number} c the top of the corners
- * @param {number[]} xs the targets' x @param {number} s the spacing @returns {BundleSlot[]} in the order of xs */
-function bundle(px, c, xs, s) {
+/**
+ * A fan laid out at one spacing (fan()).
+ * @typedef {Object} FanPlan
+ * @property {FanSlot[]} slots  in the order of the pipes
+ * @property {boolean} ok  every pipe got its spacing
+ * @property {number} left  1: the pipes turning left want more room under the lead than there is
+ * @property {number} right  the same for the pipes turning right
+ */
+
+/** fan: where each pipe of a lead's fan leaves the lead, and the height of its run (see above).
+ * The closest spacing, GAP down to MIN_SPACE, that gives every pipe a point and a height of its
+ * own. @param {MapNode} pn the lead @param {number[]} xs where each pipe heads down after its run:
+ * its report's centre, or its lane @param {Map<string, MapNode>} at
+ * @param {number} top0 the top of the row under the lead @param {number} drop @returns {FanSlot[]} in the order of xs */
+function fan(pn, xs, at, top0, drop) {
+  const n = xs.length, px = pn.x + T / 2, pb = pn.y + T;
   const order = xs.map((x, i) => i).sort((i, j) => xs[i] - xs[j]);
-  const sx = order.map((i, k) => px + (k - (order.length - 1) / 2) * s);
-  /** @type {BundleSlot[]} */
+  const bottom = [pb + drop + R0, Math.max(pb + drop + R0, top0 - 12)]; // runs under the lead
+  const side = [pn.y + SIDE_TOP, pb - EDGE]; // where pipes leave a side, and run at
+  const height = (band) => band[1] - band[0];
+  const fits = (band, k, s) => k <= 1 || height(band) >= (k - 1) * s - 1e-6;
+  // A side can be used when no other tile sits beside the lead out to its outermost pipe.
+  const sideFree = (dir) => {
+    const far = dir < 0 ? xs[order[0]] - R0 : xs[order[n - 1]] + R0;
+    const x0 = dir < 0 ? far : pn.x + T, x1 = dir < 0 ? pn.x : far;
+    return x1 > x0 && ![...at.values()].some((o) => o !== pn && o.x < x1 && o.x + T > x0 && o.y - TAG_H < pb && o.y + T > side[0]);
+  };
+  const free = [sideFree(-1), sideFree(1)];
+  /** @param {number} s @param {number} lo @param {number} hi order[lo, hi) leave from the bottom @returns {FanPlan} */
+  const plan = (s, lo, hi) => {
+    const m = hi - lo, sb = m > 1 ? Math.min(s, (T - 2 * EDGE) / (m - 1)) : 0;
+    /** @type {FanSlot[]} */
+    const slots = [];
+    const L = [], R = [];
+    for (let k = lo; k < hi; k++) {
+      const i = order[k], sx = px + (k - lo - (m - 1) / 2) * sb;
+      slots[i] = { at: { x: sx, y: pb }, y: NaN };
+      if (xs[i] < sx - 0.5) L.push(i); else if (xs[i] > sx + 0.5) R.push(i);
+    }
+    R.reverse(); // outermost first, on both sides
+    const sl = order.slice(0, lo), sr = order.slice(hi).reverse();
+    for (const [out, turn, edge] of [[sl, L, pn.x], [sr, R, pn.x + T]]) {
+      const ss = spread(height(side), out.length, s), bs = spread(height(bottom), turn.length, s);
+      out.forEach((i, j) => { const y = side[1] - (out.length - 1 - j) * ss; slots[i] = { at: { x: edge, y }, y }; });
+      turn.forEach((i, j) => { slots[i].y = bottom[0] + j * bs; });
+    }
+    const roomy = m <= 1 || sb >= s - 1e-6;
+    return {
+      slots, ok: roomy && fits(side, sl.length, s) && fits(side, sr.length, s) && fits(bottom, L.length, s) && fits(bottom, R.length, s),
+      left: !fits(bottom, L.length, s) ? 1 : 0, right: !fits(bottom, R.length, s) ? 1 : 0,
+    };
+  };
+  // All from the bottom while the pipes keep SIDE_SPACE apart; past that, the sides help.
+  for (let s = GAP; s >= SIDE_SPACE; s -= 0.5) {
+    const p = plan(s, 0, n);
+    if (p.ok) return p.slots;
+  }
+  let last = null;
+  for (let s = GAP; s >= MIN_SPACE; s -= 0.5) {
+    let lo = 0, hi = n;
+    for (;;) {
+      const p = plan(s, lo, hi);
+      last = p;
+      if (p.ok) return p.slots;
+      // Out of room: the outermost pipe on the crowded side leaves from that side instead.
+      const nl = order.slice(lo, hi).filter((i) => xs[i] < px).length, nr = hi - lo - nl;
+      const wantL = p.left || (!p.right && nl >= nr), wantR = p.right || (!p.left && nr > nl);
+      const canL = free[0] && nl > 0 && fits(side, lo + 1, s), canR = free[1] && nr > 0 && fits(side, n - hi + 1, s);
+      if (wantL && canL) lo++;
+      else if (wantR && canR) hi--;
+      else if (canL && !p.right) lo++;
+      else if (canR && !p.left) hi--;
+      else break;
+    }
+  }
+  return last.slots;
+}
+
+/**
+ * A row of tiles across the map, as the pipes cross it.
+ * @typedef {Object} Layer
+ * @property {number} top  the top of its tags
+ * @property {number} bottom  the bottom of its tiles
+ * @property {MapNode[]} tiles
+ * @property {number} block  its block: rows with only narrow gaps between them (one row of bunches)
+ */
+
+const BLOCK_GAP = 80; // rows further apart than this (tag to tile) are in different blocks
+
+/** layersOf: the map's rows of tiles, top first, rows whose bands overlap merged into one.
+ * @param {Map<string, MapNode>} at @returns {Layer[]} */
+function layersOf(at) {
+  /** @type {Layer[]} */
   const out = [];
-  const left = [], right = [];
-  order.forEach((i, k) => {
-    if (xs[i] < sx[k] - 0.5) left.push(k); else if (xs[i] > sx[k] + 0.5) right.push(k); else out[i] = { x: sx[k], y: NaN, r: 0 };
-  });
-  left.forEach((k, j) => { out[order[k]] = { x: sx[k], y: c + R0 + j * s, r: R0 + j * s }; });
-  right.reverse().forEach((k, j) => { out[order[k]] = { x: sx[k], y: c + R0 + j * s, r: R0 + j * s }; });
+  for (const row of rowsOf([...at.values()])) {
+    const top = Math.min(...row.map((n) => n.y)) - TAG_H, bottom = Math.max(...row.map((n) => n.y)) + T;
+    const last = out[out.length - 1];
+    if (last && top < last.bottom) { last.tiles.push(...row); last.bottom = Math.max(last.bottom, bottom); continue; }
+    out.push({ top, bottom, tiles: row, block: !last ? 0 : last.block + (top - last.bottom > BLOCK_GAP ? 1 : 0) });
+  }
   return out;
 }
 
-/** turners: the most pipes that turn one way in a bundle of xs around px. @param {number} px
- * @param {number[]} xs @param {number} s */
-function turners(px, xs, s) {
-  const sorted = [...xs].sort((p, q) => p - q);
-  const sx = sorted.map((x, k) => px + (k - (sorted.length - 1) / 2) * s);
-  return Math.max(sorted.filter((x, k) => x < sx[k] - 0.5).length, sorted.filter((x, k) => x > sx[k] + 0.5).length);
+/** corridors: the open stretches [left, right] that run down through layers i to j, between
+ * their tiles. @param {Layer[]} layers @param {number} i @param {number} j @returns {number[][]} */
+function corridors(layers, i, j) {
+  const xs = layers.slice(i, j + 1).flatMap((l) => l.tiles).map((n) => [n.x, n.x + T]).sort((p, q) => p[0] - q[0]);
+  const out = [];
+  let x = -Infinity;
+  for (const [a, b] of xs) {
+    if (a > x) out.push([x, a]);
+    x = Math.max(x, b);
+  }
+  out.push([x, Infinity]);
+  return out.filter(([a, b]) => b - a >= 2 * LANE_PAD + 2);
 }
 
 /**
- * How one report's pipe gets there from its lead's bundle.
- * @typedef {Object} Leg
- * @property {MapNode} n  the report
- * @property {string} via  "down" (straight into its top), "gutter" (down a column gap first) or "side" (into its side)
- * @property {number} x  where the leg leaves the lead's bundle: the report's centre, its lane, or the gap beside it
- * @property {number} [gx]  its gutter's centre (via "gutter")
+ * One stretch of a report's pipe down through a block: the corridor it takes, and its lane there.
+ * @typedef {Object} Pass
+ * @property {number} i  the first layer it crosses
+ * @property {number} j  the last
+ * @property {number} block  the block they are in
+ * @property {number[]} span  the corridor [left, right]
+ * @property {number} want  where in the corridor the pipe would like to run
+ * @property {number} x  its lane, once the lanes are shared out
  */
 
-// hierarchyPipes: one pipe for every lead and report pair, bundled (see above).
+/**
+ * How one report's pipe gets there from its lead's fan.
+ * @typedef {Object} Leg
+ * @property {string} p  the lead
+ * @property {MapNode} n  the report
+ * @property {string} via  "down" (straight into its top), "lanes" (down corridors between the tiles first) or "side" (into its side)
+ * @property {number} x  where the leg heads down after the fan's run: the report's centre, its first lane, or the gap beside it
+ * @property {Pass[]} passes  via "lanes": one per block it crosses
+ * @property {number} li  the layer of its report
+ */
+
+/**
+ * A run across between two rows, in a channel: from where a pipe comes down to where it goes on down.
+ * @typedef {Object} Jog
+ * @property {Leg} leg
+ * @property {number} from
+ * @property {number} to
+ * @property {number} [y]  its height, once the channel is shared out
+ */
+
+const JOG_COST = 40; // a corridor that needs a run across costs this much more than a straight one
+// A unit of run under the lead costs this much more than one between rows further down, where
+// there is more room: pipes to far reports go down near their lead and spread out lower.
+const FAN_COST = 0.3;
+
+/** routeLeg: the corridors a pipe takes down to a report below other rows of tiles, one per block,
+ * as few runs across and as short as it can. @param {Leg} leg @param {Layer[]} layers
+ * @param {number} lp the first layer under the lead @param {number} px the lead's centre */
+function routeLeg(leg, layers, lp, px) {
+  const cx = leg.n.x + T / 2;
+  /** @type {number[][]} [first layer, last layer] of each block crossed */
+  const segs = [];
+  for (let i = lp; i < leg.li; i++) {
+    const s = segs[segs.length - 1];
+    if (s && layers[s[1]].block === layers[i].block) s[1] = i; else segs.push([i, i]);
+  }
+  const want = ([a, b]) => (b - a < 2 * R0 + 2 * LANE_PAD ? (a + b) / 2 : Math.min(Math.max(cx, a + R0), b - R0));
+  // In each block, the corridors nearest the report and the nearest the lead are enough to choose from.
+  const near = (os, x, k) => [...os].sort((p, q) => Math.abs(p.x - x) - Math.abs(q.x - x)).slice(0, k);
+  const opts = segs.map(([i, j]) => {
+    const os = corridors(layers, i, j).map((span) => ({ span, x: want(span) }));
+    return [...new Set([...near(os, cx, 8), ...near(os, px, 4)])];
+  });
+  // The cheapest way down: a run across costs its length and JOG_COST.
+  const jog = (a, b) => (Math.abs(a - b) < 1 ? 0 : Math.abs(a - b) + JOG_COST);
+  let cost = opts[0].map((o) => Math.abs(o.x - px) * FAN_COST);
+  /** @type {number[][]} for each block after the first, the best corridor before each of its own */
+  const back = [];
+  for (let s = 1; s < opts.length; s++) {
+    const prev = opts[s - 1], from = [], next = [];
+    for (const o of opts[s]) {
+      let best = 0, bc = Infinity;
+      prev.forEach((q, k) => { const c = cost[k] + jog(q.x, o.x); if (c < bc) { bc = c; best = k; } });
+      from.push(best); next.push(bc);
+    }
+    back.push(from);
+    cost = next;
+  }
+  let k = 0, bc = Infinity;
+  opts[opts.length - 1].forEach((o, q) => { const c = cost[q] + jog(o.x, cx); if (c < bc) { bc = c; k = q; } });
+  const pick = [];
+  for (let s = opts.length - 1; s >= 0; s--) { pick[s] = k; if (s > 0) k = back[s - 1][k]; }
+  leg.passes = segs.map(([i, j], s) => ({ i, j, block: layers[i].block, span: opts[s][pick[s]].span, want: opts[s][pick[s]].x, x: opts[s][pick[s]].x }));
+}
+
+/** shareLanes: gives every pipe down one corridor of one block a lane of its own, GAP apart where
+ * the corridor is wide enough. Pipes peeling off left take the left lanes, the first to peel off
+ * outermost; pipes peeling off right the right lanes; so none crosses another as it leaves.
+ * @param {Leg[]} legs */
+function shareLanes(legs) {
+  // Passes down one block whose corridors overlap share them out together, in the stretch all
+  // of them have (or, if that is too narrow, each corridor on its own).
+  /** @type {Map<number, Array<[Leg, number]>>} */
+  const blocks = new Map();
+  for (const leg of legs) {
+    if (leg.via !== 'lanes') continue;
+    leg.passes.forEach((ps, s) => blocks.set(ps.block, [...(blocks.get(ps.block) || []), [leg, s]]));
+  }
+  /** @type {Array<[number[], Array<[Leg, number]>]>} */
+  const groups = [];
+  for (const ps of blocks.values()) {
+    const span = (e) => e[0].passes[e[1]].span;
+    ps.sort((p, q) => span(p)[0] - span(q)[0]);
+    let cur = null;
+    for (const e of ps) {
+      const [a, b] = span(e);
+      if (cur && a < cur[1] && cur[2].every((o) => span(o)[1] > a)) { cur[0] = Math.max(cur[0], a); cur[1] = Math.min(cur[1], b); cur[2].push(e); } else { cur = [a, b, [e]]; groups.push([null, []]); }
+      groups[groups.length - 1] = [[cur[0], cur[1]], cur[2]];
+    }
+  }
+  const split = groups.flatMap(([sp, g]) => {
+    if (sp[1] - sp[0] >= 2 * LANE_PAD + g.length * MIN_SPACE) return [[sp, g]];
+    const by = new Map();
+    for (const e of g) { const k = e[0].passes[e[1]].span.join(':'); by.set(k, [...(by.get(k) || []), e]); }
+    return [...by.values()].map((h) => [h[0][0].passes[h[0][1]].span, h]);
+  });
+  for (const [[a0, b0], g] of split) {
+    const a = Number.isFinite(a0) ? a0 : b0 - 2 * R0 - 2 * LANE_PAD - g.length * GAP;
+    const b = Number.isFinite(b0) ? b0 : a0 + 2 * R0 + 2 * LANE_PAD + g.length * GAP;
+    const next = ([leg, s]) => (s + 1 < leg.passes.length ? leg.passes[s + 1].want : leg.n.x + T / 2);
+    const mid = g.reduce((t, e) => t + e[0].passes[e[1]].want, 0) / g.length;
+    const key = (e) => {
+      const nx = next(e), out = e[0].passes[e[1]].j;
+      if (Math.abs(nx - mid) < 1) return [1, 0, 0];
+      return nx < mid ? [0, out, nx] : [2, -out, nx];
+    };
+    g.sort((p, q) => { const u = key(p), v = key(q); return u[0] - v[0] || u[1] - v[1] || u[2] - v[2]; });
+    const sg = spread(b - a - 2 * LANE_PAD, g.length, GAP), half = ((g.length - 1) * sg) / 2;
+    const c = Math.min(Math.max(mid, a + LANE_PAD + half), b - LANE_PAD - half);
+    g.forEach(([leg, s], j) => { leg.passes[s].x = c + j * sg - half; });
+  }
+}
+
+/** shareChannel: the height of every run across in one channel, between two rows. Runs that
+ * overlap get heights of their own: of runs going left, the one going furthest is highest; the
+ * same for runs going right. @param {Jog[]} jogs @param {number} y0 the highest a run may be
+ * @param {number} y1 the lowest */
+function shareChannel(jogs, y0, y1) {
+  const lefts = jogs.filter((j) => j.to < j.from).sort((p, q) => p.to - q.to);
+  const rights = jogs.filter((j) => j.to >= j.from).sort((p, q) => q.to - p.to);
+  /** @type {Array<[number, number, number]>} [left, right, track] of each placed run */
+  const placed = [];
+  const track = new Map();
+  for (const j of [...lefts, ...rights]) {
+    const lo = Math.min(j.from, j.to) - R0, hi = Math.max(j.from, j.to) + R0;
+    const t = 1 + Math.max(-1, ...placed.filter(([a, b]) => a < hi && b > lo).map((p) => p[2]));
+    placed.push([lo, hi, t]);
+    track.set(j, t);
+  }
+  const n = 1 + Math.max(0, ...track.values());
+  const sv = spread(Math.max(0, y1 - y0), n, GAP);
+  for (const j of jogs) j.y = y0 + track.get(j) * sv;
+}
+
+// hierarchyPipes: one pipe for every lead and report pair, fanned in at the lead (see above).
+// Pipes to reports further down take corridors between the tiles of the rows in between, one per
+// row of bunches, with lanes of their own, and run across between rows of bunches.
+/**
+ * The last pipes hierarchyPipes laid out, and what they were laid out for: comets draw a frame
+ * at a time, and the pipes only change when the lines or the tiles do.
+ * @typedef {Object} HierMemo
+ * @property {string} key
+ * @property {MapPipe[]} pipes
+ */
+/** @type {HierMemo} */
+const hierMemo = { key: '', pipes: [] };
+
 /** @param {MapData} m @param {Map<string, MapNode>} at @returns {MapPipe[]} */
 function hierarchyPipes(m, at) {
+  const key = JSON.stringify(m.lines) + [...at.values()].map((n) => `${n.id}:${n.x}:${n.y}`).join(',');
+  if (hierMemo.key === key) return hierMemo.pipes;
   const kids = new Map();
   const led = new Set();
   for (const [p, c] of m.lines) {
     led.add(c);
     if (at.has(p) && at.has(c) && p !== c) kids.set(p, [...(kids.get(p) || []), at.get(c)]);
   }
-  const out = [];
+  const layers = layersOf(at);
+  const layerOf = (n) => layers.findIndex((l) => n.y >= l.top && n.y < l.bottom);
+  /** @type {Leg[]} */
+  const legs = [];
   for (const [p, cs] of kids) {
     const pn = at.get(p);
     const px = pn.x + T / 2, pb = pn.y + T;
-    const below = cs.filter((c) => c.y - TAG_H > pb + 8);
-    /** @type {Leg[]} */
-    const legs = [];
-    /** @type {Map<number, Leg[]>} a gutter's centre -> the legs down it */
-    const gutters = new Map();
-    for (const c of rowsOf(below).flat()) {
-      const cx = c.x + T / 2;
-      if (colFree(at, cx, pb + 8, c.y - TAG_H)) { legs.push({ n: c, via: 'down', x: cx }); continue; }
-      // Down the gap on the side nearer the lead (on a tie, the one with fewer lanes).
-      const gs = [c.x - 15, c.x + T + 15].map((w) => freeX(at, pb + 8, c.y - TAG_H, w, 15));
-      const d = gs.map((g) => Math.abs(g - px) + (gutters.get(Math.round(g))?.length || 0) * 0.01);
-      const gx = Math.round(d[0] <= d[1] ? gs[0] : gs[1]);
-      const leg = { n: c, via: 'gutter', x: gx, gx };
-      gutters.set(gx, [...(gutters.get(gx) || []), leg]);
-      legs.push(leg);
-    }
+    const lp = layers.findIndex((l) => l.top >= pb);
     for (const c of cs) {
-      if (below.includes(c)) continue;
-      const right = c.x + T / 2 > px; // the report is to the right: in at its left side
-      legs.push({ n: c, via: 'side', x: freeX(at, pb + 8, c.y + T / 2, right ? c.x - 15 : c.x + T + 15, 15) });
-    }
-    // A gutter's lanes, left to right: pipes turning left, for the nearest row first, then pipes
-    // turning right, for the furthest row first; so a pipe leaving the gutter crosses no other.
-    for (const [gx, gl] of gutters) {
-      const key = (l) => (l.n.x + T / 2 < gx ? [0, l.n.y, l.n.x] : [1, -l.n.y, l.n.x]);
-      gl.sort((p, q) => { const a = key(p), b = key(q); return a[0] - b[0] || a[1] - b[1] || a[2] - b[2]; });
-      const sg = gl.length > 1 ? Math.min(GAP, (2 * (15 - LANE_PAD)) / (gl.length - 1)) : 0;
-      gl.forEach((l, j) => { l.x = gx + (j - (gl.length - 1) / 2) * sg; });
-    }
-    // The lead's bundle: its runs fit between the lead and the first row's tags.
-    const c0 = pb + (led.has(p) ? DROP : DROP_TOP);
-    const top0 = below.length ? Math.min(...below.map((c) => c.y)) : pb + ROW_GAP;
-    const xs = legs.map((l) => l.x);
-    const k = turners(px, xs, GAP) - 1;
-    const s = k > 0 ? Math.min(GAP, Math.max(3, (top0 - 12 - c0 - R0) / k)) : GAP;
-    const slots = bundle(px, c0, xs, s);
-    const turns = gutterTurns(at, gutters);
-    legs.forEach((l, i) => {
-      const { x: sx, y: ry, r } = slots[i];
-      const n = l.n, cx = n.x + T / 2;
-      const start = Number.isNaN(ry) ? [{ x: sx, y: pb }] : [{ x: sx, y: pb }, { x: sx, y: ry }];
-      const sr = Number.isNaN(ry) ? [] : [r];
-      if (l.via === 'down') {
-        out.push(mkPipe(p, n.id, [...start, { x: cx, y: start[start.length - 1].y }, { x: cx, y: n.y }], [...sr, R0]));
-      } else if (l.via === 'gutter') {
-        const t = turns.get(l);
-        out.push(mkPipe(p, n.id, [...start, { x: l.x, y: start[start.length - 1].y }, { x: l.x, y: t.y }, { x: cx, y: t.y }, { x: cx, y: n.y }], [...sr, R0, t.r, R0]));
-      } else {
-        const my = n.y + T / 2, edge = cx > px ? n.x : n.x + T;
-        out.push(mkPipe(p, n.id, [...start, { x: l.x, y: start[start.length - 1].y }, { x: l.x, y: my }, { x: edge, y: my }], [...sr, R0, R0]));
+      const li = layerOf(c);
+      if (c.y - TAG_H > pb + 8 && lp >= 0 && li >= lp) {
+        /** @type {Leg} */
+        const leg = { p, n: c, via: li === lp ? 'down' : 'lanes', x: c.x + T / 2, passes: [], li };
+        if (leg.via === 'lanes') routeLeg(leg, layers, lp, px);
+        legs.push(leg);
+        continue;
       }
+      const right = c.x + T / 2 > px; // the report is to the right: in at its left side
+      legs.push({ p, n: c, via: 'side', x: freeX(at, pb + 8, c.y + T / 2, right ? c.x - 15 : c.x + T + 15, 15), passes: [], li });
+    }
+  }
+  shareLanes(legs);
+  // The runs across between rows: in the channel above the layer each one goes down into.
+  /** @type {Map<number, Jog[]>} */
+  const chans = new Map();
+  /** @type {Map<Leg, Jog[]>} */
+  const jogsOf = new Map();
+  for (const leg of legs) {
+    if (leg.via !== 'lanes') continue;
+    leg.x = leg.passes[0].x;
+    const js = [];
+    const add = (li, from, to) => {
+      if (Math.abs(from - to) < 0.5) return;
+      const j = { leg, from, to };
+      chans.set(li, [...(chans.get(li) || []), j]);
+      js.push([li, j]);
+    };
+    leg.passes.forEach((ps, s) => { if (s > 0) add(ps.i, leg.passes[s - 1].x, ps.x); });
+    add(leg.li, leg.passes[leg.passes.length - 1].x, leg.n.x + T / 2);
+    jogsOf.set(leg, js);
+  }
+  for (const [li, js] of chans) shareChannel(js, layers[li - 1].bottom + DROP + R0, layers[li].top + TAG_H - 12);
+  const out = [];
+  for (const [p, cs] of kids) {
+    const pn = at.get(p), mine = legs.filter((l) => l.p === p);
+    const px = pn.x + T / 2, pb = pn.y + T;
+    // The fan: its runs fit between the lead and the tops of the row under it.
+    const xs = mine.map((l) => l.x);
+    const lo = Math.min(px, ...xs) - R0, hi = Math.max(px, ...xs) + R0;
+    const under = [...at.values()].filter((o) => o.y - TAG_H > pb + 8 && o.x < hi && o.x + T > lo).map((o) => o.y);
+    const top0 = under.length ? Math.min(...under) : pb + ROW_GAP;
+    const slots = fan(pn, xs, at, top0, led.has(p) ? DROP : DROP_TOP);
+    mine.forEach((l, i) => {
+      const { at: s0, y: ry } = slots[i];
+      const n = l.n, cx = n.x + T / 2;
+      const pts = Number.isNaN(ry) || s0.y === ry ? [s0] : [s0, { x: s0.x, y: ry }];
+      let x = l.x;
+      pts.push({ x, y: pts[pts.length - 1].y });
+      if (l.via === 'side') {
+        const my = n.y + T / 2;
+        pts.push({ x, y: my }, { x: cx > px ? n.x : n.x + T, y: my });
+      } else {
+        for (const [, j] of jogsOf.get(l) || []) { pts.push({ x, y: j.y }, { x: j.to, y: j.y }); x = j.to; }
+        pts.push({ x: cx, y: pts[pts.length - 1].y }, { x: cx, y: n.y });
+      }
+      out.push(mkPipe(p, n.id, pts));
     });
   }
-  return out;
-}
-
-/** gutterTurns: where each leg leaves its gutter: the second bundle, over its report's row.
- * Legs leaving one side for one row turn along one centre, as the lead's do.
- * @param {Map<string, MapNode>} at @param {Map<number, Leg[]>} gutters @returns {Map<Leg, BundleSlot>} */
-function gutterTurns(at, gutters) {
-  const out = new Map();
-  for (const [gx, gl] of gutters) {
-    for (const row of rowsOf(gl.map((l) => l.n))) {
-      const top = Math.min(...row.map((n) => n.y));
-      const ls = gl.filter((l) => row.includes(l.n));
-      const xs = [...ls.map((l) => l.x), ...ls.map((l) => l.n.x + T / 2)];
-      const lo = Math.min(...xs), hi = Math.max(...xs);
-      // The row above: the lowest tile bottom over this row's span, clear of this row's tags.
-      const above = [...at.values()].filter((o) => o.y + T <= top - TAG_H + 0.5 && o.y + T > top - 2 * T && o.x < hi && o.x + T > lo);
-      const c = (above.length ? Math.max(...above.map((o) => o.y + T)) : top - ROW_GAP) + DROP;
-      const left = ls.filter((l) => l.n.x + T / 2 < l.x).sort((p, q) => p.x - q.x);
-      const right = ls.filter((l) => l.n.x + T / 2 >= l.x).sort((p, q) => q.x - p.x);
-      const sg = gl.length > 1 ? gl[1].x - gl[0].x : GAP; // the lanes' spacing, for one centre
-      for (const side of [left, right]) side.forEach((l, j) => out.set(l, { x: l.x, y: c + R0 + j * sg, r: R0 + j * sg }));
-    }
-  }
+  hierMemo.key = key;
+  hierMemo.pipes = out;
   return out;
 }
 
