@@ -1897,8 +1897,17 @@ function pipeDist(p, q) {
   return best;
 }
 
-/** onGrid: the nearest point of the map's grid on one axis. @param {number} v @returns {number} */
-const onGrid = (v) => Math.round(v / GRID) * GRID;
+// SNAP_ANCHOR: the point of a tile that lands on the grid when it is dragged: 'centre' puts tile
+// centres on grid points, so ports and pipes run on grid lines; 'corner' puts top-left corners there
+// (a tile is 5 grid steps wide, so its centre then sits half a step off). One line to switch; the
+// server's arranged positions must follow the same anchor.
+/** @type {'centre' | 'corner'} */
+const SNAP_ANCHOR = 'centre';
+const ANCHOR = SNAP_ANCHOR === 'centre' ? T / 2 : 0; // from a tile's top-left to its anchor, both axes
+
+/** onGrid: where a tile's top-left goes so its anchor sits on the nearest grid point, on one axis.
+ * @param {number} v a top-left coordinate @returns {number} */
+const onGrid = (v) => Math.round((v + ANCHOR) / GRID) * GRID - ANCHOR;
 
 /** freeRoute: a line being drawn, from its dot to the pointer: out of the dot, then square
  * corners, as a pipe turns. @param {MapPoint} from @param {string} side @param {MapPoint} to @returns {MapPipe} */
@@ -2127,7 +2136,7 @@ export class AgentMap {
     this.world.style.setProperty('--lk-inv', String(1 / this.s)); // dots and badges keep their screen size
     const grid = (this.s >= 0.5 ? GRID : T) * this.s; // a dot every GRID, or every tile below half size, in map space
     this.cv.style.backgroundSize = `${grid}px ${grid}px`;
-    // A dot is drawn in the middle of its cell: half a cell back puts it on the grid's points, where tiles' corners land.
+    // A dot is drawn in the middle of its cell: half a cell back puts it on the grid's points, where tiles' anchors land (SNAP_ANCHOR).
     this.cv.style.backgroundPosition = `${this.tx - grid / 2}px ${this.ty - grid / 2}px`;
     if (this.moving) { this.follow(); return; }
     this.world.classList.toggle('lod1', this.s < CHIP_ZOOM && this.s >= 0.25); // chips below 40%: full tiles at a wide fleet's fit
@@ -2566,7 +2575,7 @@ export class AgentMap {
         else if (!this.sel.has(id)) this.select([id], e.shiftKey);
         // Shift on a selected agent takes it out on a click, but a drag moves it with the rest.
         const lifted = this.data.nodes.filter((n) => this.sel.has(n.id));
-        // d is the move, snapped so the tiles' top-left corner lands on the grid; raw is the pointer's own.
+        // d is the move, snapped so the tiles' anchor (SNAP_ANCHOR) lands on the grid; raw is the pointer's own.
         this.drag = { kind: 'move', from: toMap(p), d: { x: 0, y: 0 }, raw: { x: 0, y: 0 }, corner: { x: Math.min(...lifted.map((n) => n.x)), y: Math.min(...lifted.map((n) => n.y)) },
           moving: new Set(this.sel), id, toggle: !tag && e.shiftKey && was && this.sel.size > 1, open: !tag && !e.shiftKey };
         for (const m of this.drag.moving) this.nodes.get(m)?.classList.add('lift');
