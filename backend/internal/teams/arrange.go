@@ -138,8 +138,11 @@ func (l *Layout) dropAuto() {
 	}
 }
 
-// tile is a node's size on the map.
-const tile = 120.0
+// tile is a node's size on the map, and tagRoom the project tag's above it.
+const (
+	tile    = 120.0
+	tagRoom = 26.0
+)
 
 // Spacing, in map units.
 const (
@@ -619,23 +622,7 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 	for _, c := range best.cells {
 		l.spot(c.id, Point{c.x, y0 + c.y}, now)
 	}
-	// Each project's frame: around its agents, unless moved by hand.
-	for _, g := range m.Groups {
-		k := strings.ToLower(g.Project)
-		if f, ok := l.Groups[k]; ok && f.Hand {
-			continue
-		}
-		x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
-		for id, p := range project {
-			if s, ok := l.Nodes[id]; ok && strings.ToLower(p) == k {
-				x0, y0, x1, y1 = math.Min(x0, s.X), math.Min(y0, s.Y), math.Max(x1, s.X+tile), math.Max(y1, s.Y+tile)
-			}
-		}
-		if math.IsInf(x0, 1) {
-			continue
-		}
-		l.Groups[k] = Frame{Project: g.Project, X: x0 - groupPad, Y: y0 - groupHead, W: x1 - x0 + 2*groupPad, H: y1 - y0 + groupHead + groupPad, At: now}
-	}
+	frames(l, m, project, nil, now)
 }
 
 // spot places id at p, unless it was moved by hand.
@@ -865,4 +852,25 @@ func brick(es []end, n2 int, mirror bool) block {
 		b.add(p.e.b, x, p.y)
 	}
 	return b
+}
+
+// frames sets each project's frame around its agents, unless it was moved
+// by hand: only the projects in only (lower case), or all with only nil.
+func frames(l *Layout, m *Map, project map[string]string, only map[string]bool, now time.Time) {
+	for _, g := range m.Groups {
+		k := strings.ToLower(g.Project)
+		if f, ok := l.Groups[k]; ok && f.Hand || only != nil && !only[k] {
+			continue
+		}
+		x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+		for id, p := range project {
+			if s, ok := l.Nodes[id]; ok && strings.ToLower(p) == k {
+				x0, y0, x1, y1 = math.Min(x0, s.X), math.Min(y0, s.Y), math.Max(x1, s.X+tile), math.Max(y1, s.Y+tile)
+			}
+		}
+		if math.IsInf(x0, 1) {
+			continue
+		}
+		l.Groups[k] = Frame{Project: g.Project, X: x0 - groupPad, Y: y0 - groupHead, W: x1 - x0 + 2*groupPad, H: y1 - y0 + groupHead + groupPad, At: now}
+	}
 }

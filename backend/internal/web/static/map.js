@@ -1913,6 +1913,10 @@ export class AgentMap {
     this.filters = new Set();
     /** @type {Map<string, string>} id -> how it is drawn now (lookOf, or half outside a filter) */
     this.looks = new Map();
+    /** @type {Map<string, MapPoint>} each tile's spot in the last data, to see which ones the server moved */
+    this.placed = new Map();
+    /** @type {Map<HTMLElement, number>} the timer that ends each gliding tile's transition */
+    this.glides = new Map();
     const filt = (key, label, icon) => {
       const b = btn(label, icon, () => {
         if (this.filters.has(key)) this.filters.delete(key); else this.filters.add(key);
@@ -1928,7 +1932,7 @@ export class AgentMap {
       el('span', { class: 'mapsep' }),
       filt('stuck', 'Show stuck agents', ICON.stuck), filt('error', 'Show agents in error', ICON.error), filt('orphan', 'Show orphans', ICON.orphan),
       el('span', { class: 'mapsep' }),
-      this.arrangeBtn = btn('Re-arrange: every tile you haven\'t moved goes back in order', ICON.arrange, () => this.arrange()),
+      this.arrangeBtn = btn('Tidy up: every tile you haven\'t moved goes back in order', ICON.arrange, () => this.arrange()),
       this.arrangeAllBtn = btn('Re-arrange all: every tile, including ones you placed', ICON.arrangeAll, () => this.askArrangeAll()),
       this.wallBtn = btn('Wall: full screen, for a screen on the wall (Esc leaves)', ICON.wall, () => this.setWall(!this.wall)));
     this.wallBtn.setAttribute('aria-pressed', 'false');
@@ -2023,10 +2027,14 @@ export class AgentMap {
       }
       this.fill(box, n, agents.get(n.id));
       const q = at.get(n.id);
+      // A tile the server moved (a new lead, Tidy up) glides to its new spot; nothing else does.
+      const was = this.placed.get(n.id);
+      if (was && (was.x !== n.x || was.y !== n.y) && !this.drag) this.glide(box);
+      this.placed.set(n.id, { x: n.x, y: n.y });
       box.style.transform = `translate(${q.x}px, ${q.y}px)`;
     }
     for (const [id, box] of this.nodes) {
-      if (!seen.has(id)) { box.remove(); this.nodes.delete(id); this.sel.delete(id); this.looks.delete(id); }
+      if (!seen.has(id)) { box.remove(); this.nodes.delete(id); this.sel.delete(id); this.looks.delete(id); this.placed.delete(id); }
     }
     this.markWire();
     this.hint.hidden = this.deps.hasProjects() || !this.data.nodes.length;
@@ -2034,6 +2042,13 @@ export class AgentMap {
     if ([...agents.keys()].some((id) => !known.has(id))) this.deps.reload();
     this.tip?.refresh();
     this.schedule();
+  }
+
+  /** glide lets one tile move to its next spot in a short transition. @param {HTMLElement} box */
+  glide(box) {
+    box.classList.add('glide');
+    clearTimeout(this.glides.get(box));
+    this.glides.set(box, setTimeout(() => { box.classList.remove('glide'); this.glides.delete(box); }, 300));
   }
 
   /** fill draws one node: its tile in its look, its project tag and its marks. @param {HTMLElement} box @param {MapNode} n @param {DeckAgent} [a] */

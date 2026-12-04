@@ -4354,13 +4354,15 @@ function mapTile(a, look) {
   return el;
 }
 
-// loadMap asks for the map: positions for agents that are new to it come with it.
+// loadMap asks for the map: positions for agents that are new to it come with it. open says the
+// page is opening the map, the one time it may be arranged again; every other read keeps every
+// tile where it is but the ones that must move (a new agent, or one given a new lead).
 let mapLoading = false;
-async function loadMap() {
+async function loadMap(open = false) {
   if (mapLoading) return;
   mapLoading = true;
   try {
-    const m = await api('GET', '/v1/map');
+    const m = await api('GET', open ? '/v1/map?open=1' : '/v1/map');
     if (S.page === 'map') mapView?.setData(m);
   } catch (e) {
     if (e.status !== 401) toast(`The map didn't load: ${e.message}`, true);
@@ -4384,7 +4386,7 @@ function drawMap() {
     });
   }
   if (S.arg && !mapView.sel.has(S.arg)) mapView.select([S.arg], false); // #map/<id>: its tile selected, its sidebar open
-  loadMap();
+  loadMap(true);
   mapView.render();
   return mapRoot;
 }

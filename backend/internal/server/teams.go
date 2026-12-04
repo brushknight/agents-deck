@@ -47,7 +47,8 @@ func (s *Server) putTeams(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// getMap: GET /v1/map?view=<name>, the agent map of one view.
+// getMap: GET /v1/map?view=<name>&open=1, the agent map of one view (open:
+// the page is opening it, so it may be arranged).
 func (s *Server) getMap(w http.ResponseWriter, r *http.Request) {
 	view, ok := viewOf(r)
 	if !ok {
@@ -68,7 +69,14 @@ func (s *Server) agentMap(r *http.Request, view string) teams.Map {
 				project[a.ID] = a.Project.Name
 			}
 		}
-		s.Views.Place(view, &m, project, time.Now())
+		// Only the read that opens the map (?open=1) may arrange it; every
+		// other read and event: map places live, moving nothing but the
+		// agents that have to (a new one, or one linked to a new lead).
+		if r.URL.Query().Get("open") == "1" {
+			s.Views.Place(view, &m, project, time.Now())
+		} else {
+			s.Views.PlaceLive(view, &m, project, time.Now())
+		}
 	}
 	if s.Traffic != nil {
 		m.Traffic = s.Traffic.Pairs()

@@ -3,6 +3,7 @@ package teams
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,13 +48,26 @@ func org(sizes []int, singles, loose int) fleet {
 }
 
 func (f fleet) place(v *Views, at time.Time) (map[string]Node, Map) {
+	return f.placeAs(v, at, false)
+}
+
+// placeLive places f as a read while the map is open (PlaceLive).
+func (f fleet) placeLive(v *Views, at time.Time) (map[string]Node, Map) {
+	return f.placeAs(v, at, true)
+}
+
+func (f fleet) placeAs(v *Views, at time.Time, live bool) (map[string]Node, Map) {
 	m := BuildMap(Empty(), f.agents, "Desk")
 	for i := range m.Nodes {
 		if f.named[m.Nodes[i].ID] || m.Nodes[i].Role == RoleLead || f.project[m.Nodes[i].Parent] != "" {
 			m.Nodes[i].DefaultParent = false
 		}
 	}
-	v.Place("Desk", &m, f.project, at)
+	if live {
+		v.PlaceLive("Desk", &m, f.project, at)
+	} else {
+		v.Place("Desk", &m, f.project, at)
+	}
 	out := map[string]Node{}
 	for _, n := range m.Nodes {
 		out[n.ID] = n
@@ -591,4 +605,100 @@ func TestArrangeSevenTeams(t *testing.T) {
 		t.Errorf("fitted on a desk screen: %.3f", s)
 	}
 	t.Logf("fit %.3f at 1920x1080, %.3f on a desk", fitScale(at, 1920, 1080), fitScale(at, 1712, 1036))
+}
+
+// relink gives id a new parent, and the parent a lead's role (as Place would).
+func (f *fleet) relink(id, parent string) {
+	for i := range f.agents {
+		switch f.agents[i].ID {
+		case id:
+			f.agents[i].Parent = parent
+		case parent:
+			f.agents[i].Role = RoleLead
+		}
+	}
+}
+
+// checkCalm fails t when a node of before other than those in moved has a
+// different spot in after, or when a moved node isn't below its parent or
+// overlaps another tile.
+func checkCalm(t *testing.T, before, after map[string]Node, moved ...string) {
+	t.Helper()
+	for id, b := range before {
+		if a := after[id]; !slices.Contains(moved, id) && (a.X != b.X || a.Y != b.Y) {
+			t.Errorf("%s moved from (%g, %g) to (%g, %g)", id, b.X, b.Y, a.X, a.Y)
+		}
+	}
+	for _, id := range moved {
+		n := after[id]
+		if p, ok := after[n.Parent]; !ok || n.Y <= p.Y {
+			t.Errorf("%s at %g isn't below its lead %s", id, n.Y, n.Parent)
+		}
+		for other, o := range after {
+			if other != id && math.Abs(o.X-n.X) < tile && math.Abs(o.Y-n.Y) < tile {
+				t.Errorf("%s at (%g, %g) covers %s", id, n.X, n.Y, other)
+			}
+		}
+	}
+}
+
+func TestPlaceLiveLinkMovesOnlyThatAgent(t *testing.T) {
+	f := org([]int{6, 5, 5}, 3, 40)
+	v, _ := OpenViews("")
+	before, _ := f.place(v, t0)
+	// The deepest report of the teams becomes the lead of an agent above it:
+	// that agent has to move, and nothing else does.
+	lead, mover := "", ""
+	for id, n := range before {
+		if n.Role == RoleMember && strings.HasPrefix(id, "m") && (lead == "" || n.Y > before[lead].Y) {
+			lead = id
+		}
+	}
+	for id, n := range before {
+		if strings.HasPrefix(id, "one") && n.Y <= before[lead].Y && (mover == "" || id < mover) {
+			mover = id
+		}
+	}
+	f.relink(mover, lead)
+	after, _ := f.placeLive(v, t0.Add(time.Minute))
+	checkCalm(t, before, after, mover)
+	if after[mover] == before[mover] {
+		t.Errorf("%s stayed above its new lead", mover)
+	}
+	// An agent already below its new lead stays put.
+	f.relink("m0003", "lead01")
+	again, _ := f.placeLive(v, t0.Add(2*time.Minute))
+	checkCalm(t, after, again)
+	// The next open arranges the map again, so every lead is above its reports.
+	opened, _ := f.place(v, t0.Add(3*time.Minute))
+	for id, n := range opened {
+		if p, ok := opened[n.Parent]; ok && n.Y <= p.Y {
+			t.Errorf("after opening, %s isn't below its lead %s", id, n.Parent)
+		}
+	}
+	if l := v.Get("Desk"); l.Nodes[mover].Live || l.Nodes[mover].Parent != lead {
+		t.Errorf("after opening, %s is %+v", mover, l.Nodes[mover])
+	}
+	if opened[mover] == after[mover] && opened["m0003"] == again["m0003"] {
+		t.Error("opening the map didn't arrange it again")
+	}
+	checkBunches(t, f, opened)
+}
+
+func TestPlaceLiveNewAgentMovesNothing(t *testing.T) {
+	f := org([]int{6, 5, 5}, 3, 40)
+	v, _ := OpenViews("")
+	before, _ := f.place(v, t0)
+	f.agents = append(f.agents, model.Agent{ID: "new001", Parent: "lead01", Role: RoleMember}, model.Agent{ID: "new002", Parent: "top001", Role: RoleMember})
+	f.project["new001"] = "Team B"
+	after, _ := f.placeLive(v, t0.Add(time.Minute))
+	checkCalm(t, before, after, "new001", "new002")
+	// A re-arrange button arranges in full, even on a live read.
+	if err := v.Apply("Desk", Move{Arrange: true}, t0.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	f.placeLive(v, t0.Add(3*time.Minute))
+	if l := v.Get("Desk"); l.Nodes["new001"].Live || l.Rearrange {
+		t.Errorf("after Tidy up: new001 %+v, rearrange %v", l.Nodes["new001"], l.Rearrange)
+	}
 }

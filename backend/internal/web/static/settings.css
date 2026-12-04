@@ -1341,6 +1341,9 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .mnode { position: absolute; left: 0; top: 0; width: 120px; height: 120px; }
 .mnode > .tile { width: 120px; height: 120px; cursor: default; }
 .mnode.lift { z-index: 4; }
+/* A tile the server moved glides there (a new lead, Tidy up); a dragged one follows the pointer. */
+.mnode.glide:not(.lift) { transition: transform 250ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .mnode.glide { transition: none; } }
 /* Selected and hovered: the tile's own edge, where the context ring sits, turns one solid colour,
    3 px (agent map board MAP-11, build10.py CSS10). The 1 px border is the outer pixel, the
    inset shadow the inner two, and on a working tile its ring is painted over in the same colour.
