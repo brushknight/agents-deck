@@ -4388,8 +4388,10 @@ const machineReachable = (n) => n === S.machines?.name || ((S.machines?.machines
 const machineLetter = (n, size) => Object.assign(mnLetter(n, size, !machineReachable(n)), { title: machineReachable(n) ? n : `${n}, ${awayWord()}` });
 const agentLetter = (a, size = '') => Object.assign(mnLetter(machineOf(a), size, gone(a)), { title: `runs on ${machineOf(a)}` });
 
-// The machine's status: Online, or the away word with since when.
+// The machine's status: Connecting until its first heartbeat finishes, then
+// Online, or the away word with since when.
 function mnStatus(m) {
+  if (m.connecting) return h('span', { class: 'chip mnst' }, 'Connecting');
   if (m.reachable) return h('span', { class: 'chip mnst ok' }, 'Online');
   const w = mnWords().away || '';
   return h('span', { class: 'chip mnst' }, m.awaySince ? `${w} since ${whenAt(m.awaySince)}` : w);
@@ -4398,7 +4400,7 @@ function mnStatus(m) {
 function mnMeta(m, self) {
   const bits = [m.platform, m.version, plural(m.agents || 0, 'agent')];
   if (!self && m.reachable && m.rttMs) bits.push(`${m.rttMs} ms`);
-  if (!self && m.reachable && !m.rttMs) bits.push('< 1 ms');
+  if (!self && m.reachable && !m.rttMs && !m.connecting) bits.push('< 1 ms');
   let s = bits.filter(Boolean).join(' · ');
   if (!self && !m.reachable && m.oneWay) s += ' · it reaches this machine; this one can\'t reach it (its port 7341?)';
   return s;
