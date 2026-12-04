@@ -229,7 +229,7 @@ func (v *Views) Apply(name string, m Move, at time.Time) error {
 	l = l.normal().clone()
 	if m.Arrange {
 		// No migrate here: the next placing upgrades the view, with the
-		// team file known (Book.Known), and checks its drags then.
+		// team file known (Book.Known).
 		l.dropAuto()
 		l.Rearrange = true
 		if m.All {
@@ -347,8 +347,8 @@ func (v *Views) PlaceLive(name string, m *Map, project map[string]string, now ti
 
 // Show places m as Place (open) or PlaceLive would, but saves nothing: the
 // map while the team file isn't known yet (Book.Known). A view isn't
-// upgraded to a new arrangement, nor its drags checked, on a tree that is
-// flat only because the team file wasn't read.
+// upgraded to a new arrangement on a tree that is flat only because the
+// team file wasn't read.
 func (v *Views) Show(name string, m *Map, project map[string]string, now time.Time, open bool) {
 	v.place(name, m, project, now, !open, false)
 }
@@ -399,19 +399,17 @@ func (v *Views) place(name string, m *Map, project map[string]string, now time.T
 // node's parent changed or it became a lead since it was placed, everything
 // nobody moved by hand is arranged again, so the tree stays a tree. A tile
 // moved by hand stays where it was dropped, relinked or not: only Tidy up
-// and Re-arrange all (Layout.Rearrange) drop such spots, and the upgrade to
-// the grid checks them once (dropBadHand). It reports whether it changed l.
+// and Re-arrange all (Layout.Rearrange) drop such spots. It reports whether
+// it changed l.
 func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool {
 	before := l.clone()
 	clearHandLive(l)
 	old := l.Arranged
 	migrated := l.migrate() // a view from an older arrangement: arrange it once
 	missing := migrated || l.Rearrange
-	// Upgrading to the grid: the drags made before go on it, and each is
-	// checked once against the new layout (see dropBadHand).
-	check := migrated && old >= 3 && old < gridVersion
-	if check {
-		dropTeamHand(l, m) // the team blocks change shape: they come back whole
+	// Upgrading to the grid: the drags made before go on it (Tidy up lays
+	// the rest out again).
+	if migrated && old >= 3 && old < gridVersion {
 		for id, s := range l.Nodes {
 			if s.Hand {
 				p := snapPoint(Point{s.X, s.Y})
@@ -454,17 +452,8 @@ func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool 
 		}
 	}
 	if missing {
-		// On the upgrade, a hand spot that lands on the new layout, or breaks
-		// lead above report in it, goes too, and the rest is arranged again
-		// without it. After that a drop holds wherever it is (only unstack
-		// moves it).
-		for range len(l.Nodes) + 1 {
-			l.dropAuto()
-			arrange(l, m, project, now)
-			if !check || !dropBadHand(l, m) {
-				break
-			}
-		}
+		l.dropAuto()
+		arrange(l, m, project, now)
 		l.Rearrange = false
 	}
 	moved := unstack(l, m, now, false)
@@ -502,7 +491,7 @@ func keepStamps(l, before *Layout) {
 }
 
 // gridVersion is the arrangement that put the map on the grid, as the design.
-// The drags made before it are checked once on the upgrade (dropBadHand).
+// The drags made before it go onto the grid on the upgrade.
 const gridVersion = 10
 
 // dropTeamHand forgets the hand spots of team blocks (Tidy up): each lead
@@ -519,64 +508,6 @@ func dropTeamHand(l *Layout, m *Map) {
 			delete(l.Nodes, k)
 		}
 	}
-}
-
-// dropBadHand forgets the hand spots of m's nodes that don't fit the new
-// layout after an upgrade: one
-// not below its parent or not above each of its reports, one on another
-// tile (of two hand spots on each other, the older goes), one inside the
-// box of a team block it isn't part of (from under the lead to its last
-// row: the map routes a block's lines only when nothing else is in it). It
-// reports whether it dropped any.
-func dropBadHand(l *Layout, m *Map) bool {
-	bad := map[string]bool{}
-	kids, _ := treeOf(m)
-	for lead, ks := range kids {
-		ls, ok := l.Nodes[lead]
-		if !ok || len(ks) < 2 {
-			continue
-		}
-		x0, x1, y1 := math.Inf(1), math.Inf(-1), math.Inf(-1)
-		for _, k := range ks {
-			if s, ok := l.Nodes[k]; ok {
-				x0, x1, y1 = math.Min(x0, s.X), math.Max(x1, s.X+tile), math.Max(y1, s.Y+tile)
-			}
-		}
-		in := map[string]bool{lead: true}
-		for _, k := range ks {
-			in[k] = true
-		}
-		for _, n := range m.Nodes {
-			if s, ok := l.Nodes[n.ID]; ok && s.Hand && !in[n.ID] && s.X < x1 && s.X+tile > x0 && s.Y < y1 && s.Y+tile > ls.Y+tile {
-				bad[n.ID] = true
-			}
-		}
-	}
-	for _, n := range m.Nodes {
-		s, ok := l.Nodes[n.ID]
-		if !ok || !s.Hand {
-			continue
-		}
-		if p, ok := l.Nodes[n.Parent]; ok && n.Parent != n.ID && s.Y <= p.Y {
-			bad[n.ID] = true
-		}
-		for _, o := range m.Nodes {
-			c, ok := l.Nodes[o.ID]
-			if !ok || o.ID == n.ID {
-				continue
-			}
-			if o.Parent == n.ID && c.Y <= s.Y {
-				bad[n.ID] = true
-			}
-			if boxesMeet(Point{s.X, s.Y}, Point{c.X, c.Y}) && (!c.Hand || s.At.Before(c.At) || s.At.Equal(c.At) && n.ID > o.ID) {
-				bad[n.ID] = true
-			}
-		}
-	}
-	for id := range bad {
-		delete(l.Nodes, id)
-	}
-	return len(bad) > 0
 }
 
 // boxesMeet says whether tiles at a and b, each with its tag above, overlap.

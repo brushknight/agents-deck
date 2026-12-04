@@ -213,14 +213,14 @@ func TestArrangeMigrates(t *testing.T) {
 			t.Errorf("from arrangement %d: one000 %+v, view %g at %v", from, at["one000"], m.View.Zoom, m.View.Center)
 		}
 	}
-	// Arrangement 9: a drag inside a team block was made against the old
-	// block and goes; one outside the teams stays.
+	// Arrangement 9: every drag stays, onto the grid, a team report's too
+	// (Tidy up brings its block back whole).
 	l9 := v.Get("Desk")
 	l9.Arranged = 9
 	l9.Nodes["m0202"] = Spot{X: 8000, Y: 8000, At: t0.Add(20 * time.Hour), Hand: true}
 	v.doc.Views["Desk"] = l9
 	at, _ = f.place(v, t0.Add(21*time.Hour))
-	if s := v.Get("Desk").Nodes["m0202"]; s.Hand || at["one000"].X != 9012 {
+	if s := v.Get("Desk").Nodes["m0202"]; !s.Hand || s.X != snap(8000) || s.Y != snap(8000) || at["one000"].X != 9012 {
 		t.Errorf("from arrangement 9: m0202 %+v, one000 %+v", s, at["one000"])
 	}
 }
@@ -913,9 +913,9 @@ func TestApplyFreeCell(t *testing.T) {
 	}
 }
 
-// TestPlaceKeepsDrops: after the upgrade, a tile dropped above its lead (or
-// anywhere free) holds when the map opens; the same spot saved before the
-// upgrade to the grid is checked once, and goes.
+// TestPlaceKeepsDrops: a tile dropped above its lead (or anywhere free)
+// holds when the map opens, and so do drops saved before the upgrade to the
+// grid, wherever they are: they only go onto the grid.
 func TestPlaceKeepsDrops(t *testing.T) {
 	f := org([]int{4, 3}, 2, 2)
 	v, _ := OpenViews("")
@@ -933,11 +933,11 @@ func TestPlaceKeepsDrops(t *testing.T) {
 	l.Arranged = 9
 	v.doc.Views["Desk"] = l
 	at, _ = f.place(v, t0.Add(3*time.Minute))
-	if s := v.Get("Desk").Nodes["one000"]; s.Hand || at["one000"].Y <= at["top001"].Y {
-		t.Errorf("after the upgrade: one000 %+v at %+v", s, at["one000"])
+	if s, p := v.Get("Desk").Nodes["one000"], snapPoint(above); !s.Hand || s.X != p.X || s.Y != p.Y {
+		t.Errorf("after the upgrade: one000 %+v, dropped at %v", s, p)
 	}
-	// A drop from before inside another team's block goes too; one below its
-	// lead on free ground stays.
+	// Drops from before inside another team's block, of a team report, and
+	// on free ground all stay, on the grid.
 	lead = at["lead00"]
 	l = v.Get("Desk")
 	l.Arranged = 9
@@ -947,14 +947,10 @@ func TestPlaceKeepsDrops(t *testing.T) {
 	v.doc.Views["Desk"] = l
 	f.place(v, t0.Add(4*time.Minute))
 	got := v.Get("Desk").Nodes
-	if got["one001"].Hand {
-		t.Error("a drop from before in a team's block held")
-	}
-	if got["m0100"].Hand {
-		t.Error("a team report's drop from before held: its block comes back whole")
-	}
-	if s := got["one000"]; !s.Hand || s.X != snap(lead.X+4800) {
-		t.Errorf("a free drop from before: %+v", s)
+	for id, x := range map[string]float64{"one001": at["m0000"].X - tile + 12, "m0100": lead.X + 4008, "one000": lead.X + 4800} {
+		if s := got[id]; !s.Hand || s.X != snap(x) {
+			t.Errorf("%s's drop from before: %+v, want kept at x %g", id, s, snap(x))
+		}
 	}
 }
 
@@ -1212,8 +1208,8 @@ func TestDragsInSequence(t *testing.T) {
 }
 
 // TestRepackOnUpgrade: the open that upgrades a view to a new arrangement
-// lays its blocks out again; a block with a report dragged out of it comes
-// back whole (the upgrade to the grid drops a team's hand spots).
+// keeps a report dragged out of its block where it was dropped, on the
+// grid; Tidy up then brings the block back whole.
 func TestRepackOnUpgrade(t *testing.T) {
 	f := org([]int{5, 3}, 2, 4)
 	v, _ := OpenViews("")
@@ -1226,11 +1222,18 @@ func TestRepackOnUpgrade(t *testing.T) {
 	l.Arranged = gridVersion - 1
 	v.doc.Views["Desk"] = l
 	v.mu.Unlock()
-	at, _ := f.place(v, t0.Add(3*time.Minute))
+	f.place(v, t0.Add(3*time.Minute))
+	if s, p := v.Get("Desk").Nodes["m0001"], snapPoint(Point{lead.X + 1500, lead.Y + 700}); !s.Hand || s.X != p.X || s.Y != p.Y {
+		t.Errorf("after the upgrade m0001 %+v, dropped at %v", s, p)
+	}
+	if err := v.Apply("Desk", Move{Arrange: true}, t0.Add(4*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	at, _ := f.place(v, t0.Add(5*time.Minute))
 	for i := range 5 {
 		id := fmt.Sprintf("m00%02d", i)
 		if n, b := at[id], before[id]; n.X != b.X || n.Y != b.Y {
-			t.Errorf("after the upgrade %s at (%g, %g), its block's spot is (%g, %g)", id, n.X, n.Y, b.X, b.Y)
+			t.Errorf("after Tidy up %s at (%g, %g), its block's spot is (%g, %g)", id, n.X, n.Y, b.X, b.Y)
 		}
 	}
 }
