@@ -213,7 +213,11 @@ func (m *Manager) put(x Machine) error {
 	defer m.mu.Unlock()
 	ms := m.load()
 	ms[x.Name] = x
-	return m.save(ms)
+	if err := m.save(ms); err != nil {
+		return err
+	}
+	m.kickRun()
+	return nil
 }
 
 func (m *Manager) drop(name string) error {

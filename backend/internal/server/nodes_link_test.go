@@ -155,10 +155,12 @@ func waitFor(t *testing.T, what string, within time.Duration, ok func() bool) {
 	t.Fatalf("not within %s: %s", within, what)
 }
 
+// reachable is whether d's heartbeats to name answer: online, not just
+// connecting (shown as reachable before the first heartbeat finishes).
 func reachable(d *deck, name string) bool {
 	for _, s := range d.s.Node.States() {
 		if s.Name == name {
-			return s.Reachable
+			return s.Reachable && !s.Connecting
 		}
 	}
 	return false

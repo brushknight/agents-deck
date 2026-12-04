@@ -146,7 +146,7 @@ func TestMachineBack(t *testing.T) {
 	run(t, b)
 	waitFor(t, "online with its agents", 3*time.Second, func() bool {
 		st := a.s.Node.States()
-		return len(st) == 1 && st[0].Reachable && st[0].Agents == 2
+		return len(st) == 1 && st[0].Reachable && !st[0].Connecting && st[0].Agents == 2
 	})
 	if st := a.s.Node.States()[0]; st.Platform != node.Platform() {
 		t.Errorf("platform: %+v", st)
