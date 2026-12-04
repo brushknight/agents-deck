@@ -15,7 +15,7 @@ In **Settings, Agents, MCP**, click **New token**, give it a name and pick what 
 
 | scope | in Settings | may |
 |---|---|---|
-| `view` | look only | `list_agents`, `get_agent`, `list_queue`, `list_projects` |
+| `view` | look only | `list_agents`, `get_agent`, `list_queue`, `list_projects`, `get_hierarchy` |
 | `act` | can answer (the default) | also `send_prompt` (every mode), `cancel_queued`, `answer`, `interrupt` |
 | `admin` | can manage | also `start_agent`, `list_sessions`, `add_session`, `create_project`, `update_project`, `remove_project`, `restart_agent`, `restart_idle_agents` |
 
@@ -77,8 +77,9 @@ interrupt to stop it first".
 
 | tool | scope | arguments | what it does |
 |---|---|---|---|
-| `list_agents` | view | `project` (a project's name, any case, or its id: only its agents) | every agent, compact: `id`, `title`, `folder`, `tool`, `runsIn` (`deck`, `herdr`, `cmux`, `orca`, or read-only elsewhere), `status`, how long in it, what it is doing, its last prompt and last answer, the question it waits on (`promptId`, option keys and labels), `contextPct`, working `subagents`, `queued` (prompts waiting for its turn to end), `acceptsPrompts`, `project` (the name of the project its folder is in; omitted for none) |
+| `list_agents` | view | `project` (a project's name, any case, or its id: only its agents) | every agent, compact: `id`, `title`, `folder`, `tool`, `runsIn` (`deck`, `herdr`, `cmux`, `orca`, or read-only elsewhere), `status`, how long in it, what it is doing, its last prompt and last answer, the question it waits on (`promptId`, option keys and labels), `contextPct`, working `subagents`, `queued` (prompts waiting for its turn to end), `acceptsPrompts`, `project` (the name of the project its folder is in; omitted for none), `parent` (the agent it reports to, from the team file; omitted for none) |
 | `get_agent` | view | `agent_id` | one agent in full: the whole question, subagents, `queued`, model, branch, folder, tokens, cost, turns |
+| `get_hierarchy` | view | `project` (name or id: only its agents), `problems_only` (only stuck, error and orphan agents) | who reports to whom, as a short plain-text tree: one line per agent (`id`, `"title"`, status, how long it has waited, `stuck`), indented under its lead, team names as headings, agents outside the team file marked `solo`, and a last line of orphans with the reason. Filters keep the leads above what they show. About 15 tokens per agent |
 | `send_prompt` | act | `agent_id`, `text`, `mode` (`queue`, `type`, `now` or `interrupt`; default `queue`), `queue_position` (`back` or `front`; default `back`), `interrupt` (the same as `mode: interrupt`, for older clients) | types the text into the agent's session and presses Enter (`POST /v1/agents/{id}/prompt`), now or once its turn ends: see [Queue a prompt](#queue-a-prompt-for-a-busy-agent). While the computer is busy and the CPU guard holds work that can wait, `mode: queue` queues it even for an idle agent. Answers `sent: …`, or, when queued, `{"status": "queued", "queue_id", "position", …}` |
 | `list_queue` | view | `agent_id` | the prompts queued for the agent, next first: `queue_id`, `position`, `text`, `by` (who queued it), `queuedAt` |
 | `cancel_queued` | act | `agent_id`, `queue_id` | takes a queued prompt back before it is typed in |

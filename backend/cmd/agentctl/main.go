@@ -1321,6 +1321,15 @@ func serve(args []string) error {
 		log.Printf("team file: %v (no hierarchy until it is saved again)", err)
 	}
 	srv.Teams = teamBook
+	viewsPath := paths.MapViews()
+	if *demoMode {
+		viewsPath = "" // a demo's map positions live in memory
+	}
+	views, err := teams.OpenViews(viewsPath)
+	if err != nil {
+		log.Printf("map views: %v (positions start again)", err)
+	}
+	srv.Views = views
 	st.Team = func(agents []model.Agent) { teams.Place(teamBook.Get(), agents) }
 	st.StuckAfter = adm.StuckAfter
 	go st.WatchStuck(context.Background())
