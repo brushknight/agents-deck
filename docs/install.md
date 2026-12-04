@@ -241,7 +241,9 @@ machines or boards connect to this one. The service's unit puts NixOS's profiles
 **A second deck on one computer** (a test instance, with `AGENTSTERM_HOME` pointing at its own data
 folder) needs its own tmux server, or it would take over the first deck's agents: set
 `"tmuxSocket": "<a name>"` in its `config.json` (letters, digits, `.`, `_`, `-`). The default is
-`agentsterm`.
+`agentsterm`. A second deck never watches or lists other apps' sessions (Orca, cmux, herdr, Codex,
+Claude sessions started elsewhere), so it can't type into a real one; `agentctl doctor` and its log say
+so.
 
 ## Telegram
 
@@ -275,6 +277,14 @@ doesn't update itself: Settings, Updates says when a new version is out, and you
 
 From a clone, `./install.sh --source` builds the same from the code (Go 1.24+; Flutter 3.44+ for
 `--app`). A build from source never updates itself.
+
+On a Mac that also has the app, the app updates itself and `agentctl` with it, and a separate
+`agentctl` in `~/.local/bin` doesn't: updating it alone would leave the command and the app on
+different versions. `agentctl update` there hands the update to the service, which runs the app's
+copy; Settings, General, **The agentctl command** links `~/.local/bin/agentctl` to the app's, so the
+two stay the same (delete the separate copy first). If macOS asks to allow agents deck to change
+apps, or the update says macOS didn't let it replace the app, turn agents deck on in System Settings,
+Privacy & Security, App Management, and try again; the old version keeps running meanwhile.
 
 To see what's installed and whether it runs:
 

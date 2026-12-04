@@ -177,6 +177,7 @@ func main() {
 		os.Exit(2)
 	}
 	cmd, args := os.Args[1], os.Args[2:]
+	versionQuiet = quietVersion[cmd]
 	if cmd != "hook" && cmd != "statusline" { // they never touch tmux, and run on every Claude event
 		name := loadConfig().TmuxSocket
 		if v := os.Getenv("AGENTSTERM_TMUX_SOCKET"); v != "" {
@@ -352,6 +353,7 @@ func callTimeout(method, path string, in, out any, timeout time.Duration) error 
 		return callErr(err, timeout)
 	}
 	defer resp.Body.Close()
+	noteVersion(resp.Header.Get(server.VersionHeader))
 	if resp.StatusCode >= 300 {
 		var e struct{ Error string }
 		_ = json.NewDecoder(resp.Body).Decode(&e)
@@ -1240,6 +1242,10 @@ func serve(args []string) error {
 		d, err := daemon.New(st, cfg.Config, self)
 		if err != nil {
 			return err
+		}
+		d.Isolated = paths.Separate()
+		if d.Isolated {
+			log.Printf("test deck (%s): not watching other apps (Orca, cmux, herdr, Codex, Claude sessions started elsewhere)", paths.Data())
 		}
 		d.Adopt()
 		go d.Run()

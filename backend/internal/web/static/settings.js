@@ -3,7 +3,7 @@
 // innerHTML: names and messages from the service are always text.
 
 import {
-  setSkew, now, fmtN, fmtCost, rel, ageMin, lastActive, lastShown, tilde, ctxPct, verb, TOOL_POSE, poseOf, codexThread, watched, inApp, hungry,
+  setSkew, now, fmtN, fmtCost, rel, ageMin, lastActive, lastShown, tilde, ctxPct, verb, TOOL_POSE, poseOf, codexThread, watched, inApp, openLabel, hungry,
   subsOnly, tileMeta, pillText, HAT_ART, HAT_COLORS, HAT_SHAPES, HAT_COLOR_NAMES, BOT_BODY, spriteSVG,
 } from './deck-core.js';
 import { petSVG, heartSVG, petKind, levelAt, STAGES, STAGE_NAMES, STAGE_LEVEL, MOOD_NAMES, MAX_HEARTS } from './pets.js';
@@ -589,7 +589,7 @@ function cpuFace(u, a) {
   face.style.setProperty('--body', '#FF4D00');
   face.style.setProperty('--cut', '#141412');
   const spr = h('span', { class: 'spr c' });
-  setSprite(spr, a ? poseOf(a) : 'idle', a?.tool || 'claude', a?.hat || null, { bubble: false });
+  setFace(spr, a, a ? poseOf(a) : 'idle');
   face.append(spr);
   return face;
 }
@@ -942,6 +942,29 @@ function setPet(el, a, more = {}) {
   el.replaceChildren(node);
   watchPet(el);
 }
+// setFace draws an agent where a small face of it goes (the Needs you list,
+// the mini deck, the CPU list): its pet while it has one, else its critter.
+// Pets everywhere: never a critter for an agent with a pet.
+function setFace(el, a, pose) {
+  if (a?.pet) {
+    setPet(el, a, { pose, bubble: false });
+    el.style.setProperty('--pb', petFloor(el));
+  } else setSprite(el, pose, a?.tool || 'claude', a?.hat || null, { bubble: false });
+}
+// petFloor: the lowest row the pet's art reaches, in pet pixels (13 for a
+// grown-up, 14 for a baby, 15 for a cracked egg), so a face can stand every
+// pet on the same floor. Measured once per drawing.
+const petFloors = new Map();
+function petFloor(el) {
+  const k = el.dataset.pose;
+  if (!petFloors.has(k)) {
+    let b = 13;
+    for (const p of el.querySelectorAll('path'))
+      for (const m of (p.getAttribute('d') || '').matchAll(/M(-?[\d.]+) (-?[\d.]+)h(-?[\d.]+)v(-?[\d.]+)/g)) b = Math.max(b, +m[2] + +m[4]);
+    petFloors.set(k, b);
+  }
+  return petFloors.get(k);
+}
 // Pets off screen hold still: their motion pauses until they scroll back.
 const petSeen = typeof IntersectionObserver === 'function'
   ? new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle('off', !e.isIntersecting))) : null;
@@ -1225,7 +1248,7 @@ function qrow(a) {
   face.style.setProperty('--body', '#FF4D00');
   face.style.setProperty('--cut', '#0A0A0A');
   const spr = h('span', { class: 'spr c' });
-  setSprite(spr, 'wait', a.tool, a.hat, { bubble: false });
+  setFace(spr, a, 'wait');
   face.append(spr);
   return h('a', { class: 'qrow', href: `#${S.page === 'home' ? 'home' : 'agent'}/${encodeURIComponent(a.id)}` }, face,
     h('span', { class: 'grow' }, h('span', { class: 'eyebrow', title: agentName(a) }, agentName(a)), h('span', { class: 'mono q' }, askOf(a).q)));
@@ -1631,7 +1654,7 @@ function miniDeck(page, cur, landing) {
       const spr = h('span', { class: 'spr c dk' });
       el.style.setProperty('--body', a.status === 'waiting' ? '#0A0A0A' : ['idle', 'exited', 'starting'].includes(a.status) ? '#7A776F' : '#FF4D00');
       el.style.setProperty('--cut', a.status === 'waiting' ? '#FF4D00' : '#141412');
-      setSprite(spr, a.status === 'waiting' ? 'wait' : 'idle', a.tool, a.hat, { bubble: false });
+      setFace(spr, a, a.status === 'waiting' ? 'wait' : 'idle');
       el.append(spr);
       g.append(el);
     } else g.append(h('a', { href: `#start/${slot}`, class: `f${isCur ? ' cur' : ''}`, 'aria-label': `Free spot ${i + 1}` }));
@@ -1784,7 +1807,7 @@ function buildAgent(a, body, view = agentView) {
   const note = h('p', { class: 'sub', role: 'status', 'aria-live': 'polite' });
   const acts = h('div', { class: 'actions' });
   const external = codexThread(a);
-  if (a.status !== 'exited') acts.append(actButton(a, external ? 'Open in Codex' : inApp(a) ? `Open in ${a.app}` : hungry(a) ? 'Review in terminal' : 'Focus', 'focus', note));
+  if (a.status !== 'exited') acts.append(actButton(a, openLabel(a), 'focus', note));
   else if (a.resumable) acts.append(actButton(a, 'Resume', 'resume', note, 'p'));
   if (a.status === 'running' && (!a.external || inApp(a))) acts.append(actButton(a, 'Interrupt', 'interrupt', note));
   if (a.tool === 'claude' && a.account) {
@@ -2283,7 +2306,7 @@ function buildBar(a, body, view) {
   // Panel view: a square Back first, as on the menu bar app's agent page
   const back = h('button', { type: 'button', class: 'btn sm sq', 'data-k': 'bar-back', 'aria-label': 'Back to the grid', title: 'Back to the grid · Esc', hidden: !S.panel, onclick: closeBar }, icon('back', 14, 2.2));
   acts.append(back);
-  if (a.status !== 'exited') acts.append(actButton(a, external ? 'Open in Codex' : inApp(a) ? `Open in ${a.app}` : hungry(a) ? 'Review in terminal' : 'Focus', 'focus', note));
+  if (a.status !== 'exited') acts.append(actButton(a, openLabel(a), 'focus', note));
   else if (a.resumable) acts.append(actButton(a, 'Resume', 'resume', note));
   if (a.status === 'running' && (!a.external || inApp(a))) acts.append(actButton(a, 'Interrupt', 'interrupt', note));
   acts.append(h('span', { class: 'sp' }), h('a', { class: 'abfull', href: `#agent/${encodeURIComponent(a.id)}`, 'data-k': 'bar-full', title: 'The agent\'s whole page: handoff, Stop and more' }, 'Full page ↗'));
@@ -2540,7 +2563,8 @@ function drawGeneral() {
   face.style.setProperty('--body', '#FF4D00');
   face.style.setProperty('--cut', '#141412');
   const spr = h('span', { class: 'spr c' });
-  setSprite(spr, 'wait', sample?.tool || 'claude', sample?.hat || { shape: 'top hat', color: 'yellow' }, { bubble: false });
+  if (sample) setFace(spr, sample, 'wait');
+  else setSprite(spr, 'wait', 'claude', { shape: 'top hat', color: 'yellow' }, { bubble: false });
   face.append(spr);
   const notify = blk(
     h('div', { class: 'row notif' }, face, h('div', { class: 'grow' }, h('span', { class: 'nm' }, `${sample ? agentName(sample) : 'An agent'} needs you`), h('span', { class: 'sub' }, `${sample ? askOf(sample).q : 'Allow bash?'} · now`))),
@@ -4306,7 +4330,7 @@ function drawAbout() {
     h('div', { class: 'lks' },
       lk('https://github.com/brushknight/agents-deck', 'Source and issues', 'github.com/brushknight/agents-deck · the licence'),
       lk('https://github.com/brushknight/agents-deck/tree/main/docs', 'Documentation', 'How the deck, boards and API work.'),
-      lk('https://brushknight.com/agents-deck', 'The web flasher', 'Firmware on a board from Chrome or Edge.')),
+      lk('https://agents-deck.sh/#boards', 'The web flasher', 'Firmware on a board from Chrome or Edge.')),
     h('div', { class: 'term' }, h('div', { class: 'bar' }, h('i', {}), 'In a terminal'), h('div', { class: 'body' },
       h('div', {}, h('span', { class: 'p' }, '$ '), h('span', { class: 'w' }, 'agentctl version')),
       h('div', { class: 'd' }, `agentctl ${sys.version || ''}`),

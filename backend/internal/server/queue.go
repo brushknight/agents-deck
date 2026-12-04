@@ -20,6 +20,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
+	"github.com/brushknight/agents-deck/backend/internal/redact"
 )
 
 // Timings of delivery, variables so tests can shorten them.
@@ -27,7 +28,10 @@ var (
 	// queueTick: how often the queue is looked at besides every change.
 	queueTick = time.Second
 	// queueTurnWait: how long a delivered prompt may take to start a turn
-	// (the agent leaves idle) before the next one goes anyway.
+	// (the agent leaves idle). For an agent whose status the deck trusts
+	// (Claude, an agent in an app), a prompt that starts no turn by then
+	// wasn't taken: it goes back to the queue, which holds (see held). For
+	// other tools, whose status the deck can't see, the next one goes then.
 	queueTurnWait = time.Minute
 	// queueRetry: after a prompt couldn't be typed in, when to try again.
 	queueRetry = 30 * time.Second
@@ -40,6 +44,7 @@ type delivery struct {
 	mu      sync.Mutex
 	typing  map[string]*sync.Mutex // one prompt typed into an agent at a time
 	sent    map[string]sentMark    // the last queued prompt typed in, until its turn ends
+	held    map[string]heldMark    // agents whose last delivered prompt started no turn
 	retry   map[string]time.Time   // typing failed: not before then
 	missing map[string]time.Time   // off the deck since
 }
@@ -47,12 +52,34 @@ type delivery struct {
 type sentMark struct {
 	since time.Time // the agent's statusSince when it was typed in (idle since then)
 	at    time.Time
+	item  queue.Item // what was typed: back to the queue if it starts no turn
+}
+
+// heldMark: an agent's queue holds because the last prompt typed into it
+// started no turn (it may have gone to a question or a picker the deck
+// read as idle). It holds until the agent's status moves (a turn ran, or
+// the question was answered), never on a timer: typing more into the same
+// state would lose those too.
+type heldMark struct {
+	since time.Time // the agent's statusSince when it was held
+	why   string
+}
+
+// heldWhy: the queue of agent id holds, and why ("" when it doesn't).
+const heldNotTaken = "the last queued prompt typed in started no turn (it may have gone to a question or a picker); the queue goes on once the agent's status changes"
+
+func (d *delivery) heldWhy(id string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.init()
+	return d.held[id].why
 }
 
 func (d *delivery) init() {
 	if d.typing == nil {
 		d.typing, d.sent = map[string]*sync.Mutex{}, map[string]sentMark{}
 		d.retry, d.missing = map[string]time.Time{}, map[string]time.Time{}
+		d.held = map[string]heldMark{}
 	}
 }
 
@@ -71,14 +98,22 @@ func (d *delivery) lock(id string) func() {
 	return m.Unlock
 }
 
-// inFlight: a queued prompt was typed in and its turn hasn't ended yet.
+// inFlight: a queued prompt was typed in and its turn hasn't ended yet, or
+// the queue holds: a new prompt waits in the queue rather than being typed
+// into the same state.
 func (d *delivery) inFlight(id string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.init()
-	_, ok := d.sent[id]
-	return ok
+	_, sent := d.sent[id]
+	_, held := d.held[id]
+	return sent || held
 }
+
+// trustsStatus: the deck sees this agent start and end its turns (Claude
+// through its hooks, an agent in an app through the app). Other tools show
+// "running" or "idle" without knowing.
+func trustsStatus(a model.Agent) bool { return a.Tool == "claude" || a.App != "" }
 
 // prompt types text into the agent through the Prompter, one at a time per agent.
 func (s *Server) prompt(p Prompter, id, text string, interrupt bool) error {
@@ -156,7 +191,8 @@ func (s *Server) getQueue(w http.ResponseWriter, r *http.Request) {
 	out := []QueuedPrompt{}
 	if s.Queue != nil {
 		for _, it := range s.Queue.List(id) {
-			out = append(out, QueuedPrompt{ID: it.ID, Text: it.Text, By: it.By, QueuedAt: it.Queued})
+			out = append(out, QueuedPrompt{ID: it.ID, Text: redact.String(it.Text), // listed redacted; delivered as typed
+				By: it.By, QueuedAt: it.Queued})
 		}
 	}
 	if _, ok := s.Store.Get(id); !ok && len(out) == 0 {
@@ -226,6 +262,16 @@ func (s *Server) holding() (bool, string) {
 // to an idle agent with an empty queue still goes in at once (enqueue).
 func (s *Server) deliver(now time.Time) {
 	waiting := s.Queue.Agents()
+	// An agent with a delivered prompt that hasn't started its turn is looked
+	// at too, even with nothing left in its queue: a prompt that starts no
+	// turn must come back, not be forgotten because it was the last one.
+	s.queue.mu.Lock()
+	for id := range s.queue.sent {
+		if _, ok := waiting[id]; !ok {
+			waiting[id] = 0
+		}
+	}
+	s.queue.mu.Unlock()
 	if len(waiting) == 0 {
 		return
 	}
@@ -272,11 +318,34 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 		return false
 	}
 	if m, ok := d.sent[id]; ok {
-		if e.A.StatusSince.Equal(m.since) && now.Sub(m.at) < queueTurnWait {
-			d.mu.Unlock()
-			return false // the last one hasn't started its turn yet
+		if e.A.StatusSince.Equal(m.since) { // no turn seen since it was typed in
+			if now.Sub(m.at) < queueTurnWait {
+				d.mu.Unlock()
+				return false // the last one hasn't started its turn yet
+			}
+			if trustsStatus(e.A) {
+				// It started no turn: it wasn't taken (a question or picker the
+				// deck read as idle ate it). Back to the front of the queue,
+				// which holds; typing the next one into the same state would
+				// lose it too.
+				delete(d.sent, id)
+				d.held[id] = heldMark{since: e.A.StatusSince, why: heldNotTaken}
+				d.mu.Unlock()
+				s.Queue.PutBack(m.item)
+				log.Printf("queue %s: %s started no turn: back in the queue, which holds until the agent's status changes", id, m.item.ID)
+				s.auditQueue(m.item, "queued prompt not taken", http.StatusConflict, "it started no turn; the queue holds")
+				return true
+			}
 		}
-		delete(d.sent, id) // its turn ended (idle since a later time)
+		delete(d.sent, id) // its turn ended (idle since a later time), or a tool the deck can't see
+	}
+	if h, ok := d.held[id]; ok {
+		if e.A.StatusSince.Equal(h.since) {
+			d.mu.Unlock()
+			return false // still in the state that ate the last one
+		}
+		delete(d.held, id) // its status moved: a turn ran, or the question was answered
+		log.Printf("queue %s: no longer held", id)
 	}
 	if now.Before(d.retry[id]) {
 		d.mu.Unlock()
@@ -293,7 +362,7 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 	defer d.mu.Unlock()
 	switch {
 	case err == nil:
-		d.sent[id] = sentMark{since: e.A.StatusSince, at: now}
+		d.sent[id] = sentMark{since: e.A.StatusSince, at: now, item: it}
 		delete(d.retry, id)
 		log.Printf("queue %s: delivered %s", id, it.ID)
 		s.auditQueue(it, "deliver queued prompt", http.StatusNoContent, "")

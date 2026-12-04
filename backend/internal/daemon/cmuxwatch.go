@@ -44,6 +44,9 @@ func cmuxAgentID(surface string) string {
 // WatchCmux reads cmux's Claude sessions every 2 seconds (no-op with
 // "cmux": false in config.json).
 func (d *Daemon) WatchCmux() {
+	if d.Isolated { // a test deck: never other apps' sessions
+		return
+	}
 	if d.Cfg.Cmux != nil && !*d.Cfg.Cmux {
 		return
 	}
@@ -250,7 +253,10 @@ func bodyPrompt(e *store.Entry, p *model.Prompt, body string) *model.Prompt {
 	return p
 }
 
+// samePrompt compares a prompt read from the screen (a) with the one the
+// agent holds (b), which the store keeps redacted: a is redacted first.
 func samePrompt(a, b *model.Prompt) bool {
+	store.CleanPrompt(a)
 	if a == nil || b == nil || a.Title != b.Title || a.Detail != b.Detail || len(a.Options) != len(b.Options) {
 		return false
 	}
