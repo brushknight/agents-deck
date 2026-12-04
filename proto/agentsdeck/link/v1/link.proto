@@ -564,6 +564,8 @@ message MachineInfo {
   bool one_way = 7;          // it reaches this deck, this deck can't reach it (port 7341?)
   string platform = 8;       // "macOS", "Linux" or "Windows"; empty until it was reached once
   uint32 agents = 9;         // how many agents it runs
+  // 10 is color (the machine colours).
+  bool connecting = 11;      // the first heartbeat hasn't finished yet: shown as reachable, no round trip
 }
 
 message QueueList {
