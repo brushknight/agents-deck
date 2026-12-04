@@ -58,7 +58,9 @@ func TestHandoff(t *testing.T) {
 	if err := os.WriteFile(src, []byte(`{"type":"user"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st := store.New(filepath.Join(home, "agents.json"), "test", "0")
+	// Memory only (no file): a file-backed store saves 500 ms after each change,
+	// which can land in home while the test's TempDir is being removed.
+	st := store.New("", "test", "0")
 	st.Account = accounts.Of
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	id := store.NewID()
