@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -27,7 +26,9 @@ func TestRestoreSome(t *testing.T) {
 	tmux.Socket = fmt.Sprintf("agentsdeck-test-s%d", os.Getpid())
 	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
 
-	st := store.New(filepath.Join(home, "agents.json"), "test", "0")
+	// Memory only (no file): a file-backed store saves 500 ms after each change,
+	// which can land in home while the test's TempDir is being removed.
+	st := store.New("", "test", "0")
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	dir := t.TempDir()
 	a, err := d.Create(server.CreateOpts{Dir: dir, Tool: "shell"})
