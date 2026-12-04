@@ -1423,7 +1423,7 @@ const LEGEND_MARKS = [
   { label: 'orphan', html: '<span class="mlg-fg q">?</span>' },
 ];
 
-/** legendLink: one sample line, 64 x 20, as the board draws it: the pipe, and comets held still
+/** legendLink: one sample line, 64 x 20: a reporting pipe, or a traffic route with comets held still
  * in the map's colours (MOTION). @param {string|number} kind @returns {string} SVG markup */
 function legendLink(kind) {
   const K = LEGEND_K, M = MOTION.comet, w = 64 * K, h = 20 * K, y = h / 2;
@@ -1442,7 +1442,10 @@ function legendLink(kind) {
   } else if (typeof kind === 'number') for (let q = 0; q < kind; q++) marks += comet((len * (q + 0.9)) / kind);
   const qn = kind !== 'unknown' ? '' : `<circle cx="${8 * K}" cy="${y}" r="${7 * K}" fill="#141412" stroke="#7A776F" stroke-width="${1.5 * K}" stroke-dasharray="${3 * K} ${2 * K}"/>`
     + `<text x="${8 * K}" y="${y + 3.5 * K}" font-family="Roboto Mono" font-weight="700" font-size="${9 * K}" fill="${QMARK}" text-anchor="middle">?</text>`;
-  return `<svg width="64" height="20" viewBox="0 0 ${w} ${h}" overflow="visible" aria-hidden="true"><path d="${d}" fill="none" stroke="${PIPE}" stroke-width="${LINE_PX * K}"/>${marks}${qn}</svg>`;
+  // A reporting line is a solid pipe; every traffic sample sits on a route as the map draws it (ROUTE).
+  const base = kind === 'pipe' ? `<path d="${d}" fill="none" stroke="${PIPE}" stroke-width="${LINE_PX * K}"/>`
+    : `<path d="${d}" fill="none" stroke="${ROUTE.color}" stroke-width="${ROUTE.width * K}" stroke-dasharray="${ROUTE.dash.map((v) => v * K).join(' ')}"/>`;
+  return `<svg width="64" height="20" viewBox="0 0 ${w} ${h}" overflow="visible" aria-hidden="true">${base}${marks}${qn}</svg>`;
 }
 
 // MapLegend: the board's legend popover, opened from the help button at the bottom right. On the
