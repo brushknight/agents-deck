@@ -1341,7 +1341,11 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .mnode { position: absolute; left: 0; top: 0; width: 120px; height: 120px; }
 .mnode > .tile { width: 120px; height: 120px; cursor: default; }
 .mnode.lift { z-index: 4; }
-.mnode.sel::before { content: ""; position: absolute; z-index: 2; inset: -5px; border: 2px solid var(--orange); background: rgba(255, 77, 0, 0.1); pointer-events: none; }
+/* Selected: the tile's own border turns orange and thickens to 3 px (the stroke of agent map
+   board MAP-04), so it reads past a working tile's context ring. A waiting tile is orange
+   already: its border turns light instead. */
+.mnode.sel > .tile { border: 3px solid var(--orange); }
+.mnode.sel > .tile.wait { border-color: var(--ink); }
 .mnode .tile .tn { font-size: 10.5px; line-height: 14px; }
 .mnode .tile .tm { font-size: 9px; line-height: 12px; }
 .mapghost { position: absolute; left: 0; top: 0; width: 120px; height: 120px; border: 1.5px dashed var(--dim); background: rgba(122, 119, 111, 0.06); pointer-events: none; }
@@ -1403,6 +1407,9 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .mapworld.lod1 .chipv span { min-width: 0; font: 700 17px/1.2 var(--f-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mapworld.lod1 .mnode .ptag { font-size: 14px; line-height: 18px; padding: 3px 8px; top: 28px; max-width: 136px; }
 .mapworld.lod2 .mnode .chipv { position: absolute; inset: 30px; display: block; border-radius: 50%; background: var(--c); }
+.mapworld.lod1 .mnode.sel .chipv { border-color: var(--orange); }
+.mapworld.lod1 .mnode.sel .chipv.wait { border-color: var(--ink); }
+.mapworld.lod2 .mnode.sel .chipv { border: 6px solid var(--orange); }
 .mapworld.lod2 .chipv.wait { background: var(--orange); box-shadow: 0 0 0 10px var(--term), 0 0 0 18px var(--orange); }
 .mapworld.lod2 .chipv i, .mapworld.lod2 .chipv span { display: none; }
 .mapmarq { position: absolute; border: 2px solid var(--orange); background: rgba(255, 77, 0, 0.09); pointer-events: none; }

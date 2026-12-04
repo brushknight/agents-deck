@@ -1968,7 +1968,9 @@ function barEl() {
   return bar;
 }
 
-function closeBar() { if (S.page === 'home' && S.arg) location.hash = '#home'; }
+// barPage: the page the sidebar is open over (Home or the map), or '' when it is closed.
+const barPage = () => ((S.page === 'home' || S.page === 'map') && S.arg ? S.page : '');
+function closeBar() { const p = barPage(); if (p) location.hash = `#${p}`; }
 
 // openPet shows the agent's pet in the sidebar, widened over the deck, or
 // goes back to the chat. Nothing opens it but you.
@@ -2069,9 +2071,9 @@ function svgNode(str) {
 // syncBar opens, fills or closes the sidebar for the page and the state.
 function syncBar() {
   const b = barEl();
-  const want = S.page === 'home' ? S.arg : '';
+  const want = barPage() ? S.arg : '';
   const a = want ? agentsList().find((x) => x.id === want) : null;
-  if (want && !a && S.state) { history.replaceState(null, '', '#home'); S.arg = ''; } // it ended
+  if (want && !a && S.state) { history.replaceState(null, '', `#${S.page}`); S.arg = ''; } // it ended
   const open = !!a;
   document.documentElement.classList.toggle('barred', open);
   b.el.setAttribute('aria-hidden', open ? 'false' : 'true');
@@ -2379,7 +2381,7 @@ function barStep(d) {
   const list = homeOrder();
   const i = list.findIndex((x) => x.id === S.arg);
   if (i < 0 || list.length < 2) return;
-  location.hash = `#home/${encodeURIComponent(list[(i + d + list.length) % list.length].id)}`;
+  location.hash = `#${barPage()}/${encodeURIComponent(list[(i + d + list.length) % list.length].id)}`;
 }
 
 // ---- start an agent, in a project -------------------------------------------------------------
@@ -4368,9 +4370,12 @@ function drawMap() {
   if (!mapView) {
     mapView = new AgentMap(mapRoot, {
       tile: mapTile, agents: agentsList, api, toast, hasProjects, reload: loadMapSoon,
-      open: (id) => { location.hash = `#home/${encodeURIComponent(id)}`; },
+      // An agent's sidebar opens over the map, on the right; the wall only watches.
+      open: (id) => { if (!mapView?.wall && S.page === 'map') location.hash = `#map/${encodeURIComponent(id)}`; },
+      wall: (on) => { if (on && barPage() === 'map') closeBar(); },
     });
   }
+  if (S.arg && !mapView.sel.has(S.arg)) mapView.select([S.arg], false); // #map/<id>: its tile selected, its sidebar open
   loadMap();
   mapView.render();
   return mapRoot;
@@ -4417,6 +4422,7 @@ function parseHash() {
   if (page === 'board' && arg) return ['board', arg];
   if (page === 'agent' && arg) return ['agent', arg];
   if (page === 'home' && arg) return ['home', arg];
+  if (page === 'map' && arg) return ['map', arg];
   if (page === 'start') return ['start', arg];
   if (page === 'agents') return ['agents', arg];
   if (page === 'help') return ['troubleshoot', ''];
@@ -4436,6 +4442,14 @@ async function route(initial) {
     if (S.panel) updatePanel(); else updateDeck();
     if (opening) bar?.el.querySelector('h2')?.focus({ preventScroll: true });
     else if (!arg) document.querySelector(`.tile[data-id="${CSS.escape(bar?.id || '')}"]`)?.focus({ preventScroll: true });
+    return;
+  }
+  // On the map the same: the sidebar opens, swaps or closes over it, and the map keeps its place.
+  if (!initial && page === 'map' && S.page === 'map' && arg !== S.arg && mapView && mapRoot.isConnected) {
+    S.arg = arg;
+    if (arg && !(mapView.sel.size === 1 && mapView.sel.has(arg))) mapView.select([arg], false);
+    syncBar();
+    if (!arg) mapView.cv.focus({ preventScroll: true });
     return;
   }
   const changed = page !== S.page || arg !== S.arg;
@@ -4517,7 +4531,7 @@ function listenState() {
       stateQueued = false;
       showSystem(S.system);
       if (['home', 'agent'].includes(S.page) && !S.panel) updateDeck();
-      else if (S.page === 'map') mapView?.render();
+      else if (S.page === 'map') { mapView?.render(); syncBar(); }
       else if (S.page === 'home' && S.panel) updatePanel();
     });
   });
@@ -4545,8 +4559,8 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (!typing && S.page === 'agent' && agentView?.answer && /^[1-9]$/.test(e.key)) { e.preventDefault(); agentView.answer(e.key); }
-  if (!typing && S.page === 'home' && S.arg && bar?.answer && /^[1-9]$/.test(e.key)) { e.preventDefault(); bar.answer(e.key); }
-  if (!typing && S.page === 'home' && S.arg && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); barStep(e.key === 'ArrowRight' ? 1 : -1); return; }
+  if (!typing && barPage() && bar?.answer && /^[1-9]$/.test(e.key)) { e.preventDefault(); bar.answer(e.key); }
+  if (!typing && barPage() && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); barStep(e.key === 'ArrowRight' ? 1 : -1); return; }
   const inSwitch = document.activeElement?.getAttribute('role') === 'radio' && !document.activeElement.closest('.pager, .pvbar');
   if (!typing && S.page === 'home' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !inSwitch && !byProject()) {
     e.preventDefault();
@@ -4554,6 +4568,18 @@ document.addEventListener('keydown', (e) => {
     if (next >= (S.panel ? NEEDS : 0) && next < pageCount()) goPage(next);
   }
 });
+
+// Esc with the sidebar open over the map: the pet goes back to the chat, then the sidebar closes.
+// It runs before the map's own keys, so the map keeps its selection.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.metaKey || e.ctrlKey || e.altKey || barPage() !== 'map' || mapView?.wall) return;
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+  if (typing && !bar?.el.contains(document.activeElement)) return;
+  if (mapRoot.querySelector('.mapmenu:not([hidden]), .mappick:not([hidden])')) return; // the map's menu closes first
+  e.stopPropagation();
+  if (petOpen()) { openPet(false); return; }
+  closeBar();
+}, true);
 
 // ---- live job progress -----------------------------------------------------------------------
 

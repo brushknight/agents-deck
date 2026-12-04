@@ -64,7 +64,8 @@
  * @property {(a: DeckAgent, look: string) => HTMLElement} tile  the agent's deck tile, drawn in a look (lookOf)
  * @property {() => DeckAgent[]} agents  the deck's agents now
  * @property {(method: string, path: string, body?: any) => Promise<any>} api
- * @property {(id: string) => void} open  opens an agent
+ * @property {(id: string) => void} open  opens an agent's sidebar
+ * @property {(on: boolean) => void} wall  the wall came on or went off
  * @property {(msg: string, bad?: boolean) => void} toast
  * @property {() => boolean} hasProjects
  * @property {() => void} reload  asks for GET /v1/map again (an agent the map doesn't have yet)
@@ -1731,6 +1732,7 @@ export class AgentMap {
     this.wallBtn.classList.toggle('on', on);
     this.wallBtn.setAttribute('aria-pressed', String(on));
     this.select([], false);
+    this.deps.wall(on);
     let light = false;
     try { light = localStorage.getItem('mapWallLight') === '1'; } catch (e) { /* private mode */ }
     this.setLight(on && light);
@@ -1866,7 +1868,7 @@ export class AgentMap {
         if (tag) { this.select(this.projectTiles(tag), false, tag); cv.classList.add('tagdrag'); }
         else if (!this.sel.has(id)) this.select([id], e.shiftKey);
         // Shift on a selected agent takes it out on a click, but a drag moves it with the rest.
-        this.drag = { kind: 'move', from: toMap(p), d: { x: 0, y: 0 }, moving: new Set(this.sel), id, toggle: !tag && e.shiftKey && was && this.sel.size > 1 };
+        this.drag = { kind: 'move', from: toMap(p), d: { x: 0, y: 0 }, moving: new Set(this.sel), id, toggle: !tag && e.shiftKey && was && this.sel.size > 1, open: !tag && !e.shiftKey };
         for (const m of this.drag.moving) this.nodes.get(m)?.classList.add('lift');
         // Ghosts: where the moving agents were, until the drop.
         this.drag.ghosts = this.data.nodes.filter((n) => this.drag.moving.has(n.id)).map((n) => {
@@ -1938,6 +1940,7 @@ export class AgentMap {
         } else {
           if (d.toggle) this.select([d.id], true); // shift click on a selected agent: out of the selection
           this.render(); // a click: back where it was
+          if (d.open && this.agentOn(d.id)) { this.select([d.id], false); this.deps.open(d.id); } // a plain click: just this one, and its sidebar
         }
       }
       if (this.pending) { const m = this.pending; this.pending = null; this.setData(m); }
@@ -1945,7 +1948,7 @@ export class AgentMap {
     cv.addEventListener('pointerup', end);
     cv.addEventListener('pointercancel', end);
     cv.addEventListener('lostpointercapture', end);
-    // A tile is a link to its agent: on the map a click selects, a double click opens.
+    // A tile is a link to its agent: a click selects it and opens its sidebar (so does a double click).
     cv.addEventListener('click', (e) => { if (e.target.closest('.mnode')) e.preventDefault(); });
     cv.addEventListener('dblclick', (e) => { if (this.wall) return; const n = nodeAt(e); if (n && this.agentOn(n.dataset.id)) this.deps.open(n.dataset.id); });
     cv.addEventListener('dragstart', (e) => e.preventDefault());
