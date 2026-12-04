@@ -83,7 +83,7 @@ const S = {
   mcp: null, // MCP tokens and where clients connect
   mcpNew: null, // the new-token form, then the token made (shown once)
   telegram: null, // the Telegram bridges (GET /admin/v1/telegram)
-  tg: { step: 0, menu: '', confirm: null, relink: '', relinkChat: null, move: false, warn: '', addGroup: '', pick: '', all: false, here: null }, // Telegram: the page's flow, menu and confirms (relinkChat: the chat being linked; warn: the chat whose can't-see warning is open; addGroup: the bridge whose four steps show); here: the agent page's row
+  tg: { step: 0, menu: '', confirm: null, relink: '', relinkChat: null, move: false, warn: '', addGroup: '', ask: null, focus: '', pick: '', all: false, here: null }, // Telegram: the page's flow, menu and confirms (relinkChat: the chat being linked; warn: the chat whose can't-see warning is open; addGroup: the bridge whose four steps show; ask: the open approve or deny; focus: the row Home's Review opens); here: the agent page's row
 };
 
 // ---- small helpers -----------------------------------------------------------------
@@ -259,6 +259,9 @@ const ICONS = {
   link: [['path', { d: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1' }], ['path', { d: 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1' }]],
   down: [['path', { d: 'M6 9l6 6 6-6' }]],
   user: [['circle', { cx: 12, cy: 8, r: 3.5 }], ['path', { d: 'M5 20c1-4 4-5.5 7-5.5s6 1.5 7 5.5' }]],
+  shield: [['path', { d: 'M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z' }], ['path', { d: 'M12 8.5v4.5M12 16v.3' }]],
+  ban: [['circle', { cx: 12, cy: 12, r: 8.5 }], ['path', { d: 'M6 18L18 6' }]],
+  warn: [['path', { d: 'M12 3.5l9.5 16.5h-19z' }], ['path', { d: 'M12 10v4.5M12 17.4v.3' }]],
   users: [['circle', { cx: 9, cy: 8.5, r: 3 }], ['circle', { cx: 16.5, cy: 9.5, r: 2.5 }], ['path', { d: 'M3 19.5c.8-3.4 3.3-4.8 6-4.8s5.2 1.4 6 4.8M15.5 14.8c2.6 0 4.6 1.2 5.5 4.2' }]],
 };
 function icon(name, size = 14, width = 2) {
@@ -527,8 +530,8 @@ function showSystem(sys) {
   if (!sys) return;
   S.system = sys;
   setConn(connOK);
-  const need = agentsList().filter(needsYou).length;
-  badge('#n-home', need, `${plural(need, 'agent')} need${need === 1 ? 's' : ''} you`);
+  const tg = tgNeedCount(), agents = agentsList().filter(needsYou).length, need = agents + tg;
+  badge('#n-home', need, tg ? `${plural(need, 'thing')} need${need === 1 ? 's' : ''} you` : `${plural(need, 'agent')} need${need === 1 ? 's' : ''} you`);
   const w = boardsWaiting(sys);
   badge('#n-boards', w, `${plural(w, 'board')} waiting`);
   const u = updatesReady(sys);
@@ -544,7 +547,7 @@ function drawTop() {
   bar.hidden = !show;
   if (!show) return;
   const sys = S.system || {};
-  const need = agentsList().filter(needsYou).length;
+  const need = agentsList().filter(needsYou).length + tgNeedCount();
   const cell = (n, words, href, hot, title) => h('a', { class: hot ? 'hotc' : '', href, title }, h('b', {}, String(n)), h('span', {}, words));
   const c = cpuOf();
   // The CPU cell stays short ("92% CPU"), so the status fits at 1024 px;
@@ -1419,12 +1422,14 @@ function fillDeck() {
     h('span', { class: 'txt grow' }, `${lost.length === 1 ? 'One agent was' : `${say(lost.length)} agents were`} lost with tmux. Restore brings ${lost.length === 1 ? 'it' : 'them'} back where ${lost.length === 1 ? 'it' : 'they'} stopped.`),
     btn('Restore all', (e) => busy(e.currentTarget, async () => { await api('POST', '/v1/restore', {}); await load('state'); updateDeck(); }, 'Restoring'), 'p', { 'data-k': 'restore-all' }))) : null);
   const need = agentsList().filter(needsYou);
+  const tgn = tgNeeds();
   const ready = readyRows();
   const needsSec = h('section', { class: 'sec', id: 'needs' }, h('div', { class: 'rule' }, h('h2', {}, 'Needs you')),
-    need.length ? h('div', { class: 'qlist' }, need.map(qrow)) : h('p', { class: 'sub' }, 'When an agent asks for a yes or a pick, it shows up here.'));
+    need.length || tgn.length ? h('div', { class: 'qlist' }, tgn.map(tgNeedCard), need.map(qrow)) : h('p', { class: 'sub' }, 'When an agent asks for a yes or a pick, it shows up here.'));
+  const count = need.length + tgn.length;
   const readySec = h('section', { class: 'sec', id: 'ready' }, h('div', { class: 'rule' }, h('h2', {}, 'Ready for you'), h('span', { class: 'm' }, ready.length ? String(ready.length) : 'all up to date')),
     ready.length ? h('div', { class: 'qlist' }, ready) : null);
-  const title = need.length ? h('p', { class: 'serif big' }, `${say(need.length)} need`, need.length === 1 ? 's ' : ' ', h('em', {}, 'you.'))
+  const title = count ? h('p', { class: 'serif big' }, `${say(count)} need`, count === 1 ? 's ' : ' ', h('em', {}, 'you.'))
     : h('p', { class: 'serif big' }, 'Nothing needs ', h('em', {}, 'you.'));
   put(deck.side, title, needsSec, readySec, usageSec());
 }
@@ -4623,6 +4628,23 @@ function tgChatRow(b, c) {
   const unlink = () => { t.confirm = { kind: 'unlink', id: b.id, chat: c.chatId }; draw(true); };
   const right = [];
   let cls = 'tgchat';
+  if (c.approval !== 'approved') {
+    // Waiting for approval: Approve and Deny each ask first (tgAsk).
+    const ask = (kind) => () => { t.ask = { kind, id: b.id, chat: c.chatId }; draw(true); };
+    right.push(h('span', { class: 'btn sm tgpill', role: 'status' }, 'Waiting for approval'),
+      btn('Approve', ask('approve'), 'p', { 'data-k': `tg-approve:${key}` }),
+      btn('Deny', ask('deny'), '', { 'data-k': `tg-deny:${key}` }));
+    const pic = h('span', { class: `ico tgkind${c.kind === 'dm' ? ' acc' : ''}` }, icon(c.kind === 'dm' ? 'user' : 'users', 18, 1.8));
+    // A waiting direct chat's name comes from the account that sent the code:
+    // boxed. A waiting group was linked by the paired account itself.
+    return row(c.kind === 'dm' ? tgDat(name) : name, tgAskedMeta(c), right, { name: true, cls: `tgchat waiting${t.focus === key ? ' focus' : ''}`, pic, id: key });
+  }
+  if (!c.agent && c.approvedAt && Date.now() - Date.parse(c.approvedAt) < 10 * 60000 && !tgCantSee(c)) {
+    // Just approved, no agent yet: Link picks one.
+    right.push(h('span', { class: 'btn sm tgpill ok', role: 'status' }, 'Approved'), btn('Link', relink, 'p', { 'data-k': `tg-link:${key}` }));
+    const pic = h('span', { class: `ico tgkind${c.kind === 'dm' ? ' acc' : ''}` }, icon(c.kind === 'dm' ? 'user' : 'users', 18, 1.8));
+    return row(tgDat(name), [tgKind(c), ' · ', tgId(c), ` · approved ${hhmm(new Date(c.approvedAt))}`], right, { name: true, cls, pic, id: key });
+  }
   if (tgCantSee(c)) {
     right.push(chip('Can\'t see all messages', 'bad', 'dot'),
       btn('Link', () => { t.warn = t.warn === key ? '' : key; draw(true); }, '', { 'data-k': `tg-link:${key}`, 'aria-expanded': t.warn === key ? 'true' : 'false' }));
@@ -4663,6 +4685,129 @@ function tgChatRow(b, c) {
         const res = await tgPost('check', { bridge: b.id, chat: String(c.chatId) }, e.currentTarget);
         if (res?.chat?.readState === 'all') { t.warn = ''; relink(); }
       }, 'p', { 'data-k': `tg-check:${key}` }))));
+}
+
+// Names from Telegram are anyone's text: shown in a box, so they can't pass
+// for the page's own words.
+const tgDat = (text) => h('span', { class: 'dat' }, text);
+const tgId = (c) => h('span', { class: 'mono tgid' }, `id ${c.kind === 'dm' ? c.fromId || c.chatId : c.chatId}`);
+// tgAskedMeta: "direct · id 5550142 · asked 14:02", "group · /link from Robin Vale · asked 14:09".
+function tgAskedMeta(c) {
+  const at = c.requestedAt ? ` · asked ${hhmm(new Date(c.requestedAt))}` : '';
+  return c.kind === 'dm' ? ['direct · ', tgId(c), at] : [`group · /link from ${c.fromName || 'you'}`, at];
+}
+
+// tgAsk: Approve and Deny ask first. Approve warns what it lets in, with
+// Cancel focused (the default); then the agent picker opens for a chat with
+// no agent. Deny says the chat goes and can't ask again for 24 hours.
+function tgAsk() {
+  const t = S.tg, b = t.ask && (S.telegram?.bridges || []).find((x) => x.id === t.ask.id);
+  const c = b && (b.chats || []).find((x) => x.chatId === t.ask.chat && x.approval !== 'approved');
+  if (!c) { t.ask = null; return null; }
+  const name = tgChatName(c), close = () => { t.ask = null; draw(true); };
+  // Cancel is the default, and looks it: ringed, and focused.
+  const cancel = h('button', { type: 'button', class: `btn sm${t.ask.kind === 'approve' ? ' def' : ''}`, 'data-k': 'tg-ask-cancel', onclick: close }, t.ask.kind === 'approve' ? 'Cancel' : 'Keep it');
+  let box;
+  if (t.ask.kind === 'approve') {
+    const yes = async (e) => {
+      const r = await busy(e.currentTarget, () => api('POST', '/admin/v1/telegram', { op: 'approve', bridge: b.id, chat: String(c.chatId) }), `${name} approved`);
+      if (r === undefined) return;
+      t.ask = null;
+      await load('telegram');
+      const now = (S.telegram?.bridges || []).find((x) => x.id === b.id)?.chats?.find((x) => x.chatId === c.chatId);
+      if (now && !now.agent && !tgCantSee(now)) Object.assign(t, { relink: b.id, relinkChat: c.chatId, all: false });
+      draw(true);
+    };
+    box = h('div', { class: 'tgask', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'tg-ask-h', 'aria-describedby': 'tg-ask-d' },
+      h('div', { class: 'tgask-h', id: 'tg-ask-h' }, icon('warn', 22, 1.9), h('b', {}, 'Approve ', tgDat(name), '? Are you sure?')),
+      h('p', { class: 'txt w', id: 'tg-ask-d' }, c.kind === 'dm'
+        ? 'This person will get full access to Claude through the linked agent. What they send runs as if you typed it on this computer: it can read and change files and run commands.'
+        : 'Your messages in this group will get full access to Claude through the linked agent. What you send there runs as if you typed it on this computer: it can read and change files and run commands.'),
+      h('p', { class: 'txt' }, ...tgAskedMeta(c)),
+      h('div', { class: 'tgask-a' }, cancel, btn('Approve', yes, 'd', { 'data-k': 'tg-ask-approve' })));
+  } else {
+    const yes = async (e) => { if (await tgPost('deny', { bridge: b.id, chat: String(c.chatId) }, e.currentTarget, `${name} denied`) !== undefined) close(); };
+    box = h('div', { class: 'tgask deny', role: 'alertdialog', 'aria-modal': 'true', 'aria-describedby': 'tg-ask-d' },
+      h('p', { class: 'txt w', id: 'tg-ask-d' }, 'Deny ', tgDat(name), '? It is removed and ', tgDat(name), ' can\'t try again for 24 hours.'),
+      h('div', { class: 'tgask-a' }, cancel, btn('Deny', yes, 'd', { 'data-k': 'tg-ask-deny' })));
+  }
+  const wrap = h('div', { class: 'tgask-bg', onclick: (e) => { if (e.target === wrap) close(); },
+    onkeydown: (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } } }, box);
+  setTimeout(() => { if (!box.contains(document.activeElement)) cancel.focus(); });
+  return wrap;
+}
+
+// When the alert says until when a sender is ignored: "03:19 tomorrow".
+function tgUntil(iso) {
+  const d = new Date(iso), now = new Date();
+  const days = Math.round((new Date(d.toDateString()) - new Date(now.toDateString())) / 86400000);
+  return `${hhmm(d)}${days === 0 ? '' : days === 1 ? ' tomorrow' : ` ${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}`}`;
+}
+const tgTries = (n) => (n >= 500 ? '500+ tries' : plural(n, 'try', 'tries'));
+const tgWho = (x) => { const [kind, id] = x.key.split(':'); return { kind: kind === 'chat' ? 'group' : 'user', id, name: x.name || '' }; };
+
+// tgAlerts: an open alert, on top of the page, until it's acknowledged.
+function tgAlerts(b) {
+  const list = b.alerts || [];
+  if (!list.length) return null;
+  const ack = (x) => (e) => tgPost('ack', { bridge: b.id, sender: x.key }, e.currentTarget, 'Acknowledged');
+  return h('section', { class: 'sec' }, ...list.map((x) => {
+    const rows = [];
+    if (x.key === 'bot') {
+      rows.push(h('span', { class: 'nm tgalert-t' }, 'Many senders are trying to get into your bot'),
+        h('span', { class: 'sub' }, h('b', {}, tgTries(x.fails)), ' in the last hour · the pairing code was cancelled, make a new one to pair'));
+    } else {
+      const w = tgWho(x), first = (x.tries || [])[0];
+      rows.push(h('span', { class: 'nm tgalert-t' }, 'Someone is trying to get into your bot'),
+        h('span', { class: 'sub' }, w.name ? tgDat(w.name) : null, w.name ? ' ' : null, h('span', { class: 'mono tgid' }, `id ${w.id}`), ' · ', h('b', {}, tgTries(x.fails))),
+        h('span', { class: 'sub' }, `${first ? `${hhmm(new Date(first))} to ` : ''}${hhmm(new Date(x.last))}${x.ignoredUntil ? ` · ignored until ${tgUntil(x.ignoredUntil)}` : ''}`));
+    }
+    const acts = x.key === 'bot' ? [btn('New code', async (e) => {
+      const r = await busy(e.currentTarget, () => api('POST', '/admin/v1/telegram', { op: 'pair', bridge: b.id }));
+      if (r) { Object.assign(S.tg, { step: 2, bot: r, code: r.pairCode || '', until: Date.parse(r.pairUntil) || Date.now() + TG_PAIR_MIN * 60000 }); await load('telegram'); draw(true); }
+    }, '', { 'data-k': `tg-alert-code:${b.id}` })] : [];
+    acts.push(btn('Acknowledge', ack(x), 'p', { 'data-k': `tg-ack:${x.key}` }));
+    return h('div', { class: 'blk tgalert', role: 'alert' }, h('div', { class: 'row' }, h('span', { class: 'tgalert-i' }, icon('shield', 30, 1.8)), h('div', { class: 'grow' }, rows), h('div', { class: 'r' }, acts)));
+  }));
+}
+
+// tgIgnored: senders still ignored after their alert was acknowledged (or
+// after a deny), until their time runs out.
+function tgIgnored(b) {
+  const list = b.blocked || [];
+  if (!list.length) return null;
+  return h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, 'Ignored')),
+    h('div', { class: 'blk' }, list.map((x) => {
+      const w = tgWho(x);
+      return row(h('span', { class: 'mut' }, tgDat(w.name || w.id)), [w.kind, ' · ', h('span', { class: 'mono tgid' }, `id ${w.id}`), ` · ${tgTries(x.total)} · ignored until ${tgUntil(x.ignoredUntil)}`],
+        chip('ignored', 'off', 'dot'), { name: true, cls: 'tgchat dim', pic: h('span', { class: 'ico tgkind mut' }, icon('ban', 18, 1.8)) });
+    })));
+}
+
+// tgNeeds: what needs you in Telegram, for Home's Needs you: each chat
+// waiting for approval and each open alert, with names (this computer only).
+function tgNeeds() {
+  const out = [];
+  for (const b of S.telegram?.bridges || []) {
+    for (const c of b.chats || []) if (c.approval !== 'approved') out.push({ b, c, at: c.requestedAt });
+    for (const x of b.alerts || []) out.push({ b, x, at: x.alertAt });
+  }
+  return out.sort((p, q) => Date.parse(p.at || 0) - Date.parse(q.at || 0));
+}
+// tgNeedCount: the same as a count, from the state every page has.
+const tgNeedCount = () => (S.state?.notices || []).reduce((n, x) => n + (x.count || 0), 0);
+
+// tgNeedCard: one of them as a Needs you card; Review opens its row.
+function tgNeedCard(n) {
+  const review = () => {
+    S.tg.focus = n.c ? tgChatKey(n.b, n.c) : `alert:${n.x.key}`;
+    location.hash = '#telegram';
+  };
+  const title = n.c ? 'A new chat wants in' : n.x.key === 'bot' ? 'Many senders are trying to get into your bot' : 'Someone is trying to get into your bot';
+  const sub = n.c ? [tgDat(tgChatName(n.c)), ` · ${tgKind(n.c)}`] : n.x.key === 'bot' ? [tgTries(n.x.fails), ' in the last hour'] : [tgDat(n.x.name || tgWho(n.x).id), ` · ${tgTries(n.x.fails)}`];
+  return h('div', { class: 'ask tgneed' }, h('span', { class: 'af' }, icon(n.c ? 'send' : 'shield', 30, 1.8), h('i', { 'aria-hidden': 'true' })),
+    h('div', { class: 'tgneed-t' }, h('b', {}, title), h('span', {}, ...sub)),
+    h('button', { type: 'button', class: 'btn sm tgreview', 'data-k': `tg-review:${n.c ? tgChatKey(n.b, n.c) : n.x.key}`, onclick: review }, 'Review'));
 }
 
 // tgChatConfirm: unlinking one chat asks first.
@@ -4706,27 +4851,35 @@ function tgBotSec(b) {
   const tok = !b.on ? chip('No token', 'off', 'dot') : refused ? chip('Token refused', 'bad', 'dot') : chip('Token works', 'ok', 'dot');
   return h('section', { class: 'sec' },
     h('div', { class: 'rule' }, h('h2', {}, 'Bot'), h('span', { class: 'm' }, b.userId ? `paired with ${tgUser(b)}` : 'not paired yet')),
-    h('div', { class: 'blk' }, row(tgBot(b), `${b.botName || 'Your bot'} · one bot for every chat below`,
+    h('div', { class: 'blk' }, row(tgBot(b), `${b.botName || 'Your bot'} · ${!b.userId && (b.pairUntil || tgChats(b).some((c) => c.kind === 'dm')) ? 'a new code is out: the direct chat that sends it waits below' : 'one bot for every chat below'}`,
       [tok, h('button', { type: 'button', class: 'btn link mut', 'data-k': `tg-token:${b.id}`, onclick: () => { tgNewToken(); draw(true); setTimeout(() => tgInput().focus()); } }, 'Change token')],
       { name: true, cls: 'tgbotrow', pic: h('span', { class: 'tgletter', 'aria-hidden': 'true' }, letter) })),
     tgStates(b));
 }
 
 // tgChatsSec: every chat of the bot, then how to add a group.
+// tgChats: the bot's chats; a direct chat from an earlier pairing (a new
+// code unpaired it) no longer gets anything, so it isn't shown.
+// Chats waiting for approval come first.
+const tgChats = (b) => (b.chats || []).filter((c) => c.kind !== 'dm' || c.approval !== 'approved' || c.chatId === b.userId)
+  .sort((x, y) => (x.approval === 'approved') - (y.approval === 'approved'));
+
 function tgChatsSec(b) {
-  const chats = b.chats || [];
+  const chats = tgChats(b);
   const linked = chats.filter((c) => c.agent && !c.left).length; // an ended agent is still linked: its chat holds
-  const who = b.userId ? tgUser(b) : 'the paired account';
+  const approved = chats.filter((c) => c.approval === 'approved').length; // a waiting chat isn't one of the bot's chats yet
+  const who = tgUser(b);
   return h('section', { class: 'sec' },
-    h('div', { class: 'rule' }, h('h2', {}, 'Chats'), h('span', { class: 'm' }, `${plural(chats.length, 'chat')} · ${linked} linked`)),
+    h('div', { class: 'rule' }, h('h2', {}, 'Chats'), b.userId ? h('span', { class: 'm' }, `${plural(approved, 'chat')} · ${linked} linked`) : null),
     h('div', { class: 'blk' }, chats.length ? chats.map((c) => tgChatRow(b, c))
       : row('No chats yet', b.userId ? 'Add the bot to a group as an admin and send /link there.' : 'Pair the bot first: the direct chat with you comes first.', null, { name: true, pic: h('span', { class: 'ico' }, icon('send', 16, 1.8)) })),
     tgChatConfirm(b),
-    h('button', { type: 'button', class: 'tgslot', 'aria-expanded': S.tg.addGroup === b.id ? 'true' : 'false', 'data-k': `tg-addgroup:${b.id}`,
+    // Groups need the paired account: before pairing, only the direct chat shows.
+    b.userId ? h('button', { type: 'button', class: 'tgslot', 'aria-expanded': S.tg.addGroup === b.id ? 'true' : 'false', 'data-k': `tg-addgroup:${b.id}`,
       onclick: () => { S.tg.addGroup = S.tg.addGroup === b.id ? '' : b.id; draw(true); } },
-    h('span', { class: 'pl', 'aria-hidden': 'true' }, S.tg.addGroup === b.id ? '–' : '+'), h('span', {}, 'Add a group'), h('span', { class: 'sub' }, '4 steps · the bot and you in the same group')),
-    S.tg.addGroup === b.id ? tgAddGroup(b) : null,
-    h('div', { class: 'actions' }, h('span', { class: 'sub grow' }, `Only ${who}'s messages reach agents, in the direct chat and in linked groups. Each chat goes to one agent; one agent can have several chats.`),
+    h('span', { class: 'pl', 'aria-hidden': 'true' }, S.tg.addGroup === b.id ? '–' : '+'), h('span', {}, 'Add a group'), h('span', { class: 'sub' }, '4 steps · the bot and you in the same group')) : null,
+    b.userId && S.tg.addGroup === b.id ? tgAddGroup(b) : null,
+    h('div', { class: 'actions' }, h('span', { class: 'sub grow' }, b.userId ? `Only ${who}'s messages reach agents, in the direct chat and in linked groups. Each chat goes to one agent; one agent can have several chats.` : null),
       h('button', { type: 'button', class: 'btn link mut small', 'data-k': `tg-remove:${b.id}`, onclick: () => { S.tg.confirm = { kind: 'remove', id: b.id }; draw(true); } }, 'Remove the bridge')));
 }
 
@@ -4770,7 +4923,7 @@ function tgStates(b) {
         tgActs(btn('Try now', (ev) => tgPost('retry', { bridge: b.id }, ev.currentTarget), '', { 'data-k': 'tg-retry' }))));
     }
   }
-  if (b.on && !b.userId && !b.error) {
+  if (b.on && !b.userId && !b.error && !tgChats(b).some((x) => x.kind === 'dm')) {
     out.push(tgCard('Not paired yet', 'mut', tgLine(tgBot(b), chip('not paired', 'off', 'dot')),
       h('p', { class: 'txt' }, 'The token works, but no one has sent the pairing code. Until then the bot answers no one.'),
       tgActs(btn('Pair', async (e) => {
@@ -4803,7 +4956,8 @@ function drawTelegram() {
     if (t.bot) return [head('Telegram', 'Prompts from', 'your chats.'), tgNewSec()];
   }
   if (t.step === 1) return [head('Telegram', 'Prompts from', 'your chats.'), tgNewSec()];
-  return [head('Telegram', 'Prompts from', 'your chats.'), ...list.flatMap((b) => [tgBotSec(b), tgChatsSec(b)])];
+  if (t.focus) setTimeout(() => { document.querySelector(`[data-row="${CSS.escape(t.focus)}"], [data-k="tg-ack:${CSS.escape(t.focus.replace(/^alert:/, ''))}"]`)?.scrollIntoView({ block: 'center' }); t.focus = ''; }, 50);
+  return [head('Telegram', 'Prompts from', 'your chats.'), ...list.flatMap((b) => [tgAlerts(b), tgBotSec(b), tgChatsSec(b), tgIgnored(b)]), tgAsk()];
 }
 
 // ---- Telegram on an agent's page and on Home -------------------------------------------------
@@ -5053,6 +5207,8 @@ function listen() {
   if (es) es.close();
   es = new EventSource('/admin/v1/events');
   es.addEventListener('system', (e) => { try { showSystem(JSON.parse(e.data)); setConn(true); } catch (x) { /* ignore */ } });
+  // A chat asked, was approved or denied, or an alert opened or closed.
+  es.addEventListener('telegram', async () => { await Promise.all([load('telegram'), load('state')]); showSystem(S.system); if (['telegram', 'home'].includes(S.page)) draw(true); });
   es.addEventListener('job', (e) => {
     let j;
     try { j = JSON.parse(e.data); } catch (x) { return; }
