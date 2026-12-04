@@ -366,7 +366,11 @@ func (v *Views) place(name string, m *Map, project map[string]string, now time.T
 // node's own spot goes even if it was moved by hand. It reports whether it
 // changed l.
 func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool {
+	old := l.Arranged
 	missing := l.migrate() || l.Rearrange // a view from before the tree: arrange it once
+	if missing && old >= 3 && old < blocksVersion {
+		dropTeamHand(l, m)
+	}
 	for _, n := range m.Nodes {
 		if s, ok := l.Nodes[n.ID]; ok && s.Tree && (s.Parent != n.Parent || n.Role == RoleLead && !s.Lead) {
 			delete(l.Nodes, n.ID)
@@ -385,20 +389,195 @@ func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool 
 			missing = true
 		}
 	}
+	if !missing && dropBadHand(l, m) {
+		missing = true
+	}
 	if missing {
-		l.dropAuto()
-		arrange(l, m, project, now)
+		// A hand spot that lands on the new layout, or breaks lead above
+		// report in it, goes too, and the rest is arranged again without it.
+		for range len(l.Nodes) + 1 {
+			l.dropAuto()
+			arrange(l, m, project, now)
+			if !dropBadHand(l, m) {
+				break
+			}
+		}
 		l.Rearrange = false
 	}
-	return stampTree(l, m) || missing
+	moved := unstack(l, m, now, false)
+	return stampTree(l, m) || missing || moved
+}
+
+// blocksVersion is the arrangement that gave team blocks their MAP-14 shape.
+// A spot dragged inside a team block before it was dragged against the old
+// shape: on the upgrade it goes, and the block takes the new shape.
+const blocksVersion = 10
+
+// dropTeamHand forgets the hand spots of team blocks: each lead with
+// reports, other than the top agent, and its reports.
+func dropTeamHand(l *Layout, m *Map) {
+	kids, parent := treeOf(m)
+	for id, ks := range kids {
+		if parent[id] == "" {
+			continue // the top agent: its own reports are no team
+		}
+		delete(l.Nodes, id)
+		for _, k := range ks {
+			delete(l.Nodes, k)
+		}
+	}
+}
+
+// dropBadHand forgets the hand spots of m's nodes that no longer hold: one
+// not below its parent or not above each of its reports, one on another
+// tile (of two hand spots on each other, the older goes), one inside the
+// box of a team block it isn't part of (from under the lead to its last
+// row: the map routes a block's lines only when nothing else is in it). It
+// reports whether it dropped any.
+func dropBadHand(l *Layout, m *Map) bool {
+	bad := map[string]bool{}
+	kids, _ := treeOf(m)
+	for lead, ks := range kids {
+		ls, ok := l.Nodes[lead]
+		if !ok || len(ks) < 2 {
+			continue
+		}
+		x0, x1, y1 := math.Inf(1), math.Inf(-1), math.Inf(-1)
+		for _, k := range ks {
+			if s, ok := l.Nodes[k]; ok {
+				x0, x1, y1 = math.Min(x0, s.X), math.Max(x1, s.X+tile), math.Max(y1, s.Y+tile)
+			}
+		}
+		in := map[string]bool{lead: true}
+		for _, k := range ks {
+			in[k] = true
+		}
+		for _, n := range m.Nodes {
+			if s, ok := l.Nodes[n.ID]; ok && s.Hand && !in[n.ID] && s.X < x1 && s.X+tile > x0 && s.Y < y1 && s.Y+tile > ls.Y+tile {
+				bad[n.ID] = true
+			}
+		}
+	}
+	for _, n := range m.Nodes {
+		s, ok := l.Nodes[n.ID]
+		if !ok || !s.Hand {
+			continue
+		}
+		if p, ok := l.Nodes[n.Parent]; ok && n.Parent != n.ID && s.Y <= p.Y {
+			bad[n.ID] = true
+		}
+		for _, o := range m.Nodes {
+			c, ok := l.Nodes[o.ID]
+			if !ok || o.ID == n.ID {
+				continue
+			}
+			if o.Parent == n.ID && c.Y <= s.Y {
+				bad[n.ID] = true
+			}
+			if boxesMeet(Point{s.X, s.Y}, Point{c.X, c.Y}) && (!c.Hand || s.At.Before(c.At) || s.At.Equal(c.At) && n.ID > o.ID) {
+				bad[n.ID] = true
+			}
+		}
+	}
+	for id := range bad {
+		delete(l.Nodes, id)
+	}
+	return len(bad) > 0
+}
+
+// boxesMeet says whether tiles at a and b, each with its tag above, overlap.
+func boxesMeet(a, b Point) bool {
+	return math.Abs(a.X-b.X) < tile && a.Y-tagRoom < b.Y+tile && b.Y-tagRoom < a.Y+tile
+}
+
+// unstack makes sure no two of m's tiles overlap, whatever the saved spots:
+// hand spots stay first (the latest moved first), then the rest in the
+// map's order; a tile on one already kept moves to the nearest free spot,
+// searching outward a grid step (24) at a time, below its lead and above
+// its reports when such a spot is near. A moved spot is no longer a hand
+// spot; live, it is marked Live, so the next open arranges it. It reports
+// whether it moved any.
+func unstack(l *Layout, m *Map, now time.Time, live bool) bool {
+	order := make([]string, 0, len(m.Nodes))
+	for _, n := range m.Nodes {
+		if _, ok := l.Nodes[n.ID]; ok {
+			order = append(order, n.ID)
+		}
+	}
+	rank := func(id string) int {
+		if l.Nodes[id].Hand {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(order, func(a, b string) int {
+		if c := cmp.Compare(rank(a), rank(b)); c != 0 || rank(a) == 1 {
+			return c
+		}
+		return l.Nodes[b].At.Compare(l.Nodes[a].At) // the latest drag first
+	})
+	parent := map[string]string{}
+	for _, n := range m.Nodes {
+		parent[n.ID] = n.Parent
+	}
+	var kept []Point
+	moved := false
+	for _, id := range order {
+		s := l.Nodes[id]
+		p := Point{s.X, s.Y}
+		if slices.ContainsFunc(kept, func(k Point) bool { return boxesMeet(p, k) }) {
+			lo, hi := math.Inf(-1), math.Inf(1) // the rows it may take: below its lead, above its reports
+			if ps, ok := l.Nodes[parent[id]]; ok && parent[id] != id {
+				lo = ps.Y
+			}
+			for c, pc := range parent {
+				if cs, ok := l.Nodes[c]; ok && pc == id && c != id {
+					hi = math.Min(hi, cs.Y)
+				}
+			}
+			p = nearestFree(p, kept, lo, hi)
+			l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: now, Parent: s.Parent, Lead: s.Lead, Tree: s.Tree, Live: live || s.Live}
+			moved = true
+		}
+		kept = append(kept, p)
+	}
+	return moved
+}
+
+// nearestFree is the free spot nearest p, on rings a grid step (24) apart
+// around it: one between rows lo and hi if there is one within 40 steps,
+// else any.
+func nearestFree(p Point, kept []Point, lo, hi float64) Point {
+	free := func(q Point) bool {
+		return !slices.ContainsFunc(kept, func(k Point) bool { return boxesMeet(q, k) })
+	}
+	const step = 24.0
+	for r := 1; r <= 400; r++ {
+		var ring []Point
+		for i := -r; i <= r; i++ {
+			ring = append(ring, Point{p.X + float64(i)*step, p.Y - float64(r)*step}, Point{p.X + float64(i)*step, p.Y + float64(r)*step})
+			if i > -r && i < r {
+				ring = append(ring, Point{p.X - float64(r)*step, p.Y + float64(i)*step}, Point{p.X + float64(r)*step, p.Y + float64(i)*step})
+			}
+		}
+		slices.SortStableFunc(ring, func(a, b Point) int {
+			return cmp.Compare(math.Hypot(a.X-p.X, a.Y-p.Y), math.Hypot(b.X-p.X, b.Y-p.Y))
+		})
+		for _, q := range ring {
+			if free(q) && (r > 40 || q.Y > lo && q.Y < hi) {
+				return q
+			}
+		}
+	}
+	return p
 }
 
 // placeLive adds what l is missing for m without moving anything else (see
 // PlaceLive). It keeps the tree stamps as they were, so the next open sees
 // what changed. It reports whether it changed l.
 func placeLive(l *Layout, m *Map, project map[string]string, now time.Time) bool {
-	if l.migrate() || l.Rearrange || len(l.Nodes) == 0 {
-		return placeAll(l, m, project, now)
+	if l.Arranged < arrangeVersion || l.Rearrange || len(l.Nodes) == 0 {
+		return placeAll(l, m, project, now) // it migrates the view
 	}
 	kids, parent := treeOf(m)
 	project = leadsJoin(project, kids, parent)
@@ -449,7 +628,8 @@ func placeLive(l *Layout, m *Map, project map[string]string, now time.Time) bool
 		}
 	}
 	frames(l, m, project, touched, now)
-	return len(moved) > 0
+	unstacked := unstack(l, m, now, true)
+	return len(moved) > 0 || unstacked
 }
 
 // stampTree keeps each spot's parent and lead as they are now (see Spot). It

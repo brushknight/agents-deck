@@ -98,8 +98,8 @@ func TestViewsPlace(t *testing.T) {
 			project[a.ID] = a.Project.Name
 		}
 	}
-	// Someone dragged eng002.
-	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"eng002": {groupPad + CellW, groupHead}}}, t0)
+	// Someone dragged eng002, to a free spot (one on another tile wouldn't hold).
+	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"eng002": {groupPad + 3*CellW, groupHead + 3*CellH}}}, t0)
 	m := BuildMap(Empty(), agents, "Desk")
 	v.Place("Desk", &m, project, t0)
 	if len(m.Groups) != 1 {
@@ -123,7 +123,7 @@ func TestViewsPlace(t *testing.T) {
 			t.Errorf("%s at %v is outside its group %+v", id, p, g)
 		}
 	}
-	if at["eng002"] != (Point{groupPad + CellW, groupHead}) {
+	if at["eng002"] != (Point{groupPad + 3*CellW, groupHead + 3*CellH}) {
 		t.Errorf("the dragged node moved: %v", at["eng002"])
 	}
 	// A new agent arranges again; the dragged node stays.

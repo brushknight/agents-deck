@@ -192,12 +192,12 @@ func TestArrangeMigrates(t *testing.T) {
 	l3 := v.Get("Desk")
 	l3.Arranged, l3.Zoom = 3, 0.5
 	l3.Nodes["m0102"] = Spot{X: 1444, Y: -233, At: t0, Hand: true}
-	l3.Nodes["m0001"] = Spot{X: 9000, Y: 9000, At: t0.Add(5 * time.Hour), Hand: true}
+	l3.Nodes["one000"] = Spot{X: 9000, Y: 9000, At: t0.Add(5 * time.Hour), Hand: true}
 	v.doc.Views["Desk"] = l3
 	at, m = f.place(v, t0.Add(6*time.Hour))
-	checkBunches(t, f, at, "m0001")
-	if n := at["m0001"]; n.X != 9000 || at["m0102"].Y == -233 || m.View.Zoom != 1 {
-		t.Errorf("from arrangement 3: m0001 %+v, m0102 %+v, zoom %g", n, at["m0102"], m.View.Zoom)
+	checkBunches(t, f, at, "one000")
+	if n := at["one000"]; n.X != 9000 || at["m0102"].Y == -233 || m.View.Zoom != 1 {
+		t.Errorf("from arrangement 3: one000 %+v, m0102 %+v, zoom %g", n, at["m0102"], m.View.Zoom)
 	}
 	// Arrangements 4 and 5: the drags stay, the view goes.
 	for _, from := range []int{4, 5} {
@@ -205,9 +205,19 @@ func TestArrangeMigrates(t *testing.T) {
 		lx.Arranged, lx.Zoom, lx.Center = from, 0.183, Point{X: 5, Y: 5}
 		v.doc.Views["Desk"] = lx
 		at, m = f.place(v, t0.Add(time.Duration(7+from)*time.Hour))
-		if at["m0001"].X != 9000 || m.View.Zoom != 1 || m.View.Center != (Point{}) {
-			t.Errorf("from arrangement %d: m0001 %+v, view %g at %v", from, at["m0001"], m.View.Zoom, m.View.Center)
+		if at["one000"].X != 9000 || m.View.Zoom != 1 || m.View.Center != (Point{}) {
+			t.Errorf("from arrangement %d: one000 %+v, view %g at %v", from, at["one000"], m.View.Zoom, m.View.Center)
 		}
+	}
+	// Arrangement 9: a drag inside a team block was made against the old
+	// block and goes; one outside the teams stays.
+	l9 := v.Get("Desk")
+	l9.Arranged = 9
+	l9.Nodes["m0202"] = Spot{X: 8000, Y: 8000, At: t0.Add(20 * time.Hour), Hand: true}
+	v.doc.Views["Desk"] = l9
+	at, _ = f.place(v, t0.Add(21*time.Hour))
+	if s := v.Get("Desk").Nodes["m0202"]; s.Hand || at["one000"].X != 9000 {
+		t.Errorf("from arrangement 9: m0202 %+v, one000 %+v", s, at["one000"])
 	}
 }
 
@@ -447,8 +457,31 @@ func TestArrangeCompact(t *testing.T) {
 		xs[at[fmt.Sprintf("m02%02d", i)].X-at["lead02"].X] = true
 	}
 	in := 85/2.0 + tile/2 // a tile beside the channel, from the lead's left
-	if len(xs) != 4 || !xs[-in] || !xs[-in-166] || !xs[in] || !xs[in+166] {
+	// The ninth, alone in the last row, sits centred under the lead.
+	if len(xs) != 5 || !xs[-in] || !xs[-in-166] || !xs[in] || !xs[in+166] || !xs[0] {
 		t.Errorf("nine reports at %v from their lead", xs)
+	}
+}
+
+// TestArrangeLoneLastReport: a team of five (as the Warden and Cyberbrain
+// blocks) has two rows of two and its fifth report centred under the lead,
+// where the trunk ends.
+func TestArrangeLoneLastReport(t *testing.T) {
+	f := org([]int{5, 1}, 2, 4)
+	v, _ := OpenViews("")
+	at, _ := f.place(v, t0)
+	last, lead := at["m0004"], at["lead00"]
+	if last.X != lead.X {
+		t.Errorf("the lone last report is at x %g, its lead at %g", last.X, lead.X)
+	}
+	for i := range 4 {
+		if n := at[fmt.Sprintf("m00%02d", i)]; n.Y >= last.Y || n.X == lead.X {
+			t.Errorf("m00%02d at (%g, %g): want two columns above the lone report at %g", i, n.X, n.Y, last.Y)
+		}
+	}
+	// A single report sits straight under its lead.
+	if one := at["m0100"]; one.X != at["lead01"].X {
+		t.Errorf("a single report at x %g, its lead at %g", one.X, at["lead01"].X)
 	}
 }
 
@@ -493,12 +526,13 @@ func TestArrangeNewTeam(t *testing.T) {
 	v, _ := OpenViews("")
 	f := org([]int{3, 2}, 4, 3)
 	f.place(v, t0)
-	// The four singles were dragged by hand: the reports high up, the coming lead low down.
+	// The four singles were dragged by hand, off to the right: the reports
+	// higher up, the coming lead lower down.
 	_ = v.Apply("Desk", Move{Nodes: map[string]Point{
-		"one000": {200, 3000}, "one001": {0, -900}, "one002": {200, -900}, "one003": {400, -900},
+		"one000": {4000, 3000}, "one001": {4000, 1500}, "one002": {4200, 1500}, "one003": {4400, 1500},
 	}}, t0.Add(time.Minute))
 	kept, _ := f.place(v, t0.Add(2*time.Minute))
-	if n := kept["one001"]; n.Y != -900 {
+	if n := kept["one001"]; n.Y != 1500 {
 		t.Fatalf("a hand spot moved with no change to the tree: %+v", n)
 	}
 	// The team file now makes one000 a lead, with the other three reporting to it.
@@ -700,5 +734,137 @@ func TestPlaceLiveNewAgentMovesNothing(t *testing.T) {
 	f.placeLive(v, t0.Add(3*time.Minute))
 	if l := v.Get("Desk"); l.Nodes["new001"].Live || l.Rearrange {
 		t.Errorf("after Tidy up: new001 %+v, rearrange %v", l.Nodes["new001"], l.Rearrange)
+	}
+}
+
+// overlaps lists the pairs of at's tiles that overlap, tags included.
+func overlaps(at map[string]Node) []string {
+	var out []string
+	for a, p := range at {
+		for b, q := range at {
+			if a < b && boxesMeet(Point{p.X, p.Y}, Point{q.X, q.Y}) {
+				out = append(out, a+"/"+b)
+			}
+		}
+	}
+	return out
+}
+
+// TestPlaceNoOverlaps: after Place, open or live, no two tiles overlap, on
+// every fleet the arrange tests use.
+func TestPlaceNoOverlaps(t *testing.T) {
+	for _, f := range []fleet{
+		org([]int{3, 2}, 4, 3), org([]int{3, 3}, 1, 2), org([]int{3, 4}, 2, 3), org([]int{4}, 20, 0),
+		org([]int{5, 1}, 2, 4), org([]int{5, 6, 7}, 50, 0), org([]int{6, 2, 9}, 3, 20),
+		org([]int{6, 5, 5, 4, 2, 3, 2}, 0, 0), org([]int{6, 5, 5}, 0, 50), org([]int{6, 5, 5}, 3, 40), org([]int{6, 5}, 0, 0),
+	} {
+		v, _ := OpenViews("")
+		at, _ := f.place(v, t0)
+		if o := overlaps(at); len(o) > 0 {
+			t.Errorf("%d agents: overlaps %v", len(f.agents), o)
+		}
+		f.agents = append(f.agents, model.Agent{ID: "new001", Parent: "lead00", Role: RoleMember}, model.Agent{ID: "new002", Parent: "top001", Role: RoleMember})
+		f.project["new001"] = "Team A"
+		at, _ = f.placeLive(v, t0.Add(time.Minute))
+		if o := overlaps(at); len(o) > 0 {
+			t.Errorf("%d agents, live: overlaps %v", len(f.agents), o)
+		}
+	}
+}
+
+// TestPlaceNudgesOverlap: a tile dragged onto another. Live, the dragged
+// one stays and the other moves to the nearest free spot, below its lead;
+// nothing else moves. On open, a hand spot on two others' is dropped and
+// arranged with the rest.
+func TestPlaceNudgesOverlap(t *testing.T) {
+	f := org([]int{6, 5}, 2, 3)
+	v, _ := OpenViews("")
+	before, _ := f.place(v, t0)
+	under := before["m0101"]
+	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"one000": {under.X + 24, under.Y + 24}}}, t0.Add(time.Minute))
+	after, _ := f.placeLive(v, t0.Add(2*time.Minute))
+	if n := after["one000"]; n.X != under.X+24 || n.Y != under.Y+24 {
+		t.Errorf("the dragged tile moved: %+v", n)
+	}
+	if o := overlaps(after); len(o) > 0 {
+		t.Errorf("overlaps %v", o)
+	}
+	n := after["m0101"]
+	if n == under {
+		t.Error("the tile under the dragged one stayed")
+	}
+	if n.Y <= after["lead01"].Y || math.Hypot(n.X-under.X, n.Y-under.Y) > 3*CellH {
+		t.Errorf("m0101 nudged from (%g, %g) to (%g, %g), lead at y %g", under.X, under.Y, n.X, n.Y, after["lead01"].Y)
+	}
+	for id, b := range before {
+		if a := after[id]; id != "one000" && id != "m0101" && (a.X != b.X || a.Y != b.Y) {
+			t.Errorf("%s moved", id)
+		}
+	}
+	opened, _ := f.place(v, t0.Add(3*time.Minute))
+	if o := overlaps(opened); len(o) > 0 {
+		t.Errorf("opened: overlaps %v", o)
+	}
+	if v.Get("Desk").Nodes["one000"].Hand {
+		t.Error("on open, the hand spot on another tile held")
+	}
+}
+
+// TestPlaceDropsReportAboveLead: on open, a hand spot that puts a report
+// above its lead goes, and the report is arranged under it; one that keeps
+// the tree and sits free holds.
+func TestPlaceDropsReportAboveLead(t *testing.T) {
+	f := org([]int{4, 3}, 2, 2)
+	v, _ := OpenViews("")
+	before, _ := f.place(v, t0)
+	lead := before["lead00"]
+	_ = v.Apply("Desk", Move{Nodes: map[string]Point{
+		"m0002": {lead.X - 2000, lead.Y - 600},  // above its lead
+		"m0100": {lead.X + 4000, lead.Y + 2000}, // below its lead, free
+	}}, t0.Add(time.Minute))
+	at, _ := f.place(v, t0.Add(2*time.Minute))
+	if s := v.Get("Desk").Nodes["m0002"]; s.Hand || at["m0002"].Y <= at["lead00"].Y {
+		t.Errorf("m0002 after open: %+v at %+v, its lead at y %g", s, at["m0002"], at["lead00"].Y)
+	}
+	if n := at["m0100"]; n.X != lead.X+4000 || n.Y != lead.Y+2000 {
+		t.Errorf("a valid hand spot moved: %+v", n)
+	}
+	for id, n := range at {
+		if p, ok := at[n.Parent]; ok && n.Y <= p.Y {
+			t.Errorf("%s isn't below its lead", id)
+		}
+	}
+}
+
+// TestPlaceLiveMigrates: the first read after an upgrade may be a live one
+// (an event, before the page opens the map): it arranges the view too.
+func TestPlaceLiveMigrates(t *testing.T) {
+	f := org([]int{5, 2}, 2, 3)
+	v, _ := OpenViews("")
+	f.place(v, t0)
+	old := v.Get("Desk")
+	old.Arranged = 9
+	auto := old.Nodes["m0000"]
+	auto.X += 5000
+	old.Nodes["m0000"] = auto // an automatic spot of the old arrangement
+	v.doc.Views["Desk"] = old
+	at, _ := f.placeLive(v, t0.Add(time.Minute))
+	if got := v.Get("Desk"); got.Arranged != arrangeVersion || at["m0000"].X == auto.X {
+		t.Errorf("after a live read: arranged %d, m0000 at %g", got.Arranged, at["m0000"].X)
+	}
+}
+
+// TestPlaceDropsHandInBlock: on open, a hand spot that pokes into a team
+// block's box (under its lead, beside its reports) goes, even without
+// covering a tile: the map routes a block's lines only when it is clear.
+func TestPlaceDropsHandInBlock(t *testing.T) {
+	f := org([]int{6, 2}, 2, 2)
+	v, _ := OpenViews("")
+	before, _ := f.place(v, t0)
+	lead, left := before["lead00"], before["m0000"]
+	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"one000": {left.X - tile + 20, lead.Y + 10}}}, t0.Add(time.Minute))
+	at, _ := f.place(v, t0.Add(2*time.Minute))
+	if s := v.Get("Desk").Nodes["one000"]; s.Hand {
+		t.Errorf("one000 held in the block's box: %+v", at["one000"])
 	}
 }

@@ -54,8 +54,7 @@ type Point struct {
 	Y float64 `json:"y"`
 }
 
-// Node is one agent on the map. Gone: the team file names it, but the agent
-// isn't on the deck any more (a ghost node).
+// Node is one agent on the deck, on the map.
 type Node struct {
 	ID     string  `json:"id"`
 	X      float64 `json:"x"`
@@ -64,7 +63,6 @@ type Node struct {
 	Role   string  `json:"role"`
 	Orphan bool    `json:"orphan"`
 	Stuck  bool    `json:"stuck"`
-	Gone   bool    `json:"gone,omitempty"`
 	// DefaultParent: the team file doesn't name this agent's parent; it reports
 	// to the root by default (Place). The map draws such a line faint.
 	DefaultParent bool `json:"defaultParent,omitempty"`
@@ -111,27 +109,10 @@ func BuildMap(f File, agents []model.Agent, view string) Map {
 			m.Problems.Orphan = append(m.Problems.Orphan, a.ID)
 		}
 	}
-	var ghosts []string
-	for _, id := range f.ids() {
-		if !live[id] {
-			ghosts = append(ghosts, id)
-			live[id] = true // once
-		}
-	}
-	sort.Strings(ghosts)
-	for _, id := range ghosts {
-		n := Node{ID: id, Parent: parents[id], Role: RoleMember, Gone: true}
-		if n.Parent == "" && id != f.Root {
-			n.Parent = f.Root // "" with no root
-			n.DefaultParent = n.Parent != ""
-		}
-		if f.leads()[id] {
-			n.Role = RoleLead
-		}
-		m.Nodes = append(m.Nodes, n)
-	}
+	// Only agents on the deck are drawn: an id the team file names that isn't
+	// on the deck has no node and no line (its reports keep the orphan badge).
 	for _, n := range m.Nodes {
-		if n.Parent != "" {
+		if n.Parent != "" && live[n.Parent] {
 			m.Lines = append(m.Lines, [2]string{n.Parent, n.ID})
 		}
 	}
@@ -139,22 +120,6 @@ func BuildMap(f File, agents []model.Agent, view string) Map {
 		return strings.ToLower(m.Groups[i].Project) < strings.ToLower(m.Groups[j].Project)
 	})
 	return m
-}
-
-// ids is every agent id the file names.
-func (f File) ids() []string {
-	var out []string
-	if f.Root != "" {
-		out = append(out, f.Root)
-	}
-	for _, t := range f.Teams {
-		out = append(out, t.Lead)
-		out = append(out, t.Members...)
-	}
-	for c, p := range f.ReportsTo {
-		out = append(out, c, p)
-	}
-	return out
 }
 
 // leads is the agents that lead: the root, team leads, and anyone with a report.

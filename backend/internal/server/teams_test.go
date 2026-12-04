@@ -88,12 +88,19 @@ func TestTeamsAPI(t *testing.T) {
 	if m.View.Name != "Wall" || len(m.Groups) != 1 || m.Groups[0].Project != "garden-app" {
 		t.Errorf("map view and groups: %+v %+v", m.View, m.Groups)
 	}
-	last := m.Nodes[len(m.Nodes)-1]
-	if last.ID != "d4" || !last.Gone || last.Parent != "b2" {
-		t.Errorf("gone member: %+v", last)
+	// d4 is in the file but not on the deck: no node, no line.
+	for _, n := range m.Nodes {
+		if n.ID == "d4" {
+			t.Errorf("a node for an agent not on the deck: %+v", n)
+		}
+	}
+	for _, l := range m.Lines {
+		if l[1] == "d4" {
+			t.Errorf("a line to an agent not on the deck: %v", l)
+		}
 	}
 	// e5 isn't in the file: the root has a line to it.
-	if len(m.Lines) != 4 || m.Lines[2] != [2]string{"a1", "e5"} || len(m.Problems.Orphan) != 0 {
+	if len(m.Lines) != 3 || m.Lines[2] != [2]string{"a1", "e5"} || len(m.Problems.Orphan) != 0 {
 		t.Errorf("lines %v, problems %+v", m.Lines, m.Problems)
 	}
 	if w := do(h, "GET", "/v1/map?view=../x", "", nil); w.Code != 400 {
@@ -164,7 +171,7 @@ func TestMapEvent(t *testing.T) {
 			continue
 		}
 		var m teams.Map
-		if err := json.Unmarshal([]byte(data), &m); err != nil || m.View.Name != "Wall" || len(m.Lines) != 4 {
+		if err := json.Unmarshal([]byte(data), &m); err != nil || m.View.Name != "Wall" || len(m.Lines) != 3 {
 			t.Fatalf("map event: %v %s", err, data)
 		}
 		break

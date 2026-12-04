@@ -72,7 +72,7 @@ import (
 
 // arrangeVersion is the arrangement Place follows. A view arranged by an
 // older one is arranged again, once, keeping what was moved by hand.
-const arrangeVersion = 9
+const arrangeVersion = 10
 
 // migrate brings a view from an older arrangement to this one. It
 // reports whether the view needed it (and is then arranged again).
@@ -96,6 +96,8 @@ const arrangeVersion = 9
 //   - Arrangement 9 stacks team blocks in two tiers when one row of teams
 //     is too wide, and brings the block of agents with no project up under
 //     the top agent's named reports.
+//   - Arrangement 10 lays team blocks out as MAP-14 (two columns round a
+//     centre channel, a lone last report centred under it).
 //
 // Either way the saved zoom and centre go, so the map opens fitted to the
 // new arrangement.
@@ -248,7 +250,9 @@ func grid(ids []string, cols int) block {
 // cols columns (2, or 4 for many), half on each side of a centre channel,
 // teamColGap between two columns on one side and teamRowGap between rows.
 // Each row fills from the channel out: inner left, inner right, then outer
-// left, outer right. The pipes to the rows under the first run down the
+// left, outer right; a lone report in the last row sits centred under the
+// channel, where the trunk ends (as the Warden block shows). The pipes to
+// the rows under the first run down the
 // channel (the trunk), so it is channelMin wide, or pipeGap a pipe and
 // channelPad on each side. It returns the block and the channel's centre,
 // which its lead sits over.
@@ -269,6 +273,9 @@ func compact(ids []string, cols int) (block, float64) {
 		x := margin + side + cc + float64(d)*(tile+teamColGap)
 		if k%2 == 0 {
 			x = margin + float64(half-1-d)*(tile+teamColGap)
+		}
+		if k == 0 && i == n-1 {
+			x = margin + side + cc/2 - tile/2 // alone in its row: centred
 		}
 		b.cells = append(b.cells, cell{id, x, float64(r) * (tile + teamRowGap)})
 	}

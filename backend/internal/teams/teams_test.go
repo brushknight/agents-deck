@@ -228,16 +228,14 @@ func TestBuildMap(t *testing.T) {
 	ids := []string{}
 	for _, n := range m.Nodes {
 		ids = append(ids, n.ID)
-		if n.Gone != (n.ID == "des001" || n.ID == "res001") {
-			t.Errorf("%s: gone %v", n.ID, n.Gone)
-		}
 	}
-	// Live agents in the deck's order, then the gone ones the file names, sorted.
-	if want := []string{"boss01", "lead01", "eng001", "tool01", "des001", "res001"}; !reflect.DeepEqual(ids, want) {
+	// The agents on the deck, in its order: des001 and res001, which the file
+	// names but aren't on the deck, get no node and no line.
+	if want := []string{"boss01", "lead01", "eng001", "tool01"}; !reflect.DeepEqual(ids, want) {
 		t.Errorf("nodes %v, want %v", ids, want)
 	}
 	// tool01 isn't in the file: it reports to the root.
-	wantLines := [][2]string{{"boss01", "lead01"}, {"lead01", "eng001"}, {"boss01", "tool01"}, {"lead01", "des001"}, {"boss01", "res001"}}
+	wantLines := [][2]string{{"boss01", "lead01"}, {"lead01", "eng001"}, {"boss01", "tool01"}}
 	if !reflect.DeepEqual(m.Lines, wantLines) {
 		t.Errorf("lines %v, want %v", m.Lines, wantLines)
 	}
