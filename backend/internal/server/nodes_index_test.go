@@ -38,8 +38,10 @@ func TestIndexReplicates(t *testing.T) {
 	runNode(t, a)
 	runNode(t, b)
 
-	// Within 2 s on the other machine, labelled, with an @tag id.
-	waitFor(t, "studio's agent on attic", 2*time.Second, func() bool { _, ok := remote(b, "k3f9a2"); return ok })
+	// Within 2 s on the other machine, labelled, with an @tag id, and
+	// reachable. Its index can come in over studio's own connection before
+	// attic's dial has marked studio reachable, so wait for both.
+	waitFor(t, "studio's agent on attic, reachable", 2*time.Second, func() bool { x, ok := remote(b, "k3f9a2"); return ok && x.Reachable })
 	got, _ := remote(b, "k3f9a2")
 	if got.ID != "k3f9a2@s" || got.Machine != "studio" || got.MachineTag != "s" || !got.Reachable || got.Title != "shop api" {
 		t.Fatalf("on attic: %+v", got)
