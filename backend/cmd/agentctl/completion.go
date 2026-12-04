@@ -228,7 +228,11 @@ _agentctl() {
   esac
 }
 
-if (( $+functions[compdef] )); then
+# Loaded from fpath, this file runs on the first Tab: complete that Tab too.
+# Sourced, register the completion.
+if [[ ${funcstack[1]} == _agentctl ]]; then
+  _agentctl "$@"
+elif (( $+functions[compdef] )); then
   compdef _agentctl agentctl
 fi
 `
@@ -246,9 +250,12 @@ func completionCmd(args []string) error {
 // suggestions.
 //
 // The script asks for its format with AGENTCTL_COMPLETE_FORMAT=tsv. A shell
-// started before agentctl was updated still has the older script loaded, which
-// asks for nothing and reads "value:description" lines with _describe; given
-// tab-separated lines it would insert each whole line. Those get the old format.
+// started before agentctl was updated still has the script it loaded then, and
+// that script asks for nothing. Two of those are in use: the first read
+// "value:description" lines with _describe, the next one reads tab-separated
+// lines. Each inserts a whole line it can't split, description and all. So
+// without the format they get bare values, one per line, which both insert
+// as they are.
 func completeCmd(args []string) {
 	if len(args) != 1 {
 		return
@@ -259,21 +266,32 @@ func completeCmd(args []string) {
 	}
 	var b strings.Builder
 	completeList(&b, args[0])
-	describeLines(os.Stdout, b.String())
+	bareValues(os.Stdout, b.String())
 }
 
-// describeLines turns completion lines into the "value:description" lines
-// that _describe reads, for the older script: the value's colons escaped, the
-// description without the value it repeats, and hidden values left out.
-func describeLines(w io.Writer, tsv string) {
-	for _, l := range strings.Split(tsv, "\n") {
+// bareValues turns completion lines into bare values, for a script that
+// doesn't ask for its format: no description and no hidden values (an older
+// script would list them). A value with a colon is cut there by _describe, so
+// it is replaced by the hidden id that follows it, or left out if it has none.
+func bareValues(w io.Writer, tsv string) {
+	lines := strings.Split(tsv, "\n")
+	for i, l := range lines {
 		f := strings.Split(l, "\t")
 		if len(f) != 3 || f[2] == "1" || f[0] == "" {
 			continue
 		}
-		desc := strings.TrimSpace(strings.TrimPrefix(f[1], f[0]))
-		desc = strings.TrimPrefix(desc, "-- ")
-		fmt.Fprintf(w, "%s:%s\n", strings.ReplaceAll(f[0], ":", `\:`), desc)
+		v := f[0]
+		if strings.Contains(v, ":") {
+			v = ""
+			if i+1 < len(lines) {
+				if n := strings.Split(lines[i+1], "\t"); len(n) == 3 && n[2] == "1" && !strings.Contains(n[0], ":") {
+					v = n[0]
+				}
+			}
+		}
+		if v != "" {
+			fmt.Fprintln(w, v)
+		}
 	}
 }
 
