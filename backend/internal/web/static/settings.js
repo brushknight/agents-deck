@@ -1591,6 +1591,9 @@ const post = (a, path, body) => api('POST', `/v1/agents/${encodeURIComponent(a.i
 const waitsFor = (r) => `waits for ${r.waiting}, goes out once it is back.`.replace(/^w/, 'W');
 
 // noteEl: one line under the actions that says what happened.
+// terminalThere: where another machine's agent's terminal is.
+const terminalThere = (a) => `Its terminal is on ${machineOf(a)}`;
+
 function say2(note, text, bad) { note.textContent = text; note.classList.toggle('err', !!bad); }
 
 function actButton(a, label, path, note, cls = '', ic = null) {
@@ -2320,7 +2323,12 @@ function buildBar(a, body, view) {
   // Panel view: a square Back first, as on the menu bar app's agent page
   const back = h('button', { type: 'button', class: 'btn sm sq', 'data-k': 'bar-back', 'aria-label': 'Back to the grid', title: 'Back to the grid · Esc', hidden: !S.panel, onclick: closeBar }, icon('back', 14, 2.2));
   acts.append(back);
-  if (a.machineTag) acts.append(h('button', { type: 'button', class: 'btn sm', disabled: true, title: `Its terminal is on ${machineOf(a)}` }, openLabel(a)));
+  // Another machine's agent: its terminal is there, so the button is off and
+  // the note under it says where (the button's tooltip says the same).
+  if (a.machineTag) {
+    acts.append(h('button', { type: 'button', class: 'btn sm', disabled: true, title: terminalThere(a) }, openLabel(a)));
+    say2(note, terminalThere(a));
+  }
   else if (a.status !== 'exited') acts.append(actButton(a, openLabel(a), 'focus', note));
   else if (a.resumable) acts.append(actButton(a, 'Resume', 'resume', note));
   if (a.status === 'running' && (!a.external || inApp(a))) acts.append(actButton(a, 'Interrupt', 'interrupt', note));
@@ -2328,9 +2336,8 @@ function buildBar(a, body, view) {
   const n = (a.waiting?.options || []).length;
   const hint = h('span', { class: 'abhint' }, [a.status === 'waiting' && n ? `1–${n} answers` : '', 'Esc closes', '← → next agent'].filter(Boolean).join(' · '));
 
-  // Another machine's agent: its terminal is there, and the calls that
-  // wait for that machine, each with Cancel.
-  const there = a.machineTag ? h('p', { class: 'abctxl mnthere' }, `On ${machineOf(a)}: `, h('code', {}, `agentctl attach ${localID(a)}`), ' there') : null;
+  // Another machine's agent: the calls that wait for that machine, each with
+  // Cancel.
   const mnq = h('div', { class: 'abq mnq' });
   let mnqSig = null;
   const updMnq = async (x) => {
@@ -2357,7 +2364,7 @@ function buildBar(a, body, view) {
       } }, 'cancel'))));
   };
 
-  put(body, head, mid, h('div', { class: 'abbottom' }, mnq, qEl, low, nums.el, acts, there, note, hint));
+  put(body, head, mid, h('div', { class: 'abbottom' }, mnq, qEl, low, nums.el, acts, note, hint));
   return (x) => {
     spr.hidden = !!x.pet;
     petBtn.hidden = petLine.hidden = prog.hidden = !x.pet;
