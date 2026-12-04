@@ -1331,7 +1331,9 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
   background-color: var(--term); background-image: radial-gradient(#26251F 1.2px, transparent 1.3px); background-size: 24px 24px; }
 .mapcv.panning, .mapcv.panning .tile { cursor: grab; }
 .mapcv:focus-visible { box-shadow: inset 0 0 0 2px var(--orange); }
-.mappipes { position: absolute; left: 0; top: 0; pointer-events: none; }
+.mappipes { position: absolute; left: 0; top: 0; pointer-events: none; transform-origin: 0 0; }
+/* during a wheel gesture the tiles and the lines move as composited layers; detail comes back after */
+.mapcv.moving .mapworld, .mapcv.moving .mappipes { will-change: transform; }
 .mapworld { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .mnode { position: absolute; left: 0; top: 0; width: 120px; height: 120px; }
 .mnode > .tile { width: 120px; height: 120px; cursor: default; }

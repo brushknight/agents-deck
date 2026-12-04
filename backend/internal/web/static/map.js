@@ -18,6 +18,13 @@
  * @property {number} y
  */
 /**
+ * Where the map is looking: screen = map * s + (tx, ty), in CSS pixels.
+ * @typedef {Object} MapCamera
+ * @property {number} s
+ * @property {number} tx
+ * @property {number} ty
+ */
+/**
  * One agent on the map (GET /v1/map "nodes").
  * @typedef {Object} MapNode
  * @property {string} id
@@ -72,6 +79,12 @@ const QMARK_LIGHT = '#55524B';
 const LINE_PX = 1.5; // a pipe's width on screen
 const MIN_ZOOM = 0.125; // the server's floor (teams.MaxZoom 8)
 const ZOOMS = [0.125, 0.15, 0.25, 0.35, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2];
+// Wheel zoom, as in Figma: scale *= exp(-deltaY * WHEEL_K), at most WHEEL_STEP per event. A
+// trackpad pinch (ctrl + small pixel deltas) zooms in proportion; a mouse notch (100 px or 3
+// lines) is capped at a 10% step.
+const WHEEL_K = 0.01;
+const WHEEL_STEP = Math.log(1.1);
+const SETTLE_MS = 150; // a wheel gesture ends this long after its last event
 
 // ---- half chroma: idle, and (later) outside a filter ----------------------------------------
 // Grigorii's rule: such an agent keeps its colours at half vibrancy, chroma ×0.5 in OKLCH, never
@@ -360,6 +373,9 @@ export class AgentMap {
     /** @type {MapData} */
     this.data = { view: { name: 'Desk', zoom: 1, center: { x: 0, y: 0 } }, nodes: [], lines: [], traffic: [] };
     this.s = 1; this.tx = 0; this.ty = 0; // the transform: screen = map * s + t
+    /** @type {MapCamera} the camera the canvas was last drawn at */
+    this.drawn = { s: 1, tx: 0, ty: 0 };
+    this.moving = false; // a wheel gesture is on: frames only move the layers
     this.fitted = false;
     /** @type {Set<string>} */
     this.sel = new Set();
@@ -506,13 +522,17 @@ export class AgentMap {
     const w = this.cv.clientWidth, h = this.cv.clientHeight;
     if (!w || !h) return;
     this.world.style.transform = `translate(${this.tx}px, ${this.ty}px) scale(${this.s})`;
-    this.world.classList.toggle('lod1', this.s < 0.5 && this.s >= 0.25);
-    this.world.classList.toggle('lod2', this.s < 0.25);
-    this.pct.textContent = `${Math.round(this.s * 100)}%`;
     let grid = 24 * this.s; // the dot grid thins out far away rather than turning to noise
     while (grid < 12) grid *= 2;
     this.cv.style.backgroundSize = `${grid}px ${grid}px`;
     this.cv.style.backgroundPosition = `${this.tx}px ${this.ty}px`;
+    if (this.moving) { this.follow(); return; }
+    this.world.classList.toggle('lod1', this.s < 0.5 && this.s >= 0.25);
+    this.world.classList.toggle('lod2', this.s < 0.25);
+    this.pct.textContent = `${Math.round(this.s * 100)}%`;
+    this.drawn = { s: this.s, tx: this.tx, ty: this.ty };
+    this.canvas.style.removeProperty('transform');
+    this.selbox.style.removeProperty('transform');
     // Below 1x the canvas draws at 1x pixel density.
     const dpr = this.s < 1 || this.wall ? 1 : window.devicePixelRatio || 1; // the wall draws at 1x, to save power
     if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
@@ -535,6 +555,33 @@ export class AgentMap {
       if (p.unknown) this.drawUnknown(c, p, half(p.b)); else strokePipe(c, p);
     }
     this.drawComets(c);
+  }
+
+  // follow: a frame during a wheel gesture. The canvas and the selection box keep their last
+  // frame and move with the camera by a CSS transform; the tiles keep their level of detail.
+  // Everything is drawn again for the new zoom once the gesture settles.
+  follow() {
+    const k = this.s / this.drawn.s;
+    const t = `translate(${this.tx - this.drawn.tx * k}px, ${this.ty - this.drawn.ty * k}px) scale(${k})`;
+    this.canvas.style.setProperty('transform', t);
+    // The box sits at (left, top): its origin goes back to the map's corner.
+    this.selbox.style.setProperty('transform-origin', `${-parseFloat(this.selbox.style.left) || 0}px ${-parseFloat(this.selbox.style.top) || 0}px`);
+    this.selbox.style.setProperty('transform', t);
+  }
+
+  // wheelMoved: a wheel event moved the camera. Frames only move the layers until the wheel has
+  // been still for SETTLE_MS; then one full frame, and the view is saved.
+  wheelMoved() {
+    if (!this.moving) this.cv.classList.add('moving');
+    this.moving = true;
+    this.schedule();
+    clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(() => {
+      this.moving = false;
+      this.cv.classList.remove('moving');
+      this.schedule();
+      this.saveView();
+    }, SETTLE_MS);
   }
 
   /** drawUnknown: the dashed line and its "?" node. @param {CanvasRenderingContext2D} c @param {MapPipe} p @param {boolean} dimmed */
@@ -644,14 +691,19 @@ export class AgentMap {
     this.center({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, s);
   }
 
-  /** zoomAt: zoom to s, keeping the map point under (sx, sy) where it is. */
+  /** zoomAt: zoom to s, keeping the map point under (sx, sy) where it is. @param {number} s @param {number} sx @param {number} sy */
   zoomAt(s, sx, sy) {
+    this.anchor(s, sx, sy);
+    this.schedule();
+    this.saveView();
+  }
+
+  /** anchor moves the camera to zoom s, keeping the map point under (sx, sy) where it is, and draws nothing. @param {number} s @param {number} sx @param {number} sy */
+  anchor(s, sx, sy) {
     s = Math.min(2, Math.max(MIN_ZOOM, s));
     this.tx = sx - (sx - this.tx) * (s / this.s);
     this.ty = sy - (sy - this.ty) * (s / this.s);
     this.s = s;
-    this.schedule();
-    this.saveView();
   }
 
   zoomStep(dir) {
@@ -674,6 +726,7 @@ export class AgentMap {
     try { light = localStorage.getItem('mapWallLight') === '1'; } catch (e) { /* private mode */ }
     this.setLight(on && light);
     if (on) {
+      /** @type {MapCamera} */
       this.beforeWall = { s: this.s, tx: this.tx, ty: this.ty };
       this.cv.requestFullscreen?.().catch(() => {}); // a page without fullscreen still gets the wall look
     } else {
@@ -753,11 +806,19 @@ export class AgentMap {
     const local = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const toMap = (p) => ({ x: (p.x - this.tx) / this.s, y: (p.y - this.ty) / this.s });
     document.addEventListener('fullscreenchange', () => { if (this.wall && document.fullscreenElement !== cv) this.setWall(false); });
+    // The wheel, as in Figma: ctrl or cmd and the wheel zoom at the pointer (a trackpad pinch
+    // arrives as a ctrl wheel); a plain wheel or a two-finger scroll pans, shift and a mouse wheel
+    // pan sideways.
     cv.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const p = local(e);
-      if (e.ctrlKey || e.metaKey) this.zoomAt(this.s * Math.exp(-e.deltaY * 0.01), p.x, p.y);
-      else { this.tx -= e.deltaX; this.ty -= e.deltaY; this.schedule(); this.saveView(); }
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? cv.clientHeight : 1; // lines, pages, pixels
+      const dx = e.deltaX * unit, dy = e.deltaY * unit;
+      if (e.ctrlKey || e.metaKey) {
+        const p = local(e);
+        this.anchor(this.s * Math.exp(Math.max(-WHEEL_STEP, Math.min(WHEEL_STEP, -dy * WHEEL_K))), p.x, p.y);
+      } else if (e.shiftKey && !dx) this.tx -= dy;
+      else { this.tx -= dx; this.ty -= dy; }
+      this.wheelMoved();
     }, { passive: false });
     cv.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.button !== 1) return;
