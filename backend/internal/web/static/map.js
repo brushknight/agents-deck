@@ -1343,7 +1343,249 @@ function layPipes(lines, at, dflt) {
     const bp = blockPipes(p, legs.filter((l) => l.p === p), at, firstUnder(at.get(p).y + T), led.has(p) ? DROP : DROP_TOP, chans, held, rest, new Set());
     if (bp && bp.length) out.splice(0, out.length, ...rest, ...bp);
   }
-  return out;
+  return freeRepair(out, at);
+}
+
+// ---- tiles placed freely: each line on its own shortest clean way ----------------------------
+// A lead whose reports are out of any arranged shape (placed by hand) gets lines the bundles above
+// can't draw cleanly: looping up past the lead, passing behind a tile, or sharing a run with another
+// line. freeRepair finds those leads and lays their lines again, one at a time, each on the
+// shortest orthogonal way from the lead's bottom (or side) into the report's top (or side) that
+// stays off every other tile, crosses nothing it can go round, and shares runs only with its own
+// lead's other lines (a tree: one trunk branching), never with another lead's.
+
+const FREE_AIR = GAP - 0.5; // a line keeps this far from a tile it doesn't join: the middle of a 24 gap
+const FREE_BEND = 40; // a corner costs this much length
+const FREE_UP = 3; // a run back up past where it left costs this much per unit
+const FREE_SHARE = 0.25; // a run on one of its own lead's lines costs this share of its length
+const FREE_REACH = 240; // how far round the lead and its reports a way is looked for
+const FREE_HUG = 0.5; // a run within GAP of a tile it doesn't join costs this much more per unit: it would read as that tile's
+
+/** freeRepair: the pipes, with each lead whose lines aren't clean laid again by freeRoutes.
+ * @param {MapPipe[]} out @param {Map<string, MapNode>} at @returns {MapPipe[]} */
+function freeRepair(out, at) {
+  const bad = new Set(out.filter((p) => !p.faint && !cleanPipe(p, out, at)).map((p) => p.a));
+  if (!bad.size) return out;
+  let rest = out.filter((p) => !bad.has(p.a) || p.faint);
+  for (const lead of bad) {
+    const kids = out.filter((p) => p.a === lead && !p.faint).map((p) => at.get(p.b));
+    rest = [...rest, ...freeRoutes(lead, kids, at, rest)];
+  }
+  return rest;
+}
+
+/** cleanPipe: whether a pipe leaves its lead without going back up past it, passes behind no tile
+ * and shares no run with another lead's line. @param {MapPipe} p @param {MapPipe[]} all
+ * @param {Map<string, MapNode>} at @returns {boolean} */
+function cleanPipe(p, all, at) {
+  const ln = at.get(p.a), pts = p.pts;
+  if (pts.length < 2) return true;
+  const fromBottom = Math.abs(pts[0].y - (ln.y + T)) < 0.5;
+  const lowest = Math.min(pts[0].y, pts[pts.length - 1].y);
+  if (fromBottom && pts.some((q) => q.y < lowest - 0.5)) return false;
+  for (let i = 0; i < pts.length - 1; i++) {
+    if (behindTile(pts[i], pts[i + 1], at, p)) return false;
+    for (const q of all) {
+      if (q === p || (q.faint && p.faint && q.a === p.a)) continue;
+      for (let j = 0; j < q.pts.length - 1; j++) if (q.a !== p.a && runsShare(pts[i], pts[i + 1], q.pts[j], q.pts[j + 1])) return false;
+    }
+  }
+  // A line to a report beside its lead (or above its bottom) through the lead's own bundle: the
+  // bundles draw these as runs along other lines; one that shares a sibling's run sideways is no tree.
+  for (const q of all) {
+    if (q === p || q.a !== p.a || q.faint) continue;
+    for (let i = 0; i < pts.length - 1; i++) for (let j = 0; j < q.pts.length - 1; j++) {
+      if (runsShare(pts[i], pts[i + 1], q.pts[j], q.pts[j + 1]) && !sameStart(p, q, i, j)) return false;
+    }
+  }
+  return true;
+}
+
+/** behindTile: whether a stretch of pipe p runs over a tile it doesn't join, so it would be hidden
+ * behind it (a tag it grazes is no reason to lay a lead's lines again). @param {MapPoint} a
+ * @param {MapPoint} b @param {Map<string, MapNode>} at @param {MapPipe} p @returns {boolean} */
+function behindTile(a, b, at, p) {
+  const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+  for (const o of at.values()) if (o.id !== p.a && o.id !== p.b && x1 > o.x + 0.5 && x0 < o.x + T - 0.5 && y1 > o.y + 0.5 && y0 < o.y + T - 0.5) return true;
+  return false;
+}
+
+/** sameStart: whether two pipes of one lead share these runs as one trunk from the lead (the same
+ * points up to them), not as two lines meeting again. @param {MapPipe} p @param {MapPipe} q
+ * @param {number} i @param {number} j @returns {boolean} */
+function sameStart(p, q, i, j) {
+  if (i !== j) return false;
+  for (let k = 0; k <= i; k++) if (Math.abs(p.pts[k].x - q.pts[k].x) > 0.5 || Math.abs(p.pts[k].y - q.pts[k].y) > 0.5) return false;
+  return true;
+}
+
+/** runsShare: whether two stretches lie along each other for more than a point.
+ * @param {MapPoint} a @param {MapPoint} b @param {MapPoint} c @param {MapPoint} d @returns {boolean} */
+function runsShare(a, b, c, d) {
+  if (Math.abs(a.y - b.y) < 0.5 && Math.abs(c.y - d.y) < 0.5 && Math.abs(a.y - c.y) < 0.5) {
+    return Math.min(Math.max(a.x, b.x), Math.max(c.x, d.x)) - Math.max(Math.min(a.x, b.x), Math.min(c.x, d.x)) > 1;
+  }
+  if (Math.abs(a.x - b.x) < 0.5 && Math.abs(c.x - d.x) < 0.5 && Math.abs(a.x - c.x) < 0.5) {
+    return Math.min(Math.max(a.y, b.y), Math.max(c.y, d.y)) - Math.max(Math.min(a.y, b.y), Math.min(c.y, d.y)) > 1;
+  }
+  return false;
+}
+
+/**
+ * A spot a free line can go through, on the grid of ways round the tiles (freeRoutes).
+ * @typedef {Object} FreeStep
+ * @property {number} i  the index of the spot's x
+ * @property {number} j  the index of its y
+ * @property {number} d  the way it came in: 0 down, 1 up, 2 right, 3 left
+ * @property {number} cost
+ */
+
+/** freeRoutes: the lines from a lead to these reports, each on its shortest clean way, nearest
+ * report first, round the other pipes (laid). @param {string} lead @param {MapNode[]} kids
+ * @param {Map<string, MapNode>} at @param {MapPipe[]} laid @returns {MapPipe[]} */
+function freeRoutes(lead, kids, at, laid) {
+  const ln = at.get(lead);
+  const x0 = Math.min(ln.x, ...kids.map((k) => k.x)) - FREE_REACH, x1 = Math.max(ln.x, ...kids.map((k) => k.x)) + T + FREE_REACH;
+  const y0 = Math.min(ln.y, ...kids.map((k) => k.y)) - FREE_REACH, y1 = Math.max(ln.y, ...kids.map((k) => k.y)) + T + FREE_REACH;
+  const near = [...at.values()].filter((o) => o.x < x1 && o.x + T > x0 && o.y < y1 && o.y + T > y0);
+  // The ways round: the middles of the gaps by every tile, and the lines into its top and sides.
+  const ends = [ln, ...kids];
+  const xs = [...new Set([...near.flatMap((o) => [o.x - GAP, o.x + T + GAP, o.x - 2 * GAP, o.x + T + 2 * GAP]), ...ends.flatMap((o) => [o.x, o.x + T / 2, o.x + T])].map(Math.round))].sort((a, b) => a - b);
+  const ys = [...new Set([...near.flatMap((o) => [o.y - TAG_H - GAP, o.y + T + GAP, o.y + T + 2 * GAP]), ...ends.flatMap((o) => [o.y, o.y + T / 2, o.y + T])].map(Math.round))].sort((a, b) => a - b);
+  /** @type {MapPipe[]} */
+  const mine = [];
+  const order = [...kids].sort((a, b) => Math.abs(a.x - ln.x) + Math.abs(a.y - ln.y) - Math.abs(b.x - ln.x) - Math.abs(b.y - ln.y));
+  for (const k of order) {
+    const pts = freeWay(ln, k, xs, ys, near, laid, mine);
+    const p = mkPipe(lead, k.id, pts, pts.slice(1, -1).map(() => R0));
+    mine.push(p);
+  }
+  return mine;
+}
+
+/** freeWay: the cheapest orthogonal way from lead ln into report k (A* on the grid xs by ys).
+ * @param {MapNode} ln @param {MapNode} k @param {number[]} xs @param {number[]} ys
+ * @param {MapNode[]} near the tiles round @param {MapPipe[]} laid other leads' pipes
+ * @param {MapPipe[]} mine this lead's lines laid so far @returns {MapPoint[]} */
+function freeWay(ln, k, xs, ys, near, laid, mine) {
+  const px = ln.x + T / 2, pb = ln.y + T, my = ln.y + T / 2, cx = k.x + T / 2, cy = k.y + T / 2;
+  // A spot is open when it is off every tile (and tag) by FREE_AIR, the lead's and report's own
+  // ports aside.
+  const boxes = near.map((o) => [o.x - FREE_AIR, o.y - TAG_H - FREE_AIR, o.x + T + FREE_AIR, o.y + T + FREE_AIR, o.id === ln.id || o.id === k.id ? 1 : 0]);
+  const inBox = (x, y, b) => x > b[0] && x < b[2] && y > b[1] && y < b[3];
+  const port = (x, y) => (Math.abs(x - px) < 0.5 && Math.abs(y - pb) < 0.5) || (Math.abs(y - my) < 0.5 && (Math.abs(x - ln.x) < 0.5 || Math.abs(x - ln.x - T) < 0.5))
+    || (Math.abs(x - cx) < 0.5 && Math.abs(y - k.y) < 0.5) || (Math.abs(y - cy) < 0.5 && (Math.abs(x - k.x) < 0.5 || Math.abs(x - k.x - T) < 0.5));
+  const open = (x, y) => port(x, y) || !boxes.some((b) => inBox(x, y, b));
+  const segOpen = (a, b) => {
+    const lo = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y) }, hi = { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) };
+    for (const bx of boxes) {
+      // Its own tile is entered only at the port, straight in: never along or through it.
+      const ix0 = Math.max(lo.x, bx[0]), ix1 = Math.min(hi.x, bx[2]), iy0 = Math.max(lo.y, bx[1]), iy1 = Math.min(hi.y, bx[3]);
+      if (lo.x === hi.x ? (lo.x > bx[0] && lo.x < bx[2] && iy1 - iy0 > 0.5) : (lo.y > bx[1] && lo.y < bx[3] && ix1 - ix0 > 0.5)) {
+        if (!bx[4]) return false;
+        const end = port(a.x, a.y) ? a : port(b.x, b.y) ? b : null;
+        if (!end) return false;
+        const o = end === a ? b : a; // the stretch must come into the port from outside the tile box
+        const t = near.find((n) => Math.abs(n.x - bx[0] - FREE_AIR) < 0.5 && Math.abs(n.y - TAG_H - bx[1] - FREE_AIR) < 0.5);
+        if (!t) return false;
+        const out = o.x <= t.x - 0.5 || o.x >= t.x + T + 0.5 || o.y <= t.y - TAG_H - 0.5 || o.y >= t.y + T + 0.5;
+        const straight = (Math.abs(end.y - (t.y + T / 2)) < 0.5 && lo.y === hi.y) || (Math.abs(end.x - (t.x + T / 2)) < 0.5 && lo.x === hi.x);
+        if (!out || !straight) return false;
+        // Into the report's top from above only, out of the lead's bottom downwards only.
+        if (t.id === k.id && lo.x === hi.x && o.y > end.y) return false;
+        if (t.id === ln.id && lo.x === hi.x && o.y < end.y) return false;
+      }
+    }
+    return true;
+  };
+  const xi = (x) => xs.indexOf(Math.round(x)), yi = (y) => ys.indexOf(Math.round(y));
+  const gx0 = xs[0], gx1 = xs[xs.length - 1], gy0 = ys[0], gy1 = ys[ys.length - 1];
+  const segs = laid.flatMap((p) => p.pts.slice(1).map((q, i) => [p.pts[i], q]))
+    .filter(([u, v]) => Math.max(u.x, v.x) >= gx0 && Math.min(u.x, v.x) <= gx1 && Math.max(u.y, v.y) >= gy0 && Math.min(u.y, v.y) <= gy1);
+  const own = mine.flatMap((p) => p.pts.slice(1).map((q, i) => [p.pts[i], q]));
+  const stepCost = (a, b, d0, d1, startY) => {
+    let c = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+    if (d0 >= 0 && d0 !== d1) c += FREE_BEND;
+    if (b.y < a.y && b.y < startY) c += FREE_UP * (Math.min(a.y, startY) - b.y);
+    const flat = Math.abs(a.y - b.y) < 0.5, lo = flat ? Math.min(a.x, b.x) : Math.min(a.y, b.y), hi = flat ? Math.max(a.x, b.x) : Math.max(a.y, b.y);
+    for (const o of near) {
+      if (o.id === k.id || o.id === ln.id) continue;
+      const hug = flat ? (Math.abs(a.y - o.y - T) <= GAP + 0.5 || Math.abs(a.y - o.y + TAG_H) <= GAP + 0.5) && hi > o.x && lo < o.x + T
+        : (Math.abs(a.x - o.x) <= GAP + 0.5 || Math.abs(a.x - o.x - T) <= GAP + 0.5) && hi > o.y - TAG_H && lo < o.y + T;
+      if (hug) c += FREE_HUG * (hi - lo);
+    }
+    for (const [u, v] of segs) {
+      if (cuts(a, b, u, v)) c += CROSS_COST;
+      else if (runsShare(a, b, u, v)) c += CROSS_COST;
+    }
+    if (own.some(([u, v]) => runsShare(a, b, u, v) && onStretch(a, u, v) && onStretch(b, u, v))) c -= (1 - FREE_SHARE) * (Math.abs(a.x - b.x) + Math.abs(a.y - b.y));
+    return c;
+  };
+  // Starts: the lead's bottom middle (going down), its sides' middles (going out sideways).
+  const starts = [[px, pb, 0], [ln.x, my, 3], [ln.x + T, my, 2]];
+  const goal = (x, y, d) => (Math.abs(x - cx) < 0.5 && Math.abs(y - k.y) < 0.5 && d === 0) || (Math.abs(y - cy) < 0.5 && ((Math.abs(x - k.x) < 0.5 && d === 2) || (Math.abs(x - k.x - T) < 0.5 && d === 3)));
+  const best = new Map(), from = new Map();
+  /** @type {FreeStep[]} */
+  let q = [];
+  for (const [x, y, d] of starts) {
+    const s = { i: xi(x), j: yi(y), d, cost: 0 };
+    if (s.i < 0 || s.j < 0) continue;
+    best.set(`${s.i},${s.j},${d}`, 0); q.push(s);
+  }
+  const h = (x, y) => Math.abs(x - cx) + Math.abs(y - k.y) * 0.5;
+  let end = null;
+  const f = (n) => n.cost + h(xs[n.i], ys[n.j]);
+  const push = (n) => { // a binary heap on cost plus the estimate left
+    q.push(n);
+    for (let c = q.length - 1; c > 0;) { const pa = (c - 1) >> 1; if (f(q[pa]) <= f(q[c])) break; [q[pa], q[c]] = [q[c], q[pa]]; c = pa; }
+  };
+  const pop = () => {
+    const top = q[0], last = q.pop();
+    if (q.length) {
+      q[0] = last;
+      for (let c = 0; ;) {
+        const l = 2 * c + 1, r = l + 1; let m = c;
+        if (l < q.length && f(q[l]) < f(q[m])) m = l;
+        if (r < q.length && f(q[r]) < f(q[m])) m = r;
+        if (m === c) break;
+        [q[m], q[c]] = [q[c], q[m]]; c = m;
+      }
+    }
+    return top;
+  };
+  const seed = q; q = [];
+  for (const n of seed) push(n);
+  while (q.length) {
+    const s = pop();
+    const key = `${s.i},${s.j},${s.d}`;
+    if (s.cost > best.get(key)) continue;
+    const x = xs[s.i], y = ys[s.j];
+    if (goal(x, y, s.d) && from.has(key)) { end = key; break; }
+    const startY = pb;
+    for (const [d, di, dj] of [[0, 0, 1], [1, 0, -1], [2, 1, 0], [3, -1, 0]]) {
+      if ((s.d === 0 && d === 1) || (s.d === 1 && d === 0) || (s.d === 2 && d === 3) || (s.d === 3 && d === 2)) continue;
+      if (!from.has(key) && d !== s.d) continue; // out of a port straight first
+      const i2 = s.i + di, j2 = s.j + dj;
+      if (i2 < 0 || j2 < 0 || i2 >= xs.length || j2 >= ys.length) continue;
+      const a = { x, y }, b = { x: xs[i2], y: ys[j2] };
+      if (!open(b.x, b.y) && !goal(b.x, b.y, d)) continue;
+      if (!segOpen(a, b)) continue;
+      const c = s.cost + stepCost(a, b, from.has(key) ? s.d : -1, d, startY);
+      const k2 = `${i2},${j2},${d}`;
+      if (c < (best.get(k2) ?? Infinity)) { best.set(k2, c); from.set(k2, key); push({ i: i2, j: j2, d, cost: c }); }
+    }
+  }
+  if (!end) return [{ x: px, y: pb }, { x: px, y: (pb + k.y) / 2 }, { x: cx, y: (pb + k.y) / 2 }, { x: cx, y: k.y }];
+  const pts = [];
+  for (let key = end; key; key = from.get(key)) { const [i, j] = key.split(',').map(Number); pts.unshift({ x: xs[i], y: ys[j] }); }
+  // Only the corners stay.
+  return pts.filter((p, n) => n === 0 || n === pts.length - 1 || !((Math.abs(pts[n - 1].x - p.x) < 0.5 && Math.abs(pts[n + 1].x - p.x) < 0.5) || (Math.abs(pts[n - 1].y - p.y) < 0.5 && Math.abs(pts[n + 1].y - p.y) < 0.5)));
+}
+
+/** onStretch: whether a point lies on a straight stretch. @param {MapPoint} a @param {MapPoint} u
+ * @param {MapPoint} v @returns {boolean} */
+function onStretch(a, u, v) {
+  return a.x >= Math.min(u.x, v.x) - 0.5 && a.x <= Math.max(u.x, v.x) + 0.5 && a.y >= Math.min(u.y, v.y) - 0.5 && a.y <= Math.max(u.y, v.y) + 0.5;
 }
 
 /** busPipe: the pipe from a bus's lead to one of its reports: out of the bundle at s0 and across
