@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -212,9 +213,11 @@ func TestMapBeforeTeams(t *testing.T) {
 	}
 }
 
-// TestMapPrunesGone: the spots of agents gone from the deck and the team
-// file go only once the deck has its full agent list (DeckSettled); d4,
-// named in the team file but not on the deck, keeps its spot.
+// TestMapPrunesGone: a spot moved by hand outlasts its agent. Once the deck
+// has its full agent list (DeckSettled), the map's opening read forgets the
+// spot of an agent gone from the deck and the team file only when it was
+// last moved more than 30 days ago; live reads forget nothing. d4, named in
+// the team file but not on the deck, keeps its spot.
 func TestMapPrunesGone(t *testing.T) {
 	s := viewServer(t)
 	h := s.UnixHandler(nil)
@@ -229,17 +232,32 @@ func TestMapPrunesGone(t *testing.T) {
 	if l := s.Views.Get("Desk"); !l.Nodes["zz9"].Hand {
 		t.Fatalf("zz9's spot went before the deck had its agent list")
 	}
+	// A drag 31 days ago, of another agent gone from the deck.
+	if err := s.Views.Apply("Desk", teams.Move{Nodes: map[string]teams.Point{"zz8": {X: 2484, Y: 516}}}, time.Now().Add(-31*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 	settled := false
 	s.DeckSettled = func() bool { return settled }
-	getMapOf(t, s, "Desk")
-	if _, ok := s.Views.Get("Desk").Nodes["zz9"]; !ok {
-		t.Fatalf("zz9's spot went before the deck settled")
+	getMapOf(t, s, "Desk&open=1")
+	if _, ok := s.Views.Get("Desk").Nodes["zz8"]; !ok {
+		t.Fatalf("zz8's spot went before the deck settled")
 	}
 	settled = true
+	// Live reads never forget a spot.
 	getMapOf(t, s, "Desk")
+	for _, id := range []string{"zz8", "zz9", "d4"} {
+		if _, ok := s.Views.Get("Desk").Nodes[id]; !ok {
+			t.Errorf("a live read dropped %s's spot", id)
+		}
+	}
+	// Opening the map forgets only the hand spot last moved over 30 days ago.
+	getMapOf(t, s, "Desk&open=1")
 	l := s.Views.Get("Desk")
-	if _, ok := l.Nodes["zz9"]; ok {
-		t.Errorf("zz9 (gone from the deck and the team file) kept its spot")
+	if _, ok := l.Nodes["zz8"]; ok {
+		t.Errorf("zz8 (gone, moved 31 days ago) kept its spot")
+	}
+	if !l.Nodes["zz9"].Hand {
+		t.Errorf("zz9 (gone, moved just now) lost its spot")
 	}
 	if !l.Nodes["d4"].Hand {
 		t.Errorf("d4 (still in the team file) lost its spot")

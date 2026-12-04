@@ -839,6 +839,53 @@ func TestPlaceNudgesOverlap(t *testing.T) {
 	}
 }
 
+// TestHandSpotsMeet: two tiles moved by hand on each other (a drop puts a
+// tile on a free cell, so from a copy of the views, say) both stay where
+// they are, open or live; only tiles nobody moved make room.
+func TestHandSpotsMeet(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		f := org([]int{6, 5}, 2, 3)
+		v, _ := OpenViews("")
+		f.place(v, t0)
+		l := v.Get("Desk")
+		l.Nodes["one000"] = Spot{X: 3996, Y: 1500, At: t0.Add(time.Minute), Hand: true, Parent: "top001", Tree: true}
+		l.Nodes["one001"] = Spot{X: 4020, Y: 1524, At: t0.Add(2 * time.Minute), Hand: true, Parent: "top001", Tree: true}
+		v.doc.Views["Desk"] = l
+		before := v.Get("Desk")
+		at, _ := f.placeAs(v, t0.Add(3*time.Minute), live)
+		for _, id := range []string{"one000", "one001"} {
+			if b, n := before.Nodes[id], at[id]; n.X != b.X || n.Y != b.Y || !v.Get("Desk").Nodes[id].Hand {
+				t.Errorf("live %v: %s moved from (%g, %g) to (%g, %g)", live, id, b.X, b.Y, n.X, n.Y)
+			}
+		}
+		for _, o := range overlaps(at) {
+			if o != "one000/one001" {
+				t.Errorf("live %v: overlap %s", live, o)
+			}
+		}
+	}
+}
+
+// TestRelinkKeepsDrop: an agent moved by hand gets a new lead. Its tile
+// stays where it was dropped, open or live, and its spot says the new
+// parent.
+func TestRelinkKeepsDrop(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		f := org([]int{6, 5}, 2, 3)
+		v, _ := OpenViews("")
+		f.place(v, t0)
+		_ = v.Apply("Desk", Move{Nodes: map[string]Point{"m0103": {X: -1164, Y: 60}}}, t0.Add(time.Minute))
+		f.place(v, t0.Add(2*time.Minute))
+		drop := v.Get("Desk").Nodes["m0103"]
+		f.relink("m0103", "m0001")
+		f.placeAs(v, t0.Add(3*time.Minute), live)
+		f.place(v, t0.Add(4*time.Minute)) // and the next open
+		if s := v.Get("Desk").Nodes["m0103"]; !s.Hand || s.X != drop.X || s.Y != drop.Y || s.Parent != "m0001" {
+			t.Errorf("live %v: m0103's spot %+v, want kept at (%g, %g) with parent m0001", live, s, drop.X, drop.Y)
+		}
+	}
+}
+
 // TestApplyFreeCell: a tile dropped on another (or on its tag) is saved at
 // the nearest free cell, on the grid; one dropped on free ground stays
 // there, snapped.
@@ -1188,49 +1235,53 @@ func TestRepackOnUpgrade(t *testing.T) {
 	}
 }
 
-// TestPruneGone: a saved spot goes once its agent is neither on the deck nor
-// named in the team file; one the team file still names stays, and without
-// the deck's list (OnDeck) nothing goes.
+// TestPruneGone: a spot moved by hand outlasts its agent: once the agent is
+// neither on the deck nor named in the team file, the spot goes only as the
+// map opens and only when it was last moved more than 30 days ago. One the
+// team file still names stays, and without the deck's list (OnDeck) nothing
+// goes.
 func TestPruneGone(t *testing.T) {
 	f := org([]int{2}, 1, 0)
 	v, _ := OpenViews("")
 	f.place(v, t0)
 	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"old001": {X: 2004, Y: 516}, "old002": {X: 2244, Y: 516}}}, t0.Add(time.Minute))
+	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"old003": {X: 2484, Y: 516}}}, t0.Add(-31*24*time.Hour))
 	file := Empty()
 	file.Root = "top001"
 	file.ReportsTo = map[string]string{"old002": "top001"}
-	build := func() Map {
-		m := BuildMap(file, f.agents, "Desk")
-		return m
-	}
-	m := build()
-	v.Place("Desk", &m, f.project, t0.Add(2*time.Minute))
-	if l := v.Get("Desk"); len(l.Nodes) != len(f.agents)+2 {
-		t.Fatalf("without the deck's list a spot went: %d spots", len(l.Nodes))
-	}
 	var ids []string
 	for _, a := range f.agents {
 		ids = append(ids, a.ID)
 	}
-	for _, live := range []bool{true, false} {
-		m = build()
-		m.OnDeck(ids)
+	place := func(settled, live bool, at time.Time) Layout {
+		m := BuildMap(file, f.agents, "Desk")
+		if settled {
+			m.OnDeck(ids)
+		}
 		if live {
-			v.PlaceLive("Desk", &m, f.project, t0.Add(3*time.Minute))
+			v.PlaceLive("Desk", &m, f.project, at)
 		} else {
-			v.Place("Desk", &m, f.project, t0.Add(3*time.Minute))
+			v.Place("Desk", &m, f.project, at)
 		}
-		l := v.Get("Desk")
-		if _, ok := l.Nodes["old001"]; ok {
-			t.Errorf("live %v: the spot of old001 (gone from the deck and the team file) stayed", live)
-		}
-		if _, ok := l.Nodes["old002"]; !ok {
-			t.Errorf("live %v: the spot of old002 (still in the team file) went", live)
-		}
-		if len(l.Nodes) != len(f.agents)+1 {
-			t.Errorf("live %v: %d spots, want %d", live, len(l.Nodes), len(f.agents)+1)
+		return v.Get("Desk")
+	}
+	check := func(when string, l Layout, want ...string) {
+		t.Helper()
+		for _, id := range []string{"old001", "old002", "old003"} {
+			_, ok := l.Nodes[id]
+			if ok != slices.Contains(want, id) {
+				t.Errorf("%s: %s has a spot: %v, want %v", when, id, ok, !ok)
+			}
 		}
 	}
+	check("before the deck has its list", place(false, false, t0.Add(2*time.Minute)), "old001", "old002", "old003")
+	// Moved by hand, an agent's spot outlasts it, live always.
+	check("live read", place(true, true, t0.Add(3*time.Minute)), "old001", "old002", "old003")
+	// On open, one last moved more than 30 days ago goes; one the team file
+	// names stays.
+	check("open", place(true, false, t0.Add(3*time.Minute)), "old001", "old002")
+	check("live read 31 days on", place(true, true, t0.Add(31*24*time.Hour)), "old001", "old002")
+	check("open 31 days on", place(true, false, t0.Add(31*24*time.Hour)), "old002")
 }
 
 // TestOpenUnchangedWritesNothing: a second open of an unchanged deck moves

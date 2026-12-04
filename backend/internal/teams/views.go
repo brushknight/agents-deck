@@ -336,8 +336,9 @@ func (v *Views) Place(name string, m *Map, project map[string]string, now time.T
 // PlaceLive places m while the map is open and someone may be watching
 // (every read but the one that opens it, and event: map): nothing moves but
 // the agents that have to. A new agent gets a free spot next to its lead;
-// one linked to a new lead stays where it is if it already sits below it,
-// else it moves to a free spot next to it. Every other spot stays exactly.
+// one linked to a new lead stays where it is if it already sits below it or
+// was moved by hand, else it moves to a free spot next to it. Every other
+// spot stays exactly.
 // Only a view never arranged, or one a re-arrange button asked for, is
 // arranged in full.
 func (v *Views) PlaceLive(name string, m *Map, project map[string]string, now time.Time) {
@@ -361,8 +362,8 @@ func (v *Views) place(name string, m *Map, project map[string]string, now time.T
 	} else {
 		placeAll(&l, m, project, now.UTC())
 	}
-	if save && m.deck != nil {
-		l.prune(m)
+	if save && !live && m.deck != nil {
+		l.prune(m, now)
 	}
 	// Saved only when something changed: a read that places every tile
 	// where it was writes nothing.
@@ -398,8 +399,8 @@ func (v *Views) place(name string, m *Map, project map[string]string, now time.T
 // node's parent changed or it became a lead since it was placed, everything
 // nobody moved by hand is arranged again, so the tree stays a tree. A tile
 // moved by hand stays where it was dropped, relinked or not: only Tidy up
-// and Re-arrange all (Layout.Rearrange) drop such spots. It reports whether
-// it changed l.
+// and Re-arrange all (Layout.Rearrange) drop such spots, and the upgrade to
+// the grid checks them once (dropBadHand). It reports whether it changed l.
 func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool {
 	before := l.clone()
 	clearHandLive(l)
@@ -583,13 +584,13 @@ func boxesMeet(a, b Point) bool {
 	return math.Abs(a.X-b.X) < tile && a.Y-tagRoom < b.Y+tile && b.Y-tagRoom < a.Y+tile
 }
 
-// unstack makes sure no two of m's tiles overlap, whatever the saved spots:
-// hand spots stay first (the latest moved first), then the rest in the
-// map's order; a tile on one already kept moves to the nearest free spot,
-// searching outward a grid step (24) at a time, below its lead and above
-// its reports when such a spot is near. A moved spot is no longer a hand
-// spot; live, it is marked Live, so the next open arranges it. It reports
-// whether it moved any.
+// unstack moves the tiles nobody moved by hand off the others, whatever the
+// saved spots: hand spots never move (two that meet both stay), then the
+// rest in the map's order; a tile on one already kept moves to the nearest
+// free spot, searching outward a grid step (24) at a time, below its lead
+// and above its reports when such a spot is near. Live, a moved spot is
+// marked Live, so the next open arranges it. It reports whether it moved
+// any.
 func unstack(l *Layout, m *Map, now time.Time, live bool) bool {
 	order := make([]string, 0, len(m.Nodes))
 	for _, n := range m.Nodes {
@@ -603,12 +604,7 @@ func unstack(l *Layout, m *Map, now time.Time, live bool) bool {
 		}
 		return 1
 	}
-	slices.SortStableFunc(order, func(a, b string) int {
-		if c := cmp.Compare(rank(a), rank(b)); c != 0 || rank(a) == 1 {
-			return c
-		}
-		return l.Nodes[b].At.Compare(l.Nodes[a].At) // the latest drag first
-	})
+	slices.SortStableFunc(order, func(a, b string) int { return cmp.Compare(rank(a), rank(b)) })
 	parent := map[string]string{}
 	for _, n := range m.Nodes {
 		parent[n.ID] = n.Parent
@@ -618,7 +614,7 @@ func unstack(l *Layout, m *Map, now time.Time, live bool) bool {
 	for _, id := range order {
 		s := l.Nodes[id]
 		p := Point{s.X, s.Y}
-		if slices.ContainsFunc(kept, func(k Point) bool { return boxesMeet(p, k) }) {
+		if !s.Hand && slices.ContainsFunc(kept, func(k Point) bool { return boxesMeet(p, k) }) {
 			lo, hi := math.Inf(-1), math.Inf(1) // the rows it may take: below its lead, above its reports
 			if ps, ok := l.Nodes[parent[id]]; ok && parent[id] != id {
 				lo = ps.Y
@@ -675,11 +671,12 @@ func placeLive(l *Layout, m *Map, project map[string]string, now time.Time) bool
 	clearHandLive(l)
 	kids, parent := treeOf(m)
 	project = leadsJoin(project, kids, parent)
-	// Linked to a new lead and not below it: off its spot, to be placed again.
+	// Linked to a new lead and not below it: off its spot, to be placed
+	// again, unless it was moved by hand.
 	for _, n := range m.Nodes {
 		s, ok := l.Nodes[n.ID]
 		p, pok := l.Nodes[parent[n.ID]]
-		if ok && s.Tree && s.Parent != n.Parent && pok && s.Y <= p.Y {
+		if ok && !s.Hand && s.Tree && s.Parent != n.Parent && pok && s.Y <= p.Y {
 			delete(l.Nodes, n.ID)
 		}
 	}
@@ -727,13 +724,20 @@ func placeLive(l *Layout, m *Map, project map[string]string, now time.Time) bool
 	return len(moved) > 0 || unstacked
 }
 
+// handKeep is how long the spot of a tile moved by hand outlasts its agent:
+// one gone from the deck and the team file keeps it, for when it comes
+// back, until it was last moved this long ago.
+const handKeep = 30 * 24 * time.Hour
+
 // prune forgets the spots of agents that are gone: neither on the deck
 // (m.deck) nor named in the team file. One the team file still names keeps
-// its spot, for when it comes back.
-func (l *Layout) prune(m *Map) bool {
+// its spot, for when it comes back, and so does one moved by hand in the
+// last 30 days (handKeep). Only as the map opens (Place), never on a live
+// read.
+func (l *Layout) prune(m *Map, now time.Time) bool {
 	gone := false
-	for id := range l.Nodes {
-		if !m.deck[id] && !m.named[id] {
+	for id, s := range l.Nodes {
+		if !m.deck[id] && !m.named[id] && (!s.Hand || now.Sub(s.At) > handKeep) {
 			delete(l.Nodes, id)
 			gone = true
 		}
