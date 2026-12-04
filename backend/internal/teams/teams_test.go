@@ -39,7 +39,6 @@ func TestCheck(t *testing.T) {
 		{"two parents, two teams", func(f *File) {
 			f.Teams = append(f.Teams, Team{Name: "Docs", Project: "docs", Lead: "lead02", Members: []string{"eng001"}})
 		}, "two parents"},
-		{"two parents, team and reportsTo", func(f *File) { f.ReportsTo["eng001"] = "res001" }, "two parents"},
 		{"loop", func(f *File) {
 			f.Root = ""
 			f.ReportsTo = map[string]string{"aaa001": "bbb001", "bbb001": "ccc001", "ccc001": "aaa001"}
@@ -60,6 +59,12 @@ func TestCheck(t *testing.T) {
 	if err := f.Check(); err != nil {
 		t.Errorf("a team and reportsTo agreeing: %v", err)
 	}
+	// reportsTo moves a member out from under its lead.
+	f = garden()
+	f.ReportsTo["eng001"] = "res001"
+	if err := f.Check(); err != nil {
+		t.Errorf("a member moved by reportsTo: %v", err)
+	}
 }
 
 func TestParents(t *testing.T) {
@@ -76,6 +81,12 @@ func TestParents(t *testing.T) {
 	f.ReportsTo["lead01"] = "res001"
 	if got, _ := f.Parents(); got["lead01"] != "res001" {
 		t.Errorf("a lead with reportsTo: parent %q", got["lead01"])
+	}
+	// reportsTo wins over a team: the member moves, its team stays.
+	f = garden()
+	f.ReportsTo["eng001"] = "res001"
+	if got, _ := f.Parents(); got["eng001"] != "res001" || got["des001"] != "lead01" {
+		t.Errorf("a member with reportsTo: %v", got)
 	}
 	// No root: leads have no parent.
 	f = garden()
@@ -113,9 +124,10 @@ func TestPlace(t *testing.T) {
 		"lead01": {"boss01", RoleLead, false},
 		"eng001": {"lead01", RoleMember, false},
 		"res001": {"boss01", RoleMember, false},
-		"new001": {"", RoleSolo, true},
-		"loose1": {"", RoleSolo, false},
-		"bare01": {"", RoleSolo, false},
+		// Agents the file doesn't name report to the root, and a default parent is no orphan.
+		"new001": {"boss01", RoleMember, false},
+		"loose1": {"boss01", RoleMember, false},
+		"bare01": {"boss01", RoleMember, false},
 	}
 	for _, a := range agents {
 		w := want[a.ID]
@@ -124,14 +136,22 @@ func TestPlace(t *testing.T) {
 		}
 	}
 
-	// The root leaves: the lead is an orphan, its member isn't; then the lead leaves too.
-	agents = []model.Agent{agent("eng001", "garden-app", model.Running), agent("lead01", "garden-app", model.Running)}
+	// The root leaves: those that report to it by default aren't orphans, the
+	// one named in reportsTo is; then the lead leaves too.
+	agents = []model.Agent{agent("eng001", "garden-app", model.Running), agent("lead01", "garden-app", model.Running),
+		agent("res001", "research", model.Idle), agent("new001", "tools", model.Idle)}
 	Place(garden(), agents)
 	if agents[0].Orphan || agents[0].Parent != "lead01" {
 		t.Errorf("member with its lead here: %+v", agents[0])
 	}
-	if !agents[1].Orphan {
-		t.Errorf("lead whose root is gone isn't an orphan")
+	if agents[1].Orphan || agents[1].Parent != "boss01" {
+		t.Errorf("lead whose root is gone: %+v", agents[1])
+	}
+	if !agents[2].Orphan {
+		t.Errorf("reportsTo a gone root isn't an orphan")
+	}
+	if agents[3].Orphan || agents[3].Parent != "boss01" {
+		t.Errorf("unnamed agent with the root gone: %+v", agents[3])
 	}
 	agents = []model.Agent{agent("eng001", "garden-app", model.Running)}
 	Place(garden(), agents)
@@ -145,6 +165,16 @@ func TestPlace(t *testing.T) {
 	Place(f, agents)
 	if agents[0].Orphan || agents[0].Role != RoleLead {
 		t.Errorf("lead without a root: %+v", agents[0])
+	}
+	// No root: an agent the file doesn't name has no parent, as before; in a
+	// project with a team it is an orphan.
+	agents = []model.Agent{agent("new001", "garden-app", model.Idle), agent("loose1", "tools", model.Idle)}
+	Place(f, agents)
+	if agents[0].Parent != "" || agents[0].Role != RoleSolo || !agents[0].Orphan {
+		t.Errorf("no root, teamed project: %+v", agents[0])
+	}
+	if agents[1].Parent != "" || agents[1].Role != RoleSolo || agents[1].Orphan {
+		t.Errorf("no root, no team: %+v", agents[1])
 	}
 	// An empty file: everyone solo, nobody an orphan.
 	agents = []model.Agent{agent("eng001", "garden-app", model.Idle)}
@@ -206,7 +236,8 @@ func TestBuildMap(t *testing.T) {
 	if want := []string{"boss01", "lead01", "eng001", "tool01", "des001", "res001"}; !reflect.DeepEqual(ids, want) {
 		t.Errorf("nodes %v, want %v", ids, want)
 	}
-	wantLines := [][2]string{{"boss01", "lead01"}, {"lead01", "eng001"}, {"lead01", "des001"}, {"boss01", "res001"}}
+	// tool01 isn't in the file: it reports to the root.
+	wantLines := [][2]string{{"boss01", "lead01"}, {"lead01", "eng001"}, {"boss01", "tool01"}, {"lead01", "des001"}, {"boss01", "res001"}}
 	if !reflect.DeepEqual(m.Lines, wantLines) {
 		t.Errorf("lines %v, want %v", m.Lines, wantLines)
 	}
@@ -222,41 +253,6 @@ func TestBuildMap(t *testing.T) {
 	}
 }
 
-// Agents not in the team file (solo) stay out of the problem lists when the
-// file has a tree, and count like any other with an empty file.
-func TestBuildMapUnassigned(t *testing.T) {
-	mk := func() []model.Agent {
-		return []model.Agent{
-			agent("lead01", "garden-app", model.Error),
-			agent("solo01", "tools", model.Error),
-			agent("solo02", "garden-app", model.Running), // in a teamed project, no parent
-		}
-	}
-	for _, c := range []struct {
-		name string
-		f    File
-		want Problems
-	}{
-		{"root only", File{Version: 1, Root: "lead01"},
-			Problems{Stuck: []string{"lead01"}, Error: []string{"lead01"}, Orphan: []string{}}},
-		{"a team", File{Version: 1, Teams: []Team{{Name: "Garden", Project: "garden-app", Lead: "lead01"}}},
-			Problems{Stuck: []string{"lead01"}, Error: []string{"lead01"}, Orphan: []string{}}},
-		{"empty file", Empty(),
-			Problems{Stuck: []string{"lead01", "solo01", "solo02"}, Error: []string{"lead01", "solo01"}, Orphan: []string{}}},
-	} {
-		agents := mk()
-		Place(c.f, agents)
-		for i := range agents {
-			agents[i].Stuck = true
-		}
-		if c.name == "a team" && (agents[2].Role != RoleSolo || !agents[2].Orphan) {
-			t.Fatalf("%s: solo02 role %q orphan %v, want a solo orphan", c.name, agents[2].Role, agents[2].Orphan)
-		}
-		if m := BuildMap(c.f, agents, "Desk"); !reflect.DeepEqual(m.Problems, c.want) {
-			t.Errorf("%s: problems %+v, want %+v", c.name, m.Problems, c.want)
-		}
-	}
-}
 
 func TestValidView(t *testing.T) {
 	for v, ok := range map[string]bool{"Desk": true, "Wall 2": true, "side_screen-1": true, "": false, " lead": false,

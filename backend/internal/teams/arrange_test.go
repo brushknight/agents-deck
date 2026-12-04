@@ -11,8 +11,9 @@ import (
 
 // fleet is a top agent; teams, each a lead with its reports, in a project
 // of the team's own ("Team A"...); singles under the top agent with no
-// project; and loose agents not in the team file, a third of them with no
-// project and the rest in "Side 1" to "Side 3". Roles are as Place gives them.
+// project; and loose agents not in the team file (so under the top agent), a
+// third of them with no project and the rest in "Side 1" to "Side 3". Roles
+// are as Place gives them.
 type fleet struct {
 	agents  []model.Agent
 	project map[string]string
@@ -35,7 +36,7 @@ func org(sizes []int, singles, loose int) fleet {
 	}
 	for i := range loose {
 		id := fmt.Sprintf("loose%d", i)
-		f.agents = append(f.agents, model.Agent{ID: id, Role: RoleSolo})
+		f.agents = append(f.agents, model.Agent{ID: id, Parent: "top001", Role: RoleMember})
 		if i%3 != 0 {
 			f.project[id] = fmt.Sprintf("Side %d", 1+i%3)
 		}

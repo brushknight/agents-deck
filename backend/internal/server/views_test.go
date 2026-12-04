@@ -121,8 +121,9 @@ func TestGetHierarchy(t *testing.T) {
 	h := s.LocalHandler()
 	_, out := rpc(h, "/mcp", tok["looker"], call("get_hierarchy", nil))
 	text, isErr := toolText(t, out)
-	want := "lead boss01 \"Boss\" idle\n  busy \"busy\" working\n    ask \"ask\" waiting"
-	if isErr || !strings.HasPrefix(text, want) || !strings.Contains(text, `ext "elsewhere" idle  solo`) {
+	// Agents the file doesn't name sit under the root.
+	want := "lead boss01 \"Boss\" idle\n  a1 \"one\" idle\n  busy \"busy\" working\n    ask \"ask\" waiting"
+	if isErr || !strings.HasPrefix(text, want) || !strings.Contains(text, "\n  ext \"elsewhere\" idle\n") || strings.Contains(text, "solo") {
 		t.Errorf("get_hierarchy:\n%s", text)
 	}
 	_, out = rpc(h, "/mcp", tok["looker"], call("list_agents", nil))

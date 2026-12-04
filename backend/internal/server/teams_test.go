@@ -76,8 +76,8 @@ func TestTeamsAPI(t *testing.T) {
 	if a := got["c3"]; a.Role != "member" || a.Parent != "b2" || a.Orphan {
 		t.Errorf("member: role %q parent %q orphan %v", a.Role, a.Parent, a.Orphan)
 	}
-	if a := got["e5"]; a.Role != "solo" || !a.Orphan {
-		t.Errorf("in the team's project, not in the file: role %q orphan %v", a.Role, a.Orphan)
+	if a := got["e5"]; a.Role != "member" || a.Parent != "a1" || a.Orphan {
+		t.Errorf("not in the file: role %q parent %q orphan %v, want a member of the root", a.Role, a.Parent, a.Orphan)
 	}
 
 	var m teams.Map
@@ -92,8 +92,8 @@ func TestTeamsAPI(t *testing.T) {
 	if last.ID != "d4" || !last.Gone || last.Parent != "b2" {
 		t.Errorf("gone member: %+v", last)
 	}
-	// e5 is an orphan on its own, but unassigned: not in the team file, so not a problem.
-	if len(m.Lines) != 3 || len(m.Problems.Orphan) != 0 {
+	// e5 isn't in the file: the root has a line to it.
+	if len(m.Lines) != 4 || m.Lines[2] != [2]string{"a1", "e5"} || len(m.Problems.Orphan) != 0 {
 		t.Errorf("lines %v, problems %+v", m.Lines, m.Problems)
 	}
 	if w := do(h, "GET", "/v1/map?view=../x", "", nil); w.Code != 400 {
@@ -164,7 +164,7 @@ func TestMapEvent(t *testing.T) {
 			continue
 		}
 		var m teams.Map
-		if err := json.Unmarshal([]byte(data), &m); err != nil || m.View.Name != "Wall" || len(m.Lines) != 3 {
+		if err := json.Unmarshal([]byte(data), &m); err != nil || m.View.Name != "Wall" || len(m.Lines) != 4 {
 			t.Fatalf("map event: %v %s", err, data)
 		}
 		break

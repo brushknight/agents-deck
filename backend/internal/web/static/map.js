@@ -73,7 +73,6 @@ const T = 120; // a tile, in map units
 const GAP = 9; // between bundled pipes (the website's agent lines)
 const R0 = 15; // a pipe's corner
 const CHIP_ZOOM = 0.4; // below this zoom, tiles turn into name chips
-const UNASSIGNED_KEY = 'mapUnassignedShown'; // "0" = hidden by choice; anything else shows them
 const PIPE = 'rgba(255, 255, 255, 0.12)'; // the website's pipe: the site's neutral grey
 const QMARK = '#9A968C'; // the "?" node: the site's muted ink
 const PIPE_LIGHT = 'rgba(10, 10, 10, 0.22)'; // the light wall's pipe
@@ -155,11 +154,6 @@ const FILTERS = {
   orphan: (n) => n.orphan,
 };
 
-// unassigned: an agent the team file doesn't name (a one-off or old session). The map hides
-// them unless "Show unassigned" is on.
-/** @param {MapNode} n */
-const unassigned = (n) => n.role === 'solo';
-
 // pipeColor: a line's colour. Half chroma only when both its agents are idle. The pipe is the
 // site's neutral grey; a tint, if one comes, goes here.
 /** @param {boolean} bothIdle */
@@ -215,16 +209,19 @@ const CLOCK = '<svg viewBox="0 0 16 16" width="100%" height="100%" fill="none" s
  */
 
 /**
- * TeamFileBody: GET /v1/teams, the parts the tags read.
+ * TeamFileBody: the team file, GET and PUT /v1/teams (docs/protocol.md).
  * @typedef {Object} TeamFileBody
+ * @property {number} [version]
  * @property {string} [root]
  * @property {TeamEntry[]} [teams]
+ * @property {Object<string, string>} [reportsTo]  agent id -> the id it reports to, set by hand
  */
 
 /**
  * TeamEntry: one team of the team file.
  * @typedef {Object} TeamEntry
  * @property {string} name
+ * @property {string} [project]
  * @property {string} lead
  * @property {string[]} [members]
  */
@@ -897,7 +894,6 @@ export class AgentMap {
     const tools = el('div', { class: 'mapbar maptools', role: 'toolbar', 'aria-label': 'Tools' }, this.arrowBtn, this.handBtn,
       el('span', { class: 'mapsep' }),
       filt('stuck', 'Show stuck agents', ICON.stuck), filt('error', 'Show agents in error', ICON.error), filt('orphan', 'Show orphans', ICON.orphan),
-      this.unassignedBtn = btn('Show unassigned: agents not in the team file', ICON.unassigned, () => this.setUnassigned(!this.showUnassigned)),
       el('span', { class: 'mapsep' }),
       this.arrangeBtn = btn('Re-arrange: every tile you haven\'t moved goes back in order', ICON.arrange, () => this.arrange()),
       this.wallBtn = btn('Wall: full screen, for a screen on the wall (Esc leaves)', ICON.wall, () => this.setWall(!this.wall)));
@@ -906,17 +902,19 @@ export class AgentMap {
     this.lightBtn = btn('Light wall', ICON.light, () => this.setLight(!this.light));
     this.lightBtn.classList.add('maplight');
     tools.append(this.lightBtn);
-    this.showUnassigned = false;
-    // Shown unless hidden on this computer. The key is new: a choice saved when hidden was the
-    // default is forgotten once.
-    this.showUnassigned = true;
-    try { this.showUnassigned = localStorage.getItem(UNASSIGNED_KEY) !== '0'; } catch (e) { /* private mode */ }
-    this.unassignedBtn.classList.toggle('on', this.showUnassigned);
-    this.unassignedBtn.setAttribute('aria-pressed', String(this.showUnassigned));
     const zoom = el('div', { class: 'mapbar mapzoom', role: 'toolbar', 'aria-label': 'Zoom' },
       btn('Zoom out', ICON.minus, () => this.zoomStep(-1)), this.pct, btn('Zoom in', ICON.plus, () => this.zoomStep(1)),
       el('span', { class: 'mapsep' }), btn('Fit every agent', ICON.fit, () => this.fit()));
-    this.cv.append(this.canvas, this.world, this.marq, this.selbox, tools, zoom, this.hint);
+    this.linkSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    this.linkSvg.setAttribute('class', 'maplink');
+    this.linkSvg.setAttribute('aria-hidden', 'true');
+    this.linkLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    this.linkSvg.append(this.linkLine);
+    this.linkSvg.classList.add('off');
+    this.menu = el('div', { class: 'mapmenu', role: 'menu', hidden: true });
+    this.picker = el('div', { class: 'mappick', role: 'dialog', 'aria-label': 'Who it reports to', hidden: true });
+    this.menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); this.closeMenus(); this.cv.focus({ preventScroll: true }); } });
+    this.cv.append(this.canvas, this.world, this.marq, this.selbox, this.linkSvg, tools, zoom, this.hint, this.menu, this.picker);
     this.legend = new MapLegend(this.cv, deps.tile);
     root.replaceChildren(this.cv);
     halfVars(this.cv);
@@ -930,6 +928,8 @@ export class AgentMap {
     if (!m || !Array.isArray(m.nodes)) return;
     // Team names for the tags: read again with each map (the team file changes rarely; this is one small GET).
     this.deps.api('GET', '/v1/teams').then((f) => {
+      /** @type {TeamFileBody} */
+      this.teamFile = f || {};
       const t = teamTags(f);
       const key = JSON.stringify([t.root, [...t.of]]);
       if (key !== this.teamsKey) { this.teamsKey = key; this.teams = t; this.render(); }
@@ -957,7 +957,7 @@ export class AgentMap {
     const agents = new Map(this.deps.agents().map((a) => [a.id, a]));
     const seen = new Set();
     const at = this.positions(); // a drag in progress keeps its tiles where the pointer has them
-    for (const n of this.shown()) {
+    for (const n of this.data.nodes) {
       seen.add(n.id);
       let box = this.nodes.get(n.id);
       if (!box) {
@@ -973,7 +973,7 @@ export class AgentMap {
       if (!seen.has(id)) { box.remove(); this.nodes.delete(id); this.sel.delete(id); this.looks.delete(id); }
     }
     this.hint.hidden = this.deps.hasProjects() || !this.data.nodes.length;
-    const known = new Set(this.data.nodes.map((n) => n.id)); // hidden ones too: the map has them
+    const known = new Set(this.data.nodes.map((n) => n.id));
     if ([...agents.keys()].some((id) => !known.has(id))) this.deps.reload();
     this.schedule();
   }
@@ -996,7 +996,7 @@ export class AgentMap {
     if (!a) box.querySelector(':scope > .tile')?.remove();
     if (!a) box.append(el('div', { class: 'ghostnd', text: 'gone', title: `${n.id}: in the team file, not on the deck` }));
     if (n.stuck) box.append(el('span', { class: 'mk', title: 'Stuck: no change for a while', html: CLOCK }));
-    if (n.orphan) box.append(el('span', { class: 'orph', title: 'Orphan: its project has a team, but it has no lead here' }, el('i'), el('b', { text: '?' })));
+    if (n.orphan) box.append(el('span', { class: 'orph', title: 'Orphan: the lead the team file names for it is gone' }, el('i'), el('b', { text: '?' })));
     if (tagName) box.append(el('span', { class: 'ptag', text: tagName, vars: { '--gc': look === 'half' ? dim(tagColor) : tagColor } }));
     // The chip, for far zoom: status colour, title.
     const chipCol = look === 'half' ? dim('#FF4D00') : look === 'gone' ? '#7A776F' : a?.status === 'error' ? '#F2766B' : '#FF4D00';
@@ -1164,25 +1164,11 @@ export class AgentMap {
   /** positions: every node where it is drawn now (a drag moves some). @returns {Map<string, MapNode>} */
   positions() {
     const at = new Map();
-    for (const n of this.shown()) {
+    for (const n of this.data.nodes) {
       const d = this.drag?.moving?.has(n.id) ? this.drag.d : null;
       at.set(n.id, d ? { ...n, x: n.x + d.x, y: n.y + d.y } : n);
     }
     return at;
-  }
-
-  /** shown: the nodes drawn now (unassigned ones only with "Show unassigned" on). @returns {MapNode[]} */
-  shown() {
-    return this.showUnassigned ? this.data.nodes : this.data.nodes.filter((n) => !unassigned(n));
-  }
-
-  /** setUnassigned shows or hides the unassigned agents (remembered on this computer). @param {boolean} on */
-  setUnassigned(on) {
-    this.showUnassigned = on;
-    this.unassignedBtn.classList.toggle('on', on);
-    this.unassignedBtn.setAttribute('aria-pressed', String(on));
-    try { localStorage.setItem(UNASSIGNED_KEY, on ? '1' : '0'); } catch (e) { /* private mode */ }
-    this.render();
   }
 
   // ---- view -----------------------------------------------------------------------------------
@@ -1195,11 +1181,11 @@ export class AgentMap {
     this.schedule();
   }
 
-  /** fit shows every agent on view (the unassigned only when shown). Until the canvas has its
+  /** fit shows every agent on view. Until the canvas has its
    * size (the page is still laying out), it waits for it, and until someone moves the map, it
    * fits again whenever the canvas changes size: a fit made too early is never the one that stays. */
   fit() {
-    const ns = this.shown();
+    const ns = this.data.nodes;
     if (!ns.length) return;
     this.autoFit = true;
     if (this.cv.clientWidth < 200 || this.cv.clientHeight < 200) return; // the ResizeObserver fits it
@@ -1328,11 +1314,14 @@ export class AgentMap {
     const cv = this.cv;
     const local = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const toMap = (p) => ({ x: (p.x - this.tx) / this.s, y: (p.y - this.ty) / this.s });
+    // With the pointer captured the event's target is the map, so the tile is found by its spot.
+    const nodeAt = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest('.mnode');
     document.addEventListener('fullscreenchange', () => { if (this.wall && document.fullscreenElement !== cv) this.setWall(false); });
     // The wheel, as in Figma: ctrl or cmd and the wheel zoom at the pointer (a trackpad pinch
     // arrives as a ctrl wheel); a plain wheel or a two-finger scroll pans, shift and a mouse wheel
     // pan sideways.
     cv.addEventListener('wheel', (e) => {
+      if (e.target.closest('.mappick, .mapmenu')) return; // the picker's list scrolls itself
       e.preventDefault();
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? cv.clientHeight : 1; // lines, pages, pixels
       const dx = e.deltaX * unit, dy = e.deltaY * unit;
@@ -1341,17 +1330,24 @@ export class AgentMap {
         this.anchor(this.s * Math.exp(Math.max(-WHEEL_STEP, Math.min(WHEEL_STEP, -dy * WHEEL_K))), p.x, p.y);
       } else if (e.shiftKey && !dx) this.tx -= dy;
       else { this.tx -= dx; this.ty -= dy; }
+      this.closeMenus();
       this.wheelMoved();
     }, { passive: false });
     cv.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.button !== 1) return;
-      if (e.target.closest('.mapbar, .maphint, .maplegend')) return;
+      if (e.target.closest('.mapbar, .maphint, .maplegend, .mapmenu, .mappick')) return;
+      this.closeMenus();
       const p = local(e);
       const node = e.target.closest('.mnode');
       e.preventDefault();
       cv.focus({ preventScroll: true, focusVisible: false });
       cv.setPointerCapture(e.pointerId);
-      if (e.button === 1 || this.tool === 'hand' || this.space || this.wall) {
+      if (e.button === 0 && e.altKey && node && !this.wall && this.tool !== 'hand' && !this.space) {
+        // Option drag: a line from this tile to the one it should report to.
+        this.drag = { kind: 'link', id: node.dataset.id, from: p };
+        node.classList.add('linkfrom');
+        this.linkTo(p, p);
+      } else if (e.button === 1 || this.tool === 'hand' || this.space || this.wall) {
         this.drag = { kind: 'pan', from: p, t: { x: this.tx, y: this.ty } };
       } else if (node) {
         const id = node.dataset.id;
@@ -1378,6 +1374,18 @@ export class AgentMap {
       if (d.kind === 'pan') {
         this.tx = d.t.x + p.x - d.from.x; this.ty = d.t.y + p.y - d.from.y;
         this.schedule();
+      } else if (d.kind === 'link') {
+        const box = this.nodes.get(d.id);
+        const r = box?.getBoundingClientRect(), c = cv.getBoundingClientRect();
+        const from = r ? { x: r.left + r.width / 2 - c.left, y: r.top - c.top } : d.from; // the tile's top edge
+        this.linkTo(from, p);
+        const over = nodeAt(e);
+        const to = over && over.dataset.id !== d.id ? over.dataset.id : '';
+        if (to !== d.over) {
+          if (d.over) this.nodes.get(d.over)?.classList.remove('linkto');
+          if (to) this.nodes.get(to)?.classList.add('linkto');
+          d.over = to;
+        }
       } else if (d.kind === 'move') {
         const q = toMap(p);
         d.d = { x: q.x - d.from.x, y: q.y - d.from.y };
@@ -1392,7 +1400,7 @@ export class AgentMap {
         const x0 = Math.min(q.x, d.from.x), y0 = Math.min(q.y, d.from.y), x1 = Math.max(q.x, d.from.x), y1 = Math.max(q.y, d.from.y);
         Object.assign(this.marq.style, { left: `${x0 * this.s + this.tx}px`, top: `${y0 * this.s + this.ty}px`, width: `${(x1 - x0) * this.s}px`, height: `${(y1 - y0) * this.s}px` });
         this.marq.hidden = false;
-        const hit = this.shown().filter((n) => n.x < x1 && n.x + T > x0 && n.y < y1 && n.y + T > y0).map((n) => n.id);
+        const hit = this.data.nodes.filter((n) => n.x < x1 && n.x + T > x0 && n.y < y1 && n.y + T > y0).map((n) => n.id);
         this.select([...d.base, ...hit], false);
       }
     });
@@ -1402,6 +1410,11 @@ export class AgentMap {
       this.drag = null;
       this.marq.hidden = true;
       if (d.kind === 'pan') this.saveView();
+      if (d.kind === 'link') {
+        this.linkSvg.classList.add('off');
+        this.nodes.get(d.id)?.classList.remove('linkfrom');
+        if (d.over) { this.nodes.get(d.over)?.classList.remove('linkto'); this.relink(d.id, d.over); }
+      }
       if (d.kind === 'move') {
         for (const id of d.moving) this.nodes.get(id)?.classList.remove('lift');
         for (const g of d.ghosts) g.remove();
@@ -1420,14 +1433,20 @@ export class AgentMap {
     cv.addEventListener('lostpointercapture', end);
     // A tile is a link to its agent: on the map a click selects, a double click opens.
     cv.addEventListener('click', (e) => { if (e.target.closest('.mnode')) e.preventDefault(); });
-    // With the pointer captured the event's target is the map, so the tile is found by its spot.
-    const nodeAt = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest('.mnode');
     cv.addEventListener('dblclick', (e) => { if (this.wall) return; const n = nodeAt(e); if (n && this.agentOn(n.dataset.id)) this.deps.open(n.dataset.id); });
     cv.addEventListener('dragstart', (e) => e.preventDefault());
+    // Right click on a tile: its menu. The wall only watches: no menu there.
+    cv.addEventListener('contextmenu', (e) => {
+      if (e.target.closest('.mapbar, .maphint, .maphelp, .mapmenu, .mappick')) return;
+      e.preventDefault();
+      const n = e.target.closest('.mnode');
+      if (!n || this.wall) { this.closeMenus(); return; }
+      this.openMenu(n.dataset.id, local(e));
+    });
     cv.addEventListener('keydown', (e) => {
       if (e.target !== cv) return; // keys on the map's own buttons and panels are theirs
       if (e.key === ' ') { this.space = true; cv.classList.add('panning'); e.preventDefault(); }
-      else if (e.key === 'Escape') { if (this.wall) this.setWall(false); else this.select([], false); }
+      else if (e.key === 'Escape') { if (this.wall) this.setWall(false); else if (!this.menu.hidden || !this.picker.hidden) this.closeMenus(); else this.select([], false); }
       else if (e.key === 'w' || e.key === 'W') this.setWall(!this.wall);
       else if (e.key === 'v' || e.key === 'V') this.setTool('arrow');
       else if (e.key === 'h' || e.key === 'H') this.setTool('hand');
@@ -1438,6 +1457,120 @@ export class AgentMap {
     });
     cv.addEventListener('blur', () => { this.space = false; cv.classList.toggle('panning', this.tool === 'hand'); });
     cv.addEventListener('keyup', (e) => { if (e.key === ' ') { this.space = false; cv.classList.toggle('panning', this.tool === 'hand'); } });
+  }
+
+  // ---- who reports to whom: set from the map, saved to the team file -------------------------
+
+  /** linkTo draws the line of an option drag, in the map's screen pixels. @param {MapPoint} a @param {MapPoint} b */
+  linkTo(a, b) {
+    for (const [k, v] of [['x1', a.x], ['y1', a.y], ['x2', b.x], ['y2', b.y]]) this.linkLine.setAttribute(k, String(Math.round(v)));
+    this.linkSvg.classList.remove('off');
+  }
+
+  /** titleOf: an agent's name as the deck shows it, or its id when it is gone. @param {string} id */
+  titleOf(id) {
+    const a = this.deps.agents().find((x) => x.id === id);
+    return a ? a.title || a.folder || id : id;
+  }
+
+  /** defaultParent: who id reports to with no reportsTo entry: its team's lead, or the top agent
+   * ("" for none). @param {string} id */
+  defaultParent(id) {
+    const f = this.teamFile || {};
+    for (const t of f.teams || []) if ((t.members || []).includes(id)) return t.lead;
+    return id === f.root ? '' : f.root || '';
+  }
+
+  closeMenus() {
+    this.menu.hidden = true;
+    this.picker.hidden = true;
+  }
+
+  /** place puts a menu at p (map screen pixels), inside the map. @param {HTMLElement} box @param {MapPoint} p */
+  place(box, p) {
+    box.hidden = false;
+    const x = Math.max(8, Math.min(p.x, this.cv.clientWidth - box.offsetWidth - 8));
+    const y = Math.max(8, Math.min(p.y, this.cv.clientHeight - box.offsetHeight - 8));
+    box.style.setProperty('left', `${x}px`);
+    box.style.setProperty('top', `${y}px`);
+  }
+
+  /** openMenu: a tile's menu, at p. @param {string} id @param {MapPoint} p */
+  openMenu(id, p) {
+    this.closeMenus();
+    if (!this.sel.has(id)) this.select([id], false);
+    const root = id === this.teamFile?.root;
+    const item = el('button', { type: 'button', role: 'menuitem', class: 'mapmi', text: 'Reports to…', disabled: root,
+      title: root ? 'The top agent reports to nobody' : 'Choose the agent it reports to', onclick: () => this.openPicker(id, p) });
+    this.menu.replaceChildren(el('div', { class: 'mapmh', text: this.titleOf(id) }), item);
+    this.place(this.menu, p);
+    item.focus({ preventScroll: true });
+  }
+
+  /** openPicker: the list of agents id can report to, with a filter box. @param {string} id @param {MapPoint} p */
+  openPicker(id, p) {
+    this.closeMenus();
+    const node = this.data.nodes.find((n) => n.id === id);
+    const cur = node?.parent || '';
+    const def = this.defaultParent(id);
+    const filter = el('input', { type: 'text', class: 'mappf', placeholder: 'Find an agent', 'aria-label': 'Find an agent', spellcheck: 'false', autocomplete: 'off' });
+    const list = el('div', { class: 'mappl', role: 'listbox' });
+    const choose = (to) => { this.closeMenus(); this.cv.focus({ preventScroll: true }); this.relink(id, to); };
+    const others = this.data.nodes.filter((n) => n.id !== id && !n.gone).map((n) => ({ id: n.id, title: this.titleOf(n.id) }))
+      .sort((a, b) => a.title.localeCompare(b.title));
+    const fill = () => {
+      const q = filter.value.trim().toLowerCase();
+      const rows = [];
+      if (!q) {
+        const label = def ? `Back to the default: ${this.titleOf(def)}` : 'Nobody';
+        rows.push(el('button', { type: 'button', role: 'option', class: `mappo dflt${this.teamFile?.reportsTo?.[id] ? '' : ' cur'}`, text: label,
+          title: 'Removes the choice made by hand', onclick: () => choose('') }));
+      }
+      for (const o of others) {
+        if (q && !o.title.toLowerCase().includes(q) && !o.id.includes(q)) continue;
+        rows.push(el('button', { type: 'button', role: 'option', class: `mappo${o.id === cur ? ' cur' : ''}`, onclick: () => choose(o.id) },
+          el('span', { text: o.title }), el('small', { text: o.id })));
+      }
+      if (!rows.length) rows.push(el('div', { class: 'mappe', text: 'No agent matches' }));
+      list.replaceChildren(...rows);
+    };
+    filter.addEventListener('input', fill);
+    filter.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); this.closeMenus(); this.cv.focus({ preventScroll: true }); }
+      else if (e.key === 'Enter') { e.preventDefault(); list.querySelector('.mappo:not(.dflt)')?.click(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); list.querySelector('.mappo')?.focus(); }
+    });
+    list.addEventListener('keydown', (e) => {
+      const at = /** @type {HTMLElement} */ (e.target);
+      if (e.key === 'Escape') { e.preventDefault(); this.closeMenus(); this.cv.focus({ preventScroll: true }); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); /** @type {HTMLElement} */ (at.nextElementSibling)?.focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); const prev = /** @type {HTMLElement} */ (at.previousElementSibling); if (prev) prev.focus(); else filter.focus(); }
+    });
+    fill();
+    this.picker.replaceChildren(el('div', { class: 'mapmh', text: `${this.titleOf(id)} reports to` }), filter, list);
+    this.place(this.picker, p);
+    filter.focus({ preventScroll: true });
+  }
+
+  /** relink saves who id reports to: the team file's reportsTo[id] = to, or no entry for "" (back to
+   * the default). The server checks the whole file and refuses a loop; the map comes back with
+   * event: map. @param {string} id @param {string} to */
+  async relink(id, to) {
+    const who = this.titleOf(id);
+    try {
+      /** @type {TeamFileBody} */
+      const f = (await this.deps.api('GET', '/v1/teams')) || {};
+      f.version = f.version || 1;
+      f.reportsTo = { ...(f.reportsTo || {}) };
+      if (to) f.reportsTo[id] = to; else delete f.reportsTo[id];
+      await this.deps.api('PUT', '/v1/teams', f);
+      this.teamFile = f;
+      const lead = to || this.defaultParent(id);
+      this.deps.toast(lead ? `${who} now reports to ${this.titleOf(lead)}` : `${who} reports to nobody now`);
+      this.deps.reload();
+    } catch (e) {
+      this.deps.toast(`Couldn't change who ${who} reports to: ${e.message || e}`, true);
+    }
   }
 
   /** @param {string} id */
@@ -1474,7 +1607,6 @@ const ICON = {
   arrange: svgI('<rect x="3.5" y="3.5" width="7" height="7"/><rect x="13.5" y="3.5" width="7" height="7"/><rect x="3.5" y="13.5" width="7" height="7"/><rect x="13.5" y="13.5" width="7" height="7"/>'),
   wall: svgI('<rect x="3" y="4.5" width="18" height="12" rx="1"/><path d="M8.5 20h7M12 16.5V20"/>'),
   light: svgI('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>'),
-  unassigned: svgI('<rect x="4" y="4" width="7" height="7"/><rect x="13" y="13" width="7" height="7" stroke-dasharray="2 2"/><path d="M7.5 11v4.5H13"/>'),
   help: svgI('<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6M12 17h.01"/>'),
   minus: svgI('<path d="M6 12h12"/>'),
   plus: svgI('<path d="M6 12h12M12 6v12"/>'),

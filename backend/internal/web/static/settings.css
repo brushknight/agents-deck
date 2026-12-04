@@ -1353,6 +1353,27 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .maphbtn { right: 20px; bottom: 20px; width: 46px; height: 46px; justify-content: center; color: var(--soft); cursor: pointer; padding: 0; border-radius: 0; }
 .maphbtn:hover { color: var(--ink); }
 .maphbtn.on { background: var(--orange); color: var(--term); border-color: var(--orange); }
+/* Who reports to whom, set from the map: a tile's menu, the picker, and the option drag's line. */
+.mapmenu, .mappick { position: absolute; z-index: 6; display: flex; flex-direction: column; padding: 6px; background: var(--ground); border: 1px solid var(--rule); box-shadow: 6px 6px 0 var(--term); }
+.mapmenu[hidden], .mappick[hidden] { display: none; }
+.mapmenu { min-width: 180px; }
+.mappick { width: 280px; gap: 6px; }
+.mapmh { padding: 4px 6px 6px; font: 700 11px/14px var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mapmi, .mappo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; padding: 8px 8px; border: 0; background: transparent; color: var(--ink); font: 13px/16px var(--f-text); text-align: left; cursor: pointer; border-radius: 0; }
+.mapmi:hover:not(:disabled), .mappo:hover, .mapmi:focus-visible, .mappo:focus-visible { background: var(--hover); outline: none; }
+.mapmi:disabled { color: var(--dim); cursor: default; }
+.mappo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mappo small { flex: none; font: 11px/14px var(--f-mono); color: var(--dim); }
+.mappo.cur { box-shadow: inset 3px 0 0 var(--orange); }
+.mappo.dflt { color: var(--soft); border-bottom: 1px solid var(--rule); }
+.mappf { width: 100%; }
+.mappl { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; }
+.mappe { padding: 8px; color: var(--dim); font-size: 13px; }
+.maplink { position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.maplink.off { display: none; }
+.maplink line { stroke: var(--orange); stroke-width: 2; stroke-dasharray: 6 5; }
+.mnode.linkfrom::before, .mnode.linkto::before { content: ""; position: absolute; z-index: 2; inset: -5px; border: 2px dashed var(--orange); pointer-events: none; }
+.mnode.linkto::before { border-style: solid; background: rgba(255, 77, 0, 0.14); }
 .mnode.err::after { content: ""; position: absolute; inset: -8px; border: 3px solid var(--bad); border-radius: 5px; pointer-events: none;
   animation: maperr var(--map-err-ms) var(--map-err-ease) var(--map-err-loops); }
 @keyframes maperr { 0% { box-shadow: 0 0 0 0 rgba(242, 118, 107, 0.55); } 100% { box-shadow: 0 0 0 22px rgba(242, 118, 107, 0); } }
