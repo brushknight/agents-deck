@@ -73,6 +73,7 @@ type State struct {
 	Version   string    `json:"version,omitempty"`
 	Platform  string    `json:"platform,omitempty"` // "macOS", "Linux" or "Windows", from its heartbeat
 	Agents    int       `json:"agents"`             // how many agents it runs (its last index)
+	Color     int       `json:"color"`              // its colour, 0..7 (Colors)
 	Waiting   int       `json:"waiting"`            // calls in this machine's outbox for it
 	// OneWay: it calls this machine, but this machine can't reach it (its
 	// port 7341 closed, or no route): its calls arrive, ours wait.
@@ -215,6 +216,7 @@ func (m *Manager) publish(e Event) {
 func (m *Manager) States() []State {
 	names := m.List()
 	agents := m.agentCounts()
+	colors := m.Colors()
 	m.lmu.Lock()
 	defer m.lmu.Unlock()
 	if m.tm == (timings{}) {
@@ -224,7 +226,7 @@ func (m *Manager) States() []State {
 	for _, x := range names {
 		p := m.peer(x.Name)
 		s := State{Name: x.Name, Reachable: p.reachable || !p.tried, Connecting: !p.tried, Version: p.version, Platform: p.platform,
-			Agents: agents[x.Name], Waiting: m.Pending(x.Name)}
+			Agents: agents[x.Name], Waiting: m.Pending(x.Name), Color: colors[x.Name]}
 		if s.Connecting {
 			// not checked yet: neither online with a round trip nor away
 		} else if p.reachable {

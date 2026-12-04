@@ -4425,29 +4425,18 @@ function drawAbout() {
 // joins may do) comes from GET /admin/v1/machines "words", never from here.
 const mnWords = () => S.machines?.words || {};
 
-// A machine's colour: the same on every machine of the workspace and across
-// reloads. Each name takes the colour its hash picks, or the next free one,
-// going through the names in order, so two machines never share one.
+// A machine's colour: the service picks it (node.Colors, the same on every
+// machine of the workspace) as 0..7, and every screen draws that entry of
+// this palette, in this order.
 const MN_COLORS = ['#4FB3A6', '#E8B94A', '#8FA8E8', '#D97BA6', '#9BC46B', '#C98B6B', '#B48FE0', '#E07A5F'];
-function fnv(s) {
-  let x = 0x811c9dc5;
-  for (const b of new TextEncoder().encode(s)) x = Math.imul(x ^ b, 0x01000193) >>> 0;
-  return x;
-}
-function machineColors(names) {
-  const out = {}, taken = new Set();
-  for (const n of [...new Set(names)].sort()) {
-    let i = fnv(n) % MN_COLORS.length;
-    for (let k = 0; k < MN_COLORS.length && taken.has(i); k++) i = (i + 1) % MN_COLORS.length;
-    taken.add(i);
-    out[n] = MN_COLORS[i];
-  }
-  return out;
-}
 // mnNames: every machine of the workspace (this one first), and any an agent
 // runs on that the list doesn't have yet.
 const mnNames = () => [...new Set([S.machines?.name, ...(S.machines?.machines || []).map((m) => m.name), ...agentsList().map((a) => a.machine)].filter(Boolean))];
-const machineColor = (name) => machineColors(mnNames())[name] || MN_COLORS[0];
+function machineColor(name) {
+  const c = name === S.machines?.name ? S.machines?.color
+    : (S.machines?.machines || []).find((m) => m.name === name)?.color ?? agentsList().find((a) => a.machine === name)?.machineColor;
+  return MN_COLORS[c || 0] || MN_COLORS[0];
+}
 function mnLetter(name, size = '', off = false) {
   const el = h('span', { class: `mnl${size ? ` ${size}` : ''}${off ? ' off' : ''}`, 'aria-hidden': 'true' }, (name || '?')[0].toUpperCase());
   el.style.background = machineColor(name); // .off greys it over this

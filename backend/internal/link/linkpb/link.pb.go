@@ -2382,9 +2382,12 @@ type Agent struct {
 	// Multi-node: the machine it runs on (card), its tag (the id is <id>@<tag>)
 	// and whether that machine can be reached now (tile): false = show it grey
 	// with its last known state. On a deck without other machines: "", "", true.
-	Machine       string `protobuf:"bytes,47,opt,name=machine,proto3" json:"machine,omitempty"`
-	MachineTag    string `protobuf:"bytes,48,opt,name=machine_tag,json=machineTag,proto3" json:"machine_tag,omitempty"`
-	Reachable     bool   `protobuf:"varint,49,opt,name=reachable,proto3" json:"reachable,omitempty"`
+	Machine    string `protobuf:"bytes,47,opt,name=machine,proto3" json:"machine,omitempty"`
+	MachineTag string `protobuf:"bytes,48,opt,name=machine_tag,json=machineTag,proto3" json:"machine_tag,omitempty"`
+	Reachable  bool   `protobuf:"varint,49,opt,name=reachable,proto3" json:"reachable,omitempty"`
+	// That machine's colour, 0..7: draw its letter in palette entry n (the
+	// service picks it, so every screen agrees). 0 without other machines.
+	MachineColor  uint32 `protobuf:"varint,50,opt,name=machine_color,json=machineColor,proto3" json:"machine_color,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2760,6 +2763,13 @@ func (x *Agent) GetReachable() bool {
 		return x.Reachable
 	}
 	return false
+}
+
+func (x *Agent) GetMachineColor() uint32 {
+	if x != nil {
+		return x.MachineColor
+	}
+	return 0
 }
 
 type Activity struct {
@@ -5171,6 +5181,8 @@ func (x *AccountInfo) GetIsDefault() bool {
 type MachineList struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Machines      []*MachineInfo         `protobuf:"bytes,1,rep,name=machines,proto3" json:"machines,omitempty"`
+	ThisName      string                 `protobuf:"bytes,2,opt,name=this_name,json=thisName,proto3" json:"this_name,omitempty"`     // this deck's machine; "" without other machines
+	ThisColor     uint32                 `protobuf:"varint,3,opt,name=this_color,json=thisColor,proto3" json:"this_color,omitempty"` // its colour, 0..7
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5212,19 +5224,33 @@ func (x *MachineList) GetMachines() []*MachineInfo {
 	return nil
 }
 
+func (x *MachineList) GetThisName() string {
+	if x != nil {
+		return x.ThisName
+	}
+	return ""
+}
+
+func (x *MachineList) GetThisColor() uint32 {
+	if x != nil {
+		return x.ThisColor
+	}
+	return 0
+}
+
 type MachineInfo struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	Name        string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Reachable   bool                   `protobuf:"varint,2,opt,name=reachable,proto3" json:"reachable,omitempty"`
-	AwaySinceMs uint64                 `protobuf:"varint,3,opt,name=away_since_ms,json=awaySinceMs,proto3" json:"away_since_ms,omitempty"` // since when it can't be reached; 0 while reachable
-	RttMs       uint32                 `protobuf:"varint,4,opt,name=rtt_ms,json=rttMs,proto3" json:"rtt_ms,omitempty"`                     // the last heartbeat's round trip, while reachable
-	Version     string                 `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
-	Waiting     uint32                 `protobuf:"varint,6,opt,name=waiting,proto3" json:"waiting,omitempty"`             // calls waiting in this deck's outbox for it
-	OneWay      bool                   `protobuf:"varint,7,opt,name=one_way,json=oneWay,proto3" json:"one_way,omitempty"` // it reaches this deck, this deck can't reach it (port 7341?)
-	Platform    string                 `protobuf:"bytes,8,opt,name=platform,proto3" json:"platform,omitempty"`            // "macOS", "Linux" or "Windows"; empty until it was reached once
-	Agents      uint32                 `protobuf:"varint,9,opt,name=agents,proto3" json:"agents,omitempty"`               // how many agents it runs
-	// 10 is color (the machine colours).
-	Connecting    bool `protobuf:"varint,11,opt,name=connecting,proto3" json:"connecting,omitempty"` // the first heartbeat hasn't finished yet: shown as reachable, no round trip
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Reachable     bool                   `protobuf:"varint,2,opt,name=reachable,proto3" json:"reachable,omitempty"`
+	AwaySinceMs   uint64                 `protobuf:"varint,3,opt,name=away_since_ms,json=awaySinceMs,proto3" json:"away_since_ms,omitempty"` // since when it can't be reached; 0 while reachable
+	RttMs         uint32                 `protobuf:"varint,4,opt,name=rtt_ms,json=rttMs,proto3" json:"rtt_ms,omitempty"`                     // the last heartbeat's round trip, while reachable
+	Version       string                 `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
+	Waiting       uint32                 `protobuf:"varint,6,opt,name=waiting,proto3" json:"waiting,omitempty"`             // calls waiting in this deck's outbox for it
+	OneWay        bool                   `protobuf:"varint,7,opt,name=one_way,json=oneWay,proto3" json:"one_way,omitempty"` // it reaches this deck, this deck can't reach it (port 7341?)
+	Platform      string                 `protobuf:"bytes,8,opt,name=platform,proto3" json:"platform,omitempty"`            // "macOS", "Linux" or "Windows"; empty until it was reached once
+	Agents        uint32                 `protobuf:"varint,9,opt,name=agents,proto3" json:"agents,omitempty"`               // how many agents it runs
+	Color         uint32                 `protobuf:"varint,10,opt,name=color,proto3" json:"color,omitempty"`                // its colour, 0..7
+	Connecting    bool                   `protobuf:"varint,11,opt,name=connecting,proto3" json:"connecting,omitempty"`      // the first heartbeat hasn't finished yet: shown as reachable, no round trip
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5318,6 +5344,13 @@ func (x *MachineInfo) GetPlatform() string {
 func (x *MachineInfo) GetAgents() uint32 {
 	if x != nil {
 		return x.Agents
+	}
+	return 0
+}
+
+func (x *MachineInfo) GetColor() uint32 {
+	if x != nil {
+		return x.Color
 	}
 	return 0
 }
@@ -6224,7 +6257,7 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\fAgentChanged\x12/\n" +
 	"\x05agent\x18\x01 \x01(\v2\x19.agentsdeck.link.v1.AgentR\x05agent\"\x1e\n" +
 	"\fAgentRemoved\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xf8\f\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\x9d\r\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slot\x18\x02 \x01(\rR\x04slot\x12\x14\n" +
@@ -6280,7 +6313,8 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\amachine\x18/ \x01(\tR\amachine\x12\x1f\n" +
 	"\vmachine_tag\x180 \x01(\tR\n" +
 	"machineTag\x12\x1c\n" +
-	"\treachable\x181 \x01(\bR\treachable\"6\n" +
+	"\treachable\x181 \x01(\bR\treachable\x12#\n" +
+	"\rmachine_color\x182 \x01(\rR\fmachineColor\"6\n" +
 	"\bActivity\x12\x12\n" +
 	"\x04tool\x18\x01 \x01(\tR\x04tool\x12\x16\n" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\"\xca\x01\n" +
@@ -6444,9 +6478,12 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05color\x18\x02 \x01(\tR\x05color\x12\x1d\n" +
 	"\n" +
-	"is_default\x18\x03 \x01(\bR\tisDefault\"J\n" +
+	"is_default\x18\x03 \x01(\bR\tisDefault\"\x86\x01\n" +
 	"\vMachineList\x12;\n" +
-	"\bmachines\x18\x01 \x03(\v2\x1f.agentsdeck.link.v1.MachineInfoR\bmachines\"\x9b\x02\n" +
+	"\bmachines\x18\x01 \x03(\v2\x1f.agentsdeck.link.v1.MachineInfoR\bmachines\x12\x1b\n" +
+	"\tthis_name\x18\x02 \x01(\tR\bthisName\x12\x1d\n" +
+	"\n" +
+	"this_color\x18\x03 \x01(\rR\tthisColor\"\xb1\x02\n" +
 	"\vMachineInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\treachable\x18\x02 \x01(\bR\treachable\x12\"\n" +
@@ -6456,7 +6493,9 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\awaiting\x18\x06 \x01(\rR\awaiting\x12\x17\n" +
 	"\aone_way\x18\a \x01(\bR\x06oneWay\x12\x1a\n" +
 	"\bplatform\x18\b \x01(\tR\bplatform\x12\x16\n" +
-	"\x06agents\x18\t \x01(\rR\x06agents\x12\x1e\n" +
+	"\x06agents\x18\t \x01(\rR\x06agents\x12\x14\n" +
+	"\x05color\x18\n" +
+	" \x01(\rR\x05color\x12\x1e\n" +
 	"\n" +
 	"connecting\x18\v \x01(\bR\n" +
 	"connecting\"]\n" +

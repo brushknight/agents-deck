@@ -102,7 +102,7 @@ func (m *Manager) ReindexLocal() {
 			continue // someone else's
 		}
 		seen[a.ID] = true
-		a.Machine, a.MachineTag, a.Reachable = "", "", false // each receiver fills these
+		a.Machine, a.MachineTag, a.Reachable, a.MachineColor = "", "", false, 0 // each receiver fills these
 		b, _ := json.Marshal(a)
 		sum := sha256.Sum256(b)
 		h := hex.EncodeToString(sum[:8])
@@ -314,6 +314,7 @@ func (m *Manager) RemoteAgents() []model.Agent {
 		names = append(names, x.Name)
 	}
 	tags := Tags(m.Name, names)
+	colors := m.Colors()
 	reach := map[string]bool{}
 	for _, s := range m.States() {
 		reach[s.Name] = s.Reachable
@@ -331,7 +332,7 @@ func (m *Manager) RemoteAgents() []model.Agent {
 		for _, id := range ids {
 			a := set.Agents[id]
 			a.ID = id + "@" + tags[name]
-			a.Machine, a.MachineTag, a.Reachable = name, tags[name], reach[name]
+			a.Machine, a.MachineTag, a.Reachable, a.MachineColor = name, tags[name], reach[name], colors[name]
 			out = append(out, a)
 		}
 	}
