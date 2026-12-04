@@ -1,6 +1,7 @@
 # Drives agentctl's zsh completion in a real interactive zsh, without a
 # terminal: completion_test.go runs it with a built agentctl first on PATH
-# (talking to a demo service).
+# (talking to a demo service). AGENTCTL_COMPLETION_SCRIPT names a script to
+# load instead of the one agentctl prints.
 #
 #   zsh -f complete.zsh <out file> <command line>...
 #
@@ -19,7 +20,7 @@ unsetopt beep
 bindkey -e
 autoload -Uz compinit
 compinit -u -d ${out}.compdump
-source <(agentctl completion zsh)
+source ${AGENTCTL_COMPLETION_SCRIPT:-<(agentctl completion zsh)}
 typeset -ga __cands
 # Every match zsh would add, after matching: compadd -O stores them.
 compadd() {

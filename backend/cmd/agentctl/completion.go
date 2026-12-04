@@ -19,12 +19,13 @@ const zshCompletion = `#compdef agentctl
 
 # Agents and sessions by name or id: any part of a name, in any case, finds
 # them. "agentctl __complete <list>" prints one "value<TAB>shown<TAB>hidden"
-# line each; hidden values (ids) can be typed but aren't listed. The list
-# keeps agentctl's order (most recently active first).
+# line each (asked for with AGENTCTL_COMPLETE_FORMAT=tsv); hidden values (ids)
+# can be typed but aren't listed. The list keeps agentctl's order (most
+# recently active first).
 _agentctl_values() {
   local -a lines vals disp hid expl
   local l v rest
-  lines=("${(@f)$(agentctl __complete "$1" 2>/dev/null)}")
+  lines=("${(@f)$(AGENTCTL_COMPLETE_FORMAT=tsv agentctl __complete "$1" 2>/dev/null)}")
   for l in "${lines[@]}"; do
     [[ -z $l ]] && continue
     v=${l%%$'\t'*}; rest=${l#*$'\t'}
@@ -243,27 +244,58 @@ func completionCmd(args []string) error {
 // completeCmd prints the lines the zsh completion offers (see
 // _agentctl_values). It must be fast and silent: errors just mean no
 // suggestions.
+//
+// The script asks for its format with AGENTCTL_COMPLETE_FORMAT=tsv. A shell
+// started before agentctl was updated still has the older script loaded, which
+// asks for nothing and reads "value:description" lines with _describe; given
+// tab-separated lines it would insert each whole line. Those get the old format.
 func completeCmd(args []string) {
 	if len(args) != 1 {
 		return
 	}
-	switch args[0] {
+	if os.Getenv("AGENTCTL_COMPLETE_FORMAT") == "tsv" {
+		completeList(os.Stdout, args[0])
+		return
+	}
+	var b strings.Builder
+	completeList(&b, args[0])
+	describeLines(os.Stdout, b.String())
+}
+
+// describeLines turns completion lines into the "value:description" lines
+// that _describe reads, for the older script: the value's colons escaped, the
+// description without the value it repeats, and hidden values left out.
+func describeLines(w io.Writer, tsv string) {
+	for _, l := range strings.Split(tsv, "\n") {
+		f := strings.Split(l, "\t")
+		if len(f) != 3 || f[2] == "1" || f[0] == "" {
+			continue
+		}
+		desc := strings.TrimSpace(strings.TrimPrefix(f[1], f[0]))
+		desc = strings.TrimPrefix(desc, "-- ")
+		fmt.Fprintf(w, "%s:%s\n", strings.ReplaceAll(f[0], ":", `\:`), desc)
+	}
+}
+
+// completeList writes the completion lines for one list.
+func completeList(w io.Writer, list string) {
+	switch list {
 	case "accounts":
 		for _, a := range accounts.Configured() {
-			compLine(os.Stdout, a.Name, a.Name+"  -- "+shortHome(a.Path()), false)
+			compLine(w, a.Name, a.Name+"  -- "+shortHome(a.Path()), false)
 		}
 	case "devices":
 		var res struct{ Devices []devices.Device }
 		if call("GET", "/local/devices", nil, &res) == nil {
 			for _, d := range res.Devices {
-				compLine(os.Stdout, d.Name, d.Name+"  -- "+string(d.Kind)+" · "+string(d.Scope), false)
+				compLine(w, d.Name, d.Name+"  -- "+string(d.Kind)+" · "+string(d.Scope), false)
 			}
 		}
 	case "machines":
 		var res struct{ Machines []server.MachineRow }
 		if call("GET", "/local/machines", nil, &res) == nil {
 			for _, m := range res.Machines {
-				compLine(os.Stdout, m.Name, m.Name+"  -- "+m.Address, false)
+				compLine(w, m.Name, m.Name+"  -- "+m.Address, false)
 			}
 		}
 	case "agents":
@@ -273,13 +305,13 @@ func completeCmd(args []string) {
 		}
 		ts := boardTargets(s)
 		byActive(ts)
-		writeCompletions(os.Stdout, ts)
+		writeCompletions(w, ts)
 	case "bring", "resumable":
 		ts, err := bringCandidates(true)
 		if err != nil {
 			return
 		}
-		writeCompletions(os.Stdout, clipSessions(ts, 40))
+		writeCompletions(w, clipSessions(ts, 40))
 	}
 }
 
