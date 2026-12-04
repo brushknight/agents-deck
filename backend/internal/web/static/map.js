@@ -79,7 +79,9 @@ const GRID = T / 5;
 // router lays out is set from these two.
 const GAP = GRID / 2; // between bundled pipes: a bundle's lanes land on 12 points
 const R0 = GRID / 2; // a pipe's corner; nested corners grow by GAP (12, 24, 36), so they stay concentric
-const CHIP_ZOOM = 0.4; // below this zoom, tiles turn into name chips
+const CHIP_ZOOM = 0.4; // below this zoom, tiles turn into name chips (when CHIPS is on)
+/** Far-zoom chips and dots. Off: full tile cards at every zoom. One switch, so chips can come back. */
+const CHIPS = false;
 const PIPE = 'rgba(255, 255, 255, 0.12)'; // the website's pipe: the site's neutral grey
 const QMARK = '#9A968C'; // the "?" node: the site's muted ink
 const PIPE_LIGHT = 'rgba(10, 10, 10, 0.22)'; // the light wall's pipe
@@ -2348,8 +2350,8 @@ export class AgentMap {
     // A dot is drawn in the middle of its cell: half a cell back puts it on the grid's points, where tiles' anchors land (SNAP_ANCHOR).
     this.cv.style.backgroundPosition = `${this.tx - grid / 2}px ${this.ty - grid / 2}px`;
     if (this.moving) { this.follow(); return; }
-    this.world.classList.toggle('lod1', this.s < CHIP_ZOOM && this.s >= 0.25); // chips below 40%: full tiles at a wide fleet's fit
-    this.world.classList.toggle('lod2', this.s < 0.25);
+    this.world.classList.toggle('lod1', CHIPS && this.s < CHIP_ZOOM && this.s >= 0.25); // chips below 40%, only with CHIPS on
+    this.world.classList.toggle('lod2', CHIPS && this.s < 0.25);
     this.pct.textContent = `${Math.round(this.s * 100)}%`;
     this.drawn = { s: this.s, tx: this.tx, ty: this.ty };
     this.canvas.style.removeProperty('transform');

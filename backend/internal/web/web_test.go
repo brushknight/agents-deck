@@ -160,3 +160,24 @@ func TestNoInlineStyleAttributes(t *testing.T) {
 		}
 	}
 }
+
+// Chips are off: the map shows full tile cards at every zoom. The far-zoom classes (lod1 chips,
+// lod2 dots) are only set when CHIPS is on, and CHIPS is off.
+func TestMapNoChips(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("static", "map.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	if !regexp.MustCompile(`(?m)^const CHIPS = false;`).MatchString(src) {
+		t.Fatal("map.js: CHIPS must be false (full tiles at every zoom)")
+	}
+	for _, m := range regexp.MustCompile(`classList\.toggle\('lod[12]',[^)]*\)`).FindAllString(src, -1) {
+		if !strings.Contains(m, "CHIPS &&") {
+			t.Errorf("map.js: %s is set without CHIPS", m)
+		}
+	}
+	if strings.Count(src, "'lod1'")+strings.Count(src, "'lod2'") != 2 {
+		t.Errorf("map.js: lod1/lod2 set in more places than the zoom step")
+	}
+}
