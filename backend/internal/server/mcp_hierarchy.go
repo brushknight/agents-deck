@@ -13,8 +13,8 @@ import (
 
 var hierarchyTool = mcpTool{Name: "get_hierarchy", Title: "Get the hierarchy",
 	Description: "Who reports to whom, as a short plain-text tree: one line per agent (id, title, status, how long it has waited, stuck), " +
-		"indented under its lead, with team names as headings, agents outside the team file marked solo, and a last line of orphans " +
-		"(agents in a project with a team but no live lead). Pass project to see one project, problems_only for only the stuck, " +
+		"indented under its lead, with team names as headings, agents the team file doesn't name under the root (marked solo only " +
+		"when there is no root), and a last line of orphans (agents whose lead in the team file is gone). Pass project to see one project, problems_only for only the stuck, " +
 		"error and orphan agents (with the leads above them).",
 	InputSchema: schema(nil, map[string]any{
 		"project":       prop("string", "Only this project's agents: its name (any case) or its id."),

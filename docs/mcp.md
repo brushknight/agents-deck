@@ -54,19 +54,36 @@ valid token the first call (`initialize`) fails and says how to make one.
 
 ## Which agent sent a call
 
-Every agent shares the token you gave it, so on its own a call only says `mcp:<token name>`. Agents the
-deck starts (and restarts or resumes) also get their deck id in `AGENTSDECK_AGENT_ID`. Over stdio,
-`agentctl mcp` sends that id with each call, and the deck records the sender as
-`mcp:<token name>/<agent id>`: in a queued prompt's `by` (`list_queue`, the agent's page), and in the
-audit log. That is how the agent map can draw a prompt from the agent that sent it.
+Every agent shares the token you gave it, so on its own a call only says `mcp:<token name>`. Over
+stdio, `agentctl mcp` also tells the deck what it knows about the agent it runs in, and the deck
+records the sender as `mcp:<token name>/<agent id>`: in a queued prompt's `by` (`list_queue`, the
+agent's page), in the audit log, and as the sender of the call's [traffic](protocol.md#traffic) on the
+agent map. The deck tries these in order and takes the first that names one of this computer's agents:
+
+1. **The agent's id.** Agents the deck starts (and restarts or resumes) have their deck id in
+   `AGENTSDECK_AGENT_ID`; an agent started by an older deck has it in `AGENTSTERM_ID`, which `agentctl
+   mcp` reads when the first is missing.
+2. **The Claude session.** The session id in `CLAUDE_CODE_SESSION_ID`, when Claude Code passes it on,
+   matched to the agent following that session. Else the deck reads which process connected to its
+   socket (the kernel says, on macOS and Linux), walks up that process's parents to a Claude process
+   it knows (from `claude agents`), and takes the agent of that Claude session. This one covers
+   sessions you started by hand that the deck watches.
+3. **The working folder.** The folder `agentctl mcp` runs in (Claude Code starts it in the session's
+   folder), when exactly one agent that hasn't exited works in it. Two agents in one folder: unknown.
+
+Nothing fits: the sender is `unknown` on the map, and the call goes on as the token alone.
 
 - **A label, never a permission.** The token's scope alone decides what a call may do. Naming an agent,
-  even one started with a stronger token, gains nothing.
+  even one started with a stronger token, gains nothing. The id, the session id and the folder are
+  what the caller says, so a process holding a token could put another agent's name on its calls;
+  that changes only the label, which is why it is allowed. The process match is what the deck sees
+  itself, so it can't be faked that way.
 - **Ignored when it doesn't fit.** An id that isn't one of this computer's agents, or isn't shaped like
-  an id, is dropped, and the call goes on as the token alone. It is never an error.
+  an id, a session id no agent has, or a folder that isn't a full path, is dropped. It is never an
+  error.
 - **Stdio only.** The HTTP transport's headers are fixed when it is added, for every session alike, so
-  its calls stay `mcp:<token name>`, as do sessions you started by hand. The MCP client has to pass its
-  environment on to `agentctl mcp`; Claude Code does.
+  its calls stay `mcp:<token name>` (`unknown` on the map). The MCP client has to pass its environment
+  on to `agentctl mcp`; Claude Code does.
 
 ## Tools
 
@@ -79,7 +96,7 @@ interrupt to stop it first".
 |---|---|---|---|
 | `list_agents` | view | `project` (a project's name, any case, or its id: only its agents) | every agent, compact: `id`, `title`, `folder`, `tool`, `runsIn` (`deck`, `herdr`, `cmux`, `orca`, or read-only elsewhere), `status`, how long in it, what it is doing, its last prompt and last answer, the question it waits on (`promptId`, option keys and labels), `contextPct`, working `subagents`, `queued` (prompts waiting for its turn to end), `acceptsPrompts`, `project` (the name of the project its folder is in; omitted for none), `parent` (the agent it reports to, from the team file; omitted for none) |
 | `get_agent` | view | `agent_id` | one agent in full: the whole question, subagents, `queued`, model, branch, folder, tokens, cost, turns |
-| `get_hierarchy` | view | `project` (name or id: only its agents), `problems_only` (only stuck, error and orphan agents) | who reports to whom, as a short plain-text tree: one line per agent (`id`, `"title"`, status, how long it has waited, `stuck`), indented under its lead, team names as headings, agents outside the team file marked `solo`, and a last line of orphans with the reason. Filters keep the leads above what they show. About 15 tokens per agent |
+| `get_hierarchy` | view | `project` (name or id: only its agents), `problems_only` (only stuck, error and orphan agents) | who reports to whom, as a short plain-text tree: one line per agent (`id`, `"title"`, status, how long it has waited, `stuck`), indented under its lead, team names as headings, agents the team file doesn't name under the root (marked `solo` only when there is no root), and a last line of orphans with the reason. Filters keep the leads above what they show. About 15 tokens per agent |
 | `send_prompt` | act | `agent_id`, `text`, `mode` (`queue`, `type`, `now` or `interrupt`; default `queue`), `queue_position` (`back` or `front`; default `back`), `interrupt` (the same as `mode: interrupt`, for older clients) | types the text into the agent's session and presses Enter (`POST /v1/agents/{id}/prompt`), now or once its turn ends: see [Queue a prompt](#queue-a-prompt-for-a-busy-agent). While the computer is busy and the CPU guard holds work that can wait, `mode: queue` queues it even for an idle agent. Answers `sent: …`, or, when queued, `{"status": "queued", "queue_id", "position", …}` |
 | `list_queue` | view | `agent_id` | the prompts queued for the agent, next first: `queue_id`, `position`, `text`, `by` (who queued it), `queuedAt` |
 | `cancel_queued` | act | `agent_id`, `queue_id` | takes a queued prompt back before it is typed in |

@@ -44,7 +44,7 @@ func TestViewsApply(t *testing.T) {
 	}
 	ch, stop := v.Subscribe()
 	defer stop()
-	if err := v.Apply("Wall", Move{Zoom: ptr(0.5), Nodes: map[string]Point{"k3f9a2": {100, 50}}, Groups: map[string]GroupMove{"Garden App": {0, 0, 600, 400}}}, t0); err != nil {
+	if err := v.Apply("Wall", Move{Zoom: ptr(0.5), Arranged: arrangeVersion, Nodes: map[string]Point{"k3f9a2": {100, 50}}, Groups: map[string]GroupMove{"Garden App": {0, 0, 600, 400}}}, t0); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -98,7 +98,7 @@ func TestViewsPlace(t *testing.T) {
 			project[a.ID] = a.Project.Name
 		}
 	}
-	// Someone dragged eng002 to where the second cell would be.
+	// Someone dragged eng002.
 	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"eng002": {groupPad + CellW, groupHead}}}, t0)
 	m := BuildMap(Empty(), agents, "Desk")
 	v.Place("Desk", &m, project, t0)
@@ -111,28 +111,59 @@ func TestViewsPlace(t *testing.T) {
 		at[n.ID] = Point{n.X, n.Y}
 	}
 	for id, p := range at {
+		if id == "eng002" { // moved by hand: it may sit on anything
+			continue
+		}
 		for other, q := range at {
-			if id < other && math.Abs(p.X-q.X) < CellW && math.Abs(p.Y-q.Y) < CellH {
+			if other != "eng002" && id < other && math.Abs(p.X-q.X) < CellW && math.Abs(p.Y-q.Y) < CellH {
 				t.Errorf("%s and %s overlap: %v %v", id, other, p, q)
 			}
 		}
-		if project[id] != "" && (p.X < g.X || p.X+CellW > g.X+g.W+1 || p.Y < g.Y || p.Y+CellH > g.Y+g.H+1) {
+		if project[id] != "" && (p.X < g.X || p.X+tile > g.X+g.W+1 || p.Y < g.Y || p.Y+tile > g.Y+g.H+1) {
 			t.Errorf("%s at %v is outside its group %+v", id, p, g)
 		}
 	}
 	if at["eng002"] != (Point{groupPad + CellW, groupHead}) {
 		t.Errorf("the dragged node moved: %v", at["eng002"])
 	}
-	if at["solo01"].Y >= 0 {
-		t.Errorf("an agent with no project sits in the groups: %v", at["solo01"])
-	}
-	// Placed spots are kept: a new agent doesn't move the others.
+	// A new agent arranges again; the dragged node stays.
 	m2 := BuildMap(Empty(), append(agents, model.Agent{ID: "eng005", Project: garden}), "Desk")
 	project["eng005"] = "Garden app"
 	v.Place("Desk", &m2, project, t0.Add(time.Hour))
 	for _, n := range m2.Nodes {
-		if p, ok := at[n.ID]; ok && (Point{n.X, n.Y}) != p {
-			t.Errorf("%s moved from %v to %v", n.ID, p, Point{n.X, n.Y})
+		if n.ID == "eng002" && (Point{n.X, n.Y}) != at["eng002"] {
+			t.Errorf("the dragged node moved to %v", Point{n.X, n.Y})
 		}
+	}
+}
+
+// TestViewsZoomNeedsItsArrangement: a zoom saved for an older arrangement (a
+// page left open across an upgrade) doesn't come back over the fitted view.
+func TestViewsZoomNeedsItsArrangement(t *testing.T) {
+	v, _ := OpenViews("")
+	if err := v.Apply("Desk", Move{Zoom: ptr(1.49), Center: &Point{5, 5}, Arranged: arrangeVersion - 1}, t0); err != nil {
+		t.Fatal(err)
+	}
+	if l := v.Get("Desk"); l.Zoom != 1 || l.Center != (Point{}) {
+		t.Errorf("an old arrangement's zoom stuck: %v at %v", l.Zoom, l.Center)
+	}
+	_ = v.Apply("Desk", Move{Zoom: ptr(0.7), Arranged: arrangeVersion}, t0.Add(time.Minute))
+	if l := v.Get("Desk"); l.Zoom != 0.7 {
+		t.Errorf("the current arrangement's zoom didn't stick: %v", l.Zoom)
+	}
+}
+
+// TestViewsArrangeAll: Re-arrange all lets go of the spots and frames moved
+// by hand too; plain Re-arrange keeps them.
+func TestViewsArrangeAll(t *testing.T) {
+	v, _ := OpenViews("")
+	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"k3f9a2": {100, 50}}, Groups: map[string]GroupMove{"Garden": {0, 0, 600, 400}}}, t0)
+	_ = v.Apply("Desk", Move{Arrange: true}, t0.Add(time.Minute))
+	if l := v.Get("Desk"); len(l.Nodes) != 1 || len(l.Groups) != 1 {
+		t.Fatalf("plain re-arrange dropped hand spots: %d nodes, %d groups", len(l.Nodes), len(l.Groups))
+	}
+	_ = v.Apply("Desk", Move{Arrange: true, All: true}, t0.Add(2*time.Minute))
+	if l := v.Get("Desk"); len(l.Nodes) != 0 || len(l.Groups) != 0 {
+		t.Errorf("re-arrange all kept %d spots and %d frames", len(l.Nodes), len(l.Groups))
 	}
 }

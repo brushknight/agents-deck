@@ -11,7 +11,7 @@ import (
 const (
 	RoleLead   = "lead"   // the root, a team's lead, or anyone with reports
 	RoleMember = "member" // has a parent
-	RoleSolo   = "solo"   // not in the team file: drawn on its own under the root
+	RoleSolo   = "solo"   // no parent: only when the file has no root
 )
 
 // DefaultStuckAfter is how long an agent may stay working or waiting with no
@@ -31,13 +31,17 @@ func Stuck(a model.Agent, now time.Time, after time.Duration) bool {
 }
 
 // Place gives every agent its parent, role and orphan mark from the file.
-// Agents the file doesn't name are solo, with no parent. An orphan is an
-// agent in a project that has a team, whose parent is gone, or that has no
-// parent at all when it should (it isn't the root or a lead).
+// Every agent reports to someone: an agent the file doesn't name reports to
+// the root (a member). With no root, it has no parent (solo).
+//
+// An orphan is an agent whose parent, named in the file, is gone. A parent
+// by default (the root) never makes an orphan. With no root, an agent in a
+// project that has a team, with no parent and not a lead, is an orphan too.
 func Place(f File, agents []model.Agent) {
 	parents, err := f.Parents()
+	explicit, _ := f.explicit()
 	if err != nil {
-		parents = map[string]string{} // a file that doesn't check was never saved
+		parents, explicit = map[string]string{}, map[string]string{} // a file that doesn't check was never saved
 	}
 	live := make(map[string]bool, len(agents))
 	for _, a := range agents {
@@ -51,6 +55,9 @@ func Place(f File, agents []model.Agent) {
 	for i := range agents {
 		a := &agents[i]
 		a.Parent = parents[a.ID]
+		if a.Parent == "" && f.Root != "" && a.ID != f.Root {
+			a.Parent = f.Root
+		}
 		switch {
 		case leads[a.ID]:
 			a.Role = RoleLead
@@ -60,16 +67,16 @@ func Place(f File, agents []model.Agent) {
 			a.Role = RoleSolo
 		}
 		a.Orphan = false
-		if a.ID == f.Root || a.Project == nil {
+		if a.ID == f.Root {
 			continue
 		}
-		if !teamed[strings.ToLower(a.Project.Name)] && !teamed[strings.ToLower(a.Project.ID)] {
+		if p, ok := explicit[a.ID]; ok {
+			a.Orphan = !live[p]
 			continue
 		}
-		if a.Parent != "" {
-			a.Orphan = !live[a.Parent]
-		} else {
-			a.Orphan = !leads[a.ID]
+		if f.Root != "" || a.Parent != "" || leads[a.ID] || a.Project == nil {
+			continue
 		}
+		a.Orphan = teamed[strings.ToLower(a.Project.Name)] || teamed[strings.ToLower(a.Project.ID)]
 	}
 }

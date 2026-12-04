@@ -43,6 +43,9 @@ type View struct {
 	Name   string  `json:"name"`
 	Zoom   float64 `json:"zoom"`
 	Center Point   `json:"center"`
+	// Arranged is the arrangement the positions follow; PUT
+	// /v1/map/views/{name} sends it back with a zoom or centre.
+	Arranged int `json:"arranged"`
 }
 
 // Point is a spot on the map.
@@ -62,6 +65,9 @@ type Node struct {
 	Orphan bool    `json:"orphan"`
 	Stuck  bool    `json:"stuck"`
 	Gone   bool    `json:"gone,omitempty"`
+	// DefaultParent: the team file doesn't name this agent's parent; it reports
+	// to the root by default (Place). The map draws such a line faint.
+	DefaultParent bool `json:"defaultParent,omitempty"`
 }
 
 // Group is the frame around one project's agents.
@@ -87,7 +93,14 @@ func BuildMap(f File, agents []model.Agent, view string) Map {
 	groups := map[string]bool{}
 	for _, a := range agents {
 		live[a.ID] = true
-		m.Nodes = append(m.Nodes, Node{ID: a.ID, Parent: a.Parent, Role: a.Role, Orphan: a.Orphan, Stuck: a.Stuck})
+		m.Nodes = append(m.Nodes, Node{ID: a.ID, Parent: a.Parent, Role: a.Role, Orphan: a.Orphan, Stuck: a.Stuck,
+			DefaultParent: a.Parent != "" && parents[a.ID] == ""})
+		if a.Project != nil && a.Project.Name != "" {
+			if k := strings.ToLower(a.Project.Name); !groups[k] {
+				groups[k] = true
+				m.Groups = append(m.Groups, Group{Project: a.Project.Name})
+			}
+		}
 		if a.Stuck {
 			m.Problems.Stuck = append(m.Problems.Stuck, a.ID)
 		}
@@ -96,12 +109,6 @@ func BuildMap(f File, agents []model.Agent, view string) Map {
 		}
 		if a.Orphan {
 			m.Problems.Orphan = append(m.Problems.Orphan, a.ID)
-		}
-		if a.Project != nil && a.Project.Name != "" {
-			if k := strings.ToLower(a.Project.Name); !groups[k] {
-				groups[k] = true
-				m.Groups = append(m.Groups, Group{Project: a.Project.Name})
-			}
 		}
 	}
 	var ghosts []string
@@ -114,6 +121,10 @@ func BuildMap(f File, agents []model.Agent, view string) Map {
 	sort.Strings(ghosts)
 	for _, id := range ghosts {
 		n := Node{ID: id, Parent: parents[id], Role: RoleMember, Gone: true}
+		if n.Parent == "" && id != f.Root {
+			n.Parent = f.Root // "" with no root
+			n.DefaultParent = n.Parent != ""
+		}
 		if f.leads()[id] {
 			n.Role = RoleLead
 		}

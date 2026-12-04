@@ -43,9 +43,9 @@ func mcpCmd(args []string) error {
 	if *token == "" {
 		*token = os.Getenv(mcpTokenEnv)
 	}
-	agent := strings.TrimSpace(os.Getenv(server.AgentIDEnv)) // set in agents the deck started
+	caller := callerFromEnv(os.Getenv, os.Getwd)
 	return mcpStdio(os.Stdin, os.Stdout, strings.TrimSpace(*token), func(body []byte, token string) (int, []byte, error) {
-		req := mcpRequest(body, token, agent)
+		req := mcpRequest(body, token, caller)
 		// start_agent waits up to a minute for a new agent.
 		resp, err := unixClient(90 * time.Second).Do(req)
 		if err != nil {
@@ -57,20 +57,47 @@ func mcpCmd(args []string) error {
 	})
 }
 
+// mcpCaller is what agentctl mcp knows about the agent that runs it: its deck
+// id (when the deck started it), its Claude session id and its working
+// folder. Labels for who sent a call, never permissions.
+type mcpCaller struct{ agent, session, cwd string }
+
+// callerFromEnv reads the caller from agentctl mcp's environment: the deck
+// id from AGENTSDECK_AGENT_ID, else AGENTSTERM_ID (agents started by an
+// older deck have only that one).
+func callerFromEnv(getenv func(string) string, getwd func() (string, error)) mcpCaller {
+	c := mcpCaller{agent: strings.TrimSpace(getenv(server.AgentIDEnv)), session: strings.TrimSpace(getenv(server.SessionIDEnv))}
+	if c.agent == "" {
+		c.agent = strings.TrimSpace(getenv(server.LegacyAgentIDEnv))
+	}
+	if wd, err := getwd(); err == nil {
+		c.cwd = wd
+	}
+	return c
+}
+
 // mcpRequest is one call to the service over the unix socket: the token, and
-// the calling agent's deck id when the deck started it (a label for who sent
-// it; the service ignores an id it doesn't know).
-func mcpRequest(body []byte, token, agent string) *http.Request {
+// what is known of the calling agent (a label for who sent it; the service
+// ignores what it doesn't recognise).
+func mcpRequest(body []byte, token string, caller mcpCaller) *http.Request {
 	req, _ := http.NewRequest(http.MethodPost, "http://agentd/local/mcp", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	if agent != "" {
-		req.Header.Set(server.AgentHeader, agent)
+	for h, v := range map[string]string{server.AgentHeader: caller.agent, server.SessionHeader: caller.session, server.CwdHeader: caller.cwd} {
+		if v != "" && headerSafe(v) {
+			req.Header.Set(h, v)
+		}
 	}
 	return req
+}
+
+// headerSafe: v has no control characters, so it can go in a header as is
+// (a request with one would fail as a whole).
+func headerSafe(v string) bool {
+	return !strings.ContainsFunc(v, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }
 
 // mcpStdio is the stdio transport: one JSON-RPC message per line in, each
