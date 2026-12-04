@@ -8,6 +8,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
 // Restarter restarts agents on their own conversation, so their connectors
@@ -66,6 +67,9 @@ func toolRestartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) 
 	}
 	res := r.Restart(id, a.flag("force"), false)
 	s.auditRestart(who, res)
+	if res.Result == model.RestartStarted {
+		s.recordTraffic(who.Name, id, traffic.KindRestart)
+	}
 	b, _ := json.Marshal(res)
 	return string(b), nil
 }

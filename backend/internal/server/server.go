@@ -29,6 +29,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/teams"
+	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
 // Controller performs agent actions; the live daemon and demo mode implement it.
@@ -152,6 +153,9 @@ type Server struct {
 	// Teams is the team file (teams.json): the hierarchy on the agent map.
 	// nil: none, and PUT /v1/teams is refused.
 	Teams *teams.Book
+	// Traffic records the calls aimed at agents (traffic.go): the agent map's
+	// pulses, and day files for statistics. nil: none kept.
+	Traffic *traffic.Log
 
 	// Guard holds what can wait while the computer is busy (cpuguard):
 	// queued prompts. Starting agents is never held. nil: nothing is held.
@@ -549,7 +553,8 @@ func (s *Server) act(w http.ResponseWriter, err error) {
 }
 
 // events streams full snapshots: one on connect, one per change (debounced),
-// pings every 15s; "map" (the map of ?view=) when the team file changes.
+// pings every 15s; "map" (the map of ?view=) when the team file changes, and
+// "traffic" for each call aimed at an agent.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
@@ -573,6 +578,12 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		c, cancel := s.Teams.Subscribe()
 		defer cancel()
 		team = c
+	}
+	var pulses <-chan traffic.Event // "traffic": one per call aimed at an agent
+	if s.Traffic != nil {
+		c, cancel := s.Traffic.Subscribe()
+		defer cancel()
+		pulses = c
 	}
 	view, ok := viewOf(r)
 	if !ok {
@@ -606,6 +617,13 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			if !send() {
 				return
 			}
+		case e := <-pulses:
+			b, _ := json.Marshal(trafficPulse{From: e.From, To: e.To, Kind: e.Kind, At: e.At})
+			_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			if _, err := fmt.Fprintf(w, "event: traffic\ndata: %s\n\n", b); err != nil {
+				return
+			}
+			fl.Flush()
 		case <-team:
 			b, _ := json.Marshal(s.agentMap(r, view))
 			_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
@@ -808,6 +826,7 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		s.recordTraffic("local", id, traffic.KindStart) // agentctl new
 		writeJSON(w, http.StatusOK, map[string]string{"id": id})
 	})
 	mux.HandleFunc("GET /local/agents", func(w http.ResponseWriter, r *http.Request) {

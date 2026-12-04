@@ -58,7 +58,11 @@ func (s *Server) getMap(w http.ResponseWriter, r *http.Request) {
 
 // agentMap is the map of view as the caller sees it.
 func (s *Server) agentMap(r *http.Request, view string) teams.Map {
-	return teams.BuildMap(s.teamFile(), s.View(s.Store.Snapshot(), callerOf(r)).Agents, view)
+	m := teams.BuildMap(s.teamFile(), s.View(s.Store.Snapshot(), callerOf(r)).Agents, view)
+	if s.Traffic != nil {
+		m.Traffic = s.Traffic.Pairs()
+	}
+	return m
 }
 
 // viewOf is the view a request names (?view=), or the default one.
