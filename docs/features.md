@@ -162,6 +162,14 @@ with. Set it up with `agentctl telegram` ([install.md](install.md#telegram)).
   removes the chat (`agentctl telegram deny`); a denied private chat needs a new code to ask again. Approve
   and deny exist only on this computer: never on the network, never as an MCP tool. Chats from before
   this update count as approved.
+- **Failed tries raise an alert.** A wrong, expired or missing code, or a `/start` or `/link` from an account
+  that isn't paired, is a failed try. Each gets the same one line, "This bot is private.", at most once a day
+  (nothing in a group), so nothing tells a stranger whether a code was close. Six failed tries within an hour
+  of each other from one account or group open an alert: the waiting code is cancelled, and that sender is ignored, with
+  no answer even to a right code, for 24 hours, 24 more for each try after, never past 7 days. More than 20
+  failed tries in an hour from anyone open one alert for the whole bot. A denied chat's account (or a
+  denied group) is ignored for 24 hours too. Alerts stay until you acknowledge them (`agentctl telegram
+  ack`); the ignore lifts with time. A quiet sender is forgotten after 7 days.
 - **Groups.** Make the bot an admin of the group, send `/link` there, and approve the group. Without admin rights the bot sees
   only commands, so `/link` says how to fix it, and the group can't get an agent until then. If someone
   else adds the bot to a group, it leaves. A group that becomes a supergroup stays linked.

@@ -226,7 +226,7 @@ func TestPairing(t *testing.T) {
 
 	must(t, h.handle(ctx, msg(1, 42, "/start WRONG000")))
 	must(t, h.handle(ctx, msg(2, 42, "hello there")))
-	if r := f.replies(); len(r) != 0 {
+	if r := f.replies(); len(r) != 1 || r[0] != txtPrivate { // the wrong code only, and the same line as any failure
 		t.Fatalf("an unpaired account got answers: %q", r)
 	}
 	must(t, h.handle(ctx, msg(3, 42, "/start abcd2345"))) // any case
@@ -241,17 +241,18 @@ func TestPairing(t *testing.T) {
 	if a, _ := h.saved.DMAgent(); h.saved.UserID != 42 || a != "m4x8z1" || len(h.saved.Chats) != 1 || h.saved.Chats[0].Kind != KindDM || !h.saved.Chats[0].IsApproved() {
 		t.Fatalf("saved %+v", h.saved)
 	}
-	if r := f.replies(); len(r) != 2 || r[0] != txtApprovalAsked || r[1] != "Approved. Send or forward messages here: they go to Sorting desk." {
+	if r := f.replies()[1:]; len(r) != 2 || r[0] != txtApprovalAsked || r[1] != "Approved. Send or forward messages here: they go to Sorting desk." {
 		t.Fatalf("pair answers %q", r)
 	}
-	// Someone else, even with the old code, and a group: silence, nothing kept.
+	// Someone else, even with the old code, and a group: nothing kept; the
+	// old code is a failed try like any other.
 	must(t, h.handle(ctx, msg(4, 77, "/start ABCD2345")))
 	must(t, h.handle(ctx, msg(5, 77, "a message from a stranger")))
 	g := msg(6, 42, "in a group")
 	g.Chat = Chat{ID: -100, Type: "group"}
 	must(t, h.handle(ctx, g))
 	h.CloseNow()
-	if len(f.replies()) != 2 || len(h.prompts()) != 0 {
+	if r := f.replies(); len(r) != 4 || r[3] != txtPrivate || len(h.prompts()) != 0 {
 		t.Fatalf("a stranger or a group got through: %q %v", f.replies(), h.prompts())
 	}
 }

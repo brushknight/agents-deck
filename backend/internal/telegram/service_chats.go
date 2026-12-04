@@ -223,7 +223,7 @@ func (s *Service) approval(ctx context.Context, id string, req Request, x *extra
 	case req.Op == "approve": // not running: the config only; the chat isn't told
 		err = s.update(id, func(c *Config) { c.approveChat(chat.ChatID, time.Now()) })
 	default:
-		err = s.update(id, func(c *Config) { c.denyChat(chat.ChatID) })
+		err = s.update(id, func(c *Config) { c.denyChat(chat.ChatID, time.Now()) })
 	}
 	if err != nil {
 		return http.StatusInternalServerError, err.Error(), *x

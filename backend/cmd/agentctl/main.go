@@ -162,7 +162,7 @@ const usage = `agentctl: runs and controls agents deck
                                  join code, join another machine's workspace, take one out
   agentctl telegram [--bridge <id>] [setup | chats | link <agent> [--chat <c>] | unlink [--chat <c>] |
                     answers telegram|mirror --chat <c> | approve [--chat <c>] [--yes] | deny [--chat <c>] |
-                    drop | pair | user <id> | off]
+                    ack [<alert>] | drop | pair | user <id> | off]
                                  Telegram bridges: what you send or forward to a bot, in your private
                                  chat or a linked group, goes to that chat's agent as one prompt;
                                  setup stores the bot token and pairs you; a new chat waits until
@@ -1320,13 +1320,11 @@ func serve(args []string) error {
 	// for tests), with the bot tokens in wifiStore, the file keystore in the
 	// demo's data folder, never the Keychain. Their prompts go to the demo's
 	// simulated agents through the same Dispatch path as a real deck's.
-	if !*demoMode || telegramInDemo() {
-		srv.Telegram = startTelegram(srv, st, wifiStore, *demoMode) // telegram.go
-	}
 	adm := newAdmin(st, srv, self, *logFile)
 	wireRestart(adm, ctl, srv) // restart.go
-	if srv.Telegram != nil {
-		adm.Telegram = srv.Telegram
+	if !*demoMode || telegramInDemo() {
+		tg := startTelegram(srv, st, wifiStore, *demoMode, adm.TelegramChanged) // telegram.go
+		srv.Telegram, adm.Telegram = tg, tg
 	}
 	adm.UsageEverySession = usageEverySession
 	// Each agent's project, by its folder.

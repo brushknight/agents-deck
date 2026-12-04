@@ -75,9 +75,11 @@ func (c Config) chat(id int64) *ChatLink {
 	return nil
 }
 
-// clone is a copy with its own chats, safe to read after the lock is let go.
+// clone is a copy with its own chats and senders, safe to read after the
+// lock is let go.
 func (c Config) clone() Config {
 	c.Chats = append([]ChatLink(nil), c.Chats...)
+	c.Senders = append([]Sender(nil), c.Senders...)
 	return c
 }
 
@@ -151,11 +153,21 @@ func (c *Config) approveChat(chat int64, now time.Time) string {
 	return l.Kind
 }
 
-// denyChat removes a waiting chat; false when none was waiting.
-func (c *Config) denyChat(chat int64) bool {
-	n := len(c.Chats)
-	c.Chats = slices.DeleteFunc(c.Chats, func(l ChatLink) bool { return l.ChatID == chat && !l.IsApproved() })
-	return len(c.Chats) < n
+// denyChat removes a waiting chat and ignores who asked for 24 hours: the
+// account for a private chat, only the group for a group (never the paired
+// account). False when none was waiting.
+func (c *Config) denyChat(chat int64, now time.Time) bool {
+	l := c.chat(chat)
+	if l == nil || l.IsApproved() {
+		return false
+	}
+	if l.Kind == KindDM {
+		c.block(userKey(l.FromID), l.FromName, now)
+	} else {
+		c.block(chatKey(chat), l.Title, now)
+	}
+	c.Chats = slices.DeleteFunc(c.Chats, func(l ChatLink) bool { return l.ChatID == chat })
+	return true
 }
 
 // approveAll marks every chat approved: the chats a file had before
@@ -260,6 +272,9 @@ func (b *Bridge) group(ctx context.Context, m *Message, cmd, arg string) error {
 	}
 	if cfg.UserID == 0 || m.From.ID != cfg.UserID {
 		b.stranger(m.Chat.ID)
+		if cmd == "/start" || cmd == "/link" { // counted, never answered in a group
+			return b.failed(m)
+		}
 		return nil
 	}
 	link := cfg.chat(m.Chat.ID)
@@ -325,6 +340,7 @@ func (b *Bridge) linkGroup(ctx context.Context, m *Message) error {
 	}
 	if !approved {
 		b.logf("chat %d: waiting for approval (%s, reads %s)", m.Chat.ID, kind, read)
+		b.changed()
 		b.awaiting(ctx, m.Chat.ID, txtGroupAwaiting)
 		return nil
 	}

@@ -30,6 +30,8 @@ type Config struct {
 	PairUntil       time.Time `json:"pairUntil,omitempty"`
 	// Chats: the private chat (once paired) and the groups linked with /link.
 	Chats []ChatLink `json:"chats,omitempty"`
+	// Senders: accounts and groups that failed to get in (guard.go).
+	Senders []Sender `json:"senders,omitempty"`
 }
 
 // Result is how the deck took a prompt.
@@ -78,6 +80,8 @@ type Bridge struct {
 	Save    func(Config) error // persists the config (offset, pairing, link)
 	Limit   int                // the longest prompt the deck takes, in bytes
 	Logf    func(format string, args ...any)
+	// Changed: a chat asked for approval or an alert opened. Optional.
+	Changed func()
 	Now     func() time.Time
 
 	mu       sync.Mutex
@@ -94,8 +98,9 @@ type Bridge struct {
 	ignoredDay   string // the day ignoredToday counts
 	ignoredToday int
 
-	saidAwait map[int64]time.Time // when each waiting chat was last told it waits
-	saidFirst map[int64]time.Time // when each waiting account was last told to approve its direct chat first
+	saidAwait   map[int64]time.Time // when each waiting chat was last told it waits
+	saidFirst   map[int64]time.Time // when each waiting account was last told to approve its direct chat first
+	saidPrivate map[int64]time.Time // when each account was last told the bot is private
 
 	work sync.Mutex // closing and delivering batches, one at a time
 }
@@ -519,11 +524,16 @@ func (b *Bridge) handle(ctx context.Context, m *Message) error {
 	}
 	cmd, arg := command(m)
 	switch m.Chat.Type {
-	case "group", "supergroup":
-		return b.group(ctx, m, cmd, arg)
-	case "private":
+	case "group", "supergroup", "private":
 	default:
 		return nil
+	}
+	if shut, err := b.shut(m, cmd); shut {
+		b.stranger(m.Chat.ID)
+		return err
+	}
+	if m.Chat.Type != "private" {
+		return b.group(ctx, m, cmd, arg)
 	}
 	cfg := b.Config()
 	if cfg.UserID == 0 || m.From.ID != cfg.UserID {
@@ -536,6 +546,9 @@ func (b *Bridge) handle(ctx context.Context, m *Message) error {
 			return b.askApproval(ctx, m)
 		}
 		b.stranger(m.Chat.ID)
+		if cmd == "/start" || cmd == "/link" { // a wrong, expired or missing code
+			return b.failed(m)
+		}
 		return nil
 	}
 	switch cmd {
@@ -568,6 +581,7 @@ func (b *Bridge) askApproval(ctx context.Context, m *Message) error {
 		return err
 	}
 	b.logf("the right pairing code came in: the private chat waits for approval")
+	b.changed()
 	b.mu.Lock()
 	noteSaid(&b.saidAwait, m.Chat.ID, now)
 	b.mu.Unlock()
@@ -633,7 +647,7 @@ func (b *Bridge) Approve(ctx context.Context, chat int64) error {
 // stays unpaired: it needs a new code.
 func (b *Bridge) Deny(ctx context.Context, chat int64) error {
 	found := false
-	if err := b.Update(func(c *Config) { found = c.denyChat(chat) }); err != nil {
+	if err := b.Update(func(c *Config) { found = c.denyChat(chat, b.now()) }); err != nil {
 		return err
 	}
 	if !found {

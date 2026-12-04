@@ -52,6 +52,9 @@ type Service struct {
 	InQueue func(agent, id string) (int, bool)
 	Limit   int
 	Logf    func(format string, args ...any)
+	// Changed: a chat asked for approval, one was approved or denied, or an
+	// alert opened or closed (the dashboard's "telegram" event). Optional.
+	Changed func()
 
 	mu     sync.Mutex // runs and parent
 	parent context.Context
@@ -82,6 +85,12 @@ const fileVersion = 3
 type file struct {
 	V       int      `json:"v"`
 	Bridges []Config `json:"bridges"`
+}
+
+func (s *Service) changed() {
+	if s.Changed != nil {
+		s.Changed()
+	}
 }
 
 func (s *Service) logf(format string, args ...any) {
@@ -252,7 +261,7 @@ func (s *Service) restart(id string) {
 	b := NewBridge(cfg)
 	b.API = &API{Base: s.Base, Token: strings.TrimSpace(string(tok)), HTTP: s.HTTP}
 	b.Inbox, b.Deliver, b.Agent, b.Limit, b.Logf = s.inbox(id), s.Deliver, s.Agent, s.Limit, s.Logf
-	b.Save, b.InQueue = s.saveConfig, s.InQueue
+	b.Save, b.InQueue, b.Changed = s.saveConfig, s.InQueue, s.changed
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.parent == nil {
@@ -346,13 +355,16 @@ type BridgeStatus struct {
 	AgentTitle string `json:"agentTitle,omitempty"`
 	// Chats: the private chat and the linked groups, each with its agent,
 	// what the bot can read there, and its own counts.
-	Chats   []ChatStatus `json:"chats,omitempty"`
-	Pending int          `json:"pending,omitempty"`
-	Held    int          `json:"held,omitempty"`
-	Waiting int          `json:"waiting,omitempty"`
-	Error   string       `json:"error,omitempty"`
-	Inbox   string       `json:"inbox"`
-	Ignored int          `json:"ignored,omitempty"` // messages from other accounts, dropped (since the service started)
+	Chats []ChatStatus `json:"chats,omitempty"`
+	// Alerts: every open alert (6 failed tries in an hour from one account
+	// or group, or more than 20 from anyone), oldest first.
+	Alerts  []Sender `json:"alerts,omitempty"`
+	Pending int      `json:"pending,omitempty"`
+	Held    int      `json:"held,omitempty"`
+	Waiting int      `json:"waiting,omitempty"`
+	Error   string   `json:"error,omitempty"`
+	Inbox   string   `json:"inbox"`
+	Ignored int      `json:"ignored,omitempty"` // messages from other accounts, dropped (since the service started)
 	// IgnoredToday: the same, today only.
 	IgnoredToday int `json:"ignoredToday,omitempty"`
 	// PairUntil: while a pairing code waits for /start, when it runs out (the code itself is only in setup's or pair's answer).
@@ -383,6 +395,7 @@ func (s *Service) status(id string) BridgeStatus {
 	if cfg.UserID == 0 && cfg.PairCode != "" {
 		out.PairUntil = cfg.PairUntil
 	}
+	out.Alerts = cfg.Alerts()
 	s.mu.Lock()
 	r := s.runs[id]
 	if r != nil {
@@ -394,7 +407,7 @@ func (s *Service) status(id string) BridgeStatus {
 	s.mu.Unlock()
 	if r != nil {
 		st := r.bridge.Status()
-		out.UserID, out.UserName = st.UserID, st.UserName
+		out.UserID, out.UserName, out.Alerts = st.UserID, st.UserName, st.Config.Alerts()
 		out.Agent, out.AgentTitle = st.Config.DMAgent()
 		out.Chats = st.ChatStatus
 		out.Pending, out.Held, out.Waiting = st.Pending, st.Held, st.Waiting
@@ -465,7 +478,7 @@ func (s *Service) refreshTitles(id string, out *BridgeStatus) {
 
 // Request is POST /local/telegram.
 type Request struct {
-	Op     string `json:"op"`               // setup, pair, link, unlink, answers, approve, deny, drop, user, retry, off, remove
+	Op     string `json:"op"`               // setup, pair, link, unlink, answers, approve, deny, ack, drop, user, retry, off, remove
 	Bridge string `json:"bridge,omitempty"` // "" = the only bridge ("default" for the first setup)
 	Token  string `json:"token,omitempty"`  // setup
 	Agent  string `json:"agent,omitempty"`  // link
@@ -475,6 +488,7 @@ type Request struct {
 	// chat; for approve and deny, the only one waiting).
 	Chat    string `json:"chat,omitempty"`
 	Answers string `json:"answers,omitempty"` // answers: telegram or mirror
+	Sender  string `json:"sender,omitempty"`  // ack: one alert's key ("": every open alert)
 }
 
 // pick resolves a request's bridge id.
@@ -527,7 +541,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var req Request
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, `body must be {"op": "setup"|"pair"|"link"|"unlink"|"answers"|"approve"|"deny"|"drop"|"user"|"retry"|"off"|"remove", "bridge": …}`)
+		writeErr(w, http.StatusBadRequest, `body must be {"op": "setup"|"pair"|"link"|"unlink"|"answers"|"approve"|"deny"|"ack"|"drop"|"user"|"retry"|"off"|"remove", "bridge": …}`)
 		return
 	}
 	id, err := s.pick(req.Bridge, req.Op)
@@ -628,7 +642,21 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 		s.restart(id)
 		s.waitBot(ctx, id)
 	case "approve", "deny":
-		return s.approval(ctx, id, req, &x)
+		code, msg, x := s.approval(ctx, id, req, &x)
+		if code == http.StatusOK {
+			s.changed()
+		}
+		return code, msg, x
+	case "ack":
+		n := 0
+		if err := s.update(id, func(c *Config) { n = c.ack(req.Sender, time.Now()) }); err != nil {
+			return http.StatusInternalServerError, err.Error(), x
+		}
+		if n == 0 {
+			return http.StatusConflict, "no open alert to acknowledge", x
+		}
+		s.logf("telegram %s: %d alert(s) acknowledged", id, n)
+		s.changed()
 	case "link", "unlink", "answers":
 		if req.Chat != "" || req.Op == "answers" {
 			return s.chatOp(ctx, id, req, &x)
@@ -710,7 +738,7 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 		}
 		s.logf("telegram %s: bot token removed, bridge off (its inbox and settings stay)", id)
 	default:
-		return http.StatusBadRequest, `"op" is setup, pair, link, unlink, answers, approve, deny, drop, user, retry, off or remove`, x
+		return http.StatusBadRequest, `"op" is setup, pair, link, unlink, answers, approve, deny, ack, drop, user, retry, off or remove`, x
 	}
 	return http.StatusOK, "", x
 }

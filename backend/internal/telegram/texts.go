@@ -284,6 +284,9 @@ const (
 	// txtApproveDMFirst: in the direct chat, to an account whose direct
 	// chat still waits when it sends /link in a group.
 	txtApproveDMFirst = "Approve your direct chat in agents deck first."
+	// txtPrivate: the one answer to every failed try, so nothing tells a
+	// stranger whether a code was close.
+	txtPrivate = "This bot is private."
 )
 
 func txtApproved(agent string) string {
