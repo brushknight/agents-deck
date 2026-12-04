@@ -3,6 +3,8 @@ package teams
 import (
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -186,6 +188,232 @@ func TestArrangeMigrates(t *testing.T) {
 		at, m = f.place(v, t0.Add(time.Duration(7+from)*time.Hour))
 		if at["m0001"].X != 9000 || m.View.Zoom != 1 || m.View.Center != (Point{}) {
 			t.Errorf("from arrangement %d: m0001 %+v, view %g at %v", from, at["m0001"], m.View.Zoom, m.View.Center)
+		}
+	}
+}
+
+// checkTree fails t when a parent's children aren't contiguous (a tile of
+// another parent between its leftmost and rightmost child in one row) or
+// when two straight parent-child lines of different parents cross.
+func checkTree(t *testing.T, at map[string]Node) {
+	t.Helper()
+	for _, p := range treeProblems(at) {
+		t.Error(p)
+	}
+}
+
+func treeProblems(at map[string]Node) []string {
+	var out []string
+	type span struct{ x0, x1 float64 }
+	runs := map[string]map[float64]span{} // parent -> row top -> its children's extent
+	for _, n := range at {
+		if _, ok := at[n.Parent]; !ok {
+			continue
+		}
+		if runs[n.Parent] == nil {
+			runs[n.Parent] = map[float64]span{}
+		}
+		s, ok := runs[n.Parent][n.Y]
+		if !ok {
+			s = span{n.X, n.X}
+		}
+		runs[n.Parent][n.Y] = span{math.Min(s.x0, n.X), math.Max(s.x1, n.X)}
+	}
+	for p, rows := range runs {
+		for y, s := range rows {
+			for id, n := range at {
+				if n.Y == y && n.Parent != p && n.X > s.x0 && n.X < s.x1 {
+					out = append(out, fmt.Sprintf("%s (under %s) sits among %s's children", id, n.Parent, p))
+				}
+			}
+		}
+	}
+	// The lines, from a parent's bottom centre to a child's top centre.
+	type line struct {
+		parent, child  string
+		ax, ay, bx, by float64
+	}
+	var lines []line
+	for id, n := range at {
+		if p, ok := at[n.Parent]; ok {
+			lines = append(lines, line{n.Parent, id, p.X + tile/2, p.Y + tile, n.X + tile/2, n.Y})
+		}
+	}
+	side := func(ax, ay, bx, by, cx, cy float64) float64 { return (bx-ax)*(cy-ay) - (by-ay)*(cx-ax) }
+	for i, a := range lines {
+		for _, b := range lines[i+1:] {
+			if a.parent == b.parent {
+				continue
+			}
+			d1, d2 := side(a.ax, a.ay, a.bx, a.by, b.ax, b.ay), side(a.ax, a.ay, a.bx, a.by, b.bx, b.by)
+			d3, d4 := side(b.ax, b.ay, b.bx, b.by, a.ax, a.ay), side(b.ax, b.ay, b.bx, b.by, a.bx, a.by)
+			if d1*d2 < 0 && d3*d4 < 0 {
+				out = append(out, fmt.Sprintf("%s->%s crosses %s->%s", a.parent, a.child, b.parent, b.child))
+			}
+		}
+	}
+	return out
+}
+
+func TestTreeProblems(t *testing.T) {
+	// Two leads side by side, one's report between the other's two: both
+	// the run and the lines are broken.
+	at := map[string]Node{
+		"aaa001": {ID: "aaa001", X: 0, Y: 0}, "bbb001": {ID: "bbb001", X: 300, Y: 0},
+		"aaa002": {ID: "aaa002", X: 0, Y: 190, Parent: "aaa001"}, "aaa003": {ID: "aaa003", X: 300, Y: 190, Parent: "aaa001"},
+		"bbb002": {ID: "bbb002", X: 150, Y: 190, Parent: "bbb001"},
+	}
+	got := strings.Join(treeProblems(at), "; ")
+	if !strings.Contains(got, "bbb002 (under bbb001) sits among aaa001's children") || !strings.Contains(got, "crosses") {
+		t.Errorf("problems: %s", got)
+	}
+}
+
+// columns is how many columns ids take: the most in one row.
+func columns(at map[string]Node, ids []string) int {
+	rows := map[float64]int{}
+	most := 0
+	for _, id := range ids {
+		rows[at[id].Y]++
+		most = max(most, rows[at[id].Y])
+	}
+	return most
+}
+
+func TestArrangeTree(t *testing.T) {
+	big := org([]int{6, 5, 5}, 3, 40)
+	// Sub-leads: m0000 with three reports, m0100 with two (one with no
+	// project), and an agent of Team C that reports to the top agent.
+	sub := org([]int{6, 5, 5}, 3, 40)
+	for i := range 3 {
+		id := fmt.Sprintf("s00%02d", i)
+		sub.agents = append(sub.agents, model.Agent{ID: id, Parent: "m0000", Role: RoleMember})
+		sub.project[id] = "Team A"
+	}
+	sub.agents = append(sub.agents, model.Agent{ID: "s0100", Parent: "m0100", Role: RoleMember}, model.Agent{ID: "s0101", Parent: "m0100", Role: RoleMember},
+		model.Agent{ID: "x0200", Parent: "top001", Role: RoleMember})
+	sub.project["s0100"], sub.project["x0200"] = "Team B", "Team C"
+	for i := range sub.agents {
+		if id := sub.agents[i].ID; id == "m0000" || id == "m0100" {
+			sub.agents[i].Role = RoleLead
+		}
+	}
+	for name, f := range map[string]fleet{"teams and loose agents": big, "sub-leads": sub, "a wide fleet": org([]int{5, 6, 7}, 50, 0), "one team": org([]int{4}, 20, 0),
+		"many teams": org([]int{3, 4, 5, 3, 4}, 10, 5), "no loose agents": org([]int{6, 5}, 0, 0)} {
+		t.Run(name, func(t *testing.T) {
+			v, _ := OpenViews("")
+			at, _ := f.place(v, t0)
+			if len(at) != len(f.agents) {
+				t.Errorf("%d of %d agents placed", len(at), len(f.agents))
+			}
+			checkBunches(t, f, at)
+			checkTree(t, at)
+			// The top agent is centred over the whole map.
+			x0, x1 := math.Inf(1), math.Inf(-1)
+			for _, n := range at {
+				x0, x1 = math.Min(x0, n.X), math.Max(x1, n.X+tile)
+			}
+			if c := at["top001"].X + tile/2; math.Abs(c-(x0+x1)/2) > 1 {
+				t.Errorf("the top agent's centre is at %g, the map's at %g", c, (x0+x1)/2)
+			}
+			// Each lead is centred over its reports.
+			for id := range at {
+				var kids []string
+				lo, hi := math.Inf(1), math.Inf(-1)
+				for kid, n := range at {
+					if n.Parent == id && f.project[kid] != "" && f.project[kid] == f.project[id] || n.Parent == id && f.project[kid] == "" && f.project[id] != "" {
+						kids = append(kids, kid)
+						lo, hi = math.Min(lo, n.X), math.Max(hi, n.X)
+					}
+				}
+				if len(kids) > 0 && math.Abs(at[id].X-(lo+hi)/2) > CellW/2+1 {
+					t.Errorf("%s at %g isn't over its reports (%g to %g)", id, at[id].X, lo, hi)
+				}
+			}
+		})
+	}
+	// A sub-lead's reports sit below it, in one run.
+	v, _ := OpenViews("")
+	at, _ := sub.place(v, t0)
+	for _, id := range []string{"s0000", "s0001", "s0002"} {
+		if at[id].Y <= at["m0000"].Y {
+			t.Errorf("%s isn't below its sub-lead", id)
+		}
+	}
+	// An agent of Team C under the top agent sits to the right of the team's
+	// block, level with its first row of reports (MAP-14).
+	if x, first := at["x0200"], at["m0200"]; x.Y != first.Y || x.X <= at["m0202"].X {
+		t.Errorf("x0200, under the top agent, isn't right of its team's first row: %+v, first row at %+v", x, first)
+	}
+}
+
+func TestArrangeSquare(t *testing.T) {
+	f := org([]int{6, 5, 5}, 3, 40)
+	v, _ := OpenViews("")
+	at, _ := f.place(v, t0)
+	var team, loose []string
+	for _, a := range f.agents {
+		switch {
+		case a.Parent == "lead00":
+			team = append(team, a.ID)
+		case a.Parent == "top001" && f.project[a.ID] == "":
+			loose = append(loose, a.ID)
+		}
+	}
+	if c := columns(at, team); c > 3 {
+		t.Errorf("6 reports take %d columns", c)
+	}
+	if c := columns(at, loose); c > square(len(loose), 2) {
+		t.Errorf("%d agents with no project take %d columns", len(loose), c)
+	}
+}
+
+func TestArrangeFit(t *testing.T) {
+	// Three teams and 50 agents with no project: the bunches of arrangement 7
+	// fitted 0.477 at 1920x1080. On a desk screen with the sidebar, below 0.40
+	// tiles turn into chips.
+	f := org([]int{5, 6, 7}, 50, 0)
+	v, _ := OpenViews("")
+	at, _ := f.place(v, t0)
+	if s := fitScale(at, 1920, 1080); s < 0.477 {
+		t.Errorf("fitted at 1920x1080: %.3f", s)
+	}
+	if s := fitScale(at, 1712, 1036); s < 0.40 {
+		t.Errorf("fitted on a desk screen: %.3f", s)
+	}
+}
+
+func TestArrangeCompact(t *testing.T) {
+	// MAP-14: a lead over 3 or 2 columns, tiles 46 apart across and 84 down
+	// (the lead to its first row too), a short last row centred.
+	f := org([]int{5, 8, 4}, 3, 20)
+	v, _ := OpenViews("")
+	at, _ := f.place(v, t0)
+	for _, lead := range []string{"lead00", "lead01", "lead02"} {
+		rows := map[float64][]float64{}
+		for _, a := range f.agents {
+			if a.Parent == lead {
+				rows[at[a.ID].Y] = append(rows[at[a.ID].Y], at[a.ID].X)
+			}
+		}
+		first := math.Inf(1)
+		for y, xs := range rows {
+			first = math.Min(first, y)
+			if len(xs) > 3 || len(rows) > 1 && len(xs) < 2 && y == first {
+				t.Errorf("%s: a row of %d", lead, len(xs))
+			}
+			slices.Sort(xs)
+			for i := 1; i < len(xs); i++ {
+				if d := xs[i] - xs[i-1]; d != tile+46 {
+					t.Errorf("%s: tiles %g apart across", lead, d)
+				}
+			}
+			if d := y - at[lead].Y; math.Mod(d, tile+84) != 0 {
+				t.Errorf("%s: a row %g below the lead", lead, d)
+			}
+		}
+		if first-at[lead].Y != tile+84 {
+			t.Errorf("%s: first row %g below", lead, first-at[lead].Y)
 		}
 	}
 }
