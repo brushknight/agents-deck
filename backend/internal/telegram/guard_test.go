@@ -358,3 +358,31 @@ func TestNoticesCountsOnly(t *testing.T) {
 		}
 	}
 }
+
+// A new pairing code drops a direct chat that was waiting: the notices
+// change, and Changed fires so screens and boards hear of it at once.
+func TestPairClearsNotice(t *testing.T) {
+	f := newFake(t)
+	h := newService(t, f)
+	if code, out := h.do(t, "POST", `{"op":"setup","token":"`+testToken+`"}`); code != 200 {
+		t.Fatalf("setup: %d %s", code, out)
+	}
+	must(t, h.update("default", func(c *Config) {
+		c.Chats = append(c.Chats, ChatLink{ChatID: 52710044, Kind: KindDM, FromID: 52710044, RequestedAt: time.Now()})
+	}))
+	if n := h.Notices(); len(n) != 1 {
+		t.Fatalf("before: %+v", n)
+	}
+	var changed atomic.Int32
+	h.Changed = func() { changed.Add(1) }
+	if code, out := h.do(t, "POST", `{"op":"pair"}`); code != 200 {
+		t.Fatalf("pair: %d %s", code, out)
+	}
+	if n := h.Notices(); len(n) != 0 || changed.Load() == 0 {
+		t.Fatalf("after pair: %+v, changed %d", n, changed.Load())
+	}
+	changed.Store(0)
+	if code, _ := h.do(t, "POST", `{"op":"off"}`); code != 200 || changed.Load() == 0 {
+		t.Fatalf("off: %d, changed %d", code, changed.Load())
+	}
+}

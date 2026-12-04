@@ -742,6 +742,12 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 	default:
 		return http.StatusBadRequest, `"op" is setup, pair, link, unlink, answers, approve, deny, ack, drop, user, retry, off or remove`, x
 	}
+	switch req.Op {
+	case "setup", "pair", "user", "remove", "off", "drop":
+		// A waiting direct chat or a whole bridge may have gone: the
+		// notices change, so screens and boards hear of it now.
+		s.changed()
+	}
 	return http.StatusOK, "", x
 }
 
