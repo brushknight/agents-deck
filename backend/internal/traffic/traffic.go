@@ -37,7 +37,8 @@ const (
 	ViaTranscript = "transcript"
 )
 
-// Unknown is Event.From for an MCP call that didn't say which agent sent it.
+// Unknown is Event.From for an MCP call the deck couldn't match to an agent
+// (by its id, its Claude session or its folder: server/caller.go).
 const Unknown = "unknown"
 
 // Sizes of what is kept in memory.
