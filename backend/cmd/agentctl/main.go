@@ -160,7 +160,7 @@ const usage = `agentctl: runs and controls agents deck
   agentctl machines [invite | join <address> <code> | remove <name> | leave]
                                  the machines of a multi-node workspace: list them, make a one-time
                                  join code, join another machine's workspace, take one out
-  agentctl telegram [--bridge <id>] [setup | link <agent> | pair | user <id> | off]
+  agentctl telegram [--bridge <id>] [setup | link <agent> | unlink | drop | pair | user <id> | off]
                                  Telegram bridges: what you send or forward to a bot goes to its
                                  linked agent as one prompt; setup stores the bot token and pairs you
   agentctl set term iterm|tmux|window
@@ -1310,6 +1310,9 @@ func serve(args []string) error {
 	}
 	adm := newAdmin(st, srv, self, *logFile)
 	wireRestart(adm, ctl, srv) // restart.go
+	if srv.Telegram != nil {
+		adm.Telegram = srv.Telegram
+	}
 	adm.UsageEverySession = usageEverySession
 	// Each agent's project, by its folder.
 	st.Project = adm.ProjectOf
