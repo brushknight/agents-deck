@@ -17,29 +17,18 @@ import (
 const zshCompletion = `#compdef agentctl
 # zsh completion for agentctl: agents and sessions come from "agentctl __complete".
 
-# Agents and sessions by name or id: any part of a name, in any case, finds
-# them. "agentctl __complete <list>" prints one "value<TAB>shown<TAB>hidden"
-# line each; hidden values (ids) can be typed but aren't listed. The list
-# keeps agentctl's order (most recently active first).
+# Agents and sessions by name: any part of a name, in any case, finds them.
+# "agentctl __complete <list>" prints one name per line (the id when two share
+# a name), in agentctl's order (most recently active first).
 _agentctl_values() {
-  local -a lines vals disp hid expl
-  local l v rest
-  lines=("${(@f)$(agentctl __complete "$1" 2>/dev/null)}")
-  for l in "${lines[@]}"; do
-    [[ -z $l ]] && continue
-    v=${l%%$'\t'*}; rest=${l#*$'\t'}
-    if [[ ${rest##*$'\t'} == 1 ]]; then
-      hid+=("$v")
-    else
-      vals+=("$v"); disp+=("${rest%$'\t'*}")
-    fi
-  done
-  (( ${#vals} + ${#hid} )) || return 1
+  local -a vals expl
+  vals=("${(@f)$(AGENTCTL_COMPLETE_FORMAT=names agentctl __complete "$1" 2>/dev/null)}")
+  vals=("${(@)vals:#}")
+  (( ${#vals} )) || return 1
   local m='m:{[:lower:][:upper:]}={[:upper:][:lower:]} l:|=* r:|=*'
   _description -V "$1" expl "$2"
-  compadd "${expl[@]}" -M "$m" -l -d disp -a vals
-  (( ${#hid} )) && compadd "${expl[@]}" -M "$m" -n -a hid
-  return 0
+  # -d: the list shows the names as they are, not quoted for the line.
+  compadd "${expl[@]}" -M "$m" -l -d vals -a vals
 }
 # _arguments for a command's own options and arguments: the words after the
 # command, as if it were the command line.
@@ -237,7 +226,11 @@ _agentctl() {
   esac
 }
 
-if (( $+functions[compdef] )); then
+# Loaded from fpath, this file runs on the first Tab: complete that Tab too.
+# Sourced, register the completion.
+if [[ ${funcstack[1]} == _agentctl ]]; then
+  _agentctl "$@"
+elif (( $+functions[compdef] )); then
   compdef _agentctl agentctl
 fi
 `
@@ -250,30 +243,47 @@ func completionCmd(args []string) error {
 	return nil
 }
 
-// completeCmd prints the lines the zsh completion offers (see
-// _agentctl_values). It must be fast and silent: errors just mean no
-// suggestions.
+// completeCmd prints the values the zsh completion offers, one per line, in
+// agentctl's order: names (zsh quotes them when it inserts one), with no
+// descriptions. It must be fast and silent: errors just mean no suggestions.
+//
+// A shell keeps the script it loaded when it started, so older scripts call
+// this too: one reads "value:description" lines with _describe, the next reads
+// tab-separated lines. A bare name is a line both insert as it is. A colon
+// would cut a name for _describe, so a name with one is offered as its id,
+// unless the script asks for names as they are (AGENTCTL_COMPLETE_FORMAT=names,
+// the current script).
 func completeCmd(args []string) {
 	if len(args) != 1 {
 		return
 	}
-	switch args[0] {
+	completeList(os.Stdout, args[0], os.Getenv("AGENTCTL_COMPLETE_FORMAT") == "names")
+}
+
+// completeList writes the values for one list.
+func completeList(w io.Writer, list string, colons bool) {
+	plain := func(name string) {
+		if name = oneLine(name); name != "" && (colons || !strings.Contains(name, ":")) {
+			fmt.Fprintln(w, name)
+		}
+	}
+	switch list {
 	case "accounts":
 		for _, a := range accounts.Configured() {
-			compLine(os.Stdout, a.Name, a.Name+"  -- "+shortHome(a.Path()), false)
+			plain(a.Name)
 		}
 	case "devices":
 		var res struct{ Devices []devices.Device }
 		if call("GET", "/local/devices", nil, &res) == nil {
 			for _, d := range res.Devices {
-				compLine(os.Stdout, d.Name, d.Name+"  -- "+string(d.Kind)+" · "+string(d.Scope), false)
+				plain(d.Name)
 			}
 		}
 	case "machines":
 		var res struct{ Machines []server.MachineRow }
 		if call("GET", "/local/machines", nil, &res) == nil {
 			for _, m := range res.Machines {
-				compLine(os.Stdout, m.Name, m.Name+"  -- "+m.Address, false)
+				plain(m.Name)
 			}
 		}
 	case "agents":
@@ -283,13 +293,13 @@ func completeCmd(args []string) {
 		}
 		ts := boardTargets(s)
 		byActive(ts)
-		writeCompletions(os.Stdout, ts)
+		writeCompletions(w, ts, colons)
 	case "bring", "resumable":
 		ts, err := bringCandidates(true)
 		if err != nil {
 			return
 		}
-		writeCompletions(os.Stdout, clipSessions(ts, 40))
+		writeCompletions(w, clipSessions(ts, 40), colons)
 	}
 }
 
@@ -308,50 +318,19 @@ func clipSessions(ts []target, n int) []target {
 	return out
 }
 
-// compLine writes one completion line: the value zsh inserts, what the list
-// shows for it, and whether it is hidden (typed, not listed).
-func compLine(w io.Writer, value, shown string, hidden bool) {
-	h := "0"
-	if hidden {
-		h = "1"
-	}
-	flat := strings.NewReplacer("\t", " ", "\n", " ", "\r", " ")
-	fmt.Fprintf(w, "%s\t%s\t%s\n", oneLine(value), flat.Replace(shown), h)
-}
-
-// writeCompletions lists each target once, as its name (zsh quotes it when
-// it inserts one: spaces, quotes), with its id and a hint that tells agents
-// apart: state, last active, folder. Its id is offered too, hidden. A name
-// that two targets share is offered as the id instead, so what zsh inserts
-// names one target.
-func writeCompletions(w io.Writer, ts []target) {
+// writeCompletions offers each target once, by its name. A name that two
+// targets share is offered as the id instead, so what zsh inserts names one
+// target; so is a name with a colon, unless colons may stay.
+func writeCompletions(w io.Writer, ts []target, colons bool) {
 	count := map[string]int{}
-	width := 0
 	for _, t := range ts {
 		count[strings.ToLower(t.Name)]++
-		width = max(width, len([]rune(clip(t.Name, 40))))
 	}
 	for _, t := range ts {
-		value := t.Name
-		if value == "" || count[strings.ToLower(value)] > 1 {
-			value = t.shortID()
+		v := oneLine(t.Name)
+		if v == "" || count[strings.ToLower(t.Name)] > 1 || (!colons && strings.Contains(v, ":")) {
+			v = t.shortID()
 		}
-		name := clip(t.Name, 40)
-		shown := name + strings.Repeat(" ", width-len([]rune(name))) + "  " + fmt.Sprintf("%-8s", t.shortID()) + "  -- " + completionHint(t)
-		compLine(w, value, shown, false)
-		if value != t.shortID() {
-			compLine(w, t.shortID(), "", true)
-		}
+		fmt.Fprintln(w, v)
 	}
-}
-
-// completionHint tells agents apart in the completion list.
-func completionHint(t target) string {
-	active := activeAgo(t.Active)
-	if active == "-" {
-		active = "active: not known"
-	} else {
-		active = "active " + active
-	}
-	return t.state() + " · " + active + " · " + t.Folder
 }
