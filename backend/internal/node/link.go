@@ -72,6 +72,11 @@ type State struct {
 	// OneWay: it calls this machine, but this machine can't reach it (its
 	// port 7341 closed, or no route): its calls arrive, ours wait.
 	OneWay bool `json:"oneWay,omitempty"`
+	// Connecting: this run's first heartbeat to it hasn't finished yet
+	// (the service just started, or it just joined). Screens don't show it
+	// as out of reach meanwhile, so Reachable is true; calls to it still
+	// wait in the outbox until a heartbeat answers.
+	Connecting bool `json:"connecting,omitempty"`
 }
 
 // Event is what the link tells subscribers (the /v1/events stream): Kind
@@ -108,6 +113,7 @@ type peer struct {
 	version, platform        string
 	reachable, asked         bool
 	reachedOnce              bool      // reachable at some point in this run: a later flip is a return
+	tried                    bool      // a heartbeat finished, either way, in this run: until then it is connecting, not away
 	waiting                  int       // calls waiting for it at the last watch (a change redraws the screens)
 	back                     *comeback // nil unless a return is being counted
 	wake                     chan struct{}
@@ -143,6 +149,7 @@ type linkState struct {
 	lmu    sync.Mutex
 	peers  map[string]*peer
 	subs   map[chan Event]bool
+	kick   chan struct{} // wakes Run when a machine joins
 	OnAway func() string // config.json "onAway"; nil: DefaultOnAway
 }
 
@@ -210,9 +217,11 @@ func (m *Manager) States() []State {
 	out := make([]State, 0, len(names))
 	for _, x := range names {
 		p := m.peer(x.Name)
-		s := State{Name: x.Name, Reachable: p.reachable, Version: p.version, Platform: p.platform,
+		s := State{Name: x.Name, Reachable: p.reachable || !p.tried, Connecting: !p.tried, Version: p.version, Platform: p.platform,
 			Agents: agents[x.Name], Waiting: m.Pending(x.Name)}
-		if p.reachable {
+		if s.Connecting {
+			// not checked yet: neither online with a round trip nor away
+		} else if p.reachable {
 			s.RTTMs = int(p.rtt.Milliseconds())
 		} else {
 			s.AwaySince = p.awaySince
@@ -234,6 +243,7 @@ func (m *Manager) Run(ctx context.Context) {
 	tm := m.tm
 	m.lmu.Unlock()
 	running := map[string]context.CancelFunc{}
+	kick := m.kickChan()
 	t := time.NewTicker(tm.watch)
 	defer t.Stop()
 	for {
@@ -263,7 +273,26 @@ func (m *Manager) Run(ctx context.Context) {
 			}
 			return
 		case <-t.C:
+		case <-kick: // a machine joined: dial it now, not at the next tick
 		}
+	}
+}
+
+// kickChan is the channel that wakes Run when the machines change.
+func (m *Manager) kickChan() chan struct{} {
+	m.lmu.Lock()
+	defer m.lmu.Unlock()
+	if m.kick == nil {
+		m.kick = make(chan struct{}, 1)
+	}
+	return m.kick
+}
+
+// kickRun tells Run the machines changed.
+func (m *Manager) kickRun() {
+	select {
+	case m.kickChan() <- struct{}{}:
+	default:
 	}
 }
 
@@ -279,6 +308,13 @@ func (m *Manager) dial(ctx context.Context, name string) {
 		if err := m.beat(ctx, name); err != nil {
 			backoff = min(max(backoff*2, tm.backoffMin), tm.backoffMax)
 			wait = backoff
+			m.lmu.Lock()
+			first := !m.peer(name).tried
+			m.peer(name).tried = true
+			m.lmu.Unlock()
+			if first {
+				m.watch() // the first answer is in: away now, not at the next watch
+			}
 		} else {
 			backoff = 0
 			m.deliver(ctx, name)
@@ -335,7 +371,7 @@ func (m *Manager) beat(ctx context.Context, name string) error {
 	}
 	m.lmu.Lock()
 	p := m.peer(name)
-	p.lastOK, p.rtt, p.version, p.platform = m.clock(), time.Since(start), h.Version, h.Platform
+	p.lastOK, p.rtt, p.version, p.platform, p.tried = m.clock(), time.Since(start), h.Version, h.Platform, true
 	m.lmu.Unlock()
 	m.watch()
 	return nil
@@ -378,6 +414,9 @@ func (m *Manager) watch() {
 	}
 	changed := false
 	for name, p := range m.peers {
+		if !p.tried {
+			continue // connecting: its first heartbeat decides
+		}
 		last := p.lastOK // only this machine's own dial counts (OneWay says the rest)
 		reach := !last.IsZero() && now.Sub(last) < m.tm.away
 		flip := reach != p.reachable
