@@ -257,7 +257,6 @@ func TestBuildMap(t *testing.T) {
 	}
 }
 
-
 func TestValidView(t *testing.T) {
 	for v, ok := range map[string]bool{"Desk": true, "Wall 2": true, "side_screen-1": true, "": false, " lead": false,
 		"a/b": false, strings.Repeat("x", 41): false, strings.Repeat("x", 40): true} {

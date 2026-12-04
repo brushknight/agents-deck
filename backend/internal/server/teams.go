@@ -61,6 +61,7 @@ func (s *Server) getMap(w http.ResponseWriter, r *http.Request) {
 // agentMap is the map of view as the caller sees it.
 func (s *Server) agentMap(r *http.Request, view string) teams.Map {
 	agents := s.View(s.Store.Snapshot(), callerOf(r)).Agents
+	known := s.Teams == nil || s.Teams.Known() // before the file: a later save only makes it newer
 	m := teams.BuildMap(s.teamFile(), agents, view)
 	if s.Views != nil {
 		project := make(map[string]string, len(agents))
@@ -72,7 +73,12 @@ func (s *Server) agentMap(r *http.Request, view string) teams.Map {
 		// Only the read that opens the map (?open=1) may arrange it; every
 		// other read and event: map places live, moving nothing but the
 		// agents that have to (a new one, or one linked to a new lead).
-		if r.URL.Query().Get("open") == "1" {
+		// Until the team file is known (read, or none there), nothing is
+		// saved: an upgrade on the flat tree would drop the drags for good.
+		open := r.URL.Query().Get("open") == "1"
+		if !known {
+			s.Views.Show(view, &m, project, time.Now(), open)
+		} else if open {
 			s.Views.Place(view, &m, project, time.Now())
 		} else {
 			s.Views.PlaceLive(view, &m, project, time.Now())

@@ -457,9 +457,9 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 		leftIn = append(leftIn, tb[i])
 	}
 	right = append(append(right, ss[nl:]...), tb[split:]...)
-	topY := snap(0) // the top agent's tile: its centre at y 72
+	topY := snap(0)             // the top agent's tile: its centre at y 72
 	ay := topY + tile + bandGap // band A: centres at y 336
-	bottom := ay - bandGap // band A's lowest tile edge
+	bottom := ay - bandGap      // band A's lowest tile edge
 	if root == "" {
 		ay = 0
 	}

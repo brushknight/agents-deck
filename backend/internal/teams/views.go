@@ -227,7 +227,8 @@ func (v *Views) Apply(name string, m Move, at time.Time) error {
 	}
 	l = l.normal().clone()
 	if m.Arrange {
-		l.migrate()
+		// No migrate here: the next placing upgrades the view, with the
+		// team file known (Book.Known), and checks its drags then.
 		l.dropAuto()
 		l.Rearrange = true
 		if m.All {
@@ -326,7 +327,7 @@ func (v *Views) Subscribe() (<-chan struct{}, func()) {
 // arrange); spots and frames moved by hand never move. project maps an
 // agent id to its project's name ("" = none).
 func (v *Views) Place(name string, m *Map, project map[string]string, now time.Time) {
-	v.place(name, m, project, now, false)
+	v.place(name, m, project, now, false, true)
 }
 
 // PlaceLive places m while the map is open and someone may be watching
@@ -337,10 +338,18 @@ func (v *Views) Place(name string, m *Map, project map[string]string, now time.T
 // Only a view never arranged, or one a re-arrange button asked for, is
 // arranged in full.
 func (v *Views) PlaceLive(name string, m *Map, project map[string]string, now time.Time) {
-	v.place(name, m, project, now, true)
+	v.place(name, m, project, now, true, true)
 }
 
-func (v *Views) place(name string, m *Map, project map[string]string, now time.Time, live bool) {
+// Show places m as Place (open) or PlaceLive would, but saves nothing: the
+// map while the team file isn't known yet (Book.Known). A view isn't
+// upgraded to a new arrangement, nor its drags checked, on a tree that is
+// flat only because the team file wasn't read.
+func (v *Views) Show(name string, m *Map, project map[string]string, now time.Time, open bool) {
+	v.place(name, m, project, now, !open, false)
+}
+
+func (v *Views) place(name string, m *Map, project map[string]string, now time.Time, live, save bool) {
 	v.mu.Lock()
 	l := v.doc.Views[name].normal().clone()
 	var changed bool
@@ -349,7 +358,7 @@ func (v *Views) place(name string, m *Map, project map[string]string, now time.T
 	} else {
 		changed = placeAll(&l, m, project, now.UTC())
 	}
-	if !changed || !ValidView(name) || len(v.doc.Views) >= MaxViews && v.doc.Views[name].Nodes == nil {
+	if !save || !changed || !ValidView(name) || len(v.doc.Views) >= MaxViews && v.doc.Views[name].Nodes == nil {
 		v.mu.Unlock()
 	} else {
 		_ = v.commit(name, l) // a failed write places them again next time

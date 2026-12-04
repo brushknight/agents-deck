@@ -161,22 +161,25 @@ func (f File) Check() error {
 // Book is the team file on disk and in memory. Subscribers hear about every
 // saved change.
 type Book struct {
-	path string // "" = memory only (demo, tests)
-	mu   sync.Mutex
-	f    File
-	subs map[chan struct{}]bool
+	path  string // "" = memory only (demo, tests)
+	mu    sync.Mutex
+	f     File
+	known bool // the file was read (or there is none), or a team file was saved since
+	subs  map[chan struct{}]bool
 }
 
 // Open reads the team file at path ("" = memory only). A missing file is an
 // empty one; a file that doesn't parse or check is an error, and the book
-// starts empty so the deck still runs.
+// starts empty so the deck still runs, but not known (see Known).
 func Open(path string) (*Book, error) {
 	b := &Book{path: path, f: Empty(), subs: map[chan struct{}]bool{}}
 	if path == "" {
+		b.known = true
 		return b, nil
 	}
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
+		b.known = true
 		return b, nil
 	}
 	if err != nil {
@@ -190,7 +193,18 @@ func Open(path string) (*Book, error) {
 		return b, fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
 	b.f = normal(f)
+	b.known = true
 	return b, nil
+}
+
+// Known reports whether the book holds the real hierarchy: the team file
+// was read, or there is none, or one was saved since. Until then the map's
+// tree is flat only because the file wasn't read, so no view is upgraded to
+// a new arrangement on it (see Views.Show).
+func (b *Book) Known() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.known
 }
 
 // Get is the team file as it stands.
@@ -215,6 +229,7 @@ func (b *Book) Set(f File) error {
 		}
 	}
 	b.f = clone(f)
+	b.known = true
 	subs := make([]chan struct{}, 0, len(b.subs))
 	for c := range b.subs {
 		subs = append(subs, c)
