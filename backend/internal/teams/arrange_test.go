@@ -19,6 +19,7 @@ import (
 type fleet struct {
 	agents  []model.Agent
 	project map[string]string
+	named   map[string]bool // parents the team file names (the rest are by default)
 }
 
 func org(sizes []int, singles, loose int) fleet {
@@ -48,6 +49,11 @@ func org(sizes []int, singles, loose int) fleet {
 
 func (f fleet) place(v *Views, at time.Time) (map[string]Node, Map) {
 	m := BuildMap(Empty(), f.agents, "Desk")
+	for i := range m.Nodes {
+		if f.named[m.Nodes[i].ID] || m.Nodes[i].Role == RoleLead || f.project[m.Nodes[i].Parent] != "" {
+			m.Nodes[i].DefaultParent = false
+		}
+	}
 	v.Place("Desk", &m, f.project, at)
 	out := map[string]Node{}
 	for _, n := range m.Nodes {
@@ -397,8 +403,10 @@ func TestArrangeCompact(t *testing.T) {
 			}
 		}
 		first := math.Inf(1)
-		for y, xs := range rows {
+		for y := range rows {
 			first = math.Min(first, y)
+		}
+		for y, xs := range rows {
 			if len(xs) > 3 || len(rows) > 1 && len(xs) < 2 && y == first {
 				t.Errorf("%s: a row of %d", lead, len(xs))
 			}
@@ -415,5 +423,40 @@ func TestArrangeCompact(t *testing.T) {
 		if first-at[lead].Y != tile+84 {
 			t.Errorf("%s: first row %g below", lead, first-at[lead].Y)
 		}
+	}
+}
+
+func TestArrangeNamedReports(t *testing.T) {
+	// Four agents report to the top agent by name, with no team: three with
+	// no project and one in a project with no lead. They go in the middle's
+	// first row, right under the top agent; no default report sits above
+	// one of them in its column.
+	f := org([]int{6, 5, 5}, 0, 50)
+	f.named = map[string]bool{}
+	for i := range 3 {
+		id := fmt.Sprintf("own%03d", i)
+		f.agents = append(f.agents, model.Agent{ID: id, Parent: "top001", Role: RoleMember})
+		f.named[id] = true
+	}
+	f.agents = append(f.agents, model.Agent{ID: "own100", Parent: "top001", Role: RoleMember})
+	f.named["own100"], f.project["own100"] = true, "Side 2"
+	v, _ := OpenViews("")
+	at, _ := f.place(v, t0)
+	checkBunches(t, f, at)
+	checkTree(t, at)
+	band := at["lead00"].Y
+	for id := range f.named {
+		n := at[id]
+		if n.Y != band {
+			t.Errorf("%s isn't in the band's first row: %+v (first row at %g)", id, n, band)
+		}
+		for other, o := range at {
+			if !f.named[other] && o.Parent == "top001" && o.Role == RoleMember && o.Y < n.Y && math.Abs(o.X-n.X) < tile {
+				t.Errorf("%s, a default report, sits above %s", other, id)
+			}
+		}
+	}
+	if s := fitScale(at, 1712, 1036); s < 0.40 {
+		t.Errorf("fitted on a desk screen: %.3f", s)
 	}
 }

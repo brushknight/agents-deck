@@ -21,8 +21,12 @@ import (
 //     above a lead, so the top agent's pipes to the leads run out above
 //     the band and never cross each other or pass over a tile.
 //   - Between them, under the top agent, the agents that report to it with
-//     no team: the bunches of projects with no lead, in the deck's order,
-//     then the block of agents with no project, wrapped into rows. The top
+//     no team. First, in one row right under it, those the team file names
+//     as its reports (not by default) that lead no one, and the bunches of
+//     projects with no lead that hold one (those first in the bunch): its
+//     pipes to them are short, and no default report sits above one. Then
+//     the other bunches of projects with no lead, in the deck's order, and
+//     the block of agents with no project, wrapped into rows. The top
 //     agent sits over this middle, so its pipes into it stay between the
 //     team bunches. When the two ends differ in width by more than the
 //     middle, the narrow end gets room so the top agent still sits over
@@ -345,11 +349,13 @@ func (f *forest) block(s shape, wide float64) block {
 func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 	kids := map[string][]string{}
 	parent := map[string]string{}
+	defaults := map[string]bool{} // the agents whose parent is the root by default
 	in := map[string]bool{}
 	for _, n := range m.Nodes {
 		in[n.ID] = true
 	}
 	for _, n := range m.Nodes {
+		defaults[n.ID] = n.DefaultParent
 		if n.Parent != "" && in[n.Parent] && n.Parent != n.ID {
 			kids[n.Parent] = append(kids[n.Parent], n.ID)
 			parent[n.ID] = n.Parent
@@ -440,6 +446,44 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 			teams = append(teams, f)
 		}
 	}
+	// The top agent's own reports (named in the team file, not by default)
+	// that lead no one go in the middle's first row, right under it: its
+	// pipes to them stay short, and none runs past the default reports to
+	// reach them. A project's bunch with one goes there too, those first.
+	named := func(id string) bool { return root != "" && parent[id] == root && !defaults[id] }
+	var firstIDs []string
+	var firsts, rest []*forest
+	if noProj != nil {
+		var others []string
+		for _, r := range noProj.roots {
+			if named(r) {
+				firstIDs = append(firstIDs, r)
+			} else {
+				others = append(others, r)
+			}
+		}
+		noProj.roots = others
+		if len(others) == 0 {
+			noProj = nil
+		}
+	}
+	for _, f := range middle {
+		var mine, others []string
+		for _, r := range f.roots {
+			if named(r) {
+				mine = append(mine, r)
+			} else {
+				others = append(others, r)
+			}
+		}
+		if len(mine) > 0 {
+			f.roots = append(mine, others...)
+			firsts = append(firsts, f)
+		} else {
+			rest = append(rest, f)
+		}
+	}
+	middle = rest
 	// The teams whose lead reports to the top agent first.
 	var ordered []*forest
 	for _, lead := range []bool{true, false} {
@@ -467,6 +511,15 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 		for i, f := range middle {
 			mb[i] = f.block(s, s.wide)
 		}
+		var first []block // the middle's first row
+		if len(firstIDs) > 0 {
+			// One row for a few; many wrap into a wide block (all of them
+			// named, so still none under a default report).
+			first = append(first, grid(firstIDs, square(len(firstIDs), 4*s.wide)))
+		}
+		for _, f := range firsts {
+			first = append(first, f.block(s, s.wide))
+		}
 		var free *block
 		if noProj != nil {
 			b := noProj.block(s, s.wide)
@@ -489,7 +542,7 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 					total, count = total+free.w+bunchGap, count+1
 				}
 				for k := 1; k <= max(1, count); k++ {
-					b, x := band(tb[:n], orphans[:n], tb[n:], mb, free, total/float64(k), beside, root != "")
+					b, x := band(tb[:n], orphans[:n], tb[n:], first, mb, free, total/float64(k), beside, root != "")
 					score := math.Min(screenW/math.Max(b.w, CellW), screenH/(y0+b.h))
 					if n < len(tb) {
 						score *= lowerCost
@@ -535,15 +588,17 @@ func (l *Layout) spot(id string, p Point, now time.Time) {
 }
 
 // band lays out what sits under the top agent: the sides at the two ends,
-// as even as they go, and between them the middle. The middle is the
-// projects with no team in rows about target wide, then the block of agents
+// as even as they go, and between them the middle. The middle is first
+// (the top agent's own reports, named in the team file) in rows about
+// target wide, then
+// the projects with no team in rows about target wide, then the block of agents
 // with no project (free) in the last row, or with beside to the right of
 // those rows; then the lower teams in rows below. The sides with orphans
 // (agents to the right of a team's block) go left, so the top agent's pipes
 // to them don't pass over their team. It returns the band and
 // the x the top agent centres on. With centred, the narrow end gets room
 // enough for that x to fall over the middle.
-func band(sides []block, orphans []bool, lower, mid []block, free *block, target float64, beside, centred bool) (block, float64) {
+func band(sides []block, orphans []bool, lower, first, mid []block, free *block, target float64, beside, centred bool) (block, float64) {
 	isLeft := make([]bool, len(sides))
 	lw, rw := 0.0, 0.0
 	for _, first := range []bool{true, false} {
@@ -576,9 +631,9 @@ func band(sides []block, orphans []bool, lower, mid []block, free *block, target
 	default:
 		top = stack(shelves(mid, target))
 	}
-	rows := [][]block{{top}}
-	if len(top.cells) == 0 {
-		rows = nil
+	rows := shelves(first, target)
+	if len(top.cells) > 0 {
+		rows = append(rows, []block{top})
 	}
 	M := stack(append(rows, shelves(lower, math.Max(target, top.w))...))
 	gapL, gapR := 0.0, 0.0
