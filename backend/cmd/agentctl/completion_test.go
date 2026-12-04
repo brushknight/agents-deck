@@ -119,6 +119,7 @@ func run(t *testing.T, env []string, args ...string) (string, error) {
 type completion struct {
 	buf   string   // the command line after Tab
 	cands []string // what zsh offered, in order
+	shown []string // what the list showed instead of the matches, if anything
 }
 
 // complete types each line into a real zsh and presses Tab (testdata/complete.zsh).
@@ -155,6 +156,8 @@ func complete(t *testing.T, env []string, lines ...string) []completion {
 			cur = &res[len(res)-1]
 		case strings.HasPrefix(line, "CAND ") && cur != nil:
 			cur.cands = append(cur.cands, strings.TrimPrefix(line, "CAND "))
+		case strings.HasPrefix(line, "SHOWN ") && cur != nil:
+			cur.shown = append(cur.shown, strings.TrimPrefix(line, "SHOWN "))
 		}
 	}
 	if len(res) != len(lines) {
@@ -175,7 +178,7 @@ func TestCompletionAndBringBack(t *testing.T) {
 			"agentctl resume user",    // 3: a session whose name has a quote
 			"agentctl resume ",        // 4: everything, in order
 			"agentctl restore cle",    // 5: restore offers the same
-			"agentctl rm r3l",         // 6: an id
+			"agentctl rm checkout",    // 6: rm offers the same
 			"agentctl ls --sort ",     // 7
 		)
 		if c := got[0]; c.buf != "agentctl resume infra" || !slices.Equal(c.cands, []string{"Infra Cleanup", "infra-network", "infra-tf"}) {
@@ -203,8 +206,8 @@ func TestCompletionAndBringBack(t *testing.T) {
 		if c := got[5]; c.buf != `agentctl restore Infra\ Cleanup ` {
 			t.Errorf("restore cle: %q", c.buf)
 		}
-		if c := got[6]; c.buf != "agentctl rm r3l34s " {
-			t.Errorf("rm r3l: %q", c.buf)
+		if c := got[6]; c.buf != "agentctl rm checkout-api " {
+			t.Errorf("rm checkout: %q", c.buf)
 		}
 		if c := got[7]; !slices.Equal(c.cands, []string{"position", "active"}) {
 			t.Errorf("ls --sort: %q", c.cands)
@@ -247,8 +250,8 @@ func TestCompletionAndBringBack(t *testing.T) {
 		if err == nil || !strings.Contains(out, "lost with the tmux server") || !strings.Contains(out, "agentctl resume r3l34s") {
 			t.Errorf("attach a lost agent: %v %s", err, out)
 		}
-		out, err = run(t, env, "restore", "bvifx2")
-		if err == nil || !strings.Contains(out, `no agent or session matches "bvifx2"`) {
+		out, err = run(t, env, "restore", "w5n8j3")
+		if err == nil || !strings.Contains(out, `no agent or session matches "w5n8j3"`) {
 			t.Errorf("restore with an unknown name must fail, not restore everything: %v %s", err, out)
 		}
 		if out, _ := run(t, env, "ls"); !strings.Contains(out, "lost") {
