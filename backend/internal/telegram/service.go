@@ -552,13 +552,14 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 		s.waitBot(ctx, id)
 	case "remove":
 		// Drops the held messages, forgets the token and the pairing; the
-		// inbox (what was delivered) stays on disk.
+		// inbox (what was delivered) stays on disk. The bridge stops first,
+		// so no new batch is held while the held ones are dropped.
+		s.stop(id)
 		n, err := s.dropHeld(id)
 		if err != nil {
 			return http.StatusInternalServerError, err.Error(), x
 		}
 		x.dropped = n
-		s.stop(id)
 		if err := s.Keys.Delete(TokenName(id)); err != nil {
 			return http.StatusInternalServerError, err.Error(), x
 		}
