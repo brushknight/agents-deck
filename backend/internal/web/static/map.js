@@ -66,6 +66,7 @@ const T = 120; // a tile, in map units
 const GAP = 9; // between bundled pipes (the website's agent lines)
 const R0 = 15; // a pipe's corner
 const PIPE = 'rgba(255, 255, 255, 0.12)'; // the website's pipe: the site's neutral grey
+const QMARK = '#9A968C'; // the "?" node: the site's muted ink
 const LINE_PX = 1.5; // a pipe's width on screen
 const MIN_ZOOM = 0.125; // the server's floor (teams.MaxZoom 8)
 const ZOOMS = [0.125, 0.15, 0.25, 0.35, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2];
@@ -180,7 +181,25 @@ function el(tag, attrs = {}, ...kids) {
  * @property {number[]} radii
  * @property {string} a  one agent's id
  * @property {string} b  the other's
+ * @property {boolean} [unknown]  from a "?" node: a sender the deck couldn't name
  */
+
+// QNODE: the "?" node, in map units: how far from its agent, and its radius.
+const QNODE = { off: 70, r: 13 };
+
+/** qnodeSpot: where an agent's "?" node goes, and the edge its line meets: to the right, else
+ * the left, else below, whichever no tile covers. @param {MapNode} n @param {Map<string, MapNode>} at
+ * @returns {MapPoint[]} the node's centre, then the tile's edge */
+function qnodeSpot(n, at) {
+  const sides = [
+    [{ x: n.x + T + QNODE.off, y: n.y + T / 2 }, { x: n.x + T, y: n.y + T / 2 }],
+    [{ x: n.x - QNODE.off, y: n.y + T / 2 }, { x: n.x, y: n.y + T / 2 }],
+    [{ x: n.x + T / 2, y: n.y + T + QNODE.off }, { x: n.x + T / 2, y: n.y + T }],
+  ];
+  const r = QNODE.r + 6;
+  const free = ([c]) => ![...at.values()].some((o) => c.x + r > o.x && c.x - r < o.x + T && c.y + r > o.y - 30 && c.y - r < o.y + T);
+  return sides.find(free) || sides[0];
+}
 
 // hierarchyPipes: one pipe per line, from the lead's bottom to the report's top, bundled GAP
 // apart under the lead with the corners on one centre (the website's agent lines).
@@ -235,6 +254,13 @@ function trafficPipes(m, at, hier) {
   const out = [];
   let row = 0;
   for (const t of m.traffic || []) {
+    if (t.from === UNKNOWN && at.has(t.to)) { // a dashed line from a "?" beside the agent
+      const id = unknownID(t.to);
+      if (has.has(id)) continue;
+      has.add(id);
+      out.push({ pts: qnodeSpot(at.get(t.to), at), radii: [], a: id, b: t.to, unknown: true });
+      continue;
+    }
     const key = `${t.from}>${t.to}`;
     if (has.has(key) || !at.has(t.from) || !at.has(t.to) || t.from === t.to) continue;
     has.add(key); has.add(`${t.to}>${t.from}`);
@@ -268,10 +294,26 @@ function strokePipe(c, p) {
 // COMET: the website's comet, in screen pixels. A prompt runs orange from the sender; an answer
 // runs back in ink.
 const COMET = {
-  speed: 200, tail: 72, head: 16, width: 3, headWidth: 3.25, most: 3,
+  ms: 1500, gap: 220, tail: 72, head: 16, width: 3, headWidth: 3.25,
   out: { tail: '#f97316', tailAlpha: 0.32, head: '#ffe0bd', headAlpha: 0.68, glow: 'rgba(249, 115, 22, 0.75)' },
   back: { tail: '#E8E4DC', tailAlpha: 0.32, head: '#ffffff', headAlpha: 0.68, glow: 'rgba(232, 228, 220, 0.6)' },
 };
+
+// UNKNOWN: the sender of a message the deck couldn't tie to an agent (an MCP call without one).
+// Such messages come from a small "?" node beside the agent that got them.
+const UNKNOWN = 'unknown';
+/** @param {string} to */
+const unknownID = (to) => `?>${to}`;
+
+/** busyness: the pair's messages in the last hour, both ways. @param {MapTraffic[]} traffic @param {string} a @param {string} b */
+function busyness(traffic, a, b) {
+  let n = 0;
+  for (const t of traffic || []) if ((t.from === a && t.to === b) || (t.from === b && t.to === a)) n += t.count1h || 0;
+  return n;
+}
+
+/** trainOf: comets per message, 1, 2 or 3, from the pair's last hour (1, 2 to 5, 6 or more). @param {number} n */
+const trainOf = (n) => (n >= 6 ? 3 : n >= 2 ? 2 : 1);
 
 /** pipePoints: a pipe's corners, from a to b (rev: b to a). @param {MapPipe} p @param {boolean} rev @returns {MapPoint[]} */
 const pipePoints = (p, rev) => (rev ? [...p.pts].reverse() : p.pts);
@@ -325,7 +367,7 @@ export class AgentMap {
     this.selbox = el('div', { class: 'mapselbox', hidden: true }, el('i'), el('i'), el('i'), el('i'));
     this.help = el('div', { class: 'maphelp', hidden: true, role: 'note' },
       ...[['Click', 'select'], ['Shift click', 'add or remove'], ['Drag on the map', 'select with a box'], ['Drag a tile', 'move the selection'],
-        ['Space drag, H', 'pan'], ['Scroll', 'pan'], ['Ctrl scroll, + -', 'zoom'], ['Shift 1', 'fit every agent'], ['Double click, Enter', 'open the agent'], ['Esc', 'clear the selection']]
+        ['Space drag, H', 'pan'], ['Scroll', 'pan'], ['Ctrl scroll, + -', 'zoom'], ['Shift 1', 'fit every agent'], ['Double click, Enter', 'open the agent'], ['Esc', 'clear the selection'], ['W', 'the wall: full screen']]
         .map(([k, v]) => el('div', {}, el('kbd', { text: k }), el('span', { text: v }))));
     const helpBtn = el('button', { type: 'button', class: 'mapbar maphbtn', 'aria-label': 'Keys and mouse', title: 'Keys and mouse', 'aria-expanded': 'false', html: ICON.help,
       onclick: () => { this.help.hidden = !this.help.hidden; helpBtn.setAttribute('aria-expanded', String(!this.help.hidden)); } });
@@ -353,7 +395,10 @@ export class AgentMap {
     };
     const tools = el('div', { class: 'mapbar maptools', role: 'toolbar', 'aria-label': 'Tools' }, this.arrowBtn, this.handBtn,
       el('span', { class: 'mapsep' }),
-      filt('stuck', 'Show stuck agents', ICON.stuck), filt('error', 'Show agents in error', ICON.error), filt('orphan', 'Show orphans', ICON.orphan));
+      filt('stuck', 'Show stuck agents', ICON.stuck), filt('error', 'Show agents in error', ICON.error), filt('orphan', 'Show orphans', ICON.orphan),
+      el('span', { class: 'mapsep' }),
+      this.wallBtn = btn('Wall: full screen, for a screen on the wall (Esc leaves)', ICON.wall, () => this.setWall(!this.wall)));
+    this.wallBtn.setAttribute('aria-pressed', 'false');
     const zoom = el('div', { class: 'mapbar mapzoom', role: 'toolbar', 'aria-label': 'Zoom' },
       btn('Zoom out', ICON.minus, () => this.zoomStep(-1)), this.pct, btn('Zoom in', ICON.plus, () => this.zoomStep(1)),
       el('span', { class: 'mapsep' }), btn('Fit every agent', ICON.fit, () => this.fit()));
@@ -457,7 +502,7 @@ export class AgentMap {
     this.cv.style.backgroundSize = `${grid}px ${grid}px`;
     this.cv.style.backgroundPosition = `${this.tx}px ${this.ty}px`;
     // Below 1x the canvas draws at 1x pixel density.
-    const dpr = this.s < 1 ? 1 : window.devicePixelRatio || 1;
+    const dpr = this.s < 1 || this.wall ? 1 : window.devicePixelRatio || 1; // the wall draws at 1x, to save power
     if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
       this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr);
       this.canvas.style.width = `${w}px`; this.canvas.style.height = `${h}px`;
@@ -475,9 +520,34 @@ export class AgentMap {
     this.pipes = [...hier, ...trafficPipes(this.data, at, hier)];
     for (const p of this.pipes) {
       c.strokeStyle = pipeColor(half(p.a) && half(p.b));
-      strokePipe(c, p);
+      if (p.unknown) this.drawUnknown(c, p, half(p.b)); else strokePipe(c, p);
     }
     this.drawComets(c);
+  }
+
+  /** drawUnknown: the dashed line and its "?" node. @param {CanvasRenderingContext2D} c @param {MapPipe} p @param {boolean} dimmed */
+  drawUnknown(c, p, dimmed) {
+    const q = p.pts[0];
+    c.save();
+    c.setLineDash([4 / this.s, 4 / this.s]);
+    c.strokeStyle = pipeColor(dimmed);
+    c.beginPath();
+    const e = p.pts[1], d = Math.hypot(e.x - q.x, e.y - q.y) || 1;
+    c.moveTo(q.x + ((e.x - q.x) / d) * QNODE.r, q.y + ((e.y - q.y) / d) * QNODE.r); // from the circle's edge
+    c.lineTo(e.x, e.y);
+    c.stroke();
+    c.strokeStyle = dimmed ? dim(QMARK) : QMARK;
+    c.lineWidth = 1.5 / this.s;
+    c.beginPath();
+    c.arc(q.x, q.y, QNODE.r, 0, Math.PI * 2);
+    c.stroke();
+    c.setLineDash([]);
+    c.fillStyle = c.strokeStyle;
+    c.font = `700 14px ${getComputedStyle(this.cv).getPropertyValue('--f-mono') || 'monospace'}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('?', q.x, q.y + 1);
+    c.restore();
   }
 
   // ---- comets: one per traffic event, along its line, then gone ------------------------------
@@ -485,11 +555,16 @@ export class AgentMap {
   /** comet starts one for a traffic event (GET /v1/events "traffic"). @param {MapTraffic} ev */
   comet(ev) {
     if (!ev || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.hidden) return;
-    const p = (this.pipes || []).find((q) => (q.a === ev.from && q.b === ev.to) || (q.a === ev.to && q.b === ev.from));
+    if (this.wall && this.wallComets === false) return;
+    const from = ev.from === UNKNOWN ? unknownID(ev.to) : ev.from;
+    const p = (this.pipes || []).find((q) => (q.a === from && q.b === ev.to) || (q.a === ev.to && q.b === from));
     if (!p) return; // not an agent's line (the web, a board), or a pair the map hasn't drawn yet
     this.comets = this.comets || [];
-    if (this.comets.filter((x) => x.pipe === p).length >= COMET.most) return; // a busy line runs 3 at most
-    this.comets.push({ pipe: p, rev: p.a !== ev.from, back: ev.kind === 'answer', t0: performance.now() });
+    if (this.comets.some((x) => x.pipe === p && performance.now() - x.t0 < COMET.ms)) return; // one train at a time on a line
+    // How busy the pair is: a train of 1, 2 or 3 comets, each going along once.
+    const n = trainOf(busyness(this.data.traffic, from, ev.to));
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) this.comets.push({ pipe: p, rev: p.a !== from, t0: t0 + i * COMET.gap });
     this.schedule();
   }
 
@@ -497,13 +572,15 @@ export class AgentMap {
   drawComets(c) {
     if (!this.comets?.length) return;
     const now = performance.now();
-    const speed = COMET.speed / this.s; // map units a second, for a steady speed on screen
     this.comets = this.comets.filter((m) => {
+      if (now < m.t0) return true; // later in its train
       const pts = pipePoints(m.pipe, m.rev);
       const len = pathLength(pts);
-      const head = ((now - m.t0) / 1000) * speed;
+      const head = ((now - m.t0) / COMET.ms) * len; // sender to receiver in COMET.ms, however long the line
       if (head - COMET.tail / this.s > len) return false;
-      const look = m.back ? COMET.back : COMET.out;
+      // Colour says direction only: orange along the line (lead to report, or the way its first
+      // message went), pale against it.
+      const look = m.rev ? COMET.back : COMET.out;
       c.save();
       c.lineCap = 'round';
       c.globalAlpha = look.tailAlpha;
@@ -519,7 +596,9 @@ export class AgentMap {
       c.restore();
       return true;
     });
-    if (this.comets.length) this.schedule(); // frames only while a comet flies
+    if (!this.comets.length) return;
+    // Frames only while a comet flies; on the wall at most 30 a second.
+    if (this.wall) { clearTimeout(this.cometTimer); this.cometTimer = setTimeout(() => this.schedule(), 1000 / 30); } else this.schedule();
   }
 
   /** positions: every node where it is drawn now (a drag moves some). @returns {Map<string, MapNode>} */
@@ -565,6 +644,27 @@ export class AgentMap {
   zoomStep(dir) {
     const next = dir > 0 ? ZOOMS.find((z) => z > this.s + 0.001) : [...ZOOMS].reverse().find((z) => z < this.s - 0.001);
     this.zoomAt(next ?? this.s, this.cv.clientWidth / 2, this.cv.clientHeight / 2);
+  }
+
+  // ---- the wall: the map alone, full screen, for watching ------------------------------------
+
+  /** setWall turns the wall on or off. On, the map fills the screen, fits every agent, and only
+   * watches: no selecting or moving, frames at 1x, comets at 30 a second. @param {boolean} on */
+  setWall(on) {
+    if (on === !!this.wall) return;
+    this.wall = on;
+    this.cv.classList.toggle('wall', on);
+    this.wallBtn.classList.toggle('on', on);
+    this.wallBtn.setAttribute('aria-pressed', String(on));
+    this.select([], false);
+    if (on) {
+      this.beforeWall = { s: this.s, tx: this.tx, ty: this.ty };
+      this.cv.requestFullscreen?.().catch(() => {}); // a page without fullscreen still gets the wall look
+    } else {
+      if (document.fullscreenElement === this.cv) document.exitFullscreen?.().catch(() => {});
+      if (this.beforeWall) Object.assign(this, this.beforeWall);
+    }
+    requestAnimationFrame(() => { if (this.wall) this.fit(); else this.schedule(); });
   }
 
   /** @param {string} t */
@@ -614,6 +714,7 @@ export class AgentMap {
     const cv = this.cv;
     const local = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const toMap = (p) => ({ x: (p.x - this.tx) / this.s, y: (p.y - this.ty) / this.s });
+    document.addEventListener('fullscreenchange', () => { if (this.wall && document.fullscreenElement !== cv) this.setWall(false); });
     cv.addEventListener('wheel', (e) => {
       e.preventDefault();
       const p = local(e);
@@ -628,7 +729,7 @@ export class AgentMap {
       e.preventDefault();
       cv.focus({ preventScroll: true, focusVisible: false });
       cv.setPointerCapture(e.pointerId);
-      if (e.button === 1 || this.tool === 'hand' || this.space) {
+      if (e.button === 1 || this.tool === 'hand' || this.space || this.wall) {
         this.drag = { kind: 'pan', from: p, t: { x: this.tx, y: this.ty } };
       } else if (node) {
         const id = node.dataset.id;
@@ -699,12 +800,13 @@ export class AgentMap {
     cv.addEventListener('click', (e) => { if (e.target.closest('.mnode')) e.preventDefault(); });
     // With the pointer captured the event's target is the map, so the tile is found by its spot.
     const nodeAt = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest('.mnode');
-    cv.addEventListener('dblclick', (e) => { const n = nodeAt(e); if (n && this.agentOn(n.dataset.id)) this.deps.open(n.dataset.id); });
+    cv.addEventListener('dblclick', (e) => { if (this.wall) return; const n = nodeAt(e); if (n && this.agentOn(n.dataset.id)) this.deps.open(n.dataset.id); });
     cv.addEventListener('dragstart', (e) => e.preventDefault());
     cv.addEventListener('keydown', (e) => {
       if (e.target !== cv) return; // keys on the map's own buttons and panels are theirs
       if (e.key === ' ') { this.space = true; cv.classList.add('panning'); e.preventDefault(); }
-      else if (e.key === 'Escape') this.select([], false);
+      else if (e.key === 'Escape') { if (this.wall) this.setWall(false); else this.select([], false); }
+      else if (e.key === 'w' || e.key === 'W') this.setWall(!this.wall);
       else if (e.key === 'v' || e.key === 'V') this.setTool('arrow');
       else if (e.key === 'h' || e.key === 'H') this.setTool('hand');
       else if (e.key === '+' || e.key === '=') this.zoomStep(1);
@@ -747,6 +849,7 @@ const ICON = {
   stuck: svgI('<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>'),
   error: svgI('<rect x="5" y="5" width="14" height="14" stroke-width="2.4"/>'),
   orphan: svgI('<circle cx="12" cy="12" r="8.5"/><path d="M9.8 9.6a2.3 2.3 0 0 1 4.4.8c0 1.5-2.2 1.9-2.2 3.3M12 16.6h.01"/>'),
+  wall: svgI('<rect x="3" y="4.5" width="18" height="12" rx="1"/><path d="M8.5 20h7M12 16.5V20"/>'),
   help: svgI('<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6M12 17h.01"/>'),
   minus: svgI('<path d="M6 12h12"/>'),
   plus: svgI('<path d="M6 12h12M12 6v12"/>'),

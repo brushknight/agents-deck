@@ -1405,3 +1405,12 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 /* the filter buttons wear their mark's colour; on, the app's orange */
 .maptb.f-stuck { color: #E8B94A; } .maptb.f-error { color: var(--bad); } .maptb.f-orphan { color: var(--orange); }
 .maptb.f-stuck.on, .maptb.f-error.on, .maptb.f-orphan.on { color: var(--term); }
+/* The wall: the map alone, full screen. Only the tools stay, for the filters and the way back. */
+.mapcv.wall { position: fixed; inset: 0; z-index: 50; }
+.mapcv.wall .mapzoom, .mapcv.wall .maphbtn, .mapcv.wall .maphelp, .mapcv.wall .maphint,
+.mapcv.wall .maptools .maptb:nth-child(-n+2), .mapcv.wall .maptools .mapsep:first-of-type { display: none; }
+.mapcv.wall, .mapcv.wall .tile { cursor: grab; }
+/* Low power on the wall: the error ring holds still, and so do the drawings (frames cost power
+   on a screen that runs all day). */
+.mapcv.wall .mnode.err::after { animation: none; }
+.mapcv.wall .mnode .tile * { animation-play-state: paused; }
