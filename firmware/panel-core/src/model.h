@@ -16,7 +16,7 @@
 constexpr int kMaxAgents = PANEL_MAX_AGENTS;
 constexpr int kMaxOptions = 6;   // link.options: Prompt.options max_count
 // Answer labels kept per option; big screens show them whole (link.options allows 96).
-// The card's "last prompt" (link.options allows 160).
+// The card's "last prompt", or its last answer (link.options allows 160 each).
 #ifndef PANEL_LAST_PROMPT
 #define PANEL_LAST_PROMPT 96
 #endif
@@ -85,8 +85,14 @@ struct Agent {
   char waitTitle[96];
   char waitDetail[192];
   char errMsg[56];
-  char lastPrompt[PANEL_LAST_PROMPT];   // CARD: the last prompt the agent was given
-  uint64_t tokensOut;       // NUMBERS: output tokens
+  // CARD: the last prompt the agent was given; once it has finished (idle or
+  // exited) with an answer, that answer instead (lastIsAnswer), as the deck shows it.
+  char lastPrompt[PANEL_LAST_PROMPT];
+  bool lastIsAnswer;
+  int64_t lastAt;           // epoch seconds: when it answered, or its latest message; 0 when unknown
+  char account[16];         // TILE: its Claude account's name; "" while only one is set up
+  uint8_t accountColor;     // index into kHatColors
+  uint64_t tokensOut;      // NUMBERS: output tokens
   uint64_t cacheRead;       // NUMBERS: cache-read tokens
   uint32_t ctxUsed, ctxWindow;
   float costUsd;
@@ -110,12 +116,37 @@ struct Agent {
   deck_pet_t pet;           // its pet while Agent pets is on (pet.has); drawn in place of the critter (sprites.h)
 };
 
+// Usage limits (Limits frames, FIELDS_LIMITS): one account in one tool, the
+// week first. link.options: 4 sets of 4 windows, names and labels of 16.
+constexpr int kMaxLimitSets = 4, kMaxLimitWindows = 4;
+enum class LimitLevel : uint8_t { Ok, Near, Low, Out };
+
+struct LimitWin {
+  char label[16];           // "week", "Fable week", "spend"
+  uint8_t used;             // percent, at most 255
+  int64_t resetsAt;         // epoch seconds, 0 when unknown
+  LimitLevel level;
+  bool hit, stale;          // stale: reset since the last report, used not known
+  bool out() const { return level == LimitLevel::Out && !stale; }
+  bool hot() const { return !stale && level != LimitLevel::Ok; }
+};
+
+struct LimitSet {
+  ToolKind tool;
+  char account[16];         // "" with one account, and for Codex
+  uint8_t count;
+  LimitWin win[kMaxLimitWindows];
+};
+
 struct Fleet {
   char server[32];
   int64_t serverTime;       // epoch seconds: the deck's clock (deck_model.h keeps it current)
+  int32_t utcOffset;        // the deck's local time minus UTC, seconds (Server.utc_offset_s)
   uint8_t count;            // agents kept, at most kMaxAgents
   uint16_t total;           // agents on the deck
   Agent agents[kMaxAgents]; // ordered by slot
+  uint8_t limitCount;       // usage limits known (0: none reported, or an older deck)
+  LimitSet limits[kMaxLimitSets];
 };
 
 // Bounded copy that never cuts inside a UTF-8 sequence.
