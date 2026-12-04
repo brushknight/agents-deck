@@ -404,8 +404,10 @@ export class AgentMap {
       el('span', { class: 'mapsep' }),
       filt('stuck', 'Show stuck agents', ICON.stuck), filt('error', 'Show agents in error', ICON.error), filt('orphan', 'Show orphans', ICON.orphan),
       el('span', { class: 'mapsep' }),
+      this.arrangeBtn = btn('Re-arrange: every tile you haven\'t moved goes back in order', ICON.arrange, () => this.arrange()),
       this.wallBtn = btn('Wall: full screen, for a screen on the wall (Esc leaves)', ICON.wall, () => this.setWall(!this.wall)));
     this.wallBtn.setAttribute('aria-pressed', 'false');
+    this.arrangeBtn.classList.add('maparr');
     this.lightBtn = btn('Light wall', ICON.light, () => this.setLight(!this.light));
     this.lightBtn.classList.add('maplight');
     tools.append(this.lightBtn);
@@ -701,6 +703,18 @@ export class AgentMap {
     this.cv.classList.toggle('panning', t === 'hand');
   }
 
+  /** arrange puts every tile nobody moved by hand back in the automatic layout, and fits the map
+   * to it. Tiles you moved stay where you put them. */
+  async arrange() {
+    try {
+      await this.deps.api('PUT', `/v1/map/views/${encodeURIComponent(this.data.view.name)}`, { arrange: true });
+      this.fitted = false; // the new layout comes with the next map: fit to it
+      this.deps.reload();
+    } catch (e) {
+      this.deps.toast(`Couldn't re-arrange: ${e.message || e}`, true);
+    }
+  }
+
   // saveView keeps where the map is looking, a moment after it stops moving.
   saveView() {
     clearTimeout(this.viewTimer);
@@ -873,6 +887,7 @@ const ICON = {
   stuck: svgI('<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>'),
   error: svgI('<rect x="5" y="5" width="14" height="14" stroke-width="2.4"/>'),
   orphan: svgI('<circle cx="12" cy="12" r="8.5"/><path d="M9.8 9.6a2.3 2.3 0 0 1 4.4.8c0 1.5-2.2 1.9-2.2 3.3M12 16.6h.01"/>'),
+  arrange: svgI('<rect x="3.5" y="3.5" width="7" height="7"/><rect x="13.5" y="3.5" width="7" height="7"/><rect x="3.5" y="13.5" width="7" height="7"/><rect x="13.5" y="13.5" width="7" height="7"/>'),
   wall: svgI('<rect x="3" y="4.5" width="18" height="12" rx="1"/><path d="M8.5 20h7M12 16.5V20"/>'),
   light: svgI('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>'),
   help: svgI('<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6M12 17h.01"/>'),

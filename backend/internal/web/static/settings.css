@@ -1425,3 +1425,4 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .mapcv.wall.light .maptb.f-stuck { color: #B08429; }
 .mapcv.wall.light .maptb.on { color: var(--term); }
 .mapcv.wall.light .mnode .orph b { background: #F2EFE8; }
+.mapcv.wall .maptools .maparr { display: none; }
