@@ -17,23 +17,32 @@ import (
 // band:
 //
 //   - Team bunches (a project where someone has reports) stand at the two
-//     ends, left and right, their leads in the band's first row, the
-//     bunches whose lead reports to the top agent first. Nothing sits
-//     above a lead, so the top agent's pipes to the leads run out above
-//     the band and never cross each other or pass over a tile.
-//   - Between them, under the top agent, the agents that report to it with
-//     no team. First, in one row right under it, those the team file names
-//     as its reports (not by default) that lead no one, and the bunches of
-//     projects with no lead that hold one (those first in the bunch): its
-//     pipes to them are short, and no default report sits above one. Then
-//     the other bunches of projects with no lead, in the deck's order, and
-//     the block of agents with no project, wrapped into rows. The top
-//     agent sits over this middle, so its pipes into it stay between the
-//     team bunches. When the two ends differ in width by more than the
+//     ends, left and right, the bunches whose lead reports to the top agent
+//     first. Their leads are in the band's first row with nothing above
+//     them, so the top agent's pipes to the leads run out above the band
+//     and never cross each other or pass over a tile.
+//   - When one row of teams makes the map too wide for the screen, each end
+//     takes a second tier, bricked: a second-tier team's lead sits right
+//     under a gap after a first-tier team (between two of them, or between
+//     the end and the middle), so the top agent's pipe drops straight down
+//     that gap to it, clear of every block. Only a team with one lead and
+//     no orphans goes down; the gap at the map's outer edge is never used
+//     (the map draws a pipe down such a gap close to the tiles, where it
+//     would have to jog across a team's own pipes).
+//   - Between the ends, under the top agent, the agents that report to it
+//     with no team. First, in one row right under it, those the team file
+//     names as its reports (not by default) that lead no one, and the
+//     bunches of projects with no lead that hold one (those first in the
+//     bunch): its pipes to them are short, and no default report sits above
+//     one. Then the block of agents with no project, right under that row
+//     (or with the other bunches beside it), so its bus stays short; then
+//     the other bunches of projects with no lead, in the deck's order. The
+//     top agent sits over this middle, so its pipes into it stay between
+//     the team bunches. When the two ends differ in width by more than the
 //     middle, the narrow end gets room so the top agent still sits over
 //     the middle.
-//   - Only when that fits a 16:9 screen far better do the last team
-//     bunches go into the middle, under the other bunches.
+//   - Only when that fits the screen far better do the last team bunches
+//     go into the middle, under the other bunches.
 //
 // Inside a team bunch a lead sits centred over its reports. A report with
 // reports of its own (a sub-lead) stands over its own subtree; the other
@@ -52,10 +61,12 @@ import (
 //
 // Each block is about square: ceil(sqrt(n)) columns (at most 3 for a
 // team's reports, or one fewer), a little wider for the bunches in the
-// middle, and never wider than its agents need. Of those choices and of the ways the
-// middle wraps into rows, the arrangement takes the one a 16:9 screen
-// shows largest. Bunches stay bunchGap apart and rows rowGap apart. Spots
-// and frames moved by hand stay where they are.
+// middle, and never wider than its agents need. Of those choices, of the
+// tiers and of the ways the middle wraps into rows, the arrangement takes
+// the one shown largest on a 1920x1080 screen, as a wall and as a desk
+// with the sidebar (the smaller of the two). Bunches stay bunchGap apart
+// and rows rowGap apart. Spots and frames moved by hand stay where they
+// are.
 
 // arrangeVersion is the arrangement Place follows. A view arranged by an
 // older one is arranged again, once, keeping what was moved by hand.
@@ -133,6 +144,7 @@ const (
 	// lowerCost is how much smaller a fit counts when a team bunch goes into
 	// the middle, where the top agent's pipe to its lead passes over tiles.
 	lowerCost = 0.85
+	maxTier2  = 3 // the most team bunches each end puts in its second tier
 )
 
 // A team's block, as on design board MAP-14 (compact groups): gaps between
@@ -147,12 +159,22 @@ const (
 	teamMaxCols = 3 // a lead sits over 3 or 2 columns
 )
 
-// The screen the map is fitted to: 16:9, less the margin the map leaves
-// around a fit (80 on each side).
+// The screens the map is fitted to, less the margin the map leaves around
+// a fit (80 on each side): a 1920x1080 wall, and the same screen as a desk,
+// less the sidebar (208) and the top bar (44).
 const (
 	screenW = 1920.0 - 160
 	screenH = 1080.0 - 160
+	deskW   = 1920.0 - 208 - 160
+	deskH   = 1080.0 - 44 - 160
 )
+
+// fitOf is how large a map w by h shows: the smaller of its fits on the
+// desk and on the wall.
+func fitOf(w, h float64) float64 {
+	w = math.Max(w, CellW)
+	return math.Min(math.Min(screenW/w, screenH/h), math.Min(deskW/w, deskH/h))
+}
 
 // cell is where one agent's tile sits: its top-left corner.
 type cell struct {
@@ -531,9 +553,10 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 	bestX, bestScore := 0.0, -1.0
 	for _, s := range shapes {
 		tb := make([]block, len(teams))
-		orphans := make([]bool, len(teams))
+		ends := make([]end, len(teams))
 		for i, f := range teams {
-			tb[i], orphans[i] = f.block(s, s.wide), f.loose > 0
+			tb[i] = f.block(s, s.wide)
+			ends[i] = end{b: tb[i], orphans: f.loose > 0, deep: len(f.roots) == 1 && f.loose == 0, lc: tb[i].cells[0].x + tile/2}
 		}
 		mb := make([]block, len(middle))
 		for i, f := range middle {
@@ -570,13 +593,15 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 					total, count = total+free.w+bunchGap, count+1
 				}
 				for k := 1; k <= max(1, count); k++ {
-					b, x := band(tb[:n], orphans[:n], tb[n:], first, mb, free, total/float64(k), beside, root != "")
-					score := math.Min(screenW/math.Max(b.w, CellW), screenH/(y0+b.h))
-					if n < len(tb) {
-						score *= lowerCost
-					}
-					if score > bestScore*1.02 {
-						best, bestX, bestScore = b, x, score
+					for n2 := 0; n2 <= maxTier2; n2++ {
+						b, x := band(ends[:n], tb[n:], first, mb, free, total/float64(k), n2, beside, root != "")
+						score := fitOf(b.w, y0+b.h)
+						if n < len(tb) {
+							score *= lowerCost
+						}
+						if score > bestScore*1.02 {
+							best, bestX, bestScore = b, x, score
+						}
 					}
 				}
 			}
@@ -616,50 +641,55 @@ func (l *Layout) spot(id string, p Point, now time.Time) {
 }
 
 // band lays out what sits under the top agent: the sides at the two ends,
-// as even as they go, and between them the middle. The middle is first
-// (the top agent's own reports, named in the team file) in rows about
-// target wide, then
-// the projects with no team in rows about target wide, then the block of agents
-// with no project (free) in the last row, or with beside to the right of
-// those rows; then the lower teams in rows below. The sides with orphans
-// (agents to the right of a team's block) go left, so the top agent's pipes
-// to them don't pass over their team. It returns the band and
-// the x the top agent centres on. With centred, the narrow end gets room
-// enough for that x to fall over the middle.
-func band(sides []block, orphans []bool, lower, first, mid []block, free *block, target float64, beside, centred bool) (block, float64) {
+// as even as they go, each in up to two tiers (brick, up to n2 teams in the
+// second), and between them the middle. The middle is first (the top
+// agent's own reports, named in the team file) in one row, then the block
+// of agents with no project (free), then the projects with no team in rows
+// about target wide; or with beside, those rows with free to their right.
+// Then the lower teams in rows below. The sides with orphans (agents to the
+// right of a team's block) go left, so the top agent's pipes to them don't
+// pass over their team. It returns the band and the x the top agent
+// centres on. With centred, the narrow end gets room enough for that x to
+// fall over the middle.
+func band(sides []end, lower, first, mid []block, free *block, target float64, n2 int, beside, centred bool) (block, float64) {
 	isLeft := make([]bool, len(sides))
 	lw, rw := 0.0, 0.0
 	for _, first := range []bool{true, false} {
-		for i, b := range sides {
-			if orphans[i] != first {
+		for i, e := range sides {
+			if e.orphans != first {
 				continue
 			}
 			if isLeft[i] = first || lw <= rw; isLeft[i] {
-				lw += b.w + bunchGap
+				lw += e.b.w + bunchGap
 			} else {
-				rw += b.w + bunchGap
+				rw += e.b.w + bunchGap
 			}
 		}
 	}
-	var left, right []block
-	for i, b := range sides {
-		if isLeft[i] {
-			left = append(left, b)
-		} else {
-			right = append(right, b)
+	var left, right []end
+	for _, orph := range []bool{true, false} { // the teams with orphans first: they stay in the first tier
+		for i, e := range sides {
+			if e.orphans == orph && isLeft[i] {
+				left = append(left, e)
+			} else if e.orphans == orph {
+				right = append(right, e)
+			}
 		}
 	}
-	L, R := row(left, bunchGap), row(right, bunchGap)
+	L, R := brick(left, n2, false), brick(right, n2, true)
 	var top block
 	switch {
 	case beside:
 		top = row([]block{stack(shelves(mid, target)), *free}, bunchGap)
-	case free != nil:
-		top = stack(shelves(append(mid[:len(mid):len(mid)], *free), target))
+	case free != nil: // the block of agents with no project first, right under the named row
+		top = stack(append([][]block{{*free}}, shelves(mid, target)...))
 	default:
 		top = stack(shelves(mid, target))
 	}
-	rows := shelves(first, target)
+	var rows [][]block // the named reports and their bunches: one row, right under the top agent
+	if len(first) > 0 {
+		rows = append(rows, first)
+	}
 	if len(top.cells) > 0 {
 		rows = append(rows, []block{top})
 	}
@@ -735,6 +765,98 @@ func stack(rows [][]block) block {
 		}
 		b.add(rb, (b.w-rb.w)/2, b.h)
 		b.h += rb.h
+	}
+	return b
+}
+
+// end is a team bunch at one end of the band.
+type end struct {
+	b       block
+	orphans bool    // agents of its project to the right of its block, fed from above
+	deep    bool    // one lead and its tree: it can take the second tier
+	lc      float64 // its lead's centre, from the block's left
+}
+
+// brick lays out one end's team bunches: up to n2 of the last that can (one
+// lead each, no orphans) take a second tier, the rest stand side by side in
+// the first. The tiers are bricked: each second-tier lead sits right under a
+// gap after a first-tier block (between two of them, or between the end and
+// the middle), so the top agent's pipe to it drops straight down that gap,
+// clear of every block. The gap at the map's outer edge isn't used: the map
+// draws a pipe down a gap open to the edge close to the tiles. With mirror
+// the end is laid out from the right.
+func brick(es []end, n2 int, mirror bool) block {
+	var t1, t2 []end
+	n2 = min(n2, len(es)/2)             // a first-tier block before each
+	for i := len(es) - 1; i >= 0; i-- { // the second tier from the end of the list
+		if e := es[i]; e.deep && !e.orphans && len(t2) < n2 {
+			t2 = append([]end{e}, t2...)
+		} else {
+			t1 = append([]end{e}, t1...)
+		}
+	}
+	if mirror { // lay out from the outer (right) edge: reverse, and mirror each lead's centre
+		slices.Reverse(t1)
+		slices.Reverse(t2)
+	}
+	lc := func(e end) float64 {
+		if mirror {
+			return e.b.w - e.lc
+		}
+		return e.lc
+	}
+	h1 := 0.0
+	for _, e := range t1 {
+		h1 = math.Max(h1, e.b.h)
+	}
+	ty := h1 + rowGap
+	type put struct {
+		e    end
+		x, y float64
+	}
+	var puts []put
+	aRight, cRight := math.Inf(-1), math.Inf(-1)
+	for i, a := range t1 {
+		var x float64
+		if i > 0 && i <= len(t2) {
+			// The gap's centre: half a gap past the last first-tier block, and
+			// far enough on for this second-tier block to clear the last one.
+			c := t2[i-1]
+			g := math.Max(aRight+bunchGap/2, cRight+bunchGap+lc(c))
+			puts = append(puts, put{c, g - lc(c), ty})
+			cRight = g - lc(c) + c.b.w
+			x = g + bunchGap/2
+		} else if !math.IsInf(aRight, -1) {
+			x = aRight + bunchGap
+		}
+		puts = append(puts, put{a, x, 0})
+		aRight = x + a.b.w
+	}
+	if len(t2) > 0 && len(t2) == len(t1) { // the last one under the gap between the end and the middle
+		c := t2[len(t2)-1]
+		g := math.Max(aRight+bunchGap/2, cRight+bunchGap+lc(c))
+		puts = append(puts, put{c, g - lc(c), ty})
+		// The end reaches past the gap, so the middle starts a gap further on.
+		puts = append(puts, put{end{}, g + bunchGap/2 - bunchGap, 0})
+	}
+	x0 := 0.0 // a second-tier block may reach left of the first tier
+	for _, p := range puts {
+		x0 = math.Min(x0, p.x)
+	}
+	for i := range puts {
+		puts[i].x -= x0
+	}
+	var b block
+	for _, p := range puts {
+		b.w = math.Max(b.w, p.x+p.e.b.w)
+		b.h = math.Max(b.h, p.y+p.e.b.h)
+	}
+	for _, p := range puts {
+		x := p.x
+		if mirror {
+			x = b.w - p.x - p.e.b.w
+		}
+		b.add(p.e.b, x, p.y)
 	}
 	return b
 }

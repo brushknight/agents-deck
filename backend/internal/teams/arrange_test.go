@@ -234,15 +234,31 @@ func treeProblems(at map[string]Node) []string {
 			}
 		}
 	}
-	// The lines, from a parent's bottom centre to a child's top centre.
+	// The lines, from a parent's bottom centre to a child's top centre. The
+	// top agent's (top001) are drawn as the map draws them, out across the
+	// channel right under it and then down (MAP-01): one of those may cross
+	// no other parent's line, nor pass over another parent's tile.
 	type line struct {
 		parent, child  string
 		ax, ay, bx, by float64
 	}
 	var lines []line
 	for id, n := range at {
-		if p, ok := at[n.Parent]; ok {
-			lines = append(lines, line{n.Parent, id, p.X + tile/2, p.Y + tile, n.X + tile/2, n.Y})
+		p, ok := at[n.Parent]
+		if !ok {
+			continue
+		}
+		px, cx := p.X+tile/2, n.X+tile/2
+		if n.Parent != "top001" {
+			lines = append(lines, line{n.Parent, id, px, p.Y + tile, cx, n.Y})
+			continue
+		}
+		run := p.Y + tile + 10
+		lines = append(lines, line{n.Parent, id, px, run, cx, run}, line{n.Parent, id, cx, run, cx, n.Y})
+		for other, o := range at {
+			if o.Parent != "top001" && other != "top001" && cx > o.X && cx < o.X+tile && n.Y > o.Y && run < o.Y+tile {
+				out = append(out, fmt.Sprintf("top001->%s passes over %s", id, other))
+			}
 		}
 	}
 	side := func(ax, ay, bx, by, cx, cy float64) float64 { return (bx-ax)*(cy-ay) - (by-ay)*(cx-ax) }
@@ -535,4 +551,48 @@ func TestArrangeLeadOutsideItsProject(t *testing.T) {
 			t.Errorf("%s sits far from its lead: y %v, lead y %v", id, n.Y, lead.Y)
 		}
 	}
+}
+
+func TestArrangeSevenTeams(t *testing.T) {
+	// Seven teams and a big set with no project, three of them named as the
+	// top agent's reports: too wide for one row of teams, so they take two
+	// tiers. The map still fits a 16:9 screen at 0.40 or more (full tiles,
+	// not chips), and every child sits below its parent.
+	f := org([]int{6, 5, 5, 4, 2, 3, 2}, 0, 0)
+	f.named = map[string]bool{}
+	for i := range 40 {
+		id := fmt.Sprintf("one%03d", i)
+		f.agents = append(f.agents, model.Agent{ID: id, Parent: "top001", Role: RoleMember})
+		f.named[id] = i < 3
+	}
+	for i := range 8 {
+		id := fmt.Sprintf("side%02d", i)
+		f.agents = append(f.agents, model.Agent{ID: id, Parent: "top001", Role: RoleMember})
+		f.project[id] = "Side 1"
+	}
+	v, _ := OpenViews("")
+	at, _ := f.place(v, t0)
+	checkBunches(t, f, at)
+	checkTree(t, at)
+	for id, n := range at {
+		if p, ok := at[n.Parent]; ok && n.Y <= p.Y {
+			t.Errorf("%s isn't below its parent %s", id, n.Parent)
+		}
+	}
+	tiers := map[float64]bool{}
+	for _, a := range f.agents {
+		if a.Role == RoleLead && a.Parent == "top001" {
+			tiers[at[a.ID].Y] = true
+		}
+	}
+	if len(tiers) < 2 {
+		t.Errorf("the seven teams' leads sit in %d tier(s)", len(tiers))
+	}
+	if s := fitScale(at, 1920, 1080); s < 0.40 {
+		t.Errorf("fitted at 1920x1080: %.3f", s)
+	}
+	if s := fitScale(at, 1712, 1036); s < 0.40 {
+		t.Errorf("fitted on a desk screen: %.3f", s)
+	}
+	t.Logf("fit %.3f at 1920x1080, %.3f on a desk", fitScale(at, 1920, 1080), fitScale(at, 1712, 1036))
 }
