@@ -23,6 +23,10 @@ var promptKinds = map[string]linkpb.PromptKind{
 	"input": linkpb.PromptKind_PROMPT_INPUT,
 }
 
+var roles = map[string]linkpb.Role{
+	"lead": linkpb.Role_ROLE_LEAD, "member": linkpb.Role_ROLE_MEMBER, "solo": linkpb.Role_ROLE_SOLO,
+}
+
 func ms(t time.Time) int64 {
 	if t.IsZero() {
 		return 0
@@ -69,9 +73,11 @@ func toPB(a model.Agent, fields uint32) *linkpb.Agent {
 		}
 		p.OutUntilMs = ms(a.OutUntil)
 		p.MachineTag, p.Reachable = a.MachineTag, a.Reachable
+		p.Orphan, p.Stuck = a.Orphan, a.Stuck
 	}
 	if has(linkpb.FieldGroup_FIELDS_CARD) {
 		p.Machine = a.Machine
+		p.Parent, p.Role = a.Parent, roles[a.Role]
 		p.AiTitle, p.Cwd, p.Branch, p.ProjectFolder = a.AITitle, a.Cwd, a.Branch, a.ProjectFolder
 		p.Model, p.ModelLabel, p.Effort = a.Model, a.ModelLabel, a.Effort
 		if a.Activity != nil {

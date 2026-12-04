@@ -26,6 +26,7 @@ agentsdeck.link.v1.Agent.last_prompt     max_size:160
 agentsdeck.link.v1.Agent.last_answer     max_size:160
 agentsdeck.link.v1.Agent.machine         max_size:33
 agentsdeck.link.v1.Agent.machine_tag     max_size:9
+agentsdeck.link.v1.Agent.parent          max_size:12
 agentsdeck.link.v1.Agent.error           max_size:128
 agentsdeck.link.v1.Agent.subagents       max_count:6
 agentsdeck.link.v1.Agent.app             max_size:12
@@ -94,6 +95,7 @@ agentsdeck.link.v1.AccountInfo.color     max_size:12
 agentsdeck.link.v1.MachineList.machines  max_count:4
 agentsdeck.link.v1.MachineInfo.name      max_size:33
 agentsdeck.link.v1.MachineInfo.version   max_size:24
+agentsdeck.link.v1.GetMap.view           max_size:41
 agentsdeck.link.v1.TeamFile.root         max_size:12
 agentsdeck.link.v1.TeamFile.teams        max_count:8
 agentsdeck.link.v1.TeamFile.reports_to   max_count:8
@@ -103,6 +105,9 @@ agentsdeck.link.v1.TeamInfo.lead         max_size:12
 agentsdeck.link.v1.TeamInfo.members      max_size:12 max_count:12
 agentsdeck.link.v1.ReportsTo.agent_id    max_size:12
 agentsdeck.link.v1.ReportsTo.parent      max_size:12
+agentsdeck.link.v1.MapProblems.stuck     max_size:12 max_count:16
+agentsdeck.link.v1.MapProblems.error     max_size:12 max_count:16
+agentsdeck.link.v1.MapProblems.orphan    max_size:12 max_count:16
 agentsdeck.link.v1.QueueList.prompts     max_count:4
 agentsdeck.link.v1.QueuedPrompt.id       max_size:8
 agentsdeck.link.v1.QueuedPrompt.text     max_size:64

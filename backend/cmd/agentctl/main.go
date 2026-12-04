@@ -1318,6 +1318,9 @@ func serve(args []string) error {
 		log.Printf("team file: %v (no hierarchy until it is saved again)", err)
 	}
 	srv.Teams = teamBook
+	st.Team = func(agents []model.Agent) { teams.Place(teamBook.Get(), agents) }
+	st.StuckAfter = adm.StuckAfter
+	go st.WatchStuck(context.Background())
 	// MCP's project tools change the same list, through the same checks.
 	srv.Projects = adm.MCPProjects()
 	meter := proc.NewCPUMeter()

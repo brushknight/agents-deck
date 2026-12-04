@@ -56,6 +56,13 @@ typedef enum _agentsdeck_link_v1_Status {
     agentsdeck_link_v1_Status_STATUS_EXITED = 6
 } agentsdeck_link_v1_Status;
 
+typedef enum _agentsdeck_link_v1_Role {
+    agentsdeck_link_v1_Role_ROLE_UNSPECIFIED = 0,
+    agentsdeck_link_v1_Role_ROLE_LEAD = 1, /* the root, a team's lead, or anyone with reports */
+    agentsdeck_link_v1_Role_ROLE_MEMBER = 2, /* has a parent */
+    agentsdeck_link_v1_Role_ROLE_SOLO = 3 /* not in the team file */
+} agentsdeck_link_v1_Role;
+
 typedef enum _agentsdeck_link_v1_PromptKind {
     agentsdeck_link_v1_PromptKind_PROMPT_UNSPECIFIED = 0,
     agentsdeck_link_v1_PromptKind_PROMPT_PERMISSION = 1,
@@ -332,6 +339,13 @@ typedef struct _agentsdeck_link_v1_GetTeams {
     char dummy_field;
 } agentsdeck_link_v1_GetTeams;
 
+/* The agent map's problems: who is stuck, in error or an orphan (the reply
+ is a MapProblems). Positions and traffic are web only: a board can't draw
+ the map, but it can say "2 orphans". */
+typedef struct _agentsdeck_link_v1_GetMap {
+    char view[41];
+} agentsdeck_link_v1_GetMap;
+
 typedef struct _agentsdeck_link_v1_Move {
     char agent_id[12];
     uint32_t slot; /* 0…255 */
@@ -514,6 +528,20 @@ typedef struct _agentsdeck_link_v1_TeamFile {
     pb_size_t reports_to_count;
     agentsdeck_link_v1_ReportsTo reports_to[8];
 } agentsdeck_link_v1_TeamFile;
+
+/* The agent map's problem lists, as agent ids (the first few), and how many
+ there are in all. */
+typedef struct _agentsdeck_link_v1_MapProblems {
+    pb_size_t stuck_count;
+    char stuck[16][12];
+    pb_size_t error_count;
+    char error[16][12];
+    pb_size_t orphan_count;
+    char orphan[16][12];
+    uint32_t stuck_total;
+    uint32_t error_total;
+    uint32_t orphan_total;
+} agentsdeck_link_v1_MapProblems;
 
 typedef struct _agentsdeck_link_v1_MachineInfo {
     char name[33];
@@ -709,6 +737,14 @@ typedef struct _agentsdeck_link_v1_Agent {
     char machine[33];
     char machine_tag[9];
     bool reachable;
+    /* The hierarchy, from the team file: its parent's id ("" = none, card),
+ its role (card), whether it is an orphan (its project has a team, but it
+ has no live parent; tile) and whether it is stuck (working or waiting
+ with no status change for "stuck after"; tile). */
+    char parent[12];
+    agentsdeck_link_v1_Role role;
+    bool orphan;
+    bool stuck;
 } agentsdeck_link_v1_Agent;
 
 typedef struct _agentsdeck_link_v1_AgentChanged {
@@ -763,6 +799,7 @@ typedef struct _agentsdeck_link_v1_Frame {
         agentsdeck_link_v1_QueueList queue_list; /* reply to Queue (listing) */
         agentsdeck_link_v1_MachineList machine_list; /* reply to ListMachines */
         agentsdeck_link_v1_TeamFile team_file; /* reply to GetTeams */
+        agentsdeck_link_v1_MapProblems map_problems; /* reply to GetMap */
         /* Pairing and Wi-Fi (docs/link/protocol.md, "Pairing and Wi-Fi"). Not
      web API commands: they set up the board itself. */
         agentsdeck_link_v1_CertRequest cert_request; /* board → deck, over USB serial only: a certificate for my own key */
@@ -782,6 +819,7 @@ typedef struct _agentsdeck_link_v1_Frame {
         agentsdeck_link_v1_HatchPet hatch_pet; /* POST /v1/agents/{id}/pet/hatch */
         agentsdeck_link_v1_ListMachines list_machines; /* GET /v1/machines */
         agentsdeck_link_v1_GetTeams get_teams; /* GET /v1/teams */
+        agentsdeck_link_v1_GetMap get_map; /* GET /v1/map */
     } body;
 } agentsdeck_link_v1_Frame;
 
@@ -810,6 +848,10 @@ extern "C" {
 #define _agentsdeck_link_v1_Status_MIN agentsdeck_link_v1_Status_STATUS_UNSPECIFIED
 #define _agentsdeck_link_v1_Status_MAX agentsdeck_link_v1_Status_STATUS_EXITED
 #define _agentsdeck_link_v1_Status_ARRAYSIZE ((agentsdeck_link_v1_Status)(agentsdeck_link_v1_Status_STATUS_EXITED+1))
+
+#define _agentsdeck_link_v1_Role_MIN agentsdeck_link_v1_Role_ROLE_UNSPECIFIED
+#define _agentsdeck_link_v1_Role_MAX agentsdeck_link_v1_Role_ROLE_SOLO
+#define _agentsdeck_link_v1_Role_ARRAYSIZE ((agentsdeck_link_v1_Role)(agentsdeck_link_v1_Role_ROLE_SOLO+1))
 
 #define _agentsdeck_link_v1_PromptKind_MIN agentsdeck_link_v1_PromptKind_PROMPT_UNSPECIFIED
 #define _agentsdeck_link_v1_PromptKind_MAX agentsdeck_link_v1_PromptKind_PROMPT_INPUT
@@ -867,6 +909,7 @@ extern "C" {
 
 #define agentsdeck_link_v1_Agent_tool_ENUMTYPE agentsdeck_link_v1_Tool
 #define agentsdeck_link_v1_Agent_status_ENUMTYPE agentsdeck_link_v1_Status
+#define agentsdeck_link_v1_Agent_role_ENUMTYPE agentsdeck_link_v1_Role
 
 
 #define agentsdeck_link_v1_Prompt_kind_ENUMTYPE agentsdeck_link_v1_PromptKind
@@ -893,6 +936,7 @@ extern "C" {
 
 
 
+
 #define agentsdeck_link_v1_Magic_role_ENUMTYPE agentsdeck_link_v1_MagicRole
 #define agentsdeck_link_v1_Magic_arrive_ENUMTYPE agentsdeck_link_v1_Corner
 #define agentsdeck_link_v1_Magic_leave_ENUMTYPE agentsdeck_link_v1_Corner
@@ -902,6 +946,7 @@ extern "C" {
 #define agentsdeck_link_v1_LimitSet_level_ENUMTYPE agentsdeck_link_v1_LimitLevel
 
 #define agentsdeck_link_v1_LimitWindow_level_ENUMTYPE agentsdeck_link_v1_LimitLevel
+
 
 
 
@@ -956,7 +1001,7 @@ extern "C" {
 #define agentsdeck_link_v1_Server_init_default   {"", "", 0, 0}
 #define agentsdeck_link_v1_AgentChanged_init_default {false, agentsdeck_link_v1_Agent_init_default}
 #define agentsdeck_link_v1_AgentRemoved_init_default {""}
-#define agentsdeck_link_v1_Agent_init_default    {"", 0, "", "", _agentsdeck_link_v1_Tool_MIN, _agentsdeck_link_v1_Status_MIN, 0, "", "", "", "", "", "", false, agentsdeck_link_v1_Activity_init_default, "", false, agentsdeck_link_v1_Prompt_init_default, "", false, agentsdeck_link_v1_Tokens_init_default, false, agentsdeck_link_v1_Context_init_default, 0, 0, 0, 0, 0, 0, 0, 0, false, agentsdeck_link_v1_Hat_init_default, 0, {agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default}, 0, 0, 0, "", false, agentsdeck_link_v1_Account_init_default, 0, 0, 0, 0, 0, 0, false, agentsdeck_link_v1_Project_init_default, "", false, agentsdeck_link_v1_Pet_init_default, 0, "", 0, "", "", 0}
+#define agentsdeck_link_v1_Agent_init_default    {"", 0, "", "", _agentsdeck_link_v1_Tool_MIN, _agentsdeck_link_v1_Status_MIN, 0, "", "", "", "", "", "", false, agentsdeck_link_v1_Activity_init_default, "", false, agentsdeck_link_v1_Prompt_init_default, "", false, agentsdeck_link_v1_Tokens_init_default, false, agentsdeck_link_v1_Context_init_default, 0, 0, 0, 0, 0, 0, 0, 0, false, agentsdeck_link_v1_Hat_init_default, 0, {agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default}, 0, 0, 0, "", false, agentsdeck_link_v1_Account_init_default, 0, 0, 0, 0, 0, 0, false, agentsdeck_link_v1_Project_init_default, "", false, agentsdeck_link_v1_Pet_init_default, 0, "", 0, "", "", 0, "", _agentsdeck_link_v1_Role_MIN, 0, 0}
 #define agentsdeck_link_v1_Activity_init_default {"", ""}
 #define agentsdeck_link_v1_Prompt_init_default   {"", _agentsdeck_link_v1_PromptKind_MIN, "", "", "", 0, {agentsdeck_link_v1_Option_init_default, agentsdeck_link_v1_Option_init_default, agentsdeck_link_v1_Option_init_default, agentsdeck_link_v1_Option_init_default, agentsdeck_link_v1_Option_init_default, agentsdeck_link_v1_Option_init_default}}
 #define agentsdeck_link_v1_Option_init_default   {"", "", 0, 0}
@@ -976,6 +1021,7 @@ extern "C" {
 #define agentsdeck_link_v1_HatchPet_init_default {""}
 #define agentsdeck_link_v1_ListMachines_init_default {0}
 #define agentsdeck_link_v1_GetTeams_init_default {0}
+#define agentsdeck_link_v1_GetMap_init_default   {""}
 #define agentsdeck_link_v1_Move_init_default     {"", 0}
 #define agentsdeck_link_v1_Order_init_default    {0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}}
 #define agentsdeck_link_v1_Stash_init_default    {0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}, 0}
@@ -1004,6 +1050,7 @@ extern "C" {
 #define agentsdeck_link_v1_TeamFile_init_default {"", 0, {agentsdeck_link_v1_TeamInfo_init_default, agentsdeck_link_v1_TeamInfo_init_default, agentsdeck_link_v1_TeamInfo_init_default, agentsdeck_link_v1_TeamInfo_init_default, agentsdeck_link_v1_TeamInfo_init_default, agentsdeck_link_v1_TeamInfo_init_default, agentsdeck_link_v1_TeamInfo_init_default, agentsdeck_link_v1_TeamInfo_init_default}, 0, {agentsdeck_link_v1_ReportsTo_init_default, agentsdeck_link_v1_ReportsTo_init_default, agentsdeck_link_v1_ReportsTo_init_default, agentsdeck_link_v1_ReportsTo_init_default, agentsdeck_link_v1_ReportsTo_init_default, agentsdeck_link_v1_ReportsTo_init_default, agentsdeck_link_v1_ReportsTo_init_default, agentsdeck_link_v1_ReportsTo_init_default}}
 #define agentsdeck_link_v1_TeamInfo_init_default {"", "", "", 0, {"", "", "", "", "", "", "", "", "", "", "", ""}}
 #define agentsdeck_link_v1_ReportsTo_init_default {"", ""}
+#define agentsdeck_link_v1_MapProblems_init_default {0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}, 0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}, 0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}, 0, 0, 0}
 #define agentsdeck_link_v1_MachineInfo_init_default {"", 0, 0, 0, "", 0, 0}
 #define agentsdeck_link_v1_QueueList_init_default {0, {agentsdeck_link_v1_QueuedPrompt_init_default, agentsdeck_link_v1_QueuedPrompt_init_default, agentsdeck_link_v1_QueuedPrompt_init_default, agentsdeck_link_v1_QueuedPrompt_init_default}, 0}
 #define agentsdeck_link_v1_QueuedPrompt_init_default {"", "", "", 0}
@@ -1029,7 +1076,7 @@ extern "C" {
 #define agentsdeck_link_v1_Server_init_zero      {"", "", 0, 0}
 #define agentsdeck_link_v1_AgentChanged_init_zero {false, agentsdeck_link_v1_Agent_init_zero}
 #define agentsdeck_link_v1_AgentRemoved_init_zero {""}
-#define agentsdeck_link_v1_Agent_init_zero       {"", 0, "", "", _agentsdeck_link_v1_Tool_MIN, _agentsdeck_link_v1_Status_MIN, 0, "", "", "", "", "", "", false, agentsdeck_link_v1_Activity_init_zero, "", false, agentsdeck_link_v1_Prompt_init_zero, "", false, agentsdeck_link_v1_Tokens_init_zero, false, agentsdeck_link_v1_Context_init_zero, 0, 0, 0, 0, 0, 0, 0, 0, false, agentsdeck_link_v1_Hat_init_zero, 0, {agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero}, 0, 0, 0, "", false, agentsdeck_link_v1_Account_init_zero, 0, 0, 0, 0, 0, 0, false, agentsdeck_link_v1_Project_init_zero, "", false, agentsdeck_link_v1_Pet_init_zero, 0, "", 0, "", "", 0}
+#define agentsdeck_link_v1_Agent_init_zero       {"", 0, "", "", _agentsdeck_link_v1_Tool_MIN, _agentsdeck_link_v1_Status_MIN, 0, "", "", "", "", "", "", false, agentsdeck_link_v1_Activity_init_zero, "", false, agentsdeck_link_v1_Prompt_init_zero, "", false, agentsdeck_link_v1_Tokens_init_zero, false, agentsdeck_link_v1_Context_init_zero, 0, 0, 0, 0, 0, 0, 0, 0, false, agentsdeck_link_v1_Hat_init_zero, 0, {agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero}, 0, 0, 0, "", false, agentsdeck_link_v1_Account_init_zero, 0, 0, 0, 0, 0, 0, false, agentsdeck_link_v1_Project_init_zero, "", false, agentsdeck_link_v1_Pet_init_zero, 0, "", 0, "", "", 0, "", _agentsdeck_link_v1_Role_MIN, 0, 0}
 #define agentsdeck_link_v1_Activity_init_zero    {"", ""}
 #define agentsdeck_link_v1_Prompt_init_zero      {"", _agentsdeck_link_v1_PromptKind_MIN, "", "", "", 0, {agentsdeck_link_v1_Option_init_zero, agentsdeck_link_v1_Option_init_zero, agentsdeck_link_v1_Option_init_zero, agentsdeck_link_v1_Option_init_zero, agentsdeck_link_v1_Option_init_zero, agentsdeck_link_v1_Option_init_zero}}
 #define agentsdeck_link_v1_Option_init_zero      {"", "", 0, 0}
@@ -1049,6 +1096,7 @@ extern "C" {
 #define agentsdeck_link_v1_HatchPet_init_zero    {""}
 #define agentsdeck_link_v1_ListMachines_init_zero {0}
 #define agentsdeck_link_v1_GetTeams_init_zero    {0}
+#define agentsdeck_link_v1_GetMap_init_zero      {""}
 #define agentsdeck_link_v1_Move_init_zero        {"", 0}
 #define agentsdeck_link_v1_Order_init_zero       {0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}}
 #define agentsdeck_link_v1_Stash_init_zero       {0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}, 0}
@@ -1077,6 +1125,7 @@ extern "C" {
 #define agentsdeck_link_v1_TeamFile_init_zero    {"", 0, {agentsdeck_link_v1_TeamInfo_init_zero, agentsdeck_link_v1_TeamInfo_init_zero, agentsdeck_link_v1_TeamInfo_init_zero, agentsdeck_link_v1_TeamInfo_init_zero, agentsdeck_link_v1_TeamInfo_init_zero, agentsdeck_link_v1_TeamInfo_init_zero, agentsdeck_link_v1_TeamInfo_init_zero, agentsdeck_link_v1_TeamInfo_init_zero}, 0, {agentsdeck_link_v1_ReportsTo_init_zero, agentsdeck_link_v1_ReportsTo_init_zero, agentsdeck_link_v1_ReportsTo_init_zero, agentsdeck_link_v1_ReportsTo_init_zero, agentsdeck_link_v1_ReportsTo_init_zero, agentsdeck_link_v1_ReportsTo_init_zero, agentsdeck_link_v1_ReportsTo_init_zero, agentsdeck_link_v1_ReportsTo_init_zero}}
 #define agentsdeck_link_v1_TeamInfo_init_zero    {"", "", "", 0, {"", "", "", "", "", "", "", "", "", "", "", ""}}
 #define agentsdeck_link_v1_ReportsTo_init_zero   {"", ""}
+#define agentsdeck_link_v1_MapProblems_init_zero {0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}, 0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}, 0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}, 0, 0, 0}
 #define agentsdeck_link_v1_MachineInfo_init_zero {"", 0, 0, 0, "", 0, 0}
 #define agentsdeck_link_v1_QueueList_init_zero   {0, {agentsdeck_link_v1_QueuedPrompt_init_zero, agentsdeck_link_v1_QueuedPrompt_init_zero, agentsdeck_link_v1_QueuedPrompt_init_zero, agentsdeck_link_v1_QueuedPrompt_init_zero}, 0}
 #define agentsdeck_link_v1_QueuedPrompt_init_zero {"", "", "", 0}
@@ -1174,6 +1223,7 @@ extern "C" {
 #define agentsdeck_link_v1_Dismiss_agent_id_tag  1
 #define agentsdeck_link_v1_Resume_agent_id_tag   1
 #define agentsdeck_link_v1_HatchPet_agent_id_tag 1
+#define agentsdeck_link_v1_GetMap_view_tag       1
 #define agentsdeck_link_v1_Move_agent_id_tag     1
 #define agentsdeck_link_v1_Move_slot_tag         2
 #define agentsdeck_link_v1_Order_agent_ids_tag   1
@@ -1237,6 +1287,12 @@ extern "C" {
 #define agentsdeck_link_v1_TeamFile_root_tag     1
 #define agentsdeck_link_v1_TeamFile_teams_tag    2
 #define agentsdeck_link_v1_TeamFile_reports_to_tag 3
+#define agentsdeck_link_v1_MapProblems_stuck_tag 1
+#define agentsdeck_link_v1_MapProblems_error_tag 2
+#define agentsdeck_link_v1_MapProblems_orphan_tag 3
+#define agentsdeck_link_v1_MapProblems_stuck_total_tag 4
+#define agentsdeck_link_v1_MapProblems_error_total_tag 5
+#define agentsdeck_link_v1_MapProblems_orphan_total_tag 6
 #define agentsdeck_link_v1_MachineInfo_name_tag  1
 #define agentsdeck_link_v1_MachineInfo_reachable_tag 2
 #define agentsdeck_link_v1_MachineInfo_away_since_ms_tag 3
@@ -1335,6 +1391,10 @@ extern "C" {
 #define agentsdeck_link_v1_Agent_machine_tag     47
 #define agentsdeck_link_v1_Agent_machine_tag_tag 48
 #define agentsdeck_link_v1_Agent_reachable_tag   49
+#define agentsdeck_link_v1_Agent_parent_tag      50
+#define agentsdeck_link_v1_Agent_role_tag        51
+#define agentsdeck_link_v1_Agent_orphan_tag      52
+#define agentsdeck_link_v1_Agent_stuck_tag       53
 #define agentsdeck_link_v1_AgentChanged_agent_tag 1
 #define agentsdeck_link_v1_Frame_seq_tag         1
 #define agentsdeck_link_v1_Frame_hello_tag       10
@@ -1376,6 +1436,7 @@ extern "C" {
 #define agentsdeck_link_v1_Frame_queue_list_tag  55
 #define agentsdeck_link_v1_Frame_machine_list_tag 56
 #define agentsdeck_link_v1_Frame_team_file_tag   57
+#define agentsdeck_link_v1_Frame_map_problems_tag 58
 #define agentsdeck_link_v1_Frame_cert_request_tag 60
 #define agentsdeck_link_v1_Frame_cert_issued_tag 61
 #define agentsdeck_link_v1_Frame_wifi_config_tag 62
@@ -1386,6 +1447,7 @@ extern "C" {
 #define agentsdeck_link_v1_Frame_hatch_pet_tag   70
 #define agentsdeck_link_v1_Frame_list_machines_tag 71
 #define agentsdeck_link_v1_Frame_get_teams_tag   72
+#define agentsdeck_link_v1_Frame_get_map_tag     73
 
 /* Struct field encoding specification for nanopb */
 #define agentsdeck_link_v1_Frame_FIELDLIST(X, a) \
@@ -1429,6 +1491,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,account_list,body.account_list),  54) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,queue_list,body.queue_list),  55) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,machine_list,body.machine_list),  56) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,team_file,body.team_file),  57) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,map_problems,body.map_problems),  58) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,cert_request,body.cert_request),  60) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,cert_issued,body.cert_issued),  61) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,wifi_config,body.wifi_config),  62) \
@@ -1438,7 +1501,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,firmware_status,body.firmware_status), 
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,link_config,body.link_config),  66) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,hatch_pet,body.hatch_pet),  70) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,list_machines,body.list_machines),  71) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,get_teams,body.get_teams),  72)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,get_teams,body.get_teams),  72) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,get_map,body.get_map),  73)
 #define agentsdeck_link_v1_Frame_CALLBACK NULL
 #define agentsdeck_link_v1_Frame_DEFAULT NULL
 #define agentsdeck_link_v1_Frame_body_hello_MSGTYPE agentsdeck_link_v1_Hello
@@ -1480,6 +1544,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,get_teams,body.get_teams),  72)
 #define agentsdeck_link_v1_Frame_body_queue_list_MSGTYPE agentsdeck_link_v1_QueueList
 #define agentsdeck_link_v1_Frame_body_machine_list_MSGTYPE agentsdeck_link_v1_MachineList
 #define agentsdeck_link_v1_Frame_body_team_file_MSGTYPE agentsdeck_link_v1_TeamFile
+#define agentsdeck_link_v1_Frame_body_map_problems_MSGTYPE agentsdeck_link_v1_MapProblems
 #define agentsdeck_link_v1_Frame_body_cert_request_MSGTYPE agentsdeck_link_v1_CertRequest
 #define agentsdeck_link_v1_Frame_body_cert_issued_MSGTYPE agentsdeck_link_v1_CertIssued
 #define agentsdeck_link_v1_Frame_body_wifi_config_MSGTYPE agentsdeck_link_v1_WifiConfig
@@ -1490,6 +1555,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,get_teams,body.get_teams),  72)
 #define agentsdeck_link_v1_Frame_body_hatch_pet_MSGTYPE agentsdeck_link_v1_HatchPet
 #define agentsdeck_link_v1_Frame_body_list_machines_MSGTYPE agentsdeck_link_v1_ListMachines
 #define agentsdeck_link_v1_Frame_body_get_teams_MSGTYPE agentsdeck_link_v1_GetTeams
+#define agentsdeck_link_v1_Frame_body_get_map_MSGTYPE agentsdeck_link_v1_GetMap
 
 #define agentsdeck_link_v1_Hello_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT32,   protocol,          1) \
@@ -1618,7 +1684,11 @@ X(a, STATIC,   SINGULAR, STRING,   last_answer,      45) \
 X(a, STATIC,   SINGULAR, INT64,    last_answer_at_ms,  46) \
 X(a, STATIC,   SINGULAR, STRING,   machine,          47) \
 X(a, STATIC,   SINGULAR, STRING,   machine_tag,      48) \
-X(a, STATIC,   SINGULAR, BOOL,     reachable,        49)
+X(a, STATIC,   SINGULAR, BOOL,     reachable,        49) \
+X(a, STATIC,   SINGULAR, STRING,   parent,           50) \
+X(a, STATIC,   SINGULAR, UENUM,    role,             51) \
+X(a, STATIC,   SINGULAR, BOOL,     orphan,           52) \
+X(a, STATIC,   SINGULAR, BOOL,     stuck,            53)
 #define agentsdeck_link_v1_Agent_CALLBACK NULL
 #define agentsdeck_link_v1_Agent_DEFAULT NULL
 #define agentsdeck_link_v1_Agent_activity_MSGTYPE agentsdeck_link_v1_Activity
@@ -1763,6 +1833,11 @@ X(a, STATIC,   SINGULAR, STRING,   agent_id,          1)
 
 #define agentsdeck_link_v1_GetTeams_CALLBACK NULL
 #define agentsdeck_link_v1_GetTeams_DEFAULT NULL
+
+#define agentsdeck_link_v1_GetMap_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, STRING,   view,              1)
+#define agentsdeck_link_v1_GetMap_CALLBACK NULL
+#define agentsdeck_link_v1_GetMap_DEFAULT NULL
 
 #define agentsdeck_link_v1_Move_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, STRING,   agent_id,          1) \
@@ -1952,6 +2027,16 @@ X(a, STATIC,   SINGULAR, STRING,   parent,            2)
 #define agentsdeck_link_v1_ReportsTo_CALLBACK NULL
 #define agentsdeck_link_v1_ReportsTo_DEFAULT NULL
 
+#define agentsdeck_link_v1_MapProblems_FIELDLIST(X, a) \
+X(a, STATIC,   REPEATED, STRING,   stuck,             1) \
+X(a, STATIC,   REPEATED, STRING,   error,             2) \
+X(a, STATIC,   REPEATED, STRING,   orphan,            3) \
+X(a, STATIC,   SINGULAR, UINT32,   stuck_total,       4) \
+X(a, STATIC,   SINGULAR, UINT32,   error_total,       5) \
+X(a, STATIC,   SINGULAR, UINT32,   orphan_total,      6)
+#define agentsdeck_link_v1_MapProblems_CALLBACK NULL
+#define agentsdeck_link_v1_MapProblems_DEFAULT NULL
+
 #define agentsdeck_link_v1_MachineInfo_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, STRING,   name,              1) \
 X(a, STATIC,   SINGULAR, BOOL,     reachable,         2) \
@@ -2086,6 +2171,7 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Resume_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_HatchPet_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_ListMachines_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_GetTeams_msg;
+extern const pb_msgdesc_t agentsdeck_link_v1_GetMap_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_Move_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_Order_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_Stash_msg;
@@ -2114,6 +2200,7 @@ extern const pb_msgdesc_t agentsdeck_link_v1_MachineList_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_TeamFile_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_TeamInfo_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_ReportsTo_msg;
+extern const pb_msgdesc_t agentsdeck_link_v1_MapProblems_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_MachineInfo_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_QueueList_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_QueuedPrompt_msg;
@@ -2161,6 +2248,7 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_HatchPet_fields &agentsdeck_link_v1_HatchPet_msg
 #define agentsdeck_link_v1_ListMachines_fields &agentsdeck_link_v1_ListMachines_msg
 #define agentsdeck_link_v1_GetTeams_fields &agentsdeck_link_v1_GetTeams_msg
+#define agentsdeck_link_v1_GetMap_fields &agentsdeck_link_v1_GetMap_msg
 #define agentsdeck_link_v1_Move_fields &agentsdeck_link_v1_Move_msg
 #define agentsdeck_link_v1_Order_fields &agentsdeck_link_v1_Order_msg
 #define agentsdeck_link_v1_Stash_fields &agentsdeck_link_v1_Stash_msg
@@ -2189,6 +2277,7 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_TeamFile_fields &agentsdeck_link_v1_TeamFile_msg
 #define agentsdeck_link_v1_TeamInfo_fields &agentsdeck_link_v1_TeamInfo_msg
 #define agentsdeck_link_v1_ReportsTo_fields &agentsdeck_link_v1_ReportsTo_msg
+#define agentsdeck_link_v1_MapProblems_fields &agentsdeck_link_v1_MapProblems_msg
 #define agentsdeck_link_v1_MachineInfo_fields &agentsdeck_link_v1_MachineInfo_msg
 #define agentsdeck_link_v1_QueueList_fields &agentsdeck_link_v1_QueueList_msg
 #define agentsdeck_link_v1_QueuedPrompt_fields &agentsdeck_link_v1_QueuedPrompt_msg
@@ -2210,9 +2299,9 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_Account_size          30
 #define agentsdeck_link_v1_Activity_size         155
 #define agentsdeck_link_v1_AddLive_size          52
-#define agentsdeck_link_v1_AgentChanged_size     3972
+#define agentsdeck_link_v1_AgentChanged_size     3995
 #define agentsdeck_link_v1_AgentRemoved_size     13
-#define agentsdeck_link_v1_Agent_size            3969
+#define agentsdeck_link_v1_Agent_size            3992
 #define agentsdeck_link_v1_Answer_size           39
 #define agentsdeck_link_v1_CertIssued_size       1788
 #define agentsdeck_link_v1_CertRequest_size      603
@@ -2222,7 +2311,8 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_FirmwareOffer_size    200
 #define agentsdeck_link_v1_FirmwareStatus_size   105
 #define agentsdeck_link_v1_Focus_size            13
-#define agentsdeck_link_v1_Frame_size            3982
+#define agentsdeck_link_v1_Frame_size            4005
+#define agentsdeck_link_v1_GetMap_size           42
 #define agentsdeck_link_v1_GetState_size         0
 #define agentsdeck_link_v1_GetTeams_size         0
 #define agentsdeck_link_v1_Handoff_size          30
@@ -2246,6 +2336,7 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_MachineList_size      352
 #define agentsdeck_link_v1_MagicView_size        208
 #define agentsdeck_link_v1_Magic_size            8
+#define agentsdeck_link_v1_MapProblems_size      642
 #define agentsdeck_link_v1_MoveAttention_size    19
 #define agentsdeck_link_v1_Move_size             19
 #define agentsdeck_link_v1_NetStatus_size        96
