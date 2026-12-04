@@ -46,7 +46,8 @@ func (d *Daemon) prompt(id, text string, interrupt, ahead bool) error {
 		return readOnlyErr(e)
 	}
 	// Claude started here (hooks) and agents in an app (the app says) have a
-	// status to trust; other tools started here show "running" until they exit.
+	// status to trust; other tools started here go by their terminal (hookless.go),
+	// which is a guess, so a prompt for them goes through whatever they show.
 	known := e.A.Tool == "claude" || inHarness
 	stop := false
 	switch {
