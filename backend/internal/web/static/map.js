@@ -2267,7 +2267,8 @@ const DOT_AT = {
 // (POST /v1/agents/{id}/prompt, mode queue: when the agent is idle, never in the middle of a turn).
 // Every message an agent gets about its reporting line is worded here.
 const TELL = {
-  name: (title, id) => `${title} (agent ${id})`,
+  // A title is cut at 60 characters, so a long one doesn't flood the prompt.
+  name: (title, id) => `${title.length > 60 ? `${title.slice(0, 59)}…` : title} (agent ${id})`,
   report: (lead) => `You now report to ${lead}. You can message them through the agents deck.`,
   lead: (report) => `${report} now reports to you. You can message them through the agents deck.`,
   unReport: (old, now) => `You no longer report to ${old}.${now ? ` You report to ${now} again.` : ''}`,
@@ -3228,7 +3229,7 @@ export class AgentMap {
     const filter = el('input', { type: 'text', class: 'mappf', placeholder: 'Find an agent', 'aria-label': 'Find an agent', spellcheck: 'false', autocomplete: 'off' });
     const list = el('div', { class: 'mappl', role: 'listbox' });
     const choose = (to) => { this.closeMenus(); this.cv.focus({ preventScroll: true }); this.relink(id, to); };
-    const others = this.data.nodes.filter((n) => n.id !== id && !n.gone).map((n) => ({ id: n.id, title: this.titleOf(n.id) }))
+    const others = this.data.nodes.filter((n) => n.id !== id).map((n) => ({ id: n.id, title: this.titleOf(n.id) }))
       .sort((a, b) => a.title.localeCompare(b.title));
     const fill = () => {
       const q = filter.value.trim().toLowerCase();
@@ -3552,7 +3553,9 @@ export class AgentMap {
       return el('span', { class: 'lkpet' }, spr ? spr.cloneNode(true) : '');
     };
     const what = `${this.titleOf(p.report)} reports to ${this.titleOf(p.lead)}`;
-    const ok = el('button', { type: 'button', class: 'lkcb ok', 'aria-label': `Save: ${what}`, title: `Save: ${what}`, html: LK_ICON.ok,
+    // Saving types a message into both agents' sessions (TELL), so the confirm says so.
+    const save = `Save: ${what}. Both get a message.`;
+    const ok = el('button', { type: 'button', class: 'lkcb ok', 'aria-label': save, title: save, html: LK_ICON.ok,
       onclick: () => { const changes = p.changes; this.cancelPlan(); this.saveLinks(changes); this.cv.focus({ preventScroll: true }); } });
     const no = el('button', { type: 'button', class: 'lkcb', 'aria-label': 'Cancel', title: 'Cancel', html: LK_ICON.x,
       onclick: () => { this.cancelPlan(); this.cv.focus({ preventScroll: true }); } });
