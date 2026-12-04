@@ -83,6 +83,9 @@ type Move struct {
 	// Arrange puts every node and frame nobody moved by hand back in the
 	// automatic layout (on the next read of the map).
 	Arrange bool `json:"arrange,omitempty"`
+	// All, with Arrange, moves the tiles and frames moved by hand too: the
+	// map's "Re-arrange all".
+	All bool `json:"all,omitempty"`
 	// Arranged is the arrangement the sender's map was showing (GET
 	// /v1/map's view.arranged). Zoom and Center are kept only when it is the
 	// current one, so a page left open from before an upgrade can't put its
@@ -216,6 +219,10 @@ func (v *Views) Apply(name string, m Move, at time.Time) error {
 	if m.Arrange {
 		l.migrate()
 		l.dropAuto()
+		if m.All {
+			clear(l.Nodes)
+			clear(l.Groups)
+		}
 	}
 	if (m.Zoom != nil || m.Center != nil) && m.Arranged >= arrangeVersion && !at.Before(l.CenterAt) {
 		if m.Zoom != nil {

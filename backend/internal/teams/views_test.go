@@ -152,3 +152,18 @@ func TestViewsZoomNeedsItsArrangement(t *testing.T) {
 		t.Errorf("the current arrangement's zoom didn't stick: %v", l.Zoom)
 	}
 }
+
+// TestViewsArrangeAll: Re-arrange all lets go of the spots and frames moved
+// by hand too; plain Re-arrange keeps them.
+func TestViewsArrangeAll(t *testing.T) {
+	v, _ := OpenViews("")
+	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"k3f9a2": {100, 50}}, Groups: map[string]GroupMove{"Garden": {0, 0, 600, 400}}}, t0)
+	_ = v.Apply("Desk", Move{Arrange: true}, t0.Add(time.Minute))
+	if l := v.Get("Desk"); len(l.Nodes) != 1 || len(l.Groups) != 1 {
+		t.Fatalf("plain re-arrange dropped hand spots: %d nodes, %d groups", len(l.Nodes), len(l.Groups))
+	}
+	_ = v.Apply("Desk", Move{Arrange: true, All: true}, t0.Add(2*time.Minute))
+	if l := v.Get("Desk"); len(l.Nodes) != 0 || len(l.Groups) != 0 {
+		t.Errorf("re-arrange all kept %d spots and %d frames", len(l.Nodes), len(l.Groups))
+	}
+}

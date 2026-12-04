@@ -1374,6 +1374,7 @@ html:has(section.mappage:not([hidden])) .agentbar { border-left: 0; }
 .mapmi, .mappo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; padding: 8px 8px; border: 0; background: transparent; color: var(--ink); font: 13px/16px var(--f-text); text-align: left; cursor: pointer; border-radius: 0; }
 .mapmi:hover:not(:disabled), .mappo:hover, .mapmi:focus-visible, .mappo:focus-visible { background: var(--hover); outline: none; }
 .mapmi:disabled { color: var(--dim); cursor: default; }
+.mapmt { margin: 0; padding: 0 6px 6px; max-width: 240px; font: 13px/18px var(--f-text); color: var(--ink); }
 .mappo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mappo small { flex: none; font: 11px/14px var(--f-mono); color: var(--dim); }
 .mappo.cur { box-shadow: inset 3px 0 0 var(--orange); }
