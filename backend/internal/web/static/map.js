@@ -261,7 +261,8 @@ function el(tag, attrs = {}, ...kids) {
  * @property {string} a  one agent's id
  * @property {string} b  the other's
  * @property {boolean} [unknown]  from a "?" node: a sender the deck couldn't name
- * @property {boolean} [faint]  to a parent by default: drawn faint, on a route shared with the others
+ * @property {boolean} [faint]  to a parent by default: drawn faint, on its lead's bus
+ * @property {boolean} [traffic]  a route two agents' messages took (trafficPipes), not a hierarchy line
  * @property {PipePath} [path]  how it is drawn (pipePath), built once
  */
 
@@ -295,10 +296,26 @@ function qnodeSpot(n, at) {
 // report that isn't below its lead (moved by hand) gets its pipe into its side, down the gap
 // beside it.
 //
+// A bunch laid out as a block under its lead (MAP-14: two or three columns, a short last row
+// centred) is fed as MAP-14 feeds it: its first row from the bundle, as above; each lower row down
+// the block's outer sides, the reports left of the block's middle down the left, the others down
+// the right, RAIL_EDGE out and GAP apart, the pipes to deeper rows outermost; across the channel
+// above its row, the pipe that goes furthest is the inner descent and runs highest. So no pipe of
+// the bunch crosses another or a tile. A block is found from the tiles alone (blockRails).
+//
 // A parent by default (an agent the team file doesn't name reports to the top agent) is drawn
-// faint and doesn't bundle: those pipes share one route, a single point under the top agent, one
-// run, one lane per corridor, and are stroked as one path, so where they overlap they read as one
-// faint trunk. Hovering a tile (or the top agent) draws its default pipes in the pipe colour.
+// faint, on a bus: one faint line across the channel above each row that has such reports, just
+// over their tags, each report's branch peeling off it into its top with a corner of R0, in x
+// order; the lines are fed by one trunk down the corridors, which leaves the top agent as one more
+// pipe of its bundle. Where the reports sit among other leads' bunches the top agent gets one bus
+// per stretch between its other reports (busesOf). Each report still has a pipe of its own, along
+// the bus: they are stroked as one path, so the bus reads as one faint line, and hovering a tile
+// (or the top agent) draws its pipe in the pipe colour.
+//
+// No two pipes cross where it can be helped: a channel (the space between two rows) is crossed by
+// a pipe without crossing the pipes already there only when it stays clear of their span
+// (crosses), and the bus's trunk and every pipe down a corridor take the corridors that cross the
+// fewest (CROSS_COST outweighs any detour). Lanes the bus's trunk takes are kept from the others.
 
 const TAG_H = 26; // the project tag above a tile, and a little air
 const DROP = 6; // a bundle's corner centres sit this far under the lead (gen.py bundle() c_off)
@@ -311,6 +328,13 @@ const EDGE = 8; // a bundle's pipes leave a tile this far in from its corners
 const RUN_FLOOR = 22;
 const MIN_SPACE = 3; // the closest two pipes come, when a bundle or a corridor is short of room
 const LANES = [10, 15, 20]; // traffic lanes under a row, above the hierarchy pipes' first corners
+const CROSS_COST = 5000; // a crossing costs more than any detour a route could take instead
+const BUS_SPLIT_COST = 400; // a second bus from the top agent must save at least this much
+// A bunch in a block under its lead (MAP-14, build10.py compact()): its lower rows are fed down the
+// block's sides, the first descent RAIL_EDGE out from the block and the next GAP further, and run
+// in across the channel above their row from RAIL_TOP under the row above, GAP apart.
+const RAIL_EDGE = 22;
+const RAIL_TOP = 14;
 
 /** mkPipe: a pipe through pts, with repeated and straight-through points dropped and a round
  * corner at every turn. @param {string} a @param {string} b @param {MapPoint[]} pts
@@ -424,9 +448,14 @@ function layersOf(at) {
 }
 
 /** corridors: the open stretches [left, right] that run down through layers i to j, between
- * their tiles. @param {Layer[]} layers @param {number} i @param {number} j @returns {number[][]} */
-function corridors(layers, i, j) {
-  const xs = layers.slice(i, j + 1).flatMap((l) => l.tiles).map((n) => [n.x, n.x + T]).sort((p, q) => p[0] - q[0]);
+ * their tiles and clear of the stretches a bus's trunk holds there.
+ * @param {Layer[]} layers @param {number} i @param {number} j
+ * @param {Map<number, number[][]>} [held] layer -> the [left, right] stretches its trunks hold
+ * @returns {number[][]} */
+function corridors(layers, i, j, held) {
+  const xs = layers.slice(i, j + 1).flatMap((l) => l.tiles).map((n) => [n.x, n.x + T]);
+  for (let k = i; k <= j; k++) xs.push(...(held?.get(k) || []));
+  xs.sort((p, q) => p[0] - q[0]);
   const out = [];
   let x = -Infinity;
   for (const [a, b] of xs) {
@@ -435,6 +464,35 @@ function corridors(layers, i, j) {
   }
   out.push([x, Infinity]);
   return out.filter(([a, b]) => b - a >= 2 * LANE_PAD + 2);
+}
+
+/**
+ * Pipes already in one channel (the space above a layer), as another pipe through it sees them:
+ * the stretch across they take.
+ * @typedef {Object} Group
+ * @property {string} p  their lead
+ * @property {number} lo  their leftmost point in the channel
+ * @property {number} hi  their rightmost
+ * @property {number} dlo  a bus: its leftmost way down (a report's centre or its trunk)
+ * @property {number} dhi  a bus: its rightmost
+ * @property {boolean} bus  a bus's line: its lead's other pipes cross it only to go down inside [dlo, dhi]
+ */
+
+/** crosses: whether a pipe from lead p through a channel, in at u and out at v, has to cross the
+ * pipes of g there: when its stretch across meets theirs. A lead's own pipes leave it in the order
+ * they go (bundle), so of its own only a bus's line can be in the way.
+ * @param {string} p @param {number} u @param {number} v @param {Group} g @returns {boolean} */
+function crosses(p, u, v, g) {
+  if (g.p === p) return g.bus && v > g.dlo - 1 && v < g.dhi + 1;
+  return Math.max(u, v) > g.lo - 1 && Math.min(u, v) < g.hi + 1;
+}
+
+/** crossings: how many groups a pipe through channel k crosses. @param {Map<number, Group[]>} chans
+ * @param {number} k @param {string} p @param {number} u @param {number} v @returns {number} */
+function crossings(chans, k, p, u, v) {
+  let n = 0;
+  for (const g of chans.get(k) || []) if (crosses(p, u, v, g)) n++;
+  return n;
 }
 
 /**
@@ -453,10 +511,11 @@ function corridors(layers, i, j) {
  * @typedef {Object} Leg
  * @property {string} p  the lead
  * @property {MapNode} n  the report
- * @property {string} via  "down" (straight into its top), "lanes" (down corridors between the tiles first) or "side" (into its side)
+ * @property {string} via  "down" (straight into its top), "lanes" (down corridors between the tiles first), "block" (down its block's side, MAP-14) or "side" (into its side)
  * @property {number} x  where the leg heads down after the fan's run: the report's centre, its first lane, or the gap beside it
  * @property {Pass[]} passes  via "lanes": one per block it crosses
  * @property {number} li  the layer of its report
+ * @property {boolean} faint  to a parent by default
  */
 
 /**
@@ -468,15 +527,197 @@ function corridors(layers, i, j) {
  * @property {number} [y]  its height, once the channel is shared out
  */
 
+/**
+ * A bus: the faint pipes from one lead to its reports by default, on one line per channel.
+ * @typedef {Object} Bus
+ * @property {string} p  the lead
+ * @property {number} lp  the first layer under the lead
+ * @property {number} last  the deepest layer it reaches
+ * @property {Map<number, number>} trunk  layer -> where the trunk goes down through it (lp to last - 1)
+ * @property {Map<number, number>} ys  layer -> the height of its line in the channel above it (lp: set by the bundle)
+ * @property {number} to  where its first line runs to, for the lead's bundle; NaN: it goes straight down
+ * @property {Leg[]} legs
+ * @property {number} cost  its crossings (CROSS_COST each) and the length of its lines
+ */
+
+/**
+ * How a pipe to a lower row of a block gets there: down the block's side, then across above its row.
+ * @typedef {Object} Rail
+ * @property {number} x  where it goes down beside the block
+ * @property {number} y  the height it runs in at, in the channel above its report's row
+ */
+
+/** blockRails: when a lead's reports (legs) lie in a block under it (MAP-14: the first row right
+ * under the lead, the next rows in the layers after it, and no other tile beside the block where
+ * its descents go), the rails of the pipes to its lower rows, marking them "block"; also the groups
+ * the block's pipes put into the channels, and the stretches its descents hold.
+ * @param {string} p @param {Leg[]} legs @param {Layer[]} layers @param {Map<string, MapNode>} at
+ * @param {number} lp @param {Map<Leg, Rail>} rails @param {Map<number, Group[]>} chans
+ * @param {Map<number, number[][]>} held */
+function blockRails(p, legs, layers, at, lp, rails, chans, held) {
+  const ls = legs.filter((l) => l.via === 'down' || l.via === 'lanes');
+  const rows = [...new Set(ls.map((l) => l.li))].sort((a, b) => a - b);
+  if (ls.length !== legs.length || rows.length < 2 || rows[0] !== lp || rows.some((r, i) => r !== lp + i)) return;
+  const bx0 = Math.min(...ls.map((l) => l.n.x)), bx1 = Math.max(...ls.map((l) => l.n.x + T)), mid = (bx0 + bx1) / 2;
+  const deep = ls.filter((l) => l.li > lp);
+  const right = deep.filter((l) => l.n.x + T / 2 >= mid).sort((a, b) => a.li - b.li || a.n.x - b.n.x);
+  const left = deep.filter((l) => l.n.x + T / 2 < mid).sort((a, b) => a.li - b.li || b.n.x - a.n.x);
+  const xr = right.map((l, j) => bx1 + RAIL_EDGE + j * GAP), xl = left.map((l, j) => bx0 - RAIL_EDGE - j * GAP);
+  const lo = Math.min(bx0, ...xl) - LANE_PAD, hi = Math.max(bx1, ...xr) + LANE_PAD;
+  const last = rows[rows.length - 1];
+  const mine = new Set([p, ...ls.map((l) => l.n.id)]);
+  if ([...at.values()].some((o) => !mine.has(o.id) && o.x < hi && o.x + T > lo && o.y < layers[last].bottom && o.y + T > layers[lp].top)) return;
+  for (const [side, xs, sgn] of [[right, xr, 1], [left, xl, -1]]) {
+    side.forEach((l, j) => { l.via = 'block'; l.x = xs[j]; });
+    for (const r of rows.slice(1)) {
+      const kk = side.filter((l) => l.li === r).sort((a, b) => sgn * (a.n.x - b.n.x));
+      kk.forEach((l, j) => rails.set(l, { x: l.x, y: layers[r - 1].bottom + RAIL_TOP + j * GAP }));
+    }
+  }
+  for (let k = lp + 1; k <= last; k++) chans.set(k, [...(chans.get(k) || []), { p, lo, hi, dlo: lo, dhi: hi, bus: false }]);
+  for (let k = lp; k < last; k++) held.set(k, [...(held.get(k) || []), [lo, bx0], [bx1, hi]]);
+}
+
 const JOG_COST = 40; // a corridor that needs a run across costs this much more than a straight one
 // A unit of run under the lead costs this much more than one between rows further down, where
 // there is more room: pipes to far reports go down near their lead and spread out lower.
 const FAN_COST = 0.3;
 
+/** trunkSpots: where a bus's trunk may go down through a layer: the middle of each corridor, near
+ * both sides of a wide one, and just clear of the pipes in the channels above and below it.
+ * @param {Layer[]} layers @param {number} k @param {Map<number, number[][]>} held
+ * @param {Map<number, Group[]>} chans @returns {number[]} */
+function trunkSpots(layers, k, held, chans) {
+  const xs = [];
+  const off = LANE_PAD + 2 * GAP;
+  const cs = corridors(layers, k, k, held);
+  for (const [a, b] of cs) {
+    if (Number.isFinite(a) && Number.isFinite(b)) {
+      xs.push((a + b) / 2);
+      if (b - a > 4 * off) xs.push(a + off, b - off);
+    } else if (Number.isFinite(a)) xs.push(a + off);
+    else if (Number.isFinite(b)) xs.push(b - off);
+  }
+  for (const g of [...(chans.get(k) || []), ...(chans.get(k + 1) || [])]) {
+    for (const x of [g.lo - 2 * GAP, g.hi + 2 * GAP]) if (cs.some(([a, b]) => x > a + LANE_PAD && x < b - LANE_PAD)) xs.push(x);
+  }
+  return [...new Set(xs)];
+}
+
+/** layBus: the bus to these legs (one lead's, all below it): the trunk's corridors are the ones
+ * whose lines cross the fewest groups in chans, and then the shortest lines.
+ * @param {string} p @param {Leg[]} legs @param {Layer[]} layers @param {Map<number, Group[]>} chans
+ * @param {Map<number, number[][]>} held @param {number} lp @param {number} px the lead's centre
+ * @param {number[]} own where the lead's other pipes go down in the channel under it @returns {Bus} */
+function layBus(p, legs, layers, chans, held, lp, px, own) {
+  /** @type {Map<number, number[]>} layer -> its reports' centres */
+  const by = new Map();
+  for (const l of legs) by.set(l.li, [...(by.get(l.li) || []), l.n.x + T / 2]);
+  const last = Math.max(...by.keys());
+  /** @type {Map<number, number[]>} layer -> [leftmost, rightmost] report centre */
+  const ends = new Map([...by].map(([k, xs]) => [k, [Math.min(...xs), Math.max(...xs)]]));
+  // The cost of the line in channel k, from the trunk coming in at u to its reports and on down at out.
+  const line = (k, u, out) => {
+    const e = ends.get(k), on = !Number.isNaN(out);
+    const dlo = e ? (on ? Math.min(e[0], out) : e[0]) : out, dhi = e ? (on ? Math.max(e[1], out) : e[1]) : out;
+    const lo = Math.min(dlo, u), hi = Math.max(dhi, u);
+    let n = 0;
+    if (k === lp) for (const t of own) if (t > dlo - 1 && t < dhi + 1) n++;
+    for (const g of chans.get(k) || []) {
+      if (g.p === p) { if (g.bus && dhi > g.dlo - 1 && dlo < g.dhi + 1) n++; } else if (hi > g.lo - 1 && lo < g.hi + 1) n++;
+    }
+    return n * CROSS_COST + (hi - lo);
+  };
+  const spots = [];
+  for (let k = lp; k < last; k++) spots.push(trunkSpots(layers, k, held, chans));
+  // The cheapest trunk, a layer at a time: cost[q] is the cheapest way to spot q of the layer.
+  let cost = spots.length ? spots[0].map((x) => line(lp, px, x)) : [];
+  /** @type {number[][]} for each layer after lp, the best spot before each of its own */
+  const back = [];
+  for (let j = 1; j < spots.length; j++) {
+    const from = [], next = [];
+    for (const x of spots[j]) {
+      let best = 0, bc = Infinity;
+      spots[j - 1].forEach((u, q) => { const c = cost[q] + line(lp + j, u, x); if (c < bc) { bc = c; best = q; } });
+      from.push(best); next.push(bc);
+    }
+    back.push(from);
+    cost = next;
+  }
+  /** @type {Map<number, number>} */
+  const trunk = new Map();
+  let total;
+  if (!spots.length) total = line(lp, px, NaN);
+  else {
+    let k = 0;
+    total = Infinity;
+    spots[spots.length - 1].forEach((u, q) => { const c = cost[q] + line(last, u, NaN); if (c < total) { total = c; k = q; } });
+    for (let j = spots.length - 1; j >= 0; j--) { trunk.set(lp + j, spots[j][k]); if (j > 0) k = back[j - 1][k]; }
+  }
+  /** @type {Map<number, number>} */
+  const ys = new Map();
+  for (let k = lp + 1; k <= last; k++) ys.set(k, Math.min(...layers[k].tiles.map((n) => n.y)) - RUN_FLOOR);
+  const first = [...(by.get(lp) || []), ...(trunk.has(lp) ? [trunk.get(lp)] : [])];
+  const to = first.every((x) => x > px + 1) ? Math.min(...first) : first.every((x) => x < px - 1) ? Math.max(...first) : NaN;
+  return { p, lp, last, trunk, ys, to, legs, cost: total };
+}
+
+/** busGroups: the groups a bus puts into the channels, and the corridor stretches its trunk holds.
+ * @param {Bus} b @param {number} px @param {Map<number, Group[]>} chans @param {Map<number, number[][]>} held */
+function busGroups(b, px, chans, held) {
+  for (let k = b.lp; k <= b.last; k++) {
+    const u = k === b.lp ? px : b.trunk.get(k - 1);
+    const drops = b.legs.filter((l) => l.li === k).map((l) => l.n.x + T / 2);
+    if (b.trunk.has(k)) drops.push(b.trunk.get(k));
+    if (!drops.length) continue;
+    const dlo = Math.min(...drops), dhi = Math.max(...drops);
+    chans.set(k, [...(chans.get(k) || []), { p: b.p, lo: Math.min(dlo, u), hi: Math.max(dhi, u), dlo, dhi, bus: true }]);
+    if (b.trunk.has(k)) held.set(k, [...(held.get(k) || []), [b.trunk.get(k) - GAP, b.trunk.get(k) + GAP]]);
+  }
+}
+
+/** busesOf: a lead's buses. One bus, unless splitting its reports into stretches between the
+ * lead's other reports (one bus each) crosses fewer pipes. The groups and held stretches of the
+ * buses kept are added to chans and held.
+ * @param {string} p @param {Leg[]} legs @param {Layer[]} layers @param {Map<number, Group[]>} chans
+ * @param {Map<number, number[][]>} held @param {number} lp @param {number} px @param {number[]} own
+ * @param {number[]} cuts the centres of the lead's other reports, where a split may fall @returns {Bus[]} */
+function busesOf(p, legs, layers, chans, held, lp, px, own, cuts) {
+  const lay = (parts) => {
+    const ch = new Map([...chans].map(([k, gs]) => [k, [...gs]]));
+    const hd = new Map([...held].map(([k, hs]) => [k, [...hs]]));
+    const out = parts.map((ls) => {
+      const b = layBus(p, ls, layers, ch, hd, lp, px, own);
+      busGroups(b, px, ch, hd);
+      return b;
+    });
+    return { out, ch, hd, cost: out.reduce((s, b) => s + b.cost, 0) + (parts.length - 1) * BUS_SPLIT_COST };
+  };
+  let best = lay([legs]);
+  if (best.cost >= CROSS_COST && cuts.length) {
+    const cs = [...cuts].sort((a, b) => a - b);
+    const part = new Map();
+    for (const l of legs) {
+      const k = cs.filter((c) => c < l.n.x + T / 2).length;
+      part.set(k, [...(part.get(k) || []), l]);
+    }
+    // Nearest the lead first: those buses take the corridors near it, the outer ones go round them.
+    const parts = [...part.values()].sort((a, b) => Math.abs(a[0].n.x + T / 2 - px) - Math.abs(b[0].n.x + T / 2 - px));
+    if (parts.length > 1) {
+      const split = lay(parts);
+      if (split.cost < best.cost) best = split;
+    }
+  }
+  for (const [k, gs] of best.ch) chans.set(k, gs);
+  for (const [k, hs] of best.hd) held.set(k, hs);
+  return best.out;
+}
+
 /** routeLeg: the corridors a pipe takes down to a report below other rows of tiles, one per block,
- * as few runs across and as short as it can. @param {Leg} leg @param {Layer[]} layers
- * @param {number} lp the first layer under the lead @param {number} px the lead's centre */
-function routeLeg(leg, layers, lp, px) {
+ * crossing the fewest groups in chans, then with as few runs across and as short as it can.
+ * @param {Leg} leg @param {Layer[]} layers @param {number} lp the first layer under the lead
+ * @param {number} px the lead's centre @param {Map<number, Group[]>} chans @param {Map<number, number[][]>} held */
+function routeLeg(leg, layers, lp, px, chans, held) {
   const cx = leg.n.x + T / 2;
   /** @type {number[][]} [first layer, last layer] of each block crossed */
   const segs = [];
@@ -485,29 +726,33 @@ function routeLeg(leg, layers, lp, px) {
     if (s && layers[s[1]].block === layers[i].block) s[1] = i; else segs.push([i, i]);
   }
   const want = ([a, b]) => (b - a < 2 * R0 + 2 * LANE_PAD ? (a + b) / 2 : Math.min(Math.max(cx, a + R0), b - R0));
-  // In each block, the corridors nearest the report and the nearest the lead are enough to choose from.
+  // In each block, the corridors nearest the report and the nearest the lead are enough to choose
+  // from, and the open sides, round everything.
   const near = (os, x, k) => [...os].sort((p, q) => Math.abs(p.x - x) - Math.abs(q.x - x)).slice(0, k);
   const opts = segs.map(([i, j]) => {
-    const os = corridors(layers, i, j).map((span) => ({ span, x: want(span) }));
-    return [...new Set([...near(os, cx, 8), ...near(os, px, 4)])];
+    const os = corridors(layers, i, j, held).map((span) => ({ span, x: want(span) }));
+    return [...new Set([...near(os, cx, 8), ...near(os, px, 4), os[0], os[os.length - 1]])];
   });
-  // The cheapest way down: a run across costs its length and JOG_COST.
+  // Crossings down through a block in a lane at x: the channels inside it.
+  const down = ([i, j], x) => { let n = 0; for (let k = i + 1; k <= j; k++) n += crossings(chans, k, leg.p, x, x); return n; };
+  // The cheapest way down: a run across costs its length and JOG_COST, a crossing CROSS_COST.
   const jog = (a, b) => (Math.abs(a - b) < 1 ? 0 : Math.abs(a - b) + JOG_COST);
-  let cost = opts[0].map((o) => Math.abs(o.x - px) * FAN_COST);
+  let cost = opts[0].map((o) => Math.abs(o.x - px) * FAN_COST + (crossings(chans, lp, leg.p, px, o.x) + down(segs[0], o.x)) * CROSS_COST);
   /** @type {number[][]} for each block after the first, the best corridor before each of its own */
   const back = [];
   for (let s = 1; s < opts.length; s++) {
     const prev = opts[s - 1], from = [], next = [];
     for (const o of opts[s]) {
       let best = 0, bc = Infinity;
-      prev.forEach((q, k) => { const c = cost[k] + jog(q.x, o.x); if (c < bc) { bc = c; best = k; } });
+      const own = down(segs[s], o.x) * CROSS_COST;
+      prev.forEach((q, k) => { const c = cost[k] + jog(q.x, o.x) + crossings(chans, segs[s][0], leg.p, q.x, o.x) * CROSS_COST + own; if (c < bc) { bc = c; best = k; } });
       from.push(best); next.push(bc);
     }
     back.push(from);
     cost = next;
   }
   let k = 0, bc = Infinity;
-  opts[opts.length - 1].forEach((o, q) => { const c = cost[q] + jog(o.x, cx); if (c < bc) { bc = c; k = q; } });
+  opts[opts.length - 1].forEach((o, q) => { const c = cost[q] + jog(o.x, cx) + crossings(chans, leg.li, leg.p, o.x, cx) * CROSS_COST; if (c < bc) { bc = c; k = q; } });
   const pick = [];
   for (let s = opts.length - 1; s >= 0; s--) { pick[s] = k; if (s > 0) k = back[s - 1][k]; }
   leg.passes = segs.map(([i, j], s) => ({ i, j, block: layers[i].block, span: opts[s][pick[s]].span, want: opts[s][pick[s]].x, x: opts[s][pick[s]].x }));
@@ -582,10 +827,9 @@ function shareChannel(jogs, y0, y1) {
   for (const j of jogs) j.y = y0 + track.get(j) * sv;
 }
 
-// hierarchyPipes: one pipe for every lead and report pair, bundled at the lead (see above).
-// Pipes to reports further down take corridors between the tiles of the rows in between, one per
-// row of bunches, with lanes of their own, and run across between rows of bunches. Pipes to a
-// parent by default are laid out apart from the rest, on one shared route, and marked faint.
+// hierarchyPipes: one pipe for every lead and report pair (see above). First the fans of reports
+// right under their leads, which have no choice; then the buses, round those; then the pipes to
+// reports further down, round both.
 /**
  * The last pipes hierarchyPipes laid out, and what they were laid out for: comets draw a frame
  * at a time, and the pipes only change when the lines or the tiles do.
@@ -601,83 +845,125 @@ function hierarchyPipes(m, at) {
   const dflt = new Set(m.nodes.filter((n) => n.defaultParent).map((n) => n.id));
   const key = JSON.stringify(m.lines) + [...dflt].join(',') + [...at.values()].map((n) => `${n.id}:${n.x}:${n.y}`).join(',');
   if (hierMemo.key === key) return hierMemo.pipes;
-  const led = new Set(m.lines.map((l) => l[1]));
-  const solid = layPipes(m.lines.filter((l) => !dflt.has(l[1])), at, led, false);
-  const faint = layPipes(m.lines.filter((l) => dflt.has(l[1])), at, led, true);
-  for (const p of faint) p.faint = true;
   hierMemo.key = key;
-  hierMemo.pipes = [...solid, ...faint];
+  hierMemo.pipes = layPipes(m.lines, at, dflt);
   return hierMemo.pipes;
 }
 
-/** layPipes lays out the pipes of these lines. Shared: on one route (the faint pipes), with no
- * bundle, no lanes of their own and one height per channel; else bundled, as MAP-01.
- * @param {string[][]} lines [lead, report] @param {Map<string, MapNode>} at
- * @param {Set<string>} led every agent with a lead @param {boolean} shared @returns {MapPipe[]} */
-function layPipes(lines, at, led, shared) {
+/** layPipes lays out the pipes of these lines: bundled, as MAP-01, and those to a parent by
+ * default on buses. @param {string[][]} lines [lead, report] @param {Map<string, MapNode>} at
+ * @param {Set<string>} dflt the reports whose lead is theirs by default @returns {MapPipe[]} */
+function layPipes(lines, at, dflt) {
+  const led = new Set(lines.map((l) => l[1]));
   const kids = new Map();
   for (const [p, c] of lines) {
     if (at.has(p) && at.has(c) && p !== c) kids.set(p, [...(kids.get(p) || []), at.get(c)]);
   }
   const layers = layersOf(at);
   const layerOf = (n) => layers.findIndex((l) => n.y >= l.top && n.y < l.bottom);
+  const firstUnder = (pb) => layers.findIndex((l) => l.top >= pb);
   /** @type {Leg[]} */
   const legs = [];
   for (const [p, cs] of kids) {
     const pn = at.get(p);
     const px = pn.x + T / 2, pb = pn.y + T;
-    const lp = layers.findIndex((l) => l.top >= pb);
-    for (const c of cs) {
-      const li = layerOf(c);
+    const lp = firstUnder(pb);
+    for (const c of [...cs].sort((u, v) => u.x - v.x)) {
+      const li = layerOf(c), faint = dflt.has(c.id);
       if (c.y - TAG_H > pb + 8 && lp >= 0 && li >= lp) {
-        /** @type {Leg} */
-        const leg = { p, n: c, via: li === lp ? 'down' : 'lanes', x: c.x + T / 2, passes: [], li };
-        if (leg.via === 'lanes') routeLeg(leg, layers, lp, px);
-        legs.push(leg);
+        legs.push({ p, n: c, via: li === lp ? 'down' : 'lanes', x: c.x + T / 2, passes: [], li, faint });
         continue;
       }
       const right = c.x + T / 2 > px; // the report is to the right: in at its left side
-      legs.push({ p, n: c, via: 'side', x: freeX(at, pb + 8, c.y + T / 2, right ? c.x - 15 : c.x + T + 15, 15), passes: [], li });
+      legs.push({ p, n: c, via: 'side', x: freeX(at, pb + 8, c.y + T / 2, right ? c.x - 15 : c.x + T + 15, 15), passes: [], li, faint });
     }
   }
-  if (!shared) shareLanes(legs); // shared: every pipe down a corridor keeps the one lane it wants there
-  // The runs across between rows: in the channel above the layer each one goes down into.
-  /** @type {Map<number, Jog[]>} */
+  const onBus = (l) => l.faint && l.via !== 'side';
+  /** @type {Map<number, Group[]>} */
   const chans = new Map();
+  /** @type {Map<number, number[][]>} */
+  const held = new Map();
+  // Bunches in a block under their lead: the lower rows down the block's sides (MAP-14).
+  /** @type {Map<Leg, Rail>} */
+  const rails = new Map();
+  for (const [p] of kids) blockRails(p, legs.filter((l) => l.p === p && !onBus(l)), layers, at, firstUnder(at.get(p).y + T), rails, chans, held);
+  // The fans of reports right under their leads, as groups in the channel under each lead.
+  for (const [p] of kids) {
+    const pn = at.get(p), px = pn.x + T / 2;
+    const xs = legs.filter((l) => l.p === p && (l.via === 'down' || l.via === 'block') && !onBus(l)).map((l) => l.x);
+    if (!xs.length) continue;
+    const k = firstUnder(pn.y + T);
+    const lo = Math.min(px, ...xs), hi = Math.max(px, ...xs);
+    chans.set(k, [...(chans.get(k) || []), { p, lo, hi, dlo: lo, dhi: hi, bus: false }]);
+  }
+  // The buses, round the fans and round the tops of the reports further down, where those pipes
+  // will have to come in (kept only while the buses are laid).
+  /** @type {Set<Group>} */
+  const tops = new Set();
+  for (const l of legs) {
+    if (l.via !== 'lanes' || onBus(l)) continue;
+    const cx = l.n.x + T / 2, g = { p: '', lo: cx - R0, hi: cx + R0, dlo: cx, dhi: cx, bus: false };
+    tops.add(g);
+    chans.set(l.li, [...(chans.get(l.li) || []), g]);
+  }
+  /** @type {Map<string, Bus[]>} */
+  const buses = new Map();
+  for (const [p] of kids) {
+    const mine = legs.filter((l) => l.p === p && onBus(l));
+    if (!mine.length) continue;
+    const pn = at.get(p), px = pn.x + T / 2;
+    const others = legs.filter((l) => l.p === p && !onBus(l));
+    const own = others.filter((l) => l.via === 'down' || l.via === 'block').map((l) => l.x);
+    buses.set(p, busesOf(p, mine, layers, chans, held, firstUnder(pn.y + T), px, own, others.map((l) => l.n.x + T / 2)));
+  }
+  for (const [k, gs] of chans) chans.set(k, gs.filter((g) => !tops.has(g)));
+  // The pipes to reports further down, round both.
+  const solid = legs.filter((l) => !onBus(l));
+  for (const leg of solid) {
+    if (leg.via !== 'lanes') continue;
+    const pn = at.get(leg.p);
+    routeLeg(leg, layers, firstUnder(pn.y + T), pn.x + T / 2, chans, held);
+  }
+  shareLanes(solid);
+  // The runs across between rows: in the channel above the layer each one goes down into, over
+  // any bus line there.
+  /** @type {Map<number, Jog[]>} */
+  const jogChans = new Map();
   /** @type {Map<Leg, Jog[]>} */
   const jogsOf = new Map();
-  for (const leg of legs) {
+  for (const leg of solid) {
     if (leg.via !== 'lanes') continue;
     leg.x = leg.passes[0].x;
     const js = [];
     const add = (li, from, to) => {
       if (Math.abs(from - to) < 0.5) return;
       const j = { leg, from, to };
-      chans.set(li, [...(chans.get(li) || []), j]);
+      jogChans.set(li, [...(jogChans.get(li) || []), j]);
       js.push(j);
     };
     leg.passes.forEach((ps, s) => { if (s > 0) add(ps.i, leg.passes[s - 1].x, ps.x); });
     add(leg.li, leg.passes[leg.passes.length - 1].x, leg.n.x + T / 2);
     jogsOf.set(leg, js);
   }
-  for (const [li, js] of chans) {
-    const y0 = layers[li - 1].bottom + DROP + R0, y1 = layers[li].top + TAG_H - 12;
-    if (shared) for (const j of js) j.y = (y0 + y1) / 2; else shareChannel(js, y0, y1);
+  const busYs = [...buses.values()].flat().flatMap((b) => [...b.ys]);
+  for (const [li, js] of jogChans) {
+    let y1 = layers[li].top + TAG_H - 12;
+    for (const [k, y] of busYs) if (k === li) y1 = Math.min(y1, y - GAP);
+    shareChannel(js, layers[li - 1].bottom + DROP + R0, y1);
   }
   const out = [];
   for (const [p] of kids) {
-    const pn = at.get(p), mine = legs.filter((l) => l.p === p);
+    const pn = at.get(p), mine = solid.filter((l) => l.p === p), bs = buses.get(p) || [];
     const px = pn.x + T / 2, pb = pn.y + T;
-    // The bundle: its runs fit between the lead and the tops of the row under it.
-    const xs = mine.map((l) => l.x);
-    const lo = Math.min(px, ...xs) - R0, hi = Math.max(px, ...xs) + R0;
+    // The bundle: its runs fit between the lead and the tops of the row under it. A bus is one
+    // more pipe of it, running to its first line's nearest way down.
+    const xs = [...mine.map((l) => l.x), ...bs.map((b) => (Number.isNaN(b.to) ? px : b.to))];
+    const reach = bs.flatMap((b) => b.legs.filter((l) => l.li === b.lp).map((l) => l.x));
+    const lo = Math.min(px, ...xs, ...reach) - R0, hi = Math.max(px, ...xs, ...reach) + R0;
     const under = [...at.values()].filter((o) => o.y - TAG_H > pb + 8 && o.x < hi && o.x + T > lo).map((o) => o.y);
     const top0 = under.length ? Math.min(...under) : pb + ROW_GAP;
     const cOff = led.has(p) ? DROP : DROP_TOP;
-    // Shared: every pipe leaves from the lead's bottom centre and runs across at one height, as
-    // low as the tags of the row under it allow, clear of the bundle's runs above.
-    const ry = Math.max(pb + cOff + R0, top0 - RUN_FLOOR - LANE_PAD);
-    const slots = shared ? xs.map(() => ({ at: { x: px, y: pb }, y: ry, r: R0 })) : bundle(px, pb, xs, cOff, top0);
+    const slots = bundle(px, pb, xs, cOff, top0);
     mine.forEach((l, i) => {
       const { at: s0, y: y, r } = slots[i];
       const n = l.n, cx = n.x + T / 2;
@@ -685,17 +971,50 @@ function layPipes(lines, at, led, shared) {
       const radii = Number.isNaN(y) ? [] : [r];
       let x = l.x;
       pts.push({ x, y: pts[pts.length - 1].y });
+      const rail = rails.get(l);
       if (l.via === 'side') {
         const my = n.y + T / 2;
         pts.push({ x, y: my }, { x: cx > px ? n.x : n.x + T, y: my });
+      } else if (rail) {
+        pts.push({ x, y: rail.y }, { x: cx, y: rail.y }, { x: cx, y: n.y });
       } else {
         for (const j of jogsOf.get(l) || []) { pts.push({ x, y: j.y }, { x: j.to, y: j.y }); x = j.to; }
         pts.push({ x: cx, y: pts[pts.length - 1].y }, { x: cx, y: n.y });
       }
-      out.push(mkPipe(p, n.id, pts, radii));
+      const pipe = mkPipe(p, n.id, pts, radii);
+      if (l.faint) pipe.faint = true;
+      out.push(pipe);
+    });
+    // A bus going straight down runs under the bundle's other runs.
+    const runs = slots.slice(0, mine.length).map((s) => s.y).filter((y) => !Number.isNaN(y));
+    bs.forEach((b, i) => {
+      const slot = slots[mine.length + i];
+      let y0 = slot.y, r0 = slot.r;
+      if (Number.isNaN(y0)) { y0 = Math.min(top0 - RUN_FLOOR, runs.length ? Math.max(...runs) + GAP : pb + cOff + R0); r0 = R0; }
+      for (const l of b.legs) out.push(busPipe(b, l, slot.at, y0, r0));
     });
   }
   return out;
+}
+
+/** busPipe: the pipe from a bus's lead to one of its reports: out of the bundle at s0, along the
+ * first line at y0, down the trunk and along the line over the report's row, and down into its top.
+ * @param {Bus} b @param {Leg} l @param {MapPoint} s0 @param {number} y0 @param {number} r0 the first corner's radius
+ * @returns {MapPipe} */
+function busPipe(b, l, s0, y0, r0) {
+  const cx = l.n.x + T / 2;
+  const pts = [s0, { x: s0.x, y: y0 }];
+  let x = s0.x;
+  for (let k = b.lp; k <= b.last; k++) {
+    const y = k === b.lp ? y0 : b.ys.get(k);
+    if (k > b.lp) pts.push({ x, y });
+    if (k === l.li) { pts.push({ x: cx, y }, { x: cx, y: l.n.y }); break; }
+    x = b.trunk.get(k);
+    pts.push({ x, y });
+  }
+  const pipe = mkPipe(b.p, l.n.id, pts, [r0]);
+  pipe.faint = true;
+  return pipe;
 }
 
 /** clearX: where a traffic pipe runs down between rows: the x nearest want that keeps 4 from
@@ -718,10 +1037,12 @@ function clearX(at, hier, y0, y1, want) {
   return cands.reduce((b, x) => (cost(x) < cost(b) ? x : b));
 }
 
-// trafficPipes: a pipe of its own for every pair of agents that talked in the last 24 hours
-// with no hierarchy line between them (board MAP-03). Lines leave and enter tiles at the bottom
+// trafficPipes: a route of its own for every pair of agents that talked in the last 24 hours
+// with no hierarchy line between them (board MAP-03). Routes leave and enter tiles at the bottom
 // and run in lanes just under a row, above the first corners of the hierarchy pipes leaving it,
-// so they never run along a hierarchy pipe. Agents in different rows are joined down a free column beside the higher one.
+// so they never run along a hierarchy pipe. Agents in different rows are joined down a free column
+// beside the higher one. A route is no hierarchy line: it is drawn only while a comet runs on it,
+// or while one of its agents is hovered or selected, and then dashed and thinner (strokeRoute).
 /** @param {MapData} m @param {Map<string, MapNode>} at @param {MapPipe[]} hier @returns {MapPipe[]} */
 function trafficPipes(m, at, hier) {
   const has = new Set(hier.flatMap((p) => [`${p.a}>${p.b}`, `${p.b}>${p.a}`]));
@@ -742,7 +1063,7 @@ function trafficPipes(m, at, hier) {
       const id = unknownID(t.to);
       if (has.has(id)) continue;
       has.add(id);
-      out.push({ pts: qnodeSpot(at.get(t.to), at), radii: [], a: id, b: t.to, unknown: true });
+      out.push({ pts: qnodeSpot(at.get(t.to), at), radii: [], a: id, b: t.to, unknown: true, traffic: true });
       continue;
     }
     const key = `${t.from}>${t.to}`;
@@ -752,7 +1073,7 @@ function trafficPipes(m, at, hier) {
     const ax = an.x + T / 2, bx = bn.x + T / 2, ab = an.y + T, bb = bn.y + T;
     if (Math.abs(an.y - bn.y) < T / 2) {
       const y = lane(Math.max(ab, bb), ax, bx);
-      out.push(mkPipe(t.from, t.to, [{ x: ax, y: ab }, { x: ax, y }, { x: bx, y }, { x: bx, y: bb }]));
+      out.push({ ...mkPipe(t.from, t.to, [{ x: ax, y: ab }, { x: ax, y }, { x: bx, y }, { x: bx, y: bb }]), traffic: true });
     } else {
       // The higher agent's line goes down the free column beside it, then along under the lower
       // agent's row: the long run stays under the lower row, clear of the buses above it.
@@ -762,7 +1083,7 @@ function trafficPipes(m, at, hier) {
       const gx = clearX(at, hier, ub + LANES[0], lb + LANES[0], want);
       const yu = lane(ub, ux, gx), yl = lane(lb, gx, lx);
       const pts = [{ x: ux, y: ub }, { x: ux, y: yu }, { x: gx, y: yu }, { x: gx, y: yl }, { x: lx, y: yl }, { x: lx, y: lb }];
-      out.push(mkPipe(t.from, t.to, up === an ? pts : pts.reverse()));
+      out.push({ ...mkPipe(t.from, t.to, up === an ? pts : pts.reverse()), traffic: true });
     }
   }
   return out;
@@ -863,6 +1184,21 @@ function strokePipe(c, p) {
   c.beginPath();
   tracePipe(c, p);
   c.stroke();
+}
+
+// A traffic route as drawn: dashed and thinner than a pipe, in the comets' pale ink, so it never
+// reads as a hierarchy line. Widths and dashes in screen pixels.
+const ROUTE = { width: 1, dash: [3, 4], color: 'rgba(232, 228, 220, 0.5)', light: 'rgba(28, 26, 23, 0.55)' };
+
+/** strokeRoute strokes a traffic route: dashed, thin. @param {CanvasRenderingContext2D} c
+ * @param {MapPipe} p @param {number} s the zoom @param {boolean} light @param {boolean} dimmed both agents idle */
+function strokeRoute(c, p, s, light, dimmed) {
+  c.save();
+  c.lineWidth = ROUTE.width / s;
+  c.setLineDash(ROUTE.dash.map((d) => d / s));
+  c.strokeStyle = dimmed ? dim(light ? ROUTE.light : ROUTE.color) : light ? ROUTE.light : ROUTE.color;
+  strokePipe(c, p);
+  c.restore();
 }
 
 // ---- comets ---------------------------------------------------------------------------------
@@ -1430,7 +1766,7 @@ export class AgentMap {
     const half = (id) => this.looks.get(id) === 'half';
     this.pipes = [...hier, ...trafficPipes(this.data, at, hier)];
     // Faint pipes go into one path stroked once, and the hovered tile's into another in the pipe
-    // colour: where their shared route overlaps, it is one line, never the sum of them.
+    // colour: where they share their bus, it is one line, never the sum of them.
     const faint = new Path2D(), lit = new Path2D();
     const isLit = (p) => this.lit && (p.a === this.lit || p.b === this.lit);
     for (const p of this.pipes) if (p.faint) tracePipe(isLit(p) ? lit : faint, p);
@@ -1438,10 +1774,21 @@ export class AgentMap {
     c.stroke(faint);
     c.strokeStyle = pipeColor(false, this.light);
     c.stroke(lit);
+    // At rest only the hierarchy is drawn. A traffic route shows while a comet runs on it, or
+    // while one of its agents is hovered or selected.
+    const now = performance.now();
+    this.comets = (this.comets || []).filter((m) => now < m.t0 + m.ms);
+    const flying = new Set(this.comets.map((m) => `${m.pipe.a}>${m.pipe.b}`)); // routes are laid out again each frame
+    const shown = (p) => flying.has(`${p.a}>${p.b}`) || [p.a, p.b].some((id) => id === this.lit || this.sel.has(id));
     for (const p of this.pipes) {
       if (p.faint) continue;
+      if (p.traffic) {
+        if (!shown(p)) continue;
+        if (p.unknown) this.drawUnknown(c, p, half(p.b)); else strokeRoute(c, p, this.s, this.light, half(p.a) && half(p.b));
+        continue;
+      }
       c.strokeStyle = pipeColor(half(p.a) && half(p.b), this.light);
-      if (p.unknown) this.drawUnknown(c, p, half(p.b)); else strokePipe(c, p);
+      strokePipe(c, p);
     }
     this.drawComets(c);
     this.tip?.place();
@@ -1548,7 +1895,7 @@ export class AgentMap {
       c.restore();
       return true;
     });
-    if (!this.comets.length) return;
+    // One more frame after the last comet lands: it takes the route away.
     // Frames only while a comet flies; on the wall at most MOTION.comet.wallFps a second.
     if (this.wall) { clearTimeout(this.cometTimer); this.cometTimer = setTimeout(() => this.schedule(), 1000 / M.wallFps); } else this.schedule();
   }
@@ -1827,12 +2174,13 @@ export class AgentMap {
     cv.addEventListener('click', (e) => { if (e.target.closest('.mnode')) e.preventDefault(); });
     cv.addEventListener('dblclick', (e) => { if (this.wall) return; const n = nodeAt(e); if (n && this.agentOn(n.dataset.id)) this.deps.open(n.dataset.id); });
     cv.addEventListener('dragstart', (e) => e.preventDefault());
-    // Hovering a tile lights its faint pipes (a parent by default); the top agent's, all of them.
+    // Hovering a tile lights its faint pipes (a parent by default), the top agent's all of them,
+    // and shows its traffic routes.
     const hover = (e) => {
       const id = e.type === 'pointerout' ? '' : e.target.closest('.mnode')?.dataset.id || '';
       if (id === this.lit) return;
       this.lit = id;
-      if (this.pipes?.some((p) => p.faint)) this.schedule();
+      if (this.pipes?.some((p) => p.faint || p.traffic)) this.schedule();
     };
     cv.addEventListener('pointerover', hover);
     cv.addEventListener('pointerout', hover);
