@@ -10,6 +10,7 @@ const settingsPages = [
   'general',
   'agents',
   'boards',
+  'machines',
   'network',
   'updates',
   'troubleshoot',

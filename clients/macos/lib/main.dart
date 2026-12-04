@@ -176,6 +176,7 @@ class MenuBarDeck extends StatelessWidget {
                                 onPin: onPin,
                                 onDrag: onDrag,
                                 usage: usageStatus(snap.state),
+                                away: awayMachines(snap.state),
                               ),
                             ),
                       ),

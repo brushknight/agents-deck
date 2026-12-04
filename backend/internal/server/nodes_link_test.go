@@ -342,6 +342,19 @@ func TestAwayWordNotTypedInTheDashboard(t *testing.T) {
 	}
 }
 
+// The panel and the menu bar can't ask the dashboard's words, so the Flutter
+// package keeps its own copy of the away word: it must stay the service's.
+func TestAwayWordInTheFlutterPackage(t *testing.T) {
+	p := filepath.Join("..", "..", "..", "clients", "flutter", "agents_ui", "lib", "src", "machines.dart")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "const machineAwayWord = '" + node.AwayWord + "';"; !strings.Contains(string(b), want) {
+		t.Errorf("%s: want %q", p, want)
+	}
+}
+
 // A machine that stopped isn't one way, even when its last call came after
 // this machine's last answered heartbeat: it called before it was lost.
 func TestLinkStoppedIsNotOneWay(t *testing.T) {

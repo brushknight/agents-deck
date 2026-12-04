@@ -14,6 +14,7 @@ import 'attention.dart';
 import 'attention_screen.dart';
 import 'critter.dart';
 import 'live_picker.dart';
+import 'machines.dart';
 import 'pet_art.dart';
 import 'usage_limits.dart';
 
@@ -426,6 +427,17 @@ class _AgentsAppState extends State<AgentsApp> {
                       bottom: 0,
                       child: Center(child: UsageCorner(state: state)),
                     ),
+                  // More than one machine: their letters, greyed while out
+                  // of reach (the web's Panel view has them in its header),
+                  // bottom right, the last 14 px from the screen's edge (the
+                  // usage readout has the left).
+                  if (state.multiMachine)
+                    Positioned(
+                      right: 14 - DeckPixels.snap(context, 8),
+                      top: 0,
+                      bottom: 0,
+                      child: _MachineLetters(state: state),
+                    ),
                 ],
               ),
             ),
@@ -548,9 +560,14 @@ class _AgentTileState extends State<AgentTile> {
   @override
   Widget build(BuildContext context) {
     final a = widget.agent;
-    final look = AgentLook.of(a);
+    // More than one machine: its machine's letter in the top-left corner,
+    // and grey (its last known state) while that machine is out of reach.
+    final multi = widget.state.multiMachine;
+    final gone = multi && a.gone;
+    final look = gone ? AgentLook.gone : AgentLook.of(a);
     // Out of usage: an orange edge, the pet dimmed, until when it is back.
-    final out = a.needsYou ? null : widget.state.outUntil(a);
+    final out = a.needsYou || gone ? null : widget.state.outUntil(a);
+    final subLeft = multi ? 22.0 : 10.0;
     return Pressable(
       key: _tileKey,
       onTap: () => widget.onOpen(context, _tileKey, a),
@@ -563,6 +580,8 @@ class _AgentTileState extends State<AgentTile> {
             // Over the content so the ring never shifts the layout.
             foregroundPainter: pressed
                 ? null
+                : gone
+                ? const _GoneEdgePainter()
                 : out != null
                 ? const _OutEdgePainter()
                 : ContextRingPainter(
@@ -576,9 +595,24 @@ class _AgentTileState extends State<AgentTile> {
                 children: [
                   if (look.stripes && !pressed)
                     const Positioned.fill(child: HungryStripes()),
+                  if (multi)
+                    Positioned(
+                      top: 5,
+                      left: 5,
+                      child: Semantics(
+                        label: 'runs on ${a.machine}',
+                        child: MachineLetter(
+                          key: const Key('agent-tile-machine'),
+                          name: a.machine,
+                          color: a.machineColor,
+                          off: gone,
+                          size: 13,
+                        ),
+                      ),
+                    ),
                   // The tool's colour, or (with more than one Claude account
                   // set up) the colour of the account it runs in.
-                  if (!pressed)
+                  if (!pressed && !gone)
                     Positioned(
                       top: 10,
                       right: 10,
@@ -604,7 +638,7 @@ class _AgentTileState extends State<AgentTile> {
                   if (a.subagents.isNotEmpty && a.pet != null)
                     Positioned(
                       top: 9,
-                      left: 10,
+                      left: subLeft,
                       child: Text(
                         '${a.subagents.length} SUB',
                         key: const Key('agent-tile-subagents'),
@@ -621,7 +655,7 @@ class _AgentTileState extends State<AgentTile> {
                   else if (a.subagents.isNotEmpty)
                     Positioned(
                       top: 8,
-                      left: 9,
+                      left: subLeft - 1,
                       child: Row(
                         key: const Key('agent-tile-subagents'),
                         crossAxisAlignment: CrossAxisAlignment.end,
@@ -671,8 +705,13 @@ class _AgentTileState extends State<AgentTile> {
                             // too).
                             if (a.pet case final pet?) ...[
                               const SizedBox(height: 8),
-                              Opacity(
-                                opacity: out == null ? 1 : 0.55,
+                              _Greyed(
+                                on: gone,
+                                opacity: gone
+                                    ? 0.35
+                                    : out == null
+                                    ? 1
+                                    : 0.55,
                                 child: PetSprite(
                                   fit: true,
                                   cell: 92 / 18,
@@ -696,26 +735,31 @@ class _AgentTileState extends State<AgentTile> {
                               const SizedBox(height: 6),
                             ] else ...[
                               const SizedBox(height: 30),
-                              CritterSprite(
-                                pose: critterPoseOf(
-                                  a,
-                                  inStatus: widget.state.inStatus(a),
+                              _Greyed(
+                                on: gone,
+                                opacity: gone ? 0.35 : 1,
+                                child: CritterSprite(
+                                  pose: critterPoseOf(
+                                    a,
+                                    inStatus: widget.state.inStatus(a),
+                                  ),
+                                  celebrateUntil: DateTime.now().add(
+                                    critterCelebration -
+                                        widget.state.inStatus(a),
+                                  ),
+                                  afterCelebrate: a.unseen
+                                      ? CritterPose.hungry
+                                      : CritterPose.idle,
+                                  species: critterSpeciesFor(a.tool),
+                                  hat: a.hat,
+                                  centerBody: true,
+                                  width: 92,
+                                  body: c(look.body),
+                                  bubble: look.bubble == null
+                                      ? null
+                                      : c(look.bubble!),
+                                  cut: fill,
                                 ),
-                                celebrateUntil: DateTime.now().add(
-                                  critterCelebration - widget.state.inStatus(a),
-                                ),
-                                afterCelebrate: a.unseen
-                                    ? CritterPose.hungry
-                                    : CritterPose.idle,
-                                species: critterSpeciesFor(a.tool),
-                                hat: a.hat,
-                                centerBody: true,
-                                width: 92,
-                                body: c(look.body),
-                                bubble: look.bubble == null
-                                    ? null
-                                    : c(look.bubble!),
-                                cut: fill,
                               ),
                               const SizedBox(height: 14),
                             ],
@@ -725,7 +769,9 @@ class _AgentTileState extends State<AgentTile> {
                             ),
                             const SizedBox(height: 5),
                             _line(
-                              out != null
+                              gone
+                                  ? machineAwayWord
+                                  : out != null
                                   ? 'out · ${resetText(out)}'
                                   : agentMetaLine(a, widget.state),
                               DeckHud.mono(
@@ -759,6 +805,59 @@ class _AgentTileState extends State<AgentTile> {
       style: style,
     ),
   );
+}
+
+/// Its machine out of reach: the sprite faded and, with [on], in grey.
+class _Greyed extends StatelessWidget {
+  const _Greyed({required this.on, required this.opacity, required this.child});
+
+  final bool on;
+  final double opacity;
+  final Widget child;
+
+  static const _grey = ColorFilter.matrix([
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0, 0, 0, 1, 0,
+  ]);
+
+  @override
+  Widget build(BuildContext context) {
+    final c = on ? ColorFiltered(colorFilter: _grey, child: child) : child;
+    return opacity == 1 ? c : Opacity(opacity: opacity, child: c);
+  }
+}
+
+/// A tile whose machine is out of reach: a thin dashed edge, inside it.
+class _GoneEdgePainter extends CustomPainter {
+  const _GoneEdgePainter();
+
+  static const _edge = Color(0xFF55524B);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = _edge
+      ..strokeWidth = 1;
+    const dash = 4.0, gap = 3.0;
+    void line(Offset a, Offset b) {
+      final len = (b - a).distance;
+      final d = (b - a) / len;
+      for (var t = 0.0; t < len; t += dash + gap) {
+        canvas.drawLine(a + d * t, a + d * math.min(t + dash, len), p);
+      }
+    }
+
+    final r = (Offset.zero & size).deflate(0.5);
+    line(r.topLeft, r.topRight);
+    line(r.topRight, r.bottomRight);
+    line(r.bottomRight, r.bottomLeft);
+    line(r.bottomLeft, r.topLeft);
+  }
+
+  @override
+  bool shouldRepaint(_GoneEdgePainter old) => false;
 }
 
 /// A tile out of usage: a solid orange edge, inside it.
@@ -1037,6 +1136,35 @@ class AgentsEmptyTile extends StatelessWidget {
 /// another page's orange when an agent there needs you. Tap one to go there.
 /// At the far left, an outlined mark for the "Needs you" screen, with how
 /// many agents are on it while you are elsewhere.
+/// The workspace's machines, a letter each.
+class _MachineLetters extends StatelessWidget {
+  const _MachineLetters({required this.state});
+
+  final AgentsState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final names = state.machineNames;
+    return Semantics(
+      label:
+          'Machines: ${names.map((n) => state.machineReachable(n) ? n : '$n, $machineAwayWord').join('; ')}',
+      child: Row(
+        key: const Key('agents-machines'),
+        children: [
+          for (final (i, n) in names.indexed) ...[
+            if (i > 0) const SizedBox(width: 3),
+            MachineLetter(
+              name: n,
+              color: state.machineColor(n),
+              off: !state.machineReachable(n),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _PageBars extends StatelessWidget {
   const _PageBars({
     required this.pages,

@@ -449,6 +449,11 @@ By project), and Panel view's header shows the machines' letters. While a machin
 its agents' tiles stay where they were, grey and dashed, saying so, with what they last showed; they
 leave Needs you until it is back. A deck of one machine looks as it always did.
 
+The wall panel and the menu bar app show the same: the letter in each tile's top-left corner, grey
+dashed tiles that say "out of reach" while their machine is, and the machines' letters left of the
+page bars. The menu bar's status line says "home-1 out of reach" for as long as it lasts; a click
+opens the Machines page.
+
 While a machine is out of reach, a banner over Home says since when and for how long, that its
 agents keep running there, how many were waiting on you and how many calls wait for it. With
 **Ask me**, once it has been away long enough the banner offers **Choose agents** (its agents, the

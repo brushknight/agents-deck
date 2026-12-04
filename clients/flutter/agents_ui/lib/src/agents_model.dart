@@ -497,6 +497,10 @@ class Agent {
     this.updatedAt,
     this.lastActive,
     this.outUntil,
+    this.machine = '',
+    this.machineTag = '',
+    this.reachable = true,
+    this.machineColor = 0,
   });
 
   final String id;
@@ -611,6 +615,18 @@ class Agent {
   /// until then; null when it isn't.
   final DateTime? outUntil;
 
+  /// Multi-machine: the machine it runs on ("" on a deck of one), its tag
+  /// (set only for another machine's agent: its id is `<id>@<tag>`), whether
+  /// that machine can be reached now (false: this is its last known state,
+  /// shown grey) and the machine's colour, 0..7 (see machines.dart).
+  final String machine;
+  final String machineTag;
+  final bool reachable;
+  final int machineColor;
+
+  /// Its machine is out of reach.
+  bool get gone => !reachable;
+
   static Agent fromJson(Map<String, dynamic> j) {
     final act = _map(j['activity']);
     final wait = _map(j['waiting']);
@@ -667,11 +683,16 @@ class Agent {
       updatedAt: _time(j['updatedAt']),
       lastActive: _time(j['lastActive']),
       outUntil: _time(j['outUntil']),
+      machine: _str(j['machine']),
+      machineTag: _str(j['machineTag']),
+      reachable: j['reachable'] != false,
+      machineColor: _int(j['machineColor']),
     );
   }
 
-  /// Blocked on the user with a prompt to show.
-  bool get needsYou => status == AgentStatus.waiting;
+  /// Blocked on the user with a prompt to show (not while its machine is
+  /// out of reach: an answer couldn't reach it).
+  bool get needsYou => status == AgentStatus.waiting && reachable;
 
   /// Context fill, 0..1 (0 when the window is unknown).
   double get contextFraction =>

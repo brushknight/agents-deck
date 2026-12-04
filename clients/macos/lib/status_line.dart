@@ -95,6 +95,15 @@ List<StatusPart> statusParts(ServiceStatus s) {
 ///
 /// With [onPin], a Pin button keeps the deck open above other windows; while
 /// [pinned], dragging the line moves the window ([onDrag]).
+/// The machines out of reach, by name; none on a deck of one.
+List<String> awayMachines(AgentsState? state) =>
+    state == null || !state.multiMachine
+    ? const []
+    : [
+        for (final n in state.machineNames)
+          if (!state.machineReachable(n)) n,
+      ];
+
 class StatusLine extends StatelessWidget {
   const StatusLine({
     super.key,
@@ -104,9 +113,14 @@ class StatusLine extends StatelessWidget {
     this.onPin,
     this.onDrag,
     this.usage,
+    this.away = const [],
   });
 
   final ServiceStatus status;
+
+  /// The machines out of reach ([awayMachines]): "home-1 out of reach",
+  /// in the accent, while it lasts.
+  final List<String> away;
 
   /// The account closest to running out of its week ([usageStatus]): after
   /// the boards, in the accent from 80%.
@@ -130,6 +144,13 @@ class StatusLine extends StatelessWidget {
     final parts = statusParts(status);
     if (usage case final u? when running && parts.length >= 2) {
       parts.insert(2, (text: u.text, page: 'general', attention: u.attention));
+    }
+    if (running && away.isNotEmpty) {
+      parts.insert(math.min(1, parts.length), (
+        text: '${away.join(', ')} $machineAwayWord',
+        page: 'machines',
+        attention: true,
+      ));
     }
     final onPin = this.onPin;
     final onDrag = this.onDrag;

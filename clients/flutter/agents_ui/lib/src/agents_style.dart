@@ -66,6 +66,17 @@ class AgentLook {
   /// Sliding orange zebra stripes behind the critter (hungry: review me).
   final bool stripes;
 
+  /// Its machine is out of reach: its last known state, in grey.
+  static const gone = AgentLook(
+    fill: Color(0xFF0E0E0D),
+    body: DeckHud.dim,
+    label: Color(0xFF9A968C),
+    meta: DeckHud.dim,
+    chip: DeckHud.dim,
+    ring: Color(0x00000000),
+    ringTrack: Color(0x00000000),
+  );
+
   static AgentLook of(Agent a) {
     final tool = agentToolColor(a.tool);
     final look = switch (a.status) {
