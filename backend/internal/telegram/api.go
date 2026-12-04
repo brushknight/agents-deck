@@ -151,13 +151,38 @@ func (a *API) GetUpdates(ctx context.Context, offset int64, timeout time.Duratio
 	return ups, err
 }
 
-// SendMessage sends plain text to a chat, trying 3 times.
-func (a *API) SendMessage(ctx context.Context, chat int64, text string) error {
-	return retry(ctx, 3, func() error {
+// SendMessage sends plain text to a chat, trying 3 times. It returns the
+// message's id, for EditMessageText.
+func (a *API) SendMessage(ctx context.Context, chat int64, text string) (int64, error) {
+	var m struct {
+		ID int64 `json:"message_id"`
+	}
+	err := retry(ctx, 3, func() error {
 		c, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		return a.call(c, "sendMessage", url.Values{"chat_id": {strconv.FormatInt(chat, 10)}, "text": {text}}, nil)
+		return a.call(c, "sendMessage", url.Values{"chat_id": {strconv.FormatInt(chat, 10)}, "text": {text}}, &m)
 	})
+	return m.ID, err
+}
+
+// EditMessageText changes the text of a message the bot sent. The same
+// text again isn't an error.
+func (a *API) EditMessageText(ctx context.Context, chat, msg int64, text string) error {
+	c, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	err := a.call(c, "editMessageText", url.Values{"chat_id": {strconv.FormatInt(chat, 10)},
+		"message_id": {strconv.FormatInt(msg, 10)}, "text": {text}}, nil)
+	if err != nil && strings.Contains(err.Error(), "message is not modified") {
+		return nil
+	}
+	return err
+}
+
+// Typing shows "typing…" in a chat for about 5 seconds.
+func (a *API) Typing(ctx context.Context, chat int64) error {
+	c, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	return a.call(c, "sendChatAction", url.Values{"chat_id": {strconv.FormatInt(chat, 10)}, "action": {"typing"}}, nil)
 }
 
 // ChatMember returns the bot's (or anyone's) status in a chat: creator,

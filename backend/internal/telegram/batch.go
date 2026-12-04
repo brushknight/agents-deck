@@ -37,6 +37,7 @@ type Batch struct {
 	Position  int          `json:"position,omitempty"` // its place there then (1 = next)
 	WasHeld   bool         `json:"wasHeld,omitempty"`  // delivered after being held
 	Dropped   int          `json:"dropped,omitempty"`  // a tombstone: how many held messages were dropped then
+	Reply     int64        `json:"reply,omitempty"`    // the bot's answer about this batch, edited as it goes
 
 	dir string
 }

@@ -49,6 +49,7 @@ type Service struct {
 	HTTP    *http.Client
 	Deliver func(agent, text string) (Result, error)
 	Agent   func(id string) (AgentInfo, bool)
+	InQueue func(agent, id string) (int, bool)
 	Limit   int
 	Logf    func(format string, args ...any)
 
@@ -228,7 +229,7 @@ func (s *Service) restart(id string) {
 	b := NewBridge(cfg)
 	b.API = &API{Base: s.Base, Token: strings.TrimSpace(string(tok)), HTTP: s.HTTP}
 	b.Inbox, b.Deliver, b.Agent, b.Limit, b.Logf = s.inbox(id), s.Deliver, s.Agent, s.Limit, s.Logf
-	b.Save = s.saveConfig
+	b.Save, b.InQueue = s.saveConfig, s.InQueue
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.parent == nil {
