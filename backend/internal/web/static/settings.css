@@ -1486,47 +1486,29 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .mapcv.wall .maptools .maplgd { display: flex; }
 .mapcv.wall .maplegend { top: 78px; bottom: auto; }
 .mapcv.wall .maplegend::after { top: -8px; bottom: auto; transform: rotate(225deg); }
-/* ---- map tooltip: what a hovered tile doesn't show (map.js MapTip), from the agent map board
-   MAP-08 (agents-deck-design/agent-map build.py, TIP_CSS). It sits 26 px right of the tile, its
-   arrow at the tile's middle, and never takes the pointer. */
-.mnode.tiphov:not(.sel)::before { content: ""; position: absolute; z-index: 2; inset: -7px; border: 2px solid #E8E4DC; border-radius: 4px; pointer-events: none; }
-.maptip { position: absolute; z-index: 6; left: 0; top: 0; width: 400px; background: #1A1A18; border: 1px solid #3B3A36; box-shadow: 10px 10px 0 rgba(10, 10, 10, 0.6);
-  padding: 18px; display: flex; flex-direction: column; gap: 18px; cursor: default; }
+/* ---- map tooltip: who the hovered agent is and what it is on now (map.js MapTip), from the agent
+   map board MAP-10 (agents-deck-design/agent-map build10.py, TT_CSS). Above the tile, below it near
+   the map's top edge; nothing in it to press, so it never takes the pointer. */
+.mnode.tiphov:not(.sel) > .tile { border: 3px solid #8A867D; }
+.mnode.tiphov:not(.sel) > .tile.wait { border-color: #141412; }
+.maptip { position: absolute; z-index: 6; left: 0; top: 0; width: max-content; display: flex; flex-direction: column; gap: 7px; padding: 11px 14px 12px;
+  background: #1A1A18; border: 1px solid #3B3A36; box-shadow: 6px 6px 0 rgba(10, 10, 10, 0.55); pointer-events: none; }
 .maptip[hidden] { display: none; }
-.maptip::before { content: ""; position: absolute; left: -8px; top: var(--tp-arrow, 113px); width: 14px; height: 14px; background: #1A1A18;
-  border-left: 1px solid #3B3A36; border-bottom: 1px solid #3B3A36; transform: rotate(45deg); }
-.maptip.flip::before { left: auto; right: -8px; border-left: 0; border-bottom: 0; border-right: 1px solid #3B3A36; border-top: 1px solid #3B3A36; }
-.maptip .tp-name { font: 700 15px/20px var(--f-mono); color: #E8E4DC; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.maptip .tp-line { display: flex; align-items: center; gap: 0; }
-.maptip .tp-pet { display: inline-block; line-height: 0; width: var(--tp-w); flex: none; }
-.maptip .tp-pet > .spr { width: 100%; max-width: none; }
-.maptip .tp-pipe { flex: 1; max-width: 48px; min-width: 22px; height: 1.5px; background: rgba(255, 255, 255, 0.12); }
-.maptip .tp-me { padding: 5px; border: 2px solid #E8E4DC; border-radius: 4px; line-height: 0; margin: 0 2px; }
-.maptip .tp-kids { display: flex; gap: 6px; }
-.maptip .tp-q { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 2.5px solid #FF4D00; color: #FF4D00; font: 700 15px/25px var(--f-mono); text-align: center; }
-.maptip .tp-talk { display: flex; gap: 16px; }
-.maptip .tp-tk { display: flex; align-items: center; gap: 6px; }
-.maptip .tp-cm { display: block; width: 30px; height: 3px; border-radius: 2px; }
-.maptip .tp-cm.out { background: linear-gradient(90deg, rgba(249, 115, 22, 0.32), rgba(249, 115, 22, 0.32) 70%, #ffe0bd 70%); box-shadow: 0 0 6px rgba(249, 115, 22, 0.6); }
-.maptip .tp-cm.in { background: linear-gradient(90deg, #ffffff 0 30%, rgba(232, 228, 220, 0.32) 30%); box-shadow: 0 0 6px rgba(232, 228, 220, 0.5); }
-.maptip .tp-tk .tp-cm.out { order: -1; }
-.maptip .tp-row { display: flex; align-items: center; gap: 22px; }
-.maptip .tp-wait { line-height: 0; }
-.maptip .tp-ch { display: flex; gap: 8px; align-items: center; }
-.maptip .tp-key { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; background: #26251F; border: 1px solid #4A4842; border-bottom-width: 3px;
-  font: 700 16px/1 var(--f-mono); color: #E8E4DC; }
-.maptip .tp-err { display: flex; align-items: center; gap: 16px; }
-.maptip .tp-ering { width: 36px; height: 36px; border: 4px solid #F2766B; border-radius: 5px; box-shadow: 0 0 0 6px rgba(242, 118, 107, 0.18); }
-.maptip .tp-tool { position: relative; color: #9A968C; line-height: 0; }
-.maptip .tp-tool i { position: absolute; left: -3px; top: 50%; width: 34px; height: 3px; background: #F2766B; transform: rotate(-35deg); }
-.maptip .tp-acts { display: flex; gap: 4px; padding-top: 14px; border-top: 1px solid #3B3A36; }
-.maptip .tp-b { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; color: #B5B1A8; background: #26251F; }
-.maptip .tp-b.hot { background: #FF4D00; color: #0A0A0A; }
-.mapcv.wall .maptip * { animation-play-state: paused; }
-/* The tooltip's icons and answer keys are buttons: the pointer can move into it and press them. */
-.maptip button.tp-b, .maptip button.tp-key { padding: 0; font: inherit; cursor: pointer; }
-.maptip button.tp-b { border: 0; }
-.maptip button.tp-key { color: #E8E4DC; font: 700 15px/1 var(--f-mono); }
-.maptip button.tp-b:hover, .maptip button.tp-key:hover { color: #E8E4DC; background: #34322D; }
-.maptip button.tp-b.hot:hover { background: #FF6A26; color: #0A0A0A; }
-.maptip button:focus-visible { outline: 2px solid #E8E4DC; outline-offset: 2px; }
+.maptip::after { content: ""; position: absolute; left: var(--tp-cx, 50%); bottom: -7px; width: 12px; height: 12px; background: #1A1A18;
+  border-right: 1px solid #3B3A36; border-bottom: 1px solid #3B3A36; transform: translateX(-50%) rotate(45deg); }
+.maptip.dn::after { bottom: auto; top: -7px; border: 0; border-left: 1px solid #3B3A36; border-top: 1px solid #3B3A36; }
+.maptip .tp-hd { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.maptip .tp-gl, .maptip .tp-ic { flex: none; line-height: 0; }
+.maptip .tp-name { font: 700 15px/20px var(--f-mono); color: #E8E4DC; white-space: nowrap; }
+.maptip .tp-st { margin-left: auto; padding-left: 14px; font: 700 10px/14px var(--f-mono); letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; }
+.maptip.st-working .tp-hd { color: #E8E4DC; }
+.maptip.st-idle .tp-hd { color: #8A867D; }
+.maptip.st-waiting .tp-hd, .maptip.st-check .tp-hd { color: #FF4D00; }
+.maptip.st-error .tp-hd { color: #F2766B; }
+/* The line: 380 px wide at most, the whole window included; the name above is never cut. */
+.maptip .tp-now { display: flex; align-items: center; gap: 9px; min-width: 0; max-width: 350px; font: 400 13px/18px var(--f-mono); color: #B5B1A8; }
+.maptip .tp-ic { color: #7A776F; }
+.maptip .tp-tx { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.maptip .tp-now.tp-cmd .tp-tx { color: #E8E4DC; }
+.maptip .tp-now.tp-ask .tp-tx, .maptip .tp-now.tp-ask .tp-ic { color: #FF4D00; }
+.maptip .tp-now.tp-bad .tp-tx, .maptip .tp-now.tp-bad .tp-ic { color: #F2766B; }

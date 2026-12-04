@@ -1083,110 +1083,82 @@ class MapLegend {
 
 // ---- the hover tooltip ------------------------------------------------------------------------
 
-// MapTip: what a tile doesn't already show, drawn rather than written, while the pointer rests on
-// a working, waiting or erroring agent. From the agent map board MAP-08 (agents-deck-design/
-// agent-map build.py, "the hover tooltip"). It sits 26 px right of the tile, its arrow at the
-// tile's middle; it takes no pointer events, and hides while a drag, a pan or a marquee runs.
+// MapTip: who the hovered agent is and what it is on now, for every agent on the map. From the
+// agent map board MAP-10 (agents-deck-design/agent-map build10.py, "MAP-10 tooltip v2"). A small
+// window above the tile (below it when the map's top edge is too near): its state glyph, its full
+// name and its state; then one line, cut to fit. It has nothing to press (a click opens the
+// sidebar, which holds the actions), so it never takes the pointer, and it hides while a drag, a
+// pan, a marquee, a wheel gesture or a menu is on.
 
 /**
- * Someone the hovered agent talked to in the last hour (from GET /v1/map "traffic").
- * @typedef {Object} TipTalk
- * @property {string} id  the other agent
- * @property {'in' | 'out'} dir  the latest message's way: out, sent by the hovered agent
- * @property {string} last  when, RFC 3339
+ * What the tooltip says for an agent now.
+ * @typedef {Object} TipLook
+ * @property {'working' | 'waiting' | 'check' | 'idle' | 'error'} state  MAP-10's state: its glyph and colour
+ * @property {string} word  the state as written in the corner
+ * @property {keyof typeof TIP_ICON} icon  the line's icon
+ * @property {string} line  the line ("" leaves it out)
+ * @property {string} cls  the line's look: "tp-cmd" a command, "tp-ask" a question, "tp-bad" an error
  */
 
-// The tooltip's icons (MAP-08's TI), drawn as the map's toolbar icons are.
+// The state glyphs (MAP-10's GLY), each drawn in its state's colour (settings.css).
+const TIP_GLYPH = {
+  working: '<path d="M7 5l11 7-11 7z" fill="currentColor"></path>',
+  idle: '<path d="M15.5 4.5a7.5 7.5 0 1 0 4 12.6 6 6 0 0 1-4-12.6z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"></path>',
+  waiting: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4"></circle><path d="M9.4 9.4a2.7 2.7 0 1 1 3.8 2.5c-.8.4-1.2 1-1.2 1.9v.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"></path><circle cx="12" cy="17.4" r="1.4" fill="currentColor"></circle>',
+  check: '<circle cx="12" cy="12" r="6" fill="currentColor"></circle>',
+  error: '<rect x="4.5" y="4.5" width="15" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="2.6"></rect>',
+};
+// The line's icons (MAP-10's IC).
 const TIP_ICON = {
   term: '<rect x="3.5" y="4.5" width="17" height="15" rx="1"></rect><path d="M7.5 9.5l3 2.5-3 2.5M12.5 15h4"></path>',
-  send: '<path d="M4 12l16-7-5 15-3-6z"></path><path d="M12 14l8-9"></path>',
-  stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="1" fill="currentColor"></rect>',
-  reply: '<path d="M10 7L5 12l5 5"></path><path d="M5 12h9a5 5 0 0 1 5 5v1"></path>',
-  restart: '<path d="M19 12a7 7 0 1 1-2.1-5"></path><path d="M19 4.5V9h-4.5"></path>',
-  locate: '<circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3"></path>',
+  ask: '<circle cx="12" cy="12" r="8.5"></circle><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.6v.4"></path>',
+  answer: '<path d="M4 5.5h16v10H9l-5 4z"></path>',
+  prompt: '<path d="M4 12l16-7-5 15-3-6z"></path><path d="M12 14l8-9"></path>',
 };
-/** @param {keyof typeof TIP_ICON} n @param {number} [s] */
-const tipIcon = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TIP_ICON[n]}</svg>`;
 const TIP = {
-  gap: 26, // from the tile's edge to the tooltip, screen px
-  lift: 120, // the tooltip's top above the tile's middle (its arrow points there)
-  width: 400,
+  above: 32, // from the tooltip's bottom to the tile's top, past the project tag, at zoom 1
+  below: 14, // from the tile's bottom to the tooltip's top when it flips, at zoom 1
   margin: 8, // kept clear of the map's edges
-  talks: 4, // who it talked to: as many as fit on one row
-  kids: 6, // its reports: as many as fit on the reporting line
-  ring: 20, // the wait ring's radius
-  stuckMs: 30 * 60 * 1000, // the deck's default "stuck after": the wait ring is full then
-  bridgeMs: 350, // the pointer may leave the tile this long, on its way into the tooltip
 };
-// What each action icon does, as its button says it.
-const TIP_LABEL = { locate: 'Show it in the middle of the map', term: 'Open its terminal', send: 'Send it a prompt', stop: 'Stop this turn', restart: 'Restart it on the same conversation', reply: 'Answer in your own words' };
-// Shown for these statuses only: the rest have nothing the tile doesn't show.
-const TIP_STATUS = new Set(['running', 'waiting', 'error']);
+
+/** tipLook: MAP-10's state and line for an agent, from GET /v1/state. @param {DeckAgent} a @returns {TipLook} */
+function tipLook(a) {
+  const first = (s) => String(s || '').split('\n')[0].trim();
+  if (a.status === 'running') {
+    const act = a.activity || {};
+    return { state: 'working', word: 'working', icon: 'term', line: first(act.detail) || String(act.tool || 'thinking').toLowerCase(), cls: 'tp-cmd' };
+  }
+  if (a.status === 'waiting') {
+    const w = a.waiting || {};
+    // A permission: its question, then what it asks about ("Run this command? make deploy").
+    const q = w.kind === 'permission' ? [first(w.title), first(w.detail)].filter(Boolean).join(' ')
+      : w.kind === 'question' ? first(w.detail) || first(w.title) : first(w.title) || first(w.detail);
+    return { state: 'waiting', word: 'waiting', icon: 'ask', line: q.charAt(0).toUpperCase() + q.slice(1), cls: 'tp-ask' };
+  }
+  if (a.status === 'error') return { state: 'error', word: 'error', icon: 'term', line: first(a.error?.message), cls: 'tp-bad' };
+  if (a.status === 'idle' && a.unseen) return { state: 'check', word: 'check', icon: 'answer', line: first(a.lastAnswer), cls: '' };
+  return { state: 'idle', word: a.status === 'starting' ? 'starting' : 'idle', icon: 'prompt', line: first(a.lastPrompt), cls: '' };
+}
+
+/** @param {string} paths @param {number} s @param {string} [attrs] */
+const tipSvg = (paths, s, attrs = '') => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"${attrs}>${paths}</svg>`;
 
 class MapTip {
   /** @param {AgentMap} map */
   constructor(map) {
     this.map = map;
     this.id = '';
-    this.box = el('div', { class: 'maptip', role: 'dialog', 'aria-label': 'The agent, and what you can do', hidden: true });
+    this.sig = '';
+    this.box = el('div', { class: 'maptip', role: 'tooltip', hidden: true });
     map.cv.append(this.box);
-    this.bridge = 0; // the timer that hides it once the pointer has left both the tile and the tooltip
     const cv = map.cv;
     cv.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch') return;
-      if (this.box.contains(e.target)) { this.hold(); return; } // in the tooltip: it stays, and its icons work
       const n = this.busy() ? null : e.target.closest?.('.mnode');
-      const id = n && cv.contains(n) && !n.closest('.maplegend') ? n.dataset.id : '';
-      if (id) { this.hold(); this.show(id); } else if (this.id) this.later(); // off the tile: a moment to reach the tooltip
+      this.show(n && cv.contains(n) && !n.closest('.maplegend') ? n.dataset.id : '');
     });
-    this.box.addEventListener('pointerleave', () => this.later());
-    cv.addEventListener('pointerleave', () => this.later());
-    for (const ev of ['pointerdown', 'wheel', 'contextmenu']) cv.addEventListener(ev, (e) => { if (!this.box.contains(e.target)) { this.hold(); this.show(''); } }, { passive: true });
-  }
-
-  /** hold keeps the tooltip open. */
-  hold() { clearTimeout(this.bridge); this.bridge = 0; }
-
-  /** later hides the tooltip after the bridge time, unless the pointer gets back onto it or its tile. */
-  later() {
-    if (this.bridge) return;
-    this.bridge = setTimeout(() => { this.bridge = 0; this.show(''); }, TIP.bridgeMs);
-  }
-
-  /** act runs an action icon for the agent the tooltip shows. @param {keyof typeof TIP_ICON} what */
-  async act(what) {
-    const m = this.map, id = this.id;
-    const a = m.deps.agents().find((x) => x.id === id);
-    if (!a) return;
-    const name = a.title || a.folder || 'the agent';
-    const post = (path, body) => m.deps.api('POST', path, body || {});
-    const q = encodeURIComponent(id);
-    try {
-      if (what === 'locate') {
-        const n = m.data.nodes.find((x) => x.id === id);
-        if (n) m.center({ x: n.x + T / 2, y: n.y + T / 2 }, m.s);
-        return;
-      }
-      if (what === 'send' || what === 'reply') { this.show(''); m.deps.open(id); return; }
-      if (what === 'term') { await post(`/v1/agents/${q}/focus`); m.deps.toast(`Opened ${name}'s terminal`); return; }
-      if (what === 'stop') { await post(`/v1/agents/${q}/interrupt`); m.deps.toast(`Stopped ${name}'s turn`); return; }
-      if (what === 'restart') { await post(`/admin/v1/agents/${q}/restart`); m.deps.toast(`Restarting ${name}`); }
-    } catch (e) {
-      m.deps.toast(`That didn't work for ${name}: ${e.message}`, true);
-    }
-  }
-
-  /** answer picks one of a waiting agent's answers. @param {string} key */
-  async answer(key) {
-    const m = this.map, id = this.id;
-    const a = m.deps.agents().find((x) => x.id === id);
-    if (!a?.waiting) return;
-    try {
-      await m.deps.api('POST', `/v1/agents/${encodeURIComponent(id)}/answer`, { promptId: a.waiting.id, key });
-      m.deps.toast(`Answered ${key} for ${a.title || a.folder || 'the agent'}`);
-    } catch (e) {
-      m.deps.toast(`The answer didn't go: ${e.message}`, true);
-    }
+    cv.addEventListener('pointerleave', () => this.show(''));
+    for (const ev of ['pointerdown', 'wheel', 'contextmenu']) cv.addEventListener(ev, () => this.show(''), { passive: true });
   }
 
   /** busy: a drag, pan, marquee, wheel gesture or menu is on. */
@@ -1206,131 +1178,53 @@ class MapTip {
   // refresh draws the tooltip again for the agent's state now (the map calls it after each render).
   refresh() {
     const a = this.id ? this.map.deps.agents().find((x) => x.id === this.id) : null;
-    const node = this.map.data.nodes.find((n) => n.id === this.id);
     const tile = this.map.nodes.get(this.id);
-    if (!a || !node || !tile || !TIP_STATUS.has(a.status) || this.busy()) {
+    // Exited agents get none: MAP-10 draws no exited state.
+    if (!a || !tile || a.status === 'exited' || this.busy()) {
       tile?.classList.remove('tiphov');
       this.box.hidden = true;
       this.sig = '';
       return;
     }
     tile.classList.add('tiphov');
-    // Drawn again only when something in it changed: the pets keep moving.
-    const talks = a.status === 'running' ? this.talks(a.id) : [];
-    const frac = a.status === 'waiting' ? this.waited(a, node) : 0;
-    const kids = this.kidsOf(node.id);
-    const pose = (id) => this.map.nodes.get(id)?.querySelector(':scope > .tile .spr')?.dataset.pose || '';
-    const keys = (a.waiting?.options || []).map((o, i) => String(o.key || i + 1)); // the deck always sends a key; its place is the fallback
-    const sig = JSON.stringify([this.id, a.status, a.title || a.folder, node.parent, node.orphan, keys, frac.toFixed(2),
-      talks.map((t) => [t.id, t.dir, pose(t.id)]), kids.map((k) => [k, pose(k)]), pose(node.parent), pose(node.id)]);
+    const name = a.title || a.folder || 'agent';
+    const t = tipLook(a);
+    const sig = JSON.stringify([this.id, name, t]);
     if (sig === this.sig && !this.box.hidden) { this.place(); return; }
     this.sig = sig;
-    const parts = [el('div', { class: 'tp-name', text: a.title || a.folder || 'agent' }), this.lineage(node, kids)];
-    if (a.status === 'running') parts.push(this.talked(talks), this.acts(['locate', 'term', 'send', 'stop']));
-    else if (a.status === 'waiting') parts.push(el('div', { class: 'tp-row' }, this.waitRing(frac), this.choices(keys)), this.acts(['locate', 'term', 'send']));
-    else parts.push(el('div', { class: 'tp-row' }, el('div', { class: 'tp-err', html: `<span class="tp-ering"></span><span class="tp-tool">${tipIcon('term', 26)}<i></i></span>` })), this.acts(['locate', 'term', 'restart'], 'restart'));
+    this.box.className = `maptip st-${t.state}`;
+    const parts = [el('div', { class: 'tp-hd' },
+      el('span', { class: 'tp-gl', html: tipSvg(TIP_GLYPH[t.state], 18) }),
+      el('span', { class: 'tp-name', text: name }),
+      el('span', { class: 'tp-st', text: t.word }))];
+    if (t.line) {
+      parts.push(el('div', { class: `tp-now ${t.cls}`.trim() },
+        el('span', { class: 'tp-ic', html: tipSvg(TIP_ICON[t.icon], 16, ' fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"') }),
+        el('span', { class: 'tp-tx', text: t.line })));
+    }
     this.box.replaceChildren(...parts);
     this.box.hidden = false;
     this.place();
   }
 
-  // place puts the tooltip beside its tile (the map calls it after each frame). It goes to the
-  // tile's left when the right has no room, and stays inside the map, its arrow still on the tile.
+  // place puts the tooltip above its tile, centred on it (the map calls it after each frame). It
+  // flips below the tile when the map's top edge is too near, and stays inside the map, its arrow
+  // still on the tile's middle.
   place() {
     if (this.box.hidden) return;
     const tile = this.map.nodes.get(this.id);
     if (!tile || this.busy()) { this.show(''); return; }
     const r = tile.getBoundingClientRect(), c = this.map.cv.getBoundingClientRect();
-    const h = this.box.offsetHeight;
-    let left = r.right - c.left + TIP.gap;
-    const flip = left + TIP.width > c.width - TIP.margin && r.left - c.left - TIP.gap - TIP.width >= TIP.margin;
-    if (flip) left = r.left - c.left - TIP.gap - TIP.width;
-    const want = r.top + r.height / 2 - c.top - TIP.lift;
-    const top = Math.max(TIP.margin, Math.min(want, c.height - TIP.margin - h));
-    this.box.classList.toggle('flip', flip);
+    const w = this.box.offsetWidth, h = this.box.offsetHeight, s = Math.min(1, this.map.s);
+    const mid = r.left + r.width / 2 - c.left;
+    const left = Math.max(TIP.margin, Math.min(mid - w / 2, c.width - TIP.margin - w));
+    let top = r.top - c.top - Math.max(10, TIP.above * s) - h;
+    const flip = top < TIP.margin;
+    if (flip) top = r.bottom - c.top + Math.max(8, TIP.below * s);
+    this.box.classList.toggle('dn', flip);
     this.box.style.setProperty('left', `${Math.round(left)}px`);
     this.box.style.setProperty('top', `${Math.round(top)}px`);
-    this.box.style.setProperty('--tp-arrow', `${Math.round(Math.max(10, Math.min(h - 24, TIP.lift - 7 + want - top)))}px`);
-  }
-
-  /** pet: an agent's pet (or critter) as its map tile draws it now, w px wide. @param {string} id @param {number} w */
-  pet(id, w) {
-    const spr = this.map.nodes.get(id)?.querySelector(':scope > .tile .spr');
-    const p = el('span', { class: 'tp-pet', vars: { '--tp-w': `${w}px` } });
-    if (spr) {
-      const c = /** @type {HTMLElement} */ (spr.cloneNode(true));
-      c.classList.remove('off');
-      p.append(c);
-    }
-    return p;
-  }
-
-  /** kidsOf: the agents that report to id, as many as the line has room for. @param {string} id */
-  kidsOf(id) {
-    return this.map.data.nodes.filter((k) => k.parent === id && this.map.nodes.has(k.id)).slice(0, TIP.kids).map((k) => k.id);
-  }
-
-  /** lineage: up to its lead, down to its reports, in the map's pipes. @param {MapNode} n @param {string[]} kids */
-  lineage(n, kids) {
-    const pipe = () => el('i', { class: 'tp-pipe' });
-    const line = el('div', { class: 'tp-line' });
-    const lead = n.parent && this.map.nodes.has(n.parent) ? n.parent : '';
-    // The top agent has nobody above it: its line starts with itself.
-    if (lead) line.append(this.pet(lead, 34), pipe());
-    else if (n.parent || n.orphan) line.append(el('span', { class: 'tp-q', text: '?' }), pipe());
-    line.append(el('span', { class: 'tp-me' }, this.pet(n.id, 44)));
-    if (kids.length) line.append(pipe(), el('span', { class: 'tp-kids' }, ...kids.map((k) => this.pet(k, 28))));
-    return line;
-  }
-
-  /** talks: who it talked to in the last hour, latest first. @param {string} id @returns {TipTalk[]} */
-  talks(id) {
-    /** @type {Map<string, TipTalk>} */
-    const by = new Map();
-    for (const t of this.map.data.traffic || []) {
-      if (!t.count1h || (t.from !== id && t.to !== id)) continue;
-      const other = t.from === id ? t.to : t.from;
-      if (other === id || !this.map.nodes.has(other)) continue; // the web, a board, an unknown sender
-      const was = by.get(other);
-      if (!was || t.last > was.last) by.set(other, { id: other, dir: t.from === id ? 'out' : 'in', last: t.last });
-    }
-    return [...by.values()].sort((x, y) => (x.last < y.last ? 1 : -1)).slice(0, TIP.talks);
-  }
-
-  /** talked: each one's pet, and a comet that says which way it went. @param {TipTalk[]} list */
-  talked(list) {
-    return el('div', { class: 'tp-talk' }, ...list.map((t) => el('span', { class: 'tp-tk' }, this.pet(t.id, 30), el('i', { class: `tp-cm ${t.dir}` }))));
-  }
-
-  /** waited: how far a waiting agent is toward "stuck", 0 to 1. @param {DeckAgent} a @param {MapNode} n */
-  waited(a, n) {
-    const since = Date.parse(a.statusSince || '');
-    return n.stuck ? 1 : Number.isFinite(since) ? Math.max(0, Math.min(1, (Date.now() - since) / TIP.stuckMs)) : 0;
-  }
-
-  /** waitRing: how long it has waited, as an hourglass filling its ring (no time written). @param {number} frac */
-  waitRing(frac) {
-    const r = TIP.ring, c = 2 * Math.PI * r;
-    return el('span', { class: 'tp-wait', html: `<svg width="52" height="52" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="${r}" fill="none" stroke="#34322D" stroke-width="5"/>`
-      + `<circle cx="26" cy="26" r="${r}" fill="none" stroke="#FF4D00" stroke-width="5" stroke-dasharray="${(c * frac).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 26 26)"/>`
-      + '<path d="M20 16h12M20 36h12M21 16c0 5 5 6 5 10s-5 5-5 10M31 16c0 5-5 6-5 10s5 5 5 10" fill="none" stroke="#E8E4DC" stroke-width="1.8" stroke-linecap="round"/></svg>' });
-  }
-
-  /** choices: a key per answer it offers, then reply. @param {string[]} keys */
-  choices(keys) {
-    return el('div', { class: 'tp-ch' },
-      ...keys.map((k) => el('button', { type: 'button', class: 'tp-key', text: k, title: `Answer ${k}`, 'aria-label': `Answer ${k}`, onclick: () => this.answer(k) })),
-      this.button('reply', 'hot'));
-  }
-
-  /** button: one action icon. @param {keyof typeof TIP_ICON} n @param {string} [cls] */
-  button(n, cls = '') {
-    return el('button', { type: 'button', class: `tp-b ${cls}`.trim(), title: TIP_LABEL[n], 'aria-label': TIP_LABEL[n], html: tipIcon(n), onclick: () => this.act(n) });
-  }
-
-  /** acts: what can be done to it, as icons. @param {(keyof typeof TIP_ICON)[]} items @param {string} [hot] */
-  acts(items, hot) {
-    return el('div', { class: 'tp-acts' }, ...items.map((n) => this.button(n, n === hot ? 'hot' : '')));
+    this.box.style.setProperty('--tp-cx', `${Math.round(Math.max(14, Math.min(w - 14, mid - left)))}px`);
   }
 }
 
