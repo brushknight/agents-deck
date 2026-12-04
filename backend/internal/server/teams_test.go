@@ -125,7 +125,7 @@ func TestTeamsScope(t *testing.T) {
 }
 
 func TestMapEvent(t *testing.T) {
-	s := teamServer(t)
+	s := viewServer(t)
 	ts := httptest.NewServer(s.UnixHandler(nil))
 	defer ts.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -166,7 +166,17 @@ func TestMapEvent(t *testing.T) {
 		if err := json.Unmarshal([]byte(data), &m); err != nil || m.View.Name != "Wall" || len(m.Lines) != 3 {
 			t.Fatalf("map event: %v %s", err, data)
 		}
-		return
+		break
+	}
+	// A drag sends the map again, with the node where it was dropped.
+	if w := do(s.UnixHandler(nil), "PUT", "/v1/map/views/Wall", `{"nodes": {"c3": {"x": 4321, "y": 0}}}`, nil); w.Code != 204 {
+		t.Fatalf("PUT view: %d %s", w.Code, w.Body)
+	}
+	for {
+		e, data := next()
+		if e == "map" && strings.Contains(data, `"x":4321`) {
+			return
+		}
 	}
 }
 

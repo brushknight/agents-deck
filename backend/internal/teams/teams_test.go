@@ -14,9 +14,9 @@ import (
 // garden is a small team file: boss at the top, a garden team of three, and
 // a researcher who reports to boss by hand.
 func garden() File {
-	return File{Version: 1, Root: "boss01",
+	return File{Version: 1, Root: "night1",
 		Teams:     []Team{{Name: "Garden app", Project: "garden-app", Lead: "lead01", Members: []string{"eng001", "des001"}}},
-		ReportsTo: map[string]string{"res001": "boss01"}}
+		ReportsTo: map[string]string{"res001": "night1"}}
 }
 
 func TestCheck(t *testing.T) {
@@ -34,8 +34,8 @@ func TestCheck(t *testing.T) {
 		{"no name", func(f *File) { f.Teams[0].Name = "" }, "no name"},
 		{"two teams one name", func(f *File) { f.Teams = append(f.Teams, Team{Name: "Garden app", Lead: "lead02"}) }, "two teams"},
 		{"lead is a member", func(f *File) { f.Teams[0].Members = append(f.Teams[0].Members, "lead01") }, "its lead and a member"},
-		{"root reports", func(f *File) { f.ReportsTo["boss01"] = "res001" }, "can't report"},
-		{"root is a member", func(f *File) { f.Teams[0].Members = append(f.Teams[0].Members, "boss01") }, "can't report"},
+		{"root reports", func(f *File) { f.ReportsTo["night1"] = "res001" }, "can't report"},
+		{"root is a member", func(f *File) { f.Teams[0].Members = append(f.Teams[0].Members, "night1") }, "can't report"},
 		{"two parents, two teams", func(f *File) {
 			f.Teams = append(f.Teams, Team{Name: "Docs", Project: "docs", Lead: "lead02", Members: []string{"eng001"}})
 		}, "two parents"},
@@ -67,7 +67,7 @@ func TestParents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"eng001": "lead01", "des001": "lead01", "lead01": "boss01", "res001": "boss01"}
+	want := map[string]string{"eng001": "lead01", "des001": "lead01", "lead01": "night1", "res001": "night1"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("parents: %v, want %v", got, want)
 	}
@@ -95,7 +95,7 @@ func agent(id, project string, st model.Status) model.Agent {
 
 func TestPlace(t *testing.T) {
 	agents := []model.Agent{
-		agent("boss01", "", model.Idle),
+		agent("night1", "", model.Idle),
 		agent("lead01", "Garden-App", model.Running), // project names compare without case
 		agent("eng001", "garden-app", model.Running),
 		// des001 is gone
@@ -109,10 +109,10 @@ func TestPlace(t *testing.T) {
 		parent, role string
 		orphan       bool
 	}{
-		"boss01": {"", RoleLead, false},
-		"lead01": {"boss01", RoleLead, false},
+		"night1": {"", RoleLead, false},
+		"lead01": {"night1", RoleLead, false},
 		"eng001": {"lead01", RoleMember, false},
-		"res001": {"boss01", RoleMember, false},
+		"res001": {"night1", RoleMember, false},
 		"new001": {"", RoleSolo, true},
 		"loose1": {"", RoleSolo, false},
 		"bare01": {"", RoleSolo, false},
@@ -182,7 +182,7 @@ func TestStuck(t *testing.T) {
 
 func TestBuildMap(t *testing.T) {
 	agents := []model.Agent{
-		agent("boss01", "", model.Idle),
+		agent("night1", "", model.Idle),
 		agent("lead01", "Garden app", model.Running),
 		agent("eng001", "garden APP", model.Error),
 		agent("tool01", "tools", model.Waiting),
@@ -203,10 +203,10 @@ func TestBuildMap(t *testing.T) {
 		}
 	}
 	// Live agents in the deck's order, then the gone ones the file names, sorted.
-	if want := []string{"boss01", "lead01", "eng001", "tool01", "des001", "res001"}; !reflect.DeepEqual(ids, want) {
+	if want := []string{"night1", "lead01", "eng001", "tool01", "des001", "res001"}; !reflect.DeepEqual(ids, want) {
 		t.Errorf("nodes %v, want %v", ids, want)
 	}
-	wantLines := [][2]string{{"boss01", "lead01"}, {"lead01", "eng001"}, {"lead01", "des001"}, {"boss01", "res001"}}
+	wantLines := [][2]string{{"night1", "lead01"}, {"lead01", "eng001"}, {"lead01", "des001"}, {"night1", "res001"}}
 	if !reflect.DeepEqual(m.Lines, wantLines) {
 		t.Errorf("lines %v, want %v", m.Lines, wantLines)
 	}
