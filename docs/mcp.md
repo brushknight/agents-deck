@@ -54,19 +54,36 @@ valid token the first call (`initialize`) fails and says how to make one.
 
 ## Which agent sent a call
 
-Every agent shares the token you gave it, so on its own a call only says `mcp:<token name>`. Agents the
-deck starts (and restarts or resumes) also get their deck id in `AGENTSDECK_AGENT_ID`. Over stdio,
-`agentctl mcp` sends that id with each call, and the deck records the sender as
-`mcp:<token name>/<agent id>`: in a queued prompt's `by` (`list_queue`, the agent's page), and in the
-audit log. That is how the agent map can draw a prompt from the agent that sent it.
+Every agent shares the token you gave it, so on its own a call only says `mcp:<token name>`. Over
+stdio, `agentctl mcp` also tells the deck what it knows about the agent it runs in, and the deck
+records the sender as `mcp:<token name>/<agent id>`: in a queued prompt's `by` (`list_queue`, the
+agent's page), in the audit log, and as the sender of the call's [traffic](protocol.md#traffic) on the
+agent map. The deck tries these in order and takes the first that names one of this computer's agents:
+
+1. **The agent's id.** Agents the deck starts (and restarts or resumes) have their deck id in
+   `AGENTSDECK_AGENT_ID`; an agent started by an older deck has it in `AGENTSTERM_ID`, which `agentctl
+   mcp` reads when the first is missing.
+2. **The Claude session.** The session id in `CLAUDE_CODE_SESSION_ID`, when Claude Code passes it on,
+   matched to the agent following that session. Else the deck reads which process connected to its
+   socket (the kernel says, on macOS and Linux), walks up that process's parents to a Claude process
+   it knows (from `claude agents`), and takes the agent of that Claude session. This one covers
+   sessions you started by hand that the deck watches.
+3. **The working folder.** The folder `agentctl mcp` runs in (Claude Code starts it in the session's
+   folder), when exactly one agent that hasn't exited works in it. Two agents in one folder: unknown.
+
+Nothing fits: the sender is `unknown` on the map, and the call goes on as the token alone.
 
 - **A label, never a permission.** The token's scope alone decides what a call may do. Naming an agent,
-  even one started with a stronger token, gains nothing.
+  even one started with a stronger token, gains nothing. The id, the session id and the folder are
+  what the caller says, so a process holding a token could put another agent's name on its calls;
+  that changes only the label, which is why it is allowed. The process match is what the deck sees
+  itself, so it can't be faked that way.
 - **Ignored when it doesn't fit.** An id that isn't one of this computer's agents, or isn't shaped like
-  an id, is dropped, and the call goes on as the token alone. It is never an error.
+  an id, a session id no agent has, or a folder that isn't a full path, is dropped. It is never an
+  error.
 - **Stdio only.** The HTTP transport's headers are fixed when it is added, for every session alike, so
-  its calls stay `mcp:<token name>`, as do sessions you started by hand. The MCP client has to pass its
-  environment on to `agentctl mcp`; Claude Code does.
+  its calls stay `mcp:<token name>` (`unknown` on the map). The MCP client has to pass its environment
+  on to `agentctl mcp`; Claude Code does.
 
 ## Tools
 
