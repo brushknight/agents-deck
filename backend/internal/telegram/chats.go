@@ -252,6 +252,12 @@ func (b *Bridge) readState(ctx context.Context, chat int64) string {
 // text is never kept or logged.
 func (b *Bridge) group(ctx context.Context, m *Message, cmd, arg string) error {
 	cfg := b.Config()
+	if cfg.UserID == 0 && cmd == "/link" && cfg.pendingDM(m.From.ID) != nil {
+		// The account that sent the right code, before its direct chat is
+		// approved: told there, nothing posted in the group.
+		b.sayEvery(ctx, &b.saidFirst, m.From.ID, m.From.ID, txtApproveDMFirst)
+		return nil
+	}
 	if cfg.UserID == 0 || m.From.ID != cfg.UserID {
 		b.stranger(m.Chat.ID)
 		return nil
