@@ -35,6 +35,7 @@
  * @property {boolean} orphan
  * @property {boolean} stuck
  * @property {boolean} [gone]
+ * @property {boolean} [defaultParent]  its parent is the top agent by default: the team file doesn't name it
  */
 /**
  * Traffic of one kind between two agents in the last 24 hours (GET /v1/map "traffic").
@@ -76,6 +77,9 @@ const CHIP_ZOOM = 0.4; // below this zoom, tiles turn into name chips
 const PIPE = 'rgba(255, 255, 255, 0.12)'; // the website's pipe: the site's neutral grey
 const QMARK = '#9A968C'; // the "?" node: the site's muted ink
 const PIPE_LIGHT = 'rgba(10, 10, 10, 0.22)'; // the light wall's pipe
+// A pipe to a parent by default: faint enough that 70 of them on their shared route don't read as a wall.
+const PIPE_FAINT = 'rgba(255, 255, 255, 0.045)';
+const PIPE_FAINT_LIGHT = 'rgba(10, 10, 10, 0.08)';
 const QMARK_LIGHT = '#55524B';
 const LINE_PX = 1.5; // a pipe's width on screen
 const MIN_ZOOM = 0.125; // the server's floor (teams.MaxZoom 8)
@@ -256,6 +260,7 @@ function el(tag, attrs = {}, ...kids) {
  * @property {string} a  one agent's id
  * @property {string} b  the other's
  * @property {boolean} [unknown]  from a "?" node: a sender the deck couldn't name
+ * @property {boolean} [faint]  to a parent by default: drawn faint, on a route shared with the others
  * @property {PipePath} [path]  how it is drawn (pipePath), built once
  */
 
@@ -277,27 +282,33 @@ function qnodeSpot(n, at) {
 }
 
 // The pipes follow board MAP-01 (agents-deck-design/agent-map/gen.py, rpipe() and hier_edges()):
-// the faint 1.5 px line with round corners of radius R0, one for every lead and report pair, never
-// merged with another. They fan in at the lead: each pipe leaves the lead's bottom at a point of
-// its own, GAP apart and in the order its report lies, and turns with a corner of its own (never
-// a centre shared with another) at a height of its own. The pipe to the outermost report turns
-// highest, so no two cross. A lead with more pipes than its bottom has room for (the top agent,
-// once every agent with no team reports to it) also sends the outermost out of its sides, where
-// its row is free. A report in the row under its lead gets its pipe straight into its top. A
-// report further down, behind other tiles, is reached down the gaps between tiles (corridors):
-// a lane of its own in one corridor per row of bunches, a run across between rows of bunches,
-// and a turn into its top over its own row. A report that isn't below its lead (moved by hand)
-// gets its pipe into its side, down the gap beside it.
+// the faint 1.5 px line with round corners of radius R0, one for every lead and report pair. A
+// lead's pipes leave its bottom side by side, GAP apart and in the order their reports lie, and
+// are bundled as gen.py bundle() bundles them: the pipes turning left turn on one corner centre,
+// the outermost (leftmost) innermost with radius R0, the next R0 + GAP, and so on, so each turns a
+// little lower than the one outside it and peels off down into its report's top with a corner of
+// R0. The same on the right. A pipe already over its report goes straight down. A report further
+// down, behind other tiles, is reached down the gaps between tiles (corridors): a lane of its own
+// in one corridor per row of bunches, a run across between rows of bunches, and a turn into its
+// top over its own row (gen.py takes Boss's band-2 reports down the gutters the same way). A
+// report that isn't below its lead (moved by hand) gets its pipe into its side, down the gap
+// beside it.
+//
+// A parent by default (an agent the team file doesn't name reports to the top agent) is drawn
+// faint and doesn't bundle: those pipes share one route, a single point under the top agent, one
+// run, one lane per corridor, and are stroked as one path, so where they overlap they read as one
+// faint trunk. Hovering a tile (or the top agent) draws its default pipes in the pipe colour.
 
 const TAG_H = 26; // the project tag above a tile, and a little air
-const DROP = 6; // a fan's first corner starts this far under the lead (gen.py c_off)
-const DROP_TOP = 10; // and under the top agent
+const DROP = 6; // a bundle's corner centres sit this far under the lead (gen.py bundle() c_off)
+const DROP_TOP = 10; // and under the top agent (gen.py hier_edges(), c_off=10)
 const ROW_GAP = 55; // between rows when nothing says otherwise (teams.CellH less a tile)
 const LANE_PAD = 6; // a corridor's lanes keep this far from the tiles beside them
-const EDGE = 8; // a fan's pipes leave a tile this far in from its corners
-const SIDE_TOP = 28; // and leave its sides this far under its top, clear of its badges
-const MIN_SPACE = 3; // the closest two pipes of a fan come
-const SIDE_SPACE = 6; // a fan leaves only from the lead's bottom while its pipes keep this far apart
+const EDGE = 8; // a bundle's pipes leave a tile this far in from its corners
+// A bundle's runs stay this far above the tops of the row under it: clear of its project tags.
+// On MAP-01 (70 between rows) four runs deep reach 6 + 15 + 3 * 9 = 48: 22 above the row.
+const RUN_FLOOR = 22;
+const MIN_SPACE = 3; // the closest two pipes come, when a bundle or a corridor is short of room
 const LANES = [10, 15, 20]; // traffic lanes under a row, above the hierarchy pipes' first corners
 
 /** mkPipe: a pipe through pts, with repeated and straight-through points dropped and a round
@@ -341,88 +352,49 @@ function rowsOf(ns) {
 const spread = (band, k, s) => (k > 1 ? Math.min(s, band / (k - 1)) : s);
 
 /**
- * Where one pipe of a fan leaves its lead, and the height it runs across at.
+ * Where one pipe of a bundle leaves its lead, the height it runs across at, and its first corner.
  * @typedef {Object} FanSlot
- * @property {MapPoint} at  where it leaves: a point on the lead's bottom, or on a side
+ * @property {MapPoint} at  where it leaves: a point on the lead's bottom
  * @property {number} y  the height of its run; NaN: it goes straight down, with no run
+ * @property {number} r  the radius of its first corner (the turn from the drop into the run)
  */
 
-/**
- * A fan laid out at one spacing (fan()).
- * @typedef {Object} FanPlan
- * @property {FanSlot[]} slots  in the order of the pipes
- * @property {boolean} ok  every pipe got its spacing
- * @property {number} left  1: the pipes turning left want more room under the lead than there is
- * @property {number} right  the same for the pipes turning right
- */
-
-/** fan: where each pipe of a lead's fan leaves the lead, and the height of its run (see above).
- * The closest spacing, GAP down to MIN_SPACE, that gives every pipe a point and a height of its
- * own. @param {MapNode} pn the lead @param {number[]} xs where each pipe heads down after its run:
- * its report's centre, or its lane @param {Map<string, MapNode>} at
- * @param {number} top0 the top of the row under the lead @param {number} drop @returns {FanSlot[]} in the order of xs */
-function fan(pn, xs, at, top0, drop) {
-  const n = xs.length, px = pn.x + T / 2, pb = pn.y + T;
+/** bundle: gen.py bundle() (lines 200-222): the pipes from a lead's bottom centre (px, pb) to
+ * xs, one per x, leaving GAP apart in the order of xs. The pipes turning left share one corner
+ * centre, cOff under the lead and R0 in from the leftmost pipe: the k-th from the left turns with
+ * radius R0 + k * GAP and runs across at pb + cOff + R0 + k * GAP. The same, mirrored, on the
+ * right. Only when that doesn't fit (more pipes than the lead's width takes GAP apart, or runs
+ * that would reach the project tags of the row under it, RUN_FLOOR over top0) are spacing and
+ * radius steps both cut to the room there is, the same for both, so the corners keep their one
+ * centre.
+ * @param {number} px @param {number} pb @param {number[]} xs where each pipe heads down after its run
+ * @param {number} cOff @param {number} top0 the top of the tiles in the row under the lead
+ * @returns {FanSlot[]} in the order of xs */
+function bundle(px, pb, xs, cOff, top0) {
+  const n = xs.length;
   const order = xs.map((x, i) => i).sort((i, j) => xs[i] - xs[j]);
-  const bottom = [pb + drop + R0, Math.max(pb + drop + R0, top0 - 12)]; // runs under the lead
-  const side = [pn.y + SIDE_TOP, pb - EDGE]; // where pipes leave a side, and run at
-  const height = (band) => band[1] - band[0];
-  const fits = (band, k, s) => k <= 1 || height(band) >= (k - 1) * s - 1e-6;
-  // A side can be used when no other tile sits beside the lead out to its outermost pipe.
-  const sideFree = (dir) => {
-    const far = dir < 0 ? xs[order[0]] - R0 : xs[order[n - 1]] + R0;
-    const x0 = dir < 0 ? far : pn.x + T, x1 = dir < 0 ? pn.x : far;
-    return x1 > x0 && ![...at.values()].some((o) => o !== pn && o.x < x1 && o.x + T > x0 && o.y - TAG_H < pb && o.y + T > side[0]);
+  const at = (s) => order.map((i, k) => px + (k - (n - 1) / 2) * s);
+  const turns = (sx) => {
+    const left = [], right = [];
+    order.forEach((i, k) => { if (xs[i] < sx[k] - 0.5) left.push(k); else if (xs[i] > sx[k] + 0.5) right.push(k); });
+    return [left, right.reverse()]; // outermost first, on both sides
   };
-  const free = [sideFree(-1), sideFree(1)];
-  /** @param {number} s @param {number} lo @param {number} hi order[lo, hi) leave from the bottom @returns {FanPlan} */
-  const plan = (s, lo, hi) => {
-    const m = hi - lo, sb = m > 1 ? Math.min(s, (T - 2 * EDGE) / (m - 1)) : 0;
-    /** @type {FanSlot[]} */
-    const slots = [];
-    const L = [], R = [];
-    for (let k = lo; k < hi; k++) {
-      const i = order[k], sx = px + (k - lo - (m - 1) / 2) * sb;
-      slots[i] = { at: { x: sx, y: pb }, y: NaN };
-      if (xs[i] < sx - 0.5) L.push(i); else if (xs[i] > sx + 0.5) R.push(i);
-    }
-    R.reverse(); // outermost first, on both sides
-    const sl = order.slice(0, lo), sr = order.slice(hi).reverse();
-    for (const [out, turn, edge] of [[sl, L, pn.x], [sr, R, pn.x + T]]) {
-      const ss = spread(height(side), out.length, s), bs = spread(height(bottom), turn.length, s);
-      out.forEach((i, j) => { const y = side[1] - (out.length - 1 - j) * ss; slots[i] = { at: { x: edge, y }, y }; });
-      turn.forEach((i, j) => { slots[i].y = bottom[0] + j * bs; });
-    }
-    const roomy = m <= 1 || sb >= s - 1e-6;
-    return {
-      slots, ok: roomy && fits(side, sl.length, s) && fits(side, sr.length, s) && fits(bottom, L.length, s) && fits(bottom, R.length, s),
-      left: !fits(bottom, L.length, s) ? 1 : 0, right: !fits(bottom, R.length, s) ? 1 : 0,
-    };
-  };
-  // All from the bottom while the pipes keep SIDE_SPACE apart; past that, the sides help.
-  for (let s = GAP; s >= SIDE_SPACE; s -= 0.5) {
-    const p = plan(s, 0, n);
-    if (p.ok) return p.slots;
+  let s = n > 1 ? Math.min(GAP, (T - 2 * EDGE) / (n - 1)) : GAP;
+  const [l0, r0] = turns(at(s));
+  const deep = Math.max(l0.length, r0.length) - 1; // corners stacked under the innermost
+  const room = top0 - RUN_FLOOR - pb - cOff - R0; // under the innermost run
+  if (deep > 0 && deep * s > room) s = Math.max(MIN_SPACE, room / deep);
+  const sx = at(s);
+  /** @type {FanSlot[]} */
+  const slots = [];
+  order.forEach((i, k) => { slots[i] = { at: { x: sx[k], y: pb }, y: NaN, r: 0 }; });
+  for (const side of turns(sx)) {
+    side.forEach((k, j) => {
+      const rr = R0 + j * s;
+      Object.assign(slots[order[k]], { y: pb + cOff + rr, r: rr });
+    });
   }
-  let last = null;
-  for (let s = GAP; s >= MIN_SPACE; s -= 0.5) {
-    let lo = 0, hi = n;
-    for (;;) {
-      const p = plan(s, lo, hi);
-      last = p;
-      if (p.ok) return p.slots;
-      // Out of room: the outermost pipe on the crowded side leaves from that side instead.
-      const nl = order.slice(lo, hi).filter((i) => xs[i] < px).length, nr = hi - lo - nl;
-      const wantL = p.left || (!p.right && nl >= nr), wantR = p.right || (!p.left && nr > nl);
-      const canL = free[0] && nl > 0 && fits(side, lo + 1, s), canR = free[1] && nr > 0 && fits(side, n - hi + 1, s);
-      if (wantL && canL) lo++;
-      else if (wantR && canR) hi--;
-      else if (canL && !p.right) lo++;
-      else if (canR && !p.left) hi--;
-      else break;
-    }
-  }
-  return last.slots;
+  return slots;
 }
 
 /**
@@ -609,9 +581,10 @@ function shareChannel(jogs, y0, y1) {
   for (const j of jogs) j.y = y0 + track.get(j) * sv;
 }
 
-// hierarchyPipes: one pipe for every lead and report pair, fanned in at the lead (see above).
+// hierarchyPipes: one pipe for every lead and report pair, bundled at the lead (see above).
 // Pipes to reports further down take corridors between the tiles of the rows in between, one per
-// row of bunches, with lanes of their own, and run across between rows of bunches.
+// row of bunches, with lanes of their own, and run across between rows of bunches. Pipes to a
+// parent by default are laid out apart from the rest, on one shared route, and marked faint.
 /**
  * The last pipes hierarchyPipes laid out, and what they were laid out for: comets draw a frame
  * at a time, and the pipes only change when the lines or the tiles do.
@@ -624,12 +597,25 @@ const hierMemo = { key: '', pipes: [] };
 
 /** @param {MapData} m @param {Map<string, MapNode>} at @returns {MapPipe[]} */
 function hierarchyPipes(m, at) {
-  const key = JSON.stringify(m.lines) + [...at.values()].map((n) => `${n.id}:${n.x}:${n.y}`).join(',');
+  const dflt = new Set(m.nodes.filter((n) => n.defaultParent).map((n) => n.id));
+  const key = JSON.stringify(m.lines) + [...dflt].join(',') + [...at.values()].map((n) => `${n.id}:${n.x}:${n.y}`).join(',');
   if (hierMemo.key === key) return hierMemo.pipes;
+  const led = new Set(m.lines.map((l) => l[1]));
+  const solid = layPipes(m.lines.filter((l) => !dflt.has(l[1])), at, led, false);
+  const faint = layPipes(m.lines.filter((l) => dflt.has(l[1])), at, led, true);
+  for (const p of faint) p.faint = true;
+  hierMemo.key = key;
+  hierMemo.pipes = [...solid, ...faint];
+  return hierMemo.pipes;
+}
+
+/** layPipes lays out the pipes of these lines. Shared: on one route (the faint pipes), with no
+ * bundle, no lanes of their own and one height per channel; else bundled, as MAP-01.
+ * @param {string[][]} lines [lead, report] @param {Map<string, MapNode>} at
+ * @param {Set<string>} led every agent with a lead @param {boolean} shared @returns {MapPipe[]} */
+function layPipes(lines, at, led, shared) {
   const kids = new Map();
-  const led = new Set();
-  for (const [p, c] of m.lines) {
-    led.add(c);
+  for (const [p, c] of lines) {
     if (at.has(p) && at.has(c) && p !== c) kids.set(p, [...(kids.get(p) || []), at.get(c)]);
   }
   const layers = layersOf(at);
@@ -653,7 +639,7 @@ function hierarchyPipes(m, at) {
       legs.push({ p, n: c, via: 'side', x: freeX(at, pb + 8, c.y + T / 2, right ? c.x - 15 : c.x + T + 15, 15), passes: [], li });
     }
   }
-  shareLanes(legs);
+  if (!shared) shareLanes(legs); // shared: every pipe down a corridor keeps the one lane it wants there
   // The runs across between rows: in the channel above the layer each one goes down into.
   /** @type {Map<number, Jog[]>} */
   const chans = new Map();
@@ -667,41 +653,47 @@ function hierarchyPipes(m, at) {
       if (Math.abs(from - to) < 0.5) return;
       const j = { leg, from, to };
       chans.set(li, [...(chans.get(li) || []), j]);
-      js.push([li, j]);
+      js.push(j);
     };
     leg.passes.forEach((ps, s) => { if (s > 0) add(ps.i, leg.passes[s - 1].x, ps.x); });
     add(leg.li, leg.passes[leg.passes.length - 1].x, leg.n.x + T / 2);
     jogsOf.set(leg, js);
   }
-  for (const [li, js] of chans) shareChannel(js, layers[li - 1].bottom + DROP + R0, layers[li].top + TAG_H - 12);
+  for (const [li, js] of chans) {
+    const y0 = layers[li - 1].bottom + DROP + R0, y1 = layers[li].top + TAG_H - 12;
+    if (shared) for (const j of js) j.y = (y0 + y1) / 2; else shareChannel(js, y0, y1);
+  }
   const out = [];
-  for (const [p, cs] of kids) {
+  for (const [p] of kids) {
     const pn = at.get(p), mine = legs.filter((l) => l.p === p);
     const px = pn.x + T / 2, pb = pn.y + T;
-    // The fan: its runs fit between the lead and the tops of the row under it.
+    // The bundle: its runs fit between the lead and the tops of the row under it.
     const xs = mine.map((l) => l.x);
     const lo = Math.min(px, ...xs) - R0, hi = Math.max(px, ...xs) + R0;
     const under = [...at.values()].filter((o) => o.y - TAG_H > pb + 8 && o.x < hi && o.x + T > lo).map((o) => o.y);
     const top0 = under.length ? Math.min(...under) : pb + ROW_GAP;
-    const slots = fan(pn, xs, at, top0, led.has(p) ? DROP : DROP_TOP);
+    const cOff = led.has(p) ? DROP : DROP_TOP;
+    // Shared: every pipe leaves from the lead's bottom centre and runs across at one height, as
+    // low as the tags of the row under it allow, clear of the bundle's runs above.
+    const ry = Math.max(pb + cOff + R0, top0 - RUN_FLOOR - LANE_PAD);
+    const slots = shared ? xs.map(() => ({ at: { x: px, y: pb }, y: ry, r: R0 })) : bundle(px, pb, xs, cOff, top0);
     mine.forEach((l, i) => {
-      const { at: s0, y: ry } = slots[i];
+      const { at: s0, y: y, r } = slots[i];
       const n = l.n, cx = n.x + T / 2;
-      const pts = Number.isNaN(ry) || s0.y === ry ? [s0] : [s0, { x: s0.x, y: ry }];
+      const pts = Number.isNaN(y) ? [s0] : [s0, { x: s0.x, y }];
+      const radii = Number.isNaN(y) ? [] : [r];
       let x = l.x;
       pts.push({ x, y: pts[pts.length - 1].y });
       if (l.via === 'side') {
         const my = n.y + T / 2;
         pts.push({ x, y: my }, { x: cx > px ? n.x : n.x + T, y: my });
       } else {
-        for (const [, j] of jogsOf.get(l) || []) { pts.push({ x, y: j.y }, { x: j.to, y: j.y }); x = j.to; }
+        for (const j of jogsOf.get(l) || []) { pts.push({ x, y: j.y }, { x: j.to, y: j.y }); x = j.to; }
         pts.push({ x: cx, y: pts[pts.length - 1].y }, { x: cx, y: n.y });
       }
-      out.push(mkPipe(p, n.id, pts));
+      out.push(mkPipe(p, n.id, pts, radii));
     });
   }
-  hierMemo.key = key;
-  hierMemo.pipes = out;
   return out;
 }
 
@@ -831,8 +823,9 @@ function pipePath(p) {
   return p.path;
 }
 
-/** traceAlong adds to the canvas path the part of a pipe's path between two distances from its
- * start. @param {CanvasRenderingContext2D} c @param {PipePath} path @param {number} from @param {number} to */
+/** traceAlong adds to a path (the canvas's, or a Path2D) the part of a pipe's path between two
+ * distances from its start. @param {CanvasRenderingContext2D|Path2D} c @param {PipePath} path
+ * @param {number} from @param {number} to */
 function traceAlong(c, path, from, to) {
   from = Math.max(0, from);
   to = Math.min(path.len, to);
@@ -858,11 +851,16 @@ function traceAlong(c, path, from, to) {
   }
 }
 
+/** tracePipe adds a whole pipe to a path. @param {CanvasRenderingContext2D|Path2D} c @param {MapPipe} p */
+function tracePipe(c, p) {
+  const path = pipePath(p);
+  traceAlong(c, path, 0, path.len);
+}
+
 /** strokePipe strokes a whole pipe. @param {CanvasRenderingContext2D} c @param {MapPipe} p */
 function strokePipe(c, p) {
-  const path = pipePath(p);
   c.beginPath();
-  traceAlong(c, path, 0, path.len);
+  tracePipe(c, p);
   c.stroke();
 }
 
@@ -1286,6 +1284,7 @@ export class AgentMap {
     /** @type {MapCamera} the camera the canvas was last drawn at */
     this.drawn = { s: 1, tx: 0, ty: 0 };
     this.moving = false; // a wheel gesture is on: frames only move the layers
+    this.lit = ''; // the tile under the pointer: its faint pipes are drawn in the pipe colour
     this.fitted = false;
     /** @type {Set<string>} */
     this.sel = new Set();
@@ -1477,7 +1476,17 @@ export class AgentMap {
     const hier = hierarchyPipes(this.data, at);
     const half = (id) => this.looks.get(id) === 'half';
     this.pipes = [...hier, ...trafficPipes(this.data, at, hier)];
+    // Faint pipes go into one path stroked once, and the hovered tile's into another in the pipe
+    // colour: where their shared route overlaps, it is one line, never the sum of them.
+    const faint = new Path2D(), lit = new Path2D();
+    const isLit = (p) => this.lit && (p.a === this.lit || p.b === this.lit);
+    for (const p of this.pipes) if (p.faint) tracePipe(isLit(p) ? lit : faint, p);
+    c.strokeStyle = this.light ? PIPE_FAINT_LIGHT : PIPE_FAINT;
+    c.stroke(faint);
+    c.strokeStyle = pipeColor(false, this.light);
+    c.stroke(lit);
     for (const p of this.pipes) {
+      if (p.faint) continue;
       c.strokeStyle = pipeColor(half(p.a) && half(p.b), this.light);
       if (p.unknown) this.drawUnknown(c, p, half(p.b)); else strokePipe(c, p);
     }
@@ -1879,6 +1888,15 @@ export class AgentMap {
     cv.addEventListener('click', (e) => { if (e.target.closest('.mnode')) e.preventDefault(); });
     cv.addEventListener('dblclick', (e) => { if (this.wall) return; const n = nodeAt(e); if (n && this.agentOn(n.dataset.id)) this.deps.open(n.dataset.id); });
     cv.addEventListener('dragstart', (e) => e.preventDefault());
+    // Hovering a tile lights its faint pipes (a parent by default); the top agent's, all of them.
+    const hover = (e) => {
+      const id = e.type === 'pointerout' ? '' : e.target.closest('.mnode')?.dataset.id || '';
+      if (id === this.lit) return;
+      this.lit = id;
+      if (this.pipes?.some((p) => p.faint)) this.schedule();
+    };
+    cv.addEventListener('pointerover', hover);
+    cv.addEventListener('pointerout', hover);
     // Right click on a tile: its menu. The wall only watches: no menu there.
     cv.addEventListener('contextmenu', (e) => {
       if (e.target.closest('.mapbar, .maphint, .maplegend, .mapmenu, .mappick')) return;

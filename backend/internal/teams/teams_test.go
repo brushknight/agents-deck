@@ -241,6 +241,12 @@ func TestBuildMap(t *testing.T) {
 	if !reflect.DeepEqual(m.Lines, wantLines) {
 		t.Errorf("lines %v, want %v", m.Lines, wantLines)
 	}
+	// Only tool01's parent is by default: a team lead's root and a reportsTo entry are the file's.
+	for _, n := range m.Nodes {
+		if n.DefaultParent != (n.ID == "tool01") {
+			t.Errorf("%s: defaultParent %v", n.ID, n.DefaultParent)
+		}
+	}
 	// One group per project name, whatever its case; agents with no project in none.
 	if len(m.Groups) != 2 || m.Groups[0].Project != "Garden app" || m.Groups[1].Project != "tools" {
 		t.Errorf("groups: %+v", m.Groups)

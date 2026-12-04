@@ -62,6 +62,9 @@ type Node struct {
 	Orphan bool    `json:"orphan"`
 	Stuck  bool    `json:"stuck"`
 	Gone   bool    `json:"gone,omitempty"`
+	// DefaultParent: the team file doesn't name this agent's parent; it reports
+	// to the root by default (Place). The map draws such a line faint.
+	DefaultParent bool `json:"defaultParent,omitempty"`
 }
 
 // Group is the frame around one project's agents.
@@ -87,7 +90,8 @@ func BuildMap(f File, agents []model.Agent, view string) Map {
 	groups := map[string]bool{}
 	for _, a := range agents {
 		live[a.ID] = true
-		m.Nodes = append(m.Nodes, Node{ID: a.ID, Parent: a.Parent, Role: a.Role, Orphan: a.Orphan, Stuck: a.Stuck})
+		m.Nodes = append(m.Nodes, Node{ID: a.ID, Parent: a.Parent, Role: a.Role, Orphan: a.Orphan, Stuck: a.Stuck,
+			DefaultParent: a.Parent != "" && parents[a.ID] == ""})
 		if a.Project != nil && a.Project.Name != "" {
 			if k := strings.ToLower(a.Project.Name); !groups[k] {
 				groups[k] = true
@@ -116,6 +120,7 @@ func BuildMap(f File, agents []model.Agent, view string) Map {
 		n := Node{ID: id, Parent: parents[id], Role: RoleMember, Gone: true}
 		if n.Parent == "" && id != f.Root {
 			n.Parent = f.Root // "" with no root
+			n.DefaultParent = n.Parent != ""
 		}
 		if f.leads()[id] {
 			n.Role = RoleLead
