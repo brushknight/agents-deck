@@ -1090,64 +1090,91 @@ func TestArrangeGoldRows(t *testing.T) {
 	}
 }
 
-// TestRepackDragOut: a report dragged out of a five-report block, from each
-// slot, leaves the block as MAP-GOLD-drag frame 4 shows: the other four fill
-// two rows of two under the lead (columns at its centre ±120, the channel
-// keeping the dragged one's lane), in the deck's order, and nothing outside
-// the block moves. Tidy up brings the full block back.
-func TestRepackDragOut(t *testing.T) {
+// TestDragOutMovesNothingElse: a report dragged out of a five-report block,
+// from each slot, moves no other tile, on the read after the drag nor on a
+// later open: the gap stays until Tidy up, which brings the full block back.
+func TestDragOutMovesNothingElse(t *testing.T) {
 	for slot := range 5 {
 		f := org([]int{5, 3}, 2, 4)
 		v, _ := OpenViews("")
 		before, _ := f.place(v, t0)
 		lead := before["lead00"]
-		cx := lead.X + tile/2
 		dragged := fmt.Sprintf("m00%02d", slot)
 		drop := Point{lead.X + 1500, lead.Y + 700}
 		if err := v.Apply("Desk", Move{Nodes: map[string]Point{dragged: drop}}, t0.Add(time.Minute)); err != nil {
 			t.Fatal(err)
 		}
-		for _, live := range []bool{true, false} { // the read after the drag, then a later open
-			at, _ := f.placeAs(v, t0.Add(2*time.Minute), live)
+		for i, live := range []bool{true, false, true, false} {
+			at, _ := f.placeAs(v, t0.Add(time.Duration(2+i)*time.Minute), live)
 			if n := at[dragged]; n.X != snap(drop.X) || n.Y != snap(drop.Y) {
 				t.Errorf("slot %d: the dragged report at (%g, %g), dropped at (%g, %g)", slot, n.X, n.Y, snap(drop.X), snap(drop.Y))
 			}
-			var rest []string
-			for i := range 5 {
-				if i != slot {
-					rest = append(rest, fmt.Sprintf("m00%02d", i))
-				}
-			}
-			for i, id := range rest {
-				wantX := cx - 120 - tile/2
-				if i%2 == 1 {
-					wantX = cx + 120 - tile/2
-				}
-				wantY := lead.Y + float64(1+i/2)*(tile+teamRowGap)
-				if n := at[id]; n.X != wantX || n.Y != wantY {
-					t.Errorf("slot %d (live %v): %s at (%g, %g), frame 4 has it at (%g, %g)", slot, live, id, n.X, n.Y, wantX, wantY)
-				}
-			}
 			for id, b := range before {
-				if id == dragged || slices.Contains(rest, id) {
-					continue
+				if n := at[id]; id != dragged && (n.X != b.X || n.Y != b.Y) {
+					t.Errorf("slot %d (live %v): %s moved (%g, %g) -> (%g, %g)", slot, live, id, b.X, b.Y, n.X, n.Y)
 				}
-				if n := at[id]; n.X != b.X || n.Y != b.Y {
-					t.Errorf("slot %d (live %v): %s outside the block moved (%g, %g) -> (%g, %g)", slot, live, id, b.X, b.Y, n.X, n.Y)
-				}
-			}
-			if o := overlaps(at); len(o) > 0 {
-				t.Errorf("slot %d: overlaps %v", slot, o)
 			}
 		}
-		if err := v.Apply("Desk", Move{Arrange: true}, t0.Add(3*time.Minute)); err != nil {
+		if err := v.Apply("Desk", Move{Arrange: true}, t0.Add(10*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
-		at, _ := f.place(v, t0.Add(4*time.Minute))
+		at, _ := f.place(v, t0.Add(11*time.Minute))
 		for id, b := range before {
 			if n := at[id]; n.X != b.X || n.Y != b.Y {
 				t.Errorf("slot %d: after Tidy up %s at (%g, %g), was (%g, %g)", slot, id, n.X, n.Y, b.X, b.Y)
 			}
+		}
+	}
+}
+
+// TestDragsInSequence: dragging a block's reports out one after another
+// moves only each dragged tile, live and on open.
+func TestDragsInSequence(t *testing.T) {
+	f := org([]int{6, 3}, 2, 4)
+	v, _ := OpenViews("")
+	prev, _ := f.place(v, t0)
+	lead := prev["lead00"]
+	for i := range 5 {
+		id := fmt.Sprintf("m00%02d", i)
+		drop := Point{lead.X + 1500 + float64(i)*240, lead.Y + 700}
+		at := t0.Add(time.Duration(1+3*i) * time.Minute)
+		if err := v.Apply("Desk", Move{Nodes: map[string]Point{id: drop}}, at); err != nil {
+			t.Fatal(err)
+		}
+		for k, live := range []bool{true, false} {
+			now, _ := f.placeAs(v, at.Add(time.Duration(1+k)*time.Minute), live)
+			for o, b := range prev {
+				if n := now[o]; o != id && (n.X != b.X || n.Y != b.Y) {
+					t.Errorf("drag %d (%s, live %v): %s moved (%g, %g) -> (%g, %g)", i, id, live, o, b.X, b.Y, n.X, n.Y)
+				}
+			}
+			if k == 1 {
+				prev = now
+			}
+		}
+	}
+}
+
+// TestRepackOnUpgrade: the open that upgrades a view to a new arrangement
+// lays its blocks out again; a block with a report dragged out of it comes
+// back whole (the upgrade to the grid drops a team's hand spots).
+func TestRepackOnUpgrade(t *testing.T) {
+	f := org([]int{5, 3}, 2, 4)
+	v, _ := OpenViews("")
+	before, _ := f.place(v, t0)
+	lead := before["lead00"]
+	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"m0001": {X: lead.X + 1500, Y: lead.Y + 700}}}, t0.Add(time.Minute))
+	f.place(v, t0.Add(2*time.Minute))
+	v.mu.Lock()
+	l := v.doc.Views["Desk"]
+	l.Arranged = gridVersion - 1
+	v.doc.Views["Desk"] = l
+	v.mu.Unlock()
+	at, _ := f.place(v, t0.Add(3*time.Minute))
+	for i := range 5 {
+		id := fmt.Sprintf("m00%02d", i)
+		if n, b := at[id], before[id]; n.X != b.X || n.Y != b.Y {
+			t.Errorf("after the upgrade %s at (%g, %g), its block's spot is (%g, %g)", id, n.X, n.Y, b.X, b.Y)
 		}
 	}
 }
