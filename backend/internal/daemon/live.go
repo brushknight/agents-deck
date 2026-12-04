@@ -343,6 +343,7 @@ func (d *Daemon) discover(skip, ours map[string]bool) []claude.Live {
 	all, ok := d.live.poller.sessions(accounts.List(), func(a accounts.Account) ([]claude.Live, bool) {
 		return claude.ActiveSessions(bin, a.ConfigDir(), projectsDirs(a), nil)
 	}, func(id string) bool { return ours[id] })
+	d.setPeerSessions(all) // ours included: the sender of a message between sessions (peers.go)
 	var list []claude.Live // our own tmux panes left out, as the process scan does
 	for _, l := range all {
 		if l.TTY == "" || !skip[l.TTY] {

@@ -23,6 +23,7 @@ const (
 	KindCancel    = "cancel"
 	KindStart     = "start"
 	KindRestart   = "restart"
+	KindMessage   = "message" // a message between Claude sessions (read from the receiver's transcript)
 )
 
 // Ways a call comes in (Event.Via).
@@ -31,6 +32,9 @@ const (
 	ViaWeb    = "web"    // the dashboard
 	ViaDevice = "device" // a paired board or phone
 	ViaLocal  = "local"  // agentctl or the menu bar app, on the unix socket
+	// ViaTranscript: seen in the receiving session's transcript (a message
+	// between Claude sessions travels over their own sockets, not the deck).
+	ViaTranscript = "transcript"
 )
 
 // Unknown is Event.From for an MCP call that didn't say which agent sent it.
