@@ -21,6 +21,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/redact"
 )
 
 // Deck is what a session needs from the daemon: the state, its changes, the
@@ -591,7 +592,7 @@ func (s *Session) push(full bool) error {
 	if full {
 		s.sent = nil
 		if err := s.send(&linkpb.Frame{Body: &linkpb.Frame_SnapshotBegin{SnapshotBegin: &linkpb.SnapshotBegin{
-			Server:     &linkpb.Server{Name: st.Server.Name, Version: st.Server.Version, TimeMs: st.Server.Time.UnixMilli()},
+			Server:     &linkpb.Server{Name: st.Server.Name, Version: st.Server.Version, TimeMs: st.Server.Time.UnixMilli(), UtcOffsetS: utcOffset()},
 			AgentCount: uint32(len(st.Agents)),
 		}}}); err != nil {
 			return err
@@ -910,7 +911,7 @@ func (s *Session) command(f *linkpb.Frame) error {
 			_ = json.Unmarshal(raw, &r)
 			l := &linkpb.QueueList{Total: uint32(len(r.Queue))}
 			for _, x := range r.Queue {
-				l.Prompts = append(l.Prompts, &linkpb.QueuedPrompt{Id: x.ID, Text: x.Text, By: x.By, QueuedAtMs: ms(x.QueuedAt)})
+				l.Prompts = append(l.Prompts, &linkpb.QueuedPrompt{Id: x.ID, Text: redact.String(x.Text), By: x.By, QueuedAtMs: ms(x.QueuedAt)})
 			}
 			return &linkpb.Frame{Body: &linkpb.Frame_QueueList{QueueList: l}}
 		})
@@ -998,3 +999,10 @@ func errText(body []byte) string {
 
 // ErrClosed is returned when the board's stream ends.
 var ErrClosed = errors.New("link closed")
+
+// utcOffset is this computer's local time minus UTC now, in seconds: boards
+// have no time zone of their own.
+func utcOffset() int32 {
+	_, off := time.Now().Zone()
+	return int32(off)
+}
