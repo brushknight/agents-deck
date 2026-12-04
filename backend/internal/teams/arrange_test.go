@@ -475,8 +475,9 @@ func TestArrangeNamedReports(t *testing.T) {
 	}
 }
 
-// TestArrangeNewTeam: the team file gives agents a new lead. Their old spots,
-// even ones moved by hand, give way, and every child sits below its parent.
+// TestArrangeNewTeam: the team file gives agents a new lead after they were
+// moved by hand. Their tiles stay where they were dropped (the lines go to
+// them), and a change back keeps them too.
 func TestArrangeNewTeam(t *testing.T) {
 	v, _ := OpenViews("")
 	f := org([]int{3, 2}, 4, 3)
@@ -500,27 +501,33 @@ func TestArrangeNewTeam(t *testing.T) {
 		}
 	}
 	f.named = map[string]bool{"one000": true}
-	at, _ := f.place(v, t0.Add(3*time.Minute))
-	for id, n := range at {
-		if p, ok := at[n.Parent]; ok && n.Y <= p.Y {
-			t.Errorf("%s (y %v) is not below its parent %s (y %v)", id, n.Y, p.ID, p.Y)
+	hand := map[string]Point{}
+	for _, id := range []string{"one000", "one001", "one002", "one003"} {
+		s := v.Get("Desk").Nodes[id]
+		hand[id] = Point{s.X, s.Y}
+	}
+	keptDrops := func(when string) {
+		t.Helper()
+		l := v.Get("Desk")
+		for id, p := range hand {
+			if s := l.Nodes[id]; !s.Hand || s.X != p.X || s.Y != p.Y {
+				t.Errorf("%s: %s's spot %+v, want kept where it was dropped, at %v", when, id, s, p)
+			}
 		}
 	}
-	if s := v.Get("Desk").Nodes["one001"]; s.Hand || s.Parent != "one000" {
-		t.Errorf("one001's spot after the change: %+v, want arranged, under one000", s)
+	f.place(v, t0.Add(3*time.Minute))
+	keptDrops("relinked")
+	if s := v.Get("Desk").Nodes["one001"]; s.Parent != "one000" {
+		t.Errorf("one001's spot says parent %q, want one000", s.Parent)
 	}
-	// And a change back is a change too.
+	// And a change back keeps them too.
 	for i := range f.agents {
 		if f.agents[i].Parent == "one000" {
 			f.agents[i].Parent = "lead01"
 		}
 	}
-	at, _ = f.place(v, t0.Add(4*time.Minute))
-	for id, n := range at {
-		if p, ok := at[n.Parent]; ok && n.Y <= p.Y {
-			t.Errorf("after moving back, %s (y %v) is not below its parent %s (y %v)", id, n.Y, p.ID, p.Y)
-		}
-	}
+	f.place(v, t0.Add(4*time.Minute))
+	keptDrops("linked back")
 }
 
 // TestArrangeLeadOutsideItsProject: a team's lead runs outside the project's
