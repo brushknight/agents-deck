@@ -1473,7 +1473,6 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 .row.tgchat.waiting { background: rgba(255, 77, 0, 0.07); box-shadow: inset 3px 0 0 var(--orange); }
 .row.tgchat > .r > .tgpill + .btn.p { margin-left: 10px; }
 .row.tgchat > .r > .btn.p + .btn:not(.link) { margin-left: 8px; }
-.row.tgchat.focus { outline: 2px solid var(--orange); outline-offset: -2px; }
 .row.tgchat.dim { opacity: 0.85; }
 .ico.tgkind.mut { color: var(--muted); }
 .tgask-bg { position: fixed; inset: 0; z-index: 40; background: rgba(10, 10, 10, 0.62); display: flex; align-items: center; justify-content: center; padding: 20px 20px 20px calc(var(--side) + 20px); }

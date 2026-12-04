@@ -4637,7 +4637,7 @@ function tgChatRow(b, c) {
     const pic = h('span', { class: `ico tgkind${c.kind === 'dm' ? ' acc' : ''}` }, icon(c.kind === 'dm' ? 'user' : 'users', 18, 1.8));
     // A waiting direct chat's name comes from the account that sent the code:
     // boxed. A waiting group was linked by the paired account itself.
-    return row(c.kind === 'dm' ? tgDat(name) : name, tgAskedMeta(c), right, { name: true, cls: `tgchat waiting${t.focus === key ? ' focus' : ''}`, pic, id: key });
+    return row(c.kind === 'dm' ? tgDat(name) : name, tgAskedMeta(c), right, { name: true, cls: 'tgchat waiting', pic, id: key });
   }
   if (!c.agent && c.approvedAt && Date.now() - Date.parse(c.approvedAt) < 10 * 60000 && !tgCantSee(c)) {
     // Just approved, no agent yet: Link picks one.
@@ -4719,10 +4719,10 @@ function tgAsk() {
       draw(true);
     };
     box = h('div', { class: 'tgask', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'tg-ask-h', 'aria-describedby': 'tg-ask-d' },
-      h('div', { class: 'tgask-h', id: 'tg-ask-h' }, icon('warn', 22, 1.9), h('b', {}, 'Approve ', tgDat(name), '? Are you sure?')),
+      h('div', { class: 'tgask-h', id: 'tg-ask-h' }, icon('warn', 22, 1.9), h('b', {}, 'Approve ', c.kind === 'dm' ? tgDat(name) : name, '? Are you sure?')),
       h('p', { class: 'txt w', id: 'tg-ask-d' }, c.kind === 'dm'
         ? 'This person will get full access to Claude through the linked agent. What they send runs as if you typed it on this computer: it can read and change files and run commands.'
-        : 'Your messages in this group will get full access to Claude through the linked agent. What you send there runs as if you typed it on this computer: it can read and change files and run commands.'),
+        : `Your messages in this group will get full access to Claude through the linked agent: what you write there runs as if you typed it on this computer, and it can read and change files and run commands. Everyone in ${name} sees the agent's answers there.`),
       h('p', { class: 'txt' }, ...tgAskedMeta(c)),
       h('div', { class: 'tgask-a' }, cancel, btn('Approve', yes, 'd', { 'data-k': 'tg-ask-approve' })));
   } else {

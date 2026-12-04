@@ -128,7 +128,7 @@ design-crit    group    –              –                not an admin yet    
 func TestApproveAsksFirst(t *testing.T) {
 	for answer, want := range map[string]bool{"\n": false, "n\n": false, "": false, "approve\n": false, "y\n": true, "YES\n": true} {
 		var out strings.Builder
-		if got := askApprove("Sam Example", strings.NewReader(answer), &out); got != want {
+		if got := askApprove("Sam Example", false, strings.NewReader(answer), &out); got != want {
 			t.Errorf("%q: %v", answer, got)
 		}
 		if !strings.HasPrefix(out.String(), "⚠ Approve Sam Example? Are you sure?\nThis person will get full access to Claude through the linked agent.") ||
@@ -139,21 +139,26 @@ func TestApproveAsksFirst(t *testing.T) {
 			t.Errorf("%q: no cancel line", answer)
 		}
 	}
+	var gout strings.Builder
+	if !askApprove("night-crew", true, strings.NewReader("y\n"), &gout) || !strings.Contains(gout.String(), "⚠ Approve night-crew? Are you sure?\nYour messages in this group will get full access to Claude") ||
+		!strings.Contains(gout.String(), "Everyone in night-crew sees the agent's answers there.") {
+		t.Errorf("group question:\n%s", gout.String())
+	}
 	b := telegram.BridgeStatus{Chats: []telegram.ChatStatus{
 		{ChatLink: telegram.ChatLink{ChatID: 41207719, Kind: telegram.KindDM, Title: "Robin Vale", Approval: telegram.Approved}},
 		{ChatLink: telegram.ChatLink{ChatID: 52710044, Kind: telegram.KindDM, Title: "Sam Example", FromName: "Sam Example", Approval: telegram.Pending}},
 	}}
-	if name, err := waitingChat(b, ""); err != nil || name != "Sam Example" {
+	if name, group, err := waitingChat(b, ""); err != nil || name != "Sam Example" || group {
 		t.Errorf("one waiting: %q %v", name, err)
 	}
 	b.Chats = append(b.Chats, telegram.ChatStatus{ChatLink: telegram.ChatLink{ChatID: -1004, Kind: telegram.KindGroup, Title: "night-crew", FromName: "Robin Vale"}})
-	if _, err := waitingChat(b, ""); err == nil || !strings.Contains(err.Error(), "2 chats are waiting") {
+	if _, _, err := waitingChat(b, ""); err == nil || !strings.Contains(err.Error(), "2 chats are waiting") {
 		t.Errorf("two waiting: %v", err)
 	}
-	if name, err := waitingChat(b, "-1004"); err != nil || name != "night-crew" {
+	if name, group, err := waitingChat(b, "-1004"); err != nil || name != "night-crew" || !group {
 		t.Errorf("by id: %q %v", name, err)
 	}
-	if _, err := waitingChat(b, "Robin Vale"); err == nil {
+	if _, _, err := waitingChat(b, "Robin Vale"); err == nil {
 		t.Error("an approved chat was offered")
 	}
 }
