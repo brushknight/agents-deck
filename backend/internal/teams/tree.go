@@ -23,7 +23,7 @@ type TreeOpts struct {
 // agents outside the team file last as "solo", and a line of orphans. The
 // agents are already placed (Place).
 //
-//	lead k3f9a2 "Boss" idle
+//	lead k3f9a2 "Night shift" idle
 //	  Garden app
 //	    m7q2xd "Garden lead" working
 //	      p4n8sa "Garden engineer" waiting 34m  stuck

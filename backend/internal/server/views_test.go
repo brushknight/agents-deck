@@ -114,14 +114,14 @@ func TestGetHierarchy(t *testing.T) {
 	book, _ := teams.Open("")
 	s.Teams = book
 	s.Store.Team = func(agents []model.Agent) { teams.Place(book.Get(), agents) }
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "boss01", Title: "Boss", Status: model.Idle, Tool: "claude"}})
-	if err := book.Set(teams.File{Version: 1, Root: "boss01", ReportsTo: map[string]string{"busy": "boss01", "ask": "busy"}}); err != nil {
+	s.Store.Add(&store.Entry{A: model.Agent{ID: "night1", Title: "Night shift", Status: model.Idle, Tool: "claude"}})
+	if err := book.Set(teams.File{Version: 1, Root: "night1", ReportsTo: map[string]string{"busy": "night1", "ask": "busy"}}); err != nil {
 		t.Fatal(err)
 	}
 	h := s.LocalHandler()
 	_, out := rpc(h, "/mcp", tok["looker"], call("get_hierarchy", nil))
 	text, isErr := toolText(t, out)
-	want := "lead boss01 \"Boss\" idle\n  busy \"busy\" working\n    ask \"ask\" waiting"
+	want := "lead night1 \"Night shift\" idle\n  busy \"busy\" working\n    ask \"ask\" waiting"
 	if isErr || !strings.HasPrefix(text, want) || !strings.Contains(text, `ext "elsewhere" idle  solo`) {
 		t.Errorf("get_hierarchy:\n%s", text)
 	}

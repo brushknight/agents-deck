@@ -12,7 +12,7 @@ func TestTree(t *testing.T) {
 	garden := &model.Project{ID: "p1", Name: "Garden app"}
 	f := File{Version: 1, Root: "k3f9a2", Teams: []Team{{Name: "Garden app", Project: "garden app", Lead: "m7q2xd", Members: []string{"p4n8sa", "r2v6tc"}}}}
 	agents := []model.Agent{
-		{ID: "k3f9a2", Title: "Boss", Status: model.Idle},
+		{ID: "k3f9a2", Title: "Night shift", Status: model.Idle},
 		{ID: "m7q2xd", Title: "Garden lead", Status: model.Running, Project: garden},
 		{ID: "p4n8sa", Title: "Garden engineer", Status: model.Waiting, StatusSince: now.Add(-34 * time.Minute), Stuck: true, Project: garden},
 		{ID: "r2v6tc", Title: "Garden design", Status: model.Error, Project: garden},
@@ -20,7 +20,7 @@ func TestTree(t *testing.T) {
 		{ID: "x1y2z3", Title: "Garden QA", Status: model.Idle, Project: garden},
 	}
 	Place(f, agents)
-	want := `lead k3f9a2 "Boss" idle
+	want := `lead k3f9a2 "Night shift" idle
   Garden app
     m7q2xd "Garden lead" working
       p4n8sa "Garden engineer" waiting 34m  stuck
@@ -31,7 +31,7 @@ orphans: x1y2z3 "Garden QA" (Garden app: no lead)
 	if got := Tree(f, agents, TreeOpts{}, now); got != want {
 		t.Errorf("tree:\n%s\nwant:\n%s", got, want)
 	}
-	problems := `lead k3f9a2 "Boss" idle
+	problems := `lead k3f9a2 "Night shift" idle
   Garden app
     m7q2xd "Garden lead" working
       p4n8sa "Garden engineer" waiting 34m  stuck
