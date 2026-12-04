@@ -4681,6 +4681,9 @@ function tgChatConfirm(b) {
 // the last here. The pictures under each step are examples, not controls.
 function tgAddGroup(b) {
   const bot = tgBotName(b), who = b.userId ? tgUser(b) : 'You';
+  // Step 4's example names the newest group, as a real one would read.
+  const group = (b.chats || []).filter((c) => c.kind !== 'dm').sort((x, y) => Date.parse(y.linkedAt || 0) - Date.parse(x.linkedAt || 0))[0];
+  const ask = `⚠ Approve ${group ? tgChatName(group) : 'the group'}? Are you sure?`;
   const step = (n, title, text, pic) => h('li', { class: 'blk tgstep' }, h('span', { class: 'eyebrow acc' }, `Step ${n}`),
     h('span', { class: 'nm wrap' }, title), h('span', { class: 'sub' }, text), h('div', { class: 'tgstep-pic', 'aria-hidden': 'true' }, pic));
   return h('ol', { class: 'tgsteps4', 'aria-label': 'Add a group' },
@@ -4691,7 +4694,7 @@ function tgAddGroup(b) {
     step(3, 'Send /link in the group', 'The bot answers that the group waits for approval; the deck shows it as waiting, with Approve and Deny.',
       h('div', { class: 'tgbubs' }, h('div', { class: 'bub me' }, '/link'), h('div', { class: 'bub bot' }, 'This group is waiting for approval in agents deck.'))),
     step(4, 'Approve it and pick the agent', 'In Settings › Telegram: Approve asks first, as for a direct chat (Cancel is the default), then the agent picker opens. Your messages in the group then go to that agent.',
-      h('div', { class: 'tgbubs' }, h('div', { class: 'tgminiask' }, h('span', {}, '⚠ Approve the group? Are you sure?'),
+      h('div', { class: 'tgbubs' }, h('div', { class: 'tgminiask' }, h('span', {}, ask),
         h('div', {}, h('span', { class: 'btn sm on' }, 'Cancel'), h('span', { class: 'btn d sm' }, 'Approve'))),
       ...bySlot().filter((a) => a.status !== 'exited').slice(0, 2).map((a, i) => h('span', { class: `opt${i ? '' : ' p'}` }, h('span', { class: 'k' }, String(i + 1)), h('span', {}, agentName(a)))))));
 }
