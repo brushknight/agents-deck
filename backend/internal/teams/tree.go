@@ -20,15 +20,15 @@ type TreeOpts struct {
 
 // Tree is the hierarchy as plain text, for MCP's get_hierarchy: one line per
 // agent (about 15 tokens), indented under its lead, team names as headings,
-// agents outside the team file last as "solo", and a line of orphans. The
-// agents are already placed (Place).
+// and a line of orphans. Agents the file doesn't name sit under the root; with
+// no root they come last, marked "solo". The agents are already placed (Place).
 //
 //	lead k3f9a2 "Night shift" idle
 //	  Garden app
 //	    m7q2xd "Garden lead" working
 //	      p4n8sa "Garden engineer" waiting 34m  stuck
-//	  w9e1ka "Research" idle  solo
-//	orphans: x1y2z3 "Garden QA" (Garden app: no lead)
+//	  w9e1ka "Research" idle
+//	orphans: r2v6tc "Garden design" (Garden app: lead m7q2xd gone)
 func Tree(f File, agents []model.Agent, o TreeOpts, now time.Time) string {
 	byID := make(map[string]model.Agent, len(agents))
 	for _, a := range agents {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -67,8 +68,18 @@ func TestMapViews(t *testing.T) {
 			}
 		}
 	}
-	if m.View.Zoom != 0.5 || m.View.Center.X != 10 || m.Groups[0].X != -50 || m.Groups[0].W != 1200 {
+	// The zoom and centre came with no arrangement (a page from before an
+	// upgrade): they don't stick, the moves do.
+	if m.View.Zoom != 1 || m.View.Center.X != 0 || m.Groups[0].X != -50 || m.Groups[0].W != 1200 {
 		t.Errorf("view %+v, groups %+v", m.View, m.Groups)
+	}
+	// With the arrangement the map showed, they stick.
+	body := fmt.Sprintf(`{"zoom": 0.5, "center": {"x": 10, "y": 20}, "arranged": %d}`, m.View.Arranged)
+	if w := do(h, "PUT", "/v1/map/views/Wall", body, nil); w.Code != 204 {
+		t.Fatalf("PUT: %d %s", w.Code, w.Body)
+	}
+	if m = getMapOf(t, s, "Wall"); m.View.Zoom != 0.5 || m.View.Center.X != 10 || m.View.Arranged == 0 {
+		t.Errorf("view after a zoom with its arrangement: %+v", m.View)
 	}
 	if teamsJSON(t, s) != before {
 		t.Error("a drag changed the team file")
@@ -121,8 +132,9 @@ func TestGetHierarchy(t *testing.T) {
 	h := s.LocalHandler()
 	_, out := rpc(h, "/mcp", tok["looker"], call("get_hierarchy", nil))
 	text, isErr := toolText(t, out)
-	want := "lead night1 \"Night shift\" idle\n  busy \"busy\" working\n    ask \"ask\" waiting"
-	if isErr || !strings.HasPrefix(text, want) || !strings.Contains(text, `ext "elsewhere" idle  solo`) {
+	// Agents the file doesn't name sit under the root.
+	want := "lead night1 \"Night shift\" idle\n  a1 \"one\" idle\n  busy \"busy\" working\n    ask \"ask\" waiting"
+	if isErr || !strings.HasPrefix(text, want) || !strings.Contains(text, "\n  ext \"elsewhere\" idle\n") || strings.Contains(text, "solo") {
 		t.Errorf("get_hierarchy:\n%s", text)
 	}
 	_, out = rpc(h, "/mcp", tok["looker"], call("list_agents", nil))
