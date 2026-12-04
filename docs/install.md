@@ -279,7 +279,8 @@ The bot works in a group only as an admin: otherwise Telegram shows it just the 
 answers telegram|mirror --chat <chat>` sets what a chat gets back: answers to what it sent (the default), or
 also the turns typed in the deck.
 
-`agentctl telegram` (or `status`) sums up the bot and its chats. `agentctl telegram off` forgets the token;
+`agentctl telegram` (or `status`) sums up the bot and its chats, and lists any alert: an account or group
+that failed to get in 6 times in an hour. `agentctl telegram ack` closes the alerts once you've seen them. `agentctl telegram off` forgets the token;
 the inbox and settings stay. For a second bot, add `--bridge <id>` to each command (for example `agentctl
 telegram --bridge design setup`).
 

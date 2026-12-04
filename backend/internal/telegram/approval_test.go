@@ -73,7 +73,7 @@ func TestPendingKeepsNothing(t *testing.T) {
 	}
 	// The code is used up: someone else with it is a stranger.
 	must(t, h.handle(ctx, msg(5, 77, "/start ABCD2345")))
-	if c := h.Config(); len(c.Chats) != 1 || c.pendingDM(77) != nil || len(f.replies()) != 2 {
+	if c := h.Config(); len(c.Chats) != 1 || c.pendingDM(77) != nil || len(f.replies()) != 3 || f.replies()[2] != txtPrivate {
 		t.Fatalf("a second account with the used code: %+v %q", c.Chats, f.replies())
 	}
 	// Approved, it works as before.

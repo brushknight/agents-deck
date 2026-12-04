@@ -166,6 +166,8 @@ type Admin struct {
 	projects projectStore
 	index    projectIndex // which project each agent is in (projectmatch.go)
 	jobs     jobs
+	tgMu     sync.Mutex
+	tgSubs   map[chan struct{}]bool // telegram_events.go
 	ports    portHolds
 	bg       sync.WaitGroup // background work started by a request (Wait: tests)
 	catMu    sync.Mutex

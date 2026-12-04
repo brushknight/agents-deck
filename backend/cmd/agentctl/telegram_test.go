@@ -157,3 +157,21 @@ func TestApproveAsksFirst(t *testing.T) {
 		t.Error("an approved chat was offered")
 	}
 }
+
+// An open alert in agentctl telegram: who, how many tries, until when, and
+// how to close it.
+func TestAlertLine(t *testing.T) {
+	at := time.Date(2026, 12, 4, 9, 12, 0, 0, time.Local)
+	until := time.Now().Add(20 * time.Hour).Truncate(time.Minute)
+	if got := alertLine(telegram.Sender{Key: "user:52710044", Name: "Sam Example", Fails: 6, AlertAt: at, IgnoredUntil: until}); got !=
+		"Alert 09:12: 6 failed tries from the account Sam Example, ignored until "+until.Local().Format("Jan 2 15:04")+". The pairing code was cancelled. (agentctl telegram ack user:52710044)" {
+		t.Errorf("%q", got)
+	}
+	if got := alertLine(telegram.Sender{Key: "chat:-1004", Fails: 7, AlertAt: at}); got !=
+		"Alert 09:12: 7 failed tries from the group -1004. The pairing code was cancelled. (agentctl telegram ack chat:-1004)" {
+		t.Errorf("%q", got)
+	}
+	if got := alertLine(telegram.Sender{Key: "bot", Fails: 21, AlertAt: at}); !strings.HasPrefix(got, "Alert 09:12: more than 20 failed tries in an hour, from anyone.") {
+		t.Errorf("%q", got)
+	}
+}

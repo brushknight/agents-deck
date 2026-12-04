@@ -33,7 +33,7 @@ import (
 // in like any other: POST /v1/agents/{id}/prompt with "mode": "queue", as
 // the device "telegram" (scope act), so they wait for a busy agent and show
 // in the audit log.
-func startTelegram(srv *server.Server, st *store.Store, keys pki.Keystore, demo bool) *telegram.Service {
+func startTelegram(srv *server.Server, st *store.Store, keys pki.Keystore, demo bool, changed func()) *telegram.Service {
 	who := devices.Device{Name: "telegram", Scope: devices.Act}
 	var base string
 	if demo {
@@ -42,12 +42,13 @@ func startTelegram(srv *server.Server, st *store.Store, keys pki.Keystore, demo 
 		base = liveAPI()
 	}
 	s := &telegram.Service{
-		Keys:  keys,
-		Path:  filepath.Join(paths.Data(), "telegram.json"),
-		Dir:   filepath.Join(paths.Data(), "telegram"),
-		Base:  base, // tests: a stand-in for the Bot API on this computer ("": Telegram's)
-		Limit: server.MaxPromptBytes,
-		Logf:  log.Printf,
+		Keys:    keys,
+		Path:    filepath.Join(paths.Data(), "telegram.json"),
+		Dir:     filepath.Join(paths.Data(), "telegram"),
+		Base:    base, // tests: a stand-in for the Bot API on this computer ("": Telegram's)
+		Limit:   server.MaxPromptBytes,
+		Logf:    log.Printf,
+		Changed: changed, // the dashboard's "telegram" event
 		Deliver: func(agent, text string) (telegram.Result, error) {
 			body, _ := json.Marshal(map[string]string{"text": text, "mode": "queue"})
 			code, out := srv.Dispatch(who, http.MethodPost, "/v1/agents/"+url.PathEscape(agent)+"/prompt", body)
@@ -147,7 +148,8 @@ func telegramInDemo() bool {
 }
 
 // telegramCmd: agentctl telegram [--bridge <id>] [setup | chats | link <agent> [--chat <c>] | unlink [--chat <c>] |
-// answers telegram|mirror [--chat <c>] | approve [--chat <c>] | deny [--chat <c>] | drop | pair | user <id> | off | status].
+// answers telegram|mirror [--chat <c>] | approve [--chat <c>] [--yes] | deny [--chat <c>] | ack [<alert>] | drop | pair |
+// user <id> | off | status].
 // Everything goes through the service (/local/telegram), which keeps each
 // bridge's token in the keystore; the token is read here without echo and
 // never printed.
@@ -218,6 +220,8 @@ func telegramCmd(args []string) error {
 		req.Op, req.UserID = "user", id
 	case "unlink":
 		req.Op = "unlink"
+	case "ack":
+		req.Op, req.Sender = "ack", argAt(args, 1)
 	case "approve", "deny":
 		req.Op = sub
 		if sub == "approve" && !*yes {
@@ -231,7 +235,7 @@ func telegramCmd(args []string) error {
 	case "off":
 		req.Op = "off"
 	default:
-		return fmt.Errorf("unknown telegram command %q: setup, chats, link, unlink, answers, approve, deny, drop, pair, user, off, status", sub)
+		return fmt.Errorf("unknown telegram command %q: setup, chats, link, unlink, answers, approve, deny, ack, drop, pair, user, off, status", sub)
 	}
 	var st telegram.BridgeStatus
 	if err := callTimeout("POST", "/local/telegram", req, &st, 40*time.Second); err != nil {
@@ -240,6 +244,9 @@ func telegramCmd(args []string) error {
 	if st.Chat != nil { // link, unlink, answers, approve or deny for one chat
 		fmt.Println(chatDone(req, st))
 		return nil
+	}
+	if req.Op == "ack" {
+		fmt.Println("Acknowledged. An ignored sender stays ignored until its time runs out.")
 	}
 	if req.Op == "drop" {
 		fmt.Printf("Dropped %d held message(s): deleted from this computer; they stay in your Telegram chat.\n", st.Dropped)
@@ -368,6 +375,9 @@ func plural(n int, word string) string {
 	if n == 1 {
 		return "1 " + word
 	}
+	if w, ok := strings.CutSuffix(word, "try"); ok {
+		return strconv.Itoa(n) + " " + w + "tries"
+	}
 	return strconv.Itoa(n) + " " + word + "s"
 }
 
@@ -444,7 +454,27 @@ func summaryLines(b telegram.BridgeStatus) []string {
 	if waiting > 0 {
 		chats += fmt.Sprintf(" · %d waiting for approval", waiting)
 	}
-	return []string{bot + " · " + paired + " · " + conn, chats}
+	out := []string{bot + " · " + paired + " · " + conn, chats}
+	for _, a := range b.Alerts {
+		out = append(out, alertLine(a))
+	}
+	return out
+}
+
+// alertLine is one open alert: who, how many tries, until when it's
+// ignored, and how to close it.
+func alertLine(a telegram.Sender) string {
+	kind, id, _ := strings.Cut(a.Key, ":")
+	who := map[string]string{"user": "the account ", "chat": "the group "}[kind] + cmp.Or(a.Name, id)
+	if a.Key == "bot" {
+		return fmt.Sprintf("Alert %s: more than 20 failed tries in an hour, from anyone. The pairing code was cancelled. (agentctl telegram ack bot)",
+			a.AlertAt.Local().Format("15:04"))
+	}
+	line := fmt.Sprintf("Alert %s: %s from %s", a.AlertAt.Local().Format("15:04"), plural(a.Fails, "failed try"), who)
+	if a.IgnoredUntil.After(time.Now()) {
+		line += ", ignored until " + a.IgnoredUntil.Local().Format("Jan 2 15:04")
+	}
+	return line + ". The pairing code was cancelled. (agentctl telegram ack " + a.Key + ")"
 }
 
 func printBridge(b telegram.BridgeStatus, named bool) {
