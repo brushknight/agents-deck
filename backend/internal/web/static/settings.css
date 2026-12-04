@@ -1386,6 +1386,48 @@ html:has(section.mappage:not([hidden])) .agentbar { border-left: 0; }
 .maplink line { stroke: var(--orange); stroke-width: 2; stroke-dasharray: 6 5; }
 .mnode.linkfrom::before, .mnode.linkto::before { content: ""; position: absolute; z-index: 2; inset: -5px; border: 2px dashed var(--orange); pointer-events: none; }
 .mnode.linkto::before { border-style: solid; background: rgba(255, 77, 0, 0.14); }
+/* Editing reporting lines (board MAP-13). Dots and badges sit in the tile's map units and keep
+   their screen size (--lk-inv is 1 / zoom); handles and bars are in screen pixels. */
+.mnode > .mdot { position: absolute; z-index: 5; display: none; box-sizing: content-box; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+  background: #E8E4DC; box-shadow: 0 0 0 2.5px #141412; transform: scale(var(--lk-inv, 1)); cursor: crosshair; }
+.mnode > .mdot.t { left: 60px; top: 0; }
+.mnode > .mdot.r { left: 120px; top: 60px; }
+.mnode > .mdot.b { left: 60px; top: 120px; }
+.mnode > .mdot.l { left: 0; top: 60px; }
+.mapcv:not(.wall):not(.wiring):not(.dragging):not(.moving) .mnode:hover > .mdot, .mapcv.wiring .mnode.lkhot > .mdot { display: block; }
+.mapcv:not(.wiring) .mnode > .mdot:hover, .mnode[data-hot="t"] > .mdot.t, .mnode[data-hot="r"] > .mdot.r, .mnode[data-hot="b"] > .mdot.b, .mnode[data-hot="l"] > .mdot.l {
+  width: 18px; height: 18px; margin: -9px 0 0 -9px; background: #FF4D00; box-shadow: 0 0 0 3px #141412, 0 0 0 5px rgba(255, 77, 0, 0.35); }
+.mapcv.wiring .mnode.lksrc[data-hot="t"] > .mdot.t, .mapcv.wiring .mnode.lksrc[data-hot="r"] > .mdot.r,
+.mapcv.wiring .mnode.lksrc[data-hot="b"] > .mdot.b, .mapcv.wiring .mnode.lksrc[data-hot="l"] > .mdot.l { display: block; }
+.mapcv.wiring .mnode.lkok > .mdot { display: block; width: 10px; height: 10px; margin: -5px 0 0 -5px; background: #7A776F; }
+.mnode.lkroot > .mdot.t { display: none !important; } /* the top agent reports to nobody */
+.mapcv.wiring .mnode.lkhot > .tile { --map-edge: #FF4D00; border-color: var(--map-edge); box-shadow: inset 0 0 0 2px var(--map-edge); }
+.mapcv.wiring .mnode.lksrc[data-hot] > .tile { --map-edge: var(--edge-hov); border-color: var(--map-edge); box-shadow: inset 0 0 0 2px var(--map-edge); }
+.mnode > .lknob { position: absolute; z-index: 5; left: 118px; top: 2px; display: none; box-sizing: content-box; width: 28px; height: 28px; margin: -16px 0 0 -16px;
+  align-items: center; justify-content: center; background: #1A1A18; color: #F2766B; border: 2px solid #141412; border-radius: 50%; transform: scale(var(--lk-inv, 1)); }
+.mapcv.wiring .mnode.lkno > .lknob { display: flex; }
+.mapworld.lod1 .mnode > .mdot, .mapworld.lod2 .mnode > .mdot, .mapworld.lod1 .mnode > .lknob, .mapworld.lod2 .mnode > .lknob { display: none !important; }
+.mapcv.lkhov, .mapcv.wiring, .mapcv.wiring .tile { cursor: crosshair; }
+.mapcv.lkhov { cursor: pointer; }
+.maplk { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.mapcv.moving .maplk, .mapcv.wall .maplk { display: none; }
+.maplk > * { position: absolute; left: 0; top: 0; pointer-events: auto; }
+.maplk > [hidden] { display: none; }
+.maplk .lkh { box-sizing: content-box; width: 12px; height: 12px; margin: -8.5px 0 0 -8.5px; background: #E8E4DC; border: 2.5px solid #FF4D00; cursor: grab; }
+.maplk .lkbar { display: flex; gap: 2px; padding: 3px; background: #1A1A18; border: 1px solid #3B3A36; box-shadow: 4px 4px 0 rgba(10, 10, 10, 0.55); }
+.maplk .lkb { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: none; color: #B5B1A8; cursor: pointer; }
+.maplk .lkb:hover, .maplk .lkb:focus-visible { background: #26251F; color: #E8E4DC; outline: none; }
+.maplk .lkb.del { color: #F2766B; }
+.maplk .lkb[hidden] { display: none; }
+.maplk .lkconf { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; background: #1A1A18; border: 1px solid #3B3A36; box-shadow: 6px 6px 0 rgba(10, 10, 10, 0.55); }
+.maplk .lkpet { display: block; width: 30px; line-height: 0; }
+.maplk .lkpet .spr { display: block; width: 30px; height: auto; margin: 0; position: static; }
+.maplk .lkpet svg { display: block; width: 30px; height: auto; }
+.maplk .lkar { position: relative; width: 46px; height: 2px; background: #FF4D00; }
+.maplk .lkar::after { content: ""; position: absolute; right: -1px; top: -4px; border: 5px solid transparent; border-left: 7px solid #FF4D00; border-right: 0; }
+.maplk .lkcb { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; color: #B5B1A8; background: #26251F; cursor: pointer; }
+.maplk .lkcb.ok { background: #FF4D00; color: #141412; }
+.maplk .lkcb:focus-visible { outline: 2px solid #E8E4DC; outline-offset: 2px; }
 .mnode.err::after { content: ""; position: absolute; inset: -8px; border: 3px solid var(--bad); border-radius: 5px; pointer-events: none;
   animation: maperr var(--map-err-ms) var(--map-err-ease) var(--map-err-loops); }
 @keyframes maperr { 0% { box-shadow: 0 0 0 0 rgba(242, 118, 107, 0.55); } 100% { box-shadow: 0 0 0 22px rgba(242, 118, 107, 0); } }
