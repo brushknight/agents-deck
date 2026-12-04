@@ -195,6 +195,15 @@ func (a *API) ChatMember(ctx context.Context, chat, user int64) (string, error) 
 	return m.Status, err
 }
 
+// MemberCount is how many members a group has, the bot included.
+func (a *API) MemberCount(ctx context.Context, chat int64) (int, error) {
+	var n int
+	c, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	err := a.call(c, "getChatMemberCount", url.Values{"chat_id": {strconv.FormatInt(chat, 10)}}, &n)
+	return n, err
+}
+
 // LeaveChat makes the bot leave a group.
 func (a *API) LeaveChat(ctx context.Context, chat int64) error {
 	c, cancel := context.WithTimeout(ctx, 20*time.Second)

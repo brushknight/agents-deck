@@ -480,7 +480,7 @@ func (s *Service) refreshTitles(id string, out *BridgeStatus) {
 
 // Request is POST /local/telegram.
 type Request struct {
-	Op     string `json:"op"`               // setup, pair, link, unlink, answers, approve, deny, ack, drop, user, retry, off, remove
+	Op     string `json:"op"`               // setup, pair, link, unlink, answers, check, approve, deny, ack, drop, user, retry, off, remove
 	Bridge string `json:"bridge,omitempty"` // "" = the only bridge ("default" for the first setup)
 	Token  string `json:"token,omitempty"`  // setup
 	Agent  string `json:"agent,omitempty"`  // link
@@ -543,7 +543,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var req Request
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, `body must be {"op": "setup"|"pair"|"link"|"unlink"|"answers"|"approve"|"deny"|"ack"|"drop"|"user"|"retry"|"off"|"remove", "bridge": …}`)
+		writeErr(w, http.StatusBadRequest, `body must be {"op": "setup"|"pair"|"link"|"unlink"|"answers"|"check"|"approve"|"deny"|"ack"|"drop"|"user"|"retry"|"off"|"remove", "bridge": …}`)
 		return
 	}
 	id, err := s.pick(req.Bridge, req.Op)
@@ -659,8 +659,8 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 		}
 		s.logf("telegram %s: %d alert(s) acknowledged", id, n)
 		s.changed()
-	case "link", "unlink", "answers":
-		if req.Chat != "" || req.Op == "answers" {
+	case "link", "unlink", "answers", "check":
+		if req.Chat != "" || req.Op == "answers" || req.Op == "check" {
 			return s.chatOp(ctx, id, req, &x)
 		}
 		if req.Op == "unlink" {
@@ -740,7 +740,7 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 		}
 		s.logf("telegram %s: bot token removed, bridge off (its inbox and settings stay)", id)
 	default:
-		return http.StatusBadRequest, `"op" is setup, pair, link, unlink, answers, approve, deny, ack, drop, user, retry, off or remove`, x
+		return http.StatusBadRequest, `"op" is setup, pair, link, unlink, answers, check, approve, deny, ack, drop, user, retry, off or remove`, x
 	}
 	switch req.Op {
 	case "setup", "pair", "user", "remove", "off", "drop":

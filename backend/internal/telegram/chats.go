@@ -46,6 +46,9 @@ type ChatLink struct {
 	Left       bool      `json:"left,omitempty"`      // the bot was removed: its batches are held
 	ReadState  string    `json:"readState,omitempty"` // all, commands or unknown
 	Answers    string    `json:"answers,omitempty"`   // telegram (""), or mirror
+	// Members: a group's member count, the bot included, as Telegram said on
+	// /link or the last check (0: not known).
+	Members int `json:"members,omitempty"`
 	// Approval: approved, else pending. RequestedAt: when it asked;
 	// ApprovedAt: when it was approved. FromID and FromName: the account
 	// that asked (the right code, or /link), its name cleaned.
@@ -323,6 +326,7 @@ func (b *Bridge) linkGroup(ctx context.Context, m *Message) error {
 		b.reply(ctx, m.Chat.ID, txtAdminUnknown)
 		return nil
 	}
+	members := b.members(ctx, m.Chat.ID)
 	var agent, title string
 	var approved bool
 	if err := b.Update(func(c *Config) {
@@ -334,6 +338,9 @@ func (b *Bridge) linkGroup(ctx context.Context, m *Message) error {
 			l = &c.Chats[len(c.Chats)-1]
 		}
 		l.Kind, l.Title, l.Left, l.ReadState = kind, clip(clean(m.Chat.Title), 128), false, read
+		if members > 0 {
+			l.Members = members
+		}
 		agent, title, approved = l.Agent, l.AgentTitle, l.IsApproved()
 	}); err != nil {
 		return err
@@ -541,6 +548,32 @@ func (b *Bridge) AdminState(ctx context.Context, chat int64) string {
 		}
 	}
 	return read
+}
+
+// Check asks Telegram again whether the bot is an admin of a group, and how
+// many members it has, and keeps both. It returns the read state.
+func (b *Bridge) Check(ctx context.Context, chat int64) string {
+	read := b.AdminState(ctx, chat)
+	if n := b.members(ctx, chat); n > 0 {
+		if err := b.Update(func(c *Config) {
+			if l := c.chat(chat); l != nil {
+				l.Members = n
+			}
+		}); err != nil {
+			b.logf("chat %d: %v", chat, err)
+		}
+	}
+	return read
+}
+
+// members is a group's member count; 0 when Telegram couldn't say.
+func (b *Bridge) members(ctx context.Context, chat int64) int {
+	n, err := b.API.MemberCount(ctx, chat)
+	if err != nil {
+		b.logf("chat %d: asking how many members it has: %v", chat, err)
+		return 0
+	}
+	return n
 }
 
 // LinkChat points one chat at an agent ("" unlinks it) and delivers what it
