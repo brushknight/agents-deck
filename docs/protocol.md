@@ -82,7 +82,8 @@ The full state is small (≤ a few KB per agent), so there are no deltas.
 {
   "server": { "name": "workstation", "version": "0.1.0", "time": "2026-10-08T01:02:03Z" },
   "agents": [ /* Agent, ordered by slot */ ],
-  "limits": [ /* Limits, see "Usage limits"; omitted until a tool has reported */ ]
+  "limits": [ /* Limits, see "Usage limits"; omitted until a tool has reported */ ],
+  "notices": [ /* Notice, see "Notices"; omitted when nothing needs you */ ]
 }
 
 // Agent
@@ -227,6 +228,25 @@ Status meanings (what the tiles show):
 | `idle` | turn finished, waiting for a new prompt | dim critter asleep |
 | `error` | API error or crashed | accent outline, X eyes, "!" |
 | `exited` | process gone; stays 10 min (resumable), then moves to the CLI history (`agentctl resume`) | dim, hollow |
+
+### Notices
+
+What needs you outside an agent, as counts only: no names, no ids and no actions. Those stay on the
+deck's computer, in Settings (127.0.0.1) and `agentctl`, so no paired device can act on them.
+
+```jsonc
+// Notice
+{
+  "kind": "telegram_approval",  // telegram_approval: Telegram chats waiting for approval;
+                                // telegram_alert: open Telegram alerts (repeated failed tries)
+  "count": 1,                   // how many, always > 0
+  "since": "2026-12-04T09:12:00Z" // the oldest
+}
+```
+
+A screen shows each as a "Needs you" card that doesn't take an agent's spot on the 4×4 grid. On the
+deck's own dashboard it links to Settings › Telegram; elsewhere it says to look on the computer. Boards
+get the same as `Notices` frames with `FIELDS_NOTICES` ([link/protocol.md](link/protocol.md)).
 
 ### Usage limits
 

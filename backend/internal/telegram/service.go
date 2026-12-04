@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // TokenName is a bridge's bot token's name in the keystore.
@@ -740,6 +742,12 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 	default:
 		return http.StatusBadRequest, `"op" is setup, pair, link, unlink, answers, approve, deny, ack, drop, user, retry, off or remove`, x
 	}
+	switch req.Op {
+	case "setup", "pair", "user", "remove", "off", "drop":
+		// A waiting direct chat or a whole bridge may have gone: the
+		// notices change, so screens and boards hear of it now.
+		s.changed()
+	}
 	return http.StatusOK, "", x
 }
 
@@ -815,4 +823,36 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// Notices is what needs you in the Telegram bridges, as counts only: chats
+// waiting for approval, and open alerts, across every bridge (oldest
+// first). It is the deck's model.NoticeSource: no names, no ids.
+func (s *Service) Notices() []model.Notice {
+	var wait, alerts model.Notice
+	wait.Kind, alerts.Kind = model.NoticeTelegramApproval, model.NoticeTelegramAlert
+	add := func(n *model.Notice, at time.Time) {
+		n.Count++
+		if n.Since.IsZero() || at.Before(n.Since) {
+			n.Since = at
+		}
+	}
+	for _, id := range s.ids() {
+		cfg, _ := s.config(id)
+		for _, l := range cfg.Chats {
+			if !l.IsApproved() {
+				add(&wait, l.RequestedAt)
+			}
+		}
+		for _, a := range cfg.Alerts() {
+			add(&alerts, a.AlertAt)
+		}
+	}
+	var out []model.Notice
+	for _, n := range []model.Notice{wait, alerts} {
+		if n.Count > 0 {
+			out = append(out, n)
+		}
+	}
+	return out
 }

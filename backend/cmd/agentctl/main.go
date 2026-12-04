@@ -1323,8 +1323,10 @@ func serve(args []string) error {
 	adm := newAdmin(st, srv, self, *logFile)
 	wireRestart(adm, ctl, srv) // restart.go
 	if !*demoMode || telegramInDemo() {
-		tg := startTelegram(srv, st, wifiStore, *demoMode, adm.TelegramChanged) // telegram.go
-		srv.Telegram, adm.Telegram = tg, tg
+		// A change reaches the dashboard (the "telegram" event) and, as
+		// counts in State.notices, every screen and board.
+		tg := startTelegram(srv, st, wifiStore, *demoMode, func() { adm.TelegramChanged(); st.Touch() }) // telegram.go
+		srv.Telegram, adm.Telegram, st.Notices = tg, tg, tg
 	}
 	adm.UsageEverySession = usageEverySession
 	// Each agent's project, by its folder.
