@@ -4829,10 +4829,19 @@ function tgChatCards(b) {
         }, 'd', { 'data-k': `tg-drop-yes:${key}` }))));
       continue;
     }
+    const forget = (e) => tgPost('forget', { bridge: b.id, chat: String(c.chatId) }, e.currentTarget, `${name} is off the list`).then((r) => { if (r !== undefined) { t.confirm = null; draw(true); } });
+    if (c.left && t.confirm?.id === b.id && t.confirm.chat === c.chatId && t.confirm.kind === 'forget') {
+      // What it holds would go too: asks first, Keep it the default.
+      const keepIt = btn('Keep it', () => { t.confirm = null; draw(true); }, 'def', { 'data-k': 'tg-keep' });
+      setTimeout(() => keepIt.isConnected && keepIt.focus());
+      out.push(tgCard('Remove, with messages held', 'bad', h('p', { class: 'txt' }, `Remove ${name} from the list? Its ${plural(n, 'held message')} ${n === 1 ? 'is' : 'are'} deleted from this ${machine()}; ${n === 1 ? 'it stays' : 'they stay'} in Telegram.`),
+        tgActs(keepIt, btn('Remove', forget, 'd', { 'data-k': `tg-forget-yes:${key}` }))));
+      continue;
+    }
     if (c.left) {
       out.push(tgCard(`${bot} removed from a group`, 'mut', tgLine(name, chip('bot removed', 'off', 'dot')),
-        h('p', { class: 'txt' }, `Someone removed ${bot} from ${name}. The chat stays in the list, unlinked, so you can see what went where. Add ${bot} back and send /link to use it again.${n ? ` Its ${plural(n, 'held message')} ${n === 1 ? 'goes' : 'go'} with it.` : ''}`),
-        tgActs(btn('Remove from the list', (e) => tgPost('forget', { bridge: b.id, chat: String(c.chatId) }, e.currentTarget, `${name} is off the list`), '', { 'data-k': `tg-forget:${key}` }))));
+        h('p', { class: 'txt' }, `Someone removed ${bot} from ${name}. The chat stays in the list, unlinked, so you can see what went where. Add ${bot} back and send /link to use it again.`),
+        tgActs(btn('Remove from the list', n ? () => { t.confirm = { kind: 'forget', id: b.id, chat: c.chatId }; draw(true); } : forget, '', { 'data-k': `tg-forget:${key}` }))));
       continue;
     }
     if (tgChatEnded(c) && n) {
