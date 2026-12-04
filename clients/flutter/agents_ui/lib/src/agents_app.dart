@@ -429,10 +429,11 @@ class _AgentsAppState extends State<AgentsApp> {
                     ),
                   // More than one machine: their letters, greyed while out
                   // of reach (the web's Panel view has them in its header),
-                  // bottom right: the usage readout has the left.
+                  // bottom right, the last 14 px from the screen's edge (the
+                  // usage readout has the left).
                   if (state.multiMachine)
                     Positioned(
-                      right: 10,
+                      right: 14 - DeckPixels.snap(context, 8),
                       top: 0,
                       bottom: 0,
                       child: _MachineLetters(state: state),
@@ -1150,13 +1151,13 @@ class _MachineLetters extends StatelessWidget {
       child: Row(
         key: const Key('agents-machines'),
         children: [
-          for (final n in names) ...[
+          for (final (i, n) in names.indexed) ...[
+            if (i > 0) const SizedBox(width: 3),
             MachineLetter(
               name: n,
               color: state.machineColor(n),
               off: !state.machineReachable(n),
             ),
-            const SizedBox(width: 3),
           ],
         ],
       ),

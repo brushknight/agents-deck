@@ -133,6 +133,24 @@ void main() {
       [for (final l in bar) '${l.name}:${l.off}'],
       ['home-1:true', 'mac:false'],
     );
+    // As the wall panel board draws them: 14 px squares, 3 px apart, the
+    // last 14 px from the screen's right edge.
+    final boxes = [
+      for (final e
+          in find
+              .descendant(
+                of: find.byKey(const Key('agents-machines')),
+                matching: find.byType(MachineLetter),
+              )
+              .evaluate())
+        tester.getRect(find.byWidget(e.widget)),
+    ];
+    expect(
+      [for (final r in boxes) r.size],
+      [const Size(14, 14), const Size(14, 14)],
+    );
+    expect(boxes[1].left - boxes[0].right, 3);
+    expect(720 - boxes[1].right, 14);
     expect(tester.takeException(), isNull);
   });
 

@@ -48,14 +48,23 @@ void main() {
     );
   });
 
-  // Two machines: a letter on every tile and the machines by the page bars;
-  // then home-1 out of reach, its tiles grey with their last known state.
+  // Two machines: a letter on every tile and the machines bottom right, the
+  // usage bottom left; then home-1 out of reach, its tiles grey with their
+  // last known state.
   for (final away in [false, true]) {
     testWidgets(
       'agents two machines golden${away ? ', one out of reach' : ''}',
       skip: !autoUpdateGoldenFiles,
       (tester) async {
-        await pumpBoard(tester, FakeAgentsSource.twoMachines(away: away));
+        await pumpBoard(
+          tester,
+          FakeAgentsSource.fromState(
+            FakeAgentsSource.withLimits(
+              FakeAgentsSource.twoMachines(away: away).toJson(),
+              'calm',
+            ),
+          ),
+        );
         await expectLater(
           find.byType(AgentsApp),
           matchesGoldenFile(
