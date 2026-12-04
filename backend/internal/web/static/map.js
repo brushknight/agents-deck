@@ -297,12 +297,17 @@ function qnodeSpot(n, at) {
 // report that isn't below its lead (moved by hand) gets its pipe into its side, down the gap
 // beside it.
 //
-// A bunch laid out as a block under its lead (MAP-14: two or three columns, a short last row
-// centred) is fed as MAP-14 feeds it: its first row from the bundle, as above; each lower row down
-// the block's outer sides, the reports left of the block's middle down the left, the others down
-// the right, RAIL_EDGE out and GAP apart, the pipes to deeper rows outermost; across the channel
-// above its row, the pipe that goes furthest is the inner descent and runs highest. So no pipe of
-// the bunch crosses another or a tile. A block is found from the tiles alone (blockRails).
+// A bunch laid out as a block under its lead (MAP-14, build10.py compact2(): its reports in
+// columns either side of a centre channel, the lead centred over the channel) is fed as MAP-14
+// feeds it. Every report has a pipe of its own, all in one bundle under the lead, GAP apart. The
+// first row's are plain drops, as above. The others run straight down the channel (the trunk) and
+// turn once, with a corner of R0, into their report's inner edge at its middle: the right edge of a
+// tile on the left, the left edge of one on the right. Left to right the trunk holds the left side
+// by row, the earliest row outermost, then the right side mirrored, so a pipe leaving the trunk is
+// always outside the ones going on: none crosses another or a tile. A block of more than one column
+// a side turns above its row instead, onto the tile's top, the farthest tile turning highest. A
+// block is found from the tiles alone (blockPipes). A block with no centre channel keeps MAP-14's
+// first routing, down its outer sides (blockRails).
 //
 // A parent by default (an agent the team file doesn't name reports to the top agent) is drawn
 // faint, on a bus: one faint line across the channel above each row that has such reports, just
@@ -331,9 +336,12 @@ const MIN_SPACE = 3; // the closest two pipes come, when a bundle or a corridor 
 const LANES = [10, 15, 20]; // traffic lanes under a row, above the hierarchy pipes' first corners
 const CROSS_COST = 5000; // a crossing costs more than any detour a route could take instead
 const BUS_SPLIT_COST = 400; // a second bus from the top agent must save at least this much
-// A bunch in a block under its lead (MAP-14, build10.py compact()): its lower rows are fed down the
-// block's sides, the first descent RAIL_EDGE out from the block and the next GAP further, and run
-// in across the channel above their row from RAIL_TOP under the row above, GAP apart.
+// A block's pipes that turn above their row (more than one column a side, build10.py compact2())
+// turn BRANCH_TOP under the row above, GAP apart.
+const BRANCH_TOP = 16;
+// A block with no centre channel (MAP-14 r1, build10.py compact()) is fed down its sides instead:
+// the first descent RAIL_EDGE out from the block and the next GAP further, running in across the
+// channel above their row from RAIL_TOP under the row above, GAP apart.
 const RAIL_EDGE = 22;
 const RAIL_TOP = 14;
 
@@ -563,7 +571,8 @@ function crossings(chans, k, p, u, v) {
  * @property {number} y  the height it runs in at, in the channel above its report's row
  */
 
-/** blockRails: when a lead's reports (legs) lie in a block under it (MAP-14: rows of their own,
+/** blockRails: the fallback for a block with no centre channel (MAP-14 r1, build10.py compact()):
+ * when a lead's reports (legs) lie in a block under it (rows of their own,
  * the first right under the lead, and no other tile in the box the block and its descents take),
  * the rails of the pipes to its lower rows, marking them "block"; also the groups the block's pipes
  * put into the channels, and the stretches its descents hold. The rows are the reports' own, not
@@ -598,6 +607,74 @@ function blockRails(p, legs, layers, at, lp, rails, chans, held) {
   const last = Math.max(...ls.map((l) => l.li));
   for (let k = lp + 1; k <= last; k++) chans.set(k, [...(chans.get(k) || []), { p, lo, hi, dlo: lo, dhi: hi, bus: false }]);
   for (let k = lp; k < last; k++) held.set(k, [...(held.get(k) || []), [lo, bx0], [bx1, hi]]);
+}
+
+/** blockPipes: when a lead's reports (legs) lie in a block under it (MAP-14, build10.py
+ * compact2(): rows of their own, the first right under the lead; reports either side of a channel
+ * the lead is centred over; no other tile in the box they take; the trunk fits in the channel), the
+ * block's pipes, marking its legs "block"; also the groups the block puts into the channels, and
+ * the channel held from other pipes. The rows are the reports' own, not the map's layers: rows of
+ * bunches side by side need not line up. @param {string} p @param {Leg[]} legs
+ * @param {Map<string, MapNode>} at @param {number} lp @param {number} cOff
+ * @param {Map<number, Group[]>} chans @param {Map<number, number[][]>} held @returns {MapPipe[]} */
+function blockPipes(p, legs, at, lp, cOff, chans, held) {
+  const pn = at.get(p), px = pn.x + T / 2, pb = pn.y + T;
+  const ls = legs.filter((l) => l.n.y - TAG_H > pb + 8);
+  if (ls.length !== legs.length || ls.length < 2) return [];
+  const rows = rowsOf(ls.map((l) => l.n));
+  if (rows.length < 2) return [];
+  const cx = (l) => l.n.x + T / 2;
+  const left = ls.filter((l) => cx(l) < px - 0.5), right = ls.filter((l) => cx(l) > px + 0.5);
+  // A short last row may be centred under the channel: its one report goes straight down the trunk.
+  const mid = ls.filter((l) => Math.abs(cx(l) - px) <= 0.5);
+  if (mid.length > 1 || !left.length || !right.length) return [];
+  const inL = Math.max(...left.map((l) => l.n.x + T)), inR = Math.min(...right.map((l) => l.n.x));
+  if (!(inL < px && px < inR)) return [];
+  const x0 = Math.min(...ls.map((l) => l.n.x)), x1 = Math.max(...ls.map((l) => l.n.x + T)), bottom = Math.max(...ls.map((l) => l.n.y + T));
+  const mine = new Set([p, ...ls.map((l) => l.n.id)]);
+  if ([...at.values()].some((o) => !mine.has(o.id) && o.x < x1 && o.x + T > x0 && o.y < bottom && o.y + T > pb)) return [];
+  const rowOf = new Map(rows.flatMap((r, i) => r.map((n) => [n.id, i])));
+  const ri = (l) => rowOf.get(l.n.id), far = (l) => Math.abs(cx(l) - px);
+  if (mid.length && ri(mid[0]) !== rows.length - 1) return [];
+  const twoCols = new Set(left.map((l) => l.n.x)).size === 1 && new Set(right.map((l) => l.n.x)).size === 1;
+  // The bundle, left to right: the first row's left reports, the trunk, the first row's right reports.
+  const deepL = left.filter((l) => ri(l) > 0).sort((a, b) => ri(a) - ri(b) || far(b) - far(a));
+  const deepR = right.filter((l) => ri(l) > 0).sort((a, b) => ri(a) - ri(b) || far(b) - far(a));
+  const firstL = left.filter((l) => ri(l) === 0).sort((a, b) => cx(a) - cx(b));
+  const firstR = right.filter((l) => ri(l) === 0).sort((a, b) => cx(a) - cx(b));
+  const order = [...firstL, ...deepL, ...mid, ...deepR.reverse(), ...firstR];
+  const ex = new Map(order.map((l, i) => [l, px + (i - (order.length - 1) / 2) * GAP]));
+  if ([...deepL, ...deepR].some((l) => ex.get(l) < inL + LANE_PAD || ex.get(l) > inR - LANE_PAD)) return [];
+  // The turns above each lower row of a wider block: the farthest tile on a side turns highest.
+  /** @type {Map<Leg, number>} */
+  const branch = new Map();
+  for (let r = 1; r < rows.length; r++) {
+    const above = Math.max(...rows[r - 1].map((n) => n.y + T));
+    for (const side of [deepL, deepR]) side.filter((l) => ri(l) === r).sort((a, b) => far(b) - far(a)).forEach((l, j) => branch.set(l, above + BRANCH_TOP + j * GAP));
+  }
+  const out = [];
+  for (const l of ls) {
+    const x = ex.get(l), n = l.n;
+    l.via = 'block';
+    l.x = x;
+    if (mid.includes(l)) out.push(mkPipe(p, n.id, [{ x, y: pb }, { x, y: n.y }]));
+    else if (ri(l) > 0 && twoCols) {
+      const my = n.y + T / 2;
+      out.push(mkPipe(p, n.id, [{ x, y: pb }, { x, y: my }, { x: cx(l) < px ? n.x + T : n.x, y: my }]));
+    } else if (ri(l) > 0) {
+      const y = branch.get(l);
+      out.push(mkPipe(p, n.id, [{ x, y: pb }, { x, y }, { x: cx(l), y }, { x: cx(l), y: n.y }]));
+    } else if (Math.abs(cx(l) - x) < 0.5) out.push(mkPipe(p, n.id, [{ x, y: pb }, { x, y: n.y }]));
+    else {
+      const k = cx(l) < x ? firstL.indexOf(l) : firstR.length - 1 - firstR.indexOf(l); // outermost first
+      const rr = R0 + k * GAP, y = pb + cOff + rr;
+      out.push(mkPipe(p, n.id, [{ x, y: pb }, { x, y }, { x: cx(l), y }, { x: cx(l), y: n.y }], [rr]));
+    }
+  }
+  const first = Math.min(lp, ...ls.map((l) => l.li)), last = Math.max(...ls.map((l) => l.li));
+  for (let k = first + 1; k <= last; k++) chans.set(k, [...(chans.get(k) || []), { p, lo: x0 - LANE_PAD, hi: x1 + LANE_PAD, dlo: x0, dhi: x1, bus: false }]);
+  for (let k = first; k < last; k++) held.set(k, [...(held.get(k) || []), [inL, inR]]);
+  return out;
 }
 
 const JOG_COST = 40; // a corridor that needs a run across costs this much more than a straight one
@@ -855,10 +932,12 @@ function shareLanes(legs) {
     return [...by.values()].map((h) => [h[0][0].passes[h[0][1]].span, h]);
   });
   for (const [[a0, b0], g] of split) {
-    const a = Number.isFinite(a0) ? a0 : b0 - 2 * R0 - 2 * LANE_PAD - g.length * GAP;
-    const b = Number.isFinite(b0) ? b0 : a0 + 2 * R0 + 2 * LANE_PAD + g.length * GAP;
     const next = ([leg, s]) => (s + 1 < leg.passes.length ? leg.passes[s + 1].want : leg.n.x + T / 2);
     const mid = g.reduce((t, e) => t + e[0].passes[e[1]].want, 0) / g.length;
+    // A corridor open to the map's edge reaches as far out as its pipes want to go.
+    const room = 2 * R0 + 2 * LANE_PAD + g.length * GAP;
+    const a = Number.isFinite(a0) ? a0 : Math.min(b0 - room, mid - room / 2);
+    const b = Number.isFinite(b0) ? b0 : Math.max(a0 + room, mid + room / 2);
     const key = (e) => {
       const nx = next(e), out = e[0].passes[e[1]].j;
       if (Math.abs(nx - mid) < 1) return [1, 0, 0];
@@ -949,9 +1028,16 @@ function layPipes(lines, at, dflt) {
   /** @type {Map<number, number[][]>} */
   const held = new Map();
   // Bunches in a block under their lead: the lower rows down the block's sides (MAP-14).
+  /** @type {Map<string, MapPipe[]>} */
+  const blocks = new Map();
   /** @type {Map<Leg, Rail>} */
   const rails = new Map();
-  for (const [p] of kids) blockRails(p, legs.filter((l) => l.p === p && !onBus(l)), layers, at, firstUnder(at.get(p).y + T), rails, chans, held);
+  for (const [p] of kids) {
+    if (legs.some((l) => l.p === p && onBus(l))) continue;
+    const bp = blockPipes(p, legs.filter((l) => l.p === p), at, firstUnder(at.get(p).y + T), led.has(p) ? DROP : DROP_TOP, chans, held);
+    if (bp.length) blocks.set(p, bp);
+    else blockRails(p, legs.filter((l) => l.p === p), layers, at, firstUnder(at.get(p).y + T), rails, chans, held);
+  }
   // The fans of reports right under their leads, as groups in the channel under each lead.
   for (const [p] of kids) {
     const pn = at.get(p), px = pn.x + T / 2;
@@ -1029,6 +1115,7 @@ function layPipes(lines, at, dflt) {
   }
   const out = [];
   for (const [p] of kids) {
+    if (blocks.has(p)) { out.push(...blocks.get(p)); continue; }
     const pn = at.get(p), mine = solid.filter((l) => l.p === p), bs = buses.get(p) || [];
     const px = pn.x + T / 2, pb = pn.y + T;
     // The bundle: its runs fit between the lead and the tops of the row under it. A bus is one
