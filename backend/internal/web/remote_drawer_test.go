@@ -24,4 +24,11 @@ func TestRemoteAgentTerminalHint(t *testing.T) {
 	if strings.Contains(js, "agentctl attach ${") {
 		t.Error("the drawer still gives an agentctl attach line")
 	}
+
+	// A call waiting for a machine that is still connecting goes out once
+	// it answers; for one that was away, once it is back.
+	if !strings.Contains(js, "?.connecting ? 'goes out once it answers' : 'goes out once it is back'") || strings.Count(js, "goesOut(") < 2 ||
+		!strings.Contains(js, "out once it ${m.connecting ? 'answers' : 'is back'}") {
+		t.Error("the wait wording doesn't tell a connecting machine from one that is away")
+	}
 }

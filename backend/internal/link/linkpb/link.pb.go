@@ -5250,6 +5250,7 @@ type MachineInfo struct {
 	Platform      string                 `protobuf:"bytes,8,opt,name=platform,proto3" json:"platform,omitempty"`            // "macOS", "Linux" or "Windows"; empty until it was reached once
 	Agents        uint32                 `protobuf:"varint,9,opt,name=agents,proto3" json:"agents,omitempty"`               // how many agents it runs
 	Color         uint32                 `protobuf:"varint,10,opt,name=color,proto3" json:"color,omitempty"`                // its colour, 0..7
+	Connecting    bool                   `protobuf:"varint,11,opt,name=connecting,proto3" json:"connecting,omitempty"`      // the first heartbeat hasn't finished yet: shown as reachable, no round trip
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5352,6 +5353,13 @@ func (x *MachineInfo) GetColor() uint32 {
 		return x.Color
 	}
 	return 0
+}
+
+func (x *MachineInfo) GetConnecting() bool {
+	if x != nil {
+		return x.Connecting
+	}
+	return false
 }
 
 type QueueList struct {
@@ -6475,7 +6483,7 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\bmachines\x18\x01 \x03(\v2\x1f.agentsdeck.link.v1.MachineInfoR\bmachines\x12\x1b\n" +
 	"\tthis_name\x18\x02 \x01(\tR\bthisName\x12\x1d\n" +
 	"\n" +
-	"this_color\x18\x03 \x01(\rR\tthisColor\"\x91\x02\n" +
+	"this_color\x18\x03 \x01(\rR\tthisColor\"\xb1\x02\n" +
 	"\vMachineInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\treachable\x18\x02 \x01(\bR\treachable\x12\"\n" +
@@ -6487,7 +6495,10 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\bplatform\x18\b \x01(\tR\bplatform\x12\x16\n" +
 	"\x06agents\x18\t \x01(\rR\x06agents\x12\x14\n" +
 	"\x05color\x18\n" +
-	" \x01(\rR\x05color\"]\n" +
+	" \x01(\rR\x05color\x12\x1e\n" +
+	"\n" +
+	"connecting\x18\v \x01(\bR\n" +
+	"connecting\"]\n" +
 	"\tQueueList\x12:\n" +
 	"\aprompts\x18\x01 \x03(\v2 .agentsdeck.link.v1.QueuedPromptR\aprompts\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\rR\x05total\"d\n" +

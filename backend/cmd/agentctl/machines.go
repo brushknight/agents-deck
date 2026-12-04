@@ -138,9 +138,13 @@ func machinesList() error {
 	return tw.Flush()
 }
 
-// machineStatus is the STATUS column: "online · 38 ms", or the away word
-// with since when ("out of reach since 10:31", or a day for older ones).
+// machineStatus is the STATUS column: "connecting" until the first
+// heartbeat finishes, then "online · 38 ms", or the away word with since when
+// ("out of reach since 10:31", or a day for older ones).
 func machineStatus(st node.State, now time.Time) string {
+	if st.Connecting {
+		return "connecting"
+	}
 	if st.Reachable {
 		return fmt.Sprintf("online · %d ms", st.RTTMs)
 	}

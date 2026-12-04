@@ -497,6 +497,7 @@ typedef struct _agentsdeck_link_v1_MachineInfo {
     char platform[12]; /* "macOS", "Linux" or "Windows"; empty until it was reached once */
     uint32_t agents; /* how many agents it runs */
     uint32_t color; /* its colour, 0..7 */
+    bool connecting; /* the first heartbeat hasn't finished yet: shown as reachable, no round trip */
 } agentsdeck_link_v1_MachineInfo;
 
 /* The prompts queued for an agent, next first: the first few (total says how
@@ -973,7 +974,7 @@ extern "C" {
 #define agentsdeck_link_v1_AccountList_init_default {0, {agentsdeck_link_v1_AccountInfo_init_default, agentsdeck_link_v1_AccountInfo_init_default, agentsdeck_link_v1_AccountInfo_init_default, agentsdeck_link_v1_AccountInfo_init_default}}
 #define agentsdeck_link_v1_AccountInfo_init_default {"", "", 0}
 #define agentsdeck_link_v1_MachineList_init_default {0, {agentsdeck_link_v1_MachineInfo_init_default, agentsdeck_link_v1_MachineInfo_init_default, agentsdeck_link_v1_MachineInfo_init_default, agentsdeck_link_v1_MachineInfo_init_default}, "", 0}
-#define agentsdeck_link_v1_MachineInfo_init_default {"", 0, 0, 0, "", 0, 0, "", 0, 0}
+#define agentsdeck_link_v1_MachineInfo_init_default {"", 0, 0, 0, "", 0, 0, "", 0, 0, 0}
 #define agentsdeck_link_v1_QueueList_init_default {0, {agentsdeck_link_v1_QueuedPrompt_init_default, agentsdeck_link_v1_QueuedPrompt_init_default, agentsdeck_link_v1_QueuedPrompt_init_default, agentsdeck_link_v1_QueuedPrompt_init_default}, 0}
 #define agentsdeck_link_v1_QueuedPrompt_init_default {"", "", "", 0}
 #define agentsdeck_link_v1_RestoreResult_init_default {0, {agentsdeck_link_v1_Restored_init_default, agentsdeck_link_v1_Restored_init_default, agentsdeck_link_v1_Restored_init_default, agentsdeck_link_v1_Restored_init_default, agentsdeck_link_v1_Restored_init_default, agentsdeck_link_v1_Restored_init_default, agentsdeck_link_v1_Restored_init_default, agentsdeck_link_v1_Restored_init_default, agentsdeck_link_v1_Restored_init_default, agentsdeck_link_v1_Restored_init_default, agentsdeck_link_v1_Restored_init_default, agentsdeck_link_v1_Restored_init_default, agentsdeck_link_v1_Restored_init_default, agentsdeck_link_v1_Restored_init_default, agentsdeck_link_v1_Restored_init_default, agentsdeck_link_v1_Restored_init_default}}
@@ -1042,7 +1043,7 @@ extern "C" {
 #define agentsdeck_link_v1_AccountList_init_zero {0, {agentsdeck_link_v1_AccountInfo_init_zero, agentsdeck_link_v1_AccountInfo_init_zero, agentsdeck_link_v1_AccountInfo_init_zero, agentsdeck_link_v1_AccountInfo_init_zero}}
 #define agentsdeck_link_v1_AccountInfo_init_zero {"", "", 0}
 #define agentsdeck_link_v1_MachineList_init_zero {0, {agentsdeck_link_v1_MachineInfo_init_zero, agentsdeck_link_v1_MachineInfo_init_zero, agentsdeck_link_v1_MachineInfo_init_zero, agentsdeck_link_v1_MachineInfo_init_zero}, "", 0}
-#define agentsdeck_link_v1_MachineInfo_init_zero {"", 0, 0, 0, "", 0, 0, "", 0, 0}
+#define agentsdeck_link_v1_MachineInfo_init_zero {"", 0, 0, 0, "", 0, 0, "", 0, 0, 0}
 #define agentsdeck_link_v1_QueueList_init_zero   {0, {agentsdeck_link_v1_QueuedPrompt_init_zero, agentsdeck_link_v1_QueuedPrompt_init_zero, agentsdeck_link_v1_QueuedPrompt_init_zero, agentsdeck_link_v1_QueuedPrompt_init_zero}, 0}
 #define agentsdeck_link_v1_QueuedPrompt_init_zero {"", "", "", 0}
 #define agentsdeck_link_v1_RestoreResult_init_zero {0, {agentsdeck_link_v1_Restored_init_zero, agentsdeck_link_v1_Restored_init_zero, agentsdeck_link_v1_Restored_init_zero, agentsdeck_link_v1_Restored_init_zero, agentsdeck_link_v1_Restored_init_zero, agentsdeck_link_v1_Restored_init_zero, agentsdeck_link_v1_Restored_init_zero, agentsdeck_link_v1_Restored_init_zero, agentsdeck_link_v1_Restored_init_zero, agentsdeck_link_v1_Restored_init_zero, agentsdeck_link_v1_Restored_init_zero, agentsdeck_link_v1_Restored_init_zero, agentsdeck_link_v1_Restored_init_zero, agentsdeck_link_v1_Restored_init_zero, agentsdeck_link_v1_Restored_init_zero, agentsdeck_link_v1_Restored_init_zero}}
@@ -1203,6 +1204,7 @@ extern "C" {
 #define agentsdeck_link_v1_MachineInfo_platform_tag 8
 #define agentsdeck_link_v1_MachineInfo_agents_tag 9
 #define agentsdeck_link_v1_MachineInfo_color_tag 10
+#define agentsdeck_link_v1_MachineInfo_connecting_tag 11
 #define agentsdeck_link_v1_MachineList_machines_tag 1
 #define agentsdeck_link_v1_MachineList_this_name_tag 2
 #define agentsdeck_link_v1_MachineList_this_color_tag 3
@@ -1893,7 +1895,8 @@ X(a, STATIC,   SINGULAR, UINT32,   waiting,           6) \
 X(a, STATIC,   SINGULAR, BOOL,     one_way,           7) \
 X(a, STATIC,   SINGULAR, STRING,   platform,          8) \
 X(a, STATIC,   SINGULAR, UINT32,   agents,            9) \
-X(a, STATIC,   SINGULAR, UINT32,   color,            10)
+X(a, STATIC,   SINGULAR, UINT32,   color,            10) \
+X(a, STATIC,   SINGULAR, BOOL,     connecting,       11)
 #define agentsdeck_link_v1_MachineInfo_CALLBACK NULL
 #define agentsdeck_link_v1_MachineInfo_DEFAULT NULL
 
@@ -2167,8 +2170,8 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_ListMachines_size     0
 #define agentsdeck_link_v1_LiveSession_size      300
 #define agentsdeck_link_v1_LiveSessions_size     2424
-#define agentsdeck_link_v1_MachineInfo_size      111
-#define agentsdeck_link_v1_MachineList_size      492
+#define agentsdeck_link_v1_MachineInfo_size      113
+#define agentsdeck_link_v1_MachineList_size      500
 #define agentsdeck_link_v1_MagicView_size        208
 #define agentsdeck_link_v1_Magic_size            8
 #define agentsdeck_link_v1_MoveAttention_size    19
