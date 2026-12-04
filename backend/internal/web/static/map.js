@@ -181,6 +181,21 @@ function halfVars(e) {
 // A project's colour: its agents' hat colour (ink lifted so it reads on the dark map).
 const HAT_TAG = { teal: '#4FB3A6', blue: '#6F8FD8', yellow: '#E8B94A', green: '#6DBE6A', purple: '#A68BD8', pink: '#E58BB0', sky: '#5EC4D6', ink: '#9A968C' };
 
+// tagOf: the tag above an agent's tile: its project's name in its hat's colour, or, with no
+// project, its folder's name in a colour of the same set picked by the name (the same name,
+// the same colour, every time). Empty with neither.
+/** @param {DeckAgent} [a] @returns {string[]} the name, then its colour */
+function tagOf(a) {
+  if (!a) return ['', ''];
+  if (a.project?.name) return [a.project.name, HAT_TAG[a.hat?.color] || HAT_TAG.ink];
+  const name = a.folder || String(a.cwd || '').replace(/[/\\]+$/, '').split(/[/\\]/).pop() || '';
+  if (!name) return ['', ''];
+  const cols = Object.values(HAT_TAG).filter((c) => c !== HAT_TAG.ink);
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return [name, cols[h % cols.length]];
+}
+
 const CLOCK = '<svg viewBox="0 0 16 16" width="100%" height="100%" fill="none" stroke="#0A0A0A" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.4l2.2 1.4"/></svg>';
 
 /** @param {string} tag @param {Object<string, any>} attrs @param {...(Node|string)} kids */
@@ -225,58 +240,127 @@ function qnodeSpot(n, at) {
   return sides.find(free) || sides[0];
 }
 
-// hierarchyPipes: one pipe per line, from the lead's bottom to the report's top, bundled GAP
-// apart under the lead with the corners on one centre (the website's agent lines).
+// The pipes follow board MAP-01: from a lead's bottom centre a short trunk down to a bus just
+// above its reports' row, the bus spanning only those reports, and a short drop into each
+// report's top centre. Reports wrapped in more rows get a bus above each row, reached by a
+// spine down the column gap nearest the lead's centre. Every lead and report pair is still a
+// pipe of its own (comets run from lead to report); pipes share the trunk and bus by drawing
+// over each other.
+
+const TAG_H = 26; // the project tag above a tile, and a little air
+const BUS = 30; // a bus runs this far above its row's tiles (clear of their tags)
+const LANES = [10, 15, 20]; // traffic lanes under a row, below the next row's buses
+
+/** mkPipe: a pipe through pts, with repeated and straight-through points dropped and a round
+ * corner at every turn. @param {string} a @param {string} b @param {MapPoint[]} pts @returns {MapPipe} */
+function mkPipe(a, b, pts) {
+  const q = pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) > 0.5);
+  const out = q.filter((p, i) => {
+    if (i === 0 || i === q.length - 1) return true;
+    const s = q[i - 1], e = q[i + 1];
+    return Math.abs((p.x - s.x) * (e.y - p.y) - (p.y - s.y) * (e.x - p.x)) > 0.5; // not on the line through its neighbours
+  });
+  return { pts: out, radii: out.slice(2).map(() => R0), a, b };
+}
+
+/** freeX: the x nearest want where a vertical run from y0 to y1 crosses no tile (or its tag),
+ * keeping pad from tile edges. @param {Map<string, MapNode>} at @param {number} y0 @param {number} y1
+ * @param {number} want @param {number} pad @returns {number} */
+function freeX(at, y0, y1, want, pad) {
+  const lo = Math.min(y0, y1), hi = Math.max(y0, y1);
+  const obs = [...at.values()].filter((o) => o.y - TAG_H < hi && o.y + T > lo);
+  const free = (x) => !obs.some((o) => x > o.x - pad + 0.5 && x < o.x + T + pad - 0.5);
+  if (free(want)) return want;
+  const cands = obs.flatMap((o) => [o.x - pad, o.x + T + pad]).filter(free);
+  return cands.reduce((best, x) => (Math.abs(x - want) < Math.abs(best - want) ? x : best), cands[0] ?? want);
+}
+
+/** colFree: whether a vertical run at x from y0 to y1 crosses no tile. @param {Map<string, MapNode>} at
+ * @param {number} x @param {number} y0 @param {number} y1 */
+const colFree = (at, x, y0, y1) => freeX(at, y0, y1, x, 0) === x;
+
+/** busAbove: the y of the bus over a row whose tiles start at top, with the lead's bottom at pb.
+ * @param {number} pb @param {number} top */
+const busAbove = (pb, top) => Math.max(top - BUS, pb + Math.min(12, (top - pb) / 2));
+
+/** rowsOf: nodes grouped into rows by their top (within half a tile), top row first.
+ * @param {MapNode[]} ns @returns {MapNode[][]} */
+function rowsOf(ns) {
+  const rows = [];
+  for (const n of [...ns].sort((p, q) => p.y - q.y)) {
+    const r = rows[rows.length - 1];
+    if (r && n.y - r[0].y < T / 2) r.push(n); else rows.push([n]);
+  }
+  return rows;
+}
+
+// hierarchyPipes: for every lead, its pipes to its reports (see above). A report that isn't
+// below its lead (moved by hand) gets a short route of its own: down under the lead, along to
+// the free column beside the report, and into its side.
 /** @param {MapData} m @param {Map<string, MapNode>} at @returns {MapPipe[]} */
 function hierarchyPipes(m, at) {
   const kids = new Map();
   for (const [p, c] of m.lines) {
-    if (at.has(p) && at.has(c)) kids.set(p, [...(kids.get(p) || []), c]);
+    if (at.has(p) && at.has(c) && p !== c) kids.set(p, [...(kids.get(p) || []), at.get(c)]);
   }
   const out = [];
   for (const [p, cs] of kids) {
     const pn = at.get(p);
     const px = pn.x + T / 2, pb = pn.y + T;
-    cs.sort((x, y) => at.get(x).x - at.get(y).x);
-    const n = cs.length;
-    const sx = cs.map((_, i) => px + (i - (n - 1) / 2) * GAP);
-    const left = [], right = [];
-    cs.forEach((c, i) => { const cx = at.get(c).x + T / 2; if (cx < sx[i] - 0.5) left.push(i); else if (cx > sx[i] + 0.5) right.push(i); });
-    const run = new Map(); // index -> [run y, radius]: the leftmost left turner is innermost
-    left.forEach((i, k) => run.set(i, [pb + 6 + R0 + k * GAP, R0 + k * GAP]));
-    [...right].reverse().forEach((i, k) => run.set(i, [pb + 6 + R0 + k * GAP, R0 + k * GAP]));
-    cs.forEach((c, i) => {
-      const cn = at.get(c);
-      const cx = cn.x + T / 2, ct = cn.y;
-      const [ry, rr] = run.get(i) || [null, R0];
-      if (ct > pb + 30) {
-        out.push(ry === null ? { pts: [{ x: sx[i], y: pb }, { x: cx, y: ct }], radii: [], a: p, b: c }
-          : { pts: [{ x: sx[i], y: pb }, { x: sx[i], y: ry }, { x: cx, y: ry }, { x: cx, y: ct }], radii: [rr, R0], a: p, b: c });
-      } else {
-        out.push(around(pn, cn, p, c, (i - (n - 1) / 2) * GAP));
-      }
-    });
+    const below = cs.filter((c) => c.y - TAG_H > pb + 8);
+    const rows = rowsOf(below);
+    if (rows.length) {
+      const top0 = Math.min(...rows[0].map((c) => c.y));
+      const y0 = busAbove(pb, top0); // the first bus: every pipe to a report below runs through it
+      const trunkOK = colFree(at, px, pb + 1, y0);
+      rows.forEach((row, k) => {
+        const top = Math.min(...row.map((c) => c.y));
+        const yb = k === 0 ? y0 : busAbove(Math.max(...rows[k - 1].map((c) => c.y)) + T, top);
+        // A row further down is reached down the free column nearest the lead's centre.
+        const sx = k === 0 && trunkOK ? px : freeX(at, trunkOK ? y0 : pb + 12, yb, px, 15);
+        for (const c of row) {
+          const cx = c.x + T / 2;
+          const start = trunkOK ? [{ x: px, y: pb }, { x: px, y: y0 }] : [{ x: px, y: pb }, { x: px, y: pb + 12 }, { x: sx, y: pb + 12 }];
+          out.push(mkPipe(p, c.id, [...start, { x: sx, y: start[start.length - 1].y }, { x: sx, y: yb }, { x: cx, y: yb }, { x: cx, y: c.y }]));
+        }
+      });
+    }
+    for (const c of cs) if (!below.includes(c)) out.push(sideways(at, pn, c, p, c.id));
   }
   return out;
 }
 
-// around: a pipe from a's bottom to b's top when b isn't below a: down a little, along the
-// column gap beside b, then over its top.
-/** @param {MapNode} an @param {MapNode} bn @param {string} a @param {string} b @param {number} off @returns {MapPipe} */
-function around(an, bn, a, b, off = 0) {
-  const ax = an.x + T / 2 + off, ab = an.y + T;
-  const gx = bn.x > an.x ? bn.x - 13 : bn.x + T + 13;
-  const y1 = ab + 18, yb = bn.y - 40;
-  return { pts: [{ x: ax, y: ab }, { x: ax, y: y1 }, { x: gx, y: y1 }, { x: gx, y: yb }, { x: bn.x + T / 2, y: yb }, { x: bn.x + T / 2, y: bn.y }], radii: [R0, R0, R0, R0], a, b };
+// sideways: a hierarchy pipe to a report that isn't below its lead: from the lead's bottom,
+// along under the lead's row to the free column on the near side of the report, up or down it,
+// and into the report's side, so it never runs along a bus over the report's row.
+/** @param {Map<string, MapNode>} at @param {MapNode} an @param {MapNode} bn @param {string} a @param {string} b @returns {MapPipe} */
+function sideways(at, an, bn, a, b) {
+  const ax = an.x + T / 2, ab = an.y + T, my = bn.y + T / 2;
+  const y1 = ab + 12;
+  const left = bn.x + T / 2 > ax; // the report is to the right: in at its left side
+  const gx = freeX(at, y1, my, left ? bn.x - 15 : bn.x + T + 15, 15);
+  return mkPipe(a, b, [{ x: ax, y: ab }, { x: ax, y: y1 }, { x: gx, y: y1 }, { x: gx, y: my }, { x: left ? bn.x : bn.x + T, y: my }]);
 }
 
 // trafficPipes: a pipe of its own for every pair of agents that talked in the last 24 hours
-// with no hierarchy line between them. Siblings meet under their row.
+// with no hierarchy line between them (board MAP-03). Lines leave and enter tiles at the bottom
+// and run in lanes just under a row, above the buses to the next row, so they never run along a
+// hierarchy line. Agents in different rows are joined down a free column beside the higher one.
 /** @param {MapData} m @param {Map<string, MapNode>} at @param {MapPipe[]} hier @returns {MapPipe[]} */
 function trafficPipes(m, at, hier) {
   const has = new Set(hier.flatMap((p) => [`${p.a}>${p.b}`, `${p.b}>${p.a}`]));
   const out = [];
-  let row = 0;
+  /** @type {Map<number, number[][]>} a row's bottom -> the [x0, x1] spans taken in each lane */
+  const taken = new Map();
+  const lane = (y, x0, x1) => { // the first lane under the row at y free between x0 and x1
+    const ls = taken.get(Math.round(y)) || LANES.map(() => []);
+    taken.set(Math.round(y), ls);
+    const lo = Math.min(x0, x1) - 4, hi = Math.max(x0, x1) + 4;
+    let i = ls.findIndex((spans) => !spans.some(([s, e]) => s < hi && e > lo));
+    if (i < 0) i = ls.reduce((b, s, j) => (s.length < ls[b].length ? j : b), 0);
+    ls[i].push([lo, hi]);
+    return y + LANES[i];
+  };
   for (const t of m.traffic || []) {
     if (t.from === UNKNOWN && at.has(t.to)) { // a dashed line from a "?" beside the agent
       const id = unknownID(t.to);
@@ -289,11 +373,20 @@ function trafficPipes(m, at, hier) {
     if (has.has(key) || !at.has(t.from) || !at.has(t.to) || t.from === t.to) continue;
     has.add(key); has.add(`${t.to}>${t.from}`);
     const an = at.get(t.from), bn = at.get(t.to);
-    if (Math.abs(an.y - bn.y) < 1) {
-      const y = an.y + T + 34 + GAP * (row++ % 4);
-      out.push({ pts: [{ x: an.x + T / 2, y: an.y + T }, { x: an.x + T / 2, y }, { x: bn.x + T / 2, y }, { x: bn.x + T / 2, y: bn.y + T }], radii: [R0, R0], a: t.from, b: t.to });
+    const ax = an.x + T / 2, bx = bn.x + T / 2, ab = an.y + T, bb = bn.y + T;
+    if (Math.abs(an.y - bn.y) < T / 2) {
+      const y = lane(Math.max(ab, bb), ax, bx);
+      out.push(mkPipe(t.from, t.to, [{ x: ax, y: ab }, { x: ax, y }, { x: bx, y }, { x: bx, y: bb }]));
     } else {
-      out.push(around(an, bn, t.from, t.to));
+      // The higher agent's line goes down the free column beside it, then along under the lower
+      // agent's row: the long run stays under the lower row, clear of the buses above it.
+      const up = an.y < bn.y ? an : bn, lo = up === an ? bn : an;
+      const ux = up.x + T / 2, lx = lo.x + T / 2, ub = up.y + T, lb = lo.y + T;
+      const want = lo.x > up.x ? up.x + T + 11 : up.x - 11; // off the gap's centre, where a hierarchy spine runs
+      const gx = freeX(at, ub + LANES[0], lb + LANES[0], want, 11);
+      const yu = lane(ub, ux, gx), yl = lane(lb, gx, lx);
+      const pts = [{ x: ux, y: ub }, { x: ux, y: yu }, { x: gx, y: yu }, { x: gx, y: yl }, { x: lx, y: yl }, { x: lx, y: lb }];
+      out.push(mkPipe(t.from, t.to, up === an ? pts : pts.reverse()));
     }
   }
   return out;
@@ -500,8 +593,8 @@ export class AgentMap {
     let look = n.gone || !a ? 'gone' : lookOf(a);
     if (look === 'vivid' && this.filters.size && ![...this.filters].some((f) => FILTERS[f](n, a))) look = 'half';
     this.looks.set(n.id, look);
-    const tagColor = a?.project ? HAT_TAG[a.hat?.color] || HAT_TAG.ink : '';
-    const sig = [look, a?.project?.name || '', tagColor, n.stuck, n.orphan, a?.status, !!n.gone, this.sel.has(n.id)].join('|');
+    const [tagName, tagColor] = tagOf(a);
+    const sig = [look, tagName, tagColor, n.stuck, n.orphan, a?.status, !!n.gone, this.sel.has(n.id)].join('|');
     if (a) { // the tile updates itself in place (its critter keeps moving)
       const t = this.deps.tile(a, look);
       if (t.parentNode !== box) box.prepend(t);
@@ -514,7 +607,7 @@ export class AgentMap {
     if (!a) box.append(el('div', { class: 'ghostnd', text: 'gone', title: `${n.id}: in the team file, not on the deck` }));
     if (n.stuck) box.append(el('span', { class: 'mk', title: 'Stuck: no change for a while', html: CLOCK }));
     if (n.orphan) box.append(el('span', { class: 'orph', title: 'Orphan: its project has a team, but it has no lead here' }, el('i'), el('b', { text: '?' })));
-    if (a?.project?.name) box.append(el('span', { class: 'ptag', text: a.project.name, vars: { '--gc': look === 'half' ? dim(tagColor) : tagColor } }));
+    if (tagName) box.append(el('span', { class: 'ptag', text: tagName, vars: { '--gc': look === 'half' ? dim(tagColor) : tagColor } }));
     // The chip, for far zoom: status colour, title.
     const chipCol = look === 'half' ? dim('#FF4D00') : look === 'gone' ? '#7A776F' : a?.status === 'error' ? '#F2766B' : '#FF4D00';
     box.append(el('div', { class: `chipv${a?.status === 'waiting' ? ' wait' : ''}${a && a.status === 'idle' && a.unseen ? ' check' : ''}`, vars: { '--c': chipCol } },
