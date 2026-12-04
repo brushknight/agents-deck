@@ -1115,7 +1115,10 @@ const TIP = {
   kids: 6, // its reports: as many as fit on the reporting line
   ring: 20, // the wait ring's radius
   stuckMs: 30 * 60 * 1000, // the deck's default "stuck after": the wait ring is full then
+  bridgeMs: 350, // the pointer may leave the tile this long, on its way into the tooltip
 };
+// What each action icon does, as its button says it.
+const TIP_LABEL = { locate: 'Show it in the middle of the map', term: 'Open its terminal', send: 'Send it a prompt', stop: 'Stop this turn', restart: 'Restart it on the same conversation', reply: 'Answer in your own words' };
 // Shown for these statuses only: the rest have nothing the tile doesn't show.
 const TIP_STATUS = new Set(['running', 'waiting', 'error']);
 
@@ -1124,15 +1127,65 @@ class MapTip {
   constructor(map) {
     this.map = map;
     this.id = '';
-    this.box = el('div', { class: 'maptip', role: 'tooltip', hidden: true });
+    this.box = el('div', { class: 'maptip', role: 'dialog', 'aria-label': 'The agent, and what you can do', hidden: true });
     map.cv.append(this.box);
+    this.bridge = 0; // the timer that hides it once the pointer has left both the tile and the tooltip
     const cv = map.cv;
     cv.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch') return;
+      if (this.box.contains(e.target)) { this.hold(); return; } // in the tooltip: it stays, and its icons work
       const n = this.busy() ? null : e.target.closest?.('.mnode');
-      this.show(n && cv.contains(n) && !n.closest('.maplegend') ? n.dataset.id : '');
+      const id = n && cv.contains(n) && !n.closest('.maplegend') ? n.dataset.id : '';
+      if (id) { this.hold(); this.show(id); } else if (this.id) this.later(); // off the tile: a moment to reach the tooltip
     });
-    for (const ev of ['pointerleave', 'pointerdown', 'wheel', 'contextmenu']) cv.addEventListener(ev, () => this.show(''), { passive: true });
+    this.box.addEventListener('pointerleave', () => this.later());
+    cv.addEventListener('pointerleave', () => this.later());
+    for (const ev of ['pointerdown', 'wheel', 'contextmenu']) cv.addEventListener(ev, (e) => { if (!this.box.contains(e.target)) { this.hold(); this.show(''); } }, { passive: true });
+  }
+
+  /** hold keeps the tooltip open. */
+  hold() { clearTimeout(this.bridge); this.bridge = 0; }
+
+  /** later hides the tooltip after the bridge time, unless the pointer gets back onto it or its tile. */
+  later() {
+    if (this.bridge) return;
+    this.bridge = setTimeout(() => { this.bridge = 0; this.show(''); }, TIP.bridgeMs);
+  }
+
+  /** act runs an action icon for the agent the tooltip shows. @param {keyof typeof TIP_ICON} what */
+  async act(what) {
+    const m = this.map, id = this.id;
+    const a = m.deps.agents().find((x) => x.id === id);
+    if (!a) return;
+    const name = a.title || a.folder || 'the agent';
+    const post = (path, body) => m.deps.api('POST', path, body || {});
+    const q = encodeURIComponent(id);
+    try {
+      if (what === 'locate') {
+        const n = m.data.nodes.find((x) => x.id === id);
+        if (n) m.center({ x: n.x + T / 2, y: n.y + T / 2 }, m.s);
+        return;
+      }
+      if (what === 'send' || what === 'reply') { this.show(''); m.deps.open(id); return; }
+      if (what === 'term') { await post(`/v1/agents/${q}/focus`); m.deps.toast(`Opened ${name}'s terminal`); return; }
+      if (what === 'stop') { await post(`/v1/agents/${q}/interrupt`); m.deps.toast(`Stopped ${name}'s turn`); return; }
+      if (what === 'restart') { await post(`/admin/v1/agents/${q}/restart`); m.deps.toast(`Restarting ${name}`); }
+    } catch (e) {
+      m.deps.toast(`That didn't work for ${name}: ${e.message}`, true);
+    }
+  }
+
+  /** answer picks one of a waiting agent's answers. @param {string} key */
+  async answer(key) {
+    const m = this.map, id = this.id;
+    const a = m.deps.agents().find((x) => x.id === id);
+    if (!a?.waiting) return;
+    try {
+      await m.deps.api('POST', `/v1/agents/${encodeURIComponent(id)}/answer`, { promptId: a.waiting.id, key });
+      m.deps.toast(`Answered ${key} for ${a.title || a.folder || 'the agent'}`);
+    } catch (e) {
+      m.deps.toast(`The answer didn't go: ${e.message}`, true);
+    }
   }
 
   /** busy: a drag, pan, marquee, wheel gesture or menu is on. */
@@ -1166,13 +1219,14 @@ class MapTip {
     const frac = a.status === 'waiting' ? this.waited(a, node) : 0;
     const kids = this.kidsOf(node.id);
     const pose = (id) => this.map.nodes.get(id)?.querySelector(':scope > .tile .spr')?.dataset.pose || '';
-    const sig = JSON.stringify([this.id, a.status, a.title || a.folder, node.parent, node.orphan, (a.waiting?.options || []).length, frac.toFixed(2),
+    const keys = (a.waiting?.options || []).map((o, i) => String(o.key || i + 1)); // the deck always sends a key; its place is the fallback
+    const sig = JSON.stringify([this.id, a.status, a.title || a.folder, node.parent, node.orphan, keys, frac.toFixed(2),
       talks.map((t) => [t.id, t.dir, pose(t.id)]), kids.map((k) => [k, pose(k)]), pose(node.parent), pose(node.id)]);
     if (sig === this.sig && !this.box.hidden) { this.place(); return; }
     this.sig = sig;
     const parts = [el('div', { class: 'tp-name', text: a.title || a.folder || 'agent' }), this.lineage(node, kids)];
     if (a.status === 'running') parts.push(this.talked(talks), this.acts(['locate', 'term', 'send', 'stop']));
-    else if (a.status === 'waiting') parts.push(el('div', { class: 'tp-row' }, this.waitRing(frac), this.choices((a.waiting?.options || []).length)), this.acts(['locate', 'term', 'send']));
+    else if (a.status === 'waiting') parts.push(el('div', { class: 'tp-row' }, this.waitRing(frac), this.choices(keys)), this.acts(['locate', 'term', 'send']));
     else parts.push(el('div', { class: 'tp-row' }, el('div', { class: 'tp-err', html: `<span class="tp-ering"></span><span class="tp-tool">${tipIcon('term', 26)}<i></i></span>` })), this.acts(['locate', 'term', 'restart'], 'restart'));
     this.box.replaceChildren(...parts);
     this.box.hidden = false;
@@ -1261,14 +1315,21 @@ class MapTip {
       + '<path d="M20 16h12M20 36h12M21 16c0 5 5 6 5 10s-5 5-5 10M31 16c0 5-5 6-5 10s5 5 5 10" fill="none" stroke="#E8E4DC" stroke-width="1.8" stroke-linecap="round"/></svg>' });
   }
 
-  /** choices: a key per answer it offers, then reply. @param {number} n */
-  choices(n) {
-    return el('div', { class: 'tp-ch' }, ...Array.from({ length: n }, (_, k) => el('span', { class: 'tp-key', text: String(k + 1) })), el('span', { class: 'tp-b hot', html: tipIcon('reply') }));
+  /** choices: a key per answer it offers, then reply. @param {string[]} keys */
+  choices(keys) {
+    return el('div', { class: 'tp-ch' },
+      ...keys.map((k) => el('button', { type: 'button', class: 'tp-key', text: k, title: `Answer ${k}`, 'aria-label': `Answer ${k}`, onclick: () => this.answer(k) })),
+      this.button('reply', 'hot'));
+  }
+
+  /** button: one action icon. @param {keyof typeof TIP_ICON} n @param {string} [cls] */
+  button(n, cls = '') {
+    return el('button', { type: 'button', class: `tp-b ${cls}`.trim(), title: TIP_LABEL[n], 'aria-label': TIP_LABEL[n], html: tipIcon(n), onclick: () => this.act(n) });
   }
 
   /** acts: what can be done to it, as icons. @param {(keyof typeof TIP_ICON)[]} items @param {string} [hot] */
   acts(items, hot) {
-    return el('div', { class: 'tp-acts' }, ...items.map((n) => el('span', { class: `tp-b${n === hot ? ' hot' : ''}`, html: tipIcon(n) })));
+    return el('div', { class: 'tp-acts' }, ...items.map((n) => this.button(n, n === hot ? 'hot' : '')));
   }
 }
 
@@ -1784,7 +1845,7 @@ export class AgentMap {
     }, { passive: false });
     cv.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.button !== 1) return;
-      if (e.target.closest('.mapbar, .maphint, .maplegend, .mapmenu, .mappick')) return;
+      if (e.target.closest('.mapbar, .maphint, .maplegend, .mapmenu, .mappick, .maptip')) return;
       this.closeMenus();
       const p = local(e);
       const node = e.target.closest('.mnode');
@@ -1899,7 +1960,7 @@ export class AgentMap {
     cv.addEventListener('pointerout', hover);
     // Right click on a tile: its menu. The wall only watches: no menu there.
     cv.addEventListener('contextmenu', (e) => {
-      if (e.target.closest('.mapbar, .maphint, .maplegend, .mapmenu, .mappick')) return;
+      if (e.target.closest('.mapbar, .maphint, .maplegend, .mapmenu, .mappick, .maptip')) return;
       e.preventDefault();
       const n = e.target.closest('.mnode');
       if (!n || this.wall) { this.closeMenus(); return; }
