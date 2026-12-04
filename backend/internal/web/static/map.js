@@ -1437,7 +1437,7 @@ export class AgentMap {
     cv.addEventListener('dragstart', (e) => e.preventDefault());
     // Right click on a tile: its menu. The wall only watches: no menu there.
     cv.addEventListener('contextmenu', (e) => {
-      if (e.target.closest('.mapbar, .maphint, .maphelp, .mapmenu, .mappick')) return;
+      if (e.target.closest('.mapbar, .maphint, .maplegend, .mapmenu, .mappick')) return;
       e.preventDefault();
       const n = e.target.closest('.mnode');
       if (!n || this.wall) { this.closeMenus(); return; }
