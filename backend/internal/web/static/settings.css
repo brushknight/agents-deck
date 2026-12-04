@@ -1494,9 +1494,11 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 .tgalert-i { width: 56px; height: 56px; flex: none; background: var(--term); color: var(--bad); display: flex; align-items: center; justify-content: center; }
 .nm.tgalert-t { font-size: 16px; color: var(--bad); white-space: normal; }
 .tgalert .sub b { color: var(--ink); }
-.ask.tgneed .af { width: 72px; height: 72px; color: var(--orange); }
+.ask.tgneed { gap: 12px; }
+.ask.tgneed .af { width: 64px; height: 64px; color: var(--orange); }
 .tgneed-t { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
 .tgneed-t b { font: 700 14px/19px var(--f-mono); }
+.tgneed-t b.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tgneed-t > span { font: 500 12px/17px var(--f-mono); }
 .btn.tgreview { background: var(--term); color: var(--orange); border-color: var(--term); flex: none; }
 .btn.tgreview:hover:not(:disabled) { color: var(--ink); background: var(--term); }
