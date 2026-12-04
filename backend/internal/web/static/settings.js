@@ -485,7 +485,7 @@ function needs(page) {
   return {
     home: ['update', 'devices', 'ports', 'state'], agent: ['state'], start: ['projects', 'agents', 'state', 'live'], general: ['settings'], agents: ['agents', 'live', 'settings'],
     boards: ['devices', 'ports', 'settings'], board: ['devices', 'ports', 'settings'], network: ['settings', 'devices'],
-    updates: ['update', 'devices'], machines: ['machines', 'settings'], troubleshoot: ['diag', 'system'], about: ['system', 'update', 'state'],
+    updates: ['update', 'devices'], machines: ['machines', 'settings', 'state'], troubleshoot: ['diag', 'system'], about: ['system', 'update', 'state'],
     newboard: ['ports', 'devices'], flash: ['devices', 'ports'],
   }[page] || [];
 }
@@ -4464,8 +4464,15 @@ function mnStatus(m) {
   return h('span', { class: 'chip mnst' }, m.awaySince ? `${w} since ${whenAt(m.awaySince)}` : w);
 }
 
+// mnAccounts: the accounts this machine's agents run in now, sorted so the
+// row doesn't reorder as agents come and go ("" with one account set up).
+function mnAccounts(name) {
+  const names = agentsList().filter((a) => a.machine === name && a.account?.name).map((a) => a.account.name);
+  return [...new Set(names)].sort().join(', ');
+}
+
 function mnMeta(m, self) {
-  const bits = [m.platform, m.version, plural(m.agents || 0, 'agent')];
+  const bits = [m.platform, m.version, plural(m.agents || 0, 'agent'), mnAccounts(m.name)];
   if (!self && m.reachable && m.rttMs) bits.push(`${m.rttMs} ms`);
   if (!self && m.reachable && !m.rttMs && !m.connecting) bits.push('< 1 ms');
   let s = bits.filter(Boolean).join(' · ');
