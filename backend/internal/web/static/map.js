@@ -263,6 +263,45 @@ function strokePipe(c, p) {
   c.stroke();
 }
 
+// ---- comets ---------------------------------------------------------------------------------
+
+// COMET: the website's comet, in screen pixels. A prompt runs orange from the sender; an answer
+// runs back in ink.
+const COMET = {
+  speed: 200, tail: 72, head: 16, width: 3, headWidth: 3.25, most: 3,
+  out: { tail: '#f97316', tailAlpha: 0.32, head: '#ffe0bd', headAlpha: 0.68, glow: 'rgba(249, 115, 22, 0.75)' },
+  back: { tail: '#E8E4DC', tailAlpha: 0.32, head: '#ffffff', headAlpha: 0.68, glow: 'rgba(232, 228, 220, 0.6)' },
+};
+
+/** pipePoints: a pipe's corners, from a to b (rev: b to a). @param {MapPipe} p @param {boolean} rev @returns {MapPoint[]} */
+const pipePoints = (p, rev) => (rev ? [...p.pts].reverse() : p.pts);
+
+/** @param {MapPoint[]} pts */
+const pathLength = (pts) => pts.slice(1).reduce((s, q, i) => s + Math.hypot(q.x - pts[i].x, q.y - pts[i].y), 0);
+
+/** strokeAlong strokes the part of a path between two distances from its start. @param {CanvasRenderingContext2D} c @param {MapPoint[]} pts @param {number} from @param {number} to */
+function strokeAlong(c, pts, from, to) {
+  from = Math.max(0, from);
+  if (to <= from) return;
+  c.beginPath();
+  let walked = 0, started = false;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    if (seg === 0) continue;
+    const s0 = Math.max(from, walked), s1 = Math.min(to, walked + seg);
+    if (s1 > s0) {
+      const at = (d) => ({ x: a.x + ((b.x - a.x) * (d - walked)) / seg, y: a.y + ((b.y - a.y) * (d - walked)) / seg });
+      const p0 = at(s0), p1 = at(s1);
+      if (!started) { c.moveTo(p0.x, p0.y); started = true; }
+      c.lineTo(p1.x, p1.y);
+    }
+    walked += seg;
+    if (walked >= to) break;
+  }
+  c.stroke();
+}
+
 // ---- the map ----------------------------------------------------------------------------------
 
 export class AgentMap {
@@ -433,10 +472,54 @@ export class AgentMap {
     this.placeSelbox(at);
     const hier = hierarchyPipes(this.data, at);
     const half = (id) => this.looks.get(id) === 'half';
-    for (const p of [...hier, ...trafficPipes(this.data, at, hier)]) {
+    this.pipes = [...hier, ...trafficPipes(this.data, at, hier)];
+    for (const p of this.pipes) {
       c.strokeStyle = pipeColor(half(p.a) && half(p.b));
       strokePipe(c, p);
     }
+    this.drawComets(c);
+  }
+
+  // ---- comets: one per traffic event, along its line, then gone ------------------------------
+
+  /** comet starts one for a traffic event (GET /v1/events "traffic"). @param {MapTraffic} ev */
+  comet(ev) {
+    if (!ev || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.hidden) return;
+    const p = (this.pipes || []).find((q) => (q.a === ev.from && q.b === ev.to) || (q.a === ev.to && q.b === ev.from));
+    if (!p) return; // not an agent's line (the web, a board), or a pair the map hasn't drawn yet
+    this.comets = this.comets || [];
+    if (this.comets.filter((x) => x.pipe === p).length >= COMET.most) return; // a busy line runs 3 at most
+    this.comets.push({ pipe: p, rev: p.a !== ev.from, back: ev.kind === 'answer', t0: performance.now() });
+    this.schedule();
+  }
+
+  /** drawComets draws the comets in flight and keeps frames coming only while there are some. @param {CanvasRenderingContext2D} c */
+  drawComets(c) {
+    if (!this.comets?.length) return;
+    const now = performance.now();
+    const speed = COMET.speed / this.s; // map units a second, for a steady speed on screen
+    this.comets = this.comets.filter((m) => {
+      const pts = pipePoints(m.pipe, m.rev);
+      const len = pathLength(pts);
+      const head = ((now - m.t0) / 1000) * speed;
+      if (head - COMET.tail / this.s > len) return false;
+      const look = m.back ? COMET.back : COMET.out;
+      c.save();
+      c.lineCap = 'round';
+      c.globalAlpha = look.tailAlpha;
+      c.strokeStyle = look.tail;
+      c.lineWidth = COMET.width / this.s;
+      strokeAlong(c, pts, head - COMET.tail / this.s, head);
+      c.globalAlpha = look.headAlpha;
+      c.strokeStyle = look.head;
+      c.lineWidth = COMET.headWidth / this.s;
+      c.shadowColor = look.glow;
+      c.shadowBlur = 11;
+      strokeAlong(c, pts, head - COMET.head / this.s, head);
+      c.restore();
+      return true;
+    });
+    if (this.comets.length) this.schedule(); // frames only while a comet flies
   }
 
   /** positions: every node where it is drawn now (a drag moves some). @returns {Map<string, MapNode>} */
