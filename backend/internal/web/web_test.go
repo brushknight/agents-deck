@@ -144,3 +144,19 @@ func TestTileForTakesTheAgentOnly(t *testing.T) {
 		t.Error("tileFor is declared again with other parameters")
 	}
 }
+
+// TestNoInlineStyleAttributes: the dashboard's CSP (style-src 'self') drops
+// style attributes, so the scripts set styles through element.style or
+// classes only.
+func TestNoInlineStyleAttributes(t *testing.T) {
+	bad := regexp.MustCompile(`[{,]\s*style:\s*[` + "`" + `'"]|\bstyle="|setAttribute\(\s*['"]style['"]|\.cssText\s*=`)
+	names, _ := fs.Glob(web.Static(), "*.js")
+	for _, name := range names {
+		js, _ := fs.ReadFile(web.Static(), name)
+		for i, line := range strings.Split(string(js), "\n") {
+			if bad.MatchString(line) {
+				t.Errorf("%s:%d sets a style attribute, which the CSP drops: %s", name, i+1, strings.TrimSpace(line))
+			}
+		}
+	}
+}

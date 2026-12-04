@@ -89,6 +89,14 @@ const S = {
 
 const $ = (sel, el = document) => el.querySelector(sel);
 
+// acctSwatch: a small square in an account's colour. The colour goes through
+// element.style, which the dashboard's CSP allows; a style attribute would be dropped.
+function acctSwatch(acc) {
+  const sw = h('i', { class: 'sw' });
+  sw.style.setProperty('background', acctColor(acc));
+  return sw;
+}
+
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -2319,7 +2327,7 @@ function buildBar(a, body, view) {
       petBtn.title = p.stage !== 'egg' ? `${agentName(x)}'s pet: open` : `${agentName(x)}'s egg: open`;
       petBtn.setAttribute('aria-label', petBtn.title);
     } else setSprite(spr, poseOf(x), x.tool, x.hat, { bubble: false });
-    put(meta, TOOL_NAMES[x.tool] || x.tool || '', x.account ? [' · ', h('i', { class: 'sw', style: `background:${acctColor(x.account)}` }), x.account.name] : null,
+    put(meta, TOOL_NAMES[x.tool] || x.tool || '', x.account ? [' · ', acctSwatch(x.account), x.account.name] : null,
       x.branch ? h('span', { class: 'dimx' }, ` · ${x.branch}`) : null);
     const since = rel(x.statusSince);
     const st = { running: 'working', waiting: 'needs you', error: 'error', idle: x.unseen ? 'hungry' : 'idle', starting: 'starting', exited: 'ended' }[x.status] || x.status;
