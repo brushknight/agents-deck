@@ -28,8 +28,21 @@ type Map struct {
 	Traffic []traffic.Pair `json:"traffic"`
 	// Problems lists the agents a wall shows first, by id: what boards get
 	// over Deck Link (they can't draw the map).
-	Problems Problems `json:"problems"`
-	order    []string // the team file's team leads, in its order (arrange)
+	Problems Problems        `json:"problems"`
+	order    []string        // the team file's team leads, in its order (arrange)
+	named    map[string]bool // every agent the team file names
+	deck     map[string]bool // every agent on the deck, when known (see OnDeck)
+}
+
+// OnDeck tells the map every agent on the deck, all of them, not only the
+// ones a caller sees: the spots of agents neither on it nor named in the
+// team file are then dropped from the view as it is placed. Call it only
+// once the deck has its full agent list.
+func (m *Map) OnDeck(ids []string) {
+	m.deck = make(map[string]bool, len(ids))
+	for _, id := range ids {
+		m.deck[id] = true
+	}
 }
 
 // Problems is the map's problem lists, live agents only, in node order.
@@ -90,6 +103,19 @@ func BuildMap(f File, agents []model.Agent, view string) Map {
 	parents, err := f.Parents()
 	if err != nil {
 		parents = map[string]string{}
+	}
+	m.named = map[string]bool{}
+	if f.Root != "" {
+		m.named[f.Root] = true
+	}
+	for _, t := range f.Teams {
+		m.named[t.Lead] = true
+		for _, id := range t.Members {
+			m.named[id] = true
+		}
+	}
+	for id, p := range f.ReportsTo {
+		m.named[id], m.named[p] = true, true
 	}
 	live := map[string]bool{}
 	groups := map[string]bool{}

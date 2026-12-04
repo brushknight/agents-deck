@@ -1332,6 +1332,11 @@ func serve(args []string) error {
 		log.Printf("map views: %v (positions start again)", err)
 	}
 	srv.Views = views
+	// The deck's full agent list: a demo's fleet loads before it serves; the
+	// real deck's watchers (tmux, Orca, cmux, herdr, Codex) each look within
+	// seconds, so two minutes after start every agent still running is on it.
+	started := time.Now()
+	srv.DeckSettled = func() bool { return *demoMode || time.Since(started) > 2*time.Minute }
 	st.Team = func(agents []model.Agent) { teams.Place(teamBook.Get(), agents) }
 	st.StuckAfter = adm.StuckAfter
 	go st.WatchStuck(context.Background())
