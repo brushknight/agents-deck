@@ -61,6 +61,7 @@ message Frame {
     AccountList account_list = 54;  // reply to ListAccounts
     QueueList queue_list = 55;     // reply to Queue (listing)
     MachineList machine_list = 56;  // reply to ListMachines
+    TeamFile team_file = 57;        // reply to GetTeams
 
     // Pairing and Wi-Fi (docs/link/protocol.md, "Pairing and Wi-Fi"). Not
     // web API commands: they set up the board itself.
@@ -83,6 +84,7 @@ message Frame {
     // web API endpoint, like those.
     HatchPet hatch_pet = 70;      // POST /v1/agents/{id}/pet/hatch
     ListMachines list_machines = 71;  // GET /v1/machines
+    GetTeams get_teams = 72;          // GET /v1/teams
   }
 }
 
@@ -380,6 +382,10 @@ message HatchPet { string agent_id = 1; }  // hatch its pet's egg once it is rea
 // reach them now (the reply is a MachineList).
 message ListMachines {}
 
+// The team file (the reply is a TeamFile). Changing it is admin only, on
+// the web API: boards read it.
+message GetTeams {}
+
 message Move {
   string agent_id = 1;
   uint32 slot = 2;  // 0…255
@@ -552,6 +558,26 @@ message AccountInfo {
 // reachable; the word itself isn't sent.
 message MachineList {
   repeated MachineInfo machines = 1;
+}
+
+// The team file: who leads which project's agents (the first few teams and
+// reportsTo entries).
+message TeamFile {
+  string root = 1;
+  repeated TeamInfo teams = 2;
+  repeated ReportsTo reports_to = 3;
+}
+
+message TeamInfo {
+  string name = 1;
+  string project = 2;
+  string lead = 3;
+  repeated string members = 4;
+}
+
+message ReportsTo {
+  string agent_id = 1;
+  string parent = 2;
 }
 
 message MachineInfo {
