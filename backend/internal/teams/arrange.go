@@ -15,7 +15,7 @@ import (
 
 // arrangeVersion is the arrangement Place follows. A view arranged by an
 // older one is arranged again, once, keeping what was moved by hand.
-const arrangeVersion = 6
+const arrangeVersion = 7
 
 // migrate brings a view from an older arrangement to this one. It
 // reports whether the view needed it (and is then arranged again).
@@ -30,6 +30,8 @@ const arrangeVersion = 6
 //     out yet, or for the wall: only the view goes.
 //   - From arrangement 5 (the tree) to 6 (bunches) the tiles move a lot:
 //     the view goes so the map opens fitted.
+//   - Arrangement 7 puts rows 190 apart (MAP-01's 70 between a lead and
+//     its reports), so the lines bundle as on the board.
 //
 // Either way the saved zoom and centre go, so the map opens fitted to the
 // new arrangement.

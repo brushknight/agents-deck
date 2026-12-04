@@ -302,7 +302,7 @@ function qnodeSpot(n, at) {
 const TAG_H = 26; // the project tag above a tile, and a little air
 const DROP = 6; // a bundle's corner centres sit this far under the lead (gen.py bundle() c_off)
 const DROP_TOP = 10; // and under the top agent (gen.py hier_edges(), c_off=10)
-const ROW_GAP = 55; // between rows when nothing says otherwise (teams.CellH less a tile)
+const ROW_GAP = 70; // between rows when nothing says otherwise (teams.CellH less a tile)
 const LANE_PAD = 6; // a corridor's lanes keep this far from the tiles beside them
 const EDGE = 8; // a bundle's pipes leave a tile this far in from its corners
 // A bundle's runs stay this far above the tops of the row under it: clear of its project tags.

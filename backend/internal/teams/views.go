@@ -22,7 +22,7 @@ import (
 // Sizes on the map, in map units (a tile is 120 square).
 const (
 	CellW     = 150.0 // a node's cell: a tile and the gap around it
-	CellH     = 175.0 // taller: the project tag above the tile, and room for lines between rows
+	CellH     = 190.0 // taller: the project tag above the tile, and MAP-01's 70 between a lead and its reports
 	groupPad  = 24.0  // a frame's inner margin
 	groupHead = 40.0  // room for the project's name at the top of a frame
 	groupGap  = 64.0  // between frames
