@@ -76,8 +76,8 @@ func TestTeamsAPI(t *testing.T) {
 	if a := got["c3"]; a.Role != "member" || a.Parent != "b2" || a.Orphan {
 		t.Errorf("member: role %q parent %q orphan %v", a.Role, a.Parent, a.Orphan)
 	}
-	if a := got["e5"]; a.Role != "solo" || !a.Orphan {
-		t.Errorf("in the team's project, not in the file: role %q orphan %v", a.Role, a.Orphan)
+	if a := got["e5"]; a.Role != "member" || a.Parent != "a1" || a.Orphan {
+		t.Errorf("not in the file: role %q parent %q orphan %v, want a member of the root", a.Role, a.Parent, a.Orphan)
 	}
 
 	var m teams.Map
@@ -88,11 +88,19 @@ func TestTeamsAPI(t *testing.T) {
 	if m.View.Name != "Wall" || len(m.Groups) != 1 || m.Groups[0].Project != "garden-app" {
 		t.Errorf("map view and groups: %+v %+v", m.View, m.Groups)
 	}
-	last := m.Nodes[len(m.Nodes)-1]
-	if last.ID != "d4" || !last.Gone || last.Parent != "b2" {
-		t.Errorf("gone member: %+v", last)
+	// d4 is in the file but not on the deck: no node, no line.
+	for _, n := range m.Nodes {
+		if n.ID == "d4" {
+			t.Errorf("a node for an agent not on the deck: %+v", n)
+		}
 	}
-	if len(m.Lines) != 3 || m.Problems.Orphan[0] != "e5" {
+	for _, l := range m.Lines {
+		if l[1] == "d4" {
+			t.Errorf("a line to an agent not on the deck: %v", l)
+		}
+	}
+	// e5 isn't in the file: the root has a line to it.
+	if len(m.Lines) != 3 || m.Lines[2] != [2]string{"a1", "e5"} || len(m.Problems.Orphan) != 0 {
 		t.Errorf("lines %v, problems %+v", m.Lines, m.Problems)
 	}
 	if w := do(h, "GET", "/v1/map?view=../x", "", nil); w.Code != 400 {
@@ -169,12 +177,12 @@ func TestMapEvent(t *testing.T) {
 		break
 	}
 	// A drag sends the map again, with the node where it was dropped.
-	if w := do(s.UnixHandler(nil), "PUT", "/v1/map/views/Wall", `{"nodes": {"c3": {"x": 4321, "y": 0}}}`, nil); w.Code != 204 {
+	if w := do(s.UnixHandler(nil), "PUT", "/v1/map/views/Wall", `{"nodes": {"c3": {"x": 4332, "y": 12}}}`, nil); w.Code != 204 {
 		t.Fatalf("PUT view: %d %s", w.Code, w.Body)
 	}
 	for {
 		e, data := next()
-		if e == "map" && strings.Contains(data, `"x":4321`) {
+		if e == "map" && strings.Contains(data, `"x":4332`) {
 			return
 		}
 	}

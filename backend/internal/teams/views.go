@@ -19,18 +19,16 @@ import (
 // carries the time it moved: when views are copied between machines, the
 // latest move wins.
 
-// Sizes on the map, in map units (a full tile is about Cell wide).
+// Sizes on the map, in map units (a tile is 120 square).
 const (
-	CellW     = 240.0 // a node's cell: a tile and the gap around it
-	CellH     = 160.0
-	GroupCols = 4    // a new group's width, in cells
-	groupPad  = 24.0 // a frame's inner margin
-	groupHead = 40.0 // room for the project's name at the top of a frame
-	groupGap  = 80.0 // between new frames
-	looseCols = 8    // agents with no project sit in rows above the groups
-	MaxViews  = 20   // views kept
-	MaxCoord  = 1e6  // positions stay within ±MaxCoord
-	MaxZoom   = 8.0  // and the zoom between 1/MaxZoom and MaxZoom
+	CellW     = 144.0 // a node's cell: a tile and the gap around it (the design)
+	CellH     = 192.0 // taller: the project tag above the tile, and 72 between a lead and its reports
+	groupPad  = 24.0  // a frame's inner margin
+	groupHead = 48.0  // room for the project's name at the top of a frame
+	groupGap  = 64.0  // between frames
+	MaxViews  = 20    // views kept
+	MaxCoord  = 1e6   // positions stay within ±MaxCoord
+	MaxZoom   = 8.0   // and the zoom between 1/MaxZoom and MaxZoom
 	ViewsFile = "map-views.json"
 )
 
@@ -38,16 +36,28 @@ const (
 type Layout struct {
 	Zoom     float64          `json:"zoom"`
 	Center   Point            `json:"center"`
-	CenterAt time.Time        `json:"centerAt,omitzero"` // when the zoom or centre last changed
-	Nodes    map[string]Spot  `json:"nodes"`             // agent id -> where it sits
-	Groups   map[string]Frame `json:"groups"`            // project name, lower case -> its frame
+	CenterAt time.Time        `json:"centerAt,omitzero"`  // when the zoom or centre last changed
+	Nodes    map[string]Spot  `json:"nodes"`              // agent id -> where it sits
+	Groups   map[string]Frame `json:"groups"`             // project name, lower case -> its frame
+	Arranged int              `json:"arranged,omitempty"` // the arrangement (arrangeVersion) its automatic spots follow
+	// Rearrange: a re-arrange button was pressed; the next Place, live or
+	// not, arranges everything nobody moved by hand.
+	Rearrange bool `json:"rearrange,omitempty"`
 }
 
 // Spot is where one node sits, and when it got there.
 type Spot struct {
-	X  float64   `json:"x"`
-	Y  float64   `json:"y"`
-	At time.Time `json:"at"`
+	X    float64   `json:"x"`
+	Y    float64   `json:"y"`
+	At   time.Time `json:"at"`
+	Hand bool      `json:"hand,omitempty"` // dragged there: arranging never moves it
+	// Parent and Lead: the node's parent, and whether it led a team, when it
+	// was placed. When either changes the spot goes, even one moved by hand,
+	// and the tree is arranged again, so a lead always sits above its reports.
+	// Tree says they were kept: spots from before this have none.
+	Parent string `json:"parent,omitempty"`
+	Lead   bool   `json:"lead,omitempty"`
+	Tree   bool   `json:"tree,omitempty"`
 }
 
 // Frame is a project group's rectangle, and when it last changed.
@@ -58,6 +68,7 @@ type Frame struct {
 	W       float64   `json:"w"`
 	H       float64   `json:"h"`
 	At      time.Time `json:"at"`
+	Hand    bool      `json:"hand,omitempty"` // moved or sized by hand: arranging never changes it
 }
 
 // viewsDoc is map-views.json.
@@ -72,6 +83,17 @@ type Move struct {
 	Center *Point               `json:"center,omitempty"`
 	Nodes  map[string]Point     `json:"nodes,omitempty"`  // agent id -> new spot
 	Groups map[string]GroupMove `json:"groups,omitempty"` // project name -> new frame
+	// Arrange puts every node and frame nobody moved by hand back in the
+	// automatic layout (on the next read of the map).
+	Arrange bool `json:"arrange,omitempty"`
+	// All, with Arrange, moves the tiles and frames moved by hand too: the
+	// map's "Re-arrange all".
+	All bool `json:"all,omitempty"`
+	// Arranged is the arrangement the sender's map was showing (GET
+	// /v1/map's view.arranged). Zoom and Center are kept only when it is the
+	// current one, so a page left open from before an upgrade can't put its
+	// old zoom back over the fitted view of the new arrangement.
+	Arranged int `json:"arranged,omitempty"`
 }
 
 // GroupMove is a frame's new rectangle.
@@ -197,7 +219,15 @@ func (v *Views) Apply(name string, m Move, at time.Time) error {
 		return fmt.Errorf("at most %d views", MaxViews)
 	}
 	l = l.normal().clone()
-	if (m.Zoom != nil || m.Center != nil) && !at.Before(l.CenterAt) {
+	if m.Arrange {
+		l.dropAuto()
+		l.Rearrange = true
+		if m.All {
+			clear(l.Nodes)
+			clear(l.Groups)
+		}
+	}
+	if (m.Zoom != nil || m.Center != nil) && m.Arranged >= arrangeVersion && !at.Before(l.CenterAt) {
 		if m.Zoom != nil {
 			l.Zoom = *m.Zoom
 		}
@@ -206,16 +236,19 @@ func (v *Views) Apply(name string, m Move, at time.Time) error {
 		}
 		l.CenterAt = at
 	}
+	// A drop goes on the grid, marked as moved by hand: arranging never
+	// moves it.
 	for id, p := range m.Nodes {
 		if old, ok := l.Nodes[id]; !ok || !at.Before(old.At) {
-			l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: at}
+			p = snapPoint(p)
+			l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: at, Hand: true, Parent: old.Parent, Lead: old.Lead, Tree: old.Tree}
 		}
 	}
 	for name, g := range m.Groups {
 		name = strings.TrimSpace(name)
 		k := strings.ToLower(name)
 		if old, ok := l.Groups[k]; !ok || !at.Before(old.At) {
-			l.Groups[k] = Frame{Project: name, X: g.X, Y: g.Y, W: g.W, H: g.H, At: at}
+			l.Groups[k] = Frame{Project: name, X: g.X, Y: g.Y, W: g.W, H: g.H, At: at, Hand: true}
 		}
 	}
 	if len(l.Nodes) > 4*MaxAgents {
@@ -267,10 +300,10 @@ func (v *Views) Subscribe() (<-chan struct{}, func()) {
 }
 
 // Place gives every node of m a spot and every group a frame, from view
-// name's layout. Nodes and groups it hasn't seen yet get the next free spot
-// (inside their project's frame, never on top of another node) and keep it:
-// they move only when someone drags them. project maps an agent id to its
-// project's name ("" = none).
+// name's layout: when a node or project is new, or a node's parent changed
+// or it became a lead, everything nobody moved by hand is arranged again
+// (see arrange); spots and frames moved by hand never move. project maps an
+// agent id to its project's name ("" = none).
 func (v *Views) Place(name string, m *Map, project map[string]string, now time.Time) {
 	v.mu.Lock()
 	l := v.doc.Views[name].normal().clone()
@@ -280,19 +313,19 @@ func (v *Views) Place(name string, m *Map, project map[string]string, now time.T
 	} else {
 		_ = v.commit(name, l) // a failed write places them again next time
 	}
-	m.View.Zoom, m.View.Center = l.Zoom, l.Center
+	m.View.Zoom, m.View.Center, m.View.Arranged = l.Zoom, l.Center, l.Arranged
 	keys := make([]string, 0, len(l.Groups))
 	for k := range l.Groups {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	live := map[string]bool{}
+	shown := map[string]bool{}
 	for _, g := range m.Groups {
-		live[strings.ToLower(g.Project)] = true
+		shown[strings.ToLower(g.Project)] = true
 	}
 	m.Groups = m.Groups[:0]
 	for _, k := range keys {
-		if f := l.Groups[k]; live[k] {
+		if f := l.Groups[k]; shown[k] {
 			m.Groups = append(m.Groups, Group{Project: f.Project, X: f.X, Y: f.Y, W: f.W, H: f.H})
 		}
 	}
@@ -302,62 +335,48 @@ func (v *Views) Place(name string, m *Map, project map[string]string, now time.T
 	}
 }
 
-// placeAll adds what l is missing for m. It reports whether it added anything.
+// placeAll adds what l is missing for m. When a node or project is new, or a
+// node's parent changed or it became a lead since it was placed, everything
+// nobody moved by hand is arranged again, so the tree stays a tree: the moved
+// node's own spot goes even if it was moved by hand. It reports whether it
+// changed l.
 func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool {
-	changed := false
+	migrated := l.migrate() // a view from an older arrangement: arrange it once
+	missing := migrated || l.Rearrange
+	for _, n := range m.Nodes {
+		if s, ok := l.Nodes[n.ID]; ok && s.Tree && (s.Parent != n.Parent || n.Role == RoleLead && !s.Lead) {
+			delete(l.Nodes, n.ID)
+			missing = true
+		}
+	}
 	for _, g := range m.Groups {
-		k := strings.ToLower(g.Project)
-		if _, ok := l.Groups[k]; ok {
-			continue
+		if _, ok := l.Groups[strings.ToLower(g.Project)]; !ok {
+			missing = true
 		}
-		x := 0.0
-		for _, f := range l.Groups {
-			x = math.Max(x, f.X+f.W+groupGap)
-		}
-		l.Groups[k] = Frame{Project: g.Project, X: x, Y: 0, W: 2*groupPad + GroupCols*CellW, H: groupHead + groupPad + CellH, At: now}
-		changed = true
-	}
-	taken := make([]Point, 0, len(l.Nodes))
-	for _, s := range l.Nodes {
-		taken = append(taken, Point{s.X, s.Y})
-	}
-	free := func(p Point) bool {
-		for _, t := range taken {
-			if math.Abs(t.X-p.X) < CellW && math.Abs(t.Y-p.Y) < CellH {
-				return false
-			}
-		}
-		return true
 	}
 	for _, n := range m.Nodes {
-		if _, ok := l.Nodes[n.ID]; ok {
-			continue
+		if _, ok := l.Nodes[n.ID]; !ok {
+			missing = true
 		}
-		var p Point
-		if k := strings.ToLower(project[n.ID]); k != "" && l.Groups[k].W > 0 {
-			f := l.Groups[k]
-			cols := max(1, int((f.W-2*groupPad)/CellW))
-			for i := 0; ; i++ {
-				p = Point{f.X + groupPad + float64(i%cols)*CellW, f.Y + groupHead + float64(i/cols)*CellH}
-				if free(p) {
-					break
-				}
-			}
-			if bottom := p.Y + CellH + groupPad; bottom > f.Y+f.H { // the frame grows to hold it
-				f.H, f.At = bottom-f.Y, now
-				l.Groups[k] = f
-			}
-		} else {
-			for i := 0; ; i++ { // rows above the groups, going up
-				p = Point{float64(i%looseCols) * CellW, -float64(i/looseCols+1)*CellH - groupGap}
-				if free(p) {
-					break
-				}
-			}
+	}
+	if missing {
+		l.dropAuto()
+		arrange(l, m, project, now)
+		l.Rearrange = false
+	}
+	return stampTree(l, m) || missing
+}
+
+// stampTree keeps each spot's parent and lead as they are now (see Spot). It
+// reports whether any changed.
+func stampTree(l *Layout, m *Map) bool {
+	changed := false
+	for _, n := range m.Nodes {
+		if s, ok := l.Nodes[n.ID]; ok && (!s.Tree || s.Parent != n.Parent || s.Lead != (n.Role == RoleLead)) {
+			s.Parent, s.Lead, s.Tree = n.Parent, n.Role == RoleLead, true
+			l.Nodes[n.ID] = s
+			changed = true
 		}
-		l.Nodes[n.ID] = Spot{X: p.X, Y: p.Y, At: now}
-		taken = append(taken, p)
-		changed = true
 	}
 	return changed
 }
