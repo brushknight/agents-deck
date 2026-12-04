@@ -181,22 +181,58 @@ function halfVars(e) {
 // A project's colour: its agents' hat colour (ink lifted so it reads on the dark map).
 const HAT_TAG = { teal: '#4FB3A6', blue: '#6F8FD8', yellow: '#E8B94A', green: '#6DBE6A', purple: '#A68BD8', pink: '#E58BB0', sky: '#5EC4D6', ink: '#9A968C' };
 
-// tagOf: the tag above an agent's tile: its project's name in its hat's colour, or, with no
-// project, its folder's name in a colour of the same set picked by the name (the same name,
-// the same colour, every time). Empty with neither.
-/** @param {DeckAgent} [a] @returns {string[]} the name, then its colour */
-function tagOf(a) {
-  if (!a) return ['', ''];
-  if (a.project?.name) return [a.project.name, HAT_TAG[a.hat?.color] || HAT_TAG.ink];
-  const name = a.folder || String(a.cwd || '').replace(/[/\\]+$/, '').split(/[/\\]/).pop() || '';
-  if (!name) return ['', ''];
+// tagOf: the tag above an agent's tile: its deck project's name. With no
+// project: its team's name (from the team file), or, on a deck with no projects set up at all,
+// its folder's name. The colour comes from the name (tagColor). The top agent has none.
+/** @param {DeckAgent} [a] @param {TeamTags} [teams] @param {boolean} [projects] the deck has projects
+ * @returns {string[]} the name, then its colour */
+function tagOf(a, teams, projects = false) {
+  if (!a || a.id === teams?.root) return ['', ''];
+  if (a.project?.name) return [a.project.name, tagColor(a.project.name)];
+  const folder = projects ? '' : a.folder || String(a.cwd || '').replace(/[/\\]+$/, '').split(/[/\\]/).pop();
+  const name = teams?.of.get(a.id) || folder || '';
+  return name ? [name, tagColor(name)] : ['', ''];
+}
+
+/** tagColor: a name's tag colour, from the hats' set, the same for the same name everywhere
+ * (so one project's tags match). @param {string} name */
+function tagColor(name) {
   const cols = Object.values(HAT_TAG).filter((c) => c !== HAT_TAG.ink);
   let h = 0;
-  for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
-  return [name, cols[h % cols.length]];
+  for (const ch of name.toLowerCase()) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return cols[h % cols.length];
 }
 
 const CLOCK = '<svg viewBox="0 0 16 16" width="100%" height="100%" fill="none" stroke="#0A0A0A" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.4l2.2 1.4"/></svg>';
+
+/**
+ * TeamTags: the team file as the tags need it.
+ * @typedef {Object} TeamTags
+ * @property {string} root  the top agent's id
+ * @property {Map<string, string>} of  agent id -> its team's name (leads and members)
+ */
+
+/**
+ * TeamFileBody: GET /v1/teams, the parts the tags read.
+ * @typedef {Object} TeamFileBody
+ * @property {string} [root]
+ * @property {TeamEntry[]} [teams]
+ */
+
+/**
+ * TeamEntry: one team of the team file.
+ * @typedef {Object} TeamEntry
+ * @property {string} name
+ * @property {string} lead
+ * @property {string[]} [members]
+ */
+
+/** teamTags reads the team file's names for the tags. @param {TeamFileBody} f @returns {TeamTags} */
+function teamTags(f) {
+  const of = new Map();
+  for (const t of f?.teams || []) for (const id of [t.lead, ...(t.members || [])]) if (id && !of.has(id)) of.set(id, t.name);
+  return { root: f?.root || '', of };
+}
 
 /** @param {string} tag @param {Object<string, any>} attrs @param {...(Node|string)} kids */
 function el(tag, attrs = {}, ...kids) {
@@ -544,6 +580,12 @@ export class AgentMap {
   /** @param {MapData} m */
   setData(m) {
     if (!m || !Array.isArray(m.nodes)) return;
+    // Team names for the tags: read again with each map (the team file changes rarely; this is one small GET).
+    this.deps.api('GET', '/v1/teams').then((f) => {
+      const t = teamTags(f);
+      const key = JSON.stringify([t.root, [...t.of]]);
+      if (key !== this.teamsKey) { this.teamsKey = key; this.teams = t; this.render(); }
+    }).catch(() => {});
     if (this.drag) { this.pending = m; return; } // after the drop
     // Spots just dropped hold until the server's answer has them (or for 5 s): a map read
     // before the save would put them back.
@@ -593,7 +635,7 @@ export class AgentMap {
     let look = n.gone || !a ? 'gone' : lookOf(a);
     if (look === 'vivid' && this.filters.size && ![...this.filters].some((f) => FILTERS[f](n, a))) look = 'half';
     this.looks.set(n.id, look);
-    const [tagName, tagColor] = tagOf(a);
+    const [tagName, tagColor] = tagOf(a, this.teams, this.deps.hasProjects());
     const sig = [look, tagName, tagColor, n.stuck, n.orphan, a?.status, !!n.gone, this.sel.has(n.id)].join('|');
     if (a) { // the tile updates itself in place (its critter keeps moving)
       const t = this.deps.tile(a, look);

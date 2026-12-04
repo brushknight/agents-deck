@@ -92,7 +92,7 @@ const (
 	treeGap    = 60.0  // between neighbouring subtrees, on top of a cell's own gap
 	looseGap   = 240.0 // between the tree and the unassigned agents
 	looseCols  = 6     // the unassigned grid's width, in cells
-	wrapAt     = 6     // reports with no reports of their own wrap in rows this wide
+	maxWrap    = 6     // reports with no reports of their own wrap in rows of at most this many
 	unassigned = RoleSolo
 )
 
@@ -100,30 +100,38 @@ const (
 type subtree struct {
 	id   string
 	kids []*subtree
-	grid bool // the reports are leaves in rows of wrapAt, not subtrees side by side
+	grid bool // the reports are leaves in rows of wrap, not subtrees side by side
+	wrap int
 	w, h float64
 }
 
+// The screen a tree is fitted to: 16:9, less the margin the map leaves
+// around a fit (80 on each side).
+const (
+	screenW = 1920.0 - 160
+	screenH = 1080.0 - 160
+)
+
 // grow builds id's subtree from kids (parent id -> report ids, in the deck's order).
-func grow(id string, kids map[string][]string, seen map[string]bool) *subtree {
+func grow(id string, kids map[string][]string, seen map[string]bool, wrap int) *subtree {
 	seen[id] = true
-	t := &subtree{id: id}
+	t := &subtree{id: id, wrap: wrap}
 	leaves := true
 	for _, k := range kids[id] {
 		if seen[k] {
 			continue // a loop in the team file: each node is drawn once
 		}
-		c := grow(k, kids, seen)
+		c := grow(k, kids, seen, wrap)
 		t.kids = append(t.kids, c)
 		leaves = leaves && len(c.kids) == 0
 	}
 	switch {
 	case len(t.kids) == 0:
 		t.w, t.h = CellW, CellH
-	case leaves && len(t.kids) > wrapAt:
+	case leaves && len(t.kids) > wrap:
 		t.grid = true
-		rows := (len(t.kids) + wrapAt - 1) / wrapAt
-		t.w, t.h = wrapAt*CellW, CellH*float64(1+rows)
+		rows := (len(t.kids) + wrap - 1) / wrap
+		t.w, t.h = float64(wrap)*CellW, CellH*float64(1+rows)
 	default:
 		for i, c := range t.kids {
 			if i > 0 {
@@ -145,10 +153,10 @@ func (l *Layout) place(t *subtree, x, y float64, now time.Time) float64 {
 	}
 	if t.grid {
 		for i, c := range t.kids {
-			row := i / wrapAt
-			n := min(wrapAt, len(t.kids)-row*wrapAt) // a short last row is centred too
+			row := i / t.wrap
+			n := min(t.wrap, len(t.kids)-row*t.wrap) // a short last row is centred too
 			x0 := x + (t.w-float64(n)*CellW)/2
-			l.spot(c.id, Point{x0 + float64(i%wrapAt)*CellW + (CellW-tile)/2, y + CellH*float64(1+row)}, now)
+			l.spot(c.id, Point{x0 + float64(i%t.wrap)*CellW + (CellW-tile)/2, y + CellH*float64(1+row)}, now)
 		}
 	}
 	if t.grid || len(t.kids) == 0 {
@@ -211,22 +219,44 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 			roots = append(roots, n.ID)
 		}
 	}
-	seen := map[string]bool{}
-	x := 0.0
-	for _, r := range roots {
-		if seen[r] {
-			continue
+	// The trees, for a wrap of reports: roots in the deck's order, then
+	// anything in a loop with no way in from a root.
+	forest := func(wrap int) []*subtree {
+		seen := map[string]bool{}
+		var out []*subtree
+		for _, r := range roots {
+			if !seen[r] {
+				out = append(out, grow(r, kids, seen, wrap))
+			}
 		}
-		t := grow(r, kids, seen)
+		for _, n := range m.Nodes {
+			if !seen[n.ID] && n.Role != unassigned {
+				out = append(out, grow(n.ID, kids, seen, wrap))
+			}
+		}
+		return out
+	}
+	// The wrap that shows the trees largest on a 16:9 screen; the wider
+	// one when two come within 5% (rows of reports read better).
+	var trees []*subtree
+	best := 0.0
+	for wrap := maxWrap; wrap >= 2; wrap-- {
+		f := forest(wrap)
+		w, h := 0.0, 0.0
+		for i, t := range f {
+			if i > 0 {
+				w += treeGap
+			}
+			w, h = w+t.w, math.Max(h, t.h)
+		}
+		if s := math.Min(screenW/math.Max(w, 1), screenH/math.Max(h, 1)); trees == nil || s > best*1.05 {
+			trees, best = f, s
+		}
+	}
+	x := 0.0
+	for _, t := range trees {
 		l.place(t, x, 0, now)
 		x += t.w + treeGap
-	}
-	for _, n := range m.Nodes { // in a loop with no way in from a root: placed as roots too
-		if !seen[n.ID] && n.Role != unassigned {
-			t := grow(n.ID, kids, seen)
-			l.place(t, x, 0, now)
-			x += t.w + treeGap
-		}
 	}
 	x0 := 0.0
 	if x > 0 {
