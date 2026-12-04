@@ -84,7 +84,7 @@ func (s *Server) agentMap(r *http.Request, view string) teams.Map {
 		// other read and event: map places live, moving nothing but the
 		// agents that have to (a new one, or one linked to a new lead).
 		// Until the team file is known (read, or none there), nothing is
-		// saved: an upgrade on the flat tree would drop the drags for good.
+		// saved: an upgrade on the flat tree would save a flat layout.
 		open := r.URL.Query().Get("open") == "1"
 		if !known {
 			s.Views.Show(view, &m, project, time.Now(), open)
