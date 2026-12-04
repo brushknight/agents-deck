@@ -4365,6 +4365,9 @@ const tgShowCode = (c) => (c && c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}
 // tgWaiting: "1 message is waiting; …deliver it." / "3 messages are waiting; …deliver them."
 const tgWaiting = (n) => `${plural(n, 'message')} ${n === 1 ? 'is' : 'are'} waiting; link the bot to an agent to deliver ${n === 1 ? 'it' : 'them'}.`;
 // tgUser: who the bot is paired with, by name; never a number.
+// tgBot: the bridge's bot by its @name, or by the bridge's name when the deck
+// doesn't know the bot (its token was removed: the held messages stay).
+const tgBot = (b) => b.bot || b.id;
 const tgUser = (b) => (b.userName && b.userName !== 'someone' && !/^\d+$/.test(b.userName) ? b.userName : 'your Telegram account');
 const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')}`;
 const tgOpen = (b) => !!b.agent && !!tgAgent(b.agent) && tgAgent(b.agent).status !== 'exited';
@@ -4509,7 +4512,7 @@ function tgPairView(b) {
     h('p', { class: 'txt' }, `This code is older than ${TG_PAIR_MIN} minutes. Get a new one and send that instead.`),
     tgActs(btn('New code', fresh, 'p', { 'data-k': 'tg-newcode' })),
   ] : [
-    h('p', { class: 'txt' }, 'In Telegram, open ', h('span', { class: 'mono w' }, b.bot), ' and send it this. Only the account that sends it can use the bot.'),
+    h('p', { class: 'txt' }, 'In Telegram, open ', h('span', { class: 'mono w' }, tgBot(b)), ' and send it this. Only the account that sends it can use the bot.'),
     h('div', { class: 'tgcoderow' }, code,
       h('button', { type: 'button', class: 'btn', 'data-k': 'tg-copy', onclick: () => copied(`/start ${tgShowCode(t.code)}`, 'Copied: paste it to the bot') }, icon('copy', 14, 1.8), 'Copy'),
       h('a', { class: 'btn p', href: `https://t.me/${encodeURIComponent(b.bot.replace(/^@/, ''))}?start=${encodeURIComponent(t.code)}`, target: '_blank', rel: 'noreferrer' }, 'Open in Telegram')),
@@ -4517,7 +4520,7 @@ function tgPairView(b) {
       h('span', { class: 'sub' }, `the code works for ${TG_PAIR_MIN} minutes · `, h('button', { type: 'button', class: 'btn link', 'data-k': 'tg-newcode', onclick: fresh }, 'new code'))),
   ];
   return [head('Telegram', 'Pair', 'your account.'),
-    h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, b.bot), h('span', { class: 'm' }, b.botName || '')), tgSteps(2),
+    h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, tgBot(b)), h('span', { class: 'm' }, b.botName || '')), tgSteps(2),
       h('div', { class: 'blk tgflow' }, body))];
 }
 
@@ -4543,17 +4546,17 @@ function tgPickView(b) {
   });
   const pick = live.find((a) => a.id === t.pick);
   const link = async (e) => {
-    const r = await tgPost('link', { bridge: b.id, agent: t.pick }, e.currentTarget, (x) => `${b.bot} → ${agentName(pick)}${x.delivered ? `: ${plural(x.delivered, 'held batch', 'held batches')} delivered` : ''}`);
+    const r = await tgPost('link', { bridge: b.id, agent: t.pick }, e.currentTarget, (x) => `${tgBot(b)} → ${agentName(pick)}${x.delivered ? `: ${plural(x.delivered, 'held batch', 'held batches')} delivered` : ''}`);
     if (r) { Object.assign(t, { step: 0, relink: '', all: false, bot: null, code: '' }); tgInput().value = ''; draw(true); }
   };
   return [head('Telegram', 'Pick', 'one agent.'),
-    h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, b.bot), h('span', { class: 'chip ok sp' }, h('i', { 'aria-hidden': 'true' }), `paired with ${tgUser(b)}`)),
+    h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, tgBot(b)), h('span', { class: 'chip ok sp' }, h('i', { 'aria-hidden': 'true' }), `paired with ${tgUser(b)}`)),
       t.relink ? null : tgSteps(3),
       h('div', { class: 'blk tgflow tight' },
-        h('p', { class: 'txt' }, `Everything ${tgUser(b)} sends or forwards to ${b.bot} goes to this agent. To send to another agent later, link it again here or from that agent's page.`),
+        h('p', { class: 'txt' }, `Everything ${tgUser(b)} sends or forwards to ${tgBot(b)} goes to this agent. To send to another agent later, link it again here or from that agent's page.`),
         live.length ? group : h('p', { class: 'sub' }, 'No agent is running. Start one, then link the bot to it.'),
         !t.all && live.length > shown.length ? h('button', { type: 'button', class: 'btn link tgall', 'data-k': 'tg-all', onclick: () => { t.all = true; draw(true); } }, `all ${live.length} agents`) : null,
-        tgActs(pick ? h('button', { type: 'button', class: 'btn p', 'data-k': 'tg-link', onclick: link }, icon('link', 16, 1.8), `Link ${b.bot} → ${agentName(pick)}`) : null,
+        tgActs(pick ? h('button', { type: 'button', class: 'btn p', 'data-k': 'tg-link', onclick: link }, icon('link', 16, 1.8), `Link ${tgBot(b)} → ${agentName(pick)}`) : null,
           t.relink ? btn('Cancel', () => { t.relink = ''; t.all = false; draw(true); }, '', { 'data-k': 'tg-cancel' }) : null)))];
 }
 
@@ -4575,7 +4578,7 @@ function tgRow(b) {
     h('button', { type: 'button', class: 'btn link mut', 'data-k': `tg-else:${b.id}`, onclick: relink }, 'Link elsewhere'),
     h('button', { type: 'button', class: 'btn link mut', 'data-k': `tg-unlink:${b.id}`, onclick: () => { S.tg.confirm = { kind: 'unlink', id: b.id }; draw(true); } }, 'Unlink'));
   } else if (b.userId) right.push(btn('Link to an agent', relink, '', { 'data-k': `tg-link:${b.id}` }));
-  return row(b.bot || b.id, meta, right, { name: true, cls: 'tgrow', pic: tgFace(tgEnded(b) ? null : a),
+  return row(tgBot(b), meta, right, { name: true, cls: 'tgrow', pic: tgFace(tgEnded(b) ? null : a),
     below: b.held ? h('span', { class: 'tgheld' }, chip(`held ${b.heldMessages || b.held}`, 'wait', 'dot')) : null });
 }
 
@@ -4596,15 +4599,15 @@ function tgStates(b) {
   const n = b.heldMessages || b.held;
   const a = tgAgent(b.agent);
   if (c === 'drop') {
-    out.push(tgCard('Drop held messages', 'bad', h('p', { class: 'txt' }, `Drop ${plural(n, 'held message')} from ${b.bot}? ${n === 1 ? 'It is' : 'They are'} deleted from this ${machine()}; ${n === 1 ? 'it stays' : 'they stay'} in your Telegram chat.`),
+    out.push(tgCard('Drop held messages', 'bad', h('p', { class: 'txt' }, `Drop ${plural(n, 'held message')} from ${tgBot(b)}? ${n === 1 ? 'It is' : 'They are'} deleted from this ${machine()}; ${n === 1 ? 'it stays' : 'they stay'} in your Telegram chat.`),
       tgActs(keep(n === 1 ? 'Keep it' : 'Keep them'), btn(`Drop ${plural(n, 'message')}`, async (e) => { if (await tgPost('drop', { bridge: b.id }, e.currentTarget, (r) => `Dropped ${plural(r.dropped || 0, 'message')}`)) { t.confirm = null; draw(true); } }, 'd', { 'data-k': 'tg-drop-yes' }))));
   } else if (c === 'unlink') {
-    out.push(tgCard('Unlink', 'acc2', h('p', { class: 'txt' }, `Unlink ${b.bot} from ${tgName(b.agent)}? The bot stays paired. Until you link it again, what ${tgUser(b)} sends is held and the bot says so.`),
-      tgActs(keep('Keep it'), btn('Unlink', async (e) => { if (await tgPost('unlink', { bridge: b.id }, e.currentTarget, `${b.bot} unlinked`)) { t.confirm = null; draw(true); } }, 'd', { 'data-k': 'tg-unlink-yes' }))));
+    out.push(tgCard('Unlink', 'acc2', h('p', { class: 'txt' }, `Unlink ${tgBot(b)} from ${tgName(b.agent)}? The bot stays paired. Until you link it again, what ${tgUser(b)} sends is held and the bot says so.`),
+      tgActs(keep('Keep it'), btn('Unlink', async (e) => { if (await tgPost('unlink', { bridge: b.id }, e.currentTarget, `${tgBot(b)} unlinked`)) { t.confirm = null; draw(true); } }, 'd', { 'data-k': 'tg-unlink-yes' }))));
   } else if (c === 'remove') {
-    out.push(tgCard('Remove the bridge', 'bad', h('div', { class: 'tgline' }, h('span', { class: 'ico' }, icon('key', 16, 1.8)), h('span', { class: 'nm' }, `Remove ${b.bot || b.id}?`)),
+    out.push(tgCard('Remove the bridge', 'bad', h('div', { class: 'tgline' }, h('span', { class: 'ico' }, icon('key', 16, 1.8)), h('span', { class: 'nm' }, `Remove ${tgBot(b)}?`)),
       h('p', { class: 'txt' }, 'Forgets the token and the pairing on this computer. The bot itself stays in Telegram; held messages are dropped.'),
-      tgActs(keep('Keep it'), btn('Remove', async (e) => { if (await tgPost('remove', { bridge: b.id }, e.currentTarget, `${b.bot || b.id} removed`)) { t.confirm = null; draw(true); } }, 'd', { 'data-k': 'tg-remove-yes' }))));
+      tgActs(keep('Keep it'), btn('Remove', async (e) => { if (await tgPost('remove', { bridge: b.id }, e.currentTarget, `${tgBot(b)} removed`)) { t.confirm = null; draw(true); } }, 'd', { 'data-k': 'tg-remove-yes' }))));
   }
   if (b.on && b.error) {
     const e = b.error;
@@ -4615,13 +4618,13 @@ function tgStates(b) {
       out.push(tgCard(/already uses/.test(e) ? 'Bot used by another bridge' : 'Someone else reads this bot', 'bad', h('p', { class: 'txt' }, `${cap(e)}.`),
         tgActs(btn('Try now', (ev) => tgPost('retry', { bridge: b.id }, ev.currentTarget), '', { 'data-k': 'tg-retry' }))));
     } else {
-      out.push(tgCard('Telegram can\'t be reached', 'wait', tgLine(b.bot || b.id, chip('offline', 'wait', 'dot')),
+      out.push(tgCard('Telegram can\'t be reached', 'wait', tgLine(tgBot(b), chip('offline', 'wait', 'dot')),
         h('p', { class: 'txt' }, tgOffline(b)),
         tgActs(btn('Try now', (ev) => tgPost('retry', { bridge: b.id }, ev.currentTarget), '', { 'data-k': 'tg-retry' }))));
     }
   }
   if (b.on && !b.userId && !b.error) {
-    out.push(tgCard('Not paired yet', 'mut', tgLine(b.bot || b.id, chip('not paired', 'off', 'dot')),
+    out.push(tgCard('Not paired yet', 'mut', tgLine(tgBot(b), chip('not paired', 'off', 'dot')),
       h('p', { class: 'txt' }, 'The token works, but no one has sent the pairing code. Until then the bot answers no one.'),
       tgActs(btn('Pair', async (e) => {
         const r = await busy(e.currentTarget, () => api('POST', '/admin/v1/telegram', { op: 'pair', bridge: b.id }));
@@ -4631,8 +4634,8 @@ function tgStates(b) {
   if (n && !c) {
     const ended = b.agent && (!a || a.status === 'exited');
     const when = hhmm(new Date(a?.status === 'exited' && a.statusSince ? a.statusSince : b.heldSince || Date.now()));
-    out.push(tgCard(ended ? 'The linked agent ended' : 'Held', 'wait', tgLine(b.bot, chip(`held ${n}`, 'wait', 'dot')),
-      h('p', { class: 'txt' }, `${ended ? `${tgNameCap(b.agent)} ended at ${when}` : `${b.bot} was unlinked at ${when}`}. ${tgWaiting(n)}`),
+    out.push(tgCard(ended ? 'The linked agent ended' : 'Held', 'wait', tgLine(tgBot(b), chip(`held ${n}`, 'wait', 'dot')),
+      h('p', { class: 'txt' }, `${ended ? `${tgNameCap(b.agent)} ended at ${when}` : `${tgBot(b)} was unlinked at ${when}`}. ${tgWaiting(n)}`),
       tgActs(btn('Link to an agent', () => { Object.assign(t, { relink: b.id, all: false, confirm: null }); draw(true); }, 'p', { 'data-k': 'tg-held-link' }),
         btn(n === 1 ? 'Drop it' : 'Drop them', () => { t.confirm = { kind: 'drop', id: b.id }; draw(true); }, '', { 'data-k': 'tg-held-drop' }))));
   }
@@ -4668,9 +4671,9 @@ function tgDelivery(d, b) {
 function tgRecentSec(b) {
   if (!b.userId) return null;
   const list = b.recent || [];
-  return h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, b.bot), b.agent ? h('span', { class: 'm' }, `delivered to ${tgName(b.agent)}`) : null),
-    h('div', { class: 'blk' }, list.length ? list.map((d) => tgDelivery(d, b)) : h('div', { class: 'row' }, h('span', { class: 'sub' }, `Nothing yet. What ${tgUser(b)} sends ${b.bot} shows here.`))),
-    h('div', { class: 'actions' }, h('span', { class: 'sub grow' }, `Only ${tgUser(b)} can send to ${b.bot}. Messages from anyone else are dropped and not shown.`),
+  return h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, tgBot(b)), b.agent ? h('span', { class: 'm' }, `delivered to ${tgName(b.agent)}`) : null),
+    h('div', { class: 'blk' }, list.length ? list.map((d) => tgDelivery(d, b)) : h('div', { class: 'row' }, h('span', { class: 'sub' }, `Nothing yet. What ${tgUser(b)} sends ${tgBot(b)} shows here.`))),
+    h('div', { class: 'actions' }, h('span', { class: 'sub grow' }, `Only ${tgUser(b)} can send to ${tgBot(b)}. Messages from anyone else are dropped and not shown.`),
       h('button', { type: 'button', class: 'btn link mut small', 'data-k': `tg-remove:${b.id}`, onclick: () => { S.tg.confirm = { kind: 'remove', id: b.id }; draw(true); } }, 'Remove the bridge')));
 }
 
@@ -4720,7 +4723,7 @@ function tgHere(holder, a) {
   holder.hidden = false;
   const here = list.find((b) => b.agent === a.id);
   const link = async (b, el) => {
-    const r = await busy(el, () => api('POST', '/admin/v1/telegram', { op: 'link', bridge: b.id, agent: a.id }), (x) => `${b.bot} → ${agentName(a)}${x.delivered ? `: ${plural(x.delivered, 'held batch', 'held batches')} delivered` : ''}`);
+    const r = await busy(el, () => api('POST', '/admin/v1/telegram', { op: 'link', bridge: b.id, agent: a.id }), (x) => `${tgBot(b)} → ${agentName(a)}${x.delivered ? `: ${plural(x.delivered, 'held batch', 'held batches')} delivered` : ''}`);
     if (r) { await load('telegram'); set(null); }
   };
   const pickBridge = (b, el) => (b.agent && tgOpen(b) ? set({ mode: 'confirm', bridge: b.id }) : link(b, el));
@@ -4728,36 +4731,36 @@ function tgHere(holder, a) {
   if (st?.mode === 'confirm') {
     const b = list.find((x) => x.id === st.bridge);
     if (!b) { set(null); return; }
-    kids = h('div', { class: 'tgherebox' }, h('span', { class: 'eyebrow acc2' }, `Link ${b.bot} here?`),
-      h('p', { class: 'txt' }, `${b.bot} sends to `, h('b', { class: 'mono w' }, tgName(b.agent)), ` now. After this, what ${tgUser(b)} sends goes to ${agentName(a)} instead. Nothing already sent moves.`),
+    kids = h('div', { class: 'tgherebox' }, h('span', { class: 'eyebrow acc2' }, `Link ${tgBot(b)} here?`),
+      h('p', { class: 'txt' }, `${tgBot(b)} sends to `, h('b', { class: 'mono w' }, tgName(b.agent)), ` now. After this, what ${tgUser(b)} sends goes to ${agentName(a)} instead. Nothing already sent moves.`),
       tgActs(btn(`Keep ${tgName(b.agent)}`, () => set(null), '', { 'data-k': 'tg-keep' }), btn('Link here', (e) => link(b, e.currentTarget), 'p', { 'data-k': 'tg-here-yes' })));
   } else if (st?.mode === 'unlink' && here) {
     kids = h('div', { class: 'tgherebox' }, h('span', { class: 'eyebrow acc2' }, 'Unlink'),
-      h('p', { class: 'txt' }, `Unlink ${here.bot} from ${agentName(a)}? The bot stays paired. Until you link it again, what ${tgUser(here)} sends is held and the bot says so.`),
+      h('p', { class: 'txt' }, `Unlink ${tgBot(here)} from ${agentName(a)}? The bot stays paired. Until you link it again, what ${tgUser(here)} sends is held and the bot says so.`),
       tgActs(btn('Keep it', () => set(null), '', { 'data-k': 'tg-keep' }), btn('Unlink', async (e) => {
-        if (await busy(e.currentTarget, () => api('POST', '/admin/v1/telegram', { op: 'unlink', bridge: here.id }), `${here.bot} unlinked`)) { await load('telegram'); set(null); }
+        if (await busy(e.currentTarget, () => api('POST', '/admin/v1/telegram', { op: 'unlink', bridge: here.id }), `${tgBot(here)} unlinked`)) { await load('telegram'); set(null); }
       }, 'd', { 'data-k': 'tg-unlink-yes' })));
   } else if (st?.mode === 'pick') {
     const group = h('div', { class: 'opts', role: 'radiogroup', 'aria-label': 'Bridge' });
     list.forEach((b, i) => group.append(h('button', {
       type: 'button', class: 'opt p', role: 'radio', 'aria-checked': i ? 'false' : 'true', tabindex: i ? '-1' : '0', 'data-k': `tg-bridge:${b.id}`,
       onclick: (e) => pickBridge(b, e.currentTarget), onkeydown: (e) => radioKeys(e, group, null),
-    }, h('span', { class: 'k' }, String(i + 1)), h('span', {}, b.bot), h('span', { class: 'h' }, b.agent ? `now → ${tgName(b.agent)}` : 'not linked'))));
+    }, h('span', { class: 'k' }, String(i + 1)), h('span', {}, tgBot(b)), h('span', { class: 'h' }, b.agent ? `now → ${tgName(b.agent)}` : 'not linked'))));
     kids = h('div', { class: 'tgherebox tight' },
       h('div', { class: 'tgline' }, h('span', { class: 'eyebrow mut' }, 'Link Telegram here · pick a bridge'),
         h('button', { type: 'button', class: 'btn link mut small sp', 'data-k': 'tg-here-cancel', onclick: () => set(null) }, 'Cancel')),
       group,
       h('div', { class: 'tgslot sm', 'aria-disabled': 'true' }, h('span', {}, '+ another bot'), h('span', { class: 'sub' }, 'later')));
   } else if (here) {
-    kids = row(`${here.bot} sends here`, `What ${tgUser(here)} sends arrives as one prompt per burst.`,
-      tgMenuBtn(`tg-here:${here.id}`, `Linked · ${here.bot}`, [
+    kids = row(`${tgBot(here)} sends here`, `What ${tgUser(here)} sends arrives as one prompt per burst.`,
+      tgMenuBtn(`tg-here:${here.id}`, `Linked · ${tgBot(here)}`, [
         { text: 'Link to another agent…', run: () => { Object.assign(S.tg, { relink: here.id, all: false, step: 0 }); location.hash = '#telegram'; } },
-        { text: `Open ${here.bot}`, href: '#telegram' },
+        { text: `Open ${tgBot(here)}`, href: '#telegram' },
         { text: 'Unlink', bad: true, run: () => set({ mode: 'unlink' }) },
       ]), { name: true, cls: 'tghere', pic: h('span', { class: 'ico acc' }, icon('send', 16, 1.8)) });
   } else {
     const b = list[0];
-    kids = row('No bot sends here', list.length > 1 ? `${plural(list.length, 'bot')} send to other agents.` : b.agent ? `${b.bot} sends to ${tgName(b.agent)} now.` : `${b.bot} isn't linked to an agent.`,
+    kids = row('No bot sends here', list.length > 1 ? `${plural(list.length, 'bot')} send to other agents.` : b.agent ? `${tgBot(b)} sends to ${tgName(b.agent)} now.` : `${tgBot(b)} isn't linked to an agent.`,
       h('button', { type: 'button', class: 'btn sm', 'data-k': 'tg-here', onclick: () => set({ mode: 'pick' }) }, icon('link', 16, 1.8), 'Link Telegram here'),
       { name: true, cls: 'tghere', pic: h('span', { class: 'ico' }, icon('send', 16, 1.8)) });
   }
@@ -4773,8 +4776,8 @@ function tgHeldCards() {
     const n = b.heldMessages || b.held;
     const a = tgAgent(b.agent);
     const at = hhmm(new Date(a?.status === 'exited' && a.statusSince ? a.statusSince : b.heldSince || Date.now()));
-    const why = tgEnded(b) ? `${tgNameCap(b.agent)} ended at ${at}.` : `${b.bot} was unlinked at ${at}.`;
-    return rcard(icon('send', 16, 1.8), 'Held', `${b.bot} holds ${plural(n, 'message')}`, `${why} Link the bot to an agent to deliver ${n === 1 ? 'it' : 'them'}.`, [
+    const why = tgEnded(b) ? `${tgNameCap(b.agent)} ended at ${at}.` : `${tgBot(b)} was unlinked at ${at}.`;
+    return rcard(icon('send', 16, 1.8), 'Held', `${tgBot(b)} holds ${plural(n, 'message')}`, `${why} Link the bot to an agent to deliver ${n === 1 ? 'it' : 'them'}.`, [
       btn('Link to an agent', () => { Object.assign(S.tg, { relink: b.id, all: false, step: 0, confirm: null }); location.hash = '#telegram'; }, 'p', { 'data-k': `tg-held:${b.id}` }),
     ], 'held');
   });
