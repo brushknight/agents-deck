@@ -179,4 +179,14 @@ func TestArrangeDropsDragsFromBeforeTheTree(t *testing.T) {
 	if m.View.Zoom != 1 || m.View.Center != (Point{}) {
 		t.Errorf("view %g at %v: want it fitted again", m.View.Zoom, m.View.Center)
 	}
+	// Arrangement 4: only the saved view goes; spots, dragged ones too, stay.
+	l4 := v.Get("Desk")
+	l4.Arranged, l4.Zoom, l4.Center = 4, 0.183, Point{X: 5, Y: 5}
+	l4.Nodes["m0102"] = Spot{X: 4321, Y: 1234, At: t0.Add(4 * time.Hour), Hand: true}
+	v.doc.Views["Desk"] = l4
+	m = BuildMap(Empty(), agents, "Desk")
+	v.Place("Desk", &m, map[string]string{}, t0.Add(5*time.Hour))
+	if got := v.Get("Desk"); got.Zoom != 1 || got.Center != (Point{}) || got.Nodes["m0102"].X != 4321 || got.Nodes["lead00"].X != l4.Nodes["lead00"].X {
+		t.Errorf("from arrangement 4: view %g at %v, m0102 %+v", got.Zoom, got.Center, got.Nodes["m0102"])
+	}
 }

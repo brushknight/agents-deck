@@ -634,7 +634,7 @@ export class AgentMap {
     halfVars(this.cv);
     this.setTool('arrow');
     this.wire();
-    new ResizeObserver(() => this.schedule()).observe(this.cv);
+    new ResizeObserver(() => { if (this.autoFit && this.data?.nodes.length) this.fit(); else this.schedule(); }).observe(this.cv);
   }
 
   /** @param {MapData} m */
@@ -907,12 +907,17 @@ export class AgentMap {
     this.schedule();
   }
 
+  /** fit shows every agent on view (the unassigned only when shown). Until the canvas has its
+   * size (the page is still laying out), it waits for it, and until someone moves the map, it
+   * fits again whenever the canvas changes size: a fit made too early is never the one that stays. */
   fit() {
     const ns = this.shown();
     if (!ns.length) return;
+    this.autoFit = true;
+    if (this.cv.clientWidth < 200 || this.cv.clientHeight < 200) return; // the ResizeObserver fits it
     const x0 = Math.min(...ns.map((n) => n.x)), y0 = Math.min(...ns.map((n) => n.y)) - 40;
     const x1 = Math.max(...ns.map((n) => n.x + T)), y1 = Math.max(...ns.map((n) => n.y + T));
-    const w = this.cv.clientWidth || 800, h = this.cv.clientHeight || 600;
+    const w = this.cv.clientWidth, h = this.cv.clientHeight;
     const s = Math.min(2, Math.max(MIN_ZOOM, Math.min((w - 160) / (x1 - x0 || 1), (h - 160) / (y1 - y0 || 1))));
     this.center({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, s);
   }
@@ -954,10 +959,12 @@ export class AgentMap {
     if (on) {
       /** @type {MapCamera} */
       this.beforeWall = { s: this.s, tx: this.tx, ty: this.ty };
+      this.autoFitBeforeWall = !!this.autoFit;
       this.cv.requestFullscreen?.().catch(() => {}); // a page without fullscreen still gets the wall look
     } else {
       if (document.fullscreenElement === this.cv) document.exitFullscreen?.().catch(() => {});
       if (this.beforeWall) Object.assign(this, this.beforeWall);
+      this.autoFit = !!this.autoFitBeforeWall; // the wall's own fit doesn't decide how the map opens
     }
     requestAnimationFrame(() => { if (this.wall) this.fit(); else this.schedule(); });
   }
@@ -996,6 +1003,8 @@ export class AgentMap {
 
   // saveView keeps where the map is looking, a moment after it stops moving.
   saveView() {
+    this.autoFit = false; // someone moved it: from now on the map stays where they put it
+    if (this.wall) return; // the wall fits itself; its view isn't the map's saved one
     clearTimeout(this.viewTimer);
     this.viewTimer = setTimeout(() => {
       const c = { x: (this.cv.clientWidth / 2 - this.tx) / this.s, y: (this.cv.clientHeight / 2 - this.ty) / this.s };

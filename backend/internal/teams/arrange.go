@@ -15,7 +15,7 @@ import (
 
 // arrangeVersion is the arrangement Place follows. A view arranged by an
 // older one is arranged again, once, keeping what was moved by hand.
-const arrangeVersion = 4
+const arrangeVersion = 5
 
 // migrate brings a view from an older arrangement to this one. It
 // reports whether the view needed it (and is then arranged again).
@@ -26,6 +26,8 @@ const arrangeVersion = 4
 //     build marked as moved by hand stays.
 //   - Arrangement 3 (the first tree) kept those old drags as moved by hand:
 //     a spot moved by hand before its tree was arranged goes too.
+//   - Arrangement 4 could save a zoom made for a canvas that wasn't laid
+//     out yet, or for the wall: only the view goes.
 //
 // Either way the saved zoom and centre go, so the map opens fitted to the
 // new arrangement.
@@ -35,7 +37,7 @@ func (l *Layout) migrate() bool {
 	}
 	if l.Arranged < 3 {
 		l.dropAuto() // the old layouts never marked drags: all of it goes
-	} else {
+	} else if l.Arranged == 3 {
 		var tree time.Time // when the tree was arranged: its automatic spots' earliest time
 		for _, s := range l.Nodes {
 			if !s.Hand && (tree.IsZero() || s.At.Before(tree)) {
