@@ -253,9 +253,12 @@ To send a Telegram bot's messages to your agents ([what it does](features.md#tel
    BotFather answers with the bot's token.
 2. Run `agentctl telegram setup` and paste the token. It isn't shown, and it goes into the Keychain on macOS
    (a 0600 file in the data folder elsewhere), never into a file you might share.
-3. `setup` prints a code. Send `/start <code>` to your bot within 10 minutes, in your private chat with it;
-   it answers "Paired".
-4. `agentctl telegram link <agent id>` (`agentctl ls` shows the ids). Your private chat goes there.
+3. `setup` prints a code. Send `/start <code>` to your bot within 10 minutes, in your private chat with it.
+   It asks you to approve the chat on your computer.
+4. `agentctl telegram approve`. It names who asked and asks you first, because what that account sends
+   runs as if you typed it on this computer (`--yes` skips the question). The chat is paired, and the bot
+   answers "Approved". (`agentctl telegram deny` removes it instead: it needs a new code to ask again.)
+5. `agentctl telegram link <agent id>` (`agentctl ls` shows the ids). Your private chat goes there.
 
 ### A group to its own agent
 
@@ -266,7 +269,9 @@ The bot works in a group only as an admin: otherwise Telegram shows it just the 
    it is: an admin sees every message anyway.)
 2. Send `/link` in the group. Only your paired account can do this; if anyone else adds the bot to a group,
    it leaves.
-3. `agentctl telegram chats` lists your chats. Point the group at an agent with `agentctl telegram link
+3. Approve the group: `agentctl telegram approve --chat <title or id>` (without `--chat` while it's the
+   only chat waiting). Until then nothing sent there is kept.
+4. `agentctl telegram chats` lists your chats. Point the group at an agent with `agentctl telegram link
    <agent id> --chat <title or id>`. It checks that the bot is an admin there first.
 
 `--chat` takes a chat's title (if no other chat has it) or its Telegram id. `agentctl telegram unlink --chat

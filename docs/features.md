@@ -155,7 +155,14 @@ with. Set it up with `agentctl telegram` ([install.md](install.md#telegram)).
 - **One account.** The bot listens only to the Telegram account that paired with it, in every chat. Anyone
   else gets no answer, and their messages are counted but never kept. Pairing (`/start <code>`) works only
   in your private chat with the bot.
-- **Groups.** Make the bot an admin of the group, then send `/link` there. Without admin rights the bot sees
+- **You approve every new chat.** The right code never lets anyone in by itself: it uses up the code and the
+  chat waits, with the name of whoever sent it, until you approve it on this computer (`agentctl telegram
+  approve`). A group you `/link` waits the same way, because its other members could reach the agent too.
+  While a chat waits, nothing it sends is kept, and the bot says so at most once every 10 minutes. Deny
+  removes the chat (`agentctl telegram deny`); a denied private chat needs a new code to ask again. Approve
+  and deny exist only on this computer: never on the network, never as an MCP tool. Chats from before
+  this update count as approved.
+- **Groups.** Make the bot an admin of the group, send `/link` there, and approve the group. Without admin rights the bot sees
   only commands, so `/link` says how to fix it, and the group can't get an agent until then. If someone
   else adds the bot to a group, it leaves. A group that becomes a supergroup stays linked.
 - **One agent per chat.** `agentctl telegram link <agent>` picks the private chat's agent, and `--chat <title

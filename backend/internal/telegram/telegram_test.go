@@ -230,14 +230,19 @@ func TestPairing(t *testing.T) {
 		t.Fatalf("an unpaired account got answers: %q", r)
 	}
 	must(t, h.handle(ctx, msg(3, 42, "/start abcd2345"))) // any case
+	// The right code pairs nobody by itself: the chat waits, with who sent it.
+	if c := h.Config(); c.UserID != 0 || c.PairCode != "" || c.pendingDM(42) == nil || c.pendingDM(42).FromName != "Test User" {
+		t.Fatalf("not waiting: %+v", c)
+	}
+	must(t, h.Approve(ctx, 42))
 	if c := h.Config(); c.UserID != 42 || c.UserName != "Test User" || c.PairCode != "" {
 		t.Fatalf("not paired: %+v", c)
 	}
-	if a, _ := h.saved.DMAgent(); h.saved.UserID != 42 || a != "m4x8z1" || len(h.saved.Chats) != 1 || h.saved.Chats[0].Kind != KindDM {
+	if a, _ := h.saved.DMAgent(); h.saved.UserID != 42 || a != "m4x8z1" || len(h.saved.Chats) != 1 || h.saved.Chats[0].Kind != KindDM || !h.saved.Chats[0].IsApproved() {
 		t.Fatalf("saved %+v", h.saved)
 	}
-	if r := f.replies(); len(r) != 1 || r[0] != "Paired. Send or forward messages here: they go to Sorting desk." {
-		t.Fatalf("pair answer %q", r)
+	if r := f.replies(); len(r) != 2 || r[0] != txtApprovalAsked || r[1] != "Approved. Send or forward messages here: they go to Sorting desk." {
+		t.Fatalf("pair answers %q", r)
 	}
 	// Someone else, even with the old code, and a group: silence, nothing kept.
 	must(t, h.handle(ctx, msg(4, 77, "/start ABCD2345")))
@@ -246,7 +251,7 @@ func TestPairing(t *testing.T) {
 	g.Chat = Chat{ID: -100, Type: "group"}
 	must(t, h.handle(ctx, g))
 	h.CloseNow()
-	if len(f.replies()) != 1 || len(h.prompts()) != 0 {
+	if len(f.replies()) != 2 || len(h.prompts()) != 0 {
 		t.Fatalf("a stranger or a group got through: %q %v", f.replies(), h.prompts())
 	}
 }
@@ -650,8 +655,8 @@ func TestPairCodeAsShown(t *testing.T) {
 		f := newFake(t)
 		h := newHarness(t, f, Config{ID: "default", PairCode: "ABCD2345", PairUntil: time.Now().Add(time.Minute)})
 		must(t, h.handle(context.Background(), msg(1, 42, typed)))
-		if h.Config().UserID != 42 {
-			t.Errorf("%q didn't pair", typed)
+		if h.Config().pendingDM(42) == nil {
+			t.Errorf("%q wasn't taken", typed)
 		}
 	}
 }

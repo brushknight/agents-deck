@@ -55,13 +55,13 @@ func TestTelegramChatsOutput(t *testing.T) {
 	at := time.Date(2026, 12, 3, 12, 41, 0, 0, time.Local)
 	b := telegram.BridgeStatus{ID: "default", On: true, Bot: "@made_up_deck_bot", BotName: "Kettle", UserID: 41207719, UserName: "Robin Vale", IgnoredToday: 2,
 		Chats: []telegram.ChatStatus{
-			{ChatLink: telegram.ChatLink{ChatID: 41207719, Kind: telegram.KindDM, Title: "Robin Vale", Agent: "checkout-api", ReadState: telegram.ReadAll, Answers: telegram.AnswersMirror},
+			{ChatLink: telegram.ChatLink{ChatID: 41207719, Kind: telegram.KindDM, Title: "Robin Vale", Agent: "checkout-api", ReadState: telegram.ReadAll, Answers: telegram.AnswersMirror, Approval: telegram.Approved},
 				Last: &telegram.Delivery{At: at, Summary: "4 messages, 3 images"}},
-			{ChatLink: telegram.ChatLink{ChatID: -1001, Kind: telegram.KindGroup, Title: "release-crew", Agent: "release-lead", ReadState: telegram.ReadAll},
+			{ChatLink: telegram.ChatLink{ChatID: -1001, Kind: telegram.KindGroup, Title: "release-crew", Agent: "release-lead", ReadState: telegram.ReadAll, Approval: telegram.Approved},
 				Last: &telegram.Delivery{At: at.Add(-43 * time.Minute), Summary: "1 message"}},
-			{ChatLink: telegram.ChatLink{ChatID: -1002, Kind: telegram.KindGroup, Title: "docs-night", Agent: "docs-old", ReadState: telegram.ReadAll},
+			{ChatLink: telegram.ChatLink{ChatID: -1002, Kind: telegram.KindGroup, Title: "docs-night", Agent: "docs-old", ReadState: telegram.ReadAll, Approval: telegram.Approved},
 				AgentEnded: true, Held: 1, HeldMessages: 2, Last: &telegram.Delivery{At: at.Add(-129 * time.Minute), Summary: "2 messages"}},
-			{ChatLink: telegram.ChatLink{ChatID: -1003, Kind: telegram.KindGroup, Title: "design-crit", ReadState: telegram.ReadCommands}},
+			{ChatLink: telegram.ChatLink{ChatID: -1003, Kind: telegram.KindGroup, Title: "design-crit", ReadState: telegram.ReadCommands, Approval: telegram.Approved}},
 		}}
 	var out strings.Builder
 	printChats(&out, b)
@@ -75,6 +75,18 @@ design-crit    group    –              –                not an admin yet    
 		t.Errorf("chats:\n%s\nwant:\n%s", out.String(), want)
 	}
 
+	// A chat waiting for approval: no agent, nothing kept.
+	var waiting strings.Builder
+	wb := telegram.BridgeStatus{Bot: "@made_up_deck_bot", Chats: []telegram.ChatStatus{{ChatLink: telegram.ChatLink{ChatID: 52710044, Kind: telegram.KindDM, Title: "Sam Example", Approval: telegram.Pending}}}}
+	printChats(&waiting, wb)
+	if got := strings.Split(waiting.String(), "\n")[1]; got != "Sam Example    direct   –              –                waiting for approval       –" {
+		t.Errorf("waiting row %q", got)
+	}
+	if got := summaryLines(wb); got[0] != "@made_up_deck_bot · Sam Example asked to pair: approve it (agentctl telegram approve) · connected" ||
+		got[1] != "1 chat: 0 linked · 0 held (0 messages) · 0 failed · ignored today: 0 from other accounts · 1 waiting for approval" {
+		t.Errorf("waiting status:\n%s", strings.Join(got, "\n"))
+	}
+
 	if got := summaryLines(b); got[0] != "@made_up_deck_bot (Kettle) · paired with Robin Vale · connected" ||
 		got[1] != "4 chats: 3 linked · 1 held (2 messages) · 0 failed · ignored today: 2 from other accounts" {
 		t.Errorf("status:\n%s", strings.Join(got, "\n"))
@@ -83,10 +95,11 @@ design-crit    group    –              –                not an admin yet    
 	chat := func(c telegram.ChatStatus, delivered int, unlinked string) telegram.BridgeStatus {
 		return telegram.BridgeStatus{Chat: &c, DeliveredMessages: delivered, Unlinked: unlinked}
 	}
-	crit := telegram.ChatStatus{ChatLink: telegram.ChatLink{Title: "design-crit", Agent: "api-tests"}}
+	crit := telegram.ChatStatus{ChatLink: telegram.ChatLink{Kind: telegram.KindGroup, Title: "design-crit", Agent: "api-tests"}}
 	night := telegram.ChatStatus{ChatLink: telegram.ChatLink{Title: "docs-night", Agent: "docs-site"}}
 	robin := telegram.ChatStatus{ChatLink: telegram.ChatLink{Title: "Robin Vale", Answers: telegram.AnswersMirror}}
-	crew := telegram.ChatStatus{ChatLink: telegram.ChatLink{Title: "release-crew"}}
+	crew := telegram.ChatStatus{ChatLink: telegram.ChatLink{ChatID: -1001, Kind: telegram.KindGroup, Title: "release-crew"}}
+	sam := telegram.ChatStatus{ChatLink: telegram.ChatLink{ChatID: 52710044, Kind: telegram.KindDM, Title: "Sam Example", Agent: "night-shift"}}
 	for _, c := range []struct {
 		req  telegram.Request
 		st   telegram.BridgeStatus
@@ -97,9 +110,50 @@ design-crit    group    –              –                not an admin yet    
 		{telegram.Request{Op: "answers"}, chat(robin, 0, ""), "Robin Vale: mirror everything  · deck turns go there too, as You: and Agent:"},
 		{telegram.Request{Op: "answers"}, chat(crew, 0, ""), "release-crew: telegram replies only  · the chat gets answers to what it sent"},
 		{telegram.Request{Op: "unlink"}, chat(crew, 0, "release-lead"), "release-crew unlinked from release-lead. New messages are held until you link it again."},
+		{telegram.Request{Op: "approve"}, chat(sam, 0, ""), "Sam Example approved: paired. Messages there go to night-shift."},
+		{telegram.Request{Op: "approve"}, chat(crit, 0, ""), "design-crit approved. Messages there go to api-tests."},
+		{telegram.Request{Op: "approve"}, chat(crew, 0, ""), "release-crew approved. Messages there go to no agent yet (agentctl telegram link <agent id> --chat -1001)."},
+		{telegram.Request{Op: "deny"}, chat(sam, 0, ""), "Sam Example denied and removed. It needs a new code to ask again (agentctl telegram pair)."},
+		{telegram.Request{Op: "deny"}, chat(crew, 0, ""), "release-crew denied and removed."},
 	} {
 		if got := chatDone(c.req, c.st); got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", c.req.Op, got, c.want)
 		}
+	}
+}
+
+// agentctl telegram approve asks first, with Cancel the default: only "y"
+// or "yes" lets the chat in. It names who asked, and with several chats
+// waiting it says which to pick.
+func TestApproveAsksFirst(t *testing.T) {
+	for answer, want := range map[string]bool{"\n": false, "n\n": false, "": false, "approve\n": false, "y\n": true, "YES\n": true} {
+		var out strings.Builder
+		if got := askApprove("Sam Example", strings.NewReader(answer), &out); got != want {
+			t.Errorf("%q: %v", answer, got)
+		}
+		if !strings.HasPrefix(out.String(), "⚠ Approve Sam Example? Are you sure?\nThis person will get full access to Claude through the linked agent.") ||
+			!strings.Contains(out.String(), "[y/N]") {
+			t.Errorf("question:\n%s", out.String())
+		}
+		if !want && !strings.Contains(out.String(), "Cancelled: nothing changed.") {
+			t.Errorf("%q: no cancel line", answer)
+		}
+	}
+	b := telegram.BridgeStatus{Chats: []telegram.ChatStatus{
+		{ChatLink: telegram.ChatLink{ChatID: 41207719, Kind: telegram.KindDM, Title: "Robin Vale", Approval: telegram.Approved}},
+		{ChatLink: telegram.ChatLink{ChatID: 52710044, Kind: telegram.KindDM, Title: "Sam Example", FromName: "Sam Example", Approval: telegram.Pending}},
+	}}
+	if name, err := waitingChat(b, ""); err != nil || name != "Sam Example" {
+		t.Errorf("one waiting: %q %v", name, err)
+	}
+	b.Chats = append(b.Chats, telegram.ChatStatus{ChatLink: telegram.ChatLink{ChatID: -1004, Kind: telegram.KindGroup, Title: "night-crew", FromName: "Robin Vale"}})
+	if _, err := waitingChat(b, ""); err == nil || !strings.Contains(err.Error(), "2 chats are waiting") {
+		t.Errorf("two waiting: %v", err)
+	}
+	if name, err := waitingChat(b, "-1004"); err != nil || name != "night-crew" {
+		t.Errorf("by id: %q %v", name, err)
+	}
+	if _, err := waitingChat(b, "Robin Vale"); err == nil {
+		t.Error("an approved chat was offered")
 	}
 }

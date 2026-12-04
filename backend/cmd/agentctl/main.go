@@ -161,10 +161,12 @@ const usage = `agentctl: runs and controls agents deck
                                  the machines of a multi-node workspace: list them, make a one-time
                                  join code, join another machine's workspace, take one out
   agentctl telegram [--bridge <id>] [setup | chats | link <agent> [--chat <c>] | unlink [--chat <c>] |
-                    answers telegram|mirror --chat <c> | drop | pair | user <id> | off]
+                    answers telegram|mirror --chat <c> | approve [--chat <c>] [--yes] | deny [--chat <c>] |
+                    drop | pair | user <id> | off]
                                  Telegram bridges: what you send or forward to a bot, in your private
                                  chat or a linked group, goes to that chat's agent as one prompt;
-                                 setup stores the bot token and pairs you
+                                 setup stores the bot token and pairs you; a new chat waits until
+                                 you approve it here
   agentctl set term iterm|tmux|window
   agentctl set mouse tmux|native
                                  how focus shows an agent (default iterm); applies immediately
