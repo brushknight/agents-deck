@@ -72,6 +72,7 @@
 const T = 120; // a tile, in map units
 const GAP = 9; // between bundled pipes (the website's agent lines)
 const R0 = 15; // a pipe's corner
+const CHIP_ZOOM = 0.4; // below this zoom, tiles turn into name chips
 const UNASSIGNED_KEY = 'mapUnassignedShown'; // "0" = hidden by choice; anything else shows them
 const PIPE = 'rgba(255, 255, 255, 0.12)'; // the website's pipe: the site's neutral grey
 const QMARK = '#9A968C'; // the "?" node: the site's muted ink
@@ -737,7 +738,7 @@ export class AgentMap {
     this.cv.style.backgroundSize = `${grid}px ${grid}px`;
     this.cv.style.backgroundPosition = `${this.tx}px ${this.ty}px`;
     if (this.moving) { this.follow(); return; }
-    this.world.classList.toggle('lod1', this.s < 0.5 && this.s >= 0.25);
+    this.world.classList.toggle('lod1', this.s < CHIP_ZOOM && this.s >= 0.25); // chips below 40%: full tiles at a wide fleet's fit
     this.world.classList.toggle('lod2', this.s < 0.25);
     this.pct.textContent = `${Math.round(this.s * 100)}%`;
     this.drawn = { s: this.s, tx: this.tx, ty: this.ty };
