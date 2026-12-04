@@ -4,6 +4,9 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -1220,6 +1223,116 @@ func TestPruneGone(t *testing.T) {
 		}
 		if len(l.Nodes) != len(f.agents)+1 {
 			t.Errorf("live %v: %d spots, want %d", live, len(l.Nodes), len(f.agents)+1)
+		}
+	}
+}
+
+// TestOpenUnchangedWritesNothing: a second open of an unchanged deck moves
+// nothing, keeps every spot's and frame's time, and doesn't write the views
+// file; a tile moved by hand that still carries a live mark (left by older
+// builds) has it taken off once, with nothing moved, and is no reason to
+// arrange the map on every open.
+func TestOpenUnchangedWritesNothing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "map-views.json")
+	f := org([]int{5, 3}, 2, 6)
+	v, err := OpenViews(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.place(v, t0)
+	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"m0001": {X: 3000, Y: 900}}}, t0.Add(time.Minute))
+	v.mu.Lock()
+	l := v.doc.Views["Desk"]
+	s := l.Nodes["m0001"]
+	s.Live = true // as builds before 2ae6189 kept it through a drag
+	l.Nodes["m0001"] = s
+	v.doc.Views["Desk"] = l
+	v.mu.Unlock()
+	first, _ := f.place(v, t0.Add(2*time.Minute))
+	l1 := v.Get("Desk")
+	if l1.Nodes["m0001"].Live {
+		t.Errorf("the live mark stayed on a tile moved by hand")
+	}
+	old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	for i, live := range []bool{false, true, false} {
+		at, _ := f.placeAs(v, t0.Add(time.Duration(3+i)*time.Minute), live)
+		for id, n := range first {
+			if at[id].X != n.X || at[id].Y != n.Y {
+				t.Errorf("read %d: %s moved", i, id)
+			}
+		}
+		if got := v.Get("Desk"); !reflect.DeepEqual(got, l1) {
+			t.Errorf("read %d changed the view (times or stamps)", i)
+		}
+		st, _ := os.Stat(path)
+		now, _ := os.ReadFile(path)
+		if !st.ModTime().Equal(old) || string(now) != string(raw) {
+			t.Errorf("read %d wrote the views file", i)
+		}
+	}
+}
+
+// TestOpenRearrangesOnChange: an open still arranges the map again when an
+// agent appears, relinks or leaves the deck (a tile placed automatically
+// that was put off its spot is laid out again), and a plain open doesn't.
+func TestOpenRearrangesOnChange(t *testing.T) {
+	stray := func(v *Views) Point {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		l := v.doc.Views["Desk"]
+		s := l.Nodes["one000"]
+		p := Point{s.X, s.Y}
+		s.X += 2400
+		l.Nodes["one000"] = s
+		v.doc.Views["Desk"] = l
+		return p
+	}
+	open := func(v *Views, f fleet, deck bool, at time.Time) map[string]Node {
+		m := BuildMap(Empty(), f.agents, "Desk")
+		for i := range m.Nodes {
+			if m.Nodes[i].Role == RoleLead || f.project[m.Nodes[i].Parent] != "" {
+				m.Nodes[i].DefaultParent = false
+			}
+		}
+		if deck {
+			var ids []string
+			for _, a := range f.agents {
+				ids = append(ids, a.ID)
+			}
+			m.OnDeck(ids)
+		}
+		v.Place("Desk", &m, f.project, at)
+		out := map[string]Node{}
+		for _, n := range m.Nodes {
+			out[n.ID] = n
+		}
+		return out
+	}
+	for _, change := range []string{"none", "appears", "relinks", "leaves"} {
+		f := org([]int{3, 2}, 2, 4)
+		v, _ := OpenViews("")
+		open(v, f, true, t0)
+		home := stray(v)
+		switch change {
+		case "appears":
+			f.agents = append(f.agents, model.Agent{ID: "new001", Parent: "top001", Role: RoleMember})
+		case "relinks":
+			for i := range f.agents {
+				if f.agents[i].ID == "loose1" {
+					f.agents[i].Parent = "lead01"
+				}
+			}
+		case "leaves":
+			f.agents = slices.DeleteFunc(f.agents, func(a model.Agent) bool { return a.ID == "loose2" })
+		}
+		at := open(v, f, true, t0.Add(time.Minute))
+		arranged := at["one000"].X != home.X+2400 // off the stray spot: laid out again
+		if arranged != (change != "none") {
+			t.Errorf("%s: arranged again %v, want %v", change, arranged, change != "none")
 		}
 	}
 }

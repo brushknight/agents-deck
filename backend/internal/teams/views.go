@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -353,16 +354,19 @@ func (v *Views) Show(name string, m *Map, project map[string]string, now time.Ti
 
 func (v *Views) place(name string, m *Map, project map[string]string, now time.Time, live, save bool) {
 	v.mu.Lock()
-	l := v.doc.Views[name].normal().clone()
-	var changed bool
+	was := v.doc.Views[name].normal()
+	l := was.clone()
 	if live {
-		changed = placeLive(&l, m, project, now.UTC())
+		placeLive(&l, m, project, now.UTC())
 	} else {
-		changed = placeAll(&l, m, project, now.UTC())
+		placeAll(&l, m, project, now.UTC())
 	}
 	if save && m.deck != nil {
-		changed = l.prune(m) || changed
+		l.prune(m)
 	}
+	// Saved only when something changed: a read that places every tile
+	// where it was writes nothing.
+	changed := !reflect.DeepEqual(was, l)
 	if !save || !changed || !ValidView(name) || len(v.doc.Views) >= MaxViews && v.doc.Views[name].Nodes == nil {
 		v.mu.Unlock()
 	} else {
@@ -396,6 +400,8 @@ func (v *Views) place(name string, m *Map, project map[string]string, now time.T
 // node's own spot goes even if it was moved by hand. It reports whether it
 // changed l.
 func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool {
+	before := l.clone()
+	clearHandLive(l)
 	old := l.Arranged
 	migrated := l.migrate() // a view from an older arrangement: arrange it once
 	missing := migrated || l.Rearrange
@@ -423,6 +429,16 @@ func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool 
 			missing = true
 		}
 	}
+	// An agent gone from the deck (only known once the deck has its full
+	// list, m.deck) whose tile was placed automatically: arranged again
+	// without it.
+	if m.deck != nil {
+		for id, s := range l.Nodes {
+			if !s.Hand && !m.deck[id] {
+				missing = true
+			}
+		}
+	}
 	for _, g := range m.Groups {
 		if _, ok := l.Groups[strings.ToLower(g.Project)]; !ok {
 			missing = true
@@ -448,7 +464,37 @@ func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool 
 		l.Rearrange = false
 	}
 	moved := unstack(l, m, now, false)
+	keepStamps(l, &before)
 	return stampTree(l, m) || missing || moved
+}
+
+// clearHandLive takes the live mark off tiles moved by hand: a drag made it
+// moot (arranging never moves them), and left on, it had every open arrange
+// the map again (builds before a drag stopped keeping it).
+func clearHandLive(l *Layout) {
+	for id, s := range l.Nodes {
+		if s.Hand && s.Live {
+			s.Live = false
+			l.Nodes[id] = s
+		}
+	}
+}
+
+// keepStamps gives each spot and frame that arranging put back exactly where
+// it was its old time and stamps, so a read that moves nothing changes
+// nothing (and writes nothing).
+func keepStamps(l, before *Layout) {
+	for id, s := range l.Nodes {
+		if o, ok := before.Nodes[id]; ok && o.X == s.X && o.Y == s.Y && o.Hand == s.Hand && !s.Live {
+			o.Live = false
+			l.Nodes[id] = o
+		}
+	}
+	for k, f := range l.Groups {
+		if o, ok := before.Groups[k]; ok && o.X == f.X && o.Y == f.Y && o.W == f.W && o.H == f.H && o.Hand == f.Hand && o.Project == f.Project {
+			l.Groups[k] = o
+		}
+	}
 }
 
 // gridVersion is the arrangement that put the map on the grid, as MAP-GOLD.
@@ -623,6 +669,7 @@ func placeLive(l *Layout, m *Map, project map[string]string, now time.Time) bool
 	if l.Arranged < arrangeVersion || l.Rearrange || len(l.Nodes) == 0 {
 		return placeAll(l, m, project, now) // it migrates the view
 	}
+	clearHandLive(l)
 	kids, parent := treeOf(m)
 	project = leadsJoin(project, kids, parent)
 	// Linked to a new lead and not below it: off its spot, to be placed again.
