@@ -1462,6 +1462,11 @@ html:has(section.mappage:not([hidden])) .agentbar { border-left: 0; }
 .mapworld.lod2 .chipv.wait { background: var(--orange); box-shadow: 0 0 0 10px var(--term), 0 0 0 18px var(--orange); }
 .mapworld.lod2 .chipv i, .mapworld.lod2 .chipv span { display: none; }
 .mapmarq { position: absolute; border: 2px solid var(--orange); background: rgba(255, 77, 0, 0.09); pointer-events: none; }
+.mapselbox { position: absolute; z-index: 4; border: 1.5px solid var(--orange); pointer-events: none; }
+.mapselbox[hidden] { display: none; }
+.mapselbox i { position: absolute; width: 8px; height: 8px; border: 1.5px solid var(--orange); background: var(--term); }
+.mapselbox i:nth-child(1) { left: -5px; top: -5px; } .mapselbox i:nth-child(2) { right: -5px; top: -5px; }
+.mapselbox i:nth-child(3) { left: -5px; bottom: -5px; } .mapselbox i:nth-child(4) { right: -5px; bottom: -5px; }
 /* the floating bars, in the app's style */
 .mapbar { position: absolute; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--ground); border: 1px solid var(--rule); }
 .maptools { left: 20px; top: 20px; }

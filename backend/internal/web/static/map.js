@@ -1813,6 +1813,7 @@ export class AgentMap {
     this.canvas = el('canvas', { class: 'mappipes', 'aria-hidden': 'true' });
     this.world = el('div', { class: 'mapworld' });
     this.marq = el('div', { class: 'mapmarq', hidden: true });
+    this.selbox = el('div', { class: 'mapselbox', hidden: true }, el('i'), el('i'), el('i'), el('i'));
     this.hint = el('div', { class: 'maphint', hidden: true }, el('b', { text: 'No projects yet' }),
       el('span', { text: 'Agents group by project. Add your project folders, and each agent gets its project\'s tag.' }),
       el('a', { class: 'btn', href: '#agents/projects', text: 'Set up projects' }));
@@ -1876,7 +1877,7 @@ export class AgentMap {
     this.lkConf = el('div', { class: 'lkconf', role: 'dialog', 'aria-label': 'Save the reporting line', hidden: true });
     this.lk = el('div', { class: 'maplk' }, this.lkA, this.lkB, this.lkBar, this.lkConf);
     this.lk.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); this.cancelPlan(); this.lkSel = null; this.schedule(); this.cv.focus({ preventScroll: true }); } });
-    this.cv.append(this.canvas, this.world, this.marq, this.linkSvg, this.lk, tools, zoom, this.hint, this.menu, this.picker);
+    this.cv.append(this.canvas, this.world, this.marq, this.selbox, this.linkSvg, this.lk, tools, zoom, this.hint, this.menu, this.picker);
     this.legend = new MapLegend(this.cv, deps.tile);
     root.replaceChildren(this.cv);
     halfVars(this.cv);
@@ -1997,6 +1998,7 @@ export class AgentMap {
     this.pct.textContent = `${Math.round(this.s * 100)}%`;
     this.drawn = { s: this.s, tx: this.tx, ty: this.ty };
     this.canvas.style.removeProperty('transform');
+    this.selbox.style.removeProperty('transform');
     // Below 1x the canvas draws at 1x pixel density.
     const dpr = this.s < 1 || this.wall ? 1 : window.devicePixelRatio || 1; // the wall draws at 1x, to save power
     if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
@@ -2010,6 +2012,7 @@ export class AgentMap {
     c.lineWidth = LINE_PX / this.s;
     c.lineJoin = 'round';
     const at = this.positions();
+    this.placeSelbox(at);
     const hier = hierarchyPipes(this.data, at);
     const half = (id) => this.looks.get(id) === 'half';
     this.pipes = [...hier, ...trafficPipes(this.data, at, hier)];
@@ -2047,12 +2050,16 @@ export class AgentMap {
     this.tip?.place();
   }
 
-  // follow: a frame during a wheel gesture. The canvas keeps its last frame and moves with the
-  // camera by a CSS transform; the tiles keep their level of detail. Everything is drawn again
-  // for the new zoom once the gesture settles.
+  // follow: a frame during a wheel gesture. The canvas and the selection box keep their last
+  // frame and move with the camera by a CSS transform; the tiles keep their level of detail.
+  // Everything is drawn again for the new zoom once the gesture settles.
   follow() {
     const k = this.s / this.drawn.s;
-    this.canvas.style.setProperty('transform', `translate(${this.tx - this.drawn.tx * k}px, ${this.ty - this.drawn.ty * k}px) scale(${k})`);
+    const t = `translate(${this.tx - this.drawn.tx * k}px, ${this.ty - this.drawn.ty * k}px) scale(${k})`;
+    this.canvas.style.setProperty('transform', t);
+    // The box sits at (left, top): its origin goes back to the map's corner.
+    this.selbox.style.setProperty('transform-origin', `${-parseFloat(this.selbox.style.left) || 0}px ${-parseFloat(this.selbox.style.top) || 0}px`);
+    this.selbox.style.setProperty('transform', t);
   }
 
   // wheelMoved: a wheel event moved the camera. Frames only move the layers until the wheel has
@@ -2289,6 +2296,21 @@ export class AgentMap {
     this.selTag = tag;
     for (const [id, box] of this.nodes) { box.classList.toggle('sel', this.sel.has(id)); box.classList.toggle('tagsel', !!tag && box.dataset.tag === tag); }
     this.schedule();
+  }
+
+  // placeSelbox: a box with handles around two or more selected agents, in screen pixels. Each
+  // selected tile also shows its own orange edge (MAP-11).
+  /** @param {Map<string, MapNode>} at */
+  placeSelbox(at) {
+    const ns = [...this.sel].map((id) => at.get(id)).filter(Boolean);
+    this.selbox.hidden = ns.length < 2;
+    if (ns.length < 2) return;
+    const pad = this.selTag ? 24 : 14, top = 30; // around the tiles and their project tags (a lit tag's ring needs more)
+    const x0 = Math.min(...ns.map((n) => n.x)) - pad, y0 = Math.min(...ns.map((n) => n.y)) - top;
+    const x1 = Math.max(...ns.map((n) => n.x + T)) + pad, y1 = Math.max(...ns.map((n) => n.y + T)) + pad;
+    const st = this.selbox.style;
+    st.setProperty('left', `${x0 * this.s + this.tx}px`); st.setProperty('top', `${y0 * this.s + this.ty}px`);
+    st.setProperty('width', `${(x1 - x0) * this.s}px`); st.setProperty('height', `${(y1 - y0) * this.s}px`);
   }
 
   /** projectTiles: the ids of every tile under one project tag. @param {string} tag @returns {string[]} */
