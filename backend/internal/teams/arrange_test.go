@@ -132,26 +132,51 @@ func TestArrangeKeepsHandSpots(t *testing.T) {
 func TestArrangeAViewFromTheFirstLayout(t *testing.T) {
 	agents := org([]int{6, 5, 5}, 3, 40)
 	v, _ := OpenViews("")
-	// The first layout with no projects: everyone in rows of 8 above y 0.
-	l := Layout{Zoom: 1, Nodes: map[string]Spot{}, Groups: map[string]Frame{}}
+	// The first layout with no projects: everyone in rows of 8, one tile dragged, a saved view.
+	l := Layout{Zoom: 0.6, Center: Point{X: 640, Y: 340}, Nodes: map[string]Spot{}, Groups: map[string]Frame{}}
 	for i, a := range agents {
-		l.Nodes[a.ID] = Spot{X: float64(i%oldLoose) * oldCellW, Y: -float64(i/oldLoose+1)*oldCellH - oldGap, At: t0}
+		l.Nodes[a.ID] = Spot{X: float64(i%8) * 240, Y: -float64(i/8+1)*160 - 80, At: t0}
 	}
-	l.Nodes["m0103"] = Spot{X: 7777, Y: 333, At: t0} // dragged
+	l.Nodes["m0103"] = Spot{X: 7777, Y: 333, At: t0} // dragged in the old grid
 	v.doc.Views["Desk"] = l
-	at := place(t, v, agents, t0.Add(time.Hour))
-	checkTree(t, at, "m0103")
-	got := v.Get("Desk")
-	if got.Arranged != arrangeVersion || !got.Nodes["m0103"].Hand || got.Nodes["m0103"].X != 7777 || got.Nodes["top001"].Hand {
-		t.Errorf("arranged %d, dragged %+v, top %+v", got.Arranged, got.Nodes["m0103"], got.Nodes["top001"])
+	m := BuildMap(Empty(), agents, "Desk")
+	v.Place("Desk", &m, map[string]string{}, t0.Add(time.Hour))
+	at := map[string]Node{}
+	for _, n := range m.Nodes {
+		at[n.ID] = n
 	}
-	// A view from the wrapped-groups arrangement (2) keeps its hand flags and is arranged again.
-	l2 := got
-	l2.Arranged = 2
-	v.doc.Views["Desk"] = l2
-	at = place(t, v, agents, t0.Add(2*time.Hour))
-	checkTree(t, at, "m0103")
-	if v.Get("Desk").Arranged != arrangeVersion {
-		t.Error("not arranged again")
+	checkTree(t, at) // the old drag means nothing in the tree: it is arranged too
+	got := v.Get("Desk")
+	if got.Arranged != arrangeVersion || got.Nodes["m0103"].Hand || m.View.Zoom != 1 || m.View.Center != (Point{}) {
+		t.Errorf("arranged %d, m0103 %+v, view %g at %v: want everything arranged and the view fitted", got.Arranged, got.Nodes["m0103"], m.View.Zoom, m.View.Center)
+	}
+}
+
+func TestArrangeDropsDragsFromBeforeTheTree(t *testing.T) {
+	agents := org([]int{3, 3}, 1, 0)
+	v, _ := OpenViews("")
+	// Arrangement 3: the tree at t0+1h, an old-grid drag kept from t0, a real drag at t0+2h.
+	l := Layout{Zoom: 1.3, Center: Point{X: 600, Y: 300}, Arranged: 3, Nodes: map[string]Spot{}, Groups: map[string]Frame{}}
+	for i, a := range agents {
+		l.Nodes[a.ID] = Spot{X: float64(i) * CellW, Y: 0, At: t0.Add(time.Hour)}
+	}
+	l.Nodes["m0102"] = Spot{X: 1444, Y: -233, At: t0, Hand: true}
+	l.Nodes["m0001"] = Spot{X: 9000, Y: 9000, At: t0.Add(2 * time.Hour), Hand: true}
+	v.doc.Views["Desk"] = l
+	m := BuildMap(Empty(), agents, "Desk")
+	v.Place("Desk", &m, map[string]string{}, t0.Add(3*time.Hour))
+	at := map[string]Node{}
+	for _, n := range m.Nodes {
+		at[n.ID] = n
+	}
+	checkTree(t, at, "m0001")
+	if at["m0102"].Y <= at["lead01"].Y {
+		t.Errorf("m0102 (y %g) isn't below its lead (y %g)", at["m0102"].Y, at["lead01"].Y)
+	}
+	if n := at["m0001"]; n.X != 9000 || n.Y != 9000 {
+		t.Errorf("a drag made on the tree moved: %+v", n)
+	}
+	if m.View.Zoom != 1 || m.View.Center != (Point{}) {
+		t.Errorf("view %g at %v: want it fitted again", m.View.Zoom, m.View.Center)
 	}
 }

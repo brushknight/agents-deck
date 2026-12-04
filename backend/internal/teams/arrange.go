@@ -15,58 +15,42 @@ import (
 
 // arrangeVersion is the arrangement Place follows. A view arranged by an
 // older one is arranged again, once, keeping what was moved by hand.
-const arrangeVersion = 3
+const arrangeVersion = 4
 
-// The first layout (arrangement 1): every group in one row at y 0, 4 cells
-// of 240 by 160 wide, and the agents with no project in rows of 8 above.
-const (
-	oldCellW  = 240.0
-	oldCellH  = 160.0
-	oldGroupW = 2*groupPad + 4*oldCellW
-	oldLoose  = 8
-	oldGap    = 80.0
-)
-
-// migrate marks what a view from before arranging had: a spot or frame
-// where the first layout put it was placed automatically, anything else was
-// moved by hand. It reports whether the view needed it.
+// migrate brings a view from an older arrangement to this one. It
+// reports whether the view needed it (and is then arranged again).
+//
+//   - Before the tree (arrangements 0 to 2) a spot meant a place in a grid
+//     of groups: nothing of it fits the tree, so every spot and frame goes,
+//     dragged ones too (those layouts never marked them). Only a spot this
+//     build marked as moved by hand stays.
+//   - Arrangement 3 (the first tree) kept those old drags as moved by hand:
+//     a spot moved by hand before its tree was arranged goes too.
+//
+// Either way the saved zoom and centre go, so the map opens fitted to the
+// new arrangement.
 func (l *Layout) migrate() bool {
 	if l.Arranged >= arrangeVersion {
 		return false
 	}
-	if l.Arranged > 0 { // a later arrangement already marked what was moved by hand
-		l.Arranged = arrangeVersion
-		return true
-	}
-	for id, s := range l.Nodes {
-		if !s.Hand && !l.oldAuto(s) {
-			s.Hand = true
-			l.Nodes[id] = s
+	if l.Arranged < 3 {
+		l.dropAuto() // the old layouts never marked drags: all of it goes
+	} else {
+		var tree time.Time // when the tree was arranged: its automatic spots' earliest time
+		for _, s := range l.Nodes {
+			if !s.Hand && (tree.IsZero() || s.At.Before(tree)) {
+				tree = s.At
+			}
 		}
-	}
-	for k, f := range l.Groups {
-		if !f.Hand && !(f.Y == 0 && f.W == oldGroupW) {
-			f.Hand = true
-			l.Groups[k] = f
-		}
-	}
-	l.Arranged = arrangeVersion
-	return true
-}
-
-// oldAuto says whether s sits exactly where the first layout put nodes: a
-// cell of a first-layout frame, or a cell of the rows above them.
-func (l *Layout) oldAuto(s Spot) bool {
-	on := func(v, cell float64) bool { return v >= 0 && math.Mod(v, cell) == 0 }
-	for _, f := range l.Groups {
-		if f.Y == 0 && f.W == oldGroupW {
-			x, y := s.X-f.X-groupPad, s.Y-f.Y-groupHead
-			if on(x, oldCellW) && on(y, oldCellH) && x < f.W && y < f.H {
-				return true
+		for id, s := range l.Nodes {
+			if s.Hand && s.At.Before(tree) {
+				delete(l.Nodes, id)
 			}
 		}
 	}
-	return s.Y < 0 && on(s.X, oldCellW) && s.X < oldLoose*oldCellW && on(-s.Y-oldGap, oldCellH)
+	l.Zoom, l.Center = 1, Point{}
+	l.Arranged = arrangeVersion
+	return true
 }
 
 // dropAuto forgets every spot and frame nobody moved by hand, for arrange
