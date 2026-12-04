@@ -8,8 +8,8 @@ import (
 
 // The guard counts failed tries to get in: a wrong, expired or missing
 // pairing code, or a /start or /link from an account that isn't paired.
-// Each counts for the account and, in a group, for the group. The 6th in an
-// hour opens an alert: the waiting pairing code is cancelled, and the
+// Each counts for the account and, in a group, for the group. Six within an
+// hour of each other (a sliding window: the last six kept) open an alert: the waiting pairing code is cancelled, and the
 // sender is ignored (no answer, even with a right code) for 24 hours, 24
 // more for each try after, never past 7 days. An alert stays open until it
 // is acknowledged on this computer. Limits are fixed here.
@@ -28,16 +28,16 @@ var (
 // Sender is one account or group that failed to get in, or "bot": every
 // failed try. Names are anyone's text: cleaned and cut to 64 characters.
 type Sender struct {
-	Key          string    `json:"key"` // user:<id>, chat:<id> or bot
-	Name         string    `json:"name,omitempty"`
-	Fails        int       `json:"fails"` // in the hour since First
-	Total        int       `json:"total"`
-	First        time.Time `json:"first"`
-	Last         time.Time `json:"last"`
-	IgnoredSince time.Time `json:"ignoredSince,omitzero"`
-	IgnoredUntil time.Time `json:"ignoredUntil,omitzero"`
-	AlertAt      time.Time `json:"alertAt,omitzero"`
-	AckedAt      time.Time `json:"ackedAt,omitzero"`
+	Key          string      `json:"key"` // user:<id>, chat:<id> or bot
+	Name         string      `json:"name,omitempty"`
+	Fails        int         `json:"fails"` // in the last hour
+	Total        int         `json:"total"`
+	Tries        []time.Time `json:"tries"` // the last 6 (21 for bot), oldest first
+	Last         time.Time   `json:"last"`
+	IgnoredSince time.Time   `json:"ignoredSince,omitzero"`
+	IgnoredUntil time.Time   `json:"ignoredUntil,omitzero"`
+	AlertAt      time.Time   `json:"alertAt,omitzero"`
+	AckedAt      time.Time   `json:"ackedAt,omitzero"`
 }
 
 func userKey(id int64) string { return "user:" + strconv.FormatInt(id, 10) }
@@ -60,7 +60,7 @@ func (c Config) sender(key string) *Sender {
 func (c *Config) senderFor(key, name string, now time.Time) *Sender {
 	s := c.sender(key)
 	if s == nil {
-		c.Senders = append(c.Senders, Sender{Key: key, First: now})
+		c.Senders = append(c.Senders, Sender{Key: key})
 		s = &c.Senders[len(c.Senders)-1]
 	}
 	if name = clip(clean(name), 64); name != "" {
@@ -83,17 +83,28 @@ func (s *Sender) ignore(now time.Time) {
 }
 
 // fail counts one failed try for key. It returns true when this try opens
-// an alert (the 6th in an hour, the 21st for the bot-wide count).
+// an alert: the last 6 tries (21 for the bot-wide count) all within an hour.
 func (c *Config) fail(key, name string, now time.Time) bool {
 	s := c.senderFor(key, name, now)
-	if now.Sub(s.First) >= failWindow {
-		s.Fails, s.First = 0, now
+	keep := failsToAlert
+	if key == botWideSender {
+		keep = botWideFails + 1
 	}
-	s.Fails++
+	s.Tries = append(s.Tries, now)
+	if len(s.Tries) > keep {
+		s.Tries = slices.Clone(s.Tries[len(s.Tries)-keep:])
+	}
+	s.Fails = 0
+	for _, at := range s.Tries {
+		if now.Sub(at) < failWindow {
+			s.Fails++
+		}
+	}
 	s.Total++
 	s.Last = now
+	full := len(s.Tries) == keep && now.Sub(s.Tries[0]) < failWindow
 	if key == botWideSender {
-		if s.Fails == botWideFails+1 {
+		if full && !s.Open() {
 			s.AlertAt, s.AckedAt = now, time.Time{}
 			return true
 		}
@@ -103,7 +114,7 @@ func (c *Config) fail(key, name string, now time.Time) bool {
 		s.ignore(now)
 		return false
 	}
-	if s.Fails >= failsToAlert {
+	if full {
 		s.ignore(now)
 		s.AlertAt, s.AckedAt = now, time.Time{}
 		return true

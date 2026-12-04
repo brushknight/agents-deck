@@ -164,8 +164,8 @@ with. Set it up with `agentctl telegram` ([install.md](install.md#telegram)).
   this update count as approved.
 - **Failed tries raise an alert.** A wrong, expired or missing code, or a `/start` or `/link` from an account
   that isn't paired, is a failed try. Each gets the same one line, "This bot is private.", at most once a day
-  (nothing in a group), so nothing tells a stranger whether a code was close. The 6th failed try in an hour
-  from one account or group opens an alert: the waiting code is cancelled, and that sender is ignored, with
+  (nothing in a group), so nothing tells a stranger whether a code was close. Six failed tries within an hour
+  of each other from one account or group open an alert: the waiting code is cancelled, and that sender is ignored, with
   no answer even to a right code, for 24 hours, 24 more for each try after, never past 7 days. More than 20
   failed tries in an hour from anyone open one alert for the whole bot. A denied chat's account (or a
   denied group) is ignored for 24 hours too. Alerts stay until you acknowledge them (`agentctl telegram

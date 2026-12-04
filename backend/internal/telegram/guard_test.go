@@ -72,6 +72,40 @@ func TestTriesAnHourApart(t *testing.T) {
 	}
 }
 
+// The window slides: one try, four just before the hour since it is up and
+// two just after make six within an hour of each other, and open an alert
+// (a fixed hour from the first try would have started over).
+func TestWindowSlides(t *testing.T) {
+	t0 := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	var c Config
+	c.fail("user:77", "", t0)
+	for i := range 4 {
+		if c.fail("user:77", "", t0.Add(59*time.Minute+time.Duration(i)*time.Second)) {
+			t.Fatalf("alert at try %d", i+2)
+		}
+	}
+	if c.fail("user:77", "", t0.Add(61*time.Minute)) {
+		t.Fatal("alert with the first try more than an hour back")
+	}
+	if !c.fail("user:77", "", t0.Add(61*time.Minute+time.Second)) {
+		t.Fatalf("no alert: %+v", c.sender("user:77"))
+	}
+	if s := c.sender("user:77"); len(s.Tries) != 6 || s.Fails != 6 || s.Total != 7 {
+		t.Fatalf("sender %+v", s)
+	}
+	// The bot-wide count: 21 within an hour, kept as the last 21.
+	var b Config
+	for i := range 30 {
+		at := t0.Add(time.Duration(i) * 3 * time.Minute) // 20 an hour
+		if b.fail(botWideSender, "", at) {
+			t.Fatalf("bot-wide alert at %d with 20 an hour", i)
+		}
+	}
+	if s := b.sender(botWideSender); len(s.Tries) != 21 {
+		t.Fatalf("kept %d", len(s.Tries))
+	}
+}
+
 // Each try while ignored pushes the end out by 24 hours, never past 7 days
 // after it started.
 func TestIgnoreCap(t *testing.T) {
@@ -127,7 +161,7 @@ func TestBotWideAlert(t *testing.T) {
 	}
 	c := h.Config()
 	a := c.Alerts()
-	if len(a) != 1 || a[0].Key != "bot" || a[0].Fails != 25 || c.PairCode != "" {
+	if len(a) != 1 || a[0].Key != "bot" || a[0].Fails != 21 || a[0].Total != 25 || c.PairCode != "" {
 		t.Fatalf("alerts %+v, code %q", a, c.PairCode)
 	}
 }
@@ -269,5 +303,22 @@ func TestServiceAck(t *testing.T) {
 	}
 	if code, _ := h.do(t, "POST", `{"op":"ack"}`); code != 200 || len(status().Alerts) != 0 || events.Load() != 2 {
 		t.Fatalf("ack all: %d alerts, %d events", len(status().Alerts), events.Load())
+	}
+}
+
+// The account whose direct chat waits for approval isn't a stranger: its
+// /link in a group, however often, is never a failed try.
+func TestPendingOwnerLinkNotCounted(t *testing.T) {
+	f := newFake(t)
+	h, clk, _ := guarded(t, f)
+	ctx := context.Background()
+	must(t, h.handle(ctx, msg(1, 42, "/start ABCD2345")))
+	for i := range 8 {
+		must(t, h.handle(ctx, groupMsg(int64(2+i), 42, "/link")))
+		clk.add(time.Minute)
+	}
+	c := h.Config()
+	if c.sender(userKey(42)) != nil || c.sender(chatKey(groupID)) != nil || c.sender(botWideSender) != nil || len(c.Alerts()) != 0 {
+		t.Fatalf("counted: %+v", c.Senders)
 	}
 }
