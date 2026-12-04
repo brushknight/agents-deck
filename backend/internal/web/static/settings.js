@@ -1590,10 +1590,10 @@ const post = (a, path, body) => api('POST', `/v1/agents/${encodeURIComponent(a.i
 // reach: it waits in this machine's outbox (202 {"waiting": machine}).
 const waitsFor = (r) => `waits for ${r.waiting}, goes out once it is back.`.replace(/^w/, 'W');
 
-// noteEl: one line under the actions that says what happened.
 // terminalThere: where another machine's agent's terminal is.
 const terminalThere = (a) => `Its terminal is on ${machineOf(a)}`;
 
+// noteEl: one line under the actions that says what happened.
 function say2(note, text, bad) { note.textContent = text; note.classList.toggle('err', !!bad); }
 
 function actButton(a, label, path, note, cls = '', ic = null) {
