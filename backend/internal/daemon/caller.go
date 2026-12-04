@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -9,15 +10,16 @@ import (
 
 // Who sent an MCP call over agentctl mcp, when its environment didn't say:
 // the service reads the caller's pid from the unix socket, and this walks its
-// parent processes up to a Claude process the deck knows (from `claude agents
-// --json`, peers.go). The kernel says which process connected and the deck
+// parent processes up to the first Claude process and looks up its session
+// (from `claude agents --json`, peers.go). The kernel says which process connected and the deck
 // reads the process tree itself, so a caller can't name another agent this
 // way. Never a permission: the token's scope alone decides what a call may do.
 
 const (
-	callerFor   = time.Minute // how long a pid's answer is kept (agentctl mcp lives as long as its session)
-	callerDepth = 16          // parents walked at most
-	callerMax   = 256         // pids remembered
+	callerFor   = time.Minute     // how long a pid's agent is kept (agentctl mcp lives as long as its session)
+	callerMiss  = 5 * time.Second // how long "no agent" is kept: the deck finds new sessions every 3 seconds
+	callerDepth = 16              // parents walked at most
+	callerMax   = 256             // pids remembered
 )
 
 type callerCache struct {
@@ -42,7 +44,7 @@ func (d *Daemon) AgentOfProcess(pid int) string {
 	now := time.Now()
 	c := &d.callers
 	c.mu.Lock()
-	if s, ok := c.seen[pid]; ok && now.Sub(s.at) < callerFor {
+	if s, ok := c.seen[pid]; ok && (now.Sub(s.at) < callerMiss || s.agent != "" && now.Sub(s.at) < callerFor) {
 		c.mu.Unlock()
 		return s.agent
 	}
@@ -59,10 +61,14 @@ func (d *Daemon) AgentOfProcess(pid int) string {
 		return ""
 	}
 	parent := make(map[int]int, len(list))
+	claudes := map[int]bool{}
 	for _, p := range list {
 		parent[p.PID] = p.PPID
+		if filepath.Base(p.Comm) == "claude" {
+			claudes[p.PID] = true
+		}
 	}
-	agent := agentOfAncestors(pid, parent, sessions, d.Store.FindBySession)
+	agent := agentOfAncestors(pid, parent, claudes, sessions, d.Store.FindBySession)
 
 	c.mu.Lock()
 	if c.seen == nil || len(c.seen) >= callerMax {
@@ -73,12 +79,18 @@ func (d *Daemon) AgentOfProcess(pid int) string {
 	return agent
 }
 
-// agentOfAncestors walks from pid up its parents to the first one that runs
-// a Claude session an agent has: that agent, or "".
-func agentOfAncestors(pid int, parent map[int]int, sessions map[int]string, bySession func(string) string) string {
+// agentOfAncestors walks from pid up its parents to the first Claude
+// process: the agent with its session, or "" when no agent has it, or the
+// deck doesn't know its session yet (claudes: the pids whose program is
+// claude). It never walks past a Claude process, so a Claude started inside
+// an agent's session isn't taken for that agent.
+func agentOfAncestors(pid int, parent map[int]int, claudes map[int]bool, sessions map[int]string, bySession func(string) string) string {
 	for i := 0; i < callerDepth && pid > 1; i++ {
 		if sid := sessions[pid]; sid != "" {
 			return bySession(sid) // the nearest Claude process decides, found or not
+		}
+		if claudes[pid] {
+			return ""
 		}
 		next, ok := parent[pid]
 		if !ok || next == pid {

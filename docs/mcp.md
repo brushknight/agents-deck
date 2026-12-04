@@ -65,9 +65,10 @@ agent map. The deck tries these in order and takes the first that names one of t
    mcp` reads when the first is missing.
 2. **The Claude session.** The session id in `CLAUDE_CODE_SESSION_ID`, when Claude Code passes it on,
    matched to the agent following that session. Else the deck reads which process connected to its
-   socket (the kernel says, on macOS and Linux), walks up that process's parents to a Claude process
-   it knows (from `claude agents`), and takes the agent of that Claude session. This one covers
-   sessions you started by hand that the deck watches.
+   socket (the kernel says, on macOS and Linux), walks up that process's parents to the first Claude
+   process, and takes the agent of that Claude session (from `claude agents`). It stops there: a
+   Claude no agent has, say one started inside an agent's session, isn't taken for the agent around
+   it. This one covers sessions you started by hand that the deck watches.
 3. **The working folder.** The folder `agentctl mcp` runs in (Claude Code starts it in the session's
    folder), when exactly one agent that hasn't exited works in it. Two agents in one folder: unknown.
 

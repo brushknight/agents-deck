@@ -55,7 +55,7 @@ const arrangeVersion = 10
 //   - From arrangement 5 (the tree) to 6 (bunches) the tiles move a lot:
 //     the view goes so the map opens fitted.
 //   - Arrangement 7 puts rows 190 apart (the design's 70 between a lead and
-//     its reports), so the lines bundle as on the board.
+//     its reports), so the lines bundle as the design shows.
 //   - Arrangement 8 is the layered tree: team bunches at the ends in
 //     the design's compact blocks, the top agent's other reports in the
 //     middle. Nearly every tile moves, so all of it is arranged again and

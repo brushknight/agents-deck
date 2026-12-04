@@ -396,9 +396,10 @@ func (v *Views) place(name string, m *Map, project map[string]string, now time.T
 
 // placeAll adds what l is missing for m. When a node or project is new, or a
 // node's parent changed or it became a lead since it was placed, everything
-// nobody moved by hand is arranged again, so the tree stays a tree: the moved
-// node's own spot goes even if it was moved by hand. It reports whether it
-// changed l.
+// nobody moved by hand is arranged again, so the tree stays a tree. A tile
+// moved by hand stays where it was dropped, relinked or not: only Tidy up
+// and Re-arrange all (Layout.Rearrange) drop such spots. It reports whether
+// it changed l.
 func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool {
 	before := l.clone()
 	clearHandLive(l)
@@ -423,7 +424,9 @@ func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool 
 	}
 	for _, n := range m.Nodes {
 		if s, ok := l.Nodes[n.ID]; ok && s.Tree && (s.Parent != n.Parent || n.Role == RoleLead && !s.Lead) {
-			delete(l.Nodes, n.ID)
+			if !s.Hand {
+				delete(l.Nodes, n.ID) // a tile moved by hand stays: its line goes to it
+			}
 			missing = true
 		} else if ok && s.Live {
 			missing = true
