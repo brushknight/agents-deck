@@ -1040,3 +1040,52 @@ func TestArrangeGold(t *testing.T) {
 		}
 	}
 }
+
+// TestArrangeGoldRows pins MAP-GOLD's rows (canvas v202): the top agent's
+// centre at y 72, band A's at 336, a team's rows 192 apart centre to
+// centre, and band B's first row 144 under band A's lowest tile, on the grid.
+func TestArrangeGoldRows(t *testing.T) {
+	f := org([]int{5, 3}, 0, 9)
+	m := BuildMap(Empty(), f.agents, "Desk")
+	for i := range m.Nodes {
+		if m.Nodes[i].Role == RoleLead {
+			m.Nodes[i].DefaultParent = false
+		}
+	}
+	v, _ := OpenViews("")
+	v.Place("Desk", &m, f.project, t0)
+	cy := map[string]float64{}
+	for _, n := range m.Nodes {
+		cy[n.ID] = n.Y + tile/2
+	}
+	if cy["top001"] != 72 {
+		t.Errorf("the top agent's centre at y %g, want 72", cy["top001"])
+	}
+	for _, id := range []string{"lead00", "lead01"} {
+		if cy[id] != 336 {
+			t.Errorf("%s's centre at y %g, want 336", id, cy[id])
+		}
+	}
+	// lead00's five reports: rows at 528, 720 and 912.
+	for i, want := range []float64{528, 528, 720, 720, 912} {
+		if id := fmt.Sprintf("m00%02d", i); cy[id] != want {
+			t.Errorf("%s's centre at y %g, want %g", id, cy[id], want)
+		}
+	}
+	rows := map[float64]bool{}
+	for i := range 9 {
+		rows[cy[fmt.Sprintf("loose%d", i)]] = true
+	}
+	first := math.Inf(1)
+	for y := range rows {
+		first = math.Min(first, y)
+	}
+	if want := 912 + tile/2 + bandGap + tile/2; first != want {
+		t.Errorf("band B's first row at y %g, want %g", first, want)
+	}
+	for y := range rows {
+		if math.Mod(y-first, CellH) != 0 || math.Mod(y, unit) != 0 {
+			t.Errorf("a band B row at y %g: not 192 apart from %g, or off the grid", y, first)
+		}
+	}
+}
