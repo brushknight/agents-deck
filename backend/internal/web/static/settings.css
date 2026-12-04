@@ -1341,21 +1341,29 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .mnode { position: absolute; left: 0; top: 0; width: 120px; height: 120px; }
 .mnode > .tile { width: 120px; height: 120px; cursor: default; }
 .mnode.lift { z-index: 4; }
-/* Selected: the tile's own border turns orange and thickens to 3 px (the stroke of agent map
-   board MAP-04), so it reads past a working tile's context ring. A waiting tile is orange
-   already: its border turns light instead. */
-.mnode.sel > .tile { border: 3px solid var(--orange); }
-.mnode.sel > .tile.wait { border-color: var(--ink); }
+/* Selected and hovered: the tile's own edge, where the context ring sits, turns one solid colour,
+   3 px (agent map board MAP-11, build10.py CSS10). The 1 px border is the outer pixel, the
+   inset shadow the inner two, and on a working tile its ring is painted over in the same colour.
+   Selected is orange, light on a waiting tile; hover is grey, dark on a waiting tile. No ring
+   outside: an error tile keeps only its red one. */
+.mnode { --edge-sel: #FF4D00; --edge-hov: #8A867D; }
+.mnode:has(> .tile.wait) { --edge-sel: #F4F2EE; --edge-hov: #141412; }
+.mnode.tiphov:not(.sel) > .tile, .mapcv:not(.wall) .mnode:not(.sel):hover > .tile { --map-edge: var(--edge-hov); }
+.mnode.sel > .tile { --map-edge: var(--edge-sel); }
+.mnode.tiphov > .tile, .mapcv:not(.wall) .mnode:hover > .tile, .mnode.sel > .tile { border-color: var(--map-edge); box-shadow: inset 0 0 0 2px var(--map-edge); }
+.mnode.tiphov > .tile > .ring, .mapcv:not(.wall) .mnode:hover > .tile > .ring, .mnode.sel > .tile > .ring { background: var(--map-edge); padding: 2px; }
 .mnode .tile .tn { font-size: 10.5px; line-height: 14px; }
 .mnode .tile .tm { font-size: 9px; line-height: 12px; }
 .mapghost { position: absolute; left: 0; top: 0; width: 120px; height: 120px; border: 1.5px dashed var(--dim); background: rgba(122, 119, 111, 0.06); pointer-events: none; }
-.mapselbox { position: absolute; z-index: 4; border: 1.5px solid var(--orange); pointer-events: none; }
-.mapselbox[hidden] { display: none; }
-.mapselbox i { position: absolute; width: 8px; height: 8px; border: 1.5px solid var(--orange); background: var(--term); }
-.mapselbox i:nth-child(1) { left: -5px; top: -5px; } .mapselbox i:nth-child(2) { right: -5px; top: -5px; }
-.mapselbox i:nth-child(3) { left: -5px; bottom: -5px; } .mapselbox i:nth-child(4) { right: -5px; bottom: -5px; }
 .maphbtn { right: 20px; bottom: 20px; width: 46px; height: 46px; justify-content: center; color: var(--soft); cursor: pointer; padding: 0; border-radius: 0; }
 .maphbtn:hover { color: var(--ink); }
+/* An agent's sidebar over the map (agent map board MAP-12, build10.py DR_CSS): 460 px wide, full
+   height, with a hard shadow to its left instead of the border; the map stays the same size
+   under it. The help button, its legend and the first-run hint move left of it. */
+html:has(section.mappage:not([hidden])) .agentbar:not(.petv) { width: min(460px, 100vw); }
+html:has(section.mappage:not([hidden])) .agentbar { border-left: 0; }
+.barred:has(section.mappage:not([hidden])) .agentbar { box-shadow: -14px 0 0 rgba(10, 10, 10, 0.35); }
+.barred .mapcv:not(.wall) .maphbtn, .barred .mapcv:not(.wall) .maplegend, .barred .mapcv:not(.wall) .maphint { right: 480px; }
 .maphbtn.on { background: var(--orange); color: var(--term); border-color: var(--orange); }
 /* Who reports to whom, set from the map: a tile's menu, the picker, and the option drag's line. */
 .mapmenu, .mappick { position: absolute; z-index: 6; display: flex; flex-direction: column; padding: 6px; background: var(--ground); border: 1px solid var(--rule); box-shadow: 6px 6px 0 var(--term); }
@@ -1407,9 +1415,8 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .mapworld.lod1 .chipv span { min-width: 0; font: 700 17px/1.2 var(--f-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mapworld.lod1 .mnode .ptag { font-size: 14px; line-height: 18px; padding: 3px 8px; top: 28px; max-width: 136px; }
 .mapworld.lod2 .mnode .chipv { position: absolute; inset: 30px; display: block; border-radius: 50%; background: var(--c); }
-.mapworld.lod1 .mnode.sel .chipv { border-color: var(--orange); }
-.mapworld.lod1 .mnode.sel .chipv.wait { border-color: var(--ink); }
-.mapworld.lod2 .mnode.sel .chipv { border: 6px solid var(--orange); }
+.mapworld.lod1 .mnode.sel .chipv { border-color: var(--edge-sel); }
+.mapworld.lod2 .mnode.sel .chipv { border: 6px solid var(--edge-sel); }
 .mapworld.lod2 .chipv.wait { background: var(--orange); box-shadow: 0 0 0 10px var(--term), 0 0 0 18px var(--orange); }
 .mapworld.lod2 .chipv i, .mapworld.lod2 .chipv span { display: none; }
 .mapmarq { position: absolute; border: 2px solid var(--orange); background: rgba(255, 77, 0, 0.09); pointer-events: none; }
@@ -1489,8 +1496,6 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 /* ---- map tooltip: who the hovered agent is and what it is on now (map.js MapTip), from the agent
    map board MAP-10 (agents-deck-design/agent-map build10.py, TT_CSS). Above the tile, below it near
    the map's top edge; nothing in it to press, so it never takes the pointer. */
-.mnode.tiphov:not(.sel) > .tile { border: 3px solid #8A867D; }
-.mnode.tiphov:not(.sel) > .tile.wait { border-color: #141412; }
 .maptip { position: absolute; z-index: 6; left: 0; top: 0; width: max-content; display: flex; flex-direction: column; gap: 7px; padding: 11px 14px 12px;
   background: #1A1A18; border: 1px solid #3B3A36; box-shadow: 6px 6px 0 rgba(10, 10, 10, 0.55); pointer-events: none; }
 .maptip[hidden] { display: none; }
