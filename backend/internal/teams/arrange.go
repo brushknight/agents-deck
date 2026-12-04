@@ -6,16 +6,16 @@ import (
 	"time"
 )
 
-// Arranging: where nodes go when nobody has moved them. The team file's
-// hierarchy is a tree: the top agent at the top, each agent's reports in a
-// row below it, every subtree centred under its parent and clear of its
-// neighbours. Agents not in the team file are unassigned: they sit in a
-// compact grid to the right of the tree. Spots and frames moved by hand stay
-// where they are.
+// Arranging: where nodes go when nobody has moved them. Agents bunch by
+// deck project, like grapes: each project a compact bunch, its team's lead
+// on top and the rest below; agents with no project make a bunch of their
+// own. The top agent sits above them all, and the bunches wrap into rows
+// that fill a 16:9 screen. Spots and frames moved by hand stay where they
+// are.
 
 // arrangeVersion is the arrangement Place follows. A view arranged by an
 // older one is arranged again, once, keeping what was moved by hand.
-const arrangeVersion = 5
+const arrangeVersion = 6
 
 // migrate brings a view from an older arrangement to this one. It
 // reports whether the view needed it (and is then arranged again).
@@ -28,6 +28,8 @@ const arrangeVersion = 5
 //     a spot moved by hand before its tree was arranged goes too.
 //   - Arrangement 4 could save a zoom made for a canvas that wasn't laid
 //     out yet, or for the wall: only the view goes.
+//   - From arrangement 5 (the tree) to 6 (bunches) the tiles move a lot:
+//     the view goes so the map opens fitted.
 //
 // Either way the saved zoom and centre go, so the map opens fitted to the
 // new arrangement.
@@ -73,108 +75,37 @@ func (l *Layout) dropAuto() {
 // tile is a node's size on the map.
 const tile = 120.0
 
-// Spacing of the tree, in map units.
+// Spacing, in map units.
 const (
-	treeGap    = 60.0  // between neighbouring subtrees, on top of a cell's own gap
-	looseGap   = 240.0 // between the tree and the unassigned agents
-	looseCols  = 6     // the unassigned grid's width, in cells
-	maxWrap    = 6     // reports with no reports of their own wrap in rows of at most this many
-	unassigned = RoleSolo
+	bunchGap = 90.0 // between bunches, on top of a cell's own gap
+	rowGap   = 90.0 // between rows of bunches
+	maxCols  = 8    // a bunch is at most this many tiles wide
 )
 
-// subtree is one node's part of the tree: its reports, and the room it all takes.
-type subtree struct {
-	id   string
-	kids []*subtree
-	grid bool // the reports are leaves in rows of wrap, not subtrees side by side
-	wrap int
-	w, h float64
-}
-
-// The screen a tree is fitted to: 16:9, less the margin the map leaves
-// around a fit (80 on each side).
+// The screen the bunches are fitted to: 16:9, less the margin the map
+// leaves around a fit (80 on each side).
 const (
 	screenW = 1920.0 - 160
 	screenH = 1080.0 - 160
 )
 
-// grow builds id's subtree from kids (parent id -> report ids, in the deck's order).
-func grow(id string, kids map[string][]string, seen map[string]bool, wrap int) *subtree {
-	seen[id] = true
-	t := &subtree{id: id, wrap: wrap}
-	leaves := true
-	for _, k := range kids[id] {
-		if seen[k] {
-			continue // a loop in the team file: each node is drawn once
-		}
-		c := grow(k, kids, seen, wrap)
-		t.kids = append(t.kids, c)
-		leaves = leaves && len(c.kids) == 0
-	}
-	switch {
-	case len(t.kids) == 0:
-		t.w, t.h = CellW, CellH
-	case leaves && len(t.kids) > wrap:
-		t.grid = true
-		rows := (len(t.kids) + wrap - 1) / wrap
-		t.w, t.h = float64(wrap)*CellW, CellH*float64(1+rows)
-	default:
-		for i, c := range t.kids {
-			if i > 0 {
-				t.w += treeGap
-			}
-			t.w += c.w
-			t.h = math.Max(t.h, c.h)
-		}
-		t.w, t.h = math.Max(t.w, CellW), t.h+CellH
-	}
-	return t
+// bunch is one project's agents: its lead (or "") and the others, in order.
+type bunch struct {
+	lead    string
+	members []string
+	cols    int
+	w, h    float64
 }
 
-// place puts t with its room's top-left corner at (x, y). It returns the x
-// its top node is drawn at (where it would be, if it was moved by hand).
-func (l *Layout) place(t *subtree, x, y float64, now time.Time) float64 {
-	if t.grid || len(t.kids) == 0 {
-		l.spot(t.id, Point{x + t.w/2 - tile/2, y}, now)
+// size sets b's width and height for a bunch at most cols tiles wide.
+func (b *bunch) size(cols int) {
+	b.cols = max(1, min(cols, len(b.members)))
+	rows := (len(b.members) + b.cols - 1) / b.cols
+	if b.lead != "" {
+		rows++
+		b.cols = max(b.cols, 1)
 	}
-	if t.grid {
-		for i, c := range t.kids {
-			row := i / t.wrap
-			n := min(t.wrap, len(t.kids)-row*t.wrap) // a short last row is centred too
-			x0 := x + (t.w-float64(n)*CellW)/2
-			l.spot(c.id, Point{x0 + float64(i%t.wrap)*CellW + (CellW-tile)/2, y + CellH*float64(1+row)}, now)
-		}
-	}
-	if t.grid || len(t.kids) == 0 {
-		return x + t.w/2 - tile/2
-	}
-	cx := x
-	if w := t.kidsWidth(); w < t.w {
-		cx += (t.w - w) / 2
-	}
-	first, last := 0.0, 0.0
-	for i, c := range t.kids {
-		kx := l.place(c, cx, y+CellH, now)
-		if i == 0 {
-			first = kx
-		}
-		last = kx
-		cx += c.w + treeGap
-	}
-	// Over its reports' tiles, as a tidy tree draws it.
-	l.spot(t.id, Point{(first + last) / 2, y}, now)
-	return (first + last) / 2
-}
-
-func (t *subtree) kidsWidth() float64 {
-	w := 0.0
-	for i, c := range t.kids {
-		if i > 0 {
-			w += treeGap
-		}
-		w += c.w
-	}
-	return w
+	b.w, b.h = float64(b.cols)*CellW, float64(rows)*CellH
 }
 
 // spot places id at p, unless it was moved by hand.
@@ -185,71 +116,112 @@ func (l *Layout) spot(id string, p Point, now time.Time) {
 	l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: now}
 }
 
-// arrange places every node and group of m that nobody moved by hand: the
-// tree from the team file, then the unassigned agents in rows to its right,
-// then each project's frame around its agents.
+// put places b with its top-left corner at (x, y): the lead centred on top,
+// the members in rows below, each row centred.
+func (l *Layout) put(b *bunch, x, y float64, now time.Time) {
+	cx := func(n int) float64 { return x + (b.w-float64(n)*CellW)/2 + (CellW-tile)/2 }
+	if b.lead != "" {
+		l.spot(b.lead, Point{cx(1), y}, now)
+		y += CellH
+	}
+	for i, id := range b.members {
+		row := i / b.cols
+		n := min(b.cols, len(b.members)-row*b.cols)
+		l.spot(id, Point{cx(n) + float64(i%b.cols)*CellW, y + float64(row)*CellH}, now)
+	}
+}
+
+// arrange places every node and group of m that nobody moved by hand.
 func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
-	in := make(map[string]bool, len(m.Nodes))
+	kids := map[string][]string{}
+	in := map[string]bool{}
 	for _, n := range m.Nodes {
 		in[n.ID] = true
 	}
-	kids := map[string][]string{}
-	var roots, loose []string
 	for _, n := range m.Nodes {
-		switch {
-		case n.Role == unassigned:
-			loose = append(loose, n.ID)
-		case n.Parent != "" && in[n.Parent] && n.Parent != n.ID:
+		if n.Parent != "" && in[n.Parent] {
 			kids[n.Parent] = append(kids[n.Parent], n.ID)
+		}
+	}
+	// The top agent: a lead with no parent, the one with the most reports.
+	root := ""
+	for _, n := range m.Nodes {
+		if n.Parent == "" && n.Role == RoleLead && (root == "" || len(kids[n.ID]) > len(kids[root])) {
+			root = n.ID
+		}
+	}
+	// The bunches, by project (lower case; "" = no project), in the deck's order.
+	byKey := map[string][]string{}
+	var keys []string
+	for _, n := range m.Nodes {
+		if n.ID == root {
+			continue
+		}
+		k := strings.ToLower(project[n.ID])
+		if _, ok := byKey[k]; !ok {
+			keys = append(keys, k)
+		}
+		byKey[k] = append(byKey[k], n.ID)
+	}
+	bunches := make([]*bunch, 0, len(keys))
+	order := map[*bunch]int{}
+	for _, k := range keys {
+		ids := byKey[k]
+		b := &bunch{}
+		// Its lead: a team lead in the project (one with reports here),
+		// the one reporting to the top agent first.
+		for _, id := range ids {
+			if k != "" && len(kids[id]) > 0 && (b.lead == "" || parentOf(m, id) == root && parentOf(m, b.lead) != root) {
+				b.lead = id
+			}
+		}
+		mine := map[string]bool{}
+		for _, id := range kids[b.lead] { // the lead's reports first
+			if strings.ToLower(project[id]) == k && id != b.lead {
+				mine[id] = true
+				b.members = append(b.members, id)
+			}
+		}
+		// Then the others: those with a boss on the map first, so their lines stay short.
+		for _, linked := range []bool{true, false} {
+			for _, id := range ids {
+				if id != b.lead && !mine[id] && (parentOf(m, id) != "" && in[parentOf(m, id)]) == linked {
+					b.members = append(b.members, id)
+				}
+			}
+		}
+		// Bunches with a team first, then the other projects, then the agents with no project.
+		switch {
+		case b.lead != "":
+			order[b] = 0
+		case k != "":
+			order[b] = 1
 		default:
-			roots = append(roots, n.ID)
+			order[b] = 2
 		}
+		bunches = append(bunches, b)
 	}
-	// The trees, for a wrap of reports: roots in the deck's order, then
-	// anything in a loop with no way in from a root.
-	forest := func(wrap int) []*subtree {
-		seen := map[string]bool{}
-		var out []*subtree
-		for _, r := range roots {
-			if !seen[r] {
-				out = append(out, grow(r, kids, seen, wrap))
-			}
+	sortStable(bunches, func(a, b *bunch) bool { return order[a] < order[b] })
+	rows := fill(bunches)
+	width := 0.0
+	for _, r := range rows {
+		width = math.Max(width, rowWidth(r))
+	}
+	if root != "" {
+		l.spot(root, Point{width/2 - tile/2, 0}, now)
+	}
+	y := 0.0
+	if root != "" {
+		y = CellH + rowGap/2
+	}
+	for _, r := range rows {
+		x, h := (width-rowWidth(r))/2, 0.0
+		for _, b := range r {
+			l.put(b, x, y, now)
+			x += b.w + bunchGap
+			h = math.Max(h, b.h)
 		}
-		for _, n := range m.Nodes {
-			if !seen[n.ID] && n.Role != unassigned {
-				out = append(out, grow(n.ID, kids, seen, wrap))
-			}
-		}
-		return out
-	}
-	// The wrap that shows the trees largest on a 16:9 screen; the wider
-	// one when two come within 5% (rows of reports read better).
-	var trees []*subtree
-	best := 0.0
-	for wrap := maxWrap; wrap >= 2; wrap-- {
-		f := forest(wrap)
-		w, h := 0.0, 0.0
-		for i, t := range f {
-			if i > 0 {
-				w += treeGap
-			}
-			w, h = w+t.w, math.Max(h, t.h)
-		}
-		if s := math.Min(screenW/math.Max(w, 1), screenH/math.Max(h, 1)); trees == nil || s > best*1.05 {
-			trees, best = f, s
-		}
-	}
-	x := 0.0
-	for _, t := range trees {
-		l.place(t, x, 0, now)
-		x += t.w + treeGap
-	}
-	x0 := 0.0
-	if x > 0 {
-		x0 = x - treeGap + looseGap
-	}
-	for i, id := range loose {
-		l.spot(id, Point{x0 + float64(i%looseCols)*CellW, float64(i/looseCols) * CellH}, now)
+		y += h + rowGap
 	}
 	// Each project's frame: around its agents, unless moved by hand.
 	for _, g := range m.Groups {
@@ -268,4 +240,77 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 		}
 		l.Groups[k] = Frame{Project: g.Project, X: x0 - groupPad, Y: y0 - groupHead, W: x1 - x0 + 2*groupPad, H: y1 - y0 + groupHead + groupPad, At: now}
 	}
+}
+
+func parentOf(m *Map, id string) string {
+	for _, n := range m.Nodes {
+		if n.ID == id {
+			return n.Parent
+		}
+	}
+	return ""
+}
+
+// sortStable sorts bs by less, keeping the order of equals.
+func sortStable(bs []*bunch, less func(a, b *bunch) bool) {
+	for i := 1; i < len(bs); i++ {
+		for j := i; j > 0 && less(bs[j], bs[j-1]); j-- {
+			bs[j], bs[j-1] = bs[j-1], bs[j]
+		}
+	}
+}
+
+func rowWidth(r []*bunch) float64 {
+	w := 0.0
+	for i, b := range r {
+		if i > 0 {
+			w += bunchGap
+		}
+		w += b.w
+	}
+	return w
+}
+
+// fill sizes the bunches and wraps them into rows: of every bunch width
+// (2 to maxCols tiles) and row count, the one a 16:9 screen shows largest.
+func fill(bunches []*bunch) [][]*bunch {
+	if len(bunches) == 0 {
+		return nil
+	}
+	var best [][]*bunch
+	bestCols, bestScale := 0, -1.0
+	for cols := 2; cols <= maxCols; cols++ {
+		total := 0.0
+		for _, b := range bunches {
+			b.size(cols)
+			total += b.w + bunchGap
+		}
+		for k := 1; k <= len(bunches); k++ {
+			target := total / float64(k)
+			var rows [][]*bunch
+			var cur []*bunch
+			for _, b := range bunches {
+				if len(cur) > 0 && rowWidth(append(cur, b)) > target {
+					rows, cur = append(rows, cur), nil
+				}
+				cur = append(cur, b)
+			}
+			rows = append(rows, cur)
+			w, h := 0.0, CellH+rowGap/2 // the top agent's row
+			for _, r := range rows {
+				rh := 0.0
+				for _, b := range r {
+					rh = math.Max(rh, b.h)
+				}
+				w, h = math.Max(w, rowWidth(r)), h+rh+rowGap
+			}
+			if s := math.Min(screenW/w, screenH/h); s > bestScale*1.02 {
+				best, bestCols, bestScale = rows, cols, s
+			}
+		}
+	}
+	for _, b := range bunches {
+		b.size(bestCols)
+	}
+	return best
 }

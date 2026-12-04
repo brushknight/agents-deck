@@ -72,6 +72,7 @@
 const T = 120; // a tile, in map units
 const GAP = 9; // between bundled pipes (the website's agent lines)
 const R0 = 15; // a pipe's corner
+const UNASSIGNED_KEY = 'mapUnassignedShown'; // "0" = hidden by choice; anything else shows them
 const PIPE = 'rgba(255, 255, 255, 0.12)'; // the website's pipe: the site's neutral grey
 const QMARK = '#9A968C'; // the "?" node: the site's muted ink
 const PIPE_LIGHT = 'rgba(10, 10, 10, 0.22)'; // the light wall's pipe
@@ -623,7 +624,10 @@ export class AgentMap {
     this.lightBtn.classList.add('maplight');
     tools.append(this.lightBtn);
     this.showUnassigned = false;
-    try { this.showUnassigned = localStorage.getItem('mapUnassigned') === '1'; } catch (e) { /* private mode */ }
+    // Shown unless hidden on this computer. The key is new: a choice saved when hidden was the
+    // default is forgotten once.
+    this.showUnassigned = true;
+    try { this.showUnassigned = localStorage.getItem(UNASSIGNED_KEY) !== '0'; } catch (e) { /* private mode */ }
     this.unassignedBtn.classList.toggle('on', this.showUnassigned);
     this.unassignedBtn.setAttribute('aria-pressed', String(this.showUnassigned));
     const zoom = el('div', { class: 'mapbar mapzoom', role: 'toolbar', 'aria-label': 'Zoom' },
@@ -893,7 +897,7 @@ export class AgentMap {
     this.showUnassigned = on;
     this.unassignedBtn.classList.toggle('on', on);
     this.unassignedBtn.setAttribute('aria-pressed', String(on));
-    try { localStorage.setItem('mapUnassigned', on ? '1' : ''); } catch (e) { /* private mode */ }
+    try { localStorage.setItem(UNASSIGNED_KEY, on ? '1' : '0'); } catch (e) { /* private mode */ }
     this.render();
   }
 
