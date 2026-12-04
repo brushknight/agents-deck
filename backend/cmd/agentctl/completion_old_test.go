@@ -7,10 +7,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
-// A fleet for the older scripts: two agents whose names start the same, two
-// that share a name, and one with a colon in its name.
+// A fleet for the completion scripts: two agents whose names start the same,
+// two that share a name, and one with a colon in its name.
 const oldScriptFleet = `{
   "server": {"name": "test lab"},
   "steady": true,
@@ -29,12 +31,13 @@ const oldScriptFleet = `{
 }`
 
 // A shell keeps the completion script it loaded when it started, and calls
-// whatever agentctl is installed now. Three scripts are in use: the first read
-// "value:description" lines with _describe, the next read tab-separated lines
-// without asking for them, the current one asks (AGENTCTL_COMPLETE_FORMAT=tsv).
-// Each, loaded the way a shell loads it, must insert the name alone, or the id
-// when the name doesn't tell one agent: never a whole line with its colon,
-// description or tabs.
+// whatever agentctl is installed now. Four scripts have been printed: the
+// first read "value:description" lines with _describe, the next read
+// tab-separated lines without asking for them, the next asked for them
+// (AGENTCTL_COMPLETE_FORMAT=tsv), and the current one asks for names. Each,
+// loaded the way a shell loads it, must offer plain names (the id when two
+// agents share a name), list nothing else, and insert the name alone: Tab
+// again cycles through them.
 func TestCompletionFromEachScript(t *testing.T) {
 	fleet := filepath.Join(t.TempDir(), "fleet.json")
 	if err := os.WriteFile(fleet, []byte(oldScriptFleet), 0o600); err != nil {
@@ -45,15 +48,18 @@ func TestCompletionFromEachScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err, current)
 	}
-	scripts := map[string]string{}
-	for name, file := range map[string]string{"describe": "completion-before-tsv.zsh", "tsv": "completion-tsv-no-format.zsh"} {
+	scripts := map[string]string{"current": current}
+	for name, file := range map[string]string{
+		"describe":  "completion-before-tsv.zsh",
+		"tsv":       "completion-tsv-no-format.zsh",
+		"tsv-asked": "completion-tsv-asked.zsh",
+	} {
 		b, err := os.ReadFile(filepath.Join("testdata", file))
 		if err != nil {
 			t.Fatal(err)
 		}
 		scripts[name] = string(b)
 	}
-	scripts["current"] = current
 
 	// write puts a script in a dir of its own as _agentctl.
 	write := func(script string) string {
@@ -64,41 +70,64 @@ func TestCompletionFromEachScript(t *testing.T) {
 		return dir
 	}
 	lines := []string{
-		`agentctl attach Harbor\ Des`, // 0: the start of a name with a space
-		`agentctl attach Harbor`,      // 1: two names start the same
-		`agentctl rm tw1na`,           // 2: a shared name, by its id
-		`agentctl attach ap1`,         // 3: a name with a colon, by its id
-		`agentctl attach Harbor\ M`,   // 4: the other one
+		`agentctl attach Harbor\ Des`,  // 0: the start of a name with a space
+		`agentctl attach Harbor`,       // 1: two names start the same
+		"agentctl attach Harbor\t",     // 2: a second Tab lists them
+		"agentctl attach Harbor\t\t",   // 3: a third picks the first
+		"agentctl attach Harbor\t\t\t", // 4: a fourth the next
+		`agentctl rm tw1na`,            // 5: a shared name, by its id
+		`agentctl attach Harbor\ M`,    // 6: the other one
+		"agentctl attach ",             // 7: everything, listed
 	}
-	check := func(t *testing.T, got []completion) {
+	check := func(t *testing.T, colonName string, got []completion) {
 		t.Helper()
 		want := []string{
 			`agentctl attach Harbor\ Designer `,
 			`agentctl attach Harbor\ `,
+			`agentctl attach Harbor\ `,
+			`agentctl attach Harbor\ Designer`,
+			`agentctl attach Harbor\ Manager`,
 			`agentctl rm tw1naa `,
-			`agentctl attach ap1v2x `,
 			`agentctl attach Harbor\ Manager `,
 		}
-		for i, c := range got {
-			if c.buf != want[i] {
-				t.Errorf("%s: got %q, want %q", lines[i], c.buf, want[i])
+		for i, w := range want {
+			c := got[i]
+			if strings.TrimRight(c.buf, " ") != strings.TrimRight(w, " ") || (strings.HasSuffix(w, " ") && !strings.HasSuffix(c.buf, " ")) {
+				t.Errorf("%q: got %q, want %q", lines[i], c.buf, w)
 			}
 			if strings.ContainsAny(c.buf, "\t:$") || strings.Contains(c.buf, "--") {
-				t.Errorf("%s: a whole line was inserted: %q", lines[i], c.buf)
+				t.Errorf("%q: a whole line was inserted: %q", lines[i], c.buf)
 			}
 		}
-		if c := got[1]; !slices.Contains(c.cands, "Harbor Designer") || !slices.Contains(c.cands, "Harbor Manager") {
-			t.Errorf("Harbor: both agents must be offered: %q", c.cands)
+		if c := got[1]; !slices.Equal(c.cands, []string{"Harbor Designer", "Harbor Manager"}) {
+			t.Errorf("Harbor: both agents, by name: %q", c.cands)
+		}
+		all := []string{"Harbor Designer", "Harbor Manager", "tw1naa", "tw1nbb", colonName}
+		if c := got[7]; !slices.Equal(c.cands, all) {
+			t.Errorf("everything: got %q, want %q", c.cands, all)
+		}
+		for _, c := range got {
+			for _, s := range c.shown {
+				if !slices.Contains(all, strings.TrimSpace(s)) {
+					t.Errorf("the list shows more than names: %q", s)
+				}
+			}
 		}
 	}
 
-	for _, name := range []string{"describe", "tsv", "current"} {
+	for _, name := range []string{"describe", "tsv", "tsv-asked", "current"} {
 		script := scripts[name]
+		// Names with a colon only go to the script that asks for names: an
+		// older one gets the id.
+		colonName := "ap1v2x"
+		if name == "current" {
+			colonName = "api:v2"
+		}
 		// As the shell setup sources it: compinit, then
 		// source <(agentctl completion zsh) as it was when the shell started.
 		t.Run(name+"/sourced", func(t *testing.T) {
 			file := filepath.Join(write(script), "_agentctl")
-			check(t, complete(t, append(env, "AGENTCTL_COMPLETION_SCRIPT="+file), lines...))
+			check(t, colonName, complete(t, append(env, "AGENTCTL_COMPLETION_SCRIPT="+file), lines...))
 		})
 		// From fpath, with a cached dump (compinit -C) and this script's
 		// _agentctl ahead of the current one in fpath.
@@ -115,29 +144,35 @@ func TestCompletionFromEachScript(t *testing.T) {
 			}
 			fenv := append(env, "AGENTCTL_COMPLETION_FPATH="+dirs, "AGENTCTL_COMPLETION_DUMP="+dump)
 			if name == "current" {
-				check(t, complete(t, fenv, lines...))
+				check(t, colonName, complete(t, fenv, lines...))
 				return
 			}
 			// The older scripts only load on the first Tab and complete
 			// from the second on.
 			got := complete(t, fenv, append([]string{lines[0]}, lines...)...)
-			check(t, got[1:])
+			check(t, colonName, got[1:])
 		})
 	}
 }
 
-func TestBareValues(t *testing.T) {
-	var b strings.Builder
-	compLine(&b, "Blue Heron", "Blue Heron    q7m2xd    -- idle · active 2h ago · ~/src/heron", false)
-	compLine(&b, "q7m2xd", "", true)
-	compLine(&b, "api:v2", "api:v2  -- running", false)
-	compLine(&b, "k2v9pd", "", true)
-	compLine(&b, "x:y", "x:y  -- an account", false)
-	compLine(&b, "w4n8tz", "twin  w4n8tz  -- idle", false)
-	var out strings.Builder
-	bareValues(&out, b.String())
-	want := "Blue Heron\nk2v9pd\nw4n8tz\n"
-	if out.String() != want {
-		t.Errorf("got\n%q\nwant\n%q", out.String(), want)
+func TestWriteCompletionsPlain(t *testing.T) {
+	ts := []target{
+		agentT("k3f9a2", "Fix the user's login", model.Idle),
+		agentT("aaaaa1", "twin", model.Idle), agentT("aaaaa2", "Twin", model.Idle),
+		agentT("c0l0n1", "api:v2", model.Idle),
+		agentT("n0n4me", "", model.Idle),
+	}
+	for _, c := range []struct {
+		colons bool
+		want   string
+	}{
+		{false, "Fix the user's login\naaaaa1\naaaaa2\nc0l0n1\nn0n4me\n"},
+		{true, "Fix the user's login\naaaaa1\naaaaa2\napi:v2\nn0n4me\n"},
+	} {
+		var b strings.Builder
+		writeCompletions(&b, ts, c.colons)
+		if b.String() != c.want {
+			t.Errorf("colons %v: got\n%q\nwant\n%q", c.colons, b.String(), c.want)
+		}
 	}
 }
