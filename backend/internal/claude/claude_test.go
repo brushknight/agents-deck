@@ -494,3 +494,19 @@ func TestTailWatchedLastPrompt(t *testing.T) {
 		t.Errorf("background session: last prompt %q", e.A.LastPrompt)
 	}
 }
+
+// A long Telegram prompt is cut after its files are named, so a cut never
+// lands inside a file's folder and shows the data folder.
+func TestLastPromptNamesFilesBeforeTheCut(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "sam example", "agents deck")
+	t.Setenv("AGENTSTERM_HOME", home)
+	file := filepath.Join(home, "telegram", "default", "inbox", "2026-11-26", "145800-12", "01-photo.jpg")
+	for cut := 1; cut < len(file); cut += 7 { // the 1000th character anywhere in the path
+		words := strings.Repeat("x", model.LastPromptMax-len("[Telegram] ")-len(" image: ")-cut)
+		e := &store.Entry{}
+		Apply(e, ev("UserPromptSubmit", "prompt", "[Telegram] "+words+"\n image: "+file+"\nmore words"))
+		if strings.Contains(e.A.LastPrompt, "/") || !strings.HasPrefix(e.A.LastPrompt, "[Telegram] xxx") {
+			t.Fatalf("cut %d shows the folder: …%s", cut, e.A.LastPrompt[len(e.A.LastPrompt)-60:])
+		}
+	}
+}
