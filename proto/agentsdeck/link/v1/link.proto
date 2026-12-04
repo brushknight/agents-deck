@@ -570,6 +570,7 @@ message MachineInfo {
   string platform = 8;       // "macOS", "Linux" or "Windows"; empty until it was reached once
   uint32 agents = 9;         // how many agents it runs
   uint32 color = 10;         // its colour, 0..7
+  bool connecting = 11;      // the first heartbeat hasn't finished yet: shown as reachable, no round trip
 }
 
 message QueueList {
