@@ -1082,6 +1082,198 @@ class MapLegend {
   }
 }
 
+// ---- the hover tooltip ------------------------------------------------------------------------
+
+// MapTip: what a tile doesn't already show, drawn rather than written, while the pointer rests on
+// a working, waiting or erroring agent. From the agent map board MAP-08 (agents-deck-design/
+// agent-map build.py, "the hover tooltip"). It sits 26 px right of the tile, its arrow at the
+// tile's middle; it takes no pointer events, and hides while a drag, a pan or a marquee runs.
+
+/**
+ * Someone the hovered agent talked to in the last hour (from GET /v1/map "traffic").
+ * @typedef {Object} TipTalk
+ * @property {string} id  the other agent
+ * @property {'in' | 'out'} dir  the latest message's way: out, sent by the hovered agent
+ * @property {string} last  when, RFC 3339
+ */
+
+// The tooltip's icons (MAP-08's TI), drawn as the map's toolbar icons are.
+const TIP_ICON = {
+  term: '<rect x="3.5" y="4.5" width="17" height="15" rx="1"></rect><path d="M7.5 9.5l3 2.5-3 2.5M12.5 15h4"></path>',
+  send: '<path d="M4 12l16-7-5 15-3-6z"></path><path d="M12 14l8-9"></path>',
+  stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="1" fill="currentColor"></rect>',
+  reply: '<path d="M10 7L5 12l5 5"></path><path d="M5 12h9a5 5 0 0 1 5 5v1"></path>',
+  restart: '<path d="M19 12a7 7 0 1 1-2.1-5"></path><path d="M19 4.5V9h-4.5"></path>',
+  locate: '<circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3"></path>',
+};
+/** @param {keyof typeof TIP_ICON} n @param {number} [s] */
+const tipIcon = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TIP_ICON[n]}</svg>`;
+const TIP = {
+  gap: 26, // from the tile's edge to the tooltip, screen px
+  lift: 120, // the tooltip's top above the tile's middle (its arrow points there)
+  width: 400,
+  margin: 8, // kept clear of the map's edges
+  talks: 4, // who it talked to: as many as fit on one row
+  kids: 6, // its reports: as many as fit on the reporting line
+  ring: 20, // the wait ring's radius
+  stuckMs: 30 * 60 * 1000, // the deck's default "stuck after": the wait ring is full then
+};
+// Shown for these statuses only: the rest have nothing the tile doesn't show.
+const TIP_STATUS = new Set(['running', 'waiting', 'error']);
+
+class MapTip {
+  /** @param {AgentMap} map */
+  constructor(map) {
+    this.map = map;
+    this.id = '';
+    this.box = el('div', { class: 'maptip', role: 'tooltip', hidden: true });
+    map.cv.append(this.box);
+    const cv = map.cv;
+    cv.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
+      const n = this.busy() ? null : e.target.closest?.('.mnode');
+      this.show(n && cv.contains(n) && !n.closest('.maplegend') ? n.dataset.id : '');
+    });
+    for (const ev of ['pointerleave', 'pointerdown', 'wheel', 'contextmenu']) cv.addEventListener(ev, () => this.show(''), { passive: true });
+  }
+
+  /** busy: a drag, pan, marquee, wheel gesture or menu is on. */
+  busy() {
+    const m = this.map;
+    return !!m.drag || m.moving || !m.menu.hidden || !m.picker.hidden;
+  }
+
+  /** show turns the tooltip to an agent ("" hides it). @param {string} id */
+  show(id) {
+    if (id === this.id) return;
+    this.map.nodes.get(this.id)?.classList.remove('tiphov');
+    this.id = id;
+    this.refresh();
+  }
+
+  // refresh draws the tooltip again for the agent's state now (the map calls it after each render).
+  refresh() {
+    const a = this.id ? this.map.deps.agents().find((x) => x.id === this.id) : null;
+    const node = this.map.data.nodes.find((n) => n.id === this.id);
+    const tile = this.map.nodes.get(this.id);
+    if (!a || !node || !tile || !TIP_STATUS.has(a.status) || this.busy()) {
+      tile?.classList.remove('tiphov');
+      this.box.hidden = true;
+      this.sig = '';
+      return;
+    }
+    tile.classList.add('tiphov');
+    // Drawn again only when something in it changed: the pets keep moving.
+    const talks = a.status === 'running' ? this.talks(a.id) : [];
+    const frac = a.status === 'waiting' ? this.waited(a, node) : 0;
+    const kids = this.kidsOf(node.id);
+    const pose = (id) => this.map.nodes.get(id)?.querySelector(':scope > .tile .spr')?.dataset.pose || '';
+    const sig = JSON.stringify([this.id, a.status, a.title || a.folder, node.parent, node.orphan, (a.waiting?.options || []).length, frac.toFixed(2),
+      talks.map((t) => [t.id, t.dir, pose(t.id)]), kids.map((k) => [k, pose(k)]), pose(node.parent), pose(node.id)]);
+    if (sig === this.sig && !this.box.hidden) { this.place(); return; }
+    this.sig = sig;
+    const parts = [el('div', { class: 'tp-name', text: a.title || a.folder || 'agent' }), this.lineage(node, kids)];
+    if (a.status === 'running') parts.push(this.talked(talks), this.acts(['locate', 'term', 'send', 'stop']));
+    else if (a.status === 'waiting') parts.push(el('div', { class: 'tp-row' }, this.waitRing(frac), this.choices((a.waiting?.options || []).length)), this.acts(['locate', 'term', 'send']));
+    else parts.push(el('div', { class: 'tp-row' }, el('div', { class: 'tp-err', html: `<span class="tp-ering"></span><span class="tp-tool">${tipIcon('term', 26)}<i></i></span>` })), this.acts(['locate', 'term', 'restart'], 'restart'));
+    this.box.replaceChildren(...parts);
+    this.box.hidden = false;
+    this.place();
+  }
+
+  // place puts the tooltip beside its tile (the map calls it after each frame). It goes to the
+  // tile's left when the right has no room, and stays inside the map, its arrow still on the tile.
+  place() {
+    if (this.box.hidden) return;
+    const tile = this.map.nodes.get(this.id);
+    if (!tile || this.busy()) { this.show(''); return; }
+    const r = tile.getBoundingClientRect(), c = this.map.cv.getBoundingClientRect();
+    const h = this.box.offsetHeight;
+    let left = r.right - c.left + TIP.gap;
+    const flip = left + TIP.width > c.width - TIP.margin && r.left - c.left - TIP.gap - TIP.width >= TIP.margin;
+    if (flip) left = r.left - c.left - TIP.gap - TIP.width;
+    const want = r.top + r.height / 2 - c.top - TIP.lift;
+    const top = Math.max(TIP.margin, Math.min(want, c.height - TIP.margin - h));
+    this.box.classList.toggle('flip', flip);
+    this.box.style.setProperty('left', `${Math.round(left)}px`);
+    this.box.style.setProperty('top', `${Math.round(top)}px`);
+    this.box.style.setProperty('--tp-arrow', `${Math.round(Math.max(10, Math.min(h - 24, TIP.lift - 7 + want - top)))}px`);
+  }
+
+  /** pet: an agent's pet (or critter) as its map tile draws it now, w px wide. @param {string} id @param {number} w */
+  pet(id, w) {
+    const spr = this.map.nodes.get(id)?.querySelector(':scope > .tile .spr');
+    const p = el('span', { class: 'tp-pet', vars: { '--tp-w': `${w}px` } });
+    if (spr) {
+      const c = /** @type {HTMLElement} */ (spr.cloneNode(true));
+      c.classList.remove('off');
+      p.append(c);
+    }
+    return p;
+  }
+
+  /** kidsOf: the agents that report to id, as many as the line has room for. @param {string} id */
+  kidsOf(id) {
+    return this.map.data.nodes.filter((k) => k.parent === id && this.map.nodes.has(k.id)).slice(0, TIP.kids).map((k) => k.id);
+  }
+
+  /** lineage: up to its lead, down to its reports, in the map's pipes. @param {MapNode} n @param {string[]} kids */
+  lineage(n, kids) {
+    const pipe = () => el('i', { class: 'tp-pipe' });
+    const line = el('div', { class: 'tp-line' });
+    const lead = n.parent && this.map.nodes.has(n.parent) ? n.parent : '';
+    // The top agent has nobody above it: its line starts with itself.
+    if (lead) line.append(this.pet(lead, 34), pipe());
+    else if (n.parent || n.orphan) line.append(el('span', { class: 'tp-q', text: '?' }), pipe());
+    line.append(el('span', { class: 'tp-me' }, this.pet(n.id, 44)));
+    if (kids.length) line.append(pipe(), el('span', { class: 'tp-kids' }, ...kids.map((k) => this.pet(k, 28))));
+    return line;
+  }
+
+  /** talks: who it talked to in the last hour, latest first. @param {string} id @returns {TipTalk[]} */
+  talks(id) {
+    /** @type {Map<string, TipTalk>} */
+    const by = new Map();
+    for (const t of this.map.data.traffic || []) {
+      if (!t.count1h || (t.from !== id && t.to !== id)) continue;
+      const other = t.from === id ? t.to : t.from;
+      if (other === id || !this.map.nodes.has(other)) continue; // the web, a board, an unknown sender
+      const was = by.get(other);
+      if (!was || t.last > was.last) by.set(other, { id: other, dir: t.from === id ? 'out' : 'in', last: t.last });
+    }
+    return [...by.values()].sort((x, y) => (x.last < y.last ? 1 : -1)).slice(0, TIP.talks);
+  }
+
+  /** talked: each one's pet, and a comet that says which way it went. @param {TipTalk[]} list */
+  talked(list) {
+    return el('div', { class: 'tp-talk' }, ...list.map((t) => el('span', { class: 'tp-tk' }, this.pet(t.id, 30), el('i', { class: `tp-cm ${t.dir}` }))));
+  }
+
+  /** waited: how far a waiting agent is toward "stuck", 0 to 1. @param {DeckAgent} a @param {MapNode} n */
+  waited(a, n) {
+    const since = Date.parse(a.statusSince || '');
+    return n.stuck ? 1 : Number.isFinite(since) ? Math.max(0, Math.min(1, (Date.now() - since) / TIP.stuckMs)) : 0;
+  }
+
+  /** waitRing: how long it has waited, as an hourglass filling its ring (no time written). @param {number} frac */
+  waitRing(frac) {
+    const r = TIP.ring, c = 2 * Math.PI * r;
+    return el('span', { class: 'tp-wait', html: `<svg width="52" height="52" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="${r}" fill="none" stroke="#34322D" stroke-width="5"/>`
+      + `<circle cx="26" cy="26" r="${r}" fill="none" stroke="#FF4D00" stroke-width="5" stroke-dasharray="${(c * frac).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 26 26)"/>`
+      + '<path d="M20 16h12M20 36h12M21 16c0 5 5 6 5 10s-5 5-5 10M31 16c0 5-5 6-5 10s5 5 5 10" fill="none" stroke="#E8E4DC" stroke-width="1.8" stroke-linecap="round"/></svg>' });
+  }
+
+  /** choices: a key per answer it offers, then reply. @param {number} n */
+  choices(n) {
+    return el('div', { class: 'tp-ch' }, ...Array.from({ length: n }, (_, k) => el('span', { class: 'tp-key', text: String(k + 1) })), el('span', { class: 'tp-b hot', html: tipIcon('reply') }));
+  }
+
+  /** acts: what can be done to it, as icons. @param {(keyof typeof TIP_ICON)[]} items @param {string} [hot] */
+  acts(items, hot) {
+    return el('div', { class: 'tp-acts' }, ...items.map((n) => el('span', { class: `tp-b${n === hot ? ' hot' : ''}`, html: tipIcon(n) })));
+  }
+}
+
 // ---- the map ----------------------------------------------------------------------------------
 
 export class AgentMap {
@@ -1213,6 +1405,7 @@ export class AgentMap {
     this.hint.hidden = this.deps.hasProjects() || !this.data.nodes.length;
     const known = new Set(this.data.nodes.map((n) => n.id));
     if ([...agents.keys()].some((id) => !known.has(id))) this.deps.reload();
+    this.tip?.refresh();
     this.schedule();
   }
 
@@ -1289,6 +1482,7 @@ export class AgentMap {
       if (p.unknown) this.drawUnknown(c, p, half(p.b)); else strokePipe(c, p);
     }
     this.drawComets(c);
+    this.tip?.place();
   }
 
   // follow: a frame during a wheel gesture. The canvas and the selection box keep their last
@@ -1707,6 +1901,7 @@ export class AgentMap {
     });
     cv.addEventListener('blur', () => { this.space = false; cv.classList.toggle('panning', this.tool === 'hand'); });
     cv.addEventListener('keyup', (e) => { if (e.key === ' ') { this.space = false; cv.classList.toggle('panning', this.tool === 'hand'); } });
+    this.tip = new MapTip(this); // the hover tooltip: its own listeners
   }
 
   // ---- who reports to whom: set from the map, saved to the team file -------------------------
