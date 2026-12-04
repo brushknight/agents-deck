@@ -247,8 +247,8 @@ func TestCompletionAndBringBack(t *testing.T) {
 		if err == nil || !strings.Contains(out, "lost with the tmux server") || !strings.Contains(out, "agentctl resume r3l34s") {
 			t.Errorf("attach a lost agent: %v %s", err, out)
 		}
-		out, err = run(t, env, "restore", "bvifx2")
-		if err == nil || !strings.Contains(out, `no agent or session matches "bvifx2"`) {
+		out, err = run(t, env, "restore", "w5n8j3")
+		if err == nil || !strings.Contains(out, `no agent or session matches "w5n8j3"`) {
 			t.Errorf("restore with an unknown name must fail, not restore everything: %v %s", err, out)
 		}
 		if out, _ := run(t, env, "ls"); !strings.Contains(out, "lost") {
