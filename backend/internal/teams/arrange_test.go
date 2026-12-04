@@ -460,3 +460,50 @@ func TestArrangeNamedReports(t *testing.T) {
 		t.Errorf("fitted on a desk screen: %.3f", s)
 	}
 }
+
+// TestArrangeNewTeam: the team file gives agents a new lead. Their old spots,
+// even ones moved by hand, give way, and every child sits below its parent.
+func TestArrangeNewTeam(t *testing.T) {
+	v, _ := OpenViews("")
+	f := org([]int{3, 2}, 4, 3)
+	f.place(v, t0)
+	// The four singles were dragged by hand: the reports high up, the coming lead low down.
+	_ = v.Apply("Desk", Move{Nodes: map[string]Point{
+		"one000": {200, 3000}, "one001": {0, -900}, "one002": {200, -900}, "one003": {400, -900},
+	}}, t0.Add(time.Minute))
+	kept, _ := f.place(v, t0.Add(2*time.Minute))
+	if n := kept["one001"]; n.Y != -900 {
+		t.Fatalf("a hand spot moved with no change to the tree: %+v", n)
+	}
+	// The team file now makes one000 a lead, with the other three reporting to it.
+	for i := range f.agents {
+		switch f.agents[i].ID {
+		case "one000":
+			f.agents[i].Role = RoleLead
+		case "one001", "one002", "one003":
+			f.agents[i].Parent = "one000"
+		}
+	}
+	f.named = map[string]bool{"one000": true}
+	at, _ := f.place(v, t0.Add(3*time.Minute))
+	for id, n := range at {
+		if p, ok := at[n.Parent]; ok && n.Y <= p.Y {
+			t.Errorf("%s (y %v) is not below its parent %s (y %v)", id, n.Y, p.ID, p.Y)
+		}
+	}
+	if s := v.Get("Desk").Nodes["one001"]; s.Hand || s.Parent != "one000" {
+		t.Errorf("one001's spot after the change: %+v, want arranged, under one000", s)
+	}
+	// And a change back is a change too.
+	for i := range f.agents {
+		if f.agents[i].Parent == "one000" {
+			f.agents[i].Parent = "lead01"
+		}
+	}
+	at, _ = f.place(v, t0.Add(4*time.Minute))
+	for id, n := range at {
+		if p, ok := at[n.Parent]; ok && n.Y <= p.Y {
+			t.Errorf("after moving back, %s (y %v) is not below its parent %s (y %v)", id, n.Y, p.ID, p.Y)
+		}
+	}
+}

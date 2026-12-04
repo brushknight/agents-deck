@@ -48,6 +48,13 @@ type Spot struct {
 	Y    float64   `json:"y"`
 	At   time.Time `json:"at"`
 	Hand bool      `json:"hand,omitempty"` // dragged there: arranging never moves it
+	// Parent and Lead: the node's parent, and whether it led a team, when it
+	// was placed. When either changes the spot goes, even one moved by hand,
+	// and the tree is arranged again, so a lead always sits above its reports.
+	// Tree says they were kept: spots from before this have none.
+	Parent string `json:"parent,omitempty"`
+	Lead   bool   `json:"lead,omitempty"`
+	Tree   bool   `json:"tree,omitempty"`
 }
 
 // Frame is a project group's rectangle, and when it last changed.
@@ -216,7 +223,7 @@ func (v *Views) Apply(name string, m Move, at time.Time) error {
 	}
 	for id, p := range m.Nodes {
 		if old, ok := l.Nodes[id]; !ok || !at.Before(old.At) {
-			l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: at, Hand: true}
+			l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: at, Hand: true, Parent: old.Parent, Lead: old.Lead, Tree: old.Tree}
 		}
 	}
 	for name, g := range m.Groups {
@@ -309,11 +316,19 @@ func (v *Views) Place(name string, m *Map, project map[string]string, now time.T
 	}
 }
 
-// placeAll adds what l is missing for m. When a node or project is new,
-// everything nobody moved by hand is arranged again, so the tree stays a
-// tree. It reports whether it changed l.
+// placeAll adds what l is missing for m. When a node or project is new, or a
+// node's parent changed or it became a lead since it was placed, everything
+// nobody moved by hand is arranged again, so the tree stays a tree: the moved
+// node's own spot goes even if it was moved by hand. It reports whether it
+// changed l.
 func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool {
 	missing := l.migrate() // a view from before the tree: arrange it once
+	for _, n := range m.Nodes {
+		if s, ok := l.Nodes[n.ID]; ok && s.Tree && (s.Parent != n.Parent || n.Role == RoleLead && !s.Lead) {
+			delete(l.Nodes, n.ID)
+			missing = true
+		}
+	}
 	for _, g := range m.Groups {
 		if _, ok := l.Groups[strings.ToLower(g.Project)]; !ok {
 			missing = true
@@ -324,10 +339,23 @@ func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool 
 			missing = true
 		}
 	}
-	if !missing {
-		return false
+	if missing {
+		l.dropAuto()
+		arrange(l, m, project, now)
 	}
-	l.dropAuto()
-	arrange(l, m, project, now)
-	return true
+	return stampTree(l, m) || missing
+}
+
+// stampTree keeps each spot's parent and lead as they are now (see Spot). It
+// reports whether any changed.
+func stampTree(l *Layout, m *Map) bool {
+	changed := false
+	for _, n := range m.Nodes {
+		if s, ok := l.Nodes[n.ID]; ok && (!s.Tree || s.Parent != n.Parent || s.Lead != (n.Role == RoleLead)) {
+			s.Parent, s.Lead, s.Tree = n.Parent, n.Role == RoleLead, true
+			l.Nodes[n.ID] = s
+			changed = true
+		}
+	}
+	return changed
 }
