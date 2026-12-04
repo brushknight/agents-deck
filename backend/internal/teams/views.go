@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -23,10 +24,10 @@ import (
 
 // Sizes on the map, in map units (a tile is 120 square).
 const (
-	CellW     = 150.0 // a node's cell: a tile and the gap around it
-	CellH     = 190.0 // taller: the project tag above the tile, and MAP-01's 70 between a lead and its reports
+	CellW     = 144.0 // a node's cell: a tile and the gap around it (MAP-GOLD)
+	CellH     = 192.0 // taller: the project tag above the tile, and 72 between a lead and its reports
 	groupPad  = 24.0  // a frame's inner margin
-	groupHead = 40.0  // room for the project's name at the top of a frame
+	groupHead = 48.0  // room for the project's name at the top of a frame
 	groupGap  = 64.0  // between frames
 	MaxViews  = 20    // views kept
 	MaxCoord  = 1e6   // positions stay within ±MaxCoord
@@ -243,10 +244,25 @@ func (v *Views) Apply(name string, m Move, at time.Time) error {
 		}
 		l.CenterAt = at
 	}
-	for id, p := range m.Nodes {
-		if old, ok := l.Nodes[id]; !ok || !at.Before(old.At) {
-			l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: at, Hand: true, Parent: old.Parent, Lead: old.Lead, Tree: old.Tree, Live: old.Live}
+	// A drop goes on the grid; on another tile (or its tag), to the nearest
+	// free cell instead.
+	ids := slices.Sorted(maps.Keys(m.Nodes))
+	for _, id := range ids {
+		old, ok := l.Nodes[id]
+		if ok && at.Before(old.At) {
+			continue
 		}
+		p := snapPoint(m.Nodes[id])
+		var others []Point
+		for o, s := range l.Nodes {
+			if _, moving := m.Nodes[o]; o != id && (!moving || o < id) {
+				others = append(others, Point{s.X, s.Y})
+			}
+		}
+		if slices.ContainsFunc(others, func(q Point) bool { return boxesMeet(p, q) }) {
+			p = nearestFree(p, others, math.Inf(-1), math.Inf(1))
+		}
+		l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: at, Hand: true, Parent: old.Parent, Lead: old.Lead, Tree: old.Tree, Live: old.Live}
 	}
 	for name, g := range m.Groups {
 		name = strings.TrimSpace(name)
@@ -367,9 +383,23 @@ func (v *Views) place(name string, m *Map, project map[string]string, now time.T
 // changed l.
 func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool {
 	old := l.Arranged
-	missing := l.migrate() || l.Rearrange // a view from before the tree: arrange it once
-	if missing && old >= 3 && old < blocksVersion {
-		dropTeamHand(l, m)
+	migrated := l.migrate() // a view from an older arrangement: arrange it once
+	missing := migrated || l.Rearrange
+	// Upgrading to the grid: the drags made before go on it, and each is
+	// checked once against the new layout (see dropBadHand).
+	check := migrated && old >= 3 && old < gridVersion
+	if check {
+		dropTeamHand(l, m) // the team blocks change shape: they come back whole
+		for id, s := range l.Nodes {
+			if s.Hand {
+				p := snapPoint(Point{s.X, s.Y})
+				s.X, s.Y = p.X, p.Y
+				l.Nodes[id] = s
+			}
+		}
+	}
+	if l.Rearrange {
+		dropTeamHand(l, m) // Tidy up: every team block comes back whole
 	}
 	for _, n := range m.Nodes {
 		if s, ok := l.Nodes[n.ID]; ok && s.Tree && (s.Parent != n.Parent || n.Role == RoleLead && !s.Lead) {
@@ -389,16 +419,15 @@ func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool 
 			missing = true
 		}
 	}
-	if !missing && dropBadHand(l, m) {
-		missing = true
-	}
 	if missing {
-		// A hand spot that lands on the new layout, or breaks lead above
-		// report in it, goes too, and the rest is arranged again without it.
+		// On the upgrade, a hand spot that lands on the new layout, or breaks
+		// lead above report in it, goes too, and the rest is arranged again
+		// without it. After that a drop holds wherever it is (only unstack
+		// moves it).
 		for range len(l.Nodes) + 1 {
 			l.dropAuto()
 			arrange(l, m, project, now)
-			if !dropBadHand(l, m) {
+			if !check || !dropBadHand(l, m) {
 				break
 			}
 		}
@@ -408,13 +437,13 @@ func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool 
 	return stampTree(l, m) || missing || moved
 }
 
-// blocksVersion is the arrangement that gave team blocks their MAP-14 shape.
-// A spot dragged inside a team block before it was dragged against the old
-// shape: on the upgrade it goes, and the block takes the new shape.
-const blocksVersion = 10
+// gridVersion is the arrangement that put the map on the grid, as MAP-GOLD.
+// The drags made before it are checked once on the upgrade (dropBadHand).
+const gridVersion = 10
 
-// dropTeamHand forgets the hand spots of team blocks: each lead with
-// reports, other than the top agent, and its reports.
+// dropTeamHand forgets the hand spots of team blocks (Tidy up): each lead
+// with reports, other than the top agent, and its reports, so the block
+// comes back whole, a report dragged out of it included.
 func dropTeamHand(l *Layout, m *Map) {
 	kids, parent := treeOf(m)
 	for id, ks := range kids {
@@ -428,7 +457,8 @@ func dropTeamHand(l *Layout, m *Map) {
 	}
 }
 
-// dropBadHand forgets the hand spots of m's nodes that no longer hold: one
+// dropBadHand forgets the hand spots of m's nodes that don't fit the new
+// layout after an upgrade: one
 // not below its parent or not above each of its reports, one on another
 // tile (of two hand spots on each other, the older goes), one inside the
 // box of a team block it isn't part of (from under the lead to its last
@@ -535,7 +565,7 @@ func unstack(l *Layout, m *Map, now time.Time, live bool) bool {
 					hi = math.Min(hi, cs.Y)
 				}
 			}
-			p = nearestFree(p, kept, lo, hi)
+			p = nearestFree(snapPoint(p), kept, lo, hi)
 			l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: now, Parent: s.Parent, Lead: s.Lead, Tree: s.Tree, Live: live || s.Live}
 			moved = true
 		}
@@ -593,6 +623,7 @@ func placeLive(l *Layout, m *Map, project map[string]string, now time.Time) bool
 	// lead isn't on the map (or whose leads loop) goes at the map's end.
 	var moved []string
 	put := func(id string, at Point) {
+		at = snapPoint(at)
 		l.Nodes[id] = Spot{X: at.X, Y: at.Y, At: now, Live: true}
 		moved = append(moved, id)
 	}
@@ -751,5 +782,5 @@ func (l *Layout) freeEnd() Point {
 			break
 		}
 	}
-	return Point{x1 + bunchGap, y}
+	return Point{x1 + itemGap, y}
 }

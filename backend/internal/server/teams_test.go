@@ -177,12 +177,12 @@ func TestMapEvent(t *testing.T) {
 		break
 	}
 	// A drag sends the map again, with the node where it was dropped.
-	if w := do(s.UnixHandler(nil), "PUT", "/v1/map/views/Wall", `{"nodes": {"c3": {"x": 4321, "y": 0}}}`, nil); w.Code != 204 {
+	if w := do(s.UnixHandler(nil), "PUT", "/v1/map/views/Wall", `{"nodes": {"c3": {"x": 4332, "y": 12}}}`, nil); w.Code != 204 {
 		t.Fatalf("PUT view: %d %s", w.Code, w.Body)
 	}
 	for {
 		e, data := next()
-		if e == "map" && strings.Contains(data, `"x":4321`) {
+		if e == "map" && strings.Contains(data, `"x":4332`) {
 			return
 		}
 	}

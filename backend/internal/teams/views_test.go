@@ -44,7 +44,7 @@ func TestViewsApply(t *testing.T) {
 	}
 	ch, stop := v.Subscribe()
 	defer stop()
-	if err := v.Apply("Wall", Move{Zoom: ptr(0.5), Arranged: arrangeVersion, Nodes: map[string]Point{"k3f9a2": {100, 50}}, Groups: map[string]GroupMove{"Garden App": {0, 0, 600, 400}}}, t0); err != nil {
+	if err := v.Apply("Wall", Move{Zoom: ptr(0.5), Arranged: arrangeVersion, Nodes: map[string]Point{"k3f9a2": {108, 60}}, Groups: map[string]GroupMove{"Garden App": {0, 0, 600, 400}}}, t0); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -53,9 +53,9 @@ func TestViewsApply(t *testing.T) {
 		t.Error("no change event")
 	}
 	// The latest move wins: an older one doesn't undo it.
-	_ = v.Apply("Wall", Move{Nodes: map[string]Point{"k3f9a2": {1, 1}, "m7q2xd": {300, 0}}}, t0.Add(-time.Minute))
+	_ = v.Apply("Wall", Move{Nodes: map[string]Point{"k3f9a2": {1, 1}, "m7q2xd": {300, 12}}}, t0.Add(-time.Minute))
 	l := v.Get("Wall")
-	if s := l.Nodes["k3f9a2"]; s.X != 100 || !s.At.Equal(t0) || l.Nodes["m7q2xd"].X != 300 || l.Zoom != 0.5 {
+	if s := l.Nodes["k3f9a2"]; s.X != 108 || !s.At.Equal(t0) || l.Nodes["m7q2xd"].X != 300 || l.Zoom != 0.5 {
 		t.Errorf("layout: %+v", l)
 	}
 	if g := l.Groups["garden app"]; g.Project != "Garden App" || g.W != 600 {
@@ -69,7 +69,7 @@ func TestViewsApply(t *testing.T) {
 		t.Fatalf("file: %v %v", fi, err)
 	}
 	again, err := OpenViews(path)
-	if err != nil || again.Get("Wall").Nodes["k3f9a2"].X != 100 {
+	if err != nil || again.Get("Wall").Nodes["k3f9a2"].X != 108 {
 		t.Errorf("reopened: %v %+v", err, again.Get("Wall"))
 	}
 	if v.Apply("no/slash", Move{}, t0) == nil {
@@ -123,7 +123,7 @@ func TestViewsPlace(t *testing.T) {
 			t.Errorf("%s at %v is outside its group %+v", id, p, g)
 		}
 	}
-	if at["eng002"] != (Point{groupPad + 3*CellW, groupHead + 3*CellH}) {
+	if at["eng002"] != snapPoint(Point{groupPad + 3*CellW, groupHead + 3*CellH}) {
 		t.Errorf("the dragged node moved: %v", at["eng002"])
 	}
 	// A new agent arranges again; the dragged node stays.

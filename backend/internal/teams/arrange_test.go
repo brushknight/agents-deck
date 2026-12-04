@@ -1,6 +1,7 @@
 package teams
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -155,12 +156,12 @@ func TestArrangeKeepsHandSpots(t *testing.T) {
 	v, _ := OpenViews("")
 	f := org([]int{3, 3}, 1, 2)
 	f.place(v, t0)
-	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"m0101": {5000, 5000}}}, t0.Add(time.Minute))
+	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"m0101": {5004, 5004}}}, t0.Add(time.Minute))
 	f.agents = append(f.agents, model.Agent{ID: "m0103", Parent: "lead01", Role: RoleMember})
 	f.project["m0103"] = "Team B"
 	at, _ := f.place(v, t0.Add(2*time.Minute))
 	checkBunches(t, f, at, "m0101")
-	if n := at["m0101"]; n.X != 5000 || n.Y != 5000 {
+	if n := at["m0101"]; n.X != 5004 || n.Y != 5004 {
 		t.Errorf("the dragged node moved: %+v", n)
 	}
 	if err := v.Apply("Desk", Move{Arrange: true}, t0.Add(3*time.Minute)); err != nil {
@@ -192,11 +193,11 @@ func TestArrangeMigrates(t *testing.T) {
 	l3 := v.Get("Desk")
 	l3.Arranged, l3.Zoom = 3, 0.5
 	l3.Nodes["m0102"] = Spot{X: 1444, Y: -233, At: t0, Hand: true}
-	l3.Nodes["one000"] = Spot{X: 9000, Y: 9000, At: t0.Add(5 * time.Hour), Hand: true}
+	l3.Nodes["one000"] = Spot{X: 9012, Y: 9012, At: t0.Add(5 * time.Hour), Hand: true}
 	v.doc.Views["Desk"] = l3
 	at, m = f.place(v, t0.Add(6*time.Hour))
 	checkBunches(t, f, at, "one000")
-	if n := at["one000"]; n.X != 9000 || at["m0102"].Y == -233 || m.View.Zoom != 1 {
+	if n := at["one000"]; n.X != 9012 || at["m0102"].Y == -233 || m.View.Zoom != 1 {
 		t.Errorf("from arrangement 3: one000 %+v, m0102 %+v, zoom %g", n, at["m0102"], m.View.Zoom)
 	}
 	// Arrangements 4 and 5: the drags stay, the view goes.
@@ -205,7 +206,7 @@ func TestArrangeMigrates(t *testing.T) {
 		lx.Arranged, lx.Zoom, lx.Center = from, 0.183, Point{X: 5, Y: 5}
 		v.doc.Views["Desk"] = lx
 		at, m = f.place(v, t0.Add(time.Duration(7+from)*time.Hour))
-		if at["one000"].X != 9000 || m.View.Zoom != 1 || m.View.Center != (Point{}) {
+		if at["one000"].X != 9012 || m.View.Zoom != 1 || m.View.Center != (Point{}) {
 			t.Errorf("from arrangement %d: one000 %+v, view %g at %v", from, at["one000"], m.View.Zoom, m.View.Center)
 		}
 	}
@@ -216,7 +217,7 @@ func TestArrangeMigrates(t *testing.T) {
 	l9.Nodes["m0202"] = Spot{X: 8000, Y: 8000, At: t0.Add(20 * time.Hour), Hand: true}
 	v.doc.Views["Desk"] = l9
 	at, _ = f.place(v, t0.Add(21*time.Hour))
-	if s := v.Get("Desk").Nodes["m0202"]; s.Hand || at["one000"].X != 9000 {
+	if s := v.Get("Desk").Nodes["m0202"]; s.Hand || at["one000"].X != 9012 {
 		t.Errorf("from arrangement 9: m0202 %+v, one000 %+v", s, at["one000"])
 	}
 }
@@ -277,6 +278,22 @@ func treeProblems(at map[string]Node) []string {
 			continue
 		}
 		run := p.Y + tile + 10
+		if n.DefaultParent {
+			// MAP-GOLD: down the gutter right under the top agent to band B,
+			// whose bus the map draws; the gutter passes over no tile above it.
+			bandB := n.Y
+			for _, o := range at {
+				if o.DefaultParent && o.Parent == "top001" {
+					bandB = math.Min(bandB, o.Y)
+				}
+			}
+			for other, o := range at {
+				if other != "top001" && px > o.X && px < o.X+tile && o.Y < bandB && o.Y+tile > run {
+					out = append(out, fmt.Sprintf("the gutter to %s passes over %s", id, other))
+				}
+			}
+			continue
+		}
 		lines = append(lines, line{n.Parent, id, px, run, cx, run}, line{n.Parent, id, cx, run, cx, n.Y})
 		for other, o := range at {
 			if o.Parent != "top001" && other != "top001" && cx > o.X && cx < o.X+tile && n.Y > o.Y && run < o.Y+tile {
@@ -353,13 +370,15 @@ func TestArrangeTree(t *testing.T) {
 			}
 			checkBunches(t, f, at)
 			checkTree(t, at)
-			// The top agent is centred over the whole map.
+			// Band B (the top agent's default reports) is centred under it.
 			x0, x1 := math.Inf(1), math.Inf(-1)
 			for _, n := range at {
-				x0, x1 = math.Min(x0, n.X), math.Max(x1, n.X+tile)
+				if n.DefaultParent && n.Parent == "top001" && !strings.HasPrefix(f.project[n.ID], "Team") { // a team's orphans sit beside it
+					x0, x1 = math.Min(x0, n.X), math.Max(x1, n.X+tile)
+				}
 			}
-			if c := at["top001"].X + tile/2; math.Abs(c-(x0+x1)/2) > 1 {
-				t.Errorf("the top agent's centre is at %g, the map's at %g", c, (x0+x1)/2)
+			if c := at["top001"].X + tile/2; !math.IsInf(x0, 1) && math.Abs(c-(x0+x1)/2) > CellW/2+unit {
+				t.Errorf("the top agent's centre is at %g, band B's at %g", c, (x0+x1)/2)
 			}
 			// Each lead is centred over its reports.
 			for id := range at {
@@ -408,38 +427,37 @@ func TestArrangeSquare(t *testing.T) {
 	if c := columns(at, team); c > 3 {
 		t.Errorf("6 reports take %d columns", c)
 	}
-	if c := columns(at, loose); c > square(len(loose), 2) {
+	if c := columns(at, loose); c > freeCols(len(loose)) {
 		t.Errorf("%d agents with no project take %d columns", len(loose), c)
 	}
 }
 
 func TestArrangeFit(t *testing.T) {
-	// Three teams and 50 agents with no project: the bunches of arrangement 7
-	// fitted 0.477 at 1920x1080. On a desk screen with the sidebar, below 0.40
-	// tiles turn into chips.
+	// Three teams and 50 agents with no project, laid out as MAP-GOLD: 0.414
+	// at 1920x1080 and 0.394 on a desk screen with the sidebar (the
+	// arrangements before it, which searched for the best fit, made 0.477).
 	f := org([]int{5, 6, 7}, 50, 0)
 	v, _ := OpenViews("")
 	at, _ := f.place(v, t0)
-	if s := fitScale(at, 1920, 1080); s < 0.477 {
+	if s := fitScale(at, 1920, 1080); s < 0.41 {
 		t.Errorf("fitted at 1920x1080: %.3f", s)
 	}
-	if s := fitScale(at, 1712, 1036); s < 0.40 {
+	if s := fitScale(at, 1712, 1036); s < 0.39 {
 		t.Errorf("fitted on a desk screen: %.3f", s)
 	}
 }
 
 func TestArrangeCompact(t *testing.T) {
-	// MAP-14 (build10.py compact2()): two columns of reports, one each side
-	// of a centre channel, the lead centred on it; rows fill inner left, then
-	// inner right, 84 apart. The offsets from the lead are compact2's own,
-	// for the board's workshop (6 reports, 3 rows: a trunk of 4, so a channel
-	// of 4 x 9 + 2 x 20 = 76) and reels (2 reports, one row: 70) teams.
+	// MAP-GOLD (build10.py compact2() on the grid): two columns of reports,
+	// one each side of a centre channel, the lead centred on it; rows fill
+	// inner left, then inner right, 192 apart. Six reports: a trunk of 4, so
+	// 4 x 12 + 2 x 24 = 96, an odd number of units: 120. Two: 72.
 	f := org([]int{6, 2, 9}, 3, 20)
 	v, _ := OpenViews("")
 	at, _ := f.place(v, t0)
 	want := map[string][][2]float64{
-		"lead00": {{-98, 204}, {98, 204}, {-98, 408}, {98, 408}, {-98, 612}, {98, 612}},
-		"lead01": {{-95, 204}, {95, 204}},
+		"lead00": {{-120, 192}, {120, 192}, {-120, 384}, {120, 384}, {-120, 576}, {120, 576}},
+		"lead01": {{-96, 192}, {96, 192}},
 	}
 	for lead, offs := range want {
 		p := lead[4:]
@@ -450,15 +468,14 @@ func TestArrangeCompact(t *testing.T) {
 			}
 		}
 	}
-	// Nine reports take the wide block: four columns, 46 apart beside the
-	// channel, which a trunk of 5 makes 5 x 9 + 2 x 20 = 85 wide.
+	// Nine reports take the wide block: four columns, 48 apart.
 	xs := map[float64]bool{}
 	for i := range 9 {
 		xs[at[fmt.Sprintf("m02%02d", i)].X-at["lead02"].X] = true
 	}
-	in := 85/2.0 + tile/2 // a tile beside the channel, from the lead's left
+	in := 120/2.0 + tile/2 // a tile beside the channel (5 x 12 + 2 x 24 = 108, so 120), from the lead's left
 	// The ninth, alone in the last row, sits centred under the lead.
-	if len(xs) != 5 || !xs[-in] || !xs[-in-166] || !xs[in] || !xs[in+166] || !xs[0] {
+	if len(xs) != 5 || !xs[-in] || !xs[-in-168] || !xs[in] || !xs[in+168] || !xs[0] {
 		t.Errorf("nine reports at %v from their lead", xs)
 	}
 }
@@ -487,9 +504,9 @@ func TestArrangeLoneLastReport(t *testing.T) {
 
 func TestArrangeNamedReports(t *testing.T) {
 	// Four agents report to the top agent by name, with no team: three with
-	// no project and one in a project with no lead. They go in the middle's
-	// first row, right under the top agent; no default report sits above
-	// one of them in its column.
+	// no project and one in a project with no lead. They go in band A, right
+	// under the top agent (MAP-GOLD), apart from their projects' clusters;
+	// no default report sits above one of them in its column.
 	f := org([]int{6, 5, 5}, 0, 50)
 	f.named = map[string]bool{}
 	for i := range 3 {
@@ -501,7 +518,7 @@ func TestArrangeNamedReports(t *testing.T) {
 	f.named["own100"], f.project["own100"] = true, "Side 2"
 	v, _ := OpenViews("")
 	at, _ := f.place(v, t0)
-	checkBunches(t, f, at)
+	checkBunches(t, f, at, "own100")
 	checkTree(t, at)
 	band := at["lead00"].Y
 	for id := range f.named {
@@ -599,9 +616,8 @@ func TestArrangeLeadOutsideItsProject(t *testing.T) {
 
 func TestArrangeSevenTeams(t *testing.T) {
 	// Seven teams and a big set with no project, three of them named as the
-	// top agent's reports: too wide for one row of teams, so they take two
-	// tiers. The map still fits a 16:9 screen at 0.40 or more (full tiles,
-	// not chips), and every child sits below its parent.
+	// top agent's reports: MAP-GOLD puts the teams in one row (band A), the
+	// named three in its middle, and every child below its parent.
 	f := org([]int{6, 5, 5, 4, 2, 3, 2}, 0, 0)
 	f.named = map[string]bool{}
 	for i := range 40 {
@@ -625,12 +641,25 @@ func TestArrangeSevenTeams(t *testing.T) {
 	}
 	tiers := map[float64]bool{}
 	for _, a := range f.agents {
-		if a.Role == RoleLead && a.Parent == "top001" {
+		if a.Role == RoleLead && a.Parent == "top001" || f.named[a.ID] {
 			tiers[at[a.ID].Y] = true
 		}
 	}
-	if len(tiers) < 2 {
-		t.Errorf("the seven teams' leads sit in %d tier(s)", len(tiers))
+	if len(tiers) != 1 {
+		t.Errorf("the seven teams' leads and the named three sit in %d rows", len(tiers))
+	}
+	// The named three in the middle: the gutter under the top agent between them.
+	top := at["top001"].X + tile/2
+	l, r := 0, 0
+	for id := range f.named {
+		if f.named[id] && at[id].X+tile/2 < top {
+			l++
+		} else if f.named[id] {
+			r++
+		}
+	}
+	if l != 2 || r != 1 {
+		t.Errorf("the named three: %d left of the top agent, %d right", l, r)
 	}
 	if s := fitScale(at, 1920, 1080); s < 0.40 {
 		t.Errorf("fitted at 1920x1080: %.3f", s)
@@ -689,7 +718,7 @@ func TestPlaceLiveLinkMovesOnlyThatAgent(t *testing.T) {
 		}
 	}
 	for id, n := range before {
-		if strings.HasPrefix(id, "one") && n.Y <= before[lead].Y && (mover == "" || id < mover) {
+		if n.Role == RoleMember && strings.HasPrefix(id, "m") && n.Parent != before[lead].Parent && n.Y < before[lead].Y && (mover == "" || id < mover) {
 			mover = id
 		}
 	}
@@ -716,7 +745,7 @@ func TestPlaceLiveLinkMovesOnlyThatAgent(t *testing.T) {
 	if opened[mover] == after[mover] && opened["m0003"] == again["m0003"] {
 		t.Error("opening the map didn't arrange it again")
 	}
-	checkBunches(t, f, opened)
+	checkBunches(t, f, opened, mover, "m0003") // both now in another project's team
 }
 
 func TestPlaceLiveNewAgentMovesNothing(t *testing.T) {
@@ -772,28 +801,26 @@ func TestPlaceNoOverlaps(t *testing.T) {
 	}
 }
 
-// TestPlaceNudgesOverlap: a tile dragged onto another. Live, the dragged
-// one stays and the other moves to the nearest free spot, below its lead;
-// nothing else moves. On open, a hand spot on two others' is dropped and
-// arranged with the rest.
+// TestPlaceNudgesOverlap: saved spots on each other (from a copy of the
+// views, say). Live, the hand spot stays and the other tile moves to the
+// nearest free spot below its lead; nothing else moves.
 func TestPlaceNudgesOverlap(t *testing.T) {
 	f := org([]int{6, 5}, 2, 3)
 	v, _ := OpenViews("")
 	before, _ := f.place(v, t0)
 	under := before["m0101"]
-	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"one000": {under.X + 24, under.Y + 24}}}, t0.Add(time.Minute))
+	l := v.Get("Desk")
+	l.Nodes["one000"] = Spot{X: under.X + 24, Y: under.Y + 24, At: t0.Add(time.Minute), Hand: true, Parent: "top001", Tree: true}
+	v.doc.Views["Desk"] = l
 	after, _ := f.placeLive(v, t0.Add(2*time.Minute))
 	if n := after["one000"]; n.X != under.X+24 || n.Y != under.Y+24 {
-		t.Errorf("the dragged tile moved: %+v", n)
+		t.Errorf("the hand spot moved: %+v", n)
 	}
 	if o := overlaps(after); len(o) > 0 {
 		t.Errorf("overlaps %v", o)
 	}
 	n := after["m0101"]
-	if n == under {
-		t.Error("the tile under the dragged one stayed")
-	}
-	if n.Y <= after["lead01"].Y || math.Hypot(n.X-under.X, n.Y-under.Y) > 3*CellH {
+	if n.X == under.X && n.Y == under.Y || n.Y <= after["lead01"].Y || math.Hypot(n.X-under.X, n.Y-under.Y) > 3*CellH {
 		t.Errorf("m0101 nudged from (%g, %g) to (%g, %g), lead at y %g", under.X, under.Y, n.X, n.Y, after["lead01"].Y)
 	}
 	for id, b := range before {
@@ -801,38 +828,102 @@ func TestPlaceNudgesOverlap(t *testing.T) {
 			t.Errorf("%s moved", id)
 		}
 	}
-	opened, _ := f.place(v, t0.Add(3*time.Minute))
-	if o := overlaps(opened); len(o) > 0 {
-		t.Errorf("opened: overlaps %v", o)
+}
+
+// TestApplyFreeCell: a tile dropped on another (or on its tag) is saved at
+// the nearest free cell, on the grid; one dropped on free ground stays
+// there, snapped.
+func TestApplyFreeCell(t *testing.T) {
+	f := org([]int{4, 3}, 2, 2)
+	v, _ := OpenViews("")
+	before, _ := f.place(v, t0)
+	taken := before["m0001"]
+	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"one000": {taken.X + 30, taken.Y + 10}, "one001": {taken.X + 2003, taken.Y + 2001}}}, t0.Add(time.Minute))
+	l := v.Get("Desk")
+	s := l.Nodes["one000"]
+	if boxesMeet(Point{s.X, s.Y}, Point{taken.X, taken.Y}) || s != (Spot{X: snap(s.X), Y: snap(s.Y), At: s.At, Hand: true, Parent: s.Parent, Tree: s.Tree}) {
+		t.Errorf("dropped on m0001 at (%g, %g): saved at (%g, %g)", taken.X, taken.Y, s.X, s.Y)
 	}
-	if v.Get("Desk").Nodes["one000"].Hand {
-		t.Error("on open, the hand spot on another tile held")
+	if math.Hypot(s.X-taken.X, s.Y-taken.Y) > 2*CellH {
+		t.Errorf("saved at (%g, %g), far from the drop", s.X, s.Y)
+	}
+	for id, o := range l.Nodes {
+		if id != "one000" && boxesMeet(Point{s.X, s.Y}, Point{o.X, o.Y}) {
+			t.Errorf("saved on %s", id)
+		}
+	}
+	if s := l.Nodes["one001"]; s.X != snap(taken.X+2003) || s.Y != snap(taken.Y+2001) {
+		t.Errorf("a drop on free ground: %+v", s)
 	}
 }
 
-// TestPlaceDropsReportAboveLead: on open, a hand spot that puts a report
-// above its lead goes, and the report is arranged under it; one that keeps
-// the tree and sits free holds.
-func TestPlaceDropsReportAboveLead(t *testing.T) {
+// TestPlaceKeepsDrops: after the upgrade, a tile dropped above its lead (or
+// anywhere free) holds when the map opens; the same spot saved before the
+// upgrade to the grid is checked once, and goes.
+func TestPlaceKeepsDrops(t *testing.T) {
 	f := org([]int{4, 3}, 2, 2)
 	v, _ := OpenViews("")
 	before, _ := f.place(v, t0)
 	lead := before["lead00"]
-	_ = v.Apply("Desk", Move{Nodes: map[string]Point{
-		"m0002": {lead.X - 2000, lead.Y - 600},  // above its lead
-		"m0100": {lead.X + 4000, lead.Y + 2000}, // below its lead, free
-	}}, t0.Add(time.Minute))
+	above := Point{lead.X - 2016, lead.Y - 600}
+	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"one000": above}}, t0.Add(time.Minute))
+	f.agents = append(f.agents, model.Agent{ID: "new001", Parent: "top001", Role: RoleMember}) // the map arranges again
 	at, _ := f.place(v, t0.Add(2*time.Minute))
-	if s := v.Get("Desk").Nodes["m0002"]; s.Hand || at["m0002"].Y <= at["lead00"].Y {
-		t.Errorf("m0002 after open: %+v at %+v, its lead at y %g", s, at["m0002"], at["lead00"].Y)
+	if n, p := at["one000"], snapPoint(above); n.X != p.X || n.Y != p.Y {
+		t.Errorf("a drop above its lead moved on open: %+v, dropped at %v", n, p)
 	}
-	if n := at["m0100"]; n.X != lead.X+4000 || n.Y != lead.Y+2000 {
-		t.Errorf("a valid hand spot moved: %+v", n)
+	// The same spot, saved under arrangement 9.
+	l := v.Get("Desk")
+	l.Arranged = 9
+	v.doc.Views["Desk"] = l
+	at, _ = f.place(v, t0.Add(3*time.Minute))
+	if s := v.Get("Desk").Nodes["one000"]; s.Hand || at["one000"].Y <= at["top001"].Y {
+		t.Errorf("after the upgrade: one000 %+v at %+v", s, at["one000"])
 	}
-	for id, n := range at {
-		if p, ok := at[n.Parent]; ok && n.Y <= p.Y {
-			t.Errorf("%s isn't below its lead", id)
-		}
+	// A drop from before inside another team's block goes too; one below its
+	// lead on free ground stays.
+	lead = at["lead00"]
+	l = v.Get("Desk")
+	l.Arranged = 9
+	l.Nodes["one001"] = Spot{X: at["m0000"].X - tile + 12, Y: lead.Y + 12, At: t0, Hand: true, Parent: "top001", Tree: true}
+	l.Nodes["m0100"] = Spot{X: lead.X + 4008, Y: lead.Y + 2004, At: t0, Hand: true, Parent: "lead01", Tree: true}
+	l.Nodes["one000"] = Spot{X: lead.X + 4800, Y: lead.Y + 2004, At: t0, Hand: true, Parent: "top001", Tree: true}
+	v.doc.Views["Desk"] = l
+	f.place(v, t0.Add(4*time.Minute))
+	got := v.Get("Desk").Nodes
+	if got["one001"].Hand {
+		t.Error("a drop from before in a team's block held")
+	}
+	if got["m0100"].Hand {
+		t.Error("a team report's drop from before held: its block comes back whole")
+	}
+	if s := got["one000"]; !s.Hand || s.X != snap(lead.X+4800) {
+		t.Errorf("a free drop from before: %+v", s)
+	}
+}
+
+// TestTidyUpRestoresBlock: a report dragged out of its block stays there
+// until Tidy up, which brings it back; a drop elsewhere stays.
+func TestTidyUpRestoresBlock(t *testing.T) {
+	f := org([]int{5, 2}, 3, 3)
+	v, _ := OpenViews("")
+	before, _ := f.place(v, t0)
+	out := Point{before["m0004"].X + 2016, before["m0004"].Y + 960}
+	free := Point{before["one000"].X + 3000, before["one000"].Y + 1200}
+	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"m0004": out, "one000": free}}, t0.Add(time.Minute))
+	at, _ := f.place(v, t0.Add(2*time.Minute))
+	if at["m0004"].X != snap(out.X) {
+		t.Errorf("the dragged-out report moved on open: %+v", at["m0004"])
+	}
+	if err := v.Apply("Desk", Move{Arrange: true}, t0.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	at, _ = f.place(v, t0.Add(4*time.Minute))
+	if n, b := at["m0004"], before["m0004"]; n.X != b.X || n.Y != b.Y {
+		t.Errorf("after Tidy up m0004 is at (%g, %g), its block's spot (%g, %g)", n.X, n.Y, b.X, b.Y)
+	}
+	if n := at["one000"]; n.X != snap(free.X) || n.Y != snap(free.Y) {
+		t.Errorf("Tidy up moved a drop outside the teams: %+v", n)
 	}
 }
 
@@ -854,17 +945,98 @@ func TestPlaceLiveMigrates(t *testing.T) {
 	}
 }
 
-// TestPlaceDropsHandInBlock: on open, a hand spot that pokes into a team
-// block's box (under its lead, beside its reports) goes, even without
-// covering a tile: the map routes a block's lines only when it is clear.
-func TestPlaceDropsHandInBlock(t *testing.T) {
-	f := org([]int{6, 2}, 2, 2)
+// TestArrangeGrid: every tile's centre sits on the 24 grid, after open,
+// live placement and a drop, on every fleet the arrange tests use.
+func TestArrangeGrid(t *testing.T) {
+	onGrid := func(what string, at map[string]Node) {
+		t.Helper()
+		for id, n := range at {
+			if math.Mod(n.X+tile/2, unit) != 0 || math.Mod(n.Y+tile/2, unit) != 0 {
+				t.Errorf("%s: %s at (%g, %g): its centre is off the grid", what, id, n.X, n.Y)
+			}
+		}
+	}
+	for _, f := range []fleet{org([]int{6, 2, 9}, 3, 20), org([]int{5, 6, 7}, 50, 0), org([]int{6, 5, 5, 4, 2, 3, 2}, 5, 11), org(nil, 0, 7), org([]int{3}, 0, 0)} {
+		v, _ := OpenViews("")
+		at, _ := f.place(v, t0)
+		onGrid("arranged", at)
+		_ = v.Apply("Desk", Move{Nodes: map[string]Point{f.agents[1].ID: {1001, -333}}}, t0.Add(time.Minute))
+		f.agents = append(f.agents, model.Agent{ID: "new001", Parent: f.agents[1].ID, Role: RoleMember})
+		at, _ = f.placeLive(v, t0.Add(2*time.Minute))
+		onGrid("live", at)
+	}
+}
+
+// TestArrangeGold: the bands of MAP-GOLD. The top agent on top; band A
+// 144 under it, one row: the top agent's named reports in the middle, a
+// gutter of 96 under the top agent, the teams outwards in the team file's
+// order, 96 apart; band B 144 under band A's lowest tile, centred.
+func TestArrangeGold(t *testing.T) {
+	f := org([]int{5, 3, 4, 2}, 0, 9)
+	f.named = map[string]bool{"one000": true, "one001": true, "one002": true}
+	for i := range 3 {
+		f.agents = append(f.agents, model.Agent{ID: fmt.Sprintf("one%03d", i), Parent: "top001", Role: RoleMember})
+	}
+	m := BuildMap(Empty(), f.agents, "Desk")
+	for i := range m.Nodes {
+		if f.named[m.Nodes[i].ID] || m.Nodes[i].Role == RoleLead {
+			m.Nodes[i].DefaultParent = false
+		}
+	}
+	m.order = []string{"lead03", "lead00", "lead02", "lead01"} // the team file's order
 	v, _ := OpenViews("")
-	before, _ := f.place(v, t0)
-	lead, left := before["lead00"], before["m0000"]
-	_ = v.Apply("Desk", Move{Nodes: map[string]Point{"one000": {left.X - tile + 20, lead.Y + 10}}}, t0.Add(time.Minute))
-	at, _ := f.place(v, t0.Add(2*time.Minute))
-	if s := v.Get("Desk").Nodes["one000"]; s.Hand {
-		t.Errorf("one000 held in the block's box: %+v", at["one000"])
+	v.Place("Desk", &m, f.project, t0)
+	at := map[string]Node{}
+	for _, n := range m.Nodes {
+		at[n.ID] = n
+	}
+	top := at["top001"]
+	bandA := top.Y + tile + bandGap
+	type span struct {
+		id     string
+		x0, x1 float64
+	}
+	var row []span
+	bottomA := 0.0
+	for _, id := range []string{"lead00", "lead01", "lead02", "lead03", "one000", "one001", "one002"} {
+		if at[id].Y != bandA {
+			t.Errorf("%s at y %g, band A at %g", id, at[id].Y, bandA)
+		}
+		x0, x1 := at[id].X, at[id].X+tile
+		for _, n := range at {
+			if n.Parent == id {
+				x0, x1 = math.Min(x0, n.X), math.Max(x1, n.X+tile)
+				bottomA = math.Max(bottomA, n.Y+tile)
+			}
+		}
+		row = append(row, span{id, x0, x1})
+	}
+	slices.SortFunc(row, func(a, b span) int { return cmp.Compare(a.x0, b.x0) })
+	var order []string
+	for i, s := range row {
+		order = append(order, s.id)
+		if i > 0 {
+			gap := s.x0 - row[i-1].x1
+			want := itemGap
+			if row[i-1].x1 < top.X+tile/2 && s.x0 > top.X+tile/2 {
+				want = itemGap // the gutter under the top agent
+				if c := (row[i-1].x1 + s.x0) / 2; math.Abs(c-(top.X+tile/2)) > unit/2 {
+					t.Errorf("the gutter's centre at %g, the top agent's at %g", c, top.X+tile/2)
+				}
+			}
+			if math.Abs(gap-want) > unit {
+				t.Errorf("%s to %s: %g apart, want %g", row[i-1].id, s.id, gap, want)
+			}
+		}
+	}
+	// The teams split where the sides come out most even; the file's order left to right.
+	want := []string{"lead03", "lead00", "one001", "one000", "one002", "lead02", "lead01"}
+	if !slices.Equal(order, want) {
+		t.Errorf("band A: %v, want %v", order, want)
+	}
+	for id, n := range at {
+		if n.DefaultParent && n.Parent == "top001" && n.Y < bottomA+bandGap {
+			t.Errorf("%s at y %g, above band B (%g)", id, n.Y, bottomA+bandGap)
+		}
 	}
 }

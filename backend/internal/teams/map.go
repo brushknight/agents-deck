@@ -29,6 +29,7 @@ type Map struct {
 	// Problems lists the agents a wall shows first, by id: what boards get
 	// over Deck Link (they can't draw the map).
 	Problems Problems `json:"problems"`
+	order    []string // the team file's team leads, in its order (arrange)
 }
 
 // Problems is the map's problem lists, live agents only, in node order.
@@ -83,6 +84,9 @@ type Group struct {
 func BuildMap(f File, agents []model.Agent, view string) Map {
 	m := Map{View: View{Name: view, Zoom: 1}, Nodes: []Node{}, Groups: []Group{}, Lines: [][2]string{}, Traffic: []traffic.Pair{},
 		Problems: Problems{Stuck: []string{}, Error: []string{}, Orphan: []string{}}}
+	for _, t := range f.Teams {
+		m.order = append(m.order, t.Lead)
+	}
 	parents, err := f.Parents()
 	if err != nil {
 		parents = map[string]string{}
