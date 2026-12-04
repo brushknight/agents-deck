@@ -1511,7 +1511,7 @@ html:has(section.mappage:not([hidden])) .agentbar { border-left: 0; }
 .maptools .maplight { display: none; }
 .mapcv.wall .maptools .maplight { display: flex; }
 /* The light wall: a pale ground, the tiles as they are. */
-.mapcv.wall.light { background-color: #F2EFE8; background-image: radial-gradient(#CFCAC0 1.2px, transparent 1.3px); }
+.mapcv.wall.light { background-color: #F2EFE8; background-image: radial-gradient(#D6D1C6 1.2px, transparent 1.3px); }
 .mapcv.wall.light .mapbar { background: #FFFFFF; border-color: #D8D3C9; }
 .mapcv.wall.light .maptb { color: #55524B; }
 .mapcv.wall.light .maptb.f-stuck { color: #B08429; }
