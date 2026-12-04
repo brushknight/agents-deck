@@ -283,8 +283,10 @@ func TestServiceUnlinkDropRecent(t *testing.T) {
 	}
 
 	// Unlinked: the next batch is held, and the bot says so.
-	if code, out := h.do(t, "POST", `{"op":"unlink"}`); code != 200 || strings.Contains(out, `"agent"`) {
+	if code, out := h.do(t, "POST", `{"op":"unlink"}`); code != 200 {
 		t.Fatalf("unlink: %d %s", code, out)
+	} else if got := (BridgeStatus{}); json.Unmarshal([]byte(out), &got) != nil || got.Agent != "" || got.Chats[0].Agent != "" {
+		t.Fatalf("unlink: %s", out)
 	}
 	must(t, b.handle(ctx, msg(3, 42, "made-up while unlinked")))
 	must(t, b.handle(ctx, msg(4, 42, "and another")))

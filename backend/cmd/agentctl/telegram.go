@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -116,42 +118,54 @@ func telegramInDemo() bool {
 	return set
 }
 
-// telegramCmd: agentctl telegram [--bridge <id>] [setup | link <agent> | unlink | drop | pair | user <id> | off | status].
+// telegramCmd: agentctl telegram [--bridge <id>] [setup | chats | link <agent> [--chat <c>] | unlink [--chat <c>] |
+// answers telegram|mirror [--chat <c>] | drop | pair | user <id> | off | status].
 // Everything goes through the service (/local/telegram), which keeps each
 // bridge's token in the keystore; the token is read here without echo and
 // never printed.
 func telegramCmd(args []string) error {
 	fs := flag.NewFlagSet("telegram", flag.ExitOnError)
 	bridge := fs.String("bridge", "", "the bridge `id` (needed when there are several)")
-	_ = fs.Parse(reorder(args, map[string]bool{"--bridge": true, "-bridge": true}))
+	chat := fs.String("chat", "", "a chat's `title or Telegram id` (agentctl telegram chats lists them)")
+	_ = fs.Parse(reorder(args, map[string]bool{"--bridge": true, "-bridge": true, "--chat": true, "-chat": true}))
 	args = fs.Args()
 	sub := "status"
 	if len(args) > 0 {
 		sub = args[0]
 	}
-	req := telegram.Request{Bridge: *bridge}
+	req := telegram.Request{Bridge: *bridge, Chat: *chat}
 	switch sub {
-	case "status", "ls":
-		q := ""
-		if *bridge != "" {
-			q = "?bridge=" + url.QueryEscape(*bridge)
-		}
-		var res struct{ Bridges []telegram.BridgeStatus }
-		if err := call("GET", "/local/telegram"+q, nil, &res); err != nil {
+	case "chats":
+		bs, err := telegramStatus(*bridge)
+		if err != nil || bs == nil {
 			return err
 		}
-		if len(res.Bridges) == 0 {
-			if *bridge != "" {
-				return fmt.Errorf("there's no bridge %q", *bridge)
+		for i, b := range bs {
+			if len(bs) > 1 {
+				if i > 0 {
+					fmt.Println()
+				}
+				fmt.Println("Bridge " + b.ID + ":")
 			}
-			fmt.Println("No Telegram bridge yet. Start with: agentctl telegram setup")
-			return nil
+			printChats(os.Stdout, b)
 		}
-		for i, b := range res.Bridges {
+		return nil
+	case "answers":
+		mode := argAt(args, 1)
+		if mode != "telegram" && mode != "mirror" {
+			return errors.New("usage: agentctl telegram answers telegram|mirror --chat <title or id>\n  telegram: the chat gets answers to what it sent; mirror: deck turns go there too")
+		}
+		req.Op, req.Answers = "answers", mode
+	case "status", "ls":
+		bs, err := telegramStatus(*bridge)
+		if err != nil || bs == nil {
+			return err
+		}
+		for i, b := range bs {
 			if i > 0 {
 				fmt.Println()
 			}
-			printBridge(b, len(res.Bridges) > 1 || b.ID != "default")
+			printBridge(b, len(bs) > 1 || b.ID != "default")
 		}
 		return nil
 	case "setup":
@@ -164,7 +178,7 @@ func telegramCmd(args []string) error {
 		req.Op = "pair"
 	case "link":
 		if len(args) != 2 {
-			return errors.New("usage: agentctl telegram [--bridge <id>] link <agent id>   (agentctl ls shows the ids)")
+			return errors.New("usage: agentctl telegram [--bridge <id>] link <agent id> [--chat <title or id>]   (agentctl ls shows the ids)")
 		}
 		req.Op, req.Agent = "link", args[1]
 	case "user":
@@ -180,11 +194,15 @@ func telegramCmd(args []string) error {
 	case "off":
 		req.Op = "off"
 	default:
-		return fmt.Errorf("unknown telegram command %q: setup, link, unlink, drop, pair, user, off, status", sub)
+		return fmt.Errorf("unknown telegram command %q: setup, chats, link, unlink, answers, drop, pair, user, off, status", sub)
 	}
 	var st telegram.BridgeStatus
 	if err := callTimeout("POST", "/local/telegram", req, &st, 40*time.Second); err != nil {
 		return err
+	}
+	if st.Chat != nil { // link, unlink or answers for one chat
+		fmt.Println(chatDone(req, st))
+		return nil
 	}
 	if req.Op == "drop" {
 		fmt.Printf("Dropped %d held message(s): deleted from this computer; they stay in your Telegram chat.\n", st.Dropped)
@@ -194,6 +212,113 @@ func telegramCmd(args []string) error {
 	}
 	printBridge(st, st.ID != "default")
 	return nil
+}
+
+// telegramStatus reads every bridge (or one), with recent deliveries; nil
+// (and a line saying so) when there's none yet.
+func telegramStatus(bridge string) ([]telegram.BridgeStatus, error) {
+	q := "?recent=1"
+	if bridge != "" {
+		q += "&bridge=" + url.QueryEscape(bridge)
+	}
+	var res struct{ Bridges []telegram.BridgeStatus }
+	if err := call("GET", "/local/telegram"+q, nil, &res); err != nil {
+		return nil, err
+	}
+	if len(res.Bridges) == 0 {
+		if bridge != "" {
+			return nil, fmt.Errorf("there's no bridge %q", bridge)
+		}
+		fmt.Println("No Telegram bridge yet. Start with: agentctl telegram setup")
+		return nil, nil
+	}
+	return res.Bridges, nil
+}
+
+// printChats is agentctl telegram chats: one row per chat.
+func printChats(w io.Writer, b telegram.BridgeStatus) {
+	if len(b.Chats) == 0 {
+		fmt.Fprintln(w, "No chats yet: pair the bot (agentctl telegram pair), or add it to a group as an admin and send /link there.")
+		return
+	}
+	widths := []int{15, 9, 15, 17, 27, 0}
+	row := func(c ...string) {
+		var line strings.Builder
+		for i, cell := range c {
+			line.WriteString(cell)
+			if pad := widths[i] - utf8.RuneCountInString(cell); i < len(c)-1 {
+				line.WriteString(strings.Repeat(" ", max(pad, 1)))
+			}
+		}
+		fmt.Fprintln(w, line.String())
+	}
+	row("CHAT", "KIND", "AGENT", "ANSWERS", "LAST", "HELD")
+	for _, c := range b.Chats {
+		agent, answers, held := "–", "telegram only", strconv.Itoa(c.HeldMessages)
+		switch {
+		case c.Agent != "" && c.AgentEnded:
+			agent = "(ended)"
+		case c.Agent != "":
+			agent = c.Agent
+		}
+		if c.Answers == telegram.AnswersMirror {
+			answers = "mirror all"
+		}
+		last := ""
+		if c.Last != nil {
+			last = c.Last.At.Local().Format("15:04") + " · " + shortCount(c.Last.Summary)
+		}
+		switch {
+		case c.Left:
+			last, answers, held = "the bot was removed", "–", strconv.Itoa(c.HeldMessages)
+		case c.Kind != telegram.KindDM && c.ReadState != telegram.ReadAll:
+			agent, answers, last, held = "–", "–", "not an admin yet", "–"
+		case c.Failed > 0:
+			last = "couldn't deliver " + c.FailedSince.Local().Format("15:04")
+			held = strconv.Itoa(c.Failed)
+		}
+		row(c.Title, telegram.KindLabel(c.Kind), agent, answers, last, held)
+	}
+}
+
+// shortCount: "4 messages, 3 images" as the chats table shows it.
+func shortCount(s string) string {
+	s = strings.ReplaceAll(s, " messages", " msgs")
+	return strings.ReplaceAll(s, " message", " msg")
+}
+
+// chatDone is the one line after link, unlink or answers for one chat.
+func chatDone(req telegram.Request, st telegram.BridgeStatus) string {
+	c := st.Chat
+	answers := "telegram only"
+	if c.Answers == telegram.AnswersMirror {
+		answers = "mirror everything"
+	}
+	switch req.Op {
+	case "answers":
+		if c.Answers == telegram.AnswersMirror {
+			return c.Title + ": mirror everything  · deck turns go there too, as You: and Agent:"
+		}
+		return c.Title + ": telegram replies only  · the chat gets answers to what it sent"
+	case "unlink":
+		from := ""
+		if st.Unlinked != "" {
+			from = " from " + st.Unlinked
+		}
+		return c.Title + " unlinked" + from + ". New messages are held until you link it again."
+	}
+	line := c.Title + " → " + c.Agent
+	if st.DeliveredMessages > 0 {
+		return line + "  · " + plural(st.DeliveredMessages, "held message") + " delivered"
+	}
+	return line + "  (answers: " + answers + ")"
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return strconv.Itoa(n) + " " + word + "s"
 }
 
 func argAt(args []string, i int) string {
@@ -224,7 +349,54 @@ func readToken() (string, error) {
 	return tok, nil
 }
 
+// summaryLines is agentctl telegram status for a running bridge: the bot,
+// who it is paired with and whether it is connected, then its chats.
+func summaryLines(b telegram.BridgeStatus) []string {
+	bot := b.Bot
+	if b.BotName != "" {
+		bot += " (" + b.BotName + ")"
+	}
+	paired := "not paired yet (agentctl telegram pair)"
+	if b.UserID != 0 {
+		who := b.UserName
+		if who == "" {
+			who = "Telegram user " + strconv.FormatInt(b.UserID, 10)
+		}
+		paired = "paired with " + who
+	}
+	conn := "connected"
+	switch {
+	case b.Error != "":
+		conn = "not connected: " + b.Error
+	case b.Bot == "":
+		bot, conn = "(checking the token)", "connecting"
+	}
+	linked, held, heldMsgs, failed := 0, 0, 0, 0
+	for _, c := range b.Chats {
+		if c.Agent != "" && !c.Left { // an ended agent is still linked: its chat holds
+			linked++
+		}
+		if c.Held > 0 {
+			held++
+			heldMsgs += c.HeldMessages
+		}
+		failed += c.Failed
+	}
+	chats := fmt.Sprintf("%s: %d linked · %d held (%s) · %d failed · ignored today: %d from other accounts",
+		plural(len(b.Chats), "chat"), linked, held, plural(heldMsgs, "message"), failed, b.IgnoredToday)
+	return []string{bot + " · " + paired + " · " + conn, chats}
+}
+
 func printBridge(b telegram.BridgeStatus, named bool) {
+	if b.On && b.PairCode == "" {
+		if named {
+			fmt.Println("Bridge " + b.ID + ":")
+		}
+		for _, l := range summaryLines(b) {
+			fmt.Println(l)
+		}
+		return
+	}
 	title := "Telegram"
 	if named {
 		title = "Telegram bridge " + b.ID

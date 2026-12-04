@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -137,6 +138,20 @@ type Delivery struct {
 // chat, newest first, at most n. It looks at the newest days first.
 func recentDeliveries(inbox string, n int) []Delivery {
 	days, _ := filepath.Glob(filepath.Join(inbox, "*", "*"))
+	return recentIn(days, n)
+}
+
+// lastDelivery is a chat's newest delivery, or nil.
+func lastDelivery(inbox string, chat int64) *Delivery {
+	days, _ := filepath.Glob(filepath.Join(inbox, strconv.FormatInt(chat, 10), "*"))
+	if d := recentIn(days, 1); len(d) == 1 && d[0].Dropped == 0 {
+		return &d[0]
+	}
+	return nil
+}
+
+// recentIn reads the newest delivered batches in the given day folders.
+func recentIn(days []string, n int) []Delivery {
 	sort.Slice(days, func(i, j int) bool { return filepath.Base(days[i]) > filepath.Base(days[j]) })
 	var got []*Batch
 	for _, day := range days {

@@ -138,17 +138,18 @@ func TestStrangerInGroupIgnored(t *testing.T) {
 	}
 }
 
-// Groups run with the bot as an admin: /link where it isn't one is refused
-// with how to fix it, and no entry is made. Demoted later, the chat says
-// so in /status; promoted again, it reads everything.
+// Groups run with the bot as an admin: /link where it isn't one lists the
+// group (agentctl telegram chats shows "not an admin yet") and says how to
+// fix it. Demoted later, the chat says so in /status; promoted again, it
+// reads everything.
 func TestLinkNeedsAdmin(t *testing.T) {
 	f := newFake(t)
 	h, _ := chatHarness(t, f)
 	ctx := context.Background()
 	f.member[fmt.Sprint(groupID)] = "member"
 	must(t, h.handle(ctx, groupMsg(1, paired, "/link")))
-	if h.Config().chat(groupID) != nil || !strings.Contains(f.replies()[0], "Make me an admin") {
-		t.Fatalf("linked without admin: %+v %q", h.Config().Chats, f.replies())
+	if c := h.Config().chat(groupID); c == nil || c.ReadState != ReadCommands || !strings.Contains(f.replies()[0], "Make me an admin") {
+		t.Fatalf("/link without admin: %+v %q", h.Config().Chats, f.replies())
 	}
 	f.member[fmt.Sprint(groupID)] = "administrator"
 	must(t, h.handle(ctx, groupMsg(2, paired, "/link")))
