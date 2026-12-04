@@ -47,7 +47,8 @@ func (s *Server) putTeams(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// getMap: GET /v1/map?view=<name>, the agent map of one view.
+// getMap: GET /v1/map?view=<name>&open=1, the agent map of one view (open:
+// the page is opening it, so it may be arranged).
 func (s *Server) getMap(w http.ResponseWriter, r *http.Request) {
 	view, ok := viewOf(r)
 	if !ok {
@@ -60,7 +61,18 @@ func (s *Server) getMap(w http.ResponseWriter, r *http.Request) {
 // agentMap is the map of view as the caller sees it.
 func (s *Server) agentMap(r *http.Request, view string) teams.Map {
 	agents := s.View(s.Store.Snapshot(), callerOf(r)).Agents
+	known := s.Teams == nil || s.Teams.Known() // before the file: a later save only makes it newer
 	m := teams.BuildMap(s.teamFile(), agents, view)
+	// Gone agents' spots go only with the team file known, the deck's full
+	// agent list, and no other machines (theirs come and go with them).
+	if known && s.DeckSettled != nil && s.DeckSettled() && (s.Node == nil || len(s.Node.List()) == 0) {
+		all := s.Store.Snapshot().Agents
+		ids := make([]string, len(all))
+		for i, a := range all {
+			ids[i] = a.ID
+		}
+		m.OnDeck(ids)
+	}
 	if s.Views != nil {
 		project := make(map[string]string, len(agents))
 		for _, a := range agents {
@@ -68,7 +80,19 @@ func (s *Server) agentMap(r *http.Request, view string) teams.Map {
 				project[a.ID] = a.Project.Name
 			}
 		}
-		s.Views.Place(view, &m, project, time.Now())
+		// Only the read that opens the map (?open=1) may arrange it; every
+		// other read and event: map places live, moving nothing but the
+		// agents that have to (a new one, or one linked to a new lead).
+		// Until the team file is known (read, or none there), nothing is
+		// saved: an upgrade on the flat tree would drop the drags for good.
+		open := r.URL.Query().Get("open") == "1"
+		if !known {
+			s.Views.Show(view, &m, project, time.Now(), open)
+		} else if open {
+			s.Views.Place(view, &m, project, time.Now())
+		} else {
+			s.Views.PlaceLive(view, &m, project, time.Now())
+		}
 	}
 	if s.Traffic != nil {
 		m.Traffic = s.Traffic.Pairs()
