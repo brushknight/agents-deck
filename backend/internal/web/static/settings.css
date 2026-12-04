@@ -1388,6 +1388,9 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .mnode .orph b { position: absolute; left: -15px; top: -8px; width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--orange); background: var(--term); color: var(--orange); font: 700 17px/24px var(--f-mono); text-align: center; }
 .mnode .ghostnd { width: 120px; height: 120px; border: 2px dashed var(--dim); border-radius: 4px; background: rgba(122, 119, 111, 0.08); color: var(--dim);
   display: flex; align-items: center; justify-content: center; font: 500 12px/1 var(--f-mono); text-transform: uppercase; letter-spacing: 0.1em; }
+/* A project moves by its tag (agent map board MAP-04): the open hand over it, while dragging too, and a ring on its lit tags. */
+.mapcv:not(.wall) .mnode .ptag, .mapcv.tagdrag, .mapcv.tagdrag .tile { cursor: grab; }
+.mnode.tagsel .ptag { box-shadow: 0 0 0 3px var(--term), 0 0 0 6px var(--orange); }
 /* Far away: a chip (status colour and title) under 50%, a dot under 25%. */
 .mnode .chipv { display: none; }
 .mapworld.lod1 .mnode > .tile, .mapworld.lod2 .mnode > .tile, .mapworld.lod1 .mnode .orph, .mapworld.lod2 .mnode .orph,

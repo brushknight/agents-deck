@@ -1097,6 +1097,7 @@ export class AgentMap {
     this.fitted = false;
     /** @type {Set<string>} */
     this.sel = new Set();
+    this.selTag = ''; // the project whose tag was pressed: its tags light while it is the selection
     this.tool = 'arrow';
     /** @type {Map<string, HTMLElement>} */
     this.nodes = new Map();
@@ -1221,14 +1222,16 @@ export class AgentMap {
     if (look === 'vivid' && this.filters.size && ![...this.filters].some((f) => FILTERS[f](n, a))) look = 'half';
     this.looks.set(n.id, look);
     const [tagName, tagColor] = tagOf(a, this.teams, this.deps.hasProjects());
-    const sig = [look, tagName, tagColor, n.stuck, n.orphan, a?.status, !!n.gone, this.sel.has(n.id)].join('|');
+    const tagsel = !!tagName && tagName === this.selTag;
+    const sig = [look, tagName, tagColor, n.stuck, n.orphan, a?.status, !!n.gone, this.sel.has(n.id), tagsel].join('|');
     if (a) { // the tile updates itself in place (its critter keeps moving)
       const t = this.deps.tile(a, look);
       if (t.parentNode !== box) box.prepend(t);
     }
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
-    box.className = `mnode ${look}${a?.status === 'error' ? ' err' : ''}${this.sel.has(n.id) ? ' sel' : ''}${this.drag?.moving?.has(n.id) ? ' lift' : ''}`;
+    box.className = `mnode ${look}${a?.status === 'error' ? ' err' : ''}${this.sel.has(n.id) ? ' sel' : ''}${tagsel ? ' tagsel' : ''}${this.drag?.moving?.has(n.id) ? ' lift' : ''}`;
+    box.dataset.tag = tagName || '';
     box.querySelectorAll(':scope > .mk, :scope > .ptag, :scope > .orph, :scope > .ghostnd, :scope > .chipv').forEach((x) => x.remove());
     if (!a) box.querySelector(':scope > .tile')?.remove();
     if (!a) box.append(el('div', { class: 'ghostnd', text: 'gone', title: `${n.id}: in the team file, not on the deck` }));
@@ -1525,11 +1528,12 @@ export class AgentMap {
 
   // ---- selection --------------------------------------------------------------------------------
 
-  /** @param {string[]} ids @param {boolean} add */
-  select(ids, add) {
+  /** @param {string[]} ids @param {boolean} add @param {string} [tag] the project, when its tag picked them */
+  select(ids, add, tag = '') {
     if (!add) this.sel.clear();
     for (const id of ids) { if (add && this.sel.has(id) && ids.length === 1) this.sel.delete(id); else this.sel.add(id); }
-    for (const [id, box] of this.nodes) box.classList.toggle('sel', this.sel.has(id));
+    this.selTag = tag;
+    for (const [id, box] of this.nodes) { box.classList.toggle('sel', this.sel.has(id)); box.classList.toggle('tagsel', !!tag && box.dataset.tag === tag); }
     this.schedule();
   }
 
@@ -1539,10 +1543,15 @@ export class AgentMap {
     const ns = [...this.sel].map((id) => at.get(id)).filter(Boolean);
     this.selbox.hidden = ns.length < 2;
     if (ns.length < 2) return;
-    const pad = 14, top = 30; // around the tiles and their project tags
+    const pad = this.selTag ? 24 : 14, top = 30; // around the tiles and their project tags (a lit tag's ring needs more)
     const x0 = Math.min(...ns.map((n) => n.x)) - pad, y0 = Math.min(...ns.map((n) => n.y)) - top;
     const x1 = Math.max(...ns.map((n) => n.x + T)) + pad, y1 = Math.max(...ns.map((n) => n.y + T)) + pad;
     Object.assign(this.selbox.style, { left: `${x0 * this.s + this.tx}px`, top: `${y0 * this.s + this.ty}px`, width: `${(x1 - x0) * this.s}px`, height: `${(y1 - y0) * this.s}px` });
+  }
+
+  /** projectTiles: the ids of every tile under one project tag. @param {string} tag @returns {string[]} */
+  projectTiles(tag) {
+    return [...this.nodes].filter(([, box]) => box.dataset.tag === tag).map(([id]) => id);
   }
 
   // ---- input ------------------------------------------------------------------------------------
@@ -1587,10 +1596,13 @@ export class AgentMap {
       } else if (e.button === 1 || this.tool === 'hand' || this.space || this.wall) {
         this.drag = { kind: 'pan', from: p, t: { x: this.tx, y: this.ty } };
       } else if (node) {
-        const id = node.dataset.id;
-        if (!this.sel.has(id)) this.select([id], e.shiftKey);
+        const id = node.dataset.id, was = this.sel.has(id);
+        // On a project tag: every tile with that tag, then the same move. A click leaves them selected.
+        const tag = e.target.closest('.ptag') ? node.dataset.tag : '';
+        if (tag) { this.select(this.projectTiles(tag), false, tag); cv.classList.add('tagdrag'); }
+        else if (!this.sel.has(id)) this.select([id], e.shiftKey);
         // Shift on a selected agent takes it out on a click, but a drag moves it with the rest.
-        this.drag = { kind: 'move', from: toMap(p), d: { x: 0, y: 0 }, moving: new Set(this.sel), id, toggle: e.shiftKey && this.sel.size > 1 };
+        this.drag = { kind: 'move', from: toMap(p), d: { x: 0, y: 0 }, moving: new Set(this.sel), id, toggle: !tag && e.shiftKey && was && this.sel.size > 1 };
         for (const m of this.drag.moving) this.nodes.get(m)?.classList.add('lift');
         // Ghosts: where the moving agents were, until the drop.
         this.drag.ghosts = this.data.nodes.filter((n) => this.drag.moving.has(n.id)).map((n) => {
@@ -1646,6 +1658,7 @@ export class AgentMap {
       if (!d) return;
       this.drag = null;
       this.marq.hidden = true;
+      cv.classList.remove('tagdrag');
       if (d.kind === 'pan') this.saveView();
       if (d.kind === 'link') {
         this.linkSvg.classList.add('off');
