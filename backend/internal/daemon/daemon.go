@@ -78,7 +78,8 @@ type Daemon struct {
 	front     string          // tmux session of the focused terminal (last tick)
 	panes     map[string]bool // our panes' terminals (last tick)
 	panesAt   time.Time
-	screens   screenCache // Run's goroutine only
+	screens   screenCache           // Run's goroutine only
+	outputs   map[string]*outputRun // hookless agents' terminal output (hookless.go); Run's goroutine only
 
 	lastAutoRestore time.Time
 	live            liveWatch
@@ -163,6 +164,22 @@ func (d *Daemon) tick(n int) {
 			e.SetStatus(model.Idle) // e.g. the daemon restarted while tmux was briefly unreachable
 			e.A.Lost = false
 			changed = true
+		}
+		if alive && hookless(e) {
+			if d.outputs == nil {
+				d.outputs = map[string]*outputRun{}
+			}
+			r := d.outputs[e.A.ID]
+			if r == nil {
+				r = &outputRun{}
+				d.outputs[e.A.ID] = r
+			}
+			r.see(activity[e.TmuxName])
+			if hooklessStatus(e, r, time.Now()) {
+				changed = true
+			}
+		} else if !alive {
+			delete(d.outputs, e.A.ID)
 		}
 		if n%2 == 0 && alive && e.A.Tool == "claude" {
 			if d.subagents(e, e.RunSince()) {
@@ -455,7 +472,7 @@ func (d *Daemon) Create(o server.CreateOpts) (string, error) {
 		return "", err
 	}
 	if tool != "claude" && tool != "shell" && tool != "sim" {
-		// No hooks for other tools: show them as running until they exit.
+		// No hooks for other tools: running for now, then their terminal decides (hookless.go).
 		d.Store.Update(id, func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
 	}
 	return id, nil
