@@ -9,6 +9,7 @@
  * @typedef {Object} MapViewInfo
  * @property {string} name
  * @property {number} zoom
+ * @property {number} arranged the arrangement the positions follow, sent back with a saved zoom
  * @property {MapPoint} center
  */
 /**
@@ -2283,7 +2284,7 @@ export class AgentMap {
     clearTimeout(this.viewTimer);
     this.viewTimer = setTimeout(() => {
       const c = { x: (this.cv.clientWidth / 2 - this.tx) / this.s, y: (this.cv.clientHeight / 2 - this.ty) / this.s };
-      this.deps.api('PUT', `/v1/map/views/${encodeURIComponent(this.data.view.name)}`, { zoom: this.s, center: c }).catch(() => {});
+      this.deps.api('PUT', `/v1/map/views/${encodeURIComponent(this.data.view.name)}`, { zoom: this.s, center: c, arranged: this.data.view.arranged }).catch(() => {});
     }, 800);
   }
 

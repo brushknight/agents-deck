@@ -83,6 +83,11 @@ type Move struct {
 	// Arrange puts every node and frame nobody moved by hand back in the
 	// automatic layout (on the next read of the map).
 	Arrange bool `json:"arrange,omitempty"`
+	// Arranged is the arrangement the sender's map was showing (GET
+	// /v1/map's view.arranged). Zoom and Center are kept only when it is the
+	// current one, so a page left open from before an upgrade can't put its
+	// old zoom back over the fitted view of the new arrangement.
+	Arranged int `json:"arranged,omitempty"`
 }
 
 // GroupMove is a frame's new rectangle.
@@ -212,7 +217,7 @@ func (v *Views) Apply(name string, m Move, at time.Time) error {
 		l.migrate()
 		l.dropAuto()
 	}
-	if (m.Zoom != nil || m.Center != nil) && !at.Before(l.CenterAt) {
+	if (m.Zoom != nil || m.Center != nil) && m.Arranged >= arrangeVersion && !at.Before(l.CenterAt) {
 		if m.Zoom != nil {
 			l.Zoom = *m.Zoom
 		}
@@ -294,7 +299,7 @@ func (v *Views) Place(name string, m *Map, project map[string]string, now time.T
 	} else {
 		_ = v.commit(name, l) // a failed write places them again next time
 	}
-	m.View.Zoom, m.View.Center = l.Zoom, l.Center
+	m.View.Zoom, m.View.Center, m.View.Arranged = l.Zoom, l.Center, l.Arranged
 	keys := make([]string, 0, len(l.Groups))
 	for k := range l.Groups {
 		keys = append(keys, k)

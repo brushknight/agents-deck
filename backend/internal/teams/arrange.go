@@ -70,7 +70,7 @@ import (
 
 // arrangeVersion is the arrangement Place follows. A view arranged by an
 // older one is arranged again, once, keeping what was moved by hand.
-const arrangeVersion = 8
+const arrangeVersion = 9
 
 // migrate brings a view from an older arrangement to this one. It
 // reports whether the view needed it (and is then arranged again).
@@ -91,6 +91,9 @@ const arrangeVersion = 8
 //     MAP-14's compact blocks, the top agent's other reports in the
 //     middle. Nearly every tile moves, so all of it is arranged again and
 //     the map opens fitted.
+//   - Arrangement 9 stacks team blocks in two tiers when one row of teams
+//     is too wide, and brings the block of agents with no project up under
+//     the top agent's named reports.
 //
 // Either way the saved zoom and centre go, so the map opens fitted to the
 // new arrangement.

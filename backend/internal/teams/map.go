@@ -43,6 +43,9 @@ type View struct {
 	Name   string  `json:"name"`
 	Zoom   float64 `json:"zoom"`
 	Center Point   `json:"center"`
+	// Arranged is the arrangement the positions follow; PUT
+	// /v1/map/views/{name} sends it back with a zoom or centre.
+	Arranged int `json:"arranged"`
 }
 
 // Point is a spot on the map.

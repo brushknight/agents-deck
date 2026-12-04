@@ -44,7 +44,7 @@ func TestViewsApply(t *testing.T) {
 	}
 	ch, stop := v.Subscribe()
 	defer stop()
-	if err := v.Apply("Wall", Move{Zoom: ptr(0.5), Nodes: map[string]Point{"k3f9a2": {100, 50}}, Groups: map[string]GroupMove{"Garden App": {0, 0, 600, 400}}}, t0); err != nil {
+	if err := v.Apply("Wall", Move{Zoom: ptr(0.5), Arranged: arrangeVersion, Nodes: map[string]Point{"k3f9a2": {100, 50}}, Groups: map[string]GroupMove{"Garden App": {0, 0, 600, 400}}}, t0); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -134,5 +134,21 @@ func TestViewsPlace(t *testing.T) {
 		if n.ID == "eng002" && (Point{n.X, n.Y}) != at["eng002"] {
 			t.Errorf("the dragged node moved to %v", Point{n.X, n.Y})
 		}
+	}
+}
+
+// TestViewsZoomNeedsItsArrangement: a zoom saved for an older arrangement (a
+// page left open across an upgrade) doesn't come back over the fitted view.
+func TestViewsZoomNeedsItsArrangement(t *testing.T) {
+	v, _ := OpenViews("")
+	if err := v.Apply("Desk", Move{Zoom: ptr(1.49), Center: &Point{5, 5}, Arranged: arrangeVersion - 1}, t0); err != nil {
+		t.Fatal(err)
+	}
+	if l := v.Get("Desk"); l.Zoom != 1 || l.Center != (Point{}) {
+		t.Errorf("an old arrangement's zoom stuck: %v at %v", l.Zoom, l.Center)
+	}
+	_ = v.Apply("Desk", Move{Zoom: ptr(0.7), Arranged: arrangeVersion}, t0.Add(time.Minute))
+	if l := v.Get("Desk"); l.Zoom != 0.7 {
+		t.Errorf("the current arrangement's zoom didn't stick: %v", l.Zoom)
 	}
 }
