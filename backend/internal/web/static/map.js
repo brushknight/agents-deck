@@ -1,0 +1,753 @@
+// The agent map (Deck > Map): every agent as its deck tile on one layer that
+// a single CSS transform pans and zooms, and one canvas underneath for the
+// lines. Positions come from GET /v1/map and go back, once a drag ends, to
+// PUT /v1/map/views/{name}. Dragging never changes a hierarchy line: those
+// come from the team file only. Nothing is drawn while nothing changes.
+
+/**
+ * The view a map opens at (GET /v1/map "view").
+ * @typedef {Object} MapViewInfo
+ * @property {string} name
+ * @property {number} zoom
+ * @property {MapPoint} center
+ */
+/**
+ * A spot on the map, in map units.
+ * @typedef {Object} MapPoint
+ * @property {number} x
+ * @property {number} y
+ */
+/**
+ * One agent on the map (GET /v1/map "nodes").
+ * @typedef {Object} MapNode
+ * @property {string} id
+ * @property {number} x
+ * @property {number} y
+ * @property {string} parent
+ * @property {string} role
+ * @property {boolean} orphan
+ * @property {boolean} stuck
+ * @property {boolean} [gone]
+ */
+/**
+ * Traffic of one kind between two agents in the last 24 hours (GET /v1/map "traffic").
+ * @typedef {Object} MapTraffic
+ * @property {string} from
+ * @property {string} to
+ * @property {string} kind
+ * @property {number} count1h
+ * @property {string} last
+ */
+/**
+ * GET /v1/map's body (groups and problems are read by the server's other readers).
+ * @typedef {Object} MapData
+ * @property {MapViewInfo} view
+ * @property {MapNode[]} nodes
+ * @property {string[][]} lines
+ * @property {MapTraffic[]} traffic
+ */
+/**
+ * An agent from /v1/state, as the service sends it (docs/protocol.md).
+ * @typedef {Object<string, any>} DeckAgent
+ */
+/**
+ * What the map needs from the page around it.
+ * @typedef {Object} MapDeps
+ * @property {(a: DeckAgent, look: string) => HTMLElement} tile  the agent's deck tile, drawn in a look (lookOf)
+ * @property {() => DeckAgent[]} agents  the deck's agents now
+ * @property {(method: string, path: string, body?: any) => Promise<any>} api
+ * @property {(id: string) => void} open  opens an agent
+ * @property {(msg: string, bad?: boolean) => void} toast
+ * @property {() => boolean} hasProjects
+ * @property {() => void} reload  asks for GET /v1/map again (an agent the map doesn't have yet)
+ */
+
+const T = 120; // a tile, in map units
+const GAP = 9; // between bundled pipes (the website's agent lines)
+const R0 = 15; // a pipe's corner
+const PIPE = 'rgba(255, 255, 255, 0.12)'; // the website's pipe: the site's neutral grey
+const LINE_PX = 1.5; // a pipe's width on screen
+const MIN_ZOOM = 0.125; // the server's floor (teams.MaxZoom 8)
+const ZOOMS = [0.125, 0.15, 0.25, 0.35, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2];
+
+// ---- half chroma: idle, and (later) outside a filter ----------------------------------------
+// Grigorii's rule: such an agent keeps its colours at half vibrancy, chroma ×0.5 in OKLCH, never
+// opacity, blur or grey. dim is the one function every such colour goes through.
+
+const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const gam = (c) => { c = Math.min(1, Math.max(0, c)); return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055; };
+
+/** @param {number[]} rgb 0..255 @returns {number[]} the same colour at half chroma */
+function halfRGB([r8, g8, b8]) {
+  const [r, g, b] = [r8, g8, b8].map((v) => lin(v / 255));
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+  const A = (1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s) / 2;
+  const B = (0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s) / 2;
+  const l3 = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+  const m3 = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+  const s3 = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+  return [4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+    -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
+    -0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3].map((v) => Math.round(gam(v) * 255));
+}
+
+const HEX = /(?<!url\(\s*)#([0-9a-f]{3}|[0-9a-f]{6})\b/gi; // a colour, never a url(#id)
+const RGB = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(,\s*[\d.]+\s*)?\)/gi;
+
+/** dim: every colour in s (hex or rgb[a]) at half chroma; anything else as it is. @param {string} s */
+export function dim(s) {
+  return String(s)
+    .replace(HEX, (_, x) => {
+      const h = x.length === 3 ? [...x].map((c) => c + c).join('') : x;
+      return '#' + halfRGB([0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16))).map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+    })
+    .replace(RGB, (m, r, g, b, a) => `${m.startsWith('rgba') ? 'rgba' : 'rgb'}(${halfRGB([+r, +g, +b]).join(', ')}${a ? a.replace(/\s+/g, ' ') : ''})`);
+}
+
+/** dimDrawing: an SVG drawing's own colours at half chroma, and no fading. @param {Element} svg */
+export function dimDrawing(svg) {
+  for (const el of [svg, ...svg.querySelectorAll('*')]) {
+    for (const at of ['fill', 'stroke', 'stop-color']) {
+      const v = el.getAttribute(at);
+      if (v) el.setAttribute(at, dim(v));
+    }
+    if (el.classList?.contains('hat')) el.removeAttribute('opacity'); // the deck fades an idle hat; the map doesn't
+  }
+}
+
+// lookOf: how an agent is drawn on the map. "half" (idle: finished and checked), "gone" (exited:
+// the deck's own grey look, for now) or "vivid" (working, waiting, error, and finished but not
+// checked yet, which stays vivid because it is unread). Filters (later) make agents outside them half.
+/** @param {DeckAgent} a @returns {string} */
+export function lookOf(a) {
+  if (a.status === 'exited') return 'gone';
+  if (a.status === 'idle' && !a.unseen) return 'half';
+  return 'vivid';
+}
+
+// FILTERS: the problems a view can show alone. Agents outside every filter that is on are drawn
+// half (lookOf's half chroma), not hidden: the map keeps its shape.
+/** @type {Object<string, (n: MapNode, a?: DeckAgent) => boolean>} */
+const FILTERS = {
+  stuck: (n) => n.stuck,
+  error: (n, a) => a?.status === 'error',
+  orphan: (n) => n.orphan,
+};
+
+// pipeColor: a line's colour. Half chroma only when both its agents are idle. The pipe is the
+// site's neutral grey; a tint, if one comes, goes here.
+/** @param {boolean} bothIdle */
+export const pipeColor = (bothIdle) => (bothIdle ? dim(PIPE) : PIPE);
+
+// halfVars: the deck's CSS oranges at half chroma, as variables settings.css uses for a half
+// tile (the drawing's own colours go through dimDrawing). Set through the CSSOM: the page's
+// Content Security Policy allows no inline styles.
+/** @param {HTMLElement} e */
+function halfVars(e) {
+  const [r, g, b] = halfRGB([255, 77, 0]);
+  e.style.setProperty('--half-orange', dim('#FF4D00'));
+  e.style.setProperty('--half-orange2', dim('#FF6A2E'));
+  e.style.setProperty('--half-stripe', `rgba(${r}, ${g}, ${b}, 0.18)`);
+}
+
+// A project's colour: its agents' hat colour (ink lifted so it reads on the dark map).
+const HAT_TAG = { teal: '#4FB3A6', blue: '#6F8FD8', yellow: '#E8B94A', green: '#6DBE6A', purple: '#A68BD8', pink: '#E58BB0', sky: '#5EC4D6', ink: '#9A968C' };
+
+const CLOCK = '<svg viewBox="0 0 16 16" width="100%" height="100%" fill="none" stroke="#0A0A0A" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.4l2.2 1.4"/></svg>';
+
+/** @param {string} tag @param {Object<string, any>} attrs @param {...(Node|string)} kids */
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v;
+    else if (k === 'vars') for (const [n, c] of Object.entries(v)) e.style.setProperty(n, c); // CSSOM: no inline styles under the CSP
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : String(v));
+  }
+  e.append(...kids);
+  return e;
+}
+
+// ---- pipes ----------------------------------------------------------------------------------
+
+/**
+ * A pipe: corner points, and the corner radius at each inner point.
+ * @typedef {Object} MapPipe
+ * @property {MapPoint[]} pts
+ * @property {number[]} radii
+ * @property {string} a  one agent's id
+ * @property {string} b  the other's
+ */
+
+// hierarchyPipes: one pipe per line, from the lead's bottom to the report's top, bundled GAP
+// apart under the lead with the corners on one centre (the website's agent lines).
+/** @param {MapData} m @param {Map<string, MapNode>} at @returns {MapPipe[]} */
+function hierarchyPipes(m, at) {
+  const kids = new Map();
+  for (const [p, c] of m.lines) {
+    if (at.has(p) && at.has(c)) kids.set(p, [...(kids.get(p) || []), c]);
+  }
+  const out = [];
+  for (const [p, cs] of kids) {
+    const pn = at.get(p);
+    const px = pn.x + T / 2, pb = pn.y + T;
+    cs.sort((x, y) => at.get(x).x - at.get(y).x);
+    const n = cs.length;
+    const sx = cs.map((_, i) => px + (i - (n - 1) / 2) * GAP);
+    const left = [], right = [];
+    cs.forEach((c, i) => { const cx = at.get(c).x + T / 2; if (cx < sx[i] - 0.5) left.push(i); else if (cx > sx[i] + 0.5) right.push(i); });
+    const run = new Map(); // index -> [run y, radius]: the leftmost left turner is innermost
+    left.forEach((i, k) => run.set(i, [pb + 6 + R0 + k * GAP, R0 + k * GAP]));
+    [...right].reverse().forEach((i, k) => run.set(i, [pb + 6 + R0 + k * GAP, R0 + k * GAP]));
+    cs.forEach((c, i) => {
+      const cn = at.get(c);
+      const cx = cn.x + T / 2, ct = cn.y;
+      const [ry, rr] = run.get(i) || [null, R0];
+      if (ct > pb + 30) {
+        out.push(ry === null ? { pts: [{ x: sx[i], y: pb }, { x: cx, y: ct }], radii: [], a: p, b: c }
+          : { pts: [{ x: sx[i], y: pb }, { x: sx[i], y: ry }, { x: cx, y: ry }, { x: cx, y: ct }], radii: [rr, R0], a: p, b: c });
+      } else {
+        out.push(around(pn, cn, p, c, (i - (n - 1) / 2) * GAP));
+      }
+    });
+  }
+  return out;
+}
+
+// around: a pipe from a's bottom to b's top when b isn't below a: down a little, along the
+// column gap beside b, then over its top.
+/** @param {MapNode} an @param {MapNode} bn @param {string} a @param {string} b @param {number} off @returns {MapPipe} */
+function around(an, bn, a, b, off = 0) {
+  const ax = an.x + T / 2 + off, ab = an.y + T;
+  const gx = bn.x > an.x ? bn.x - 13 : bn.x + T + 13;
+  const y1 = ab + 18, yb = bn.y - 40;
+  return { pts: [{ x: ax, y: ab }, { x: ax, y: y1 }, { x: gx, y: y1 }, { x: gx, y: yb }, { x: bn.x + T / 2, y: yb }, { x: bn.x + T / 2, y: bn.y }], radii: [R0, R0, R0, R0], a, b };
+}
+
+// trafficPipes: a pipe of its own for every pair of agents that talked in the last 24 hours
+// with no hierarchy line between them. Siblings meet under their row.
+/** @param {MapData} m @param {Map<string, MapNode>} at @param {MapPipe[]} hier @returns {MapPipe[]} */
+function trafficPipes(m, at, hier) {
+  const has = new Set(hier.flatMap((p) => [`${p.a}>${p.b}`, `${p.b}>${p.a}`]));
+  const out = [];
+  let row = 0;
+  for (const t of m.traffic || []) {
+    const key = `${t.from}>${t.to}`;
+    if (has.has(key) || !at.has(t.from) || !at.has(t.to) || t.from === t.to) continue;
+    has.add(key); has.add(`${t.to}>${t.from}`);
+    const an = at.get(t.from), bn = at.get(t.to);
+    if (Math.abs(an.y - bn.y) < 1) {
+      const y = an.y + T + 34 + GAP * (row++ % 4);
+      out.push({ pts: [{ x: an.x + T / 2, y: an.y + T }, { x: an.x + T / 2, y }, { x: bn.x + T / 2, y }, { x: bn.x + T / 2, y: bn.y + T }], radii: [R0, R0], a: t.from, b: t.to });
+    } else {
+      out.push(around(an, bn, t.from, t.to));
+    }
+  }
+  return out;
+}
+
+/** strokePipe: the website's rounded(): straight runs, round corners. @param {CanvasRenderingContext2D} c @param {MapPipe} p */
+function strokePipe(c, p) {
+  const pts = p.pts.filter((q, i) => i === 0 || Math.hypot(q.x - p.pts[i - 1].x, q.y - p.pts[i - 1].y) > 0.5);
+  c.beginPath();
+  c.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = pts[i - 1], q = pts[i], b = pts[i + 1];
+    const r = Math.min(p.radii[i - 1] ?? R0, Math.hypot(q.x - a.x, q.y - a.y) / (i > 1 ? 2 : 1), Math.hypot(b.x - q.x, b.y - q.y) / (i < pts.length - 2 ? 2 : 1));
+    c.arcTo(q.x, q.y, b.x, b.y, Math.max(0, r));
+  }
+  c.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+  c.stroke();
+}
+
+// ---- comets ---------------------------------------------------------------------------------
+
+// COMET: the website's comet, in screen pixels. A prompt runs orange from the sender; an answer
+// runs back in ink.
+const COMET = {
+  speed: 200, tail: 72, head: 16, width: 3, headWidth: 3.25, most: 3,
+  out: { tail: '#f97316', tailAlpha: 0.32, head: '#ffe0bd', headAlpha: 0.68, glow: 'rgba(249, 115, 22, 0.75)' },
+  back: { tail: '#E8E4DC', tailAlpha: 0.32, head: '#ffffff', headAlpha: 0.68, glow: 'rgba(232, 228, 220, 0.6)' },
+};
+
+/** pipePoints: a pipe's corners, from a to b (rev: b to a). @param {MapPipe} p @param {boolean} rev @returns {MapPoint[]} */
+const pipePoints = (p, rev) => (rev ? [...p.pts].reverse() : p.pts);
+
+/** @param {MapPoint[]} pts */
+const pathLength = (pts) => pts.slice(1).reduce((s, q, i) => s + Math.hypot(q.x - pts[i].x, q.y - pts[i].y), 0);
+
+/** strokeAlong strokes the part of a path between two distances from its start. @param {CanvasRenderingContext2D} c @param {MapPoint[]} pts @param {number} from @param {number} to */
+function strokeAlong(c, pts, from, to) {
+  from = Math.max(0, from);
+  if (to <= from) return;
+  c.beginPath();
+  let walked = 0, started = false;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    if (seg === 0) continue;
+    const s0 = Math.max(from, walked), s1 = Math.min(to, walked + seg);
+    if (s1 > s0) {
+      const at = (d) => ({ x: a.x + ((b.x - a.x) * (d - walked)) / seg, y: a.y + ((b.y - a.y) * (d - walked)) / seg });
+      const p0 = at(s0), p1 = at(s1);
+      if (!started) { c.moveTo(p0.x, p0.y); started = true; }
+      c.lineTo(p1.x, p1.y);
+    }
+    walked += seg;
+    if (walked >= to) break;
+  }
+  c.stroke();
+}
+
+// ---- the map ----------------------------------------------------------------------------------
+
+export class AgentMap {
+  /** @param {HTMLElement} root @param {MapDeps} deps */
+  constructor(root, deps) {
+    this.deps = deps;
+    /** @type {MapData} */
+    this.data = { view: { name: 'Desk', zoom: 1, center: { x: 0, y: 0 } }, nodes: [], lines: [], traffic: [] };
+    this.s = 1; this.tx = 0; this.ty = 0; // the transform: screen = map * s + t
+    this.fitted = false;
+    /** @type {Set<string>} */
+    this.sel = new Set();
+    this.tool = 'arrow';
+    /** @type {Map<string, HTMLElement>} */
+    this.nodes = new Map();
+    this.queued = false;
+    this.cv = el('div', { class: 'mapcv', tabindex: '0', 'aria-label': 'The agent map: drag to move agents, scroll to pan, ctrl and scroll to zoom' });
+    this.canvas = el('canvas', { class: 'mappipes', 'aria-hidden': 'true' });
+    this.world = el('div', { class: 'mapworld' });
+    this.marq = el('div', { class: 'mapmarq', hidden: true });
+    this.selbox = el('div', { class: 'mapselbox', hidden: true }, el('i'), el('i'), el('i'), el('i'));
+    this.help = el('div', { class: 'maphelp', hidden: true, role: 'note' },
+      ...[['Click', 'select'], ['Shift click', 'add or remove'], ['Drag on the map', 'select with a box'], ['Drag a tile', 'move the selection'],
+        ['Space drag, H', 'pan'], ['Scroll', 'pan'], ['Ctrl scroll, + -', 'zoom'], ['Shift 1', 'fit every agent'], ['Double click, Enter', 'open the agent'], ['Esc', 'clear the selection']]
+        .map(([k, v]) => el('div', {}, el('kbd', { text: k }), el('span', { text: v }))));
+    const helpBtn = el('button', { type: 'button', class: 'mapbar maphbtn', 'aria-label': 'Keys and mouse', title: 'Keys and mouse', 'aria-expanded': 'false', html: ICON.help,
+      onclick: () => { this.help.hidden = !this.help.hidden; helpBtn.setAttribute('aria-expanded', String(!this.help.hidden)); } });
+    this.hint = el('div', { class: 'maphint', hidden: true }, el('b', { text: 'No projects yet' }),
+      el('span', { text: 'Agents group by project. Add your project folders, and each agent gets its project\'s tag.' }),
+      el('a', { class: 'btn', href: '#agents/projects', text: 'Set up projects' }));
+    this.pct = el('span', { class: 'mappct', text: '100%' });
+    const btn = (label, icon, on) => el('button', { type: 'button', class: 'maptb', 'aria-label': label, title: label, html: icon, onclick: on });
+    this.arrowBtn = btn('Select and move (V)', ICON.arrow, () => this.setTool('arrow'));
+    this.handBtn = btn('Pan (H, or hold space)', ICON.hand, () => this.setTool('hand'));
+    /** @type {Set<string>} */
+    this.filters = new Set();
+    /** @type {Map<string, string>} id -> how it is drawn now (lookOf, or half outside a filter) */
+    this.looks = new Map();
+    const filt = (key, label, icon) => {
+      const b = btn(label, icon, () => {
+        if (this.filters.has(key)) this.filters.delete(key); else this.filters.add(key);
+        b.classList.toggle('on', this.filters.has(key));
+        b.setAttribute('aria-pressed', String(this.filters.has(key)));
+        this.render();
+      });
+      b.classList.add(`f-${key}`);
+      b.setAttribute('aria-pressed', 'false');
+      return b;
+    };
+    const tools = el('div', { class: 'mapbar maptools', role: 'toolbar', 'aria-label': 'Tools' }, this.arrowBtn, this.handBtn,
+      el('span', { class: 'mapsep' }),
+      filt('stuck', 'Show stuck agents', ICON.stuck), filt('error', 'Show agents in error', ICON.error), filt('orphan', 'Show orphans', ICON.orphan));
+    const zoom = el('div', { class: 'mapbar mapzoom', role: 'toolbar', 'aria-label': 'Zoom' },
+      btn('Zoom out', ICON.minus, () => this.zoomStep(-1)), this.pct, btn('Zoom in', ICON.plus, () => this.zoomStep(1)),
+      el('span', { class: 'mapsep' }), btn('Fit every agent', ICON.fit, () => this.fit()));
+    this.cv.append(this.canvas, this.world, this.marq, this.selbox, tools, zoom, helpBtn, this.help, this.hint);
+    root.replaceChildren(this.cv);
+    halfVars(this.cv);
+    this.setTool('arrow');
+    this.wire();
+    new ResizeObserver(() => this.schedule()).observe(this.cv);
+  }
+
+  /** @param {MapData} m */
+  setData(m) {
+    if (!m || !Array.isArray(m.nodes)) return;
+    if (this.drag) { this.pending = m; return; } // after the drop
+    // Spots just dropped hold until the server's answer has them (or for 5 s): a map read
+    // before the save would put them back.
+    if (this.held && Date.now() - this.held.at < 5000) {
+      for (const n of m.nodes) {
+        const h = this.held.spots[n.id];
+        if (!h) continue;
+        if (n.x === h.x && n.y === h.y) delete this.held.spots[n.id]; else { n.x = h.x; n.y = h.y; }
+      }
+    }
+    this.data = m;
+    if (!this.fitted && m.nodes.length) {
+      this.fitted = true;
+      if (m.view?.zoom && (m.view.center.x || m.view.center.y || m.view.zoom !== 1)) this.center(m.view.center, m.view.zoom); else this.fit();
+    }
+    this.render();
+  }
+
+  // render brings the tiles in line with the data and the deck's agents, then the pipes.
+  render() {
+    const agents = new Map(this.deps.agents().map((a) => [a.id, a]));
+    const seen = new Set();
+    const at = this.positions(); // a drag in progress keeps its tiles where the pointer has them
+    for (const n of this.data.nodes) {
+      seen.add(n.id);
+      let box = this.nodes.get(n.id);
+      if (!box) {
+        box = el('div', { class: 'mnode', 'data-id': n.id });
+        this.nodes.set(n.id, box);
+        this.world.append(box);
+      }
+      this.fill(box, n, agents.get(n.id));
+      const q = at.get(n.id);
+      box.style.transform = `translate(${q.x}px, ${q.y}px)`;
+    }
+    for (const [id, box] of this.nodes) {
+      if (!seen.has(id)) { box.remove(); this.nodes.delete(id); this.sel.delete(id); this.looks.delete(id); }
+    }
+    this.hint.hidden = this.deps.hasProjects() || !this.data.nodes.length;
+    if ([...agents.keys()].some((id) => !seen.has(id))) this.deps.reload();
+    this.schedule();
+  }
+
+  /** fill draws one node: its tile in its look, its project tag and its marks. @param {HTMLElement} box @param {MapNode} n @param {DeckAgent} [a] */
+  fill(box, n, a) {
+    let look = n.gone || !a ? 'gone' : lookOf(a);
+    if (look === 'vivid' && this.filters.size && ![...this.filters].some((f) => FILTERS[f](n, a))) look = 'half';
+    this.looks.set(n.id, look);
+    const tagColor = a?.project ? HAT_TAG[a.hat?.color] || HAT_TAG.ink : '';
+    const sig = [look, a?.project?.name || '', tagColor, n.stuck, n.orphan, a?.status, !!n.gone, this.sel.has(n.id)].join('|');
+    if (a) { // the tile updates itself in place (its critter keeps moving)
+      const t = this.deps.tile(a, look);
+      if (t.parentNode !== box) box.prepend(t);
+    }
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    box.className = `mnode ${look}${a?.status === 'error' ? ' err' : ''}${this.sel.has(n.id) ? ' sel' : ''}${this.drag?.moving?.has(n.id) ? ' lift' : ''}`;
+    box.querySelectorAll(':scope > .mk, :scope > .ptag, :scope > .orph, :scope > .ghostnd, :scope > .chipv').forEach((x) => x.remove());
+    if (!a) box.querySelector(':scope > .tile')?.remove();
+    if (!a) box.append(el('div', { class: 'ghostnd', text: 'gone', title: `${n.id}: in the team file, not on the deck` }));
+    if (n.stuck) box.append(el('span', { class: 'mk', title: 'Stuck: no change for a while', html: CLOCK }));
+    if (n.orphan) box.append(el('span', { class: 'orph', title: 'Orphan: its project has a team, but it has no lead here' }, el('i'), el('b', { text: '?' })));
+    if (a?.project?.name) box.append(el('span', { class: 'ptag', text: a.project.name, vars: { '--gc': look === 'half' ? dim(tagColor) : tagColor } }));
+    // The chip, for far zoom: status colour, title.
+    const chipCol = look === 'half' ? dim('#FF4D00') : look === 'gone' ? '#7A776F' : a?.status === 'error' ? '#F2766B' : '#FF4D00';
+    box.append(el('div', { class: `chipv${a?.status === 'waiting' ? ' wait' : ''}${a && a.status === 'idle' && a.unseen ? ' check' : ''}`, vars: { '--c': chipCol } },
+      el('i'), el('span', { text: a ? a.title || a.folder || 'agent' : n.id })));
+  }
+
+  // ---- drawing: one frame, only when something changed --------------------------------------
+
+  schedule() {
+    if (this.queued) return;
+    this.queued = true;
+    requestAnimationFrame(() => { this.queued = false; this.draw(); });
+  }
+
+  draw() {
+    const w = this.cv.clientWidth, h = this.cv.clientHeight;
+    if (!w || !h) return;
+    this.world.style.transform = `translate(${this.tx}px, ${this.ty}px) scale(${this.s})`;
+    this.world.classList.toggle('lod1', this.s < 0.5 && this.s >= 0.25);
+    this.world.classList.toggle('lod2', this.s < 0.25);
+    this.pct.textContent = `${Math.round(this.s * 100)}%`;
+    let grid = 24 * this.s; // the dot grid thins out far away rather than turning to noise
+    while (grid < 12) grid *= 2;
+    this.cv.style.backgroundSize = `${grid}px ${grid}px`;
+    this.cv.style.backgroundPosition = `${this.tx}px ${this.ty}px`;
+    // Below 1x the canvas draws at 1x pixel density.
+    const dpr = this.s < 1 ? 1 : window.devicePixelRatio || 1;
+    if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
+      this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr);
+      this.canvas.style.width = `${w}px`; this.canvas.style.height = `${h}px`;
+    }
+    const c = this.canvas.getContext('2d');
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    c.setTransform(dpr * this.s, 0, 0, dpr * this.s, dpr * this.tx, dpr * this.ty);
+    c.lineWidth = LINE_PX / this.s;
+    c.lineJoin = 'round';
+    const at = this.positions();
+    this.placeSelbox(at);
+    const hier = hierarchyPipes(this.data, at);
+    const half = (id) => this.looks.get(id) === 'half';
+    this.pipes = [...hier, ...trafficPipes(this.data, at, hier)];
+    for (const p of this.pipes) {
+      c.strokeStyle = pipeColor(half(p.a) && half(p.b));
+      strokePipe(c, p);
+    }
+    this.drawComets(c);
+  }
+
+  // ---- comets: one per traffic event, along its line, then gone ------------------------------
+
+  /** comet starts one for a traffic event (GET /v1/events "traffic"). @param {MapTraffic} ev */
+  comet(ev) {
+    if (!ev || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.hidden) return;
+    const p = (this.pipes || []).find((q) => (q.a === ev.from && q.b === ev.to) || (q.a === ev.to && q.b === ev.from));
+    if (!p) return; // not an agent's line (the web, a board), or a pair the map hasn't drawn yet
+    this.comets = this.comets || [];
+    if (this.comets.filter((x) => x.pipe === p).length >= COMET.most) return; // a busy line runs 3 at most
+    this.comets.push({ pipe: p, rev: p.a !== ev.from, back: ev.kind === 'answer', t0: performance.now() });
+    this.schedule();
+  }
+
+  /** drawComets draws the comets in flight and keeps frames coming only while there are some. @param {CanvasRenderingContext2D} c */
+  drawComets(c) {
+    if (!this.comets?.length) return;
+    const now = performance.now();
+    const speed = COMET.speed / this.s; // map units a second, for a steady speed on screen
+    this.comets = this.comets.filter((m) => {
+      const pts = pipePoints(m.pipe, m.rev);
+      const len = pathLength(pts);
+      const head = ((now - m.t0) / 1000) * speed;
+      if (head - COMET.tail / this.s > len) return false;
+      const look = m.back ? COMET.back : COMET.out;
+      c.save();
+      c.lineCap = 'round';
+      c.globalAlpha = look.tailAlpha;
+      c.strokeStyle = look.tail;
+      c.lineWidth = COMET.width / this.s;
+      strokeAlong(c, pts, head - COMET.tail / this.s, head);
+      c.globalAlpha = look.headAlpha;
+      c.strokeStyle = look.head;
+      c.lineWidth = COMET.headWidth / this.s;
+      c.shadowColor = look.glow;
+      c.shadowBlur = 11;
+      strokeAlong(c, pts, head - COMET.head / this.s, head);
+      c.restore();
+      return true;
+    });
+    if (this.comets.length) this.schedule(); // frames only while a comet flies
+  }
+
+  /** positions: every node where it is drawn now (a drag moves some). @returns {Map<string, MapNode>} */
+  positions() {
+    const at = new Map();
+    for (const n of this.data.nodes) {
+      const d = this.drag?.moving?.has(n.id) ? this.drag.d : null;
+      at.set(n.id, d ? { ...n, x: n.x + d.x, y: n.y + d.y } : n);
+    }
+    return at;
+  }
+
+  // ---- view -----------------------------------------------------------------------------------
+
+  /** @param {MapPoint} c @param {number} s */
+  center(c, s) {
+    this.s = s;
+    this.tx = this.cv.clientWidth / 2 - c.x * s;
+    this.ty = this.cv.clientHeight / 2 - c.y * s;
+    this.schedule();
+  }
+
+  fit() {
+    const ns = this.data.nodes;
+    if (!ns.length) return;
+    const x0 = Math.min(...ns.map((n) => n.x)), y0 = Math.min(...ns.map((n) => n.y)) - 40;
+    const x1 = Math.max(...ns.map((n) => n.x + T)), y1 = Math.max(...ns.map((n) => n.y + T));
+    const w = this.cv.clientWidth || 800, h = this.cv.clientHeight || 600;
+    const s = Math.min(2, Math.max(MIN_ZOOM, Math.min((w - 160) / (x1 - x0 || 1), (h - 160) / (y1 - y0 || 1))));
+    this.center({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, s);
+  }
+
+  /** zoomAt: zoom to s, keeping the map point under (sx, sy) where it is. */
+  zoomAt(s, sx, sy) {
+    s = Math.min(2, Math.max(MIN_ZOOM, s));
+    this.tx = sx - (sx - this.tx) * (s / this.s);
+    this.ty = sy - (sy - this.ty) * (s / this.s);
+    this.s = s;
+    this.schedule();
+    this.saveView();
+  }
+
+  zoomStep(dir) {
+    const next = dir > 0 ? ZOOMS.find((z) => z > this.s + 0.001) : [...ZOOMS].reverse().find((z) => z < this.s - 0.001);
+    this.zoomAt(next ?? this.s, this.cv.clientWidth / 2, this.cv.clientHeight / 2);
+  }
+
+  /** @param {string} t */
+  setTool(t) {
+    this.tool = t;
+    this.arrowBtn.classList.toggle('on', t === 'arrow');
+    this.handBtn.classList.toggle('on', t === 'hand');
+    this.arrowBtn.setAttribute('aria-pressed', String(t === 'arrow'));
+    this.handBtn.setAttribute('aria-pressed', String(t === 'hand'));
+    this.cv.classList.toggle('panning', t === 'hand');
+  }
+
+  // saveView keeps where the map is looking, a moment after it stops moving.
+  saveView() {
+    clearTimeout(this.viewTimer);
+    this.viewTimer = setTimeout(() => {
+      const c = { x: (this.cv.clientWidth / 2 - this.tx) / this.s, y: (this.cv.clientHeight / 2 - this.ty) / this.s };
+      this.deps.api('PUT', `/v1/map/views/${encodeURIComponent(this.data.view.name)}`, { zoom: this.s, center: c }).catch(() => {});
+    }, 800);
+  }
+
+  // ---- selection --------------------------------------------------------------------------------
+
+  /** @param {string[]} ids @param {boolean} add */
+  select(ids, add) {
+    if (!add) this.sel.clear();
+    for (const id of ids) { if (add && this.sel.has(id) && ids.length === 1) this.sel.delete(id); else this.sel.add(id); }
+    for (const [id, box] of this.nodes) box.classList.toggle('sel', this.sel.has(id));
+    this.schedule();
+  }
+
+  // placeSelbox: a box with handles around two or more selected agents, in screen pixels.
+  /** @param {Map<string, MapNode>} at */
+  placeSelbox(at) {
+    const ns = [...this.sel].map((id) => at.get(id)).filter(Boolean);
+    this.selbox.hidden = ns.length < 2;
+    if (ns.length < 2) return;
+    const pad = 14, top = 30; // around the tiles and their project tags
+    const x0 = Math.min(...ns.map((n) => n.x)) - pad, y0 = Math.min(...ns.map((n) => n.y)) - top;
+    const x1 = Math.max(...ns.map((n) => n.x + T)) + pad, y1 = Math.max(...ns.map((n) => n.y + T)) + pad;
+    Object.assign(this.selbox.style, { left: `${x0 * this.s + this.tx}px`, top: `${y0 * this.s + this.ty}px`, width: `${(x1 - x0) * this.s}px`, height: `${(y1 - y0) * this.s}px` });
+  }
+
+  // ---- input ------------------------------------------------------------------------------------
+
+  wire() {
+    const cv = this.cv;
+    const local = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const toMap = (p) => ({ x: (p.x - this.tx) / this.s, y: (p.y - this.ty) / this.s });
+    cv.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const p = local(e);
+      if (e.ctrlKey || e.metaKey) this.zoomAt(this.s * Math.exp(-e.deltaY * 0.01), p.x, p.y);
+      else { this.tx -= e.deltaX; this.ty -= e.deltaY; this.schedule(); this.saveView(); }
+    }, { passive: false });
+    cv.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.button !== 1) return;
+      if (e.target.closest('.mapbar, .maphint, .maphelp')) return;
+      const p = local(e);
+      const node = e.target.closest('.mnode');
+      e.preventDefault();
+      cv.focus({ preventScroll: true, focusVisible: false });
+      cv.setPointerCapture(e.pointerId);
+      if (e.button === 1 || this.tool === 'hand' || this.space) {
+        this.drag = { kind: 'pan', from: p, t: { x: this.tx, y: this.ty } };
+      } else if (node) {
+        const id = node.dataset.id;
+        if (!this.sel.has(id)) this.select([id], e.shiftKey);
+        // Shift on a selected agent takes it out on a click, but a drag moves it with the rest.
+        this.drag = { kind: 'move', from: toMap(p), d: { x: 0, y: 0 }, moving: new Set(this.sel), id, toggle: e.shiftKey && this.sel.size > 1 };
+        for (const m of this.drag.moving) this.nodes.get(m)?.classList.add('lift');
+        // Ghosts: where the moving agents were, until the drop.
+        this.drag.ghosts = this.data.nodes.filter((n) => this.drag.moving.has(n.id)).map((n) => {
+          const g = el('div', { class: 'mapghost', 'aria-hidden': 'true' });
+          g.style.transform = `translate(${n.x}px, ${n.y}px)`;
+          this.world.prepend(g);
+          return g;
+        });
+      } else {
+        if (!e.shiftKey) this.select([], false);
+        this.drag = { kind: 'marquee', from: toMap(p), base: new Set(this.sel) };
+      }
+    });
+    cv.addEventListener('pointermove', (e) => {
+      const d = this.drag;
+      if (!d) return;
+      const p = local(e);
+      if (d.kind === 'pan') {
+        this.tx = d.t.x + p.x - d.from.x; this.ty = d.t.y + p.y - d.from.y;
+        this.schedule();
+      } else if (d.kind === 'move') {
+        const q = toMap(p);
+        d.d = { x: q.x - d.from.x, y: q.y - d.from.y };
+        for (const id of d.moving) {
+          const n = this.data.nodes.find((x) => x.id === id);
+          const box = this.nodes.get(id);
+          if (n && box) box.style.transform = `translate(${n.x + d.d.x}px, ${n.y + d.d.y}px)`;
+        }
+        this.schedule();
+      } else {
+        const q = toMap(p);
+        const x0 = Math.min(q.x, d.from.x), y0 = Math.min(q.y, d.from.y), x1 = Math.max(q.x, d.from.x), y1 = Math.max(q.y, d.from.y);
+        Object.assign(this.marq.style, { left: `${x0 * this.s + this.tx}px`, top: `${y0 * this.s + this.ty}px`, width: `${(x1 - x0) * this.s}px`, height: `${(y1 - y0) * this.s}px` });
+        this.marq.hidden = false;
+        const hit = this.data.nodes.filter((n) => n.x < x1 && n.x + T > x0 && n.y < y1 && n.y + T > y0).map((n) => n.id);
+        this.select([...d.base, ...hit], false);
+      }
+    });
+    const end = () => {
+      const d = this.drag;
+      if (!d) return;
+      this.drag = null;
+      this.marq.hidden = true;
+      if (d.kind === 'pan') this.saveView();
+      if (d.kind === 'move') {
+        for (const id of d.moving) this.nodes.get(id)?.classList.remove('lift');
+        for (const g of d.ghosts) g.remove();
+        if (Math.hypot(d.d.x, d.d.y) * this.s > 3) {
+          this.pending = null; // read before the drop
+          this.drop(d.moving, d.d);
+        } else {
+          if (d.toggle) this.select([d.id], true); // shift click on a selected agent: out of the selection
+          this.render(); // a click: back where it was
+        }
+      }
+      if (this.pending) { const m = this.pending; this.pending = null; this.setData(m); }
+    };
+    cv.addEventListener('pointerup', end);
+    cv.addEventListener('pointercancel', end);
+    cv.addEventListener('lostpointercapture', end);
+    // A tile is a link to its agent: on the map a click selects, a double click opens.
+    cv.addEventListener('click', (e) => { if (e.target.closest('.mnode')) e.preventDefault(); });
+    // With the pointer captured the event's target is the map, so the tile is found by its spot.
+    const nodeAt = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest('.mnode');
+    cv.addEventListener('dblclick', (e) => { const n = nodeAt(e); if (n && this.agentOn(n.dataset.id)) this.deps.open(n.dataset.id); });
+    cv.addEventListener('dragstart', (e) => e.preventDefault());
+    cv.addEventListener('keydown', (e) => {
+      if (e.target !== cv) return; // keys on the map's own buttons and panels are theirs
+      if (e.key === ' ') { this.space = true; cv.classList.add('panning'); e.preventDefault(); }
+      else if (e.key === 'Escape') this.select([], false);
+      else if (e.key === 'v' || e.key === 'V') this.setTool('arrow');
+      else if (e.key === 'h' || e.key === 'H') this.setTool('hand');
+      else if (e.key === '+' || e.key === '=') this.zoomStep(1);
+      else if (e.key === '-') this.zoomStep(-1);
+      else if (e.key === '1' && e.shiftKey) this.fit();
+      else if (e.key === 'Enter' && this.sel.size === 1) { const [id] = this.sel; if (this.agentOn(id)) this.deps.open(id); }
+    });
+    cv.addEventListener('blur', () => { this.space = false; cv.classList.toggle('panning', this.tool === 'hand'); });
+    cv.addEventListener('keyup', (e) => { if (e.key === ' ') { this.space = false; cv.classList.toggle('panning', this.tool === 'hand'); } });
+  }
+
+  /** @param {string} id */
+  agentOn(id) { return this.deps.agents().some((a) => a.id === id); }
+
+  // drop saves a move once, when the drag ends: only the nodes that moved.
+  /** @param {Set<string>} ids @param {MapPoint} d */
+  async drop(ids, d) {
+    const nodes = {};
+    for (const n of this.data.nodes) {
+      if (!ids.has(n.id)) continue;
+      n.x = Math.round(n.x + d.x); n.y = Math.round(n.y + d.y);
+      nodes[n.id] = { x: n.x, y: n.y };
+    }
+    this.held = { at: Date.now(), spots: { ...nodes } };
+    this.render();
+    try {
+      await this.deps.api('PUT', `/v1/map/views/${encodeURIComponent(this.data.view.name)}`, { nodes });
+    } catch (e) {
+      this.held = null;
+      this.deps.toast(`The move wasn't saved: ${e.message}`, true);
+    }
+  }
+}
+
+const svgI = (d) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  arrow: svgI('<path d="M6 3.5l12 7.5-5.2 1.3 3.2 6.2-2.4 1.2-3.2-6.2L6 17z" fill="currentColor" stroke="none"/>'),
+  hand: svgI('<path d="M8 12V6.5a1.5 1.5 0 0 1 3 0V11M11 10.5V5a1.5 1.5 0 0 1 3 0v5.5M14 10.5V6.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.6-2.2L4 15.5a1.6 1.6 0 0 1 2.3-2.2L8 15"/>'),
+  fit: svgI('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
+  stuck: svgI('<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>'),
+  error: svgI('<rect x="5" y="5" width="14" height="14" stroke-width="2.4"/>'),
+  orphan: svgI('<circle cx="12" cy="12" r="8.5"/><path d="M9.8 9.6a2.3 2.3 0 0 1 4.4.8c0 1.5-2.2 1.9-2.2 3.3M12 16.6h.01"/>'),
+  help: svgI('<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6M12 17h.01"/>'),
+  minus: svgI('<path d="M6 12h12"/>'),
+  plus: svgI('<path d="M6 12h12M12 6v12"/>'),
+};
