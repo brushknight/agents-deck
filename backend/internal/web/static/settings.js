@@ -4354,10 +4354,17 @@ async function loadMap() {
   } finally { mapLoading = false; }
 }
 
+// loadMapSoon: once a second at most, however many agents arrive at once.
+let mapSoon = 0;
+function loadMapSoon() {
+  if (mapSoon) return;
+  mapSoon = setTimeout(() => { mapSoon = 0; loadMap(); }, 1000);
+}
+
 function drawMap() {
   if (!mapView) {
     mapView = new AgentMap(mapRoot, {
-      tile: mapTile, agents: agentsList, api, toast, hasProjects,
+      tile: mapTile, agents: agentsList, api, toast, hasProjects, reload: loadMapSoon,
       open: (id) => { location.hash = `#home/${encodeURIComponent(id)}`; },
     });
   }
@@ -4388,6 +4395,13 @@ function draw(force = true) {
     return;
   }
   if (needs(page).some((n) => !S[n])) return;
+  // The map is one live element: the page's timer must not take it out and put it back (that
+  // drops its focus and a drag in progress). Its own events keep it current.
+  if (page === 'map' && mapView && mapRoot.isConnected) {
+    if (force) loadMap(); // opened again, or after your own action
+    mapView.render();
+    return;
+  }
   render(id, fn, force);
 }
 

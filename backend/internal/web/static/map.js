@@ -59,6 +59,7 @@
  * @property {(id: string) => void} open  opens an agent
  * @property {(msg: string, bad?: boolean) => void} toast
  * @property {() => boolean} hasProjects
+ * @property {() => void} reload  asks for GET /v1/map again (an agent the map doesn't have yet)
  */
 
 const T = 120; // a tile, in map units
@@ -66,7 +67,8 @@ const GAP = 9; // between bundled pipes (the website's agent lines)
 const R0 = 15; // a pipe's corner
 const PIPE = 'rgba(255, 255, 255, 0.12)'; // the website's pipe: the site's neutral grey
 const LINE_PX = 1.5; // a pipe's width on screen
-const ZOOMS = [0.1, 0.15, 0.25, 0.35, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2];
+const MIN_ZOOM = 0.125; // the server's floor (teams.MaxZoom 8)
+const ZOOMS = [0.125, 0.15, 0.25, 0.35, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2];
 
 // ---- half chroma: idle, and (later) outside a filter ----------------------------------------
 // Grigorii's rule: such an agent keeps its colours at half vibrancy, chroma ×0.5 in OKLCH, never
@@ -92,7 +94,7 @@ function halfRGB([r8, g8, b8]) {
     -0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3].map((v) => Math.round(gam(v) * 255));
 }
 
-const HEX = /#([0-9a-f]{3}|[0-9a-f]{6})\b/gi;
+const HEX = /(?<!url\(\s*)#([0-9a-f]{3}|[0-9a-f]{6})\b/gi; // a colour, never a url(#id)
 const RGB = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(,\s*[\d.]+\s*)?\)/gi;
 
 /** dim: every colour in s (hex or rgb[a]) at half chroma; anything else as it is. @param {string} s */
@@ -125,6 +127,15 @@ export function lookOf(a) {
   if (a.status === 'idle' && !a.unseen) return 'half';
   return 'vivid';
 }
+
+// FILTERS: the problems a view can show alone. Agents outside every filter that is on are drawn
+// half (lookOf's half chroma), not hidden: the map keeps its shape.
+/** @type {Object<string, (n: MapNode, a?: DeckAgent) => boolean>} */
+const FILTERS = {
+  stuck: (n) => n.stuck,
+  error: (n, a) => a?.status === 'error',
+  orphan: (n) => n.orphan,
+};
 
 // pipeColor: a line's colour. Half chroma only when both its agents are idle. The pipe is the
 // site's neutral grey; a tint, if one comes, goes here.
@@ -286,7 +297,24 @@ export class AgentMap {
     const btn = (label, icon, on) => el('button', { type: 'button', class: 'maptb', 'aria-label': label, title: label, html: icon, onclick: on });
     this.arrowBtn = btn('Select and move (V)', ICON.arrow, () => this.setTool('arrow'));
     this.handBtn = btn('Pan (H, or hold space)', ICON.hand, () => this.setTool('hand'));
-    const tools = el('div', { class: 'mapbar maptools', role: 'toolbar', 'aria-label': 'Tools' }, this.arrowBtn, this.handBtn);
+    /** @type {Set<string>} */
+    this.filters = new Set();
+    /** @type {Map<string, string>} id -> how it is drawn now (lookOf, or half outside a filter) */
+    this.looks = new Map();
+    const filt = (key, label, icon) => {
+      const b = btn(label, icon, () => {
+        if (this.filters.has(key)) this.filters.delete(key); else this.filters.add(key);
+        b.classList.toggle('on', this.filters.has(key));
+        b.setAttribute('aria-pressed', String(this.filters.has(key)));
+        this.render();
+      });
+      b.classList.add(`f-${key}`);
+      b.setAttribute('aria-pressed', 'false');
+      return b;
+    };
+    const tools = el('div', { class: 'mapbar maptools', role: 'toolbar', 'aria-label': 'Tools' }, this.arrowBtn, this.handBtn,
+      el('span', { class: 'mapsep' }),
+      filt('stuck', 'Show stuck agents', ICON.stuck), filt('error', 'Show agents in error', ICON.error), filt('orphan', 'Show orphans', ICON.orphan));
     const zoom = el('div', { class: 'mapbar mapzoom', role: 'toolbar', 'aria-label': 'Zoom' },
       btn('Zoom out', ICON.minus, () => this.zoomStep(-1)), this.pct, btn('Zoom in', ICON.plus, () => this.zoomStep(1)),
       el('span', { class: 'mapsep' }), btn('Fit every agent', ICON.fit, () => this.fit()));
@@ -302,6 +330,15 @@ export class AgentMap {
   setData(m) {
     if (!m || !Array.isArray(m.nodes)) return;
     if (this.drag) { this.pending = m; return; } // after the drop
+    // Spots just dropped hold until the server's answer has them (or for 5 s): a map read
+    // before the save would put them back.
+    if (this.held && Date.now() - this.held.at < 5000) {
+      for (const n of m.nodes) {
+        const h = this.held.spots[n.id];
+        if (!h) continue;
+        if (n.x === h.x && n.y === h.y) delete this.held.spots[n.id]; else { n.x = h.x; n.y = h.y; }
+      }
+    }
     this.data = m;
     if (!this.fitted && m.nodes.length) {
       this.fitted = true;
@@ -314,6 +351,7 @@ export class AgentMap {
   render() {
     const agents = new Map(this.deps.agents().map((a) => [a.id, a]));
     const seen = new Set();
+    const at = this.positions(); // a drag in progress keeps its tiles where the pointer has them
     for (const n of this.data.nodes) {
       seen.add(n.id);
       let box = this.nodes.get(n.id);
@@ -323,18 +361,22 @@ export class AgentMap {
         this.world.append(box);
       }
       this.fill(box, n, agents.get(n.id));
-      box.style.transform = `translate(${n.x}px, ${n.y}px)`;
+      const q = at.get(n.id);
+      box.style.transform = `translate(${q.x}px, ${q.y}px)`;
     }
     for (const [id, box] of this.nodes) {
-      if (!seen.has(id)) { box.remove(); this.nodes.delete(id); this.sel.delete(id); }
+      if (!seen.has(id)) { box.remove(); this.nodes.delete(id); this.sel.delete(id); this.looks.delete(id); }
     }
     this.hint.hidden = this.deps.hasProjects() || !this.data.nodes.length;
+    if ([...agents.keys()].some((id) => !seen.has(id))) this.deps.reload();
     this.schedule();
   }
 
   /** fill draws one node: its tile in its look, its project tag and its marks. @param {HTMLElement} box @param {MapNode} n @param {DeckAgent} [a] */
   fill(box, n, a) {
-    const look = n.gone || !a ? 'gone' : lookOf(a);
+    let look = n.gone || !a ? 'gone' : lookOf(a);
+    if (look === 'vivid' && this.filters.size && ![...this.filters].some((f) => FILTERS[f](n, a))) look = 'half';
+    this.looks.set(n.id, look);
     const tagColor = a?.project ? HAT_TAG[a.hat?.color] || HAT_TAG.ink : '';
     const sig = [look, a?.project?.name || '', tagColor, n.stuck, n.orphan, a?.status, !!n.gone, this.sel.has(n.id)].join('|');
     if (a) { // the tile updates itself in place (its critter keeps moving)
@@ -343,7 +385,7 @@ export class AgentMap {
     }
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
-    box.className = `mnode ${look}${a?.status === 'error' ? ' err' : ''}${this.sel.has(n.id) ? ' sel' : ''}`;
+    box.className = `mnode ${look}${a?.status === 'error' ? ' err' : ''}${this.sel.has(n.id) ? ' sel' : ''}${this.drag?.moving?.has(n.id) ? ' lift' : ''}`;
     box.querySelectorAll(':scope > .mk, :scope > .ptag, :scope > .orph, :scope > .ghostnd, :scope > .chipv').forEach((x) => x.remove());
     if (!a) box.querySelector(':scope > .tile')?.remove();
     if (!a) box.append(el('div', { class: 'ghostnd', text: 'gone', title: `${n.id}: in the team file, not on the deck` }));
@@ -390,9 +432,9 @@ export class AgentMap {
     const at = this.positions();
     this.placeSelbox(at);
     const hier = hierarchyPipes(this.data, at);
-    const idle = new Set(this.deps.agents().filter((a) => lookOf(a) === 'half').map((a) => a.id));
+    const half = (id) => this.looks.get(id) === 'half';
     for (const p of [...hier, ...trafficPipes(this.data, at, hier)]) {
-      c.strokeStyle = pipeColor(idle.has(p.a) && idle.has(p.b));
+      c.strokeStyle = pipeColor(half(p.a) && half(p.b));
       strokePipe(c, p);
     }
   }
@@ -423,13 +465,13 @@ export class AgentMap {
     const x0 = Math.min(...ns.map((n) => n.x)), y0 = Math.min(...ns.map((n) => n.y)) - 40;
     const x1 = Math.max(...ns.map((n) => n.x + T)), y1 = Math.max(...ns.map((n) => n.y + T));
     const w = this.cv.clientWidth || 800, h = this.cv.clientHeight || 600;
-    const s = Math.min(2, Math.max(0.1, Math.min((w - 160) / (x1 - x0 || 1), (h - 160) / (y1 - y0 || 1))));
+    const s = Math.min(2, Math.max(MIN_ZOOM, Math.min((w - 160) / (x1 - x0 || 1), (h - 160) / (y1 - y0 || 1))));
     this.center({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, s);
   }
 
   /** zoomAt: zoom to s, keeping the map point under (sx, sy) where it is. */
   zoomAt(s, sx, sy) {
-    s = Math.min(2, Math.max(0.1, s));
+    s = Math.min(2, Math.max(MIN_ZOOM, s));
     this.tx = sx - (sx - this.tx) * (s / this.s);
     this.ty = sy - (sy - this.ty) * (s / this.s);
     this.s = s;
@@ -497,7 +539,7 @@ export class AgentMap {
     }, { passive: false });
     cv.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.button !== 1) return;
-      if (e.target.closest('.mapbar, .maphint')) return;
+      if (e.target.closest('.mapbar, .maphint, .maphelp')) return;
       const p = local(e);
       const node = e.target.closest('.mnode');
       e.preventDefault();
@@ -507,8 +549,9 @@ export class AgentMap {
         this.drag = { kind: 'pan', from: p, t: { x: this.tx, y: this.ty } };
       } else if (node) {
         const id = node.dataset.id;
-        if (!this.sel.has(id) || e.shiftKey) this.select([id], e.shiftKey);
-        this.drag = { kind: 'move', from: toMap(p), d: { x: 0, y: 0 }, moving: new Set(this.sel), id };
+        if (!this.sel.has(id)) this.select([id], e.shiftKey);
+        // Shift on a selected agent takes it out on a click, but a drag moves it with the rest.
+        this.drag = { kind: 'move', from: toMap(p), d: { x: 0, y: 0 }, moving: new Set(this.sel), id, toggle: e.shiftKey && this.sel.size > 1 };
         for (const m of this.drag.moving) this.nodes.get(m)?.classList.add('lift');
         // Ghosts: where the moving agents were, until the drop.
         this.drag.ghosts = this.data.nodes.filter((n) => this.drag.moving.has(n.id)).map((n) => {
@@ -556,18 +599,27 @@ export class AgentMap {
       if (d.kind === 'move') {
         for (const id of d.moving) this.nodes.get(id)?.classList.remove('lift');
         for (const g of d.ghosts) g.remove();
-        if (Math.hypot(d.d.x, d.d.y) * this.s > 3) this.drop(d.moving, d.d);
-        else this.render(); // a click: back where it was
+        if (Math.hypot(d.d.x, d.d.y) * this.s > 3) {
+          this.pending = null; // read before the drop
+          this.drop(d.moving, d.d);
+        } else {
+          if (d.toggle) this.select([d.id], true); // shift click on a selected agent: out of the selection
+          this.render(); // a click: back where it was
+        }
       }
       if (this.pending) { const m = this.pending; this.pending = null; this.setData(m); }
     };
     cv.addEventListener('pointerup', end);
     cv.addEventListener('pointercancel', end);
+    cv.addEventListener('lostpointercapture', end);
     // A tile is a link to its agent: on the map a click selects, a double click opens.
     cv.addEventListener('click', (e) => { if (e.target.closest('.mnode')) e.preventDefault(); });
-    cv.addEventListener('dblclick', (e) => { const n = e.target.closest('.mnode'); if (n && this.agentOn(n.dataset.id)) this.deps.open(n.dataset.id); });
+    // With the pointer captured the event's target is the map, so the tile is found by its spot.
+    const nodeAt = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest('.mnode');
+    cv.addEventListener('dblclick', (e) => { const n = nodeAt(e); if (n && this.agentOn(n.dataset.id)) this.deps.open(n.dataset.id); });
     cv.addEventListener('dragstart', (e) => e.preventDefault());
     cv.addEventListener('keydown', (e) => {
+      if (e.target !== cv) return; // keys on the map's own buttons and panels are theirs
       if (e.key === ' ') { this.space = true; cv.classList.add('panning'); e.preventDefault(); }
       else if (e.key === 'Escape') this.select([], false);
       else if (e.key === 'v' || e.key === 'V') this.setTool('arrow');
@@ -577,6 +629,7 @@ export class AgentMap {
       else if (e.key === '1' && e.shiftKey) this.fit();
       else if (e.key === 'Enter' && this.sel.size === 1) { const [id] = this.sel; if (this.agentOn(id)) this.deps.open(id); }
     });
+    cv.addEventListener('blur', () => { this.space = false; cv.classList.toggle('panning', this.tool === 'hand'); });
     cv.addEventListener('keyup', (e) => { if (e.key === ' ') { this.space = false; cv.classList.toggle('panning', this.tool === 'hand'); } });
   }
 
@@ -592,10 +645,12 @@ export class AgentMap {
       n.x = Math.round(n.x + d.x); n.y = Math.round(n.y + d.y);
       nodes[n.id] = { x: n.x, y: n.y };
     }
+    this.held = { at: Date.now(), spots: { ...nodes } };
     this.render();
     try {
       await this.deps.api('PUT', `/v1/map/views/${encodeURIComponent(this.data.view.name)}`, { nodes });
     } catch (e) {
+      this.held = null;
       this.deps.toast(`The move wasn't saved: ${e.message}`, true);
     }
   }
@@ -606,6 +661,9 @@ const ICON = {
   arrow: svgI('<path d="M6 3.5l12 7.5-5.2 1.3 3.2 6.2-2.4 1.2-3.2-6.2L6 17z" fill="currentColor" stroke="none"/>'),
   hand: svgI('<path d="M8 12V6.5a1.5 1.5 0 0 1 3 0V11M11 10.5V5a1.5 1.5 0 0 1 3 0v5.5M14 10.5V6.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.6-2.2L4 15.5a1.6 1.6 0 0 1 2.3-2.2L8 15"/>'),
   fit: svgI('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
+  stuck: svgI('<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>'),
+  error: svgI('<rect x="5" y="5" width="14" height="14" stroke-width="2.4"/>'),
+  orphan: svgI('<circle cx="12" cy="12" r="8.5"/><path d="M9.8 9.6a2.3 2.3 0 0 1 4.4.8c0 1.5-2.2 1.9-2.2 3.3M12 16.6h.01"/>'),
   help: svgI('<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6M12 17h.01"/>'),
   minus: svgI('<path d="M6 12h12"/>'),
   plus: svgI('<path d="M6 12h12M12 6v12"/>'),

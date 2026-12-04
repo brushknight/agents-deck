@@ -1402,3 +1402,6 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 /* far away, an error keeps its ring, round the chip or the dot */
 .mapworld.lod1 .mnode.err::after { inset: 28px -16px; }
 .mapworld.lod2 .mnode.err::after { inset: 18px; border-radius: 50%; }
+/* the filter buttons wear their mark's colour; on, the app's orange */
+.maptb.f-stuck { color: #E8B94A; } .maptb.f-error { color: var(--bad); } .maptb.f-orphan { color: var(--orange); }
+.maptb.f-stuck.on, .maptb.f-error.on, .maptb.f-orphan.on { color: var(--term); }
