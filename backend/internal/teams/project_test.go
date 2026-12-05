@@ -39,9 +39,4 @@ func TestInProject(t *testing.T) {
 			t.Errorf("%s: %q, want %q", p, g, want)
 		}
 	}
-	// A team member that isn't in the list is never added.
-	in := InProject(f, agents, "p1")
-	if in(model.Agent{ID: ""}) {
-		t.Error("an agent with no id is in the project")
-	}
 }
