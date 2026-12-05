@@ -61,7 +61,9 @@ func (f fleet) placeLive(v *Views, at time.Time) (map[string]Node, Map) {
 }
 
 func (f fleet) placeAs(v *Views, at time.Time, live bool) (map[string]Node, Map) {
-	m := BuildMap(Empty(), f.agents, "Desk")
+	file := Empty()
+	file.Root = "top001"
+	m := BuildMap(file, f.agents, "Desk")
 	for i := range m.Nodes {
 		if f.named[m.Nodes[i].ID] || m.Nodes[i].Role == RoleLead || f.project[m.Nodes[i].Parent] != "" {
 			m.Nodes[i].DefaultParent = false
@@ -719,7 +721,7 @@ func TestPlaceLiveLinkMovesOnlyThatAgent(t *testing.T) {
 	v, _ := OpenViews("")
 	before, _ := f.place(v, t0)
 	// The deepest report of the teams becomes the lead of an agent above it:
-	// that agent has to move, and nothing else does.
+	// that agent moves next to its new lead, and nothing else does.
 	lead, mover := "", ""
 	for id, n := range before {
 		if n.Role == RoleMember && strings.HasPrefix(id, "m") && (lead == "" || n.Y > before[lead].Y) {
@@ -734,27 +736,19 @@ func TestPlaceLiveLinkMovesOnlyThatAgent(t *testing.T) {
 	f.relink(mover, lead)
 	after, _ := f.placeLive(v, t0.Add(time.Minute))
 	checkCalm(t, before, after, mover)
-	if after[mover] == before[mover] {
-		t.Errorf("%s stayed above its new lead", mover)
+	if n, l := after[mover], after[lead]; math.Abs(n.X-l.X) > 12*colStep || n.Y-l.Y > 13*rowStep {
+		t.Errorf("%s at (%g, %g), far from its new lead at (%g, %g)", mover, n.X, n.Y, l.X, l.Y)
 	}
-	// An agent already below its new lead stays put.
+	// One already below its new lead moves too, next to the lead's reports.
 	f.relink("m0003", "lead01")
 	again, _ := f.placeLive(v, t0.Add(2*time.Minute))
-	checkCalm(t, after, again)
-	// The next open arranges the map again, so every lead is above its reports.
+	checkCalm(t, after, again, "m0003")
+	// Opening the map moves nothing more.
 	opened, _ := f.place(v, t0.Add(3*time.Minute))
-	for id, n := range opened {
-		if p, ok := opened[n.Parent]; ok && n.Y <= p.Y {
-			t.Errorf("after opening, %s isn't below its lead %s", id, n.Parent)
-		}
+	checkCalm(t, again, opened)
+	if l := v.Get("Desk"); l.Nodes[mover].Parent != lead || l.Nodes["m0003"].Parent != "lead01" {
+		t.Errorf("stamps after the moves: %+v, %+v", l.Nodes[mover], l.Nodes["m0003"])
 	}
-	if l := v.Get("Desk"); l.Nodes[mover].Live || l.Nodes[mover].Parent != lead {
-		t.Errorf("after opening, %s is %+v", mover, l.Nodes[mover])
-	}
-	if opened[mover] == after[mover] && opened["m0003"] == again["m0003"] {
-		t.Error("opening the map didn't arrange it again")
-	}
-	checkBunches(t, f, opened, mover, "m0003") // both now in another project's team
 }
 
 func TestPlaceLiveNewAgentMovesNothing(t *testing.T) {
@@ -1289,9 +1283,7 @@ func TestPruneGone(t *testing.T) {
 
 // TestOpenUnchangedWritesNothing: a second open of an unchanged deck moves
 // nothing, keeps every spot's and frame's time, and doesn't write the views
-// file; a tile moved by hand that still carries a live mark (left by older
-// builds) has it taken off once, with nothing moved, and is no reason to
-// arrange the map on every open.
+// file; a live mark left by older builds is no reason to arrange the map.
 func TestOpenUnchangedWritesNothing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "map-views.json")
 	f := org([]int{5, 3}, 2, 6)
@@ -1310,8 +1302,8 @@ func TestOpenUnchangedWritesNothing(t *testing.T) {
 	v.mu.Unlock()
 	first, _ := f.place(v, t0.Add(2*time.Minute))
 	l1 := v.Get("Desk")
-	if l1.Nodes["m0001"].Live {
-		t.Errorf("the live mark stayed on a tile moved by hand")
+	if s := l1.Nodes["m0001"]; s.X != snap(3000) || s.Y != snap(900) {
+		t.Errorf("the tile moved by hand moved: %+v", s)
 	}
 	old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
 	if err := os.Chtimes(path, old, old); err != nil {
@@ -1336,9 +1328,9 @@ func TestOpenUnchangedWritesNothing(t *testing.T) {
 	}
 }
 
-// TestOpenRearrangesOnChange: an open still arranges the map again when an
-// agent appears, relinks or leaves the deck (a tile placed automatically
-// that was put off its spot is laid out again), and a plain open doesn't.
+// TestOpenRearrangesOnChange: an open never arranges the map again, when
+// an agent appears, relinks or leaves the deck either: a tile placed
+// automatically that was put off its spot stays there.
 func TestOpenRearrangesOnChange(t *testing.T) {
 	stray := func(v *Views) Point {
 		v.mu.Lock()
@@ -1390,9 +1382,8 @@ func TestOpenRearrangesOnChange(t *testing.T) {
 			f.agents = slices.DeleteFunc(f.agents, func(a model.Agent) bool { return a.ID == "loose2" })
 		}
 		at := open(v, f, true, t0.Add(time.Minute))
-		arranged := at["one000"].X != home.X+2400 // off the stray spot: laid out again
-		if arranged != (change != "none") {
-			t.Errorf("%s: arranged again %v, want %v", change, arranged, change != "none")
+		if at["one000"].X != home.X+2400 {
+			t.Errorf("%s: the map was arranged again", change)
 		}
 	}
 }

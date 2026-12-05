@@ -449,15 +449,25 @@ the messages agents send each other. You can keep several views, each with its o
 - A tile you drag stays where you drop it, on the grid, and nothing else moves. Dropped on another
   tile, it lands on the nearest free spot. It stays when its agent gets a new lead (the line goes to
   it), and nothing overlapping it moves it. Its slot in the layout stays empty until **Tidy up**.
-- While the map is open, a new agent gets a free spot next to its lead, and an agent you never moved
-  that gets a new lead moves next to it if it isn't below it already. Nothing else moves.
-- When you open the map, and an agent or project is new or gone or an agent got a new lead, the
-  tiles you never moved are laid out again. The tiles you moved stay.
+- A new agent gets a free cell next to its manager's other reports: one cell over (168 across, 192
+  down), never above the manager's first row, the nearest free one first; with no other reports,
+  right under the manager. It never lands on a tile or a tag, nor on the spot of an agent that left.
+  If its manager isn't on the map yet, it goes with the top agent's reports, and moves once, next
+  to the manager, when the manager shows up or the team file names it.
+- When the team file gives an agent another manager, its tile moves next to the new one, once, unless
+  you moved it (then it stays and its line goes to it). A lead that moves goes alone: its reports
+  stay until **Tidy up**. Becoming a lead moves nothing.
+- Nothing else moves, ever, when you open or read the map: an agent that leaves leaves a gap, and when
+  a manager leaves, its reports stay where they are. Only a map never laid out, **Tidy up** and
+  **Re-arrange all** lay it out.
+- Once, on the first open after this update, tiles you never moved that older versions put far from
+  their manager (more than one cell outside its block) move next to it. Tiles you moved stay.
 - **Tidy up** lays out again everything you didn't move, and puts each team block back whole, its
   lead and reports included. **Re-arrange all** lays out every tile, the ones you moved too.
 - The position of an agent that is gone, from the deck and the team file, is kept for 30 days after
   you last moved it, in case it comes back; one you never moved goes the next time the map opens.
-- Opening the map or reading it never saves anything when nothing changed.
+- Opening the map or reading it never saves anything when nothing changed, and nothing is saved before
+  the team file has been read.
 
 ## Settings
 

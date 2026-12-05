@@ -32,6 +32,7 @@ type Map struct {
 	order    []string        // the team file's team leads, in its order (arrange)
 	named    map[string]bool // every agent the team file names
 	deck     map[string]bool // every agent on the deck, when known (see OnDeck)
+	root     string          // the team file's top agent, when it is on the map
 }
 
 // OnDeck tells the map every agent on the deck, all of them, not only the
@@ -121,6 +122,9 @@ func BuildMap(f File, agents []model.Agent, view string) Map {
 	groups := map[string]bool{}
 	for _, a := range agents {
 		live[a.ID] = true
+		if a.ID == f.Root {
+			m.root = a.ID
+		}
 		m.Nodes = append(m.Nodes, Node{ID: a.ID, Parent: a.Parent, Role: a.Role, Orphan: a.Orphan, Stuck: a.Stuck,
 			DefaultParent: a.Parent != "" && parents[a.ID] == ""})
 		if a.Project != nil && a.Project.Name != "" {
