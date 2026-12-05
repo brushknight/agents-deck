@@ -455,14 +455,15 @@ the messages agents send each other. You can keep several views, each with its o
   If its manager isn't on the map yet, it goes with the top agent's reports, and moves once, next
   to the manager, when the manager shows up or the team file names it.
 - When the team file gives an agent another manager, its tile moves next to the new one, once, if it
-  is more than one cell outside that manager's block. A tile you moved, or one already that close,
-  stays, and its line goes to the new manager. A lead that moves goes alone: its reports
+  is more than one cell outside that manager's block, or above the manager's row or level with it. A
+  tile you moved, or one already close and below the manager, stays, and its line goes to the new
+  manager. A lead that moves goes alone: its reports
   stay until **Tidy up**. Becoming a lead moves nothing.
 - Nothing else moves, ever, when you open or read the map: an agent that leaves leaves a gap, and when
   a manager leaves, its reports stay where they are. Only a map never laid out, **Tidy up** and
   **Re-arrange all** lay it out.
 - Once, on the first open after this update, tiles you never moved that older versions put far from
-  their manager (more than one cell outside its block: the manager and the reports that stay) move
+  their manager (more than one cell outside its block, or above or level with the manager) move
   next to it, and tiles you never moved that overlap move apart. Tiles you moved stay. A tile whose
   manager isn't on the map then moves when the manager shows up, if it is far from it.
   Moves for a new manager in the team file start after this first open.

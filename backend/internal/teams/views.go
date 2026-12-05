@@ -473,24 +473,39 @@ func keepStamps(l, before *Layout) {
 // fixVersion is the one-time fix a view has had (Layout.Fixed, see fixOnce).
 const fixVersion = 1
 
-// stray says whether the tile of id, at s, sits more than one cell step
-// outside its manager's block: the manager mgr and those of its reports
-// kids that stay put (moved by hand, or stamped with this manager), or,
-// with none, the manager and the cell under it.
-func (l *Layout) stray(id string, s Spot, mgr string, kids []string) bool {
+// block is the block of manager mgr for the tile of id: the manager, the
+// cell under it, and the reports among kids (id left out) nobody moved by
+// hand that auto accepts; then the reports moved by hand within two cell
+// steps of those, so one dragged far away doesn't stretch it. It returns
+// the reports in it and the box around it all (top left, bottom right).
+func (l *Layout) block(id, mgr string, kids []string, auto func(Spot) bool) (in []Point, x0, y0, x1, y1 float64) {
 	ms := l.Nodes[mgr]
-	x0, y0, x1, y1 := ms.X, ms.Y, ms.X, ms.Y
-	stays := false
+	x0, y0, x1, y1 = ms.X, ms.Y, ms.X, ms.Y+rowStep
 	for _, k := range kids {
-		if ks, ok := l.Nodes[k]; ok && k != id && (ks.Hand || ks.Tree && ks.Parent == mgr) {
-			x0, y0, x1, y1 = math.Min(x0, ks.X), math.Min(y0, ks.Y), math.Max(x1, ks.X), math.Max(y1, ks.Y)
-			stays = true
+		if s, ok := l.Nodes[k]; ok && k != id && !s.Hand && auto(s) {
+			in = append(in, Point{s.X, s.Y})
+			x0, y0, x1, y1 = math.Min(x0, s.X), math.Min(y0, s.Y), math.Max(x1, s.X), math.Max(y1, s.Y)
 		}
 	}
-	if !stays {
-		y1 = ms.Y + rowStep
+	ax0, ay0, ax1, ay1 := x0, y0, x1, y1
+	for _, k := range kids {
+		s, ok := l.Nodes[k]
+		if !ok || k == id || !s.Hand || s.X < ax0-2*colStep || s.X > ax1+2*colStep || s.Y < ay0-2*rowStep || s.Y > ay1+2*rowStep {
+			continue
+		}
+		in = append(in, Point{s.X, s.Y})
+		x0, y0, x1, y1 = math.Min(x0, s.X), math.Min(y0, s.Y), math.Max(x1, s.X), math.Max(y1, s.Y)
 	}
-	return s.X < x0-colStep || s.X > x1+colStep || s.Y < y0-rowStep || s.Y > y1+rowStep
+	return in, x0, y0, x1, y1
+}
+
+// stray says whether the tile of id, at s, is out of place next to its
+// manager mgr: above or level with the manager (where nearManager never
+// puts a report), or more than one cell step outside its block (block,
+// counting the automatic reports stamped with this manager: those stay).
+func (l *Layout) stray(id string, s Spot, mgr string, kids []string) bool {
+	_, x0, y0, x1, y1 := l.block(id, mgr, kids, func(k Spot) bool { return k.Tree && k.Parent == mgr })
+	return s.Y < l.Nodes[mgr].Y+rowStep || s.X < x0-colStep || s.X > x1+colStep || s.Y < y0-rowStep || s.Y > y1+rowStep
 }
 
 // fixOnce puts back, once, the tiles that older builds left far from their
@@ -545,7 +560,8 @@ func fixOnce(l *Layout, m *Map, project map[string]string, now time.Time, view s
 // the view has had the one-time fix, it also follows the team file: a tile
 // whose manager changed is placed again next to the new one, when that one
 // is on the map and named in the team file and the tile strays from its
-// block (stray); a tile within one cell step of it, or moved by hand, only
+// block or sits above its manager's first row (stray); one within one cell
+// step of the block, or moved by hand, only
 // gets the new stamp. An old tile with no stamp whose manager
 // wasn't on the map at the fix gets the fix's rule when the manager shows
 // up: put back next to it if it strays, else only stamped. Nothing else
@@ -664,31 +680,19 @@ const (
 // nearManager is a free cell for id next to the other reports of its
 // manager mgr: one cell step (colStep across, rowStep down) from any of them,
 // never above the manager's first row, then the next ring out, up to 12;
-// with no other reports, right under the manager first. A report moved by
-// hand counts only within two cell steps of the block (the manager, the
-// cell under it and its reports nobody moved): one dragged far away doesn't
-// pull new agents after it. Among cells of one
+// with no other reports, right under the manager first. The reports are
+// those of its block (block): one moved by hand counts only near the
+// others, so one dragged far away doesn't pull new agents after it. Among cells of one
 // ring, tieRule decides, then the row nearest the manager, the column
 // nearest it, and left before right. A cell is free when its tile and tag
 // clear every saved spot (agents gone but not yet forgotten too). Past 12
 // rings, the map's end.
 func (l *Layout) nearManager(id, mgr string, kids []string) Point {
 	ms := l.Nodes[mgr]
-	x0, y0, x1, y1 := ms.X, ms.Y, ms.X, ms.Y+rowStep
-	for _, k := range kids {
-		if s, ok := l.Nodes[k]; ok && k != id && !s.Hand {
-			x0, y0, x1, y1 = math.Min(x0, s.X), math.Min(y0, s.Y), math.Max(x1, s.X), math.Max(y1, s.Y)
-		}
-	}
-	var anchors []Point
+	anchors, _, _, _, _ := l.block(id, mgr, kids, func(Spot) bool { return true })
 	cols, rows := map[float64]bool{}, map[float64]bool{}
-	for _, k := range kids {
-		s, ok := l.Nodes[k]
-		if !ok || k == id || s.Hand && (s.X < x0-2*colStep || s.X > x1+2*colStep || s.Y < y0-2*rowStep || s.Y > y1+2*rowStep) {
-			continue
-		}
-		anchors = append(anchors, Point{s.X, s.Y})
-		cols[s.X], rows[s.Y] = true, true
+	for _, a := range anchors {
+		cols[a.X], rows[a.Y] = true, true
 	}
 	first := 1
 	if len(anchors) == 0 {

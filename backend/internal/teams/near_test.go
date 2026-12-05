@@ -578,6 +578,73 @@ func TestFarHandReport(t *testing.T) {
 	sameSpots(t, "new003 came", fixed, got)
 }
 
+// TestReparentAboveManager: a tile nobody moved, left above its new
+// manager's first row (here level with the top agent's reports, over the
+// manager), moves under it when the team file gives it that manager; a
+// report never sits above its manager. Nothing else moves.
+func TestReparentAboveManager(t *testing.T) {
+	at := t0.Add(-time.Hour)
+	agents := []model.Agent{
+		{ID: "top001", Role: RoleLead},
+		{ID: "mgr0aa", Parent: "top001", Role: RoleLead},
+		{ID: "rep0aa", Parent: "top001", Role: RoleMember},
+	}
+	l := Layout{Zoom: 1, Arranged: arrangeVersion, Fixed: fixVersion, Groups: map[string]Frame{}, Nodes: map[string]Spot{
+		"top001": {X: 0, Y: 12, At: at, Lead: true, Tree: true},
+		"mgr0aa": {X: 0, Y: 396, At: at, Parent: "top001", Lead: true, Tree: true},
+		"rep0aa": {X: 168, Y: 204, At: at, Parent: "top001", Tree: true},
+	}}
+	v, _ := OpenViews("")
+	v.doc.Views["Desk"] = l
+	agents[2].Parent = "mgr0aa"
+	openFix(v, agents, nil, t0, false)
+	got := v.Get("Desk")
+	if s := got.Nodes["rep0aa"]; math.Abs(s.X) > 24 || s.Y != 396+rowStep || s.Parent != "mgr0aa" { // under it, on the grid
+		t.Errorf("rep0aa after the relink: %+v", s)
+	}
+	sameSpots(t, "rep0aa relinked", l, got, "rep0aa")
+}
+
+// TestFixOnceLevelWithManager: the one-time fix puts back an automatic tile
+// with no stamp level with its manager, even right beside it.
+func TestFixOnceLevelWithManager(t *testing.T) {
+	agents, project, l := fixFleet()
+	n := l.Nodes["new001"]
+	n.X = -1908
+	l.Nodes["new001"] = n
+	v, _ := OpenViews("")
+	v.doc.Views["Desk"] = l
+	openFix(v, agents, project, t0, true)
+	got := v.Get("Desk")
+	if s := got.Nodes["new001"]; s.Y < l.Nodes["mgr001"].Y+rowStep || !withinRing(Point{s.X, s.Y}, spotsOf(got, "rep001", "in0001", "new002")) {
+		t.Errorf("new001 after the fix: %+v", s)
+	}
+}
+
+// TestFixBoxFarHandReport: a report dragged far from its manager doesn't
+// stretch the block the fix measures against: an automatic tile next to it
+// is still put back.
+func TestFixBoxFarHandReport(t *testing.T) {
+	agents, project, l := fixFleet()
+	r := l.Nodes["rep001"]
+	r.X, r.Y = 2196, 1500
+	l.Nodes["rep001"] = r
+	n := l.Nodes["new002"]
+	n.Y = 1500
+	l.Nodes["new002"] = n
+	v, _ := OpenViews("")
+	v.doc.Views["Desk"] = l
+	openFix(v, agents, project, t0, true)
+	got := v.Get("Desk")
+	mgr := got.Nodes["mgr001"]
+	if s := got.Nodes["new002"]; s.Y <= mgr.Y || !withinRing(Point{s.X, s.Y}, spotsOf(got, "in0001", "new001")) {
+		t.Errorf("new002 after the fix: %+v, manager at (%g, %g)", s, mgr.X, mgr.Y)
+	}
+	if s := got.Nodes["rep001"]; s.X != 2196 || s.Y != 1500 {
+		t.Errorf("rep001 moved: %+v", s)
+	}
+}
+
 // TestTieRuleB: with option B (a row the block uses first), the same fix
 // fills the reports' row across instead of the column down.
 func TestTieRuleB(t *testing.T) {
