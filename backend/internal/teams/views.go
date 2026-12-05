@@ -544,8 +544,9 @@ func fixOnce(l *Layout, m *Map, project map[string]string, now time.Time, view s
 // manager's other reports (nearManager), and stamps it (Spot.Parent). Once
 // the view has had the one-time fix, it also follows the team file: a tile
 // whose manager changed is placed again next to the new one, when that one
-// is on the map and named in the team file, unless it was moved by hand
-// (then only its stamp changes). An old tile with no stamp whose manager
+// is on the map and named in the team file and the tile strays from its
+// block (stray); a tile within one cell step of it, or moved by hand, only
+// gets the new stamp. An old tile with no stamp whose manager
 // wasn't on the map at the fix gets the fix's rule when the manager shows
 // up: put back next to it if it strays, else only stamped. Nothing else
 // moves: a lead's reports stay where they are, tiles that overlap stay, and
@@ -571,8 +572,10 @@ func placeNew(l *Layout, m *Map, project map[string]string, now time.Time) {
 				// below, once its manager has a spot
 			case s.Hand:
 				stamp(n.ID, s, n.Parent, n.Role == RoleLead) // its line goes to it
-			case mgrOn && !n.DefaultParent:
+			case mgrOn && !n.DefaultParent && l.stray(n.ID, s, parent[n.ID], kids[parent[n.ID]]):
 				delete(l.Nodes, n.ID) // placed again below, next to its new manager
+			case mgrOn && !n.DefaultParent:
+				stamp(n.ID, s, n.Parent, n.Role == RoleLead) // already by its new manager's block
 			}
 		}
 	}

@@ -1,6 +1,7 @@
 package teams
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -136,6 +137,116 @@ func TestReparentMovesOnlyThatTile(t *testing.T) {
 	sameSpots(t, "hand tile relinked", before, l, "m0003")
 	if b, a := before.Nodes["m0003"], l.Nodes["m0003"]; a.X != b.X || a.Y != b.Y || a.Parent != "lead01" {
 		t.Errorf("m0003 after the relink: %+v", a)
+	}
+}
+
+// reparentFleet: eight reports of the top agent that the team file then
+// gives to two managers, mgr00a and mgr00b. Five were moved by hand (two
+// next to their new manager's block, three far from it); of the automatic
+// ones, a00001 and a00003 sit within one cell step of their new manager's
+// block and a00002 far from it. fixed says whether the view had the
+// one-time fix; without it, stray1 is an old unstamped tile far from
+// mgr00a, for the fix's own move.
+func reparentFleet(fixed bool) ([]model.Agent, Layout) {
+	at := t0.Add(-time.Hour)
+	top := func(x, y float64, hand bool) Spot {
+		return Spot{X: x, Y: y, At: at, Hand: hand, Parent: "top001", Tree: true}
+	}
+	agents := []model.Agent{
+		{ID: "top001", Role: RoleLead},
+		{ID: "mgr00a", Parent: "top001", Role: RoleLead},
+		{ID: "mgr00b", Parent: "top001", Role: RoleLead},
+		{ID: "kid00a", Parent: "mgr00a", Role: RoleMember},
+	}
+	l := Layout{Zoom: 1, Arranged: arrangeVersion, Groups: map[string]Frame{}, Nodes: map[string]Spot{
+		"top001": {X: -60, Y: 12, At: at, Lead: true, Tree: true},
+		"mgr00a": {X: -2076, Y: 204, At: at, Hand: true, Parent: "top001", Lead: true, Tree: true},
+		"mgr00b": {X: 1500, Y: 204, At: at, Parent: "top001", Lead: true, Tree: true},
+		"kid00a": {X: -2076, Y: 396, At: at, Parent: "mgr00a", Tree: true},
+		"h00001": top(-1908, 396, true),
+		"h00002": top(3000, 1020, true),
+		"h00003": top(1500, 396, true),
+		"h00004": top(-492, 1500, true),
+		"h00005": top(4020, 204, true),
+		"a00001": top(-2244, 396, false),
+		"a00002": top(3324, 1596, false),
+		"a00003": top(1668, 396, false),
+	}}
+	for _, id := range []string{"h00001", "h00002", "h00003", "h00004", "h00005", "a00001", "a00002", "a00003"} {
+		agents = append(agents, model.Agent{ID: id, Parent: "top001", Role: RoleMember})
+	}
+	if fixed {
+		l.Fixed = fixVersion
+	} else {
+		agents = append(agents, model.Agent{ID: "stray1", Parent: "mgr00a", Role: RoleMember})
+		l.Nodes["stray1"] = Spot{X: 5004, Y: 204, At: at, Live: true}
+	}
+	return agents, l
+}
+
+// TestReparentKeepsNearTiles: the team file gives eight reports of the top
+// agent to two managers. Hand tiles stay, byte for byte but the stamp;
+// automatic tiles within one cell step of the new manager's block stay and
+// are stamped; only a00002, far from it, moves next to it. Nothing else
+// moves, on an open or a live read, and the same on a view the one-time fix
+// hasn't run on yet, where the fix also puts back its own stray.
+func TestReparentKeepsNearTiles(t *testing.T) {
+	newMgr := map[string]string{"h00001": "mgr00a", "h00002": "mgr00a", "a00001": "mgr00a", "a00002": "mgr00a",
+		"h00003": "mgr00b", "h00004": "mgr00b", "h00005": "mgr00b", "a00003": "mgr00b"}
+	var where Point
+	for _, c := range []struct {
+		fixed, open bool
+	}{{true, true}, {true, false}, {false, true}} {
+		agents, l := reparentFleet(c.fixed)
+		v, _ := OpenViews("")
+		v.doc.Views["Desk"] = l
+		for i, a := range agents {
+			if p, ok := newMgr[a.ID]; ok {
+				agents[i].Parent = p
+			}
+		}
+		openFix(v, agents, nil, t0, c.open)
+		got := v.Get("Desk")
+		name := fmt.Sprintf("fixed %v, open %v", c.fixed, c.open)
+		for id, b := range l.Nodes {
+			a := got.Nodes[id]
+			if id == "a00002" || id == "stray1" {
+				continue
+			}
+			want := b
+			if p, ok := newMgr[id]; ok {
+				want.Parent = p
+			}
+			want.Live = false
+			if !c.fixed && id == "top001" {
+				want.Tree = true
+			}
+			if a != want {
+				t.Errorf("%s: %s is %+v, want %+v", name, id, a, want)
+			}
+		}
+		a := got.Nodes["a00002"]
+		if !withinRing(Point{a.X, a.Y}, spotsOf(got, "kid00a", "h00001", "a00001")) || a.Parent != "mgr00a" || !a.Tree {
+			t.Errorf("%s: a00002 at %+v", name, a)
+		}
+		if where == (Point{}) {
+			where = Point{a.X, a.Y}
+		} else if (Point{a.X, a.Y}) != where {
+			t.Errorf("%s: a00002 at (%g, %g), at (%g, %g) the first time", name, a.X, a.Y, where.X, where.Y)
+		}
+		if !c.fixed {
+			s := got.Nodes["stray1"]
+			if s.X == 5004 || s.Parent != "mgr00a" || got.Fixed != fixVersion {
+				t.Errorf("%s: stray1 at %+v, fixed %d", name, s, got.Fixed)
+			}
+		}
+		for _, open := range []bool{true, false} {
+			openFix(v, agents, nil, t0.Add(time.Minute), open)
+			if again := v.Get("Desk"); !reflect.DeepEqual(again, got) {
+				sameSpots(t, name+", the next read", got, again)
+				t.Errorf("%s: the next read (open %v) changed the view", name, open)
+			}
+		}
 	}
 }
 

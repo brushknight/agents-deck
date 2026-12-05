@@ -454,8 +454,9 @@ the messages agents send each other. You can keep several views, each with its o
   right under the manager. It never lands on a tile or a tag, nor on the spot of an agent that left.
   If its manager isn't on the map yet, it goes with the top agent's reports, and moves once, next
   to the manager, when the manager shows up or the team file names it.
-- When the team file gives an agent another manager, its tile moves next to the new one, once, unless
-  you moved it (then it stays and its line goes to it). A lead that moves goes alone: its reports
+- When the team file gives an agent another manager, its tile moves next to the new one, once, if it
+  is more than one cell outside that manager's block. A tile you moved, or one already that close,
+  stays, and its line goes to the new manager. A lead that moves goes alone: its reports
   stay until **Tidy up**. Becoming a lead moves nothing.
 - Nothing else moves, ever, when you open or read the map: an agent that leaves leaves a gap, and when
   a manager leaves, its reports stay where they are. Only a map never laid out, **Tidy up** and
