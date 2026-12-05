@@ -361,6 +361,112 @@ func TestFixOnce(t *testing.T) {
 	}
 }
 
+// TestFixOnceStraysTogether: two automatic tiles of one manager left side
+// by side far away don't keep each other in place: the block they are
+// measured against is the manager and the reports that stay (moved by hand,
+// or stamped with it), so both go next to the manager. With no such report,
+// the block is the manager and the cell under it.
+func TestFixOnceStraysTogether(t *testing.T) {
+	for _, alone := range []bool{false, true} {
+		agents, project, l := fixFleet()
+		a := l.Nodes["new001"]
+		a.X = 2196
+		l.Nodes["new001"] = a
+		if alone {
+			delete(l.Nodes, "rep001")
+			delete(l.Nodes, "in0001")
+			agents = slices.DeleteFunc(agents, func(a model.Agent) bool { return a.ID == "rep001" || a.ID == "in0001" })
+		}
+		v, _ := OpenViews("")
+		v.doc.Views["Desk"] = l
+		openFix(v, agents, project, t0, true)
+		got := v.Get("Desk")
+		mgr := got.Nodes["mgr001"]
+		for _, id := range []string{"new001", "new002"} {
+			s := got.Nodes[id]
+			other := map[string]string{"new001": "new002", "new002": "new001"}[id]
+			block := append(spotsOf(got, "rep001", other), Point{mgr.X, mgr.Y + rowStep})
+			if !withinRing(Point{s.X, s.Y}, block) || s.Y <= mgr.Y || !s.Tree || s.Parent != "mgr001" {
+				t.Errorf("alone %v: %s at (%g, %g), stamp %q, manager at (%g, %g)", alone, id, s.X, s.Y, s.Parent, mgr.X, mgr.Y)
+			}
+		}
+		sameSpots(t, "the fix", l, got, "new001", "new002", "top001", "mgr001", "rep001", "in0001", "far001", "orph01")
+		for _, id := range []string{"top001", "mgr001", "rep001", "in0001", "far001", "orph01"} {
+			if b, ok := l.Nodes[id]; ok && (got.Nodes[id].X != b.X || got.Nodes[id].Y != b.Y) {
+				t.Errorf("alone %v: %s moved", alone, id)
+			}
+		}
+	}
+}
+
+// TestLateManager: orph01, an old automatic tile with no stamp, whose
+// manager wasn't on the map at the fix, gets the fix's rule when its manager
+// shows up: far from it, it moves next to it, once, and never again; close
+// to it, it is only stamped. Nothing else moves.
+func TestLateManager(t *testing.T) {
+	for _, near := range []bool{false, true} {
+		agents, project, l := fixFleet()
+		v, _ := OpenViews("")
+		v.doc.Views["Desk"] = l
+		openFix(v, agents, project, t0, true)
+		fixed := v.Get("Desk")
+		if s := fixed.Nodes["orph01"]; s.Tree {
+			t.Fatalf("orph01 stamped before its manager came: %+v", s)
+		}
+		if near {
+			o := fixed.Nodes["orph01"]
+			o.X, o.Y = 108, 396 // next to where gone01 lands, under top001
+			fixed.Nodes["orph01"] = o
+			v.doc.Views["Desk"] = fixed
+			fixed = v.Get("Desk")
+		}
+		agents = append(agents, model.Agent{ID: "gone01", Parent: "top001", Role: RoleLead})
+		openFix(v, agents, project, t0.Add(time.Minute), false)
+		got := v.Get("Desk")
+		mgr, o, b := got.Nodes["gone01"], got.Nodes["orph01"], fixed.Nodes["orph01"]
+		if !o.Tree || o.Parent != "gone01" {
+			t.Errorf("near %v: orph01's stamp: %+v", near, o)
+		}
+		if near && (o.X != b.X || o.Y != b.Y) {
+			t.Errorf("near %v: orph01 moved from (%g, %g) to (%g, %g), manager at (%g, %g)", near, b.X, b.Y, o.X, o.Y, mgr.X, mgr.Y)
+		}
+		if !near && (o.X != mgr.X || o.Y != mgr.Y+rowStep) {
+			t.Errorf("near %v: orph01 at (%g, %g), manager at (%g, %g)", near, o.X, o.Y, mgr.X, mgr.Y)
+		}
+		sameSpots(t, "the manager came", fixed, got, "orph01")
+		for i, open := range []bool{false, true, false} {
+			openFix(v, agents, project, t0.Add(time.Duration(2+i)*time.Minute), open)
+			if again := v.Get("Desk"); !reflect.DeepEqual(again, got) {
+				sameSpots(t, "a later read", got, again)
+				t.Errorf("near %v: read %d changed the view", near, i)
+			}
+		}
+	}
+}
+
+// TestFarHandReport: a report he dragged far from its manager's block
+// doesn't pull a new report after it; the new one lands next to the block.
+func TestFarHandReport(t *testing.T) {
+	agents, project, l := fixFleet()
+	v, _ := OpenViews("")
+	v.doc.Views["Desk"] = l
+	openFix(v, agents, project, t0, true)
+	fixed := v.Get("Desk")
+	r := fixed.Nodes["rep001"]
+	r.X, r.Y = 1500, 1500
+	fixed.Nodes["rep001"] = r
+	v.doc.Views["Desk"] = fixed
+	fixed = v.Get("Desk")
+	agents = append(agents, model.Agent{ID: "new003", Parent: "mgr001", Role: RoleMember})
+	openFix(v, agents, project, t0.Add(time.Minute), false)
+	got := v.Get("Desk")
+	p := got.Nodes["new003"]
+	if !withinRing(Point{p.X, p.Y}, spotsOf(got, "in0001", "new001", "new002")) || withinRing(Point{p.X, p.Y}, spotsOf(got, "rep001")) {
+		t.Errorf("new003 at (%g, %g)", p.X, p.Y)
+	}
+	sameSpots(t, "new003 came", fixed, got)
+}
+
 // TestTieRuleB: with option B (a row the block uses first), the same fix
 // fills the reports' row across instead of the column down.
 func TestTieRuleB(t *testing.T) {

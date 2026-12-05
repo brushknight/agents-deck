@@ -461,7 +461,10 @@ the messages agents send each other. You can keep several views, each with its o
   a manager leaves, its reports stay where they are. Only a map never laid out, **Tidy up** and
   **Re-arrange all** lay it out.
 - Once, on the first open after this update, tiles you never moved that older versions put far from
-  their manager (more than one cell outside its block) move next to it. Tiles you moved stay.
+  their manager (more than one cell outside its block: the manager and the reports that stay) move
+  next to it, and tiles you never moved that overlap move apart. Tiles you moved stay. A tile whose
+  manager isn't on the map then moves when the manager shows up, if it is far from it.
+  Moves for a new manager in the team file start after this first open.
 - **Tidy up** lays out again everything you didn't move, and puts each team block back whole, its
   lead and reports included. **Re-arrange all** lays out every tile, the ones you moved too.
 - The position of an agent that is gone, from the deck and the team file, is kept for 30 days after

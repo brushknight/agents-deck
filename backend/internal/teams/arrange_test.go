@@ -804,31 +804,36 @@ func TestPlaceNoOverlaps(t *testing.T) {
 	}
 }
 
-// TestPlaceNudgesOverlap: saved spots on each other (from a copy of the
-// views, say). Live, the hand spot stays and the other tile moves to the
-// nearest free spot below its lead; nothing else moves.
-func TestPlaceNudgesOverlap(t *testing.T) {
-	f := org([]int{6, 5}, 2, 3)
-	v, _ := OpenViews("")
-	before, _ := f.place(v, t0)
-	under := before["m0101"]
-	l := v.Get("Desk")
-	l.Nodes["one000"] = Spot{X: under.X + 24, Y: under.Y + 24, At: t0.Add(time.Minute), Hand: true, Parent: "top001", Tree: true}
-	v.doc.Views["Desk"] = l
-	after, _ := f.placeLive(v, t0.Add(2*time.Minute))
-	if n := after["one000"]; n.X != under.X+24 || n.Y != under.Y+24 {
-		t.Errorf("the hand spot moved: %+v", n)
-	}
-	if o := overlaps(after); len(o) > 0 {
-		t.Errorf("overlaps %v", o)
-	}
-	n := after["m0101"]
-	if n.X == under.X && n.Y == under.Y || n.Y <= after["lead01"].Y || math.Hypot(n.X-under.X, n.Y-under.Y) > 3*CellH {
-		t.Errorf("m0101 nudged from (%g, %g) to (%g, %g), lead at y %g", under.X, under.Y, n.X, n.Y, after["lead01"].Y)
-	}
-	for id, b := range before {
-		if a := after[id]; id != "one000" && id != "m0101" && (a.X != b.X || a.Y != b.Y) {
-			t.Errorf("%s moved", id)
+// TestReadLeavesOverlap: in a view that has had the one-time fix, two
+// automatic tiles on each other, and a hand tile dropped on a third (from a
+// copy of the views, say: a drop lands on a free cell), stay byte-equal on a
+// live read and on an open. Only the one-time fix and a full arrange make
+// room (unstack).
+func TestReadLeavesOverlap(t *testing.T) {
+	for _, live := range []bool{true, false} {
+		f := org([]int{6, 5}, 2, 3)
+		v, _ := OpenViews("")
+		f.place(v, t0)
+		l := v.Get("Desk")
+		if l.Fixed < fixVersion {
+			t.Fatalf("not fixed: %d", l.Fixed)
+		}
+		m1 := l.Nodes["m0101"]
+		m2 := l.Nodes["m0102"]
+		m2.X, m2.Y = m1.X+24, m1.Y+24
+		l.Nodes["m0102"] = m2
+		under := l.Nodes["m0201"]
+		l.Nodes["one000"] = Spot{X: under.X + 24, Y: under.Y + 24, At: t0.Add(time.Minute), Hand: true, Parent: "top001", Tree: true}
+		v.doc.Views["Desk"] = l
+		before := v.Get("Desk")
+		f.placeAs(v, t0.Add(2*time.Minute), live)
+		if after := v.Get("Desk"); !reflect.DeepEqual(after, before) {
+			for id, b := range before.Nodes {
+				if a := after.Nodes[id]; a != b {
+					t.Errorf("live %v: %s from %+v to %+v", live, id, b, a)
+				}
+			}
+			t.Errorf("live %v: the view changed", live)
 		}
 	}
 }
