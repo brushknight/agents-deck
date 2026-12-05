@@ -1,6 +1,7 @@
 package teams
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +42,12 @@ orphans: x1y2z3 "Garden QA" (Garden app: no lead)
 	if got := Tree(f, agents, TreeOpts{ProblemsOnly: true}, now); got != problems {
 		t.Errorf("problems only:\n%s", got)
 	}
+	// A team member whose folder is in no project is still the project's.
+	agents[3].Project = nil
+	if got := Tree(f, agents, TreeOpts{Project: "Garden APP"}, now); !strings.Contains(got, "r2v6tc \"Garden design\" error") || strings.Contains(got, "Research") {
+		t.Errorf("project with a member elsewhere:\n%s", got)
+	}
+	agents[3].Project = garden
 	if got := Tree(f, agents, TreeOpts{Project: "nope"}, now); got != "no agents\n" {
 		t.Errorf("no match: %q", got)
 	}
