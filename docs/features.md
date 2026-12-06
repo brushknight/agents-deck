@@ -467,6 +467,39 @@ network.
 The calls behind the page are the management API, `/admin/v1` ([protocol.md](protocol.md#management-api-adminv1)):
 on this computer only, never on the network.
 
+## The agent map
+
+A map of who reports to whom, from the team file (`teams.json`, [protocol.md](protocol.md)): a tile
+per agent on the deck, a line from each agent to its lead, a frame round each project's agents, and
+the messages agents send each other. You can keep several views, each with its own positions.
+
+**How it is laid out.** Every tile's centre sits on a grid of 24 (a tile is five units wide).
+
+- The team file's top agent is on top.
+- 144 under it, band A, in one row: the top agent's own reports that lead no one in the middle,
+  and the team blocks outwards, left and right, in the team file's order, split so the two sides come
+  out about even. Blocks are 96 apart, with a gutter of 96 right under the top agent.
+- A team block is its lead over its reports in two columns (four for more than 8), one on each side
+  of a channel under the lead where the lines to the lower rows run. 48 between two columns on a
+  side, 72 between rows and between the lead and its first row; a lone report in the last row sits
+  centred under the channel. The channel is 72 wide, or 12 a line and 24 on each side.
+- A report with reports of its own stands over them. A lead with no project of its own joins its
+  reports' project.
+- Agents of a team's project that report to the top agent only because the file doesn't name them
+  sit 72 to the right of the team's block, level with its first row.
+- Band B, 144 under band A and centred under the top agent: a cluster for each project with no team
+  (four columns at most), then the agents with no project, 96 apart, in cells 144 by 192.
+
+**What moves, and when.**
+
+- A tile you drag stays where you drop it, on the grid. It stays when its agent gets a new lead (the
+  line goes to it).
+- When an agent or project is new, or an agent got a new lead, the tiles you never moved are laid
+  out again. The tiles you moved stay.
+- **Tidy up** lays out again everything you didn't move. **Re-arrange all** lays out every tile, the
+  ones you moved too.
+- Reading the map never saves anything when nothing changed.
+
 ## Settings
 
 `agentctl get` lists them; `agentctl set <key> <value>` changes them.

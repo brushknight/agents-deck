@@ -360,7 +360,7 @@ func TestMapParity(t *testing.T) {
 	var webOnly []string
 	for i := range typ.NumField() {
 		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
-		if name == "problems" {
+		if name == "problems" || !typ.Field(i).IsExported() { // unexported: never sent
 			continue
 		}
 		webOnly = append(webOnly, name)
