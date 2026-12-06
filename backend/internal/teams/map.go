@@ -4,9 +4,9 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
 // DefaultView is the view GET /v1/map shows when none is named.
@@ -21,11 +21,11 @@ func ValidView(name string) bool { return viewRe.MatchString(name) }
 // Map is GET /v1/map: the agent map of one view. It names agents by id and
 // leaves everything else about them to /v1/state.
 type Map struct {
-	View    View        `json:"view"`
-	Nodes   []Node      `json:"nodes"`
-	Groups  []Group     `json:"groups"`
-	Lines   [][2]string `json:"lines"` // [parent, child]: hierarchy lines, from the team file only
-	Traffic []Traffic   `json:"traffic"`
+	View    View           `json:"view"`
+	Nodes   []Node         `json:"nodes"`
+	Groups  []Group        `json:"groups"`
+	Lines   [][2]string    `json:"lines"` // [parent, child]: hierarchy lines, from the team file only
+	Traffic []traffic.Pair `json:"traffic"`
 	// Problems lists the agents a wall shows first, by id: what boards get
 	// over Deck Link (they can't draw the map).
 	Problems Problems `json:"problems"`
@@ -73,20 +73,11 @@ type Group struct {
 	H       float64 `json:"h"`
 }
 
-// Traffic is the prompts and messages between two agents.
-type Traffic struct {
-	From    string    `json:"from"`
-	To      string    `json:"to"`
-	Kind    string    `json:"kind"`
-	Count1h int       `json:"count1h"`
-	Last    time.Time `json:"last"`
-}
-
 // BuildMap is the map of view for these agents (already placed: Place). Groups
 // go by project name, ignoring case. Positions and traffic are empty here:
 // the views file and the traffic log fill them.
 func BuildMap(f File, agents []model.Agent, view string) Map {
-	m := Map{View: View{Name: view, Zoom: 1}, Nodes: []Node{}, Groups: []Group{}, Lines: [][2]string{}, Traffic: []Traffic{},
+	m := Map{View: View{Name: view, Zoom: 1}, Nodes: []Node{}, Groups: []Group{}, Lines: [][2]string{}, Traffic: []traffic.Pair{},
 		Problems: Problems{Stuck: []string{}, Error: []string{}, Orphan: []string{}}}
 	parents, err := f.Parents()
 	if err != nil {

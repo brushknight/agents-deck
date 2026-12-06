@@ -21,6 +21,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
 // Starter starts agents in a folder (the live daemon), for start_agent.
@@ -794,6 +795,7 @@ func toolStartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
 		return "", err
 	}
 	log.Printf("mcp: %s started agent %s (%s)", who.Name, id, tool)
+	s.recordTraffic(who.Name, id, traffic.KindStart)
 	if prompt == "" {
 		return asJSON(map[string]any{"agent_id": id, "started": true, "note": "started; send it a task with send_prompt once list_agents shows it idle"}), nil
 	}
