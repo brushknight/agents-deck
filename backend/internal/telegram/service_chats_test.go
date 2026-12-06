@@ -118,3 +118,42 @@ func TestServiceChatOps(t *testing.T) {
 		t.Fatalf("chats %s", out)
 	}
 }
+
+// A group's member count is asked on /link and on check, never on a page
+// load; check also reads again whether the bot is an admin there. It works
+// on a group only, with the bridge running.
+func TestCheckGroup(t *testing.T) {
+	f := newFake(t)
+	h := newService(t, f)
+	if code, out := h.do(t, "POST", `{"op":"setup","token":"`+testToken+`"}`); code != 200 {
+		t.Fatalf("setup: %d %s", code, out)
+	}
+	if code, out := h.do(t, "POST", `{"op":"user","userId":42}`); code != 200 {
+		t.Fatalf("user: %d %s", code, out)
+	}
+	b := h.runOf("default").bridge
+	ctx := context.Background()
+	f.mu.Lock()
+	f.member[fmt.Sprint(groupID)], f.members[fmt.Sprint(groupID)] = "member", 3
+	f.mu.Unlock()
+	must(t, b.handle(ctx, groupMsg(1, paired, "/link")))
+	if l := b.Config().chat(groupID); l == nil || l.Members != 3 || l.ReadState != ReadCommands {
+		t.Fatalf("after /link: %+v", l)
+	}
+	f.mu.Lock()
+	f.member[fmt.Sprint(groupID)], f.members[fmt.Sprint(groupID)] = "administrator", 4
+	f.mu.Unlock()
+	h.do(t, "GET", "")
+	if l := b.Config().chat(groupID); l.Members != 3 || l.ReadState != ReadCommands {
+		t.Fatalf("a page load asked Telegram: %+v", l)
+	}
+	code, out := h.do(t, "POST", fmt.Sprintf(`{"op":"check","chat":"%d"}`, groupID))
+	var st BridgeStatus
+	json.Unmarshal([]byte(out), &st)
+	if code != 200 || st.Chat == nil || st.Chat.Members != 4 || st.Chat.ReadState != ReadAll {
+		t.Fatalf("check: %d %s", code, out)
+	}
+	if code, out := h.do(t, "POST", `{"op":"check","chat":"42"}`); code != 400 {
+		t.Fatalf("check a direct chat: %d %s", code, out)
+	}
+}

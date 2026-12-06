@@ -92,6 +92,16 @@ func (s *Service) chatOp(ctx context.Context, id string, req Request, x *extra) 
 		})
 	}
 	switch req.Op {
+	case "check":
+		if l.Kind == KindDM {
+			return http.StatusBadRequest, "check is for a group: whether the bot is an admin there", *x
+		}
+		if r == nil {
+			return http.StatusConflict, "the bridge isn't running, so Telegram can't be asked", *x
+		}
+		if r.bridge.Check(ctx, chat) == ReadUnknown {
+			return http.StatusServiceUnavailable, "Couldn't ask Telegram about " + l.Title + ". Try again in a moment.", *x
+		}
 	case "answers":
 		mode := strings.ToLower(strings.TrimSpace(req.Answers))
 		if mode != AnswersTelegram && mode != AnswersMirror {
