@@ -44,7 +44,7 @@ var limits = map[string]limit{
 	"AccountList.accounts": {count: 4},
 	"AccountInfo.name":     {size: 16}, "AccountInfo.color": {size: 12},
 	"MachineList.machines": {count: 4},
-	"LinkList.links":       {count: 16}, "AgentLink.a": {size: 12}, "AgentLink.b": {size: 12},
+	"LinkList.links":       {count: 16}, "AgentLink.a": {size: 12}, "AgentLink.b": {size: 12}, "AgentLink.a_tag": {size: 9}, "AgentLink.b_tag": {size: 9},
 	"GetMap.view": {size: 41}, "MapProblems.stuck": {size: 12, count: 16}, "MapProblems.error": {size: 12, count: 16},
 	"MachineInfo.name": {size: 33}, "MachineInfo.version": {size: 24},
 	"QueueList.prompts": {count: 4}, "QueuedPrompt.id": {size: 8}, "QueuedPrompt.text": {size: 64}, "QueuedPrompt.by": {size: 24},

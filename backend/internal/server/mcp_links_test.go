@@ -89,7 +89,7 @@ func TestHierarchy(t *testing.T) {
 		g[l[0]] = append(g[l[0]], l[1])
 		g[l[1]] = append(g[l[1]], l[0])
 	}
-	got := hierarchy("lead", "", g, on, now)
+	got := hierarchy([]string{"lead"}, treeOpts{}, g, on, now)
 	want := `lead "lead title" idle rank 80
   a "a title" idle rank 60
     x "x title" idle rank 40
@@ -104,15 +104,48 @@ connected, same or higher rank:
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 	// Equal ranks (y and z) are connected, not below; a and b are too.
-	if got := hierarchy("z", "", g, on, now); !strings.Contains(got, "nobody below") || !strings.Contains(got, "connected") {
+	if got := hierarchy([]string{"z"}, treeOpts{}, g, on, now); !strings.Contains(got, "nobody below") || !strings.Contains(got, "connected") {
 		t.Errorf("z:\n%s", got)
 	}
 	// Project filter: only that project's agents below.
 	pa := on["a"]
 	pa.Project = &model.Project{ID: "p01", Name: "Garden app"}
 	on["a"] = pa
-	if got := hierarchy("lead", "garden app", g, on, now); strings.Contains(got, "b \"b") || !strings.Contains(got, "a \"a") || strings.Contains(got, "x \"x") {
+	if got := hierarchy([]string{"lead"}, treeOpts{project: "garden app"}, g, on, now); strings.Contains(got, "b \"b") || !strings.Contains(got, "a \"a") || strings.Contains(got, "x \"x") {
 		t.Errorf("project:\n%s", got)
+	}
+	pa.Project = nil
+	on["a"] = pa
+	// Problems only: y is stuck, so x and a and b (on the way) stay; z and
+	// the agents with nothing wrong below them go.
+	q := on["z"]
+	q.Rank = 20
+	on["z"] = q
+	e := model.Agent{ID: "e", Title: "e title", Status: model.Error, Rank: 50}
+	on["e"] = e
+	g["lead"] = append(g["lead"], "e")
+	g["e"] = []string{"lead"}
+	got = hierarchy([]string{"lead"}, treeOpts{problems: true}, g, on, now)
+	want = `lead "lead title" idle rank 80
+  a "a title" idle rank 60
+    x "x title" idle rank 40
+      y "y title" waiting rank 30 waited 12m0s stuck
+  b "b title" idle rank 60
+    x (above)
+  e "e title" error rank 50
+connected, same or higher rank:
+  boss "boss title" idle rank 95
+  peer "peer title" idle rank 80
+`
+	if got != want {
+		t.Errorf("problems: got:\n%s\nwant:\n%s", got, want)
+	}
+	if got := hierarchy([]string{"x"}, treeOpts{problems: true}, map[string][]string{}, on, now); !strings.Contains(got, "no problems below") {
+		t.Errorf("x, no problems:\n%s", got)
+	}
+	// Tops: agents with no link above, highest rank first (peer is level with lead).
+	if got := tops(g, on, ""); strings.Join(got, " ") != "boss top peer" {
+		t.Errorf("tops: %v", got)
 	}
 }
 
@@ -122,8 +155,9 @@ func TestGetHierarchyCaller(t *testing.T) {
 	if out, err := toolGetHierarchy(s, mcpAs("mcp:main/mid"), mcpArgs{}); err != nil || !strings.HasPrefix(out, "mid ") || !strings.Contains(out, "  low1 ") {
 		t.Errorf("caller's: %q %v", out, err)
 	}
-	if _, err := toolGetHierarchy(s, mcpAs("mcp:main"), mcpArgs{}); err == nil {
-		t.Error("no caller, no agent_id: no error")
+	// No caller and no agent_id: every tree from its top agent.
+	if out, err := toolGetHierarchy(s, mcpAs("mcp:main"), mcpArgs{}); err != nil || !strings.Contains(out, "mid ") || !strings.Contains(out, "  low1 ") || strings.Contains(out, "connected") {
+		t.Errorf("no caller: %q %v", out, err)
 	}
 	if out, err := toolGetHierarchy(s, mcpAs("mcp:main"), mcpArgs{"agent_id": "low1"}); err != nil || !strings.Contains(out, "connected") {
 		t.Errorf("low1: %q %v", out, err)

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -857,7 +858,9 @@ func (s *Session) command(f *linkpb.Frame) error {
 			_ = json.Unmarshal(raw, &r)
 			l := &linkpb.LinkList{Total: uint32(len(r.Links))}
 			for _, x := range r.Links[:min(len(r.Links), 16)] {
-				l.Links = append(l.Links, &linkpb.AgentLink{A: x[0], B: x[1]})
+				a, at, _ := strings.Cut(x[0], "@")
+				b, bt, _ := strings.Cut(x[1], "@")
+				l.Links = append(l.Links, &linkpb.AgentLink{A: a, B: b, ATag: at, BTag: bt})
 			}
 			return &linkpb.Frame{Body: &linkpb.Frame_LinkList{LinkList: l}}
 		})

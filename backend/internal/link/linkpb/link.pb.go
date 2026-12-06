@@ -5611,8 +5611,10 @@ func (x *LinkList) GetTotal() uint32 {
 
 type AgentLink struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	A             string                 `protobuf:"bytes,1,opt,name=a,proto3" json:"a,omitempty"`
+	A             string                 `protobuf:"bytes,1,opt,name=a,proto3" json:"a,omitempty"` // agent id, without the machine tag
 	B             string                 `protobuf:"bytes,2,opt,name=b,proto3" json:"b,omitempty"`
+	ATag          string                 `protobuf:"bytes,3,opt,name=a_tag,json=aTag,proto3" json:"a_tag,omitempty"` // a's machine tag when it runs on another machine (its web id is a@a_tag); "" on this one
+	BTag          string                 `protobuf:"bytes,4,opt,name=b_tag,json=bTag,proto3" json:"b_tag,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5657,6 +5659,20 @@ func (x *AgentLink) GetA() string {
 func (x *AgentLink) GetB() string {
 	if x != nil {
 		return x.B
+	}
+	return ""
+}
+
+func (x *AgentLink) GetATag() string {
+	if x != nil {
+		return x.ATag
+	}
+	return ""
+}
+
+func (x *AgentLink) GetBTag() string {
+	if x != nil {
+		return x.BTag
 	}
 	return ""
 }
@@ -6960,10 +6976,12 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\bmachines\x18\x01 \x03(\v2\x1f.agentsdeck.link.v1.MachineInfoR\bmachines\"U\n" +
 	"\bLinkList\x123\n" +
 	"\x05links\x18\x01 \x03(\v2\x1d.agentsdeck.link.v1.AgentLinkR\x05links\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\rR\x05total\"'\n" +
+	"\x05total\x18\x02 \x01(\rR\x05total\"Q\n" +
 	"\tAgentLink\x12\f\n" +
 	"\x01a\x18\x01 \x01(\tR\x01a\x12\f\n" +
-	"\x01b\x18\x02 \x01(\tR\x01b\"{\n" +
+	"\x01b\x18\x02 \x01(\tR\x01b\x12\x13\n" +
+	"\x05a_tag\x18\x03 \x01(\tR\x04aTag\x12\x13\n" +
+	"\x05b_tag\x18\x04 \x01(\tR\x04bTag\"{\n" +
 	"\vMapProblems\x12\x14\n" +
 	"\x05stuck\x18\x01 \x03(\tR\x05stuck\x12\x14\n" +
 	"\x05error\x18\x02 \x03(\tR\x05error\x12\x1f\n" +
