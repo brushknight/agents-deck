@@ -23,6 +23,29 @@ type State struct {
 	// Limits is how much of each account's usage is gone, as Claude Code
 	// and Codex last reported it (absent: nothing reported yet).
 	Limits []Limits `json:"limits,omitempty"`
+	// Notices is what needs you outside an agent, as counts (absent:
+	// nothing).
+	Notices []Notice `json:"notices,omitempty"`
+}
+
+// Notice kinds.
+const (
+	NoticeTelegramApproval = "telegram_approval" // Telegram chats waiting for approval
+	NoticeTelegramAlert    = "telegram_alert"    // open Telegram alerts: repeated failed tries
+)
+
+// Notice is something that needs you outside an agent, as a count only: no
+// names, no ids and no actions, which stay on the deck's computer. A
+// screen shows it as a "Needs you" card that links to Settings there.
+type Notice struct {
+	Kind  string    `json:"kind"`  // telegram_approval | telegram_alert
+	Count int       `json:"count"` // how many
+	Since time.Time `json:"since"` // the oldest
+}
+
+// NoticeSource is a part of the deck that can need you (telegram.Service).
+type NoticeSource interface {
+	Notices() []Notice
 }
 
 // Limits is one account's usage limits in one tool: Claude Code per account

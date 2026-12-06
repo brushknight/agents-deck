@@ -144,3 +144,21 @@ func TestSubagentsFallback(t *testing.T) {
 		t.Fatalf("a1: %+v", s)
 	}
 }
+
+// The picker names a Telegram prompt's files, never their folder.
+func TestScanSessionsNamesTelegramFiles(t *testing.T) {
+	dir := t.TempDir()
+	home := filepath.Join(t.TempDir(), "sam example", "agents deck")
+	t.Setenv("AGENTSTERM_HOME", home)
+	file := filepath.Join(home, "telegram", "default", "inbox", "2026-11-26", "145800-12", "01-photo.jpg")
+	writeSession(t, dir, "-work-api", "11111111-2222-4333-8444-555555555555",
+		`{"type":"user","cwd":"/work/api"}`,
+		`{"type":"last-prompt","lastPrompt":"[Telegram] 1. made-up note: see\n image: `+file+`"}`)
+	got, err := ScanSessions(dir)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if want := "[Telegram] 1. made-up note: see image: 01-photo.jpg"; got[0].LastPrompt != want {
+		t.Fatalf("got %q, want %q", got[0].LastPrompt, want)
+	}
+}
