@@ -492,13 +492,18 @@ the messages agents send each other. You can keep several views, each with its o
 
 **What moves, and when.**
 
-- A tile you drag stays where you drop it, on the grid. It stays when its agent gets a new lead (the
-  line goes to it).
-- When an agent or project is new, or an agent got a new lead, the tiles you never moved are laid
-  out again. The tiles you moved stay.
-- **Tidy up** lays out again everything you didn't move. **Re-arrange all** lays out every tile, the
-  ones you moved too.
-- Reading the map never saves anything when nothing changed.
+- A tile you drag stays where you drop it, on the grid, and nothing else moves. Dropped on another
+  tile, it lands on the nearest free spot. It stays when its agent gets a new lead (the line goes to
+  it), and nothing overlapping it moves it. Its slot in the layout stays empty until **Tidy up**.
+- While the map is open, a new agent gets a free spot next to its lead, and an agent you never moved
+  that gets a new lead moves next to it if it isn't below it already. Nothing else moves.
+- When you open the map, and an agent or project is new or gone or an agent got a new lead, the
+  tiles you never moved are laid out again. The tiles you moved stay.
+- **Tidy up** lays out again everything you didn't move, and puts each team block back whole, its
+  lead and reports included. **Re-arrange all** lays out every tile, the ones you moved too.
+- The position of an agent that is gone, from the deck and the team file, is kept for 30 days after
+  you last moved it, in case it comes back; one you never moved goes the next time the map opens.
+- Opening the map or reading it never saves anything when nothing changed.
 
 ## Settings
 
