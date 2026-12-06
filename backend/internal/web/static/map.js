@@ -1325,13 +1325,6 @@ function tracePipe(c, p) {
   traceAlong(c, path, 0, path.len);
 }
 
-/** strokePipe strokes a whole pipe. @param {CanvasRenderingContext2D} c @param {MapPipe} p */
-function strokePipe(c, p) {
-  c.beginPath();
-  tracePipe(c, p);
-  c.stroke();
-}
-
 // SNAP_ANCHOR: the point of a tile that lands on the grid when it is dragged: 'centre' puts tile
 // centres on grid points, so ports and pipes run on grid lines; 'corner' puts top-left corners there
 // (a tile is 5 grid steps wide, so its centre then sits half a step off). One line to switch; the
@@ -1539,9 +1532,23 @@ export class AgentMap {
     const hier = hierarchyPipes(this.data, at, this.router);
     const half = (id) => this.looks.get(id) === 'half';
     this.pipes = hier;
-    for (const p of this.pipes) {
-      c.strokeStyle = pipeColor(half(p.a) && half(p.b), this.light);
-      strokePipe(c, p);
+    this.strokeLines(c, hier, half);
+  }
+
+  /** strokeLines strokes the links' lines, one path per colour: lines of one agent that share a
+   * run (a tree, see freeRepair) read as one line there, never the sum of them.
+   * @param {CanvasRenderingContext2D} c @param {MapPipe[]} pipes @param {(id: string) => boolean} half */
+  strokeLines(c, pipes, half) {
+    /** @type {Map<string, Path2D>} */
+    const paths = new Map();
+    for (const p of pipes) {
+      const col = pipeColor(half(p.a) && half(p.b), this.light);
+      if (!paths.has(col)) paths.set(col, new Path2D());
+      tracePipe(paths.get(col), p);
+    }
+    for (const [col, path] of paths) {
+      c.strokeStyle = col;
+      c.stroke(path);
     }
   }
 
