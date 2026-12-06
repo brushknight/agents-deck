@@ -131,3 +131,53 @@ func TestInAppAndHome(t *testing.T) {
 		t.Error("settings.css moves critters for reduced motion")
 	}
 }
+
+// Home's tile function is used as a callback (agents.map(tileFor)), so it
+// takes the agent only: a second parameter would get the index and break
+// Home's By project view and leaving Panel view.
+func TestTileForTakesTheAgentOnly(t *testing.T) {
+	js, _ := fs.ReadFile(web.Static(), "settings.js")
+	if !regexp.MustCompile(`const tileFor = \(a\) => `).Match(js) {
+		t.Error("tileFor must take the agent only")
+	}
+	if regexp.MustCompile(`function tileFor\(`).Match(js) {
+		t.Error("tileFor is declared again with other parameters")
+	}
+}
+
+// TestNoInlineStyleAttributes: the dashboard's CSP (style-src 'self') drops
+// style attributes, so the scripts set styles through element.style or
+// classes only.
+func TestNoInlineStyleAttributes(t *testing.T) {
+	bad := regexp.MustCompile(`[{,]\s*style:\s*[` + "`" + `'"]|\bstyle="|setAttribute\(\s*['"]style['"]|\.cssText\s*=`)
+	names, _ := fs.Glob(web.Static(), "*.js")
+	for _, name := range names {
+		js, _ := fs.ReadFile(web.Static(), name)
+		for i, line := range strings.Split(string(js), "\n") {
+			if bad.MatchString(line) {
+				t.Errorf("%s:%d sets a style attribute, which the CSP drops: %s", name, i+1, strings.TrimSpace(line))
+			}
+		}
+	}
+}
+
+// Chips are off: the map shows full tile cards at every zoom. The far-zoom classes (lod1 chips,
+// lod2 dots) are only set when CHIPS is on, and CHIPS is off.
+func TestMapNoChips(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("static", "map.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	if !regexp.MustCompile(`(?m)^const CHIPS = false;`).MatchString(src) {
+		t.Fatal("map.js: CHIPS must be false (full tiles at every zoom)")
+	}
+	for _, m := range regexp.MustCompile(`classList\.toggle\('lod[12]',[^)]*\)`).FindAllString(src, -1) {
+		if !strings.Contains(m, "CHIPS &&") {
+			t.Errorf("map.js: %s is set without CHIPS", m)
+		}
+	}
+	if strings.Count(src, "'lod1'")+strings.Count(src, "'lod2'") != 2 {
+		t.Errorf("map.js: lod1/lod2 set in more places than the zoom step")
+	}
+}
