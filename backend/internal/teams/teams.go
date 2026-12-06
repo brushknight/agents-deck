@@ -50,34 +50,16 @@ var idRe = regexp.MustCompile(`^[a-z0-9]{1,40}(@[A-Za-z0-9._-]{1,40})?$`)
 // ValidID says whether s is shaped like a deck agent id.
 func ValidID(s string) bool { return idRe.MatchString(s) }
 
-// Parents works out every agent's parent from the file: members report to
-// their team's lead, ReportsTo names a parent by hand, and a lead with
-// neither reports to Root. Two different parents for one agent is an error.
+// Parents works out the parent of every agent the file names: members report
+// to their team's lead, ReportsTo names a parent by hand and wins over a team
+// (so a member or a lead can be moved without editing the team), and a lead
+// with neither reports to Root. One agent in two teams with different leads
+// is an error. Agents the file doesn't name aren't in the map: Place gives
+// them Root.
 func (f File) Parents() (map[string]string, error) {
-	explicit := map[string]string{} // from team membership and ReportsTo
-	set := func(child, parent, why string) error {
-		if old, ok := explicit[child]; ok && old != parent {
-			return fmt.Errorf("%s has two parents: %s and %s (%s)", child, old, parent, why)
-		}
-		explicit[child] = parent
-		return nil
-	}
-	for _, t := range f.Teams {
-		for _, m := range t.Members {
-			if err := set(m, t.Lead, "team "+t.Name); err != nil {
-				return nil, err
-			}
-		}
-	}
-	for child, parent := range f.ReportsTo {
-		if old, ok := explicit[child]; ok && old != parent {
-			return nil, fmt.Errorf("%s has two parents: %s (a team) and %s (reportsTo)", child, old, parent)
-		}
-		explicit[child] = parent
-	}
-	out := map[string]string{}
-	for c, p := range explicit {
-		out[c] = p
+	out, err := f.explicit()
+	if err != nil {
+		return nil, err
 	}
 	if f.Root != "" {
 		for _, t := range f.Teams {
@@ -85,6 +67,25 @@ func (f File) Parents() (map[string]string, error) {
 				out[t.Lead] = f.Root
 			}
 		}
+	}
+	return out, nil
+}
+
+// explicit is the parents the file names outright: team membership, then
+// ReportsTo on top of it.
+func (f File) explicit() (map[string]string, error) {
+	out := map[string]string{}
+	team := map[string]string{} // member -> the team that set it
+	for _, t := range f.Teams {
+		for _, m := range t.Members {
+			if old, ok := out[m]; ok && old != t.Lead {
+				return nil, fmt.Errorf("%s has two parents: %s (team %s) and %s (team %s)", m, old, team[m], t.Lead, t.Name)
+			}
+			out[m], team[m] = t.Lead, t.Name
+		}
+	}
+	for child, parent := range f.ReportsTo {
+		out[child] = parent
 	}
 	return out, nil
 }
@@ -148,7 +149,7 @@ func (f File) Check() error {
 				break
 			}
 			if seen[p] {
-				return fmt.Errorf("%s reports to itself through %s: a loop", start, at)
+				return fmt.Errorf("%s reports to itself through %s: a loop", p, at) // p is in the loop; start may only lead to it
 			}
 			seen[p] = true
 			at = p
@@ -160,22 +161,25 @@ func (f File) Check() error {
 // Book is the team file on disk and in memory. Subscribers hear about every
 // saved change.
 type Book struct {
-	path string // "" = memory only (demo, tests)
-	mu   sync.Mutex
-	f    File
-	subs map[chan struct{}]bool
+	path  string // "" = memory only (demo, tests)
+	mu    sync.Mutex
+	f     File
+	known bool // the file was read (or there is none), or a team file was saved since
+	subs  map[chan struct{}]bool
 }
 
 // Open reads the team file at path ("" = memory only). A missing file is an
 // empty one; a file that doesn't parse or check is an error, and the book
-// starts empty so the deck still runs.
+// starts empty so the deck still runs, but not known (see Known).
 func Open(path string) (*Book, error) {
 	b := &Book{path: path, f: Empty(), subs: map[chan struct{}]bool{}}
 	if path == "" {
+		b.known = true
 		return b, nil
 	}
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
+		b.known = true
 		return b, nil
 	}
 	if err != nil {
@@ -189,7 +193,18 @@ func Open(path string) (*Book, error) {
 		return b, fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
 	b.f = normal(f)
+	b.known = true
 	return b, nil
+}
+
+// Known reports whether the book holds the real hierarchy: the team file
+// was read, or there is none, or one was saved since. Until then the map's
+// tree is flat only because the file wasn't read, so no view is upgraded to
+// a new arrangement on it (see Views.Show).
+func (b *Book) Known() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.known
 }
 
 // Get is the team file as it stands.
@@ -214,6 +229,7 @@ func (b *Book) Set(f File) error {
 		}
 	}
 	b.f = clone(f)
+	b.known = true
 	subs := make([]chan struct{}, 0, len(b.subs))
 	for c := range b.subs {
 		subs = append(subs, c)

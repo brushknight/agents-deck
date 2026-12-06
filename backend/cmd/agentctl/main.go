@@ -1221,6 +1221,7 @@ func serve(args []string) error {
 	var st *store.Store
 	var ctl server.Controller
 	var countMessages func(*traffic.Log, func() bool) // the real deck only (not a demo)
+	var agentOfProcess func(pid int) string           // the real deck only: MCP senders by process
 	var lc server.LocalController
 	var fleet *demo.Demo
 	var usageEverySession func(bool) error // nil in a demo
@@ -1268,6 +1269,7 @@ func serve(args []string) error {
 		}
 		usageEverySession = d.UsageEverySession
 		countMessages = d.CountMessages
+		agentOfProcess = d.AgentOfProcess
 		go d.WatchOrca()
 		go d.WatchHerdr()
 		go d.WatchCmux()
@@ -1354,6 +1356,11 @@ func serve(args []string) error {
 		log.Printf("map views: %v (positions start again)", err)
 	}
 	srv.Views = views
+	// The deck's full agent list: a demo's fleet loads before it serves; the
+	// real deck's watchers (tmux, Orca, cmux, herdr, Codex) each look within
+	// seconds, so two minutes after start every agent still running is on it.
+	started := time.Now()
+	srv.DeckSettled = func() bool { return *demoMode || time.Since(started) > 2*time.Minute }
 	st.Team = func(agents []model.Agent) { teams.Place(teamBook.Get(), agents) }
 	st.StuckAfter = adm.StuckAfter
 	go st.WatchStuck(context.Background())
@@ -1365,6 +1372,7 @@ func serve(args []string) error {
 	}
 	srv.Traffic = traffic.Open(trafficDir, adm.TrafficDays)
 	go srv.Traffic.Run(context.Background().Done())
+	srv.AgentOfProcess = agentOfProcess
 	if countMessages != nil {
 		countMessages(srv.Traffic, adm.CountMessages) // messages between Claude sessions, from transcripts
 	}

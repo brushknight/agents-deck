@@ -26,8 +26,8 @@ func TestTree(t *testing.T) {
     m7q2xd "Garden lead" working
       p4n8sa "Garden engineer" waiting 34m  stuck
       r2v6tc "Garden design" error
-  w9e1ka "Research" idle  solo
-orphans: x1y2z3 "Garden QA" (Garden app: no lead)
+  w9e1ka "Research" idle
+  x1y2z3 "Garden QA" idle
 `
 	if got := Tree(f, agents, TreeOpts{}, now); got != want {
 		t.Errorf("tree:\n%s\nwant:\n%s", got, want)
@@ -37,7 +37,6 @@ orphans: x1y2z3 "Garden QA" (Garden app: no lead)
     m7q2xd "Garden lead" working
       p4n8sa "Garden engineer" waiting 34m  stuck
       r2v6tc "Garden design" error
-orphans: x1y2z3 "Garden QA" (Garden app: no lead)
 `
 	if got := Tree(f, agents, TreeOpts{ProblemsOnly: true}, now); got != problems {
 		t.Errorf("problems only:\n%s", got)
@@ -51,7 +50,10 @@ orphans: x1y2z3 "Garden QA" (Garden app: no lead)
 	if got := Tree(f, agents, TreeOpts{Project: "nope"}, now); got != "no agents\n" {
 		t.Errorf("no match: %q", got)
 	}
-	if got := Tree(Empty(), agents[4:5], TreeOpts{}, now); got != "w9e1ka \"Research\" idle  solo\n" {
+	// No root: agents the file doesn't name stand alone, marked solo.
+	solo := []model.Agent{agents[4]}
+	Place(Empty(), solo)
+	if got := Tree(Empty(), solo, TreeOpts{}, now); got != "w9e1ka \"Research\" idle  solo\n" {
 		t.Errorf("no team file: %q", got)
 	}
 	// A lead that is gone: its reports are orphans, with the reason.

@@ -2,9 +2,13 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -68,8 +72,18 @@ func TestMapViews(t *testing.T) {
 			}
 		}
 	}
-	if m.View.Zoom != 0.5 || m.View.Center.X != 10 || m.Groups[0].X != -50 || m.Groups[0].W != 1200 {
+	// The zoom and centre came with no arrangement (a page from before an
+	// upgrade): they don't stick, the moves do.
+	if m.View.Zoom != 1 || m.View.Center.X != 0 || m.Groups[0].X != -50 || m.Groups[0].W != 1200 {
 		t.Errorf("view %+v, groups %+v", m.View, m.Groups)
+	}
+	// With the arrangement the map showed, they stick.
+	body := fmt.Sprintf(`{"zoom": 0.5, "center": {"x": 10, "y": 20}, "arranged": %d}`, m.View.Arranged)
+	if w := do(h, "PUT", "/v1/map/views/Wall", body, nil); w.Code != 204 {
+		t.Fatalf("PUT: %d %s", w.Code, w.Body)
+	}
+	if m = getMapOf(t, s, "Wall"); m.View.Zoom != 0.5 || m.View.Center.X != 10 || m.View.Arranged == 0 {
+		t.Errorf("view after a zoom with its arrangement: %+v", m.View)
 	}
 	if teamsJSON(t, s) != before {
 		t.Error("a drag changed the team file")
@@ -122,8 +136,9 @@ func TestGetHierarchy(t *testing.T) {
 	h := s.LocalHandler()
 	_, out := rpc(h, "/mcp", tok["looker"], call("get_hierarchy", nil))
 	text, isErr := toolText(t, out)
-	want := "lead night1 \"Night shift\" idle\n  busy \"busy\" working\n    ask \"ask\" waiting"
-	if isErr || !strings.HasPrefix(text, want) || !strings.Contains(text, `ext "elsewhere" idle  solo`) {
+	// Agents the file doesn't name sit under the root.
+	want := "lead night1 \"Night shift\" idle\n  a1 \"one\" idle\n  busy \"busy\" working\n    ask \"ask\" waiting"
+	if isErr || !strings.HasPrefix(text, want) || !strings.Contains(text, "\n  ext \"elsewhere\" idle\n") || strings.Contains(text, "solo") {
 		t.Errorf("get_hierarchy:\n%s", text)
 	}
 	_, out = rpc(h, "/mcp", tok["looker"], call("list_agents", nil))
@@ -209,5 +224,123 @@ func TestMCPProjectFilter(t *testing.T) {
 		if w.Code != 401 || strings.Contains(w.Body.String(), "lead1") {
 			t.Errorf("%s with a revoked token: %d %s", name, w.Code, w.Body)
 		}
+	}
+}
+
+// TestMapBeforeTeams: a map read before the team file is known (it didn't
+// read) saves nothing, so the upgrade to a new arrangement never runs on a
+// flat tree; the first read after the team file is saved upgrades the view
+// and keeps a drag that is still good.
+func TestMapBeforeTeams(t *testing.T) {
+	dir := t.TempDir()
+	teamsPath, viewsPath := filepath.Join(dir, "teams.json"), filepath.Join(dir, "map-views.json")
+	if err := os.WriteFile(teamsPath, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saved := `{"version": 1, "views": {"Desk": {"zoom": 0.5, "center": {"x": 0, "y": 0}, "arranged": 9,
+  "nodes": {"e5": {"x": 2004, "y": 516, "at": "2026-01-02T03:04:05Z", "hand": true}}, "groups": {}}}}
+`
+	if err := os.WriteFile(viewsPath, []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := teamServer(t)
+	book, err := teams.Open(teamsPath)
+	if err == nil || book.Known() {
+		t.Fatalf("a broken team file: err %v, known %v", err, book.Known())
+	}
+	s.Teams = book
+	s.Store.Team = func(agents []model.Agent) { teams.Place(book.Get(), agents) }
+	if s.Views, err = teams.OpenViews(viewsPath); err != nil {
+		t.Fatal(err)
+	}
+	h := s.UnixHandler(nil)
+	for _, path := range []string{"/v1/map?view=Desk", "/v1/map?view=Desk&open=1"} {
+		if w := do(h, "GET", path, "", nil); w.Code != 200 {
+			t.Fatalf("GET %s: %d %s", path, w.Code, w.Body)
+		}
+		if raw, _ := os.ReadFile(viewsPath); string(raw) != saved {
+			t.Fatalf("GET %s before the team file wrote the views:\n%s", path, raw)
+		}
+	}
+	// Tidy up before the team file: saved, but the view isn't upgraded yet.
+	if w := do(h, "PUT", "/v1/map/views/Desk", `{"arrange": true}`, nil); w.Code != 204 {
+		t.Fatalf("Tidy up: %d %s", w.Code, w.Body)
+	}
+	if l := s.Views.Get("Desk"); l.Arranged != 9 || !l.Nodes["e5"].Hand {
+		t.Fatalf("Tidy up before the team file: arranged %d, e5 %+v", l.Arranged, l.Nodes["e5"])
+	}
+	do(h, "GET", "/v1/map?view=Desk", "", nil)
+	if l := s.Views.Get("Desk"); l.Arranged != 9 {
+		t.Fatalf("a read after Tidy up, before the team file: arranged %d", l.Arranged)
+	}
+	if w := do(h, "PUT", "/v1/teams", gardenTeams, nil); w.Code != 204 {
+		t.Fatalf("PUT /v1/teams: %d %s", w.Code, w.Body)
+	}
+	var m teams.Map
+	w := do(h, "GET", "/v1/map?view=Desk&open=1", "", nil)
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+		t.Fatalf("map: %d %s", w.Code, w.Body)
+	}
+	if m.View.Arranged != 10 {
+		t.Errorf("arranged %d after the team file, want 10", m.View.Arranged)
+	}
+	for _, n := range m.Nodes {
+		if n.ID == "e5" && (n.X != 2004 || n.Y != 516) {
+			t.Errorf("e5 at %g, %g: its drag to 2004, 516 went", n.X, n.Y)
+		}
+	}
+	if l := s.Views.Get("Desk"); l.Arranged != 10 || !l.Nodes["e5"].Hand {
+		t.Errorf("saved: arranged %d, e5 %+v", l.Arranged, l.Nodes["e5"])
+	}
+}
+
+// TestMapPrunesGone: a spot moved by hand outlasts its agent. Once the deck
+// has its full agent list (DeckSettled), the map's opening read forgets the
+// spot of an agent gone from the deck and the team file only when it was
+// last moved more than 30 days ago; live reads forget nothing. d4, named in
+// the team file but not on the deck, keeps its spot.
+func TestMapPrunesGone(t *testing.T) {
+	s := viewServer(t)
+	h := s.UnixHandler(nil)
+	if w := do(h, "PUT", "/v1/teams", gardenTeams, nil); w.Code != 204 {
+		t.Fatalf("PUT /v1/teams: %d %s", w.Code, w.Body)
+	}
+	getMapOf(t, s, "Desk")
+	if w := do(h, "PUT", "/v1/map/views/Desk", `{"nodes": {"d4": {"x": 2004, "y": 516}, "zz9": {"x": 2244, "y": 516}}}`, nil); w.Code != 204 {
+		t.Fatalf("PUT views: %d %s", w.Code, w.Body)
+	}
+	getMapOf(t, s, "Desk")
+	if l := s.Views.Get("Desk"); !l.Nodes["zz9"].Hand {
+		t.Fatalf("zz9's spot went before the deck had its agent list")
+	}
+	// A drag 31 days ago, of another agent gone from the deck.
+	if err := s.Views.Apply("Desk", teams.Move{Nodes: map[string]teams.Point{"zz8": {X: 2484, Y: 516}}}, time.Now().Add(-31*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	settled := false
+	s.DeckSettled = func() bool { return settled }
+	getMapOf(t, s, "Desk&open=1")
+	if _, ok := s.Views.Get("Desk").Nodes["zz8"]; !ok {
+		t.Fatalf("zz8's spot went before the deck settled")
+	}
+	settled = true
+	// Live reads never forget a spot.
+	getMapOf(t, s, "Desk")
+	for _, id := range []string{"zz8", "zz9", "d4"} {
+		if _, ok := s.Views.Get("Desk").Nodes[id]; !ok {
+			t.Errorf("a live read dropped %s's spot", id)
+		}
+	}
+	// Opening the map forgets only the hand spot last moved over 30 days ago.
+	getMapOf(t, s, "Desk&open=1")
+	l := s.Views.Get("Desk")
+	if _, ok := l.Nodes["zz8"]; ok {
+		t.Errorf("zz8 (gone, moved 31 days ago) kept its spot")
+	}
+	if !l.Nodes["zz9"].Hand {
+		t.Errorf("zz9 (gone, moved just now) lost its spot")
+	}
+	if !l.Nodes["d4"].Hand {
+		t.Errorf("d4 (still in the team file) lost its spot")
 	}
 }
