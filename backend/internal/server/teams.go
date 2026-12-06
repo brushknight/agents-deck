@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/teams"
 )
@@ -58,7 +59,17 @@ func (s *Server) getMap(w http.ResponseWriter, r *http.Request) {
 
 // agentMap is the map of view as the caller sees it.
 func (s *Server) agentMap(r *http.Request, view string) teams.Map {
-	m := teams.BuildMap(s.teamFile(), s.View(s.Store.Snapshot(), callerOf(r)).Agents, view)
+	agents := s.View(s.Store.Snapshot(), callerOf(r)).Agents
+	m := teams.BuildMap(s.teamFile(), agents, view)
+	if s.Views != nil {
+		project := make(map[string]string, len(agents))
+		for _, a := range agents {
+			if a.Project != nil {
+				project[a.ID] = a.Project.Name
+			}
+		}
+		s.Views.Place(view, &m, project, time.Now())
+	}
 	if s.Traffic != nil {
 		m.Traffic = s.Traffic.Pairs()
 	}
@@ -72,4 +83,29 @@ func viewOf(r *http.Request) (string, bool) {
 		return teams.DefaultView, true
 	}
 	return v, teams.ValidView(v)
+}
+
+// MaxViewBytes caps a PUT /v1/map/views body.
+const MaxViewBytes = 256 << 10
+
+// putView: PUT /v1/map/views/{name}, the positions and group frames that
+// moved (and the zoom and centre, when they changed). It never touches the
+// team file.
+func (s *Server) putView(w http.ResponseWriter, r *http.Request) {
+	if s.Views == nil {
+		writeErr(w, http.StatusNotImplemented, "this deck keeps no map positions")
+		return
+	}
+	var m teams.Move
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxViewBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&m); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad body: "+err.Error())
+		return
+	}
+	if err := s.Views.Apply(r.PathValue("name"), m, time.Now()); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

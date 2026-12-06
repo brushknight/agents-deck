@@ -156,6 +156,9 @@ type Server struct {
 	// Traffic records the calls aimed at agents (traffic.go): the agent map's
 	// pulses, and day files for statistics. nil: none kept.
 	Traffic *traffic.Log
+	// Views keeps the map's positions per view (map-views.json). nil: the
+	// map has no positions, and PUT /v1/map/views is refused.
+	Views *teams.Views
 
 	// Guard holds what can wait while the computer is busy (cpuguard):
 	// queued prompts. Starting agents is never held. nil: nothing is held.
@@ -233,6 +236,7 @@ func (s *Server) api() http.Handler {
 	mux.HandleFunc("GET /v1/teams", s.getTeams)
 	mux.HandleFunc("PUT /v1/teams", s.putTeams)
 	mux.HandleFunc("GET /v1/map", s.getMap)
+	mux.HandleFunc("PUT /v1/map/views/{name}", s.putView)
 	mux.HandleFunc("POST /v1/stash", s.postStash)
 	mux.HandleFunc("POST /v1/magic/view", s.postMagicView)
 	mux.HandleFunc("POST /v1/agents/{id}/answer", func(w http.ResponseWriter, r *http.Request) {
@@ -557,7 +561,8 @@ func (s *Server) act(w http.ResponseWriter, err error) {
 
 // events streams full snapshots: one on connect, one per change (debounced),
 // pings every 15s; "map" (the map of ?view=) when the team file changes, and
-// "traffic" for each call aimed at an agent.
+// "traffic" for each call aimed at an agent. "map" also follows a view's
+// positions changing.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
@@ -581,6 +586,12 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		c, cancel := s.Teams.Subscribe()
 		defer cancel()
 		team = c
+	}
+	var moved <-chan struct{} // "map" when a view's positions changed
+	if s.Views != nil {
+		c, cancel := s.Views.Subscribe()
+		defer cancel()
+		moved = c
 	}
 	var pulses <-chan traffic.Event // "traffic": one per call aimed at an agent
 	if s.Traffic != nil {
@@ -628,6 +639,13 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			}
 			fl.Flush()
 		case <-team:
+			b, _ := json.Marshal(s.agentMap(r, view))
+			_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			if _, err := fmt.Fprintf(w, "event: map\ndata: %s\n\n", b); err != nil {
+				return
+			}
+			fl.Flush()
+		case <-moved:
 			b, _ := json.Marshal(s.agentMap(r, view))
 			_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			if _, err := fmt.Fprintf(w, "event: map\ndata: %s\n\n", b); err != nil {

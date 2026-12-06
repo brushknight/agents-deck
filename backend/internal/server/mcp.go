@@ -302,7 +302,8 @@ var mcpTools = []mcpTool{
 	{Name: "list_agents", Title: "List agents",
 		Description: "Every agent on the deck, compact: id, title, folder, tool, where it runs, status (starting, running, waiting, idle, error, exited), " +
 			"what it is doing, the question it waits on (with option keys to pass to answer), context use, working subagents, " +
-			"queued (prompts waiting for its turn to end), acceptsPrompts (whether send_prompt can reach it) and project (the project its folder is in). " +
+			"queued (prompts waiting for its turn to end), acceptsPrompts (whether send_prompt can reach it), project (the project its folder is in) " +
+			"and parent (the agent it reports to; get_hierarchy shows the whole tree). " +
 			"Pass project (a project's name or id) to list only that project's agents. Start here, and call again to follow progress.",
 		InputSchema: schema(nil, map[string]any{"project": prop("string", "Only agents in this project: its name (any case) or its id.")}), Annotations: map[string]any{"readOnlyHint": true}},
 	{Name: "get_agent", Title: "Get an agent",
@@ -386,6 +387,7 @@ func init() {
 		"start_agent":   toolStartAgent,
 		"list_sessions": toolListSessions,
 		"add_session":   toolAddSession,
+		"get_hierarchy": toolGetHierarchy, // mcp_hierarchy.go
 		// mcp_projects.go
 		"list_projects":  toolListProjects,
 		"create_project": toolCreateProject,
@@ -393,6 +395,7 @@ func init() {
 		"remove_project": toolRemoveProject,
 	}
 	mcpTools = append(mcpTools, projectTools...)
+	mcpTools = append(mcpTools, hierarchyTool)
 }
 
 // call runs one API request as who and turns a failure into a plain error.
@@ -498,12 +501,13 @@ type mcpAgentRow struct {
 	Unseen         bool       `json:"finishedUnseen,omitempty"`
 	AcceptsPrompts bool       `json:"acceptsPrompts"`
 	Project        string     `json:"project,omitempty"` // its project's name
+	Parent         string     `json:"parent,omitempty"`  // the agent it reports to (the team file; get_hierarchy shows the tree)
 }
 
 func rowOf(a model.Agent) mcpAgentRow {
 	r := mcpAgentRow{ID: a.ID, Title: a.Title, Folder: a.Folder, Tool: a.Tool, RunsIn: runsIn(a), Status: string(a.Status),
 		LastPrompt: clip(a.LastPrompt, 160), LastAnswer: clip(a.LastAnswer, 160), Waiting: promptOf(a.Waiting, false), Subagents: len(a.Subagents), Queued: a.Queued,
-		Unseen: a.Unseen, AcceptsPrompts: acceptsPrompts(a)}
+		Unseen: a.Unseen, AcceptsPrompts: acceptsPrompts(a), Parent: a.Parent}
 	if a.AITitle != "" {
 		r.Title = a.Title + " (" + a.AITitle + ")"
 	}

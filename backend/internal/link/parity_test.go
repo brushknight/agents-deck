@@ -14,6 +14,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/teams"
 )
 
 const repo = "../../.."
@@ -334,6 +335,77 @@ func TestLimitsParity(t *testing.T) {
 	}
 	if w := s.Windows[1]; w.Label != "Fable week" || !w.Hit || w.Level != linkpb.LimitLevel_LIMIT_OUT || w.Used != 100 {
 		t.Errorf("fable: %+v", w)
+	}
+}
+
+// The agent map's exception to parity, agreed for this map only: boards
+// can't draw a map, so positions, frames, lines and traffic stay web-only,
+// and only its problem lists go over Deck Link (get_map). Nothing else may
+// join this list: a new map field goes to boards, or the exception is
+// agreed again.
+type parityException struct {
+	fields    []string // GET /v1/map's fields with no Deck Link side
+	endpoints []string // map endpoints with no Deck Link command
+}
+
+var agentMapWebOnly = parityException{
+	fields:    []string{"groups", "lines", "nodes", "traffic", "view"},
+	endpoints: []string{"PUT /v1/map/views/{name}"},
+}
+
+func TestMapParity(t *testing.T) {
+	// Every field of the map is either the problem lists, which boards get,
+	// or named in the exception.
+	typ := reflect.TypeOf(teams.Map{})
+	var webOnly []string
+	for i := range typ.NumField() {
+		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		if name == "problems" {
+			continue
+		}
+		webOnly = append(webOnly, name)
+	}
+	sort.Strings(webOnly)
+	if strings.Join(webOnly, " ") != strings.Join(agentMapWebOnly.fields, " ") {
+		t.Errorf("GET /v1/map fields without Deck Link: %v; the agreed exception is %v", webOnly, agentMapWebOnly.fields)
+	}
+	// The problem lists match MapProblems field for field.
+	pb := (&linkpb.MapProblems{}).ProtoReflect().Descriptor().Fields()
+	pt := reflect.TypeOf(teams.Problems{})
+	for i := range pt.NumField() {
+		name, _, _ := strings.Cut(pt.Field(i).Tag.Get("json"), ",")
+		if pb.ByName(protoreflect.Name(name)) == nil || pb.ByName(protoreflect.Name(name+"_total")) == nil {
+			t.Errorf("problems.%s has no %s and %s_total in MapProblems", name, name, name)
+		}
+	}
+	// The web-only endpoints are documented, have no route, and are the only
+	// map endpoints without one.
+	doc, err := os.ReadFile(repo + "/docs/protocol.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	routed := map[string]bool{}
+	for _, r := range Routes {
+		for _, one := range strings.Split(r, " | ") {
+			routed[one] = true
+		}
+	}
+	exempt := map[string]bool{}
+	for _, e := range agentMapWebOnly.endpoints {
+		exempt[e] = true
+		if routed[e] {
+			t.Errorf("%s has a Deck Link route: take it off the exception", e)
+		}
+	}
+	for _, m := range regexp.MustCompile("(?m)^\\| (GET|POST|PUT|DELETE) \\| `(/v1/map[^`]*)`").FindAllStringSubmatch(string(doc), -1) {
+		e := m[1] + " " + m[2]
+		if !routed[e] && !exempt[e] {
+			t.Errorf("map endpoint %s has no Deck Link command and isn't in the agreed exception", e)
+		}
+		delete(exempt, e)
+	}
+	for e := range exempt {
+		t.Errorf("%s is in the exception but not in docs/protocol.md", e)
 	}
 }
 
