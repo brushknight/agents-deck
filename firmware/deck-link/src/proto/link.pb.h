@@ -514,8 +514,10 @@ typedef struct _agentsdeck_link_v1_AccountList {
 } agentsdeck_link_v1_AccountList;
 
 typedef struct _agentsdeck_link_v1_AgentLink {
-    char a[12];
+    char a[12]; /* agent id, without the machine tag */
     char b[12];
+    char a_tag[9]; /* a's machine tag when it runs on another machine (its web id is a@a_tag); "" on this one */
+    char b_tag[9];
 } agentsdeck_link_v1_AgentLink;
 
 /* The links between agents (GET /v1/links): the first few pairs, each with
@@ -1028,7 +1030,7 @@ extern "C" {
 #define agentsdeck_link_v1_AccountInfo_init_default {"", "", 0}
 #define agentsdeck_link_v1_MachineList_init_default {0, {agentsdeck_link_v1_MachineInfo_init_default, agentsdeck_link_v1_MachineInfo_init_default, agentsdeck_link_v1_MachineInfo_init_default, agentsdeck_link_v1_MachineInfo_init_default}}
 #define agentsdeck_link_v1_LinkList_init_default {0, {agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default}, 0}
-#define agentsdeck_link_v1_AgentLink_init_default {"", ""}
+#define agentsdeck_link_v1_AgentLink_init_default {"", "", "", ""}
 #define agentsdeck_link_v1_MachineInfo_init_default {"", 0, 0, 0, "", 0, 0}
 #define agentsdeck_link_v1_QueueList_init_default {0, {agentsdeck_link_v1_QueuedPrompt_init_default, agentsdeck_link_v1_QueuedPrompt_init_default, agentsdeck_link_v1_QueuedPrompt_init_default, agentsdeck_link_v1_QueuedPrompt_init_default}, 0}
 #define agentsdeck_link_v1_QueuedPrompt_init_default {"", "", "", 0}
@@ -1102,7 +1104,7 @@ extern "C" {
 #define agentsdeck_link_v1_AccountInfo_init_zero {"", "", 0}
 #define agentsdeck_link_v1_MachineList_init_zero {0, {agentsdeck_link_v1_MachineInfo_init_zero, agentsdeck_link_v1_MachineInfo_init_zero, agentsdeck_link_v1_MachineInfo_init_zero, agentsdeck_link_v1_MachineInfo_init_zero}}
 #define agentsdeck_link_v1_LinkList_init_zero    {0, {agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero}, 0}
-#define agentsdeck_link_v1_AgentLink_init_zero   {"", ""}
+#define agentsdeck_link_v1_AgentLink_init_zero   {"", "", "", ""}
 #define agentsdeck_link_v1_MachineInfo_init_zero {"", 0, 0, 0, "", 0, 0}
 #define agentsdeck_link_v1_QueueList_init_zero   {0, {agentsdeck_link_v1_QueuedPrompt_init_zero, agentsdeck_link_v1_QueuedPrompt_init_zero, agentsdeck_link_v1_QueuedPrompt_init_zero, agentsdeck_link_v1_QueuedPrompt_init_zero}, 0}
 #define agentsdeck_link_v1_QueuedPrompt_init_zero {"", "", "", 0}
@@ -1260,6 +1262,8 @@ extern "C" {
 #define agentsdeck_link_v1_AccountList_accounts_tag 1
 #define agentsdeck_link_v1_AgentLink_a_tag       1
 #define agentsdeck_link_v1_AgentLink_b_tag       2
+#define agentsdeck_link_v1_AgentLink_a_tag_tag   3
+#define agentsdeck_link_v1_AgentLink_b_tag_tag   4
 #define agentsdeck_link_v1_LinkList_links_tag    1
 #define agentsdeck_link_v1_LinkList_total_tag    2
 #define agentsdeck_link_v1_MachineInfo_name_tag  1
@@ -1983,7 +1987,9 @@ X(a, STATIC,   SINGULAR, UINT32,   total,             2)
 
 #define agentsdeck_link_v1_AgentLink_FIELDLIST(X, a_) \
 X(a_, STATIC,   SINGULAR, STRING,   a,                 1) \
-X(a_, STATIC,   SINGULAR, STRING,   b,                 2)
+X(a_, STATIC,   SINGULAR, STRING,   b,                 2) \
+X(a_, STATIC,   SINGULAR, STRING,   a_tag,             3) \
+X(a_, STATIC,   SINGULAR, STRING,   b_tag,             4)
 #define agentsdeck_link_v1_AgentLink_CALLBACK NULL
 #define agentsdeck_link_v1_AgentLink_DEFAULT NULL
 
@@ -2248,7 +2254,7 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_Activity_size         155
 #define agentsdeck_link_v1_AddLive_size          52
 #define agentsdeck_link_v1_AgentChanged_size     3982
-#define agentsdeck_link_v1_AgentLink_size        26
+#define agentsdeck_link_v1_AgentLink_size        46
 #define agentsdeck_link_v1_AgentRemoved_size     13
 #define agentsdeck_link_v1_Agent_size            3979
 #define agentsdeck_link_v1_Answer_size           39
@@ -2274,7 +2280,7 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_LimitWindow_size      40
 #define agentsdeck_link_v1_Limits_size           812
 #define agentsdeck_link_v1_LinkConfig_size       2
-#define agentsdeck_link_v1_LinkList_size         454
+#define agentsdeck_link_v1_LinkList_size         774
 #define agentsdeck_link_v1_ListAccounts_size     0
 #define agentsdeck_link_v1_ListHats_size         0
 #define agentsdeck_link_v1_ListLive_size         0

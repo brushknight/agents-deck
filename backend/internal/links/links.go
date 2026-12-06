@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
@@ -75,44 +76,61 @@ type Book struct {
 	subs  map[chan struct{}]bool
 }
 
-// Open reads the links file at path ("" = memory only). A missing file has
-// no links; a file that doesn't parse, has another version or holds a bad
-// link is an error, and the book starts empty so the deck still runs.
+// Open reads the links file at path ("" keeps the links in memory only). A
+// missing file is no links. A file that can't be read is kept beside it as
+// links.json.bad-<unix time> (mode 0600) and the book starts empty, so the
+// next save can't wipe the links in it; the error says where it went.
 func Open(path string) (*Book, error) {
 	b := &Book{path: path, links: []Pair{}, subs: map[chan struct{}]bool{}}
 	if path == "" {
 		return b, nil
 	}
-	raw, err := os.ReadFile(path)
+	links, err := read(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return b, nil
 	}
 	if err != nil {
-		return b, err
+		bad := fmt.Sprintf("%s.bad-%d", path, time.Now().Unix())
+		if rerr := os.Rename(path, bad); rerr != nil {
+			return b, fmt.Errorf("%w (and keeping it failed: %v)", err, rerr)
+		}
+		_ = os.Chmod(bad, 0o600)
+		return b, fmt.Errorf("%w: kept as %s, starting with no links", err, filepath.Base(bad))
+	}
+	b.links = links
+	return b, nil
+}
+
+// read is the links in the file at path, each pair once, sorted.
+func read(path string) ([]Pair, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
 	}
 	var f File
 	if err := json.Unmarshal(raw, &f); err != nil {
-		return b, fmt.Errorf("%s: %w", filepath.Base(path), err)
+		return nil, fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
 	if f.Version != Version {
-		return b, fmt.Errorf("%s: version %d, this deck reads %d", filepath.Base(path), f.Version, Version)
+		return nil, fmt.Errorf("%s: version %d, this deck reads %d", filepath.Base(path), f.Version, Version)
 	}
 	if len(f.Links) > Max {
-		return b, fmt.Errorf("%s: %d links, at most %d", filepath.Base(path), len(f.Links), Max)
+		return nil, fmt.Errorf("%s: %d links, at most %d", filepath.Base(path), len(f.Links), Max)
 	}
 	seen := map[Pair]bool{}
 	for _, l := range f.Links {
 		p, err := NewPair(l[0], l[1])
 		if err != nil {
-			return b, fmt.Errorf("%s: %w", filepath.Base(path), err)
+			return nil, fmt.Errorf("%s: %w", filepath.Base(path), err)
 		}
 		seen[p] = true
 	}
+	out := []Pair{}
 	for p := range seen {
-		b.links = append(b.links, p)
+		out = append(out, p)
 	}
-	sortPairs(b.links)
-	return b, nil
+	sortPairs(out)
+	return out, nil
 }
 
 // All is every link, sorted.
@@ -173,7 +191,9 @@ func (b *Book) Unlink(a, c string) (bool, error) {
 }
 
 // Drop removes every link of id (the agent was removed) and saves the file.
-// It says how many went.
+// It says how many went. Only agents of this deck are dropped: the links of
+// an agent mirrored from another machine stay when it goes away, so they come
+// back with it (and outlive it if it never does).
 func (b *Book) Drop(id string) (int, error) {
 	n := 0
 	_, err := b.change(func(ls []Pair) ([]Pair, error) {
