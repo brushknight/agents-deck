@@ -401,9 +401,10 @@ the top of its line; agents of the same rank are on one level.
   row of its own, centred, so lines run down.
   After that a tile stays where it is: a new link or rank moves nothing. A new agent lands next to
   its project's tiles (an agent with no project, next to the others with none). When an agent's
-  project changes, its tile moves next to the new project's once, unless you dragged it.
+  project changes, its tile moves next to the new project's once, even if you dragged it.
 - **Gone agents:** when the map opens, it forgets the tiles of agents no longer on the deck; one you
-  dragged keeps its spot for 30 days, for when it comes back.
+  dragged keeps its spot for 30 days, for when it comes back. It waits two minutes after the deck
+  starts, so every agent is listed, and does nothing while another machine is joined.
 - **Views:** each named view (`Desk`, `Wall`) keeps its own positions, zoom and centre, in
   `map-views.json` in the data folder. A tile you drag stays where you drop it. Tidy up puts every
   tile you didn't drag back in the automatic layout; Re-arrange all moves the dragged ones too.

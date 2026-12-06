@@ -102,10 +102,29 @@ func TestOpenBadFiles(t *testing.T) {
 		"badid":   `{"version": 1, "links": [["a1", "No Such"]]}`,
 		"toomany": `{"version": 1, "links": [` + strings.Repeat(`["a1","b1"],`, Max) + `["a1","b2"]]}`,
 	} {
-		p := filepath.Join(dir, name+".json")
+		d := filepath.Join(dir, name)
+		os.Mkdir(d, 0o700)
+		p := filepath.Join(d, "links.json")
 		os.WriteFile(p, []byte(body), 0o600)
-		if b, err := Open(p); err == nil || len(b.All()) != 0 {
+		b, err := Open(p)
+		if err == nil || len(b.All()) != 0 {
 			t.Errorf("%s: %v %v", name, err, b.All())
+		}
+		// The bad file is kept aside, and a new link doesn't overwrite it.
+		if _, err := b.Link("k3f9a2", "m7q2xd"); err != nil {
+			t.Fatalf("%s: link: %v", name, err)
+		}
+		bad, _ := filepath.Glob(p + ".bad-*")
+		if len(bad) != 1 {
+			t.Fatalf("%s: kept copies %v", name, bad)
+		}
+		raw, _ := os.ReadFile(bad[0])
+		fi, _ := os.Stat(bad[0])
+		if string(raw) != body || fi.Mode().Perm() != 0o600 {
+			t.Errorf("%s: kept copy changed: %q %v", name, raw, fi.Mode())
+		}
+		if !strings.Contains(err.Error(), filepath.Base(bad[0])) {
+			t.Errorf("%s: the error doesn't say where it went: %v", name, err)
 		}
 	}
 	// Repeats (either way round) are kept once.
