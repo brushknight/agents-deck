@@ -36,11 +36,21 @@
  * @property {boolean} stuck
  */
 /**
+ * Traffic of one kind between two agents in the last 24 hours (GET /v1/map "traffic").
+ * @typedef {Object} MapTraffic
+ * @property {string} from
+ * @property {string} to
+ * @property {string} kind
+ * @property {number} count1h
+ * @property {string} last
+ */
+/**
  * GET /v1/map's body (groups and problems are read by the server's other readers).
  * @typedef {Object} MapData
  * @property {MapViewInfo} view
  * @property {MapNode[]} nodes
  * @property {string[][]} lines  one per link: [higher rank, lower rank]
+ * @property {MapTraffic[]} traffic
  */
 /**
  * An agent from /v1/state, as the service sends it (docs/protocol.md).
@@ -70,7 +80,9 @@ const CHIP_ZOOM = 0.4; // below this zoom, tiles turn into name chips (when CHIP
 /** Far-zoom chips and dots. Off: full tile cards at every zoom. One switch, so chips can come back. */
 const CHIPS = false;
 const PIPE = 'rgba(255, 255, 255, 0.12)'; // the website's pipe: the site's neutral grey
+const QMARK = '#9A968C'; // the "?" node: the site's muted ink
 const PIPE_LIGHT = 'rgba(10, 10, 10, 0.22)'; // the light wall's pipe
+const QMARK_LIGHT = '#55524B';
 const LINE_PX = 1.5; // a pipe's width on screen
 const MIN_ZOOM = 0.125; // the server's floor (agentmap.MaxZoom 8)
 const ZOOMS = [0.125, 0.15, 0.25, 0.35, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2];
@@ -214,8 +226,31 @@ function el(tag, attrs = {}, ...kids) {
  * @property {number[]} radii
  * @property {string} a  one agent's id
  * @property {string} b  the other's
+ * @property {boolean} [unknown]  from a "?" node: a sender the deck couldn't name
+ * @property {boolean} [traffic]  a route two agents' messages took (trafficPipes), not a link's line
+ * @property {boolean} [ride]  a traffic route along lines already drawn (two agents under one): never
+ *   drawn itself, only the path its comets take
  * @property {PipePath} [path]  how it is drawn (pipePath), built once
  */
+
+// QNODE: the "?" node, in map units: how far from its agent, and its radius.
+const QNODE = { off: 70, r: 13 };
+
+/** qnodeSpot: where an agent's "?" node goes, and the edge its line meets: to the right, else
+ * the left, else below, whichever no tile covers; in a full grid, just under the tile, in the gap
+ * above the next row's tags. @param {MapNode} n @param {Map<string, MapNode>} at
+ * @returns {MapPoint[]} the node's centre, then the tile's edge */
+function qnodeSpot(n, at) {
+  const sides = [
+    [{ x: n.x + T + QNODE.off, y: n.y + T / 2 }, { x: n.x + T, y: n.y + T / 2 }],
+    [{ x: n.x - QNODE.off, y: n.y + T / 2 }, { x: n.x, y: n.y + T / 2 }],
+    [{ x: n.x + T / 2, y: n.y + T + QNODE.off }, { x: n.x + T / 2, y: n.y + T }],
+    [{ x: n.x + T / 2, y: n.y + T + QNODE.r + 8 }, { x: n.x + T / 2, y: n.y + T }],
+  ];
+  const r = QNODE.r + 6;
+  const free = ([c]) => ![...at.values()].some((o) => c.x + r > o.x && c.x - r < o.x + T && c.y + r > o.y - 30 && c.y - r < o.y + T);
+  return sides.find(free) || sides[3];
+}
 
 // The pipes follow the design:
 // the faint 1.5 px line with round corners of radius R0, one for every link. Here a link's higher
@@ -266,6 +301,10 @@ const MAX_LANES = Math.floor((T - 2 * EDGE) / GAP) + 1;
 // With 72 between rows, three runs deep reach 24 + 2 * 12 = 48: 24 above the row.
 const RUN_FLOOR = GRID;
 const MIN_SPACE = 3; // the closest two pipes come, when a bundle or a corridor is short of room
+// A traffic route of its own runs in the gap under a row, on a lane of the half grid (the design, row
+// b), the first of these that no link's run or other route takes there: the gap's middle first,
+// and all clear of the tags over the next row (ROW_GAP - TAG_H under the row).
+const LANES = [3 * GAP, 2 * GAP, GAP];
 const CROSS_COST = 5000; // a crossing costs more than any detour a route could take instead
 // A block's pipes that turn above their row (more than one column a side)
 // turn BRANCH_TOP under the row above, GAP apart.
@@ -824,7 +863,8 @@ function shareChannel(jogs, y0, y1) {
 
 /**
  * The map's router: it lays out a pipe for every link. The map reaches its routing
- * only through this: drawing (hierarchyPipes). pipeRouter, below, is the one implementation today; an ELK-based router would be a second implementation of this same typedef.
+ * only through this: drawing (hierarchyPipes, and the comets that use its pipes). pipeRouter,
+ * below, is the one implementation today; an ELK-based router would be a second implementation of this same typedef.
  * @typedef {Object} Router
  * @property {(lines: string[][], at: Map<string, MapNode>) => MapPipe[]} layPipes
  *   one pipe for every [higher, lower] in lines, each with its a, b and path, given where the tiles
@@ -836,7 +876,7 @@ function shareChannel(jogs, y0, y1) {
 // of agents right under the one above them, which have no choice; then the pipes to agents further
 // down, round those.
 /**
- * The last pipes hierarchyPipes laid out, and what they were laid out for: the map draws a frame
+ * The last pipes hierarchyPipes laid out, and what they were laid out for: comets draw a frame
  * at a time, and the pipes only change when the lines, the tiles or the router do.
  * @typedef {Object} HierMemo
  * @property {string} key
@@ -1235,6 +1275,98 @@ function onStretch(a, u, v) {
  * @type {Router} */
 export const pipeRouter = { layPipes };
 
+/** clearX: where a traffic pipe runs down between rows: the x nearest want that keeps 4 from
+ * tiles (11 where it can) and, if it can, GAP from the links' lanes there (GAP / 2 at least; a gap
+ * between columns is narrow). @param {Map<string, MapNode>} at @param {MapPipe[]} hier
+ * @param {number} y0 @param {number} y1 @param {number} want @returns {number} */
+function clearX(at, hier, y0, y1, want) {
+  const lo = Math.min(y0, y1), hi = Math.max(y0, y1);
+  const lanes = hier.flatMap((p) => p.pts.slice(1).flatMap((q, i) => {
+    const a = p.pts[i];
+    return Math.abs(a.x - q.x) < 0.5 && Math.min(a.y, q.y) < hi && Math.max(a.y, q.y) > lo ? [q.x] : [];
+  }));
+  const obs = [...at.values()].filter((o) => o.y - TAG_H < hi && o.y + T > lo);
+  const near = (x) => Math.min(Infinity, ...lanes.map((l) => Math.abs(l - x)));
+  const ok = (x) => near(x) >= GAP / 2 - 0.01 && !obs.some((o) => x > o.x - 4 && x < o.x + T + 4);
+  const cands = [want, ...obs.flatMap((o) => [o.x - 11, o.x + T + 11]),
+    ...lanes.flatMap((l) => [l - GAP, l + GAP, l - GAP / 2, l + GAP / 2])].filter(ok);
+  if (!cands.length) return freeX(at, y0, y1, want, 11);
+  const cost = (x) => Math.abs(x - want) + (near(x) < GAP - 0.01 ? 200 : 0);
+  return cands.reduce((b, x) => (cost(x) < cost(b) ? x : b));
+}
+
+// trafficPipes: the way the messages between two agents in the last 24 hours travel (the design, row
+// b). Linked agents send their comets along the lines they have: two linked agents along their line
+// (a link's pipe, so nothing here), two agents linked with one agent above both up the one's pipe,
+// along that agent's bottom and down the other's (a ride route: no new pipe). Only agents with no
+// line in common get a route of their own: out of the tiles' bottoms, along a lane in the gap
+// under a row, never along a link's run; agents in different rows are joined down a free column
+// beside the higher one. A route of its own is no link's line: it is drawn only while a comet
+// runs on it, or while one of its agents is hovered or selected, dashed and thinner (strokeRoute).
+// It stays outside the Router: it is laid out from the Router's pipes, whatever lays those out.
+/** @param {MapData} m @param {Map<string, MapNode>} at @param {MapPipe[]} hier @returns {MapPipe[]} */
+function trafficPipes(m, at, hier) {
+  const has = new Set(hier.flatMap((p) => [`${p.a}>${p.b}`, `${p.b}>${p.a}`]));
+  const out = [];
+  /** @type {Map<string, MapPipe[]>} */
+  const into = new Map(); // the pipes into each agent, from the agents above it
+  for (const p of hier) into.set(p.b, [...(into.get(p.b) || []), p]);
+  // The hierarchy's level runs, a lane under a row is checked against.
+  const runs = hier.flatMap((p) => p.pts.slice(1).flatMap((q, i) => (Math.abs(p.pts[i].y - q.y) < 0.5 ? [[q.y, Math.min(q.x, p.pts[i].x), Math.max(q.x, p.pts[i].x)]] : [])));
+  /** @type {Map<number, number[][]>} a lane's height -> the [x0, x1] spans routes take on it */
+  const taken = new Map();
+  const lane = (y, x0, x1) => { // the first lane under the row at y free between x0 and x1
+    const lo = Math.min(x0, x1) - GAP / 2, hi = Math.max(x0, x1) + GAP / 2;
+    const free = (k) => !runs.some(([ry, a, b]) => Math.abs(ry - (y + k)) < 0.5 && a < hi && b > lo)
+      && !(taken.get(Math.round(y + k)) || []).some(([a, b]) => a < hi && b > lo);
+    const k = LANES.find(free) ?? LANES[0];
+    taken.set(Math.round(y + k), [...(taken.get(Math.round(y + k)) || []), [lo, hi]]);
+    return y + k;
+  };
+  for (const t of m.traffic || []) {
+    if (t.from === UNKNOWN && at.has(t.to)) { // a dashed line from a "?" beside the agent
+      const id = unknownID(t.to);
+      if (has.has(id)) continue;
+      has.add(id);
+      out.push({ pts: qnodeSpot(at.get(t.to), at), radii: [], a: id, b: t.to, unknown: true, traffic: true });
+      continue;
+    }
+    const key = `${t.from}>${t.to}`;
+    if (has.has(key) || !at.has(t.from) || !at.has(t.to) || t.from === t.to) continue;
+    has.add(key); has.add(`${t.to}>${t.from}`);
+    // Two agents linked with one agent above both: up the one's pipe, along its bottom, down the other's.
+    const pa = (into.get(t.from) || []).find((p) => (into.get(t.to) || []).some((q) => q.a === p.a));
+    const pb = pa && into.get(t.to).find((q) => q.a === pa.a);
+    if (pa && pb) {
+      // Pipes that share their first stretch part where they part: the comet turns there.
+      const same = (p, q) => Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) < 0.5;
+      let k = 0;
+      while (k < pa.pts.length - 1 && k < pb.pts.length - 1 && same(pa.pts[k], pb.pts[k])) k++;
+      const pts = k ? [...pa.pts.slice(k - 1).reverse(), ...pb.pts.slice(k)] : [...[...pa.pts].reverse(), ...pb.pts];
+      const radii = k ? [...pa.radii.slice(k - 1).reverse(), 0, ...pb.radii.slice(k - 1)] : [...[...pa.radii].reverse(), 0, 0, ...pb.radii];
+      out.push({ pts, radii, a: t.from, b: t.to, traffic: true, ride: true });
+      continue;
+    }
+    const an = at.get(t.from), bn = at.get(t.to);
+    const ax = an.x + T / 2, bx = bn.x + T / 2, ab = an.y + T, bb = bn.y + T;
+    if (Math.abs(an.y - bn.y) < T / 2) {
+      const y = lane(Math.max(ab, bb), ax, bx);
+      out.push({ ...mkPipe(t.from, t.to, [{ x: ax, y: ab }, { x: ax, y }, { x: bx, y }, { x: bx, y: bb }]), traffic: true });
+    } else {
+      // The higher agent's line goes down the free column beside it, then along under the lower
+      // agent's row: the long run stays under the lower row, clear of the lines above it.
+      const up = an.y < bn.y ? an : bn, lo = up === an ? bn : an;
+      const ux = up.x + T / 2, lx = lo.x + T / 2, ub = up.y + T, lb = lo.y + T;
+      const want = lo.x > up.x ? up.x + T + GAP : up.x - GAP; // off the gap's centre, where gutter lanes run
+      const gx = clearX(at, hier, ub + LANES[0], lb + LANES[0], want);
+      const yu = lane(ub, ux, gx), yl = lane(lb, gx, lx);
+      const pts = [{ x: ux, y: ub }, { x: ux, y: yu }, { x: gx, y: yu }, { x: gx, y: yl }, { x: lx, y: yl }, { x: lx, y: lb }];
+      out.push({ ...mkPipe(t.from, t.to, up === an ? pts : pts.reverse()), traffic: true });
+    }
+  }
+  return out;
+}
+
 /**
  * One piece of a pipe as drawn: a straight run, or a round corner (an arc).
  * @typedef {Object} PipeSeg
@@ -1247,7 +1379,7 @@ export const pipeRouter = { layPipes };
  * @property {number} [turn]  the angle it turns through, signed as canvas angles go (positive: clockwise on screen)
  */
 /**
- * A pipe as drawn, from its a to its b: the one geometry its line is drawn with.
+ * A pipe as drawn, from its a to its b: the one geometry its line and its comets both use.
  * @typedef {Object} PipePath
  * @property {PipeSeg[]} segs
  * @property {number} len  the drawn length, corners included
@@ -1325,6 +1457,123 @@ function tracePipe(c, p) {
   traceAlong(c, path, 0, path.len);
 }
 
+/** strokePipe strokes a whole pipe. @param {CanvasRenderingContext2D} c @param {MapPipe} p */
+function strokePipe(c, p) {
+  c.beginPath();
+  tracePipe(c, p);
+  c.stroke();
+}
+
+// A traffic route as drawn: dashed and thinner than a pipe, in the comets' pale ink, so it never
+// reads as a link's line. Widths and dashes in screen pixels.
+const ROUTE = { width: 1, dash: [3, 4], color: 'rgba(232, 228, 220, 0.5)', light: 'rgba(28, 26, 23, 0.55)' };
+
+/** strokeRoute strokes a traffic route: dashed, thin. @param {CanvasRenderingContext2D} c
+ * @param {MapPipe} p @param {number} s the zoom @param {boolean} light @param {boolean} dimmed both agents idle */
+function strokeRoute(c, p, s, light, dimmed) {
+  c.save();
+  c.lineWidth = ROUTE.width / s;
+  c.setLineDash(ROUTE.dash.map((d) => d / s));
+  c.strokeStyle = dimmed ? dim(light ? ROUTE.light : ROUTE.color) : light ? ROUTE.light : ROUTE.color;
+  strokePipe(c, p);
+  c.restore();
+}
+
+// ---- comets ---------------------------------------------------------------------------------
+
+/**
+ * One comet colouring: the tail, and the head with its glow (CSS drop-shadow blur radius, in map
+ * units, so it grows and shrinks with the zoom as the board's does).
+ * @typedef {Object} CometLook
+ * @property {string} tail
+ * @property {number} tailAlpha
+ * @property {string} head
+ * @property {number} headAlpha
+ * @property {MapGlow[]} glow  a drop-shadow chain, in the board's order; empty: no glow
+ */
+/**
+ * One drop-shadow under a comet's head.
+ * @typedef {Object} MapGlow
+ * @property {number} blur  in map units
+ * @property {string} color
+ */
+/**
+ * The comet's motion, from the design. Lengths are in map units, widths in screen pixels.
+ * @typedef {Object} CometMotion
+ * @property {number} speed  map units a second; a comet takes (line + tail) / speed, linear
+ * @property {number} tail  the tail's length
+ * @property {number} head  the head's length, at the tail's front
+ * @property {number} width  the tail's width on screen
+ * @property {number} headWidth  the head's width on screen
+ * @property {number} wallFps  frames a second while a comet flies on the wall
+ * @property {CometLook} out  along the line (a prompt)
+ * @property {CometLook} back  against it (a result)
+ * @property {CometLook} backLight  against it, on the light wall
+ */
+/**
+ * Every motion the map draws on its canvas. The CSS animations (the error ring) take theirs from
+ * the --map-* custom properties in settings.css.
+ * @typedef {Object} MapMotion
+ * @property {CometMotion} comet
+ */
+/**
+ * A comet in flight.
+ * @typedef {Object} MapComet
+ * @property {MapPipe} pipe
+ * @property {boolean} rev  runs from the pipe's b to its a
+ * @property {number} t0  when it leaves the sender (performance.now)
+ * @property {number} ms  its run, from cometMs
+ */
+
+// MOTION: the map's canvas motion, in one place.
+// A comet is one event: it runs its line once, linear, and is gone. Its head starts at the
+// sender and runs (line + tail) at MOTION.comet.speed, so the tail leaves the line at the far
+// end. A train of n spaces its comets by 1/n of one comet's run, as the board does.
+/** @type {MapMotion} */
+const MOTION = {
+  comet: {
+    speed: 200, tail: 72, head: 16, width: 3, headWidth: 3.25, wallFps: 30,
+    out: { tail: '#f97316', tailAlpha: 0.32, head: '#ffe0bd', headAlpha: 0.68,
+      glow: [{ blur: 4.5, color: '#fb923c' }, { blur: 11, color: 'rgba(249, 115, 22, 0.75)' }] },
+    back: { tail: '#E8E4DC', tailAlpha: 0.32, head: '#ffffff', headAlpha: 0.68, glow: [{ blur: 4.5, color: 'rgba(232, 228, 220, 0.9)' }] },
+    backLight: { tail: '#1C1A17', tailAlpha: 0.32, head: '#1C1A17', headAlpha: 0.68, glow: [] },
+  },
+};
+
+// FILTERS_2D: the canvas takes CSS filters (drop-shadow chains, as the board draws the glow).
+const FILTERS_2D = typeof CanvasRenderingContext2D !== 'undefined' && 'filter' in CanvasRenderingContext2D.prototype;
+
+/** cometMs: how long one comet takes on a line of len map units. @param {number} len */
+const cometMs = (len) => ((len + MOTION.comet.tail) / MOTION.comet.speed) * 1000;
+
+/** dimLook: a comet look at half chroma, for a line between two idle agents. @param {CometLook} k @returns {CometLook} */
+const dimLook = (k) => ({ ...k, tail: dim(k.tail), head: dim(k.head), glow: k.glow.map((g) => ({ blur: g.blur, color: dim(g.color) })) });
+
+// UNKNOWN: the sender of a message the deck couldn't tie to an agent (an MCP call without one).
+// Such messages come from a small "?" node beside the agent that got them.
+const UNKNOWN = 'unknown';
+/** @param {string} to */
+const unknownID = (to) => `?>${to}`;
+
+/** busyness: the pair's messages in the last hour, both ways. @param {MapTraffic[]} traffic @param {string} a @param {string} b */
+function busyness(traffic, a, b) {
+  let n = 0;
+  for (const t of traffic || []) if ((t.from === a && t.to === b) || (t.from === b && t.to === a)) n += t.count1h || 0;
+  return n;
+}
+
+/** trainOf: comets per message, 1, 2 or 3, from the pair's last hour (1, 2 to 5, 6 or more). @param {number} n */
+const trainOf = (n) => (n >= 6 ? 3 : n >= 2 ? 2 : 1);
+
+/** strokeAlong strokes the part of a pipe between two distances from its sender, along the same
+ * path the pipe is drawn with (its corners included): from a, or from b when rev.
+ * @param {CanvasRenderingContext2D} c @param {PipePath} path @param {boolean} rev @param {number} from @param {number} to */
+function strokeAlong(c, path, rev, from, to) {
+  c.beginPath();
+  if (rev) traceAlong(c, path, path.len - to, path.len - from); else traceAlong(c, path, from, to);
+  c.stroke();
+}
+
 // SNAP_ANCHOR: the point of a tile that lands on the grid when it is dragged: 'centre' puts tile
 // centres on grid points, so ports and pipes run on grid lines; 'corner' puts top-left corners there
 // (a tile is 5 grid steps wide, so its centre then sits half a step off). One line to switch; the
@@ -1344,7 +1593,7 @@ export class AgentMap {
   constructor(root, deps) {
     this.deps = deps;
     /** @type {MapData} */
-    this.data = { view: { name: 'Desk', zoom: 1, center: { x: 0, y: 0 } }, nodes: [], lines: [] };
+    this.data = { view: { name: 'Desk', zoom: 1, center: { x: 0, y: 0 } }, nodes: [], lines: [], traffic: [] };
     this.s = 1; this.tx = 0; this.ty = 0; // the transform: screen = map * s + t
     /** @type {MapCamera} the camera the canvas was last drawn at */
     this.drawn = { s: 1, tx: 0, ty: 0 };
@@ -1531,8 +1780,24 @@ export class AgentMap {
     const at = this.positions();
     const hier = hierarchyPipes(this.data, at, this.router);
     const half = (id) => this.looks.get(id) === 'half';
-    this.pipes = hier;
-    this.strokeLines(c, hier, half);
+    this.pipes = [...hier, ...trafficPipes(this.data, at, hier)];
+    // At rest only the links' lines are drawn. A traffic route shows while a comet runs on it, or
+    // while one of its agents is hovered or selected.
+    const now = performance.now();
+    this.comets = (this.comets || []).filter((m) => now < m.t0 + m.ms);
+    const flying = new Set(this.comets.map((m) => `${m.pipe.a}>${m.pipe.b}`)); // routes are laid out again each frame
+    const shown = (p) => flying.has(`${p.a}>${p.b}`) || [p.a, p.b].some((id) => id === this.lit || this.sel.has(id));
+    const lines = [];
+    for (const p of this.pipes) {
+      if (p.traffic) {
+        if (p.ride || !shown(p)) continue; // a ride route's comets run along the lines already drawn
+        if (p.unknown) this.drawUnknown(c, p, half(p.b)); else strokeRoute(c, p, this.s, this.light, half(p.a) && half(p.b));
+        continue;
+      }
+      lines.push(p);
+    }
+    this.strokeLines(c, lines, half);
+    this.drawComets(c);
   }
 
   /** strokeLines strokes the links' lines, one path per colour: lines of one agent that share a
@@ -1574,6 +1839,89 @@ export class AgentMap {
       this.schedule();
       this.saveView();
     }, SETTLE_MS);
+  }
+
+  /** drawUnknown: the dashed line and its "?" node. @param {CanvasRenderingContext2D} c @param {MapPipe} p @param {boolean} dimmed */
+  drawUnknown(c, p, dimmed) {
+    const q = p.pts[0];
+    c.save();
+    c.setLineDash([4 / this.s, 4 / this.s]);
+    c.strokeStyle = pipeColor(dimmed, this.light);
+    c.beginPath();
+    const e = p.pts[1], d = Math.hypot(e.x - q.x, e.y - q.y) || 1;
+    c.moveTo(q.x + ((e.x - q.x) / d) * QNODE.r, q.y + ((e.y - q.y) / d) * QNODE.r); // from the circle's edge
+    c.lineTo(e.x, e.y);
+    c.stroke();
+    const mark = this.light ? QMARK_LIGHT : QMARK;
+    c.strokeStyle = dimmed ? dim(mark) : mark;
+    c.lineWidth = 1.5 / this.s;
+    c.beginPath();
+    c.arc(q.x, q.y, QNODE.r, 0, Math.PI * 2);
+    c.stroke();
+    c.setLineDash([]);
+    c.fillStyle = c.strokeStyle;
+    c.font = `700 14px ${getComputedStyle(this.cv).getPropertyValue('--f-mono') || 'monospace'}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('?', q.x, q.y + 1);
+    c.restore();
+  }
+
+  // ---- comets: one per traffic event, along its line, then gone ------------------------------
+
+  /** comet starts one for a traffic event (GET /v1/events "traffic"). @param {MapTraffic} ev */
+  comet(ev) {
+    if (!ev || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.hidden) return;
+    if (this.wall && this.wallComets === false) return;
+    const from = ev.from === UNKNOWN ? unknownID(ev.to) : ev.from;
+    const p = (this.pipes || []).find((q) => (q.a === from && q.b === ev.to) || (q.a === ev.to && q.b === from));
+    if (!p) return; // not an agent's line (the web, a board), or a pair the map hasn't drawn yet
+    /** @type {MapComet[]} */
+    this.comets = this.comets || [];
+    const now = performance.now();
+    if (this.comets.some((x) => x.pipe === p && now < x.t0 + x.ms)) return; // one train at a time on a line
+    // How busy the pair is: a train of 1, 2 or 3 comets, each going along once, 1/n of a run apart.
+    const n = trainOf(busyness(this.data.traffic, from, ev.to));
+    const ms = cometMs(pipePath(p).len); // the drawn length, corners included
+    for (let i = 0; i < n; i++) this.comets.push({ pipe: p, rev: p.a !== from, t0: now + (i * ms) / n, ms });
+    this.schedule();
+  }
+
+  /** drawComets draws the comets in flight and keeps frames coming only while there are some. @param {CanvasRenderingContext2D} c */
+  drawComets(c) {
+    if (!this.comets?.length) return;
+    const now = performance.now();
+    const M = MOTION.comet;
+    const dpr = c.getTransform().a / this.s; // shadows are in canvas pixels, not map units
+    this.comets = this.comets.filter((m) => {
+      if (now < m.t0) return true; // later in its train
+      if (now >= m.t0 + m.ms) return false;
+      const path = pipePath(m.pipe);
+      const head = ((now - m.t0) / 1000) * M.speed; // linear: the head's distance from the sender
+      // Colour says direction only: orange along the line (lead to report, or the way its first
+      // message went), pale against it. Half chroma when both agents are idle, as the line is.
+      let look = m.rev ? (this.light ? M.backLight : M.back) : M.out;
+      if (this.looks.get(m.pipe.a) === 'half' && this.looks.get(m.pipe.b) === 'half') look = dimLook(look);
+      c.save();
+      c.lineCap = 'round';
+      c.globalAlpha = look.tailAlpha;
+      c.strokeStyle = look.tail;
+      c.lineWidth = M.width / this.s;
+      strokeAlong(c, path, m.rev, head - M.tail, head);
+      c.globalAlpha = look.headAlpha;
+      c.strokeStyle = look.head;
+      c.lineWidth = M.headWidth / this.s;
+      // The board's glow is a CSS drop-shadow chain; a canvas without filters gets the first as a shadow.
+      const glow = look.glow.map((g) => `drop-shadow(0 0 ${g.blur * this.s * dpr}px ${g.color})`).join(' ');
+      if (FILTERS_2D) c.filter = glow || 'none';
+      else if (look.glow.length) { c.shadowColor = look.glow[0].color; c.shadowBlur = look.glow[0].blur * this.s * dpr; }
+      strokeAlong(c, path, m.rev, head - M.head, head);
+      c.restore();
+      return true;
+    });
+    // One more frame after the last comet lands: it takes the route away.
+    // Frames only while a comet flies; on the wall at most MOTION.comet.wallFps a second.
+    if (this.wall) { clearTimeout(this.cometTimer); this.cometTimer = setTimeout(() => this.schedule(), 1000 / M.wallFps); } else this.schedule();
   }
 
   /** positions: every node where it is drawn now (a drag moves some). @returns {Map<string, MapNode>} */
@@ -1634,7 +1982,7 @@ export class AgentMap {
   // ---- the wall: the map alone, full screen, for watching ------------------------------------
 
   /** setWall turns the wall on or off. On, the map fills the screen, fits every agent, and only
-   * watches: no selecting or moving, frames at 1x. @param {boolean} on */
+   * watches: no selecting or moving, frames at 1x, comets at 30 a second. @param {boolean} on */
   setWall(on) {
     if (on === !!this.wall) return;
     this.wall = on;
@@ -1808,6 +2156,15 @@ export class AgentMap {
     cv.addEventListener('click', (e) => { if (e.target.closest('.mnode')) e.preventDefault(); });
     cv.addEventListener('dblclick', (e) => { if (this.wall) return; const n = nodeAt(e); if (n && this.agentOn(n.dataset.id)) this.deps.open(n.dataset.id); });
     cv.addEventListener('dragstart', (e) => e.preventDefault());
+    // Hovering a tile shows its traffic routes.
+    const hover = (e) => {
+      const id = e.type === 'pointerout' ? '' : e.target.closest('.mnode')?.dataset.id || '';
+      if (id === this.lit) return;
+      this.lit = id;
+      if (this.pipes?.some((p) => p.traffic)) this.schedule();
+    };
+    cv.addEventListener('pointerover', hover);
+    cv.addEventListener('pointerout', hover);
     cv.addEventListener('keydown', (e) => {
       if (e.target !== cv) return; // keys on the map's own buttons and panels are theirs
       if (e.key === ' ') { this.space = true; cv.classList.add('panning'); e.preventDefault(); }
