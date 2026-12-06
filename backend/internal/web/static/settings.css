@@ -279,6 +279,8 @@ h1.sm { font-size: 40px; }
   letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; cursor: pointer; border-radius: 0; flex: none;
 }
 .btn:hover:not(:disabled) { border-color: var(--ink); background: var(--hover); }
+/* One focus ring for every button, for the keyboard only (:focus-visible): 2px orange, 2px out. */
+.btn:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
 .btn.p { background: var(--orange); border-color: var(--orange); color: var(--term); font-weight: 700; box-shadow: 4px 4px 0 var(--term); }
 .btn.p:hover:not(:disabled) { background: var(--orange2); border-color: var(--orange2); }
 .btn.dark { background: var(--term); border-color: var(--term); color: var(--ink); font-weight: 700; }
@@ -1457,10 +1459,8 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 .bub.note b { color: var(--soft); }
 .row.tgmini { padding: 8px 10px; gap: 8px; border: 1px solid var(--rule); min-height: 0; }
 .row.tgmini .nm { font-size: 12px; flex: 1; }
-.tgminiask { border: 1px solid var(--bad); padding: 8px; display: flex; flex-direction: column; gap: 8px; font: 600 11px/15px var(--f-mono); color: var(--bad); }
-.tgminiask > div { display: flex; gap: 6px; justify-content: flex-end; }
-.tgminiask .btn.sm { height: 28px; padding: 0 8px; font-size: 11px; display: inline-flex; align-items: center; }
-.tgminiask .btn.on { outline: 2px solid var(--ink); outline-offset: 2px; }
+.row.tgmini .nm.wrap { white-space: normal; }
+.tgmini-to { color: var(--muted); font-weight: 500; }
 @media (max-width: 900px) { .tgsteps4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .row.tgchat { flex-wrap: wrap; } }
 
 /* Chat approval and alerts. */
@@ -1470,8 +1470,12 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 .btn.tgpill { border-color: rgba(255, 77, 0, 0.6); color: var(--orange); font-weight: 700; cursor: default; display: inline-flex; align-items: center; }
 .btn.tgpill:hover { background: none; }
 .btn.tgpill.ok { border-color: rgba(111, 214, 154, 0.6); color: var(--ok); }
+.tgstatus { display: inline-flex; align-items: center; gap: 8px; height: 34px; font: 500 13px/1 var(--f-mono); color: var(--orange); cursor: default; white-space: nowrap; }
+.tgstatus > i { width: 8px; height: 8px; border-radius: 50%; background: var(--orange); flex: none; }
+.rule .m .acc { color: var(--orange); }
 .row.tgchat.waiting { background: rgba(255, 77, 0, 0.07); box-shadow: inset 3px 0 0 var(--orange); }
 .row.tgchat > .r > .tgpill + .btn.p { margin-left: 10px; }
+.row.tgchat > .r > .tgstatus + .btn.p { margin-left: 20px; }
 .row.tgchat > .r > .btn.p + .btn:not(.link) { margin-left: 8px; }
 .row.tgchat.dim { opacity: 0.85; }
 .ico.tgkind.mut { color: var(--muted); }
@@ -1485,7 +1489,7 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 .tgask .txt.w { color: var(--ink); }
 .tgask-a { display: flex; gap: 12px; justify-content: flex-end; margin-top: 4px; }
 .tgask.deny .tgask-a { gap: 10px; margin-top: 0; }
-.tgask-a > .btn.def, .tgask-a > .btn:first-child:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.btn.def, .btn.def:hover:not(:disabled) { background: #34322E; border-color: #34322E; color: var(--ink); font-weight: 700; }
 .tgalert { border-color: var(--bad); background: rgba(242, 118, 107, 0.06); }
 .tgalert > .row { min-height: 84px; gap: 16px; flex-wrap: nowrap; }
 .tgalert > .row > .grow { min-width: 0; display: flex; flex-direction: column; }
@@ -1501,4 +1505,3 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 .tgneed-t > span { font: 500 12px/17px var(--f-mono); }
 .btn.tgreview { background: var(--term); color: var(--orange); border-color: var(--term); flex: none; }
 .btn.tgreview:hover:not(:disabled) { color: var(--ink); background: var(--term); }
-.tgacts > .btn.def { outline: 2px solid var(--ink); outline-offset: 3px; }

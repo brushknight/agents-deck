@@ -4631,7 +4631,8 @@ function tgChatRow(b, c) {
   if (c.approval !== 'approved') {
     // Waiting for approval: Approve and Deny each ask first (tgAsk).
     const ask = (kind) => () => { t.ask = { kind, id: b.id, chat: c.chatId }; draw(true); };
-    right.push(h('span', { class: 'btn sm tgpill', role: 'status' }, 'Waiting for approval'),
+    // A status, not a button: text and a dot, at the buttons' height.
+    right.push(h('span', { class: 'tgstatus', role: 'status' }, h('i', { 'aria-hidden': 'true' }), 'Waiting for approval'),
       btn('Approve', ask('approve'), 'p', { 'data-k': `tg-approve:${key}` }),
       btn('Deny', ask('deny'), '', { 'data-k': `tg-deny:${key}` }));
     const pic = h('span', { class: `ico tgkind${c.kind === 'dm' ? ' acc' : ''}` }, icon(c.kind === 'dm' ? 'user' : 'users', 18, 1.8));
@@ -4705,7 +4706,8 @@ function tgAsk() {
   const c = b && (b.chats || []).find((x) => x.chatId === t.ask.chat && x.approval !== 'approved');
   if (!c) { t.ask = null; return null; }
   const name = tgChatName(c), close = () => { t.ask = null; draw(true); };
-  // Cancel is the default, and looks it: ringed, and focused.
+  // Cancel is the default, and looks it by its own style; it's focused, so
+  // Enter cancels. The focus ring shows only for the keyboard.
   const cancel = h('button', { type: 'button', class: `btn sm${t.ask.kind === 'approve' ? ' def' : ''}`, 'data-k': 'tg-ask-cancel', onclick: close }, t.ask.kind === 'approve' ? 'Cancel' : 'Keep it');
   let box;
   if (t.ask.kind === 'approve') {
@@ -4877,9 +4879,6 @@ function tgChatConfirm(b) {
 // the last here. The pictures under each step are examples, not controls.
 function tgAddGroup(b) {
   const bot = tgBotName(b), who = b.userId ? tgUser(b) : 'You';
-  // Step 4's example names the newest group, as a real one would read.
-  const group = (b.chats || []).filter((c) => c.kind !== 'dm').sort((x, y) => Date.parse(y.linkedAt || 0) - Date.parse(x.linkedAt || 0))[0];
-  const ask = `⚠ Approve ${group ? tgChatName(group) : 'the group'}? Are you sure?`;
   const step = (n, title, text, pic) => h('li', { class: 'blk tgstep' }, h('span', { class: 'eyebrow acc' }, `Step ${n}`),
     h('span', { class: 'nm wrap' }, title), h('span', { class: 'sub' }, text), h('div', { class: 'tgstep-pic', 'aria-hidden': 'true' }, pic));
   return h('ol', { class: 'tgsteps4', 'aria-label': 'Add a group' },
@@ -4889,10 +4888,9 @@ function tgAddGroup(b) {
       h('div', { class: 'row tgmini' }, h('span', { class: 'nm' }, bot), chip('admin', 'ok', 'dot'))),
     step(3, 'Send /link in the group', 'The bot answers that the group waits for approval; the deck shows it as waiting, with Approve and Deny.',
       h('div', { class: 'tgbubs' }, h('div', { class: 'bub me' }, '/link'), h('div', { class: 'bub bot' }, 'This group is waiting for approval in agents deck.'))),
-    step(4, 'Approve it and pick the agent', 'In Settings › Telegram: Approve asks first, as for a direct chat (Cancel is the default), then the agent picker opens. Your messages in the group then go to that agent.',
-      h('div', { class: 'tgbubs' }, h('div', { class: 'tgminiask' }, h('span', {}, ask),
-        h('div', {}, h('span', { class: 'btn sm on' }, 'Cancel'), h('span', { class: 'btn d sm' }, 'Approve'))),
-      ...bySlot().filter((a) => a.status !== 'exited').slice(0, 2).map((a, i) => h('span', { class: `opt${i ? '' : ' p'}` }, h('span', { class: 'k' }, String(i + 1)), h('span', {}, agentName(a)))))));
+    // Step 4's picture is one quiet example row with made-up names, like steps 1 to 3.
+    step(4, 'Approve it in the deck', 'In Settings › Telegram: Approve, then pick the agent.',
+      h('div', { class: 'row tgmini' }, h('span', { class: 'nm wrap' }, 'design-crit ', h('span', { class: 'tgmini-to' }, '› api-tests')), chip('linked', 'ok', 'dot'))));
 }
 
 // tgBotSec: the bot, its token, who it's paired with, and its states.
@@ -4919,9 +4917,10 @@ function tgChatsSec(b) {
   const chats = tgChats(b);
   const linked = chats.filter((c) => c.agent && !c.left).length; // an ended agent is still linked: its chat holds
   const approved = chats.filter((c) => c.approval === 'approved').length; // a waiting chat isn't one of the bot's chats yet
+  const waiting = chats.length - approved;
   const who = tgUser(b);
   return h('section', { class: 'sec' },
-    h('div', { class: 'rule' }, h('h2', {}, 'Chats'), b.userId ? h('span', { class: 'm' }, `${plural(approved, 'chat')} · ${linked} linked`) : null),
+    h('div', { class: 'rule' }, h('h2', {}, 'Chats'), b.userId ? h('span', { class: 'm' }, `${plural(approved, 'chat')} · ${linked} linked`, waiting ? [' · ', h('span', { class: 'acc' }, `${waiting} waiting`)] : null) : null),
     h('div', { class: 'blk' }, chats.length ? chats.map((c) => tgChatRow(b, c))
       : row('No chats yet', b.userId ? 'Add the bot to a group as an admin and send /link there.' : 'Pair the bot first: the direct chat with you comes first.', null, { name: true, pic: h('span', { class: 'ico' }, icon('send', 16, 1.8)) })),
     tgChatConfirm(b),
