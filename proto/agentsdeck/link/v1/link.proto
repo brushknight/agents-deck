@@ -598,8 +598,10 @@ message LinkList {
 }
 
 message AgentLink {
-  string a = 1;
+  string a = 1;      // agent id, without the machine tag
   string b = 2;
+  string a_tag = 3;  // a's machine tag when it runs on another machine (its web id is a@a_tag); "" on this one
+  string b_tag = 4;
 }
 
 message MachineInfo {
