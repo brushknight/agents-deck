@@ -5368,6 +5368,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.metaKey || e.ctrlKey || e.altKey || barPage() !== 'map' || mapView?.wall) return;
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
   if (typing && !bar?.el.contains(document.activeElement)) return;
+  if (mapRoot.querySelector('.mapmenu:not([hidden]), .mappick:not([hidden])')) return; // the map's menu closes first
   e.stopPropagation();
   if (petOpen()) { openPet(false); return; }
   closeBar();

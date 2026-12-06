@@ -407,6 +407,15 @@ the top of its line; agents of the same rank are on one level.
 - **Views:** each named view (`Desk`, `Wall`) keeps its own positions, zoom and centre, in
   `map-views.json` in the data folder. A tile you drag stays where you drop it. Tidy up puts every
   tile you didn't drag back in the automatic layout; Re-arrange all moves the dragged ones too.
+- **Linking agents on the map:** drag from a dot on a tile's edge to another tile, or Option-drag
+  from one tile to another, then press the tick. A tile's menu has Link with…, a list of the other
+  agents: choose one to link, or a linked one (marked) to unlink. Click a line to select it: drag
+  either end to another agent to move the link there, or delete it. Each change is saved with
+  `/v1/links`, and both agents get a message saying who they are now linked with (or no longer
+  linked with). Ranks are set elsewhere (`PUT /v1/agents/{id}/rank`, or the agents themselves
+  through MCP); the map doesn't change them.
+- **Hover and legend:** hovering a tile shows who it is and what it is doing now. The help button
+  (on the wall, the last of the top tools) opens a legend of the tiles, lines, comets and marks.
 - **Boards** get only the problem lists (stuck agents, and agents in error): they can't draw the map.
 
 ## The app in the browser
