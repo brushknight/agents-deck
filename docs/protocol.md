@@ -326,6 +326,13 @@ reissued when the Mac's names or addresses change) and every device's certificat
 but then the only thing it can do is pair. With one, the certificate must chain to the deck's CA and
 belong to an active device in `devices.json`; a revoked device fails the handshake.
 
+**Board connection addresses.** A paired board stores up to four addresses for the deck.
+On a computer with several network adapters, `config.json` can set `"deviceHosts"` to
+preferred names or addresses, for example `["192.0.2.10", "deck.local"]`. These come
+before the automatic host name and addresses. Restart the service and run
+`agentctl link pair DEVICE` with the approved board connected over USB to send the
+updated list. These addresses do not change the listener or its TLS and certificate checks.
+
 **Secrets in prompts.** A key pasted into a prompt stays out of everything the deck sends. Where the
 deck stores an agent's text (`lastPrompt`, `lastAnswer`, `aiTitle`, `activity.detail`, the `waiting`
 prompt, subagent tasks) it replaces each secret it recognises with `[redacted:<kind>]`: keys with a

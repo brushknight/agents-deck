@@ -1592,14 +1592,14 @@ static inline void drawBig(Canvas& c, const BigSpec& S, const Theme& T, const Pa
         if (n.problem || n.code) notice(c, S, T, n.problem ? Pose::Exit : Pose::Think, n.title, nullptr, n.line1, n.line2, in.ms);
         else notice(c, S, T, Pose::Think, n.title, n.line1, nullptr, n.line2, in.ms);
       } else {
-        notice(c, S, T, Pose::Think, "connecting to the deck", "plugged into the Mac?", "agentctl link add <port>",
+        notice(c, S, T, Pose::Think, "connecting to the deck", "USB connected?", "agentctl link add <port>",
                nullptr, in.ms);
       }
       if (tu) toast(c, S, T, tu->toast, true);
       return;
     case LinkState::Unapproved:
       snprintf(buf, sizeof buf, "agentctl devices approve %s", in.device && in.device[0] ? in.device : "<name>");
-      notice(c, S, T, Pose::Wait, "waiting for approval", "on the Mac, run", buf, nullptr, in.ms);
+      notice(c, S, T, Pose::Wait, "waiting for approval", "on your computer, run", buf, nullptr, in.ms);
       if (tu) toast(c, S, T, tu->toast, true);
       return;
     default: break;

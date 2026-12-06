@@ -1,0 +1,4 @@
+# Match the component headers in the pinned Arduino P4 SDK when rebuilding it.
+dependencies:
+  espressif/esp_hosted: "==2.12.11"
+  espressif/esp_wifi_remote: "==1.6.3"

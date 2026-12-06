@@ -88,6 +88,29 @@ func TestInspectImageRefuses(t *testing.T) {
 	}
 }
 
+func TestInspectP4Image(t *testing.T) {
+	app := appImage(0x0012, "0.2.0", "p4-panel", 4096)
+	full := fullImage(0x0012, app)
+	copy(full[0x2000:0x3000], full[:0x1000])
+	copy(full[:0x2000], bytes.Repeat([]byte{0xFF}, 0x2000))
+	full[0x2003] = 0x50 // 32 MB flash
+	info, err := InspectImage(bytes.NewReader(full), int64(len(full)))
+	if err != nil || info.Kind != ImageFull || info.Chip != "ESP32-P4" || info.FlashSize != 32<<20 || info.Project != "p4-panel" {
+		t.Fatalf("P4 full image: %+v %v", info, err)
+	}
+	if info, err := InspectImage(bytes.NewReader(app), int64(len(app))); err != nil || info.Kind != ImageApp || info.Chip != "ESP32-P4" {
+		t.Errorf("P4 app: %+v %v", info, err)
+	}
+	full[0x100] = 0 // reserved flash must stay erased
+	if _, err := InspectImage(bytes.NewReader(full), int64(len(full))); err == nil {
+		t.Error("P4 image with data before its bootloader was accepted")
+	}
+	wrong := fullImage(0x0012, app)
+	if _, err := InspectImage(bytes.NewReader(wrong), int64(len(wrong))); err == nil {
+		t.Error("P4 bootloader at 0x0 was accepted")
+	}
+}
+
 func TestSameChip(t *testing.T) {
 	if !SameChip("ESP32-S3", "esp32s3") || SameChip("ESP32-S3", "ESP32-C3") {
 		t.Error("SameChip")

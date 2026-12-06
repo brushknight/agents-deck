@@ -36,9 +36,10 @@ CHIPS = {
     "esp32c3": (5, "ESP32-C3"),
     "esp32s3": (9, "ESP32-S3"),
     "esp32c6": (13, "ESP32-C6"),
+    "esp32p4": (18, "ESP32-P4"),
 }
 # Where the ROM looks for the second-stage bootloader.
-BOOTLOADER_OFFSET = {"esp32": 0x1000, "esp32s2": 0x1000}
+BOOTLOADER_OFFSET = {"esp32": 0x1000, "esp32s2": 0x1000, "esp32p4": 0x2000}
 PARTITION_TABLE_OFFSET = 0x8000  # CONFIG_PARTITION_TABLE_OFFSET, the default on every build here
 # esp_app_desc_t starts the app's first segment: after the 24-byte image header
 # and the 8-byte segment header.

@@ -21,6 +21,7 @@ them again.
 | <img src="images/devices/round-28-home.png" width="90" alt=""> | [Waveshare ESP32-S3-Touch-LCD-2.8C](#waveshare-esp32-s3-touch-lcd-28c-round-28) | 2.8″ round, 480×480 | the spring: 9 agents round the ring | yes, multi-touch | yes | yes | not yet | [`waveshare-touch-lcd-28c`](../firmware/devices/waveshare-touch-lcd-28c) |
 | <img src="images/devices/round-21-home.png" width="90" alt=""> | [Waveshare ESP32-S3-Touch-LCD-2.1](#waveshare-esp32-s3-touch-lcd-21-round-21) | 2.1″ round, 480×480 | the spring: 7 agents round the ring | yes | yes | yes | not yet | [`waveshare-touch-lcd-21`](../firmware/devices/waveshare-touch-lcd-21) |
 | <img src="images/devices/lcd4-home.png" width="90" alt=""> | [Waveshare ESP32-S3-Touch-LCD-4](#waveshare-esp32-s3-touch-lcd-4-square-4) | 4″ square, 480×480 | the deck's 4×4 grid, like the desk panel | yes | yes | yes | yes | [`waveshare-touch-lcd-4`](../firmware/devices/waveshare-touch-lcd-4) |
+| <img src="../firmware/devices/waveshare-p4-touch-lcd-4b/docs/home.png" width="90" alt=""> | [Waveshare ESP32-P4-WIFI6-Touch-LCD-4B](#waveshare-esp32-p4-wifi6-touch-lcd-4b) | 4″ square, 720×720 | the deck's 4×4 grid | yes | yes, through C6 | no | yes | [`waveshare-p4-touch-lcd-4b`](../firmware/devices/waveshare-p4-touch-lcd-4b) |
 | <img src="images/devices/amoled18-home.png" width="74" alt=""> | [Waveshare ESP32-S3-Touch-AMOLED-1.8](#waveshare-esp32-s3-touch-amoled-18) | 1.8″ AMOLED, 368×448 | 2×2 tiles in a scrolling list | yes | yes | yes | yes | [`waveshare-touch-amoled-18`](../firmware/devices/waveshare-touch-amoled-18) |
 | <img src="images/devices/t4s3-home.png" width="68" alt=""> | [LilyGO T4-S3](#lilygo-t4-s3-241-amoled) | 2.41″ AMOLED, 450×600 | 2×3 tiles in a scrolling list | yes | yes | yes | yes | [`lilygo-t4-s3`](../firmware/devices/lilygo-t4-s3) |
 | <img src="images/devices/lcd147-running.png" width="110" alt=""> | [Waveshare ESP32-S3-LCD-1.47B](#waveshare-esp32-s3-lcd-147b-strip) | 1.47″ strip, 320×172 | one agent in detail and a mini-board | no (one button) | no, USB only | no | yes, while you hold BOOT | [`waveshare-lcd-147`](../firmware/devices/waveshare-lcd-147) |
@@ -60,11 +61,14 @@ them again.
   while.
 
 Builds (only if you [build the firmware yourself](flashing.md#build-from-source); the app and the
-web flasher pick the right one for you): every touch board has two PlatformIO projects. The one in
+web flasher pick the right one for you): the S3 touch boards have two PlatformIO projects. The one in
 the board's folder is arduino-esp32 2.0.17 and talks over USB only. The one in its `idf5/` folder is
 arduino-esp32 3.x (ESP-IDF 5), which has the TLS 1.3 the Wi-Fi link needs; it's the one released, and
 the one to flash, on every board (the 1.47″ has one too, though its firmware stays on USB). The first `idf5` build downloads about
 1 GB and takes about five minutes.
+
+The P4 uses its default PlatformIO project for both USB and Wi-Fi; see its build
+instructions below.
 
 ---
 
@@ -138,6 +142,20 @@ looks like the desk panel and the web board.
   (V1–V3) can only switch the backlight on and off, not dim it.
 - **Get one:** [Waveshare ESP32-S3-Touch-LCD-4](https://www.waveshare.com/esp32-s3-touch-lcd-4.htm)
   (pick the touch version; about $33 in Waveshare's shop, October 2026). Details: [the board's README](../firmware/devices/waveshare-touch-lcd-4/README.md).
+
+## Waveshare ESP32-P4-WIFI6-Touch-LCD-4B
+
+A 4″ 720×720 square touch screen with the shared 4×4 grid, agent cards, questions
+and Needs you page. The ESP32-P4 rev3.x draws the screen; its ESP32-C6 coprocessor
+provides Wi-Fi over SDIO. Connect the USB TO UART port to use USB or to pair for
+TLS 1.3 Wi-Fi. Reconnecting USB takes priority. The driver identifies ST7703 or
+JD9365DA panels; the hardware checks used a JD9365DA panel and GT911 touch.
+
+Use the default project in
+[`waveshare-p4-touch-lcd-4b`](../firmware/devices/waveshare-p4-touch-lcd-4b).
+Its README includes the pinned build tools, the host-rendered preview and the
+recorded hardware checks. Over-the-air updates and long-duration traffic still
+need hardware validation.
 
 ## Waveshare ESP32-S3-Touch-AMOLED-1.8
 
