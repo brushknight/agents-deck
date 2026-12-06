@@ -217,7 +217,7 @@ func (a *Admin) cancelJob(w http.ResponseWriter, r *http.Request) {
 
 // events: GET /admin/v1/events, Server-Sent Events. "job" carries a Job
 // whenever one changes; "system" carries System every 10 seconds and after a
-// job ends. It is a stream of its own, not /v1/events: that one also goes to
+// job ends; "telegram" ({}) says the Telegram bridges changed. It is a stream of its own, not /v1/events: that one also goes to
 // paired devices on the network and over Deck Link, and the management API
 // never does.
 func (a *Admin) events(w http.ResponseWriter, r *http.Request) {
@@ -232,6 +232,8 @@ func (a *Admin) events(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Accel-Buffering", "no")
 	ch, unsub := a.jobs.subscribe()
 	defer unsub()
+	tg, tgUnsub := a.telegramSubscribe()
+	defer tgUnsub()
 	rc := http.NewResponseController(w)
 	send := func(event string, v any) bool {
 		b, _ := json.Marshal(v)
@@ -260,6 +262,10 @@ func (a *Admin) events(w http.ResponseWriter, r *http.Request) {
 			}
 		case <-tick.C:
 			if !send("system", a.SystemNow()) {
+				return
+			}
+		case <-tg:
+			if !send("telegram", struct{}{}) {
 				return
 			}
 		}

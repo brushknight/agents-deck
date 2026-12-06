@@ -51,6 +51,7 @@
   --orange2: #FF6A2E;
   --ok: #6FD69A;
   --bad: #F2766B;
+  --wait: #E8B94A;
   --f-text: "Inter", system-ui, -apple-system, sans-serif;
   --f-mono: "Roboto Mono", ui-monospace, Menlo, monospace;
   --f-serif: "Instrument Serif", Georgia, serif;
@@ -278,6 +279,8 @@ h1.sm { font-size: 40px; }
   letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; cursor: pointer; border-radius: 0; flex: none;
 }
 .btn:hover:not(:disabled) { border-color: var(--ink); background: var(--hover); }
+/* One focus ring for every button, for the keyboard only (:focus-visible): 2px orange, 2px out. */
+.btn:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
 .btn.p { background: var(--orange); border-color: var(--orange); color: var(--term); font-weight: 700; box-shadow: 4px 4px 0 var(--term); }
 .btn.p:hover:not(:disabled) { background: var(--orange2); border-color: var(--orange2); }
 .btn.dark { background: var(--term); border-color: var(--term); color: var(--ink); font-weight: 700; }
@@ -938,6 +941,20 @@ code { font-family: var(--f-mono); font-size: 0.92em; color: var(--ink); }
    grey seams. */
 .petpic .spr.pet { width: 40px; }
 .tile .spr.pet { width: 60px; max-width: none; }
+/* In a face (Needs you, Next waiting, the CPU list) and in the small deck's
+   cells: 1.5 px a pet pixel (3 screen pixels on a 2x display), the largest
+   size at which the tallest pet fits the 40 px boxes: a legend in a wizard
+   hat is 24 x 23 pet pixels with its hat and arms (the art goes 7 above the
+   viewBox and 2 past each side). The pet stands on the box's floor, 2 px up,
+   so its hat stops 2 px under the top. */
+.face .spr.pet, .mini a .spr.pet { width: 30px; max-width: none; align-self: flex-end; margin-bottom: 2px; }
+/* Needs you and Next waiting rows: a 52 px face at 2 px a pet pixel, one
+   scale for every stage, so growth reads. Each pet stands 2 px above the
+   floor on its own lowest pixel (--pb, setFace), so the tallest (a legend in
+   a wizard hat, 48 x 46 px) has 2 px at each side and 4 px above. The row
+   grows by the 12 px; nothing else in it moves. */
+.qrow .face:has(.spr.pet) { width: 52px; height: 52px; }
+.qrow .face .spr.pet { width: 40px; margin-bottom: calc(var(--pb, 13) * 2px - 26px); }
 @media (max-width: 1100px) { .tile .spr.pet { width: 40px; } }
 /* On orange (a tile that needs you, the sidebar's corner) the pet is drawn
    in ink, as the critter is there (pets.js, ink): no plate behind it. */
@@ -1568,3 +1585,172 @@ html:has(section.mappage:not([hidden])) .agentbar { border-left: 0; }
 .maptip .tp-now.tp-cmd .tp-tx { color: #E8E4DC; }
 .maptip .tp-now.tp-ask .tp-tx, .maptip .tp-now.tp-ask .tp-ic { color: #FF4D00; }
 .maptip .tp-now.tp-bad .tp-tx, .maptip .tp-now.tp-bad .tp-ic { color: #F2766B; }
+
+/* ---------- Telegram: bridges from a bot to an agent (new arrangements of the kit's parts) ---------- */
+.tgsteps { display: flex; border: 1px solid var(--rule); list-style: none; margin: 0; padding: 0; flex: none; }
+.tgsteps li { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); border-left: 1px solid var(--rule); white-space: nowrap; overflow: hidden; }
+.tgsteps li:first-child { border-left: 0; }
+.tgsteps b { width: 18px; height: 18px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--edge); font-size: 10px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.tgsteps li.on { color: var(--ink); background: var(--block); font-weight: 700; }
+.tgsteps li.on b { background: var(--orange); border-color: var(--orange); color: var(--term); }
+.tgsteps li.done b { background: var(--rule); border-color: var(--rule); color: var(--ok); }
+.tgflow { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.tgflow.tight { gap: 10px; }
+.tgflow > .actions { gap: 10px; }
+.tgflow.tight > .actions { margin-top: 4px; }
+.tgbot { background: var(--panel); }
+input.bad, input[type="password"].bad { border-color: var(--bad); }
+.tgwait { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tgwait > .sub { margin-left: auto; }
+.tgwait .btn.link { font-size: 12px; font-weight: 700; text-transform: uppercase; }
+.tgcoderow { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.tgcode { flex: 1 1 260px; padding: 14px 18px; min-width: 0; }
+.tgcode.old { opacity: 0.5; flex: none; padding: 10px 14px; }
+.tgcode.old .bigcode { font-size: 20px; line-height: 28px; }
+.bigcode { font-family: var(--f-mono); font-size: 30px; line-height: 40px; font-weight: 700; color: var(--ink); letter-spacing: 0.04em; white-space: nowrap; }
+.tgslot { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 1px dashed var(--rule); color: #8A867D; font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
+.tgslot .pl { font-size: 18px; line-height: 1; }
+.tgslot .sub { margin-left: auto; text-transform: none; letter-spacing: 0; }
+.tgstates { display: flex; flex-direction: column; gap: 14px; }
+.tgcard { background: var(--ground); border: 2px solid var(--term); padding: 22px 26px; display: flex; flex-direction: column; gap: 14px; }
+.tgline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.tgline .nm { flex: 1 0 auto; }
+.eyebrow.bad { color: var(--bad); }
+.eyebrow.wait { color: var(--wait); }
+.eyebrow.mut { color: var(--muted); }
+.chip.wait { color: var(--wait); border-color: rgba(232, 185, 74, 0.5); }
+.btn.linked { border-color: rgba(111, 214, 154, 0.6); color: var(--ok); font-weight: 700; }
+.btn.linked:hover:not(:disabled) { border-color: var(--ok); }
+.btn.link.mut { color: var(--soft); }
+.btn.link.mut:hover:not(:disabled) { color: var(--ink); }
+.tgrow { min-height: 72px; flex-wrap: nowrap; }
+.tgrow > .r { gap: 0; flex: none; flex-wrap: nowrap; }
+.tgrow > .grow { min-width: 0; }
+.tgheld { display: flex; margin-top: 4px; }
+.tgrow > .r > .btn.link:nth-last-child(2) { margin-left: 20px; }
+.tgrow > .r > .btn.link:last-child { margin-left: 24px; }
+.tgmenu { position: relative; display: inline-flex; }
+.tgmenu-list { position: absolute; z-index: 8; top: calc(100% + 6px); right: 0; width: 260px; background: var(--panel); border: 1px solid var(--edge); box-shadow: 6px 6px 0 var(--term); display: flex; flex-direction: column; }
+.tgmenu-list > * { display: block; width: 100%; text-align: left; padding: 11px 14px; border: 0; border-bottom: 1px solid var(--rule); background: none; font-weight: 500; cursor: pointer; border-radius: 0; }
+.tgmenu-list > *:last-child { border-bottom: 0; }
+.tgmenu-list > *:hover, .tgmenu-list > *:focus-visible { background: var(--block); outline-offset: -3px; }
+.tgmenu-list .bad { color: var(--bad); }
+.face.tgface { width: 54px; height: 40px; background: var(--term); }
+.face.tgface.sm { height: 36px; }
+.opt.p .h { color: var(--term); }
+.face.tgface .spr { width: 30px; }
+.opt.p .face.tgface { border-color: var(--term); }
+.tgopt { display: flex; flex-direction: column; min-width: 0; }
+.opt.p .tgopt .sub { color: var(--term); }
+.tgall { align-self: flex-start; margin-top: 4px; }
+.tgd .tgt { width: 70px; flex: none; color: var(--muted); font-size: 12px; }
+.tgd .nm.tgs { font-weight: 500; }
+.tgd .sub.cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tgd.drop { min-height: 44px; }
+
+/* Telegram on an agent's page (its row, under the head) and on Home (a held card) */
+.tgherewrap > .row { border-top: 0; }
+.tgherebox { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.tgherebox.tight { gap: 10px; }
+.tgherebox .actions { gap: 10px; }
+.tgslot.sm { padding: 10px 14px; }
+.rcard.held .vis, .rcard.held .eyebrow { color: var(--wait); }
+.rcard.held .eyebrow { font-size: 11px; line-height: 14px; letter-spacing: 0.12em; }
+.tghere > .r { flex: none; }
+.tghere .nm { white-space: normal; overflow-wrap: anywhere; } /* "@bot sends here" wraps; the row grows */
+/* Home's side column is narrow on a small window: there the held card takes the rows' size */
+.deckside { container-type: inline-size; }
+@container (max-width: 330px) {
+  .rcard.held { grid-template-columns: 40px minmax(0, 1fr); min-height: 0; box-shadow: 4px 4px 0 var(--term); }
+  .rcard.held .bd { padding: 10px 12px 12px; gap: 4px; }
+  .rcard.held .ttl { font-family: var(--f-mono); font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: 0; }
+  .rcard.held .act .btn { width: 100%; padding: 0 6px; font-size: 11px; }
+}
+
+/* The bot and its chats. */
+.row.tgbotrow { min-height: 64px; }
+.tgletter { width: 40px; height: 40px; flex: none; background: var(--orange); color: var(--term); display: flex; align-items: center; justify-content: center; font: 700 14px var(--f-mono); }
+.row.tgbotrow > .r > .btn.link { margin-left: 4px; }
+.row.tgchat { min-height: 68px; flex-wrap: nowrap; }
+.row.tgchat.held { background: rgba(232, 185, 74, 0.06); }
+.row.tgchat > .grow { min-width: 0; }
+.row.tgchat > .r { flex: none; flex-wrap: nowrap; gap: 0; }
+.row.tgchat > .r > * + * { margin-left: 24px; }
+.row.tgchat > .r > .tgmenu + .btn.link { margin-left: 20px; }
+.ico.tgkind { width: 40px; height: 40px; background: none; color: var(--ink); }
+.ico.tgkind.acc { color: var(--orange); }
+.ico.tgkind.bad { color: var(--bad); }
+.tgmenu-list { width: 330px; }
+.tgmenu-list > .tgmenu-h { cursor: default; padding: 10px 14px 0; border-bottom: 0; font: 12px/16px var(--f-mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.tgmenu-list > .tgmenu-h:hover { background: none; }
+.tgmenu-list > .tgmenu-o { cursor: default; padding: 4px 14px; border-bottom: 0; }
+.tgmenu-list > .tgmenu-o:hover { background: none; }
+.tgmenu-list > .tgmenu-o:has(+ .bad), .tgmenu-list > .tgmenu-o:last-of-type { padding-bottom: 12px; border-bottom: 1px solid var(--rule); }
+.tgmenu-o .opt .tgopt { align-items: flex-start; gap: 2px; }
+.tgmenu-o .opt .tgopt .sub { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.tgwarn { border: 1px solid var(--bad); border-left: 0; border-right: 0; }
+.tgwarn:first-child { border-top: 0; }
+.tgwarn > .row { border-top: 0; }
+.tgwarn-b { padding: 0 16px 18px 70px; display: flex; flex-direction: column; gap: 10px; }
+.tgwarn-b .txt b { color: var(--ink); }
+button.tgslot { width: 100%; background: none; font: inherit; text-align: left; cursor: pointer; border-radius: 0; }
+button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
+.tgsteps4 { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.tgstep { padding: 16px; display: flex; flex-direction: column; gap: 10px; min-height: 230px; }
+.tgstep > .nm { font-size: 16px; line-height: 21px; }
+.tgstep > .sub { font-size: 13px; line-height: 19px; }
+.tgstep-pic { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+.tgbubs { display: flex; flex-direction: column; gap: 8px; }
+.bub { max-width: 100%; padding: 8px 11px; font: 400 13px/18px var(--f-text); color: var(--ink); background: #222220; border: 1px solid var(--rule); }
+.bub.me { align-self: flex-end; background: #2A2925; border-color: var(--edge); }
+.bub.bot { align-self: flex-start; background: var(--term); border-color: var(--edge); border-left: 3px solid var(--orange); font: 400 12px/17px var(--f-mono); }
+.bub.note { align-self: center; font: 500 11px var(--f-mono); color: var(--muted); background: none; border: 0; }
+.bub.note b { color: var(--soft); }
+.row.tgmini { padding: 8px 10px; gap: 8px; border: 1px solid var(--rule); min-height: 0; }
+.row.tgmini .nm { font-size: 12px; flex: 1; }
+.row.tgmini .nm.wrap { white-space: normal; }
+.tgmini-to { color: var(--muted); font-weight: 500; }
+@media (max-width: 900px) { .tgsteps4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .row.tgchat { flex-wrap: wrap; } }
+
+/* Chat approval and alerts. */
+.dat { font-family: var(--f-mono); font-weight: 500; padding: 0 5px; background: #0E0E0D; border: 1px solid var(--rule); color: var(--ink); white-space: nowrap; }
+.mut .dat { color: var(--muted); }
+.tgid { font-size: 11px; color: #8A867D; }
+.btn.tgpill { border-color: rgba(255, 77, 0, 0.6); color: var(--orange); font-weight: 700; cursor: default; display: inline-flex; align-items: center; }
+.btn.tgpill:hover { background: none; }
+.btn.tgpill.ok { border-color: rgba(111, 214, 154, 0.6); color: var(--ok); }
+.tgstatus { display: inline-flex; align-items: center; gap: 8px; height: 34px; font: 500 13px/1 var(--f-mono); color: var(--orange); cursor: default; white-space: nowrap; }
+.tgstatus > i { width: 8px; height: 8px; border-radius: 50%; background: var(--orange); flex: none; }
+.rule .m .acc { color: var(--orange); }
+.row.tgchat.waiting { background: rgba(255, 77, 0, 0.07); box-shadow: inset 3px 0 0 var(--orange); }
+.row.tgchat > .r > .tgpill + .btn.p { margin-left: 10px; }
+.row.tgchat > .r > .tgstatus + .btn.p { margin-left: 20px; }
+.row.tgchat > .r > .btn.p + .btn:not(.link) { margin-left: 8px; }
+.row.tgchat.dim { opacity: 0.85; }
+.ico.tgkind.mut { color: var(--muted); }
+.tgask-bg { position: fixed; inset: 0; z-index: 40; background: rgba(10, 10, 10, 0.62); display: flex; align-items: center; justify-content: center; padding: 20px 20px 20px calc(var(--side) + 20px); }
+.tgask { width: 500px; max-width: 100%; background: var(--panel); border: 1px solid var(--bad); box-shadow: 8px 8px 0 var(--term); padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.tgask.deny { width: 460px; border-color: var(--edge); box-shadow: 6px 6px 0 var(--term); padding: 18px; }
+.tgask-h { display: flex; align-items: center; gap: 10px; color: var(--bad); }
+.tgask-h svg { flex: none; }
+.tgask-h b { font: 700 16px/20px var(--f-mono); }
+.tgask .txt { margin: 0; }
+.tgask .txt.w { color: var(--ink); }
+.tgask-a { display: flex; gap: 12px; justify-content: flex-end; margin-top: 4px; }
+.tgask.deny .tgask-a { gap: 10px; margin-top: 0; }
+.btn.def, .btn.def:hover:not(:disabled) { background: #34322E; border-color: #34322E; color: var(--ink); font-weight: 700; }
+.tgalert { border-color: var(--bad); background: rgba(242, 118, 107, 0.06); }
+.tgalert > .row { min-height: 84px; gap: 16px; flex-wrap: nowrap; }
+.tgalert > .row > .grow { min-width: 0; display: flex; flex-direction: column; }
+.tgalert > .row > .r { flex: none; flex-wrap: nowrap; }
+.tgalert-i { width: 56px; height: 56px; flex: none; background: var(--term); color: var(--bad); display: flex; align-items: center; justify-content: center; }
+.nm.tgalert-t { font-size: 16px; color: var(--bad); white-space: normal; }
+.tgalert .sub b { color: var(--ink); }
+.ask.tgneed { gap: 12px; }
+.ask.tgneed .af { width: 64px; height: 64px; color: var(--orange); }
+.tgneed-t { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.tgneed-t b { font: 700 14px/19px var(--f-mono); }
+.tgneed-t b.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tgneed-t > span { font: 500 12px/17px var(--f-mono); }
+.btn.tgreview { background: var(--term); color: var(--orange); border-color: var(--term); flex: none; }
+.btn.tgreview:hover:not(:disabled) { color: var(--ink); background: var(--term); }

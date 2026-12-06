@@ -282,7 +282,7 @@ func apply(e *store.Entry, kind string, p payload, at time.Time, replay bool) bo
 			for i := len(p.Content) - 1; i >= 0; i-- {
 				t := strings.TrimSpace(p.Content[i].Text)
 				if t != "" && !strings.HasPrefix(t, "<") {
-					e.A.LastPrompt = clip(strings.Join(strings.Fields(t), " "), model.LastPromptMax)
+					e.A.LastPrompt = clip(strings.Join(strings.Fields(model.PromptFileNames(t)), " "), model.LastPromptMax) // names before the cut
 					e.A.Turns++
 					return true
 				}
