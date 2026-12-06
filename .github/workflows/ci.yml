@@ -249,7 +249,29 @@ jobs:
         run: |
           for d in firmware/deck-link/examples/*/ firmware/devices/*/; do
             [ -f "$d/platformio.ini" ] || continue
+            # The P4's framework rebuild uses its own pinned Core below.
+            [ "$d" = "firmware/devices/waveshare-p4-touch-lcd-4b/" ] && continue
             echo "::group::$d"
             pio run -d "$d"
             echo "::endgroup::"
           done
+
+  firmware-p4:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: P4 build tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/p4-venv"
+          "$RUNNER_TEMP/p4-venv/bin/pip" install --quiet platformio==6.1.19
+          echo "$RUNNER_TEMP/p4-venv/bin" >> "$GITHUB_PATH"
+      - name: P4 touch layout
+        run: bash firmware/devices/waveshare-p4-touch-lcd-4b/tests/run.sh
+      - name: P4 packages and matching SCons
+        run: |
+          pio pkg install -d firmware/devices/waveshare-p4-touch-lcd-4b
+          pio pkg install --global --tool platformio/tool-scons@4.40801.0 \
+            --storage-dir firmware/devices/waveshare-p4-touch-lcd-4b/.pio/core/packages
+      - name: P4 firmware
+        run: pio run -d firmware/devices/waveshare-p4-touch-lcd-4b

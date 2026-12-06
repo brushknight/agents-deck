@@ -1,0 +1,6 @@
+.pio/
+.dummy/
+/CMakeLists.txt
+/sdkconfig*
+/dependencies.lock
+/managed_components/
