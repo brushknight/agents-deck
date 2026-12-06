@@ -947,3 +947,36 @@ func TestSettingsUsageEverySession(t *testing.T) {
 		t.Errorf("calls %v", calls)
 	}
 }
+
+// A Telegram change reaches the dashboard as a "telegram" event with no
+// names in it: the page reads /admin/v1/telegram again.
+func TestTelegramEvent(t *testing.T) {
+	r := newRig(t)
+	srv := httptest.NewServer(r.h)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/admin/v1/events", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	buf := make([]byte, 64<<10)
+	var got strings.Builder
+	for !strings.Contains(got.String(), "event: system") { // subscribed
+		n, err := resp.Body.Read(buf)
+		got.Write(buf[:n])
+		if err != nil {
+			t.Fatalf("stream ended: %v", err)
+		}
+	}
+	r.a.TelegramChanged()
+	for !strings.Contains(got.String(), "event: telegram\ndata: {}\n") {
+		n, err := resp.Body.Read(buf)
+		got.Write(buf[:n])
+		if err != nil {
+			t.Fatalf("stream ended: %v\n%s", err, got.String())
+		}
+	}
+}

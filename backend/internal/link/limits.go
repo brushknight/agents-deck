@@ -65,6 +65,8 @@ var limits = map[string]limit{
 	"FirmwareOffer.path": {size: 96}, "FirmwareStatus.error": {size: 96},
 	// Usage limits.
 	"Limits.sets": {count: 4}, "LimitSet.account": {size: 16}, "LimitSet.windows": {count: 4}, "LimitWindow.label": {size: 16},
+	// Notices.
+	"Notices.notices": {count: 4},
 }
 
 // clipMessage cuts every string and list in m (recursively) to its limit.

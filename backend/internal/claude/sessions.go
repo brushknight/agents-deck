@@ -157,7 +157,7 @@ func scanMeta(b []byte, s *SessionInfo, head bool) {
 			s.Custom = redact.String(m.Custom)
 		case "last-prompt":
 			if m.LastPrompt != "" {
-				s.LastPrompt = clip(redact.String(oneLine(m.LastPrompt)), 200)
+				s.LastPrompt = clip(redact.String(oneLine(model.PromptFileNames(m.LastPrompt))), 200)
 			}
 		}
 	}

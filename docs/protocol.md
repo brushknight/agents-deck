@@ -115,7 +115,8 @@ The full state is small (≤ a few KB per agent), so there are no deltas.
 {
   "server": { "name": "workstation", "version": "0.1.0", "time": "2026-10-08T01:02:03Z" },
   "agents": [ /* Agent, ordered by slot */ ],
-  "limits": [ /* Limits, see "Usage limits"; omitted until a tool has reported */ ]
+  "limits": [ /* Limits, see "Usage limits"; omitted until a tool has reported */ ],
+  "notices": [ /* Notice, see "Notices"; omitted when nothing needs you */ ]
 }
 
 // Agent
@@ -136,7 +137,9 @@ The full state is small (≤ a few KB per agent), so there are no deltas.
   "activity": { "tool": "Edit", "detail": "src/auth/session.ts" }, // or null; only while running. Besides
                                   // Claude's tools: "Compact" while compacting, "Task" for subagents at work
   "lastPrompt": "fix the refresh-token race in session.ts …",      // truncated to 1000 chars (boards: 160);
-                                  // secrets redacted (see "Secrets in prompts")
+                                  // secrets redacted (see "Secrets in prompts"); a Telegram prompt
+                                  // ("[Telegram] …") names its files only by name here ("file: payments-1105.log"),
+                                  // never the local path the agent itself was given
   "lastAnswer": "Fixed the race: the token check now runs after login …", // its reply that ended its latest
                                   // finished turn, as plain text (Markdown marks taken out, one line), truncated to
                                   // 1000 chars (boards: 160); "" until it has finished a turn with text. Claude: the
@@ -266,6 +269,25 @@ Status meanings (what the tiles show):
 | `idle` | turn finished, waiting for a new prompt | dim critter asleep |
 | `error` | API error or crashed | accent outline, X eyes, "!" |
 | `exited` | process gone; stays 10 min (resumable), then moves to the CLI history (`agentctl resume`) | dim, hollow |
+
+### Notices
+
+What needs you outside an agent, as counts only: no names, no ids and no actions. Those stay on the
+deck's computer, in Settings (127.0.0.1) and `agentctl`, so no paired device can act on them.
+
+```jsonc
+// Notice
+{
+  "kind": "telegram_approval",  // telegram_approval: Telegram chats waiting for approval;
+                                // telegram_alert: open Telegram alerts (repeated failed tries)
+  "count": 1,                   // how many, always > 0
+  "since": "2026-12-04T09:12:00Z" // the oldest
+}
+```
+
+A screen shows each as a "Needs you" card that doesn't take an agent's spot on the 4×4 grid. On the
+deck's own dashboard it links to Settings › Telegram; elsewhere it says to look on the computer. Boards
+get the same as `Notices` frames with `FIELDS_NOTICES` ([link/protocol.md](link/protocol.md)).
 
 ### Usage limits
 
@@ -656,7 +678,7 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | GET | `/admin/v1/jobs` | – | `{"jobs": […]}`, newest first (kept in memory, the last 50) |
 | GET | `/admin/v1/jobs/{id}` | – | `{"id", "kind": "flash"\|"board-update"\|"app-update"\|"bluetooth-add", "state": "running"\|"done"\|"failed"\|"cancelled", "percent", "stage", "message", "error", "bootHelp", "steps", "done", "total", "file", "source"}` (`source` `local`: a build made on this computer) |
 | POST | `/admin/v1/jobs/{id}/cancel` | – | `202` |
-| GET | `/admin/v1/events` | – | Server-Sent Events: `job` (a Job, on every change) and `system` (as `GET /admin/v1/system`, every 10 seconds and after a job ends) |
+| GET | `/admin/v1/events` | – | Server-Sent Events: `job` (a Job, on every change), `system` (as `GET /admin/v1/system`, every 10 seconds and after a job ends) and `telegram` (`{}`, no names: a chat asked for approval, was approved or denied, or an alert opened or closed; read `GET /admin/v1/telegram` again) |
 | GET | `/admin/v1/update` | – | the updater's state (`state`, `current`, `version`, `notes`, `message`, `install`) plus `mode`, `checked`, `releaseKey`, `job` |
 | POST | `/admin/v1/update/check` | – | reads the latest release now, then downloads it in the background so it is ready |
 | POST | `/admin/v1/update/apply` | – | `202` and a job: download if needed, then install; the service and the app restart |
@@ -664,6 +686,8 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | POST | `/admin/v1/mcp/tokens` | `{"name", "scope"}` (`scope` `act` when left out) | `{"token", "name", "scope", "url", "commands": {"http", "stdio"}}`: a new token, `adk_` and 64 hex digits, returned this once (only its SHA-256 is kept), with the `claude mcp add` commands for both transports. `400` for a bad name or scope, or an active token of the same name |
 | POST | `/admin/v1/mcp/tokens/{name}/{action}` | `revoke` or `remove` | `204`: `revoke` stops the token at once (it stays listed, revoked; its hash is dropped); `remove` forgets it. `404` for no such token |
 | GET | `/admin/v1/diagnostics` | – | `{"report", "log", "uptime", "agents", "boardsOnline", "boards", "dataDir", "logFile"}`: the report holds versions, the platform, counts and board models; the log's last lines have home paths, folders, quoted text, agent, device, account, user, host and network names and addresses left out. `dataDir` and `logFile` are for this computer's page, not the report |
+| GET | `/admin/v1/telegram` | `?bridge=<id>` and `?recent=1` (both optional) | `{"bridges": [{"id", "on", "bot", "botName", "userId", "userName", "agent", "agentTitle", "pending", "held", "heldMessages", "heldSince", "waiting", "ignored", "error", "errorSince", "retryAt", "inbox", "pairUntil", "recent"}]}`: the Telegram bridges (`on`: a token is stored and its poller runs; `botName`: the bot's display name; `agentTitle`: the linked agent's title, last known, kept after it ends or leaves the deck; `held`: batches held while no running agent is linked; `pairUntil`: while a pairing code waits, when it runs out; `errorSince` and `retryAt`: with `error`, when it started and when the bridge tries again; `ignored`: messages from accounts that aren't paired, since the service started). With `recent`, each bridge's 10 newest deliveries, `[{"at", "agent", "summary", "snippet", "from", "files", "problems", "queued", "position", "wasHeld", "dropped"}]` (`dropped`: not a delivery, held messages dropped then). Each of a bridge's `chats` has `members` (a group's member count as Telegram last said, on `/link` or `check`; never asked on a page load), `approval` (`approved`; anything else, or none, waits for approval and keeps nothing), `requestedAt`, `approvedAt`, and `fromId` and `fromName`: the account that asked. `blocked`: each sender ignored now with no open alert (acknowledged, or denied), in the same shape, soonest to lift first; only here, never on `/v1`. `alerts`: each open alert, oldest first, `{"key", "name", "fails", "total", "tries", "last", "ignoredSince", "ignoredUntil", "alertAt"}` (`fails`: tries in the last hour; `tries`: the last 6 try times, for `bot` those in the last hour, at most 500); `key` is `user:<id>` (an account), `chat:<id>` (a group) or `bot` (more than 20 failed tries in an hour from anyone). Never a token. The same as `GET /local/telegram` on the unix socket (`agentctl telegram`) |
+| POST | `/admin/v1/telegram` | `{"op", "bridge", "token", "agent", "userId", "chat", "sender"}`: `op` is `setup` (with `token`), `pair`, `link` (with `agent`), `unlink`, `check` (a group, with `chat`), `approve`, `deny`, `ack` (with `sender`, optional), `drop` (with `chat`: only that chat's), `forget` (with `chat`), `user` (with `userId`), `retry`, `off` or `remove`; `bridge` may be left out while there is one; `chat` (a chat's title or Telegram id) names the chat for `approve` and `deny`, and may be left out while one chat waits | the bridge, as in the GET, plus `pairCode` after `setup` or `pair`, `delivered` (held batches that went) after `link`, `dropped` (messages) after `drop`. `setup` checks the token with Telegram first; `400` for a refused token, `409` for a bot another bridge uses; `link` gives `404` for no such agent and `409` for an ended one or a chat that waits for approval. `approve` lets a waiting chat in (a private chat pairs the account that sent the right code) and `deny` removes it, each answered with `chat`, and the chat is told while the bridge runs; `409` when no chat waits or the named one is already approved, `400` when several wait and `chat` is left out. `drop` with `chat` drops only that chat's held messages (`dropped`, and that `chat`). `forget` takes a group the bot was removed from off the list, with what it held (`409` for a chat that is still the bot's: unlink it instead); what it delivered stays in the inbox. `check` asks Telegram again whether the bot is an admin of a group and how many members it has (`503` when Telegram can't be asked, `409` while the bridge is off). `ack` closes the open alert of `sender` (a key from `alerts`), or every open alert without it; `409` when there's none. The three exist only here and on the unix socket, never on the network listener, and no MCP tool calls them. `unlink` holds what comes next until a link; `drop` deletes the held batches from this computer (text and files; they stay in the Telegram chat) and leaves a `{"at", "dropped", "summary"}` entry in `recent`; `retry` tries Telegram again now; `off` removes the token and keeps the bridge; `remove` deletes the held batches and forgets the bridge, its token and its pairing (what was delivered stays in the inbox) |
 | GET | `/admin/v1/cpu` | `?top=N` (optional) | `{"budget", "last1", "last10", "last60", "sinceStart", "machine", "top"}`: the service's CPU use, each span `{"minutes", "percent", "service", "children", "helpers": [{"program", "runs", "percent"}]}` in percent of one core (the helpers: the programs it runs with a time limit, biggest first). A span shows once the service has run that long. Over the budget (2%) for 10 minutes, the log says so, at most every 10 minutes. `machine` is how busy the whole computer is, in percent of all its cores (100: every core busy): `{"available", "why", "cores", "now", "last1", "last2", "last10"}`, `now` the last 5 s, each average once there are readings that far back; `available` is false, with `why`, where nothing reads it (only macOS, Linux and Windows do) or there is no reading from the last 15 s. With `top`, `top` is `{"available", "why", "users": [{"kind", "name", "agent", "percent", "processes", "commands"}]}`: the N biggest users (at most 50), in percent of the whole computer, from one `ps` run for this request. `kind` is `agent` (every process on the agent's terminal; only agents the deck started and Claude sessions started by hand in a terminal), `deck` (the service, its helpers and any other `agentctl`, always listed) or `program` (by name; an app counts with its helpers). An agent also has `commands`, `[{"name", "percent"}]`: its 3 biggest programs on its terminal (the build or test it runs, say `xcodebuild`), from the same `ps` run; omitted when none uses any CPU. Not on Windows. `400` for an N that isn't 1 or more. `agentctl cpu [--top]` prints it, with the CPU guard's limit |
 | POST | `/admin/v1/cpu/release` | – | Send them now: while the computer is busy, the CPU guard stops holding queued prompts until it is calm again; the next busy spell holds them again. Answers the guard as `cpu` in `GET /admin/v1/system`. `404` where there is no guard |
 | POST | `/admin/v1/cpu/slow/{id}` | – | Slow it: while the computer is busy, puts every process on the agent's terminal in macOS background mode (`PRIO_DARWIN_BG`, as `taskpolicy -b`: efficiency cores, slower disk), and again every 30 s for the processes it starts, until the computer is calm, Full speed, the agent ends or the service stops. With `cpuGuard.slow` on, the guard does the same by itself on entering busy for the heaviest agent using at least 5% of the CPU, then one more each `for` the computer stays busy, 3 at most per busy spell. Never the deck's own processes or any other program, never a nice value, a stop or a kill. Only agents whose terminal the deck knows: the ones it started and Claude sessions started by hand in a terminal (not agents in the Codex app, Orca, herdr or cmux, nor background Claude sessions). The processes it slowed are listed in `slowed.json` (pid and start time), so a start after a crash puts them back to full speed. Answers the guard as `cpu` in `GET /admin/v1/system`. `409` while the computer isn't busy or for an agent without a known terminal; `501` off macOS; `404` where there is no guard |
