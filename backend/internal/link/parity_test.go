@@ -336,3 +336,32 @@ func TestLimitsParity(t *testing.T) {
 		t.Errorf("fable: %+v", w)
 	}
 }
+
+// Every JSON field of a notice has a Deck Link field, every kind has a
+// NoticeKind, and State.notices has its Frame field.
+func TestNoticesParity(t *testing.T) {
+	desc := (&linkpb.Notice{}).ProtoReflect().Descriptor()
+	names := map[string]bool{}
+	for i := range desc.Fields().Len() {
+		names[desc.Fields().Get(i).JSONName()] = true
+	}
+	typ := reflect.TypeOf(model.Notice{})
+	for i := range typ.NumField() {
+		tag := strings.Split(typ.Field(i).Tag.Get("json"), ",")[0]
+		if !names[tag] && !names[tag+"Ms"] {
+			t.Errorf("Notice.%s has no Deck Link field (link.proto Notice)", tag)
+		}
+	}
+	for _, k := range []string{model.NoticeTelegramApproval, model.NoticeTelegramAlert} {
+		if _, ok := noticeKinds[k]; !ok {
+			t.Errorf("notice kind %q has no NoticeKind", k)
+		}
+	}
+	if (&linkpb.Frame{}).ProtoReflect().Descriptor().Fields().ByName("notices") == nil {
+		t.Error("State.notices has no Frame field")
+	}
+	pb := noticesPB([]model.Notice{{Kind: model.NoticeTelegramAlert, Count: 3}, {Kind: "something_new", Count: 1}, {Kind: model.NoticeTelegramApproval}})
+	if len(pb.Notices) != 1 || pb.Notices[0].Kind != linkpb.NoticeKind_NOTICE_TELEGRAM_ALERT {
+		t.Errorf("unknown kinds and zero counts stay off the link: %+v", pb)
+	}
+}
