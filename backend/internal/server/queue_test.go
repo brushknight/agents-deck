@@ -114,22 +114,76 @@ func agentIndex(s *Server, id string) int {
 }
 
 // A prompt that doesn't start a turn holds the next one only so long.
-func TestQueueNextWaitsForTheTurnToStart(t *testing.T) {
+// A Claude agent (status the deck trusts) whose delivered prompt starts no
+// turn didn't take it: a question or picker the deck read as idle ate it.
+// It goes back to the front of the queue and the queue holds until the
+// agent's status moves; it is never followed by the next one on a timer
+// (that's how three follow-ups to one agent were lost: each went in 60 s
+// after the last into the same unchanged "idle" agent).
+func TestQueueHoldsWhenAPromptStartsNoTurn(t *testing.T) {
 	s, ctl, _ := newQueueServer(t, "")
 	ctl.noTurn = true
 	h := s.UnixHandler(nil)
 	queuePrompt(t, h, "busy", "one", "")
 	queuePrompt(t, h, "busy", "two", "")
+	queuePrompt(t, h, "busy", "three", "")
 	finish(s.Store, "busy")
 	now := time.Now()
 	s.deliver(now)
 	s.deliver(now.Add(queueTurnWait / 2))
+	if got := sentTexts(ctl); len(got) != 1 || !strings.Contains(got[0], `"one"`) {
+		t.Fatalf("typed %v before the first started a turn", got)
+	}
+	// 60 s, 2 min, 3 min later, still idle with no turn seen: nothing more is typed.
+	for i := 1; i <= 3; i++ {
+		s.deliver(now.Add(time.Duration(i)*queueTurnWait + time.Second))
+	}
+	if got := sentTexts(ctl); len(got) != 1 {
+		t.Fatalf("typed more into an agent that took none: %v", got)
+	}
+	if q := s.Queue.List("busy"); len(q) != 3 || q[0].Text != "one" {
+		t.Fatalf("the first isn't back at the front: %+v", q)
+	}
+	if why := s.queue.heldWhy("busy"); why == "" {
+		t.Fatal("the queue doesn't say it holds")
+	}
+	// A new prompt to the held agent waits in the queue too.
+	if code, out := queuePrompt(t, h, "busy", "four", ""); code != http.StatusAccepted || out["status"] != "queued" {
+		t.Fatalf("a prompt to a held queue: %d %v", code, out)
+	}
+	// Its status moves (the question was answered, a turn ran): the queue goes on, the first one first.
+	ctl.noTurn = false
+	s.Store.Update("busy", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
+	finish(s.Store, "busy")
+	s.deliver(now.Add(4*queueTurnWait + 2*time.Second))
+	if got := sentTexts(ctl); len(got) != 2 || !strings.Contains(got[1], `"one"`) || s.queue.heldWhy("busy") != "" {
+		t.Fatalf("after the status moved: %v held=%q", got, s.queue.heldWhy("busy"))
+	}
+	b, _ := os.ReadFile(s.Audit.Path)
+	if !strings.Contains(string(b), "queued prompt not taken") {
+		t.Fatalf("not in the audit log:\n%s", b)
+	}
+}
+
+// A tool whose status the deck can't see (Codex, a shell) keeps the timer:
+// the next prompt goes 60 s after the last.
+func TestQueueTimerForToolsWithoutStatus(t *testing.T) {
+	s, ctl, _ := newQueueServer(t, "")
+	ctl.noTurn = true
+	s.Store.Add(&store.Entry{A: model.Agent{ID: "cdx", Title: "cdx", Status: model.Running, Tool: "codex"}})
+	h := s.UnixHandler(nil)
+	queuePrompt(t, h, "cdx", "one", "")
+	queuePrompt(t, h, "cdx", "two", "")
+	finish(s.Store, "cdx")
+	now := time.Now()
+	s.deliver(now)
+	s.deliver(now.Add(queueTurnWait / 2))
 	if len(ctl.prompted) != 1 {
-		t.Fatalf("the second went before the first started a turn: %v", ctl.prompted)
+		t.Fatalf("the second went before the timer: %v", ctl.prompted)
 	}
 	s.deliver(now.Add(queueTurnWait + time.Second))
-	if len(ctl.prompted) != 2 {
-		t.Fatalf("the second never went: %v", ctl.prompted)
+	if len(ctl.prompted) != 2 || s.queue.heldWhy("cdx") != "" {
+		t.Fatalf("the second never went on the timer: %v", ctl.prompted)
 	}
 }
 
@@ -485,5 +539,38 @@ func TestQueueListsRedactedDeliversAsSent(t *testing.T) {
 	s.deliver(time.Now())
 	if got := sentTexts(ctl); len(got) != 1 || !strings.Contains(got[0], key) {
 		t.Fatalf("not typed in as sent: %v", got)
+	}
+}
+
+// A held queue says so where an MCP client looks: list_queue, get_agent,
+// list_agents, and send_prompt's answer.
+func TestHeldQueueOverMCP(t *testing.T) {
+	s, ctl, tok := newQueueServer(t, "")
+	ctl.noTurn = true
+	h := s.UnixHandler(nil)
+	queuePrompt(t, h, "busy", "one", "")
+	finish(s.Store, "busy")
+	now := time.Now()
+	s.deliver(now)
+	s.deliver(now.Add(queueTurnWait + time.Second))
+	if s.queue.heldWhy("busy") == "" {
+		t.Fatal("not held")
+	}
+	lh := s.LocalHandler()
+	for _, c := range []struct {
+		name string
+		args map[string]any
+		want string
+	}{
+		{"list_queue", map[string]any{"agent_id": "busy"}, `"held"`},
+		{"get_agent", map[string]any{"agent_id": "busy"}, `"queueHeld"`},
+		{"list_agents", nil, `"queueHeld"`},
+		{"send_prompt", map[string]any{"agent_id": "busy", "text": "made-up follow-up"}, `queue holds`},
+	} {
+		_, out := rpc(lh, "/mcp", tok["chief"], call(c.name, c.args))
+		text, isErr := toolText(t, out)
+		if isErr || !strings.Contains(text, c.want) {
+			t.Errorf("%s: %v %s", c.name, isErr, text)
+		}
 	}
 }

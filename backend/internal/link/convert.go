@@ -117,6 +117,23 @@ var limitLevels = map[string]linkpb.LimitLevel{"near": linkpb.LimitLevel_LIMIT_N
 
 // limitsPB converts the accounts' usage limits, without the windows that
 // aren't shown (five_hour), clipped to the link limits.
+var noticeKinds = map[string]linkpb.NoticeKind{
+	model.NoticeTelegramApproval: linkpb.NoticeKind_NOTICE_TELEGRAM_APPROVAL,
+	model.NoticeTelegramAlert:    linkpb.NoticeKind_NOTICE_TELEGRAM_ALERT,
+}
+
+// noticesPB is State.notices for a board; a kind it can't name stays off.
+func noticesPB(ns []model.Notice) *linkpb.Notices {
+	out := &linkpb.Notices{}
+	for _, n := range ns {
+		if k, ok := noticeKinds[n.Kind]; ok && n.Count > 0 {
+			out.Notices = append(out.Notices, &linkpb.Notice{Kind: k, Count: uint32(n.Count), SinceMs: ms(n.Since)})
+		}
+	}
+	clipMessage(out.ProtoReflect())
+	return out
+}
+
 func limitsPB(ls []model.Limits) *linkpb.Limits {
 	out := &linkpb.Limits{}
 	for _, l := range ls {
