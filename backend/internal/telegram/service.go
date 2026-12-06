@@ -360,7 +360,10 @@ type BridgeStatus struct {
 	Chats []ChatStatus `json:"chats,omitempty"`
 	// Alerts: every open alert (6 failed tries in an hour from one account
 	// or group, or more than 20 from anyone), oldest first.
-	Alerts  []Sender `json:"alerts,omitempty"`
+	Alerts []Sender `json:"alerts,omitempty"`
+	// Blocked: senders ignored now with no open alert (acknowledged, or
+	// denied), soonest to lift first. Only on this handler, never on /v1.
+	Blocked []Sender `json:"blocked,omitempty"`
 	Pending int      `json:"pending,omitempty"`
 	Held    int      `json:"held,omitempty"`
 	Waiting int      `json:"waiting,omitempty"`
@@ -397,7 +400,7 @@ func (s *Service) status(id string) BridgeStatus {
 	if cfg.UserID == 0 && cfg.PairCode != "" {
 		out.PairUntil = cfg.PairUntil
 	}
-	out.Alerts = cfg.Alerts()
+	out.Alerts, out.Blocked = cfg.Alerts(), cfg.Blocked(time.Now())
 	s.mu.Lock()
 	r := s.runs[id]
 	if r != nil {
@@ -409,7 +412,7 @@ func (s *Service) status(id string) BridgeStatus {
 	s.mu.Unlock()
 	if r != nil {
 		st := r.bridge.Status()
-		out.UserID, out.UserName, out.Alerts = st.UserID, st.UserName, st.Config.Alerts()
+		out.UserID, out.UserName, out.Alerts, out.Blocked = st.UserID, st.UserName, st.Config.Alerts(), st.Config.Blocked(time.Now())
 		out.Agent, out.AgentTitle = st.Config.DMAgent()
 		out.Chats = st.ChatStatus
 		out.Pending, out.Held, out.Waiting = st.Pending, st.Held, st.Waiting

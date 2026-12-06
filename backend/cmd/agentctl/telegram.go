@@ -551,19 +551,19 @@ func confirmApprove(bridge, chat string, in io.Reader, out io.Writer, terminal b
 	if err != nil || bs == nil {
 		return false, err
 	}
-	name, err := waitingChat(bs[0], chat)
+	name, group, err := waitingChat(bs[0], chat)
 	if err != nil {
 		return false, err
 	}
 	if !terminal {
 		return false, errors.New("approving lets " + name + " use Claude on this computer: run it in a terminal, or add --yes")
 	}
-	return askApprove(name, in, out), nil
+	return askApprove(name, group, in, out), nil
 }
 
 // waitingChat is the name of the chat approve would act on, as the
-// service picks it; the service checks again.
-func waitingChat(b telegram.BridgeStatus, chat string) (string, error) {
+// service picks it, and whether it's a group; the service checks again.
+func waitingChat(b telegram.BridgeStatus, chat string) (string, bool, error) {
 	var waiting []telegram.ChatStatus
 	for _, c := range b.Chats {
 		if c.Approval == telegram.Approved {
@@ -576,22 +576,27 @@ func waitingChat(b telegram.BridgeStatus, chat string) (string, error) {
 	switch {
 	case len(waiting) == 1:
 		if c := waiting[0]; c.Kind == telegram.KindDM {
-			return cmp.Or(c.FromName, c.Title), nil
+			return cmp.Or(c.FromName, c.Title), false, nil
 		}
-		return cmp.Or(waiting[0].Title, strconv.FormatInt(waiting[0].ChatID, 10)), nil
+		return cmp.Or(waiting[0].Title, strconv.FormatInt(waiting[0].ChatID, 10)), true, nil
 	case len(waiting) > 1:
-		return "", fmt.Errorf("%d chats are waiting: say which with --chat <title or id> (agentctl telegram chats lists them)", len(waiting))
+		return "", false, fmt.Errorf("%d chats are waiting: say which with --chat <title or id> (agentctl telegram chats lists them)", len(waiting))
 	case chat != "":
-		return "", fmt.Errorf("no chat %q is waiting for approval (agentctl telegram chats lists them)", chat)
+		return "", false, fmt.Errorf("no chat %q is waiting for approval (agentctl telegram chats lists them)", chat)
 	}
-	return "", errors.New("no chat is waiting for approval")
+	return "", false, errors.New("no chat is waiting for approval")
 }
 
-func askApprove(name string, in io.Reader, out io.Writer) bool {
-	fmt.Fprintf(out, "⚠ Approve %s? Are you sure?\n"+
-		"This person will get full access to Claude through the linked agent. What they send runs as if you\n"+
-		"typed it on this computer: it can read and change files and run commands.\n"+
-		"Approve? [y/N] ", name)
+// askApprove asks as the deck's confirm does, for a direct chat or a group.
+func askApprove(name string, group bool, in io.Reader, out io.Writer) bool {
+	warn := "This person will get full access to Claude through the linked agent. What they send runs as if you\n" +
+		"typed it on this computer: it can read and change files and run commands.\n"
+	if group {
+		warn = "Your messages in this group will get full access to Claude through the linked agent: what you write\n" +
+			"there runs as if you typed it on this computer, and it can read and change files and run commands.\n" +
+			"Everyone in " + name + " sees the agent's answers there.\n"
+	}
+	fmt.Fprintf(out, "⚠ Approve %s? Are you sure?\n%sApprove? [y/N] ", name, warn)
 	line, _ := bufio.NewReader(in).ReadString('\n')
 	switch strings.ToLower(strings.TrimSpace(line)) {
 	case "y", "yes":

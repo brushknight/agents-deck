@@ -95,7 +95,7 @@ func TestWindowSlides(t *testing.T) {
 	if s := c.sender("user:77"); len(s.Tries) != 6 || s.Fails != 6 || s.Total != 7 {
 		t.Fatalf("sender %+v", s)
 	}
-	// The bot-wide count: 21 within an hour, kept as the last 21.
+	// The bot-wide count: more than 20 in the last hour; only that hour is kept.
 	var b Config
 	for i := range 30 {
 		at := t0.Add(time.Duration(i) * 3 * time.Minute) // 20 an hour
@@ -103,7 +103,7 @@ func TestWindowSlides(t *testing.T) {
 			t.Fatalf("bot-wide alert at %d with 20 an hour", i)
 		}
 	}
-	if s := b.sender(botWideSender); len(s.Tries) != 21 {
+	if s := b.sender(botWideSender); len(s.Tries) != 20 || s.Fails != 20 {
 		t.Fatalf("kept %d", len(s.Tries))
 	}
 }
@@ -163,7 +163,7 @@ func TestBotWideAlert(t *testing.T) {
 	}
 	c := h.Config()
 	a := c.Alerts()
-	if len(a) != 1 || a[0].Key != "bot" || a[0].Fails != 21 || a[0].Total != 25 || c.PairCode != "" {
+	if len(a) != 1 || a[0].Key != "bot" || a[0].Fails != 25 || a[0].Total != 25 || c.PairCode != "" {
 		t.Fatalf("alerts %+v, code %q", a, c.PairCode)
 	}
 }
@@ -384,5 +384,40 @@ func TestPairClearsNotice(t *testing.T) {
 	changed.Store(0)
 	if code, _ := h.do(t, "POST", `{"op":"off"}`); code != 200 || changed.Load() == 0 {
 		t.Fatalf("off: %d, changed %d", code, changed.Load())
+	}
+}
+
+// The bot-wide count keeps only the last hour's try times, 500 at most, so
+// an attack can't grow memory or telegram.json.
+func TestBotWideKeepsLastHourOnly(t *testing.T) {
+	t0 := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	var c Config
+	for i := range 800 {
+		c.fail(botWideSender, "", t0.Add(time.Duration(i)*time.Second))
+	}
+	if s := c.sender(botWideSender); len(s.Tries) != 500 || s.Fails != 500 || s.Total != 800 {
+		t.Fatalf("kept %d, fails %d", len(s.Tries), s.Fails)
+	}
+	c.fail(botWideSender, "", t0.Add(3*time.Hour))
+	if s := c.sender(botWideSender); len(s.Tries) != 1 {
+		t.Fatalf("an hour later: kept %d", len(s.Tries))
+	}
+}
+
+// Blocked lists senders ignored now with no open alert: acknowledged ones
+// and denied ones; open alerts and lifted ignores aren't in it.
+func TestBlockedList(t *testing.T) {
+	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	var c Config
+	for range 6 {
+		c.fail("user:1", "", now)
+		c.fail("user:2", "", now)
+	}
+	c.block("chat:-1004", "night-crew", now.Add(-time.Hour))
+	c.block("user:3", "", now.Add(-25*time.Hour)) // lifted
+	c.ack("user:1", now)
+	b := c.Blocked(now)
+	if len(b) != 2 || b[0].Key != "chat:-1004" || b[1].Key != "user:1" {
+		t.Fatalf("blocked %+v", b)
 	}
 }

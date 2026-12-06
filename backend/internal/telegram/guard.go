@@ -20,6 +20,7 @@ var (
 	ignoreMax     = 7 * 24 * time.Hour
 	forgetAfter   = 7 * 24 * time.Hour // a quiet sender with no open alert is forgotten
 	botWideFails  = 20                 // more than this many in an hour, from anyone: one bot-wide alert
+	botWideKeep   = 500                // bot-wide try times kept (the last hour only), so an attack can't grow the file
 	maxSenders    = 200                // per bridge
 	privateEvery  = 24 * time.Hour     // "This bot is private." once a day per sender
 	botWideSender = "bot"
@@ -32,7 +33,7 @@ type Sender struct {
 	Name         string      `json:"name,omitempty"`
 	Fails        int         `json:"fails"` // in the last hour
 	Total        int         `json:"total"`
-	Tries        []time.Time `json:"tries"` // the last 6 (21 for bot), oldest first
+	Tries        []time.Time `json:"tries"` // the last 6, oldest first (bot: those in the last hour, at most 500)
 	Last         time.Time   `json:"last"`
 	IgnoredSince time.Time   `json:"ignoredSince,omitzero"`
 	IgnoredUntil time.Time   `json:"ignoredUntil,omitzero"`
@@ -83,16 +84,18 @@ func (s *Sender) ignore(now time.Time) {
 }
 
 // fail counts one failed try for key. It returns true when this try opens
-// an alert: the last 6 tries (21 for the bot-wide count) all within an hour.
+// an alert: the last 6 tries all within an hour, or more than 20 in the
+// last hour for the bot-wide count.
 func (c *Config) fail(key, name string, now time.Time) bool {
 	s := c.senderFor(key, name, now)
-	keep := failsToAlert
-	if key == botWideSender {
-		keep = botWideFails + 1
-	}
 	s.Tries = append(s.Tries, now)
-	if len(s.Tries) > keep {
-		s.Tries = slices.Clone(s.Tries[len(s.Tries)-keep:])
+	if key == botWideSender {
+		s.Tries = slices.DeleteFunc(s.Tries, func(at time.Time) bool { return now.Sub(at) >= failWindow })
+		if len(s.Tries) > botWideKeep {
+			s.Tries = slices.Clone(s.Tries[len(s.Tries)-botWideKeep:])
+		}
+	} else if len(s.Tries) > failsToAlert {
+		s.Tries = slices.Clone(s.Tries[len(s.Tries)-failsToAlert:])
 	}
 	s.Fails = 0
 	for _, at := range s.Tries {
@@ -102,9 +105,9 @@ func (c *Config) fail(key, name string, now time.Time) bool {
 	}
 	s.Total++
 	s.Last = now
-	full := len(s.Tries) == keep && now.Sub(s.Tries[0]) < failWindow
+	full := len(s.Tries) == failsToAlert && now.Sub(s.Tries[0]) < failWindow
 	if key == botWideSender {
-		if full && !s.Open() {
+		if s.Fails > botWideFails && !s.Open() {
 			s.AlertAt, s.AckedAt = now, time.Time{}
 			return true
 		}
@@ -163,6 +166,19 @@ func (c *Config) prune(now time.Time) {
 		}
 		c.Senders = slices.Delete(c.Senders, drop, drop+1)
 	}
+}
+
+// Blocked is every sender ignored now with no open alert (acknowledged, or
+// denied), soonest to lift first. For the local handler only: names and ids.
+func (c Config) Blocked(now time.Time) []Sender {
+	var out []Sender
+	for _, s := range c.Senders {
+		if s.ignored(now) && !s.Open() {
+			out = append(out, s)
+		}
+	}
+	slices.SortFunc(out, func(a, b Sender) int { return a.IgnoredUntil.Compare(b.IgnoredUntil) })
+	return out
 }
 
 // Alerts is every open alert, oldest first.
