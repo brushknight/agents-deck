@@ -21,6 +21,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/teams"
 	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
@@ -304,8 +305,8 @@ var mcpTools = []mcpTool{
 			"what it is doing, the question it waits on (with option keys to pass to answer), context use, working subagents, " +
 			"queued (prompts waiting for its turn to end), acceptsPrompts (whether send_prompt can reach it), project (the project its folder is in) " +
 			"and parent (the agent it reports to; get_hierarchy shows the whole tree). " +
-			"Pass project (a project's name or id) to list only that project's agents. Start here, and call again to follow progress.",
-		InputSchema: schema(nil, map[string]any{"project": prop("string", "Only agents in this project: its name (any case) or its id.")}), Annotations: map[string]any{"readOnlyHint": true}},
+			"Pass project (a project's name or id) to list only that project's agents: those whose folder is in it, and the members and leads of its teams in the team file. Start here, and call again to follow progress.",
+		InputSchema: schema(nil, map[string]any{"project": prop("string", "Only agents in this project: its name (any case) or its id. Its teams' members and leads count, wherever their folders are.")}), Annotations: map[string]any{"readOnlyHint": true}},
 	{Name: "get_agent", Title: "Get an agent",
 		Description: "Everything about one agent: status, its last prompt, current activity, the full waiting question (detail and options), " +
 			"working subagents, queued prompts (how many; list_queue lists them), tokens, cost, model, branch and folder.",
@@ -549,10 +550,18 @@ func toolListAgents(s *Server, who devices.Device, args mcpArgs) (string, error)
 	if err != nil {
 		return "", err
 	}
-	project := args.str("project")
+	// The project filter picks from the agents this token may see, so it only narrows.
+	keep := func(model.Agent) bool { return true }
+	if project := args.str("project"); project != "" {
+		f, err := s.teamsFor(who)
+		if err != nil {
+			return "", err
+		}
+		keep = teams.InProject(f, list, project)
+	}
 	rows := make([]mcpAgentRow, 0, len(list))
 	for _, a := range list {
-		if project != "" && (a.Project == nil || (a.Project.ID != project && !strings.EqualFold(a.Project.Name, project))) {
+		if !keep(a) {
 			continue
 		}
 		r := rowOf(a)
