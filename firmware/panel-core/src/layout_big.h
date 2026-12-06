@@ -912,11 +912,11 @@ static inline void tile(Canvas& c, const BigSpec& S, const Theme& T, const Agent
   if (titleTop - S.tileTitle->cellH < c.h && textBottom > c.top) {   // (drawn in strips: only where the lines are)
     const int tw = r.w - 2 * d(10);
     const char* title = a.title[0] ? a.title : a.id;
-    const int ttw = textW(*S.tileTitle, title) < tw ? textW(*S.tileTitle, title) : (tw / S.tileTitle->cellW) * S.tileTitle->cellW;
+    const int ttw = fitText(*S.tileTitle, title, tw).width;
     textAt(c, *S.tileTitle, r.x + (r.w - ttw) / 2, titleTop, title, cc(k.label), tw);
     char meta[80];
     metaLine(a, now, meta, sizeof meta);
-    const int mw = textW(*S.tileMeta, meta) < tw ? textW(*S.tileMeta, meta) : (tw / S.tileMeta->cellW) * S.tileMeta->cellW;
+    const int mw = fitText(*S.tileMeta, meta, tw).width;
     textAt(c, *S.tileMeta, r.x + (r.w - mw) / 2, titleTop + d(16 + 5), meta, cc(k.meta), tw);
   }
   SQ_ADD(text, tt);
@@ -1001,7 +1001,7 @@ static inline void pillLabel(const Agent& a, int64_t now, char* out, size_t cap)
   switch (a.status) {
     case Status::Running:  snprintf(out, cap, "running" DECK_DOT "%s", t); break;
     case Status::Waiting:
-      if (!strcmp(a.waitKind, "question") && a.promptCtx[0]) snprintf(out, cap, "%s", a.promptCtx);
+      if (!strcmp(a.waitKind, "question") && a.promptCtx[0]) copyUtf8(out, cap, a.promptCtx);
       else snprintf(out, cap, "needs you" DECK_DOT "%s", t);
       break;
     case Status::Idle:     snprintf(out, cap, "%s" DECK_DOT "%s", a.unseen ? "hungry" : "idle", t); break;
@@ -1310,8 +1310,8 @@ static inline void head(Canvas& c, const Theme& T, const PanelInput& in, const A
   chip(c, T, h.textX, h.chipY, a, in.nowEpoch, onOrange);
   if (a.pet.has) petMeta(c, T, h.textX + h.textW, h.chipY, a, onOrange);
   c.text(bigNameFont(a, h.textW), h.textX, h.nameY, a.title[0] ? a.title : a.id, ink, h.textW);
-  char sum[64];
-  snprintf(sum, sizeof sum, "%s", a.aiTitle[0] ? a.aiTitle : a.folder);
+  char sum[sizeof a.aiTitle];
+  copyUtf8(sum, sizeof sum, a.aiTitle[0] ? a.aiTitle : a.folder);
   for (char* p = sum; *p; p++) *p = (char)tolower((unsigned char)*p);
   lineAt(c, FONT_S, kLineS, h.textX, h.sumY, sum, onOrange ? blend565(T.accent, T.bg, 11) : kMuted, h.textW);
 }
@@ -1407,8 +1407,8 @@ static inline void card(Canvas& c, const BigSpec& S, const Theme& T, const Panel
     const char* parts[4] = {tool, a.model, a.folder, a.branch};
     for (const char* p : parts) {
       if (!p[0]) continue;
-      if (buf[0]) strncat(buf, DECK_DOT, sizeof buf - strlen(buf) - 1);
-      strncat(buf, p, sizeof buf - strlen(buf) - 1);
+      if (buf[0]) appendUtf8(buf, sizeof buf, DECK_DOT);
+      appendUtf8(buf, sizeof buf, p);
     }
     const char* server = in.fleet ? in.fleet->server : "";
     const int sw = server[0] ? textW(FONT_XS, server) : 0;
@@ -1556,7 +1556,7 @@ static inline void notice(Canvas& c, const BigSpec& S, const Theme& T, Pose pose
   y += 13 * s + bk(S, 28);
   const int maxW = S.w - 2 * bk(S, 48);
   auto centred = [&](const Font& f, const char* t, uint16_t col) {
-    const int w = textW(f, t) < maxW ? textW(f, t) : (maxW / f.cellW) * f.cellW;
+    const int w = fitText(f, t, maxW).width;
     textAt(c, f, (S.w - w) / 2, y, t, col, maxW);
   };
   centred(tf, title, T.ink);

@@ -1,0 +1,130 @@
+{
+  "family": "Noto Sans KR",
+  "source_sha256": "194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252",
+  "license": "OFL-notosanskr.txt",
+  "glyph_count": 11586,
+  "format": "adaptive-2bpp-v1",
+  "standalone_jamo_substitutions": 0,
+  "fonts": [
+    {
+      "name": "S",
+      "width": 12,
+      "height": 17,
+      "weight": 500,
+      "bitmap_bytes": 421444,
+      "offset_bytes": 46348
+    },
+    {
+      "name": "L",
+      "width": 15,
+      "height": 21,
+      "weight": 500,
+      "bitmap_bytes": 632582,
+      "offset_bytes": 46348
+    },
+    {
+      "name": "XS",
+      "width": 10,
+      "height": 14,
+      "weight": 500,
+      "bitmap_bytes": 322423,
+      "offset_bytes": 46348
+    },
+    {
+      "name": "XL",
+      "width": 20,
+      "height": 27,
+      "weight": 500,
+      "bitmap_bytes": 1065305,
+      "offset_bytes": 46348
+    },
+    {
+      "name": "XXL",
+      "width": 27,
+      "height": 36,
+      "weight": 600,
+      "bitmap_bytes": 1688328,
+      "offset_bytes": 46348
+    },
+    {
+      "name": "B20",
+      "width": 20,
+      "height": 27,
+      "weight": 700,
+      "bitmap_bytes": 1076075,
+      "offset_bytes": 46348
+    },
+    {
+      "name": "B15",
+      "width": 15,
+      "height": 21,
+      "weight": 700,
+      "bitmap_bytes": 635903,
+      "offset_bytes": 46348
+    },
+    {
+      "name": "M13",
+      "width": 14,
+      "height": 18,
+      "weight": 500,
+      "bitmap_bytes": 535168,
+      "offset_bytes": 46348
+    },
+    {
+      "name": "Q16",
+      "width": 17,
+      "height": 23,
+      "weight": 500,
+      "bitmap_bytes": 751060,
+      "offset_bytes": 46348
+    },
+    {
+      "name": "Q22",
+      "width": 22,
+      "height": 29,
+      "weight": 500,
+      "bitmap_bytes": 1210413,
+      "offset_bytes": 46348
+    },
+    {
+      "name": "Q24B",
+      "width": 24,
+      "height": 32,
+      "weight": 700,
+      "bitmap_bytes": 1389837,
+      "offset_bytes": 46348
+    },
+    {
+      "name": "Q28B",
+      "width": 29,
+      "height": 38,
+      "weight": 700,
+      "bitmap_bytes": 1880218,
+      "offset_bytes": 46348
+    },
+    {
+      "name": "R30",
+      "width": 30,
+      "height": 41,
+      "weight": 500,
+      "bitmap_bytes": 1938852,
+      "offset_bytes": 46348
+    },
+    {
+      "name": "R30B",
+      "width": 30,
+      "height": 41,
+      "weight": 700,
+      "bitmap_bytes": 1942898,
+      "offset_bytes": 46348
+    },
+    {
+      "name": "R35",
+      "width": 35,
+      "height": 47,
+      "weight": 700,
+      "bitmap_bytes": 2507202,
+      "offset_bytes": 46348
+    }
+  ]
+}

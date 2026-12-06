@@ -44,6 +44,86 @@ static inline int utf8Len(const char* s) {
   return n;
 }
 
+// Read one display character, composing modern Hangul L+V(+T) and LV+T.
+// This handles decomposed Korean from file names without changing stored text,
+// paths or identifiers. It is deliberately not a general Unicode normalizer.
+static inline uint32_t textNext(const char*& p) {
+  uint32_t cp = utf8Next(p);
+  if (cp >= 0x1100 && cp <= 0x1112) {
+    const char* q = p;
+    if (!*q) return cp;
+    const uint32_t v = utf8Next(q);
+    if (v < 0x1161 || v > 0x1175) return cp;
+    cp = 0xAC00 + ((cp - 0x1100) * 21 + v - 0x1161) * 28;
+    p = q;
+  }
+  if (cp >= 0xAC00 && cp <= 0xD7A3 && (cp - 0xAC00) % 28 == 0 && *p) {
+    const char* q = p;
+    const uint32_t t = utf8Next(q);
+    if (t >= 0x11A8 && t <= 0x11C2) { cp += t - 0x11A7; p = q; }
+  }
+  return cp;
+}
+
+static inline int fontGlyphIndex(const Font& f, uint32_t cp) {
+  int lo = 0, hi = f.count - 1;
+  while (lo <= hi) {
+    const int mid = (lo + hi) / 2;
+    if (f.codes[mid] == cp) return mid;
+    if (f.codes[mid] < cp) lo = mid + 1; else hi = mid - 1;
+  }
+  return -1;
+}
+
+static inline const Font& glyphFont(const Font& f, uint32_t cp) {
+  if (!f.fallback) return f;
+  for (const Font* g = &f; g; g = g->fallback)
+    if (fontGlyphIndex(*g, cp) >= 0) return *g;
+  return f;  // unsupported characters use this font's '?'
+}
+
+static inline int glyphWidth(const Font& f, uint32_t cp) { return f.fallback ? glyphFont(f, cp).cellW : f.cellW; }
+
+static inline int fontTextWidth(const Font& f, const char* s) {
+  int w = 0;
+  while (*s) w += glyphWidth(f, textNext(s));
+  return w;
+}
+
+struct TextFit {
+  const char* begin;
+  const char* end;
+  int width;
+  bool cut;
+};
+
+// The same fit is used to centre and draw, including a full-width fallback and
+// an ellipsis. Keep a suffix for paths, without splitting a composed syllable.
+static inline TextFit fitText(const Font& f, const char* s, int maxW = -1, bool keepTail = false) {
+  const char* end = s;
+  int w = 0;
+  while (*end) w += glyphWidth(f, textNext(end));
+  if (maxW < 0 || w <= maxW) return {s, end, w, false};
+  const int ell = glyphWidth(f, 0x2026);
+  if (maxW < ell) return {s, s, 0, false};
+  const int room = maxW - ell;
+  if (keepTail) {
+    const char* start = s;
+    while (*start && w > room) w -= glyphWidth(f, textNext(start));
+    return {start, end, w + ell, true};
+  }
+  const char* p = s;
+  w = 0;
+  while (*p) {
+    const char* q = p;
+    const int advance = glyphWidth(f, textNext(q));
+    if (w + advance > room) break;
+    w += advance;
+    p = q;
+  }
+  return {s, p, w + ell, true};
+}
+
 struct Canvas {
   uint16_t* px;
   int w, h;
@@ -119,20 +199,59 @@ struct Canvas {
   }
 
   static int glyphIndex(const Font& f, uint32_t cp) {
-    int lo = 0, hi = f.count - 1;
-    while (lo <= hi) {
-      const int mid = (lo + hi) / 2;
-      if (f.codes[mid] == cp) return mid;
-      if (f.codes[mid] < cp) lo = mid + 1; else hi = mid - 1;
-    }
-    return -1;
+    return fontGlyphIndex(f, cp);
   }
 
   // One glyph with its cell's top-left corner at (x, y). Unknown code points draw '?'.
-  void glyph(const Font& f, int x, int y, uint32_t cp, uint16_t c) {
+  void glyph(const Font& primary, int x, int y, uint32_t cp, uint16_t c) {
+    const Font& f = glyphFont(primary, cp);
     int gi = glyphIndex(f, cp);
     if (gi < 0) gi = glyphIndex(f, '?');
     if (gi < 0) return;
+    if (f.offsets) {
+      unsigned pos = 0;
+      const unsigned area = unsigned(f.cellW) * f.cellH;
+      uint32_t i = f.offsets[gi];
+      const uint32_t limit = f.offsets[gi + 1];
+      const uint8_t format = f.bits[i++];
+      auto paint = [&](uint8_t a) {
+        if (a && pos < area) {
+          const int xx = x + int(pos % f.cellW), yy = y + int(pos / f.cellW);
+          if (xx >= 0 && xx < w && yy >= top && yy < h)
+            px[yy * w + xx] = a == 15 ? enc(c) : enc(blend565(dec(px[yy * w + xx]), c, a));
+        }
+        ++pos;
+      };
+      auto packed = [&](uint8_t b) {
+        for (int shift = 6; shift >= 0 && pos < area; shift -= 2) paint(((b >> shift) & 3) * 5);
+      };
+      if (format == 1) {
+        while (i < limit && pos < area) packed(f.bits[i++]);
+        return;
+      }
+      if (format == 2) {
+        while (i < limit && pos < area) {
+          const uint8_t b = f.bits[i++];
+          const unsigned count = (b & 127) + 1;
+          if (b & 128) {
+            if (i >= limit) break;
+            const uint8_t value = f.bits[i++];
+            for (unsigned n = 0; n < count && pos < area; ++n) packed(value);
+          } else {
+            for (unsigned n = 0; n < count && i < limit && pos < area; ++n) packed(f.bits[i++]);
+          }
+        }
+        return;
+      }
+      if (format != 0) return;
+      for (; i < limit && pos < area; ++i) {
+        const uint8_t b = f.bits[i], a = (b & 3) * 5;
+        const unsigned end = pos + (b >> 2) + 1;
+        if (!a) { pos = end; continue; }
+        while (pos < end && pos < area) paint(a);
+      }
+      return;
+    }
     const int stride = (f.cellW + 1) / 2;
     const uint8_t* g = f.bits + (size_t)gi * stride * f.cellH;
     for (int gy = 0; gy < f.cellH; gy++) {
@@ -152,21 +271,17 @@ struct Canvas {
   // ends with "…". `keepTail` cuts the start instead (useful for paths).
   // Returns the width drawn in pixels.
   int text(const Font& f, int x, int y, const char* s, uint16_t c, int maxW = -1, bool keepTail = false) {
-    const int n = utf8Len(s);
-    int room = maxW < 0 ? n : maxW / f.cellW;
-    if (room <= 0 || n == 0) return 0;
-    const bool cut = n > room;
-    int skip = 0, take = n;
-    if (cut) {
-      take = room - 1;
-      if (keepTail) skip = n - take;
-    }
-    if (y >= h || y + f.cellH <= top) return (take + (cut ? 1 : 0)) * f.cellW;   // not in these rows (a strip)
+    const TextFit fit = fitText(f, s, maxW, keepTail);
+    if (y >= h || y + f.cellH <= top) return fit.width;  // not in these rows (a strip)
     int cx = x;
-    if (cut && keepTail) { glyph(f, cx, y, 0x2026, c); cx += f.cellW; }
-    for (int i = 0; i < skip; i++) utf8Next(s);
-    for (int i = 0; i < take; i++) { glyph(f, cx, y, utf8Next(s), c); cx += f.cellW; }
-    if (cut && !keepTail) { glyph(f, cx, y, 0x2026, c); cx += f.cellW; }
+    if (fit.cut && keepTail) { glyph(f, cx, y, 0x2026, c); cx += glyphWidth(f, 0x2026); }
+    s = fit.begin;
+    while (s < fit.end) {
+      const uint32_t cp = textNext(s);
+      glyph(f, cx, y, cp, c);
+      cx += glyphWidth(f, cp);
+    }
+    if (fit.cut && !keepTail) { glyph(f, cx, y, 0x2026, c); cx += glyphWidth(f, 0x2026); }
     return cx - x;
   }
 };

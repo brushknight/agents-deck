@@ -124,11 +124,10 @@ static inline void metaLine(const Agent& a, int64_t nowEpoch, char* out, size_t 
   out[0] = '\0';
 }
 
-static inline int textW(const Font& f, const char* s) { return utf8Len(s) * f.cellW; }
+static inline int textW(const Font& f, const char* s) { return fontTextWidth(f, s); }
 
 static inline void textCentered(Canvas& c, const Font& f, int cx, int y, const char* s, uint16_t col, int maxW) {
-  const int w = textW(f, s);
-  const int shown = w > maxW ? (maxW / f.cellW) * f.cellW : w;
+  const int shown = fitText(f, s, maxW).width;
   c.text(f, cx - shown / 2, y, s, col, maxW);
 }
 
@@ -137,33 +136,39 @@ static inline void textCentered(Canvas& c, const Font& f, int cx, int y, const c
 static inline int textWrapped(Canvas& c, const Font& f, int x, int y, const char* s, uint16_t col, int maxW,
                               int maxLines, int lineH = 0) {
   if (!lineH) lineH = f.cellH;
-  const int per = maxW / f.cellW;
-  if (per <= 0 || maxLines <= 0) return 0;
+  if (maxW <= 0 || maxLines <= 0) return 0;
   int lines = 0;
   const char* p = s;
   char buf[256];
   while (*p && lines < maxLines) {
     while (*p == ' ') p++;
     if (!*p) break;
-    // Take up to `per` code points; break at the last space if the text goes on.
+    // Fit by pixels; Korean can also break between syllables without spaces.
     const char* q = p;
     const char* lastSpace = nullptr;
-    int n = 0;
-    while (*q && n < per) {
+    int width = 0;
+    while (*q && *q != '\n') {
+      const char* next = q;
+      const int advance = glyphWidth(f, textNext(next));
+      if (width + advance > maxW || size_t(next - p) > sizeof buf - 4) break;
       if (*q == ' ') lastSpace = q;
-      utf8Next(q);
-      n++;
+      width += advance;
+      q = next;
     }
+    // A too-wide character must still consume input, even on a narrow canvas.
+    if (q == p && *q && *q != '\n') textNext(q);
     const char* end = q;
-    if (*q && lastSpace && lastSpace > p && lines < maxLines - 1) end = lastSpace;
-    if (lines == maxLines - 1 && *q) end = p + strlen(p);   // last line: let text() add the ellipsis
+    if (*q && *q != '\n' && lastSpace && lastSpace > p && lines < maxLines - 1) end = lastSpace;
     size_t len = (size_t)(end - p);
-    if (len >= sizeof buf) len = sizeof buf - 1;
     memcpy(buf, p, len);
+    if (lines == maxLines - 1 && *end && !(*end == '\n' && !end[1])) {
+      memcpy(buf + len, "\xE2\x80\xA6", 3);
+      len += 3;
+    }
     buf[len] = '\0';
     c.text(f, x, y + lines * lineH, buf, col, maxW);
     lines++;
-    p = end;
+    p = *end == '\n' ? end + 1 : end;
   }
   return lines;
 }

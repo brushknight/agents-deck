@@ -50,6 +50,56 @@ under [`../devices`](../devices) holds only its board's drivers (display, touch,
 Everything but `grid_app.h` and `round_app.h` is plain C++ with no Arduino code, so the same drawing and touch logic
 runs in the tests and in `sim/render`.
 
+## Korean text (opt-in)
+
+A device build can enable `PANEL_KOREAN`: existing Latin fonts fall back to
+bundled Noto Sans KR bitmaps for Korean. No font installation on the computer
+or network download at boot is needed. Default builds keep their existing
+font data. Budget the linked font sizes against the device's application slot
+before enabling this option.
+
+The pack covers all 11,172 modern Hangul syllables, conjoining and compatibility
+Jamo, and Korean punctuation. The text reader composes modern Hangul L+V(+T)
+and LV+T while drawing; it leaves the stored strings and identifiers unchanged.
+This is not a full Unicode normalization or historic Hangul shaping engine.
+Hanja and emoji are outside this pack; unsupported characters still draw `?`.
+
+Text width, centring, wrapping and ellipsis account for the fallback's wider
+cells. Korean can wrap between syllables without spaces. `PANEL_FULL_TEXT` lets
+boards with enough RAM retain the existing Deck Link byte limits for titles, activity, question
+details, errors, folders and branches. It does not change the protocol limits.
+The interface labels and answer keys keep their existing language and meaning.
+
+Regenerate the checked-in data with Python and the font tools:
+
+```sh
+python3 -m pip install -r firmware/panel-core/tools/requirements-fonts.txt
+python3 firmware/panel-core/tools/make_font_korean.py
+```
+
+Only regeneration downloads a font: the source URL and SHA-256 are pinned in
+the script. The source is rasterized to four alpha levels, with each glyph using
+the smallest of pixel runs, packed pixels or packed byte runs. Normal firmware
+builds use the generated data and need neither Pillow nor a font download.
+Unused font sizes are discarded by the firmware linker. Preserve
+[`tools/OFL-notosanskr.txt`](tools/OFL-notosanskr.txt) with the generated fonts.
+
+To compare another family, pass `--font file.ttf --family FAMILY --license LICENSE --output out/alternate.cpp`. This replaces the same
+fallback symbols; it does not require changing the renderer. Use a variable font
+with a weight axis to retain all weights, and distribute its own license and
+copyright notice. The license is also embedded as readable metadata in the
+firmware. The generator checks required character coverage and records
+source hashes, dimensions and byte sizes in the adjacent JSON manifest.
+
+`tests/test_korean.cpp` exercises mixed widths, clipping, ellipsis, centring,
+line breaks, decomposed Hangul and all bitmap encodings. `tests/run.sh` runs it
+with the bundled pack too, checking every modern Hangul glyph at all sizes
+under ASan and UBSan.
+
+This [host-rendered comparison](docs/korean-comparison.png) uses Noto Sans KR
+on the left and an alternate Pretendard pack on the right. It shows the same
+sample question through the panel renderer; it is not a photograph of an LCD.
+
 ## Adding a layout
 
 A new square board usually needs only a `SquareSpec` (`src/layout_square.h`): its size, margin,
@@ -267,3 +317,7 @@ tools/render_docs.sh                                                            
 
 The bitmap fonts in `src/font_data.h` and `src/font_round.h` are rendered from Roboto Mono (SIL Open Font License 1.1,
 `OFL-robotomono.txt`).
+
+The optional Korean pack is rendered from Noto Sans KR. Its copyright notice
+and SIL Open Font License 1.1 are in `tools/OFL-notosanskr.txt` and embedded
+in the generated font data.

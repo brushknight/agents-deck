@@ -31,12 +31,6 @@ def main() -> None:
     make_font.OUT = make_font.ROOT / "src/font_big.h"
     fonts = [make_font.render(*f) for f in FONTS]
     make_font.write_header(fonts)
-    # write_header() declares struct Font; font_data.h has it already.
-    text = make_font.OUT.read_text()
-    start = text.index("// Fixed-cell font.")
-    end = text.index("};", start) + 3
-    text = text[:start] + '#include "font_data.h"   // struct Font\n' + text[end:]
-    make_font.OUT.write_text(text)
     for f in fonts:
         print(f"FONT_{f['name']}: cell {f['w']}x{f['h']}, {len(f['codes'])} glyphs")
 
