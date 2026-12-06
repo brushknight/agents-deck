@@ -85,6 +85,7 @@ type Daemon struct {
 	limits          *limits.Book   // usage limits the tools report (limits.go)
 	limitsKeep      *limits.Keeper // writes them to limits.json
 	peers           peerCounter    // messages between Claude sessions (peers.go)
+	callers         callerCache    // which agent a pid runs under, for MCP senders (caller.go)
 }
 
 func New(st *store.Store, cfg Config, agentctl string) (*Daemon, error) {

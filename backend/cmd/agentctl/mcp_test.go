@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -99,16 +100,44 @@ func asText(m map[string]any) string {
 }
 
 // agentctl mcp labels its calls with the agent the deck started it in
-// (AGENTSDECK_AGENT_ID); outside one it sends no label.
+// (AGENTSDECK_AGENT_ID), its Claude session and its folder; outside one it
+// sends no label.
 func TestMCPRequestSender(t *testing.T) {
-	r := mcpRequest([]byte(`{}`), "tok", "k3f9a2")
+	r := mcpRequest([]byte(`{}`), "tok", mcpCaller{agent: "k3f9a2", session: "5e55a000-0000-4000-8000-00000000000c", cwd: "/work/garden"})
 	if got := r.Header.Get(server.AgentHeader); got != "k3f9a2" {
 		t.Errorf("sender header %q", got)
+	}
+	if r.Header.Get(server.SessionHeader) != "5e55a000-0000-4000-8000-00000000000c" || r.Header.Get(server.CwdHeader) != "/work/garden" {
+		t.Errorf("session and folder headers: %v", r.Header)
 	}
 	if r.Header.Get("Authorization") != "Bearer tok" || r.URL.Path != "/local/mcp" {
 		t.Errorf("request: %v %v", r.URL, r.Header)
 	}
-	if r := mcpRequest([]byte(`{}`), "tok", ""); r.Header.Get(server.AgentHeader) != "" {
-		t.Errorf("no agent, but a sender header: %q", r.Header.Get(server.AgentHeader))
+	r = mcpRequest([]byte(`{}`), "tok", mcpCaller{})
+	for _, h := range []string{server.AgentHeader, server.SessionHeader, server.CwdHeader} {
+		if r.Header.Get(h) != "" {
+			t.Errorf("no caller, but %s: %q", h, r.Header.Get(h))
+		}
+	}
+	// A folder a header can't carry is left out; the call still goes.
+	if r := mcpRequest([]byte(`{}`), "tok", mcpCaller{cwd: "/work/a\nb"}); r.Header.Get(server.CwdHeader) != "" {
+		t.Errorf("a folder with a newline went in a header")
+	}
+}
+
+// The deck id comes from AGENTSDECK_AGENT_ID, else AGENTSTERM_ID (agents an
+// older deck started).
+func TestCallerFromEnv(t *testing.T) {
+	wd := func() (string, error) { return "/work/garden", nil }
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	c := callerFromEnv(env(map[string]string{server.AgentIDEnv: "k3f9a2", server.LegacyAgentIDEnv: "old001", server.SessionIDEnv: "s-1"}), wd)
+	if c != (mcpCaller{agent: "k3f9a2", session: "s-1", cwd: "/work/garden"}) {
+		t.Errorf("caller %+v", c)
+	}
+	if c := callerFromEnv(env(map[string]string{server.LegacyAgentIDEnv: "old001"}), wd); c.agent != "old001" {
+		t.Errorf("legacy id: %+v", c)
+	}
+	if c := callerFromEnv(env(nil), func() (string, error) { return "", os.ErrNotExist }); c != (mcpCaller{}) {
+		t.Errorf("nothing known: %+v", c)
 	}
 }

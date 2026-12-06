@@ -2,8 +2,6 @@ package server
 
 import (
 	"net/http"
-
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // AgentIDEnv is in the environment of every agent the deck starts, restarts
@@ -15,19 +13,13 @@ const AgentIDEnv = "AGENTSDECK_AGENT_ID"
 // permission: the token's scope alone decides what the call may do.
 const AgentHeader = "Agents-Deck-Agent"
 
-// mcpSender is the agent an MCP call says it comes from: the id in
-// AgentHeader, on the unix socket's /local/mcp only, when it is one of this
-// machine's agents. Anything else is ignored ("": an unknown sender).
+// mcpSender is the agent an MCP call comes from, on the unix socket's
+// /local/mcp only: by its deck id, its Claude session, or its working folder
+// (matchCaller). "" for an unknown sender. The HTTP transport's headers are
+// the same for every session, so its calls stay unknown.
 func (s *Server) mcpSender(r *http.Request) string {
 	if r.URL.Path != "/local/mcp" || s.Store == nil {
 		return ""
 	}
-	id := r.Header.Get(AgentHeader)
-	if !model.ValidID(id) {
-		return ""
-	}
-	if _, ok := s.Store.Get(id); !ok {
-		return ""
-	}
-	return id
+	return matchCaller(hintsOf(r), s.Store.Entries(), s.AgentOfProcess)
 }
