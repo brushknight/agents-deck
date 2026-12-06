@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -143,6 +144,86 @@ func TestGetHierarchy(t *testing.T) {
 	_, out = rpc(h, "/mcp", tok["looker"], call("list_agents", nil))
 	if text, _ = toolText(t, out); !strings.Contains(text, `"parent": "busy"`) {
 		t.Errorf("list_agents has no parent: %s", text)
+	}
+}
+
+// The project filter of list_agents and get_hierarchy takes in the team
+// file: a lead and a member whose folders are elsewhere are the team's
+// project's. It picks only from what the token may see.
+func TestMCPProjectFilter(t *testing.T) {
+	s, _, tok := newMCPServer(t)
+	book, _ := teams.Open("")
+	s.Teams = book
+	s.Store.Team = func(agents []model.Agent) { teams.Place(book.Get(), agents) }
+	garden := &model.Project{ID: "p01", Name: "Garden app"}
+	pond := &model.Project{ID: "p02", Name: "Pond"}
+	s.Store.Project = func(cwd string) (*model.Project, string) {
+		switch cwd {
+		case "/garden":
+			return garden, cwd
+		case "/pond":
+			return pond, cwd
+		}
+		return nil, ""
+	}
+	for _, a := range []model.Agent{
+		{ID: "lead1", Title: "Garden lead", Cwd: "/pond"},
+		{ID: "mem1", Title: "Garden helper", Cwd: "/elsewhere"},
+		{ID: "own1", Title: "Garden design", Cwd: "/garden"},
+		{ID: "keep1", Title: "Pond keeper", Cwd: "/pond"},
+	} {
+		a.Status, a.Tool = model.Idle, "claude"
+		s.Store.Add(&store.Entry{A: a})
+	}
+	if err := book.Set(teams.File{Version: 1, Teams: []teams.Team{{Name: "Garden", Project: "garden app", Lead: "lead1", Members: []string{"mem1", "ghost1"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	h := s.LocalHandler()
+	ids := func(text string) string {
+		var out struct{ Agents []struct{ ID string } }
+		if err := json.Unmarshal([]byte(text), &out); err != nil {
+			t.Fatalf("list_agents: %v: %s", err, text)
+		}
+		var got []string
+		for _, a := range out.Agents {
+			got = append(got, a.ID)
+		}
+		sort.Strings(got)
+		return strings.Join(got, " ")
+	}
+	for project, want := range map[string]string{
+		"GARDEN APP": "lead1 mem1 own1", // the team's lead and member, and the folder match; never ghost1, not on the deck
+		"p01":        "lead1 mem1 own1",
+		"Pond":       "keep1 lead1", // the lead's own folder project still counts
+		"Orchard":    "",
+	} {
+		_, out := rpc(h, "/mcp", tok["looker"], call("list_agents", map[string]any{"project": project}))
+		if text, isErr := toolText(t, out); isErr || ids(text) != want {
+			t.Errorf("list_agents %s: %q, want %q", project, text, want)
+		}
+	}
+	_, out := rpc(h, "/mcp", tok["looker"], call("get_hierarchy", map[string]any{"project": "garden app"}))
+	text, _ := toolText(t, out)
+	for _, id := range []string{"lead1", "mem1", "own1"} {
+		if !strings.Contains(text, id+" ") {
+			t.Errorf("get_hierarchy garden app has no %s:\n%s", id, text)
+		}
+	}
+	if strings.Contains(text, "keep1") || strings.Contains(text, "ghost1") {
+		t.Errorf("get_hierarchy garden app shows more than the project:\n%s", text)
+	}
+	_, out = rpc(h, "/mcp", tok["looker"], call("get_hierarchy", map[string]any{"project": "Orchard"}))
+	if text, _ = toolText(t, out); text != "no agents\n" {
+		t.Errorf("get_hierarchy unknown project: %q", text)
+	}
+	// The filter never widens the scope: a token that may not read the deck
+	// gets nothing, project or not.
+	for _, name := range []string{"list_agents", "get_hierarchy"} {
+		w := do(h, "POST", "/mcp", call(name, map[string]any{"project": "garden app"}),
+			map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + tok["old"]})
+		if w.Code != 401 || strings.Contains(w.Body.String(), "lead1") {
+			t.Errorf("%s with a revoked token: %d %s", name, w.Code, w.Body)
+		}
 	}
 }
 

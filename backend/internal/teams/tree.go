@@ -11,7 +11,7 @@ import (
 )
 
 // TreeOpts narrows Tree: Project keeps only that project's agents (its name
-// in any case, or its id) and the leads above them; ProblemsOnly keeps only
+// in any case, or its id; InProject says who they are) and the leads above them; ProblemsOnly keeps only
 // stuck, error and orphan agents and the leads above them.
 type TreeOpts struct {
 	Project      string
@@ -34,9 +34,13 @@ func Tree(f File, agents []model.Agent, o TreeOpts, now time.Time) string {
 	for _, a := range agents {
 		byID[a.ID] = a
 	}
+	inProject := func(model.Agent) bool { return true }
+	if o.Project != "" {
+		inProject = InProject(f, agents, o.Project)
+	}
 	keep := map[string]bool{} // agents shown, with the leads above them
 	for _, a := range agents {
-		if !matches(a, o) {
+		if !inProject(a) || o.ProblemsOnly && !a.Stuck && !a.Orphan && a.Status != model.Error {
 			continue
 		}
 		for id, n := a.ID, 0; id != "" && !keep[id] && n <= MaxAgents; n++ {
@@ -117,13 +121,6 @@ func Tree(f File, agents []model.Agent, o TreeOpts, now time.Time) string {
 		return "no agents\n"
 	}
 	return b.String()
-}
-
-func matches(a model.Agent, o TreeOpts) bool {
-	if o.Project != "" && (a.Project == nil || a.Project.ID != o.Project && !strings.EqualFold(a.Project.Name, o.Project)) {
-		return false
-	}
-	return !o.ProblemsOnly || a.Stuck || a.Orphan || a.Status == model.Error
 }
 
 func indent(depth int) string { return strings.Repeat("  ", depth) }
