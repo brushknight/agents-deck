@@ -76,6 +76,8 @@ var ErrNoOTA = errors.New("over-the-air update is not available in this build: p
 // Admin serves /admin/v1. Fields left nil turn their part off with a clear
 // answer, so the page can say what this service can't do.
 type Admin struct {
+	stuck stuckCache // the "stuck after" setting (stuck.go)
+
 	Version  string    // this service's version
 	Platform string    // GOOS/GOARCH
 	Install  string    // update.InstallKind

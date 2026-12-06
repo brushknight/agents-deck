@@ -333,7 +333,7 @@ func TestSessionTypedReplies(t *testing.T) {
 	}
 }
 
-func TestSessionTeams(t *testing.T) {
+func TestSessionTeamsAndMap(t *testing.T) {
 	srv, _ := testDeck(t)
 	book, _ := teams.Open("")
 	if err := book.Set(teams.File{Version: 1, Root: "a1", Teams: []teams.Team{{Name: "Shop", Project: "shop", Lead: "b2", Members: []string{"c3"}}},
@@ -341,6 +341,8 @@ func TestSessionTeams(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.Teams = book
+	srv.Store.Team = func(agents []model.Agent) { teams.Place(book.Get(), agents) }
+	srv.Store.Update("b2", func(e *store.Entry) bool { e.A.Status = model.Error; return true })
 	b := start(t, srv, Binary)
 	b.send(hi("board-3"))
 	b.next()
@@ -352,6 +354,16 @@ func TestSessionTeams(t *testing.T) {
 	if r.Seq != 2 || tf.GetRoot() != "a1" || len(tf.GetTeams()) != 1 || tf.Teams[0].Lead != "b2" || tf.Teams[0].Members[0] != "c3" ||
 		len(tf.GetReportsTo()) != 1 || tf.ReportsTo[0].AgentId != "z9" {
 		t.Fatalf("team file: %+v", r)
+	}
+	b.send(&linkpb.Frame{Seq: 3, Body: &linkpb.Frame_GetMap{GetMap: &linkpb.GetMap{View: "Wall"}}})
+	r = b.next()
+	mp := r.GetMapProblems()
+	if r.Seq != 3 || mp == nil || len(mp.Error) != 1 || mp.Error[0] != "b2" || mp.ErrorTotal != 1 || mp.OrphanTotal != 0 {
+		t.Fatalf("map problems: %+v", r)
+	}
+	b.send(&linkpb.Frame{Seq: 4, Body: &linkpb.Frame_GetMap{GetMap: &linkpb.GetMap{View: "no/such"}}})
+	if r := b.next(); r.Seq != 4 || r.GetResult().GetCode() != 400 {
+		t.Fatalf("bad view: %+v", r)
 	}
 }
 

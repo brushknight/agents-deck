@@ -63,6 +63,7 @@ message Frame {
     QueueList queue_list = 55;     // reply to Queue (listing)
     MachineList machine_list = 56;  // reply to ListMachines
     TeamFile team_file = 57;        // reply to GetTeams
+    MapProblems map_problems = 58;  // reply to GetMap
 
     // Pairing and Wi-Fi (docs/link/protocol.md, "Pairing and Wi-Fi"). Not
     // web API commands: they set up the board itself.
@@ -86,6 +87,7 @@ message Frame {
     HatchPet hatch_pet = 70;      // POST /v1/agents/{id}/pet/hatch
     ListMachines list_machines = 71;  // GET /v1/machines
     GetTeams get_teams = 72;          // GET /v1/teams
+    GetMap get_map = 73;              // GET /v1/map
   }
 }
 
@@ -260,6 +262,21 @@ message Agent {
   string machine = 47;
   string machine_tag = 48;
   bool reachable = 49;
+  // The hierarchy, from the team file: its parent's id ("" = none, card),
+  // its role (card), whether it is an orphan (its project has a team, but it
+  // has no live parent; tile) and whether it is stuck (working or waiting
+  // with no status change for "stuck after"; tile).
+  string parent = 50;
+  Role role = 51;
+  bool orphan = 52;
+  bool stuck = 53;
+}
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_LEAD = 1;    // the root, a team's lead, or anyone with reports
+  ROLE_MEMBER = 2;  // has a parent
+  ROLE_SOLO = 3;    // not in the team file
 }
 
 message Activity {
@@ -387,6 +404,11 @@ message ListMachines {}
 // The team file (the reply is a TeamFile). Changing it is admin only, on
 // the web API: boards read it.
 message GetTeams {}
+
+// The agent map's problems: who is stuck, in error or an orphan (the reply
+// is a MapProblems). Positions and traffic are web only: a board can't draw
+// the map, but it can say "2 orphans".
+message GetMap { string view = 1; }  // "" = the default view
 
 message Move {
   string agent_id = 1;
@@ -601,6 +623,17 @@ message TeamInfo {
 message ReportsTo {
   string agent_id = 1;
   string parent = 2;
+}
+
+// The agent map's problem lists, as agent ids (the first few), and how many
+// there are in all.
+message MapProblems {
+  repeated string stuck = 1;
+  repeated string error = 2;
+  repeated string orphan = 3;
+  uint32 stuck_total = 4;
+  uint32 error_total = 5;
+  uint32 orphan_total = 6;
 }
 
 message MachineInfo {
