@@ -610,7 +610,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 	rc := http.NewResponseController(w)
 	sendMap := func() bool {
-		b, _ := json.Marshal(s.agentMap(r, view))
+		b, _ := json.Marshal(s.agentMap(r, view, false))
 		_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
 		if _, err := fmt.Fprintf(w, "event: map\ndata: %s\n\n", b); err != nil {
 			return false

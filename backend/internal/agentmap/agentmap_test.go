@@ -60,7 +60,11 @@ func TestBuildLines(t *testing.T) {
 func place(t *testing.T, v *Views, view string, agents []model.Agent, pairs []links.Pair, now time.Time) Map {
 	t.Helper()
 	m := Build(agents, pairs, view)
-	v.Place(view, &m, projects(agents), now)
+	deck := map[string]bool{}
+	for _, a := range agents {
+		deck[a.ID] = true
+	}
+	v.Place(view, &m, projects(agents), deck, now)
 	return m
 }
 

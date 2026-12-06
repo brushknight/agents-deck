@@ -9,19 +9,22 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/links"
 )
 
-// getMap: GET /v1/map?view=<name>, the agent map of one view.
+// getMap: GET /v1/map?view=<name>[&open=1], the agent map of one view. Only
+// the read that opens the map (open=1) saves positions.
 func (s *Server) getMap(w http.ResponseWriter, r *http.Request) {
 	view, ok := viewOf(r)
 	if !ok {
 		writeErr(w, http.StatusBadRequest, "view is up to 40 letters, digits, spaces, - and _")
 		return
 	}
-	writeJSON(w, http.StatusOK, s.agentMap(r, view))
+	writeJSON(w, http.StatusOK, s.agentMap(r, view, r.URL.Query().Get("open") == "1"))
 }
 
-// agentMap is the map of view as the caller sees it.
-func (s *Server) agentMap(r *http.Request, view string) agentmap.Map {
-	agents := s.View(s.Store.Snapshot(), callerOf(r)).Agents
+// agentMap is the map of view as the caller sees it; open: as the map opens
+// (positions saved, gone agents forgotten).
+func (s *Server) agentMap(r *http.Request, view string, open bool) agentmap.Map {
+	all := s.Store.Snapshot()
+	agents := s.View(all, callerOf(r)).Agents
 	var pairs []links.Pair
 	if s.Links != nil {
 		pairs = s.Links.All()
@@ -34,7 +37,15 @@ func (s *Server) agentMap(r *http.Request, view string) agentmap.Map {
 				project[a.ID] = a.Project.Name
 			}
 		}
-		s.Views.Place(view, &m, project, time.Now())
+		if open {
+			deck := make(map[string]bool, len(all.Agents))
+			for _, a := range all.Agents {
+				deck[a.ID] = true
+			}
+			s.Views.Place(view, &m, project, deck, time.Now())
+		} else {
+			s.Views.Show(view, &m, project, time.Now())
+		}
 	}
 	if s.Traffic != nil {
 		m.Traffic = s.Traffic.Pairs()

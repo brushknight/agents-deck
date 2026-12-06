@@ -145,7 +145,7 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 		for _, c := range cs[i:j] {
 			for n, id := range c.ids {
 				r, k := n/c.cols, n%c.cols
-				l.spot(id, Point{x + float64(k)*CellW, y + float64(r)*CellH}, now)
+				l.spot(id, Point{x + float64(k)*CellW, y + float64(r)*CellH}, strings.ToLower(project[id]), now)
 			}
 			x += c.w + itemGap
 		}
@@ -161,13 +161,14 @@ func freeCols(n int) int {
 	return max(1, min(n, int(math.Ceil(math.Sqrt(float64(n)*16/9*CellH/CellW)))))
 }
 
-// spot places id at p, unless it was moved by hand.
-func (l *Layout) spot(id string, p Point, now time.Time) {
+// spot places id at p, for its project (lower case), unless it was moved
+// by hand.
+func (l *Layout) spot(id string, p Point, project string, now time.Time) {
 	if s, ok := l.Nodes[id]; ok && s.Hand {
 		return
 	}
 	p = snapPoint(p)
-	l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: now}
+	l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: now, Project: project}
 }
 
 // frames sets each project's frame around its agents, unless it was moved

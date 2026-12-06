@@ -7,7 +7,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -54,6 +53,10 @@ type Spot struct {
 	Y    float64   `json:"y"`
 	At   time.Time `json:"at"`
 	Hand bool      `json:"hand,omitempty"` // dragged there: arranging never moves it
+	// Project is the project (lower case, "" for none) the tile was placed
+	// for. When the agent's project changes, a tile nobody dragged moves
+	// next to its new project's tiles, once.
+	Project string `json:"project,omitempty"`
 }
 
 // Frame is a project group's rectangle, and when it last changed.
@@ -237,7 +240,7 @@ func (v *Views) Apply(name string, m Move, at time.Time) error {
 	for id, p := range m.Nodes {
 		if old, ok := l.Nodes[id]; !ok || !at.Before(old.At) {
 			p = snapPoint(p)
-			l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: at, Hand: true}
+			l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: at, Hand: true, Project: old.Project}
 		}
 	}
 	for name, g := range m.Groups {
@@ -293,63 +296,4 @@ func (v *Views) Subscribe() (<-chan struct{}, func()) {
 		delete(v.subs, c)
 		v.mu.Unlock()
 	}
-}
-
-// Place gives every node of m a spot and every group a frame, from view
-// name's layout: when a node or a project is new, everything nobody moved by
-// hand is arranged again (see arrange); spots and frames moved by hand never
-// move. project maps an agent id to its project's name ("" = none).
-func (v *Views) Place(name string, m *Map, project map[string]string, now time.Time) {
-	v.mu.Lock()
-	l := v.doc.Views[name].normal().clone()
-	changed := placeAll(&l, m, project, now.UTC())
-	if !changed || !ValidView(name) || len(v.doc.Views) >= MaxViews && v.doc.Views[name].Nodes == nil {
-		v.mu.Unlock()
-	} else {
-		_ = v.commit(name, l) // a failed write places them again next time
-	}
-	m.View.Zoom, m.View.Center, m.View.Arranged = l.Zoom, l.Center, l.Arranged
-	keys := make([]string, 0, len(l.Groups))
-	for k := range l.Groups {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	shown := map[string]bool{}
-	for _, g := range m.Groups {
-		shown[strings.ToLower(g.Project)] = true
-	}
-	m.Groups = m.Groups[:0]
-	for _, k := range keys {
-		if f := l.Groups[k]; shown[k] {
-			m.Groups = append(m.Groups, Group{Project: f.Project, X: f.X, Y: f.Y, W: f.W, H: f.H})
-		}
-	}
-	for i := range m.Nodes {
-		s := l.Nodes[m.Nodes[i].ID]
-		m.Nodes[i].X, m.Nodes[i].Y = s.X, s.Y
-	}
-}
-
-// placeAll adds what l is missing for m: when a node or a project is new (or
-// the view follows an older arrangement, or a re-arrange was asked for),
-// everything nobody moved by hand is arranged again. Links and ranks don't
-// move anything. It reports whether it changed l.
-func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool {
-	missing := l.migrate() || l.Rearrange
-	for _, g := range m.Groups {
-		if _, ok := l.Groups[strings.ToLower(g.Project)]; !ok {
-			missing = true
-		}
-	}
-	for _, n := range m.Nodes {
-		if _, ok := l.Nodes[n.ID]; !ok {
-			missing = true
-		}
-	}
-	if missing {
-		l.dropAuto()
-		arrange(l, m, project, now)
-		l.Rearrange = false
-	}
-	return missing
 }
