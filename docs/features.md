@@ -396,7 +396,8 @@ Every agent on one canvas, with a line between each two agents that are linked
 the top of its line; agents of the same rank are on one level.
 
 - **Where tiles go:** the first time a view opens, the agents are grouped by project, one cluster
-  each (highest rank first), then the agents with no project, with a frame around each project.
+  each, plus one for the agents with no project, with a frame around each project. Inside a cluster
+  and between clusters, higher ranks come first, so they sit higher.
   After that a tile stays where it is: a new link or rank moves nothing.
 - **Views:** each named view (`Desk`, `Wall`) keeps its own positions, zoom and centre, in
   `map-views.json` in the data folder. A tile you drag stays where you drop it. Tidy up puts every
