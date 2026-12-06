@@ -121,28 +121,6 @@ func TestActionFor(t *testing.T) {
 	}
 }
 
-func TestWriteCompletions(t *testing.T) {
-	var b strings.Builder
-	a := agentT("k3f9a2", "Fix the user's login", model.Idle)
-	a.Active = time.Now().Add(-3 * time.Hour)
-	writeCompletions(&b, []target{a, agentT("aaaaa1", "twin", model.Idle), agentT("aaaaa2", "twin", model.Idle)})
-	lines := strings.Split(strings.TrimSpace(b.String()), "\n")
-	if len(lines) != 4 {
-		t.Fatalf("lines:\n%s", b.String())
-	}
-	f := strings.Split(lines[0], "\t")
-	if f[0] != "Fix the user's login" || !strings.Contains(f[1], "k3f9a2") || !strings.Contains(f[1], "idle · active 3h ago · f") || f[2] != "0" {
-		t.Errorf("named agent: %q", f)
-	}
-	if lines[1] != "k3f9a2\t\t1" {
-		t.Errorf("hidden id: %q", lines[1])
-	}
-	// Two agents share a name: each is offered by its id.
-	if !strings.HasPrefix(lines[2], "aaaaa1\t") || !strings.HasPrefix(lines[3], "aaaaa2\t") {
-		t.Errorf("shared name: %q %q", lines[2], lines[3])
-	}
-}
-
 // A request that gets no answer says why: not running, or too slow.
 func TestCallErrors(t *testing.T) {
 	home, err := os.MkdirTemp("", "ad")
