@@ -67,3 +67,29 @@ func TestMapAPI(t *testing.T) {
 		t.Errorf("no views PUT: %d", code)
 	}
 }
+
+// Opening the map forgets the spots of agents gone from the deck only once
+// the deck is settled (its full agent list) and no other machine is joined.
+func TestMapPruneGate(t *testing.T) {
+	s := linksDeck(t)
+	s.Views, _ = agentmap.OpenViews("")
+	open := func() {
+		if code, out := as(s, "local", "GET", "/v1/map?view=Desk&open=1", ""); code != 200 {
+			t.Fatalf("open: %d %s", code, out)
+		}
+	}
+	open()
+	if _, ok := s.Views.Get("Desk").Nodes["low2"]; !ok {
+		t.Fatal("the open saved no spot for low2")
+	}
+	s.Store.Remove("low2")
+	open() // not settled: low2's spot stays, it may only not be listed yet
+	if _, ok := s.Views.Get("Desk").Nodes["low2"]; !ok {
+		t.Error("low2 forgotten before the deck settled")
+	}
+	s.DeckSettled = func() bool { return true }
+	open()
+	if _, ok := s.Views.Get("Desk").Nodes["low2"]; ok {
+		t.Error("low2 kept after the deck settled")
+	}
+}

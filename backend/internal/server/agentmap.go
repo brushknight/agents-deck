@@ -37,10 +37,17 @@ func (s *Server) agentMap(r *http.Request, view string, open bool) agentmap.Map 
 				project[a.ID] = a.Project.Name
 			}
 		}
-		if open {
-			deck := make(map[string]bool, len(all.Agents))
-			for _, a := range all.Agents {
-				deck[a.ID] = true
+		// Only the open of a caller that sees the whole deck saves: a device
+		// shown fewer agents must not save its subset. Spots of agents gone
+		// from the deck are forgotten only once the deck has its full list
+		// and no other machine is joined (theirs come and go with them).
+		if open && len(agents) == len(all.Agents) {
+			var deck map[string]bool
+			if s.DeckSettled != nil && s.DeckSettled() && (s.Node == nil || len(s.Node.List()) == 0) {
+				deck = make(map[string]bool, len(all.Agents))
+				for _, a := range all.Agents {
+					deck[a.ID] = true
+				}
 			}
 			s.Views.Place(view, &m, project, deck, time.Now())
 		} else {
