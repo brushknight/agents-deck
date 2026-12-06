@@ -1457,7 +1457,6 @@ html:has(section.mappage:not([hidden])) .agentbar { border-left: 0; }
 .mapcv.wall.light .maptb { color: #55524B; }
 .mapcv.wall.light .maptb.f-stuck { color: #B08429; }
 .mapcv.wall.light .maptb.on { color: var(--term); }
-.mapcv.wall.light 
 /* ---------- Telegram: bridges from a bot to an agent (new arrangements of the kit's parts) ---------- */
 .tgsteps { display: flex; border: 1px solid var(--rule); list-style: none; margin: 0; padding: 0; flex: none; }
 .tgsteps li { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); border-left: 1px solid var(--rule); white-space: nowrap; overflow: hidden; }
