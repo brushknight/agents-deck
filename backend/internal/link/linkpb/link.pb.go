@@ -151,6 +151,7 @@ const (
 	FieldGroup_FIELDS_PROMPT  FieldGroup = 4  // waiting
 	FieldGroup_FIELDS_NUMBERS FieldGroup = 8  // tokens, cost_usd, turns, cpu
 	FieldGroup_FIELDS_LIMITS  FieldGroup = 16 // not an agent field: the board also gets Limits frames
+	FieldGroup_FIELDS_NOTICES FieldGroup = 32 // not an agent field: the board also gets Notices frames
 )
 
 // Enum value maps for FieldGroup.
@@ -162,6 +163,7 @@ var (
 		4:  "FIELDS_PROMPT",
 		8:  "FIELDS_NUMBERS",
 		16: "FIELDS_LIMITS",
+		32: "FIELDS_NOTICES",
 	}
 	FieldGroup_value = map[string]int32{
 		"FIELDS_NONE":    0,
@@ -170,6 +172,7 @@ var (
 		"FIELDS_PROMPT":  4,
 		"FIELDS_NUMBERS": 8,
 		"FIELDS_LIMITS":  16,
+		"FIELDS_NOTICES": 32,
 	}
 )
 
@@ -579,6 +582,55 @@ func (LimitLevel) EnumDescriptor() ([]byte, []int) {
 	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{9}
 }
 
+type NoticeKind int32
+
+const (
+	NoticeKind_NOTICE_UNKNOWN           NoticeKind = 0
+	NoticeKind_NOTICE_TELEGRAM_APPROVAL NoticeKind = 1 // Telegram chats waiting for approval (JSON "telegram_approval")
+	NoticeKind_NOTICE_TELEGRAM_ALERT    NoticeKind = 2 // open Telegram alerts: repeated failed tries (JSON "telegram_alert")
+)
+
+// Enum value maps for NoticeKind.
+var (
+	NoticeKind_name = map[int32]string{
+		0: "NOTICE_UNKNOWN",
+		1: "NOTICE_TELEGRAM_APPROVAL",
+		2: "NOTICE_TELEGRAM_ALERT",
+	}
+	NoticeKind_value = map[string]int32{
+		"NOTICE_UNKNOWN":           0,
+		"NOTICE_TELEGRAM_APPROVAL": 1,
+		"NOTICE_TELEGRAM_ALERT":    2,
+	}
+)
+
+func (x NoticeKind) Enum() *NoticeKind {
+	p := new(NoticeKind)
+	*p = x
+	return p
+}
+
+func (x NoticeKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (NoticeKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_agentsdeck_link_v1_link_proto_enumTypes[10].Descriptor()
+}
+
+func (NoticeKind) Type() protoreflect.EnumType {
+	return &file_agentsdeck_link_v1_link_proto_enumTypes[10]
+}
+
+func (x NoticeKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use NoticeKind.Descriptor instead.
+func (NoticeKind) EnumDescriptor() ([]byte, []int) {
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{10}
+}
+
 type Transport int32
 
 const (
@@ -615,11 +667,11 @@ func (x Transport) String() string {
 }
 
 func (Transport) Descriptor() protoreflect.EnumDescriptor {
-	return file_agentsdeck_link_v1_link_proto_enumTypes[10].Descriptor()
+	return file_agentsdeck_link_v1_link_proto_enumTypes[11].Descriptor()
 }
 
 func (Transport) Type() protoreflect.EnumType {
-	return &file_agentsdeck_link_v1_link_proto_enumTypes[10]
+	return &file_agentsdeck_link_v1_link_proto_enumTypes[11]
 }
 
 func (x Transport) Number() protoreflect.EnumNumber {
@@ -628,7 +680,7 @@ func (x Transport) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Transport.Descriptor instead.
 func (Transport) EnumDescriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{10}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{11}
 }
 
 type WifiState int32
@@ -688,11 +740,11 @@ func (x WifiState) String() string {
 }
 
 func (WifiState) Descriptor() protoreflect.EnumDescriptor {
-	return file_agentsdeck_link_v1_link_proto_enumTypes[11].Descriptor()
+	return file_agentsdeck_link_v1_link_proto_enumTypes[12].Descriptor()
 }
 
 func (WifiState) Type() protoreflect.EnumType {
-	return &file_agentsdeck_link_v1_link_proto_enumTypes[11]
+	return &file_agentsdeck_link_v1_link_proto_enumTypes[12]
 }
 
 func (x WifiState) Number() protoreflect.EnumNumber {
@@ -701,7 +753,7 @@ func (x WifiState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use WifiState.Descriptor instead.
 func (WifiState) EnumDescriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{11}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{12}
 }
 
 type BleState int32
@@ -743,11 +795,11 @@ func (x BleState) String() string {
 }
 
 func (BleState) Descriptor() protoreflect.EnumDescriptor {
-	return file_agentsdeck_link_v1_link_proto_enumTypes[12].Descriptor()
+	return file_agentsdeck_link_v1_link_proto_enumTypes[13].Descriptor()
 }
 
 func (BleState) Type() protoreflect.EnumType {
-	return &file_agentsdeck_link_v1_link_proto_enumTypes[12]
+	return &file_agentsdeck_link_v1_link_proto_enumTypes[13]
 }
 
 func (x BleState) Number() protoreflect.EnumNumber {
@@ -756,7 +808,7 @@ func (x BleState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use BleState.Descriptor instead.
 func (BleState) EnumDescriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{12}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{13}
 }
 
 // Which way a board reaches the deck when it isn't on USB. USB always wins
@@ -794,11 +846,11 @@ func (x Uplink) String() string {
 }
 
 func (Uplink) Descriptor() protoreflect.EnumDescriptor {
-	return file_agentsdeck_link_v1_link_proto_enumTypes[13].Descriptor()
+	return file_agentsdeck_link_v1_link_proto_enumTypes[14].Descriptor()
 }
 
 func (Uplink) Type() protoreflect.EnumType {
-	return &file_agentsdeck_link_v1_link_proto_enumTypes[13]
+	return &file_agentsdeck_link_v1_link_proto_enumTypes[14]
 }
 
 func (x Uplink) Number() protoreflect.EnumNumber {
@@ -807,7 +859,7 @@ func (x Uplink) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Uplink.Descriptor instead.
 func (Uplink) EnumDescriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{13}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{14}
 }
 
 type FirmwareState int32
@@ -852,11 +904,11 @@ func (x FirmwareState) String() string {
 }
 
 func (FirmwareState) Descriptor() protoreflect.EnumDescriptor {
-	return file_agentsdeck_link_v1_link_proto_enumTypes[14].Descriptor()
+	return file_agentsdeck_link_v1_link_proto_enumTypes[15].Descriptor()
 }
 
 func (FirmwareState) Type() protoreflect.EnumType {
-	return &file_agentsdeck_link_v1_link_proto_enumTypes[14]
+	return &file_agentsdeck_link_v1_link_proto_enumTypes[15]
 }
 
 func (x FirmwareState) Number() protoreflect.EnumNumber {
@@ -865,7 +917,7 @@ func (x FirmwareState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FirmwareState.Descriptor instead.
 func (FirmwareState) EnumDescriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{14}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{15}
 }
 
 type Frame struct {
@@ -884,6 +936,7 @@ type Frame struct {
 	//	*Frame_SnapshotEnd
 	//	*Frame_Magic
 	//	*Frame_Limits
+	//	*Frame_Notices
 	//	*Frame_Answer
 	//	*Frame_Focus
 	//	*Frame_Interrupt
@@ -1063,6 +1116,15 @@ func (x *Frame) GetLimits() *Limits {
 	if x != nil {
 		if x, ok := x.Body.(*Frame_Limits); ok {
 			return x.Limits
+		}
+	}
+	return nil
+}
+
+func (x *Frame) GetNotices() *Notices {
+	if x != nil {
+		if x, ok := x.Body.(*Frame_Notices); ok {
+			return x.Notices
 		}
 	}
 	return nil
@@ -1442,6 +1504,10 @@ type Frame_Limits struct {
 	Limits *Limits `protobuf:"bytes,25,opt,name=limits,proto3,oneof"` // the accounts' usage limits (State.limits), with FIELDS_LIMITS: after a SnapshotEnd when there are any, and when they change
 }
 
+type Frame_Notices struct {
+	Notices *Notices `protobuf:"bytes,26,opt,name=notices,proto3,oneof"` // what needs you outside an agent, as counts (State.notices), with FIELDS_NOTICES: after a SnapshotEnd when there are any, and when they change
+}
+
 type Frame_Answer struct {
 	// Commands, board → deck: one per web API endpoint (docs/protocol.md).
 	Answer *Answer `protobuf:"bytes,30,opt,name=answer,proto3,oneof"` // POST /v1/agents/{id}/answer
@@ -1618,6 +1684,8 @@ func (*Frame_SnapshotEnd) isFrame_Body() {}
 func (*Frame_Magic) isFrame_Body() {}
 
 func (*Frame_Limits) isFrame_Body() {}
+
+func (*Frame_Notices) isFrame_Body() {}
 
 func (*Frame_Answer) isFrame_Body() {}
 
@@ -4322,6 +4390,113 @@ func (x *LimitWindow) GetStale() bool {
 	return false
 }
 
+// Notices, deck to board: what needs you outside an agent, as counts only
+// (docs/protocol.md, "Notices"). No names, no ids and no actions: those stay
+// on the deck's computer. An empty list: nothing needs you.
+type Notices struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Notices       []*Notice              `protobuf:"bytes,1,rep,name=notices,proto3" json:"notices,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Notices) Reset() {
+	*x = Notices{}
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Notices) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Notices) ProtoMessage() {}
+
+func (x *Notices) ProtoReflect() protoreflect.Message {
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Notices.ProtoReflect.Descriptor instead.
+func (*Notices) Descriptor() ([]byte, []int) {
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *Notices) GetNotices() []*Notice {
+	if x != nil {
+		return x.Notices
+	}
+	return nil
+}
+
+type Notice struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          NoticeKind             `protobuf:"varint,1,opt,name=kind,proto3,enum=agentsdeck.link.v1.NoticeKind" json:"kind,omitempty"`
+	Count         uint32                 `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	SinceMs       int64                  `protobuf:"varint,3,opt,name=since_ms,json=sinceMs,proto3" json:"since_ms,omitempty"` // the oldest one
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Notice) Reset() {
+	*x = Notice{}
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Notice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Notice) ProtoMessage() {}
+
+func (x *Notice) ProtoReflect() protoreflect.Message {
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Notice.ProtoReflect.Descriptor instead.
+func (*Notice) Descriptor() ([]byte, []int) {
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *Notice) GetKind() NoticeKind {
+	if x != nil {
+		return x.Kind
+	}
+	return NoticeKind_NOTICE_UNKNOWN
+}
+
+func (x *Notice) GetCount() uint32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *Notice) GetSinceMs() int64 {
+	if x != nil {
+		return x.SinceMs
+	}
+	return 0
+}
+
 // MoveAttention moves an agent on the "Needs you" grid, like Move on the deck.
 type MoveAttention struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -4333,7 +4508,7 @@ type MoveAttention struct {
 
 func (x *MoveAttention) Reset() {
 	*x = MoveAttention{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[39]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4345,7 +4520,7 @@ func (x *MoveAttention) String() string {
 func (*MoveAttention) ProtoMessage() {}
 
 func (x *MoveAttention) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[39]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4358,7 +4533,7 @@ func (x *MoveAttention) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveAttention.ProtoReflect.Descriptor instead.
 func (*MoveAttention) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{39}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *MoveAttention) GetAgentId() string {
@@ -4386,7 +4561,7 @@ type Restore struct {
 
 func (x *Restore) Reset() {
 	*x = Restore{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[40]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4398,7 +4573,7 @@ func (x *Restore) String() string {
 func (*Restore) ProtoMessage() {}
 
 func (x *Restore) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[40]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4411,7 +4586,7 @@ func (x *Restore) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Restore.ProtoReflect.Descriptor instead.
 func (*Restore) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{40}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *Restore) GetAgentIds() []string {
@@ -4435,7 +4610,7 @@ type SetHat struct {
 
 func (x *SetHat) Reset() {
 	*x = SetHat{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[41]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4447,7 +4622,7 @@ func (x *SetHat) String() string {
 func (*SetHat) ProtoMessage() {}
 
 func (x *SetHat) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[41]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4460,7 +4635,7 @@ func (x *SetHat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetHat.ProtoReflect.Descriptor instead.
 func (*SetHat) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{41}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *SetHat) GetAgentId() string {
@@ -4506,7 +4681,7 @@ type ListHats struct {
 
 func (x *ListHats) Reset() {
 	*x = ListHats{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[42]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4518,7 +4693,7 @@ func (x *ListHats) String() string {
 func (*ListHats) ProtoMessage() {}
 
 func (x *ListHats) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[42]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4531,7 +4706,7 @@ func (x *ListHats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListHats.ProtoReflect.Descriptor instead.
 func (*ListHats) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{42}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{44}
 }
 
 type ListLive struct {
@@ -4542,7 +4717,7 @@ type ListLive struct {
 
 func (x *ListLive) Reset() {
 	*x = ListLive{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[43]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4554,7 +4729,7 @@ func (x *ListLive) String() string {
 func (*ListLive) ProtoMessage() {}
 
 func (x *ListLive) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[43]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4567,7 +4742,7 @@ func (x *ListLive) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListLive.ProtoReflect.Descriptor instead.
 func (*ListLive) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{43}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{45}
 }
 
 type AddLive struct {
@@ -4580,7 +4755,7 @@ type AddLive struct {
 
 func (x *AddLive) Reset() {
 	*x = AddLive{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[44]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4592,7 +4767,7 @@ func (x *AddLive) String() string {
 func (*AddLive) ProtoMessage() {}
 
 func (x *AddLive) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[44]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4605,7 +4780,7 @@ func (x *AddLive) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddLive.ProtoReflect.Descriptor instead.
 func (*AddLive) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{44}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *AddLive) GetSessionId() string {
@@ -4630,7 +4805,7 @@ type GetState struct {
 
 func (x *GetState) Reset() {
 	*x = GetState{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[45]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4642,7 +4817,7 @@ func (x *GetState) String() string {
 func (*GetState) ProtoMessage() {}
 
 func (x *GetState) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[45]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4655,7 +4830,7 @@ func (x *GetState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetState.ProtoReflect.Descriptor instead.
 func (*GetState) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{45}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{47}
 }
 
 // Continue a Claude session in another account (when one runs out of usage).
@@ -4669,7 +4844,7 @@ type Handoff struct {
 
 func (x *Handoff) Reset() {
 	*x = Handoff{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[46]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4681,7 +4856,7 @@ func (x *Handoff) String() string {
 func (*Handoff) ProtoMessage() {}
 
 func (x *Handoff) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[46]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4694,7 +4869,7 @@ func (x *Handoff) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Handoff.ProtoReflect.Descriptor instead.
 func (*Handoff) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{46}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *Handoff) GetAgentId() string {
@@ -4719,7 +4894,7 @@ type ListAccounts struct {
 
 func (x *ListAccounts) Reset() {
 	*x = ListAccounts{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[47]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4731,7 +4906,7 @@ func (x *ListAccounts) String() string {
 func (*ListAccounts) ProtoMessage() {}
 
 func (x *ListAccounts) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[47]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4744,7 +4919,7 @@ func (x *ListAccounts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAccounts.ProtoReflect.Descriptor instead.
 func (*ListAccounts) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{47}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{49}
 }
 
 // The outcome of a command, with the web API's status code: 204 done,
@@ -4760,7 +4935,7 @@ type Result struct {
 
 func (x *Result) Reset() {
 	*x = Result{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[48]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4772,7 +4947,7 @@ func (x *Result) String() string {
 func (*Result) ProtoMessage() {}
 
 func (x *Result) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[48]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4785,7 +4960,7 @@ func (x *Result) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Result.ProtoReflect.Descriptor instead.
 func (*Result) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{48}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *Result) GetCode() uint32 {
@@ -4813,7 +4988,7 @@ type HatList struct {
 
 func (x *HatList) Reset() {
 	*x = HatList{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[49]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4825,7 +5000,7 @@ func (x *HatList) String() string {
 func (*HatList) ProtoMessage() {}
 
 func (x *HatList) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[49]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4838,7 +5013,7 @@ func (x *HatList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HatList.ProtoReflect.Descriptor instead.
 func (*HatList) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{49}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *HatList) GetShapes() []string {
@@ -4873,7 +5048,7 @@ type HatOverride struct {
 
 func (x *HatOverride) Reset() {
 	*x = HatOverride{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[50]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4885,7 +5060,7 @@ func (x *HatOverride) String() string {
 func (*HatOverride) ProtoMessage() {}
 
 func (x *HatOverride) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[50]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4898,7 +5073,7 @@ func (x *HatOverride) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HatOverride.ProtoReflect.Descriptor instead.
 func (*HatOverride) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{50}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *HatOverride) GetFolder() string {
@@ -4931,7 +5106,7 @@ type LiveSessions struct {
 
 func (x *LiveSessions) Reset() {
 	*x = LiveSessions{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[51]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4943,7 +5118,7 @@ func (x *LiveSessions) String() string {
 func (*LiveSessions) ProtoMessage() {}
 
 func (x *LiveSessions) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[51]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4956,7 +5131,7 @@ func (x *LiveSessions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LiveSessions.ProtoReflect.Descriptor instead.
 func (*LiveSessions) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{51}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *LiveSessions) GetSessions() []*LiveSession {
@@ -4981,7 +5156,7 @@ type LiveSession struct {
 
 func (x *LiveSession) Reset() {
 	*x = LiveSession{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[52]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4993,7 +5168,7 @@ func (x *LiveSession) String() string {
 func (*LiveSession) ProtoMessage() {}
 
 func (x *LiveSession) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[52]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5006,7 +5181,7 @@ func (x *LiveSession) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LiveSession.ProtoReflect.Descriptor instead.
 func (*LiveSession) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{52}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *LiveSession) GetSessionId() string {
@@ -5068,7 +5243,7 @@ type AccountList struct {
 
 func (x *AccountList) Reset() {
 	*x = AccountList{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[53]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5080,7 +5255,7 @@ func (x *AccountList) String() string {
 func (*AccountList) ProtoMessage() {}
 
 func (x *AccountList) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[53]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5093,7 +5268,7 @@ func (x *AccountList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountList.ProtoReflect.Descriptor instead.
 func (*AccountList) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{53}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *AccountList) GetAccounts() []*AccountInfo {
@@ -5114,7 +5289,7 @@ type AccountInfo struct {
 
 func (x *AccountInfo) Reset() {
 	*x = AccountInfo{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[54]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5126,7 +5301,7 @@ func (x *AccountInfo) String() string {
 func (*AccountInfo) ProtoMessage() {}
 
 func (x *AccountInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[54]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5139,7 +5314,7 @@ func (x *AccountInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountInfo.ProtoReflect.Descriptor instead.
 func (*AccountInfo) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{54}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *AccountInfo) GetName() string {
@@ -5177,7 +5352,7 @@ type MachineList struct {
 
 func (x *MachineList) Reset() {
 	*x = MachineList{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[55]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5189,7 +5364,7 @@ func (x *MachineList) String() string {
 func (*MachineList) ProtoMessage() {}
 
 func (x *MachineList) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[55]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5202,7 +5377,7 @@ func (x *MachineList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MachineList.ProtoReflect.Descriptor instead.
 func (*MachineList) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{55}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *MachineList) GetMachines() []*MachineInfo {
@@ -5227,7 +5402,7 @@ type MachineInfo struct {
 
 func (x *MachineInfo) Reset() {
 	*x = MachineInfo{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[56]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5239,7 +5414,7 @@ func (x *MachineInfo) String() string {
 func (*MachineInfo) ProtoMessage() {}
 
 func (x *MachineInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[56]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5252,7 +5427,7 @@ func (x *MachineInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MachineInfo.ProtoReflect.Descriptor instead.
 func (*MachineInfo) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{56}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *MachineInfo) GetName() string {
@@ -5314,7 +5489,7 @@ type QueueList struct {
 
 func (x *QueueList) Reset() {
 	*x = QueueList{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[57]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5326,7 +5501,7 @@ func (x *QueueList) String() string {
 func (*QueueList) ProtoMessage() {}
 
 func (x *QueueList) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[57]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5339,7 +5514,7 @@ func (x *QueueList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueueList.ProtoReflect.Descriptor instead.
 func (*QueueList) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{57}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *QueueList) GetPrompts() []*QueuedPrompt {
@@ -5368,7 +5543,7 @@ type QueuedPrompt struct {
 
 func (x *QueuedPrompt) Reset() {
 	*x = QueuedPrompt{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[58]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5380,7 +5555,7 @@ func (x *QueuedPrompt) String() string {
 func (*QueuedPrompt) ProtoMessage() {}
 
 func (x *QueuedPrompt) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[58]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5393,7 +5568,7 @@ func (x *QueuedPrompt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueuedPrompt.ProtoReflect.Descriptor instead.
 func (*QueuedPrompt) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{58}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *QueuedPrompt) GetId() string {
@@ -5433,7 +5608,7 @@ type RestoreResult struct {
 
 func (x *RestoreResult) Reset() {
 	*x = RestoreResult{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[59]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5445,7 +5620,7 @@ func (x *RestoreResult) String() string {
 func (*RestoreResult) ProtoMessage() {}
 
 func (x *RestoreResult) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[59]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5458,7 +5633,7 @@ func (x *RestoreResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreResult.ProtoReflect.Descriptor instead.
 func (*RestoreResult) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{59}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *RestoreResult) GetResults() []*Restored {
@@ -5480,7 +5655,7 @@ type Restored struct {
 
 func (x *Restored) Reset() {
 	*x = Restored{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[60]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5492,7 +5667,7 @@ func (x *Restored) String() string {
 func (*Restored) ProtoMessage() {}
 
 func (x *Restored) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[60]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5505,7 +5680,7 @@ func (x *Restored) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Restored.ProtoReflect.Descriptor instead.
 func (*Restored) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{60}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *Restored) GetId() string {
@@ -5549,7 +5724,7 @@ type CertRequest struct {
 
 func (x *CertRequest) Reset() {
 	*x = CertRequest{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[61]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5561,7 +5736,7 @@ func (x *CertRequest) String() string {
 func (*CertRequest) ProtoMessage() {}
 
 func (x *CertRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[61]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5574,7 +5749,7 @@ func (x *CertRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CertRequest.ProtoReflect.Descriptor instead.
 func (*CertRequest) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{61}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *CertRequest) GetCsr() []byte {
@@ -5603,7 +5778,7 @@ type CertIssued struct {
 
 func (x *CertIssued) Reset() {
 	*x = CertIssued{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[62]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5615,7 +5790,7 @@ func (x *CertIssued) String() string {
 func (*CertIssued) ProtoMessage() {}
 
 func (x *CertIssued) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[62]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5628,7 +5803,7 @@ func (x *CertIssued) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CertIssued.ProtoReflect.Descriptor instead.
 func (*CertIssued) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{62}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *CertIssued) GetCert() []byte {
@@ -5693,7 +5868,7 @@ type WifiConfig struct {
 
 func (x *WifiConfig) Reset() {
 	*x = WifiConfig{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[63]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5705,7 +5880,7 @@ func (x *WifiConfig) String() string {
 func (*WifiConfig) ProtoMessage() {}
 
 func (x *WifiConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[63]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5718,7 +5893,7 @@ func (x *WifiConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WifiConfig.ProtoReflect.Descriptor instead.
 func (*WifiConfig) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{63}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *WifiConfig) GetSsid() string {
@@ -5759,7 +5934,7 @@ type NetStatus struct {
 
 func (x *NetStatus) Reset() {
 	*x = NetStatus{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[64]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5771,7 +5946,7 @@ func (x *NetStatus) String() string {
 func (*NetStatus) ProtoMessage() {}
 
 func (x *NetStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[64]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5784,7 +5959,7 @@ func (x *NetStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetStatus.ProtoReflect.Descriptor instead.
 func (*NetStatus) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{64}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *NetStatus) GetTransport() Transport {
@@ -5855,7 +6030,7 @@ type LinkConfig struct {
 
 func (x *LinkConfig) Reset() {
 	*x = LinkConfig{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[65]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5867,7 +6042,7 @@ func (x *LinkConfig) String() string {
 func (*LinkConfig) ProtoMessage() {}
 
 func (x *LinkConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[65]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5880,7 +6055,7 @@ func (x *LinkConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkConfig.ProtoReflect.Descriptor instead.
 func (*LinkConfig) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{65}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *LinkConfig) GetUplink() Uplink {
@@ -5909,7 +6084,7 @@ type FirmwareOffer struct {
 
 func (x *FirmwareOffer) Reset() {
 	*x = FirmwareOffer{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[66]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5921,7 +6096,7 @@ func (x *FirmwareOffer) String() string {
 func (*FirmwareOffer) ProtoMessage() {}
 
 func (x *FirmwareOffer) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[66]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5934,7 +6109,7 @@ func (x *FirmwareOffer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FirmwareOffer.ProtoReflect.Descriptor instead.
 func (*FirmwareOffer) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{66}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *FirmwareOffer) GetBoard() string {
@@ -5986,7 +6161,7 @@ type FirmwareStatus struct {
 
 func (x *FirmwareStatus) Reset() {
 	*x = FirmwareStatus{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[67]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5998,7 +6173,7 @@ func (x *FirmwareStatus) String() string {
 func (*FirmwareStatus) ProtoMessage() {}
 
 func (x *FirmwareStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[67]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6011,7 +6186,7 @@ func (x *FirmwareStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FirmwareStatus.ProtoReflect.Descriptor instead.
 func (*FirmwareStatus) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{67}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *FirmwareStatus) GetState() FirmwareState {
@@ -6047,7 +6222,7 @@ type Project struct {
 
 func (x *Project) Reset() {
 	*x = Project{}
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[68]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6059,7 +6234,7 @@ func (x *Project) String() string {
 func (*Project) ProtoMessage() {}
 
 func (x *Project) ProtoReflect() protoreflect.Message {
-	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[68]
+	mi := &file_agentsdeck_link_v1_link_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6072,7 +6247,7 @@ func (x *Project) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Project.ProtoReflect.Descriptor instead.
 func (*Project) Descriptor() ([]byte, []int) {
-	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{68}
+	return file_agentsdeck_link_v1_link_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *Project) GetId() string {
@@ -6093,7 +6268,7 @@ var File_agentsdeck_link_v1_link_proto protoreflect.FileDescriptor
 
 const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\n" +
-	"\x1dagentsdeck/link/v1/link.proto\x12\x12agentsdeck.link.v1\"\x8c\x17\n" +
+	"\x1dagentsdeck/link/v1/link.proto\x12\x12agentsdeck.link.v1\"\xc5\x17\n" +
 	"\x05Frame\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\rR\x03seq\x121\n" +
 	"\x05hello\x18\n" +
@@ -6107,7 +6282,8 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\ragent_removed\x18\x16 \x01(\v2 .agentsdeck.link.v1.AgentRemovedH\x00R\fagentRemoved\x12D\n" +
 	"\fsnapshot_end\x18\x17 \x01(\v2\x1f.agentsdeck.link.v1.SnapshotEndH\x00R\vsnapshotEnd\x121\n" +
 	"\x05magic\x18\x18 \x01(\v2\x19.agentsdeck.link.v1.MagicH\x00R\x05magic\x124\n" +
-	"\x06limits\x18\x19 \x01(\v2\x1a.agentsdeck.link.v1.LimitsH\x00R\x06limits\x124\n" +
+	"\x06limits\x18\x19 \x01(\v2\x1a.agentsdeck.link.v1.LimitsH\x00R\x06limits\x127\n" +
+	"\anotices\x18\x1a \x01(\v2\x1b.agentsdeck.link.v1.NoticesH\x00R\anotices\x124\n" +
 	"\x06answer\x18\x1e \x01(\v2\x1a.agentsdeck.link.v1.AnswerH\x00R\x06answer\x121\n" +
 	"\x05focus\x18\x1f \x01(\v2\x19.agentsdeck.link.v1.FocusH\x00R\x05focus\x12=\n" +
 	"\tinterrupt\x18  \x01(\v2\x1d.agentsdeck.link.v1.InterruptH\x00R\tinterrupt\x127\n" +
@@ -6362,7 +6538,13 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"resetsAtMs\x124\n" +
 	"\x05level\x18\x04 \x01(\x0e2\x1e.agentsdeck.link.v1.LimitLevelR\x05level\x12\x10\n" +
 	"\x03hit\x18\x05 \x01(\bR\x03hit\x12\x14\n" +
-	"\x05stale\x18\x06 \x01(\bR\x05stale\">\n" +
+	"\x05stale\x18\x06 \x01(\bR\x05stale\"?\n" +
+	"\aNotices\x124\n" +
+	"\anotices\x18\x01 \x03(\v2\x1a.agentsdeck.link.v1.NoticeR\anotices\"m\n" +
+	"\x06Notice\x122\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x1e.agentsdeck.link.v1.NoticeKindR\x04kind\x12\x14\n" +
+	"\x05count\x18\x02 \x01(\rR\x05count\x12\x19\n" +
+	"\bsince_ms\x18\x03 \x01(\x03R\asinceMs\">\n" +
 	"\rMoveAttention\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x12\n" +
 	"\x04slot\x18\x02 \x01(\rR\x04slot\"&\n" +
@@ -6502,7 +6684,7 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\n" +
 	"SCOPE_VIEW\x10\x01\x12\r\n" +
 	"\tSCOPE_ACT\x10\x02\x12\x0f\n" +
-	"\vSCOPE_ADMIN\x10\x03*y\n" +
+	"\vSCOPE_ADMIN\x10\x03*\x8d\x01\n" +
 	"\n" +
 	"FieldGroup\x12\x0f\n" +
 	"\vFIELDS_NONE\x10\x00\x12\x0f\n" +
@@ -6510,7 +6692,8 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\vFIELDS_CARD\x10\x02\x12\x11\n" +
 	"\rFIELDS_PROMPT\x10\x04\x12\x12\n" +
 	"\x0eFIELDS_NUMBERS\x10\b\x12\x11\n" +
-	"\rFIELDS_LIMITS\x10\x10*\x7f\n" +
+	"\rFIELDS_LIMITS\x10\x10\x12\x12\n" +
+	"\x0eFIELDS_NOTICES\x10 *\x7f\n" +
 	"\x04Tool\x12\x14\n" +
 	"\x10TOOL_UNSPECIFIED\x10\x00\x12\x0f\n" +
 	"\vTOOL_CLAUDE\x10\x01\x12\x0e\n" +
@@ -6557,7 +6740,12 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\n" +
 	"LIMIT_NEAR\x10\x01\x12\r\n" +
 	"\tLIMIT_LOW\x10\x02\x12\r\n" +
-	"\tLIMIT_OUT\x10\x03*c\n" +
+	"\tLIMIT_OUT\x10\x03*Y\n" +
+	"\n" +
+	"NoticeKind\x12\x12\n" +
+	"\x0eNOTICE_UNKNOWN\x10\x00\x12\x1c\n" +
+	"\x18NOTICE_TELEGRAM_APPROVAL\x10\x01\x12\x19\n" +
+	"\x15NOTICE_TELEGRAM_ALERT\x10\x02*c\n" +
 	"\tTransport\x12\x19\n" +
 	"\x15TRANSPORT_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10TRANSPORT_SERIAL\x10\x01\x12\x12\n" +
@@ -6608,8 +6796,8 @@ func file_agentsdeck_link_v1_link_proto_rawDescGZIP() []byte {
 	return file_agentsdeck_link_v1_link_proto_rawDescData
 }
 
-var file_agentsdeck_link_v1_link_proto_enumTypes = make([]protoimpl.EnumInfo, 15)
-var file_agentsdeck_link_v1_link_proto_msgTypes = make([]protoimpl.MessageInfo, 69)
+var file_agentsdeck_link_v1_link_proto_enumTypes = make([]protoimpl.EnumInfo, 16)
+var file_agentsdeck_link_v1_link_proto_msgTypes = make([]protoimpl.MessageInfo, 71)
 var file_agentsdeck_link_v1_link_proto_goTypes = []any{
 	(Input)(0),             // 0: agentsdeck.link.v1.Input
 	(Scope)(0),             // 1: agentsdeck.link.v1.Scope
@@ -6621,174 +6809,180 @@ var file_agentsdeck_link_v1_link_proto_goTypes = []any{
 	(MagicRole)(0),         // 7: agentsdeck.link.v1.MagicRole
 	(Corner)(0),            // 8: agentsdeck.link.v1.Corner
 	(LimitLevel)(0),        // 9: agentsdeck.link.v1.LimitLevel
-	(Transport)(0),         // 10: agentsdeck.link.v1.Transport
-	(WifiState)(0),         // 11: agentsdeck.link.v1.WifiState
-	(BleState)(0),          // 12: agentsdeck.link.v1.BleState
-	(Uplink)(0),            // 13: agentsdeck.link.v1.Uplink
-	(FirmwareState)(0),     // 14: agentsdeck.link.v1.FirmwareState
-	(*Frame)(nil),          // 15: agentsdeck.link.v1.Frame
-	(*Hello)(nil),          // 16: agentsdeck.link.v1.Hello
-	(*Display)(nil),        // 17: agentsdeck.link.v1.Display
-	(*Welcome)(nil),        // 18: agentsdeck.link.v1.Welcome
-	(*Ping)(nil),           // 19: agentsdeck.link.v1.Ping
-	(*Pong)(nil),           // 20: agentsdeck.link.v1.Pong
-	(*Subscribe)(nil),      // 21: agentsdeck.link.v1.Subscribe
-	(*SnapshotBegin)(nil),  // 22: agentsdeck.link.v1.SnapshotBegin
-	(*SnapshotEnd)(nil),    // 23: agentsdeck.link.v1.SnapshotEnd
-	(*Server)(nil),         // 24: agentsdeck.link.v1.Server
-	(*AgentChanged)(nil),   // 25: agentsdeck.link.v1.AgentChanged
-	(*AgentRemoved)(nil),   // 26: agentsdeck.link.v1.AgentRemoved
-	(*Agent)(nil),          // 27: agentsdeck.link.v1.Agent
-	(*Activity)(nil),       // 28: agentsdeck.link.v1.Activity
-	(*Prompt)(nil),         // 29: agentsdeck.link.v1.Prompt
-	(*Option)(nil),         // 30: agentsdeck.link.v1.Option
-	(*Tokens)(nil),         // 31: agentsdeck.link.v1.Tokens
-	(*Context)(nil),        // 32: agentsdeck.link.v1.Context
-	(*Hat)(nil),            // 33: agentsdeck.link.v1.Hat
-	(*Account)(nil),        // 34: agentsdeck.link.v1.Account
-	(*Pet)(nil),            // 35: agentsdeck.link.v1.Pet
-	(*Subagent)(nil),       // 36: agentsdeck.link.v1.Subagent
-	(*Answer)(nil),         // 37: agentsdeck.link.v1.Answer
-	(*Focus)(nil),          // 38: agentsdeck.link.v1.Focus
-	(*Interrupt)(nil),      // 39: agentsdeck.link.v1.Interrupt
-	(*SendPrompt)(nil),     // 40: agentsdeck.link.v1.SendPrompt
-	(*Queue)(nil),          // 41: agentsdeck.link.v1.Queue
-	(*Dismiss)(nil),        // 42: agentsdeck.link.v1.Dismiss
-	(*Resume)(nil),         // 43: agentsdeck.link.v1.Resume
-	(*HatchPet)(nil),       // 44: agentsdeck.link.v1.HatchPet
-	(*ListMachines)(nil),   // 45: agentsdeck.link.v1.ListMachines
-	(*Move)(nil),           // 46: agentsdeck.link.v1.Move
-	(*Order)(nil),          // 47: agentsdeck.link.v1.Order
-	(*Stash)(nil),          // 48: agentsdeck.link.v1.Stash
-	(*MagicView)(nil),      // 49: agentsdeck.link.v1.MagicView
-	(*Magic)(nil),          // 50: agentsdeck.link.v1.Magic
-	(*Limits)(nil),         // 51: agentsdeck.link.v1.Limits
-	(*LimitSet)(nil),       // 52: agentsdeck.link.v1.LimitSet
-	(*LimitWindow)(nil),    // 53: agentsdeck.link.v1.LimitWindow
-	(*MoveAttention)(nil),  // 54: agentsdeck.link.v1.MoveAttention
-	(*Restore)(nil),        // 55: agentsdeck.link.v1.Restore
-	(*SetHat)(nil),         // 56: agentsdeck.link.v1.SetHat
-	(*ListHats)(nil),       // 57: agentsdeck.link.v1.ListHats
-	(*ListLive)(nil),       // 58: agentsdeck.link.v1.ListLive
-	(*AddLive)(nil),        // 59: agentsdeck.link.v1.AddLive
-	(*GetState)(nil),       // 60: agentsdeck.link.v1.GetState
-	(*Handoff)(nil),        // 61: agentsdeck.link.v1.Handoff
-	(*ListAccounts)(nil),   // 62: agentsdeck.link.v1.ListAccounts
-	(*Result)(nil),         // 63: agentsdeck.link.v1.Result
-	(*HatList)(nil),        // 64: agentsdeck.link.v1.HatList
-	(*HatOverride)(nil),    // 65: agentsdeck.link.v1.HatOverride
-	(*LiveSessions)(nil),   // 66: agentsdeck.link.v1.LiveSessions
-	(*LiveSession)(nil),    // 67: agentsdeck.link.v1.LiveSession
-	(*AccountList)(nil),    // 68: agentsdeck.link.v1.AccountList
-	(*AccountInfo)(nil),    // 69: agentsdeck.link.v1.AccountInfo
-	(*MachineList)(nil),    // 70: agentsdeck.link.v1.MachineList
-	(*MachineInfo)(nil),    // 71: agentsdeck.link.v1.MachineInfo
-	(*QueueList)(nil),      // 72: agentsdeck.link.v1.QueueList
-	(*QueuedPrompt)(nil),   // 73: agentsdeck.link.v1.QueuedPrompt
-	(*RestoreResult)(nil),  // 74: agentsdeck.link.v1.RestoreResult
-	(*Restored)(nil),       // 75: agentsdeck.link.v1.Restored
-	(*CertRequest)(nil),    // 76: agentsdeck.link.v1.CertRequest
-	(*CertIssued)(nil),     // 77: agentsdeck.link.v1.CertIssued
-	(*WifiConfig)(nil),     // 78: agentsdeck.link.v1.WifiConfig
-	(*NetStatus)(nil),      // 79: agentsdeck.link.v1.NetStatus
-	(*LinkConfig)(nil),     // 80: agentsdeck.link.v1.LinkConfig
-	(*FirmwareOffer)(nil),  // 81: agentsdeck.link.v1.FirmwareOffer
-	(*FirmwareStatus)(nil), // 82: agentsdeck.link.v1.FirmwareStatus
-	(*Project)(nil),        // 83: agentsdeck.link.v1.Project
+	(NoticeKind)(0),        // 10: agentsdeck.link.v1.NoticeKind
+	(Transport)(0),         // 11: agentsdeck.link.v1.Transport
+	(WifiState)(0),         // 12: agentsdeck.link.v1.WifiState
+	(BleState)(0),          // 13: agentsdeck.link.v1.BleState
+	(Uplink)(0),            // 14: agentsdeck.link.v1.Uplink
+	(FirmwareState)(0),     // 15: agentsdeck.link.v1.FirmwareState
+	(*Frame)(nil),          // 16: agentsdeck.link.v1.Frame
+	(*Hello)(nil),          // 17: agentsdeck.link.v1.Hello
+	(*Display)(nil),        // 18: agentsdeck.link.v1.Display
+	(*Welcome)(nil),        // 19: agentsdeck.link.v1.Welcome
+	(*Ping)(nil),           // 20: agentsdeck.link.v1.Ping
+	(*Pong)(nil),           // 21: agentsdeck.link.v1.Pong
+	(*Subscribe)(nil),      // 22: agentsdeck.link.v1.Subscribe
+	(*SnapshotBegin)(nil),  // 23: agentsdeck.link.v1.SnapshotBegin
+	(*SnapshotEnd)(nil),    // 24: agentsdeck.link.v1.SnapshotEnd
+	(*Server)(nil),         // 25: agentsdeck.link.v1.Server
+	(*AgentChanged)(nil),   // 26: agentsdeck.link.v1.AgentChanged
+	(*AgentRemoved)(nil),   // 27: agentsdeck.link.v1.AgentRemoved
+	(*Agent)(nil),          // 28: agentsdeck.link.v1.Agent
+	(*Activity)(nil),       // 29: agentsdeck.link.v1.Activity
+	(*Prompt)(nil),         // 30: agentsdeck.link.v1.Prompt
+	(*Option)(nil),         // 31: agentsdeck.link.v1.Option
+	(*Tokens)(nil),         // 32: agentsdeck.link.v1.Tokens
+	(*Context)(nil),        // 33: agentsdeck.link.v1.Context
+	(*Hat)(nil),            // 34: agentsdeck.link.v1.Hat
+	(*Account)(nil),        // 35: agentsdeck.link.v1.Account
+	(*Pet)(nil),            // 36: agentsdeck.link.v1.Pet
+	(*Subagent)(nil),       // 37: agentsdeck.link.v1.Subagent
+	(*Answer)(nil),         // 38: agentsdeck.link.v1.Answer
+	(*Focus)(nil),          // 39: agentsdeck.link.v1.Focus
+	(*Interrupt)(nil),      // 40: agentsdeck.link.v1.Interrupt
+	(*SendPrompt)(nil),     // 41: agentsdeck.link.v1.SendPrompt
+	(*Queue)(nil),          // 42: agentsdeck.link.v1.Queue
+	(*Dismiss)(nil),        // 43: agentsdeck.link.v1.Dismiss
+	(*Resume)(nil),         // 44: agentsdeck.link.v1.Resume
+	(*HatchPet)(nil),       // 45: agentsdeck.link.v1.HatchPet
+	(*ListMachines)(nil),   // 46: agentsdeck.link.v1.ListMachines
+	(*Move)(nil),           // 47: agentsdeck.link.v1.Move
+	(*Order)(nil),          // 48: agentsdeck.link.v1.Order
+	(*Stash)(nil),          // 49: agentsdeck.link.v1.Stash
+	(*MagicView)(nil),      // 50: agentsdeck.link.v1.MagicView
+	(*Magic)(nil),          // 51: agentsdeck.link.v1.Magic
+	(*Limits)(nil),         // 52: agentsdeck.link.v1.Limits
+	(*LimitSet)(nil),       // 53: agentsdeck.link.v1.LimitSet
+	(*LimitWindow)(nil),    // 54: agentsdeck.link.v1.LimitWindow
+	(*Notices)(nil),        // 55: agentsdeck.link.v1.Notices
+	(*Notice)(nil),         // 56: agentsdeck.link.v1.Notice
+	(*MoveAttention)(nil),  // 57: agentsdeck.link.v1.MoveAttention
+	(*Restore)(nil),        // 58: agentsdeck.link.v1.Restore
+	(*SetHat)(nil),         // 59: agentsdeck.link.v1.SetHat
+	(*ListHats)(nil),       // 60: agentsdeck.link.v1.ListHats
+	(*ListLive)(nil),       // 61: agentsdeck.link.v1.ListLive
+	(*AddLive)(nil),        // 62: agentsdeck.link.v1.AddLive
+	(*GetState)(nil),       // 63: agentsdeck.link.v1.GetState
+	(*Handoff)(nil),        // 64: agentsdeck.link.v1.Handoff
+	(*ListAccounts)(nil),   // 65: agentsdeck.link.v1.ListAccounts
+	(*Result)(nil),         // 66: agentsdeck.link.v1.Result
+	(*HatList)(nil),        // 67: agentsdeck.link.v1.HatList
+	(*HatOverride)(nil),    // 68: agentsdeck.link.v1.HatOverride
+	(*LiveSessions)(nil),   // 69: agentsdeck.link.v1.LiveSessions
+	(*LiveSession)(nil),    // 70: agentsdeck.link.v1.LiveSession
+	(*AccountList)(nil),    // 71: agentsdeck.link.v1.AccountList
+	(*AccountInfo)(nil),    // 72: agentsdeck.link.v1.AccountInfo
+	(*MachineList)(nil),    // 73: agentsdeck.link.v1.MachineList
+	(*MachineInfo)(nil),    // 74: agentsdeck.link.v1.MachineInfo
+	(*QueueList)(nil),      // 75: agentsdeck.link.v1.QueueList
+	(*QueuedPrompt)(nil),   // 76: agentsdeck.link.v1.QueuedPrompt
+	(*RestoreResult)(nil),  // 77: agentsdeck.link.v1.RestoreResult
+	(*Restored)(nil),       // 78: agentsdeck.link.v1.Restored
+	(*CertRequest)(nil),    // 79: agentsdeck.link.v1.CertRequest
+	(*CertIssued)(nil),     // 80: agentsdeck.link.v1.CertIssued
+	(*WifiConfig)(nil),     // 81: agentsdeck.link.v1.WifiConfig
+	(*NetStatus)(nil),      // 82: agentsdeck.link.v1.NetStatus
+	(*LinkConfig)(nil),     // 83: agentsdeck.link.v1.LinkConfig
+	(*FirmwareOffer)(nil),  // 84: agentsdeck.link.v1.FirmwareOffer
+	(*FirmwareStatus)(nil), // 85: agentsdeck.link.v1.FirmwareStatus
+	(*Project)(nil),        // 86: agentsdeck.link.v1.Project
 }
 var file_agentsdeck_link_v1_link_proto_depIdxs = []int32{
-	16, // 0: agentsdeck.link.v1.Frame.hello:type_name -> agentsdeck.link.v1.Hello
-	18, // 1: agentsdeck.link.v1.Frame.welcome:type_name -> agentsdeck.link.v1.Welcome
-	19, // 2: agentsdeck.link.v1.Frame.ping:type_name -> agentsdeck.link.v1.Ping
-	20, // 3: agentsdeck.link.v1.Frame.pong:type_name -> agentsdeck.link.v1.Pong
-	21, // 4: agentsdeck.link.v1.Frame.subscribe:type_name -> agentsdeck.link.v1.Subscribe
-	22, // 5: agentsdeck.link.v1.Frame.snapshot_begin:type_name -> agentsdeck.link.v1.SnapshotBegin
-	25, // 6: agentsdeck.link.v1.Frame.agent_changed:type_name -> agentsdeck.link.v1.AgentChanged
-	26, // 7: agentsdeck.link.v1.Frame.agent_removed:type_name -> agentsdeck.link.v1.AgentRemoved
-	23, // 8: agentsdeck.link.v1.Frame.snapshot_end:type_name -> agentsdeck.link.v1.SnapshotEnd
-	50, // 9: agentsdeck.link.v1.Frame.magic:type_name -> agentsdeck.link.v1.Magic
-	51, // 10: agentsdeck.link.v1.Frame.limits:type_name -> agentsdeck.link.v1.Limits
-	37, // 11: agentsdeck.link.v1.Frame.answer:type_name -> agentsdeck.link.v1.Answer
-	38, // 12: agentsdeck.link.v1.Frame.focus:type_name -> agentsdeck.link.v1.Focus
-	39, // 13: agentsdeck.link.v1.Frame.interrupt:type_name -> agentsdeck.link.v1.Interrupt
-	42, // 14: agentsdeck.link.v1.Frame.dismiss:type_name -> agentsdeck.link.v1.Dismiss
-	46, // 15: agentsdeck.link.v1.Frame.move:type_name -> agentsdeck.link.v1.Move
-	47, // 16: agentsdeck.link.v1.Frame.order:type_name -> agentsdeck.link.v1.Order
-	43, // 17: agentsdeck.link.v1.Frame.resume:type_name -> agentsdeck.link.v1.Resume
-	55, // 18: agentsdeck.link.v1.Frame.restore:type_name -> agentsdeck.link.v1.Restore
-	56, // 19: agentsdeck.link.v1.Frame.set_hat:type_name -> agentsdeck.link.v1.SetHat
-	57, // 20: agentsdeck.link.v1.Frame.list_hats:type_name -> agentsdeck.link.v1.ListHats
-	58, // 21: agentsdeck.link.v1.Frame.list_live:type_name -> agentsdeck.link.v1.ListLive
-	59, // 22: agentsdeck.link.v1.Frame.add_live:type_name -> agentsdeck.link.v1.AddLive
-	60, // 23: agentsdeck.link.v1.Frame.get_state:type_name -> agentsdeck.link.v1.GetState
-	61, // 24: agentsdeck.link.v1.Frame.handoff:type_name -> agentsdeck.link.v1.Handoff
-	62, // 25: agentsdeck.link.v1.Frame.list_accounts:type_name -> agentsdeck.link.v1.ListAccounts
-	54, // 26: agentsdeck.link.v1.Frame.move_attention:type_name -> agentsdeck.link.v1.MoveAttention
-	48, // 27: agentsdeck.link.v1.Frame.stash:type_name -> agentsdeck.link.v1.Stash
-	49, // 28: agentsdeck.link.v1.Frame.magic_view:type_name -> agentsdeck.link.v1.MagicView
-	40, // 29: agentsdeck.link.v1.Frame.send_prompt:type_name -> agentsdeck.link.v1.SendPrompt
-	41, // 30: agentsdeck.link.v1.Frame.queue:type_name -> agentsdeck.link.v1.Queue
-	63, // 31: agentsdeck.link.v1.Frame.result:type_name -> agentsdeck.link.v1.Result
-	64, // 32: agentsdeck.link.v1.Frame.hat_list:type_name -> agentsdeck.link.v1.HatList
-	66, // 33: agentsdeck.link.v1.Frame.live_sessions:type_name -> agentsdeck.link.v1.LiveSessions
-	74, // 34: agentsdeck.link.v1.Frame.restore_result:type_name -> agentsdeck.link.v1.RestoreResult
-	68, // 35: agentsdeck.link.v1.Frame.account_list:type_name -> agentsdeck.link.v1.AccountList
-	72, // 36: agentsdeck.link.v1.Frame.queue_list:type_name -> agentsdeck.link.v1.QueueList
-	70, // 37: agentsdeck.link.v1.Frame.machine_list:type_name -> agentsdeck.link.v1.MachineList
-	76, // 38: agentsdeck.link.v1.Frame.cert_request:type_name -> agentsdeck.link.v1.CertRequest
-	77, // 39: agentsdeck.link.v1.Frame.cert_issued:type_name -> agentsdeck.link.v1.CertIssued
-	78, // 40: agentsdeck.link.v1.Frame.wifi_config:type_name -> agentsdeck.link.v1.WifiConfig
-	79, // 41: agentsdeck.link.v1.Frame.net_status:type_name -> agentsdeck.link.v1.NetStatus
-	81, // 42: agentsdeck.link.v1.Frame.firmware_offer:type_name -> agentsdeck.link.v1.FirmwareOffer
-	82, // 43: agentsdeck.link.v1.Frame.firmware_status:type_name -> agentsdeck.link.v1.FirmwareStatus
-	80, // 44: agentsdeck.link.v1.Frame.link_config:type_name -> agentsdeck.link.v1.LinkConfig
-	44, // 45: agentsdeck.link.v1.Frame.hatch_pet:type_name -> agentsdeck.link.v1.HatchPet
-	45, // 46: agentsdeck.link.v1.Frame.list_machines:type_name -> agentsdeck.link.v1.ListMachines
-	17, // 47: agentsdeck.link.v1.Hello.display:type_name -> agentsdeck.link.v1.Display
-	0,  // 48: agentsdeck.link.v1.Hello.inputs:type_name -> agentsdeck.link.v1.Input
-	1,  // 49: agentsdeck.link.v1.Welcome.scope:type_name -> agentsdeck.link.v1.Scope
-	24, // 50: agentsdeck.link.v1.SnapshotBegin.server:type_name -> agentsdeck.link.v1.Server
-	27, // 51: agentsdeck.link.v1.AgentChanged.agent:type_name -> agentsdeck.link.v1.Agent
-	3,  // 52: agentsdeck.link.v1.Agent.tool:type_name -> agentsdeck.link.v1.Tool
-	4,  // 53: agentsdeck.link.v1.Agent.status:type_name -> agentsdeck.link.v1.Status
-	28, // 54: agentsdeck.link.v1.Agent.activity:type_name -> agentsdeck.link.v1.Activity
-	29, // 55: agentsdeck.link.v1.Agent.waiting:type_name -> agentsdeck.link.v1.Prompt
-	31, // 56: agentsdeck.link.v1.Agent.tokens:type_name -> agentsdeck.link.v1.Tokens
-	32, // 57: agentsdeck.link.v1.Agent.context:type_name -> agentsdeck.link.v1.Context
-	33, // 58: agentsdeck.link.v1.Agent.hat:type_name -> agentsdeck.link.v1.Hat
-	36, // 59: agentsdeck.link.v1.Agent.subagents:type_name -> agentsdeck.link.v1.Subagent
-	34, // 60: agentsdeck.link.v1.Agent.account:type_name -> agentsdeck.link.v1.Account
-	83, // 61: agentsdeck.link.v1.Agent.project:type_name -> agentsdeck.link.v1.Project
-	35, // 62: agentsdeck.link.v1.Agent.pet:type_name -> agentsdeck.link.v1.Pet
-	5,  // 63: agentsdeck.link.v1.Prompt.kind:type_name -> agentsdeck.link.v1.PromptKind
-	30, // 64: agentsdeck.link.v1.Prompt.options:type_name -> agentsdeck.link.v1.Option
-	33, // 65: agentsdeck.link.v1.Pet.hat:type_name -> agentsdeck.link.v1.Hat
-	6,  // 66: agentsdeck.link.v1.SendPrompt.mode:type_name -> agentsdeck.link.v1.SendMode
-	7,  // 67: agentsdeck.link.v1.Magic.role:type_name -> agentsdeck.link.v1.MagicRole
-	8,  // 68: agentsdeck.link.v1.Magic.arrive:type_name -> agentsdeck.link.v1.Corner
-	8,  // 69: agentsdeck.link.v1.Magic.leave:type_name -> agentsdeck.link.v1.Corner
-	52, // 70: agentsdeck.link.v1.Limits.sets:type_name -> agentsdeck.link.v1.LimitSet
-	3,  // 71: agentsdeck.link.v1.LimitSet.tool:type_name -> agentsdeck.link.v1.Tool
-	9,  // 72: agentsdeck.link.v1.LimitSet.level:type_name -> agentsdeck.link.v1.LimitLevel
-	53, // 73: agentsdeck.link.v1.LimitSet.windows:type_name -> agentsdeck.link.v1.LimitWindow
-	9,  // 74: agentsdeck.link.v1.LimitWindow.level:type_name -> agentsdeck.link.v1.LimitLevel
-	65, // 75: agentsdeck.link.v1.HatList.overrides:type_name -> agentsdeck.link.v1.HatOverride
-	67, // 76: agentsdeck.link.v1.LiveSessions.sessions:type_name -> agentsdeck.link.v1.LiveSession
-	69, // 77: agentsdeck.link.v1.AccountList.accounts:type_name -> agentsdeck.link.v1.AccountInfo
-	71, // 78: agentsdeck.link.v1.MachineList.machines:type_name -> agentsdeck.link.v1.MachineInfo
-	73, // 79: agentsdeck.link.v1.QueueList.prompts:type_name -> agentsdeck.link.v1.QueuedPrompt
-	75, // 80: agentsdeck.link.v1.RestoreResult.results:type_name -> agentsdeck.link.v1.Restored
-	10, // 81: agentsdeck.link.v1.NetStatus.transport:type_name -> agentsdeck.link.v1.Transport
-	11, // 82: agentsdeck.link.v1.NetStatus.wifi:type_name -> agentsdeck.link.v1.WifiState
-	12, // 83: agentsdeck.link.v1.NetStatus.ble:type_name -> agentsdeck.link.v1.BleState
-	13, // 84: agentsdeck.link.v1.NetStatus.uplink:type_name -> agentsdeck.link.v1.Uplink
-	13, // 85: agentsdeck.link.v1.LinkConfig.uplink:type_name -> agentsdeck.link.v1.Uplink
-	14, // 86: agentsdeck.link.v1.FirmwareStatus.state:type_name -> agentsdeck.link.v1.FirmwareState
-	87, // [87:87] is the sub-list for method output_type
-	87, // [87:87] is the sub-list for method input_type
-	87, // [87:87] is the sub-list for extension type_name
-	87, // [87:87] is the sub-list for extension extendee
-	0,  // [0:87] is the sub-list for field type_name
+	17, // 0: agentsdeck.link.v1.Frame.hello:type_name -> agentsdeck.link.v1.Hello
+	19, // 1: agentsdeck.link.v1.Frame.welcome:type_name -> agentsdeck.link.v1.Welcome
+	20, // 2: agentsdeck.link.v1.Frame.ping:type_name -> agentsdeck.link.v1.Ping
+	21, // 3: agentsdeck.link.v1.Frame.pong:type_name -> agentsdeck.link.v1.Pong
+	22, // 4: agentsdeck.link.v1.Frame.subscribe:type_name -> agentsdeck.link.v1.Subscribe
+	23, // 5: agentsdeck.link.v1.Frame.snapshot_begin:type_name -> agentsdeck.link.v1.SnapshotBegin
+	26, // 6: agentsdeck.link.v1.Frame.agent_changed:type_name -> agentsdeck.link.v1.AgentChanged
+	27, // 7: agentsdeck.link.v1.Frame.agent_removed:type_name -> agentsdeck.link.v1.AgentRemoved
+	24, // 8: agentsdeck.link.v1.Frame.snapshot_end:type_name -> agentsdeck.link.v1.SnapshotEnd
+	51, // 9: agentsdeck.link.v1.Frame.magic:type_name -> agentsdeck.link.v1.Magic
+	52, // 10: agentsdeck.link.v1.Frame.limits:type_name -> agentsdeck.link.v1.Limits
+	55, // 11: agentsdeck.link.v1.Frame.notices:type_name -> agentsdeck.link.v1.Notices
+	38, // 12: agentsdeck.link.v1.Frame.answer:type_name -> agentsdeck.link.v1.Answer
+	39, // 13: agentsdeck.link.v1.Frame.focus:type_name -> agentsdeck.link.v1.Focus
+	40, // 14: agentsdeck.link.v1.Frame.interrupt:type_name -> agentsdeck.link.v1.Interrupt
+	43, // 15: agentsdeck.link.v1.Frame.dismiss:type_name -> agentsdeck.link.v1.Dismiss
+	47, // 16: agentsdeck.link.v1.Frame.move:type_name -> agentsdeck.link.v1.Move
+	48, // 17: agentsdeck.link.v1.Frame.order:type_name -> agentsdeck.link.v1.Order
+	44, // 18: agentsdeck.link.v1.Frame.resume:type_name -> agentsdeck.link.v1.Resume
+	58, // 19: agentsdeck.link.v1.Frame.restore:type_name -> agentsdeck.link.v1.Restore
+	59, // 20: agentsdeck.link.v1.Frame.set_hat:type_name -> agentsdeck.link.v1.SetHat
+	60, // 21: agentsdeck.link.v1.Frame.list_hats:type_name -> agentsdeck.link.v1.ListHats
+	61, // 22: agentsdeck.link.v1.Frame.list_live:type_name -> agentsdeck.link.v1.ListLive
+	62, // 23: agentsdeck.link.v1.Frame.add_live:type_name -> agentsdeck.link.v1.AddLive
+	63, // 24: agentsdeck.link.v1.Frame.get_state:type_name -> agentsdeck.link.v1.GetState
+	64, // 25: agentsdeck.link.v1.Frame.handoff:type_name -> agentsdeck.link.v1.Handoff
+	65, // 26: agentsdeck.link.v1.Frame.list_accounts:type_name -> agentsdeck.link.v1.ListAccounts
+	57, // 27: agentsdeck.link.v1.Frame.move_attention:type_name -> agentsdeck.link.v1.MoveAttention
+	49, // 28: agentsdeck.link.v1.Frame.stash:type_name -> agentsdeck.link.v1.Stash
+	50, // 29: agentsdeck.link.v1.Frame.magic_view:type_name -> agentsdeck.link.v1.MagicView
+	41, // 30: agentsdeck.link.v1.Frame.send_prompt:type_name -> agentsdeck.link.v1.SendPrompt
+	42, // 31: agentsdeck.link.v1.Frame.queue:type_name -> agentsdeck.link.v1.Queue
+	66, // 32: agentsdeck.link.v1.Frame.result:type_name -> agentsdeck.link.v1.Result
+	67, // 33: agentsdeck.link.v1.Frame.hat_list:type_name -> agentsdeck.link.v1.HatList
+	69, // 34: agentsdeck.link.v1.Frame.live_sessions:type_name -> agentsdeck.link.v1.LiveSessions
+	77, // 35: agentsdeck.link.v1.Frame.restore_result:type_name -> agentsdeck.link.v1.RestoreResult
+	71, // 36: agentsdeck.link.v1.Frame.account_list:type_name -> agentsdeck.link.v1.AccountList
+	75, // 37: agentsdeck.link.v1.Frame.queue_list:type_name -> agentsdeck.link.v1.QueueList
+	73, // 38: agentsdeck.link.v1.Frame.machine_list:type_name -> agentsdeck.link.v1.MachineList
+	79, // 39: agentsdeck.link.v1.Frame.cert_request:type_name -> agentsdeck.link.v1.CertRequest
+	80, // 40: agentsdeck.link.v1.Frame.cert_issued:type_name -> agentsdeck.link.v1.CertIssued
+	81, // 41: agentsdeck.link.v1.Frame.wifi_config:type_name -> agentsdeck.link.v1.WifiConfig
+	82, // 42: agentsdeck.link.v1.Frame.net_status:type_name -> agentsdeck.link.v1.NetStatus
+	84, // 43: agentsdeck.link.v1.Frame.firmware_offer:type_name -> agentsdeck.link.v1.FirmwareOffer
+	85, // 44: agentsdeck.link.v1.Frame.firmware_status:type_name -> agentsdeck.link.v1.FirmwareStatus
+	83, // 45: agentsdeck.link.v1.Frame.link_config:type_name -> agentsdeck.link.v1.LinkConfig
+	45, // 46: agentsdeck.link.v1.Frame.hatch_pet:type_name -> agentsdeck.link.v1.HatchPet
+	46, // 47: agentsdeck.link.v1.Frame.list_machines:type_name -> agentsdeck.link.v1.ListMachines
+	18, // 48: agentsdeck.link.v1.Hello.display:type_name -> agentsdeck.link.v1.Display
+	0,  // 49: agentsdeck.link.v1.Hello.inputs:type_name -> agentsdeck.link.v1.Input
+	1,  // 50: agentsdeck.link.v1.Welcome.scope:type_name -> agentsdeck.link.v1.Scope
+	25, // 51: agentsdeck.link.v1.SnapshotBegin.server:type_name -> agentsdeck.link.v1.Server
+	28, // 52: agentsdeck.link.v1.AgentChanged.agent:type_name -> agentsdeck.link.v1.Agent
+	3,  // 53: agentsdeck.link.v1.Agent.tool:type_name -> agentsdeck.link.v1.Tool
+	4,  // 54: agentsdeck.link.v1.Agent.status:type_name -> agentsdeck.link.v1.Status
+	29, // 55: agentsdeck.link.v1.Agent.activity:type_name -> agentsdeck.link.v1.Activity
+	30, // 56: agentsdeck.link.v1.Agent.waiting:type_name -> agentsdeck.link.v1.Prompt
+	32, // 57: agentsdeck.link.v1.Agent.tokens:type_name -> agentsdeck.link.v1.Tokens
+	33, // 58: agentsdeck.link.v1.Agent.context:type_name -> agentsdeck.link.v1.Context
+	34, // 59: agentsdeck.link.v1.Agent.hat:type_name -> agentsdeck.link.v1.Hat
+	37, // 60: agentsdeck.link.v1.Agent.subagents:type_name -> agentsdeck.link.v1.Subagent
+	35, // 61: agentsdeck.link.v1.Agent.account:type_name -> agentsdeck.link.v1.Account
+	86, // 62: agentsdeck.link.v1.Agent.project:type_name -> agentsdeck.link.v1.Project
+	36, // 63: agentsdeck.link.v1.Agent.pet:type_name -> agentsdeck.link.v1.Pet
+	5,  // 64: agentsdeck.link.v1.Prompt.kind:type_name -> agentsdeck.link.v1.PromptKind
+	31, // 65: agentsdeck.link.v1.Prompt.options:type_name -> agentsdeck.link.v1.Option
+	34, // 66: agentsdeck.link.v1.Pet.hat:type_name -> agentsdeck.link.v1.Hat
+	6,  // 67: agentsdeck.link.v1.SendPrompt.mode:type_name -> agentsdeck.link.v1.SendMode
+	7,  // 68: agentsdeck.link.v1.Magic.role:type_name -> agentsdeck.link.v1.MagicRole
+	8,  // 69: agentsdeck.link.v1.Magic.arrive:type_name -> agentsdeck.link.v1.Corner
+	8,  // 70: agentsdeck.link.v1.Magic.leave:type_name -> agentsdeck.link.v1.Corner
+	53, // 71: agentsdeck.link.v1.Limits.sets:type_name -> agentsdeck.link.v1.LimitSet
+	3,  // 72: agentsdeck.link.v1.LimitSet.tool:type_name -> agentsdeck.link.v1.Tool
+	9,  // 73: agentsdeck.link.v1.LimitSet.level:type_name -> agentsdeck.link.v1.LimitLevel
+	54, // 74: agentsdeck.link.v1.LimitSet.windows:type_name -> agentsdeck.link.v1.LimitWindow
+	9,  // 75: agentsdeck.link.v1.LimitWindow.level:type_name -> agentsdeck.link.v1.LimitLevel
+	56, // 76: agentsdeck.link.v1.Notices.notices:type_name -> agentsdeck.link.v1.Notice
+	10, // 77: agentsdeck.link.v1.Notice.kind:type_name -> agentsdeck.link.v1.NoticeKind
+	68, // 78: agentsdeck.link.v1.HatList.overrides:type_name -> agentsdeck.link.v1.HatOverride
+	70, // 79: agentsdeck.link.v1.LiveSessions.sessions:type_name -> agentsdeck.link.v1.LiveSession
+	72, // 80: agentsdeck.link.v1.AccountList.accounts:type_name -> agentsdeck.link.v1.AccountInfo
+	74, // 81: agentsdeck.link.v1.MachineList.machines:type_name -> agentsdeck.link.v1.MachineInfo
+	76, // 82: agentsdeck.link.v1.QueueList.prompts:type_name -> agentsdeck.link.v1.QueuedPrompt
+	78, // 83: agentsdeck.link.v1.RestoreResult.results:type_name -> agentsdeck.link.v1.Restored
+	11, // 84: agentsdeck.link.v1.NetStatus.transport:type_name -> agentsdeck.link.v1.Transport
+	12, // 85: agentsdeck.link.v1.NetStatus.wifi:type_name -> agentsdeck.link.v1.WifiState
+	13, // 86: agentsdeck.link.v1.NetStatus.ble:type_name -> agentsdeck.link.v1.BleState
+	14, // 87: agentsdeck.link.v1.NetStatus.uplink:type_name -> agentsdeck.link.v1.Uplink
+	14, // 88: agentsdeck.link.v1.LinkConfig.uplink:type_name -> agentsdeck.link.v1.Uplink
+	15, // 89: agentsdeck.link.v1.FirmwareStatus.state:type_name -> agentsdeck.link.v1.FirmwareState
+	90, // [90:90] is the sub-list for method output_type
+	90, // [90:90] is the sub-list for method input_type
+	90, // [90:90] is the sub-list for extension type_name
+	90, // [90:90] is the sub-list for extension extendee
+	0,  // [0:90] is the sub-list for field type_name
 }
 
 func init() { file_agentsdeck_link_v1_link_proto_init() }
@@ -6808,6 +7002,7 @@ func file_agentsdeck_link_v1_link_proto_init() {
 		(*Frame_SnapshotEnd)(nil),
 		(*Frame_Magic)(nil),
 		(*Frame_Limits)(nil),
+		(*Frame_Notices)(nil),
 		(*Frame_Answer)(nil),
 		(*Frame_Focus)(nil),
 		(*Frame_Interrupt)(nil),
@@ -6850,8 +7045,8 @@ func file_agentsdeck_link_v1_link_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agentsdeck_link_v1_link_proto_rawDesc), len(file_agentsdeck_link_v1_link_proto_rawDesc)),
-			NumEnums:      15,
-			NumMessages:   69,
+			NumEnums:      16,
+			NumMessages:   71,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

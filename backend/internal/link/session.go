@@ -102,6 +102,8 @@ type Session struct {
 	magicSent bool              // …if any since its last snapshot
 	sentLims  []byte            // the Limits it last got (FIELDS_LIMITS)…
 	limsSent  bool              // …if any since its last snapshot
+	sentNotes []byte            // the Notices it last got (FIELDS_NOTICES)…
+	notesSent bool              // …if any since its last snapshot
 	ping      uint32
 
 	board     atomic.Pointer[string]       // the board's device name, for status (any goroutine)
@@ -627,12 +629,34 @@ func (s *Session) push(full bool) error {
 		if err := s.send(&linkpb.Frame{Body: &linkpb.Frame_SnapshotEnd{SnapshotEnd: &linkpb.SnapshotEnd{}}}); err != nil {
 			return err
 		}
-		s.magicSent, s.limsSent = false, false
+		s.magicSent, s.limsSent, s.notesSent = false, false, false
 		if err := s.pushMagic(st); err != nil {
 			return err
 		}
 	}
-	return s.pushLimits(st)
+	if err := s.pushLimits(st); err != nil {
+		return err
+	}
+	return s.pushNotices(st)
+}
+
+// pushNotices sends what needs you outside an agent to a board that
+// subscribed to it, when it changed, and after a snapshot when there is any.
+func (s *Session) pushNotices(st model.State) error {
+	if s.sub == nil || s.sub.Fields&uint32(linkpb.FieldGroup_FIELDS_NOTICES) == 0 {
+		return nil
+	}
+	m := noticesPB(st.Notices)
+	key, _ := proto.MarshalOptions{Deterministic: true}.Marshal(m)
+	if s.notesSent && bytes.Equal(s.sentNotes, key) {
+		return nil
+	}
+	first := !s.notesSent
+	s.sentNotes, s.notesSent = key, true
+	if first && len(m.Notices) == 0 { // nothing to say yet
+		return nil
+	}
+	return s.send(&linkpb.Frame{Body: &linkpb.Frame_Notices{Notices: m}})
 }
 
 // pushLimits sends the accounts' usage limits to a board that subscribed to
