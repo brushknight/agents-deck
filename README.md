@@ -162,7 +162,7 @@ log). Every page is also a command ([features](docs/features.md#the-app-in-the-b
 
 ## Pick a display
 
-All of these are small ESP32-S3 boards: a microcontroller (a tiny computer that runs one program,
+These small ESP32 boards use a microcontroller (a tiny computer that runs one program,
 the "firmware") with a screen on it. You put our firmware on it once, over USB ("flashing"), and from
 then on it's a little deck. Pick by size and shape; the [devices page](docs/devices.md) has every
 screen of every board.
@@ -179,6 +179,10 @@ screen of every board.
 <tr>
 <td align="center" width="180"><img src="docs/images/devices/lcd4-home.png" width="160" alt="the 4-inch square board"></td>
 <td><b>Waveshare ESP32-S3-Touch-LCD-4</b><br>4″ square · touch · Wi-Fi · Bluetooth · Needs you<br>The full 4×4 deck, like the desk panel.<br>Buy: <a href="https://www.waveshare.com/esp32-s3-touch-lcd-4.htm">Waveshare</a>, about $33 · firmware: <a href="firmware/devices/waveshare-touch-lcd-4"><code>waveshare-touch-lcd-4</code></a></td>
+</tr>
+<tr>
+<td align="center" width="180"><img src="firmware/devices/waveshare-p4-touch-lcd-4b/docs/home.png" width="160" alt="host-rendered preview of the P4's 720-pixel deck"></td>
+<td><b>Waveshare ESP32-P4-WIFI6-Touch-LCD-4B</b><br>4″ square · 720×720 · touch · USB and Wi-Fi · Needs you<br>P4 rev3.x with a C6 Wi-Fi coprocessor; the full 4×4 deck.<br>Firmware and setup: <a href="firmware/devices/waveshare-p4-touch-lcd-4b"><code>waveshare-p4-touch-lcd-4b</code></a></td>
 </tr>
 <tr>
 <td align="center" width="180"><img src="docs/images/devices/amoled18-card.png" width="120" alt="the 1.8-inch AMOLED board"></td>

@@ -62,17 +62,18 @@ TABLE = [
 
 
 class FakeBuild:
-    def __init__(self, root, table=TABLE, app=None, flash_nibble=4):
+    def __init__(self, root, table=TABLE, app=None, flash_nibble=4, chip_id=9, boot_offset=0):
         self.root = Path(root)
+        self.boot_offset = boot_offset
         self.root.mkdir(parents=True, exist_ok=True)
-        (self.root / "bootloader.bin").write_bytes(esp_image(9, b"boot" * 100, flash_nibble, app_desc=False))
+        (self.root / "bootloader.bin").write_bytes(esp_image(chip_id, b"boot" * 100, flash_nibble, app_desc=False))
         (self.root / "partitions.bin").write_bytes(partition_table(table))
         (self.root / "boot_app0.bin").write_bytes(b"\xff" * 0x2000)
-        (self.root / "firmware.bin").write_bytes(app if app is not None else esp_image(9, b"app!" * 1000))
+        (self.root / "firmware.bin").write_bytes(app if app is not None else esp_image(chip_id, b"app!" * 1000))
 
     def images(self):
         return [
-            f"0x0={self.root / 'bootloader.bin'}",
+            f"{self.boot_offset:#x}={self.root / 'bootloader.bin'}",
             f"0x8000={self.root / 'partitions.bin'}",
             f"0xe000={self.root / 'boot_app0.bin'}",
             f"{APP_OFFSET:#x}={self.root / 'firmware.bin'}",
@@ -141,6 +142,26 @@ class MergeTest(unittest.TestCase):
         d = json.loads((self.out / "agents-deck-made-up-1.2.3.manifest.json").read_text())["agents_deck"]
         self.assertIsNone(d["ota"])
 
+    def test_p4_bootloader_and_ota_image(self):
+        b = FakeBuild(self.tmp / "build", chip_id=18, boot_offset=0x2000, flash_nibble=5)
+        meta = board_json(self.tmp / "board.json", chip="esp32p4", flash_size=32 << 20)
+        r = self.merge(b, "--board-json", str(meta))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        image = (self.out / "agents-deck-made-up-1.2.3.bin").read_bytes()
+        self.assertEqual(image[:0x2000], b"\xff" * 0x2000)
+        fr.check_image(image, 0x2000, "esp32p4", "P4 bootloader")
+        manifest = json.loads((self.out / "agents-deck-made-up-1.2.3.manifest.json").read_text())
+        self.assertEqual(manifest["builds"][0]["chipFamily"], "ESP32-P4")
+        self.assertEqual(manifest["agents_deck"]["flash_size"], 32 << 20)
+        self.assertEqual((self.out / "agents-deck-made-up-1.2.3.app.bin").read_bytes(),
+                         (b.root / "firmware.bin").read_bytes())
+
+    def test_p4_bootloader_at_zero_fails(self):
+        b = FakeBuild(self.tmp / "build", chip_id=18, flash_nibble=5)
+        meta = board_json(self.tmp / "board.json", chip="esp32p4", flash_size=32 << 20)
+        r = self.merge(b, "--board-json", str(meta))
+        self.assertNotEqual(r.returncode, 0)
+
     def test_app_bigger_than_ota_slot_fails(self):
         table = [TABLE[0], TABLE[1], ("app0", 0, 0x10, APP_OFFSET, 0x200000), ("app1", 0, 0x11, 0x210000, 0x1000)]
         b = FakeBuild(self.tmp / "build", table=table)
@@ -196,7 +217,7 @@ class BoardJsonTest(unittest.TestCase):
         workflow = (repo / ".github" / "workflows" / "release.yml").read_text()
         boards = [line.split("board:")[1].split("#")[0].strip()
                   for line in workflow.splitlines() if line.strip().startswith("- board:")]
-        self.assertEqual(len(boards), 6, boards)
+        self.assertEqual(len(boards), 7, boards)
         for board in boards:
             b = fr.load_board(repo / "firmware" / "devices" / board / "board.json")
             self.assertTrue(b["types"])

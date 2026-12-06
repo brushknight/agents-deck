@@ -1,0 +1,9 @@
+{
+  "name": "Waveshare ESP32-P4-WIFI6-Touch-LCD-4B",
+  "chip": "esp32p4",
+  "types": ["waveshare-p4-touch-lcd-4b"],
+  "usb": [{"vid": "1a86", "pid": "55d3"}],
+  "flash_size": 33554432,
+  "wifi": true,
+  "picture": "firmware/devices/waveshare-p4-touch-lcd-4b/docs/home.png"
+}
