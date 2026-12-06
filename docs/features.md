@@ -144,6 +144,52 @@ cmux and Orca; sessions started by hand in another terminal stay read-only. Ever
 against the token's scope and audited under its name. [mcp.md](mcp.md) has the tools and the
 security model.
 
+## Telegram: messages to your agents
+
+A Telegram bot can feed your agents: your private chat with it goes to one agent, and each group you link
+goes to its own. Whatever you send or forward (text, photos, albums, files, video, voice, stickers) goes to
+that chat's agent as one prompt, a few quiet seconds after the last message. The agent gets the text, who
+wrote a forwarded message and when, and the absolute path of every file, next to the message it came
+with. Set it up with `agentctl telegram` ([install.md](install.md#telegram)).
+
+- **One account.** The bot listens only to the Telegram account that paired with it, in every chat. Anyone
+  else gets no answer, and their messages are counted but never kept. Pairing (`/start <code>`) works only
+  in your private chat with the bot.
+- **You approve every new chat.** The right code never lets anyone in by itself: it uses up the code and the
+  chat waits, with the name of whoever sent it, until you approve it on this computer (`agentctl telegram
+  approve`). A group you `/link` waits the same way, because its other members could reach the agent too.
+  While a chat waits, nothing it sends is kept, and the bot says so at most once every 10 minutes. Deny
+  removes the chat (`agentctl telegram deny`); a denied private chat needs a new code to ask again. Approve
+  and deny exist only on this computer: never on the network, never as an MCP tool. Chats from before
+  this update count as approved.
+- **Failed tries raise an alert.** A wrong, expired or missing code, or a `/start` or `/link` from an account
+  that isn't paired, is a failed try. Each gets the same one line, "This bot is private.", at most once a day
+  (nothing in a group), so nothing tells a stranger whether a code was close. Six failed tries within an hour
+  of each other from one account or group open an alert: the waiting code is cancelled, and that sender is ignored, with
+  no answer even to a right code, for 24 hours, 24 more for each try after, never past 7 days. More than 20
+  failed tries in an hour from anyone open one alert for the whole bot. A denied chat's account (or a
+  denied group) is ignored for 24 hours too. Alerts stay until you acknowledge them (`agentctl telegram
+  ack`); the ignore lifts with time. A quiet sender is forgotten after 7 days.
+- **Groups.** Make the bot an admin of the group, send `/link` there, and approve the group. Without admin rights the bot sees
+  only commands, so `/link` says how to fix it, and the group can't get an agent until then. If someone
+  else adds the bot to a group, it leaves. A group that becomes a supergroup stays linked.
+- **One agent per chat.** `agentctl telegram link <agent>` picks the private chat's agent, and `--chat <title
+  or id>` a group's (`agentctl telegram chats` lists them); every batch goes there, queued while the agent is
+  busy. The bot answers each batch once, in the chat it came from, naming the agent by its title:
+  `Night shift got your message and a photo.`, or `Night shift is busy. Your 2 messages are next in line.` while it
+  waits. That same answer is edited when the turn starts, and the chat shows typing… while the agent
+  works. A batch that couldn't go at first ends as `Delivered to Night shift · 2 messages`. `/status` in a
+  chat says where it stands.
+- **Nothing is lost.** Each message is saved in its chat's inbox (`telegram/<bridge>/inbox/<chat>/<date>/<batch>/`
+  in the data folder) before Telegram is told it was read. If a chat has no agent, its agent has ended, or
+  the bot was removed from the group, its batches are held there, in order, and the bot says so once per
+  batch; one chat waiting never holds up another.
+- **Files.** Saved in the batch's folder with their own names. Telegram doesn't let bots download files over
+  20 MB: those, and any file that fails after three tries, are named in the prompt and the answer, so you
+  can open them in Telegram.
+- **Several bots.** Each bridge is one bot and one account; `--bridge <id>` picks one when there are
+  several. One bot can't serve two bridges.
+
 ## Restart an agent (its tools reload)
 
 `agentctl restart <agent>` quits the agent's Claude and resumes **the same conversation** in the same

@@ -156,7 +156,7 @@ func Apply(e *store.Entry, ev Event) (changed, scanPane bool) {
 		e.A.Unseen = false // it's being fed
 		e.SetStatus(model.Running)
 		e.Background = false
-		e.A.LastPrompt = clip(oneLine(ev.Prompt), model.LastPromptMax)
+		e.A.LastPrompt = clip(oneLine(model.PromptFileNames(ev.Prompt)), model.LastPromptMax) // names before the cut
 		e.A.Turns++
 	case "PreToolUse":
 		if ev.ToolName == "AskUserQuestion" {

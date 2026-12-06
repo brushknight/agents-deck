@@ -245,6 +245,45 @@ folder) needs its own tmux server, or it would take over the first deck's agents
 Claude sessions started elsewhere), so it can't type into a real one; `agentctl doctor` and its log say
 so.
 
+## Telegram
+
+To send a Telegram bot's messages to your agents ([what it does](features.md#telegram-messages-to-your-agents)):
+
+1. In Telegram, open **@BotFather**, send `/newbot`, and give the bot a name and a username ending in `bot`.
+   BotFather answers with the bot's token.
+2. Run `agentctl telegram setup` and paste the token. It isn't shown, and it goes into the Keychain on macOS
+   (a 0600 file in the data folder elsewhere), never into a file you might share.
+3. `setup` prints a code. Send `/start <code>` to your bot within 10 minutes, in your private chat with it.
+   It asks you to approve the chat on your computer.
+4. `agentctl telegram approve`. It names who asked and asks you first, because what that account sends
+   runs as if you typed it on this computer (`--yes` skips the question). The chat is paired, and the bot
+   answers "Approved". (`agentctl telegram deny` removes it instead: it needs a new code to ask again.)
+5. `agentctl telegram link <agent id>` (`agentctl ls` shows the ids). Your private chat goes there.
+
+### A group to its own agent
+
+The bot works in a group only as an admin: otherwise Telegram shows it just the commands.
+
+1. Add the bot to the group, then make it an admin: open the group, **Edit**, **Administrators**, **Add
+   administrator**, and pick the bot. It needs no special rights. (Its privacy mode in BotFather can stay as
+   it is: an admin sees every message anyway.)
+2. Send `/link` in the group. Only your paired account can do this; if anyone else adds the bot to a group,
+   it leaves.
+3. Approve the group: `agentctl telegram approve --chat <title or id>` (without `--chat` while it's the
+   only chat waiting). Until then nothing sent there is kept.
+4. `agentctl telegram chats` lists your chats. Point the group at an agent with `agentctl telegram link
+   <agent id> --chat <title or id>`. It checks that the bot is an admin there first.
+
+`--chat` takes a chat's title (if no other chat has it) or its Telegram id. `agentctl telegram unlink --chat
+<chat>` stops a chat going to its agent; new messages are held until you link it again. `agentctl telegram
+answers telegram|mirror --chat <chat>` sets what a chat gets back: answers to what it sent (the default), or
+also the turns typed in the deck.
+
+`agentctl telegram` (or `status`) sums up the bot and its chats, and lists any alert: an account or group
+that failed to get in 6 times in an hour. `agentctl telegram ack` closes the alerts once you've seen them. `agentctl telegram off` forgets the token;
+the inbox and settings stay. For a second bot, add `--bridge <id>` to each command (for example `agentctl
+telegram --bridge design setup`).
+
 ## Only the command line
 
 No app, just `agentctl` and the service, on macOS or Linux:

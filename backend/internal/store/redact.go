@@ -5,7 +5,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/redact"
 )
 
-// scrub takes secrets out of the agent text the deck shows and sends: the
+// scrub takes secrets and local paths out of the agent text the deck shows
+// and sends. A Telegram prompt's files go by name only (model.PromptFileNames,
+// before redaction, which could break up a folder's name). Secrets: the
 // last prompt and answer, the session's title, what it is doing, the
 // question it waits on and its subagents' tasks. The store calls it on every
 // change, so /v1, the dashboard, MCP, Deck Link and the saved state only ever
@@ -16,7 +18,7 @@ import (
 // against redact.String of what they read (CleanPrompt for a prompt).
 func scrub(e *Entry) {
 	a := &e.A
-	a.LastPrompt = redact.String(a.LastPrompt)
+	a.LastPrompt = redact.String(model.PromptFileNames(a.LastPrompt))
 	a.LastAnswer = redact.String(a.LastAnswer)
 	a.AITitle = redact.String(a.AITitle)
 	if a.Activity != nil {
