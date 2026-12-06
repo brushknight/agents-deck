@@ -1345,7 +1345,7 @@ func serve(args []string) error {
 	}
 	linkBook, err := links.Open(linksPath)
 	if err != nil {
-		log.Printf("links: %v (no links until one is saved again)", err)
+		log.Printf("links: %v", err)
 	}
 	st.Removed = func(id string) {
 		if _, err := linkBook.Drop(id); err != nil {
@@ -1353,6 +1353,7 @@ func serve(args []string) error {
 		}
 	}
 	st.ProjectByID = adm.ProjectByID
+	adm.Projects() // load the project index now, not inside the first snapshot
 	// Stuck agents: the setting, and a watcher for the time passing.
 	st.StuckAfter = adm.StuckAfter
 	go st.WatchStuck(context.Background())
