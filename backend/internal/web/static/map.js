@@ -1316,10 +1316,14 @@ function trafficPipes(m, at, hier) {
   const runs = hier.flatMap((p) => p.pts.slice(1).flatMap((q, i) => (Math.abs(p.pts[i].y - q.y) < 0.5 ? [[q.y, Math.min(q.x, p.pts[i].x), Math.max(q.x, p.pts[i].x)]] : [])));
   /** @type {Map<number, number[][]>} a lane's height -> the [x0, x1] spans routes take on it */
   const taken = new Map();
+  // The "?" nodes' spots are taken too: no route runs through one.
+  const qs = (m.traffic || []).filter((t) => t.from === UNKNOWN && at.has(t.to)).map((t) => qnodeSpot(at.get(t.to), at)[0]);
+  const qr = QNODE.r + 4;
   const lane = (y, x0, x1) => { // the first lane under the row at y free between x0 and x1
     const lo = Math.min(x0, x1) - GAP / 2, hi = Math.max(x0, x1) + GAP / 2;
     const free = (k) => !runs.some(([ry, a, b]) => Math.abs(ry - (y + k)) < 0.5 && a < hi && b > lo)
-      && !(taken.get(Math.round(y + k)) || []).some(([a, b]) => a < hi && b > lo);
+      && !(taken.get(Math.round(y + k)) || []).some(([a, b]) => a < hi && b > lo)
+      && !qs.some((q) => Math.abs(q.y - (y + k)) < qr && q.x + qr > lo && q.x - qr < hi);
     const k = LANES.find(free) ?? LANES[0];
     taken.set(Math.round(y + k), [...(taken.get(Math.round(y + k)) || []), [lo, hi]]);
     return y + k;
