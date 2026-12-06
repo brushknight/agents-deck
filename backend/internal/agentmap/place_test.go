@@ -47,9 +47,9 @@ func TestNewAgentNearProject(t *testing.T) {
 		b := before[id]
 		next = next || abs(int(g4.X-b.X)) <= int(colStep) && abs(int(g4.Y-b.Y)) <= int(rowStep)
 	}
-	// The next row is another project's, so it goes right of g3, in
-	// Garden's row.
-	if !next || g4.Y < before["g1"].Y || g4 != (Point{before["g3"].X + colStep, before["g3"].Y}) {
+	// g1 (80) has the top row to itself; g4 goes under g2, the first
+	// column Garden's rank-50 row uses.
+	if !next || g4.Y < before["g1"].Y || g4 != (Point{before["g2"].X, before["g2"].Y + rowStep}) {
 		t.Errorf("g4 at %v, not next to Garden's tiles %v %v %v", g4, before["g1"], before["g2"], before["g3"])
 	}
 	// With room below, it grows down a column Garden uses.

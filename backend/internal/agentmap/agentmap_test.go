@@ -76,8 +76,8 @@ func spots(m Map) map[string]Point {
 	return out
 }
 
-// The first open groups by project, highest rank first, on the grid, with
-// a frame per project; nothing overlaps.
+// The first open groups by project, highest rank first and a rank a row,
+// on the grid, with a frame per project; nothing overlaps.
 func TestArrangeByProject(t *testing.T) {
 	v, _ := OpenViews("")
 	agents := []model.Agent{agent("g1", 50, "Garden"), agent("g2", 90, "Garden"), agent("p1", 50, "Pond"), agent("n1", 50, ""), agent("n2", 70, "")}
@@ -86,12 +86,20 @@ func TestArrangeByProject(t *testing.T) {
 	}
 	m := place(t, v, "Desk", agents, nil, t0)
 	at := spots(m)
-	// g2 (90) leads its cluster's first row; the cluster is four columns.
-	if at["g2"].Y > at["g1"].Y || at["g2"].X > at["g1"].X {
-		t.Errorf("highest rank first: g2 %v g1 %v", at["g2"], at["g1"])
+	// Each rank on rows of its own, a short row centred, four columns at
+	// most: g2 (90) alone on top, g1 (50) under it, then the six at 40 in a
+	// row of four and a centred row of two.
+	if at["g1"].Y != at["g2"].Y+CellH || at["g1"].X != at["g2"].X {
+		t.Errorf("a rank a row, centred: g2 %v g1 %v", at["g2"], at["g1"])
 	}
-	if at["g5"].Y != at["g2"].Y+CellH || at["g5"].X != at["g2"].X {
-		t.Errorf("fifth tile starts the second row: %v %v", at["g5"], at["g2"])
+	if at["g3"].Y != at["g2"].Y+2*CellH || at["g6"].Y != at["g3"].Y || at["g6"].X != at["g3"].X+3*CellW {
+		t.Errorf("the 40s' first row: g3 %v g6 %v", at["g3"], at["g6"])
+	}
+	if at["g7"].Y != at["g3"].Y+CellH || at["g7"].X != at["g3"].X+CellW {
+		t.Errorf("the short row is centred: g7 %v g3 %v", at["g7"], at["g3"])
+	}
+	if at["g2"].X != at["g3"].X+1.5*CellW {
+		t.Errorf("g2 centred over the cluster: %v %v", at["g2"], at["g3"])
 	}
 	if n1, n2 := at["n1"], at["n2"]; !(n2.Y < n1.Y || n2.Y == n1.Y && n2.X < n1.X) {
 		t.Errorf("no-project block highest rank first: %v %v", at["n2"], at["n1"])
