@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 // mcpTokenEnv holds the token for `agentctl mcp`.
@@ -42,13 +43,9 @@ func mcpCmd(args []string) error {
 	if *token == "" {
 		*token = os.Getenv(mcpTokenEnv)
 	}
+	agent := strings.TrimSpace(os.Getenv(server.AgentIDEnv)) // set in agents the deck started
 	return mcpStdio(os.Stdin, os.Stdout, strings.TrimSpace(*token), func(body []byte, token string) (int, []byte, error) {
-		req, _ := http.NewRequest(http.MethodPost, "http://agentd/local/mcp", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Accept", "application/json")
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
+		req := mcpRequest(body, token, agent)
 		// start_agent waits up to a minute for a new agent.
 		resp, err := unixClient(90 * time.Second).Do(req)
 		if err != nil {
@@ -58,6 +55,22 @@ func mcpCmd(args []string) error {
 		b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		return resp.StatusCode, b, err
 	})
+}
+
+// mcpRequest is one call to the service over the unix socket: the token, and
+// the calling agent's deck id when the deck started it (a label for who sent
+// it; the service ignores an id it doesn't know).
+func mcpRequest(body []byte, token, agent string) *http.Request {
+	req, _ := http.NewRequest(http.MethodPost, "http://agentd/local/mcp", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if agent != "" {
+		req.Header.Set(server.AgentHeader, agent)
+	}
+	return req
 }
 
 // mcpStdio is the stdio transport: one JSON-RPC message per line in, each

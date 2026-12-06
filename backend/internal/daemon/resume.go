@@ -128,8 +128,11 @@ func loginArgv(inner []string) []string {
 	return []string{proc.LoginShell(), "-lc", "exec " + shellJoin(inner)}
 }
 
+// agentEnv is the environment of an agent the deck starts, restarts or
+// resumes: its id (for hooks, and for agentctl mcp to label its calls with)
+// and the service's socket.
 func agentEnv(id string) []string {
-	return []string{"AGENTSTERM_ID=" + id, "AGENTSTERM_SOCK=" + paths.Socket()}
+	return []string{"AGENTSTERM_ID=" + id, server.AgentIDEnv + "=" + id, "AGENTSTERM_SOCK=" + paths.Socket()}
 }
 
 // Resume restarts an exited Claude agent on its previous conversation, in the

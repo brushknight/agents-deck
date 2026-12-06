@@ -24,7 +24,7 @@ type Item struct {
 	ID     string    `json:"id"`      // "q" and 6 characters, unique on this deck
 	Agent  string    `json:"agentId"` // the agent it is for
 	Text   string    `json:"text"`
-	By     string    `json:"by"` // who queued it: "mcp:<token>", a device's name, "web" or "local"
+	By     string    `json:"by"` // who queued it: "mcp:<token>" (or "mcp:<token>/<agent id>"), a device's name, "web" or "local"
 	Queued time.Time `json:"queuedAt"`
 }
 
