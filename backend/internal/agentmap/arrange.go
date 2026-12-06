@@ -15,7 +15,7 @@ import (
 //
 // One cluster per project, and one for the agents with no project. A
 // project's cluster is up to four columns of cells (144 by 192), its agents
-// highest rank first; the cluster of agents with no project is about a 16:9
+// highest rank first, each rank on rows of its own, a short row centred; the cluster of agents with no project is about a 16:9
 // block. Clusters go in order of their highest rank, then by name (the one
 // with no project last), side by side, 96 apart, in rows about 16:9
 // overall, each row centred. So higher ranks sit higher, and most lines run
@@ -122,7 +122,7 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 		return cmp.Compare(a, b)
 	})
 	type cluster struct {
-		ids  []string
+		rows [][]string
 		cols int
 		w, h float64
 	}
@@ -135,8 +135,8 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 		if k == "" {
 			cols = freeCols(len(ids))
 		}
-		rows := (len(ids) + cols - 1) / cols
-		c := cluster{ids: ids, cols: cols, w: float64(cols)*CellW - subGap, h: float64(rows)*CellH - (CellH - tile)}
+		rows := levels(ids, rank, cols)
+		c := cluster{rows: rows, cols: cols, w: float64(cols)*CellW - subGap, h: float64(len(rows))*CellH - (CellH - tile)}
 		cs = append(cs, c)
 		area += (c.w + itemGap) * (c.h + itemGap)
 		widest = math.Max(widest, c.w)
@@ -156,9 +156,11 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 		}
 		x := -w / 2
 		for _, c := range cs[i:j] {
-			for n, id := range c.ids {
-				r, k := n/c.cols, n%c.cols
-				l.spot(id, Point{x + float64(k)*CellW, y + float64(r)*CellH}, now)
+			for r, row := range c.rows {
+				in := float64(c.cols-len(row)) * CellW / 2 // a short row is centred
+				for k, id := range row {
+					l.spot(id, Point{x + in + float64(k)*CellW, y + float64(r)*CellH}, now)
+				}
 			}
 			x += c.w + itemGap
 		}
@@ -170,6 +172,20 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 
 // freeCols is the columns of the block of n agents with no project: about
 // 16:9 in its cells (144 by 192), so 9 for 34 agents.
+// levels: a cluster's rows, highest rank first. Each rank starts a row of
+// its own, so the agents of one rank are on one level and every line runs
+// down; a rank with more agents than cols takes more rows.
+func levels(ids []string, rank map[string]int, cols int) [][]string {
+	var rows [][]string
+	for n, id := range ids {
+		if n == 0 || rank[id] != rank[ids[n-1]] || len(rows[len(rows)-1]) == cols {
+			rows = append(rows, nil)
+		}
+		rows[len(rows)-1] = append(rows[len(rows)-1], id)
+	}
+	return rows
+}
+
 func freeCols(n int) int {
 	return max(1, min(n, int(math.Ceil(math.Sqrt(float64(n)*16/9*CellH/CellW)))))
 }
