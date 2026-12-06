@@ -465,7 +465,7 @@ func TestSessionNotices(t *testing.T) {
 func TestSessionLinks(t *testing.T) {
 	srv, _ := testDeck(t)
 	book, _ := links.Open("")
-	for _, l := range [][2]string{{"b2", "a1"}, {"c3", "a1"}} {
+	for _, l := range [][2]string{{"b2", "a1"}, {"c3", "a1"}, {"a1", "m7q2xd@attic01"}} {
 		if _, err := book.Link(l[0], l[1]); err != nil {
 			t.Fatal(err)
 		}
@@ -479,8 +479,12 @@ func TestSessionLinks(t *testing.T) {
 	b.send(&linkpb.Frame{Seq: 2, Body: &linkpb.Frame_GetLinks{GetLinks: &linkpb.GetLinks{}}})
 	r := b.next()
 	l := r.GetLinkList()
-	if r.Seq != 2 || l.GetTotal() != 2 || len(l.GetLinks()) != 2 || l.Links[0].A != "a1" || l.Links[0].B != "b2" || l.Links[1].B != "c3" {
+	if r.Seq != 2 || l.GetTotal() != 3 || len(l.GetLinks()) != 3 || l.Links[0].A != "a1" || l.Links[0].B != "b2" || l.Links[1].B != "c3" {
 		t.Fatalf("links: %+v", r)
+	}
+	// A remote agent's id goes without its tag, which has a field of its own.
+	if x := l.Links[2]; x.A != "a1" || x.ATag != "" || x.B != "m7q2xd" || x.BTag != "attic01" {
+		t.Errorf("remote link: %+v", x)
 	}
 }
 

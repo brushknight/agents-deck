@@ -170,11 +170,10 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 	frames(l, m, project, now)
 }
 
-// freeCols is the columns of the block of n agents with no project: about
-// 16:9 in its cells (144 by 192), so 9 for 34 agents.
-// levels: a cluster's rows, highest rank first. Each rank starts a row of
-// its own, so the agents of one rank are on one level and every line runs
-// down; a rank with more agents than cols takes more rows.
+// levels: a cluster's rows, highest rank first. A new row starts whenever
+// the rank drops, so a top agent sits above the lower ranks it is linked
+// with and every line runs down, never behind a tile in its row; a rank with
+// more agents than cols takes more rows.
 func levels(ids []string, rank map[string]int, cols int) [][]string {
 	var rows [][]string
 	for n, id := range ids {
@@ -186,6 +185,8 @@ func levels(ids []string, rank map[string]int, cols int) [][]string {
 	return rows
 }
 
+// freeCols is the columns of the block of n agents with no project: about
+// 16:9 in its cells (144 by 192), so 9 for 34 agents.
 func freeCols(n int) int {
 	return max(1, min(n, int(math.Ceil(math.Sqrt(float64(n)*16/9*CellH/CellW)))))
 }

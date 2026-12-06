@@ -136,8 +136,11 @@ the end with the higher `rank` is on top, and two agents of the same rank are on
     itself with any agent;
   - an MCP call the deck can't match to an agent ([mcp.md](mcp.md#which-agent-sent-a-call)) changes
     nothing: `403`.
+  - These limits bind MCP calls only. `agentctl` run from a shell edits like the dashboard: the token's
+    scope is the boundary, not the caller.
 - **Deck Link:** boards read the links (`GetLinks`, the first 16) and each agent's rank; changing
-  them is on the web API only.
+  them is on the web API only. An agent on another machine comes with its id and its machine tag
+  apart (`a` and `a_tag`), as in `Agent`.
 
 ## Types
 
