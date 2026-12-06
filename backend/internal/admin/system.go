@@ -3,6 +3,7 @@ package admin
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -196,6 +197,10 @@ type Settings struct {
 	PetFirstLevel int64   `json:"petFirstLevel"`
 	PetStep       float64 `json:"petStep"`
 
+	// StuckAfterMinutes: an agent working or waiting with no status change
+	// for this long is stuck; 0 = never.
+	StuckAfterMinutes int `json:"stuckAfterMinutes"`
+
 	// Network: paired boards and phones may connect over the network
 	// (config.json deviceAddr). NetworkRunning is what this run of the
 	// service does: a change applies when it restarts.
@@ -250,6 +255,7 @@ func (a *Admin) SettingsNow() Settings {
 	pc := pets.ConfigOf(cfg["pets"])
 	s.Pets, s.PetFirstLevel, s.PetStep = pc.On, pc.FirstLevel, pc.Step
 	s.CPUGuard = cpuguard.FromConfig(cfg["cpuGuard"])
+	s.StuckAfterMinutes = stuckMinutes(cfg)
 	s.Network = str(cfg, "deviceAddr", ":7341") != ""
 	s.NetworkRunning = a.NetworkOn
 	if a.WifiSSID != nil {
@@ -278,6 +284,7 @@ type SettingsPatch struct {
 	Pets              *bool          `json:"pets"`
 	PetFirstLevel     *int64         `json:"petFirstLevel"`
 	PetStep           *float64       `json:"petStep"`
+	StuckAfterMinutes *int           `json:"stuckAfterMinutes"`
 	Network           *bool          `json:"network"`
 	Magic             *devices.Magic `json:"magic"` // the whole setting
 	// CPUGuard: the keys given change ({"hold": false}), the others stay.
@@ -322,6 +329,9 @@ func (a *Admin) patchSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	case p.UsageEverySession != nil && a.UsageEverySession == nil:
 		writeErr(w, http.StatusNotImplemented, "reporting usage from every session is not available here")
+		return
+	case p.StuckAfterMinutes != nil && !validStuckMinutes(*p.StuckAfterMinutes):
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("stuckAfterMinutes is 0 (never) or %d to %d", MinStuckAfter, MaxStuckAfter))
 		return
 	case p.StartAtLogin != nil && a.Login == nil:
 		writeErr(w, http.StatusNotImplemented, "starting at login is not available on this platform")
@@ -405,6 +415,9 @@ func (a *Admin) patchSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			cfg["pets"] = c
 		}
+		if p.StuckAfterMinutes != nil {
+			cfg["stuckAfter"] = *p.StuckAfterMinutes
+		}
 		if p.Network != nil {
 			if *p.Network {
 				cfg["deviceAddr"] = ":7341"
@@ -418,8 +431,11 @@ func (a *Admin) patchSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if (p.Pets != nil || petLevels) && a.Store != nil {
-		a.Store.Touch() // the screens draw the pets, or stop drawing them, or the new levels
+	if p.StuckAfterMinutes != nil {
+		a.setStuckMinutes(*p.StuckAfterMinutes)
+	}
+	if (p.Pets != nil || petLevels || p.StuckAfterMinutes != nil) && a.Store != nil {
+		a.Store.Touch() // the screens draw the pets (or stop, or the new levels), or the new stuck marks
 	}
 	if guard != nil && a.Guard != nil {
 		a.Guard.Set(*guard) // applies at once

@@ -258,6 +258,9 @@ message Agent {
   string machine = 47;
   string machine_tag = 48;
   bool reachable = 49;
+  // Stuck: working or waiting with no status change for "stuck after"
+  // (State.agents[].stuck; tile).
+  bool stuck = 53;
 }
 
 message Activity {

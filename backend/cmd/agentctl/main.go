@@ -1331,6 +1331,9 @@ func serve(args []string) error {
 	adm.UsageEverySession = usageEverySession
 	// Each agent's project, by its folder.
 	st.Project = adm.ProjectOf
+	// Stuck agents: the setting, and a watcher for the time passing.
+	st.StuckAfter = adm.StuckAfter
+	go st.WatchStuck(context.Background())
 	// MCP's project tools change the same list, through the same checks.
 	srv.Projects = adm.MCPProjects()
 	meter := proc.NewCPUMeter()
