@@ -17,19 +17,21 @@ import (
 //   - After that, tiles stay. A new agent gets the free cell nearest its
 //     project's tiles; one with no project, nearest the agents with no
 //     project; the first of its kind, past the right end of the map. An
-//     agent whose project changed moves the same way, once, unless it was
-//     dragged. A link or rank changing moves nothing.
-//   - Tiles nobody dragged that overlap move apart (unstack). Dragged tiles
-//     never move.
-//   - Only the read that opens the map (GET /v1/map?open=1) saves, and only
-//     when something changed; it also forgets the spots of agents gone from
-//     the deck (prune). Every other read shows the same placement and saves
+//     agent whose project changed moves the same way, once, dragged or not.
+//     A link or rank changing moves nothing.
+//   - Right after a full layout, tiles nobody dragged that overlap move
+//     apart (unstack). Any other read leaves them as they are. Dragged
+//     tiles never move, except for a project change.
+//   - Only the read that opens the map (GET /v1/map?open=1) saves, only
+//     when something changed, and only for a caller that sees the whole
+//     deck. With the deck settled, it also forgets the spots of agents gone
+//     from it (prune). Every other read shows the same placement and saves
 //     nothing.
 
 // Place places m as the map opens and saves what changed. deck is every
-// agent on the deck (the caller may see fewer): spots of agents not on it
-// are forgotten, a dragged one after handKeep. project maps an agent id to
-// its project's name ("" = none).
+// agent on the deck, nil while the deck isn't settled: spots of agents not
+// on it are forgotten, a dragged one after handKeep. project maps an agent
+// id to its project's name ("" = none).
 func (v *Views) Place(name string, m *Map, project map[string]string, deck map[string]bool, now time.Time) {
 	v.place(name, m, project, deck, now, true)
 }
@@ -86,27 +88,22 @@ func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) {
 		l.dropAuto()
 		arrange(l, m, project, now)
 		l.Rearrange = false
+		unstack(l, m, now)
 	} else {
 		placeNew(l, m, project, now)
 	}
-	unstack(l, m, now)
 	frames(l, m, project, now)
 	keepStamps(l, &before)
 }
 
-// placeNew gives each agent with no spot, and each agent nobody dragged
-// whose project changed, a free cell next to its project's tiles, in the
+// placeNew gives each agent with no spot, and each agent whose project
+// changed (dragged or not), a free cell next to its project's tiles, in the
 // map's order, each taking its cell before the next.
 func placeNew(l *Layout, m *Map, project map[string]string, now time.Time) {
 	for _, n := range m.Nodes {
 		own := strings.ToLower(project[n.ID])
 		s, ok := l.Nodes[n.ID]
-		switch {
-		case ok && s.Project == own:
-			continue
-		case ok && s.Hand:
-			s.Project = own // dragged: it stays, for its new project
-			l.Nodes[n.ID] = s
+		if ok && s.Project == own {
 			continue
 		}
 		delete(l.Nodes, n.ID)

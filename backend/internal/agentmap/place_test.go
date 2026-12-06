@@ -1,6 +1,8 @@
 package agentmap
 
 import (
+	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -92,12 +94,19 @@ func TestProjectChange(t *testing.T) {
 	if again := spots(place(t, v, "Desk", agents, nil, t0.Add(2*time.Minute))); again["g2"] != after["g2"] {
 		t.Error("g2 moved twice")
 	}
-	// Dragged, then moved to another project: it stays.
+	// Dragged, then moved to another project: it moves too, next to the
+	// agents with no project, and is no longer a dragged tile.
 	v.Apply("Desk", Move{Nodes: map[string]Point{"g3": {X: 3000, Y: 3000}}}, t0.Add(3*time.Minute))
-	dropped := spots(place(t, v, "Desk", agents, nil, t0.Add(4*time.Minute)))["g3"]
+	dropped := spots(place(t, v, "Desk", agents, nil, t0.Add(4*time.Minute)))
 	agents[2].Project = nil
-	if got := spots(place(t, v, "Desk", agents, nil, t0.Add(5*time.Minute)))["g3"]; got != dropped {
-		t.Errorf("dragged g3 moved: %v -> %v", dropped, got)
+	moved := spots(place(t, v, "Desk", agents, nil, t0.Add(5*time.Minute)))
+	sameExcept(t, dropped, moved, "g3")
+	n1, g3 := moved["n1"], moved["g3"]
+	if math.Abs(g3.X-n1.X) > colStep || math.Abs(g3.Y-n1.Y) > rowStep {
+		t.Errorf("dragged g3 didn't move next to n1: %v, n1 %v", g3, n1)
+	}
+	if v.Get("Desk").Nodes["g3"].Hand {
+		t.Error("g3 still marked dragged after it moved")
 	}
 }
 
@@ -159,6 +168,29 @@ func TestOpenSavesReadsDont(t *testing.T) {
 	show(v, "Desk", left, t0.Add(100*24*time.Hour))
 	if _, ok := v.Get("Desk").Nodes["g9"]; !ok {
 		t.Error("a read forgot g9")
+	}
+}
+
+// A read (or an open) after the full layout leaves two automatic tiles on
+// each other as they are, spots byte for byte: only a full layout moves them
+// apart. (The project's frame still follows its tiles.)
+func TestReadLeavesOverlap(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ViewsFile)
+	v, _ := OpenViews(path)
+	agents := garden()
+	place(t, v, "Desk", agents, nil, t0)
+	l := v.Get("Desk")
+	s := l.Nodes["g3"]
+	s.X, s.Y = l.Nodes["g2"].X, l.Nodes["g2"].Y
+	l.Nodes["g3"] = s
+	raw, _ := json.Marshal(viewsDoc{Version: 1, Views: map[string]Layout{"Desk": l}})
+	os.WriteFile(path, raw, 0o600)
+	v, _ = OpenViews(path)
+	show(v, "Desk", agents, t0.Add(time.Minute))
+	place(t, v, "Desk", agents, nil, t0.Add(2*time.Minute))
+	want, _ := json.Marshal(l.Nodes)
+	if got, _ := json.Marshal(v.Get("Desk").Nodes); string(got) != string(want) {
+		t.Errorf("an open moved the overlapping tiles:\n%s\n%s", want, got)
 	}
 }
 
