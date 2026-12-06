@@ -122,6 +122,20 @@ func TestArrangeByProject(t *testing.T) {
 	}
 }
 
+// Clusters go by their highest rank: a top agent with no project sits in the
+// first row, above the projects it is linked with.
+func TestArrangeHighestFirst(t *testing.T) {
+	v, _ := OpenViews("")
+	agents := []model.Agent{agent("g1", 70, "Garden"), agent("g2", 50, "Garden"), agent("p1", 50, "Pond"), agent("boss", 90, "")}
+	for i := range 12 {
+		agents = append(agents, agent(fmt.Sprintf("p%d", i+2), 50, "Pond"))
+	}
+	at := spots(place(t, v, "Desk", agents, nil, t0))
+	if at["boss"].Y >= at["p1"].Y || at["boss"].Y > at["g1"].Y {
+		t.Errorf("boss %v not above Garden %v and Pond %v", at["boss"], at["g1"], at["p1"])
+	}
+}
+
 // A link or rank change moves nothing; a second read writes nothing; a new
 // agent arranges what nobody moved by hand, and a dragged tile stays.
 func TestPlaceKeeps(t *testing.T) {

@@ -13,11 +13,13 @@ import (
 // Arranging: where tiles go when nobody has moved them. Every tile's centre
 // sits on a grid of unit (24); a tile is five units wide.
 //
-// One cluster per project, by name, then one for the agents with no
-// project. A project's cluster is up to four columns of cells (144 by 192),
-// its agents highest rank first, so most lines run downwards; the cluster of
-// agents with no project is about a 16:9 block. Clusters sit side by side,
-// 96 apart, in rows about 16:9 overall, each row centred. A frame is drawn
+// One cluster per project, and one for the agents with no project. A
+// project's cluster is up to four columns of cells (144 by 192), its agents
+// highest rank first; the cluster of agents with no project is about a 16:9
+// block. Clusters go in order of their highest rank, then by name (the one
+// with no project last), side by side, 96 apart, in rows about 16:9
+// overall, each row centred. So higher ranks sit higher, and most lines run
+// downwards. A frame is drawn
 // around each project's agents. Spots and frames moved by hand stay where
 // they are, and a tile moved by hand leaves no gap.
 
@@ -98,16 +100,27 @@ func arrange(l *Layout, m *Map, project map[string]string, now time.Time) {
 			byKey[k] = append(byKey[k], n.ID)
 		}
 	}
+	top := map[string]int{} // each cluster's highest rank
 	var keys []string
-	for k := range byKey {
-		if k != "" {
-			keys = append(keys, k)
+	for k, ids := range byKey {
+		keys = append(keys, k)
+		top[k] = rank[ids[0]]
+		for _, id := range ids {
+			top[k] = max(top[k], rank[id])
 		}
 	}
-	slices.Sort(keys)
-	if len(byKey[""]) > 0 {
-		keys = append(keys, "")
-	}
+	slices.SortFunc(keys, func(a, b string) int {
+		if c := cmp.Compare(top[b], top[a]); c != 0 {
+			return c
+		}
+		if (a == "") != (b == "") {
+			if a == "" {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Compare(a, b)
+	})
 	type cluster struct {
 		ids  []string
 		cols int
