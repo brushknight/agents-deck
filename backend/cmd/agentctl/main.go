@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/demo"
@@ -1365,6 +1366,15 @@ func serve(args []string) error {
 	srv.Traffic = traffic.Open(trafficDir, adm.TrafficDays)
 	go srv.Traffic.Run(context.Background().Done())
 	srv.Links = linkBook
+	viewsPath := paths.MapViews()
+	if *demoMode {
+		viewsPath = "" // a demo's map positions live in memory
+	}
+	views, err := agentmap.OpenViews(viewsPath)
+	if err != nil {
+		log.Printf("map views: %v (positions start again)", err)
+	}
+	srv.Views = views
 	srv.AgentOfProcess = agentOfProcess
 	if countMessages != nil {
 		countMessages(srv.Traffic, adm.CountMessages) // messages between Claude sessions, from transcripts

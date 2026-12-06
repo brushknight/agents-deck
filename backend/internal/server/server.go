@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
 	"github.com/brushknight/agents-deck/backend/internal/links"
@@ -156,6 +157,9 @@ type Server struct {
 	// Links holds the links between agents (links.json): the agent map's
 	// lines. nil: none kept, and changing them is refused.
 	Links *links.Book
+	// Views keeps the map's positions per view (map-views.json). nil: the
+	// map has no positions, and PUT /v1/map/views is refused.
+	Views *agentmap.Views
 
 	// Guard holds what can wait while the computer is busy (cpuguard):
 	// queued prompts. Starting agents is never held. nil: nothing is held.
@@ -228,6 +232,8 @@ func (s *Server) api() http.Handler {
 	})
 	mux.HandleFunc("GET /v1/events", s.events)
 	s.linkRoutes(mux)
+	mux.HandleFunc("GET /v1/map", s.getMap)
+	mux.HandleFunc("PUT /v1/map/views/{name}", s.putView)
 	mux.HandleFunc("GET /v1/machines", func(w http.ResponseWriter, r *http.Request) {
 		ms := []node.State{}
 		if s.Node != nil {
@@ -561,7 +567,8 @@ func (s *Server) act(w http.ResponseWriter, err error) {
 }
 
 // events streams full snapshots: one on connect, one per change (debounced),
-// pings every 15s, and "traffic" for each call aimed at an agent.
+// pings every 15s, "traffic" for each call aimed at an agent, and "map" (the
+// view named by ?view=) when the links or a view's positions change.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
@@ -586,7 +593,31 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		pulses = c
 	}
+	var linked, moved <-chan struct{} // "map" when the links or a view's positions changed
+	if s.Links != nil {
+		c, cancel := s.Links.Subscribe()
+		defer cancel()
+		linked = c
+	}
+	if s.Views != nil {
+		c, cancel := s.Views.Subscribe()
+		defer cancel()
+		moved = c
+	}
+	view, ok := viewOf(r)
+	if !ok {
+		view = agentmap.DefaultView
+	}
 	rc := http.NewResponseController(w)
+	sendMap := func() bool {
+		b, _ := json.Marshal(s.agentMap(r, view))
+		_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		if _, err := fmt.Fprintf(w, "event: map\ndata: %s\n\n", b); err != nil {
+			return false
+		}
+		fl.Flush()
+		return true
+	}
 	send := func() bool {
 		b, _ := json.Marshal(s.View(s.Store.Snapshot(), callerOf(r)))
 		_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
@@ -612,6 +643,14 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			default:
 			}
 			if !send() {
+				return
+			}
+		case <-linked:
+			if !sendMap() {
+				return
+			}
+		case <-moved:
+			if !sendMap() {
 				return
 			}
 		case e := <-pulses:

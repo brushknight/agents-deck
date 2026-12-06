@@ -63,6 +63,7 @@ message Frame {
     QueueList queue_list = 55;     // reply to Queue (listing)
     MachineList machine_list = 56;  // reply to ListMachines
     LinkList link_list = 57;        // reply to GetLinks
+    MapProblems map_problems = 58;  // reply to GetMap
 
     // Pairing and Wi-Fi (docs/link/protocol.md, "Pairing and Wi-Fi"). Not
     // web API commands: they set up the board itself.
@@ -86,6 +87,7 @@ message Frame {
     HatchPet hatch_pet = 70;      // POST /v1/agents/{id}/pet/hatch
     ListMachines list_machines = 71;  // GET /v1/machines
     GetLinks get_links = 72;          // GET /v1/links
+    GetMap get_map = 73;              // GET /v1/map
   }
 }
 
@@ -395,6 +397,10 @@ message ListMachines {}
 // the web API only: boards read them.
 message GetLinks {}
 
+// The agent map's problem lists (the reply is a MapProblems). Positions,
+// frames, lines and traffic are web only: a board can't draw the map.
+message GetMap { string view = 1; }  // "" = the default view
+
 message Move {
   string agent_id = 1;
   uint32 slot = 2;  // 0…255
@@ -600,6 +606,15 @@ message LinkList {
 message AgentLink {
   string a = 1;
   string b = 2;
+}
+
+// The agent map's problems (GET /v1/map's problems): the first few ids of
+// each list, and how many there are.
+message MapProblems {
+  repeated string stuck = 1;
+  repeated string error = 2;
+  uint32 stuck_total = 3;
+  uint32 error_total = 4;
 }
 
 message MachineInfo {

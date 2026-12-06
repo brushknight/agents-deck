@@ -49,8 +49,9 @@ func Socket() string {
 
 func Agents() string          { return filepath.Join(Data(), "agents.json") }
 func Config() string          { return filepath.Join(Data(), "config.json") }
-func TrafficDir() string      { return filepath.Join(Data(), "traffic") }    // day files of traffic events (no text)
-func Links() string           { return filepath.Join(Data(), "links.json") } // links between agents (the agent map)
+func TrafficDir() string      { return filepath.Join(Data(), "traffic") }        // day files of traffic events (no text)
+func Links() string           { return filepath.Join(Data(), "links.json") }     // links between agents (the agent map)
+func MapViews() string        { return filepath.Join(Data(), "map-views.json") } // the agent map's positions, per view
 func WebToken() string        { return filepath.Join(Data(), "web-session") }
 func CACert() string          { return filepath.Join(Data(), "ca.pem") }          // the deck's CA (public)
 func ServerCert() string      { return filepath.Join(Data(), "server-cert.pem") } // network listener, signed by the CA

@@ -783,6 +783,7 @@ var Routes = map[string]string{
 	"queue":          "GET /v1/agents/{id}/queue | POST /v1/agents/{id}/queue/{qid}/cancel",
 	"list_machines":  "GET /v1/machines",
 	"get_links":      "GET /v1/links",
+	"get_map":        "GET /v1/map",
 	"dismiss":        "POST /v1/agents/{id}/dismiss",
 	"resume":         "POST /v1/agents/{id}/resume",
 	"move":           "POST /v1/agents/{id}/move",
@@ -859,6 +860,21 @@ func (s *Session) command(f *linkpb.Frame) error {
 				l.Links = append(l.Links, &linkpb.AgentLink{A: x[0], B: x[1]})
 			}
 			return &linkpb.Frame{Body: &linkpb.Frame_LinkList{LinkList: l}}
+		})
+	case *linkpb.Frame_GetMap:
+		path := "/v1/map"
+		if v := b.GetMap.GetView(); v != "" {
+			path += "?view=" + url.QueryEscape(v)
+		}
+		return s.typed(f.Seq, path, func(raw []byte) *linkpb.Frame {
+			var r struct {
+				Problems struct{ Stuck, Error []string }
+			}
+			_ = json.Unmarshal(raw, &r)
+			p := r.Problems
+			return &linkpb.Frame{Body: &linkpb.Frame_MapProblems{MapProblems: &linkpb.MapProblems{
+				Stuck: p.Stuck[:min(len(p.Stuck), 16)], Error: p.Error[:min(len(p.Error), 16)],
+				StuckTotal: uint32(len(p.Stuck)), ErrorTotal: uint32(len(p.Error))}}}
 		})
 	case *linkpb.Frame_ListMachines:
 		return s.typed(f.Seq, "/v1/machines", func(raw []byte) *linkpb.Frame {

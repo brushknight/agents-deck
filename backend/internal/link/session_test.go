@@ -483,3 +483,19 @@ func TestSessionLinks(t *testing.T) {
 		t.Fatalf("links: %+v", r)
 	}
 }
+
+func TestSessionMap(t *testing.T) {
+	srv, _ := testDeck(t)
+	srv.Store.Update("a1", func(e *store.Entry) bool { e.A.Status = model.Error; return true })
+	b := start(t, srv, Binary)
+	b.send(hi("board-3"))
+	b.next()
+	_ = srv.Devices.Approve("oled-tile-board3")
+	b.next()
+	b.send(&linkpb.Frame{Seq: 2, Body: &linkpb.Frame_GetMap{GetMap: &linkpb.GetMap{View: "Wall"}}})
+	r := b.next()
+	p := r.GetMapProblems()
+	if r.Seq != 2 || p == nil || p.ErrorTotal != 1 || len(p.Error) != 1 || p.Error[0] != "a1" || p.StuckTotal != 0 {
+		t.Fatalf("map problems: %+v", r)
+	}
+}
