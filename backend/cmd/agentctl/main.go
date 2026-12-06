@@ -1376,6 +1376,8 @@ func serve(args []string) error {
 		log.Printf("map views: %v (positions start again)", err)
 	}
 	srv.Views = views
+	started := time.Now()
+	srv.DeckSettled = func() bool { return *demoMode || time.Since(started) > 2*time.Minute }
 	srv.AgentOfProcess = agentOfProcess
 	if countMessages != nil {
 		countMessages(srv.Traffic, adm.CountMessages) // messages between Claude sessions, from transcripts
