@@ -160,6 +160,10 @@ type Server struct {
 	// Views keeps the map's positions per view (map-views.json). nil: the
 	// map has no positions, and PUT /v1/map/views is refused.
 	Views *agentmap.Views
+	// DeckSettled says the deck has its full agent list (every watcher has
+	// had its first look): only then does opening the map forget the spots
+	// of agents gone from the deck. nil: never.
+	DeckSettled func() bool
 
 	// Guard holds what can wait while the computer is busy (cpuguard):
 	// queued prompts. Starting agents is never held. nil: nothing is held.

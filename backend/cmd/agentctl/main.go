@@ -1346,7 +1346,7 @@ func serve(args []string) error {
 	}
 	linkBook, err := links.Open(linksPath)
 	if err != nil {
-		log.Printf("links: %v (no links until one is saved again)", err)
+		log.Printf("links: %v", err)
 	}
 	st.Removed = func(id string) {
 		if _, err := linkBook.Drop(id); err != nil {
@@ -1354,6 +1354,7 @@ func serve(args []string) error {
 		}
 	}
 	st.ProjectByID = adm.ProjectByID
+	adm.Projects() // load the project index now, not inside the first snapshot
 	// Stuck agents: the setting, and a watcher for the time passing.
 	st.StuckAfter = adm.StuckAfter
 	go st.WatchStuck(context.Background())
@@ -1375,6 +1376,8 @@ func serve(args []string) error {
 		log.Printf("map views: %v (positions start again)", err)
 	}
 	srv.Views = views
+	started := time.Now()
+	srv.DeckSettled = func() bool { return *demoMode || time.Since(started) > 2*time.Minute }
 	srv.AgentOfProcess = agentOfProcess
 	if countMessages != nil {
 		countMessages(srv.Traffic, adm.CountMessages) // messages between Claude sessions, from transcripts
