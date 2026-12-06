@@ -9,7 +9,7 @@ import {
 import { AgentMap, dim, dimDrawing } from './map.js';
 import { petSVG, heartSVG, petKind, levelAt, STAGES, STAGE_NAMES, STAGE_LEVEL, MOOD_NAMES, MAX_HEARTS } from './pets.js';
 
-const PAGES = ['home', 'agents', 'map', 'boards', 'network', 'general', 'updates', 'troubleshoot', 'about'];
+const PAGES = ['home', 'agents', 'map', 'telegram', 'boards', 'network', 'general', 'updates', 'troubleshoot', 'about'];
 const SCOPES = [
   { value: 'view', text: 'Look only', icon: 'eye', title: 'Sees the deck, nothing more' },
   { value: 'act', text: 'Can answer', icon: 'reply', title: 'Sees the deck and answers agents' },
@@ -83,6 +83,8 @@ const S = {
   btFind: {}, // device id -> looking for that board over Bluetooth, to add it from its page
   mcp: null, // MCP tokens and where clients connect
   mcpNew: null, // the new-token form, then the token made (shown once)
+  telegram: null, // the Telegram bridges (GET /admin/v1/telegram)
+  tg: { step: 0, menu: '', confirm: null, relink: '', relinkChat: null, move: false, warn: '', addGroup: '', ask: null, focus: '', pick: '', all: false, here: null }, // Telegram: the page's flow, menu and confirms (relinkChat: the chat being linked; warn: the chat whose can't-see warning is open; addGroup: the bridge whose four steps show; ask: the open approve or deny; focus: the row Home's Review opens); here: the agent page's row
 };
 
 // ---- small helpers -----------------------------------------------------------------
@@ -262,6 +264,14 @@ const ICONS = {
   auto: [['path', { d: 'M4 12a8 8 0 0 1 13.7-5.6M20 12a8 8 0 0 1-13.7 5.6M17.5 3v3.6h-3.6M6.5 21v-3.6h3.6' }]],
   power: [['path', { d: 'M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0' }]],
   gauge: [['path', { d: 'M5.6 18.4a9 9 0 1 1 12.8 0' }], ['path', { d: 'M12 14l4.5-5' }], ['circle', { cx: 12, cy: 14, r: 1.6 }]],
+  send: [['path', { d: 'M20.5 3.5L3.5 10.5l6.5 2.5 2.5 6.5z' }], ['path', { d: 'M10 13l10.5-9.5' }]],
+  link: [['path', { d: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1' }], ['path', { d: 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1' }]],
+  down: [['path', { d: 'M6 9l6 6 6-6' }]],
+  user: [['circle', { cx: 12, cy: 8, r: 3.5 }], ['path', { d: 'M5 20c1-4 4-5.5 7-5.5s6 1.5 7 5.5' }]],
+  shield: [['path', { d: 'M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z' }], ['path', { d: 'M12 8.5v4.5M12 16v.3' }]],
+  ban: [['circle', { cx: 12, cy: 12, r: 8.5 }], ['path', { d: 'M6 18L18 6' }]],
+  warn: [['path', { d: 'M12 3.5l9.5 16.5h-19z' }], ['path', { d: 'M12 10v4.5M12 17.4v.3' }]],
+  users: [['circle', { cx: 9, cy: 8.5, r: 3 }], ['circle', { cx: 16.5, cy: 9.5, r: 2.5 }], ['path', { d: 'M3 19.5c.8-3.4 3.3-4.8 6-4.8s5.2 1.4 6 4.8M15.5 14.8c2.6 0 4.6 1.2 5.5 4.2' }]],
 };
 function icon(name, size = 14, width = 2) {
   return sv('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
@@ -475,7 +485,7 @@ async function load(what) {
   const paths = {
     system: '/admin/v1/system', settings: '/admin/v1/settings', devices: '/admin/v1/devices',
     ports: '/admin/v1/ports', update: '/admin/v1/update', agents: '/admin/v1/agents', diag: '/admin/v1/diagnostics',
-    live: '/v1/live', state: '/v1/state', projects: '/admin/v1/projects', accounts: '/v1/accounts', mcp: '/admin/v1/mcp', bt: '/admin/v1/bluetooth', btBoards: '/admin/v1/bluetooth/boards', jobList: '/admin/v1/jobs', cpu: '/admin/v1/cpu',
+    live: '/v1/live', state: '/v1/state', telegram: '/admin/v1/telegram', projects: '/admin/v1/projects', accounts: '/v1/accounts', mcp: '/admin/v1/mcp', bt: '/admin/v1/bluetooth', btBoards: '/admin/v1/bluetooth/boards', jobList: '/admin/v1/jobs', cpu: '/admin/v1/cpu',
   };
   try {
     const r = await api('GET', paths[what]);
@@ -492,7 +502,7 @@ const loadAll = (...names) => Promise.all(names.map(load));
 
 function needs(page) {
   return {
-    home: ['update', 'devices', 'ports', 'state'], map: ['state'], agent: ['state'], start: ['projects', 'agents', 'state', 'live'], general: ['settings'], agents: ['agents', 'live', 'settings'],
+    home: ['update', 'devices', 'ports', 'state'], map: ['state'], agent: ['state'], telegram: ['state'], start: ['projects', 'agents', 'state', 'live'], general: ['settings'], agents: ['agents', 'live', 'settings'],
     boards: ['devices', 'ports', 'settings'], board: ['devices', 'ports', 'settings'], network: ['settings', 'devices'],
     updates: ['update', 'devices'], troubleshoot: ['diag', 'system'], about: ['system', 'update', 'state'],
     newboard: ['ports', 'devices'], flash: ['devices', 'ports'],
@@ -502,7 +512,7 @@ function needs(page) {
 // extras: what a page shows when it can, and does without (an older service
 // has no Bluetooth or MCP calls).
 function extras(page) {
-  return { updates: ['jobList'], home: ['projects', 'live'], map: ['projects'], agent: ['accounts'], boards: ['bt', 'btBoards', 'jobList'], board: ['bt', 'btBoards', 'jobList'], network: ['bt'], agents: ['mcp', 'projects', 'state', 'cpu', 'system'] }[page] || [];
+  return { telegram: ['telegram'], updates: ['jobList'], home: ['projects', 'live', 'telegram'], map: ['projects'], agent: ['accounts', 'telegram'], boards: ['bt', 'btBoards', 'jobList'], board: ['bt', 'btBoards', 'jobList'], network: ['bt'], agents: ['mcp', 'projects', 'state', 'cpu', 'system'] }[page] || [];
 }
 
 function firstError(page) {
@@ -529,8 +539,8 @@ function showSystem(sys) {
   if (!sys) return;
   S.system = sys;
   setConn(connOK);
-  const need = agentsList().filter(needsYou).length;
-  badge('#n-home', need, `${plural(need, 'agent')} need${need === 1 ? 's' : ''} you`);
+  const tg = tgNeedCount(), agents = agentsList().filter(needsYou).length, need = agents + tg;
+  badge('#n-home', need, tg ? `${plural(need, 'thing')} need${need === 1 ? 's' : ''} you` : `${plural(need, 'agent')} need${need === 1 ? 's' : ''} you`);
   const w = boardsWaiting(sys);
   badge('#n-boards', w, `${plural(w, 'board')} waiting`);
   const u = updatesReady(sys);
@@ -546,7 +556,7 @@ function drawTop() {
   bar.hidden = !show;
   if (!show) return;
   const sys = S.system || {};
-  const need = agentsList().filter(needsYou).length;
+  const need = agentsList().filter(needsYou).length + tgNeedCount();
   const cell = (n, words, href, hot, title) => h('a', { class: hot ? 'hotc' : '', href, title }, h('b', {}, String(n)), h('span', {}, words));
   const c = cpuOf();
   // The CPU cell stays short ("92% CPU"), so the status fits at 1024 px;
@@ -593,7 +603,7 @@ function cpuFace(u, a) {
   face.style.setProperty('--body', '#FF4D00');
   face.style.setProperty('--cut', '#141412');
   const spr = h('span', { class: 'spr c' });
-  setSprite(spr, a ? poseOf(a) : 'idle', a?.tool || 'claude', a?.hat || null, { bubble: false });
+  setFace(spr, a, a ? poseOf(a) : 'idle');
   face.append(spr);
   return face;
 }
@@ -946,6 +956,29 @@ function setPet(el, a, more = {}) {
   el.replaceChildren(node);
   watchPet(el);
 }
+// setFace draws an agent where a small face of it goes (the Needs you list,
+// the mini deck, the CPU list): its pet while it has one, else its critter.
+// Pets everywhere: never a critter for an agent with a pet.
+function setFace(el, a, pose) {
+  if (a?.pet) {
+    setPet(el, a, { pose, bubble: false });
+    el.style.setProperty('--pb', petFloor(el));
+  } else setSprite(el, pose, a?.tool || 'claude', a?.hat || null, { bubble: false });
+}
+// petFloor: the lowest row the pet's art reaches, in pet pixels (13 for a
+// grown-up, 14 for a baby, 15 for a cracked egg), so a face can stand every
+// pet on the same floor. Measured once per drawing.
+const petFloors = new Map();
+function petFloor(el) {
+  const k = el.dataset.pose;
+  if (!petFloors.has(k)) {
+    let b = 13;
+    for (const p of el.querySelectorAll('path'))
+      for (const m of (p.getAttribute('d') || '').matchAll(/M(-?[\d.]+) (-?[\d.]+)h(-?[\d.]+)v(-?[\d.]+)/g)) b = Math.max(b, +m[2] + +m[4]);
+    petFloors.set(k, b);
+  }
+  return petFloors.get(k);
+}
 // Pets off screen hold still: their motion pauses until they scroll back.
 const petSeen = typeof IntersectionObserver === 'function'
   ? new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle('off', !e.isIntersecting))) : null;
@@ -1234,7 +1267,7 @@ function qrow(a) {
   face.style.setProperty('--body', '#FF4D00');
   face.style.setProperty('--cut', '#0A0A0A');
   const spr = h('span', { class: 'spr c' });
-  setSprite(spr, 'wait', a.tool, a.hat, { bubble: false });
+  setFace(spr, a, 'wait');
   face.append(spr);
   return h('a', { class: 'qrow', href: `#${S.page === 'home' ? 'home' : 'agent'}/${encodeURIComponent(a.id)}` }, face,
     h('span', { class: 'grow' }, h('span', { class: 'eyebrow', title: agentName(a) }, agentName(a)), h('span', { class: 'mono q' }, askOf(a).q)));
@@ -1259,6 +1292,7 @@ function readyRows() {
     egg.append(petNode(a.pet, { hat: a.hat, still: true }).node);
     rows.push(rrow(egg, 'An egg is ready', `${agentName(a)}: open it to see it hatch`, `#home/${encodeURIComponent(a.id)}`));
   }
+  rows.push(...tgHeldCards());
   return rows;
 }
 
@@ -1402,12 +1436,14 @@ function fillDeck() {
     h('span', { class: 'txt grow' }, `${lost.length === 1 ? 'One agent was' : `${say(lost.length)} agents were`} lost with tmux. Restore brings ${lost.length === 1 ? 'it' : 'them'} back where ${lost.length === 1 ? 'it' : 'they'} stopped.`),
     btn('Restore all', (e) => busy(e.currentTarget, async () => { await api('POST', '/v1/restore', {}); await load('state'); updateDeck(); }, 'Restoring'), 'p', { 'data-k': 'restore-all' }))) : null);
   const need = agentsList().filter(needsYou);
+  const tgn = tgNeeds();
   const ready = readyRows();
   const needsSec = h('section', { class: 'sec', id: 'needs' }, h('div', { class: 'rule' }, h('h2', {}, 'Needs you')),
-    need.length ? h('div', { class: 'qlist' }, need.map(qrow)) : h('p', { class: 'sub' }, 'When an agent asks for a yes or a pick, it shows up here.'));
+    need.length || tgn.length ? h('div', { class: 'qlist' }, tgn.map(tgNeedCard), need.map(qrow)) : h('p', { class: 'sub' }, 'When an agent asks for a yes or a pick, it shows up here.'));
+  const count = need.length + tgn.length;
   const readySec = h('section', { class: 'sec', id: 'ready' }, h('div', { class: 'rule' }, h('h2', {}, 'Ready for you'), h('span', { class: 'm' }, ready.length ? String(ready.length) : 'all up to date')),
     ready.length ? h('div', { class: 'qlist' }, ready) : null);
-  const title = need.length ? h('p', { class: 'serif big' }, `${say(need.length)} need`, need.length === 1 ? 's ' : ' ', h('em', {}, 'you.'))
+  const title = count ? h('p', { class: 'serif big' }, `${say(count)} need`, count === 1 ? 's ' : ' ', h('em', {}, 'you.'))
     : h('p', { class: 'serif big' }, 'Nothing needs ', h('em', {}, 'you.'));
   put(deck.side, title, needsSec, readySec, usageSec());
 }
@@ -1640,7 +1676,7 @@ function miniDeck(page, cur, landing) {
       const spr = h('span', { class: 'spr c dk' });
       el.style.setProperty('--body', a.status === 'waiting' ? '#0A0A0A' : ['idle', 'exited', 'starting'].includes(a.status) ? '#7A776F' : '#FF4D00');
       el.style.setProperty('--cut', a.status === 'waiting' ? '#FF4D00' : '#141412');
-      setSprite(spr, a.status === 'waiting' ? 'wait' : 'idle', a.tool, a.hat, { bubble: false });
+      setFace(spr, a, a.status === 'waiting' ? 'wait' : 'idle');
       el.append(spr);
       g.append(el);
     } else g.append(h('a', { href: `#start/${slot}`, class: `f${isCur ? ' cur' : ''}`, 'aria-label': `Free spot ${i + 1}` }));
@@ -1790,6 +1826,7 @@ function queueBlock(a, note) {
 // does, a prompt box) or asking (the question and its answers).
 function buildAgent(a, body, view = agentView) {
   const hd = agentHead(a);
+  const tg = h('div', { class: 'blk tgherewrap', hidden: true });
   const note = h('p', { class: 'sub', role: 'status', 'aria-live': 'polite' });
   const acts = h('div', { class: 'actions' });
   const external = codexThread(a);
@@ -1884,8 +1921,8 @@ function buildAgent(a, body, view = agentView) {
     const hint = free ? (own ? 'Or answer it in its terminal.' : 'It wants free text: answer it in its terminal.')
       : `Answer here with 1 to ${(w.options || []).length} on the keyboard${own ? ', type your own' : ''}, or answer in its terminal.`;
     const qb = queueBlock(a, note);
-    put(body, hd.el, ask, free ? null : list, own, h('p', { class: free && !own ? 'txt' : 'sub' }, hint), acts, note, qb.el);
-    return (x) => { hd.update(x); qb.update(x); };
+    put(body, hd.el, tg, ask, free ? null : list, own, h('p', { class: free && !own ? 'txt' : 'sub' }, hint), acts, note, qb.el);
+    return (x) => { hd.update(x); qb.update(x); tgHere(tg, x); };
   }
 
   view.answer = null;
@@ -1923,12 +1960,13 @@ function buildAgent(a, body, view = agentView) {
       h('button', { type: 'button', class: 'btn p sm', 'data-k': 'pr-send', onclick: (e) => send(e) }, busyNow ? 'Queue' : 'Send'),
       a.status === 'running' && (!a.external || inApp(a)) ? h('button', { type: 'button', class: 'btn sm', 'data-k': 'pr-now', title: 'Stops this turn (Esc), then sends it', onclick: (e) => send(e, 'interrupt') }, 'Stop and send') : null);
   }
-  put(body, hd.el, h('div', { class: 'blk stats4' }, sCtx, sTok, sCost, sTurns),
+  put(body, hd.el, tg, h('div', { class: 'blk stats4' }, sCtx, sTok, sCost, sTurns),
     h('div', { class: 'term' }, doingBar, doing),
     h('div', { class: 'grow' }, lastLbl, last, lastWhen), promptBox, qb.el, acts, note, foot);
   return (x) => {
     hd.update(x);
     qb.update(x);
+    tgHere(tg, x);
     const pct = ctxPct(x);
     vCtx.textContent = `${pct}%`;
     prog.style.width = `${pct}%`;
@@ -2551,7 +2589,8 @@ function drawGeneral() {
   face.style.setProperty('--body', '#FF4D00');
   face.style.setProperty('--cut', '#141412');
   const spr = h('span', { class: 'spr c' });
-  setSprite(spr, 'wait', sample?.tool || 'claude', sample?.hat || { shape: 'top hat', color: 'yellow' }, { bubble: false });
+  if (sample) setFace(spr, sample, 'wait');
+  else setSprite(spr, 'wait', 'claude', { shape: 'top hat', color: 'yellow' }, { bubble: false });
   face.append(spr);
   const notify = blk(
     h('div', { class: 'row notif' }, face, h('div', { class: 'grow' }, h('span', { class: 'nm' }, `${sample ? agentName(sample) : 'An agent'} needs you`), h('span', { class: 'sub' }, `${sample ? askOf(sample).q : 'Allow bash?'} · now`))),
@@ -4396,10 +4435,749 @@ function drawMap() {
   return mapRoot;
 }
 
+// ---- Telegram: a bot of yours, linked to one agent ---------------------------------------------
+// GET and POST /admin/v1/telegram (docs/protocol.md). A bridge is one bot,
+// paired with one Telegram account and linked to one agent. The token goes
+// to the service once, in setup's body: the page never keeps or shows it.
+
+const TG_PAIR_MIN = 10; // the pairing code's life (telegram.PairTTL)
+const tgBridges = () => (S.telegram?.bridges || []).filter((b) => b.on || b.held);
+const tgAgent = (id) => agentsList().find((a) => a.id === id);
+// tgName: an agent by its title on the deck; once it has ended or gone,
+// by the title its bridge last knew; "the linked agent" if none was known.
+const tgName = (id) => {
+  const a = tgAgent(id);
+  if (a) return agentName(a);
+  return (S.telegram?.bridges || []).find((b) => b.agent === id && b.agentTitle)?.agentTitle || 'the linked agent';
+};
+// tgNameCap: the same at the start of a sentence (an agent's own title is kept as it is).
+const tgNameCap = (id) => { const n = tgName(id); return n === 'the linked agent' ? 'The linked agent' : n; };
+const tgEnded = (b) => !!b.agent && (!tgAgent(b.agent) || tgAgent(b.agent).status === 'exited');
+// tgShowCode: the pairing code in two halves ("8DHV-9PBT"); /start takes it either way.
+const tgShowCode = (c) => (c && c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : c);
+// tgWaiting: "1 message is waiting; …deliver it." / "3 messages are waiting; …deliver them."
+const tgWaiting = (n) => `${plural(n, 'message')} ${n === 1 ? 'is' : 'are'} waiting; link the bot to an agent to deliver ${n === 1 ? 'it' : 'them'}.`;
+// tgUser: who the bot is paired with, by name; never a number.
+// tgBot: the bridge's bot by its @name, or by the bridge's name when the deck
+// doesn't know the bot (its token was removed: the held messages stay).
+const tgBot = (b) => b.bot || b.id;
+const tgUser = (b) => (b.userName && b.userName !== 'someone' && !/^\d+$/.test(b.userName) ? b.userName : 'your Telegram account');
+const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')}`;
+const tgOpen = (b) => !!b.agent && !!tgAgent(b.agent) && tgAgent(b.agent).status !== 'exited';
+
+// tgPost runs one op; the answer's bridge replaces the one on the page.
+async function tgPost(op, body = {}, btnEl = null, okMsg = null) {
+  const r = await busy(btnEl, () => api('POST', '/admin/v1/telegram', { op, ...body }), okMsg);
+  if (r !== undefined) { await load('telegram'); draw(true); }
+  return r;
+}
+
+// tgMenuBtn: the Linked button (the linked green, an outline) and its menu.
+// An item is {text, run | href, bad}, {head} (a label over options) or
+// {opt, on, text, sub} (one of a few choices, numbered; the picked one filled).
+function tgMenuBtn(key, label, items) {
+  const open = S.tg.menu === key;
+  let n = 0;
+  const menu = h('div', { class: 'tgmenu-list', role: 'menu', hidden: !open },
+    items.map((it) => {
+      if (it.head) return h('div', { class: 'tgmenu-h', role: 'presentation' }, it.head);
+      const run = () => { S.tg.menu = ''; it.run?.(); };
+      if (it.opt) {
+        n += 1;
+        return h('div', { class: 'tgmenu-o', role: 'presentation' }, h('button', {
+          type: 'button', role: 'menuitemradio', 'aria-checked': it.on ? 'true' : 'false', class: `opt${it.on ? ' p' : ''}`, 'data-k': `${key}:${it.text}`, onclick: run,
+        }, h('span', { class: 'k' }, String(n)), h('span', { class: 'tgopt' }, h('span', {}, it.text), h('span', { class: 'sub' }, it.sub))));
+      }
+      return h(it.href ? 'a' : 'button', {
+        role: 'menuitem', class: `nm${it.bad ? ' bad' : ''}`, href: it.href, type: it.href ? null : 'button', 'data-k': `${key}:${it.text}`, onclick: run,
+      }, it.text);
+    }));
+  const b = h('button', {
+    type: 'button', class: 'btn sm linked', 'aria-haspopup': 'menu', 'aria-expanded': open ? 'true' : 'false', 'data-k': key,
+    onclick: (e) => {
+      e.stopPropagation();
+      const now = S.tg.menu !== key;
+      document.querySelectorAll('.tgmenu .tgmenu-list').forEach((m) => { m.hidden = true; });
+      document.querySelectorAll('.tgmenu > .linked').forEach((x) => x.setAttribute('aria-expanded', 'false'));
+      S.tg.menu = now ? key : '';
+      menu.hidden = !now;
+      b.setAttribute('aria-expanded', now ? 'true' : 'false');
+      if (now) menu.querySelector('[role^="menuitem"]')?.focus();
+    },
+  }, label, icon('down', 12, 2));
+  return h('span', { class: 'tgmenu' }, b, menu);
+}
+document.addEventListener('click', (e) => {
+  if (!S.tg?.menu || e.target.closest?.('.tgmenu')) return;
+  S.tg.menu = '';
+  document.querySelectorAll('.tgmenu .tgmenu-list').forEach((m) => { m.hidden = true; });
+  document.querySelectorAll('.tgmenu > .linked').forEach((x) => x.setAttribute('aria-expanded', 'false'));
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !S.tg?.menu) return;
+  const b = document.querySelector(`.tgmenu > .linked[data-k="${CSS.escape(S.tg.menu)}"]`);
+  S.tg.menu = '';
+  document.querySelectorAll('.tgmenu .tgmenu-list').forEach((m) => { m.hidden = true; });
+  if (b) { b.setAttribute('aria-expanded', 'false'); b.focus(); }
+});
+
+// tgFace: the linked agent's critter, or the paper plane.
+function tgFace(a, cls = '') {
+  if (!a) return h('span', { class: 'ico' }, icon('send', 16, 1.8));
+  const face = h('span', { class: `face dk tgface ${cls}`.trim() });
+  face.style.setProperty('--body', '#FF4D00');
+  face.style.setProperty('--cut', '#0A0A0A');
+  const spr = h('span', { class: a.pet ? 'spr pet' : 'spr c' });
+  setFace(spr, a, poseOf(a)); // its pet, as on its tile; the critter without one
+  face.append(spr);
+  return face;
+}
+
+const tgSteps = (n) => h('ol', { class: 'tgsteps', 'aria-label': 'Steps' }, ['Bot token', 'Pair', 'Pick an agent'].map((s, i) =>
+  h('li', { class: i + 1 < n ? 'done' : i + 1 === n ? 'on' : '', 'aria-current': i + 1 === n ? 'step' : null },
+    h('b', { 'aria-hidden': 'true' }, i + 1 < n ? '✓' : String(i + 1)), s)));
+
+// tgCard: a state where it happens (TG-03): an eyebrow in its colour, then the rest.
+const tgCard = (eyebrow, cls, ...kids) => h('div', { class: 'tgcard', role: cls === 'bad' ? 'alert' : null }, h('span', { class: `eyebrow ${cls}` }, eyebrow), ...kids);
+const tgLine = (name, ch) => h('div', { class: 'tgline' }, h('span', { class: 'nm' }, name), ch);
+const tgActs = (...b) => h('div', { class: 'actions tgacts' }, ...b);
+
+// The token field stays one element, so what you typed survives a redraw.
+function tgInput() {
+  if (!S.tg.input) {
+    S.tg.input = h('input', { type: 'password', id: 'tg-token', autocomplete: 'off', spellcheck: 'false', 'data-k': 'tg-token', 'aria-describedby': 'tg-token-h' });
+    S.tg.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') tgCheck(); });
+  }
+  return S.tg.input;
+}
+
+async function tgCheck(btnEl) {
+  const t = S.tg, input = tgInput();
+  const token = input.value.trim();
+  if (!token || t.checking) { input.focus(); return; }
+  t.checking = true; t.err = '';
+  draw(true);
+  try {
+    const r = await api('POST', '/admin/v1/telegram', { op: 'setup', token });
+    input.value = '•'.repeat(Math.min(token.length, 46)); // dots only: the token is gone from the page
+    t.bot = r; t.code = r.pairCode || ''; t.until = Date.parse(r.pairUntil) || Date.now() + TG_PAIR_MIN * 60000;
+    await load('telegram');
+  } catch (e) {
+    if (e.status === 401) return;
+    t.err = e.status === 400 && /token was refused/.test(e.message) ? 'Telegram doesn\'t know this token. Copy it again from BotFather; it looks like 123456789:AA…'
+      : e.status === 400 && e.message !== 'no token' ? `Telegram can't be reached from this ${machine()}. Check its network, then check again.` : cap(e.message);
+  } finally {
+    t.checking = false;
+    draw(true);
+    if (t.err) tgInput().focus();
+  }
+}
+
+function tgNewToken(clear = true) {
+  Object.assign(S.tg, { step: 1, bot: null, code: '', err: '', relink: '', confirm: null });
+  if (clear) tgInput().value = '';
+}
+
+function tgNewSec() {
+  const t = S.tg, input = tgInput();
+  input.disabled = !!t.bot || t.checking;
+  input.classList.toggle('bad', !!t.err);
+  if (t.err) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+  const field = h('div', { class: 'field' }, h('label', { for: 'tg-token' }, 'Bot token'), input);
+  let rest;
+  if (t.bot) {
+    rest = [
+      h('div', { class: 'blk tgbot' }, row(t.bot.bot, `${t.bot.botName || 'Your bot'} · a bot you made`, chip('token works', 'ok', 'dot'), { name: true, pic: h('span', { class: 'ico acc' }, icon('send', 16, 1.8)) })),
+      tgActs(btn('Next: pair', () => { t.step = 2; draw(true); }, 'p', { 'data-k': 'tg-next' }), btn('Use another token', () => { tgNewToken(); draw(true); setTimeout(() => tgInput().focus()); }, '', { 'data-k': 'tg-another' })),
+    ];
+  } else {
+    rest = [
+      t.checking ? h('div', { class: 'tgwait', role: 'status' }, h('span', { class: 'sq' }), h('span', { class: 'nm' }, 'Checking the token with Telegram…'), h('span', { class: 'sub' }, 'a second or two'))
+        : t.err ? h('span', { class: 'sub err', id: 'tg-token-h' }, t.err)
+          : h('span', { class: 'sub', id: 'tg-token-h' }, 'Make a bot with BotFather in Telegram (/newbot) and paste the token it gives you. It stays on this computer and is not shown again.'),
+      tgActs(btn(t.err ? 'Check again' : 'Check token', (e) => tgCheck(e.currentTarget), 'p', { 'data-k': 'tg-check', disabled: t.checking }),
+        btn('Cancel', () => { tgNewToken(); if (tgBridges().length) t.step = 0; draw(true); }, '', { 'data-k': 'tg-cancel', disabled: t.checking })),
+    ];
+  }
+  return h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, 'New bridge')), tgSteps(1),
+    h('div', { class: 'blk tgflow' }, field, rest));
+}
+
+// Step 2: send /start and the code from the account that will use the bot.
+function tgPairView(b) {
+  const t = S.tg;
+  const out = Date.now() > t.until;
+  const code = h('div', { class: `term tgcode${out ? ' old' : ''}` }, h('span', { class: 'bigcode' }, h('span', { class: 'p' }, '/start'), ` ${tgShowCode(t.code)}`));
+  const fresh = async (e) => {
+    const r = await busy(e.currentTarget, () => api('POST', '/admin/v1/telegram', { op: 'pair', bridge: b.id }));
+    if (r) { t.code = r.pairCode || ''; t.until = Date.parse(r.pairUntil) || Date.now() + TG_PAIR_MIN * 60000; await load('telegram'); draw(true); }
+  };
+  const body = out ? [
+    h('span', { class: 'eyebrow mut' }, 'Pairing code ran out'), code,
+    h('p', { class: 'txt' }, `This code is older than ${TG_PAIR_MIN} minutes. Get a new one and send that instead.`),
+    tgActs(btn('New code', fresh, 'p', { 'data-k': 'tg-newcode' })),
+  ] : [
+    h('p', { class: 'txt' }, 'In Telegram, open ', h('span', { class: 'mono w' }, tgBot(b)), ' and send it this. Only the account that sends it can use the bot.'),
+    h('div', { class: 'tgcoderow' }, code,
+      h('button', { type: 'button', class: 'btn', 'data-k': 'tg-copy', onclick: () => copied(`/start ${tgShowCode(t.code)}`, 'Copied: paste it to the bot') }, icon('copy', 14, 1.8), 'Copy'),
+      h('a', { class: 'btn p', href: `https://t.me/${encodeURIComponent(b.bot.replace(/^@/, ''))}?start=${encodeURIComponent(t.code)}`, target: '_blank', rel: 'noreferrer' }, 'Open in Telegram')),
+    h('div', { class: 'tgwait', role: 'status' }, h('span', { class: 'sq' }), h('span', { class: 'nm' }, 'Waiting for your message…'),
+      h('span', { class: 'sub' }, `the code works for ${TG_PAIR_MIN} minutes · `, h('button', { type: 'button', class: 'btn link', 'data-k': 'tg-newcode', onclick: fresh }, 'new code'))),
+  ];
+  return [head('Telegram', 'Pair', 'your account.'),
+    h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, tgBot(b)), h('span', { class: 'm' }, b.botName || '')), tgSteps(2),
+      h('div', { class: 'blk tgflow' }, body))];
+}
+
+// Step 3, or linking again (the bot's direct chat, or one chat of it with
+// t.relinkChat): one agent, picked like an option.
+function tgPickView(b) {
+  const t = S.tg;
+  const c = t.relink && t.relinkChat != null ? (b.chats || []).find((x) => x.chatId === t.relinkChat) : null;
+  const now = c ? c.agent : b.agent;
+  const what = c ? tgChatName(c) : tgBot(b);
+  const live = bySlot().filter((a) => a.status !== 'exited' && !codexThread(a)); // prompts can't go to the Codex app
+  // The first pick is an agent the deck started: one in another app's window is only ever picked by hand.
+  if (!live.some((a) => a.id === t.pick)) t.pick = (live.find((a) => a.id !== now && !a.external) || live.find((a) => !a.external))?.id || '';
+  const lately = [...live].sort((x, y) => (x.external ? 1 : 0) - (y.external ? 1 : 0) || Date.parse(y.statusSince || 0) - Date.parse(x.statusSince || 0));
+  let shown = t.all ? live : lately.slice(0, 2);
+  if (!t.all && t.pick && !shown.some((a) => a.id === t.pick)) shown = [live.find((a) => a.id === t.pick), ...shown.slice(0, 1)];
+  const group = h('div', { class: 'opts tgopts', role: 'radiogroup', 'aria-label': 'Agent' });
+  shown.forEach((a) => {
+    const on = a.id === t.pick;
+    group.append(h('button', {
+      type: 'button', class: `opt${on ? ' p' : ''}`, role: 'radio', 'aria-checked': on ? 'true' : 'false', tabindex: on ? '0' : '-1', 'data-k': `tg-pick:${a.id}`,
+      onclick: () => { t.pick = a.id; draw(true); },
+      onkeydown: (e) => radioKeys(e, group, null),
+    }, tgFace(a, 'sm'), h('span', { class: 'tgopt' }, h('span', {}, agentName(a)),
+      h('span', { class: 'sub' }, `${a.status === 'running' ? verb(a.activity?.tool) : a.status} · ${ctxPct(a)}% ctx`)),
+    h('span', { class: 'h' }, on ? 'picked' : a.id === now ? 'linked now' : '')));
+  });
+  const pick = live.find((a) => a.id === t.pick);
+  const done = () => { Object.assign(t, { step: 0, relink: '', relinkChat: null, move: false, all: false, bot: null, code: '' }); tgInput().value = ''; draw(true); };
+  const link = async (e) => {
+    // Moving a chat from a running agent to another asks first, naming both.
+    if (c && c.agent && !tgChatEnded(c) && t.pick !== c.agent && !t.move) { t.move = true; draw(true); return; }
+    const r = c
+      ? await tgPost('link', { bridge: b.id, chat: String(c.chatId), agent: t.pick }, e.currentTarget, (x) => `${what} → ${agentName(pick)}${x.deliveredMessages ? `: ${plural(x.deliveredMessages, 'held message')} delivered` : ''}`)
+      : await tgPost('link', { bridge: b.id, agent: t.pick }, e.currentTarget, (x) => `${tgBot(b)} → ${agentName(pick)}${x.delivered ? `: ${plural(x.delivered, 'held batch', 'held batches')} delivered` : ''}`);
+    if (r) done();
+  };
+  const move = t.move && c && pick ? tgCard('Move a chat', 'acc2', h('p', { class: 'txt' }, `Move ${what} from ${tgChatAgent(c)} to ${agentName(pick)}? What it sends from now on goes to ${agentName(pick)}; nothing already delivered moves.`),
+    tgActs(btn('Keep it', () => { t.move = false; draw(true); }, '', { 'data-k': 'tg-keep' }), btn('Move', link, 'p', { 'data-k': 'tg-move-yes' }))) : null;
+  return [head('Telegram', 'Pick', 'one agent.'),
+    h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, what), h('span', { class: 'chip ok sp' }, h('i', { 'aria-hidden': 'true' }), `paired with ${tgUser(b)}`)),
+      t.relink ? null : tgSteps(3),
+      h('div', { class: 'blk tgflow tight' },
+        h('p', { class: 'txt' }, c && c.kind !== 'dm' ? `What ${tgUser(b)} sends in ${what} goes to this agent. To send it to another agent later, link it again here.`
+          : `Everything ${tgUser(b)} sends or forwards to ${tgBot(b)} goes to this agent. To send to another agent later, link it again here or from that agent's page.`),
+        live.length ? group : h('p', { class: 'sub' }, 'No agent is running. Start one, then link the bot to it.'),
+        !t.all && live.length > shown.length ? h('button', { type: 'button', class: 'btn link tgall', 'data-k': 'tg-all', onclick: () => { t.all = true; draw(true); } }, `all ${live.length} agents`) : null,
+        move || tgActs(pick ? h('button', { type: 'button', class: 'btn p', 'data-k': 'tg-link', onclick: link }, icon('link', 16, 1.8), `Link ${what} → ${agentName(pick)}`) : null,
+          t.relink ? btn('Cancel', () => { Object.assign(t, { relink: '', relinkChat: null, move: false, all: false }); draw(true); }, '', { 'data-k': 'tg-cancel' }) : null)))];
+}
+
+// ---- the bot and its chats ----------------------------------------------------------------
+// One BOT block, then one row per chat: the direct chat with the paired
+// account, and each group linked with /link. Each chat goes to its own agent.
+
+const tgChatName = (c) => c.title || (c.kind === 'dm' ? 'Direct chat' : String(c.chatId));
+const tgKind = (c) => (c.kind === 'dm' ? 'direct' : 'group');
+const tgCantSee = (c) => c.kind !== 'dm' && c.readState !== 'all';
+const tgChatEnded = (c) => !!c.agent && (c.agentEnded || !tgAgent(c.agent) || tgAgent(c.agent).status === 'exited');
+const tgChatHeld = (c) => c.heldMessages || c.held || 0;
+const tgBotName = (b) => b.botName || 'The bot';
+const tgChatKey = (b, c) => `${b.id}:${c.chatId}`;
+// tgChatAgent: a chat's agent by its title on the deck, else the title the chat last knew.
+const tgChatAgent = (c) => { const a = tgAgent(c.agent); return a ? agentName(a) : c.agentTitle || 'the linked agent'; };
+
+// tgChatMeta: the line under a chat's name.
+function tgChatMeta(b, c) {
+  const kind = tgKind(c), people = c.kind !== 'dm' && c.members ? plural(c.members, 'person', 'people') : '';
+  if (tgCantSee(c)) return [kind, people, c.linkedAt ? `added ${ago(c.linkedAt)}` : '', `${tgBotName(b)} isn't an admin yet`].filter(Boolean).join(' · ');
+  if (c.left) return [kind, people, `${tgBotName(b)} was removed from it`].filter(Boolean).join(' · ');
+  if (tgChatEnded(c)) {
+    const a = tgAgent(c.agent);
+    return [kind, people, `${tgChatAgent(c)} ended${a?.statusSince ? ` at ${hhmm(new Date(a.statusSince))}` : ''}`, 'nothing delivered since'].filter(Boolean).join(' · ');
+  }
+  if (!c.agent) return [kind, people, tgChatHeld(c) ? 'not linked, held' : 'no agent yet'].filter(Boolean).join(' · ');
+  const answers = c.answers === 'mirror' ? 'mirrors everything' : 'Telegram replies only';
+  const last = c.last ? `last delivery ${hhmm(new Date(c.last.at))} · ${c.last.summary}` : 'nothing delivered yet';
+  return [kind, answers, last].join(' · ');
+}
+
+// tgChatRow: a chat, its state and what to do: Linked (with its menu),
+// held after its agent ended, or a group the bot can't fully read yet.
+function tgChatRow(b, c) {
+  const t = S.tg, key = tgChatKey(b, c), name = tgChatName(c);
+  const relink = () => { Object.assign(t, { relink: b.id, relinkChat: c.chatId, all: false, confirm: null }); draw(true); };
+  const unlink = () => { t.confirm = { kind: 'unlink', id: b.id, chat: c.chatId }; draw(true); };
+  const right = [];
+  let cls = 'tgchat';
+  if (c.approval !== 'approved') {
+    // Waiting for approval: Approve and Deny each ask first (tgAsk).
+    const ask = (kind) => () => { t.ask = { kind, id: b.id, chat: c.chatId }; draw(true); };
+    // A status, not a button: text and a dot, at the buttons' height.
+    right.push(h('span', { class: 'tgstatus', role: 'status' }, h('i', { 'aria-hidden': 'true' }), 'Waiting for approval'),
+      btn('Approve', ask('approve'), 'p', { 'data-k': `tg-approve:${key}` }),
+      btn('Deny', ask('deny'), '', { 'data-k': `tg-deny:${key}` }));
+    const pic = h('span', { class: `ico tgkind${c.kind === 'dm' ? ' acc' : ''}` }, icon(c.kind === 'dm' ? 'user' : 'users', 18, 1.8));
+    // A waiting direct chat's name comes from the account that sent the code:
+    // boxed. A waiting group was linked by the paired account itself.
+    return row(c.kind === 'dm' ? tgDat(name) : name, tgAskedMeta(c), right, { name: true, cls: 'tgchat waiting', pic, id: key });
+  }
+  if (!c.agent && c.approvedAt && Date.now() - Date.parse(c.approvedAt) < 10 * 60000 && !tgCantSee(c)) {
+    // Just approved, no agent yet: Link picks one.
+    right.push(h('span', { class: 'btn sm tgpill ok', role: 'status' }, 'Approved'), btn('Link', relink, 'p', { 'data-k': `tg-link:${key}` }));
+    const pic = h('span', { class: `ico tgkind${c.kind === 'dm' ? ' acc' : ''}` }, icon(c.kind === 'dm' ? 'user' : 'users', 18, 1.8));
+    return row(tgDat(name), [tgKind(c), ' · ', tgId(c), ` · approved ${hhmm(new Date(c.approvedAt))}`], right, { name: true, cls, pic, id: key });
+  }
+  if (tgCantSee(c)) {
+    right.push(chip('Can\'t see all messages', 'bad', 'dot'),
+      btn('Link', () => { t.warn = t.warn === key ? '' : key; draw(true); }, '', { 'data-k': `tg-link:${key}`, 'aria-expanded': t.warn === key ? 'true' : 'false' }));
+  } else if (c.left) {
+    right.push(chip('bot removed', 'off', 'dot'));
+  } else if (tgChatEnded(c) || (!c.agent && tgChatHeld(c))) {
+    cls += ' held';
+    if (tgChatHeld(c)) right.push(chip(`${tgChatHeld(c)} held`, 'wait', 'dot'));
+    right.push(btn(c.agent ? 'Link elsewhere' : 'Link', relink, 'p', { 'data-k': `tg-else:${key}` }));
+    if (c.agent) right.push(h('button', { type: 'button', class: 'btn link mut', 'data-k': `tg-unlink:${key}`, onclick: unlink }, 'Unlink'));
+  } else if (c.agent) {
+    const a = tgAgent(c.agent);
+    const answers = (mode) => () => tgPost('answers', { bridge: b.id, chat: String(c.chatId), answers: mode }, null,
+      mode === 'mirror' ? `${name}: mirror everything` : `${name}: Telegram replies only`);
+    right.push(tgMenuBtn(`tg-linked:${key}`, `Linked · ${tgChatAgent(c)}`, [
+      { text: 'Link to another agent…', run: relink },
+      a ? { text: `Open ${agentName(a)}`, href: `#agent/${encodeURIComponent(a.id)}` } : null,
+      { head: 'Answers back' },
+      { opt: true, on: c.answers !== 'mirror', text: 'Telegram replies only', sub: 'answers to what was sent from here', run: answers('telegram') },
+      { opt: true, on: c.answers === 'mirror', text: 'Mirror everything', sub: 'deck turns too, as You: and Agent:', run: answers('mirror') },
+      { text: `Unlink ${name}`, bad: true, run: unlink },
+    ].filter(Boolean)),
+    h('button', { type: 'button', class: 'btn link mut', 'data-k': `tg-else:${key}`, onclick: relink }, 'Link elsewhere'),
+    h('button', { type: 'button', class: 'btn link mut', 'data-k': `tg-unlink:${key}`, onclick: unlink }, 'Unlink'));
+  } else {
+    right.push(btn('Link', relink, '', { 'data-k': `tg-link:${key}` }));
+  }
+  const pic = h('span', { class: `ico tgkind${c.kind === 'dm' ? ' acc' : ''}${tgCantSee(c) ? ' bad' : ''}` }, icon(c.kind === 'dm' ? 'user' : 'users', 18, 1.8));
+  const r = row(name, tgChatMeta(b, c), right, { name: true, cls, pic, id: key });
+  if (t.warn !== key || !tgCantSee(c)) return r;
+  // The warning: a group can't be linked until the bot is one of its admins.
+  const bot = tgBotName(b);
+  return h('div', { class: 'tgwarn', role: 'alert' }, r,
+    h('div', { class: 'tgwarn-b' },
+      h('p', { class: 'txt' }, h('b', {}, `${bot} isn't an admin in ${name}, so it can't see every message.`), ' Telegram only shows a bot that isn\'t an admin messages that start with / or mention it, so most of the conversation would never reach the agent.'),
+      h('p', { class: 'txt' }, `Make ${bot} an admin: the group's name › Edit › Administrators › Add administrator › ${bot}. It needs no special rights. Then check again, or send /link in the group.`),
+      tgActs(btn('Check again', async (e) => {
+        const res = await tgPost('check', { bridge: b.id, chat: String(c.chatId) }, e.currentTarget);
+        if (res?.chat?.readState === 'all') { t.warn = ''; relink(); }
+      }, 'p', { 'data-k': `tg-check:${key}` }))));
+}
+
+// Names from Telegram are anyone's text: shown in a box, so they can't pass
+// for the page's own words.
+const tgDat = (text) => h('span', { class: 'dat' }, text);
+const tgId = (c) => h('span', { class: 'mono tgid' }, `id ${c.kind === 'dm' ? c.fromId || c.chatId : c.chatId}`);
+// tgAskedMeta: "direct · id 5550142 · asked 14:02", "group · /link from Robin Vale · asked 14:09".
+function tgAskedMeta(c) {
+  const at = c.requestedAt ? ` · asked ${hhmm(new Date(c.requestedAt))}` : '';
+  return c.kind === 'dm' ? ['direct · ', tgId(c), at] : [`group · /link from ${c.fromName || 'you'}`, at];
+}
+
+// tgAsk: Approve and Deny ask first. Approve warns what it lets in, with
+// Cancel focused (the default); then the agent picker opens for a chat with
+// no agent. Deny says the chat goes and can't ask again for 24 hours.
+function tgAsk() {
+  const t = S.tg, b = t.ask && (S.telegram?.bridges || []).find((x) => x.id === t.ask.id);
+  const c = b && (b.chats || []).find((x) => x.chatId === t.ask.chat && x.approval !== 'approved');
+  if (!c) { t.ask = null; return null; }
+  const name = tgChatName(c), close = () => { t.ask = null; draw(true); };
+  // Cancel is the default, and looks it by its own style; it's focused, so
+  // Enter cancels. The focus ring shows only for the keyboard.
+  const cancel = h('button', { type: 'button', class: `btn sm${t.ask.kind === 'approve' ? ' def' : ''}`, 'data-k': 'tg-ask-cancel', onclick: close }, t.ask.kind === 'approve' ? 'Cancel' : 'Keep it');
+  let box;
+  if (t.ask.kind === 'approve') {
+    const yes = async (e) => {
+      const r = await busy(e.currentTarget, () => api('POST', '/admin/v1/telegram', { op: 'approve', bridge: b.id, chat: String(c.chatId) }), `${name} approved`);
+      if (r === undefined) return;
+      t.ask = null;
+      await load('telegram');
+      const now = (S.telegram?.bridges || []).find((x) => x.id === b.id)?.chats?.find((x) => x.chatId === c.chatId);
+      if (now && !now.agent && !tgCantSee(now)) Object.assign(t, { relink: b.id, relinkChat: c.chatId, all: false });
+      draw(true);
+    };
+    box = h('div', { class: 'tgask', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'tg-ask-h', 'aria-describedby': 'tg-ask-d' },
+      h('div', { class: 'tgask-h', id: 'tg-ask-h' }, icon('warn', 22, 1.9), h('b', {}, 'Approve ', c.kind === 'dm' ? tgDat(name) : name, '? Are you sure?')),
+      h('p', { class: 'txt w', id: 'tg-ask-d' }, c.kind === 'dm'
+        ? 'This person will get full access to Claude through the linked agent. What they send runs as if you typed it on this computer: it can read and change files and run commands.'
+        : `Your messages in this group will get full access to Claude through the linked agent: what you write there runs as if you typed it on this computer, and it can read and change files and run commands. Everyone in ${name} sees the agent's answers there.`),
+      h('p', { class: 'txt' }, ...tgAskedMeta(c)),
+      h('div', { class: 'tgask-a' }, cancel, btn('Approve', yes, 'd', { 'data-k': 'tg-ask-approve' })));
+  } else {
+    const yes = async (e) => { if (await tgPost('deny', { bridge: b.id, chat: String(c.chatId) }, e.currentTarget, `${name} denied`) !== undefined) close(); };
+    box = h('div', { class: 'tgask deny', role: 'alertdialog', 'aria-modal': 'true', 'aria-describedby': 'tg-ask-d' },
+      h('p', { class: 'txt w', id: 'tg-ask-d' }, 'Deny ', tgDat(name), '? It is removed and ', tgDat(name), ' can\'t try again for 24 hours.'),
+      h('div', { class: 'tgask-a' }, cancel, btn('Deny', yes, 'd', { 'data-k': 'tg-ask-deny' })));
+  }
+  const wrap = h('div', { class: 'tgask-bg', onclick: (e) => { if (e.target === wrap) close(); },
+    onkeydown: (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } } }, box);
+  setTimeout(() => { if (!box.contains(document.activeElement)) cancel.focus(); });
+  return wrap;
+}
+
+// When the alert says until when a sender is ignored: "03:19 tomorrow".
+function tgUntil(iso) {
+  const d = new Date(iso), now = new Date();
+  const days = Math.round((new Date(d.toDateString()) - new Date(now.toDateString())) / 86400000);
+  return `${hhmm(d)}${days === 0 ? '' : days === 1 ? ' tomorrow' : ` ${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}`}`;
+}
+const tgTries = (n) => (n >= 500 ? '500+ tries' : plural(n, 'try', 'tries'));
+const tgWho = (x) => { const [kind, id] = x.key.split(':'); return { kind: kind === 'chat' ? 'group' : 'user', id, name: x.name || '' }; };
+
+// tgAlerts: an open alert, on top of the page, until it's acknowledged.
+function tgAlerts(b) {
+  const list = b.alerts || [];
+  if (!list.length) return null;
+  const ack = (x) => (e) => tgPost('ack', { bridge: b.id, sender: x.key }, e.currentTarget, 'Acknowledged');
+  return h('section', { class: 'sec' }, ...list.map((x) => {
+    const rows = [];
+    if (x.key === 'bot') {
+      rows.push(h('span', { class: 'nm tgalert-t' }, 'Many senders are trying to get into your bot'),
+        h('span', { class: 'sub' }, h('b', {}, tgTries(x.fails)), ' in the last hour · the pairing code was cancelled, make a new one to pair'));
+    } else {
+      const w = tgWho(x), first = (x.tries || [])[0];
+      rows.push(h('span', { class: 'nm tgalert-t' }, 'Someone is trying to get into your bot'),
+        h('span', { class: 'sub' }, w.name ? tgDat(w.name) : null, w.name ? ' ' : null, h('span', { class: 'mono tgid' }, `id ${w.id}`), ' · ', h('b', {}, tgTries(x.fails))),
+        h('span', { class: 'sub' }, `${first ? `${hhmm(new Date(first))} to ` : ''}${hhmm(new Date(x.last))}${x.ignoredUntil ? ` · ignored until ${tgUntil(x.ignoredUntil)}` : ''}`));
+    }
+    const acts = x.key === 'bot' ? [btn('New code', async (e) => {
+      const r = await busy(e.currentTarget, () => api('POST', '/admin/v1/telegram', { op: 'pair', bridge: b.id }));
+      if (r) { Object.assign(S.tg, { step: 2, bot: r, code: r.pairCode || '', until: Date.parse(r.pairUntil) || Date.now() + TG_PAIR_MIN * 60000 }); await load('telegram'); draw(true); }
+    }, '', { 'data-k': `tg-alert-code:${b.id}` })] : [];
+    acts.push(btn('Acknowledge', ack(x), 'p', { 'data-k': `tg-ack:${x.key}` }));
+    return h('div', { class: 'blk tgalert', role: 'alert' }, h('div', { class: 'row' }, h('span', { class: 'tgalert-i' }, icon('shield', 30, 1.8)), h('div', { class: 'grow' }, rows), h('div', { class: 'r' }, acts)));
+  }));
+}
+
+// tgIgnored: senders still ignored after their alert was acknowledged (or
+// after a deny), until their time runs out.
+function tgIgnored(b) {
+  const list = b.blocked || [];
+  if (!list.length) return null;
+  return h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, 'Ignored')),
+    h('div', { class: 'blk' }, list.map((x) => {
+      const w = tgWho(x);
+      return row(h('span', { class: 'mut' }, tgDat(w.name || w.id)), [w.kind, ' · ', h('span', { class: 'mono tgid' }, `id ${w.id}`), ` · ${tgTries(x.total)} · ignored until ${tgUntil(x.ignoredUntil)}`],
+        chip('ignored', 'off', 'dot'), { name: true, cls: 'tgchat dim', pic: h('span', { class: 'ico tgkind mut' }, icon('ban', 18, 1.8)) });
+    })));
+}
+
+// tgNeeds: what needs you in Telegram, for Home's Needs you: each chat
+// waiting for approval and each open alert, with names (this computer only).
+function tgNeeds() {
+  const out = [];
+  for (const b of S.telegram?.bridges || []) {
+    for (const c of b.chats || []) if (c.approval !== 'approved') out.push({ b, c, at: c.requestedAt });
+    for (const x of b.alerts || []) out.push({ b, x, at: x.alertAt });
+  }
+  return out.sort((p, q) => Date.parse(p.at || 0) - Date.parse(q.at || 0));
+}
+// tgNeedCount: the same as a count, from the state every page has.
+const tgNeedCount = () => (S.state?.notices || []).reduce((n, x) => n + (x.count || 0), 0);
+
+// tgNeedCard: one of them as a Needs you card; Review opens its row.
+function tgNeedCard(n) {
+  const review = () => {
+    S.tg.focus = n.c ? tgChatKey(n.b, n.c) : `alert:${n.x.key}`;
+    location.hash = '#telegram';
+  };
+  const title = n.c ? 'A new chat wants in' : n.x.key === 'bot' ? 'Many senders are trying to get into your bot' : 'Someone is trying to get into your bot';
+  const sub = n.c ? [tgDat(tgChatName(n.c)), ` · ${tgKind(n.c)}`] : n.x.key === 'bot' ? [tgTries(n.x.fails), ' in the last hour'] : [tgDat(n.x.name || tgWho(n.x).id), ` · ${tgTries(n.x.fails)}`];
+  return h('div', { class: 'ask tgneed' }, h('span', { class: 'af' }, icon(n.c ? 'send' : 'shield', 30, 1.8), h('i', { 'aria-hidden': 'true' })),
+    h('div', { class: 'tgneed-t' }, h('b', { class: n.c ? 'one' : null }, title), h('span', {}, ...sub)),
+    h('button', { type: 'button', class: 'btn sm tgreview', 'data-k': `tg-review:${n.c ? tgChatKey(n.b, n.c) : n.x.key}`, onclick: review }, 'Review'));
+}
+
+// tgChatCards: each chat's state where it happens, under the list: its
+// agent ended (what it holds), a delivery that didn't go in, the bot
+// removed from a group; and dropping a chat's held messages asks first.
+function tgChatCards(b) {
+  const t = S.tg, bot = tgBotName(b), out = [];
+  const keep = (text) => btn(text, () => { t.confirm = null; draw(true); }, '', { 'data-k': 'tg-keep' });
+  const dropAsk = (c) => () => { t.confirm = { kind: 'drop', id: b.id, chat: c.chatId }; draw(true); };
+  for (const c of tgChats(b)) {
+    if (c.approval !== 'approved') continue;
+    const name = tgChatName(c), key = tgChatKey(b, c), n = tgChatHeld(c);
+    const relink = () => { Object.assign(t, { relink: b.id, relinkChat: c.chatId, all: false, confirm: null }); draw(true); };
+    if (t.confirm?.id === b.id && t.confirm.chat === c.chatId && t.confirm.kind === 'drop') {
+      const where = c.kind === 'dm' ? 'your Telegram chat' : 'the Telegram group';
+      out.push(tgCard('Drop held messages', 'bad', h('p', { class: 'txt' }, `Drop ${plural(n, 'held message')} from ${name}? ${n === 1 ? 'It is' : 'They are'} deleted from this ${machine()}; ${n === 1 ? 'it stays' : 'they stay'} in ${where}.`),
+        tgActs(keep(n === 1 ? 'Keep it' : 'Keep them'), btn(`Drop ${plural(n, 'message')}`, async (e) => {
+          if (await tgPost('drop', { bridge: b.id, chat: String(c.chatId) }, e.currentTarget, (r) => `Dropped ${plural(r.dropped || 0, 'message')}`) !== undefined) { t.confirm = null; draw(true); }
+        }, 'd', { 'data-k': `tg-drop-yes:${key}` }))));
+      continue;
+    }
+    const forget = (e) => tgPost('forget', { bridge: b.id, chat: String(c.chatId) }, e.currentTarget, `${name} is off the list`).then((r) => { if (r !== undefined) { t.confirm = null; draw(true); } });
+    if (c.left && t.confirm?.id === b.id && t.confirm.chat === c.chatId && t.confirm.kind === 'forget') {
+      // What it holds would go too: asks first, Keep it the default.
+      const keepIt = btn('Keep it', () => { t.confirm = null; draw(true); }, 'def', { 'data-k': 'tg-keep' });
+      setTimeout(() => keepIt.isConnected && keepIt.focus());
+      out.push(tgCard('Remove, with messages held', 'bad', h('p', { class: 'txt' }, `Remove ${name} from the list? Its ${plural(n, 'held message')} ${n === 1 ? 'is' : 'are'} deleted from this ${machine()}; ${n === 1 ? 'it stays' : 'they stay'} in Telegram.`),
+        tgActs(keepIt, btn('Remove', forget, 'd', { 'data-k': `tg-forget-yes:${key}` }))));
+      continue;
+    }
+    if (c.left) {
+      out.push(tgCard(`${bot} removed from a group`, 'mut', tgLine(name, chip('bot removed', 'off', 'dot')),
+        h('p', { class: 'txt' }, `Someone removed ${bot} from ${name}. The chat stays in the list, unlinked, so you can see what went where. Add ${bot} back and send /link to use it again.`),
+        tgActs(btn('Remove from the list', n ? () => { t.confirm = { kind: 'forget', id: b.id, chat: c.chatId }; draw(true); } : forget, '', { 'data-k': `tg-forget:${key}` }))));
+      continue;
+    }
+    if (tgChatEnded(c) && n) {
+      const a = tgAgent(c.agent);
+      const at = a?.statusSince ? ` at ${hhmm(new Date(a.statusSince))}` : '';
+      out.push(tgCard('A chat\'s agent ended', 'wait', tgLine(`${name} → ${tgChatAgent(c)}`, chip(`held ${n}`, 'wait', 'dot')),
+        h('p', { class: 'txt' }, `${tgChatAgent(c)} ended${at}. ${plural(n, 'message')} from ${name} ${n === 1 ? 'is' : 'are'} waiting; link the chat to an agent to deliver ${n === 1 ? 'it' : 'them'}. Other chats are not affected.`),
+        tgActs(btn('Link elsewhere', relink, 'p', { 'data-k': `tg-ended-link:${key}` }), btn(n === 1 ? 'Drop it' : 'Drop them', dropAsk(c), '', { 'data-k': `tg-ended-drop:${key}` }))));
+    }
+    if (c.failed) {
+      const since = c.failedSince ? `${hhmm(new Date(c.failedSince))}: ` : '';
+      out.push(tgCard('Couldn\'t deliver', 'bad', tgLine(`${name} → ${tgChatAgent(c)}`, null), h('div', {}, chip(`${c.failed} failed`, 'bad', 'dot')),
+        h('p', { class: 'txt' }, `${since}it didn't go in. It is kept and tried again every minute; the chat's line then becomes "Delivered to ${tgChatAgent(c)}".`),
+        tgActs(btn('Try now', (e) => tgPost('retry', { bridge: b.id }, e.currentTarget), '', { 'data-k': `tg-retry:${key}` }), btn(c.failed === 1 ? 'Drop it' : 'Drop them', dropAsk(c), '', { 'data-k': `tg-failed-drop:${key}` }))));
+    }
+  }
+  return out.length ? h('div', { class: 'tgstates' }, out) : null;
+}
+
+// tgChatConfirm: unlinking one chat asks first.
+function tgChatConfirm(b) {
+  const t = S.tg, c = (b.chats || []).find((x) => t.confirm?.id === b.id && x.chatId === t.confirm.chat);
+  if (!c || t.confirm.kind !== 'unlink') return null;
+  const name = tgChatName(c);
+  const rest = c.kind === 'dm' ? `${tgBotName(b)} stays paired. Until you link it again, your messages are held and the bot says so.`
+    : `${tgBotName(b)} stays in the group. Until you link it again, your messages from the group are held and the bot says so there.`;
+  return tgCard('Unlink a chat', 'acc2', h('p', { class: 'txt' }, `Unlink ${name} from ${tgChatAgent(c)}? ${rest}`),
+    tgActs(btn('Keep it', () => { t.confirm = null; draw(true); }, '', { 'data-k': 'tg-keep' }),
+      btn('Unlink', async (e) => { if (await tgPost('unlink', { bridge: b.id, chat: String(c.chatId) }, e.currentTarget, `${name} unlinked`)) { t.confirm = null; draw(true); } }, 'd', { 'data-k': 'tg-unlink-yes' })));
+}
+
+// tgAddGroup: the four steps to add a group: three in Telegram,
+// the last here. The pictures under each step are examples, not controls.
+function tgAddGroup(b) {
+  const bot = tgBotName(b), who = b.userId ? tgUser(b) : 'You';
+  const step = (n, title, text, pic) => h('li', { class: 'blk tgstep' }, h('span', { class: 'eyebrow acc' }, `Step ${n}`),
+    h('span', { class: 'nm wrap' }, title), h('span', { class: 'sub' }, text), h('div', { class: 'tgstep-pic', 'aria-hidden': 'true' }, pic));
+  return h('ol', { class: 'tgsteps4', 'aria-label': 'Add a group' },
+    step(1, 'Add the bot to the group', `In Telegram: the group's name › Add members › ${tgBot(b)}.`,
+      h('div', { class: 'bub note' }, h('b', {}, who), ' added ', h('b', {}, bot))),
+    step(2, 'Make it an admin', `The group's name › Edit › Administrators › Add administrator › ${bot}. It needs no special rights; being an admin lets it see your messages there, not only commands.`,
+      h('div', { class: 'row tgmini' }, h('span', { class: 'nm' }, bot), chip('admin', 'ok', 'dot'))),
+    step(3, 'Send /link in the group', 'The bot answers that the group waits for approval; the deck shows it as waiting, with Approve and Deny.',
+      h('div', { class: 'tgbubs' }, h('div', { class: 'bub me' }, '/link'), h('div', { class: 'bub bot' }, 'This group is waiting for approval in agents deck.'))),
+    // Step 4's picture is one quiet example row with made-up names, like steps 1 to 3.
+    step(4, 'Approve it in the deck', 'In Settings › Telegram: Approve, then pick the agent.',
+      h('div', { class: 'row tgmini' }, h('span', { class: 'nm wrap' }, 'design-crit ', h('span', { class: 'tgmini-to' }, '› api-tests')), chip('linked', 'ok', 'dot'))));
+}
+
+// tgBotSec: the bot, its token, who it's paired with, and its states.
+function tgBotSec(b) {
+  const letter = (b.botName || tgBot(b).replace(/^@/, '') || '?').slice(0, 1).toUpperCase();
+  const refused = b.error && /token was refused/.test(b.error);
+  const tok = !b.on ? chip('No token', 'off', 'dot') : refused ? chip('Token refused', 'bad', 'dot') : chip('Token works', 'ok', 'dot');
+  return h('section', { class: 'sec' },
+    h('div', { class: 'rule' }, h('h2', {}, 'Bot'), h('span', { class: 'm' }, b.userId ? `paired with ${tgUser(b)}` : 'not paired yet')),
+    h('div', { class: 'blk' }, row(tgBot(b), `${b.botName || 'Your bot'} · ${!b.userId && (b.pairUntil || tgChats(b).some((c) => c.kind === 'dm')) ? 'a new code is out: the direct chat that sends it waits below' : 'one bot for every chat below'}`,
+      [tok, h('button', { type: 'button', class: 'btn link mut', 'data-k': `tg-token:${b.id}`, onclick: () => { tgNewToken(); draw(true); setTimeout(() => tgInput().focus()); } }, 'Change token')],
+      { name: true, cls: 'tgbotrow', pic: h('span', { class: 'tgletter', 'aria-hidden': 'true' }, letter) })),
+    tgStates(b));
+}
+
+// tgChatsSec: every chat of the bot, then how to add a group.
+// tgChats: the bot's chats; a direct chat from an earlier pairing (a new
+// code unpaired it) no longer gets anything, so it isn't shown.
+// Chats waiting for approval come first.
+const tgChats = (b) => (b.chats || []).filter((c) => c.kind !== 'dm' || c.approval !== 'approved' || c.chatId === b.userId)
+  .sort((x, y) => (x.approval === 'approved') - (y.approval === 'approved'));
+
+function tgChatsSec(b) {
+  const chats = tgChats(b);
+  const linked = chats.filter((c) => c.agent && !c.left).length; // an ended agent is still linked: its chat holds
+  const approved = chats.filter((c) => c.approval === 'approved').length; // a waiting chat isn't one of the bot's chats yet
+  const waiting = chats.length - approved;
+  const who = tgUser(b);
+  return h('section', { class: 'sec' },
+    h('div', { class: 'rule' }, h('h2', {}, 'Chats'), b.userId ? h('span', { class: 'm' }, `${plural(approved, 'chat')} · ${linked} linked`, waiting ? [' · ', h('span', { class: 'acc' }, `${waiting} waiting`)] : null) : null),
+    h('div', { class: 'blk' }, chats.length ? chats.map((c) => tgChatRow(b, c))
+      : row('No chats yet', b.userId ? 'Add the bot to a group as an admin and send /link there.' : 'Pair the bot first: the direct chat with you comes first.', null, { name: true, pic: h('span', { class: 'ico' }, icon('send', 16, 1.8)) })),
+    tgChatConfirm(b),
+    tgChatCards(b),
+    // Groups need the paired account: before pairing, only the direct chat shows.
+    b.userId ? h('button', { type: 'button', class: 'tgslot', 'aria-expanded': S.tg.addGroup === b.id ? 'true' : 'false', 'data-k': `tg-addgroup:${b.id}`,
+      onclick: () => { S.tg.addGroup = S.tg.addGroup === b.id ? '' : b.id; draw(true); } },
+    h('span', { class: 'pl', 'aria-hidden': 'true' }, S.tg.addGroup === b.id ? '–' : '+'), h('span', {}, 'Add a group'), h('span', { class: 'sub' }, '4 steps · the bot and you in the same group')) : null,
+    b.userId && S.tg.addGroup === b.id ? tgAddGroup(b) : null,
+    h('div', { class: 'actions' }, h('span', { class: 'sub grow' }, b.userId ? `Only ${who}'s messages reach agents, in the direct chat and in linked groups. Each chat goes to one agent; one agent can have several chats.` : null),
+      h('button', { type: 'button', class: 'btn link mut small', 'data-k': `tg-remove:${b.id}`, onclick: () => { S.tg.confirm = { kind: 'remove', id: b.id }; draw(true); } }, 'Remove the bridge')));
+}
+
+// tgOffline: since when Telegram can't be reached, and when the next try is.
+function tgOffline(b) {
+  const since = Date.parse(b.errorSince || '');
+  const at = Date.parse(b.retryAt || '');
+  const mins = Math.round((at - Date.now()) / 60000);
+  const next = !at ? '' : mins < 1 ? ' Trying again in under a minute.' : ` Trying again in ${mins} min.`;
+  return `No connection to Telegram${since ? ` since ${hhmm(new Date(since))}` : ''}.${next} Telegram keeps what you send for a day.`;
+}
+
+// tgStates: what needs a word under the bridge's row (TG-03).
+function tgStates(b) {
+  const t = S.tg, out = [];
+  const keep = (text) => btn(text, () => { t.confirm = null; draw(true); }, '', { 'data-k': 'tg-keep' });
+  const c = t.confirm?.id === b.id && t.confirm.chat == null ? t.confirm.kind : ''; // a chat's own confirm shows under the chats
+  const n = b.heldMessages || b.held;
+  if (c === 'drop') {
+    out.push(tgCard('Drop held messages', 'bad', h('p', { class: 'txt' }, `Drop ${plural(n, 'held message')} from ${tgBot(b)}? ${n === 1 ? 'It is' : 'They are'} deleted from this ${machine()}; ${n === 1 ? 'it stays' : 'they stay'} in your Telegram chat.`),
+      tgActs(keep(n === 1 ? 'Keep it' : 'Keep them'), btn(`Drop ${plural(n, 'message')}`, async (e) => { if (await tgPost('drop', { bridge: b.id }, e.currentTarget, (r) => `Dropped ${plural(r.dropped || 0, 'message')}`)) { t.confirm = null; draw(true); } }, 'd', { 'data-k': 'tg-drop-yes' }))));
+  } else if (c === 'unlink') {
+    out.push(tgCard('Unlink', 'acc2', h('p', { class: 'txt' }, `Unlink ${tgBot(b)} from ${tgName(b.agent)}? The bot stays paired. Until you link it again, what ${tgUser(b)} sends is held and the bot says so.`),
+      tgActs(keep('Keep it'), btn('Unlink', async (e) => { if (await tgPost('unlink', { bridge: b.id }, e.currentTarget, `${tgBot(b)} unlinked`)) { t.confirm = null; draw(true); } }, 'd', { 'data-k': 'tg-unlink-yes' }))));
+  } else if (c === 'remove') {
+    out.push(tgCard('Remove the bridge', 'bad', h('div', { class: 'tgline' }, h('span', { class: 'ico' }, icon('key', 16, 1.8)), h('span', { class: 'nm' }, `Remove ${tgBot(b)}?`)),
+      h('p', { class: 'txt' }, 'Forgets the token and the pairing on this computer. The bot itself stays in Telegram; held messages are dropped.'),
+      tgActs(keep('Keep it'), btn('Remove', async (e) => { if (await tgPost('remove', { bridge: b.id }, e.currentTarget, `${tgBot(b)} removed`)) { t.confirm = null; draw(true); } }, 'd', { 'data-k': 'tg-remove-yes' }))));
+  }
+  if (b.on && b.error) {
+    const e = b.error;
+    if (/token was refused/.test(e)) {
+      out.push(tgCard('Token refused', 'bad', h('p', { class: 'txt' }, `Telegram refused ${b.bot || 'the bot'}'s token: it was revoked, or the bot was deleted. Paste a new token from BotFather.`),
+        tgActs(btn('Use another token', () => { tgNewToken(); draw(true); }, 'p', { 'data-k': 'tg-retoken' }))));
+    } else if (/already uses|another program/.test(e)) {
+      out.push(tgCard(/already uses/.test(e) ? 'Bot used by another bridge' : 'Someone else reads this bot', 'bad', h('p', { class: 'txt' }, `${cap(e)}.`),
+        tgActs(btn('Try now', (ev) => tgPost('retry', { bridge: b.id }, ev.currentTarget), '', { 'data-k': 'tg-retry' }))));
+    } else {
+      out.push(tgCard('Telegram can\'t be reached', 'wait', tgLine(tgBot(b), chip('offline', 'wait', 'dot')),
+        h('p', { class: 'txt' }, tgOffline(b)),
+        tgActs(btn('Try now', (ev) => tgPost('retry', { bridge: b.id }, ev.currentTarget), '', { 'data-k': 'tg-retry' }))));
+    }
+  }
+  if (b.on && !b.userId && !b.error && !tgChats(b).some((x) => x.kind === 'dm')) {
+    out.push(tgCard('Not paired yet', 'mut', tgLine(tgBot(b), chip('not paired', 'off', 'dot')),
+      h('p', { class: 'txt' }, 'The token works, but no one has sent the pairing code. Until then the bot answers no one.'),
+      tgActs(btn('Pair', async (e) => {
+        const r = await busy(e.currentTarget, () => api('POST', '/admin/v1/telegram', { op: 'pair', bridge: b.id }));
+        if (r) { Object.assign(t, { step: 2, bot: r, code: r.pairCode || '', until: Date.parse(r.pairUntil) || Date.now() + TG_PAIR_MIN * 60000 }); await load('telegram'); draw(true); }
+      }, 'p', { 'data-k': 'tg-pair' }))));
+  }
+  return out.length ? h('div', { class: 'tgstates' }, out) : null;
+}
+
+function drawTelegram() {
+  const t = S.tg;
+  const err = S.errors.telegram;
+  if (err && !S.telegram) {
+    if (err.status === 404) return [head('Telegram', 'Prompts from', 'your chats.'), note('This service runs no Telegram bridges: it is a demo, or older than this page.')];
+    return [head('Telegram', 'Prompts from', 'your chats.'), errorBox(err.message, () => refresh(true))];
+  }
+  if (!S.telegram) return [];
+  const list = tgBridges();
+  const cur = (id) => (S.telegram.bridges || []).find((x) => x.id === id);
+  if (t.step === 2 && t.bot) {
+    const b = cur(t.bot.id) || t.bot;
+    if (b.userId) { t.step = 3; t.bot = b; } else return tgPairView(b);
+  }
+  if (t.step === 3 && t.bot) return tgPickView(cur(t.bot.id) || t.bot);
+  if (t.relink && cur(t.relink)) return tgPickView(cur(t.relink));
+  t.relink = '';
+  if (!list.length || t.step === 1) {
+    t.step = 1;
+    if (t.bot) return [head('Telegram', 'Prompts from', 'your chats.'), tgNewSec()];
+  }
+  if (t.step === 1) return [head('Telegram', 'Prompts from', 'your chats.'), tgNewSec()];
+  if (t.focus) setTimeout(() => { document.querySelector(`[data-row="${CSS.escape(t.focus)}"], [data-k="tg-ack:${CSS.escape(t.focus.replace(/^alert:/, ''))}"]`)?.scrollIntoView({ block: 'center' }); t.focus = ''; }, 50);
+  return [head('Telegram', 'Prompts from', 'your chats.'), ...list.flatMap((b) => [tgAlerts(b), tgBotSec(b), tgChatsSec(b), tgIgnored(b)]), tgAsk()];
+}
+
+// ---- Telegram on an agent's page and on Home -------------------------------------------------
+
+// tgHere: the agent page's Telegram row, in TG-02's four states: linked
+// here; no bot sends here; picking the bridge; and the confirm that names
+// both agents when the bot moves.
+const tgPaired = () => tgBridges().filter((b) => b.on && b.userId);
+function tgHere(holder, a) {
+  const list = tgPaired();
+  const st = S.tg.here?.id === a.id ? S.tg.here : null;
+  const key = JSON.stringify([a.id, a.status, list.map((b) => [b.id, b.agent, b.bot, b.userName]), st, S.tg.menu.startsWith('tg-here:') ? S.tg.menu : '']);
+  if (holder.dataset.key === key) return;
+  holder.dataset.key = key;
+  const set = (v) => { S.tg.here = v ? { id: a.id, ...v } : null; tgHere(holder, agentsList().find((x) => x.id === a.id) || a); };
+  if (!list.length || a.status === 'exited') { holder.replaceChildren(); holder.hidden = true; return; }
+  holder.hidden = false;
+  const here = list.find((b) => b.agent === a.id);
+  const link = async (b, el) => {
+    const r = await busy(el, () => api('POST', '/admin/v1/telegram', { op: 'link', bridge: b.id, agent: a.id }), (x) => `${tgBot(b)} → ${agentName(a)}${x.delivered ? `: ${plural(x.delivered, 'held batch', 'held batches')} delivered` : ''}`);
+    if (r) { await load('telegram'); set(null); }
+  };
+  const pickBridge = (b, el) => (b.agent && tgOpen(b) ? set({ mode: 'confirm', bridge: b.id }) : link(b, el));
+  let kids;
+  if (st?.mode === 'confirm') {
+    const b = list.find((x) => x.id === st.bridge);
+    if (!b) { set(null); return; }
+    kids = h('div', { class: 'tgherebox' }, h('span', { class: 'eyebrow acc2' }, `Link ${tgBot(b)} here?`),
+      h('p', { class: 'txt' }, `${tgBot(b)} sends to `, h('b', { class: 'mono w' }, tgName(b.agent)), ` now. After this, what ${tgUser(b)} sends goes to ${agentName(a)} instead. Nothing already sent moves.`),
+      tgActs(btn(`Keep ${tgName(b.agent)}`, () => set(null), '', { 'data-k': 'tg-keep' }), btn('Link here', (e) => link(b, e.currentTarget), 'p', { 'data-k': 'tg-here-yes' })));
+  } else if (st?.mode === 'unlink' && here) {
+    kids = h('div', { class: 'tgherebox' }, h('span', { class: 'eyebrow acc2' }, 'Unlink'),
+      h('p', { class: 'txt' }, `Unlink ${tgBot(here)} from ${agentName(a)}? The bot stays paired. Until you link it again, what ${tgUser(here)} sends is held and the bot says so.`),
+      tgActs(btn('Keep it', () => set(null), '', { 'data-k': 'tg-keep' }), btn('Unlink', async (e) => {
+        if (await busy(e.currentTarget, () => api('POST', '/admin/v1/telegram', { op: 'unlink', bridge: here.id }), `${tgBot(here)} unlinked`)) { await load('telegram'); set(null); }
+      }, 'd', { 'data-k': 'tg-unlink-yes' })));
+  } else if (st?.mode === 'pick') {
+    const group = h('div', { class: 'opts', role: 'radiogroup', 'aria-label': 'Bridge' });
+    list.forEach((b, i) => group.append(h('button', {
+      type: 'button', class: 'opt p', role: 'radio', 'aria-checked': i ? 'false' : 'true', tabindex: i ? '-1' : '0', 'data-k': `tg-bridge:${b.id}`,
+      onclick: (e) => pickBridge(b, e.currentTarget), onkeydown: (e) => radioKeys(e, group, null),
+    }, h('span', { class: 'k' }, String(i + 1)), h('span', {}, tgBot(b)), h('span', { class: 'h' }, b.agent ? `now → ${tgName(b.agent)}` : 'not linked'))));
+    kids = h('div', { class: 'tgherebox tight' },
+      h('div', { class: 'tgline' }, h('span', { class: 'eyebrow mut' }, 'Link Telegram here · pick a bridge'),
+        h('button', { type: 'button', class: 'btn link mut small sp', 'data-k': 'tg-here-cancel', onclick: () => set(null) }, 'Cancel')),
+      group,
+      h('div', { class: 'tgslot sm', 'aria-disabled': 'true' }, h('span', {}, '+ another bot'), h('span', { class: 'sub' }, 'later')));
+  } else if (here) {
+    kids = row(`${tgBot(here)} sends here`, `What ${tgUser(here)} sends arrives as one prompt per burst.`,
+      tgMenuBtn(`tg-here:${here.id}`, `Linked · ${tgBot(here)}`, [
+        { text: 'Link to another agent…', run: () => { Object.assign(S.tg, { relink: here.id, all: false, step: 0 }); location.hash = '#telegram'; } },
+        { text: `Open ${tgBot(here)}`, href: '#telegram' },
+        { text: 'Unlink', bad: true, run: () => set({ mode: 'unlink' }) },
+      ]), { name: true, cls: 'tghere', pic: h('span', { class: 'ico acc' }, icon('send', 16, 1.8)) });
+  } else {
+    const b = list[0];
+    kids = row('No bot sends here', list.length > 1 ? `${plural(list.length, 'bot')} send to other agents.` : b.agent ? `${tgBot(b)} sends to ${tgName(b.agent)} now.` : `${tgBot(b)} isn't linked to an agent.`,
+      h('button', { type: 'button', class: 'btn sm', 'data-k': 'tg-here', onclick: () => set({ mode: 'pick' }) }, icon('link', 16, 1.8), 'Link Telegram here'),
+      { name: true, cls: 'tghere', pic: h('span', { class: 'ico' }, icon('send', 16, 1.8)) });
+  }
+  holder.replaceChildren(kids);
+  const focus = holder.querySelector('[data-k="tg-here-yes"], [data-k^="tg-bridge:"], [data-k="tg-unlink-yes"]');
+  if (st && focus) focus.focus({ preventScroll: true });
+}
+
+// tgHeldCards: Home's Ready for you: a bridge holding messages. Home only
+// offers to link them; dropping is on the Telegram page.
+function tgHeldCards() {
+  return tgBridges().filter((b) => b.held).map((b) => {
+    const n = b.heldMessages || b.held;
+    const a = tgAgent(b.agent);
+    const at = hhmm(new Date(a?.status === 'exited' && a.statusSince ? a.statusSince : b.heldSince || Date.now()));
+    const why = tgEnded(b) ? `${tgNameCap(b.agent)} ended at ${at}.` : `${tgBot(b)} was unlinked at ${at}.`;
+    return rcard(icon('send', 16, 1.8), 'Held', `${tgBot(b)} holds ${plural(n, 'message')}`, `${why} Link the bot to an agent to deliver ${n === 1 ? 'it' : 'them'}.`, [
+      btn('Link to an agent', () => { Object.assign(S.tg, { relink: b.id, all: false, step: 0, confirm: null }); location.hash = '#telegram'; }, 'p', { 'data-k': `tg-held:${b.id}` }),
+    ], 'held');
+  });
+}
+
 // ---- pages and routing ------------------------------------------------------------------------
 
 const DRAW = {
-  home: ['home-body', drawHome], map: ['map-body', drawMap], agent: ['agent-body', drawAgent], start: ['start-body', drawStart], general: ['general-body', drawGeneral], agents: ['agents-body', drawAgents], boards: ['boards-body', drawBoards],
+  home: ['home-body', drawHome], map: ['map-body', drawMap], agent: ['agent-body', drawAgent], start: ['start-body', drawStart], general: ['general-body', drawGeneral], agents: ['agents-body', drawAgents], telegram: ['telegram-body', drawTelegram], boards: ['boards-body', drawBoards],
   board: ['board-body', drawBoard], newboard: ['newboard-body', drawNewBoard], flash: ['newboard-body', drawFlash], network: ['network-body', drawNetwork],
   updates: ['updates-body', drawUpdates], troubleshoot: ['troubleshoot-body', drawTroubleshoot], about: ['about-body', drawAbout],
 };
@@ -4470,7 +5248,7 @@ async function route(initial) {
   const changed = page !== S.page || arg !== S.arg;
   S.page = page; S.arg = arg;
   if (page === 'newboard' && (!S.nb || S.nb.port !== arg)) S.nb = { port: arg, step: 1, choice: '' };
-  if (changed) { S.open = { wifi: '', rename: '', project: '' }; S.confirmLoginOff = false; agentView = null; S.today = null; }
+  if (changed) { S.open = { wifi: '', rename: '', project: '' }; S.confirmLoginOff = false; agentView = null; S.today = null; Object.assign(S.tg, { menu: '', confirm: null, here: null }); if (page !== 'telegram') S.tg.relink = ''; }
   if (page !== 'start') S.startForm = null;
   if (page !== 'home') S.panel = false; // Panel view is a way to see Home
   const section = SECTION[page] || page;
@@ -4513,7 +5291,7 @@ async function refresh(force) {
     return;
   }
   showSystem(sys);
-  const busyUI = S.open.wifi || S.open.rename || S.open.project || S.pairing || S.confirmLoginOff || (S.mcpNew && !S.mcpNew.token);
+  const busyUI = (page === 'telegram' && (S.tg.menu || S.tg.checking)) || S.open.wifi || S.open.rename || S.open.project || S.pairing || S.confirmLoginOff || (S.mcpNew && !S.mcpNew.token);
   if (!force && (busyUI || ['general', 'about'].includes(page))) return;
   await loadAll(...needs(page), ...extras(page));
   if (page === 'agents') await loadToday();
@@ -4598,6 +5376,8 @@ function listen() {
   if (es) es.close();
   es = new EventSource('/admin/v1/events');
   es.addEventListener('system', (e) => { try { showSystem(JSON.parse(e.data)); setConn(true); } catch (x) { /* ignore */ } });
+  // A chat asked, was approved or denied, or an alert opened or closed.
+  es.addEventListener('telegram', async () => { await Promise.all([load('telegram'), load('state')]); showSystem(S.system); if (['telegram', 'home'].includes(S.page)) draw(true); });
   es.addEventListener('job', (e) => {
     let j;
     try { j = JSON.parse(e.data); } catch (x) { return; }
