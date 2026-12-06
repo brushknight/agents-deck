@@ -4,6 +4,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // adminProbe stands in for the management API and records every call that
@@ -182,5 +185,60 @@ func TestLoginNext(t *testing.T) {
 	}
 	if c := do(web, "GET", "/login?code=used&next=%2Fsettings", "", nil).Code; c != 401 {
 		t.Errorf("a wrong code: %d", c)
+	}
+}
+
+// Approving or denying a Telegram chat is only ever done on this computer:
+// the bridges' handler is on the unix socket and behind the dashboard's
+// session, never on the network listener, and no MCP tool reaches it, so
+// an agent told by a message to approve a chat can't.
+func TestTelegramApprovalNeverOnNetwork(t *testing.T) {
+	s, _ := newTestServer()
+	probe := &adminProbe{}
+	s.Admin, s.Telegram = probe, probe
+	h := s.DeviceHandler()
+	for _, dev := range []string{"viewer", "panel", "boss"} {
+		for _, p := range []string{"/admin/v1/telegram", "/local/telegram", "/v1/telegram", "/v1/../local/telegram"} {
+			for _, body := range []string{`{"op":"approve"}`, `{"op":"deny"}`} {
+				w := do(h, "POST", p, body, map[string]string{"Device": dev})
+				if loc := w.Header().Get("Location"); w.Code >= 300 && w.Code < 400 {
+					w = do(h, "POST", loc, body, map[string]string{"Device": dev})
+				}
+				if w.Code < 400 {
+					t.Errorf("POST %s as %q: %d", p, dev, w.Code)
+				}
+			}
+		}
+	}
+	if len(probe.calls) != 0 {
+		t.Fatalf("the network listener reached the Telegram handler: %v", probe.calls)
+	}
+	for _, tool := range mcpTools {
+		if n := strings.ToLower(tool.Name + " " + tool.Title); strings.Contains(n, "telegram") || strings.Contains(n, "approve") || strings.Contains(n, "chat") {
+			t.Errorf("an MCP tool could act on chats: %s", tool.Name)
+		}
+	}
+}
+
+type fixedNotices []model.Notice
+
+func (n fixedNotices) Notices() []model.Notice { return n }
+
+// /v1/state carries what needs you outside an agent as counts, to every
+// screen: the dashboard, the unix socket and a paired device alike.
+func TestStateNotices(t *testing.T) {
+	s, _ := newTestServer()
+	since := time.Date(2026, 12, 4, 9, 12, 0, 0, time.UTC)
+	s.Store.Notices = fixedNotices{{Kind: model.NoticeTelegramApproval, Count: 1, Since: since}}
+	want := `"notices":[{"kind":"telegram_approval","count":1,"since":"2026-12-04T09:12:00Z"}]`
+	if w := do(s.DeviceHandler(), "GET", "/v1/state", "", map[string]string{"Device": "viewer"}); w.Code != 200 || !strings.Contains(w.Body.String(), want) {
+		t.Errorf("device: %d %s", w.Code, w.Body.String())
+	}
+	if w := do(s.UnixHandler(nil), "GET", "/v1/state", "", nil); !strings.Contains(w.Body.String(), want) {
+		t.Errorf("socket: %s", w.Body.String())
+	}
+	s.Store.Notices = fixedNotices{}
+	if w := do(s.UnixHandler(nil), "GET", "/v1/state", "", nil); strings.Contains(w.Body.String(), "notices") {
+		t.Errorf("nothing waits: %s", w.Body.String())
 	}
 }
