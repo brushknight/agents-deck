@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"math"
 	"os"
@@ -47,6 +48,8 @@ type Layout struct {
 	// Rearrange: a re-arrange button was pressed; the next Place, live or
 	// not, arranges everything nobody moved by hand.
 	Rearrange bool `json:"rearrange,omitempty"`
+	// Fixed: the one-time fix (fixVersion) the view has had (fixOnce).
+	Fixed int `json:"fixed,omitempty"`
 }
 
 // Spot is where one node sits, and when it got there.
@@ -55,16 +58,18 @@ type Spot struct {
 	Y    float64   `json:"y"`
 	At   time.Time `json:"at"`
 	Hand bool      `json:"hand,omitempty"` // dragged there: arranging never moves it
-	// Parent and Lead: the node's parent, and whether it led a team, when it
-	// was placed. When either changes the spot goes, even one moved by hand,
-	// and the tree is arranged again, so a lead always sits above its reports.
-	// Tree says they were kept: spots from before this have none.
+	// Parent and Lead (the stamp): the manager the tile was placed next to,
+	// and whether it led a team then. When the team file gives the agent
+	// another manager, a tile nobody moved goes next to the new one, once; a
+	// tile moved by hand stays and only its stamp changes (placeNew).
+	// Becoming a lead moves nothing. Tree says the stamp was kept: spots
+	// from older builds have none until the one-time fix (fixOnce).
 	Parent string `json:"parent,omitempty"`
 	Lead   bool   `json:"lead,omitempty"`
 	Tree   bool   `json:"tree,omitempty"`
-	// Live: placed while the map was open (a new agent, or one linked to a
-	// new lead), next to its lead, with nothing else moving. The next time
-	// the map opens, it is arranged with the rest.
+	// Live: older builds marked a tile placed while the map was open, to be
+	// arranged on the next open. Nothing reads it now; the one-time fix
+	// clears it.
 	Live bool `json:"live,omitempty"`
 }
 
@@ -324,43 +329,52 @@ func (v *Views) Subscribe() (<-chan struct{}, func()) {
 }
 
 // Place gives every node of m a spot and every group a frame, from view
-// name's layout, as the map opens (GET /v1/map?open=1): when a node or
-// project is new, a node's parent changed or it became a lead, or a node
-// was placed live, everything nobody moved by hand is arranged again (see
-// arrange); spots and frames moved by hand never move. project maps an
-// agent id to its project's name ("" = none).
+// name's layout, as the map opens (GET /v1/map?open=1). It lays the map out
+// only when the view was never arranged, comes from an older arrangement, or
+// a re-arrange button asked for it (see placeAll). Otherwise it is a live
+// read (PlaceLive) that may also make the one-time fix (fixOnce) and forget
+// the spots of agents that are gone (prune). project maps an agent id to its
+// project's name ("" = none).
 func (v *Views) Place(name string, m *Map, project map[string]string, now time.Time) {
 	v.place(name, m, project, now, false, true)
 }
 
 // PlaceLive places m while the map is open and someone may be watching
 // (every read but the one that opens it, and event: map): nothing moves but
-// the agents that have to. A new agent gets a free spot next to its lead;
-// one linked to a new lead stays where it is if it already sits below it or
-// was moved by hand, else it moves to a free spot next to it. Every other
+// the agents that have to (see placeNew). A new agent gets a free cell next
+// to its manager's other reports; an agent the team file gives a new
+// manager moves next to it once, unless it was moved by hand. Every other
 // spot stays exactly.
-// Only a view never arranged, or one a re-arrange button asked for, is
-// arranged in full.
 func (v *Views) PlaceLive(name string, m *Map, project map[string]string, now time.Time) {
 	v.place(name, m, project, now, true, true)
 }
 
 // Show places m as Place (open) or PlaceLive would, but saves nothing: the
-// map while the team file isn't known yet (Book.Known). A view isn't
-// upgraded to a new arrangement on a tree that is flat only because the
-// team file wasn't read.
+// map while the team file isn't known yet (Book.Known). Nothing is placed,
+// stamped or upgraded for good on a tree that is flat only because the team
+// file wasn't read.
 func (v *Views) Show(name string, m *Map, project map[string]string, now time.Time, open bool) {
 	v.place(name, m, project, now, !open, false)
 }
 
+// place holds the views' lock from reading the layout to saving it, so two
+// reads at once never pick the same free cell.
 func (v *Views) place(name string, m *Map, project map[string]string, now time.Time, live, save bool) {
+	now = now.UTC()
 	v.mu.Lock()
 	was := v.doc.Views[name].normal()
 	l := was.clone()
-	if live {
-		placeLive(&l, m, project, now.UTC())
+	fixed := false
+	if l.Arranged < arrangeVersion || l.Rearrange || len(l.Nodes) == 0 {
+		placeAll(&l, m, project, now)
 	} else {
-		placeAll(&l, m, project, now.UTC())
+		// The one-time fix: only as the map opens, with the team file known
+		// and the deck's full agent list (m.deck, see Map.OnDeck).
+		if save && !live && m.deck != nil && l.Fixed < fixVersion {
+			fixOnce(&l, m, project, now, name)
+			fixed = true
+		}
+		placeNew(&l, m, project, now)
 	}
 	if save && !live && m.deck != nil {
 		l.prune(m, now)
@@ -370,8 +384,11 @@ func (v *Views) place(name string, m *Map, project map[string]string, now time.T
 	changed := !reflect.DeepEqual(was, l)
 	if !save || !changed || !ValidView(name) || len(v.doc.Views) >= MaxViews && v.doc.Views[name].Nodes == nil {
 		v.mu.Unlock()
-	} else {
-		_ = v.commit(name, l) // a failed write places them again next time
+	} else if err := v.commit(name, l); err != nil && fixed {
+		// The fix counts only once it is saved: the next open makes it again.
+		v.mu.Lock()
+		v.doc.Views[name] = was
+		v.mu.Unlock()
 	}
 	m.View.Zoom, m.View.Center, m.View.Arranged = l.Zoom, l.Center, l.Arranged
 	keys := make([]string, 0, len(l.Groups))
@@ -395,18 +412,15 @@ func (v *Views) place(name string, m *Map, project map[string]string, now time.T
 	}
 }
 
-// placeAll adds what l is missing for m. When a node or project is new, or a
-// node's parent changed or it became a lead since it was placed, everything
-// nobody moved by hand is arranged again, so the tree stays a tree. A tile
-// moved by hand stays where it was dropped, relinked or not: only Tidy up
-// and Re-arrange all (Layout.Rearrange) drop such spots. It reports whether
-// it changed l.
-func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool {
+// placeAll lays out everything nobody moved by hand: for a view never
+// arranged, one from an older arrangement (once), and after Tidy up or
+// Re-arrange all (Layout.Rearrange). Tiles moved by hand stay; Tidy up
+// drops only the hand spots of team blocks, so each comes back whole.
+// Every spot is stamped, so the view needs no one-time fix.
+func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) {
 	before := l.clone()
-	clearHandLive(l)
 	old := l.Arranged
 	migrated := l.migrate() // a view from an older arrangement: arrange it once
-	missing := migrated || l.Rearrange
 	// Upgrading to the grid: the drags made before go on it (Tidy up lays
 	// the rest out again).
 	if migrated && old >= 3 && old < gridVersion {
@@ -421,52 +435,20 @@ func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) bool 
 	if l.Rearrange {
 		dropTeamHand(l, m) // Tidy up: every team block comes back whole
 	}
-	for _, n := range m.Nodes {
-		if s, ok := l.Nodes[n.ID]; ok && s.Tree && (s.Parent != n.Parent || n.Role == RoleLead && !s.Lead) {
-			if !s.Hand {
-				delete(l.Nodes, n.ID) // a tile moved by hand stays: its line goes to it
-			}
-			missing = true
-		} else if ok && s.Live {
-			missing = true
-		}
-	}
-	// An agent gone from the deck (only known once the deck has its full
-	// list, m.deck) whose tile was placed automatically: arranged again
-	// without it.
-	if m.deck != nil {
-		for id, s := range l.Nodes {
-			if !s.Hand && !m.deck[id] {
-				missing = true
-			}
-		}
-	}
-	for _, g := range m.Groups {
-		if _, ok := l.Groups[strings.ToLower(g.Project)]; !ok {
-			missing = true
-		}
-	}
-	for _, n := range m.Nodes {
-		if _, ok := l.Nodes[n.ID]; !ok {
-			missing = true
-		}
-	}
-	if missing {
-		l.dropAuto()
-		arrange(l, m, project, now)
-		l.Rearrange = false
-	}
-	moved := unstack(l, m, now, false)
+	l.dropAuto()
+	arrange(l, m, project, now)
+	l.Rearrange = false
+	unstack(l, m, now)
 	keepStamps(l, &before)
-	return stampTree(l, m) || missing || moved
+	clearLive(l)
+	stampTree(l, m)
+	l.Fixed = fixVersion
 }
 
-// clearHandLive takes the live mark off tiles moved by hand: a drag made it
-// moot (arranging never moves them), and left on, it had every open arrange
-// the map again (builds before a drag stopped keeping it).
-func clearHandLive(l *Layout) {
+// clearLive takes off the live marks older builds kept (Spot.Live).
+func clearLive(l *Layout) {
 	for id, s := range l.Nodes {
-		if s.Hand && s.Live {
+		if s.Live {
 			s.Live = false
 			l.Nodes[id] = s
 		}
@@ -474,12 +456,10 @@ func clearHandLive(l *Layout) {
 }
 
 // keepStamps gives each spot and frame that arranging put back exactly where
-// it was its old time and stamps, so a read that moves nothing changes
-// nothing (and writes nothing).
+// it was its old time and stamps, so arranging moves nothing it needn't.
 func keepStamps(l, before *Layout) {
 	for id, s := range l.Nodes {
-		if o, ok := before.Nodes[id]; ok && o.X == s.X && o.Y == s.Y && o.Hand == s.Hand && !s.Live {
-			o.Live = false
+		if o, ok := before.Nodes[id]; ok && o.X == s.X && o.Y == s.Y && o.Hand == s.Hand {
 			l.Nodes[id] = o
 		}
 	}
@@ -488,6 +468,295 @@ func keepStamps(l, before *Layout) {
 			l.Groups[k] = o
 		}
 	}
+}
+
+// fixVersion is the one-time fix a view has had (Layout.Fixed, see fixOnce).
+const fixVersion = 1
+
+// block is the block of manager mgr for the tile of id: the manager, the
+// cell under it, and the reports among kids (id left out) nobody moved by
+// hand that auto accepts; then the reports moved by hand within two cell
+// steps of those, so one dragged far away doesn't stretch it. It returns
+// the reports in it and the box around it all (top left, bottom right).
+func (l *Layout) block(id, mgr string, kids []string, auto func(Spot) bool) (in []Point, x0, y0, x1, y1 float64) {
+	ms := l.Nodes[mgr]
+	x0, y0, x1, y1 = ms.X, ms.Y, ms.X, ms.Y+rowStep
+	for _, k := range kids {
+		if s, ok := l.Nodes[k]; ok && k != id && !s.Hand && auto(s) {
+			in = append(in, Point{s.X, s.Y})
+			x0, y0, x1, y1 = math.Min(x0, s.X), math.Min(y0, s.Y), math.Max(x1, s.X), math.Max(y1, s.Y)
+		}
+	}
+	ax0, ay0, ax1, ay1 := x0, y0, x1, y1
+	for _, k := range kids {
+		s, ok := l.Nodes[k]
+		if !ok || k == id || !s.Hand || s.X < ax0-2*colStep || s.X > ax1+2*colStep || s.Y < ay0-2*rowStep || s.Y > ay1+2*rowStep {
+			continue
+		}
+		in = append(in, Point{s.X, s.Y})
+		x0, y0, x1, y1 = math.Min(x0, s.X), math.Min(y0, s.Y), math.Max(x1, s.X), math.Max(y1, s.Y)
+	}
+	return in, x0, y0, x1, y1
+}
+
+// stray says whether the tile of id, at s, is out of place next to its
+// manager mgr: above or level with the manager (where nearManager never
+// puts a report), or more than one cell step outside its block (block,
+// counting the automatic reports stamped with this manager: those stay).
+func (l *Layout) stray(id string, s Spot, mgr string, kids []string) bool {
+	_, x0, y0, x1, y1 := l.block(id, mgr, kids, func(k Spot) bool { return k.Tree && k.Parent == mgr })
+	return s.Y < l.Nodes[mgr].Y+rowStep || s.X < x0-colStep || s.X > x1+colStep || s.Y < y0-rowStep || s.Y > y1+rowStep
+}
+
+// fixOnce puts back, once, the tiles that older builds left far from their
+// manager: an automatic tile (never moved by hand) whose stamp is missing or
+// names another parent, and that strays from its manager's block (stray,
+// measured before anything moves). Each goes next to its manager's other
+// reports (see nearManager), in id order, each taking its cell before the
+// next. A tile whose manager isn't on the map stays (placeNew looks at it
+// again when the manager shows up). Then tiles nobody moved by hand that
+// overlap another move off it (unstack), every spot is stamped (Spot) and
+// the old live marks go. It logs one line per tile it puts back.
+func fixOnce(l *Layout, m *Map, project map[string]string, now time.Time, view string) {
+	kids, parent := treeOf(m)
+	var moving []string
+	for _, n := range m.Nodes {
+		s, ok := l.Nodes[n.ID]
+		mgr := parent[n.ID]
+		if _, mok := l.Nodes[mgr]; !ok || s.Hand || !mok || s.Tree && s.Parent == n.Parent {
+			continue
+		}
+		if l.stray(n.ID, s, mgr, kids[mgr]) {
+			moving = append(moving, n.ID)
+		}
+	}
+	sort.Strings(moving)
+	old := map[string]Spot{}
+	for _, id := range moving {
+		old[id] = l.Nodes[id]
+		delete(l.Nodes, id)
+	}
+	touched := map[string]bool{}
+	for _, id := range moving {
+		p := l.nearManager(id, parent[id], kids[parent[id]])
+		l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: now}
+		touched[strings.ToLower(project[id])] = true
+		log.Printf("map %s: %s moved next to its manager, from (%g, %g) to (%g, %g)", view, id, old[id].X, old[id].Y, p.X, p.Y)
+	}
+	unstack(l, m, now)
+	clearLive(l)
+	for _, n := range m.Nodes {
+		if s, ok := l.Nodes[n.ID]; ok && (s.Hand || parent[n.ID] != "" || n.Parent == "") {
+			s.Parent, s.Lead, s.Tree = n.Parent, n.Role == RoleLead, true // the backfill
+			l.Nodes[n.ID] = s
+		}
+	}
+	l.Fixed = fixVersion
+	frames(l, m, leadsJoin(project, kids, parent), touched, now)
+}
+
+// placeNew gives a spot to every node of m that has none, next to its
+// manager's other reports (nearManager), and stamps it (Spot.Parent). Once
+// the view has had the one-time fix, it also follows the team file: a tile
+// whose manager changed is placed again next to the new one, when that one
+// is on the map and named in the team file and the tile strays from its
+// block or sits above its manager's first row (stray); one within one cell
+// step of the block, or moved by hand, only
+// gets the new stamp. An old tile with no stamp whose manager
+// wasn't on the map at the fix gets the fix's rule when the manager shows
+// up: put back next to it if it strays, else only stamped. Nothing else
+// moves: a lead's reports stay where they are, tiles that overlap stay, and
+// an agent that leaves leaves a gap.
+func placeNew(l *Layout, m *Map, project map[string]string, now time.Time) {
+	kids, parent := treeOf(m)
+	stamp := func(id string, s Spot, p string, lead bool) {
+		s.Parent, s.Lead, s.Tree = p, lead, true
+		l.Nodes[id] = s
+	}
+	if l.Fixed >= fixVersion {
+		for _, n := range m.Nodes {
+			s, ok := l.Nodes[n.ID]
+			if !ok || s.Tree && s.Parent == n.Parent {
+				continue
+			}
+			_, mgrOn := l.Nodes[parent[n.ID]]
+			mgrOn = mgrOn && parent[n.ID] != ""
+			switch {
+			case !s.Tree && (s.Hand || n.Parent == ""):
+				stamp(n.ID, s, n.Parent, n.Role == RoleLead) // a stamp it never had
+			case !s.Tree:
+				// below, once its manager has a spot
+			case s.Hand:
+				stamp(n.ID, s, n.Parent, n.Role == RoleLead) // its line goes to it
+			case mgrOn && !n.DefaultParent && l.stray(n.ID, s, parent[n.ID], kids[parent[n.ID]]):
+				delete(l.Nodes, n.ID) // placed again below, next to its new manager
+			case mgrOn && !n.DefaultParent:
+				stamp(n.ID, s, n.Parent, n.Role == RoleLead) // already by its new manager's block
+			}
+		}
+	}
+	project = leadsJoin(project, kids, parent)
+	touched := map[string]bool{}
+	put := func(id, by string, p Point, lead bool) {
+		l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: now, Parent: by, Lead: lead, Tree: true}
+		touched[strings.ToLower(project[id])] = true
+	}
+	// A manager first, then its reports. One whose manager isn't on the
+	// map goes with the top agent's reports, stamped so (it moves once,
+	// when its manager shows up); one with no manager, at the map's end.
+	for progress := true; progress; {
+		progress = false
+		for _, n := range m.Nodes {
+			if _, ok := l.Nodes[n.ID]; ok {
+				continue
+			}
+			lead := n.Role == RoleLead
+			_, mok := l.Nodes[n.Parent]
+			_, rok := l.Nodes[m.root]
+			switch {
+			case parent[n.ID] != "" && mok:
+				put(n.ID, n.Parent, l.nearManager(n.ID, n.Parent, kids[n.Parent]), lead)
+			case parent[n.ID] != "":
+				continue // its manager gets a spot first
+			case n.Parent != "" && rok && m.root != n.ID:
+				put(n.ID, m.root, l.nearManager(n.ID, m.root, kids[m.root]), lead)
+			default:
+				put(n.ID, n.Parent, snapPoint(l.freeEnd()), lead)
+			}
+			progress = true
+		}
+	}
+	for _, n := range m.Nodes {
+		if _, ok := l.Nodes[n.ID]; !ok {
+			put(n.ID, n.Parent, snapPoint(l.freeEnd()), n.Role == RoleLead) // leads that loop
+		}
+	}
+	// An old tile with no stamp, nobody moved, whose manager is on the map
+	// now: the one-time fix's rule.
+	if l.Fixed >= fixVersion {
+		for _, n := range m.Nodes {
+			s, ok := l.Nodes[n.ID]
+			mgr := parent[n.ID]
+			if _, mok := l.Nodes[mgr]; !ok || s.Tree || s.Hand || !mok {
+				continue
+			}
+			if l.stray(n.ID, s, mgr, kids[mgr]) {
+				delete(l.Nodes, n.ID)
+				put(n.ID, mgr, l.nearManager(n.ID, mgr, kids[mgr]), n.Role == RoleLead)
+			} else {
+				stamp(n.ID, s, n.Parent, n.Role == RoleLead)
+			}
+		}
+	}
+	for _, g := range m.Groups {
+		k := strings.ToLower(g.Project)
+		if _, ok := l.Groups[k]; !ok {
+			touched[k] = true
+		}
+	}
+	if len(touched) > 0 {
+		frames(l, m, project, touched, now)
+	}
+}
+
+// One cell step on the map: a column of a team block across (a tile and the
+// gap between two columns), a row down.
+const (
+	colStep = tile + teamColGap // 168
+	rowStep = tile + teamRowGap // 192
+)
+
+// Ties among free cells at the same distance from a manager's reports
+// (nearManager). Option A: a column the block already uses first, so the
+// block grows down. Option B: a row it already uses first, so it grows
+// across. Pick one here.
+var tieRule = tieColumnsFirst
+
+const (
+	tieColumnsFirst = iota // A
+	tieRowsFirst           // B
+)
+
+// nearManager is a free cell for id next to the other reports of its
+// manager mgr: one cell step (colStep across, rowStep down) from any of them,
+// never above the manager's first row, then the next ring out, up to 12;
+// with no other reports, right under the manager first. The reports are
+// those of its block (block): one moved by hand counts only near the
+// others, so one dragged far away doesn't pull new agents after it. Among cells of one
+// ring, tieRule decides, then the row nearest the manager, the column
+// nearest it, and left before right. A cell is free when its tile and tag
+// clear every saved spot (agents gone but not yet forgotten too). Past 12
+// rings, the map's end.
+func (l *Layout) nearManager(id, mgr string, kids []string) Point {
+	ms := l.Nodes[mgr]
+	anchors, _, _, _, _ := l.block(id, mgr, kids, func(Spot) bool { return true })
+	cols, rows := map[float64]bool{}, map[float64]bool{}
+	for _, a := range anchors {
+		cols[a.X], rows[a.Y] = true, true
+	}
+	first := 1
+	if len(anchors) == 0 {
+		anchors, first = []Point{{ms.X, ms.Y + rowStep}}, 0
+	}
+	key := func(q Point) [2]bool {
+		if tieRule == tieRowsFirst {
+			return [2]bool{!rows[q.Y], !cols[q.X]}
+		}
+		return [2]bool{!cols[q.X], !rows[q.Y]}
+	}
+	less := func(a, b bool) int {
+		if a == b {
+			return 0
+		}
+		if !a {
+			return -1
+		}
+		return 1
+	}
+	for r := first; r <= 12; r++ {
+		seen := map[Point]bool{}
+		var cells []Point
+		for _, a := range anchors {
+			for dx := -r; dx <= r; dx++ {
+				for dy := -r; dy <= r; dy++ {
+					q := snapPoint(Point{a.X + float64(dx)*colStep, a.Y + float64(dy)*rowStep})
+					if max(abs(dx), abs(dy)) == r && q.Y >= ms.Y+rowStep && !seen[q] {
+						seen[q] = true
+						cells = append(cells, q)
+					}
+				}
+			}
+		}
+		slices.SortFunc(cells, func(a, b Point) int {
+			ka, kb := key(a), key(b)
+			if c := less(ka[0], kb[0]); c != 0 {
+				return c
+			}
+			if c := less(ka[1], kb[1]); c != 0 {
+				return c
+			}
+			if a.Y != b.Y {
+				return cmp.Compare(a.Y, b.Y)
+			}
+			if da, db := math.Abs(a.X-ms.X), math.Abs(b.X-ms.X); da != db {
+				return cmp.Compare(da, db)
+			}
+			return cmp.Compare(a.X, b.X)
+		})
+		for _, q := range cells {
+			if l.free(id, q) {
+				return q
+			}
+		}
+	}
+	return snapPoint(l.freeEnd())
+}
+
+func abs(i int) int {
+	if i < 0 {
+		return -i
+	}
+	return i
 }
 
 // gridVersion is the arrangement that put the map on the grid, as the design.
@@ -519,10 +788,9 @@ func boxesMeet(a, b Point) bool {
 // saved spots: hand spots never move (two that meet both stay), then the
 // rest in the map's order; a tile on one already kept moves to the nearest
 // free spot, searching outward a grid step (24) at a time, below its lead
-// and above its reports when such a spot is near. Live, a moved spot is
-// marked Live, so the next open arranges it. It reports whether it moved
-// any.
-func unstack(l *Layout, m *Map, now time.Time, live bool) bool {
+// and above its reports when such a spot is near. It reports whether it
+// moved any.
+func unstack(l *Layout, m *Map, now time.Time) bool {
 	order := make([]string, 0, len(m.Nodes))
 	for _, n := range m.Nodes {
 		if _, ok := l.Nodes[n.ID]; ok {
@@ -556,7 +824,7 @@ func unstack(l *Layout, m *Map, now time.Time, live bool) bool {
 				}
 			}
 			p = nearestFree(snapPoint(p), kept, lo, hi)
-			l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: now, Parent: s.Parent, Lead: s.Lead, Tree: s.Tree, Live: live || s.Live}
+			l.Nodes[id] = Spot{X: p.X, Y: p.Y, At: now, Parent: s.Parent, Lead: s.Lead, Tree: s.Tree}
 			moved = true
 		}
 		kept = append(kept, p)
@@ -590,69 +858,6 @@ func nearestFree(p Point, kept []Point, lo, hi float64) Point {
 		}
 	}
 	return p
-}
-
-// placeLive adds what l is missing for m without moving anything else (see
-// PlaceLive). It keeps the tree stamps as they were, so the next open sees
-// what changed. It reports whether it changed l.
-func placeLive(l *Layout, m *Map, project map[string]string, now time.Time) bool {
-	if l.Arranged < arrangeVersion || l.Rearrange || len(l.Nodes) == 0 {
-		return placeAll(l, m, project, now) // it migrates the view
-	}
-	clearHandLive(l)
-	kids, parent := treeOf(m)
-	project = leadsJoin(project, kids, parent)
-	// Linked to a new lead and not below it: off its spot, to be placed
-	// again, unless it was moved by hand.
-	for _, n := range m.Nodes {
-		s, ok := l.Nodes[n.ID]
-		p, pok := l.Nodes[parent[n.ID]]
-		if ok && !s.Hand && s.Tree && s.Parent != n.Parent && pok && s.Y <= p.Y {
-			delete(l.Nodes, n.ID)
-		}
-	}
-	// Every agent with no spot, once its lead has one: next to it. One whose
-	// lead isn't on the map (or whose leads loop) goes at the map's end.
-	var moved []string
-	put := func(id string, at Point) {
-		at = snapPoint(at)
-		l.Nodes[id] = Spot{X: at.X, Y: at.Y, At: now, Live: true}
-		moved = append(moved, id)
-	}
-	for progress := true; progress; {
-		progress = false
-		for _, n := range m.Nodes {
-			if _, ok := l.Nodes[n.ID]; ok {
-				continue
-			}
-			if p, ok := l.Nodes[parent[n.ID]]; ok {
-				put(n.ID, l.freeNear(n.ID, Point{p.X, p.Y}, kids[parent[n.ID]], m, project))
-				progress = true
-			} else if parent[n.ID] == "" {
-				put(n.ID, l.freeEnd())
-				progress = true
-			}
-		}
-	}
-	for _, n := range m.Nodes {
-		if _, ok := l.Nodes[n.ID]; !ok {
-			put(n.ID, l.freeEnd())
-		}
-	}
-	// The frames of the projects that gained an agent, and of any new project.
-	touched := map[string]bool{}
-	for _, id := range moved {
-		touched[strings.ToLower(project[id])] = true
-	}
-	for _, g := range m.Groups {
-		k := strings.ToLower(g.Project)
-		if _, ok := l.Groups[k]; !ok {
-			touched[k] = true
-		}
-	}
-	frames(l, m, project, touched, now)
-	unstacked := unstack(l, m, now, true)
-	return len(moved) > 0 || unstacked
 }
 
 // handKeep is how long the spot of a tile moved by hand outlasts its agent:
@@ -706,67 +911,15 @@ func treeOf(m *Map) (map[string][]string, map[string]string) {
 	return kids, parent
 }
 
-// freeNear is a free spot for id below its lead at lead: in the lead's
-// block (a column or row its other reports use), else the nearest one under
-// it, covering no tile or tag and no other project's frame. The nearest row
-// first, then the nearest to the lead's column.
-func (l *Layout) freeNear(id string, lead Point, kids []string, m *Map, project map[string]string) Point {
-	xs := map[float64]bool{}
-	ys := map[float64]bool{}
-	for k := -12; k <= 12; k++ {
-		xs[lead.X+float64(k)*(tile+teamColGap)] = true
-	}
-	for r := 1; r <= 24; r++ {
-		ys[lead.Y+float64(r)*(tile+teamRowGap)] = true
-	}
-	for _, k := range kids {
-		if s, ok := l.Nodes[k]; ok && k != id {
-			xs[s.X], ys[s.Y] = true, true
-			xs[s.X-tile-teamColGap], xs[s.X+tile+teamColGap] = true, true
-			ys[s.Y+tile+teamRowGap] = true
-		}
-	}
-	var cands []Point
-	for y := range ys {
-		if y <= lead.Y {
-			continue
-		}
-		for x := range xs {
-			cands = append(cands, Point{x, y})
-		}
-	}
-	slices.SortFunc(cands, func(a, b Point) int {
-		if a.Y != b.Y {
-			return cmp.Compare(a.Y, b.Y)
-		}
-		if da, db := math.Abs(a.X-lead.X), math.Abs(b.X-lead.X); da != db {
-			return cmp.Compare(da, db)
-		}
-		return cmp.Compare(a.X, b.X)
-	})
-	own := strings.ToLower(project[id])
-	for _, c := range cands {
-		if l.free(id, c, own) {
-			return c
-		}
-	}
-	return l.freeEnd()
-}
-
 // free says whether a tile for id at p, with its tag, keeps clear of every
-// other tile and tag (a cell's gap across, room for a channel down) and of
-// the frames of projects other than own.
-func (l *Layout) free(id string, p Point, own string) bool {
+// other saved spot's tile and tag (a cell's gap across, room for a channel
+// down). Frames don't count: the map doesn't draw them.
+func (l *Layout) free(id string, p Point) bool {
 	for other, s := range l.Nodes {
 		if other == id {
 			continue
 		}
 		if math.Abs(p.X-s.X) < CellW-0.5 && p.Y-tagRoom-teamRowGap/4 < s.Y+tile && s.Y-tagRoom < p.Y+tile+teamRowGap/4 {
-			return false
-		}
-	}
-	for k, f := range l.Groups {
-		if k != own && p.X < f.X+f.W && f.X < p.X+tile && p.Y-tagRoom < f.Y+f.H && f.Y < p.Y+tile {
 			return false
 		}
 	}

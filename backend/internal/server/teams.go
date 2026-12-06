@@ -48,7 +48,7 @@ func (s *Server) putTeams(w http.ResponseWriter, r *http.Request) {
 }
 
 // getMap: GET /v1/map?view=<name>&open=1, the agent map of one view (open:
-// the page is opening it, so it may be arranged).
+// the page is opening it, so it may make the one-time fix).
 func (s *Server) getMap(w http.ResponseWriter, r *http.Request) {
 	view, ok := viewOf(r)
 	if !ok {
@@ -80,11 +80,12 @@ func (s *Server) agentMap(r *http.Request, view string) teams.Map {
 				project[a.ID] = a.Project.Name
 			}
 		}
-		// Only the read that opens the map (?open=1) may arrange it; every
-		// other read and event: map places live, moving nothing but the
-		// agents that have to (a new one, or one linked to a new lead).
-		// Until the team file is known (read, or none there), nothing is
-		// saved: an upgrade on the flat tree would save a flat layout.
+		// Every read places only the agents that have to move (a new one, or
+		// one the team file links to a new manager); only the read that
+		// opens the map (?open=1) may also make the one-time fix and forget
+		// gone agents' spots. Until the team file is known (read, or none
+		// there), nothing is saved: placing on the flat tree would stamp
+		// every new agent with the top agent.
 		open := r.URL.Query().Get("open") == "1"
 		if !known {
 			s.Views.Show(view, &m, project, time.Now(), open)
