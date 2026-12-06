@@ -20,7 +20,8 @@ import (
 // ---- network listener: TLS 1.3, one client certificate per device ----------
 
 // NeedScope is the scope an API request needs: reading is view; acting on an
-// agent is act; stopping, restarting or adding agents is admin.
+// agent is act; stopping, restarting or adding agents, and changing the team
+// file, is admin.
 func NeedScope(method, path string) devices.Scope {
 	if method == http.MethodGet {
 		if path == "/v1/live" {
@@ -30,7 +31,7 @@ func NeedScope(method, path string) devices.Scope {
 	}
 	switch {
 	case strings.HasSuffix(path, "/dismiss"), strings.HasSuffix(path, "/resume"), strings.HasSuffix(path, "/handoff"),
-		path == "/v1/restore", strings.HasPrefix(path, "/v1/live/"):
+		path == "/v1/restore", strings.HasPrefix(path, "/v1/live/"), path == "/v1/teams":
 		return devices.Admin
 	}
 	return devices.Act

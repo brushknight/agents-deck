@@ -44,6 +44,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/service"
 	"github.com/brushknight/agents-deck/backend/internal/sim"
 	"github.com/brushknight/agents-deck/backend/internal/store"
+	"github.com/brushknight/agents-deck/backend/internal/teams"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
 	"github.com/brushknight/agents-deck/backend/internal/web"
 )
@@ -1331,6 +1332,16 @@ func serve(args []string) error {
 	adm.UsageEverySession = usageEverySession
 	// Each agent's project, by its folder.
 	st.Project = adm.ProjectOf
+	// The team file: the hierarchy on the agent map (a demo keeps it in memory).
+	teamsPath := paths.Teams()
+	if *demoMode {
+		teamsPath = ""
+	}
+	teamBook, err := teams.Open(teamsPath)
+	if err != nil {
+		log.Printf("team file: %v (no hierarchy until it is saved again)", err)
+	}
+	srv.Teams = teamBook
 	// MCP's project tools change the same list, through the same checks.
 	srv.Projects = adm.MCPProjects()
 	meter := proc.NewCPUMeter()

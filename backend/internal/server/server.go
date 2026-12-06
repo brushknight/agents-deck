@@ -28,6 +28,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/pki"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/store"
+	"github.com/brushknight/agents-deck/backend/internal/teams"
 )
 
 // Controller performs agent actions; the live daemon and demo mode implement it.
@@ -148,6 +149,9 @@ type Server struct {
 	// Projects is the project list MCP's project tools change (the admin
 	// service; nil: no project tools).
 	Projects ProjectBook
+	// Teams is the team file (teams.json): the hierarchy on the agent map.
+	// nil: none, and PUT /v1/teams is refused.
+	Teams *teams.Book
 
 	// Guard holds what can wait while the computer is busy (cpuguard):
 	// queued prompts. Starting agents is never held. nil: nothing is held.
@@ -222,6 +226,8 @@ func (s *Server) api() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"machines": ms})
 	})
+	mux.HandleFunc("GET /v1/teams", s.getTeams)
+	mux.HandleFunc("PUT /v1/teams", s.putTeams)
 	mux.HandleFunc("POST /v1/stash", s.postStash)
 	mux.HandleFunc("POST /v1/magic/view", s.postMagicView)
 	mux.HandleFunc("POST /v1/agents/{id}/answer", func(w http.ResponseWriter, r *http.Request) {

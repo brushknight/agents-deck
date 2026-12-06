@@ -17,6 +17,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
+	"github.com/brushknight/agents-deck/backend/internal/teams"
 )
 
 type fakeCtl struct{ calls []string }
@@ -329,6 +330,28 @@ func TestSessionTypedReplies(t *testing.T) {
 	b.send(&linkpb.Frame{Seq: 5, Body: &linkpb.Frame_GetState{GetState: &linkpb.GetState{}}})
 	if r := b.next(); r.Seq != 5 || r.GetResult().GetCode() != 204 {
 		t.Fatalf("get state without a subscription: %+v", r)
+	}
+}
+
+func TestSessionTeams(t *testing.T) {
+	srv, _ := testDeck(t)
+	book, _ := teams.Open("")
+	if err := book.Set(teams.File{Version: 1, Root: "a1", Teams: []teams.Team{{Name: "Shop", Project: "shop", Lead: "b2", Members: []string{"c3"}}},
+		ReportsTo: map[string]string{"z9": "a1"}}); err != nil {
+		t.Fatal(err)
+	}
+	srv.Teams = book
+	b := start(t, srv, Binary)
+	b.send(hi("board-3"))
+	b.next()
+	_ = srv.Devices.Approve("oled-tile-board3")
+	b.next()
+	b.send(&linkpb.Frame{Seq: 2, Body: &linkpb.Frame_GetTeams{GetTeams: &linkpb.GetTeams{}}})
+	r := b.next()
+	tf := r.GetTeamFile()
+	if r.Seq != 2 || tf.GetRoot() != "a1" || len(tf.GetTeams()) != 1 || tf.Teams[0].Lead != "b2" || tf.Teams[0].Members[0] != "c3" ||
+		len(tf.GetReportsTo()) != 1 || tf.ReportsTo[0].AgentId != "z9" {
+		t.Fatalf("team file: %+v", r)
 	}
 }
 
