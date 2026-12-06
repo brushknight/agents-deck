@@ -1221,6 +1221,7 @@ func serve(args []string) error {
 	var st *store.Store
 	var ctl server.Controller
 	var countMessages func(*traffic.Log, func() bool) // the real deck only (not a demo)
+	var agentOfProcess func(pid int) string           // the real deck only: MCP senders by process
 	var lc server.LocalController
 	var fleet *demo.Demo
 	var usageEverySession func(bool) error // nil in a demo
@@ -1268,6 +1269,7 @@ func serve(args []string) error {
 		}
 		usageEverySession = d.UsageEverySession
 		countMessages = d.CountMessages
+		agentOfProcess = d.AgentOfProcess
 		go d.WatchOrca()
 		go d.WatchHerdr()
 		go d.WatchCmux()
@@ -1365,6 +1367,7 @@ func serve(args []string) error {
 	}
 	srv.Traffic = traffic.Open(trafficDir, adm.TrafficDays)
 	go srv.Traffic.Run(context.Background().Done())
+	srv.AgentOfProcess = agentOfProcess
 	if countMessages != nil {
 		countMessages(srv.Traffic, adm.CountMessages) // messages between Claude sessions, from transcripts
 	}

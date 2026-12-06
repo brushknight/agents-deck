@@ -199,6 +199,10 @@ type Server struct {
 	// {"ports": serial ports, "boards": connected boards on either transport}.
 	LinkUpgrade http.HandlerFunc
 	LinkStatus  func() any
+	// AgentOfProcess is the agent whose Claude process is pid or one of its
+	// ancestors ("" for none): who sent an MCP call over agentctl mcp, when
+	// its environment didn't say (caller.go). nil: not matched by process.
+	AgentOfProcess func(pid int) string
 	// Admin serves the management API, /admin/v1 (internal/admin): on the
 	// unix socket and on the loopback dashboard behind its session, never on
 	// the network listener. nil: not served.
@@ -912,7 +916,9 @@ func ServeUnix(path string, h http.Handler) error {
 		l.Close()
 		return err
 	}
-	srv := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second}
+	// ConnContext: an MCP call's sender is matched by the pid on the other
+	// end of the socket too (caller.go).
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second, ConnContext: withConn}
 	return srv.Serve(l)
 }
 
