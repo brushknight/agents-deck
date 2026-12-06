@@ -141,6 +141,12 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
 - **One per turn, in order.** Queued prompts go in one at a time: each waits until the turn the one
   before it started has ended. `queue_position: front` puts a prompt before the ones queued earlier;
   `back` (the default) after them.
+- **A prompt that starts no turn holds the queue.** For a Claude agent (or one in an app), the deck sees each
+  turn start. If a queued prompt it typed in starts no turn within a minute, it wasn't taken (it may have
+  gone to a question or picker the deck read as idle). It goes back to the front of the queue, and nothing
+  more is typed in until the agent's status changes. `list_queue` shows `held` with why; `get_agent` and
+  `list_agents` show `queueHeld`; `send_prompt` to that agent says the queue holds. For a tool whose turns
+  the deck can't see (Codex, a shell), the next prompt goes a minute after the last.
 - **Questions are never answered for you.** While the agent waits on a question or a permission, its
   queue waits too, and the question stays on the deck for you (or the orchestrator, with `answer`).
   Once it is answered and that turn ends, the queue goes on.

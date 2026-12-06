@@ -129,6 +129,12 @@ PB_BIND(agentsdeck_link_v1_LimitSet, agentsdeck_link_v1_LimitSet, AUTO)
 PB_BIND(agentsdeck_link_v1_LimitWindow, agentsdeck_link_v1_LimitWindow, AUTO)
 
 
+PB_BIND(agentsdeck_link_v1_Notices, agentsdeck_link_v1_Notices, AUTO)
+
+
+PB_BIND(agentsdeck_link_v1_Notice, agentsdeck_link_v1_Notice, AUTO)
+
+
 PB_BIND(agentsdeck_link_v1_MoveAttention, agentsdeck_link_v1_MoveAttention, AUTO)
 
 
@@ -229,6 +235,8 @@ PB_BIND(agentsdeck_link_v1_FirmwareStatus, agentsdeck_link_v1_FirmwareStatus, AU
 
 
 PB_BIND(agentsdeck_link_v1_Project, agentsdeck_link_v1_Project, AUTO)
+
+
 
 
 

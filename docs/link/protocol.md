@@ -105,6 +105,7 @@ board                                   deck
   | 4 | `FIELDS_PROMPT` | `waiting` |
   | 8 | `FIELDS_NUMBERS` | `tokens cost_usd turns cpu` |
   | 16 | `FIELDS_LIMITS` | not an agent field: the board also gets `Limits` |
+  | 32 | `FIELDS_NOTICES` | not an agent field: the board also gets `Notices` |
 
   `id` and `slot` are always set. `fields: 0` means `FIELDS_TILE`.
 - **The "Needs you" grid.** `attention_slot` is the agent's spot on the "Needs you" screen, 1 to 16 (a
@@ -121,6 +122,13 @@ board                                   deck
   since the tool's last report. An agent whose account or model is out has `out_until_ms` set (rules in
   [protocol.md](../protocol.md#usage-limits)). Reset times are Unix ms; to show them as clock times
   ("thu 09:00") a board adds `Server.utc_offset_s` from `SnapshotBegin`, the deck's local time minus UTC.
+- **Notices.** With `FIELDS_NOTICES` the deck sends `Notices` after the snapshot's `SnapshotEnd` (when
+  there are any) and again whenever they change: what needs you outside an agent, one `Notice` per kind
+  (`NOTICE_TELEGRAM_APPROVAL`: chats waiting for approval; `NOTICE_TELEGRAM_ALERT`: open alerts) with its
+  count and `since_ms`, the oldest. An empty list means nothing needs you any more. Counts only: a board
+  can show "1 chat to approve" but can't approve, which only the deck's computer can (rules in
+  [protocol.md](../protocol.md#notices)). A kind a board doesn't know can be shown as a plain count or
+  left out.
 - **Updates.** When an agent changes in a way the board can see (a subscribed field), the deck resends
   that whole agent in `AgentChanged`. An agent that leaves the subscribed slots, or the deck, gets
   `AgentRemoved`.

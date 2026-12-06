@@ -493,6 +493,7 @@ type mcpAgentRow struct {
 	ContextPct     int        `json:"contextPct"`
 	Subagents      int        `json:"subagents"`
 	Queued         int        `json:"queued"`
+	QueueHeld      string     `json:"queueHeld,omitempty"` // its queue holds, and why (a delivered prompt started no turn)
 	Unseen         bool       `json:"finishedUnseen,omitempty"`
 	AcceptsPrompts bool       `json:"acceptsPrompts"`
 	Project        string     `json:"project,omitempty"` // its project's name
@@ -549,7 +550,9 @@ func toolListAgents(s *Server, who devices.Device, args mcpArgs) (string, error)
 		if project != "" && (a.Project == nil || (a.Project.ID != project && !strings.EqualFold(a.Project.Name, project))) {
 			continue
 		}
-		rows = append(rows, rowOf(a))
+		r := rowOf(a)
+		r.QueueHeld = s.queue.heldWhy(a.ID)
+		rows = append(rows, r)
 	}
 	return asJSON(map[string]any{"agents": rows}), nil
 }
@@ -596,6 +599,7 @@ func toolGetAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
 		Tokens: ag.Tokens, CostUSD: ag.CostUSD, Turns: ag.Turns, Subagents: ag.Subagents, Started: ag.StartedAt, Resumable: ag.Resumable}
 	f.LastPrompt, f.LastAnswer = ag.LastPrompt, ag.LastAnswer
 	f.Waiting = promptOf(ag.Waiting, true)
+	f.QueueHeld = s.queue.heldWhy(ag.ID)
 	if ag.Account != nil {
 		f.Account = ag.Account.Name
 	}
@@ -644,8 +648,13 @@ func toolSendPrompt(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	}
 	_ = json.Unmarshal(out, &r)
 	if r.Status == "queued" {
-		return asJSON(map[string]any{"status": "queued", "agent_id": id, "queue_id": r.ID, "position": r.Position,
-			"note": "typed in when " + id + "'s turn ends (status idle); list_queue shows it, cancel_queued takes it back"}), nil
+		res := map[string]any{"status": "queued", "agent_id": id, "queue_id": r.ID, "position": r.Position,
+			"note": "typed in when " + id + "'s turn ends (status idle); list_queue shows it, cancel_queued takes it back"}
+		if why := s.queue.heldWhy(id); why != "" {
+			res["held"] = why
+			res["note"] = id + "'s queue holds: " + why + ". Look at it with get_agent; list_queue shows what waits"
+		}
+		return asJSON(res), nil
 	}
 	if mode == "type" {
 		return "typed: " + id + " has the prompt in its own chat; if it was working, its tool holds it and reads it at its next step (the deck's queue doesn't list it)", nil
@@ -677,7 +686,11 @@ func toolListQueue(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	for i, q := range r.Queue {
 		rows = append(rows, row{q.ID, i + 1, q.Text, q.By, q.QueuedAt})
 	}
-	return asJSON(map[string]any{"agent_id": id, "queue": rows}), nil
+	res := map[string]any{"agent_id": id, "queue": rows}
+	if why := s.queue.heldWhy(id); why != "" {
+		res["held"] = why
+	}
+	return asJSON(res), nil
 }
 
 func toolCancelQueued(s *Server, who devices.Device, a mcpArgs) (string, error) {
