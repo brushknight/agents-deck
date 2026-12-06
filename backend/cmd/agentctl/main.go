@@ -162,7 +162,7 @@ const usage = `agentctl: runs and controls agents deck
                                  join code, join another machine's workspace, take one out
   agentctl telegram [--bridge <id>] [setup | chats | link <agent> [--chat <c>] | unlink [--chat <c>] |
                     answers telegram|mirror --chat <c> | approve [--chat <c>] [--yes] | deny [--chat <c>] |
-                    ack [<alert>] | drop | pair | user <id> | off]
+                    ack [<alert>] | drop [--chat <c>] | forget --chat <c> | pair | user <id> | off]
                                  Telegram bridges: what you send or forward to a bot, in your private
                                  chat or a linked group, goes to that chat's agent as one prompt;
                                  setup stores the bot token and pairs you; a new chat waits until
