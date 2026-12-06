@@ -30,6 +30,7 @@ message Frame {
     SnapshotEnd snapshot_end = 23;
     Magic magic = 24;                   // its part in the magic trick: after a SnapshotEnd when it has one, and when it changes (before the agent changes that follow)
     Limits limits = 25;                 // the accounts' usage limits (State.limits), with FIELDS_LIMITS: after a SnapshotEnd when there are any, and when they change
+    Notices notices = 26;               // what needs you outside an agent, as counts (State.notices), with FIELDS_NOTICES: after a SnapshotEnd when there are any, and when they change
 
     // Commands, board → deck: one per web API endpoint (docs/protocol.md).
     Answer answer = 30;            // POST /v1/agents/{id}/answer
@@ -157,6 +158,7 @@ enum FieldGroup {
   FIELDS_PROMPT = 4;     // waiting
   FIELDS_NUMBERS = 8;    // tokens, cost_usd, turns, cpu
   FIELDS_LIMITS = 16;    // not an agent field: the board also gets Limits frames
+  FIELDS_NOTICES = 32;   // not an agent field: the board also gets Notices frames
 }
 
 // ---- state ---------------------------------------------------------------
@@ -463,6 +465,27 @@ enum LimitLevel {
   LIMIT_NEAR = 1;  // 80 to 94%
   LIMIT_LOW = 2;   // 95 to 99%
   LIMIT_OUT = 3;   // 100%, or hit
+}
+
+// ---- notices -------------------------------------------------------------
+
+// Notices, deck to board: what needs you outside an agent, as counts only
+// (docs/protocol.md, "Notices"). No names, no ids and no actions: those stay
+// on the deck's computer. An empty list: nothing needs you.
+message Notices {
+  repeated Notice notices = 1;
+}
+
+message Notice {
+  NoticeKind kind = 1;
+  uint32 count = 2;
+  int64 since_ms = 3;  // the oldest one
+}
+
+enum NoticeKind {
+  NOTICE_UNKNOWN = 0;
+  NOTICE_TELEGRAM_APPROVAL = 1;  // Telegram chats waiting for approval (JSON "telegram_approval")
+  NOTICE_TELEGRAM_ALERT = 2;     // open Telegram alerts: repeated failed tries (JSON "telegram_alert")
 }
 
 // MoveAttention moves an agent on the "Needs you" grid, like Move on the deck.

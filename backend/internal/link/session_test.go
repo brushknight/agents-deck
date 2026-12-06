@@ -409,3 +409,77 @@ func TestSessionRestoreSome(t *testing.T) {
 		t.Fatalf("asked: %q", ctl.asked)
 	}
 }
+
+// notes is a NoticeSource the test changes.
+type notes struct {
+	mu sync.Mutex
+	ns []model.Notice
+}
+
+func (n *notes) Notices() []model.Notice { n.mu.Lock(); defer n.mu.Unlock(); return n.ns }
+func (n *notes) set(ns ...model.Notice)  { n.mu.Lock(); n.ns = ns; n.mu.Unlock() }
+
+// A board that subscribes with FIELDS_NOTICES gets what needs you outside
+// an agent, as counts, after the snapshot and when it changes; one that
+// doesn't never gets a Notices frame.
+func TestSessionNotices(t *testing.T) {
+	srv, _ := testDeck(t)
+	since := time.Date(2026, 12, 4, 9, 12, 0, 0, time.UTC)
+	src := &notes{}
+	src.set(model.Notice{Kind: model.NoticeTelegramApproval, Count: 1, Since: since})
+	srv.Store.Notices = src
+	b := start(t, srv, Binary)
+	b.send(hi("board-4"))
+	b.next() // welcome (pending)
+	b.send(&linkpb.Frame{Seq: 2, Body: &linkpb.Frame_Subscribe{Subscribe: &linkpb.Subscribe{Fields: uint32(linkpb.FieldGroup_FIELDS_TILE | linkpb.FieldGroup_FIELDS_NOTICES)}}})
+	_ = srv.Devices.Approve("oled-tile-board4")
+	b.next() // welcome (approved)
+	for f := b.next(); f.GetSnapshotEnd() == nil; f = b.next() {
+	}
+	n := b.next().GetNotices()
+	if len(n.GetNotices()) != 1 || n.Notices[0].Kind != linkpb.NoticeKind_NOTICE_TELEGRAM_APPROVAL || n.Notices[0].Count != 1 || n.Notices[0].SinceMs != since.UnixMilli() {
+		t.Fatalf("notices after the snapshot: %+v", n)
+	}
+	src.set(model.Notice{Kind: model.NoticeTelegramApproval, Count: 1, Since: since}, model.Notice{Kind: model.NoticeTelegramAlert, Count: 2, Since: since})
+	srv.Store.Touch()
+	for {
+		if n := b.next().GetNotices(); n != nil {
+			if len(n.Notices) != 2 || n.Notices[1].Kind != linkpb.NoticeKind_NOTICE_TELEGRAM_ALERT || n.Notices[1].Count != 2 {
+				t.Fatalf("changed: %+v", n)
+			}
+			break
+		}
+	}
+	src.set()
+	srv.Store.Touch()
+	for {
+		if n := b.next().GetNotices(); n != nil {
+			if len(n.Notices) != 0 {
+				t.Fatalf("cleared: %+v", n)
+			}
+			break
+		}
+	}
+
+	// Without FIELDS_NOTICES: none, ever.
+	b2 := start(t, srv, Binary)
+	b2.send(hi("board-5"))
+	b2.next()
+	b2.send(&linkpb.Frame{Seq: 2, Body: &linkpb.Frame_Subscribe{Subscribe: &linkpb.Subscribe{Fields: uint32(linkpb.FieldGroup_FIELDS_TILE)}}})
+	_ = srv.Devices.Approve("oled-tile-board5")
+	src.set(model.Notice{Kind: model.NoticeTelegramAlert, Count: 1, Since: since})
+	b2.next() // welcome (approved)
+	for f := b2.next(); f.GetSnapshotEnd() == nil; f = b2.next() {
+		if f.GetNotices() != nil {
+			t.Fatal("a Notices frame without FIELDS_NOTICES")
+		}
+	}
+	srv.Store.Touch()
+	time.Sleep(150 * time.Millisecond) // past the debounce: anything it would send is on the way
+	b2.send(&linkpb.Frame{Seq: 9, Body: &linkpb.Frame_Ping{Ping: &linkpb.Ping{}}})
+	for f := b2.next(); f.GetPong() == nil; f = b2.next() {
+		if f.GetNotices() != nil {
+			t.Fatal("a Notices frame without FIELDS_NOTICES")
+		}
+	}
+}

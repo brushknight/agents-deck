@@ -33,7 +33,8 @@ typedef enum _agentsdeck_link_v1_FieldGroup {
     agentsdeck_link_v1_FieldGroup_FIELDS_CARD = 2, /* ai_title, cwd, branch, model, model_label, effort, activity.detail, last_prompt, last_answer, last_answer_at, error, resumable, attached, subagents, started_at, updated_at, last_active, project_folder */
     agentsdeck_link_v1_FieldGroup_FIELDS_PROMPT = 4, /* waiting */
     agentsdeck_link_v1_FieldGroup_FIELDS_NUMBERS = 8, /* tokens, cost_usd, turns, cpu */
-    agentsdeck_link_v1_FieldGroup_FIELDS_LIMITS = 16 /* not an agent field: the board also gets Limits frames */
+    agentsdeck_link_v1_FieldGroup_FIELDS_LIMITS = 16, /* not an agent field: the board also gets Limits frames */
+    agentsdeck_link_v1_FieldGroup_FIELDS_NOTICES = 32 /* not an agent field: the board also gets Notices frames */
 } agentsdeck_link_v1_FieldGroup;
 
 typedef enum _agentsdeck_link_v1_Tool {
@@ -89,6 +90,12 @@ typedef enum _agentsdeck_link_v1_LimitLevel {
     agentsdeck_link_v1_LimitLevel_LIMIT_LOW = 2, /* 95 to 99% */
     agentsdeck_link_v1_LimitLevel_LIMIT_OUT = 3 /* 100%, or hit */
 } agentsdeck_link_v1_LimitLevel;
+
+typedef enum _agentsdeck_link_v1_NoticeKind {
+    agentsdeck_link_v1_NoticeKind_NOTICE_UNKNOWN = 0,
+    agentsdeck_link_v1_NoticeKind_NOTICE_TELEGRAM_APPROVAL = 1, /* Telegram chats waiting for approval (JSON "telegram_approval") */
+    agentsdeck_link_v1_NoticeKind_NOTICE_TELEGRAM_ALERT = 2 /* open Telegram alerts: repeated failed tries (JSON "telegram_alert") */
+} agentsdeck_link_v1_NoticeKind;
 
 typedef enum _agentsdeck_link_v1_Transport {
     agentsdeck_link_v1_Transport_TRANSPORT_UNSPECIFIED = 0,
@@ -392,6 +399,20 @@ typedef struct _agentsdeck_link_v1_Limits {
     pb_size_t sets_count;
     agentsdeck_link_v1_LimitSet sets[4];
 } agentsdeck_link_v1_Limits;
+
+typedef struct _agentsdeck_link_v1_Notice {
+    agentsdeck_link_v1_NoticeKind kind;
+    uint32_t count;
+    int64_t since_ms; /* the oldest one */
+} agentsdeck_link_v1_Notice;
+
+/* Notices, deck to board: what needs you outside an agent, as counts only
+ (docs/protocol.md, "Notices"). No names, no ids and no actions: those stay
+ on the deck's computer. An empty list: nothing needs you. */
+typedef struct _agentsdeck_link_v1_Notices {
+    pb_size_t notices_count;
+    agentsdeck_link_v1_Notice notices[4];
+} agentsdeck_link_v1_Notices;
 
 /* MoveAttention moves an agent on the "Needs you" grid, like Move on the deck. */
 typedef struct _agentsdeck_link_v1_MoveAttention {
@@ -733,6 +754,7 @@ typedef struct _agentsdeck_link_v1_Frame {
         agentsdeck_link_v1_SnapshotEnd snapshot_end;
         agentsdeck_link_v1_Magic magic; /* its part in the magic trick: after a SnapshotEnd when it has one, and when it changes (before the agent changes that follow) */
         agentsdeck_link_v1_Limits limits; /* the accounts' usage limits (State.limits), with FIELDS_LIMITS: after a SnapshotEnd when there are any, and when they change */
+        agentsdeck_link_v1_Notices notices; /* what needs you outside an agent, as counts (State.notices), with FIELDS_NOTICES: after a SnapshotEnd when there are any, and when they change */
         /* Commands, board → deck: one per web API endpoint (docs/protocol.md). */
         agentsdeck_link_v1_Answer answer; /* POST /v1/agents/{id}/answer */
         agentsdeck_link_v1_Focus focus; /* POST /v1/agents/{id}/focus */
@@ -800,8 +822,8 @@ extern "C" {
 #define _agentsdeck_link_v1_Scope_ARRAYSIZE ((agentsdeck_link_v1_Scope)(agentsdeck_link_v1_Scope_SCOPE_ADMIN+1))
 
 #define _agentsdeck_link_v1_FieldGroup_MIN agentsdeck_link_v1_FieldGroup_FIELDS_NONE
-#define _agentsdeck_link_v1_FieldGroup_MAX agentsdeck_link_v1_FieldGroup_FIELDS_LIMITS
-#define _agentsdeck_link_v1_FieldGroup_ARRAYSIZE ((agentsdeck_link_v1_FieldGroup)(agentsdeck_link_v1_FieldGroup_FIELDS_LIMITS+1))
+#define _agentsdeck_link_v1_FieldGroup_MAX agentsdeck_link_v1_FieldGroup_FIELDS_NOTICES
+#define _agentsdeck_link_v1_FieldGroup_ARRAYSIZE ((agentsdeck_link_v1_FieldGroup)(agentsdeck_link_v1_FieldGroup_FIELDS_NOTICES+1))
 
 #define _agentsdeck_link_v1_Tool_MIN agentsdeck_link_v1_Tool_TOOL_UNSPECIFIED
 #define _agentsdeck_link_v1_Tool_MAX agentsdeck_link_v1_Tool_TOOL_SIM
@@ -830,6 +852,10 @@ extern "C" {
 #define _agentsdeck_link_v1_LimitLevel_MIN agentsdeck_link_v1_LimitLevel_LIMIT_OK
 #define _agentsdeck_link_v1_LimitLevel_MAX agentsdeck_link_v1_LimitLevel_LIMIT_OUT
 #define _agentsdeck_link_v1_LimitLevel_ARRAYSIZE ((agentsdeck_link_v1_LimitLevel)(agentsdeck_link_v1_LimitLevel_LIMIT_OUT+1))
+
+#define _agentsdeck_link_v1_NoticeKind_MIN agentsdeck_link_v1_NoticeKind_NOTICE_UNKNOWN
+#define _agentsdeck_link_v1_NoticeKind_MAX agentsdeck_link_v1_NoticeKind_NOTICE_TELEGRAM_ALERT
+#define _agentsdeck_link_v1_NoticeKind_ARRAYSIZE ((agentsdeck_link_v1_NoticeKind)(agentsdeck_link_v1_NoticeKind_NOTICE_TELEGRAM_ALERT+1))
 
 #define _agentsdeck_link_v1_Transport_MIN agentsdeck_link_v1_Transport_TRANSPORT_UNSPECIFIED
 #define _agentsdeck_link_v1_Transport_MAX agentsdeck_link_v1_Transport_TRANSPORT_BLE
@@ -902,6 +928,9 @@ extern "C" {
 #define agentsdeck_link_v1_LimitSet_level_ENUMTYPE agentsdeck_link_v1_LimitLevel
 
 #define agentsdeck_link_v1_LimitWindow_level_ENUMTYPE agentsdeck_link_v1_LimitLevel
+
+
+#define agentsdeck_link_v1_Notice_kind_ENUMTYPE agentsdeck_link_v1_NoticeKind
 
 
 
@@ -984,6 +1013,8 @@ extern "C" {
 #define agentsdeck_link_v1_Limits_init_default   {0, {agentsdeck_link_v1_LimitSet_init_default, agentsdeck_link_v1_LimitSet_init_default, agentsdeck_link_v1_LimitSet_init_default, agentsdeck_link_v1_LimitSet_init_default}}
 #define agentsdeck_link_v1_LimitSet_init_default {_agentsdeck_link_v1_Tool_MIN, "", _agentsdeck_link_v1_LimitLevel_MIN, 0, 0, {agentsdeck_link_v1_LimitWindow_init_default, agentsdeck_link_v1_LimitWindow_init_default, agentsdeck_link_v1_LimitWindow_init_default, agentsdeck_link_v1_LimitWindow_init_default}}
 #define agentsdeck_link_v1_LimitWindow_init_default {"", 0, 0, _agentsdeck_link_v1_LimitLevel_MIN, 0, 0}
+#define agentsdeck_link_v1_Notices_init_default  {0, {agentsdeck_link_v1_Notice_init_default, agentsdeck_link_v1_Notice_init_default, agentsdeck_link_v1_Notice_init_default, agentsdeck_link_v1_Notice_init_default}}
+#define agentsdeck_link_v1_Notice_init_default   {_agentsdeck_link_v1_NoticeKind_MIN, 0, 0}
 #define agentsdeck_link_v1_MoveAttention_init_default {"", 0}
 #define agentsdeck_link_v1_Restore_init_default  {0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}}
 #define agentsdeck_link_v1_SetHat_init_default   {"", "", "", "", 0}
@@ -1057,6 +1088,8 @@ extern "C" {
 #define agentsdeck_link_v1_Limits_init_zero      {0, {agentsdeck_link_v1_LimitSet_init_zero, agentsdeck_link_v1_LimitSet_init_zero, agentsdeck_link_v1_LimitSet_init_zero, agentsdeck_link_v1_LimitSet_init_zero}}
 #define agentsdeck_link_v1_LimitSet_init_zero    {_agentsdeck_link_v1_Tool_MIN, "", _agentsdeck_link_v1_LimitLevel_MIN, 0, 0, {agentsdeck_link_v1_LimitWindow_init_zero, agentsdeck_link_v1_LimitWindow_init_zero, agentsdeck_link_v1_LimitWindow_init_zero, agentsdeck_link_v1_LimitWindow_init_zero}}
 #define agentsdeck_link_v1_LimitWindow_init_zero {"", 0, 0, _agentsdeck_link_v1_LimitLevel_MIN, 0, 0}
+#define agentsdeck_link_v1_Notices_init_zero     {0, {agentsdeck_link_v1_Notice_init_zero, agentsdeck_link_v1_Notice_init_zero, agentsdeck_link_v1_Notice_init_zero, agentsdeck_link_v1_Notice_init_zero}}
+#define agentsdeck_link_v1_Notice_init_zero      {_agentsdeck_link_v1_NoticeKind_MIN, 0, 0}
 #define agentsdeck_link_v1_MoveAttention_init_zero {"", 0}
 #define agentsdeck_link_v1_Restore_init_zero     {0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}}
 #define agentsdeck_link_v1_SetHat_init_zero      {"", "", "", "", 0}
@@ -1196,6 +1229,10 @@ extern "C" {
 #define agentsdeck_link_v1_LimitSet_as_of_ms_tag 4
 #define agentsdeck_link_v1_LimitSet_windows_tag  5
 #define agentsdeck_link_v1_Limits_sets_tag       1
+#define agentsdeck_link_v1_Notice_kind_tag       1
+#define agentsdeck_link_v1_Notice_count_tag      2
+#define agentsdeck_link_v1_Notice_since_ms_tag   3
+#define agentsdeck_link_v1_Notices_notices_tag   1
 #define agentsdeck_link_v1_MoveAttention_agent_id_tag 1
 #define agentsdeck_link_v1_MoveAttention_slot_tag 2
 #define agentsdeck_link_v1_Restore_agent_ids_tag 1
@@ -1348,6 +1385,7 @@ extern "C" {
 #define agentsdeck_link_v1_Frame_snapshot_end_tag 23
 #define agentsdeck_link_v1_Frame_magic_tag       24
 #define agentsdeck_link_v1_Frame_limits_tag      25
+#define agentsdeck_link_v1_Frame_notices_tag     26
 #define agentsdeck_link_v1_Frame_answer_tag      30
 #define agentsdeck_link_v1_Frame_focus_tag       31
 #define agentsdeck_link_v1_Frame_interrupt_tag   32
@@ -1401,6 +1439,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,agent_removed,body.agent_removed),  22)
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,snapshot_end,body.snapshot_end),  23) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,magic,body.magic),  24) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,limits,body.limits),  25) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,notices,body.notices),  26) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,answer,body.answer),  30) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,focus,body.focus),  31) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,interrupt,body.interrupt),  32) \
@@ -1452,6 +1491,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,get_teams,body.get_teams),  72)
 #define agentsdeck_link_v1_Frame_body_snapshot_end_MSGTYPE agentsdeck_link_v1_SnapshotEnd
 #define agentsdeck_link_v1_Frame_body_magic_MSGTYPE agentsdeck_link_v1_Magic
 #define agentsdeck_link_v1_Frame_body_limits_MSGTYPE agentsdeck_link_v1_Limits
+#define agentsdeck_link_v1_Frame_body_notices_MSGTYPE agentsdeck_link_v1_Notices
 #define agentsdeck_link_v1_Frame_body_answer_MSGTYPE agentsdeck_link_v1_Answer
 #define agentsdeck_link_v1_Frame_body_focus_MSGTYPE agentsdeck_link_v1_Focus
 #define agentsdeck_link_v1_Frame_body_interrupt_MSGTYPE agentsdeck_link_v1_Interrupt
@@ -1820,6 +1860,19 @@ X(a, STATIC,   SINGULAR, BOOL,     stale,             6)
 #define agentsdeck_link_v1_LimitWindow_CALLBACK NULL
 #define agentsdeck_link_v1_LimitWindow_DEFAULT NULL
 
+#define agentsdeck_link_v1_Notices_FIELDLIST(X, a) \
+X(a, STATIC,   REPEATED, MESSAGE,  notices,           1)
+#define agentsdeck_link_v1_Notices_CALLBACK NULL
+#define agentsdeck_link_v1_Notices_DEFAULT NULL
+#define agentsdeck_link_v1_Notices_notices_MSGTYPE agentsdeck_link_v1_Notice
+
+#define agentsdeck_link_v1_Notice_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UENUM,    kind,              1) \
+X(a, STATIC,   SINGULAR, UINT32,   count,             2) \
+X(a, STATIC,   SINGULAR, INT64,    since_ms,          3)
+#define agentsdeck_link_v1_Notice_CALLBACK NULL
+#define agentsdeck_link_v1_Notice_DEFAULT NULL
+
 #define agentsdeck_link_v1_MoveAttention_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, STRING,   agent_id,          1) \
 X(a, STATIC,   SINGULAR, UINT32,   slot,              2)
@@ -2094,6 +2147,8 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Magic_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_Limits_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_LimitSet_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_LimitWindow_msg;
+extern const pb_msgdesc_t agentsdeck_link_v1_Notices_msg;
+extern const pb_msgdesc_t agentsdeck_link_v1_Notice_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_MoveAttention_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_Restore_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_SetHat_msg;
@@ -2169,6 +2224,8 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_Limits_fields &agentsdeck_link_v1_Limits_msg
 #define agentsdeck_link_v1_LimitSet_fields &agentsdeck_link_v1_LimitSet_msg
 #define agentsdeck_link_v1_LimitWindow_fields &agentsdeck_link_v1_LimitWindow_msg
+#define agentsdeck_link_v1_Notices_fields &agentsdeck_link_v1_Notices_msg
+#define agentsdeck_link_v1_Notice_fields &agentsdeck_link_v1_Notice_msg
 #define agentsdeck_link_v1_MoveAttention_fields &agentsdeck_link_v1_MoveAttention_msg
 #define agentsdeck_link_v1_Restore_fields &agentsdeck_link_v1_Restore_msg
 #define agentsdeck_link_v1_SetHat_fields &agentsdeck_link_v1_SetHat_msg
@@ -2249,6 +2306,8 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_MoveAttention_size    19
 #define agentsdeck_link_v1_Move_size             19
 #define agentsdeck_link_v1_NetStatus_size        96
+#define agentsdeck_link_v1_Notice_size           19
+#define agentsdeck_link_v1_Notices_size          84
 #define agentsdeck_link_v1_Option_size           110
 #define agentsdeck_link_v1_Order_size            416
 #define agentsdeck_link_v1_Pet_size              127
