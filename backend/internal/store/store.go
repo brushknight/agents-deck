@@ -209,6 +209,9 @@ type Store struct {
 	// Limits is each account's usage limits, as the tools last reported
 	// them (nil: none are kept).
 	Limits func() []model.Limits
+	// Notices is what needs you outside an agent (nil: nothing can). Call
+	// Touch when its answer changes.
+	Notices model.NoticeSource
 	// Multi-node: Machine is this machine's name ("" without other machines:
 	// its agents then carry none); Remote is the other machines' agents, shown
 	// after this machine's own (nil: none).
@@ -521,7 +524,7 @@ func (s *Store) snapshot(withRemote bool) model.State {
 		places = append(places, where{e.Account, e.Transcript})
 	}
 	hat, account, project, queued, slow, pet, lims := s.Hat, s.Account, s.Project, s.Queued, s.Slow, s.Pet, s.Limits
-	machine, remote := s.Machine, s.Remote
+	machine, remote, notices := s.Machine, s.Remote, s.Notices
 	team, stuckAfter := s.Team, s.StuckAfter
 	s.mu.Unlock()
 	var after time.Duration
@@ -582,10 +585,15 @@ func (s *Store) snapshot(withRemote bool) model.State {
 	if team != nil {
 		team(agents)
 	}
+	var ns []model.Notice
+	if notices != nil {
+		ns = notices.Notices()
+	}
 	return model.State{
-		Server: model.Server{Name: s.Name, Version: s.Version, Time: time.Now().UTC()},
-		Agents: agents,
-		Limits: ls,
+		Server:  model.Server{Name: s.Name, Version: s.Version, Time: time.Now().UTC()},
+		Agents:  agents,
+		Limits:  ls,
+		Notices: ns,
 	}
 }
 
