@@ -52,6 +52,22 @@ Use the full path of `agentctl` when it isn't on Claude Code's `PATH` (Settings 
 transports check the token the same way: the same lookup, scopes, audit log and revocation. Without a
 valid token the first call (`initialize`) fails and says how to make one.
 
+## Which agent sent a call
+
+Every agent shares the token you gave it, so on its own a call only says `mcp:<token name>`. Agents the
+deck starts (and restarts or resumes) also get their deck id in `AGENTSDECK_AGENT_ID`. Over stdio,
+`agentctl mcp` sends that id with each call, and the deck records the sender as
+`mcp:<token name>/<agent id>`: in a queued prompt's `by` (`list_queue`, the agent's page), and in the
+audit log. That is how the agent map can draw a prompt from the agent that sent it.
+
+- **A label, never a permission.** The token's scope alone decides what a call may do. Naming an agent,
+  even one started with a stronger token, gains nothing.
+- **Ignored when it doesn't fit.** An id that isn't one of this computer's agents, or isn't shaped like
+  an id, is dropped, and the call goes on as the token alone. It is never an error.
+- **Stdio only.** The HTTP transport's headers are fixed when it is added, for every session alike, so
+  its calls stay `mcp:<token name>`, as do sessions you started by hand. The MCP client has to pass its
+  environment on to `agentctl mcp`; Claude Code does.
+
 ## Tools
 
 Every tool call runs the deck's `/v1` API as the token (`mcp:<name>`), through the same scope check
@@ -161,7 +177,8 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
   Queueing and cancelling need `act`, as sending does; `list_queue` needs `view`.
 - **Stored as a hash.** `mcp-tokens.json` in the data folder (0600) holds names, scopes and SHA-256
   hashes, never tokens. A revoked token's hash is dropped.
-- **Audited.** Every call that changes something is in `audit.log` under `mcp:<name>`, for example
+- **Audited.** Every call that changes something is in `audit.log` under `mcp:<name>` (with
+  `/<agent id>` when the deck knows the sender; see above), for example
   `{"device": "mcp:claude-main", "action": "POST /v1/agents/k3f9a2/prompt", "status": 204}`, and
   `"action": "start agent"` for `start_agent`. A queued prompt has its id in `detail`
   (`"status": 202, "detail": "queued q7m2x0d at the back"`; a cancel `"cancelled q7m2x0d"`), and the
