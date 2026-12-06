@@ -200,6 +200,9 @@ type Settings struct {
 	// StuckAfterMinutes: an agent working or waiting with no status change
 	// for this long is stuck; 0 = never.
 	StuckAfterMinutes int `json:"stuckAfterMinutes"`
+	// TrafficDays: how many days of traffic files (traffic/ in the data
+	// folder) to keep.
+	TrafficDays int `json:"trafficDays"`
 
 	// Network: paired boards and phones may connect over the network
 	// (config.json deviceAddr). NetworkRunning is what this run of the
@@ -255,7 +258,8 @@ func (a *Admin) SettingsNow() Settings {
 	pc := pets.ConfigOf(cfg["pets"])
 	s.Pets, s.PetFirstLevel, s.PetStep = pc.On, pc.FirstLevel, pc.Step
 	s.CPUGuard = cpuguard.FromConfig(cfg["cpuGuard"])
-	s.StuckAfterMinutes = stuckMinutes(cfg)
+	s.StuckAfterMinutes = a.settings().stuck.from(cfg)
+	s.TrafficDays = a.settings().traffic.from(cfg)
 	s.Network = str(cfg, "deviceAddr", ":7341") != ""
 	s.NetworkRunning = a.NetworkOn
 	if a.WifiSSID != nil {
@@ -285,6 +289,7 @@ type SettingsPatch struct {
 	PetFirstLevel     *int64         `json:"petFirstLevel"`
 	PetStep           *float64       `json:"petStep"`
 	StuckAfterMinutes *int           `json:"stuckAfterMinutes"`
+	TrafficDays       *int           `json:"trafficDays"`
 	Network           *bool          `json:"network"`
 	Magic             *devices.Magic `json:"magic"` // the whole setting
 	// CPUGuard: the keys given change ({"hold": false}), the others stay.
@@ -332,6 +337,9 @@ func (a *Admin) patchSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	case p.StuckAfterMinutes != nil && !validStuckMinutes(*p.StuckAfterMinutes):
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("stuckAfterMinutes is 0 (never) or %d to %d", MinStuckAfter, MaxStuckAfter))
+		return
+	case p.TrafficDays != nil && !validTrafficDays(*p.TrafficDays):
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("trafficDays is %d to %d", MinTrafficDays, MaxTrafficDays))
 		return
 	case p.StartAtLogin != nil && a.Login == nil:
 		writeErr(w, http.StatusNotImplemented, "starting at login is not available on this platform")
@@ -418,6 +426,9 @@ func (a *Admin) patchSettings(w http.ResponseWriter, r *http.Request) {
 		if p.StuckAfterMinutes != nil {
 			cfg["stuckAfter"] = *p.StuckAfterMinutes
 		}
+		if p.TrafficDays != nil {
+			cfg["trafficDays"] = *p.TrafficDays
+		}
 		if p.Network != nil {
 			if *p.Network {
 				cfg["deviceAddr"] = ":7341"
@@ -432,7 +443,10 @@ func (a *Admin) patchSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.StuckAfterMinutes != nil {
-		a.setStuckMinutes(*p.StuckAfterMinutes)
+		a.settings().stuck.set(*p.StuckAfterMinutes)
+	}
+	if p.TrafficDays != nil {
+		a.settings().traffic.set(*p.TrafficDays) // the next prune keeps that many days
 	}
 	if (p.Pets != nil || petLevels || p.StuckAfterMinutes != nil) && a.Store != nil {
 		a.Store.Touch() // the screens draw the pets (or stop, or the new levels), or the new stuck marks
