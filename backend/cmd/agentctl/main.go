@@ -1364,6 +1364,7 @@ func serve(args []string) error {
 	}
 	srv.Traffic = traffic.Open(trafficDir, adm.TrafficDays)
 	go srv.Traffic.Run(context.Background().Done())
+	srv.Links = linkBook
 	srv.AgentOfProcess = agentOfProcess
 	if countMessages != nil {
 		countMessages(srv.Traffic, adm.CountMessages) // messages between Claude sessions, from transcripts

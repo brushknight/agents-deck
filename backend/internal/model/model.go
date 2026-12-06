@@ -160,6 +160,9 @@ type Agent struct {
 	// Stuck: working or waiting with no status change for "stuck after"
 	// (store.Stuck).
 	Stuck bool `json:"stuck"`
+	// Rank: 0 to 100, 50 until it is set (store.SetRank). The agent map draws
+	// the end of a link with the higher rank on top.
+	Rank int `json:"rank"`
 }
 
 // Hat is the pixel hat an agent wears, picked by its working folder: shape

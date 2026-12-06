@@ -539,7 +539,9 @@ func (s *Store) snapshot(withRemote bool) model.State {
 	}
 	places := make([]where, 0, len(s.entries))
 	for _, e := range s.entries {
-		agents = append(agents, e.A)
+		a := e.A
+		a.Rank = e.RankOf()
+		agents = append(agents, a)
 		places = append(places, where{e.Account, e.Transcript, e.ProjectSet, e.ProjectID})
 	}
 	hat, account, project, queued, slow, pet, lims := s.Hat, s.Account, s.Project, s.Queued, s.Slow, s.Pet, s.Limits

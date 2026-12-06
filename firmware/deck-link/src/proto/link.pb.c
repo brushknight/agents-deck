@@ -99,6 +99,9 @@ PB_BIND(agentsdeck_link_v1_HatchPet, agentsdeck_link_v1_HatchPet, AUTO)
 PB_BIND(agentsdeck_link_v1_ListMachines, agentsdeck_link_v1_ListMachines, AUTO)
 
 
+PB_BIND(agentsdeck_link_v1_GetLinks, agentsdeck_link_v1_GetLinks, AUTO)
+
+
 PB_BIND(agentsdeck_link_v1_Move, agentsdeck_link_v1_Move, AUTO)
 
 
@@ -178,6 +181,12 @@ PB_BIND(agentsdeck_link_v1_AccountInfo, agentsdeck_link_v1_AccountInfo, AUTO)
 
 
 PB_BIND(agentsdeck_link_v1_MachineList, agentsdeck_link_v1_MachineList, 2)
+
+
+PB_BIND(agentsdeck_link_v1_LinkList, agentsdeck_link_v1_LinkList, 2)
+
+
+PB_BIND(agentsdeck_link_v1_AgentLink, agentsdeck_link_v1_AgentLink, AUTO)
 
 
 PB_BIND(agentsdeck_link_v1_MachineInfo, agentsdeck_link_v1_MachineInfo, AUTO)
