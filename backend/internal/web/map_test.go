@@ -41,7 +41,7 @@ const linesCheck = `
 import { pipeRouter } from './map.js';
 const fail = (m) => { console.error(m); process.exitCode = 1; };
 const T = 120, TAG = 24; // a tile, and its project tag over it (6 up, 18 high)
-const node = (id, x, y) => ({ id, x, y, rank: 50, stuck: false });
+const node = (id, x, y, rank = 50) => ({ id, x, y, rank, stuck: false });
 // on: whether a point is on the edge of a tile.
 const on = (p, n) => (Math.abs(p.y - n.y) < 1 || Math.abs(p.y - n.y - T) < 1) && p.x >= n.x - 1 && p.x <= n.x + T + 1
   || (Math.abs(p.x - n.x) < 1 || Math.abs(p.x - n.x - T) < 1) && p.y >= n.y - 1 && p.y <= n.y + T + 1;
@@ -52,7 +52,7 @@ function check(name, nodes, lines) {
   const pipes = pipeRouter.layPipes(lines, at);
   if (pipes.length !== lines.length) fail(name + ': ' + pipes.length + ' pipes for ' + lines.length + ' links');
   for (const [x, y] of lines) {
-    // For equal ranks the router may lay a line the other way round: the upper tile leads.
+    // The router lays a line from the tile higher on the map, whatever order it came in.
     const p = pipes.find((q) => q.a === x && q.b === y || q.a === y && q.b === x);
     if (!p) { fail(name + ': no pipe ' + x + ' to ' + y); continue; }
     const a = p.a, b = p.b;
@@ -97,5 +97,12 @@ for (const p of pp) {
   if (len(p) > direct + 1) fail('equal, below: ' + p.b + ' takes ' + len(p) + ' where ' + direct + ' would do');
 }
 if (pp.length === 2 && (pp[0].pts.length !== pp[1].pts.length || Math.abs(len(pp[0]) - len(pp[1])) > 2 * 24)) fail('equal, below: the two lines differ: ' + JSON.stringify(pp.map((p) => p.pts)));
+// Lines follow positions, not ranks: the lower-ranked tile sits higher on the map, so the line
+// runs from its bottom down to the higher-ranked tile's top, sent as [higher rank, lower rank].
+const ip = check('rank inverted', [node('lo', 12, 12, 30), node('hi', 12, 396, 90)], [['hi', 'lo']]);
+if (ip[0] && (ip[0].a !== 'lo' || ip[0].pts.length !== 2 || Math.abs(ip[0].pts[0].y - (12 + T)) > 1 || Math.abs(ip[0].pts[1].y - 396) > 1)) fail('rank inverted: not straight down from lo: ' + JSON.stringify(ip[0]));
+// Two level tiles with nothing between them: one straight run, side to side.
+const sp = check('level, side by side', [node('s1', 0, 12), node('s2', 168, 12)], [['s2', 's1']]);
+if (sp[0] && (sp[0].pts.length !== 2 || Math.abs(sp[0].pts[0].y - sp[0].pts[1].y) > 0.5 || Math.abs(sp[0].pts[0].x - sp[0].pts[1].x) !== 48)) fail('level, side by side: not straight across: ' + JSON.stringify(sp[0].pts));
 console.log(process.exitCode ? 'FAIL' : 'ok');
 `

@@ -33,7 +33,7 @@ var linkTools = []mcpTool{
 			"problems_only": prop("boolean", "Only agents below that are stuck or have an error, and the agents on the way to them. Default false."),
 		}), Annotations: map[string]any{"readOnlyHint": true}},
 	{Name: "link_agents", Title: "Link two agents",
-		Description: "Links two agents: the agent map draws a line between them, the one with the higher rank on top. " +
+		Description: "Links two agents: the agent map draws a line between them. " +
 			"You may link agents ranked below you, and yourself with any agent. Needs scope admin.",
 		InputSchema: schema([]string{"agent_id", "other_id"}, map[string]any{"agent_id": agentIDProp, "other_id": otherIDProp})},
 	{Name: "unlink_agents", Title: "Unlink two agents",
