@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -119,5 +120,49 @@ func TestRemovedHook(t *testing.T) {
 	s.Remove("zz")
 	if strings.Join(told, " ") != "a1" {
 		t.Errorf("told %v", told)
+	}
+}
+
+// agents.json keeps a rank only once it is set, and then on the record, not
+// in the agent's snapshot: a saved "rank": 0 would read as a rank of 0.
+func TestSavedRecordRank(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agents.json")
+	s := New(path, "test", "0")
+	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "a1"}})
+	s.Add(&Entry{A: model.Agent{ID: "b2", Title: "b2"}})
+	if err := s.SetRank("b2", 0); err != nil {
+		t.Fatal(err)
+	}
+	s.Flush()
+	raw, _ := os.ReadFile(path)
+	var recs []struct {
+		Agent map[string]any
+		Rank  *int
+	}
+	if err := json.Unmarshal(raw, &recs); err != nil || len(recs) != 2 {
+		t.Fatalf("file: %v %s", err, raw)
+	}
+	for _, r := range recs {
+		if _, ok := r.Agent["rank"]; ok {
+			t.Errorf("%v: rank saved in the snapshot: %s", r.Agent["id"], raw)
+		}
+		switch r.Agent["id"] {
+		case "a1":
+			if r.Rank != nil {
+				t.Errorf("a1: a rank saved though never set: %d", *r.Rank)
+			}
+		case "b2":
+			if r.Rank == nil || *r.Rank != 0 {
+				t.Errorf("b2: the rank set (0) not saved: %v", r.Rank)
+			}
+		}
+	}
+	l := New(path, "test", "0")
+	l.Load()
+	if a, _ := l.Rank("a1"); a != DefaultRank {
+		t.Errorf("a1 reloaded at %d", a)
+	}
+	if b, _ := l.Rank("b2"); b != 0 {
+		t.Errorf("b2 reloaded at %d", b)
 	}
 }
