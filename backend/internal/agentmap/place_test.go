@@ -215,3 +215,37 @@ func TestUnstack(t *testing.T) {
 		t.Errorf("c3 still on a1: %+v", c)
 	}
 }
+
+// The upgrade from the team map: a dragged spot saved by arrangement 10 has
+// no project stamp. With its agent in a project, it stays where it was, still
+// dragged, on the open, the next read and the next open.
+func TestUpgradeKeepsDragged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ViewsFile)
+	old := `{"version": 1, "views": {"Desk": {"zoom": 1, "center": {"x": 0, "y": 0}, "arranged": 10, "nodes": {
+	  "g2": {"x": 2004, "y": 1236, "at": "2026-02-01T09:00:00Z", "hand": true},
+	  "g1": {"x": 12, "y": 12, "at": "2026-02-01T09:00:00Z"}}}}}`
+	os.WriteFile(path, []byte(old), 0o600)
+	v, _ := OpenViews(path)
+	want := v.Get("Desk").Nodes["g2"]
+	agents := garden()
+	check := func(when string, got map[string]Point) {
+		t.Helper()
+		s := v.Get("Desk").Nodes["g2"]
+		if s.X != want.X || s.Y != want.Y || !s.At.Equal(want.At) || !s.Hand {
+			t.Errorf("%s: dragged g2 changed: %+v, was %+v", when, s, want)
+		}
+		if got["g2"] != (Point{want.X, want.Y}) {
+			t.Errorf("%s: g2 shown at %v", when, got["g2"])
+		}
+	}
+	check("open", spots(place(t, v, "Desk", agents, nil, t0)))
+	if s := v.Get("Desk").Nodes["g2"]; s.Project != "garden" {
+		t.Errorf("g2 not stamped with its project: %+v", s)
+	}
+	stamped, _ := json.Marshal(v.Get("Desk").Nodes["g2"])
+	check("read", show(v, "Desk", agents, t0.Add(time.Minute)))
+	check("second open", spots(place(t, v, "Desk", agents, nil, t0.Add(2*time.Minute))))
+	if again, _ := json.Marshal(v.Get("Desk").Nodes["g2"]); string(again) != string(stamped) {
+		t.Errorf("g2's spot changed after the first open: %s -> %s", stamped, again)
+	}
+}
