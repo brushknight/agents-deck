@@ -896,11 +896,22 @@ function hierarchyPipes(m, at, router) {
   return hierMemo.pipes;
 }
 
+/** upperFirst: a line's two agents in the order the router lays them, lead first. The server sends
+ * [higher rank, lower rank], and for two of the same rank the smaller id first, which says nothing
+ * about where they sit; so for equal ranks the tile higher on the map leads, and the line runs
+ * down from its bottom to the other's top, as for any report below its lead. A pipe's a and b
+ * follow this order. @param {Map<string, MapNode>} at @returns {(l: string[]) => string[]} */
+const upperFirst = (at) => (l) => {
+  const x = at.get(l[0]), y = at.get(l[1]);
+  return x && y && x.rank === y.rank && y.y < x.y - T / 2 ? [l[1], l[0]] : l;
+};
+
 /** layPipes lays out the pipes of these lines, bundled as the design: each from the higher agent
  * down into the lower one. A line between two agents on one row (two of the same rank, say) goes
  * out of the higher one's bottom and into the other's side. @param {string[][]} lines [higher rank,
  * lower rank] @param {Map<string, MapNode>} at @returns {MapPipe[]} */
 function layPipes(lines, at) {
+  lines = lines.map(upperFirst(at));
   const led = new Set(lines.map((l) => l[1]));
   const kids = new Map();
   for (const [p, c] of lines) {

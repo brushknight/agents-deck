@@ -51,9 +51,11 @@ function check(name, nodes, lines) {
   const at = new Map(nodes.map((n) => [n.id, n]));
   const pipes = pipeRouter.layPipes(lines, at);
   if (pipes.length !== lines.length) fail(name + ': ' + pipes.length + ' pipes for ' + lines.length + ' links');
-  for (const [a, b] of lines) {
-    const p = pipes.find((q) => q.a === a && q.b === b);
-    if (!p) { fail(name + ': no pipe ' + a + ' to ' + b); continue; }
+  for (const [x, y] of lines) {
+    // For equal ranks the router may lay a line the other way round: the upper tile leads.
+    const p = pipes.find((q) => q.a === x && q.b === y || q.a === y && q.b === x);
+    if (!p) { fail(name + ': no pipe ' + x + ' to ' + y); continue; }
+    const a = p.a, b = p.b;
     const first = p.pts[0], last = p.pts[p.pts.length - 1];
     if (!on(first, at.get(a))) fail(name + ': ' + a + '-' + b + ' starts off ' + a + ': ' + JSON.stringify(first));
     if (!on(last, at.get(b))) fail(name + ': ' + a + '-' + b + ' ends off ' + b + ': ' + JSON.stringify(last));
@@ -78,7 +80,22 @@ if (starts.size !== hp.length) fail('one hub: ' + hp.length + ' pipes leave from
 // Links between equal ranks: tiles side by side on one row, linked as [smaller id, larger id].
 check('equal ranks', [node('e1', 0, 12), node('e2', 168, 12), node('e3', 336, 12), node('e4', 504, 12)],
   [['e1', 'e2'], ['e1', 'e4'], ['e2', 'e3']]);
-// The same, one row lower than the other: a link drawn up a row.
-check('equal, apart', [node('f1', 0, 204), node('f2', 336, 12)], [['f1', 'f2']]);
+// The same, one row lower than the other: drawn down from the upper tile.
+const fp = check('equal, apart', [node('f1', 0, 204), node('f2', 336, 12)], [['f1', 'f2']]);
+if (fp[0] && fp[0].a !== 'f2') fail('equal, apart: led by ' + fp[0].a + ', not the upper tile f2');
+// One tile linked with two tiles below it, all of one rank (no rank set yet), the ids sorting the
+// lower tiles first as the server sends them: both lines run from the upper tile's bottom to each
+// lower tile's top, the same way, and no longer than straight down and across.
+const pn = [node('m9', 12, 12), node('a1', -156, 396), node('c3', 180, 396)];
+const pp = check('equal, below', pn, [['a1', 'm9'], ['c3', 'm9']]);
+const len = (p) => p.pts.slice(1).reduce((s, q, i) => s + Math.abs(q.x - p.pts[i].x) + Math.abs(q.y - p.pts[i].y), 0);
+for (const p of pp) {
+  const lo = pn.find((n) => n.id === p.b), first = p.pts[0], last = p.pts[p.pts.length - 1];
+  if (p.a !== 'm9') fail('equal, below: ' + p.b + ' led by ' + p.a);
+  else if (Math.abs(first.y - (12 + T)) > 1 || Math.abs(last.y - lo.y) > 1) fail('equal, below: ' + p.b + ' not bottom to top: ' + JSON.stringify(p.pts));
+  const direct = Math.abs(last.x - first.x) + Math.abs(last.y - first.y);
+  if (len(p) > direct + 1) fail('equal, below: ' + p.b + ' takes ' + len(p) + ' where ' + direct + ' would do');
+}
+if (pp.length === 2 && (pp[0].pts.length !== pp[1].pts.length || Math.abs(len(pp[0]) - len(pp[1])) > 2 * 24)) fail('equal, below: the two lines differ: ' + JSON.stringify(pp.map((p) => p.pts)));
 console.log(process.exitCode ? 'FAIL' : 'ok');
 `
