@@ -1,16 +1,13 @@
 // Package traffic records who sent what kind of call to which agent: a
 // prompt, an answer, an interrupt, a cancel, a start or a restart. Never the
 // text of anything: an event names agents by id, the kind, the transport and
-// the time, and nothing else. The agent map draws the live part; the day
-// files keep it for statistics later.
+// the time, and nothing else. It lives in memory only, for the agent map's
+// comets and pairs: nothing about traffic is written to disk, and a restart
+// starts it empty.
 package traffic
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 )
@@ -40,13 +37,12 @@ const (
 // Unknown is Event.From for an MCP call that didn't say which agent sent it.
 const Unknown = "unknown"
 
-// Sizes of what is kept in memory.
+// Sizes of what is kept in memory: all of it is bounded.
 const (
-	RingSize    = 500            // the last events
-	PairWindow  = 24 * time.Hour // per-pair counts reach this far back
-	PairMax     = 5000           // event times kept per pair (the oldest go first)
-	DefaultDays = 90             // day files kept
-	pruneEvery  = 6 * time.Hour
+	RingSize   = 500            // the last events
+	PairWindow = 24 * time.Hour // per-pair counts reach this far back
+	PairMax    = 5000           // event times kept per pair (the oldest go first)
+	MaxPairs   = 2000           // pairs kept at once (the one heard from longest ago goes first)
 )
 
 // Event is one call aimed at an agent. It carries no text, ever.
@@ -71,12 +67,8 @@ type Pair struct {
 
 type pairKey struct{ from, to, kind string }
 
-// Log keeps the live traffic in memory and appends every event to the day
-// file traffic/YYYY-MM-DD.jsonl (UTC dates, mode 0600) under its folder.
+// Log keeps the traffic of the last PairWindow in memory.
 type Log struct {
-	dir  string // "" = memory only (demo, tests)
-	days func() int
-
 	mu    sync.Mutex
 	ring  []Event // oldest first, at most RingSize
 	pairs map[pairKey][]time.Time
@@ -84,14 +76,13 @@ type Log struct {
 	now   func() time.Time
 }
 
-// Open starts a log whose day files go in dir ("" = memory only). days says
-// how many days of files to keep (nil, or a value under 1: DefaultDays).
-func Open(dir string, days func() int) *Log {
-	return &Log{dir: dir, days: days, pairs: map[pairKey][]time.Time{}, subs: map[chan Event]bool{}, now: time.Now}
+// New starts an empty log.
+func New() *Log {
+	return &Log{pairs: map[pairKey][]time.Time{}, subs: map[chan Event]bool{}, now: time.Now}
 }
 
-// Add records e (its At set now when zero): in memory, in its day file, and
-// to every subscriber.
+// Add records e (its At set now when zero), in memory, and sends it to every
+// subscriber.
 func (l *Log) Add(e Event) {
 	l.mu.Lock()
 	if e.At.IsZero() {
@@ -109,8 +100,8 @@ func (l *Log) Add(e Event) {
 	}
 	l.pairs[k] = ts
 	l.trim(e.At)
-	if l.dir != "" {
-		l.write(e)
+	for len(l.pairs) > MaxPairs {
+		l.dropOldest()
 	}
 	subs := make([]chan Event, 0, len(l.subs))
 	for c := range l.subs {
@@ -139,19 +130,17 @@ func (l *Log) trim(now time.Time) {
 	}
 }
 
-// write appends e to its day file. Called with mu held; a failure loses this
-// one line, never the call.
-func (l *Log) write(e Event) {
-	if err := os.MkdirAll(l.dir, 0o700); err != nil {
-		return
+// dropOldest forgets the pair heard from longest ago. Called with mu held.
+func (l *Log) dropOldest() {
+	var old pairKey
+	var at time.Time
+	first := true
+	for k, ts := range l.pairs {
+		if last := ts[len(ts)-1]; first || last.Before(at) {
+			old, at, first = k, last, false
+		}
 	}
-	f, err := os.OpenFile(filepath.Join(l.dir, e.At.Format(time.DateOnly)+".jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	b, _ := json.Marshal(e)
-	_, _ = f.Write(append(b, '\n'))
+	delete(l.pairs, old)
 }
 
 // Recent is the last events, oldest first.
@@ -194,45 +183,5 @@ func (l *Log) Subscribe() (<-chan Event, func()) {
 		l.mu.Lock()
 		delete(l.subs, c)
 		l.mu.Unlock()
-	}
-}
-
-// Prune deletes day files older than the days to keep.
-func (l *Log) Prune() {
-	if l.dir == "" {
-		return
-	}
-	days := DefaultDays
-	if l.days != nil && l.days() >= 1 {
-		days = l.days()
-	}
-	l.mu.Lock()
-	now := l.now().UTC()
-	l.mu.Unlock()
-	oldest := now.AddDate(0, 0, -(days - 1)).Format(time.DateOnly) // today counts as one
-	names, _ := filepath.Glob(filepath.Join(l.dir, "*.jsonl"))
-	for _, p := range names {
-		day := strings.TrimSuffix(filepath.Base(p), ".jsonl")
-		if _, err := time.Parse(time.DateOnly, day); err != nil {
-			continue // not a day file: leave it alone
-		}
-		if day < oldest {
-			_ = os.Remove(p)
-		}
-	}
-}
-
-// Run prunes now and every few hours until done is closed.
-func (l *Log) Run(done <-chan struct{}) {
-	l.Prune()
-	t := time.NewTicker(pruneEvery)
-	defer t.Stop()
-	for {
-		select {
-		case <-done:
-			return
-		case <-t.C:
-			l.Prune()
-		}
 	}
 }
