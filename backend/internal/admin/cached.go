@@ -6,18 +6,14 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/store"
-	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
 // Settings the service reads often, kept in memory: "stuck after"
-// (config.json "stuckAfter", minutes; 0 turns it off), how many days of
-// traffic files to keep ("trafficDays") and whether messages between Claude
-// sessions count as traffic ("countMessages").
+// (config.json "stuckAfter", minutes; 0 turns it off) and whether messages
+// between Claude sessions count as traffic ("countMessages").
 const (
-	MinStuckAfter  = 5    // minutes
-	MaxStuckAfter  = 1440 // a day
-	MinTrafficDays = 1
-	MaxTrafficDays = 3650 // ten years
+	MinStuckAfter = 5    // minutes
+	MaxStuckAfter = 1440 // a day
 )
 
 // cachedSetting is one setting from config.json, read once and then kept in
@@ -73,18 +69,16 @@ func boolFrom(key string, def bool) func(map[string]any) bool {
 }
 
 func validStuckMinutes(m int) bool { return m == 0 || m >= MinStuckAfter && m <= MaxStuckAfter }
-func validTrafficDays(d int) bool  { return d >= MinTrafficDays && d <= MaxTrafficDays }
 
 // cachedSettings holds the settings kept in memory.
 type cachedSettings struct {
-	stuck, traffic *cachedSetting[int]
-	messages       *cachedSetting[bool]
+	stuck    *cachedSetting[int]
+	messages *cachedSetting[bool]
 }
 
 func newCachedSettings() *cachedSettings {
 	return &cachedSettings{
 		stuck:    &cachedSetting[int]{from: intFrom("stuckAfter", int(store.DefaultStuckAfter/time.Minute), validStuckMinutes)},
-		traffic:  &cachedSetting[int]{from: intFrom("trafficDays", traffic.DefaultDays, validTrafficDays)},
 		messages: &cachedSetting[bool]{from: boolFrom("countMessages", true)},
 	}
 }
@@ -99,9 +93,6 @@ func (a *Admin) settings() *cachedSettings {
 func (a *Admin) StuckAfter() time.Duration {
 	return time.Duration(a.settings().stuck.get(a.readConfig)) * time.Minute
 }
-
-// TrafficDays is how many days of traffic files to keep.
-func (a *Admin) TrafficDays() int { return a.settings().traffic.get(a.readConfig) }
 
 // CountMessages is the setting "Count messages between sessions".
 func (a *Admin) CountMessages() bool { return a.settings().messages.get(a.readConfig) }
