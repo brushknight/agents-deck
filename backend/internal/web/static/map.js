@@ -228,8 +228,6 @@ function el(tag, attrs = {}, ...kids) {
  * @property {string} b  the other's
  * @property {boolean} [unknown]  from a "?" node: a sender the deck couldn't name
  * @property {boolean} [traffic]  a route two agents' messages took (trafficPipes), not a link's line
- * @property {boolean} [ride]  a traffic route along lines already drawn (two agents under one): never
- *   drawn itself, only the path its comets take
  * @property {PipePath} [path]  how it is drawn (pipePath), built once
  */
 
@@ -1332,23 +1330,19 @@ function clearX(at, hier, y0, y1, want) {
 }
 
 // trafficPipes: the way the messages between two agents in the last 24 hours travel (the design, row
-// b). Linked agents send their comets along the lines they have: two linked agents along their line
-// (a link's pipe, so nothing here), two agents linked with one agent above both up the one's pipe,
-// along that agent's bottom and down the other's (a ride route: no new pipe). Only agents with no
-// line in common get a route of their own: out of the tiles' bottoms, along a lane in the gap
-// under a row, never along a link's run; agents in different rows are joined down a free column
-// beside the higher one. A route of its own is no link's line: it is drawn only while a comet
-// runs on it, or while one of its agents is hovered or selected, dashed and thinner (strokeRoute).
-// It stays outside the Router: it is laid out from the Router's pipes, whatever lays those out.
+// b). The traffic says who sent to whom, and a comet flies from the sender's tile to the receiver's
+// (AgentMap.comet). Two linked agents' comets fly along their link's line (a link's pipe, so
+// nothing here). Two agents that aren't linked get a route of their own between their two tiles,
+// whoever else either is linked with: straight across for two level tiles with nothing between
+// them, else out of the tiles' bottoms, along a lane in the gap under a row, never along a link's
+// run; agents in different rows are joined down a free column beside the upper one. A route of its
+// own is no link's line: it is drawn only while a comet runs on it, or while one of its agents is
+// hovered or selected, dashed and thinner (strokeRoute). A sender the deck couldn't name gets a "?"
+// beside the receiver. This stays outside the Router: it is laid out from the Router's pipes.
 /** @param {MapData} m @param {Map<string, MapNode>} at @param {MapPipe[]} hier @returns {MapPipe[]} */
-function trafficPipes(m, at, hier) {
+export function trafficPipes(m, at, hier) {
   const has = new Set(hier.flatMap((p) => [`${p.a}>${p.b}`, `${p.b}>${p.a}`]));
   const out = [];
-  /** @type {Map<string, MapPipe[]>} */
-  const into = new Map(); // the pipes into each agent, from the tiles above it on the map
-  // Lines run from the upper tile (upperFirst), so this is by position, not rank; a side-to-side
-  // line between two level tiles has no agent above and gives no ride.
-  for (const p of hier) if (at.get(p.a) && at.get(p.b) && at.get(p.a).y < at.get(p.b).y - T / 2) into.set(p.b, [...(into.get(p.b) || []), p]);
   // The hierarchy's level runs, a lane under a row is checked against.
   const runs = hier.flatMap((p) => p.pts.slice(1).flatMap((q, i) => (Math.abs(p.pts[i].y - q.y) < 0.5 ? [[q.y, Math.min(q.x, p.pts[i].x), Math.max(q.x, p.pts[i].x)]] : [])));
   /** @type {Map<number, number[][]>} a lane's height -> the [x0, x1] spans routes take on it */
@@ -1376,19 +1370,8 @@ function trafficPipes(m, at, hier) {
     const key = `${t.from}>${t.to}`;
     if (has.has(key) || !at.has(t.from) || !at.has(t.to) || t.from === t.to) continue;
     has.add(key); has.add(`${t.to}>${t.from}`);
-    // Two agents linked with one agent above both: up the one's pipe, along its bottom, down the other's.
-    const pa = (into.get(t.from) || []).find((p) => (into.get(t.to) || []).some((q) => q.a === p.a));
-    const pb = pa && into.get(t.to).find((q) => q.a === pa.a);
-    if (pa && pb) {
-      // Pipes that share their first stretch part where they part: the comet turns there.
-      const same = (p, q) => Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) < 0.5;
-      let k = 0;
-      while (k < pa.pts.length - 1 && k < pb.pts.length - 1 && same(pa.pts[k], pb.pts[k])) k++;
-      const pts = k ? [...pa.pts.slice(k - 1).reverse(), ...pb.pts.slice(k)] : [...[...pa.pts].reverse(), ...pb.pts];
-      const radii = k ? [...pa.radii.slice(k - 1).reverse(), 0, ...pb.radii.slice(k - 1)] : [...[...pa.radii].reverse(), 0, 0, ...pb.radii];
-      out.push({ pts, radii, a: t.from, b: t.to, traffic: true, ride: true });
-      continue;
-    }
+    const side = sidePipe([t.from, t.to], at);
+    if (side) { out.push({ ...side, traffic: true }); continue; }
     const an = at.get(t.from), bn = at.get(t.to);
     const ax = an.x + T / 2, bx = bn.x + T / 2, ab = an.y + T, bb = bn.y + T;
     if (Math.abs(an.y - bn.y) < T / 2) {
@@ -2307,7 +2290,7 @@ export class AgentMap {
     const lines = [];
     for (const p of this.pipes) {
       if (p.traffic) {
-        if (p.ride || !shown(p)) continue; // a ride route's comets run along the lines already drawn
+        if (!shown(p)) continue;
         if (p.unknown) this.drawUnknown(c, p, half(p.b)); else strokeRoute(c, p, this.s, this.light, half(p.a) && half(p.b));
         continue;
       }
