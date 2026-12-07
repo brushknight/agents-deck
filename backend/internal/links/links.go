@@ -1,7 +1,7 @@
 // Package links holds the links between agents (links.json in the data
 // folder): pairs of agent ids, with no direction and no type. Nothing is
-// worked out from them: the agent map draws a line per link, with the end
-// of higher rank on top, and the edit rule compares the two ranks.
+// worked out from them: the agent map draws a line per link, from the tile
+// higher on the map, and the edit rule compares the two ranks.
 package links
 
 import (

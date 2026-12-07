@@ -1,6 +1,7 @@
 // Package agentmap is the agent map: where each agent sits in a named view
 // (map-views.json), the frame around each project's agents, and a line per
-// link between two agents, the end with the higher rank on top. It reads
+// link between two agents (sent [higher rank, lower rank]; the page draws it
+// from the tile higher on the map). It reads
 // the links and the agents; it never changes them.
 package agentmap
 

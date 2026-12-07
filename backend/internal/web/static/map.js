@@ -2,7 +2,7 @@
 // a single CSS transform pans and zooms, and one canvas underneath for the
 // lines. Positions come from GET /v1/map and go back, once a drag ends, to
 // PUT /v1/map/views/{name}. Dragging never changes a line: there is one per
-// link between two agents, the higher rank on top. Nothing is drawn while
+// link between two agents, the tile higher on the map on top. Nothing is drawn while
 // nothing changes.
 
 /**
@@ -32,7 +32,7 @@
  * @property {string} id
  * @property {number} x
  * @property {number} y
- * @property {number} rank  0 to 100: the end of a line with the higher rank is on top
+ * @property {number} rank  0 to 100 (the hierarchy and who may edit; lines follow positions)
  * @property {boolean} stuck
  */
 /**
@@ -49,7 +49,7 @@
  * @typedef {Object} MapData
  * @property {MapViewInfo} view
  * @property {MapNode[]} nodes
- * @property {string[][]} lines  one per link: [higher rank, lower rank]
+ * @property {string[][]} lines  one per link, a pair of ids (the page orients it by position)
  * @property {MapTraffic[]} traffic
  */
 /**
@@ -253,8 +253,8 @@ function qnodeSpot(n, at) {
 }
 
 // The pipes follow the design:
-// the faint 1.5 px line with round corners of radius R0, one for every link. Here a link's higher
-// end is its lead and its lower end its report (for two of the same rank, the smaller id leads). A
+// the faint 1.5 px line with round corners of radius R0, one for every link. Here a link's upper
+// end (the tile higher on the map) is its lead and its lower end its report. A
 // lead's pipes leave its bottom side by side, GAP apart and in the order their reports lie, and
 // are bundled as the design bundles them: the pipes turning left turn on one corner centre,
 // the outermost (leftmost) innermost with radius R0, the next R0 + GAP, and so on, so each turns a
@@ -896,22 +896,28 @@ function hierarchyPipes(m, at, router) {
   return hierMemo.pipes;
 }
 
-/** upperFirst: a line's two agents in the order the router lays them, lead first. The server sends
- * [higher rank, lower rank], and for two of the same rank the smaller id first, which says nothing
- * about where they sit; so for equal ranks the tile higher on the map leads, and the line runs
- * down from its bottom to the other's top, as for any report below its lead. A pipe's a and b
- * follow this order. @param {Map<string, MapNode>} at @returns {(l: string[]) => string[]} */
+/** upperFirst: a line's two agents in the order the router lays them, top end first. Lines follow
+ * the tiles, not the ranks: the tile higher on the map (where it is drawn now, dragged or not) is
+ * the top end, and the line runs from its bottom down to the other's top. Two tiles level with each
+ * other keep the order they came in, and their line runs side to side. Rank only orders the
+ * hierarchy (get_hierarchy) and who may edit. A pipe's a and b follow this order.
+ * @param {Map<string, MapNode>} at @returns {(l: string[]) => string[]} */
 const upperFirst = (at) => (l) => {
   const x = at.get(l[0]), y = at.get(l[1]);
-  return x && y && x.rank === y.rank && y.y < x.y - T / 2 ? [l[1], l[0]] : l;
+  return x && y && y.y < x.y - T / 2 ? [l[1], l[0]] : l;
 };
 
-/** layPipes lays out the pipes of these lines, bundled as the design: each from the higher agent
- * down into the lower one. A line between two agents on one row (two of the same rank, say) goes
- * out of the higher one's bottom and into the other's side. @param {string[][]} lines [higher rank,
- * lower rank] @param {Map<string, MapNode>} at @returns {MapPipe[]} */
+/** layPipes lays out the pipes of these lines, bundled as the design: each from the tile higher on
+ * the map down into the lower one (upperFirst). Two level tiles with nothing between them are
+ * joined straight across (sidePipe); with something between, the line goes out of the first one's
+ * bottom and round into the other's side. @param {string[][]} lines one per link, in any order
+ * @param {Map<string, MapNode>} at @returns {MapPipe[]} */
 function layPipes(lines, at) {
   lines = lines.map(upperFirst(at));
+  // Two level tiles with nothing between them: straight across, side to side.
+  /** @type {MapPipe[]} */
+  const across = [];
+  lines = lines.filter((l) => { const p = sidePipe(l, at); if (p) across.push(p); return !p; });
   const led = new Set(lines.map((l) => l[1]));
   const kids = new Map();
   for (const [p, c] of lines) {
@@ -1036,7 +1042,25 @@ function layPipes(lines, at) {
     const bp = blockPipes(p, legs.filter((l) => l.p === p), at, firstUnder(at.get(p).y + T), led.has(p) ? DROP : DROP_TOP, chans, held, rest, new Set());
     if (bp && bp.length) out.splice(0, out.length, ...rest, ...bp);
   }
-  return freeRepair(out, at);
+  return [...freeRepair(out, at), ...across];
+}
+
+/** sidePipe: the straight line between two level tiles (their tops less than half a tile apart),
+ * from the facing sides at the middle of the height they share, when no tile or tag is in the way;
+ * else null, and the router takes it round. @param {string[]} l @param {Map<string, MapNode>} at
+ * @returns {MapPipe|null} */
+function sidePipe([a, b], at) {
+  const x = at.get(a), y = at.get(b);
+  if (!x || !y || Math.abs(x.y - y.y) >= T / 2) return null;
+  const [l, r] = x.x <= y.x ? [x, y] : [y, x];
+  const x0 = l.x + T, x1 = r.x;
+  if (x1 - x0 < GRID) return null; // touching or overlapping: no room for a line
+  const cy = (Math.max(l.y, r.y) + Math.min(l.y, r.y) + T) / 2;
+  for (const o of at.values()) {
+    if (o.id !== a && o.id !== b && o.x < x1 && o.x + T > x0 && cy > o.y - TAG_H && cy < o.y + T) return null;
+  }
+  const ends = [{ x: x0, y: cy }, { x: x1, y: cy }];
+  return mkPipe(a, b, x === l ? ends : ends.reverse());
 }
 
 // ---- tiles placed freely: each line on its own shortest clean way ----------------------------

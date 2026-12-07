@@ -266,7 +266,7 @@ message Agent {
   // (State.agents[].stuck; tile).
   bool stuck = 53;
   // Rank: 0 to 100, 50 until it is set (State.agents[].rank; card). The
-  // agent map draws the end of a link with the higher rank on top.
+  // hierarchy and who may edit (the agent map's lines follow positions).
   uint32 rank = 54;
   reserved 50, 51, 52;  // parent, role and orphan in drafts of the agent map; never used
 }
@@ -597,7 +597,7 @@ message MachineList {
 }
 
 // The links between agents (GET /v1/links): the first few pairs, each with
-// the smaller id first. No direction: the end with the higher rank is on top.
+// the smaller id first. No direction.
 message LinkList {
   repeated AgentLink links = 1;
   uint32 total = 2;  // how many links there are, also those not sent
