@@ -287,6 +287,21 @@ func (s *Store) saver() {
 	}
 }
 
+// savedEntry is an entry as agents.json keeps it: its agent without the
+// fields the deck works out each time (savedAgent).
+type savedEntry struct {
+	*Entry
+	A savedAgent `json:"agent"`
+}
+
+// savedAgent hides the Agent fields that are worked out, not kept: the
+// fields here are shallower than the embedded ones of the same name, so
+// they win, and being nil they are left out.
+type savedAgent struct {
+	model.Agent
+	Stuck *bool `json:"stuck,omitempty"` // store.Stuck works it out from the time
+}
+
 // Flush writes the registry now (also called on shutdown so a restart right
 // after a change doesn't resurrect removed agents).
 func (s *Store) Flush() {
@@ -294,10 +309,10 @@ func (s *Store) Flush() {
 		return
 	}
 	s.mu.Lock()
-	list := make([]*Entry, 0, len(s.entries))
+	list := make([]savedEntry, 0, len(s.entries))
 	for _, e := range s.entries {
 		if !e.External {
-			list = append(list, e)
+			list = append(list, savedEntry{Entry: e, A: savedAgent{Agent: e.A}})
 		}
 	}
 	b, err := json.MarshalIndent(list, "", " ")
