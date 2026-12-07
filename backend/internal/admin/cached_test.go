@@ -40,25 +40,6 @@ func TestStuckAfterSetting(t *testing.T) {
 	}
 }
 
-func TestTrafficDaysSetting(t *testing.T) {
-	r := newRig(t)
-	os.WriteFile(r.a.Config, []byte(`{}`), 0o600)
-	if _, got := r.do(t, "GET", "/admin/v1/settings", ""); got["trafficDays"] != 90.0 || r.a.TrafficDays() != 90 {
-		t.Errorf("default: %v %d", got["trafficDays"], r.a.TrafficDays())
-	}
-	for _, bad := range []string{`{"trafficDays":0}`, `{"trafficDays":3651}`, `{"trafficDays":1.5}`} {
-		if code, _ := r.do(t, "PATCH", "/admin/v1/settings", bad); code != 400 {
-			t.Errorf("%s: %d", bad, code)
-		}
-	}
-	if code, out := r.do(t, "PATCH", "/admin/v1/settings", `{"trafficDays":30}`); code != 200 || r.a.TrafficDays() != 30 {
-		t.Errorf("patch: %d %v, now %d", code, out, r.a.TrafficDays())
-	}
-	if cfg, _ := os.ReadFile(r.a.Config); !strings.Contains(string(cfg), `"trafficDays": 30`) {
-		t.Errorf("config.json:\n%s", cfg)
-	}
-}
-
 func TestCountMessagesSetting(t *testing.T) {
 	r := newRig(t)
 	os.WriteFile(r.a.Config, []byte(`{}`), 0o600)

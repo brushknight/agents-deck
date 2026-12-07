@@ -200,9 +200,6 @@ type Settings struct {
 	// StuckAfterMinutes: an agent working or waiting with no status change
 	// for this long is stuck; 0 = never.
 	StuckAfterMinutes int `json:"stuckAfterMinutes"`
-	// TrafficDays: how many days of traffic files (traffic/ in the data
-	// folder) to keep.
-	TrafficDays int `json:"trafficDays"`
 	// CountMessages: whether messages between Claude sessions count as
 	// traffic (read from the receiver's transcript; never their text).
 	CountMessages bool `json:"countMessages"`
@@ -262,7 +259,6 @@ func (a *Admin) SettingsNow() Settings {
 	s.Pets, s.PetFirstLevel, s.PetStep = pc.On, pc.FirstLevel, pc.Step
 	s.CPUGuard = cpuguard.FromConfig(cfg["cpuGuard"])
 	s.StuckAfterMinutes = a.settings().stuck.from(cfg)
-	s.TrafficDays = a.settings().traffic.from(cfg)
 	s.CountMessages = a.settings().messages.from(cfg)
 	s.Network = str(cfg, "deviceAddr", ":7341") != ""
 	s.NetworkRunning = a.NetworkOn
@@ -293,7 +289,6 @@ type SettingsPatch struct {
 	PetFirstLevel     *int64         `json:"petFirstLevel"`
 	PetStep           *float64       `json:"petStep"`
 	StuckAfterMinutes *int           `json:"stuckAfterMinutes"`
-	TrafficDays       *int           `json:"trafficDays"`
 	CountMessages     *bool          `json:"countMessages"`
 	Network           *bool          `json:"network"`
 	Magic             *devices.Magic `json:"magic"` // the whole setting
@@ -342,9 +337,6 @@ func (a *Admin) patchSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	case p.StuckAfterMinutes != nil && !validStuckMinutes(*p.StuckAfterMinutes):
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("stuckAfterMinutes is 0 (never) or %d to %d", MinStuckAfter, MaxStuckAfter))
-		return
-	case p.TrafficDays != nil && !validTrafficDays(*p.TrafficDays):
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("trafficDays is %d to %d", MinTrafficDays, MaxTrafficDays))
 		return
 	case p.StartAtLogin != nil && a.Login == nil:
 		writeErr(w, http.StatusNotImplemented, "starting at login is not available on this platform")
@@ -431,9 +423,6 @@ func (a *Admin) patchSettings(w http.ResponseWriter, r *http.Request) {
 		if p.StuckAfterMinutes != nil {
 			cfg["stuckAfter"] = *p.StuckAfterMinutes
 		}
-		if p.TrafficDays != nil {
-			cfg["trafficDays"] = *p.TrafficDays
-		}
 		if p.CountMessages != nil {
 			cfg["countMessages"] = *p.CountMessages
 		}
@@ -452,9 +441,6 @@ func (a *Admin) patchSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.StuckAfterMinutes != nil {
 		a.settings().stuck.set(*p.StuckAfterMinutes)
-	}
-	if p.TrafficDays != nil {
-		a.settings().traffic.set(*p.TrafficDays) // the next prune keeps that many days
 	}
 	if p.CountMessages != nil {
 		a.settings().messages.set(*p.CountMessages)
