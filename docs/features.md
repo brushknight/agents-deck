@@ -392,8 +392,10 @@ again and they fly back. It is off until you switch it on.
 ## The agent map
 
 Every agent on one canvas, with a line between each two agents that are linked
-([Links between agents](protocol.md#links-between-agents)). The agent with the higher rank sits at
-the top of its line; agents of the same rank are on one level.
+([Links between agents](protocol.md#links-between-agents)). A line follows where the tiles are, not
+their ranks: it runs from the bottom of the tile higher on the map to the top of the other, by the
+shortest way that passes under no tile; two tiles level with each other are joined side to side.
+Drag a tile and its lines follow it.
 
 - **Where tiles go:** the first time a view opens, the agents are grouped by project, one cluster
   each, plus one for the agents with no project, with a frame around each project. Inside a cluster

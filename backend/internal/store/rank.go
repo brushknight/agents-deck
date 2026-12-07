@@ -3,9 +3,9 @@ package store
 import "fmt"
 
 // An agent's rank: 0 to 100, every agent 50 until it is set (agents from
-// before ranks included). Equal ranks mean the same level, nothing more: the
-// map draws the end of a link with the higher rank on top, and an agent
-// edits the links and ranks of agents ranked below it.
+// before ranks included). Equal ranks mean the same level, nothing more:
+// get_hierarchy reads links down the ranks, and an agent edits the links and
+// ranks of agents ranked below it. The map's lines follow positions.
 const (
 	MinRank     = 0
 	MaxRank     = 100

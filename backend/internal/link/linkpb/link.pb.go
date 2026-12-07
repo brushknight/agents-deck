@@ -2521,7 +2521,7 @@ type Agent struct {
 	// (State.agents[].stuck; tile).
 	Stuck bool `protobuf:"varint,53,opt,name=stuck,proto3" json:"stuck,omitempty"`
 	// Rank: 0 to 100, 50 until it is set (State.agents[].rank; card). The
-	// agent map draws the end of a link with the higher rank on top.
+	// hierarchy and who may edit (the agent map's lines follow positions).
 	Rank          uint32 `protobuf:"varint,54,opt,name=rank,proto3" json:"rank,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5556,7 +5556,7 @@ func (x *MachineList) GetMachines() []*MachineInfo {
 }
 
 // The links between agents (GET /v1/links): the first few pairs, each with
-// the smaller id first. No direction: the end with the higher rank is on top.
+// the smaller id first. No direction.
 type LinkList struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Links         []*AgentLink           `protobuf:"bytes,1,rep,name=links,proto3" json:"links,omitempty"`

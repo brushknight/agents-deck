@@ -527,7 +527,7 @@ typedef struct _agentsdeck_link_v1_AgentLink {
 } agentsdeck_link_v1_AgentLink;
 
 /* The links between agents (GET /v1/links): the first few pairs, each with
- the smaller id first. No direction: the end with the higher rank is on top. */
+ the smaller id first. No direction. */
 typedef struct _agentsdeck_link_v1_LinkList {
     pb_size_t links_count;
     agentsdeck_link_v1_AgentLink links[16];
@@ -743,7 +743,7 @@ typedef struct _agentsdeck_link_v1_Agent {
  (State.agents[].stuck; tile). */
     bool stuck;
     /* Rank: 0 to 100, 50 until it is set (State.agents[].rank; card). The
- agent map draws the end of a link with the higher rank on top. */
+ hierarchy and who may edit (the agent map's lines follow positions). */
     uint32_t rank;
 } agentsdeck_link_v1_Agent;
 

@@ -112,7 +112,7 @@ interrupt to stop it first".
 | `restart_agent` | admin | `agent_id`, `force` (optional) | restarts the agent **on its own conversation** (`claude --resume`), so its connectors and MCP tools load again: same id, title, folder, account and hat, context and history kept. It never starts a new conversation: no session to resume fails before anything is touched. Idle agents only unless `force`; shells, Codex and sessions the deck didn't start are skipped. It starts a second after the answer, so an agent can restart itself. Result: `{"id", "title", "result", "reason"}`, `result` `restarting`, `skipped` or `failed` |
 | `restart_idle_agents` | admin | `dry_run` (optional) | the same for every idle Claude agent the deck started, one at a time: `{"results": [{"id", "title", "result", "reason"}]}`, with `would restart` in a dry run |
 | `get_hierarchy` | view | `agent_id` (default: the agent calling; when the deck can't tell who is calling, every agent with no link above it, highest rank first), `project` (name or id: only its agents below; the tree stops at an agent outside it), `problems_only` (only stuck or error agents below, and the agents on the way to them) | the agents below it, all the way down, as a short plain-text tree: an agent is below another when they are linked and it ranks lower. One line per agent (`id`, `"title"`, status, `rank`, how long it has waited, `stuck`); an agent reached twice is named the second time as `(above)`. Then, for one agent at the top, the agents linked with it at the same or a higher rank, under `connected`. About 15 tokens per agent |
-| `link_agents` | admin | `agent_id`, `other_id` | links two agents (`PUT /v1/links/{a}/{b}`): the agent map draws a line between them, the higher rank on top. See [who may change what](#links-and-ranks) |
+| `link_agents` | admin | `agent_id`, `other_id` | links two agents (`PUT /v1/links/{a}/{b}`): the agent map draws a line between them. See [who may change what](#links-and-ranks) |
 | `unlink_agents` | admin | `agent_id`, `other_id` | removes the link |
 | `set_rank` | admin | `agent_id`, `rank` (0 to 100) | sets the agent's rank; every agent is 50 until it is set |
 | `set_project` | admin | `agent_id`, `project` (name or id; `""` for none) or `from_folder` | puts the agent in a project whatever its folder, in none, or back in the project of its folder |
@@ -120,7 +120,7 @@ interrupt to stop it first".
 ### Links and ranks
 
 Agents can be linked; each has a rank, 0 to 100 (50 until set). The agent map draws a line per link,
-the higher rank on top, and `get_hierarchy` reads them as a tree. An orchestrating agent can arrange
+from the tile higher on the map, and `get_hierarchy` reads the links as a tree by rank. An orchestrating agent can arrange
 its own agents:
 
 - it changes the links, rank and project of agents ranked below it, and ranks them below itself;
