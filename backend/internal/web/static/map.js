@@ -1344,8 +1344,10 @@ function trafficPipes(m, at, hier) {
   const has = new Set(hier.flatMap((p) => [`${p.a}>${p.b}`, `${p.b}>${p.a}`]));
   const out = [];
   /** @type {Map<string, MapPipe[]>} */
-  const into = new Map(); // the pipes into each agent, from the agents above it
-  for (const p of hier) into.set(p.b, [...(into.get(p.b) || []), p]);
+  const into = new Map(); // the pipes into each agent, from the tiles above it on the map
+  // Lines run from the upper tile (upperFirst), so this is by position, not rank; a side-to-side
+  // line between two level tiles has no agent above and gives no ride.
+  for (const p of hier) if (at.get(p.a) && at.get(p.b) && at.get(p.a).y < at.get(p.b).y - T / 2) into.set(p.b, [...(into.get(p.b) || []), p]);
   // The hierarchy's level runs, a lane under a row is checked against.
   const runs = hier.flatMap((p) => p.pts.slice(1).flatMap((q, i) => (Math.abs(p.pts[i].y - q.y) < 0.5 ? [[q.y, Math.min(q.x, p.pts[i].x), Math.max(q.x, p.pts[i].x)]] : [])));
   /** @type {Map<number, number[][]>} a lane's height -> the [x0, x1] spans routes take on it */
