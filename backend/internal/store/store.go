@@ -300,6 +300,7 @@ type savedEntry struct {
 type savedAgent struct {
 	model.Agent
 	Stuck *bool `json:"stuck,omitempty"` // store.Stuck works it out from the time
+	Rank  *int  `json:"rank,omitempty"`  // the record's own rank field holds it (nil: DefaultRank)
 }
 
 // Flush writes the registry now (also called on shutdown so a restart right
