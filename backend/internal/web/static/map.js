@@ -1901,14 +1901,6 @@ class MapTip {
  * @property {boolean} on
  */
 /**
- * A line dropped on an agent, waiting for the tick or the cross.
- * @typedef {Object} LinkPlan
- * @property {string} a  the agent the drag started from: the confirm bar sits under it
- * @property {string} b  the agent it was dropped on
- * @property {LinkRef|null} old  the line it replaces, drawn as a ghost
- * @property {LinkChange[]} changes
- */
-/**
  * A short message for an agent about its links.
  * @typedef {Object} LinkNote
  * @property {string} to  the agent's id
@@ -1957,13 +1949,12 @@ const lkSvg = (d, s, sw) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24"
 const LK_ICON = {
   retarget: lkSvg('<path d="M5 19V13a5 5 0 0 1 5-5h9"/><path d="M15.5 4.5L19 8l-3.5 3.5"/><circle cx="5" cy="19" r="1.6" fill="currentColor"/>', 18, 1.9),
   delete: lkSvg('<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>', 18, 1.9),
-  ok: lkSvg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 18, 2.4),
-  x: lkSvg('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>', 18, 2.2),
   no: lkSvg('<circle cx="12" cy="12" r="8.5"/><path d="M6 18L18 6"/>', 16, 2.4),
 };
 
-/** sameLink: the same link. @param {LinkRef|null} x @param {LinkRef|null} y */
-const sameLink = (x, y) => !!x && !!y && x.a === y.a && x.b === y.b;
+/** sameLink: the same link, either way round (the router may lay a line between two of one rank
+ * from the other end). @param {LinkRef|null} x @param {LinkRef|null} y */
+const sameLink = (x, y) => !!x && !!y && (x.a === y.a && x.b === y.b || x.a === y.b && x.b === y.a);
 
 /** pipeDist: how far a point is from a pipe as drawn, corners included. @param {MapPipe} p
  * @param {MapPoint} q @returns {number} */
@@ -2124,14 +2115,12 @@ export class AgentMap {
     this.menu = el('div', { class: 'mapmenu', role: 'menu', hidden: true });
     this.picker = el('div', { class: 'mappick', role: 'dialog', 'aria-label': 'Who it is linked with', hidden: true });
     this.menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); this.closeMenus(); this.cv.focus({ preventScroll: true }); } });
-    // Editing a reporting line (the design): the selected line's handles and action bar, and the
-    // confirm bar of a line just dropped. Screen pixels, over the tiles.
+    // Editing a link (the design): the selected line's handles and action bar. Screen pixels, over
+    // the tiles.
     /** @type {LinkRef|null} the line under the pointer */
     this.lkHover = null;
     /** @type {LinkRef|null} the selected line */
     this.lkSel = null;
-    /** @type {LinkPlan|null} */
-    this.plan = null;
     /** @type {SnapMemo} */
     this.snapMemo = { key: '', pipe: null };
     this.lkA = el('i', { class: 'lkh', 'data-end': 'a', title: 'Drag this end to another agent: the link moves to it', hidden: true });
@@ -2139,9 +2128,8 @@ export class AgentMap {
     this.lkRe = el('button', { type: 'button', class: 'lkb', 'aria-label': 'Move the link to another agent', title: 'Move the link to another agent', html: LK_ICON.retarget, onclick: () => this.startRetarget('b', true) });
     this.lkDel = el('button', { type: 'button', class: 'lkb del', 'aria-label': 'Delete the link', title: 'Delete the link', html: LK_ICON.delete, onclick: () => this.unlink() });
     this.lkBar = el('div', { class: 'lkbar', role: 'toolbar', 'aria-label': 'Link', hidden: true }, this.lkRe, this.lkDel);
-    this.lkConf = el('div', { class: 'lkconf', role: 'dialog', 'aria-label': 'Save the reporting line', hidden: true });
-    this.lk = el('div', { class: 'maplk' }, this.lkA, this.lkB, this.lkBar, this.lkConf);
-    this.lk.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); this.cancelPlan(); this.lkSel = null; this.schedule(); this.cv.focus({ preventScroll: true }); } });
+    this.lk = el('div', { class: 'maplk' }, this.lkA, this.lkB, this.lkBar);
+    this.lk.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); this.lkSel = null; this.schedule(); this.cv.focus({ preventScroll: true }); } });
     this.cv.append(this.canvas, this.world, this.marq, this.selbox, this.linkSvg, this.lk, tools, zoom, this.hint, this.menu, this.picker);
     this.legend = new MapLegend(this.cv, deps.tile);
     root.replaceChildren(this.cv);
@@ -2283,7 +2271,7 @@ export class AgentMap {
     const hier = hierarchyPipes(this.data, at, this.router);
     const half = (id) => this.looks.get(id) === 'half';
     this.pipes = [...hier, ...trafficPipes(this.data, at, hier)];
-    const moved = this.drag?.kind === 'wire' ? this.drag.old : this.plan?.old; // drawn as a ghost instead
+    const moved = this.drag?.kind === 'wire' ? this.drag.old : null; // drawn as a ghost instead
     const shownLine = (p) => !moved || p.traffic || !sameLink(p, moved);
     // At rest only the links' lines are drawn. A traffic route shows while a comet runs on it, or
     // while one of its agents is hovered or selected.
@@ -2634,7 +2622,7 @@ export class AgentMap {
     };
     // Hovering a line (not on a tile) draws it pale, for a click to select.
     const hoverLink = (e) => {
-      const off = this.wall || this.moving || e.target.closest('.mnode, .mapbar, .maphint, .maplegend, .mapmenu, .mappick, .maptip, .lkbar, .lkconf, .lkh');
+      const off = this.wall || this.moving || e.target.closest('.mnode, .mapbar, .maphint, .maplegend, .mapmenu, .mappick, .maptip, .lkbar, .lkh');
       const ref = off ? null : this.linkAt(toMap(local(e)));
       if (sameLink(ref, this.lkHover) || (!ref && !this.lkHover)) return;
       this.lkHover = ref;
@@ -2668,9 +2656,8 @@ export class AgentMap {
         this.endWire(d);
         return;
       }
-      if (e.target.closest('.mapbar, .maphint, .maplegend, .mapmenu, .mappick, .maptip, .lkbar, .lkconf')) return;
+      if (e.target.closest('.mapbar, .maphint, .maplegend, .mapmenu, .mappick, .maptip, .lkbar')) return;
       this.closeMenus();
-      if (this.plan) this.cancelPlan(); // a press anywhere else drops the line not yet confirmed
       const p = local(e);
       const node = e.target.closest('.mnode');
       const edit = !this.wall && e.button === 0 && this.tool !== 'hand' && !this.space;
@@ -2829,7 +2816,6 @@ export class AgentMap {
         if (this.wall) this.setWall(false);
         else if (!this.menu.hidden || !this.picker.hidden) this.closeMenus();
         else if (this.drag?.kind === 'wire') this.cancelWire();
-        else if (this.plan) this.cancelPlan();
         else if (this.lkSel) { this.lkSel = null; this.schedule(); }
         else this.select([], false);
       }
@@ -3026,19 +3012,18 @@ export class AgentMap {
     this.render();
   }
 
-  /** endWire: the line was let go (or, sticky, the next press): over a valid agent it waits for the
-   * confirm bar, anywhere else it goes. @param {LinkWire} d */
+  /** endWire: the line was let go (or, sticky, the next press): over a valid agent the link is
+   * saved at once (moving an end: the old link goes, the new one takes its place); anywhere else it
+   * goes. @param {LinkWire} d */
   endWire(d) {
     this.drag = null;
     this.cv.classList.remove('wiring');
     if (d.over) {
       /** @type {LinkChange[]} */
       const changes = [{ a: d.src, b: d.over, on: true }];
-      // Moving one end of a link: the old link goes, the new one takes its place.
       if (d.old) changes.push({ a: d.old.a, b: d.old.b, on: false });
-      this.plan = { a: d.src, b: d.over, old: d.old || null, changes };
       this.lkSel = null;
-      this.fillConfirm();
+      this.saveLinks(changes);
     }
     this.render();
     if (this.pending) { const m = this.pending; this.pending = null; this.setData(m); }
@@ -3050,17 +3035,9 @@ export class AgentMap {
     this.endWire(d);
   }
 
-  cancelPlan() {
-    if (!this.plan) return;
-    this.plan = null;
-    this.lkConf.hidden = true;
-    this.schedule();
-  }
-
   /** stopEditing drops every line edit in progress (the wall came on). */
   stopEditing() {
     if (this.drag?.kind === 'wire') this.cancelWire();
-    this.cancelPlan();
     this.lkSel = null;
     this.lkHover = null;
     this.cv.classList.remove('lkhov');
@@ -3070,8 +3047,9 @@ export class AgentMap {
    * linked with the agent it is dropped on instead. @param {string} end "a" or "b", the end that moves
    * @param {boolean} sticky from the action bar: it follows the pointer until the next press */
   startRetarget(end, sticky) {
-    const r = this.lkSel, p = this.linkPipe(r);
+    const p = this.linkPipe(this.lkSel);
     if (!p || this.wall) return;
+    const r = { a: p.a, b: p.b }; // the ends as drawn: a at the line's start
     const first = p.pts[0], last = p.pts[p.pts.length - 1];
     const src = end === 'a' ? r.b : r.a;
     const from = end === 'a' ? last : first;
@@ -3115,7 +3093,7 @@ export class AgentMap {
     const [hi, lo] = u.rank > v.rank || (u.rank === v.rank && x < y) ? [u, v] : [v, u];
     const key = `${hi.id}:${hi.x}:${hi.y}>${lo.id}:${lo.x}:${lo.y}`;
     if (this.snapMemo.key !== key) {
-      this.snapMemo = { key, pipe: this.router.layPipes([[hi.id, lo.id]], at).find((p) => p.a === hi.id && p.b === lo.id) || null };
+      this.snapMemo = { key, pipe: this.router.layPipes([[hi.id, lo.id]], at).find((p) => sameLink(p, { a: hi.id, b: lo.id })) || null };
     }
     return this.snapMemo.pipe;
   }
@@ -3130,7 +3108,7 @@ export class AgentMap {
       strokeLink(c, hov, s, LINK.halo, LINK.haloW, undefined, 'round');
       strokeLink(c, hov, s, LINK.hover, LINK.w);
     }
-    const ghost = this.linkPipe(d ? d.old : this.plan?.old);
+    const ghost = this.linkPipe(d?.old);
     if (ghost) strokeLink(c, ghost, s, LINK.ghost, LINK.ghostW, LINK.ghostDash);
     const sel = !ghost && this.linkPipe(this.lkSel);
     if (sel) strokeLink(c, sel, s, LINK.sel, LINK.w);
@@ -3138,12 +3116,11 @@ export class AgentMap {
     if (d) {
       if (d.over) line = this.snapPipe(d.src, d.over, at);
       if (!line) line = freeRoute(d.from, d.side, d.at);
-    } else if (this.plan) line = this.snapPipe(this.plan.a, this.plan.b, at);
+    }
     if (line) strokeLink(c, line, s, LINK.sel, LINK.w, LINK.dash);
   }
 
-  /** placeLinkUi puts the selected line's handles and action bar, and the confirm bar, where the
-   * camera has them now. */
+  /** placeLinkUi puts the selected line's handles and action bar where the camera has them now. */
   placeLinkUi() {
     if (this.lkSel && !this.linkPipe(this.lkSel)) this.lkSel = null; // the line is gone
     const d = this.drag?.kind === 'wire' ? /** @type {LinkWire} */ (this.drag) : null;
@@ -3168,36 +3145,6 @@ export class AgentMap {
       const w = this.lkBar.offsetWidth, h = this.lkBar.offsetHeight;
       put(this.lkBar, { x: Math.max(8, Math.min(q.x - w / 2, this.cv.clientWidth - w - 8)), y: Math.max(8, Math.min(q.y - h - 14, this.cv.clientHeight - h - 8)) });
     }
-    this.lkConf.hidden = !this.plan || !!d || this.wall;
-    if (!this.lkConf.hidden) {
-      const n = this.positions().get(this.plan.a);
-      if (!n) { this.cancelPlan(); return; }
-      const q = scr({ x: n.x, y: n.y + T });
-      const w = this.lkConf.offsetWidth, h = this.lkConf.offsetHeight;
-      put(this.lkConf, {
-        x: Math.max(8, Math.min(q.x - 30, this.cv.clientWidth - w - 8)),
-        y: Math.max(8, Math.min(q.y + Math.max(16, 62 * this.s), this.cv.clientHeight - h - 8)),
-      });
-    }
-  }
-
-  /** fillConfirm builds the confirm bar for the plan: the first agent's pet, an arrow, the other's pet, tick and cross. */
-  fillConfirm() {
-    const p = this.plan;
-    const pet = (id) => {
-      const spr = this.nodes.get(id)?.querySelector('.tile .spr');
-      return el('span', { class: 'lkpet' }, spr ? spr.cloneNode(true) : '');
-    };
-    const what = `${this.titleOf(p.a)} linked with ${this.titleOf(p.b)}`;
-    // Saving types a message into both agents' sessions (TELL), so the confirm says so.
-    const save = `Save: ${what}. Both get a message.`;
-    const ok = el('button', { type: 'button', class: 'lkcb ok', 'aria-label': save, title: save, html: LK_ICON.ok,
-      onclick: () => { const changes = p.changes; this.cancelPlan(); this.saveLinks(changes); this.cv.focus({ preventScroll: true }); } });
-    const no = el('button', { type: 'button', class: 'lkcb', 'aria-label': 'Cancel', title: 'Cancel', html: LK_ICON.x,
-      onclick: () => { this.cancelPlan(); this.cv.focus({ preventScroll: true }); } });
-    this.lkConf.replaceChildren(pet(p.a), el('i', { class: 'lkar', title: what }), pet(p.b), ok, no);
-    this.lkConf.hidden = false;
-    requestAnimationFrame(() => ok.focus({ preventScroll: true }));
   }
 
   /** @param {string} id */
