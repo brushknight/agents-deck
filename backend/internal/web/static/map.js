@@ -1888,11 +1888,10 @@ class MapTip {
 // ---- links: editing them on the map (the design) ------------------------------------------
 
 /**
- * One link, as its line is drawn: the agent with the higher rank, and the other (a link's MapPipe's
- * a and b).
+ * One link, as its line is drawn: the upper tile's agent, and the other (a link's MapPipe's a and b).
  * @typedef {Object} LinkRef
- * @property {string} a  the higher end
- * @property {string} b  the lower end
+ * @property {string} a  the top end (for two level tiles, the end the line starts from)
+ * @property {string} b  the other end
  */
 /**
  * A spot on a tile's edge where a connector dot sits, in map units from the tile's corner, and
@@ -1978,8 +1977,8 @@ const LK_ICON = {
   no: lkSvg('<circle cx="12" cy="12" r="8.5"/><path d="M6 18L18 6"/>', 16, 2.4),
 };
 
-/** sameLink: the same link, either way round (the router may lay a line between two of one rank
- * from the other end). @param {LinkRef|null} x @param {LinkRef|null} y */
+/** sameLink: the same link, either way round (the router lays a line from the upper tile, whatever
+ * order it came in). @param {LinkRef|null} x @param {LinkRef|null} y */
 const sameLink = (x, y) => !!x && !!y && (x.a === y.a && x.b === y.b || x.a === y.b && x.b === y.a);
 
 /** pipeDist: how far a point is from a pipe as drawn, corners included. @param {MapPipe} p
@@ -3110,22 +3109,20 @@ export class AgentMap {
     }
   }
 
-  /** snapPipe: the line two agents would get if linked, routed by the map's own pipe layout, from
-   * the higher rank (the smaller id for two of the same rank), as the server orders a line.
-   * @param {string} x @param {string} y @param {Map<string, MapNode>} at @returns {MapPipe|null} */
+  /** snapPipe: the line two agents would get if linked, routed by the map's own pipe layout (from
+   * the tile higher on the map, as every line). @param {string} x @param {string} y
+   * @param {Map<string, MapNode>} at @returns {MapPipe|null} */
   snapPipe(x, y, at) {
     const u = at.get(x), v = at.get(y);
     if (!u || !v) return null;
-    const [hi, lo] = u.rank > v.rank || (u.rank === v.rank && x < y) ? [u, v] : [v, u];
-    const key = `${hi.id}:${hi.x}:${hi.y}>${lo.id}:${lo.x}:${lo.y}`;
+    const key = `${x}:${u.x}:${u.y}>${y}:${v.x}:${v.y}`;
     if (this.snapMemo.key !== key) {
-      this.snapMemo = { key, pipe: this.router.layPipes([[hi.id, lo.id]], at).find((p) => sameLink(p, { a: hi.id, b: lo.id })) || null };
+      this.snapMemo = { key, pipe: this.router.layPipes([[x, y]], at).find((p) => sameLink(p, { a: x, b: y })) || null };
     }
     return this.snapMemo.pipe;
   }
 
-  /** drawLinks: the hovered line, the selected one, a moved line's ghost, and the line being drawn
-   * or waiting for its confirm. @param {CanvasRenderingContext2D} c @param {Map<string, MapNode>} at */
+  /** drawLinks: the hovered line, the selected one, a moved line's ghost, and the line being drawn. @param {CanvasRenderingContext2D} c @param {Map<string, MapNode>} at */
   drawLinks(c, at) {
     const s = this.s;
     const d = this.drag?.kind === 'wire' ? /** @type {LinkWire} */ (this.drag) : null;
