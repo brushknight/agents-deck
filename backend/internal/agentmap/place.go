@@ -84,16 +84,32 @@ func (v *Views) place(name string, m *Map, project map[string]string, deck map[s
 // Placing above).
 func placeAll(l *Layout, m *Map, project map[string]string, now time.Time) {
 	before := l.clone()
-	if l.migrate() || l.Rearrange || len(l.Nodes) == 0 {
+	if migrated := l.migrate(); migrated || l.Rearrange || len(l.Nodes) == 0 {
 		l.dropAuto()
 		arrange(l, m, project, now)
 		l.Rearrange = false
 		unstack(l, m, now)
+		if migrated {
+			stampHand(l, m, project)
+		}
 	} else {
 		placeNew(l, m, project, now)
 	}
 	frames(l, m, project, now)
 	keepStamps(l, &before)
+}
+
+// stampHand gives every dragged spot with no project stamp its agent's
+// project now, without moving it. Views from an older arrangement (the team
+// map's) saved dragged spots with no stamp; unstamped, the next read would
+// take each one in a project for a project change and move it.
+func stampHand(l *Layout, m *Map, project map[string]string) {
+	for _, n := range m.Nodes {
+		if s, ok := l.Nodes[n.ID]; ok && s.Hand && s.Project == "" {
+			s.Project = strings.ToLower(project[n.ID])
+			l.Nodes[n.ID] = s
+		}
+	}
 }
 
 // placeNew gives each agent with no spot, and each agent whose project
