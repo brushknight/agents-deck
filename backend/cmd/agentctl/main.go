@@ -1335,14 +1335,9 @@ func serve(args []string) error {
 	// Stuck agents: the setting, and a watcher for the time passing.
 	st.StuckAfter = adm.StuckAfter
 	go st.WatchStuck(context.Background())
-	// Traffic: who sent which call to which agent, never the text; a day
-	// file each day (a demo keeps it in memory).
-	trafficDir := paths.TrafficDir()
-	if *demoMode {
-		trafficDir = ""
-	}
-	srv.Traffic = traffic.Open(trafficDir, adm.TrafficDays)
-	go srv.Traffic.Run(context.Background().Done())
+	// Traffic: who sent which call to which agent, never the text; in
+	// memory only (the last day, bounded), never on disk.
+	srv.Traffic = traffic.New()
 	// MCP's project tools change the same list, through the same checks.
 	srv.Projects = adm.MCPProjects()
 	meter := proc.NewCPUMeter()

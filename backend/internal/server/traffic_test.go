@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -61,15 +60,14 @@ func TestSenderOf(t *testing.T) {
 	}
 }
 
-// The marker is in a prompt's text; it must reach neither the day file nor
-// the live event.
+// The marker is in a prompt's text; it must reach neither the live event nor
+// what the log keeps.
 const marker = "MARKER-7f3a-never-stored"
 
 func TestTrafficNeverHasText(t *testing.T) {
 	s, _, tok := newMCPServer(t)
 	s.Queue = queue.Open(filepath.Join(t.TempDir(), "queue.json"))
-	dir := filepath.Join(t.TempDir(), "traffic")
-	s.Traffic = traffic.Open(dir, nil)
+	s.Traffic = traffic.New()
 	ts := httptest.NewServer(s.UnixHandler(nil))
 	defer ts.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -118,20 +116,16 @@ func TestTrafficNeverHasText(t *testing.T) {
 		}
 		break
 	}
-	files, _ := filepath.Glob(filepath.Join(dir, "*.jsonl"))
-	if len(files) != 1 {
-		t.Fatalf("day files: %v", files)
-	}
-	b, _ := os.ReadFile(files[0])
-	if strings.Contains(string(b), marker) || !strings.Contains(string(b), `"from":"ask"`) || !strings.Contains(string(b), `"via":"mcp"`) {
-		t.Fatalf("day file:\n%s", b)
+	kept, _ := json.Marshal(s.Traffic.Recent())
+	if strings.Contains(string(kept), marker) || !strings.Contains(string(kept), `"from":"ask"`) || !strings.Contains(string(kept), `"via":"mcp"`) {
+		t.Fatalf("kept:\n%s", kept)
 	}
 }
 
 func TestTrafficCounts(t *testing.T) {
 	s, _, tok := newMCPServer(t)
 	s.Queue = queue.Open(filepath.Join(t.TempDir(), "queue.json"))
-	s.Traffic = traffic.Open("", nil)
+	s.Traffic = traffic.New()
 	unix := s.UnixHandler(nil)
 	mcp := func(token, sender, tool string, args map[string]any) {
 		hdr := map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + token}
