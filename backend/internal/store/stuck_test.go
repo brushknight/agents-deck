@@ -1,6 +1,9 @@
 package store
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -60,5 +63,32 @@ func TestStuck(t *testing.T) {
 	}
 	if Stuck(model.Agent{Status: model.Running}, now, time.Minute) {
 		t.Error("no status time is never stuck")
+	}
+}
+
+// agents.json doesn't keep what is worked out each time: no "stuck".
+func TestSavedRecordLeavesOutStuck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agents.json")
+	s := New(path, "test", "0")
+	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "a1", Status: model.Running, Stuck: true}})
+	s.Flush()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recs []struct{ Agent map[string]any }
+	if err := json.Unmarshal(raw, &recs); err != nil || len(recs) != 1 {
+		t.Fatalf("file: %v %s", err, raw)
+	}
+	if _, ok := recs[0].Agent["stuck"]; ok {
+		t.Errorf("stuck saved: %s", raw)
+	}
+	if recs[0].Agent["id"] != "a1" {
+		t.Errorf("the agent itself wasn't saved: %s", raw)
+	}
+	r := New(path, "test", "0")
+	r.Load()
+	if e, ok := r.Get("a1"); !ok || e.A.Title != "a1" {
+		t.Errorf("reloaded: %+v %v", e, ok)
 	}
 }
