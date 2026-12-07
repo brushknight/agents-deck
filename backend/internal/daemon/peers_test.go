@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,7 +26,7 @@ func peerLine(at time.Time, pid, msgID, name string) string {
 		`.sock","msg_id":"` + msgID + `","name":"` + name + `","body":"` + peerMarker + `"},"message":{"role":"user","content":"` + peerMarker + `"}}`
 }
 
-func peerDaemon(t *testing.T) (*Daemon, *traffic.Log, string) {
+func peerDaemon(t *testing.T) (*Daemon, *traffic.Log) {
 	st := store.New("", "test", "0")
 	st.Add(&store.Entry{SessionID: "5e55a000-0000-4000-8000-000000000001", A: model.Agent{ID: "lead01", Title: "Garden Lead", Tool: "claude"}})
 	st.Add(&store.Entry{SessionID: "5e55a000-0000-4000-8000-000000000002", A: model.Agent{ID: "eng001", Title: "Seed Sorter", Tool: "claude"}})
@@ -34,11 +35,10 @@ func peerDaemon(t *testing.T) (*Daemon, *traffic.Log, string) {
 	d := &Daemon{Store: st}
 	d.startPeers()
 	t.Cleanup(func() { claude.PeerMessage = nil })
-	dir := filepath.Join(t.TempDir(), "traffic")
-	log := traffic.Open(dir, nil)
+	log := traffic.New()
 	d.CountMessages(log, nil)
 	d.setPeerSessions([]claude.Live{{PID: 4242, SessionID: "5e55a000-0000-4000-8000-000000000001"}})
-	return d, log, dir
+	return d, log
 }
 
 // waitEvents waits for n events (counting runs on its own goroutine).
@@ -55,7 +55,7 @@ func waitEvents(t *testing.T, log *traffic.Log, n int) []traffic.Event {
 }
 
 func TestPeerMessages(t *testing.T) {
-	d, log, dir := peerDaemon(t)
+	d, log := peerDaemon(t)
 	now := time.Now()
 	lines := []string{
 		peerLine(now.Add(-time.Hour), "4242", "00000000-0000-4000-8000-0000000000a0", "Garden Lead"),   // before the service started: counted then, or never
@@ -87,19 +87,14 @@ func TestPeerMessages(t *testing.T) {
 	if want := "lead01 eng001 unknown unknown"; strings.Join(got, " ") != want {
 		t.Errorf("senders: %v, want %s", got, want)
 	}
-	files, _ := filepath.Glob(filepath.Join(dir, "*.jsonl"))
-	for _, f := range files {
-		if b, _ := os.ReadFile(f); strings.Contains(string(b), peerMarker) || strings.Contains(string(b), "Garden Lead") {
-			t.Errorf("%s has text:\n%s", f, b)
-		}
-	}
-	if len(files) == 0 {
-		t.Error("no day file")
+	// What the log keeps has no text: no message body, no sender's name.
+	if b, _ := json.Marshal(log.Recent()); strings.Contains(string(b), peerMarker) || strings.Contains(string(b), "Garden Lead") {
+		t.Errorf("kept text:\n%s", b)
 	}
 }
 
 func TestPeerMessagesOff(t *testing.T) {
-	d, log, _ := peerDaemon(t)
+	d, log := peerDaemon(t)
 	var on atomic.Bool
 	d.CountMessages(log, on.Load)
 	d.peerMessage(&store.Entry{A: model.Agent{ID: "eng001"}}, claude.Peer{ID: "00000000-0000-4000-8000-0000000000b1", PID: 4242, At: time.Now().Add(time.Second)})
