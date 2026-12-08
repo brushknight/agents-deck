@@ -39,3 +39,17 @@ func TestStuckAfterSetting(t *testing.T) {
 		t.Errorf("out of range: %v", got["stuckAfterMinutes"])
 	}
 }
+
+func TestCountMessagesSetting(t *testing.T) {
+	r := newRig(t)
+	os.WriteFile(r.a.Config, []byte(`{}`), 0o600)
+	if _, got := r.do(t, "GET", "/admin/v1/settings", ""); got["countMessages"] != true || !r.a.CountMessages() {
+		t.Errorf("default: %v", got["countMessages"])
+	}
+	if code, _ := r.do(t, "PATCH", "/admin/v1/settings", `{"countMessages":false}`); code != 200 || r.a.CountMessages() {
+		t.Errorf("off: %d %v", code, r.a.CountMessages())
+	}
+	if _, got := r.do(t, "GET", "/admin/v1/settings", ""); got["countMessages"] != false {
+		t.Errorf("after: %v", got["countMessages"])
+	}
+}

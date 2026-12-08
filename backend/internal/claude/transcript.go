@@ -37,7 +37,11 @@ type line struct {
 	Sidechain bool   `json:"isSidechain"`               // a subagent's message
 	Summary   bool   `json:"isCompactSummary"`          // the summary a compaction leaves: not a prompt
 	ShownOnly bool   `json:"isVisibleInTranscriptOnly"` // shown in the transcript, never sent to the model
-	Message   *struct {
+	// A message from another session (peer.go): who sent it, not its text.
+	// Raw, so a shape this doesn't know never costs the rest of the line.
+	Origin     json.RawMessage `json:"origin"`
+	Attachment json.RawMessage `json:"attachment"`
+	Message    *struct {
 		ID         string          `json:"id"`
 		Model      string          `json:"model"`
 		StopReason string          `json:"stop_reason"`
@@ -116,6 +120,11 @@ func Tail(e *store.Entry) bool {
 				over = ends
 				if followAnswer(e, l, ends) {
 					changed = true
+				}
+			}
+			if PeerMessage != nil {
+				if p, ok := l.peer(); ok {
+					PeerMessage(e, p)
 				}
 			}
 			if l.GitBranch != "" && l.GitBranch != e.A.Branch {
