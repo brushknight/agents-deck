@@ -200,6 +200,9 @@ type Settings struct {
 	// StuckAfterMinutes: an agent working or waiting with no status change
 	// for this long is stuck; 0 = never.
 	StuckAfterMinutes int `json:"stuckAfterMinutes"`
+	// CountMessages: whether messages between Claude sessions count as
+	// traffic (read from the receiver's transcript; never their text).
+	CountMessages bool `json:"countMessages"`
 
 	// Network: paired boards and phones may connect over the network
 	// (config.json deviceAddr). NetworkRunning is what this run of the
@@ -255,7 +258,8 @@ func (a *Admin) SettingsNow() Settings {
 	pc := pets.ConfigOf(cfg["pets"])
 	s.Pets, s.PetFirstLevel, s.PetStep = pc.On, pc.FirstLevel, pc.Step
 	s.CPUGuard = cpuguard.FromConfig(cfg["cpuGuard"])
-	s.StuckAfterMinutes = stuckMinutes(cfg)
+	s.StuckAfterMinutes = a.settings().stuck.from(cfg)
+	s.CountMessages = a.settings().messages.from(cfg)
 	s.Network = str(cfg, "deviceAddr", ":7341") != ""
 	s.NetworkRunning = a.NetworkOn
 	if a.WifiSSID != nil {
@@ -285,6 +289,7 @@ type SettingsPatch struct {
 	PetFirstLevel     *int64         `json:"petFirstLevel"`
 	PetStep           *float64       `json:"petStep"`
 	StuckAfterMinutes *int           `json:"stuckAfterMinutes"`
+	CountMessages     *bool          `json:"countMessages"`
 	Network           *bool          `json:"network"`
 	Magic             *devices.Magic `json:"magic"` // the whole setting
 	// CPUGuard: the keys given change ({"hold": false}), the others stay.
@@ -418,6 +423,9 @@ func (a *Admin) patchSettings(w http.ResponseWriter, r *http.Request) {
 		if p.StuckAfterMinutes != nil {
 			cfg["stuckAfter"] = *p.StuckAfterMinutes
 		}
+		if p.CountMessages != nil {
+			cfg["countMessages"] = *p.CountMessages
+		}
 		if p.Network != nil {
 			if *p.Network {
 				cfg["deviceAddr"] = ":7341"
@@ -432,7 +440,10 @@ func (a *Admin) patchSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.StuckAfterMinutes != nil {
-		a.setStuckMinutes(*p.StuckAfterMinutes)
+		a.settings().stuck.set(*p.StuckAfterMinutes)
+	}
+	if p.CountMessages != nil {
+		a.settings().messages.set(*p.CountMessages)
 	}
 	if (p.Pets != nil || petLevels || p.StuckAfterMinutes != nil) && a.Store != nil {
 		a.Store.Touch() // the screens draw the pets (or stop, or the new levels), or the new stuck marks

@@ -1219,6 +1219,7 @@ func serve(args []string) error {
 
 	var st *store.Store
 	var ctl server.Controller
+	var countMessages func(*traffic.Log, func() bool) // the real deck only (not a demo)
 	var lc server.LocalController
 	var fleet *demo.Demo
 	var usageEverySession func(bool) error // nil in a demo
@@ -1265,6 +1266,7 @@ func serve(args []string) error {
 			}()
 		}
 		usageEverySession = d.UsageEverySession
+		countMessages = d.CountMessages
 		go d.WatchOrca()
 		go d.WatchHerdr()
 		go d.WatchCmux()
@@ -1338,6 +1340,9 @@ func serve(args []string) error {
 	// Traffic: who sent which call to which agent, never the text; in
 	// memory only (the last day, bounded), never on disk.
 	srv.Traffic = traffic.New()
+	if countMessages != nil {
+		countMessages(srv.Traffic, adm.CountMessages) // messages between Claude sessions, from transcripts
+	}
 	// MCP's project tools change the same list, through the same checks.
 	srv.Projects = adm.MCPProjects()
 	meter := proc.NewCPUMeter()
