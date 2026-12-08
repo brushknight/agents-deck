@@ -43,9 +43,10 @@ func mcpCmd(args []string) error {
 	if *token == "" {
 		*token = os.Getenv(mcpTokenEnv)
 	}
-	agent := strings.TrimSpace(os.Getenv(server.AgentIDEnv)) // set in agents the deck started
+	agent := strings.TrimSpace(os.Getenv(server.AgentIDEnv))     // set in agents the deck started
+	session := strings.TrimSpace(os.Getenv(server.SessionIDEnv)) // set by Claude Code
 	return mcpStdio(os.Stdin, os.Stdout, strings.TrimSpace(*token), func(body []byte, token string) (int, []byte, error) {
-		req := mcpRequest(body, token, agent)
+		req := mcpRequest(body, token, agent, session)
 		// start_agent waits up to a minute for a new agent.
 		resp, err := unixClient(90 * time.Second).Do(req)
 		if err != nil {
@@ -57,10 +58,10 @@ func mcpCmd(args []string) error {
 	})
 }
 
-// mcpRequest is one call to the service over the unix socket: the token, and
-// the calling agent's deck id when the deck started it (a label for who sent
-// it; the service ignores an id it doesn't know).
-func mcpRequest(body []byte, token, agent string) *http.Request {
+// mcpRequest is one call to the service over the unix socket: the token, the
+// calling agent's deck id when the deck started it, and its Claude session id
+// (labels for who sent it; the service ignores what it doesn't know).
+func mcpRequest(body []byte, token, agent, session string) *http.Request {
 	req, _ := http.NewRequest(http.MethodPost, "http://agentd/local/mcp", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
@@ -69,6 +70,9 @@ func mcpRequest(body []byte, token, agent string) *http.Request {
 	}
 	if agent != "" {
 		req.Header.Set(server.AgentHeader, agent)
+	}
+	if session != "" && !strings.ContainsFunc(session, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		req.Header.Set(server.SessionHeader, session)
 	}
 	return req
 }

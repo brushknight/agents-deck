@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/queue"
+	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // queueBy queues a prompt for the busy agent over MCP through h at path, as
@@ -53,6 +54,16 @@ func TestMCPSender(t *testing.T) {
 	// The HTTP transport doesn't take the header: its calls stay unlabelled.
 	if _, isErr, by := queueBy(t, s, s.LocalHandler(), "/mcp", tok["doer"], "ask"); isErr || by != "mcp:doer" {
 		t.Errorf("over HTTP: by %q, error %v", by, isErr)
+	}
+	// A session the deck didn't start: matched by its Claude session id.
+	s.Store.Update("ask", func(e *store.Entry) bool { e.SessionID = "5e55a000-0000-4000-8000-0000000000a5"; return false })
+	hdr := map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + tok["doer"]}
+	for sid, want := range map[string]string{"5e55a000-0000-4000-8000-0000000000a5": "mcp:doer/ask", "5e55a000-0000-4000-8000-0000000000ff": "mcp:doer", "a b": "mcp:doer"} {
+		hdr[SessionHeader] = sid
+		do(unix, "POST", "/local/mcp", call("send_prompt", map[string]any{"agent_id": "busy", "text": "check the tests", "mode": "queue"}), hdr)
+		if items := s.Queue.List("busy"); len(items) == 0 || items[len(items)-1].By != want {
+			t.Errorf("session %q: by %v, want %s", sid, items, want)
+		}
 	}
 	// The audit log names the agent.
 	if b, _ := os.ReadFile(s.Audit.Path); !strings.Contains(string(b), "mcp:doer/ask") {
