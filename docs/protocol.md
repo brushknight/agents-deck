@@ -56,6 +56,11 @@ side to update (not for `hook`, `statusline`, `mcp` and completion, which other 
 | POST | `/v1/agents/{id}/pet/hatch` | – | `204`: hatches the agent's pet egg that is ready (`pet.ready`), once someone has seen it: the web does this when you open the agent or its pet. It gets its name, level and mystery hat, and every screen sees it. `409` when the egg isn't ready, has hatched already, or Agent pets is off; `404` unknown agent |
 | GET | `/v1/accounts` | – | `200` `{"accounts": [{"name": "work", "color": "yellow", "default": true}]}` — the Claude accounts agents can run in (`config.json` `"accounts"`); empty while only one is set up |
 | GET | `/v1/machines` | – | `200` `{"machines": [{"name": "attic", "reachable": true, "rttMs": 38, "version": "0.6.0", "waiting": 0}]}`: the other machines of a multi-node workspace ([Machines](#machines-multi-node)); one that can't be reached has `"reachable": false` and `"awaySince"` (and `"oneWay": true` when it reaches this machine but this machine can't reach it), and screens call it "out of reach". `waiting` is how many calls wait in this machine's outbox for it. Empty without a workspace. `/v1/events` sends `event: machines` with the same body when one changes |
+| GET | `/v1/links` | – | `200` `{"links": [["k3f9a2", "m7q2xd"]]}`: the links between agents, the agent map's lines ([Links between agents](#links-between-agents)). A link is a pair of ids, the smaller first, with no direction: the map draws it from the tile higher on the map. Empty when there are none |
+| PUT | `/v1/links/{a}/{b}` | – | `204`: links agents `a` and `b` (either order; `204` too when they were linked already). `400` for the same id twice or an id that isn't shaped like one, `404` when either isn't on the deck, `403` when the caller may not ([who may change what](#links-between-agents)), `409` at 2000 links. Admin scope |
+| DELETE | `/v1/links/{a}/{b}` | – | `204`: removes the link. `404` when they aren't linked, `403` when the caller may not. Admin scope |
+| PUT | `/v1/agents/{id}/rank` | `{"rank": 70}` | `204`: sets the agent's rank, 0 to 100. It stays while the agent is stopped and goes when it is removed. `400` out of range, `403` when the caller may not, `404` unknown agent. Admin scope |
+| PUT | `/v1/agents/{id}/project` | `{"project": "checkout"}` | `204`: sets the agent's project (its id or name, any case), whatever its folder; `""` is no project, `null` goes back to the project of its folder. `400` for an unknown project, `403` when the caller may not, `404` unknown agent. Admin scope |
 | POST | `/v1/agents/{id}/handoff` | `{"account": "personal"}` | `200` `{"id": "k3f9a2"}` — continues a Claude session in another account, for when one runs out of usage: its transcript is copied into that account's folder and Claude resumes it there. An agent the deck started stops and comes back in the same slot (same `id`); a watched session keeps running in its own terminal and the copy starts as a new agent (its `id`) |
 | GET | `/v1/firmware/{board}/{version}` | – | `200` the app image (`application/octet-stream`, `ETag` and `X-Firmware-SHA256` its SHA-256); `206` for a `Range` request. **Network listener only, Deck Link boards only**: the board's certificate must belong to a board whose type runs that board's firmware (`403` otherwise), `503` while the service has no firmware catalog, `404` for a version it doesn't have. Every request is audited. A board fetches it after the deck's `FirmwareOffer` ([link/protocol.md](link/protocol.md#firmware-updates-over-wi-fi)); it is board management, not a command, so it has no Deck Link command of its own |
 
@@ -109,6 +114,31 @@ of anything: no prompt, answer, message or tool argument, only the two ends and 
   ago goes. Nothing about traffic is written to disk, messages between sessions included (the ids of
   messages already counted are kept in memory too), and a restart starts it empty.
 
+### Links between agents
+
+The agent map draws a line for each link between two agents. A link has no direction and no type:
+the page draws it from the tile higher on the map down to the other (side to side for two level
+tiles), whatever the ranks. Rank orders the hierarchy (`get_hierarchy`) and who may change what.
+
+- **Stored** in `links.json` in the data folder (mode 0600): `{"version": 1, "links": [["k3f9a2",
+  "m7q2xd"]]}`, each link once, the smaller id first, at most 2000, never an agent with itself.
+  Removing an agent removes its links; a stopped agent keeps them. Demo mode keeps them in memory.
+- **Rank** is on each agent, 0 to 100; every agent is 50 until it is set.
+- **Who may change what** (links, ranks and projects; admin scope on every transport):
+  - the dashboard, `agentctl` and devices change anything;
+  - an agent calling over MCP changes the links, rank and project of agents ranked below it, and
+    ranks them below itself. For itself, it may lower its own rank, set its own project and link
+    itself with any agent;
+  - an MCP call the deck can't match to an agent ([mcp.md](mcp.md#which-agent-sent-a-call)) changes
+    nothing: `403`.
+  - These limits bind MCP calls only. `agentctl` run from a shell edits like the dashboard.
+  - The rule is advisory: it keeps agents from tripping over each other, and is not a security check.
+    The sender is what the call says ([mcp.md](mcp.md#which-agent-sent-a-call)), so a process holding
+    a token can name another agent. The token's scope is the boundary.
+- **Deck Link:** boards read the links (`GetLinks`, the first 16) and each agent's rank; changing
+  them is on the web API only. An agent on another machine comes with its id and its machine tag
+  apart (`a` and `a_tag`), as in `Agent`.
+
 ## Types
 
 ```jsonc
@@ -155,6 +185,8 @@ of anything: no prompt, answer, message or tool argument, only the two ends and 
   "stuck": false,                 // working or waiting with no status change for "stuck after" (30 min by
                                   // default; stuckAfterMinutes in /admin/v1/settings). Another machine's agent
                                   // comes with its own machine's answer
+  "rank": 50,                     // 0 to 100, 50 until it is set (PUT /v1/agents/{id}/rank): the hierarchy
+                                  // and who may change what; see Links between agents
   "waiting": null,                // Prompt, only when status == "waiting"
   "error": null,                  // { "message": "api 529 overloaded" } only when status == "error"
   "tokens": { "input": 1200, "output": 84000, "cacheRead": 3100000, "cacheWrite": 210000 },
@@ -179,7 +211,9 @@ of anything: no prompt, answer, message or tool argument, only the two ends and 
   "project": { "id": "p3f9a2c1d", "name": "checkout" }, // omitted when none: the project whose folder holds
                                   // its working folder (the folder itself or anything inside it, a worktree
                                   // too, by whole path segments); when folders of several projects hold it,
-                                  // the deepest wins (~/dev/app/ios beats ~/dev/app). See /admin/v1/projects
+                                  // the deepest wins (~/dev/app/ios beats ~/dev/app). See /admin/v1/projects.
+                                  // Once set with PUT /v1/agents/{id}/project, that project (or none), whatever
+                                  // the folder; projectFolder is omitted then
   "projectFolder": "/Users/x/dev/checkout-api", // omitted when none: the project folder it matched, in full
   "queued": 0,                    // prompts waiting to be typed in once its turn ends (POST /v1/agents/{id}/prompt, "mode": "queue")
   "slowed": false,                // in background mode while the computer is busy (the CPU guard, macOS only):
@@ -380,7 +414,7 @@ in `agentctl sessions`.
 |---|---|
 | `view` | `GET /v1/state`, `/v1/events`, `/v1/hats`, `/v1/accounts`, `/v1/agents/{id}/queue` |
 | `act` | also answer, send and queue prompts (and cancel queued ones), focus, interrupt, move, order, hats |
-| `admin` | also dismiss, resume, hand over to another account, restore, `GET /v1/live`, add a live session |
+| `admin` | also dismiss, resume, hand over to another account, restore, `GET /v1/live`, add a live session, change links, ranks and projects |
 
 A request beyond the device's scope gets `403` with the command that would raise it.
 

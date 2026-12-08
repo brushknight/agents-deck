@@ -333,6 +333,12 @@ typedef struct _agentsdeck_link_v1_ListMachines {
     char dummy_field;
 } agentsdeck_link_v1_ListMachines;
 
+/* The links between agents (the reply is a LinkList). Changing them is on
+ the web API only: boards read them. */
+typedef struct _agentsdeck_link_v1_GetLinks {
+    char dummy_field;
+} agentsdeck_link_v1_GetLinks;
+
 typedef struct _agentsdeck_link_v1_Move {
     char agent_id[12];
     uint32_t slot; /* 0…255 */
@@ -506,6 +512,21 @@ typedef struct _agentsdeck_link_v1_AccountList {
     pb_size_t accounts_count;
     agentsdeck_link_v1_AccountInfo accounts[4];
 } agentsdeck_link_v1_AccountList;
+
+typedef struct _agentsdeck_link_v1_AgentLink {
+    char a[12]; /* agent id, without the machine tag */
+    char b[12];
+    char a_tag[9]; /* a's machine tag when it runs on another machine (its web id is a@a_tag); "" on this one */
+    char b_tag[9];
+} agentsdeck_link_v1_AgentLink;
+
+/* The links between agents (GET /v1/links): the first few pairs, each with
+ the smaller id first. No direction. */
+typedef struct _agentsdeck_link_v1_LinkList {
+    pb_size_t links_count;
+    agentsdeck_link_v1_AgentLink links[16];
+    uint32_t total; /* how many links there are, also those not sent */
+} agentsdeck_link_v1_LinkList;
 
 typedef struct _agentsdeck_link_v1_MachineInfo {
     char name[33];
@@ -704,6 +725,9 @@ typedef struct _agentsdeck_link_v1_Agent {
     /* Stuck: working or waiting with no status change for "stuck after"
  (State.agents[].stuck; tile). */
     bool stuck;
+    /* Rank: 0 to 100, 50 until it is set (State.agents[].rank; card). The
+ hierarchy and who may edit (the agent map's lines follow positions). */
+    uint32_t rank;
 } agentsdeck_link_v1_Agent;
 
 typedef struct _agentsdeck_link_v1_AgentChanged {
@@ -758,6 +782,7 @@ typedef struct _agentsdeck_link_v1_Frame {
         agentsdeck_link_v1_AccountList account_list; /* reply to ListAccounts */
         agentsdeck_link_v1_QueueList queue_list; /* reply to Queue (listing) */
         agentsdeck_link_v1_MachineList machine_list; /* reply to ListMachines */
+        agentsdeck_link_v1_LinkList link_list; /* reply to GetLinks */
         /* Pairing and Wi-Fi (docs/link/protocol.md, "Pairing and Wi-Fi"). Not
      web API commands: they set up the board itself. */
         agentsdeck_link_v1_CertRequest cert_request; /* board → deck, over USB serial only: a certificate for my own key */
@@ -776,6 +801,7 @@ typedef struct _agentsdeck_link_v1_Frame {
      web API endpoint, like those. */
         agentsdeck_link_v1_HatchPet hatch_pet; /* POST /v1/agents/{id}/pet/hatch */
         agentsdeck_link_v1_ListMachines list_machines; /* GET /v1/machines */
+        agentsdeck_link_v1_GetLinks get_links; /* GET /v1/links */
     } body;
 } agentsdeck_link_v1_Frame;
 
@@ -890,6 +916,7 @@ extern "C" {
 
 
 
+
 #define agentsdeck_link_v1_Magic_role_ENUMTYPE agentsdeck_link_v1_MagicRole
 #define agentsdeck_link_v1_Magic_arrive_ENUMTYPE agentsdeck_link_v1_Corner
 #define agentsdeck_link_v1_Magic_leave_ENUMTYPE agentsdeck_link_v1_Corner
@@ -902,6 +929,8 @@ extern "C" {
 
 
 #define agentsdeck_link_v1_Notice_kind_ENUMTYPE agentsdeck_link_v1_NoticeKind
+
+
 
 
 
@@ -953,7 +982,7 @@ extern "C" {
 #define agentsdeck_link_v1_Server_init_default   {"", "", 0, 0}
 #define agentsdeck_link_v1_AgentChanged_init_default {false, agentsdeck_link_v1_Agent_init_default}
 #define agentsdeck_link_v1_AgentRemoved_init_default {""}
-#define agentsdeck_link_v1_Agent_init_default    {"", 0, "", "", _agentsdeck_link_v1_Tool_MIN, _agentsdeck_link_v1_Status_MIN, 0, "", "", "", "", "", "", false, agentsdeck_link_v1_Activity_init_default, "", false, agentsdeck_link_v1_Prompt_init_default, "", false, agentsdeck_link_v1_Tokens_init_default, false, agentsdeck_link_v1_Context_init_default, 0, 0, 0, 0, 0, 0, 0, 0, false, agentsdeck_link_v1_Hat_init_default, 0, {agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default}, 0, 0, 0, "", false, agentsdeck_link_v1_Account_init_default, 0, 0, 0, 0, 0, 0, false, agentsdeck_link_v1_Project_init_default, "", false, agentsdeck_link_v1_Pet_init_default, 0, "", 0, "", "", 0, 0}
+#define agentsdeck_link_v1_Agent_init_default    {"", 0, "", "", _agentsdeck_link_v1_Tool_MIN, _agentsdeck_link_v1_Status_MIN, 0, "", "", "", "", "", "", false, agentsdeck_link_v1_Activity_init_default, "", false, agentsdeck_link_v1_Prompt_init_default, "", false, agentsdeck_link_v1_Tokens_init_default, false, agentsdeck_link_v1_Context_init_default, 0, 0, 0, 0, 0, 0, 0, 0, false, agentsdeck_link_v1_Hat_init_default, 0, {agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default, agentsdeck_link_v1_Subagent_init_default}, 0, 0, 0, "", false, agentsdeck_link_v1_Account_init_default, 0, 0, 0, 0, 0, 0, false, agentsdeck_link_v1_Project_init_default, "", false, agentsdeck_link_v1_Pet_init_default, 0, "", 0, "", "", 0, 0, 0}
 #define agentsdeck_link_v1_Activity_init_default {"", ""}
 #define agentsdeck_link_v1_Prompt_init_default   {"", _agentsdeck_link_v1_PromptKind_MIN, "", "", "", 0, {agentsdeck_link_v1_Option_init_default, agentsdeck_link_v1_Option_init_default, agentsdeck_link_v1_Option_init_default, agentsdeck_link_v1_Option_init_default, agentsdeck_link_v1_Option_init_default, agentsdeck_link_v1_Option_init_default}}
 #define agentsdeck_link_v1_Option_init_default   {"", "", 0, 0}
@@ -972,6 +1001,7 @@ extern "C" {
 #define agentsdeck_link_v1_Resume_init_default   {""}
 #define agentsdeck_link_v1_HatchPet_init_default {""}
 #define agentsdeck_link_v1_ListMachines_init_default {0}
+#define agentsdeck_link_v1_GetLinks_init_default {0}
 #define agentsdeck_link_v1_Move_init_default     {"", 0}
 #define agentsdeck_link_v1_Order_init_default    {0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}}
 #define agentsdeck_link_v1_Stash_init_default    {0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}, 0}
@@ -999,6 +1029,8 @@ extern "C" {
 #define agentsdeck_link_v1_AccountList_init_default {0, {agentsdeck_link_v1_AccountInfo_init_default, agentsdeck_link_v1_AccountInfo_init_default, agentsdeck_link_v1_AccountInfo_init_default, agentsdeck_link_v1_AccountInfo_init_default}}
 #define agentsdeck_link_v1_AccountInfo_init_default {"", "", 0}
 #define agentsdeck_link_v1_MachineList_init_default {0, {agentsdeck_link_v1_MachineInfo_init_default, agentsdeck_link_v1_MachineInfo_init_default, agentsdeck_link_v1_MachineInfo_init_default, agentsdeck_link_v1_MachineInfo_init_default}}
+#define agentsdeck_link_v1_LinkList_init_default {0, {agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default, agentsdeck_link_v1_AgentLink_init_default}, 0}
+#define agentsdeck_link_v1_AgentLink_init_default {"", "", "", ""}
 #define agentsdeck_link_v1_MachineInfo_init_default {"", 0, 0, 0, "", 0, 0}
 #define agentsdeck_link_v1_QueueList_init_default {0, {agentsdeck_link_v1_QueuedPrompt_init_default, agentsdeck_link_v1_QueuedPrompt_init_default, agentsdeck_link_v1_QueuedPrompt_init_default, agentsdeck_link_v1_QueuedPrompt_init_default}, 0}
 #define agentsdeck_link_v1_QueuedPrompt_init_default {"", "", "", 0}
@@ -1024,7 +1056,7 @@ extern "C" {
 #define agentsdeck_link_v1_Server_init_zero      {"", "", 0, 0}
 #define agentsdeck_link_v1_AgentChanged_init_zero {false, agentsdeck_link_v1_Agent_init_zero}
 #define agentsdeck_link_v1_AgentRemoved_init_zero {""}
-#define agentsdeck_link_v1_Agent_init_zero       {"", 0, "", "", _agentsdeck_link_v1_Tool_MIN, _agentsdeck_link_v1_Status_MIN, 0, "", "", "", "", "", "", false, agentsdeck_link_v1_Activity_init_zero, "", false, agentsdeck_link_v1_Prompt_init_zero, "", false, agentsdeck_link_v1_Tokens_init_zero, false, agentsdeck_link_v1_Context_init_zero, 0, 0, 0, 0, 0, 0, 0, 0, false, agentsdeck_link_v1_Hat_init_zero, 0, {agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero}, 0, 0, 0, "", false, agentsdeck_link_v1_Account_init_zero, 0, 0, 0, 0, 0, 0, false, agentsdeck_link_v1_Project_init_zero, "", false, agentsdeck_link_v1_Pet_init_zero, 0, "", 0, "", "", 0, 0}
+#define agentsdeck_link_v1_Agent_init_zero       {"", 0, "", "", _agentsdeck_link_v1_Tool_MIN, _agentsdeck_link_v1_Status_MIN, 0, "", "", "", "", "", "", false, agentsdeck_link_v1_Activity_init_zero, "", false, agentsdeck_link_v1_Prompt_init_zero, "", false, agentsdeck_link_v1_Tokens_init_zero, false, agentsdeck_link_v1_Context_init_zero, 0, 0, 0, 0, 0, 0, 0, 0, false, agentsdeck_link_v1_Hat_init_zero, 0, {agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero, agentsdeck_link_v1_Subagent_init_zero}, 0, 0, 0, "", false, agentsdeck_link_v1_Account_init_zero, 0, 0, 0, 0, 0, 0, false, agentsdeck_link_v1_Project_init_zero, "", false, agentsdeck_link_v1_Pet_init_zero, 0, "", 0, "", "", 0, 0, 0}
 #define agentsdeck_link_v1_Activity_init_zero    {"", ""}
 #define agentsdeck_link_v1_Prompt_init_zero      {"", _agentsdeck_link_v1_PromptKind_MIN, "", "", "", 0, {agentsdeck_link_v1_Option_init_zero, agentsdeck_link_v1_Option_init_zero, agentsdeck_link_v1_Option_init_zero, agentsdeck_link_v1_Option_init_zero, agentsdeck_link_v1_Option_init_zero, agentsdeck_link_v1_Option_init_zero}}
 #define agentsdeck_link_v1_Option_init_zero      {"", "", 0, 0}
@@ -1043,6 +1075,7 @@ extern "C" {
 #define agentsdeck_link_v1_Resume_init_zero      {""}
 #define agentsdeck_link_v1_HatchPet_init_zero    {""}
 #define agentsdeck_link_v1_ListMachines_init_zero {0}
+#define agentsdeck_link_v1_GetLinks_init_zero    {0}
 #define agentsdeck_link_v1_Move_init_zero        {"", 0}
 #define agentsdeck_link_v1_Order_init_zero       {0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}}
 #define agentsdeck_link_v1_Stash_init_zero       {0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}, 0}
@@ -1070,6 +1103,8 @@ extern "C" {
 #define agentsdeck_link_v1_AccountList_init_zero {0, {agentsdeck_link_v1_AccountInfo_init_zero, agentsdeck_link_v1_AccountInfo_init_zero, agentsdeck_link_v1_AccountInfo_init_zero, agentsdeck_link_v1_AccountInfo_init_zero}}
 #define agentsdeck_link_v1_AccountInfo_init_zero {"", "", 0}
 #define agentsdeck_link_v1_MachineList_init_zero {0, {agentsdeck_link_v1_MachineInfo_init_zero, agentsdeck_link_v1_MachineInfo_init_zero, agentsdeck_link_v1_MachineInfo_init_zero, agentsdeck_link_v1_MachineInfo_init_zero}}
+#define agentsdeck_link_v1_LinkList_init_zero    {0, {agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero, agentsdeck_link_v1_AgentLink_init_zero}, 0}
+#define agentsdeck_link_v1_AgentLink_init_zero   {"", "", "", ""}
 #define agentsdeck_link_v1_MachineInfo_init_zero {"", 0, 0, 0, "", 0, 0}
 #define agentsdeck_link_v1_QueueList_init_zero   {0, {agentsdeck_link_v1_QueuedPrompt_init_zero, agentsdeck_link_v1_QueuedPrompt_init_zero, agentsdeck_link_v1_QueuedPrompt_init_zero, agentsdeck_link_v1_QueuedPrompt_init_zero}, 0}
 #define agentsdeck_link_v1_QueuedPrompt_init_zero {"", "", "", 0}
@@ -1225,6 +1260,12 @@ extern "C" {
 #define agentsdeck_link_v1_AccountInfo_color_tag 2
 #define agentsdeck_link_v1_AccountInfo_is_default_tag 3
 #define agentsdeck_link_v1_AccountList_accounts_tag 1
+#define agentsdeck_link_v1_AgentLink_a_tag       1
+#define agentsdeck_link_v1_AgentLink_b_tag       2
+#define agentsdeck_link_v1_AgentLink_a_tag_tag   3
+#define agentsdeck_link_v1_AgentLink_b_tag_tag   4
+#define agentsdeck_link_v1_LinkList_links_tag    1
+#define agentsdeck_link_v1_LinkList_total_tag    2
 #define agentsdeck_link_v1_MachineInfo_name_tag  1
 #define agentsdeck_link_v1_MachineInfo_reachable_tag 2
 #define agentsdeck_link_v1_MachineInfo_away_since_ms_tag 3
@@ -1324,6 +1365,7 @@ extern "C" {
 #define agentsdeck_link_v1_Agent_machine_tag_tag 48
 #define agentsdeck_link_v1_Agent_reachable_tag   49
 #define agentsdeck_link_v1_Agent_stuck_tag       53
+#define agentsdeck_link_v1_Agent_rank_tag        54
 #define agentsdeck_link_v1_AgentChanged_agent_tag 1
 #define agentsdeck_link_v1_Frame_seq_tag         1
 #define agentsdeck_link_v1_Frame_hello_tag       10
@@ -1365,6 +1407,7 @@ extern "C" {
 #define agentsdeck_link_v1_Frame_account_list_tag 54
 #define agentsdeck_link_v1_Frame_queue_list_tag  55
 #define agentsdeck_link_v1_Frame_machine_list_tag 56
+#define agentsdeck_link_v1_Frame_link_list_tag   57
 #define agentsdeck_link_v1_Frame_cert_request_tag 60
 #define agentsdeck_link_v1_Frame_cert_issued_tag 61
 #define agentsdeck_link_v1_Frame_wifi_config_tag 62
@@ -1374,6 +1417,7 @@ extern "C" {
 #define agentsdeck_link_v1_Frame_link_config_tag 66
 #define agentsdeck_link_v1_Frame_hatch_pet_tag   70
 #define agentsdeck_link_v1_Frame_list_machines_tag 71
+#define agentsdeck_link_v1_Frame_get_links_tag   72
 
 /* Struct field encoding specification for nanopb */
 #define agentsdeck_link_v1_Frame_FIELDLIST(X, a) \
@@ -1417,6 +1461,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,restore_result,body.restore_result),  5
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,account_list,body.account_list),  54) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,queue_list,body.queue_list),  55) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,machine_list,body.machine_list),  56) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,link_list,body.link_list),  57) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,cert_request,body.cert_request),  60) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,cert_issued,body.cert_issued),  61) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,wifi_config,body.wifi_config),  62) \
@@ -1425,7 +1470,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,firmware_offer,body.firmware_offer),  6
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,firmware_status,body.firmware_status),  65) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,link_config,body.link_config),  66) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,hatch_pet,body.hatch_pet),  70) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,list_machines,body.list_machines),  71)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,list_machines,body.list_machines),  71) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,get_links,body.get_links),  72)
 #define agentsdeck_link_v1_Frame_CALLBACK NULL
 #define agentsdeck_link_v1_Frame_DEFAULT NULL
 #define agentsdeck_link_v1_Frame_body_hello_MSGTYPE agentsdeck_link_v1_Hello
@@ -1467,6 +1513,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,list_machines,body.list_machines),  71)
 #define agentsdeck_link_v1_Frame_body_account_list_MSGTYPE agentsdeck_link_v1_AccountList
 #define agentsdeck_link_v1_Frame_body_queue_list_MSGTYPE agentsdeck_link_v1_QueueList
 #define agentsdeck_link_v1_Frame_body_machine_list_MSGTYPE agentsdeck_link_v1_MachineList
+#define agentsdeck_link_v1_Frame_body_link_list_MSGTYPE agentsdeck_link_v1_LinkList
 #define agentsdeck_link_v1_Frame_body_cert_request_MSGTYPE agentsdeck_link_v1_CertRequest
 #define agentsdeck_link_v1_Frame_body_cert_issued_MSGTYPE agentsdeck_link_v1_CertIssued
 #define agentsdeck_link_v1_Frame_body_wifi_config_MSGTYPE agentsdeck_link_v1_WifiConfig
@@ -1476,6 +1523,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,list_machines,body.list_machines),  71)
 #define agentsdeck_link_v1_Frame_body_link_config_MSGTYPE agentsdeck_link_v1_LinkConfig
 #define agentsdeck_link_v1_Frame_body_hatch_pet_MSGTYPE agentsdeck_link_v1_HatchPet
 #define agentsdeck_link_v1_Frame_body_list_machines_MSGTYPE agentsdeck_link_v1_ListMachines
+#define agentsdeck_link_v1_Frame_body_get_links_MSGTYPE agentsdeck_link_v1_GetLinks
 
 #define agentsdeck_link_v1_Hello_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT32,   protocol,          1) \
@@ -1605,7 +1653,8 @@ X(a, STATIC,   SINGULAR, INT64,    last_answer_at_ms,  46) \
 X(a, STATIC,   SINGULAR, STRING,   machine,          47) \
 X(a, STATIC,   SINGULAR, STRING,   machine_tag,      48) \
 X(a, STATIC,   SINGULAR, BOOL,     reachable,        49) \
-X(a, STATIC,   SINGULAR, BOOL,     stuck,            53)
+X(a, STATIC,   SINGULAR, BOOL,     stuck,            53) \
+X(a, STATIC,   SINGULAR, UINT32,   rank,             54)
 #define agentsdeck_link_v1_Agent_CALLBACK NULL
 #define agentsdeck_link_v1_Agent_DEFAULT NULL
 #define agentsdeck_link_v1_Agent_activity_MSGTYPE agentsdeck_link_v1_Activity
@@ -1745,6 +1794,11 @@ X(a, STATIC,   SINGULAR, STRING,   agent_id,          1)
 
 #define agentsdeck_link_v1_ListMachines_CALLBACK NULL
 #define agentsdeck_link_v1_ListMachines_DEFAULT NULL
+
+#define agentsdeck_link_v1_GetLinks_FIELDLIST(X, a) \
+
+#define agentsdeck_link_v1_GetLinks_CALLBACK NULL
+#define agentsdeck_link_v1_GetLinks_DEFAULT NULL
 
 #define agentsdeck_link_v1_Move_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, STRING,   agent_id,          1) \
@@ -1924,6 +1978,21 @@ X(a, STATIC,   REPEATED, MESSAGE,  machines,          1)
 #define agentsdeck_link_v1_MachineList_DEFAULT NULL
 #define agentsdeck_link_v1_MachineList_machines_MSGTYPE agentsdeck_link_v1_MachineInfo
 
+#define agentsdeck_link_v1_LinkList_FIELDLIST(X, a) \
+X(a, STATIC,   REPEATED, MESSAGE,  links,             1) \
+X(a, STATIC,   SINGULAR, UINT32,   total,             2)
+#define agentsdeck_link_v1_LinkList_CALLBACK NULL
+#define agentsdeck_link_v1_LinkList_DEFAULT NULL
+#define agentsdeck_link_v1_LinkList_links_MSGTYPE agentsdeck_link_v1_AgentLink
+
+#define agentsdeck_link_v1_AgentLink_FIELDLIST(X, a_) \
+X(a_, STATIC,   SINGULAR, STRING,   a,                 1) \
+X(a_, STATIC,   SINGULAR, STRING,   b,                 2) \
+X(a_, STATIC,   SINGULAR, STRING,   a_tag,             3) \
+X(a_, STATIC,   SINGULAR, STRING,   b_tag,             4)
+#define agentsdeck_link_v1_AgentLink_CALLBACK NULL
+#define agentsdeck_link_v1_AgentLink_DEFAULT NULL
+
 #define agentsdeck_link_v1_MachineInfo_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, STRING,   name,              1) \
 X(a, STATIC,   SINGULAR, BOOL,     reachable,         2) \
@@ -2057,6 +2126,7 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Dismiss_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_Resume_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_HatchPet_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_ListMachines_msg;
+extern const pb_msgdesc_t agentsdeck_link_v1_GetLinks_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_Move_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_Order_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_Stash_msg;
@@ -2084,6 +2154,8 @@ extern const pb_msgdesc_t agentsdeck_link_v1_LiveSession_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_AccountList_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_AccountInfo_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_MachineList_msg;
+extern const pb_msgdesc_t agentsdeck_link_v1_LinkList_msg;
+extern const pb_msgdesc_t agentsdeck_link_v1_AgentLink_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_MachineInfo_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_QueueList_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_QueuedPrompt_msg;
@@ -2130,6 +2202,7 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_Resume_fields &agentsdeck_link_v1_Resume_msg
 #define agentsdeck_link_v1_HatchPet_fields &agentsdeck_link_v1_HatchPet_msg
 #define agentsdeck_link_v1_ListMachines_fields &agentsdeck_link_v1_ListMachines_msg
+#define agentsdeck_link_v1_GetLinks_fields &agentsdeck_link_v1_GetLinks_msg
 #define agentsdeck_link_v1_Move_fields &agentsdeck_link_v1_Move_msg
 #define agentsdeck_link_v1_Order_fields &agentsdeck_link_v1_Order_msg
 #define agentsdeck_link_v1_Stash_fields &agentsdeck_link_v1_Stash_msg
@@ -2157,6 +2230,8 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_AccountList_fields &agentsdeck_link_v1_AccountList_msg
 #define agentsdeck_link_v1_AccountInfo_fields &agentsdeck_link_v1_AccountInfo_msg
 #define agentsdeck_link_v1_MachineList_fields &agentsdeck_link_v1_MachineList_msg
+#define agentsdeck_link_v1_LinkList_fields &agentsdeck_link_v1_LinkList_msg
+#define agentsdeck_link_v1_AgentLink_fields &agentsdeck_link_v1_AgentLink_msg
 #define agentsdeck_link_v1_MachineInfo_fields &agentsdeck_link_v1_MachineInfo_msg
 #define agentsdeck_link_v1_QueueList_fields &agentsdeck_link_v1_QueueList_msg
 #define agentsdeck_link_v1_QueuedPrompt_fields &agentsdeck_link_v1_QueuedPrompt_msg
@@ -2178,9 +2253,10 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_Account_size          30
 #define agentsdeck_link_v1_Activity_size         155
 #define agentsdeck_link_v1_AddLive_size          52
-#define agentsdeck_link_v1_AgentChanged_size     3975
+#define agentsdeck_link_v1_AgentChanged_size     3982
+#define agentsdeck_link_v1_AgentLink_size        46
 #define agentsdeck_link_v1_AgentRemoved_size     13
-#define agentsdeck_link_v1_Agent_size            3972
+#define agentsdeck_link_v1_Agent_size            3979
 #define agentsdeck_link_v1_Answer_size           39
 #define agentsdeck_link_v1_CertIssued_size       1788
 #define agentsdeck_link_v1_CertRequest_size      603
@@ -2190,7 +2266,8 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_FirmwareOffer_size    200
 #define agentsdeck_link_v1_FirmwareStatus_size   105
 #define agentsdeck_link_v1_Focus_size            13
-#define agentsdeck_link_v1_Frame_size            3985
+#define agentsdeck_link_v1_Frame_size            3992
+#define agentsdeck_link_v1_GetLinks_size         0
 #define agentsdeck_link_v1_GetState_size         0
 #define agentsdeck_link_v1_Handoff_size          30
 #define agentsdeck_link_v1_HatList_size          1732
@@ -2203,6 +2280,7 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_LimitWindow_size      40
 #define agentsdeck_link_v1_Limits_size           812
 #define agentsdeck_link_v1_LinkConfig_size       2
+#define agentsdeck_link_v1_LinkList_size         774
 #define agentsdeck_link_v1_ListAccounts_size     0
 #define agentsdeck_link_v1_ListHats_size         0
 #define agentsdeck_link_v1_ListLive_size         0

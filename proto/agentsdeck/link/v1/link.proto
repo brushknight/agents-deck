@@ -62,6 +62,7 @@ message Frame {
     AccountList account_list = 54;  // reply to ListAccounts
     QueueList queue_list = 55;     // reply to Queue (listing)
     MachineList machine_list = 56;  // reply to ListMachines
+    LinkList link_list = 57;        // reply to GetLinks
 
     // Pairing and Wi-Fi (docs/link/protocol.md, "Pairing and Wi-Fi"). Not
     // web API commands: they set up the board itself.
@@ -84,6 +85,7 @@ message Frame {
     // web API endpoint, like those.
     HatchPet hatch_pet = 70;      // POST /v1/agents/{id}/pet/hatch
     ListMachines list_machines = 71;  // GET /v1/machines
+    GetLinks get_links = 72;          // GET /v1/links
   }
 }
 
@@ -261,6 +263,9 @@ message Agent {
   // Stuck: working or waiting with no status change for "stuck after"
   // (State.agents[].stuck; tile).
   bool stuck = 53;
+  // Rank: 0 to 100, 50 until it is set (State.agents[].rank; card). The
+  // hierarchy and who may edit (the agent map's lines follow positions).
+  uint32 rank = 54;
 }
 
 message Activity {
@@ -384,6 +389,10 @@ message HatchPet { string agent_id = 1; }  // hatch its pet's egg once it is rea
 // The other machines of a multi-node workspace, and whether the deck can
 // reach them now (the reply is a MachineList).
 message ListMachines {}
+
+// The links between agents (the reply is a LinkList). Changing them is on
+// the web API only: boards read them.
+message GetLinks {}
 
 message Move {
   string agent_id = 1;
@@ -578,6 +587,20 @@ message AccountInfo {
 // reachable; the word itself isn't sent.
 message MachineList {
   repeated MachineInfo machines = 1;
+}
+
+// The links between agents (GET /v1/links): the first few pairs, each with
+// the smaller id first. No direction.
+message LinkList {
+  repeated AgentLink links = 1;
+  uint32 total = 2;  // how many links there are, also those not sent
+}
+
+message AgentLink {
+  string a = 1;      // agent id, without the machine tag
+  string b = 2;
+  string a_tag = 3;  // a's machine tag when it runs on another machine (its web id is a@a_tag); "" on this one
+  string b_tag = 4;
 }
 
 message MachineInfo {

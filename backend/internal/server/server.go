@@ -22,6 +22,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
+	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/node"
 	"github.com/brushknight/agents-deck/backend/internal/pets"
@@ -152,6 +153,9 @@ type Server struct {
 	// Traffic keeps who sent calls to which agents, in memory (traffic.go):
 	// the agent map's comets. nil: none kept.
 	Traffic *traffic.Log
+	// Links holds the links between agents (links.json): the agent map's
+	// lines. nil: none kept, and changing them is refused.
+	Links *links.Book
 
 	// Guard holds what can wait while the computer is busy (cpuguard):
 	// queued prompts. Starting agents is never held. nil: nothing is held.
@@ -219,6 +223,7 @@ func (s *Server) api() http.Handler {
 		writeJSON(w, http.StatusOK, s.View(s.Store.Snapshot(), callerOf(r)))
 	})
 	mux.HandleFunc("GET /v1/events", s.events)
+	s.linkRoutes(mux)
 	mux.HandleFunc("GET /v1/machines", func(w http.ResponseWriter, r *http.Request) {
 		ms := []node.State{}
 		if s.Node != nil {
@@ -471,8 +476,11 @@ func (s *Server) api() http.Handler {
 	// machine (nodes.go, forward). The caller's own scope was checked already.
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/v1/agents/") {
-			id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v1/agents/"), "/")
+			id, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v1/agents/"), "/")
 			if s.Node != nil && strings.Contains(id, "@") {
+				if !s.checkRemoteEdit(w, r, id, rest) {
+					return
+				}
 				s.forward(w, r, id)
 				return
 			}

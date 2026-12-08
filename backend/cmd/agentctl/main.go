@@ -1358,6 +1358,7 @@ func serve(args []string) error {
 	// Traffic: who sent which call to which agent, never the text; in
 	// memory only (the last day, bounded), never on disk.
 	srv.Traffic = traffic.New()
+	srv.Links = linkBook
 	if countMessages != nil {
 		countMessages(srv.Traffic, adm.CountMessages) // messages between Claude sessions, from transcripts
 	}

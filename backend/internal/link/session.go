@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -782,6 +783,7 @@ var Routes = map[string]string{
 	"send_prompt":    "POST /v1/agents/{id}/prompt",
 	"queue":          "GET /v1/agents/{id}/queue | POST /v1/agents/{id}/queue/{qid}/cancel",
 	"list_machines":  "GET /v1/machines",
+	"get_links":      "GET /v1/links",
 	"dismiss":        "POST /v1/agents/{id}/dismiss",
 	"resume":         "POST /v1/agents/{id}/resume",
 	"move":           "POST /v1/agents/{id}/move",
@@ -848,6 +850,18 @@ func (s *Session) command(f *linkpb.Frame) error {
 					Folder: x.Folder, StartedMs: ms(x.Started), OnBoard: x.OnBoard, Background: x.Background})
 			}
 			return &linkpb.Frame{Body: &linkpb.Frame_LiveSessions{LiveSessions: l}}
+		})
+	case *linkpb.Frame_GetLinks:
+		return s.typed(f.Seq, "/v1/links", func(raw []byte) *linkpb.Frame {
+			var r struct{ Links [][2]string }
+			_ = json.Unmarshal(raw, &r)
+			l := &linkpb.LinkList{Total: uint32(len(r.Links))}
+			for _, x := range r.Links[:min(len(r.Links), 16)] {
+				a, at, _ := strings.Cut(x[0], "@")
+				b, bt, _ := strings.Cut(x[1], "@")
+				l.Links = append(l.Links, &linkpb.AgentLink{A: a, B: b, ATag: at, BTag: bt})
+			}
+			return &linkpb.Frame{Body: &linkpb.Frame_LinkList{LinkList: l}}
 		})
 	case *linkpb.Frame_ListMachines:
 		return s.typed(f.Seq, "/v1/machines", func(raw []byte) *linkpb.Frame {
