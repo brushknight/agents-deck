@@ -69,6 +69,7 @@ func toPB(a model.Agent, fields uint32) *linkpb.Agent {
 		}
 		p.OutUntilMs = ms(a.OutUntil)
 		p.MachineTag, p.Reachable = a.MachineTag, a.Reachable
+		p.Stuck = a.Stuck
 	}
 	if has(linkpb.FieldGroup_FIELDS_CARD) {
 		p.Machine = a.Machine
