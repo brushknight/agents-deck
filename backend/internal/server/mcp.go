@@ -301,7 +301,8 @@ var mcpTools = []mcpTool{
 	{Name: "list_agents", Title: "List agents",
 		Description: "Every agent on the deck, compact: id, title, folder, tool, where it runs, status (starting, running, waiting, idle, error, exited), " +
 			"what it is doing, the question it waits on (with option keys to pass to answer), context use, working subagents, " +
-			"queued (prompts waiting for its turn to end), acceptsPrompts (whether send_prompt can reach it) and project (the project its folder is in). " +
+			"queued (prompts waiting for its turn to end), acceptsPrompts (whether send_prompt can reach it), project (its project: the one its folder is in, unless set with set_project), " +
+			"rank (0 to 100) and links (the agents it is linked with, below, at the same rank or above; get_hierarchy shows the tree). " +
 			"Pass project (a project's name or id) to list only that project's agents. Start here, and call again to follow progress.",
 		InputSchema: schema(nil, map[string]any{"project": prop("string", "Only agents in this project: its name (any case) or its id.")}), Annotations: map[string]any{"readOnlyHint": true}},
 	{Name: "get_agent", Title: "Get an agent",
@@ -408,7 +409,7 @@ func (s *Server) call(who devices.Device, method, path string, body any) ([]byte
 	if msg == "" {
 		msg = http.StatusText(code)
 	}
-	if code == http.StatusForbidden {
+	if code == http.StatusForbidden && strings.Contains(msg, ", this needs ") {
 		msg += ": create a token with a wider scope in Settings, MCP"
 	}
 	return nil, errors.New(msg)
@@ -497,12 +498,14 @@ type mcpAgentRow struct {
 	Unseen         bool       `json:"finishedUnseen,omitempty"`
 	AcceptsPrompts bool       `json:"acceptsPrompts"`
 	Project        string     `json:"project,omitempty"` // its project's name
+	Rank           int        `json:"rank"`
+	Links          *linkSides `json:"links,omitempty"` // who it is linked with, by their rank against its own
 }
 
 func rowOf(a model.Agent) mcpAgentRow {
 	r := mcpAgentRow{ID: a.ID, Title: a.Title, Folder: a.Folder, Tool: a.Tool, RunsIn: runsIn(a), Status: string(a.Status),
 		LastPrompt: clip(a.LastPrompt, 160), LastAnswer: clip(a.LastAnswer, 160), Waiting: promptOf(a.Waiting, false), Subagents: len(a.Subagents), Queued: a.Queued,
-		Unseen: a.Unseen, AcceptsPrompts: acceptsPrompts(a)}
+		Unseen: a.Unseen, AcceptsPrompts: acceptsPrompts(a), Rank: a.Rank}
 	if a.AITitle != "" {
 		r.Title = a.Title + " (" + a.AITitle + ")"
 	}
@@ -545,12 +548,21 @@ func toolListAgents(s *Server, who devices.Device, args mcpArgs) (string, error)
 		return "", err
 	}
 	project := args.str("project")
+	on := make(map[string]model.Agent, len(list))
+	for _, a := range list {
+		on[a.ID] = a
+	}
+	g, err := s.linkGraph(who, on)
+	if err != nil {
+		return "", err
+	}
 	rows := make([]mcpAgentRow, 0, len(list))
 	for _, a := range list {
-		if project != "" && (a.Project == nil || (a.Project.ID != project && !strings.EqualFold(a.Project.Name, project))) {
+		if !inProject(a, project) {
 			continue
 		}
 		r := rowOf(a)
+		r.Links = sidesOf(a.ID, g, on)
 		r.QueueHeld = s.queue.heldWhy(a.ID)
 		rows = append(rows, r)
 	}

@@ -15,9 +15,9 @@ In **Settings, Agents, MCP**, click **New token**, give it a name and pick what 
 
 | scope | in Settings | may |
 |---|---|---|
-| `view` | look only | `list_agents`, `get_agent`, `list_queue`, `list_projects` |
+| `view` | look only | `list_agents`, `get_agent`, `list_queue`, `list_projects`, `get_hierarchy` |
 | `act` | can answer (the default) | also `send_prompt` (every mode), `cancel_queued`, `answer`, `interrupt` |
-| `admin` | can manage | also `start_agent`, `list_sessions`, `add_session`, `create_project`, `update_project`, `remove_project`, `restart_agent`, `restart_idle_agents` |
+| `admin` | can manage | also `start_agent`, `list_sessions`, `add_session`, `create_project`, `update_project`, `remove_project`, `restart_agent`, `restart_idle_agents`, `link_agents`, `unlink_agents`, `set_rank`, `set_project` |
 
 The token (`adk_` and 64 hex digits) is shown once, with the commands below filled in. The deck keeps
 only its SHA-256, so a lost token can't be shown again: revoke it and make another. The list shows
@@ -84,7 +84,7 @@ interrupt to stop it first".
 
 | tool | scope | arguments | what it does |
 |---|---|---|---|
-| `list_agents` | view | `project` (a project's name, any case, or its id: only its agents) | every agent, compact: `id`, `title`, `folder`, `tool`, `runsIn` (`deck`, `herdr`, `cmux`, `orca`, or read-only elsewhere), `status`, how long in it, what it is doing, its last prompt and last answer, the question it waits on (`promptId`, option keys and labels), `contextPct`, working `subagents`, `queued` (prompts waiting for its turn to end), `acceptsPrompts`, `project` (the name of the project its folder is in; omitted for none) |
+| `list_agents` | view | `project` (a project's name, any case, or its id: only its agents) | every agent, compact: `id`, `title`, `folder`, `tool`, `runsIn` (`deck`, `herdr`, `cmux`, `orca`, or read-only elsewhere), `status`, how long in it, what it is doing, its last prompt and last answer, the question it waits on (`promptId`, option keys and labels), `contextPct`, working `subagents`, `queued` (prompts waiting for its turn to end), `acceptsPrompts`, `project` (the name of its project: the one its folder is in, unless set with `set_project`; omitted for none), `rank` (0 to 100) and `links` (the agents it is linked with: `below`, `same` and `above`, by their rank against its own; omitted for none) |
 | `get_agent` | view | `agent_id` | one agent in full: the whole question, subagents, `queued`, model, branch, folder, tokens, cost, turns |
 | `send_prompt` | act | `agent_id`, `text`, `mode` (`queue`, `type`, `now` or `interrupt`; default `queue`), `queue_position` (`back` or `front`; default `back`), `interrupt` (the same as `mode: interrupt`, for older clients) | types the text into the agent's session and presses Enter (`POST /v1/agents/{id}/prompt`), now or once its turn ends: see [Queue a prompt](#queue-a-prompt-for-a-busy-agent). While the computer is busy and the CPU guard holds work that can wait, `mode: queue` queues it even for an idle agent. Answers `sent: …`, or, when queued, `{"status": "queued", "queue_id", "position", …}` |
 | `list_queue` | view | `agent_id` | the prompts queued for the agent, next first: `queue_id`, `position`, `text`, `by` (who queued it), `queuedAt` |
@@ -100,6 +100,25 @@ interrupt to stop it first".
 | `remove_project` | admin | `project` (name or id) | takes it off the list; its folders and agents stay, with no project |
 | `restart_agent` | admin | `agent_id`, `force` (optional) | restarts the agent **on its own conversation** (`claude --resume`), so its connectors and MCP tools load again: same id, title, folder, account and hat, context and history kept. It never starts a new conversation: no session to resume fails before anything is touched. Idle agents only unless `force`; shells, Codex and sessions the deck didn't start are skipped. It starts a second after the answer, so an agent can restart itself. Result: `{"id", "title", "result", "reason"}`, `result` `restarting`, `skipped` or `failed` |
 | `restart_idle_agents` | admin | `dry_run` (optional) | the same for every idle Claude agent the deck started, one at a time: `{"results": [{"id", "title", "result", "reason"}]}`, with `would restart` in a dry run |
+| `get_hierarchy` | view | `agent_id` (default: the agent calling; when the deck can't tell who is calling, every agent with no link above it, highest rank first) | the agents below it, all the way down, as a short plain-text tree: an agent is below another when they are linked and it ranks lower. One line per agent (`id`, `"title"`, status, `rank`, how long it has waited, `stuck`); an agent reached twice is named the second time as `(above)`. Then, for one agent at the top, the agents linked with it at the same or a higher rank, under `connected`. About 15 tokens per agent |
+| `link_agents` | admin | `agent_id`, `other_id` | links two agents (`PUT /v1/links/{a}/{b}`): the agent map draws a line between them, the higher rank on top. See [who may change what](#links-and-ranks) |
+| `unlink_agents` | admin | `agent_id`, `other_id` | removes the link |
+| `set_rank` | admin | `agent_id`, `rank` (0 to 100) | sets the agent's rank; every agent is 50 until it is set |
+| `set_project` | admin | `agent_id`, `project` (name or id; `""` for none) or `from_folder` | puts the agent in a project whatever its folder, in none, or back in the project of its folder |
+
+### Links and ranks
+
+Agents can be linked; each has a rank, 0 to 100 (50 until set). The agent map draws a line per link,
+from the tile higher on the map, and `get_hierarchy` reads the links down the ranks as a tree. An
+orchestrating agent can arrange its own agents:
+
+- it changes the links, rank and project of agents ranked below it, and ranks them below itself;
+- for itself, it may lower its own rank, set its own project and link itself with any agent;
+- the deck must be able to tell which agent is calling ([Which agent sent a call](#which-agent-sent-a-call)),
+  else these tools change nothing. The dashboard and `agentctl` change anything.
+
+The rule keeps agents from tripping over each other; it is advisory, not a security check. The sender
+is what the call says, so the token's scope is what really limits a call.
 
 ## What can take a prompt
 
