@@ -66,6 +66,13 @@ type Entry struct {
 	// its last status change (worked.go).
 	WorkDay string        `json:"workDay,omitempty"`
 	Worked  time.Duration `json:"worked,omitempty"`
+
+	// Rank and project, set by hand or by an agent (rank.go). Rank: nil is
+	// the default (DefaultRank). ProjectID: set only when ProjectSet; then
+	// "" is no project, else the project with that id, whatever the folder.
+	Rank       *int   `json:"rank,omitempty"`
+	ProjectSet bool   `json:"projectSet,omitempty"`
+	ProjectID  string `json:"projectId,omitempty"`
 }
 
 type msgUsage struct {
@@ -216,6 +223,13 @@ type Store struct {
 	// after this machine's own (nil: none).
 	Machine func() string
 	Remote  func() []model.Agent
+
+	// ProjectByID is the project with this id (nil: none), for an agent whose
+	// project was set by hand or by an agent. nil: such agents have none.
+	ProjectByID func(id string) *model.Project
+	// Removed is told the id of an agent that was removed (not one mirrored
+	// from another app that went away), after it went: its links go too.
+	Removed func(id string)
 
 	// StuckAfter is how long one of this machine's agents may work or wait
 	// with no status change before it is stuck (nil or 0: never). Other
@@ -439,15 +453,20 @@ func (s *Store) Place(id string, slot int) bool {
 
 func (s *Store) Remove(id string) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	e, ok := s.entries[id]
 	if !ok {
+		s.mu.Unlock()
 		return false
 	}
 	now := s.now()
 	s.gone.add(now, e.A.Cwd, e.WorkedToday(now))
 	delete(s.entries, id)
 	s.changed()
+	removed := s.Removed
+	s.mu.Unlock()
+	if removed != nil && !e.External {
+		removed(id) // its links go too; never under the lock
+	}
 	return true
 }
 
@@ -528,13 +547,18 @@ func (s *Store) LocalSnapshot() model.State { return s.snapshot(false) }
 func (s *Store) snapshot(withRemote bool) model.State {
 	s.mu.Lock()
 	agents := make([]model.Agent, 0, len(s.entries))
-	type where struct{ account, transcript string }
+	type where struct {
+		account, transcript string
+		projectSet          bool // its project was set by hand or by an agent
+		projectID           string
+	}
 	places := make([]where, 0, len(s.entries))
 	for _, e := range s.entries {
 		agents = append(agents, e.A)
-		places = append(places, where{e.Account, e.Transcript})
+		places = append(places, where{e.Account, e.Transcript, e.ProjectSet, e.ProjectID})
 	}
 	hat, account, project, queued, slow, pet, lims := s.Hat, s.Account, s.Project, s.Queued, s.Slow, s.Pet, s.Limits
+	projectByID := s.ProjectByID
 	machine, remote, notices := s.Machine, s.Remote, s.Notices
 	stuckAfter := s.StuckAfter
 	s.mu.Unlock()
@@ -570,7 +594,13 @@ func (s *Store) snapshot(withRemote bool) model.State {
 		if pet != nil {
 			agents[i].Pet = pet(agents[i])
 		}
-		if project != nil {
+		switch {
+		case places[i].projectSet:
+			agents[i].Project, agents[i].ProjectFolder = nil, ""
+			if places[i].projectID != "" && projectByID != nil {
+				agents[i].Project = projectByID(places[i].projectID)
+			}
+		case project != nil:
 			agents[i].Project, agents[i].ProjectFolder = project(agents[i].Cwd)
 		}
 		agents[i].OutUntil = limits.OutUntil(ls, agents[i], now)
