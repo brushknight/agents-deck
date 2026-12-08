@@ -2450,9 +2450,12 @@ type Agent struct {
 	// Multi-node: the machine it runs on (card), its tag (the id is <id>@<tag>)
 	// and whether that machine can be reached now (tile): false = show it grey
 	// with its last known state. On a deck without other machines: "", "", true.
-	Machine       string `protobuf:"bytes,47,opt,name=machine,proto3" json:"machine,omitempty"`
-	MachineTag    string `protobuf:"bytes,48,opt,name=machine_tag,json=machineTag,proto3" json:"machine_tag,omitempty"`
-	Reachable     bool   `protobuf:"varint,49,opt,name=reachable,proto3" json:"reachable,omitempty"`
+	Machine    string `protobuf:"bytes,47,opt,name=machine,proto3" json:"machine,omitempty"`
+	MachineTag string `protobuf:"bytes,48,opt,name=machine_tag,json=machineTag,proto3" json:"machine_tag,omitempty"`
+	Reachable  bool   `protobuf:"varint,49,opt,name=reachable,proto3" json:"reachable,omitempty"`
+	// Stuck: working or waiting with no status change for "stuck after"
+	// (State.agents[].stuck; tile).
+	Stuck         bool `protobuf:"varint,53,opt,name=stuck,proto3" json:"stuck,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2826,6 +2829,13 @@ func (x *Agent) GetMachineTag() string {
 func (x *Agent) GetReachable() bool {
 	if x != nil {
 		return x.Reachable
+	}
+	return false
+}
+
+func (x *Agent) GetStuck() bool {
+	if x != nil {
+		return x.Stuck
 	}
 	return false
 }
@@ -6375,7 +6385,7 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\fAgentChanged\x12/\n" +
 	"\x05agent\x18\x01 \x01(\v2\x19.agentsdeck.link.v1.AgentR\x05agent\"\x1e\n" +
 	"\fAgentRemoved\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xf8\f\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\x8e\r\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slot\x18\x02 \x01(\rR\x04slot\x12\x14\n" +
@@ -6431,7 +6441,8 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\amachine\x18/ \x01(\tR\amachine\x12\x1f\n" +
 	"\vmachine_tag\x180 \x01(\tR\n" +
 	"machineTag\x12\x1c\n" +
-	"\treachable\x181 \x01(\bR\treachable\"6\n" +
+	"\treachable\x181 \x01(\bR\treachable\x12\x14\n" +
+	"\x05stuck\x185 \x01(\bR\x05stuck\"6\n" +
 	"\bActivity\x12\x12\n" +
 	"\x04tool\x18\x01 \x01(\tR\x04tool\x12\x16\n" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\"\xca\x01\n" +
