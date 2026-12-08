@@ -393,9 +393,12 @@ again and they fly back. It is off until you switch it on.
 
 Every agent on one canvas (the Map tab), with a line between each two agents that are linked
 ([Links between agents](protocol.md#links-between-agents)). A line follows where the tiles are, not
-their ranks: it leaves the tile higher on the map at its bottom and comes into the other at its top,
-by a short way that passes under no tile and keeps a little air round every tile and project tag;
-two tiles level with each other are joined side to side. Drag a tile and its lines follow it.
+their ranks: it leaves the middle of one edge of a tile and comes into the middle of an edge of the
+other, usually the bottom of the tile higher on the map and the top of the lower one (two tiles level
+with each other join side to side), by a short way that passes under no tile and keeps a little air
+round every tile and project tag. Several lines on one edge leave side by side, 12 apart, centred on
+it. Lines never share a run and cross as little as they can, and a line goes round a project's block
+of tiles unless one of its two agents is in it. Drag a tile and its lines follow it.
 
 - **Comets:** each message from one agent to another flies as a comet from the sender to the
   receiver: along their line when they are linked, else along a dashed route of their own. A

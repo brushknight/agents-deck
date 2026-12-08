@@ -2,8 +2,10 @@
 // a single CSS transform pans and zooms, and one canvas underneath for the
 // lines. Positions come from GET /v1/map and go back, once a drag ends, to
 // PUT /v1/map/positions. Dragging never changes a link: there is one line per
-// link between two agents, from the tile higher on the map. Nothing is drawn while
-// nothing changes.
+// link between two agents, from the tile higher on the map, laid out by map-router.js.
+// Nothing is drawn while nothing changes.
+
+import { T, GRID, R0, TAG_H, mkPipe, Grid, gapOf, route, mark, pipeRouter } from './map-router.js';
 
 /**
  * A spot on the map, in map units.
@@ -59,13 +61,6 @@
  * @property {() => void} reload  asks for GET /v1/map again (an agent the map doesn't have yet)
  */
 
-const T = 120; // a tile, in map units
-// The map's grid: a fifth of a tile. The background's dots sit on it, and a dragged tile lands on it.
-const GRID = T / 5;
-// The pipes run on half the grid: every lane, bundle and corner the
-// router lays out is set from these two.
-const GAP = GRID / 2; // between bundled pipes: a bundle's lanes land on 12 points
-const R0 = GRID / 2; // a pipe's corner; nested corners grow by GAP (12, 24, 36), so they stay concentric
 const PIPE = 'rgba(255, 255, 255, 0.12)'; // the website's pipe: the site's neutral grey
 const QMARK = '#9A968C'; // the "?" node: the site's muted ink
 const PIPE_LIGHT = 'rgba(10, 10, 10, 0.22)'; // the light wall's pipe
@@ -237,303 +232,6 @@ function qnodeSpot(n, at) {
   return sides.find(free) || sides[3];
 }
 
-const TAG_H = 26; // the project tag above a tile, and a little air
-
-/** mkPipe: a pipe through pts, with repeated and straight-through points dropped and a round
- * corner at every turn. @param {string} a @param {string} b @param {MapPoint[]} pts
- * @param {number[]} [radii] the radius at each inner point of pts (R0 when left out) @returns {MapPipe} */
-function mkPipe(a, b, pts, radii = []) {
-  const at = pts.map((p, i) => i).filter((i) => i === 0 || Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) > 0.5);
-  const keep = at.filter((j, k) => {
-    if (k === 0 || k === at.length - 1) return true;
-    const s = pts[at[k - 1]], p = pts[j], e = pts[at[k + 1]];
-    return Math.abs((p.x - s.x) * (e.y - p.y) - (p.y - s.y) * (e.x - p.x)) > 0.5; // not on the line through its neighbours
-  });
-  return { pts: keep.map((i) => pts[i]), radii: keep.slice(1, -1).map((i) => radii[i - 1] ?? R0), a, b };
-}
-
-/** freeX: the x nearest want where a vertical run from y0 to y1 crosses no tile (or its tag),
- * keeping pad from tile edges. @param {Map<string, MapNode>} at @param {number} y0 @param {number} y1
-
-// ---- the router: one grid, A* ----------------------------------------------------------------
-//
-// Every line is found on one grid of GAP (12) points over the map, by A*. Tiles and their project
-// tags are walls, with a margin of GAP round them, so no line runs under a tile or along its edge.
-// A line leaves its tile at a port: a point on the tile's edge, GAP apart, never a corner, and
-// each port takes one line. It runs out straight, then along the grid, and into a port of the
-// other tile. What a line pays: its length; a turn (TURN), so lines keep few corners; a point near
-// a wall (NEAR), so a line keeps to the middle of a gap; a run along another line (SHARE), unless
-// the two share an agent (then it is cheap, and same-colour lines are stroked as one path, so a
-// tile's lines read as a tree); a crossing (CROSS). Lines go shortest first, so the short ones
-// get the straight ports.
-
-/**
- * Where a line can leave a tile: the point on its edge, the free grid point out from it, and the
- * way out (0 down, 1 up, 2 right, 3 left).
- * @typedef {Object} Port
- * @property {string} id  "side:k", one line each
- * @property {MapPoint} at  on the edge
- * @property {number} i  the grid point out from it, a column
- * @property {number} j  and a row
- * @property {number} d  the way out
- * @property {number} cost  the side's and the place's
- */
-
-const STEP = GAP; // the grid
-const MARGIN = GAP; // a line's distance from any tile
-const TURN = 3 * STEP;
-const NEAR = [0.35, 0.12, 0]; // extra per step, 0 or 1 or 2 free points from a wall
-const SHARE = 4 * STEP; // a run along another pair's line
-const SHARE_OWN = -0.5 * STEP; // a run along a line of one of the same agents
-const CROSS = 2 * STEP;
-const PORTS = Math.round(T / STEP) - 1; // per side: 9 on a tile of 120
-const DIRS = [[0, 1], [0, -1], [1, 0], [-1, 0]]; // down, up, right, left
-const BACK = [1, 0, 3, 2];
-
-/** upperFirst: a line's two agents, the tile higher on the map first (where it is drawn now,
- * dragged or not). Two tiles level with each other keep the order they came in. A pipe's a and b
- * follow this order; ranks play no part. @param {Map<string, MapNode>} at @returns {(l: string[]) => string[]} */
-const upperFirst = (at) => (l) => {
-  const x = at.get(l[0]), y = at.get(l[1]);
-  return x && y && y.y < x.y - T / 2 ? [l[1], l[0]] : l;
-};
-
-/** A grid over every tile, with the walls and the lines laid on it so far. */
-class Grid {
-  /** @param {Map<string, MapNode>} at */
-  constructor(at) {
-    this.at = at;
-    const ns = [...at.values()];
-    const pad = 8 * STEP;
-    this.x0 = Math.floor((Math.min(0, ...ns.map((n) => n.x)) - pad) / STEP) * STEP;
-    this.y0 = Math.floor((Math.min(0, ...ns.map((n) => n.y)) - TAG_H - pad) / STEP) * STEP;
-    this.w = Math.ceil((Math.max(0, ...ns.map((n) => n.x + T)) + pad - this.x0) / STEP) + 1;
-    this.h = Math.ceil((Math.max(0, ...ns.map((n) => n.y + T)) + pad - this.y0) / STEP) + 1;
-    const cells = this.w * this.h;
-    this.wall = new Uint8Array(cells);
-    for (const n of ns) this.fill(n, 1);
-    // How far each free point is from a wall, 0 to 2 points (NEAR).
-    this.near = new Uint8Array(cells).fill(2);
-    for (let j = 0; j < this.h; j++) {
-      for (let i = 0; i < this.w; i++) {
-        if (this.wall[j * this.w + i]) continue;
-        let d = 2;
-        for (const [di, dj] of DIRS) {
-          for (let k = 1; k <= d; k++) if (this.isWall(i + di * k, j + dj * k)) { d = k - 1; break; }
-        }
-        this.near[j * this.w + i] = d;
-      }
-    }
-    /** @type {Map<number, string[][]>} a grid edge (2 * point, + 1 going down) -> the pairs whose lines run on it */
-    this.edges = new Map();
-    /** @type {Map<number, string[][]>} a grid point -> the pairs whose lines pass it */
-    this.points = new Map();
-    /** @type {Set<string>} ports taken: "id/side:k" */
-    this.taken = new Set();
-    this.best = new Float64Array(cells * 4);
-    this.from = new Int32Array(cells * 4);
-  }
-
-  /** fill marks a tile and its tag as wall (v 1), with its margin. @param {MapNode} n @param {number} v */
-  fill(n, v) {
-    const i0 = Math.floor((n.x - MARGIN - this.x0) / STEP) + 1, i1 = Math.ceil((n.x + T + MARGIN - this.x0) / STEP) - 1;
-    const j0 = Math.floor((n.y - TAG_H - MARGIN - this.y0) / STEP) + 1, j1 = Math.ceil((n.y + T + MARGIN - this.y0) / STEP) - 1;
-    for (let j = Math.max(0, j0); j <= Math.min(this.h - 1, j1); j++) {
-      for (let i = Math.max(0, i0); i <= Math.min(this.w - 1, i1); i++) this.wall[j * this.w + i] = v;
-    }
-  }
-
-  isWall(i, j) { return i < 0 || j < 0 || i >= this.w || j >= this.h || this.wall[j * this.w + i] === 1; }
-
-  /** ports: a tile's free ports, for a line's start (out) or its end. @param {string} id
-   * @param {boolean} first the line's top end @param {boolean} level the two tiles are level @returns {Port[]} */
-  ports(id, first, level) {
-    const n = this.at.get(id), out = [];
-    // The top end leaves by its bottom, the other comes in at its top; two level tiles join side
-    // to side. Other sides cost more, the far side most, and a port costs more the further it is
-    // from the middle.
-    const side = level ? [5 * STEP, 5 * STEP, 0, 0] : first ? [0, 10 * STEP, 5 * STEP, 5 * STEP] : [10 * STEP, 0, 5 * STEP, 5 * STEP];
-    const S = STEP, X = (i) => this.x0 + i * S, Y = (j) => this.y0 + j * S;
-    // The first grid point clear of the tile on each side (over the tag, going up).
-    const jb = Math.ceil((n.y + T + MARGIN - this.y0) / S), jt = Math.floor((n.y - TAG_H - MARGIN - this.y0) / S);
-    const ir = Math.ceil((n.x + T + MARGIN - this.x0) / S), il = Math.floor((n.x - MARGIN - this.x0) / S);
-    for (let k = 1; k <= PORTS; k++) {
-      const mid = Math.abs(k - (PORTS + 1) / 2) * 2;
-      const i = Math.round((n.x + k * S - this.x0) / S), j = Math.round((n.y + k * S - this.y0) / S);
-      const spots = [
-        [{ x: X(i), y: n.y + T }, i, jb, 0],
-        [{ x: X(i), y: n.y }, i, jt, 1],
-        [{ x: n.x + T, y: Y(j) }, ir, j, 2],
-        [{ x: n.x, y: Y(j) }, il, j, 3],
-      ];
-      for (const [edge, pi, pj, d] of spots) {
-        const pid = `${d}:${k}`;
-        if (this.taken.has(`${id}/${pid}`) || this.isWall(pi, pj)) continue;
-        out.push({ id: pid, at: edge, i: pi, j: pj, d, cost: side[d] + mid });
-      }
-    }
-    return out;
-  }
-
-  /** stepCost: going from point p one step in way d, for the pair. @param {number} p @param {number} d
-   * @param {string[]} pair @returns {number} */
-  stepCost(p, d, pair) {
-    const [di, dj] = DIRS[d];
-    const q = p + dj * this.w + di;
-    let c = STEP * (1 + NEAR[this.near[q]]);
-    const key = d < 2 ? 2 * Math.min(p, q) + 1 : 2 * Math.min(p, q);
-    const on = this.edges.get(key);
-    if (on) c += on.some((o) => shares(o, pair)) ? SHARE_OWN : SHARE;
-    const by = this.points.get(q);
-    if (by && !on && by.some((o) => !shares(o, pair))) c += CROSS;
-    return Math.max(c, STEP * 0.25);
-  }
-
-  /** route: the line from a to b (a first), or null when the grid has no way. It takes its two
-   * ports and marks its runs. @param {string} a @param {string} b @returns {MapPoint[]|null} */
-  route(a, b) {
-    const pair = [a, b];
-    const level = Math.abs(this.at.get(a).y - this.at.get(b).y) < T / 2;
-    const starts = this.ports(a, true, level), ends = this.ports(b, false, level);
-    if (!starts.length || !ends.length) return null;
-    const W = this.w;
-    const best = this.best.fill(Infinity), from = this.from.fill(-1);
-    /** @type {Map<number, Port>} */
-    const endAt = new Map();
-    for (const e of ends) {
-      const p = e.j * W + e.i;
-      const was = endAt.get(p);
-      if (!was || e.cost < was.cost) endAt.set(p, e);
-    }
-    const bn = this.at.get(b);
-    const bx0 = bn.x - MARGIN, bx1 = bn.x + T + MARGIN, by0 = bn.y - TAG_H - MARGIN, by1 = bn.y + T + MARGIN;
-    const h = (p) => {
-      const x = this.x0 + (p % W) * STEP, y = this.y0 + Math.floor(p / W) * STEP;
-      return Math.max(0, bx0 - x, x - bx1) + Math.max(0, by0 - y, y - by1);
-    };
-    const heap = new Heap();
-    const startOf = new Map();
-    for (const s of starts) {
-      const p = s.j * W + s.i, st = p * 4 + s.d;
-      if (s.cost < best[st]) { best[st] = s.cost; startOf.set(st, s); heap.push(st, s.cost + h(p)); }
-    }
-    let done = -1, doneCost = Infinity, doneEnd = null;
-    while (heap.size) {
-      const [st, f] = heap.pop();
-      if (f >= doneCost) break;
-      const g = best[st], p = st >> 2, d = st & 3;
-      if (f - h(p) > g + 1e-6) continue; // a stale entry
-      const e = endAt.get(p);
-      if (e && d !== e.d) { // in at this port: it must not arrive going out of it
-        const c = g + e.cost + (d === BACK[e.d] ? 0 : TURN);
-        if (c < doneCost) { doneCost = c; done = st; doneEnd = e; }
-      }
-      const i = p % W, j = Math.floor(p / W);
-      for (let d2 = 0; d2 < 4; d2++) {
-        if (d2 === BACK[d]) continue;
-        const i2 = i + DIRS[d2][0], j2 = j + DIRS[d2][1];
-        if (this.isWall(i2, j2)) continue;
-        const q = j2 * W + i2, st2 = q * 4 + d2;
-        const c = g + this.stepCost(p, d2, pair) + (d2 === d ? 0 : TURN);
-        if (c < best[st2]) { best[st2] = c; from[st2] = st; heap.push(st2, c + h(q)); }
-      }
-    }
-    if (done < 0) return null;
-    const cells = [];
-    let st = done;
-    for (; from[st] >= 0; st = from[st]) cells.unshift(st >> 2);
-    cells.unshift(st >> 2);
-    const s = startOf.get(st);
-    this.taken.add(`${a}/${s.id}`);
-    this.taken.add(`${b}/${doneEnd.id}`);
-    for (let k = 0; k < cells.length; k++) {
-      const p = cells[k];
-      if (!this.points.has(p)) this.points.set(p, []);
-      this.points.get(p).push(pair);
-      if (k) {
-        const q = cells[k - 1], key = Math.abs(p - q) === 1 ? 2 * Math.min(p, q) : 2 * Math.min(p, q) + 1;
-        if (!this.edges.has(key)) this.edges.set(key, []);
-        this.edges.get(key).push(pair);
-      }
-    }
-    const pt = (p) => ({ x: this.x0 + (p % W) * STEP, y: this.y0 + Math.floor(p / W) * STEP });
-    return [s.at, ...cells.map(pt), doneEnd.at];
-  }
-}
-
-/** shares: two pairs with an agent in common. @param {string[]} x @param {string[]} y */
-const shares = (x, y) => x[0] === y[0] || x[0] === y[1] || x[1] === y[0] || x[1] === y[1];
-
-/** A binary heap of (state, priority), lowest first. */
-class Heap {
-  constructor() { this.k = []; this.v = []; }
-  get size() { return this.k.length; }
-  push(k, v) {
-    const K = this.k, V = this.v;
-    let c = K.length;
-    K.push(k); V.push(v);
-    while (c > 0) {
-      const p = (c - 1) >> 1;
-      if (V[p] <= v) break;
-      K[c] = K[p]; V[c] = V[p]; c = p;
-    }
-    K[c] = k; V[c] = v;
-  }
-  pop() {
-    const K = this.k, V = this.v, top = [K[0], V[0]];
-    const k = K.pop(), v = V.pop();
-    if (K.length) {
-      let c = 0;
-      for (;;) {
-        const l = 2 * c + 1, r = l + 1;
-        let m = c, mv = v;
-        if (l < K.length && V[l] < mv) { m = l; mv = V[l]; }
-        if (r < K.length && V[r] < mv) { m = r; }
-        if (m === c) break;
-        K[c] = K[m]; V[c] = V[m]; c = m;
-      }
-      K[c] = k; V[c] = v;
-    }
-    return top;
-  }
-}
-
-/** fallback: a line the grid had no way for (tiles on top of each other): down, across, down.
- * @param {MapNode} u @param {MapNode} v @returns {MapPoint[]} */
-function fallback(u, v) {
-  const ux = u.x + T / 2, vx = v.x + T / 2, mid = (u.y + T + v.y) / 2;
-  return [{ x: ux, y: u.y + T }, { x: ux, y: mid }, { x: vx, y: mid }, { x: vx, y: v.y }];
-}
-
-/** order: the pairs, shortest first (by the gap between their tiles), so the short lines get the
- * straight ports. @param {string[][]} pairs @param {Map<string, MapNode>} at */
-function shortFirst(pairs, at) {
-  const gap = ([a, b]) => { const u = at.get(a), v = at.get(b); return Math.abs(u.x - v.x) + Math.abs(u.y - v.y); };
-  return [...pairs].sort((p, q) => gap(p) - gap(q));
-}
-
-/** layOn lays the pipes of pairs on grid, each from its top end. @param {Grid} grid
- * @param {string[][]} pairs @returns {MapPipe[]} */
-function layOn(grid, pairs) {
-  const at = grid.at;
-  return shortFirst(pairs.map(upperFirst(at)), at).map(([a, b]) => mkPipe(a, b, grid.route(a, b) || fallback(at.get(a), at.get(b))));
-}
-
-/** layPipes lays out the pipes of these lines: one per link between two tiles on the map.
- * @param {string[][]} lines @param {Map<string, MapNode>} at @returns {MapPipe[]} */
-function layPipes(lines, at) {
-  const ok = lines.filter(([a, b]) => a !== b && at.has(a) && at.has(b));
-  return layOn(new Grid(at), ok);
-}
-
-/**
- * How the map lays out its pipes. Drawing, hit-testing, comets and the preview of a line being
- * drawn all take their pipes from here.
- * @typedef {Object} Router
- * @property {(lines: string[][], at: Map<string, MapNode>) => MapPipe[]} layPipes
- */
-/** @type {Router} */
-export const pipeRouter = { layPipes };
 
 /**
  * The last pipes hierarchyPipes laid out, and what for: comets draw a frame at a time, and the
@@ -547,13 +245,13 @@ export const pipeRouter = { layPipes };
 const hierMemo = { key: '', router: null, pipes: [] };
 
 /** hierarchyPipes: a pipe for every link. @param {MapData} m @param {Map<string, MapNode>} at
- * @param {Router} router @returns {MapPipe[]} */
-function hierarchyPipes(m, at, router) {
-  const key = JSON.stringify(m.lines) + [...at.values()].map((n) => `${n.id}:${n.x}:${n.y}`).join(',');
+ * @param {Router} router @param {Map<string, string>} groups an agent's project @returns {MapPipe[]} */
+function hierarchyPipes(m, at, router, groups) {
+  const key = JSON.stringify(m.lines) + [...at.values()].map((n) => `${n.id}:${n.x}:${n.y}:${groups.get(n.id) || ''}`).join(',');
   if (hierMemo.key === key && hierMemo.router === router) return hierMemo.pipes;
   hierMemo.key = key;
   hierMemo.router = router;
-  hierMemo.pipes = router.layPipes(m.lines, at);
+  hierMemo.pipes = router.layPipes(m.lines, at, groups);
   return hierMemo.pipes;
 }
 
@@ -573,8 +271,9 @@ const trafficMemo = { key: '', hier: null, pipes: [] };
 // on the same grid as the links' lines and round them; it is drawn only while a comet runs on it,
 // or while one of its agents is hovered or selected, dashed and thinner (strokeRoute). A sender
 // the deck couldn't name gets a "?" beside the receiver.
-/** @param {MapData} m @param {Map<string, MapNode>} at @param {MapPipe[]} hier @returns {MapPipe[]} */
-export function trafficPipes(m, at, hier) {
+/** @param {MapData} m @param {Map<string, MapNode>} at @param {MapPipe[]} hier
+ * @param {Map<string, string>} [groups] an agent's project @returns {MapPipe[]} */
+export function trafficPipes(m, at, hier, groups) {
   const key = JSON.stringify((m.traffic || []).map((t) => [t.from, t.to])) + [...at.values()].map((n) => `${n.id}:${n.x}:${n.y}`).join(',');
   if (trafficMemo.key === key && trafficMemo.hier === hier) return trafficMemo.pipes;
   const has = new Set(hier.flatMap((p) => [`${p.a}>${p.b}`, `${p.b}>${p.a}`]));
@@ -592,43 +291,14 @@ export function trafficPipes(m, at, hier) {
     own.push([t.from, t.to]);
   }
   if (own.length) {
-    // The links' lines go on the grid first, as they were laid, so routes keep off them.
-    const grid = new Grid(at);
+    // The links' lines go on the grid first, as they were laid, so routes keep off them and
+    // their lanes.
+    const grid = new Grid(at, groups);
     for (const p of hier) mark(grid, p);
-    for (const [from, to] of shortFirst(own, at)) out.push({ ...mkPipe(from, to, grid.route(from, to) || fallback(at.get(from), at.get(to))), traffic: true });
+    for (const [from, to] of [...own].sort((x, y) => gapOf(at)(x) - gapOf(at)(y))) out.push({ ...mkPipe(from, to, route(grid, from, to)), traffic: true });
   }
   Object.assign(trafficMemo, { key, hier, pipes: out });
   return out;
-}
-
-/** mark puts a pipe already laid on a grid: its runs, and its ports taken. @param {Grid} grid @param {MapPipe} p */
-function mark(grid, p) {
-  const W = grid.w, pair = [p.a, p.b];
-  const idx = (q) => Math.round((q.y - grid.y0) / STEP) * W + Math.round((q.x - grid.x0) / STEP);
-  for (let k = 1; k < p.pts.length; k++) {
-    const u = p.pts[k - 1], v = p.pts[k];
-    const n = Math.round(Math.max(Math.abs(v.x - u.x), Math.abs(v.y - u.y)) / STEP);
-    let prev = -1;
-    for (let s = 0; s <= n; s++) {
-      const q = idx({ x: u.x + ((v.x - u.x) * s) / (n || 1), y: u.y + ((v.y - u.y) * s) / (n || 1) });
-      if (q < 0 || q >= W * grid.h) continue;
-      if (!grid.points.has(q)) grid.points.set(q, []);
-      grid.points.get(q).push(pair);
-      if (prev >= 0 && prev !== q) {
-        const key = Math.abs(q - prev) === 1 ? 2 * Math.min(q, prev) : 2 * Math.min(q, prev) + 1;
-        if (!grid.edges.has(key)) grid.edges.set(key, []);
-        grid.edges.get(key).push(pair);
-      }
-      prev = q;
-    }
-  }
-  for (const [id, q] of [[p.a, p.pts[0]], [p.b, p.pts[p.pts.length - 1]]]) {
-    const n = grid.at.get(id);
-    if (!n) continue;
-    const d = Math.abs(q.y - n.y - T) < 0.5 ? 0 : Math.abs(q.y - n.y) < 0.5 ? 1 : Math.abs(q.x - n.x - T) < 0.5 ? 2 : 3;
-    const k = Math.round((d < 2 ? q.x - n.x : q.y - n.y) / STEP);
-    grid.taken.add(`${id}/${d}:${k}`);
-  }
 }
 
 /**
@@ -1070,9 +740,11 @@ export class AgentMap {
     c.lineJoin = 'round';
     const at = this.positions();
     this.placeSelbox(at);
-    const hier = hierarchyPipes(this.data, at, this.router);
+    // Lines go round each project's tiles (clustersOf): the project is the tag over a tile.
+    const groups = new Map([...this.nodes].map(([id, box]) => [id, box.dataset.tag || '']));
+    const hier = hierarchyPipes(this.data, at, this.router, groups);
     const half = (id) => this.looks.get(id) === 'half';
-    this.pipes = [...hier, ...trafficPipes(this.data, at, hier)];
+    this.pipes = [...hier, ...trafficPipes(this.data, at, hier, groups)];
     // At rest only the links' lines are drawn. A traffic route shows while a comet runs on it, or
     // while one of its agents is hovered or selected.
     const now = performance.now();
