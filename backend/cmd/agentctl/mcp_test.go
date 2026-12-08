@@ -97,3 +97,18 @@ func asText(m map[string]any) string {
 	s, _ := c[0].(map[string]any)["text"].(string)
 	return s
 }
+
+// agentctl mcp labels its calls with the agent the deck started it in
+// (AGENTSDECK_AGENT_ID); outside one it sends no label.
+func TestMCPRequestSender(t *testing.T) {
+	r := mcpRequest([]byte(`{}`), "tok", "k3f9a2")
+	if got := r.Header.Get(server.AgentHeader); got != "k3f9a2" {
+		t.Errorf("sender header %q", got)
+	}
+	if r.Header.Get("Authorization") != "Bearer tok" || r.URL.Path != "/local/mcp" {
+		t.Errorf("request: %v %v", r.URL, r.Header)
+	}
+	if r := mcpRequest([]byte(`{}`), "tok", ""); r.Header.Get(server.AgentHeader) != "" {
+		t.Errorf("no agent, but a sender header: %q", r.Header.Get(server.AgentHeader))
+	}
+}
