@@ -28,6 +28,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/pki"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/store"
+	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
 // Controller performs agent actions; the live daemon and demo mode implement it.
@@ -148,6 +149,9 @@ type Server struct {
 	// Projects is the project list MCP's project tools change (the admin
 	// service; nil: no project tools).
 	Projects ProjectBook
+	// Traffic keeps who sent calls to which agents, in memory (traffic.go):
+	// the agent map's comets. nil: none kept.
+	Traffic *traffic.Log
 
 	// Guard holds what can wait while the computer is busy (cpuguard):
 	// queued prompts. Starting agents is never held. nil: nothing is held.
@@ -544,7 +548,8 @@ func (s *Server) act(w http.ResponseWriter, err error) {
 	}
 }
 
-// events streams full snapshots: one on connect, one per change (debounced), pings every 15s.
+// events streams full snapshots: one on connect, one per change (debounced),
+// pings every 15s, and "traffic" for each call aimed at an agent.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
@@ -562,6 +567,12 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		c, cancel := s.Node.Subscribe()
 		defer cancel()
 		nodes = c
+	}
+	var pulses <-chan traffic.Event // "traffic": one per call aimed at an agent
+	if s.Traffic != nil {
+		c, cancel := s.Traffic.Subscribe()
+		defer cancel()
+		pulses = c
 	}
 	rc := http.NewResponseController(w)
 	send := func() bool {
@@ -591,6 +602,13 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			if !send() {
 				return
 			}
+		case e := <-pulses:
+			b, _ := json.Marshal(trafficPulse{From: e.From, To: e.To, At: e.At})
+			_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			if _, err := fmt.Fprintf(w, "event: traffic\ndata: %s\n\n", b); err != nil {
+				return
+			}
+			fl.Flush()
 		case e := <-nodes:
 			var b []byte
 			if e.Kind == "machines" {
@@ -789,6 +807,7 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		s.recordTraffic("local", id) // agentctl new
 		writeJSON(w, http.StatusOK, map[string]string{"id": id})
 	})
 	mux.HandleFunc("GET /local/agents", func(w http.ResponseWriter, r *http.Request) {
