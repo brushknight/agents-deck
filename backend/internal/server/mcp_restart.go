@@ -66,6 +66,9 @@ func toolRestartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) 
 	}
 	res := r.Restart(id, a.flag("force"), false)
 	s.auditRestart(who, res)
+	if res.Result == model.RestartStarted {
+		s.recordTraffic(who.Name, id)
+	}
 	b, _ := json.Marshal(res)
 	return string(b), nil
 }

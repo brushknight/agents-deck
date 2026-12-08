@@ -45,6 +45,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/sim"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
+	"github.com/brushknight/agents-deck/backend/internal/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/web"
 )
 
@@ -1334,6 +1335,9 @@ func serve(args []string) error {
 	// Stuck agents: the setting, and a watcher for the time passing.
 	st.StuckAfter = adm.StuckAfter
 	go st.WatchStuck(context.Background())
+	// Traffic: who sent which call to which agent, never the text; in
+	// memory only (the last day, bounded), never on disk.
+	srv.Traffic = traffic.New()
 	// MCP's project tools change the same list, through the same checks.
 	srv.Projects = adm.MCPProjects()
 	meter := proc.NewCPUMeter()
