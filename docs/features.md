@@ -389,6 +389,25 @@ again and they fly back. It is off until you switch it on.
 - If the receiver goes quiet mid-trick (unplugged, restarted), the giver gets its agents back after 30 s.
   Switching the trick off in Settings gives them back at once.
 
+## The agent map
+
+Every agent on one canvas (the Map tab), with a line between each two agents that are linked
+([Links between agents](protocol.md#links-between-agents)). A line follows where the tiles are, not
+their ranks: it leaves the tile higher on the map at its bottom and comes into the other at its top,
+by a short way that passes under no tile and keeps a little air round every tile and project tag;
+two tiles level with each other are joined side to side. Drag a tile and its lines follow it.
+
+- **Comets:** each message from one agent to another flies as a comet from the sender to the
+  receiver: along their line when they are linked, else along a dashed route of their own. A
+  message from a sender the deck couldn't name comes from a small "?" beside the receiver.
+- **Where tiles go:** the first time, the agents are grouped by project, one cluster each, plus one
+  for the agents with no project. After that a tile stays where it is: a new link or rank moves
+  nothing. A new agent lands next to its project's tiles. When an agent's project changes, its tile
+  moves next to the new project's, even if you dragged it. Removing an agent takes its tile away.
+- **Tidy up** puts every tile you didn't drag back in order; **Re-arrange all** moves every tile.
+  Positions, zoom and centre are kept in `positions.json` ([The agent map](protocol.md#the-agent-map)).
+- **Boards** get the links and each agent's rank: they can't draw the map.
+
 ## The app in the browser
 
 `http://127.0.0.1:7340/` on this computer (`agentctl web` opens it with a one-time login link), and the

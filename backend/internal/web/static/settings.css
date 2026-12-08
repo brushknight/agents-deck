@@ -1337,6 +1337,102 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .tile.uout .tm { color: var(--orange2); }
 .tile.uout .spr { opacity: 0.55; }
 
+/* ---- Map: every agent on one canvas (map.js) -------------------------------------------------
+   The deck's own tiles on one layer that one transform pans and zooms, the pipes on a canvas
+   under them. Idle agents keep their colours at half chroma (map.js dim), never faded. */
+.page:has(> section.mappage:not([hidden])) { flex: 1; max-width: none; padding: 0; gap: 0; }
+.page > section.mappage { flex: 1; gap: 0; min-height: 0; }
+.mappage > .body, .mapwrap { flex: 1; display: flex; gap: 0; min-height: 0; }
+.mapwrap { position: relative; }
+/* The map's CSS motion, defined once and used by reference (from the design;
+   the error ring). Canvas motion (comets) is map.js MOTION. */
+.mapcv { --map-err-ms: 1.6s; --map-err-ease: ease-out; --map-err-loops: infinite; }
+.mapcv { position: absolute; inset: 0; overflow: hidden; outline: none; cursor: default; touch-action: none; user-select: none;
+  background-color: var(--term); background-image: radial-gradient(#26251F 1.2px, transparent 1.3px); background-size: 24px 24px; }
+.mapcv.panning, .mapcv.panning .tile { cursor: grab; }
+.mappipes { position: absolute; left: 0; top: 0; pointer-events: none; transform-origin: 0 0; }
+/* during a wheel gesture the tiles and the lines move as composited layers; detail comes back after */
+.mapcv.moving .mapworld, .mapcv.moving .mappipes { will-change: transform; }
+.mapworld { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.mnode { position: absolute; left: 0; top: 0; width: 120px; height: 120px; }
+.mnode > .tile { width: 120px; height: 120px; cursor: default; }
+.mnode.lift { z-index: 4; }
+/* A tile the server moved glides there (a new lead, Tidy up); a dragged one follows the pointer. */
+.mnode.glide:not(.lift) { transition: transform 250ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .mnode.glide { transition: none; } }
+/* Selected and hovered: the tile's own edge, where the context ring sits, turns one solid colour,
+   3 px (the design). The 1 px border is the outer pixel, the
+   inset shadow the inner two, and on a working tile its ring is painted over in the same colour.
+   Selected is orange, light on a waiting tile; hover is grey, dark on a waiting tile. No ring
+   outside: an error tile keeps only its red one. */
+.mnode { --edge-sel: #FF4D00; --edge-hov: #8A867D; }
+.mnode:has(> .tile.wait) { --edge-sel: #F4F2EE; --edge-hov: #141412; }
+.mnode.tiphov:not(.sel) > .tile, .mapcv:not(.wall) .mnode:not(.sel):hover > .tile { --map-edge: var(--edge-hov); }
+.mnode.sel > .tile { --map-edge: var(--edge-sel); }
+.mnode.tiphov > .tile, .mapcv:not(.wall) .mnode:hover > .tile, .mnode.sel > .tile { border-color: var(--map-edge); box-shadow: inset 0 0 0 2px var(--map-edge); }
+.mnode.tiphov > .tile > .ring, .mapcv:not(.wall) .mnode:hover > .tile > .ring, .mnode.sel > .tile > .ring { background: var(--map-edge); padding: 2px; }
+.mnode .tile .tn { font-size: 10.5px; line-height: 14px; }
+.mnode .tile .tm { font-size: 9px; line-height: 12px; }
+.mapghost { position: absolute; left: 0; top: 0; width: 120px; height: 120px; border: 1.5px dashed var(--dim); background: rgba(122, 119, 111, 0.06); pointer-events: none; }
+/* An agent's sidebar over the map (the design): 460 px wide, full
+   height, with a hard shadow to its left instead of the border; the map stays the same size
+   under it. The first-run hint moves left of it. */
+html:has(section.mappage:not([hidden])) .agentbar:not(.petv) { width: min(460px, 100vw); }
+html:has(section.mappage:not([hidden])) .agentbar { border-left: 0; }
+.barred:has(section.mappage:not([hidden])) .agentbar { box-shadow: -14px 0 0 rgba(10, 10, 10, 0.35); }
+.barred .mapcv:not(.wall) .maphint { right: 480px; }
+/* The map's menus: Re-arrange all asks first. */
+.mapmenu { position: absolute; z-index: 6; display: flex; flex-direction: column; padding: 6px; background: var(--ground); border: 1px solid var(--rule); box-shadow: 6px 6px 0 var(--term); }
+.mapmenu[hidden] { display: none; }
+.mapmenu { min-width: 180px; }
+.mapmh { padding: 4px 6px 6px; font: 700 11px/14px var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mapmi, .mappo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; padding: 8px 8px; border: 0; background: transparent; color: var(--ink); font: 13px/16px var(--f-text); text-align: left; cursor: pointer; border-radius: 0; }
+.mapmi:hover:not(:disabled), .mappo:hover, .mapmi:focus-visible, .mappo:focus-visible { background: var(--hover); outline: none; }
+.mapmi:disabled { color: var(--dim); cursor: default; }
+.mapmt { margin: 0; padding: 0 6px 6px; max-width: 240px; font: 13px/18px var(--f-text); color: var(--ink); }
+.mnode.err::after { content: ""; position: absolute; inset: -8px; border: 3px solid var(--bad); border-radius: 5px; pointer-events: none;
+  animation: maperr var(--map-err-ms) var(--map-err-ease) var(--map-err-loops); }
+@keyframes maperr { 0% { box-shadow: 0 0 0 0 rgba(242, 118, 107, 0.55); } 100% { box-shadow: 0 0 0 22px rgba(242, 118, 107, 0); } }
+@media (prefers-reduced-motion: reduce) { .mnode.err::after { animation: none; } }
+/* An idle agent on the map keeps its accent (at half chroma), not the deck's grey. */
+.mnode.half .tile.idle { color: var(--muted); }
+.mnode .ptag { position: absolute; z-index: 3; left: 50%; top: -6px; transform: translate(-50%, -100%); padding: 3px 6px 2px; background: var(--gc); color: var(--term);
+  font: 700 10px/12px var(--f-mono); letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; border-radius: 3px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.mnode .mk { position: absolute; z-index: 2; right: -16px; top: -16px; width: 30px; height: 30px; padding: 4px; border: 2px solid var(--term); background: #E8B94A; }
+.mnode .ghostnd { width: 120px; height: 120px; border: 2px dashed var(--dim); border-radius: 4px; background: rgba(122, 119, 111, 0.08); color: var(--dim);
+  display: flex; align-items: center; justify-content: center; font: 500 12px/1 var(--f-mono); text-transform: uppercase; letter-spacing: 0.1em; }
+/* A project moves by its tag (the design): the open hand over it, while dragging too, and a ring on its lit tags. */
+.mapcv:not(.wall) .mnode .ptag, .mapcv.tagdrag, .mapcv.tagdrag .tile { cursor: grab; }
+.mnode.tagsel .ptag { box-shadow: 0 0 0 3px var(--term), 0 0 0 6px var(--orange); }
+.mapmarq { position: absolute; border: 2px solid var(--orange); background: rgba(255, 77, 0, 0.09); pointer-events: none; }
+.mapselbox { position: absolute; z-index: 4; border: 1.5px solid var(--orange); pointer-events: none; }
+.mapselbox[hidden] { display: none; }
+.mapselbox i { position: absolute; width: 8px; height: 8px; border: 1.5px solid var(--orange); background: var(--term); }
+.mapselbox i:nth-child(1) { left: -5px; top: -5px; } .mapselbox i:nth-child(2) { right: -5px; top: -5px; }
+.mapselbox i:nth-child(3) { left: -5px; bottom: -5px; } .mapselbox i:nth-child(4) { right: -5px; bottom: -5px; }
+/* the floating bars, in the app's style */
+.mapbar { position: absolute; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--ground); border: 1px solid var(--rule); }
+.maptools { left: 20px; top: 20px; }
+.mapzoom { left: 20px; bottom: 20px; }
+.maptb { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; color: var(--soft); cursor: pointer; border-radius: 0; }
+.maptb:hover { color: var(--ink); background: var(--hover); }
+.maptb.on { background: var(--orange); color: var(--term); }
+.maptb:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+.mapsep { width: 1px; height: 24px; background: var(--rule); margin: 0 4px; }
+.mappct { font: 500 13px/1 var(--f-mono); color: var(--ink); min-width: 52px; text-align: center; }
+.maphint { position: absolute; z-index: 5; right: 20px; top: 20px; width: 300px; display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; background: var(--ground); border: 1px solid var(--rule); font-size: 13px; color: var(--text); }
+.maphint b { color: var(--ink); font: 700 12px/16px var(--f-mono); letter-spacing: 0.1em; text-transform: uppercase; }
+.maphint .btn { align-self: flex-start; }
+.maphint[hidden] { display: none; }
+/* A half tile: the deck's oranges at half chroma (map.js sets the variables). */
+.mnode.half .tile { --body: var(--half-orange); }
+.mnode.half .tile.wait { background: var(--half-orange); }
+.mnode.half .tile.hungry { background-image: repeating-linear-gradient(135deg, var(--half-stripe) 0 12px, transparent 12px 24px); }
+.mnode.half .tile.hungry .tm, .mnode.half .tile.err .tm { color: var(--half-orange2); }
+.mnode.half .tile .ring { background: conic-gradient(var(--half-orange) var(--p, 0%), #2A2925 0); }
+/* the filter buttons wear their mark's colour; on, the app's orange */
+.maptb.f-stuck { color: #E8B94A; } .maptb.f-error { color: var(--bad); }
+.maptb.f-stuck.on, .maptb.f-error.on { color: var(--term); }
 /* ---------- Telegram: bridges from a bot to an agent (new arrangements of the kit's parts) ---------- */
 .tgsteps { display: flex; border: 1px solid var(--rule); list-style: none; margin: 0; padding: 0; flex: none; }
 .tgsteps li { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); border-left: 1px solid var(--rule); white-space: nowrap; overflow: hidden; }
