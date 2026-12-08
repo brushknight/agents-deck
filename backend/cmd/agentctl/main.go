@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/demo"
@@ -1345,10 +1346,20 @@ func serve(args []string) error {
 	if err != nil {
 		log.Printf("links: %v", err)
 	}
+	// The agent map's positions; a demo's live in memory.
+	positionsPath, viewsPath := paths.Positions(), paths.MapViews()
+	if *demoMode {
+		positionsPath, viewsPath = "", ""
+	}
+	positions, err := agentmap.Open(positionsPath, viewsPath)
+	if err != nil {
+		log.Printf("map positions: %v", err)
+	}
 	st.Removed = func(id string) {
 		if _, err := linkBook.Drop(id); err != nil {
 			log.Printf("links: removing %s's: %v", id, err)
 		}
+		positions.Remove(id)
 	}
 	st.ProjectByID = adm.ProjectByID
 	adm.Projects() // load the project index now, not inside the first snapshot
@@ -1359,6 +1370,7 @@ func serve(args []string) error {
 	// memory only (the last day, bounded), never on disk.
 	srv.Traffic = traffic.New()
 	srv.Links = linkBook
+	srv.Positions = positions
 	if countMessages != nil {
 		countMessages(srv.Traffic, adm.CountMessages) // messages between Claude sessions, from transcripts
 	}
