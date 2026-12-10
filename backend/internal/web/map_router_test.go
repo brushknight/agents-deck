@@ -21,12 +21,15 @@ func TestMapLines(t *testing.T) { runJSCheck(t, linesCheck, "map-router.js") }
 // The lines on a whole fleet, as Tidy up lays out the demo deck: Boss on the
 // left with six links, a project block of a lead and seven reports, two more
 // projects. No line runs through a tile, a tag, or a project's block that
-// neither of its agents is in; no two lines share a run; every line ends at
-// the middle of an edge, several on one edge as a bundle centred on it, 12
-// apart; and no line climbs over its upper tile unless a project's block
-// stands between the two. Then Boss with six links in the clear, as on the
-// design: one bundle out of Boss's bottom, the left links on the left lanes,
-// each line a drop, a run and a drop, the two sides' runs at the same depths.
+// neither of its agents is in, nor, from outside a block, in the gaps between
+// its tiles; no two lines share a run or cross; every line ends at the middle
+// of an edge, several on one edge as a bundle centred on it, 12 apart, but on
+// a tile's top beside its tag; a lower tile takes a line at its bottom only
+// when it has no free side; the lead's reports all leave its bottom; and no
+// line climbs over its upper tile unless a project's block stands between the
+// two. Then Boss with six links in the clear, as on the design: one bundle out
+// of Boss's bottom, the left links on the left lanes, each line a drop, a run
+// and a drop, the two sides' runs at the same depths.
 func TestMapFleet(t *testing.T) { runJSCheck(t, fleetCheck, "map-router.js") }
 
 // runJSCheck runs check in node, beside the static files it imports, when
@@ -132,6 +135,15 @@ const fail = (m) => { console.error(m); process.exitCode = 1; };
 const T = 120, TAG = 26, GAP = 12;
 const lanes = (n) => Array.from({ length: n }, (_, i) => GAP * Math.floor(i - (n - 1) / 2 + 0.5));
 const box = (n) => ({ x0: n.x, y0: n.y - TAG, x1: n.x + T, y1: n.y + T });
+// tagHalf: half a project tag's width, as settings.css draws it (10px mono, 6px padding a side).
+const tagHalf = (name) => (name ? Math.min(150, 6.4 * name.length + 12) / 2 : 0);
+// gap: whether a point is in a gap between two tiles of a block: tiles of it on both sides.
+const gap = (q, c, ns) => {
+  const tb = ns.map(box).filter((b) => b.x0 > c.x0 && b.x1 < c.x1 && b.y0 > c.y0 && b.y1 < c.y1);
+  if (tb.some((b) => q.x >= b.x0 - GAP && q.x <= b.x1 + GAP && q.y >= b.y0 - GAP && q.y <= b.y1 + GAP)) return false; // at a tile, not between
+  const row = tb.filter((b) => q.y > b.y0 - GAP && q.y < b.y1 + GAP), col = tb.filter((b) => q.x > b.x0 - GAP && q.x < b.x1 + GAP);
+  return row.some((b) => b.x1 + GAP <= q.x) && row.some((b) => b.x0 - GAP >= q.x) || col.some((b) => b.y1 + GAP <= q.y) && col.some((b) => b.y0 - GAP >= q.y);
+};
 // cuts: whether a straight run from u to v goes inside a box, grown by m.
 const cuts = (u, v, b, m = 0) => Math.max(u.x, v.x) > b.x0 - m + 0.5 && Math.min(u.x, v.x) < b.x1 + m - 0.5 && Math.max(u.y, v.y) > b.y0 - m + 0.5 && Math.min(u.y, v.y) < b.y1 + m - 0.5;
 const inside = (n, c) => n.x + T / 2 > c.x0 && n.x + T / 2 < c.x1 && n.y + T / 2 > c.y0 && n.y + T / 2 < c.y1;
@@ -155,7 +167,15 @@ function check(name, nodes, lines, groups) {
     for (const [u, v] of segs) {
       if (Math.abs(u.x - v.x) > 0.5 && Math.abs(u.y - v.y) > 0.5) fail(name + ': ' + id + ' has a slanted run');
       for (const n of nodes) if (n !== a && n !== b && cuts(u, v, box(n), GAP)) fail(name + ': ' + id + ' runs through or along ' + n.id);
-      for (const c of clusters) if (!inside(a, c) && !inside(b, c) && cuts(u, v, c)) fail(name + ': ' + id + ' runs through a project block ' + JSON.stringify(c));
+      for (const c of clusters) {
+        if (!inside(a, c) && !inside(b, c) && cuts(u, v, c)) fail(name + ': ' + id + ' runs through a project block ' + JSON.stringify(c));
+        if (inside(a, c) === inside(b, c)) continue;
+        const n = Math.round((Math.abs(v.x - u.x) + Math.abs(v.y - u.y)) / GAP);
+        for (let k = 0; k <= n; k++) {
+          const q = { x: u.x + ((v.x - u.x) * k) / (n || 1), y: u.y + ((v.y - u.y) * k) / (n || 1) };
+          if (gap(q, c, nodes)) { fail(name + ': ' + id + ' comes into its block between two of its tiles, at ' + JSON.stringify(q)); break; }
+        }
+      }
     }
     // Ends at the middle of an edge, or on a lane of a bundle there.
     for (const [n, q] of [[a, p.pts[0]], [b, p.pts[p.pts.length - 1]]]) {
@@ -163,7 +183,23 @@ function check(name, nodes, lines, groups) {
       if (!e) { fail(name + ': ' + id + ' ends off an edge of ' + n.id + ': ' + JSON.stringify(q)); continue; }
       const key = n.id + '/' + e[0];
       bundles.set(key, [...(bundles.get(key) || []), e[1]]);
+      const h = tagHalf(groups?.get(n.id));
+      if (e[0] === 1 && h && Math.abs(e[1]) < h + GAP / 2) fail(name + ': ' + id + ' comes through the tag of ' + n.id + ', ' + e[1] + ' from its middle');
     }
+    // From outside a block, a line comes in at an edge that faces out of it: nothing of the block
+    // straight out from where it lands.
+    for (const c of clusters) for (const [n, q, o] of [[a, p.pts[0], b], [b, p.pts[p.pts.length - 1], a]]) {
+      const e = edgeOf(q, n);
+      if (!e || !inside(n, c) || inside(o, c)) continue;
+      const far = 1e5, r = [{ x: q.x, y: far }, { x: q.x, y: -far }, { x: far, y: q.y }, { x: -far, y: q.y }][e[0]];
+      const hit = nodes.find((m) => m !== n && inside(m, c) && cuts(q, r, box(m), GAP / 2));
+      if (hit) fail(name + ': ' + id + ' comes into ' + n.id + ' from inside its block, past ' + hit.id);
+    }
+    // A lower tile's bottom: only when it has no free side (no tile beside it, a row of 24 apart).
+    const lastE = edgeOf(p.pts[p.pts.length - 1], b);
+    const freeSide = [-1, 1].some((s) => !nodes.some((n) => n !== b && Math.abs(n.y - b.y) < T && (s < 0 ? n.x < b.x && n.x + T + 2 * GAP + 24 > b.x : n.x > b.x && n.x < b.x + T + 2 * GAP + 24)));
+    if (lastE && lastE[0] === 0 && b.y > a.y + T / 2 && freeSide) fail(name + ': ' + id + ' comes into the bottom of ' + p.b + ', which has a free side');
+    if (p.a === 'gl0001' && edgeOf(p.pts[0], a)?.[0] !== 0) fail(name + ': ' + id + ' does not leave the bottom of ' + p.a);
     // Over the top: above the upper tile's tag, with no project block between the two.
     const top = Math.min(a.y, b.y) - TAG - GAP;
     const span = { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x) + T, y1: Math.max(a.y, b.y) + T };
@@ -171,6 +207,8 @@ function check(name, nodes, lines, groups) {
     if (!blocked && p.pts.some((q) => q.y < top - 0.5)) fail(name + ': ' + id + ' climbs over the top: ' + JSON.stringify(p.pts));
   }
   for (const [key, offs] of bundles) {
+    const [nid, d] = key.split('/');
+    if (d === '1' && tagHalf(groups?.get(nid))) continue; // beside the tag, checked above
     const want = lanes(offs.length).join(','), got = [...offs].sort((x, y) => x - y).join(',');
     if (got !== want) fail(name + ': the lines on ' + key + ' leave at ' + got + ' from its middle, not ' + want);
   }
@@ -184,6 +222,11 @@ function check(name, nodes, lines, groups) {
     if (level(u1, v1) && level(u2, v2) && Math.abs(u1.y - u2.y) < 0.5) over = Math.min(Math.max(u1.x, v1.x), Math.max(u2.x, v2.x)) - Math.max(Math.min(u1.x, v1.x), Math.min(u2.x, v2.x));
     if (!level(u1, v1) && !level(u2, v2) && Math.abs(u1.x - u2.x) < 0.5) over = Math.min(Math.max(u1.y, v1.y), Math.max(u2.y, v2.y)) - Math.max(Math.min(u1.y, v1.y), Math.min(u2.y, v2.y));
     if (over > 0.5) fail(name + ': ' + x + ' and ' + y + ' share a run of ' + over);
+    // Or cross: a level run through an upright one, past both their ends.
+    if (level(u1, v1) !== level(u2, v2)) {
+      const [h1, h2, w1, w2] = level(u1, v1) ? [u1, v1, u2, v2] : [u2, v2, u1, v1];
+      if (w1.x > Math.min(h1.x, h2.x) + 0.5 && w1.x < Math.max(h1.x, h2.x) - 0.5 && h1.y > Math.min(w1.y, w2.y) + 0.5 && h1.y < Math.max(w1.y, w2.y) - 0.5 && !name.startsWith('band')) fail(name + ': ' + x + ' crosses ' + y);
+    }
   }
   return { at, pipes };
 }

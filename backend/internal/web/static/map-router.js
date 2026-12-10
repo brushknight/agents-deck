@@ -37,6 +37,11 @@ export const R0 = GRID / 2; // a pipe's corner; nested corners grow by GAP (12, 
 
 export const TAG_H = 26; // the project tag above a tile, and a little air
 
+/** tagHalf: half the width of a project's tag (settings.css .ptag: 10px Roboto Mono, 0.04em
+ * apart, 6px padding each side, at most 150 wide), centred over its tile; 0 with no tag.
+ * @param {string} [name] @returns {number} */
+export const tagHalf = (name) => (name ? Math.min(150, 6.4 * name.length + 12) / 2 : 0);
+
 /** mkPipe: a pipe through pts, with repeated and straight-through points dropped and a round
  * corner at every turn. @param {string} a @param {string} b @param {MapPoint[]} pts
  * @param {number[]} [radii] the radius at each inner point of pts (R0 when left out) @returns {MapPipe} */
@@ -54,12 +59,14 @@ export function mkPipe(a, b, pts, radii = []) {
 // Every line is found on one grid of GAP (12) points over the map, by A*. Tiles and their project
 // tags are walls, with a margin of GAP round them, so no line runs under a tile or along its edge.
 // A project's tiles that stand together make a cluster: a line that doesn't start or end in it
-// goes round it, never between its tiles.
+// goes round it, never between its tiles; one that ends in it comes in at an edge that faces out
+// of it, not through the gaps between its tiles (INNER).
 //
 // A line leaves its tile at the middle of one edge, whichever edge gives the better route (the
-// upper tile's bottom and the lower tile's top unless another way is shorter), never a corner.
-// Several lines on one edge leave as a bundle centred on it, GAP apart, never wider than the tile,
-// in the order they go, so they don't cross. Then no two lines share a run: they keep GAP apart,
+// upper tile's bottom and the lower tile's top unless another way is shorter; the lower tile's
+// bottom only when nothing else will do), never a corner. On a top it lands beside the project
+// tag, never through it. Several lines on one edge leave as a bundle centred on it, GAP apart,
+// never wider than the tile, in the order they fan out in, so they don't cross. Then no two lines share a run: they keep GAP apart,
 // and they cross as little as the map allows. A line runs out straight, takes its turns
 // (TURN, so few corners), keeps to the middle of a gap (NEAR) and its level runs close to its
 // upper tile, so it drops, runs across and drops into the other tile.
@@ -86,8 +93,12 @@ const TURN = 3 * STEP;
 const NEAR = [0.35, 0.12, 0]; // extra per step, 0 or 1 or 2 free points from a wall
 const SHARE = 8 * STEP; // first pass: a run along another pair's line
 const CROSS = 4 * STEP; // a line crossing another
+const SWAPS = 6; // at most this many lane swaps to undo crossings
+
 const INSIDE = STEP; // a step inside the cluster of only one of the line's tiles: it comes in by the shortest way
+const INNER = 12 * STEP; // and in a gap between its tiles: a line from outside comes in at an edge that faces out
 const RISE = 0.02 * STEP; // a level step, per row away from the line's start: runs keep near the upper tile
+const RISE_ROWS = 8; // and no more than this many rows: past them, a sidestep near the start doesn't pay
 const LANES = Math.round(T / STEP) - 1; // per edge: 9 on a tile of 120
 const DIRS = [[0, 1], [0, -1], [1, 0], [-1, 0]]; // down, up, right, left
 const BACK = [1, 0, 3, 2];
@@ -139,6 +150,7 @@ export class Grid {
   /** @param {Map<string, MapNode>} at @param {Map<string, string>} [groups] */
   constructor(at, groups) {
     this.at = at;
+    this.groups = groups;
     const ns = [...at.values()];
     const pad = 8 * STEP;
     this.x0 = Math.floor((Math.min(0, ...ns.map((n) => n.x)) - pad) / STEP) * STEP;
@@ -152,6 +164,19 @@ export class Grid {
     this.clusters = clustersOf(at, groups).slice(0, 32);
     this.cmask = new Uint32Array(cells);
     this.clusters.forEach((c, k) => this.box(c.x0, c.y0, c.x1, c.y1, (p) => { this.cmask[p] |= 1 << k; }));
+    // Its gaps: the free points of its box with walls of it on both sides, across or up and down.
+    this.imask = new Uint32Array(cells);
+    this.clusters.forEach((c, k) => {
+      const pts = [];
+      this.box(c.x0, c.y0, c.x1, c.y1, (p) => pts.push(p));
+      const by = (key) => { const m = new Map(); for (const p of pts) { const r = key(p); if (!m.has(r)) m.set(r, []); m.get(r).push(p); } return m; };
+      for (const line of [...by((p) => Math.floor(p / this.w)).values(), ...by((p) => p % this.w).values()]) {
+        const walls = line.filter((p) => this.wall[p]);
+        if (walls.length < 2) continue;
+        const lo = Math.min(...walls), hi = Math.max(...walls);
+        for (const p of line) if (p > lo && p < hi && !this.wall[p]) this.imask[p] |= 1 << k;
+      }
+    });
     // How far each free point is from a wall, 0 to 2 points (NEAR).
     this.near = new Uint8Array(cells).fill(2);
     for (let j = 0; j < this.h; j++) {
@@ -178,6 +203,10 @@ export class Grid {
     /** @type {Uint8Array} the lines on a point: 1 one running level, 2 one running up or down, 3 a turn, an end or a crossing */
     this.state = new Uint8Array(this.w * this.h);
     this.crossings = 0;
+    /** @type {Int32Array} a point -> the last line laid on it (-1: none) */
+    this.owner = new Int32Array(this.w * this.h).fill(-1);
+    /** @type {number[][]} the lines (as grid.me) that cross */
+    this.xs = [];
     /** @type {Int32Array} the grid point just out of a port -> the line that holds it (-1: none), kept off by the others */
     this.held = new Int32Array(this.w * this.h).fill(-1);
     this.me = -1;
@@ -204,6 +233,25 @@ export class Grid {
     const n = this.at.get(id), x = n.x + T / 2, y = n.y + T / 2;
     this.clusters.forEach((c, k) => { if (x > c.x0 && x < c.x1 && y > c.y0 && y < c.y1) m |= 1 << k; });
     return m;
+  }
+
+  /** tops: the lanes of a tile's top a line may use: beside its project's tag, a half step (6)
+   * clear of it at least, never under it; every lane with no tag. @param {string} id @returns {number[]} */
+  tops(id) {
+    const h = tagHalf(this.groups?.get(id));
+    return lanes(LANES).filter((o) => !h || Math.abs(o) >= h + GAP / 2);
+  }
+
+  /** edgeLanes: the lanes of edge d of a tile a line may use. @param {string} id @param {number} d @returns {number[]} */
+  edgeLanes(id, d) { return d === 1 ? this.tops(id) : lanes(LANES); }
+
+  /** mids: where a line leaves edge d of a tile when it is the only one there: the middle, or on a
+   * tagged top the lanes nearest the tag, one each side. @param {string} id @param {number} d @param {number} cost @returns {Port[]} */
+  mids(id, d, cost) {
+    const l = this.edgeLanes(id, d);
+    if (l.includes(0)) return [this.port(id, d, 0, cost)];
+    const left = l.filter((o) => o < 0), right = l.filter((o) => o > 0);
+    return [...(left.length ? [left[left.length - 1]] : []), ...(right.length ? [right[0]] : [])].map((o) => this.port(id, d, o, cost));
   }
 
   /** port: the spot off on edge d of a tile, off from its middle. @param {string} id @param {number} d
@@ -279,8 +327,9 @@ export class Grid {
           if (!this.edges.get(key).some((o) => shares(o, pair))) c += SHARE;
         }
         if (there) c += CROSS;
-        if (this.cmask[q] & one) c += INSIDE;
-        if (d2 >= 2 && j0 !== null) c += RISE * Math.abs(j - j0);
+        if (this.imask[q] & one) c += INNER;
+        else if (this.cmask[q] & one) c += INSIDE;
+        if (d2 >= 2 && j0 !== null) c += RISE * Math.min(RISE_ROWS, Math.abs(j - j0));
         const st2 = q * 4 + d2;
         if (g + c < best[st2]) { best[st2] = g + c; from[st2] = st; heap.push(st2, g + c + h(q)); }
       }
@@ -301,7 +350,11 @@ export class Grid {
       const level = u !== undefined && v !== undefined && Math.abs(p - u) === 1 && Math.abs(v - p) === 1;
       const upright = u !== undefined && v !== undefined && Math.abs(p - u) === W && Math.abs(v - p) === W;
       const mine = level ? 1 : upright ? 2 : 3;
-      if (this.state[p]) this.crossings++;
+      if (this.state[p]) {
+        this.crossings++;
+        if (this.owner[p] >= 0 && this.owner[p] !== this.me) this.xs.push([this.me, this.owner[p]]);
+      }
+      this.owner[p] = this.me;
       this.state[p] = this.state[p] ? 3 : mine;
       if (k) {
         const key = Math.abs(p - u) === 1 ? 2 * Math.min(p, u) : 2 * Math.min(p, u) + 1;
@@ -370,8 +423,9 @@ export const gapOf = (at) => ([a, b]) => { const u = at.get(a), v = at.get(b); r
 
 /** edgeCosts: what each edge of a line's end costs: the upper end leaves by its bottom, the lower
  * comes in at its top, level tiles join side to side; the sides cost a little more, the far edge
- * more again. @param {boolean} first the upper end @param {boolean} level */
-const edgeCosts = (first, level) => (level ? [4 * STEP, 4 * STEP, 0, 0] : first ? [0, 12 * STEP, 8 * STEP, 8 * STEP] : [12 * STEP, 0, 8 * STEP, 8 * STEP]);
+ * more again, and the lower end's bottom most: it comes in there only when its top and sides
+ * would take a long way round. @param {boolean} first the upper end @param {boolean} level */
+const edgeCosts = (first, level) => (level ? [4 * STEP, 4 * STEP, 0, 0] : first ? [0, 12 * STEP, 8 * STEP, 8 * STEP] : [48 * STEP, 0, 8 * STEP, 8 * STEP]);
 
 /** sides: the first pass: each line's two edges, and its way, found with lines free to share runs.
  * @param {Grid} grid @param {string[][]} pairs (upper first)
@@ -384,7 +438,7 @@ function sides(grid, pairs) {
     const [a, b] = pairs[k];
     const level = Math.abs(at.get(a).y - at.get(b).y) < T / 2;
     const ca = edgeCosts(true, level), cb = edgeCosts(false, level);
-    const r = grid.search(pairs[k], [0, 1, 2, 3].map((d) => grid.port(a, d, 0, ca[d])), [0, 1, 2, 3].map((d) => grid.port(b, d, 0, cb[d])), false);
+    const r = grid.search(pairs[k], [0, 1, 2, 3].flatMap((d) => grid.mids(a, d, ca[d])), [0, 1, 2, 3].flatMap((d) => grid.mids(b, d, cb[d])), false);
     if (r) grid.lay(pairs[k], r.cells);
     ds[k] = r ? [r.s.d, r.e.d] : level ? [2, 3] : [0, 1];
     ways[k] = r ? r.cells : [];
@@ -406,12 +460,31 @@ function handed(x, y, d, W) {
   return turn(y) - turn(x);
 }
 
+/** fanKey: where a line goes in a bundle of lines laid apart, along the edge. A line turns off
+ * the way out to one side (to low x or y, or high), runs across, then turns back or goes on. The
+ * one that turns first takes the outer lane, so the corners nest. It turns first when it must stay
+ * above the others' runs: a line that turns back (into the near side of a tile) before one that
+ * runs past it, the nearer first; one that goes on after one that runs past where it turns, the
+ * farther first. A line with no turn goes in the middle. @param {number[]} w grid points, from the
+ * edge out @param {number} d the way out @param {number} W the grid's width */
+function fanKey(w, d, W) {
+  const out = DIRS[d][0] + DIRS[d][1] * W, pos = (p) => (d < 2 ? p % W : Math.floor(p / W));
+  let k = 1;
+  while (k < w.length && w[k] - w[k - 1] === out) k++;
+  if (k >= w.length) return 0;
+  const m = w[k] - w[k - 1], s = Math.sign(m);
+  while (k < w.length && w[k] - w[k - 1] === m) k++;
+  const a = s * pos(w[k - 1]); // how far across it runs, on its side
+  const back = k < w.length && w[k] - w[k - 1] === -out;
+  return s * (3e6 - (back ? a - 1e6 : 1e6 - a));
+}
+
 /** spread: each edge's lines into lanes, in the order they go (handed), so a bundle's lines don't
  * cross; past LANES on an edge, the outer lines move to the edge beside, on their side.
  * @param {Grid} grid @param {string[][]} pairs
  * @param {{ds: number[][], ways: number[][], offs?: number[][]}} first the edges, the ways, and
  * the lanes of a pass before @returns {Port[][]} [port at a, port at b] per pair */
-function spread(grid, pairs, { ds, ways, offs }) {
+function spread(grid, pairs, { ds, ways, offs, fan }) {
   const at = grid.at;
   const mid = (id, d) => grid.port(id, d, 0).at;
   const ports = pairs.map(() => [null, null]);
@@ -433,16 +506,25 @@ function spread(grid, pairs, { ds, ways, offs }) {
       const up = d === 0 || d === 3 ? 1 : -1;
       // Spread again after a pass, lines keep the order they had.
       if (offs) list.sort((x, y) => offs[x[0]][x[1]] - offs[y[0]][y[1]]);
+      else if (fan) list.sort((x, y) => fanKey(way(x), d, grid.w) - fanKey(way(y), d, grid.w) || along(x) - along(y));
       else list.sort((x, y) => up * handed(way(x), way(y), d, grid.w) || along(x) - along(y));
-      if (list.length > LANES) {
-        const c = d < 2 ? at.get(id).x + T / 2 : at.get(id).y + T / 2;
-        for (const x of [...list.slice(0, Math.floor((list.length - LANES) / 2)), ...list.slice(list.length - Math.ceil((list.length - LANES) / 2))]) {
+      const free = grid.edgeLanes(id, d), cap = free.length;
+      const c = d < 2 ? at.get(id).x + T / 2 : at.get(id).y + T / 2;
+      if (list.length > cap) {
+        for (const x of [...list.slice(0, Math.floor((list.length - cap) / 2)), ...list.slice(list.length - Math.ceil((list.length - cap) / 2))]) {
           const o = along(x) < c;
           ds[x[0]][x[1]] = d < 2 ? (o ? 3 : 2) : (o ? 1 : 0);
         }
-        if (round < 3) { moved = true; continue; }
+        if (round < 3 || !cap) { moved = true; continue; }
       }
-      const at0 = lanes(Math.min(list.length, LANES));
+      const n = Math.min(list.length, cap);
+      let at0 = lanes(n);
+      if (cap < LANES) {
+        // A tagged top: the lines from the left take the lanes left of the tag, nearest it first.
+        const left = free.filter((o) => o < 0), right = free.filter((o) => o > 0);
+        const m = Math.max(n - right.length, Math.min(left.length, list.slice(0, n).filter((x) => along(x) < c).length));
+        at0 = [...left.slice(left.length - m), ...right.slice(0, n - m)];
+      }
       list.forEach(([k, e], i) => { ports[k][e] = grid.port(id, d, at0[Math.min(i, at0.length - 1)]); });
     }
     if (!moved) break;
@@ -456,7 +538,7 @@ function spread(grid, pairs, { ds, ways, offs }) {
 function allLanes(grid, [a, b], first) {
   const u = grid.at.get(a), v = grid.at.get(b);
   const level = Math.abs(u.y - v.y) < T / 2, costs = edgeCosts(first === u.y <= v.y, level);
-  return [0, 1, 2, 3].flatMap((d) => lanes(LANES).map((o) => grid.port(first ? a : b, d, o, costs[d] + Math.abs(o) / 2)));
+  return [0, 1, 2, 3].flatMap((d) => grid.edgeLanes(first ? a : b, d).map((o) => grid.port(first ? a : b, d, o, costs[d] + Math.abs(o) / 2)));
 }
 
 /** layOn lays the pipes of pairs on grid, each from its top end. @param {Grid} grid
@@ -470,19 +552,40 @@ function layOn(grid, pairs) {
   // The second pass, in two orders (the long lines first, so they take the outer lanes and the
   // runs nearest their tiles; then the short first): the one with fewer lines that had to share
   // a run, then fewer crossings, then the shorter, wins. A line that had to find other edges there
-  // leaves a gap in its old bundle, so the lanes are spread again from the winner, while that helps.
-  let first = sides(grid, pairs), win = null;
+  // leaves a gap in its old bundle, and the first pass's shared runs can hide the order its lines
+  // fan out in, so the lanes are spread again from the winner's ways (fanKey), while that helps.
+  let firsts = [sides(grid, pairs)], win = null;
   for (let round = 0; round < 3; round++) {
-    const ports = spread(grid, pairs, first);
     let best = null;
-    for (const order of orders) {
-      const r = pass(grid, pairs, ports, order);
-      if (!best || r.score < best.score) best = r;
+    for (const first of firsts) {
+      const ports = spread(grid, pairs, first);
+      for (const order of orders) {
+        const r = pass(grid, pairs, ports, order);
+        if (!best || r.score < best.score) best = r;
+      }
     }
     if (win && best.score >= win.score) break;
     win = best;
-    if (!best.moved) break;
-    first = { ds: best.ds, ways: best.ways, offs: best.offs };
+    if (!best.moved && !best.xs.length) break;
+    firsts = [{ ds: best.ds.map((x) => [...x]), ways: best.ways, fan: true }];
+  }
+  // Two lines that cross and leave one edge: their lanes swapped, while that helps.
+  for (let tries = 0; tries < SWAPS && win.xs.length; tries++) {
+    let better = null;
+    for (const [k1, k2] of win.xs) {
+      for (const [e1, e2] of [[0, 0], [0, 1], [1, 0], [1, 1]]) {
+        if (better || pairs[k1][e1] !== pairs[k2][e2] || win.ds[k1][e1] !== win.ds[k2][e2]) continue;
+        const offs = win.offs.map((o) => [...o]);
+        [offs[k1][e1], offs[k2][e2]] = [offs[k2][e2], offs[k1][e1]];
+        const ports = pairs.map((pr, k) => [0, 1].map((e) => grid.port(pr[e], win.ds[k][e], offs[k][e])));
+        for (const order of orders) {
+          const r = pass(grid, pairs, ports, order);
+          if (r.score < (better || win).score) better = r;
+        }
+      }
+    }
+    if (!better) break;
+    win = better;
   }
   return nest(pairs.map(([a, b], k) => mkPipe(a, b, win.pts[k])));
 }
@@ -546,7 +649,7 @@ function pass(grid, pairs, ports, order) {
       pts[k] = grid.path(r); cost += r.cost; ds[k] = [r.s.d, r.e.d]; offs[k] = [r.s.off, r.e.off]; ways[k] = r.cells;
     } else pts[k] = fallback(at.get(pairs[k][0]), at.get(pairs[k][1]));
   }
-  return { score: bad * 1e9 + grid.crossings * 1e6 + cost, pts, ds, offs, ways, moved };
+  return { score: bad * 1e9 + grid.crossings * 1e6 + cost, pts, ds, offs, ways, moved, xs: grid.xs };
 }
 
 /** spare: where one more line can leave a tile: the middle of an edge with no lines, or the lane
@@ -557,7 +660,8 @@ function spare(grid, use, [a, b], first) {
   const u = grid.at.get(a), v = grid.at.get(b);
   const costs = edgeCosts(first, Math.abs(u.y - v.y) < T / 2), id = first ? a : b;
   return [0, 1, 2, 3].flatMap((d) => {
-    const l = use.get(`${id}/${d}`) || [];
+    const l = use.get(`${id}/${d}`) || [], free = grid.edgeLanes(id, d);
+    if (free.length < LANES) return free.filter((o) => !l.includes(o)).map((o) => grid.port(id, d, o, costs[d])); // a tagged top
     const o = !l.length ? 0 : l.length % 2 ? Math.max(...l) + GAP : Math.min(...l) - GAP;
     return Math.abs(o) <= GAP * ((LANES - 1) / 2) ? [grid.port(id, d, o, costs[d])] : [];
   });
