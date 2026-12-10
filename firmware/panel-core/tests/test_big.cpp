@@ -511,7 +511,8 @@ int main() {
     uiToast(ui, "paired for Wi-Fi", 0);
     in.link = LinkState::Connecting;
     for (NetPhase ph : {NetPhase::Joining, NetPhase::Connecting, NetPhase::WrongPassword, NetPhase::NoNetwork,
-                        NetPhase::WifiFailed, NetPhase::DeckUnreachable, NetPhase::CertRejected}) {
+                        NetPhase::WifiFailed, NetPhase::DeckUnreachable, NetPhase::CertRejected,
+                        NetPhase::NoAnswer}) {
       net.phase = ph;
       BigPanel(S).draw(c, in);
     }

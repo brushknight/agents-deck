@@ -67,6 +67,11 @@ static void retries() {
   assert(netStep(p, 6000 + p.retryWrongPasswordMs, false, true) == NetAction::StartWifi);
   netWifiFailed(p, 70000, NetPhase::NoNetwork);
   assert(netStep(p, 70000 + p.retryNoNetworkMs, false, true) == NetAction::StartWifi);
+  // The router didn't answer (AUTH_EXPIRE): not the password, so the shorter wait, and a notice that says so.
+  netWifiFailed(p, 90000, NetPhase::NoAnswer);
+  assert(p.view.phase == NetPhase::NoAnswer && netFailed(NetPhase::NoAnswer));
+  assert(netStep(p, 90000 + p.retryNoNetworkMs - 1, false, true) == NetAction::None);
+  assert(netStep(p, 90000 + p.retryNoNetworkMs, false, true) == NetAction::StartWifi);
   // The deck doesn't answer: back off 3 s, 6 s, 12 s … up to a minute, without rejoining.
   netJoined(p);
   uint32_t t = 100000, last = 0;
@@ -154,7 +159,8 @@ static void drawing() {
     v.via = NetVia::Wifi;
     // Every notice fits and draws.
     for (NetPhase ph : {NetPhase::Joining, NetPhase::Connecting, NetPhase::WrongPassword, NetPhase::NoNetwork,
-                        NetPhase::WifiFailed, NetPhase::DeckUnreachable, NetPhase::CertRejected}) {
+                        NetPhase::WifiFailed, NetPhase::DeckUnreachable, NetPhase::CertRejected,
+                        NetPhase::NoAnswer}) {
       v.phase = ph;
       RoundInput ni{nullptr, LinkState::Connecting, "board", RoundScope::View, 1000, 0, &ui, 0, &v};
       L->draw(c, ni);
