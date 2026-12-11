@@ -6,7 +6,7 @@ prompt interrupt:                    result 204
 prompt queue, idle:                  result 200
 prompt queue, busy, front:           result 202
 prompt type:                         result 204
-prompt to a session started by hand: result 422 the deck can't type into this session: it runs in another terminal
+prompt to a session started by hand: result 422 the deck can't type into this session: this session runs in another terminal, and nothing ca…
 cancel a queued prompt:              result 204
 focus:                               result 204
 focus an unknown agent:              result 404 no such agent

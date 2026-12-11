@@ -210,19 +210,30 @@ var mcpCalls = map[string]map[string]any{
 	"remove_project":      {"project": "docs"},
 }
 
-// toolNames is tools/list, as an MCP client sees it.
-func toolNames(t *testing.T, d *deck) []string {
+// tool is a row of tools/list.
+type tool struct {
+	Name        string
+	Annotations struct{ ReadOnlyHint bool }
+}
+
+// tools is tools/list, as an MCP client sees it.
+func tools(t *testing.T, d *deck) []tool {
 	t.Helper()
 	w := d.webWith("POST", "/mcp", `{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}`,
 		map[string]string{"Authorization": "Bearer " + d.tokens["looker"], "Content-Type": "application/json"})
 	var out struct {
-		Result struct{ Tools []struct{ Name string } }
+		Result struct{ Tools []tool }
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || len(out.Result.Tools) == 0 {
 		t.Fatalf("tools/list: %d %s", w.Code, w.Body)
 	}
-	names := make([]string, 0, len(out.Result.Tools))
-	for _, x := range out.Result.Tools {
+	return out.Result.Tools
+}
+
+// toolNames is the names in tools/list.
+func toolNames(t *testing.T, d *deck) []string {
+	var names []string
+	for _, x := range tools(t, d) {
 		names = append(names, x.Name)
 	}
 	return names

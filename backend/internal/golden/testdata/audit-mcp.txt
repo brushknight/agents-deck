@@ -34,17 +34,20 @@
   audit   {"device":"<caller>","action":"POST /v1/agents/n3w0n3/prompt","status":204}
   traffic <sender> -> n3w0n3
   traffic <sender> -> n3w0n3
-== start_agent project=nowhere -> error: no project nowhere
+== start_agent project=nowhere -> error: no project called nowhere
   audit   {"device":"<caller>","action":"start agent","status":400,"detail":" "}
+# fake: the daemon would also need the agent's transcript file
 == restart_agent agent_id=k3f9a2 -> ok: {"id":"k3f9a2","title":"checkout-api","result":"restarting"}
   audit   {"device":"<caller>","action":"restart agent k3f9a2","status":202,"detail":"restarting"}
   traffic <sender> -> k3f9a2
-== restart_agent agent_id=m7q2xd -> ok: {"id":"m7q2xd","title":"billing","result":"skipped","reason":"it is running"}
-  audit   {"device":"<caller>","action":"restart agent m7q2xd","status":409,"detail":"skipped: it is running"}
-== restart_idle_agents  -> ok: {"results":[{"id":"k3f9a2","title":"checkout-api","result":"restarting"},{"id":"m7q2xd","title":"billing","result":"skipped","reason":"it is running"}]}
+== restart_agent agent_id=m7q2xd -> ok: {"id":"m7q2xd","title":"billing","result":"skipped","reason":"busy: working (--force restarts it anyway)"}
+  audit   {"device":"<caller>","action":"restart agent m7q2xd","status":409,"detail":"skipped: busy: working (--force restarts it anyway)"}
+# fake: the daemon would also need the agent's transcript file
+== restart_idle_agents  -> ok: {"results":[{"id":"k3f9a2","title":"checkout-api","result":"restarting"},{"id":"m7q2xd","title":"billing","result":"skipped","reason":"busy: working (--force restarts it anyway)"}]}
   audit   {"device":"<caller>","action":"restart agent k3f9a2","status":202,"detail":"restarting"}
-  audit   {"device":"<caller>","action":"restart agent m7q2xd","status":409,"detail":"skipped: it is running"}
-== restart_idle_agents dry_run=true -> ok: {"results":[{"id":"k3f9a2","title":"checkout-api","result":"restarting"},{"id":"m7q2xd","title":"billing","result":"skipped","reason":"it is running"}]}
+  audit   {"device":"<caller>","action":"restart agent m7q2xd","status":409,"detail":"skipped: busy: working (--force restarts it anyway)"}
+# fake: the daemon would also need the agent's transcript file
+== restart_idle_agents dry_run=true -> ok: {"results":[{"id":"k3f9a2","title":"checkout-api","result":"restarting"},{"id":"m7q2xd","title":"billing","result":"skipped","reason":"busy: working (--force restarts it anyway)"}]}
 == link_agents agent_id=k3f9a2 other_id=m7q2xd -> error: the deck can't tell which agent is calling, so it can't check what it may change; call from an agent the deck knows
   audit   {"device":"<caller>","action":"PUT /v1/links/k3f9a2/m7q2xd","status":403}
 /local/mcp as k3f9a2: ok: linked k3f9a2 with m7q2xd
@@ -63,13 +66,13 @@
   audit   {"device":"<caller>","action":"PUT /v1/agents/m7q2xd/project","status":204}
 == create_project folders=[/work/garden] name=garden -> ok: {"id":"p3new","name":"garden","folders":["/work/garden"],"agents":0}
   audit   {"device":"<caller>","action":"create project","status":200,"detail":"garden"}
-== create_project folders=[/work/shop2] name=shop -> error: a project named shop exists already
+== create_project folders=[/work/shop2] name=shop -> error: there is a project called shop already
   audit   {"device":"<caller>","action":"create project","status":400,"detail":"shop"}
 == update_project name=handbook project=docs -> ok: {"id":"p2docs","name":"handbook","folders":["/work/docs"],"agents":0}
   audit   {"device":"<caller>","action":"change project","status":200,"detail":"docs"}
 == remove_project project=docs -> ok: {"removed":"docs"}
   audit   {"device":"<caller>","action":"remove project","status":200,"detail":"docs"}
-== remove_project project=nowhere -> error: no project nowhere
+== remove_project project=nowhere -> error: no project called nowhere
   audit   {"device":"<caller>","action":"remove project","status":400,"detail":"nowhere"}
 == refused: interrupt with a view token
 /mcp: error: mcp:looker may view, this needs act: create a token with a wider scope in Settings, MCP

@@ -30,7 +30,7 @@ local           POST /v1/agents/zz9zz9/prompt {"text": "hi"} -> 404 {"error":"no
 local           POST /v1/agents/m7q2xd/prompt {"text": "hi"} -> 409 {"error":"the agent is working on a turn: wait until it is idle, or send with interrupt to stop it first"}
 local           POST /v1/agents/p4w8ze/prompt {"text": "hi"} -> 409 {"error":"the agent is waiting on a question: answer it instead (or send with interrupt to dismiss the question first)"}
 local           POST /v1/agents/h0m3l4/prompt {"text": "hi"} -> 409 {"error":"the agent has exited: resume it first"}
-local           POST /v1/agents/e1x2t3/prompt {"text": "hi"} -> 422 {"error":"the deck can't type into this session: it runs in another terminal"}
+local           POST /v1/agents/e1x2t3/prompt {"text": "hi"} -> 422 {"error":"the deck can't type into this session: this session runs in another terminal, and nothing can type into another app's terminal; start agents from the deck (agentctl new, or start_agent over MCP) to give them tasks"}
 local           POST /v1/agents/h0m3l4/prompt {"text": "hi", "mode": "queue"} -> 409 {"error":"the agent has exited: resume it first"}
 local           POST /v1/agents/zz9zz9/prompt {"text": "hi", "mode": "queue"} -> 404 {"error":"no such agent"}
 local           POST /v1/agents/p4w8ze/prompt {"text": "hi", "mode": "type"} -> 409 {"error":"the agent is waiting on a question: answer it instead (or send with interrupt to dismiss the question first)"}
@@ -46,13 +46,13 @@ local           POST /v1/hats {"shape": "cap"} -> 400 {"error":"body must be {\"
 local           POST /v1/hats {"folder": "/work/docs"} -> 400 {"error":"give a \"shape\" (or \"auto\": true)"}
 local           POST /v1/hats {"folder": "/work/docs", "shape": "sombrero"} -> 400 {"error":"unknown hat \"sombrero\" (one of: hard hat, cap, beanie, helmet, wizard, beret, chef, crown, headphones, propeller, top hat, cowboy, bandana, none)"}
 local           POST /v1/agents/zz9zz9/hat {"shape": "cap"} -> 404 {"error":"no such agent"}
-local           POST /v1/live/unknown-session/add  -> 500 {"error":"no such session"}
-local           POST /v1/agents/k3f9a2/resume  -> 500 {"error":"only an exited Claude agent can be resumed"}
+local           POST /v1/live/unknown-session/add  -> 404 {"error":"no such agent"}
+local           POST /v1/agents/k3f9a2/resume  -> 500 {"error":"agent is still running"}
 local           POST /v1/agents/zz9zz9/pet/hatch  -> 404 {"error":"no such agent"}
 local           POST /v1/agents/m7q2xd/pet/hatch  -> 409 {"error":"this pet isn't an egg ready to hatch"}
 local           POST /v1/agents/k3f9a2/handoff {} -> 400 {"error":"body must be {\"account\": \"\u003cname\u003e\"}"}
 local           POST /v1/agents/zz9zz9/handoff {"account": "personal"} -> 404 {"error":"no such agent"}
-local           POST /v1/agents/k3f9a2/handoff {"account": "elsewhere"} -> 500 {"error":"no account named elsewhere"}
+local           POST /v1/agents/k3f9a2/handoff {"account": "elsewhere"} -> 500 {"error":"no account named \"elsewhere\""}
 local           POST /v1/stash {} -> 400 {"error":"body must be {\"ids\": [...]} or {\"all\": true} ({\"ids\": []} gives them back)"}
 local           POST /v1/stash {"all": true} -> 409 {"error":"the magic trick is off (Settings, Magic trick)"}
 local           POST /v1/stash {"ids": ["a","b","c","d","e","f","g","h","i","j","k","l","m"… -> 400 {"error":"at most 16 agents at once"}

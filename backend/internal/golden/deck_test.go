@@ -61,6 +61,7 @@ func check(t *testing.T, name string, got []byte) {
 	if err != nil {
 		t.Fatalf("%v: run go test ./internal/golden -update to write it", err)
 	}
+	want = bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n")) // a checkout with CRLF (Windows)
 	if bytes.Equal(got, want) {
 		return
 	}
@@ -117,7 +118,7 @@ func fixture() []*store.Entry {
 		{A: model.Agent{ID: "m7q2xd", Slot: 1, Title: "billing", AITitle: "Refund rules", Tool: "claude", Status: model.Running, StatusSince: at(10),
 			Cwd: "/work/shop/billing", Folder: "billing", Activity: &model.Activity{Tool: "Edit", Detail: "refund.go"},
 			Subagents: []model.Subagent{{ID: "sa1", Title: "find the refund tests", Type: "Explore", Tool: "Grep"}},
-			StartedAt: at(1), UpdatedAt: at(10)}},
+			StartedAt: at(1), UpdatedAt: at(10)}, SessionID: "1c8d2b63-2222-4333-8444-a55566667777"},
 		{A: model.Agent{ID: "p4w8ze", Slot: 2, Title: "docs-site", Tool: "claude", Status: model.Waiting, StatusSince: at(12),
 			Cwd: "/work/docs", Folder: "docs", Waiting: ask, StartedAt: at(2), UpdatedAt: at(12)}, AttnHome: 3},
 		{A: model.Agent{ID: "r5t1nb", Slot: 3, Title: "codex-cli", Tool: "codex", Status: model.Idle, StatusSince: at(8), Unseen: true,
@@ -444,8 +445,8 @@ func sorted[V any](m map[string]V) []string {
 // ---- fakes -------------------------------------------------------------------
 
 // fakeCtl is the daemon behind the API: it answers from the store, the way
-// the daemon's rules do, and changes nothing, so the order of the cases
-// doesn't matter.
+// the daemon's rules do, with the daemon's sentences, and changes nothing
+// (but Create), so the order of the cases doesn't matter.
 type fakeCtl struct{ st *store.Store }
 
 func (f *fakeCtl) get(id string) (model.Agent, error) {
@@ -477,8 +478,8 @@ func (f *fakeCtl) Interrupt(id string) error { _, err := f.get(id); return err }
 func (f *fakeCtl) Dismiss(id string) error   { _, err := f.get(id); return err }
 func (f *fakeCtl) Resume(id string) error {
 	a, err := f.get(id)
-	if err == nil && !a.Resumable {
-		err = errors.New("only an exited Claude agent can be resumed")
+	if err == nil && a.Status != model.Exited {
+		err = errors.New("agent is still running") // daemon/resume.go
 	}
 	return err
 }
@@ -489,7 +490,8 @@ func (f *fakeCtl) Prompt(id, text string, interrupt bool) error {
 	case err != nil:
 		return err
 	case a.External && a.App == "":
-		return fmt.Errorf("%w: it runs in another terminal", server.ErrReadOnly)
+		return fmt.Errorf("%w: this session runs in another terminal, and nothing can type into another app's terminal; "+
+			"start agents from the deck (agentctl new, or start_agent over MCP) to give them tasks", server.ErrReadOnly) // daemon/prompt.go
 	case a.Status == model.Exited:
 		return server.ErrExited
 	case a.Status == model.Running && !interrupt:
@@ -536,7 +538,7 @@ func (f *fakeCtl) Handoff(id, account string) (string, error) {
 		return "", err
 	}
 	if account != "personal" {
-		return "", errors.New("no account named " + account)
+		return "", fmt.Errorf("no account named %q", account) // daemon/accounts.go
 	}
 	return id, nil
 }
@@ -548,14 +550,14 @@ func (f *fakeCtl) LiveJSON() any {
 
 func (f *fakeCtl) AddLive(session string, slot int) error {
 	if session != "5e551011-aaaa-4bbb-8ccc-dddddddddddd" {
-		return errors.New("no such session")
+		return server.ErrNotFound // daemon/live.go
 	}
 	return nil
 }
 
 func (f *fakeCtl) Create(o server.CreateOpts) (string, error) {
 	if o.Dir == "" {
-		return "", errors.New("give a folder")
+		return "", errors.New("dir required") // daemon/daemon.go
 	}
 	f.st.Add(&store.Entry{A: model.Agent{ID: "n3w0n3", Title: "new", Tool: o.Tool, Status: model.Idle, Cwd: o.Dir}})
 	return "n3w0n3", nil
@@ -564,14 +566,17 @@ func (f *fakeCtl) Create(o server.CreateOpts) (string, error) {
 func (f *fakeCtl) WaitReady(string, time.Duration) error { return nil }
 
 func (f *fakeCtl) Restart(id string, force, dry bool) model.RestartResult {
-	a, err := f.get(id)
-	switch {
-	case err != nil:
+	e, ok := f.st.Get(id)
+	if !ok {
 		return model.RestartResult{ID: id, Result: model.RestartFailed, Reason: "no such agent"}
-	case a.Status != model.Idle && !force:
-		return model.RestartResult{ID: id, Title: a.Title, Result: model.RestartSkipped, Reason: "it is " + string(a.Status)}
 	}
-	return model.RestartResult{ID: id, Title: a.Title, Result: model.RestartStarted}
+	switch why := store.RestartRefusal(e, force, true); { // the daemon's rule (daemon/restart.go)
+	case why == store.NoSession:
+		return model.RestartResult{ID: id, Title: e.A.Title, Result: model.RestartFailed, Reason: why}
+	case why != "":
+		return model.RestartResult{ID: id, Title: e.A.Title, Result: model.RestartSkipped, Reason: why}
+	}
+	return model.RestartResult{ID: id, Title: e.A.Title, Result: model.RestartStarted}
 }
 
 func (f *fakeCtl) RestartIdle(dry bool) []model.RestartResult {
@@ -592,7 +597,7 @@ func (fakeProjects) ListProjects() []server.ProjectInfo {
 
 func (fakeProjects) CreateProject(p server.ProjectInfo) (server.ProjectInfo, error) {
 	if strings.EqualFold(p.Name, "shop") {
-		return server.ProjectInfo{}, errors.New("a project named shop exists already")
+		return server.ProjectInfo{}, errors.New("there is a project called shop already") // admin/projects.go
 	}
 	p.ID = "p3new"
 	return p, nil
@@ -607,7 +612,7 @@ func (f fakeProjects) ChangeProject(project string, c server.ProjectChange) (ser
 			return p, nil
 		}
 	}
-	return server.ProjectInfo{}, errors.New("no project " + project)
+	return server.ProjectInfo{}, errors.New("no project called " + project) // admin/projects.go
 }
 
 func (f fakeProjects) RemoveProject(project string) error {

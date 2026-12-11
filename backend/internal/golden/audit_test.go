@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -111,6 +112,29 @@ var actions = []action{
 	{name: "map positions", method: "PUT", path: "/v1/map/positions", body: `{"nodes": {"k3f9a2": {"x": 240, "y": -120}}}`},
 }
 
+// covered says which of routes ("METHOD /v1/pattern") that change something
+// no action (with a frame, when frames is set) makes: a new write needs an
+// audit row as well as a scope row.
+func covered(t *testing.T, routes []string, frames bool, what string) {
+	t.Helper()
+	for _, r := range routes {
+		method, pattern, _ := strings.Cut(r, " ")
+		if method == "GET" {
+			continue
+		}
+		re := regexp.MustCompile("^" + regexp.MustCompile(`\\\{[a-z]+\\\}`).ReplaceAllString(regexp.QuoteMeta(pattern), `[^/]+`) + "$")
+		found := false
+		for _, a := range actions {
+			if a.method == method && re.MatchString(a.path) && (!frames || a.frame != nil) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s %s has no row in actions (audit_test.go): add one and run -update", what, r)
+		}
+	}
+}
+
 // prepare runs the action's setup on d and returns its path.
 func (a action) prepare(d *deck, n *ids) (path, qid string) {
 	if a.setup != nil {
@@ -126,6 +150,7 @@ func (a action) prepare(d *deck, n *ids) (path, qid string) {
 // device on the network listener (admin), the dashboard ("web") and the
 // socket ("local"); and that a refused call leaves no line.
 func TestAuditHTTP(t *testing.T) {
+	covered(t, v1Routes(t), false, "route")
 	var b strings.Builder
 	b.WriteString("# each action from a paired admin device (desk-boss) on the network listener; the dashboard (web)\n" +
 		"# and the socket (local) answer and write the same, with their own name, unless a line says otherwise\n")
@@ -281,6 +306,11 @@ func (b *board) reply(seq uint32) string {
 // traffic must be the network listener's (audit-http.txt), with the
 // board's name.
 func TestAuditDeckLink(t *testing.T) {
+	var routes []string
+	for _, r := range link.Routes {
+		routes = append(routes, strings.Split(r, " | ")...)
+	}
+	covered(t, routes, true, "Deck Link command")
 	var b strings.Builder
 	for _, a := range actions {
 		if a.frame == nil {
@@ -320,7 +350,10 @@ type mcpAction struct {
 	tool  string
 	args  map[string]any
 	setup func(d *deck) string // "{qid}" in args is the id it returns
+	fake  string               // why this answer is the fake controller's, not the daemon's
 }
+
+const fakeRestart = "the daemon would also need the agent's transcript file"
 
 var mcpActions = []mcpAction{
 	{tool: "send_prompt", args: map[string]any{"agent_id": idle, "text": "run the tests", "mode": "now"}},
@@ -335,10 +368,10 @@ var mcpActions = []mcpAction{
 	{tool: "start_agent", args: map[string]any{"project": "shop"}},
 	{tool: "start_agent", args: map[string]any{"folder": "/work/new", "prompt": "write the readme"}},
 	{tool: "start_agent", args: map[string]any{"project": "nowhere"}},
-	{tool: "restart_agent", args: map[string]any{"agent_id": idle}},
+	{tool: "restart_agent", args: map[string]any{"agent_id": idle}, fake: fakeRestart},
 	{tool: "restart_agent", args: map[string]any{"agent_id": busy}},
-	{tool: "restart_idle_agents", args: map[string]any{}},
-	{tool: "restart_idle_agents", args: map[string]any{"dry_run": true}},
+	{tool: "restart_idle_agents", args: map[string]any{}, fake: fakeRestart},
+	{tool: "restart_idle_agents", args: map[string]any{"dry_run": true}, fake: fakeRestart},
 	{tool: "link_agents", args: map[string]any{"agent_id": idle, "other_id": busy}},
 	{tool: "unlink_agents", args: map[string]any{"agent_id": idle, "other_id": busy}, setup: linkOne},
 	{tool: "set_rank", args: map[string]any{"agent_id": busy, "rank": 40}},
@@ -364,10 +397,22 @@ func firstLine(s string) string {
 // with an admin token: over /mcp (no calling agent) and over /local/mcp as
 // the agent k3f9a2 (agentctl mcp); and a call a view token can't make.
 func TestAuditMCP(t *testing.T) {
+	writes := map[string]bool{}
+	for _, a := range mcpActions {
+		writes[a.tool] = true
+	}
+	for _, tool := range tools(t, newDeck(t, false)) {
+		if !tool.Annotations.ReadOnlyHint && !writes[tool.Name] {
+			t.Errorf("tool %s changes something and has no row in mcpActions (audit_test.go): add one and run -update", tool.Name)
+		}
+	}
 	var b strings.Builder
 	b.WriteString("# each call with an admin token over /mcp (caller mcp:chief, traffic sender unknown); over /local/mcp\n" +
 		"# as k3f9a2 (caller mcp:chief/k3f9a2, sender k3f9a2) it answers and writes the same unless a line says otherwise\n")
 	for _, a := range mcpActions {
+		if a.fake != "" {
+			fmt.Fprintf(&b, "# fake: %s\n", a.fake)
+		}
 		fmt.Fprintf(&b, "== %s %s ->", a.tool, argsLine(a.args))
 		var first string
 		for _, via := range []string{"", idle} {
