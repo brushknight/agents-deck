@@ -574,3 +574,72 @@ func TestHeldQueueOverMCP(t *testing.T) {
 		}
 	}
 }
+
+// An agent that leaves the deck with a delivered prompt still in its turn
+// is forgotten once its queue is dropped: later passes change nothing and
+// redraw no screen (it used to redraw every screen on every pass, forever).
+func TestQueueForgetsAnAgentThatLeft(t *testing.T) {
+	s, ctl, _ := newQueueServer(t, "")
+	h := s.UnixHandler(nil)
+	queuePrompt(t, h, "busy", "one", "")
+	queuePrompt(t, h, "busy", "two", "")
+	finish(s.Store, "busy")
+	now := time.Now()
+	s.deliver(now) // "one" goes in; its turn is running
+	if len(ctl.prompted) != 1 {
+		t.Fatalf("not delivered: %v", ctl.prompted)
+	}
+	s.Store.Remove("busy")
+	ch, unsub := s.Store.Subscribe()
+	defer unsub()
+	touched := func() bool {
+		select {
+		case <-ch:
+			return true
+		default:
+			return false
+		}
+	}
+	s.deliver(now.Add(time.Second))
+	if touched() {
+		t.Fatal("redrawn before the agent was gone for long")
+	}
+	s.deliver(now.Add(queueGone + time.Second))
+	if !touched() || s.Queue.Count("busy") != 0 {
+		t.Fatalf("queue not dropped: %d left", s.Queue.Count("busy"))
+	}
+	for i := 2; i <= 5; i++ {
+		s.deliver(now.Add(queueGone + time.Duration(i)*time.Second))
+		if touched() {
+			t.Fatalf("pass %d after the drop redrew the screens", i)
+		}
+	}
+	if s.queue.inFlight("busy") {
+		t.Fatal("the agent that left still has a prompt in flight")
+	}
+}
+
+// An agent off the deck for a while, then back, starts its 10 minutes
+// afresh the next time it leaves: an old mark doesn't drop its queue at once.
+func TestQueueGoneClockStartsAfresh(t *testing.T) {
+	s, _, _ := newQueueServer(t, "")
+	s.Queue.Add("gone1", "x", "mcp:boss", false)
+	now := time.Now()
+	s.deliver(now) // off the deck since now
+	if _, ok, _ := s.Queue.Cancel("gone1", s.Queue.List("gone1")[0].ID); !ok {
+		t.Fatal("cancel")
+	}
+	s.deliver(now.Add(time.Minute)) // nothing waits for it any more
+	// It comes back, busy, gets a prompt queued, and leaves again much later.
+	s.Store.Add(&store.Entry{A: model.Agent{ID: "gone1", Title: "gone1", Status: model.Running, Tool: "claude"}})
+	s.Queue.Add("gone1", "y", "mcp:boss", false)
+	s.Store.Remove("gone1")
+	s.deliver(now.Add(queueGone + time.Hour))
+	if s.Queue.Count("gone1") != 1 {
+		t.Fatal("dropped at once, on the clock of an earlier absence")
+	}
+	s.deliver(now.Add(2*queueGone + time.Hour))
+	if s.Queue.Count("gone1") != 0 {
+		t.Fatal("not dropped after 10 minutes")
+	}
+}

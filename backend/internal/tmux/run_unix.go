@@ -4,6 +4,7 @@ package tmux
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -29,4 +30,20 @@ func run(args ...string) (string, error) {
 	proc.Tidy(cmd)
 	out, err := proc.Timed(cmd, (*exec.Cmd).Output)
 	return strings.TrimRight(string(out), "\n"), err
+}
+
+// noServer: tmux answered that no server runs on our socket, so no session
+// is alive. A stale socket left by a server that died says "no server
+// running on ..."; no socket at all says "error connecting to ... (No such
+// file or directory)". Any other error (a timeout, tmux that couldn't be
+// started, a server that answered with an error) says nothing about the
+// sessions.
+func noServer(err error) bool {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return false
+	}
+	msg := string(ee.Stderr)
+	return strings.Contains(msg, "no server running on") ||
+		strings.Contains(msg, "error connecting to") && strings.Contains(msg, "No such file or directory")
 }
