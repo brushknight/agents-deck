@@ -564,6 +564,7 @@ export class AgentMap {
     /** @type {Router} how the map lays out its pipes: every pipe it draws or previews comes from here */
     this.router = pipeRouter;
     this.fitted = false;
+    this.refit = false; // Tidy up or Re-arrange all ran: fit the next map
     /** @type {Set<string>} */
     this.sel = new Set();
     this.selTag = ''; // the project whose tag was pressed: its tags light while it is the selection
@@ -637,7 +638,11 @@ export class AgentMap {
       }
     }
     this.data = m;
-    if (!this.fitted && m.nodes.length) {
+    if (this.refit && m.nodes.length) {
+      this.refit = false;
+      this.fitted = true;
+      this.fit();
+    } else if (!this.fitted && m.nodes.length) {
       this.fitted = true;
       if (m.zoom && m.center && (m.center.x || m.center.y || m.zoom !== 1)) this.center(m.center, m.zoom); else this.fit();
     }
@@ -973,7 +978,7 @@ export class AgentMap {
   async arrange(all = false) {
     try {
       await this.deps.api('PUT', '/v1/map/positions', all ? { arrange: true, all: true } : { arrange: true });
-      this.fitted = false; // the new layout comes with the next map: fit to it
+      this.refit = true; // the new layout comes with the next map: fit to it, as the Fit button does
       this.deps.reload();
     } catch (e) {
       this.deps.toast(`Couldn't re-arrange: ${e.message || e}`, true);
