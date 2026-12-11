@@ -13,8 +13,8 @@ import (
 // the sessions' own sockets, which the deck can't see. The receiver's
 // transcript records each one with the sender's socket, named after its
 // process id, and session name: claude.PeerMessage hands them here, and each
-// becomes one traffic event (kind "message", via "transcript"). Never the
-// text: claude.Peer doesn't carry it.
+// becomes one traffic event, like any other call: who sent it, to whom and
+// when. Never the text: claude.Peer doesn't carry it.
 
 const (
 	peerQueue    = 256                // messages waiting to be counted (more are dropped)
