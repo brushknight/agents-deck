@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -33,7 +35,7 @@ func TestLookMatchesTheLists(t *testing.T) {
 	old := Socket
 	Socket = fmt.Sprintf("agentsdeck-test-l%d", os.Getpid())
 	t.Cleanup(func() { _, _ = run("kill-server"); Socket = old })
-	if st := Look(); st.Running || len(st.Activity) != 0 {
+	if st := Look(); st.Running || st.Failed || len(st.Activity) != 0 {
 		t.Fatalf("no server yet: %+v", st)
 	}
 	for _, name := range []string{"one", "two"} {
@@ -54,4 +56,45 @@ func TestLookMatchesTheLists(t *testing.T) {
 	if len(st.Clients) != 0 || len(ClientList()) != 0 {
 		t.Fatalf("no clients: %+v", st.Clients)
 	}
+}
+
+// A tmux call that fails says nothing about the sessions: Look marks it
+// failed, apart from tmux answering that no server runs.
+func TestLookFailed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no tmux on Windows")
+	}
+	old := Bin
+	Bin = filepath.Join(t.TempDir(), "no-tmux-here")
+	t.Cleanup(func() { Bin = old })
+	if st := Look(); st.Running || !st.Failed {
+		t.Fatalf("a call that couldn't run: %+v", st)
+	}
+}
+
+func TestNoServer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no tmux on Windows")
+	}
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{&exec.ExitError{Stderr: []byte("no server running on /tmp/tmux-501/agentsdeck-test\n")}, true},
+		{&exec.ExitError{Stderr: []byte("error connecting to /tmp/tmux-501/agentsdeck-test (No such file or directory)\n")}, true},
+		{&exec.ExitError{Stderr: []byte("error connecting to /tmp/tmux-501/agentsdeck-test (Permission denied)\n")}, false},
+		{&exec.ExitError{}, false}, // killed on the timeout: nothing said
+		{exec.ErrNotFound, false},
+	} {
+		if got := noServer(c.err); got != c.want {
+			t.Errorf("noServer(%v %q) = %v", c.err, stderrOf(c.err), got)
+		}
+	}
+}
+
+func stderrOf(err error) string {
+	if ee, ok := err.(*exec.ExitError); ok {
+		return string(ee.Stderr)
+	}
+	return ""
 }
