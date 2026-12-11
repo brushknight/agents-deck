@@ -97,3 +97,24 @@ func asText(m map[string]any) string {
 	s, _ := c[0].(map[string]any)["text"].(string)
 	return s
 }
+
+// agentctl mcp labels its calls with the agent the deck started it in
+// (AGENTSDECK_AGENT_ID) and its Claude session; outside one it sends no label.
+func TestMCPRequestSender(t *testing.T) {
+	r := mcpRequest([]byte(`{}`), "tok", "k3f9a2", "5e55a000-0000-4000-8000-00000000000c")
+	if got := r.Header.Get(server.AgentHeader); got != "k3f9a2" {
+		t.Errorf("sender header %q", got)
+	}
+	if got := r.Header.Get(server.SessionHeader); got != "5e55a000-0000-4000-8000-00000000000c" {
+		t.Errorf("session header %q", got)
+	}
+	if r.Header.Get("Authorization") != "Bearer tok" || r.URL.Path != "/local/mcp" {
+		t.Errorf("request: %v %v", r.URL, r.Header)
+	}
+	if r := mcpRequest([]byte(`{}`), "tok", "", "a\nb"); r.Header.Get(server.SessionHeader) != "" {
+		t.Errorf("a session id a header can't carry went in: %q", r.Header.Get(server.SessionHeader))
+	}
+	if r := mcpRequest([]byte(`{}`), "tok", "", ""); r.Header.Get(server.AgentHeader) != "" {
+		t.Errorf("no agent, but a sender header: %q", r.Header.Get(server.AgentHeader))
+	}
+}
