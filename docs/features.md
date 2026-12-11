@@ -415,6 +415,16 @@ tile's status badge, and its corners are always full, even curves. Drag a tile a
   moves next to the new project's, even if you dragged it. Removing an agent takes its tile away.
 - **Tidy up** puts every tile you didn't drag back in order; **Re-arrange all** moves every tile.
   Positions, zoom and centre are kept in `positions.json` ([The agent map](protocol.md#the-agent-map)).
+- **The wall** (W, or the wall button) shows the map alone, full screen, for a screen on the wall,
+  on a dark or light ground. It only watches: nothing is selected or moved there. Esc leaves it.
+- **Linking agents on the map:** drag from a dot on a tile's edge to another tile, or Option-drag
+  from one tile to another: the link is made as you let go. A tile's menu (right click) has Link
+  with…, a list of the other agents: choose one to link, or a linked one (marked) to unlink. Click a
+  line to select it: drag either end to another agent to move the link there, or delete it. Each
+  change is saved at once with `/v1/links`, and both agents get a message saying who they are now
+  linked with (or no longer linked with). The map never changes ranks.
+- **Hover and legend:** hovering a tile shows who it is and what it is doing now. The help button
+  (on the wall, the last of the top tools) opens a legend of the tiles, lines, comets and marks.
 - **Boards** get the links and each agent's rank: they can't draw the map.
 
 ## The app in the browser
