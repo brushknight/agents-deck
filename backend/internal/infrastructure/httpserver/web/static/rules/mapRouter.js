@@ -111,6 +111,9 @@ const CROSS = 8 * STEP; // a line crossing another
 const BADGE = 14; // how far in from the corner it reaches, along the top and down the right side
 const DETOUR = 20 * STEP; // a way this much longer than straight across: worth trying other edges
 const JOGS = 24; // and at most this many lining up lines that jog a step
+const SKIPPED = 1e5; // a lane left free in a bundle: worse than any way's length, not a crossing
+const JOGGED = 2 * SKIPPED; // a line that jogs a step (a corner at half its radius): worse still
+const LONG = 8 * STEP, LONGS = 8; // a way this much longer than straight across: at most LONGS passes try other edges for it
 const REPAIRS = 24; // at most this many passes spent undoing crossings
 // A*'s estimate of what is left, a hair over: of two ways as cheap so far, the one nearer the
 // end goes on first, so a search doesn't fan out over every way of the same length.
@@ -602,7 +605,7 @@ function fanKey(w, d, W) {
  * @param {Grid} grid @param {string[][]} pairs
  * @param {{ds: number[][], ways: number[][], offs?: number[][]}} first the edges, the ways, and
  * the lanes of a pass before @returns {Port[][]} [port at a, port at b] per pair */
-function spread(grid, pairs, { ds, ways, offs, fan }) {
+function spread(grid, pairs, { ds, ways, offs, fan, geo }) {
   const at = grid.at;
   const mid = (id, d) => grid.port(id, d, 0).at;
   const ports = pairs.map(() => [null, null]);
@@ -623,7 +626,10 @@ function spread(grid, pairs, { ds, ways, offs, fan }) {
       // edge, low y out of a left one, and high out of the other two.
       const up = d === 0 || d === 3 ? 1 : -1;
       // Spread again after a pass, lines keep the order they had.
-      if (offs) list.sort((x, y) => offs[x[0]][x[1]] - offs[y[0]][y[1]]);
+      // A block's fan (a tile's lines all to tiles of its block), if asked: by where they go, so
+      // its order doesn't hang on the rest of the map.
+      if (geo && list.every(([k, e]) => grid.member(id) & grid.member(pairs[k][1 - e]))) list.sort((x, y) => along(x) - along(y));
+      else if (offs) list.sort((x, y) => offs[x[0]][x[1]] - offs[y[0]][y[1]]);
       else if (fan) list.sort((x, y) => fanKey(way(x), d, grid.w) - fanKey(way(y), d, grid.w) || along(x) - along(y));
       else list.sort((x, y) => up * handed(way(x), way(y), d, grid.w) || along(x) - along(y));
       const free = grid.edgeLanes(id, d), cap = free.length, tagged = d === 1 && grid.tagged(id);
@@ -703,23 +709,30 @@ function layOn(grid, pairs) {
   // a run, then fewer crossings, then the shorter, wins. A line that had to find other edges there
   // leaves a gap in its old bundle, and the first pass's shared runs can hide the order its lines
   // fan out in, so the lanes are spread again from the winner's ways (fanKey), while that helps.
-  let firsts = [sides(grid, pairs)], win = null;
+  // Also, from the same edges: each bundle's lines in the order of where they go along its edge,
+  // laid as a fan (fanned): the outer line turns off first, the inner ones a lane further out
+  // each, so the order a block's fan takes doesn't hang on the rest of the map.
+  const first = sides(grid, pairs);
+  let firsts = [first, { ...first, ds: first.ds.map((x) => [...x]), geo: true, fanned: true }], win = null, fanWin = null;
   /** @type {Map<number[], Object>} the last pass in each order, to start the next from */
   const last = new Map();
   for (let round = 0; round < 3; round++) {
     let best = null;
     for (const first of firsts) {
       const ports = spread(grid, pairs, first);
-      for (const order of [...orders, nestOrder(orders[0], ports)]) {
-        const r = pass(grid, pairs, ports, order, last.get(order));
+      // (laid as a fan: in the order that has done best, and nested)
+      const nested = nestOrder(orders[0], ports);
+      for (const order of !first.fanned ? [...orders, nested] : best && best.order !== nested ? [best.order, nested] : [nested]) {
+        const r = pass(grid, pairs, ports, order, last.get(order), first.fanned);
         last.set(order, r);
         if (!best || r.score < best.score) best = r;
+        if (r.fanned && (!fanWin || r.score < fanWin.score)) fanWin = r;
       }
     }
     if (win && best.score >= win.score) break;
     win = best;
     if (!best.moved && !best.xs.length) break;
-    firsts = [{ ds: best.ds.map((x) => [...x]), ways: best.ways, fan: true }];
+    firsts = [{ ds: best.ds.map((x) => [...x]), ways: best.ways, fan: true, fanned: best.fanned }];
   }
   // Then, while that helps and the passes last: two lines of one tile that cross, one moved
   // into the other's bundle at each place in it (the other's lanes swapped, on one edge), or
@@ -728,7 +741,7 @@ function layOn(grid, pairs) {
     let better = null;
     const tryIt = (ports, order) => {
       if (budget-- <= 0) return;
-      const r = pass(grid, pairs, ports, order, last.get(order));
+      const r = pass(grid, pairs, ports, order, last.get(order), win.fanned);
       last.set(order, r);
       if (r.score < (better || win).score) better = r;
     };
@@ -763,6 +776,16 @@ function layOn(grid, pairs) {
         order.splice(i, 0, ...(win.order.indexOf(k1) < win.order.indexOf(k2) ? [k2, k1] : [k1, k2]));
         tryIt(pairs.map((pr, k) => [0, 1].map((e) => grid.port(pr[e], win.ds[k][e], win.offs[k][e]))), order);
       }
+      // Two lines of no tile in common: the one that crosses more, from another edge at one end.
+      if (!better && !shares(pairs[k1], pairs[k2])) {
+        const n = (k) => win.xs.filter((x) => x.includes(k)).length, k = n(k2) > n(k1) ? k2 : k1;
+        for (const e of [1, 0]) for (let d = 0; d < 4 && !better && budget > 0; d++) {
+          if (d === win.ds[k][e] || !grid.edgeLanes(pairs[k][e], d).length) continue;
+          const ds = win.ds.map((x) => [...x]);
+          ds[k][e] = d;
+          tryIt(spread(grid, pairs, { ds, ways: win.ways, offs: win.offs }), win.order);
+        }
+      }
     }
     if (!better) break;
     win = better;
@@ -770,13 +793,21 @@ function layOn(grid, pairs) {
   // A line that found its way from a spare lane can leave its bundle off centre: spread once
   // more, kept if it crosses no more.
   if (win.moved) {
-    const r = pass(grid, pairs, spread(grid, pairs, { ds: win.ds.map((x) => [...x]), ways: win.ways, offs: win.offs }), win.order, last.get(win.order));
+    const r = pass(grid, pairs, spread(grid, pairs, { ds: win.ds.map((x) => [...x]), ways: win.ways, offs: win.offs }), win.order, last.get(win.order), win.fanned);
     if (Math.floor(r.score / 1e6) <= Math.floor(win.score / 1e6)) win = r;
   }
   // A line that jogs a step (two turns GAP apart, too close for their corners) lines up: the
   // bundle at one of its ends slides a lane, all its lines together, so they stay GAP apart;
   // only when no slide does, the line alone moves a lane and the lines beside it on that side
   // move along (the bundle then skips a lane: better than a corner drawn at half its radius).
+  // The winner's lanes with its blocks' fans laid as fans, if that crosses no more.
+  if (!win.fanned) {
+    const r = pass(grid, pairs, spread(grid, pairs, { ds: win.ds.map((x) => [...x]), ways: win.ways, offs: win.offs, geo: true }), win.order, null, true);
+    if (Math.floor(r.score / 1e6) <= Math.floor(win.score / 1e6) && (!fanWin || r.score < fanWin.score)) fanWin = r;
+  }
+  // From the winner, and from the best pass laid as a fan (its fan in the order of where its
+  // lines go, which a slide keeps): the better.
+  const unjog = (win) => {
   for (let budget = JOGS; budget > 0;) {
     let better = null;
     for (const slide of [true, false]) {
@@ -803,13 +834,38 @@ function layOn(grid, pairs) {
           for (const order of slide ? [win.order, ...orders, nestOrder(orders[0], ports)] : [win.order]) {
             if (better || budget <= 0) break;
             budget--;
-            const r = pass(grid, pairs, ports, order, null);
+            const r = pass(grid, pairs, ports, order, null, win.fanned);
             if (r.score < win.score) better = r;
           }
           grid.hints = null;
         }
       }
       if (better) break;
+    }
+    if (!better) break;
+    win = better;
+  }
+  return win;
+  };
+  win = unjog(win);
+  if (fanWin && fanWin !== win && fanWin.score < win.score + JOGGED + SKIPPED) {
+    const w2 = unjog(fanWin);
+    if (w2.score < win.score) win = w2;
+  }
+  // A line still a long way round: from another edge at one end, if the whole is better for it.
+  const longer = (k) => { const q = win.pts[k], n = q.length - 1; let l = 0; for (let i = 0; i < n; i++) l += Math.abs(q[i + 1].x - q[i].x) + Math.abs(q[i + 1].y - q[i].y); return l - Math.abs(q[n].x - q[0].x) - Math.abs(q[n].y - q[0].y); };
+  for (let budget = LONGS; budget > 0;) {
+    let better = null;
+    const long = pairs.map((_, k) => k).filter((k) => longer(k) > LONG).sort((x, y) => longer(y) - longer(x));
+    for (const k of long) for (const e of [0, 1]) for (let d = 0; d < 4 && !better && budget > 0; d++) {
+      // (not into a lower tile's bottom)
+      const u = grid.at.get(pairs[k][e]), v = grid.at.get(pairs[k][1 - e]);
+      if (d === win.ds[k][e] || d === 0 && u.y > v.y + T / 2 || !grid.edgeLanes(pairs[k][e], d).length) continue;
+      const ds = win.ds.map((x) => [...x]);
+      ds[k][e] = d;
+      budget--;
+      const r = pass(grid, pairs, spread(grid, pairs, { ds, ways: win.ways, offs: win.offs, geo: win.fanned }), win.order, null, win.fanned);
+      if (r.score < win.score) better = r;
     }
     if (!better) break;
     win = better;
@@ -878,7 +934,7 @@ function nest(pipes) {
 /** pass lays every line from its ports, in order, kept apart from the lines laid before it.
  * @param {Grid} grid @param {string[][]} pairs @param {Port[][]} ports @param {number[]} order
  * @returns {{score: number, pts: MapPoint[][], ds: number[][], offs: number[][], ways: number[][], moved: boolean}} */
-function pass(grid, pairs, ports, order, prev) {
+function pass(grid, pairs, ports, order, prev, fanned = false) {
   const at = grid.at;
   grid.reset();
   /** @type {Map<string, number[]>} "id/edge" -> the lanes its lines hold */
@@ -897,7 +953,35 @@ function pass(grid, pairs, ports, order, prev) {
   // A pass before in this order: while the lines laid so far are its, and this one's ports are
   // too, its way stands, if it keeps off the ports' points it now must.
   const same = (p, q) => p.id === q.id && p.d === q.d && p.off === q.off;
-  let again = !!prev && prev.order === order;
+  let again = !!prev && prev.order === order && !!prev.fanned === fanned;
+  // Fanned: how many lanes out each line of a block's fan (a tile's lines on one edge, all to
+  // tiles of its block) runs before it may turn: the lines going one way along the edge, the
+  // outer first (0), each one further in a lane further out.
+  const depth = new Array(pairs.length).fill(0);
+  if (fanned) {
+    const by = new Map();
+    ports.forEach(([s0], k) => { const key = `${s0.id}/${s0.d}`; if (!by.has(key)) by.set(key, []); by.get(key).push(k); });
+    for (const ks of by.values()) {
+      if (!ks.every((k) => grid.member(pairs[k][0]) & grid.member(pairs[k][1]))) continue;
+      const way = (k) => { const [s0, e0] = ports[k], v = s0.d < 2 ? e0.at.x - s0.at.x : e0.at.y - s0.at.y; return Math.abs(v) < GAP / 2 ? 0 : Math.sign(v); };
+      ks.filter((k) => way(k) < 0).sort((x, y) => ports[x][0].off - ports[y][0].off).forEach((k, i) => { depth[k] = i; });
+      ks.filter((k) => way(k) > 0).sort((x, y) => ports[y][0].off - ports[x][0].off).forEach((k, i) => { depth[k] = i; });
+    }
+  }
+  /** fan: the way from s with its first depth[k] steps straight out, if they are free. */
+  const fan = (k, s, e) => {
+    const n = depth[k], [di, dj] = DIRS[s.d], W = grid.w, pre = [];
+    for (let i = 0; i < n; i++) {
+      const c = (s.j + dj * i) * W + s.i + di * i, h = grid.held[c];
+      if (grid.isWall(s.i + di * i, s.j + dj * i) || grid.state[c] || (h >= 0 && h !== k)) return null;
+      pre.push(c);
+    }
+    const s2 = { ...s, i: s.i + di * n, j: s.j + dj * n };
+    const h2 = grid.held[s2.j * W + s2.i];
+    if (h2 >= 0 && h2 !== k) return null;
+    const r = grid.search(pairs[k], [s2], [e], true);
+    return r && { ...r, s, cells: [...pre, ...r.cells], cost: r.cost + n * STEP };
+  };
   for (const k of order) {
     const [s, e] = ports[k];
     grid.me = k;
@@ -910,7 +994,7 @@ function pass(grid, pairs, ports, order, prev) {
       L = { r: null, moved: false, gapped: false, bad: false };
       // Its lanes; else the middle of a free edge of its tiles, or the next lane of a bundle there,
       // kept apart from the other lines; only when the map has no such way does it share a run.
-      let r = grid.search(pairs[k], [s], [e], true);
+      let r = (depth[k] && fan(k, s, e)) || grid.search(pairs[k], [s], [e], true);
       if (!r) {
         L.moved = true;
         hold(s, false, k); hold(e, false, k);
@@ -938,10 +1022,23 @@ function pass(grid, pairs, ports, order, prev) {
     if (L.bad) bad++;
     if (r) {
       grid.lay(pairs[k], r.cells);
-      pts[k] = grid.path(r); cost += r.cost; ds[k] = [r.s.d, r.e.d]; offs[k] = [r.s.off, r.e.off]; ways[k] = r.cells;
+      // A way's cost as it is: without what keeping to a hinted way took off.
+      const hint = grid.hints && grid.hints[k];
+      pts[k] = grid.path(r); cost += r.cost + (hint ? HINT * r.cells.filter((c, i) => i && hint.has(c)).length : 0); ds[k] = [r.s.d, r.e.d]; offs[k] = [r.s.off, r.e.off]; ways[k] = r.cells;
     } else pts[k] = fallback(at.get(pairs[k][0]), at.get(pairs[k][1]));
   }
-  return { score: bad * 1e9 + gapped * 1e8 + grid.crossings * 1e6 + cost, pts, ds, offs, ways, moved, xs: grid.xs, order, ports, lines };
+  // A bundle with a lane left free in it reads as a line missing: SKIPPED each.
+  const lanesOn = new Map();
+  ports.forEach((pp, k) => [0, 1].forEach((e) => {
+    const id = pairs[k][e], d = ds[k][e];
+    if (d === 1 && grid.tagged(id)) return;
+    const key = `${id}/${d}`;
+    lanesOn.set(key, [...(lanesOn.get(key) || []), offs[k][e]]);
+  }));
+  let skipped = 0;
+  for (const l of lanesOn.values()) { l.sort((x, y) => x - y); skipped += l.filter((o, i) => i && o - l[i - 1] > GAP + 0.5).length; }
+  const jogged = pts.filter((p) => p && shortRun(p)).length;
+  return { score: bad * 1e9 + gapped * 1e8 + grid.crossings * 1e6 + jogged * JOGGED + skipped * SKIPPED + cost, pts, ds, offs, ways, moved, xs: grid.xs, order, ports, lines, fanned };
 }
 
 /** spare: where one more line can leave a tile: the middle of an edge with no lines, or the lane
