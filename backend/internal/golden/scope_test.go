@@ -230,15 +230,6 @@ func tools(t *testing.T, d *deck) []tool {
 	return out.Result.Tools
 }
 
-// toolNames is the names in tools/list.
-func toolNames(t *testing.T, d *deck) []string {
-	var names []string
-	for _, x := range tools(t, d) {
-		names = append(names, x.Name)
-	}
-	return names
-}
-
 // What each MCP tool answers a view, an act and an admin token: "ok" or
 // its error. Most tools go through Dispatch (NeedScope); start_agent, the
 // restart tools and the project tools check the scope themselves. Called
@@ -246,7 +237,10 @@ func toolNames(t *testing.T, d *deck) []string {
 // agent's name in the refusal, mcp:<token>/<agent>, is written mcp:<token>;
 // a second line shows where the two differ otherwise).
 func TestToolScopes(t *testing.T) {
-	names := toolNames(t, newDeck(t, false))
+	var names []string
+	for _, x := range tools(t, newDeck(t, false)) {
+		names = append(names, x.Name)
+	}
 	var b strings.Builder
 	for _, name := range names {
 		args, ok := mcpCalls[name]
