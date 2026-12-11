@@ -65,6 +65,15 @@ Errors are `{"error": "message"}` with a 4xx/5xx status.
 
 `text/event-stream`. On connect the server sends one `state` event, then another `state`
 event after every change (debounced ~150 ms), and a `: ping` comment every 15 s.
+It also sends `event: machines` when a machine's state changes (multi-node), and
+`event: traffic` for each call aimed at an agent (see [Traffic](#traffic)).
+
+```
+event: traffic
+data: {"from": "m7q2xd", "to": "p4n8sa", "at": "2026-12-04T10:02:11Z"}
+
+```
+
 Clients reconnect with backoff (1 s → 10 s) and treat >40 s without bytes as dead.
 
 ```
@@ -74,6 +83,22 @@ data: {...State...}
 ```
 
 The full state is small (≤ a few KB per agent), so there are no deltas.
+
+### Traffic
+
+The deck keeps who sent a call to which agent, for the agent map's comets. It never keeps the text
+of anything: no prompt, answer, message or tool argument, only the two ends and the time.
+
+- **What counts:** a prompt (`/v1/agents/{id}/prompt`, queued or not), an answer, an interrupt, a
+  queued prompt taken back, a start (MCP `start_agent`, `agentctl new`) and a restart (MCP
+  `restart_agent`, `/admin/v1/agents/{id}/restart`). Only calls that succeed count; reads never do.
+- **Sender** (`from`): the agent that sent it (an MCP call over `agentctl mcp`, matched by the agent's
+  id or its Claude session, see [mcp.md](mcp.md#which-agent-sent-a-call)), `unknown` for an MCP call
+  neither matches (and every call over the HTTP transport), a device's name, `web` or `local`. A call another machine forwarded is counted there, not again here.
+- **Live:** `event: traffic` on `/v1/events`, `{"from", "to", "at"}`.
+- **In memory only:** per pair, the count of the last hour (at most 500) and the latest time, for 24
+  hours after the pair's latest call; at most 2000 pairs, and past that the pair heard from longest
+  ago goes. Nothing about traffic is written to disk, and a restart starts it empty.
 
 ## Types
 
