@@ -270,7 +270,7 @@ func hierarchy(roots []string, g map[string][]string, on map[string]model.Agent,
 	walk = func(id string, depth int) {
 		b.WriteString(strings.Repeat("  ", depth))
 		if seen[id] {
-			fmt.Fprintf(&b, "%s (above)\n", id)
+			fmt.Fprintf(&b, "%s (again)\n", id)
 			return
 		}
 		seen[id] = true

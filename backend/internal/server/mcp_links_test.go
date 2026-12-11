@@ -95,7 +95,7 @@ func TestHierarchy(t *testing.T) {
     x "x title" idle rank 40
       y "y title" waiting rank 30 waited 12m0s stuck
   b "b title" idle rank 60
-    x (above)
+    x (again)
 connected, same or higher rank:
   boss "boss title" idle rank 95
   peer "peer title" idle rank 80
