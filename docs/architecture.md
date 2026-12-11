@@ -1,0 +1,234 @@
+# Backend architecture
+
+This page says how the Go backend (`backend/`, the `agentctl` daemon and CLI) is laid out: four layers,
+what may import what, how packages are named, and how a request from the dashboard, a board, an agent or
+Telegram reaches the code that does the work.
+
+**This is the target, not today's code.** In 0.8.0 the backend moves here PR by PR, in five lanes that run
+side by side (the last section). Until a package has moved, it stays where it is. New code follows this
+page from now on, and a test, `internal/archtest`, keeps the import rule from the first PR: it already
+holds strictly for the new folders, and it lists what today's packages still do wrong.
+
+Nothing a user sees changes: the API, Deck Link, the files on disk and the security model in
+[protocol.md](protocol.md) stay as they are.
+
+## The four layers
+
+```
+backend/
+  cmd/agentctl/       the CLI and `serve`; serve builds the app and runs it
+  internal/
+    domain/           the rules, in plain Go
+    application/      commands, queries, services, ports, read models, the bus
+    infrastructure/   adapters: HTTP, Deck Link, MCP, Telegram, files, tmux, the harness apps, the Keychain
+    app/              the composition root: builds every adapter and service and wires them
+    archtest/         the test that keeps the layers apart
+```
+
+| layer | holds | example |
+|---|---|---|
+| domain | what may happen: when an agent takes a prompt, what a valid answer is, who may change a link or a rank, when the queue delivers. No files, no network, no clock of its own | `domain/agent`: `CanTakePrompt`, the status machine |
+| application | what the deck does, step by step: one service per aggregate, the commands and queries it takes, the ports it needs from the outside | `services/agent`: `Prompt`, `Answer`, `Restart` |
+| infrastructure | how it talks to the world: each adapter implements a port or drives the application | `infrastructure/tmux`, `infrastructure/httpserver` |
+| app | which adapter goes behind which port, for the real deck and for the demo | `app.New(cfg).Run(ctx)` |
+
+### The import rule
+
+Dependencies point inward: infrastructure imports application, application imports domain.
+
+1. **domain** imports the standard library and other domain packages only.
+2. **application** imports domain, application and the standard library, but never `net/http`, `os/exec`
+   or `database/sql`. Whatever it needs from outside, it declares as a port.
+3. **infrastructure** imports domain, application and other infrastructure, but not a transport
+   (`httpserver`, `mcp`, `decklink`, `telegram`): transports reach the core through the application,
+   never through each other.
+4. Only **app** and `cmd/agentctl` import infrastructure from outside it: only `cmd/agentctl` imports
+   app, and only app and `cmd/agentctl` import a transport.
+5. Only the Deck Link adapter imports `linkpb`, the generated protobuf code.
+6. **domain** and `application/services` don't read the clock (`time.Now`, `time.Since`, `time.Until`, or
+   a dot import of `time`). They take a clock, `now func() time.Time`, so tests can step it.
+
+Modules other than the standard library (today only `google.golang.org/protobuf`) are for infrastructure.
+
+### How the test enforces it
+
+`go test ./internal/archtest` parses every non-test Go file of the backend and checks each import.
+
+- A package under `internal/{domain,application,infrastructure,app}` gets its layer from its folder, and
+  the rule holds for it with no exception, even while the folder is empty. The first domain package can't
+  import infrastructure.
+- Today's packages get the layer they belong to where they stand, in a table (`layers_test.go`):
+  `links`, `agentmap` and `traffic` are domain, `daemon` and `store` are application, `server`, `tmux` and
+  `claude` are infrastructure, and so on. `server`, `admin`, `link` and `telegram` count as transports.
+  A package that is half one thing and half another gets the layer most of it will end in. A new package
+  outside the four folders fails the test until it has a row, and a row whose package is gone fails too:
+  delete it.
+- What today's packages still import the wrong way is listed in `allowlist.txt`, one line per import,
+  grouped by package, each with the PR that removes it.
+- **The allowlist only shrinks.** A wrong import that isn't listed fails the test. A listed line that is
+  no longer needed fails it too, with "delete this line", so a PR that fixes an import also removes its
+  line. Lines are never added, and a package in the new folders never gets one.
+- When the allowlist is empty and every package lives in one of the four folders, 0.8.0 RC1 can be cut.
+
+Test files are not checked: a test may import what it needs to set the code up.
+
+## Names
+
+- **Packages are one lowercase word**, Go style, with no underscores: `agentprompt`, `apperrors`,
+  `httpserver`, `deckstate`. File names keep an underscore where Go uses one: `agent_service.go`,
+  `fakes_test.go`.
+- **A command** is a struct in its own package under `application/ports/in/commands/<entity><verb>/`:
+  `agentprompt.AgentPromptCommand`. It changes something.
+- **A query** is the same under `application/ports/in/queries/`: `deckstate.DeckStateQuery`. It only reads,
+  and it never writes, not even a cache file.
+- **A service** per aggregate in `application/services/<entity>/<entity>_service.go`, built with
+  `NewService(...)`, with short verbs for methods: `agentsvc.Prompt`, `queuesvc.Cancel`. Services return
+  domain values; the transport turns them into its own answer.
+- **Ports** are interfaces the application needs from outside:
+  - repositories in `application/ports/repository/` (`AgentRepository`, `QueueRepository`);
+  - everything else in `application/ports/out/<role>/` (`terminal.Terminal`, `audit.Audit`,
+    `notifier.Notifier`).
+  - Each adapter proves it fits with `var _ repository.AgentRepository = (*Agents)(nil)`.
+- **Results** are the shapes the API sends, in `application/ports/out/results/`: `StateResult`,
+  `AgentResult`. Their JSON stays byte for byte what clients get today.
+- **Read models** in `application/readmodel/` build what screens read: the deck snapshot and the agent map.
+- **Errors** a transport can see are sentinels in `application/apperrors`. The rule errors are declared in
+  the domain, beside the rule that returns them, and `apperrors` re-exports them, so a transport imports
+  one package. Their sentences stay as they are today.
+- **Import aliases** name the layer: `agentsvc`, `agenthttp`, `agentfile`.
+- **Tests** sit beside the code. Fakes are hand-written, in `fakes_test.go`, named `fake<Role>`; test
+  names read `TestService_<Behaviour>`. No mock library.
+
+## Commands, queries and the bus
+
+A command carries what it needs and who sent it. It has no JSON tags: each transport decodes its own wire
+form (a JSON body, a protobuf frame, MCP arguments) and builds the command.
+
+```go
+type AgentPromptCommand struct {
+    AgentID string
+    Text    prompt.Text
+    Mode    prompt.SendMode
+    Caller  access.Caller // set by the transport
+}
+
+func (AgentPromptCommand) Name() string            { return "POST /v1/agents/{id}/prompt" } // the audit action
+func (AgentPromptCommand) Need() access.Scope      { return access.Act }
+func (AgentPromptCommand) Surface() access.Surface { return access.Network }
+func (c AgentPromptCommand) By() access.Caller     { return c.Caller }
+func (c AgentPromptCommand) Agent() string         { return c.AgentID } // one action per agent at a time
+```
+
+Every transport sends its commands and queries through one small dispatcher, `application/bus`, in plain
+standard library Go:
+
+```go
+bus.Register(b, agentSvc.Prompt)                       // once, in internal/app
+outcome, err := bus.Send(ctx, b, cmd)                  // a command
+state, err := bus.Ask(ctx, b, deckstate.DeckStateQuery{...}) // a query
+```
+
+- A handler is a service method. There is no handler type per command and no reflection beyond one map.
+- `Send` does the same for every transport, in this order: recover from a panic; check the caller's scope
+  against `Need()` and the listener against `Surface()`; take the agent's lock when the command names an
+  agent, so one action runs per agent at a time; call the handler; write the audit line; record traffic.
+- `Ask` checks the scope and calls the handler. No audit, no lock.
+- **The scope comes from the command, not from the URL.** A command that doesn't say what it needs doesn't
+  compile.
+- The bus is also a list: tests walk it to check that every command has its HTTP route, its Deck Link
+  frame (or a written exemption) and its row in [protocol.md](protocol.md).
+
+A command returns a small domain value and an error from `apperrors`, never a wire type.
+
+After a write, a service tells the one in-process notifier (topics `deck`, `map`, `traffic`, `machines`,
+`admin`). `/v1/events`, Deck Link sessions, the pets, the queue worker and Telegram listen to it. A message
+means "read again"; it never blocks the writer.
+
+## Transports are thin adapters
+
+HTTP (`/v1` on its three listeners, and `/admin/v1`), Deck Link, MCP, Telegram and the unix socket each do
+four things and no more:
+
+1. parse their own wire form;
+2. build the command or query, with the caller they have checked (a device certificate, a cookie, an MCP
+   token, a chat);
+3. send it through the bus;
+4. turn the answer or the error into their own form, from one small table each: an HTTP status, a Deck
+   Link result code, an MCP error text, a CLI line.
+
+No transport calls another one. Today the core is reached by replaying an HTTP request inside the process
+(`Server.Dispatch`); that goes in 0.8.0. The security model doesn't change: TLS 1.3 and the device
+certificate on the network listener, and the dashboard on `127.0.0.1`, stay in `infrastructure/httpserver`
+with their tests. A management command is marked `Local`, so the bus refuses it from the network listener
+even when it arrives through MCP or a board.
+
+Files, tmux, the harness apps (Orca, herdr, cmux, iTerm2), the Claude and Codex sessions, the Keychain and
+the Telegram Bot API sit behind ports. Each port has a real adapter and an in-memory one
+(`infrastructure/memory`). The demo deck and the application tests run on the in-memory ones, so the demo
+is the real deck with other adapters, not a second copy of the rules.
+
+## The lanes of 0.8.0
+
+The move is cut into small PRs. Each is green on its own, either moves code or fixes something (never
+both), and keeps the black-box tests (HTTP, Deck Link frames, MCP, the CLI on a demo deck) untouched. A
+lane is a stack of PRs over its own packages; lanes run at the same time. Each section below is owned by
+its lane.
+
+### Net: the rules, the goldens, the wiring
+
+This page and `internal/archtest` (A01); golden tests that pin today's state JSON, audit lines, scopes and
+error sentences before anything moves (A02); `serve` split into one wiring file per area,
+`cmd/agentctl/wire_<area>.go`, so lanes add wiring without editing one function (A03).
+
+### R: reliability, then the rule packages
+
+Fixes first: the queue worker that can spin, a failed tmux listing that marks every agent exited, one
+atomic writer for state files (`filestore`), queued prompts that survive a crash, one action per agent at a
+time, one owner for `config.json`, a clean stop, deadlines. Then `pets`, `hats`, `limits` and `cpuguard`
+move to `domain/` with their files and process readings behind ports.
+
+### K: the core
+
+`domain/agent` (the prompt and answer rules, one status machine), `domain/access` (scope, surface, a typed
+caller) and `domain/prompt`; the ports leave the HTTP package; `domain/link` and `domain/queue`. Then the
+bus, `services/agent` and the first commands; `agentprompt` and the queue service; links, ranks and
+projects as commands; the map read model, which no longer writes on `GET /v1/map`; devices, pairing and
+tokens as a service.
+
+### T: transports and Telegram
+
+The parity test sees PUT and DELETE routes; the deck's other commands (move, attention, order, hats, pets,
+the magic trick, sessions, handoff); start, restart and projects on the bus; Telegram's Bot API behind a
+port and its chat rules as a service. Then MCP, Deck Link and HTTP `/v1` become adapters in
+`infrastructure/{mcp,decklink,httpserver}`, and `Server.Dispatch` is deleted.
+
+Links, ranks, projects and map positions stay web-only in 0.8.0: they have no Deck Link command, the
+parity test and [protocol.md](protocol.md) say so, and `link.proto` is not touched.
+
+### I: infrastructure behind ports
+
+Contract tests for tmux and the harness apps first; the `Terminal` port; `AgentRepository`, with harness
+bookkeeping moved out of the agent; the deck read model with typed sources; Claude, Codex and the app
+watchers as session sources; what is left of `internal/daemon` moves into services and adapters; the demo
+deck runs on the in-memory adapters.
+
+### H: management, hardware, updates, machines
+
+Flashing and serial ports behind ports; updates split into rules and adapters; tests for `node` first.
+Then firmware jobs, Bluetooth, settings and accounts, diagnostics and the rest of the admin page as
+commands and queries marked `Local`; `node` behind the bus.
+
+### Tail: the composition root and the folder moves
+
+`internal/app` with one module per area, built from the wiring files; the remaining packages move into
+the four folders with `git mv`; the aliases kept during the move and the allowlist go. After that this page
+describes what is.
+
+## Adding code during 0.8.0
+
+- The backend is feature-frozen until 0.8.0 RC1: bug fixes go in as their own PRs, features wait.
+- New packages go into the four folders and follow this page. The test holds there from day one.
+- A fix in a package that hasn't moved yet goes to the lane that owns it, and doesn't add an allowlist
+  line.
+- If the test fails on an import, change the code, not the list. If it says a line is no longer needed,
+  delete the line.
