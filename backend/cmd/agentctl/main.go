@@ -1144,9 +1144,10 @@ func localHostName() string {
 
 type fileConfig struct {
 	daemon.Config
-	LocalAddr  string `json:"localAddr"`
-	DeviceAddr string `json:"deviceAddr"` // "" disables the network listener (paired devices)
-	Link       struct {
+	LocalAddr   string   `json:"localAddr"`
+	DeviceAddr  string   `json:"deviceAddr"`            // "" disables the network listener (paired devices)
+	DeviceHosts []string `json:"deviceHosts,omitempty"` // preferred addresses for paired boards
+	Link        struct {
 		Ports []link.PortConfig `json:"ports"` // serial ports with Deck Link boards (agentctl link add)
 	} `json:"link"`
 	CPUGuard json.RawMessage `json:"cpuGuard"` // cpuguard.Setting, read with cpuguard.FromConfig
@@ -1456,7 +1457,8 @@ func serve(args []string) error {
 		if err != nil {
 			return fmt.Errorf("certificate authority: %w", err)
 		}
-		hosts := append([]string{host, "localhost", "127.0.0.1"}, lanIPs()...)
+		boardHosts := advertisedDeviceHosts(cfg.DeviceHosts, host, lanIPs())
+		hosts := append(append([]string{}, boardHosts...), "localhost", "127.0.0.1")
 		cert, err := ca.ServerCert(paths.ServerCert(), paths.ServerKey(), hosts)
 		if err != nil {
 			return fmt.Errorf("server certificate: %w", err)
@@ -1464,7 +1466,7 @@ func serve(args []string) error {
 		_, port, _ := net.SplitHostPort(cfg.DeviceAddr)
 		srv.CA, srv.DeviceURL = ca, "https://"+host+":"+port
 		// Where a board on Wi-Fi finds the deck: the .local name, then the addresses.
-		srv.DeviceHosts = append([]string{host}, lanIPs()...)
+		srv.DeviceHosts = boardHosts
 		srv.DevicePort, _ = strconv.Atoi(port)
 		srv.DeviceLink = link.DeviceUpgradeHandler(link.ServerDeck{S: srv}, hub)
 		srv.DeviceFirmware = link.FirmwareHandler(link.ServerDeck{S: srv}, hub) // images from the release catalog (wireAdmin)

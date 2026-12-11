@@ -409,6 +409,12 @@ jobs:
             project: firmware/devices/waveshare-lcd-147/idf5
             env: idf5
             home: .platformio-pioarduino
+          - board: waveshare-p4-touch-lcd-4b
+            name: Waveshare ESP32-P4-WIFI6-Touch-LCD-4B
+            project: firmware/devices/waveshare-p4-touch-lcd-4b
+            env: waveshare-p4-touch-lcd-4b
+            home: .platformio-p4
+            core: 6.1.19
     env:
       VERSION: ${{ needs.meta.outputs.version }}
       PLATFORMIO_CORE_DIR: /github/home/${{ matrix.home }}
@@ -425,12 +431,22 @@ jobs:
           path: |
             ${{ env.PLATFORMIO_CORE_DIR }}
             /github/home/.cache/pip
-          key: pio-${{ env.PLATFORMIO_VERSION }}-${{ matrix.board }}-${{ matrix.env }}-${{ hashFiles(format('{0}/platformio.ini', matrix.project)) }}
+          key: pio-${{ matrix.core || env.PLATFORMIO_VERSION }}-${{ matrix.board }}-${{ matrix.env }}-${{ hashFiles(format('{0}/platformio.ini', matrix.project), format('{0}/components/wireless_compat/idf_component.yml', matrix.project)) }}
       - name: PlatformIO and esptool
         run: |
-          pip install --quiet "https://github.com/pioarduino/platformio-core/archive/refs/tags/v$PLATFORMIO_VERSION.zip" \
-            "esptool==$ESPTOOL_VERSION"
+          if [ "${{ matrix.home }}" = .platformio-p4 ]; then
+            pip install --quiet "platformio==${{ matrix.core }}" "esptool==$ESPTOOL_VERSION"
+          else
+            pip install --quiet "https://github.com/pioarduino/platformio-core/archive/refs/tags/v$PLATFORMIO_VERSION.zip" \
+              "esptool==$ESPTOOL_VERSION"
+          fi
           pio --version
+      - name: P4 packages and matching SCons
+        if: matrix.home == '.platformio-p4'
+        run: |
+          pio pkg install -d "${{ matrix.project }}" -e "${{ matrix.env }}"
+          pio pkg install --global --tool platformio/tool-scons@4.40801.0 \
+            --storage-dir "$PLATFORMIO_CORE_DIR/packages"
       - name: "pioarduino: one SCons for Core and the platform"
         if: matrix.home == '.platformio-pioarduino'
         run: .github/scripts/pioarduino-scons.sh "${{ matrix.project }}" "${{ matrix.env }}"
@@ -439,9 +455,16 @@ jobs:
           python .github/scripts/firmware_release.py build --board "${{ matrix.board }}" \
             --name "${{ matrix.name }}" --dir "${{ matrix.project }}" --env "${{ matrix.env }}" \
             --version "$VERSION" --out dist
-          python -m esptool --chip esp32s3 image-info "dist/agents-deck-${{ matrix.board }}-$VERSION.bin"
+          chip=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["chip"])' "firmware/devices/${{ matrix.board }}/board.json")
+          image="dist/agents-deck-${{ matrix.board }}-$VERSION.bin"
+          # P4 merged images begin with erased reserved sectors, not an ESP header.
+          # The merger already checked those bytes and the full partition layout.
+          if [ "$chip" = esp32p4 ]; then
+            image="${{ matrix.project }}/.pio/build/${{ matrix.env }}/bootloader.bin"
+          fi
+          python -m esptool --chip "$chip" image-info "$image"
           app="dist/agents-deck-${{ matrix.board }}-$VERSION.app.bin"
-          if [ -f "$app" ]; then python -m esptool --chip esp32s3 image-info "$app"; fi
+          if [ -f "$app" ]; then python -m esptool --chip "$chip" image-info "$app"; fi
       - uses: actions/upload-artifact@v7
         with:
           name: firmware-${{ matrix.board }}

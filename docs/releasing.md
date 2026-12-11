@@ -42,6 +42,7 @@ firmware files and `SHA256SUMS`; their names are unchanged.
 | `lilygo-t4-s3` | `lilygo-t4-s3/idf5` | `idf5` | arduino-esp32 3.x (pioarduino), USB and Wi-Fi |
 | `waveshare-touch-lcd-4` | `waveshare-touch-lcd-4/idf5` | `idf5` | arduino-esp32 3.x (pioarduino), USB and Wi-Fi |
 | `waveshare-lcd-147` | `waveshare-lcd-147/idf5` | `idf5` | arduino-esp32 3.x (pioarduino), USB only: its firmware has no Wi-Fi |
+| `waveshare-p4-touch-lcd-4b` | `waveshare-p4-touch-lcd-4b` | `waveshare-p4-touch-lcd-4b` | Arduino-ESP32 3.3.11, P4 rev3.x, USB and C6 Wi-Fi |
 
 What the deck knows about each board comes from `firmware/devices/<board>/board.json`:
 
@@ -102,6 +103,12 @@ The `firmware` job in `.github/workflows/release.yml` runs once per board, in a 
 (`python:3.12.15-slim-bookworm`) with pinned tools: [pioarduino's PlatformIO
 Core](https://github.com/pioarduino/platformio-core) 6.2.0 (the Core pioarduino's platform is made
 for) and `esptool==5.6.0`.
+
+The P4 uses PlatformIO Core 6.1.19 in a separate home, with the full
+`platformio/tool-scons@4.40801.0` package. CI builds it in its own job with the
+same versions. P4 merged images keep the first `0x2000` bytes erased and put the
+bootloader at `0x2000`; both the release merger and the deck's image inspector
+check that offset.
 
 1. `pio run` builds the board's env, with `AGENTS_DECK_VERSION` set to the release's version (the
    firmware reports it in Hello). `idf5` projects use a PlatformIO home of their own
