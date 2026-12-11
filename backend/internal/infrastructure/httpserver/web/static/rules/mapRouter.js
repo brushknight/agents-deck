@@ -859,9 +859,9 @@ function layOn(grid, pairs) {
     let better = null;
     const long = pairs.map((_, k) => k).filter((k) => longer(k) > LONG).sort((x, y) => longer(y) - longer(x));
     for (const k of long) for (const e of [0, 1]) for (let d = 0; d < 4 && !better && budget > 0; d++) {
-      // (not into a lower tile's bottom)
-      const u = grid.at.get(pairs[k][e]), v = grid.at.get(pairs[k][1 - e]);
-      if (d === win.ds[k][e] || d === 0 && u.y > v.y + T / 2 || !grid.edgeLanes(pairs[k][e], d).length) continue;
+      // (an edge that faces the other tile, not a lower tile's bottom)
+      const u = grid.at.get(pairs[k][e]), v = grid.at.get(pairs[k][1 - e]), [di, dj] = DIRS[d];
+      if (d === win.ds[k][e] || di * (v.x - u.x) + dj * (v.y - u.y) <= 0 || d === 0 && u.y > v.y + T / 2 || !grid.edgeLanes(pairs[k][e], d).length) continue;
       const ds = win.ds.map((x) => [...x]);
       ds[k][e] = d;
       budget--;
