@@ -239,10 +239,10 @@ func abs(i int) int {
 }
 
 // free says whether a tile at p, with its tag, keeps clear of every saved
-// spot's tile and tag: a cell's gap across and a quarter row down.
+// spot's tile and tag by air, as a drop does.
 func free(spots map[string]Spot, p Point) bool {
 	for _, s := range spots {
-		if math.Abs(p.X-s.X) < CellW-0.5 && p.Y-tagRoom-(CellH-tile)/4 < s.Y+tile && s.Y-tagRoom < p.Y+tile+(CellH-tile)/4 {
+		if crowds(p, Point{s.X, s.Y}) {
 			return false
 		}
 	}

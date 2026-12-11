@@ -223,6 +223,16 @@ func TestTidyUpKeepsAir(t *testing.T) {
 	}
 }
 
+// A new agent's spot keeps the same air from every tile as a drop: a grid
+// step, below as well as beside (a quarter row, 18, came out as 22 on the grid).
+func TestNewAgentKeepsAir(t *testing.T) {
+	spots := map[string]Spot{"g1": {X: 12, Y: 12, Project: "garden"}, "w1": {X: 12, Y: 372, Project: "weather"}}
+	q := nearProject(spots, "garden")
+	spots["g2"] = Spot{X: q.X, Y: q.Y, Project: "garden"}
+	keepsAir(t, spots)
+	onGrid(t, spots)
+}
+
 func TestLines(t *testing.T) {
 	p := mem(t)
 	m := p.Map(deck("a1", "b1", "c1"), []links.Pair{{"a1", "b1"}, {"b1", "gone1"}, {"a1", "c1"}})
