@@ -6,9 +6,10 @@ import {
   setSkew, now, fmtN, fmtCost, rel, ageMin, lastActive, lastShown, tilde, ctxPct, verb, TOOL_POSE, poseOf, codexThread, watched, inApp, openLabel, hungry,
   subsOnly, tileMeta, pillText, HAT_ART, HAT_COLORS, HAT_SHAPES, HAT_COLOR_NAMES, BOT_BODY, spriteSVG,
 } from './deck-core.js';
+import { AgentMap, dim, dimDrawing } from './map.js';
 import { petSVG, heartSVG, petKind, levelAt, STAGES, STAGE_NAMES, STAGE_LEVEL, MOOD_NAMES, MAX_HEARTS } from './pets.js';
 
-const PAGES = ['home', 'agents', 'telegram', 'boards', 'network', 'general', 'updates', 'troubleshoot', 'about'];
+const PAGES = ['home', 'agents', 'map', 'telegram', 'boards', 'network', 'general', 'updates', 'troubleshoot', 'about'];
 const SCOPES = [
   { value: 'view', text: 'Look only', icon: 'eye', title: 'Sees the deck, nothing more' },
   { value: 'act', text: 'Can answer', icon: 'reply', title: 'Sees the deck and answers agents' },
@@ -89,6 +90,14 @@ const S = {
 // ---- small helpers -----------------------------------------------------------------
 
 const $ = (sel, el = document) => el.querySelector(sel);
+
+// acctSwatch: a small square in an account's colour. The colour goes through
+// element.style, which the dashboard's CSP allows; a style attribute would be dropped.
+function acctSwatch(acc) {
+  const sw = h('i', { class: 'sw' });
+  sw.style.setProperty('background', acctColor(acc));
+  return sw;
+}
 
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -493,7 +502,7 @@ const loadAll = (...names) => Promise.all(names.map(load));
 
 function needs(page) {
   return {
-    home: ['update', 'devices', 'ports', 'state'], agent: ['state'], telegram: ['state'], start: ['projects', 'agents', 'state', 'live'], general: ['settings'], agents: ['agents', 'live', 'settings'],
+    home: ['update', 'devices', 'ports', 'state'], map: ['state'], agent: ['state'], telegram: ['state'], start: ['projects', 'agents', 'state', 'live'], general: ['settings'], agents: ['agents', 'live', 'settings'],
     boards: ['devices', 'ports', 'settings'], board: ['devices', 'ports', 'settings'], network: ['settings', 'devices'],
     updates: ['update', 'devices'], troubleshoot: ['diag', 'system'], about: ['system', 'update', 'state'],
     newboard: ['ports', 'devices'], flash: ['devices', 'ports'],
@@ -503,7 +512,7 @@ function needs(page) {
 // extras: what a page shows when it can, and does without (an older service
 // has no Bluetooth or MCP calls).
 function extras(page) {
-  return { telegram: ['telegram'], updates: ['jobList'], home: ['projects', 'live', 'telegram'], agent: ['accounts', 'telegram'], boards: ['bt', 'btBoards', 'jobList'], board: ['bt', 'btBoards', 'jobList'], network: ['bt'], agents: ['mcp', 'projects', 'state', 'cpu', 'system'] }[page] || [];
+  return { telegram: ['telegram'], updates: ['jobList'], home: ['projects', 'live', 'telegram'], map: ['projects'], agent: ['accounts', 'telegram'], boards: ['bt', 'btBoards', 'jobList'], board: ['bt', 'btBoards', 'jobList'], network: ['bt'], agents: ['mcp', 'projects', 'state', 'cpu', 'system'] }[page] || [];
 }
 
 function firstError(page) {
@@ -1042,8 +1051,13 @@ function tileClass(a) {
 
 // A tile, kept per agent and updated in place, so its critter keeps moving.
 const tileEls = new Map();
-function tileFor(a) {
-  let t = tileEls.get(a.id);
+// tileFor: Home's tile for a. It takes the agent only, so it is safe as a
+// callback (agents.map(tileFor)): map passes an index and the array too.
+const tileFor = (a) => tileIn(a, tileEls, true);
+// tileIn: a's tile in cache, Home's or the map's (one element sits in one
+// place); deckDrag: Home's drag to reorder.
+function tileIn(a, cache, deckDrag) {
+  let t = cache.get(a.id);
   if (!t) {
     const ring = h('i', { class: 'ring', 'aria-hidden': 'true' });
     const ch = h('i', { class: 'ch', 'aria-hidden': 'true' });
@@ -1052,9 +1066,9 @@ function tileFor(a) {
     const tm = h('span', { class: 'tm' });
     const qb = h('span', { class: 'qb', hidden: true });
     const el = h('a', { class: 'tile', href: `#home/${encodeURIComponent(a.id)}`, draggable: 'true', 'data-id': a.id }, ring, ch, qb, spr, tn, tm);
-    wireDrag(el, a.id);
+    if (deckDrag) wireDrag(el, a.id);
     t = { el, ring, ch, qb, spr, tn, tm, sig: '' };
-    tileEls.set(a.id, t);
+    cache.set(a.id, t);
   }
   const cls = tileClass(a);
   const ready = !!a.pet?.ready && cls !== 'wait' && cls !== 'err';
@@ -2000,7 +2014,9 @@ function barEl() {
   return bar;
 }
 
-function closeBar() { if (S.page === 'home' && S.arg) location.hash = '#home'; }
+// barPage: the page the sidebar is open over (Home or the map), or '' when it is closed.
+const barPage = () => ((S.page === 'home' || S.page === 'map') && S.arg ? S.page : '');
+function closeBar() { const p = barPage(); if (p) location.hash = `#${p}`; }
 
 // openPet shows the agent's pet in the sidebar, widened over the deck, or
 // goes back to the chat. Nothing opens it but you.
@@ -2101,9 +2117,9 @@ function svgNode(str) {
 // syncBar opens, fills or closes the sidebar for the page and the state.
 function syncBar() {
   const b = barEl();
-  const want = S.page === 'home' ? S.arg : '';
+  const want = barPage() ? S.arg : '';
   const a = want ? agentsList().find((x) => x.id === want) : null;
-  if (want && !a && S.state) { history.replaceState(null, '', '#home'); S.arg = ''; } // it ended
+  if (want && !a && S.state) { history.replaceState(null, '', `#${S.page}`); S.arg = ''; } // it ended
   const open = !!a;
   document.documentElement.classList.toggle('barred', open);
   b.el.setAttribute('aria-hidden', open ? 'false' : 'true');
@@ -2349,7 +2365,7 @@ function buildBar(a, body, view) {
       petBtn.title = p.stage !== 'egg' ? `${agentName(x)}'s pet: open` : `${agentName(x)}'s egg: open`;
       petBtn.setAttribute('aria-label', petBtn.title);
     } else setSprite(spr, poseOf(x), x.tool, x.hat, { bubble: false });
-    put(meta, TOOL_NAMES[x.tool] || x.tool || '', x.account ? [' · ', h('i', { class: 'sw', style: `background:${acctColor(x.account)}` }), x.account.name] : null,
+    put(meta, TOOL_NAMES[x.tool] || x.tool || '', x.account ? [' · ', acctSwatch(x.account), x.account.name] : null,
       x.branch ? h('span', { class: 'dimx' }, ` · ${x.branch}`) : null);
     const since = rel(x.statusSince);
     const st = { running: 'working', waiting: 'needs you', error: 'error', idle: x.unseen ? 'hungry' : 'idle', starting: 'starting', exited: 'ended' }[x.status] || x.status;
@@ -2411,7 +2427,7 @@ function barStep(d) {
   const list = homeOrder();
   const i = list.findIndex((x) => x.id === S.arg);
   if (i < 0 || list.length < 2) return;
-  location.hash = `#home/${encodeURIComponent(list[(i + d + list.length) % list.length].id)}`;
+  location.hash = `#${barPage()}/${encodeURIComponent(list[(i + d + list.length) % list.length].id)}`;
 }
 
 // ---- start an agent, in a project -------------------------------------------------------------
@@ -4349,6 +4365,74 @@ function drawAbout() {
   ];
 }
 
+// ---- Map: every agent on one canvas (map.js) ------------------------------------------------
+
+let mapView = null;
+const mapRoot = h('div', { class: 'mapwrap' });
+const mapTileEls = new Map();
+
+// mapTile: an agent's deck tile for the map, in its look (map.js lookOf). Idle: every colour at
+// half chroma (dim), the drawing's own through dimDrawing; it is drawn again at full colour when
+// the agent wakes.
+function mapTile(a, look) {
+  const el = tileIn(a, mapTileEls, false);
+  const t = mapTileEls.get(a.id);
+  const half = look === 'half';
+  if ((t.spr.dataset.half || '') !== (half ? t.spr.dataset.pose : '')) {
+    if (!half) {
+      delete t.spr.dataset.pose;
+      tileIn(a, mapTileEls, false);
+    } else {
+      const svg = t.spr.querySelector('svg');
+      if (svg) dimDrawing(svg);
+    }
+    t.spr.dataset.half = half ? t.spr.dataset.pose : '';
+  }
+  const chip = tileClass(a) === 'wait' ? '#0A0A0A' : chipColor(a);
+  t.ch.style.background = half ? dim(chip) : chip;
+  return el;
+}
+
+// loadMap asks for the map: agents new to it get their spots in this read. A read asked for while
+// another is on its way runs right after it.
+let mapLoading = false;
+let mapNext = false;
+async function loadMap() {
+  if (mapLoading) { mapNext = true; return; }
+  mapLoading = true;
+  try {
+    const m = await api('GET', '/v1/map');
+    if (S.page === 'map') mapView?.setData(m);
+  } catch (e) {
+    if (e.status !== 401) toast(`The map didn't load: ${e.message}`, true);
+  } finally {
+    mapLoading = false;
+    if (mapNext) { mapNext = false; loadMap(); }
+  }
+}
+
+// loadMapSoon: once a second at most, however many agents arrive at once.
+let mapSoon = 0;
+function loadMapSoon() {
+  if (mapSoon) return;
+  mapSoon = setTimeout(() => { mapSoon = 0; loadMap(); }, 1000);
+}
+
+function drawMap() {
+  if (!mapView) {
+    mapView = new AgentMap(mapRoot, {
+      tile: mapTile, agents: agentsList, api, toast, hasProjects, reload: loadMapSoon,
+      // An agent's sidebar opens over the map, on the right; the wall only watches.
+      open: (id) => { if (!mapView?.wall && S.page === 'map') location.hash = `#map/${encodeURIComponent(id)}`; },
+      wall: (on) => { if (on && barPage() === 'map') closeBar(); },
+    });
+  }
+  if (S.arg && !mapView.sel.has(S.arg)) mapView.select([S.arg], false); // #map/<id>: its tile selected, its sidebar open
+  loadMap();
+  mapView.render();
+  return mapRoot;
+}
+
 // ---- Telegram: a bot of yours, linked to one agent ---------------------------------------------
 // GET and POST /admin/v1/telegram (docs/protocol.md). A bridge is one bot,
 // paired with one Telegram account and linked to one agent. The token goes
@@ -5091,7 +5175,7 @@ function tgHeldCards() {
 // ---- pages and routing ------------------------------------------------------------------------
 
 const DRAW = {
-  home: ['home-body', drawHome], agent: ['agent-body', drawAgent], start: ['start-body', drawStart], general: ['general-body', drawGeneral], agents: ['agents-body', drawAgents], telegram: ['telegram-body', drawTelegram], boards: ['boards-body', drawBoards],
+  home: ['home-body', drawHome], map: ['map-body', drawMap], agent: ['agent-body', drawAgent], start: ['start-body', drawStart], general: ['general-body', drawGeneral], agents: ['agents-body', drawAgents], telegram: ['telegram-body', drawTelegram], boards: ['boards-body', drawBoards],
   board: ['board-body', drawBoard], newboard: ['newboard-body', drawNewBoard], flash: ['newboard-body', drawFlash], network: ['network-body', drawNetwork],
   updates: ['updates-body', drawUpdates], troubleshoot: ['troubleshoot-body', drawTroubleshoot], about: ['about-body', drawAbout],
 };
@@ -5110,6 +5194,13 @@ function draw(force = true) {
     return;
   }
   if (needs(page).some((n) => !S[n])) return;
+  // The map is one live element: the page's timer must not take it out and put it back (that
+  // drops its focus and a drag in progress). Its own events keep it current.
+  if (page === 'map' && mapView && mapRoot.isConnected) {
+    if (force) loadMap(); // opened again, or after your own action
+    mapView.render();
+    return;
+  }
   render(id, fn, force);
 }
 
@@ -5122,6 +5213,7 @@ function parseHash() {
   if (page === 'board' && arg) return ['board', arg];
   if (page === 'agent' && arg) return ['agent', arg];
   if (page === 'home' && arg) return ['home', arg];
+  if (page === 'map' && arg) return ['map', arg];
   if (page === 'start') return ['start', arg];
   if (page === 'agents') return ['agents', arg];
   if (page === 'help') return ['troubleshoot', ''];
@@ -5141,6 +5233,14 @@ async function route(initial) {
     if (S.panel) updatePanel(); else updateDeck();
     if (opening) bar?.el.querySelector('h2')?.focus({ preventScroll: true });
     else if (!arg) document.querySelector(`.tile[data-id="${CSS.escape(bar?.id || '')}"]`)?.focus({ preventScroll: true });
+    return;
+  }
+  // On the map the same: the sidebar opens, swaps or closes over it, and the map keeps its place.
+  if (!initial && page === 'map' && S.page === 'map' && arg !== S.arg && mapView && mapRoot.isConnected) {
+    S.arg = arg;
+    if (arg && !(mapView.sel.size === 1 && mapView.sel.has(arg))) mapView.select([arg], false);
+    syncBar();
+    if (!arg) mapView.cv.focus({ preventScroll: true });
     return;
   }
   const changed = page !== S.page || arg !== S.arg;
@@ -5222,8 +5322,17 @@ function listenState() {
       stateQueued = false;
       showSystem(S.system);
       if (['home', 'agent'].includes(S.page) && !S.panel) updateDeck();
+      else if (S.page === 'map') { mapView?.render(); syncBar(); }
       else if (S.page === 'home' && S.panel) updatePanel();
     });
+  });
+  stateES.addEventListener('traffic', (e) => { // one message between agents: a comet on its line
+    if (S.page !== 'map' || !mapView) return;
+    try { mapView.comet(JSON.parse(e.data)); } catch (x) { /* ignore */ }
+  });
+  stateES.addEventListener('map', (e) => { // the links or the positions changed
+    if (S.page !== 'map' || !mapView) return;
+    try { mapView.setData(JSON.parse(e.data)); } catch (x) { /* ignore */ }
   });
   stateES.onerror = () => { if (stateES.readyState === EventSource.CLOSED) setTimeout(listenState, 3000); };
 }
@@ -5241,8 +5350,8 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (!typing && S.page === 'agent' && agentView?.answer && /^[1-9]$/.test(e.key)) { e.preventDefault(); agentView.answer(e.key); }
-  if (!typing && S.page === 'home' && S.arg && bar?.answer && /^[1-9]$/.test(e.key)) { e.preventDefault(); bar.answer(e.key); }
-  if (!typing && S.page === 'home' && S.arg && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); barStep(e.key === 'ArrowRight' ? 1 : -1); return; }
+  if (!typing && barPage() && bar?.answer && /^[1-9]$/.test(e.key)) { e.preventDefault(); bar.answer(e.key); }
+  if (!typing && barPage() && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); barStep(e.key === 'ArrowRight' ? 1 : -1); return; }
   const inSwitch = document.activeElement?.getAttribute('role') === 'radio' && !document.activeElement.closest('.pager, .pvbar');
   if (!typing && S.page === 'home' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !inSwitch && !byProject()) {
     e.preventDefault();
@@ -5250,6 +5359,18 @@ document.addEventListener('keydown', (e) => {
     if (next >= (S.panel ? NEEDS : 0) && next < pageCount()) goPage(next);
   }
 });
+
+// Esc with the sidebar open over the map: the pet goes back to the chat, then the sidebar closes.
+// It runs before the map's own keys, so the map keeps its selection.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.metaKey || e.ctrlKey || e.altKey || barPage() !== 'map' || mapView?.wall) return;
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+  if (typing && !bar?.el.contains(document.activeElement)) return;
+  if (mapRoot.querySelector('.mapmenu:not([hidden]), .mappick:not([hidden])')) return; // the map's menu closes first
+  e.stopPropagation();
+  if (petOpen()) { openPet(false); return; }
+  closeBar();
+}, true);
 
 // ---- live job progress -----------------------------------------------------------------------
 
