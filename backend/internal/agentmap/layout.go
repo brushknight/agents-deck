@@ -25,6 +25,7 @@ const (
 	itemGap  = 96.0  // between two clusters, tile to tile
 	clusterW = 4     // a project's cluster: columns at most
 	tagRoom  = 26.0  // the project tag above a tile
+	air      = unit  // the least gap Tidy up leaves round a tile and its tag (the page's DROP_AIR)
 )
 
 // snap is a tile's top-left coordinate v, moved so the tile's centre sits
@@ -127,7 +128,7 @@ func arrange(spots map[string]Spot, agents []Agent, all bool) {
 	for _, id := range laid {
 		s := spots[id]
 		p := Point{s.X, s.Y}
-		if len(hand) > 0 && slices.ContainsFunc(kept, func(k Point) bool { return boxesMeet(p, k) }) {
+		if len(hand) > 0 && slices.ContainsFunc(kept, func(k Point) bool { return crowds(p, k) }) {
 			p = nearestFree(p, kept)
 			s.X, s.Y = p.X, p.Y
 			spots[id] = s
@@ -261,13 +262,14 @@ func freeEnd(spots map[string]Spot) Point {
 	return Point{x1 + itemGap, y0}
 }
 
-// boxesMeet says whether tiles at a and b, each with its tag above, overlap.
-func boxesMeet(a, b Point) bool {
-	return math.Abs(a.X-b.X) < tile && a.Y-tagRoom < b.Y+tile && b.Y-tagRoom < a.Y+tile
+// crowds says whether tiles at a and b, each with its tag above, overlap or
+// sit closer than air: flush tiles leave no room for a line between them.
+func crowds(a, b Point) bool {
+	return math.Abs(a.X-b.X) < tile+air && a.Y-tagRoom < b.Y+tile+air && b.Y-tagRoom < a.Y+tile+air
 }
 
 // nearestFree is the spot nearest p, on rings a grid step apart, where a
-// tile meets none of kept.
+// tile crowds none of kept.
 func nearestFree(p Point, kept []Point) Point {
 	for r := 1; r <= 400; r++ {
 		var ring []Point
@@ -281,7 +283,7 @@ func nearestFree(p Point, kept []Point) Point {
 			return cmp.Compare(math.Hypot(a.X-p.X, a.Y-p.Y), math.Hypot(b.X-p.X, b.Y-p.Y))
 		})
 		for _, q := range ring {
-			if !slices.ContainsFunc(kept, func(k Point) bool { return boxesMeet(q, k) }) {
+			if !slices.ContainsFunc(kept, func(k Point) bool { return crowds(q, k) }) {
 				return q
 			}
 		}

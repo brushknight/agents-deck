@@ -30,13 +30,13 @@ func mem(t *testing.T) *Positions {
 	return p
 }
 
-// noOverlap fails when two tiles, with their tags, meet.
-func noOverlap(t *testing.T, spots map[string]Spot) {
+// keepsAir fails when two tiles, with their tags, sit closer than air.
+func keepsAir(t *testing.T, spots map[string]Spot) {
 	t.Helper()
 	for a, s := range spots {
 		for b, o := range spots {
-			if a < b && boxesMeet(Point{s.X, s.Y}, Point{o.X, o.Y}) {
-				t.Errorf("%s at %v meets %s at %v", a, s, b, o)
+			if a < b && crowds(Point{s.X, s.Y}, Point{o.X, o.Y}) {
+				t.Errorf("%s at %v is closer than %v to %s at %v", a, s, air, b, o)
 			}
 		}
 	}
@@ -59,7 +59,7 @@ func TestFirstReadLaysOutByProject(t *testing.T) {
 		t.Fatalf("nodes in deck order: %+v", m.Nodes)
 	}
 	s := p.Spots()
-	noOverlap(t, s)
+	keepsAir(t, s)
 	onGrid(t, s)
 	// Garden first (by name, any case), then Weather, then no project.
 	before := func(a, b Spot) bool { return a.Y < b.Y || a.Y == b.Y && a.X < b.X }
@@ -108,7 +108,7 @@ func TestReadAddsOnly(t *testing.T) {
 	if _, ok := p.Spots()["w1"]; !ok {
 		t.Error("a read removed w1's spot")
 	}
-	noOverlap(t, p.Spots())
+	keepsAir(t, p.Spots())
 }
 
 func TestProjectChangeMoves(t *testing.T) {
@@ -123,7 +123,7 @@ func TestProjectChangeMoves(t *testing.T) {
 	if g := s["g2"]; g.Project != "weather" || g.Hand || g.Y < s["w1"].Y || (g.X != s["w1"].X && g.X != s["w2"].X) {
 		t.Errorf("g2 should sit with weather now: %+v (w1 %+v)", g, s["w1"])
 	}
-	noOverlap(t, s)
+	keepsAir(t, s)
 }
 
 func TestFirstOfItsProjectGoesRight(t *testing.T) {
@@ -186,7 +186,7 @@ func TestTidyUp(t *testing.T) {
 	if s["g3"].X != snap(-2000) || !s["g3"].Hand {
 		t.Errorf("Tidy up moved a dragged tile: %+v", s["g3"])
 	}
-	noOverlap(t, s)
+	keepsAir(t, s)
 	// Re-arrange all: every tile back in order, none dragged.
 	if err := p.Apply(Move{Arrange: true, All: true}, agents); err != nil {
 		t.Fatal(err)
@@ -194,6 +194,31 @@ func TestTidyUp(t *testing.T) {
 	for id, sp := range p.Spots() {
 		if sp != laid[id] {
 			t.Errorf("Re-arrange all: %s at %+v, laid out at %+v", id, sp, laid[id])
+		}
+	}
+}
+
+// A tile Tidy up moves off a dragged one keeps a grid step of air to it, as
+// a drop does: never flush beside it, where a line can't pass.
+func TestTidyUpKeepsAir(t *testing.T) {
+	agents := deck("boss", "g1:Garden", "g2:Garden", "g3:Garden", "r1:Recipes", "r2:Recipes", "w1:Weather")
+	for dx := -2 * CellW; dx <= 2*CellW; dx += unit {
+		for dy := -CellH; dy <= CellH; dy += unit {
+			p := mem(t)
+			p.Map(agents, nil)
+			r1 := p.Spots()["r1"]
+			if err := p.Apply(Move{Nodes: map[string]Point{"g1": {r1.X + dx, r1.Y + dy}}}, agents); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Apply(Move{Arrange: true}, agents); err != nil {
+				t.Fatal(err)
+			}
+			s := p.Spots()
+			onGrid(t, s)
+			keepsAir(t, s)
+			if t.Failed() {
+				t.Fatalf("g1 dragged to r1 %+v", Point{dx, dy})
+			}
 		}
 	}
 }
