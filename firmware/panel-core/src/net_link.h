@@ -132,6 +132,15 @@ static deck_link_t bcore;             // the Bluetooth core
 static bool bleCarrying = false;      // bcore has the session
 static bool bleWanted = false;        // ble_model.h's choice, this loop
 static bool bleOn = false;            // the stack runs (not during a firmware update)
+// PANEL_BLE_PAUSE_TO_JOIN (a board short of internal RAM: the 4″): the stack
+// steps aside while the board joins a network and while it stays joined, and
+// comes back once Wi-Fi is no longer connected. With it up such a board never
+// finishes the 802.11 authentication (issue #141: AUTH_EXPIRE every time, 7 KB
+// of heap left); and with Wi-Fi joined, the stack can't start again (NimBLE
+// runs out of memory, rc 6, and the board restarts).
+#ifdef PANEL_BLE_PAUSE_TO_JOIN
+static bool blePausedToJoin = false;
+#endif
 static BleForget forget;
 static bool pressBoot = false, pressTouch = false;
 static BlePhase lastBlePhase = BlePhase::Off;
@@ -220,7 +229,8 @@ static void sendStatus() {
       case NetPhase::Joining:         s.wifi = agentsdeck_link_v1_WifiState_WIFI_JOINING; break;
       case NetPhase::WrongPassword:   s.wifi = agentsdeck_link_v1_WifiState_WIFI_WRONG_PASSWORD; break;
       case NetPhase::NoNetwork:       s.wifi = agentsdeck_link_v1_WifiState_WIFI_NO_NETWORK; break;
-      case NetPhase::WifiFailed:      s.wifi = agentsdeck_link_v1_WifiState_WIFI_FAILED; break;
+      case NetPhase::WifiFailed:
+      case NetPhase::NoAnswer:        s.wifi = agentsdeck_link_v1_WifiState_WIFI_FAILED; break;
       case NetPhase::DeckUnreachable: s.wifi = agentsdeck_link_v1_WifiState_WIFI_DECK_UNREACHABLE; break;
       case NetPhase::CertRejected:    s.wifi = agentsdeck_link_v1_WifiState_WIFI_CERT_REJECTED; break;
       default:                        s.wifi = agentsdeck_link_v1_WifiState_WIFI_CONNECTED; break;
@@ -244,8 +254,12 @@ static NetPhase phaseOf(uint8_t reason) {
     case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
     case WIFI_REASON_HANDSHAKE_TIMEOUT:
     case WIFI_REASON_AUTH_FAIL:
-    case WIFI_REASON_AUTH_EXPIRE:
       return NetPhase::WrongPassword;
+    // No answer to the 802.11 authentication, which comes before the password
+    // is used (the access point logs nothing). Seen with the radio busy with
+    // Bluetooth on a board short of internal RAM (issue #141).
+    case WIFI_REASON_AUTH_EXPIRE:
+      return NetPhase::NoAnswer;
     case WIFI_REASON_NO_AP_FOUND:
     case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
     case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
@@ -275,8 +289,23 @@ static void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {
   }
 }
 
+// Before a join: the Bluetooth stack goes (PANEL_BLE_PAUSE_TO_JOIN), unless a
+// central is connected: Bluetooth may carry the session, or this very test.
+// bleLoop() starts it again once Wi-Fi is no longer joining or connected.
+static void blePauseToJoin() {
+#if PANEL_HAS_BLE && defined(PANEL_BLE_PAUSE_TO_JOIN)
+  if (!bleOn || ble_link::connected()) return;
+  NET_LOG("net: Bluetooth steps aside while Wi-Fi joins");
+  ble_link::stop();   // nothing to hand over: no central, so Bluetooth carries nothing
+  bleOn = false;
+  bleWanted = false;
+  blePausedToJoin = true;
+#endif
+}
+
 static void wifiStart() {
   evJoined = evLost = false;
+  blePauseToJoin();
   if (!wifiOn) {
     WiFi.persistent(false);         // the credentials live in our NVS namespace, not the driver's
     WiFi.mode(WIFI_STA);
@@ -385,7 +414,26 @@ static void bleLoop(uint32_t now) {
   const bool updating = ota::view.phase == OtaPhase::Downloading || ota::view.phase == OtaPhase::Verifying ||
                         ota::view.phase == OtaPhase::Restarting;
   // Switched off on the board's panel: the stack goes too, and stays away.
-  const bool away = updating || bleSwitchedOff;
+  bool away = updating || bleSwitchedOff;
+#if defined(PANEL_BLE_PAUSE_TO_JOIN) && DECK_LINK_HAS_TLS13
+  // Away while the board joins a network and while it is joined, however that
+  // came about (blePauseToJoin before a join; the driver also joins on its own
+  // after a failed try): the network holds the internal RAM the stack needs,
+  // and with both up the board had 5 KB left and never reached the deck. Not
+  // while a central is connected (Bluetooth may carry the session). Back once
+  // Wi-Fi is no longer connected: the join failed, or the link went.
+  const bool wifiBusy =
+      testing || (plan.view.via == NetVia::Wifi && plan.view.phase == NetPhase::Joining) || WiFi.isConnected();
+  if (wifiBusy && !(bleOn && ble_link::connected())) {
+    if (!blePausedToJoin && bleOn) NET_LOG("net: Wi-Fi is up, Bluetooth steps aside");
+    blePausedToJoin = true;
+    away = true;
+  } else if (blePausedToJoin) {
+    blePausedToJoin = false;
+    bleLastTry = 0;   // start it now, not after the usual 30 s
+    NET_LOG("net: Wi-Fi not connected, Bluetooth comes back");
+  }
+#endif
   if (away && bleOn) {
     bleStop(true);
     ble_link::stop();
