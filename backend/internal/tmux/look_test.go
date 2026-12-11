@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func TestParseState(t *testing.T) {
@@ -97,4 +98,48 @@ func stderrOf(err error) string {
 		return string(ee.Stderr)
 	}
 	return ""
+}
+
+// A server that died without cleaning up (killed) leaves its socket behind:
+// tmux then says no server runs, a real answer, not a failed call.
+func TestLookAfterServerKilled(t *testing.T) {
+	if _, err := exec.LookPath(Bin); err != nil || runtime.GOOS == "windows" {
+		t.Skip("no tmux")
+	}
+	old := Socket
+	Socket = fmt.Sprintf("agentsdeck-test-x%d", os.Getpid()) // our own server only
+	t.Cleanup(func() { _, _ = run("kill-server"); Socket = old })
+	if err := NewSession("one", t.TempDir(), nil, []string{"cat"}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run("display-message", "-p", "#{pid} #{socket_path}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	var sock string
+	if _, err := fmt.Sscan(out, &pid, &sock); err != nil || pid <= 1 {
+		t.Fatalf("server pid: %q %v", out, err)
+	}
+	t.Cleanup(func() { os.Remove(sock) })
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Kill(); err != nil { // the server this test started
+		t.Fatal(err)
+	}
+	for i := 0; i < 100; i++ { // until it is gone
+		if st := Look(); !st.Running {
+			if st.Failed {
+				t.Fatalf("a killed server reads as a failed call: %+v", st)
+			}
+			if _, err := os.Stat(sock); err != nil {
+				t.Logf("socket removed (%v): checked the no-socket answer instead", err)
+			}
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("the server is still answering")
 }

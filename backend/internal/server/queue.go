@@ -386,6 +386,7 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 		s.auditQueue(it, "deliver queued prompt", http.StatusNoContent, "")
 	case waitable(err):
 		s.Queue.PutBack(it) // it got busy in between: next time it is idle
+		return false        // nothing changed: its status change redraws the screens
 	default:
 		s.Queue.PutBack(it)
 		d.retry[id] = now.Add(queueRetry)

@@ -15,7 +15,8 @@ import (
 
 // A tmux listing that failed (a timeout, a hiccup) exits no one: open
 // questions stay, nothing bounces to idle. tmux answering that no server
-// runs does exit them, and so does a listing that keeps failing.
+// runs does exit them, lost with the server; a listing that keeps failing
+// exits them too, but doesn't call them lost.
 func TestFailedLookExitsNoOne(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("AGENTSTERM_HOME", home)
@@ -39,6 +40,11 @@ func TestFailedLookExitsNoOne(t *testing.T) {
 		st.Update(id, func(e *store.Entry) bool { e.A.StartedAt = long; return true })
 	}
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
+	lost := func() (bool, bool) {
+		a, _ := st.Get("ask")
+		w, _ := st.Get("work")
+		return a.A.Lost, w.A.Lost
+	}
 	statuses := func() (model.Status, model.Status) {
 		a, _ := st.Get("ask")
 		w, _ := st.Get("work")
@@ -76,6 +82,9 @@ func TestFailedLookExitsNoOne(t *testing.T) {
 	if a, w := statuses(); a != model.Exited || w != model.Exited {
 		t.Fatalf("no server: ask %s, work %s", a, w)
 	}
+	if a, w := lost(); !a || !w {
+		t.Fatalf("no server: not lost with it (ask %v, work %v)", a, w)
+	}
 
 	// A listing that keeps failing ends as no server does, after the grace.
 	look = func() tmux.State { return alive }
@@ -83,11 +92,18 @@ func TestFailedLookExitsNoOne(t *testing.T) {
 	if a, w := statuses(); a == model.Exited || w == model.Exited {
 		t.Fatalf("back in tmux: ask %s, work %s", a, w)
 	}
+	if a, w := lost(); a || w {
+		t.Fatalf("back in tmux, still lost: ask %v, work %v", a, w)
+	}
 	look = func() tmux.State { return failed }
 	for n := 14; n < 14+lookGrace; n++ {
 		d.tick(n)
 	}
 	if a, w := statuses(); a != model.Exited || w != model.Exited {
 		t.Fatalf("after %d failed listings in a row: ask %s, work %s", lookGrace, a, w)
+	}
+	// but not lost with the server (nor restored): it never said it was gone.
+	if a, w := lost(); a || w {
+		t.Fatalf("after %d failed listings in a row, called lost: ask %v, work %v", lookGrace, a, w)
 	}
 }
