@@ -11,6 +11,8 @@ import (
 
 // wifi picks the secret store for Wi-Fi passwords and bot tokens, and
 // builds the default Wi-Fi network for boards.
+// needs: demoMode
+// sets: wifiStore, wifiDefault
 func (w *wiring) wifi() {
 	demoMode := w.demoMode
 
@@ -26,6 +28,8 @@ func (w *wiring) wifi() {
 }
 
 // link starts Deck Link: the hub for boards and the manager of serial ports.
+// needs: srv, adm, wifiDefault
+// sets: hub, links; srv.LinkUpgrade, srv.LinkStatus, srv.LinkWifi*, srv.LinkFirmware*
 func (w *wiring) link() {
 	srv, adm, wifiDefault := w.srv, w.adm, w.wifiDefault
 

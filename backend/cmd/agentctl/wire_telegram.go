@@ -2,6 +2,8 @@ package main
 
 // telegram starts the Telegram bridges, on a real deck, or in a demo when
 // a test asks for it.
+// needs: demoMode, st, srv, adm, wifiStore
+// sets: srv.Telegram, adm.Telegram, st.Notices
 func (w *wiring) telegram() {
 	demoMode, st, srv, adm, wifiStore := w.demoMode, w.st, w.srv, w.adm, w.wifiStore
 

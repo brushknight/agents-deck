@@ -6,13 +6,11 @@ import (
 	"log"
 	"strings"
 
-	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/demo"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
-	"github.com/brushknight/agents-deck/backend/internal/pets"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/traffic"
@@ -20,6 +18,8 @@ import (
 
 // agents builds the store and what fills it: a demo fleet, or the daemon
 // and its watchers.
+// needs: the flags, cfg, host, self
+// sets: st, ctl, countMessages, lc, fleet, usageEverySession
 func (w *wiring) agents() error {
 	demoMode, still, fixture, cfg, host, self := w.demoMode, w.still, w.fixture, w.cfg, w.host, w.self
 
@@ -84,35 +84,9 @@ func (w *wiring) agents() error {
 	return nil
 }
 
-// hatsAndPets gives the store each agent's hat, account and pet.
-func (w *wiring) hatsAndPets() {
-	demoMode, st, fleet := w.demoMode, w.st, w.fleet
-
-	book := &hats.Book{Path: paths.Config()}
-	st.Hat = book.For
-	if fleet != nil {
-		st.Hat = demoHats(fleet, book)
-	}
-	st.Account = accounts.Of
-	// Agent pets (off by default): they eat the agents' tokens.
-	petsPath := paths.Pets()
-	if *demoMode {
-		petsPath = ""
-	}
-	petBook := pets.Open(petsPath, pets.Settings(paths.Config()))
-	st.Pet = petBook.View
-	go petBook.Follow(st.Subscribe, func() []pets.Sight {
-		var out []pets.Sight
-		for _, e := range st.Entries() {
-			out = append(out, pets.Sight{ID: e.A.ID, Session: e.SessionID, Tokens: e.A.Tokens, Status: e.A.Status})
-		}
-		return out
-	}, st.Touch, nil)
-
-	w.book, w.petBook = book, petBook
-}
-
 // stuck watches for agents stuck longer than the setting.
+// needs: st, adm
+// sets: st.StuckAfter
 func (w *wiring) stuck() {
 	st, adm := w.st, w.adm
 

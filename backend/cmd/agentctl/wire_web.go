@@ -11,6 +11,8 @@ import (
 )
 
 // loadWebSession loads the dashboard's session secret, or makes one.
+// needs: nothing
+// sets: webSession
 func (w *wiring) loadWebSession() error {
 	webSession, err := server.LoadOrCreateSecret(paths.WebToken())
 	if err != nil {
@@ -22,6 +24,8 @@ func (w *wiring) loadWebSession() error {
 }
 
 // server builds the /v1 server every transport goes through.
+// needs: st, ctl, webSession, cfg, book, petBook
+// sets: srv
 func (w *wiring) server() {
 	st, ctl, webSession, cfg, book, petBook := w.st, w.ctl, w.webSession, w.cfg, w.book, w.petBook
 
@@ -35,6 +39,8 @@ func (w *wiring) server() {
 
 // listen starts the listeners: the unix socket, the web dashboard on
 // loopback and, when it is on, the device listener. Their errors go to errc.
+// needs: lc, ctl, srv, cfg, deviceTLS
+// sets: nothing; it starts the listeners
 func (w *wiring) listen(errc chan error) {
 	lc, ctl, srv, cfg, deviceTLS := w.lc, w.ctl, w.srv, w.cfg, w.deviceTLS
 

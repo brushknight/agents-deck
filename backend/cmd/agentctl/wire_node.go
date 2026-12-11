@@ -11,6 +11,8 @@ import (
 
 // node lets other machines join this one's workspace, on the device
 // listener's port. devices calls it once the certificate authority is up.
+// needs: demoMode, srv, cfg, host, machineCtx
+// sets: srv.Node
 func (w *wiring) node(ca *pki.CA, port string) error {
 	demoMode, srv, cfg, host, machineCtx := w.demoMode, w.srv, w.cfg, w.host, w.machineCtx
 

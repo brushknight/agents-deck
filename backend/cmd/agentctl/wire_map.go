@@ -11,6 +11,8 @@ import (
 
 // linksAndMap opens the links between agents and the map's positions, and
 // gives the store the project index.
+// needs: demoMode, st, adm
+// sets: linkBook, positions; st.Removed, st.ProjectByID
 func (w *wiring) linksAndMap() {
 	demoMode, st, adm := w.demoMode, w.st, w.adm
 
@@ -47,6 +49,8 @@ func (w *wiring) linksAndMap() {
 
 // traffic keeps who sent which call to which agent, and hands the server
 // the links, the positions and MCP's project tools.
+// needs: srv, adm, linkBook, positions, countMessages
+// sets: srv.Traffic, srv.Links, srv.Positions, srv.Projects
 func (w *wiring) traffic() {
 	srv, adm, linkBook, positions, countMessages := w.srv, w.adm, w.linkBook, w.positions, w.countMessages
 

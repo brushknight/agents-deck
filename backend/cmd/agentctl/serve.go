@@ -34,7 +34,8 @@ import (
 // wiring is what serve builds, area by area. Each area lives in its own
 // wire_<area>.go, so a change to one area's wiring edits one file:
 //
-//	wire_agents.go    the store, the demo fleet or the daemon, hats, pets, stuck agents
+//	wire_agents.go    the store, the demo fleet or the daemon, stuck agents
+//	wire_hats.go      hats, accounts, pets
 //	wire_web.go       the web session, the server and the three listeners
 //	wire_queue.go     the prompt queue
 //	wire_link.go      Deck Link: the Wi-Fi default, the hub and the port manager
@@ -119,8 +120,10 @@ func serve(args []string) error {
 	}
 	self, _ = filepath.EvalSymlinks(self)
 
-	// The areas, in the order they start. Defers stay here, in serve, so
-	// they run when serve returns, in the same order as before the split.
+	// The areas, in the order they start. The order is load-bearing: each
+	// area reads what earlier ones set (see "needs" and "sets" above each
+	// wire function), and some start goroutines that use it. Defers stay
+	// here, in serve, so they run when serve returns, in the same order.
 	w := &wiring{demoMode: demoMode, still: still, fixture: fixture, logFile: logFile, cfg: cfg, host: host, self: self}
 	if err := w.agents(); err != nil { // wire_agents.go
 		return err
@@ -128,7 +131,7 @@ func serve(args []string) error {
 	if err := w.loadWebSession(); err != nil { // wire_web.go
 		return err
 	}
-	w.hatsAndPets() // wire_agents.go
+	w.hatsAndPets() // wire_hats.go
 	w.server()      // wire_web.go
 	w.promptQueue() // wire_queue.go
 	errc := make(chan error, 4)

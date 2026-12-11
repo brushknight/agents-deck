@@ -8,6 +8,8 @@ import (
 )
 
 // promptQueue opens the prompt queue and starts its worker.
+// needs: demoMode, st, srv
+// sets: srv.Queue, st.Queued
 func (w *wiring) promptQueue() {
 	demoMode, st, srv := w.demoMode, w.st, w.srv
 

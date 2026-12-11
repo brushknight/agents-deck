@@ -17,6 +17,8 @@ import (
 // devices sets up the network listener for boards, phones and other
 // machines, when config.json has a deviceAddr: the certificate authority,
 // the server certificate and the TLS config the listener uses.
+// needs: srv, hub, cfg, host, and what node needs
+// sets: deviceTLS; srv.CA, srv.Device*, srv.ServerFingerprint, and what node sets
 func (w *wiring) devices() error {
 	srv, hub, cfg, host := w.srv, w.hub, w.cfg, w.host
 

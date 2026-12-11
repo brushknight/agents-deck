@@ -16,6 +16,8 @@ import (
 
 // cpu starts the CPU meters and the CPU guard. serve defers the function
 // it returns: it stops the machine's meter (and its iostat).
+// needs: st, srv (with its Queue), adm, fleet, cfg
+// sets: machineCtx, guard; adm.CPU, adm.CPUTop, srv.Guard, adm.Guard
 func (w *wiring) cpu() (stop func()) {
 	st, srv, adm, fleet, cfg := w.st, w.srv, w.adm, w.fleet, w.cfg
 
@@ -63,6 +65,8 @@ func (w *wiring) cpu() (stop func()) {
 
 // slower starts the slower, on a real deck only. serve defers the function
 // it returns: it undoes background mode on a clean stop.
+// needs: st, adm, guard, machineCtx
+// sets: guard.Slowed, guard.SlowedByYou, st.Slow, adm.Slower
 func (w *wiring) slower() (stop func()) {
 	st, adm, guard, machineCtx := w.st, w.adm, w.guard, w.machineCtx
 
