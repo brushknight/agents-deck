@@ -3,6 +3,7 @@
 <p align="center">
   <a href="https://github.com/brushknight/agents-deck/actions/workflows/ci.yml"><img src="https://github.com/brushknight/agents-deck/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <a href="https://github.com/brushknight/agents-deck/releases/latest"><img src="https://img.shields.io/github/v/release/brushknight/agents-deck?label=release&color=FF4D00&labelColor=1b1b18" alt="latest release"></a>
+  <a href="https://discord.gg/gERBPsQDey"><img src="https://img.shields.io/badge/discord-community-FF4D00?logo=discord&logoColor=white&labelColor=1b1b18" alt="Discord community"></a>
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-7A776F?labelColor=1b1b18" alt="macOS on Apple Silicon and Intel">
   <img src="https://img.shields.io/badge/Linux-x64%20%7C%20arm64-7A776F?labelColor=1b1b18" alt="Linux on x64 and arm64">
   <img src="https://img.shields.io/badge/Windows-preview-7A776F?labelColor=1b1b18" alt="Windows, preview">
@@ -19,6 +20,8 @@ pixel critter, and you can answer an agent's question or permission prompt, stop
 terminal from any screen. Everything stays on your computer. The boards are optional and cheap: plug
 one in with a USB cable and it shows the same deck; give it your Wi-Fi, or add it over Bluetooth,
 and it works without the cable.
+
+Questions, ideas, bugs: come say hi on [Discord](https://discord.gg/gERBPsQDey).
 
 - [What you need](#what-you-need) · [Install](#install) · [What you see](#what-you-see)
 - [Pick a display](#pick-a-display) · [Flash a board](#flash-a-board) · [Wi-Fi](#wi-fi) · [Bluetooth](#bluetooth)
