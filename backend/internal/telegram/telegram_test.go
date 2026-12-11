@@ -526,6 +526,45 @@ func TestStopEndsRetries(t *testing.T) {
 	}
 }
 
+// Stop waits for a delivery made on the caller's goroutine (CloseNow, a
+// link), and nothing is delivered after it returns.
+func TestStopWaitsForDirectDelivery(t *testing.T) {
+	f := newFake(t)
+	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "m4x8z1"})
+	entered, release := make(chan struct{}), make(chan struct{})
+	var mu sync.Mutex
+	tries := 0
+	h.Deliver = func(agent, text string) (Result, error) {
+		mu.Lock()
+		tries++
+		n := tries
+		mu.Unlock()
+		if n == 1 {
+			close(entered)
+			<-release
+		}
+		return Result{}, nil
+	}
+	count := func() int { mu.Lock(); defer mu.Unlock(); return tries }
+	must(t, h.handle(context.Background(), msg(1, 42, "made-up note")))
+	closed := make(chan struct{})
+	go func() { h.CloseNow(); close(closed) }()
+	<-entered
+	stopped := make(chan struct{})
+	go func() { h.Stop(); close(stopped) }()
+	select {
+	case <-stopped:
+		t.Fatal("Stop returned while a delivery was under way")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	<-stopped
+	<-closed
+	if n := h.process(); n != 0 || count() != 1 {
+		t.Fatalf("after Stop: %d sent, %d tries", n, count())
+	}
+}
+
 func waitFor(t *testing.T, ok func() bool) {
 	t.Helper()
 	for range 200 {
