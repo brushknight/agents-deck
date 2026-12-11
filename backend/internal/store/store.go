@@ -217,6 +217,11 @@ type Store struct {
 	Machine func() string
 	Remote  func() []model.Agent
 
+	// StuckAfter is how long one of this machine's agents may work or wait
+	// with no status change before it is stuck (nil or 0: never). Other
+	// machines' agents come with their own machine's answer.
+	StuckAfter func() time.Duration
+
 	// The "Needs you" grid (attention.go): the clock and the random free
 	// spot (tests set both), how long an agent stays after it stops needing
 	// you, and the timer for the next one to leave.
@@ -268,6 +273,21 @@ func (s *Store) saver() {
 	}
 }
 
+// savedEntry is an entry as agents.json keeps it: its agent without the
+// fields the deck works out each time (savedAgent).
+type savedEntry struct {
+	*Entry
+	A savedAgent `json:"agent"`
+}
+
+// savedAgent hides the Agent fields that are worked out, not kept: the
+// fields here are shallower than the embedded ones of the same name, so
+// they win, and being nil they are left out.
+type savedAgent struct {
+	model.Agent
+	Stuck *bool `json:"stuck,omitempty"` // store.Stuck works it out from the time
+}
+
 // Flush writes the registry now (also called on shutdown so a restart right
 // after a change doesn't resurrect removed agents).
 func (s *Store) Flush() {
@@ -275,10 +295,10 @@ func (s *Store) Flush() {
 		return
 	}
 	s.mu.Lock()
-	list := make([]*Entry, 0, len(s.entries))
+	list := make([]savedEntry, 0, len(s.entries))
 	for _, e := range s.entries {
 		if !e.External {
-			list = append(list, e)
+			list = append(list, savedEntry{Entry: e, A: savedAgent{Agent: e.A}})
 		}
 	}
 	b, err := json.MarshalIndent(list, "", " ")
@@ -516,7 +536,12 @@ func (s *Store) snapshot(withRemote bool) model.State {
 	}
 	hat, account, project, queued, slow, pet, lims := s.Hat, s.Account, s.Project, s.Queued, s.Slow, s.Pet, s.Limits
 	machine, remote, notices := s.Machine, s.Remote, s.Notices
+	stuckAfter := s.StuckAfter
 	s.mu.Unlock()
+	var after time.Duration
+	if stuckAfter != nil {
+		after = stuckAfter()
+	}
 	var counts map[string]int
 	if queued != nil {
 		counts = queued()
@@ -530,8 +555,9 @@ func (s *Store) snapshot(withRemote bool) model.State {
 	if lims != nil {
 		ls = lims()
 	}
-	now := time.Now()
+	now := s.now()
 	for i := range agents {
+		agents[i].Stuck = Stuck(agents[i], now, after)
 		agents[i].Queued = counts[agents[i].ID]
 		by := slowedBy[agents[i].ID]
 		agents[i].Slowed, agents[i].SlowedByYou, agents[i].CPU = by != "", by == "you", cpu[agents[i].ID]

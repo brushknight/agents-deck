@@ -157,6 +157,9 @@ type Agent struct {
 	UpdatedAt     time.Time  `json:"updatedAt"`
 	LastActive    time.Time  `json:"lastActive,omitzero"` // its latest message sent or received (zero: not known yet)
 	OutUntil      time.Time  `json:"outUntil,omitzero"`   // its account (or its model) is out of usage until then (zero: not out)
+	// Stuck: working or waiting with no status change for "stuck after"
+	// (store.Stuck).
+	Stuck bool `json:"stuck"`
 }
 
 // Hat is the pixel hat an agent wears, picked by its working folder: shape
