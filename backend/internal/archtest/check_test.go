@@ -1,0 +1,168 @@
+package archtest
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The checker's own tests: it must catch what it claims to, on a made-up
+// module and on made-up import graphs, never on a real package.
+
+func TestLoadFindsViolations(t *testing.T) {
+	pkgs, err := load("testdata/fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := check(pkgs, nil)
+	want := []string{
+		"internal/application/bus -> net/http: application never imports net/http",
+		"internal/domain/agent -> internal/infrastructure/tmux: domain imports only domain, not infrastructure",
+		"internal/domain/agent calls time.Now: domain takes the time from a clock",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d problems, want %d:\n%s", len(got), len(want), strings.Join(got, "\n"))
+	}
+	for i := range want {
+		if !strings.HasPrefix(got[i], want[i]) {
+			t.Errorf("problem %d:\n got %s\nwant %s...", i, got[i], want[i])
+		}
+	}
+}
+
+func TestCheck(t *testing.T) {
+	tests := []struct {
+		name  string
+		pkgs  []pkg
+		allow []string
+		want  []string // a substring of each problem, in order; none means clean
+	}{
+		{
+			name: "inward imports are fine",
+			pkgs: []pkg{
+				{path: "internal/domain/agent", imports: []string{"errors", "internal/domain/prompt"}},
+				{path: "internal/domain/prompt"},
+				{path: "internal/application/bus", imports: []string{"context", "internal/domain/agent"}},
+				{path: "internal/infrastructure/tmux", imports: []string{"os/exec", "internal/application/bus", "internal/domain/agent"}},
+				{path: "internal/app", imports: []string{"internal/infrastructure/tmux", "internal/infrastructure/httpserver"}},
+				{path: "internal/infrastructure/httpserver", imports: []string{"net/http", "internal/infrastructure/tmux"}},
+				{path: "cmd/agentctl", imports: []string{"internal/app"}},
+			},
+		},
+		{
+			name: "domain reaches out",
+			pkgs: []pkg{
+				{path: "internal/domain/agent", imports: []string{"internal/application/bus", "google.golang.org/protobuf/proto"}},
+				{path: "internal/application/bus"},
+			},
+			want: []string{
+				"internal/domain/agent -> google.golang.org/protobuf/proto: domain imports the standard library only",
+				"internal/domain/agent -> internal/application/bus: domain imports only domain, not application",
+			},
+		},
+		{
+			name: "application reaches out",
+			pkgs: []pkg{
+				{path: "internal/application/services/agent", imports: []string{"os/exec", "internal/infrastructure/tmux"}, timeNow: true},
+				{path: "internal/application/bus", timeNow: true}, // only services take a clock
+				{path: "internal/infrastructure/tmux"},
+			},
+			want: []string{
+				"internal/application/services/agent -> internal/infrastructure/tmux: application imports only domain and application",
+				"internal/application/services/agent -> os/exec: application never imports os/exec",
+				"internal/application/services/agent calls time.Now",
+			},
+		},
+		{
+			name: "one transport imports another, and app",
+			pkgs: []pkg{
+				{path: "internal/infrastructure/decklink", imports: []string{"internal/infrastructure/httpserver/handlers/agent", "internal/app"}},
+				{path: "internal/infrastructure/httpserver/handlers/agent"},
+				{path: "internal/app"},
+			},
+			want: []string{
+				"internal/infrastructure/decklink -> internal/app: only cmd imports app",
+				"internal/infrastructure/decklink -> internal/infrastructure/httpserver/handlers/agent: a transport",
+			},
+		},
+		{
+			name: "linkpb outside the Deck Link adapter",
+			pkgs: []pkg{
+				{path: "internal/infrastructure/decklink", imports: []string{"internal/infrastructure/decklink/linkpb"}},
+				{path: "internal/infrastructure/decklink/linkpb"},
+				{path: "internal/app", imports: []string{"internal/infrastructure/decklink/linkpb"}},
+			},
+			want: []string{"internal/app -> internal/infrastructure/decklink/linkpb: only the Deck Link adapter imports linkpb"},
+		},
+		{
+			name: "a package with no layer",
+			pkgs: []pkg{{path: "internal/newthing"}, {path: "internal/archtest"}},
+			want: []string{"internal/newthing has no layer"},
+		},
+		{
+			name: "today's packages stand where they are, and the allowlist covers them",
+			pkgs: []pkg{
+				{path: "internal/daemon", imports: []string{"internal/tmux", "os/exec"}},
+				{path: "internal/tmux"},
+				{path: "internal/links", timeNow: true},
+			},
+			allow: []string{"internal/daemon -> internal/tmux", "internal/daemon -> os/exec", "internal/links calls time.Now"},
+		},
+		{
+			name:  "an allowlist line no longer needed",
+			pkgs:  []pkg{{path: "internal/daemon"}, {path: "internal/tmux"}},
+			allow: []string{"internal/daemon -> internal/tmux"},
+			want:  []string{`allowlist.txt:1: "internal/daemon -> internal/tmux" is no longer needed: delete this line`},
+		},
+		{
+			name: "the new folders get no allowlist",
+			pkgs: []pkg{
+				{path: "internal/domain/agent", imports: []string{"internal/infrastructure/tmux"}},
+				{path: "internal/infrastructure/tmux"},
+			},
+			allow: []string{"internal/domain/agent -> internal/infrastructure/tmux"},
+			want: []string{
+				"allowlist.txt:1: \"internal/domain/agent -> internal/infrastructure/tmux\": packages in the new folders get no allowlist entries",
+				"internal/domain/agent -> internal/infrastructure/tmux: domain imports only domain",
+			},
+		},
+		{
+			name:  "a bad or doubled line",
+			pkgs:  []pkg{{path: "internal/daemon", imports: []string{"internal/tmux"}}, {path: "internal/tmux"}},
+			allow: []string{"internal/daemon imports internal/tmux", "internal/daemon -> internal/tmux", "internal/daemon -> internal/tmux"},
+			want:  []string{"allowlist.txt:1: \"internal/daemon imports internal/tmux\" is not", "allowlist.txt:3: \"internal/daemon -> internal/tmux\" is listed twice"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var allow []entry
+			for i, a := range tt.allow {
+				allow = append(allow, entry{key: a, line: i + 1})
+			}
+			got := check(tt.pkgs, allow)
+			if len(got) != len(tt.want) {
+				t.Fatalf("got %d problems, want %d:\n%s", len(got), len(tt.want), strings.Join(got, "\n"))
+			}
+			for i, w := range tt.want {
+				if !strings.Contains(got[i], w) {
+					t.Errorf("problem %d:\n got %s\nwant it to contain %s", i, got[i], w)
+				}
+			}
+		})
+	}
+}
+
+// The real allowlist stays sorted, so lines are easy to find and delete.
+func TestAllowlistIsSorted(t *testing.T) {
+	allow, err := readAllowlist("allowlist.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := make([]string, len(allow))
+	for i, e := range allow {
+		keys[i] = e.key
+	}
+	if !slices.IsSorted(keys) {
+		t.Error("allowlist.txt: keep the lines sorted, so two PRs that delete lines don't collide")
+	}
+}
