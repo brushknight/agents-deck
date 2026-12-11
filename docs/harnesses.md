@@ -41,9 +41,10 @@ focus. Use the Go standard library only (see `AGENTS.md`). Keep the calls short 
 and turn the harness's errors into ones a person can act on; cmux's `ErrDenied` says which setting to
 change.
 
-Until 0.8.0 moves the harness clients under `internal/infrastructure/` (see
-[architecture.md](architecture.md)), give the new package a row in
-`backend/internal/archtest/layers_test.go` as infrastructure, or the layer test fails.
+The backend is moving to the layers in [architecture.md](architecture.md) for 0.8.0, and is frozen for
+features until then. A new harness client goes under `backend/internal/infrastructure/<name>`: the layer
+test (`internal/archtest`) does not accept a new package outside the four layer folders, and CI does not
+accept a new row for one in its table.
 
 Test it against a fake: a socket in a temp folder (`herdr_test.go`, `cmux_test.go`) or a fake CLI on
 `PATH`. Test data uses made-up paths and names.

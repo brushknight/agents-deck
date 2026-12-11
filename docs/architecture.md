@@ -42,10 +42,11 @@ Dependencies point inward: infrastructure imports application, application impor
 3. **infrastructure** imports domain, application and other infrastructure, but not a transport
    (`httpserver`, `mcp`, `decklink`, `telegram`): transports reach the core through the application,
    never through each other.
-4. Only **app** and `cmd/agentctl` import app, and only they may import every transport.
+4. Only **app** and `cmd/agentctl` import infrastructure from outside it: only `cmd/agentctl` imports
+   app, and only app and `cmd/agentctl` import a transport.
 5. Only the Deck Link adapter imports `linkpb`, the generated protobuf code.
-6. **domain** and `application/services` don't call `time.Now()`. They take a clock,
-   `now func() time.Time`, so tests can step it.
+6. **domain** and `application/services` don't read the clock (`time.Now`, `time.Since`, `time.Until`, or
+   a dot import of `time`). They take a clock, `now func() time.Time`, so tests can step it.
 
 Modules other than the standard library (today only `google.golang.org/protobuf`) are for infrastructure.
 
@@ -58,8 +59,10 @@ Modules other than the standard library (today only `google.golang.org/protobuf`
   import infrastructure.
 - Today's packages get the layer they belong to where they stand, in a table (`layers_test.go`):
   `links`, `agentmap` and `traffic` are domain, `daemon` and `store` are application, `server`, `tmux` and
-  `claude` are infrastructure, and so on. `server`, `admin`, `link` and `telegram` count as transports. A package that is half one thing and half another gets the
-  layer most of it will end in. A new package outside the four folders fails the test until it has a row.
+  `claude` are infrastructure, and so on. `server`, `admin`, `link` and `telegram` count as transports.
+  A package that is half one thing and half another gets the layer most of it will end in. A new package
+  outside the four folders fails the test until it has a row, and a row whose package is gone fails too:
+  delete it.
 - What today's packages still import the wrong way is listed in `allowlist.txt`, one line per import,
   grouped by package, each with the PR that removes it.
 - **The allowlist only shrinks.** A wrong import that isn't listed fails the test. A listed line that is
@@ -113,6 +116,7 @@ func (AgentPromptCommand) Name() string            { return "POST /v1/agents/{id
 func (AgentPromptCommand) Need() access.Scope      { return access.Act }
 func (AgentPromptCommand) Surface() access.Surface { return access.Network }
 func (c AgentPromptCommand) By() access.Caller     { return c.Caller }
+func (c AgentPromptCommand) Agent() string         { return c.AgentID } // one action per agent at a time
 ```
 
 Every transport sends its commands and queries through one small dispatcher, `application/bus`, in plain
@@ -198,6 +202,9 @@ the magic trick, sessions, handoff); start, restart and projects on the bus; Tel
 port and its chat rules as a service. Then MCP, Deck Link and HTTP `/v1` become adapters in
 `infrastructure/{mcp,decklink,httpserver}`, and `Server.Dispatch` is deleted.
 
+Links, ranks, projects and map positions stay web-only in 0.8.0: they have no Deck Link command, the
+parity test and [protocol.md](protocol.md) say so, and `link.proto` is not touched.
+
 ### I: infrastructure behind ports
 
 Contract tests for tmux and the harness apps first; the `Terminal` port; `AgentRepository`, with harness
@@ -219,6 +226,7 @@ describes what is.
 
 ## Adding code during 0.8.0
 
+- The backend is feature-frozen until 0.8.0 RC1: bug fixes go in as their own PRs, features wait.
 - New packages go into the four folders and follow this page. The test holds there from day one.
 - A fix in a package that hasn't moved yet goes to the lane that owns it, and doesn't add an allowlist
   line.

@@ -8,4 +8,4 @@ import (
 )
 
 var _ = http.MethodGet
-var _ = agent.Started
+var _ = agent.Sessions

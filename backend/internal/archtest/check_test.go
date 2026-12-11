@@ -1,6 +1,8 @@
 package archtest
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,8 +19,10 @@ func TestLoadFindsViolations(t *testing.T) {
 	got := check(pkgs, nil)
 	want := []string{
 		"internal/application/bus -> net/http: application never imports net/http",
+		"internal/domain/agent -> internal/domain/agent/testdata/helper: imports a module package the test does not read",
 		"internal/domain/agent -> internal/infrastructure/tmux: domain imports only domain, not infrastructure",
 		"internal/domain/agent calls time.Now: domain takes the time from a clock",
+		"internal/domain/prompt calls time.Now: domain takes the time from a clock",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d problems, want %d:\n%s", len(got), len(want), strings.Join(got, "\n"))
@@ -95,6 +99,21 @@ func TestCheck(t *testing.T) {
 			want: []string{"internal/app -> internal/infrastructure/decklink/linkpb: only the Deck Link adapter imports linkpb"},
 		},
 		{
+			name: "today's transports and linkpb, where they stand",
+			pkgs: []pkg{
+				{path: "internal/link", imports: []string{"internal/server", "internal/link/linkpb"}},
+				{path: "internal/link/linkpb"},
+				{path: "internal/server"},
+				{path: "internal/ble", imports: []string{"internal/link"}},
+				{path: "cmd/agentctl", imports: []string{"internal/server", "internal/link/linkpb"}},
+			},
+			want: []string{
+				"cmd/agentctl -> internal/link/linkpb: only the Deck Link adapter imports linkpb",
+				"internal/ble -> internal/link: a transport (internal/link)",
+				"internal/link -> internal/server: a transport (internal/server)",
+			},
+		},
+		{
 			name: "a package with no layer",
 			pkgs: []pkg{{path: "internal/newthing"}, {path: "internal/archtest"}},
 			want: []string{"internal/newthing has no layer"},
@@ -164,5 +183,34 @@ func TestAllowlistIsSorted(t *testing.T) {
 	}
 	if !slices.IsSorted(keys) {
 		t.Error("allowlist.txt: keep the lines sorted, so two PRs that delete lines don't collide")
+	}
+}
+
+func TestReadAllowlist(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "allowlist.txt")
+	text := "# a comment\r\n\r\n  a   ->  b   # P01: why\r\nc calls time.Now\n#d -> e\n"
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readAllowlist(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []entry{{key: "a -> b", line: 3}, {key: "c calls time.Now", line: 4}}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestStaleRows(t *testing.T) {
+	var pkgs []pkg
+	for path := range standing {
+		if path != "internal/web" {
+			pkgs = append(pkgs, pkg{path: path})
+		}
+	}
+	got := staleRows(pkgs)
+	if len(got) != 1 || !strings.Contains(got[0], `"internal/web" is no package any more: delete its row`) {
+		t.Errorf("got %q", got)
 	}
 }

@@ -33,16 +33,39 @@ func TestLayers(t *testing.T) {
 	for _, p := range check(pkgs, allow) {
 		t.Error(p)
 	}
+	for _, p := range staleRows(pkgs) {
+		t.Error(p)
+	}
+}
+
+// staleRows reports a row of standing whose package is gone: the table
+// shrinks the way the allowlist does.
+func staleRows(pkgs []pkg) []string {
+	loaded := map[string]bool{}
+	for _, p := range pkgs {
+		loaded[p.path] = true
+	}
+	var out []string
+	for path := range standing {
+		if !loaded[path] {
+			out = append(out, fmt.Sprintf("layers_test.go: %q is no package any more: delete its row in standing", path))
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // pkg is one package of the module: its path inside the module
 // ("internal/daemon"), what its non-test files import (module packages by
-// their path inside the module, the rest as written) and whether they call
-// time.Now().
+// their path inside the module, the rest as written) and whether they read
+// the clock (time.Now, time.Since, time.Until, or a dot import of "time").
 type pkg struct {
 	path    string
 	imports []string
 	timeNow bool
+	// mod marks the imports that had the module prefix, so an import of a
+	// module package the test does not read is not taken for the standard library.
+	mod map[string]bool
 }
 
 // load parses the non-test Go files of the module at root. Build tags are
@@ -79,7 +102,7 @@ func load(root string) ([]pkg, error) {
 		rel = filepath.ToSlash(rel)
 		p := byDir[rel]
 		if p == nil {
-			p = &pkg{path: rel}
+			p = &pkg{path: rel, mod: map[string]bool{}}
 			byDir[rel] = p
 		}
 		timeName := ""
@@ -91,14 +114,15 @@ func load(root string) ([]pkg, error) {
 					timeName = imp.Name.Name
 				}
 			}
-			if strings.HasPrefix(path, mod+"/") {
-				path = strings.TrimPrefix(path, mod+"/")
+			if rest, ok := strings.CutPrefix(path, mod+"/"); ok {
+				path = rest
+				p.mod[path] = true
 			}
 			if !slices.Contains(p.imports, path) {
 				p.imports = append(p.imports, path)
 			}
 		}
-		if timeName != "" && timeName != "_" && timeName != "." && callsTimeNow(f, timeName) {
+		if timeName == "." || timeName != "" && timeName != "_" && readsClock(f, timeName) {
 			p.timeNow = true
 		}
 		return nil
@@ -115,15 +139,21 @@ func load(root string) ([]pkg, error) {
 	return pkgs, nil
 }
 
-func callsTimeNow(f *ast.File, timeName string) bool {
+// readsClock says whether the file uses time.Now, time.Since or time.Until,
+// called or as a value (now: time.Now).
+func readsClock(f *ast.File, timeName string) bool {
 	found := false
 	ast.Inspect(f, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok || found {
-			return !found
+		if found {
+			return false
 		}
-		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Now" {
-			if id, ok := sel.X.(*ast.Ident); ok && id.Name == timeName {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if id, ok := sel.X.(*ast.Ident); ok && id.Name == timeName {
+			switch sel.Sel.Name {
+			case "Now", "Since", "Until":
 				found = true
 			}
 		}
@@ -258,6 +288,10 @@ func check(pkgs []pkg, allow []entry) []string {
 			continue
 		}
 		for _, imp := range p.imports {
+			if p.mod[imp] && !local[imp] {
+				broken[importKey(p.path, imp)] = "imports a module package the test does not read (under testdata, or a _ or . folder)"
+				continue
+			}
 			if why := rule(p.path, imp, local[imp]); why != "" {
 				broken[importKey(p.path, imp)] = why
 			}
