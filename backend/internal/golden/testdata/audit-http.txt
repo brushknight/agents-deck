@@ -1,0 +1,74 @@
+# each action from a paired admin device (desk-boss) on the network listener; the dashboard (web)
+# and the socket (local) answer and write the same, with their own name, unless a line says otherwise
+== answer: POST /v1/agents/p4w8ze/answer {"promptId": "p1", "key": "1"} -> 204
+  audit   {"device":"<caller>","action":"POST /v1/agents/p4w8ze/answer","status":204}
+  traffic <sender> -> p4w8ze
+== answer a stale prompt: POST /v1/agents/p4w8ze/answer {"promptId": "p0", "key": "1"} -> 409
+  audit   {"device":"<caller>","action":"POST /v1/agents/p4w8ze/answer","status":409}
+== prompt now: POST /v1/agents/k3f9a2/prompt {"text": "run the tests"} -> 204
+  audit   {"device":"<caller>","action":"POST /v1/agents/k3f9a2/prompt","status":204}
+  traffic <sender> -> k3f9a2
+== prompt now, busy: POST /v1/agents/m7q2xd/prompt {"text": "run the tests"} -> 409
+  audit   {"device":"<caller>","action":"POST /v1/agents/m7q2xd/prompt","status":409}
+== prompt interrupt: POST /v1/agents/m7q2xd/prompt {"text": "stop and test", "mode": "interrupt"} -> 204
+  audit   {"device":"<caller>","action":"POST /v1/agents/m7q2xd/prompt","status":204}
+  traffic <sender> -> m7q2xd
+== prompt queue, idle: POST /v1/agents/k3f9a2/prompt {"text": "then lint", "mode": "queue"} -> 200
+  audit   {"device":"<caller>","action":"POST /v1/agents/k3f9a2/prompt","status":200,"detail":"sent now"}
+  traffic <sender> -> k3f9a2
+== prompt queue, busy, front: POST /v1/agents/m7q2xd/prompt {"text": "then lint", "mode": "queue", "position": "front"} -> 202
+  audit   {"device":"<caller>","action":"POST /v1/agents/m7q2xd/prompt","status":202,"detail":"queued <queued-1> at the front"}
+  traffic <sender> -> m7q2xd
+== prompt type: POST /v1/agents/m7q2xd/prompt {"text": "also docs", "mode": "type"} -> 204
+  audit   {"device":"<caller>","action":"POST /v1/agents/m7q2xd/prompt","status":204}
+  traffic <sender> -> m7q2xd
+== prompt to a session started by hand: POST /v1/agents/e1x2t3/prompt {"text": "hello"} -> 422
+  audit   {"device":"<caller>","action":"POST /v1/agents/e1x2t3/prompt","status":422}
+== cancel a queued prompt: POST /v1/agents/m7q2xd/queue/{qid}/cancel  -> 204
+  audit   {"device":"<caller>","action":"POST /v1/agents/m7q2xd/queue/<queued-1>/cancel","status":204,"detail":"cancelled <queued-1>"}
+  traffic <sender> -> m7q2xd
+== focus: POST /v1/agents/k3f9a2/focus  -> 204
+  audit   {"device":"<caller>","action":"POST /v1/agents/k3f9a2/focus","status":204}
+== focus an unknown agent: POST /v1/agents/zz9zz9/focus  -> 404
+  audit   {"device":"<caller>","action":"POST /v1/agents/zz9zz9/focus","status":404}
+== interrupt: POST /v1/agents/m7q2xd/interrupt  -> 204
+  audit   {"device":"<caller>","action":"POST /v1/agents/m7q2xd/interrupt","status":204}
+  traffic <sender> -> m7q2xd
+== dismiss: POST /v1/agents/k3f9a2/dismiss  -> 204
+  audit   {"device":"<caller>","action":"POST /v1/agents/k3f9a2/dismiss","status":204}
+== resume: POST /v1/agents/h0m3l4/resume  -> 204
+  audit   {"device":"<caller>","action":"POST /v1/agents/h0m3l4/resume","status":204}
+== move: POST /v1/agents/k3f9a2/move {"slot": 12} -> 204
+  audit   {"device":"<caller>","action":"POST /v1/agents/k3f9a2/move","status":204}
+== move on the Needs you grid: POST /v1/agents/p4w8ze/attention {"slot": 5} -> 204
+  audit   {"device":"<caller>","action":"POST /v1/agents/p4w8ze/attention","status":204}
+== order: POST /v1/order {"ids": ["m7q2xd", "k3f9a2"]} -> 204
+  audit   {"device":"<caller>","action":"POST /v1/order","status":204}
+== stash, give back: POST /v1/stash {"ids": []} -> 204
+  audit   {"device":"<caller>","action":"POST /v1/stash","status":204}
+== magic view: POST /v1/magic/view {"ids": ["k3f9a2"]} -> 204
+  audit   {"device":"<caller>","action":"POST /v1/magic/view","status":204}
+== hat for a folder: POST /v1/hats {"folder": "/work/docs", "shape": "cap", "color": "teal"} -> 204
+  audit   {"device":"<caller>","action":"POST /v1/hats","status":204}
+== hat for an agent: POST /v1/agents/k3f9a2/hat {"shape": "cap"} -> 204
+  audit   {"device":"<caller>","action":"POST /v1/agents/k3f9a2/hat","status":204}
+== add a live session: POST /v1/live/5e551011-aaaa-4bbb-8ccc-dddddddddddd/add {"slot": 14} -> 204
+  audit   {"device":"<caller>","action":"POST /v1/live/5e551011-aaaa-4bbb-8ccc-dddddddddddd/add","status":204}
+== restore: POST /v1/restore {} -> 200
+  audit   {"device":"<caller>","action":"POST /v1/restore","status":200}
+== hatch a pet: POST /v1/agents/k3f9a2/pet/hatch  -> 204
+  audit   {"device":"<caller>","action":"POST /v1/agents/k3f9a2/pet/hatch","status":204}
+== handoff: POST /v1/agents/k3f9a2/handoff {"account": "personal"} -> 200
+  audit   {"device":"<caller>","action":"POST /v1/agents/k3f9a2/handoff","status":200}
+== link: PUT /v1/links/k3f9a2/m7q2xd  -> 204
+  audit   {"device":"<caller>","action":"PUT /v1/links/k3f9a2/m7q2xd","status":204}
+== unlink: DELETE /v1/links/k3f9a2/m7q2xd  -> 204
+  audit   {"device":"<caller>","action":"DELETE /v1/links/k3f9a2/m7q2xd","status":204}
+== rank: PUT /v1/agents/m7q2xd/rank {"rank": 40} -> 204
+  audit   {"device":"<caller>","action":"PUT /v1/agents/m7q2xd/rank","status":204}
+== project: PUT /v1/agents/m7q2xd/project {"project": "docs"} -> 204
+  audit   {"device":"<caller>","action":"PUT /v1/agents/m7q2xd/project","status":204}
+== map positions: PUT /v1/map/positions {"nodes": {"k3f9a2": {"x": 240, "y": -120}}} -> 204
+  audit   {"device":"<caller>","action":"PUT /v1/map/positions","status":204}
+== refused: focus from a view device
+network 403 {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}

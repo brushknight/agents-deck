@@ -1,0 +1,75 @@
+# each call with an admin token over /mcp (caller mcp:chief, traffic sender unknown); over /local/mcp
+# as k3f9a2 (caller mcp:chief/k3f9a2, sender k3f9a2) it answers and writes the same unless a line says otherwise
+== send_prompt agent_id=k3f9a2 mode=now text=run the tests -> ok: sent: k3f9a2 has the prompt (list_agents shows it running once it starts)
+  audit   {"device":"<caller>","action":"POST /v1/agents/k3f9a2/prompt","status":204}
+  traffic <sender> -> k3f9a2
+== send_prompt agent_id=m7q2xd text=then lint -> ok: {"agent_id":"m7q2xd","note":"typed in when m7q2xd's turn ends (status idle); list_queue shows it, cancel_queued takes it back","position":1,"queue_id":"<queued-1>","status":"queued"}
+  audit   {"device":"<caller>","action":"POST /v1/agents/m7q2xd/prompt","status":202,"detail":"queued <queued-1> at the back"}
+  traffic <sender> -> m7q2xd
+== send_prompt agent_id=m7q2xd mode=type text=also docs -> ok: typed: m7q2xd has the prompt in its own chat; if it was working, its tool holds it and reads it at its next step (the deck's queue doesn't list it)
+  audit   {"device":"<caller>","action":"POST /v1/agents/m7q2xd/prompt","status":204}
+  traffic <sender> -> m7q2xd
+== send_prompt agent_id=m7q2xd interrupt=true text=stop and test -> ok: sent: m7q2xd has the prompt (list_agents shows it running once it starts)
+  audit   {"device":"<caller>","action":"POST /v1/agents/m7q2xd/prompt","status":204}
+  traffic <sender> -> m7q2xd
+== cancel_queued agent_id=m7q2xd queue_id={qid} -> ok: cancelled <queued-1>: it won't be sent to m7q2xd
+  audit   {"device":"<caller>","action":"POST /v1/agents/m7q2xd/queue/<queued-1>/cancel","status":204,"detail":"cancelled <queued-1>"}
+  traffic <sender> -> m7q2xd
+== answer agent_id=p4w8ze key=1 prompt_id=p1 -> ok: answered p4w8ze with option 1
+  audit   {"device":"<caller>","action":"POST /v1/agents/p4w8ze/answer","status":204}
+  traffic <sender> -> p4w8ze
+== interrupt agent_id=m7q2xd -> ok: interrupted m7q2xd: its turn is stopped
+  audit   {"device":"<caller>","action":"POST /v1/agents/m7q2xd/interrupt","status":204}
+  traffic <sender> -> m7q2xd
+== add_session session_id=5e551011-aaaa-4bbb-8ccc-dddddddddddd -> ok: session 5e551011-aaaa-4bbb-8ccc-dddddddddddd is on the deck, watched (read-only)
+  audit   {"device":"<caller>","action":"POST /v1/live/5e551011-aaaa-4bbb-8ccc-dddddddddddd/add","status":204}
+== start_agent folder=/work/new tool=codex -> ok: {"agent_id":"n3w0n3","note":"started; send it a task with send_prompt once list_agents shows it idle","started":true}
+  audit   {"device":"<caller>","action":"start agent","status":200,"detail":"codex n3w0n3"}
+  traffic <sender> -> n3w0n3
+== start_agent project=shop -> ok: {"agent_id":"n3w0n3","note":"started; send it a task with send_prompt once list_agents shows it idle","started":true}
+  audit   {"device":"<caller>","action":"start agent","status":200,"detail":"claude n3w0n3"}
+  traffic <sender> -> n3w0n3
+== start_agent folder=/work/new prompt=write the readme -> ok: {"agent_id":"n3w0n3","prompted":true,"started":true}
+  audit   {"device":"<caller>","action":"start agent","status":200,"detail":"claude n3w0n3"}
+  audit   {"device":"<caller>","action":"POST /v1/agents/n3w0n3/prompt","status":204}
+  traffic <sender> -> n3w0n3
+  traffic <sender> -> n3w0n3
+== start_agent project=nowhere -> error: no project nowhere
+  audit   {"device":"<caller>","action":"start agent","status":400,"detail":" "}
+== restart_agent agent_id=k3f9a2 -> ok: {"id":"k3f9a2","title":"checkout-api","result":"restarting"}
+  audit   {"device":"<caller>","action":"restart agent k3f9a2","status":202,"detail":"restarting"}
+  traffic <sender> -> k3f9a2
+== restart_agent agent_id=m7q2xd -> ok: {"id":"m7q2xd","title":"billing","result":"skipped","reason":"it is running"}
+  audit   {"device":"<caller>","action":"restart agent m7q2xd","status":409,"detail":"skipped: it is running"}
+== restart_idle_agents  -> ok: {"results":[{"id":"k3f9a2","title":"checkout-api","result":"restarting"},{"id":"m7q2xd","title":"billing","result":"skipped","reason":"it is running"}]}
+  audit   {"device":"<caller>","action":"restart agent k3f9a2","status":202,"detail":"restarting"}
+  audit   {"device":"<caller>","action":"restart agent m7q2xd","status":409,"detail":"skipped: it is running"}
+== restart_idle_agents dry_run=true -> ok: {"results":[{"id":"k3f9a2","title":"checkout-api","result":"restarting"},{"id":"m7q2xd","title":"billing","result":"skipped","reason":"it is running"}]}
+== link_agents agent_id=k3f9a2 other_id=m7q2xd -> error: the deck can't tell which agent is calling, so it can't check what it may change; call from an agent the deck knows
+  audit   {"device":"<caller>","action":"PUT /v1/links/k3f9a2/m7q2xd","status":403}
+/local/mcp as k3f9a2: ok: linked k3f9a2 with m7q2xd
+  audit   {"device":"<caller>","action":"PUT /v1/links/k3f9a2/m7q2xd","status":204}
+== unlink_agents agent_id=k3f9a2 other_id=m7q2xd -> error: the deck can't tell which agent is calling, so it can't check what it may change; call from an agent the deck knows
+  audit   {"device":"<caller>","action":"DELETE /v1/links/k3f9a2/m7q2xd","status":403}
+/local/mcp as k3f9a2: ok: unlinked k3f9a2 from m7q2xd
+  audit   {"device":"<caller>","action":"DELETE /v1/links/k3f9a2/m7q2xd","status":204}
+== set_rank agent_id=m7q2xd rank=40 -> error: the deck can't tell which agent is calling, so it can't check what it may change; call from an agent the deck knows
+  audit   {"device":"<caller>","action":"PUT /v1/agents/m7q2xd/rank","status":403}
+/local/mcp as k3f9a2: ok: m7q2xd ranks 40
+  audit   {"device":"<caller>","action":"PUT /v1/agents/m7q2xd/rank","status":204}
+== set_project agent_id=m7q2xd project=docs -> error: the deck can't tell which agent is calling, so it can't check what it may change; call from an agent the deck knows
+  audit   {"device":"<caller>","action":"PUT /v1/agents/m7q2xd/project","status":403}
+/local/mcp as k3f9a2: ok: m7q2xd is in project docs
+  audit   {"device":"<caller>","action":"PUT /v1/agents/m7q2xd/project","status":204}
+== create_project folders=[/work/garden] name=garden -> ok: {"id":"p3new","name":"garden","folders":["/work/garden"],"agents":0}
+  audit   {"device":"<caller>","action":"create project","status":200,"detail":"garden"}
+== create_project folders=[/work/shop2] name=shop -> error: a project named shop exists already
+  audit   {"device":"<caller>","action":"create project","status":400,"detail":"shop"}
+== update_project name=handbook project=docs -> ok: {"id":"p2docs","name":"handbook","folders":["/work/docs"],"agents":0}
+  audit   {"device":"<caller>","action":"change project","status":200,"detail":"docs"}
+== remove_project project=docs -> ok: {"removed":"docs"}
+  audit   {"device":"<caller>","action":"remove project","status":200,"detail":"docs"}
+== remove_project project=nowhere -> error: no project nowhere
+  audit   {"device":"<caller>","action":"remove project","status":400,"detail":"nowhere"}
+== refused: interrupt with a view token
+/mcp: error: mcp:looker may view, this needs act: create a token with a wider scope in Settings, MCP
