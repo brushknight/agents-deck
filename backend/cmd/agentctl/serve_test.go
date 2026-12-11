@@ -5,7 +5,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -16,7 +15,7 @@ import (
 // every cleanup serve defers runs (the machine meter stops, then the pid
 // file goes), and the log ends with the stop.
 func TestServeDemoStartsAndStops(t *testing.T) {
-	env := demoDeck(t)
+	env, srv := startDemoDeck(t, "r3l34s", "--still")
 	var data string
 	for _, kv := range env {
 		if v, ok := strings.CutPrefix(kv, "AGENTSTERM_HOME="); ok {
@@ -24,26 +23,24 @@ func TestServeDemoStartsAndStops(t *testing.T) {
 		}
 	}
 	pidFile := filepath.Join(data, "agentd.pid")
-	b, err := os.ReadFile(pidFile)
-	if err != nil {
+	if _, err := os.Stat(pidFile); err != nil {
 		t.Fatalf("pid file: %v", err)
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil || pid <= 1 {
-		t.Fatalf("pid file holds %q", b)
-	}
-	// The pid file is in this test's own data folder: the process is the
-	// demo deck demoDeck started.
-	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+	if err := srv.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; ; i++ {
-		if _, err := os.Stat(pidFile); os.IsNotExist(err) {
-			break
-		} else if i == 100 {
-			t.Fatal("the pid file is still there 10s after SIGTERM: serve didn't return")
+	done := make(chan error, 1)
+	go func() { done <- srv.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("serve after SIGTERM: %v", err)
 		}
-		time.Sleep(100 * time.Millisecond)
+	case <-time.After(10 * time.Second):
+		t.Fatal("serve didn't return 10s after SIGTERM")
+	}
+	if _, err := os.Stat(pidFile); !os.IsNotExist(err) {
+		t.Fatalf("the pid file is still there after serve returned: %v", err)
 	}
 	logb, _ := os.ReadFile(filepath.Join(data, "agentd.log"))
 	var lines []string
@@ -53,6 +50,8 @@ func TestServeDemoStartsAndStops(t *testing.T) {
 			lines = append(lines, f[2])
 		}
 	}
+	// Every line a demo deck logs from start to stop. A PR that adds a
+	// start-up or stop log line updates this list.
 	want := []string{"agentctl dev serving web on http://", "stopping (SIGTERM)"}
 	if len(lines) != len(want) {
 		t.Fatalf("log:\n%s", logb)

@@ -31,6 +31,14 @@ func demoDeck(t *testing.T) []string {
 // waits until `agentctl ls` shows the agent upID.
 func demoDeckWith(t *testing.T, upID string, flags ...string) []string {
 	t.Helper()
+	env, _ := startDemoDeck(t, upID, flags...)
+	return env
+}
+
+// startDemoDeck is demoDeckWith that also returns the running service, for
+// a test that signals it.
+func startDemoDeck(t *testing.T, upID string, flags ...string) ([]string, *exec.Cmd) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("unix sockets and zsh")
 	}
@@ -97,7 +105,7 @@ func demoDeckWith(t *testing.T, upID string, flags ...string) []string {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return env
+	return env, srv
 }
 
 func run(t *testing.T, env []string, args ...string) (string, error) {
