@@ -9,7 +9,8 @@ import (
 )
 
 // Settings the service reads often, kept in memory: "stuck after"
-// (config.json "stuckAfter", minutes; 0 turns it off).
+// (config.json "stuckAfter", minutes; 0 turns it off) and whether messages
+// between Claude sessions count as traffic ("countMessages").
 const (
 	MinStuckAfter = 5    // minutes
 	MaxStuckAfter = 1440 // a day
@@ -57,16 +58,28 @@ func intFrom(key string, def int, valid func(int) bool) func(map[string]any) int
 	}
 }
 
+// boolFrom reads a switch; a missing or bad value is def.
+func boolFrom(key string, def bool) func(map[string]any) bool {
+	return func(cfg map[string]any) bool {
+		if v, ok := cfg[key].(bool); ok {
+			return v
+		}
+		return def
+	}
+}
+
 func validStuckMinutes(m int) bool { return m == 0 || m >= MinStuckAfter && m <= MaxStuckAfter }
 
 // cachedSettings holds the settings kept in memory.
 type cachedSettings struct {
-	stuck *cachedSetting[int]
+	stuck    *cachedSetting[int]
+	messages *cachedSetting[bool]
 }
 
 func newCachedSettings() *cachedSettings {
 	return &cachedSettings{
-		stuck: &cachedSetting[int]{from: intFrom("stuckAfter", int(store.DefaultStuckAfter/time.Minute), validStuckMinutes)},
+		stuck:    &cachedSetting[int]{from: intFrom("stuckAfter", int(store.DefaultStuckAfter/time.Minute), validStuckMinutes)},
+		messages: &cachedSetting[bool]{from: boolFrom("countMessages", true)},
 	}
 }
 
@@ -80,3 +93,6 @@ func (a *Admin) settings() *cachedSettings {
 func (a *Admin) StuckAfter() time.Duration {
 	return time.Duration(a.settings().stuck.get(a.readConfig)) * time.Minute
 }
+
+// CountMessages is the setting "Count messages between sessions".
+func (a *Admin) CountMessages() bool { return a.settings().messages.get(a.readConfig) }

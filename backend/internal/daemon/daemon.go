@@ -84,6 +84,7 @@ type Daemon struct {
 	live            liveWatch
 	limits          *limits.Book   // usage limits the tools report (limits.go)
 	limitsKeep      *limits.Keeper // writes them to limits.json
+	peers           peerCounter    // messages between Claude sessions (peers.go)
 }
 
 func New(st *store.Store, cfg Config, agentctl string) (*Daemon, error) {
@@ -96,6 +97,7 @@ func New(st *store.Store, cfg Config, agentctl string) (*Daemon, error) {
 		return nil, err
 	}
 	d.startLimits()
+	d.startPeers()
 	return d, nil
 }
 
