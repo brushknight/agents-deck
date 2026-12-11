@@ -31,6 +31,13 @@ for src in tests/test_*.cpp; do
   "out/$name"
   echo "ok  $name"
 done
+# Exercise the actual optional data as well as the small synthetic fallback:
+# all 11,172 modern syllables at every generated size, under the same sanitizers.
+"$CXX" -std=c++17 -Wall -Wextra -Werror $SAN -DPANEL_KOREAN -DPANEL_FULL_TEXT \
+  -Isrc -I"$KIT" -I"$KIT/proto" tests/test_korean.cpp src/font_korean.cpp \
+  "${KIT_OBJS[@]}" -o out/test_korean_pack
+out/test_korean_pack
+echo "ok  test_korean_pack"
 # The board's logic on stdin/stdout (sim/panel_sim.cpp): build it so it keeps compiling.
 "$CXX" -std=c++17 -Wall -Wextra -Werror $SAN -Isrc -I"$KIT" -I"$KIT/proto" sim/panel_sim.cpp "${KIT_OBJS[@]}" -o out/panel_sim
 echo "ok  built out/panel_sim"
