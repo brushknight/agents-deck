@@ -80,6 +80,13 @@ func look(t *testing.T, d *deck, n *ids) map[string]string {
 		if err := json.Unmarshal([]byte(n.name(masked(w.Body.String()))), &v); err != nil {
 			t.Fatalf("GET %s: %d %s", path, w.Code, w.Body)
 		}
+		if o, ok := v["overrides"].(map[string]any); ok { // a hat's folder, cleaned by the OS: \work\docs on Windows
+			slashed := map[string]any{}
+			for k, x := range o {
+				slashed[filepath.ToSlash(k)] = x
+			}
+			v["overrides"] = slashed
+		}
 		delete(v, "server")  // the clock
 		delete(v, "traffic") // the map's: audit-http.txt has it
 		flatten(name, v, out)
