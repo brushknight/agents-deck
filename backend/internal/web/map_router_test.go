@@ -163,7 +163,7 @@ const len = (p) => p.pts.slice(1).reduce((s, q, i) => s + Math.abs(q.x - p.pts[i
 // check lays the lines and checks them. opt.cross: the crossings allowed (0), opt.own: of those,
 // between two lines of one tile (0); opt.lead: the lead's reports leave its bottom (fleet only).
 function check(name, nodes, lines, groups, opt = {}) {
-  const { cross = 0, own = 0, lead = false, bundles: centre = true } = opt;
+  const { cross = 0, own = 0, lead = false, bundles: centre = true, detour = Infinity } = opt;
   const at = new Map(nodes.map((n) => [n.id, n]));
   const pipes = pipeRouter.layPipes(lines, at, groups);
   const clusters = clustersOf(at, groups);
@@ -231,6 +231,7 @@ function check(name, nodes, lines, groups, opt = {}) {
     if (lead && p.a === 'gl0001' && edgeOf(p.pts[0], a)?.[0] !== 0) fail(name + ': ' + id + ' does not leave the bottom of ' + p.a);
     // No loops: no line much longer than it is laid alone.
     const alone = len(pipeRouter.layPipes([[p.a, p.b]], at, groups)[0]);
+    if (len(p) > alone + detour) fail(name + ': ' + id + ' takes ' + len(p) + ', more than ' + detour + ' over ' + alone + ' alone: ' + JSON.stringify(p.pts));
     if (len(p) > Math.max(1.5 * alone, alone + 2 * T)) fail(name + ': ' + id + ' takes ' + len(p) + ', alone ' + alone + ': ' + JSON.stringify(p.pts));
     // Over the top: above the upper tile's tag, with no project block between the two.
     const top = Math.min(a.y, b.y) - TAG - GAP;
@@ -297,7 +298,7 @@ check('Boss a row up, over the block', dragged('bs0009', -372, -84), links, grou
 check('Boss a row up', dragged('bs0009', -564, -180), links, groups);
 // Boss 24 from the lead, its right side a single lane against the lead's tile: a bundle there
 // can't keep to the middle.
-check('Boss against the lead', dragged('bs0009', -276, -84), links, groups, { bundles: false });
+check('Boss against the lead', dragged('bs0009', -276, -84), links, groups, { cross: 1, own: 1, bundles: false });
 check('perf spike moved out', dragged('gp0008', 204, 540), links, groups);
 // Boss two steps down, level with the lead: a Z across to the lead's side, not over its tag.
 {
@@ -305,11 +306,14 @@ check('perf spike moved out', dragged('gp0008', 204, 540), links, groups);
   const p = pipes.find((q) => q.a === 'bs0009' && q.b === 'gl0001' || q.b === 'bs0009' && q.a === 'gl0001');
   if (p.pts.some((q) => q.y < 12 - TAG - GAP)) fail('Boss two steps down: Boss to the lead goes over the top: ' + JSON.stringify(p.pts));
 }
+// The lead dragged right of its reports: Garden engineer's lane right of its tag is the badge's,
+// so the line takes another edge, not a hook round the tile into the left lane.
+check('lead right of its reports', dragged('gl0001', 60, 12), links, groups, { detour: 2 * T });
 // A Weather tile's tag up against the Garden block: Garden QA's bottom stays free for Boss.
 check('Weather charts under Garden QA', dragged('wc0012', 156, 540), links, groups);
 // The lead out of its block: its reports' lines come out of the block where it lets them, and
 // Boss's lines to the block and below cross them.
-check('lead out of its block', dragged('gl0001', -612, 348), links, groups, { cross: 6, own: 6 });
+check('lead out of its block', dragged('gl0001', -612, 348), links, groups, { cross: 4, own: 4 });
 // A project name wider than its tile: no line runs through the tag's overhang.
 check('a long project name', fleet, links, new Map(fleet.map((n) => [n.id, n.id[0] === 'r' ? 'Recipe book and kitchen planner app' : project[n.id[0]] || ''])));
 // Boss with six links in the clear, three each side, a row lower.

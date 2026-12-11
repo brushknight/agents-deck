@@ -105,6 +105,7 @@ const CROSS = 8 * STEP; // a line crossing another
 // A tile's status badge (settings.css .mk: 30 across, 16 out past its top right corner) covers
 // the top's last lane and the right side's first: every tile can turn stuck, so no line ends there.
 const BADGE = 14; // how far in from the corner it reaches, along the top and down the right side
+const DETOUR = 20 * STEP; // a way this much longer than straight across: worth trying other edges
 const JOGS = 8; // and at most this many lining up lines that jog a step
 const REPAIRS = 24; // at most this many passes spent undoing crossings
 // A*'s estimate of what is left, a hair over: of two ways as cheap so far, the one nearer the
@@ -905,6 +906,13 @@ function pass(grid, pairs, ports, order, prev) {
         // Only through a gap of a block: kept apart all the same.
         if (!r && (r = grid.search(pairs[k], ss, se, true, false))) L.gapped = true;
         hold(r ? r.s : s, true, k); hold(r ? r.e : e, true, k);
+      } else if (STEP * (r.cells.length - 1) - Math.abs(s.at.x - e.at.x) - Math.abs(s.at.y - e.at.y) > DETOUR) {
+        // A long way round from its lanes: the middle of another edge, or the next lane of a
+        // bundle there, if that is cheaper (a closed lane by the badge, a bundle in the way).
+        hold(s, false, k); hold(e, false, k);
+        const r2 = grid.search(pairs[k], spare(grid, use, pairs[k], true), spare(grid, use, pairs[k], false), true);
+        if (r2 && r2.cost < r.cost) { r = r2; L.moved = true; }
+        hold(r.s, true, k); hold(r.e, true, k);
       }
       if (!r) { L.bad = true; r = grid.search(pairs[k], [s], [e], false) || grid.search(pairs[k], [s], [e], false, false); }
       L.r = r;
