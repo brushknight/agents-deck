@@ -300,6 +300,7 @@ type savedEntry struct {
 type savedAgent struct {
 	model.Agent
 	Stuck *bool `json:"stuck,omitempty"` // store.Stuck works it out from the time
+	Rank  *int  `json:"rank,omitempty"`  // the record's own rank field holds it (nil: DefaultRank)
 }
 
 // Flush writes the registry now (also called on shutdown so a restart right
@@ -554,7 +555,9 @@ func (s *Store) snapshot(withRemote bool) model.State {
 	}
 	places := make([]where, 0, len(s.entries))
 	for _, e := range s.entries {
-		agents = append(agents, e.A)
+		a := e.A
+		a.Rank = e.RankOf()
+		agents = append(agents, a)
 		places = append(places, where{e.Account, e.Transcript, e.ProjectSet, e.ProjectID})
 	}
 	hat, account, project, queued, slow, pet, lims := s.Hat, s.Account, s.Project, s.Queued, s.Slow, s.Pet, s.Limits

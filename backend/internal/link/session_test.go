@@ -14,6 +14,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
+	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -458,5 +459,31 @@ func TestSessionNotices(t *testing.T) {
 		if f.GetNotices() != nil {
 			t.Fatal("a Notices frame without FIELDS_NOTICES")
 		}
+	}
+}
+
+func TestSessionLinks(t *testing.T) {
+	srv, _ := testDeck(t)
+	book, _ := links.Open("")
+	for _, l := range [][2]string{{"b2", "a1"}, {"c3", "a1"}, {"a1", "m7q2xd@attic01"}} {
+		if _, err := book.Link(l[0], l[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv.Links = book
+	b := start(t, srv, Binary)
+	b.send(hi("board-3"))
+	b.next()
+	_ = srv.Devices.Approve("oled-tile-board3")
+	b.next()
+	b.send(&linkpb.Frame{Seq: 2, Body: &linkpb.Frame_GetLinks{GetLinks: &linkpb.GetLinks{}}})
+	r := b.next()
+	l := r.GetLinkList()
+	if r.Seq != 2 || l.GetTotal() != 3 || len(l.GetLinks()) != 3 || l.Links[0].A != "a1" || l.Links[0].B != "b2" || l.Links[1].B != "c3" {
+		t.Fatalf("links: %+v", r)
+	}
+	// A remote agent's id goes without its tag, which has a field of its own.
+	if x := l.Links[2]; x.A != "a1" || x.ATag != "" || x.B != "m7q2xd" || x.BTag != "attic01" {
+		t.Errorf("remote link: %+v", x)
 	}
 }
