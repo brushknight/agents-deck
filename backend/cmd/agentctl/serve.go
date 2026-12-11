@@ -73,6 +73,8 @@ type wiring struct {
 	linkBook    *links.Book
 	positions   *agentmap.Positions
 
+	stopTelegram func() // stops the Telegram bridges; does nothing when none run
+
 	machineCtx context.Context
 	guard      *cpuguard.Guard
 
@@ -153,21 +155,24 @@ func serve(args []string) error {
 	w.adminRoutes() // wire_admin.go
 	w.listen(errc)  // wire_web.go
 
-	st, petBook := w.st, w.petBook
+	st, petBook, stopTelegram := w.st, w.petBook, w.stopTelegram
 	go watchStalls(paths.Socket()) // watchdog.go
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
 	select {
 	case err := <-errc:
+		stopTelegram() // first: a delivery under way finishes (10 s at most) before the flush
 		st.Flush()
 		_ = petBook.Save()
 		return err
 	case s := <-sig:
+		stopTelegram() // first: a delivery under way finishes (10 s at most) before the flush
 		st.Flush()
 		_ = petBook.Save()
 		log.Printf("stopping (%s)", sigName(s))
 		return nil
 	case <-serveStop:
+		stopTelegram() // first: a delivery under way finishes (10 s at most) before the flush
 		st.Flush()
 		_ = petBook.Save()
 		log.Printf("stopping (asked from Settings)")

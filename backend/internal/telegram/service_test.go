@@ -68,6 +68,7 @@ func newService(t *testing.T, f *fakeAPI) *svcHarness {
 		}}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
+	t.Cleanup(h.Stop) // its bridges' timers, before dir is removed: cleanups run last first
 	if err := h.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
