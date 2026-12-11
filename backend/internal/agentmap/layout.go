@@ -148,7 +148,8 @@ func freeCols(n int) int {
 // (CellW across, CellH down), never above the project's top row, then the
 // next ring out, up to 12. A dragged tile counts only when it sits within
 // two cell steps of one laid out, so one dragged far away doesn't pull new
-// agents after it. Among the cells of one ring: a column the project already
+// agents after it; when every tile of the project was dragged, they all
+// count. Among the cells of one ring: a column the project already
 // uses first (it grows down), then the row nearest its top, then right of
 // its first tile before left (as a cluster fills), the column nearest that
 // tile, and left before right. With no tiles of its project, or no free
@@ -172,6 +173,9 @@ func nearProject(spots map[string]Spot, own string) Point {
 		}) {
 			anchors = append(anchors, h)
 		}
+	}
+	if len(auto) == 0 {
+		anchors = hand // every tile of it placed by hand: next to those
 	}
 	if len(anchors) == 0 {
 		return snapPoint(freeEnd(spots))

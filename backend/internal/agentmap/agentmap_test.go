@@ -3,6 +3,7 @@ package agentmap
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -231,6 +232,31 @@ func TestNewAgentKeepsAir(t *testing.T) {
 	spots["g2"] = Spot{X: q.X, Y: q.Y, Project: "garden"}
 	keepsAir(t, spots)
 	onGrid(t, spots)
+}
+
+// When every tile of a project was placed by hand, a new agent of it still
+// goes next to them, not past the right end of the map.
+func TestNewAgentBesideHandPlacedProject(t *testing.T) {
+	p := mem(t)
+	agents := deck("g1:Garden", "g2:Garden", "r1:Recipes", "r2:Recipes", "w1:Weather")
+	p.Map(agents, nil)
+	if err := p.Apply(Move{Nodes: map[string]Point{"g1": {-600, 300}, "g2": {-456, 300}}}, agents); err != nil {
+		t.Fatal(err)
+	}
+	p.Map(append(agents, Agent{ID: "g3", Project: "Garden"}), nil)
+	s := p.Spots()
+	g3 := s["g3"]
+	near := false
+	for _, id := range []string{"g1", "g2"} {
+		if math.Abs(g3.X-s[id].X) <= CellW && math.Abs(g3.Y-s[id].Y) <= CellH {
+			near = true
+		}
+	}
+	if !near {
+		t.Errorf("g3 at %+v, not next to g1 %+v or g2 %+v", g3, s["g1"], s["g2"])
+	}
+	keepsAir(t, s)
+	onGrid(t, s)
 }
 
 func TestLines(t *testing.T) {
