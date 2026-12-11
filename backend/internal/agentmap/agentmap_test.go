@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -255,6 +256,67 @@ func TestNewAgentBesideHandPlacedProject(t *testing.T) {
 	if !near {
 		t.Errorf("g3 at %+v, not next to g1 %+v or g2 %+v", g3, s["g1"], s["g2"])
 	}
+	keepsAir(t, s)
+	onGrid(t, s)
+}
+
+// together fails when another tile sits inside the box round a project's
+// tiles (a rect from the first's top-left to the last's bottom-right).
+func together(t *testing.T, spots map[string]Spot, ids ...string) {
+	t.Helper()
+	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, id := range ids {
+		s := spots[id]
+		x0, y0, x1, y1 = math.Min(x0, s.X), math.Min(y0, s.Y), math.Max(x1, s.X+tile), math.Max(y1, s.Y+tile)
+	}
+	for id, s := range spots {
+		if !slices.Contains(ids, id) && s.X < x1 && s.X+tile > x0 && s.Y < y1 && s.Y+tile > y0 {
+			t.Errorf("%s at %v sits between %v", id, s, ids)
+		}
+	}
+	if x1-x0 > float64(len(ids))*CellW || y1-y0 > float64(len(ids))*CellH {
+		t.Errorf("%v spread over %v by %v", ids, x1-x0, y1-y0)
+	}
+}
+
+// Tidy up after a project is renamed: its tiles, moved off by the rename,
+// go back as one group, not split round another project's tiles. The fleet
+// is the demo deck's, every tile placed.
+func TestTidyUpKeepsAProjectTogether(t *testing.T) {
+	p := mem(t)
+	fleet := map[string]Point{
+		"bs": {-564, 12}, "gl": {-132, 12},
+		"ga": {-348, 204}, "gd": {-204, 204}, "ge": {-60, 204}, "gm": {84, 204},
+		"gs": {-276, 396}, "gq": {-132, 396}, "gp": {12, 396},
+		"rb": {372, 12}, "rs": {372, 204},
+		"wl": {-60, 684}, "wf": {-132, 876}, "wc": {12, 876},
+	}
+	agents := deck("bs", "gl:Garden app", "ga:Garden app", "gd:Garden app", "ge:Garden app", "gm:Garden app", "gs:Garden app", "gq:Garden app", "gp:Garden app",
+		"rb:Recipe book", "rs:Recipe book", "wl:Weather station", "wf:Weather station", "wc:Weather station")
+	p.Map(agents, nil)
+	if err := p.Apply(Move{Nodes: fleet}, agents); err != nil {
+		t.Fatal(err)
+	}
+	// Tidy up on the fleet moves nothing.
+	if err := p.Apply(Move{Arrange: true}, agents); err != nil {
+		t.Fatal(err)
+	}
+	for id, s := range p.Spots() {
+		if (Point{s.X, s.Y}) != fleet[id] {
+			t.Errorf("Tidy up moved %s from %v to %v", id, fleet[id], s)
+		}
+	}
+	for i := range agents {
+		if agents[i].Project == "Recipe book" {
+			agents[i].Project = "Recipe cards"
+		}
+	}
+	p.Map(agents, nil)
+	if err := p.Apply(Move{Arrange: true}, agents); err != nil {
+		t.Fatal(err)
+	}
+	s := p.Spots()
+	together(t, s, "rb", "rs")
 	keepsAir(t, s)
 	onGrid(t, s)
 }

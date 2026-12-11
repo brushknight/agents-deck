@@ -2,6 +2,7 @@ package agentmap
 
 import (
 	"cmp"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -119,21 +120,42 @@ func arrange(spots map[string]Spot, agents []Agent, all bool) {
 		y += h + CellH - tile + itemGap
 		i = j
 	}
-	// Dragged tiles back, and laid out tiles off them.
-	kept := make([]Point, 0, len(hand)+len(laid))
+	// Dragged tiles back, and laid out tiles off them, a project's tiles as
+	// one group: never split round another project's tiles.
+	done := make(map[string]Spot, len(spots))
 	for id, s := range hand {
 		spots[id] = s
-		kept = append(kept, Point{s.X, s.Y})
+		done[id] = s
 	}
-	for _, id := range laid {
-		s := spots[id]
-		p := Point{s.X, s.Y}
-		if len(hand) > 0 && slices.ContainsFunc(kept, func(k Point) bool { return crowds(p, k) }) {
-			p = nearestFree(p, kept)
-			s.X, s.Y = p.X, p.Y
-			spots[id] = s
+	for i := 0; i < len(laid); {
+		key := spots[laid[i]].Project
+		j := i
+		for j < len(laid) && spots[laid[j]].Project == key {
+			j++
 		}
-		kept = append(kept, p)
+		group := laid[i:j]
+		i = j
+		ps := make([]Point, len(group))
+		for k, id := range group {
+			ps[k] = Point{spots[id].X, spots[id].Y}
+		}
+		if slices.ContainsFunc(ps, func(p Point) bool { return !free(done, p) }) {
+			if slices.ContainsFunc(slices.Collect(maps.Values(hand)), func(h Spot) bool { return h.Project == key }) {
+				// Next to the project's tiles placed by hand, one by one.
+				for k, id := range group {
+					ps[k] = nearProject(done, key)
+					done[id] = Spot{X: ps[k].X, Y: ps[k].Y, Project: key}
+				}
+			} else {
+				ps = nearestFree(ps, done)
+			}
+		}
+		for k, id := range group {
+			s := spots[id]
+			s.X, s.Y = ps[k].X, ps[k].Y
+			spots[id] = s
+			done[id] = s
+		}
 	}
 }
 
@@ -272,9 +294,10 @@ func crowds(a, b Point) bool {
 	return math.Abs(a.X-b.X) < tile+air && a.Y-tagRoom < b.Y+tile+air && b.Y-tagRoom < a.Y+tile+air
 }
 
-// nearestFree is the spot nearest p, on rings a grid step apart, where a
-// tile crowds none of kept.
-func nearestFree(p Point, kept []Point) Point {
+// nearestFree is the group of tiles ps moved by the least, on rings a grid
+// step apart, so that none crowds a tile in spots.
+func nearestFree(ps []Point, spots map[string]Spot) []Point {
+	p := ps[0]
 	for r := 1; r <= 400; r++ {
 		var ring []Point
 		for i := -r; i <= r; i++ {
@@ -287,10 +310,14 @@ func nearestFree(p Point, kept []Point) Point {
 			return cmp.Compare(math.Hypot(a.X-p.X, a.Y-p.Y), math.Hypot(b.X-p.X, b.Y-p.Y))
 		})
 		for _, q := range ring {
-			if !slices.ContainsFunc(kept, func(k Point) bool { return crowds(q, k) }) {
-				return q
+			moved := make([]Point, len(ps))
+			for k, o := range ps {
+				moved[k] = Point{o.X + q.X - p.X, o.Y + q.Y - p.Y}
+			}
+			if !slices.ContainsFunc(moved, func(m Point) bool { return !free(spots, m) }) {
+				return moved
 			}
 		}
 	}
-	return p
+	return ps
 }
