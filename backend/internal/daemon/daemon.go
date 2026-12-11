@@ -128,10 +128,11 @@ var look = tmux.Look
 // nothing: no agent is marked exited, open questions stay, and the queue
 // types nothing into an agent that only looked idle. tmux answering "no
 // server running" is a real answer (nothing is alive) and counts at once.
-// After lookGrace failures in a row (5 s at the least, up to about 25 s
-// when each one times out) a server that can't be reached is treated as
-// gone, as before: its agents are marked exited and come back to idle if
-// it answers again.
+// After lookGrace failures in a row (about 5 s, up to about 25 s when each
+// one times out) a server that can't be reached is treated as gone: its
+// agents are marked exited and come back to idle if it answers again. They
+// are not called lost with the server (nor restored) unless tmux says no
+// server runs: a server that is only slow may still hold them.
 const lookGrace = 5
 
 // trustLook reports whether tick may act on st, counting failed listings in
@@ -253,8 +254,10 @@ func (d *Daemon) tick(n int) {
 	}
 	// Several agents gone at once and no tmux server left: it crashed or
 	// was killed, the agents didn't quit. (One agent quitting is normal,
-	// and the server exits by itself after its last session.)
-	if len(died) >= 2 && !st.Running {
+	// and the server exits by itself after its last session.) Only when
+	// tmux said so: a listing that kept failing may be a server that is
+	// slow, with its agents still in it.
+	if len(died) >= 2 && !st.Running && !st.Failed {
 		d.markLost(died, "tmux server stopped")
 	}
 	d.syncHeaders(live)
