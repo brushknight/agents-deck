@@ -1518,20 +1518,20 @@ func serve(args []string) error {
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
 	select {
 	case err := <-errc:
+		stopTelegram() // first: a delivery under way finishes (10 s at most) before the flush
 		st.Flush()
 		_ = petBook.Save()
-		stopTelegram() // a retry or delivery under way finishes, a few seconds at most
 		return err
 	case s := <-sig:
+		stopTelegram() // first: a delivery under way finishes (10 s at most) before the flush
 		st.Flush()
 		_ = petBook.Save()
-		stopTelegram() // a retry or delivery under way finishes, a few seconds at most
 		log.Printf("stopping (%s)", sigName(s))
 		return nil
 	case <-serveStop:
+		stopTelegram() // first: a delivery under way finishes (10 s at most) before the flush
 		st.Flush()
 		_ = petBook.Save()
-		stopTelegram() // a retry or delivery under way finishes, a few seconds at most
 		log.Printf("stopping (asked from Settings)")
 		return nil
 	}

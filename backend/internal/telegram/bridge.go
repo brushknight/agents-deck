@@ -935,8 +935,13 @@ func (b *Bridge) download(bt *Batch) {
 }
 
 // process delivers every chat's queue, each in order. It returns how many
-// batches went.
+// batches went. Once the bridge has stopped it does nothing, and Stop waits
+// for a call already under way, on any goroutine.
 func (b *Bridge) process() int {
+	if !b.begin() { // stopped; also counts a call on the caller's goroutine, so Stop waits for it
+		return 0
+	}
+	defer b.jobs.Done()
 	b.work.Lock()
 	defer b.work.Unlock()
 	b.mu.Lock()
@@ -959,7 +964,7 @@ func (b *Bridge) processChat(chat int64) int {
 	for {
 		b.mu.Lock()
 		q := b.q(chat)
-		if len(q.queue) == 0 {
+		if len(q.queue) == 0 || b.stopped { // stopped: the rest stays ready on disk
 			b.mu.Unlock()
 			return sent
 		}
