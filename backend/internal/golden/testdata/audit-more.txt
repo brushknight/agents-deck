@@ -1,0 +1,67 @@
+# each step's answer (status, and the body's keys), then the audit lines and traffic it left
+
+# pairing a device over the network: a code on the socket, then POST /v1/pair without a certificate
+== POST /local/devices/code desk-new act -> 200 {ca code expires url}
+== POST /v1/pair -> 200 {ca cert name="desk-new"}
+  audit   {"device":"desk-new","action":"pair","status":200,"detail":"scope act"}
+== POST /local/devices/provision desk-ssh view -> 200 {ca cert fingerprint key name="desk-ssh" url}
+  audit   {"device":"local","action":"provision desk-ssh","status":200,"detail":"scope view"}
+== GET /local/devices -> 200 {autoApprove ca devices url}
+
+# a board on a registered USB port, approved by itself on its Hello, pairs for Wi-Fi
+== POST /local/devices/auto-approve on, act -> 200 {scope="act" usb=true}
+  audit   {"device":"local","action":"auto-approve usb","status":200,"detail":"on, scope act"}
+== Hello on golden-port -> welcome oled-tile-001122, approved true, scope SCOPE_ACT
+  audit   {"device":"oled-tile-001122","action":"approve","status":200,"detail":"approved automatically over USB on golden-port, scope act"}
+== CertRequest -> *linkpb.Frame_CertIssued, for oled-tile-001122
+  audit   {"device":"oled-tile-001122","action":"pair (deck link)","status":200,"detail":"certificate <serial>"}
+== POST /local/devices/oled-tile-001122/scope -> 204
+  audit   {"device":"local","action":"scope oled-tile-001122","status":204}
+== POST /local/devices/oled-tile-001122/repair -> 204
+  audit   {"device":"local","action":"repair oled-tile-001122","status":204}
+== POST /local/devices/oled-tile-001122/revoke -> 204
+  audit   {"device":"local","action":"revoke oled-tile-001122","status":204}
+== POST /local/devices/oled-tile-001122/approve -> 204
+  audit   {"device":"local","action":"approve oled-tile-001122","status":204}
+== POST /local/devices/oled-tile-001122/remove -> 204
+  audit   {"device":"local","action":"remove oled-tile-001122","status":204}
+== POST /local/devices/nobody/revoke -> 404 {error}
+== POST /local/devices/auto-approve off -> 200 {scope="act" usb=false}
+  audit   {"device":"local","action":"auto-approve usb","status":200,"detail":"off"}
+
+# Deck Link on the socket, with stand-ins for the boards (the password is never in a line)
+== POST /local/link/wifi {"device": "oled-tile-001122", "ssid": "garden", "password": "secret-pass"} -> 204
+  audit   {"device":"local","action":"wifi oled-tile-001122","status":204,"detail":"set"}
+== POST /local/link/wifi {"device": "oled-tile-001122", "forget": true} -> 204
+  audit   {"device":"local","action":"wifi oled-tile-001122","status":204,"detail":"forget"}
+== POST /local/link/wifi {"device": "oled-tile-001122", "useDefault": true} -> 200 {message="it gets the default network next time it is plugged in" sent=false}
+  audit   {"device":"local","action":"wifi oled-tile-001122","status":200,"detail":"use default"}
+== POST /local/link/wifi-default {"ssid": "garden", "password": "secret-pass"} -> 204
+  audit   {"device":"local","action":"wifi default set","status":204}
+== POST /local/link/wifi-default {"forget": true} -> 204
+  audit   {"device":"local","action":"wifi default cleared","status":204}
+== POST /local/link/wifi-default {"ssid": "locked", "password": "secret-pass"} -> 500 {error="the secret store is locked"}
+  audit   {"device":"local","action":"wifi default set","status":500}
+== POST /local/link/firmware {"device": "oled-tile-001122", "board": "oled-tile", "version": "1.1.0", "file": "/work/fw.bin"} -> 202 {message="offered"}
+  audit   {"device":"local","action":"firmware oled-tile-001122","status":202,"detail":"oled-tile 1.1.0"}
+
+# the queue worker, its first round: k3f9a2 (idle) takes its prompt; e1x2t3 runs in another terminal
+== RunQueue -> left in the queues: k3f9a2 0, e1x2t3 1
+  audit   {"device":"desk-panel","action":"deliver queued prompt","status":204,"detail":"<queued-1> to k3f9a2"}
+  audit   {"device":"mcp:doer","action":"deliver queued prompt","status":500,"detail":"<queued-2> to e1x2t3: the deck can't type into this session: this session runs in another terminal, and nothing can type into another app's terminal; start agents from the deck (agentctl new, or start_agent over MCP) to give them tasks"}
+
+# /admin/v1 on the dashboard and on the socket (a stand-in answers 204, or 200 to a GET)
+== web POST /admin/v1/settings -> 204
+  audit   {"device":"web","action":"POST /admin/v1/settings","status":204}
+== web GET /admin/v1/settings -> 200
+== local DELETE /admin/v1/projects/p2docs -> 204
+  audit   {"device":"local","action":"DELETE /admin/v1/projects/p2docs","status":204}
+== network admin device POST /admin/v1/settings -> 404
+
+# the socket's other writes: none is audited
+== POST /local/agents -> 200 {id="n3w0n3"}
+  traffic local -> n3w0n3
+== POST /local/resume -> 200 {id="n3w0n3"}
+== POST /local/login-code -> 200 {code}
+== POST /hook?agent=k3f9a2 -> 204
+== POST /statusline -> 204
