@@ -36,6 +36,7 @@ export const GAP = GRID / 2; // between bundled pipes: a bundle's lanes land on 
 export const R0 = GRID / 2; // a pipe's corner; nested corners grow by GAP (12, 24, 36), so they stay concentric
 
 export const TAG_H = 26; // the project tag above a tile, and a little air
+const TAG_TOP = 23; // where the tag is drawn from, above its tile (settings.css .ptag): a tile's wall, with MARGIN
 
 /** tagHalf: half the width of a project's tag (settings.css .ptag: 10px Roboto Mono, 0.04em
  * apart, 6px padding each side, at most 150 wide), centred over its tile; 0 with no tag.
@@ -57,7 +58,8 @@ export function mkPipe(a, b, pts, radii = []) {
 // ---- the router: one grid, A* ----------------------------------------------------------------
 //
 // Every line is found on one grid of GAP (12) points over the map, by A*. Tiles and their project
-// tags are walls, with a margin of GAP round them, so no line runs under a tile or along its edge;
+// tags (as drawn, TAG_TOP) are walls, with a margin of GAP round them, so no line runs under a
+// tile or along its edge;
 // a tag wider than its tile is a wall by its own width. A project's tiles that stand together make
 // a cluster: a line that doesn't start or end in it goes round it. A line that has one end in it
 // (or a tile of another project standing in its box) never runs between its tiles (gaps: a tile of
@@ -67,10 +69,11 @@ export function mkPipe(a, b, pts, radii = []) {
 // A line leaves its tile at the middle of one edge, whichever edge gives the better route (the
 // upper tile's bottom and the lower tile's top unless another way is shorter; the lower tile's
 // bottom only when nothing else will do), never a corner. On a top it lands beside the project
-// tag, never through it; a single line on the left of it (the tile's badge sits top right),
-// unless it comes from the right.
+// tag, never through it, and never under the tile's badge (top right): a single line on the left
+// of the tag, unless it has a lane right of it, a short tag, and comes from the right.
 // Several lines on one edge leave as a bundle centred on it, GAP apart, never wider than the
-// tile, in the order they fan out in, so they don't cross. Then no two lines share a run: they
+// tile, in the order they fan out in, so they don't cross; a bundle slides a lane or two off the
+// middle so a line of it drops straight, rather than step a lane (JOG). Then no two lines share a run: they
 // keep GAP apart, and they cross as little as the map allows. A line runs out straight, takes its
 // turns (TURN, so few corners), keeps to the middle of a gap (NEAR) and its level runs close to
 // its upper tile, so it drops, runs across and drops into the other tile.
@@ -99,6 +102,7 @@ const TURN = 3 * STEP;
 // Two turns one step apart: map.js can't draw their corners at R0 (a corner takes half the run
 // between two turns), so a line lines up or jogs two steps at least, unless nothing else will do.
 const JOG = 24 * STEP;
+const HINT = STEP / 2; // off a step on the way a line took before, when its bundle slides a lane
 const NEAR = [0.35, 0.12, 0]; // extra per step, 0 or 1 or 2 free points from a wall
 const SHARE = 8 * STEP; // first pass: a run along another pair's line
 const CROSS = 8 * STEP; // a line crossing another
@@ -106,7 +110,7 @@ const CROSS = 8 * STEP; // a line crossing another
 // the top's last lane and the right side's first: every tile can turn stuck, so no line ends there.
 const BADGE = 14; // how far in from the corner it reaches, along the top and down the right side
 const DETOUR = 20 * STEP; // a way this much longer than straight across: worth trying other edges
-const JOGS = 8; // and at most this many lining up lines that jog a step
+const JOGS = 24; // and at most this many lining up lines that jog a step
 const REPAIRS = 24; // at most this many passes spent undoing crossings
 // A*'s estimate of what is left, a hair over: of two ways as cheap so far, the one nearer the
 // end goes on first, so a search doesn't fan out over every way of the same length.
@@ -186,10 +190,10 @@ export class Grid {
     this.ids = ns.map((n) => n.id);
     ns.forEach((n, k) => {
       const mark = (p) => { this.wall[p] = 1; this.wallOf[p] = k; };
-      this.box(n.x - MARGIN, n.y - TAG_H - MARGIN, n.x + T + MARGIN, n.y + T + MARGIN, mark);
+      this.box(n.x - MARGIN, n.y - TAG_TOP - MARGIN, n.x + T + MARGIN, n.y + T + MARGIN, mark);
       // A tag wider than the tile is a wall by its own width.
       const h = tagHalf(groups?.get(n.id));
-      if (h > T / 2) this.box(n.x + T / 2 - h - MARGIN, n.y - TAG_H - MARGIN, n.x + T / 2 + h + MARGIN, n.y, mark);
+      if (h > T / 2) this.box(n.x + T / 2 - h - MARGIN, n.y - TAG_TOP - MARGIN, n.x + T / 2 + h + MARGIN, n.y, mark);
     });
     // The clusters: a bit each (the first 32), on the points inside their boxes.
     this.clusters = clustersOf(at, groups).slice(0, 32);
@@ -355,7 +359,7 @@ export class Grid {
     const cx = n.x + T / 2 + off, cy = n.y + T / 2 + off;
     const i = Math.round((cx - this.x0) / S), j = Math.round((cy - this.y0) / S);
     if (d === 0) return { id, off, at: { x: cx, y: n.y + T }, i, j: Math.ceil((n.y + T + MARGIN - this.y0) / S), d, cost };
-    if (d === 1) return { id, off, at: { x: cx, y: n.y }, i, j: Math.floor((n.y - TAG_H - MARGIN - this.y0) / S), d, cost };
+    if (d === 1) return { id, off, at: { x: cx, y: n.y }, i, j: Math.floor((n.y - TAG_TOP - MARGIN - this.y0) / S), d, cost };
     if (d === 2) return { id, off, at: { x: n.x + T, y: cy }, i: Math.ceil((n.x + T + MARGIN - this.x0) / S), j, d, cost };
     return { id, off, at: { x: n.x, y: cy }, i: Math.floor((n.x - MARGIN - this.x0) / S), j, d, cost };
   }
@@ -376,7 +380,7 @@ export class Grid {
    * a step apart pay JOG. */
   find(pair, starts, ends, hard, shut, boxes, jog) {
     const W = this.w, open = this.open(pair[0], pair[1]), mask = boxes ? ~open : 0, one = this.inside(pair[0]) ^ this.inside(pair[1]);
-    const held = this.held, me = this.me;
+    const held = this.held, me = this.me, hint = this.hints && this.hints[me];
     const gs = this.gapsFor(pair[0], pair[1]);
     if (!boxes) this.clusters.forEach((c, k) => { if (!(open & (1 << k))) gs.push(this.gaps(k, null)); });
     const g0 = gs[0], g1 = gs[1], gn = gs.length;
@@ -441,6 +445,7 @@ export class Grid {
         if (there) c += CROSS;
         if (gap(q)) c += INNER;
         else if (this.cmask[q] & one) c += INSIDE;
+        if (hint && hint.has(q)) c -= HINT;
         if (d2 >= 2 && j0 !== null) c += RISE * Math.min(RISE_ROWS, Math.abs(j - j0));
         const st2 = (q * 4 + d2) * 2 + (jog && d2 !== d ? 1 : 0);
         if (g + c < cost(st2)) { set(st2, g + c, st); heap.push(st2, g + c + TIE * h(q)); }
@@ -539,10 +544,6 @@ export const gapOf = (at) => ([a, b]) => { const u = at.get(a), v = at.get(b); r
  * would take a long way round. @param {boolean} first the upper end @param {boolean} level */
 const edgeCosts = (first, level) => (level ? [4 * STEP, 4 * STEP, 0, 0] : first ? [0, 12 * STEP, 8 * STEP, 8 * STEP] : [48 * STEP, 0, 8 * STEP, 8 * STEP]);
 
-/** fromRight: whether a line comes into tile b's top from the right, where the top has no lane
- * left by its tag and badge. @param {Grid} grid @param {string} a @param {string} b */
-const fromRight = (grid, a, b) => grid.tagged(b) && !grid.edgeLanes(b, 1).some((o) => o > 0) && grid.at.get(a).x > grid.at.get(b).x + GAP / 2;
-
 /** sides: the first pass: each line's two edges, and its way, found with lines free to share runs.
  * @param {Grid} grid @param {string[][]} pairs (upper first)
  * @returns {{ds: number[][], ways: number[][]}} [edge at a, edge at b] per pair, and the grid points it took */
@@ -554,9 +555,6 @@ function sides(grid, pairs) {
     const [a, b] = pairs[k];
     const level = Math.abs(at.get(a).y - at.get(b).y) < T / 2;
     const ca = edgeCosts(true, level), cb = edgeCosts(false, level);
-    // From the right into a tagged top with no lane right of the tag (the badge's): its right
-    // side, below the badge, as good as the top.
-    if (!level && fromRight(grid, a, b)) cb[2] = cb[1];
     const s = [0, 1, 2, 3].flatMap((d) => grid.mids(a, d, ca[d])), e = [0, 1, 2, 3].flatMap((d) => grid.mids(b, d, cb[d]));
     const r = grid.search(pairs[k], s, e, false) || grid.search(pairs[k], s, e, false, true, false) || grid.search(pairs[k], s, e, false, false);
     if (r) grid.lay(pairs[k], r.cells);
@@ -775,27 +773,43 @@ function layOn(grid, pairs) {
     const r = pass(grid, pairs, spread(grid, pairs, { ds: win.ds.map((x) => [...x]), ways: win.ways, offs: win.offs }), win.order, last.get(win.order));
     if (Math.floor(r.score / 1e6) <= Math.floor(win.score / 1e6)) win = r;
   }
-  // A line that jogs a step (two turns GAP apart, too close for their corners) lines up: one of
-  // its ends moves a lane, the lines beside it on its edge pushed along, while that helps.
+  // A line that jogs a step (two turns GAP apart, too close for their corners) lines up: the
+  // bundle at one of its ends slides a lane, all its lines together, so they stay GAP apart;
+  // only when no slide does, the line alone moves a lane and the lines beside it on that side
+  // move along (the bundle then skips a lane: better than a corner drawn at half its radius).
   for (let budget = JOGS; budget > 0;) {
     let better = null;
-    for (let k = 0; k < pairs.length && !better && budget > 0; k++) {
-      for (const [e, v] of shortJogs(win.pts[k])) {
-        if (better || budget <= 0) break;
-        const id = pairs[k][e], d = win.ds[k][e], dv = d < 2 ? v.x : v.y;
-        if (!dv) continue;
-        const offs = win.offs.map((x) => [...x]), s = Math.sign(dv), free = grid.edgeLanes(id, d);
-        let o = (offs[k][e] += dv);
-        const on = [];
-        pairs.forEach((pr, k2) => [0, 1].forEach((e2) => { if (pr[e2] === id && win.ds[k2][e2] === d && !(k2 === k && e2 === e) && s * (offs[k2][e2] - win.offs[k][e]) > 0) on.push([k2, e2]); }));
-        on.sort((x, y) => s * (offs[x[0]][x[1]] - offs[y[0]][y[1]]));
-        for (const [k2, e2] of on) { if (s * (offs[k2][e2] - o) < GAP) offs[k2][e2] = o + s * GAP; o = offs[k2][e2]; }
-        if (![[k, e], ...on].every(([k2, e2]) => free.includes(offs[k2][e2]))) continue;
-        budget--;
-        const r = pass(grid, pairs, pairs.map((pr, k2) => [0, 1].map((e2) => grid.port(pr[e2], win.ds[k2][e2], offs[k2][e2]))), win.order, last.get(win.order));
-        last.set(win.order, r);
-        if (r.score < win.score) better = r;
+    for (const slide of [true, false]) {
+      for (let k = 0; k < pairs.length && !better && budget > 0; k++) {
+        for (const [e, v] of shortJogs(win.pts[k])) {
+          if (better || budget <= 0) break;
+          const id = pairs[k][e], d = win.ds[k][e], dv = d < 2 ? v.x : v.y;
+          if (!dv) continue;
+          const offs = win.offs.map((x) => [...x]), free = grid.edgeLanes(id, d), on = [];
+          pairs.forEach((pr, k2) => [0, 1].forEach((e2) => { if (pr[e2] === id && win.ds[k2][e2] === d) on.push([k2, e2]); }));
+          if (slide) for (const [k2, e2] of on) offs[k2][e2] += dv;
+          else {
+            const s = Math.sign(dv), ahead = on.filter(([k2, e2]) => s * (offs[k2][e2] - offs[k][e]) > 0).sort((x, y) => s * (offs[x[0]][x[1]] - offs[y[0]][y[1]]));
+            let o = (offs[k][e] += dv);
+            for (const [k2, e2] of ahead) { if (s * (offs[k2][e2] - o) < GAP) offs[k2][e2] = o + s * GAP; o = offs[k2][e2]; }
+          }
+          // Kept on the edge's lanes, and within two lanes of the middle.
+          const mean = on.reduce((t, [k2, e2]) => t + offs[k2][e2], 0) / on.length, mid = lanes(on.length).reduce((t, o) => t + o, 0) / on.length;
+          if (!on.every(([k2, e2]) => free.includes(offs[k2][e2])) || Math.abs(mean - mid) > 2 * GAP + 0.5) continue;
+          const ports = pairs.map((pr, k2) => [0, 1].map((e2) => grid.port(pr[e2], win.ds[k2][e2], offs[k2][e2])));
+          // Each line keeps to its way so far where it can, so the fan stays as it was; laid in
+          // the order that won, else in each order a round starts with.
+          grid.hints = win.ways.map((w) => new Set(w));
+          for (const order of slide ? [win.order, ...orders, nestOrder(orders[0], ports)] : [win.order]) {
+            if (better || budget <= 0) break;
+            budget--;
+            const r = pass(grid, pairs, ports, order, null);
+            if (r.score < win.score) better = r;
+          }
+          grid.hints = null;
+        }
       }
+      if (better) break;
     }
     if (!better) break;
     win = better;
