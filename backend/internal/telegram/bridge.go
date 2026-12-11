@@ -103,6 +103,11 @@ type Bridge struct {
 	saidPrivate map[int64]time.Time // when each account was last told the bot is private
 
 	work sync.Mutex // closing and delivering batches, one at a time
+
+	// stopped: Stop was called; no timer or background job starts after it.
+	stopped bool
+	quit    chan struct{}  // closed by Stop: a job that waits gives up
+	jobs    sync.WaitGroup // running timer callbacks and background jobs
 }
 
 // NewBridge is a bridge for cfg; set its fields, then Load or Run it. A
@@ -110,7 +115,66 @@ type Bridge struct {
 func NewBridge(cfg Config) *Bridge {
 	cfg = cfg.clone()
 	cfg.ensureDM(time.Now())
-	return &Bridge{cfg: cfg}
+	return &Bridge{cfg: cfg, quit: make(chan struct{})}
+}
+
+// begin counts one more background job, unless the bridge has stopped
+// (false: don't run it). Stop waits for every job counted.
+func (b *Bridge) begin() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stopped {
+		return false
+	}
+	b.jobs.Add(1)
+	return true
+}
+
+// after runs f once d has passed, as a background job; not at all once the
+// bridge has stopped.
+func (b *Bridge) after(d time.Duration, f func()) *time.Timer {
+	return time.AfterFunc(d, func() {
+		if !b.begin() {
+			return
+		}
+		defer b.jobs.Done()
+		f()
+	})
+}
+
+// spawn runs f in its own goroutine, as a background job; not at all once
+// the bridge has stopped. Not with b.mu held.
+func (b *Bridge) spawn(f func()) {
+	if !b.begin() {
+		return
+	}
+	go func() {
+		defer b.jobs.Done()
+		f()
+	}()
+}
+
+// Stop stops the bridge's timers and waits for the work they or its other
+// background jobs already started (a delivery, saving a batch). Nothing
+// starts after it: an open batch stays open on disk and a waiting one waits,
+// for the next bridge that loads the inbox. Run should have returned, or
+// its context ended, first. Safe to call more than once.
+func (b *Bridge) Stop() {
+	b.mu.Lock()
+	if !b.stopped {
+		b.stopped = true
+		close(b.quit)
+	}
+	for _, q := range b.chats {
+		if q.timer != nil {
+			q.timer.Stop()
+		}
+		if q.retry != nil {
+			q.retry.Stop()
+		}
+	}
+	b.mu.Unlock()
+	b.jobs.Wait()
 }
 
 func (b *Bridge) now() time.Time {
@@ -172,7 +236,7 @@ func (b *Bridge) Load() error {
 	b.loaded = true
 	for id, q := range b.chats {
 		if q.open != nil {
-			q.timer = time.AfterFunc(b.debounce(), func() { b.closeOpen(id) })
+			q.timer = b.after(b.debounce(), func() { b.closeOpen(id) })
 		}
 	}
 	return nil
@@ -411,7 +475,7 @@ func (b *Bridge) Run(ctx context.Context) error {
 	if err := b.Load(); err != nil {
 		return err
 	}
-	go b.process() // what waited when the service stopped
+	b.spawn(func() { b.process() }) // what waited when the service stopped
 	backoff := time.Second
 	for ctx.Err() == nil {
 		b.mu.Lock()
@@ -788,7 +852,7 @@ func (b *Bridge) add(m *Message) error {
 	if q.timer != nil {
 		q.timer.Stop()
 	}
-	q.timer = time.AfterFunc(wait, func() { b.closeOpen(chat) })
+	q.timer = b.after(wait, func() { b.closeOpen(chat) })
 	return nil
 }
 
@@ -871,8 +935,13 @@ func (b *Bridge) download(bt *Batch) {
 }
 
 // process delivers every chat's queue, each in order. It returns how many
-// batches went.
+// batches went. Once the bridge has stopped it does nothing, and Stop waits
+// for a call already under way, on any goroutine.
 func (b *Bridge) process() int {
+	if !b.begin() { // stopped; also counts a call on the caller's goroutine, so Stop waits for it
+		return 0
+	}
+	defer b.jobs.Done()
 	b.work.Lock()
 	defer b.work.Unlock()
 	b.mu.Lock()
@@ -895,7 +964,7 @@ func (b *Bridge) processChat(chat int64) int {
 	for {
 		b.mu.Lock()
 		q := b.q(chat)
-		if len(q.queue) == 0 {
+		if len(q.queue) == 0 || b.stopped { // stopped: the rest stays ready on disk
 			b.mu.Unlock()
 			return sent
 		}
@@ -946,7 +1015,7 @@ func (b *Bridge) processChat(chat int64) int {
 			if q.retry != nil {
 				q.retry.Stop()
 			}
-			q.retry = time.AfterFunc(retryDeliver, func() { b.process() })
+			q.retry = b.after(retryDeliver, func() { b.process() })
 			b.mu.Unlock()
 			return sent
 		}
@@ -1003,12 +1072,14 @@ func (b *Bridge) follow(chat, msg int64, agent, queueID, name string, w what, po
 			b.logf("chat %d: editing the answer: %v", chat, err)
 		}
 	}
-	go func() {
+	b.spawn(func() {
 		t := time.NewTicker(followEvery)
 		defer t.Stop()
 		tick := func() bool {
 			select {
 			case <-ctx.Done():
+				return false
+			case <-b.quit:
 				return false
 			case <-t.C:
 				return true
@@ -1051,7 +1122,7 @@ func (b *Bridge) follow(chat, msg int64, agent, queueID, name string, w what, po
 				return
 			}
 		}
-	}()
+	})
 }
 
 // heldWhy says why a chat's batch can't go: the reason kept on the batch,
