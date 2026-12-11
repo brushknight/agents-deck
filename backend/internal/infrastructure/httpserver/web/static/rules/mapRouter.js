@@ -854,6 +854,7 @@ function layOn(grid, pairs) {
   }
   // A line still a long way round: from another edge at one end, if the whole is better for it.
   const longer = (k) => { const q = win.pts[k], n = q.length - 1; let l = 0; for (let i = 0; i < n; i++) l += Math.abs(q[i + 1].x - q[i].x) + Math.abs(q[i + 1].y - q[i].y); return l - Math.abs(q[n].x - q[0].x) - Math.abs(q[n].y - q[0].y); };
+  const jogs = (w) => w.pts.filter((p) => p && shortRun(p)).length;
   for (let budget = LONGS; budget > 0;) {
     let better = null;
     const long = pairs.map((_, k) => k).filter((k) => longer(k) > LONG).sort((x, y) => longer(y) - longer(x));
@@ -864,8 +865,9 @@ function layOn(grid, pairs) {
       const ds = win.ds.map((x) => [...x]);
       ds[k][e] = d;
       budget--;
-      const r = unjog(pass(grid, pairs, spread(grid, pairs, { ds, ways: win.ways, offs: win.offs, geo: win.fanned }), win.order, null, win.fanned));
-      if (r.score < win.score) better = r;
+      const r = pass(grid, pairs, spread(grid, pairs, { ds, ways: win.ways, offs: win.offs, geo: win.fanned }), win.order, null, win.fanned);
+      // (never at the price of a line that jogs a step)
+      if (r.score < win.score && jogs(r) <= jogs(win)) better = r;
     }
     if (!better) break;
     win = better;
