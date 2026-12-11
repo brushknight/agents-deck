@@ -1327,11 +1327,13 @@ func serve(args []string) error {
 	// simulated agents through the same Dispatch path as a real deck's.
 	adm := newAdmin(st, srv, self, *logFile)
 	wireRestart(adm, ctl, srv) // restart.go
+	stopTelegram := func() {}
 	if !*demoMode || telegramInDemo() {
 		// A change reaches the dashboard (the "telegram" event) and, as
 		// counts in State.notices, every screen and board.
 		tg := startTelegram(srv, st, wifiStore, *demoMode, func() { adm.TelegramChanged(); st.Touch() }) // telegram.go
 		srv.Telegram, adm.Telegram, st.Notices = tg, tg, tg
+		stopTelegram = tg.Stop
 	}
 	adm.UsageEverySession = usageEverySession
 	// Each agent's project, by its folder.
@@ -1518,15 +1520,18 @@ func serve(args []string) error {
 	case err := <-errc:
 		st.Flush()
 		_ = petBook.Save()
+		stopTelegram() // a retry or delivery under way finishes, a few seconds at most
 		return err
 	case s := <-sig:
 		st.Flush()
 		_ = petBook.Save()
+		stopTelegram() // a retry or delivery under way finishes, a few seconds at most
 		log.Printf("stopping (%s)", sigName(s))
 		return nil
 	case <-serveStop:
 		st.Flush()
 		_ = petBook.Save()
+		stopTelegram() // a retry or delivery under way finishes, a few seconds at most
 		log.Printf("stopping (asked from Settings)")
 		return nil
 	}

@@ -205,6 +205,7 @@ func (h *harness) bridge(t *testing.T, cfg Config) *Bridge {
 	if err := b.Load(); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(b.Stop) // before the inbox's TempDir is removed: cleanups run last first
 	return b
 }
 
@@ -494,6 +495,34 @@ func TestDeliveryRetried(t *testing.T) {
 	if r, s := f.replies(), f.shown(); len(r) != 1 || r[0] != "The queue for Sorting desk is full. Your message is kept and goes when there's room." ||
 		s[0] != "Delivered to Sorting desk · 1 message" {
 		t.Fatalf("answers %q, now %q", r, s)
+	}
+}
+
+// A stopped bridge tries nothing again: Stop waits for a retry under way,
+// and no delivery happens after it returns.
+func TestStopEndsRetries(t *testing.T) {
+	old := retryDeliver
+	retryDeliver = 5 * time.Millisecond
+	defer func() { retryDeliver = old }()
+	f := newFake(t)
+	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "m4x8z1"})
+	var mu sync.Mutex
+	tries := 0
+	h.Deliver = func(agent, text string) (Result, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		tries++
+		return Result{}, ErrQueueFull
+	}
+	count := func() int { mu.Lock(); defer mu.Unlock(); return tries }
+	must(t, h.handle(context.Background(), msg(1, 42, "made-up note")))
+	h.CloseNow()
+	waitFor(t, func() bool { return count() >= 3 })
+	h.Stop()
+	n := count()
+	time.Sleep(10 * retryDeliver)
+	if count() != n {
+		t.Fatalf("%d tries after Stop", count()-n)
 	}
 }
 
