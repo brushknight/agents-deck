@@ -401,7 +401,9 @@ through it; when the tag is too wide for that, the line comes in at a side. Seve
 leave side by side, 12 apart, centred on it, and fan out without crossing. Lines never share a run
 and cross as little as they can. A line goes round a project's block of tiles unless one of its two
 agents is in it; then it comes in at an edge that faces out of the block, not between its tiles, and
-into a tile's bottom only when its top and sides are out of reach. Drag a tile and its lines follow it.
+into a tile's bottom only when its top and sides are out of reach. A line never ends under a tile's
+status badge in its top right corner: it comes in on the right side below the badge, or on the top
+left of the project tag, and its corners are always full, even curves. Drag a tile and its lines follow it.
 
 - **Comets:** each message from one agent to another flies as a comet from the sender to the
   receiver: along their line when they are linked, else along a dashed route of their own. A
