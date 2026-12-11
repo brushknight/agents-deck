@@ -78,6 +78,9 @@ func TestEndpointParity(t *testing.T) {
 		"GET /v1/events":                     "subscribe",
 		"POST /v1/pair":                      "",
 		"GET /v1/firmware/{board}/{version}": "firmware_offer",
+		// The agent map is web only: boards can't draw it. They get the
+		// links (GetLinks) and each agent's rank.
+		"GET /v1/map": "",
 	}
 	frame := (&linkpb.Frame{}).ProtoReflect().Descriptor().Fields()
 	endpoints := map[string]bool{}
@@ -93,7 +96,7 @@ func TestEndpointParity(t *testing.T) {
 		endpoints[e] = true
 	}
 	for e, side := range notCommands {
-		if side != "" {
+		if side != "" || e == "GET /v1/map" {
 			t.Errorf("%s isn't in docs/protocol.md", e)
 		}
 	}
