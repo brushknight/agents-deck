@@ -56,21 +56,21 @@ func keysOf(raw []byte, show ...string) string {
 	return "{" + strings.Join(out, " ") + "}"
 }
 
-// log is a golden section: each step's answer, then the lines it left.
-type log struct {
+// steps is a golden file in sections: each step's answer, then the lines it left.
+type steps struct {
 	t *testing.T
 	b strings.Builder
 	d *deck
 	n *ids
 }
 
-func (l *log) section(title string, d *deck) {
+func (l *steps) section(title string, d *deck) {
 	l.d, l.n = d, &ids{}
 	d.trail(l.t, l.n)
 	fmt.Fprintf(&l.b, "\n# %s\n", title)
 }
 
-func (l *log) step(what, answer string) {
+func (l *steps) step(what, answer string) {
 	fmt.Fprintf(&l.b, "== %s -> %s\n", what, answer)
 	lines := l.d.trail(l.t, l.n)
 	sort.Strings(lines) // the queue worker takes its agents in any order
@@ -80,7 +80,7 @@ func (l *log) step(what, answer string) {
 }
 
 // local runs a request on the socket and returns its status and body keys.
-func (l *log) local(method, path, body string, show ...string) string {
+func (l *steps) local(method, path, body string, show ...string) string {
 	w := l.d.local(method, path, body, nil)
 	return fmt.Sprintf("%d %s", w.Code, keysOf(w.Body.Bytes(), show...))
 }
@@ -90,7 +90,7 @@ func (l *log) local(method, path, body string, show ...string) string {
 // device and Deck Link management, the queue worker, and /admin/v1 (with
 // a stand-in for the management API: the wrapper is what is pinned here).
 func TestAuditMore(t *testing.T) {
-	l := &log{t: t}
+	l := &steps{t: t}
 	l.b.WriteString("# each step's answer (status, and the body's keys), then the audit lines and traffic it left\n")
 
 	l.section("pairing a device over the network: a code on the socket, then POST /v1/pair without a certificate", newDeck(t, false))

@@ -1,7 +1,9 @@
 // Package golden pins what the deck does today, from the outside: the
-// /v1/state JSON, the audit line of every /v1 write over each transport,
-// the scope every route and MCP tool needs, and the status and sentence of
-// the error paths. It speaks HTTP, Deck Link frames and MCP only, so it
+// /v1/state JSON, the audit line of every /v1 write over each transport
+// (and of pairing, approval, the queue worker, the socket and /admin/v1),
+// the scope every route and MCP tool needs, the status and sentence of the
+// error paths, the bodies the API, MCP and Deck Link answer, and what each
+// write changed. It speaks HTTP, Deck Link frames and MCP only, so it
 // stays the same while the code behind it moves.
 //
 // The golden files are in testdata, one per transport. To write them again
