@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,6 +26,7 @@ type projectIndex struct {
 	mu      sync.Mutex
 	loaded  bool
 	folders []indexedFolder
+	byID    map[string]model.Project // every project, for agents whose project was set by id
 	cache   map[string]folderMatch
 }
 
@@ -131,10 +133,14 @@ func (a *Admin) ProjectOf(cwd string) (*model.Project, string) {
 // changes, the screens get the deck again with each agent's new project.
 func (a *Admin) reindex(list []Project) {
 	folders := indexFolders(list)
+	byID := make(map[string]model.Project, len(list))
+	for _, p := range list {
+		byID[p.ID] = model.Project{ID: p.ID, Name: p.Name}
+	}
 	a.index.mu.Lock()
-	changed := a.index.loaded && !slices.Equal(folders, a.index.folders)
+	changed := a.index.loaded && (!slices.Equal(folders, a.index.folders) || !maps.Equal(byID, a.index.byID))
 	if changed || !a.index.loaded {
-		a.index.folders, a.index.cache, a.index.loaded = folders, nil, true
+		a.index.folders, a.index.byID, a.index.cache, a.index.loaded = folders, byID, nil, true
 	}
 	a.index.mu.Unlock()
 	if changed && a.Store != nil {
@@ -159,4 +165,22 @@ func folderOwner(list []Project, self string, folders []string) (int, string) {
 		}
 	}
 	return -1, ""
+}
+
+// ProjectByID is the project with this id (nil: none), for an agent whose
+// project was set by hand or by an agent. It is Store.ProjectByID.
+func (a *Admin) ProjectByID(id string) *model.Project {
+	a.index.mu.Lock()
+	loaded := a.index.loaded
+	a.index.mu.Unlock()
+	if !loaded {
+		a.Projects() // reads projects.json once, which builds the index
+	}
+	a.index.mu.Lock()
+	defer a.index.mu.Unlock()
+	p, ok := a.index.byID[id]
+	if !ok {
+		return nil
+	}
+	return &p
 }

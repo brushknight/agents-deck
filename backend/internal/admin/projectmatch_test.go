@@ -175,3 +175,26 @@ func TestProjectsLegacyDuplicates(t *testing.T) {
 		t.Errorf("after the fix: %v", p)
 	}
 }
+
+// ProjectByID answers from memory, for agents whose project was set by id;
+// a rename shows, a removed project is none.
+func TestProjectByID(t *testing.T) {
+	r := newRig(t)
+	if p := r.a.ProjectByID("p01"); p != nil {
+		t.Fatalf("no projects yet: %v", p)
+	}
+	code, out := r.do(t, "POST", "/admin/v1/projects", body(map[string]any{"name": "harbor", "folder": t.TempDir()}))
+	if code != 200 {
+		t.Fatalf("add: %d %v", code, out)
+	}
+	id, _ := out["id"].(string)
+	if p := r.a.ProjectByID(id); p == nil || p.Name != "harbor" || p.ID != id {
+		t.Fatalf("after add: %v", p)
+	}
+	if code, _ := r.do(t, "POST", "/admin/v1/projects/harbor/remove", ""); code != 204 {
+		t.Fatalf("remove: %d", code)
+	}
+	if p := r.a.ProjectByID(id); p != nil {
+		t.Errorf("after remove: %v", p)
+	}
+}

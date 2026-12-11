@@ -33,6 +33,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
 	"github.com/brushknight/agents-deck/backend/internal/link"
+	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/node"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
@@ -1334,6 +1335,23 @@ func serve(args []string) error {
 	adm.UsageEverySession = usageEverySession
 	// Each agent's project, by its folder.
 	st.Project = adm.ProjectOf
+	// Links between agents (a demo keeps them in memory); removing an agent
+	// removes its links. An agent's project can be set by hand, by id.
+	linksPath := paths.Links()
+	if *demoMode {
+		linksPath = ""
+	}
+	linkBook, err := links.Open(linksPath)
+	if err != nil {
+		log.Printf("links: %v", err)
+	}
+	st.Removed = func(id string) {
+		if _, err := linkBook.Drop(id); err != nil {
+			log.Printf("links: removing %s's: %v", id, err)
+		}
+	}
+	st.ProjectByID = adm.ProjectByID
+	adm.Projects() // load the project index now, not inside the first snapshot
 	// Stuck agents: the setting, and a watcher for the time passing.
 	st.StuckAfter = adm.StuckAfter
 	go st.WatchStuck(context.Background())
