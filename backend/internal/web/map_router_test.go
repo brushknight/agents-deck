@@ -178,7 +178,14 @@ function check(name, nodes, lines, groups, opt = {}) {
       for (const n of nodes) { const t = tagBox(n, groups); if (t && cuts(u, v, t)) fail(name + ': ' + id + ' runs through the tag of ' + n.id); }
       for (const c of clusters) {
         if (inside(a, c) === inside(b, c) && !(!inside(a, c) && (centred(a, c) || centred(b, c)))) {
-          if (!inside(a, c) && cuts(u, v, c)) fail(name + ': ' + id + ' runs through a project block ' + JSON.stringify(c));
+          // A block of neither: never between its tiles (by its edge only when nothing else will do).
+          if (!inside(a, c) && cuts(u, v, c)) {
+            const n = Math.round((Math.abs(v.x - u.x) + Math.abs(v.y - u.y)) / GAP);
+            for (let k = 0; k <= n; k++) {
+              const q = { x: u.x + ((v.x - u.x) * k) / (n || 1), y: u.y + ((v.y - u.y) * k) / (n || 1) };
+              if (gap(q, c, nodes)) { fail(name + ': ' + id + ' runs through a project block, at ' + JSON.stringify(q)); break; }
+            }
+          }
           continue;
         }
         // From outside, or from a tile of another project standing in its box: never between its tiles.
@@ -197,6 +204,16 @@ function check(name, nodes, lines, groups, opt = {}) {
       bundles.set(key, [...(bundles.get(key) || []), e[1]]);
       const h = tagHalf(groups?.get(n.id));
       if (e[0] === 1 && h && Math.abs(e[1]) < h + GAP / 2) fail(name + ': ' + id + ' comes through the tag of ' + n.id + ', ' + e[1] + ' from its middle');
+      // Never under the status badge (settings.css .mk: 30 across, 16 out past the top right
+      // corner): every tile can turn stuck.
+      if (e[0] === 1 && e[1] > T / 2 - 14 || e[0] === 2 && e[1] < 14 - T / 2) fail(name + ': ' + id + ' ends under the badge of ' + n.id + ': ' + JSON.stringify(q));
+    }
+    // Corners as map.js draws them (cut to half a run between two corners, to a whole end run):
+    // each at the radius the router gave it, R0 at least, so no run is shorter than its corners.
+    for (let i = 1; i < p.pts.length - 1; i++) {
+      const run = (u, v) => Math.abs(u.x - v.x) + Math.abs(u.y - v.y), r = p.radii[i - 1];
+      const drawn = Math.min(r, run(p.pts[i - 1], p.pts[i]) / (i > 1 ? 2 : 1), run(p.pts[i], p.pts[i + 1]) / (i < p.pts.length - 2 ? 2 : 1));
+      if (r < GAP - 0.5 || drawn < r - 0.5) fail(name + ': ' + id + ' turns at ' + JSON.stringify(p.pts[i]) + ' with r' + r + ', drawn r' + drawn);
     }
     // From outside a block, a line comes in at an edge that faces out of it: nothing of the block
     // straight out from where it lands.
@@ -225,8 +242,11 @@ function check(name, nodes, lines, groups, opt = {}) {
   for (const [key, offs] of bundles) {
     const [nid, d] = key.split('/');
     if (d === '1' && tagHalf(groups?.get(nid)) || !centre) continue; // beside the tag, checked above
-    const want = lanes(offs.length).join(','), got = [...offs].sort((x, y) => x - y).join(',');
-    if (got !== want) fail(name + ': the lines on ' + key + ' leave at ' + got + ' from its middle, not ' + want);
+    // GAP apart or more, centred on the edge to a lane: a bundle steps off the badge, and keeps
+    // a lane free where a line drops straight from it.
+    const got = [...offs].sort((x, y) => x - y), mean = (l) => l.reduce((s, o) => s + o, 0) / l.length;
+    const spread = got[got.length - 1] - got[0], tight = GAP * (got.length - 1);
+    if (got.some((o, i) => i && o - got[i - 1] < GAP - 0.5) || spread > tight + GAP + 0.5 || Math.abs(mean(got) - mean(lanes(got.length))) > GAP + 0.5) fail(name + ': the lines on ' + key + ' leave at ' + got + ' from its middle, not ' + lanes(got.length));
   }
   // No two lines share a run.
   const runs = pipes.flatMap((p) => p.pts.slice(1).map((v, i) => [p.a + '-' + p.b, p.pts[i], v, p]));
@@ -277,11 +297,19 @@ check('Boss a row up, over the block', dragged('bs0009', -372, -84), links, grou
 check('Boss a row up', dragged('bs0009', -564, -180), links, groups);
 // Boss 24 from the lead, its right side a single lane against the lead's tile: a bundle there
 // can't keep to the middle.
-check('Boss against the lead', dragged('bs0009', -276, -84), links, groups, { cross: 2, own: 2, bundles: false });
+check('Boss against the lead', dragged('bs0009', -276, -84), links, groups, { bundles: false });
 check('perf spike moved out', dragged('gp0008', 204, 540), links, groups);
+// Boss two steps down, level with the lead: a Z across to the lead's side, not over its tag.
+{
+  const { pipes } = check('Boss two steps down', dragged('bs0009', -564, 60), links, groups);
+  const p = pipes.find((q) => q.a === 'bs0009' && q.b === 'gl0001' || q.b === 'bs0009' && q.a === 'gl0001');
+  if (p.pts.some((q) => q.y < 12 - TAG - GAP)) fail('Boss two steps down: Boss to the lead goes over the top: ' + JSON.stringify(p.pts));
+}
+// A Weather tile's tag up against the Garden block: Garden QA's bottom stays free for Boss.
+check('Weather charts under Garden QA', dragged('wc0012', 156, 540), links, groups);
 // The lead out of its block: its reports' lines come out of the block where it lets them, and
 // Boss's lines to the block and below cross them.
-check('lead out of its block', dragged('gl0001', -612, 348), links, groups, { cross: 16, own: 1 });
+check('lead out of its block', dragged('gl0001', -612, 348), links, groups, { cross: 6, own: 6 });
 // A project name wider than its tile: no line runs through the tag's overhang.
 check('a long project name', fleet, links, new Map(fleet.map((n) => [n.id, n.id[0] === 'r' ? 'Recipe book and kitchen planner app' : project[n.id[0]] || ''])));
 // Boss with six links in the clear, three each side, a row lower.
