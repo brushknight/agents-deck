@@ -11,3 +11,6 @@ var ErrUnsupported = errors.New("starting agents with agentctl needs tmux, which
 var Bin = "tmux"
 
 func run(args ...string) (string, error) { return "", ErrUnsupported }
+
+// noServer: without tmux, no session is ever alive.
+func noServer(err error) bool { return errors.Is(err, ErrUnsupported) }

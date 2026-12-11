@@ -246,6 +246,7 @@ func PaneTTYs() map[string]bool {
 // rather than three.
 type State struct {
 	Running  bool                 // the server answered
+	Failed   bool                 // the call failed or timed out: nothing is known (not "no server")
 	Activity map[string]time.Time // as SessionActivity
 	Clients  []Client             // as ClientList
 	PaneTTYs map[string]bool      // as PaneTTYs
@@ -257,7 +258,9 @@ func Look() State {
 	out, err := run("list-sessions", "-F", "s "+sessionFormat, ";",
 		"list-clients", "-F", "c "+clientFormat, ";",
 		"list-panes", "-a", "-F", "p #{pane_tty}")
-	return parseState(out, err == nil)
+	st := parseState(out, err == nil)
+	st.Failed = err != nil && !noServer(err)
+	return st
 }
 
 func parseState(out string, running bool) State {
