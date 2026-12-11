@@ -864,7 +864,7 @@ function layOn(grid, pairs) {
       const ds = win.ds.map((x) => [...x]);
       ds[k][e] = d;
       budget--;
-      const r = pass(grid, pairs, spread(grid, pairs, { ds, ways: win.ways, offs: win.offs, geo: win.fanned }), win.order, null, win.fanned);
+      const r = unjog(pass(grid, pairs, spread(grid, pairs, { ds, ways: win.ways, offs: win.offs, geo: win.fanned }), win.order, null, win.fanned));
       if (r.score < win.score) better = r;
     }
     if (!better) break;
