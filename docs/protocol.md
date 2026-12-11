@@ -70,9 +70,19 @@ It also sends `event: machines` when a machine's state changes (multi-node), and
 
 ```
 event: traffic
-data: {"from": "m7q2xd", "to": "p4n8sa", "kind": "prompt", "at": "2026-12-04T10:02:11Z"}
+data: {"from": "m7q2xd", "to": "p4n8sa", "at": "2026-12-04T10:02:11Z"}
 
 ```
+
+Clients reconnect with backoff (1 s → 10 s) and treat >40 s without bytes as dead.
+
+```
+event: state
+data: {...State...}
+
+```
+
+The full state is small (≤ a few KB per agent), so there are no deltas.
 
 ### Traffic
 
@@ -89,15 +99,6 @@ of anything: no prompt, answer, message or tool argument, only the two ends and 
 - **In memory only:** per pair, the count of the last hour (at most 500) and the latest time, for 24
   hours after the pair's latest call; at most 2000 pairs, and past that the pair heard from longest
   ago goes. Nothing about traffic is written to disk, and a restart starts it empty.
-Clients reconnect with backoff (1 s → 10 s) and treat >40 s without bytes as dead.
-
-```
-event: state
-data: {...State...}
-
-```
-
-The full state is small (≤ a few KB per agent), so there are no deltas.
 
 ## Types
 
