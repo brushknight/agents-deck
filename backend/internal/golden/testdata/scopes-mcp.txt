@@ -1,0 +1,25 @@
+list_agents: view: ok; act: ok; admin: ok
+get_agent: view: ok; act: ok; admin: ok
+send_prompt: view: mcp:looker may view, this needs act: create a token with a wider scope in Settings, MCP; act: ok; admin: ok
+list_queue: view: ok; act: ok; admin: ok
+cancel_queued: view: mcp:looker may view, this needs act: create a token with a wider scope in Settings, MCP; act: no such queued prompt: it was sent or cancelled already; admin: no such queued prompt: it was sent or cancelled already
+answer: view: mcp:looker may view, this needs act: create a token with a wider scope in Settings, MCP; act: ok; admin: ok
+interrupt: view: mcp:looker may view, this needs act: create a token with a wider scope in Settings, MCP; act: ok; admin: ok
+start_agent: view: mcp:looker may view, start_agent needs admin: create a token with scope admin in Settings, MCP; act: mcp:doer may act, start_agent needs admin: create a token with scope admin in Settings, MCP; admin: ok
+list_sessions: view: mcp:looker may view, this needs admin: create a token with a wider scope in Settings, MCP; act: mcp:doer may act, this needs admin: create a token with a wider scope in Settings, MCP; admin: ok
+add_session: view: mcp:looker may view, this needs admin: create a token with a wider scope in Settings, MCP; act: mcp:doer may act, this needs admin: create a token with a wider scope in Settings, MCP; admin: ok
+list_projects: view: ok; act: ok; admin: ok
+create_project: view: mcp:looker may view, create_project needs admin: create a token with scope admin in Settings, MCP; act: mcp:doer may act, create_project needs admin: create a token with scope admin in Settings, MCP; admin: ok
+update_project: view: mcp:looker may view, update_project needs admin: create a token with scope admin in Settings, MCP; act: mcp:doer may act, update_project needs admin: create a token with scope admin in Settings, MCP; admin: ok
+remove_project: view: mcp:looker may view, remove_project needs admin: create a token with scope admin in Settings, MCP; act: mcp:doer may act, remove_project needs admin: create a token with scope admin in Settings, MCP; admin: ok
+get_hierarchy: view: ok; act: ok; admin: ok
+link_agents: view: mcp:looker may view, this needs admin: create a token with a wider scope in Settings, MCP; act: mcp:doer may act, this needs admin: create a token with a wider scope in Settings, MCP; admin: the deck can't tell which agent is calling, so it can't check what it may change; call from an agent the deck knows
+  over /local/mcp as k3f9a2, admin: ok
+unlink_agents: view: mcp:looker may view, this needs admin: create a token with a wider scope in Settings, MCP; act: mcp:doer may act, this needs admin: create a token with a wider scope in Settings, MCP; admin: the deck can't tell which agent is calling, so it can't check what it may change; call from an agent the deck knows
+  over /local/mcp as k3f9a2, admin: k3f9a2 and m7q2xd aren't linked
+set_rank: view: mcp:looker may view, this needs admin: create a token with a wider scope in Settings, MCP; act: mcp:doer may act, this needs admin: create a token with a wider scope in Settings, MCP; admin: the deck can't tell which agent is calling, so it can't check what it may change; call from an agent the deck knows
+  over /local/mcp as k3f9a2, admin: ok
+set_project: view: mcp:looker may view, this needs admin: create a token with a wider scope in Settings, MCP; act: mcp:doer may act, this needs admin: create a token with a wider scope in Settings, MCP; admin: the deck can't tell which agent is calling, so it can't check what it may change; call from an agent the deck knows
+  over /local/mcp as k3f9a2, admin: ok
+restart_agent: view: mcp:looker may view, restart_agent needs admin: create a token with scope admin in Settings, MCP; act: mcp:doer may act, restart_agent needs admin: create a token with scope admin in Settings, MCP; admin: ok
+restart_idle_agents: view: mcp:looker may view, restart_idle_agents needs admin: create a token with scope admin in Settings, MCP; act: mcp:doer may act, restart_idle_agents needs admin: create a token with scope admin in Settings, MCP; admin: ok

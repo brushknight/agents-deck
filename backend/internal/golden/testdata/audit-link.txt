@@ -1,0 +1,27 @@
+answer:                              result 204
+answer a stale prompt:               result 409 prompt changed
+prompt now:                          result 204
+prompt now, busy:                    result 409 the agent is working on a turn: wait until it is idle, or send with interrupt to stop it first
+prompt interrupt:                    result 204
+prompt queue, idle:                  result 200
+prompt queue, busy, front:           result 202
+prompt type:                         result 204
+prompt to a session started by hand: result 422 the deck can't type into this session: this session runs in another terminal, and nothing ca…
+cancel a queued prompt:              result 204
+focus:                               result 204
+focus an unknown agent:              result 404 no such agent
+interrupt:                           result 204
+dismiss:                             result 204
+resume:                              result 204
+move:                                result 204
+move on the Needs you grid:          result 204
+order:                               result 204
+stash, give back:                    result 204
+magic view:                          result 204
+hat for a folder:                    result 204
+hat for an agent:                    result 204
+add a live session:                  result 204
+restore:                             reply *linkpb.Frame_RestoreResult
+hatch a pet:                         result 204
+handoff:                             result 200
+refused, focus from a view board:    result 403 oled-tile-001122 may view, this needs act

@@ -1,0 +1,51 @@
+# route | NeedScope | network listener: view act admin | Dispatch: view act admin
+DELETE /v1/links/{a}/{b}                   admin  | 403 403 404 | 403 403 404
+GET /v1/accounts                           view   | 200 200 200 | 200 200 200
+GET /v1/agents/{id}/queue                  view   | 200 200 200 | 200 200 200
+GET /v1/events                             view   | 200 200 200 | - - -
+GET /v1/hats                               view   | 200 200 200 | 200 200 200
+GET /v1/links                              view   | 200 200 200 | 200 200 200
+GET /v1/live                               admin  | 403 403 200 | 403 403 200
+GET /v1/machines                           view   | 200 200 200 | 200 200 200
+GET /v1/map                                view   | 200 200 200 | 200 200 200
+GET /v1/state                              view   | 200 200 200 | 200 200 200
+POST /v1/agents/{id}/answer                act    | 403 204 204 | 403 204 204
+POST /v1/agents/{id}/attention             act    | 403 204 204 | 403 204 204
+POST /v1/agents/{id}/dismiss               admin  | 403 403 204 | 403 403 204
+POST /v1/agents/{id}/focus                 act    | 403 204 204 | 403 204 204
+POST /v1/agents/{id}/handoff               admin  | 403 403 200 | 403 403 200
+POST /v1/agents/{id}/hat                   act    | 403 204 204 | 403 204 204
+POST /v1/agents/{id}/interrupt             act    | 403 204 204 | 403 204 204
+POST /v1/agents/{id}/move                  act    | 403 204 204 | 403 204 204
+POST /v1/agents/{id}/pet/hatch             act    | 403 204 204 | 403 204 204
+POST /v1/agents/{id}/prompt                act    | 403 204 204 | 403 204 204
+POST /v1/agents/{id}/queue/{qid}/cancel    act    | 403 404 404 | 403 404 404
+POST /v1/agents/{id}/resume                admin  | 403 403 204 | 403 403 204
+POST /v1/hats                              act    | 403 204 204 | 403 204 204
+POST /v1/live/{session}/add                admin  | 403 403 204 | 403 403 204
+POST /v1/magic/view                        act    | 403 204 204 | 403 204 204
+POST /v1/order                             act    | 403 204 204 | 403 204 204
+POST /v1/restore                           admin  | 403 403 200 | 403 403 200
+POST /v1/stash                             act    | 403 204 204 | 403 204 204
+PUT /v1/agents/{id}/project                admin  | 403 403 204 | 403 403 204
+PUT /v1/agents/{id}/rank                   admin  | 403 403 204 | 403 403 204
+PUT /v1/links/{a}/{b}                      admin  | 403 403 204 | 403 403 204
+PUT /v1/map/positions                      act    | 403 204 204 | 403 204 204
+
+# NeedScope for other paths
+POST /v1/anything-new                      act
+DELETE /v1/agents/k3f9a2                   act
+PATCH /v1/agents/k3f9a2/rank               admin
+POST /v1/agents/k3f9a2/rank                admin
+POST /v1/agents/k3f9a2/project             admin
+PUT /v1/map/positions                      act
+POST /v1/agents/w2e4r6@attic/dismiss       admin
+POST /v1/agents/w2e4r6@attic/prompt        act
+GET /v1/live/x                             view
+POST /v1/live                              act
+POST /v1/links                             act
+POST /v1/pair                              act
+GET /v1/link                               view
+GET /v1/firmware/oled-tile/1.0.0           view
+POST /admin/v1/agents/k3f9a2/restart       act
+POST /local/agents                         act
