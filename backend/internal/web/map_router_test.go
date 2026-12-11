@@ -163,7 +163,7 @@ const len = (p) => p.pts.slice(1).reduce((s, q, i) => s + Math.abs(q.x - p.pts[i
 // check lays the lines and checks them. opt.cross: the crossings allowed (0), opt.own: of those,
 // between two lines of one tile (0); opt.lead: the lead's reports leave its bottom (fleet only).
 function check(name, nodes, lines, groups, opt = {}) {
-  const { cross = 0, own = 0, lead = false, bundles: centre = true, detour = Infinity, skip = 0 } = opt;
+  const { cross = 0, own = 0, lead = false, bundles: centre = true, detour = Infinity, skip = 0, over = false, bottom = false } = opt;
   const at = new Map(nodes.map((n) => [n.id, n]));
   const pipes = pipeRouter.layPipes(lines, at, groups);
   const clusters = clustersOf(at, groups);
@@ -227,7 +227,7 @@ function check(name, nodes, lines, groups, opt = {}) {
     // A lower tile's bottom: only when it has no free side (no tile beside it, a row of 24 apart).
     const lastE = edgeOf(p.pts[p.pts.length - 1], b);
     const freeSide = [-1, 1].some((s) => !nodes.some((n) => n !== b && Math.abs(n.y - b.y) < T && (s < 0 ? n.x < b.x && n.x + T + 2 * GAP + 24 > b.x : n.x > b.x && n.x < b.x + T + 2 * GAP + 24)));
-    if (lastE && lastE[0] === 0 && b.y > a.y + T / 2 && freeSide) fail(name + ': ' + id + ' comes into the bottom of ' + p.b + ', which has a free side');
+    if (!bottom && lastE && lastE[0] === 0 && b.y > a.y + T / 2 && freeSide) fail(name + ': ' + id + ' comes into the bottom of ' + p.b + ', which has a free side');
     if (lead && p.a === 'gl0001' && edgeOf(p.pts[0], a)?.[0] !== 0) fail(name + ': ' + id + ' does not leave the bottom of ' + p.a);
     // No loops: no line much longer than it is laid alone.
     const alone = len(pipeRouter.layPipes([[p.a, p.b]], at, groups)[0]);
@@ -238,7 +238,7 @@ function check(name, nodes, lines, groups, opt = {}) {
     const span = { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x) + T, y1: Math.max(a.y, b.y) + T };
     // (A line out of a block from a tile inside it leaves where the block lets it.)
     const blocked = clusters.some((c) => inside(a, c) !== inside(b, c) || !inside(a, c) && !inside(b, c) && c.x0 < span.x1 && c.x1 > span.x0 && c.y0 < span.y1 && c.y1 > span.y0);
-    if (!blocked && p.pts.some((q) => q.y < top - 0.5)) fail(name + ': ' + id + ' climbs over the top: ' + JSON.stringify(p.pts));
+    if (!over && !blocked && p.pts.some((q) => q.y < top - 0.5)) fail(name + ': ' + id + ' climbs over the top: ' + JSON.stringify(p.pts));
   }
   for (const [key, offs] of bundles) {
     const [nid, d] = key.split('/');
@@ -252,6 +252,7 @@ function check(name, nodes, lines, groups, opt = {}) {
   // No two lines share a run.
   const runs = pipes.flatMap((p) => p.pts.slice(1).map((v, i) => [p.a + '-' + p.b, p.pts[i], v, p]));
   let crossed = 0, ownCrossed = 0;
+  const twice = new Map();
   for (let i = 0; i < runs.length; i++) for (let k = i + 1; k < runs.length; k++) {
     const [x, u1, v1, p1] = runs[i], [y, u2, v2, p2] = runs[k];
     if (x === y) continue;
@@ -266,10 +267,14 @@ function check(name, nodes, lines, groups, opt = {}) {
       if (w1.x > Math.min(h1.x, h2.x) + 0.5 && w1.x < Math.max(h1.x, h2.x) - 0.5 && h1.y > Math.min(w1.y, w2.y) + 0.5 && h1.y < Math.max(w1.y, w2.y) - 0.5) {
         crossed++;
         if ([p1.a, p1.b].some((t) => t === p2.a || t === p2.b)) ownCrossed++;
+        const pair = [x, y].sort().join(' and ');
+        twice.set(pair, (twice.get(pair) || 0) + 1);
       }
     }
   }
   if (crossed > cross) fail(name + ': ' + crossed + ' crossings, more than ' + cross);
+  // Two lines cross once at most: a second crossing undoes the first (a braid).
+  for (const [pair, n] of twice) if (n > 1) fail(name + ': ' + pair + ' cross ' + n + ' times');
   if (ownCrossed > own) fail(name + ': ' + ownCrossed + ' crossings between lines of one tile, more than ' + own);
   return { at, pipes };
 }
@@ -308,12 +313,40 @@ check('perf spike moved out', dragged('gp0008', 204, 540), links, groups);
 }
 // The lead dragged right of its reports: Garden engineer's lane right of its tag is the badge's,
 // so the line takes another edge, not a hook round the tile into the left lane.
-check('lead right of its reports', dragged('gl0001', 60, 12), links, groups, { detour: 2 * T });
+// And Garden SRE's line off the lead's bottom left, not down past Garden engineer and back.
+{
+  const { pipes } = check('lead right of its reports', dragged('gl0001', 60, 12), links, groups, { detour: 2 * T });
+  const p = pipes.find((q) => q.b === 'gs0006' || q.a === 'gs0006');
+  if (len(p) > 636) fail('lead right of its reports: Garden SRE to the lead takes ' + len(p) + ', not 636: ' + JSON.stringify(p.pts));
+}
 // A Weather tile's tag up against the Garden block: Garden QA's bottom stays free for Boss.
 check('Weather charts under Garden QA', dragged('wc0012', 156, 540), links, groups, { skip: 1 });
 // The lead out of its block: its reports' lines come out of the block where it lets them, and
 // Boss's lines to the block and below cross them.
 check('lead out of its block', dragged('gl0001', -612, 348), links, groups, { cross: 5 });
+// The lead's fan doesn't hang on tiles away from its block: Weather charts a step right, the
+// lead's lines are as they are at rest, point for point.
+{
+  const lead = (ps) => ps.filter((p) => p.a === 'gl0001' && p.b !== 'bs0009').map((p) => p.b + ' ' + JSON.stringify(p.pts)).sort().join('\n');
+  const rest = lead(pipeRouter.layPipes(links, new Map(fleet.map((n) => [n.id, n])), groups));
+  const { pipes } = check('Weather charts a step right', dragged('wc0012', 60, 876), links, groups);
+  if (lead(pipes) !== rest) fail('Weather charts a step right: the lead\'s lines are not as at rest:\n' + lead(pipes) + '\nat rest:\n' + rest);
+}
+// The lead left of its block, level with Garden architect: a straight line across, no step (its
+// other lines come down into their tiles' tops, over the architect).
+{
+  const { pipes } = check('lead left of its block', dragged('gl0001', -564, 204), links, groups, { over: true });
+  const p = pipes.find((q) => q.b === 'ga0002' || q.a === 'ga0002');
+  if (p.pts.length !== 2) fail('lead left of its block: Garden architect to the lead is not straight across: ' + JSON.stringify(p.pts));
+}
+// The lead below and left of its block: its lines cross Boss's on their way up, no more than
+// where they must.
+check('lead below its block', dragged('gl0001', -612, 492), links, groups, { cross: 10 });
+// The lead under its block's right side: its lines don't braid.
+check('lead under its block', dragged('gl0001', 156, 492), links, groups, { cross: 3 });
+// A line drawn from Weather firmware to Recipe search: round the long way, up into Weather
+// firmware's bottom, rather than across Boss's lines.
+check('Weather firmware to Recipe search', dragged('rs0014', 468, 252), [...links, ['wf0011', 'rs0014']], groups, { bottom: true });
 // A project name wider than its tile: no line runs through the tag's overhang.
 check('a long project name', fleet, links, new Map(fleet.map((n) => [n.id, n.id[0] === 'r' ? 'Recipe book and kitchen planner app' : project[n.id[0]] || ''])));
 // Boss with six links in the clear, three each side, a row lower.
