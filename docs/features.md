@@ -393,17 +393,18 @@ again and they fly back. It is off until you switch it on.
 
 Every agent on one canvas (the Map tab), with a line between each two agents that are linked
 ([Links between agents](protocol.md#links-between-agents)). A line follows where the tiles are, not
-their ranks: it leaves the middle of one edge of a tile and comes into the middle of an edge of the
-other, usually the bottom of the tile higher on the map and the top of the lower one (two tiles level
-with each other join side to side), by a short way that passes under no tile and keeps a little air
-round every tile and project tag. A line onto a tile's top lands beside its project tag, never
-through it; when the tag is too wide for that, the line comes in at a side. Several lines on one edge
-leave side by side, 12 apart, centred on it, and fan out without crossing. Lines never share a run
-and cross as little as they can. A line goes round a project's block of tiles unless one of its two
-agents is in it; then it comes in at an edge that faces out of the block, not between its tiles, and
-into a tile's bottom only when its top and sides are out of reach. A line never ends under a tile's
-status badge in its top right corner: it comes in on the right side below the badge, or on the top
-left of the project tag, and its corners are always full, even curves. Drag a tile and its lines follow it.
+their ranks: it leaves an edge of one tile (at its middle when it is the only line there) and comes
+into an edge of the other, usually the bottom of the tile higher on the map and the top of the lower
+one (two tiles level with each other join side to side), by a short way that passes under no tile and
+keeps a little air round every tile and project tag. A line onto a tile's top lands just left of its
+project tag, never through it, and never on the right, where the status badge sits; it comes in at a
+side only when no spot on the top works. Several lines on one edge leave side by side, evenly 12
+apart, and fan out without crossing; the group may sit a lane or two off the middle of the edge so a
+line can drop straight down, and now and then a lane is left empty instead of a jog. Lines never
+share a run and cross as little as they can. A line goes round a project's block of tiles unless one
+of its two agents is in it; then it comes in at an edge that faces out of the block, not between its
+tiles, and into a tile's bottom only when its top and sides are out of reach. No line ends under a
+tile's status badge, and its corners are always full, even curves. Drag a tile and its lines follow it.
 
 - **Comets:** each message from one agent to another flies as a comet from the sender to the
   receiver: along their line when they are linked, else along a dashed route of their own. A
