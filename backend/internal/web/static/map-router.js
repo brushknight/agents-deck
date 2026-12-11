@@ -67,7 +67,8 @@ export function mkPipe(a, b, pts, radii = []) {
 // A line leaves its tile at the middle of one edge, whichever edge gives the better route (the
 // upper tile's bottom and the lower tile's top unless another way is shorter; the lower tile's
 // bottom only when nothing else will do), never a corner. On a top it lands beside the project
-// tag, never through it, a single line on the left of it (the tile's badge sits top right).
+// tag, never through it; a single line on the left of it (the tile's badge sits top right),
+// unless it comes from the right.
 // Several lines on one edge leave as a bundle centred on it, GAP apart, never wider than the
 // tile, in the order they fan out in, so they don't cross. Then no two lines share a run: they
 // keep GAP apart, and they cross as little as the map allows. A line runs out straight, takes its
@@ -505,7 +506,7 @@ export const gapOf = (at) => ([a, b]) => { const u = at.get(a), v = at.get(b); r
  * comes in at its top, level tiles join side to side; the sides cost a little more, the far edge
  * more again, and the lower end's bottom most: it comes in there only when its top and sides
  * would take a long way round. @param {boolean} first the upper end @param {boolean} level */
-const edgeCosts = (first, level) => (level ? [4 * STEP, 4 * STEP, 0, 0] : first ? [0, 12 * STEP, 12 * STEP, 12 * STEP] : [48 * STEP, 0, 8 * STEP, 8 * STEP]);
+const edgeCosts = (first, level) => (level ? [4 * STEP, 4 * STEP, 0, 0] : first ? [0, 12 * STEP, 8 * STEP, 8 * STEP] : [48 * STEP, 0, 8 * STEP, 8 * STEP]);
 
 /** sides: the first pass: each line's two edges, and its way, found with lines free to share runs.
  * @param {Grid} grid @param {string[][]} pairs (upper first)
@@ -603,8 +604,9 @@ function spread(grid, pairs, { ds, ways, offs, fan }) {
       if (cap < LANES) {
         // A tagged top: the lines from the left take the lanes left of the tag, nearest it first.
         const left = free.filter((o) => o < 0), right = free.filter((o) => o > 0);
-        // One line alone takes the left lane: the right one ends under the tile's badge.
-        const m = n === 1 ? Math.min(1, left.length) : Math.max(n - right.length, Math.min(left.length, list.slice(0, n).filter((x) => along(x) < c).length));
+        // One line alone takes the left lane, the right one ends under the tile's badge, unless
+        // it comes from the right: then the right lane, the nearest.
+        const m = n === 1 ? (right.length && along(list[0]) > c + GAP / 2 ? 0 : Math.min(1, left.length)) : Math.max(n - right.length, Math.min(left.length, list.slice(0, n).filter((x) => along(x) < c).length));
         at0 = [...left.slice(left.length - m), ...right.slice(0, n - m)];
       }
       list.forEach(([k, e], i) => { ports[k][e] = grid.port(id, d, at0[Math.min(i, at0.length - 1)]); });

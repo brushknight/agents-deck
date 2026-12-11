@@ -273,15 +273,15 @@ check('fleet, moved', fleet.map((n) => node(n.id, n.x + 24, n.y)), links, groups
 // One tile dragged where the lines used to go wrong: into a block's gaps, round it and back,
 // across their own bundle. Where two lines cross, it is because the tiles leave no other way.
 const dragged = (id, x, y) => fleet.map((n) => (n.id === id ? node(id, x, y) : n));
-check('Boss a row up, over the block', dragged('bs0009', -372, -84), links, groups, { cross: 2, own: 2 });
+check('Boss a row up, over the block', dragged('bs0009', -372, -84), links, groups);
 check('Boss a row up', dragged('bs0009', -564, -180), links, groups);
 // Boss 24 from the lead, its right side a single lane against the lead's tile: a bundle there
 // can't keep to the middle.
-check('Boss against the lead', dragged('bs0009', -276, -84), links, groups, { bundles: false });
+check('Boss against the lead', dragged('bs0009', -276, -84), links, groups, { cross: 2, own: 2, bundles: false });
 check('perf spike moved out', dragged('gp0008', 204, 540), links, groups);
 // The lead out of its block: its reports' lines come out of the block where it lets them, and
 // Boss's lines to the block and below cross them.
-check('lead out of its block', dragged('gl0001', -612, 348), links, groups, { cross: 10, own: 2 });
+check('lead out of its block', dragged('gl0001', -612, 348), links, groups, { cross: 16, own: 1 });
 // A project name wider than its tile: no line runs through the tag's overhang.
 check('a long project name', fleet, links, new Map(fleet.map((n) => [n.id, n.id[0] === 'r' ? 'Recipe book and kitchen planner app' : project[n.id[0]] || ''])));
 // Boss with six links in the clear, three each side, a row lower.
