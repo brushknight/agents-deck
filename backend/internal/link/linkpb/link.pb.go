@@ -2488,7 +2488,7 @@ type Agent struct {
 	// Stuck: working or waiting with no status change for "stuck after"
 	// (State.agents[].stuck; tile).
 	Stuck bool `protobuf:"varint,53,opt,name=stuck,proto3" json:"stuck,omitempty"`
-	// Rank: 0 to 100, 50 until it is set (State.agents[].rank; card). The
+	// Rank: 0 to 100, 50 until it is set (State.agents[].rank; tile). The
 	// hierarchy and who may edit (the agent map's lines follow positions).
 	Rank          uint32 `protobuf:"varint,54,opt,name=rank,proto3" json:"rank,omitempty"`
 	unknownFields protoimpl.UnknownFields

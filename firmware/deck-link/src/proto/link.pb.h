@@ -725,7 +725,7 @@ typedef struct _agentsdeck_link_v1_Agent {
     /* Stuck: working or waiting with no status change for "stuck after"
  (State.agents[].stuck; tile). */
     bool stuck;
-    /* Rank: 0 to 100, 50 until it is set (State.agents[].rank; card). The
+    /* Rank: 0 to 100, 50 until it is set (State.agents[].rank; tile). The
  hierarchy and who may edit (the agent map's lines follow positions). */
     uint32_t rank;
 } agentsdeck_link_v1_Agent;
