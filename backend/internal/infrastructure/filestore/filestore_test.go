@@ -253,3 +253,41 @@ func TestReadJSON_KeepsDefaults(t *testing.T) {
 		t.Errorf("wrong shape: %+v, %v", v, err)
 	}
 }
+
+// A file that is there but can't be read is set aside like a broken one, so
+// the next save can't replace what the deck couldn't read.
+func TestReadJSON_UnreadableFileIsSetAside(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a file the test can't read")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "watched.json")
+	if err := os.WriteFile(path, []byte(`["keep-1","keep-2"]`), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	err := ReadJSON(path, &ids)
+	var bad *BadError
+	if !errors.As(err, &bad) || bad.Aside == "" || len(ids) != 0 {
+		t.Fatalf("err = %v, ids %v", err, ids)
+	}
+	if err := WriteJSON(path, []string{"new"}); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(bad.Aside, 0o600)
+	if b, _ := os.ReadFile(bad.Aside); string(b) != `["keep-1","keep-2"]` {
+		t.Errorf("set-aside file holds %q", b)
+	}
+}
+
+// A file holding null reads as no value, not as a broken file.
+func TestReadJSON_Null(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "device-names.json")
+	if err := os.WriteFile(path, []byte("null\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := map[string]string{}
+	if err := ReadJSON(path, &m); err != nil || m != nil {
+		t.Errorf("got %v, %v", m, err)
+	}
+}

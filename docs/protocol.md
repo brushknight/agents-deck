@@ -452,6 +452,18 @@ with `agentctl devices auto-approve usb off` (new boards then wait for `agentctl
 give new boards `view` with `--scope view`; the setting lives next to `devices.json`
 (`devices-settings.json`) and `agentctl devices` shows it.
 
+**A device file the deck can't read.** When `devices.json`, `devices-settings.json` or
+`mcp-tokens.json` can't be read, is cut short, or has even one field of the wrong type, the whole file
+is set aside as `<name>.bad-<unix time>` (0600) and the deck starts without it. It is never read as
+empty and then overwritten. Until you repair the file and put it back, or remove it:
+
+- with `devices.json` set aside, every device is unpaired: their certificates are refused, and a
+  revoked board looks new;
+- with `mcp-tokens.json` set aside, every MCP token stops working.
+
+A broken file never widens access. When either device file is set aside, USB auto-approve is turned
+off and saved off, until you turn it on again with `agentctl devices auto-approve usb on`.
+
 **Boards on Wi-Fi.** A Deck Link board is paired over USB serial (or over Bluetooth, below): once it is approved, it sends a
 certificate request for a key it made on the chip, and the deck signs it and records it on the board's
 own entry (`CertRequest`/`CertIssued`, [link/protocol.md](link/protocol.md#pairing-and-wi-fi)). Over

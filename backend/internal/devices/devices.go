@@ -6,6 +6,7 @@ package devices
 import (
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"slices"
 	"sort"
@@ -192,14 +193,26 @@ func (r *Registry) load() {
 	r.codes = map[string]pairCode{}
 	r.seenAt = map[string]time.Time{}
 	var list []*Device
-	_ = filestore.ReadJSON(r.Path, &list) // none yet, or set aside (filestore logs it)
+	var bad *filestore.BadError
+	devErr := filestore.ReadJSON(r.Path, &list) // none yet, or set aside (filestore logs it)
 	for _, d := range list {
 		r.devices[d.Name] = d
 	}
 	r.set = DefaultSettings()
-	_ = filestore.ReadJSON(r.settingsPath(), &r.set)
+	setErr := filestore.ReadJSON(r.settingsPath(), &r.set)
 	if r.set.AutoApprove.Scope != View && r.set.AutoApprove.Scope != Act {
 		r.set.AutoApprove.Scope = Act
+	}
+	if errors.As(devErr, &bad) || errors.As(setErr, &bad) {
+		// A broken file never widens access: without the list, a revoked
+		// board would look new, and without the settings, auto-approve would
+		// be back on. USB auto-approve stays off, saved, until the owner turns
+		// it on again.
+		r.set.AutoApprove.USB = false
+		if err := r.saveSettings(r.set); err != nil {
+			log.Printf("devices: saving USB auto-approve off: %v", err)
+		}
+		log.Printf("devices: a device file was set aside: USB auto-approve is off until you turn it on again")
 	}
 }
 

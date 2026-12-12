@@ -71,7 +71,12 @@ func Write(path string, data []byte) error {
 		return err
 	}
 	done = true
-	return syncDir(dir)
+	// The new file is in place: a folder that can't be flushed is logged, not
+	// returned, so no caller undoes in memory what the disk already has.
+	if err := syncDir(dir); err != nil {
+		log.Printf("%s: saved, but its folder was not flushed to disk: %v", filepath.Base(path), err)
+	}
+	return nil
 }
 
 // renameOver renames from over to. On Windows a file someone has open, or
@@ -103,7 +108,8 @@ func WriteJSON(path string, v any) error {
 }
 
 // syncDir flushes the folder, so the rename itself survives a power cut.
-// Windows can't open a folder for that; its rename is flushed by NTFS.
+// Windows can't open a folder for that; its rename is flushed by NTFS. Some
+// file systems answer "not supported" or "invalid argument": nothing to do.
 func syncDir(dir string) error {
 	if runtime.GOOS == "windows" {
 		return nil
@@ -113,7 +119,7 @@ func syncDir(dir string) error {
 		return err
 	}
 	defer d.Close()
-	if err := d.Sync(); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+	if err := d.Sync(); err != nil && !errors.Is(err, errors.ErrUnsupported) && !errors.Is(err, syscall.EINVAL) {
 		return err
 	}
 	return nil
@@ -139,14 +145,21 @@ func (e *BadError) Unwrap() error { return e.Err }
 // with json.Unmarshal, fields the file leaves out keep what v held.
 //
 //   - No file: an error that matches fs.ErrNotExist, and v is untouched.
-//   - A file that doesn't parse (cut short, empty, not JSON, the wrong shape):
-//     the file is set aside (SetAside), the fact is logged, v is untouched and
-//     the error is a *BadError.
-//   - Any other read error comes back as it is; the file stays.
+//   - A file that can't be read (no permission, a folder in its place) or
+//     doesn't parse (cut short, empty, not JSON, the wrong shape): the file
+//     is set aside (SetAside), the fact is logged, v is untouched and the
+//     error is a *BadError. So the next save never replaces a file the deck
+//     couldn't read. On Windows a file that is busy is read again for up to
+//     a second first.
 func ReadJSON(path string, v any) error {
-	b, err := os.ReadFile(path)
-	if err != nil {
+	b, err := readFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
 		return err
+	}
+	if err != nil {
+		bad := SetAside(path, err)
+		log.Print(bad)
+		return bad
 	}
 	// Decode into a copy of v, so what v holds already (defaults) stays under
 	// the file's fields, and a file of the wrong shape leaves v as it was. (A
@@ -166,17 +179,39 @@ func ReadJSON(path string, v any) error {
 	return nil
 }
 
+// readFile is os.ReadFile, read again for up to a second while Windows says
+// the file is busy.
+func readFile(path string) ([]byte, error) {
+	b, err := os.ReadFile(path)
+	for i := 0; err != nil && runtime.GOOS == "windows" && busy(err) && i < 50; i++ {
+		time.Sleep(20 * time.Millisecond)
+		b, err = os.ReadFile(path)
+	}
+	return b, err
+}
+
 // SetAside moves the file at path to <path>.bad-<unix time> (another number
 // after it when that name is taken), owner-only, because of why. It returns
 // the *BadError that says so. It doesn't log: the caller reports it.
 func SetAside(path string, why error) *BadError {
 	base := fmt.Sprintf("%s.bad-%d", path, now().Unix())
-	aside := base
-	for n := 2; ; n++ {
-		if _, err := os.Lstat(aside); errors.Is(err, fs.ErrNotExist) {
+	aside := ""
+	for n := 1; n <= 100; n++ {
+		name := base
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d", base, n)
+		}
+		_, err := os.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			aside = name
 			break
 		}
-		aside = fmt.Sprintf("%s-%d", base, n)
+		if err != nil {
+			return &BadError{Path: path, Err: fmt.Errorf("%w; looking for a name to keep it under: %v", why, err)}
+		}
+	}
+	if aside == "" {
+		return &BadError{Path: path, Err: fmt.Errorf("%w; 100 files of that name are kept already", why)}
 	}
 	if err := rename(path, aside); err != nil {
 		return &BadError{Path: path, Err: fmt.Errorf("%w; moving it: %v", why, err)}

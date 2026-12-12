@@ -46,11 +46,31 @@ case_ "an unlabelled line fails" fail "internal/store -> internal/tmux"
 case_ "a line labelled with an id not in the plan fails" fail "internal/store -> internal/tmux   # removed by Z99"
 case_ "a line labelled with a merged or unknown id fails" fail "internal/store -> internal/tmux   # removed by R01"
 case_ "a label that doesn't end the comment fails" fail "internal/store -> internal/tmux   # removed by Q02, maybe"
-case_ "a line labelled with a later PR passes" pass "internal/store -> internal/tmux   # agents.json; removed by Q02"
-case_ "a line of a new rule kind passes (os.Rename)" pass "internal/node calls os.Rename"
-case_ "a line of a new rule kind passes (domain imports os)" pass "internal/links -> os"
+case_ "a label with a full stop fails" fail "internal/store -> internal/tmux   # removed by Q02."
+case_ "a label that says the opposite fails" fail "internal/store -> internal/tmux   # never removed by Q02"
+case_ "a label without its # fails" fail "internal/store -> internal/tmux   # see Q02; removed by Q02"
+case_ "a line labelled with a later PR passes" pass "internal/store -> internal/tmux   # agents.json # removed by Q02"
+case_ "a closed kind with no line at the base still needs a label (os.Rename)" fail "internal/node calls os.Rename"
+case_ "a closed kind with no line at the base still needs a label (domain imports os)" fail "internal/links -> os"
+case_ "a closed kind, labelled, passes" pass "internal/links -> os   # removed by Q02"
 case_ "a line of a kind the base has fails (time.Now)" fail "internal/pets calls time.Now"
 case_ "os/exec is not a new kind" fail "internal/store -> os/exec"
+
+# The clock kind's last line is gone at the base: an unlabelled one still fails.
+git checkout -q -B noclock base
+sed -i.bak '/calls time.Now/d' backend/internal/archtest/allowlist.txt && rm -f backend/internal/archtest/*.bak
+git commit -qam "no clock line"
+git checkout -q -B "case" noclock
+echo "internal/pets calls time.Now" >>backend/internal/archtest/allowlist.txt
+git commit -qam clock
+if .github/scripts/archtest-shrinks.sh noclock >out.txt 2>&1; then echo "FAIL a kind whose last line is gone opened again"; cat out.txt; failed=1; else echo "ok   a kind whose last line is gone stays closed"; fi
+
+# The PR adds an id to the list and names it: the list is read from the merge base.
+git checkout -q -B "case" base
+echo "Z99" >>.github/scripts/archtest-plan-ids.txt
+echo "internal/store -> internal/tmux   # removed by Z99" >>backend/internal/archtest/allowlist.txt
+git commit -qam "own id"
+if .github/scripts/archtest-shrinks.sh base >out.txt 2>&1; then echo "FAIL an id the PR added itself passed"; cat out.txt; failed=1; else echo "ok   an id the PR added itself fails"; fi
 
 # A new layer row still fails, labelled or not.
 git checkout -q -B "case" base

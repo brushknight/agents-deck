@@ -103,7 +103,8 @@ type Positions struct {
 // its zoom and centre. Each imported spot takes its agent's project at the
 // first read that sees the agent, so nothing moves for a project the old
 // file had stamped differently. A broken positions.json is set aside as
-// positions.json.bad-<unix time> and the map starts again.
+// positions.json.bad-<unix time> and the map starts again; so is one that
+// can't be read.
 func Open(path, legacy string) (*Positions, error) {
 	p := &Positions{path: path, doc: doc{Version: Version, Zoom: 1, Agents: map[string]Spot{}}, subs: map[chan struct{}]bool{}, stamp: map[string]bool{}}
 	if path == "" {
@@ -113,8 +114,12 @@ func Open(path, legacy string) (*Positions, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return p, p.importViews(legacy)
 	}
-	if err != nil {
-		return p, err
+	if err != nil { // there, but can't be read: kept, so the next save can't replace it
+		bad := filestore.SetAside(path, err)
+		if bad.Aside == "" {
+			return p, fmt.Errorf("%s: can't be read, and it can't be set aside: %v", path, bad.Err)
+		}
+		return p, fmt.Errorf("%s: can't be read (%v); kept as %s, the map starts again", path, err, bad.Aside)
 	}
 	var d doc
 	if err := json.Unmarshal(b, &d); err != nil || d.Version != Version {

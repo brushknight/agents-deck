@@ -119,6 +119,9 @@ func (a *Admin) Labels() map[string]string {
 	defer a.labels.mu.Unlock()
 	out := map[string]string{}
 	_ = filestore.ReadJSON(a.labelsPath(), &out) // none yet, or set aside (filestore logs it)
+	if out == nil {
+		out = map[string]string{} // the file held null
+	}
 	return out
 }
 
@@ -127,6 +130,9 @@ func (a *Admin) setLabel(id, name string) error {
 	defer a.labels.mu.Unlock()
 	m := map[string]string{}
 	_ = filestore.ReadJSON(a.labelsPath(), &m)
+	if m == nil {
+		m = map[string]string{} // the file held null
+	}
 	if name == "" || name == id {
 		delete(m, id)
 	} else {

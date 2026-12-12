@@ -5,19 +5,25 @@
 # and so is changing a comment.
 #
 # Two kinds of added allowlist line pass:
-#   - a line for a rule kind the merge base has no line of: a PR that adds a
-#     rule lists what breaks it today (kinds: "calls time.Now", "calls
-#     os.Rename", "-> os/net/syscall", any other "-> b");
-#   - a line whose comment ends with "removed by <id>", where <id> is a later
-#     PR of the 0.8.0 plan, listed in archtest-plan-ids.txt beside this script.
+#   - a line whose comment ends with exactly "# removed by <id>", where <id>
+#     is a later PR of the 0.8.0 plan, listed in archtest-plan-ids.txt beside
+#     this script as the merge base has it (so a PR can't add the id it uses);
+#   - a line of a rule kind that is new: not in closed_kinds below. A PR that
+#     adds a rule lists what breaks it today, then adds its kind to
+#     closed_kinds, so the kind never opens again, even once its last line
+#     is gone.
 #     (F01 empties the allowlist; then no such line is left.)
 # Usage: archtest-shrinks.sh <base ref>
 set -euo pipefail
 
 base=$(git merge-base "$1" HEAD)
 dir=backend/internal/archtest
-ids_file=$(dirname "$0")/archtest-plan-ids.txt
+ids_file=.github/scripts/archtest-plan-ids.txt
 fail=0
+
+# The rule kinds that have had their first list: a new line of one of these
+# needs a label.
+closed_kinds="clock rename system import"
 
 # key: an allowlist line without its comment or extra spaces.
 key() { sed 's/#.*//' | tr -s ' \t' ' ' | sed 's/^ //; s/ $//'; }
@@ -46,16 +52,22 @@ added() { # file, filter
 file=$dir/allowlist.txt
 new=$(added "$file" entries)
 if [ -n "$new" ]; then
+  # The ids as the merge base has them; the PR's own list only before it exists there.
+  if git cat-file -e "$base:$ids_file" 2>/dev/null; then
+    ids=$(git show "$base:$ids_file" | sed 's/#.*//' | tr -s ' \t' '\n' | grep -v '^$' || true)
+  else
+    ids=$(git show "HEAD:$ids_file" | sed 's/#.*//' | tr -s ' \t' '\n' | grep -v '^$' || true)
+  fi
   base_kinds=$(git show "$base:$file" | entries | while IFS= read -r k; do kind "$k"; done | sort -u)
-  ids=$(sed 's/#.*//' "$ids_file" | tr -s ' \t' '\n' | grep -v '^$' || true)
   bad=""
   while IFS= read -r k; do
-    if ! grep -qx "$(kind "$k")" <<<"$base_kinds"; then
+    kd=$(kind "$k")
+    if ! grep -qx "$kd" <<<"$base_kinds" && ! grep -qw "$kd" <<<"$closed_kinds"; then
       echo "ok, a new rule's first list: $k"
       continue
     fi
     line=$(git show "HEAD:$file" | while IFS= read -r l; do if [ "$(key <<<"$l")" = "$k" ]; then echo "$l"; fi; done)
-    id=$(sed -nE 's/.*#.*removed by ([A-Z][0-9]{2}[a-z]?)[[:space:]]*$/\1/p' <<<"$line")
+    id=$(sed -nE 's/.*# removed by ([A-Z][0-9]{2}[a-z]?)[[:space:]]*$/\1/p' <<<"$line")
     if [ -n "$id" ] && grep -qx "$id" <<<"$ids"; then
       echo "ok, removed by $id: $k"
     else
@@ -64,7 +76,7 @@ if [ -n "$new" ]; then
   done <<<"$new"
   if [ -n "$bad" ]; then
     printf '%s' "$bad"
-    echo "::error file=$file::allowlist.txt only shrinks, and this PR adds the entries above. Fix the import instead of listing it (docs/architecture.md), or, when a later PR of the plan removes it, end the line with \"removed by <id>\" (an id from $(basename "$ids_file"))."
+    echo "::error file=$file::allowlist.txt only shrinks, and this PR adds the entries above. Fix the import instead of listing it (docs/architecture.md), or, when a later PR of the plan removes it, end the line with \"# removed by <id>\" (an id from $(basename "$ids_file"))."
     fail=1
   fi
 fi

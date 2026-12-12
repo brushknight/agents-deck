@@ -51,8 +51,8 @@ Dependencies point inward: infrastructure imports application, application impor
 7. A state file is replaced only through `infrastructure/filestore`: `filestore.Write` puts the bytes in a
    temporary file of its own, owner-only, flushes it and the folder to disk, and renames it over the old
    one, so a crash leaves the old file or the new one. `filestore.ReadJSON` sets a file it can't parse
-   aside as `<name>.bad-<time>` and says so, so the next save can't wipe it. No other package calls
-   `os.Rename`.
+   aside as `<name>.bad-<time>` and says so, so the next save can't wipe it. Outside the allowlist, no
+   other package calls `os.Rename`.
 
 Modules other than the standard library (today only `google.golang.org/protobuf`) are for infrastructure.
 
