@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"encoding/pem"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/device"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
 )
@@ -84,7 +86,7 @@ func (s *Server) DeviceHandler() http.Handler {
 			return
 		}
 		s.Devices.Seen(d.Name)
-		s.audited(d.Name, api).ServeHTTP(w, r)
+		s.audited(deviceCaller(d), api).ServeHTTP(w, r)
 	}))
 }
 
@@ -173,7 +175,7 @@ func (s *Server) Dispatch(d devices.Device, method, path string, body []byte) (i
 	r := httptest.NewRequest(method, path, bytes.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
-	s.audited(d.Name, s.sharedAPI()).ServeHTTP(w, r)
+	s.audited(deviceCaller(d), s.sharedAPI()).ServeHTTP(w, r)
 	if s.Devices != nil {
 		s.Devices.Seen(d.Name)
 	}
@@ -195,14 +197,18 @@ func (w *statusWriter) Flush() {
 }
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// audited logs every request that changes something, under who.
-func (s *Server) audited(who string, h http.Handler) http.Handler {
+// audited logs every request that changes something, under by: the caller
+// the listener checked (commands.go). The bus leaves a command's audit line
+// and traffic to it, with the HTTP status.
+func (s *Server) audited(by access.Caller, h http.Handler) http.Handler {
+	who := by.String()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r = withCaller(r, who) // the stash knows who asks (stash.go)
+		r = withChecked(r, by) // the stash and the bus know who asks (stash.go)
 		if r.Method == http.MethodGet || s.Audit == nil && s.Traffic == nil {
 			h.ServeHTTP(w, r)
 			return
 		}
+		r = r.WithContext(context.WithValue(r.Context(), auditedKey{}, true))
 		sw := &statusWriter{ResponseWriter: w, code: http.StatusOK}
 		r, note := withNote(r) // a handler may add a detail (queue.go)
 		h.ServeHTTP(sw, r)

@@ -14,6 +14,14 @@ import (
 // ErrAgentNotFound: no agent with that id is on the deck.
 var ErrAgentNotFound = errors.New("no such agent")
 
+// The bus refused a command before it ran: the caller's scope doesn't
+// cover it, or it works on this computer only and came in from the network.
+// The error the bus returns says who and what (bus.RefusedError).
+var (
+	ErrForbidden = errors.New("not allowed")
+	ErrLocalOnly = errors.New("on this computer only")
+)
+
 // The agent rules (domain/agent).
 var (
 	ErrAgentBusy     = agent.ErrBusy

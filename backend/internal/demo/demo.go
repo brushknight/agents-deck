@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
@@ -357,6 +358,8 @@ func (d *Demo) holdStill(now time.Time) {
 		return true
 	})
 }
+
+var _ controller.Controller = (*Demo)(nil)
 
 // Answer takes an answer from a screen. "No" to a permission prompt stops
 // the agent (idle); any other answer sends it back to work.

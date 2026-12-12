@@ -1,6 +1,8 @@
 package agentlock
 
 import (
+	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -47,6 +49,26 @@ func TestUnlockTwice(t *testing.T) {
 	unlock()
 	unlock()
 	l.Lock("a1")()
+	if n := l.held(); n != 0 {
+		t.Errorf("%d locks kept", n)
+	}
+}
+
+// A wait for the lock gives up when its context ends, and holds nothing.
+func TestLockContextGivesUp(t *testing.T) {
+	var l Locks
+	unlock := l.Lock("a1")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := l.LockContext(ctx, "a1"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waited: %v", err)
+	}
+	unlock()
+	again, err := l.LockContext(context.Background(), "a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again()
 	if n := l.held(); n != 0 {
 		t.Errorf("%d locks kept", n)
 	}
