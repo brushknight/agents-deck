@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -42,7 +43,7 @@ func TestEditsDontUndoEachOther(t *testing.T) {
 	if len(some.A) != 2 || cfg["term"] != "tmux" {
 		t.Errorf("unknown keys lost: %v", cfg)
 	}
-	if st, _ := os.Stat(path); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(path); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 { // Windows has no such mode
 		t.Errorf("mode %v", st.Mode())
 	}
 }

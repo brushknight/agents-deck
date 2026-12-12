@@ -16,14 +16,14 @@
 
 # cmd/agentctl
 cmd/agentctl -> internal/link/linkpb             # T03: link sim asks for field groups through the adapter
-cmd/agentctl calls os.Rename                     # config.json fallback, statusline marker # removed by T05
+cmd/agentctl calls os.Rename                     # statusline marker # removed by T05
 
 # internal/accounts
-internal/accounts calls os.Rename                # config.json (R03), copyFile (R02) # removed by R02
+internal/accounts calls os.Rename                # copyFile # removed by R02
 
 # internal/admin
 internal/admin -> internal/link                  # M04: link ports and the hub become commands
-internal/admin calls os.Rename                   # config.json (R03), firmware uploads (H01) # removed by M04
+internal/admin calls os.Rename                   # firmware uploads (H01) # removed by M04
 
 # internal/agentmap
 internal/agentmap -> internal/infrastructure/filestore # positions.json # removed by Q02

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,8 +25,10 @@ func TestConfigWritersAtOnce(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(r.a.Config), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	seed := `{"someday": {"kept": true}, "accounts": [{"name": "work", "dir": "/tmp/made-up-work", "color": "sky"}]}`
-	if err := os.WriteFile(r.a.Config, []byte(seed), 0o600); err != nil {
+	work := t.TempDir() // account folders must be full paths, on Windows too
+	seed, _ := json.Marshal(map[string]any{"someday": map[string]any{"kept": true},
+		"accounts": []map[string]any{{"name": "work", "dir": filepath.Join(work, "work"), "color": "sky"}}})
+	if err := os.WriteFile(r.a.Config, seed, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	book := &hats.Book{Path: r.a.Config}
@@ -55,11 +58,11 @@ func TestConfigWritersAtOnce(t *testing.T) {
 	})
 	run(func(i int) error { return r.a.setIgnored(fmt.Sprintf("/dev/cu.ignored-%d", i), true) })
 	run(func(i int) error { // hats
-		return book.Set(fmt.Sprintf("/tmp/made-up/project-%d", i), hats.Shapes[0], hats.Colors[0], false)
+		return book.Set(filepath.Join(work, fmt.Sprintf("project-%d", i)), hats.Shapes[0], hats.Colors[0], false)
 	})
 	run(func(i int) error { // accounts, as agentctl account add does
 		return accounts.Edit(func(list []accounts.Account, def string) ([]accounts.Account, string, error) {
-			return append(list, accounts.Account{Name: fmt.Sprintf("acct%d", i), Dir: fmt.Sprintf("/tmp/made-up-%d", i), Color: "ink"}), def, nil
+			return append(list, accounts.Account{Name: fmt.Sprintf("acct%d", i), Dir: filepath.Join(work, fmt.Sprintf("acct%d", i)), Color: "ink"}), def, nil
 		})
 	})
 	run(func(i int) error { // the account page
@@ -79,7 +82,7 @@ func TestConfigWritersAtOnce(t *testing.T) {
 	over := book.Overrides()
 	list := accounts.Configured()
 	if len(ports) != n || len(ignored) != n || len(over) != n || len(list) != n+1 {
-		t.Errorf("lost edits: %d ports, %d ignored, %d hats, %d accounts", len(ports), len(ignored), len(over), len(list))
+		t.Fatalf("lost edits: %d ports, %d ignored, %d hats, %d accounts", len(ports), len(ignored), len(over), len(list))
 	}
 	if list[0].Name != "work" || list[0].Color != "yellow" {
 		t.Errorf("account colour lost: %+v", list[0])

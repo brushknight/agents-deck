@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
@@ -20,12 +21,13 @@ import (
 func editConfig(e server.ConfigEdit) (string, error) {
 	var res struct{ Message string }
 	err := call("POST", "/local/config", e, &res)
+	var se *statusError
 	switch {
 	case errors.Is(err, errNotRunning):
 		return applyConfigEdit(e)
-	case err != nil && err.Error() == "":
-		// A service from before POST /local/config answers 404 without a
-		// message: write the file as that version's CLI did.
+	case errors.As(err, &se) && se.code == http.StatusNotFound:
+		// A service from before POST /local/config: write the file as
+		// that version's CLI did. Any other refusal is the service's answer.
 		return applyConfigEdit(e)
 	}
 	return res.Message, err

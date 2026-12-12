@@ -350,13 +350,22 @@ func callTimeout(method, path string, in, out any, timeout time.Duration) error 
 	if resp.StatusCode >= 300 {
 		var e struct{ Error string }
 		_ = json.NewDecoder(resp.Body).Decode(&e)
-		return errors.New(e.Error)
+		return &statusError{code: resp.StatusCode, msg: e.Error}
 	}
 	if out != nil {
 		return json.NewDecoder(resp.Body).Decode(out)
 	}
 	return nil
 }
+
+// statusError is the service's answer to a request it refused: its message,
+// and the HTTP status for callers that tell refusals apart.
+type statusError struct {
+	code int
+	msg  string
+}
+
+func (e *statusError) Error() string { return e.msg }
 
 // errUnreachable: the service's socket is there but the request failed on
 // the way (it closed the connection, e.g. while restarting).

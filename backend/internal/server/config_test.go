@@ -28,8 +28,16 @@ func TestConfigEditOnTheSocketOnly(t *testing.T) {
 	if do(s.UnixHandler(nil), "POST", "/local/config", `nope`, nil).Code != 400 {
 		t.Error("a body that isn't an edit")
 	}
-	if c := do(s.LocalHandler(), "POST", "/local/config", `{"op": "set"}`, nil).Code; c == 200 {
-		t.Error("served on the dashboard")
+	// Not on the dashboard, even with a session; not on the network, even
+	// to a device that may act or administer.
+	web := map[string]string{"Cookie": sessionCookie + "=websession", "Origin": "http://127.0.0.1:7340"}
+	if c := do(s.LocalHandler(), "POST", "/local/config", `{"op": "set"}`, web).Code; c != 404 {
+		t.Errorf("the dashboard with a session: %d", c)
+	}
+	for _, dev := range []string{"panel", "boss"} {
+		if c := do(s.DeviceHandler(), "POST", "/local/config", `{"op": "set"}`, map[string]string{"Device": dev}).Code; c != 404 {
+			t.Errorf("device %s: %d", dev, c)
+		}
 	}
 	if len(got) != 2 || got[0].Key != "term" || got[1].Port != "/dev/cu.made-up" {
 		t.Errorf("edits %+v", got)
