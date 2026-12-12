@@ -3,7 +3,6 @@
 package daemon
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
+	"github.com/brushknight/agents-deck/backend/internal/tmux/tmuxtest"
 )
 
 // A config.json the service started on broken is never half read: with
@@ -26,12 +26,9 @@ func TestBrokenConfigRelaunchesNothing(t *testing.T) {
 	}
 	home := t.TempDir()
 	t.Setenv("AGENTSTERM_HOME", home)
-	old, oldBroken := tmux.Socket, ConfigBroken
-	tmux.Socket = fmt.Sprintf("agentsdeck-test-c%d", os.Getpid())
-	t.Cleanup(func() {
-		exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run()
-		tmux.Socket, ConfigBroken = old, oldBroken
-	})
+	oldBroken := ConfigBroken
+	t.Cleanup(func() { ConfigBroken = oldBroken })
+	own := tmuxtest.Own(t, "c")
 	body := `{"deviceAddr": 7341, "tmuxSocket": "mine", "restore": "auto", "sessions": "auto", "mouse": "native", "term": "tmux", "header": "off"}`
 	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
@@ -63,7 +60,7 @@ func TestBrokenConfigRelaunchesNothing(t *testing.T) {
 		}
 		ids = append(ids, id)
 	}
-	exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run()
+	tmuxtest.EndServer(t, own)
 	d.Adopt()
 	time.Sleep(autoRestoreSettle + 500*time.Millisecond)
 	if live := tmux.Sessions(); len(live) != 0 {

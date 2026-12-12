@@ -1,8 +1,6 @@
 package daemon
 
 import (
-	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -13,6 +11,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
+	"github.com/brushknight/agents-deck/backend/internal/tmux/tmuxtest"
 )
 
 // Restore with ids brings back only those, keeps what they last did, and
@@ -23,9 +22,7 @@ func TestRestoreSome(t *testing.T) {
 	}
 	home := t.TempDir()
 	t.Setenv("AGENTSTERM_HOME", home)
-	old := tmux.Socket
-	tmux.Socket = fmt.Sprintf("agentsdeck-test-s%d", os.Getpid())
-	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
+	tmuxtest.Own(t, "s")
 
 	st := store.New(filepath.Join(home, "agents.json"), "test", "0")
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
@@ -44,7 +41,7 @@ func TestRestoreSome(t *testing.T) {
 	was := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
 	st.Update(a, func(e *store.Entry) bool { return e.MarkActive(was) })
 
-	exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run()
+	tmuxtest.EndServer(t, tmux.Socket)
 	d.Adopt()
 	res := d.Restore(a, "nosuch")
 	if len(res) != 2 {

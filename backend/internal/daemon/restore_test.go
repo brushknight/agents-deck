@@ -1,8 +1,6 @@
 package daemon
 
 import (
-	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -12,6 +10,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
+	"github.com/brushknight/agents-deck/backend/internal/tmux/tmuxtest"
 )
 
 // A tmux server that dies under live agents (crash, reboot) leaves them lost;
@@ -22,9 +21,7 @@ func TestLostWithTmuxAndRestore(t *testing.T) {
 	}
 	home := t.TempDir()
 	t.Setenv("AGENTSTERM_HOME", home)
-	old := tmux.Socket
-	tmux.Socket = fmt.Sprintf("agentsdeck-test-r%d", os.Getpid())
-	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
+	tmuxtest.Own(t, "r")
 
 	st := store.New(filepath.Join(home, "agents.json"), "test", "0")
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
@@ -45,7 +42,7 @@ func TestLostWithTmuxAndRestore(t *testing.T) {
 	}
 
 	// The server dies; the daemon starts again (the reboot case).
-	exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run()
+	tmuxtest.EndServer(t, tmux.Socket)
 	d.Adopt()
 	for _, id := range []string{a, b} {
 		if e, _ := st.Get(id); !e.A.Lost || e.A.Status != model.Exited {

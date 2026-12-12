@@ -3,7 +3,6 @@ package daemon
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
+	"github.com/brushknight/agents-deck/backend/internal/tmux/tmuxtest"
 )
 
 const formAsk = `{"questions":[
@@ -54,9 +54,7 @@ func TestAnswerWalksAForm(t *testing.T) {
 		t.Skip("no tmux")
 	}
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
-	old := tmux.Socket
-	tmux.Socket = fmt.Sprintf("agentsdeck-test-f%d", os.Getpid())
-	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
+	tmuxtest.Own(t, "f")
 	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true"}
 
 	log := filepath.Join(t.TempDir(), "keys")
@@ -94,9 +92,7 @@ func TestAnswerFollowsAFormAnsweredInTheTerminal(t *testing.T) {
 		t.Skip("no tmux")
 	}
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
-	old := tmux.Socket
-	tmux.Socket = fmt.Sprintf("agentsdeck-test-g%d", os.Getpid())
-	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
+	tmuxtest.Own(t, "g")
 	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true"}
 
 	screen := `←  ☒ Color  ☐ Toppings  ✔ Submit  →\n\nWhich toppings?\n\n❯ 1. [ ] Cheese\n  2. [✔] Ham\n  3. [ ] Olives\n`
@@ -118,9 +114,7 @@ func TestFormCancelledInTheTerminal(t *testing.T) {
 		t.Skip("no tmux")
 	}
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
-	old := tmux.Socket
-	tmux.Socket = fmt.Sprintf("agentsdeck-test-h%d", os.Getpid())
-	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
+	tmuxtest.Own(t, "h")
 	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true"}
 
 	id := formAgent(t, d, `printf '⏺ User declined to answer questions\n'; exec sleep 30`)

@@ -14,6 +14,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
+	"github.com/brushknight/agents-deck/backend/internal/tmux/tmuxtest"
 )
 
 // The terminal contract: what the deck asks of the place an agent runs, and
@@ -313,13 +314,11 @@ func ownTmux(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TMUX_TMPDIR", tmp)
-	sock := fmt.Sprintf("agentsdeck-i00-%d-%d", os.Getpid(), time.Now().UnixNano()%1e9)
+	sock := fmt.Sprintf(tmuxtest.Prefix+"i00-%d-%d", os.Getpid(), time.Now().UnixNano()%1e9)
 	old := tmux.Socket
 	tmux.Socket = sock
 	t.Cleanup(func() {
-		kill := exec.Command(tmux.Bin, "-L", sock, "kill-server")
-		kill.Env = append(os.Environ(), "TMUX_TMPDIR="+tmp)
-		_ = kill.Run()
+		tmuxtest.EndServer(t, sock) // TMUX_TMPDIR is still set: this cleanup runs before Setenv's
 		tmux.Socket = old
 		os.RemoveAll(tmp)
 	})

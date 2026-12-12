@@ -89,6 +89,7 @@ var standing = map[string]layer{
 	"internal/telegram":          infrastructure,
 	"internal/term":              infrastructure,
 	"internal/tmux":              infrastructure,
+	"internal/tmux/tmuxtest":     infrastructure,
 	"internal/update":            infrastructure,
 	"internal/update/updatetest": infrastructure,
 	"internal/web":               infrastructure,
