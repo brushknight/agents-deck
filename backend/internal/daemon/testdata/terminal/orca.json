@@ -1,0 +1,30 @@
+{
+  "handle": "term-7f3a",
+  "screen": " Which database?\n ❯ 1. Postgres\n   2. SQLite",
+  "exchanges": [
+    {"ask": "list", "request": ["worktree", "ps", "--json"],
+     "answer": {"ok": true, "result": {"worktrees": [{"worktreeId": "repo-1::/work/api", "repo": "api", "path": "/work/api", "branch": "main",
+       "displayName": "api", "unread": false, "agents": [{"paneKey": "tab-1:leaf-1", "state": "blocked", "agentType": "claude",
+       "prompt": "pick a database", "toolName": "AskUserQuestion", "interrupted": false, "stateStartedAt": 1700000000000, "updatedAt": 1700000000000, "subagents": []}]}]}}},
+    {"ask": "list", "request": ["terminal", "list", "--json"],
+     "answer": {"ok": true, "result": {"terminals": [{"handle": "term-7f3a", "tabId": "tab-1", "leafId": "leaf-1", "title": "✳ api",
+       "worktreeId": "repo-1::/work/api", "worktreePath": "/work/api", "connected": true}]}}},
+    {"ask": "capture", "request": ["terminal", "read", "--terminal", "term-7f3a", "--screen", "--json"],
+     "answer": {"ok": true, "result": {"terminal": {"handle": "term-7f3a", "tail": [" Which database?", " ❯ 1. Postgres", "   2. SQLite"]}}}},
+    {"ask": "type", "request": ["terminal", "send", "--terminal", "term-7f3a", "--text", "\u001b[200~fix the tests\nthen commit\u001b[201~", "--json"],
+     "answer": {"ok": true, "result": {"handle": "term-7f3a"}}},
+    {"ask": "type", "request": ["terminal", "send", "--terminal", "term-7f3a", "--text", "\r", "--json"],
+     "answer": {"ok": true, "result": {"handle": "term-7f3a"}}},
+    {"ask": "type-line", "request": ["terminal", "send", "--terminal", "term-7f3a", "--text", "fix the tests", "--json"],
+     "answer": {"ok": true, "result": {"handle": "term-7f3a"}}},
+    {"ask": "type-line", "request": ["terminal", "send", "--terminal", "term-7f3a", "--text", "\r", "--json"],
+     "answer": {"ok": true, "result": {"handle": "term-7f3a"}}},
+    {"ask": "keys", "request": ["terminal", "send", "--terminal", "term-7f3a", "--text", "2", "--json"],
+     "answer": {"ok": true, "result": {"handle": "term-7f3a"}}},
+    {"ask": "interrupt", "request": ["terminal", "send", "--terminal", "term-7f3a", "--text", "\u001b", "--json"],
+     "answer": {"ok": true, "result": {"handle": "term-7f3a"}}},
+    {"ask": "focus", "request": ["terminal", "switch", "--terminal", "term-7f3a", "--json"],
+     "answer": {"ok": true, "result": {"handle": "term-7f3a"}}}
+  ],
+  "gone": {"ok": false, "error": {"code": "terminal_not_found", "message": "terminal not found"}}
+}

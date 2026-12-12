@@ -1,0 +1,36 @@
+{
+  "handle": "w1:p1",
+  "screen": " Do you want to make this edit?\n ❯ 1. Yes\n   2. Yes, allow all edits this session\n   3. No",
+  "exchanges": [
+    {"ask": "list", "request": {"method": "session.snapshot", "params": {}},
+     "answer": {"id": "agentsdeck", "result": {"type": "session_snapshot", "snapshot": {
+       "agents": [{"terminal_id": "term_1", "pane_id": "w1:p1", "workspace_id": "w1", "agent": "claude", "name": "api",
+         "agent_status": "blocked", "cwd": "/work/api", "terminal_title_stripped": "api", "state_change_seq": 3,
+         "agent_session": {"source": "herdr:claude", "agent": "claude", "kind": "id", "value": "0b6c4f7e"}}],
+       "workspaces": [{"workspace_id": "w1", "label": "api"}]}}}},
+    {"ask": "capture", "request": {"method": "pane.read", "params": {"pane_id": "w1:p1", "source": "visible"}},
+     "answer": {"id": "agentsdeck", "result": {"type": "pane_read", "read": {"pane_id": "w1:p1",
+       "text": " Do you want to make this edit?\n ❯ 1. Yes\n   2. Yes, allow all edits this session\n   3. No"}}}},
+    {"ask": "type", "request": {"method": "pane.send_text", "params": {"pane_id": "w1:p1", "text": "\u001b[200~fix the tests\nthen commit\u001b[201~"}},
+     "answer": {"id": "agentsdeck", "result": {"type": "ok"}}},
+    {"ask": "type", "request": {"method": "pane.send_keys", "params": {"pane_id": "w1:p1", "keys": ["enter"]}},
+     "answer": {"id": "agentsdeck", "result": {"type": "ok"}}},
+    {"ask": "type-line", "request": {"method": "pane.send_text", "params": {"pane_id": "w1:p1", "text": "fix the tests"}},
+     "answer": {"id": "agentsdeck", "result": {"type": "ok"}}},
+    {"ask": "type-line", "request": {"method": "pane.send_keys", "params": {"pane_id": "w1:p1", "keys": ["enter"]}},
+     "answer": {"id": "agentsdeck", "result": {"type": "ok"}}},
+    {"ask": "keys", "request": {"method": "pane.send_text", "params": {"pane_id": "w1:p1", "text": "2"}},
+     "answer": {"id": "agentsdeck", "result": {"type": "ok"}}},
+    {"ask": "interrupt", "request": {"method": "pane.send_keys", "params": {"pane_id": "w1:p1", "keys": ["esc"]}},
+     "answer": {"id": "agentsdeck", "result": {"type": "ok"}}},
+    {"ask": "focus", "request": {"method": "agent.focus", "params": {"target": "w1:p1"}},
+     "answer": {"id": "agentsdeck", "result": {"type": "ok"}}},
+    {"ask": "kill", "request": {"method": "session.snapshot", "params": {}},
+     "answer": {"id": "agentsdeck", "result": {"type": "session_snapshot", "snapshot": {
+       "agents": [{"terminal_id": "term_1", "pane_id": "w1:p1", "workspace_id": "w1", "agent": "claude", "name": "api",
+         "agent_status": "blocked", "cwd": "/work/api", "terminal_title_stripped": "api", "state_change_seq": 3,
+         "agent_session": {"source": "herdr:claude", "agent": "claude", "kind": "id", "value": "0b6c4f7e"}}],
+       "workspaces": [{"workspace_id": "w1", "label": "api"}]}}}}
+  ],
+  "gone": {"id": "agentsdeck", "error": {"code": "not_found", "message": "pane not found"}}
+}
