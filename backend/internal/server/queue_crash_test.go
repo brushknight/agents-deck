@@ -33,6 +33,24 @@ func fileDeck(t *testing.T, dir, tool string) (*Server, *turnCtl) {
 	return s, ctl
 }
 
+// crashed is the deck's files at a kill -9: a copy, so the old deck's
+// delayed saver can't write into them after the "crash".
+func crashed(t *testing.T, dir string) string {
+	t.Helper()
+	to := t.TempDir()
+	for _, f := range []string{"agents.json", filepath.Join("q", "prompt-queue.json")} {
+		b, err := os.ReadFile(filepath.Join(dir, f))
+		if err != nil {
+			continue
+		}
+		os.MkdirAll(filepath.Dir(filepath.Join(to, f)), 0o700)
+		if err := os.WriteFile(filepath.Join(to, f), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return to
+}
+
 // turn runs one turn in the agent, as you would by typing into it.
 func turn(st *store.Store) {
 	st.Update("k3f9a2", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
@@ -55,6 +73,7 @@ func TestQueueKeptWhenAgentsFileIsBehind(t *testing.T) {
 	}
 	// kill -9: nothing typed, agents.json not saved since the agent went idle.
 
+	dir = crashed(t, dir)
 	s2, ctl2 := fileDeck(t, dir, "claude")
 	if e, _ := s2.Store.Get("k3f9a2"); e.A.Status != model.Running {
 		t.Fatalf("loaded %s", e.A.Status)
@@ -84,6 +103,7 @@ func TestQueueKeptForAToolWithoutStatus(t *testing.T) {
 	it, _ := s1.Queue.Next("k3f9a2")
 	s1.Queue.Send(it.ID, time.Now())
 
+	dir = crashed(t, dir)
 	s2, ctl2 := fileDeck(t, dir, "codex")
 	now := time.Now()
 	s2.deliver(now)
@@ -112,6 +132,7 @@ func TestQueueNotTypedTwiceWhenTheTurnEndsWhileDown(t *testing.T) {
 		t.Fatalf("before the crash: %v", ctl1.prompted)
 	}
 
+	dir = crashed(t, dir)
 	s2, ctl2 := fileDeck(t, dir, "claude")
 	if e, _ := s2.Store.Get("k3f9a2"); e.A.Status != model.Idle {
 		t.Fatalf("loaded %s", e.A.Status)
@@ -143,6 +164,7 @@ func TestQueueCrashDuringTheTurn(t *testing.T) {
 	}
 	s1.Store.Flush() // running, on disk
 
+	dir = crashed(t, dir)
 	s2, ctl2 := fileDeck(t, dir, "claude")
 	s2.deliver(time.Now())
 	if s2.Queue.Count("k3f9a2") != 1 || len(s2.Queue.Sent()) != 0 {
@@ -301,6 +323,7 @@ func TestQueueSettleRetriedAfterAStart(t *testing.T) {
 	it, _ := s1.Queue.Next("k3f9a2")
 	s1.Queue.Send(it.ID, time.Now())
 
+	dir = crashed(t, dir)
 	s2, ctl2 := fileDeck(t, dir, "claude")
 	undo := readOnly(t, filepath.Join(dir, "q"))
 	now := time.Now()
