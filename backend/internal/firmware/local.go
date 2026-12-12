@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/update"
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 )
 
 // Firmware built on this computer: a second catalog, next to the releases.
@@ -58,7 +58,7 @@ func CheckNames(board, version string) error {
 	if !versionRe.MatchString(version) || strings.Contains(version, "..") {
 		return fmt.Errorf("%q isn't a firmware version (at most 23 letters, digits, dots, dashes, plus signs or underscores, like 0.2.0-dev.7)", version)
 	}
-	if _, err := update.ParseVersion(version); err != nil {
+	if _, err := updaterule.ParseVersion(version); err != nil {
 		return fmt.Errorf("version %q doesn't compare with others (it needs MAJOR.MINOR.PATCH, like 0.2.0-dev.7)", version)
 	}
 	return nil
@@ -108,7 +108,7 @@ func (b Builds) List() ([]LocalBuild, []string) {
 		if out[i].Board.Board != out[j].Board.Board {
 			return out[i].Board.Board < out[j].Board.Board
 		}
-		return update.Newer(out[i].Version, out[j].Version)
+		return updaterule.Newer(out[i].Version, out[j].Version)
 	})
 	return out, skipped
 }

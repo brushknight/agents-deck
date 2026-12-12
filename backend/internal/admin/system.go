@@ -13,12 +13,13 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
 	"github.com/brushknight/agents-deck/backend/internal/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/pets"
 	"github.com/brushknight/agents-deck/backend/internal/server"
-	"github.com/brushknight/agents-deck/backend/internal/update"
 )
 
 // System is GET /admin/v1/system: what the tray app's status line shows.
@@ -144,9 +145,9 @@ func (a *Admin) DropCPUOverride(o cpuguard.Override) {
 	}
 }
 
-func (a *Admin) updaterState() update.State {
+func (a *Admin) updaterState() installer.State {
 	if a.Updater == nil {
-		return update.State{State: update.StateDisabled, Current: a.Version, Install: a.Install,
+		return installer.State{State: updaterule.StateDisabled, Current: a.Version, Install: a.Install,
 			Message: "This service can't update itself."}
 	}
 	return a.Updater.State()

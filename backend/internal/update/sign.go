@@ -20,6 +20,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 )
 
 // releasePub is one line of base64 (32 raw bytes), or empty: no release key.
@@ -29,8 +31,8 @@ var releasePub []byte
 
 // ErrNoReleaseKey: this build has no release key, so nothing from the network
 // can be checked, and nothing is installed.
-var ErrNoReleaseKey = errors.New("this build has no release key, so it can't check that a download is genuine; " +
-	"nothing is installed from the network (download the new version by hand)")
+// It is domain/update's, so errors.Is matches either name.
+var ErrNoReleaseKey = updaterule.ErrNoReleaseKey
 
 // ReleaseKey is the public key built into this binary, or nil when it has none.
 func ReleaseKey() (ed25519.PublicKey, error) {

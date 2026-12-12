@@ -99,7 +99,7 @@ func UseDemo(a *Admin) error {
 	// AGENTS_DECK_DEMO_FIRMWARE: "nokey" plays a build without a release key,
 	// "offline" a release list that can't be read.
 	a.Firmware = &demoFirmware{dir: dir, mode: os.Getenv("AGENTS_DECK_DEMO_FIRMWARE")}
-	a.Updater = &demoUpdater{current: a.Version}
+	a.Updater = &update.Demo{Current: a.Version}
 	a.OTA, a.Local = demoOTA{a}, demoOTA{a}
 	return nil
 }
@@ -194,17 +194,4 @@ func (f *demoFirmware) Image(ctx context.Context, board, version string) (string
 	}
 	p := filepath.Join(f.dir, board+".bin")
 	return p, os.WriteFile(p, make([]byte, b.Size), 0o600)
-}
-
-// demoUpdater has 0.2.1 downloaded and ready; installing it says it's a demo.
-type demoUpdater struct{ current string }
-
-func (u *demoUpdater) State() update.State {
-	return update.State{State: update.StateReady, Current: u.current, Version: "0.2.1", Install: "app",
-		Notes: "Boards on Wi-Fi reconnect faster after sleep\nFix: the status line showed a removed board\nNew board: Waveshare 3.49″ strip"}
-}
-func (u *demoUpdater) Check(context.Context) (update.State, error)    { return u.State(), nil }
-func (u *demoUpdater) Download(context.Context) (update.State, error) { return u.State(), nil }
-func (u *demoUpdater) Apply(context.Context) error {
-	return errors.New("demo mode: nothing is installed")
 }

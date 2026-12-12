@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 )
 
 // BuildVersion is this binary's version (agentctl sets it from main.version).
@@ -12,14 +14,14 @@ import (
 var BuildVersion = "dev"
 
 // Install kinds: how this copy of agentctl was installed, which decides how it
-// updates (design section 07).
+// updates (design section 07). The rule is domain/update's.
 const (
-	KindApp     = "app"     // macOS: inside agents deck.app (Contents/MacOS/agentctl)
-	KindWindows = "windows" // Windows: put there by the installer
-	KindDeb     = "deb"     // Linux: owned by the system's package manager
-	KindArchive = "archive" // a release archive (install.sh): ~/.local/bin/agentctl
-	KindZip     = "zip"     // Windows: agentctl.exe unzipped by hand from the release's .zip
-	KindSource  = "source"  // built from source: never updated
+	KindApp     = updaterule.KindApp
+	KindWindows = updaterule.KindWindows
+	KindDeb     = updaterule.KindDeb
+	KindArchive = updaterule.KindArchive
+	KindZip     = updaterule.KindZip
+	KindSource  = updaterule.KindSource
 )
 
 // InstallKind tells how this copy of agentctl was installed.
@@ -70,7 +72,7 @@ var hasUninstaller = func(dir string) bool {
 
 // NotifyOnly: installs that never update themselves; a new release is only
 // announced, with where to download it.
-func NotifyOnly(kind string) bool { return kind == KindDeb || kind == KindZip }
+func NotifyOnly(kind string) bool { return updaterule.NotifyOnly(kind) }
 
 // appBundleOf is the .app folder holding exe at Contents/MacOS/<exe>, or "".
 func appBundleOf(exe string) string {

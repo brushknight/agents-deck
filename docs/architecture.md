@@ -226,6 +226,11 @@ Flashing and serial are the first ports in: `application/ports/out/flasher` and
 adapters, and each adapter carries its demo fake (`flash.Demo`, `serial.DemoList`). The admin handlers
 see the ports only.
 
+Updates follow: the rules (what a version is and which is newer, how a copy was installed, what the deck
+offers for a release) are in `domain/update`; reading releases is `ports/out/releases` and checking,
+downloading and installing is `ports/out/installer`, with `internal/update` as the adapter for both and
+`update.Demo` as the demo's.
+
 ### Tail: the composition root and the folder moves
 
 `internal/app` with one module per area, built from the wiring files; the remaining packages move into

@@ -7,7 +7,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/brushknight/agents-deck/backend/internal/update"
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 )
 
 // Reading an ESP32 firmware file someone picked on this computer, before
@@ -189,7 +189,7 @@ func appDesc(r io.ReaderAt, off int64) (version, project string, ok bool) {
 	}
 	version = cString(d[16:48])
 	project = cString(d[48:80])
-	if _, err := update.ParseVersion(version); err != nil {
+	if _, err := updaterule.ParseVersion(version); err != nil {
 		version = "" // Arduino builds put other things here; the page asks then
 	}
 	return version, project, true

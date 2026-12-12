@@ -1,9 +1,9 @@
 package admin
 
 import (
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/update"
 )
 
 // Firmware status states: one per board, the line Settings and agentctl
@@ -64,16 +64,16 @@ func firmwareStatus(in fwInput) FirmwareStatus {
 	if in.Local == nil || in.Running == "" {
 		return rel
 	}
-	lv, err := update.ParseVersion(in.Local.Version)
+	lv, err := updaterule.ParseVersion(in.Local.Version)
 	if err != nil {
 		return rel
 	}
-	run, runErr := update.ParseVersion(in.Running)
+	run, runErr := updaterule.ParseVersion(in.Running)
 	if runErr == nil && lv.Compare(run) <= 0 {
 		return rel // it runs this build, or a newer one
 	}
 	if rel.State == FwUpdate {
-		if v, err := update.ParseVersion(rel.Latest); err == nil && v.Compare(lv) >= 0 {
+		if v, err := updaterule.ParseVersion(rel.Latest); err == nil && v.Compare(lv) >= 0 {
 			return rel // the release is as new or newer, and signed
 		}
 	}
@@ -84,7 +84,7 @@ func firmwareStatus(in fwInput) FirmwareStatus {
 func localStatus(in fwInput, rel FirmwareStatus) FirmwareStatus {
 	b := in.Local
 	s := FirmwareStatus{State: FwLocal, Source: SourceLocal, Latest: b.Version, Text: b.Version + " built on this computer"}
-	if _, err := update.ParseVersion(in.Running); err != nil {
+	if _, err := updaterule.ParseVersion(in.Running); err != nil {
 		s.Text = "Runs a build of its own (" + in.Running + "); " + b.Version + " built on this computer can go on it"
 	} else if rel.State == FwNoKey {
 		s.Text += ". Release " + rel.Latest + " is newer, and this copy of agents deck can't install releases"
@@ -130,8 +130,8 @@ func releaseStatus(in fwInput) FirmwareStatus {
 		return FirmwareStatus{State: FwUnknown, Latest: in.Board.Version, Text: "It hasn't said which firmware it runs yet"}
 	}
 	latest := in.Board.Version
-	run, err := update.ParseVersion(in.Running)
-	lv, lerr := update.ParseVersion(latest)
+	run, err := updaterule.ParseVersion(in.Running)
+	lv, lerr := updaterule.ParseVersion(latest)
 	switch {
 	case err != nil:
 		return FirmwareStatus{State: FwOwn, Latest: latest, Text: "Runs a build of its own (" + in.Running + "), not a release; the latest release is " + latest}

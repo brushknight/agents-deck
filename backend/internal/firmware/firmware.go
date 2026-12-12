@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/releases"
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/update"
 )
 
@@ -66,7 +68,7 @@ type Catalog struct {
 
 // Client reads the catalog and images of releases.
 type Client struct {
-	Releases *update.Releases
+	Releases releases.Source
 
 	mu       sync.Mutex
 	catalogs map[string]Catalog // by version, from signed releases
@@ -109,8 +111,8 @@ func (c *Client) Catalog(ctx context.Context, version string) (Catalog, error) {
 	return cat, err
 }
 
-func (c *Client) release(ctx context.Context, version string) (*update.Release, Catalog, error) {
-	var rel *update.Release
+func (c *Client) release(ctx context.Context, version string) (*releases.Release, Catalog, error) {
+	var rel *releases.Release
 	var err error
 	if version == "" || version == "latest" {
 		rel, err = c.Releases.Latest(ctx)
@@ -124,7 +126,7 @@ func (c *Client) release(ctx context.Context, version string) (*update.Release, 
 	return rel, cat, err
 }
 
-func (c *Client) catalog(ctx context.Context, rel *update.Release) (Catalog, error) {
+func (c *Client) catalog(ctx context.Context, rel *releases.Release) (Catalog, error) {
 	if rel.Signed {
 		c.mu.Lock()
 		cat, ok := c.catalogs[rel.Version]
@@ -141,7 +143,7 @@ func (c *Client) catalog(ctx context.Context, rel *update.Release) (Catalog, err
 	if err != nil {
 		return Catalog{}, err
 	}
-	if v, err := update.ParseVersion(cat.Version); err != nil || v.String() != rel.Version {
+	if v, err := updaterule.ParseVersion(cat.Version); err != nil || v.String() != rel.Version {
 		return Catalog{}, fmt.Errorf("%s is for version %q, the release is %s", ManifestFile, cat.Version, rel.Version)
 	}
 	for _, b := range cat.Boards {
