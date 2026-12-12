@@ -89,6 +89,7 @@ type Session struct {
 
 	rw       io.ReadWriter
 	wmu      sync.Mutex
+	stuck    bool // a write gave up (WriteTimeout), under wmu
 	mode     Mode
 	maxFrame int
 
@@ -761,8 +762,37 @@ func (s *Session) send(f *linkpb.Frame) error {
 	}
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	_, err = s.rw.Write(b)
-	return err
+	if s.stuck {
+		return errStuck
+	}
+	return s.write(b)
+}
+
+// WriteTimeout is how long one frame may take to reach a board. A board
+// that stops reading ends its session then, instead of holding it (and a
+// handover or a stop with it) for good.
+var WriteTimeout = 10 * time.Second
+
+var errStuck = errors.New("the board stopped reading")
+
+// write sends b, or gives up after WriteTimeout. The write that gave up may
+// still go on until the port is closed, so nothing is written after it.
+// Call it with wmu held.
+func (s *Session) write(b []byte) error {
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.rw.Write(b)
+		done <- err
+	}()
+	t := time.NewTimer(WriteTimeout)
+	defer t.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-t.C:
+		s.stuck = true
+		return fmt.Errorf("%w for %s", errStuck, WriteTimeout)
+	}
 }
 
 func (s *Session) result(seq uint32, code int, msg string) error {
