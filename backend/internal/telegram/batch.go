@@ -16,6 +16,7 @@ const (
 	stateOpen      = "open"      // messages still arriving
 	stateReady     = "ready"     // closed, files downloaded, waiting to go to the agent
 	stateHeld      = "held"      // the linked agent is gone: waits for a re-link
+	stateSending   = "sending"   // going to the deck now; found so on start, it may have gone: never sent again
 	stateDelivered = "delivered" // the deck took the prompt
 	stateDropped   = "dropped"   // a tombstone: held batches dropped by you (deleted), how many messages
 )
