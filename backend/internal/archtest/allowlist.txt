@@ -23,7 +23,6 @@ internal/accounts calls os.Rename                # config.json (R03), copyFile (
 
 # internal/admin
 internal/admin -> internal/link                  # M04: link ports and the hub become commands
-internal/admin -> internal/server                # D05: ports and rule errors leave the HTTP package
 internal/admin calls os.Rename                   # config.json (R03), firmware uploads (H01) # removed by M04
 
 # internal/agentmap
@@ -54,14 +53,10 @@ internal/daemon -> internal/iterm2               # I05
 internal/daemon -> internal/orca                 # I03
 internal/daemon -> internal/paths                # I10
 internal/daemon -> internal/proc                 # I10
-internal/daemon -> internal/server               # D05: ports leave the HTTP package
 internal/daemon -> internal/term                 # I10
 internal/daemon -> internal/tmux                 # I03
 internal/daemon -> os/exec                       # I10
 internal/daemon calls os.Rename                  # config.json in settings.go # removed by R03
-
-# internal/demo
-internal/demo -> internal/server                 # D05
 
 # internal/devices
 internal/devices -> internal/infrastructure/filestore # devices.json, mcp-tokens.json # removed by M02

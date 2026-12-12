@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/header"
@@ -22,7 +24,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/term"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
@@ -409,7 +410,7 @@ func (d *Daemon) Hook(agentID string, body []byte) error {
 		lookedAt(e, front != "" && front == e.TmuxName) // finished while you were watching it
 		return changed
 	}) {
-		return server.ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	if scan {
 		// The dialog renders a moment after the hook fires.
@@ -428,7 +429,7 @@ func (d *Daemon) Hook(agentID string, body []byte) error {
 }
 
 // Create starts a new agent in a detached tmux session and returns its id.
-func (d *Daemon) Create(o server.CreateOpts) (string, error) {
+func (d *Daemon) Create(o controller.CreateOpts) (string, error) {
 	dir, title, tool := o.Dir, o.Title, o.Tool
 	if dir == "" {
 		return "", errors.New("dir required")
@@ -570,17 +571,17 @@ func (d *Daemon) answer(id, promptID, key string) error {
 			return false
 		}
 		if label = o.Label; label == "" {
-			err = server.ErrBadKey
+			err = apperrors.ErrBadKey
 			return false
 		}
 		if f := claude.ActiveForm(e); f != nil {
 			if screen != "" && claude.SyncForm(e, screen) {
-				err = server.ErrStalePrompt // answered in the terminal meanwhile: show where it is now
+				err = apperrors.ErrStalePrompt // answered in the terminal meanwhile: show where it is now
 				return true
 			}
 			t, k, valid := claude.FormKeys(f, key)
 			if !valid {
-				err = server.ErrBadKey
+				err = apperrors.ErrBadKey
 				return false
 			}
 			err, tmuxName, form, text, keys = nil, e.TmuxName, true, t, k
@@ -605,7 +606,7 @@ func (d *Daemon) answer(id, promptID, key string) error {
 		return false
 	})
 	if !ok {
-		return server.ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	if err != nil {
 		return err
@@ -648,7 +649,7 @@ func (d *Daemon) Interrupt(id string) error {
 func (d *Daemon) interrupt(id string) error {
 	e, ok := d.Store.Get(id)
 	if !ok {
-		return server.ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	if h, ok := d.harnessOf(e); ok {
 		return h.interrupt(e)
@@ -673,7 +674,7 @@ func (d *Daemon) interrupt(id string) error {
 func (d *Daemon) Focus(id string) error {
 	e, ok := d.Store.Get(id)
 	if !ok {
-		return server.ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	if h, ok := d.harnessOf(e); ok {
 		return h.focus(e)
@@ -757,7 +758,7 @@ func (d *Daemon) Focus(id string) error {
 func (d *Daemon) Dismiss(id string) error {
 	e, ok := d.Store.Get(id)
 	if !ok {
-		return server.ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	if h, ok := d.harnessOf(e); ok {
 		h.hide(e) // off the deck until it's active again; it keeps running in its app

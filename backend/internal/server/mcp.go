@@ -25,14 +25,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
-// Starter starts agents in a folder (the live daemon), for start_agent.
-type Starter interface {
-	Create(o CreateOpts) (string, error)
-	// WaitReady returns once the agent can take a prompt; ErrAsking when it
-	// asks something first, ErrExited when it quit.
-	WaitReady(id string, timeout time.Duration) error
-}
-
 // MCPProtocol is the protocol version this server speaks; MCPProtocols are
 // the ones it accepts from a client (and then answers with).
 const MCPProtocol = "2025-06-18"

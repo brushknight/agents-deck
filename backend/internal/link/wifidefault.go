@@ -92,7 +92,7 @@ func (w *WifiDefault) get() (wifiCreds, int, bool) {
 	return *w.cur, w.gen, true
 }
 
-// Set stores the default network (the caller checks it with server.CheckWifi).
+// Set stores the default network (the caller checks it with device.CheckWifi).
 func (w *WifiDefault) Set(ssid, password string) error {
 	if w == nil || w.Store == nil {
 		return errors.New("no secret store for the default network")

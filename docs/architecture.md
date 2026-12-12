@@ -98,6 +98,10 @@ Test files are not checked: a test may import what it needs to set the code up.
   - everything else in `application/ports/out/<role>/` (`terminal.Terminal`, `audit.Audit`,
     `notifier.Notifier`).
   - Each adapter proves it fits with `var _ repository.AgentRepository = (*Agents)(nil)`.
+  - For now, `application/ports/controller` holds what the transports drive agents through
+    (`Controller`, `Prompter`, `Starter`, ...): the daemon and the demo implement them, and the server
+    keeps their old names as aliases. They go when the agent commands and the queue move to the bus
+    (C01, C02).
 - **Results** are the shapes the API sends, in `application/ports/out/results/`: `StateResult`,
   `AgentResult`. Their JSON stays byte for byte what clients get today.
 - **Read models** in `application/readmodel/` build what screens read: the deck snapshot and the agent map.

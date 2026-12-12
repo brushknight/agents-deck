@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
 )
@@ -41,7 +41,7 @@ func (d *Daemon) Type(id, text string) error {
 func (d *Daemon) prompt(id, text string, interrupt, ahead bool) error {
 	e, ok := d.Store.Get(id)
 	if !ok {
-		return server.ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	h, inHarness := d.harnessOf(e)
 	how := prompt.Now
@@ -73,7 +73,7 @@ func (d *Daemon) prompt(id, text string, interrupt, ahead bool) error {
 		err = h.prompt(e, text)
 	case e.TmuxName == "":
 		// Never let tmux pick a session: an empty target is its "current" one.
-		return fmt.Errorf("%w: the deck has no terminal for this agent", server.ErrReadOnly)
+		return fmt.Errorf("%w: the deck has no terminal for this agent", apperrors.ErrReadOnly)
 	default:
 		err = tmuxPrompt(e.TmuxName, text)
 	}
@@ -86,8 +86,8 @@ func (d *Daemon) prompt(id, text string, interrupt, ahead bool) error {
 
 // WaitReady waits until an agent the deck just started can take a prompt:
 // its screen has drawn and stayed still for a second, and a Claude agent
-// has started its session (idle). It returns server.ErrAsking when the
-// agent asks something first (trusting the folder), server.ErrExited when
+// has started its session (idle). It returns apperrors.ErrAgentAsking when the
+// agent asks something first (trusting the folder), apperrors.ErrAgentExited when
 // it quit.
 func (d *Daemon) WaitReady(id string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
@@ -95,13 +95,13 @@ func (d *Daemon) WaitReady(id string, timeout time.Duration) error {
 	for {
 		e, ok := d.Store.Get(id)
 		if !ok {
-			return server.ErrNotFound
+			return apperrors.ErrAgentNotFound
 		}
 		switch e.A.Status {
 		case model.Exited:
-			return server.ErrExited
+			return apperrors.ErrAgentExited
 		case model.Waiting:
-			return server.ErrAsking
+			return apperrors.ErrAgentAsking
 		}
 		screen := tmux.Capture(e.TmuxName, 0)
 		if screen != last {

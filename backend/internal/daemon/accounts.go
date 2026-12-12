@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
 )
@@ -81,7 +81,7 @@ func (d *Daemon) Handoff(id, name string) (string, error) {
 	}
 	e, ok := d.Store.Get(id)
 	if !ok {
-		return "", server.ErrNotFound
+		return "", apperrors.ErrAgentNotFound
 	}
 	if e.A.Tool != "claude" || e.Sim || e.SessionID == "" {
 		return "", errors.New("only Claude sessions can move to another account")

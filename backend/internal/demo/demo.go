@@ -12,11 +12,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
@@ -383,14 +383,14 @@ func (d *Demo) Answer(id, promptID, key string) error {
 		return true
 	})
 	if !ok {
-		return server.ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	return err
 }
 
 func (d *Demo) Focus(id string) error {
 	if _, ok := d.St.Get(id); !ok {
-		return server.ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	d.St.Each(func(e *store.Entry) bool {
 		f := e.A.ID == id
@@ -408,7 +408,7 @@ func (d *Demo) Focus(id string) error {
 
 func (d *Demo) Interrupt(id string) error {
 	if !d.St.Update(id, func(e *store.Entry) bool { e.SetStatus(model.Idle); e.A.Subagents = nil; return true }) {
-		return server.ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	return nil
 }
@@ -432,7 +432,7 @@ func (d *Demo) Prompt(id, text string, interrupt bool) error {
 func (d *Demo) take(id, text string, how prompt.SendMode) error {
 	e, ok := d.St.Get(id)
 	if !ok {
-		return server.ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	_, err := agent.CanTakePrompt(target(e), how)
 	if err != nil {
@@ -458,7 +458,7 @@ func target(e store.Entry) agent.Target {
 
 func (d *Demo) Resume(id string) error {
 	if !d.St.Update(id, func(e *store.Entry) bool { e.SetStatus(model.Idle); e.A.Resumable = false; return true }) {
-		return server.ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	return nil
 }
@@ -505,7 +505,7 @@ func (d *Demo) RestoreJSON(ids []string) any {
 
 func (d *Demo) Dismiss(id string) error {
 	if !d.St.Remove(id) {
-		return server.ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	return nil
 }

@@ -9,47 +9,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 )
 
-// ProjectBook is the project list as MCP changes it. The admin service
-// keeps the list and does every check (admin/projects.go); these tools only
-// pass the arguments on. nil: MCP has no project tools.
-type ProjectBook interface {
-	ListProjects() []ProjectInfo
-	CreateProject(p ProjectInfo) (ProjectInfo, error)
-	ChangeProject(project string, c ProjectChange) (ProjectInfo, error)
-	RemoveProject(project string) error
-	// StartInProject starts an agent in one of the project's folders, with
-	// its tool and account unless o picks others.
-	StartInProject(project string, o ProjectStartOpts) (ProjectStartedAgent, error)
-}
-
-// ProjectStartOpts picks what start_agent starts in a project; each is
-// optional.
-type ProjectStartOpts struct {
-	Folder, Tool, Account, Title string
-}
-
-// ProjectStartedAgent is the agent StartInProject started.
-type ProjectStartedAgent struct {
-	ID, Project, Folder, Tool string
-}
-
-// ProjectInfo is a project as MCP shows it: its folders in full.
-type ProjectInfo struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Folders []string `json:"folders"`
-	Tool    string   `json:"tool,omitempty"`    // what its agents start with ("" = claude)
-	Account string   `json:"account,omitempty"` // the Claude account they start in ("" = the default)
-	Agents  int      `json:"agents"`            // agents on the deck working in its folders (list_projects only)
-}
-
-// ProjectChange is what update_project changes; nil and empty leave a part
-// as it is.
-type ProjectChange struct {
-	Name, Tool, Account       *string
-	AddFolders, RemoveFolders []string
-}
-
 var projectProp = prop("string", "The project: its name (any case) or its id, from list_projects.")
 
 func foldersProp(desc string) map[string]any {

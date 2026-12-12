@@ -15,9 +15,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 // Project is a piece of work you start agents in: one or more folders (an
@@ -60,8 +61,8 @@ const (
 // Starter starts agents (the live daemon); nil in demo mode and in tests
 // that don't start anything.
 type Starter interface {
-	server.Starter
-	server.Prompter
+	controller.Starter
+	controller.Prompter
 }
 
 // projectStore guards projects.json in the data folder.
@@ -441,12 +442,13 @@ func (a *Admin) StartInProject(name string, o ProjectStart) (ProjectStarted, err
 	if tool == "" {
 		tool = "claude"
 	}
-	prompt := ""
+	first := ""
 	if strings.TrimSpace(o.Prompt) != "" {
-		var err error
-		if prompt, err = server.CleanPrompt(o.Prompt); err != nil {
+		t, err := prompt.NewText(o.Prompt)
+		if err != nil {
 			return ProjectStarted{}, projectErr(http.StatusBadRequest, err.Error())
 		}
+		first = string(t)
 	}
 	account := p.Account
 	if o.Account != "" {
@@ -475,11 +477,11 @@ func (a *Admin) StartInProject(name string, o ProjectStart) (ProjectStarted, err
 	if title == "" {
 		title = p.Name
 	}
-	id, err := a.Starter.Create(server.CreateOpts{Dir: dir, Title: title, Tool: tool, Account: account})
+	id, err := a.Starter.Create(controller.CreateOpts{Dir: dir, Title: title, Tool: tool, Account: account})
 	if err != nil {
 		return ProjectStarted{}, projectErr(http.StatusBadRequest, err.Error())
 	}
-	return ProjectStarted{ID: id, Project: p.Name, Folder: dir, Tool: tool, Prompt: prompt}, nil
+	return ProjectStarted{ID: id, Project: p.Name, Folder: dir, Tool: tool, Prompt: first}, nil
 }
 
 // firstPrompt sends a started agent its first task once it is ready.
