@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 )
 
@@ -515,8 +516,7 @@ func (s *Slower) save() {
 		}
 		return
 	}
-	tmp := s.File + ".tmp"
-	if os.WriteFile(tmp, b, 0o600) == nil && os.Rename(tmp, s.File) == nil {
+	if filestore.Write(s.File, b) == nil {
 		s.saved = string(b)
 	}
 }

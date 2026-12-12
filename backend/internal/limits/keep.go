@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -112,21 +112,7 @@ func (k *Keeper) Save() error {
 	if err != nil || bytes.Equal(data, k.last) {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(k.Path), ".limits-*.json")
-	if err != nil {
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Rename(tmp.Name(), k.Path); err != nil {
-		os.Remove(tmp.Name())
+	if err := filestore.Write(k.Path, data); err != nil {
 		return err
 	}
 	k.last = data

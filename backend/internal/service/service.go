@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 )
 
@@ -85,7 +86,7 @@ func WritePID(path string) (remove func(), err error) {
 	if pid, ok := ReadPID(path); ok && pid != os.Getpid() && proc.Alive(pid) {
 		return func() {}, fmt.Errorf("%s names process %d, still running: is the service running twice?", path, pid)
 	}
-	if err := os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
+	if err := filestore.Write(path, []byte(strconv.Itoa(os.Getpid())+"\n")); err != nil {
 		return func() {}, err
 	}
 	return func() {

@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // Unit is the systemd user unit of the service.
@@ -113,7 +115,7 @@ func (s *Systemd) Install(out io.Writer) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, []byte(s.UnitFile()), 0o644); err != nil {
+	if err := filestore.WriteMode(path, []byte(s.UnitFile()), 0o644); err != nil {
 		return err
 	}
 	_, _ = s.ctl("daemon-reload")
