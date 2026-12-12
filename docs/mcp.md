@@ -190,8 +190,9 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
     changes (you run a turn, or answer a question). It is then typed in once. If the deck stopped
     after pasting it and before Enter, its text is still in the agent's input box: clear the box first,
     or the agent gets the text twice.
-  - One short gap is left: Enter pressed, and the deck stopped before it saved the typed mark (a few
-    milliseconds). That prompt is typed in a second time, after the next status change.
+  - One short gap is left: Enter pressed, and the deck stopped before it saved the typed mark (the
+    time to write the file, tens of milliseconds). That prompt is typed in a second time, after the
+    next status change.
 - **Every tool.** The deck keeps the queue itself, so Claude Code, Codex and shells behave the same:
   each queued prompt goes in through the same path as `now`. An agent whose status the deck can't
   see gets it at once.
