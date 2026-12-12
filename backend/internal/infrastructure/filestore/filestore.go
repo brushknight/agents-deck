@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"syscall"
 	"time"
 )
 
@@ -66,11 +67,30 @@ func Write(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := rename(name, path); err != nil {
+	if err := renameOver(name, path); err != nil {
 		return err
 	}
 	done = true
 	return syncDir(dir)
+}
+
+// renameOver renames from over to. On Windows a file someone has open, or
+// that another rename is replacing at that moment, can't be replaced: it
+// tries again for up to a second.
+func renameOver(from, to string) error {
+	err := rename(from, to)
+	for i := 0; err != nil && runtime.GOOS == "windows" && busy(err) && i < 50; i++ {
+		time.Sleep(20 * time.Millisecond)
+		err = rename(from, to)
+	}
+	return err
+}
+
+// busy says whether err is Windows refusing a rename for now: access denied
+// (fs.ErrPermission) or a sharing violation (error 32).
+func busy(err error) bool {
+	var errno syscall.Errno
+	return errors.Is(err, fs.ErrPermission) || errors.As(err, &errno) && errno == 32
 }
 
 // WriteJSON writes v as indented JSON (two spaces) with a newline at the end.
