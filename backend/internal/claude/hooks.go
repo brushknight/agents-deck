@@ -93,8 +93,41 @@ func (ev Event) asksYou() bool {
 }
 
 // Apply folds one hook event into the agent. It returns true when the agent
-// changed and whether the pane should be scanned for prompt options.
+// changed and whether the pane should be scanned for prompt options. What
+// the event needs from the transcript is read here; ApplyRead takes it
+// read already, outside the store's lock.
 func Apply(e *sessions.Entry, ev Event) (changed, scanPane bool) {
+	return ApplyRead(e, ev, HookRead{})
+}
+
+// HookRead is what a hook event needs from the agent's transcript, read by
+// ReadForHook before the store's lock is taken: for Stop, the reply and the
+// background subagents.
+type HookRead struct {
+	ok    bool
+	tail  TailRead
+	since time.Time // the run the subagents were read for (RunSince)
+	subs  []model.Subagent
+}
+
+// ReadForHook reads what ev will need from e's transcript, without touching
+// e (a copy, taken before the lock). Only Stop reads anything.
+func ReadForHook(e sessions.Entry, ev Event) HookRead {
+	if ev.Name != "Stop" || ev.fromSubagent() {
+		return HookRead{}
+	}
+	path, off := e.Transcript, e.Offset
+	if ev.TranscriptPath != "" && path != ev.TranscriptPath && !strings.Contains(ev.TranscriptPath, "/subagents/") {
+		path, off = ev.TranscriptPath, 0 // as Apply will set it
+	}
+	since := e.RunSince()
+	return HookRead{ok: true, tail: ReadTail(path, off), since: since, subs: Subagents(path, since, Now())}
+}
+
+// ApplyRead is Apply with what the event needs from the transcript read
+// already (ReadForHook). A read that no longer fits the agent (another read
+// moved it on meanwhile) is taken again here, as Apply would.
+func ApplyRead(e *sessions.Entry, ev Event, r HookRead) (changed, scanPane bool) {
 	working := e.A.Status == model.Running && !e.Background // in a turn, by its hooks
 	sub := ev.fromSubagent()
 	if sub && !ev.asksYou() {
@@ -216,13 +249,22 @@ func Apply(e *sessions.Entry, ev Event) (changed, scanPane bool) {
 		e.A.Unseen = true // finished: hungry until you look at it (the daemon clears it if you are)
 		// Its reply is the last answer: read it now, so it shows with the idle
 		// status, and keep it even when the transcript marks no end of turn.
-		Tail(e)
+		fits := r.ok && r.tail.path == e.Transcript && r.tail.from == e.Offset
+		if fits {
+			ApplyTail(e, r.tail)
+		} else {
+			Tail(e)
+		}
 		if e.Answer != "" {
 			CommitAnswer(e)
 		}
 		// Its background subagents may still work: then it goes on running
 		// for them, without showing idle in between.
-		e.A.Subagents = Subagents(e.Transcript, e.RunSince(), Now())
+		if fits && r.since.Equal(e.RunSince()) {
+			e.A.Subagents = r.subs
+		} else {
+			e.A.Subagents = Subagents(e.Transcript, e.RunSince(), Now())
+		}
 		if len(e.A.Subagents) > 0 {
 			ShowBackground(e)
 		} else {

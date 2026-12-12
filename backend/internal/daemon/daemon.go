@@ -507,9 +507,15 @@ func (d *Daemon) Hook(agentID string, body []byte) error {
 	d.mu.Lock()
 	front := d.front
 	d.mu.Unlock()
+	// What the event needs from the transcript is read first, without the
+	// store's lock; the lock is held only to fold it in.
+	var read claude.HookRead
+	if cur, ok := d.Store.Get(agentID); ok {
+		read = claude.ReadForHook(cur, ev)
+	}
 	if !d.Store.Update(agentID, func(e *store.Entry) bool {
 		var changed bool
-		changed, scan = claude.Apply(e, ev)
+		changed, scan = claude.ApplyRead(e, ev, read)
 		lookedAt(e, front != "" && front == e.TmuxName) // finished while you were watching it
 		return changed
 	}) {

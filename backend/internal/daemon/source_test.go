@@ -3,8 +3,10 @@
 package daemon
 
 import (
+	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -62,5 +64,59 @@ func TestTickReadsThroughTheSource(t *testing.T) {
 	}
 	if len(src.reads) != 2 {
 		t.Errorf("reads: %v", src.reads)
+	}
+}
+
+// The Stop hook reads its transcript (the reply, the subagents) before it
+// takes the store's lock: a transcript slow to read (a pipe nobody writes
+// to yet) holds up the hook, never another agent's Get.
+func TestStopHookReadsOutsideTheStore(t *testing.T) {
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "slow.jsonl")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Skip("no named pipes here:", err)
+	}
+	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true", reporting: map[string]bool{}}
+	d.Store.Add(&store.Entry{Transcript: fifo, A: model.Agent{ID: "slow", Tool: "claude", Status: model.Running}})
+	d.Store.Add(&store.Entry{A: model.Agent{ID: "other", Tool: "shell", Status: model.Idle}})
+
+	hooked := make(chan error, 1)
+	go func() { hooked <- d.Hook("slow", []byte(`{"hook_event_name": "Stop"}`)) }()
+	// Each read of the pipe ends 300 ms after it starts, when a writer comes
+	// and goes; meanwhile another agent is read again and again.
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(300 * time.Millisecond):
+			}
+			if w, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+				w.Close()
+			}
+		}
+	}()
+	var worst time.Duration
+	for done := false; !done; {
+		select {
+		case err := <-hooked:
+			if err != nil {
+				t.Fatal(err)
+			}
+			done = true
+		default:
+			t0 := time.Now()
+			d.Store.Get("other")
+			worst = max(worst, time.Since(t0))
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	if worst > 150*time.Millisecond {
+		t.Fatalf("Get waited %v for the Stop hook's read", worst)
+	}
+	if e, _ := d.Store.Get("slow"); e.A.Status != model.Idle {
+		t.Errorf("after Stop: %s", e.A.Status)
 	}
 }
