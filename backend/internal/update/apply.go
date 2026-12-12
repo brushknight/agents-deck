@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 )
 
 // appRestart runs detached after the bundle swap: the new bundle's agentctl
@@ -133,14 +135,9 @@ func InstalledMacApp() string {
 	return ""
 }
 
-// besideAppMessage: a separate agentctl on a Mac that also has the app. Only
-// the app updates: replacing this copy alone would leave the command and the
-// app on different versions, and the service would move to this copy.
-func (u *Updater) besideAppMessage() string {
-	return "This agentctl is a separate copy (" + u.Exe + "); the agents deck app at " + u.MacApp +
-		" has its own and updates itself. Update the app in its Settings › Updates (or run agentctl update while the service runs). " +
-		"To keep the command on the app's version, delete this copy and turn on Settings › General › The agentctl command."
-}
+// besideAppMessage: a separate agentctl on a Mac that also has the app (the
+// rule is domain/update's).
+func (u *Updater) besideAppMessage() string { return updaterule.BesideAppMessage(u.Exe, u.MacApp) }
 
 var bundleExeRe = regexp.MustCompile(`<key>CFBundleExecutable</key>\s*<string>([^<]+)</string>`)
 

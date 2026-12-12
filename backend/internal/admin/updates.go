@@ -7,8 +7,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/update"
 )
 
 const catalogTTL = 15 * time.Minute
@@ -64,7 +65,7 @@ func (a *Admin) loadCatalog(ctx context.Context) (firmware.Catalog, error) {
 func (a *Admin) releaseKey() bool {
 	switch c := a.Firmware.(type) {
 	case *firmware.Client:
-		return c.Releases != nil && c.Releases.Key != nil
+		return c.Releases != nil && c.Releases.HasKey()
 	case interface{ HasReleaseKey() bool }: // the demo's
 		return c.HasReleaseKey()
 	}
@@ -100,7 +101,7 @@ func (a *Admin) updateMode() string {
 // UpdateView is GET /admin/v1/update: the updater's state, the mode and when
 // it last looked.
 type UpdateView struct {
-	update.State
+	installer.State
 	Mode       string    `json:"mode"`
 	Checked    time.Time `json:"checked,omitzero"`
 	ReleaseKey bool      `json:"releaseKey"`
@@ -138,12 +139,12 @@ func (a *Admin) check(ctx context.Context, install bool) error {
 	if err != nil {
 		return err
 	}
-	if st.State == update.StateAvailable && !update.NotifyOnly(st.Install) && st.Message == "" {
+	if st.State == updaterule.StateAvailable && !updaterule.NotifyOnly(st.Install) && st.Message == "" {
 		if st, err = a.Updater.Download(ctx); err != nil {
 			return err
 		}
 	}
-	if install && st.State == update.StateReady {
+	if install && st.State == updaterule.StateReady {
 		log.Printf("update: installing %s by itself (updates: auto)", st.Version)
 		return a.Updater.Apply(ctx)
 	}
@@ -215,17 +216,17 @@ func (a *Admin) updateApply(w http.ResponseWriter, r *http.Request) {
 	}
 	st := a.Updater.State()
 	switch {
-	case st.State == update.StateDisabled:
+	case st.State == updaterule.StateDisabled:
 		msg := st.Message
 		if msg == "" {
-			msg = update.ErrNoReleaseKey.Error()
+			msg = updaterule.ErrNoReleaseKey.Error()
 		}
 		writeErr(w, http.StatusConflict, msg)
 		return
-	case update.NotifyOnly(st.Install):
+	case updaterule.NotifyOnly(st.Install):
 		writeErr(w, http.StatusConflict, st.Message)
 		return
-	case st.State == update.StateNone && st.Version != "":
+	case st.State == updaterule.StateNone && st.Version != "":
 		writeErr(w, http.StatusConflict, "agents deck is up to date")
 		return
 	}

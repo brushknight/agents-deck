@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/releases"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 )
 
@@ -55,15 +56,14 @@ type Releases struct {
 	mu sync.Mutex // one download at a time into the cache
 }
 
-// Release is one release's checksum file. Signed means its signature
-// verified against the release key; only then are its files used.
-type Release struct {
-	Version string
-	Sums    map[string]string // file name to sha256 (hex)
-	Signed  bool
-	raw     []byte
-	sig     []byte
-}
+// Release is one release's checksum file (the releases port's). Signed means
+// its signature verified against the release key; only then are its files used.
+type Release = releases.Release
+
+var _ releases.Source = (*Releases)(nil)
+
+// HasKey: this build has a release key, so it can check downloads.
+func (r *Releases) HasKey() bool { return r != nil && r.Key != nil }
 
 // NewReleases reads releases from GitHub (or AGENTS_DECK_BASE_URL) with the
 // key built into this binary, caching under paths.Data()/releases.
@@ -174,7 +174,7 @@ func (r *Releases) fetchSums(ctx context.Context, version string) (*Release, err
 	if err != nil {
 		return nil, fmt.Errorf("checking for a release: %w", err)
 	}
-	rel := &Release{raw: raw}
+	rel := &Release{Raw: raw}
 	if rel.Sums, err = ParseSums(raw); err != nil {
 		return nil, err
 	}
@@ -192,7 +192,7 @@ func (r *Releases) fetchSums(ctx context.Context, version string) (*Release, err
 		if err := Verify(r.Key, raw, sig); err != nil {
 			return nil, err
 		}
-		rel.sig, rel.Signed = sig, true
+		rel.Sig, rel.Signed = sig, true
 	}
 	return rel, nil
 }
@@ -242,7 +242,7 @@ func (r *Releases) cached(version string) *Release {
 	if v, err := versionOfSums(sums); err != nil || v != version {
 		return nil
 	}
-	return &Release{Version: version, Sums: sums, Signed: true, raw: raw, sig: sig}
+	return &Release{Version: version, Sums: sums, Signed: true, Raw: raw, Sig: sig}
 }
 
 func (r *Releases) store(rel *Release) {
@@ -250,8 +250,8 @@ func (r *Releases) store(rel *Release) {
 	if os.MkdirAll(d, 0o700) != nil {
 		return
 	}
-	_ = writeAtomic(filepath.Join(d, SumsFile), rel.raw)
-	_ = writeAtomic(filepath.Join(d, SigFile), rel.sig)
+	_ = writeAtomic(filepath.Join(d, SumsFile), rel.Raw)
+	_ = writeAtomic(filepath.Join(d, SigFile), rel.Sig)
 }
 
 // Cached is the path of a release file already downloaded and checked, or "".

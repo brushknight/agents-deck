@@ -39,7 +39,9 @@ func TestIndexReplicates(t *testing.T) {
 	runNode(t, b)
 
 	// Within 2 s on the other machine, labelled, with an @tag id.
-	waitFor(t, "studio's agent on attic", 2*time.Second, func() bool { _, ok := remote(b, "k3f9a2"); return ok })
+	// Reachable comes from attic's own heartbeat, the record from studio's
+	// push: two links, in either order, so wait for both.
+	waitFor(t, "studio's agent on attic", 2*time.Second, func() bool { x, ok := remote(b, "k3f9a2"); return ok && x.Reachable })
 	got, _ := remote(b, "k3f9a2")
 	if got.ID != "k3f9a2@s" || got.Machine != "studio" || got.MachineTag != "s" || !got.Reachable || got.Title != "shop api" {
 		t.Fatalf("on attic: %+v", got)

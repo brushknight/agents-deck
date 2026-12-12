@@ -8,38 +8,31 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 )
 
-// States of an update.
+// States of an update (domain/update's).
 const (
-	StateNone       = "none"       // up to date (or nothing known yet)
-	StateAvailable  = "available"  // a newer release exists
-	StateReady      = "ready"      // downloaded and checked, waiting to be installed
-	StateInstalling = "installing" // Apply started; the service and app restart
-	StateDisabled   = "disabled"   // this build never updates itself (no release key, or built from source)
+	StateNone       = updaterule.StateNone
+	StateAvailable  = updaterule.StateAvailable
+	StateReady      = updaterule.StateReady
+	StateInstalling = updaterule.StateInstalling
+	StateDisabled   = updaterule.StateDisabled
 )
 
-// State is what the updater knows. Message says, from the user's side, what
-// to do when the update can't happen here (no release key, a .deb, a build
-// from source).
-type State struct {
-	State   string `json:"state"`
-	Current string `json:"current"`
-	Version string `json:"version,omitempty"` // the latest release
-	Notes   string `json:"notes,omitempty"`   // what's new, when the release says
-	Error   string `json:"error,omitempty"`
-	Message string `json:"message,omitempty"`
-	Install string `json:"install"`        // InstallKind
-	Page    string `json:"page,omitempty"` // where to download it by hand
-}
+// State is what the updater knows: the installer port's State.
+type State = installer.State
 
-// ErrNotSelfUpdating: this install is updated some other way (State.Message says how).
-var ErrNotSelfUpdating = errors.New("this copy of agents deck doesn't update itself")
+// ErrNotSelfUpdating: this install is updated some other way (State.Message
+// says how). It is domain/update's, so errors.Is matches either name.
+var ErrNotSelfUpdating = updaterule.ErrNotSelfUpdating
 
 const maxNotes = 256 << 10
 
-// Updater checks for, downloads and installs new releases of agents deck.
-// It's safe for concurrent use.
+// Updater checks for, downloads and installs new releases of agents deck:
+// the installer port's adapter. It's safe for concurrent use.
 type Updater struct {
 	Current string // this build's version
 	Kind    string // InstallKind
@@ -58,6 +51,8 @@ type Updater struct {
 	state State
 	rel   *Release
 }
+
+var _ installer.Installer = (*Updater)(nil)
 
 // New is an Updater for the running binary, reading GitHub releases (or
 // AGENTS_DECK_BASE_URL) with the built-in release key.
@@ -117,37 +112,15 @@ func (u *Updater) Check(ctx context.Context) (State, error) {
 	}
 	u.rel = rel
 	s := u.base(State{Version: rel.Version, Page: u.Releases.PageURL(rel.Version)})
-	newer := Newer(rel.Version, u.Current)
-	if newer {
+	if Newer(rel.Version, u.Current) {
 		if b, err := u.Releases.Read(ctx, rel, NotesFile, maxNotes); err == nil {
 			s.Notes = string(b)
 		}
 	}
-	switch {
-	case u.Kind == KindSource:
-		s.State = StateDisabled
-		s.Message = "This is a development build, built from source. It never updates itself: pull the code and build it again."
-	case !rel.Signed:
-		s.State = StateDisabled
-		s.Message = "This build has no release key, so it can't check that a download is genuine and never installs one."
-		if newer {
-			s.Message += " Version " + rel.Version + " is out: download it from " + s.Page + "."
-		}
-	case !newer:
-		s.State = StateNone
-	case u.Kind == KindDeb:
-		s.State = StateAvailable
-		s.Message = "Installed with the system's package manager, so it doesn't update itself. " +
-			"Download the new .deb from " + s.Page + " and install it (sudo apt install ./<file>.deb)."
-	case u.Kind == KindZip:
-		s.State = StateAvailable
-		s.Message = "This agentctl.exe was unzipped by hand, so it doesn't update itself. " +
-			"Download the new installer or .zip from " + s.Page + "."
-	case u.MacApp != "":
-		s.State = StateAvailable
-		s.Message = u.besideAppMessage()
-	default:
-		s.State = StateAvailable
+	o := updaterule.OfferFor(updaterule.Release{Kind: u.Kind, Current: u.Current, Latest: rel.Version,
+		Signed: rel.Signed, Page: s.Page, Exe: u.Exe, MacApp: u.MacApp})
+	s.State, s.Message = o.State, o.Message
+	if o.SelfUpdate {
 		if names, err := u.assets(rel); err != nil {
 			s.Message = err.Error() + " Download it from " + s.Page + "."
 		} else if u.allCached(rel, names) {

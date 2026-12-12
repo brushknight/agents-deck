@@ -225,7 +225,7 @@ func firmwareCmd(args []string) error {
 	}
 	printLocalBuilds()
 	printYourBoards()
-	if c.Releases.Key == nil {
+	if !c.Releases.HasKey() {
 		fmt.Println("\nThis copy of agents deck was built from source (no release key): it lists the release's firmware but never downloads or installs it.")
 		fmt.Println("Firmware built on this computer installs in one click: agentctl firmware add <folder>, then Install on the board's row in Settings, Boards (or agentctl devices update <name>).")
 	}

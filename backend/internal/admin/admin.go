@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"github.com/brushknight/agents-deck/backend/internal/ble"
 	"github.com/brushknight/agents-deck/backend/internal/cpuguard"
@@ -27,7 +28,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 	"github.com/brushknight/agents-deck/backend/internal/service"
 	"github.com/brushknight/agents-deck/backend/internal/store"
-	"github.com/brushknight/agents-deck/backend/internal/update"
 )
 
 // Flasher talks to a board's ROM bootloader on a serial port it opens
@@ -41,13 +41,9 @@ type Firmware interface {
 	Image(ctx context.Context, board, version string) (string, error)
 }
 
-// Updater checks for and installs new versions of agents deck (update.Updater).
-type Updater interface {
-	State() update.State
-	Check(ctx context.Context) (update.State, error)
-	Download(ctx context.Context) (update.State, error)
-	Apply(ctx context.Context) error
-}
+// Updater checks for and installs new versions of agents deck: the installer
+// port. update.Updater is the real one; demo mode uses update.Demo.
+type Updater = installer.Installer
 
 // OTA offers a board on Wi-Fi a new firmware version, which it then downloads
 // from the service over its own link (link.Hub.OfferFirmware). Its progress
