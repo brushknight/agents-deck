@@ -200,7 +200,10 @@ func TestBrokenConfigTmuxServer(t *testing.T) {
 	}
 	t.Setenv("AGENTSTERM_TMUX_SOCKET", "agentsdeck-test")
 	refused("a tmux server but the real dashboard port")
-	for _, addr := range []string{"0.0.0.0:17461", "192.0.2.7:17461", ":17461", "127.0.0.1:0", "127.0.0.1"} {
+	for _, addr := range []string{"0.0.0.0:17461", "192.0.2.7:17461", ":17461", "127.0.0.1:0", "127.0.0.1",
+		// a port of its own: a number from 1024 to 65535, not the real deck's
+		"127.0.0.1:7340", "127.0.0.1:http", "127.0.0.1:99999", "127.0.0.1:-1", "127.0.0.1:00", "127.0.0.1:1023",
+		"127.0.0.1:017461", "127.0.0.1:+17461"} {
 		t.Setenv("AGENTSTERM_LOCAL_ADDR", addr)
 		refused("dashboard " + addr)
 	}
@@ -211,9 +214,12 @@ func TestBrokenConfigTmuxServer(t *testing.T) {
 	if c := closedConfig(errors.New("x")); c.LocalAddr != "127.0.0.1:17461" {
 		t.Errorf("a test deck's dashboard: %q", c.LocalAddr)
 	}
+	t.Setenv("AGENTSTERM_HOME", "")
+	if c := closedConfig(errors.New("x")); c.LocalAddr != "127.0.0.1:7340" {
+		t.Errorf("the default data folder takes AGENTSTERM_LOCAL_ADDR: %q", c.LocalAddr) // the real deck keeps its port
+	}
 	t.Setenv("AGENTSTERM_TMUX_SOCKET", "")
 	t.Setenv("AGENTSTERM_LOCAL_ADDR", "")
-	t.Setenv("AGENTSTERM_HOME", "")
 	if err := brokenConfigStop(broken); err != nil {
 		t.Errorf("the default data folder: %v", err)
 	}

@@ -451,14 +451,15 @@ deck stays closed until it restarts, even if the file is fixed while it runs. Wh
 on a tmux server the file names (`tmuxSocket`) show as gone, and agents start without the file's
 `claudeArgs`.
 
-The Telegram bridge has its own files (`telegram.json` and its tokens) and isn't governed by
-`config.json`: a bot set up there keeps taking prompts while the deck is closed, as it does with a good
-file.
+The Telegram bridge and Bluetooth boards have their own files (`telegram.json` and its tokens, and
+`devices.json`) and aren't governed by `config.json`: a bot set up there keeps taking prompts, and a
+board added over Bluetooth stays linked with its scope, while the deck is closed, as with a good file.
 
 A test deck (its own `AGENTSTERM_HOME`) with a broken `config.json` doesn't start, and no `agentctl`
 command but `status` and `doctor` runs on it: it can't tell which tmux server and dashboard port are its
 own, and the defaults belong to the real deck. `AGENTSTERM_TMUX_SOCKET` and
-`AGENTSTERM_LOCAL_ADDR=127.0.0.1:<port>` name both and let it start, closed. A missing `config.json` is
+`AGENTSTERM_LOCAL_ADDR=127.0.0.1:<port>` name both and let it start, closed. The port is a number from
+1024 to 65535 and not 7340, the real deck's. A missing `config.json` is
 the first run, with the defaults.
 
 **Secrets in prompts.** A key pasted into a prompt stays out of everything the deck sends. Where the

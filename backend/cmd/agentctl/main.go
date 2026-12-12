@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -1279,7 +1280,7 @@ func (c fileConfig) problem() string {
 	return fmt.Sprintf("config.json is broken (%v). Until it's fixed the deck starts closed: "+
 		"no network listener for devices, no Codex, Orca, herdr or cmux watchers, every other setting at its default "+
 		"and no changes to settings; agents on a tmux server the file names show as gone. "+
-		"Telegram has its own files and keeps running. "+
+		"Telegram and boards linked over Bluetooth have their own files and keep running. "+
 		"Fix %s, then restart the service.", c.Broken, paths.Config())
 }
 
@@ -1302,11 +1303,16 @@ func brokenConfigStop(cfg fileConfig) error {
 }
 
 // testLocalAddr is AGENTSTERM_LOCAL_ADDR when it is an address on
-// 127.0.0.1 (the dashboard never listens anywhere else), else "".
+// 127.0.0.1 (the dashboard never listens anywhere else) and on a port of
+// its own: a number from 1024 to 65535, and not the real deck's 7340. Else "".
 func testLocalAddr() string {
 	v := os.Getenv("AGENTSTERM_LOCAL_ADDR")
 	host, port, err := net.SplitHostPort(v)
-	if err != nil || host != "127.0.0.1" || port == "" || port == "0" {
+	if err != nil || host != "127.0.0.1" {
+		return ""
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || strconv.Itoa(n) != port || n < 1024 || n > 65535 || n == 7340 {
 		return ""
 	}
 	return v
