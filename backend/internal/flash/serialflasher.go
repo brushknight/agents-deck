@@ -17,8 +17,11 @@ type SerialFlasher struct{}
 
 var _ flasher.Flasher = SerialFlasher{}
 
+// openSerial opens the port (tests put a simulated board behind it).
+var openSerial = func(path string, baud int) (serial.Port, error) { return serial.Open(path, baud) }
+
 func (SerialFlasher) Probe(ctx context.Context, port serialports.Info) (Chip, error) {
-	p, err := serial.Open(port.Path, 115200)
+	p, err := openSerial(port.Path, 115200)
 	if err != nil {
 		return Chip{}, fmt.Errorf("couldn't open %s: %w", port.Path, err)
 	}
@@ -27,7 +30,7 @@ func (SerialFlasher) Probe(ctx context.Context, port serialports.Info) (Chip, er
 }
 
 func (SerialFlasher) Write(ctx context.Context, port serialports.Info, image io.Reader, size int64, offset uint32, prog Progress) error {
-	p, err := serial.Open(port.Path, 115200)
+	p, err := openSerial(port.Path, 115200)
 	if err != nil {
 		return fmt.Errorf("couldn't open %s: %w", port.Path, err)
 	}
