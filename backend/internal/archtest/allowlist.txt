@@ -29,9 +29,6 @@ internal/agentmap -> os                          # reads positions.json # remove
 # internal/ble
 internal/ble -> internal/link                    # H03: Bluetooth is a Deck Link carrier behind a port
 
-# internal/claude
-internal/claude calls os.Rename                  # account status cache # removed by I04
-
 # internal/cpuguard
 internal/cpuguard -> internal/infrastructure/filestore # slowed.json # removed by P02
 internal/cpuguard -> internal/proc               # P02: process readings behind a port
