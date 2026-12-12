@@ -55,6 +55,14 @@ var (
 	ErrRefused = errors.New("refused")
 )
 
+// ErrTypedPartly: typing a prompt failed after its text went in (Enter
+// didn't go), so the text may sit in the agent's input box. A prompt
+// refused before any key has no such kind.
+var ErrTypedPartly = errors.New("typed in part")
+
+// TypedPartly marks err as ErrTypedPartly.
+func TypedPartly(err error) error { return kindError{err, ErrTypedPartly} }
+
 // Invalid marks err as ErrInvalid.
 func Invalid(err error) error { return kindError{err, ErrInvalid} }
 

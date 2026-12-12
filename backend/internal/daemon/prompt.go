@@ -34,14 +34,14 @@ func (d *Daemon) Prompt(id, text string, interrupt bool) error {
 	return d.stampActive(id, err)
 }
 
-// PromptClean is Prompt for a prompt the queue put back after a crash or a
-// failed send: its text may sit in the agent's input box already, pasted
-// without Enter. It empties the box's lines first, so the prompt isn't
-// typed onto what is there. An app whose terminal can't clear a line
-// (herdr, cmux) gets the prompt as Prompt types it.
-func (d *Daemon) PromptClean(id, text string) error {
+// PromptClean is Prompt for an agent whose input box may hold text the
+// queue pasted without Enter (a crash or a failed send): it empties lines
+// lines of the box first, so the prompt isn't typed onto what is there. An
+// app whose terminal can't clear a line (herdr, cmux) gets the prompt as
+// Prompt types it.
+func (d *Daemon) PromptClean(id, text string, lines int) error {
 	unlock := d.agents.Lock(id)
-	err := d.promptHow(id, text, false, false, true)
+	err := d.promptHow(id, text, false, false, max(lines, 1))
 	unlock()
 	return d.stampActive(id, err)
 }
@@ -59,11 +59,12 @@ func (d *Daemon) Type(id, text string) error {
 // prompt checks that the agent can take the prompt, then types it. The
 // caller holds the agent's lock, so nothing else acts on it in between.
 func (d *Daemon) prompt(id, text string, interrupt, ahead bool) error {
-	return d.promptHow(id, text, interrupt, ahead, false)
+	return d.promptHow(id, text, interrupt, ahead, 0)
 }
 
-// promptHow is prompt, with clean: empty the input line first (PromptClean).
-func (d *Daemon) promptHow(id, text string, interrupt, ahead, clean bool) error {
+// promptHow is prompt, with clear: the input box lines to empty first
+// (PromptClean); 0 empties none.
+func (d *Daemon) promptHow(id, text string, interrupt, ahead bool, clear int) error {
 	e, ok := d.Store.Get(id)
 	if !ok {
 		return apperrors.ErrAgentNotFound
@@ -103,8 +104,8 @@ func (d *Daemon) promptHow(id, text string, interrupt, ahead, clean bool) error 
 	default:
 		t, h = d.tmuxTerm(), tmuxHandle(e)
 	}
-	if clean {
-		err = clearInput(t, h, text)
+	if clear > 0 {
+		err = clearInput(t, h, clear)
 		if errors.Is(err, terminal.ErrNoKey) {
 			log.Printf("prompt %s: %s can't clear the input line; typing the prompt without", id, appName(e.A.App))
 			err = nil
@@ -162,11 +163,11 @@ func (d *Daemon) WaitReady(id string, timeout time.Duration) error {
 // fold a long paste into one line.
 const maxClearLines = 100
 
-// clearInput empties as many lines of the input box as text has, from the
-// last up: each line is cleared, then Backspace joins it to the one above.
-// On a box that is empty already it changes nothing.
-func clearInput(t terminal.Terminal, h terminal.Handle, text string) error {
-	n := min(strings.Count(text, "\n")+1, maxClearLines)
+// clearInput empties lines lines of the input box (at most maxClearLines),
+// from the last up: each line is cleared, then Backspace joins it to the
+// one above. On a box that is empty already it changes nothing.
+func clearInput(t terminal.Terminal, h terminal.Handle, lines int) error {
+	n := min(lines, maxClearLines)
 	keys := make([]terminal.Key, 0, 2*n)
 	for range n - 1 {
 		keys = append(keys, terminal.ClearLine, terminal.Backspace)
@@ -189,5 +190,9 @@ func typePrompt(t terminal.Terminal, h terminal.Handle, text string) error {
 		return err
 	}
 	time.Sleep(beforeEnter)
-	return t.Send(h, "", terminal.Enter)
+	if err := t.Send(h, "", terminal.Enter); err != nil {
+		// The text is in the box without Enter.
+		return apperrors.TypedPartly(err)
+	}
+	return nil
 }

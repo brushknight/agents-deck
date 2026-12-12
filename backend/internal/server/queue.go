@@ -14,9 +14,11 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	queuerule "github.com/brushknight/agents-deck/backend/internal/domain/queue"
@@ -51,10 +53,11 @@ type delivery struct {
 	retry    map[string]time.Time // typing failed: not before then
 	missing  map[string]time.Time // off the deck since
 	unsaved  map[string]unsaved   // by prompt id: a put-back or done-mark not saved yet
-	// clean: prompts put back after a crash or a failed send, by id. Their
-	// text may sit in the agent's input box: the box is emptied before they
-	// are typed again (CleanPrompter).
-	clean map[string]bool
+	// clean: agents whose input box may hold a queued prompt pasted without
+	// Enter (a crash or a failed send), by agent: the lines to empty before
+	// the next prompt is typed, whichever it is (CleanPrompter). In memory
+	// only.
+	clean map[string]int
 }
 
 type sentMark struct {
@@ -100,7 +103,7 @@ func (d *delivery) init() {
 		d.sent = map[string]sentMark{}
 		d.retry, d.missing = map[string]time.Time{}, map[string]time.Time{}
 		d.held, d.unsaved = map[string]heldMark{}, map[string]unsaved{}
-		d.clean = map[string]bool{}
+		d.clean = map[string]int{}
 	}
 }
 
@@ -176,7 +179,7 @@ func (s *Server) settle(first bool) {
 					since = e.A.StatusSince
 				}
 				d.held[it.Agent] = heldMark{since: since, why: heldStopped}
-				d.clean[it.ID] = true
+				d.dirty(it)
 				log.Printf("queue %s: %s was being typed in when the deck stopped: first in the queue again, which holds until the agent's status changes", it.Agent, it.ID)
 			} else {
 				log.Printf("queue %s: %s was typed in before the deck stopped: done", it.Agent, it.ID)
@@ -184,6 +187,12 @@ func (s *Server) settle(first bool) {
 		}
 		d.mu.Unlock()
 	}
+}
+
+// dirty notes that it may sit in its agent's input box without Enter (call
+// with d.mu held).
+func (d *delivery) dirty(it queue.Item) {
+	d.clean[it.Agent] = max(d.clean[it.Agent], strings.Count(it.Text, "\n")+1)
 }
 
 // unsave notes that the file doesn't say yet what became of it (call with
@@ -484,10 +493,10 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 		return false // cancelled in between
 	}
 	d.mu.Lock()
-	clean := d.clean[it.ID]
+	lines := d.clean[id]
 	d.mu.Unlock()
-	if cp, ok := p.(CleanPrompter); ok && clean {
-		err = cp.PromptClean(id, it.Text)
+	if cp, ok := p.(CleanPrompter); ok && lines > 0 {
+		err = cp.PromptClean(id, it.Text, lines)
 	} else {
 		err = s.prompt(p, id, it.Text, false)
 	}
@@ -502,7 +511,7 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 	defer d.mu.Unlock()
 	switch {
 	case err == nil:
-		delete(d.clean, it.ID)
+		delete(d.clean, id) // Enter went: the box is empty
 		d.sent[id] = sentMark{since: e.A.StatusSince, at: now, item: it}
 		delete(d.retry, id)
 		log.Printf("queue %s: delivered %s", id, it.ID)
@@ -515,9 +524,11 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 		}
 		return false
 	default:
-		// Typing failed part way, maybe after the paste: empty the box first
-		// next time.
-		d.clean[it.ID] = true
+		if errors.Is(err, apperrors.ErrTypedPartly) {
+			// The text went in without Enter: empty the box first next time.
+			// A send refused before any key left nothing there.
+			d.dirty(it)
+		}
 		if err := s.Queue.PutBack(it); err != nil {
 			d.unsave(it, true, err)
 		}
