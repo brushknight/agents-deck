@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
 )
 
 // Config is one bridge's settings and progress. It holds no secret: the bot
@@ -70,7 +72,7 @@ const (
 // Bridge is one bot bound to one Telegram account. Each of its chats (the
 // private chat, groups) goes to its own agent. Set its fields, then Run it.
 type Bridge struct {
-	API     *API
+	API     botapi.BotAPI
 	Inbox   string // <data>/telegram/<id>/inbox
 	Deliver func(agent, text string) (Result, error)
 	Agent   func(id string) (AgentInfo, bool)

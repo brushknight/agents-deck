@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -49,6 +50,7 @@ type Service struct {
 	Dir     string // <data>/telegram: each bridge's inbox is <Dir>/<id>/inbox
 	Base    string // DefaultBase, or a test server
 	HTTP    *http.Client
+	Bot     func(token string) botapi.BotAPI // the Bot API for a token; nil: API, with Base and HTTP
 	Deliver func(agent, text string) (Result, error)
 	Agent   func(id string) (AgentInfo, bool)
 	InQueue func(agent, id string) (int, bool)
@@ -64,6 +66,14 @@ type Service struct {
 
 	fmu  sync.Mutex // telegram.json and cfgs; never held while calling into a bridge
 	cfgs []Config
+}
+
+// bot is the Bot API for token.
+func (s *Service) bot(token string) botapi.BotAPI {
+	if s.Bot != nil {
+		return s.Bot(token)
+	}
+	return &API{Base: s.Base, Token: token, HTTP: s.HTTP}
 }
 
 // run is one bridge's poller.
@@ -292,7 +302,7 @@ func (s *Service) restart(id string) {
 		return
 	}
 	b := NewBridge(cfg)
-	b.API = &API{Base: s.Base, Token: strings.TrimSpace(string(tok)), HTTP: s.HTTP}
+	b.API = s.bot(strings.TrimSpace(string(tok)))
 	b.Inbox, b.Deliver, b.Agent, b.Limit, b.Logf = s.inbox(id), s.Deliver, s.Agent, s.Limit, s.Logf
 	b.Save, b.InQueue, b.Changed = s.saveConfig, s.InQueue, s.changed
 	s.mu.Lock()
@@ -646,7 +656,7 @@ func (s *Service) do(ctx context.Context, id string, req Request) (int, string, 
 			return http.StatusBadRequest, "no token", x
 		}
 		c, cancel := context.WithTimeout(ctx, 20*time.Second)
-		me, err := (&API{Base: s.Base, Token: tok, HTTP: s.HTTP}).GetMe(c)
+		me, err := s.bot(tok).GetMe(c)
 		cancel()
 		if err != nil {
 			return http.StatusBadRequest, err.Error(), x
