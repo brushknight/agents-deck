@@ -2,9 +2,11 @@ package telegram
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -78,7 +80,9 @@ func TestRunOnScriptedBot(t *testing.T) {
 func TestRunStopsOnRefusedToken(t *testing.T) {
 	h, bot := botHarness(t)
 	bot.Fail("GetUpdates", botapi.ErrUnauthorized)
-	if err := h.Run(context.Background()); err != ErrUnauthorized {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := h.Run(ctx); err != ErrUnauthorized {
 		t.Fatalf("Run: %v, want ErrUnauthorized", err)
 	}
 	if st := h.Status(); st.Error == "" {
@@ -96,7 +100,7 @@ func TestFilesThroughScriptedBot(t *testing.T) {
 	a := msg(1, 42, "two files")
 	a.Document = &Document{FileID: "doc-ok", FileName: "notes.txt"}
 	b := msg(2, 42, "")
-	b.Document = &Document{FileID: "doc-big", FileName: "recording.mov", FileSize: botapi.MaxDownload + 1}
+	b.Document = &Document{FileID: "doc-big", FileName: "recording.mov"} // no size here: the bot refuses it
 	must(t, h.handle(ctx, a))
 	must(t, h.handle(ctx, b))
 	h.CloseNow()
@@ -112,5 +116,55 @@ func TestFilesThroughScriptedBot(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(filepath.Dir(files[0]), "01-notes.txt"))
 	if err != nil || string(data) != "made-up notes\n" {
 		t.Fatalf("the file: %q, %v", data, err)
+	}
+	// The bot refused the big one with the port's ErrTooBig: listed as too
+	// big, not as a download that failed.
+	saved, err := loadBatches(h.inbox)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) != 0 {
+		t.Fatalf("%d batches still waiting", len(saved))
+	}
+	var bt Batch
+	raw, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	must(t, json.Unmarshal(raw, &bt))
+	if len(bt.Files) != 2 || bt.Files[0].Status != "ok" || bt.Files[1].Status != "too big" || bt.Files[1].Error != "" {
+		t.Fatalf("files %+v", bt.Files)
+	}
+}
+
+// The service builds its bridges' Bot API with Bot when it is set: setup
+// checks the token on it, and the bridge polls it.
+func TestServiceOnScriptedBot(t *testing.T) {
+	h := newService(t, newFake(t))
+	bot := memory.NewBotAPI(botapi.User{ID: 8, IsBot: true, FirstName: "Scripted", Username: "scripted_deck_bot"})
+	var mu sync.Mutex
+	var tokens []string
+	h.Bot = func(token string) botapi.BotAPI {
+		mu.Lock()
+		defer mu.Unlock()
+		tokens = append(tokens, token)
+		return bot
+	}
+	const token = "123:made-up-token" // the HTTP stand-in refuses it: only the scripted bot knows it
+	code, out := h.do(t, "POST", `{"op":"setup","token":"`+token+`"}`)
+	if code != 200 || !strings.Contains(out, `"bot":"@scripted_deck_bot"`) {
+		t.Fatalf("setup: %d %s", code, out)
+	}
+	bot.Push(botapi.Update{ID: 51, Message: msg(1, 42, "hello")})
+	eventually(t, "the bridge to poll the scripted bot", func() bool { return bot.Read() == 52 })
+	mu.Lock()
+	defer mu.Unlock()
+	for _, tok := range tokens {
+		if tok != token {
+			t.Errorf("Bot got token %q", tok)
+		}
+	}
+	if len(tokens) < 2 { // setup's check, then the bridge
+		t.Errorf("Bot called %d times", len(tokens))
 	}
 }
