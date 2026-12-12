@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -166,5 +167,281 @@ func TestServiceOnScriptedBot(t *testing.T) {
 	}
 	if len(tokens) < 2 { // setup's check, then the bridge
 		t.Errorf("Bot called %d times", len(tokens))
+	}
+}
+
+// A batch is saved as sending before the deck gets it. If the service
+// stops before it is marked delivered, the next start doesn't send it again:
+// the chat is told it may not have arrived, once.
+func TestHalfSentBatchNotSentTwice(t *testing.T) {
+	h, bot := botHarness(t)
+	var stopped []byte // batch.json as the service left it, stopping during the delivery
+	deliver := h.Deliver
+	h.Deliver = func(agent, text string) (Result, error) {
+		files := batchFiles(t, h.inbox)
+		if len(files) != 1 {
+			t.Fatalf("batches %v", files)
+		}
+		data, err := os.ReadFile(files[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		stopped = data
+		return deliver(agent, text)
+	}
+	must(t, h.handle(context.Background(), msg(1, 42, "Made-up ask: rename the export button.")))
+	h.CloseNow()
+	if len(h.prompts()) != 1 || !strings.Contains(string(stopped), `"state": "sending"`) {
+		t.Fatalf("delivered %d; on disk while delivering:\n%s", len(h.prompts()), stopped)
+	}
+	files := batchFiles(t, h.inbox)
+	must(t, os.WriteFile(files[0], stopped, 0o600)) // as if the service stopped right after the deck took it
+
+	relinked := h.Config() // the chat goes to another agent now: the notice names the one it was going to
+	relinked.Agent, relinked.AgentTitle = "k3f9a2", "Other desk"
+	again := h.bridge(t, relinked)
+	again.API = bot
+	before := len(bot.Sent())
+	if n := again.process(); n != 0 {
+		t.Fatalf("process sent %d", n)
+	}
+	if got := h.prompts(); len(got) != 1 {
+		t.Fatalf("sent twice: %+v", got)
+	}
+	sent := bot.Sent()[before:]
+	if len(sent) != 1 || sent[0].Chat != 42 || sent[0].Edit ||
+		sent[0].Text != "The deck stopped while sending your message to Sorting desk, so it may not have arrived. If it didn't, send it again." {
+		t.Fatalf("the chat was told %+v", sent)
+	}
+	var settled Batch
+	data, err := os.ReadFile(files[0])
+	must(t, err)
+	must(t, json.Unmarshal(data, &settled))
+	if settled.State != stateDelivered || !settled.Unsure || settled.Agent != "m4x8z1" || settled.Delivered.IsZero() || settled.Reply != sent[0].Msg {
+		t.Fatalf("settled as %s", data)
+	}
+	if d := lastDelivery(h.inbox, 42); d == nil || !d.Unsure || d.Agent != "m4x8z1" {
+		t.Fatalf("last delivery %+v", d)
+	}
+	// Settled on disk: a third start has nothing to send or say.
+	third := h.bridge(t, h.Config())
+	third.API = bot
+	if n := third.process(); n != 0 || len(bot.Sent()) != before+1 || len(h.prompts()) != 1 {
+		t.Fatalf("third start: process %d, sent %+v", n, bot.Sent()[before:])
+	}
+}
+
+// A batch that can't be saved as sending isn't sent: it waits for the retry.
+func TestUnsavedBatchNotSent(t *testing.T) {
+	h, _ := botHarness(t)
+	must(t, h.handle(context.Background(), msg(1, 42, "Made-up ask: check the logs.")))
+	h.mu.Lock()
+	q := h.q(42)
+	bt := q.open
+	q.open = nil
+	bt.State = stateReady
+	q.queue = append(q.queue, bt)
+	h.mu.Unlock()
+	must(t, os.RemoveAll(bt.dir))
+	must(t, os.WriteFile(bt.dir, nil, 0o600)) // a file where its folder was: nothing can be saved there
+	t.Cleanup(func() {                        // the retry a minute later
+		h.mu.Lock()
+		if q.retry != nil {
+			q.retry.Stop()
+		}
+		h.mu.Unlock()
+	})
+	if n := h.process(); n != 0 || len(h.prompts()) != 0 {
+		t.Fatalf("sent %d: %+v", n, h.prompts())
+	}
+	if !strings.Contains(bt.Error, "saving it before sending") || bt.State != stateReady || bt.Agent != "" {
+		t.Fatalf("batch %s for %q: %q", bt.State, bt.Agent, bt.Error)
+	}
+}
+
+// halfSent leaves one batch on disk as the service would after a stop
+// between the deck taking it and saving it as delivered: sending, with
+// "got your message" already in the chat.
+func halfSent(t *testing.T, h *harness) string {
+	t.Helper()
+	must(t, h.handle(context.Background(), msg(1, 42, "Made-up ask: rename the export button.")))
+	h.CloseNow()
+	files := batchFiles(t, h.inbox)
+	if len(files) != 1 || len(h.prompts()) != 1 {
+		t.Fatalf("batches %v, delivered %d", files, len(h.prompts()))
+	}
+	data, err := os.ReadFile(files[0])
+	must(t, err)
+	if !strings.Contains(string(data), `"state": "delivered"`) {
+		t.Fatalf("batch %s", data)
+	}
+	must(t, os.WriteFile(files[0], []byte(strings.Replace(string(data), `"state": "delivered"`, `"state": "sending"`, 1)), 0o600))
+	return files[0]
+}
+
+// When Telegram refuses the "may not have arrived" notice, the batch isn't
+// settled: it stays sending, and the notice goes out on the next try.
+func TestUnsureNoticeRetried(t *testing.T) {
+	h, bot := botHarness(t)
+	file := halfSent(t, h)
+	again := h.bridge(t, h.Config())
+	again.API = bot
+	t.Cleanup(func() { // the retry a minute later
+		again.mu.Lock()
+		if q := again.q(42); q.retry != nil {
+			q.retry.Stop()
+		}
+		again.mu.Unlock()
+	})
+	before := len(bot.Sent())
+	bot.Fail("SendMessage", errors.New("made-up 500 from Telegram"))
+	if n := again.process(); n != 0 || len(bot.Sent()) != before {
+		t.Fatalf("process %d, sent %+v", n, bot.Sent()[before:])
+	}
+	data, err := os.ReadFile(file)
+	must(t, err)
+	again.mu.Lock()
+	retry := again.q(42).retry != nil
+	again.mu.Unlock()
+	if !strings.Contains(string(data), `"state": "sending"`) || !retry {
+		t.Fatalf("after a refused notice (retry set: %v):\n%s", retry, data)
+	}
+	if n := again.process(); n != 0 || len(h.prompts()) != 1 {
+		t.Fatalf("process %d, delivered %d", n, len(h.prompts()))
+	}
+	sent := bot.Sent()[before:]
+	if len(sent) != 1 || sent[0].Edit || sent[0].Text != txtUnsure("Sorting desk", what{messages: 1}) {
+		t.Fatalf("the chat was told %+v", sent)
+	}
+	data, err = os.ReadFile(file)
+	must(t, err)
+	if !strings.Contains(string(data), `"state": "delivered"`) || !strings.Contains(string(data), `"unsure": true`) {
+		t.Fatalf("not settled:\n%s", data)
+	}
+}
+
+// One batch.json that can't be read is set aside, and the rest of the inbox
+// still loads, so the bridge keeps going.
+func TestBadBatchSetAside(t *testing.T) {
+	h, _ := botHarness(t)
+	must(t, h.handle(context.Background(), msg(1, 42, "Made-up ask: tidy the readme.")))
+	bad := filepath.Join(h.inbox, "77", "2026-12-01", "20261201-090000-3", "batch.json")
+	must(t, os.MkdirAll(filepath.Dir(bad), 0o700))
+	must(t, os.WriteFile(bad, []byte(`{"id": "20261201-090000-3", "sta`), 0o600))
+	again := h.bridge(t, h.Config()) // Load fails the test on an error
+	again.mu.Lock()
+	open := again.q(42).open
+	again.mu.Unlock()
+	if open == nil || len(open.Messages) != 1 {
+		t.Fatalf("the good batch didn't load: %+v", open)
+	}
+	if _, err := os.Stat(bad); err == nil {
+		t.Fatal("the bad file is still in place")
+	}
+	if aside, _ := filepath.Glob(bad + ".bad-*"); len(aside) != 1 {
+		t.Fatalf("set aside as %v", aside)
+	}
+}
+
+// ctxBot is the scripted bot, but like Telegram's HTTP client it can't send
+// with a context that has ended.
+type ctxBot struct{ *memory.BotAPI }
+
+func (c ctxBot) SendMessage(ctx context.Context, chat int64, text string) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.BotAPI.SendMessage(ctx, chat, text)
+}
+
+func (c ctxBot) EditMessageText(ctx context.Context, chat, msg int64, text string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return c.BotAPI.EditMessageText(ctx, chat, msg, text)
+}
+
+// A clean stop during a delivery lets it finish, and the chat still gets
+// its answer: the answers outlive the stop by a few seconds.
+func TestStopStillAnswers(t *testing.T) {
+	h, bot := botHarness(t)
+	h.API = ctxBot{bot}
+	ctx, cancel := context.WithCancel(context.Background())
+	h.mu.Lock()
+	h.ctx = ctx
+	h.mu.Unlock()
+	started, release := make(chan struct{}), make(chan struct{})
+	deliver := h.Deliver
+	h.Deliver = func(agent, text string) (Result, error) {
+		close(started)
+		<-release
+		return deliver(agent, text)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = h.handle(context.Background(), msg(1, 42, "Made-up ask: bump the version."))
+		h.CloseNow()
+	}()
+	<-started
+	cancel() // the service stops while the deck takes the prompt
+	close(release)
+	<-done
+	sent := bot.Sent()
+	if len(h.prompts()) != 1 || len(sent) != 1 || sent[0].Text != txtQueued("Sorting desk", what{messages: 1}, 2) {
+		t.Fatalf("delivered %d; the chat got %+v", len(h.prompts()), sent)
+	}
+}
+
+func TestOutlasting(t *testing.T) {
+	parent, cancel := context.WithCancel(context.Background())
+	ctx, done := outlasting(parent)
+	defer done()
+	cancel()
+	time.Sleep(20 * time.Millisecond)
+	if ctx.Err() != nil {
+		t.Fatal("ended with its parent")
+	}
+	done()
+	if ctx.Err() == nil {
+		t.Fatal("still going after done")
+	}
+}
+
+// stateBot is the scripted bot, but each message it sends also notes what
+// batch.json held at that moment.
+type stateBot struct {
+	*memory.BotAPI
+	t     *testing.T
+	inbox string
+	seen  *[]string
+}
+
+func (c stateBot) SendMessage(ctx context.Context, chat int64, text string) (int64, error) {
+	for _, f := range batchFiles(c.t, c.inbox) {
+		var bt Batch
+		data, err := os.ReadFile(f)
+		if err == nil && json.Unmarshal(data, &bt) == nil {
+			*c.seen = append(*c.seen, bt.State)
+		}
+	}
+	return c.BotAPI.SendMessage(ctx, chat, text)
+}
+
+// A batch is saved as delivered before the chat gets "got your message":
+// a stop between the two leaves it delivered, so it is neither sent again
+// nor followed by "may not have arrived".
+func TestDeliveredSavedBeforeAnswer(t *testing.T) {
+	h, bot := botHarness(t)
+	var seen []string
+	h.API = stateBot{BotAPI: bot, t: t, inbox: h.inbox, seen: &seen}
+	must(t, h.handle(context.Background(), msg(1, 42, "Made-up ask: sort the imports.")))
+	h.CloseNow()
+	sent := bot.Sent()
+	if len(h.prompts()) != 1 || len(sent) != 1 || sent[0].Text != txtQueued("Sorting desk", what{messages: 1}, 2) {
+		t.Fatalf("delivered %d; the chat got %+v", len(h.prompts()), sent)
+	}
+	if len(seen) != 1 || seen[0] != stateDelivered {
+		t.Fatalf("batch.json when the answer went out: %v", seen)
 	}
 }

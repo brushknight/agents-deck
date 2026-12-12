@@ -168,6 +168,11 @@ func txtGot(agent string, w what) string { return first(agent) + " got " + w.Str
 
 func txtDelivered(agent string, w what) string { return "Delivered to " + agent + " · " + w.Counts() }
 
+// txtUnsure: the service stopped between sending a batch and noting it went.
+func txtUnsure(agent string, w what) string {
+	return "The deck stopped while sending " + w.String() + " to " + agent + ", so it may not have arrived. If it didn't, send it again."
+}
+
 func txtQueued(agent string, w what, pos int) string {
 	return fmt.Sprintf("%s is busy. %s %s %s in line.", first(agent), upper(w.String()), w.is(), place(pos))
 }

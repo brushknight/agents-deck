@@ -317,6 +317,9 @@ func printChats(w io.Writer, b telegram.BridgeStatus) {
 		last := ""
 		if c.Last != nil {
 			last = c.Last.At.Local().Format("15:04") + " · " + shortCount(c.Last.Summary)
+			if c.Last.Unsure { // the service stopped while sending it
+				last = "may not have arrived " + c.Last.At.Local().Format("15:04")
+			}
 		}
 		switch {
 		case c.Approval != telegram.Approved:
