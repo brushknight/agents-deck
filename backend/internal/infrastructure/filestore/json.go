@@ -11,6 +11,7 @@ var _ statefile.Store = JSON{}
 func (JSON) ReadJSON(path string, v any) error  { return ReadJSON(path, v) }
 func (JSON) WriteJSON(path string, v any) error { return WriteJSON(path, v) }
 
-// Is makes a *BadError match statefile.ErrSetAside when the file was moved
-// aside: the next save can't overwrite it.
+// Is makes every *BadError match statefile.ErrSetAside: the file could not
+// be read (moved aside, or not even that). The caller starts without it,
+// on the safe side.
 func (e *BadError) Is(target error) bool { return target == statefile.ErrSetAside }
