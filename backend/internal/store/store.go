@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"log"
 	mrand "math/rand/v2"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -520,10 +521,33 @@ func (s *Store) Entries() []Entry {
 	defer s.mu.Unlock()
 	out := make([]Entry, 0, len(s.entries))
 	for _, e := range s.entries {
-		out = append(out, *e)
+		c := *e
+		c.A = ownCopy(c.A)
+		out = append(out, c)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].A.Slot < out[j].A.Slot })
 	return out
+}
+
+// ownCopy gives a copy of an agent its own question, options and lists, so
+// the daemon changing them under the lock never touches a copy someone reads
+// without it.
+func ownCopy(a model.Agent) model.Agent {
+	if a.Waiting != nil {
+		w := *a.Waiting
+		w.Options = slices.Clone(w.Options)
+		a.Waiting = &w
+	}
+	if a.Activity != nil {
+		act := *a.Activity
+		a.Activity = &act
+	}
+	if a.Error != nil {
+		er := *a.Error
+		a.Error = &er
+	}
+	a.Subagents = slices.Clone(a.Subagents)
+	return a
 }
 
 // Get returns a copy of one entry's wire view and private fields.
@@ -534,7 +558,9 @@ func (s *Store) Get(id string) (Entry, bool) {
 	if !ok {
 		return Entry{}, false
 	}
-	return *e, true
+	c := *e
+	c.A = ownCopy(c.A)
+	return c, true
 }
 
 // FindBySession maps a Claude session id to an agent id.
@@ -565,7 +591,7 @@ func (s *Store) snapshot(withRemote bool) model.State {
 	}
 	places := make([]where, 0, len(s.entries))
 	for _, e := range s.entries {
-		a := e.A
+		a := ownCopy(e.A)
 		a.Rank = e.RankOf()
 		agents = append(agents, a)
 		places = append(places, where{e.Account, e.Transcript, e.ProjectSet, e.ProjectID})

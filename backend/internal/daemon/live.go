@@ -211,11 +211,16 @@ func (d *Daemon) syncLive() {
 				Title: filepath.Base(l.Cwd), Cwd: l.Cwd, Folder: filepath.Base(l.Cwd)}
 			d.Store.Add(e)
 		}
+		// Read the transcript before the store's lock; fold it in under it.
+		cur, _ := d.Store.Get(id)
+		tail := claude.ReadTail(cur.Transcript, cur.Offset)
+		subs := claude.Subagents(cur.Transcript, l.Started, time.Now()) // it is live: its subagents may be too
+		turn, tool := claude.TranscriptTurn(cur.Transcript, 10*time.Minute)
 		d.Store.Update(id, func(e *store.Entry) bool {
-			changed := claude.Tail(e) // tokens, context, model, title
+			changed := claude.ApplyTail(e, tail) // tokens, context, model, title
 			e.LiveTTY, e.LiveAttach = l.TTY, l.ShortID
-			changed = setSubagents(e, l.Started) || changed // it is live: its subagents may be too
-			changed = d.liveStatus(e, l) || changed
+			changed = putSubagents(e, subs) || changed
+			changed = d.liveStatusOf(e, l, turn, tool) || changed
 			return claude.FollowSubagents(e) || changed
 		})
 	}
@@ -226,6 +231,11 @@ func (d *Daemon) syncLive() {
 // turn finishes while we watch).
 func (d *Daemon) liveStatus(e *store.Entry, l claude.Live) bool {
 	turn, tool := claude.TranscriptTurn(e.Transcript, 10*time.Minute)
+	return d.liveStatusOf(e, l, turn, tool)
+}
+
+// liveStatusOf is liveStatus with the transcript's turn already read.
+func (d *Daemon) liveStatusOf(e *store.Entry, l claude.Live, turn bool, tool string) bool {
 	running := turn
 	changed := false
 	if l.Reported { // Claude Code's own report beats reading the transcript

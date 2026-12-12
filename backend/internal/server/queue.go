@@ -44,13 +44,12 @@ var (
 type delivery struct {
 	settleMu sync.Mutex // one settle at a time
 	mu       sync.Mutex
-	restored bool                   // the first settle after the start has run
-	typing   map[string]*sync.Mutex // one prompt typed into an agent at a time
-	sent     map[string]sentMark    // the last queued prompt typed in, until its turn ends
-	held     map[string]heldMark    // agents whose queue holds (see heldMark)
-	retry    map[string]time.Time   // typing failed: not before then
-	missing  map[string]time.Time   // off the deck since
-	unsaved  map[string]unsaved     // by prompt id: a put-back or done-mark not saved yet
+	restored bool                 // the first settle after the start has run
+	sent     map[string]sentMark  // the last queued prompt typed in, until its turn ends
+	held     map[string]heldMark  // agents whose queue holds (see heldMark)
+	retry    map[string]time.Time // typing failed: not before then
+	missing  map[string]time.Time // off the deck since
+	unsaved  map[string]unsaved   // by prompt id: a put-back or done-mark not saved yet
 }
 
 type sentMark struct {
@@ -92,8 +91,8 @@ func (d *delivery) heldWhy(id string) string {
 }
 
 func (d *delivery) init() {
-	if d.typing == nil {
-		d.typing, d.sent = map[string]*sync.Mutex{}, map[string]sentMark{}
+	if d.sent == nil {
+		d.sent = map[string]sentMark{}
 		d.retry, d.missing = map[string]time.Time{}, map[string]time.Time{}
 		d.held, d.unsaved = map[string]heldMark{}, map[string]unsaved{}
 	}
@@ -187,21 +186,6 @@ func (d *delivery) unsave(it queue.Item, back bool, err error) {
 	log.Printf("queue %s: %s: saving what became of it failed, trying again: %v", it.Agent, it.ID, err)
 }
 
-// lock serialises typing into one agent (the queue and a direct prompt
-// would otherwise interleave their keys).
-func (d *delivery) lock(id string) func() {
-	d.mu.Lock()
-	d.init()
-	m := d.typing[id]
-	if m == nil {
-		m = &sync.Mutex{}
-		d.typing[id] = m
-	}
-	d.mu.Unlock()
-	m.Lock()
-	return m.Unlock
-}
-
 // inFlight: a queued prompt was typed in and its turn hasn't ended yet, or
 // the queue holds: a new prompt waits in the queue rather than being typed
 // into the same state.
@@ -224,9 +208,10 @@ func (d *delivery) inFlight(id string) bool {
 // "running" or "idle" without knowing.
 func trustsStatus(a model.Agent) bool { return a.Tool == "claude" || a.App != "" }
 
-// prompt types text into the agent through the Prompter, one at a time per agent.
+// prompt types text into the agent through the Prompter. The Prompter lets
+// one action at a time reach an agent (the daemon's agent lock), whichever
+// surface sent it.
 func (s *Server) prompt(p Prompter, id, text string, interrupt bool) error {
-	defer s.queue.lock(id)()
 	return p.Prompt(id, text, interrupt)
 }
 

@@ -194,6 +194,11 @@ func (d *Daemon) report(res model.RestartResult) {
 // handoff does. There is exactly one way to start it again: --resume <the
 // session id it had>.
 func (d *Daemon) restartNow(id string, force bool) model.RestartResult {
+	// The agent's lock is held from the check until Claude is started again,
+	// so no prompt or answer is typed into the Claude that is quitting. The
+	// wait for it to come back runs without it.
+	unlock := d.agents.Lock(id)
+	defer unlock()
 	e, ok := d.Store.Get(id)
 	if !ok {
 		return model.RestartResult{ID: id, Result: model.RestartFailed, Reason: "no such agent"}
@@ -226,6 +231,7 @@ func (d *Daemon) restartNow(id string, force bool) model.RestartResult {
 	if err := rsNew(name, e.A.Cwd, agentEnv(id), d.claudeArgv(explicitTitle(e), accountOf(e), []string{"--resume", session})); err != nil {
 		return d.resumeFailed(id, session, "resume failed: "+err.Error())
 	}
+	unlock() // started: a prompt now waits for Claude's status, not for this lock
 	// It came back on the same conversation? Claude quitting (a session it
 	// can't resume) or reporting another session id is a failed resume.
 	var why string

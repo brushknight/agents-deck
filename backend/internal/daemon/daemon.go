@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
@@ -62,6 +63,11 @@ type Daemon struct {
 	// sessions of other apps (Orca, cmux, herdr, Codex, Claude started
 	// elsewhere), so nothing it does can reach a real one.
 	Isolated bool
+
+	// agents lets one prompt, answer, interrupt or restart at a time reach an
+	// agent, from whichever surface it came: the check and the keys happen
+	// under it.
+	agents agentlock.Locks
 
 	restarting restarts // agents with a restart scheduled or running (restart.go)
 	// Audit records each restart's outcome (the audit log); nil: only the log.
@@ -185,12 +191,16 @@ func (d *Daemon) tick(n int) {
 	d.front = front
 	d.panes, d.panesAt = st.PaneTTYs, time.Now()
 	d.mu.Unlock()
+	// Transcripts, subagents and screens are read first, without the store's
+	// lock; the lock is held only to fold them in.
+	pre := d.readAhead(n, live)
 	var gone, died []string
 	d.Store.Each(func(e *store.Entry) bool {
 		if e.External {
 			return false // mirrored by WatchCodex
 		}
-		changed := claude.Tail(e)
+		r := pre[e.A.ID]
+		changed := claude.ApplyTail(e, r.tail)
 		alive := live[e.TmuxName]
 		if alive && tmuxActive(*e, activity[e.TmuxName]) && e.MarkActiveStep(activity[e.TmuxName]) {
 			changed = true
@@ -210,7 +220,14 @@ func (d *Daemon) tick(n int) {
 			changed = true
 		}
 		if n%2 == 0 && alive && e.A.Tool == "claude" {
-			if d.subagents(e, e.RunSince()) {
+			subs := r.subs
+			if !r.subsRead {
+				subs = claude.Subagents(e.Transcript, e.RunSince(), time.Now())
+			}
+			if putSubagents(e, subs) {
+				changed = true
+			}
+			if claude.FollowSubagents(e) {
 				changed = true
 			}
 			// A turn that ended without its hook (Esc, a restart) ends here;
@@ -263,6 +280,43 @@ func (d *Daemon) tick(n int) {
 		d.markLost(died, "tmux server stopped")
 	}
 	d.syncHeaders(live)
+}
+
+// ahead is what tick reads of one agent before it takes the store's lock.
+type ahead struct {
+	tail     claude.TailRead
+	subs     []model.Subagent
+	subsRead bool
+}
+
+// readAhead reads, without the store's lock, what tick folds into each agent
+// the deck runs: what its transcript gained, its working subagents (every
+// other tick), and the screens tick will look at (kept in d.screens for this
+// tick). An agent that changed in between so that tick needs something not
+// read here has it read under the lock, as before; that is rare.
+func (d *Daemon) readAhead(n int, live map[string]bool) map[string]ahead {
+	out := map[string]ahead{}
+	for _, e := range d.Store.Entries() {
+		if e.External {
+			continue
+		}
+		a := ahead{tail: claude.ReadTail(e.Transcript, e.Offset)}
+		alive := live[e.TmuxName]
+		if n%2 == 0 && alive && e.A.Tool == "claude" {
+			a.subs, a.subsRead = claude.Subagents(e.Transcript, e.RunSince(), time.Now()), true
+		}
+		switch {
+		case alive && (e.A.Status == model.Starting || e.Menu) && time.Since(e.A.StartedAt) > 2*time.Second:
+			d.screens.read(e.TmuxName, 0)
+		case alive && e.A.Status == model.Waiting && e.A.Waiting != nil && n%2 == 1:
+			if e.A.Waiting.Kind == "question" {
+				d.screens.read(e.TmuxName, 0)
+			}
+			d.screens.read(e.TmuxName, 40)
+		}
+		out[e.A.ID] = a
+	}
+	return out
 }
 
 // tmuxActive reports whether tmux's last-output time counts as activity for
@@ -325,7 +379,11 @@ func lookedAt(e *store.Entry, focused bool) bool {
 
 // setSubagents reads the session's working subagents into the agent.
 func setSubagents(e *store.Entry, since time.Time) bool {
-	subs := claude.Subagents(e.Transcript, since, time.Now())
+	return putSubagents(e, claude.Subagents(e.Transcript, since, time.Now()))
+}
+
+// putSubagents sets the agent's working subagents to subs.
+func putSubagents(e *store.Entry, subs []model.Subagent) bool {
 	if slices.Equal(subs, e.A.Subagents) {
 		return false
 	}
@@ -531,7 +589,10 @@ const formSettle = 1500 * time.Millisecond
 
 // Answer types the chosen option into the agent's terminal.
 func (d *Daemon) Answer(id, promptID, key string) error {
-	return d.stampActive(id, d.answer(id, promptID, key))
+	unlock := d.agents.Lock(id)
+	err := d.answer(id, promptID, key)
+	unlock()
+	return d.stampActive(id, err)
 }
 
 // stampActive logs an answer or interrupt sent from the deck as the agent's
@@ -643,7 +704,10 @@ func (d *Daemon) answer(id, promptID, key string) error {
 
 // Interrupt sends Esc, which stops Claude's current turn.
 func (d *Daemon) Interrupt(id string) error {
-	return d.stampActive(id, d.interrupt(id))
+	unlock := d.agents.Lock(id)
+	err := d.interrupt(id)
+	unlock()
+	return d.stampActive(id, err)
 }
 
 func (d *Daemon) interrupt(id string) error {
