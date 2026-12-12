@@ -81,6 +81,14 @@ jobs:
           mkdir -p ../build/windows
           CGO_ENABLED=0 go build -ldflags "-X main.version=0.0.0-ci" -o ../build/windows/agentctl.exe ./cmd/agentctl
           ../build/windows/agentctl.exe version
+      # These pass on Windows already, so they must keep passing: the layer
+      # rules, the golden tests and the web API / Deck Link parity tests.
+      - name: test (required)
+        if: steps.ready.outputs.ok == 'true'
+        working-directory: backend
+        run: |
+          go test ./internal/archtest ./internal/golden
+          go test ./internal/link -run 'Parity|TestPairingAndWifiDocumented|TestLimitsMatchOptions'
       - name: test
         if: steps.ready.outputs.ok == 'true'
         continue-on-error: true

@@ -63,41 +63,90 @@ func TestLimitsMatchOptions(t *testing.T) {
 	}
 }
 
-// Every web API endpoint in docs/protocol.md has a Deck Link command, every
-// command in link.proto has a route, and the other way round.
+// endpointRow is one row of the endpoint tables in docs/protocol.md, with
+// every method: GET, POST, PUT, PATCH and DELETE.
+var endpointRow = regexp.MustCompile("(?m)^\\| (GET|POST|PUT|PATCH|DELETE) \\| `(/v1/[^`]+)` \\|(.*)$")
+
+// webOnly: the /v1 endpoints with no Deck Link command, on purpose (decision
+// 4 of the 0.8.0 plan). Boards can't draw the agent map, so they read the
+// links (GetLinks) and each agent's rank, and change none of it: links,
+// ranks, projects and map positions are changed on the web API only.
+// docs/protocol.md says "Web only" in each of these rows.
+var webOnly = map[string]string{
+	"GET /v1/map":                 "boards don't draw the map",
+	"PUT /v1/map/positions":       "boards don't draw the map",
+	"PUT /v1/links/{a}/{b}":       "boards read the links, they don't change them",
+	"DELETE /v1/links/{a}/{b}":    "boards read the links, they don't change them",
+	"PUT /v1/agents/{id}/rank":    "boards read the rank, they don't change it",
+	"PUT /v1/agents/{id}/project": "boards show the project, they don't change it",
+}
+
+// Every web API endpoint in docs/protocol.md, whatever its method, has a
+// Deck Link command or is named here as not having one; every command in
+// link.proto has a route; and the other way round.
 func TestEndpointParity(t *testing.T) {
 	doc, err := os.ReadFile(repo + "/docs/protocol.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Endpoints that aren't board commands, and their Deck Link side (a
-	// Frame field; "" for none): the stream is Subscribe + updates; pairing
-	// is for network devices; a board downloads its firmware update after
-	// the deck's FirmwareOffer, which names the path.
+	// Frame field): the stream is Subscribe + updates; a board downloads its
+	// firmware update after the deck's FirmwareOffer, which names the path.
 	notCommands := map[string]string{
 		"GET /v1/events":                     "subscribe",
-		"POST /v1/pair":                      "",
 		"GET /v1/firmware/{board}/{version}": "firmware_offer",
-		// The agent map is web only: boards can't draw it. They get the
-		// links (GetLinks) and each agent's rank.
-		"GET /v1/map": "",
 	}
+	// Pairing a network device (POST /v1/pair) is told in "Devices and
+	// security", not in the table: it is how a device gets its certificate,
+	// before it can call the API. Boards pair over Deck Link itself.
+	if !strings.Contains(string(doc), "`POST /v1/pair ") {
+		t.Error("docs/protocol.md doesn't describe POST /v1/pair")
+	}
+	for e := range webOnly {
+		if _, ok := notCommands[e]; ok {
+			t.Fatalf("%s is both web only and another kind of non-command", e)
+		}
+	}
+	seen := map[string]bool{}
 	frame := (&linkpb.Frame{}).ProtoReflect().Descriptor().Fields()
 	endpoints := map[string]bool{}
-	for _, m := range regexp.MustCompile("(?m)^\\| (GET|POST) \\| `(/v1/[^`]+)`").FindAllStringSubmatch(string(doc), -1) {
+	methods := map[string]bool{}
+	for _, m := range endpointRow.FindAllStringSubmatch(string(doc), -1) {
 		e := m[1] + " " + m[2]
+		methods[m[1]] = true
+		if e == "POST /v1/pair" {
+			t.Error("docs/protocol.md: POST /v1/pair has a row in the API table; the test reads it from Devices and security")
+		}
+		if seen[e] {
+			t.Errorf("%s is in docs/protocol.md twice", e)
+		}
+		seen[e] = true
 		if side, ok := notCommands[e]; ok {
 			if side != "" && frame.ByName(protoreflect.Name(side)) == nil {
 				t.Errorf("%s: its Deck Link side %s isn't in link.proto", e, side)
 			}
-			delete(notCommands, e)
+			continue
+		}
+		if _, ok := webOnly[e]; ok {
+			if !strings.Contains(m[3], "Web only") {
+				t.Errorf("docs/protocol.md: the row for %s doesn't say \"Web only\"", e)
+			}
 			continue
 		}
 		endpoints[e] = true
 	}
-	for e, side := range notCommands {
-		if side != "" || e == "GET /v1/map" {
-			t.Errorf("%s isn't in docs/protocol.md", e)
+	for _, list := range []map[string]string{notCommands, webOnly} {
+		for e := range list {
+			if !seen[e] {
+				t.Errorf("%s isn't in docs/protocol.md: take it off the list", e)
+			}
+		}
+	}
+	// The table has PUT and DELETE rows today: if none are read, the
+	// pattern above is broken, not the table.
+	for _, m := range []string{"GET", "POST", "PUT", "DELETE"} {
+		if !methods[m] {
+			t.Errorf("read no %s rows from docs/protocol.md", m)
 		}
 	}
 	if len(endpoints) < 12 {
@@ -115,7 +164,9 @@ func TestEndpointParity(t *testing.T) {
 		}
 	}
 	for e := range routed {
-		if !endpoints[e] {
+		if _, ok := webOnly[e]; ok {
+			t.Errorf("Deck Link route %s is on the web-only list: take it off", e)
+		} else if !endpoints[e] {
 			t.Errorf("Deck Link route %s is not in docs/protocol.md", e)
 		}
 	}
@@ -285,7 +336,7 @@ func TestPairingAndWifiDocumented(t *testing.T) {
 	if !strings.Contains(head, "`GET /v1/link`") {
 		t.Error("docs/protocol.md: the transports table doesn't list GET /v1/link")
 	}
-	if regexp.MustCompile("(?m)^\\| (GET|POST) \\| `/v1/link`").MatchString(string(doc)) {
+	if regexp.MustCompile("(?m)^\\| (GET|POST|PUT|PATCH|DELETE) \\| `/v1/link`").MatchString(string(doc)) {
 		t.Error("docs/protocol.md lists /v1/link as an API endpoint: it is a transport")
 	}
 }
