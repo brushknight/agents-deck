@@ -86,7 +86,10 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "the join code expired, was used already or is wrong: run `agentctl machines invite` again")
 		return
 	}
-	if err := devices.ValidName(req.Name); err != nil || req.Name == m.Name {
+	if err := devices.ValidName(req.Name); errors.Is(err, devices.ErrReservedName) {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("machine name %q is kept for the deck itself: set another machineName in config.json and join again", req.Name))
+		return
+	} else if err != nil || req.Name == m.Name {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("machine name %q: it must differ from %q and be lowercase letters, digits and dashes", req.Name, m.Name))
 		return
 	}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -129,5 +130,46 @@ func TestMagicTrick(t *testing.T) {
 	many := `{"ids": ["` + strings.Repeat(`x", "`, 16) + `x"]}`
 	if code := post("/v1/stash", receiver.Name, many); code != http.StatusBadRequest {
 		t.Errorf("17 ids: %d", code)
+	}
+}
+
+// Giving the agents back: the receiver and this computer ("local") may,
+// another device's give-back changes nothing. A device can't be named
+// "local" (devices.ValidName), so only this computer is "local" here, or a
+// device paired under that name before it was kept, which is warned about.
+func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
+	reg := &devices.Registry{Path: filepath.Join(t.TempDir(), "devices.json")}
+	giver, _ := reg.Board("aa:01", "wall-panel", "1.0.0")
+	receiver, _ := reg.Board("aa:02", "small-board", "1.0.0")
+	other, _ := reg.Board("aa:03", "other-board", "1.0.0")
+	reg.SetMotion(receiver.Name, true)
+	if err := reg.SetMagic(devices.Magic{On: true, Giver: giver.Name, Receiver: receiver.Name}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.AddNetwork("local", devices.Act, "01", "ab"); !errors.Is(err, devices.ErrReservedName) {
+		t.Fatalf("a device named local: %v", err)
+	}
+	s := &Server{Store: store.New("", "test deck", "0.0.0"), Devices: reg}
+	st := model.State{Agents: []model.Agent{{ID: "a1", Slot: 0}, {ID: "a2", Slot: 1}}}
+	post := func(who, body string) int {
+		r := httptest.NewRequest(http.MethodPost, "/v1/stash", strings.NewReader(body))
+		if who != "" {
+			r = withCaller(r, who)
+		}
+		w := httptest.NewRecorder()
+		s.postStash(w, r)
+		return w.Code
+	}
+	taken := func() bool { v := s.View(st, giver.Name); return v.Magic != nil && v.Magic.Taken }
+	for _, who := range []string{other.Name, "", "local"} {
+		if code := post(receiver.Name, `{"ids": ["a1"]}`); code != http.StatusNoContent || !taken() {
+			t.Fatalf("take: %d", code)
+		}
+		code := post(who, `{"ids": []}`)
+		thisComputer := who == "" || who == "local"
+		if code != http.StatusNoContent || taken() == thisComputer {
+			t.Errorf("give back from %q: %d, still taken %v", who, code, taken())
+		}
+		post(receiver.Name, `{"ids": []}`)
 	}
 }

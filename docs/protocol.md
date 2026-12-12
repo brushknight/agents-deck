@@ -594,6 +594,12 @@ image file from the Mac (`POST /local/link/firmware` on the unix socket, audited
   EC P-256 or P-384 key and sends `POST /v1/pair {"code", "csr"}` (the CSR in PEM) without a client
   certificate; the answer is `{"name", "cert", "ca"}`. Its private key never leaves it.
 
+A device's name is lowercase letters, digits and dashes, up to 32. `local`, `web` and `telegram` are
+kept for the deck itself (this computer, the dashboard and the Telegram bridges, as callers in the
+audit log), so pairing refuses them, as it refuses any `mcp:` name. A device or machine paired under one
+of them before keeps working: `agentctl devices` and the log say to pair or join it again under another
+name.
+
 Pairing a name again replaces its certificate. `agentctl devices` lists everything paired, and how
 each board is connected right now (USB, Wi-Fi or Bluetooth);
 `agentctl devices revoke|approve|remove <name>` and `agentctl devices scope <name> <scope>` manage them.
@@ -625,7 +631,8 @@ on `127.0.0.1`, and `/admin/v1` and MCP are never on the network.
 
 Each machine keeps the other in `machines.json` (0600): its address, its CA (the listener is checked
 against it, not against its host name) and the certificate and key this machine holds there. Machine
-names are the host name, or `machineName` in `config.json` (lowercase letters, digits and dashes).
+names are the host name, or `machineName` in `config.json` (lowercase letters, digits and dashes;
+not `local`, `web` or `telegram`, which a join refuses).
 
 **Scope.** A machine that joins gets one scope on the other, `admin` for now (start, stop and move
 agents), and is checked against it on `/v1` like any device. It comes from one setting in the code
