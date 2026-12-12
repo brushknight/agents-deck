@@ -126,3 +126,27 @@ func TestQueueNotTakenTypesPlain(t *testing.T) {
 		t.Errorf("typed as %v, want plain twice", c.how)
 	}
 }
+
+// The mark goes once the prompt is typed clean: if it then starts no turn
+// and comes back, Enter was pressed, so it is typed plain.
+func TestQueueCleanOnce(t *testing.T) {
+	old := queueRetry
+	queueRetry = time.Millisecond
+	t.Cleanup(func() { queueRetry = old })
+	s, ctl, _ := newQueueServer(t, t.TempDir()+"/prompt-queue.json")
+	c := withClean(s, ctl)
+	s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
+	s.Queue.Add("k3f9a2", "first", "web", false)
+	c.fail = errors.New("tmux: no such session")
+	now := time.Now()
+	s.deliver(now)
+	ctl.noTurn = true
+	s.deliver(now.Add(time.Second))                   // typed clean, starts no turn
+	s.deliver(now.Add(queueTurnWait + 2*time.Second)) // not taken: back, held
+	ctl.noTurn = false
+	turn(s.Store)
+	s.deliver(now.Add(queueTurnWait + 3*time.Second))
+	if len(c.how) != 2 || c.how[0] != "clean" || c.how[1] != "plain" {
+		t.Errorf("typed as %v, want clean then plain", c.how)
+	}
+}
