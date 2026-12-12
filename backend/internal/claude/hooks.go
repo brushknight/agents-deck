@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
@@ -134,7 +135,7 @@ func Apply(e *store.Entry, ev Event) (changed, scanPane bool) {
 		// auto-compact in the middle of a turn goes on with the turn. Both
 		// report the trigger "auto" when it isn't a /compact.
 		e.CompactToIdle = ev.Trigger == "manual" || !working
-		e.SetStatus(model.Running)
+		e.Apply(agent.Working)
 		e.Background = false
 		detail := "compacting conversation"
 		if ev.Trigger == "auto" {
@@ -150,11 +151,11 @@ func Apply(e *store.Entry, ev Event) (changed, scanPane bool) {
 		}
 		e.RunStart = Now() // a new run: subagents of earlier ones are gone
 		if e.A.Status == model.Starting || e.A.Status == model.Exited || e.A.Status == model.Error {
-			e.SetStatus(model.Idle)
+			e.Apply(agent.Done)
 		}
 	case "UserPromptSubmit":
 		e.A.Unseen = false // it's being fed
-		e.SetStatus(model.Running)
+		e.Apply(agent.Working)
 		e.Background = false
 		e.A.LastPrompt = clip(oneLine(model.PromptFileNames(ev.Prompt)), model.LastPromptMax) // names before the cut
 		e.A.Turns++
@@ -168,7 +169,7 @@ func Apply(e *store.Entry, ev Event) (changed, scanPane bool) {
 		if sub {
 			return subagentEvent(e, ev) // a question we could not read: the subagent's own call
 		}
-		e.SetStatus(model.Running)
+		e.Apply(agent.Working)
 		e.Background = false
 		e.A.Activity = &model.Activity{Tool: ev.ToolName, Detail: ToolDetail(ev.ToolName, ev.ToolInput, e.A.Cwd)}
 	case "PermissionRequest":
@@ -183,31 +184,31 @@ func Apply(e *store.Entry, ev Event) (changed, scanPane bool) {
 				return true, true
 			}
 		}
-		e.SetStatus(model.Waiting)
+		e.Apply(agent.Asked)
 		e.A.Waiting = permissionPrompt(e, ev.ToolName, ev.ToolInput)
 		return true, true
 	case "Notification":
 		switch {
 		case ev.NotificationType == "permission_prompt" || strings.Contains(ev.Message, "permission"):
 			if e.A.Status != model.Waiting {
-				e.SetStatus(model.Waiting)
+				e.Apply(agent.Asked)
 				e.A.Waiting = &model.Prompt{ID: e.NextPromptID(), Kind: "permission",
 					Title: lower(ev.Message), Context: ShortPath(e.A.Cwd), Options: DefaultPermissionOptions()}
 			}
 			return true, true
 		case ev.NotificationType == "idle_prompt":
 			if e.A.Status == model.Running && !e.Background { // (subagents at work keep it running)
-				e.SetStatus(model.Idle)
+				e.Apply(agent.Done)
 			}
 		case ev.NotificationType == "elicitation_dialog":
-			e.SetStatus(model.Waiting)
+			e.Apply(agent.Asked)
 			e.A.Waiting = &model.Prompt{ID: e.NextPromptID(), Kind: "input", Title: lower(ev.Message)}
 			return true, true
 		default:
 			return false, false
 		}
 	case "PostToolUse":
-		e.SetStatus(model.Running)
+		e.Apply(agent.Working)
 		e.Background = false
 		e.A.Activity = nil
 	case "Stop":
@@ -224,10 +225,10 @@ func Apply(e *store.Entry, ev Event) (changed, scanPane bool) {
 		if len(e.A.Subagents) > 0 {
 			ShowBackground(e)
 		} else {
-			e.SetStatus(model.Idle)
+			e.Apply(agent.Done)
 		}
 	case "SessionEnd":
-		e.SetStatus(model.Exited)
+		e.Apply(agent.Ended)
 		e.A.Unseen = false
 	default:
 		return false, false
@@ -246,7 +247,7 @@ func subagentEvent(e *store.Entry, ev Event) (changed, scanPane bool) {
 	if e.WaitBackground {
 		ShowBackground(e) // asked between turns: back to the subagents' work
 	} else {
-		e.SetStatus(model.Running) // asked while the main thread waits on the subagent
+		e.Apply(agent.Working) // asked while the main thread waits on the subagent
 		e.A.Activity = &model.Activity{Tool: "Task"}
 	}
 	return true, false
@@ -262,7 +263,7 @@ func EndCompact(e *store.Entry) bool {
 	if e.CompactToIdle && len(e.A.Subagents) > 0 {
 		ShowBackground(e) // its subagents work on
 	} else if e.CompactToIdle {
-		e.SetStatus(model.Idle)
+		e.Apply(agent.Done)
 	} else {
 		e.A.Activity = nil
 	}
@@ -335,7 +336,7 @@ func settle(e *store.Entry, now time.Time, read func() (Turn, bool)) bool {
 	if e.A.Status == model.Waiting && !t.At.After(e.A.StatusSince) {
 		return false // the turn that ended is an older one
 	}
-	e.SetStatus(model.Idle)
+	e.Apply(agent.Done)
 	e.CompactToIdle = false
 	return true
 }
@@ -394,13 +395,13 @@ func permissionPrompt(e *store.Entry, tool string, input json.RawMessage) *model
 // than one key (see form.go), else the question.
 func askPrompt(e *store.Entry, input json.RawMessage) *model.Prompt {
 	if f := newForm(input); f != nil {
-		e.SetStatus(model.Waiting)
+		e.Apply(agent.Asked)
 		e.Form = f
 		return formPrompt(e)
 	}
 	p := questionPrompt(e, input)
 	if p != nil {
-		e.SetStatus(model.Waiting)
+		e.Apply(agent.Asked)
 	}
 	return p
 }

@@ -222,7 +222,7 @@ func (d *Daemon) restartNow(id string, force bool) model.RestartResult {
 	}
 	started := time.Now().UTC()
 	d.Store.Update(id, func(x *store.Entry) bool {
-		x.SetStatus(model.Starting)
+		x.Apply(agent.Launched)
 		x.Menu = false
 		x.A.Lost = false
 		x.A.StartedAt = started // the "still creating" grace period
@@ -274,7 +274,7 @@ func (d *Daemon) resumeFailed(id, session, why string) model.RestartResult {
 	}
 	d.Store.Update(id, func(x *store.Entry) bool {
 		x.SessionID = session // a fresh session never replaces it
-		x.SetStatus(model.Exited)
+		x.Apply(agent.Ended)
 		x.A.Resumable = true
 		return true
 	})

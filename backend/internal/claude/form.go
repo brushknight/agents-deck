@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
@@ -203,10 +204,10 @@ func AdvanceForm(e *store.Entry, key string) FormDone {
 	if f.Step >= len(f.Questions) {
 		e.Form = nil
 		if k == 1 {
-			e.SetStatus(model.Running)
+			e.Apply(agent.Working)
 			return FormSubmitted
 		}
-		e.SetStatus(model.Idle) // Claude stops and waits for you
+		e.Apply(agent.Done) // Claude stops and waits for you
 		return FormCancelled
 	}
 	q := f.Questions[f.Step]
@@ -230,7 +231,7 @@ func AdvanceForm(e *store.Entry, key string) FormDone {
 		f.Answered[f.Step] = true
 		f.Step++
 	}
-	e.SetStatus(model.Waiting)
+	e.Apply(agent.Asked)
 	e.A.Waiting = formPrompt(e)
 	return FormNext
 }
