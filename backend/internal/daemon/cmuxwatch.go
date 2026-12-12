@@ -122,7 +122,7 @@ func (d *Daemon) syncCmux(list []cmux.Session) {
 	}
 	for id, s := range want {
 		if _, ok := d.Store.Get(id); !ok {
-			e := &store.Entry{External: true, CmuxSurface: s.Surface}
+			e := &store.Entry{External: true, Session: store.Cmux(s.Surface)}
 			e.A = model.Agent{ID: id, Tool: "claude", External: true, App: "cmux", Status: model.Idle,
 				Title: filepath.Base(s.Cwd), Cwd: s.Cwd, Folder: filepath.Base(s.Cwd)}
 			d.Store.Add(e)

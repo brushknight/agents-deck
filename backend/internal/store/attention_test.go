@@ -31,7 +31,7 @@ func (c *fakeClock) step(d time.Duration) {
 
 func testStore(path string) (*Store, *fakeClock) {
 	c := &fakeClock{t: time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)}
-	s := New(path, "test", "0")
+	s := New(fileAt(path), "test", "0")
 	s.now = c.now
 	s.randn = func(n int) int { return n - 1 } // the highest free spot: tells "random" from "lowest"
 	return s, c
@@ -138,7 +138,7 @@ func TestAttentionLingerAndLeave(t *testing.T) {
 
 // The timer publishes the change by itself, with nothing else happening.
 func TestAttentionLeaveTimer(t *testing.T) {
-	s := New("", "test", "0")
+	s := New(nil, "test", "0")
 	s.linger = 30 * time.Millisecond
 	add(s, "a", model.Running)
 	setStatus(s, "a", model.Idle)

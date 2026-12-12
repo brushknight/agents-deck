@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,11 +32,11 @@ func TestFailedLookExitsNoOne(t *testing.T) {
 	oldLook := look
 	t.Cleanup(func() { look = oldLook })
 
-	st := store.New(filepath.Join(home, "agents.json"), "test", "0")
+	st := store.New(filestore.AgentFile{Path: filepath.Join(home, "agents.json")}, "test", "0")
 	long := time.Now().Add(-time.Hour)
-	st.Add(&store.Entry{TmuxName: "a-ask", A: model.Agent{ID: "ask", Title: "ask", Tool: "shell", Status: model.Waiting,
+	st.Add(&store.Entry{Session: store.Tmux("a-ask"), A: model.Agent{ID: "ask", Title: "ask", Tool: "shell", Status: model.Waiting,
 		StartedAt: long, Waiting: &model.Prompt{ID: "p1", Kind: "question", Title: "which one?"}}})
-	st.Add(&store.Entry{TmuxName: "a-work", A: model.Agent{ID: "work", Title: "work", Tool: "shell", Status: model.Running, StartedAt: long}})
+	st.Add(&store.Entry{Session: store.Tmux("a-work"), A: model.Agent{ID: "work", Title: "work", Tool: "shell", Status: model.Running, StartedAt: long}})
 	for _, id := range []string{"ask", "work"} { // started an hour ago, not being set up
 		st.Update(id, func(e *store.Entry) bool { e.A.StartedAt = long; return true })
 	}
