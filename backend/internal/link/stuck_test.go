@@ -23,13 +23,14 @@ func (c *countWrites) Write(b []byte) (int, error) {
 
 // stuckBoard runs a session for a board that says hello, then stops
 // reading: the deck's answer can't get through.
-func stuckBoard(t *testing.T, ctx context.Context) (*Session, *countWrites, chan error) {
+func stuckBoard(t *testing.T, ctx context.Context, wait time.Duration) (*Session, *countWrites, chan error) {
 	t.Helper()
 	srv, _ := testDeck(t)
 	deckEnd, boardEnd := net.Pipe() // a write waits until the other end reads
 	t.Cleanup(func() { deckEnd.Close(); boardEnd.Close() })
 	port := &countWrites{ReadWriter: deckEnd}
 	s := NewSession(ServerDeck{srv}, port, "test")
+	s.writeWait = wait
 	ended := make(chan error, 1)
 	go func() { ended <- s.Run(ctx) }()
 	w, _ := Encode(hi("AA:BB:CC:00:11:22"))
@@ -42,10 +43,7 @@ func stuckBoard(t *testing.T, ctx context.Context) (*Session, *countWrites, chan
 // The session ends after WriteTimeout instead of waiting for good, and
 // nothing more is written to the port after the write that gave up.
 func TestStuckBoardEndsItsSession(t *testing.T) {
-	old := WriteTimeout
-	WriteTimeout = 200 * time.Millisecond
-	t.Cleanup(func() { WriteTimeout = old })
-	s, port, ended := stuckBoard(t, context.Background())
+	s, port, ended := stuckBoard(t, context.Background(), 200*time.Millisecond)
 	select {
 	case err := <-ended:
 		if !errors.Is(err, errStuck) {
@@ -71,12 +69,9 @@ func TestStuckBoardEndsItsSession(t *testing.T) {
 
 // A stop or a handover doesn't wait for the rest of WriteTimeout.
 func TestStuckWriteEndsOnAStop(t *testing.T) {
-	old := WriteTimeout
-	WriteTimeout = time.Minute
-	t.Cleanup(func() { WriteTimeout = old })
 	for _, how := range []string{"stop", "handover"} {
 		ctx, cancel := context.WithCancel(context.Background())
-		s, _, ended := stuckBoard(t, ctx)
+		s, _, ended := stuckBoard(t, ctx, time.Minute)
 		time.Sleep(100 * time.Millisecond) // the Welcome is stuck by now
 		t0 := time.Now()
 		if how == "stop" {

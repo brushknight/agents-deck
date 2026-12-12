@@ -93,10 +93,12 @@ type Session struct {
 	// writing counts writes to the port that haven't returned, given up
 	// on or not (any goroutine): the Manager doesn't open a port again
 	// while one is left.
-	writing  atomic.Int32
-	quit     chan struct{} // closed when Run's context ends
-	mode     Mode
-	maxFrame int
+	writing atomic.Int32
+	quit    chan struct{} // closed when Run's context ends
+	// writeWait is WriteTimeout when the session was made.
+	writeWait time.Duration
+	mode      Mode
+	maxFrame  int
 
 	hello    *linkpb.Hello
 	dev      devices.Device
@@ -162,7 +164,7 @@ func (s *Session) setDevice(d devices.Device) {
 func NewSession(deck Deck, rw io.ReadWriter, name string) *Session {
 	return &Session{Deck: deck, rw: rw, Name: name, maxFrame: MaxFrame, Transport: OverSerial,
 		PingEvery: PingEvery, RecheckEvery: RecheckEvery, Debounce: Debounce,
-		outbox: make(chan *linkpb.Frame, 4), pending: map[uint32]chan *linkpb.Frame{}, done: make(chan struct{}), stop: make(chan struct{}), quit: make(chan struct{})}
+		outbox: make(chan *linkpb.Frame, 4), pending: map[uint32]chan *linkpb.Frame{}, done: make(chan struct{}), stop: make(chan struct{}), quit: make(chan struct{}), writeWait: WriteTimeout}
 }
 
 // Net is what the board last said about its network (nil before it did).
@@ -776,7 +778,8 @@ func (s *Session) send(f *linkpb.Frame) error {
 	return s.write(b)
 }
 
-// WriteTimeout is how long one frame may take to reach a board. A board
+// WriteTimeout is how long one frame may take to reach a board (a session
+// takes it when it is made). A board
 // that stops reading ends its session then, instead of holding it (and a
 // handover or a stop with it) for good.
 var WriteTimeout = 10 * time.Second
@@ -795,14 +798,18 @@ func (s *Session) write(b []byte) error {
 		_, err := s.rw.Write(b)
 		done <- err
 	}()
-	t := time.NewTimer(WriteTimeout)
+	wait := s.writeWait
+	if wait <= 0 {
+		wait = WriteTimeout
+	}
+	t := time.NewTimer(wait)
 	defer t.Stop()
 	select {
 	case err := <-done:
 		return err
 	case <-t.C:
 		s.stuck = true
-		return fmt.Errorf("%w for %s", errStuck, WriteTimeout)
+		return fmt.Errorf("%w for %s", errStuck, wait)
 	case <-s.stop:
 		s.stuck = true
 		return ErrHandedOver
