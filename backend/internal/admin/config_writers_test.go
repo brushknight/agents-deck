@@ -1,0 +1,92 @@
+package admin
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
+	"github.com/brushknight/agents-deck/backend/internal/link"
+	"github.com/brushknight/agents-deck/backend/internal/paths"
+)
+
+// Every writer of config.json in the service edits it at once: the settings
+// page, ports, ignored ports, hats, accounts. No edit undoes another, and
+// keys none of them know survive. Run it with -race.
+func TestConfigWritersAtOnce(t *testing.T) {
+	r := newRig(t)
+	t.Setenv("AGENTSTERM_HOME", r.dir)
+	r.a.Config = paths.Config()
+	if err := os.MkdirAll(filepath.Dir(r.a.Config), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	seed := `{"someday": {"kept": true}, "accounts": [{"name": "work", "dir": "/tmp/made-up-work", "color": "sky"}]}`
+	if err := os.WriteFile(r.a.Config, []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	book := &hats.Book{Path: r.a.Config}
+	const n = 8
+	var wg sync.WaitGroup
+	run := func(f func(i int) error) {
+		for i := range n {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := f(i); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+	}
+	run(func(i int) error { // the settings page
+		if code, out := r.do(t, "PATCH", "/admin/v1/settings", `{"sound": true}`); code != 200 {
+			return fmt.Errorf("settings: %d %v", code, out)
+		}
+		return nil
+	})
+	run(func(i int) error { // ports registered from the page
+		return r.a.setRegisteredPorts(func(ps []link.PortConfig) []link.PortConfig {
+			return append(ps, link.PortConfig{Path: fmt.Sprintf("/dev/cu.made-up-%d", i), Baud: 115200})
+		})
+	})
+	run(func(i int) error { return r.a.setIgnored(fmt.Sprintf("/dev/cu.ignored-%d", i), true) })
+	run(func(i int) error { // hats
+		return book.Set(fmt.Sprintf("/tmp/made-up/project-%d", i), hats.Shapes[0], hats.Colors[0], false)
+	})
+	run(func(i int) error { // accounts, as agentctl account add does
+		return accounts.Edit(func(list []accounts.Account, def string) ([]accounts.Account, string, error) {
+			return append(list, accounts.Account{Name: fmt.Sprintf("acct%d", i), Dir: fmt.Sprintf("/tmp/made-up-%d", i), Color: "ink"}), def, nil
+		})
+	})
+	run(func(i int) error { // the account page
+		if code, out := r.do(t, "POST", "/admin/v1/accounts/work/color", `{"color": "yellow"}`); code != 204 {
+			return fmt.Errorf("color: %d %v", code, out)
+		}
+		return nil
+	})
+	wg.Wait()
+
+	cfg := configfile.At(r.a.Config).Read()
+	if cfg["sound"] != true {
+		t.Errorf("sound lost: %v", cfg["sound"])
+	}
+	ports := r.a.registeredPorts()
+	ignored := r.a.ignored()
+	over := book.Overrides()
+	list := accounts.Configured()
+	if len(ports) != n || len(ignored) != n || len(over) != n || len(list) != n+1 {
+		t.Errorf("lost edits: %d ports, %d ignored, %d hats, %d accounts", len(ports), len(ignored), len(over), len(list))
+	}
+	if list[0].Name != "work" || list[0].Color != "yellow" {
+		t.Errorf("account colour lost: %+v", list[0])
+	}
+	var some struct{ Kept bool }
+	configfile.Decode(cfg, "someday", &some)
+	if !some.Kept {
+		t.Errorf("an unknown key was lost: %v", cfg)
+	}
+}

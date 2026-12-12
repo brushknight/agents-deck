@@ -10,6 +10,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
 )
@@ -211,7 +212,7 @@ func TestSessionsAuto(t *testing.T) {
 		t.Fatal("pick (the default): nothing joins until you add it")
 	}
 
-	if err := Set("sessions", SessionsAuto); err != nil {
+	if err := os.WriteFile(paths.Config(), []byte(`{"sessions": "auto"}`), 0o600); err != nil { // agentctl set sessions auto
 		t.Fatal(err)
 	}
 	d.syncLive()
