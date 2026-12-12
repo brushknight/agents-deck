@@ -350,8 +350,14 @@ starting `stalled:`, with the stack of everything it runs), and `answering again
 recovers. Commands it runs for itself (`ps`, `lsof`, Orca's and Claude Code's command line tools) have
 time limits, and a slow one shows as `helper … took …`. When the service stops, the log says why:
 `stopping (SIGTERM)` is launchd or systemd stopping it, and the line before it names what asked
-(`agentctl install … (run by …)`, `restart asked from Settings`, or an update). Send that part of the
-log with a bug report.
+(`agentctl install … (run by …)`, `restart asked from Settings`, or an update); `stopping (SIGHUP)` is
+the terminal that ran `agentctl serve` closing; a second signal while it stops is ignored, and the
+stop goes on. On every stop the service ends its Deck Link sessions, lets requests under way finish
+(up to 5 seconds) and its background work and Telegram deliveries end, all within 15 seconds
+together, then saves its state last: a stop takes at most about 15 seconds, under the 20 launchd
+waits before it kills the service. A part of the service
+that crashes logs `<what>: panic:` with its stack and starts again a second later. Send that part of
+the log with a bug report.
 
 ### A board stopped connecting after an update
 

@@ -1,7 +1,7 @@
 package main
 
 import (
-	"fmt"
+	"context"
 	"log"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -39,28 +39,27 @@ func (w *wiring) server() {
 	w.srv = srv
 }
 
-// listen starts the listeners: the unix socket, the web dashboard on
-// loopback and, when it is on, the device listener. Their errors go to errc.
+// listen hands serve the listeners: the unix socket, the web dashboard on
+// loopback and, when it is on, the device listener. They start last; an
+// error from one stops serve, and they shut down on the root context.
 // needs: lc, ctl, srv, cfg, deviceTLS
-// sets: nothing; it starts the listeners
-func (w *wiring) listen(errc chan error) {
+// sets: nothing; serve starts the listeners
+func (w *wiring) listen() {
 	lc, ctl, srv, cfg, deviceTLS := w.lc, w.ctl, w.srv, w.cfg, w.deviceTLS
 
-	if lc != nil {
-		go func() { errc <- fmt.Errorf("unix socket: %w", server.ServeUnix(paths.Socket(), srv.UnixHandler(lc))) }()
-	} else {
-		go func() {
-			errc <- fmt.Errorf("unix socket: %w", server.ServeUnix(paths.Socket(), srv.UnixHandler(demoLocal{ctl})))
-		}()
+	unix := srv.UnixHandler(lc)
+	if lc == nil {
+		unix = srv.UnixHandler(demoLocal{ctl})
 	}
-	go func() {
-		errc <- fmt.Errorf("web %s: %w", cfg.LocalAddr, server.ServeLocal(cfg.LocalAddr, srv.LocalHandler()))
-	}()
+	w.listener("unix socket", func(ctx context.Context) error { return server.ServeUnix(ctx, paths.Socket(), unix) })
+	w.listener("web "+cfg.LocalAddr, func(ctx context.Context) error {
+		return server.ServeLocal(ctx, cfg.LocalAddr, srv.LocalHandler())
+	})
 	if deviceTLS != nil {
 		log.Printf("device listener %s: TLS 1.3, client certificates from CA %s", cfg.DeviceAddr, srv.CA.Fingerprint())
-		go func() {
-			errc <- fmt.Errorf("devices %s: %w", cfg.DeviceAddr, server.ServeDevice(cfg.DeviceAddr, deviceTLS, srv.DeviceHandler()))
-		}()
+		w.listener("devices "+cfg.DeviceAddr, func(ctx context.Context) error {
+			return server.ServeDevice(ctx, cfg.DeviceAddr, deviceTLS, srv.DeviceHandler())
+		})
 	}
 	log.Printf("agentctl %s serving web on http://%s", version, cfg.LocalAddr)
 }

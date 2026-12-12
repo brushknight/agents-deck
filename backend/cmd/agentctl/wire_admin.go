@@ -1,5 +1,7 @@
 package main
 
+import "context"
+
 // admin builds the admin API (Settings) and wires restarts through it.
 // needs: st, srv, self, logFile, ctl
 // sets: adm
@@ -24,13 +26,18 @@ func (w *wiring) adminProjects() {
 	st.Project = adm.ProjectOf
 }
 
-// adminRoutes starts Bluetooth and gives the admin API the boards, the
+// adminRoutes hands serve Bluetooth and the update checks, and gives the admin API the boards, the
 // links and the network listener.
 // needs: srv, adm, hub, links, wifiDefault, deviceTLS, demoMode
 // sets: adm.Bluetooth, and the admin API's boards and links
 func (w *wiring) adminRoutes() {
 	srv, adm, hub, links, wifiDefault, deviceTLS, demoMode := w.srv, w.adm, w.hub, w.links, w.wifiDefault, w.deviceTLS, w.demoMode
 
-	adm.Bluetooth = startBluetooth(srv, hub, *demoMode) // bluetooth.go
+	var runBluetooth func(context.Context)
+	adm.Bluetooth, runBluetooth = newBluetooth(srv, hub, *demoMode) // bluetooth.go
+	w.run("bluetooth", runBluetooth)
 	wireAdmin(adm, srv, hub, links, wifiDefault, deviceTLS != nil, *demoMode)
+	if !*demoMode {
+		w.run("update checks", adm.RunUpdates)
+	}
 }
