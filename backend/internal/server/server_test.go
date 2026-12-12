@@ -15,6 +15,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -53,7 +55,7 @@ func newTestServer() (*Server, *fakeCtl) {
 	if err != nil {
 		panic(err)
 	}
-	reg := &devices.Registry{Path: filepath.Join(dir, "devices.json")}
+	reg := &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
 	for name, scope := range map[string]devices.Scope{"viewer": devices.View, "panel": devices.Act, "boss": devices.Admin, "gone": devices.Admin} {
 		cert, certPEM, keyPEM, err := ca.NewDeviceKey(name)
 		if err != nil {

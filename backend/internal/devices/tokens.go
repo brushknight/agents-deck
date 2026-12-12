@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/statefile"
 )
 
 // Token is one MCP access token: a name, a scope, and the SHA-256 of the
@@ -40,9 +40,11 @@ func (t Token) Identity() Device {
 	return Device{Name: access.Token(t.Name, "").String(), Kind: TokenKind, Scope: t.Scope, Created: t.Created}
 }
 
-// Tokens is mcp-tokens.json (next to devices.json), guarded for concurrent use.
+// Tokens is mcp-tokens.json (next to devices.json), guarded for concurrent
+// use. Files reads and writes it (filestore.JSON in the deck) and must be set.
 type Tokens struct {
-	Path string
+	Path  string
+	Files statefile.Store
 
 	mu     sync.Mutex
 	loaded bool
@@ -64,7 +66,7 @@ func (s *Tokens) load() {
 	s.list = map[string]*Token{}
 	s.seenAt = map[string]time.Time{}
 	var l []*Token
-	_ = filestore.ReadJSON(s.Path, &l) // none yet, or set aside (filestore logs it)
+	_ = s.Files.ReadJSON(s.Path, &l) // none yet, or set aside (the store logs it)
 	for _, t := range l {
 		s.list[t.Name] = t
 	}
@@ -76,7 +78,7 @@ func (s *Tokens) save() error {
 		l = append(l, t)
 	}
 	sort.Slice(l, func(i, j int) bool { return l[i].Name < l[j].Name })
-	return filestore.WriteJSON(s.Path, l)
+	return s.Files.WriteJSON(s.Path, l)
 }
 
 // Create makes a token named name with scope and returns it: the only time

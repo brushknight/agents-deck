@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
 )
@@ -49,7 +51,7 @@ func TestDevicesResetStartsOver(t *testing.T) {
 	if _, err := ca.ServerCert(f.ServerCert, f.ServerKey, []string{"localhost", "192.0.2.10"}); err != nil {
 		t.Fatal(err)
 	}
-	reg := &devices.Registry{Path: f.Devices}
+	reg := &devices.Registry{Path: f.Devices, Files: filestore.JSON{}}
 	if err := reg.AddNetwork("phone", devices.View, "aa01", "fp1"); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +110,7 @@ func TestDevicesResetStartsOver(t *testing.T) {
 	if strings.Join(rep.Network, ",") != "phone" || strings.Join(rep.Boards, ",") != board.Name {
 		t.Errorf("report %+v", rep)
 	}
-	reg = &devices.Registry{Path: f.Devices}
+	reg = &devices.Registry{Path: f.Devices, Files: filestore.JSON{}}
 	if _, ok := reg.Get("phone"); ok {
 		t.Error("the phone is still paired")
 	}

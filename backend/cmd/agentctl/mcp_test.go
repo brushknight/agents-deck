@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/server"
@@ -30,7 +32,7 @@ func TestMCPStdioNeedsToken(t *testing.T) {
 	st := store.New("", "test", "0")
 	st.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "one", Status: model.Idle}})
 	dir := t.TempDir()
-	srv := &server.Server{Store: st, Ctl: nopCtl{}, Tokens: &devices.Tokens{Path: filepath.Join(dir, "mcp-tokens.json")},
+	srv := &server.Server{Store: st, Ctl: nopCtl{}, Tokens: &devices.Tokens{Path: filepath.Join(dir, "mcp-tokens.json"), Files: filestore.JSON{}},
 		Audit: &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
 	good, _, _ := srv.Tokens.Create("main", devices.Act)
 	old, _, _ := srv.Tokens.Create("old", devices.Act)

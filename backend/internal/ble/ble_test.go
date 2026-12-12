@@ -13,6 +13,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
@@ -86,7 +88,7 @@ func newRig(t *testing.T, boards []fakeBoard) *rig {
 	st.Add(&store.Entry{A: model.Agent{ID: "a1", Slot: 0, Title: "checkout-api", Tool: "claude", Status: model.Running}})
 	ctl := &fakeCtl{}
 	srv := &server.Server{Store: st, Ctl: ctl, Static: fstest.MapFS{},
-		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json")},
+		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}},
 		Audit:   &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
 	r := &rig{t: t, dir: dir, srv: srv, ctl: ctl, hub: &link.Hub{}, socks: map[string]chan net.Conn{}}
 	r.setBoards(boards)
@@ -297,7 +299,7 @@ func TestNoHelper(t *testing.T) {
 	if _, err := c.Connect(context.Background(), periph1, nil); err == nil || err.Error() != NotHere {
 		t.Fatalf("connect: %v", err)
 	}
-	u := &Uplinks{Central: c, Devices: &devices.Registry{Path: filepath.Join(t.TempDir(), "d.json")}}
+	u := &Uplinks{Central: c, Devices: &devices.Registry{Path: filepath.Join(t.TempDir(), "d.json"), Files: filestore.JSON{}}}
 	if _, err := u.Add(context.Background(), periph1, devices.Act, nil); err == nil || err.Error() != NotHere {
 		t.Fatalf("add: %v", err)
 	}

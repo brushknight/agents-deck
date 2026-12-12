@@ -17,6 +17,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -153,7 +155,7 @@ func newKitDeck(t *testing.T) *kitDeck {
 	}
 	ctl := &fakeCtl{}
 	srv := &server.Server{Store: st, Ctl: ctl, Static: fstest.MapFS{},
-		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json")},
+		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}},
 		Audit:   &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
 	ca, err := pki.LoadOrCreateCA(filepath.Join(dir, "ca.pem"), pki.FileKeystore{Dir: filepath.Join(dir, "keys")}, "test")
 	if err != nil {

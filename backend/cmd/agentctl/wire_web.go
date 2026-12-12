@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/server"
@@ -31,8 +33,8 @@ func (w *wiring) server() {
 
 	srv := &server.Server{Store: st, Ctl: ctl, Static: web.Static(),
 		WebSession: webSession, LocalAddr: cfg.LocalAddr, Hats: book, Pets: petBook,
-		Devices: &devices.Registry{Path: paths.Devices()}, Audit: &devices.Audit{Path: paths.Audit()},
-		Tokens: &devices.Tokens{Path: paths.MCPTokens()},
+		Devices: &devices.Registry{Path: paths.Devices(), Files: filestore.JSON{}}, Audit: &devices.Audit{Path: paths.Audit()},
+		Tokens: &devices.Tokens{Path: paths.MCPTokens(), Files: filestore.JSON{}},
 		// The CLI's config.json edits come here while the service runs.
 		EditConfig: applyConfigEdit}
 

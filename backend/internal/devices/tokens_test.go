@@ -5,11 +5,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 func TestTokens(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mcp-tokens.json")
-	s := &Tokens{Path: path}
+	s := &Tokens{Path: path, Files: filestore.JSON{}}
 	secret, tok, err := s.Create("claude-main", Act)
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +34,7 @@ func TestTokens(t *testing.T) {
 		}
 	}
 	// Found again from a fresh load, and only with the right secret.
-	s2 := &Tokens{Path: path}
+	s2 := &Tokens{Path: path, Files: filestore.JSON{}}
 	if got, ok := s2.Check(secret); !ok || got.Name != "claude-main" || got.Identity().Name != "mcp:claude-main" || got.Identity().Scope != Act {
 		t.Fatalf("check: %+v %v", got, ok)
 	}
@@ -59,7 +61,7 @@ func TestTokens(t *testing.T) {
 	if _, ok := s2.Check(secret); ok {
 		t.Fatal("revoked token works")
 	}
-	if _, ok := (&Tokens{Path: path}).Check(secret); ok {
+	if _, ok := (&Tokens{Path: path, Files: filestore.JSON{}}).Check(secret); ok {
 		t.Fatal("revoked token works after a reload")
 	}
 	if l := s2.List(); len(l) != 1 || !l[0].Revoked {
@@ -80,7 +82,7 @@ func TestTokens(t *testing.T) {
 // A token's name is free text: spaces, capitals, dots; no control
 // characters or "/"; unique ignoring capitals.
 func TestTokenNames(t *testing.T) {
-	s := &Tokens{Path: filepath.Join(t.TempDir(), "mcp-tokens.json")}
+	s := &Tokens{Path: filepath.Join(t.TempDir(), "mcp-tokens.json"), Files: filestore.JSON{}}
 	if _, tok, err := s.Create("  Fable 5.2 orchestrator ", Act); err != nil || tok.Name != "Fable 5.2 orchestrator" {
 		t.Fatalf("free text: %+v %v", tok, err)
 	}

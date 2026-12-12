@@ -57,9 +57,6 @@ internal/daemon -> internal/term                 # I10
 internal/daemon -> internal/tmux                 # I10: start, the tick, focus, restart, handoff, screens and Adopt
 internal/daemon -> os/exec                       # I10
 
-# internal/devices
-internal/devices -> internal/infrastructure/filestore # devices.json, mcp-tokens.json # removed by M02
-
 # internal/firmware
 internal/firmware calls os.Rename                # removed by H01
 

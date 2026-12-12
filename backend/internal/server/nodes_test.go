@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/node"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
@@ -40,7 +42,7 @@ func newDeck(t *testing.T, name string) *deck {
 		t.Fatal(err)
 	}
 	s := &Server{Store: store.New("", name, "0.6.0"), CA: ca,
-		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json")},
+		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}},
 		Audit:   &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
 	ts := httptest.NewUnstartedServer(s.DeviceHandler())
 	ts.TLS = s.TLSConfig(cert)
