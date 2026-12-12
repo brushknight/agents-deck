@@ -21,7 +21,7 @@ func TestHandoff(t *testing.T) {
 	if _, err := exec.LookPath(tmux.Bin); err != nil {
 		t.Skip("no tmux")
 	}
-	home := settledTempDir(t)
+	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("AGENTSTERM_HOME", filepath.Join(home, "data"))
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "elsewhere")) // the agents' own folder must win
@@ -57,6 +57,7 @@ func TestHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := store.New(filepath.Join(home, "agents.json"), "test", "0")
+	t.Cleanup(st.Close) // its delayed save is done before the folder goes
 	st.Account = accounts.Of
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	id := store.NewID()
@@ -109,29 +110,4 @@ func waitRun(t *testing.T, log, want string) {
 	}
 	b, _ := os.ReadFile(log)
 	t.Fatalf("claude never ran with %q; runs:\n%s", want, b)
-}
-
-// settledTempDir is t.TempDir for a folder the agents' login shells write
-// in (HOME): a shell can still write its history there for a moment after
-// the test's tmux server ends, so the folder is removed when it settles.
-func settledTempDir(t *testing.T) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "deck-home")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		for i := 0; ; i++ {
-			err := os.RemoveAll(dir)
-			if err == nil {
-				return
-			}
-			if i == 20 {
-				t.Errorf("removing %s: %v", dir, err)
-				return
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-	})
-	return dir
 }
