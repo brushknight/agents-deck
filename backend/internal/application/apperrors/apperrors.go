@@ -8,6 +8,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 )
 
 // ErrAgentNotFound: no agent with that id is on the deck.
@@ -27,3 +28,10 @@ var (
 // ErrNoBootloader: the board never answered in its download mode (the
 // flasher port's; the admin page turns it into the "hold BOOT" help).
 var ErrNoBootloader = flasher.ErrNoBootloader
+
+// The update rules (domain/update): this copy is updated some other way, or
+// this build has no release key.
+var (
+	ErrNotSelfUpdating = updaterule.ErrNotSelfUpdating
+	ErrNoReleaseKey    = updaterule.ErrNoReleaseKey
+)

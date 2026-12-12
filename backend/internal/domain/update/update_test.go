@@ -50,6 +50,7 @@ func TestOfferFor(t *testing.T) {
 		{"self-updating", base, StateAvailable, true, ""},
 		{"up to date", with(func(r *Release) { r.Latest = "0.2.0" }), StateNone, false, ""},
 		{"from source", with(func(r *Release) { r.Kind = KindSource }), StateDisabled, false, "development build"},
+		{"from source, no key", with(func(r *Release) { r.Kind, r.Signed = KindSource, false }), StateDisabled, false, "development build"},
 		{"no key, newer", with(func(r *Release) { r.Signed = false }), StateDisabled, false, "Version 0.3.0 is out: download it from " + page},
 		{"no key, same", with(func(r *Release) { r.Signed, r.Latest = false, "0.2.0" }), StateDisabled, false, "no release key"},
 		{"deb", with(func(r *Release) { r.Kind = KindDeb }), StateAvailable, false, "sudo apt install"},
