@@ -19,7 +19,6 @@ cmd/agentctl -> internal/link/linkpb             # T03: link sim asks for field 
 cmd/agentctl calls os.Rename                     # config.json fallback, statusline marker # removed by T05
 
 # internal/accounts
-internal/accounts calls os.Rename                # config.json (R03), copyFile (R02) # removed by R02
 
 # internal/admin
 internal/admin -> internal/link                  # M04: link ports and the hub become commands
@@ -36,10 +35,10 @@ internal/ble -> internal/link                    # H03: Bluetooth is a Deck Link
 internal/claude calls os.Rename                  # account status cache # removed by I04
 
 # internal/cpuguard
+internal/cpuguard -> internal/infrastructure/filestore # slowed.json # removed by P02
 internal/cpuguard -> internal/proc               # P02: process readings behind a port
 internal/cpuguard -> os                          # removed by P02
 internal/cpuguard -> syscall                     # removed by P02
-internal/cpuguard calls os.Rename                # slowed file # removed by R02
 internal/cpuguard calls time.Now                 # P02
 
 # internal/daemon
@@ -68,8 +67,8 @@ internal/hats -> internal/infrastructure/configfile # config.json # removed by P
 internal/hats -> os                              # removed by P01
 
 # internal/limits
+internal/limits -> internal/infrastructure/filestore # limits.json # removed by P02
 internal/limits -> os                            # removed by P02
-internal/limits calls os.Rename                  # removed by R02
 internal/limits calls time.Now                   # P02
 
 # internal/link
@@ -91,7 +90,6 @@ internal/pets -> os                              # removed by P01
 internal/pets calls time.Now                     # P01
 
 # internal/pki
-internal/pki calls os.Rename                     # removed by R02
 
 # internal/queue
 internal/queue -> internal/infrastructure/filestore # prompt-queue.json # removed by C02

@@ -51,8 +51,10 @@ Dependencies point inward: infrastructure imports application, application impor
 7. A state file is replaced only through `infrastructure/filestore`: `filestore.Write` puts the bytes in a
    temporary file of its own, owner-only, flushes it and the folder to disk, and renames it over the old
    one, so a crash leaves the old file or the new one. `filestore.ReadJSON` sets a file it can't parse
-   aside as `<name>.bad-<time>` and says so, so the next save can't wipe it. Outside the allowlist, no
-   other package calls `os.Rename`.
+   aside as `<name>.bad-<time>` and says so, so the next save can't wipe it. `filestore.WriteMode` is
+   the same for a file others may read (a public certificate, a launchd plist), and `filestore.Rename`
+   is for plain moves (a finished download, a copy made beside its target, a folder). Outside the
+   allowlist, no other package calls `os.Rename`.
 8. One action at a time reaches an agent: a prompt, an answer, an interrupt or a restart takes the
    agent's lock (`application/agentlock`) for the check that it can and for the keys that do it,
    whichever surface sent it. The tick and the hooks read transcripts, the turn, subagents, screens
