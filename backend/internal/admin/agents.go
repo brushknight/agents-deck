@@ -344,9 +344,22 @@ func (a *Admin) accountRows(byAccount map[string]int, cost map[string]float64) [
 
 var errNoAccount = errors.New("no such account")
 
+// refuseDemoAccounts answers 409 on a demo deck: it shows your accounts
+// (they live in the data folder's config.json) but never changes them.
+func (a *Admin) refuseDemoAccounts(w http.ResponseWriter) bool {
+	if !a.Demo {
+		return false
+	}
+	writeErr(w, http.StatusConflict, "a demo deck doesn't change your accounts")
+	return true
+}
+
 // accountDefault: POST /admin/v1/accounts/{name}/default: new agents start
 // in that account (agentctl accounts default <name>).
 func (a *Admin) accountDefault(w http.ResponseWriter, r *http.Request) {
+	if a.refuseDemoAccounts(w) {
+		return
+	}
 	name := r.PathValue("name")
 	missing := false
 	err := accounts.Edit(func(list []accounts.Account, _ string) ([]accounts.Account, string, error) {
@@ -374,6 +387,9 @@ func (a *Admin) accountDefault(w http.ResponseWriter, r *http.Request) {
 
 // accountColor: POST /admin/v1/accounts/{name}/color {"color"}.
 func (a *Admin) accountColor(w http.ResponseWriter, r *http.Request) {
+	if a.refuseDemoAccounts(w) {
+		return
+	}
 	var b struct {
 		Color string `json:"color"`
 	}

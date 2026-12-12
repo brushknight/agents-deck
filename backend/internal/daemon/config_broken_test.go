@@ -50,7 +50,7 @@ func TestBrokenConfigRelaunchesNothing(t *testing.T) {
 		}
 	}
 
-	st := store.New("", "test", "0")
+	st := store.New(nil, "test", "0")
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	dir := t.TempDir()
 	var ids []string

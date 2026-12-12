@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/herdr"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -24,7 +26,7 @@ func TestRestoreSome(t *testing.T) {
 	t.Setenv("AGENTSTERM_HOME", home)
 	tmuxtest.Own(t, "s")
 
-	st := store.New(filepath.Join(home, "agents.json"), "test", "0")
+	st := store.New(filestore.AgentFile{Path: filepath.Join(home, "agents.json")}, "test", "0")
 	t.Cleanup(st.Close) // its delayed save is done before the folder goes
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	dir := t.TempDir()

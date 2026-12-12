@@ -13,7 +13,8 @@ import (
 func TestTelegramPromptShownWithoutPaths(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "someone", "agents deck")
 	t.Setenv("AGENTSTERM_HOME", home)
-	s := New("", "test", "0")
+	s := New(nil, "test", "0")
+	s.Telegram = filepath.Join(home, "telegram")
 	e := &Entry{A: model.Agent{ID: "k3f9a2", Status: model.Idle}}
 	s.Add(e)
 	prompt := "[Telegram] 1 message, 1 file 1. 26 Nov 2026 14:58: the logs " +

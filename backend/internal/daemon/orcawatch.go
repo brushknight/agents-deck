@@ -120,7 +120,7 @@ func (d *Daemon) syncOrca(snap orca.Snapshot) {
 	}
 	for id, r := range want {
 		if _, ok := d.Store.Get(id); !ok {
-			e := &store.Entry{External: true, OrcaPane: r.a.PaneKey, OrcaTerminal: r.t.Handle}
+			e := &store.Entry{External: true, Session: store.Orca(r.t.Handle, r.a.PaneKey)}
 			e.A = model.Agent{ID: id, Tool: orcaTool(r.a.AgentType), External: true, App: "orca", Status: model.Idle,
 				Title: orcaTitle(r), Cwd: r.w.Path, Folder: filepath.Base(r.w.Path), Branch: orcaBranch(r.w.Branch)}
 			d.Store.Add(e)

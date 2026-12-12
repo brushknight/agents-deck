@@ -53,7 +53,7 @@ func TestWorkedToday(t *testing.T) {
 // their folder, and keeps the day's total across a restart.
 func TestStoreToday(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
-	s := New(path, "test", "0")
+	s := New(fileAt(path), "test", "0")
 	s.Add(&Entry{A: model.Agent{ID: "a1", Cwd: "/srv/harbor"}})
 	s.Add(&Entry{A: model.Agent{ID: "a2", Cwd: "/srv/kestrel"}})
 	s.Add(&Entry{A: model.Agent{ID: "a3", Cwd: "/srv/kestrel"}})
@@ -85,7 +85,7 @@ func TestStoreToday(t *testing.T) {
 		t.Errorf("gone the next day: %v", gone)
 	}
 
-	again := New(path, "test", "0")
+	again := New(fileAt(path), "test", "0")
 	again.Load()
 	if agents, _ := again.Today(now); agents["a2"] != s.entries["a2"].Worked {
 		t.Errorf("after a restart: %v", agents)

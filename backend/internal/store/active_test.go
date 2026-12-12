@@ -33,12 +33,12 @@ func TestMarkActive(t *testing.T) {
 func TestLastActiveSurvivesRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
 	at := time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC)
-	s := New(path, "test", "0")
+	s := New(fileAt(path), "test", "0")
 	s.Add(&Entry{A: model.Agent{ID: "abc123", Title: "notes", Tool: "shell"}})
 	s.Update("abc123", func(e *Entry) bool { return e.MarkActive(at) })
 	s.Flush()
 
-	again := New(path, "test", "0")
+	again := New(fileAt(path), "test", "0")
 	again.Load()
 	e, ok := again.Get("abc123")
 	if !ok || !e.A.LastActive.Equal(at) {
@@ -52,7 +52,7 @@ func TestLastActiveSurvivesRestart(t *testing.T) {
 // Slowed and cpu come from the CPU guard's slower, each time, and aren't
 // saved with the agent.
 func TestSnapshotSlow(t *testing.T) {
-	s := New(filepath.Join(t.TempDir(), "agents.json"), "test", "0")
+	s := New(fileAt(filepath.Join(t.TempDir(), "agents.json")), "test", "0")
 	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "one", Tool: "claude"}})
 	s.Add(&Entry{A: model.Agent{ID: "a2", Title: "two", Tool: "claude"}})
 	s.Add(&Entry{A: model.Agent{ID: "a3", Title: "three", Tool: "claude"}})

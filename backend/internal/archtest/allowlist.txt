@@ -76,9 +76,6 @@ internal/link -> internal/server                 # D05, T03 (Dispatch) and M02 (
 internal/links -> internal/infrastructure/filestore # links.json # removed by D04
 internal/links -> os                             # reads links.json # removed by D04
 
-# internal/model
-internal/model -> internal/paths                 # I01: the store gets the Telegram inbox folder passed in
-
 # internal/node
 internal/node calls os.Rename                    # removed by N02
 
@@ -89,9 +86,6 @@ internal/pets calls time.Now                     # P01
 
 # internal/queue
 internal/queue -> internal/infrastructure/filestore # prompt-queue.json # removed by C02
-
-# internal/store
-internal/store -> internal/infrastructure/filestore # agents.json # removed by I01
 
 # internal/telegram
 internal/telegram calls os.Rename                # telegram files and folders # removed by G01

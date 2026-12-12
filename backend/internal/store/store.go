@@ -4,7 +4,6 @@ package store
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"log"
 	mrand "math/rand/v2"
 	"slices"
@@ -12,8 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/limits"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
@@ -21,9 +20,8 @@ import (
 // Entry is one agent: the wire view plus private bookkeeping.
 type Entry struct {
 	A              model.Agent `json:"agent"`
-	SessionID      string      `json:"sessionId"`  // Claude session uuid
-	Transcript     string      `json:"transcript"` // Claude JSONL path, learned from hooks
-	TmuxName       string      `json:"tmuxName"`
+	SessionID      string      `json:"sessionId"`          // Claude session uuid
+	Transcript     string      `json:"transcript"`         // Claude JSONL path, learned from hooks
 	Sim            bool        `json:"sim,omitempty"`      // simulated agent (agentctl sim): never resumable, no history
 	TitleSet       bool        `json:"titleSet,omitempty"` // the user named it (-t): never auto-renamed
 	Account        string      `json:"account,omitempty"`  // the Claude account the deck started it in ("" = see its transcript)
@@ -36,14 +34,11 @@ type Entry struct {
 	CompactToIdle  bool        `json:"-"`                  // the running compaction started between turns: idle again after it
 	LiveTTY        string      `json:"-"`                  // a watched hand-started session: its terminal
 	LiveAttach     string      `json:"-"`                  // a watched background session: its `claude attach` id
-	OrcaTerminal   string      `json:"-"`                  // an agent in Orca: its terminal handle
-	OrcaPane       string      `json:"-"`                  // …and Orca's pane key (stable id)
-	OrcaTurn       int64       `json:"-"`                  // …stateStartedAt of the state its prompt was built for
-	HerdrSocket    string      `json:"-"`                  // an agent in herdr: its session's socket
-	HerdrPane      string      `json:"-"`                  // …its pane ("w1:p2"; changes when panes move)
-	HerdrTurn      int64       `json:"-"`                  // …state_change_seq of the state its prompt was built for
-	CmuxSurface    string      `json:"-"`                  // an agent in cmux: its terminal (surface id)
-	CmuxTurn       float64     `json:"-"`                  // …updatedAt of the hook report its prompt was built for
+
+	// Where it runs and how far the deck has read its transcript, one part
+	// per adapter (session.go). Its fields read as the entry's own
+	// (e.TmuxName, e.Offset).
+	Session
 
 	// The "Needs you" grid (attention.go). AttnHome is the spot it had last
 	// (1..16, 0 = none), kept while it is away and across restarts.
@@ -52,10 +47,6 @@ type Entry struct {
 	attnJoined  time.Time // when it came on the grid
 	attnLeaveAt time.Time // stopped needing you: leaves then (zero: not leaving)
 
-	// Transcript accounting (rebuilt from the file on restart).
-	Offset  int64               `json:"-"`
-	Usage   map[string]msgUsage `json:"-"` // message id -> last usage seen
-	Pending string              `json:"-"` // partial trailing line
 	// The reply so far of the turn in progress: becomes the agent's
 	// LastAnswer when the turn ends (claude.Tail).
 	Answer   string    `json:"-"`
@@ -200,13 +191,18 @@ type Store struct {
 	beforeWrite func() // lets a test park a Flush between its snapshot and its write
 	entries     map[string]*Entry
 	subs        map[chan struct{}]struct{}
-	path        string // "" = no persistence (demo)
+	repo        repository.AgentRepository // nil: nothing is kept (demo)
 	saveReq     chan struct{}
 	stop        chan struct{} // closed by Close: the saver ends
 	saverDone   chan struct{} // closed when the saver has ended
 	closeOnce   sync.Once
 	Name        string
 	Version     string
+
+	// Telegram is the Telegram bridge's folder (paths.Telegram): a prompt
+	// that names files in it is kept with their names only. Set it before
+	// Load. "": prompts are kept as they are.
+	Telegram string
 
 	// Hat gives each agent its hat by working folder (nil: no hats).
 	Hat func(cwd string) *model.Hat
@@ -261,11 +257,13 @@ type Store struct {
 	gone goneWork // time worked today by agents removed today (worked.go)
 }
 
-func New(path, name, version string) *Store {
-	s := &Store{entries: map[string]*Entry{}, subs: map[chan struct{}]struct{}{}, path: path,
+// New is a store that keeps its agents in repo between runs (nil: it keeps
+// nothing, as in a demo).
+func New(repo repository.AgentRepository, name, version string) *Store {
+	s := &Store{entries: map[string]*Entry{}, subs: map[chan struct{}]struct{}{}, repo: repo,
 		saveReq: make(chan struct{}, 1), stop: make(chan struct{}), saverDone: make(chan struct{}),
 		Name: name, Version: version, now: time.Now, randn: mrand.IntN, linger: AttentionLinger}
-	if path != "" {
+	if repo != nil {
 		go s.saver()
 	} else {
 		close(s.saverDone)
@@ -281,19 +279,21 @@ func (s *Store) Close() {
 	<-s.saverDone
 }
 
-// Load restores persisted entries (best effort).
+// Load restores the kept agents (best effort: a repository that can't
+// give them says why itself).
 func (s *Store) Load() {
-	if s.path == "" {
+	if s.repo == nil {
 		return
 	}
-	var list []*Entry
-	if filestore.ReadJSON(s.path, &list) != nil {
-		return // none yet, or set aside (filestore logs it)
+	recs, err := s.repo.Load()
+	if err != nil {
+		return // set aside (filestore logs it)
 	}
 	s.mu.Lock()
-	for _, e := range list {
+	for _, r := range recs {
+		e := fromRecord(r)
 		e.A.AttentionSlot = 0 // placed again below, at its old spot (AttnHome) when it still needs you
-		scrub(e)              // state saved before redaction came in
+		s.scrub(e)            // state saved before redaction came in
 		s.entries[e.A.ID] = e
 	}
 	s.arrange()
@@ -319,48 +319,29 @@ func (s *Store) saver() {
 	}
 }
 
-// savedEntry is an entry as agents.json keeps it: its agent without the
-// fields the deck works out each time (savedAgent).
-type savedEntry struct {
-	*Entry
-	A savedAgent `json:"agent"`
-}
-
-// savedAgent hides the Agent fields that are worked out, not kept: the
-// fields here are shallower than the embedded ones of the same name, so
-// they win, and being nil they are left out.
-type savedAgent struct {
-	model.Agent
-	Stuck *bool `json:"stuck,omitempty"` // store.Stuck works it out from the time
-	Rank  *int  `json:"rank,omitempty"`  // the record's own rank field holds it (nil: DefaultRank)
-}
-
-// Flush writes the registry now (also called on shutdown so a restart right
-// after a change doesn't resurrect removed agents). The file lock is taken
-// before the snapshot, so two flushes write in the order they read: an
-// older snapshot can't land last. A failed save is logged, once until it
-// works again.
+// Flush saves the agents now (also called on shutdown so a restart right
+// after a change doesn't resurrect removed agents). The save lock is taken
+// before the snapshot, so two flushes save in the order they read: an
+// older snapshot can't land last. Agents mirrored from other apps aren't
+// kept. A failed save is logged, once until it works again.
 func (s *Store) Flush() {
-	if s.path == "" {
+	if s.repo == nil {
 		return
 	}
 	s.fileMu.Lock()
 	defer s.fileMu.Unlock()
 	s.mu.Lock()
-	list := make([]savedEntry, 0, len(s.entries))
+	recs := make([]agent.Record, 0, len(s.entries))
 	for _, e := range s.entries {
 		if !e.External {
-			list = append(list, savedEntry{Entry: e, A: savedAgent{Agent: e.A}})
+			recs = append(recs, recordOf(e))
 		}
 	}
-	b, err := json.MarshalIndent(list, "", " ")
 	s.mu.Unlock()
 	if s.beforeWrite != nil {
 		s.beforeWrite()
 	}
-	if err == nil {
-		err = filestore.Write(s.path, b)
-	}
+	err := s.repo.Save(recs)
 	switch {
 	case err != nil && s.saveErr == "": // the message names a new temporary file each time
 		s.saveErr = err.Error()
@@ -393,7 +374,7 @@ func (s *Store) notify() {
 		default:
 		}
 	}
-	if s.path != "" {
+	if s.repo != nil {
 		select {
 		case s.saveReq <- struct{}{}:
 		default:
@@ -430,7 +411,7 @@ func (s *Store) Add(e *Entry) {
 	e.A.AttentionSlot, e.attnOn = 0, false // arrange places it, at AttnHome when the caller kept one
 	now := time.Now().UTC()
 	e.A.StartedAt, e.A.UpdatedAt, e.A.StatusSince = now, now, now
-	scrub(e)
+	s.scrub(e)
 	s.entries[e.A.ID] = e
 	s.changed()
 }
@@ -522,7 +503,7 @@ func (s *Store) Update(id string, fn func(*Entry) bool) bool {
 		return false
 	}
 	if fn(e) {
-		scrub(e)
+		s.scrub(e)
 		e.A.UpdatedAt = time.Now().UTC()
 		s.changed()
 	}
@@ -536,7 +517,7 @@ func (s *Store) Each(fn func(*Entry) bool) {
 	dirty := false
 	for _, e := range s.entries {
 		if fn(e) {
-			scrub(e)
+			s.scrub(e)
 			e.A.UpdatedAt = time.Now().UTC()
 			dirty = true
 		}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"log"
 	"strings"
 
@@ -30,7 +31,8 @@ func (w *wiring) agents() error {
 	var fleet *demo.Demo
 	var usageEverySession func(bool) error // nil in a demo
 	if *demoMode {
-		st = store.New("", strings.TrimSuffix(host, ".local")+" (demo)", version)
+		st = store.New(nil, strings.TrimSuffix(host, ".local")+" (demo)", version)
+		st.Telegram = paths.Telegram()
 		var d *demo.Demo
 		var err error
 		if *fixture != "" {
@@ -49,7 +51,8 @@ func (w *wiring) agents() error {
 		w.run("demo fleet", d.Run)
 		ctl = d
 	} else {
-		st = store.New(paths.Agents(), strings.TrimSuffix(host, ".local"), version)
+		st = store.New(filestore.AgentFile{Path: paths.Agents()}, strings.TrimSuffix(host, ".local"), version)
+		st.Telegram = paths.Telegram()
 		st.Load()
 		d, err := daemon.New(st, cfg.Config, self)
 		if err != nil {
