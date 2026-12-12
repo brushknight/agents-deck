@@ -1,8 +1,10 @@
 package ble
 
 import (
+	"errors"
 	"io"
 	"sync"
+	"time"
 )
 
 // maxWriteLine is the most a Write puts in one "write" line; the helper cuts
@@ -103,14 +105,26 @@ func (s *Stream) Read(p []byte) (int, error) {
 	return 0, s.err
 }
 
+// creditWait is how long a write waits for the board to take the bytes
+// sent before (the helper's "sent") until the link counts as stuck.
+var creditWait = 15 * time.Second
+
+var errNoCredit = errors.New("the board stopped taking bytes")
+
 func (s *Stream) Write(p []byte) (int, error) {
 	window := s.c.windowSize()
 	written := 0
 	for len(p) > 0 {
 		n := min(len(p), maxWriteLine, window)
 		s.mu.Lock()
-		for s.err == nil && s.inflight+n > window {
-			s.cond.Wait()
+		if s.err == nil && s.inflight+n > window {
+			// A board that stops taking bytes ends the link after
+			// creditWait, instead of holding this write for good.
+			t := time.AfterFunc(creditWait, func() { s.fail(errNoCredit) })
+			for s.err == nil && s.inflight+n > window {
+				s.cond.Wait()
+			}
+			t.Stop()
 		}
 		if s.err != nil {
 			err := s.err

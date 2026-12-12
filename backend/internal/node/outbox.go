@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -354,7 +355,11 @@ func (m *Manager) saveSeen(from string, seen map[string]Answer) {
 		}
 	}
 	_ = os.MkdirAll(filepath.Dir(m.seenPath(from)), 0o700)
-	_ = writeJSONFile(m.seenPath(from), seen)
+	if err := writeJSONFile(m.seenPath(from), seen); err != nil {
+		// The call ran: if this machine restarts before the next save, the
+		// same call from from may run again.
+		log.Printf("node: calls from %s: keeping which ran failed: %v", from, err)
+	}
 }
 
 func pruneResults(dir string, now time.Time) {
