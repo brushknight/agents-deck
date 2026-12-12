@@ -1,25 +1,18 @@
 package server
 
 import (
-	"crypto/rand"
 	"crypto/subtle"
-	"encoding/hex"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/pki"
 )
 
-// RandomToken returns 32 random bytes as hex.
-func RandomToken() string {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
-	return hex.EncodeToString(b)
-}
+// RandomToken is pki.RandomToken.
+func RandomToken() string { return pki.RandomToken() }
 
 // LoadOrCreateSecret reads a 0600 secret file, creating it when missing.
 func LoadOrCreateSecret(path string) (string, error) {

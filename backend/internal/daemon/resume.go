@@ -10,12 +10,13 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
 )
@@ -128,7 +129,7 @@ func loginArgv(inner []string) []string {
 // resumes: its id (for hooks, and for agentctl mcp to label its calls with)
 // and the service's socket.
 func agentEnv(id string) []string {
-	return []string{"AGENTSTERM_ID=" + id, server.AgentIDEnv + "=" + id, "AGENTSTERM_SOCK=" + paths.Socket()}
+	return []string{"AGENTSTERM_ID=" + id, controller.AgentIDEnv + "=" + id, "AGENTSTERM_SOCK=" + paths.Socket()}
 }
 
 // Resume restarts an exited Claude agent on its previous conversation, in the
@@ -136,7 +137,7 @@ func agentEnv(id string) []string {
 func (d *Daemon) Resume(id string) error {
 	e, ok := d.Store.Get(id)
 	if !ok {
-		return server.ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	if e.External {
 		return externalErr(e)

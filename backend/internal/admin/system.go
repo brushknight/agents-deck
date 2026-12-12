@@ -16,10 +16,11 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
 	"github.com/brushknight/agents-deck/backend/internal/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/device"
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/pets"
-	"github.com/brushknight/agents-deck/backend/internal/server"
+	"github.com/brushknight/agents-deck/backend/internal/pki"
 )
 
 // System is GET /admin/v1/system: what the tray app's status line shows.
@@ -371,7 +372,7 @@ func (a *Admin) patchSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if p.Wifi != nil && !p.Wifi.Forget {
-		if err := server.CheckWifi(p.Wifi.SSID, p.Wifi.Password); err != nil {
+		if err := device.CheckWifi(p.Wifi.SSID, p.Wifi.Password); err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -675,7 +676,7 @@ func (a *Admin) pair(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "devices can't connect over the network: turn on Let paired devices connect over the network, then restart the service")
 		return
 	}
-	code := server.RandomToken()[:20]
+	code := pki.RandomToken()[:20]
 	if err := a.Devices.NewPairingCode(b.Name, sc, code); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

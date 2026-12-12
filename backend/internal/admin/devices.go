@@ -10,9 +10,9 @@ import (
 	"unicode"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/device"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 // DeviceRow is one paired board or device in GET /admin/v1/devices.
@@ -358,7 +358,7 @@ func (a *Admin) deviceWifi(w http.ResponseWriter, r *http.Request, d devices.Dev
 		return
 	}
 	if !b.Forget {
-		if err := server.CheckWifi(b.SSID, b.Password); err != nil {
+		if err := device.CheckWifi(b.SSID, b.Password); err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}

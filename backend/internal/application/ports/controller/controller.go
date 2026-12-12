@@ -1,0 +1,147 @@
+// Package controller holds the ports the transports drive agents through:
+// what the live daemon and the demo do for the HTTP API, MCP and the admin
+// page. The services in application/services replace them command by
+// command; until then the daemon and the demo implement them, and server
+// keeps their old names as aliases.
+package controller
+
+import (
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/model"
+)
+
+// Controller performs agent actions; the live daemon and demo mode implement it.
+type Controller interface {
+	Answer(id, promptID, key string) error
+	Focus(id string) error
+	Interrupt(id string) error
+	Dismiss(id string) error
+	Resume(id string) error
+}
+
+// Prompter types a task into an agent's session and presses Enter (POST
+// /v1/agents/{id}/prompt); with interrupt, it stops the current turn first.
+// Queued prompts (queue.go) go in through it too.
+type Prompter interface {
+	Prompt(id, text string, interrupt bool) error
+}
+
+// Typer types a prompt into a session even while the agent works ("mode":
+// "type"): the tool's own queue takes it, as when you type ahead in its
+// chat (Claude Code reads it at its next step). Refused while the agent
+// asks a question, so a typed prompt never answers one.
+type Typer interface {
+	Type(id, text string) error
+}
+
+// Hatcher hatches an agent's pet egg that is ready (POST
+// /v1/agents/{id}/pet/hatch); it returns an error when the egg isn't ready.
+type Hatcher interface {
+	Hatch(id string) error
+}
+
+// Restorer brings back agents lost with the tmux server (POST /v1/restore):
+// the ones listed, or every lost agent when ids is empty.
+type Restorer interface {
+	RestoreJSON(ids []string) any
+}
+
+// Handoffer continues a Claude session in another account (POST
+// /v1/agents/{id}/handoff), for when one account runs out of usage.
+type Handoffer interface {
+	Handoff(id, account string) (string, error)
+}
+
+// Watcher lists Claude sessions started by hand in other terminals and puts
+// the ones you pick on the deck (GET /v1/live, POST /v1/live/{session}/add).
+type Watcher interface {
+	LiveJSON() any
+	AddLive(sessionID string, slot int) error
+}
+
+// LocalController is the local-only extras (unix socket).
+type LocalController interface {
+	Controller
+	Hook(agentID string, body []byte) error
+	Create(o CreateOpts) (string, error)
+	ResumeSession(sessionID, cwd, title string) (string, error)
+	HistoryJSON() any
+}
+
+// StatusLiner takes Claude Code's status line reports (agentctl
+// statusline): the account's config folder and the status line input.
+type StatusLiner interface {
+	StatusLine(dir string, body []byte) error
+}
+
+// CreateOpts is the body of POST /local/agents.
+type CreateOpts struct {
+	Dir      string  `json:"dir"`
+	Title    string  `json:"title"`
+	Tool     string  `json:"tool"`               // claude | codex | gemini | opencode | shell | sim
+	Account  string  `json:"account,omitempty"`  // claude: the Claude account to run in ("" = the default)
+	Speed    float64 `json:"speed,omitempty"`    // sim only
+	Patience int     `json:"patience,omitempty"` // sim only: seconds before auto-answering prompts
+}
+
+// Starter starts agents in a folder (the live daemon), for start_agent.
+type Starter interface {
+	Create(o CreateOpts) (string, error)
+	// WaitReady returns once the agent can take a prompt; apperrors.ErrAgentAsking
+	// when it asks something first, apperrors.ErrAgentExited when it quit.
+	WaitReady(id string, timeout time.Duration) error
+}
+
+// Restarter restarts agents on their own conversation, so their connectors
+// and tools load again (daemon.Daemon, or the demo's simulated agents). A
+// restart always resumes the agent's session; it never starts a new one.
+type Restarter interface {
+	Restart(id string, force, dry bool) model.RestartResult
+	RestartIdle(dry bool) []model.RestartResult
+}
+
+// ProjectBook is the project list as MCP changes it. The admin service
+// keeps the list and does every check (admin/projects.go); these tools only
+// pass the arguments on. nil: MCP has no project tools.
+type ProjectBook interface {
+	ListProjects() []ProjectInfo
+	CreateProject(p ProjectInfo) (ProjectInfo, error)
+	ChangeProject(project string, c ProjectChange) (ProjectInfo, error)
+	RemoveProject(project string) error
+	// StartInProject starts an agent in one of the project's folders, with
+	// its tool and account unless o picks others.
+	StartInProject(project string, o ProjectStartOpts) (ProjectStartedAgent, error)
+}
+
+// ProjectStartOpts picks what start_agent starts in a project; each is
+// optional.
+type ProjectStartOpts struct {
+	Folder, Tool, Account, Title string
+}
+
+// ProjectStartedAgent is the agent StartInProject started.
+type ProjectStartedAgent struct {
+	ID, Project, Folder, Tool string
+}
+
+// ProjectInfo is a project as MCP shows it: its folders in full.
+type ProjectInfo struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Folders []string `json:"folders"`
+	Tool    string   `json:"tool,omitempty"`    // what its agents start with ("" = claude)
+	Account string   `json:"account,omitempty"` // the Claude account they start in ("" = the default)
+	Agents  int      `json:"agents"`            // agents on the deck working in its folders (list_projects only)
+}
+
+// ProjectChange is what update_project changes; nil and empty leave a part
+// as it is.
+type ProjectChange struct {
+	Name, Tool, Account       *string
+	AddFolders, RemoveFolders []string
+}
+
+// AgentIDEnv is in the environment of every agent the deck starts, restarts
+// or resumes: its deck id. agentctl mcp sends it with each call (AgentHeader).
+const AgentIDEnv = "AGENTSDECK_AGENT_ID"

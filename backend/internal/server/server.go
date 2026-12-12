@@ -22,6 +22,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
@@ -35,79 +36,30 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
-// Controller performs agent actions; the live daemon and demo mode implement it.
-type Controller interface {
-	Answer(id, promptID, key string) error
-	Focus(id string) error
-	Interrupt(id string) error
-	Dismiss(id string) error
-	Resume(id string) error
-}
+// The ports the daemon and the demo implement live in
+// application/ports/controller; these names stay until the handlers move.
+type (
+	Controller          = controller.Controller
+	Prompter            = controller.Prompter
+	Typer               = controller.Typer
+	Hatcher             = controller.Hatcher
+	Restorer            = controller.Restorer
+	Handoffer           = controller.Handoffer
+	Watcher             = controller.Watcher
+	LocalController     = controller.LocalController
+	StatusLiner         = controller.StatusLiner
+	CreateOpts          = controller.CreateOpts
+	Starter             = controller.Starter
+	Restarter           = controller.Restarter
+	ProjectBook         = controller.ProjectBook
+	ProjectStartOpts    = controller.ProjectStartOpts
+	ProjectStartedAgent = controller.ProjectStartedAgent
+	ProjectInfo         = controller.ProjectInfo
+	ProjectChange       = controller.ProjectChange
+)
 
-// Prompter types a task into an agent's session and presses Enter (POST
-// /v1/agents/{id}/prompt); with interrupt, it stops the current turn first.
-// Queued prompts (queue.go) go in through it too.
-type Prompter interface {
-	Prompt(id, text string, interrupt bool) error
-}
-
-// Typer types a prompt into a session even while the agent works ("mode":
-// "type"): the tool's own queue takes it, as when you type ahead in its
-// chat (Claude Code reads it at its next step). Refused while the agent
-// asks a question, so a typed prompt never answers one.
-type Typer interface {
-	Type(id, text string) error
-}
-
-// Hatcher hatches an agent's pet egg that is ready (POST
-// /v1/agents/{id}/pet/hatch); it returns an error when the egg isn't ready.
-type Hatcher interface {
-	Hatch(id string) error
-}
-
-// Restorer brings back agents lost with the tmux server (POST /v1/restore):
-// the ones listed, or every lost agent when ids is empty.
-type Restorer interface {
-	RestoreJSON(ids []string) any
-}
-
-// Handoffer continues a Claude session in another account (POST
-// /v1/agents/{id}/handoff), for when one account runs out of usage.
-type Handoffer interface {
-	Handoff(id, account string) (string, error)
-}
-
-// Watcher lists Claude sessions started by hand in other terminals and puts
-// the ones you pick on the deck (GET /v1/live, POST /v1/live/{session}/add).
-type Watcher interface {
-	LiveJSON() any
-	AddLive(sessionID string, slot int) error
-}
-
-// Local-only extras (unix socket).
-type LocalController interface {
-	Controller
-	Hook(agentID string, body []byte) error
-	Create(o CreateOpts) (string, error)
-	ResumeSession(sessionID, cwd, title string) (string, error)
-	HistoryJSON() any
-}
-
-// StatusLiner takes Claude Code's status line reports (agentctl
-// statusline): the account's config folder and the status line input.
-type StatusLiner interface {
-	StatusLine(dir string, body []byte) error
-}
-
-// CreateOpts is the body of POST /local/agents.
-type CreateOpts struct {
-	Dir      string  `json:"dir"`
-	Title    string  `json:"title"`
-	Tool     string  `json:"tool"`               // claude | codex | gemini | opencode | shell | sim
-	Account  string  `json:"account,omitempty"`  // claude: the Claude account to run in ("" = the default)
-	Speed    float64 `json:"speed,omitempty"`    // sim only
-	Patience int     `json:"patience,omitempty"` // sim only: seconds before auto-answering prompts
-}
+// AgentIDEnv is controller.AgentIDEnv.
+const AgentIDEnv = controller.AgentIDEnv
 
 // Typed errors map to HTTP statuses. They live in application/apperrors
 // (the agent rules' in domain/agent); these names stay until the handlers

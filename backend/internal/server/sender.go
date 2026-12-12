@@ -8,10 +8,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
-// AgentIDEnv is in the environment of every agent the deck starts, restarts
-// or resumes: its deck id. agentctl mcp sends it with each call (AgentHeader).
-const AgentIDEnv = "AGENTSDECK_AGENT_ID"
-
 // AgentHeader carries the calling agent's deck id on MCP calls over the unix
 // socket (agentctl mcp). It is a label for who sent a call, never a
 // permission: the token's scope alone decides what the call may do.

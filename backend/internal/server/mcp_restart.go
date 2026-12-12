@@ -10,14 +10,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
-// Restarter restarts agents on their own conversation, so their connectors
-// and tools load again (daemon.Daemon, or the demo's simulated agents). A
-// restart always resumes the agent's session; it never starts a new one.
-type Restarter interface {
-	Restart(id string, force, dry bool) model.RestartResult
-	RestartIdle(dry bool) []model.RestartResult
-}
-
 var restartTools = []mcpTool{
 	{Name: "restart_agent", Title: "Restart an agent",
 		Description: "Restarts an agent on ITS OWN conversation (claude --resume), so its connectors and MCP tools load again, " +

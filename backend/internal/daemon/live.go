@@ -18,11 +18,11 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/term"
 )
@@ -304,7 +304,7 @@ func (d *Daemon) AddLive(sessionID string, slot int) error {
 	}
 	d.live.mu.Unlock()
 	if !found {
-		return server.ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	d.syncLive()
 	if slot >= 0 {
