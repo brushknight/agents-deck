@@ -99,8 +99,9 @@ func CurrentTerm() string {
 	return TermITerm
 }
 
-// Set validates and writes one setting into config.json, keeping every other key.
-func Set(key, value string) error {
+// CheckSetting says whether agentctl set may set key to value. The CLI
+// writes it through config.json's owner (configfile).
+func CheckSetting(key, value string) error {
 	s, ok := Settings[key]
 	if !ok {
 		keys := make([]string, 0, len(Settings))
@@ -117,23 +118,5 @@ func Set(key, value string) error {
 	if !valid {
 		return fmt.Errorf("%s must be one of: %s", key, strings.Join(s.Values, ", "))
 	}
-	cfg := map[string]any{}
-	if b, err := os.ReadFile(paths.Config()); err == nil {
-		if err := json.Unmarshal(b, &cfg); err != nil {
-			return fmt.Errorf("config.json is not valid JSON: %v", err)
-		}
-	}
-	cfg[key] = value
-	b, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := paths.Ensure(); err != nil {
-		return err
-	}
-	tmp := paths.Config() + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, paths.Config())
+	return nil
 }

@@ -157,6 +157,11 @@ type Server struct {
 	// {"ports": serial ports, "boards": connected boards on either transport}.
 	LinkUpgrade http.HandlerFunc
 	LinkStatus  func() any
+	// EditConfig makes one edit of config.json the CLI sends while the
+	// service runs (POST /local/config: agentctl set, link add and rm,
+	// account add, default and rm), so the service stays its one writer.
+	// It answers a line to show. nil: not served.
+	EditConfig func(ConfigEdit) (string, error)
 	// Admin serves the management API, /admin/v1 (internal/admin): on the
 	// unix socket and on the loopback dashboard behind its session, never on
 	// the network listener. nil: not served.
@@ -760,6 +765,9 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 	mux.HandleFunc("/local/mcp", s.serveMCP) // agentctl mcp (stdio): still needs a token
 	if s.Telegram != nil {
 		mux.Handle("/local/telegram", s.Telegram)
+	}
+	if s.EditConfig != nil {
+		mux.HandleFunc("POST /local/config", s.editConfig)
 	}
 	mux.HandleFunc("POST /local/link/wifi", s.linkWifi)
 	mux.HandleFunc("POST /local/link/wifi-default", s.linkWifiDefault)

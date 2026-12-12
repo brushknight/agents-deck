@@ -16,14 +16,14 @@
 
 # cmd/agentctl
 cmd/agentctl -> internal/link/linkpb             # T03: link sim asks for field groups through the adapter
-cmd/agentctl calls os.Rename                     # config.json fallback, statusline marker # removed by T05
+cmd/agentctl calls os.Rename                     # statusline marker # removed by T05
 
 # internal/accounts
-internal/accounts calls os.Rename                # config.json (R03), copyFile (R02) # removed by R02
+internal/accounts calls os.Rename                # copyFile # removed by R02
 
 # internal/admin
 internal/admin -> internal/link                  # M04: link ports and the hub become commands
-internal/admin calls os.Rename                   # config.json (R03), firmware uploads (H01) # removed by M04
+internal/admin calls os.Rename                   # firmware uploads (H01) # removed by M04
 
 # internal/agentmap
 internal/agentmap -> internal/infrastructure/filestore # positions.json # removed by Q02
@@ -56,7 +56,6 @@ internal/daemon -> internal/proc                 # I10
 internal/daemon -> internal/term                 # I10
 internal/daemon -> internal/tmux                 # I10: start, the tick, focus, restart, handoff, screens and Adopt
 internal/daemon -> os/exec                       # I10
-internal/daemon calls os.Rename                  # config.json in settings.go # removed by R03
 
 # internal/devices
 internal/devices -> internal/infrastructure/filestore # devices.json, mcp-tokens.json # removed by M02
@@ -65,8 +64,8 @@ internal/devices -> internal/infrastructure/filestore # devices.json, mcp-tokens
 internal/firmware calls os.Rename                # removed by H01
 
 # internal/hats
+internal/hats -> internal/infrastructure/configfile # config.json # removed by P01
 internal/hats -> os                              # removed by P01
-internal/hats calls os.Rename                    # config.json # removed by R03
 
 # internal/limits
 internal/limits -> os                            # removed by P02

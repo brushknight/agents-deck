@@ -28,6 +28,16 @@ Every answer on the unix socket carries the service's version in an `Agents-Deck
 `agentctl` compares it with its own and, once per command, says on stderr when they differ and which
 side to update (not for `hook`, `statusline`, `mcp` and completion, which other programs run).
 
+**`config.json` has one writer.** While the service runs, it alone writes `config.json`: the settings
+page, hats, accounts, ports and the CPU guard edit it under one lock, each on the file as it is at that
+moment. Top-level keys it doesn't know are kept (by value: the keys come back sorted, and numbers
+above 2^53 lose precision); an unknown field inside a section it knows, such as an account or a port,
+is dropped when that section is edited. `agentctl set`, `agentctl link add` and `rm`, and
+`agentctl account add`, `default` and `rm` send their edit to the service on the unix socket
+(`POST /local/config` with `{"op", …}`, answered `{"message"}` or `400`). Only while the service is
+stopped does the CLI write the file itself. A `config.json` that isn't valid JSON is never written over:
+the edit is refused until you fix the file.
+
 ## Endpoints
 
 | method | path | body | result |
