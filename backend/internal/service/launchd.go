@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // Label is the launchd job of the service.
@@ -69,7 +71,7 @@ func (l *Launchd) Install(out io.Writer) error {
 	if err := os.MkdirAll(filepath.Dir(plist), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(plist, []byte(content), 0o644); err != nil {
+	if err := filestore.WriteMode(plist, []byte(content), 0o644); err != nil {
 		return err
 	}
 	_, _ = l.Run("launchctl", "bootout", l.job())

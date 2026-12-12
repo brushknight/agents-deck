@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -76,11 +77,17 @@ func TestKeeperBadFiles(t *testing.T) {
 	bad := filepath.Join(dir, "bad.json")
 	os.WriteFile(bad, []byte("{not json"), 0o600)
 	k = &Keeper{Book: &Book{}, Path: bad}
-	if err := k.Load(); err == nil {
-		t.Error("a broken file loaded")
+	if err := k.Load(); err == nil || !strings.Contains(err.Error(), "kept as bad.json.bad-") {
+		t.Errorf("a broken file: %v", err)
 	}
 	if len(k.Book.State(nil)) != 0 {
 		t.Error("a broken file left something behind")
+	}
+	if aside, _ := filepath.Glob(bad + ".bad-*"); len(aside) != 1 {
+		t.Errorf("not set aside: %v", aside)
+	}
+	if _, err := os.Stat(bad); !os.IsNotExist(err) {
+		t.Errorf("the broken file is still in place: %v", err)
 	}
 	other := filepath.Join(dir, "v9.json")
 	os.WriteFile(other, []byte(`{"version":9,"sets":[{"tool":"claude","place":"x","windows":[{"id":"seven_day","used":5}]}]}`), 0o600)
