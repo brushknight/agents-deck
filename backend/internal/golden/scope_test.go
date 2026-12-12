@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"io/fs"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -170,6 +171,33 @@ func v1Routes(t *testing.T) []string {
 		}
 	}
 	return sorted(routes)
+}
+
+// Every /v1 route the server registers has a row in the endpoint table of
+// docs/protocol.md, and every row there is a route the server registers (or
+// in notRoutes, served outside the mux). The Deck Link parity test
+// (internal/link) reads the table, so a route missing from it would skip
+// that test too.
+func TestRoutesInProtocolDoc(t *testing.T) {
+	doc, err := os.ReadFile("../../../docs/protocol.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := map[string]bool{}
+	for _, m := range regexp.MustCompile("(?m)^\\| (GET|POST|PUT|PATCH|DELETE) \\| `(/v1/[^`]+)` \\|").FindAllStringSubmatch(string(doc), -1) {
+		rows[m[1]+" "+m[2]] = true
+	}
+	routes := v1Routes(t)
+	for _, r := range routes {
+		if !rows[r] {
+			t.Errorf("route %s has no row in docs/protocol.md's endpoint table", r)
+		}
+	}
+	for r := range rows {
+		if !contains(routes, r) && notRoutes[r] == "" {
+			t.Errorf("docs/protocol.md has a row for %s, which the server doesn't register", r)
+		}
+	}
 }
 
 // patternRE matches the paths of a route pattern ("/v1/agents/{id}/move").

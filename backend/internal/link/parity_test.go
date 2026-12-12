@@ -67,6 +67,9 @@ func TestLimitsMatchOptions(t *testing.T) {
 // every method: GET, POST, PUT, PATCH and DELETE.
 var endpointRow = regexp.MustCompile("(?m)^\\| (GET|POST|PUT|PATCH|DELETE) \\| `(/v1/[^`]+)` \\|(.*)$")
 
+// looseRow is any table line whose second cell is a /v1 path, in any shape.
+var looseRow = regexp.MustCompile("(?m)^\\|[^|\n]*\\|\\s*`?/v1/.*$")
+
 // webOnly: the /v1 endpoints with no Deck Link command, on purpose (decision
 // 4 of the 0.8.0 plan). Boards can't draw the agent map, so they read the
 // links (GetLinks) and each agent's rank, and change none of it: links,
@@ -139,6 +142,16 @@ func TestEndpointParity(t *testing.T) {
 		for e := range list {
 			if !seen[e] {
 				t.Errorf("%s isn't in docs/protocol.md: take it off the list", e)
+			}
+		}
+	}
+	// A row in another shape (no backticks, two methods in one cell) would
+	// be skipped: every table line whose second cell is a /v1 path must be
+	// one the pattern above read.
+	if loose := looseRow.FindAllString(string(doc), -1); len(loose) != len(seen) {
+		for _, l := range loose {
+			if !endpointRow.MatchString(l) {
+				t.Errorf("docs/protocol.md: a row the parity test can't read (write it \"| METHOD | `/v1/...` |\"): %s", l)
 			}
 		}
 	}
