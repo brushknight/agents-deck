@@ -51,8 +51,10 @@ func startDemoDeck(t *testing.T, upID string, flags ...string) ([]string, *exec.
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	// A tmux that always fails, first in PATH: nothing a test deck runs can
-	// reach a real tmux server.
+	// A tmux that always fails, first in PATH. tmux.Bin is a full path where
+	// tmux is installed (Homebrew, /usr/local, /usr/bin), so this only fences
+	// where it isn't (CI); there the deck's own tmux server name, set below,
+	// keeps it off the live deck's server.
 	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\necho 'test deck: no tmux here' >&2\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -84,11 +86,13 @@ func startDemoDeck(t *testing.T, upID string, flags ...string) ([]string, *exec.
 		when := time.Now().Add(-time.Duration(3+2*i) * time.Hour)
 		_ = os.Chtimes(p, when, when)
 	}
-	env := []string{"AGENTSTERM_HOME=" + data, "HOME=" + home, "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")}
+	env := []string{"AGENTSTERM_HOME=" + data, "HOME=" + home, "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+		fmt.Sprintf("AGENTSTERM_TMUX_SOCKET=agentsdeck-test-%d-%d", os.Getpid(), time.Now().UnixNano()%1e9)}
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
-		case "AGENTSTERM_HOME", "HOME", "PATH", "AGENTSTERM_SOCK", "CLAUDE_CONFIG_DIR", "TMUX", "ZDOTDIR":
+		case "AGENTSTERM_HOME", "HOME", "PATH", "AGENTSTERM_SOCK", "AGENTSTERM_TMUX_SOCKET", "AGENTSTERM_ID",
+			"CLAUDE_CONFIG_DIR", "TMUX", "TMUX_PANE", "ZDOTDIR":
 			continue
 		}
 		env = append(env, kv)

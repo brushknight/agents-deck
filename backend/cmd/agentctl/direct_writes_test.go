@@ -1,19 +1,31 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-// directWrites is everything the CLI writes or changes itself, beside the
-// service, outside serve and its wiring: each call, in the file and function
-// that makes it, and why it may. A new one fails TestDirectWritesListed until
-// it is added here, so each is a decision.
+// directWrites lists the CLI's direct file writes beside the service, outside
+// serve and its wiring: each call to os, filestore and the few state owners
+// below, in the file and function that makes it, and why it may. A call made
+// twice in one function is listed with "x2". TestDirectWritesListed is a
+// tripwire for direct file writes, not a full guard: a write through a method
+// or another package isn't seen. Those the CLI makes today, not on the list:
+//   - install and uninstall: the login service's registration (paths.Ensure,
+//     the service manager);
+//   - update with the service stopped: u.Download and u.Apply replace the
+//     program;
+//   - flash without --board: writes a board over serial;
+//   - sim: its transcript file, written in internal/sim;
+//   - link check: a temp folder;
+//   - attach: tmux new-window, or exec of tmux.
 var directWrites = map[string]string{
 	// The config fallback: only when the service is stopped or older than
 	// POST /local/config, through config.json's one owner (configfile) and
@@ -51,6 +63,22 @@ var directWrites = map[string]string{
 	"main.go setCmd tmux.ServerDefaults": "tmux's mouse options on the running agents",
 }
 
+// The packages the scan knows, by import path (aliases count).
+const internalPkg = "github.com/brushknight/agents-deck/backend/internal/"
+
+var watched = map[string]string{
+	"os": "os", internalPkg + "infrastructure/filestore": "filestore", internalPkg + "infrastructure/configfile": "configfile",
+	internalPkg + "accounts": "accounts", internalPkg + "pki": "pki", internalPkg + "tmux": "tmux",
+	internalPkg + "devices": "devices", internalPkg + "queue": "queue", internalPkg + "store": "store",
+}
+
+// The wiring files of serve: the service itself, not the CLI.
+var serviceFiles = map[string]bool{
+	"serve.go": true, "wire_admin.go": true, "wire_agents.go": true, "wire_cpu.go": true, "wire_devices.go": true,
+	"wire_hats.go": true, "wire_link.go": true, "wire_map.go": true, "wire_node.go": true, "wire_queue.go": true,
+	"wire_run.go": true, "wire_telegram.go": true, "wire_web.go": true,
+}
+
 // The calls that write or change state, by package and function. Any
 // filestore call counts.
 var writeCalls = map[string]bool{
@@ -58,7 +86,7 @@ var writeCalls = map[string]bool{
 	"os.CreateTemp": true, "os.OpenFile": true, "os.Mkdir": true, "os.MkdirAll": true, "os.Chmod": true,
 	"os.Symlink": true, "os.Link": true, "os.Truncate": true, "os.Chtimes": true,
 	"configfile.At": true, "accounts.Edit": true, "pki.RemoveCA": true, "pki.LoadOrCreateCA": true,
-	"tmux.ServerDefaults": true, "tmux.Run": true,
+	"tmux.ServerDefaults": true,
 }
 
 // The state the CLI may only reach through a value of these types.
@@ -70,14 +98,27 @@ func TestDirectWritesListed(t *testing.T) {
 		t.Fatal(err)
 	}
 	fset := token.NewFileSet()
-	found := map[string]bool{}
+	found := map[string]int{}
 	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") || f == "serve.go" || strings.HasPrefix(f, "wire_") {
-			continue // the service itself
+		if strings.HasSuffix(f, "_test.go") || serviceFiles[f] {
+			continue
 		}
 		af, err := parser.ParseFile(fset, f, nil, 0)
 		if err != nil {
 			t.Fatal(err)
+		}
+		pkg := map[string]string{} // the name in this file -> the package's
+		for _, im := range af.Imports {
+			path, _ := strconv.Unquote(im.Path.Value)
+			short, ok := watched[path]
+			if !ok {
+				continue
+			}
+			local := filepath.Base(path)
+			if im.Name != nil {
+				local = im.Name.Name
+			}
+			pkg[local] = short
 		}
 		for _, d := range af.Decls {
 			fd, ok := d.(*ast.FuncDecl)
@@ -89,32 +130,41 @@ func TestDirectWritesListed(t *testing.T) {
 				switch x := n.(type) {
 				case *ast.CallExpr:
 					if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
-						if id, ok := sel.X.(*ast.Ident); ok && (writeCalls[id.Name+"."+sel.Sel.Name] || id.Name == "filestore") {
-							name = id.Name + "." + sel.Sel.Name
+						if id, ok := sel.X.(*ast.Ident); ok && pkg[id.Name] != "" {
+							if q := pkg[id.Name] + "." + sel.Sel.Name; writeCalls[q] || pkg[id.Name] == "filestore" {
+								name = q
+							}
 						}
 					}
 				case *ast.CompositeLit:
 					if sel, ok := x.Type.(*ast.SelectorExpr); ok {
-						if id, ok := sel.X.(*ast.Ident); ok && writeTypes[id.Name+"."+sel.Sel.Name] {
-							name = id.Name + "." + sel.Sel.Name + "{}"
+						if id, ok := sel.X.(*ast.Ident); ok && writeTypes[pkg[id.Name]+"."+sel.Sel.Name] {
+							name = pkg[id.Name] + "." + sel.Sel.Name + "{}"
 						}
 					}
 				}
 				if name != "" {
-					found[f+" "+fd.Name.Name+" "+name] = true
+					found[f+" "+fd.Name.Name+" "+name]++
 				}
 				return true
 			})
 		}
 	}
+	seen := map[string]bool{}
+	for k, n := range found {
+		if n > 1 {
+			k = fmt.Sprintf("%s x%d", k, n)
+		}
+		seen[k] = true
+	}
 	var extra, gone []string
-	for k := range found {
+	for k := range seen {
 		if _, ok := directWrites[k]; !ok {
 			extra = append(extra, k)
 		}
 	}
 	for k := range directWrites {
-		if !found[k] {
+		if !seen[k] {
 			gone = append(gone, k)
 		}
 	}

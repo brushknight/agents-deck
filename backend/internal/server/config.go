@@ -38,7 +38,7 @@ func (s *Server) editConfig(w http.ResponseWriter, r *http.Request) {
 		code = http.StatusBadRequest
 	}
 	if s.Audit != nil {
-		s.Audit.Log(devices.AuditEntry{Device: "local", Action: "config " + e.Op, Status: code, Detail: e.what()})
+		s.Audit.Log(devices.AuditEntry{Device: "local", Action: "config " + e.Op, Status: code, Detail: e.what(err == nil)})
 	}
 	if err != nil {
 		writeErr(w, code, err.Error())
@@ -47,12 +47,15 @@ func (s *Server) editConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, code, map[string]string{"message": msg})
 }
 
-// what is the edit's subject, for the audit log: the setting and its value,
-// the port, or the account. Never a folder.
-func (e ConfigEdit) what() string {
+// what is the edit's subject, for the audit log: the setting (and its value
+// once the edit is made, so a known setting), the port, or the account.
+// Never a folder.
+func (e ConfigEdit) what(made bool) string {
 	switch {
-	case e.Key != "":
+	case e.Key != "" && made:
 		return e.Key + " = " + e.Value
+	case e.Key != "":
+		return e.Key
 	case e.Port != "":
 		return e.Port
 	}
