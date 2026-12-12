@@ -168,10 +168,10 @@ func (d *Demo) restartSim(id string, res model.RestartResult) model.RestartResul
 		return res
 	}
 	time.Sleep(restartStep)
-	d.St.Update(id, func(e *store.Entry) bool { e.SetStatus(model.Exited); return true })
+	d.St.Update(id, func(e *store.Entry) bool { e.Apply(agent.Ended); return true })
 	time.Sleep(restartStep)
 	d.St.Update(id, func(e *store.Entry) bool {
-		e.SetStatus(model.Starting)
+		e.Apply(agent.Launched)
 		e.A.StartedAt = time.Now().UTC()
 		return true
 	})
@@ -180,7 +180,7 @@ func (d *Demo) restartSim(id string, res model.RestartResult) model.RestartResul
 		return res
 	}
 	time.Sleep(restartStep)
-	d.St.Update(id, func(e *store.Entry) bool { e.SetStatus(model.Idle); return true })
+	d.St.Update(id, func(e *store.Entry) bool { e.Apply(agent.Done); return true })
 	res.Result = model.RestartDone
 	return res
 }

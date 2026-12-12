@@ -13,6 +13,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/cmux"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
@@ -194,7 +195,7 @@ func cmuxApply(e *store.Entry, s cmux.Session, tool, screen string, interrupted 
 	case "running":
 		if background {
 			if e.A.Status == model.Running && !e.Background {
-				e.SetStatus(model.Idle) // the main thread's turn is over; FollowSubagents shows the subagents
+				e.Apply(agent.Done) // the main thread's turn is over; FollowSubagents shows the subagents
 				e.A.Unseen = true
 				changed = true
 			}
@@ -202,7 +203,7 @@ func cmuxApply(e *store.Entry, s cmux.Session, tool, screen string, interrupted 
 		}
 		if e.A.Status != model.Running || e.Background {
 			e.Background = false
-			e.SetStatus(model.Running)
+			e.Apply(agent.Working)
 			e.A.Unseen = false
 			changed = true
 		}
@@ -225,7 +226,7 @@ func cmuxApply(e *store.Entry, s cmux.Session, tool, screen string, interrupted 
 		if e.A.Status == model.Waiting && samePrompt(e.A.Waiting, p) {
 			break // the same question, reported again
 		}
-		e.SetStatus(model.Waiting)
+		e.Apply(agent.Asked)
 		e.A.Waiting = p
 		changed = true
 	default: // idle
@@ -233,8 +234,8 @@ func cmuxApply(e *store.Entry, s cmux.Session, tool, screen string, interrupted 
 			break // its subagents work on (FollowSubagents ends it)
 		}
 		if e.A.Status == model.Running || e.A.Status == model.Waiting {
-			e.SetStatus(model.Idle) // also clears the activity
-			e.A.Unseen = !stopped   // a turn finished while we watched (you stopped it yourself)
+			e.Apply(agent.Done)   // also clears the activity
+			e.A.Unseen = !stopped // a turn finished while we watched (you stopped it yourself)
 			changed = true
 		}
 	}

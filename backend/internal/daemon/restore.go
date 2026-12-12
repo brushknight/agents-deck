@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
@@ -162,12 +162,12 @@ func (d *Daemon) relaunch(e store.Entry) error {
 		return errors.New("folder no longer exists: " + e.A.Cwd)
 	}
 	var inner []string
-	status := model.Running
+	ev := agent.Working
 	switch e.A.Tool {
 	case "codex", "gemini", "opencode":
 		inner = []string{e.A.Tool}
 	case "shell":
-		inner, status = []string{proc.LoginShell()}, model.Idle
+		inner, ev = []string{proc.LoginShell()}, agent.Done // a shell waits at its prompt
 	default:
 		return fmt.Errorf("can't relaunch %q", e.A.Tool)
 	}
@@ -175,7 +175,7 @@ func (d *Daemon) relaunch(e store.Entry) error {
 		return err
 	}
 	d.Store.Update(e.A.ID, func(x *store.Entry) bool {
-		x.SetStatus(status)
+		x.Apply(ev)
 		x.A.StartedAt = time.Now().UTC()
 		return true
 	})
