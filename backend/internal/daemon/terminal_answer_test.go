@@ -13,7 +13,7 @@ import (
 
 // Answers on tmux go through the terminal port as text and keys by name.
 // A menu (the folder trust question) gets the key, then arrows: Up past
-// the top, Down to the option, Enter. A form's pick-any tab moves on with Tab.
+// the top, Down to the option, Enter (the key first is a known quirk). A form's pick-any tab moves on with Tab.
 // The test checks the bytes that reach the agent.
 func TestTerminalAnswersOnTmux(t *testing.T) {
 	if _, err := exec.LookPath(tmux.Bin); err != nil {
@@ -37,7 +37,10 @@ func TestTerminalAnswersOnTmux(t *testing.T) {
 		e         *store.Entry
 		key, want string
 	}{
-		{menu, "2", "2\x1b[A\x1b[A\x1b[A\x1b[B\r"}, // the second option
+		// The second option. The literal "2" before the arrows is a known
+		// quirk, the same before the port: the menus it's used on ignore a
+		// digit today. Pinned as it is; dropping it is its own change.
+		{menu, "2", "2\x1b[A\x1b[A\x1b[A\x1b[B\r"},
 		{form, "1", "1"},  // tick cheese
 		{form, "3", "\t"}, // done with this tab
 	} {

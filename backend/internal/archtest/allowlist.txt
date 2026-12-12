@@ -45,16 +45,16 @@ internal/cpuguard calls time.Now                 # P02
 # internal/daemon
 internal/daemon -> internal/accounts             # I10: the daemon dissolves
 internal/daemon -> internal/claude               # I04: sessions.Source for Claude
-internal/daemon -> internal/cmux                 # I05: its watcher
+internal/daemon -> internal/cmux                 # I05 watcher; harness.go until I10
 internal/daemon -> internal/codex                # I05: sessions.Source for Codex
-internal/daemon -> internal/herdr                # I05
+internal/daemon -> internal/herdr                # I05 watcher; harness.go until I10
 internal/daemon -> internal/infrastructure/filestore # history, watched, offdeck # removed by I10
 internal/daemon -> internal/iterm2               # I05
-internal/daemon -> internal/orca                 # I05
+internal/daemon -> internal/orca                 # I05 watcher; harness.go until I10
 internal/daemon -> internal/paths                # I10
 internal/daemon -> internal/proc                 # I10
 internal/daemon -> internal/term                 # I10
-internal/daemon -> internal/tmux                 # I10: start, the tick and focus
+internal/daemon -> internal/tmux                 # I10: start, the tick, focus, restart, handoff, screens and Adopt
 internal/daemon -> os/exec                       # I10
 internal/daemon calls os.Rename                  # config.json in settings.go # removed by R03
 

@@ -46,7 +46,7 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 ## Adding a harness
 
 Follow [docs/harnesses.md](docs/harnesses.md): a client package under `backend/internal/<name>`, a
-watcher in `backend/internal/daemon`, and a case in `harnessOf` (`harness.go`).
+watcher in `backend/internal/daemon`, and a case in `appOf` (`harness.go`).
 
 ## Adding a Deck Link device
 

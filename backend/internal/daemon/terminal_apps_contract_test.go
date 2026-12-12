@@ -44,7 +44,7 @@ func TestTerminalContractHerdr(t *testing.T) {
 		typ:       func(text string) error { return typePrompt(app, hd, text) },
 		keys:      func(key string) error { return app.Send(hd, key) },
 		interrupt: func() error { return d.interrupt(id) },
-		// Daemon.herdrFocus then raises the terminal herdr runs in, on the
+		// Daemon.focusInApp then raises the terminal herdr runs in, on the
 		// Mac: the contract stops at herdr.
 		focus:   func() error { return c.Focus(r.Handle) },
 		kill:    func() error { return d.Dismiss(id) },
@@ -164,7 +164,7 @@ func TestTerminalContractOrca(t *testing.T) {
 		typ:       func(text string) error { return typePrompt(app, hd, text) },
 		keys:      func(key string) error { return app.Send(hd, key) },
 		interrupt: func() error { return d.interrupt(id) },
-		// Daemon.orcaFocus then brings the Orca app forward on the Mac: the
+		// Daemon.focusInApp then brings the Orca app forward on the Mac: the
 		// contract stops at Orca's CLI.
 		focus:   func() error { return c.Switch(r.Handle) },
 		kill:    func() error { return d.Dismiss(id) },
