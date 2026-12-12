@@ -37,9 +37,14 @@ var (
 	now    = time.Now
 )
 
-// Write replaces path with data. The file is complete on disk before it takes
-// the name, so a reader or a crash sees the old bytes or the new ones.
-func Write(path string, data []byte) error {
+// Write replaces path with data, owner-only (Mode). The file is complete on
+// disk before it takes the name, so a reader or a crash sees the old bytes
+// or the new ones.
+func Write(path string, data []byte) error { return WriteMode(path, data, Mode) }
+
+// WriteMode is Write for a file others may read too (a public certificate,
+// a launchd plist): mode instead of Mode.
+func WriteMode(path string, data []byte, mode fs.FileMode) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
@@ -52,7 +57,7 @@ func Write(path string, data []byte) error {
 			_ = os.Remove(name)
 		}
 	}()
-	if err := tmp.Chmod(Mode); err != nil {
+	if err := tmp.Chmod(mode); err != nil {
 		tmp.Close()
 		return err
 	}
@@ -75,6 +80,58 @@ func Write(path string, data []byte) error {
 	// returned, so no caller undoes in memory what the disk already has.
 	if err := syncDir(dir); err != nil {
 		log.Printf("%s: saved, but its folder was not flushed to disk: %v", filepath.Base(path), err)
+	}
+	return nil
+}
+
+// Create writes data to a new file at path with mode, and flushes it and its
+// folder; it returns an error that is os.ErrExist when path is there
+// already, which it never replaces. The file appears whole or not at all.
+// It is for a file made once that must never be written over (a CA
+// certificate).
+func Create(path string, data []byte, mode os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".new-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp.Name(), mode)
+	}
+	if err == nil {
+		err = os.Link(tmp.Name(), path) // fails when path exists: never replaced
+	}
+	if err != nil {
+		return err
+	}
+	if err := syncDir(dir); err != nil {
+		log.Printf("%s: saved, but its folder was not flushed to disk: %v", filepath.Base(path), err)
+	}
+	return nil
+}
+
+// Rename moves a file or a folder to a new name in the same file system,
+// replacing a file there, and flushes the folder it went to, so the move
+// survives a power cut. It is for plain moves: a finished download into
+// place, a copy made beside its target, a folder to its new home. To write
+// a file, use Write.
+func Rename(from, to string) error {
+	if err := renameOver(from, to); err != nil {
+		return err
+	}
+	if err := syncDir(filepath.Dir(to)); err != nil {
+		log.Printf("%s: moved, but its folder was not flushed to disk: %v", filepath.Base(to), err)
 	}
 	return nil
 }

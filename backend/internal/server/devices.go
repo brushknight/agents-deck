@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -119,8 +120,8 @@ func (s *Server) TLSConfig(cert tls.Certificate) *tls.Config {
 	}
 }
 
-// ServeDevice runs the network listener.
-func ServeDevice(addr string, cfg *tls.Config, h http.Handler) error {
+// ServeDevice runs the network listener until it fails or ctx ends.
+func ServeDevice(ctx context.Context, addr string, cfg *tls.Config, h http.Handler) error {
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           h,
@@ -129,7 +130,7 @@ func ServeDevice(addr string, cfg *tls.Config, h http.Handler) error {
 		IdleTimeout:       120 * time.Second,
 		ErrorLog:          log.New(io.Discard, "", 0), // device reconnects produce TLS noise
 	}
-	return srv.ListenAndServeTLS("", "")
+	return serveUntil(ctx, srv, func() error { return srv.ListenAndServeTLS("", "") })
 }
 
 // pair: POST /v1/pair {"code", "csr"} → {"name", "cert", "ca"}. The code

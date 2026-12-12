@@ -25,18 +25,22 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
-// startBluetooth runs the Bluetooth helper (deck-ble next to agentctl, or
-// $AGENTS_DECK_BLE_HELPER) and the links to the boards added over Bluetooth.
-// Without a helper (or in demo mode) it does nothing and says so when asked.
-func startBluetooth(srv *server.Server, hub *link.Hub, demo bool) *ble.Uplinks {
+// newBluetooth makes the Bluetooth helper (deck-ble next to agentctl, or
+// $AGENTS_DECK_BLE_HELPER) and the links to the boards added over
+// Bluetooth; run runs both until ctx ends. Without a helper (or in demo
+// mode) they do nothing and say so when asked.
+func newBluetooth(srv *server.Server, hub *link.Hub, demo bool) (u *ble.Uplinks, run func(ctx context.Context)) {
 	c := &ble.Central{Path: ble.Find()}
 	if demo {
 		c.Path = ""
 	}
-	u := &ble.Uplinks{Central: c, Deck: link.ServerDeck{S: srv}, Hub: hub, Devices: srv.Devices, Audit: srv.Audit.Log}
-	go c.Run(context.Background())
-	go u.Run(context.Background())
-	return u
+	u = &ble.Uplinks{Central: c, Deck: link.ServerDeck{S: srv}, Hub: hub, Devices: srv.Devices, Audit: srv.Audit.Log}
+	return u, func(ctx context.Context) {
+		done := make(chan struct{})
+		go func() { c.Run(ctx); close(done) }()
+		u.Run(ctx)
+		<-done
+	}
 }
 
 const bluetoothUsage = "usage: agentctl bluetooth [scan [--for 8s] | ls | add <name> [--scope view|act]]"

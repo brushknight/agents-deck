@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"path/filepath"
 
 	"github.com/brushknight/agents-deck/backend/internal/link"
@@ -36,7 +35,7 @@ func (w *wiring) link() {
 	hub := &link.Hub{Wifi: wifiDefault, OnFirmware: adm.FirmwareChanged} // updates over Wi-Fi feed admin jobs
 	links := &link.Manager{Deck: link.ServerDeck{S: srv}, Hub: hub, Wifi: wifiDefault,
 		Ports: func() []link.PortConfig { return adm.LinkPorts(loadConfig().Link.Ports) }}
-	go links.Run(context.Background())
+	w.run("deck link ports", links.Run)
 	srv.LinkUpgrade = link.UpgradeHandler(link.ServerDeck{S: srv}, hub)
 	srv.LinkStatus = func() any {
 		return map[string]any{"ports": links.Status(), "boards": hub.Links(), "wifiDefault": wifiDefault.SSID()}

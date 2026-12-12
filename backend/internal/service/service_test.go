@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -72,6 +73,7 @@ func TestLaunchdInstallUninstall(t *testing.T) {
 	if b, err := os.ReadFile(l.PlistPath()); err != nil || string(b) != l.Plist() {
 		t.Fatalf("plist: %v", err)
 	}
+	wantMode(t, l.PlistPath(), 0o644)
 	if r := l.Registration(); !r.Registered || r.Note == "" { // written, but print fails: not loaded
 		t.Errorf("registration %+v", r)
 	}
@@ -153,6 +155,7 @@ func TestSystemdInstallUninstall(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(home, ".config", "systemd", "user", "agents-deck.service")); string(b) != s.UnitFile() {
 		t.Fatal("unit not written")
 	}
+	wantMode(t, s.UnitPath(), 0o644)
 	if r := s.Registration(); !r.Registered || r.Note != "" {
 		t.Errorf("registration %+v", r)
 	}
@@ -257,12 +260,25 @@ func TestPIDFile(t *testing.T) {
 	if _, ok := ReadPID(path); ok {
 		t.Fatal("not removed")
 	}
-	// A stale file (no such process) is replaced.
-	if err := os.WriteFile(path, []byte("999999999\n"), 0o600); err != nil {
+	// A stale file (no such process) is replaced, owner-only whatever it was.
+	if err := os.WriteFile(path, []byte("999999999\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := WritePID(path); err != nil {
 		t.Fatal(err)
+	}
+	wantMode(t, path, 0o600)
+}
+
+// wantMode fails the test unless the file at path has mode (not on
+// Windows, which has no such modes).
+func wantMode(t *testing.T, path string, mode os.FileMode) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if st, err := os.Stat(path); err != nil || st.Mode().Perm() != mode {
+		t.Errorf("%s: %v, want mode %v", filepath.Base(path), err, mode)
 	}
 }
 
