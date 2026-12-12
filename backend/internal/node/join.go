@@ -86,7 +86,10 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "the join code expired, was used already or is wrong: run `agentctl machines invite` again")
 		return
 	}
-	if err := devices.ValidName(req.Name); err != nil || req.Name == m.Name {
+	if err := devices.ValidName(req.Name); errors.Is(err, devices.ErrReservedName) {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("machine name %q is kept for the deck itself: set another machineName in config.json and join again", req.Name))
+		return
+	} else if err != nil || req.Name == m.Name {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("machine name %q: it must differ from %q and be lowercase letters, digits and dashes", req.Name, m.Name))
 		return
 	}
@@ -201,6 +204,10 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 	}
 	base := "https://" + addr
 
+	if devices.Reserved(m.Name) {
+		return Machine{}, errorf("this machine is called %q, a name kept for the deck itself: set another machineName in config.json, restart and join again", m.Name)
+	}
+
 	// 1. Its CA, checked against the code; its listener must be signed by it.
 	var ca caAnswer
 	probe := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{
@@ -219,6 +226,9 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 	}
 	if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 || resp.TLS.PeerCertificates[0].CheckSignatureFrom(theirCA) != nil {
 		return Machine{}, errorf("%s answers with a certificate its CA didn't sign: not joining", addr)
+	}
+	if devices.Reserved(ca.Name) { // before the code is sent: it stays good, and nothing is added on either side
+		return Machine{}, errorf("%s is called %q, a name kept for the deck itself: set another machineName in its config.json, restart it and make a new code", addr, ca.Name)
 	}
 	if ca.Name == m.Name {
 		return Machine{}, errorf("%s has this machine's name, %q: give one of them another name (machineName in config.json)", addr, m.Name)

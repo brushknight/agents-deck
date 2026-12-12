@@ -80,8 +80,33 @@ func (d Device) Active() bool { return !d.Revoked && (d.Kind != Serial || d.Appr
 
 var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
-// ValidName: lowercase letters, digits and dashes, up to 32.
+// reservedNames are what the deck calls itself as a caller: this computer
+// (the CLI, the menu bar app), the dashboard, and the Telegram bridges.
+var reservedNames = []string{"local", "web", "telegram"}
+
+// Reserved says whether n is a name the deck keeps for itself: local, web
+// or telegram in any case, or an MCP token's "mcp:<name>". A device or a
+// machine called that could be taken for the deck.
+func Reserved(n string) bool {
+	l := strings.ToLower(strings.TrimSpace(n))
+	return slices.Contains(reservedNames, l) || strings.HasPrefix(l, "mcp:")
+}
+
+// ErrReservedName: a name the deck keeps for itself (Reserved).
+var ErrReservedName = errors.New(`"local", "web", "telegram" and names starting with "mcp:" are kept for the deck itself: pick another name`)
+
+// ReservedWarning is the line shown and logged for a device or machine
+// saved under a reserved name before the names were kept: it keeps working.
+func ReservedWarning(name string) string {
+	return fmt.Sprintf("%q is a name kept for the deck itself: it still works, but pair or join it again under another name", name)
+}
+
+// ValidName: lowercase letters, digits and dashes, up to 32, and not a
+// name the deck keeps for itself (Reserved).
 func ValidName(n string) error {
+	if Reserved(n) {
+		return fmt.Errorf("%q: %w", n, ErrReservedName)
+	}
 	if !nameRe.MatchString(n) {
 		return errors.New("device names are lowercase letters, digits and dashes (up to 32), e.g. desk-panel")
 	}
@@ -178,6 +203,9 @@ func (r *Registry) load() {
 	devErr := filestore.ReadJSON(r.Path, &list) // none yet, or set aside (filestore logs it)
 	for _, d := range list {
 		r.devices[d.Name] = d
+		if Reserved(d.Name) { // saved before the names were kept: it keeps working
+			log.Printf("devices: %s", ReservedWarning(d.Name))
+		}
 	}
 	r.set = DefaultSettings()
 	setErr := filestore.ReadJSON(r.settingsPath(), &r.set)
@@ -460,10 +488,14 @@ func boardName(typ, id string) string {
 	if len(i) > 8 { // a long id (a MAC): its last 6 characters
 		i = i[len(i)-6:]
 	}
-	if i == "" {
-		return t
+	n := t
+	if i != "" {
+		n = t + "-" + i
 	}
-	return t + "-" + i
+	if Reserved(n) { // a board picks its own type: it can't pick the deck's names
+		n = "board-" + n
+	}
+	return n
 }
 
 // Approve lets a serial board connect.
