@@ -1,7 +1,9 @@
 // Package golden pins what the deck does today, from the outside: the
-// /v1/state JSON, the audit line of every /v1 write over each transport,
-// the scope every route and MCP tool needs, and the status and sentence of
-// the error paths. It speaks HTTP, Deck Link frames and MCP only, so it
+// /v1/state JSON, the audit line of every /v1 write over each transport
+// (and of pairing, approval, the queue worker, the socket and /admin/v1),
+// the scope every route and MCP tool needs, the status and sentence of the
+// error paths, the bodies the API, MCP and Deck Link answer, and what each
+// write changed. It speaks HTTP, Deck Link frames and MCP only, so it
 // stays the same while the code behind it moves.
 //
 // The golden files are in testdata, one per transport. To write them again
@@ -35,6 +37,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
+	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/pets"
@@ -107,13 +110,13 @@ func rank(n int) *int { return &n }
 // the state can describe, with fixed ids and times.
 func fixture() []*store.Entry {
 	ask := &model.Prompt{ID: "p1", Kind: "permission", Title: "run this command?", Detail: "make test", Context: "the tests changed",
-		Options: []model.Option{{Key: "1", Label: "yes", Primary: true}, {Key: "2", Label: "no"}}}
+		Options: []model.Option{{Key: "1", Label: "yes", Primary: true}, {Key: "2", Label: "no", Selected: true}}}
 	return []*store.Entry{
 		{A: model.Agent{ID: "k3f9a2", Slot: 0, Title: "checkout-api", Tool: "claude", Status: model.Idle, StatusSince: at(5),
 			Cwd: "/work/shop/checkout", Folder: "checkout", Branch: "main", Model: "claude-model", ModelLabel: "Model", Effort: "high",
 			LastPrompt: "fix the failing test", LastAnswer: "The test passes now.", LastAnswerAt: at(4),
 			Tokens: model.Tokens{Input: 1200, Output: 300, CacheRead: 5000, CacheWrite: 700}, Context: model.Context{Used: 40000, Window: 200000},
-			CostUSD: 0.42, Turns: 3, StartedAt: at(0), UpdatedAt: at(5), LastActive: at(4)},
+			CostUSD: 0.42, Turns: 3, Focused: true, Attached: true, StartedAt: at(0), UpdatedAt: at(5), LastActive: at(4)},
 			SessionID: "0b7c1a52-1111-4222-8333-944455556666", Account: "work", Rank: rank(70)},
 		{A: model.Agent{ID: "m7q2xd", Slot: 1, Title: "billing", AITitle: "Refund rules", Tool: "claude", Status: model.Running, StatusSince: at(10),
 			Cwd: "/work/shop/billing", Folder: "billing", Activity: &model.Activity{Tool: "Edit", Detail: "refund.go"},
@@ -181,11 +184,17 @@ func hooks(st *store.Store) {
 		if a.ID == eggReady {
 			return &model.Pet{Stage: "egg", Ate: 5000, NextAt: 4000, Hearts: 2, Mood: "fed", Ready: true}
 		}
+		if a.ID == busy {
+			return &model.Pet{Name: "Pip", Stage: "kid", Level: 5, Ate: 120000, LevelFrom: 100000, NextAt: 150000, Hearts: 3, Mood: "hungry",
+				Hat: &model.PetHat{Shape: "beanie", Color: "pink"}, HatchedAt: at(1)}
+		}
 		return nil
 	}
 	st.Limits = func() []model.Limits {
 		return []model.Limits{{Tool: "claude", Account: "work", Plan: "max", Level: "out", AsOf: at(9), Source: "statusline",
-			Windows: []model.LimitWindow{{ID: "seven_day", Label: "week", Minutes: 10080, Used: 100, ResetsAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), Level: "out", Hit: true}}}}
+			Windows: []model.LimitWindow{{ID: "seven_day", Label: "week", Minutes: 10080, Used: 100, ResetsAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), Level: "out", Hit: true},
+				{ID: "five_hour", Label: "5 hours", Minutes: 300, Level: "ok", Reset: true, Hidden: true},
+				{ID: "model_week:fable", Label: "Fable week", Model: "fable", Used: 85, ResetsAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), Level: "near", Reset: true}}}}
 	}
 	st.Notices = notices{{Kind: "telegram_approval", Count: 1, Since: at(11)}}
 	st.Machine = func() string { return "golden-mac" }
@@ -401,8 +410,8 @@ func (d *deck) trail(t *testing.T, ids *ids) []string {
 type ids struct{ seen []string }
 
 var (
-	queueID      = regexp.MustCompile(`\b(queued|cancelled) ([a-z0-9]+)\b`)
-	queueIDField = regexp.MustCompile(`"queue_id":"[a-z0-9]+"`)
+	queueID      = regexp.MustCompile(`\b(queued|cancelled) (q[a-z0-9]{6})\b`)
+	queueIDField = regexp.MustCompile(`"queue_id":"q[a-z0-9]{6}"`)
 )
 
 func (n *ids) add(id string) string {
@@ -427,6 +436,15 @@ func (n *ids) name(s string) string {
 		id := strings.TrimSuffix(strings.TrimPrefix(m, `"queue_id":"`), `"`)
 		return `"queue_id":"` + n.add(id) + `"`
 	})
+}
+
+// bodyName is the name of a Deck Link frame's body, as link.proto writes it ("certIssued").
+func bodyName(f *linkpb.Frame) string {
+	m := f.ProtoReflect()
+	if fd := m.WhichOneof(m.Descriptor().Oneofs().ByName("body")); fd != nil {
+		return fd.JSONName()
+	}
+	return "none"
 }
 
 // body is an answer's body on one line.

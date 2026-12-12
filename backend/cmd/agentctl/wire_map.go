@@ -1,0 +1,67 @@
+package main
+
+import (
+	"log"
+
+	"github.com/brushknight/agents-deck/backend/internal/agentmap"
+	"github.com/brushknight/agents-deck/backend/internal/links"
+	"github.com/brushknight/agents-deck/backend/internal/paths"
+	"github.com/brushknight/agents-deck/backend/internal/traffic"
+)
+
+// linksAndMap opens the links between agents and the map's positions, and
+// gives the store the project index.
+// needs: demoMode, st, adm
+// sets: linkBook, positions; st.Removed, st.ProjectByID
+func (w *wiring) linksAndMap() {
+	demoMode, st, adm := w.demoMode, w.st, w.adm
+
+	// Links between agents (a demo keeps them in memory); removing an agent
+	// removes its links. An agent's project can be set by hand, by id.
+	linksPath := paths.Links()
+	if *demoMode {
+		linksPath = ""
+	}
+	linkBook, err := links.Open(linksPath)
+	if err != nil {
+		log.Printf("links: %v", err)
+	}
+	// The agent map's positions; a demo's live in memory.
+	positionsPath, viewsPath := paths.Positions(), paths.MapViews()
+	if *demoMode {
+		positionsPath, viewsPath = "", ""
+	}
+	positions, err := agentmap.Open(positionsPath, viewsPath)
+	if err != nil {
+		log.Printf("map positions: %v", err)
+	}
+	st.Removed = func(id string) {
+		if _, err := linkBook.Drop(id); err != nil {
+			log.Printf("links: removing %s's: %v", id, err)
+		}
+		positions.Remove(id)
+	}
+	st.ProjectByID = adm.ProjectByID
+	adm.Projects() // load the project index now, not inside the first snapshot
+
+	w.linkBook, w.positions = linkBook, positions
+}
+
+// traffic keeps who sent which call to which agent, and hands the server
+// the links, the positions and MCP's project tools.
+// needs: srv, adm, linkBook, positions, countMessages
+// sets: srv.Traffic, srv.Links, srv.Positions, srv.Projects
+func (w *wiring) traffic() {
+	srv, adm, linkBook, positions, countMessages := w.srv, w.adm, w.linkBook, w.positions, w.countMessages
+
+	// Traffic: who sent which call to which agent, never the text; in
+	// memory only (the last day, bounded), never on disk.
+	srv.Traffic = traffic.New()
+	srv.Links = linkBook
+	srv.Positions = positions
+	if countMessages != nil {
+		countMessages(srv.Traffic, adm.CountMessages) // messages between Claude sessions, from transcripts
+	}
+	// MCP's project tools change the same list, through the same checks.
+	srv.Projects = adm.MCPProjects()
+}
