@@ -36,8 +36,9 @@ is dropped when that section is edited. `agentctl set`, `agentctl link add` and 
 `agentctl account add`, `default` and `rm` send their edit to the service on the unix socket
 (`POST /local/config` with `{"op", …}`, answered `{"message"}` or `400`). Only while the service is
 stopped does the CLI write the file itself. A demo deck (`agentctl serve --demo`) refuses these edits
-(`400`): it never writes the data folder's `config.json`. A `config.json` that isn't valid JSON is never written over:
-the edit is refused until you fix the file.
+(`400`): it never writes the data folder's `config.json`. A broken `config.json` (see "A broken
+`config.json` never opens more" below) is never written over: every edit is refused until you fix the
+file and restart.
 
 ## Endpoints
 
@@ -437,6 +438,32 @@ reissued when the Mac's names or addresses change) and every device's certificat
 **The listener** (`:7341`) accepts TLS 1.3 only. A connection may come without a client certificate,
 but then the only thing it can do is pair. With one, the certificate must chain to the deck's CA and
 belong to an active device in `devices.json`; a revoked device fails the handshake.
+
+**A broken `config.json` never opens more.** When `config.json` is there but can't be read, doesn't
+parse, has a value of the wrong type or isn't a JSON object (an empty file and `null` too), or is a link
+to a file that isn't there, the deck doesn't fall back to its defaults, some of which are wider than what
+the owner set. It starts closed: the dashboard on `127.0.0.1` and the unix socket only, with no network
+listener (no paired devices or other machines over the network) and no Codex, Orca, herdr or cmux
+watchers. Nothing is half read: every other setting (restore, sessions, accounts, hats, pets, serial
+ports) is at its default, so lost agents are not started again by themselves and no session joins by
+itself. Nothing writes over the file: Settings, `agentctl set` and the other edits are refused, and so
+are they when the file breaks while the deck runs, though the deck stays open until it restarts. The
+log, the dashboard (`configProblem` in `/admin/v1/system` and `/admin/v1/settings`, and the Agents page),
+`agentctl status` and `agentctl doctor` say what to fix. Fix the file, then restart the service: the
+deck stays closed until it restarts, even if the file is fixed while it runs. While it is closed, agents
+on a tmux server the file names (`tmuxSocket`) show as gone, and agents start without the file's
+`claudeArgs`.
+
+The Telegram bridge and Bluetooth boards have their own files (`telegram.json` and its tokens, and
+`devices.json`) and aren't governed by `config.json`: a bot set up there keeps taking prompts, and a
+board added over Bluetooth stays linked with its scope, while the deck is closed, as with a good file.
+
+A test deck (its own `AGENTSTERM_HOME`) with a broken `config.json` doesn't start, and no `agentctl`
+command but `status` and `doctor` runs on it: it can't tell which tmux server and dashboard port are its
+own, and the defaults belong to the real deck. `AGENTSTERM_TMUX_SOCKET` and
+`AGENTSTERM_LOCAL_ADDR=127.0.0.1:<port>` name both and let it start, closed. The port is a number from
+1024 to 65535 and not 7340, the real deck's. A missing `config.json` is
+the first run, with the defaults.
 
 **Secrets in prompts.** A key pasted into a prompt stays out of everything the deck sends. Where the
 deck stores an agent's text (`lastPrompt`, `lastAnswer`, `aiTitle`, `activity.detail`, the `waiting`

@@ -29,6 +29,23 @@ var Settings = map[string]struct {
 	"sessions": {[]string{SessionsPick, SessionsAuto}, "Claude sessions started outside the deck (a terminal, the Claude app): pick = you add the ones you want, auto = each one joins the deck by itself (one you take off stays off)"},
 }
 
+// ConfigBroken says whether this process started on a broken config.json
+// (config.json's owner keeps the flag; main wires it). Every Current* then
+// answers its default, never what it could half read.
+var ConfigBroken = func() bool { return false }
+
+// readSettings reads config.json into c, a struct of the keys wanted. Left
+// as it is when the file is missing, can't be read, or the process started
+// on a broken file.
+func readSettings(c any) {
+	if ConfigBroken() {
+		return
+	}
+	if b, err := os.ReadFile(paths.Config()); err == nil {
+		_ = json.Unmarshal(b, c)
+	}
+}
+
 // What happens to Claude sessions started outside the deck (`agentctl set sessions …`).
 const (
 	SessionsPick = "pick" // they join when you add them (agentctl add, Settings, a free cell)
@@ -40,9 +57,7 @@ func CurrentSessions() string {
 	var c struct {
 		Sessions string `json:"sessions"`
 	}
-	if b, err := os.ReadFile(paths.Config()); err == nil {
-		_ = json.Unmarshal(b, &c)
-	}
+	readSettings(&c)
 	if c.Sessions == SessionsAuto {
 		return SessionsAuto
 	}
@@ -60,9 +75,7 @@ func CurrentRestore() string {
 	var c struct {
 		Restore string `json:"restore"`
 	}
-	if b, err := os.ReadFile(paths.Config()); err == nil {
-		_ = json.Unmarshal(b, &c)
-	}
+	readSettings(&c)
 	if c.Restore == RestoreAuto {
 		return RestoreAuto
 	}
@@ -74,9 +87,7 @@ func CurrentMouse() string {
 	var c struct {
 		Mouse string `json:"mouse"`
 	}
-	if b, err := os.ReadFile(paths.Config()); err == nil {
-		_ = json.Unmarshal(b, &c)
-	}
+	readSettings(&c)
 	if c.Mouse == MouseNative {
 		return MouseNative
 	}
@@ -89,9 +100,7 @@ func CurrentTerm() string {
 	var c struct {
 		Term string `json:"term"`
 	}
-	if b, err := os.ReadFile(paths.Config()); err == nil {
-		_ = json.Unmarshal(b, &c)
-	}
+	readSettings(&c)
 	switch c.Term {
 	case TermTmux, TermWindow:
 		return c.Term

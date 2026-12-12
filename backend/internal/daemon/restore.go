@@ -58,6 +58,9 @@ func (d *Daemon) markLost(ids []string, why string) {
 	}
 }
 
+// autoRestoreSettle is how long an auto-restore waits before it starts.
+const autoRestoreSettle = time.Second
+
 func (d *Daemon) restoreSignal() chan struct{} {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -91,7 +94,7 @@ func (d *Daemon) autoRestore(ctx context.Context) {
 	}
 	d.lastAutoRestore = time.Now()
 	d.mu.Unlock()
-	if !wait(ctx, time.Second) { // let the store settle (and a starting tmux server)
+	if !wait(ctx, autoRestoreSettle) { // let the store settle (and a starting tmux server)
 		return
 	}
 	for _, r := range d.Restore() {

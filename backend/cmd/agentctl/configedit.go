@@ -19,15 +19,19 @@ import (
 // config.json's one writer; only when it is stopped does the CLI write the
 // file itself. It answers the line to show.
 func editConfig(e server.ConfigEdit) (string, error) {
+	// A file this CLI reads as broken is never edited, even by a service
+	// that started on it when it was good: the edit isn't sent.
+	if cfg := loadConfig(); cfg.Broken != nil {
+		return "", fmt.Errorf("config.json is broken (%v): fix %s first; nothing was changed", cfg.Broken, paths.Config())
+	}
 	var res struct{ Message string }
 	err := call("POST", "/local/config", e, &res)
 	var se *statusError
-	switch {
-	case errors.Is(err, errNotRunning):
-		return applyConfigEdit(e)
-	case errors.As(err, &se) && se.code == http.StatusNotFound:
-		// A service from before POST /local/config: write the file as
-		// that version's CLI did. Any other refusal is the service's answer.
+	if errors.Is(err, errNotRunning) || errors.As(err, &se) && se.code == http.StatusNotFound {
+		// The service is stopped, or from before POST /local/config: write
+		// the file here, as that version's CLI did. A broken file never gets
+		// here (refused above, and by configfile itself). Any other refusal
+		// is the service's answer.
 		return applyConfigEdit(e)
 	}
 	return res.Message, err

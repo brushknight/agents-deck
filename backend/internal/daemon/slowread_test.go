@@ -24,9 +24,10 @@ func TestSlowTranscriptDoesNotHoldTheStore(t *testing.T) {
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Skip("no named pipes here:", err)
 	}
-	oldLook, oldBin := look, tmux.Bin
-	t.Cleanup(func() { look, tmux.Bin = oldLook, oldBin })
+	oldLook, oldBin, oldSock := look, tmux.Bin, tmux.Socket
+	t.Cleanup(func() { look, tmux.Bin, tmux.Socket = oldLook, oldBin, oldSock })
 	tmux.Bin = filepath.Join(dir, "no-tmux") // every other tmux call fails at once
+	tmux.Socket = "agentsdeck-test-none"     // and names no deck's server
 	look = func() tmux.State {
 		return tmux.State{Running: true, PaneTTYs: map[string]bool{}, Activity: map[string]time.Time{"a-slow": {}, "a-other": {}}}
 	}
@@ -77,9 +78,9 @@ func slowTmux(t *testing.T, delay string) {
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	old := tmux.Bin
-	tmux.Bin = bin
-	t.Cleanup(func() { tmux.Bin = old })
+	old, oldSock := tmux.Bin, tmux.Socket
+	tmux.Bin, tmux.Socket = bin, "agentsdeck-test-none"
+	t.Cleanup(func() { tmux.Bin, tmux.Socket = old, oldSock })
 }
 
 // worstGet reads agent id again and again until done is closed, and is the

@@ -261,7 +261,7 @@ func newDeck(t *testing.T, fromFile bool) *deck {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := &devices.Registry{Path: filepath.Join(dir, "devices.json")}
+	reg := &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
 	d := &deck{dir: dir, certs: map[string]*x509.Certificate{}, tokens: map[string]string{}}
 	for _, sc := range scopes {
 		name := deviceOf[sc]
@@ -274,7 +274,7 @@ func newDeck(t *testing.T, fromFile bool) *deck {
 		}
 		d.certs[name] = cert
 	}
-	toks := &devices.Tokens{Path: filepath.Join(dir, "mcp-tokens.json")}
+	toks := &devices.Tokens{Path: filepath.Join(dir, "mcp-tokens.json"), Files: filestore.JSON{}}
 	for _, sc := range scopes {
 		secret, _, err := toks.Create(tokenOf[sc], sc)
 		if err != nil {

@@ -65,9 +65,9 @@ func TestLookFailed(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no tmux on Windows")
 	}
-	old := Bin
-	Bin = filepath.Join(t.TempDir(), "no-tmux-here")
-	t.Cleanup(func() { Bin = old })
+	old, oldSock := Bin, Socket
+	Bin, Socket = filepath.Join(t.TempDir(), "no-tmux-here"), "agentsdeck-test-none"
+	t.Cleanup(func() { Bin, Socket = old, oldSock })
 	if st := Look(); st.Running || !st.Failed {
 		t.Fatalf("a call that couldn't run: %+v", st)
 	}

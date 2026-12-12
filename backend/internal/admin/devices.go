@@ -9,10 +9,12 @@ import (
 	"time"
 	"unicode"
 
+	devicesvc "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/device"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/link"
+	"github.com/brushknight/agents-deck/backend/internal/pki"
 )
 
 // DeviceRow is one paired board or device in GET /admin/v1/devices.
@@ -249,13 +251,14 @@ func (a *Admin) deviceAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
+	svc := a.devices()
 	switch r.PathValue("action") {
 	case "approve":
-		err = a.Devices.Approve(id)
+		err = svc.Approve(id)
 	case "revoke":
-		err = a.Devices.Revoke(id)
+		err = svc.Revoke(id)
 	case "remove":
-		err = a.Devices.Remove(id)
+		err = svc.Remove(id)
 		if err == nil {
 			_ = a.setLabel(id, "")
 		}
@@ -264,10 +267,7 @@ func (a *Admin) deviceAction(w http.ResponseWriter, r *http.Request) {
 			Scope string `json:"scope"`
 		}
 		if err = readBody(r, 1024, &b); err == nil {
-			var sc devices.Scope
-			if sc, err = devices.ParseScope(b.Scope); err == nil {
-				err = a.Devices.SetScope(id, sc)
-			}
+			err = svc.SetScope(id, b.Scope)
 		}
 	case "rename":
 		var b struct {
@@ -302,6 +302,14 @@ func (a *Admin) deviceAction(w http.ResponseWriter, r *http.Request) {
 		a.Store.Touch() // the devices list on the dashboard
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// devices is the device service over the page's registry and tokens. The
+// page signs no certificates (pairing goes through the deck's listener),
+// and redraws the dashboard itself after every action.
+func (a *Admin) devices() *devicesvc.Service {
+	return devicesvc.NewService(devicesvc.Deps{Devices: a.Devices, Tokens: a.Tokens,
+		NewCode: func() string { return pki.RandomToken()[:20] }, Now: time.Now})
 }
 
 // checkLabel: a name for people, 1 to 40 characters, printable.

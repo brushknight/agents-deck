@@ -24,6 +24,7 @@ var Bin = func() string {
 }()
 
 func run(args ...string) (string, error) {
+	guard()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, Bin, append([]string{"-L", Socket}, args...)...)

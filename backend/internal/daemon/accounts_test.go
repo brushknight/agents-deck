@@ -1,8 +1,6 @@
 package daemon
 
 import (
-	"fmt"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,7 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
@@ -26,9 +27,7 @@ func TestHandoff(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("AGENTSTERM_HOME", filepath.Join(home, "data"))
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "elsewhere")) // the agents' own folder must win
-	old := tmux.Socket
-	tmux.Socket = fmt.Sprintf("agentsdeck-test-h%d", os.Getpid())
-	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
+	tmuxtest.Own(t, "h")
 
 	// A stand-in claude on the login shell's PATH: records how it was started.
 	bin, runs := filepath.Join(home, "bin"), filepath.Join(home, "runs.log")
@@ -60,6 +59,7 @@ func TestHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := store.New(filestore.AgentFile{Path: filepath.Join(home, "agents.json")}, "test", "0")
+	t.Cleanup(st.Close) // its delayed save is done before the folder goes
 	st.Account = accounts.Of
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	id := store.NewID()
