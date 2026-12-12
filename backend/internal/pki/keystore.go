@@ -7,6 +7,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // Keystore keeps the CA's private key. Each platform has the best place it
@@ -40,14 +42,16 @@ func (f FileKeystore) Save(name string, secret []byte) error {
 	if err := os.MkdirAll(f.Dir, 0o700); err != nil {
 		return err
 	}
-	tmp := filepath.Join(f.Dir, name+".tmp")
-	if err := os.WriteFile(tmp, secret, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(f.Dir, name))
+	return filestore.Write(filepath.Join(f.Dir, name), secret)
 }
 
+// Delete removes the secret, and the temporary copies a save that was cut
+// short (a crash, a power cut) left beside it: they hold the same secret.
 func (f FileKeystore) Delete(name string) error {
+	left, _ := filepath.Glob(filepath.Join(f.Dir, "."+name+".tmp-*"))
+	for _, p := range left {
+		_ = os.Remove(p)
+	}
 	err := os.Remove(filepath.Join(f.Dir, name))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

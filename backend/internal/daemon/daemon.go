@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -93,6 +94,7 @@ type Daemon struct {
 	lookFailed int
 
 	lastAutoRestore time.Time
+	restoreReq      chan struct{} // an auto-restore is due (AutoRestores runs it); under mu
 	live            liveWatch
 	limits          *limits.Book   // usage limits the tools report (limits.go)
 	limitsKeep      *limits.Keeper // writes them to limits.json
@@ -113,19 +115,40 @@ func New(st *store.Store, cfg Config, agentctl string) (*Daemon, error) {
 	return d, nil
 }
 
-// Run reconciles tmux, transcripts and the front iTerm tab once a second.
-func (d *Daemon) Run() {
+// Run reconciles tmux, transcripts and the front iTerm tab once a second,
+// until ctx ends.
+func (d *Daemon) Run(ctx context.Context) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	n := 0
 	accKey := accountsKey()
-	for range tick.C {
+	for wait(ctx, 0) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
 		n++
 		if k := accountsKey(); k != accKey { // accounts set up or changed: redraw the dots
 			accKey = k
 			d.Store.Touch()
 		}
 		d.tick(n)
+	}
+}
+
+// wait sleeps for d, or until ctx ends: false then.
+func wait(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
 	}
 }
 

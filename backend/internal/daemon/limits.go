@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -23,7 +24,7 @@ func (d *Daemon) startLimits() {
 	d.limits = &limits.Book{}
 	d.limitsKeep = &limits.Keeper{Book: d.limits, Path: paths.Limits()}
 	if err := d.limitsKeep.Load(); err != nil {
-		log.Printf("limits: %s ignored: %v", paths.Limits(), err)
+		log.Printf("limits: %v", err)
 	}
 	d.Store.Limits = d.LimitsState
 	claude.LimitHit = d.limitHit
@@ -90,7 +91,7 @@ func (d *Daemon) limitHit(transcript, text string, at time.Time) {
 
 // WatchLimits saves the limits to limits.json when they changed, reads Codex's newest rollout for its rate limits, and redraws
 // when a window passes its reset, every 15 seconds.
-func (d *Daemon) WatchLimits() {
+func (d *Daemon) WatchLimits(ctx context.Context) {
 	if d.limits == nil {
 		return
 	}
@@ -117,7 +118,9 @@ func (d *Daemon) WatchLimits() {
 			last = s
 			d.Store.Touch()
 		}
-		time.Sleep(15 * time.Second)
+		if !wait(ctx, 15*time.Second) {
+			return
+		}
 	}
 }
 

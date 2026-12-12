@@ -21,7 +21,7 @@ var (
 // shows (GET /v1/state), as the app and agentctl do. When that takes longer
 // than stallAfter, the log gets every goroutine's stack (what is holding it
 // up) and, once it answers again, how long it was stuck.
-func watchStalls(sock string) {
+func watchStalls(ctx context.Context, sock string) {
 	c := &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
@@ -29,8 +29,14 @@ func watchStalls(sock string) {
 		DisableKeepAlives: true,
 	}}
 	var stalledSince, lastDump time.Time
+	tick := time.NewTicker(stallEvery)
+	defer tick.Stop()
 	for {
-		time.Sleep(stallEvery)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
 		ok := askState(c)
 		switch {
 		case !ok && stalledSince.IsZero():
