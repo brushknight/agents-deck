@@ -168,3 +168,79 @@ func TestServiceOnScriptedBot(t *testing.T) {
 		t.Errorf("Bot called %d times", len(tokens))
 	}
 }
+
+// A batch is saved as sending before the deck gets it. If the service
+// stops before it is marked delivered, the next start doesn't send it again:
+// the chat is told it may not have arrived, once.
+func TestHalfSentBatchNotSentTwice(t *testing.T) {
+	h, bot := botHarness(t)
+	var stopped []byte // batch.json as the service left it, stopping during the delivery
+	deliver := h.Deliver
+	h.Deliver = func(agent, text string) (Result, error) {
+		files := batchFiles(t, h.inbox)
+		if len(files) != 1 {
+			t.Fatalf("batches %v", files)
+		}
+		data, err := os.ReadFile(files[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		stopped = data
+		return deliver(agent, text)
+	}
+	must(t, h.handle(context.Background(), msg(1, 42, "Made-up ask: rename the export button.")))
+	h.CloseNow()
+	if len(h.prompts()) != 1 || !strings.Contains(string(stopped), `"state": "sending"`) {
+		t.Fatalf("delivered %d; on disk while delivering:\n%s", len(h.prompts()), stopped)
+	}
+	files := batchFiles(t, h.inbox)
+	must(t, os.WriteFile(files[0], stopped, 0o600)) // as if the service stopped right after the deck took it
+
+	again := h.bridge(t, h.Config())
+	again.API = bot
+	before := len(bot.Sent())
+	if n := again.process(); n != 0 {
+		t.Fatalf("process sent %d", n)
+	}
+	if got := h.prompts(); len(got) != 1 {
+		t.Fatalf("sent twice: %+v", got)
+	}
+	sent := bot.Sent()[before:]
+	if len(sent) != 1 || sent[0].Chat != 42 || sent[0].Text != txtUnsure("Sorting desk", what{messages: 1}) {
+		t.Fatalf("the chat was told %+v", sent)
+	}
+	// Settled on disk: a third start has nothing to send or say.
+	third := h.bridge(t, h.Config())
+	third.API = bot
+	if n := third.process(); n != 0 || len(bot.Sent()) != before+1 || len(h.prompts()) != 1 {
+		t.Fatalf("third start: process %d, sent %+v", n, bot.Sent()[before:])
+	}
+}
+
+// A batch that can't be saved as sending isn't sent: it waits for the retry.
+func TestUnsavedBatchNotSent(t *testing.T) {
+	h, _ := botHarness(t)
+	must(t, h.handle(context.Background(), msg(1, 42, "Made-up ask: check the logs.")))
+	h.mu.Lock()
+	q := h.q(42)
+	bt := q.open
+	q.open = nil
+	bt.State = stateReady
+	q.queue = append(q.queue, bt)
+	h.mu.Unlock()
+	must(t, os.RemoveAll(bt.dir))
+	must(t, os.WriteFile(bt.dir, nil, 0o600)) // a file where its folder was: nothing can be saved there
+	t.Cleanup(func() {                        // the retry a minute later
+		h.mu.Lock()
+		if q.retry != nil {
+			q.retry.Stop()
+		}
+		h.mu.Unlock()
+	})
+	if n := h.process(); n != 0 || len(h.prompts()) != 0 {
+		t.Fatalf("sent %d: %+v", n, h.prompts())
+	}
+	if !strings.Contains(bt.Error, "saving it before sending") || bt.State != stateReady {
+		t.Fatalf("batch %s: %q", bt.State, bt.Error)
+	}
+}
