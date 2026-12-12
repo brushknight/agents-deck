@@ -17,27 +17,33 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
 )
 
 // DefaultBase is the Bot API's address.
 const DefaultBase = "https://api.telegram.org"
 
 // MaxDownload is the biggest file the Bot API lets a bot download.
-const MaxDownload = 20 << 20
+const MaxDownload = botapi.MaxDownload
 
-// API is a small Bot API client. The token is part of every URL, so every
-// error it returns has the token taken out (Go's own errors quote the URL).
+// API is a small Bot API client: the real adapter for the botapi port. The
+// token is part of every URL, so every error it returns has the token taken
+// out (Go's own errors quote the URL).
 type API struct {
 	Base  string // DefaultBase, or a test server
 	Token string
 	HTTP  *http.Client
 }
 
-// ErrUnauthorized: the Bot API refused the token (revoked or mistyped).
-var ErrUnauthorized = errors.New("the bot token was refused: make a new one with @BotFather and run agentctl telegram setup")
+var _ botapi.BotAPI = (*API)(nil)
 
-// ErrTooBig: the Bot API doesn't hand a bot files over MaxDownload.
-var ErrTooBig = errors.New("too big for the Bot API")
+// The port's errors, under the names the bridge has always used.
+var (
+	ErrUnauthorized = botapi.ErrUnauthorized
+	ErrTooBig       = botapi.ErrTooBig
+	ErrConflict     = botapi.ErrConflict
+)
 
 // retryWait is the first pause between tries; it doubles each time.
 var retryWait = time.Second
@@ -63,9 +69,6 @@ func retry(ctx context.Context, tries int, f func() error) error {
 	}
 	return err
 }
-
-// ErrConflict: another program polls this bot, or it has a webhook.
-var ErrConflict = errors.New("another program is reading this bot's messages (or it has a webhook): stop it, or make a separate bot")
 
 func (a *API) base() string {
 	if a.Base == "" {
@@ -271,121 +274,20 @@ func (a *API) download(ctx context.Context, fileID, dst string) (string, error) 
 	return f.Path, nil
 }
 
-// Update is one getUpdates entry: a message, or the bot's own membership
-// in a chat changing (added, removed, made an admin).
-type Update struct {
-	ID           int64              `json:"update_id"`
-	Message      *Message           `json:"message"`
-	MyChatMember *ChatMemberUpdated `json:"my_chat_member"`
-}
-
-// ChatMemberUpdated: someone (From) changed the bot's membership of Chat.
-type ChatMemberUpdated struct {
-	Chat Chat       `json:"chat"`
-	From User       `json:"from"`
-	New  ChatMember `json:"new_chat_member"`
-}
-
-// ChatMember is one account's status in a chat.
-type ChatMember struct {
-	Status string `json:"status"` // creator, administrator, member, restricted, left, kicked
-}
-
-// Message is the part of a Telegram message the bridge reads.
-type Message struct {
-	ID           int64       `json:"message_id"`
-	From         *User       `json:"from"`
-	Chat         Chat        `json:"chat"`
-	Date         int64       `json:"date"`
-	Text         string      `json:"text"`
-	Caption      string      `json:"caption"`
-	MediaGroupID string      `json:"media_group_id"`
-	Photo        []PhotoSize `json:"photo"`
-	Document     *Document   `json:"document"`
-	Video        *Document   `json:"video"`
-	Voice        *Document   `json:"voice"`
-	Audio        *Document   `json:"audio"`
-	VideoNote    *Document   `json:"video_note"`
-	Animation    *Document   `json:"animation"`
-	Sticker      *Sticker    `json:"sticker"`
-	Origin       *Origin     `json:"forward_origin"`
-	// Before Bot API 7.0 (still sent by some servers).
-	ForwardFrom       *User  `json:"forward_from"`
-	ForwardSenderName string `json:"forward_sender_name"`
-	ForwardFromChat   *Chat  `json:"forward_from_chat"`
-	ForwardDate       int64  `json:"forward_date"`
-	// A group that became a supergroup: sent in the old chat (to) and the new one (from).
-	MigrateToChatID   int64 `json:"migrate_to_chat_id"`
-	MigrateFromChatID int64 `json:"migrate_from_chat_id"`
-}
-
-// User is a Telegram account.
-type User struct {
-	ID        int64  `json:"id"`
-	IsBot     bool   `json:"is_bot"`
-	FirstName string `json:"first_name"`
-	LastName  string `json:"last_name"`
-	Username  string `json:"username"`
-}
-
-// Name is how the account shows: its first and last name, else @username.
-func (u *User) Name() string {
-	if u == nil {
-		return ""
-	}
-	if n := strings.TrimSpace(u.FirstName + " " + u.LastName); n != "" {
-		return n
-	}
-	if u.Username != "" {
-		return "@" + u.Username
-	}
-	return "someone"
-}
-
-// Chat is where a message was sent.
-type Chat struct {
-	ID    int64  `json:"id"`
-	Type  string `json:"type"` // private, group, supergroup, channel
-	Title string `json:"title"`
-}
-
-// PhotoSize is one size of a photo; Telegram sends several, largest last.
-type PhotoSize struct {
-	FileID   string `json:"file_id"`
-	Width    int    `json:"width"`
-	Height   int    `json:"height"`
-	FileSize int64  `json:"file_size,omitempty"`
-}
-
-// Document is a file sent as a file (also used for video, voice, audio,
-// video notes and animations).
-type Document struct {
-	FileID   string `json:"file_id"`
-	FileName string `json:"file_name,omitempty"`
-	MimeType string `json:"mime_type,omitempty"`
-	FileSize int64  `json:"file_size,omitempty"`
-}
-
-// Sticker is a sticker: a static .webp, an animated .tgs or a video .webm.
-type Sticker struct {
-	FileID     string     `json:"file_id"`
-	FileSize   int64      `json:"file_size,omitempty"`
-	IsAnimated bool       `json:"is_animated,omitempty"`
-	IsVideo    bool       `json:"is_video,omitempty"`
-	Emoji      string     `json:"emoji,omitempty"`
-	Thumbnail  *PhotoSize `json:"thumbnail,omitempty"`
-}
-
-// Origin says who wrote a forwarded message, and when.
-type Origin struct {
-	Type            string `json:"type"` // user, hidden_user, chat, channel
-	Date            int64  `json:"date"`
-	SenderUser      *User  `json:"sender_user"`
-	SenderUserName  string `json:"sender_user_name"`
-	SenderChat      *Chat  `json:"sender_chat"`
-	Chat            *Chat  `json:"chat"`
-	AuthorSignature string `json:"author_signature"`
-}
+// The Bot API's answers, as the bridge reads them. They are the port's
+// types (botapi); the names here stay for the code that uses them.
+type (
+	Update            = botapi.Update
+	ChatMemberUpdated = botapi.ChatMemberUpdated
+	ChatMember        = botapi.ChatMember
+	Message           = botapi.Message
+	User              = botapi.User
+	Chat              = botapi.Chat
+	PhotoSize         = botapi.PhotoSize
+	Document          = botapi.Document
+	Sticker           = botapi.Sticker
+	Origin            = botapi.Origin
+)
 
 // StandIn checks AGENTS_DECK_TELEGRAM_API, a stand-in for the Bot API in
 // tests: it is used only when it is an http:// or https:// URL on this
