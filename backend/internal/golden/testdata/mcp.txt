@@ -29,7 +29,7 @@ list_agents  -> ok: {"agents":[{"id":"k3f9a2","title":"checkout-api","folder":"c
 get_agent agent_id=p4w8ze -> ok: {"id":"p4w8ze","title":"docs-site","folder":"docs","tool":"claude","runsIn":"deck","status":"waiting","for":"<since>","waiting":{"promptId":"p1","kind":"permission","title":"run this command?","detail":"make test","context":"the tests changed","options":[{"key":"1","label":"yes","primary":true},{"key":"2","label":"no","selected":true}]},"contextPct":0,"subagents":0,"queued":0,"acceptsPrompts":true,"rank":50,"cwd":"/work/docs","account":"personal","context":{"used":0,"window":0},"tokens":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"costUsd":0,"turns":0,"startedAt":"<now>"}
 list_queue agent_id=m7q2xd -> ok: {"agent_id":"m7q2xd","queue":[{"queue_id":"<queued-1>","position":1,"text":"earlier prompt","by":"local","queuedAt":"<now>"}]}
 list_sessions  -> ok: {"sessions":[{"background":false,"cwd":"/work/notes","folder":"notes","onBoard":false,"sessionId":"5e551011-aaaa-4bbb-8ccc-dddddddddddd","started":"2026-01-12T09:00:00Z","title":"notes"}]}
-get_hierarchy agent_id=k3f9a2 -> ok: k3f9a2 "checkout-api" idle rank 70
+get_hierarchy agent_id=k3f9a2 -> ok: k3f9a2 "checkout-api" idle rank 70 /   m7q2xd "billing" running rank 50
 list_projects  -> ok: {"projects":[{"id":"p1shop","name":"shop","folders":["/work/shop"],"agents":4},{"id":"p2docs","name":"docs","folders":["/work/docs"],"agents":1}]}
 
 # the edit rule, admin token: who calls, the answer, and what a read shows after it

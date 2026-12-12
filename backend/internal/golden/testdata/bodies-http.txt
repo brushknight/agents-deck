@@ -83,11 +83,34 @@ GET /v1/map -> 200 {"zoom":1,"center":{"x":0,"y":0},"nodes":[{"id":"k3f9a2","x":
   ~ map.nodes[k3f9a2].x: -156 -> 252
   ~ map.nodes[k3f9a2].y: 12 -> -108
 
-# GET /v1/events: the first frame, then one per change (event and data; the state's and the map's keys only)
+# GET /v1/events: the first frame (the same state as GET /v1/state), then one per change
+# (event and data; the state's and the map's keys only)
 first:                       event: state | keys agents limits notices server
 link k3f9a2 and m7q2xd:      event: map | keys center lines nodes traffic zoom
 traffic local to k3f9a2:     event: traffic | {"from":"local","to":"k3f9a2","at":"<now>"}
 the store changed:           event: state | keys agents limits notices server
+
+# response headers over the socket, and on the network listener
+GET /v1/hats:
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Type: application/json
+POST /v1/agents/zz9zz9/focus (404):
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Type: application/json
+POST /v1/agents/k3f9a2/focus (204):
+  Agents-Deck-Version: 0.0.0-golden
+GET /v1/events:
+  Agents-Deck-Version: 0.0.0-golden
+  Cache-Control: no-store
+  Content-Type: text/event-stream
+  X-Accel-Buffering: no
+network GET /v1/hats:
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
 
 # the magic trick on, desk-viewer the giver and desk-panel the receiver: the magic in each one's GET /v1/state
 desk-viewer: {"role":"giver","taken":false,"arrive":"top-left","leave":"bottom-left"}

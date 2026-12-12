@@ -37,6 +37,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
+	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/pets"
@@ -193,7 +194,7 @@ func hooks(st *store.Store) {
 		return []model.Limits{{Tool: "claude", Account: "work", Plan: "max", Level: "out", AsOf: at(9), Source: "statusline",
 			Windows: []model.LimitWindow{{ID: "seven_day", Label: "week", Minutes: 10080, Used: 100, ResetsAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), Level: "out", Hit: true},
 				{ID: "five_hour", Label: "5 hours", Minutes: 300, Level: "ok", Reset: true, Hidden: true},
-				{ID: "model_week:fable", Label: "Fable week", Model: "fable", Used: 85, ResetsAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), Level: "near"}}}}
+				{ID: "model_week:fable", Label: "Fable week", Model: "fable", Used: 85, ResetsAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), Level: "near", Reset: true}}}}
 	}
 	st.Notices = notices{{Kind: "telegram_approval", Count: 1, Since: at(11)}}
 	st.Machine = func() string { return "golden-mac" }
@@ -435,6 +436,15 @@ func (n *ids) name(s string) string {
 		id := strings.TrimSuffix(strings.TrimPrefix(m, `"queue_id":"`), `"`)
 		return `"queue_id":"` + n.add(id) + `"`
 	})
+}
+
+// bodyName is the name of a Deck Link frame's body, as link.proto writes it ("certIssued").
+func bodyName(f *linkpb.Frame) string {
+	m := f.ProtoReflect()
+	if fd := m.WhichOneof(m.Descriptor().Oneofs().ByName("body")); fd != nil {
+		return fd.JSONName()
+	}
+	return "none"
 }
 
 // body is an answer's body on one line.

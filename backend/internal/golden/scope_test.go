@@ -74,8 +74,10 @@ func pathFor(route string) (method, path string) {
 	return method, pathOf(pattern)
 }
 
-// methodPath is a route as a string literal: "METHOD /v1/...".
-var methodPath = regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE) (/v1/\S*)`)
+// methodPath is a route as a whole string literal: "METHOD /v1/...", and
+// nothing after it (an error text or a log line that starts with a route is
+// not one).
+var methodPath = regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE) (/v1/\S*)$`)
 
 // notRoutes are the /v1 literals in the source that aren't a route of the
 // API's mux, and why. A new one fails TestRouteScopes until it is here or
@@ -89,15 +91,19 @@ var notRoutes = map[string]string{
 	"GET /v1/firmware/{board}/{version}": "a board's firmware download, served before the mux (DeviceFirmware); boards only",
 	"/v1/pair":                           "POST /v1/pair, served before the certificate check: TestAuditMore pins it",
 	"/v1/link":                           "GET /v1/link, a board's Deck Link session over Wi-Fi: a transport, not an endpoint",
-	"GET /v1/link":                       "the same, in its error text",
 }
 
 // v1Routes reads every string literal in the daemon's and agentctl's source
 // (any package, any position: a call, a const, a table, a helper's
-// argument) for "METHOD /v1/..." routes, so a new route can't go unnoticed
-// however it is registered. A literal "/v1/..." with no method must be the
-// path of one of those routes, or in notRoutes: a route registered without
-// a method fails here too.
+// argument) for "METHOD /v1/..." routes. A literal "/v1/..." with no method
+// (or " /v1/...", joined to http.MethodPost) must be the path of one of
+// those routes, or in notRoutes: a route registered without a method, or
+// with its method joined in, fails here too.
+//
+// A pattern built at run time can't be found by reading literals: a const
+// prefix joined in ("POST "+agentsPrefix+"{id}/wipe"), fmt.Sprintf, or a
+// method-less path beside a GET of the same path. The transports lane
+// registers the routes from one table that this test will read instead.
 func v1Routes(t *testing.T) []string {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -123,6 +129,7 @@ func v1Routes(t *testing.T) []string {
 				}
 				s, _ := strconv.Unquote(lit.Value)
 				for _, part := range strings.Split(s, " | ") {
+					part = strings.TrimSpace(part)
 					if m := methodPath.FindStringSubmatch(part); m != nil {
 						if r := m[1] + " " + m[2]; notRoutes[r] != "" {
 							used[r] = true
@@ -130,6 +137,7 @@ func v1Routes(t *testing.T) []string {
 							routes[r] = true
 						}
 					} else if strings.HasPrefix(part, "/v1/") {
+						part, _, _ = strings.Cut(part, "?") // a client's path with a query
 						bare[part] = fset.Position(lit.Pos()).String()
 					}
 				}

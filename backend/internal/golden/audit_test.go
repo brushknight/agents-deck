@@ -305,7 +305,7 @@ func (b *board) reply(seq uint32) string {
 			}
 			return fmt.Sprintf("result %d", r.Code)
 		}
-		return fmt.Sprintf("reply %T", f.Body)
+		return "reply " + bodyName(f)
 	}
 }
 

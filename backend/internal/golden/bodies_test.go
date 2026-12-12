@@ -158,9 +158,29 @@ func TestBodies(t *testing.T) {
 		fmt.Fprintf(&b, "== %s -> %d %s\n%s", a.name, w.Code, n.name(masked(body(w.Body.Bytes()))), effect(before, look(t, d, n)))
 	}
 
-	b.WriteString("\n# GET /v1/events: the first frame, then one per change (event and data; the state's and the map's keys only)\n")
-	for _, f := range events(t, newDeck(t, false)) {
+	b.WriteString("\n# GET /v1/events: the first frame (the same state as GET /v1/state), then one per change\n" +
+		"# (event and data; the state's and the map's keys only)\n")
+	frames, sse := events(t, newDeck(t, false))
+	for _, f := range frames {
 		b.WriteString(f + "\n")
+	}
+
+	b.WriteString("\n# response headers over the socket, and on the network listener\n")
+	d = newDeck(t, false)
+	for _, c := range []struct {
+		what string
+		hdr  http.Header
+	}{
+		{"GET /v1/hats", d.local("GET", "/v1/hats", "", nil).Header()},
+		{"POST /v1/agents/zz9zz9/focus (404)", d.local("POST", "/v1/agents/"+nobody+"/focus", "", nil).Header()},
+		{"POST /v1/agents/k3f9a2/focus (204)", d.local("POST", "/v1/agents/"+idle+"/focus", "", nil).Header()},
+		{"GET /v1/events", sse},
+		{"network GET /v1/hats", d.device(deviceOf[devices.View], "GET", "/v1/hats", "").Header()},
+	} {
+		fmt.Fprintf(&b, "%s:\n", c.what)
+		for _, k := range sorted(c.hdr) {
+			fmt.Fprintf(&b, "  %s: %s\n", k, strings.Join(c.hdr[k], ", "))
+		}
 	}
 
 	b.WriteString("\n# the magic trick on, desk-viewer the giver and desk-panel the receiver: the magic in each one's GET /v1/state\n")
@@ -194,14 +214,15 @@ func (s stream) Flush()              {}
 // sends, one change at a time. A change can send more than one frame (a
 // link sends the map twice at times): the line is the first of the kind
 // the change sends.
-func events(t *testing.T, d *deck) []string {
+func events(t *testing.T, d *deck) ([]string, http.Header) {
 	t.Helper()
 	pr, pw := io.Pipe()
+	hdr := http.Header{}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		r := httptest.NewRequest("GET", "/v1/events", nil).WithContext(ctx)
-		d.srv.UnixHandler(d.ctl).ServeHTTP(stream{http.Header{}, pw}, r)
+		d.srv.UnixHandler(d.ctl).ServeHTTP(stream{hdr, pw}, r)
 		pw.Close()
 		close(done)
 	}()
@@ -228,6 +249,7 @@ func events(t *testing.T, d *deck) []string {
 		}
 	}()
 	defer func() { cancel(); pr.Close(); <-done }()
+	var first string // the first frame's data
 	next := func(after, want string) string {
 		var seen []string
 		timeout := time.After(5 * time.Second)
@@ -242,6 +264,9 @@ func events(t *testing.T, d *deck) []string {
 					continue
 				}
 				data := f[1]
+				if first == "" {
+					first = data
+				}
 				if want == "event: state" || want == "event: map" {
 					var m map[string]json.RawMessage
 					_ = json.Unmarshal([]byte(data), &m)
@@ -254,6 +279,11 @@ func events(t *testing.T, d *deck) []string {
 		}
 	}
 	out := []string{next("first", "event: state")}
+	state := d.local("GET", "/v1/state", "", nil).Body.String()
+	if a, b := serverTime.ReplaceAllString(first, ""), serverTime.ReplaceAllString(strings.TrimSpace(state), ""); a != b {
+		t.Errorf("the first /v1/events frame isn't GET /v1/state:\n%s\n%s", a, b)
+	}
+	headers := hdr.Clone() // set before the first frame was written
 	if _, err := d.srv.Links.Link(idle, busy); err != nil {
 		t.Fatal(err)
 	}
@@ -261,5 +291,5 @@ func events(t *testing.T, d *deck) []string {
 	d.srv.Traffic.Add(traffic.Event{From: "local", To: idle})
 	out = append(out, next("traffic local to k3f9a2", "event: traffic"))
 	d.srv.Store.Touch()
-	return append(out, next("the store changed", "event: state"))
+	return append(out, next("the store changed", "event: state")), headers
 }

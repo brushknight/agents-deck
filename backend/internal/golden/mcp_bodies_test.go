@@ -14,6 +14,9 @@ import (
 // since is how long an agent has had its status: the clock's.
 var since = regexp.MustCompile(`"for":"[^"]*"`)
 
+// waited is how long a waiting agent has waited, in get_hierarchy: the clock's.
+var waited = regexp.MustCompile(`waited \S+`)
+
 // rpc sends one JSON-RPC request with a token over /mcp, or over
 // /local/mcp with the headers in hdr, and returns the answer's body.
 func (d *deck) rpc(token, path, method string, params any, hdr map[string]string) []byte {
@@ -46,7 +49,12 @@ func (d *deck) callAs(path string, hdr map[string]string, tool string, args map[
 	if out.Result.IsError {
 		res = "error"
 	}
-	return res + ": " + firstLine(out.Result.Content[0].Text)
+	text := out.Result.Content[0].Text
+	if c := firstLine(text); json.Valid([]byte(text)) || !strings.Contains(strings.TrimSpace(text), "\n") {
+		return res + ": " + c
+	}
+	return res + ": " + waited.ReplaceAllString(strings.ReplaceAll(strings.TrimSpace(text), "\n", " / "), "waited <since>") // get_hierarchy's tree
+
 }
 
 // edit is one call of the link and rank edit rule (server/links.go).

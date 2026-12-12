@@ -21,7 +21,7 @@ magic view:                          result 204
 hat for a folder:                    result 204
 hat for an agent:                    result 204
 add a live session:                  result 204
-restore:                             reply *linkpb.Frame_RestoreResult
+restore:                             reply restoreResult
 hatch a pet:                         result 204
 handoff:                             result 200
 refused, focus from a view board:    result 403 oled-tile-001122 may view, this needs act

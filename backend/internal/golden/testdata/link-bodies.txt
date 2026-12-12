@@ -11,7 +11,7 @@
 {"agentChanged":{"agent":{"account":{"color":"yellow","name":"personal"},"app":"orca","context":{},"cwd":"/work/shop/web","external":true,"folder":"web","hat":{"automatic":true,"color":"teal","shape":"cap"},"id":"o4r5c6","machine":"golden-mac","project":{"id":"p1shop","name":"shop"},"projectFolder":"/work/shop","rank":50,"reachable":true,"slot":10,"startedAtMs":"1768208400000","status":"STATUS_IDLE","statusSinceMs":"1768208820000","title":"in orca","tokens":{},"tool":"TOOL_CLAUDE","updatedAtMs":"1768208820000"}}}
 {"agentChanged":{"agent":{"context":{},"id":"w2e4r6@a…","machine":"attic","machineTag":"attic","rank":50,"slot":11,"startedAtMs":"1768208400000","status":"STATUS_IDLE","statusSinceMs":"1768208580000","title":"far away","tokens":{},"tool":"TOOL_CLAUDE","updatedAtMs":"1768208580000"}}}
 {"snapshotEnd":{}}
-{"limits":{"sets":[{"account":"work","asOfMs":"1768208940000","level":"LIMIT_OUT","tool":"TOOL_CLAUDE","windows":[{"hit":true,"label":"week","level":"LIMIT_OUT","resetsAtMs":"4070908800000","used":100},{"label":"Fable week","level":"LIMIT_NEAR","resetsAtMs":"4070908800000","used":85}]}]}}
+{"limits":{"sets":[{"account":"work","asOfMs":"1768208940000","level":"LIMIT_OUT","tool":"TOOL_CLAUDE","windows":[{"hit":true,"label":"week","level":"LIMIT_OUT","resetsAtMs":"4070908800000","used":100},{"label":"Fable week","level":"LIMIT_NEAR","resetsAtMs":"4070908800000","stale":true,"used":85}]}]}}
 {"notices":{"notices":[{"count":1,"kind":"NOTICE_TELEGRAM_APPROVAL","sinceMs":"1768209060000"}]}}
 
 # the reply to each read command and to Restore

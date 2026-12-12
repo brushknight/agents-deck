@@ -13,7 +13,7 @@
   audit   {"device":"local","action":"auto-approve usb","status":200,"detail":"on, scope act"}
 == Hello on golden-port -> welcome oled-tile-001122, approved true, scope SCOPE_ACT
   audit   {"device":"oled-tile-001122","action":"approve","status":200,"detail":"approved automatically over USB on golden-port, scope act"}
-== CertRequest -> *linkpb.Frame_CertIssued, for oled-tile-001122
+== CertRequest -> certIssued, for oled-tile-001122
   audit   {"device":"oled-tile-001122","action":"pair (deck link)","status":200,"detail":"certificate <serial>"}
 == POST /local/devices/oled-tile-001122/scope -> 204
   audit   {"device":"local","action":"scope oled-tile-001122","status":204}

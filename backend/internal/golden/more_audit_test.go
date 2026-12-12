@@ -109,7 +109,7 @@ func TestAuditMore(t *testing.T) {
 	bd := plugInUSB(t, l.d)
 	l.step("Hello on golden-port", "welcome "+bd.welcome)
 	f := bd.answer(bd.send(&linkpb.Frame{Body: &linkpb.Frame_CertRequest{CertRequest: &linkpb.CertRequest{Csr: []byte(csr(t, boardName))}}}))
-	l.step("CertRequest", fmt.Sprintf("%T, for %s", f.Body, f.GetCertIssued().GetDeviceName()))
+	l.step("CertRequest", fmt.Sprintf("%s, for %s", bodyName(f), f.GetCertIssued().GetDeviceName()))
 	for _, act := range []string{"scope", "repair", "revoke", "approve", "remove"} {
 		l.step("POST /local/devices/"+boardName+"/"+act, l.local("POST", "/local/devices/"+boardName+"/"+act, `{"scope": "admin"}`))
 	}
