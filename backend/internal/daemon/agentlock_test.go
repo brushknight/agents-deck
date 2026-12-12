@@ -38,7 +38,7 @@ func (k *keyLog) SendKeys(pane string, keys ...string) error {
 // each prompt's Enter follows its own text. Run it with -race.
 func TestTwoSendersOneAgent(t *testing.T) {
 	fastPrompts(t)
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	k := &keyLog{got: map[string][]string{}}
 	d.herdr.dial = func(string) herdrAPI { return k }
 	d.Store.Add(&store.Entry{HerdrPane: "w1:p2", A: model.Agent{ID: "h1", Tool: "claude", Status: model.Idle, External: true, App: "herdr"}})
@@ -80,7 +80,7 @@ func TestTwoSendersOneAgent(t *testing.T) {
 // A restart holds the agent from its check until Claude is started again:
 // an action sent meanwhile waits for that, not for Claude to come back.
 func TestRestartHoldsTheAgentUntilStarted(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := newRestartTmux(t, d)
 	addRestartAgent(t, d, f, "k3f9a2", sessA)
 	var mu sync.Mutex
@@ -124,7 +124,7 @@ func TestRestartHoldsTheAgentUntilStarted(t *testing.T) {
 // prompt's text and its Enter. Run it with -race.
 func TestAnswersAndInterruptsWaitTheirTurn(t *testing.T) {
 	fastPrompts(t)
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	k := &keyLog{got: map[string][]string{}}
 	d.herdr.dial = func(string) herdrAPI { return k }
 	d.Store.Add(&store.Entry{HerdrPane: "w1:p2", A: model.Agent{ID: "h1", Tool: "codex", Status: model.Running, External: true, App: "herdr"}})
@@ -186,7 +186,7 @@ func TestAnswersAndInterruptsWaitTheirTurn(t *testing.T) {
 // Once Claude is started again, the restart lets go of the agent: an action
 // sent meanwhile runs while the restart still waits for Claude to come up.
 func TestRestartLetsGoOnceStarted(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := newRestartTmux(t, d)
 	addRestartAgent(t, d, f, "k3f9a2", sessA)
 	acted := make(chan struct{})
@@ -226,7 +226,7 @@ func TestRestartLetsGoOnceStarted(t *testing.T) {
 // the agent: an action sent then waits until the stop is done, and never
 // reaches the session being stopped.
 func TestFailedRestartStopsUnderTheAgentLock(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := newRestartTmux(t, d)
 	addRestartAgent(t, d, f, "k3f9a2", sessA)
 	f.resume["k3f9a2"] = "other" // Claude comes up on another session: the check fails

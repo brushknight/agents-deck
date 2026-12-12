@@ -33,7 +33,7 @@ func TestPromptIntoTmux(t *testing.T) {
 	old := tmux.Socket
 	tmux.Socket = fmt.Sprintf("agentsdeck-test-p%d", os.Getpid())
 	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
-	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true"}
+	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true"}
 
 	keys := filepath.Join(t.TempDir(), "keys")
 	id := store.NewID()
@@ -88,7 +88,7 @@ func TestPromptReadOnlyAndHarness(t *testing.T) {
 	old := tmux.Socket
 	tmux.Socket = fmt.Sprintf("agentsdeck-test-r%d", os.Getpid())
 	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	d.Store.Add(&store.Entry{External: true, A: model.Agent{ID: "live1", Tool: "claude", Status: model.Idle, External: true}})
 	d.Store.Add(&store.Entry{External: true, A: model.Agent{ID: "cdx1", Tool: "codex", Status: model.Idle, External: true}})
 	d.Store.Add(&store.Entry{A: model.Agent{ID: "noterm", Tool: "shell", Status: model.Idle}}) // no tmux session name

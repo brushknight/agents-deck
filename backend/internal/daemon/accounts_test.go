@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,7 +59,7 @@ func TestHandoff(t *testing.T) {
 	if err := os.WriteFile(src, []byte(`{"type":"user"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st := store.New(filepath.Join(home, "agents.json"), "test", "0")
+	st := store.New(filestore.AgentFile{Path: filepath.Join(home, "agents.json")}, "test", "0")
 	st.Account = accounts.Of
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	id := store.NewID()

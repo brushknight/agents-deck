@@ -70,7 +70,7 @@ func fakeTmux(t *testing.T) (dir string, calls func() []string) {
 func tmuxPerMinute(t *testing.T, busy bool) (looks, captures, other int) {
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	dir, calls := fakeTmux(t)
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	long := time.Now().Add(-72 * time.Hour)
 	add := func(name string, status model.Status, waiting *model.Prompt) {
 		e := &store.Entry{TmuxName: "a-" + name}

@@ -41,7 +41,7 @@ func Check(rw io.ReadWriter, out io.Writer, dur time.Duration) (int, error) {
 		return 0, err
 	}
 	defer os.RemoveAll(dir)
-	st := store.New("", "link check", "demo")
+	st := store.New(nil, "link check", "demo")
 	dm, err := demo.Load(st)
 	if err != nil {
 		return 0, err

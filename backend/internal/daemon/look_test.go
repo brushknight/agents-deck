@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,7 +32,7 @@ func TestFailedLookExitsNoOne(t *testing.T) {
 	oldLook := look
 	t.Cleanup(func() { look = oldLook })
 
-	st := store.New(filepath.Join(home, "agents.json"), "test", "0")
+	st := store.New(filestore.AgentFile{Path: filepath.Join(home, "agents.json")}, "test", "0")
 	long := time.Now().Add(-time.Hour)
 	st.Add(&store.Entry{TmuxName: "a-ask", A: model.Agent{ID: "ask", Title: "ask", Tool: "shell", Status: model.Waiting,
 		StartedAt: long, Waiting: &model.Prompt{ID: "p1", Kind: "question", Title: "which one?"}}})

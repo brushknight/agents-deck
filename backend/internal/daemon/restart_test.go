@@ -126,7 +126,7 @@ const sessA = "11111111-2222-4333-8444-555555555555"
 // (a) and (b): the same session id, --resume <it>, and the same transcript,
 // continued: the last messages before the restart are still there.
 func TestRestartResumesTheSameConversation(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := newRestartTmux(t, d)
 	tr := addRestartAgent(t, d, f, "k3f9a2", sessA)
 	if r := d.Restart("k3f9a2", false, false); r.Result != model.RestartStarted {
@@ -154,7 +154,7 @@ func TestRestartResumesTheSameConversation(t *testing.T) {
 
 // (c): no session to resume: refused before anything is typed or started.
 func TestRestartRefusesWithoutASession(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := newRestartTmux(t, d)
 	addRestartAgent(t, d, f, "nosess", "")
 	tr := addRestartAgent(t, d, f, "gonetr", sessA)
@@ -176,7 +176,7 @@ func TestRestartRefusesWithoutASession(t *testing.T) {
 func TestRestartFailedResumeStartsNothingNew(t *testing.T) {
 	for _, how := range []string{"quit", "other"} {
 		t.Run(how, func(t *testing.T) {
-			d := &Daemon{Store: store.New("", "test", "0")}
+			d := &Daemon{Store: store.New(nil, "test", "0")}
 			f := newRestartTmux(t, d)
 			addRestartAgent(t, d, f, "bad001", sessA)
 			f.resume["bad001"] = how
@@ -200,7 +200,7 @@ func TestRestartFailedResumeStartsNothingNew(t *testing.T) {
 // (e): --all-idle with one agent whose resume fails: the others are still
 // restarted, the bad one fails, and nothing fresh starts. Busy ones skip.
 func TestRestartIdleKeepsGoing(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := newRestartTmux(t, d)
 	addRestartAgent(t, d, f, "good01", "21111111-2222-4333-8444-555555555555")
 	addRestartAgent(t, d, f, "bad002", "31111111-2222-4333-8444-555555555555")
@@ -241,7 +241,7 @@ func TestRestartIdleKeepsGoing(t *testing.T) {
 
 // Busy agents are skipped unless forced; a dry run touches nothing.
 func TestRestartRulesAndDryRun(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := newRestartTmux(t, d)
 	addRestartAgent(t, d, f, "busy02", sessA)
 	d.Store.Update("busy02", func(e *store.Entry) bool { e.SetStatus(model.Waiting); return true })

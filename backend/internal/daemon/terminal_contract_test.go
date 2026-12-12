@@ -197,7 +197,7 @@ func TestTerminalContractTmux(t *testing.T) {
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	ownTmux(t)
 
-	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true"}
+	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true"}
 	dir := t.TempDir()
 	id := store.NewID()
 	e := &store.Entry{TmuxName: "a-" + id, A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: dir}}

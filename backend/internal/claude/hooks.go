@@ -4,6 +4,7 @@ package claude
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"os"
 	"path/filepath"
 	"strings"
@@ -157,7 +158,7 @@ func Apply(e *store.Entry, ev Event) (changed, scanPane bool) {
 		e.A.Unseen = false // it's being fed
 		e.Apply(agent.Working)
 		e.Background = false
-		e.A.LastPrompt = clip(oneLine(model.PromptFileNames(ev.Prompt)), model.LastPromptMax) // names before the cut
+		e.A.LastPrompt = clip(oneLine(model.PromptFileNames(paths.Telegram(), ev.Prompt)), model.LastPromptMax) // names before the cut
 		e.A.Turns++
 	case "PreToolUse":
 		if ev.ToolName == "AskUserQuestion" {

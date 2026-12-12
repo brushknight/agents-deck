@@ -1,12 +1,9 @@
 package model
 
 import (
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
-
-	"github.com/brushknight/agents-deck/backend/internal/paths"
 )
 
 // TelegramPrefix starts every prompt the Telegram bridge delivers.
@@ -18,14 +15,14 @@ const TelegramPrefix = "[Telegram] "
 // no home folder or user name. Any other prompt is left as it is.
 //
 // It takes out the exact folder the bridge saves into,
-// <data>/telegram/<bridge>/inbox/<chat>/<date>/<batch>/, so call it on the whole
+// <root>/<bridge>/inbox/<chat>/<date>/<batch>/, where root is the bridge's
+// folder (paths.Telegram; "" leaves s as it is), so call it on the whole
 // prompt, before it is cut to a length or joined into one line: a cut inside
 // that folder would no longer match it.
-func PromptFileNames(s string) string {
-	if !strings.HasPrefix(strings.TrimLeft(s, " \t\r\n"), TelegramPrefix) {
+func PromptFileNames(root, s string) string {
+	if root == "" || !strings.HasPrefix(strings.TrimLeft(s, " \t\r\n"), TelegramPrefix) {
 		return s
 	}
-	root := filepath.Join(paths.Data(), "telegram")
 	if !strings.Contains(s, root) {
 		return s
 	}

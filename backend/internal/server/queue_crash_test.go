@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -24,7 +25,7 @@ func fileDeck(t *testing.T, dir, tool string) (*Server, *turnCtl) {
 	t.Helper()
 	os.MkdirAll(filepath.Join(dir, "q"), 0o700)
 	s, ctl, _ := newQueueServer(t, filepath.Join(dir, "q", "prompt-queue.json"))
-	st := store.New(filepath.Join(dir, "agents.json"), "test", "0")
+	st := store.New(filestore.AgentFile{Path: filepath.Join(dir, "agents.json")}, "test", "0")
 	st.Close()
 	st.Load()
 	if _, ok := st.Get("k3f9a2"); !ok {

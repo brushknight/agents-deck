@@ -19,7 +19,7 @@ func TestAutoRestoreRunsOnTheGivenContext(t *testing.T) {
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	os.MkdirAll(filepath.Dir(paths.Config()), 0o700)
 	os.WriteFile(paths.Config(), []byte(`{"restore": "auto"}`), 0o600)
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	d.Store.Add(&store.Entry{TmuxName: "a-k3f9a2", A: model.Agent{ID: "k3f9a2", Tool: "shell", Status: model.Exited}})
 	d.markLost([]string{"k3f9a2"}, "made-up: tmux server stopped")
 	d.markLost([]string{"k3f9a2"}, "made-up: again") // one is due already: doesn't block
