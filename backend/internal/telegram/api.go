@@ -102,8 +102,18 @@ type reply struct {
 	Description string          `json:"description"`
 }
 
+// callWait is how long one Bot API call may take, on top of a long poll's
+// own wait: a call that hangs (a bridge holds its lock across some) ends.
+var callWait = 30 * time.Second
+
 // call posts a Bot API method with form values and decodes its result.
 func (a *API) call(ctx context.Context, method string, v url.Values, out any) error {
+	wait := callWait
+	if n, err := strconv.Atoi(v.Get("timeout")); err == nil {
+		wait += time.Duration(n) * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.base()+"/bot"+a.Token+"/"+method, strings.NewReader(v.Encode()))
 	if err != nil {
 		return a.scrub(err)

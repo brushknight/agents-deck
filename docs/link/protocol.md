@@ -136,6 +136,9 @@ board                                   deck
   `time_ms`. A board may ping the deck too. A board should show "deck offline" after 15 s without any
   frame and keep listening: when the deck comes back it sends `Welcome` again on the board's next
   `Hello`, so resending `Hello` after a long silence is a good idea.
+- **Keep reading.** A frame the deck sends must get through within 10 s (over Bluetooth: the
+  board takes the bytes within 15 s). A board that stops reading for longer has its session closed,
+  as after any lost link: it starts again with `Hello`.
 
 ## Commands
 

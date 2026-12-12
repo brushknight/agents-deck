@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -86,9 +87,10 @@ func (m *Manager) Run(ctx context.Context) {
 			want[p.Path] = p
 		}
 		m.mu.Lock()
+		var gone []*portRun // stopped after the lock: a stop waits for its session
 		for path, r := range m.running {
 			if _, ok := want[path]; !ok {
-				r.stop()
+				gone = append(gone, r)
 				delete(m.running, path)
 			}
 		}
@@ -98,6 +100,9 @@ func (m *Manager) Run(ctx context.Context) {
 			}
 		}
 		m.mu.Unlock()
+		for _, r := range gone {
+			r.stop()
+		}
 		// One lsof run for every port that needs a look this tick.
 		now := time.Now()
 		var look []string
@@ -116,10 +121,11 @@ func (m *Manager) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			m.mu.Lock()
-			for _, r := range m.running {
+			all := slices.Collect(maps.Values(m.running))
+			m.mu.Unlock()
+			for _, r := range all {
 				r.stop()
 			}
-			m.mu.Unlock()
 			return
 		case <-t.C:
 		}
