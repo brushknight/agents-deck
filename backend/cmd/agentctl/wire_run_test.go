@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"log"
 	"os"
@@ -14,7 +13,7 @@ import (
 // A background job that panics is logged with its stack and starts again;
 // all of them end with the root context, and the stops run before the end.
 func TestJobsRecoverAndStop(t *testing.T) {
-	var logs bytes.Buffer
+	var logs syncBuf
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	old := restartAfterPanic
