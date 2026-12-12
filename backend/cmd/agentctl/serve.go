@@ -112,6 +112,12 @@ func serve(args []string) error {
 	}
 	defer servicePID()()
 	cfg := loadConfig()
+	if err := brokenConfigStop(cfg); err != nil {
+		return err
+	}
+	if p := cfg.problem(); p != "" {
+		log.Print(p)
+	}
 	if cfg.LocalAddr == "" || !strings.HasPrefix(cfg.LocalAddr, "127.0.0.1:") {
 		return errors.New("localAddr must be 127.0.0.1:<port> (the web UI is loopback-only)")
 	}

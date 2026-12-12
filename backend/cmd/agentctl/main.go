@@ -9,7 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log"
+	"io/fs"
 	"math/rand"
 	"net"
 	"net/http"
@@ -1181,6 +1181,10 @@ type fileConfig struct {
 	// OnAway: when a machine is out of reach, "ask" (default: one machine.ask
 	// event after node.AskAfter) or "nothing".
 	OnAway string `json:"onAway,omitempty"`
+
+	// Broken: config.json is there but can't be read or doesn't parse. The
+	// rest is then closedConfig, never what was half read from the file.
+	Broken error `json:"-"`
 }
 
 // lanIPs are this computer's non-loopback IPv4 addresses.
@@ -1195,14 +1199,58 @@ func lanIPs() []string {
 	return ips
 }
 
+// loadConfig reads config.json. A missing file is the first run: the
+// defaults. A file that is there but can't be read or doesn't parse (empty
+// too) never opens more than the owner set: the deck starts closed
+// (closedConfig), and the file stays as it is for the owner to fix.
 func loadConfig() fileConfig {
 	cfg := fileConfig{LocalAddr: "127.0.0.1:7340", DeviceAddr: ":7341"}
-	if b, err := os.ReadFile(paths.Config()); err == nil {
-		if err := json.Unmarshal(b, &cfg); err != nil {
-			log.Printf("config.json: %v (using defaults)", err)
-		}
+	b, err := os.ReadFile(paths.Config())
+	if errors.Is(err, fs.ErrNotExist) {
+		return cfg
+	}
+	if err == nil {
+		err = json.Unmarshal(b, &cfg)
+	}
+	if err != nil {
+		return closedConfig(err)
 	}
 	return cfg
+}
+
+// closedConfig is what the deck runs on while config.json is broken: the
+// dashboard on 127.0.0.1 and the unix socket only. No device listener (so
+// no boards or phones over the network, and no other machines), and no
+// watchers of other apps (Codex, Orca, herdr, cmux).
+func closedConfig(err error) fileConfig {
+	off := false
+	cfg := fileConfig{LocalAddr: "127.0.0.1:7340", Broken: err}
+	cfg.Codex, cfg.Orca, cfg.Herdr, cfg.Cmux = &off, &off, &off, &off
+	return cfg
+}
+
+// problem is the line that says what's wrong with config.json and what to
+// do ("" when nothing is).
+func (c fileConfig) problem() string {
+	if c.Broken == nil {
+		return ""
+	}
+	return fmt.Sprintf("config.json doesn't parse (%v). While it's broken the deck starts closed: "+
+		"no network listener for devices, no Codex, Orca, herdr or cmux watchers. "+
+		"Fix %s, then restart the service.", c.Broken, paths.Config())
+}
+
+// brokenConfigStop refuses to serve a test deck whose config.json is
+// broken, unless AGENTSTERM_TMUX_SOCKET names its tmux server: the file
+// may have named one of its own, and the default is the real deck's. The
+// deck in the default data folder goes on, closed: the default tmux
+// server is its own anyway.
+func brokenConfigStop(cfg fileConfig) error {
+	if cfg.Broken == nil || !paths.Separate() || os.Getenv("AGENTSTERM_TMUX_SOCKET") != "" {
+		return nil
+	}
+	return fmt.Errorf("%s This deck has its own data folder, so it won't start on the default tmux server, "+
+		"which is another deck's (set AGENTSTERM_TMUX_SOCKET to start it anyway)", cfg.problem())
 }
 
 // ---- settings ----------------------------------------------------------------------

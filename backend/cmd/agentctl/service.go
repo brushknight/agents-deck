@@ -103,6 +103,9 @@ type serviceStatus struct {
 	Log       string               `json:"log"`
 	Config    string               `json:"config"`
 	Dashboard string               `json:"dashboard"`
+	// ConfigProblem: config.json doesn't parse now, so the service starts
+	// closed (and a test deck doesn't start).
+	ConfigProblem string `json:"configProblem,omitempty"`
 }
 
 var errNotRunning = errors.New("the service is not running: start it with agentctl install (or agentctl serve)")
@@ -117,9 +120,10 @@ func status(args []string) error {
 	if err != nil {
 		return err
 	}
+	cfg := loadConfig()
 	st := serviceStatus{Version: version, Platform: runtime.GOOS + "/" + runtime.GOARCH, Agentctl: exe,
 		Login: m.Registration(), Data: paths.Data(), Socket: paths.Socket(), Log: paths.Log(),
-		Config: paths.Config(), Dashboard: "http://" + loadConfig().LocalAddr}
+		Config: paths.Config(), Dashboard: "http://" + cfg.LocalAddr, ConfigProblem: cfg.problem()}
 	if s, err := quickState(); err == nil {
 		st.Running, st.Service = true, s.Server.Version
 	}
@@ -162,6 +166,9 @@ func printStatus(st serviceStatus) {
 	fmt.Printf("socket:      %s\n", st.Socket)
 	fmt.Printf("log:         %s\n", st.Log)
 	fmt.Printf("config:      %s\n", st.Config)
+	if st.ConfigProblem != "" {
+		fmt.Printf("             %s\n", st.ConfigProblem)
+	}
 }
 
 // serviceLog sends the service's log to file (serve --log FILE): on

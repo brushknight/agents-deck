@@ -437,6 +437,16 @@ reissued when the Mac's names or addresses change) and every device's certificat
 but then the only thing it can do is pair. With one, the certificate must chain to the deck's CA and
 belong to an active device in `devices.json`; a revoked device fails the handshake.
 
+**A broken `config.json` never opens more.** When `config.json` is there but can't be read or doesn't
+parse (an empty file too), the deck doesn't fall back to its defaults, some of which are wider than what
+the owner set. It starts closed: the dashboard on `127.0.0.1` and the unix socket only, with no network
+listener (no paired devices or other machines over the network) and no Codex, Orca, herdr or cmux
+watchers. The file stays as it is, nothing writes over it, and the log, the dashboard (`configProblem` in
+`/admin/v1/system` and `/admin/v1/settings`) and `agentctl status` say what to fix. Fix the file, then
+restart the service. A test deck (its own `AGENTSTERM_HOME`) doesn't start at all: it can't tell which
+tmux server is its own, and the default one belongs to the real deck. `AGENTSTERM_TMUX_SOCKET` names one
+and lets it start. A missing `config.json` is the first run, with the defaults.
+
 **Secrets in prompts.** A key pasted into a prompt stays out of everything the deck sends. Where the
 deck stores an agent's text (`lastPrompt`, `lastAnswer`, `aiTitle`, `activity.detail`, the `waiting`
 prompt, subagent tasks) it replaces each secret it recognises with `[redacted:<kind>]`: keys with a

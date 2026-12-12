@@ -7,6 +7,7 @@ func (w *wiring) admin() {
 	st, srv, self, logFile, ctl := w.st, w.srv, w.self, w.logFile, w.ctl
 
 	adm := newAdmin(st, srv, self, *logFile)
+	adm.ConfigProblem = w.cfg.problem()
 	wireRestart(adm, ctl, srv) // restart.go
 
 	w.adm = adm
