@@ -214,3 +214,53 @@ func TestMachinesJoinScopeSetting(t *testing.T) {
 		}
 	}
 }
+
+// A machine called local, web or telegram can't join: it is told to take
+// another machineName before anything is sent, so the code stays good and
+// nothing is added on either side.
+func TestMachineWithReservedNameCantJoin(t *testing.T) {
+	a, b := newDeck(t, "studio"), newDeck(t, "web")
+	code, _, err := a.s.Node.Invite()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.s.Node.Join(context.Background(), a.addr, code); err == nil || !strings.Contains(err.Error(), `this machine is called "web", a name kept for the deck itself`) {
+		t.Fatalf("join as web: %v", err)
+	}
+	if _, ok := a.s.Devices.Get("web"); ok {
+		t.Error("a machine named web was added")
+	}
+	if _, err := newDeck(t, "attic").s.Node.Join(context.Background(), a.addr, code); err != nil {
+		t.Errorf("the code was spent: %v", err)
+	}
+}
+
+// The mirror: a machine called web can't invite, and one that made a code
+// before it was called that is refused by the joiner, before the code is
+// sent: nothing is added on either side and the code isn't spent.
+func TestMachineCantJoinReservedName(t *testing.T) {
+	a, b := newDeck(t, "web"), newDeck(t, "studio")
+	if _, _, err := a.s.Node.Invite(); err == nil || !strings.Contains(err.Error(), "kept for the deck itself") {
+		t.Fatalf("invite as web: %v", err)
+	}
+	a.s.Node.Name = "attic" // the code is made under another name, then the machine is called web
+	code, _, err := a.s.Node.Invite()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.s.Node.Name = "web"
+	_, err = b.s.Node.Join(context.Background(), a.addr, code)
+	if err == nil || !strings.Contains(err.Error(), `is called "web", a name kept for the deck itself: set another machineName in its config.json`) {
+		t.Fatalf("join a machine called web: %v", err)
+	}
+	if _, ok := a.s.Devices.Get("studio"); ok {
+		t.Error("the machine called web added the joiner")
+	}
+	if _, ok := b.s.Devices.Get("web"); ok {
+		t.Error("the joiner added the machine called web")
+	}
+	a.s.Node.Name = "attic"
+	if _, err := b.s.Node.Join(context.Background(), a.addr, code); err != nil {
+		t.Errorf("the code was spent: %v", err)
+	}
+}

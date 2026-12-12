@@ -1040,9 +1040,16 @@ func devicesCmd(args []string) error {
 		}
 		via[b.Board] = append(via[b.Board], v)
 	}
-	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+	return printDevices(os.Stdout, res.Devices, via, defWifi)
+}
+
+// printDevices writes the devices table, and a warning under it for each
+// device saved under a name the deck keeps for itself. via and defWifi:
+// how each board is connected now, and its default network.
+func printDevices(w io.Writer, list []devices.Device, via map[string][]string, defWifi map[string]string) error {
+	tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tKIND\tSCOPE\tSTATE\tVIA\tLAST SEEN\tDETAIL")
-	for _, d := range res.Devices {
+	for _, d := range list {
 		state := "active"
 		switch {
 		case d.Revoked:
@@ -1073,7 +1080,25 @@ func devicesCmd(args []string) error {
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", d.Name, d.Kind, d.Scope, state, on, seen, detail)
 	}
-	return tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	for _, line := range reservedWarnings(list) {
+		fmt.Fprintln(w, line)
+	}
+	return nil
+}
+
+// reservedWarnings: a line for each device saved under a name the deck
+// now keeps for itself.
+func reservedWarnings(list []devices.Device) []string {
+	var out []string
+	for _, d := range list {
+		if devices.Reserved(d.Name) {
+			out = append(out, "warning: "+devices.ReservedWarning(d.Name))
+		}
+	}
+	return out
 }
 
 func autoApproveLine(a devices.AutoApprove) string {

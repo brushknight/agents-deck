@@ -20,8 +20,9 @@ const (
 //
 // Agent, the agent an MCP call comes from, is a label, never a permission:
 // on /local/mcp the agent names itself. A kind read back from a name is a
-// label too (a device may be named local or web): the surface and the scope
-// decide what a call may do.
+// label too: new devices and machines can't be named local, web or telegram
+// (devices.ValidName), but one saved under such a name before still can be.
+// The surface and the scope decide what a call may do.
 type Caller struct {
 	Kind    Kind
 	Name    string // the device's or token's name
