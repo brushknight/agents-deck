@@ -37,6 +37,16 @@ func SetSocket(name string) error {
 	return nil
 }
 
+// Exact is the target of the session called name and nothing else. A bare
+// name is also a prefix: once "a" is gone, "-t a" reaches "a-1".
+func Exact(name string) string { return "=" + name }
+
+// ExactPane is the target of the current pane (and window) of the session
+// called name and nothing else. Commands that take a pane or a window, and
+// set-option, need the colon: without it "=a" is read as a pane, refused,
+// or, for list-panes, matched by prefix again.
+func ExactPane(name string) string { return "=" + name + ":" }
+
 // NewSession starts a detached session running argv in dir with extra env.
 func NewSession(name, dir string, env []string, argv []string) error {
 	args := []string{"new-session", "-d", "-s", name, "-c", dir, "-x", "200", "-y", "50"}
@@ -49,8 +59,8 @@ func NewSession(name, dir string, env []string, argv []string) error {
 	}
 	// Quiet, agent-friendly defaults on our private server only.
 	for _, o := range [][]string{
-		{"set-option", "-t", name, "status", "off"},
-		{"set-option", "-t", name, "history-limit", "50000"},
+		{"set-option", "-t", ExactPane(name), "status", "off"},
+		{"set-option", "-t", ExactPane(name), "history-limit", "50000"},
 	} {
 		_, _ = run(o...)
 	}
@@ -139,7 +149,7 @@ func ServerDefaults() {
 	}
 	// Sessions made by older versions set mouse per session: follow the global.
 	for name := range Sessions() {
-		cmds = append(cmds, []string{"set-option", "-u", "-t", name, "mouse"})
+		cmds = append(cmds, []string{"set-option", "-u", "-t", ExactPane(name), "mouse"})
 	}
 	if err := Batch(cmds); err != nil {
 		log.Printf("tmux defaults: %v", err)
@@ -351,7 +361,7 @@ func sortClients(cs []Client) {
 
 // SwitchClient makes the terminal on tty show another session.
 func SwitchClient(tty, session string) error {
-	if _, err := run("switch-client", "-c", tty, "-t", session); err != nil {
+	if _, err := run("switch-client", "-c", tty, "-t", Exact(session)); err != nil {
 		return describe(err)
 	}
 	return nil
@@ -360,12 +370,12 @@ func SwitchClient(tty, session string) error {
 // SendKeys types keys into the session; literal text is sent with -l.
 func SendKeys(name string, literal string, keys ...string) error {
 	if literal != "" {
-		if _, err := run("send-keys", "-t", name, "-l", literal); err != nil {
+		if _, err := run("send-keys", "-t", ExactPane(name), "-l", literal); err != nil {
 			return describe(err)
 		}
 	}
 	if len(keys) > 0 {
-		if _, err := run(append([]string{"send-keys", "-t", name}, keys...)...); err != nil {
+		if _, err := run(append([]string{"send-keys", "-t", ExactPane(name)}, keys...)...); err != nil {
 			return describe(err)
 		}
 	}
@@ -384,7 +394,7 @@ func Paste(name, text string) error {
 	if _, err := run("set-buffer", "-b", buf, "--", text); err != nil {
 		return describe(err)
 	}
-	if _, err := run("paste-buffer", "-p", "-r", "-d", "-b", buf, "-t", name); err != nil {
+	if _, err := run("paste-buffer", "-p", "-r", "-d", "-b", buf, "-t", ExactPane(name)); err != nil {
 		_, _ = run("delete-buffer", "-b", buf)
 		return describe(err)
 	}
@@ -393,13 +403,13 @@ func Paste(name, text string) error {
 
 // Capture returns the visible pane text plus `back` lines of history.
 func Capture(name string, back int) string {
-	out, _ := run("capture-pane", "-p", "-J", "-t", name, "-S", "-"+itoa(back))
+	out, _ := run("capture-pane", "-p", "-J", "-t", ExactPane(name), "-S", "-"+itoa(back))
 	return out
 }
 
 // PanePID is the process running in the session's pane (0 when unknown).
 func PanePID(name string) int {
-	out, err := run("list-panes", "-t", name, "-F", "#{pane_pid}")
+	out, err := run("list-panes", "-t", ExactPane(name), "-F", "#{pane_pid}")
 	if err != nil {
 		return 0
 	}
@@ -407,11 +417,12 @@ func PanePID(name string) int {
 	return pid
 }
 
-func Kill(name string) error { _, err := run("kill-session", "-t", name); return err }
+func Kill(name string) error { _, err := run("kill-session", "-t", Exact(name)); return err }
 
-// AttachArgv is the command a terminal runs to show the session.
+// AttachArgv is the command a terminal runs to show the session. Its target
+// starts with "=": quote it before a shell reads it (zsh expands =word).
 func AttachArgv(name string) []string {
-	return []string{Bin, "-L", Socket, "attach-session", "-t", name}
+	return []string{Bin, "-L", Socket, "attach-session", "-t", Exact(name)}
 }
 
 func itoa(n int) string {
