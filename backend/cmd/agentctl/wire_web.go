@@ -32,7 +32,9 @@ func (w *wiring) server() {
 	srv := &server.Server{Store: st, Ctl: ctl, Static: web.Static(),
 		WebSession: webSession, LocalAddr: cfg.LocalAddr, Hats: book, Pets: petBook,
 		Devices: &devices.Registry{Path: paths.Devices()}, Audit: &devices.Audit{Path: paths.Audit()},
-		Tokens: &devices.Tokens{Path: paths.MCPTokens()}}
+		Tokens: &devices.Tokens{Path: paths.MCPTokens()},
+		// The CLI's config.json edits come here while the service runs.
+		EditConfig: applyConfigEdit}
 
 	w.srv = srv
 }

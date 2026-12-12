@@ -159,7 +159,6 @@ type Admin struct {
 	// projects can be kept but not started (demo mode).
 	Starter Starter
 
-	cfgMu    sync.Mutex
 	projects projectStore
 	index    projectIndex // which project each agent is in (projectmatch.go)
 	jobs     jobs

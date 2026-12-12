@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -89,6 +90,7 @@ type Bridge struct {
 	mu       sync.Mutex
 	cfg      Config
 	chats    map[int64]*chatQ // each chat's open and waiting batches
+	lost     []int64          // chats with a batch set aside on load, not told yet
 	botID    int64
 	ctx      context.Context
 	lastErr  string
@@ -219,7 +221,11 @@ func (b *Bridge) Load() error {
 	if b.loaded {
 		return nil
 	}
-	all, err := loadBatches(b.Inbox)
+	all, err := loadBatches(b.Inbox, func(chat int64) {
+		if !slices.Contains(b.lost, chat) {
+			b.lost = append(b.lost, chat)
+		}
+	})
 	if err != nil {
 		return err
 	}
@@ -242,6 +248,23 @@ func (b *Bridge) Load() error {
 		}
 	}
 	return nil
+}
+
+// tellLost tells each approved chat that had a batch set aside on load
+// that its message is gone, once.
+func (b *Bridge) tellLost(ctx context.Context) {
+	b.mu.Lock()
+	chats := b.lost
+	b.lost = nil
+	cfg := b.cfg.clone()
+	b.mu.Unlock()
+	for _, chat := range chats {
+		if !cfg.chat(chat).IsApproved() {
+			continue
+		}
+		b.logf("telling chat %d a batch it sent couldn't be read", chat)
+		b.reply(ctx, chat, txtLost)
+	}
 }
 
 // Status is a bridge's config plus how many messages are arriving, how many
@@ -477,6 +500,7 @@ func (b *Bridge) Run(ctx context.Context) error {
 	if err := b.Load(); err != nil {
 		return err
 	}
+	b.spawn(func() { b.tellLost(ctx) })
 	b.spawn(func() { b.process() }) // what waited when the service stopped
 	backoff := time.Second
 	for ctx.Err() == nil {
@@ -821,6 +845,17 @@ func (b *Bridge) say(ctx context.Context, bt *Batch, text string) {
 	}
 }
 
+// sayAfterStop is how long the chat can still be answered after the bridge
+// stops: a delivery the stop waits for still says it went.
+const sayAfterStop = 5 * time.Second
+
+// outlasting is ctx, except that its end comes sayAfterStop later.
+func outlasting(ctx context.Context) (context.Context, context.CancelFunc) {
+	out, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(sayAfterStop, cancel) })
+	return out, func() { stop(); cancel() }
+}
+
 // add puts m in the open batch, saves it, and (re)sets its timer: the batch
 // closes once no message came for the debounce time, at most maxWait after
 // its first, or at once when it holds maxBatch messages.
@@ -961,7 +996,8 @@ func (b *Bridge) process() int {
 // with no agent, an ended one, or the bot removed from the chat, the batch
 // is held until that changes; any other failure is tried again later.
 func (b *Bridge) processChat(chat int64) int {
-	ctx := b.context()
+	ctx, done := outlasting(b.context()) // for the answers: a stop doesn't cut off the last one
+	defer done()
 	sent := 0
 	for {
 		b.mu.Lock()
@@ -989,10 +1025,21 @@ func (b *Bridge) processChat(chat int64) int {
 		if link != nil {
 			name = b.nameOf(agent, link.AgentTitle)
 		}
+		if bt.State == stateSending { // the service stopped while sending it
+			if bt.Agent != agent {
+				name = b.nameOf(bt.Agent, "")
+			}
+			if !b.unsure(ctx, q, bt, name, w) {
+				return sent // tried again in a minute, or on the next start
+			}
+			continue
+		}
 		if !ok || info.Ended {
 			why, msg := heldWhy(link, agent, name, ok, w)
 			if !wasHeld || bt.Agent != agent || bt.Error != why { // once per batch and reason
+				b.mu.Lock() // the status reads a queued batch's state under b.mu
 				bt.State, bt.Agent, bt.Error = stateHeld, agent, why
+				b.mu.Unlock()
 				b.logf("batch %s held: %s", bt.ID, why)
 				if msg != "" {
 					b.say(ctx, bt, msg)
@@ -1004,10 +1051,24 @@ func (b *Bridge) processChat(chat int64) int {
 			return sent
 		}
 		p := b.build(bt, cfg, link)
-		res, err := b.Deliver(agent, p.text)
+		// On disk as sending before the deck gets it: if the service stops
+		// before it is marked delivered, it isn't sent a second time.
+		var res Result
+		was := bt.Agent
+		b.mu.Lock()
+		bt.State, bt.Agent = stateSending, agent
+		b.mu.Unlock()
+		err := bt.save()
+		if err == nil {
+			res, err = b.Deliver(agent, p.text)
+		} else {
+			err = fmt.Errorf("saving it before sending: %w", err)
+		}
 		if err != nil {
 			first := bt.Error == "" || wasHeld
-			bt.State, bt.Error = stateReady, err.Error()
+			b.mu.Lock()
+			bt.State, bt.Agent, bt.Error = stateReady, was, err.Error()
+			b.mu.Unlock()
 			b.logf("batch %s for %s: %v (again in %s)", bt.ID, agent, err, retryDeliver)
 			if first {
 				b.say(ctx, bt, txtFailed(name, w, err))
@@ -1029,12 +1090,18 @@ func (b *Bridge) processChat(chat int64) int {
 		if res.Queued {
 			text = txtQueued(name, w, res.Position)
 		}
-		b.say(ctx, bt, text+txtProblems(bt))
-		bt.State, bt.Agent, bt.Error, bt.Delivered = stateDelivered, agent, "", b.now()
+		// Saved as delivered before the chat is told: a stop in between
+		// leaves it delivered with no answer, never "got" and then "may not
+		// have arrived".
+		now := b.now()
+		b.mu.Lock()
+		bt.State, bt.Agent, bt.Error, bt.Delivered = stateDelivered, agent, "", now
 		bt.Queued, bt.Position, bt.WasHeld = res.Queued, res.Position, wasHeld
+		b.mu.Unlock()
 		if err := bt.save(); err != nil {
 			b.logf("batch %s: %v", bt.ID, err)
 		}
+		b.say(ctx, bt, text+txtProblems(bt))
 		b.mu.Lock()
 		q.queue = q.queue[1:]
 		b.mu.Unlock()
@@ -1053,6 +1120,39 @@ func (b *Bridge) processChat(chat int64) int {
 		}
 		b.follow(bt.Chat, bt.Reply, agent, queueID, name, w, res.Position, late, txtProblems(bt))
 	}
+}
+
+// unsure settles a batch found half sent: the service stopped after it
+// was saved as sending, maybe after the deck took it. It isn't sent again.
+// The chat is told it may not have arrived, in a new message so Telegram
+// notifies, and only then is it settled: when the chat can't be told, it
+// stays sending and the notice is tried again in a minute (b.work held).
+func (b *Bridge) unsure(ctx context.Context, q *chatQ, bt *Batch, name string, w what) bool {
+	id, err := b.API.SendMessage(ctx, bt.Chat, txtUnsure(name, w))
+	if err != nil {
+		b.logf("batch %s: telling the chat it may not have arrived: %v (again in %s)", bt.ID, err, retryDeliver)
+		b.mu.Lock()
+		bt.Error = "couldn't tell the chat it may not have arrived: " + err.Error() // the status counts it as failed
+		if q.retry != nil {
+			q.retry.Stop()
+		}
+		q.retry = b.after(retryDeliver, func() { b.process() })
+		b.mu.Unlock()
+		return false
+	}
+	b.logf("batch %s: the service stopped while sending it to %s; not sent again", bt.ID, bt.Agent)
+	bt.Reply = id
+	now := b.now()
+	b.mu.Lock()
+	bt.State, bt.Unsure, bt.Error, bt.Delivered = stateDelivered, true, "the service stopped while sending it", now
+	b.mu.Unlock()
+	if err := bt.save(); err != nil {
+		b.logf("batch %s: %v", bt.ID, err)
+	}
+	b.mu.Lock()
+	q.queue = q.queue[1:]
+	b.mu.Unlock()
+	return true
 }
 
 // follow keeps a delivered batch's answer current, in the background: a

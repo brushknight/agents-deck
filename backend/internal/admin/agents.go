@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -335,22 +336,26 @@ func (a *Admin) accountRows(byAccount map[string]int, cost map[string]float64) [
 	return accs
 }
 
+var errNoAccount = errors.New("no such account")
+
 // accountDefault: POST /admin/v1/accounts/{name}/default: new agents start
 // in that account (agentctl accounts default <name>).
 func (a *Admin) accountDefault(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	list := accounts.Configured()
-	found := false
-	for _, ac := range list {
-		found = found || ac.Name == name
-	}
-	if !found {
+	missing := false
+	err := accounts.Edit(func(list []accounts.Account, _ string) ([]accounts.Account, string, error) {
+		for _, ac := range list {
+			if ac.Name == name {
+				return list, name, nil
+			}
+		}
+		missing = true
+		return nil, "", errNoAccount
+	})
+	if missing {
 		writeErr(w, http.StatusNotFound, "no account called "+name)
 		return
 	}
-	a.cfgMu.Lock()
-	err := accounts.Save(list, name)
-	a.cfgMu.Unlock()
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -370,24 +375,24 @@ func (a *Admin) accountColor(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "color must be one of the hat colours")
 		return
 	}
-	list := accounts.Configured()
-	found := false
-	for i := range list {
-		if list[i].Name == r.PathValue("name") {
-			list[i].Color, found = b.Color, true
+	missing := false
+	err := accounts.Edit(func(list []accounts.Account, def string) ([]accounts.Account, string, error) {
+		found := false
+		for i := range list {
+			if list[i].Name == r.PathValue("name") {
+				list[i].Color, found = b.Color, true
+			}
 		}
-	}
-	if !found {
+		if !found {
+			missing = true
+			return nil, "", errNoAccount
+		}
+		return list, def, nil
+	})
+	if missing {
 		writeErr(w, http.StatusNotFound, "no account called "+r.PathValue("name"))
 		return
 	}
-	def := ""
-	if d := a.readConfig()["account"]; d != nil {
-		def, _ = d.(string)
-	}
-	a.cfgMu.Lock()
-	err := accounts.Save(list, def)
-	a.cfgMu.Unlock()
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

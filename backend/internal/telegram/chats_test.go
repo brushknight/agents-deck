@@ -336,7 +336,7 @@ func TestMigrateV1(t *testing.T) {
 		if sp, _ := s.config("spare"); len(sp.Chats) != 0 || sp.Agent != "k3f9a2" {
 			t.Fatalf("unpaired: %+v", sp)
 		}
-		all, err := loadBatches(inbox)
+		all, err := loadBatches(inbox, nil)
 		if err != nil || len(all) != 2 || all[0].State != stateHeld || all[1].State != stateReady {
 			t.Fatalf("batches %v %+v", err, all)
 		}

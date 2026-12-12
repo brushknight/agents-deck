@@ -377,18 +377,17 @@ func (a *Admin) patchSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var badGuard error
 	var guard *cpuguard.Setting
-	if len(p.CPUGuard) > 0 && string(p.CPUGuard) != "null" {
-		g, err := cpuguard.Patch(cpuguard.FromConfig(a.readConfig()["cpuGuard"]), p.CPUGuard, time.Now())
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		guard = &g
-	}
 	err := a.editConfig(func(cfg map[string]any) error {
-		if guard != nil {
-			cfg["cpuGuard"] = *guard
+		if len(p.CPUGuard) > 0 && string(p.CPUGuard) != "null" {
+			// Patched from the file as it is now, under its lock.
+			g, err := cpuguard.Patch(cpuguard.FromConfig(cfg["cpuGuard"]), p.CPUGuard, time.Now())
+			if err != nil {
+				badGuard = err
+				return err
+			}
+			cfg["cpuGuard"], guard = g, &g
 		}
 		if p.Notifications != nil {
 			cfg["notifications"] = *p.Notifications
@@ -437,6 +436,10 @@ func (a *Admin) patchSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
+	if badGuard != nil {
+		writeErr(w, http.StatusBadRequest, badGuard.Error())
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
