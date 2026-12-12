@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -166,9 +167,22 @@ func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
 			t.Errorf("give back from the device %q: %d, taken %v", name, code, taken())
 		}
 	}
+	// The dashboard on loopback, signed in: it was never this computer for
+	// the give-back (its caller was web), and it isn't now.
+	s.Static, s.LocalAddr, s.WebSession = fstest.MapFS{}, "127.0.0.1:7777", "websession"
+	take()
+	dash := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:7777/v1/stash", strings.NewReader(`{"ids": []}`))
+	dash.Header.Set("Origin", "http://127.0.0.1:7777")
+	dash.Header.Set("Cookie", sessionCookie+"=websession")
+	w := httptest.NewRecorder()
+	s.LocalHandler().ServeHTTP(w, dash)
+	if w.Code != http.StatusNoContent || !taken() {
+		t.Errorf("give back from the dashboard: %d, taken %v", w.Code, taken())
+	}
+	s.Dispatch(devices.Device{Name: receiver.Name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": []}`))
 	// This computer: the unix socket's handler.
 	sock := s.UnixHandler(nil)
-	w := httptest.NewRecorder()
+	w = httptest.NewRecorder()
 	sock.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/stash", strings.NewReader(`{"ids": []}`)))
 	if w.Code != http.StatusNoContent || taken() {
 		t.Errorf("give back on the unix socket: %d, taken %v", w.Code, taken())
