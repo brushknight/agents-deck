@@ -287,6 +287,30 @@ const compactLimit = 10 * time.Minute
 // once the turn is over after it came up (refused or interrupted in the
 // terminal). It reports whether the agent changed.
 func Settle(e *store.Entry, now time.Time) bool {
+	return settle(e, now, func() (Turn, bool) { return ReadTurn(e.Transcript) })
+}
+
+// SettleOn is Settle with the transcript's turn read already (ReadTurn,
+// before the store's lock was taken).
+func SettleOn(e *store.Entry, now time.Time, t Turn, ok bool) bool {
+	return settle(e, now, func() (Turn, bool) { return t, ok })
+}
+
+// WouldSettle: Settle may read the transcript for e now.
+func WouldSettle(e store.Entry, now time.Time) bool {
+	if e.Transcript == "" || e.Background {
+		return false
+	}
+	switch e.A.Status {
+	case model.Running:
+		return now.Sub(e.A.StatusSince) >= SettleAfter
+	case model.Waiting:
+		return true
+	}
+	return false
+}
+
+func settle(e *store.Entry, now time.Time, read func() (Turn, bool)) bool {
 	if e.Transcript == "" || e.Background {
 		return false
 	}
@@ -301,7 +325,7 @@ func Settle(e *store.Entry, now time.Time) bool {
 	default:
 		return false
 	}
-	t, ok := ReadTurn(e.Transcript)
+	t, ok := read()
 	if !ok || !t.Over {
 		return false
 	}

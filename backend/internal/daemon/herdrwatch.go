@@ -140,6 +140,17 @@ func (d *Daemon) syncHerdr(snaps map[string]herdr.Snapshot) {
 		if r.a.Status == "blocked" && cur.HerdrTurn != r.a.StateChangeSeq {
 			screen, _ = d.herdrClient(r.socket).Screen(r.a.PaneID)
 		}
+		// The transcript too, as it will be once the session is set below.
+		path, off := cur.Transcript, cur.Offset
+		if session.SessionID != "" && cur.SessionID != session.SessionID {
+			path, off = session.Transcript, 0
+		}
+		var tail claude.TailRead
+		tool := ""
+		if path != "" && cur.A.Tool == "claude" {
+			tail = claude.ReadTail(path, off)
+			_, tool = claude.TranscriptTurn(path, 10*time.Minute)
+		}
 		d.Store.Update(id, func(e *store.Entry) bool {
 			changed := false
 			e.HerdrPane = r.a.PaneID
@@ -147,12 +158,8 @@ func (d *Daemon) syncHerdr(snaps map[string]herdr.Snapshot) {
 				e.SessionID, e.Transcript, e.Offset, e.Usage, e.Pending = session.SessionID, session.Transcript, 0, nil, ""
 				changed = true
 			}
-			tool := ""
-			if e.Transcript != "" && e.A.Tool == "claude" {
-				if claude.Tail(e) { // model, context, tokens, cost
-					changed = true
-				}
-				_, tool = claude.TranscriptTurn(e.Transcript, 10*time.Minute)
+			if e.A.Tool == "claude" && claude.ApplyTail(e, tail) { // model, context, tokens, cost
+				changed = true
 			}
 			if t := herdrTitle(r); t != e.A.Title && e.A.AITitle == "" {
 				e.A.Title, changed = t, true
