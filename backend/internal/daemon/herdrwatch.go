@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -44,7 +45,7 @@ func herdrAgentID(socket, terminal string) string {
 
 // WatchHerdr polls every running herdr session every 2 seconds (no-op with
 // "herdr": false in config.json).
-func (d *Daemon) WatchHerdr() {
+func (d *Daemon) WatchHerdr(ctx context.Context) {
 	if d.Isolated { // a test deck: never other apps' sessions
 		return
 	}
@@ -68,7 +69,9 @@ func (d *Daemon) WatchHerdr() {
 			snaps[sock] = snap
 		}
 		d.syncHerdr(snaps)
-		time.Sleep(2 * time.Second)
+		if !wait(ctx, 2*time.Second) {
+			return
+		}
 	}
 }
 

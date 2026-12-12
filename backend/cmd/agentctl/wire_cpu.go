@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"log"
 	"os"
 
@@ -14,22 +13,19 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
 )
 
-// cpu starts the CPU meters and the CPU guard. serve defers the function
-// it returns: it stops the machine's meter (and its iostat).
+// cpu starts the CPU meters and the CPU guard. The machine's meter (and
+// its iostat) stops with the root context.
 // needs: st, srv (with its Queue), adm, fleet, cfg
-// sets: machineCtx, guard; adm.CPU, adm.CPUTop, srv.Guard, adm.Guard
-func (w *wiring) cpu() (stop func()) {
+// sets: guard; adm.CPU, adm.CPUTop, srv.Guard, adm.Guard
+func (w *wiring) cpu() {
 	st, srv, adm, fleet, cfg := w.st, w.srv, w.adm, w.fleet, w.cfg
 
 	meter := proc.NewCPUMeter()
-	go meter.Run()
+	w.run("cpu meter", meter.Run)
 	// The whole machine's CPU: one reader for the service's life, stopped
 	// (its iostat killed) before serve returns.
 	machine := proc.NewMachineMeter()
-	machineCtx, stopMachine := context.WithCancel(context.Background())
-	machineDone := make(chan struct{})
-	go func() { machine.Run(machineCtx); close(machineDone) }()
-	stop = func() { stopMachine(); <-machineDone }
+	w.run("machine meter", machine.Run)
 	adm.CPU = func() proc.CPUReport {
 		r := meter.Report()
 		m := machine.Report()
@@ -57,18 +53,17 @@ func (w *wiring) cpu() (stop func()) {
 	guard.Ended = adm.DropCPUOverride // a limit picked by hand is over: out of config.json
 	guard.Set(cpuguard.FromConfig(cfg.CPUGuard))
 	srv.Guard, adm.Guard = guard, guard
-	go guard.Run(machineCtx)
+	w.run("cpu guard", guard.Run)
 
-	w.machineCtx, w.guard = machineCtx, guard
-	return stop
+	w.guard = guard
 }
 
-// slower starts the slower, on a real deck only. serve defers the function
-// it returns: it undoes background mode on a clean stop.
-// needs: st, adm, guard, machineCtx
+// slower starts the slower, on a real deck only. A clean stop undoes
+// background mode.
+// needs: st, adm, guard
 // sets: guard.Slowed, guard.SlowedByYou, st.Slow, adm.Slower
-func (w *wiring) slower() (stop func()) {
-	st, adm, guard, machineCtx := w.st, w.adm, w.guard, w.machineCtx
+func (w *wiring) slower() {
+	st, adm, guard := w.st, w.adm, w.guard
 
 	// While busy, the heaviest agent runs in background mode (macOS). Undone
 	// when calm and on a clean stop; after a crash, here on the next start.
@@ -85,7 +80,7 @@ func (w *wiring) slower() (stop func()) {
 		return daemon.AgentTerminals(live, tmux.SessionTTYs())
 	}
 	slower.Recover()
-	go slower.Run(machineCtx)
+	w.run("slower", slower.Run)
 	guard.Slowed, guard.SlowedByYou, st.Slow, adm.Slower = slower.Slowed, slower.SlowedByYou, slower.Use, slower
-	return slower.Stop
+	w.onStop(slower.Stop)
 }

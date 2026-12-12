@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -135,13 +136,15 @@ func (d *Daemon) sessionMeta(l claude.Live) claude.SessionInfo {
 
 // WatchLive finds hand-started Claude sessions every few seconds and keeps the
 // ones you added on the board (watch-only: status from their transcripts).
-func (d *Daemon) WatchLive() {
+func (d *Daemon) WatchLive(ctx context.Context) {
 	if d.Isolated { // a test deck: never other apps' sessions
 		return
 	}
 	for {
 		d.syncLive()
-		time.Sleep(3 * time.Second)
+		if !wait(ctx, 3*time.Second) {
+			return
+		}
 	}
 }
 
