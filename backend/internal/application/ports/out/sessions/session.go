@@ -1,0 +1,84 @@
+package sessions
+
+import "github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
+
+// Session is an agent's bookkeeping for the harness it runs in, one part per
+// adapter: the deck's tmux session, a terminal in Orca, herdr or cmux, and
+// how far the deck has read its transcript. An agent has at most one of the
+// app parts. Only the tmux name is kept between runs (agent.Record); the
+// rest is learned again.
+type Session struct {
+	TmuxSession
+	OrcaSession
+	HerdrSession
+	CmuxSession
+	TranscriptTail
+}
+
+// TmuxSession is an agent in the deck's own tmux server.
+type TmuxSession struct {
+	TmuxName string `json:"tmuxName"`
+}
+
+// OrcaSession is an agent in Orca.
+type OrcaSession struct {
+	OrcaTerminal string `json:"-"` // its terminal handle
+	OrcaPane     string `json:"-"` // Orca's pane key (stable id)
+	OrcaTurn     int64  `json:"-"` // stateStartedAt of the state its prompt was built for
+}
+
+// HerdrSession is an agent in herdr.
+type HerdrSession struct {
+	HerdrSocket string `json:"-"` // its herdr session's socket
+	HerdrPane   string `json:"-"` // its pane ("w1:p2"; changes when panes move)
+	HerdrTurn   int64  `json:"-"` // state_change_seq of the state its prompt was built for
+}
+
+// CmuxSession is an agent in cmux.
+type CmuxSession struct {
+	CmuxSurface string  `json:"-"` // its terminal (surface id)
+	CmuxTurn    float64 `json:"-"` // updatedAt of the hook report its prompt was built for
+}
+
+// TranscriptTail is how far the deck has read the agent's transcript,
+// rebuilt from the file on restart.
+type TranscriptTail struct {
+	Offset  int64               `json:"-"`
+	Usage   map[string]msgUsage `json:"-"` // message id -> last usage seen
+	Pending string              `json:"-"` // partial trailing line
+}
+
+// Handle is where the terminal port finds the agent in the deck's tmux.
+func (s TmuxSession) Handle() terminal.Handle { return terminal.Handle{ID: s.TmuxName} }
+
+// Handle is where the terminal port finds the agent in Orca.
+func (s OrcaSession) Handle() terminal.Handle {
+	return terminal.Handle{App: "orca", ID: s.OrcaTerminal}
+}
+
+// Handle is where the terminal port finds the agent in herdr.
+func (s HerdrSession) Handle() terminal.Handle {
+	return terminal.Handle{App: "herdr", ID: s.HerdrPane, Socket: s.HerdrSocket}
+}
+
+// Handle is where the terminal port finds the agent in cmux.
+func (s CmuxSession) Handle() terminal.Handle {
+	return terminal.Handle{App: "cmux", ID: s.CmuxSurface}
+}
+
+// Tmux is the session of an agent in the deck's tmux session name.
+func Tmux(name string) Session { return Session{TmuxSession: TmuxSession{name}} }
+
+// Orca is the session of an agent in Orca's terminal on pane.
+func Orca(terminal, pane string) Session {
+	return Session{OrcaSession: OrcaSession{OrcaTerminal: terminal, OrcaPane: pane}}
+}
+
+// Herdr is the session of an agent in herdr's pane, in the herdr session at
+// socket.
+func Herdr(socket, pane string) Session {
+	return Session{HerdrSession: HerdrSession{HerdrSocket: socket, HerdrPane: pane}}
+}
+
+// Cmux is the session of an agent in cmux's surface.
+func Cmux(surface string) Session { return Session{CmuxSession: CmuxSession{CmuxSurface: surface}} }
