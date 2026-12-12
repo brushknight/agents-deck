@@ -4,7 +4,7 @@ import (
 	"log"
 
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
-	"github.com/brushknight/agents-deck/backend/internal/links"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
@@ -22,7 +22,7 @@ func (w *wiring) linksAndMap() {
 	if *demoMode {
 		linksPath = ""
 	}
-	linkBook, err := links.Open(linksPath)
+	linkBook, err := filestore.OpenLinks(linksPath)
 	if err != nil {
 		log.Printf("links: %v", err)
 	}
