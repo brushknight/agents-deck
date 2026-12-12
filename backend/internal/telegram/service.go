@@ -232,8 +232,9 @@ func (s *Service) runOf(id string) *run {
 	return s.runs[id]
 }
 
-// stop ends one bridge's poller, if it runs, and waits until it has
-// returned (so it can't save its config over a change made next).
+// stop ends one bridge's poller, if it runs, and its timers, and waits
+// until both have returned (so it can't save its config over a change made
+// next, or deliver a batch a restarted bridge delivers too).
 func (s *Service) stop(id string) {
 	s.mu.Lock()
 	r := s.runs[id]
@@ -241,11 +242,41 @@ func (s *Service) stop(id string) {
 	s.mu.Unlock()
 	if r != nil {
 		r.cancel()
+		stopped := make(chan struct{})
+		go func() {
+			r.bridge.Stop()
+			<-r.done
+			close(stopped)
+		}()
 		select {
-		case <-r.done:
+		case <-stopped:
 		case <-time.After(10 * time.Second):
 		}
 	}
+}
+
+// Stop ends every bridge, as stop does, and starts none after it. When the
+// deck stops.
+func (s *Service) Stop() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.parent = nil
+	ids := make([]string, 0, len(s.runs))
+	for id := range s.runs {
+		ids = append(ids, id)
+	}
+	s.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, id := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.stop(id)
+		}()
+	}
+	wg.Wait()
 }
 
 // restart stops one bridge and starts it again with its stored token, if

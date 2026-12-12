@@ -418,7 +418,7 @@ func (b *Bridge) member(ctx context.Context, u *ChatMemberUpdated) error {
 		b.logf("chat %d: the bot was removed; its messages are held", u.Chat.ID)
 	} else {
 		b.logf("chat %d: the bot is %s there (reads %s)", u.Chat.ID, u.New.Status, read)
-		go b.process()
+		b.spawn(func() { b.process() })
 	}
 	return err
 }
@@ -483,7 +483,7 @@ func (b *Bridge) migrate(from, to int64) error {
 		}
 	})
 	b.logf("chat %d became supergroup %d: its link and inbox moved", from, to)
-	go b.process()
+	b.spawn(func() { b.process() })
 	return err
 }
 
