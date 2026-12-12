@@ -121,6 +121,18 @@ func TestPair(t *testing.T) {
 	}
 }
 
+// An empty code never matches, even if one was made empty.
+func TestEmptyCodeNeverPairs(t *testing.T) {
+	f := newFixture(t, true)
+	f.svc.d.NewCode = func() string { return "" }
+	if _, _, err := f.svc.Code("desk-panel", devices.Act); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Pair("", csr); !errors.Is(err, apperrors.ErrBadPairingCode) {
+		t.Errorf("empty code: %v", err)
+	}
+}
+
 // The names the deck keeps for itself (S01) never become a device, however
 // it pairs.
 func TestReservedNamesNeverPair(t *testing.T) {
@@ -198,8 +210,13 @@ func TestPairBoard(t *testing.T) {
 	if _, err := f.svc.PairBoard(b, []byte(csr)); !errors.Is(err, apperrors.ErrRefused) {
 		t.Errorf("revoked: %v", err)
 	}
-	if _, err := f.svc.PairBoard(devices.Device{Name: "desk-panel", Kind: devices.Network, Scope: devices.Admin}, []byte(csr)); !errors.Is(err, apperrors.ErrRefused) {
-		t.Errorf("network device: %v", err)
+	// A device on the network is refused before anything is signed.
+	f.reg.AddNetwork("desk-panel", devices.Admin, "n1", "sha256:n1")
+	panel, _ := f.reg.Get("desk-panel")
+	signed := len(f.ca.csrs)
+	if _, err := f.svc.PairBoard(panel, []byte(csr)); !errors.Is(err, apperrors.ErrRefused) ||
+		err.Error() != "desk-panel isn't approved: agentctl devices approve desk-panel" || len(f.ca.csrs) != signed {
+		t.Errorf("network device: %v, %d signed", err, len(f.ca.csrs)-signed)
 	}
 	if _, err := f.svc.PairBoard(devices.Device{Name: "ghost", Kind: devices.Serial, Approved: true, Scope: devices.Act}, []byte(csr)); !errors.Is(err, apperrors.ErrRefused) {
 		t.Errorf("a board the registry doesn't know: %v", err)
