@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testguard"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +28,9 @@ func TestMain(m *testing.M) {
 	// Nothing here may use the real data folder or the real Keychain.
 	dir, _ := os.MkdirTemp("", "agentctl-test-home")
 	os.Setenv("AGENTSTERM_HOME", dir)
+	// The agentctl binaries tests build and run are guarded too: they panic
+	// rather than reach the deck's tmux server or the Keychain.
+	os.Setenv(testguard.Env, "1")
 	resetKeystore = func(string) pki.Keystore { return noKeystore{} }
 	code := m.Run()
 	os.RemoveAll(dir)

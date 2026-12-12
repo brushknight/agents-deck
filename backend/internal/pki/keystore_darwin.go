@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testguard"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,6 +42,7 @@ func keychainSuffix(dataDir string) string {
 }
 
 func (k Keychain) Load(name string) ([]byte, error) {
+	testguard.Refuse("the login Keychain")
 	name += k.suffix
 	out, err := exec.Command("/usr/bin/security", "find-generic-password", "-s", keychainService, "-a", name, "-w").Output()
 	if err != nil {
@@ -54,6 +56,7 @@ func (k Keychain) Load(name string) ([]byte, error) {
 }
 
 func (k Keychain) Save(name string, secret []byte) error {
+	testguard.Refuse("the login Keychain")
 	name += k.suffix
 	// -U updates an existing item; the secret goes in as hex so any bytes fit.
 	cmd := exec.Command("/usr/bin/security", "add-generic-password", "-U", "-s", keychainService, "-a", name,
@@ -67,6 +70,7 @@ func (k Keychain) Save(name string, secret []byte) error {
 }
 
 func (k Keychain) Delete(name string) error {
+	testguard.Refuse("the login Keychain")
 	name += k.suffix
 	err := exec.Command("/usr/bin/security", "delete-generic-password", "-s", keychainService, "-a", name).Run()
 	var ee *exec.ExitError

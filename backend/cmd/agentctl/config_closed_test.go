@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -8,6 +9,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testguard"
 )
 
 // configIn points the paths at a data folder of the test's own and, with
@@ -74,10 +78,15 @@ func TestConfigGoodIsRead(t *testing.T) {
 }
 
 // A closed deck builds no device listener: no certificate authority, no
-// TLS config, no node (other machines).
+// TLS config, no node (other machines). The address is checked first: with
+// one, devices() would make a certificate authority, whose key goes to the
+// Keychain, so the test stops before it.
 func TestClosedDeckHasNoDeviceListener(t *testing.T) {
 	configIn(t, "{", true)
 	w := &wiring{cfg: loadConfig()}
+	if w.cfg.DeviceAddr != "" {
+		t.Fatalf("a closed deck has the device address %q", w.cfg.DeviceAddr)
+	}
 	if err := w.devices(); err != nil {
 		t.Fatal(err)
 	}
@@ -113,6 +122,11 @@ func TestBrokenConfigTmuxServer(t *testing.T) {
 
 // agentctl status says what's wrong with config.json, and serve on a test
 // deck refuses with the same line, before it opens anything.
+//
+// If the refusal were ever lost, serve must still not reach anything real:
+// it serves a demo, under a time limit, with the test guard on (a tmux
+// command on the default server or a Keychain call panics), and with a
+// tmux first in PATH that fails.
 func TestBrokenConfigStatusAndServe(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("unix sockets")
@@ -129,11 +143,15 @@ func TestBrokenConfigStatusAndServe(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(data, "config.json"), []byte(`{"deviceAddr": ""`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := []string{"AGENTSTERM_HOME=" + data, "HOME=" + home, "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")}
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\necho 'not the real tmux' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"AGENTSTERM_HOME=" + data, "HOME=" + home, "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+		testguard.Env + "=1"}
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
-		case "AGENTSTERM_HOME", "HOME", "PATH", "AGENTSTERM_SOCK", "AGENTSTERM_TMUX_SOCKET", "TMUX":
+		case "AGENTSTERM_HOME", "HOME", "PATH", "AGENTSTERM_SOCK", "AGENTSTERM_TMUX_SOCKET", "TMUX", testguard.Env:
 			continue
 		}
 		env = append(env, kv)
@@ -142,7 +160,15 @@ func TestBrokenConfigStatusAndServe(t *testing.T) {
 	if !strings.Contains(out, "config.json doesn't parse") || !strings.Contains(out, "starts closed") {
 		t.Errorf("status:\n%s", out)
 	}
-	out, err = run(t, env, "serve", "--log", filepath.Join(data, "agentd.log"))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c := exec.CommandContext(ctx, filepath.Join(bin, "agentctl"), "serve", "--demo", "--log", filepath.Join(data, "agentd.log"))
+	c.Env = env
+	b, err := c.CombinedOutput()
+	out = string(b)
+	if ctx.Err() != nil {
+		t.Fatalf("serve ran on for 10 s instead of refusing:\n%s", out)
+	}
 	if err == nil || !strings.Contains(out, "won't start on the default tmux server") {
 		t.Errorf("serve: %v\n%s", err, out)
 	}
