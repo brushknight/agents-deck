@@ -2,11 +2,14 @@ package telegram
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -46,7 +49,8 @@ func TestCallsHaveADeadline(t *testing.T) {
 }
 
 // A batch that can't be saved after a failed delivery is said in the log,
-// with the file's base name only: the inbox path holds the chat's id.
+// with the file's base name only: the inbox path holds the chat's id. No
+// line about the failed saves names a folder or the chat.
 func TestFailedBatchSaveIsLogged(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {
 		t.Skip("needs a folder the test can't write to")
@@ -81,9 +85,27 @@ func TestFailedBatchSaveIsLogged(t *testing.T) {
 	})
 	mu.Lock()
 	defer mu.Unlock()
+	chatID := regexp.MustCompile(`\b42\b`)
 	for _, l := range lines {
-		if strings.HasPrefix(l, "telegram default: batch "+id+": ") && strings.Contains(l, "batch.json") && strings.Contains(l, "/") {
-			t.Errorf("a folder in the log: %s", l)
+		if strings.Contains(l, "/") || chatID.MatchString(l) {
+			t.Errorf("a folder or the chat's id in the log: %s", l)
 		}
+	}
+}
+
+// briefErr keeps what wraps a file error and what it unwraps to; only the
+// folders go.
+func TestBriefErr(t *testing.T) {
+	inner := &fs.PathError{Op: "open", Path: "/made-up/inbox/42/2026-12-12/b1/.batch.json.tmp-1", Err: fs.ErrPermission}
+	err := briefErr(fmt.Errorf("saving it before sending: %w", inner))
+	if got := err.Error(); got != "saving it before sending: open .batch.json.tmp-1: permission denied" {
+		t.Errorf("got %q", got)
+	}
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Error("no longer unwraps")
+	}
+	plain := errors.New("no file here")
+	if briefErr(plain) != plain {
+		t.Error("an error without a file changed")
 	}
 }

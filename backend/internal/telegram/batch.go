@@ -212,12 +212,47 @@ func recentIn(days []string, n int) []Delivery {
 	return out
 }
 
-// briefErr is err with a file's base name for its full path: the service
-// log names no folders (an inbox path holds the chat's id).
+// briefErr is err as the service log says it: every file it names by its
+// base name, not its folder (an inbox path holds the chat's id). It still
+// unwraps to err.
 func briefErr(err error) error {
-	var pe *fs.PathError
-	if errors.As(err, &pe) {
-		return &fs.PathError{Op: pe.Op, Path: filepath.Base(pe.Path), Err: pe.Err}
+	msg := err.Error()
+	short := func(path string) {
+		if path != "" && path != filepath.Base(path) {
+			msg = strings.ReplaceAll(msg, path, filepath.Base(path))
+		}
 	}
-	return err
+	for e := err; e != nil; e = errors.Unwrap(e) {
+		switch x := e.(type) {
+		case *fs.PathError:
+			short(x.Path)
+		case *os.LinkError:
+			short(x.Old)
+			short(x.New)
+		}
+	}
+	if msg == err.Error() {
+		return err
+	}
+	return briefError{msg, err}
+}
+
+type briefError struct {
+	msg string
+	err error
+}
+
+func (e briefError) Error() string { return e.msg }
+func (e briefError) Unwrap() error { return e.err }
+
+// briefArgs is args with each error made brief (briefErr), for a log line.
+func briefArgs(args []any) []any {
+	out := make([]any, len(args))
+	for i, a := range args {
+		if err, ok := a.(error); ok && err != nil {
+			a = briefErr(err)
+		}
+		out[i] = a
+	}
+	return out
 }
