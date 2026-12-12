@@ -462,7 +462,7 @@ func (s *Service) status(id string) BridgeStatus {
 		if st.Error != "" {
 			out.Error, out.ErrorSince, out.RetryAt = st.Error, st.ErrorSince, st.RetryAt
 		}
-	} else if all, err := loadBatches(s.inbox(id)); err == nil {
+	} else if all, err := loadBatches(s.inbox(id), nil); err == nil {
 		byChat := map[int64]*chatQ{}
 		for _, bt := range all {
 			if byChat[bt.Chat] == nil {

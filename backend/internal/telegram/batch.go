@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // Batch states, in the order a batch goes through them.
@@ -16,6 +19,7 @@ const (
 	stateOpen      = "open"      // messages still arriving
 	stateReady     = "ready"     // closed, files downloaded, waiting to go to the agent
 	stateHeld      = "held"      // the linked agent is gone: waits for a re-link
+	stateSending   = "sending"   // going to the deck now; found so on start, it may have gone: never sent again
 	stateDelivered = "delivered" // the deck took the prompt
 	stateDropped   = "dropped"   // a tombstone: held batches dropped by you (deleted), how many messages
 )
@@ -38,6 +42,7 @@ type Batch struct {
 	WasHeld   bool         `json:"wasHeld,omitempty"`  // delivered after being held
 	Dropped   int          `json:"dropped,omitempty"`  // a tombstone: how many held messages were dropped then
 	Reply     int64        `json:"reply,omitempty"`    // the bot's answer about this batch, edited as it goes
+	Unsure    bool         `json:"unsure,omitempty"`   // the service stopped while sending it: it may not have arrived
 
 	dir string
 }
@@ -60,16 +65,7 @@ func (b *Batch) save() error {
 	if err := os.MkdirAll(b.dir, 0o700); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(b, "", "  ")
-	if err != nil {
-		return err
-	}
-	p := filepath.Join(b.dir, "batch.json")
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
+	return filestore.WriteJSON(filepath.Join(b.dir, "batch.json"), b)
 }
 
 // newBatch is an empty open batch for a message that arrived at t.
@@ -80,21 +76,30 @@ func newBatch(inbox string, t time.Time, first *Message) *Batch {
 }
 
 // loadBatches reads every batch in the inbox (<inbox>/<chat>/<day>/<batch>)
-// that hasn't been delivered, oldest first.
-func loadBatches(inbox string) ([]*Batch, error) {
+// that hasn't been delivered, oldest first. A batch.json it can't read is
+// skipped, so one bad file doesn't stop the rest. With lost (the bridge),
+// such a file is also set aside as batch.json.bad-<time> and logged, and
+// lost is told its chat; without (a status read), it is left where it is.
+func loadBatches(inbox string, lost func(chat int64)) ([]*Batch, error) {
 	files, err := filepath.Glob(filepath.Join(inbox, "*", "*", "*", "batch.json"))
 	if err != nil {
 		return nil, err
 	}
 	var out []*Batch
 	for _, f := range files {
-		data, err := os.ReadFile(f)
-		if err != nil {
-			return nil, err
-		}
 		var b Batch
-		if err := json.Unmarshal(data, &b); err != nil {
-			return nil, fmt.Errorf("%s: %w", f, err)
+		if lost == nil {
+			data, err := os.ReadFile(f)
+			if err != nil || json.Unmarshal(data, &b) != nil {
+				continue
+			}
+		} else if err := filestore.ReadJSON(f, &b); err != nil {
+			var bad *filestore.BadError
+			chat, perr := strconv.ParseInt(filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(f)))), 10, 64)
+			if errors.As(err, &bad) && perr == nil {
+				lost(chat)
+			}
+			continue
 		}
 		if b.State == stateDelivered || b.State == stateDropped {
 			continue
@@ -132,6 +137,7 @@ type Delivery struct {
 	Queued   bool      `json:"queued,omitempty"`
 	Position int       `json:"position,omitempty"`
 	WasHeld  bool      `json:"wasHeld,omitempty"`
+	Unsure   bool      `json:"unsure,omitempty"`  // the service stopped while sending it: it may not have arrived
 	Dropped  int       `json:"dropped,omitempty"` // not a delivery: held messages dropped then (deleted from this computer)
 }
 
@@ -181,7 +187,7 @@ func recentIn(days []string, n int) []Delivery {
 			out = append(out, Delivery{At: b.Delivered, Dropped: b.Dropped, Summary: "dropped " + plural(b.Dropped, "message")})
 			continue
 		}
-		d := Delivery{At: b.Delivered, Agent: b.Agent, Queued: b.Queued, Position: b.Position, WasHeld: b.WasHeld}
+		d := Delivery{At: b.Delivered, Agent: b.Agent, Queued: b.Queued, Position: b.Position, WasHeld: b.WasHeld, Unsure: b.Unsure}
 		sum := summarize(b)
 		d.Summary, d.Problems = sum.short, sum.list
 		for i := range b.Messages {
