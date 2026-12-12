@@ -34,7 +34,9 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 - No secrets, host names, IP addresses, user names or personal paths in code, tests, fixtures or docs.
   Tests use `192.0.2.x` (documentation range) and made-up names.
 - The web API and Deck Link stay at parity: a new endpoint or Agent field needs its `link.proto`
-  counterpart in the same PR (`go test ./internal/link` fails otherwise). Changing `link.proto` means
+  counterpart in the same PR (`go test ./internal/link` fails otherwise). An endpoint that is meant to stay web
+  only gets a `webOnly` entry with a reason (`backend/internal/link/parity_test.go`) and "Web
+  only" in its row of `docs/protocol.md`. Changing `link.proto` means
   regenerating both sides: `protoc` for Go (see `backend/internal/link/generate.go`) and
   `firmware/deck-link/tools/generate.sh` for nanopb.
 - Never weaken the security model in `docs/protocol.md`: nothing on the network without TLS 1.3 and a
