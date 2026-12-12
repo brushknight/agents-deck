@@ -61,6 +61,8 @@ func TestTelegramChatsOutput(t *testing.T) {
 				Last: &telegram.Delivery{At: at.Add(-43 * time.Minute), Summary: "1 message"}},
 			{ChatLink: telegram.ChatLink{ChatID: -1002, Kind: telegram.KindGroup, Title: "docs-night", Agent: "docs-old", ReadState: telegram.ReadAll, Approval: telegram.Approved},
 				AgentEnded: true, Held: 1, HeldMessages: 2, Last: &telegram.Delivery{At: at.Add(-129 * time.Minute), Summary: "2 messages"}},
+			{ChatLink: telegram.ChatLink{ChatID: -1004, Kind: telegram.KindGroup, Title: "night-shift", Agent: "night-desk", ReadState: telegram.ReadAll, Approval: telegram.Approved},
+				Last: &telegram.Delivery{At: at.Add(-7 * time.Minute), Summary: "1 message", Unsure: true}},
 			{ChatLink: telegram.ChatLink{ChatID: -1003, Kind: telegram.KindGroup, Title: "design-crit", ReadState: telegram.ReadCommands, Approval: telegram.Approved}},
 		}}
 	var out strings.Builder
@@ -69,6 +71,7 @@ func TestTelegramChatsOutput(t *testing.T) {
 Robin Vale     direct   checkout-api   mirror all       12:41 · 4 msgs, 3 images   0
 release-crew   group    release-lead   telegram only    11:58 · 1 msg              0
 docs-night     group    (ended)        telegram only    10:32 · 2 msgs             2
+night-shift    group    night-desk     telegram only    may not have arrived 12:34 0
 design-crit    group    –              –                not an admin yet           –
 `
 	if got := out.String(); got != want {
@@ -88,7 +91,7 @@ design-crit    group    –              –                not an admin yet    
 	}
 
 	if got := summaryLines(b); got[0] != "@made_up_deck_bot (Kettle) · paired with Robin Vale · connected" ||
-		got[1] != "4 chats: 3 linked · 1 held (2 messages) · 0 failed · ignored today: 2 from other accounts" {
+		got[1] != "5 chats: 4 linked · 1 held (2 messages) · 0 failed · ignored today: 2 from other accounts" {
 		t.Errorf("status:\n%s", strings.Join(got, "\n"))
 	}
 
