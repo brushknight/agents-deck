@@ -25,3 +25,12 @@ func TestCheckWifi(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckWifi_Sentences(t *testing.T) {
+	if err := CheckWifi("", ""); err == nil || err.Error() != "the network name (SSID) must be 1 to 32 bytes" {
+		t.Errorf("ssid: %v", err)
+	}
+	if err := CheckWifi("home", "short"); err == nil || err.Error() != "a Wi-Fi password has 8 to 63 characters (or 64 hex digits); leave it empty for an open network" {
+		t.Errorf("password: %v", err)
+	}
+}
