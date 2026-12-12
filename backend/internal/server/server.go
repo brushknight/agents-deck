@@ -752,7 +752,7 @@ func ServeLocal(addr string, h http.Handler) error {
 func (s *Server) UnixHandler(lc LocalController) http.Handler {
 	api := s.api()
 	mux := http.NewServeMux()
-	mux.Handle("/v1/", s.audited("local", api))
+	mux.Handle("/v1/", onThisComputer(s.audited("local", api)))
 	if s.Admin != nil {
 		mux.Handle("/admin/v1/", s.audited("local", s.Admin))
 	}

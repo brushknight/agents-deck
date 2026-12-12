@@ -72,3 +72,27 @@ func TestReservedNameAlreadySaved(t *testing.T) {
 		t.Errorf("warned more than once a name:\n%s", out)
 	}
 }
+
+// A board names itself in Deck Link Hello (its type and id). It can't take a
+// name the deck keeps: it gets "board-" in front.
+func TestBoardCantTakeReservedName(t *testing.T) {
+	for _, typ := range []string{"local", "web", "telegram", "LOCAL", "l.o.c.a.l", "local_", "Telegram"} {
+		for _, id := range []string{":", "_", "-", "::"} {
+			r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json")}
+			d, err := r.Board(id, typ, "1.0.0")
+			if err != nil {
+				t.Fatalf("Board(%q, %q): %v", id, typ, err)
+			}
+			if Reserved(d.Name) || ValidName(d.Name) != nil {
+				t.Errorf("Board(%q, %q) is called %q", id, typ, d.Name)
+			}
+		}
+	}
+	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json")}
+	if d, _ := r.Board(":", "local", "1.0.0"); d.Name != "board-local" {
+		t.Errorf("type local: %q, want board-local", d.Name)
+	}
+	if d, _ := r.Board("aa:bb:cc:3f:a9:c1", "round", "1.0.0"); d.Name != "round-3fa9c1" {
+		t.Errorf("an ordinary board: %q", d.Name)
+	}
+}

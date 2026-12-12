@@ -93,7 +93,7 @@ func Reserved(n string) bool {
 }
 
 // ErrReservedName: a name the deck keeps for itself (Reserved).
-var ErrReservedName = errors.New(`"local", "web" and "telegram" are kept for the deck itself: pick another name`)
+var ErrReservedName = errors.New(`"local", "web", "telegram" and names starting with "mcp:" are kept for the deck itself: pick another name`)
 
 // ReservedWarning is the line shown and logged for a device or machine
 // saved under a reserved name before the names were kept: it keeps working.
@@ -488,10 +488,14 @@ func boardName(typ, id string) string {
 	if len(i) > 8 { // a long id (a MAC): its last 6 characters
 		i = i[len(i)-6:]
 	}
-	if i == "" {
-		return t
+	n := t
+	if i != "" {
+		n = t + "-" + i
 	}
-	return t + "-" + i
+	if Reserved(n) { // a board picks its own type: it can't pick the deck's names
+		n = "board-" + n
+	}
+	return n
 }
 
 // Approve lets a serial board connect.
