@@ -180,11 +180,18 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
   with their `queue_id`; `cancel_queued` takes one back. The deck shows the count on the agent's tile
   and lists the prompts, each with **Cancel**, on its page.
 - **Kept across restarts.** The queue is `prompt-queue.json` in the data folder (0600). A file that
-  can't be read is kept as `prompt-queue.json.bad-<unix time>` and the queue starts empty. A prompt
-  being typed in stays in the file until its turn ends, so a crash or a restart at that moment never
-  loses it: after the restart, if no turn started, it is back at the front and the queue holds until
-  the agent's status changes, as for any prompt that starts no turn. At most 20 prompts per agent. An agent that has exited takes no new prompts; one that leaves the deck has its
+  can't be read is kept as `prompt-queue.json.bad-<unix time>` and the queue starts empty. At most 20
+  prompts per agent. An agent that has exited takes no new prompts; one that leaves the deck has its
   queue dropped after 10 minutes.
+- **If the deck stops while it types a prompt in.** The file marks a prompt as sent before the first
+  key, and as typed once Enter is pressed. After the restart:
+  - A prompt marked typed is done. It is not typed again, even if the agent never started on it.
+  - A prompt not marked typed is first in the queue again, and the queue holds until the agent's status
+    changes (you run a turn, or answer a question). It is then typed in once. If the deck stopped
+    after pasting it and before Enter, its text is still in the agent's input box: clear the box first,
+    or the agent gets the text twice.
+  - One short gap is left: Enter pressed, and the deck stopped before it saved the typed mark (a few
+    milliseconds). That prompt is typed in a second time, after the next status change.
 - **Every tool.** The deck keeps the queue itself, so Claude Code, Codex and shells behave the same:
   each queued prompt goes in through the same path as `now`. An agent whose status the deck can't
   see gets it at once.

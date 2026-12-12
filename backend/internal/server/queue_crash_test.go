@@ -1,102 +1,276 @@
 package server
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
-// sameStatus gives the agent in s2 the status and statusSince it had in s1,
-// as agents.json brings them back after a restart.
-func sameStatus(t *testing.T, s1, s2 *Server, id string) {
+// fileDeck is a deck on real files in dir, as after a start: agents.json
+// (with its delayed saver) and prompt-queue.json in dir/q. Its one agent,
+// k3f9a2, is running when agents.json doesn't know it yet.
+func fileDeck(t *testing.T, dir, tool string) (*Server, *turnCtl) {
 	t.Helper()
-	e, ok := s1.Store.Get(id)
-	if !ok {
-		t.Fatalf("no %s", id)
+	os.MkdirAll(filepath.Join(dir, "q"), 0o700)
+	s, ctl, _ := newQueueServer(t, filepath.Join(dir, "q", "prompt-queue.json"))
+	st := store.New(filepath.Join(dir, "agents.json"), "test", "0")
+	st.Load()
+	if _, ok := st.Get("k3f9a2"); !ok {
+		st.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "sketch", Status: model.Running, Tool: tool}})
 	}
-	s2.Store.Update(id, func(x *store.Entry) bool {
-		x.A.Status, x.A.StatusSince = e.A.Status, e.A.StatusSince
-		return true
-	})
+	s.Store, ctl.st = st, st
+	st.Queued = s.Queue.Agents
+	// The store saves 500 ms after a change: let it, before dir goes.
+	t.Cleanup(func() { time.Sleep(600 * time.Millisecond) })
+	return s, ctl
 }
 
-// The service stops after the prompt is marked as sent and before a key is
-// typed. After the restart the prompt is still there: it isn't typed twice
-// into a state that may have eaten it, and it isn't lost. It comes back and
-// goes in once the agent's status moves.
-func TestQueueCrashBeforeTyping(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "prompt-queue.json")
-	s1, _, _ := newQueueServer(t, path)
-	queuePrompt(t, s1.UnixHandler(nil), "busy", "keep me", "")
-	finish(s1.Store, "busy")
-	e, _ := s1.Store.Get("busy")
-	it, _ := s1.Queue.Next("busy")
-	if ok, err := s1.Queue.Send(it.ID, e.A.StatusSince, time.Now()); !ok || err != nil {
-		t.Fatalf("send: %v %v", ok, err)
-	}
-	// crash: nothing typed, s1 is gone.
+// turn runs one turn in the agent, as you would by typing into it.
+func turn(st *store.Store) {
+	st.Update("k3f9a2", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
+	finish(st, "k3f9a2")
+}
 
-	s2, ctl2, _ := newQueueServer(t, path)
-	sameStatus(t, s1, s2, "busy")
+// The deck dies after the mark and before a key is typed, less than the
+// store's save delay after the agent went idle: agents.json still says
+// running. After the restart the prompt is first in the queue again, and is
+// typed in once the agent is idle.
+func TestQueueKeptWhenAgentsFileIsBehind(t *testing.T) {
+	dir := t.TempDir()
+	s1, _ := fileDeck(t, dir, "claude")
+	s1.Store.Flush() // running, on disk
+	s1.Queue.Add("k3f9a2", "keep me", "web", false)
+	finish(s1.Store, "k3f9a2") // idle; the saver would write it later
+	it, _ := s1.Queue.Next("k3f9a2")
+	if ok, err := s1.Queue.Send(it.ID, time.Now()); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	// kill -9: nothing typed, agents.json not saved since the agent went idle.
+
+	s2, ctl2 := fileDeck(t, dir, "claude")
+	if e, _ := s2.Store.Get("k3f9a2"); e.A.Status != model.Running {
+		t.Fatalf("loaded %s", e.A.Status)
+	}
+	now := time.Now()
+	s2.deliver(now) // the first pass, at the start
+	if s2.Queue.Count("k3f9a2") != 1 || len(s2.Queue.Sent()) != 0 || !strings.Contains(s2.queue.heldWhy("k3f9a2"), "deck stopped") {
+		t.Fatalf("after the start: waiting %d, sent %d, held %q", s2.Queue.Count("k3f9a2"), len(s2.Queue.Sent()), s2.queue.heldWhy("k3f9a2"))
+	}
+	finish(s2.Store, "k3f9a2") // the daemon sees it is idle
+	s2.deliver(now.Add(time.Second))
+	s2.deliver(now.Add(queueTurnWait + 2*time.Second))
+	if got := sentTexts(ctl2); len(got) != 1 || got[0] != `k3f9a2 "keep me" false` {
+		t.Fatalf("typed %v, waiting %d", got, s2.Queue.Count("k3f9a2"))
+	}
+}
+
+// The same crash, agents.json up to date, for a tool whose status the deck
+// doesn't trust: the prompt comes back and the queue holds until the
+// agent's status moves. It is never taken for done.
+func TestQueueKeptForAToolWithoutStatus(t *testing.T) {
+	dir := t.TempDir()
+	s1, _ := fileDeck(t, dir, "codex")
+	s1.Queue.Add("k3f9a2", "keep me", "web", false)
+	finish(s1.Store, "k3f9a2")
+	s1.Store.Flush()
+	it, _ := s1.Queue.Next("k3f9a2")
+	s1.Queue.Send(it.ID, time.Now())
+
+	s2, ctl2 := fileDeck(t, dir, "codex")
 	now := time.Now()
 	s2.deliver(now)
-	if len(ctl2.prompted) != 0 {
-		t.Fatalf("typed again at once: %v", ctl2.prompted)
+	s2.deliver(now.Add(queueTurnWait + time.Second))
+	if len(ctl2.prompted) != 0 || s2.Queue.Count("k3f9a2") != 1 || s2.queue.heldWhy("k3f9a2") == "" {
+		t.Fatalf("typed %v, waiting %d, held %q", ctl2.prompted, s2.Queue.Count("k3f9a2"), s2.queue.heldWhy("k3f9a2"))
 	}
-	s2.deliver(now.Add(queueTurnWait + time.Second)) // it started no turn: back, and the queue holds
-	if len(ctl2.prompted) != 0 || s2.Queue.Count("busy") != 1 || s2.queue.heldWhy("busy") == "" {
-		t.Fatalf("after the wait: typed %v, %d waiting, held %q", ctl2.prompted, s2.Queue.Count("busy"), s2.queue.heldWhy("busy"))
-	}
-	// Its status moves: the question that ate it was answered, a turn ran.
-	s2.Store.Update("busy", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
-	finish(s2.Store, "busy")
+	turn(s2.Store)
 	s2.deliver(now.Add(queueTurnWait + 2*time.Second))
-	if got := sentTexts(ctl2); len(got) != 1 || got[0] != `busy "keep me" false` {
-		t.Fatalf("after the status moved: %v", got)
+	if got := sentTexts(ctl2); len(got) != 1 {
+		t.Fatalf("after a turn: %v", got)
+	}
+}
+
+// The deck dies right after Enter, before agents.json has "running"; the
+// turn ends while the deck is down. The prompt was marked typed: after the
+// restart it is done, and not typed again, not even after the next turn.
+func TestQueueNotTypedTwiceWhenTheTurnEndsWhileDown(t *testing.T) {
+	dir := t.TempDir()
+	s1, ctl1 := fileDeck(t, dir, "claude")
+	s1.Queue.Add("k3f9a2", "do it once", "web", false)
+	finish(s1.Store, "k3f9a2")
+	s1.Store.Flush() // idle on disk
+	s1.deliver(time.Now())
+	if len(ctl1.prompted) != 1 {
+		t.Fatalf("before the crash: %v", ctl1.prompted)
+	}
+
+	s2, ctl2 := fileDeck(t, dir, "claude")
+	if e, _ := s2.Store.Get("k3f9a2"); e.A.Status != model.Idle {
+		t.Fatalf("loaded %s", e.A.Status)
+	}
+	now := time.Now()
+	s2.deliver(now)
+	if s2.Queue.Count("k3f9a2") != 0 || len(s2.Queue.Sent()) != 0 || s2.queue.inFlight("k3f9a2") {
+		t.Fatalf("after the start: waiting %d, sent %d, in flight %v", s2.Queue.Count("k3f9a2"), len(s2.Queue.Sent()), s2.queue.inFlight("k3f9a2"))
+	}
+	s2.deliver(now.Add(queueTurnWait + time.Second))
+	turn(s2.Store)
+	s2.deliver(now.Add(queueTurnWait + 2*time.Second))
+	if len(ctl2.prompted) != 0 {
+		t.Fatalf("typed again: %v", ctl2.prompted)
 	}
 }
 
 // The service stops while the agent works on a queued prompt. After the
-// restart its turn is over: the prompt is done, typed once, and the next
-// one goes.
+// restart that prompt is done, and the next one goes once the agent is idle.
 func TestQueueCrashDuringTheTurn(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "prompt-queue.json")
-	s1, ctl1, _ := newQueueServer(t, path)
-	h := s1.UnixHandler(nil)
-	queuePrompt(t, h, "busy", "one", "")
-	queuePrompt(t, h, "busy", "two", "")
-	finish(s1.Store, "busy")
+	dir := t.TempDir()
+	s1, ctl1 := fileDeck(t, dir, "claude")
+	s1.Queue.Add("k3f9a2", "one", "web", false)
+	s1.Queue.Add("k3f9a2", "two", "web", false)
+	finish(s1.Store, "k3f9a2")
 	s1.deliver(time.Now())
-	if got := sentTexts(ctl1); len(got) != 1 {
-		t.Fatalf("before the crash: %v", got)
+	if got := sentTexts(ctl1); len(got) != 1 || len(s1.Queue.Sent()) != 1 {
+		t.Fatalf("before the crash: typed %v, sent %v", got, s1.Queue.Sent())
 	}
-	b, _ := os.ReadFile(path)
-	if n := len(s1.Queue.Sent()); n != 1 {
-		t.Fatalf("%d sent in the file, want 1: %s", n, b)
-	}
-	// crash while it runs "one".
+	s1.Store.Flush() // running, on disk
 
-	s2, ctl2, _ := newQueueServer(t, path)
-	sameStatus(t, s1, s2, "busy")
-	if s2.Queue.Count("busy") != 1 {
-		t.Fatalf("waiting after the restart: %d, want 1", s2.Queue.Count("busy"))
-	}
-	if code, out := queuePrompt(t, s2.UnixHandler(nil), "busy", "three", ""); code != 202 || out["status"] != "queued" {
-		t.Fatalf("a prompt while one is in flight: %d %v", code, out)
-	}
-	finish(s2.Store, "busy") // the turn of "one" ended
+	s2, ctl2 := fileDeck(t, dir, "claude")
 	s2.deliver(time.Now())
-	if got := sentTexts(ctl2); len(got) != 1 || got[0] != `busy "two" false` {
+	if s2.Queue.Count("k3f9a2") != 1 || len(s2.Queue.Sent()) != 0 {
+		t.Fatalf("after the restart: waiting %d, sent %v", s2.Queue.Count("k3f9a2"), s2.Queue.Sent())
+	}
+	finish(s2.Store, "k3f9a2") // the turn of "one" ended
+	s2.deliver(time.Now())
+	if got := sentTexts(ctl2); len(got) != 1 || got[0] != `k3f9a2 "two" false` {
 		t.Fatalf("after the restart: %v", got)
 	}
-	for _, it := range s2.Queue.Sent() {
-		if it.Text == "one" {
-			t.Fatal(`"one" is still in the file`)
-		}
+}
+
+// Every prompt the file marks as sent is settled after a restart, not only
+// the first: a typed one left by a done-mark that couldn't be saved is
+// done, the one cut off before Enter is first in the queue again.
+func TestQueueSettlesEverySentPrompt(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "q", "prompt-queue.json")
+	os.MkdirAll(filepath.Dir(path), 0o700)
+	q := queue.Open(path)
+	old, _, _ := q.Add("k3f9a2", "old", "web", false)
+	cut, _, _ := q.Add("k3f9a2", "cut off", "web", false)
+	q.Add("k3f9a2", "last", "web", false)
+	q.Send(old.ID, time.Now())
+	q.Typed(old.ID, time.Now())
+	q.Send(cut.ID, time.Now())
+
+	s, _ := fileDeck(t, dir, "claude")
+	s.deliver(time.Now())
+	l := s.Queue.List("k3f9a2")
+	if len(s.Queue.Sent()) != 0 || len(l) != 2 || l[0].ID != cut.ID || l[1].Text != "last" {
+		t.Fatalf("sent %v, waiting %v", s.Queue.Sent(), l)
+	}
+}
+
+// The file has the sent mark before a key is typed, and the typed mark
+// after.
+func TestQueueMarkedBeforeTyping(t *testing.T) {
+	dir := t.TempDir()
+	s, ctl := fileDeck(t, dir, "claude")
+	it, _, _ := s.Queue.Add("k3f9a2", "one", "web", false)
+	finish(s.Store, "k3f9a2")
+	path := filepath.Join(dir, "q", "prompt-queue.json")
+	var at []queue.Item
+	s.Ctl = &errCtl{turnCtl: ctl, before: func() { at = queue.Open(path).Sent() }}
+	s.deliver(time.Now())
+	if len(at) != 1 || at[0].ID != it.ID || at[0].Typed != nil {
+		t.Fatalf("the file while typing: %+v", at)
+	}
+	if l := queue.Open(path).Sent(); len(l) != 1 || l[0].Typed == nil {
+		t.Fatalf("the file after typing: %+v", l)
+	}
+}
+
+// errCtl calls before, then types or fails with err.
+type errCtl struct {
+	*turnCtl
+	before func()
+	err    error
+}
+
+func (c *errCtl) Prompt(id, text string, interrupt bool) error {
+	c.before()
+	if c.err != nil {
+		return c.err
+	}
+	return c.turnCtl.Prompt(id, text, interrupt)
+}
+
+// readOnly makes dir unwritable until the test ends or the returned func runs.
+func readOnly(t *testing.T, dir string) func() {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a folder the test can't write to")
+	}
+	os.Chmod(dir, 0o500)
+	undo := func() { os.Chmod(dir, 0o700) }
+	t.Cleanup(undo)
+	return undo
+}
+
+// A mark that can't be saved types nothing; typing that fails puts the
+// prompt back.
+func TestQueueNothingTypedWithoutAMark(t *testing.T) {
+	dir := t.TempDir()
+	s, ctl := fileDeck(t, dir, "claude")
+	s.Queue.Add("k3f9a2", "one", "web", false)
+	finish(s.Store, "k3f9a2")
+	undo := readOnly(t, filepath.Join(dir, "q"))
+	now := time.Now()
+	s.deliver(now)
+	if len(ctl.prompted) != 0 || s.Queue.Count("k3f9a2") != 1 {
+		t.Fatalf("typed %v, waiting %d", ctl.prompted, s.Queue.Count("k3f9a2"))
+	}
+	undo()
+	s.Ctl = &errCtl{turnCtl: ctl, before: func() {}, err: errors.New("tmux: no such session")}
+	s.deliver(now.Add(queueRetry + time.Second))
+	if s.Queue.Count("k3f9a2") != 1 || len(s.Queue.Sent()) != 0 {
+		t.Fatalf("typing failed: waiting %d, sent %v", s.Queue.Count("k3f9a2"), s.Queue.Sent())
+	}
+}
+
+// Typing fails and the put-back can't be saved: the deck keeps it in mind,
+// a new prompt doesn't overtake it, and it is put back once the disk works.
+func TestQueuePutBackSaveFails(t *testing.T) {
+	dir := t.TempDir()
+	s, ctl := fileDeck(t, dir, "claude")
+	s.Queue.Add("k3f9a2", "keep me", "web", false)
+	finish(s.Store, "k3f9a2")
+	qdir := filepath.Join(dir, "q")
+	undo := readOnly(t, qdir)
+	undo()
+	s.Ctl = &errCtl{turnCtl: ctl, before: func() { os.Chmod(qdir, 0o500) }, err: errors.New("tmux: no such session")}
+	now := time.Now()
+	s.deliver(now)
+	if !s.queue.inFlight("k3f9a2") || len(s.Queue.Sent()) != 1 {
+		t.Fatalf("after the failed put-back: in flight %v, sent %v", s.queue.inFlight("k3f9a2"), s.Queue.Sent())
+	}
+	s.deliver(now.Add(time.Second)) // still failing
+	undo()
+	s.Ctl = ctl
+	s.deliver(now.Add(2 * time.Second))
+	if s.Queue.Count("k3f9a2") != 1 || len(s.Queue.Sent()) != 0 {
+		t.Fatalf("disk back: waiting %d, sent %v", s.Queue.Count("k3f9a2"), s.Queue.Sent())
+	}
+	s.deliver(now.Add(queueRetry + time.Second))
+	if got := sentTexts(ctl); len(got) != 1 {
+		t.Fatalf("typed %v", got)
 	}
 }
 
@@ -112,5 +286,31 @@ func TestQueueSentIsNotListed(t *testing.T) {
 	w := do(s.UnixHandler(nil), "GET", "/v1/agents/busy/queue", "", nil)
 	if w.Body.String() != "{\"queue\":[]}\n" {
 		t.Fatalf("listed: %s", w.Body)
+	}
+}
+
+// The deck starts with the queue folder read-only: the prompt it stopped on
+// can't be put back yet. Nothing else is typed into the agent meanwhile, and
+// once the folder works it is put back and the queue holds as after any stop.
+func TestQueueSettleRetriedAfterAStart(t *testing.T) {
+	dir := t.TempDir()
+	s1, _ := fileDeck(t, dir, "claude")
+	s1.Queue.Add("k3f9a2", "keep me", "web", false)
+	finish(s1.Store, "k3f9a2")
+	s1.Store.Flush()
+	it, _ := s1.Queue.Next("k3f9a2")
+	s1.Queue.Send(it.ID, time.Now())
+
+	s2, ctl2 := fileDeck(t, dir, "claude")
+	undo := readOnly(t, filepath.Join(dir, "q"))
+	now := time.Now()
+	s2.deliver(now)
+	if !s2.queue.inFlight("k3f9a2") || len(s2.Queue.Sent()) != 1 {
+		t.Fatalf("disk read-only: in flight %v, sent %v", s2.queue.inFlight("k3f9a2"), s2.Queue.Sent())
+	}
+	undo()
+	s2.deliver(now.Add(time.Second))
+	if len(ctl2.prompted) != 0 || s2.Queue.Count("k3f9a2") != 1 || !strings.Contains(s2.queue.heldWhy("k3f9a2"), "deck stopped") {
+		t.Fatalf("disk back: typed %v, waiting %d, held %q", ctl2.prompted, s2.Queue.Count("k3f9a2"), s2.queue.heldWhy("k3f9a2"))
 	}
 }

@@ -56,10 +56,10 @@ func TestOrderFrontAndCancel(t *testing.T) {
 		t.Fatal("cancelled twice")
 	}
 	next, _ := q.Next("k3f9a2")
-	if ok, _ := q.Send(next.ID, time.Time{}, time.Now()); next.Text != "one" || !ok {
+	if ok, _ := q.Send(next.ID, time.Now()); next.Text != "one" || !ok {
 		t.Fatalf("next/send: %+v", next)
 	}
-	if ok, _ := q.Send(next.ID, time.Time{}, time.Now()); ok {
+	if ok, _ := q.Send(next.ID, time.Now()); ok {
 		t.Fatal("sent twice")
 	}
 	if err := q.PutBack(next); err != nil {

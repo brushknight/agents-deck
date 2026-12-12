@@ -3,6 +3,7 @@ package pets
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -369,5 +370,29 @@ func TestFeedReportsChanges(t *testing.T) {
 	r.at = r.at.Add(time.Hour)
 	if r.feed() {
 		t.Error("an hour more, same hearts")
+	}
+}
+
+// A save that fails keeps the book unsaved: the next save writes it.
+func TestFailedSaveIsTriedAgain(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a folder the test can't write to")
+	}
+	dir := filepath.Join(t.TempDir(), "pets")
+	os.Mkdir(dir, 0o700)
+	path := filepath.Join(dir, "pets.json")
+	r := newRig(t, path)
+	r.eat(70_000)
+	os.Chmod(dir, 0o500)
+	defer os.Chmod(dir, 0o700)
+	if err := r.b.Save(); err == nil {
+		t.Fatal("saved into a folder it can't write to")
+	}
+	os.Chmod(dir, 0o700)
+	if err := r.b.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("not saved once the folder works: %v", err)
 	}
 }

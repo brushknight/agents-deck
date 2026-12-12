@@ -13,6 +13,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -41,13 +42,15 @@ var (
 
 // delivery is the queue's bookkeeping, per agent.
 type delivery struct {
+	settleMu sync.Mutex // one settle at a time
 	mu       sync.Mutex
-	restored bool                   // the sent marks kept in the queue file are read back
+	restored bool                   // the first settle after the start has run
 	typing   map[string]*sync.Mutex // one prompt typed into an agent at a time
 	sent     map[string]sentMark    // the last queued prompt typed in, until its turn ends
-	held     map[string]heldMark    // agents whose last delivered prompt started no turn
+	held     map[string]heldMark    // agents whose queue holds (see heldMark)
 	retry    map[string]time.Time   // typing failed: not before then
 	missing  map[string]time.Time   // off the deck since
+	unsaved  map[string]unsaved     // by prompt id: a put-back or done-mark not saved yet
 }
 
 type sentMark struct {
@@ -56,18 +59,30 @@ type sentMark struct {
 	item  queue.Item // what was typed: back to the queue if it starts no turn
 }
 
+// unsaved: what the file should say about a sent prompt, and doesn't yet
+// because the save failed. settle tries again on every pass.
+type unsaved struct {
+	item  queue.Item
+	back  bool // back to the queue; else done
+	start bool // found at the start: held once put back
+}
+
 // heldMark: an agent's queue holds because the last prompt typed into it
 // started no turn (it may have gone to a question or a picker the deck
-// read as idle). It holds until the agent's status moves (a turn ran, or
-// the question was answered), never on a timer: typing more into the same
-// state would lose those too.
+// read as idle), or because the deck stopped while it typed one in. It holds
+// until the agent's status moves (a turn ran, or the question was
+// answered), never on a timer: typing more into the same state would lose
+// those too.
 type heldMark struct {
-	since time.Time // the agent's statusSince when it was held
+	since time.Time // the agent's statusSince when it was held (zero: not seen yet)
 	why   string
 }
 
-// heldWhy: the queue of agent id holds, and why ("" when it doesn't).
-const heldNotTaken = "the last queued prompt typed in started no turn (it may have gone to a question or a picker); the queue goes on once the agent's status changes"
+// Why a queue holds, for list_queue and the agent's details.
+const (
+	heldNotTaken = "the last queued prompt typed in started no turn (it may have gone to a question or a picker); the queue goes on once the agent's status changes"
+	heldStopped  = "the deck stopped while it typed in the last queued prompt, before Enter; that prompt is first in the queue again (its text may be in the agent's input box already), and the queue goes on once the agent's status changes"
+)
 
 func (d *delivery) heldWhy(id string) string {
 	d.mu.Lock()
@@ -80,31 +95,96 @@ func (d *delivery) init() {
 	if d.typing == nil {
 		d.typing, d.sent = map[string]*sync.Mutex{}, map[string]sentMark{}
 		d.retry, d.missing = map[string]time.Time{}, map[string]time.Time{}
-		d.held = map[string]heldMark{}
+		d.held, d.unsaved = map[string]heldMark{}, map[string]unsaved{}
 	}
 }
 
-// restore reads back, once, the prompts the queue file says were being typed
-// in when the service stopped: each is looked at again as if just typed in
-// (deliverOne), so it is either taken (a turn ran since) or comes back.
-func (d *delivery) restore(q *queue.Queue) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.init()
-	if d.restored || q == nil {
+// settle makes the queue file say what became of every prompt it marks as
+// sent that the deck isn't following. On the first pass after a start,
+// those are the prompts the service stopped on:
+//
+//   - one marked typed (Enter was pressed) is done: it is never typed again;
+//   - one that isn't goes back to the front of its agent's queue, and the
+//     queue holds until the agent's status moves, as it may have stopped
+//     between paste and Enter.
+//
+// Later passes save a put-back or done-mark whose save failed. Only the
+// delivery loop calls settle while it delivers; first is for enqueue, which
+// settles only if no pass has yet.
+func (s *Server) settle(first bool) {
+	if s.Queue == nil {
 		return
 	}
-	d.restored = true
-	for _, it := range q.Sent() {
-		if _, ok := d.sent[it.Agent]; ok {
-			continue
-		}
-		m := sentMark{at: *it.Sent, item: it}
-		if it.SentSince != nil {
-			m.since = *it.SentSince
-		}
-		d.sent[it.Agent] = m
+	d := &s.queue
+	d.settleMu.Lock()
+	defer d.settleMu.Unlock()
+	d.mu.Lock()
+	d.init()
+	if first && d.restored {
+		d.mu.Unlock()
+		return
 	}
+	start := !d.restored
+	d.restored = true
+	d.mu.Unlock()
+
+	sent := s.Queue.Sent()
+	d.mu.Lock()
+	for id := range d.unsaved { // gone from the file meanwhile (dropped)
+		if !slices.ContainsFunc(sent, func(it queue.Item) bool { return it.ID == id }) {
+			delete(d.unsaved, id)
+		}
+	}
+	d.mu.Unlock()
+	// Newest first: put back in turn, the oldest ends up first in the queue.
+	for i := len(sent) - 1; i >= 0; i-- {
+		it := sent[i]
+		d.mu.Lock()
+		if d.sent[it.Agent].item.ID == it.ID {
+			d.mu.Unlock()
+			continue // in flight: deliverOne follows it
+		}
+		u, known := d.unsaved[it.ID]
+		if !known {
+			u = unsaved{item: it, back: it.Typed == nil, start: start}
+		}
+		d.mu.Unlock()
+
+		var err error
+		if u.back {
+			err = s.Queue.PutBack(u.item)
+		} else {
+			err = s.Queue.Done(u.item.ID)
+		}
+		d.mu.Lock()
+		switch {
+		case err != nil && !known:
+			d.unsaved[it.ID] = u
+			log.Printf("queue %s: %s: saving what became of it failed, trying again: %v", it.Agent, it.ID, err)
+		case err == nil:
+			delete(d.unsaved, it.ID)
+		}
+		if err == nil && u.start {
+			if u.back {
+				var since time.Time
+				if e, ok := s.Store.Get(it.Agent); ok {
+					since = e.A.StatusSince
+				}
+				d.held[it.Agent] = heldMark{since: since, why: heldStopped}
+				log.Printf("queue %s: %s was being typed in when the deck stopped: first in the queue again, which holds until the agent's status changes", it.Agent, it.ID)
+			} else {
+				log.Printf("queue %s: %s was typed in before the deck stopped: done", it.Agent, it.ID)
+			}
+		}
+		d.mu.Unlock()
+	}
+}
+
+// unsave notes that the file doesn't say yet what became of it (call with
+// d.mu held).
+func (d *delivery) unsave(it queue.Item, back bool, err error) {
+	d.unsaved[it.ID] = unsaved{item: it, back: back}
+	log.Printf("queue %s: %s: saving what became of it failed, trying again: %v", it.Agent, it.ID, err)
 }
 
 // lock serialises typing into one agent (the queue and a direct prompt
@@ -131,6 +211,11 @@ func (d *delivery) inFlight(id string) bool {
 	d.init()
 	_, sent := d.sent[id]
 	_, held := d.held[id]
+	for _, u := range d.unsaved {
+		if u.item.Agent == id && u.back {
+			return true
+		}
+	}
 	return sent || held
 }
 
@@ -169,7 +254,7 @@ func (s *Server) enqueue(w http.ResponseWriter, r *http.Request, p Prompter, id,
 	// even for an idle agent; what a person sends goes in at once.
 	held, _ := s.holding()
 	mcpHeld := held && callerIs(r).Kind == access.KindToken
-	s.queue.restore(s.Queue)
+	s.settle(true)
 	if s.Queue.Count(id) == 0 && !s.queue.inFlight(id) && !mcpHeld {
 		err := s.prompt(p, id, text, false)
 		if err == nil {
@@ -286,7 +371,7 @@ func (s *Server) holding() (bool, string) {
 // it, unless the CPU guard holds them (the computer is busy). A prompt sent
 // to an idle agent with an empty queue still goes in at once (enqueue).
 func (s *Server) deliver(now time.Time) {
-	s.queue.restore(s.Queue)
+	s.settle(false)
 	waiting := s.Queue.Agents()
 	// An agent with a delivered prompt that hasn't started its turn is looked
 	// at too, even with nothing left in its queue: a prompt that starts no
@@ -377,8 +462,10 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 				// lose it too.
 				delete(d.sent, id)
 				d.held[id] = heldMark{since: e.A.StatusSince, why: heldNotTaken}
+				if err := s.Queue.PutBack(m.item); err != nil {
+					d.unsave(m.item, true, err)
+				}
 				d.mu.Unlock()
-				s.putBack(m.item)
 				log.Printf("queue %s: %s started no turn: back in the queue, which holds until the agent's status changes", id, m.item.ID)
 				s.auditQueue(m.item, "queued prompt not taken", http.StatusConflict, "it started no turn; the queue holds")
 				return true
@@ -388,10 +475,15 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 		// see: it was taken, and leaves the file.
 		delete(d.sent, id)
 		if err := s.Queue.Done(m.item.ID); err != nil {
-			log.Printf("queue %s: %s was taken, and keeping that failed: %v", id, m.item.ID, err)
+			d.unsave(m.item, false, err)
 		}
 	}
 	if h, ok := d.held[id]; ok {
+		if h.since.IsZero() { // held at the start, before the agent was seen
+			d.held[id] = heldMark{since: e.A.StatusSince, why: h.why}
+			d.mu.Unlock()
+			return false
+		}
 		if e.A.StatusSince.Equal(h.since) {
 			d.mu.Unlock()
 			return false // still in the state that ate the last one
@@ -409,9 +501,9 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 	if !ok {
 		return false
 	}
-	// Marked as sent in the file before a key is typed: a crash from here on
-	// leaves it there, and the next start looks at it again (restore).
-	ok, err := s.Queue.Send(it.ID, e.A.StatusSince, now)
+	// Marked as sent in the file before a key is typed, and as typed once
+	// Enter is pressed: after a crash, settle tells the two apart.
+	ok, err := s.Queue.Send(it.ID, now)
 	if err != nil {
 		d.mu.Lock()
 		d.retry[id] = now.Add(queueRetry)
@@ -423,6 +515,13 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 		return false // cancelled in between
 	}
 	err = s.prompt(p, id, it.Text, false)
+	if err == nil {
+		if err := s.Queue.Typed(it.ID, time.Now()); err != nil {
+			// Typed in, but the file can't say so: if the deck stops before
+			// its turn ends, the next start types it in again.
+			log.Printf("queue %s: %s typed in, and keeping that failed: %v", id, it.ID, err)
+		}
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	switch {
@@ -432,24 +531,21 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 		log.Printf("queue %s: delivered %s", id, it.ID)
 		s.auditQueue(it, "deliver queued prompt", http.StatusNoContent, "")
 	case waitable(err):
-		s.putBack(it) // it got busy in between: next time it is idle
-		return false  // nothing changed: its status change redraws the screens
+		// It got busy in between: next time it is idle. Nothing changed:
+		// its status change redraws the screens.
+		if err := s.Queue.PutBack(it); err != nil {
+			d.unsave(it, true, err)
+		}
+		return false
 	default:
-		s.putBack(it)
+		if err := s.Queue.PutBack(it); err != nil {
+			d.unsave(it, true, err)
+		}
 		d.retry[id] = now.Add(queueRetry)
 		log.Printf("queue %s: %s not delivered: %v", id, it.ID, err)
 		s.auditQueue(it, "deliver queued prompt", http.StatusInternalServerError, err.Error())
 	}
 	return true
-}
-
-// putBack returns it to the front of its agent's queue. A failed save is
-// logged: the prompt then stays in the file marked as sent, and the next
-// start puts it back (restore).
-func (s *Server) putBack(it queue.Item) {
-	if err := s.Queue.PutBack(it); err != nil {
-		log.Printf("queue %s: putting %s back failed: %v", it.Agent, it.ID, err)
-	}
 }
 
 // auditQueue records what the queue did with a prompt, under who queued it.

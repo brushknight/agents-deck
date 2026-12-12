@@ -3,10 +3,12 @@
 // turn before it has ended (server/queue.go delivers them). The queue is
 // prompt-queue.json in the data folder (0600), so it survives a restart.
 //
-// A prompt being typed in stays in the file, marked as sent, until the deck
-// knows what became of it (Done, or PutBack when it started no turn), so a
-// crash while it is typed in never loses it. Sent prompts are not waiting:
-// List, Count, Agents, Next and Cancel don't see them.
+// A prompt is marked as sent in the file before a key is typed, and as typed
+// once Enter was pressed. It stays there until the deck knows what became of
+// it (Done, or PutBack when it started no turn). After a crash, a prompt
+// marked typed is done, and one that isn't comes back (server/queue.go).
+// Sent prompts are not waiting: List, Count, Agents, Next and Cancel don't
+// see them.
 package queue
 
 import (
@@ -31,10 +33,10 @@ type Item struct {
 	Text   string    `json:"text"`
 	By     string    `json:"by"` // who queued it: "mcp:<token>" (or "mcp:<token>/<agent id>"), a device's name, "web" or "local"
 	Queued time.Time `json:"queuedAt"`
-	// Sent is when it was typed in, nil while it waits. SentSince is the
-	// agent's statusSince then: a turn after it means the agent took it.
-	Sent      *time.Time `json:"sentAt,omitempty"`
-	SentSince *time.Time `json:"sentSince,omitempty"`
+	// Sent is when the deck began to type it in, nil while it waits. Typed
+	// is when that ended with Enter pressed, nil until then.
+	Sent  *time.Time `json:"sentAt,omitempty"`
+	Typed *time.Time `json:"typedAt,omitempty"`
 }
 
 func (it Item) waiting() bool { return it.Sent == nil }
@@ -222,11 +224,11 @@ func (q *Queue) Next(agent string) (Item, bool) {
 	return Item{}, false
 }
 
-// Send marks a waiting prompt (Next gave it) as being typed in now, at at,
-// into an agent whose status has been the same since since. It stays in the
-// file until Done or PutBack. It reports false when the prompt was cancelled
-// in between; on a failed save nothing changes and the error says why.
-func (q *Queue) Send(id string, since, at time.Time) (bool, error) {
+// Send marks a waiting prompt (Next gave it) as being typed in, from at. It
+// stays in the file until Done or PutBack. It reports false when the prompt
+// was cancelled in between; on a failed save nothing changes and the error
+// says why.
+func (q *Queue) Send(id string, at time.Time) (bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.load()
@@ -235,13 +237,33 @@ func (q *Queue) Send(id string, since, at time.Time) (bool, error) {
 		return false, nil
 	}
 	old := q.items[i]
-	since, at = since.UTC(), at.UTC()
-	q.items[i].Sent, q.items[i].SentSince = &at, &since
+	at = at.UTC()
+	q.items[i].Sent = &at
 	if err := q.save(); err != nil {
 		q.items[i] = old
 		return false, err
 	}
 	return true, nil
+}
+
+// Typed marks a sent prompt as typed in, Enter pressed, at at: after a crash
+// it is done, not typed again. On a failed save nothing changes.
+func (q *Queue) Typed(id string, at time.Time) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.load()
+	i := q.index(id)
+	if i < 0 || q.items[i].waiting() {
+		return nil
+	}
+	old := q.items[i]
+	at = at.UTC()
+	q.items[i].Typed = &at
+	if err := q.save(); err != nil {
+		q.items[i] = old
+		return err
+	}
+	return nil
 }
 
 // Sent is every prompt marked as being typed in, oldest first: after a
@@ -283,7 +305,7 @@ func (q *Queue) PutBack(it Item) error {
 	defer q.mu.Unlock()
 	q.load()
 	old := q.items
-	it.Sent, it.SentSince = nil, nil
+	it.Sent, it.Typed = nil, nil
 	q.items = q.without(it.ID)
 	at := len(q.items)
 	for i, x := range q.items {
