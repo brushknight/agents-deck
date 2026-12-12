@@ -17,25 +17,23 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"github.com/brushknight/agents-deck/backend/internal/ble"
 	"github.com/brushknight/agents-deck/backend/internal/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/flash"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
-	"github.com/brushknight/agents-deck/backend/internal/serial"
 	"github.com/brushknight/agents-deck/backend/internal/service"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/update"
 )
 
-// Flasher talks to a board's ROM bootloader on a serial port (flash.Probe and
-// flash.Write on a port it opens itself; tests and demo mode use fakes).
-type Flasher interface {
-	Probe(ctx context.Context, port serial.Info) (flash.Chip, error)
-	Write(ctx context.Context, port serial.Info, image io.Reader, size int64, offset uint32, prog flash.Progress) error
-}
+// Flasher talks to a board's ROM bootloader on a serial port it opens
+// itself: the flasher port. flash.SerialFlasher is the real one; demo mode
+// uses flash.Demo, tests their own fakes.
+type Flasher = flasher.Flasher
 
 // Firmware is the firmware catalog of releases (firmware.Client).
 type Firmware interface {
@@ -103,7 +101,7 @@ type Admin struct {
 	// and the CA fingerprint ("" when the listener is off).
 	PairInfo func() (url, ca string)
 
-	ListPorts func() ([]serial.Info, error) // serial.List
+	ListPorts serialports.List // serial.List
 	// UsageEverySession puts the deck's status line in every Claude
 	// account's settings.json, or takes it out (nil: not available here).
 	UsageEverySession func(on bool) error

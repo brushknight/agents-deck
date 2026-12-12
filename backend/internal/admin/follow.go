@@ -5,8 +5,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/serial"
 )
 
 // followPorts keeps the registered ports on their boards. macOS names a USB
@@ -48,7 +48,7 @@ func (a *Admin) followPorts(ps []link.PortConfig) []link.PortConfig {
 	if err != nil {
 		return ps
 	}
-	byPath := map[string]serial.Info{}
+	byPath := map[string]serialports.Info{}
 	byKey := map[string][]string{}
 	for _, i := range listed {
 		byPath[i.Path] = i

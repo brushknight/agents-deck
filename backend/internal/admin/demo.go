@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,8 +78,7 @@ func UseDemo(a *Admin) error {
 	}
 	a.SendDefault = func(board string) (int, string) { return 200, "sent" }
 	a.PairInfo = func() (string, string) { return "https://deck.example:7341", "SHA256:demo" }
-	ports := &demoPorts{}
-	a.ListPorts = ports.list
+	a.ListPorts = serial.DemoList
 	bt := &demoBluetooth{a: a, added: map[string]time.Time{}, unavail: os.Getenv("AGENTS_DECK_DEMO_BLUETOOTH")}
 	a.Bluetooth = bt
 	a.Links = func() []link.LinkInfo {
@@ -97,7 +95,7 @@ func UseDemo(a *Admin) error {
 		}, bt.links(now)...)
 	}
 	a.PortStatus = func() []link.PortStatus { return nil }
-	a.Flasher = &demoFlasher{}
+	a.Flasher = flash.Demo{}
 	// AGENTS_DECK_DEMO_FIRMWARE: "nokey" plays a build without a release key,
 	// "offline" a release list that can't be read.
 	a.Firmware = &demoFirmware{dir: dir, mode: os.Getenv("AGENTS_DECK_DEMO_FIRMWARE")}
@@ -158,62 +156,6 @@ func (w *demoWifi) Set(ssid, _ string, forget bool) error {
 	}
 	w.ssid = ssid
 	return nil
-}
-
-type demoPorts struct{}
-
-func (demoPorts) list() ([]serial.Info, error) {
-	return []serial.Info{
-		{Path: "/dev/cu.demo-new", VID: "303a", PID: "1001", Product: "USB JTAG/serial debug unit", Likely: "esp32-usb"},
-		{Path: "/dev/cu.demo-strip", VID: "1a86", PID: "55d3", Product: "USB Single Serial", Likely: "ch340"},
-		{Path: "/dev/cu.demo-tall", VID: "303a", PID: "1001", Product: "USB JTAG/serial debug unit", Likely: "esp32-usb"},
-	}, nil
-}
-
-// demoFlasher pretends: a probe finds an ESP32-S3 with 16 MB, a write takes
-// about fifteen seconds.
-type demoFlasher struct{}
-
-func (demoFlasher) Probe(ctx context.Context, port serial.Info) (flash.Chip, error) {
-	select {
-	case <-ctx.Done():
-		return flash.Chip{}, ctx.Err()
-	case <-time.After(1500 * time.Millisecond):
-	}
-	return flash.Chip{Name: "ESP32-S3", MAC: "02:00:00:00:00:01", FlashSize: 16 << 20}, nil
-}
-
-func (demoFlasher) Write(ctx context.Context, port serial.Info, image io.Reader, size int64, offset uint32, prog flash.Progress) error {
-	step := func(d time.Duration) error {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(d):
-			return nil
-		}
-	}
-	prog("connect", 0, 0)
-	if err := step(1500 * time.Millisecond); err != nil {
-		return err
-	}
-	prog("erase", 0, size)
-	if err := step(1500 * time.Millisecond); err != nil {
-		return err
-	}
-	for done := int64(0); done < size; done += size / 40 {
-		prog("write", done, size)
-		if err := step(250 * time.Millisecond); err != nil {
-			return err
-		}
-	}
-	prog("write", size, size)
-	prog("verify", 0, size)
-	if err := step(time.Second); err != nil {
-		return err
-	}
-	prog("verify", size, size)
-	prog("reset", 0, 0)
-	return step(500 * time.Millisecond)
 }
 
 // demoFirmware is a made-up release 0.2.0 with today's boards.

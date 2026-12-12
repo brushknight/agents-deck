@@ -12,10 +12,10 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/serial"
 )
 
 // Firmware built on this computer (firmware.Builds, the firmware-builds
@@ -334,7 +334,7 @@ func (a *Admin) deviceInstallLocal(w http.ResponseWriter, d devices.Device, vers
 }
 
 // localFlash writes a checked build's full image over USB as a job.
-func (a *Admin) localFlash(port serial.Info, base Job, v firmware.Verified) Job {
+func (a *Admin) localFlash(port serialports.Info, base Job, v firmware.Verified) Job {
 	base.Board, base.Version, base.Source = v.Board.Board, v.Version, SourceLocal
 	return a.flashJob(port, base, v.Offset, func(ctx context.Context) (string, []string, error) {
 		return v.FullPath, usedLocal(v, v.File, v.Full.Size), nil
