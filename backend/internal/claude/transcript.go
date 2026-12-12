@@ -81,8 +81,88 @@ func Tail(e *store.Entry) bool {
 	if _, err := f.Seek(e.Offset, io.SeekStart); err != nil {
 		return false
 	}
-	// Catch up in one call, chunk by chunk, so the board never shows the
-	// numbers of half-read history (a restart re-reads from the start).
+	return fold(e, func() []byte {
+		buf, _ := io.ReadAll(io.LimitReader(f, maxRead))
+		return buf
+	})
+}
+
+// TailRead is what a transcript gained since an offset, read by ReadTail
+// before the store's lock is taken; ApplyTail folds it in under the lock.
+type TailRead struct {
+	path  string
+	from  int64  // the offset it was read from
+	reset bool   // the file is shorter than from (cut or replaced): read from 0
+	more  bool   // more than one chunk waits: ApplyTail catches up itself
+	data  []byte // nil: nothing new
+}
+
+// ReadTail reads what the transcript at path gained since offset from, up
+// to one chunk, without touching any agent.
+func ReadTail(path string, from int64) TailRead {
+	r := TailRead{path: path, from: from}
+	if path == "" {
+		return r
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return r
+	}
+	defer f.Close()
+	at := from
+	st, err := f.Stat()
+	switch {
+	case err != nil || st.Size() < from:
+		r.reset, at = true, 0
+	case st.Size() == from:
+		return r
+	}
+	if err == nil && st.Size()-at > maxRead {
+		r.more = true
+		return r
+	}
+	if _, err := f.Seek(at, io.SeekStart); err != nil {
+		return TailRead{path: path, from: from}
+	}
+	r.data, _ = io.ReadAll(io.LimitReader(f, maxRead))
+	if r.data == nil && r.reset {
+		r.data = []byte{}
+	}
+	return r
+}
+
+// ApplyTail folds r into the agent, as Tail would have. A read taken at
+// another offset or of another transcript than the agent's now (a hook read
+// it meanwhile, or the session changed) is dropped: the next read takes it.
+// A catch-up of more than one chunk is read here, as Tail does.
+func ApplyTail(e *store.Entry, r TailRead) bool {
+	if r.path == "" || e.Transcript != r.path || e.Offset != r.from {
+		return false
+	}
+	if r.more {
+		return Tail(e)
+	}
+	if r.data == nil {
+		return false
+	}
+	if r.reset {
+		e.Offset, e.Usage, e.Pending = 0, nil, ""
+		e.Answer, e.AnswerID = "", ""
+	}
+	given := false
+	return fold(e, func() []byte {
+		if given {
+			return nil
+		}
+		given = true
+		return r.data
+	})
+}
+
+// fold reads chunks from next (until it returns none) into the agent, from
+// its offset on. Catch up in one call, chunk by chunk, so the board never
+// shows the numbers of half-read history (a restart re-reads from the start).
+func fold(e *store.Entry, next func() []byte) bool {
 	changed := false
 	var lastCtx int64
 	var lastModel, lastEffort string
@@ -93,7 +173,7 @@ func Tail(e *store.Entry) bool {
 	var lastErr json.RawMessage // the latest API error, nil once a real reply follows it
 	replied, over := false, false
 	for range maxChunks {
-		buf, _ := io.ReadAll(io.LimitReader(f, maxRead))
+		buf := next()
 		if len(buf) == 0 {
 			break
 		}

@@ -17,6 +17,7 @@ type screenCache struct {
 	at   time.Time            // when the current tick looked at tmux
 	act  map[string]time.Time // each session's last output then (whole seconds)
 	last map[screenKey]screenRead
+	now  map[screenKey]string // read in the current tick, before the store's lock
 }
 
 type screenKey struct {
@@ -33,6 +34,7 @@ type screenRead struct {
 // look starts a tick: tmux's session activity as read at now.
 func (c *screenCache) look(act map[string]time.Time, now time.Time) {
 	c.at, c.act = now, act
+	c.now = map[screenKey]string{}
 	if c.last == nil {
 		c.last = map[screenKey]screenRead{}
 	}
@@ -50,12 +52,18 @@ func (c *screenCache) look(act map[string]time.Time, now time.Time) {
 func (c *screenCache) read(name string, back int) string {
 	act := c.act[name]
 	k := screenKey{name, back}
+	if text, ok := c.now[k]; ok {
+		return text
+	}
 	if r, ok := c.last[k]; ok && fresh(r, act, c.at) {
 		return r.text
 	}
 	text := tmux.Capture(name, back)
 	if !act.IsZero() && c.last != nil {
 		c.last[k] = screenRead{at: time.Now(), act: act, text: text}
+	}
+	if c.now != nil {
+		c.now[k] = text
 	}
 	return text
 }

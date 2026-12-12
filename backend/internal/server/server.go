@@ -255,11 +255,7 @@ func (s *Server) api() http.Handler {
 				writeErr(w, http.StatusNotImplemented, "typing ahead is not available here")
 				return
 			}
-			id := r.PathValue("id")
-			unlock := s.queue.lock(id)
-			err := t.Type(id, text)
-			unlock()
-			s.act(w, err)
+			s.act(w, t.Type(r.PathValue("id"), text))
 			return
 		}
 		s.act(w, s.prompt(p, r.PathValue("id"), text, mode == prompt.Interrupt))
