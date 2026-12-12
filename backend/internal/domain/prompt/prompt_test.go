@@ -21,11 +21,20 @@ func TestNewText(t *testing.T) {
 		{"c1 \u0085", "", "the prompt has control characters: only text, newlines and tabs can be typed"},
 		{"lone cr\r", "", "the prompt has control characters: only text, newlines and tabs can be typed"},
 		{"ünïcode ✓", "ünïcode ✓", ""},
+		{"  indented", "  indented", ""},                                               // only trailing space goes
+		{strings.Repeat("a", 3999) + "  ", "", "the prompt is longer than 4000 bytes"}, // counted before trimming
+		{strings.Repeat("a", 4000), strings.Repeat("a", 4000), ""},
 	} {
 		got, err := NewText(c.in)
 		if string(got) != c.want || (err == nil) != (c.err == "") || (err != nil && err.Error() != c.err) {
 			t.Errorf("NewText(%q) = %q, %v; want %q, %q", c.in, got, err, c.want, c.err)
 		}
+	}
+}
+
+func TestMaxBytes(t *testing.T) {
+	if MaxBytes != 4000 {
+		t.Errorf("MaxBytes %d", MaxBytes)
 	}
 }
 

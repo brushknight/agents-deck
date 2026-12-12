@@ -1,6 +1,9 @@
 package access
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestScope_Allows(t *testing.T) {
 	for _, c := range []struct {
@@ -69,5 +72,43 @@ func TestCaller(t *testing.T) {
 func TestSurface(t *testing.T) {
 	if Network.String() != "network" || Local.String() != "local" || Surface(0).String() != "" {
 		t.Error(Network, Local, Surface(0))
+	}
+}
+
+// Names nothing writes today. A parser that got looser here would give a
+// caller another kind or another agent, so each form is pinned.
+func TestParseCaller_OddNames(t *testing.T) {
+	long := strings.Repeat("a", 100000)
+	for _, c := range []struct {
+		name string
+		want Caller
+	}{
+		// only the exact prefix "mcp:" makes a token
+		{"MCP:ci/a", Caller{Kind: KindDevice, Name: "MCP:ci/a"}},
+		{" mcp:ci/a", Caller{Kind: KindDevice, Name: " mcp:ci/a"}},
+		{"mcp", Caller{Kind: KindDevice, Name: "mcp"}},
+		{"ci/a", Caller{Kind: KindDevice, Name: "ci/a"}},
+		{"local/a", Caller{Kind: KindDevice, Name: "local/a"}},
+		{" local", Caller{Kind: KindDevice, Name: " local"}},
+		{"Web", Caller{Kind: KindDevice, Name: "Web"}},
+		// a token's name ends at the first slash; the rest is the agent, whole
+		{"mcp:", Token("", "")},
+		{"mcp:/a", Token("", "a")},
+		{"mcp:ci/a/b", Token("ci", "a/b")},
+		{"mcp:ci/a ", Token("ci", "a ")},
+		{"mcp:mcp:ci/a", Token("mcp:ci", "a")},
+		{"mcp:ci/local", Token("ci", "local")},
+		{"mcp:a@b/c@d", Token("a@b", "c@d")},
+		{"mcp:é 🙂/k3", Token("é 🙂", "k3")},
+		{"mcp:" + long, Token(long, "")},
+		// a device's machine is what follows the last @
+		{"a@b@c", Caller{Kind: KindDevice, Name: "a", Machine: "c"}}, // today the middle part is dropped
+		{"x@", Caller{Kind: KindDevice, Name: "x"}},
+		{"@m", Caller{Kind: KindLocal, Machine: "m"}},
+		{long + "@m", Caller{Kind: KindDevice, Name: long, Machine: "m"}},
+	} {
+		if got := ParseCaller(c.name); got != c.want {
+			t.Errorf("ParseCaller(%q) = %+v, want %+v", c.name, got, c.want)
+		}
 	}
 }

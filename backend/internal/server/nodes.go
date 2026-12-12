@@ -254,7 +254,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, id string) {
 	if r.URL.RawQuery != "" {
 		path += "?" + r.URL.RawQuery
 	}
-	by := callerIs(r).At(s.Node.Name).String()
+	by := callerOf(r) + "@" + s.Node.Name // as written, never read back first
 	a, queued, pos, err := s.Node.Forward(r.Context(), machine, by, r.Method, path, body)
 	entry := devices.AuditEntry{Device: callerOf(r), Action: "forward " + r.Method + " " + r.URL.Path}
 	switch {

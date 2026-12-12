@@ -86,7 +86,7 @@ internal/links -> internal/infrastructure/filestore # links.json # removed by D0
 internal/links -> os                             # reads links.json # removed by D04
 
 # internal/model
-internal/model -> internal/paths                 # D03: prompt.NewText gets the inbox folder passed in
+internal/model -> internal/paths                 # I01: the store gets the Telegram inbox folder passed in
 
 # internal/node
 internal/node calls os.Rename                    # removed by N02

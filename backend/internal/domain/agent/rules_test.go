@@ -25,6 +25,7 @@ func TestCanTakePrompt(t *testing.T) {
 		{"running refuses", claude(model.Running), prompt.Now, false, ErrBusy},
 		{"running, interrupt: stop first", claude(model.Running), prompt.Interrupt, true, nil},
 		{"running, ahead: its own queue takes it", claude(model.Running), prompt.Type, false, nil},
+		{"running, queued: delivered as now, so busy", claude(model.Running), prompt.Queue, false, ErrBusy},
 		{"waiting refuses", claude(model.Waiting), prompt.Now, false, ErrAsking},
 		{"waiting, interrupt: dismiss first", claude(model.Waiting), prompt.Interrupt, true, nil},
 		{"waiting, ahead still refuses", claude(model.Waiting), prompt.Type, false, ErrAsking},

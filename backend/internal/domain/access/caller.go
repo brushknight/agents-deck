@@ -19,8 +19,9 @@ const (
 //	and any of those with @<machine> when another machine forwarded it.
 //
 // Agent, the agent an MCP call comes from, is a label, never a permission:
-// on /local/mcp the agent names itself. The scope alone decides what a call
-// may do.
+// on /local/mcp the agent names itself. A kind read back from a name is a
+// label too (a device may be named local or web): the surface and the scope
+// decide what a call may do.
 type Caller struct {
 	Kind    Kind
 	Name    string // the device's or token's name
