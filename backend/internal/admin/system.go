@@ -20,7 +20,6 @@ import (
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/pets"
-	"github.com/brushknight/agents-deck/backend/internal/pki"
 )
 
 // System is GET /admin/v1/system: what the tray app's status line shows.
@@ -679,11 +678,11 @@ func (a *Admin) pair(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "devices can't connect over the network: turn on Let paired devices connect over the network, then restart the service")
 		return
 	}
-	code := pki.RandomToken()[:20]
-	if err := a.Devices.NewPairingCode(b.Name, sc, code); err != nil {
+	code, expires, err := a.devices().Code(b.Name, sc)
+	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"name": b.Name, "scope": string(sc), "code": code, "url": url, "ca": ca,
-		"expires": time.Now().Add(devices.PairingCodeTTL).UTC().Format(time.RFC3339)})
+		"expires": expires.UTC().Format(time.RFC3339)})
 }

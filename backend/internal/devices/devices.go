@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/statefile"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // Scope is what a device may do (access.Scope).

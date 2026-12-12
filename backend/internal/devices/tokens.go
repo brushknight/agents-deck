@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/statefile"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // Token is one MCP access token: a name, a scope, and the SHA-256 of the

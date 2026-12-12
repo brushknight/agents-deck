@@ -70,7 +70,7 @@ internal/limits calls os.Rename                  # removed by R02
 internal/limits calls time.Now                   # P02
 
 # internal/link
-internal/link -> internal/server                 # D05, T03 (Dispatch) and M02 (PairBoard)
+internal/link -> internal/server                 # D05, T03 (Dispatch, and PairBoard: a wrapper of the device service)
 
 # internal/links
 internal/links -> internal/infrastructure/filestore # links.json # removed by D04
