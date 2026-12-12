@@ -35,6 +35,10 @@ func TestMain(m *testing.M) {
 	// Nothing here may read or write the real data folder (accounts read config.json there).
 	dir, _ := os.MkdirTemp("", "admin-test-home")
 	os.Setenv("AGENTSTERM_HOME", dir)
+	// No test looks at the real computer's programs, apps or login shell.
+	empty := filepath.Join(dir, "tools")
+	_ = os.Mkdir(empty, 0o700)
+	newProbe = func() probe { return fakeProbe(empty) }
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

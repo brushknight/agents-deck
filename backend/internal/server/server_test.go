@@ -44,11 +44,21 @@ var testCerts = map[string]tls.Certificate{}
 
 // newTestServer pairs three devices: "viewer" (view), "panel" (act) and
 // "boss" (admin), plus "gone", revoked.
+// testRoot holds every newTestServer's folder; TestMain removes it.
+var testRoot string
+
+func TestMain(m *testing.M) {
+	testRoot, _ = os.MkdirTemp("", "deck-server-tests")
+	code := m.Run()
+	_ = os.RemoveAll(testRoot)
+	os.Exit(code)
+}
+
 func newTestServer() (*Server, *fakeCtl) {
 	st := store.New("", "test", "0")
 	st.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "one", Status: model.Idle}})
 	ctl := &fakeCtl{}
-	dir, _ := os.MkdirTemp("", "deck-server-test")
+	dir, _ := os.MkdirTemp(testRoot, "deck-server-test")
 	ca, err := pki.LoadOrCreateCA(filepath.Join(dir, "ca.pem"), pki.FileKeystore{Dir: filepath.Join(dir, "keys")}, "test")
 	if err != nil {
 		panic(err)

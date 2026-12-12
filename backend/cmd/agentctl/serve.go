@@ -152,8 +152,9 @@ func serve(args []string) error {
 	if err := w.devices(); err != nil { // wire_devices.go, wire_node.go
 		return err
 	}
-	w.adminRoutes() // wire_admin.go
-	w.listen(errc)  // wire_web.go
+	w.adminRoutes()          // wire_admin.go
+	defer w.adm.RemoveDemo() // a demo's own folder goes when serve returns
+	w.listen(errc)           // wire_web.go
 
 	st, petBook, stopTelegram := w.st, w.petBook, w.stopTelegram
 	go watchStalls(paths.Socket()) // watchdog.go

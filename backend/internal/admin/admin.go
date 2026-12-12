@@ -72,6 +72,7 @@ var ErrNoOTA = errors.New("over-the-air update is not available in this build: p
 type Admin struct {
 	cacheOnce sync.Once // number settings kept in memory (cached.go)
 	cache     *cachedSettings
+	demoDir   string // serve --demo: its own folder, removed when it stops (RemoveDemo)
 
 	Version  string    // this service's version
 	Platform string    // GOOS/GOARCH

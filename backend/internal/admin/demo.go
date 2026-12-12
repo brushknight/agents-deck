@@ -18,6 +18,14 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/update"
 )
 
+// RemoveDemo deletes a demo deck's own folder, when the demo stops. A real
+// deck has none: nothing happens.
+func (a *Admin) RemoveDemo() {
+	if a.demoDir != "" {
+		_ = os.RemoveAll(a.demoDir)
+	}
+}
+
 // UseDemo turns a into the pretend deck of serve --demo: its own folder for
 // settings and devices (never the real config.json or devices.json), made-up
 // boards and USB ports, a fake flasher and a fake release. Nothing touches a
@@ -27,7 +35,7 @@ func UseDemo(a *Admin) error {
 	if err != nil {
 		return err
 	}
-	a.Demo = true
+	a.Demo, a.demoDir = true, dir
 	a.DataDir, a.Config = dir, filepath.Join(dir, "config.json")
 	a.LogFile = filepath.Join(dir, "agentd.log")
 	a.Login, a.Open, a.CLIDir = nil, nil, ""

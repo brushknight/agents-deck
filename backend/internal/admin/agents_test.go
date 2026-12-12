@@ -10,12 +10,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 )
 
-// No test looks at the real computer's programs, apps or login shell.
-func init() {
-	empty, _ := os.MkdirTemp("", "admin-test-tools")
-	newProbe = func() probe { return fakeProbe(empty) }
-}
-
 // fakeProbe is a computer whose home, programs and apps are all under root.
 func fakeProbe(root string) probe {
 	bin := filepath.Join(root, "bin")

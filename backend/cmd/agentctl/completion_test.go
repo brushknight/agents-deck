@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -93,7 +94,7 @@ func startDemoDeck(t *testing.T, upID string, flags ...string) ([]string, *exec.
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = srv.Process.Kill(); _, _ = srv.Process.Wait() })
+	t.Cleanup(func() { stopDeck(srv) })
 	for i := 0; ; i++ {
 		ls := exec.Command(filepath.Join(bin, "agentctl"), "ls")
 		ls.Env = env
@@ -286,4 +287,22 @@ func TestCompletionAndBringBack(t *testing.T) {
 			t.Errorf("attach none: %v %s", err, out)
 		}
 	})
+}
+
+// stopDeck stops a test deck as the service is stopped (SIGTERM), so its
+// own cleanup runs (a demo removes its folder), and kills it if it hangs. A
+// deck a test already stopped is left as it is.
+func stopDeck(srv *exec.Cmd) {
+	if srv.ProcessState != nil {
+		return
+	}
+	done := make(chan struct{})
+	go func() { _, _ = srv.Process.Wait(); close(done) }()
+	_ = srv.Process.Signal(syscall.SIGTERM)
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		_ = srv.Process.Kill()
+		<-done
+	}
 }
