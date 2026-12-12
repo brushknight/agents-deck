@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -116,5 +117,107 @@ func TestRestartHoldsTheAgentUntilStarted(t *testing.T) {
 	defer mu.Unlock()
 	if strings.Join(order, " ") != "exit started action" {
 		t.Fatalf("order %q", order)
+	}
+}
+
+// Answers and interrupts take the agent's lock too: neither lands between a
+// prompt's text and its Enter. Run it with -race.
+func TestAnswersAndInterruptsWaitTheirTurn(t *testing.T) {
+	fastPrompts(t)
+	d := &Daemon{Store: store.New("", "test", "0")}
+	k := &keyLog{got: map[string][]string{}}
+	d.herdr.dial = func(string) herdrAPI { return k }
+	d.Store.Add(&store.Entry{HerdrPane: "w1:p2", A: model.Agent{ID: "h1", Tool: "codex", Status: model.Running, External: true, App: "herdr"}})
+
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	typed := 0
+	for i := range 3 {
+		wg.Add(3)
+		go func() { // prompts typed ahead (the agent works)
+			defer wg.Done()
+			for j := range 4 {
+				for range 50 { // refused while a question is open: again
+					if d.Type("h1", fmt.Sprintf("p%d-%d", i, j)) == nil {
+						mu.Lock()
+						typed++
+						mu.Unlock()
+						break
+					}
+					time.Sleep(2 * time.Millisecond)
+				}
+			}
+		}()
+		go func() { // interrupts
+			defer wg.Done()
+			for range 4 {
+				_ = d.Interrupt("h1")
+				time.Sleep(15 * time.Millisecond)
+			}
+		}()
+		go func() { // answers to a question that comes up
+			defer wg.Done()
+			for j := range 4 {
+				pid := fmt.Sprintf("q%d-%d", i, j)
+				d.Store.Update("h1", func(e *store.Entry) bool {
+					e.SetStatus(model.Waiting)
+					e.A.Waiting = &model.Prompt{ID: pid, Kind: "question", Options: []model.Option{{Key: "1", Label: "yes"}}}
+					return true
+				})
+				_ = d.Answer("h1", pid, "1")
+				time.Sleep(15 * time.Millisecond)
+			}
+		}()
+	}
+	wg.Wait()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	got := k.got["w1:p2"]
+	if typed == 0 {
+		t.Fatalf("no prompt went in: %q", got)
+	}
+	for i, g := range got {
+		if strings.HasPrefix(g, "text ") && strings.Contains(g, "p") && (i+1 >= len(got) || got[i+1] != "keys enter") {
+			t.Fatalf("something landed between a prompt and its Enter: %q", got)
+		}
+	}
+}
+
+// Once Claude is started again, the restart lets go of the agent: an action
+// sent meanwhile runs while the restart still waits for Claude to come up.
+func TestRestartLetsGoOnceStarted(t *testing.T) {
+	d := &Daemon{Store: store.New("", "test", "0")}
+	f := newRestartTmux(t, d)
+	addRestartAgent(t, d, f, "k3f9a2", sessA)
+	acted := make(chan struct{})
+	start, has := rsNew, rsHas
+	var once sync.Once
+	var started atomic.Bool
+	waited := false
+	rsNew = func(name, dir string, env, argv []string) error {
+		started.Store(true)
+		go func() {
+			d.agents.Lock("k3f9a2")()
+			close(acted)
+		}()
+		return start(name, dir, env, argv)
+	}
+	rsHas = func(name string) bool { // the wait for Claude: it comes up after the action
+		if !started.Load() {
+			return has(name)
+		}
+		once.Do(func() {
+			select {
+			case <-acted:
+			case <-time.After(time.Second):
+				waited = true
+			}
+		})
+		return has(name)
+	}
+	d.Restart("k3f9a2", false, false)
+	waitRestartDone(t, d, "k3f9a2")
+	if waited {
+		t.Fatal("the action waited for the whole restart")
 	}
 }

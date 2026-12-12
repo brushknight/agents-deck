@@ -55,9 +55,12 @@ Dependencies point inward: infrastructure imports application, application impor
    other package calls `os.Rename`.
 8. One action at a time reaches an agent: a prompt, an answer, an interrupt or a restart takes the
    agent's lock (`application/agentlock`) for the check that it can and for the keys that do it,
-   whichever surface sent it. Transcripts and screens are read before the store's lock is taken; the
-   store's lock is held only to fold in what was read. Copies of an agent (`Get`, `Entries`, the
-   snapshot) own their question and its options.
+   whichever surface sent it. The tick and the hooks read transcripts, the turn, subagents, screens
+   and `history.json` before or after the store's lock, and hold it only to fold in what was read.
+   Three reads still happen under it, each one agent and one file: the Stop hook's transcript, a
+   catch-up of more than 8 MiB, and `WatchCodex`'s rollout. Copies of an entry (`store.Copy`: `Get`,
+   `Entries`, the snapshot) own their question, options, activity, error, subagents and question
+   form, and have no usage map.
 
 Modules other than the standard library (today only `google.golang.org/protobuf`) are for infrastructure.
 

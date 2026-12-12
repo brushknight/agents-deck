@@ -521,12 +521,34 @@ func (s *Store) Entries() []Entry {
 	defer s.mu.Unlock()
 	out := make([]Entry, 0, len(s.entries))
 	for _, e := range s.entries {
-		c := *e
-		c.A = ownCopy(c.A)
-		out = append(out, c)
+		out = append(out, Copy(e))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].A.Slot < out[j].A.Slot })
 	return out
+}
+
+// Copy is a copy of e that shares nothing the daemon changes in place under
+// the store's lock: its agent (ownCopy) and its question form are its own.
+// It has no Usage: that map is the store's bookkeeping of the transcript.
+// Call it with the lock held (Each, Update) or on an entry no one else has.
+func Copy(e *Entry) Entry {
+	c := *e
+	c.A = ownCopy(c.A)
+	c.Usage = nil
+	if e.Form != nil {
+		f := *e.Form
+		f.Questions = slices.Clone(f.Questions)
+		for i := range f.Questions {
+			f.Questions[i].Options = slices.Clone(f.Questions[i].Options)
+		}
+		f.Picked = slices.Clone(f.Picked)
+		for i := range f.Picked {
+			f.Picked[i] = slices.Clone(f.Picked[i])
+		}
+		f.Answered = slices.Clone(f.Answered)
+		c.Form = &f
+	}
+	return c
 }
 
 // ownCopy gives a copy of an agent its own question, options and lists, so
@@ -558,9 +580,7 @@ func (s *Store) Get(id string) (Entry, bool) {
 	if !ok {
 		return Entry{}, false
 	}
-	c := *e
-	c.A = ownCopy(c.A)
-	return c, true
+	return Copy(e), true
 }
 
 // FindBySession maps a Claude session id to an agent id.
