@@ -31,7 +31,17 @@ const (
 	Tab    Key = "Tab"
 	Up     Key = "Up"
 	Down   Key = "Down"
+	// ClearLine empties the line the cursor is on, in an agent's input box
+	// or a shell: to the line's end, then everything before it (Ctrl-E,
+	// Ctrl-U). Nothing else changes, so it is safe on an empty line.
+	ClearLine Key = "ClearLine"
+	// Backspace deletes the character before the cursor; at the start of a
+	// line, it joins the line to the one above.
+	Backspace Key = "Backspace"
 )
+
+// ErrNoKey: this terminal can't press that key. The deck goes on without it.
+var ErrNoKey = errors.New("this terminal can't press that key")
 
 // Terminal is a place agents run in.
 type Terminal interface {

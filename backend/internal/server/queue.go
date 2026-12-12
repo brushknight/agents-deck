@@ -50,6 +50,10 @@ type delivery struct {
 	retry    map[string]time.Time // typing failed: not before then
 	missing  map[string]time.Time // off the deck since
 	unsaved  map[string]unsaved   // by prompt id: a put-back or done-mark not saved yet
+	// clean: prompts put back after a crash or a failed send, by id. Their
+	// text may sit in the agent's input box: the box is emptied before they
+	// are typed again (CleanPrompter).
+	clean map[string]bool
 }
 
 type sentMark struct {
@@ -80,7 +84,7 @@ type heldMark struct {
 // Why a queue holds, for list_queue and the agent's details.
 const (
 	heldNotTaken = "the last queued prompt typed in started no turn (it may have gone to a question or a picker); the queue goes on once the agent's status changes"
-	heldStopped  = "the deck stopped while it typed in the last queued prompt, before Enter; that prompt is first in the queue again (its text may be in the agent's input box already), and the queue goes on once the agent's status changes"
+	heldStopped  = "the deck stopped while it typed in the last queued prompt, before Enter; that prompt is first in the queue again, and the queue goes on once the agent's status changes; the deck empties the agent's input box first, where its terminal can"
 )
 
 func (d *delivery) heldWhy(id string) string {
@@ -95,6 +99,7 @@ func (d *delivery) init() {
 		d.sent = map[string]sentMark{}
 		d.retry, d.missing = map[string]time.Time{}, map[string]time.Time{}
 		d.held, d.unsaved = map[string]heldMark{}, map[string]unsaved{}
+		d.clean = map[string]bool{}
 	}
 }
 
@@ -170,6 +175,7 @@ func (s *Server) settle(first bool) {
 					since = e.A.StatusSince
 				}
 				d.held[it.Agent] = heldMark{since: since, why: heldStopped}
+				d.clean[it.ID] = true
 				log.Printf("queue %s: %s was being typed in when the deck stopped: first in the queue again, which holds until the agent's status changes", it.Agent, it.ID)
 			} else {
 				log.Printf("queue %s: %s was typed in before the deck stopped: done", it.Agent, it.ID)
@@ -499,7 +505,14 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 	if !ok {
 		return false // cancelled in between
 	}
-	err = s.prompt(p, id, it.Text, false)
+	d.mu.Lock()
+	clean := d.clean[it.ID]
+	d.mu.Unlock()
+	if cp, ok := p.(CleanPrompter); ok && clean {
+		err = cp.PromptClean(id, it.Text)
+	} else {
+		err = s.prompt(p, id, it.Text, false)
+	}
 	if err == nil {
 		if err := s.Queue.Typed(it.ID, time.Now()); err != nil {
 			// Typed in, but the file can't say so: if the deck stops before
@@ -511,6 +524,7 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 	defer d.mu.Unlock()
 	switch {
 	case err == nil:
+		delete(d.clean, it.ID)
 		d.sent[id] = sentMark{since: e.A.StatusSince, at: now, item: it}
 		delete(d.retry, id)
 		log.Printf("queue %s: delivered %s", id, it.ID)
@@ -523,6 +537,9 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 		}
 		return false
 	default:
+		// Typing failed part way, maybe after the paste: empty the box first
+		// next time.
+		d.clean[it.ID] = true
 		if err := s.Queue.PutBack(it); err != nil {
 			d.unsave(it, true, err)
 		}

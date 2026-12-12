@@ -27,6 +27,14 @@ type Prompter interface {
 	Prompt(id, text string, interrupt bool) error
 }
 
+// CleanPrompter types a prompt the queue put back after a crash or a failed
+// send into an emptied input line, so it isn't typed onto text left in the
+// box (daemon.PromptClean). A Prompter without it types such a prompt as any
+// other.
+type CleanPrompter interface {
+	PromptClean(id, text string) error
+}
+
 // Typer types a prompt into a session even while the agent works ("mode":
 // "type"): the tool's own queue takes it, as when you type ahead in its
 // chat (Claude Code reads it at its next step). Refused while the agent

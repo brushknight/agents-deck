@@ -41,6 +41,7 @@ import (
 type (
 	Controller          = controller.Controller
 	Prompter            = controller.Prompter
+	CleanPrompter       = controller.CleanPrompter
 	Typer               = controller.Typer
 	Hatcher             = controller.Hatcher
 	Restorer            = controller.Restorer
