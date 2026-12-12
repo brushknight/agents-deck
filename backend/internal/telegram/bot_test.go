@@ -407,3 +407,41 @@ func TestOutlasting(t *testing.T) {
 		t.Fatal("still going after done")
 	}
 }
+
+// stateBot is the scripted bot, but each message it sends also notes what
+// batch.json held at that moment.
+type stateBot struct {
+	*memory.BotAPI
+	t     *testing.T
+	inbox string
+	seen  *[]string
+}
+
+func (c stateBot) SendMessage(ctx context.Context, chat int64, text string) (int64, error) {
+	for _, f := range batchFiles(c.t, c.inbox) {
+		var bt Batch
+		data, err := os.ReadFile(f)
+		if err == nil && json.Unmarshal(data, &bt) == nil {
+			*c.seen = append(*c.seen, bt.State)
+		}
+	}
+	return c.BotAPI.SendMessage(ctx, chat, text)
+}
+
+// A batch is saved as delivered before the chat gets "got your message":
+// a stop between the two leaves it delivered, so it is neither sent again
+// nor followed by "may not have arrived".
+func TestDeliveredSavedBeforeAnswer(t *testing.T) {
+	h, bot := botHarness(t)
+	var seen []string
+	h.API = stateBot{BotAPI: bot, t: t, inbox: h.inbox, seen: &seen}
+	must(t, h.handle(context.Background(), msg(1, 42, "Made-up ask: sort the imports.")))
+	h.CloseNow()
+	sent := bot.Sent()
+	if len(h.prompts()) != 1 || len(sent) != 1 || sent[0].Text != txtQueued("Sorting desk", what{messages: 1}, 2) {
+		t.Fatalf("delivered %d; the chat got %+v", len(h.prompts()), sent)
+	}
+	if len(seen) != 1 || seen[0] != stateDelivered {
+		t.Fatalf("batch.json when the answer went out: %v", seen)
+	}
+}

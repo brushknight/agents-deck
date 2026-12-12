@@ -1013,7 +1013,9 @@ func (b *Bridge) processChat(chat int64) int {
 		if !ok || info.Ended {
 			why, msg := heldWhy(link, agent, name, ok, w)
 			if !wasHeld || bt.Agent != agent || bt.Error != why { // once per batch and reason
+				b.mu.Lock() // the status reads a queued batch's state under b.mu
 				bt.State, bt.Agent, bt.Error = stateHeld, agent, why
+				b.mu.Unlock()
 				b.logf("batch %s held: %s", bt.ID, why)
 				if msg != "" {
 					b.say(ctx, bt, msg)
@@ -1029,7 +1031,9 @@ func (b *Bridge) processChat(chat int64) int {
 		// before it is marked delivered, it isn't sent a second time.
 		var res Result
 		was := bt.Agent
+		b.mu.Lock()
 		bt.State, bt.Agent = stateSending, agent
+		b.mu.Unlock()
 		err := bt.save()
 		if err == nil {
 			res, err = b.Deliver(agent, p.text)
@@ -1038,7 +1042,9 @@ func (b *Bridge) processChat(chat int64) int {
 		}
 		if err != nil {
 			first := bt.Error == "" || wasHeld
+			b.mu.Lock()
 			bt.State, bt.Agent, bt.Error = stateReady, was, err.Error()
+			b.mu.Unlock()
 			b.logf("batch %s for %s: %v (again in %s)", bt.ID, agent, err, retryDeliver)
 			if first {
 				b.say(ctx, bt, txtFailed(name, w, err))
@@ -1060,12 +1066,18 @@ func (b *Bridge) processChat(chat int64) int {
 		if res.Queued {
 			text = txtQueued(name, w, res.Position)
 		}
-		b.say(ctx, bt, text+txtProblems(bt))
-		bt.State, bt.Agent, bt.Error, bt.Delivered = stateDelivered, agent, "", b.now()
+		// Saved as delivered before the chat is told: a stop in between
+		// leaves it delivered with no answer, never "got" and then "may not
+		// have arrived".
+		now := b.now()
+		b.mu.Lock()
+		bt.State, bt.Agent, bt.Error, bt.Delivered = stateDelivered, agent, "", now
 		bt.Queued, bt.Position, bt.WasHeld = res.Queued, res.Position, wasHeld
+		b.mu.Unlock()
 		if err := bt.save(); err != nil {
 			b.logf("batch %s: %v", bt.ID, err)
 		}
+		b.say(ctx, bt, text+txtProblems(bt))
 		b.mu.Lock()
 		q.queue = q.queue[1:]
 		b.mu.Unlock()
@@ -1105,7 +1117,10 @@ func (b *Bridge) unsure(ctx context.Context, q *chatQ, bt *Batch, name string, w
 	}
 	b.logf("batch %s: the service stopped while sending it to %s; not sent again", bt.ID, bt.Agent)
 	bt.Reply = id
-	bt.State, bt.Unsure, bt.Error, bt.Delivered = stateDelivered, true, "the service stopped while sending it", b.now()
+	now := b.now()
+	b.mu.Lock()
+	bt.State, bt.Unsure, bt.Error, bt.Delivered = stateDelivered, true, "the service stopped while sending it", now
+	b.mu.Unlock()
 	if err := bt.save(); err != nil {
 		b.logf("batch %s: %v", bt.ID, err)
 	}
