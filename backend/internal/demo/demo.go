@@ -3,6 +3,7 @@ package demo
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -255,9 +256,16 @@ var activities = []model.Activity{
 
 // Run nudges the fleet every few seconds: activity changes, tokens grow, and
 // now and then a running agent asks for permission or finishes.
-func (d *Demo) Run() {
+func (d *Demo) Run(ctx context.Context) {
 	r := rand.New(rand.NewSource(time.Now().UnixNano()))
-	for range time.Tick(3 * time.Second) {
+	tick := time.NewTicker(3 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
 		if d.Still {
 			d.holdStill(time.Now().UTC())
 			continue

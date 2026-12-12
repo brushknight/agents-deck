@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -42,7 +43,7 @@ func cmuxAgentID(surface string) string {
 
 // WatchCmux reads cmux's Claude sessions every 2 seconds (no-op with
 // "cmux": false in config.json).
-func (d *Daemon) WatchCmux() {
+func (d *Daemon) WatchCmux(ctx context.Context) {
 	if d.Isolated { // a test deck: never other apps' sessions
 		return
 	}
@@ -61,7 +62,9 @@ func (d *Daemon) WatchCmux() {
 			logged = ""
 			d.syncCmux(list)
 		}
-		time.Sleep(2 * time.Second)
+		if !wait(ctx, 2*time.Second) {
+			return
+		}
 	}
 }
 

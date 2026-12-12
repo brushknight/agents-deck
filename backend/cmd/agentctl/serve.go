@@ -47,8 +47,10 @@ import (
 //	wire_node.go      other machines (multi-node)
 //
 // Each area reads what earlier areas built from here and stores what it
-// builds for later ones.
+// builds for later ones. Its goroutines go to w.run (wire_run.go).
 type wiring struct {
+	running // the root context, the goroutines and the stops (wire_run.go)
+
 	// The flags and the setup serve did before the areas.
 	demoMode, still  *bool
 	fixture, logFile *string
@@ -75,15 +77,17 @@ type wiring struct {
 
 	stopTelegram func() // stops the Telegram bridges; does nothing when none run
 
-	machineCtx context.Context
-	guard      *cpuguard.Guard
+	guard *cpuguard.Guard
 
 	hub       *link.Hub
 	links     *link.Manager
 	deviceTLS *tls.Config
 }
 
-func serve(args []string) error {
+func serve(args []string) error { return runService(args, serveStop) }
+
+// runService is serve until stop closes (or a signal, or a listener fails).
+func runService(args []string, stop <-chan struct{}) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	demoMode := fs.Bool("demo", false, "serve a simulated fleet instead of real agents")
 	still := fs.Bool("still", false, "with --demo: a fleet that doesn't change (for tests)")
@@ -122,21 +126,23 @@ func serve(args []string) error {
 	}
 	self, _ = filepath.EvalSymlinks(self)
 
-	// The areas, in the order they start. The order is load-bearing: each
-	// area reads what earlier ones set (see "needs" and "sets" above each
-	// wire function), and some start goroutines that use it. Defers stay
-	// here, in serve, so they run when serve returns, in the same order.
+	// The areas, in the order they are wired. The order is load-bearing:
+	// each area reads what earlier ones set (see "needs" and "sets" above
+	// each wire function). Their goroutines start only once all are wired
+	// (w.start), and stop on w.ctx; w.shutdown saves the state last.
 	w := &wiring{demoMode: demoMode, still: still, fixture: fixture, logFile: logFile, cfg: cfg, host: host, self: self}
+	w.ctx, w.cancel = context.WithCancel(context.Background())
+	w.errc = make(chan error, 4)
+	defer w.shutdown()                 // also when an area fails: what started stops, the state is saved
 	if err := w.agents(); err != nil { // wire_agents.go
 		return err
 	}
 	if err := w.loadWebSession(); err != nil { // wire_web.go
 		return err
 	}
-	w.hatsAndPets() // wire_hats.go
-	w.server()      // wire_web.go
-	w.promptQueue() // wire_queue.go
-	errc := make(chan error, 4)
+	w.hatsAndPets()   // wire_hats.go
+	w.server()        // wire_web.go
+	w.promptQueue()   // wire_queue.go
 	w.wifi()          // wire_link.go
 	w.admin()         // wire_admin.go
 	w.telegram()      // wire_telegram.go
@@ -144,38 +150,30 @@ func serve(args []string) error {
 	w.linksAndMap()   // wire_map.go
 	w.stuck()         // wire_agents.go
 	w.traffic()       // wire_map.go
-	defer w.cpu()()   // wire_cpu.go
+	w.cpu()           // wire_cpu.go
 	if !*demoMode {
-		defer w.slower()() // wire_cpu.go
+		w.slower() // wire_cpu.go
 	}
 	w.link()                            // wire_link.go
 	if err := w.devices(); err != nil { // wire_devices.go, wire_node.go
 		return err
 	}
-	w.adminRoutes() // wire_admin.go
-	w.listen(errc)  // wire_web.go
+	w.adminRoutes()                                                                      // wire_admin.go
+	w.listen()                                                                           // wire_web.go
+	w.run("stall watch", func(ctx context.Context) { watchStalls(ctx, paths.Socket()) }) // watchdog.go
 
-	st, petBook, stopTelegram := w.st, w.petBook, w.stopTelegram
-	go watchStalls(paths.Socket()) // watchdog.go
+	// Everything is wired: now the goroutines start.
 	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
+	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	defer signal.Stop(sig)
+	w.start()
 	select {
-	case err := <-errc:
-		stopTelegram() // first: a delivery under way finishes (10 s at most) before the flush
-		st.Flush()
-		_ = petBook.Save()
+	case err := <-w.errc:
 		return err
 	case s := <-sig:
-		stopTelegram() // first: a delivery under way finishes (10 s at most) before the flush
-		st.Flush()
-		_ = petBook.Save()
 		log.Printf("stopping (%s)", sigName(s))
-		return nil
-	case <-serveStop:
-		stopTelegram() // first: a delivery under way finishes (10 s at most) before the flush
-		st.Flush()
-		_ = petBook.Save()
+	case <-stop:
 		log.Printf("stopping (asked from Settings)")
-		return nil
 	}
+	return nil
 }

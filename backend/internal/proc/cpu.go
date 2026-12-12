@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os/exec"
@@ -85,11 +86,18 @@ func NewCPUMeter() *CPUMeter {
 	return &CPUMeter{samples: []cpuSample{s}, started: s}
 }
 
-// Run samples once a minute, forever. Over CPUBudget for the last ten
+// Run samples once a minute, until ctx ends. Over CPUBudget for the last ten
 // minutes, it logs the use and its biggest helpers, at most every ten
 // minutes.
-func (m *CPUMeter) Run() {
-	for range time.Tick(time.Minute) {
+func (m *CPUMeter) Run(ctx context.Context) {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
 		m.add(sampleNow())
 		if r := m.Report(); r.Last10 != nil && r.Last10.Percent > CPUBudget && time.Since(m.logged) >= 10*time.Minute {
 			m.logged = time.Now()

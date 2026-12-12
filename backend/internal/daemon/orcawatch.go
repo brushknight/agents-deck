@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -43,7 +44,7 @@ func orcaAgentID(pane string) string {
 
 // WatchOrca polls Orca every 2 seconds while it runs (no-op when it isn't
 // installed, or with "orca": false in config.json).
-func (d *Daemon) WatchOrca() {
+func (d *Daemon) WatchOrca(ctx context.Context) {
 	if d.Isolated { // a test deck: never other apps' sessions
 		return
 	}
@@ -70,7 +71,9 @@ func (d *Daemon) WatchOrca() {
 			logged = ""
 			d.syncOrca(snap)
 		}
-		time.Sleep(2 * time.Second)
+		if !wait(ctx, 2*time.Second) {
+			return
+		}
 	}
 }
 
