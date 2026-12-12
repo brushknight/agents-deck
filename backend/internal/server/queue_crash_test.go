@@ -222,13 +222,17 @@ func TestQueueMarkedBeforeTyping(t *testing.T) {
 }
 
 // errCtl calls before, then types or fails with err.
+// One prompt at a time, as the daemon's agent lock makes it.
 type errCtl struct {
 	*turnCtl
 	before func()
 	err    error
+	mu     sync.Mutex
 }
 
 func (c *errCtl) Prompt(id, text string, interrupt bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.before()
 	if c.err != nil {
 		return c.err
