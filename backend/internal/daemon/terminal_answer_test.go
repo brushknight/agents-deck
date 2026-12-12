@@ -25,9 +25,9 @@ func TestTerminalAnswersOnTmux(t *testing.T) {
 	dir := t.TempDir()
 	opts := []model.Option{{Key: "1", Label: "yes"}, {Key: "2", Label: "yes, and don't ask"}, {Key: "3", Label: "no"}}
 
-	menu := &store.Entry{TmuxName: "menu-" + store.NewID(), Menu: true, A: model.Agent{ID: store.NewID(), Tool: "claude",
+	menu := &store.Entry{Session: store.Tmux("menu-" + store.NewID()), Menu: true, A: model.Agent{ID: store.NewID(), Tool: "claude",
 		Status: model.Waiting, Cwd: dir, Waiting: &model.Prompt{ID: "p1", Kind: "question", Options: opts}}}
-	form := &store.Entry{TmuxName: "form-" + store.NewID(), A: model.Agent{ID: store.NewID(), Tool: "claude",
+	form := &store.Entry{Session: store.Tmux("form-" + store.NewID()), A: model.Agent{ID: store.NewID(), Tool: "claude",
 		Status: model.Waiting, Cwd: dir, Waiting: &model.Prompt{ID: "p2", Kind: "question", Options: opts}},
 		Form: &store.Form{PromptID: "p2", Typed: time.Now(), // just typed: no screen check yet
 			Questions: []store.FormQuestion{{Question: "toppings?", Multi: true, Options: []store.FormOption{{Label: "cheese"}, {Label: "olives"}}}},

@@ -63,7 +63,7 @@ func TestHandoff(t *testing.T) {
 	st.Account = accounts.Of
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	id := store.NewID()
-	st.Add(&store.Entry{TmuxName: "a-" + id, SessionID: sid, Transcript: src, Account: "work",
+	st.Add(&store.Entry{Session: store.Tmux("a-" + id), SessionID: sid, Transcript: src, Account: "work",
 		A: model.Agent{ID: id, Tool: "claude", Status: model.Error, Cwd: dir, Folder: filepath.Base(dir)}})
 	if err := tmux.NewSession("a-"+id, dir, nil, []string{"sleep", "60"}); err != nil { // the out-of-usage Claude
 		t.Fatal(err)

@@ -557,7 +557,7 @@ func (d *Daemon) Create(o controller.CreateOpts) (string, error) {
 		title = d.uniqueTitle(title)
 	}
 	id := store.NewID()
-	e := &store.Entry{TmuxName: "a-" + id}
+	e := &store.Entry{Session: store.Tmux("a-" + id)}
 	e.A = model.Agent{ID: id, Title: title, Tool: tool, Status: agent.FirstStatus(tool), Cwd: abs, Folder: filepath.Base(abs)}
 	e.TitleSet = titleSet
 

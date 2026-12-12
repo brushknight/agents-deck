@@ -17,7 +17,7 @@ func recordOf(e *Entry) agent.Record {
 
 // fromRecord is the entry of a kept agent, with nothing of this run yet.
 func fromRecord(r agent.Record) *Entry {
-	return &Entry{A: r.Agent, SessionID: r.SessionID, Transcript: r.Transcript, TmuxName: r.TmuxName,
+	return &Entry{A: r.Agent, SessionID: r.SessionID, Transcript: r.Transcript, Session: Tmux(r.TmuxName),
 		Sim: r.Sim, TitleSet: r.TitleSet, Account: r.Account, AttnHome: r.AttnHome, PromptN: r.PromptN, Form: r.Form,
 		WorkDay: r.WorkDay, Worked: r.Worked, Rank: r.Rank, ProjectSet: r.ProjectSet, ProjectID: r.ProjectID}
 }

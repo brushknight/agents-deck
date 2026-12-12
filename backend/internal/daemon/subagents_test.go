@@ -46,7 +46,7 @@ func TestSubagentsKeepAgentWorking(t *testing.T) {
 	for _, focused := range []bool{false, true} {
 		tr, add := subTranscript(t)
 		d := &Daemon{Store: store.New(nil, "test", "0")}
-		e := &store.Entry{Transcript: tr, TmuxName: "agent-k1", SessionID: "5e551011-aaaa-4bbb-8ccc-0123456789ab"}
+		e := &store.Entry{Transcript: tr, Session: store.Tmux("agent-k1"), SessionID: "5e551011-aaaa-4bbb-8ccc-0123456789ab"}
 		e.A = model.Agent{ID: "k1", Tool: "claude", Status: model.Running, StartedAt: time.Now().Add(-time.Hour)}
 		d.Store.Add(e)
 		add(subLaunch("a1111111111111111")) // launched in this run

@@ -24,7 +24,7 @@ const formAsk = `{"questions":[
 func formAgent(t *testing.T, d *Daemon, script string) string {
 	t.Helper()
 	id := store.NewID()
-	e := &store.Entry{TmuxName: "a-" + id, A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: t.TempDir()}}
+	e := &store.Entry{Session: store.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: t.TempDir()}}
 	d.Store.Add(e)
 	if err := tmux.NewSession(e.TmuxName, e.A.Cwd, nil, []string{"/bin/sh", "-c", script}); err != nil {
 		t.Fatal(err)
