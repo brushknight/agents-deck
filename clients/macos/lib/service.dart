@@ -381,6 +381,24 @@ class LocalDeckService implements DeckService {
     return lines.isEmpty ? null : lines.last;
   }
 
+  /// Where the dashboard listens. The service decides whether `config.json`
+  /// is broken: then it runs closed on the default address, and nothing is
+  /// read from the file here either.
+  Future<String> _dashboardAddr() async {
+    try {
+      final (code, body) = await _request('GET', '/admin/v1/system');
+      if (code == 200) {
+        final j = jsonDecode(body);
+        if (j is Map &&
+            j['configProblem'] is String &&
+            (j['configProblem'] as String).isNotEmpty) {
+          return '127.0.0.1:7340';
+        }
+      }
+    } catch (_) {}
+    return _localAddr();
+  }
+
   /// The dashboard's address from `config.json` (`localAddr`), loopback
   /// only, as the service itself insists.
   String _localAddr() {
@@ -408,7 +426,7 @@ class LocalDeckService implements DeckService {
       final j = jsonDecode(body);
       final login = j is Map && j['code'] is String ? j['code'] as String : '';
       if (login.isEmpty) return null;
-      return settingsLoginUrl(_localAddr(), login, page);
+      return settingsLoginUrl(await _dashboardAddr(), login, page);
     } catch (_) {
       unawaited(refresh());
       return null;

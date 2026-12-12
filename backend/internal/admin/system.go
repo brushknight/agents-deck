@@ -45,12 +45,16 @@ type System struct {
 	// CPU is the CPU guard: how busy the computer is and what is held.
 	// Absent while the guard is off.
 	CPU *cpuguard.State `json:"cpu,omitempty"`
+	// ConfigProblem: config.json was broken when the service started, and
+	// it runs closed until the file is fixed and it restarts.
+	ConfigProblem string `json:"configProblem,omitempty"`
 }
 
 // SystemNow is the status line's numbers.
 func (a *Admin) SystemNow() System {
 	var s System
 	s.Version, s.Platform, s.Install, s.Started = a.Version, a.Platform, a.Install, a.Started.UTC().Truncate(time.Second)
+	s.ConfigProblem = a.ConfigProblem
 	devs := a.deviceRows()
 	for _, d := range devs {
 		if d.State == "revoked" {
@@ -210,6 +214,9 @@ type Settings struct {
 	// service does: a change applies when it restarts.
 	Network        bool `json:"network"`
 	NetworkRunning bool `json:"networkRunning"`
+	// ConfigProblem: as System's. Network then says off: the file can't
+	// say otherwise.
+	ConfigProblem string `json:"configProblem,omitempty"`
 
 	// Magic: the magic trick (off by default). The giver and the receiver
 	// are device names (/admin/v1/devices; the receiver needs "motion").
@@ -261,7 +268,8 @@ func (a *Admin) SettingsNow() Settings {
 	s.CPUGuard = cpuguard.FromConfig(cfg["cpuGuard"])
 	s.StuckAfterMinutes = a.settings().stuck.from(cfg)
 	s.CountMessages = a.settings().messages.from(cfg)
-	s.Network = str(cfg, "deviceAddr", ":7341") != ""
+	s.Network = str(cfg, "deviceAddr", ":7341") != "" && a.ConfigProblem == ""
+	s.ConfigProblem = a.ConfigProblem
 	s.NetworkRunning = a.NetworkOn
 	if a.WifiSSID != nil {
 		s.Wifi.SSID = a.WifiSSID()

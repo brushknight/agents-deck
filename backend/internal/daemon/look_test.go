@@ -1,14 +1,13 @@
 package daemon
 
 import (
-	"fmt"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
@@ -21,14 +20,7 @@ import (
 func TestFailedLookExitsNoOne(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("AGENTSTERM_HOME", home)
-	old := tmux.Socket
-	tmux.Socket = fmt.Sprintf("agentsdeck-test-k%d", os.Getpid()) // never the deck's own server
-	t.Cleanup(func() {
-		if _, err := exec.LookPath(tmux.Bin); err == nil {
-			exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run()
-		}
-		tmux.Socket = old
-	})
+	tmuxtest.Own(t, "k") // never the deck's own server
 	oldLook := look
 	t.Cleanup(func() { look = oldLook })
 

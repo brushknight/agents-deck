@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -30,9 +30,7 @@ func TestPromptIntoTmux(t *testing.T) {
 	}
 	fastPrompts(t)
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
-	old := tmux.Socket
-	tmux.Socket = fmt.Sprintf("agentsdeck-test-p%d", os.Getpid())
-	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
+	tmuxtest.Own(t, "p")
 	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true"}
 
 	keys := filepath.Join(t.TempDir(), "keys")
@@ -85,9 +83,7 @@ func TestPromptIntoTmux(t *testing.T) {
 func TestPromptReadOnlyAndHarness(t *testing.T) {
 	fastPrompts(t)
 	// A tmux server of its own, so nothing here can type into a real one.
-	old := tmux.Socket
-	tmux.Socket = fmt.Sprintf("agentsdeck-test-r%d", os.Getpid())
-	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
+	tmuxtest.Own(t, "r")
 	d := &Daemon{Store: store.New(nil, "test", "0")}
 	d.Store.Add(&store.Entry{External: true, A: model.Agent{ID: "live1", Tool: "claude", Status: model.Idle, External: true}})
 	d.Store.Add(&store.Entry{External: true, A: model.Agent{ID: "cdx1", Tool: "codex", Status: model.Idle, External: true}})
