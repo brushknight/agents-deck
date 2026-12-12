@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"log"
 	"strings"
 
@@ -30,7 +31,8 @@ func (w *wiring) agents() error {
 	var fleet *demo.Demo
 	var usageEverySession func(bool) error // nil in a demo
 	if *demoMode {
-		st = store.New("", strings.TrimSuffix(host, ".local")+" (demo)", version)
+		st = store.New(nil, strings.TrimSuffix(host, ".local")+" (demo)", version)
+		st.Telegram = paths.Telegram()
 		var d *demo.Demo
 		var err error
 		if *fixture != "" {
@@ -46,10 +48,11 @@ func (w *wiring) agents() error {
 		}
 		d.Still = *still
 		fleet = d
-		go d.Run()
+		w.run("demo fleet", d.Run)
 		ctl = d
 	} else {
-		st = store.New(paths.Agents(), strings.TrimSuffix(host, ".local"), version)
+		st = store.New(filestore.AgentFile{Path: paths.Agents()}, strings.TrimSuffix(host, ".local"), version)
+		st.Telegram = paths.Telegram()
 		st.Load()
 		d, err := daemon.New(st, cfg.Config, self)
 		if err != nil {
@@ -59,24 +62,25 @@ func (w *wiring) agents() error {
 		if d.Isolated {
 			log.Printf("test deck (%s): not watching other apps (Orca, cmux, herdr, Codex, Claude sessions started elsewhere)", paths.Data())
 		}
-		d.Adopt()
-		go d.Run()
-		go d.WatchCodex()
-		go d.WatchLimits()
+		d.Adopt() // agents lost with the tmux server: AutoRestores brings them back
+		w.run("agents", d.Run)
+		w.run("auto-restore", d.AutoRestores)
+		w.run("codex", d.WatchCodex)
+		w.run("limits", d.WatchLimits)
 		if d.Cfg.UsageEverySession {
 			// Accounts added since, and an app that moved, get it too.
-			go func() {
+			w.run("usage from every session", func(context.Context) {
 				if err := d.UsageEverySession(true); err != nil {
 					log.Printf("usage from every session: %v", err)
 				}
-			}()
+			})
 		}
 		usageEverySession = d.UsageEverySession
 		countMessages = d.CountMessages
-		go d.WatchOrca()
-		go d.WatchHerdr()
-		go d.WatchCmux()
-		go d.WatchLive()
+		w.run("orca", d.WatchOrca)
+		w.run("herdr", d.WatchHerdr)
+		w.run("cmux", d.WatchCmux)
+		w.run("claude sessions", d.WatchLive)
 		ctl, lc = d, d
 	}
 
@@ -92,7 +96,7 @@ func (w *wiring) stuck() {
 
 	// Stuck agents: the setting, and a watcher for the time passing.
 	st.StuckAfter = adm.StuckAfter
-	go st.WatchStuck(context.Background())
+	w.run("stuck agents", st.WatchStuck)
 }
 
 // demoHats gives a demo agent its hat: one picked by hand on a screen, else

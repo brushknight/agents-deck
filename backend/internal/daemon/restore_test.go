@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,7 +27,7 @@ func TestLostWithTmuxAndRestore(t *testing.T) {
 	tmux.Socket = fmt.Sprintf("agentsdeck-test-r%d", os.Getpid())
 	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
 
-	st := store.New(filepath.Join(home, "agents.json"), "test", "0")
+	st := store.New(filestore.AgentFile{Path: filepath.Join(home, "agents.json")}, "test", "0")
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	dir := t.TempDir()
 	a, err := d.Create(server.CreateOpts{Dir: dir, Tool: "shell"})
@@ -39,7 +40,7 @@ func TestLostWithTmuxAndRestore(t *testing.T) {
 	}
 	st.Place(b, 9) // restore must keep board positions
 	sim := store.NewID()
-	st.Add(&store.Entry{TmuxName: "a-" + sim, Sim: true, A: model.Agent{ID: sim, Tool: "claude", Status: model.Idle, Cwd: dir}})
+	st.Add(&store.Entry{Session: store.Tmux("a-" + sim), Sim: true, A: model.Agent{ID: sim, Tool: "claude", Status: model.Idle, Cwd: dir}})
 	if !tmux.ServerRunning() {
 		t.Fatal("tmux server should be up")
 	}

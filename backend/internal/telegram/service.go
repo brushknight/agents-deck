@@ -107,7 +107,7 @@ func (s *Service) changed() {
 
 func (s *Service) logf(format string, args ...any) {
 	if s.Logf != nil {
-		s.Logf(format, args...)
+		s.Logf(format, briefArgs(args)...) // files by base name
 	}
 }
 

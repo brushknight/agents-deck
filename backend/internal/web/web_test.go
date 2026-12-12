@@ -27,7 +27,7 @@ func get(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
 
 // Every page and every file it loads is served by the dashboard listener.
 func TestPagesAndFilesServed(t *testing.T) {
-	s := &server.Server{Store: store.New("", "test", "0"), Static: web.Static(), WebSession: "x", LocalAddr: "127.0.0.1:7340"}
+	s := &server.Server{Store: store.New(nil, "test", "0"), Static: web.Static(), WebSession: "x", LocalAddr: "127.0.0.1:7340"}
 	h := s.LocalHandler()
 	for _, page := range []string{"/", "/settings", "/settings/"} {
 		w := get(t, h, page)

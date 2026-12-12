@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/paths"
 )
 
 // No test looks at the real computer's programs, apps or login shell.
@@ -269,5 +270,33 @@ func TestAccountDefault(t *testing.T) {
 	}
 	if d := accounts.Default(); d.Name != "side" {
 		t.Errorf("a refused call changed the default to %q", d.Name)
+	}
+}
+
+// A demo deck shows your accounts but never changes them: they live in the
+// data folder's config.json.
+func TestDemoLeavesAccountsAlone(t *testing.T) {
+	r := newRig(t)
+	r.a.Demo = true
+	home := t.TempDir()
+	if err := accounts.Save([]accounts.Account{
+		{Name: "work", Dir: filepath.Join(home, "work"), Color: "teal"},
+		{Name: "side", Dir: filepath.Join(home, "side"), Color: "pink"},
+	}, "work"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = accounts.Save(nil, "") })
+	before, err := os.ReadFile(paths.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := r.do(t, "POST", "/admin/v1/accounts/side/default", ""); code != 409 {
+		t.Errorf("default on a demo: %d, want 409", code)
+	}
+	if code, _ := r.do(t, "POST", "/admin/v1/accounts/work/color", `{"color": "yellow"}`); code != 409 {
+		t.Errorf("colour on a demo: %d, want 409", code)
+	}
+	if after, _ := os.ReadFile(paths.Config()); string(after) != string(before) {
+		t.Errorf("config.json changed:\n%s\nwas:\n%s", after, before)
 	}
 }

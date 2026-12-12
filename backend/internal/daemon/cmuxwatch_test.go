@@ -36,7 +36,7 @@ func cmuxList(lifecycle string, at float64) []cmux.Session {
 }
 
 func TestCmuxAgentsOnTheDeck(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := &fakeCmux{screen: questionScreen}
 	d.cmux.dial = func() cmuxAPI { return f }
 	id := cmuxAgentID("S1")
@@ -125,7 +125,7 @@ func TestCmuxInterrupted(t *testing.T) {
 }
 
 func TestCmuxWithoutSocketAccess(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := &fakeCmux{err: cmux.ErrDenied}
 	d.cmux.dial = func() cmuxAPI { return f }
 	id := cmuxAgentID("S1")
@@ -144,7 +144,7 @@ func TestCmuxWithoutSocketAccess(t *testing.T) {
 
 // A question form in cmux: the tab on screen, ticks and all; "next" is typed as Tab.
 func TestCmuxQuestionForm(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := &fakeCmux{screen: "←  ☒ Color  ☐ Toppings  ✔ Submit  →\n\nWhich toppings?\n\n❯ 1. [ ] Cheese\n  2. [✔] Ham\n  3. [ ] Type something\n     Submit\n  4. Chat about this\n"}
 	d.cmux.dial = func() cmuxAPI { return f }
 	id := cmuxAgentID("S1")

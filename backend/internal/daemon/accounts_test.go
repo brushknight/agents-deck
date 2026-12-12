@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,11 +59,11 @@ func TestHandoff(t *testing.T) {
 	if err := os.WriteFile(src, []byte(`{"type":"user"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st := store.New(filepath.Join(home, "agents.json"), "test", "0")
+	st := store.New(filestore.AgentFile{Path: filepath.Join(home, "agents.json")}, "test", "0")
 	st.Account = accounts.Of
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	id := store.NewID()
-	st.Add(&store.Entry{TmuxName: "a-" + id, SessionID: sid, Transcript: src, Account: "work",
+	st.Add(&store.Entry{Session: store.Tmux("a-" + id), SessionID: sid, Transcript: src, Account: "work",
 		A: model.Agent{ID: id, Tool: "claude", Status: model.Error, Cwd: dir, Folder: filepath.Base(dir)}})
 	if err := tmux.NewSession("a-"+id, dir, nil, []string{"sleep", "60"}); err != nil { // the out-of-usage Claude
 		t.Fatal(err)

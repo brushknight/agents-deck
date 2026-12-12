@@ -19,7 +19,7 @@ func TestAnswerInAppTypesTheKey(t *testing.T) {
 	for _, key := range []string{"2", ""} {
 		term := &memory.Terminal{}
 		term.Start("t1", "")
-		d := &Daemon{Store: store.New("", "test", "0")}
+		d := &Daemon{Store: store.New(nil, "test", "0")}
 		id := store.NewID()
 		d.Store.Add(&store.Entry{External: true, A: model.Agent{ID: id, Tool: "claude", App: "orca", Status: model.Waiting, External: true,
 			Waiting: &model.Prompt{ID: "p1", Kind: "question", Options: []model.Option{{Key: key, Label: "yes"}}}}})

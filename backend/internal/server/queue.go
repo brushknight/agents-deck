@@ -19,6 +19,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	queuerule "github.com/brushknight/agents-deck/backend/internal/domain/queue"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/redact"
@@ -208,11 +209,6 @@ func (d *delivery) inFlight(id string) bool {
 	}
 	return sent || held
 }
-
-// trustsStatus: the deck sees this agent start and end its turns (Claude
-// through its hooks, an agent in an app through the app). Other tools show
-// "running" or "idle" without knowing.
-func trustsStatus(a model.Agent) bool { return a.Tool == "claude" || a.App != "" }
 
 // prompt types text into the agent through the Prompter. The Prompter lets
 // one action at a time reach an agent (the daemon's agent lock), whichever
@@ -407,18 +403,23 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 	e, ok := s.Store.Get(id)
 	d.mu.Lock()
 	d.init()
-	if !ok {
-		if d.missing[id].IsZero() {
-			d.missing[id] = now
-		}
-		gone := now.Sub(d.missing[id]) >= queueGone
-		if !gone {
-			d.mu.Unlock()
-			return false
-		}
+	sent, isSent := d.sent[id]
+	held, isHeld := d.held[id]
+	dec := queuerule.Decide(
+		queuerule.Agent{OnDeck: ok, Status: e.A.Status, Since: e.A.StatusSince, Trusted: queuerule.Trusts(e.A)},
+		queuerule.Marks{Missing: d.missing[id], Sent: isSent, SentAt: sent.at, SentSince: sent.since,
+			Held: isHeld, HeldSince: held.since, Retry: d.retry[id]},
+		now, queuerule.Timing{TurnWait: queueTurnWait, Gone: queueGone})
+	if dec.NoteMissing {
+		d.missing[id] = now
+	}
+	if ok {
+		delete(d.missing, id)
+	}
+	switch dec.Step {
+	case queuerule.Drop:
 		// Forget the agent, so the next pass doesn't look at it again: a
 		// delivered prompt kept in sent would bring it back every pass.
-		_, wasSent := d.sent[id]
 		delete(d.sent, id)
 		delete(d.held, id)
 		delete(d.retry, id)
@@ -431,58 +432,35 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 		for _, it := range dropped {
 			s.auditQueue(it, "drop queued prompt", http.StatusGone, "the agent left the deck")
 		}
-		return wasSent || len(dropped) > 0
-	}
-	delete(d.missing, id)
-	// Only an idle agent takes the next one: running finishes its turn,
-	// waiting needs your answer first, starting gets ready.
-	if e.A.Status != model.Idle {
-		d.mu.Unlock()
-		return false
-	}
-	if m, ok := d.sent[id]; ok {
-		if e.A.StatusSince.Equal(m.since) { // no turn seen since it was typed in
-			if now.Sub(m.at) < queueTurnWait {
-				d.mu.Unlock()
-				return false // the last one hasn't started its turn yet
-			}
-			if trustsStatus(e.A) {
-				// It started no turn: it wasn't taken (a question or picker the
-				// deck read as idle ate it). Back to the front of the queue,
-				// which holds; typing the next one into the same state would
-				// lose it too.
-				delete(d.sent, id)
-				d.held[id] = heldMark{since: e.A.StatusSince, why: heldNotTaken}
-				if err := s.Queue.PutBack(m.item); err != nil {
-					d.unsave(m.item, true, err)
-				}
-				d.mu.Unlock()
-				log.Printf("queue %s: %s started no turn: back in the queue, which holds until the agent's status changes", id, m.item.ID)
-				s.auditQueue(m.item, "queued prompt not taken", http.StatusConflict, "it started no turn; the queue holds")
-				return true
-			}
-		}
-		// Its turn ended (idle since a later time), or a tool the deck can't
-		// see: it was taken, and leaves the file.
+		return isSent || len(dropped) > 0
+	case queuerule.NotTaken:
+		// A question or picker the deck read as idle ate it. Back to the
+		// front of the queue, which holds; typing the next one into the same
+		// state would lose it too.
 		delete(d.sent, id)
-		if err := s.Queue.Done(m.item.ID); err != nil {
-			d.unsave(m.item, false, err)
+		d.held[id] = heldMark{since: e.A.StatusSince, why: heldNotTaken}
+		if err := s.Queue.PutBack(sent.item); err != nil {
+			d.unsave(sent.item, true, err)
+		}
+		d.mu.Unlock()
+		log.Printf("queue %s: %s started no turn: back in the queue, which holds until the agent's status changes", id, sent.item.ID)
+		s.auditQueue(sent.item, "queued prompt not taken", http.StatusConflict, "it started no turn; the queue holds")
+		return true
+	}
+	if dec.Taken {
+		delete(d.sent, id)
+		if err := s.Queue.Done(sent.item.ID); err != nil {
+			d.unsave(sent.item, false, err)
 		}
 	}
-	if h, ok := d.held[id]; ok {
-		if h.since.IsZero() { // held at the start, before the agent was seen
-			d.held[id] = heldMark{since: e.A.StatusSince, why: h.why}
-			d.mu.Unlock()
-			return false
-		}
-		if e.A.StatusSince.Equal(h.since) {
-			d.mu.Unlock()
-			return false // still in the state that ate the last one
-		}
-		delete(d.held, id) // its status moved: a turn ran, or the question was answered
+	if dec.AdoptHold {
+		d.held[id] = heldMark{since: e.A.StatusSince, why: held.why}
+	}
+	if dec.Lift {
+		delete(d.held, id)
 		log.Printf("queue %s: no longer held", id)
 	}
-	if now.Before(d.retry[id]) {
+	if dec.Step != queuerule.Deliver {
 		d.mu.Unlock()
 		return false
 	}

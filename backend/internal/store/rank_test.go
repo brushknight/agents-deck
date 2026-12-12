@@ -12,7 +12,7 @@ import (
 
 func TestRank(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
-	s := New(path, "test", "0")
+	s := New(fileAt(path), "test", "0")
 	s.Add(&Entry{A: model.Agent{ID: "a1"}})
 	s.Add(&Entry{A: model.Agent{ID: "b2"}})
 	if r, ok := s.Rank("a1"); !ok || r != DefaultRank {
@@ -41,7 +41,7 @@ func TestRank(t *testing.T) {
 	}
 	old := strings.Replace(string(raw), `"rank": 50`, `"promptN": 0`, 1)
 	os.WriteFile(path, []byte(old), 0o600)
-	s2 := New(path, "test", "0")
+	s2 := New(fileAt(path), "test", "0")
 	s2.Load()
 	if r, _ := s2.Rank("a1"); r != 0 {
 		t.Errorf("a1 after a restart: %d", r)
@@ -61,7 +61,7 @@ func TestRank(t *testing.T) {
 }
 
 func TestSetProject(t *testing.T) {
-	s := New("", "test", "0")
+	s := New(nil, "test", "0")
 	garden := &model.Project{ID: "p01", Name: "Garden app"}
 	pond := &model.Project{ID: "p02", Name: "Pond"}
 	s.Project = func(cwd string) (*model.Project, string) {
@@ -105,7 +105,7 @@ func TestSetProject(t *testing.T) {
 }
 
 func TestRemovedHook(t *testing.T) {
-	s := New("", "test", "0")
+	s := New(nil, "test", "0")
 	var told []string
 	s.Removed = func(id string) {
 		if _, ok := s.Get(id); ok {
@@ -127,7 +127,7 @@ func TestRemovedHook(t *testing.T) {
 // in the agent's snapshot: a saved "rank": 0 would read as a rank of 0.
 func TestSavedRecordRank(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
-	s := New(path, "test", "0")
+	s := New(fileAt(path), "test", "0")
 	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "a1"}})
 	s.Add(&Entry{A: model.Agent{ID: "b2", Title: "b2"}})
 	if err := s.SetRank("b2", 0); err != nil {
@@ -157,7 +157,7 @@ func TestSavedRecordRank(t *testing.T) {
 			}
 		}
 	}
-	l := New(path, "test", "0")
+	l := New(fileAt(path), "test", "0")
 	l.Load()
 	if a, _ := l.Rank("a1"); a != DefaultRank {
 		t.Errorf("a1 reloaded at %d", a)

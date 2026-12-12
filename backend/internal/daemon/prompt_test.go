@@ -33,11 +33,11 @@ func TestPromptIntoTmux(t *testing.T) {
 	old := tmux.Socket
 	tmux.Socket = fmt.Sprintf("agentsdeck-test-p%d", os.Getpid())
 	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
-	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true"}
+	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true"}
 
 	keys := filepath.Join(t.TempDir(), "keys")
 	id := store.NewID()
-	e := &store.Entry{TmuxName: "a-" + id, A: model.Agent{ID: id, Tool: "claude", Status: model.Idle, Cwd: t.TempDir()}}
+	e := &store.Entry{Session: store.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: model.Idle, Cwd: t.TempDir()}}
 	d.Store.Add(e)
 	// Like Claude Code: asks for bracketed paste, reads raw keys.
 	script := `printf '\033[?2004h'; stty raw -echo; exec dd bs=1 of=` + keys + ` 2>/dev/null`
@@ -88,7 +88,7 @@ func TestPromptReadOnlyAndHarness(t *testing.T) {
 	old := tmux.Socket
 	tmux.Socket = fmt.Sprintf("agentsdeck-test-r%d", os.Getpid())
 	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	d.Store.Add(&store.Entry{External: true, A: model.Agent{ID: "live1", Tool: "claude", Status: model.Idle, External: true}})
 	d.Store.Add(&store.Entry{External: true, A: model.Agent{ID: "cdx1", Tool: "codex", Status: model.Idle, External: true}})
 	d.Store.Add(&store.Entry{A: model.Agent{ID: "noterm", Tool: "shell", Status: model.Idle}}) // no tmux session name
@@ -100,7 +100,7 @@ func TestPromptReadOnlyAndHarness(t *testing.T) {
 
 	f := &fakeHerdr{}
 	d.herdr.dial = func(string) herdrAPI { return f }
-	d.Store.Add(&store.Entry{HerdrPane: "w1:p2", A: model.Agent{ID: "h1", Tool: "claude", Status: model.Idle, External: true, App: "herdr"}})
+	d.Store.Add(&store.Entry{Session: store.Herdr("", "w1:p2"), A: model.Agent{ID: "h1", Tool: "claude", Status: model.Idle, External: true, App: "herdr"}})
 	if err := d.Prompt("h1", "one\ntwo", false); err != nil {
 		t.Fatal(err)
 	}

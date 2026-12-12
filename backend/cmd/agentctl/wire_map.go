@@ -4,6 +4,7 @@ import (
 	"log"
 
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/traffic"
@@ -18,11 +19,7 @@ func (w *wiring) linksAndMap() {
 
 	// Links between agents (a demo keeps them in memory); removing an agent
 	// removes its links. An agent's project can be set by hand, by id.
-	linksPath := paths.Links()
-	if *demoMode {
-		linksPath = ""
-	}
-	linkBook, err := links.Open(linksPath)
+	linkBook, err := openLinks(*demoMode)
 	if err != nil {
 		log.Printf("links: %v", err)
 	}
@@ -64,4 +61,13 @@ func (w *wiring) traffic() {
 	}
 	// MCP's project tools change the same list, through the same checks.
 	srv.Projects = adm.MCPProjects()
+}
+
+// openLinks is the links book: in memory for a demo, else links.json in the
+// data folder, saved on every change.
+func openLinks(demo bool) (*links.Book, error) {
+	if demo {
+		return links.New(nil, nil), nil
+	}
+	return filestore.OpenLinks(paths.Links())
 }

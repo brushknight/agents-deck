@@ -51,7 +51,7 @@ func (o *liveOrca) refuse(what string) error {
 // deckAgents is what the deck shows for a snapshot: syncOrca on a fresh
 // in-memory store, without the fields set from the clock or by chance.
 func deckAgents(o *liveOrca, snap orca.Snapshot) []model.Agent {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	d.orca.client = o
 	d.syncOrca(snap)
 	var out []model.Agent

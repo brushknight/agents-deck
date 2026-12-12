@@ -38,9 +38,11 @@ func TestPromptClean(t *testing.T) {
 		{"plain prompt", false, "fix it", "\x1b[200~fix it\x1b[201~<Enter>"},
 	} {
 		mem := &memory.Terminal{}
-		d := &Daemon{Store: store.New("", "test", "0"), term: mem}
+		d := &Daemon{Store: store.New(nil, "test", "0"), term: mem}
 		id := store.NewID()
-		d.Store.Add(&store.Entry{TmuxName: "a-" + id, A: model.Agent{ID: id, Tool: "claude", Status: model.Idle}})
+		e := &store.Entry{A: model.Agent{ID: id, Tool: "claude", Status: model.Idle}}
+		e.TmuxName = "a-" + id
+		d.Store.Add(e)
 		mem.Start("a-"+id, "")
 		var err error
 		if c.clean {
@@ -76,9 +78,11 @@ func TestPromptCleanWithoutTheKeys(t *testing.T) {
 	fastPrompts(t)
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	mem := &memory.Terminal{}
-	d := &Daemon{Store: store.New("", "test", "0"), term: noLineTerm{mem}}
+	d := &Daemon{Store: store.New(nil, "test", "0"), term: noLineTerm{mem}}
 	id := store.NewID()
-	d.Store.Add(&store.Entry{TmuxName: "a-" + id, A: model.Agent{ID: id, Tool: "claude", Status: model.Idle}})
+	e := &store.Entry{A: model.Agent{ID: id, Tool: "claude", Status: model.Idle}}
+	e.TmuxName = "a-" + id
+	d.Store.Add(e)
 	mem.Start("a-"+id, "")
 	if err := d.PromptClean(id, "fix it"); err != nil {
 		t.Fatal(err)
