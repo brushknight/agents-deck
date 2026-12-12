@@ -249,13 +249,9 @@ func herdrTitle(r herdrRow) string {
 
 // ---- actions --------------------------------------------------------------
 
-// herdrFocus shows the agent's pane in herdr and brings up the terminal tab
-// herdr runs in.
-func (d *Daemon) herdrFocus(e store.Entry) error {
-	d.Store.Update(e.A.ID, func(x *store.Entry) bool { was := x.A.Unseen; x.A.Unseen = false; return was })
-	if err := d.herdrClient(e.HerdrSocket).Focus(e.HerdrPane); err != nil {
-		return err
-	}
+// herdrRaise brings up the terminal tab herdr runs in, once herdr shows the
+// agent's pane.
+func (d *Daemon) herdrRaise(e store.Entry) error {
 	ttys := herdr.ClientTTYs(herdr.SessionName(e.HerdrSocket))
 	if len(ttys) == 0 {
 		return errors.New("herdr isn't open in a terminal: run herdr to see it")
@@ -269,16 +265,6 @@ func (d *Daemon) herdrFocus(e store.Entry) error {
 	}
 	log.Printf("focus %s (herdr): %s", e.A.ID, how)
 	return nil
-}
-
-// herdrSend types the option's key into the agent's pane.
-func (d *Daemon) herdrSend(e store.Entry, key string) error {
-	return d.herdrClient(e.HerdrSocket).SendText(e.HerdrPane, key)
-}
-
-// herdrInterrupt presses Esc, which stops the agent's current turn.
-func (d *Daemon) herdrInterrupt(e store.Entry) error {
-	return d.herdrClient(e.HerdrSocket).SendKeys(e.HerdrPane, "esc")
 }
 
 // herdrHide keeps a herdr agent off the board until its state changes.

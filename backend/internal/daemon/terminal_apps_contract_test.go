@@ -3,176 +3,29 @@
 package daemon
 
 import (
-	"bufio"
-	"encoding/json"
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal/terminaltest"
 	"github.com/brushknight/agents-deck/backend/internal/cmux"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/orca"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
-// The terminal contract (terminal_contract_test.go) for the apps that run
-// agents themselves. None of them is asked: Orca's CLI is this test binary
-// playing it (TestMain), and herdr's and cmux's sockets are served by the
-// test. Both answer from testdata/terminal/<app>.json, the answers each app
-// gives in the shape its client reads, and refuse anything not recorded
-// there. Orca's runtime file, herdr's sockets and cmux's state files all
-// point into the test's own folders.
-
-// recording is one app's answers: testdata/terminal/<app>.json.
-type recording struct {
-	Handle    string          `json:"handle"`
-	Screen    string          `json:"screen"` // what capture gives back, exactly
-	Exchanges []exchange      `json:"exchanges"`
-	Gone      json.RawMessage `json:"gone"`  // the answer to anything once the agent is gone
-	Hooks     json.RawMessage `json:"hooks"` // cmux: its Claude hooks' state file
-}
-
-// exchange is one request the deck makes for an ask, and the app's answer.
-type exchange struct {
-	Ask     string          `json:"ask"`
-	Request json.RawMessage `json:"request"` // Orca: the CLI's arguments; herdr, cmux: method and params
-	Answer  json.RawMessage `json:"answer"`  // a JSON string is sent as plain text
-}
-
-func loadRecording(t *testing.T, app string) recording {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", "terminal", app+".json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var r recording
-	if err := json.Unmarshal(b, &r); err != nil {
-		t.Fatalf("%s.json: %v", app, err)
-	}
-	return r
-}
-
-// canon is a request in one spelling: keys sorted, no spaces.
-func canon(raw []byte) string {
-	var v any
-	if json.Unmarshal(raw, &v) != nil {
-		return "unreadable " + string(raw)
-	}
-	b, _ := json.Marshal(v)
-	return string(b)
-}
-
-// line is an answer as the app writes it: one line.
-func (x exchange) line() []byte { return answerLine(x.Answer) }
-
-func answerLine(raw json.RawMessage) []byte {
-	var text string
-	if json.Unmarshal(raw, &text) == nil {
-		return []byte(text)
-	}
-	return []byte(canon(raw))
-}
-
-// answer finds the recorded answer to a request.
-func (r recording) answer(req string, gone bool) ([]byte, bool) {
-	if gone {
-		return answerLine(r.Gone), true
-	}
-	for _, x := range r.Exchanges {
-		if canon(x.Request) == req {
-			return x.line(), true
-		}
-	}
-	return nil, false
-}
-
-// want is what the deck must send for each ask, one request a line.
-func (r recording) want() map[string]string {
-	w := map[string]string{}
-	for _, x := range r.Exchanges {
-		w[x.Ask] += canon(x.Request) + "\n"
-	}
-	return w
-}
-
-// appLog keeps the requests an app got, in order.
-type appLog struct {
-	mu   sync.Mutex
-	got  []string
-	gone bool
-}
-
-func (l *appLog) add(req string) {
-	l.mu.Lock()
-	l.got = append(l.got, req)
-	l.mu.Unlock()
-}
-
-// sent is what arrived since the last call, one request a line.
-func (l *appLog) sent(*testing.T, string) string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	s := ""
-	for _, r := range l.got {
-		s += r + "\n"
-	}
-	l.got = nil
-	return s
-}
-
-// serveRecording answers a herdr or cmux socket from the recording: one
-// request a connection, one line each way, as both apps do.
-func serveRecording(t *testing.T, r recording, log *appLog, unexpected []byte) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "i00") // short: socket paths have a length limit
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	path := filepath.Join(dir, "app.sock")
-	l, err := net.Listen("unix", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { l.Close() })
-	go func() {
-		for {
-			c, err := l.Accept()
-			if err != nil {
-				return
-			}
-			line, _ := bufio.NewReader(c).ReadBytes('\n')
-			var req struct {
-				Method string          `json:"method"`
-				Params json.RawMessage `json:"params"`
-			}
-			_ = json.Unmarshal(line, &req)
-			key := canon([]byte(`{"method":` + mustJSON(req.Method) + `,"params":` + string(req.Params) + `}`))
-			log.add(key)
-			log.mu.Lock()
-			gone := log.gone
-			log.mu.Unlock()
-			ans, ok := r.answer(key, gone)
-			if !ok {
-				ans = unexpected
-			}
-			_, _ = c.Write(append(ans, '\n'))
-			c.Close()
-		}
-	}()
-	return path
-}
-
-func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
+// The terminal contract (terminal_contract_test.go) through the daemon, for
+// the apps that run agents themselves. None of them is asked: they answer
+// from their recordings (terminaltest), herdr and cmux on sockets the test
+// serves, Orca's CLI played by this test binary (TestMain). Orca's runtime
+// file, herdr's sockets and cmux's state files all point into the test's
+// own folders.
 
 func TestTerminalContractHerdr(t *testing.T) {
-	r := loadRecording(t, "herdr")
-	log := &appLog{}
-	sock := serveRecording(t, r, log, []byte(`{"id":"agentsdeck","error":{"code":"unexpected","message":"not in the recording"}}`))
+	r := terminaltest.Load(t, "herdr")
+	fake, sock := terminaltest.Serve(t, r, `{"id":"agentsdeck","error":{"code":"unexpected","message":"not in the recording"}}`)
 	t.Setenv("HERDR_SOCKET_PATH", sock)
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	fastPrompts(t)
@@ -184,12 +37,12 @@ func TestTerminalContractHerdr(t *testing.T) {
 			A: model.Agent{ID: id, Tool: "claude", External: true, App: "herdr", Status: model.Running}})
 	}
 	add()
-	h, _ := d.harnessOf(mustGet(t, d, id))
+	app, hd, _ := d.appOf(mustGet(t, d, id))
 	c := d.herdrClient(sock)
 	runTerminalContract(t, contractTerm{
 		handle:    r.Handle,
-		typ:       func(text string) error { return h.prompt(mustGet(t, d, id), text) },
-		keys:      func(key string) error { return h.send(mustGet(t, d, id), key) },
+		typ:       func(text string) error { return typePrompt(app, hd, text) },
+		keys:      func(key string) error { return app.Send(hd, key) },
 		interrupt: func() error { return d.interrupt(id) },
 		// Daemon.herdrFocus then raises the terminal herdr runs in, on the
 		// Mac: the contract stops at herdr.
@@ -204,29 +57,26 @@ func TestTerminalContractHerdr(t *testing.T) {
 			}
 			return panes, err
 		},
-		sent:   log.sent,
-		want:   r.want(),
+		sent:   fake.Sent,
+		want:   r.Want(),
 		screen: r.Screen,
-		gone: func(*testing.T) {
+		gone: func(t *testing.T) {
 			add()
-			log.mu.Lock()
-			log.gone = true
-			log.mu.Unlock()
+			fake.Gone(t)
 		},
 	})
 }
 
 func TestTerminalContractCmux(t *testing.T) {
-	r := loadRecording(t, "cmux")
+	r := terminaltest.Load(t, "cmux")
 	// Once cmux lets the deck in, Client.Focus brings the cmux app forward
 	// on the Mac: the recording must keep cmux refusing.
 	for _, x := range r.Exchanges {
-		if x.Ask == "focus" && !strings.Contains(strings.ToLower(string(x.line())), "access denied") {
-			t.Fatalf("cmux.json: the focus answer must be cmux's refusal, or the test opens cmux: %s", x.line())
+		if x.Ask == "focus" && !strings.Contains(strings.ToLower(string(x.Line())), "access denied") {
+			t.Fatalf("cmux.json: the focus answer must be cmux's refusal, or the test opens cmux: %s", x.Line())
 		}
 	}
-	log := &appLog{}
-	sock := serveRecording(t, r, log, []byte(`{"ok":false,"id":"agentsdeck","error":{"code":"unexpected","message":"not in the recording"}}`))
+	fake, sock := terminaltest.Serve(t, r, `{"ok":false,"id":"agentsdeck","error":{"code":"unexpected","message":"not in the recording"}}`)
 	t.Setenv("CMUX_SOCKET_PATH", sock)
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	home := t.TempDir()
@@ -236,12 +86,7 @@ func TestTerminalContractCmux(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A session counts while its process lives: the test's own stands in.
-	var hookFile string
-	if err := json.Unmarshal(r.Hooks, &hookFile); err != nil {
-		t.Fatal(err)
-	}
-	hookFile = strings.ReplaceAll(hookFile, `"pid": 0`, `"pid": `+mustJSON(os.Getpid()))
-	if err := os.WriteFile(hooks, []byte(hookFile), 0o600); err != nil {
+	if err := os.WriteFile(hooks, []byte(r.HooksFile(os.Getpid())), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	fastPrompts(t)
@@ -254,12 +99,12 @@ func TestTerminalContractCmux(t *testing.T) {
 			A: model.Agent{ID: id, Tool: "claude", External: true, App: "cmux", Status: model.Running}})
 	}
 	add()
-	h, _ := d.harnessOf(mustGet(t, d, id))
+	app, hd, _ := d.appOf(mustGet(t, d, id))
 	c := d.cmuxClient()
 	runTerminalContract(t, contractTerm{
 		handle:    r.Handle,
-		typ:       func(text string) error { return h.prompt(mustGet(t, d, id), text) },
-		keys:      func(key string) error { return h.send(mustGet(t, d, id), key) },
+		typ:       func(text string) error { return typePrompt(app, hd, text) },
+		keys:      func(key string) error { return app.Send(hd, key) },
 		interrupt: func() error { return d.interrupt(id) },
 		// The recording is cmux outside Automation mode, which refuses: once
 		// it lets the deck in, Client.Focus also brings the cmux app forward
@@ -276,14 +121,12 @@ func TestTerminalContractCmux(t *testing.T) {
 			}
 			return surfaces, err
 		},
-		sent:   log.sent,
-		want:   r.want(),
+		sent:   fake.Sent,
+		want:   r.Want(),
 		screen: r.Screen,
 		gone: func(t *testing.T) {
 			add()
-			log.mu.Lock()
-			log.gone = true
-			log.mu.Unlock()
+			fake.Gone(t)
 			if err := os.Remove(hooks); err != nil { // cmux drops a session when it ends
 				t.Fatal(err)
 			}
@@ -291,60 +134,18 @@ func TestTerminalContractCmux(t *testing.T) {
 	})
 }
 
-// fakeOrcaEnv names the folder of a test that runs this binary as Orca's CLI.
-const fakeOrcaEnv = "AGENTSDECK_I00_FAKE_ORCA"
-
+// TestMain lets this test binary play Orca's CLI (terminaltest.StartOrcaCLI).
 func TestMain(m *testing.M) {
-	if dir := os.Getenv(fakeOrcaEnv); dir != "" {
-		os.Exit(fakeOrcaCLI(dir, os.Args[1:]))
+	if code, ok := terminaltest.RunOrcaCLI(os.Args[1:]); ok {
+		os.Exit(code)
 	}
 	os.Exit(m.Run())
 }
 
-// fakeOrcaCLI answers one `orca … --json` call from the recording in dir,
-// and logs it.
-func fakeOrcaCLI(dir string, args []string) int {
-	b, err := os.ReadFile(filepath.Join(dir, "orca.json"))
-	if err != nil {
-		return 2
-	}
-	var r recording
-	if json.Unmarshal(b, &r) != nil {
-		return 2
-	}
-	req := canon([]byte(mustJSON(args)))
-	if f, err := os.OpenFile(filepath.Join(dir, "calls"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
-		_, _ = f.WriteString(req + "\n")
-		f.Close()
-	}
-	_, statErr := os.Stat(filepath.Join(dir, "gone"))
-	ans, ok := r.answer(req, statErr == nil)
-	if !ok {
-		os.Stdout.WriteString(`{"ok":false,"error":{"code":"unexpected","message":"not in the recording"}}` + "\n")
-		return 1
-	}
-	os.Stdout.Write(append(ans, '\n'))
-	if strings.Contains(string(ans), `"ok":false`) {
-		return 1
-	}
-	return 0
-}
-
 func TestTerminalContractOrca(t *testing.T) {
-	r := loadRecording(t, "orca")
-	dir := t.TempDir()
-	b, _ := os.ReadFile(filepath.Join("testdata", "terminal", "orca.json"))
-	if err := os.WriteFile(filepath.Join(dir, "orca.json"), b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv(fakeOrcaEnv, dir)
+	r := terminaltest.Load(t, "orca")
+	cli, self := terminaltest.StartOrcaCLI(t) // the client takes this CLI, never a running Orca's socket
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
-	// No runtime file here: the client takes the CLI, never a running Orca's socket.
-	t.Setenv("ORCA_USER_DATA_PATH", t.TempDir())
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	fastPrompts(t)
 
 	d := &Daemon{Store: store.New("", "test", "0")}
@@ -357,12 +158,11 @@ func TestTerminalContractOrca(t *testing.T) {
 			A: model.Agent{ID: id, Tool: "claude", External: true, App: "orca", Status: model.Running}})
 	}
 	add()
-	h, _ := d.harnessOf(mustGet(t, d, id))
-	calls := filepath.Join(dir, "calls")
+	app, hd, _ := d.appOf(mustGet(t, d, id))
 	runTerminalContract(t, contractTerm{
 		handle:    r.Handle,
-		typ:       func(text string) error { return h.prompt(mustGet(t, d, id), text) },
-		keys:      func(key string) error { return h.send(mustGet(t, d, id), key) },
+		typ:       func(text string) error { return typePrompt(app, hd, text) },
+		keys:      func(key string) error { return app.Send(hd, key) },
 		interrupt: func() error { return d.interrupt(id) },
 		// Daemon.orcaFocus then brings the Orca app forward on the Mac: the
 		// contract stops at Orca's CLI.
@@ -377,18 +177,12 @@ func TestTerminalContractOrca(t *testing.T) {
 			}
 			return handles, err
 		},
-		sent: func(*testing.T, string) string {
-			b, _ := os.ReadFile(calls)
-			_ = os.Remove(calls)
-			return string(b)
-		},
-		want:   r.want(),
+		sent:   cli.Sent,
+		want:   r.Want(),
 		screen: r.Screen,
 		gone: func(t *testing.T) {
 			add()
-			if err := os.WriteFile(filepath.Join(dir, "gone"), nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			cli.Gone(t)
 		},
 	})
 }

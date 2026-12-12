@@ -17,6 +17,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/header"
@@ -71,6 +72,7 @@ type Daemon struct {
 	scans     sync.WaitGroup // screen reads started by Hook, so tests can wait for them
 	lastFocus time.Time
 	iterm     itermLink
+	term      terminal.Terminal               // the deck's tmux server; nil: tmux.Adapter
 	reporting map[string]bool                 // ttys we asked to report focus
 	headers   map[string][header.Lines]string // tmux session -> header lines it shows
 	codex     codexWatch
@@ -420,7 +422,7 @@ func (d *Daemon) Hook(agentID string, body []byte) error {
 			for _, wait := range []time.Duration{250 * time.Millisecond, 900 * time.Millisecond} {
 				time.Sleep(wait)
 				d.Store.Update(agentID, func(e *store.Entry) bool {
-					return e.A.Waiting != nil && claude.RefineOptions(e.A.Waiting, tmux.Capture(e.TmuxName, 40))
+					return e.A.Waiting != nil && claude.RefineOptions(e.A.Waiting, d.capture(*e, 40))
 				})
 			}
 		}()
@@ -546,8 +548,8 @@ func (d *Daemon) stampActive(id string, err error) error {
 
 func (d *Daemon) answer(id, promptID, key string) error {
 	if e, ok := d.Store.Get(id); ok {
-		if h, ok := d.harnessOf(e); ok {
-			return d.answerInApp(h, id, promptID, key)
+		if t, h, ok := d.appOf(e); ok {
+			return d.answerInApp(t, h, id, promptID, key)
 		}
 	}
 	if e, ok := d.Store.Get(id); ok && e.External {
@@ -556,11 +558,11 @@ func (d *Daemon) answer(id, promptID, key string) error {
 	// A question form: check the screen still shows the step the deck asked.
 	var screen string
 	if e, ok := d.Store.Get(id); ok && claude.ActiveForm(&e) != nil && time.Since(e.Form.Typed) > formSettle {
-		screen = tmux.Capture(e.TmuxName, 0)
+		screen, _ = d.tmuxTerm().Capture(tmuxHandle(e), 0)
 	}
 	var tmuxName string
 	var label string
-	var keys []string
+	var keys []terminal.Key
 	var form bool
 	text := key
 	err := errors.New("")
@@ -584,7 +586,7 @@ func (d *Daemon) answer(id, promptID, key string) error {
 				err = apperrors.ErrBadKey
 				return false
 			}
-			err, tmuxName, form, text, keys = nil, e.TmuxName, true, t, k
+			err, tmuxName, form, text, keys = nil, e.TmuxName, true, t, asKeys(k)
 			return false
 		}
 		err, tmuxName = nil, e.TmuxName
@@ -596,12 +598,12 @@ func (d *Daemon) answer(id, promptID, key string) error {
 				}
 			}
 			for range p.Options {
-				keys = append(keys, "Up")
+				keys = append(keys, terminal.Up)
 			}
 			for i := 0; i < idx; i++ {
-				keys = append(keys, "Down")
+				keys = append(keys, terminal.Down)
 			}
-			keys = append(keys, "Enter")
+			keys = append(keys, terminal.Enter)
 		}
 		return false
 	})
@@ -611,11 +613,7 @@ func (d *Daemon) answer(id, promptID, key string) error {
 	if err != nil {
 		return err
 	}
-	if len(keys) > 0 {
-		err = tmux.SendKeys(tmuxName, text, keys...)
-	} else {
-		err = tmux.SendKeys(tmuxName, text)
-	}
+	err = d.tmuxTerm().Send(terminal.Handle{ID: tmuxName}, text, keys...)
 	if err != nil {
 		return err
 	}
@@ -651,13 +649,13 @@ func (d *Daemon) interrupt(id string) error {
 	if !ok {
 		return apperrors.ErrAgentNotFound
 	}
-	if h, ok := d.harnessOf(e); ok {
-		return h.interrupt(e)
+	if t, h, ok := d.appOf(e); ok {
+		return t.Send(h, "", terminal.Escape)
 	}
 	if e.External {
 		return externalErr(e)
 	}
-	if err := tmux.SendKeys(e.TmuxName, "", "Escape"); err != nil {
+	if err := d.tmuxTerm().Send(tmuxHandle(e), "", terminal.Escape); err != nil {
 		return err
 	}
 	d.Store.Update(id, func(e *store.Entry) bool {
@@ -676,8 +674,8 @@ func (d *Daemon) Focus(id string) error {
 	if !ok {
 		return apperrors.ErrAgentNotFound
 	}
-	if h, ok := d.harnessOf(e); ok {
-		return h.focus(e)
+	if t, h, ok := d.appOf(e); ok {
+		return d.focusInApp(t, h, e)
 	}
 	if e.External && e.A.Tool == "claude" {
 		return d.focusLive(e)
@@ -760,8 +758,8 @@ func (d *Daemon) Dismiss(id string) error {
 	if !ok {
 		return apperrors.ErrAgentNotFound
 	}
-	if h, ok := d.harnessOf(e); ok {
-		h.hide(e) // off the deck until it's active again; it keeps running in its app
+	if _, _, ok := d.appOf(e); ok {
+		d.hideInApp(e) // off the deck until it's active again; it keeps running in its app
 		return nil
 	}
 	if e.External && e.A.Tool == "claude" {
@@ -773,7 +771,7 @@ func (d *Daemon) Dismiss(id string) error {
 		return nil
 	}
 	if e.A.Status != model.Exited {
-		_ = tmux.Kill(e.TmuxName)
+		_ = d.tmuxTerm().Kill(tmuxHandle(e))
 	}
 	remember(e)
 	if e.Sim && e.Transcript != "" {

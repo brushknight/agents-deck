@@ -32,14 +32,13 @@ import (
 // Once an agent is gone, type, keys and interrupt fail with an error (never
 // a hang, a panic or a silent success), and list no longer has it.
 //
-// Each terminal is driven through the code the deck uses today (tmuxPrompt,
-// harnessOf, Daemon.interrupt, Daemon.Focus, Daemon.Dismiss, the app
-// clients). When the Terminal port comes (plan item I03), these drivers
-// become its adapters and the suite stays as it is.
+// Each terminal is driven through the daemon (typePrompt, appOf,
+// Daemon.interrupt, Daemon.Focus, Daemon.Dismiss), over the terminal port.
+// terminaltest checks the same asks on each adapter of the port by itself.
 //
 // tmux runs for real, on a tmux server of the test's own (tmux -L), killed
 // when the test ends. Orca, herdr and cmux are never asked: their answers are
-// recorded in testdata/terminal (terminal_apps_contract_test.go).
+// recorded beside the port (terminaltest, terminal_apps_contract_test.go).
 
 // contractTerm is one terminal under the contract.
 type contractTerm struct {
@@ -141,7 +140,7 @@ func runTerminalContract(t *testing.T, c contractTerm) {
 	if err := c.kill(); err != nil {
 		t.Errorf("kill: %v", err)
 	}
-	check("kill")
+	check("dismiss")
 	if c.kills && listed() {
 		t.Errorf("kill: %q still running", c.handle)
 	}
@@ -215,7 +214,7 @@ func TestTerminalContractTmux(t *testing.T) {
 	read := 0
 	runTerminalContract(t, contractTerm{
 		handle:    e.TmuxName,
-		typ:       func(text string) error { return tmuxPrompt(e.TmuxName, text) },
+		typ:       func(text string) error { return typePrompt(d.tmuxTerm(), tmuxHandle(*e), text) },
 		keys:      func(key string) error { return tmux.SendKeys(e.TmuxName, key) },
 		interrupt: func() error { return d.interrupt(id) },
 		focus:     func() error { return d.Focus(id) },
