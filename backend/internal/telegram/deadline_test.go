@@ -2,8 +2,14 @@ package telegram
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -36,5 +42,48 @@ func TestCallsHaveADeadline(t *testing.T) {
 	}
 	if d := time.Since(t0); d < time.Second || d > 3*time.Second {
 		t.Fatalf("a 1 s poll gave up after %v", d)
+	}
+}
+
+// A batch that can't be saved after a failed delivery is said in the log,
+// with the file's base name only: the inbox path holds the chat's id.
+func TestFailedBatchSaveIsLogged(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a folder the test can't write to")
+	}
+	h, _ := botHarness(t)
+	var mu sync.Mutex
+	var lines []string
+	h.Logf = func(f string, a ...any) {
+		mu.Lock()
+		lines = append(lines, fmt.Sprintf(f, a...))
+		mu.Unlock()
+	}
+	must(t, h.handle(context.Background(), msg(1, 42, "Made-up ask: step.")))
+	files := batchFiles(t, h.inbox)
+	if len(files) != 1 {
+		t.Fatalf("batches %v", files)
+	}
+	dir := filepath.Dir(files[0])
+	os.Chmod(dir, 0o500)
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	h.CloseNow()
+	id := filepath.Base(dir)
+	eventually(t, "the failed save in the log", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, l := range lines {
+			if strings.HasPrefix(l, "telegram default: batch "+id+": ") && strings.Contains(l, "batch.json") {
+				return true
+			}
+		}
+		return false
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	for _, l := range lines {
+		if strings.HasPrefix(l, "telegram default: batch "+id+": ") && strings.Contains(l, "batch.json") && strings.Contains(l, "/") {
+			t.Errorf("a folder in the log: %s", l)
+		}
 	}
 }

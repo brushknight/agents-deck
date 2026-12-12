@@ -1074,7 +1074,7 @@ func (b *Bridge) processChat(chat int64) int {
 				b.say(ctx, bt, txtFailed(name, w, err))
 			}
 			if err := bt.save(); err != nil {
-				b.logf("batch %s: %v", bt.ID, err)
+				b.logf("batch %s: %v", bt.ID, briefErr(err))
 			}
 			b.mu.Lock()
 			if q.retry != nil {

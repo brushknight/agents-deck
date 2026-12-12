@@ -32,13 +32,30 @@ func TestAuditFailuresAreLogged(t *testing.T) {
 	os.Chmod(dir, 0o700)
 	a.Log(AuditEntry{Device: "web", Action: "POST /v1/agents/k3f9a2/focus", Status: 204})
 
-	got := strings.ReplaceAll(buf.String(), dir, "<dir>")
-	want := "audit log: not written: open <dir>/audit.log: permission denied (small-board-aa02 POST /v1/agents/k3f9a2/answer)\n" +
+	got := buf.String()
+	want := "audit log: not written: open audit.log: permission denied (small-board-aa02 POST /v1/agents/k3f9a2/answer)\n" +
 		"audit log: written again\n"
 	if got != want {
 		t.Fatalf("log:\n%s\nwant:\n%s", got, want)
 	}
 	if b, _ := os.ReadFile(a.Path); !strings.Contains(string(b), "/focus") || strings.Count(string(b), "\n") != 1 {
 		t.Fatalf("audit log: %s", b)
+	}
+}
+
+// A line that opens but can't be written (a full disk) is said too.
+func TestAuditWriteFailureIsLogged(t *testing.T) {
+	if _, err := os.Stat("/dev/full"); err != nil {
+		t.Skip("no /dev/full here (Linux has it)")
+	}
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	flags := log.Flags()
+	log.SetFlags(0)
+	t.Cleanup(func() { log.SetOutput(os.Stderr); log.SetFlags(flags) })
+	a := &Audit{Path: "/dev/full"}
+	a.Log(AuditEntry{Device: "web", Action: "POST /v1/agents/k3f9a2/answer", Status: 204})
+	if want := "audit log: not written: write full: no space left on device (web POST /v1/agents/k3f9a2/answer)\n"; buf.String() != want {
+		t.Fatalf("log %q, want %q", buf.String(), want)
 	}
 }

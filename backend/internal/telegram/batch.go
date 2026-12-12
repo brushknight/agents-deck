@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -209,4 +210,14 @@ func recentIn(days []string, n int) []Delivery {
 		out = append(out, d)
 	}
 	return out
+}
+
+// briefErr is err with a file's base name for its full path: the service
+// log names no folders (an inbox path holds the chat's id).
+func briefErr(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return &fs.PathError{Op: pe.Op, Path: filepath.Base(pe.Path), Err: pe.Err}
+	}
+	return err
 }

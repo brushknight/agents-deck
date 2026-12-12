@@ -18,8 +18,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -63,6 +65,9 @@ type outboxes struct {
 	omu      sync.Mutex                 // this machine's outboxes
 	rmu      sync.Mutex                 // calls coming in: one batch at a time
 	inflight map[string]map[string]bool // machine → keys being sent now
+	// seenFailed: the last save of which calls from a machine ran failed
+	// (said once, until one works). Under rmu.
+	seenFailed map[string]bool
 	// Dir is the data folder (outbox/ and outbox-seen/ go in it).
 	Dir string
 	// Exec runs a call that came from another machine (from: its device), as
@@ -355,11 +360,30 @@ func (m *Manager) saveSeen(from string, seen map[string]Answer) {
 		}
 	}
 	_ = os.MkdirAll(filepath.Dir(m.seenPath(from)), 0o700)
-	if err := writeJSONFile(m.seenPath(from), seen); err != nil {
+	err := writeJSONFile(m.seenPath(from), seen)
+	switch {
+	case err != nil && !m.seenFailed[from]:
 		// The call ran: if this machine restarts before the next save, the
 		// same call from from may run again.
-		log.Printf("node: calls from %s: keeping which ran failed: %v", from, err)
+		if m.seenFailed == nil {
+			m.seenFailed = map[string]bool{}
+		}
+		m.seenFailed[from] = true
+		log.Printf("node: calls from %s: keeping which ran failed: %v", from, briefErr(err))
+	case err == nil && m.seenFailed[from]:
+		delete(m.seenFailed, from)
+		log.Printf("node: calls from %s: kept again", from)
 	}
+}
+
+// briefErr is err with a file's base name for its full path: the service
+// log names no folders.
+func briefErr(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return &fs.PathError{Op: pe.Op, Path: filepath.Base(pe.Path), Err: pe.Err}
+	}
+	return err
 }
 
 func pruneResults(dir string, now time.Time) {

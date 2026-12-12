@@ -2,8 +2,11 @@ package devices
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"log"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -47,9 +50,19 @@ func (a *Audit) Log(e AuditEntry) {
 	switch {
 	case err != nil && !a.failed:
 		a.failed = true
-		log.Printf("audit log: not written: %v (%s %s)", err, e.Device, e.Action)
+		log.Printf("audit log: not written: %v (%s %s)", briefErr(err), e.Device, e.Action)
 	case err == nil && a.failed:
 		a.failed = false
 		log.Printf("audit log: written again")
 	}
+}
+
+// briefErr is err with a file's base name for its full path: the service
+// log names no folders.
+func briefErr(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return &fs.PathError{Op: pe.Op, Path: filepath.Base(pe.Path), Err: pe.Err}
+	}
+	return err
 }
