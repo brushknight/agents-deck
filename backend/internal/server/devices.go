@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"time"
 
@@ -167,7 +168,16 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 // listener (a Deck Link board): the same scope check, handlers and audit log.
 // It returns the status code and the response body.
 func (s *Server) Dispatch(d devices.Device, method, path string, body []byte) (int, []byte) {
-	if need := NeedScope(method, path); !d.Scope.Allows(need) {
+	// The scope is read from the path as the API's mux will match it:
+	// decoded, without its query. Read from the string as given, an encoded
+	// letter ("ran%6B") or a query ("/v1/live?x=1") changed the scope a
+	// route needs, but not the route.
+	u, err := url.ParseRequestURI(path)
+	if err != nil {
+		b, _ := json.Marshal(map[string]string{"error": "bad path"})
+		return http.StatusBadRequest, b
+	}
+	if need := NeedScope(method, u.Path); !d.Scope.Allows(need) {
 		b, _ := json.Marshal(map[string]string{"error": d.Name + " may " + string(d.Scope) + ", this needs " + string(need)})
 		return http.StatusForbidden, b
 	}
