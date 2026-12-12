@@ -1,6 +1,6 @@
 {
   "handle": "term-7f3a",
-  "screen": "Which database?",
+  "screen": " Which database?\n ❯ 1. Postgres\n   2. SQLite",
   "exchanges": [
     {"ask": "list", "request": ["worktree", "ps", "--json"],
      "answer": {"ok": true, "result": {"worktrees": [{"worktreeId": "repo-1::/work/api", "repo": "api", "path": "/work/api", "branch": "main",
@@ -14,6 +14,10 @@
     {"ask": "type", "request": ["terminal", "send", "--terminal", "term-7f3a", "--text", "\u001b[200~fix the tests\nthen commit\u001b[201~", "--json"],
      "answer": {"ok": true, "result": {"handle": "term-7f3a"}}},
     {"ask": "type", "request": ["terminal", "send", "--terminal", "term-7f3a", "--text", "\r", "--json"],
+     "answer": {"ok": true, "result": {"handle": "term-7f3a"}}},
+    {"ask": "type-line", "request": ["terminal", "send", "--terminal", "term-7f3a", "--text", "fix the tests", "--json"],
+     "answer": {"ok": true, "result": {"handle": "term-7f3a"}}},
+    {"ask": "type-line", "request": ["terminal", "send", "--terminal", "term-7f3a", "--text", "\r", "--json"],
      "answer": {"ok": true, "result": {"handle": "term-7f3a"}}},
     {"ask": "keys", "request": ["terminal", "send", "--terminal", "term-7f3a", "--text", "2", "--json"],
      "answer": {"ok": true, "result": {"handle": "term-7f3a"}}},

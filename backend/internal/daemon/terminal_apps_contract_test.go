@@ -30,7 +30,7 @@ import (
 // recording is one app's answers: testdata/terminal/<app>.json.
 type recording struct {
 	Handle    string          `json:"handle"`
-	Screen    string          `json:"screen"`
+	Screen    string          `json:"screen"` // what capture gives back, exactly
 	Exchanges []exchange      `json:"exchanges"`
 	Gone      json.RawMessage `json:"gone"`  // the answer to anything once the agent is gone
 	Hooks     json.RawMessage `json:"hooks"` // cmux: its Claude hooks' state file
@@ -174,6 +174,7 @@ func TestTerminalContractHerdr(t *testing.T) {
 	log := &appLog{}
 	sock := serveRecording(t, r, log, []byte(`{"id":"agentsdeck","error":{"code":"unexpected","message":"not in the recording"}}`))
 	t.Setenv("HERDR_SOCKET_PATH", sock)
+	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	fastPrompts(t)
 
 	d := &Daemon{Store: store.New("", "test", "0")}
@@ -217,9 +218,17 @@ func TestTerminalContractHerdr(t *testing.T) {
 
 func TestTerminalContractCmux(t *testing.T) {
 	r := loadRecording(t, "cmux")
+	// Once cmux lets the deck in, Client.Focus brings the cmux app forward
+	// on the Mac: the recording must keep cmux refusing.
+	for _, x := range r.Exchanges {
+		if x.Ask == "focus" && !strings.Contains(strings.ToLower(string(x.line())), "access denied") {
+			t.Fatalf("cmux.json: the focus answer must be cmux's refusal, or the test opens cmux: %s", x.line())
+		}
+	}
 	log := &appLog{}
 	sock := serveRecording(t, r, log, []byte(`{"ok":false,"id":"agentsdeck","error":{"code":"unexpected","message":"not in the recording"}}`))
 	t.Setenv("CMUX_SOCKET_PATH", sock)
+	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	home := t.TempDir()
 	t.Setenv("HOME", home) // cmux's Claude hooks' file is read from here
 	hooks := filepath.Join(cmux.StateDir(), "claude-hook-sessions.json")
@@ -329,6 +338,7 @@ func TestTerminalContractOrca(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(fakeOrcaEnv, dir)
+	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	// No runtime file here: the client takes the CLI, never a running Orca's socket.
 	t.Setenv("ORCA_USER_DATA_PATH", t.TempDir())
 	self, err := os.Executable()

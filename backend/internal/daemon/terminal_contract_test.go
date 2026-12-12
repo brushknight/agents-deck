@@ -58,7 +58,7 @@ type contractTerm struct {
 	sent func(t *testing.T, want string) string
 	// want is what must reach the terminal for each ask.
 	want map[string]string
-	// screen is a part of the screen capture must return.
+	// screen is the whole screen capture must return, exactly.
 	screen string
 	// focusErr: focus fails like this here, by design (nil: it works).
 	focusErr func(error) bool
@@ -66,10 +66,14 @@ type contractTerm struct {
 	kills bool
 	// gone makes the agent go away: the deck still has it, the terminal doesn't.
 	gone func(t *testing.T)
+	// after, when set, runs after each ask (tmux: nothing reached the
+	// other session on the same server).
+	after func(t *testing.T, ask string)
 }
 
 const (
 	contractPrompt = "fix the tests\nthen commit"
+	contractLine   = "fix the tests" // a one-line prompt
 	contractKey    = "2"
 )
 
@@ -80,6 +84,9 @@ func runTerminalContract(t *testing.T, c contractTerm) {
 		t.Helper()
 		if got := c.sent(t, c.want[ask]); got != c.want[ask] {
 			t.Errorf("%s sent:\n%q\nwant\n%q", ask, got, c.want[ask])
+		}
+		if c.after != nil {
+			c.after(t, ask)
 		}
 	}
 	listed := func() bool {
@@ -97,8 +104,8 @@ func runTerminalContract(t *testing.T, c contractTerm) {
 	check("list")
 
 	screen, err := c.capture()
-	if err != nil || !strings.Contains(screen, c.screen) {
-		t.Errorf("capture: %q, %v; want it to show %q", screen, err, c.screen)
+	if err != nil || screen != c.screen {
+		t.Errorf("capture: %v\n%q\nwant\n%q", err, screen, c.screen)
 	}
 	check("capture")
 
@@ -106,6 +113,11 @@ func runTerminalContract(t *testing.T, c contractTerm) {
 		t.Errorf("type: %v", err)
 	}
 	check("type")
+
+	if err := c.typ(contractLine); err != nil {
+		t.Errorf("type, one line: %v", err)
+	}
+	check("type-line")
 
 	if err := c.keys(contractKey); err != nil {
 		t.Errorf("keys: %v", err)
@@ -147,7 +159,7 @@ func runTerminalContract(t *testing.T, c contractTerm) {
 			t.Errorf("%s on a gone agent: no error", ask)
 		}
 	}
-	if screen, _ := c.capture(); strings.Contains(screen, c.screen) {
+	if screen, err := c.capture(); err == nil && screen != "" {
 		t.Errorf("capture on a gone agent: %q", screen)
 	}
 	if listed() {
@@ -156,6 +168,8 @@ func runTerminalContract(t *testing.T, c contractTerm) {
 }
 
 // within runs f with a time limit: a gone agent fails fast, it never hangs.
+// After the limit it still waits for f (each tmux call has a limit of its
+// own), so f never runs on after the test has put tmux.Socket back.
 func within(t *testing.T, what string, f func() error) error {
 	t.Helper()
 	done := make(chan error, 1)
@@ -164,7 +178,9 @@ func within(t *testing.T, what string, f func() error) error {
 	case err := <-done:
 		return err
 	case <-time.After(10 * time.Second):
-		t.Fatalf("%s: no answer after 10 s", what)
+		t.Errorf("%s: no answer after 10 s", what)
+		<-done
+		t.FailNow()
 		return nil
 	}
 }
@@ -172,7 +188,8 @@ func within(t *testing.T, what string, f func() error) error {
 // TestTerminalContractTmux runs the contract against a real tmux server, on
 // a socket of the test's own. The "agent" is a shell that asks for
 // bracketed paste, like Claude Code, and writes every byte it gets to a
-// file, so the test sees exactly what reached it.
+// file, so the test sees exactly what reached it. A second shell on the
+// same server stands by: nothing meant for the agent may reach it.
 func TestTerminalContractTmux(t *testing.T) {
 	if _, err := exec.LookPath(tmux.Bin); err != nil {
 		t.Skip("no tmux: the tmux contract runs on macOS CI and wherever tmux is installed")
@@ -183,18 +200,17 @@ func TestTerminalContractTmux(t *testing.T) {
 
 	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true"}
 	dir := t.TempDir()
-	keys := filepath.Join(dir, "keys")
 	id := store.NewID()
 	e := &store.Entry{TmuxName: "a-" + id, A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: dir}}
 	d.Store.Add(e)
-	script := `printf 'deck contract ready\n'; printf '\033[?2004h'; stty raw -echo; exec dd bs=1 of='` + keys + `' 2>/dev/null`
-	if err := tmux.NewSession(e.TmuxName, dir, nil, []string{"/bin/sh", "-c", script}); err != nil {
-		t.Fatal(err)
-	}
-	waitUntil(t, "the agent to start", func() bool {
-		_, err := os.Stat(keys)
-		return err == nil && strings.Contains(tmux.Capture(e.TmuxName, 0), "deck contract ready")
-	})
+	// Lines the capture must give back as they are: indented ones (the first
+	// too, so nothing may trim the screen), and one wider than the pane (200
+	// columns), which tmux wraps and -J joins.
+	wide := strings.Repeat("wide-", 50) + "end"
+	keys := startShell(t, e.TmuxName, dir, "  deck contract ready", "    indented by four", wide)
+	// Started last, so it is the session tmux picks when a call names none.
+	other := "b-" + id
+	otherKeys := startShell(t, other, dir, "bystander screen")
 
 	read := 0
 	runTerminalContract(t, contractTerm{
@@ -236,32 +252,77 @@ func TestTerminalContractTmux(t *testing.T) {
 		},
 		want: map[string]string{
 			"type":      "\x1b[200~" + contractPrompt + "\x1b[201~\r",
+			"type-line": "\x1b[200~" + contractLine + "\x1b[201~\r", // tmux brackets every paste the agent asked for
 			"keys":      contractKey,
 			"interrupt": "\x1b",
 		},
-		screen: "deck contract ready",
+		screen: "  deck contract ready\n    indented by four\n" + wide,
 		// No terminal shows the test's own tmux server, so there is nothing
 		// to bring forward: focus says how to open one instead. (With a
 		// terminal attached, focus would raise a window on the Mac.)
 		focusErr: func(err error) bool { return err != nil && strings.Contains(err.Error(), "agentctl attach "+id) },
 		kills:    true,
+		after: func(t *testing.T, ask string) {
+			t.Helper()
+			if b, _ := os.ReadFile(otherKeys); len(b) > 0 {
+				t.Errorf("%s reached the other session: %q", ask, b)
+			}
+			if !tmux.Sessions()[other] {
+				t.Errorf("%s: the other session is gone", ask)
+			}
+		},
 		gone: func(t *testing.T) {
 			// Dismiss took it off the deck; put it back as the deck had it.
 			d.Store.Add(&store.Entry{TmuxName: e.TmuxName, A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: dir}})
 		},
 	})
+	if b, _ := os.ReadFile(otherKeys); len(b) > 0 {
+		t.Errorf("a gone agent's asks reached the other session: %q", b)
+	}
 }
 
-// ownTmux points the tmux package at a tmux server of the test's own, and
-// kills that server (and only it) when the test ends.
+// startShell starts a session on the test's server whose shell prints
+// lines, asks for bracketed paste and writes every byte it gets to the file
+// it returns. It ends itself after two minutes, so a test killed before its
+// cleanup (a timeout, Ctrl-C) can't leave the server running for good.
+func startShell(t *testing.T, name, dir string, lines ...string) string {
+	t.Helper()
+	keys := filepath.Join(t.TempDir(), "keys")
+	script := `(sleep 120; kill $$) & printf '%s\n'`
+	for _, l := range lines {
+		script += ` '` + l + `'`
+	}
+	script += `; printf '\033[?2004h'; stty raw -echo; exec dd bs=1 of='` + keys + `' 2>/dev/null`
+	if err := tmux.NewSession(name, dir, nil, []string{"/bin/sh", "-c", script}); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, name+" to start", func() bool {
+		_, err := os.Stat(keys)
+		return err == nil && strings.Contains(tmux.Capture(name, 0), strings.TrimSpace(lines[0]))
+	})
+	return keys
+}
+
+// ownTmux points the tmux package at a tmux server of the test's own, in a
+// folder of the test's own (TMUX_TMPDIR), and when the test ends kills that
+// server (and only it) and removes the folder with its socket file.
 func ownTmux(t *testing.T) {
 	t.Helper()
+	// /tmp, not $TMPDIR: on macOS that is too long for a socket path.
+	tmp, err := os.MkdirTemp("/tmp", "i00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMUX_TMPDIR", tmp)
 	sock := fmt.Sprintf("agentsdeck-i00-%d-%d", os.Getpid(), time.Now().UnixNano()%1e9)
 	old := tmux.Socket
 	tmux.Socket = sock
 	t.Cleanup(func() {
-		_ = exec.Command(tmux.Bin, "-L", sock, "kill-server").Run()
+		kill := exec.Command(tmux.Bin, "-L", sock, "kill-server")
+		kill.Env = append(os.Environ(), "TMUX_TMPDIR="+tmp)
+		_ = kill.Run()
 		tmux.Socket = old
+		os.RemoveAll(tmp)
 	})
 }
 
