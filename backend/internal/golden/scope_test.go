@@ -7,8 +7,10 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,8 +19,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
-// serverSource is where the /v1 routes are registered today.
-const serverSource = "../server"
+// sources are the folders the daemon and agentctl are built from: a route
+// can be registered anywhere in them.
+var sources = []string{"..", "../../cmd"}
 
 // call is one request a golden makes: a path with the fixture's ids in it
 // and a body that a caller with enough scope gets through with.
@@ -71,45 +74,107 @@ func pathFor(route string) (method, path string) {
 	return method, pathOf(pattern)
 }
 
-// v1Routes walks the server's source for the /v1 routes it registers on its
-// mux ("METHOD /v1/..." patterns), so a new route can't go unnoticed.
+// methodPath is a route as a whole string literal: "METHOD /v1/...", and
+// nothing after it (an error text or a log line that starts with a route is
+// not one).
+var methodPath = regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE) (/v1/\S*)$`)
+
+// notRoutes are the /v1 literals in the source that aren't a route of the
+// API's mux, and why. A new one fails TestRouteScopes until it is here or
+// has a row in routeCalls.
+var notRoutes = map[string]string{
+	"/v1/":                               "a prefix: the socket hands /v1/ to the API; the diagnostics keep /v1/ paths",
+	"/v1/agents/":                        "a prefix: agent paths are built from it",
+	"/v1/live/":                          "a prefix (NeedScope)",
+	"/v1/links/":                         "a prefix (NeedScope, the MCP link tools)",
+	"/v1/firmware/":                      "a prefix: a board's firmware download (below)",
+	"GET /v1/firmware/{board}/{version}": "a board's firmware download, served before the mux (DeviceFirmware); boards only",
+	"/v1/pair":                           "POST /v1/pair, served before the certificate check: TestAuditMore pins it",
+	"/v1/link":                           "GET /v1/link, a board's Deck Link session over Wi-Fi: a transport, not an endpoint",
+}
+
+// v1Routes reads every string literal in the daemon's and agentctl's source
+// (any package, any position: a call, a const, a table, a helper's
+// argument) for "METHOD /v1/..." routes. A literal "/v1/..." with no method
+// (or " /v1/...", joined to http.MethodPost) must be the path of one of
+// those routes, or in notRoutes: a route registered without a method, or
+// with its method joined in, fails here too.
+//
+// A pattern built at run time can't be found by reading literals: a const
+// prefix joined in ("POST "+agentsPrefix+"{id}/wipe"), fmt.Sprintf, or a
+// method-less path beside a GET of the same path. The transports lane
+// registers the routes from one table that this test will read instead.
 func v1Routes(t *testing.T) []string {
 	t.Helper()
 	fset := token.NewFileSet()
-	files, err := filepath.Glob(filepath.Join(serverSource, "*.go"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no server source in %s: %v", serverSource, err)
-	}
-	seen := map[string]bool{}
-	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") {
-			continue
-		}
-		file, err := parser.ParseFile(fset, f, nil, 0)
+	routes, bare, used := map[string]bool{}, map[string]string{}, map[string]bool{}
+	for _, dir := range sources {
+		err := filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+			switch {
+			case err != nil:
+				return err
+			case e.IsDir() && e.Name() == "golden":
+				return filepath.SkipDir
+			case e.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go"):
+				return nil
+			}
+			file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+			if err != nil {
+				return err
+			}
+			ast.Inspect(file, func(n ast.Node) bool {
+				lit, ok := n.(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					return true
+				}
+				s, _ := strconv.Unquote(lit.Value)
+				for _, part := range strings.Split(s, " | ") {
+					part = strings.TrimSpace(part)
+					if m := methodPath.FindStringSubmatch(part); m != nil {
+						if r := m[1] + " " + m[2]; notRoutes[r] != "" {
+							used[r] = true
+						} else {
+							routes[r] = true
+						}
+					} else if strings.HasPrefix(part, "/v1/") {
+						part, _, _ = strings.Cut(part, "?") // a client's path with a query
+						bare[part] = fset.Position(lit.Pos()).String()
+					}
+				}
+				return true
+			})
+			return nil
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		ast.Inspect(file, func(n ast.Node) bool {
-			c, ok := n.(*ast.CallExpr)
-			if !ok || len(c.Args) == 0 {
-				return true
-			}
-			sel, ok := c.Fun.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "HandleFunc" && sel.Sel.Name != "Handle" {
-				return true
-			}
-			lit, ok := c.Args[0].(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING {
-				return true
-			}
-			p, _ := strconv.Unquote(lit.Value)
-			if _, path, ok := strings.Cut(p, " "); ok && strings.HasPrefix(path, "/v1/") {
-				seen[p] = true
-			}
-			return true
-		})
 	}
-	return sorted(seen)
+	for lit, at := range bare {
+		if notRoutes[lit] != "" {
+			used[lit] = true
+			continue
+		}
+		found := false
+		for r := range routes {
+			_, pattern, _ := strings.Cut(r, " ")
+			found = found || patternRE(pattern).MatchString(lit)
+		}
+		if !found {
+			t.Errorf("%s: %q is a /v1 path no \"METHOD /v1/...\" route has: register routes with their method, "+
+				"add a row to routeCalls, or say in notRoutes (scope_test.go) why it isn't a route", at, lit)
+		}
+	}
+	for lit := range notRoutes {
+		if !used[lit] {
+			t.Errorf("notRoutes has %q, which the source no longer has", lit)
+		}
+	}
+	return sorted(routes)
+}
+
+// patternRE matches the paths of a route pattern ("/v1/agents/{id}/move").
+func patternRE(pattern string) *regexp.Regexp {
+	return regexp.MustCompile("^" + regexp.MustCompile(`\\\{[a-z]+\\\}`).ReplaceAllString(regexp.QuoteMeta(pattern), `[^/]+`) + "$")
 }
 
 // The scope each /v1 route needs (NeedScope), and what a view, an act and
@@ -119,7 +184,7 @@ func v1Routes(t *testing.T) []string {
 func TestRouteScopes(t *testing.T) {
 	routes := v1Routes(t)
 	if len(routes) < 30 {
-		t.Fatalf("found only %d /v1 routes in %s", len(routes), serverSource)
+		t.Fatalf("found only %d /v1 routes in %v", len(routes), sources)
 	}
 	var b strings.Builder
 	b.WriteString("# route | NeedScope | network listener: view act admin | Dispatch: view act admin\n")

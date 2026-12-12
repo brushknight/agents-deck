@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -122,7 +121,7 @@ func covered(t *testing.T, routes []string, frames bool, what string) {
 		if method == "GET" {
 			continue
 		}
-		re := regexp.MustCompile("^" + regexp.MustCompile(`\\\{[a-z]+\\\}`).ReplaceAllString(regexp.QuoteMeta(pattern), `[^/]+`) + "$")
+		re := patternRE(pattern)
 		found := false
 		for _, a := range actions {
 			if a.method == method && re.MatchString(a.path) && (!frames || a.frame != nil) {
@@ -221,15 +220,7 @@ const boardName = "oled-tile-001122"
 // plugIn starts a Deck Link session for a board, approved at scope sc.
 func plugIn(t *testing.T, d *deck, sc devices.Scope) *board {
 	t.Helper()
-	deckEnd, boardEnd := net.Pipe()
-	ctx, cancel := context.WithCancel(context.Background())
-	s := link.NewSession(link.ServerDeck{S: d.srv}, deckEnd, "golden-port")
-	s.RecheckEvery, s.Debounce = 20*time.Millisecond, 10*time.Millisecond // see approval and scope changes at once
-	done := make(chan struct{})
-	go func() { _ = s.Run(ctx); close(done) }()
-	t.Cleanup(func() { cancel(); deckEnd.Close(); boardEnd.Close(); <-done })
-	b := &board{t: t, conn: boardEnd, name: boardName}
-	b.send(&linkpb.Frame{Body: &linkpb.Frame_Hello{Hello: &linkpb.Hello{Protocol: 1, BoardId: "AA:BB:CC:00:11:22", Type: "oled-tile", Firmware: "1.0"}}})
+	b := helloOn(t, d, "")
 	if w := b.next().GetWelcome(); w.GetDeviceName() != boardName {
 		t.Fatalf("welcome: %+v", w)
 	}
@@ -243,6 +234,23 @@ func plugIn(t *testing.T, d *deck, sc devices.Scope) *board {
 		}
 		b.next() // welcome, the new scope
 	}
+	return b
+}
+
+// helloOn starts a Deck Link session (on usbPort, a registered USB port,
+// when it isn't "") and sends the board's Hello.
+func helloOn(t *testing.T, d *deck, usbPort string) *board {
+	t.Helper()
+	deckEnd, boardEnd := net.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	s := link.NewSession(link.ServerDeck{S: d.srv}, deckEnd, "golden-port")
+	s.RecheckEvery, s.Debounce = 20*time.Millisecond, 10*time.Millisecond // see approval and scope changes at once
+	s.USBPort = usbPort
+	done := make(chan struct{})
+	go func() { _ = s.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); deckEnd.Close(); boardEnd.Close(); <-done })
+	b := &board{t: t, conn: boardEnd, name: boardName}
+	b.send(&linkpb.Frame{Body: &linkpb.Frame_Hello{Hello: &linkpb.Hello{Protocol: 1, BoardId: "AA:BB:CC:00:11:22", Type: "oled-tile", Firmware: "1.0"}}})
 	return b
 }
 
@@ -297,7 +305,7 @@ func (b *board) reply(seq uint32) string {
 			}
 			return fmt.Sprintf("result %d", r.Code)
 		}
-		return fmt.Sprintf("reply %T", f.Body)
+		return "reply " + bodyName(f)
 	}
 }
 
