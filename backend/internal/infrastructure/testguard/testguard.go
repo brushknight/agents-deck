@@ -23,6 +23,7 @@ func On() bool { return testing.Testing() || os.Getenv(Env) != "" }
 // Refuse panics under a test: what names the thing the test must not reach.
 func Refuse(what string) {
 	if On() {
-		panic(fmt.Sprintf("testguard: a test reached %s; give it its own (see internal/infrastructure/testguard)", what))
+		panic(fmt.Sprintf("testguard: a test reached %s; give it its own (see internal/infrastructure/testguard). "+
+			"This process runs as a test: a test binary, or %s is set. On a real deck, unset %s and start it again.", what, Env, Env))
 	}
 }

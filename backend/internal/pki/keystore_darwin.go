@@ -13,6 +13,10 @@ import (
 	"strings"
 )
 
+// securityBin is the Keychain's command line tool. Tests point it at a fake,
+// so even a test whose guard is gone can't reach the login Keychain.
+var securityBin = "/usr/bin/security"
+
 // keychainService names the deck's items in the login Keychain.
 const keychainService = "dev.agents-deck"
 
@@ -44,7 +48,7 @@ func keychainSuffix(dataDir string) string {
 func (k Keychain) Load(name string) ([]byte, error) {
 	testguard.Refuse("the login Keychain")
 	name += k.suffix
-	out, err := exec.Command("/usr/bin/security", "find-generic-password", "-s", keychainService, "-a", name, "-w").Output()
+	out, err := exec.Command(securityBin, "find-generic-password", "-s", keychainService, "-a", name, "-w").Output()
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && ee.ExitCode() == 44 { // errSecItemNotFound
@@ -59,7 +63,7 @@ func (k Keychain) Save(name string, secret []byte) error {
 	testguard.Refuse("the login Keychain")
 	name += k.suffix
 	// -U updates an existing item; the secret goes in as hex so any bytes fit.
-	cmd := exec.Command("/usr/bin/security", "add-generic-password", "-U", "-s", keychainService, "-a", name,
+	cmd := exec.Command(securityBin, "add-generic-password", "-U", "-s", keychainService, "-a", name,
 		"-l", "agents deck "+name, "-w", hex.EncodeToString(secret))
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -72,7 +76,7 @@ func (k Keychain) Save(name string, secret []byte) error {
 func (k Keychain) Delete(name string) error {
 	testguard.Refuse("the login Keychain")
 	name += k.suffix
-	err := exec.Command("/usr/bin/security", "delete-generic-password", "-s", keychainService, "-a", name).Run()
+	err := exec.Command(securityBin, "delete-generic-password", "-s", keychainService, "-a", name).Run()
 	var ee *exec.ExitError
 	if err == nil || errors.As(err, &ee) && ee.ExitCode() == 44 { // errSecItemNotFound
 		return nil
