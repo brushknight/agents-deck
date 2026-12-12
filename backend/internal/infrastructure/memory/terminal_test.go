@@ -15,6 +15,7 @@ func TestTerminalContract(t *testing.T) {
 	terminaltest.Run(t, terminaltest.Case{
 		Term:   m,
 		Handle: terminal.Handle{ID: "a1"},
+		AnyApp: true, // the daemon's tests use it for any app
 		Sent:   func(*testing.T, string) string { return m.Got("a1") },
 		Want: map[string]string{
 			"type":       "\x1b[200~" + terminaltest.Prompt + "\x1b[201~<Enter>",

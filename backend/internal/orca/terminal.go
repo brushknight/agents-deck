@@ -25,11 +25,17 @@ var orcaKeys = map[terminal.Key]string{
 
 // Paste sends the text, bracketed when it has newlines.
 func (t Adapter) Paste(h terminal.Handle, text string) error {
+	if err := h.For("orca"); err != nil {
+		return err
+	}
 	return t.Client.Send(h.ID, terminal.Bracketed(text), false)
 }
 
 // Send sends the text, then each key on its own.
 func (t Adapter) Send(h terminal.Handle, text string, keys ...terminal.Key) error {
+	if err := h.For("orca"); err != nil {
+		return err
+	}
 	if text != "" {
 		if err := t.Client.Send(h.ID, text, false); err != nil {
 			return err
@@ -44,10 +50,20 @@ func (t Adapter) Send(h terminal.Handle, text string, keys ...terminal.Key) erro
 }
 
 // Capture is the terminal's screen; Orca keeps no history to ask for.
-func (t Adapter) Capture(h terminal.Handle, _ int) (string, error) { return t.Client.Screen(h.ID) }
+func (t Adapter) Capture(h terminal.Handle, _ int) (string, error) {
+	if err := h.For("orca"); err != nil {
+		return "", err
+	}
+	return t.Client.Screen(h.ID)
+}
 
 // Kill refuses: Orca runs the agent.
-func (Adapter) Kill(terminal.Handle) error { return terminal.ErrAppRuns }
+func (Adapter) Kill(h terminal.Handle) error {
+	if err := h.For("orca"); err != nil {
+		return err
+	}
+	return terminal.ErrAppRuns
+}
 
 // List names Orca's terminals.
 func (t Adapter) List() ([]terminal.Handle, error) {
@@ -61,4 +77,9 @@ func (t Adapter) List() ([]terminal.Handle, error) {
 
 // Focus shows the terminal's tab in Orca. Bringing Orca forward (Front) is
 // the caller's.
-func (t Adapter) Focus(h terminal.Handle) error { return t.Client.Switch(h.ID) }
+func (t Adapter) Focus(h terminal.Handle) error {
+	if err := h.For("orca"); err != nil {
+		return err
+	}
+	return t.Client.Switch(h.ID)
+}

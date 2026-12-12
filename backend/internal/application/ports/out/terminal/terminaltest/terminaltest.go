@@ -8,6 +8,7 @@
 //	keys          an answer's key, typed as it is, without Enter
 //	keys-named    keys by name: Up, Down, Enter
 //	interrupt     Esc
+//	other-app     a handle of another app is refused (ErrOtherApp), nothing sent
 //	focus         an app shows the agent (App only)
 //	capture       the screen, exactly
 //	capture-back  the screen with 40 lines of history
@@ -46,6 +47,8 @@ type Case struct {
 	Kills bool
 	// Gone makes the agent go away.
 	Gone func(t *testing.T)
+	// AnyApp: a fake that takes a handle of any app (memory.Terminal).
+	AnyApp bool
 	// After, when set, runs after each ask.
 	After func(t *testing.T, ask string)
 }
@@ -121,6 +124,22 @@ func Run(t *testing.T, c Case) {
 		t.Errorf("interrupt: %v", err)
 	}
 	check("interrupt")
+
+	if !c.AnyApp {
+		other := h
+		other.App = "another-app"
+		_, capErr := term.Capture(other, 0)
+		errs := []error{term.Paste(other, Line), term.Send(other, Key, terminal.Enter), capErr, term.Kill(other)}
+		if app, ok := term.(terminal.App); ok {
+			errs = append(errs, app.Focus(other))
+		}
+		for i, err := range errs {
+			if !errors.Is(err, terminal.ErrOtherApp) {
+				t.Errorf("other-app: call %d gave %v, want ErrOtherApp", i, err)
+			}
+		}
+		check("other-app")
+	}
 
 	if app, ok := term.(terminal.App); ok {
 		err := app.Focus(h)

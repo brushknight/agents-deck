@@ -39,11 +39,17 @@ func (t Adapter) check(err error) error {
 
 // Paste sends the text, bracketed when it has newlines.
 func (t Adapter) Paste(h terminal.Handle, text string) error {
+	if err := h.For("cmux"); err != nil {
+		return err
+	}
 	return t.check(t.Client.SendText(h.ID, terminal.Bracketed(text)))
 }
 
 // Send sends the text, then each key on its own.
 func (t Adapter) Send(h terminal.Handle, text string, keys ...terminal.Key) error {
+	if err := h.For("cmux"); err != nil {
+		return err
+	}
 	if text != "" {
 		if err := t.check(t.Client.SendText(h.ID, text)); err != nil {
 			return err
@@ -59,11 +65,19 @@ func (t Adapter) Send(h terminal.Handle, text string, keys ...terminal.Key) erro
 
 // Capture is the terminal's visible screen; cmux's history isn't asked for.
 func (t Adapter) Capture(h terminal.Handle, _ int) (string, error) {
+	if err := h.For("cmux"); err != nil {
+		return "", err
+	}
 	return t.Client.Screen(h.ID)
 }
 
 // Kill refuses: cmux runs the agent.
-func (Adapter) Kill(terminal.Handle) error { return terminal.ErrAppRuns }
+func (Adapter) Kill(h terminal.Handle) error {
+	if err := h.For("cmux"); err != nil {
+		return err
+	}
+	return terminal.ErrAppRuns
+}
 
 // List names the terminals with a live Claude session, from cmux's hooks.
 func (t Adapter) List() ([]terminal.Handle, error) {
@@ -81,4 +95,9 @@ func (t Adapter) List() ([]terminal.Handle, error) {
 
 // Focus shows the terminal in its cmux window and brings cmux forward
 // (Client.Focus).
-func (t Adapter) Focus(h terminal.Handle) error { return t.check(t.Client.Focus(h.ID)) }
+func (t Adapter) Focus(h terminal.Handle) error {
+	if err := h.For("cmux"); err != nil {
+		return err
+	}
+	return t.check(t.Client.Focus(h.ID))
+}

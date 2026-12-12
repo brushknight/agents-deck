@@ -36,11 +36,17 @@ func (t Adapter) client(socket string) AdapterClient {
 
 // Paste sends the text, bracketed when it has newlines.
 func (t Adapter) Paste(h terminal.Handle, text string) error {
+	if err := h.For("herdr"); err != nil {
+		return err
+	}
 	return t.client(h.Socket).SendText(h.ID, terminal.Bracketed(text))
 }
 
 // Send sends the text, then the keys in one call.
 func (t Adapter) Send(h terminal.Handle, text string, keys ...terminal.Key) error {
+	if err := h.For("herdr"); err != nil {
+		return err
+	}
 	c := t.client(h.Socket)
 	if text != "" {
 		if err := c.SendText(h.ID, text); err != nil {
@@ -59,11 +65,19 @@ func (t Adapter) Send(h terminal.Handle, text string, keys ...terminal.Key) erro
 
 // Capture is the pane's visible screen; herdr's history isn't asked for.
 func (t Adapter) Capture(h terminal.Handle, _ int) (string, error) {
+	if err := h.For("herdr"); err != nil {
+		return "", err
+	}
 	return t.client(h.Socket).Screen(h.ID)
 }
 
 // Kill refuses: herdr runs the agent.
-func (Adapter) Kill(terminal.Handle) error { return terminal.ErrAppRuns }
+func (Adapter) Kill(h terminal.Handle) error {
+	if err := h.For("herdr"); err != nil {
+		return err
+	}
+	return terminal.ErrAppRuns
+}
 
 // List names the panes with an agent, in every herdr session that answers.
 // The first session that fails gives the error, after the rest are read.
@@ -88,4 +102,9 @@ func (t Adapter) List() ([]terminal.Handle, error) {
 
 // Focus shows the agent's pane in herdr. Bringing up the terminal herdr
 // runs in is the caller's.
-func (t Adapter) Focus(h terminal.Handle) error { return t.client(h.Socket).Focus(h.ID) }
+func (t Adapter) Focus(h terminal.Handle) error {
+	if err := h.For("herdr"); err != nil {
+		return err
+	}
+	return t.client(h.Socket).Focus(h.ID)
+}

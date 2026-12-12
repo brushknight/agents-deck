@@ -56,6 +56,19 @@ type App interface {
 	Focus(h Handle) error
 }
 
+// ErrOtherApp: the handle names a terminal of another app. Each adapter
+// refuses it, so a handle never reaches the wrong terminal.
+var ErrOtherApp = errors.New("this handle is for another terminal")
+
+// For is nil when the handle is for app ("" for the deck's own tmux
+// server), else ErrOtherApp.
+func (h Handle) For(app string) error {
+	if h.App != app {
+		return ErrOtherApp
+	}
+	return nil
+}
+
 // ErrAppRuns: the deck doesn't stop an agent that an app runs. Dismissing
 // it only takes it off the deck.
 var ErrAppRuns = errors.New("an app runs this agent: stop it there")
