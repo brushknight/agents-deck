@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -82,17 +83,17 @@ func (d *Daemon) RestartStatus(id string) model.RestartResult {
 // result that goes with it (skipped, or failed when there is no session to
 // resume).
 func check(e store.Entry, force bool) (result, why string) {
-	if why := store.RestartRefusal(e, force, true); why != "" {
-		if why == store.NoSession {
+	if why := agent.CanRestart(e.Restartable(), force, true); why != "" {
+		if why == agent.NoSession {
 			return model.RestartFailed, why
 		}
 		return model.RestartSkipped, why
 	}
 	if e.Transcript == "" {
-		return model.RestartFailed, store.NoSession
+		return model.RestartFailed, agent.NoSession
 	}
 	if _, err := os.Stat(e.Transcript); err != nil {
-		return model.RestartFailed, store.NoSession + " (its transcript is gone)"
+		return model.RestartFailed, agent.NoSession + " (its transcript is gone)"
 	}
 	return "", ""
 }

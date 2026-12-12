@@ -36,6 +36,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/links"
@@ -480,15 +481,8 @@ func (f *fakeCtl) Answer(id, promptID, key string) error {
 	if err != nil {
 		return err
 	}
-	if a.Waiting == nil || a.Waiting.ID != promptID {
-		return server.ErrStalePrompt
-	}
-	for _, o := range a.Waiting.Options {
-		if o.Key == key {
-			return nil
-		}
-	}
-	return server.ErrBadKey
+	_, err = agent.CheckAnswer(a.Status, a.Waiting, promptID, key) // the deck's rule (domain/agent)
+	return err
 }
 
 func (f *fakeCtl) Focus(id string) error     { _, err := f.get(id); return err }
@@ -503,34 +497,27 @@ func (f *fakeCtl) Resume(id string) error {
 }
 
 func (f *fakeCtl) Prompt(id, text string, interrupt bool) error {
-	a, err := f.get(id)
-	switch {
-	case err != nil:
-		return err
-	case a.External && a.App == "":
-		return fmt.Errorf("%w: this session runs in another terminal, and nothing can type into another app's terminal; "+
-			"start agents from the deck (agentctl new, or start_agent over MCP) to give them tasks", server.ErrReadOnly) // daemon/prompt.go
-	case a.Status == model.Exited:
-		return server.ErrExited
-	case a.Status == model.Running && !interrupt:
-		return server.ErrBusy
-	case a.Status == model.Waiting && !interrupt:
-		return server.ErrAsking
+	how := agent.Wait
+	if interrupt {
+		how = agent.Interrupt
 	}
-	return nil
+	return f.take(id, how)
 }
 
-func (f *fakeCtl) Type(id, text string) error {
+func (f *fakeCtl) Type(id, text string) error { return f.take(id, agent.Ahead) }
+
+// take asks the deck's prompt rule (domain/agent), with what the daemon
+// tells it: Claude and agents in an app have a status to trust, and a
+// session started outside the deck and not in an app is read-only.
+func (f *fakeCtl) take(id string, how agent.Send) error {
 	a, err := f.get(id)
-	switch {
-	case err != nil:
+	if err != nil {
 		return err
-	case a.Status == model.Exited:
-		return server.ErrExited
-	case a.Status == model.Waiting:
-		return server.ErrAsking
 	}
-	return nil
+	inApp := a.App != ""
+	_, err = agent.CanTakePrompt(agent.Target{Status: a.Status, Tool: a.Tool,
+		Trusted: a.Tool == "claude" || inApp, ReadOnly: a.External && !inApp}, how)
+	return err
 }
 
 func (f *fakeCtl) Hatch(id string) error {
@@ -588,8 +575,8 @@ func (f *fakeCtl) Restart(id string, force, dry bool) model.RestartResult {
 	if !ok {
 		return model.RestartResult{ID: id, Result: model.RestartFailed, Reason: "no such agent"}
 	}
-	switch why := store.RestartRefusal(e, force, true); { // the daemon's rule (daemon/restart.go)
-	case why == store.NoSession:
+	switch why := agent.CanRestart(e.Restartable(), force, true); { // the deck's rule (domain/agent)
+	case why == agent.NoSession:
 		return model.RestartResult{ID: id, Title: e.A.Title, Result: model.RestartFailed, Reason: why}
 	case why != "":
 		return model.RestartResult{ID: id, Title: e.A.Title, Result: model.RestartSkipped, Reason: why}

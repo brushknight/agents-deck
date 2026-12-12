@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -42,33 +43,23 @@ func (d *Daemon) prompt(id, text string, interrupt, ahead bool) error {
 		return server.ErrNotFound
 	}
 	h, inHarness := d.harnessOf(e)
-	if !inHarness && e.External {
-		return readOnlyErr(e)
-	}
-	// Claude started here (hooks) and agents in an app (the app says) have a
-	// status to trust; other tools started here show "running" until they exit.
-	known := e.A.Tool == "claude" || inHarness
-	stop := false
+	how := agent.Wait
 	switch {
-	case e.A.Status == model.Exited:
-		return server.ErrExited
-	case !known:
-		stop = interrupt
-	case e.A.Status == model.Starting:
-		return server.ErrStarting
-	case e.A.Status == model.Waiting:
-		if !interrupt {
-			return server.ErrAsking
-		}
-		stop = true
-	case e.A.Status == model.Running:
-		if ahead {
-			break
-		}
-		if !interrupt {
-			return server.ErrBusy
-		}
-		stop = true
+	case interrupt:
+		how = agent.Interrupt
+	case ahead:
+		how = agent.Ahead
+	}
+	stop, err := agent.CanTakePrompt(agent.Target{
+		Status: e.A.Status,
+		Tool:   e.A.Tool,
+		// Claude started here (hooks) and agents in an app (the app says) have
+		// a status to trust; other tools show "running" until they exit.
+		Trusted:  e.A.Tool == "claude" || inHarness,
+		ReadOnly: !inHarness && e.External,
+	}, how)
+	if err != nil {
+		return err
 	}
 	if stop {
 		if err := d.interrupt(id); err != nil {
@@ -76,7 +67,6 @@ func (d *Daemon) prompt(id, text string, interrupt, ahead bool) error {
 		}
 		time.Sleep(afterInterrupt)
 	}
-	var err error
 	switch {
 	case inHarness:
 		err = h.prompt(e, text)
@@ -146,14 +136,6 @@ func bracketed(text string) string {
 		return text
 	}
 	return "\x1b[200~" + text + "\x1b[201~"
-}
-
-// readOnlyErr says why the deck can't type into an external session.
-func readOnlyErr(e store.Entry) error {
-	if e.A.Tool == "claude" {
-		return fmt.Errorf("%w: this session runs in another terminal, and nothing can type into another app's terminal; start agents from the deck (agentctl new, or start_agent over MCP) to give them tasks", server.ErrReadOnly)
-	}
-	return fmt.Errorf("%w: this is a Codex app session; give it tasks in the Codex app", server.ErrReadOnly)
 }
 
 // Typing a prompt through each app: the text, then Enter on its own.
