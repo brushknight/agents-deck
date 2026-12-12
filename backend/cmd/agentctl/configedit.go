@@ -37,14 +37,7 @@ func editConfig(e server.ConfigEdit) (string, error) {
 // process (configfile): the service's POST /local/config, or the CLI while
 // the service is stopped. Each edit decides on the file as it is now.
 func applyConfigEdit(e server.ConfigEdit) (string, error) {
-	return applyConfigEditAt(paths.Config(), e)
-}
-
-// applyConfigEditAt is applyConfigEdit with settings and ports edited in
-// the config.json at path (a demo deck's own copy). Accounts are always the
-// data folder's (accounts.Edit): a demo deck refuses those edits first.
-func applyConfigEditAt(path string, e server.ConfigEdit) (string, error) {
-	file := configfile.At(path)
+	file := configfile.At(paths.Config())
 	switch e.Op {
 	case "set":
 		if err := daemon.CheckSetting(e.Key, e.Value); err != nil {

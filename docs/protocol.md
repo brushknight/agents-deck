@@ -35,9 +35,8 @@ above 2^53 lose precision); an unknown field inside a section it knows, such as 
 is dropped when that section is edited. `agentctl set`, `agentctl link add` and `rm`, and
 `agentctl account add`, `default` and `rm` send their edit to the service on the unix socket
 (`POST /local/config` with `{"op", …}`, answered `{"message"}` or `400`). Only while the service is
-stopped does the CLI write the file itself. A demo deck (`agentctl serve --demo`) takes these edits
-into its own copy of the settings and refuses account edits: it never writes the data folder's
-`config.json`. A `config.json` that isn't valid JSON is never written over:
+stopped does the CLI write the file itself. A demo deck (`agentctl serve --demo`) refuses these edits
+(`400`): it never writes the data folder's `config.json`. A `config.json` that isn't valid JSON is never written over:
 the edit is refused until you fix the file.
 
 ## Endpoints

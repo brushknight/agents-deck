@@ -11,9 +11,8 @@ import (
 	"testing"
 )
 
-// A demo deck never writes the data folder's config.json: agentctl set and
-// link add go to the demo's own copy, and account edits are refused. The
-// file stays byte for byte as it was.
+// A demo deck never writes the data folder's config.json: it refuses the
+// CLI's config edits, and the file stays byte for byte as it was.
 func TestDemoDeckLeavesConfigAlone(t *testing.T) {
 	env, _ := startDemoDeck(t, "r3l34s", "--still")
 	var data, bin string
@@ -52,14 +51,10 @@ func TestDemoDeckLeavesConfigAlone(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}
-	if out, err := run("set", "term", "tmux"); err != nil || out != "term = tmux" {
-		t.Errorf("set: %v %q", err, out)
-	}
-	if out, err := run("link", "add", "/dev/cu.another-made-up"); err != nil || !strings.Contains(out, "registered") {
-		t.Errorf("link add: %v %q", err, out)
-	}
-	if out, err := run("account", "default", "side"); err == nil || !strings.Contains(out, "doesn't change your accounts") {
-		t.Errorf("account default on a demo: %v %q", err, out)
+	for _, args := range [][]string{{"set", "term", "tmux"}, {"link", "add", "/dev/cu.another-made-up"}, {"account", "default", "side"}} {
+		if out, err := run(args...); err == nil || !strings.Contains(out, "a demo deck doesn't change config.json") {
+			t.Errorf("agentctl %s on a demo: %v %q", strings.Join(args, " "), err, out)
+		}
 	}
 	if after, _ := os.ReadFile(path); string(after) != string(before) {
 		t.Errorf("the demo deck wrote config.json:\n%s\nwas:\n%s", after, before)

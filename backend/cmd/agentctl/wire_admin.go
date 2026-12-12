@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/server"
 )
@@ -19,8 +18,9 @@ func (w *wiring) admin() {
 	w.adm = adm
 }
 
-// errDemoAccounts: a demo deck shows your accounts but never changes them.
-var errDemoAccounts = errors.New("a demo deck doesn't change your accounts")
+// errDemoConfig: a demo deck never changes config.json (Settings in the
+// demo edits its own copy).
+var errDemoConfig = errors.New("a demo deck doesn't change config.json: stop it to change settings, or use its Settings page")
 
 // adminProjects hands the admin API what the daemon offers and gives the
 // store each agent's project.
@@ -48,18 +48,10 @@ func (w *wiring) adminRoutes() {
 	if !*demoMode {
 		w.run("update checks", adm.RunUpdates)
 	}
-	// A demo deck's config edits (the CLI's) go to its own config.json, as
-	// Settings' do: never the data folder's.
+	// A demo deck refuses the CLI's config edits: its settings are its own
+	// copy, and agentctl get reads the data folder's file, which a demo never
+	// writes.
 	if *demoMode {
-		demoConfig := adm.Config
-		srv.EditConfig = func(e server.ConfigEdit) (string, error) {
-			if !adm.Demo { // its own folder couldn't be made: never the real file
-				return "", errors.New("this demo deck has no settings of its own to edit")
-			}
-			if strings.HasPrefix(e.Op, "account-") {
-				return "", errDemoAccounts
-			}
-			return applyConfigEditAt(demoConfig, e)
-		}
+		srv.EditConfig = func(server.ConfigEdit) (string, error) { return "", errDemoConfig }
 	}
 }
