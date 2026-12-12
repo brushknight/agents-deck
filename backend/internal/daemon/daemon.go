@@ -196,7 +196,8 @@ func (d *Daemon) tick(n int) {
 	// Transcripts, subagents and screens are read first, without the store's
 	// lock; the lock is held only to fold them in.
 	pre := d.readAhead(n, live)
-	var gone, died []string
+	var died []string
+	var gone []store.Entry // copies: remember writes history.json after the lock
 	d.Store.Each(func(e *store.Entry) bool {
 		if e.External {
 			return false // mirrored by WatchCodex
@@ -214,8 +215,7 @@ func (d *Daemon) tick(n int) {
 			died = append(died, e.A.ID)
 			changed = true
 		case !alive && e.A.Status == model.Exited && !e.A.Lost && d.exitedTTL() > 0 && time.Since(e.A.StatusSince) > d.exitedTTL():
-			remember(*e)
-			gone = append(gone, e.A.ID)
+			gone = append(gone, store.Copy(e))
 		case alive && e.A.Status == model.Exited:
 			e.SetStatus(model.Idle) // e.g. the daemon restarted while tmux was briefly unreachable
 			e.A.Lost = false
@@ -234,7 +234,15 @@ func (d *Daemon) tick(n int) {
 			}
 			// A turn that ended without its hook (Esc, a restart) ends here;
 			// while subagents work, they keep it running (see subagents).
-			if !e.Sim && len(e.A.Subagents) == 0 && claude.Settle(e, time.Now()) {
+			settled := false
+			if !e.Sim && len(e.A.Subagents) == 0 {
+				if r.turnRead && r.turnOf == e.Transcript {
+					settled = claude.SettleOn(e, time.Now(), r.turn, r.turnOK)
+				} else {
+					settled = claude.Settle(e, time.Now()) // rare: it changed since readAhead
+				}
+			}
+			if settled {
 				changed = true
 			}
 		} else if !alive && e.A.Subagents != nil {
@@ -269,9 +277,10 @@ func (d *Daemon) tick(n int) {
 		}
 		return changed
 	})
-	for _, id := range gone {
-		d.Store.Remove(id)
-		log.Printf("removed exited agent %s", id)
+	for _, e := range gone {
+		remember(e)
+		d.Store.Remove(e.A.ID)
+		log.Printf("removed exited agent %s", e.A.ID)
 	}
 	// Several agents gone at once and no tmux server left: it crashed or
 	// was killed, the agents didn't quit. (One agent quitting is normal,
@@ -289,12 +298,17 @@ type ahead struct {
 	tail     claude.TailRead
 	subs     []model.Subagent
 	subsRead bool
+	// the turn claude.Settle looks at, read from turnOf
+	turn     claude.Turn
+	turnOK   bool
+	turnRead bool
+	turnOf   string
 }
 
 // readAhead reads, without the store's lock, what tick folds into each agent
-// the deck runs: what its transcript gained, its working subagents (every
-// other tick), and the screens tick will look at (kept in d.screens for this
-// tick). An agent that changed in between so that tick needs something not
+// the deck runs: what its transcript gained, its working subagents and the
+// state of its turn (every other tick), and the screens tick will look at
+// (kept in d.screens for this tick). An agent that changed in between so that tick needs something not
 // read here has it read under the lock, as before; that is rare.
 func (d *Daemon) readAhead(n int, live map[string]bool) map[string]ahead {
 	out := map[string]ahead{}
@@ -306,6 +320,10 @@ func (d *Daemon) readAhead(n int, live map[string]bool) map[string]ahead {
 		alive := live[e.TmuxName]
 		if n%2 == 0 && alive && e.A.Tool == "claude" {
 			a.subs, a.subsRead = claude.Subagents(e.Transcript, e.RunSince(), time.Now()), true
+			if !e.Sim && claude.WouldSettle(e, time.Now()) {
+				a.turn, a.turnOK = claude.ReadTurn(e.Transcript)
+				a.turnRead, a.turnOf = true, e.Transcript
+			}
 		}
 		switch {
 		case alive && (e.A.Status == model.Starting || e.Menu) && time.Since(e.A.StartedAt) > 2*time.Second:
@@ -479,8 +497,13 @@ func (d *Daemon) Hook(agentID string, body []byte) error {
 			defer d.scans.Done()
 			for _, wait := range []time.Duration{250 * time.Millisecond, 900 * time.Millisecond} {
 				time.Sleep(wait)
+				e, ok := d.Store.Get(agentID)
+				if !ok || e.A.Waiting == nil {
+					continue
+				}
+				screen := d.capture(e, 40) // outside the store's lock
 				d.Store.Update(agentID, func(e *store.Entry) bool {
-					return e.A.Waiting != nil && claude.RefineOptions(e.A.Waiting, d.capture(*e, 40))
+					return e.A.Waiting != nil && claude.RefineOptions(e.A.Waiting, screen)
 				})
 			}
 		}()

@@ -257,6 +257,7 @@ func (d *Daemon) restartNow(id string, force bool) model.RestartResult {
 		}
 	}
 	if why != "" {
+		defer d.agents.Lock(id)() // the session it kills is the agent's
 		return d.resumeFailed(id, session, why)
 	}
 	res.Result = model.RestartDone
