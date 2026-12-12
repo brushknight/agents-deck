@@ -46,7 +46,9 @@ func Check(rw io.ReadWriter, out io.Writer, dur time.Duration) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	go dm.Run()
+	fleetCtx, stopFleet := context.WithCancel(context.Background())
+	defer stopFleet()
+	go dm.Run(fleetCtx)
 	srv := &server.Server{Store: st, Ctl: dm, Static: fstest.MapFS{},
 		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json")},
 		Audit:   &devices.Audit{Path: filepath.Join(dir, "audit.log")}}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -11,10 +12,10 @@ import (
 
 // node lets other machines join this one's workspace, on the device
 // listener's port. devices calls it once the certificate authority is up.
-// needs: demoMode, srv, cfg, host, machineCtx
+// needs: demoMode, srv, cfg, host
 // sets: srv.Node
 func (w *wiring) node(ca *pki.CA, port string) error {
-	demoMode, srv, cfg, host, machineCtx := w.demoMode, w.srv, w.cfg, w.host, w.machineCtx
+	demoMode, srv, cfg, host := w.demoMode, w.srv, w.cfg, w.host
 
 	// Multi-node: other machines join this one's workspace over the
 	// same listener (/node/v1). Demo decks never join one.
@@ -30,7 +31,8 @@ func (w *wiring) node(ca *pki.CA, port string) error {
 			Path: paths.Machines(), DevicePort: port}
 		srv.Node.Dir = paths.Data()
 		srv.Node.OnAway = func() string { return loadConfig().OnAway }
-		srv.RunNode(machineCtx)
+		srv.WireNode()
+		w.run("machines", func(ctx context.Context) { srv.RunNode(ctx); <-ctx.Done() })
 	}
 	return nil
 }

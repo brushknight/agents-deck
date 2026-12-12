@@ -350,8 +350,11 @@ starting `stalled:`, with the stack of everything it runs), and `answering again
 recovers. Commands it runs for itself (`ps`, `lsof`, Orca's and Claude Code's command line tools) have
 time limits, and a slow one shows as `helper … took …`. When the service stops, the log says why:
 `stopping (SIGTERM)` is launchd or systemd stopping it, and the line before it names what asked
-(`agentctl install … (run by …)`, `restart asked from Settings`, or an update). Send that part of the
-log with a bug report.
+(`agentctl install … (run by …)`, `restart asked from Settings`, or an update); `stopping (SIGHUP)` is
+the terminal that ran `agentctl serve` closing. On every stop the service lets requests under way
+finish (up to 5 seconds), stops its background work and saves its state last. A part of the service
+that crashes logs `<what>: panic:` with its stack and starts again a second later. Send that part of
+the log with a bug report.
 
 ### A board stopped connecting after an update
 

@@ -3,7 +3,6 @@ package main
 // The management API (/admin/v1, internal/admin) as the service runs it.
 
 import (
-	"context"
 	"log"
 	"os"
 	"path/filepath"
@@ -52,8 +51,8 @@ func newAdmin(st *store.Store, srv *server.Server, self, logFile string) *admin.
 	return a
 }
 
-// wireAdmin connects the management API to Deck Link and the listeners, and
-// starts the update checks. demo: made-up boards, ports and releases.
+// wireAdmin connects the management API to Deck Link and the listeners
+// (serve runs its update checks). demo: made-up boards, ports and releases.
 func wireAdmin(a *admin.Admin, srv *server.Server, hub *link.Hub, links *link.Manager, wifi *link.WifiDefault, network, demo bool) {
 	a.Links, a.PortStatus = hub.Links, links.Status
 	a.WifiSSID, a.WifiDefault = wifi.SSID, srv.LinkWifiDefault
@@ -84,7 +83,4 @@ func wireAdmin(a *admin.Admin, srv *server.Server, hub *link.Hub, links *link.Ma
 		}
 	}
 	srv.Admin = a.Handler()
-	if !demo {
-		go a.RunUpdates(context.Background())
-	}
 }

@@ -1,5 +1,10 @@
 package main
 
+import (
+	"context"
+	"log"
+)
+
 // telegram starts the Telegram bridges, on a real deck, or in a demo when
 // a test asks for it.
 // needs: demoMode, st, srv, adm, wifiStore
@@ -16,8 +21,14 @@ func (w *wiring) telegram() {
 	if !*demoMode || telegramInDemo() {
 		// A change reaches the dashboard (the "telegram" event) and, as
 		// counts in State.notices, every screen and board.
-		tg := startTelegram(srv, st, wifiStore, *demoMode, func() { adm.TelegramChanged(); st.Touch() }) // telegram.go
+		tg := newTelegram(srv, st, wifiStore, *demoMode, func() { adm.TelegramChanged(); st.Touch() }) // telegram.go
 		srv.Telegram, adm.Telegram, st.Notices = tg, tg, tg
 		w.stopTelegram = tg.Stop
+		w.run("telegram", func(ctx context.Context) {
+			if err := tg.Start(ctx); err != nil {
+				log.Printf("telegram: %v", err)
+			}
+			<-ctx.Done()
+		})
 	}
 }

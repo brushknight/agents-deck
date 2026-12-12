@@ -1,8 +1,6 @@
 package main
 
 import (
-	"context"
-
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 )
@@ -20,5 +18,5 @@ func (w *wiring) promptQueue() {
 	}
 	srv.Queue = queue.Open(queuePath)
 	st.Queued = srv.Queue.Agents
-	go srv.RunQueue(context.Background())
+	w.run("prompt queue", srv.RunQueue)
 }

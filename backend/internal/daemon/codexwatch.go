@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"log"
 	"os"
@@ -41,7 +42,7 @@ func (d *Daemon) codexWindow() time.Duration {
 // WatchCodex polls Codex's state every few seconds. Until Codex has made its
 // data folder (it isn't installed, or hasn't run yet) it only looks for the
 // folder, once a minute.
-func (d *Daemon) WatchCodex() {
+func (d *Daemon) WatchCodex(ctx context.Context) {
 	if d.Isolated { // a test deck: never other apps' sessions
 		return
 	}
@@ -52,7 +53,9 @@ func (d *Daemon) WatchCodex() {
 		if _, err := os.Stat(codex.Home()); err == nil {
 			break
 		}
-		time.Sleep(time.Minute)
+		if !wait(ctx, time.Minute) {
+			return
+		}
 	}
 	logged := false
 	for {
@@ -62,7 +65,9 @@ func (d *Daemon) WatchCodex() {
 			logged = true
 		}
 		d.syncCodex(threads)
-		time.Sleep(2 * time.Second)
+		if !wait(ctx, 2*time.Second) {
+			return
+		}
 	}
 }
 

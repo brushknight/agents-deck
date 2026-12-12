@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -10,12 +11,12 @@ import (
 // nothing it does can reach a real session.
 func TestIsolatedDeckLeavesOtherAppsAlone(t *testing.T) {
 	d := &Daemon{Isolated: true}
-	for name, watch := range map[string]func(){
+	for name, watch := range map[string]func(context.Context){
 		"Orca": d.WatchOrca, "herdr": d.WatchHerdr, "cmux": d.WatchCmux, "Codex": d.WatchCodex,
 		"Claude sessions started elsewhere": d.WatchLive,
 	} {
 		done := make(chan struct{})
-		go func() { watch(); close(done) }()
+		go func() { watch(context.Background()); close(done) }()
 		select {
 		case <-done:
 		case <-time.After(2 * time.Second):

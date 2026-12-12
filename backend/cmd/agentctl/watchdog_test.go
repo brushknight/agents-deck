@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"log"
 	"net"
 	"net/http"
@@ -24,7 +25,9 @@ func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(
 // A service that stops answering gets its goroutine stacks in the log, and
 // a line once it answers again.
 func TestWatchStalls(t *testing.T) {
+	oldEvery, oldAfter := stallEvery, stallAfter
 	stallEvery, stallAfter = 20*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { stallEvery, stallAfter = oldEvery, oldAfter })
 	sock := filepath.Join(t.TempDir(), "s.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
@@ -44,7 +47,10 @@ func TestWatchStalls(t *testing.T) {
 	prev := log.Writer()
 	log.SetOutput(&buf)
 	defer log.SetOutput(prev)
-	go watchStalls(sock)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { watchStalls(ctx, sock); close(done) }()
+	defer func() { cancel(); <-done }() // it writes no log after this test
 	wait := func(what string) {
 		t.Helper()
 		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
