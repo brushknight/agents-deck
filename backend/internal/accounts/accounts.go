@@ -292,7 +292,11 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	tmp := out.Name()
-	if _, err := io.Copy(out, in); err != nil {
+	_, err = io.Copy(out, in)
+	if err == nil {
+		err = out.Sync() // the bytes on disk before the name moves to them
+	}
+	if err != nil {
 		out.Close()
 		os.Remove(tmp)
 		return err

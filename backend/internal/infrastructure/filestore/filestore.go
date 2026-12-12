@@ -84,6 +84,43 @@ func WriteMode(path string, data []byte, mode fs.FileMode) error {
 	return nil
 }
 
+// Create writes data to a new file at path with mode, and flushes it and its
+// folder; it returns an error that is os.ErrExist when path is there
+// already, which it never replaces. The file appears whole or not at all.
+// It is for a file made once that must never be written over (a CA
+// certificate).
+func Create(path string, data []byte, mode os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".new-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp.Name(), mode)
+	}
+	if err == nil {
+		err = os.Link(tmp.Name(), path) // fails when path exists: never replaced
+	}
+	if err != nil {
+		return err
+	}
+	if err := syncDir(dir); err != nil {
+		log.Printf("%s: saved, but its folder was not flushed to disk: %v", filepath.Base(path), err)
+	}
+	return nil
+}
+
 // Rename moves a file or a folder to a new name in the same file system,
 // replacing a file there, and flushes the folder it went to, so the move
 // survives a power cut. It is for plain moves: a finished download into

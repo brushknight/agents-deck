@@ -99,7 +99,9 @@ func (k *Keeper) Load() error {
 		return err
 	}
 	if err := k.Book.Load(data); err != nil {
-		return err
+		// Set aside, not written over at the next save: it may be a newer
+		// version's, or a disk fault worth a look.
+		return filestore.SetAside(k.Path, err)
 	}
 	k.last, _ = k.Book.Marshal()
 	return nil

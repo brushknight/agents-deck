@@ -90,7 +90,7 @@ func createCA(certPath string, ks Keystore, name string) (*CA, error) {
 	// Claim ca.pem first, and only if nobody has it: of two services
 	// starting at once on a new data folder, only one saves a key.
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	if err := createFile(certPath, certPEM, 0o644); errors.Is(err, os.ErrExist) {
+	if err := filestore.Create(certPath, certPEM, 0o644); errors.Is(err, os.ErrExist) {
 		return nil, ErrCAExists
 	} else if err != nil {
 		return nil, err
@@ -100,31 +100,6 @@ func createCA(certPath string, ks Keystore, name string) (*CA, error) {
 		return nil, err
 	}
 	return parseCA(certPEM, kb)
-}
-
-// createFile writes path whole, and only if it doesn't exist yet: the
-// content goes to a temporary file that is then linked into place, which
-// fails when path is already there.
-func createFile(path string, b []byte, mode os.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".new-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp.Name(), mode); err != nil {
-		return err
-	}
-	return os.Link(tmp.Name(), path)
 }
 
 func parseCA(certPEM, keyDER []byte) (*CA, error) {

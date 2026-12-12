@@ -18,8 +18,6 @@
 cmd/agentctl -> internal/link/linkpb             # T03: link sim asks for field groups through the adapter
 cmd/agentctl calls os.Rename                     # statusline marker # removed by T05
 
-# internal/accounts
-
 # internal/admin
 internal/admin -> internal/link                  # M04: link ports and the hub become commands
 internal/admin calls os.Rename                   # firmware uploads (H01) # removed by M04
@@ -88,8 +86,6 @@ internal/node calls os.Rename                    # removed by N02
 internal/pets -> internal/infrastructure/filestore # pets.json # removed by P01
 internal/pets -> os                              # removed by P01
 internal/pets calls time.Now                     # P01
-
-# internal/pki
 
 # internal/queue
 internal/queue -> internal/infrastructure/filestore # prompt-queue.json # removed by C02

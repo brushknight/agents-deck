@@ -325,3 +325,23 @@ func TestWriteModeAndRename(t *testing.T) {
 		t.Errorf("folder not moved: %v", err)
 	}
 }
+
+// Create makes a new file with its mode and never replaces one.
+func TestCreate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "made-up", "ca.pem")
+	if err := Create(path, []byte("first"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Create(path, []byte("second"), 0o644); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("over an existing file: %v", err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "first" {
+		t.Fatalf("replaced: %q", b)
+	}
+	if st, _ := os.Stat(path); runtime.GOOS != "windows" && st.Mode().Perm() != 0o644 {
+		t.Errorf("mode %v", st.Mode())
+	}
+	if left, _ := filepath.Glob(path + ".new-*"); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}

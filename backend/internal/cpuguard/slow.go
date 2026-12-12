@@ -451,7 +451,13 @@ func (s *Slower) Recover() {
 		return
 	}
 	var f slowedFile
-	if json.Unmarshal(b, &f) != nil || len(f.Slowed) == 0 {
+	if err := json.Unmarshal(b, &f); err != nil {
+		// The one record of what the deck put in background mode: kept for
+		// a look, and said, not deleted without a word.
+		s.logf("%v; processes it slowed stay slowed until they end", filestore.SetAside(s.File, err))
+		return
+	}
+	if len(f.Slowed) == 0 {
 		_ = os.Remove(s.File)
 		return
 	}

@@ -45,7 +45,13 @@ func (f FileKeystore) Save(name string, secret []byte) error {
 	return filestore.Write(filepath.Join(f.Dir, name), secret)
 }
 
+// Delete removes the secret, and the temporary copies a save that was cut
+// short (a crash, a power cut) left beside it: they hold the same secret.
 func (f FileKeystore) Delete(name string) error {
+	left, _ := filepath.Glob(filepath.Join(f.Dir, "."+name+".tmp-*"))
+	for _, p := range left {
+		_ = os.Remove(p)
+	}
 	err := os.Remove(filepath.Join(f.Dir, name))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
