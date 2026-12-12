@@ -18,6 +18,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 )
 
@@ -170,8 +171,5 @@ func reported(data, dir, sum string, now time.Time) {
 	if os.MkdirAll(filepath.Dir(f), 0o700) != nil {
 		return
 	}
-	tmp := fmt.Sprintf("%s.%d", f, os.Getpid())
-	if os.WriteFile(tmp, []byte(fmt.Sprintf("%s %d\n", sum, now.Unix())), 0o600) == nil {
-		_ = os.Rename(tmp, f)
-	}
+	_ = filestore.Write(f, []byte(fmt.Sprintf("%s %d\n", sum, now.Unix())))
 }

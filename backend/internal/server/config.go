@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+
+	"github.com/brushknight/agents-deck/backend/internal/devices"
 )
 
 // ConfigEdit is one edit of config.json, as agentctl sends it.
@@ -21,7 +23,9 @@ type ConfigEdit struct {
 	Color string `json:"color,omitempty"`
 }
 
-// editConfig is POST /local/config: {"message"}, or 400 with why.
+// editConfig is POST /local/config: {"message"}, or 400 with why. Each
+// edit, made or refused, gets a line in the audit log, as the socket's
+// other writes do.
 func (s *Server) editConfig(w http.ResponseWriter, r *http.Request) {
 	var e ConfigEdit
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&e); err != nil {
@@ -29,9 +33,28 @@ func (s *Server) editConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msg, err := s.EditConfig(e)
+	code := http.StatusOK
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		code = http.StatusBadRequest
+	}
+	if s.Audit != nil {
+		s.Audit.Log(devices.AuditEntry{Device: "local", Action: "config " + e.Op, Status: code, Detail: e.what()})
+	}
+	if err != nil {
+		writeErr(w, code, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"message": msg})
+	writeJSON(w, code, map[string]string{"message": msg})
+}
+
+// what is the edit's subject, for the audit log: the setting and its value,
+// the port, or the account. Never a folder.
+func (e ConfigEdit) what() string {
+	switch {
+	case e.Key != "":
+		return e.Key + " = " + e.Value
+	case e.Port != "":
+		return e.Port
+	}
+	return e.Name
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
 )
@@ -113,7 +114,7 @@ func copyPrivate(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(dst, b, 0o600)
+	return filestore.Write(dst, b) // owner-only, and on disk before the originals go
 }
 
 func devicesReset(args []string) error {

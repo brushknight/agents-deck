@@ -16,7 +16,6 @@
 
 # cmd/agentctl
 cmd/agentctl -> internal/link/linkpb             # T03: link sim asks for field groups through the adapter
-cmd/agentctl calls os.Rename                     # statusline marker # removed by T05
 
 # internal/admin
 internal/admin -> internal/link                  # M04: link ports and the hub become commands
