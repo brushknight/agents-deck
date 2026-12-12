@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
@@ -37,13 +38,13 @@ func trafficTo(method, path string) string {
 // "mcp:<token>[/<agent id>]" or a device's name) into the event's sender. ok
 // is false for a call another machine made: that machine counted it.
 func senderOf(who string) (from string, ok bool) {
-	switch {
-	case strings.HasPrefix(who, "mcp:"):
-		if _, agent, ok := strings.Cut(strings.TrimPrefix(who, "mcp:"), "/"); ok && agent != "" {
-			return agent, true
+	switch c := access.ParseCaller(who); {
+	case c.Kind == access.KindToken:
+		if c.Agent != "" {
+			return c.Agent, true
 		}
 		return traffic.Unknown, true
-	case strings.Contains(who, "@"):
+	case c.Machine != "":
 		return "", false // from another machine's outbox (nodes.go)
 	}
 	return who, true

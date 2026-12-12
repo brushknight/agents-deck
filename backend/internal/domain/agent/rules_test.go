@@ -2,9 +2,9 @@ package agent
 
 import (
 	"errors"
-	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -14,33 +14,34 @@ func TestCanTakePrompt(t *testing.T) {
 	cases := []struct {
 		name string
 		t    Target
-		how  Send
+		how  prompt.SendMode
 		stop bool
 		err  error
 	}{
-		{"idle takes it", claude(model.Idle), Wait, false, nil},
-		{"idle, interrupt: nothing to stop", claude(model.Idle), Interrupt, false, nil},
-		{"idle, ahead", claude(model.Idle), Ahead, false, nil},
-		{"error state takes it", claude(model.Error), Wait, false, nil},
-		{"running refuses", claude(model.Running), Wait, false, ErrBusy},
-		{"running, interrupt: stop first", claude(model.Running), Interrupt, true, nil},
-		{"running, ahead: its own queue takes it", claude(model.Running), Ahead, false, nil},
-		{"waiting refuses", claude(model.Waiting), Wait, false, ErrAsking},
-		{"waiting, interrupt: dismiss first", claude(model.Waiting), Interrupt, true, nil},
-		{"waiting, ahead still refuses", claude(model.Waiting), Ahead, false, ErrAsking},
-		{"starting refuses", claude(model.Starting), Wait, false, ErrStarting},
-		{"starting, interrupt still refuses", claude(model.Starting), Interrupt, false, ErrStarting},
-		{"starting, ahead still refuses", claude(model.Starting), Ahead, false, ErrStarting},
-		{"exited refuses", claude(model.Exited), Wait, false, ErrExited},
-		{"exited, interrupt", claude(model.Exited), Interrupt, false, ErrExited},
-		{"exited, ahead", claude(model.Exited), Ahead, false, ErrExited},
-		{"untrusted running takes it", codex(model.Running), Wait, false, nil},
-		{"untrusted starting takes it", codex(model.Starting), Wait, false, nil},
-		{"untrusted, interrupt: stop first", codex(model.Idle), Interrupt, true, nil},
-		{"untrusted, ahead", codex(model.Running), Ahead, false, nil},
-		{"untrusted exited refuses", codex(model.Exited), Wait, false, ErrExited},
-		{"read-only before exited", Target{Status: model.Exited, Tool: "claude", Trusted: true, ReadOnly: true}, Wait, false, ErrReadOnly},
-		{"read-only idle", Target{Status: model.Idle, Tool: "codex", ReadOnly: true}, Interrupt, false, ErrReadOnly},
+		{"idle takes it", claude(model.Idle), prompt.Now, false, nil},
+		{"idle, interrupt: nothing to stop", claude(model.Idle), prompt.Interrupt, false, nil},
+		{"idle, ahead", claude(model.Idle), prompt.Type, false, nil},
+		{"error state takes it", claude(model.Error), prompt.Now, false, nil},
+		{"running refuses", claude(model.Running), prompt.Now, false, ErrBusy},
+		{"running, interrupt: stop first", claude(model.Running), prompt.Interrupt, true, nil},
+		{"running, ahead: its own queue takes it", claude(model.Running), prompt.Type, false, nil},
+		{"running, queued: delivered as now, so busy", claude(model.Running), prompt.Queue, false, ErrBusy},
+		{"waiting refuses", claude(model.Waiting), prompt.Now, false, ErrAsking},
+		{"waiting, interrupt: dismiss first", claude(model.Waiting), prompt.Interrupt, true, nil},
+		{"waiting, ahead still refuses", claude(model.Waiting), prompt.Type, false, ErrAsking},
+		{"starting refuses", claude(model.Starting), prompt.Now, false, ErrStarting},
+		{"starting, interrupt still refuses", claude(model.Starting), prompt.Interrupt, false, ErrStarting},
+		{"starting, ahead still refuses", claude(model.Starting), prompt.Type, false, ErrStarting},
+		{"exited refuses", claude(model.Exited), prompt.Now, false, ErrExited},
+		{"exited, interrupt", claude(model.Exited), prompt.Interrupt, false, ErrExited},
+		{"exited, ahead", claude(model.Exited), prompt.Type, false, ErrExited},
+		{"untrusted running takes it", codex(model.Running), prompt.Now, false, nil},
+		{"untrusted starting takes it", codex(model.Starting), prompt.Now, false, nil},
+		{"untrusted, interrupt: stop first", codex(model.Idle), prompt.Interrupt, true, nil},
+		{"untrusted, ahead", codex(model.Running), prompt.Type, false, nil},
+		{"untrusted exited refuses", codex(model.Exited), prompt.Now, false, ErrExited},
+		{"read-only before exited", Target{Status: model.Exited, Tool: "claude", Trusted: true, ReadOnly: true}, prompt.Now, false, ErrReadOnly},
+		{"read-only idle", Target{Status: model.Idle, Tool: "codex", ReadOnly: true}, prompt.Interrupt, false, ErrReadOnly},
 	}
 	for _, c := range cases {
 		stop, err := CanTakePrompt(c.t, c.how)
@@ -51,11 +52,11 @@ func TestCanTakePrompt(t *testing.T) {
 }
 
 func TestCanTakePrompt_ReadOnlySentences(t *testing.T) {
-	_, err := CanTakePrompt(Target{Tool: "claude", ReadOnly: true}, Wait)
+	_, err := CanTakePrompt(Target{Tool: "claude", ReadOnly: true}, prompt.Now)
 	if want := "the deck can't type into this session: this session runs in another terminal, and nothing can type into another app's terminal; start agents from the deck (agentctl new, or start_agent over MCP) to give them tasks"; err.Error() != want {
 		t.Errorf("claude: %q", err)
 	}
-	_, err = CanTakePrompt(Target{Tool: "codex", ReadOnly: true}, Wait)
+	_, err = CanTakePrompt(Target{Tool: "codex", ReadOnly: true}, prompt.Now)
 	if want := "the deck can't type into this session: this is a Codex app session; give it tasks in the Codex app"; err.Error() != want {
 		t.Errorf("codex: %q", err)
 	}
@@ -89,6 +90,7 @@ func TestCheckAnswer(t *testing.T) {
 func TestCanRestart(t *testing.T) {
 	ok := Restartable{Status: model.Idle, Tool: "claude", SessionID: "s1"}
 	with := func(f func(*Restartable)) Restartable { r := ok; f(&r); return r }
+	const ended = "ended: agentctl resume brings it back"
 	cases := []struct {
 		name        string
 		r           Restartable
@@ -96,27 +98,47 @@ func TestCanRestart(t *testing.T) {
 		why         string
 	}{
 		{"idle with a session", ok, false, true, ""},
-		{"watched", with(func(r *Restartable) { r.External = true }), true, true, "not started by the deck"},
-		{"shell", with(func(r *Restartable) { r.Tool = "shell" }), false, true, "a shell has no conversation"},
-		{"codex", with(func(r *Restartable) { r.Tool = "codex" }), false, true, "the deck can't resume Codex"},
-		{"other tool", with(func(r *Restartable) { r.Tool = "gemini" }), false, true, "only Claude agents"},
+		{"watched", with(func(r *Restartable) { r.External = true }), true, true, "not started by the deck (a watched session)"},
+		{"shell", with(func(r *Restartable) { r.Tool = "shell" }), false, true, "a shell has no conversation to resume"},
+		{"codex", with(func(r *Restartable) { r.Tool = "codex" }), false, true, "the deck can't resume Codex yet"},
+		{"other tool", with(func(r *Restartable) { r.Tool = "gemini" }), false, true, "only Claude agents can be restarted"},
 		{"simulated", with(func(r *Restartable) { r.Sim = true }), false, true, "a simulated agent"},
 		{"simulated, no session needed", with(func(r *Restartable) { r.Sim = true }), false, false, ""},
 		{"no session", with(func(r *Restartable) { r.SessionID = "" }), false, true, NoSession},
 		{"no session, none needed", with(func(r *Restartable) { r.SessionID = "" }), false, false, ""},
-		{"exited", with(func(r *Restartable) { r.Status = model.Exited }), true, true, "ended:"},
-		{"lost", with(func(r *Restartable) { r.Lost = true }), true, true, "ended:"},
-		{"working", with(func(r *Restartable) { r.Status = model.Running }), false, true, "busy: working"},
+		{"exited", with(func(r *Restartable) { r.Status = model.Exited }), true, true, ended},
+		{"lost", with(func(r *Restartable) { r.Lost = true }), true, true, ended},
+		{"working", with(func(r *Restartable) { r.Status = model.Running }), false, true, "busy: working (--force restarts it anyway)"},
 		{"working, forced", with(func(r *Restartable) { r.Status = model.Running }), true, true, ""},
-		{"asking", with(func(r *Restartable) { r.Status = model.Waiting }), false, true, "busy: waiting on a question"},
+		{"asking", with(func(r *Restartable) { r.Status = model.Waiting }), false, true, "busy: waiting on a question (--force restarts it anyway)"},
 		{"asking, forced", with(func(r *Restartable) { r.Status = model.Waiting }), true, true, ""},
 		{"starting", with(func(r *Restartable) { r.Status = model.Starting }), false, true, "busy: starting"},
 		{"starting, forced", with(func(r *Restartable) { r.Status = model.Starting }), true, true, ""},
 	}
 	for _, c := range cases {
 		why := CanRestart(c.r, c.force, c.need)
-		if (c.why == "") != (why == "") || !strings.HasPrefix(why, c.why) {
+		if why != c.why {
 			t.Errorf("%s: %q, want %q", c.name, why, c.why)
 		}
+	}
+}
+
+// The rule errors' sentences are what callers read over HTTP, Deck Link and MCP.
+func TestRuleErrorSentences(t *testing.T) {
+	for err, want := range map[error]string{
+		ErrBusy:        "the agent is working on a turn: wait until it is idle, or send with interrupt to stop it first",
+		ErrAsking:      "the agent is waiting on a question: answer it instead (or send with interrupt to dismiss the question first)",
+		ErrStarting:    "the agent is still starting: try again in a few seconds",
+		ErrExited:      "the agent has exited: resume it first",
+		ErrReadOnly:    "the deck can't type into this session",
+		ErrStalePrompt: "prompt changed",
+		ErrBadKey:      "not an option of the current prompt",
+	} {
+		if err.Error() != want {
+			t.Errorf("%q, want %q", err, want)
+		}
+	}
+	if NoSession != "no session to resume" {
+		t.Errorf("NoSession: %q", NoSession)
 	}
 }

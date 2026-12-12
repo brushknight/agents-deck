@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -62,12 +63,10 @@ func init() {
 // callingAgent is the agent an MCP call comes from ("" when the deck can't
 // tell): who's name is mcp:<token>/<agent id>.
 func callingAgent(who devices.Device) string {
-	rest, ok := strings.CutPrefix(who.Name, "mcp:")
-	if !ok {
-		return ""
+	if c := access.ParseCaller(who.Name); c.Kind == access.KindToken {
+		return c.Agent
 	}
-	_, agent, _ := strings.Cut(rest, "/")
-	return agent
+	return ""
 }
 
 func linkPath(a mcpArgs) (string, error) {

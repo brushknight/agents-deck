@@ -23,6 +23,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -265,16 +266,16 @@ func (s *Server) api() http.Handler {
 			writeErr(w, http.StatusBadRequest, `body must be {"text": "...", "mode": "now"|"interrupt"|"queue"|"type"}`)
 			return
 		}
-		mode := body.Mode
+		mode := prompt.SendMode(body.Mode)
 		switch {
 		case mode == "" && body.Interrupt:
-			mode = "interrupt"
+			mode = prompt.Interrupt
 		case mode == "":
-			mode = "now"
-		case mode != "now" && mode != "interrupt" && mode != "queue" && mode != "type":
+			mode = prompt.Now
+		case !mode.Valid():
 			writeErr(w, http.StatusBadRequest, `"mode" is now, interrupt, queue or type`)
 			return
-		case body.Interrupt && mode != "interrupt":
+		case body.Interrupt && mode != prompt.Interrupt:
 			writeErr(w, http.StatusBadRequest, `"interrupt": true goes with "mode": "interrupt" only`)
 			return
 		}
@@ -292,11 +293,11 @@ func (s *Server) api() http.Handler {
 			writeErr(w, http.StatusNotImplemented, "sending prompts is not available here")
 			return
 		}
-		if mode == "queue" {
+		if mode == prompt.Queue {
 			s.enqueue(w, r, p, r.PathValue("id"), text, body.Position == "front")
 			return
 		}
-		if mode == "type" {
+		if mode == prompt.Type {
 			t, ok := s.Ctl.(Typer)
 			if !ok {
 				writeErr(w, http.StatusNotImplemented, "typing ahead is not available here")
@@ -309,7 +310,7 @@ func (s *Server) api() http.Handler {
 			s.act(w, err)
 			return
 		}
-		s.act(w, s.prompt(p, r.PathValue("id"), text, mode == "interrupt"))
+		s.act(w, s.prompt(p, r.PathValue("id"), text, mode == prompt.Interrupt))
 	})
 	mux.HandleFunc("GET /v1/agents/{id}/queue", s.getQueue)
 	mux.HandleFunc("POST /v1/agents/{id}/queue/{qid}/cancel", s.cancelQueued)

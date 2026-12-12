@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -51,6 +52,9 @@ func callerOf(r *http.Request) string {
 	}
 	return "local"
 }
+
+// callerIs is who sent the request, typed.
+func callerIs(r *http.Request) access.Caller { return access.ParseCaller(callerOf(r)) }
 
 // magic is the trick's settings now (off without a device registry).
 func (s *Server) magic() devices.Magic {

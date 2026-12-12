@@ -37,6 +37,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/links"
@@ -497,19 +498,19 @@ func (f *fakeCtl) Resume(id string) error {
 }
 
 func (f *fakeCtl) Prompt(id, text string, interrupt bool) error {
-	how := agent.Wait
+	how := prompt.Now
 	if interrupt {
-		how = agent.Interrupt
+		how = prompt.Interrupt
 	}
 	return f.take(id, how)
 }
 
-func (f *fakeCtl) Type(id, text string) error { return f.take(id, agent.Ahead) }
+func (f *fakeCtl) Type(id, text string) error { return f.take(id, prompt.Type) }
 
 // take asks the deck's prompt rule (domain/agent), with what the daemon
 // tells it: Claude and agents in an app have a status to trust, and a
 // session started outside the deck and not in an app is read-only.
-func (f *fakeCtl) take(id string, how agent.Send) error {
+func (f *fakeCtl) take(id string, how prompt.SendMode) error {
 	a, err := f.get(id)
 	if err != nil {
 		return err

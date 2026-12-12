@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
@@ -36,7 +37,7 @@ const TokenKind = "token"
 // Identity is who a token acts as in the API and the audit log: "mcp:<name>",
 // with the token's scope.
 func (t Token) Identity() Device {
-	return Device{Name: "mcp:" + t.Name, Kind: TokenKind, Scope: t.Scope, Created: t.Created}
+	return Device{Name: access.Token(t.Name, "").String(), Kind: TokenKind, Scope: t.Scope, Created: t.Created}
 }
 
 // Tokens is mcp-tokens.json (next to devices.json), guarded for concurrent use.
