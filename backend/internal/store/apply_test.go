@@ -44,8 +44,6 @@ func TestApply(t *testing.T) {
 func TestStatusChangesGoThroughApply(t *testing.T) {
 	root := filepath.Join("..", "..")
 	store := filepath.Join(root, "internal", "store")
-	// Written directly, and known: a shell starts idle (daemon.Create), until I01.
-	known := map[string]bool{filepath.Join(root, "internal", "daemon", "daemon.go"): true}
 	fset := token.NewFileSet()
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -69,7 +67,7 @@ func TestStatusChangesGoThroughApply(t *testing.T) {
 				}
 			case *ast.AssignStmt:
 				for _, l := range n.Lhs {
-					if s, ok := l.(*ast.SelectorExpr); ok && s.Sel.Name == "Status" && !known[path] {
+					if s, ok := l.(*ast.SelectorExpr); ok && s.Sel.Name == "Status" {
 						if a, ok := s.X.(*ast.SelectorExpr); ok && a.Sel.Name == "A" {
 							t.Errorf("%s: a status written directly: use Apply(agent.<event>)", fset.Position(n.Pos()))
 						}
