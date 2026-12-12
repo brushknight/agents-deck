@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,6 +61,9 @@ func TestBrokenConfigRelaunchesNothing(t *testing.T) {
 		}
 		ids = append(ids, id)
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go d.AutoRestores(ctx) // as serve runs it
 	tmuxtest.EndServer(t, own)
 	d.Adopt()
 	time.Sleep(autoRestoreSettle + 500*time.Millisecond)
