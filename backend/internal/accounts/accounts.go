@@ -119,7 +119,7 @@ func read() config {
 	st, err := os.Stat(paths.Config())
 	cache.Lock()
 	defer cache.Unlock()
-	if err != nil {
+	if err != nil || configfile.At(paths.Config()).Broken() != nil { // none, or not to be half read
 		cache.cfg, cache.mod, cache.size = config{}, time.Time{}, 0
 		return cache.cfg
 	}

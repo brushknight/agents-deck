@@ -3,6 +3,11 @@
 // stopped) all edit it through File.Edit: one lock, the whole file read,
 // changed and written back under it, so no edit undoes another's. Keys no
 // one here knows stay as they are.
+//
+// A process that started on a broken file marks it (MarkBroken). From then
+// on, until the process ends, every reader gets its defaults and every edit
+// is refused: nothing is half read from a file the deck couldn't read whole,
+// and nothing writes over it before its owner fixes it.
 package configfile
 
 import (
@@ -13,14 +18,16 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // File is one config.json. Get it with At.
 type File struct {
-	path string
-	mu   sync.Mutex
+	path   string
+	mu     sync.Mutex
+	broken atomic.Pointer[error] // set by MarkBroken, for the life of the process
 }
 
 var files sync.Map // clean path -> *File
@@ -38,8 +45,25 @@ func At(path string) *File {
 // Path is where the file is.
 func (f *File) Path() string { return f.path }
 
+// MarkBroken records that this process started on a broken file, and why.
+// The first reason stays.
+func (f *File) MarkBroken(why error) {
+	if why != nil {
+		f.broken.CompareAndSwap(nil, &why)
+	}
+}
+
+// Broken is why the process started on a broken file, or nil.
+func (f *File) Broken() error {
+	if p := f.broken.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
 // Read is the whole file. A file that is missing, or isn't JSON, reads as
-// empty (an edit then refuses, so the file is kept).
+// empty (an edit then refuses, so the file is kept), and so does any file
+// once it is marked broken.
 func (f *File) Read() map[string]any {
 	cfg, _ := f.read()
 	return cfg
@@ -47,6 +71,9 @@ func (f *File) Read() map[string]any {
 
 func (f *File) read() (map[string]any, error) {
 	cfg := map[string]any{}
+	if why := f.Broken(); why != nil {
+		return cfg, fmt.Errorf("config.json was broken when the service started (%v): fix it, then restart the service", why)
+	}
 	b, err := os.ReadFile(f.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return cfg, nil

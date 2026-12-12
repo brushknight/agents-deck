@@ -32,3 +32,38 @@ func TestConfigProblemShown(t *testing.T) {
 		}
 	}
 }
+
+// While the deck runs closed on a broken config.json, Settings changes
+// nothing (the file stays for its owner to fix), and the Agents page shows
+// Codex, Orca, herdr and cmux off, whatever the file says.
+func TestConfigProblemClosesSettings(t *testing.T) {
+	r := newRig(t)
+	path := filepath.Join(r.dir, "config.json")
+	body := `{"deviceAddr": 7341, "codex": true, "orca": true, "sound": false}`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.a.ConfigProblem = "config.json is broken (json: cannot unmarshal number)."
+	if code, _ := r.do(t, "PATCH", "/admin/v1/settings", `{"sound": true}`); code == 200 {
+		t.Error("a settings change went through")
+	}
+	if b, _ := os.ReadFile(path); string(b) != body {
+		t.Errorf("config.json is now %q", b)
+	}
+	_, m := r.do(t, "GET", "/admin/v1/agents", "")
+	tools, _ := m["tools"].([]any)
+	off := 0
+	for _, x := range tools {
+		row := x.(map[string]any)
+		switch row["id"] {
+		case "codex", "orca", "herdr", "cmux":
+			if row["state"] != "off" || row["on"] != false {
+				t.Errorf("%v: %v", row["id"], row)
+			}
+			off++
+		}
+	}
+	if off != 4 {
+		t.Errorf("tools: %v", tools)
+	}
+}

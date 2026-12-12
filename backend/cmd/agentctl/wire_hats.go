@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/pets"
 )
@@ -24,7 +25,13 @@ func (w *wiring) hatsAndPets() {
 	if *demoMode {
 		petsPath = ""
 	}
-	petBook := pets.Open(petsPath, pets.Settings(paths.Config()))
+	settings := pets.Settings(paths.Config())
+	petBook := pets.Open(petsPath, func() pets.Config {
+		if configfile.At(paths.Config()).Broken() != nil {
+			return pets.Defaults() // never half read from a broken config.json
+		}
+		return settings()
+	})
 	st.Pet = petBook.View
 	go petBook.Follow(st.Subscribe, func() []pets.Sight {
 		var out []pets.Sight

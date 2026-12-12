@@ -1,14 +1,11 @@
 package daemon
 
 import (
-	"encoding/json"
 	"log"
-	"os"
 	"strconv"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/header"
-	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
 )
 
@@ -23,9 +20,7 @@ func CurrentHeader() string {
 	var c struct {
 		Header string `json:"header"`
 	}
-	if b, err := os.ReadFile(paths.Config()); err == nil {
-		_ = json.Unmarshal(b, &c)
-	}
+	readSettings(&c)
 	if c.Header == HeaderOff {
 		return HeaderOff
 	}

@@ -241,8 +241,9 @@ machines or boards connect to this one. The service's unit puts NixOS's profiles
 **A second deck on one computer** (a test instance, with `AGENTSTERM_HOME` pointing at its own data
 folder) needs its own tmux server, or it would take over the first deck's agents: set
 `"tmuxSocket": "<a name>"` in its `config.json` (letters, digits, `.`, `_`, `-`). The default is
-`agentsterm`. If its `config.json` doesn't parse, it won't start, rather than fall back to the
-default server (`AGENTSTERM_TMUX_SOCKET` names one instead). A second deck never watches or lists other apps' sessions (Orca, cmux, herdr, Codex,
+`agentsterm`. If its `config.json` is broken, it won't start, rather than fall back to the
+default server and dashboard port (`AGENTSTERM_TMUX_SOCKET` and `AGENTSTERM_LOCAL_ADDR=127.0.0.1:<port>`
+name its own instead). A second deck never watches or lists other apps' sessions (Orca, cmux, herdr, Codex,
 Claude sessions started elsewhere), so it can't type into a real one; `agentctl doctor` and its log say
 so.
 

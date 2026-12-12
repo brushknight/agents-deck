@@ -287,6 +287,9 @@ func (a *Admin) agents(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cfg := a.readConfig()
+	if a.ConfigProblem != "" { // the deck started closed: the watchers are off, whatever the file says
+		cfg = map[string]any{"codex": false, "orca": false, "herdr": false, "cmux": false, "closed": true}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"tools": toolRows(newProbe(), cfg, count, a.Demo), "accounts": a.accountRows(byAccount, cost), "colors": hats.Colors})
 }
 
@@ -306,6 +309,9 @@ func toolRows(p probe, cfg map[string]any, count map[string]int, demo bool) []To
 			row.Found, row.Detail, row.Note = true, "demo", ""
 		}
 		switch {
+		case !row.On && cfg["closed"] == true:
+			row.State = "off"
+			row.Note = "Off: config.json is broken, so the deck started closed."
 		case !row.On:
 			row.State = "off"
 			row.Note = fmt.Sprintf("Turned off: config.json has %q: false.", t.cfg)

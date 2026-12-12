@@ -22,12 +22,15 @@ func editConfig(e server.ConfigEdit) (string, error) {
 	var res struct{ Message string }
 	err := call("POST", "/local/config", e, &res)
 	var se *statusError
-	switch {
-	case errors.Is(err, errNotRunning):
-		return applyConfigEdit(e)
-	case errors.As(err, &se) && se.code == http.StatusNotFound:
-		// A service from before POST /local/config: write the file as
-		// that version's CLI did. Any other refusal is the service's answer.
+	if errors.Is(err, errNotRunning) || errors.As(err, &se) && se.code == http.StatusNotFound {
+		// The service is stopped, or from before POST /local/config: write
+		// the file here, as that version's CLI did. Not on a test deck with a
+		// broken file (main stops those first; this is the second lock), and
+		// a broken file refuses the edit itself (configfile). Any other
+		// refusal is the service's answer.
+		if err := brokenConfigStop(loadConfig()); err != nil {
+			return "", err
+		}
 		return applyConfigEdit(e)
 	}
 	return res.Message, err
