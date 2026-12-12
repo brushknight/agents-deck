@@ -57,10 +57,16 @@ Dependencies point inward: infrastructure imports application, application impor
    agent's lock (`application/agentlock`) for the check that it can and for the keys that do it,
    whichever surface sent it. The tick and the hooks read transcripts, the turn, subagents, screens
    and `history.json` before or after the store's lock, and hold it only to fold in what was read.
-   Three reads still happen under it, each one agent and one file: the Stop hook's transcript, a
-   catch-up of more than 8 MiB, and `WatchCodex`'s rollout. Copies of an entry (`store.Copy`: `Get`,
-   `Entries`, the snapshot) own their question, options, activity, error, subagents and question
-   form, and have no usage map.
+   Some reads still happen under it, each for one agent and from local files:
+   - the Stop hook: its transcript's tail, and its subagents (the transcript again, and a stat of each
+     subagent file);
+   - a catch-up of more than 8 MiB, in the tick or a watcher;
+   - `WatchCodex`: its rollout's tail and a stat;
+   - the tick's fallback, only for an agent that changed between the read ahead and the lock: its
+     turn, its subagents and its screen are read then, under the lock.
+
+   Copies of an entry (`store.Copy`: `Get`, `Entries`, the snapshot) own their question, options,
+   activity, error, subagents and question form, and have no usage map.
 
 Modules other than the standard library (today only `google.golang.org/protobuf`) are for infrastructure.
 

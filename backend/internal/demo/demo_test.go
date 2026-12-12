@@ -3,6 +3,7 @@ package demo
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -84,21 +85,31 @@ func TestDemoPromptRule(t *testing.T) {
 // Two prompts at once to one idle agent: one takes it, the other finds it
 // busy.
 func TestTwoPromptsAtOnceOneTakes(t *testing.T) {
-	for range 200 {
+	const n = 4
+	for range 3000 {
 		d := &Demo{St: store.New("", "test", "0")}
 		d.St.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
-		errs := make(chan error, 2)
-		for i := range 2 {
-			go func() { errs <- d.Prompt("k3f9a2", fmt.Sprint("p", i), false) }()
+		errs := make(chan error, n)
+		var ready, gate sync.WaitGroup
+		ready.Add(n)
+		gate.Add(1)
+		for i := range n {
+			go func() {
+				ready.Done()
+				gate.Wait() // all start together
+				errs <- d.Prompt("k3f9a2", fmt.Sprint("p", i), false)
+			}()
 		}
+		ready.Wait()
+		gate.Done()
 		ok := 0
-		for range 2 {
+		for range n {
 			if <-errs == nil {
 				ok++
 			}
 		}
 		if ok != 1 {
-			t.Fatalf("%d of 2 prompts taken", ok)
+			t.Fatalf("%d of %d prompts taken", ok, n)
 		}
 	}
 }

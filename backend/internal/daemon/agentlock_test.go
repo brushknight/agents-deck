@@ -221,3 +221,42 @@ func TestRestartLetsGoOnceStarted(t *testing.T) {
 		t.Fatal("the action waited for the whole restart")
 	}
 }
+
+// A restart whose check fails stops the session that came up while it holds
+// the agent: an action sent then waits until the stop is done, and never
+// reaches the session being stopped.
+func TestFailedRestartStopsUnderTheAgentLock(t *testing.T) {
+	d := &Daemon{Store: store.New("", "test", "0")}
+	f := newRestartTmux(t, d)
+	addRestartAgent(t, d, f, "k3f9a2", sessA)
+	f.resume["k3f9a2"] = "other" // Claude comes up on another session: the check fails
+	var mu sync.Mutex
+	var order []string
+	note := func(s string) { mu.Lock(); order = append(order, s); mu.Unlock() }
+	kill := rsKill
+	acted := make(chan struct{})
+	rsKill = func(name string) error {
+		go func() {
+			d.agents.Lock("k3f9a2")()
+			note("action")
+			close(acted)
+		}()
+		time.Sleep(50 * time.Millisecond)
+		note("stopped")
+		return kill(name)
+	}
+	d.Restart("k3f9a2", false, false)
+	if r := waitRestartDone(t, d, "k3f9a2"); r.Result != model.RestartFailed {
+		t.Fatalf("result %+v", r)
+	}
+	select {
+	case <-acted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the action never got the agent")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(order, " ") != "stopped action" {
+		t.Fatalf("order %q", order)
+	}
+}
