@@ -195,6 +195,9 @@ type Store struct {
 	subs        map[chan struct{}]struct{}
 	path        string // "" = no persistence (demo)
 	saveReq     chan struct{}
+	stop        chan struct{} // closed by Close: the saver ends
+	saverDone   chan struct{} // closed when the saver has ended
+	closeOnce   sync.Once
 	Name        string
 	Version     string
 
@@ -253,12 +256,22 @@ type Store struct {
 
 func New(path, name, version string) *Store {
 	s := &Store{entries: map[string]*Entry{}, subs: map[chan struct{}]struct{}{}, path: path,
-		saveReq: make(chan struct{}, 1), Name: name, Version: version,
-		now: time.Now, randn: mrand.IntN, linger: AttentionLinger}
+		saveReq: make(chan struct{}, 1), stop: make(chan struct{}), saverDone: make(chan struct{}),
+		Name: name, Version: version, now: time.Now, randn: mrand.IntN, linger: AttentionLinger}
 	if path != "" {
 		go s.saver()
+	} else {
+		close(s.saverDone)
 	}
 	return s
+}
+
+// Close ends the delayed saver and waits for a save under way. A change
+// not saved yet stays unsaved: call Flush to keep it. Flush still works
+// after Close.
+func (s *Store) Close() {
+	s.closeOnce.Do(func() { close(s.stop) })
+	<-s.saverDone
 }
 
 // Load restores persisted entries (best effort).
@@ -281,8 +294,20 @@ func (s *Store) Load() {
 }
 
 func (s *Store) saver() {
-	for range s.saveReq {
-		time.Sleep(500 * time.Millisecond)
+	defer close(s.saverDone)
+	for {
+		select {
+		case <-s.stop:
+			return
+		case <-s.saveReq:
+		}
+		t := time.NewTimer(500 * time.Millisecond)
+		select {
+		case <-s.stop:
+			t.Stop()
+			return
+		case <-t.C:
+		}
 		s.Flush()
 	}
 }

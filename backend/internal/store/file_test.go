@@ -150,3 +150,22 @@ func (l *lockedBuf) Write(p []byte) (int, error) {
 	defer l.mu.Unlock()
 	return l.b.Write(p)
 }
+
+// Close ends the delayed saver: a change made before it is not written by
+// itself, Flush still writes, and a second Close returns at once.
+func TestCloseEndsTheSaver(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agents.json")
+	s := New(path, "test", "0")
+	s.Add(&Entry{A: model.Agent{ID: "k3f9a2", Title: "sketch"}})
+	s.Close()
+	time.Sleep(700 * time.Millisecond) // past the saver's delay
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("written after Close: %v", err)
+	}
+	s.Flush()
+	if b, err := os.ReadFile(path); err != nil || !strings.Contains(string(b), "k3f9a2") {
+		t.Fatalf("Flush after Close: %s %v", b, err)
+	}
+	s.Close()
+	New("", "test", "0").Close() // no file, no saver
+}

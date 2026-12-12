@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,26 +16,27 @@ import (
 )
 
 // fileDeck is a deck on real files in dir, as after a start: agents.json
-// (with its delayed saver) and prompt-queue.json in dir/q. Its one agent,
-// k3f9a2, is running when agents.json doesn't know it yet.
+// and prompt-queue.json in dir/q. Its one agent, k3f9a2, is running when
+// agents.json doesn't know it yet. The store's delayed saver is off, so
+// agents.json changes only when a test calls Flush: a test says how far
+// behind it is, not the saver's clock.
 func fileDeck(t *testing.T, dir, tool string) (*Server, *turnCtl) {
 	t.Helper()
 	os.MkdirAll(filepath.Join(dir, "q"), 0o700)
 	s, ctl, _ := newQueueServer(t, filepath.Join(dir, "q", "prompt-queue.json"))
 	st := store.New(filepath.Join(dir, "agents.json"), "test", "0")
+	st.Close()
 	st.Load()
 	if _, ok := st.Get("k3f9a2"); !ok {
 		st.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "sketch", Status: model.Running, Tool: tool}})
 	}
 	s.Store, ctl.st = st, st
 	st.Queued = s.Queue.Agents
-	// The store saves 500 ms after a change: let it, before dir goes.
-	t.Cleanup(func() { time.Sleep(600 * time.Millisecond) })
 	return s, ctl
 }
 
-// crashed is the deck's files at a kill -9: a copy, so the old deck's
-// delayed saver can't write into them after the "crash".
+// crashed is the deck's files at a kill -9: a copy, which the second deck
+// starts from, so nothing the first one does after the "crash" reaches it.
 func crashed(t *testing.T, dir string) string {
 	t.Helper()
 	to := t.TempDir()
@@ -335,5 +337,80 @@ func TestQueueSettleRetriedAfterAStart(t *testing.T) {
 	s2.deliver(now.Add(time.Second))
 	if len(ctl2.prompted) != 0 || s2.Queue.Count("k3f9a2") != 1 || !strings.Contains(s2.queue.heldWhy("k3f9a2"), "deck stopped") {
 		t.Fatalf("disk back: typed %v, waiting %d, held %q", ctl2.prompted, s2.Queue.Count("k3f9a2"), s2.queue.heldWhy("k3f9a2"))
+	}
+}
+
+// Typed in, but the typed mark can't be saved: the file still says sent and
+// not typed. Later passes leave it to the delivery that follows it (its
+// turn), instead of putting it back as a start would: it is not waiting
+// again during its turn (a crash then would type it twice), and it is typed
+// once.
+func TestQueueSettleSkipsThePromptInFlight(t *testing.T) {
+	dir := t.TempDir()
+	s, ctl := fileDeck(t, dir, "claude")
+	s.Queue.Add("k3f9a2", "one", "web", false)
+	finish(s.Store, "k3f9a2")
+	qdir := filepath.Join(dir, "q")
+	undo := readOnly(t, qdir)
+	undo()
+	s.Ctl = &errCtl{turnCtl: ctl, before: func() { os.Chmod(qdir, 0o500) }}
+	now := time.Now()
+	s.deliver(now) // typed; the typed mark fails
+	undo()
+	if l := s.Queue.Sent(); len(l) != 1 || l[0].Typed != nil {
+		t.Fatalf("the file after typing: %+v", l)
+	}
+	s.Ctl = ctl
+	s.deliver(now.Add(time.Second)) // during its turn
+	if s.Queue.Count("k3f9a2") != 0 || len(s.Queue.Sent()) != 1 {
+		t.Fatalf("during its turn: waiting %d, sent %v", s.Queue.Count("k3f9a2"), s.Queue.Sent())
+	}
+	finish(s.Store, "k3f9a2")
+	for i := 2; i < 5; i++ {
+		s.deliver(now.Add(time.Duration(i) * time.Second))
+	}
+	if got := sentTexts(ctl); len(got) != 1 || s.Queue.Count("k3f9a2") != 0 || len(s.Queue.Sent()) != 0 {
+		t.Fatalf("typed %v, waiting %d, sent %v", got, s.Queue.Count("k3f9a2"), s.Queue.Sent())
+	}
+}
+
+// A prompt sent while the queue types its last one in: once the queue has
+// run a pass, enqueue settles nothing, so the prompt being typed (sent in
+// the file, not yet followed) is not put back: the file says it was typed,
+// and it is typed once.
+func TestQueueEnqueueWhileTypingSettlesNothing(t *testing.T) {
+	dir := t.TempDir()
+	s, ctl := fileDeck(t, dir, "claude")
+	h := s.UnixHandler(nil)
+	s.Queue.Add("k3f9a2", "one", "web", false)
+	finish(s.Store, "k3f9a2")
+	var wg sync.WaitGroup
+	var once sync.Once
+	wg.Add(1)
+	s.Ctl = &errCtl{turnCtl: ctl, before: func() {
+		once.Do(func() {
+			go func() { defer wg.Done(); queuePrompt(t, h, "k3f9a2", "two", "") }()
+			time.Sleep(200 * time.Millisecond) // the second prompt is in enqueue by now
+		})
+	}}
+	now := time.Now()
+	s.deliver(now)
+	wg.Wait()
+	if l := s.Queue.Sent(); len(l) != 1 || l[0].Text != "one" || l[0].Typed == nil {
+		t.Fatalf("the file after typing: %+v, waiting %d", l, s.Queue.Count("k3f9a2"))
+	}
+	s.Ctl = ctl
+	for i := 1; i < 6; i++ {
+		finish(s.Store, "k3f9a2")
+		s.deliver(now.Add(time.Duration(i) * (queueTurnWait + time.Second)))
+	}
+	n := 0
+	for _, p := range sentTexts(ctl) {
+		if strings.Contains(p, `"one"`) {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("typed %v", sentTexts(ctl))
 	}
 }

@@ -186,10 +186,14 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
 - **If the deck stops while it types a prompt in.** The file marks a prompt as sent before the first
   key, and as typed once Enter is pressed. After the restart:
   - A prompt marked typed is done. It is not typed again, even if the agent never started on it.
-  - A prompt not marked typed is first in the queue again, and the queue holds until the agent's status
-    changes (you run a turn, or answer a question). It is then typed in once. If the deck stopped
-    after pasting it and before Enter, its text is still in the agent's input box: clear the box first,
-    or the agent gets the text twice.
+  - A prompt not marked typed is first in the queue again, and the queue holds until the agent's next
+    status change, then types it in once. That change is often the deck's own: after a restart its
+    saved status may be behind, and the deck corrects it within about 30 s, with nobody touching the
+    agent. If the deck stopped after pasting the prompt and before Enter, its text is still in the
+    agent's input box, and the prompt is typed in after it: the agent gets the text twice in one
+    message. Clear the box before the queue goes on if you see it.
+  - The hold is kept in memory only: if the deck restarts again before it lifts, the prompt is
+    typed in as soon as the agent looks idle, without waiting for a status change.
   - One short gap is left: Enter pressed, and the deck stopped before it saved the typed mark (the
     time to write the file, tens of milliseconds). That prompt is typed in a second time, after the
     next status change.
