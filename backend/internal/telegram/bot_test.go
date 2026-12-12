@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -120,7 +121,7 @@ func TestFilesThroughScriptedBot(t *testing.T) {
 	}
 	// The bot refused the big one with the port's ErrTooBig: listed as too
 	// big, not as a download that failed.
-	saved, err := loadBatches(h.inbox)
+	saved, err := loadBatches(h.inbox, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,6 +307,15 @@ func TestUnsureNoticeRetried(t *testing.T) {
 	if !strings.Contains(string(data), `"state": "sending"`) || !retry {
 		t.Fatalf("after a refused notice (retry set: %v):\n%s", retry, data)
 	}
+	failed := 0
+	for _, c := range again.Status().ChatStatus {
+		if c.ChatID == 42 {
+			failed = c.Failed
+		}
+	}
+	if failed != 1 { // a blocked bot shows as failed, not just waiting
+		t.Fatalf("status: %d failed", failed)
+	}
 	if n := again.process(); n != 0 || len(h.prompts()) != 1 {
 		t.Fatalf("process %d, delivered %d", n, len(h.prompts()))
 	}
@@ -321,26 +331,118 @@ func TestUnsureNoticeRetried(t *testing.T) {
 }
 
 // One batch.json that can't be read is set aside, and the rest of the inbox
-// still loads, so the bridge keeps going.
+// still loads, so the bridge keeps going. Its chat is told the message is
+// gone, if it is an approved chat. A status read with the bridge off leaves
+// the file where it is.
 func TestBadBatchSetAside(t *testing.T) {
-	h, _ := botHarness(t)
+	h, bot := botHarness(t)
 	must(t, h.handle(context.Background(), msg(1, 42, "Made-up ask: tidy the readme.")))
-	bad := filepath.Join(h.inbox, "77", "2026-12-01", "20261201-090000-3", "batch.json")
-	must(t, os.MkdirAll(filepath.Dir(bad), 0o700))
-	must(t, os.WriteFile(bad, []byte(`{"id": "20261201-090000-3", "sta`), 0o600))
+	var bads []string
+	for _, chat := range []string{"42", "77"} { // the paired chat, and one the bridge doesn't know
+		bad := filepath.Join(h.inbox, chat, "2026-12-01", "20261201-090000-3", "batch.json")
+		must(t, os.MkdirAll(filepath.Dir(bad), 0o700))
+		must(t, os.WriteFile(bad, []byte(`{"id": "20261201-090000-3", "sta`), 0o600))
+		bads = append(bads, bad)
+	}
+	if all, err := loadBatches(h.inbox, nil); err != nil || len(all) != 1 {
+		t.Fatalf("status read: %d batches, %v", len(all), err)
+	}
+	for _, bad := range bads {
+		if _, err := os.Stat(bad); err != nil {
+			t.Fatalf("a status read moved %s: %v", bad, err)
+		}
+	}
 	again := h.bridge(t, h.Config()) // Load fails the test on an error
+	again.API = bot
 	again.mu.Lock()
 	open := again.q(42).open
 	again.mu.Unlock()
 	if open == nil || len(open.Messages) != 1 {
 		t.Fatalf("the good batch didn't load: %+v", open)
 	}
-	if _, err := os.Stat(bad); err == nil {
-		t.Fatal("the bad file is still in place")
+	for _, bad := range bads {
+		if _, err := os.Stat(bad); err == nil {
+			t.Fatalf("%s is still in place", bad)
+		}
+		if aside, _ := filepath.Glob(bad + ".bad-*"); len(aside) != 1 {
+			t.Fatalf("set aside as %v", aside)
+		}
 	}
-	if aside, _ := filepath.Glob(bad + ".bad-*"); len(aside) != 1 {
-		t.Fatalf("set aside as %v", aside)
+	before := len(bot.Sent())
+	again.tellLost(context.Background())
+	again.tellLost(context.Background()) // once
+	sent := bot.Sent()[before:]
+	if len(sent) != 1 || sent[0].Chat != 42 ||
+		sent[0].Text != "The deck couldn't read back a message you sent earlier, so it didn't reach the agent. If it matters, send it again." {
+		t.Fatalf("the chats were told %+v", sent)
 	}
+}
+
+// The status reads a queued batch while deliveries change it, under -race.
+func TestStatusWhileDelivering(t *testing.T) {
+	old := retryDeliver
+	retryDeliver = 5 * time.Millisecond
+	defer func() { retryDeliver = old }()
+	h, _ := botHarness(t)
+	var n atomic.Int64
+	deliver := h.Deliver
+	h.Deliver = func(agent, text string) (Result, error) {
+		if n.Add(1)%3 == 0 {
+			return Result{}, ErrQueueFull
+		}
+		return deliver(agent, text)
+	}
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				_ = h.Status()
+				_ = h.statusText(42)
+				_ = h.waitingMessages(42)
+				_ = h.Recent(3)
+			}
+		}()
+	}
+	wg.Add(1)
+	go func() { // a retry or a drop now and then, as the timer and the app do
+		defer wg.Done()
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			case <-time.After(7 * time.Millisecond):
+			}
+			if i%5 == 0 {
+				_, _ = h.DropChat(42)
+			} else {
+				h.process()
+			}
+		}
+	}()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := int64(1); i <= 60; i++ {
+			must(t, h.handle(context.Background(), msg(i, 42, "Made-up ask: step.")))
+			h.CloseNow()
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(60 * time.Second):
+		t.Fatal("stuck: the work lock, the bridge lock and a reader")
+	}
+	close(stop)
+	wg.Wait()
+	h.Stop()
 }
 
 // ctxBot is the scripted bot, but like Telegram's HTTP client it can't send

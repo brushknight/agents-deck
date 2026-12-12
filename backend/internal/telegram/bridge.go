@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -89,6 +90,7 @@ type Bridge struct {
 	mu       sync.Mutex
 	cfg      Config
 	chats    map[int64]*chatQ // each chat's open and waiting batches
+	lost     []int64          // chats with a batch set aside on load, not told yet
 	botID    int64
 	ctx      context.Context
 	lastErr  string
@@ -219,7 +221,11 @@ func (b *Bridge) Load() error {
 	if b.loaded {
 		return nil
 	}
-	all, err := loadBatches(b.Inbox)
+	all, err := loadBatches(b.Inbox, func(chat int64) {
+		if !slices.Contains(b.lost, chat) {
+			b.lost = append(b.lost, chat)
+		}
+	})
 	if err != nil {
 		return err
 	}
@@ -242,6 +248,23 @@ func (b *Bridge) Load() error {
 		}
 	}
 	return nil
+}
+
+// tellLost tells each approved chat that had a batch set aside on load
+// that its message is gone, once.
+func (b *Bridge) tellLost(ctx context.Context) {
+	b.mu.Lock()
+	chats := b.lost
+	b.lost = nil
+	cfg := b.cfg.clone()
+	b.mu.Unlock()
+	for _, chat := range chats {
+		if !cfg.chat(chat).IsApproved() {
+			continue
+		}
+		b.logf("telling chat %d a batch it sent couldn't be read", chat)
+		b.reply(ctx, chat, txtLost)
+	}
 }
 
 // Status is a bridge's config plus how many messages are arriving, how many
@@ -477,6 +500,7 @@ func (b *Bridge) Run(ctx context.Context) error {
 	if err := b.Load(); err != nil {
 		return err
 	}
+	b.spawn(func() { b.tellLost(ctx) })
 	b.spawn(func() { b.process() }) // what waited when the service stopped
 	backoff := time.Second
 	for ctx.Err() == nil {
@@ -1108,6 +1132,7 @@ func (b *Bridge) unsure(ctx context.Context, q *chatQ, bt *Batch, name string, w
 	if err != nil {
 		b.logf("batch %s: telling the chat it may not have arrived: %v (again in %s)", bt.ID, err, retryDeliver)
 		b.mu.Lock()
+		bt.Error = "couldn't tell the chat it may not have arrived: " + err.Error() // the status counts it as failed
 		if q.retry != nil {
 			q.retry.Stop()
 		}

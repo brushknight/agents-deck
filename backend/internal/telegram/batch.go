@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -76,8 +77,10 @@ func newBatch(inbox string, t time.Time, first *Message) *Batch {
 
 // loadBatches reads every batch in the inbox (<inbox>/<chat>/<day>/<batch>)
 // that hasn't been delivered, oldest first. A batch.json it can't read is
-// set aside as batch.json.bad-<time> and logged, and the rest still load.
-func loadBatches(inbox string) ([]*Batch, error) {
+// skipped, so one bad file doesn't stop the rest. With lost (the bridge),
+// such a file is also set aside as batch.json.bad-<time> and logged, and
+// lost is told its chat; without (a status read), it is left where it is.
+func loadBatches(inbox string, lost func(chat int64)) ([]*Batch, error) {
 	files, err := filepath.Glob(filepath.Join(inbox, "*", "*", "*", "batch.json"))
 	if err != nil {
 		return nil, err
@@ -85,8 +88,18 @@ func loadBatches(inbox string) ([]*Batch, error) {
 	var out []*Batch
 	for _, f := range files {
 		var b Batch
-		if err := filestore.ReadJSON(f, &b); err != nil {
-			continue // gone since, or unreadable: set aside and logged, so one bad file doesn't stop the bridge
+		if lost == nil {
+			data, err := os.ReadFile(f)
+			if err != nil || json.Unmarshal(data, &b) != nil {
+				continue
+			}
+		} else if err := filestore.ReadJSON(f, &b); err != nil {
+			var bad *filestore.BadError
+			chat, perr := strconv.ParseInt(filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(f)))), 10, 64)
+			if errors.As(err, &bad) && perr == nil {
+				lost(chat)
+			}
+			continue
 		}
 		if b.State == stateDelivered || b.State == stateDropped {
 			continue
