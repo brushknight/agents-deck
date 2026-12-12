@@ -49,7 +49,7 @@ side to update (not for `hook`, `statusline`, `mcp` and completion, which other 
 | POST | `/v1/hats` | `{"folder": "/Users/sam/dev/app", "shape", "color"}` or `{"folder", "auto": true}` | `204` — the same, by folder |
 | POST | `/v1/live/{session}/add` | `{"slot": 9}` (optional) | `204` — puts that session on the deck, watched (`external: true`, `tool: "claude"`): status, context, cost and subagents from its transcript; answer, interrupt and resume return an error; dismiss takes it off the deck. It stays added: it comes back whenever it runs |
 | POST | `/v1/restore` | `{"ids": ["k3f9a2"]}` (optional) | `200` `{"results": [{"id", "title", "action": "resumed\|relaunched\|removed\|failed", "error"}]}`: brings back the listed agents with `lost: true`, or every one when `ids` is missing or empty: Claude agents on their own conversation, other tools fresh in their folder, each in its old slot. A listed id that isn't lost comes back `failed` with the reason |
-| POST | `/v1/stash` | `{"all": true}`, `{"ids": ["k3f9a2", …]}` or `{"ids": []}` | `204`: the magic trick ([features](features.md#magic-trick)), from its receiver: take the agents the giver shows (`all`, at most 16) or these, or give them back (`[]`; this computer may give them back too). While taken, the giver leaves them out of its state; every other screen is unchanged. Given back by itself 30 s after the receiver goes quiet (it repeats itself every 5 s). `409` when the trick is off, `403` from a device that isn't its receiver |
+| POST | `/v1/stash` | `{"all": true}`, `{"ids": ["k3f9a2", …]}` or `{"ids": []}` | `204`: the magic trick ([features](features.md#magic-trick)), from its receiver: take the agents the giver shows (`all`, at most 16) or these, or give them back (`[]`; this computer, on the unix socket, may give them back too, whatever a device is called). While taken, the giver leaves them out of its state; every other screen is unchanged. Given back by itself 30 s after the receiver goes quiet (it repeats itself every 5 s). `409` when the trick is off, `403` from a device that isn't its receiver |
 | POST | `/v1/magic/view` | `{"ids": ["k3f9a2", …]}` | `204`: from the magic trick's giver, the agents it shows now, in order (at most 16): what the next take takes. From anyone else it is ignored |
 | POST | `/v1/order` | `{"ids": ["k3f9a2", "h0m3l4", …]}` | `204` — compacts: puts those agents in slots 0..n-1 in that order (others keep their order after them) |
 | POST | `/v1/agents/{id}/resume` | – | `204` — restarts an exited Claude agent (`resumable: true`) on its previous conversation, same slot |
@@ -596,9 +596,11 @@ image file from the Mac (`POST /local/link/firmware` on the unix socket, audited
 
 A device's name is lowercase letters, digits and dashes, up to 32. `local`, `web` and `telegram` are
 kept for the deck itself (this computer, the dashboard and the Telegram bridges, as callers in the
-audit log), so pairing refuses them, as it refuses any `mcp:` name. A device or machine paired under one
-of them before keeps working: `agentctl devices` and the log say to pair or join it again under another
-name.
+audit log), so pairing and joining refuse them, as they refuse any `mcp:` name. A board names itself
+from its type and id in Deck Link `Hello`; one that would get a kept name gets `board-` in front
+(`board-local`). A device or machine saved under one of them before keeps working, with no more than
+its scope: `agentctl devices` and the log say to pair or join it again under another name. A machine
+called one of them can't invite or join.
 
 Pairing a name again replaces its certificate. `agentctl devices` lists everything paired, and how
 each board is connected right now (USB, Wi-Fi or Bluetooth);

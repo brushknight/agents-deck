@@ -25,18 +25,29 @@ func (w *wiring) node(ca *pki.CA, port string) error {
 		if name == "" {
 			name = node.MachineName(host)
 		}
-		// A machine already called local, web or telegram keeps starting:
-		// it is told to rename itself instead.
-		if err := devices.ValidName(name); errors.Is(err, devices.ErrReservedName) {
-			log.Printf("this machine: %s (machineName in config.json)", devices.ReservedWarning(name))
-		} else if err != nil {
-			return fmt.Errorf("config.json machineName %q: %w", name, err)
+		if err := checkMachineName(name, log.Printf); err != nil {
+			return err
 		}
 		srv.Node = &node.Manager{Name: name, Version: version, CA: ca, Devices: srv.Devices, Audit: srv.Audit,
 			Path: paths.Machines(), DevicePort: port}
 		srv.Node.Dir = paths.Data()
 		srv.Node.OnAway = func() string { return loadConfig().OnAway }
 		srv.RunNode(machineCtx)
+	}
+	return nil
+}
+
+// checkMachineName: this machine's name must be a valid device name. One
+// already called local, web or telegram keeps starting, with a line in the
+// log to rename it: it can't invite or join until it is.
+func checkMachineName(name string, logf func(string, ...any)) error {
+	err := devices.ValidName(name)
+	switch {
+	case errors.Is(err, devices.ErrReservedName):
+		logf("this machine: %s (machineName in config.json)", devices.ReservedWarning(name))
+		return nil
+	case err != nil:
+		return fmt.Errorf("config.json machineName %q: %w", name, err)
 	}
 	return nil
 }

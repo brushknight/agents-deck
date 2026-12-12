@@ -133,10 +133,10 @@ func TestMagicTrick(t *testing.T) {
 	}
 }
 
-// Giving the agents back: the receiver and this computer ("local") may,
-// another device's give-back changes nothing. A device can't be named
-// "local" (devices.ValidName), so only this computer is "local" here, or a
-// device paired under that name before it was kept, which is warned about.
+// Giving the agents back: the receiver may, and so may this computer, known
+// by where the request came in (the unix socket), never by its name. Another
+// device's give-back changes nothing, even one called "local": a device
+// saved under that name before it was kept, coming in like any device.
 func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
 	reg := &devices.Registry{Path: filepath.Join(t.TempDir(), "devices.json")}
 	giver, _ := reg.Board("aa:01", "wall-panel", "1.0.0")
@@ -151,25 +151,31 @@ func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
 	}
 	s := &Server{Store: store.New("", "test deck", "0.0.0"), Devices: reg}
 	st := model.State{Agents: []model.Agent{{ID: "a1", Slot: 0}, {ID: "a2", Slot: 1}}}
-	post := func(who, body string) int {
-		r := httptest.NewRequest(http.MethodPost, "/v1/stash", strings.NewReader(body))
-		if who != "" {
-			r = withCaller(r, who)
-		}
-		w := httptest.NewRecorder()
-		s.postStash(w, r)
-		return w.Code
-	}
 	taken := func() bool { v := s.View(st, giver.Name); return v.Magic != nil && v.Magic.Taken }
-	for _, who := range []string{other.Name, "", "local"} {
-		if code := post(receiver.Name, `{"ids": ["a1"]}`); code != http.StatusNoContent || !taken() {
+	take := func() {
+		t.Helper()
+		if code, _ := s.Dispatch(devices.Device{Name: receiver.Name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": ["a1"]}`)); code != http.StatusNoContent || !taken() {
 			t.Fatalf("take: %d", code)
 		}
-		code := post(who, `{"ids": []}`)
-		thisComputer := who == "" || who == "local"
-		if code != http.StatusNoContent || taken() == thisComputer {
-			t.Errorf("give back from %q: %d, still taken %v", who, code, taken())
+	}
+	// Devices, through the same path as a board or the device listener.
+	for _, name := range []string{other.Name, "local", "web", "telegram"} {
+		take()
+		code, _ := s.Dispatch(devices.Device{Name: name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": []}`))
+		if code != http.StatusNoContent || !taken() {
+			t.Errorf("give back from the device %q: %d, taken %v", name, code, taken())
 		}
-		post(receiver.Name, `{"ids": []}`)
+	}
+	// This computer: the unix socket's handler.
+	sock := s.UnixHandler(nil)
+	w := httptest.NewRecorder()
+	sock.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/stash", strings.NewReader(`{"ids": []}`)))
+	if w.Code != http.StatusNoContent || taken() {
+		t.Errorf("give back on the unix socket: %d, taken %v", w.Code, taken())
+	}
+	// The receiver.
+	take()
+	if code, _ := s.Dispatch(devices.Device{Name: receiver.Name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": []}`)); code != http.StatusNoContent || taken() {
+		t.Errorf("give back from the receiver: %d", code)
 	}
 }

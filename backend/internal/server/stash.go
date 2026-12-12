@@ -53,6 +53,23 @@ func callerOf(r *http.Request) string {
 	return "local"
 }
 
+type thisComputerKey struct{}
+
+// onThisComputer marks requests that came in on the unix socket: this
+// computer (the CLI, the menu bar app). Where a request came in decides it,
+// never the caller's name, which a device could share.
+func onThisComputer(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), thisComputerKey{}, true)))
+	})
+}
+
+// fromThisComputer: the request came in on the unix socket (onThisComputer).
+func fromThisComputer(r *http.Request) bool {
+	v, _ := r.Context().Value(thisComputerKey{}).(bool)
+	return v
+}
+
 // callerIs is who sent the request, typed.
 func callerIs(r *http.Request) access.Caller { return access.ParseCaller(callerOf(r)) }
 
@@ -152,7 +169,7 @@ func (s *Server) postStash(w http.ResponseWriter, r *http.Request) {
 	case take && who != m.Receiver:
 		writeErr(w, http.StatusForbidden, who+" isn't the magic trick's receiver (Settings, Magic trick)")
 		return
-	case !take && who != m.Receiver && who != "local":
+	case !take && who != m.Receiver && !fromThisComputer(r):
 		w.WriteHeader(http.StatusNoContent) // nothing of theirs to give back
 		return
 	}
