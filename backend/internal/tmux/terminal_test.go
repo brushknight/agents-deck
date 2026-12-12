@@ -15,8 +15,9 @@ import (
 
 // The terminal contract on a real tmux server of the test's own. The agent
 // is a shell that asks for bracketed paste, like Claude Code, and writes
-// every byte it gets to a file. A second shell on the same server stands
-// by: nothing meant for the agent may reach it.
+// every byte it gets to a file. A second shell on the same server, whose
+// name starts with the agent's ("agent-1"), stands by: nothing meant for
+// the agent may reach it, also once the agent is gone.
 func TestTerminalContract(t *testing.T) {
 	if _, err := exec.LookPath(Bin); err != nil {
 		t.Skip("no tmux: the tmux contract runs on macOS CI and wherever tmux is installed")
@@ -33,7 +34,7 @@ func TestTerminalContract(t *testing.T) {
 	wide := strings.Repeat("wide-", 50) + "end"
 	screen := append(append([]string{}, history...), "  deck contract ready", "    indented by four", wide)
 	keys := startShell(t, "agent", screen...)
-	otherKeys := startShell(t, "other", "the other session")
+	otherKeys := startShell(t, "agent-1", "the other session")
 
 	read := 0
 	terminaltest.Run(t, terminaltest.Case{
@@ -71,7 +72,7 @@ func TestTerminalContract(t *testing.T) {
 			if b, _ := os.ReadFile(otherKeys); len(b) > 0 {
 				t.Errorf("%s reached the other session: %q", ask, b)
 			}
-			if !Sessions()["other"] {
+			if !Sessions()["agent-1"] {
 				t.Errorf("%s: the other session is gone", ask)
 			}
 		},
@@ -125,5 +126,43 @@ func startShell(t *testing.T, name string, lines ...string) string {
 		if time.Now().After(deadline) {
 			t.Fatalf("waited 5 s for %s to start", name)
 		}
+	}
+}
+
+// A session that's gone is gone: its name doesn't reach another session
+// whose name starts with it (tmux matches a bare name as a prefix). Every
+// command that names a session is tried on "a" after it ended, with "a-1"
+// running beside it.
+func TestGoneSessionReachesNoOther(t *testing.T) {
+	if _, err := exec.LookPath(Bin); err != nil {
+		t.Skip("no tmux")
+	}
+	ownServer(t)
+	startShell(t, "a", "the agent")
+	keys := startShell(t, "a-1", "the other session")
+	if err := Kill("a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SendKeys("a", "x", "Enter"); err == nil {
+		t.Error("send-keys to a gone session: no error")
+	}
+	if err := Paste("a", "x"); err == nil {
+		t.Error("paste to a gone session: no error")
+	}
+	if s := Capture("a", 0); s != "" {
+		t.Errorf("capture of a gone session: %q", s)
+	}
+	if pid := PanePID("a"); pid != 0 {
+		t.Errorf("the pane of a gone session: %d", pid)
+	}
+	if err := Kill("a"); err == nil {
+		t.Error("kill of a gone session: no error")
+	}
+	time.Sleep(100 * time.Millisecond) // anything typed has time to arrive
+	if b, _ := os.ReadFile(keys); len(b) > 0 {
+		t.Errorf("a-1 got %q", b)
+	}
+	if !Sessions()["a-1"] {
+		t.Error("a-1 is gone")
 	}
 }

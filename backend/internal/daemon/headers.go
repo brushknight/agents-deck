@@ -59,13 +59,13 @@ func (d *Daemon) syncHeaders(live map[string]bool) {
 			old, had := d.headers[name]
 			if !had {
 				cmds = append(cmds,
-					[]string{"set-option", "-t", name, "status", strconv.Itoa(header.Lines)},
-					[]string{"set-option", "-t", name, "status-position", "top"},
-					[]string{"set-option", "-t", name, "status-style", "bg=" + header.Bg})
+					[]string{"set-option", "-t", tmux.ExactPane(name), "status", strconv.Itoa(header.Lines)},
+					[]string{"set-option", "-t", tmux.ExactPane(name), "status-position", "top"},
+					[]string{"set-option", "-t", tmux.ExactPane(name), "status-style", "bg=" + header.Bg})
 			}
 			for i, l := range lines {
 				if !had || old[i] != l {
-					cmds = append(cmds, []string{"set-option", "-t", name, "status-format[" + strconv.Itoa(i) + "]", l})
+					cmds = append(cmds, []string{"set-option", "-t", tmux.ExactPane(name), "status-format[" + strconv.Itoa(i) + "]", l})
 				}
 			}
 			d.headers[name] = lines
@@ -74,7 +74,7 @@ func (d *Daemon) syncHeaders(live map[string]bool) {
 	for name := range d.headers {
 		if !seen[name] {
 			if live[name] { // turned off: back to no status line
-				cmds = append(cmds, []string{"set-option", "-t", name, "status", "off"})
+				cmds = append(cmds, []string{"set-option", "-t", tmux.ExactPane(name), "status", "off"})
 			}
 			delete(d.headers, name)
 		}

@@ -466,7 +466,12 @@ func attachTmux(a model.Agent) error {
 	argv := tmux.AttachArgv("a-" + a.ID)
 	if os.Getenv("TMUX") != "" {
 		// Inside tmux already: open in a new window of the outer tmux instead of nesting.
-		return exec.Command("tmux", "new-window", "-n", a.Title, strings.Join(argv, " ")).Run()
+		// The outer tmux runs it through a shell: quote each word.
+		q := make([]string, len(argv))
+		for i, w := range argv {
+			q[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+		}
+		return exec.Command("tmux", "new-window", "-n", a.Title, strings.Join(q, " ")).Run()
 	}
 	return syscall.Exec(argv[0], argv, os.Environ())
 }
