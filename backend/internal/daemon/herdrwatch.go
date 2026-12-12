@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/claude"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/herdr"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -211,7 +212,7 @@ func herdrApply(e *store.Entry, a herdr.Agent, tool, screen string) bool {
 			changed = true
 		}
 		if e.A.Status != model.Running {
-			e.SetStatus(model.Running)
+			e.Apply(agent.Working)
 			e.A.Unseen = false
 			changed = true
 		}
@@ -224,7 +225,7 @@ func herdrApply(e *store.Entry, a herdr.Agent, tool, screen string) bool {
 		}
 	case "blocked":
 		if e.A.Status != model.Waiting || e.HerdrTurn != a.StateChangeSeq {
-			e.SetStatus(model.Waiting)
+			e.Apply(agent.Asked)
 			e.A.Waiting = screenPrompt(e, tool, screen, "herdr")
 			e.HerdrTurn = a.StateChangeSeq
 			changed = true
@@ -232,7 +233,7 @@ func herdrApply(e *store.Entry, a herdr.Agent, tool, screen string) bool {
 	default: // idle, done (finished, not looked at yet in herdr), unknown
 		unseen := a.Status == "done"
 		if e.A.Status != model.Idle || e.A.Unseen != unseen {
-			e.SetStatus(model.Idle)
+			e.Apply(agent.Done)
 			e.A.Unseen = unseen
 			changed = true
 		}

@@ -21,6 +21,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
@@ -247,7 +248,7 @@ func (d *Daemon) liveStatusOf(e *store.Entry, l claude.Live, turn bool, tool str
 		running = l.Busy && (turn || len(e.A.Subagents) == 0)
 		if l.Blocked {
 			if e.A.Status != model.Waiting {
-				e.SetStatus(model.Waiting)
+				e.Apply(agent.Asked)
 				e.A.Waiting = &model.Prompt{ID: e.NextPromptID(), Kind: "input",
 					Title: "needs you", Context: "answer it in its own terminal"}
 				return true
@@ -255,20 +256,20 @@ func (d *Daemon) liveStatusOf(e *store.Entry, l claude.Live, turn bool, tool str
 			return false
 		}
 		if e.A.Status == model.Waiting { // answered elsewhere
-			e.SetStatus(model.Running)
+			e.Apply(agent.Working)
 			changed = true
 		}
 	}
 	switch {
 	case running && (e.A.Status != model.Running || e.Background):
-		e.SetStatus(model.Running)
+		e.Apply(agent.Working)
 		e.Background = false // the main thread is in a turn again
 		e.A.Activity = nil
 		e.A.Unseen = false
 		changed = true
 	case !running && e.A.Status == model.Running && !e.Background:
-		e.SetStatus(model.Idle) // also clears the activity
-		e.A.Unseen = true       // a turn finished while we watched
+		e.Apply(agent.Done) // also clears the activity
+		e.A.Unseen = true   // a turn finished while we watched
 		changed = true
 	}
 	if running {

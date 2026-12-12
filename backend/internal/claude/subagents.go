@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
@@ -444,7 +445,7 @@ func SubagentsDetail(n int) string {
 // ShowBackground shows the agent running for its subagents alone
 // (e.A.Subagents): its main thread is between turns.
 func ShowBackground(e *store.Entry) {
-	e.SetStatus(model.Running)
+	e.Apply(agent.Working)
 	e.Background = true
 	e.A.Activity = &model.Activity{Tool: "Task", Detail: SubagentsDetail(len(e.A.Subagents))}
 }
@@ -462,7 +463,7 @@ func FollowSubagents(e *store.Entry) bool {
 		ShowBackground(e)
 		return true
 	case n == 0 && e.Background:
-		e.SetStatus(model.Idle)
+		e.Apply(agent.Done)
 		e.A.Unseen = true
 		return true
 	case e.Background && (e.A.Activity == nil || e.A.Activity.Detail != SubagentsDetail(n)):
@@ -473,11 +474,11 @@ func FollowSubagents(e *store.Entry) bool {
 		// a hook we saw): nobody waits on that prompt any more.
 		switch {
 		case !e.WaitBackground:
-			e.SetStatus(model.Running) // the main thread goes on
+			e.Apply(agent.Working) // the main thread goes on
 		case n > 0:
 			ShowBackground(e)
 		default:
-			e.SetStatus(model.Idle)
+			e.Apply(agent.Done)
 			e.A.Unseen = true
 		}
 		return true

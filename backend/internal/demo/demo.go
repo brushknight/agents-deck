@@ -288,12 +288,12 @@ func (d *Demo) Run(ctx context.Context) {
 			e.A.CostUSD += float64(grow) * 0.000004
 			switch r.Intn(40) {
 			case 0:
-				e.SetStatus(model.Waiting)
+				e.Apply(agent.Asked)
 				e.A.Waiting = &model.Prompt{ID: e.NextPromptID(), Kind: "permission", Title: "run this command?",
 					Detail: "rm -rf node_modules && npm ci", Context: "bash · ~/dev/" + e.A.Folder,
 					Options: []model.Option{{Key: "1", Label: "yes", Primary: true}, {Key: "2", Label: "yes, and don't ask again for npm ci"}, {Key: "3", Label: "no"}}}
 			case 1:
-				e.SetStatus(model.Idle)
+				e.Apply(agent.Done)
 				e.A.Unseen = true // finished: hungry until focused
 			}
 			return true
@@ -378,9 +378,9 @@ func (d *Demo) Answer(id, promptID, key string) error {
 			return false
 		}
 		if p.Kind == "permission" && key == fmt.Sprint(len(p.Options)) {
-			e.SetStatus(model.Idle)
+			e.Apply(agent.Done)
 		} else {
-			e.SetStatus(model.Running)
+			e.Apply(agent.Working)
 			act := activities[0]
 			if own := d.acts[id]; len(own) > 0 { // back to its own work, from the top
 				act, d.step[id] = own[0], 1
@@ -415,7 +415,7 @@ func (d *Demo) Focus(id string) error {
 }
 
 func (d *Demo) Interrupt(id string) error {
-	if !d.St.Update(id, func(e *store.Entry) bool { e.SetStatus(model.Idle); e.A.Subagents = nil; return true }) {
+	if !d.St.Update(id, func(e *store.Entry) bool { e.Apply(agent.Done); e.A.Subagents = nil; return true }) {
 		return apperrors.ErrAgentNotFound
 	}
 	return nil
@@ -448,7 +448,7 @@ func (d *Demo) take(id, text string, how prompt.SendMode) error {
 			e.A.LastPrompt = text
 			return true
 		}
-		e.SetStatus(model.Running)
+		e.Apply(agent.Working)
 		e.A.Waiting, e.A.LastPrompt = nil, text
 		return true
 	})
@@ -462,7 +462,7 @@ func target(e store.Entry) agent.Target {
 }
 
 func (d *Demo) Resume(id string) error {
-	if !d.St.Update(id, func(e *store.Entry) bool { e.SetStatus(model.Idle); e.A.Resumable = false; return true }) {
+	if !d.St.Update(id, func(e *store.Entry) bool { e.Apply(agent.Done); e.A.Resumable = false; return true }) {
 		return apperrors.ErrAgentNotFound
 	}
 	return nil
@@ -494,7 +494,7 @@ func (d *Demo) RestoreJSON(ids []string) any {
 			continue
 		}
 		d.St.Update(e.A.ID, func(x *store.Entry) bool {
-			x.SetStatus(model.Idle)
+			x.Apply(agent.Done)
 			x.A.Lost, x.A.Resumable = false, false
 			return true
 		})

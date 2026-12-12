@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/codex"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -111,7 +112,7 @@ func (d *Daemon) syncCodex(threads []codex.Thread) {
 			// The app was closed mid-turn: nothing written for a while means it isn't working.
 			if e.A.Status == model.Running || e.A.Status == model.Waiting {
 				if st, err := os.Stat(e.Transcript); err == nil && time.Since(st.ModTime()) > 10*time.Minute {
-					e.SetStatus(model.Idle)
+					e.Apply(agent.Done)
 					changed = true
 				}
 			}

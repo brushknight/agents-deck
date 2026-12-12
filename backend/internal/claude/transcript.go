@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/pricing"
 	"github.com/brushknight/agents-deck/backend/internal/redact"
@@ -264,14 +265,14 @@ func fold(e *store.Entry, next func() []byte) bool {
 	}
 	switch {
 	case lastErr != nil: // the read ends on an API error
-		e.SetStatus(model.Error)
+		e.Apply(agent.Failed)
 		e.A.Error = &model.ErrInfo{Message: apiErrorText(lastErr)}
 		changed = true
 	case wasErr && replied: // recovered: a real reply arrived after the error
 		if over {
-			e.SetStatus(model.Idle) // ...and the turn it belonged to is over
+			e.Apply(agent.Done) // ...and the turn it belonged to is over
 		} else {
-			e.SetStatus(model.Running)
+			e.Apply(agent.Working)
 		}
 		changed = true
 	}

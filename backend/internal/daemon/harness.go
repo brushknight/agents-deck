@@ -134,7 +134,7 @@ func (d *Daemon) answerInApp(t terminal.App, h terminal.Handle, id, promptID, ke
 		return err
 	}
 	d.Store.Update(id, func(x *store.Entry) bool {
-		x.SetStatus(model.Running) // until the app reports the next state
+		x.Apply(agent.Working) // until the app reports the next state
 		x.A.Waiting = nil
 		return true
 	})
