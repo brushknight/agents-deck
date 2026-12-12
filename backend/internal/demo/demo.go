@@ -428,17 +428,14 @@ func (d *Demo) Prompt(id, text string, interrupt bool) error {
 	return d.take(id, text, how)
 }
 
-// take checks the deck's prompt rule, then plays the agent taking the prompt.
+// take checks the deck's prompt rule, then plays the agent taking the
+// prompt, in one step: two prompts at once can't both find it idle.
 func (d *Demo) take(id, text string, how prompt.SendMode) error {
-	e, ok := d.St.Get(id)
-	if !ok {
-		return apperrors.ErrAgentNotFound
-	}
-	_, err := agent.CanTakePrompt(target(e), how)
-	if err != nil {
-		return err
-	}
+	err := apperrors.ErrAgentNotFound
 	d.St.Update(id, func(e *store.Entry) bool {
+		if _, err = agent.CanTakePrompt(target(*e), how); err != nil {
+			return false
+		}
 		if how == prompt.Type && e.A.Status == model.Running {
 			e.A.LastPrompt = text
 			return true
@@ -447,7 +444,7 @@ func (d *Demo) take(id, text string, how prompt.SendMode) error {
 		e.A.Waiting, e.A.LastPrompt = nil, text
 		return true
 	})
-	return nil
+	return err
 }
 
 // target is what the prompt rule reads of a demo agent. The demo keeps

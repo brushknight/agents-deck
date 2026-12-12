@@ -128,6 +128,15 @@ func (d *Daemon) syncOrca(snap orca.Snapshot) {
 			screen, _ = d.orcaClient().Screen(r.t.Handle)
 		}
 		session := d.orcaSession(r.w.Path)
+		// The transcript too, as it will be once the session is set below.
+		var tail claude.TailRead
+		if cur, ok := d.Store.Get(id); ok && cur.A.Tool == "claude" {
+			path, off := cur.Transcript, cur.Offset
+			if session.SessionID != "" && cur.SessionID != session.SessionID {
+				path, off = session.Transcript, 0
+			}
+			tail = claude.ReadTail(path, off)
+		}
 		d.Store.Update(id, func(e *store.Entry) bool {
 			changed := false
 			if e.OrcaTerminal != r.t.Handle {
@@ -137,7 +146,7 @@ func (d *Daemon) syncOrca(snap orca.Snapshot) {
 				e.SessionID, e.Transcript, e.Offset, e.Usage, e.Pending = session.SessionID, session.Transcript, 0, nil, ""
 				changed = true
 			}
-			if e.Transcript != "" && e.A.Tool == "claude" && claude.Tail(e) { // model, context, tokens, cost
+			if e.Transcript != "" && e.A.Tool == "claude" && claude.ApplyTail(e, tail) { // model, context, tokens, cost
 				changed = true
 			}
 			if t := orcaTitle(r); t != e.A.Title { // renaming the tab in Orca renames the agent

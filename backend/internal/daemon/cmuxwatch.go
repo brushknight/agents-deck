@@ -137,6 +137,20 @@ func (d *Daemon) syncCmux(list []cmux.Session) {
 				_ = d.cmuxErr(err)
 			}
 		}
+		// The transcript too, as it will be once the session is set below.
+		path, off := cur.Transcript, cur.Offset
+		if cur.SessionID != s.ID {
+			path, off = s.Transcript, 0
+		}
+		tail := claude.ReadTail(path, off)
+		tool, interrupted, turn := "", time.Time{}, false
+		if path != "" {
+			turn, tool = claude.TranscriptTurn(path, 10*time.Minute)
+			interrupted = claude.InterruptedAt(path)
+		}
+		// cmux lists only sessions whose process is alive; when it started
+		// is not known here.
+		subs := claude.Subagents(path, time.Time{}, time.Now())
 		d.Store.Update(id, func(e *store.Entry) bool {
 			changed := false
 			e.CmuxSurface = s.Surface
@@ -144,17 +158,10 @@ func (d *Daemon) syncCmux(list []cmux.Session) {
 				e.SessionID, e.Transcript, e.Offset, e.Usage, e.Pending = s.ID, s.Transcript, 0, nil, ""
 				changed = true
 			}
-			tool, interrupted, turn := "", time.Time{}, false
-			if e.Transcript != "" {
-				if claude.Tail(e) { // model, context, tokens, cost, title
-					changed = true
-				}
-				turn, tool = claude.TranscriptTurn(e.Transcript, 10*time.Minute)
-				interrupted = claude.InterruptedAt(e.Transcript)
+			if claude.ApplyTail(e, tail) { // model, context, tokens, cost, title
+				changed = true
 			}
-			// cmux lists only sessions whose process is alive; when it
-			// started is not known here.
-			changed = setSubagents(e, time.Time{}) || changed
+			changed = putSubagents(e, subs) || changed
 			// cmux's hooks hear the subagents too: "running" with the main
 			// thread between turns is them at work.
 			background := !turn && len(e.A.Subagents) > 0

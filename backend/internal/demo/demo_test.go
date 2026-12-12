@@ -2,6 +2,7 @@ package demo
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -77,5 +78,27 @@ func TestDemoPromptRule(t *testing.T) {
 	}
 	if e, _ := st.Get("w0rk1n"); e.A.Status != model.Running || e.A.LastPrompt != "run the tests" {
 		t.Errorf("typed ahead: %s, last prompt %q; want running, the prompt", e.A.Status, e.A.LastPrompt)
+	}
+}
+
+// Two prompts at once to one idle agent: one takes it, the other finds it
+// busy.
+func TestTwoPromptsAtOnceOneTakes(t *testing.T) {
+	for range 200 {
+		d := &Demo{St: store.New("", "test", "0")}
+		d.St.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
+		errs := make(chan error, 2)
+		for i := range 2 {
+			go func() { errs <- d.Prompt("k3f9a2", fmt.Sprint("p", i), false) }()
+		}
+		ok := 0
+		for range 2 {
+			if <-errs == nil {
+				ok++
+			}
+		}
+		if ok != 1 {
+			t.Fatalf("%d of 2 prompts taken", ok)
+		}
 	}
 }

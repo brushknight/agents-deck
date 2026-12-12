@@ -28,16 +28,24 @@ var (
 // terminal can't be typed into. With interrupt, a working agent (or one
 // waiting on a question) gets Esc first.
 func (d *Daemon) Prompt(id, text string, interrupt bool) error {
-	return d.stampActive(id, d.prompt(id, text, interrupt, false))
+	unlock := d.agents.Lock(id)
+	err := d.prompt(id, text, interrupt, false)
+	unlock()
+	return d.stampActive(id, err)
 }
 
 // Type types the prompt in now, also while the agent works: the tool's own
 // queue takes it, as when you type ahead in its chat. An agent asking a
 // question refuses it (the text would answer the question).
 func (d *Daemon) Type(id, text string) error {
-	return d.stampActive(id, d.prompt(id, text, false, true))
+	unlock := d.agents.Lock(id)
+	err := d.prompt(id, text, false, true)
+	unlock()
+	return d.stampActive(id, err)
 }
 
+// prompt checks that the agent can take the prompt, then types it. The
+// caller holds the agent's lock, so nothing else acts on it in between.
 func (d *Daemon) prompt(id, text string, interrupt, ahead bool) error {
 	e, ok := d.Store.Get(id)
 	if !ok {

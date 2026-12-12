@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"log"
 	mrand "math/rand/v2"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -520,10 +521,55 @@ func (s *Store) Entries() []Entry {
 	defer s.mu.Unlock()
 	out := make([]Entry, 0, len(s.entries))
 	for _, e := range s.entries {
-		out = append(out, *e)
+		out = append(out, Copy(e))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].A.Slot < out[j].A.Slot })
 	return out
+}
+
+// Copy is a copy of e that shares nothing the daemon changes in place under
+// the store's lock: its agent (ownCopy) and its question form are its own.
+// It has no Usage: that map is the store's bookkeeping of the transcript.
+// Call it with the lock held (Each, Update) or on an entry no one else has.
+func Copy(e *Entry) Entry {
+	c := *e
+	c.A = ownCopy(c.A)
+	c.Usage = nil
+	if e.Form != nil {
+		f := *e.Form
+		f.Questions = slices.Clone(f.Questions)
+		for i := range f.Questions {
+			f.Questions[i].Options = slices.Clone(f.Questions[i].Options)
+		}
+		f.Picked = slices.Clone(f.Picked)
+		for i := range f.Picked {
+			f.Picked[i] = slices.Clone(f.Picked[i])
+		}
+		f.Answered = slices.Clone(f.Answered)
+		c.Form = &f
+	}
+	return c
+}
+
+// ownCopy gives a copy of an agent its own question, options and lists, so
+// the daemon changing them under the lock never touches a copy someone reads
+// without it.
+func ownCopy(a model.Agent) model.Agent {
+	if a.Waiting != nil {
+		w := *a.Waiting
+		w.Options = slices.Clone(w.Options)
+		a.Waiting = &w
+	}
+	if a.Activity != nil {
+		act := *a.Activity
+		a.Activity = &act
+	}
+	if a.Error != nil {
+		er := *a.Error
+		a.Error = &er
+	}
+	a.Subagents = slices.Clone(a.Subagents)
+	return a
 }
 
 // Get returns a copy of one entry's wire view and private fields.
@@ -534,7 +580,7 @@ func (s *Store) Get(id string) (Entry, bool) {
 	if !ok {
 		return Entry{}, false
 	}
-	return *e, true
+	return Copy(e), true
 }
 
 // FindBySession maps a Claude session id to an agent id.
@@ -565,7 +611,7 @@ func (s *Store) snapshot(withRemote bool) model.State {
 	}
 	places := make([]where, 0, len(s.entries))
 	for _, e := range s.entries {
-		a := e.A
+		a := ownCopy(e.A)
 		a.Rank = e.RankOf()
 		agents = append(agents, a)
 		places = append(places, where{e.Account, e.Transcript, e.ProjectSet, e.ProjectID})
