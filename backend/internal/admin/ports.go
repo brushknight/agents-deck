@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/flash"
 	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/serial"
 )
 
 // Port states.
@@ -73,7 +73,7 @@ var followEvery = 10 * time.Second
 
 // usbKey is a USB serial port's identity whatever its path: vendor, product
 // and serial number. "" when the device has no serial number.
-func usbKey(i serial.Info) string {
+func usbKey(i serialports.Info) string {
 	if i.VID == "" || i.Serial == "" {
 		return ""
 	}
@@ -209,7 +209,7 @@ func (a *Admin) setIgnored(path string, on bool) error {
 // portRows lists the serial ports from their USB ids, without opening any,
 // merged with the registered ports and the boards on them.
 func (a *Admin) portRows() []PortRow {
-	var listed []serial.Info
+	var listed []serialports.Info
 	if a.ListPorts != nil {
 		listed, _ = a.ListPorts()
 	}
@@ -233,10 +233,10 @@ func (a *Admin) portRows() []PortRow {
 	labels := a.Labels()
 	seen := map[string]bool{}
 	var out []PortRow
-	add := func(i serial.Info, present bool) {
+	add := func(i serialports.Info, present bool) {
 		seen[i.Path] = true
 		row := PortRow{ID: portID(i.Path), Path: i.Path, VID: i.VID, PID: i.PID, Serial: i.Serial, Product: i.Product,
-			Likely: i.Likely, LikelyName: serial.LikelyName(i.Likely), Registered: registered[i.Path]}
+			Likely: i.Likely, LikelyName: serialports.LikelyName(i.Likely), Registered: registered[i.Path]}
 		st, hasSt := status[i.Path]
 		if hasSt {
 			row.Detail = st.State
@@ -287,7 +287,7 @@ func (a *Admin) portRows() []PortRow {
 		if !seen[p.Path] {
 			_, err := os.Stat(p.Path)
 			present := err == nil && a.ListPorts == nil
-			add(serial.Info{Path: p.Path}, present)
+			add(serialports.Info{Path: p.Path}, present)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Path < out[j].Path })
@@ -312,17 +312,17 @@ func (a *Admin) portByID(id string) (PortRow, bool) {
 	return PortRow{}, false
 }
 
-func (a *Admin) portByPath(path string) (serial.Info, bool) {
+func (a *Admin) portByPath(path string) (serialports.Info, bool) {
 	for _, p := range a.portRows() {
 		if p.Path == path {
 			return p.info(), true
 		}
 	}
-	return serial.Info{}, false
+	return serialports.Info{}, false
 }
 
-func (p PortRow) info() serial.Info {
-	return serial.Info{Path: p.Path, VID: p.VID, PID: p.PID, Serial: p.Serial, Product: p.Product, Likely: p.Likely}
+func (p PortRow) info() serialports.Info {
+	return serialports.Info{Path: p.Path, VID: p.VID, PID: p.PID, Serial: p.Serial, Product: p.Product, Likely: p.Likely}
 }
 
 // portAction: POST /admin/v1/ports/{id}/{register|identify|flash|forget}.
@@ -529,7 +529,7 @@ func (a *Admin) identify(w http.ResponseWriter, r *http.Request, p PortRow) {
 	a.handBack(p.Path)
 	if err != nil {
 		res := map[string]any{"error": plainFlashError(err)}
-		if errors.Is(err, flash.ErrNoBootloader) {
+		if errors.Is(err, flasher.ErrNoBootloader) {
 			res["bootHelp"] = true
 		}
 		writeJSON(w, http.StatusBadGateway, res)
@@ -560,7 +560,7 @@ func plainFlashError(err error) string {
 // startFlash downloads and checks a board's image, borrows the port, writes
 // it at the manifest's offset and hands the port back so the board pairs.
 // One at a time per port. It answers the job, or an HTTP status and error.
-func (a *Admin) startFlash(port serial.Info, board firmware.Board, version, device, kind string) (Job, int, error) {
+func (a *Admin) startFlash(port serialports.Info, board firmware.Board, version, device, kind string) (Job, int, error) {
 	if a.Flasher == nil || a.Firmware == nil {
 		return Job{}, http.StatusNotImplemented, errors.New("this service can't flash boards")
 	}
@@ -594,7 +594,7 @@ func (a *Admin) startFlash(port serial.Info, board firmware.Board, version, devi
 // flashJob runs a flash of the image that image gives (a path, and the
 // steps that took in words), borrowing the port and writing at offset, as
 // a job. The caller checked that nothing else writes to the port.
-func (a *Admin) flashJob(port serial.Info, base Job, offset uint32, image func(ctx context.Context) (string, []string, error)) Job {
+func (a *Admin) flashJob(port serialports.Info, base Job, offset uint32, image func(ctx context.Context) (string, []string, error)) Job {
 	base.Port = portID(port.Path)
 	if base.Stage == "" {
 		base.Stage, base.Message = "connect", "Waiting for the board to answer in install mode"
@@ -647,7 +647,7 @@ func (a *Admin) flashJob(port serial.Info, base Job, offset uint32, image func(c
 			})
 			if err != nil {
 				up(func(j *Job) {
-					j.BootHelp = errors.Is(err, flash.ErrNoBootloader)
+					j.BootHelp = errors.Is(err, flasher.ErrNoBootloader)
 				})
 				return errors.New(plainFlashError(err))
 			}

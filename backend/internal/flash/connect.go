@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"regexp"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 )
 
 // timings: esptool's defaults. Tests shrink them.
@@ -46,8 +48,9 @@ var tm = timings{
 	afterSyncRx: 100 * time.Millisecond,
 }
 
-// ErrNoBootloader: the board never answered in its download mode.
-var ErrNoBootloader = errors.New("the board didn't answer in download mode: hold BOOT, press and release RST, let go of BOOT, then try again")
+// ErrNoBootloader: the board never answered in its download mode. It is the
+// port's flasher.ErrNoBootloader, so errors.Is matches either name.
+var ErrNoBootloader = flasher.ErrNoBootloader
 
 // ErrWrongChip: the board isn't an ESP32-S3.
 var ErrWrongChip = errors.New("this flasher only writes ESP32-S3 boards")

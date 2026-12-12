@@ -8,17 +8,13 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 )
 
 // Info describes a serial port as the system lists it. Listing never opens
-// the port.
-type Info struct {
-	Path     string // /dev/cu.usbmodem1101, /dev/ttyACM0, COM5
-	VID, PID string // lower-case hex, 4 digits, "" when unknown
-	Serial   string
-	Product  string
-	Likely   string // "esp32-usb" (Espressif native USB), "ch340", "cp210x", "ftdi", "" = not a likely board
-}
+// the port. It is the port's type (serialports.Info).
+type Info = serialports.Info
 
 // Port is an open serial port.
 //
@@ -40,6 +36,7 @@ var ErrTimeout = errors.New("serial: read timed out")
 var ErrUnsupported = errors.New("serial ports aren't supported on this platform yet")
 
 // List enumerates the serial ports, sorted by path. It never opens a port.
+// It is the serialports.List adapter.
 func List() ([]Info, error) {
 	out, err := list()
 	for i := range out {
@@ -49,6 +46,8 @@ func List() ([]Info, error) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, err
 }
+
+var _ serialports.List = List
 
 // Open opens path raw at baud, 8N1, no flow control.
 func Open(path string, baud int) (Port, error) { return open(path, baud) }
@@ -70,14 +69,7 @@ func Likely(vid, pid string) string {
 }
 
 // LikelyName is Likely in words, for people.
-func LikelyName(likely string) string {
-	return map[string]string{
-		"esp32-usb": "ESP32 native USB",
-		"ch340":     "CH340/CH9102 USB serial",
-		"cp210x":    "CP210x USB serial",
-		"ftdi":      "FTDI USB serial",
-	}[likely]
-}
+func LikelyName(likely string) string { return serialports.LikelyName(likely) }
 
 // Lookup returns what List knows about path (only Path set when it isn't
 // listed).

@@ -230,6 +230,11 @@ Flashing and serial ports behind ports; updates split into rules and adapters; t
 Then firmware jobs, Bluetooth, settings and accounts, diagnostics and the rest of the admin page as
 commands and queries marked `Local`; `node` behind the bus.
 
+Flashing and serial are the first ports in: `application/ports/out/flasher` and
+`application/ports/out/serialports` hold the interfaces and their types, `flash` and `serial` are the
+adapters, and each adapter carries its demo fake (`flash.Demo`, `serial.DemoList`). The admin handlers
+see the ports only.
+
 ### Tail: the composition root and the folder moves
 
 `internal/app` with one module per area, built from the wiring files; the remaining packages move into

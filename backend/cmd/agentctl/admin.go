@@ -12,6 +12,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/admin"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/flash"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
@@ -32,7 +33,7 @@ func newAdmin(st *store.Store, srv *server.Server, self, logFile string) *admin.
 	a := &admin.Admin{
 		Version: version, Platform: runtime.GOOS + "/" + runtime.GOARCH, Install: upd.Kind, Started: time.Now(),
 		Store: st, Devices: srv.Devices, Config: paths.Config(), DataDir: paths.Data(), LogFile: logFile,
-		ListPorts: serial.List, Flasher: admin.SerialFlasher{},
+		ListPorts: serial.List, Flasher: flash.SerialFlasher{},
 		// One release reader for both: the app's updates and the boards' firmware
 		// share its cache and its one-download-at-a-time lock.
 		Updater: upd, Firmware: &firmware.Client{Releases: upd.Releases},

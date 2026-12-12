@@ -6,6 +6,7 @@ package apperrors
 import (
 	"errors"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 )
 
@@ -22,3 +23,7 @@ var (
 	ErrStalePrompt   = agent.ErrStalePrompt
 	ErrBadKey        = agent.ErrBadKey
 )
+
+// ErrNoBootloader: the board never answered in its download mode (the
+// flasher port's; the admin page turns it into the "hold BOOT" help).
+var ErrNoBootloader = flasher.ErrNoBootloader

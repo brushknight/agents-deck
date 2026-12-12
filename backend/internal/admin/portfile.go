@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/flash"
 )
 
 // Installing a firmware file picked on this computer on a board with no
@@ -39,7 +39,7 @@ const probeTTL = fileTTL
 // probed is what the ROM bootloader on a port answered, and which USB
 // device answered it.
 type probed struct {
-	chip                flash.Chip
+	chip                flasher.Chip
 	vid, pid, serialNum string
 	at                  time.Time
 }
@@ -66,19 +66,19 @@ func (b *probeBook) forget(path string) {
 
 // chipOn is the chip the port's bootloader answered lately, while the same
 // USB device is on the port.
-func (a *Admin) chipOn(p PortRow) (flash.Chip, bool) {
+func (a *Admin) chipOn(p PortRow) (flasher.Chip, bool) {
 	a.probes.mu.Lock()
 	pr, ok := a.probes.byID[p.Path]
 	a.probes.mu.Unlock()
 	if !ok || time.Since(pr.at) > probeTTL || pr.vid != p.VID || pr.pid != p.PID || pr.serialNum != p.Serial {
-		return flash.Chip{}, false
+		return flasher.Chip{}, false
 	}
 	return pr.chip, true
 }
 
 // blankPort: the port both calls are about, with a board on it that has no
 // agents deck firmware yet and whose chip is known.
-func (a *Admin) blankPort(w http.ResponseWriter, r *http.Request) (PortRow, flash.Chip, bool) {
+func (a *Admin) blankPort(w http.ResponseWriter, r *http.Request) (PortRow, flasher.Chip, bool) {
 	p, ok := a.portByID(r.PathValue("id"))
 	switch {
 	case !ok:
@@ -101,7 +101,7 @@ func (a *Admin) blankPort(w http.ResponseWriter, r *http.Request) (PortRow, flas
 		}
 		return p, chip, true
 	}
-	return p, flash.Chip{}, false
+	return p, flasher.Chip{}, false
 }
 
 // portFirmwareFile: POST /admin/v1/ports/{id}/firmware-file. The body is
@@ -126,7 +126,7 @@ func (a *Admin) portFirmwareFile(w http.ResponseWriter, r *http.Request) {
 
 // blankFit: whether a file brings up a board with nothing of ours on it,
 // written at 0x0 over USB, and why not in words.
-func blankFit(info firmware.ImageInfo, chip flash.Chip) error {
+func blankFit(info firmware.ImageInfo, chip flasher.Chip) error {
 	if !firmware.SameChip(info.Chip, chip.Name) {
 		return fmt.Errorf("this file is for an %s, and the board on this port is an %s: pick the firmware built for this board", info.Chip, chip.Name)
 	}

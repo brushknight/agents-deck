@@ -14,19 +14,17 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/serial"
 )
 
-// Chip is what Probe found.
-type Chip struct {
-	Name      string // "ESP32-S3"
-	MAC       string // aa:bb:cc:dd:ee:ff, from eFuse
-	FlashSize int64  // bytes, from the flash's JEDEC id; 0 when it couldn't be read
-}
+// Chip is what Probe found (the port's flasher.Chip).
+type Chip = flasher.Chip
 
 // Progress reports a stage ("connect", "erase", "write", "verify", "reset")
-// and how far it is, in bytes of the image (0, 0 when it has no size).
-type Progress func(stage string, done, total int64)
+// and how far it is, in bytes of the image (0, 0 when it has no size). It is
+// the port's flasher.Progress.
+type Progress = flasher.Progress
 
 // Options tune Probe and Write. The zero value is fine.
 type Options struct {
