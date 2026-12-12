@@ -121,6 +121,9 @@ func (d *Daemon) answerInApp(t terminal.App, h terminal.Handle, id, promptID, ke
 		if _, err = agent.CheckAnswer(x.A.Status, x.A.Waiting, promptID, key); err == nil {
 			e = *x
 			text = claude.ScreenFormKey(x, key) // "next" on a pick-any tab is Tab
+			if text == "" {
+				err = agent.ErrBadKey // typing nothing would answer nothing
+			}
 		}
 		return false
 	})
