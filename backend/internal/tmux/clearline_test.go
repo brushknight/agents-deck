@@ -79,7 +79,8 @@ func TestClearLineInALineEditor(t *testing.T) {
 		}
 		var got []byte
 		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-			if got, err = os.ReadFile(out); err == nil {
+			// The shell creates the file, then writes the line: wait for the line.
+			if got, err = os.ReadFile(out); err == nil && len(got) > 0 {
 				break
 			}
 		}
