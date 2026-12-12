@@ -266,9 +266,18 @@ func (s *Server) deliver(now time.Time) {
 	// at too, even with nothing left in its queue: a prompt that starts no
 	// turn must come back, not be forgotten because it was the last one.
 	s.queue.mu.Lock()
+	s.queue.init()
 	for id := range s.queue.sent {
 		if _, ok := waiting[id]; !ok {
 			waiting[id] = 0
+		}
+	}
+	// "Off the deck since" only counts while something waits for the agent:
+	// an old mark would drop the queue of an agent that came back and left
+	// again at once, instead of 10 minutes after it left.
+	for id := range s.queue.missing {
+		if _, ok := waiting[id]; !ok {
+			delete(s.queue.missing, id)
 		}
 	}
 	s.queue.mu.Unlock()
@@ -301,14 +310,23 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 			d.missing[id] = now
 		}
 		gone := now.Sub(d.missing[id]) >= queueGone
-		d.mu.Unlock()
 		if !gone {
+			d.mu.Unlock()
 			return false
 		}
-		for _, it := range s.Queue.Drop(id) {
+		// Forget the agent, so the next pass doesn't look at it again: a
+		// delivered prompt kept in sent would bring it back every pass.
+		_, wasSent := d.sent[id]
+		delete(d.sent, id)
+		delete(d.held, id)
+		delete(d.retry, id)
+		delete(d.missing, id)
+		d.mu.Unlock()
+		dropped := s.Queue.Drop(id)
+		for _, it := range dropped {
 			s.auditQueue(it, "drop queued prompt", http.StatusGone, "the agent left the deck")
 		}
-		return true
+		return wasSent || len(dropped) > 0
 	}
 	delete(d.missing, id)
 	// Only an idle agent takes the next one: running finishes its turn,
@@ -368,6 +386,7 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 		s.auditQueue(it, "deliver queued prompt", http.StatusNoContent, "")
 	case waitable(err):
 		s.Queue.PutBack(it) // it got busy in between: next time it is idle
+		return false        // nothing changed: its status change redraws the screens
 	default:
 		s.Queue.PutBack(it)
 		d.retry[id] = now.Add(queueRetry)

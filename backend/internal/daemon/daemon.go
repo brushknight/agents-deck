@@ -80,6 +80,8 @@ type Daemon struct {
 	panes     map[string]bool // our panes' terminals (last tick)
 	panesAt   time.Time
 	screens   screenCache // Run's goroutine only
+	// lookFailed: tmux listings that failed in a row (Run's goroutine only).
+	lookFailed int
 
 	lastAutoRestore time.Time
 	live            liveWatch
@@ -118,9 +120,48 @@ func (d *Daemon) Run() {
 	}
 }
 
+// look reads tmux once per tick; a variable so tests can answer for it.
+var look = tmux.Look
+
+// lookGrace: how many tmux listings in a row may fail (time out, error)
+// before the deck stops waiting for a good one. A listing that failed says
+// nothing about the sessions, so until then a tick that got one changes
+// nothing: no agent is marked exited, open questions stay, and the queue
+// types nothing into an agent that only looked idle. tmux answering "no
+// server running" is a real answer (nothing is alive) and counts at once.
+// After lookGrace failures in a row (about 5 s, up to about 25 s when each
+// one times out) a server that can't be reached is treated as gone: its
+// agents are marked exited and come back to idle if it answers again. They
+// are not called lost with the server (nor restored) unless tmux says no
+// server runs: a server that is only slow may still hold them.
+const lookGrace = 5
+
+// trustLook reports whether tick may act on st, counting failed listings in
+// a row in d.lookFailed (Run's goroutine only).
+func (d *Daemon) trustLook(st tmux.State) bool {
+	if !st.Failed {
+		if d.lookFailed > 0 {
+			log.Printf("tmux answers again after %d failed listing(s)", d.lookFailed)
+		}
+		d.lookFailed = 0
+		return true
+	}
+	d.lookFailed++
+	switch {
+	case d.lookFailed == 1:
+		log.Printf("tmux listing failed: agents keep their status")
+	case d.lookFailed == lookGrace:
+		log.Printf("tmux listing failed %d times in a row: its agents count as exited", lookGrace)
+	}
+	return d.lookFailed >= lookGrace
+}
+
 // tick is one second of Run (n counts them).
 func (d *Daemon) tick(n int) {
-	st := tmux.Look() // one call, not one per list
+	st := look() // one call, not one per list
+	if !d.trustLook(st) {
+		return // the listing failed: keep the last view, change nothing
+	}
 	activity := st.Activity
 	d.screens.look(activity, time.Now())
 	live := make(map[string]bool, len(activity))
@@ -214,8 +255,10 @@ func (d *Daemon) tick(n int) {
 	}
 	// Several agents gone at once and no tmux server left: it crashed or
 	// was killed, the agents didn't quit. (One agent quitting is normal,
-	// and the server exits by itself after its last session.)
-	if len(died) >= 2 && !st.Running {
+	// and the server exits by itself after its last session.) Only when
+	// tmux said so: a listing that kept failing may be a server that is
+	// slow, with its agents still in it.
+	if len(died) >= 2 && !st.Running && !st.Failed {
 		d.markLost(died, "tmux server stopped")
 	}
 	d.syncHeaders(live)
