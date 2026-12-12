@@ -53,7 +53,7 @@ func TestPromptWaits(t *testing.T) {
 		{model.Running, true, "Escape|paste hi|Enter", []time.Duration{afterInterrupt, beforeEnter}},
 	} {
 		f := &timedTerm{}
-		d := &Daemon{Store: store.New("", "test", "0"), term: f}
+		d := &Daemon{Store: store.New(nil, "test", "0"), term: f}
 		id := store.NewID()
 		d.Store.Add(&store.Entry{TmuxName: "a-" + id, A: model.Agent{ID: id, Tool: "claude", Status: c.status, Cwd: t.TempDir()}})
 		if err := d.Prompt(id, "hi", c.interrupt); err != nil {

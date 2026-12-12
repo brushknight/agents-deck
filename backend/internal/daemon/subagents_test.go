@@ -45,7 +45,7 @@ func subDone(id string) string {
 func TestSubagentsKeepAgentWorking(t *testing.T) {
 	for _, focused := range []bool{false, true} {
 		tr, add := subTranscript(t)
-		d := &Daemon{Store: store.New("", "test", "0")}
+		d := &Daemon{Store: store.New(nil, "test", "0")}
 		e := &store.Entry{Transcript: tr, TmuxName: "agent-k1", SessionID: "5e551011-aaaa-4bbb-8ccc-0123456789ab"}
 		e.A = model.Agent{ID: "k1", Tool: "claude", Status: model.Running, StartedAt: time.Now().Add(-time.Hour)}
 		d.Store.Add(e)
@@ -87,7 +87,7 @@ func TestWatchedSessionSubagents(t *testing.T) {
 	tr, add := subTranscript(t)
 	add(subLaunch("a1111111111111111"), subLaunch("a2222222222222222"),
 		`{"type":"assistant","timestamp":"2026-03-02T10:00:00Z","message":{"id":"m1","stop_reason":"end_turn","content":[{"type":"text","text":"started them"}]}}`)
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	e := &store.Entry{External: true, Transcript: tr}
 	e.A = model.Agent{ID: "l1", Tool: "claude", Status: model.Idle}
 	l := claude.Live{Reported: true, Busy: true}

@@ -3,6 +3,7 @@ package golden
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"os"
 	"path/filepath"
 	"sort"
@@ -50,7 +51,7 @@ func TestAgentsFile(t *testing.T) {
 	if err := os.WriteFile(path, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st := store.New(path, "golden-mac", "0.0.0-golden")
+	st := store.New(filestore.AgentFile{Path: path}, "golden-mac", "0.0.0-golden")
 	st.Load()
 	st.Flush()
 	st.Close()

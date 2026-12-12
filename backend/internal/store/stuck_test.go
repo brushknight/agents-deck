@@ -12,7 +12,7 @@ import (
 
 func TestSnapshotStuck(t *testing.T) {
 	now := time.Date(2026, 3, 4, 10, 0, 0, 0, time.UTC)
-	s := New("", "test", "0")
+	s := New(nil, "test", "0")
 	s.now = func() time.Time { return now } // a fake clock
 	s.Add(&Entry{A: model.Agent{ID: "w1", Status: model.Running}})
 	s.Add(&Entry{A: model.Agent{ID: "i1", Status: model.Idle}})
@@ -69,7 +69,7 @@ func TestStuck(t *testing.T) {
 // agents.json doesn't keep what is worked out each time: no "stuck".
 func TestSavedRecordLeavesOutStuck(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
-	s := New(path, "test", "0")
+	s := New(fileAt(path), "test", "0")
 	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "a1", Status: model.Running, Stuck: true}})
 	s.Flush()
 	raw, err := os.ReadFile(path)
@@ -86,7 +86,7 @@ func TestSavedRecordLeavesOutStuck(t *testing.T) {
 	if recs[0].Agent["id"] != "a1" {
 		t.Errorf("the agent itself wasn't saved: %s", raw)
 	}
-	r := New(path, "test", "0")
+	r := New(fileAt(path), "test", "0")
 	r.Load()
 	if e, ok := r.Get("a1"); !ok || e.A.Title != "a1" {
 		t.Errorf("reloaded: %+v %v", e, ok)

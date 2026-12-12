@@ -31,7 +31,7 @@ func TestSlowTranscriptDoesNotHoldTheStore(t *testing.T) {
 		return tmux.State{Running: true, PaneTTYs: map[string]bool{}, Activity: map[string]time.Time{"a-slow": {}, "a-other": {}}}
 	}
 	long := time.Now().Add(-time.Hour)
-	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true", reporting: map[string]bool{}}
+	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true", reporting: map[string]bool{}}
 	d.Store.Add(&store.Entry{TmuxName: "a-slow", Transcript: fifo, A: model.Agent{ID: "slow", Tool: "shell", Status: model.Idle, StartedAt: long}})
 	d.Store.Add(&store.Entry{TmuxName: "a-other", A: model.Agent{ID: "other", Tool: "shell", Status: model.Idle, StartedAt: long}})
 
@@ -120,7 +120,7 @@ func idleTick(t *testing.T, sessions ...string) {
 // follow-up, never the store.
 func TestSlowScreenAfterAHookDoesNotHoldTheStore(t *testing.T) {
 	slowTmux(t, "0.4")
-	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true", reporting: map[string]bool{}}
+	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true", reporting: map[string]bool{}}
 	d.Store.Add(&store.Entry{TmuxName: "a-asks", A: model.Agent{ID: "asks", Tool: "claude", Status: model.Running}})
 	d.Store.Add(&store.Entry{TmuxName: "a-other", A: model.Agent{ID: "other", Tool: "shell", Status: model.Idle}})
 	if err := d.Hook("asks", []byte(`{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"ls"}}`)); err != nil {
@@ -142,7 +142,7 @@ func TestSlowScreenInATickDoesNotHoldTheStore(t *testing.T) {
 	slowTmux(t, "0.4")
 	idleTick(t, "a-starting", "a-other")
 	long := time.Now().Add(-time.Hour)
-	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true", reporting: map[string]bool{}}
+	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true", reporting: map[string]bool{}}
 	d.Store.Add(&store.Entry{TmuxName: "a-starting", A: model.Agent{ID: "starting", Tool: "shell", Status: model.Starting, StartedAt: long}})
 	d.Store.Add(&store.Entry{TmuxName: "a-other", A: model.Agent{ID: "other", Tool: "shell", Status: model.Idle, StartedAt: long}})
 	aged(d, "starting")
@@ -166,7 +166,7 @@ func TestSlowTurnReadDoesNotHoldTheStore(t *testing.T) {
 	slowTmux(t, "0")
 	idleTick(t, "a-claude", "a-other")
 	long := time.Now().Add(-time.Hour)
-	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true", reporting: map[string]bool{}}
+	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true", reporting: map[string]bool{}}
 	e := &store.Entry{TmuxName: "a-claude", Transcript: fifo, A: model.Agent{ID: "claude", Tool: "claude", Status: model.Running, StartedAt: long}}
 	d.Store.Add(e)
 	d.Store.Add(&store.Entry{TmuxName: "a-other", A: model.Agent{ID: "other", Tool: "shell", Status: model.Idle, StartedAt: long}})
@@ -201,7 +201,7 @@ func TestHistoryWrittenOutsideTheStoreLock(t *testing.T) {
 	slowTmux(t, "0")
 	idleTick(t, "a-other")
 	long := time.Now().Add(-time.Hour)
-	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true", reporting: map[string]bool{}}
+	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true", reporting: map[string]bool{}}
 	e := &store.Entry{TmuxName: "a-gone", SessionID: sessA, A: model.Agent{ID: "gone", Tool: "claude", Status: model.Exited, Turns: 2, StartedAt: long}}
 	d.Store.Add(e)
 	d.Store.Add(&store.Entry{TmuxName: "a-other", A: model.Agent{ID: "other", Tool: "shell", Status: model.Idle, StartedAt: long}})

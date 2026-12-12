@@ -21,7 +21,7 @@ func TestTerminalAnswersOnTmux(t *testing.T) {
 	}
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	ownTmux(t)
-	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true"}
+	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true"}
 	dir := t.TempDir()
 	opts := []model.Option{{Key: "1", Label: "yes"}, {Key: "2", Label: "yes, and don't ask"}, {Key: "3", Label: "no"}}
 

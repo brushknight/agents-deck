@@ -30,7 +30,7 @@ func TestTerminalContractHerdr(t *testing.T) {
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	fastPrompts(t)
 
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	id := herdrAgentID(sock, "term_1")
 	add := func() {
 		d.Store.Add(&store.Entry{External: true, HerdrSocket: sock, HerdrPane: r.Handle,
@@ -91,7 +91,7 @@ func TestTerminalContractCmux(t *testing.T) {
 	}
 	fastPrompts(t)
 
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	d.cmux.dial = func() cmuxAPI { return cmux.Client{Socket: sock} }
 	id := cmuxAgentID(r.Handle)
 	add := func() {
@@ -148,7 +148,7 @@ func TestTerminalContractOrca(t *testing.T) {
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	fastPrompts(t)
 
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	c := orca.Client{Bin: self}
 	d.orca.client = c
 	const pane = "tab-1:leaf-1"

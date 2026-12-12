@@ -25,7 +25,7 @@ func TestMagicTrick(t *testing.T) {
 	}
 	receiver, _ := reg.Board("aa:02", "small-board", "1.0.0")
 	other, _ := reg.Board("aa:03", "other-board", "1.0.0")
-	s := &Server{Store: store.New("", "test deck", "0.0.0"), Devices: reg}
+	s := &Server{Store: store.New(nil, "test deck", "0.0.0"), Devices: reg}
 	st := model.State{Agents: []model.Agent{{ID: "a1", Slot: 0}, {ID: "a2", Slot: 1}, {ID: "a3", Slot: 20}}}
 	ids := func(st model.State) string {
 		var out []string

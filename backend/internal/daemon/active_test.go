@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,7 +28,7 @@ func TestRestoreSome(t *testing.T) {
 	tmux.Socket = fmt.Sprintf("agentsdeck-test-s%d", os.Getpid())
 	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
 
-	st := store.New(filepath.Join(home, "agents.json"), "test", "0")
+	st := store.New(filestore.AgentFile{Path: filepath.Join(home, "agents.json")}, "test", "0")
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	dir := t.TempDir()
 	a, err := d.Create(server.CreateOpts{Dir: dir, Tool: "shell"})
