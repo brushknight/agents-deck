@@ -115,5 +115,13 @@ var linkpbUsers = []string{"internal/link", "internal/infrastructure/decklink"}
 // banned are standard library packages that domain and application never import.
 var banned = []string{"net/http", "os/exec", "database/sql"}
 
+// domainBanned are standard library packages, with the ones below them, that
+// domain never imports: files, the network and the system sit behind ports.
+var domainBanned = []string{"os", "net", "syscall"}
+
+// renamers may call os.Rename: the one atomic writer. Anywhere else a rename
+// is on the allowlist until its files go through filestore.
+var renamers = []string{"internal/infrastructure/filestore"}
+
 // skipped have no layer: this test itself.
 var skipped = []string{"internal/archtest"}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
@@ -49,9 +50,7 @@ func (d *Daemon) History() []Session {
 
 func readHistory() []Session {
 	var h []Session
-	if b, err := os.ReadFile(historyPath()); err == nil {
-		_ = json.Unmarshal(b, &h)
-	}
+	_ = filestore.ReadJSON(historyPath(), &h) // none yet, or set aside (filestore logs it)
 	return h
 }
 
@@ -75,10 +74,7 @@ func remember(e store.Entry) {
 		out = out[:historyMax]
 	}
 	if b, err := json.MarshalIndent(out, "", " "); err == nil {
-		tmp := historyPath() + ".tmp"
-		if os.WriteFile(tmp, b, 0o600) == nil {
-			_ = os.Rename(tmp, historyPath())
-		}
+		_ = filestore.Write(historyPath(), b)
 	}
 }
 
@@ -93,7 +89,7 @@ func forget(sessionID string) {
 		}
 	}
 	if b, err := json.MarshalIndent(out, "", " "); err == nil {
-		_ = os.WriteFile(historyPath(), b, 0o600)
+		_ = filestore.Write(historyPath(), b)
 	}
 }
 

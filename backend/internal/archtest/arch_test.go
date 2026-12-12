@@ -57,12 +57,14 @@ func staleRows(pkgs []pkg) []string {
 
 // pkg is one package of the module: its path inside the module
 // ("internal/daemon"), what its non-test files import (module packages by
-// their path inside the module, the rest as written) and whether they read
-// the clock (time.Now, time.Since, time.Until, or a dot import of "time").
+// their path inside the module, the rest as written), whether they read
+// the clock (time.Now, time.Since, time.Until, or a dot import of "time") and
+// whether they use os.Rename.
 type pkg struct {
 	path    string
 	imports []string
 	timeNow bool
+	renames bool
 	// mod marks the imports that had the module prefix, so an import of a
 	// module package the test does not read is not taken for the standard library.
 	mod map[string]bool
@@ -105,13 +107,19 @@ func load(root string) ([]pkg, error) {
 			p = &pkg{path: rel, mod: map[string]bool{}}
 			byDir[rel] = p
 		}
-		timeName := ""
+		timeName, osName := "", ""
 		for _, imp := range f.Imports {
 			path, _ := strconv.Unquote(imp.Path.Value)
-			if path == "time" {
+			switch path {
+			case "time":
 				timeName = "time"
 				if imp.Name != nil {
 					timeName = imp.Name.Name
+				}
+			case "os":
+				osName = "os"
+				if imp.Name != nil {
+					osName = imp.Name.Name
 				}
 			}
 			if rest, ok := strings.CutPrefix(path, mod+"/"); ok {
@@ -122,8 +130,11 @@ func load(root string) ([]pkg, error) {
 				p.imports = append(p.imports, path)
 			}
 		}
-		if timeName == "." || timeName != "" && timeName != "_" && readsClock(f, timeName) {
+		if timeName == "." || timeName != "" && timeName != "_" && uses(f, timeName, "Now", "Since", "Until") {
 			p.timeNow = true
+		}
+		if osName == "." || osName != "" && osName != "_" && uses(f, osName, "Rename") {
+			p.renames = true
 		}
 		return nil
 	})
@@ -139,9 +150,9 @@ func load(root string) ([]pkg, error) {
 	return pkgs, nil
 }
 
-// readsClock says whether the file uses time.Now, time.Since or time.Until,
-// called or as a value (now: time.Now).
-func readsClock(f *ast.File, timeName string) bool {
+// uses says whether the file uses one of names from the package imported as
+// pkgName, called or as a value (now: time.Now, rename = os.Rename).
+func uses(f *ast.File, pkgName string, names ...string) bool {
 	found := false
 	ast.Inspect(f, func(n ast.Node) bool {
 		if found {
@@ -151,11 +162,8 @@ func readsClock(f *ast.File, timeName string) bool {
 		if !ok {
 			return true
 		}
-		if id, ok := sel.X.(*ast.Ident); ok && id.Name == timeName {
-			switch sel.Sel.Name {
-			case "Now", "Since", "Until":
-				found = true
-			}
+		if id, ok := sel.X.(*ast.Ident); ok && id.Name == pkgName && slices.Contains(names, sel.Sel.Name) {
+			found = true
 		}
 		return true
 	})
@@ -175,8 +183,8 @@ func modulePath(gomod string) (string, error) {
 	return "", fmt.Errorf("%s: no module line", gomod)
 }
 
-// entry is one line of allowlist.txt: either "a -> b" (a imports b) or
-// "a calls time.Now".
+// entry is one line of allowlist.txt: "a -> b" (a imports b), "a calls
+// time.Now" or "a calls os.Rename".
 type entry struct {
 	key  string
 	line int
@@ -203,6 +211,7 @@ func readAllowlist(file string) ([]entry, error) {
 
 func importKey(from, to string) string { return from + " -> " + to }
 func timeNowKey(p string) string       { return p + " calls time.Now" }
+func renameKey(p string) string        { return p + " calls os.Rename" }
 
 // within says whether p is dir or a package below it.
 func within(p, dir string) bool { return p == dir || strings.HasPrefix(p, dir+"/") }
@@ -242,6 +251,8 @@ func rule(from, to string, local bool) string {
 			return fmt.Sprintf("%s imports the standard library only, not other modules", fl)
 		case withinAny(to, banned):
 			return fmt.Sprintf("%s never imports %s", fl, to)
+		case fl == domain && withinAny(to, domainBanned):
+			return fmt.Sprintf("domain never imports %s: files, the network and the system sit behind ports", to)
 		}
 		return ""
 	}
@@ -299,14 +310,17 @@ func check(pkgs []pkg, allow []entry) []string {
 		if p.timeNow && (l == domain || within(p.path, "internal/application/services")) {
 			broken[timeNowKey(p.path)] = fmt.Sprintf("%s takes the time from a clock passed in (now func() time.Time)", l)
 		}
+		if p.renames && !withinAny(p.path, renamers) {
+			broken[renameKey(p.path)] = "state files are replaced through filestore.Write, the one atomic writer"
+		}
 	}
 
 	allowed, seen := map[string]bool{}, map[string]bool{}
 	for _, e := range allow {
 		from, _, _ := strings.Cut(e.key, " ")
 		switch {
-		case !strings.Contains(e.key, " -> ") && !strings.HasSuffix(e.key, " calls time.Now"):
-			problems = append(problems, fmt.Sprintf("allowlist.txt:%d: %q is not \"a -> b\" or \"a calls time.Now\"", e.line, e.key))
+		case !strings.Contains(e.key, " -> ") && !strings.HasSuffix(e.key, " calls time.Now") && !strings.HasSuffix(e.key, " calls os.Rename"):
+			problems = append(problems, fmt.Sprintf("allowlist.txt:%d: %q is not \"a -> b\", \"a calls time.Now\" or \"a calls os.Rename\"", e.line, e.key))
 		case seen[e.key]:
 			problems = append(problems, fmt.Sprintf("allowlist.txt:%d: %q is listed twice: delete this line", e.line, e.key))
 		case func() bool { _, s := layerOf(from); return s }():

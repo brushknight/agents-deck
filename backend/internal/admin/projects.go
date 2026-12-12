@@ -3,7 +3,6 @@ package admin
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
@@ -107,13 +107,8 @@ func (a *Admin) loadProjects() []Project {
 	var file struct {
 		Projects []Project `json:"projects"`
 	}
-	b, err := os.ReadFile(a.projectsPath())
-	if err != nil {
-		return []Project{}
-	}
-	if err := json.Unmarshal(b, &file); err != nil {
-		log.Printf("projects.json: %v", err)
-		return []Project{}
+	if filestore.ReadJSON(a.projectsPath(), &file) != nil {
+		return []Project{} // none yet, or set aside (filestore logs it)
 	}
 	if file.Projects == nil {
 		return []Project{}
@@ -142,15 +137,10 @@ func (a *Admin) writeProjects(list []Project) error {
 	for i := range list {
 		list[i].Path, list[i].Paths = "", nil
 	}
-	b, _ := json.MarshalIndent(map[string]any{"projects": list}, "", "  ")
 	if err := os.MkdirAll(a.DataDir, 0o700); err != nil {
 		return err
 	}
-	tmp := a.projectsPath() + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, a.projectsPath()); err != nil {
+	if err := filestore.WriteJSON(a.projectsPath(), map[string]any{"projects": list}); err != nil {
 		return err
 	}
 	a.reindex(list)

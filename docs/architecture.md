@@ -36,7 +36,8 @@ backend/
 
 Dependencies point inward: infrastructure imports application, application imports domain.
 
-1. **domain** imports the standard library and other domain packages only.
+1. **domain** imports the standard library and other domain packages only, and not `os`, `net` or
+   `syscall` (or the packages below them): files, the network and the system sit behind ports.
 2. **application** imports domain, application and the standard library, but never `net/http`, `os/exec`
    or `database/sql`. Whatever it needs from outside, it declares as a port.
 3. **infrastructure** imports domain, application and other infrastructure, but not a transport
@@ -47,6 +48,11 @@ Dependencies point inward: infrastructure imports application, application impor
 5. Only the Deck Link adapter imports `linkpb`, the generated protobuf code.
 6. **domain** and `application/services` don't read the clock (`time.Now`, `time.Since`, `time.Until`, or
    a dot import of `time`). They take a clock, `now func() time.Time`, so tests can step it.
+7. A state file is replaced only through `infrastructure/filestore`: `filestore.Write` puts the bytes in a
+   temporary file of its own, owner-only, flushes it and the folder to disk, and renames it over the old
+   one, so a crash leaves the old file or the new one. `filestore.ReadJSON` sets a file it can't parse
+   aside as `<name>.bad-<time>` and says so, so the next save can't wipe it. Outside the allowlist, no
+   other package calls `os.Rename`.
 
 Modules other than the standard library (today only `google.golang.org/protobuf`) are for infrastructure.
 
@@ -67,7 +73,10 @@ Modules other than the standard library (today only `google.golang.org/protobuf`
   grouped by package, each with the PR that removes it.
 - **The allowlist only shrinks.** A wrong import that isn't listed fails the test. A listed line that is
   no longer needed fails it too, with "delete this line", so a PR that fixes an import also removes its
-  line. Lines are never added, and a package in the new folders never gets one.
+  line. A package in the new folders never gets one.
+- Lines are not added, with two exceptions that CI checks (`.github/scripts/archtest-shrinks.sh`): a
+  PR that adds a rule lists what breaks it today, and a line a PR can't avoid ends with
+  `removed by <id>`, naming a later PR of the plan (`archtest-plan-ids.txt` beside the script).
 - When the allowlist is empty and every package lives in one of the four folders, 0.8.0 RC1 can be cut.
 
 Test files are not checked: a test may import what it needs to set the code up.

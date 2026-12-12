@@ -25,7 +25,9 @@ jobs:
           cache: false # standard library only: nothing to cache
       - name: the archtest allowlist and layer table only shrink
         if: github.event_name == 'pull_request'
-        run: .github/scripts/archtest-shrinks.sh "origin/${{ github.base_ref }}"
+        run: |
+          .github/scripts/test_archtest_shrinks.sh
+          .github/scripts/archtest-shrinks.sh "origin/${{ github.base_ref }}"
       - run: brew install tmux protobuf # tmux: daemon tests; protoc: the Deck Link drift check
       - name: vet and test
         working-directory: backend

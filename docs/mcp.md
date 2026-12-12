@@ -179,7 +179,8 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
 - **See and cancel.** `list_agents` and `get_agent` show `queued: n`; `list_queue` lists the prompts
   with their `queue_id`; `cancel_queued` takes one back. The deck shows the count on the agent's tile
   and lists the prompts, each with **Cancel**, on its page.
-- **Kept across restarts.** The queue is `prompt-queue.json` in the data folder (0600). At most 20
+- **Kept across restarts.** The queue is `prompt-queue.json` in the data folder (0600). A file that
+  can't be read is kept as `prompt-queue.json.bad-<unix time>` and the queue starts empty. At most 20
   prompts per agent. An agent that has exited takes no new prompts; one that leaves the deck has its
   queue dropped after 10 minutes.
 - **Every tool.** The deck keeps the queue itself, so Claude Code, Codex and shells behave the same:

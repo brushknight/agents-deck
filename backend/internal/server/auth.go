@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // RandomToken returns 32 random bytes as hex.
@@ -29,7 +31,7 @@ func LoadOrCreateSecret(path string) (string, error) {
 
 func RotateSecret(path string) (string, error) {
 	t := RandomToken()
-	return t, os.WriteFile(path, []byte(t+"\n"), 0o600)
+	return t, filestore.Write(path, []byte(t+"\n"))
 }
 
 func equal(a, b string) bool {

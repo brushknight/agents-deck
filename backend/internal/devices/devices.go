@@ -4,16 +4,17 @@
 package devices
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
+	"log"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // Scope is what a device may do.
@@ -192,18 +193,26 @@ func (r *Registry) load() {
 	r.codes = map[string]pairCode{}
 	r.seenAt = map[string]time.Time{}
 	var list []*Device
-	if b, err := os.ReadFile(r.Path); err == nil {
-		_ = json.Unmarshal(b, &list)
-	}
+	var bad *filestore.BadError
+	devErr := filestore.ReadJSON(r.Path, &list) // none yet, or set aside (filestore logs it)
 	for _, d := range list {
 		r.devices[d.Name] = d
 	}
 	r.set = DefaultSettings()
-	if b, err := os.ReadFile(r.settingsPath()); err == nil {
-		_ = json.Unmarshal(b, &r.set)
-	}
+	setErr := filestore.ReadJSON(r.settingsPath(), &r.set)
 	if r.set.AutoApprove.Scope != View && r.set.AutoApprove.Scope != Act {
 		r.set.AutoApprove.Scope = Act
+	}
+	if errors.As(devErr, &bad) || errors.As(setErr, &bad) {
+		// A broken file never widens access: without the list, a revoked
+		// board would look new, and without the settings, auto-approve would
+		// be back on. USB auto-approve stays off, saved, until the owner turns
+		// it on again.
+		r.set.AutoApprove.USB = false
+		if err := r.saveSettings(r.set); err != nil {
+			log.Printf("devices: saving USB auto-approve off: %v", err)
+		}
+		log.Printf("devices: a device file was set aside: USB auto-approve is off until you turn it on again")
 	}
 }
 
@@ -272,15 +281,7 @@ func (r *Registry) SetMotion(name string, on bool) {
 }
 
 func (r *Registry) saveSettings(next Settings) error {
-	b, err := json.MarshalIndent(next, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := r.settingsPath() + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, r.settingsPath()); err != nil {
+	if err := filestore.WriteJSON(r.settingsPath(), next); err != nil {
 		return err
 	}
 	r.set = next
@@ -316,15 +317,7 @@ func (r *Registry) save() error {
 		list = append(list, d)
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
-	b, err := json.MarshalIndent(list, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := r.Path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, r.Path)
+	return filestore.WriteJSON(r.Path, list)
 }
 
 // List returns every device, sorted by name.

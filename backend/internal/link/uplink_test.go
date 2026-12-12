@@ -79,6 +79,12 @@ func TestOneSessionPerBoard(t *testing.T) {
 		t.Fatal("no welcome over Bluetooth")
 	}
 	_ = srv.Devices.Approve(name)
+	// Approved, the Bluetooth session welcomes the board again. Read it, as a
+	// board does: an unread frame on the pipe would block the session, and
+	// whether Wi-Fi's Hello came first would depend on how fast the save was.
+	if blue.next().GetWelcome() == nil {
+		t.Fatal("no welcome over Bluetooth once approved")
+	}
 
 	// auto: Wi-Fi's Hello ends Bluetooth.
 	wifi, wifiEnded, _ := uplinkSession(t, deck, hub, OverWifi, "192.0.2.9", id)

@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
@@ -103,7 +103,8 @@ type Positions struct {
 // its zoom and centre. Each imported spot takes its agent's project at the
 // first read that sees the agent, so nothing moves for a project the old
 // file had stamped differently. A broken positions.json is set aside as
-// positions.json.bad-<unix time> and the map starts again.
+// positions.json.bad-<unix time> and the map starts again; so is one that
+// can't be read.
 func Open(path, legacy string) (*Positions, error) {
 	p := &Positions{path: path, doc: doc{Version: Version, Zoom: 1, Agents: map[string]Spot{}}, subs: map[chan struct{}]bool{}, stamp: map[string]bool{}}
 	if path == "" {
@@ -113,16 +114,20 @@ func Open(path, legacy string) (*Positions, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return p, p.importViews(legacy)
 	}
-	if err != nil {
-		return p, err
+	if err != nil { // there, but can't be read: kept, so the next save can't replace it
+		bad := filestore.SetAside(path, err)
+		if bad.Aside == "" {
+			return p, fmt.Errorf("%s: can't be read, and it can't be set aside: %v", path, bad.Err)
+		}
+		return p, fmt.Errorf("%s: can't be read (%v); kept as %s, the map starts again", path, err, bad.Aside)
 	}
 	var d doc
 	if err := json.Unmarshal(b, &d); err != nil || d.Version != Version {
-		bad := fmt.Sprintf("%s.bad-%d", path, time.Now().Unix())
-		if rerr := os.Rename(path, bad); rerr != nil {
-			return p, fmt.Errorf("%s: not a positions file, and it can't be set aside: %v", path, rerr)
+		bad := filestore.SetAside(path, errors.New("not a positions file"))
+		if bad.Aside == "" {
+			return p, fmt.Errorf("%s: not a positions file, and it can't be set aside: %v", path, bad.Err)
 		}
-		return p, fmt.Errorf("%s: not a positions file (version %d); kept as %s, the map starts again", path, Version, bad)
+		return p, fmt.Errorf("%s: not a positions file (version %d); kept as %s, the map starts again", path, Version, bad.Aside)
 	}
 	p.doc = d.normal()
 	return p, nil
@@ -323,22 +328,4 @@ func (p *Positions) Subscribe() (<-chan struct{}, func()) {
 }
 
 // writeFile replaces path with data atomically, readable by the owner only.
-func writeFile(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".positions-*.json")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
-}
+func writeFile(path string, data []byte) error { return filestore.Write(path, data) }
