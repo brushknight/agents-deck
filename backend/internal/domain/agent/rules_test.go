@@ -2,7 +2,6 @@ package agent
 
 import (
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -89,6 +88,7 @@ func TestCheckAnswer(t *testing.T) {
 func TestCanRestart(t *testing.T) {
 	ok := Restartable{Status: model.Idle, Tool: "claude", SessionID: "s1"}
 	with := func(f func(*Restartable)) Restartable { r := ok; f(&r); return r }
+	const ended = "ended: agentctl resume brings it back"
 	cases := []struct {
 		name        string
 		r           Restartable
@@ -96,27 +96,47 @@ func TestCanRestart(t *testing.T) {
 		why         string
 	}{
 		{"idle with a session", ok, false, true, ""},
-		{"watched", with(func(r *Restartable) { r.External = true }), true, true, "not started by the deck"},
-		{"shell", with(func(r *Restartable) { r.Tool = "shell" }), false, true, "a shell has no conversation"},
-		{"codex", with(func(r *Restartable) { r.Tool = "codex" }), false, true, "the deck can't resume Codex"},
-		{"other tool", with(func(r *Restartable) { r.Tool = "gemini" }), false, true, "only Claude agents"},
+		{"watched", with(func(r *Restartable) { r.External = true }), true, true, "not started by the deck (a watched session)"},
+		{"shell", with(func(r *Restartable) { r.Tool = "shell" }), false, true, "a shell has no conversation to resume"},
+		{"codex", with(func(r *Restartable) { r.Tool = "codex" }), false, true, "the deck can't resume Codex yet"},
+		{"other tool", with(func(r *Restartable) { r.Tool = "gemini" }), false, true, "only Claude agents can be restarted"},
 		{"simulated", with(func(r *Restartable) { r.Sim = true }), false, true, "a simulated agent"},
 		{"simulated, no session needed", with(func(r *Restartable) { r.Sim = true }), false, false, ""},
 		{"no session", with(func(r *Restartable) { r.SessionID = "" }), false, true, NoSession},
 		{"no session, none needed", with(func(r *Restartable) { r.SessionID = "" }), false, false, ""},
-		{"exited", with(func(r *Restartable) { r.Status = model.Exited }), true, true, "ended:"},
-		{"lost", with(func(r *Restartable) { r.Lost = true }), true, true, "ended:"},
-		{"working", with(func(r *Restartable) { r.Status = model.Running }), false, true, "busy: working"},
+		{"exited", with(func(r *Restartable) { r.Status = model.Exited }), true, true, ended},
+		{"lost", with(func(r *Restartable) { r.Lost = true }), true, true, ended},
+		{"working", with(func(r *Restartable) { r.Status = model.Running }), false, true, "busy: working (--force restarts it anyway)"},
 		{"working, forced", with(func(r *Restartable) { r.Status = model.Running }), true, true, ""},
-		{"asking", with(func(r *Restartable) { r.Status = model.Waiting }), false, true, "busy: waiting on a question"},
+		{"asking", with(func(r *Restartable) { r.Status = model.Waiting }), false, true, "busy: waiting on a question (--force restarts it anyway)"},
 		{"asking, forced", with(func(r *Restartable) { r.Status = model.Waiting }), true, true, ""},
 		{"starting", with(func(r *Restartable) { r.Status = model.Starting }), false, true, "busy: starting"},
 		{"starting, forced", with(func(r *Restartable) { r.Status = model.Starting }), true, true, ""},
 	}
 	for _, c := range cases {
 		why := CanRestart(c.r, c.force, c.need)
-		if (c.why == "") != (why == "") || !strings.HasPrefix(why, c.why) {
+		if why != c.why {
 			t.Errorf("%s: %q, want %q", c.name, why, c.why)
 		}
+	}
+}
+
+// The rule errors' sentences are what callers read over HTTP, Deck Link and MCP.
+func TestRuleErrorSentences(t *testing.T) {
+	for err, want := range map[error]string{
+		ErrBusy:        "the agent is working on a turn: wait until it is idle, or send with interrupt to stop it first",
+		ErrAsking:      "the agent is waiting on a question: answer it instead (or send with interrupt to dismiss the question first)",
+		ErrStarting:    "the agent is still starting: try again in a few seconds",
+		ErrExited:      "the agent has exited: resume it first",
+		ErrReadOnly:    "the deck can't type into this session",
+		ErrStalePrompt: "prompt changed",
+		ErrBadKey:      "not an option of the current prompt",
+	} {
+		if err.Error() != want {
+			t.Errorf("%q, want %q", err, want)
+		}
+	}
+	if NoSession != "no session to resume" {
+		t.Errorf("NoSession: %q", NoSession)
 	}
 }

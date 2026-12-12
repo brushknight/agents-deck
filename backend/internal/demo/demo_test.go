@@ -1,9 +1,12 @@
 package demo
 
 import (
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
@@ -40,5 +43,39 @@ func TestDemoNeedsYouGrid(t *testing.T) {
 		if a.AttentionSlot != want[a.ID] {
 			t.Errorf("%s (%s): attentionSlot %d, want %d", a.ID, a.Status, a.AttentionSlot, want[a.ID])
 		}
+	}
+}
+
+// The demo takes prompts by the deck's rule (domain/agent).
+func TestDemoPromptRule(t *testing.T) {
+	st := store.New("", "test host", "0.0.0")
+	for _, e := range []*store.Entry{
+		{A: model.Agent{ID: "st4rt1", Tool: "claude", Status: model.Starting}},
+		{A: model.Agent{ID: "w0rk1n", Tool: "claude", Status: model.Running}},
+		{A: model.Agent{ID: "byh4nd", Tool: "claude", Status: model.Idle, External: true}},
+	} {
+		st.Add(e)
+	}
+	d := &Demo{St: st}
+	for _, c := range []struct {
+		id    string
+		ahead bool
+		err   error
+	}{
+		{"st4rt1", false, server.ErrStarting},
+		{"byh4nd", false, server.ErrReadOnly},
+		{"byh4nd", true, server.ErrReadOnly},
+		{"w0rk1n", true, nil},
+	} {
+		send := func() error { return d.Prompt(c.id, "run the tests", false) }
+		if c.ahead {
+			send = func() error { return d.Type(c.id, "run the tests") }
+		}
+		if err := send(); !errors.Is(err, c.err) || (err == nil) != (c.err == nil) {
+			t.Errorf("%s (ahead %v): %v, want %v", c.id, c.ahead, err, c.err)
+		}
+	}
+	if e, _ := st.Get("w0rk1n"); e.A.Status != model.Running || e.A.LastPrompt != "run the tests" {
+		t.Errorf("typed ahead: %s, last prompt %q; want running, the prompt", e.A.Status, e.A.LastPrompt)
 	}
 }
