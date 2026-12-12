@@ -1,0 +1,255 @@
+package filestore
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// files lists the names in dir, sorted.
+func files(t *testing.T, dir string) []string {
+	t.Helper()
+	es, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range es {
+		out = append(out, e.Name())
+	}
+	return out
+}
+
+func TestWrite_ReplacesTheFileOwnerOnly(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "agents.json")
+	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(path, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if string(b) != "new" {
+		t.Errorf("file holds %q, want new", b)
+	}
+	if runtime.GOOS != "windows" {
+		if fi, _ := os.Stat(path); fi.Mode().Perm() != Mode {
+			t.Errorf("mode %v, want %v", fi.Mode().Perm(), Mode)
+		}
+	}
+	if got := files(t, dir); len(got) != 1 {
+		t.Errorf("left behind: %v", got)
+	}
+}
+
+func TestWriteJSON_Format(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "q.json")
+	if err := WriteJSON(path, map[string]int{"a": 1}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if string(b) != "{\n  \"a\": 1\n}\n" {
+		t.Errorf("got %q", b)
+	}
+}
+
+// A crash after the new bytes are written but before the rename: the old
+// file is untouched and still reads.
+func TestWrite_CrashBeforeRenameKeepsTheOldFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "prompt-queue.json")
+	if err := WriteJSON(path, []string{"first"}); err != nil {
+		t.Fatal(err)
+	}
+	crash := errors.New("crash")
+	rename = func(from, to string) error {
+		// The new file is complete on disk at this point.
+		if b, err := os.ReadFile(from); err != nil || !strings.Contains(string(b), "second") {
+			t.Errorf("temporary file before the rename: %q, %v", b, err)
+		}
+		panic(crash)
+	}
+	defer func() { rename = os.Rename }()
+	func() {
+		defer func() {
+			if r := recover(); r != crash {
+				t.Fatalf("recovered %v", r)
+			}
+		}()
+		_ = WriteJSON(path, []string{"second"})
+	}()
+	rename = os.Rename
+
+	var got []string
+	if err := ReadJSON(path, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != "first" {
+		t.Errorf("after the crash the file holds %v, want [first]", got)
+	}
+	// The next write still works beside the leftover temporary file.
+	if err := WriteJSON(path, []string{"third"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReadJSON(path, &got); err != nil || got[0] != "third" {
+		t.Errorf("got %v, %v", got, err)
+	}
+}
+
+// A rename that fails cleans its temporary file up and says so.
+func TestWrite_FailedRenameLeavesNothing(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "devices.json")
+	rename = func(string, string) error { return errors.New("disk full") }
+	defer func() { rename = os.Rename }()
+	if err := Write(path, []byte("x")); err == nil {
+		t.Fatal("no error")
+	}
+	if got := files(t, dir); len(got) != 0 {
+		t.Errorf("left behind: %v", got)
+	}
+}
+
+// A file cut short is set aside, never read as empty, and a save after it
+// can't overwrite what was in it.
+func TestReadJSON_TruncatedFileIsSetAside(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "agents.json")
+	full := `[{"id":"a1","title":"made-up agent"},{"id":"a2"}]`
+	cut := full[:len(full)/2]
+	if err := os.WriteFile(path, []byte(cut), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now = func() time.Time { return time.Unix(1700000000, 0) }
+	defer func() { now = time.Now }()
+
+	v := []map[string]string{{"keep": "me"}}
+	err := ReadJSON(path, &v)
+	var bad *BadError
+	if !errors.As(err, &bad) {
+		t.Fatalf("err = %v, want a *BadError", err)
+	}
+	if len(v) != 1 || v[0]["keep"] != "me" {
+		t.Errorf("v changed to %v", v)
+	}
+	want := path + ".bad-1700000000"
+	if bad.Aside != want {
+		t.Errorf("aside %q, want %q", bad.Aside, want)
+	}
+	if !strings.Contains(err.Error(), "kept as agents.json.bad-1700000000") {
+		t.Errorf("message %q", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the broken file is still at its name: %v", err)
+	}
+	b, _ := os.ReadFile(want)
+	if string(b) != cut {
+		t.Errorf("set-aside file holds %q", b)
+	}
+	if runtime.GOOS != "windows" {
+		if fi, _ := os.Stat(want); fi.Mode().Perm() != Mode {
+			t.Errorf("set-aside mode %v", fi.Mode().Perm())
+		}
+	}
+
+	// A second broken file in the same second gets a name of its own.
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReadJSON(path, &v); !errors.As(err, &bad) || bad.Aside != want+"-2" {
+		t.Errorf("second set-aside: %v", err)
+	}
+}
+
+func TestReadJSON_MissingAndGood(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "pets.json")
+	var v map[string]int
+	if err := ReadJSON(path, &v); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("missing file: %v", err)
+	}
+	if err := os.WriteFile(path, []byte(`{"a":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReadJSON(path, &v); err != nil || v["a"] != 1 {
+		t.Errorf("got %v, %v", v, err)
+	}
+}
+
+// Two writers at once: each write is whole, the last one wins, and no
+// temporary file is left over.
+func TestWrite_TwoWriters(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "links.json")
+	var wg sync.WaitGroup
+	for w := range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range 50 {
+				body := fmt.Sprintf(`{"writer":%d,"n":%d,"pad":%q}`, w, i, strings.Repeat("x", 4096*(w+1)))
+				if err := Write(path, []byte(body)); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		}()
+	}
+	// A reader during the writes sees whole files only. (Not on Windows,
+	// where an open file can't be replaced.)
+	stop := make(chan struct{})
+	readerDone := make(chan struct{})
+	go func() {
+		defer close(readerDone)
+		for runtime.GOOS != "windows" {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if b, err := os.ReadFile(path); err == nil && !strings.HasSuffix(string(b), `"}`) {
+				t.Errorf("a reader saw part of a file: %d bytes", len(b))
+				return
+			}
+		}
+	}()
+	wg.Wait()
+	close(stop)
+	<-readerDone
+	var v struct{ Writer, N int }
+	if err := ReadJSON(path, &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.N != 49 {
+		t.Errorf("last write n=%d, want 49", v.N)
+	}
+	if got := files(t, dir); len(got) != 1 {
+		t.Errorf("left behind: %v", got)
+	}
+}
+
+func TestReadJSON_KeepsDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "device-settings.json")
+	if err := os.WriteFile(path, []byte(`{"b":2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v := struct{ A, B int }{A: 1}
+	if err := ReadJSON(path, &v); err != nil || v.A != 1 || v.B != 2 {
+		t.Errorf("got %+v, %v", v, err)
+	}
+	if err := os.WriteFile(path, []byte(`{"b":"two"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var bad *BadError
+	if err := ReadJSON(path, &v); !errors.As(err, &bad) || v.B != 2 {
+		t.Errorf("wrong shape: %+v, %v", v, err)
+	}
+}

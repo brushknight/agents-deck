@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -261,11 +262,9 @@ func (b *Book) load() {
 	if b.Path == "" {
 		return
 	}
-	if data, err := os.ReadFile(b.Path); err == nil {
-		_ = json.Unmarshal(data, &b.pets)
-		if b.pets == nil {
-			b.pets = map[string]*pet{}
-		}
+	var saved map[string]*pet
+	if filestore.ReadJSON(b.Path, &saved) == nil && saved != nil { // else none yet, or set aside (filestore logs it)
+		b.pets = saved
 	}
 }
 
@@ -483,11 +482,7 @@ func (b *Book) Save() error {
 	if err != nil {
 		return err
 	}
-	tmp := b.Path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, b.Path)
+	return filestore.Write(b.Path, append(data, '\n'))
 }
 
 // Follow feeds the pets after every change on the deck (and once a minute,

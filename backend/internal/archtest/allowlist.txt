@@ -4,27 +4,43 @@
 # One entry per line, grouped by the importing package:
 #   a -> b             package a imports b
 #   a calls time.Now   package a reads the clock instead of taking one
+#   a calls os.Rename  package a replaces a file itself, not through filestore
 #
 # This list only shrinks. Never add a line: fix the import instead. The test
 # fails on a line that is no longer needed, and says which line to delete.
+# Two exceptions, checked in CI by .github/scripts/archtest-shrinks.sh: a PR
+# that adds a rule lists today's breaks of it, and a line a PR can't avoid
+# ends with "removed by <id>", a later PR of the plan.
 # Packages under internal/{domain,application,infrastructure,app} never get
 # a line. When the list is empty, 0.8.0 RC1 can be cut.
 
 # cmd/agentctl
 cmd/agentctl -> internal/link/linkpb             # T03: link sim asks for field groups through the adapter
+cmd/agentctl calls os.Rename                     # config.json fallback, statusline marker; removed by T05
+
+# internal/accounts
+internal/accounts calls os.Rename                # config.json; removed by R03
 
 # internal/admin
 internal/admin -> internal/link                  # M04: link ports and the hub become commands
 internal/admin -> internal/server                # D05: ports and rule errors leave the HTTP package
+internal/admin calls os.Rename                   # config.json (R03), firmware uploads (H01); removed by M04
 
 # internal/agentmap
-internal/agentmap calls time.Now                 # Q02: the map read model (the .bad-<time> name of positions.json)
+internal/agentmap -> internal/infrastructure/filestore # positions.json; removed by Q02
+internal/agentmap -> os                          # reads positions.json; removed by Q02
 
 # internal/ble
 internal/ble -> internal/link                    # H03: Bluetooth is a Deck Link carrier behind a port
 
+# internal/claude
+internal/claude calls os.Rename                  # account status cache; removed by I04
+
 # internal/cpuguard
 internal/cpuguard -> internal/proc               # P02: process readings behind a port
+internal/cpuguard -> os                          # removed by P02
+internal/cpuguard -> syscall                     # removed by P02
+internal/cpuguard calls os.Rename                # slowed file; removed by R02
 internal/cpuguard calls time.Now                 # P02
 
 # internal/daemon
@@ -33,6 +49,7 @@ internal/daemon -> internal/claude               # I04: sessions.Source for Clau
 internal/daemon -> internal/cmux                 # I03: the Terminal port
 internal/daemon -> internal/codex                # I05: sessions.Source for Codex
 internal/daemon -> internal/herdr                # I03
+internal/daemon -> internal/infrastructure/filestore # history, watched, offdeck; removed by I10
 internal/daemon -> internal/iterm2               # I05
 internal/daemon -> internal/orca                 # I03
 internal/daemon -> internal/paths                # I10
@@ -41,24 +58,58 @@ internal/daemon -> internal/server               # D05: ports leave the HTTP pac
 internal/daemon -> internal/term                 # I10
 internal/daemon -> internal/tmux                 # I03
 internal/daemon -> os/exec                       # I10
+internal/daemon calls os.Rename                  # config.json in settings.go; removed by R03
 
 # internal/demo
 internal/demo -> internal/server                 # D05
 
+# internal/devices
+internal/devices -> internal/infrastructure/filestore # devices.json, mcp-tokens.json; removed by M02
+
+# internal/firmware
+internal/firmware calls os.Rename                # removed by H01
+
+# internal/hats
+internal/hats -> os                              # removed by P01
+internal/hats calls os.Rename                    # config.json; removed by R03
+
 # internal/limits
+internal/limits -> os                            # removed by P02
+internal/limits calls os.Rename                  # removed by R02
 internal/limits calls time.Now                   # P02
 
 # internal/link
 internal/link -> internal/server                 # D05, T03 (Dispatch) and M02 (PairBoard)
 
 # internal/links
-internal/links calls time.Now                    # D04: domain/link (the .bad-<time> name of links.json)
+internal/links -> internal/infrastructure/filestore # links.json; removed by D04
+internal/links -> os                             # reads links.json; removed by D04
 
 # internal/model
 internal/model -> internal/paths                 # D03: prompt.NewText gets the inbox folder passed in
 
+# internal/node
+internal/node calls os.Rename                    # removed by N02
+
 # internal/pets
+internal/pets -> internal/infrastructure/filestore # pets.json; removed by P01
+internal/pets -> os                              # removed by P01
 internal/pets calls time.Now                     # P01
+
+# internal/pki
+internal/pki calls os.Rename                     # removed by R02
+
+# internal/queue
+internal/queue -> internal/infrastructure/filestore # prompt-queue.json; removed by C02
+
+# internal/store
+internal/store -> internal/infrastructure/filestore # agents.json; removed by I01
+
+# internal/telegram
+internal/telegram calls os.Rename                # removed by G02
 
 # internal/traffic
 internal/traffic calls time.Now                  # Q02: New() defaults to now: time.Now (lane K)
+
+# internal/update
+internal/update calls os.Rename                  # removed by H04

@@ -13,8 +13,8 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
-	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -90,12 +90,11 @@ func Open(path string) (*Book, error) {
 		return b, nil
 	}
 	if err != nil {
-		bad := fmt.Sprintf("%s.bad-%d", path, time.Now().Unix())
-		if rerr := os.Rename(path, bad); rerr != nil {
-			return b, fmt.Errorf("%w (and keeping it failed: %v)", err, rerr)
+		bad := filestore.SetAside(path, err)
+		if bad.Aside == "" {
+			return b, fmt.Errorf("%w (and keeping it failed)", bad.Err)
 		}
-		_ = os.Chmod(bad, 0o600)
-		return b, fmt.Errorf("%w: kept as %s, starting with no links", err, filepath.Base(bad))
+		return b, fmt.Errorf("%w: kept as %s, starting with no links", err, filepath.Base(bad.Aside))
 	}
 	b.links = links
 	return b, nil
@@ -267,22 +266,4 @@ func comparePairs(x, y Pair) int {
 func sortPairs(ls []Pair) { slices.SortFunc(ls, comparePairs) }
 
 // writeFile replaces path with data atomically, readable by the owner only.
-func writeFile(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".links-*.json")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
-}
+func writeFile(path string, data []byte) error { return filestore.Write(path, data) }

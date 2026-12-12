@@ -6,11 +6,11 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	mrand "math/rand/v2"
-	"os"
 	"sort"
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/limits"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
@@ -262,13 +262,9 @@ func (s *Store) Load() {
 	if s.path == "" {
 		return
 	}
-	b, err := os.ReadFile(s.path)
-	if err != nil {
-		return
-	}
 	var list []*Entry
-	if json.Unmarshal(b, &list) != nil {
-		return
+	if filestore.ReadJSON(s.path, &list) != nil {
+		return // none yet, or set aside (filestore logs it)
 	}
 	s.mu.Lock()
 	for _, e := range list {
@@ -323,10 +319,7 @@ func (s *Store) Flush() {
 	}
 	s.fileMu.Lock()
 	defer s.fileMu.Unlock()
-	tmp := s.path + ".tmp"
-	if os.WriteFile(tmp, b, 0o600) == nil {
-		_ = os.Rename(tmp, s.path)
-	}
+	_ = filestore.Write(s.path, b)
 }
 
 // Touch tells every subscriber the state changed (e.g. a hat was picked).

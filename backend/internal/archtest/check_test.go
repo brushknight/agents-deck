@@ -22,7 +22,9 @@ func TestLoadFindsViolations(t *testing.T) {
 		"internal/domain/agent -> internal/domain/agent/testdata/helper: imports a module package the test does not read",
 		"internal/domain/agent -> internal/infrastructure/tmux: domain imports only domain, not infrastructure",
 		"internal/domain/agent calls time.Now: domain takes the time from a clock",
+		"internal/domain/prompt -> os: domain never imports os",
 		"internal/domain/prompt calls time.Now: domain takes the time from a clock",
+		"internal/infrastructure/tmux calls os.Rename: state files are replaced through filestore.Write",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d problems, want %d:\n%s", len(got), len(want), strings.Join(got, "\n"))
@@ -114,6 +116,40 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
+			name: "domain touches files, the network or the system",
+			pkgs: []pkg{
+				{path: "internal/domain/agent", imports: []string{"os", "net/netip", "syscall", "io/fs", "path/filepath"}},
+				{path: "internal/links", imports: []string{"os"}},
+				{path: "internal/daemon", imports: []string{"os", "net", "syscall"}}, // application may
+			},
+			want: []string{
+				"internal/domain/agent -> net/netip: domain never imports net/netip",
+				"internal/domain/agent -> os: domain never imports os",
+				"internal/domain/agent -> syscall: domain never imports syscall",
+				"internal/links -> os: domain never imports os",
+			},
+		},
+		{
+			name: "os.Rename outside filestore",
+			pkgs: []pkg{
+				{path: "internal/infrastructure/filestore", renames: true},
+				{path: "internal/infrastructure/tmux", renames: true},
+				{path: "internal/queue", renames: true},
+				{path: "internal/telegram", renames: true},
+			},
+			allow: []string{"internal/telegram calls os.Rename"},
+			want: []string{
+				"internal/infrastructure/tmux calls os.Rename: state files are replaced through filestore.Write",
+				"internal/queue calls os.Rename",
+			},
+		},
+		{
+			name:  "an os.Rename line no longer needed",
+			pkgs:  []pkg{{path: "internal/queue"}},
+			allow: []string{"internal/queue calls os.Rename"},
+			want:  []string{`allowlist.txt:1: "internal/queue calls os.Rename" is no longer needed: delete this line`},
+		},
+		{
 			name: "a package with no layer",
 			pkgs: []pkg{{path: "internal/newthing"}, {path: "internal/archtest"}},
 			want: []string{"internal/newthing has no layer"},
@@ -188,7 +224,7 @@ func TestAllowlistIsSorted(t *testing.T) {
 
 func TestReadAllowlist(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "allowlist.txt")
-	text := "# a comment\r\n\r\n  a   ->  b   # P01: why\r\nc calls time.Now\n#d -> e\n"
+	text := "# a comment\r\n\r\n  a   ->  b   # P01: why\r\nc calls time.Now\n#d -> e\nf calls os.Rename # removed by R02\n"
 	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +232,7 @@ func TestReadAllowlist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []entry{{key: "a -> b", line: 3}, {key: "c calls time.Now", line: 4}}
+	want := []entry{{key: "a -> b", line: 3}, {key: "c calls time.Now", line: 4}, {key: "f calls os.Rename", line: 6}}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}

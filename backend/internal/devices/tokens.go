@@ -5,14 +5,14 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // Token is one MCP access token: a name, a scope, and the SHA-256 of the
@@ -63,9 +63,7 @@ func (s *Tokens) load() {
 	s.list = map[string]*Token{}
 	s.seenAt = map[string]time.Time{}
 	var l []*Token
-	if b, err := os.ReadFile(s.Path); err == nil {
-		_ = json.Unmarshal(b, &l)
-	}
+	_ = filestore.ReadJSON(s.Path, &l) // none yet, or set aside (filestore logs it)
 	for _, t := range l {
 		s.list[t.Name] = t
 	}
@@ -77,15 +75,7 @@ func (s *Tokens) save() error {
 		l = append(l, t)
 	}
 	sort.Slice(l, func(i, j int) bool { return l[i].Name < l[j].Name })
-	b, err := json.MarshalIndent(l, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := s.Path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.Path)
+	return filestore.WriteJSON(s.Path, l)
 }
 
 // Create makes a token named name with scope and returns it: the only time

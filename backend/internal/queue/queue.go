@@ -6,11 +6,11 @@ package queue
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"errors"
-	"os"
 	"sync"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // MaxPerAgent is how many prompts one agent can have waiting.
@@ -55,12 +55,8 @@ func (q *Queue) load() {
 	if q.Path == "" {
 		return
 	}
-	b, err := os.ReadFile(q.Path)
-	if err != nil {
-		return
-	}
 	var l []Item
-	if json.Unmarshal(b, &l) == nil {
+	if filestore.ReadJSON(q.Path, &l) == nil {
 		q.items = l
 	}
 }
@@ -73,15 +69,7 @@ func (q *Queue) save() error {
 	if l == nil {
 		l = []Item{}
 	}
-	b, err := json.MarshalIndent(l, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := q.Path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, q.Path)
+	return filestore.WriteJSON(q.Path, l)
 }
 
 // Add queues text for agent, last (or first, with front). It returns the

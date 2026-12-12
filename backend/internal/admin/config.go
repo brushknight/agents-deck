@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
@@ -117,9 +118,7 @@ func (a *Admin) Labels() map[string]string {
 	a.labels.mu.Lock()
 	defer a.labels.mu.Unlock()
 	out := map[string]string{}
-	if b, err := os.ReadFile(a.labelsPath()); err == nil {
-		_ = json.Unmarshal(b, &out)
-	}
+	_ = filestore.ReadJSON(a.labelsPath(), &out) // none yet, or set aside (filestore logs it)
 	return out
 }
 
@@ -127,17 +126,14 @@ func (a *Admin) setLabel(id, name string) error {
 	a.labels.mu.Lock()
 	defer a.labels.mu.Unlock()
 	m := map[string]string{}
-	if b, err := os.ReadFile(a.labelsPath()); err == nil {
-		_ = json.Unmarshal(b, &m)
-	}
+	_ = filestore.ReadJSON(a.labelsPath(), &m)
 	if name == "" || name == id {
 		delete(m, id)
 	} else {
 		m[id] = name
 	}
-	b, _ := json.MarshalIndent(m, "", "  ")
 	if err := os.MkdirAll(a.DataDir, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(a.labelsPath(), append(b, '\n'), 0o600)
+	return filestore.WriteJSON(a.labelsPath(), m)
 }
