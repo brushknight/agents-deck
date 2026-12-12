@@ -41,12 +41,13 @@ var (
 
 // delivery is the queue's bookkeeping, per agent.
 type delivery struct {
-	mu      sync.Mutex
-	typing  map[string]*sync.Mutex // one prompt typed into an agent at a time
-	sent    map[string]sentMark    // the last queued prompt typed in, until its turn ends
-	held    map[string]heldMark    // agents whose last delivered prompt started no turn
-	retry   map[string]time.Time   // typing failed: not before then
-	missing map[string]time.Time   // off the deck since
+	mu       sync.Mutex
+	restored bool                   // the sent marks kept in the queue file are read back
+	typing   map[string]*sync.Mutex // one prompt typed into an agent at a time
+	sent     map[string]sentMark    // the last queued prompt typed in, until its turn ends
+	held     map[string]heldMark    // agents whose last delivered prompt started no turn
+	retry    map[string]time.Time   // typing failed: not before then
+	missing  map[string]time.Time   // off the deck since
 }
 
 type sentMark struct {
@@ -80,6 +81,29 @@ func (d *delivery) init() {
 		d.typing, d.sent = map[string]*sync.Mutex{}, map[string]sentMark{}
 		d.retry, d.missing = map[string]time.Time{}, map[string]time.Time{}
 		d.held = map[string]heldMark{}
+	}
+}
+
+// restore reads back, once, the prompts the queue file says were being typed
+// in when the service stopped: each is looked at again as if just typed in
+// (deliverOne), so it is either taken (a turn ran since) or comes back.
+func (d *delivery) restore(q *queue.Queue) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.init()
+	if d.restored || q == nil {
+		return
+	}
+	d.restored = true
+	for _, it := range q.Sent() {
+		if _, ok := d.sent[it.Agent]; ok {
+			continue
+		}
+		m := sentMark{at: *it.Sent, item: it}
+		if it.SentSince != nil {
+			m.since = *it.SentSince
+		}
+		d.sent[it.Agent] = m
 	}
 }
 
@@ -145,6 +169,7 @@ func (s *Server) enqueue(w http.ResponseWriter, r *http.Request, p Prompter, id,
 	// even for an idle agent; what a person sends goes in at once.
 	held, _ := s.holding()
 	mcpHeld := held && callerIs(r).Kind == access.KindToken
+	s.queue.restore(s.Queue)
 	if s.Queue.Count(id) == 0 && !s.queue.inFlight(id) && !mcpHeld {
 		err := s.prompt(p, id, text, false)
 		if err == nil {
@@ -261,6 +286,7 @@ func (s *Server) holding() (bool, string) {
 // it, unless the CPU guard holds them (the computer is busy). A prompt sent
 // to an idle agent with an empty queue still goes in at once (enqueue).
 func (s *Server) deliver(now time.Time) {
+	s.queue.restore(s.Queue)
 	waiting := s.Queue.Agents()
 	// An agent with a delivered prompt that hasn't started its turn is looked
 	// at too, even with nothing left in its queue: a prompt that starts no
@@ -322,7 +348,10 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 		delete(d.retry, id)
 		delete(d.missing, id)
 		d.mu.Unlock()
-		dropped := s.Queue.Drop(id)
+		dropped, err := s.Queue.Drop(id)
+		if err != nil {
+			log.Printf("queue %s: dropping the queue of an agent that left: %v", id, err)
+		}
 		for _, it := range dropped {
 			s.auditQueue(it, "drop queued prompt", http.StatusGone, "the agent left the deck")
 		}
@@ -349,13 +378,18 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 				delete(d.sent, id)
 				d.held[id] = heldMark{since: e.A.StatusSince, why: heldNotTaken}
 				d.mu.Unlock()
-				s.Queue.PutBack(m.item)
+				s.putBack(m.item)
 				log.Printf("queue %s: %s started no turn: back in the queue, which holds until the agent's status changes", id, m.item.ID)
 				s.auditQueue(m.item, "queued prompt not taken", http.StatusConflict, "it started no turn; the queue holds")
 				return true
 			}
 		}
-		delete(d.sent, id) // its turn ended (idle since a later time), or a tool the deck can't see
+		// Its turn ended (idle since a later time), or a tool the deck can't
+		// see: it was taken, and leaves the file.
+		delete(d.sent, id)
+		if err := s.Queue.Done(m.item.ID); err != nil {
+			log.Printf("queue %s: %s was taken, and keeping that failed: %v", id, m.item.ID, err)
+		}
 	}
 	if h, ok := d.held[id]; ok {
 		if e.A.StatusSince.Equal(h.since) {
@@ -372,10 +406,23 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 	d.mu.Unlock()
 
 	it, ok := s.Queue.Next(id)
-	if !ok || !s.Queue.Take(it.ID) {
+	if !ok {
 		return false
 	}
-	err := s.prompt(p, id, it.Text, false)
+	// Marked as sent in the file before a key is typed: a crash from here on
+	// leaves it there, and the next start looks at it again (restore).
+	ok, err := s.Queue.Send(it.ID, e.A.StatusSince, now)
+	if err != nil {
+		d.mu.Lock()
+		d.retry[id] = now.Add(queueRetry)
+		d.mu.Unlock()
+		log.Printf("queue %s: %s not delivered: keeping it as sent failed: %v", id, it.ID, err)
+		return false
+	}
+	if !ok {
+		return false // cancelled in between
+	}
+	err = s.prompt(p, id, it.Text, false)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	switch {
@@ -385,15 +432,24 @@ func (s *Server) deliverOne(p Prompter, id string, now time.Time) bool {
 		log.Printf("queue %s: delivered %s", id, it.ID)
 		s.auditQueue(it, "deliver queued prompt", http.StatusNoContent, "")
 	case waitable(err):
-		s.Queue.PutBack(it) // it got busy in between: next time it is idle
-		return false        // nothing changed: its status change redraws the screens
+		s.putBack(it) // it got busy in between: next time it is idle
+		return false  // nothing changed: its status change redraws the screens
 	default:
-		s.Queue.PutBack(it)
+		s.putBack(it)
 		d.retry[id] = now.Add(queueRetry)
 		log.Printf("queue %s: %s not delivered: %v", id, it.ID, err)
 		s.auditQueue(it, "deliver queued prompt", http.StatusInternalServerError, err.Error())
 	}
 	return true
+}
+
+// putBack returns it to the front of its agent's queue. A failed save is
+// logged: the prompt then stays in the file marked as sent, and the next
+// start puts it back (restore).
+func (s *Server) putBack(it queue.Item) {
+	if err := s.Queue.PutBack(it); err != nil {
+		log.Printf("queue %s: putting %s back failed: %v", it.Agent, it.ID, err)
+	}
 }
 
 // auditQueue records what the queue did with a prompt, under who queued it.

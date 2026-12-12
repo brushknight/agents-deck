@@ -3,7 +3,9 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -45,5 +47,31 @@ func TestLoadSetsATruncatedFileAside(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(dir, aside))
 	if string(b) != string(full[:len(full)/2]) {
 		t.Errorf("%s holds %q", aside, b)
+	}
+}
+
+// Flushes that run at once write in the order they read: once they are all
+// done, the file has the last change, never an older snapshot.
+func TestFlushNeverWritesAnOlderSnapshotLast(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agents.json")
+	s := New(path, "test", "0")
+	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "0", Tool: "claude"}})
+	for range 10 {
+		var wg sync.WaitGroup
+		for i := range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				s.Update("a1", func(e *Entry) bool { e.A.Title = strconv.Itoa(i); return true })
+				s.Flush()
+			}()
+		}
+		wg.Wait()
+		want, _ := s.Get("a1")
+		again := New(path, "test", "0")
+		again.Load()
+		if got, _ := again.Get("a1"); got.A.Title != want.A.Title {
+			t.Fatalf("file has %q, the store %q", got.A.Title, want.A.Title)
+		}
 	}
 }

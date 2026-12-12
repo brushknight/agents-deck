@@ -469,20 +469,24 @@ func (b *Book) View(a model.Agent) *model.Pet {
 	return v
 }
 
-// Save writes pets.json when something changed since the last save.
+// Save writes pets.json when something changed since the last save. It
+// writes under the book's lock, so two saves can't land out of order, and a
+// save that fails leaves the book dirty for the next one.
 func (b *Book) Save() error {
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	if b.Path == "" || !b.dirty {
-		b.mu.Unlock()
 		return nil
 	}
 	data, err := json.MarshalIndent(b.pets, "", " ")
-	b.dirty = false
-	b.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	return filestore.Write(b.Path, append(data, '\n'))
+	if err := filestore.Write(b.Path, append(data, '\n')); err != nil {
+		return err
+	}
+	b.dirty = false
+	return nil
 }
 
 // Follow feeds the pets after every change on the deck (and once a minute,

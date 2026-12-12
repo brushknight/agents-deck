@@ -180,8 +180,10 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
   with their `queue_id`; `cancel_queued` takes one back. The deck shows the count on the agent's tile
   and lists the prompts, each with **Cancel**, on its page.
 - **Kept across restarts.** The queue is `prompt-queue.json` in the data folder (0600). A file that
-  can't be read is kept as `prompt-queue.json.bad-<unix time>` and the queue starts empty. At most 20
-  prompts per agent. An agent that has exited takes no new prompts; one that leaves the deck has its
+  can't be read is kept as `prompt-queue.json.bad-<unix time>` and the queue starts empty. A prompt
+  being typed in stays in the file until its turn ends, so a crash or a restart at that moment never
+  loses it: after the restart, if no turn started, it is back at the front and the queue holds until
+  the agent's status changes, as for any prompt that starts no turn. At most 20 prompts per agent. An agent that has exited takes no new prompts; one that leaves the deck has its
   queue dropped after 10 minutes.
 - **Every tool.** The deck keeps the queue itself, so Claude Code, Codex and shells behave the same:
   each queued prompt goes in through the same path as `now`. An agent whose status the deck can't
