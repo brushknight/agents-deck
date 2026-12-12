@@ -1,5 +1,5 @@
 // Package tmuxtest gives a test a tmux server of its own and ends it, and
-// is the one way a test outside internal/tmux runs tmux itself. It never
+// is the one way a test outside internal/tmux ends a tmux server itself. It never
 // ends the deck's server: a name that isn't a test's own is refused, so a
 // test that lost the line naming its server can't kill the live deck's
 // sessions in its cleanup.

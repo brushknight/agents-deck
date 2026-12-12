@@ -48,7 +48,7 @@ func TestOwnEndsItsOwnServerByName(t *testing.T) {
 // "tmux" goes around the guard, so it goes through EndServer (here) or the
 // tmux package instead.
 func TestNoTestRunsTmuxItself(t *testing.T) {
-	root := filepath.Join("..", "..", "..")
+	root := filepath.Join("..", "..", "..") // backend
 	own := filepath.Join(root, "internal", "tmux")
 	fset := token.NewFileSet()
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
