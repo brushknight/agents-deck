@@ -150,7 +150,7 @@ func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
 	if err := reg.AddNetwork("local", devices.Act, "01", "ab"); !errors.Is(err, devices.ErrReservedName) {
 		t.Fatalf("a device named local: %v", err)
 	}
-	s := &Server{Store: store.New("", "test deck", "0.0.0"), Devices: reg}
+	s := &Server{Store: store.New(nil, "test deck", "0.0.0"), Devices: reg}
 	st := model.State{Agents: []model.Agent{{ID: "a1", Slot: 0}, {ID: "a2", Slot: 1}}}
 	taken := func() bool { v := s.View(st, giver.Name); return v.Magic != nil && v.Magic.Taken }
 	take := func() {
