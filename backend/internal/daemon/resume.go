@@ -13,6 +13,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
@@ -155,7 +156,7 @@ func (d *Daemon) Resume(id string) error {
 		return err
 	}
 	d.Store.Update(id, func(e *store.Entry) bool {
-		e.SetStatus(model.Starting)
+		e.Apply(agent.Launched)
 		e.Menu = false
 		e.A.Lost = false
 		e.A.StartedAt = time.Now().UTC() // restarts the "still creating" grace period
