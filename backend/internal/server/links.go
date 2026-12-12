@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	linkrule "github.com/brushknight/agents-deck/backend/internal/domain/link"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
@@ -54,47 +55,6 @@ func (s *Server) ranks() map[string]int {
 	return out
 }
 
-// mayLink says why agent (ranked in ranks) may not link or unlink a and b,
-// or nil when it may: it is one end, or both ends rank below it.
-func mayLink(agent string, ranks map[string]int, a, b string) error {
-	if agent == a || agent == b {
-		return nil
-	}
-	mine := ranks[agent]
-	for _, id := range []string{a, b} {
-		if ranks[id] >= mine {
-			return fmt.Errorf("%s ranks %d, not below %s (%d): an agent changes the links of agents ranked below it, and its own", id, ranks[id], agent, mine)
-		}
-	}
-	return nil
-}
-
-// mayRank says why agent may not give id the rank n, or nil when it may: it
-// lowers its own, or id ranks below it and stays below it.
-func mayRank(agent string, ranks map[string]int, id string, n int) error {
-	mine := ranks[agent]
-	switch {
-	case id == agent && n > mine:
-		return fmt.Errorf("an agent may lower its own rank (%d), not raise it", mine)
-	case id == agent:
-		return nil
-	case ranks[id] >= mine:
-		return fmt.Errorf("%s ranks %d, not below %s (%d): an agent changes the ranks of agents ranked below it", id, ranks[id], agent, mine)
-	case n >= mine:
-		return fmt.Errorf("an agent ranks others below itself (%d), not %d", mine, n)
-	}
-	return nil
-}
-
-// mayProject says why agent may not set id's project, or nil when it may:
-// it is itself, or id ranks below it.
-func mayProject(agent string, ranks map[string]int, id string) error {
-	if id == agent || ranks[id] < ranks[agent] {
-		return nil
-	}
-	return fmt.Errorf("%s ranks %d, not below %s (%d): an agent sets the project of agents ranked below it, and its own", id, ranks[id], agent, ranks[agent])
-}
-
 // mayEdit runs the edit rule for a change to agent id's rank or project
 // (rank: the new rank; nil for a project change). It answers the request
 // and says false when the change isn't allowed.
@@ -117,9 +77,9 @@ func (s *Server) mayEdit(w http.ResponseWriter, r *http.Request, id string, rank
 		return false
 	}
 	if rank != nil {
-		err = mayRank(agent, ranks, id, *rank)
+		err = linkrule.MayRank(agent, ranks, id, *rank)
 	} else {
-		err = mayProject(agent, ranks, id)
+		err = linkrule.MayProject(agent, ranks, id)
 	}
 	if err != nil {
 		writeErr(w, http.StatusForbidden, err.Error())
@@ -203,7 +163,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 				writeErr(w, http.StatusForbidden, errUnknownCaller.Error())
 				return
 			}
-			if err := mayLink(agent, ranks, a, b); err != nil {
+			if err := linkrule.MayLink(agent, ranks, a, b); err != nil {
 				writeErr(w, http.StatusForbidden, err.Error())
 				return
 			}
