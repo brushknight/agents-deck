@@ -47,7 +47,7 @@ var testCerts = map[string]tls.Certificate{}
 // newTestServer pairs three devices: "viewer" (view), "panel" (act) and
 // "boss" (admin), plus "gone", revoked.
 func newTestServer() (*Server, *fakeCtl) {
-	st := store.New("", "test", "0")
+	st := store.New(nil, "test", "0")
 	st.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "one", Status: model.Idle}})
 	ctl := &fakeCtl{}
 	dir, _ := os.MkdirTemp("", "deck-server-test")
@@ -358,7 +358,7 @@ func TestHatEndpoints(t *testing.T) {
 // Every answer over the socket says the service's version (agentctl notes a
 // difference with its own).
 func TestSocketAnswersCarryTheVersion(t *testing.T) {
-	s := &Server{Store: store.New("", "test", "0.5.0")}
+	s := &Server{Store: store.New(nil, "test", "0.5.0")}
 	w := do(s.UnixHandler(nil), "GET", "/v1/state", "", nil)
 	if got := w.Header().Get(VersionHeader); got != "0.5.0" {
 		t.Fatalf("%s: %q", VersionHeader, got)

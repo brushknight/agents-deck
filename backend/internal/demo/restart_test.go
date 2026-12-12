@@ -17,7 +17,7 @@ func TestDemoRestartKeepsTheConversation(t *testing.T) {
 	old := restartStep
 	restartStep = 5 * time.Millisecond
 	defer func() { restartStep = old }()
-	d := &Demo{St: store.New("", "demo", "0")}
+	d := &Demo{St: store.New(nil, "demo", "0")}
 	d.St.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "checkout-api", Tool: "claude", Status: model.Idle}})
 	d.St.Add(&store.Entry{A: model.Agent{ID: "busy01", Tool: "claude", Status: model.Running}})
 	d.St.Add(&store.Entry{A: model.Agent{ID: "shell1", Tool: "shell", Status: model.Idle}})

@@ -557,8 +557,8 @@ func (d *Daemon) Create(o controller.CreateOpts) (string, error) {
 		title = d.uniqueTitle(title)
 	}
 	id := store.NewID()
-	e := &store.Entry{TmuxName: "a-" + id}
-	e.A = model.Agent{ID: id, Title: title, Tool: tool, Status: model.Starting, Cwd: abs, Folder: filepath.Base(abs)}
+	e := &store.Entry{Session: store.Tmux("a-" + id)}
+	e.A = model.Agent{ID: id, Title: title, Tool: tool, Status: agent.FirstStatus(tool), Cwd: abs, Folder: filepath.Base(abs)}
 	e.TitleSet = titleSet
 
 	var inner []string
@@ -592,7 +592,6 @@ func (d *Daemon) Create(o controller.CreateOpts) (string, error) {
 			"--patience", fmt.Sprint(patience), "--transcript", e.Transcript}
 	case "shell":
 		inner = []string{proc.LoginShell()}
-		e.A.Status = model.Idle
 	default:
 		return "", fmt.Errorf("unknown tool %q", tool)
 	}

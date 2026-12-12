@@ -84,7 +84,7 @@ func newRig(t *testing.T, boards []fakeBoard) *rig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	st := store.New("", "test-mac", "9.9")
+	st := store.New(nil, "test-mac", "9.9")
 	st.Add(&store.Entry{A: model.Agent{ID: "a1", Slot: 0, Title: "checkout-api", Tool: "claude", Status: model.Running}})
 	ctl := &fakeCtl{}
 	srv := &server.Server{Store: st, Ctl: ctl, Static: fstest.MapFS{},

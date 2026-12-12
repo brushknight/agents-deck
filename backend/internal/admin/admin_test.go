@@ -223,7 +223,7 @@ func newRig(t *testing.T) *rig {
 	r := &rig{dir: dir, fl: &fakeFlasher{chip: flash.Chip{Name: "ESP32-S3", MAC: "02:00:00:00:00:01", FlashSize: 16 << 20}}}
 	r.rel = updatetest.New(t)
 	r.image = publish(r.rel)
-	st := store.New("", "test-host", "0.1.0")
+	st := store.New(nil, "test-host", "0.1.0")
 	reg := &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
 	r.a = &Admin{
 		Version: "0.1.0", Platform: "darwin/arm64", Install: "app", Started: time.Now().Add(-time.Hour),

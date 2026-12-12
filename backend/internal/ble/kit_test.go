@@ -140,7 +140,7 @@ func newKitDeck(t *testing.T) *kitDeck {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 
-	st := store.New("", "test-mac", "9.9")
+	st := store.New(nil, "test-mac", "9.9")
 	for i := 0; i < 32; i++ {
 		a := model.Agent{ID: fmt.Sprintf("a%02d", i), Title: fmt.Sprintf("checkout-api %02d: a title long enough to span pieces", i),
 			Tool: "claude", Status: model.Running, Cwd: "/work/checkout-api", Folder: "checkout-api", Branch: "main",

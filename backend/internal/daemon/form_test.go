@@ -24,7 +24,7 @@ const formAsk = `{"questions":[
 func formAgent(t *testing.T, d *Daemon, script string) string {
 	t.Helper()
 	id := store.NewID()
-	e := &store.Entry{TmuxName: "a-" + id, A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: t.TempDir()}}
+	e := &store.Entry{Session: store.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: t.TempDir()}}
 	d.Store.Add(e)
 	if err := tmux.NewSession(e.TmuxName, e.A.Cwd, nil, []string{"/bin/sh", "-c", script}); err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestAnswerWalksAForm(t *testing.T) {
 	old := tmux.Socket
 	tmux.Socket = fmt.Sprintf("agentsdeck-test-f%d", os.Getpid())
 	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
-	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true"}
+	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true"}
 
 	log := filepath.Join(t.TempDir(), "keys")
 	id := formAgent(t, d, "stty raw -echo; exec dd bs=1 of="+log+" 2>/dev/null")
@@ -97,7 +97,7 @@ func TestAnswerFollowsAFormAnsweredInTheTerminal(t *testing.T) {
 	old := tmux.Socket
 	tmux.Socket = fmt.Sprintf("agentsdeck-test-g%d", os.Getpid())
 	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
-	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true"}
+	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true"}
 
 	screen := `←  ☒ Color  ☐ Toppings  ✔ Submit  →\n\nWhich toppings?\n\n❯ 1. [ ] Cheese\n  2. [✔] Ham\n  3. [ ] Olives\n`
 	id := formAgent(t, d, "printf '"+screen+"'; exec sleep 30")
@@ -121,7 +121,7 @@ func TestFormCancelledInTheTerminal(t *testing.T) {
 	old := tmux.Socket
 	tmux.Socket = fmt.Sprintf("agentsdeck-test-h%d", os.Getpid())
 	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
-	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true"}
+	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true"}
 
 	id := formAgent(t, d, `printf '⏺ User declined to answer questions\n'; exec sleep 30`)
 	time.Sleep(300 * time.Millisecond)

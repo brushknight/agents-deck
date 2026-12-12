@@ -13,9 +13,9 @@ import (
 // their terminal; agents in other apps, and ones whose pane is gone, have none.
 func TestAgentTerminals(t *testing.T) {
 	entries := []store.Entry{
-		{A: model.Agent{ID: "a1", Title: "fix the login page"}, TmuxName: "a-a1"},
-		{A: model.Agent{ID: "a2", AITitle: "tidy the tests"}, TmuxName: "a-a2"},
-		{A: model.Agent{ID: "a3"}, TmuxName: "a-a3"}, // its pane is gone
+		{A: model.Agent{ID: "a1", Title: "fix the login page"}, Session: store.Tmux("a-a1")},
+		{A: model.Agent{ID: "a2", AITitle: "tidy the tests"}, Session: store.Tmux("a-a2")},
+		{A: model.Agent{ID: "a3"}, Session: store.Tmux("a-a3")}, // its pane is gone
 		{A: model.Agent{ID: "l1", Title: "by hand"}, External: true, LiveTTY: "/dev/ttys021"},
 		{A: model.Agent{ID: "c1", Title: "in the Codex app"}, External: true},
 	}

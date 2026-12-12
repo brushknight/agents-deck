@@ -27,7 +27,7 @@ func TestMagicTrick(t *testing.T) {
 	}
 	receiver, _ := reg.Board("aa:02", "small-board", "1.0.0")
 	other, _ := reg.Board("aa:03", "other-board", "1.0.0")
-	s := &Server{Store: store.New("", "test deck", "0.0.0"), Devices: reg}
+	s := &Server{Store: store.New(nil, "test deck", "0.0.0"), Devices: reg}
 	st := model.State{Agents: []model.Agent{{ID: "a1", Slot: 0}, {ID: "a2", Slot: 1}, {ID: "a3", Slot: 20}}}
 	ids := func(st model.State) string {
 		var out []string
@@ -152,7 +152,7 @@ func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
 	if err := reg.AddNetwork("local", devices.Act, "01", "ab"); !errors.Is(err, devices.ErrReservedName) {
 		t.Fatalf("a device named local: %v", err)
 	}
-	s := &Server{Store: store.New("", "test deck", "0.0.0"), Devices: reg}
+	s := &Server{Store: store.New(nil, "test deck", "0.0.0"), Devices: reg}
 	st := model.State{Agents: []model.Agent{{ID: "a1", Slot: 0}, {ID: "a2", Slot: 1}}}
 	taken := func() bool { v := s.View(st, giver.Name); return v.Magic != nil && v.Magic.Taken }
 	take := func() {

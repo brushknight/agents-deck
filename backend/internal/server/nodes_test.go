@@ -41,7 +41,7 @@ func newDeck(t *testing.T, name string) *deck {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{Store: store.New("", name, "0.6.0"), CA: ca,
+	s := &Server{Store: store.New(nil, name, "0.6.0"), CA: ca,
 		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}},
 		Audit:   &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
 	ts := httptest.NewUnstartedServer(s.DeviceHandler())

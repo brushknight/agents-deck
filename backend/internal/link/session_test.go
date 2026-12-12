@@ -39,7 +39,7 @@ func (f *fakeCtl) Resume(id string) error    { f.calls = append(f.calls, "resume
 func testDeck(t *testing.T) (*server.Server, *fakeCtl) {
 	t.Helper()
 	dir := t.TempDir()
-	st := store.New("", "test-mac", "9.9")
+	st := store.New(nil, "test-mac", "9.9")
 	st.Add(&store.Entry{A: model.Agent{ID: "a1", Slot: 0, Title: "checkout-api", Tool: "claude", Status: model.Waiting,
 		Waiting: &model.Prompt{ID: "p1", Kind: "permission", Title: "run this command?", Detail: "make test",
 			Options: []model.Option{{Key: "1", Label: "yes", Primary: true}, {Key: "3", Label: "no"}}}}})

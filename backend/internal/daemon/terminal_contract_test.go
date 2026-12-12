@@ -197,10 +197,10 @@ func TestTerminalContractTmux(t *testing.T) {
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	ownTmux(t)
 
-	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true"}
+	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true"}
 	dir := t.TempDir()
 	id := store.NewID()
-	e := &store.Entry{TmuxName: "a-" + id, A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: dir}}
+	e := &store.Entry{Session: store.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: dir}}
 	d.Store.Add(e)
 	// Lines the capture must give back as they are: indented ones (the first
 	// too, so nothing may trim the screen), and one wider than the pane (200
@@ -272,7 +272,7 @@ func TestTerminalContractTmux(t *testing.T) {
 		},
 		gone: func(t *testing.T) {
 			// Dismiss took it off the deck; put it back as the deck had it.
-			d.Store.Add(&store.Entry{TmuxName: e.TmuxName, A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: dir}})
+			d.Store.Add(&store.Entry{Session: store.Tmux(e.TmuxName), A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: dir}})
 		},
 	})
 	if b, _ := os.ReadFile(otherKeys); len(b) > 0 {

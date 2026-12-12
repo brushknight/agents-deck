@@ -21,7 +21,7 @@ import (
 func TestLoadSetsATruncatedFileAside(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "agents.json")
-	s := New(path, "test", "0")
+	s := New(fileAt(path), "test", "0")
 	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "one", Tool: "claude"}})
 	s.Add(&Entry{A: model.Agent{ID: "a2", Title: "two", Tool: "claude"}})
 	s.Flush()
@@ -33,7 +33,7 @@ func TestLoadSetsATruncatedFileAside(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	again := New(path, "test", "0")
+	again := New(fileAt(path), "test", "0")
 	again.Load()
 	if n := len(again.Snapshot().Agents); n != 0 {
 		t.Errorf("read %d agents from a broken file", n)
@@ -59,7 +59,7 @@ func TestLoadSetsATruncatedFileAside(t *testing.T) {
 // done, the file has the last change, never an older snapshot.
 func TestFlushNeverWritesAnOlderSnapshotLast(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
-	s := New(path, "test", "0")
+	s := New(fileAt(path), "test", "0")
 	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "0", Tool: "claude"}})
 	for range 10 {
 		var wg sync.WaitGroup
@@ -73,7 +73,7 @@ func TestFlushNeverWritesAnOlderSnapshotLast(t *testing.T) {
 		}
 		wg.Wait()
 		want, _ := s.Get("a1")
-		again := New(path, "test", "0")
+		again := New(fileAt(path), "test", "0")
 		again.Load()
 		if got, _ := again.Get("a1"); got.A.Title != want.A.Title {
 			t.Fatalf("file has %q, the store %q", got.A.Title, want.A.Title)
@@ -85,7 +85,7 @@ func TestFlushNeverWritesAnOlderSnapshotLast(t *testing.T) {
 // which then writes the newer state last.
 func TestFlushWritesInTheOrderItRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
-	s := New(path, "test", "0")
+	s := New(fileAt(path), "test", "0")
 	parked, release := make(chan struct{}), make(chan struct{})
 	var first atomic.Bool
 	s.beforeWrite = func() { // parks the first flush only; a later one passes
@@ -105,7 +105,7 @@ func TestFlushWritesInTheOrderItRead(t *testing.T) {
 	close(release)
 	<-done
 	<-second
-	again := New(path, "test", "0")
+	again := New(fileAt(path), "test", "0")
 	again.Load()
 	if got, _ := again.Get("a1"); got.A.Title != "new" {
 		t.Fatalf("file has %q, want the newer state", got.A.Title)
@@ -119,7 +119,7 @@ func TestFlushLogsAFailedSave(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "d")
 	os.Mkdir(dir, 0o700)
-	s := New(filepath.Join(dir, "agents.json"), "test", "0")
+	s := New(fileAt(filepath.Join(dir, "agents.json")), "test", "0")
 	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "one", Tool: "claude"}})
 	var buf lockedBuf
 	log.SetOutput(&buf)
@@ -155,7 +155,7 @@ func (l *lockedBuf) Write(p []byte) (int, error) {
 // itself, Flush still writes, and a second Close returns at once.
 func TestCloseEndsTheSaver(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
-	s := New(path, "test", "0")
+	s := New(fileAt(path), "test", "0")
 	s.Add(&Entry{A: model.Agent{ID: "k3f9a2", Title: "sketch"}})
 	s.Close()
 	time.Sleep(700 * time.Millisecond) // past the saver's delay
@@ -167,5 +167,5 @@ func TestCloseEndsTheSaver(t *testing.T) {
 		t.Fatalf("Flush after Close: %s %v", b, err)
 	}
 	s.Close()
-	New("", "test", "0").Close() // no file, no saver
+	New(nil, "test", "0").Close() // no file, no saver
 }

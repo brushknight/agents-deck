@@ -101,7 +101,7 @@ func addRestartAgent(t *testing.T, d *Daemon, f *restartTmux, id, session string
 			t.Fatal(err)
 		}
 	}
-	d.Store.Add(&store.Entry{TmuxName: "a-" + id, SessionID: session, Transcript: tr,
+	d.Store.Add(&store.Entry{Session: store.Tmux("a-" + id), SessionID: session, Transcript: tr,
 		A: model.Agent{ID: id, Title: "made-up " + id, Tool: "claude", Status: model.Idle, Cwd: dir, Folder: "work"}})
 	f.mu.Lock()
 	f.alive["a-"+id] = true
@@ -126,7 +126,7 @@ const sessA = "11111111-2222-4333-8444-555555555555"
 // (a) and (b): the same session id, --resume <it>, and the same transcript,
 // continued: the last messages before the restart are still there.
 func TestRestartResumesTheSameConversation(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := newRestartTmux(t, d)
 	tr := addRestartAgent(t, d, f, "k3f9a2", sessA)
 	if r := d.Restart("k3f9a2", false, false); r.Result != model.RestartStarted {
@@ -154,7 +154,7 @@ func TestRestartResumesTheSameConversation(t *testing.T) {
 
 // (c): no session to resume: refused before anything is typed or started.
 func TestRestartRefusesWithoutASession(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := newRestartTmux(t, d)
 	addRestartAgent(t, d, f, "nosess", "")
 	tr := addRestartAgent(t, d, f, "gonetr", sessA)
@@ -176,7 +176,7 @@ func TestRestartRefusesWithoutASession(t *testing.T) {
 func TestRestartFailedResumeStartsNothingNew(t *testing.T) {
 	for _, how := range []string{"quit", "other"} {
 		t.Run(how, func(t *testing.T) {
-			d := &Daemon{Store: store.New("", "test", "0")}
+			d := &Daemon{Store: store.New(nil, "test", "0")}
 			f := newRestartTmux(t, d)
 			addRestartAgent(t, d, f, "bad001", sessA)
 			f.resume["bad001"] = how
@@ -200,14 +200,14 @@ func TestRestartFailedResumeStartsNothingNew(t *testing.T) {
 // (e): --all-idle with one agent whose resume fails: the others are still
 // restarted, the bad one fails, and nothing fresh starts. Busy ones skip.
 func TestRestartIdleKeepsGoing(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := newRestartTmux(t, d)
 	addRestartAgent(t, d, f, "good01", "21111111-2222-4333-8444-555555555555")
 	addRestartAgent(t, d, f, "bad002", "31111111-2222-4333-8444-555555555555")
 	addRestartAgent(t, d, f, "good02", "41111111-2222-4333-8444-555555555555")
 	addRestartAgent(t, d, f, "busy01", "51111111-2222-4333-8444-555555555555")
 	d.Store.Update("busy01", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
-	d.Store.Add(&store.Entry{TmuxName: "a-shell1", A: model.Agent{ID: "shell1", Tool: "shell", Status: model.Idle}})
+	d.Store.Add(&store.Entry{Session: store.Tmux("a-shell1"), A: model.Agent{ID: "shell1", Tool: "shell", Status: model.Idle}})
 	f.resume["bad002"] = "quit"
 	res := d.RestartIdle(false)
 	got := map[string]model.RestartResult{}
@@ -241,7 +241,7 @@ func TestRestartIdleKeepsGoing(t *testing.T) {
 
 // Busy agents are skipped unless forced; a dry run touches nothing.
 func TestRestartRulesAndDryRun(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := newRestartTmux(t, d)
 	addRestartAgent(t, d, f, "busy02", sessA)
 	d.Store.Update("busy02", func(e *store.Entry) bool { e.SetStatus(model.Waiting); return true })
@@ -254,7 +254,7 @@ func TestRestartRulesAndDryRun(t *testing.T) {
 	if r := d.Restart("nosuch", false, false); r.Result != model.RestartFailed || r.Reason != "no such agent" {
 		t.Fatalf("unknown: %+v", r)
 	}
-	d.Store.Add(&store.Entry{TmuxName: "a-ext001", SessionID: sessA, External: true, A: model.Agent{ID: "ext001", Tool: "claude", Status: model.Idle}})
+	d.Store.Add(&store.Entry{Session: store.Tmux("a-ext001"), SessionID: sessA, External: true, A: model.Agent{ID: "ext001", Tool: "claude", Status: model.Idle}})
 	if r := d.Restart("ext001", true, false); r.Result != model.RestartSkipped || !strings.Contains(r.Reason, "not started by the deck") {
 		t.Fatalf("watched: %+v", r)
 	}

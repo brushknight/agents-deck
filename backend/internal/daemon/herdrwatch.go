@@ -128,7 +128,7 @@ func (d *Daemon) syncHerdr(snaps map[string]herdr.Snapshot) {
 	for id, r := range want {
 		dir := r.a.Dir()
 		if _, ok := d.Store.Get(id); !ok {
-			e := &store.Entry{External: true, HerdrSocket: r.socket, HerdrPane: r.a.PaneID}
+			e := &store.Entry{External: true, Session: store.Herdr(r.socket, r.a.PaneID)}
 			e.A = model.Agent{ID: id, Tool: herdrTool(r.a.Agent), External: true, App: "herdr", Status: model.Idle,
 				Title: herdrTitle(r), Cwd: dir, Folder: filepath.Base(dir)}
 			d.Store.Add(e)
