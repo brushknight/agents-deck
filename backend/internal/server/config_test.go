@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 )
@@ -41,5 +42,17 @@ func TestConfigEditOnTheSocketOnly(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].Key != "term" || got[1].Port != "/dev/cu.made-up" {
 		t.Errorf("edits %+v", got)
+	}
+	// Each edit the service took, made or refused, is in the audit log.
+	b, _ := os.ReadFile(s.Audit.Path)
+	var lines []string
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if strings.Contains(l, `"config `) {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) != 2 || !strings.Contains(lines[0], `"device":"local","action":"config set","status":200,"detail":"term = tmux"`) ||
+		!strings.Contains(lines[1], `"device":"local","action":"config link-rm","status":400,"detail":"/dev/cu.made-up"`) {
+		t.Errorf("audit:\n%s", b)
 	}
 }

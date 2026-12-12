@@ -34,8 +34,9 @@ moment. Top-level keys it doesn't know are kept (by value: the keys come back so
 above 2^53 lose precision); an unknown field inside a section it knows, such as an account or a port,
 is dropped when that section is edited. `agentctl set`, `agentctl link add` and `rm`, and
 `agentctl account add`, `default` and `rm` send their edit to the service on the unix socket
-(`POST /local/config` with `{"op", …}`, answered `{"message"}` or `400`). Only while the service is
-stopped does the CLI write the file itself. A `config.json` that isn't valid JSON is never written over:
+(`POST /local/config` with `{"op", …}`, answered `{"message"}` or `400`); each edit, made or refused,
+gets a line in the audit log (`config set`, with the setting, the port or the account name). Only while
+the service is stopped, or older than this route, does the CLI write the file itself. A `config.json` that isn't valid JSON is never written over:
 the edit is refused until you fix the file.
 
 ## Endpoints

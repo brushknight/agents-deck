@@ -16,7 +16,6 @@
 
 # cmd/agentctl
 cmd/agentctl -> internal/link/linkpb             # T03: link sim asks for field groups through the adapter
-cmd/agentctl calls os.Rename                     # statusline marker # removed by T05
 
 # internal/accounts
 internal/accounts calls os.Rename                # copyFile # removed by R02

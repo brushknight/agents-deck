@@ -51,6 +51,11 @@ func startDemoDeck(t *testing.T, upID string, flags ...string) ([]string, *exec.
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
+	// A tmux that always fails, first in PATH: nothing a test deck runs can
+	// reach a real tmux server.
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\necho 'test deck: no tmux here' >&2\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	data, home := t.TempDir(), t.TempDir()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
