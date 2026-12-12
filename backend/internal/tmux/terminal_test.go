@@ -22,11 +22,12 @@ func TestTerminalContract(t *testing.T) {
 		t.Skip("no tmux: the tmux contract runs on macOS CI and wherever tmux is installed")
 	}
 	ownServer(t)
-	// 60 lines of history, so 15 scroll off the 50-row pane; then lines the
+	// 100 lines of history, so 55 scroll off the 50-row pane and capture-back
+	// must give exactly the last 40 of them, not 39 or 41; then lines the
 	// capture must give back as they are: indented, and one wider than the
 	// pane (200 columns), which tmux wraps and -J joins.
 	var history []string
-	for i := 1; i <= 60; i++ {
+	for i := 1; i <= 100; i++ {
 		history = append(history, fmt.Sprintf("  history %d", i))
 	}
 	wide := strings.Repeat("wide-", 50) + "end"
@@ -61,8 +62,8 @@ func TestTerminalContract(t *testing.T) {
 			"keys-named": "\x1b[A\x1b[B\r",
 			"interrupt":  "\x1b",
 		},
-		Screen: strings.Join(screen[15:], "\n"),
-		Back:   strings.Join(screen, "\n"),
+		Screen: strings.Join(screen[55:], "\n"),
+		Back:   strings.Join(screen[15:], "\n"),
 		Kills:  true,
 		Gone:   func(*testing.T) {}, // kill ended its session
 		After: func(t *testing.T, ask string) {
