@@ -2,6 +2,13 @@
 // "mode": "queue", they are typed in one at a time, each once the agent's
 // turn before it has ended (server/queue.go delivers them). The queue is
 // prompt-queue.json in the data folder (0600), so it survives a restart.
+//
+// A prompt is marked as sent in the file before a key is typed, and as typed
+// once Enter was pressed. It stays there until the deck knows what became of
+// it (Done, or PutBack when it started no turn). After a crash, a prompt
+// marked typed is done, and one that isn't comes back (server/queue.go).
+// Sent prompts are not waiting: List, Count, Agents, Next and Cancel don't
+// see them.
 package queue
 
 import (
@@ -26,7 +33,13 @@ type Item struct {
 	Text   string    `json:"text"`
 	By     string    `json:"by"` // who queued it: "mcp:<token>" (or "mcp:<token>/<agent id>"), a device's name, "web" or "local"
 	Queued time.Time `json:"queuedAt"`
+	// Sent is when the deck began to type it in, nil while it waits. Typed
+	// is when that ended with Enter pressed, nil until then.
+	Sent  *time.Time `json:"sentAt,omitempty"`
+	Typed *time.Time `json:"typedAt,omitempty"`
 }
+
+func (it Item) waiting() bool { return it.Sent == nil }
 
 // Queue is every agent's waiting prompts, in the order they will be sent.
 // Path "" keeps it in memory only (demo mode).
@@ -81,7 +94,7 @@ func (q *Queue) Add(agent, text, by string, front bool) (Item, int, error) {
 	n := 0
 	first := -1
 	for i, it := range q.items {
-		if it.Agent == agent {
+		if it.Agent == agent && it.waiting() {
 			if first < 0 {
 				first = i
 			}
@@ -144,7 +157,7 @@ func (q *Queue) List(agent string) []Item {
 	q.load()
 	out := []Item{}
 	for _, it := range q.items {
-		if it.Agent == agent {
+		if it.Agent == agent && it.waiting() {
 			out = append(out, it)
 		}
 	}
@@ -158,7 +171,7 @@ func (q *Queue) Count(agent string) int {
 	q.load()
 	n := 0
 	for _, it := range q.items {
-		if it.Agent == agent {
+		if it.Agent == agent && it.waiting() {
 			n++
 		}
 	}
@@ -172,7 +185,9 @@ func (q *Queue) Agents() map[string]int {
 	q.load()
 	out := map[string]int{}
 	for _, it := range q.items {
-		out[it.Agent]++
+		if it.waiting() {
+			out[it.Agent]++
+		}
 	}
 	return out
 }
@@ -183,7 +198,7 @@ func (q *Queue) Cancel(agent, id string) (Item, bool, error) {
 	defer q.mu.Unlock()
 	q.load()
 	for _, it := range q.items {
-		if it.ID == id && it.Agent == agent {
+		if it.ID == id && it.Agent == agent && it.waiting() {
 			old := q.items
 			q.items = q.without(id)
 			if err := q.save(); err != nil {
@@ -202,49 +217,114 @@ func (q *Queue) Next(agent string) (Item, bool) {
 	defer q.mu.Unlock()
 	q.load()
 	for _, it := range q.items {
-		if it.Agent == agent {
+		if it.Agent == agent && it.waiting() {
 			return it, true
 		}
 	}
 	return Item{}, false
 }
 
-// Take removes a prompt that is being sent now (Next gave it). It reports
-// false when it was cancelled in between.
-func (q *Queue) Take(id string) bool {
+// Send marks a waiting prompt (Next gave it) as being typed in, from at. It
+// stays in the file until Done or PutBack. It reports false when the prompt
+// was cancelled in between; on a failed save nothing changes and the error
+// says why.
+func (q *Queue) Send(id string, at time.Time) (bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.load()
-	for _, it := range q.items {
-		if it.ID == id {
-			q.items = q.without(id)
-			_ = q.save()
-			return true
-		}
+	i := q.index(id)
+	if i < 0 || !q.items[i].waiting() {
+		return false, nil
 	}
-	return false
+	old := q.items[i]
+	at = at.UTC()
+	q.items[i].Sent = &at
+	if err := q.save(); err != nil {
+		q.items[i] = old
+		return false, err
+	}
+	return true, nil
 }
 
-// PutBack returns a prompt whose sending failed to the front of its agent's
-// queue.
-func (q *Queue) PutBack(it Item) {
+// Typed marks a sent prompt as typed in, Enter pressed, at at: after a crash
+// it is done, not typed again. On a failed save nothing changes.
+func (q *Queue) Typed(id string, at time.Time) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.load()
+	i := q.index(id)
+	if i < 0 || q.items[i].waiting() {
+		return nil
+	}
+	old := q.items[i]
+	at = at.UTC()
+	q.items[i].Typed = &at
+	if err := q.save(); err != nil {
+		q.items[i] = old
+		return err
+	}
+	return nil
+}
+
+// Sent is every prompt marked as being typed in, oldest first: after a
+// restart the deck looks at them again.
+func (q *Queue) Sent() []Item {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.load()
+	var out []Item
+	for _, it := range q.items {
+		if !it.waiting() {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// Done removes a sent prompt for good: the agent took it.
+func (q *Queue) Done(id string) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.load()
+	if q.index(id) < 0 {
+		return nil
+	}
+	old := q.items
+	q.items = q.without(id)
+	if err := q.save(); err != nil {
+		q.items = old
+		return err
+	}
+	return nil
+}
+
+// PutBack returns a prompt whose sending failed, or that started no turn,
+// to the front of its agent's queue, waiting again.
+func (q *Queue) PutBack(it Item) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.load()
+	old := q.items
+	it.Sent, it.Typed = nil, nil
+	q.items = q.without(it.ID)
+	at := len(q.items)
 	for i, x := range q.items {
 		if x.Agent == it.Agent {
-			q.items = append(q.items[:i], append([]Item{it}, q.items[i:]...)...)
-			_ = q.save()
-			return
+			at = i
+			break
 		}
 	}
-	q.items = append(q.items, it)
-	_ = q.save()
+	q.items = append(q.items[:at:at], append([]Item{it}, q.items[at:]...)...)
+	if err := q.save(); err != nil {
+		q.items = old
+		return err
+	}
+	return nil
 }
 
-// Drop removes every prompt waiting for agent (it left the deck), and
-// returns them.
-func (q *Queue) Drop(agent string) []Item {
+// Drop removes every prompt for agent (it left the deck), sent or waiting,
+// and returns them. On a failed save they stay, and the error says why.
+func (q *Queue) Drop(agent string) ([]Item, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.load()
@@ -257,9 +337,23 @@ func (q *Queue) Drop(agent string) []Item {
 			keep = append(keep, it)
 		}
 	}
-	if len(gone) > 0 {
-		q.items = keep
-		_ = q.save()
+	if len(gone) == 0 {
+		return nil, nil
 	}
-	return gone
+	old := q.items
+	q.items = keep
+	if err := q.save(); err != nil {
+		q.items = old
+		return nil, err
+	}
+	return gone, nil
+}
+
+func (q *Queue) index(id string) int {
+	for i, it := range q.items {
+		if it.ID == id {
+			return i
+		}
+	}
+	return -1
 }

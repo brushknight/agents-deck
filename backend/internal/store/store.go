@@ -5,6 +5,7 @@ package store
 import (
 	"crypto/rand"
 	"encoding/json"
+	"log"
 	mrand "math/rand/v2"
 	"sort"
 	"sync"
@@ -186,13 +187,16 @@ func (e *Entry) MarkActiveStep(t time.Time) bool {
 
 type Store struct {
 	mu      sync.Mutex
-	fileMu  sync.Mutex // serialises writes of the registry file
-	entries map[string]*Entry
-	subs    map[chan struct{}]struct{}
-	path    string // "" = no persistence (demo)
-	saveReq chan struct{}
-	Name    string
-	Version string
+	fileMu  sync.Mutex // serialises writes of the registry file; taken before mu
+	saveErr string     // the last save's error ("" when it worked), under fileMu: logged when it changes
+
+	beforeWrite func() // lets a test park a Flush between its snapshot and its write
+	entries     map[string]*Entry
+	subs        map[chan struct{}]struct{}
+	path        string // "" = no persistence (demo)
+	saveReq     chan struct{}
+	Name        string
+	Version     string
 
 	// Hat gives each agent its hat by working folder (nil: no hats).
 	Hat func(cwd string) *model.Hat
@@ -300,11 +304,16 @@ type savedAgent struct {
 }
 
 // Flush writes the registry now (also called on shutdown so a restart right
-// after a change doesn't resurrect removed agents).
+// after a change doesn't resurrect removed agents). The file lock is taken
+// before the snapshot, so two flushes write in the order they read: an
+// older snapshot can't land last. A failed save is logged, once until it
+// works again.
 func (s *Store) Flush() {
 	if s.path == "" {
 		return
 	}
+	s.fileMu.Lock()
+	defer s.fileMu.Unlock()
 	s.mu.Lock()
 	list := make([]savedEntry, 0, len(s.entries))
 	for _, e := range s.entries {
@@ -314,12 +323,20 @@ func (s *Store) Flush() {
 	}
 	b, err := json.MarshalIndent(list, "", " ")
 	s.mu.Unlock()
-	if err != nil {
-		return
+	if s.beforeWrite != nil {
+		s.beforeWrite()
 	}
-	s.fileMu.Lock()
-	defer s.fileMu.Unlock()
-	_ = filestore.Write(s.path, b)
+	if err == nil {
+		err = filestore.Write(s.path, b)
+	}
+	switch {
+	case err != nil && s.saveErr == "": // the message names a new temporary file each time
+		s.saveErr = err.Error()
+		log.Printf("agents.json: not saved: %v", err)
+	case err == nil && s.saveErr != "":
+		s.saveErr = ""
+		log.Printf("agents.json: saved again")
+	}
 }
 
 // Touch tells every subscriber the state changed (e.g. a hat was picked).

@@ -3,9 +3,9 @@
 # has it). Only PRs still to come: every PR deletes its own id, so no new
 # line can name a merged PR. F01 checks the allowlist is empty, and deletes
 # this file.
-R02 R03 R04 R05 R06 R07 P01 P02
-D02 D03 D04 D05 C01 C02 C04 Q02 M02
-T00 T01 T02 T03 T04 T05 G01 G02 C03 C05
+R02 R03 R05 R06 R07 P01 P02
+D02 D04 C01 C02 C04 Q02 M02
+T01 T02 T03 T04 T05 G01 C03 C05
 I01 I02 I03 I04 I05 I06 I07 I08 I09 I10 Q01
-H01 H02 H03 H04 H05 M01 M03 M04 N01 N02
+H01 H03 H05 M01 M03 M04 N02
 F01
