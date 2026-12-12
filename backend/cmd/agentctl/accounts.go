@@ -11,6 +11,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
+	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 var accountUsage = `usage:
@@ -25,58 +26,22 @@ func accountsCmd(args []string) error {
 	if len(args) == 0 {
 		return listAccounts()
 	}
-	list := accounts.Configured()
-	def := accounts.Default().Name
+	e := server.ConfigEdit{Op: "account-" + args[0]}
 	switch args[0] {
 	case "add":
 		if len(args) != 4 {
 			return errors.New(accountUsage)
 		}
-		a := accounts.Account{Name: args[1], Dir: args[2], Color: args[3]}
-		if err := accounts.Validate(a); err != nil {
-			return err
-		}
-		if st, err := os.Stat(a.Path()); err != nil || !st.IsDir() {
-			return fmt.Errorf("no such folder: %s (log in once with CLAUDE_CONFIG_DIR=%s claude)", a.Path(), a.Dir)
-		}
-		replaced := false
-		for i := range list {
-			if list[i].Name == a.Name {
-				list[i], replaced = a, true
-			} else if list[i].Path() == a.Path() {
-				return fmt.Errorf("%s already uses that folder", list[i].Name)
-			}
-		}
-		if !replaced {
-			list = append(list, a)
-		}
-		if len(list) == 1 {
-			def = a.Name
-		}
-	case "default":
+		e.Name, e.Dir, e.Color = args[1], args[2], args[3]
+	case "default", "rm", "remove":
 		if len(args) != 2 {
 			return errors.New(accountUsage)
 		}
-		if _, ok := find(list, args[1]); !ok {
-			return fmt.Errorf("no account named %q", args[1])
-		}
-		def = args[1]
-	case "rm", "remove":
-		if len(args) != 2 {
-			return errors.New(accountUsage)
-		}
-		i, ok := find(list, args[1])
-		if !ok {
-			return fmt.Errorf("no account named %q", args[1])
-		}
-		list = append(list[:i], list[i+1:]...)
-		if def == args[1] {
-			def = ""
-		}
+		e.Op, e.Name = "account-"+strings.Replace(args[0], "remove", "rm", 1), args[1]
 	default:
 		return errors.New(accountUsage)
 	}
-	if err := accounts.Save(list, def); err != nil {
+	if _, err := editConfig(e); err != nil {
 		return err
 	}
 	return listAccounts()

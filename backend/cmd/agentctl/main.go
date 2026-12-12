@@ -1175,10 +1175,9 @@ func setCmd(args []string) error {
 	if len(args) != 2 {
 		return errors.New("usage: agentctl set <key> <value>   e.g. agentctl set term tmux")
 	}
-	if err := daemon.Set(args[0], args[1]); err != nil {
+	if err := printEdit(editConfig(server.ConfigEdit{Op: "set", Key: args[0], Value: args[1]})); err != nil {
 		return err
 	}
-	fmt.Printf("%s = %s\n", args[0], args[1])
 	if args[0] == "mouse" { // applies to running agents now; reattach for links and scrollback
 		tmux.NativeMouse = func() bool { return daemon.CurrentMouse() == daemon.MouseNative }
 		tmux.ServerDefaults()

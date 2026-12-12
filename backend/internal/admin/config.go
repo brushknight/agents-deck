@@ -2,52 +2,25 @@ package admin
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
-// config.json is shared with the rest of the service and with agentctl set:
-// every edit reads the whole file and writes it back with only its own keys
-// changed.
+// config.json is shared with the rest of the service, hats, accounts and
+// the CLI: every edit goes through its one owner (configfile), which reads
+// the whole file and writes it back with only the edit's keys changed.
 
-func (a *Admin) readConfig() map[string]any {
-	cfg := map[string]any{}
-	if b, err := os.ReadFile(a.Config); err == nil {
-		_ = json.Unmarshal(b, &cfg)
-	}
-	return cfg
-}
+func (a *Admin) readConfig() map[string]any { return configfile.At(a.Config).Read() }
 
-// editConfig changes config.json under the lock, keeping every other key.
+// editConfig changes config.json under its one lock, keeping every other
+// key: fn decides on what the file holds now.
 func (a *Admin) editConfig(fn func(cfg map[string]any) error) error {
-	a.cfgMu.Lock()
-	defer a.cfgMu.Unlock()
-	cfg := map[string]any{}
-	if b, err := os.ReadFile(a.Config); err == nil {
-		if err := json.Unmarshal(b, &cfg); err != nil {
-			return fmt.Errorf("config.json is not valid JSON: %v", err)
-		}
-	}
-	if err := fn(cfg); err != nil {
-		return err
-	}
-	b, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(a.Config), 0o700); err != nil {
-		return err
-	}
-	tmp := a.Config + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, a.Config)
+	return configfile.At(a.Config).Edit(fn)
 }
 
 func str(cfg map[string]any, key, def string) string {
