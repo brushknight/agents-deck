@@ -14,40 +14,21 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
-// Scope is what a device may do.
-type Scope string
+// Scope is what a device may do (access.Scope).
+type Scope = access.Scope
 
 const (
-	View  Scope = "view"  // state and events
-	Act   Scope = "act"   // also answer, focus, interrupt, move, order, hats
-	Admin Scope = "admin" // also dismiss, resume, restore, add live sessions
+	View  = access.View  // state and events
+	Act   = access.Act   // also answer, focus, interrupt, move, order, hats
+	Admin = access.Admin // also dismiss, resume, restore, add live sessions
 )
 
-func (s Scope) rank() int {
-	switch s {
-	case View:
-		return 1
-	case Act:
-		return 2
-	case Admin:
-		return 3
-	}
-	return 0
-}
-
-// Allows reports whether s covers need.
-func (s Scope) Allows(need Scope) bool { return s.rank() >= need.rank() && need.rank() > 0 }
-
-func ParseScope(v string) (Scope, error) {
-	switch s := Scope(v); s {
-	case View, Act, Admin:
-		return s, nil
-	}
-	return "", fmt.Errorf("scope must be view, act or admin")
-}
+// ParseScope reads a scope's name (access.ParseScope).
+func ParseScope(v string) (Scope, error) { return access.ParseScope(v) }
 
 // Kinds of device.
 const (

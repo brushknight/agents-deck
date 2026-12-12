@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -13,33 +14,33 @@ func TestCanTakePrompt(t *testing.T) {
 	cases := []struct {
 		name string
 		t    Target
-		how  Send
+		how  prompt.SendMode
 		stop bool
 		err  error
 	}{
-		{"idle takes it", claude(model.Idle), Wait, false, nil},
-		{"idle, interrupt: nothing to stop", claude(model.Idle), Interrupt, false, nil},
-		{"idle, ahead", claude(model.Idle), Ahead, false, nil},
-		{"error state takes it", claude(model.Error), Wait, false, nil},
-		{"running refuses", claude(model.Running), Wait, false, ErrBusy},
-		{"running, interrupt: stop first", claude(model.Running), Interrupt, true, nil},
-		{"running, ahead: its own queue takes it", claude(model.Running), Ahead, false, nil},
-		{"waiting refuses", claude(model.Waiting), Wait, false, ErrAsking},
-		{"waiting, interrupt: dismiss first", claude(model.Waiting), Interrupt, true, nil},
-		{"waiting, ahead still refuses", claude(model.Waiting), Ahead, false, ErrAsking},
-		{"starting refuses", claude(model.Starting), Wait, false, ErrStarting},
-		{"starting, interrupt still refuses", claude(model.Starting), Interrupt, false, ErrStarting},
-		{"starting, ahead still refuses", claude(model.Starting), Ahead, false, ErrStarting},
-		{"exited refuses", claude(model.Exited), Wait, false, ErrExited},
-		{"exited, interrupt", claude(model.Exited), Interrupt, false, ErrExited},
-		{"exited, ahead", claude(model.Exited), Ahead, false, ErrExited},
-		{"untrusted running takes it", codex(model.Running), Wait, false, nil},
-		{"untrusted starting takes it", codex(model.Starting), Wait, false, nil},
-		{"untrusted, interrupt: stop first", codex(model.Idle), Interrupt, true, nil},
-		{"untrusted, ahead", codex(model.Running), Ahead, false, nil},
-		{"untrusted exited refuses", codex(model.Exited), Wait, false, ErrExited},
-		{"read-only before exited", Target{Status: model.Exited, Tool: "claude", Trusted: true, ReadOnly: true}, Wait, false, ErrReadOnly},
-		{"read-only idle", Target{Status: model.Idle, Tool: "codex", ReadOnly: true}, Interrupt, false, ErrReadOnly},
+		{"idle takes it", claude(model.Idle), prompt.Now, false, nil},
+		{"idle, interrupt: nothing to stop", claude(model.Idle), prompt.Interrupt, false, nil},
+		{"idle, ahead", claude(model.Idle), prompt.Type, false, nil},
+		{"error state takes it", claude(model.Error), prompt.Now, false, nil},
+		{"running refuses", claude(model.Running), prompt.Now, false, ErrBusy},
+		{"running, interrupt: stop first", claude(model.Running), prompt.Interrupt, true, nil},
+		{"running, ahead: its own queue takes it", claude(model.Running), prompt.Type, false, nil},
+		{"waiting refuses", claude(model.Waiting), prompt.Now, false, ErrAsking},
+		{"waiting, interrupt: dismiss first", claude(model.Waiting), prompt.Interrupt, true, nil},
+		{"waiting, ahead still refuses", claude(model.Waiting), prompt.Type, false, ErrAsking},
+		{"starting refuses", claude(model.Starting), prompt.Now, false, ErrStarting},
+		{"starting, interrupt still refuses", claude(model.Starting), prompt.Interrupt, false, ErrStarting},
+		{"starting, ahead still refuses", claude(model.Starting), prompt.Type, false, ErrStarting},
+		{"exited refuses", claude(model.Exited), prompt.Now, false, ErrExited},
+		{"exited, interrupt", claude(model.Exited), prompt.Interrupt, false, ErrExited},
+		{"exited, ahead", claude(model.Exited), prompt.Type, false, ErrExited},
+		{"untrusted running takes it", codex(model.Running), prompt.Now, false, nil},
+		{"untrusted starting takes it", codex(model.Starting), prompt.Now, false, nil},
+		{"untrusted, interrupt: stop first", codex(model.Idle), prompt.Interrupt, true, nil},
+		{"untrusted, ahead", codex(model.Running), prompt.Type, false, nil},
+		{"untrusted exited refuses", codex(model.Exited), prompt.Now, false, ErrExited},
+		{"read-only before exited", Target{Status: model.Exited, Tool: "claude", Trusted: true, ReadOnly: true}, prompt.Now, false, ErrReadOnly},
+		{"read-only idle", Target{Status: model.Idle, Tool: "codex", ReadOnly: true}, prompt.Interrupt, false, ErrReadOnly},
 	}
 	for _, c := range cases {
 		stop, err := CanTakePrompt(c.t, c.how)
@@ -50,11 +51,11 @@ func TestCanTakePrompt(t *testing.T) {
 }
 
 func TestCanTakePrompt_ReadOnlySentences(t *testing.T) {
-	_, err := CanTakePrompt(Target{Tool: "claude", ReadOnly: true}, Wait)
+	_, err := CanTakePrompt(Target{Tool: "claude", ReadOnly: true}, prompt.Now)
 	if want := "the deck can't type into this session: this session runs in another terminal, and nothing can type into another app's terminal; start agents from the deck (agentctl new, or start_agent over MCP) to give them tasks"; err.Error() != want {
 		t.Errorf("claude: %q", err)
 	}
-	_, err = CanTakePrompt(Target{Tool: "codex", ReadOnly: true}, Wait)
+	_, err = CanTakePrompt(Target{Tool: "codex", ReadOnly: true}, prompt.Now)
 	if want := "the deck can't type into this session: this is a Codex app session; give it tasks in the Codex app"; err.Error() != want {
 		t.Errorf("codex: %q", err)
 	}

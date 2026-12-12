@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
@@ -34,13 +35,12 @@ var errUnknownCaller = errors.New("the deck can't tell which agent is calling, s
 // editor is who is changing links or ranks: an agent's id, or "" with
 // all true for the page, agentctl and devices.
 func editor(r *http.Request) (agent string, all bool, err error) {
-	who := callerOf(r)
-	rest, ok := strings.CutPrefix(who, "mcp:")
-	if !ok {
+	who := callerIs(r)
+	switch {
+	case who.Kind != access.KindToken:
 		return "", true, nil
-	}
-	if _, agent, ok := strings.Cut(rest, "/"); ok && agent != "" {
-		return agent, false, nil
+	case who.Agent != "":
+		return who.Agent, false, nil
 	}
 	return "", false, errUnknownCaller
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/server"
@@ -415,20 +416,20 @@ func (d *Demo) Interrupt(id string) error {
 // Type pretends the agent's own queue took the prompt: a working agent
 // keeps working, an idle one starts.
 func (d *Demo) Type(id, text string) error {
-	return d.take(id, text, agent.Ahead)
+	return d.take(id, text, prompt.Type)
 }
 
 // Prompt pretends the agent took a new task: it starts running on it.
 func (d *Demo) Prompt(id, text string, interrupt bool) error {
-	how := agent.Wait
+	how := prompt.Now
 	if interrupt {
-		how = agent.Interrupt
+		how = prompt.Interrupt
 	}
 	return d.take(id, text, how)
 }
 
 // take checks the deck's prompt rule, then plays the agent taking the prompt.
-func (d *Demo) take(id, text string, how agent.Send) error {
+func (d *Demo) take(id, text string, how prompt.SendMode) error {
 	e, ok := d.St.Get(id)
 	if !ok {
 		return server.ErrNotFound
@@ -438,7 +439,7 @@ func (d *Demo) take(id, text string, how agent.Send) error {
 		return err
 	}
 	d.St.Update(id, func(e *store.Entry) bool {
-		if how == agent.Ahead && e.A.Status == model.Running {
+		if how == prompt.Type && e.A.Status == model.Running {
 			e.A.LastPrompt = text
 			return true
 		}

@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -104,11 +106,9 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Tokens.Used(tok.Name)
 	who := tok.Identity()
-	if agent := s.mcpSender(r); agent != "" {
-		// mcp:<token>/<agent id>: the queue's "by" and the audit log name the
-		// agent too. Only the name changes, never the scope.
-		who.Name += "/" + agent
-	}
+	// mcp:<token>/<agent id>: the queue's "by" and the audit log name the
+	// agent too. Only the name changes, never the scope.
+	who.Name = access.Token(tok.Name, s.mcpSender(r)).String()
 
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) > 0 && trimmed[0] == '[' {
@@ -627,21 +627,21 @@ func toolSendPrompt(s *Server, who devices.Device, a mcpArgs) (string, error) {
 		return "", err
 	}
 	text, _ := a["text"].(string)
-	mode := a.str("mode")
+	mode := prompt.SendMode(a.str("mode"))
 	switch {
 	case mode == "" && a.flag("interrupt"):
-		mode = "interrupt"
+		mode = prompt.Interrupt
 	case mode == "" && s.Queue == nil:
-		mode = "now" // a service without a queue (some tests)
+		mode = prompt.Now // a service without a queue (some tests)
 	case mode == "":
-		mode = "queue"
-	case mode != "now" && mode != "interrupt" && mode != "queue" && mode != "type":
+		mode = prompt.Queue
+	case !mode.Valid():
 		return "", errors.New("mode is queue, type, now or interrupt")
-	case a.flag("interrupt") && mode != "interrupt":
+	case a.flag("interrupt") && mode != prompt.Interrupt:
 		return "", errors.New("interrupt true goes with mode interrupt only (or leave mode out)")
 	}
 	body := map[string]any{"text": text, "mode": mode}
-	if mode == "queue" {
+	if mode == prompt.Queue {
 		switch pos := a.str("queue_position"); pos {
 		case "", "back", "front":
 			body["position"] = pos
@@ -668,7 +668,7 @@ func toolSendPrompt(s *Server, who devices.Device, a mcpArgs) (string, error) {
 		}
 		return asJSON(res), nil
 	}
-	if mode == "type" {
+	if mode == prompt.Type {
 		return "typed: " + id + " has the prompt in its own chat; if it was working, its tool holds it and reads it at its next step (the deck's queue doesn't list it)", nil
 	}
 	return "sent: " + id + " has the prompt (list_agents shows it running once it starts)", nil

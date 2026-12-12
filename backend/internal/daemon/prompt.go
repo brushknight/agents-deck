@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -43,12 +44,12 @@ func (d *Daemon) prompt(id, text string, interrupt, ahead bool) error {
 		return server.ErrNotFound
 	}
 	h, inHarness := d.harnessOf(e)
-	how := agent.Wait
+	how := prompt.Now
 	switch {
 	case interrupt:
-		how = agent.Interrupt
+		how = prompt.Interrupt
 	case ahead:
-		how = agent.Ahead
+		how = prompt.Type
 	}
 	stop, err := agent.CanTakePrompt(agent.Target{
 		Status: e.A.Status,

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -29,19 +30,6 @@ var (
 	ErrBadKey      = errors.New("not an option of the current prompt")
 )
 
-// Send is how a prompt goes in.
-type Send int
-
-const (
-	// Wait: only into an agent that is idle.
-	Wait Send = iota
-	// Interrupt: a working agent is stopped first, an open question dismissed.
-	Interrupt
-	// Ahead: typed in while the agent works, so the tool's own queue takes it.
-	// An open question still refuses it: the text would answer the question.
-	Ahead
-)
-
 // Target is what the prompt rule needs to know of an agent.
 type Target struct {
 	Status model.Status
@@ -56,8 +44,9 @@ type Target struct {
 }
 
 // CanTakePrompt says whether the agent takes a prompt sent this way now.
-// With no error, stop says it has to be interrupted first.
-func CanTakePrompt(t Target, how Send) (stop bool, err error) {
+// With no error, stop says it has to be interrupted first. A queued prompt is
+// sent as Now when its turn comes.
+func CanTakePrompt(t Target, how prompt.SendMode) (stop bool, err error) {
 	if t.ReadOnly {
 		return false, readOnly(t.Tool)
 	}
@@ -65,19 +54,19 @@ func CanTakePrompt(t Target, how Send) (stop bool, err error) {
 	case t.Status == model.Exited:
 		return false, ErrExited
 	case !t.Trusted:
-		return how == Interrupt, nil
+		return how == prompt.Interrupt, nil
 	case t.Status == model.Starting:
 		return false, ErrStarting
 	case t.Status == model.Waiting:
-		if how != Interrupt {
+		if how != prompt.Interrupt {
 			return false, ErrAsking
 		}
 		return true, nil
 	case t.Status == model.Running:
 		switch how {
-		case Ahead:
+		case prompt.Type:
 			return false, nil
-		case Interrupt:
+		case prompt.Interrupt:
 			return true, nil
 		}
 		return false, ErrBusy

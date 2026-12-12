@@ -13,11 +13,11 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/redact"
@@ -144,7 +144,7 @@ func (s *Server) enqueue(w http.ResponseWriter, r *http.Request, p Prompter, id,
 	// While the CPU guard holds, an MCP client's prompt waits in the queue
 	// even for an idle agent; what a person sends goes in at once.
 	held, _ := s.holding()
-	mcpHeld := held && strings.HasPrefix(callerOf(r), "mcp:")
+	mcpHeld := held && callerIs(r).Kind == access.KindToken
 	if s.Queue.Count(id) == 0 && !s.queue.inFlight(id) && !mcpHeld {
 		err := s.prompt(p, id, text, false)
 		if err == nil {
