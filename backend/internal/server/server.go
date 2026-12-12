@@ -6,6 +6,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -165,12 +166,14 @@ type Server struct {
 	// Admin serves the management API, /admin/v1 (internal/admin): on the
 	// unix socket and on the loopback dashboard behind its session, never on
 	// the network listener. nil: not served.
-	Admin   http.Handler
-	logins  loginCodes
-	apiOnce sync.Once
-	held    stash    // the magic trick: what the receiver holds (stash.go)
-	queue   delivery // typing queued prompts in (queue.go)
-	apiMux  http.Handler
+	Admin  http.Handler
+	logins loginCodes
+	// nodeWired: WireNode has run (serve calls it before anything starts).
+	nodeWired bool
+	apiOnce   sync.Once
+	held      stash    // the magic trick: what the receiver holds (stash.go)
+	queue     delivery // typing queued prompts in (queue.go)
+	apiMux    http.Handler
 }
 
 // sharedAPI is one API mux for in-process callers (Dispatch).
@@ -743,10 +746,37 @@ func SafeNext(next string) string {
 	return next
 }
 
-func ServeLocal(addr string, h http.Handler) error {
+// ServeLocal serves the loopback dashboard until it fails or ctx ends.
+func ServeLocal(ctx context.Context, addr string, h http.Handler) error {
 	srv := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
-	return srv.ListenAndServe()
+	return serveUntil(ctx, srv, srv.ListenAndServe)
 }
+
+// serveUntil runs serve until it fails or ctx ends. Then srv shuts down:
+// it stops taking connections, and requests under way (their contexts end
+// with ctx, so streams close) get up to shutdownWait to finish.
+func serveUntil(ctx context.Context, srv *http.Server, serve func() error) error {
+	srv.BaseContext = func(net.Listener) context.Context { return ctx }
+	errc := make(chan error, 1)
+	go func() { errc <- serve() }()
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), shutdownWait)
+	defer cancel()
+	if err := srv.Shutdown(sctx); err != nil {
+		srv.Close() // still busy: cut what's left
+	}
+	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// shutdownWait is how long a stop waits for requests under way.
+const shutdownWait = 5 * time.Second
 
 // ---- unix socket (hooks, CLI) --------------------------------------------
 
@@ -863,7 +893,8 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 // socket, so agentctl can say when it and the service differ.
 const VersionHeader = "Agents-Deck-Version"
 
-func ServeUnix(path string, h http.Handler) error {
+// ServeUnix serves the unix socket at path until it fails or ctx ends.
+func ServeUnix(ctx context.Context, path string, h http.Handler) error {
 	_ = os.Remove(path)
 	l, err := net.Listen("unix", path)
 	if err != nil {
@@ -874,7 +905,7 @@ func ServeUnix(path string, h http.Handler) error {
 		return err
 	}
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second}
-	return srv.Serve(l)
+	return serveUntil(ctx, srv, func() error { return srv.Serve(l) })
 }
 
 // ---- helpers --------------------------------------------------------------

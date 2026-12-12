@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/claude"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/herdr"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -44,7 +46,7 @@ func herdrAgentID(socket, terminal string) string {
 
 // WatchHerdr polls every running herdr session every 2 seconds (no-op with
 // "herdr": false in config.json).
-func (d *Daemon) WatchHerdr() {
+func (d *Daemon) WatchHerdr(ctx context.Context) {
 	if d.Isolated { // a test deck: never other apps' sessions
 		return
 	}
@@ -68,7 +70,9 @@ func (d *Daemon) WatchHerdr() {
 			snaps[sock] = snap
 		}
 		d.syncHerdr(snaps)
-		time.Sleep(2 * time.Second)
+		if !wait(ctx, 2*time.Second) {
+			return
+		}
 	}
 }
 
@@ -208,7 +212,7 @@ func herdrApply(e *store.Entry, a herdr.Agent, tool, screen string) bool {
 			changed = true
 		}
 		if e.A.Status != model.Running {
-			e.SetStatus(model.Running)
+			e.Apply(agent.Working)
 			e.A.Unseen = false
 			changed = true
 		}
@@ -221,7 +225,7 @@ func herdrApply(e *store.Entry, a herdr.Agent, tool, screen string) bool {
 		}
 	case "blocked":
 		if e.A.Status != model.Waiting || e.HerdrTurn != a.StateChangeSeq {
-			e.SetStatus(model.Waiting)
+			e.Apply(agent.Asked)
 			e.A.Waiting = screenPrompt(e, tool, screen, "herdr")
 			e.HerdrTurn = a.StateChangeSeq
 			changed = true
@@ -229,7 +233,7 @@ func herdrApply(e *store.Entry, a herdr.Agent, tool, screen string) bool {
 	default: // idle, done (finished, not looked at yet in herdr), unknown
 		unseen := a.Status == "done"
 		if e.A.Status != model.Idle || e.A.Unseen != unseen {
-			e.SetStatus(model.Idle)
+			e.Apply(agent.Done)
 			e.A.Unseen = unseen
 			changed = true
 		}

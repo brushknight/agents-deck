@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"log"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/codex"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -41,7 +43,7 @@ func (d *Daemon) codexWindow() time.Duration {
 // WatchCodex polls Codex's state every few seconds. Until Codex has made its
 // data folder (it isn't installed, or hasn't run yet) it only looks for the
 // folder, once a minute.
-func (d *Daemon) WatchCodex() {
+func (d *Daemon) WatchCodex(ctx context.Context) {
 	if d.Isolated { // a test deck: never other apps' sessions
 		return
 	}
@@ -52,7 +54,9 @@ func (d *Daemon) WatchCodex() {
 		if _, err := os.Stat(codex.Home()); err == nil {
 			break
 		}
-		time.Sleep(time.Minute)
+		if !wait(ctx, time.Minute) {
+			return
+		}
 	}
 	logged := false
 	for {
@@ -62,7 +66,9 @@ func (d *Daemon) WatchCodex() {
 			logged = true
 		}
 		d.syncCodex(threads)
-		time.Sleep(2 * time.Second)
+		if !wait(ctx, 2*time.Second) {
+			return
+		}
 	}
 }
 
@@ -106,7 +112,7 @@ func (d *Daemon) syncCodex(threads []codex.Thread) {
 			// The app was closed mid-turn: nothing written for a while means it isn't working.
 			if e.A.Status == model.Running || e.A.Status == model.Waiting {
 				if st, err := os.Stat(e.Transcript); err == nil && time.Since(st.ModTime()) > 10*time.Minute {
-					e.SetStatus(model.Idle)
+					e.Apply(agent.Done)
 					changed = true
 				}
 			}

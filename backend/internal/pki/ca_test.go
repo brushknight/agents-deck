@@ -137,8 +137,19 @@ func TestFileKeystore(t *testing.T) {
 	if b, err := ks.Load("wifi-default"); err != nil || string(b) != "secret" {
 		t.Fatalf("load: %q %v", b, err)
 	}
+	// A save cut short left a copy of the secret beside it: Delete takes it too.
+	left := filepath.Join(dir, ".wifi-default.tmp-123")
+	os.WriteFile(left, []byte("secret"), 0o600)
+	other := filepath.Join(dir, ".other.tmp-123")
+	os.WriteFile(other, []byte("not this one"), 0o600)
 	if err := ks.Delete("wifi-default"); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(left); !os.IsNotExist(err) {
+		t.Errorf("a temporary copy of the secret is left: %v", err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("another secret's file went: %v", err)
 	}
 	if _, err := ks.Load("wifi-default"); err != ErrNoKey {
 		t.Fatalf("after delete: %v", err)

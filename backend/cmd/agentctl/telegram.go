@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"cmp"
-	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -29,11 +28,11 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/telegram"
 )
 
-// startTelegram runs the Telegram bridges in the service. Their prompts go
+// newTelegram makes the Telegram bridges of the service (serve starts them). Their prompts go
 // in like any other: POST /v1/agents/{id}/prompt with "mode": "queue", as
 // the device "telegram" (scope act), so they wait for a busy agent and show
 // in the audit log.
-func startTelegram(srv *server.Server, st *store.Store, keys pki.Keystore, demo bool, changed func()) *telegram.Service {
+func newTelegram(srv *server.Server, st *store.Store, keys pki.Keystore, demo bool, changed func()) *telegram.Service {
 	who := devices.Device{Name: "telegram", Scope: devices.Act}
 	var base string
 	if demo {
@@ -93,9 +92,6 @@ func startTelegram(srv *server.Server, st *store.Store, keys pki.Keystore, demo 
 			}
 			return telegram.AgentInfo{Title: title, Status: string(e.A.Status), Queued: n, Ended: e.A.Status == model.Exited}, true
 		},
-	}
-	if err := s.Start(context.Background()); err != nil {
-		log.Printf("telegram: %v", err)
 	}
 	return s
 }

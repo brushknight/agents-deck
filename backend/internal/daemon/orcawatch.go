@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/brushknight/agents-deck/backend/internal/claude"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/orca"
 	"github.com/brushknight/agents-deck/backend/internal/redact"
@@ -43,7 +45,7 @@ func orcaAgentID(pane string) string {
 
 // WatchOrca polls Orca every 2 seconds while it runs (no-op when it isn't
 // installed, or with "orca": false in config.json).
-func (d *Daemon) WatchOrca() {
+func (d *Daemon) WatchOrca(ctx context.Context) {
 	if d.Isolated { // a test deck: never other apps' sessions
 		return
 	}
@@ -70,7 +72,9 @@ func (d *Daemon) WatchOrca() {
 			logged = ""
 			d.syncOrca(snap)
 		}
-		time.Sleep(2 * time.Second)
+		if !wait(ctx, 2*time.Second) {
+			return
+		}
 	}
 }
 
@@ -198,7 +202,7 @@ func orcaApply(e *store.Entry, a orca.Agent, screen string) bool {
 	switch {
 	case a.State == "working" && !a.Interrupted:
 		if e.A.Status != model.Running {
-			e.SetStatus(model.Running)
+			e.Apply(agent.Working)
 			e.A.Unseen = false
 			changed = true
 		}
@@ -211,7 +215,7 @@ func orcaApply(e *store.Entry, a orca.Agent, screen string) bool {
 		}
 	case a.State == "blocked" || a.State == "waiting":
 		if e.A.Status != model.Waiting || e.OrcaTurn != a.StateStartedAt {
-			e.SetStatus(model.Waiting)
+			e.Apply(agent.Asked)
 			e.A.Waiting = orcaPrompt(e, a, screen)
 			e.OrcaTurn = a.StateStartedAt
 			changed = true
@@ -221,7 +225,7 @@ func orcaApply(e *store.Entry, a orca.Agent, screen string) bool {
 			if e.A.Status == model.Running || e.A.Status == model.Waiting {
 				e.A.Unseen = true // a turn finished while we watched
 			}
-			e.SetStatus(model.Idle)
+			e.Apply(agent.Done)
 			changed = true
 		}
 	}

@@ -2,7 +2,6 @@ package link
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -31,7 +30,7 @@ func UpgradeHandler(deck Deck, hub *Hub) http.HandlerFunc {
 		defer conn.Close()
 		s := NewSession(deck, stream, "sim")
 		s.Hub, s.Where = hub, "sim"
-		_ = s.Run(context.Background())
+		_ = s.Run(r.Context()) // ends with the service: its listener's base context
 	}
 }
 
@@ -64,7 +63,7 @@ func DeviceUpgradeHandler(deck Deck, hub *Hub) func(http.ResponseWriter, *http.R
 		s := NewSession(deck, stream, d.Name+"@wifi")
 		s.Hub, s.Transport, s.Where, s.Peer, s.IdleTimeout = hub, OverWifi, host, &d, NetworkIdle
 		log.Printf("link: %s connected over Wi-Fi from %s", d.Name, host)
-		err = s.Run(context.Background())
+		err = s.Run(r.Context()) // ends with the service: its listener's base context
 		log.Printf("link: %s left Wi-Fi (%v)", d.Name, err)
 	}
 }

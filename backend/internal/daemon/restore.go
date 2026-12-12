@@ -1,13 +1,14 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
 	"os"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
@@ -50,14 +51,41 @@ func (d *Daemon) markLost(ids []string, why string) {
 	}
 	log.Printf("%d agent(s) lost with the tmux server (%s)", len(ids), why)
 	if CurrentRestore() == RestoreAuto {
-		go d.autoRestore()
+		select { // AutoRestores runs it, on serve's root context
+		case d.restoreSignal() <- struct{}{}:
+		default: // one is due already
+		}
 	}
 }
 
 // autoRestoreSettle is how long an auto-restore waits before it starts.
 const autoRestoreSettle = time.Second
 
-func (d *Daemon) autoRestore() {
+func (d *Daemon) restoreSignal() chan struct{} {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.restoreReq == nil {
+		d.restoreReq = make(chan struct{}, 1)
+	}
+	return d.restoreReq
+}
+
+// AutoRestores brings back the agents lost with the tmux server each time
+// that happens (restore "auto"), until ctx ends. Serve runs it, so a stop
+// waits for a restore under way.
+func (d *Daemon) AutoRestores(ctx context.Context) {
+	due := d.restoreSignal()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-due:
+			d.autoRestore(ctx)
+		}
+	}
+}
+
+func (d *Daemon) autoRestore(ctx context.Context) {
 	d.mu.Lock()
 	if time.Since(d.lastAutoRestore) < autoRestoreGap {
 		d.mu.Unlock()
@@ -66,7 +94,9 @@ func (d *Daemon) autoRestore() {
 	}
 	d.lastAutoRestore = time.Now()
 	d.mu.Unlock()
-	time.Sleep(autoRestoreSettle) // let the store settle (and a starting tmux server)
+	if !wait(ctx, autoRestoreSettle) { // let the store settle (and a starting tmux server)
+		return
+	}
 	for _, r := range d.Restore() {
 		log.Printf("auto-restore %s (%s): %s %s", r.ID, r.Title, r.Action, r.Error)
 	}
@@ -135,12 +165,12 @@ func (d *Daemon) relaunch(e store.Entry) error {
 		return errors.New("folder no longer exists: " + e.A.Cwd)
 	}
 	var inner []string
-	status := model.Running
+	ev := agent.Working
 	switch e.A.Tool {
 	case "codex", "gemini", "opencode":
 		inner = []string{e.A.Tool}
 	case "shell":
-		inner, status = []string{proc.LoginShell()}, model.Idle
+		inner, ev = []string{proc.LoginShell()}, agent.Done // a shell waits at its prompt
 	default:
 		return fmt.Errorf("can't relaunch %q", e.A.Tool)
 	}
@@ -148,7 +178,7 @@ func (d *Daemon) relaunch(e store.Entry) error {
 		return err
 	}
 	d.Store.Update(e.A.ID, func(x *store.Entry) bool {
-		x.SetStatus(status)
+		x.Apply(ev)
 		x.A.StartedAt = time.Now().UTC()
 		return true
 	})
