@@ -291,3 +291,37 @@ func TestReadJSON_Null(t *testing.T) {
 		t.Errorf("got %v, %v", m, err)
 	}
 }
+
+// WriteMode keeps the mode it is given; Rename moves a file over another
+// and a folder to a new name.
+func TestWriteModeAndRename(t *testing.T) {
+	dir := t.TempDir()
+	pub := filepath.Join(dir, "ca.pem")
+	if err := WriteMode(pub, []byte("cert"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := os.Stat(pub); runtime.GOOS != "windows" && st.Mode().Perm() != 0o644 {
+		t.Errorf("mode %v", st.Mode())
+	}
+	part := filepath.Join(dir, "download.part")
+	os.WriteFile(part, []byte("new"), 0o600)
+	os.WriteFile(pub, []byte("old"), 0o600)
+	if err := Rename(part, pub); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(pub); string(b) != "new" {
+		t.Errorf("after the move: %q", b)
+	}
+	if _, err := os.Stat(part); !os.IsNotExist(err) {
+		t.Errorf("the old name is still there: %v", err)
+	}
+	from, to := filepath.Join(dir, "inbox"), filepath.Join(dir, "chats", "inbox")
+	os.MkdirAll(filepath.Join(from, "a"), 0o700)
+	os.MkdirAll(filepath.Dir(to), 0o700)
+	if err := Rename(from, to); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(filepath.Join(to, "a")); err != nil || !st.IsDir() {
+		t.Errorf("folder not moved: %v", err)
+	}
+}
