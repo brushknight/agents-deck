@@ -25,13 +25,7 @@ func (w *wiring) hatsAndPets() {
 	if *demoMode {
 		petsPath = ""
 	}
-	settings := pets.Settings(paths.Config())
-	petBook := pets.Open(petsPath, func() pets.Config {
-		if configfile.At(paths.Config()).Broken() != nil {
-			return pets.Defaults() // never half read from a broken config.json
-		}
-		return settings()
-	})
+	petBook := pets.Open(petsPath, petSettings(configfile.At(paths.Config()), pets.Settings(paths.Config())))
 	st.Pet = petBook.View
 	go petBook.Follow(st.Subscribe, func() []pets.Sight {
 		var out []pets.Sight
@@ -42,4 +36,15 @@ func (w *wiring) hatsAndPets() {
 	}, st.Touch, nil)
 
 	w.book, w.petBook = book, petBook
+}
+
+// petSettings is the pets' settings from config.json, read by settings, or
+// their defaults while the file is broken: never half read.
+func petSettings(file *configfile.File, settings func() pets.Config) func() pets.Config {
+	return func() pets.Config {
+		if file.Broken() != nil {
+			return pets.Defaults()
+		}
+		return settings()
+	}
 }
