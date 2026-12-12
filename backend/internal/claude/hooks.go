@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // Events the per-agent settings file subscribes to.
@@ -94,7 +94,7 @@ func (ev Event) asksYou() bool {
 
 // Apply folds one hook event into the agent. It returns true when the agent
 // changed and whether the pane should be scanned for prompt options.
-func Apply(e *store.Entry, ev Event) (changed, scanPane bool) {
+func Apply(e *sessions.Entry, ev Event) (changed, scanPane bool) {
 	working := e.A.Status == model.Running && !e.Background // in a turn, by its hooks
 	sub := ev.fromSubagent()
 	if sub && !ev.asksYou() {
@@ -241,7 +241,7 @@ func Apply(e *store.Entry, ev Event) (changed, scanPane bool) {
 // you (its tool calls). Those are the subagent's, not the main thread's: they
 // change nothing, except that the subagent that asked you something going on
 // ends the wait (you answered).
-func subagentEvent(e *store.Entry, ev Event) (changed, scanPane bool) {
+func subagentEvent(e *sessions.Entry, ev Event) (changed, scanPane bool) {
 	if e.A.Status != model.Waiting || e.WaitAgent == "" || ev.AgentID != e.WaitAgent || ev.Name != "PreToolUse" && ev.Name != "PostToolUse" {
 		return false, false
 	}
@@ -257,7 +257,7 @@ func subagentEvent(e *store.Entry, ev Event) (changed, scanPane bool) {
 // EndCompact clears a running compaction: one that started between turns
 // leaves the agent idle (it was waiting for you before), one in the middle of
 // a turn goes on working.
-func EndCompact(e *store.Entry) bool {
+func EndCompact(e *sessions.Entry) bool {
 	if e.A.Activity == nil || e.A.Activity.Tool != CompactTool {
 		return false
 	}
@@ -288,18 +288,18 @@ const compactLimit = 10 * time.Minute
 // turn and stays working. A question or permission prompt ends the same way
 // once the turn is over after it came up (refused or interrupted in the
 // terminal). It reports whether the agent changed.
-func Settle(e *store.Entry, now time.Time) bool {
+func Settle(e *sessions.Entry, now time.Time) bool {
 	return settle(e, now, func() (Turn, bool) { return ReadTurn(e.Transcript) })
 }
 
 // SettleOn is Settle with the transcript's turn read already (ReadTurn,
 // before the store's lock was taken).
-func SettleOn(e *store.Entry, now time.Time, t Turn, ok bool) bool {
+func SettleOn(e *sessions.Entry, now time.Time, t Turn, ok bool) bool {
 	return settle(e, now, func() (Turn, bool) { return t, ok })
 }
 
 // WouldSettle: Settle may read the transcript for e now.
-func WouldSettle(e store.Entry, now time.Time) bool {
+func WouldSettle(e sessions.Entry, now time.Time) bool {
 	if e.Transcript == "" || e.Background {
 		return false
 	}
@@ -312,7 +312,7 @@ func WouldSettle(e store.Entry, now time.Time) bool {
 	return false
 }
 
-func settle(e *store.Entry, now time.Time, read func() (Turn, bool)) bool {
+func settle(e *sessions.Entry, now time.Time, read func() (Turn, bool)) bool {
 	if e.Transcript == "" || e.Background {
 		return false
 	}
@@ -353,7 +353,7 @@ func DefaultPermissionOptions() []model.Option {
 
 // PromptFor is the prompt for a tool call that waits for you: a question
 // (AskUserQuestion) or a permission request, as the hooks build it.
-func PromptFor(e *store.Entry, tool string, input json.RawMessage) *model.Prompt {
+func PromptFor(e *sessions.Entry, tool string, input json.RawMessage) *model.Prompt {
 	if tool == "AskUserQuestion" {
 		if p := questionPrompt(e, input); p != nil {
 			return p
@@ -362,7 +362,7 @@ func PromptFor(e *store.Entry, tool string, input json.RawMessage) *model.Prompt
 	return permissionPrompt(e, tool, input)
 }
 
-func permissionPrompt(e *store.Entry, tool string, input json.RawMessage) *model.Prompt {
+func permissionPrompt(e *sessions.Entry, tool string, input json.RawMessage) *model.Prompt {
 	title, ctx := "allow "+strings.ToLower(tool)+"?", strings.ToLower(tool)
 	detail := ToolDetail(tool, input, e.A.Cwd)
 	switch tool {
@@ -394,7 +394,7 @@ func permissionPrompt(e *store.Entry, tool string, input json.RawMessage) *model
 // askPrompt is the prompt for an AskUserQuestion the agent's hooks report,
 // with the agent set waiting: the first step of a form when it takes more
 // than one key (see form.go), else the question.
-func askPrompt(e *store.Entry, input json.RawMessage) *model.Prompt {
+func askPrompt(e *sessions.Entry, input json.RawMessage) *model.Prompt {
 	if f := newForm(input); f != nil {
 		e.Apply(agent.Asked)
 		e.Form = f
@@ -410,7 +410,7 @@ func askPrompt(e *store.Entry, input json.RawMessage) *model.Prompt {
 // questionPrompt is a single question with its options. A form (several
 // questions) is answered at the terminal here; agents whose hooks report to
 // the daemon get askPrompt instead, which walks it.
-func questionPrompt(e *store.Entry, input json.RawMessage) *model.Prompt {
+func questionPrompt(e *sessions.Entry, input json.RawMessage) *model.Prompt {
 	var in struct {
 		Questions []struct {
 			Question string `json:"question"`

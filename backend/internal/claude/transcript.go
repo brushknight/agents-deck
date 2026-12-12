@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/pricing"
 	"github.com/brushknight/agents-deck/backend/internal/redact"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // One tail call reads up to maxChunks × maxRead (1 GiB): a whole long
@@ -64,7 +64,7 @@ var LimitHit func(transcript, text string, at time.Time)
 // Tail reads transcript lines appended since the last call and folds usage,
 // model, branch, Claude's own title, a watched session's last prompt and API
 // errors into the agent.
-func Tail(e *store.Entry) bool {
+func Tail(e *sessions.Entry) bool {
 	if e.Transcript == "" {
 		return false
 	}
@@ -136,7 +136,7 @@ func ReadTail(path string, from int64) TailRead {
 // another offset or of another transcript than the agent's now (a hook read
 // it meanwhile, or the session changed) is dropped: the next read takes it.
 // A catch-up of more than one chunk is read here, as Tail does.
-func ApplyTail(e *store.Entry, r TailRead) bool {
+func ApplyTail(e *sessions.Entry, r TailRead) bool {
 	if r.path == "" || e.Transcript != r.path || e.Offset != r.from {
 		return false
 	}
@@ -163,7 +163,7 @@ func ApplyTail(e *store.Entry, r TailRead) bool {
 // fold reads chunks from next (until it returns none) into the agent, from
 // its offset on. Catch up in one call, chunk by chunk, so the board never
 // shows the numbers of half-read history (a restart re-reads from the start).
-func fold(e *store.Entry, next func() []byte) bool {
+func fold(e *sessions.Entry, next func() []byte) bool {
 	changed := false
 	var lastCtx int64
 	var lastModel, lastEffort string
@@ -301,7 +301,7 @@ func fold(e *store.Entry, next func() []byte) bool {
 // Any message sent to it (your prompt, a tool's result, an interrupt) starts
 // over: an interrupted turn leaves no answer, and the one before it stays. It reports whether LastAnswer
 // changed.
-func followAnswer(e *store.Entry, l line, ends bool) bool {
+func followAnswer(e *sessions.Entry, l line, ends bool) bool {
 	if l.Type == "user" { // your prompt, a tool's result or an interrupt
 		e.Answer, e.AnswerID = "", ""
 		return false
@@ -327,7 +327,7 @@ func followAnswer(e *store.Entry, l line, ends bool) bool {
 
 // CommitAnswer makes the reply of the turn that just ended the agent's
 // LastAnswer, when it has any text. It reports whether that changed.
-func CommitAnswer(e *store.Entry) bool {
+func CommitAnswer(e *sessions.Entry) bool {
 	text := model.AnswerText(e.Answer)
 	e.Answer, e.AnswerID = "", ""
 	// The store keeps the answer redacted, so compare it so.

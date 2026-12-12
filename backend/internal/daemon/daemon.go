@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"log"
 	"os"
 	"path/filepath"
@@ -75,21 +76,22 @@ type Daemon struct {
 	// Audit records each restart's outcome (the audit log); nil: only the log.
 	Audit func(model.RestartResult)
 
-	mu        sync.Mutex
-	scans     sync.WaitGroup // screen reads started by Hook, so tests can wait for them
-	lastFocus time.Time
-	iterm     itermLink
-	term      terminal.Terminal               // the deck's tmux server; nil: tmux.Adapter
-	reporting map[string]bool                 // ttys we asked to report focus
-	headers   map[string][header.Lines]string // tmux session -> header lines it shows
-	codex     codexWatch
-	orca      orcaWatch
-	herdr     herdrWatch
-	cmux      cmuxWatch
-	front     string          // tmux session of the focused terminal (last tick)
-	panes     map[string]bool // our panes' terminals (last tick)
-	panesAt   time.Time
-	screens   screenCache // Run's goroutine only
+	mu          sync.Mutex
+	scans       sync.WaitGroup // screen reads started by Hook, so tests can wait for them
+	lastFocus   time.Time
+	iterm       itermLink
+	term        terminal.Terminal               // the deck's tmux server; nil: tmux.Adapter
+	transcripts sessions.Source                 // what Claude's transcripts report; nil: claude.Source
+	reporting   map[string]bool                 // ttys we asked to report focus
+	headers     map[string][header.Lines]string // tmux session -> header lines it shows
+	codex       codexWatch
+	orca        orcaWatch
+	herdr       herdrWatch
+	cmux        cmuxWatch
+	front       string          // tmux session of the focused terminal (last tick)
+	panes       map[string]bool // our panes' terminals (last tick)
+	panesAt     time.Time
+	screens     screenCache // Run's goroutine only
 	// lookFailed: tmux listings that failed in a row (Run's goroutine only).
 	lookFailed int
 
@@ -226,7 +228,7 @@ func (d *Daemon) tick(n int) {
 			return false // mirrored by WatchCodex
 		}
 		r := pre[e.A.ID]
-		changed := claude.ApplyTail(e, r.tail)
+		changed := applyReport(e, r.tail)
 		alive := live[e.TmuxName]
 		if alive && tmuxActive(*e, activity[e.TmuxName]) && e.MarkActiveStep(activity[e.TmuxName]) {
 			changed = true
@@ -318,7 +320,7 @@ func (d *Daemon) tick(n int) {
 
 // ahead is what tick reads of one agent before it takes the store's lock.
 type ahead struct {
-	tail     claude.TailRead
+	tail     sessions.Report
 	subs     []model.Subagent
 	subsRead bool
 	// the turn claude.Settle looks at, read from turnOf
@@ -339,7 +341,7 @@ func (d *Daemon) readAhead(n int, live map[string]bool) map[string]ahead {
 		if e.External {
 			continue
 		}
-		a := ahead{tail: claude.ReadTail(e.Transcript, e.Offset)}
+		a := ahead{tail: d.source().Read(e.Transcript, e.TranscriptTail)}
 		alive := live[e.TmuxName]
 		if n%2 == 0 && alive && e.A.Tool == "claude" {
 			a.subs, a.subsRead = claude.Subagents(e.Transcript, e.RunSince(), time.Now()), true

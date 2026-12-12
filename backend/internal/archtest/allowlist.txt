@@ -41,7 +41,7 @@ internal/cpuguard calls time.Now                 # P02
 
 # internal/daemon
 internal/daemon -> internal/accounts             # I10: the daemon dissolves
-internal/daemon -> internal/claude               # I04: sessions.Source for Claude
+internal/daemon -> internal/claude               # I10: hooks, forms, options, session lookups (transcripts read through sessions.Source since I04)
 internal/daemon -> internal/cmux                 # I05 watcher; harness.go until I10
 internal/daemon -> internal/codex                # I05: sessions.Source for Codex
 internal/daemon -> internal/herdr                # I05 watcher; harness.go until I10

@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"errors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"log"
 	"os/exec"
 	"regexp"
@@ -207,3 +208,14 @@ func screenQuestion(screen string) (title, detail string) {
 	}
 	return keep[len(keep)-1], clipText(strings.Join(keep[:len(keep)-1], "\n"), 2000)
 }
+
+// source reads the deck's agents' transcripts (the sessions port).
+func (d *Daemon) source() sessions.Source {
+	if d.transcripts != nil {
+		return d.transcripts
+	}
+	return claude.Source{}
+}
+
+// applyReport folds a source's report into e; no report changes nothing.
+func applyReport(e *store.Entry, r sessions.Report) bool { return r != nil && r.Apply(e) }
