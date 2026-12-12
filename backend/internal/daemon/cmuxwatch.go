@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"log"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -85,18 +84,15 @@ func (d *Daemon) cmuxClient() cmuxAPI {
 	return cmux.Client{Socket: cmux.Socket()}
 }
 
-// cmuxErr logs the first refusal with what to change in cmux.
-func (d *Daemon) cmuxErr(err error) error {
-	if errors.Is(err, cmux.ErrDenied) {
-		d.cmux.mu.Lock()
-		first := !d.cmux.denied
-		d.cmux.denied = true
-		d.cmux.mu.Unlock()
-		if first {
-			log.Printf("cmux: %v", err)
-		}
+// cmuxDenied logs the first refusal with what to change in cmux.
+func (d *Daemon) cmuxDenied(err error) {
+	d.cmux.mu.Lock()
+	first := !d.cmux.denied
+	d.cmux.denied = true
+	d.cmux.mu.Unlock()
+	if first {
+		log.Printf("cmux: %v", err)
 	}
-	return err
 }
 
 // syncCmux puts cmux's running Claude sessions on the board, and takes off
@@ -133,8 +129,8 @@ func (d *Daemon) syncCmux(list []cmux.Session) {
 		var screen string
 		if s.Lifecycle == "needsInput" && cur.CmuxTurn != s.Updated {
 			var err error
-			if screen, err = d.cmuxClient().Screen(s.Surface); err != nil {
-				_ = d.cmuxErr(err)
+			if screen, err = d.cmuxClient().Screen(s.Surface); errors.Is(err, cmux.ErrDenied) {
+				d.cmuxDenied(err)
 			}
 		}
 		d.Store.Update(id, func(e *store.Entry) bool {
@@ -269,31 +265,6 @@ func samePrompt(a, b *model.Prompt) bool {
 }
 
 // ---- actions --------------------------------------------------------------
-
-// cmuxSend types the option's key into the agent's terminal.
-func (d *Daemon) cmuxSend(e store.Entry, key string) error {
-	return d.cmuxErr(d.cmuxClient().SendText(e.CmuxSurface, key))
-}
-
-// cmuxInterrupt presses Esc, which stops the agent's current turn.
-func (d *Daemon) cmuxInterrupt(e store.Entry) error {
-	return d.cmuxErr(d.cmuxClient().SendKey(e.CmuxSurface, "escape"))
-}
-
-// cmuxFocus shows the agent's terminal in cmux and brings cmux forward.
-// Without socket access it can only bring cmux forward.
-func (d *Daemon) cmuxFocus(e store.Entry) error {
-	d.Store.Update(e.A.ID, func(x *store.Entry) bool { was := x.A.Unseen; x.A.Unseen = false; return was })
-	err := d.cmuxClient().Focus(e.CmuxSurface)
-	if errors.Is(err, cmux.ErrDenied) {
-		_ = exec.Command("/usr/bin/open", "-b", "com.cmuxterm.app").Run()
-	}
-	if err != nil {
-		return d.cmuxErr(err)
-	}
-	log.Printf("focus %s (cmux)", e.A.ID)
-	return nil
-}
 
 // cmuxHide keeps a cmux agent off the board until its state changes.
 func (d *Daemon) cmuxHide(e store.Entry) {

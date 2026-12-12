@@ -105,6 +105,8 @@ var ErrDenied = errors.New("cmux lets only its own terminals use its socket: in 
 type Client struct {
 	Socket  string
 	Timeout time.Duration // per call; default 3 s
+	// Open brings the cmux app at a path forward; default `open -a`.
+	Open func(app string) error
 }
 
 type reply struct {
@@ -192,6 +194,9 @@ func (c Client) Focus(surface string) error {
 	}
 	if c.call(&id, "system.identify", map[string]any{}) != nil || !strings.HasSuffix(id.App, ".app") {
 		id.App = "/Applications/cmux.app"
+	}
+	if c.Open != nil {
+		return c.Open(id.App)
 	}
 	return exec.Command("/usr/bin/open", "-a", id.App).Run()
 }

@@ -344,27 +344,6 @@ func clipText(s string, n int) string {
 
 // ---- actions --------------------------------------------------------------
 
-// orcaFocus shows the agent's terminal in Orca and brings Orca forward.
-func (d *Daemon) orcaFocus(e store.Entry) error {
-	d.Store.Update(e.A.ID, func(x *store.Entry) bool { was := x.A.Unseen; x.A.Unseen = false; return was })
-	if err := d.orcaClient().Switch(e.OrcaTerminal); err != nil {
-		return err
-	}
-	_ = d.orcaClient().Front()
-	log.Printf("focus %s: orca terminal", e.A.ID)
-	return nil
-}
-
-// orcaSend types the option's key into the agent's Orca terminal.
-func (d *Daemon) orcaSend(e store.Entry, key string) error {
-	return d.orcaClient().Send(e.OrcaTerminal, key, false)
-}
-
-// orcaInterrupt sends Esc, which stops the agent's current turn.
-func (d *Daemon) orcaInterrupt(e store.Entry) error {
-	return d.orcaClient().Send(e.OrcaTerminal, "\x1b", false)
-}
-
 // orcaHide keeps an Orca agent off the board until it's active again.
 func (d *Daemon) orcaHide(e store.Entry) {
 	d.orca.mu.Lock()

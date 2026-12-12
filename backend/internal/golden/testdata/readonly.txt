@@ -1,0 +1,9 @@
+by hand (h4nd01)
+  http:      422 {"error":"the deck can't type into this session: this session runs in another terminal, and nothing can type into another app's terminal; start agents from the deck (agentctl new, or start_agent over MCP) to give them tasks"}
+  deck link: result 422 the deck can't type into this session: this session runs in another terminal, and nothing ca…
+codex app (c0dex1)
+  http:      422 {"error":"the deck can't type into this session: this is a Codex app session; give it tasks in the Codex app"}
+  deck link: result 422 the deck can't type into this session: this is a Codex app session; give it tasks in the Cod…
+no terminal (n0term)
+  http:      422 {"error":"the deck can't type into this session: the deck has no terminal for this agent"}
+  deck link: result 422 the deck can't type into this session: the deck has no terminal for this agent

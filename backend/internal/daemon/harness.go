@@ -3,38 +3,109 @@ package daemon
 import (
 	"errors"
 	"log"
+	"os/exec"
 	"regexp"
 	"strings"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
+	"github.com/brushknight/agents-deck/backend/internal/cmux"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
+	"github.com/brushknight/agents-deck/backend/internal/herdr"
 	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/orca"
 	"github.com/brushknight/agents-deck/backend/internal/store"
+	"github.com/brushknight/agents-deck/backend/internal/tmux"
 )
 
 // A harness is an app that runs coding agents itself (Orca, herdr, cmux).
 // Its watcher mirrors its agents onto the board with Agent.App set to the
-// app's name; what you do on the deck goes back through the app. Adding one:
-// docs/harnesses.md.
-type harness struct {
-	send      func(e store.Entry, key string) error  // types an answer's key
-	interrupt func(e store.Entry) error              // stops the current turn
-	focus     func(e store.Entry) error              // shows the agent on the Mac
-	hide      func(e store.Entry)                    // off the deck until it's active again
-	prompt    func(e store.Entry, text string) error // types a prompt and presses Enter
-}
+// app's name; what you do on the deck goes back through the app, by its
+// adapter of the terminal port. Adding one: docs/harnesses.md.
 
-// harnessOf is the app an agent runs in, if it runs in one.
-func (d *Daemon) harnessOf(e store.Entry) (harness, bool) {
+// appOf is the app an agent runs in, and the agent's handle there, if it
+// runs in one. The handle is read from the agent's record.
+func (d *Daemon) appOf(e store.Entry) (terminal.App, terminal.Handle, bool) {
 	switch e.A.App {
 	case "orca":
-		return harness{d.orcaSend, d.orcaInterrupt, d.orcaFocus, d.orcaHide, d.orcaPrompt}, true
+		return orca.Adapter{Client: d.orcaClient()}, terminal.Handle{App: "orca", ID: e.OrcaTerminal}, true
 	case "herdr":
-		return harness{d.herdrSend, d.herdrInterrupt, d.herdrFocus, d.herdrHide, d.herdrPrompt}, true
+		dial := func(socket string) herdr.AdapterClient { return d.herdrClient(socket) }
+		return herdr.Adapter{Dial: dial}, terminal.Handle{App: "herdr", ID: e.HerdrPane, Socket: e.HerdrSocket}, true
 	case "cmux":
-		return harness{d.cmuxSend, d.cmuxInterrupt, d.cmuxFocus, d.cmuxHide, d.cmuxPrompt}, true
+		return cmux.Adapter{Client: d.cmuxClient(), Sessions: d.cmuxSessions, Denied: d.cmuxDenied},
+			terminal.Handle{App: "cmux", ID: e.CmuxSurface}, true
 	}
-	return harness{}, false
+	return nil, terminal.Handle{}, false
+}
+
+// tmuxTerm is the deck's own tmux server, where it starts agents.
+func (d *Daemon) tmuxTerm() terminal.Terminal {
+	if d.term != nil {
+		return d.term
+	}
+	return tmux.Adapter{}
+}
+
+// tmuxHandle is an agent's session on the deck's tmux server.
+func tmuxHandle(e store.Entry) terminal.Handle { return terminal.Handle{ID: e.TmuxName} }
+
+// capture is the screen of an agent the deck runs, with back lines of history.
+func (d *Daemon) capture(e store.Entry, back int) string {
+	s, _ := d.tmuxTerm().Capture(tmuxHandle(e), back)
+	return s
+}
+
+// asKeys names keys for the terminal port.
+func asKeys(names []string) []terminal.Key {
+	keys := make([]terminal.Key, len(names))
+	for i, n := range names {
+		keys[i] = terminal.Key(n)
+	}
+	return keys
+}
+
+// focusInApp shows the agent in its app, then brings the app (or the
+// terminal the app runs in) forward.
+func (d *Daemon) focusInApp(t terminal.App, h terminal.Handle, e store.Entry) error {
+	d.Store.Update(e.A.ID, func(x *store.Entry) bool { was := x.A.Unseen; x.A.Unseen = false; return was })
+	err := t.Focus(h)
+	switch e.A.App {
+	case "orca":
+		if err != nil {
+			return err
+		}
+		_ = d.orcaClient().Front()
+		log.Printf("focus %s: orca terminal", e.A.ID)
+	case "herdr":
+		if err != nil {
+			return err
+		}
+		return d.herdrRaise(e)
+	case "cmux":
+		if errors.Is(err, cmux.ErrDenied) {
+			// Without socket access it can only bring cmux forward.
+			_ = exec.Command("/usr/bin/open", "-b", "com.cmuxterm.app").Run()
+		}
+		if err != nil {
+			return err
+		}
+		log.Printf("focus %s (cmux)", e.A.ID)
+	}
+	return err
+}
+
+// hideInApp keeps an agent an app runs off the board until it's active
+// again; it keeps running in its app.
+func (d *Daemon) hideInApp(e store.Entry) {
+	switch e.A.App {
+	case "orca":
+		d.orcaHide(e)
+	case "herdr":
+		d.herdrHide(e)
+	case "cmux":
+		d.cmuxHide(e)
+	}
 }
 
 // inApp: an agent mirrored from an app that runs it.
@@ -42,7 +113,7 @@ func inApp(e store.Entry) bool { return e.A.App != "" }
 
 // answerInApp checks the answer against the agent's open prompt and types it
 // through the app the agent runs in.
-func (d *Daemon) answerInApp(h harness, id, promptID, key string) error {
+func (d *Daemon) answerInApp(t terminal.App, h terminal.Handle, id, promptID, key string) error {
 	var e store.Entry
 	text := key
 	err := errors.New("")
@@ -50,13 +121,16 @@ func (d *Daemon) answerInApp(h harness, id, promptID, key string) error {
 		if _, err = agent.CheckAnswer(x.A.Status, x.A.Waiting, promptID, key); err == nil {
 			e = *x
 			text = claude.ScreenFormKey(x, key) // "next" on a pick-any tab is Tab
+			if text == "" {
+				err = agent.ErrBadKey // typing nothing would answer nothing
+			}
 		}
 		return false
 	})
 	if err != nil {
 		return err
 	}
-	if err := h.send(e, text); err != nil {
+	if err := t.Send(h, text); err != nil {
 		return err
 	}
 	d.Store.Update(id, func(x *store.Entry) bool {

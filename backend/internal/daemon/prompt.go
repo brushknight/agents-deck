@@ -7,11 +7,10 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/store"
-	"github.com/brushknight/agents-deck/backend/internal/tmux"
 )
 
 // Timings of sending a prompt, variables so tests can shorten them.
@@ -43,7 +42,7 @@ func (d *Daemon) prompt(id, text string, interrupt, ahead bool) error {
 	if !ok {
 		return apperrors.ErrAgentNotFound
 	}
-	h, inHarness := d.harnessOf(e)
+	app, h, inHarness := d.appOf(e)
 	how := prompt.Now
 	switch {
 	case interrupt:
@@ -70,12 +69,12 @@ func (d *Daemon) prompt(id, text string, interrupt, ahead bool) error {
 	}
 	switch {
 	case inHarness:
-		err = h.prompt(e, text)
+		err = typePrompt(app, h, text)
 	case e.TmuxName == "":
 		// Never let tmux pick a session: an empty target is its "current" one.
 		return fmt.Errorf("%w: the deck has no terminal for this agent", apperrors.ErrReadOnly)
 	default:
-		err = tmuxPrompt(e.TmuxName, text)
+		err = typePrompt(d.tmuxTerm(), tmuxHandle(e), text)
 	}
 	if err != nil {
 		return err
@@ -103,7 +102,7 @@ func (d *Daemon) WaitReady(id string, timeout time.Duration) error {
 		case model.Waiting:
 			return apperrors.ErrAgentAsking
 		}
-		screen := tmux.Capture(e.TmuxName, 0)
+		screen, _ := d.tmuxTerm().Capture(tmuxHandle(e), 0)
 		if screen != last {
 			last, still = screen, time.Now()
 		}
@@ -121,49 +120,12 @@ func (d *Daemon) WaitReady(id string, timeout time.Duration) error {
 	}
 }
 
-// tmuxPrompt pastes the text into the session, then presses Enter.
-func tmuxPrompt(name, text string) error {
-	if err := tmux.Paste(name, text); err != nil {
+// typePrompt types a prompt the way a person would: the text as one paste
+// (its newlines don't submit it), then Enter on its own.
+func typePrompt(t terminal.Terminal, h terminal.Handle, text string) error {
+	if err := t.Paste(h, text); err != nil {
 		return err
 	}
 	time.Sleep(beforeEnter)
-	return tmux.SendKeys(name, "", "Enter")
-}
-
-// bracketed wraps multi-line text in a bracketed paste, so an app that takes
-// raw text sees its newlines as part of it rather than as Enter.
-func bracketed(text string) string {
-	if !strings.Contains(text, "\n") {
-		return text
-	}
-	return "\x1b[200~" + text + "\x1b[201~"
-}
-
-// Typing a prompt through each app: the text, then Enter on its own.
-
-func (d *Daemon) herdrPrompt(e store.Entry, text string) error {
-	c := d.herdrClient(e.HerdrSocket)
-	if err := c.SendText(e.HerdrPane, bracketed(text)); err != nil {
-		return err
-	}
-	time.Sleep(beforeEnter)
-	return c.SendKeys(e.HerdrPane, "enter")
-}
-
-func (d *Daemon) cmuxPrompt(e store.Entry, text string) error {
-	c := d.cmuxClient()
-	if err := d.cmuxErr(c.SendText(e.CmuxSurface, bracketed(text))); err != nil {
-		return err
-	}
-	time.Sleep(beforeEnter)
-	return d.cmuxErr(c.SendKey(e.CmuxSurface, "enter"))
-}
-
-func (d *Daemon) orcaPrompt(e store.Entry, text string) error {
-	c := d.orcaClient()
-	if err := c.Send(e.OrcaTerminal, bracketed(text), false); err != nil {
-		return err
-	}
-	time.Sleep(beforeEnter)
-	return c.Send(e.OrcaTerminal, "\r", false)
+	return t.Send(h, "", terminal.Enter)
 }

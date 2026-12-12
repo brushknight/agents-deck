@@ -77,16 +77,28 @@ Test it against a fake: a socket in a temp folder (`herdr_test.go`, `cmux_test.g
 - Keep what the actions need (a socket path, a terminal id) in new `store.Entry` fields tagged
   `json:"-"`: mirrored agents are never saved.
 
-### 3. The actions: `harnessOf` in `backend/internal/daemon/harness.go`
+### 3. The actions: an adapter of the terminal port
 
-Add a case for the harness's name with four functions:
+What you do on the deck reaches the harness through the terminal port
+(`backend/internal/application/ports/out/terminal`). Give the client package an `Adapter` that
+implements `terminal.App`:
 
-| function | does |
+| method | does |
 |---|---|
-| `send(e, key)` | types an answer's key ("1", "2" …) into the agent's terminal. `answerInApp` has already checked the prompt and the key. |
-| `interrupt(e)` | presses Esc |
-| `focus(e)` | shows the agent's terminal in the harness and brings the harness forward; clears `A.Unseen` |
-| `hide(e)` | takes the agent off the deck until its state changes; it keeps running in the harness |
+| `Paste(h, text)` | types a prompt as one paste: bracketed when it has newlines (`terminal.Bracketed`), so they don't submit it |
+| `Send(h, text, keys...)` | types an answer's key ("1", "2" …) as it is, then presses keys by name (`Enter`, `Escape` to interrupt, `Tab`, `Up`, `Down`) |
+| `Capture(h, back)` | the agent's screen as text |
+| `Kill(h)` | refuses with `terminal.ErrAppRuns`: the harness runs the agent |
+| `List()` | the agents running in the harness |
+| `Focus(h)` | shows the agent's terminal in the harness |
+
+The handle (`terminal.Handle`) is read from the agent's record. Then add a case for the harness's name
+in `appOf`, `focusInApp` and `hideInApp` (`backend/internal/daemon/harness.go`): bringing the harness
+forward after focus, and taking the agent off the deck until its state changes (it keeps running in the
+harness), are the daemon's.
+
+Record the harness's answers in `terminaltest/testdata/<name>.json` beside the port, and run
+`terminaltest.Run` on the adapter, as `cmux/terminal_test.go` does. Tests never talk to the real harness.
 
 The web dashboard, the menu bar app, the desk panel and the boards need no changes: they show
 **open in &lt;name&gt;** for any agent with `app` set.
@@ -103,7 +115,7 @@ The web dashboard, the menu bar app, the desk panel and the boards need no chang
 
 ## Testing
 
-Unit tests with a fake client cover the mapping (`cmuxwatch_test.go`): a working agent, a question with
+The contract suite covers the adapter (section 3). Unit tests with a fake client cover the mapping (`cmuxwatch_test.go`): a working agent, a question with
 its options, an answer that types the key, a stale or wrong answer refused, interrupt, hide and come back,
 and the tile leaving when the agent does.
 
