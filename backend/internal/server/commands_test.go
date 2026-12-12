@@ -16,18 +16,36 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
-// The commands on the bus, with the body each route needs.
-var commandBodies = map[string]string{
-	"POST /v1/agents/{id}/answer":    `{"promptId": "p1", "key": "1"}`,
-	"POST /v1/agents/{id}/interrupt": "",
-	"POST /v1/agents/{id}/focus":     "",
-	"POST /v1/agents/{id}/dismiss":   "",
-	"POST /v1/agents/{id}/resume":    "",
+// The commands and queries on the bus: the body each route needs, and the
+// answer the test server gives (no hats book, pets off, the trick off, a
+// controller that can't add sessions, restore or hand over).
+var commandBodies = map[string]struct {
+	body string
+	code int
+}{
+	"POST /v1/agents/{id}/answer":    {`{"promptId": "p1", "key": "1"}`, 204},
+	"POST /v1/agents/{id}/interrupt": {"", 204},
+	"POST /v1/agents/{id}/focus":     {"", 204},
+	"POST /v1/agents/{id}/dismiss":   {"", 204},
+	"POST /v1/agents/{id}/resume":    {"", 204},
+	"POST /v1/agents/{id}/move":      {`{"slot": 3}`, 204},
+	"POST /v1/agents/{id}/attention": {`{"slot": 2}`, 409}, // a1 doesn't need you
+	"POST /v1/order":                 {`{"ids": ["a1"]}`, 204},
+	"GET /v1/hats":                   {"", 200},
+	"POST /v1/hats":                  {`{"folder": "/work/docs", "shape": "cap"}`, 501},
+	"POST /v1/agents/{id}/hat":       {`{"shape": "cap"}`, 400}, // a1 has no folder
+	"POST /v1/agents/{id}/pet/hatch": {"", 409},
+	"POST /v1/stash":                 {`{"ids": []}`, 204},
+	"POST /v1/magic/view":            {`{"ids": []}`, 204},
+	"GET /v1/live":                   {"", 200},
+	"POST /v1/live/{session}/add":    {"", 501},
+	"POST /v1/restore":               {"", 501},
+	"POST /v1/agents/{id}/handoff":   {`{"account": "work"}`, 501},
 }
 
-// Every command on the bus is in the list above, needs what its route
-// needs on the network listener (NeedScope), and has its route: a caller
-// with admin gets it through.
+// Every command and query on the bus is in the list above, needs what its
+// route needs on the network listener (NeedScope), and has its route: a
+// caller with admin gets the bus's answer.
 func TestCommandsMatchTheirRoutes(t *testing.T) {
 	s, _ := newTestServer()
 	boss, _ := s.Devices.Get("boss")
@@ -35,11 +53,11 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 	for _, m := range s.commands().Messages() {
 		names = append(names, m.Name())
 		method, pattern, _ := strings.Cut(m.Name(), " ")
-		path := strings.Replace(pattern, "{id}", "a1", 1)
+		path := strings.NewReplacer("{id}", "a1", "{session}", "s1").Replace(pattern)
 		if need := NeedScope(method, path); m.Need() != need {
 			t.Errorf("%s needs %s on the bus and %s on its route", m.Name(), m.Need(), need)
 		}
-		if code, out := s.Dispatch(boss, method, path, []byte(commandBodies[m.Name()])); code != http.StatusNoContent {
+		if code, out := s.Dispatch(boss, method, path, []byte(commandBodies[m.Name()].body)); code != commandBodies[m.Name()].code {
 			t.Errorf("%s: %d %s", m.Name(), code, out)
 		}
 	}

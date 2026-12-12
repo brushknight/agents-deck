@@ -26,8 +26,22 @@ func (s *Server) commands() *bus.Bus {
 		if s.Ctl != nil {
 			agentsvc.Register(s.bus, agentsvc.NewService(s.Ctl))
 		}
+		agentsvc.RegisterDeck(s.bus, agentsvc.NewDeck(s.deckParts))
 	})
 	return s.bus
+}
+
+// deckParts is what the deck's own commands work on: the store, hats and
+// pets, the magic trick's state, and what the controller can do.
+func (s *Server) deckParts() agentsvc.DeckParts {
+	p := agentsvc.DeckParts{Store: s.Store, Hats: s.Hats, Magic: heldStash{s}}
+	if s.Pets != nil {
+		p.Pets = s.Pets
+	}
+	p.Live, _ = s.Ctl.(Watcher)
+	p.Restore, _ = s.Ctl.(Restorer)
+	p.Handoff, _ = s.Ctl.(Handoffer)
+	return p
 }
 
 // send runs a command for r and writes its answer.

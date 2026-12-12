@@ -168,16 +168,23 @@ state, err := bus.Ask(ctx, b, deckstate.DeckStateQuery{...}) // a query
 - The bus is also a list: tests walk it to check that every command has its HTTP route, its Deck Link
   frame (or a written exemption) and its row in [protocol.md](protocol.md).
 
-What is in now: the bus, and answer, interrupt, focus, dismiss and resume on it
-(`application/services/agent`, which still hands each one to the daemon or the demo).
+What is in now: the bus, with these on it:
+
+- answer, interrupt, focus, dismiss and resume (`services/agent`, which still hands each one to the daemon
+  or the demo);
+- the deck's own commands (`agent_deck.go`): move, attention, order, hats, pet hatch, the magic trick's
+  take and view, adding a session started by hand, restore and hand over, and the hat and session lists.
+  A service says a refusal in its own words with `apperrors.With(kind, text)`; the kinds are
+  `ErrInvalid` (400), `ErrConflict` (409) and `ErrUnavailable` (501). Each handler still checks the
+  shape of its body and keeps its own error text for that.
 
 - Each listener builds the caller it checked, with its scope and surface (`Caller.Holding`): the unix
   socket and the dashboard hold `admin` on `Local`; a device, an MCP token, Telegram and another machine
   hold their own scope on `Network`. The bus never reads a scope from a name, and a request no listener
   checked has no scope, so the bus refuses it.
 - The bus shares the daemon's agent locks (`controller.Locker`), so a command, a prompt, a queued prompt
-  and a restart on one agent take turns. The wait ends with the request. `focus` is marked `Unlocked`:
-  raising a window types nothing.
+  and a restart on one agent take turns. The wait ends with the request. Hand over waits its turn too.
+  `focus`, move, attention, a hat and a pet hatch are marked `Unlocked`: they type nothing.
 - A refusal is `apperrors.ErrForbidden` or `apperrors.ErrLocalOnly` (403 on HTTP), and it is audited
   like any other outcome.
 - The HTTP API keeps writing each command's audit line and traffic with its HTTP status, as before; the

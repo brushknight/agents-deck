@@ -22,6 +22,25 @@ var (
 	ErrLocalOnly = errors.New("on this computer only")
 )
 
+// Kinds of refusal a service says in its own words (With): the request
+// can't be done as asked, can't be done now, or can't be done here.
+var (
+	ErrInvalid     = errors.New("not valid")
+	ErrConflict    = errors.New("not now")
+	ErrUnavailable = errors.New("not available")
+)
+
+// With is an error of kind (one of the errors here) that reads text.
+func With(kind error, text string) error { return &saidError{kind, text} }
+
+type saidError struct {
+	kind error
+	text string
+}
+
+func (e *saidError) Error() string { return e.text }
+func (e *saidError) Unwrap() error { return e.kind }
+
 // The agent rules (domain/agent).
 var (
 	ErrAgentBusy     = agent.ErrBusy
