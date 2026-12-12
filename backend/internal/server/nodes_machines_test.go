@@ -158,7 +158,12 @@ func TestRemoteAgentsInTheState(t *testing.T) {
 	runNode(t, a)
 	runNode(t, b)
 
-	waitFor(t, "studio's agent in attic's state", 2*time.Second, func() bool { _, ok := stateAgent(t, b, "k3f9a2@s"); return ok })
+	// The record comes over studio's link, reachable from attic's own
+	// heartbeat: wait for both.
+	waitFor(t, "studio's agent in attic's state", 2*time.Second, func() bool {
+		x, ok := stateAgent(t, b, "k3f9a2@s")
+		return ok && x["reachable"] == true
+	})
 	got, _ := stateAgent(t, b, "k3f9a2@s")
 	if got["machine"] != "studio" || got["machineTag"] != "s" || got["reachable"] != true || got["title"] != "shop api" || got["status"] != "idle" {
 		t.Fatalf("studio's agent on attic: %v", got)
@@ -283,19 +288,26 @@ func TestMachinesLocalRoutes(t *testing.T) {
 	}
 }
 
-// A machine whose address leads nowhere (a documentation address that
-// never answers) is listed, out of reach, and its calls wait.
+// A machine whose address accepts and never answers is listed out of reach,
+// with no version, once its heartbeats have timed out, and its calls wait.
+// The address is a silent relay on loopback: nothing leaves the machine.
 func TestMachineAtAnAddressThatNeverAnswers(t *testing.T) {
 	fast(t)
 	a, _, _, _, _ := pair(t)
-	_ = a.s.Node.SetAddress("attic", "192.0.2.10:7341")
+	silent := newRelay(t, "127.0.0.1:1") // never dialled: it answers no one
+	silent.mu.Lock()
+	silent.silent = true
+	silent.mu.Unlock()
+	_ = a.s.Node.SetAddress("attic", silent.addr)
 	runNode(t, a)
 	h := a.s.UnixHandler(nil)
-	waitFor(t, "listed out of reach", node.AwayAfter+time.Second, func() bool {
-		var l machinesList
-		getJSON(t, h, "/local/machines", &l)
-		return len(l.Machines) == 1 && l.Machines[0].Address == "192.0.2.10:7341" && !l.Machines[0].Reachable && !l.Machines[0].AwaySince.IsZero()
-	})
+	time.Sleep(node.AwayAfter + 200*time.Millisecond) // past at least one heartbeat's timeout
+	var l machinesList
+	getJSON(t, h, "/local/machines", &l)
+	if len(l.Machines) != 1 || l.Machines[0].Address != silent.addr || l.Machines[0].Reachable ||
+		l.Machines[0].AwaySince.IsZero() || l.Machines[0].Version != "" {
+		t.Fatalf("a machine that never answers: %+v", l.Machines)
+	}
 	if w := post(t, h, "/v1/agents/k3f9a2@a/prompt", `{"text":"later","mode":"now"}`); w.Code != http.StatusAccepted ||
 		!strings.Contains(w.Body.String(), `"waiting":"attic"`) || !strings.Contains(w.Body.String(), `"position":1`) {
 		t.Fatalf("prompt for a machine that never answers: %d %s", w.Code, w.Body)
