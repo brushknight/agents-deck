@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/limits"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -127,7 +128,12 @@ func (e *Entry) DisplayTitle() string {
 	return e.A.Title
 }
 
-// SetStatus changes status, stamping statusSince only on a real change.
+// Apply moves the agent to the status that follows ev (agent.Apply). Every
+// status change in the deck goes through it; SetStatus stays for building
+// fixtures in tests.
+func (e *Entry) Apply(ev agent.Event) { e.SetStatus(agent.Apply(e.A.Status, ev)) }
+
+// SetStatus sets the status, stamping statusSince only on a real change.
 func (e *Entry) SetStatus(s model.Status) {
 	if e.A.Status != s {
 		now := time.Now()

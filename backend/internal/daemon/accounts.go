@@ -11,6 +11,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -123,7 +124,7 @@ func (d *Daemon) Handoff(id, name string) (string, error) {
 	d.Store.Update(id, func(x *store.Entry) bool {
 		x.Account = to.Name
 		x.Transcript, x.Offset, x.Usage, x.Pending = path, 0, nil, ""
-		x.SetStatus(model.Starting)
+		x.Apply(agent.Launched)
 		x.Menu = false
 		x.A.Lost = false
 		x.A.StartedAt = time.Now().UTC() // the "still creating" grace period

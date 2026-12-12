@@ -211,13 +211,13 @@ func (d *Daemon) tick(n int) {
 		young := time.Since(e.A.StartedAt) < 3*time.Second // tmux session still being created
 		switch {
 		case !alive && !young && e.A.Status != model.Exited:
-			e.SetStatus(model.Exited)
+			e.Apply(agent.Ended)
 			died = append(died, e.A.ID)
 			changed = true
 		case !alive && e.A.Status == model.Exited && !e.A.Lost && d.exitedTTL() > 0 && time.Since(e.A.StatusSince) > d.exitedTTL():
 			gone = append(gone, store.Copy(e))
 		case alive && e.A.Status == model.Exited:
-			e.SetStatus(model.Idle) // e.g. the daemon restarted while tmux was briefly unreachable
+			e.Apply(agent.Done) // e.g. the daemon restarted while tmux was briefly unreachable
 			e.A.Lost = false
 			changed = true
 		}
@@ -439,9 +439,9 @@ func (d *Daemon) askOnScreen(e *store.Entry) bool {
 	screen := d.screens.read(e.TmuxName, 0)
 	if closed, answered := claude.AskClosed(screen); closed {
 		if answered {
-			e.SetStatus(model.Running) // PostToolUse follows
+			e.Apply(agent.Working) // PostToolUse follows
 		} else {
-			e.SetStatus(model.Idle) // declined: Claude's turn ends
+			e.Apply(agent.Done) // declined: Claude's turn ends
 		}
 		return true
 	}
@@ -454,7 +454,7 @@ func (d *Daemon) scanMenu(e *store.Entry) bool {
 	title, opts, ok := claude.ParseCursorMenu(d.screens.read(e.TmuxName, 0))
 	switch {
 	case ok && !e.Menu:
-		e.SetStatus(model.Waiting)
+		e.Apply(agent.Asked)
 		e.A.Waiting = &model.Prompt{ID: e.NextPromptID(), Kind: "permission", Title: title,
 			Context: claude.ShortPath(e.A.Cwd), Options: opts}
 		e.Menu = true
@@ -462,7 +462,7 @@ func (d *Daemon) scanMenu(e *store.Entry) bool {
 	case !ok && e.Menu:
 		e.Menu = false
 		if e.A.Status == model.Waiting {
-			e.SetStatus(model.Starting)
+			e.Apply(agent.Launched)
 		}
 		return true
 	}
@@ -586,7 +586,7 @@ func (d *Daemon) Create(o controller.CreateOpts) (string, error) {
 	}
 	if tool != "claude" && tool != "shell" && tool != "sim" {
 		// No hooks for other tools: show them as running until they exit.
-		d.Store.Update(id, func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
+		d.Store.Update(id, func(e *store.Entry) bool { e.Apply(agent.Working); return true })
 	}
 	return id, nil
 }
@@ -712,11 +712,11 @@ func (d *Daemon) answer(id, promptID, key string) error {
 		}
 		if e.Menu {
 			e.Menu = false
-			e.SetStatus(model.Starting)
+			e.Apply(agent.Launched)
 		} else if strings.HasPrefix(label, "no") {
-			e.SetStatus(model.Idle) // Claude stops and waits for instructions
+			e.Apply(agent.Done) // Claude stops and waits for instructions
 		} else {
-			e.SetStatus(model.Running)
+			e.Apply(agent.Working)
 		}
 		return true
 	})
@@ -747,7 +747,7 @@ func (d *Daemon) interrupt(id string) error {
 	}
 	d.Store.Update(id, func(e *store.Entry) bool {
 		if e.A.Status == model.Running || e.A.Status == model.Waiting {
-			e.SetStatus(model.Idle)
+			e.Apply(agent.Done)
 			return true
 		}
 		return false
@@ -884,7 +884,7 @@ func (d *Daemon) Adopt() {
 			if e.A.Status != model.Exited && !server && !e.Sim {
 				lost = append(lost, e.A.ID)
 			}
-			e.SetStatus(model.Exited)
+			e.Apply(agent.Ended)
 		}
 		return true
 	})

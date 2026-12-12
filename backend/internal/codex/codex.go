@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -237,20 +238,20 @@ func apply(e *store.Entry, kind string, p payload, at time.Time, replay bool) bo
 	case "event_msg":
 		switch p.Type {
 		case "task_started":
-			e.SetStatus(model.Running)
+			e.Apply(agent.Working)
 			e.A.Unseen = false
 			if p.Window > 0 {
 				e.A.Context.Window = p.Window
 			}
 			return true
 		case "task_complete":
-			e.SetStatus(model.Idle)
+			e.Apply(agent.Done)
 			// A turn that finished before we started watching isn't news.
 			e.A.Unseen = !replay
 			finishAnswer(e, p.LastMessage, at)
 			return true
 		case "turn_aborted":
-			e.SetStatus(model.Idle)
+			e.Apply(agent.Done)
 			e.Answer = "" // an interrupted turn leaves no answer: the one before stays
 			return true
 		case "token_count":
@@ -291,7 +292,7 @@ func apply(e *store.Entry, kind string, p payload, at time.Time, replay bool) bo
 			return toolCall(e, p)
 		case "function_call_output", "custom_tool_call_output":
 			if e.A.Status == model.Waiting {
-				e.SetStatus(model.Running) // the question was answered
+				e.Apply(agent.Working) // the question was answered
 				return true
 			}
 		case "reasoning":
@@ -341,19 +342,19 @@ func toolCall(e *store.Entry, p payload) bool {
 	}
 	switch p.Name {
 	case "request_user_input_async", "request_user_input":
-		e.SetStatus(model.Waiting)
+		e.Apply(agent.Asked)
 		e.A.Waiting = &model.Prompt{ID: e.NextPromptID(), Kind: "input", Title: question(arg), Context: "answer in the Codex app"}
 		return true
 	case "wait", "sleep":
 		return false
 	case "apply_patch":
-		e.SetStatus(model.Running)
+		e.Apply(agent.Working)
 		e.A.Activity = &model.Activity{Tool: "Edit", Detail: "apply patch"}
 	case "exec", "shell", "exec_command", "js":
-		e.SetStatus(model.Running)
+		e.Apply(agent.Working)
 		e.A.Activity = &model.Activity{Tool: "Bash", Detail: clip(firstLine(arg), 160)}
 	default:
-		e.SetStatus(model.Running)
+		e.Apply(agent.Working)
 		e.A.Activity = &model.Activity{Tool: p.Name}
 	}
 	return true
