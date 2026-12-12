@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -34,22 +33,7 @@ func linkCmd(args []string) error {
 		if len(args) != 2 {
 			return errors.New("usage: agentctl link rm <port>")
 		}
-		return editLinkPorts(func(ps []link.PortConfig) ([]link.PortConfig, error) {
-			out := ps[:0]
-			found := false
-			for _, p := range ps {
-				if p.Path == args[1] {
-					found = true
-					continue
-				}
-				out = append(out, p)
-			}
-			if !found {
-				return nil, fmt.Errorf("%s isn't registered", args[1])
-			}
-			fmt.Printf("%s removed: the daemon lets go of it within 2 seconds\n", args[1])
-			return out, nil
-		})
+		return printEdit(editConfig(server.ConfigEdit{Op: "link-rm", Port: args[1]}))
 	case "sim":
 		return linkSim(args[1:])
 	case "check":
@@ -163,49 +147,16 @@ func linkAdd(args []string) error {
 	if _, err := os.Stat(port); err != nil {
 		fmt.Fprintf(os.Stderr, "note: %s isn't there right now; it's used whenever it appears\n", port)
 	}
-	return editLinkPorts(func(ps []link.PortConfig) ([]link.PortConfig, error) {
-		for i, p := range ps {
-			if p.Path == port {
-				ps[i].Baud = *baud
-				fmt.Printf("%s: baud %d\n", port, *baud)
-				return ps, nil
-			}
-		}
-		fmt.Printf("%s registered: the daemon opens it within 2 seconds. A new board then waits for `agentctl devices approve <name>`.\n", port)
-		return append(ps, link.PortConfig{Path: port, Baud: *baud}), nil
-	})
+	return printEdit(editConfig(server.ConfigEdit{Op: "link-add", Port: port, Baud: *baud}))
 }
 
-// editLinkPorts rewrites config.json "link.ports", keeping every other key.
-func editLinkPorts(fn func([]link.PortConfig) ([]link.PortConfig, error)) error {
-	if err := paths.Ensure(); err != nil {
-		return err
-	}
-	cfg := map[string]any{}
-	if b, err := os.ReadFile(paths.Config()); err == nil {
-		if err := json.Unmarshal(b, &cfg); err != nil {
-			return fmt.Errorf("config.json is not valid JSON: %v", err)
-		}
-	}
-	ports, err := fn(loadConfig().Link.Ports)
+// printEdit shows what a config edit says it did.
+func printEdit(msg string, err error) error {
 	if err != nil {
 		return err
 	}
-	l, _ := cfg["link"].(map[string]any)
-	if l == nil {
-		l = map[string]any{}
-	}
-	l["ports"] = ports
-	cfg["link"] = l
-	b, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := paths.Config() + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, paths.Config())
+	fmt.Println(msg)
+	return nil
 }
 
 func parseFields(s string) (uint32, error) {

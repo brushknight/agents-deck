@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 )
@@ -216,39 +217,39 @@ func Of(name, transcript string) *model.Account {
 // Save writes the account list and default into config.json, keeping every
 // other key.
 func Save(list []Account, def string) error {
-	for _, a := range list {
-		if err := Validate(a); err != nil {
+	return Edit(func([]Account, string) ([]Account, string, error) { return list, def, nil })
+}
+
+// Edit changes the account list and default in config.json: fn gets them as
+// the file holds them now and answers the new ones, under config.json's one
+// lock (configfile), so an edit never works from an old list. Every other
+// key is kept.
+func Edit(fn func(list []Account, def string) ([]Account, string, error)) error {
+	return configfile.At(paths.Config()).Edit(func(cfg map[string]any) error {
+		var c config
+		configfile.Decode(cfg, "accounts", &c.Accounts)
+		configfile.Decode(cfg, "account", &c.Default)
+		list, def, err := fn(c.Accounts, c.Default)
+		if err != nil {
 			return err
 		}
-	}
-	cfg := map[string]any{}
-	if b, err := os.ReadFile(paths.Config()); err == nil {
-		if err := json.Unmarshal(b, &cfg); err != nil {
-			return fmt.Errorf("config.json is not valid JSON: %v", err)
+		for _, a := range list {
+			if err := Validate(a); err != nil {
+				return err
+			}
 		}
-	}
-	if len(list) == 0 {
-		delete(cfg, "accounts")
-	} else {
-		cfg["accounts"] = list
-	}
-	if def == "" {
-		delete(cfg, "account")
-	} else {
-		cfg["account"] = def
-	}
-	b, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := paths.Ensure(); err != nil {
-		return err
-	}
-	tmp := paths.Config() + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, paths.Config())
+		if len(list) == 0 {
+			delete(cfg, "accounts")
+		} else {
+			cfg["accounts"] = list
+		}
+		if def == "" {
+			delete(cfg, "account")
+		} else {
+			cfg["account"] = def
+		}
+		return nil
+	})
 }
 
 // ---- handing a session over -------------------------------------------------

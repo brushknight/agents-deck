@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -137,7 +138,7 @@ func (b *Book) overrides() map[string]Override {
 }
 
 // Set stores a manual hat for folder (auto: removes it), keeping every other
-// key of config.json.
+// key of config.json. It edits through config.json's one owner (configfile).
 func (b *Book) Set(folder, shape, color string, auto bool) error {
 	folder = Clean(folder)
 	if folder == "" {
@@ -148,44 +149,28 @@ func (b *Book) Set(folder, shape, color string, auto bool) error {
 			return err
 		}
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	cfg := map[string]any{}
-	if raw, err := os.ReadFile(b.Path); err == nil {
-		if err := json.Unmarshal(raw, &cfg); err != nil {
-			return fmt.Errorf("config.json is not valid JSON: %v", err)
+	err := configfile.At(b.Path).Edit(func(cfg map[string]any) error {
+		all := map[string]Override{}
+		configfile.Decode(cfg, "hats", &all)
+		if all == nil { // "hats": null
+			all = map[string]Override{}
 		}
-	}
-	all := map[string]Override{}
-	if raw, err := json.Marshal(cfg["hats"]); err == nil {
-		_ = json.Unmarshal(raw, &all)
-	}
-	if all == nil { // "hats" missing: null decodes to a nil map
-		all = map[string]Override{}
-	}
-	if auto {
-		delete(all, folder)
-	} else {
-		all[folder] = Override{Shape: shape, Color: color}
-	}
-	if len(all) == 0 {
-		delete(cfg, "hats")
-	} else {
-		cfg["hats"] = all
-	}
-	out, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(b.Path), 0o700); err != nil {
-		return err
-	}
-	tmp := b.Path + ".tmp"
-	if err := os.WriteFile(tmp, append(out, '\n'), 0o600); err != nil {
-		return err
-	}
+		if auto {
+			delete(all, folder)
+		} else {
+			all[folder] = Override{Shape: shape, Color: color}
+		}
+		if len(all) == 0 {
+			delete(cfg, "hats")
+		} else {
+			cfg["hats"] = all
+		}
+		return nil
+	})
+	b.mu.Lock()
 	b.over = nil // re-read on the next lookup
-	return os.Rename(tmp, b.Path)
+	b.mu.Unlock()
+	return err
 }
 
 // Folders lists the overridden folders, sorted.

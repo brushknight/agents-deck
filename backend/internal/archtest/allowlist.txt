@@ -56,7 +56,6 @@ internal/daemon -> internal/proc                 # I10
 internal/daemon -> internal/term                 # I10
 internal/daemon -> internal/tmux                 # I03
 internal/daemon -> os/exec                       # I10
-internal/daemon calls os.Rename                  # config.json in settings.go # removed by R03
 
 # internal/devices
 internal/devices -> internal/infrastructure/filestore # devices.json, mcp-tokens.json # removed by M02
@@ -65,8 +64,8 @@ internal/devices -> internal/infrastructure/filestore # devices.json, mcp-tokens
 internal/firmware calls os.Rename                # removed by H01
 
 # internal/hats
+internal/hats -> internal/infrastructure/configfile # config.json # removed by P01
 internal/hats -> os                              # removed by P01
-internal/hats calls os.Rename                    # config.json # removed by R03
 
 # internal/limits
 internal/limits -> os                            # removed by P02
