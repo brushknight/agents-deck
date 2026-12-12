@@ -131,8 +131,13 @@ func runService(args []string, stop <-chan struct{}) error {
 	// each wire function). Their goroutines start only once all are wired
 	// (w.start), and stop on w.ctx; w.shutdown saves the state last.
 	w := &wiring{demoMode: demoMode, still: still, fixture: fixture, logFile: logFile, cfg: cfg, host: host, self: self}
-	w.ctx, w.cancel = context.WithCancel(context.Background())
-	w.errc = make(chan error, 4)
+	w.begin() // wire_run.go
+	// Signals are caught from here until the stop is over: a second SIGTERM
+	// or SIGHUP while it runs (a closing terminal sends more than one) is
+	// swallowed, not the default kill. So signal.Stop is deferred first.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	defer signal.Stop(sig)
 	defer w.shutdown()                 // also when an area fails: what started stops, the state is saved
 	if err := w.agents(); err != nil { // wire_agents.go
 		return err
@@ -163,9 +168,6 @@ func runService(args []string, stop <-chan struct{}) error {
 	w.run("stall watch", func(ctx context.Context) { watchStalls(ctx, paths.Socket()) }) // watchdog.go
 
 	// Everything is wired: now the goroutines start.
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
-	defer signal.Stop(sig)
 	w.start()
 	select {
 	case err := <-w.errc:

@@ -4,10 +4,16 @@ import (
 	"context"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/pets"
+	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // A background job that panics is logged with its stack and starts again;
@@ -50,5 +56,91 @@ func TestJobsRecoverAndStop(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "goroutine") {
 		t.Error("no stack logged")
+	}
+}
+
+// stopRig is a wiring with a real store and pets book in a temp folder;
+// the store saves only when the stop flushes it.
+func stopRig(t *testing.T) (w *wiring, agentsFile, petsFile string) {
+	t.Helper()
+	dir := t.TempDir()
+	agentsFile, petsFile = filepath.Join(dir, "agents.json"), filepath.Join(dir, "pets.json")
+	w = &wiring{}
+	w.begin()
+	w.st = store.New(agentsFile, "made-up", "0")
+	w.st.Close() // no saver: only the stop's flush writes agents.json
+	w.petBook = pets.Open(petsFile, func() pets.Config { return pets.Defaults() })
+	return w, agentsFile, petsFile
+}
+
+// The order of a stop: the root context ends; Telegram finishes its
+// delivery while the jobs end; then the areas' stops; then the state is
+// saved, with what Telegram and the jobs did last in it; the pets too.
+func TestStopOrder(t *testing.T) {
+	w, agentsFile, petsFile := stopRig(t)
+	var mu sync.Mutex
+	var order []string
+	note := func(s string) { mu.Lock(); order = append(order, s); mu.Unlock() }
+	w.st.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "made-up one"}})
+	w.petBook.Feed([]pets.Sight{{ID: "a1", Session: "made-up-session", Status: model.Running}}) // a pet to save
+	w.stopTelegram = func() {
+		if w.ctx.Err() == nil {
+			note("telegram before the context ended")
+		}
+		time.Sleep(100 * time.Millisecond) // a delivery under way
+		w.st.Add(&store.Entry{A: model.Agent{ID: "a2", Title: "made-up from telegram"}})
+		note("telegram")
+	}
+	w.run("queue", func(ctx context.Context) {
+		<-ctx.Done()
+		time.Sleep(200 * time.Millisecond) // its last delivery
+		w.st.Add(&store.Entry{A: model.Agent{ID: "a3", Title: "made-up from the queue"}})
+		note("job")
+	})
+	w.onStop(func() {
+		if _, err := os.Stat(agentsFile); err == nil {
+			note("saved before the areas stopped")
+		}
+		note("area")
+	})
+	w.start()
+	w.shutdown()
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(order, " ") != "telegram job area" {
+		t.Errorf("order %q", order)
+	}
+	b, _ := os.ReadFile(agentsFile)
+	for _, id := range []string{"a1", "a2", "a3"} {
+		if !strings.Contains(string(b), `"`+id+`"`) {
+			t.Errorf("%s is not in the saved state: %s", id, b)
+		}
+	}
+	if _, err := os.Stat(petsFile); err != nil {
+		t.Errorf("pets not saved: %v", err)
+	}
+}
+
+// A job that ignores the stop and a Telegram stop that hangs: the stop
+// still ends within stopWait (both waited for together, not one after the
+// other), and the state is saved.
+func TestStopIsBounded(t *testing.T) {
+	w, agentsFile, _ := stopRig(t)
+	old := stopWait
+	stopWait = 300 * time.Millisecond
+	t.Cleanup(func() { stopWait = old })
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	w.st.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "made-up one"}})
+	w.stopTelegram = func() { time.Sleep(250 * time.Millisecond) }
+	w.run("stuck", func(context.Context) { <-release })
+	w.start()
+	t0 := time.Now()
+	w.shutdown()
+	if d := time.Since(t0); d > 450*time.Millisecond {
+		t.Errorf("the stop took %v for a %v bound", d, stopWait)
+	}
+	if b, _ := os.ReadFile(agentsFile); !strings.Contains(string(b), `"a1"`) {
+		t.Errorf("not saved: %s", b)
 	}
 }

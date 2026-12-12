@@ -17,6 +17,13 @@ import (
 // of them stop on the one root context (w.ctx); w.shutdown ends it, waits
 // for them, runs the areas' own stops and saves the state last.
 
+// begin makes the root context every goroutine of serve stops on. It is
+// the one context.Background of the wiring (archtest holds that).
+func (w *wiring) begin() {
+	w.ctx, w.cancel = context.WithCancel(context.Background())
+	w.errc = make(chan error, 4)
+}
+
 type job struct {
 	name string
 	fn   func(ctx context.Context)
@@ -84,23 +91,32 @@ func panicked(ctx context.Context, j job) (p bool) {
 	return false
 }
 
-// stopWait is how long a stop waits for the background work to end.
+// stopWait bounds the wait of a stop for the Telegram bridges and the
+// background work together, so a whole stop stays well under launchd's
+// 20 s before it kills the service.
 var stopWait = 15 * time.Second
 
+// stopping is called as a stop begins (tests hold the stop there).
+var stopping = func() {}
+
 // shutdown stops serve's work, once: the root context ends (listeners shut
-// down, loops return), the Telegram bridges finish a delivery under way,
-// every goroutine is waited for, the areas' stops run in reverse order, and
-// the state is saved last.
+// down, loops return), the Telegram bridges finish a delivery under way
+// while every goroutine is waited for, both within stopWait; then the
+// areas' stops run in reverse order, and the state is saved last.
 func (w *wiring) shutdown() {
 	w.stopOnce.Do(func() {
+		stopping()
 		if w.cancel != nil {
 			w.cancel()
 		}
-		if w.stopTelegram != nil {
-			w.stopTelegram()
-		}
 		done := make(chan struct{})
-		go func() { w.bg.Wait(); close(done) }()
+		go func() {
+			if w.stopTelegram != nil {
+				w.stopTelegram()
+			}
+			w.bg.Wait()
+			close(done)
+		}()
 		select {
 		case <-done:
 		case <-time.After(stopWait):

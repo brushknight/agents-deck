@@ -94,6 +94,7 @@ type Daemon struct {
 	lookFailed int
 
 	lastAutoRestore time.Time
+	restoreReq      chan struct{} // an auto-restore is due (AutoRestores runs it); under mu
 	live            liveWatch
 	limits          *limits.Book   // usage limits the tools report (limits.go)
 	limitsKeep      *limits.Keeper // writes them to limits.json

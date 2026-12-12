@@ -59,8 +59,9 @@ func (w *wiring) agents() error {
 		if d.Isolated {
 			log.Printf("test deck (%s): not watching other apps (Orca, cmux, herdr, Codex, Claude sessions started elsewhere)", paths.Data())
 		}
-		d.Adopt()
+		d.Adopt() // agents lost with the tmux server: AutoRestores brings them back
 		w.run("agents", d.Run)
+		w.run("auto-restore", d.AutoRestores)
 		w.run("codex", d.WatchCodex)
 		w.run("limits", d.WatchLimits)
 		if d.Cfg.UsageEverySession {
