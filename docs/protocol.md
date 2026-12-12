@@ -444,7 +444,8 @@ the owner set. It starts closed: the dashboard on `127.0.0.1` and the unix socke
 listener (no paired devices or other machines over the network) and no Codex, Orca, herdr or cmux
 watchers. Nothing is half read: every other setting (restore, sessions, accounts, hats, pets, serial
 ports) is at its default, so lost agents are not started again by themselves and no session joins by
-itself. Nothing writes over the file: Settings, `agentctl set` and the other edits are refused. The
+itself. Nothing writes over the file: Settings, `agentctl set` and the other edits are refused, and so
+are they when the file breaks while the deck runs, though the deck stays open until it restarts. The
 log, the dashboard (`configProblem` in `/admin/v1/system` and `/admin/v1/settings`, and the Agents page),
 `agentctl status` and `agentctl doctor` say what to fix. Fix the file, then restart the service: the
 deck stays closed until it restarts, even if the file is fixed while it runs. While it is closed, agents

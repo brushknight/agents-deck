@@ -11,6 +11,7 @@
 package configfile
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,7 +28,8 @@ import (
 type File struct {
 	path   string
 	mu     sync.Mutex
-	broken atomic.Pointer[error] // set by MarkBroken, for the life of the process
+	broken atomic.Pointer[error]                   // set by MarkBroken, for the life of the process
+	check  atomic.Pointer[func(data []byte) error] // the typed read's own check (SetCheck)
 }
 
 var files sync.Map // clean path -> *File
@@ -53,6 +55,11 @@ func (f *File) MarkBroken(why error) {
 	}
 }
 
+// SetCheck gives the file the check the process's typed read makes (a
+// value of the wrong type for a key it knows). A file that fails it is
+// broken now, as at the start: read as empty, and every edit refused.
+func (f *File) SetCheck(check func(data []byte) error) { f.check.Store(&check) }
+
 // Broken is why the process started on a broken file, or nil.
 func (f *File) Broken() error {
 	if p := f.broken.Load(); p != nil {
@@ -61,9 +68,12 @@ func (f *File) Broken() error {
 	return nil
 }
 
-// Read is the whole file. A file that is missing, or isn't JSON, reads as
-// empty (an edit then refuses, so the file is kept), and so does any file
-// once it is marked broken.
+// Read is the whole file. A missing file reads as empty. So does a broken
+// one: a file that can't be read, isn't a JSON object (null and an empty
+// file too), fails the check (SetCheck) or links to nothing, and any file
+// once it is marked broken; an edit then refuses, so the file is kept.
+// Broken is decided on each read, not only at the start: a file that
+// breaks while the service runs is never written over either.
 func (f *File) Read() map[string]any {
 	cfg, _ := f.read()
 	return cfg
@@ -76,16 +86,24 @@ func (f *File) read() (map[string]any, error) {
 	}
 	b, err := os.ReadFile(f.path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return cfg, nil
+		if _, lerr := os.Lstat(f.path); lerr != nil {
+			return cfg, nil // no file at all: the first run
+		}
+		return cfg, errors.New("config.json links to a file that isn't there: fix it first")
 	}
 	if err != nil {
 		return cfg, fmt.Errorf("config.json can't be read: %v", err)
 	}
-	if err := json.Unmarshal(b, &cfg); err != nil {
+	if t := bytes.TrimSpace(b); len(t) == 0 || t[0] != '{' {
+		return cfg, errors.New("config.json isn't a JSON object: fix it first")
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil || cfg == nil {
 		return map[string]any{}, fmt.Errorf("config.json is not valid JSON: %v", err)
 	}
-	if cfg == nil { // the file holds null
-		cfg = map[string]any{}
+	if c := f.check.Load(); c != nil {
+		if err := (*c)(b); err != nil {
+			return map[string]any{}, fmt.Errorf("config.json is broken (%v): fix it first", err)
+		}
 	}
 	return cfg, nil
 }

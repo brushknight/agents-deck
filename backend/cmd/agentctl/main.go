@@ -1214,7 +1214,9 @@ func lanIPs() []string {
 // the admin page) and nothing writes over it.
 func startConfig() fileConfig {
 	cfg := loadConfig()
-	configfile.At(paths.Config()).MarkBroken(cfg.Broken)
+	file := configfile.At(paths.Config())
+	file.MarkBroken(cfg.Broken)
+	file.SetCheck(func(b []byte) error { var c fileConfig; return json.Unmarshal(b, &c) }) // a file that breaks later
 	daemon.ConfigBroken = func() bool { return configfile.At(paths.Config()).Broken() != nil }
 	return cfg
 }

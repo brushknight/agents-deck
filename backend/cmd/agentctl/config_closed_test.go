@@ -237,12 +237,14 @@ func TestBrokenConfigStatusAndServe(t *testing.T) {
 	body, _ := os.ReadFile(filepath.Join(data, "config.json"))
 	for _, cmd := range []string{"status", "doctor"} {
 		out, _ := run(t, env, cmd)
-		if !strings.Contains(out, "config.json is broken") || !strings.Contains(out, "starts closed") {
+		if !strings.Contains(out, "config.json is broken") || !strings.Contains(out, "starts closed") ||
+			strings.Contains(out, "won't start on the default tmux server") { // it reports, it isn't refused
 			t.Errorf("%s:\n%s", cmd, out)
 		}
 	}
 	// Every command that would use the tmux server refuses, with the same
-	// line, and leaves the file as it is.
+	// line, and leaves the file as it is. It is main's refusal: set's own
+	// (editConfig) says something else.
 	for _, args := range [][]string{{"set", "mouse", "native"}, {"attach", "k3f9a2"}, {"new", "-t", "x", data}, {"ls"}} {
 		out, err := run(t, env, args...)
 		if err == nil || !strings.Contains(out, "won't start on the default tmux server") {
@@ -368,4 +370,19 @@ func brokenDeck(t *testing.T) (bin, data string, env []string) {
 		env = append(env, kv)
 	}
 	return bin, data, env
+}
+
+// The commands a test deck with a broken config.json still runs are these,
+// and no more: each only reports, or never touches tmux.
+func TestReportsOnlyIsShort(t *testing.T) {
+	want := map[string]bool{"status": true, "doctor": true, "serve": true,
+		"version": true, "--version": true, "help": true, "-h": true, "--help": true}
+	if len(reportsOnly) != len(want) {
+		t.Errorf("reportsOnly: %v", reportsOnly)
+	}
+	for cmd := range reportsOnly {
+		if !want[cmd] {
+			t.Errorf("%s runs on a broken test deck", cmd)
+		}
+	}
 }
