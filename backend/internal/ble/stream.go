@@ -106,7 +106,9 @@ func (s *Stream) Read(p []byte) (int, error) {
 }
 
 // creditWait is how long a write waits for the board to take the bytes
-// sent before (the helper's "sent") until the link counts as stuck.
+// sent before (the helper's "sent") until the link counts as stuck and is
+// closed. A Deck Link session gives up on a frame after link.WriteTimeout
+// (10 s) and closes the stream itself first; this is for any other writer.
 var creditWait = 15 * time.Second
 
 var errNoCredit = errors.New("the board stopped taking bytes")
@@ -120,7 +122,7 @@ func (s *Stream) Write(p []byte) (int, error) {
 		if s.err == nil && s.inflight+n > window {
 			// A board that stops taking bytes ends the link after
 			// creditWait, instead of holding this write for good.
-			t := time.AfterFunc(creditWait, func() { s.fail(errNoCredit) })
+			t := time.AfterFunc(creditWait, func() { s.end(errNoCredit) })
 			for s.err == nil && s.inflight+n > window {
 				s.cond.Wait()
 			}
@@ -145,13 +147,19 @@ func (s *Stream) Write(p []byte) (int, error) {
 
 // Close disconnects the board.
 func (s *Stream) Close() error {
+	s.end(io.EOF)
+	return nil
+}
+
+// end disconnects the board, the stream ending with err: the central lets
+// go of it (so the board can connect again) and the helper is told.
+func (s *Stream) end(err error) {
 	select {
 	case <-s.done:
-		return nil
+		return
 	default:
 	}
 	s.c.drop(s.ID, s)
-	s.fail(io.EOF)
 	_ = s.c.send(map[string]any{"op": "disconnect", "id": s.ID})
-	return nil
+	s.fail(err) // last: a write waiting on the stream returns once all is done
 }

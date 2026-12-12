@@ -35,7 +35,7 @@ type PortConfig struct {
 type PortStatus struct {
 	Path    string    `json:"path"`
 	Baud    int       `json:"baud"`
-	State   string    `json:"state"` // connected | waiting for the board | not plugged in | in use by <program> | error
+	State   string    `json:"state"` // connected | waiting for the board | waiting for the board to take bytes | not plugged in | in use by <program> | error
 	Board   string    `json:"board,omitempty"`
 	Since   time.Time `json:"since,omitzero"`
 	Problem string    `json:"problem,omitempty"`
@@ -52,6 +52,8 @@ type Manager struct {
 	// Holders names, for each of the given ports, another program that has
 	// it open (nil: otherUsers, which asks lsof).
 	Holders func(paths []string) map[string]string
+	// Open opens a port (nil: OpenPort).
+	Open func(path string, baud int) (io.ReadWriteCloser, error)
 
 	mu      sync.Mutex
 	running map[string]*portRun
@@ -76,7 +78,7 @@ func (m *Manager) Run(ctx context.Context) {
 	m.running, m.status = map[string]*portRun{}, map[string]PortStatus{}
 	m.mu.Unlock()
 	retry := map[string]time.Time{}
-	t := time.NewTicker(2 * time.Second)
+	t := time.NewTicker(tickEvery)
 	defer t.Stop()
 	for {
 		want := map[string]PortConfig{}
@@ -86,22 +88,28 @@ func (m *Manager) Run(ctx context.Context) {
 			}
 			want[p.Path] = p
 		}
+		// A port no longer wanted stops outside the lock (a stop waits for
+		// its session), and leaves Status only once it has: Admin.release
+		// waits for a port to leave Status before it opens the port itself.
 		m.mu.Lock()
-		var gone []*portRun // stopped after the lock: a stop waits for its session
+		gone := map[string]*portRun{}
 		for path, r := range m.running {
 			if _, ok := want[path]; !ok {
-				gone = append(gone, r)
+				gone[path] = r
 				delete(m.running, path)
 			}
 		}
 		for path := range m.status {
-			if _, ok := want[path]; !ok {
+			if _, ok := want[path]; !ok && gone[path] == nil {
 				delete(m.status, path)
 			}
 		}
 		m.mu.Unlock()
-		for _, r := range gone {
+		for path, r := range gone {
 			r.stop()
+			m.mu.Lock()
+			delete(m.status, path)
+			m.mu.Unlock()
 		}
 		// One lsof run for every port that needs a look this tick.
 		now := time.Now()
@@ -150,6 +158,9 @@ func (m *Manager) Run(ctx context.Context) {
 // The service's own flashing doesn't need any of this: it borrows the port
 // (Admin.release), and the deck lets go at once.
 var (
+	tickEvery   = 2 * time.Second // how often Run checks the ports
+	reopenAfter = 3 * time.Second // after a session ended, before the port opens again
+
 	quietAfter = 8 * time.Second
 	quietFirst = 4 * time.Second
 	quietMax   = time.Minute
@@ -224,11 +235,20 @@ func (m *Manager) check(ctx context.Context, p PortConfig, retry map[string]time
 	m.mu.Unlock()
 	if r != nil {
 		select {
-		case <-r.done: // the session ended (unplugged, I/O error)
+		case <-r.done: // the session ended (unplugged, I/O error, a stuck board)
+			if r.session.writePending() {
+				// A board that stopped reading still holds the deck's last
+				// write: closing a blocking port doesn't end it. Opening the
+				// port again would leave one more such write (and its open
+				// port) every round; wait until the board takes the bytes
+				// or is unplugged.
+				m.set(p, "waiting for the board to take bytes", "")
+				return
+			}
 			m.mu.Lock()
 			delete(m.running, p.Path)
 			m.mu.Unlock()
-			retry[p.Path] = time.Now().Add(3 * time.Second)
+			retry[p.Path] = time.Now().Add(reopenAfter)
 			return
 		default:
 		}
@@ -266,7 +286,11 @@ func (m *Manager) check(ctx context.Context, p PortConfig, retry map[string]time
 		retry[p.Path] = time.Now().Add(busyEvery)
 		return
 	}
-	f, err := OpenPort(p.Path, p.Baud)
+	open := m.Open
+	if open == nil {
+		open = OpenPort
+	}
+	f, err := open(p.Path, p.Baud)
 	if err != nil {
 		m.set(p, "error", err.Error())
 		retry[p.Path] = time.Now().Add(10 * time.Second)
