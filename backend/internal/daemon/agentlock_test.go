@@ -41,8 +41,8 @@ func TestTwoSendersOneAgent(t *testing.T) {
 	d := &Daemon{Store: store.New(nil, "test", "0")}
 	k := &keyLog{got: map[string][]string{}}
 	d.herdr.dial = func(string) herdrAPI { return k }
-	d.Store.Add(&store.Entry{HerdrPane: "w1:p2", A: model.Agent{ID: "h1", Tool: "claude", Status: model.Idle, External: true, App: "herdr"}})
-	d.Store.Add(&store.Entry{HerdrPane: "w1:p3", A: model.Agent{ID: "h2", Tool: "claude", Status: model.Idle, External: true, App: "herdr"}})
+	d.Store.Add(&store.Entry{Session: store.Herdr("", "w1:p2"), A: model.Agent{ID: "h1", Tool: "claude", Status: model.Idle, External: true, App: "herdr"}})
+	d.Store.Add(&store.Entry{Session: store.Herdr("", "w1:p3"), A: model.Agent{ID: "h2", Tool: "claude", Status: model.Idle, External: true, App: "herdr"}})
 
 	var wg sync.WaitGroup
 	for i := range 6 {
@@ -127,7 +127,7 @@ func TestAnswersAndInterruptsWaitTheirTurn(t *testing.T) {
 	d := &Daemon{Store: store.New(nil, "test", "0")}
 	k := &keyLog{got: map[string][]string{}}
 	d.herdr.dial = func(string) herdrAPI { return k }
-	d.Store.Add(&store.Entry{HerdrPane: "w1:p2", A: model.Agent{ID: "h1", Tool: "codex", Status: model.Running, External: true, App: "herdr"}})
+	d.Store.Add(&store.Entry{Session: store.Herdr("", "w1:p2"), A: model.Agent{ID: "h1", Tool: "codex", Status: model.Running, External: true, App: "herdr"}})
 
 	var wg sync.WaitGroup
 	var mu sync.Mutex

@@ -20,9 +20,8 @@ import (
 // Entry is one agent: the wire view plus private bookkeeping.
 type Entry struct {
 	A              model.Agent `json:"agent"`
-	SessionID      string      `json:"sessionId"`  // Claude session uuid
-	Transcript     string      `json:"transcript"` // Claude JSONL path, learned from hooks
-	TmuxName       string      `json:"tmuxName"`
+	SessionID      string      `json:"sessionId"`          // Claude session uuid
+	Transcript     string      `json:"transcript"`         // Claude JSONL path, learned from hooks
 	Sim            bool        `json:"sim,omitempty"`      // simulated agent (agentctl sim): never resumable, no history
 	TitleSet       bool        `json:"titleSet,omitempty"` // the user named it (-t): never auto-renamed
 	Account        string      `json:"account,omitempty"`  // the Claude account the deck started it in ("" = see its transcript)
@@ -35,14 +34,11 @@ type Entry struct {
 	CompactToIdle  bool        `json:"-"`                  // the running compaction started between turns: idle again after it
 	LiveTTY        string      `json:"-"`                  // a watched hand-started session: its terminal
 	LiveAttach     string      `json:"-"`                  // a watched background session: its `claude attach` id
-	OrcaTerminal   string      `json:"-"`                  // an agent in Orca: its terminal handle
-	OrcaPane       string      `json:"-"`                  // …and Orca's pane key (stable id)
-	OrcaTurn       int64       `json:"-"`                  // …stateStartedAt of the state its prompt was built for
-	HerdrSocket    string      `json:"-"`                  // an agent in herdr: its session's socket
-	HerdrPane      string      `json:"-"`                  // …its pane ("w1:p2"; changes when panes move)
-	HerdrTurn      int64       `json:"-"`                  // …state_change_seq of the state its prompt was built for
-	CmuxSurface    string      `json:"-"`                  // an agent in cmux: its terminal (surface id)
-	CmuxTurn       float64     `json:"-"`                  // …updatedAt of the hook report its prompt was built for
+
+	// Where it runs and how far the deck has read its transcript, one part
+	// per adapter (session.go). Its fields read as the entry's own
+	// (e.TmuxName, e.Offset).
+	Session
 
 	// The "Needs you" grid (attention.go). AttnHome is the spot it had last
 	// (1..16, 0 = none), kept while it is away and across restarts.
@@ -51,10 +47,6 @@ type Entry struct {
 	attnJoined  time.Time // when it came on the grid
 	attnLeaveAt time.Time // stopped needing you: leaves then (zero: not leaving)
 
-	// Transcript accounting (rebuilt from the file on restart).
-	Offset  int64               `json:"-"`
-	Usage   map[string]msgUsage `json:"-"` // message id -> last usage seen
-	Pending string              `json:"-"` // partial trailing line
 	// The reply so far of the turn in progress: becomes the agent's
 	// LastAnswer when the turn ends (claude.Tail).
 	Answer   string    `json:"-"`

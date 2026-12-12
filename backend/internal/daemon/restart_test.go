@@ -101,7 +101,7 @@ func addRestartAgent(t *testing.T, d *Daemon, f *restartTmux, id, session string
 			t.Fatal(err)
 		}
 	}
-	d.Store.Add(&store.Entry{TmuxName: "a-" + id, SessionID: session, Transcript: tr,
+	d.Store.Add(&store.Entry{Session: store.Tmux("a-" + id), SessionID: session, Transcript: tr,
 		A: model.Agent{ID: id, Title: "made-up " + id, Tool: "claude", Status: model.Idle, Cwd: dir, Folder: "work"}})
 	f.mu.Lock()
 	f.alive["a-"+id] = true
@@ -207,7 +207,7 @@ func TestRestartIdleKeepsGoing(t *testing.T) {
 	addRestartAgent(t, d, f, "good02", "41111111-2222-4333-8444-555555555555")
 	addRestartAgent(t, d, f, "busy01", "51111111-2222-4333-8444-555555555555")
 	d.Store.Update("busy01", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
-	d.Store.Add(&store.Entry{TmuxName: "a-shell1", A: model.Agent{ID: "shell1", Tool: "shell", Status: model.Idle}})
+	d.Store.Add(&store.Entry{Session: store.Tmux("a-shell1"), A: model.Agent{ID: "shell1", Tool: "shell", Status: model.Idle}})
 	f.resume["bad002"] = "quit"
 	res := d.RestartIdle(false)
 	got := map[string]model.RestartResult{}
@@ -254,7 +254,7 @@ func TestRestartRulesAndDryRun(t *testing.T) {
 	if r := d.Restart("nosuch", false, false); r.Result != model.RestartFailed || r.Reason != "no such agent" {
 		t.Fatalf("unknown: %+v", r)
 	}
-	d.Store.Add(&store.Entry{TmuxName: "a-ext001", SessionID: sessA, External: true, A: model.Agent{ID: "ext001", Tool: "claude", Status: model.Idle}})
+	d.Store.Add(&store.Entry{Session: store.Tmux("a-ext001"), SessionID: sessA, External: true, A: model.Agent{ID: "ext001", Tool: "claude", Status: model.Idle}})
 	if r := d.Restart("ext001", true, false); r.Result != model.RestartSkipped || !strings.Contains(r.Reason, "not started by the deck") {
 		t.Fatalf("watched: %+v", r)
 	}

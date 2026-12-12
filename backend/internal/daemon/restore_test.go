@@ -40,7 +40,7 @@ func TestLostWithTmuxAndRestore(t *testing.T) {
 	}
 	st.Place(b, 9) // restore must keep board positions
 	sim := store.NewID()
-	st.Add(&store.Entry{TmuxName: "a-" + sim, Sim: true, A: model.Agent{ID: sim, Tool: "claude", Status: model.Idle, Cwd: dir}})
+	st.Add(&store.Entry{Session: store.Tmux("a-" + sim), Sim: true, A: model.Agent{ID: sim, Tool: "claude", Status: model.Idle, Cwd: dir}})
 	if !tmux.ServerRunning() {
 		t.Fatal("tmux server should be up")
 	}
