@@ -214,3 +214,19 @@ func TestMachinesJoinScopeSetting(t *testing.T) {
 		}
 	}
 }
+
+// A machine called local, web or telegram can't join: it is told to take
+// another machineName. Nothing is added on either side.
+func TestMachineWithReservedNameCantJoin(t *testing.T) {
+	a, b := newDeck(t, "studio"), newDeck(t, "web")
+	code, _, err := a.s.Node.Invite()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.s.Node.Join(context.Background(), a.addr, code); err == nil || !strings.Contains(err.Error(), "kept for the deck itself") {
+		t.Fatalf("join as web: %v", err)
+	}
+	if _, ok := a.s.Devices.Get("web"); ok {
+		t.Error("a machine named web was added")
+	}
+}

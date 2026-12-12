@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"log"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/node"
@@ -23,7 +25,11 @@ func (w *wiring) node(ca *pki.CA, port string) error {
 		if name == "" {
 			name = node.MachineName(host)
 		}
-		if err := devices.ValidName(name); err != nil {
+		// A machine already called local, web or telegram keeps starting:
+		// it is told to rename itself instead.
+		if err := devices.ValidName(name); errors.Is(err, devices.ErrReservedName) {
+			log.Printf("this machine: %s (machineName in config.json)", devices.ReservedWarning(name))
+		} else if err != nil {
 			return fmt.Errorf("config.json machineName %q: %w", name, err)
 		}
 		srv.Node = &node.Manager{Name: name, Version: version, CA: ca, Devices: srv.Devices, Audit: srv.Audit,

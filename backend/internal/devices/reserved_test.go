@@ -1,0 +1,74 @@
+package devices
+
+import (
+	"bytes"
+	"errors"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The names the deck calls itself are refused, in any case, and so is any
+// mcp: name; names that only start like them are fine.
+func TestReservedNames(t *testing.T) {
+	for _, n := range []string{"local", "web", "telegram", "LOCAL", "Web", "Telegram", " local", "mcp:ci-bot", "MCP:x"} {
+		if err := ValidName(n); !errors.Is(err, ErrReservedName) {
+			t.Errorf("ValidName(%q) = %v, want ErrReservedName", n, err)
+		}
+	}
+	for _, n := range []string{"localhost", "local-2", "webcam", "telegram-panel", "mcp-board", "desk-panel"} {
+		if err := ValidName(n); err != nil {
+			t.Errorf("ValidName(%q) = %v", n, err)
+		}
+	}
+	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json")}
+	if err := r.AddNetwork("web", Act, "01", "ab"); !errors.Is(err, ErrReservedName) {
+		t.Errorf("AddNetwork(web): %v", err)
+	}
+	if err := r.AddNode("telegram", Admin, "02", "cd"); !errors.Is(err, ErrReservedName) {
+		t.Errorf("AddNode(telegram): %v", err)
+	}
+	if err := r.NewPairingCode("local", View, "c0de"); !errors.Is(err, ErrReservedName) {
+		t.Errorf("NewPairingCode(local): %v", err)
+	}
+	if !strings.Contains(ErrReservedName.Error(), "pick another name") {
+		t.Errorf("the error doesn't say what to do: %v", ErrReservedName)
+	}
+}
+
+// A device or machine saved under a reserved name before it was kept still
+// works, and loading it logs a line to pair it again under another name.
+func TestReservedNameAlreadySaved(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devices.json")
+	saved := `[{"name": "local", "kind": "network", "scope": "act", "created": "2026-11-01T10:00:00Z", "certSerial": "0a1b", "certFingerprint": "ff"},
+ {"name": "web", "kind": "node", "scope": "admin", "created": "2026-11-01T10:00:00Z", "certSerial": "0c2d", "certFingerprint": "ee"}]`
+	if err := os.WriteFile(path, []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	r := &Registry{Path: path}
+	if d, ok := r.ByCertSerial("0a1b"); !ok || d.Name != "local" || d.Scope != Act {
+		t.Fatalf("the device named local no longer connects: %+v %v", d, ok)
+	}
+	if d, ok := r.Get("web"); !ok || !d.Active() || d.Kind != Node {
+		t.Fatalf("the machine named web: %+v %v", d, ok)
+	}
+	// Joining again keeps it refused: it is told to take another name.
+	if err := r.AddNode("web", Admin, "0e3f", "dd"); !errors.Is(err, ErrReservedName) {
+		t.Errorf("AddNode(web) again: %v", err)
+	}
+	out := logs.String()
+	for _, n := range []string{`"local"`, `"web"`} {
+		if !strings.Contains(out, n+" is a name kept for the deck itself: it still works") {
+			t.Errorf("no warning for %s in the log:\n%s", n, out)
+		}
+	}
+	if strings.Count(out, "kept for the deck") != 2 {
+		t.Errorf("warned more than once a name:\n%s", out)
+	}
+}
