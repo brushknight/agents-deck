@@ -125,6 +125,12 @@ func TestNeedScope(t *testing.T) {
 		{"POST", "/v1/order", "act"}, {"POST", "/v1/hats", "act"}, {"POST", "/v1/agents/x/hat", "act"},
 		{"POST", "/v1/agents/x/dismiss", "admin"}, {"POST", "/v1/agents/x/resume", "admin"}, {"POST", "/v1/restore", "admin"},
 		{"POST", "/v1/live/s/add", "admin"}, {"POST", "/v1/agents/x/handoff", "admin"}, {"GET", "/v1/accounts", "view"},
+		{"POST", "/v1/agents/x/queue/q1/cancel", "act"}, {"POST", "/v1/agents/x/pet/hatch", "act"}, {"PUT", "/v1/map/positions", "act"},
+		{"POST", "/v1/agents/x@attic/prompt", "act"},
+		// A change no route is listed for needs admin.
+		{"POST", "/v1/agents/x/explode", "admin"}, {"DELETE", "/v1/agents/x/answer", "admin"}, {"POST", "/v1/agents//answer", "admin"},
+		{"POST", "/v1/agents/x/answer/more", "admin"}, {"POST", "/v1/agents/x/queue//cancel", "admin"}, {"PUT", "/v1/order", "admin"},
+		{"POST", "/v1/new-thing", "admin"},
 	} {
 		if got := NeedScope(c.method, c.path); string(got) != c.want {
 			t.Errorf("%s %s: %s, want %s", c.method, c.path, got, c.want)
