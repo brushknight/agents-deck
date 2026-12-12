@@ -21,6 +21,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
 	"github.com/brushknight/agents-deck/backend/internal/links"
@@ -107,19 +108,21 @@ type CreateOpts struct {
 	Patience int     `json:"patience,omitempty"` // sim only: seconds before auto-answering prompts
 }
 
-// Typed errors map to HTTP statuses.
+// Typed errors map to HTTP statuses. They live in application/apperrors
+// (the agent rules' in domain/agent); these names stay until the handlers
+// move.
 var (
-	ErrNotFound    = errors.New("no such agent")
-	ErrStalePrompt = errors.New("prompt changed")
-	ErrBadKey      = errors.New("not an option of the current prompt")
+	ErrNotFound    = apperrors.ErrAgentNotFound
+	ErrStalePrompt = apperrors.ErrStalePrompt
+	ErrBadKey      = apperrors.ErrBadKey
 	// Sending a prompt (POST /v1/agents/{id}/prompt).
-	ErrBusy     = errors.New("the agent is working on a turn: wait until it is idle, or send with interrupt to stop it first")
-	ErrAsking   = errors.New("the agent is waiting on a question: answer it instead (or send with interrupt to dismiss the question first)")
-	ErrStarting = errors.New("the agent is still starting: try again in a few seconds")
-	ErrExited   = errors.New("the agent has exited: resume it first")
+	ErrBusy     = apperrors.ErrAgentBusy
+	ErrAsking   = apperrors.ErrAgentAsking
+	ErrStarting = apperrors.ErrAgentStarting
+	ErrExited   = apperrors.ErrAgentExited
 	// ErrReadOnly: the session can't be typed into from the deck (it runs
 	// in another terminal or app). Errors that wrap it answer 422.
-	ErrReadOnly = errors.New("the deck can't type into this session")
+	ErrReadOnly = apperrors.ErrReadOnly
 )
 
 type Server struct {

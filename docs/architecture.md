@@ -94,7 +94,10 @@ Test files are not checked: a test may import what it needs to set the code up.
 - **Read models** in `application/readmodel/` build what screens read: the deck snapshot and the agent map.
 - **Errors** a transport can see are sentinels in `application/apperrors`. The rule errors are declared in
   the domain, beside the rule that returns them, and `apperrors` re-exports them, so a transport imports
-  one package. Their sentences stay as they are today.
+  one package. Their sentences stay as they are today. The first are in: `domain/agent` declares the
+  prompt and answer errors beside `CanTakePrompt`, `CheckAnswer` and `CanRestart`, and `apperrors`
+  re-exports them (`apperrors.ErrAgentBusy`); `server.ErrBusy` and friends stay as aliases until the
+  handlers move.
 - **Import aliases** name the layer: `agentsvc`, `agenthttp`, `agentfile`.
 - **Tests** sit beside the code. Fakes are hand-written, in `fakes_test.go`, named `fake<Role>`; test
   names read `TestService_<Behaviour>`. No mock library.

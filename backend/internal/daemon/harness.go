@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/claude"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
@@ -47,19 +47,9 @@ func (d *Daemon) answerInApp(h harness, id, promptID, key string) error {
 	text := key
 	err := errors.New("")
 	d.Store.Update(id, func(x *store.Entry) bool {
-		p := x.A.Waiting
-		if x.A.Status != model.Waiting || p == nil || p.ID != promptID {
-			err = server.ErrStalePrompt
-			return false
-		}
-		for _, o := range p.Options {
-			if o.Key == key {
-				err, e = nil, *x
-				text = claude.ScreenFormKey(x, key) // "next" on a pick-any tab is Tab
-			}
-		}
-		if err != nil && !errors.Is(err, server.ErrStalePrompt) {
-			err = server.ErrBadKey
+		if _, err = agent.CheckAnswer(x.A.Status, x.A.Waiting, promptID, key); err == nil {
+			e = *x
+			text = claude.ScreenFormKey(x, key) // "next" on a pick-any tab is Tab
 		}
 		return false
 	})

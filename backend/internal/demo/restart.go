@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -106,7 +107,7 @@ func (d *Demo) Restart(id string, force, dry bool) model.RestartResult {
 		return model.RestartResult{ID: id, Result: model.RestartFailed, Reason: "no such agent"}
 	}
 	res := model.RestartResult{ID: id, Title: titleOf(e)}
-	switch why := store.RestartRefusal(e, force, false); {
+	switch why := agent.CanRestart(e.Restartable(), force, false); {
 	case why != "":
 		res.Result, res.Reason = model.RestartSkipped, why
 	case dry:
@@ -129,7 +130,7 @@ func (d *Demo) RestartIdle(dry bool) []model.RestartResult {
 	var todo []string
 	for _, e := range entries {
 		res := model.RestartResult{ID: e.A.ID, Title: titleOf(e)}
-		switch why := store.RestartRefusal(e, false, false); {
+		switch why := agent.CanRestart(e.Restartable(), false, false); {
 		case why != "":
 			res.Result, res.Reason = model.RestartSkipped, why
 		case dry:

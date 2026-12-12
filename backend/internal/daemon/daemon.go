@@ -16,6 +16,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/header"
 	"github.com/brushknight/agents-deck/backend/internal/limits"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -521,16 +522,11 @@ func (d *Daemon) answer(id, promptID, key string) error {
 	err := errors.New("")
 	ok := d.Store.Update(id, func(e *store.Entry) bool {
 		p := e.A.Waiting
-		if e.A.Status != model.Waiting || p == nil || p.ID != promptID {
-			err = server.ErrStalePrompt
+		var o model.Option
+		if o, err = agent.CheckAnswer(e.A.Status, p, promptID, key); err != nil {
 			return false
 		}
-		for _, o := range p.Options {
-			if o.Key == key {
-				label = o.Label
-			}
-		}
-		if label == "" {
+		if label = o.Label; label == "" {
 			err = server.ErrBadKey
 			return false
 		}
