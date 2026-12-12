@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -40,7 +41,7 @@ func TestLinksFile(t *testing.T) {
 	if err := json.Unmarshal(raw, &f); err != nil || f.Version != 1 || len(f.Links) != 3 || f.Links[0] != (links.Pair{"k3f9a2", "m7q2xd"}) {
 		t.Errorf("file:\n%s", raw)
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(path); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", fi.Mode().Perm())
 	}
 	if ok, _ := b.Unlink("p4n8sa", "m7q2xd"); !ok {
@@ -53,6 +54,13 @@ func TestLinksFile(t *testing.T) {
 	b2, err := OpenLinks(path)
 	if err != nil || fmt.Sprint(b2.All()) != "[[k3f9a2 m7q2xd] [m7q2xd s1s4dm]]" {
 		t.Errorf("reopened: %v %v", b2.All(), err)
+	}
+	// A book read from the file saves to it too.
+	if ok, err := b2.Link("p4n8sa", "s1s4dm"); !ok || err != nil {
+		t.Fatalf("link on the reopened book: %v %v", ok, err)
+	}
+	if b3, _ := OpenLinks(path); fmt.Sprint(b3.All()) != "[[k3f9a2 m7q2xd] [m7q2xd s1s4dm] [p4n8sa s1s4dm]]" {
+		t.Errorf("the reopened book's link wasn't saved: %v", b3.All())
 	}
 	// Removing an agent removes its links.
 	if n, err := b.Drop("m7q2xd"); n != 2 || err != nil || len(b.All()) != 0 {
@@ -84,13 +92,17 @@ func TestLinksBadFiles(t *testing.T) {
 		if _, err := b.Link("k3f9a2", "m7q2xd"); err != nil {
 			t.Fatalf("%s: link: %v", name, err)
 		}
+		// The book after a bad file saves to the same file.
+		if got, err := OpenLinks(p); err != nil || fmt.Sprint(got.All()) != "[[k3f9a2 m7q2xd]]" {
+			t.Errorf("%s: the link wasn't saved: %v %v", name, got.All(), err)
+		}
 		bad, _ := filepath.Glob(p + ".bad-*")
 		if len(bad) != 1 {
 			t.Fatalf("%s: kept copies %v", name, bad)
 		}
 		raw, _ := os.ReadFile(bad[0])
 		fi, _ := os.Stat(bad[0])
-		if string(raw) != body || fi.Mode().Perm() != 0o600 {
+		if string(raw) != body || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 			t.Errorf("%s: kept copy changed: %q %v", name, raw, fi.Mode())
 		}
 		if !strings.Contains(err.Error(), filepath.Base(bad[0])) {
@@ -102,5 +114,16 @@ func TestLinksBadFiles(t *testing.T) {
 	os.WriteFile(p, []byte(`{"version": 1, "links": [["b1", "a1"], ["a1", "b1"], ["a1", "c1"]]}`), 0o600)
 	if b, err := OpenLinks(p); err != nil || fmt.Sprint(b.All()) != "[[a1 b1] [a1 c1]]" {
 		t.Errorf("repeats: %v %v", b.All(), err)
+	}
+}
+
+// A book with no file is a mistake: it says so, and keeps its links in memory.
+func TestLinksNoPath(t *testing.T) {
+	b, err := OpenLinks("")
+	if err == nil {
+		t.Error("no error")
+	}
+	if ok, err := b.Link("k3f9a2", "m7q2xd"); !ok || err != nil {
+		t.Errorf("link in memory: %v %v", ok, err)
 	}
 }

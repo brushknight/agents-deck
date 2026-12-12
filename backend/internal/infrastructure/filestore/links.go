@@ -14,7 +14,13 @@ import (
 // can't be read is kept beside it as links.json.bad-<unix time> (mode 0600)
 // and the book starts empty, so the next save can't wipe the links in it;
 // the error says where it went.
+//
+// A path "" is a mistake (a book in memory is links.New(nil, nil)): the
+// book it returns keeps its links in memory, and the error says so.
 func OpenLinks(path string) (*links.Book, error) {
+	if path == "" {
+		return links.New(nil, nil), errors.New("links: no file to keep them in: keeping them in memory, they are lost at a restart")
+	}
 	save := func(data []byte) error { return Write(path, data) }
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {

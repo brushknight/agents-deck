@@ -2,6 +2,7 @@ package links
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -34,5 +35,17 @@ func TestBookFull(t *testing.T) {
 	}
 	if ok, err := b.Link("a0", "b7"); ok || err != nil {
 		t.Errorf("one there already, when full: %v %v", ok, err)
+	}
+}
+
+// A book in a file opens with filestore.OpenLinks: Open with a path says so
+// and gives a book in memory.
+func TestOpenWithAPath(t *testing.T) {
+	b, err := Open("links.json")
+	if err == nil || !strings.Contains(err.Error(), "filestore.OpenLinks") {
+		t.Errorf("error: %v", err)
+	}
+	if ok, err := b.Link("k3f9a2", "m7q2xd"); !ok || err != nil {
+		t.Errorf("link in memory: %v %v", ok, err)
 	}
 }
