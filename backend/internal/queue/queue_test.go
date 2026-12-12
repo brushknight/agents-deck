@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func texts(l []Item) []string {
@@ -55,14 +56,19 @@ func TestOrderFrontAndCancel(t *testing.T) {
 		t.Fatal("cancelled twice")
 	}
 	next, _ := q.Next("k3f9a2")
-	if next.Text != "one" || !q.Take(next.ID) || q.Take(next.ID) {
-		t.Fatalf("next/take: %+v", next)
+	if ok, _ := q.Send(next.ID, time.Time{}, time.Now()); next.Text != "one" || !ok {
+		t.Fatalf("next/send: %+v", next)
 	}
-	q.PutBack(next)
+	if ok, _ := q.Send(next.ID, time.Time{}, time.Now()); ok {
+		t.Fatal("sent twice")
+	}
+	if err := q.PutBack(next); err != nil {
+		t.Fatal(err)
+	}
 	if got := texts(q.List("k3f9a2")); !same(got, []string{"one", "two"}) {
 		t.Fatalf("put back: %v", got)
 	}
-	if gone := q.Drop("k3f9a2"); len(gone) != 2 || q.Count("k3f9a2") != 0 || q.Count("h0m3l4") != 1 {
+	if gone, _ := q.Drop("k3f9a2"); len(gone) != 2 || q.Count("k3f9a2") != 0 || q.Count("h0m3l4") != 1 {
 		t.Fatalf("drop: %v", gone)
 	}
 }
