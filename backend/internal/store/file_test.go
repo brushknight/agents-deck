@@ -1,12 +1,17 @@
 package store
 
 import (
+	"bytes"
+	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
@@ -74,4 +79,74 @@ func TestFlushNeverWritesAnOlderSnapshotLast(t *testing.T) {
 			t.Fatalf("file has %q, the store %q", got.A.Title, want.A.Title)
 		}
 	}
+}
+
+// A Flush parked between its snapshot and its write holds back a later one,
+// which then writes the newer state last.
+func TestFlushWritesInTheOrderItRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agents.json")
+	s := New(path, "test", "0")
+	parked, release := make(chan struct{}), make(chan struct{})
+	var first atomic.Bool
+	s.beforeWrite = func() { // parks the first flush only; a later one passes
+		if first.CompareAndSwap(false, true) {
+			close(parked)
+			<-release
+		}
+	}
+	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "old", Tool: "claude"}})
+	done := make(chan struct{})
+	go func() { s.Flush(); close(done) }()
+	<-parked // the first flush has "old" and waits to write it
+	s.Update("a1", func(e *Entry) bool { e.A.Title = "new"; return true })
+	second := make(chan struct{})
+	go func() { s.Flush(); close(second) }()
+	time.Sleep(50 * time.Millisecond) // the second flush would write "new" now, if it could
+	close(release)
+	<-done
+	<-second
+	again := New(path, "test", "0")
+	again.Load()
+	if got, _ := again.Get("a1"); got.A.Title != "new" {
+		t.Fatalf("file has %q, want the newer state", got.A.Title)
+	}
+}
+
+// A failed save is logged once, and again when saving works again.
+func TestFlushLogsAFailedSave(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a folder the test can't write to")
+	}
+	dir := filepath.Join(t.TempDir(), "d")
+	os.Mkdir(dir, 0o700)
+	s := New(filepath.Join(dir, "agents.json"), "test", "0")
+	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "one", Tool: "claude"}})
+	var buf lockedBuf
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
+	os.Chmod(dir, 0o500)
+	defer os.Chmod(dir, 0o700)
+	s.Flush()
+	s.Flush()
+	os.Chmod(dir, 0o700)
+	s.Flush()
+	buf.mu.Lock()
+	out := buf.b.String()
+	buf.mu.Unlock()
+	// Other tests' stores may log here too: count this one's lines only.
+	if strings.Count(out, "agents.json: not saved: open "+dir) != 1 || !strings.Contains(out, "agents.json: saved again") {
+		t.Fatalf("log: %q", out)
+	}
+}
+
+// lockedBuf is a log output read while other stores may still log.
+type lockedBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuf) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
 }

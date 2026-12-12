@@ -189,12 +189,14 @@ type Store struct {
 	mu      sync.Mutex
 	fileMu  sync.Mutex // serialises writes of the registry file; taken before mu
 	saveErr string     // the last save's error ("" when it worked), under fileMu: logged when it changes
-	entries map[string]*Entry
-	subs    map[chan struct{}]struct{}
-	path    string // "" = no persistence (demo)
-	saveReq chan struct{}
-	Name    string
-	Version string
+
+	beforeWrite func() // lets a test park a Flush between its snapshot and its write
+	entries     map[string]*Entry
+	subs        map[chan struct{}]struct{}
+	path        string // "" = no persistence (demo)
+	saveReq     chan struct{}
+	Name        string
+	Version     string
 
 	// Hat gives each agent its hat by working folder (nil: no hats).
 	Hat func(cwd string) *model.Hat
@@ -321,11 +323,14 @@ func (s *Store) Flush() {
 	}
 	b, err := json.MarshalIndent(list, "", " ")
 	s.mu.Unlock()
+	if s.beforeWrite != nil {
+		s.beforeWrite()
+	}
 	if err == nil {
 		err = filestore.Write(s.path, b)
 	}
 	switch {
-	case err != nil && err.Error() != s.saveErr:
+	case err != nil && s.saveErr == "": // the message names a new temporary file each time
 		s.saveErr = err.Error()
 		log.Printf("agents.json: not saved: %v", err)
 	case err == nil && s.saveErr != "":

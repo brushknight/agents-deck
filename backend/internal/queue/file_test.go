@@ -59,7 +59,7 @@ func TestSaveErrorsAreReturned(t *testing.T) {
 	}
 	defer os.Chmod(dir, 0o700)
 
-	if ok, err := q.Send(one.ID, time.Now(), time.Now()); ok || err == nil {
+	if ok, err := q.Send(one.ID, time.Now()); ok || err == nil {
 		t.Errorf("send: %v %v", ok, err)
 	}
 	if n, _ := q.Next("k3f9a2"); n.ID != one.ID || len(q.Sent()) != 0 {
@@ -70,10 +70,13 @@ func TestSaveErrorsAreReturned(t *testing.T) {
 	}
 
 	os.Chmod(dir, 0o700)
-	if ok, err := q.Send(one.ID, time.Now(), time.Now()); !ok || err != nil {
+	if ok, err := q.Send(one.ID, time.Now()); !ok || err != nil {
 		t.Fatalf("send: %v %v", ok, err)
 	}
 	os.Chmod(dir, 0o500)
+	if err := q.Typed(one.ID, time.Now()); err == nil || q.Sent()[0].Typed != nil {
+		t.Errorf("typed: %v, sent %v", err, q.Sent())
+	}
 	if err := q.PutBack(one); err == nil || len(q.Sent()) != 1 {
 		t.Errorf("put back: %v, sent %v", err, q.Sent())
 	}
@@ -83,5 +86,33 @@ func TestSaveErrorsAreReturned(t *testing.T) {
 	os.Chmod(dir, 0o700)
 	if again := Open(path); len(again.Sent()) != 1 || again.Count("k3f9a2") != 1 {
 		t.Errorf("the file: sent %v, %d waiting", again.Sent(), again.Count("k3f9a2"))
+	}
+}
+
+// A sent prompt can't be cancelled, keeps its typed mark across a restart,
+// loses it when put back, and goes with its agent's queue on a drop.
+func TestSentPrompts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prompt-queue.json")
+	q := Open(path)
+	one, _, _ := q.Add("k3f9a2", "one", "web", false)
+	q.Add("k3f9a2", "two", "web", false)
+	q.Send(one.ID, time.Now())
+	if _, ok, _ := q.Cancel("k3f9a2", one.ID); ok || len(q.Sent()) != 1 {
+		t.Fatalf("cancelled a sent prompt: sent %v", q.Sent())
+	}
+	if err := q.Typed(one.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	again := Open(path)
+	if l := again.Sent(); len(l) != 1 || l[0].Typed == nil || l[0].Sent == nil {
+		t.Fatalf("after a restart: %+v", l)
+	}
+	again.PutBack(again.Sent()[0])
+	if l := again.List("k3f9a2"); len(l) != 2 || l[0].ID != one.ID || l[0].Typed != nil || l[0].Sent != nil {
+		t.Fatalf("put back: %+v", l)
+	}
+	again.Send(one.ID, time.Now())
+	if gone, err := again.Drop("k3f9a2"); err != nil || len(gone) != 2 || len(again.Sent()) != 0 {
+		t.Fatalf("drop: %v %v, sent %v", gone, err, again.Sent())
 	}
 }
