@@ -158,6 +158,15 @@ macOS opens. Over Bluetooth the board shows your agents and can get your Wi-Fi n
 updates still need Wi-Fi or the cable. To make the board forget the computer, hold BOOT for 5 s and
 press it again when it asks "forget Bluetooth?". Details: [Deck Link, Bluetooth](../../../docs/link/protocol.md#bluetooth).
 
+While the board joins Wi-Fi and while it stays on Wi-Fi, Bluetooth steps aside
+(`PANEL_BLE_PAUSE_TO_JOIN`), and it comes back once Wi-Fi is no longer connected: with Bluetooth up,
+this board's internal RAM ran down to about 6 KB and every join timed out before the password was even
+used (the router logs nothing; [issue #141](https://github.com/brushknight/agents-deck/issues/141)),
+and with Wi-Fi joined there is no room to start Bluetooth again (NimBLE ran out of memory and the board
+restarted). So on this board it is one or the other. It doesn't step aside while a computer is
+connected over Bluetooth. If a join still fails with "router didn't answer", the `idf5-debug` build
+shows the reason and the heap on the USB port.
+
 ## Hardware
 
 The board has no wiring of its own. Pins below are from Waveshare's BSP
