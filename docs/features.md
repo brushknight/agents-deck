@@ -51,6 +51,8 @@ Tap a tile for its card (in the browser, the agent's own page, with a box to sen
 
 Threads from the Codex app (and Codex CLI) active in the last 6 hours appear on the board automatically, drawn as an onigiri, with no wrapper and no login. agents deck reads Codex's local files read-only: names, folder, branch and model from `~/.codex/state_*.sqlite` (opened with `sqlite3 -readonly`), live status from the end of each thread's `rollout-*.jsonl`.
 
+Codex started from the deck (`agentctl new -c codex`, or `start_agent` over MCP) runs in the deck's terminal like any agent. Codex sends the deck no status, so the deck goes by that terminal: **running** while Codex's screen keeps changing (its "Working" line redraws every second), **idle** once the screen has been quiet for 30 seconds, and **exited** as soon as Codex quits. The same goes for Gemini and OpenCode.
+
 | | Claude Code agents | Codex threads |
 |---|---|---|
 | started by | `agentctl new` / `resume` | the Codex app, as usual |
