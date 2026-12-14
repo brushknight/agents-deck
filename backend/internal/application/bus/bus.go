@@ -93,6 +93,10 @@ func Register[M Message, R any](b *Bus, h Handler[M, R]) {
 	b.handlers[t] = h
 }
 
+// Locks are the agent locks the bus takes: work on agents outside the bus
+// (the queue worker) takes the same ones.
+func (b *Bus) Locks() *agentlock.Locks { return b.locks }
+
 // Messages is every registered message type, as its zero value, sorted by
 // Name: tests walk it (each command's scope, route and docs row).
 func (b *Bus) Messages() []Message {

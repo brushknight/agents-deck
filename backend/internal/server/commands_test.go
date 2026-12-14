@@ -6,6 +6,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,18 +20,26 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
-// The commands on the bus, with the body each route needs.
-var commandBodies = map[string]string{
-	"POST /v1/agents/{id}/answer":    `{"promptId": "p1", "key": "1"}`,
-	"POST /v1/agents/{id}/interrupt": "",
-	"POST /v1/agents/{id}/focus":     "",
-	"POST /v1/agents/{id}/dismiss":   "",
-	"POST /v1/agents/{id}/resume":    "",
+// The commands and queries on the bus: the body each route needs, and the
+// answer the test server gives (a controller that can't send prompts, no
+// queue).
+var commandBodies = map[string]struct {
+	body string
+	code int
+}{
+	"POST /v1/agents/{id}/answer":             {`{"promptId": "p1", "key": "1"}`, 204},
+	"POST /v1/agents/{id}/interrupt":          {"", 204},
+	"POST /v1/agents/{id}/focus":              {"", 204},
+	"POST /v1/agents/{id}/dismiss":            {"", 204},
+	"POST /v1/agents/{id}/resume":             {"", 204},
+	"POST /v1/agents/{id}/prompt":             {`{"text": "fix the failing test"}`, 501},
+	"GET /v1/agents/{id}/queue":               {"", 200},
+	"POST /v1/agents/{id}/queue/{qid}/cancel": {"", 404},
 }
 
-// Every command on the bus is in the list above, needs what its route
-// needs on the network listener (NeedScope), and has its route: a caller
-// with admin gets it through.
+// Every command and query on the bus is in the list above, needs what its
+// route needs on the network listener (NeedScope), and has its route: a
+// caller with admin gets the bus's answer.
 func TestCommandsMatchTheirRoutes(t *testing.T) {
 	s, _ := newTestServer()
 	boss, _ := s.Devices.Get("boss")
@@ -38,11 +47,11 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 	for _, m := range s.commands().Messages() {
 		names = append(names, m.Name())
 		method, pattern, _ := strings.Cut(m.Name(), " ")
-		path := strings.Replace(pattern, "{id}", "a1", 1)
+		path := strings.NewReplacer("{id}", "a1", "{qid}", "q1").Replace(pattern)
 		if need := NeedScope(method, path); m.Need() != need {
 			t.Errorf("%s needs %s on the bus and %s on its route", m.Name(), m.Need(), need)
 		}
-		if code, out := s.Dispatch(boss, method, path, []byte(commandBodies[m.Name()])); code != http.StatusNoContent {
+		if code, out := s.Dispatch(boss, method, path, []byte(commandBodies[m.Name()].body)); code != commandBodies[m.Name()].code {
 			t.Errorf("%s: %d %s", m.Name(), code, out)
 		}
 	}
@@ -77,8 +86,8 @@ func TestCommandsNeedACheckedCaller(t *testing.T) {
 	s, _ := newTestServer()
 	for _, m := range s.commands().Messages() {
 		method, pattern, _ := strings.Cut(m.Name(), " ")
-		path := strings.Replace(pattern, "{id}", "a1", 1)
-		if w := do(s.api(), method, path, commandBodies[m.Name()], nil); w.Code != http.StatusForbidden {
+		path := strings.NewReplacer("{id}", "a1", "{qid}", "q1").Replace(pattern)
+		if w := do(s.api(), method, path, commandBodies[m.Name()].body, nil); w.Code != http.StatusForbidden {
 			t.Errorf("%s with no caller: %d %s", m.Name(), w.Code, w.Body)
 		}
 	}
@@ -237,5 +246,101 @@ func TestCommandsAuditedOnce(t *testing.T) {
 	}
 	if p := s.Traffic.Pairs(); len(p) != 1 || p[0].From != "panel" || p[0].To != "a1" || p[0].Count1h != 2 {
 		t.Errorf("traffic %+v", p)
+	}
+}
+
+// promptingCtl is lockingCtl that types prompts, as the daemon does: Prompt
+// takes the agent's lock itself, PromptHeld leaves it to the caller.
+type promptingCtl struct {
+	lockingCtl
+	mu    sync.Mutex
+	typed []string
+}
+
+func (c *promptingCtl) Prompt(id, text string, interrupt bool) error {
+	unlock := c.locks.Lock(id)
+	defer unlock()
+	return c.record("Prompt " + text)
+}
+func (c *promptingCtl) PromptHeld(id, text string, interrupt bool) error {
+	return c.record("PromptHeld " + text)
+}
+func (c *promptingCtl) Type(id, text string) error {
+	unlock := c.locks.Lock(id)
+	defer unlock()
+	return c.record("Type " + text)
+}
+func (c *promptingCtl) TypeHeld(id, text string) error { return c.record("TypeHeld " + text) }
+func (c *promptingCtl) record(s string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.typed = append(c.typed, s)
+	return nil
+}
+func (c *promptingCtl) got() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.typed...)
+}
+
+// A prompt takes the agent's lock on the bus, shared with the controller:
+// it waits for a held agent (and gives up when the request ends), then
+// types in (or types ahead) with the lock already held.
+func TestPromptsTakeTheSharedLock(t *testing.T) {
+	s, _ := newTestServer()
+	ctl := &promptingCtl{}
+	s.Ctl = ctl
+	release := ctl.locks.Lock("a1")
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	w := do(withContext{s.UnixHandler(nil), ctx}, "POST", "/v1/agents/a1/prompt", `{"text": "fix the failing test"}`, nil)
+	if w.Code != http.StatusConflict || len(ctl.got()) != 0 {
+		t.Fatalf("a prompt for a held agent: %d %s, typed %q", w.Code, w.Body, ctl.got())
+	}
+	release()
+	if w := do(s.UnixHandler(nil), "POST", "/v1/agents/a1/prompt", `{"text": "fix the failing test"}`, nil); w.Code != http.StatusNoContent {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if w := do(s.UnixHandler(nil), "POST", "/v1/agents/a1/prompt", `{"text": "and the docs", "mode": "type"}`, nil); w.Code != http.StatusNoContent {
+		t.Fatalf("type ahead: %d %s", w.Code, w.Body)
+	}
+	if got := ctl.got(); !reflect.DeepEqual(got, []string{"PromptHeld fix the failing test", "TypeHeld and the docs"}) {
+		t.Errorf("typed %q", got)
+	}
+}
+
+// A prompt through Dispatch (a board, Telegram, another machine, MCP) for a
+// held agent is refused as busy after dispatchWait, audited, and never
+// typed in later.
+func TestDispatchGivesUpOnAPromptForAHeldAgent(t *testing.T) {
+	s, _ := newTestServer()
+	ctl := &promptingCtl{}
+	s.Ctl = ctl
+	defer func(d time.Duration) { dispatchWait = d }(dispatchWait)
+	dispatchWait = 50 * time.Millisecond
+	release := ctl.locks.Lock("a1")
+	panel, _ := s.Devices.Get("panel")
+	got := make(chan int, 1)
+	go func() {
+		code, _ := s.Dispatch(panel, "POST", "/v1/agents/a1/prompt", []byte(`{"text": "fix the failing test"}`))
+		got <- code
+	}()
+	select {
+	case code := <-got:
+		if code != http.StatusConflict {
+			t.Errorf("%d", code)
+		}
+	case <-time.After(5 * time.Second):
+		release()
+		t.Fatal("Dispatch waited with no end for a held agent")
+	}
+	release()
+	time.Sleep(50 * time.Millisecond)
+	if typed := ctl.got(); len(typed) != 0 {
+		t.Errorf("typed after it was refused: %q", typed)
+	}
+	b, _ := os.ReadFile(s.Audit.Path)
+	if !strings.Contains(string(b), `"device":"panel","action":"POST /v1/agents/a1/prompt","status":409`) {
+		t.Errorf("audit: %s", b)
 	}
 }
