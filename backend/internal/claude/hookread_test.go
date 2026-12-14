@@ -119,3 +119,45 @@ func TestStopReadAheadMovedOn(t *testing.T) {
 		})
 	}
 }
+
+// A Stop that names a new transcript starts the tail over: the tokens and
+// cost come from the new file only, though the old one left usage and a
+// partial line behind, and the new file's first line counts.
+func TestStopNewTranscriptStartsOver(t *testing.T) {
+	dir := t.TempDir()
+	oldPath := filepath.Join(dir, "old.jsonl")
+	partial := `{"type":"assistant","message":{"id":"m9","model":"claude-opus-5-5","usage":{"input_tokens":`
+	if err := os.WriteFile(oldPath, []byte(usageLine+partial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	newPath := filepath.Join(dir, "new.jsonl")
+	first := `{"type":"assistant","message":{"id":"n1","model":"claude-opus-5-5","usage":{"input_tokens":3,"output_tokens":40,"cache_read_input_tokens":200,"cache_creation_input_tokens":70}}}` + "\n"
+	if err := os.WriteFile(newPath, []byte(first), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fresh := &sessions.Entry{Transcript: newPath}
+	tailOf(fresh)
+	if fresh.A.Tokens.Input != 3 || fresh.A.Tokens.Output != 40 || fresh.A.CostUSD == 0 {
+		t.Fatalf("the fixture: %+v $%v", fresh.A.Tokens, fresh.A.CostUSD)
+	}
+	stop := ev("Stop")
+	stop.TranscriptPath = newPath
+	for name, ahead := range map[string]bool{"Apply": false, "read ahead": true} {
+		t.Run(name, func(t *testing.T) {
+			e := &sessions.Entry{Transcript: oldPath}
+			tailOf(e)
+			if e.Pending != partial || len(e.Usage) != 1 {
+				t.Fatalf("the old transcript leaves %q and %d usage", e.Pending, len(e.Usage))
+			}
+			if ahead {
+				ApplyRead(e, stop, ReadForHook(*e, stop))
+			} else {
+				Apply(e, stop)
+			}
+			if e.A.Tokens != fresh.A.Tokens || e.A.CostUSD != fresh.A.CostUSD || e.Offset != int64(len(first)) || e.Pending != "" {
+				t.Errorf("%+v $%v at %d, pending %q; want %+v $%v at %d", e.A.Tokens, e.A.CostUSD, e.Offset, e.Pending,
+					fresh.A.Tokens, fresh.A.CostUSD, len(first))
+			}
+		})
+	}
+}

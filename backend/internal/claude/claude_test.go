@@ -388,6 +388,52 @@ func TestTailCatchesUpInOneCall(t *testing.T) {
 	}
 }
 
+// A long transcript replaced by a different one, shorter than where the
+// deck had read to but longer than one read, is read again from its start:
+// the totals are the new file's alone.
+func TestTailReplacedByShorterLongFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	msg := func(id string, ctx int) string {
+		return fmt.Sprintf(`{"type":"assistant","message":{"id":%q,"model":"claude-opus-5-5","usage":{"input_tokens":%d,"output_tokens":10}}}`, id, ctx) + "\n"
+	}
+	pad := `{"type":"user","message":{"content":"` + strings.Repeat("x", 4000) + `"}}` + "\n"
+	long := func(first, last string, size int) string {
+		var b strings.Builder
+		b.WriteString(msg(first, 900_000))
+		for b.Len() < size {
+			b.WriteString(pad)
+		}
+		b.WriteString(msg(last, 50_000))
+		return b.String()
+	}
+	before := long("early", "late", 3*maxRead)
+	if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := &store.Entry{Transcript: path}
+	tailOf(e)
+	if e.Offset != int64(len(before)) || e.A.Tokens.Input != 950_000 {
+		t.Fatalf("the first file: offset %d, %+v", e.Offset, e.A.Tokens)
+	}
+	after := strings.Replace(long("first", "second", maxRead+maxRead/2), "900000", "700000", 1)
+	if len(after) >= len(before) || len(after) <= maxRead {
+		t.Fatalf("the new file is %d bytes", len(after))
+	}
+	if err := os.WriteFile(path, []byte(after), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tailOf(e)
+	fresh := &store.Entry{Transcript: path}
+	tailOf(fresh)
+	if fresh.A.Tokens.Input != 750_000 {
+		t.Fatalf("the fixture: %+v", fresh.A.Tokens)
+	}
+	if e.A.Tokens != fresh.A.Tokens || e.A.CostUSD != fresh.A.CostUSD || e.Offset != int64(len(after)) {
+		t.Fatalf("%+v $%v at %d; a fresh read gives %+v $%v at %d", e.A.Tokens, e.A.CostUSD, e.Offset,
+			fresh.A.Tokens, fresh.A.CostUSD, len(after))
+	}
+}
+
 func TestCompaction(t *testing.T) {
 	e := &store.Entry{}
 	e.SetStatus(model.Idle)
