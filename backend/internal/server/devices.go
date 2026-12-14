@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/certs"
 	devicesvc "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -179,6 +180,9 @@ func (s *Server) Dispatch(d devices.Device, method, path string, body []byte) (i
 	}
 	r := httptest.NewRequest(method, path, bytes.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
+	// The request has no client to end it, so a command waits for a held
+	// agent no longer than dispatchWait.
+	r = r.WithContext(bus.WithLockWait(r.Context(), dispatchWait))
 	w := httptest.NewRecorder()
 	s.audited(deviceCaller(d), s.sharedAPI()).ServeHTTP(w, r)
 	if s.Devices != nil {

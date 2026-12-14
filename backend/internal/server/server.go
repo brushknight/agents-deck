@@ -531,6 +531,11 @@ func statusOf(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, ErrBadKey):
 		return http.StatusBadRequest
+	case errors.Is(err, apperrors.ErrAgentHeld):
+		return http.StatusConflict
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		// The caller went away or gave up: nothing failed.
+		return http.StatusServiceUnavailable
 	case errors.Is(err, ErrBusy), errors.Is(err, ErrAsking), errors.Is(err, ErrStarting), errors.Is(err, ErrExited):
 		return http.StatusConflict
 	case errors.Is(err, ErrReadOnly):

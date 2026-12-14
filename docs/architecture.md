@@ -178,8 +178,10 @@ What is in now: the bus, and answer, interrupt, focus, dismiss and resume on it
   hold their own scope on `Network`. The bus never reads a scope from a name, and a request no listener
   checked has no scope, so the bus refuses it.
 - The bus shares the daemon's agent locks (`controller.Locker`), so a command, a prompt, a queued prompt
-  and a restart on one agent take turns. The wait ends with the request. `focus` is marked `Unlocked`:
-  raising a window types nothing.
+  and a restart on one agent take turns. On the listeners the wait ends with the request. A command
+  through `Dispatch` (Deck Link, Telegram, another machine, MCP) has no request to end it, so it waits
+  at most 10 s (`bus.WithLockWait`), then gets `apperrors.ErrAgentHeld` (409, audited) and never runs.
+  `focus` is marked `Unlocked`: raising a window types nothing.
 - A refusal is `apperrors.ErrForbidden` or `apperrors.ErrLocalOnly` (403 on HTTP), and it is audited
   like any other outcome.
 - The HTTP API keeps writing each command's audit line and traffic with its HTTP status, as before; the
