@@ -39,3 +39,37 @@ func TestAgentFileBroken(t *testing.T) {
 		t.Errorf("set aside: %q", b)
 	}
 }
+
+// A record without an id is no agent: a null in the list, {}, or an agent
+// whose id is empty is skipped, and the agents around it load.
+func TestAgentFileSkipsRecordsWithoutAnID(t *testing.T) {
+	for _, c := range []struct{ name, file string }{
+		{"null", `[null, {"agent": {"id": "k3f9a2", "status": "idle"}, "tmuxName": "a-k3f9a2"}]`},
+		{"empty", `[{}, {"agent": {"id": "k3f9a2", "status": "idle"}, "tmuxName": "a-k3f9a2"}]`},
+		{"empty id", `[{"agent": {"status": "idle", "title": "no id"}}, {"agent": {"id": "", "status": "running"}},
+			{"agent": {"id": "k3f9a2", "status": "idle"}, "tmuxName": "a-k3f9a2"}]`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "agents.json")
+			if err := os.WriteFile(path, []byte(c.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			recs, err := filestore.AgentFile{Path: path}.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(recs) != 1 || recs[0].Agent.ID != "k3f9a2" || recs[0].TmuxName != "a-k3f9a2" {
+				t.Errorf("loaded %+v, want only k3f9a2", recs)
+			}
+		})
+	}
+	t.Run("only {}", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "agents.json")
+		if err := os.WriteFile(path, []byte(`[{}]`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if recs, err := (filestore.AgentFile{Path: path}).Load(); err != nil || len(recs) != 0 {
+			t.Errorf("loaded %d records, %v; want none", len(recs), err)
+		}
+	})
+}

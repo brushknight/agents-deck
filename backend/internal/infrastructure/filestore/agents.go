@@ -47,7 +47,8 @@ type keptAgent struct {
 	Rank  *int  `json:"rank,omitempty"`
 }
 
-// Load reads every record; none on the first run (no file).
+// Load reads every record; none on the first run (no file). A record
+// without an id (null, {}) is skipped: no agent can be found by it.
 func (f AgentFile) Load() ([]agent.Record, error) {
 	var list []struct {
 		agentRecord
@@ -61,6 +62,9 @@ func (f AgentFile) Load() ([]agent.Record, error) {
 	}
 	out := make([]agent.Record, 0, len(list))
 	for _, r := range list {
+		if r.Agent.ID == "" {
+			continue // null, {} or a record without an id: not an agent
+		}
 		a := r.Agent
 		a.Stuck, a.Rank = false, 0 // worked out, never kept
 		out = append(out, agent.Record{Agent: a, SessionID: r.SessionID, Transcript: r.Transcript, TmuxName: r.TmuxName,
