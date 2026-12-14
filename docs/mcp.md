@@ -134,8 +134,10 @@ is what the call says, so the token's scope is what really limits a call.
 
 `send_prompt` has four modes:
 
-- **`queue`** (the default): at once when the agent is idle, else when its turn ends, in order. Send
-  five and they go in one after another, as if you typed five prompts into its chat. See below.
+- **`queue`** (the default): at once when the agent is idle and no prompt sent just before is still
+  waiting to start its turn, else when its turn ends, in order. Send five and they go in one after
+  another, as if you typed five prompts into its chat. A prompt that starts no turn delays the next
+  one by 1 minute. See below.
 - **`type`**: typed into the agent's chat now, even while it works, so the tool's own queue holds
   it, as when you type ahead yourself. Claude Code reads it at its next step, during the current
   turn, rather than after it. The deck doesn't list it and it can't be cancelled; refused while the

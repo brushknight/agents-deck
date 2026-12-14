@@ -189,7 +189,9 @@ What is in now: the bus, with these on it:
   the request. A command
   through `Dispatch` (Deck Link, Telegram, another machine, MCP) has no request to end it, so it waits
   at most 10 s (`bus.WithLockWait`), then gets `apperrors.ErrAgentHeld` (409, audited) and never runs.
-  `focus` and taking a queued prompt back are marked `Unlocked`: they type nothing.
+  `focus` and taking a queued prompt back are marked `Unlocked`: they type nothing. A queue-mode prompt
+  (`bus.LockedIf`) takes the lock only to type in at once (`bus.Lock`, with the same bound); one that is
+  only kept goes in the queue straight away.
 - A refusal is `apperrors.ErrForbidden` or `apperrors.ErrLocalOnly` (403 on HTTP), and it is audited
   like any other outcome.
 - The HTTP API keeps writing each command's audit line and traffic with its HTTP status, as before; the

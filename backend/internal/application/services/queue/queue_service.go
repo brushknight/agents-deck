@@ -209,6 +209,23 @@ func promptHeld(p controller.Prompter, id, text string, interrupt bool) error {
 	return p.Prompt(id, text, interrupt)
 }
 
+// lock takes the agent's lock for typing, as the bus would (nil Locks: the
+// Prompter locks by itself, and this holds nothing).
+func (p Parts) lock(ctx context.Context, id string) (func(), error) {
+	if p.Locks == nil {
+		return func() {}, nil
+	}
+	return bus.Lock(ctx, p.Locks, id)
+}
+
+// promptLocked types text in with the lock taken by lock.
+func (p Parts) promptLocked(id, text string) error {
+	if p.Locks == nil {
+		return p.Prompts.Prompt(id, text, false)
+	}
+	return promptHeld(p.Prompts, id, text, false)
+}
+
 // typeIn types a queued prompt in, under the agent's lock.
 func (p Parts) typeIn(id, text string) error {
 	if p.Locks == nil {
@@ -226,15 +243,16 @@ func waitable(err error) bool {
 
 // ---- the commands ------------------------------------------------------------
 
-// Prompt sends the agent a prompt. The bus holds the agent's lock.
-func (s *Service) Prompt(_ context.Context, c agentprompt.AgentPromptCommand) (Sent, error) {
+// Prompt sends the agent a prompt. The bus holds the agent's lock, except
+// in queue mode (see enqueue).
+func (s *Service) Prompt(ctx context.Context, c agentprompt.AgentPromptCommand) (Sent, error) {
 	p := s.parts()
 	if p.Prompts == nil {
 		return Sent{}, apperrors.ErrNoPrompts
 	}
 	switch c.Mode {
 	case prompt.Queue:
-		return s.enqueue(p, c)
+		return s.enqueue(ctx, p, c)
 	case prompt.Type:
 		if p.Typer == nil {
 			return Sent{}, apperrors.ErrNoTypeAhead
@@ -248,8 +266,10 @@ func (s *Service) Prompt(_ context.Context, c agentprompt.AgentPromptCommand) (S
 }
 
 // enqueue is a prompt sent with "mode": "queue": typed in now when the
-// agent is idle and nothing waits before it, else kept.
-func (s *Service) enqueue(p Parts, c agentprompt.AgentPromptCommand) (Sent, error) {
+// agent is idle and nothing waits before it, else kept. Only the typing
+// takes the agent's lock (bounded as the bus bounds it); a prompt that is
+// only kept goes in the queue at once, whatever holds the agent.
+func (s *Service) enqueue(ctx context.Context, p Parts, c agentprompt.AgentPromptCommand) (Sent, error) {
 	if p.Queue == nil {
 		return Sent{}, apperrors.ErrNoQueue
 	}
@@ -258,22 +278,36 @@ func (s *Service) enqueue(p Parts, c agentprompt.AgentPromptCommand) (Sent, erro
 	// even for an idle agent; what a person sends goes in at once.
 	mcpHeld := p.holding() && c.Caller.Kind == access.KindToken
 	s.Settle(true)
-	if p.Queue.Count(id) == 0 && !s.m.InFlight(id) && !mcpHeld {
-		e, _ := p.Store.Get(id)
-		err := promptHeld(p.Prompts, id, c.Text, false)
-		if err == nil {
-			// Its turn hasn't started yet: a prompt queued right after waits
-			// for it, rather than going in at once too.
-			s.m.mu.Lock()
-			s.m.init()
-			s.m.sent[id] = sentMark{since: e.A.StatusSince, at: p.now(), direct: true}
-			s.m.mu.Unlock()
-			return Sent{Now: true}, nil
-		}
-		if !waitable(err) {
+	first := func() bool { return p.Queue.Count(id) == 0 && !s.m.InFlight(id) && !mcpHeld }
+	tried := false
+	if first() {
+		unlock, err := p.lock(ctx, id)
+		if err != nil {
 			return Sent{}, err
 		}
-	} else {
+		if first() { // still nothing before it, now that the agent is ours
+			tried = true
+			e, _ := p.Store.Get(id)
+			err := p.promptLocked(id, c.Text)
+			if err == nil {
+				// Its turn hasn't started yet: a prompt queued right after
+				// waits for it, rather than going in at once too.
+				s.m.mu.Lock()
+				s.m.init()
+				s.m.sent[id] = sentMark{since: e.A.StatusSince, at: p.now(), direct: true}
+				s.m.mu.Unlock()
+				unlock()
+				return Sent{Now: true}, nil
+			}
+			unlock()
+			if !waitable(err) {
+				return Sent{}, err
+			}
+		} else {
+			unlock()
+		}
+	}
+	if !tried {
 		e, ok := p.Store.Get(id)
 		switch {
 		case !ok:
@@ -464,20 +498,36 @@ func (s *Service) Deliver(now time.Time) {
 			delete(d.missing, id)
 		}
 	}
+	sent := make([]string, 0, len(d.sent))
+	for id := range d.sent {
+		sent = append(sent, id)
+	}
 	d.mu.Unlock()
-	if len(waiting) == 0 || p.holding() || p.Prompts == nil {
+	if len(waiting) == 0 || p.Prompts == nil {
+		return
+	}
+	if p.holding() {
+		// Nothing is typed while the computer is busy, but what became of a
+		// prompt already typed in is still followed: its in-flight mark
+		// clears when its turn runs, so a person's next prompt to an idle
+		// agent still goes in at once.
+		for _, id := range sent {
+			if s.deliverOne(p, id, now, false) {
+				p.Store.Touch()
+			}
+		}
 		return
 	}
 	for id := range waiting {
-		if s.deliverOne(p, id, now) {
+		if s.deliverOne(p, id, now, true) {
 			p.Store.Touch()
 		}
 	}
 }
 
-// deliverOne types in agent id's next prompt if it is ready; it reports
-// whether the queue changed.
-func (s *Service) deliverOne(p Parts, id string, now time.Time) bool {
+// deliverOne types in agent id's next prompt if it is ready (and typing);
+// it reports whether the queue changed.
+func (s *Service) deliverOne(p Parts, id string, now time.Time, typing bool) bool {
 	d := s.m
 	e, ok := p.Store.Get(id)
 	d.mu.Lock()
@@ -547,7 +597,7 @@ func (s *Service) deliverOne(p Parts, id string, now time.Time) bool {
 		delete(d.held, id)
 		log.Printf("queue %s: no longer held", id)
 	}
-	if dec.Step != queuerule.Deliver {
+	if dec.Step != queuerule.Deliver || !typing {
 		d.mu.Unlock()
 		return false
 	}

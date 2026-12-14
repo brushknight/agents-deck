@@ -46,6 +46,13 @@ type Unlocked interface {
 	Unlocked()
 }
 
+// LockedIf is an Aimed message that says, message by message, whether Send
+// takes the agent's lock for it. A handler that skips the bus's lock can
+// take it itself, for the part that needs it (Lock).
+type LockedIf interface {
+	Locked() bool
+}
+
 // Handler runs one message: a service method.
 type Handler[M Message, R any] func(ctx context.Context, m M) (R, error)
 
@@ -164,7 +171,11 @@ func Send[M Message, R any](ctx context.Context, b *Bus, m M) (r R, err error) {
 		return r, err
 	}
 	if a, ok := any(m).(Aimed); ok {
-		if _, free := any(m).(Unlocked); !free {
+		_, free := any(m).(Unlocked)
+		if l, ok := any(m).(LockedIf); ok && !l.Locked() {
+			free = true
+		}
+		if !free {
 			unlock, err := b.lock(ctx, a.Agent())
 			if err != nil {
 				return r, err
@@ -189,13 +200,20 @@ func WithLockWait(ctx context.Context, d time.Duration) context.Context {
 // wait allow. A wait that gives up is apperrors.ErrAgentHeld, and the
 // command doesn't run, then or later.
 func (b *Bus) lock(ctx context.Context, id string) (unlock func(), err error) {
+	return Lock(ctx, b.locks, id)
+}
+
+// Lock takes agent id's lock in locks as Send does: waiting no longer than
+// ctx and its lock wait (WithLockWait) allow. A wait that gives up is
+// apperrors.ErrAgentHeld and holds nothing.
+func Lock(ctx context.Context, locks *agentlock.Locks, id string) (unlock func(), err error) {
 	wait := ctx
 	if d, ok := ctx.Value(lockWaitKey{}).(time.Duration); ok {
 		var cancel context.CancelFunc
 		wait, cancel = context.WithTimeout(ctx, d)
 		defer cancel()
 	}
-	unlock, err = b.locks.LockContext(wait, id)
+	unlock, err = locks.LockContext(wait, id)
 	if err != nil {
 		return nil, fmt.Errorf("%w (%w)", apperrors.ErrAgentHeld, err)
 	}

@@ -3,8 +3,11 @@ package server
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +20,7 @@ import (
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
@@ -263,14 +267,37 @@ func (c *promptingCtl) Prompt(id, text string, interrupt bool) error {
 	return c.record("Prompt " + text)
 }
 func (c *promptingCtl) PromptHeld(id, text string, interrupt bool) error {
+	if !c.held(id) {
+		return c.record("PromptHeld without the lock " + text)
+	}
+	if interrupt {
+		return c.record("PromptHeld interrupt " + text)
+	}
 	return c.record("PromptHeld " + text)
+}
+
+// held says whether someone holds id's lock now (it tries for 1 ms).
+func (c *promptingCtl) held(id string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+	unlock, err := c.locks.LockContext(ctx, id)
+	if err != nil {
+		return true
+	}
+	unlock()
+	return false
 }
 func (c *promptingCtl) Type(id, text string) error {
 	unlock := c.locks.Lock(id)
 	defer unlock()
 	return c.record("Type " + text)
 }
-func (c *promptingCtl) TypeHeld(id, text string) error { return c.record("TypeHeld " + text) }
+func (c *promptingCtl) TypeHeld(id, text string) error {
+	if !c.held(id) {
+		return c.record("TypeHeld without the lock " + text)
+	}
+	return c.record("TypeHeld " + text)
+}
 func (c *promptingCtl) record(s string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -285,11 +312,13 @@ func (c *promptingCtl) got() []string {
 
 // A prompt takes the agent's lock on the bus, shared with the controller:
 // it waits for a held agent (and gives up when the request ends), then
-// types in (or types ahead) with the lock already held.
+// types in with the lock already held: now, after an interrupt, typed
+// ahead, and in queue mode when it goes in at once.
 func TestPromptsTakeTheSharedLock(t *testing.T) {
 	s, _ := newTestServer()
 	ctl := &promptingCtl{}
 	s.Ctl = ctl
+	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"))
 	release := ctl.locks.Lock("a1")
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
@@ -298,14 +327,33 @@ func TestPromptsTakeTheSharedLock(t *testing.T) {
 		t.Fatalf("a prompt for a held agent: %d %s, typed %q", w.Code, w.Body, ctl.got())
 	}
 	release()
-	if w := do(s.UnixHandler(nil), "POST", "/v1/agents/a1/prompt", `{"text": "fix the failing test"}`, nil); w.Code != http.StatusNoContent {
-		t.Fatalf("%d %s", w.Code, w.Body)
+	for _, c := range []struct{ body, want string }{
+		{`{"text": "fix the failing test"}`, "204"},
+		{`{"text": "stop and fix it", "mode": "interrupt"}`, "204"},
+		{`{"text": "and the docs", "mode": "type"}`, "204"},
+		{`{"text": "then the changelog", "mode": "queue"}`, "200"},
+	} {
+		if w := within(t, s.UnixHandler(nil), "POST", "/v1/agents/a1/prompt", c.body); strconv.Itoa(w.Code) != c.want {
+			t.Fatalf("%s: %d %s", c.body, w.Code, w.Body)
+		}
 	}
-	if w := do(s.UnixHandler(nil), "POST", "/v1/agents/a1/prompt", `{"text": "and the docs", "mode": "type"}`, nil); w.Code != http.StatusNoContent {
-		t.Fatalf("type ahead: %d %s", w.Code, w.Body)
-	}
-	if got := ctl.got(); !reflect.DeepEqual(got, []string{"PromptHeld fix the failing test", "TypeHeld and the docs"}) {
+	want := []string{"PromptHeld fix the failing test", "PromptHeld interrupt stop and fix it", "TypeHeld and the docs", "PromptHeld then the changelog"}
+	if got := ctl.got(); !reflect.DeepEqual(got, want) {
 		t.Errorf("typed %q", got)
+	}
+}
+
+// within runs one request, failing the test if it hangs (a lock taken twice).
+func within(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	got := make(chan *httptest.ResponseRecorder, 1)
+	go func() { got <- do(h, method, path, body, nil) }()
+	select {
+	case w := <-got:
+		return w
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s %s %s hung: a lock taken twice?", method, path, body)
+		return nil
 	}
 }
 

@@ -23,3 +23,8 @@ func (AgentPromptCommand) Need() access.Scope      { return access.Act }
 func (AgentPromptCommand) Surface() access.Surface { return access.Network }
 func (c AgentPromptCommand) By() access.Caller     { return c.Caller }
 func (c AgentPromptCommand) Agent() string         { return c.AgentID }
+
+// Locked: every mode waits for the agent's lock but queue, which takes it
+// only to type a prompt in at once: a prompt that is only kept goes in the
+// queue straight away, whatever holds the agent.
+func (c AgentPromptCommand) Locked() bool { return c.Mode != prompt.Queue }
