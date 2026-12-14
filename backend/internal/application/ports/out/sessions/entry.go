@@ -45,7 +45,7 @@ type Entry struct {
 	Attn     Attention `json:"-"` // its place in the grid's turn, kept by the store (store/attention.go)
 
 	// The reply so far of the turn in progress: becomes the agent's
-	// LastAnswer when the turn ends (claude.Tail).
+	// LastAnswer when the turn ends (claude.CommitAnswer).
 	Answer   string      `json:"-"`
 	AnswerID string      `json:"-"` // …the API message it comes from
 	AnswerAt time.Time   `json:"-"` // …and when it was written
@@ -72,33 +72,6 @@ type Attention struct {
 	On      bool      // on the grid now (in a spot, or waiting for one)
 	Joined  time.Time // when it came on the grid
 	LeaveAt time.Time // stopped needing you: leaves then (zero: not leaving)
-}
-
-type msgUsage struct {
-	Model  string
-	Tokens model.Tokens
-}
-
-// SetUsage records the usage of one API message (re-sent for every content block).
-func (e *Entry) SetUsage(id, modelID string, t model.Tokens) {
-	if e.Usage == nil {
-		e.Usage = map[string]msgUsage{}
-	}
-	e.Usage[id] = msgUsage{modelID, t}
-}
-
-// Totals sums usage across messages; cost needs the per-message model.
-func (e *Entry) Totals(cost func(string, model.Tokens) float64) (model.Tokens, float64) {
-	var sum model.Tokens
-	var usd float64
-	for _, u := range e.Usage {
-		sum.Input += u.Tokens.Input
-		sum.Output += u.Tokens.Output
-		sum.CacheRead += u.Tokens.CacheRead
-		sum.CacheWrite += u.Tokens.CacheWrite
-		usd += cost(u.Model, u.Tokens)
-	}
-	return sum, usd
 }
 
 // NextPromptID returns a fresh id for a new blocking prompt.

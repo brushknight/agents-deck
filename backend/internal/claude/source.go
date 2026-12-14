@@ -9,9 +9,9 @@ type Source struct{}
 
 var _ sessions.Source = Source{}
 
-// Read is ReadTail from tail's offset.
+// Read is Tail.
 func (Source) Read(transcript string, tail sessions.TranscriptTail) sessions.Report {
-	return ReadTail(transcript, tail.Offset)
+	return Tail(transcript, tail)
 }
 
 // Apply is ApplyTail.

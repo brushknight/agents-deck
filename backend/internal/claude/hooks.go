@@ -149,7 +149,8 @@ func ApplyRead(e *sessions.Entry, ev Event, r HookRead) (changed, scanPane bool)
 	// Only the main transcript counts; a subagent's own file would swap the
 	// context ring to the subagent's and force a full re-read on the way back.
 	if ev.TranscriptPath != "" && e.Transcript != ev.TranscriptPath && !strings.Contains(ev.TranscriptPath, "/subagents/") {
-		e.Transcript, e.Offset, e.Usage, e.Pending = ev.TranscriptPath, 0, nil, ""
+		e.Transcript = ev.TranscriptPath
+		e.TranscriptTail.Reset()
 	}
 	if ev.SessionID != "" {
 		e.SessionID = ev.SessionID
@@ -253,7 +254,7 @@ func ApplyRead(e *sessions.Entry, ev Event, r HookRead) (changed, scanPane bool)
 		if fits {
 			ApplyTail(e, r.tail)
 		} else {
-			Tail(e)
+			Tail(e.Transcript, e.TranscriptTail).Apply(e)
 		}
 		if e.Answer != "" {
 			CommitAnswer(e)

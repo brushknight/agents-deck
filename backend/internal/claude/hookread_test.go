@@ -42,7 +42,7 @@ func TestStopReadAheadAsApply(t *testing.T) {
 		got := start()
 		r := ReadForHook(*got, stop)
 		if moveOn {
-			Tail(got)
+			tailOf(got)
 		}
 		ApplyRead(got, stop, r)
 		if got.A.Status != want.A.Status || got.A.LastAnswer != want.A.LastAnswer || got.Offset != want.Offset ||

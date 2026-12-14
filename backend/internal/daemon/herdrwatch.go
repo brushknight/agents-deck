@@ -160,7 +160,8 @@ func (d *Daemon) syncHerdr(snaps map[string]herdr.Snapshot) {
 			changed := false
 			e.HerdrPane = r.a.PaneID
 			if session.SessionID != "" && e.SessionID != session.SessionID {
-				e.SessionID, e.Transcript, e.Offset, e.Usage, e.Pending = session.SessionID, session.Transcript, 0, nil, ""
+				e.SessionID, e.Transcript = session.SessionID, session.Transcript
+				e.TranscriptTail.Reset()
 				changed = true
 			}
 			if e.A.Tool == "claude" && applyReport(e, tail) { // model, context, tokens, cost

@@ -907,7 +907,7 @@ func (d *Daemon) Adopt() {
 		if e.External {
 			return false
 		}
-		e.Offset, e.Usage, e.Pending = 0, nil, "" // rebuild totals from the transcript
+		e.TranscriptTail.Reset() // rebuild totals from the transcript
 		if !live[e.TmuxName] {
 			// Alive when the daemon last saw it, gone now with no tmux server:
 			// lost with the server or the machine (reboot), not quit.

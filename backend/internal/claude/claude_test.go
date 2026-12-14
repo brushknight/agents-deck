@@ -270,7 +270,7 @@ func TestTailTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := &store.Entry{Transcript: path}
-	if !Tail(e) {
+	if !tailOf(e) {
 		t.Fatal("expected change")
 	}
 	if e.A.Tokens.Output != 100 || e.A.Tokens.CacheRead != 1000 {
@@ -285,7 +285,7 @@ func TestTailTranscript(t *testing.T) {
 	if e.A.CostUSD <= 0 {
 		t.Error("cost should be positive")
 	}
-	if Tail(e) {
+	if tailOf(e) {
 		t.Error("no new bytes: no change")
 	}
 
@@ -298,13 +298,13 @@ func TestTailTranscript(t *testing.T) {
 	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString(`{"type":"assistant","isApiErrorMessage":true,"message":{"id":"m2","model":"<synthetic>","content":[{"type":"text","text":"API Error: 529 Overloaded"}]`)
 	f.Close()
-	if Tail(e) {
+	if tailOf(e) {
 		t.Error("partial line must not be parsed")
 	}
 	f, _ = os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString("}}\n")
 	f.Close()
-	Tail(e)
+	tailOf(e)
 	if e.A.Status != model.Error || e.A.Error == nil || !strings.Contains(e.A.Error.Message, "529") {
 		t.Fatalf("api error not surfaced: %s %+v", e.A.Status, e.A.Error)
 	}
@@ -332,14 +332,14 @@ func TestTailRenamesLive(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	os.WriteFile(path, []byte(`{"type":"custom-title","customTitle":"api"}`+"\n"+`{"type":"ai-title","aiTitle":"Fix login race"}`+"\n"), 0o600)
 	e := &store.Entry{Transcript: path, A: model.Agent{Folder: "api", Title: "api"}}
-	Tail(e)
+	tailOf(e)
 	if e.A.Title != "Fix login race" {
 		t.Fatalf("title %q", e.A.Title)
 	}
 	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString(`{"type":"custom-title","customTitle":"auth rewrite"}` + "\n")
 	f.Close()
-	Tail(e)
+	tailOf(e)
 	if e.A.Title != "auth rewrite" {
 		t.Fatalf("rename not picked up: %q", e.A.Title)
 	}
@@ -377,7 +377,7 @@ func TestTailCatchesUpInOneCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := &store.Entry{Transcript: path}
-	if !Tail(e) {
+	if !tailOf(e) {
 		t.Fatal("no change")
 	}
 	if e.A.Context.Used != 50_000 || e.Offset != int64(b.Len()) {
@@ -412,7 +412,7 @@ func TestCompaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Transcript = path
-	Tail(e)
+	tailOf(e)
 	if e.A.Status != model.Running || e.A.Activity != nil {
 		t.Fatalf("auto end: %+v %+v", e.A, e.A.Activity)
 	}
@@ -463,7 +463,7 @@ func TestTailLimitHit(t *testing.T) {
 	var got []hit
 	LimitHit = func(tr, text string, at time.Time) { got = append(got, hit{tr, text, at}) }
 	defer func() { LimitHit = nil }()
-	Tail(&store.Entry{Transcript: path})
+	tailOf(&store.Entry{Transcript: path})
 	if len(got) != 1 || got[0].transcript != path || !strings.HasPrefix(got[0].text, "You've hit your Fable limit") || got[0].at.Minute() != 26 {
 		t.Fatalf("hits: %+v", got)
 	}
@@ -482,14 +482,14 @@ func TestTailWatchedLastPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := &store.Entry{Transcript: path, LiveTTY: "/dev/ttys009"}
-	if !Tail(e) {
+	if !tailOf(e) {
 		t.Fatal("expected change")
 	}
 	if e.A.LastPrompt != "then fix the tests" {
 		t.Errorf("last prompt %q", e.A.LastPrompt)
 	}
 	e = &store.Entry{Transcript: path, LiveAttach: "abc123"}
-	Tail(e)
+	tailOf(e)
 	if e.A.LastPrompt != "then fix the tests" {
 		t.Errorf("background session: last prompt %q", e.A.LastPrompt)
 	}

@@ -107,7 +107,7 @@ func TestTailReplayKeepsAFinishedTurnIdle(t *testing.T) {
 	)
 	e := &store.Entry{Transcript: path}
 	e.SetStatus(model.Idle) // as the store kept it
-	Tail(e)
+	tailOf(e)
 	if e.A.Status != model.Idle {
 		t.Fatalf("replayed history revived the agent: %s", e.A.Status)
 	}
@@ -116,7 +116,7 @@ func TestTailReplayKeepsAFinishedTurnIdle(t *testing.T) {
 	// and its turn is over.
 	e = &store.Entry{Transcript: path}
 	e.SetStatus(model.Error)
-	Tail(e)
+	tailOf(e)
 	if e.A.Status != model.Idle || e.A.Error != nil {
 		t.Fatalf("recovered and finished: %s %+v", e.A.Status, e.A.Error)
 	}
@@ -128,23 +128,23 @@ func TestTailAPIErrorWhileWatching(t *testing.T) {
 	writeTo(t, path, prompt(now, "go"), toolCall(now, "m1", "Read"))
 	e := &store.Entry{Transcript: path}
 	e.SetStatus(model.Running)
-	Tail(e)
+	tailOf(e)
 
 	appendLines(t, path, apiError(now))
-	Tail(e)
+	tailOf(e)
 	if e.A.Status != model.Error || e.A.Error == nil || !strings.Contains(e.A.Error.Message, "529") {
 		t.Fatalf("api error: %s %+v", e.A.Status, e.A.Error)
 	}
 	// Claude Code retries and the turn goes on.
 	appendLines(t, path, toolCall(now, "m2", "Bash"))
-	Tail(e)
+	tailOf(e)
 	if e.A.Status != model.Running || e.A.Error != nil {
 		t.Fatalf("recovered mid-turn: %s", e.A.Status)
 	}
 	// A transcript read in one go that ends on an error shows the error.
 	other := &store.Entry{Transcript: path}
 	appendLines(t, path, apiError(now))
-	Tail(other)
+	tailOf(other)
 	if other.A.Status != model.Error {
 		t.Fatalf("ends on an error: %s", other.A.Status)
 	}
@@ -167,7 +167,7 @@ func TestCompactionBetweenTurns(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "s.jsonl")
 			writeTo(t, path, idleCompaction(time.Now())...)
 			e.Transcript = path
-			Tail(e)
+			tailOf(e)
 		}
 		if e.A.Status != model.Idle || e.A.Activity != nil {
 			t.Fatalf("%s: idle again after compacting between turns: %s %+v", end, e.A.Status, e.A.Activity)

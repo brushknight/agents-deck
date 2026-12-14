@@ -61,10 +61,17 @@ type line struct {
 // was written. Set once, before transcripts are read.
 var LimitHit func(transcript, text string, at time.Time)
 
-// Tail reads transcript lines appended since the last call and folds usage,
-// model, branch, Claude's own title, a watched session's last prompt and API
-// errors into the agent.
-func Tail(e *sessions.Entry) bool {
+// Tail is what the transcript gained since tail, read without touching any
+// agent: its Apply folds usage, model, branch, Claude's own title, a
+// watched session's last prompt and API errors into the agent it was read
+// for. It is ReadTail from the tail's offset.
+func Tail(transcript string, tail sessions.TranscriptTail) TailRead {
+	return ReadTail(transcript, tail.Offset)
+}
+
+// catchUp reads the transcript lines appended since e's offset and folds
+// them into e, chunk by chunk, for a catch-up too long to read in one go.
+func catchUp(e *sessions.Entry) bool {
 	if e.Transcript == "" {
 		return false
 	}
@@ -74,7 +81,7 @@ func Tail(e *sessions.Entry) bool {
 	}
 	defer f.Close()
 	if st, err := f.Stat(); err != nil || st.Size() < e.Offset {
-		e.Offset, e.Usage, e.Pending = 0, nil, "" // truncated or replaced
+		e.TranscriptTail.Reset() // truncated or replaced
 		e.Answer, e.AnswerID = "", ""
 	} else if st.Size() == e.Offset {
 		return false
@@ -132,22 +139,22 @@ func ReadTail(path string, from int64) TailRead {
 	return r
 }
 
-// ApplyTail folds r into the agent, as Tail would have. A read taken at
+// ApplyTail folds r into the agent it was read for. A read taken at
 // another offset or of another transcript than the agent's now (a hook read
 // it meanwhile, or the session changed) is dropped: the next read takes it.
-// A catch-up of more than one chunk is read here, as Tail does.
+// A catch-up of more than one chunk is read here, chunk by chunk.
 func ApplyTail(e *sessions.Entry, r TailRead) bool {
 	if r.path == "" || e.Transcript != r.path || e.Offset != r.from {
 		return false
 	}
 	if r.more {
-		return Tail(e)
+		return catchUp(e)
 	}
 	if r.data == nil {
 		return false
 	}
 	if r.reset {
-		e.Offset, e.Usage, e.Pending = 0, nil, ""
+		e.TranscriptTail.Reset()
 		e.Answer, e.AnswerID = "", ""
 	}
 	given := false
@@ -253,7 +260,7 @@ func fold(e *sessions.Entry, next func() []byte) bool {
 				}
 				lastErr, replied = nil, true
 				u := l.Message.Usage
-				e.SetUsage(l.Message.ID, l.Message.Model, model.Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite})
+				e.TranscriptTail.SetUsage(l.Message.ID, l.Message.Model, model.Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite})
 				lastCtx = u.Input + u.CacheRead + u.CacheWrite
 				lastModel = l.Message.Model
 				if l.Effort != "" {
@@ -288,7 +295,7 @@ func fold(e *sessions.Entry, next func() []byte) bool {
 		}
 	}
 	if changed {
-		e.A.Tokens, e.A.CostUSD = e.Totals(pricing.Cost)
+		e.A.Tokens, e.A.CostUSD = e.TranscriptTail.Totals(pricing.Cost)
 		e.A.Title = e.DisplayTitle() // names follow Claude's titles live
 	}
 	return changed

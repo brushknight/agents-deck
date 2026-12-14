@@ -104,12 +104,12 @@ func TestPeerMessages(t *testing.T) {
 	d.Store.Update("eng001", func(e *store.Entry) bool { e.Transcript = path; return false })
 	d.Store.Each(func(e *store.Entry) bool {
 		if e.Transcript != "" {
-			claude.Tail(e)
+			claude.Tail(e.Transcript, e.TranscriptTail).Apply(e)
 		}
 		return false
 	})
 	// Re-reading the whole transcript (a restart, a replaced file) counts nothing again.
-	d.Store.Update("eng001", func(e *store.Entry) bool { e.Offset, e.Pending = 0, ""; claude.Tail(e); return false })
+	d.Store.Update("eng001", func(e *store.Entry) bool { e.Offset, e.Pending = 0, ""; claude.Tail(e.Transcript, e.TranscriptTail).Apply(e); return false })
 
 	senders := []string{}
 	for _, e := range waitEvents(t, got, 4) {

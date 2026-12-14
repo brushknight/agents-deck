@@ -1,6 +1,12 @@
 package sessions
 
-import "github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
+import (
+	"maps"
+	"slices"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
+	"github.com/brushknight/agents-deck/backend/internal/model"
+)
 
 // Session is an agent's bookkeeping for the harness it runs in, one part per
 // adapter: the deck's tmux session, a terminal in Orca, herdr or cmux, and
@@ -46,6 +52,40 @@ type TranscriptTail struct {
 	Offset  int64               `json:"-"`
 	Usage   map[string]msgUsage `json:"-"` // message id -> last usage seen
 	Pending string              `json:"-"` // partial trailing line
+}
+
+type msgUsage struct {
+	Model  string
+	Tokens model.Tokens
+}
+
+// Reset starts the tail over: the transcript is read again from its start
+// (a new transcript, or one cut or replaced).
+func (t *TranscriptTail) Reset() { *t = TranscriptTail{} }
+
+// SetUsage records the usage of one API message (re-sent for every content block).
+func (t *TranscriptTail) SetUsage(id, modelID string, tokens model.Tokens) {
+	if t.Usage == nil {
+		t.Usage = map[string]msgUsage{}
+	}
+	t.Usage[id] = msgUsage{modelID, tokens}
+}
+
+// Totals sums usage across messages; cost needs the per-message model. The
+// cost is summed in message id order, so the same transcript gives the same
+// total to the last digit.
+func (t TranscriptTail) Totals(cost func(string, model.Tokens) float64) (model.Tokens, float64) {
+	var sum model.Tokens
+	var usd float64
+	for _, id := range slices.Sorted(maps.Keys(t.Usage)) {
+		u := t.Usage[id]
+		sum.Input += u.Tokens.Input
+		sum.Output += u.Tokens.Output
+		sum.CacheRead += u.Tokens.CacheRead
+		sum.CacheWrite += u.Tokens.CacheWrite
+		usd += cost(u.Model, u.Tokens)
+	}
+	return sum, usd
 }
 
 // Handle is where the terminal port finds the agent in the deck's tmux.

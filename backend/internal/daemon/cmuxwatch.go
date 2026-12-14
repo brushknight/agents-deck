@@ -156,7 +156,8 @@ func (d *Daemon) syncCmux(list []cmux.Session) {
 			changed := false
 			e.CmuxSurface = s.Surface
 			if e.SessionID != s.ID {
-				e.SessionID, e.Transcript, e.Offset, e.Usage, e.Pending = s.ID, s.Transcript, 0, nil, ""
+				e.SessionID, e.Transcript = s.ID, s.Transcript
+				e.TranscriptTail.Reset()
 				changed = true
 			}
 			if applyReport(e, tail) { // model, context, tokens, cost, title
