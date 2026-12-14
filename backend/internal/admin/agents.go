@@ -287,6 +287,9 @@ func (a *Admin) agents(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cfg := a.readConfig()
+	if a.ConfigProblem != "" { // the deck started closed: the watchers are off, whatever the file says
+		cfg = map[string]any{"codex": false, "orca": false, "herdr": false, "cmux": false, "closed": true}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"tools": toolRows(newProbe(), cfg, count, a.Demo), "accounts": a.accountRows(byAccount, cost), "colors": hats.Colors})
 }
 
@@ -306,6 +309,9 @@ func toolRows(p probe, cfg map[string]any, count map[string]int, demo bool) []To
 			row.Found, row.Detail, row.Note = true, "demo", ""
 		}
 		switch {
+		case !row.On && cfg["closed"] == true:
+			row.State = "off"
+			row.Note = "Off: config.json is broken, so the deck started closed."
 		case !row.On:
 			row.State = "off"
 			row.Note = fmt.Sprintf("Turned off: config.json has %q: false.", t.cfg)
@@ -338,9 +344,22 @@ func (a *Admin) accountRows(byAccount map[string]int, cost map[string]float64) [
 
 var errNoAccount = errors.New("no such account")
 
+// refuseDemoAccounts answers 409 on a demo deck: it shows your accounts
+// (they live in the data folder's config.json) but never changes them.
+func (a *Admin) refuseDemoAccounts(w http.ResponseWriter) bool {
+	if !a.Demo {
+		return false
+	}
+	writeErr(w, http.StatusConflict, "a demo deck doesn't change your accounts")
+	return true
+}
+
 // accountDefault: POST /admin/v1/accounts/{name}/default: new agents start
 // in that account (agentctl accounts default <name>).
 func (a *Admin) accountDefault(w http.ResponseWriter, r *http.Request) {
+	if a.refuseDemoAccounts(w) {
+		return
+	}
 	name := r.PathValue("name")
 	missing := false
 	err := accounts.Edit(func(list []accounts.Account, _ string) ([]accounts.Account, string, error) {
@@ -368,6 +387,9 @@ func (a *Admin) accountDefault(w http.ResponseWriter, r *http.Request) {
 
 // accountColor: POST /admin/v1/accounts/{name}/color {"color"}.
 func (a *Admin) accountColor(w http.ResponseWriter, r *http.Request) {
+	if a.refuseDemoAccounts(w) {
+		return
+	}
 	var b struct {
 		Color string `json:"color"`
 	}

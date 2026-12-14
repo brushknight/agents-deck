@@ -235,3 +235,18 @@ func TestMessages(t *testing.T) {
 		t.Errorf("%q", names)
 	}
 }
+
+// The lock wait caps only the wait: the handler runs on the caller's own
+// context, so a handler slower than the wait isn't cut.
+func TestSend_LockWaitDoesntCutTheHandler(t *testing.T) {
+	b, _, _ := newBus(t)
+	Register(b, func(ctx context.Context, c pokeCommand) (string, error) {
+		time.Sleep(40 * time.Millisecond)
+		return "", ctx.Err()
+	})
+	by := board.Holding(access.Act, access.Network)
+	ctx := WithLockWait(context.Background(), 5*time.Millisecond)
+	if _, err := Send[pokeCommand, string](ctx, b, pokeCommand{AgentID: "a1", Caller: by}); err != nil {
+		t.Errorf("the handler was cut: %v", err)
+	}
+}

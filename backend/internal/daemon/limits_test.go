@@ -20,7 +20,7 @@ func TestLimitsOnState(t *testing.T) {
 	if err := accounts.Save([]accounts.Account{{Name: "personal", Dir: "~/.claude", Color: "sky"}, {Name: "work", Dir: "~/.claude-work", Color: "yellow"}}, "work"); err != nil {
 		t.Fatal(err)
 	}
-	st := store.New("", "test", "0")
+	st := store.New(nil, "test", "0")
 	st.Account = accounts.Of
 	d := &Daemon{Store: st}
 	d.startLimits()

@@ -1,7 +1,8 @@
-// Package links holds the links between agents (links.json in the data
-// folder): pairs of agent ids, with no direction and no type. Nothing is
-// worked out from them: the agent map draws a line per link, from the tile
-// higher on the map, and the edit rule compares the two ranks.
+// Package links holds the links between agents: pairs of agent ids, with no
+// direction and no type. Nothing is worked out from them: the agent map draws
+// a line per link, from the tile higher on the map, and the edit rule
+// (domain/link) compares the two ranks. The book keeps them in memory; the
+// file store keeps links.json (filestore.OpenLinks).
 package links
 
 import (
@@ -9,12 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -67,60 +65,51 @@ func (p Pair) Other(id string) string {
 	return ""
 }
 
-// Book is the links file on disk and in memory. Subscribers hear about every
-// saved change.
+// Book is the links in memory, saved on every change when it has a saver.
+// Subscribers hear about every saved change.
 type Book struct {
-	path  string // "" = memory only (demo, tests)
+	save  func([]byte) error // nil = memory only (demo, tests)
 	mu    sync.Mutex
 	links []Pair // sorted, no repeats
 	subs  map[chan struct{}]bool
 }
 
-// Open reads the links file at path ("" keeps the links in memory only). A
-// missing file is no links. A file that can't be read is kept beside it as
-// links.json.bad-<unix time> (mode 0600) and the book starts empty, so the
-// next save can't wipe the links in it; the error says where it went.
-func Open(path string) (*Book, error) {
-	b := &Book{path: path, links: []Pair{}, subs: map[chan struct{}]bool{}}
-	if path == "" {
-		return b, nil
+// New is a book holding links (as Parse gives them), that calls save with
+// the file's new bytes on every change (nil keeps the links in memory only).
+func New(links []Pair, save func([]byte) error) *Book {
+	if links == nil {
+		links = []Pair{}
 	}
-	links, err := read(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return b, nil
-	}
-	if err != nil {
-		bad := filestore.SetAside(path, err)
-		if bad.Aside == "" {
-			return b, fmt.Errorf("%w (and keeping it failed)", bad.Err)
-		}
-		return b, fmt.Errorf("%w: kept as %s, starting with no links", err, filepath.Base(bad.Aside))
-	}
-	b.links = links
-	return b, nil
+	return &Book{save: save, links: links, subs: map[chan struct{}]bool{}}
 }
 
-// read is the links in the file at path, each pair once, sorted.
-func read(path string) ([]Pair, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
+// Open is a book kept in memory only (path ""). A book kept in links.json
+// opens with filestore.OpenLinks.
+func Open(path string) (*Book, error) {
+	if path != "" {
+		return New(nil, nil), errors.New("links: a book in a file opens with filestore.OpenLinks")
 	}
+	return New(nil, nil), nil
+}
+
+// Parse reads the bytes of a links file (name is for the errors): each pair
+// once, sorted.
+func Parse(name string, raw []byte) ([]Pair, error) {
 	var f File
 	if err := json.Unmarshal(raw, &f); err != nil {
-		return nil, fmt.Errorf("%s: %w", filepath.Base(path), err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	if f.Version != Version {
-		return nil, fmt.Errorf("%s: version %d, this deck reads %d", filepath.Base(path), f.Version, Version)
+		return nil, fmt.Errorf("%s: version %d, this deck reads %d", name, f.Version, Version)
 	}
 	if len(f.Links) > Max {
-		return nil, fmt.Errorf("%s: %d links, at most %d", filepath.Base(path), len(f.Links), Max)
+		return nil, fmt.Errorf("%s: %d links, at most %d", name, len(f.Links), Max)
 	}
 	seen := map[Pair]bool{}
 	for _, l := range f.Links {
 		p, err := NewPair(l[0], l[1])
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", filepath.Base(path), err)
+			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 		seen[p] = true
 	}
@@ -211,8 +200,7 @@ func (b *Book) Drop(id string) (int, error) {
 }
 
 // change applies fn to a copy of the links. A nil result changes nothing;
-// otherwise the result is saved (mode 0600), kept, and every subscriber
-// told.
+// otherwise the result is saved, kept, and every subscriber told.
 func (b *Book) change(fn func([]Pair) ([]Pair, error)) (bool, error) {
 	b.mu.Lock()
 	next, err := fn(slices.Clone(b.links))
@@ -220,9 +208,9 @@ func (b *Book) change(fn func([]Pair) ([]Pair, error)) (bool, error) {
 		b.mu.Unlock()
 		return false, err
 	}
-	if b.path != "" {
+	if b.save != nil {
 		raw, _ := json.MarshalIndent(File{Version: Version, Links: next}, "", "  ")
-		if err := writeFile(b.path, append(raw, '\n')); err != nil {
+		if err := b.save(append(raw, '\n')); err != nil {
 			b.mu.Unlock()
 			return false, err
 		}
@@ -264,6 +252,3 @@ func comparePairs(x, y Pair) int {
 }
 
 func sortPairs(ls []Pair) { slices.SortFunc(ls, comparePairs) }
-
-// writeFile replaces path with data atomically, readable by the owner only.
-func writeFile(path string, data []byte) error { return filestore.Write(path, data) }

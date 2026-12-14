@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
@@ -43,6 +44,12 @@ func (s *Server) deckParts() agentsvc.DeckParts {
 	p.Handoff, _ = s.Ctl.(Handoffer)
 	return p
 }
+
+// dispatchWait is how long a command from Dispatch (Deck Link, Telegram,
+// another machine, MCP) waits for an agent another action holds, before it
+// is answered 409 "busy". Requests on the listeners wait until the request
+// ends. Tests shorten it.
+var dispatchWait = 10 * time.Second
 
 // send runs a command for r and writes its answer.
 func send[M bus.Message](s *Server, w http.ResponseWriter, r *http.Request, m M) {

@@ -3,10 +3,12 @@ package devices
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 func TestBluetoothBindingAndUplink(t *testing.T) {
-	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json")}
+	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json"), Files: filestore.JSON{}}
 	a, _ := r.Board("AA:BB:CC:00:00:01", "round", "1.0")
 	b, _ := r.Board("AA:BB:CC:00:00:02", "round", "1.0")
 	const id = "6B1F2C3D-0000-4000-8000-0000000000A1"

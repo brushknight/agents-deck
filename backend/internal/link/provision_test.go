@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
@@ -328,7 +330,7 @@ func TestUSBAutoApproveLimits(t *testing.T) {
 	}
 	unplug()
 	// The setting persists with the registry.
-	r2 := &devices.Registry{Path: srv.Devices.Path}
+	r2 := &devices.Registry{Path: srv.Devices.Path, Files: filestore.JSON{}}
 	if s := r2.Settings().AutoApprove; s.USB || s.Scope != devices.Act {
 		t.Fatalf("settings after reload: %+v", s)
 	}

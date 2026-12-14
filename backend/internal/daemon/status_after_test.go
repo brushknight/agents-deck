@@ -20,13 +20,13 @@ import (
 func TestStatusAfterAnswerAndInterrupt(t *testing.T) {
 	opts := []model.Option{{Key: "1", Label: "yes"}, {Key: "2", Label: "no, and tell Claude what to do"}}
 	asking := func(id string, menu bool) *store.Entry {
-		return &store.Entry{TmuxName: "a-" + id, Menu: menu, A: model.Agent{ID: id, Tool: "claude", Status: model.Waiting,
+		return &store.Entry{Session: store.Tmux("a-" + id), Menu: menu, A: model.Agent{ID: id, Tool: "claude", Status: model.Waiting,
 			Waiting: &model.Prompt{ID: "p1", Kind: "question", Options: opts}}}
 	}
 	working := func(id string, s model.Status) *store.Entry {
-		return &store.Entry{TmuxName: "a-" + id, A: model.Agent{ID: id, Tool: "claude", Status: s}}
+		return &store.Entry{Session: store.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: s}}
 	}
-	d := &Daemon{Store: store.New("", "test", "0"), term: &timedTerm{}}
+	d := &Daemon{Store: store.New(nil, "test", "0"), term: &timedTerm{}}
 	for _, e := range []*store.Entry{asking("menu", true), asking("yes", false), asking("no", false), asking("stale", false),
 		asking("badkey", false), working("run", model.Running), working("wait", model.Waiting), working("gone", model.Exited)} {
 		d.Store.Add(e)

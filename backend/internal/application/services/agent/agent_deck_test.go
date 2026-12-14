@@ -38,7 +38,7 @@ func device(name string, scope access.Scope) access.Caller {
 func newDeckBus(t *testing.T, p DeckParts) (*bus.Bus, *store.Store) {
 	t.Helper()
 	if p.Store == nil {
-		p.Store = store.New("", "test", "0")
+		p.Store = store.New(nil, "test", "0")
 		p.Store.Add(&store.Entry{A: model.Agent{ID: "a1", Status: model.Idle, Cwd: "/work/docs"}})
 		p.Store.Add(&store.Entry{A: model.Agent{ID: "b2", Status: model.Idle}})
 	}

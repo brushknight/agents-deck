@@ -138,6 +138,9 @@ type Admin struct {
 	// NetworkOn: the network listener runs in this process (it starts or
 	// stops only with the service).
 	NetworkOn bool
+	// ConfigProblem: config.json was broken when the service started, so it
+	// runs closed; what to fix ("" when it wasn't).
+	ConfigProblem string
 	// Open shows a folder in the file manager (proc.Open).
 	Open func(path string) error
 	// Restarter restarts agents on their own conversation (restart.go); nil:

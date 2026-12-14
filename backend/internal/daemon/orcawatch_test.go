@@ -47,7 +47,7 @@ func orcaSnap(state, tool, input string, started int64) orca.Snapshot {
 }
 
 func TestOrcaAgentsOnTheDeck(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := &fakeOrca{screen: permissionScreen}
 	d.orca.client = f
 	id := orcaAgentID("tab1:leaf1")
@@ -131,7 +131,7 @@ func TestOrcaAgentsOnTheDeck(t *testing.T) {
 
 // A question without a tool (Claude waiting for you): options from the screen.
 func TestOrcaWaitingQuestion(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	d.orca.client = &fakeOrca{screen: " Which database?\n ❯ 1. Postgres\n   2. SQLite\n"}
 	d.syncOrca(orcaSnap("waiting", "", "", 10))
 	e, _ := d.Store.Get(orcaAgentID("tab1:leaf1"))
@@ -150,7 +150,7 @@ func TestOrcaWaitingQuestion(t *testing.T) {
 // transcript has given it an AI title; a tab that only names the program
 // leaves the workspace's name.
 func TestOrcaTabTitleNamesTheAgent(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	d.orca.client = &fakeOrca{}
 	snap := func(title string) orca.Snapshot {
 		s := orcaSnap("working", "", "", 100)

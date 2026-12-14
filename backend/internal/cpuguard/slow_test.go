@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -360,5 +362,41 @@ func TestGuardSlowedState(t *testing.T) {
 	g.Slowed = nil
 	if s, _ = g.State(); s.Slowed == nil {
 		t.Error("slowed is null, want []")
+	}
+}
+
+// A slowed.json that can't be read is set aside and said, not deleted: it is
+// the one record of what the deck put in background mode.
+func TestSlowRecoverKeepsABadFile(t *testing.T) {
+	r := newSlowRig(t)
+	if err := os.WriteFile(r.s.File, []byte(`{"slowed": [{"pid": 7`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.s.Recover()
+	if aside, _ := filepath.Glob(r.s.File + ".bad-*"); len(aside) != 1 {
+		t.Errorf("not set aside: %v", aside)
+	}
+	if len(r.logs) != 1 || !strings.Contains(r.logs[0], "stay slowed") {
+		t.Errorf("logs %q", r.logs)
+	}
+}
+
+// A save that fails is not taken as saved: the next one writes the file.
+func TestSlowSaveFailsThenWorks(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a folder the test can't write to")
+	}
+	r := newSlowRig(t)
+	dir := filepath.Dir(r.s.File)
+	r.s.slowed = map[string]*slowed{"a1": {pids: map[int]string{700: "Mon Nov 23 10:00:00 2026"}}}
+	os.Chmod(dir, 0o500)
+	r.s.save()
+	os.Chmod(dir, 0o700)
+	if _, err := os.Stat(r.s.File); !os.IsNotExist(err) {
+		t.Fatalf("written to a read-only folder: %v", err)
+	}
+	r.s.save()
+	if b, err := os.ReadFile(r.s.File); err != nil || !strings.Contains(string(b), "700") {
+		t.Fatalf("not written once it could be: %s %v", b, err)
 	}
 }

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -71,7 +73,7 @@ func newMCPServer(t *testing.T) (*Server, *mcpCtl, map[string]string) {
 	s.Store.Add(&store.Entry{A: model.Agent{ID: "ext", Title: "elsewhere", Status: model.Idle, Tool: "claude", External: true}})
 	ctl := &mcpCtl{st: s.Store}
 	s.Ctl = ctl
-	s.Tokens = &devices.Tokens{Path: filepath.Join(t.TempDir(), "mcp-tokens.json")}
+	s.Tokens = &devices.Tokens{Path: filepath.Join(t.TempDir(), "mcp-tokens.json"), Files: filestore.JSON{}}
 	tok := map[string]string{}
 	for name, sc := range map[string]devices.Scope{"looker": devices.View, "doer": devices.Act, "chief": devices.Admin, "old": devices.Act} {
 		secret, _, err := s.Tokens.Create(name, sc)

@@ -61,7 +61,7 @@ func TestWatchedHandStartedSession(t *testing.T) {
 	finished := `{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","stop_reason":"end_turn","content":[{"type":"text","text":"done"}],"usage":{"input_tokens":10,"output_tokens":5}}}`
 	write(`{"type":"user","cwd":"`+work+`","message":{"content":"hi"}}`, finished)
 
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	d.live.claudeBin = "-" // the process scan, not this machine's real `claude agents`
 	d.syncLive()
 	cands := d.LiveJSON().([]LiveCandidate)
@@ -130,7 +130,7 @@ func TestClaudeAgentsList(t *testing.T) {
 	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho '"+list+"'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	d.live.claudeBin = fake
 	d.syncLive()
 	cands := d.LiveJSON().([]LiveCandidate)
@@ -166,7 +166,7 @@ func TestClaudeAgentsWaiting(t *testing.T) {
 		}
 	}
 	report("waiting")
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	d.live.claudeBin = fake
 	d.syncLive()
 	if err := d.AddLive(id, -1); err != nil {
@@ -205,7 +205,7 @@ func TestSessionsAuto(t *testing.T) {
 	}
 	onDeck := func(d *Daemon, id string) bool { _, ok := d.Store.Get(liveAgentID(id)); return ok }
 
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	d.live.claudeBin = fake
 	d.syncLive()
 	if onDeck(d, a) || onDeck(d, b) {
@@ -233,7 +233,7 @@ func TestSessionsAuto(t *testing.T) {
 	if onDeck(d, a) || !onDeck(d, b) {
 		t.Fatal("the one you took off stays off; the other stays on")
 	}
-	d2 := &Daemon{Store: store.New("", "test", "0")}
+	d2 := &Daemon{Store: store.New(nil, "test", "0")}
 	d2.live.claudeBin = fake
 	d2.syncLive()
 	if onDeck(d2, a) || !onDeck(d2, b) {
@@ -248,7 +248,7 @@ func TestSessionsAuto(t *testing.T) {
 	if !onDeck(d2, a) {
 		t.Fatal("added again")
 	}
-	d3 := &Daemon{Store: store.New("", "test", "0")}
+	d3 := &Daemon{Store: store.New(nil, "test", "0")}
 	d3.live.claudeBin = fake
 	d3.syncLive()
 	if !onDeck(d3, a) || !onDeck(d3, b) {

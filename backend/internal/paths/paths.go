@@ -68,3 +68,4 @@ func StatusLineSaved() string { return filepath.Join(Data(), "statusline-saved")
 func HooksFile() string       { return filepath.Join(Data(), "claude-hooks.json") }
 func Log() string             { return filepath.Join(Data(), "agentd.log") }
 func PID() string             { return filepath.Join(Data(), "agentd.pid") } // the running service's process id
+func Telegram() string        { return filepath.Join(Data(), "telegram") }   // the Telegram bridge's files (its inboxes)

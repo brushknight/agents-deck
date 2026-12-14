@@ -241,9 +241,16 @@ machines or boards connect to this one. The service's unit puts NixOS's profiles
 **A second deck on one computer** (a test instance, with `AGENTSTERM_HOME` pointing at its own data
 folder) needs its own tmux server, or it would take over the first deck's agents: set
 `"tmuxSocket": "<a name>"` in its `config.json` (letters, digits, `.`, `_`, `-`). The default is
-`agentsterm`. A second deck never watches or lists other apps' sessions (Orca, cmux, herdr, Codex,
+`agentsterm`. If its `config.json` is broken, it won't start, rather than fall back to the
+default server and dashboard port (`AGENTSTERM_TMUX_SOCKET` and `AGENTSTERM_LOCAL_ADDR=127.0.0.1:<port>`
+name its own instead). A second deck never watches or lists other apps' sessions (Orca, cmux, herdr, Codex,
 Claude sessions started elsewhere), so it can't type into a real one; `agentctl doctor` and its log say
 so.
+
+**`AGENTSTERM_TEST_GUARD`** is for the deck's own tests. When it is set, `agentctl` stops (with a
+message naming the variable) instead of using the default tmux server or the macOS Keychain, so a test
+can't reach the real deck. It only ever stops things. Never set it for the real deck: the service would
+stop at its first tmux or Keychain call. Unset it and start the service again.
 
 ## Telegram
 
@@ -350,8 +357,14 @@ starting `stalled:`, with the stack of everything it runs), and `answering again
 recovers. Commands it runs for itself (`ps`, `lsof`, Orca's and Claude Code's command line tools) have
 time limits, and a slow one shows as `helper … took …`. When the service stops, the log says why:
 `stopping (SIGTERM)` is launchd or systemd stopping it, and the line before it names what asked
-(`agentctl install … (run by …)`, `restart asked from Settings`, or an update). Send that part of the
-log with a bug report.
+(`agentctl install … (run by …)`, `restart asked from Settings`, or an update); `stopping (SIGHUP)` is
+the terminal that ran `agentctl serve` closing; a second signal while it stops is ignored, and the
+stop goes on. On every stop the service ends its Deck Link sessions, lets requests under way finish
+(up to 5 seconds) and its background work and Telegram deliveries end, all within 15 seconds
+together, then saves its state last: a stop takes at most about 15 seconds, under the 20 launchd
+waits before it kills the service. A part of the service
+that crashes logs `<what>: panic:` with its stack and starts again a second later. Send that part of
+the log with a bug report.
 
 ### A board stopped connecting after an update
 

@@ -5,6 +5,7 @@ package tmux
 import (
 	"errors"
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testguard"
 	"log"
 	"os"
 	"os/exec"
@@ -22,6 +23,14 @@ var Socket = DefaultSocket
 
 // DefaultSocket is the tmux server's name when config.json doesn't set one.
 const DefaultSocket = "agentsterm"
+
+// guard stops a test from reaching the deck's own tmux server: under a
+// test, Socket must name a server of the test's own.
+func guard() {
+	if Socket == DefaultSocket {
+		testguard.Refuse("the deck's own tmux server (-L " + DefaultSocket + ")")
+	}
+}
 
 // SetSocket uses name for the tmux server: letters, digits, '.', '_' and
 // '-', at most 64 (tmux makes a file of that name). "" keeps the default.
@@ -422,6 +431,7 @@ func Kill(name string) error { _, err := run("kill-session", "-t", Exact(name));
 // AttachArgv is the command a terminal runs to show the session. Its target
 // starts with "=": quote it before a shell reads it (zsh expands =word).
 func AttachArgv(name string) []string {
+	guard()
 	return []string{Bin, "-L", Socket, "attach-session", "-t", Exact(name)}
 }
 

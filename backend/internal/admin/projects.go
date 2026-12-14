@@ -487,10 +487,10 @@ func (a *Admin) StartInProject(name string, o ProjectStart) (ProjectStarted, err
 // firstPrompt sends a started agent its first task once it is ready.
 func (a *Admin) firstPrompt(s ProjectStarted) {
 	if err := a.Starter.WaitReady(s.ID, startWait); err != nil {
-		log.Printf("project %s: agent %s got no first prompt: %v", s.Project, s.ID, err)
+		log.Printf("project %s: agent %s: first prompt not sent: %v", s.Project, s.ID, err)
 		return
 	}
 	if err := a.Starter.Prompt(s.ID, s.Prompt, false); err != nil {
-		log.Printf("project %s: agent %s: first prompt: %v", s.Project, s.ID, err)
+		log.Printf("project %s: agent %s: first prompt not sent: %v", s.Project, s.ID, err)
 	}
 }
