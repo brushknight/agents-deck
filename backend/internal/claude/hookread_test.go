@@ -55,3 +55,67 @@ func TestStopReadAheadAsApply(t *testing.T) {
 		t.Error("only Stop reads ahead")
 	}
 }
+
+// Another hook moves the agent on between the read ahead and the lock: a
+// new transcript (the session was cleared), or a new run of Claude Code
+// (subagents launched before it are over). The read no longer fits, and
+// the Stop ends as Apply ends it.
+func TestStopReadAheadMovedOn(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 3, 2, 10, 0, 0, 0, time.UTC)
+	old := Now
+	Now = func() time.Time { return t0.Add(2 * time.Second) }
+	t.Cleanup(func() { Now = old })
+	write := func(name string, lines ...string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	first := write("first.jsonl", prompt(t0, "fix the login bug"),
+		launch(t0.Add(500*time.Millisecond), "a1b2c3d4", "find the tests"),
+		reply(t0.Add(time.Second), "m1", "", text("Fixed in the first session.")))
+	second := write("second.jsonl", prompt(t0, "fix the login bug"),
+		reply(t0.Add(time.Second), "m2", "", text("Fixed in the second session.")))
+	cleared := ev("UserPromptSubmit", "prompt", "fix the login bug")
+	cleared.TranscriptPath = second
+
+	for _, c := range []struct {
+		name    string
+		between Event
+		check   func(e *sessions.Entry) bool // the case really moved the agent on
+	}{
+		{"a new transcript", cleared, func(e *sessions.Entry) bool { return e.A.LastAnswer == "Fixed in the second session." }},
+		{"a new run", ev("SessionStart"), func(e *sessions.Entry) bool { return len(e.A.Subagents) == 0 }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			run := func(ahead bool) *sessions.Entry {
+				e := &sessions.Entry{Transcript: first}
+				Apply(e, ev("UserPromptSubmit", "prompt", "fix the login bug"))
+				stop := ev("Stop") // no path of its own: the agent's transcript
+				var r HookRead
+				if ahead {
+					r = ReadForHook(*e, stop)
+				}
+				Apply(e, c.between)
+				if ahead {
+					ApplyRead(e, stop, r)
+				} else {
+					Apply(e, stop)
+				}
+				return e
+			}
+			want, got := run(false), run(true)
+			if !c.check(want) {
+				t.Fatalf("the fixture doesn't move on: %s %q, subagents %v", want.A.Status, want.A.LastAnswer, want.A.Subagents)
+			}
+			if got.A.Status != want.A.Status || got.A.LastAnswer != want.A.LastAnswer || got.Transcript != want.Transcript ||
+				got.Offset != want.Offset || !reflect.DeepEqual(got.A.Subagents, want.A.Subagents) {
+				t.Errorf("read ahead: %s %q %s at %d, subagents %v; want %s %q %s at %d, subagents %v",
+					got.A.Status, got.A.LastAnswer, filepath.Base(got.Transcript), got.Offset, got.A.Subagents,
+					want.A.Status, want.A.LastAnswer, filepath.Base(want.Transcript), want.Offset, want.A.Subagents)
+			}
+		})
+	}
+}

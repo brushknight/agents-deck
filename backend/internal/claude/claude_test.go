@@ -273,8 +273,8 @@ func TestTailTranscript(t *testing.T) {
 	if !tailOf(e) {
 		t.Fatal("expected change")
 	}
-	if e.A.Tokens.Output != 100 || e.A.Tokens.CacheRead != 1000 {
-		t.Fatalf("tokens %+v (duplicate message counted twice?)", e.A.Tokens)
+	if want := (model.Tokens{Input: 10, Output: 100, CacheRead: 1000, CacheWrite: 500}); e.A.Tokens != want {
+		t.Fatalf("tokens %+v, want %+v (duplicate message counted twice?)", e.A.Tokens, want)
 	}
 	if e.A.Context.Used != 1510 || e.A.Context.Window != 1_000_000 {
 		t.Errorf("context %+v", e.A.Context)
