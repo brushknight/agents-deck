@@ -227,6 +227,13 @@ bus, `services/agent` and the first commands; `agentprompt` and the queue servic
 projects as commands; the map read model, which no longer writes on `GET /v1/map`; devices, pairing and
 tokens as a service.
 
+Devices are the first service in: `application/services/device` pairs a device with a code or a key made
+here, pairs a Deck Link board for Wi-Fi, approves, revokes, repairs and removes a device, sets its scope
+and USB auto-approve, and makes and revokes MCP tokens. `POST /v1/pair`, the unix socket's device
+commands, Deck Link pairing and the admin page all call it. It signs through `ports/out/certs` (`pki.Issuer`),
+writes the audit log through `ports/out/audit`, and `devices.json` and `mcp-tokens.json` go through
+`ports/out/statefile` (`filestore.JSON`). The security model in [protocol.md](protocol.md) is unchanged.
+
 ### T: transports and Telegram
 
 The parity test sees PUT and DELETE routes; the deck's other commands (move, attention, order, hats, pets,

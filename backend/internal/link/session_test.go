@@ -12,6 +12,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/links"
@@ -46,7 +48,7 @@ func testDeck(t *testing.T) (*server.Server, *fakeCtl) {
 	st.Place("c3", 20)
 	ctl := &fakeCtl{}
 	return &server.Server{Store: st, Ctl: ctl, Static: fstest.MapFS{},
-		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json")},
+		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}},
 		Audit:   &devices.Audit{Path: filepath.Join(dir, "audit.log")}}, ctl
 }
 

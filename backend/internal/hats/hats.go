@@ -114,7 +114,7 @@ func (b *Book) overrides() map[string]Override {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	st, err := os.Stat(b.Path)
-	if err != nil {
+	if err != nil || configfile.At(b.Path).Broken() != nil { // none, or not to be half read
 		b.over, b.mtime, b.size = nil, time.Time{}, 0
 		return nil
 	}

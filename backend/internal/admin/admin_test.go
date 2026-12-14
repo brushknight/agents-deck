@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/flash"
@@ -222,7 +224,7 @@ func newRig(t *testing.T) *rig {
 	r.rel = updatetest.New(t)
 	r.image = publish(r.rel)
 	st := store.New(nil, "test-host", "0.1.0")
-	reg := &devices.Registry{Path: filepath.Join(dir, "devices.json")}
+	reg := &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
 	r.a = &Admin{
 		Version: "0.1.0", Platform: "darwin/arm64", Install: "app", Started: time.Now().Add(-time.Hour),
 		Store: st, Devices: reg, Config: filepath.Join(dir, "config.json"), DataDir: dir, LogFile: filepath.Join(dir, "agentd.log"),

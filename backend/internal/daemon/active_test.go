@@ -1,15 +1,15 @@
 package daemon
 
 import (
-	"fmt"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/herdr"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -24,11 +24,10 @@ func TestRestoreSome(t *testing.T) {
 	}
 	home := t.TempDir()
 	t.Setenv("AGENTSTERM_HOME", home)
-	old := tmux.Socket
-	tmux.Socket = fmt.Sprintf("agentsdeck-test-s%d", os.Getpid())
-	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
+	tmuxtest.Own(t, "s")
 
 	st := store.New(filestore.AgentFile{Path: filepath.Join(home, "agents.json")}, "test", "0")
+	t.Cleanup(st.Close) // its delayed save is done before the folder goes
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	dir := t.TempDir()
 	a, err := d.Create(server.CreateOpts{Dir: dir, Tool: "shell"})
@@ -45,7 +44,7 @@ func TestRestoreSome(t *testing.T) {
 	was := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
 	st.Update(a, func(e *store.Entry) bool { return e.MarkActive(was) })
 
-	exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run()
+	tmuxtest.EndServer(t, tmux.Socket)
 	d.Adopt()
 	res := d.Restore(a, "nosuch")
 	if len(res) != 2 {
