@@ -24,17 +24,17 @@ import (
 // adapter of the terminal port. Adding one: docs/harnesses.md.
 
 // appOf is the app an agent runs in, and the agent's handle there, if it
-// runs in one. The handle is read from the agent's record.
+// runs in one. The handle comes from the agent's session part for that app.
 func (d *Daemon) appOf(e store.Entry) (terminal.App, terminal.Handle, bool) {
 	switch e.A.App {
 	case "orca":
-		return orca.Adapter{Client: d.orcaClient()}, terminal.Handle{App: "orca", ID: e.OrcaTerminal}, true
+		return orca.Adapter{Client: d.orcaClient()}, e.OrcaSession.Handle(), true
 	case "herdr":
 		dial := func(socket string) herdr.AdapterClient { return d.herdrClient(socket) }
-		return herdr.Adapter{Dial: dial}, terminal.Handle{App: "herdr", ID: e.HerdrPane, Socket: e.HerdrSocket}, true
+		return herdr.Adapter{Dial: dial}, e.HerdrSession.Handle(), true
 	case "cmux":
 		return cmux.Adapter{Client: d.cmuxClient(), Sessions: d.cmuxSessions, Denied: d.cmuxDenied},
-			terminal.Handle{App: "cmux", ID: e.CmuxSurface}, true
+			e.CmuxSession.Handle(), true
 	}
 	return nil, terminal.Handle{}, false
 }
@@ -48,7 +48,7 @@ func (d *Daemon) tmuxTerm() terminal.Terminal {
 }
 
 // tmuxHandle is an agent's session on the deck's tmux server.
-func tmuxHandle(e store.Entry) terminal.Handle { return terminal.Handle{ID: e.TmuxName} }
+func tmuxHandle(e store.Entry) terminal.Handle { return e.TmuxSession.Handle() }
 
 // capture is the screen of an agent the deck runs, with back lines of history.
 func (d *Daemon) capture(e store.Entry, back int) string {

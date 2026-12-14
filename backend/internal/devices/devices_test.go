@@ -4,11 +4,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 func TestRegistry(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "devices.json")
-	r := &Registry{Path: path}
+	r := &Registry{Path: path, Files: filestore.JSON{}}
 	if err := r.AddNetwork("Desk Panel", Act, "ab", "sha256:00"); err == nil {
 		t.Error("bad name accepted")
 	}
@@ -19,7 +21,7 @@ func TestRegistry(t *testing.T) {
 		t.Fatalf("by serial: %+v %v", d, ok)
 	}
 	// Persisted.
-	r2 := &Registry{Path: path}
+	r2 := &Registry{Path: path, Files: filestore.JSON{}}
 	if _, ok := r2.ByCertSerial("ab"); !ok {
 		t.Fatal("not saved")
 	}
@@ -40,7 +42,7 @@ func TestRegistry(t *testing.T) {
 }
 
 func TestBoards(t *testing.T) {
-	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json")}
+	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json"), Files: filestore.JSON{}}
 	d, err := r.Board("24:6F:28:3F:A9:C1", "OLED Tile", "1.0.0")
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +74,7 @@ func TestBoards(t *testing.T) {
 }
 
 func TestPairingCodes(t *testing.T) {
-	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json")}
+	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json"), Files: filestore.JSON{}}
 	eq := func(a, b string) bool { return a == b }
 	if err := r.NewPairingCode("phone", Act, "c0de"); err != nil {
 		t.Fatal(err)
@@ -98,7 +100,7 @@ func TestScopes(t *testing.T) {
 // A board paired for Wi-Fi is the same entry: its certificate works while it
 // is approved, and revoking it drops the certificate for good.
 func TestBoardCert(t *testing.T) {
-	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json")}
+	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json"), Files: filestore.JSON{}}
 	d, _ := r.Board("AA:BB:CC:00:00:01", "round", "1")
 	if err := r.SetBoardCert(d.Name, "c1", "sha256:01"); err == nil {
 		t.Fatal("an unapproved board got a certificate")
@@ -140,7 +142,7 @@ func TestBoardCert(t *testing.T) {
 // when revoked, never with the setting off; the setting persists.
 func TestAutoApproveUSB(t *testing.T) {
 	dir := t.TempDir()
-	r := &Registry{Path: filepath.Join(dir, "devices.json")}
+	r := &Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
 	if s := r.Settings().AutoApprove; !s.USB || s.Scope != Act {
 		t.Fatalf("default: %+v", s)
 	}
@@ -166,7 +168,7 @@ func TestAutoApproveUSB(t *testing.T) {
 	if err := r.SetAutoApprove(true, Admin); err == nil {
 		t.Fatal("admin")
 	}
-	r2 := &Registry{Path: r.Path}
+	r2 := &Registry{Path: r.Path, Files: filestore.JSON{}}
 	if s := r2.Settings().AutoApprove; s.USB || s.Scope != View {
 		t.Fatalf("reloaded: %+v", s)
 	}
@@ -184,7 +186,7 @@ func TestAutoApproveUSB(t *testing.T) {
 	if err := r.SetWifiOwn(d2.Name, true); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := (&Registry{Path: r.Path}).Get(d2.Name); !got.WifiOwn {
+	if got, _ := (&Registry{Path: r.Path, Files: filestore.JSON{}}).Get(d2.Name); !got.WifiOwn {
 		t.Fatal("override not saved")
 	}
 }

@@ -87,10 +87,18 @@ type Session struct {
 	// screen, which counts as in hand), never over Wi-Fi.
 	Wifi *WifiDefault
 
-	rw       io.ReadWriter
-	wmu      sync.Mutex
-	mode     Mode
-	maxFrame int
+	rw    io.ReadWriter
+	wmu   sync.Mutex
+	stuck bool // a write gave up (WriteTimeout, a stop), under wmu
+	// writing counts writes to the port that haven't returned, given up
+	// on or not (any goroutine): the Manager doesn't open a port again
+	// while one is left.
+	writing atomic.Int32
+	quit    chan struct{} // closed when Run's context ends
+	// writeWait is WriteTimeout when the session was made.
+	writeWait time.Duration
+	mode      Mode
+	maxFrame  int
 
 	hello    *linkpb.Hello
 	dev      devices.Device
@@ -156,7 +164,7 @@ func (s *Session) setDevice(d devices.Device) {
 func NewSession(deck Deck, rw io.ReadWriter, name string) *Session {
 	return &Session{Deck: deck, rw: rw, Name: name, maxFrame: MaxFrame, Transport: OverSerial,
 		PingEvery: PingEvery, RecheckEvery: RecheckEvery, Debounce: Debounce,
-		outbox: make(chan *linkpb.Frame, 4), pending: map[uint32]chan *linkpb.Frame{}, done: make(chan struct{}), stop: make(chan struct{})}
+		outbox: make(chan *linkpb.Frame, 4), pending: map[uint32]chan *linkpb.Frame{}, done: make(chan struct{}), stop: make(chan struct{}), quit: make(chan struct{}), writeWait: WriteTimeout}
 }
 
 // Net is what the board last said about its network (nil before it did).
@@ -239,6 +247,9 @@ func (s *Session) Run(ctx context.Context) error {
 	}
 	defer close(s.done)
 	defer s.wifiGone()
+	if s.quit != nil {
+		defer context.AfterFunc(ctx, func() { close(s.quit) })()
+	}
 	frames := make(chan Decoded, 16)
 	readErr := make(chan error, 1)
 	go func() {
@@ -761,9 +772,57 @@ func (s *Session) send(f *linkpb.Frame) error {
 	}
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	_, err = s.rw.Write(b)
-	return err
+	if s.stuck {
+		return errStuck
+	}
+	return s.write(b)
 }
+
+// WriteTimeout is how long one frame may take to reach a board (a session
+// takes it when it is made). A board
+// that stops reading ends its session then, instead of holding it (and a
+// handover or a stop with it) for good.
+var WriteTimeout = 10 * time.Second
+
+var errStuck = errors.New("the board stopped reading")
+
+// write sends b, or gives up after WriteTimeout, or when the session is
+// stopped or handed over. The write that gave up may still go on (a
+// blocking port keeps it until the board takes the bytes), so nothing is
+// written after it. Call it with wmu held.
+func (s *Session) write(b []byte) error {
+	done := make(chan error, 1)
+	s.writing.Add(1)
+	go func() {
+		defer s.writing.Add(-1)
+		_, err := s.rw.Write(b)
+		done <- err
+	}()
+	wait := s.writeWait
+	if wait <= 0 {
+		wait = WriteTimeout
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-t.C:
+		s.stuck = true
+		return fmt.Errorf("%w for %s", errStuck, wait)
+	case <-s.stop:
+		s.stuck = true
+		return ErrHandedOver
+	case <-s.quit:
+		s.stuck = true
+		return errStopped
+	}
+}
+
+var errStopped = errors.New("the session was stopped")
+
+// writePending: a write to the port has not returned yet.
+func (s *Session) writePending() bool { return s.writing.Load() > 0 }
 
 func (s *Session) result(seq uint32, code int, msg string) error {
 	return s.send(&linkpb.Frame{Seq: seq, Body: &linkpb.Frame_Result{Result: &linkpb.Result{Code: uint32(code), Error: clipString(msg, 96)}}})

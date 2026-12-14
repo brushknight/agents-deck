@@ -9,7 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log"
+	"io/fs"
 	"math/rand"
 	"net"
 	"net/http"
@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -26,6 +27,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/node"
@@ -172,7 +174,14 @@ func main() {
 	cmd, args := os.Args[1], os.Args[2:]
 	versionQuiet = quietVersion[cmd]
 	if cmd != "hook" && cmd != "statusline" { // they never touch tmux, and run on every Claude event
-		name := loadConfig().TmuxSocket
+		cfg := startConfig()
+		if err := brokenConfigStop(cfg); err != nil && !reportsOnly[cmd] {
+			if cmd != "__complete" && cmd != "open-link" { // silent ones stay silent
+				fmt.Fprintln(os.Stderr, "agentctl:", err)
+			}
+			os.Exit(1)
+		}
+		name := cfg.TmuxSocket
 		if v := os.Getenv("AGENTSTERM_TMUX_SOCKET"); v != "" {
 			name = v // a test instance can set it without a config.json
 		}
@@ -1181,6 +1190,10 @@ type fileConfig struct {
 	// OnAway: when a machine is out of reach, "ask" (default: one machine.ask
 	// event after node.AskAfter) or "nothing".
 	OnAway string `json:"onAway,omitempty"`
+
+	// Broken: config.json is there but can't be read or doesn't parse. The
+	// rest is then closedConfig, never what was half read from the file.
+	Broken error `json:"-"`
 }
 
 // lanIPs are this computer's non-loopback IPv4 addresses.
@@ -1195,14 +1208,116 @@ func lanIPs() []string {
 	return ips
 }
 
+// startConfig reads config.json as this process starts. A broken file is
+// broken for the life of the process: config.json's owner keeps the flag,
+// so nothing reads half of it (the daemon's settings, accounts, hats, pets,
+// the admin page) and nothing writes over it.
+func startConfig() fileConfig {
+	cfg := loadConfig()
+	file := configfile.At(paths.Config())
+	file.MarkBroken(cfg.Broken)
+	file.SetCheck(func(b []byte) error { var c fileConfig; return json.Unmarshal(b, &c) }) // a file that breaks later
+	daemon.ConfigBroken = func() bool { return configfile.At(paths.Config()).Broken() != nil }
+	return cfg
+}
+
+// reportsOnly are the commands a test deck with a broken config.json still
+// runs: they only say how things are (status and doctor print the problem
+// line), or never touch tmux. serve refuses by itself, and logs why.
+var reportsOnly = map[string]bool{"status": true, "doctor": true, "serve": true,
+	"version": true, "--version": true, "help": true, "-h": true, "--help": true}
+
+// loadConfig reads config.json. A missing file is the first run: the
+// defaults. A file that is there but can't be read, doesn't parse or isn't
+// a JSON object (empty and null too), and a link to a file that isn't
+// there, never open more than the owner set: the deck starts closed
+// (closedConfig), and the file stays as it is for the owner to fix. Once
+// this process found it broken, it stays closed until it restarts, even if
+// the file is fixed meanwhile.
 func loadConfig() fileConfig {
+	if why := configfile.At(paths.Config()).Broken(); why != nil {
+		return closedConfig(why)
+	}
 	cfg := fileConfig{LocalAddr: "127.0.0.1:7340", DeviceAddr: ":7341"}
-	if b, err := os.ReadFile(paths.Config()); err == nil {
-		if err := json.Unmarshal(b, &cfg); err != nil {
-			log.Printf("config.json: %v (using defaults)", err)
+	b, err := os.ReadFile(paths.Config())
+	if errors.Is(err, fs.ErrNotExist) {
+		if _, lerr := os.Lstat(paths.Config()); lerr != nil {
+			return cfg // no file at all: the first run
+		}
+		err = fmt.Errorf("it links to a file that isn't there")
+	}
+	if err == nil {
+		if t := bytes.TrimSpace(b); len(t) == 0 || t[0] != '{' {
+			err = errors.New("it isn't a JSON object")
+		} else {
+			err = json.Unmarshal(b, &cfg)
 		}
 	}
+	if err != nil {
+		return closedConfig(err)
+	}
 	return cfg
+}
+
+// closedConfig is what the deck runs on while config.json is broken: the
+// dashboard on 127.0.0.1 and the unix socket only. No device listener (so
+// no boards or phones over the network, and no other machines), and no
+// watchers of other apps (Codex, Orca, herdr, cmux).
+func closedConfig(err error) fileConfig {
+	off := false
+	cfg := fileConfig{LocalAddr: "127.0.0.1:7340", Broken: err}
+	if a := testLocalAddr(); a != "" && paths.Separate() {
+		cfg.LocalAddr = a // a test deck's own port, never the real deck's
+	}
+	cfg.Codex, cfg.Orca, cfg.Herdr, cfg.Cmux = &off, &off, &off, &off
+	return cfg
+}
+
+// problem is the line that says what's wrong with config.json and what to
+// do ("" when nothing is).
+func (c fileConfig) problem() string {
+	if c.Broken == nil {
+		return ""
+	}
+	return fmt.Sprintf("config.json is broken (%v). Until it's fixed the deck starts closed: "+
+		"no network listener for devices, no Codex, Orca, herdr or cmux watchers, every other setting at its default "+
+		"and no changes to settings; agents on a tmux server the file names show as gone. "+
+		"Telegram and boards linked over Bluetooth have their own files and keep running. "+
+		"Fix %s, then restart the service.", c.Broken, paths.Config())
+}
+
+// brokenConfigStop refuses a test deck (its own data folder) whose
+// config.json is broken: the file may have named a tmux server and a
+// dashboard port of its own, and the defaults are the real deck's. It goes
+// on only when AGENTSTERM_TMUX_SOCKET and AGENTSTERM_LOCAL_ADDR (on
+// 127.0.0.1) name both. The deck in the default data folder goes on,
+// closed: the defaults are its own anyway.
+func brokenConfigStop(cfg fileConfig) error {
+	if cfg.Broken == nil || !paths.Separate() {
+		return nil
+	}
+	if os.Getenv("AGENTSTERM_TMUX_SOCKET") != "" && testLocalAddr() != "" {
+		return nil
+	}
+	return fmt.Errorf("%s This deck has its own data folder, so it won't start on the default tmux server "+
+		"and dashboard port, which are another deck's (set AGENTSTERM_TMUX_SOCKET and "+
+		"AGENTSTERM_LOCAL_ADDR=127.0.0.1:<port> to start it anyway)", cfg.problem())
+}
+
+// testLocalAddr is AGENTSTERM_LOCAL_ADDR when it is an address on
+// 127.0.0.1 (the dashboard never listens anywhere else) and on a port of
+// its own: a number from 1024 to 65535, and not the real deck's 7340. Else "".
+func testLocalAddr() string {
+	v := os.Getenv("AGENTSTERM_LOCAL_ADDR")
+	host, port, err := net.SplitHostPort(v)
+	if err != nil || host != "127.0.0.1" {
+		return ""
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || strconv.Itoa(n) != port || n < 1024 || n > 65535 || n == 7340 {
+		return ""
+	}
+	return v
 }
 
 // ---- settings ----------------------------------------------------------------------
@@ -1381,6 +1496,8 @@ func sigName(s os.Signal) string {
 		return "SIGTERM"
 	case syscall.SIGINT:
 		return "SIGINT"
+	case syscall.SIGHUP:
+		return "SIGHUP"
 	}
 	return s.String()
 }

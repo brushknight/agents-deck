@@ -212,8 +212,15 @@ func doctorChecks(e doctorEnv) []check {
 		}
 	}
 
+	// config.json: the problem line, as status and the dashboard say it.
+	if p := e.cfg.problem(); p != "" {
+		add(check{name: "config", level: checkWarn, detail: p})
+	}
+
 	// The network listener boards, phones and other machines connect to.
-	if e.cfg.DeviceAddr == "" {
+	if e.cfg.Broken != nil {
+		add(check{name: "network", detail: "off (config.json is broken): only this computer can reach the deck"})
+	} else if e.cfg.DeviceAddr == "" {
 		add(check{name: "network", detail: "off (deviceAddr is empty): only this computer can reach the deck"})
 	} else {
 		add(check{name: "network", detail: "listening on " + e.cfg.DeviceAddr + " for paired devices (TLS 1.3); other machines and boards need it open in the firewall"})

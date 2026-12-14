@@ -190,6 +190,7 @@ func (b *Bridge) now() time.Time {
 
 func (b *Bridge) logf(format string, args ...any) {
 	format = "telegram " + b.cfg.ID + ": " + format
+	args = briefArgs(args) // files by base name: no folder, no chat id
 	if b.Logf != nil {
 		b.Logf(format, args...)
 		return
@@ -1073,7 +1074,9 @@ func (b *Bridge) processChat(chat int64) int {
 			if first {
 				b.say(ctx, bt, txtFailed(name, w, err))
 			}
-			_ = bt.save()
+			if err := bt.save(); err != nil {
+				b.logf("batch %s: %v", bt.ID, err)
+			}
 			b.mu.Lock()
 			if q.retry != nil {
 				q.retry.Stop()

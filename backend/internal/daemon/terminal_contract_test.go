@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
@@ -197,10 +198,10 @@ func TestTerminalContractTmux(t *testing.T) {
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	ownTmux(t)
 
-	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true"}
+	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true"}
 	dir := t.TempDir()
 	id := store.NewID()
-	e := &store.Entry{TmuxName: "a-" + id, A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: dir}}
+	e := &store.Entry{Session: store.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: dir}}
 	d.Store.Add(e)
 	// Lines the capture must give back as they are: indented ones (the first
 	// too, so nothing may trim the screen), and one wider than the pane (200
@@ -272,7 +273,7 @@ func TestTerminalContractTmux(t *testing.T) {
 		},
 		gone: func(t *testing.T) {
 			// Dismiss took it off the deck; put it back as the deck had it.
-			d.Store.Add(&store.Entry{TmuxName: e.TmuxName, A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: dir}})
+			d.Store.Add(&store.Entry{Session: store.Tmux(e.TmuxName), A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: dir}})
 		},
 	})
 	if b, _ := os.ReadFile(otherKeys); len(b) > 0 {
@@ -313,13 +314,11 @@ func ownTmux(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TMUX_TMPDIR", tmp)
-	sock := fmt.Sprintf("agentsdeck-i00-%d-%d", os.Getpid(), time.Now().UnixNano()%1e9)
+	sock := fmt.Sprintf(tmuxtest.Prefix+"i00-%d-%d", os.Getpid(), time.Now().UnixNano()%1e9)
 	old := tmux.Socket
 	tmux.Socket = sock
 	t.Cleanup(func() {
-		kill := exec.Command(tmux.Bin, "-L", sock, "kill-server")
-		kill.Env = append(os.Environ(), "TMUX_TMPDIR="+tmp)
-		_ = kill.Run()
+		tmuxtest.EndServer(t, sock) // TMUX_TMPDIR is still set: this cleanup runs before Setenv's
 		tmux.Socket = old
 		os.RemoveAll(tmp)
 	})

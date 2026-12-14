@@ -2,6 +2,7 @@ package admin
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -18,8 +19,12 @@ import (
 func (a *Admin) readConfig() map[string]any { return configfile.At(a.Config).Read() }
 
 // editConfig changes config.json under its one lock, keeping every other
-// key: fn decides on what the file holds now.
+// key: fn decides on what the file holds now. While the deck runs closed on
+// a broken file, nothing writes over it (configfile refuses too).
 func (a *Admin) editConfig(fn func(cfg map[string]any) error) error {
+	if a.ConfigProblem != "" {
+		return errors.New(a.ConfigProblem)
+	}
 	return configfile.At(a.Config).Edit(fn)
 }
 
@@ -39,15 +44,7 @@ func boolean(cfg map[string]any, key string, def bool) bool {
 
 // registeredPorts is config.json "link.ports" (agentctl link add).
 func (a *Admin) registeredPorts() []link.PortConfig {
-	var c struct {
-		Link struct {
-			Ports []link.PortConfig `json:"ports"`
-		} `json:"link"`
-	}
-	if b, err := os.ReadFile(a.Config); err == nil {
-		_ = json.Unmarshal(b, &c)
-	}
-	return c.Link.Ports
+	return a.registeredPortsFrom(a.readConfig()) // none while config.json is broken
 }
 
 // setRegisteredPorts rewrites config.json "link.ports" with fn's answer.

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -45,7 +46,7 @@ func herdrAgentID(socket, terminal string) string {
 
 // WatchHerdr polls every running herdr session every 2 seconds (no-op with
 // "herdr": false in config.json).
-func (d *Daemon) WatchHerdr() {
+func (d *Daemon) WatchHerdr(ctx context.Context) {
 	if d.Isolated { // a test deck: never other apps' sessions
 		return
 	}
@@ -69,7 +70,9 @@ func (d *Daemon) WatchHerdr() {
 			snaps[sock] = snap
 		}
 		d.syncHerdr(snaps)
-		time.Sleep(2 * time.Second)
+		if !wait(ctx, 2*time.Second) {
+			return
+		}
 	}
 }
 
@@ -125,7 +128,7 @@ func (d *Daemon) syncHerdr(snaps map[string]herdr.Snapshot) {
 	for id, r := range want {
 		dir := r.a.Dir()
 		if _, ok := d.Store.Get(id); !ok {
-			e := &store.Entry{External: true, HerdrSocket: r.socket, HerdrPane: r.a.PaneID}
+			e := &store.Entry{External: true, Session: store.Herdr(r.socket, r.a.PaneID)}
 			e.A = model.Agent{ID: id, Tool: herdrTool(r.a.Agent), External: true, App: "herdr", Status: model.Idle,
 				Title: herdrTitle(r), Cwd: dir, Folder: filepath.Base(dir)}
 			d.Store.Add(e)

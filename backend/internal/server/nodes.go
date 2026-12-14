@@ -187,26 +187,13 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 // RunNode wires the workspace to this machine's agents and keeps the links
 // up until ctx ends: this machine's own agents go out to the others
 // (re-indexed on every change), theirs come into the snapshot every screen
-// reads, and a machine's state changing redraws the screens.
+// reads, and a machine's state changing redraws the screens. It wires
+// first, unless WireNode already did.
 func (s *Server) RunNode(ctx context.Context) {
+	if !s.nodeWired {
+		s.WireNode()
+	}
 	n := s.Node
-	n.LocalAgents = func() []model.Agent { return s.Store.LocalSnapshot().Agents }
-	n.Changed = s.Store.Touch
-	if n.Exec == nil {
-		// A call from another machine runs as its /v1 API would for that
-		// machine's device: the same scope check and audit, plus who asked.
-		n.Exec = func(from devices.Device, c node.Call) (int, []byte) {
-			s.Audit.Log(devices.AuditEntry{Device: from.Name, Action: c.Method + " " + c.Path, Detail: "from " + from.Name + ", asked by " + c.By + ", key " + c.Key})
-			return s.Dispatch(from, c.Method, c.Path, c.Body)
-		}
-	}
-	s.Store.Machine = func() string {
-		if len(n.List()) == 0 {
-			return ""
-		}
-		return n.Name
-	}
-	s.Store.Remote = n.RemoteAgents
 	changes, stop := s.Store.Subscribe()
 	events, unsub := n.Subscribe()
 	go func() {
@@ -232,6 +219,31 @@ func (s *Server) RunNode(ctx context.Context) {
 		}
 	}()
 	go n.Run(ctx)
+}
+
+// WireNode sets what the workspace and the store take from this server.
+// serve calls it before any goroutine starts, so none reads a field while
+// it is set.
+func (s *Server) WireNode() {
+	n := s.Node
+	n.LocalAgents = func() []model.Agent { return s.Store.LocalSnapshot().Agents }
+	n.Changed = s.Store.Touch
+	if n.Exec == nil {
+		// A call from another machine runs as its /v1 API would for that
+		// machine's device: the same scope check and audit, plus who asked.
+		n.Exec = func(from devices.Device, c node.Call) (int, []byte) {
+			s.Audit.Log(devices.AuditEntry{Device: from.Name, Action: c.Method + " " + c.Path, Detail: "from " + from.Name + ", asked by " + c.By + ", key " + c.Key})
+			return s.Dispatch(from, c.Method, c.Path, c.Body)
+		}
+	}
+	s.Store.Machine = func() string {
+		if len(n.List()) == 0 {
+			return ""
+		}
+		return n.Name
+	}
+	s.Store.Remote = n.RemoteAgents
+	s.nodeWired = true
 }
 
 // forward sends a call for another machine's agent (<id>@<tag>) to that

@@ -1,13 +1,13 @@
 package daemon
 
 import (
-	"fmt"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
@@ -20,22 +20,15 @@ import (
 func TestFailedLookExitsNoOne(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("AGENTSTERM_HOME", home)
-	old := tmux.Socket
-	tmux.Socket = fmt.Sprintf("agentsdeck-test-k%d", os.Getpid()) // never the deck's own server
-	t.Cleanup(func() {
-		if _, err := exec.LookPath(tmux.Bin); err == nil {
-			exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run()
-		}
-		tmux.Socket = old
-	})
+	tmuxtest.Own(t, "k") // never the deck's own server
 	oldLook := look
 	t.Cleanup(func() { look = oldLook })
 
-	st := store.New(filepath.Join(home, "agents.json"), "test", "0")
+	st := store.New(filestore.AgentFile{Path: filepath.Join(home, "agents.json")}, "test", "0")
 	long := time.Now().Add(-time.Hour)
-	st.Add(&store.Entry{TmuxName: "a-ask", A: model.Agent{ID: "ask", Title: "ask", Tool: "shell", Status: model.Waiting,
+	st.Add(&store.Entry{Session: store.Tmux("a-ask"), A: model.Agent{ID: "ask", Title: "ask", Tool: "shell", Status: model.Waiting,
 		StartedAt: long, Waiting: &model.Prompt{ID: "p1", Kind: "question", Title: "which one?"}}})
-	st.Add(&store.Entry{TmuxName: "a-work", A: model.Agent{ID: "work", Title: "work", Tool: "shell", Status: model.Running, StartedAt: long}})
+	st.Add(&store.Entry{Session: store.Tmux("a-work"), A: model.Agent{ID: "work", Title: "work", Tool: "shell", Status: model.Running, StartedAt: long}})
 	for _, id := range []string{"ask", "work"} { // started an hour ago, not being set up
 		st.Update(id, func(e *store.Entry) bool { e.A.StartedAt = long; return true })
 	}

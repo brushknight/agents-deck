@@ -5,15 +5,18 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/certs"
+	devicesvc "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/device"
@@ -119,8 +122,8 @@ func (s *Server) TLSConfig(cert tls.Certificate) *tls.Config {
 	}
 }
 
-// ServeDevice runs the network listener.
-func ServeDevice(addr string, cfg *tls.Config, h http.Handler) error {
+// ServeDevice runs the network listener until it fails or ctx ends.
+func ServeDevice(ctx context.Context, addr string, cfg *tls.Config, h http.Handler) error {
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           h,
@@ -129,7 +132,7 @@ func ServeDevice(addr string, cfg *tls.Config, h http.Handler) error {
 		IdleTimeout:       120 * time.Second,
 		ErrorLog:          log.New(io.Discard, "", 0), // device reconnects produce TLS noise
 	}
-	return srv.ListenAndServeTLS("", "")
+	return serveUntil(ctx, srv, func() error { return srv.ListenAndServeTLS("", "") })
 }
 
 // pair: POST /v1/pair {"code", "csr"} → {"name", "cert", "ca"}. The code
@@ -144,31 +147,33 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad json")
 		return
 	}
-	name, scope, ok := s.Devices.RedeemPairingCode(body.Code, equal)
-	if !ok {
+	p, err := s.devices().Pair(body.Code, body.CSR)
+	switch {
+	case errors.Is(err, apperrors.ErrBadPairingCode):
 		time.Sleep(300 * time.Millisecond)
-		writeErr(w, http.StatusUnauthorized, "pairing code expired or wrong: run `agentctl pair` again")
+		writeErr(w, http.StatusUnauthorized, err.Error())
+		return
+	case err != nil:
+		writeErr(w, deviceStatus(err), err.Error())
 		return
 	}
-	cert, certPEM, err := s.CA.SignCSR(name, []byte(body.CSR))
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := s.Devices.AddNetwork(name, scope, pki.SerialHex(cert), pki.Fingerprint(cert.Raw)); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	s.Audit.Log(devices.AuditEntry{Device: name, Action: "pair", Status: http.StatusOK, Detail: "scope " + string(scope)})
-	log.Printf("paired %s (%s)", name, scope)
-	writeJSON(w, http.StatusOK, map[string]string{"name": name, "cert": string(certPEM), "ca": string(s.CA.PEM)})
+	writeJSON(w, http.StatusOK, map[string]string{"name": p.Name, "cert": string(p.Cert.PEM), "ca": string(s.CA.PEM)})
 }
 
 // Dispatch runs one API request for a device that isn't on the network
 // listener (a Deck Link board): the same scope check, handlers and audit log.
 // It returns the status code and the response body.
 func (s *Server) Dispatch(d devices.Device, method, path string, body []byte) (int, []byte) {
-	if need := NeedScope(method, path); !d.Scope.Allows(need) {
+	// The scope is read from the path as the API's mux will match it:
+	// decoded, without its query. Read from the string as given, an encoded
+	// letter ("ran%6B") or a query ("/v1/live?x=1") changed the scope a
+	// route needs, but not the route.
+	u, err := url.ParseRequestURI(path)
+	if err != nil {
+		b, _ := json.Marshal(map[string]string{"error": "bad path"})
+		return http.StatusBadRequest, b
+	}
+	if need := NeedScope(method, u.Path); !d.Scope.Allows(need) {
 		b, _ := json.Marshal(map[string]string{"error": d.Name + " may " + string(d.Scope) + ", this needs " + string(need)})
 		return http.StatusForbidden, b
 	}
@@ -261,20 +266,12 @@ func (s *Server) localDevices(mux *http.ServeMux) {
 			writeErr(w, http.StatusBadRequest, `body must be {"usb": true|false, "scope": "view"|"act"}`)
 			return
 		}
-		sc := s.Devices.Settings().AutoApprove.Scope
-		if b.Scope != "" {
-			sc = devices.Scope(b.Scope)
-		}
-		if err := s.Devices.SetAutoApprove(*b.USB, sc); err != nil {
+		aa, err := s.devices().SetAutoApprove("local", *b.USB, b.Scope)
+		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		state := "off"
-		if *b.USB {
-			state = "on, scope " + string(sc)
-		}
-		s.Audit.Log(devices.AuditEntry{Device: "local", Action: "auto-approve usb", Status: http.StatusOK, Detail: state})
-		writeJSON(w, http.StatusOK, s.Devices.Settings().AutoApprove)
+		writeJSON(w, http.StatusOK, aa)
 	})
 	type nameScope struct {
 		Name  string `json:"name"`
@@ -308,13 +305,13 @@ func (s *Server) localDevices(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		code := RandomToken()[:20]
-		if err := s.Devices.NewPairingCode(name, sc, code); err != nil {
+		code, expires, err := s.devices().Code(name, sc)
+		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"code": code, "url": s.DeviceURL, "ca": s.CA.Fingerprint(),
-			"expires": time.Now().Add(devices.PairingCodeTTL).UTC().Format(time.RFC3339)})
+			"expires": expires.UTC().Format(time.RFC3339)})
 	})
 	// A key and certificate made here, for a device you set up over SSH.
 	mux.HandleFunc("POST /local/devices/provision", func(w http.ResponseWriter, r *http.Request) {
@@ -325,40 +322,33 @@ func (s *Server) localDevices(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		cert, certPEM, keyPEM, err := s.CA.NewDeviceKey(name)
-		if err == nil {
-			err = s.Devices.AddNetwork(name, sc, pki.SerialHex(cert), pki.Fingerprint(cert.Raw))
-		}
+		cert, keyPEM, err := s.devices().Provision(name, sc)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		s.Audit.Log(devices.AuditEntry{Device: "local", Action: "provision " + name, Status: http.StatusOK, Detail: "scope " + string(sc)})
 		writeJSON(w, http.StatusOK, Bundle{Name: name, URL: s.DeviceURL, CA: string(s.CA.PEM), Fingerprint: s.ServerFingerprint,
-			Cert: string(certPEM), Key: string(keyPEM)})
+			Cert: string(cert.PEM), Key: string(keyPEM)})
 	})
 	mux.HandleFunc("POST /local/devices/{name}/{action}", func(w http.ResponseWriter, r *http.Request) {
 		if !ready(w) {
 			return
 		}
-		name := r.PathValue("name")
+		name, svc := r.PathValue("name"), s.devices()
 		var err error
 		switch r.PathValue("action") {
 		case "revoke":
-			err = s.Devices.Revoke(name)
+			err = svc.Revoke(name)
 		case "approve":
-			err = s.Devices.Approve(name)
+			err = svc.Approve(name)
 		case "repair": // a board pairs again over USB (a new key and certificate)
-			err = s.Devices.ClearBoardCert(name)
+			err = svc.Repair(name)
 		case "remove":
-			err = s.Devices.Remove(name)
+			err = svc.Remove(name)
 		case "scope":
 			var b nameScope
 			_ = json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&b)
-			var sc devices.Scope
-			if sc, err = devices.ParseScope(b.Scope); err == nil {
-				err = s.Devices.SetScope(name, sc)
-			}
+			err = svc.SetScope(name, b.Scope)
 		default:
 			writeErr(w, http.StatusNotFound, "unknown action")
 			return
@@ -370,7 +360,6 @@ func (s *Server) localDevices(mux *http.ServeMux) {
 			writeErr(w, http.StatusBadRequest, err.Error())
 		default:
 			s.Audit.Log(devices.AuditEntry{Device: "local", Action: r.PathValue("action") + " " + name, Status: http.StatusNoContent})
-			s.Store.Touch() // the devices list on the web dashboard
 			w.WriteHeader(http.StatusNoContent)
 		}
 	})
@@ -383,27 +372,42 @@ func (s *Server) localDevices(mux *http.ServeMux) {
 // same name, scope, revocation and audit log over Wi-Fi as over USB. It
 // returns the certificate (DER) and its serial, or an HTTP status and error.
 func (s *Server) PairBoard(d devices.Device, csr []byte) (cert []byte, serial string, code int, err error) {
-	if s.CA == nil || s.Devices == nil {
-		return nil, "", http.StatusServiceUnavailable, errors.New("the network listener is off (deviceAddr in config.json)")
-	}
-	if d.Kind != devices.Serial || !d.Active() {
-		return nil, "", http.StatusForbidden, errors.New(d.Name + " isn't approved: agentctl devices approve " + d.Name)
-	}
-	if !bytes.HasPrefix(bytes.TrimSpace(csr), []byte("-----BEGIN")) {
-		csr = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr})
-	}
-	c, _, err := s.CA.SignCSR(d.Name, csr)
+	c, err := s.devices().PairBoard(d, csr)
 	if err != nil {
-		return nil, "", http.StatusBadRequest, err
+		return nil, "", deviceStatus(err), err
 	}
-	serial = pki.SerialHex(c)
-	if err := s.Devices.SetBoardCert(d.Name, serial, pki.Fingerprint(c.Raw)); err != nil {
-		return nil, "", http.StatusForbidden, err
+	return c.DER, c.Serial, http.StatusOK, nil
+}
+
+// devices is the device service over the server's registry, tokens and CA.
+func (s *Server) devices() *devicesvc.Service {
+	var ca certs.Issuer
+	if s.CA != nil {
+		ca = pki.Issuer{CA: s.CA}
 	}
-	s.Audit.Log(devices.AuditEntry{Device: d.Name, Action: "pair (deck link)", Status: http.StatusOK, Detail: "certificate " + serial})
-	log.Printf("link: %s paired for Wi-Fi (certificate %s)", d.Name, serial)
-	s.Store.Touch() // the devices list on the web dashboard
-	return c.Raw, serial, http.StatusOK, nil
+	var changed func()
+	if s.Store != nil {
+		changed = s.Store.Touch // the devices list on the web dashboard
+	}
+	return devicesvc.NewService(devicesvc.Deps{Devices: s.Devices, Tokens: s.Tokens, CA: ca, Audit: s.Audit,
+		Changed: changed, NewCode: func() string { return RandomToken()[:20] }, Now: time.Now})
+}
+
+// deviceStatus is the HTTP status for an error of the device service.
+func deviceStatus(err error) int {
+	switch {
+	case errors.Is(err, apperrors.ErrNoListener):
+		return http.StatusServiceUnavailable
+	case errors.Is(err, apperrors.ErrBadPairingCode):
+		return http.StatusUnauthorized
+	case errors.Is(err, apperrors.ErrRefused):
+		return http.StatusForbidden
+	case errors.Is(err, apperrors.ErrInvalid):
+		return http.StatusBadRequest
+	case errors.Is(err, apperrors.ErrUnknownDevice):
+		return http.StatusNotFound
+	}
+	return http.StatusInternalServerError
 }
 
 // linkWifi: POST /local/link/wifi {"device", "ssid", "password", "forget"}.

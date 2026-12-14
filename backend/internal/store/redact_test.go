@@ -17,7 +17,7 @@ var secret = "gh" + "p_" + strings.Repeat("Ab3Xy9Qz", 5)
 const mark = "[redacted:github]"
 
 func TestStoreRedactsAgentText(t *testing.T) {
-	s := New("", "test", "0")
+	s := New(nil, "test", "0")
 	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "a1", LastPrompt: "deploy with " + secret}})
 	s.Update("a1", func(e *Entry) bool {
 		e.A.LastAnswer = "used " + secret
@@ -52,7 +52,7 @@ func TestStoreRedactsSavedState(t *testing.T) {
 	if err := os.WriteFile(path, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := New(path, "test", "0")
+	s := New(fileAt(path), "test", "0")
 	s.Load()
 	if e, _ := s.Get("a1"); e.A.LastPrompt != "token "+mark {
 		t.Errorf("state saved before redaction kept the secret: %q", e.A.LastPrompt)
@@ -60,7 +60,7 @@ func TestStoreRedactsSavedState(t *testing.T) {
 }
 
 func TestStoreKeepsOrdinaryText(t *testing.T) {
-	s := New("", "test", "0")
+	s := New(nil, "test", "0")
 	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "a1", LastPrompt: "fix the failing test in queue_test.go"}})
 	if e, _ := s.Get("a1"); e.A.LastPrompt != "fix the failing test in queue_test.go" {
 		t.Errorf("ordinary prompt changed: %q", e.A.LastPrompt)

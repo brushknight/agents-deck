@@ -11,7 +11,7 @@ import (
 // activity, error, subagents and question form while the daemon changes the
 // agent's under the lock, and has no usage map. Run it with -race.
 func TestCopiesOwnTheirQuestion(t *testing.T) {
-	s := New("", "test", "0")
+	s := New(nil, "test", "0")
 	s.Add(&Entry{A: model.Agent{ID: "a1", Status: model.Waiting, Waiting: &model.Prompt{ID: "p1", Kind: "question",
 		Options: []model.Option{{Key: "1", Label: "red"}, {Key: "2", Label: "blue"}}},
 		Activity: &model.Activity{Tool: "Read"}, Error: &model.ErrInfo{Message: "none"},

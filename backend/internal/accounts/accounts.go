@@ -22,6 +22,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/hats"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 )
@@ -119,7 +120,7 @@ func read() config {
 	st, err := os.Stat(paths.Config())
 	cache.Lock()
 	defer cache.Unlock()
-	if err != nil {
+	if err != nil || configfile.At(paths.Config()).Broken() != nil { // none, or not to be half read
 		cache.cfg, cache.mod, cache.size = config{}, time.Time{}, 0
 		return cache.cfg
 	}
@@ -285,12 +286,17 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	defer in.Close()
-	tmp := dst + ".tmp"
-	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	// Copied beside dst under a name of its own, then moved into place.
+	out, err := os.CreateTemp(filepath.Dir(dst), "."+filepath.Base(dst)+".copy-*")
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
+	tmp := out.Name()
+	_, err = io.Copy(out, in)
+	if err == nil {
+		err = out.Sync() // the bytes on disk before the name moves to them
+	}
+	if err != nil {
 		out.Close()
 		os.Remove(tmp)
 		return err
@@ -299,7 +305,11 @@ func copyFile(src, dst string) error {
 		os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, dst)
+	if err := filestore.Rename(tmp, dst); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 func copyTree(src, dst string) error {

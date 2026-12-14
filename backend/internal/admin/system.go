@@ -20,7 +20,6 @@ import (
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/pets"
-	"github.com/brushknight/agents-deck/backend/internal/pki"
 )
 
 // System is GET /admin/v1/system: what the tray app's status line shows.
@@ -46,12 +45,16 @@ type System struct {
 	// CPU is the CPU guard: how busy the computer is and what is held.
 	// Absent while the guard is off.
 	CPU *cpuguard.State `json:"cpu,omitempty"`
+	// ConfigProblem: config.json was broken when the service started, and
+	// it runs closed until the file is fixed and it restarts.
+	ConfigProblem string `json:"configProblem,omitempty"`
 }
 
 // SystemNow is the status line's numbers.
 func (a *Admin) SystemNow() System {
 	var s System
 	s.Version, s.Platform, s.Install, s.Started = a.Version, a.Platform, a.Install, a.Started.UTC().Truncate(time.Second)
+	s.ConfigProblem = a.ConfigProblem
 	devs := a.deviceRows()
 	for _, d := range devs {
 		if d.State == "revoked" {
@@ -211,6 +214,9 @@ type Settings struct {
 	// service does: a change applies when it restarts.
 	Network        bool `json:"network"`
 	NetworkRunning bool `json:"networkRunning"`
+	// ConfigProblem: as System's. Network then says off: the file can't
+	// say otherwise.
+	ConfigProblem string `json:"configProblem,omitempty"`
 
 	// Magic: the magic trick (off by default). The giver and the receiver
 	// are device names (/admin/v1/devices; the receiver needs "motion").
@@ -262,7 +268,8 @@ func (a *Admin) SettingsNow() Settings {
 	s.CPUGuard = cpuguard.FromConfig(cfg["cpuGuard"])
 	s.StuckAfterMinutes = a.settings().stuck.from(cfg)
 	s.CountMessages = a.settings().messages.from(cfg)
-	s.Network = str(cfg, "deviceAddr", ":7341") != ""
+	s.Network = str(cfg, "deviceAddr", ":7341") != "" && a.ConfigProblem == ""
+	s.ConfigProblem = a.ConfigProblem
 	s.NetworkRunning = a.NetworkOn
 	if a.WifiSSID != nil {
 		s.Wifi.SSID = a.WifiSSID()
@@ -679,11 +686,11 @@ func (a *Admin) pair(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "devices can't connect over the network: turn on Let paired devices connect over the network, then restart the service")
 		return
 	}
-	code := pki.RandomToken()[:20]
-	if err := a.Devices.NewPairingCode(b.Name, sc, code); err != nil {
+	code, expires, err := a.devices().Code(b.Name, sc)
+	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"name": b.Name, "scope": string(sc), "code": code, "url": url, "ca": ca,
-		"expires": time.Now().Add(devices.PairingCodeTTL).UTC().Format(time.RFC3339)})
+		"expires": expires.UTC().Format(time.RFC3339)})
 }
