@@ -147,8 +147,8 @@ type Server struct {
 	// (positions.json). nil: tiles have no saved spots, and PUT
 	// /v1/map/positions is refused.
 	Positions *agentmap.Positions
-	// The links, the positions and the traffic tell the deck's notifier
-	// (Notifier) of their changes from its first call on.
+	// The links, the positions, the traffic and the node tell the deck's
+	// notifier (Notifier) of their changes from its first call on.
 
 	// Guard holds what can wait while the computer is busy (cpuguard):
 	// queued prompts. Starting agents is never held. nil: nothing is held.
@@ -213,9 +213,10 @@ type Server struct {
 
 // Notifier is the deck's one notifier: the store's, whose deck topic ticks
 // on every change to an agent. On the first call it has the links, the
-// positions and the traffic publish there too (map.links, map.spots,
-// traffic), so set those first: serve calls it when they are wired. The
-// node publishes there (machines) from WireNode.
+// positions, the traffic and the node publish there too (map.links,
+// map.spots, traffic, machines), so set those first: serve calls it when
+// they are wired. WireNode has the node publish there too, for a node set
+// after that.
 func (s *Server) Notifier() notifier.Notifier {
 	n := s.Store.Notifier()
 	s.toldOnce.Do(func() {
@@ -227,6 +228,9 @@ func (s *Server) Notifier() notifier.Notifier {
 		}
 		if s.Traffic != nil {
 			s.Traffic.OnAdd(notifier.Sender(n, notifier.Traffic))
+		}
+		if s.Node != nil {
+			s.tellMachines() // WireNode does too, for a node set later
 		}
 	})
 	return n

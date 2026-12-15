@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/node"
 )
@@ -258,8 +259,9 @@ func TestMachineAsk(t *testing.T) {
 		rb.down()
 		a.s.Node.OnAway = func() string { return onAway }
 		events, cancel := a.s.Node.Subscribe()
+		told, stop := notifier.Subscribe(a.s.Notifier(), notifier.Machines) // what /v1/events hears
 		run(t, a)
-		asks := 0
+		asks, toldAsks := 0, 0
 		deadline := time.After(node.AskAfter + node.AwayAfter + time.Second)
 	loop:
 		for {
@@ -271,13 +273,21 @@ func TestMachineAsk(t *testing.T) {
 						t.Errorf("event: %+v", e)
 					}
 				}
+			case e := <-told:
+				if e.Kind == "machine.ask" {
+					toldAsks++
+					if e.Machine != "attic" || e.Since == "" {
+						t.Errorf("told: %+v", e)
+					}
+				}
 			case <-deadline:
 				break loop
 			}
 		}
 		cancel()
-		if want := map[string]int{node.OnAwayAsk: 1, node.OnAwayNothing: 0}[onAway]; asks != want {
-			t.Errorf("onAway %s: %d asks, want %d", onAway, asks, want)
+		stop()
+		if want := map[string]int{node.OnAwayAsk: 1, node.OnAwayNothing: 0}[onAway]; asks != want || toldAsks != want {
+			t.Errorf("onAway %s: %d asks (%d told), want %d", onAway, asks, toldAsks, want)
 		}
 	}
 }

@@ -229,6 +229,15 @@ func (s *Server) RunNode(ctx context.Context) {
 	go n.Run(ctx)
 }
 
+// tellMachines has the node publish its events on the deck's notifier (the
+// machines topic, which /v1/events reads). Setting it again changes nothing.
+func (s *Server) tellMachines() {
+	events := s.Store.Notifier()
+	s.Node.OnEvent(func(e node.Event) {
+		notifier.Publish(events, notifier.Machines, notifier.Machine{Kind: e.Kind, Machine: e.Machine, Since: e.Since})
+	})
+}
+
 // WireNode sets what the workspace and the store take from this server.
 // serve calls it before any goroutine starts, so none reads a field while
 // it is set.
@@ -237,10 +246,7 @@ func (s *Server) WireNode() {
 	d := s.DeckModel()
 	n.LocalAgents = func() []model.Agent { return d.LocalSnapshot().Agents }
 	n.Changed = s.Store.Touch
-	events := s.Store.Notifier()
-	n.OnEvent(func(e node.Event) { // the machines topic: /v1/events
-		notifier.Publish(events, notifier.Machines, notifier.Machine{Kind: e.Kind, Machine: e.Machine, Since: e.Since})
-	})
+	s.tellMachines()
 	if n.Exec == nil {
 		// A call from another machine runs as its /v1 API would for that
 		// machine's device: the same scope check and audit, plus who asked.
