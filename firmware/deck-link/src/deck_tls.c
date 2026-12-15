@@ -39,8 +39,10 @@ const char *deck_tls_strerror(deck_tls_err_t e)
 #include <unistd.h>
 
 #include "mbedtls/net_sockets.h"
+#if MBEDTLS_VERSION_MAJOR < 4
 #include "mbedtls/sha256.h"
-#if defined(MBEDTLS_PSA_CRYPTO_C)
+#endif
+#if defined(MBEDTLS_PSA_CRYPTO_C) || MBEDTLS_VERSION_MAJOR >= 4
 #include "psa/crypto.h"
 #endif
 
@@ -97,8 +99,15 @@ static int verify_cb(void *p, mbedtls_x509_crt *crt, int depth, uint32_t *flags)
 	deck_tls_t *t = (deck_tls_t *)p;
 	if (depth == 0 && (*flags & MBEDTLS_X509_BADCERT_CN_MISMATCH) && t->has_fp) {
 		unsigned char sum[32];
+#if MBEDTLS_VERSION_MAJOR >= 4
+		size_t hlen = 0;
+		if (psa_hash_compute(PSA_ALG_SHA_256, crt->raw.p, crt->raw.len, sum, sizeof sum, &hlen) == PSA_SUCCESS &&
+		    hlen == sizeof sum && memcmp(sum, t->fp, sizeof sum) == 0)
+			*flags &= ~(uint32_t)MBEDTLS_X509_BADCERT_CN_MISMATCH;
+#else
 		if (mbedtls_sha256(crt->raw.p, crt->raw.len, sum, 0) == 0 && memcmp(sum, t->fp, sizeof sum) == 0)
 			*flags &= ~(uint32_t)MBEDTLS_X509_BADCERT_CN_MISMATCH;
+#endif
 	}
 	return 0;
 }
@@ -272,20 +281,30 @@ static deck_tls_err_t tls_connect(deck_tls_t *t, const deck_cert_t *c, const cha
 	mbedtls_x509_crt_init(&t->ca);
 	mbedtls_x509_crt_init(&t->own);
 	mbedtls_pk_init(&t->key);
+#if MBEDTLS_VERSION_MAJOR < 4
 	mbedtls_entropy_init(&t->ent);
 	mbedtls_ctr_drbg_init(&t->drbg);
+#endif
 	t->inited = true;
 	memcpy(t->fp, c->server_fp, sizeof t->fp);
 	t->has_fp = c->has_server_fp;
 
+	int rc = 0;
+#if MBEDTLS_VERSION_MAJOR < 4
 	static const unsigned char pers[] = "deck-link tls";
-	int rc = mbedtls_ctr_drbg_seed(&t->drbg, mbedtls_entropy_func, &t->ent, pers, sizeof pers - 1);
+	rc = mbedtls_ctr_drbg_seed(&t->drbg, mbedtls_entropy_func, &t->ent, pers, sizeof pers - 1);
 	if (rc)
 		return fail(t, DECK_TLS_BAD_CONFIG, rc);
 	if ((rc = mbedtls_x509_crt_parse_der(&t->ca, c->ca, c->ca_len)) != 0 ||
 	    (rc = mbedtls_x509_crt_parse_der(&t->own, c->cert, c->cert_len)) != 0 ||
 	    (rc = mbedtls_pk_parse_key(&t->key, c->key, c->key_len, NULL, 0, mbedtls_ctr_drbg_random, &t->drbg)) != 0)
 		return fail(t, DECK_TLS_BAD_CONFIG, rc);
+#else
+	if ((rc = mbedtls_x509_crt_parse_der(&t->ca, c->ca, c->ca_len)) != 0 ||
+	    (rc = mbedtls_x509_crt_parse_der(&t->own, c->cert, c->cert_len)) != 0 ||
+	    (rc = mbedtls_pk_parse_key(&t->key, c->key, c->key_len, NULL, 0)) != 0)
+		return fail(t, DECK_TLS_BAD_CONFIG, rc);
+#endif
 	if ((rc = mbedtls_ssl_config_defaults(&t->conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM,
 					      MBEDTLS_SSL_PRESET_DEFAULT)) != 0)
 		return fail(t, DECK_TLS_BAD_CONFIG, rc);
@@ -295,7 +314,9 @@ static deck_tls_err_t tls_connect(deck_tls_t *t, const deck_cert_t *c, const cha
 	mbedtls_ssl_conf_authmode(&t->conf, MBEDTLS_SSL_VERIFY_REQUIRED);
 	mbedtls_ssl_conf_ca_chain(&t->conf, &t->ca, NULL);
 	mbedtls_ssl_conf_verify(&t->conf, verify_cb, t);
+#if MBEDTLS_VERSION_MAJOR < 4
 	mbedtls_ssl_conf_rng(&t->conf, mbedtls_ctr_drbg_random, &t->drbg);
+#endif
 	if ((rc = mbedtls_ssl_conf_own_cert(&t->conf, &t->own, &t->key)) != 0 ||
 	    (rc = mbedtls_ssl_setup(&t->ssl, &t->conf)) != 0 || (rc = mbedtls_ssl_set_hostname(&t->ssl, host)) != 0)
 		return fail(t, DECK_TLS_BAD_CONFIG, rc);
@@ -440,8 +461,10 @@ void deck_tls_close(deck_tls_t *t)
 	mbedtls_x509_crt_free(&t->ca);
 	mbedtls_x509_crt_free(&t->own);
 	mbedtls_pk_free(&t->key);
+#if MBEDTLS_VERSION_MAJOR < 4
 	mbedtls_ctr_drbg_free(&t->drbg);
 	mbedtls_entropy_free(&t->ent);
+#endif
 	t->inited = false;
 }
 

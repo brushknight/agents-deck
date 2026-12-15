@@ -262,6 +262,8 @@ From the root of the clone, the command for your board:
 | 1.8″ AMOLED | `waveshare-touch-amoled-18` | `idf5` (USB and Wi-Fi) | `pio run -d firmware/devices/waveshare-touch-amoled-18/idf5 -e idf5 -t upload` |
 | LilyGO T4-S3 | `lilygo-t4-s3` | `idf5` (USB and Wi-Fi) | `pio run -d firmware/devices/lilygo-t4-s3/idf5 -e idf5 -t upload` |
 | 1.47″ strip | `waveshare-lcd-147` | `idf5` (USB only) | `pio run -d firmware/devices/waveshare-lcd-147/idf5 -e idf5 -t upload` |
+| 10.1″ P4 panel | `guition-jc8012p4a1` | ESP-IDF 6.1 (USB and Wi-Fi) | `idf.py -C firmware/devices/guition-jc8012p4a1 set-target esp32p4 && idf.py -C firmware/devices/guition-jc8012p4a1 -p /dev/cu.usbmodem… flash` |
+| 4″ P4 86 Box | `waveshare-86-smart-box` | ESP-IDF 6.1 (USB UART0 and Wi-Fi) | `idf.py -C firmware/devices/waveshare-86-smart-box set-target esp32p4 && idf.py -C firmware/devices/waveshare-86-smart-box -p /dev/cu.wchusbserial… flash` |
 
 With more than one board plugged in, add `--upload-port /dev/cu.usbmodem…` to pick one. The deck lets
 go of the port while PlatformIO uses it, so you don't need to stop anything.

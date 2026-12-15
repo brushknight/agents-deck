@@ -82,13 +82,19 @@ func InspectImage(r io.ReaderAt, size int64) (ImageInfo, error) {
 	bootAt := int64(0)
 	chip, err := headerChip(r, 0)
 	if err != nil {
-		// The ESP32 and ESP32-S2 start their bootloader at 0x1000: their
-		// full image is blank up to it.
-		c, err2 := headerChip(r, 0x1000)
-		if err2 != nil || BootloaderOffset(c) != 0x1000 || !blank(r, 0, 0x1000) {
+		// These chips reserve erased flash before their bootloader. Accept
+		// only the ROM's offset for the chip named in the image header.
+		found := false
+		for _, off := range []int64{0x1000, 0x2000} {
+			c, err2 := headerChip(r, off)
+			if err2 == nil && BootloaderOffset(c) == off && blank(r, 0, off) {
+				chip, bootAt, found = c, off, true
+				break
+			}
+		}
+		if !found {
 			return ImageInfo{}, err
 		}
-		chip, bootAt = c, 0x1000
 	}
 	info := ImageInfo{Chip: chip, Size: size}
 	if bootAt == 0 {
@@ -144,6 +150,9 @@ func headerChip(r io.ReaderAt, off int64) (string, error) {
 
 // BootloaderOffset is where chip's ROM looks for the bootloader.
 func BootloaderOffset(chip string) int64 {
+	if SameChip(chip, "ESP32-P4") {
+		return 0x2000
+	}
 	if SameChip(chip, "ESP32") || SameChip(chip, "ESP32-S2") {
 		return 0x1000
 	}

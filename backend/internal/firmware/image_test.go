@@ -58,6 +58,24 @@ func TestInspectImage(t *testing.T) {
 	if info, _ := InspectImage(bytes.NewReader(c3), int64(len(c3))); info.Chip != "ESP32-C3" {
 		t.Errorf("C3: %+v", info)
 	}
+	if got := BootloaderOffset("ESP32-P4"); got != 0x2000 {
+		t.Errorf("BootloaderOffset(ESP32-P4) = %#x, want 0x2000", got)
+	}
+	p4App := appImage(0x0012, "0.2.0", "agents-deck", 4096)
+	p4Full := make([]byte, 0x10000+len(p4App))
+	for i := 0; i < 0x2000; i++ {
+		p4Full[i] = 0xFF
+	}
+	p4Full[0x2000], p4Full[0x2001] = imageMagic, 3
+	binary.LittleEndian.PutUint16(p4Full[0x2000+12:0x2000+14], 0x0012)
+	p4Full[0x2000+appDescAt] = 0x50
+	binary.LittleEndian.PutUint16(p4Full[partTableAt:partTableAt+2], partMagic)
+	p4Full[partTableAt+2] = partTypeApp
+	binary.LittleEndian.PutUint32(p4Full[partTableAt+4:partTableAt+8], 0x10000)
+	copy(p4Full[0x10000:], p4App)
+	if info, err := InspectImage(bytes.NewReader(p4Full), int64(len(p4Full))); err != nil || info.Kind != ImageFull || info.Chip != "ESP32-P4" || info.Version != "0.2.0" {
+		t.Errorf("P4 full: %+v %v", info, err)
+	}
 }
 
 func TestInspectImageRefuses(t *testing.T) {

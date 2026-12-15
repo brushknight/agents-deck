@@ -1,0 +1,33 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "usb_cdc_link.c"
+        "link_task.c"
+        "agents.c"
+        "display_init_jc8012p4a1.c"
+        "touch_init_jc8012p4a1.c"
+        "gsl3680/esp_lcd_gsl3680.c"
+        "ui_deck.c"
+    INCLUDE_DIRS
+        "."
+        "gsl3680"
+    REQUIRES
+        deck-link
+        p4-common
+        esp_driver_usb_serial_jtag
+        esp_timer
+        esp_lcd
+        espressif__esp_lcd_jd9365
+        espressif__esp_lcd_touch
+        espressif__esp_lvgl_adapter
+        lvgl__lvgl
+    PRIV_REQUIRES
+        freertos
+        log
+        esp_hw_support
+        esp_driver_gpio
+        esp_driver_i2c
+        esp_driver_ledc
+        esp_driver_ppa
+        esp_mm
+)

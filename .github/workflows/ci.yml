@@ -253,3 +253,19 @@ jobs:
             pio run -d "$d"
             echo "::endgroup::"
           done
+
+  firmware-p4:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: espressif/idf:v6.1.1
+    steps:
+      - uses: actions/checkout@v7
+      - name: build ESP32-P4 devices
+        run: |
+          . "${IDF_PATH:-/opt/esp/idf}/export.sh"
+          for d in firmware/devices/guition-jc8012p4a1 firmware/devices/waveshare-86-smart-box; do
+            echo "::group::$d"
+            idf.py -C "$d" set-target esp32p4
+            idf.py -C "$d" build
+            echo "::endgroup::"
+          done

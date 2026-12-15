@@ -165,7 +165,7 @@ log). Every page is also a command ([features](docs/features.md#the-app-in-the-b
 
 ## Pick a display
 
-All of these are small ESP32-S3 boards: a microcontroller (a tiny computer that runs one program,
+Most of these are small ESP32-S3 boards (plus two larger ESP32-P4 touch panels): a microcontroller (a tiny computer that runs one program,
 the "firmware") with a screen on it. You put our firmware on it once, over USB ("flashing"), and from
 then on it's a little deck. Pick by size and shape; the [devices page](docs/devices.md) has every
 screen of every board.
@@ -198,6 +198,14 @@ screen of every board.
 <tr>
 <td align="center" width="180"><img src="docs/images/panel-board-v4.png" width="160" alt="the desk panel"></td>
 <td><b>Wall Panel (Raspberry Pi CM4)</b><br>4″ 720×720 · touch · Wi-Fi · Needs you<br>The full deck app.<br>Buy: <a href="https://github.com/dotstartech/wall-panel">project page</a> · firmware: <a href="clients/flutter/agents_ui"><code>clients/flutter</code></a></td>
+</tr>
+<tr>
+<td align="center" width="180"><img src="docs/images/devices/p4-guition-home.png" width="160" alt="the 10.1-inch Guition ESP32-P4 panel"></td>
+<td><b>Guition JC8012P4A1</b><br>10.1″ landscape (1280×800) · touch · Wi-Fi (ESP32-C6)<br>The full 4×4 deck with detail card and prompt controls (ESP-IDF 6.1 + LVGL 9).<br>Firmware: <a href="firmware/devices/guition-jc8012p4a1"><code>guition-jc8012p4a1</code></a></td>
+</tr>
+<tr>
+<td align="center" width="180"><img src="docs/images/devices/p4-ws86-home.png" width="160" alt="the 4-inch Waveshare 86 Smart Box"></td>
+<td><b>Waveshare ESP32-P4-WIFI6-Touch-LCD-4B (86 Smart Box)</b><br>4″ square (720×720) · touch · Wi-Fi (ESP32-C6)<br>The 4×4 deck in an 86-box enclosure with ST7703/JD9365DA auto-probe (ESP-IDF 6.1 + LVGL 9).<br>Buy: <a href="https://www.waveshare.com/esp32-p4-wifi6-touch-lcd-4b.htm">Waveshare</a> · firmware: <a href="firmware/devices/waveshare-86-smart-box"><code>waveshare-86-smart-box</code></a></td>
 </tr>
 </table>
 

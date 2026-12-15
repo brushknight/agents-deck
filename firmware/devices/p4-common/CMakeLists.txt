@@ -1,0 +1,22 @@
+idf_component_register(
+    SRCS
+        "src/p4_net_link.c"
+    INCLUDE_DIRS
+        "include"
+    EMBED_FILES
+        "firmware/network_adapter_esp32c6_3.1.0.bin"
+    REQUIRES
+        deck-link
+        esp_wifi
+        esp_netif
+        esp_event
+        nvs_flash
+        mbedtls
+        lwip
+        espressif__mdns
+        espressif__esp_hosted
+    PRIV_REQUIRES
+        freertos
+        log
+        esp_timer
+)

@@ -32,7 +32,11 @@ static deck_fw_err_t done(deck_fw_err_t e, char *err, size_t n, const char *why)
 
 #if DECK_LINK_HAS_TLS13
 
+#if MBEDTLS_VERSION_MAJOR >= 4
+#include "psa/crypto.h"
+#else
 #include "mbedtls/sha256.h"
+#endif
 
 /* The download's buffers and contexts: one download at a time, kept off the
  * caller's stack (deck_tls_t holds the mbedTLS contexts). */
@@ -50,9 +54,15 @@ deck_fw_err_t deck_fw_download(const deck_cert_t *c, const char *host, const cha
 	uint8_t drops = 0;
 	deck_fw_err_t result = DECK_FW_OK;
 	char why[96] = "";
+#if MBEDTLS_VERSION_MAJOR >= 4
+	psa_hash_operation_t sha = PSA_HASH_OPERATION_INIT;
+	(void)psa_crypto_init();
+	(void)psa_hash_setup(&sha, PSA_ALG_SHA_256);
+#else
 	mbedtls_sha256_context sha;
 	mbedtls_sha256_init(&sha);
 	mbedtls_sha256_starts(&sha, 0);
+#endif
 
 	while (have < total) {
 		if (sink->cancel && *sink->cancel) {
@@ -115,7 +125,11 @@ deck_fw_err_t deck_fw_download(const deck_cert_t *c, const char *host, const cha
 				result = DECK_FW_SINK;
 				break;
 			}
+#if MBEDTLS_VERSION_MAJOR >= 4
+			(void)psa_hash_update(&sha, fw_buf, (size_t)n);
+#else
 			mbedtls_sha256_update(&sha, fw_buf, (size_t)n);
+#endif
 			have += (uint64_t)n;
 			if (sink->progress)
 				sink->progress(sink->user, have, total);
@@ -132,11 +146,22 @@ deck_fw_err_t deck_fw_download(const deck_cert_t *c, const char *host, const cha
 	}
 	if (result == DECK_FW_OK) {
 		uint8_t sum[32];
+#if MBEDTLS_VERSION_MAJOR >= 4
+		size_t hlen = 0;
+		if (psa_hash_finish(&sha, sum, sizeof sum, &hlen) != PSA_SUCCESS || hlen != 32 ||
+		    o->sha256.size != 32 || memcmp(sum, o->sha256.bytes, 32) != 0)
+			result = DECK_FW_CHECKSUM;
+#else
 		mbedtls_sha256_finish(&sha, sum);
 		if (o->sha256.size != 32 || memcmp(sum, o->sha256.bytes, 32) != 0)
 			result = DECK_FW_CHECKSUM;
+#endif
 	}
+#if MBEDTLS_VERSION_MAJOR >= 4
+	(void)psa_hash_abort(&sha);
+#else
 	mbedtls_sha256_free(&sha);
+#endif
 	memset(fw_buf, 0, sizeof fw_buf);
 	return done(result, err, err_size, why[0] ? why : NULL);
 }
