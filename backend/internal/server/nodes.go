@@ -36,6 +36,12 @@ func (s *Server) serveNode(w http.ResponseWriter, r *http.Request, d devices.Dev
 		return
 	}
 	if !paired || d.Kind != devices.Node {
+		if paired {
+			// A paired board or phone probing the machines' routes leaves a
+			// trace, like any other refusal (auditRefused).
+			s.Audit.Log(devices.AuditEntry{Device: deviceCaller(d).String(), Action: r.Method + " " + r.URL.Path,
+				Status: http.StatusForbidden, Detail: "refused: only machines may call /node/v1"})
+		}
 		time.Sleep(300 * time.Millisecond)
 		writeErr(w, http.StatusForbidden, "only machines of this workspace may call /node/v1")
 		return

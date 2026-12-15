@@ -7,8 +7,10 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Audit appends one JSON line per action a device took (answer, interrupt,
@@ -27,10 +29,30 @@ type AuditEntry struct {
 	Detail string    `json:"detail,omitempty"`
 }
 
+// MaxAuditField is the most bytes an audit line keeps of its device, action
+// or detail. A field can carry what a caller sent (a path, a name, a key),
+// and a request line can be about 1 MB, so without it one request could add
+// a line that size. A longer field is cut and says so (cutField).
+const MaxAuditField = 512
+
+// cutField is s, or its first MaxAuditField bytes (on a whole character)
+// followed by " [cut: N bytes]", N the length it had.
+func cutField(s string) string {
+	if len(s) <= MaxAuditField {
+		return s
+	}
+	n := MaxAuditField
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + " [cut: " + strconv.Itoa(len(s)) + " bytes]"
+}
+
 func (a *Audit) Log(e AuditEntry) {
 	if a == nil || a.Path == "" {
 		return
 	}
+	e.Device, e.Action, e.Detail = cutField(e.Device), cutField(e.Action), cutField(e.Detail)
 	if e.Time.IsZero() {
 		e.Time = time.Now().UTC()
 	}
