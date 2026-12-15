@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/brushknight/agents-deck/backend/internal/redact"
 )
 
 // Redactor takes names out of a line of text: the words it was given, and
@@ -17,12 +19,21 @@ type Redactor struct {
 
 // NewRedactor knows the names to leave out. Each is trimmed; names under
 // three characters are left alone, so a short word can't eat the report.
+// A name that holds a key (an agent titled "deploy password: …") is known
+// as it reads after Secrets too, since the log has its keys out before the
+// names go; a name that is nothing but a key adds nothing.
 func NewRedactor(names []string) Redactor {
 	set := map[string]bool{}
-	for _, s := range names {
+	add := func(s string) {
 		s = strings.TrimSpace(s)
 		if len([]rune(s)) >= 3 {
 			set[s] = true
+		}
+	}
+	for _, s := range names {
+		add(s)
+		if r := redact.String(s); r != s && strings.TrimSpace(markRe.ReplaceAllString(r, "")) != "" {
+			add(r)
 		}
 	}
 	r := Redactor{}
@@ -41,6 +52,7 @@ var (
 	macRe    = regexp.MustCompile(`\b(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b`)
 	emailRe  = regexp.MustCompile(`[\w.+-]+@[\w-]+\.[\w.-]+`)
 	localRe  = regexp.MustCompile(`\b[\w-]+\.local\b`)
+	markRe   = regexp.MustCompile(`\[redacted:[a-z-]+\]`) // what redact.String leaves
 )
 
 // keptPaths are API paths and device files, not anyone's folders.

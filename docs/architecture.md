@@ -201,7 +201,7 @@ What is in now: the bus, with these on it:
   the log through `ports/out/logfile` (`infrastructure/logfile`) and the computer through
   `ports/out/hostcheck`; it opens no file itself. What a report may say is the rule in
   `domain/diagnostics`: keys and tokens go first (`redact.String`, over the whole end of the log, so a
-  private key block goes whole, even when its first line is cut off), then names. The management API asks as the caller its listener checked (`server.Checked`);
+  PEM private key block goes whole, even when its first line is cut off), then names. The management API asks as the caller its listener checked (`server.Checked`);
   `agentctl doctor` asks on a bus of its own, as this computer, so it works while the service is down.
 
 - Each listener builds the caller it checked, with its scope and surface (`Caller.Holding`): the unix

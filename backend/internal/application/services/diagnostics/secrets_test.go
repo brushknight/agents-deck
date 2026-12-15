@@ -128,3 +128,18 @@ func TestKeysAtTheWindow(t *testing.T) {
 		}
 	}
 }
+
+// A name that holds a key is still left out whole: the log has its key out
+// before the names go, so the name is known as it reads then too.
+func TestNameHoldingAKey(t *testing.T) {
+	pass := fakeKey("", 10)
+	title := "deploy billing password: " + pass + " for acmecorp"
+	f := sample()
+	f.names = append(f.names, title, fakeKey("adk"+"_", 24))
+	// a name that is only a key: its mark stays a mark, not <name>
+	l := logOf("agent "+title+" waiting", "token "+fakeKey("adk"+"_", 24))
+	got, _ := NewService(f, l, now).Tail(context.Background(), logtail.LogTailQuery{})
+	if len(got) != 2 || got[0] != "agent <name> waiting" || got[1] != "token [redacted:agents-deck]" {
+		t.Errorf("%q", got)
+	}
+}
