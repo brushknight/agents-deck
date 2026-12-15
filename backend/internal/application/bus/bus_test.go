@@ -163,15 +163,19 @@ func TestSend_AuditAndTraffic(t *testing.T) {
 	}
 }
 
-// A query is refused like a command, without an audit line.
+// A query is refused like a command, and its refusal is audited, as every
+// refusal is; a query that goes through writes no line.
 func TestAsk_Refused(t *testing.T) {
-	b, audit, _ := newBus(t)
+	b, audit, traffic := newBus(t)
 	Register(b, func(_ context.Context, q lookQuery) (int, error) { return 3, nil })
 	if _, err := Ask[lookQuery, int](context.Background(), b, lookQuery{Caller: board}); !errors.Is(err, apperrors.ErrForbidden) {
 		t.Fatalf("no scope: %v", err)
 	}
-	if got := audit.all(); len(got) != 0 {
+	if got := audit.all(); len(got) != 1 || got[0] != "desk-panel GET /v1/look: desk-panel may nothing, this needs view" {
 		t.Errorf("audit %q", got)
+	}
+	if got := traffic.all(); len(got) != 0 {
+		t.Errorf("traffic for a refusal: %q", got)
 	}
 }
 

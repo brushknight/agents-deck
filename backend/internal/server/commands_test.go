@@ -170,6 +170,25 @@ func sameSet(a, b []string) bool {
 	return len(a) == len(b)
 }
 
+// A message that writes its own audit action names no single agent: the
+// agent it would wait for and the action it writes can't disagree.
+func TestActedIsNeverAimed(t *testing.T) {
+	s, _ := newTestServer()
+	n := 0
+	for _, m := range s.commands().Messages() {
+		if _, acted := m.(bus.Acted); !acted {
+			continue
+		}
+		n++
+		if _, aimed := m.(bus.Aimed); aimed {
+			t.Errorf("%s is Acted and Aimed", m.Name())
+		}
+	}
+	if n == 0 {
+		t.Fatal("no Acted message on the bus")
+	}
+}
+
 // A request no listener checked has no scope: the bus refuses every
 // command on it.
 func TestCommandsNeedACheckedCaller(t *testing.T) {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -138,7 +139,12 @@ func (a busAudit) Command(ctx context.Context, by access.Caller, action string, 
 		return
 	}
 	e := devices.AuditEntry{Device: by.String(), Action: action, Status: statusOf(err)}
-	if err != nil {
+	var refused *bus.RefusedError
+	switch {
+	case errors.As(err, &refused) && !refused.LocalOnly:
+		// The same words as a refusal at a listener or Dispatch (auditRefused).
+		e.Detail = "refused: " + string(refused.By.Scope) + ", needs " + string(refused.Need)
+	case err != nil:
 		e.Detail = err.Error()
 	}
 	a.s.Audit.Log(e)

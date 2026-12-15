@@ -113,3 +113,27 @@ func TestHierarchySeesWhatTheCallerSees(t *testing.T) {
 		t.Errorf("anyone else: %q %v", out, err)
 	}
 }
+
+// A refused get_hierarchy is audited as it was when the tool read the deck
+// through Dispatch: the first route it reads, and the scope it lacks. A
+// token's stored scope can be one no listener knows (a hand-edited file).
+func TestHierarchyRefusalIsAudited(t *testing.T) {
+	s := linksDeck(t)
+	odd := devices.Device{Name: "mcp:odd", Scope: devices.Scope("bogus")}
+	if _, err := toolGetHierarchy(s, odd, mcpArgs{}); err == nil || !strings.Contains(err.Error(), "wider scope") {
+		t.Fatalf("a bogus scope: %v", err)
+	}
+	b, _ := os.ReadFile(s.Audit.Path)
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	want := `"device":"mcp:odd","action":"GET /v1/state","status":403,"detail":"refused: bogus, needs view"}`
+	if len(lines) != 1 || !strings.HasSuffix(lines[0], want) {
+		t.Errorf("audit: %s", b)
+	}
+	// One that goes through writes no line.
+	if _, err := toolGetHierarchy(s, mcpAs("mcp:main/mid"), mcpArgs{}); err != nil {
+		t.Fatal(err)
+	}
+	if b2, _ := os.ReadFile(s.Audit.Path); string(b2) != string(b) {
+		t.Errorf("a read was audited: %s", b2)
+	}
+}

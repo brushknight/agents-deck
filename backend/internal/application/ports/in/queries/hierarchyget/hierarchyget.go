@@ -17,3 +17,7 @@ func (HierarchyGetQuery) Name() string            { return "MCP get_hierarchy" }
 func (HierarchyGetQuery) Need() access.Scope      { return access.View }
 func (HierarchyGetQuery) Surface() access.Surface { return access.Network }
 func (c HierarchyGetQuery) By() access.Caller     { return c.Caller }
+
+// Action is the audit action of a refused query: the first route it reads,
+// as the tool wrote it when it read the deck through the API.
+func (HierarchyGetQuery) Action() string { return "GET /v1/state" }

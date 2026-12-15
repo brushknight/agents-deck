@@ -40,8 +40,10 @@ type Aimed interface {
 	Agent() string
 }
 
-// Acted is a message that writes its own audit action, for one that names
-// more than one agent (a link between two).
+// Acted is a message that writes its own audit action: one that names more
+// than one agent (a link between two), or a query with no route of its own.
+// An Acted message is never Aimed: the agent it waits for and the action it
+// writes would then be two answers to one question.
 type Acted interface {
 	Action() string
 }
@@ -227,9 +229,13 @@ func Lock(ctx context.Context, locks *agentlock.Locks, id string) (unlock func()
 }
 
 // Ask runs a query: the scope and surface check, then the handler. No
-// lock, no audit, no traffic.
+// lock and no traffic; the audit gets a line only for a refusal, since
+// every refusal is audited.
 func Ask[M Message, R any](ctx context.Context, b *Bus, m M) (r R, err error) {
 	if err := check(m); err != nil {
+		if b.audit != nil {
+			b.audit.Command(ctx, m.By(), Action(m), err)
+		}
 		return r, err
 	}
 	return call[M, R](ctx, b, m)

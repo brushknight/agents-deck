@@ -207,7 +207,8 @@ What is in now: the bus, with these on it:
   (`bus.LockedIf`) takes the lock only to type in at once (`bus.Lock`, with the same bound); one that
   is only kept goes in the queue straight away.
 - A refusal is `apperrors.ErrForbidden` or `apperrors.ErrLocalOnly` (403 on HTTP), and it is audited
-  like any other outcome.
+  like any other outcome, a refused query too (`bus.Ask` writes a line only for a refusal), in the
+  same words as a refusal at a listener: `refused: <scope>, needs <scope>`.
 - The HTTP API keeps writing each command's audit line and traffic with its HTTP status, as before; the
   bus writes them only for a command that came another way, so a command has one line either way.
 

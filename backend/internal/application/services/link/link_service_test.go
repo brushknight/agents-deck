@@ -334,3 +334,55 @@ func TestService_MayEdit(t *testing.T) {
 }
 
 func ptrInt(n int) *int { return &n }
+
+// The rule checks the caller before the agent it changes: an MCP call from
+// an agent the deck doesn't know is refused, even for an agent that isn't
+// there.
+func TestService_CallerBeforeTarget(t *testing.T) {
+	b, _ := newBus(t, withLinks(t))
+	for name, err := range map[string]error{
+		"rank":    send(b, agentrank.AgentRankCommand{AgentID: "nobody", Rank: 1, Caller: mcp("ghost")}),
+		"project": send(b, agentproject.AgentProjectCommand{AgentID: "nobody", Caller: mcp("ghost")}),
+		"link":    send(b, linkremove.LinkRemoveCommand{A: "low1", B: "nobody", Caller: mcp("ghost")}),
+	} {
+		if !errors.Is(err, apperrors.ErrForbidden) || err.Error() != ErrUnknownCaller.Error() {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Any link can go, also one to an agent that has left the deck; only a
+// new link needs both agents on it.
+func TestService_UnlinkAnAgentThatLeft(t *testing.T) {
+	b, p := newBus(t, withLinks(t))
+	if _, err := p.Links.Link("low1", "gone"); err != nil {
+		t.Fatal(err)
+	}
+	if err := send(b, linkremove.LinkRemoveCommand{A: "gone", B: "low1", Caller: socket}); err != nil {
+		t.Errorf("unlink: %v", err)
+	}
+	if len(p.Links.All()) != 0 {
+		t.Errorf("links %v", p.Links.All())
+	}
+	if err := send(b, linkremove.LinkRemoveCommand{A: "low1", B: "nobody", Caller: socket}); !errors.Is(err, apperrors.ErrMissing) || err.Error() != "low1 and nobody aren't linked" {
+		t.Errorf("not linked: %v", err)
+	}
+}
+
+// With no projects, a project name or id is no project; none and the
+// folder's project still work.
+func TestService_NoProjects(t *testing.T) {
+	_, p := newBus(t, Parts{})
+	p.FindProject = nil
+	b := bus.New(nil, nil, nil)
+	Register(b, NewService(func() Parts { return p }))
+	if err := send(b, agentproject.AgentProjectCommand{AgentID: "low1", Project: ptr("p01"), Caller: socket}); !errors.Is(err, apperrors.ErrInvalid) || err.Error() != "no project p01" {
+		t.Errorf("a project: %v", err)
+	}
+	if err := send(b, agentproject.AgentProjectCommand{AgentID: "low1", Project: ptr(""), Caller: socket}); err != nil {
+		t.Errorf("none: %v", err)
+	}
+	if err := send(b, agentproject.AgentProjectCommand{AgentID: "low1", Caller: socket}); err != nil {
+		t.Errorf("from its folder: %v", err)
+	}
+}
