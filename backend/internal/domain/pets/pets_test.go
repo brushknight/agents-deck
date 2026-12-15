@@ -21,6 +21,11 @@ func TestHerdTakesTheClockAndSettings(t *testing.T) {
 		t.Fatalf("fed: %+v", h.Pets["a1"])
 	}
 	h.Dirty = false
+	off := c
+	off.On = false
+	if err := h.Hatch(at, off, "a1"); err != ErrNotReady || h.Dirty || h.Pets["a1"].Name != "" {
+		t.Fatalf("a ready egg while pets are off: %v, dirty %v", err, h.Dirty)
+	}
 	if err := h.Hatch(at, c, "b2"); err != ErrNotReady || h.Dirty {
 		t.Errorf("no such egg: %v, dirty %v", err, h.Dirty)
 	}
