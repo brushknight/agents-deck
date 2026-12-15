@@ -233,10 +233,17 @@ type Herd struct {
 	cfg   Config // as of the last look
 }
 
-// NewHerd is a herd of the pets kept (nil: none yet).
+// NewHerd is a herd of the pets kept (nil: none yet). An entry kept as
+// nothing (pets.json "<id>": null) is no pet: the agent gets a fresh egg, as
+// if the entry weren't there, and the next save leaves it out.
 func NewHerd(kept map[string]*Pet) *Herd {
 	if kept == nil {
 		kept = map[string]*Pet{}
+	}
+	for id, p := range kept {
+		if p == nil {
+			delete(kept, id)
+		}
 	}
 	return &Herd{Pets: kept}
 }
