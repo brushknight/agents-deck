@@ -1,22 +1,40 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // cleanCtl is turnCtl that can also type into an emptied input line
-// (CleanPrompter), and can fail the next prompt part way.
+// (CleanPrompter, CleanHeldPrompter), and can fail the next prompt part
+// way. Like the daemon, PromptClean takes the agent's lock itself and
+// PromptCleanHeld needs it held: a call that would wait on the worker's own
+// lock is noted, not typed.
 type cleanCtl struct {
 	*turnCtl
-	how   []string // "plain" or "clean", per prompt typed
-	lines []int    // the lines emptied, per clean prompt
-	fail  error    // the next prompt fails with it
+	locks *agentlock.Locks // the bus's, shared with the queue worker
+	how   []string         // "plain" or "clean", per prompt typed
+	lines []int            // the lines emptied, per clean prompt
+	fail  error            // the next prompt fails with it
+}
+
+// held says whether someone holds id's lock now (it tries for 1 ms).
+func (c *cleanCtl) held(id string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+	unlock, err := c.locks.LockContext(ctx, id)
+	if err != nil {
+		return true
+	}
+	unlock()
+	return false
 }
 
 func (c *cleanCtl) Prompt(id, text string, interrupt bool) error {
@@ -28,6 +46,23 @@ func (c *cleanCtl) Prompt(id, text string, interrupt bool) error {
 }
 
 func (c *cleanCtl) PromptClean(id, text string, lines int) error {
+	if c.held(id) {
+		// The daemon would wait here on the lock its caller holds.
+		c.how = append(c.how, "clean, waiting on a held lock")
+		return nil
+	}
+	return c.typeClean(id, text, lines)
+}
+
+func (c *cleanCtl) PromptCleanHeld(id, text string, lines int) error {
+	if !c.held(id) {
+		c.how = append(c.how, "clean without the lock")
+		return nil
+	}
+	return c.typeClean(id, text, lines)
+}
+
+func (c *cleanCtl) typeClean(id, text string, lines int) error {
 	if err := c.failing(); err != nil {
 		return err
 	}
@@ -45,6 +80,7 @@ func (c *cleanCtl) failing() error {
 func withClean(s *Server, ctl *turnCtl) *cleanCtl {
 	c := &cleanCtl{turnCtl: ctl}
 	s.Ctl = c
+	c.locks = s.commands().Locks()
 	return c
 }
 

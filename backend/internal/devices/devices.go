@@ -52,6 +52,10 @@ type Device struct {
 	LastSeen time.Time `json:"lastSeen,omitzero"`
 	Revoked  bool      `json:"revoked,omitempty"`
 
+	// As is who the device stands for when it is not itself: an MCP
+	// client's token and the agent it calls from. Never saved.
+	As access.Caller `json:"-"`
+
 	// The client certificate's serial number and SHA-256: network devices,
 	// and serial boards paired for Wi-Fi (Deck Link CertRequest).
 	CertSerial      string `json:"certSerial,omitempty"`

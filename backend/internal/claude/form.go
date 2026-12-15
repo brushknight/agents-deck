@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // An AskUserQuestion with several questions, or with a question that takes
@@ -35,7 +35,7 @@ type askInput struct {
 // newForm builds the form for an AskUserQuestion input, or nil when the input
 // is a single pick-one question (one key answers it) or can't be walked from
 // the deck (a question without options).
-func newForm(input json.RawMessage) *store.Form {
+func newForm(input json.RawMessage) *agent.Form {
 	var in askInput
 	if json.Unmarshal(input, &in) != nil || len(in.Questions) == 0 {
 		return nil
@@ -43,14 +43,14 @@ func newForm(input json.RawMessage) *store.Form {
 	if len(in.Questions) == 1 && !in.Questions[0].MultiSelect {
 		return nil
 	}
-	f := &store.Form{}
+	f := &agent.Form{}
 	for _, q := range in.Questions {
 		if len(q.Options) == 0 {
 			return nil
 		}
-		fq := store.FormQuestion{Question: strings.TrimSpace(q.Question), Header: strings.TrimSpace(q.Header), Multi: q.MultiSelect}
+		fq := agent.FormQuestion{Question: strings.TrimSpace(q.Question), Header: strings.TrimSpace(q.Header), Multi: q.MultiSelect}
 		for _, o := range q.Options {
-			fq.Options = append(fq.Options, store.FormOption{Label: o.Label, Description: o.Description})
+			fq.Options = append(fq.Options, agent.FormOption{Label: o.Label, Description: o.Description})
 		}
 		f.Questions = append(f.Questions, fq)
 	}
@@ -60,7 +60,7 @@ func newForm(input json.RawMessage) *store.Form {
 }
 
 // ActiveForm is the entry's form when it built the prompt that is open now.
-func ActiveForm(e *store.Entry) *store.Form {
+func ActiveForm(e *sessions.Entry) *agent.Form {
 	f := e.Form
 	if f == nil || e.A.Waiting == nil || e.A.Waiting.ID != f.PromptID || e.A.Status != model.Waiting {
 		return nil
@@ -69,7 +69,7 @@ func ActiveForm(e *store.Entry) *store.Form {
 }
 
 // formPrompt builds the prompt for the form's current step, with a new id.
-func formPrompt(e *store.Entry) *model.Prompt {
+func formPrompt(e *sessions.Entry) *model.Prompt {
 	f := e.Form
 	n := len(f.Questions)
 	p := &model.Prompt{ID: e.NextPromptID(), Kind: "question"}
@@ -112,7 +112,7 @@ func formPrompt(e *store.Entry) *model.Prompt {
 	return p
 }
 
-func formAnswerText(f *store.Form, i int) string {
+func formAnswerText(f *agent.Form, i int) string {
 	if !f.Answered[i] && len(f.Picked[i]) == 0 {
 		return "no answer"
 	}
@@ -129,7 +129,7 @@ func formAnswerText(f *store.Form, i int) string {
 	return strings.Join(labels, ", ")
 }
 
-func picked(f *store.Form, q, opt int) bool {
+func picked(f *agent.Form, q, opt int) bool {
 	for _, k := range f.Picked[q] {
 		if k == opt {
 			return true
@@ -165,7 +165,7 @@ func plural(n int, one, many string) string {
 //     anywhere.
 //   - Every question also ends with "Type something" and "Chat about this"
 //     rows (free text): the deck doesn't offer them; focus terminal does.
-func FormKeys(f *store.Form, key string) (text string, keys []string, ok bool) {
+func FormKeys(f *agent.Form, key string) (text string, keys []string, ok bool) {
 	k, err := strconv.Atoi(key)
 	if err != nil || k < 1 {
 		return "", nil, false
@@ -197,7 +197,7 @@ const (
 
 // AdvanceForm records an answer typed into the open form and opens its next
 // step (a new Waiting prompt), or closes it.
-func AdvanceForm(e *store.Entry, key string) FormDone {
+func AdvanceForm(e *sessions.Entry, key string) FormDone {
 	f := e.Form
 	k, _ := strconv.Atoi(key)
 	f.Typed = time.Now()
@@ -247,7 +247,7 @@ var (
 // shows another tab than the deck thinks (answered in the terminal), or other
 // ticks on a pick-any tab. It reports whether the prompt changed. A screen
 // without the form leaves it alone.
-func SyncForm(e *store.Entry, screen string) bool {
+func SyncForm(e *sessions.Entry, screen string) bool {
 	f := ActiveForm(e)
 	if f == nil || f.Screen {
 		return false
@@ -355,7 +355,7 @@ var boxRe = regexp.MustCompile(`^\[(.)\]\s*`)
 // question with its answers (ticked ones selected, plus "next" on a pick-any
 // tab), or the review. Free-text rows are left out. nil when no form is on
 // screen. It sets e.Form so a "next" answer is typed as Tab.
-func ScreenFormPrompt(e *store.Entry, screen string) *model.Prompt {
+func ScreenFormPrompt(e *sessions.Entry, screen string) *model.Prompt {
 	lines := strings.Split(screen, "\n")
 	bar := -1
 	for i, l := range lines {
@@ -376,7 +376,7 @@ func ScreenFormPrompt(e *store.Entry, screen string) *model.Prompt {
 	}
 	head := strings.TrimSpace(lines[body])
 	p := &model.Prompt{Kind: "question"}
-	f := &store.Form{Screen: true}
+	f := &agent.Form{Screen: true}
 	if strings.HasPrefix(head, "Review your answers") {
 		p.Title = "submit these answers?"
 		p.Context = fmt.Sprintf("review · %d %s", n, plural(n, "question", "questions"))
@@ -434,7 +434,7 @@ func ScreenFormPrompt(e *store.Entry, screen string) *model.Prompt {
 
 // ScreenFormKey is what to type through an app for a deck key: Tab for the
 // "next" option of a pick-any tab read off the screen, else the key itself.
-func ScreenFormKey(e *store.Entry, key string) string {
+func ScreenFormKey(e *sessions.Entry, key string) string {
 	if f := e.Form; f != nil && f.Screen && f.Next != "" && key == f.Next && e.A.Waiting != nil && e.A.Waiting.ID == f.PromptID {
 		return "\t"
 	}

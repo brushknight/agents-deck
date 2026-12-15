@@ -40,10 +40,14 @@ func TestApply(t *testing.T) {
 
 // Outside tests, a status changes only through Entry.Apply, so every change
 // says which event caused it: no SetStatus (called or taken as a value) and
-// no status written directly, outside internal/store.
+// no status written directly, outside internal/store and the entry's own
+// methods.
 func TestStatusChangesGoThroughApply(t *testing.T) {
 	root := filepath.Join("..", "..")
 	store := filepath.Join(root, "internal", "store")
+	// The entry's own methods (Apply, and the SetStatus it calls) live with
+	// the sessions port since I04.
+	entry := filepath.Join(root, "internal", "application", "ports", "out", "sessions", "entry.go")
 	fset := token.NewFileSet()
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -52,7 +56,7 @@ func TestStatusChangesGoThroughApply(t *testing.T) {
 		if d.IsDir() && path != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "testdata" || path == store) {
 			return filepath.SkipDir
 		}
-		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || path == entry {
 			return nil
 		}
 		f, err := parser.ParseFile(fset, path, nil, 0)

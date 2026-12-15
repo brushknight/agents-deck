@@ -21,7 +21,10 @@ func Records() []agent.Record {
 		{Agent: model.Agent{ID: "k3f9a2", Slot: 0, Title: "checkout-api", Tool: "claude", Status: model.Waiting, StatusSince: at(5),
 			Cwd: "/work/shop/checkout", Folder: "checkout", LastPrompt: "fix the failing test", StartedAt: at(0), UpdatedAt: at(5),
 			Waiting:   &model.Prompt{ID: "p3", Kind: "question", Options: []model.Option{{Key: "1", Label: "red"}, {Key: "2", Label: "blue"}}},
-			Subagents: []model.Subagent{{ID: "sa1", Title: "find the tests"}}, Tokens: model.Tokens{Input: 1200, Output: 300}},
+			Subagents: []model.Subagent{{ID: "sa1", Title: "find the tests"}}, Tokens: model.Tokens{Input: 1200, Output: 300},
+			Hat: &model.Hat{Shape: "beanie", Color: "teal", Auto: true}, Account: &model.Account{Name: "work", Color: "blue"},
+			Project: &model.Project{ID: "p2docs", Name: "Docs"},
+			Pet:     &model.Pet{Name: "Pixel", Stage: "kid", Level: 5, Ate: 90000, Hat: &model.PetHat{Shape: "crown", Color: "pink"}}},
 			SessionID: "0b7c1a52-1111-4222-8333-944455556666", Transcript: "/work/.claude/projects/-work-shop/0b7c1a52.jsonl",
 			TmuxName: "a-k3f9a2", TitleSet: true, Account: "work", AttnHome: 3, PromptN: 3, WorkDay: "2026-01-12", Worked: 95 * time.Minute,
 			Rank: &rank, ProjectSet: true, ProjectID: "p2docs",
@@ -103,12 +106,8 @@ func RunAgents(t *testing.T, fresh func(t *testing.T) repository.AgentRepository
 		if err := r.Save(recs); err != nil {
 			t.Fatal(err)
 		}
-		recs[0].Agent.Waiting.Options[0].Label = "changed after save"
-		recs[0].Form.Picked[0][0] = 9
-		*recs[0].Rank = 1
-		got := load(r)
-		got[0].Agent.Subagents[0].Title = "changed after load"
-		got[0].Form.Questions[0].Options[0].Label = "changed after load"
+		changeAll(recs, "changed after save")
+		changeAll(load(r), "changed after load")
 		if again := load(r); !reflect.DeepEqual(again, Records()) {
 			t.Errorf("a change outside reached what is kept:\n%+v", again)
 		}
@@ -123,4 +122,61 @@ func RunAgents(t *testing.T, fresh func(t *testing.T) repository.AgentRepository
 			t.Errorf("another repository has %d records", len(got))
 		}
 	})
+}
+
+// changeAll changes everything recs point to (lists, the form, every
+// pointer), so a repository that shares any of it with the caller shows it.
+func changeAll(recs []agent.Record, to string) {
+	for i := range recs {
+		a := &recs[i].Agent
+		if a.Waiting != nil {
+			a.Waiting.Title = to
+			for j := range a.Waiting.Options {
+				a.Waiting.Options[j].Label = to
+			}
+		}
+		if a.Activity != nil {
+			a.Activity.Detail = to
+		}
+		if a.Error != nil {
+			a.Error.Message = to
+		}
+		for j := range a.Subagents {
+			a.Subagents[j].Title = to
+		}
+		if a.Hat != nil {
+			a.Hat.Shape = to
+		}
+		if a.Account != nil {
+			a.Account.Name = to
+		}
+		if a.Project != nil {
+			a.Project.Name = to
+		}
+		if a.Pet != nil {
+			a.Pet.Name = to
+			if a.Pet.Hat != nil {
+				a.Pet.Hat.Color = to
+			}
+		}
+		if n := recs[i].Rank; n != nil {
+			*n = 1
+		}
+		if f := recs[i].Form; f != nil {
+			for q := range f.Questions {
+				f.Questions[q].Question = to
+				for o := range f.Questions[q].Options {
+					f.Questions[q].Options[o].Label = to
+				}
+			}
+			for q := range f.Picked {
+				for o := range f.Picked[q] {
+					f.Picked[q][o] = 9
+				}
+			}
+			for q := range f.Answered {
+				f.Answered[q] = !f.Answered[q]
+			}
+		}
+	}
 }

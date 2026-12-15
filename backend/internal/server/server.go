@@ -23,7 +23,17 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentanswer"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentdismiss"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentfocus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentinterrupt"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentresume"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/queuecancel"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/queuelist"
+	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
@@ -175,6 +185,8 @@ type Server struct {
 	held      stash    // the magic trick: what the receiver holds (stash.go)
 	queue     delivery // typing queued prompts in (queue.go)
 	apiMux    http.Handler
+	busOnce   sync.Once
+	bus       *bus.Bus // the commands (commands.go)
 }
 
 // sharedAPI is one API mux for in-process callers (Dispatch).
@@ -214,7 +226,7 @@ func (s *Server) api() http.Handler {
 			writeErr(w, http.StatusBadRequest, "bad json")
 			return
 		}
-		s.act(w, s.Ctl.Answer(r.PathValue("id"), body.PromptID, body.Key))
+		send(s, w, r, agentanswer.AgentAnswerCommand{AgentID: r.PathValue("id"), PromptID: body.PromptID, Key: body.Key, Caller: checked(r)})
 	})
 	mux.HandleFunc("POST /v1/agents/{id}/prompt", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -249,36 +261,53 @@ func (s *Server) api() http.Handler {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		p, ok := s.Ctl.(Prompter)
-		if !ok {
-			writeErr(w, http.StatusNotImplemented, "sending prompts is not available here")
-			return
-		}
-		if mode == prompt.Queue {
-			s.enqueue(w, r, p, r.PathValue("id"), text, body.Position == "front")
-			return
-		}
-		if mode == prompt.Type {
-			t, ok := s.Ctl.(Typer)
-			if !ok {
-				writeErr(w, http.StatusNotImplemented, "typing ahead is not available here")
-				return
+		sent, err := bus.Send[agentprompt.AgentPromptCommand, queuesvc.Sent](r.Context(), s.commands(), agentprompt.AgentPromptCommand{
+			AgentID: r.PathValue("id"), Text: text, Mode: mode, Front: body.Position == "front", Caller: checked(r)})
+		switch {
+		case err != nil || mode != prompt.Queue:
+			s.act(w, err)
+		case sent.Now:
+			auditNote(r, "sent now")
+			writeJSON(w, http.StatusOK, map[string]any{"status": "sent"})
+		default:
+			where := "back"
+			if sent.Front {
+				where = "front"
 			}
-			s.act(w, t.Type(r.PathValue("id"), text))
+			auditNote(r, "queued "+sent.ID+" at the "+where)
+			writeJSON(w, http.StatusAccepted, map[string]any{"status": "queued", "id": sent.ID, "position": sent.Position})
+		}
+	})
+	mux.HandleFunc("GET /v1/agents/{id}/queue", func(w http.ResponseWriter, r *http.Request) {
+		l, err := bus.Ask[queuelist.QueueListQuery, []queuesvc.Queued](r.Context(), s.commands(),
+			queuelist.QueueListQuery{AgentID: r.PathValue("id"), Caller: checked(r)})
+		if err != nil {
+			s.act(w, err)
 			return
 		}
-		s.act(w, s.prompt(p, r.PathValue("id"), text, mode == prompt.Interrupt))
+		out := make([]QueuedPrompt, 0, len(l))
+		for _, it := range l {
+			out = append(out, QueuedPrompt{ID: it.ID, Text: it.Text, By: it.By, QueuedAt: it.QueuedAt})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"queue": out})
 	})
-	mux.HandleFunc("GET /v1/agents/{id}/queue", s.getQueue)
-	mux.HandleFunc("POST /v1/agents/{id}/queue/{qid}/cancel", s.cancelQueued)
+	mux.HandleFunc("POST /v1/agents/{id}/queue/{qid}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		qid := r.PathValue("qid")
+		_, err := bus.Send[queuecancel.QueueCancelCommand, struct{}](r.Context(), s.commands(),
+			queuecancel.QueueCancelCommand{AgentID: r.PathValue("id"), QueueID: qid, Caller: checked(r)})
+		if err == nil {
+			auditNote(r, "cancelled "+qid)
+		}
+		s.act(w, err)
+	})
 	mux.HandleFunc("POST /v1/agents/{id}/focus", func(w http.ResponseWriter, r *http.Request) {
-		s.act(w, s.Ctl.Focus(r.PathValue("id")))
+		send(s, w, r, agentfocus.AgentFocusCommand{AgentID: r.PathValue("id"), Caller: checked(r)})
 	})
 	mux.HandleFunc("POST /v1/agents/{id}/interrupt", func(w http.ResponseWriter, r *http.Request) {
-		s.act(w, s.Ctl.Interrupt(r.PathValue("id")))
+		send(s, w, r, agentinterrupt.AgentInterruptCommand{AgentID: r.PathValue("id"), Caller: checked(r)})
 	})
 	mux.HandleFunc("POST /v1/agents/{id}/dismiss", func(w http.ResponseWriter, r *http.Request) {
-		s.act(w, s.Ctl.Dismiss(r.PathValue("id")))
+		send(s, w, r, agentdismiss.AgentDismissCommand{AgentID: r.PathValue("id"), Caller: checked(r)})
 	})
 	mux.HandleFunc("POST /v1/order", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -395,7 +424,7 @@ func (s *Server) api() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"results": rs.RestoreJSON(body.IDs)})
 	})
 	mux.HandleFunc("POST /v1/agents/{id}/resume", func(w http.ResponseWriter, r *http.Request) {
-		s.act(w, s.Ctl.Resume(r.PathValue("id")))
+		send(s, w, r, agentresume.AgentResumeCommand{AgentID: r.PathValue("id"), Caller: checked(r)})
 	})
 	mux.HandleFunc("POST /v1/agents/{id}/pet/hatch", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
@@ -506,22 +535,41 @@ func (s *Server) setHat(w http.ResponseWriter, folder string, b hatBody) {
 }
 
 func (s *Server) act(w http.ResponseWriter, err error) {
+	if err == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeErr(w, statusOf(err), err.Error())
+}
+
+// statusOf is the HTTP status for an action's error (204: none).
+func statusOf(err error) int {
 	switch {
 	case err == nil:
-		w.WriteHeader(http.StatusNoContent)
+		return http.StatusNoContent
 	case errors.Is(err, ErrNotFound):
-		writeErr(w, http.StatusNotFound, err.Error())
+		return http.StatusNotFound
 	case errors.Is(err, ErrStalePrompt):
-		writeErr(w, http.StatusConflict, err.Error())
+		return http.StatusConflict
 	case errors.Is(err, ErrBadKey):
-		writeErr(w, http.StatusBadRequest, err.Error())
+		return http.StatusBadRequest
+	case errors.Is(err, apperrors.ErrAgentHeld), errors.Is(err, apperrors.ErrQueueFull):
+		return http.StatusConflict
+	case errors.Is(err, apperrors.ErrNoPrompts), errors.Is(err, apperrors.ErrNoTypeAhead), errors.Is(err, apperrors.ErrNoQueue):
+		return http.StatusNotImplemented
+	case errors.Is(err, apperrors.ErrNoQueueHere), errors.Is(err, apperrors.ErrNoQueued):
+		return http.StatusNotFound
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		// The caller went away or gave up: nothing failed.
+		return http.StatusServiceUnavailable
 	case errors.Is(err, ErrBusy), errors.Is(err, ErrAsking), errors.Is(err, ErrStarting), errors.Is(err, ErrExited):
-		writeErr(w, http.StatusConflict, err.Error())
+		return http.StatusConflict
 	case errors.Is(err, ErrReadOnly):
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
-	default:
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		return http.StatusUnprocessableEntity
+	case errors.Is(err, apperrors.ErrForbidden), errors.Is(err, apperrors.ErrLocalOnly):
+		return http.StatusForbidden
 	}
+	return http.StatusInternalServerError
 }
 
 // events streams full snapshots: one on connect, one per change (debounced),
@@ -712,10 +760,10 @@ func (s *Server) webHandler(hostOK func(*http.Request) bool, pre func(http.Respo
 				writeErr(w, http.StatusNotFound, "this service has no management API")
 				return
 			}
-			s.audited("web", s.Admin).ServeHTTP(w, r)
+			s.audited(webCaller, s.Admin).ServeHTTP(w, r)
 			return
 		}
-		s.audited("web", api).ServeHTTP(w, r)
+		s.audited(webCaller, api).ServeHTTP(w, r)
 	}))
 }
 
@@ -784,9 +832,9 @@ const shutdownWait = 5 * time.Second
 func (s *Server) UnixHandler(lc LocalController) http.Handler {
 	api := s.api()
 	mux := http.NewServeMux()
-	mux.Handle("/v1/", onThisComputer(s.audited("local", api)))
+	mux.Handle("/v1/", onThisComputer(s.audited(localCaller, api)))
 	if s.Admin != nil {
-		mux.Handle("/admin/v1/", s.audited("local", s.Admin))
+		mux.Handle("/admin/v1/", s.audited(localCaller, s.Admin))
 	}
 	s.localDevices(mux)
 	s.localMachines(mux)

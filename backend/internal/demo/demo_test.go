@@ -113,3 +113,32 @@ func TestTwoPromptsAtOnceOneTakes(t *testing.T) {
 		}
 	}
 }
+
+// An interrupt stops a demo agent where it is (idle, its subagents gone);
+// an id the demo doesn't have is not found, as on the live deck.
+func TestDemoInterrupt(t *testing.T) {
+	st := store.New(nil, "test host", "0.0.0")
+	d, err := Load(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, a := range st.Snapshot().Agents {
+		if a.Status != model.Running && a.Status != model.Waiting {
+			continue
+		}
+		n++
+		if err := d.Interrupt(a.ID); err != nil {
+			t.Fatalf("%s: %v", a.ID, err)
+		}
+		if e, _ := st.Get(a.ID); e.A.Status != model.Idle || len(e.A.Subagents) != 0 {
+			t.Errorf("%s after interrupt: %s, %d subagents", a.ID, e.A.Status, len(e.A.Subagents))
+		}
+	}
+	if n == 0 {
+		t.Fatal("the fixture has no working or asking agent")
+	}
+	if err := d.Interrupt("nobody"); !errors.Is(err, server.ErrNotFound) {
+		t.Errorf("no such agent: %v", err)
+	}
+}

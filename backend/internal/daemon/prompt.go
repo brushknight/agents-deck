@@ -46,6 +46,12 @@ func (d *Daemon) PromptClean(id, text string, lines int) error {
 	return d.stampActive(id, err)
 }
 
+// PromptCleanHeld is PromptClean for a caller that holds the agent's lock
+// already (the queue worker), so it doesn't wait on it.
+func (d *Daemon) PromptCleanHeld(id, text string, lines int) error {
+	return d.stampActive(id, d.promptHow(id, text, false, false, max(lines, 1)))
+}
+
 // Type types the prompt in now, also while the agent works: the tool's own
 // queue takes it, as when you type ahead in its chat. An agent asking a
 // question refuses it (the text would answer the question).
@@ -54,6 +60,17 @@ func (d *Daemon) Type(id, text string) error {
 	err := d.prompt(id, text, false, true)
 	unlock()
 	return d.stampActive(id, err)
+}
+
+// PromptHeld is Prompt for a caller that holds the agent's lock already
+// (the bus, the queue worker: controller.HeldPrompter).
+func (d *Daemon) PromptHeld(id, text string, interrupt bool) error {
+	return d.stampActive(id, d.prompt(id, text, interrupt, false))
+}
+
+// TypeHeld is Type for a caller that holds the agent's lock already.
+func (d *Daemon) TypeHeld(id, text string) error {
+	return d.stampActive(id, d.prompt(id, text, false, true))
 }
 
 // prompt checks that the agent can take the prompt, then types it. The

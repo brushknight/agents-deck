@@ -10,10 +10,34 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
+	"github.com/brushknight/agents-deck/backend/internal/queue"
 )
 
 // ErrAgentNotFound: no agent with that id is on the deck.
 var ErrAgentNotFound = errors.New("no such agent")
+
+// ErrAgentHeld: another action on the agent (a prompt being typed, a
+// restart) still held it when the command gave up waiting. Nothing ran.
+var ErrAgentHeld = errors.New("the agent is busy with another action: try again in a moment")
+
+// Prompts and the queue (services/queue): what this deck can't do, a
+// queued prompt that isn't there, and a full queue.
+var (
+	ErrNoPrompts   = errors.New("sending prompts is not available here")
+	ErrNoTypeAhead = errors.New("typing ahead is not available here")
+	ErrNoQueue     = errors.New("queueing prompts is not available here")
+	ErrNoQueueHere = errors.New("no such queued prompt")
+	ErrNoQueued    = errors.New("no such queued prompt: it was sent or cancelled already")
+	ErrQueueFull   = queue.ErrFull
+)
+
+// The bus refused a command before it ran: the caller's scope doesn't
+// cover it, or it works on this computer only and came in from the network.
+// The error the bus returns says who and what (bus.RefusedError).
+var (
+	ErrForbidden = errors.New("not allowed")
+	ErrLocalOnly = errors.New("on this computer only")
+)
 
 // The agent rules (domain/agent).
 var (

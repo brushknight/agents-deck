@@ -134,8 +134,10 @@ is what the call says, so the token's scope is what really limits a call.
 
 `send_prompt` has four modes:
 
-- **`queue`** (the default): at once when the agent is idle, else when its turn ends, in order. Send
-  five and they go in one after another, as if you typed five prompts into its chat. See below.
+- **`queue`** (the default): at once when the agent is idle and no prompt sent just before is still
+  waiting to start its turn, else when its turn ends, in order. Send five and they go in one after
+  another, as if you typed five prompts into its chat. A prompt that starts no turn delays the next
+  one by 1 minute. See below.
 - **`type`**: typed into the agent's chat now, even while it works, so the tool's own queue holds
   it, as when you type ahead yourself. Claude Code reads it at its next step, during the current
   turn, rather than after it. The deck doesn't list it and it can't be cancelled; refused while the
@@ -190,8 +192,8 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
     status change, then types it in once. That change is often the deck's own: after a restart its
     saved status may be behind, and the deck corrects it within about 30 s, with nobody touching the
     agent. If the deck stopped after pasting the prompt and before Enter, its text is still in the
-    agent's input box: before the next queued prompt is typed, whichever it is (this one, one you put in
-    front of it, or the one after it if you cancel it), the deck empties the box (Ctrl-E and Ctrl-U on
+    agent's input box: before the next prompt the queue types, whichever it is (this one, one you put in
+    front of it, the one after it if you cancel it, or a queue-mode prompt that goes in at once), the deck empties the box (Ctrl-E and Ctrl-U on
     each of the left text's lines), so the agent gets the prompt once. The same goes for a prompt whose
     typing failed after the paste; a send refused before any key leaves the box alone. This works for agents the deck runs in tmux and for Orca; herdr and cmux get the
     prompt without it (the deck hasn't checked their names for those keys), so there you may still see

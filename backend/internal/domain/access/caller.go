@@ -28,6 +28,11 @@ type Caller struct {
 	Name    string // the device's or token's name
 	Agent   string // KindToken: the agent the call comes from ("" when the deck can't tell)
 	Machine string // the machine that forwarded the call ("" for this one)
+
+	// What the transport checked, for the bus: the scope the caller holds
+	// and where the call came in. Neither is part of the name.
+	Scope Scope
+	Via   Surface
 }
 
 // Token is an MCP client's caller.
@@ -36,6 +41,12 @@ func Token(name, agent string) Caller { return Caller{Kind: KindToken, Name: nam
 // At is the same caller, forwarded by another machine.
 func (c Caller) At(machine string) Caller {
 	c.Machine = machine
+	return c
+}
+
+// Holding is the same caller, with the scope it holds, coming in on via.
+func (c Caller) Holding(scope Scope, via Surface) Caller {
+	c.Scope, c.Via = scope, via
 	return c
 }
 

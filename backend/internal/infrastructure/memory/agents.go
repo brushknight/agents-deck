@@ -42,8 +42,9 @@ func (m *Agents) Save(records []agent.Record) error {
 	return nil
 }
 
-// keep is a copy of r as a file would hold it: its own lists and form, no
-// Stuck or Rank on the agent, and no time the form was typed into.
+// keep is a copy of r as a file would hold it: its own lists, form and
+// pointers, no Stuck or Rank on the agent, and no time the form was typed
+// into.
 func keep(r agent.Record) agent.Record {
 	a := r.Agent
 	a.Stuck, a.Rank = false, 0
@@ -52,20 +53,18 @@ func keep(r agent.Record) agent.Record {
 		w.Options = slices.Clone(w.Options)
 		a.Waiting = &w
 	}
-	if a.Activity != nil {
-		act := *a.Activity
-		a.Activity = &act
-	}
-	if a.Error != nil {
-		er := *a.Error
-		a.Error = &er
-	}
+	a.Activity = clone(a.Activity)
+	a.Error = clone(a.Error)
 	a.Subagents = slices.Clone(a.Subagents)
-	r.Agent = a
-	if r.Rank != nil {
-		n := *r.Rank
-		r.Rank = &n
+	a.Hat = clone(a.Hat)
+	a.Account = clone(a.Account)
+	a.Project = clone(a.Project)
+	a.Pet = clone(a.Pet)
+	if a.Pet != nil {
+		a.Pet.Hat = clone(a.Pet.Hat)
 	}
+	r.Agent = a
+	r.Rank = clone(r.Rank)
 	if r.Form != nil {
 		f := *r.Form
 		f.Typed = time.Time{}
@@ -81,4 +80,13 @@ func keep(r agent.Record) agent.Record {
 		r.Form = &f
 	}
 	return r
+}
+
+// clone is a copy of what p points to, or nil.
+func clone[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	c := *p
+	return &c
 }

@@ -100,7 +100,8 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	who := tok.Identity()
 	// mcp:<token>/<agent id>: the queue's "by" and the audit log name the
 	// agent too. Only the name changes, never the scope.
-	who.Name = access.Token(tok.Name, s.mcpSender(r)).String()
+	who.As = access.Token(tok.Name, s.mcpSender(r))
+	who.Name = who.As.String()
 
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) > 0 && trimmed[0] == '[' {

@@ -33,12 +33,12 @@ func TestTailLastAnswer(t *testing.T) {
 		reply(t0.Add(4*time.Second), "m2", "", `{"type":"thinking","thinking":"hmm"}`),
 		reply(t0.Add(5*time.Second), "m2", "", text("## Fixed\n\nThe **token check** ran too early.")),
 	)
-	Tail(e)
+	tailOf(e)
 	if e.A.LastAnswer != "" {
 		t.Fatalf("the turn hasn't ended: no answer yet, got %q", e.A.LastAnswer)
 	}
 	write(reply(t0.Add(6*time.Second), "m2", "end_turn", text("- moved it after login\n- added a test")))
-	if !Tail(e) {
+	if !tailOf(e) {
 		t.Fatal("an answer should change the agent")
 	}
 	want := "Fixed The token check ran too early. • moved it after login • added a test"
@@ -55,14 +55,14 @@ func TestTailLastAnswer(t *testing.T) {
 		fmt.Sprintf(`{"type":"assistant","isSidechain":true,"timestamp":%q,"message":{"id":"s1","model":"claude-opus-5-5","stop_reason":"end_turn","content":[%s],"usage":{"input_tokens":1,"output_tokens":1}}}`, stamp(t0.Add(2*time.Minute)), text("subagent text")),
 		apiError(t0.Add(3*time.Minute)),
 	)
-	Tail(e)
+	tailOf(e)
 	if e.A.LastAnswer != want {
 		t.Fatalf("answer replaced by %q", e.A.LastAnswer)
 	}
 
 	// Re-reading the file from the start (a restart) finds the same answer.
 	again := &store.Entry{Transcript: path}
-	Tail(again)
+	tailOf(again)
 	if again.A.LastAnswer != want {
 		t.Fatalf("after a restart: %q", again.A.LastAnswer)
 	}
