@@ -286,6 +286,7 @@ func TestDirectWritesScan(t *testing.T) {
 		"cli.go aliased filestore.Write":    1,
 		"cli.go twice os.Remove":            2,
 		"cli.go edits configfile.At":        1,
+		"cli.go handsOnHeld configfile.At":  1,
 		"cli.go handsOn configfile.At":      1,
 		"cli.go owners devices.Registry{}":  1,
 		"cli.go owners tmux.ServerDefaults": 1,

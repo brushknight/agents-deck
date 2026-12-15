@@ -37,6 +37,12 @@ func edits() {
 
 func handsOn() { use(configfile.At("a")) }
 
+func handsOnHeld() {
+	f := configfile.At("a")
+	f.MarkBroken(nil)
+	use(f)
+}
+
 func owners() {
 	_ = &devices.Registry{}
 	tmux.ServerDefaults("a")
