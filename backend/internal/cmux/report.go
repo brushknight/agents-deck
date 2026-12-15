@@ -101,7 +101,7 @@ func ApplyState(e *sessionport.Entry, s Session, tool, screen string, interrupte
 			p = bodyPrompt(p, s.Body)
 		}
 		e.CmuxTurn = s.Updated
-		if e.A.Status == model.Waiting && samePrompt(e.A.Waiting, p) {
+		if e.A.Status == model.Waiting && samePrompt(p, e.A.Waiting) {
 			break // the same question, reported again
 		}
 		e.Apply(agent.Asked)
