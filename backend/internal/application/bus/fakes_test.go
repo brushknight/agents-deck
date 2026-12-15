@@ -86,3 +86,15 @@ var (
 	board = access.Caller{Kind: access.KindDevice, Name: "desk-panel"}
 	here  = access.Caller{Kind: access.KindLocal}
 )
+
+// pairCommand names two agents, so it writes its own audit action.
+type pairCommand struct {
+	A, B   string
+	Caller access.Caller
+}
+
+func (pairCommand) Name() string            { return "PUT /v1/pairs/{a}/{b}" }
+func (pairCommand) Need() access.Scope      { return access.Admin }
+func (pairCommand) Surface() access.Surface { return access.Network }
+func (c pairCommand) By() access.Caller     { return c.Caller }
+func (c pairCommand) Action() string        { return "PUT /v1/pairs/" + c.A + "/" + c.B }

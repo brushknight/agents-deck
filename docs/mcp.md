@@ -77,8 +77,9 @@ Neither fits: the sender is `unknown` on the map, and the call goes on as the to
 
 ## Tools
 
-Every tool call runs the deck's `/v1` API as the token (`mcp:<name>`), through the same scope check
-and audit log as a paired device. A refused or failed call comes back as a tool result with `isError`
+Every tool call runs as the token (`mcp:<name>`), through the same scope check and audit log as a
+paired device: most call the deck's `/v1` API, and `get_hierarchy` asks the deck directly for the
+links and the agents the token sees. A refused or failed call comes back as a tool result with `isError`
 and a plain reason, for example "the agent is working on a turn: wait until it is idle, or send with
 interrupt to stop it first".
 

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -10,9 +11,11 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	linksvc "github.com/brushknight/agents-deck/backend/internal/application/services/link"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // commands is the bus the API sends its commands through, with the agent
@@ -30,8 +33,28 @@ func (s *Server) commands() *bus.Bus {
 		}
 		agentsvc.RegisterDeck(s.bus, agentsvc.NewDeck(s.deckParts))
 		queuesvc.Register(s.bus, s.queueService())
+		linksvc.Register(s.bus, s.linkService())
 	})
 	return s.bus
+}
+
+// linkService runs the links, ranks and projects.
+func (s *Server) linkService() *linksvc.Service {
+	return linksvc.NewService(func() linksvc.Parts {
+		return linksvc.Parts{
+			Store:       s.Store,
+			Links:       s.Links,
+			FindProject: s.findProject,
+			Agents: func(by access.Caller) []model.Agent { // as GET /v1/state gives them to by
+				viewer := by.String()
+				if viewer == "" {
+					viewer = "local"
+				}
+				return s.View(s.Store.Snapshot(), viewer).Agents
+			},
+			Now: time.Now,
+		}
+	})
 }
 
 // deckParts is what the deck's own commands work on: the store, hats and
@@ -116,7 +139,12 @@ func (a busAudit) Command(ctx context.Context, by access.Caller, action string, 
 		return
 	}
 	e := devices.AuditEntry{Device: by.String(), Action: action, Status: statusOf(err)}
-	if err != nil {
+	var refused *bus.RefusedError
+	switch {
+	case errors.As(err, &refused) && !refused.LocalOnly:
+		// The same words as a refusal at a listener or Dispatch (auditRefused).
+		e.Detail = "refused: " + string(refused.By.Scope) + ", needs " + string(refused.Need)
+	case err != nil:
 		e.Detail = err.Error()
 	}
 	a.s.Audit.Log(e)
