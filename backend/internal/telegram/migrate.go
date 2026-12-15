@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strconv"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // dayFolder is a v1 inbox's day folder (2026-12-03). A chat's folder is a
@@ -64,7 +66,7 @@ func moveDays(inbox string, chat int64) error {
 		if err := os.MkdirAll(tmp, 0o700); err != nil {
 			return err
 		}
-		if err := os.Rename(filepath.Join(inbox, e.Name()), filepath.Join(tmp, e.Name())); err != nil {
+		if err := filestore.Rename(filepath.Join(inbox, e.Name()), filepath.Join(tmp, e.Name())); err != nil {
 			return err
 		}
 		if err := mergeDir(tmp, dst); err != nil {

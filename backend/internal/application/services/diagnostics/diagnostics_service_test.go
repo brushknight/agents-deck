@@ -152,6 +152,12 @@ func TestTail(t *testing.T) {
 		t.Fatalf("%d lines: %q, %v", len(got), got, err)
 	}
 
+	// 41 lines keep the last 40.
+	got, _ = NewService(sample(), logOf(lines[:41]...), now).Tail(context.Background(), logtail.LogTailQuery{})
+	if len(got) != LogLines || got[0] != "line 01 from <name>" {
+		t.Errorf("41 lines: %d, first %q", len(got), got)
+	}
+
 	// A log longer than the window: the window's cut first line goes, even
 	// when fewer than 40 lines are left.
 	long := strings.Repeat("x", 40<<10) + "\n" + strings.Repeat("y", 30<<10) + "\nlast\n"

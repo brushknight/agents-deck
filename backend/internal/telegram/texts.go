@@ -4,18 +4,21 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/brushknight/agents-deck/backend/internal/domain/chat"
 )
 
 // Every line the bot sends is written here, so the wording can be tuned in
 // one place. An agent is always named by its title (or its folder), never
 // by its id. Each answer is one short line.
 
-// Why a prompt didn't go in, as the deck says it (Deliver returns these).
+// Why a prompt didn't go in, as the deck says it (Deliver returns these):
+// chat's, under the names the bridge has always used.
 var (
-	ErrAgentGone    = errors.New("the agent is no longer on the deck")
-	ErrAgentStopped = errors.New("the agent has stopped")
-	ErrQueueFull    = errors.New("the agent's queue is full")
-	ErrNoTyping     = errors.New("the deck can't type into this session")
+	ErrAgentGone    = chat.ErrAgentGone
+	ErrAgentStopped = chat.ErrAgentStopped
+	ErrQueueFull    = chat.ErrQueueFull
+	ErrNoTyping     = chat.ErrNoTyping
 )
 
 // what a batch holds, in words: "your message", "2 messages and a photo",

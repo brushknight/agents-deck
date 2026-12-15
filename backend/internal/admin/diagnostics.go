@@ -67,18 +67,14 @@ func (a *Admin) cpu(w http.ResponseWriter, r *http.Request) {
 
 // ---- the queries ------------------------------------------------------------------
 
-// thisComputer is who calls when no listener said: the management API is
-// served on the unix socket and the loopback dashboard only, never on the
-// network listener (admin.go).
-var thisComputer = access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
-
-// caller is who asks: the caller the listener checked (Caller), else this
-// computer.
+// caller is who asks: the caller the listener checked (Caller). Without
+// one, nobody: an empty caller holds no scope, so the bus refuses the query
+// and audits the refusal. An Admin mounted without Caller answers no query.
 func (a *Admin) caller(r *http.Request) access.Caller {
 	if a.Caller != nil {
 		return a.Caller(r)
 	}
-	return thisComputer
+	return access.Caller{}
 }
 
 // queries is the bus the management API asks its queries on: the
@@ -102,6 +98,12 @@ func writeQueryErr(w http.ResponseWriter, err error) {
 
 // adminAudit writes the audit line for a query the bus refused, in the
 // words the API uses for a refusal.
+//
+// Only GET queries are on this bus today, and the listeners' audited wrapper
+// writes no line for a GET, so each refusal gets one line. A command that
+// is not a GET would get a second line from that wrapper: before one goes on
+// this bus, skip requests the wrapper logs (as server's busAudit does with
+// fromHTTP).
 type adminAudit struct{ a *Admin }
 
 func (x adminAudit) Command(_ context.Context, by access.Caller, action string, err error) {

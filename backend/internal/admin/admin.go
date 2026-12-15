@@ -171,8 +171,7 @@ type Admin struct {
 	Starter Starter
 
 	// Caller is who sent a request, as the listener that took it checked it
-	// (server.Checked). nil: this computer, which is who reaches the
-	// management API when no listener says (Handler).
+	// (server.Checked). nil: nobody, so every query is refused.
 	Caller func(r *http.Request) access.Caller
 	// Audit gets a line for every query the bus refuses (nil: none).
 	Audit *devices.Audit

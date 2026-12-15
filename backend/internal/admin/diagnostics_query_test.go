@@ -69,11 +69,18 @@ func TestDiagnosticsAskedAsTheCaller(t *testing.T) {
 	}
 }
 
-// Wired without a caller (a test, or a mount that says nothing), the
-// management API is this computer's.
+// Without a caller (an Admin mounted with no listener to say who asks),
+// the diagnostics are refused and the refusal is audited once.
 func TestDiagnosticsWithoutACaller(t *testing.T) {
 	r := newRig(t)
-	if code, out := r.do(t, "GET", "/admin/v1/diagnostics", ""); code != 200 || out["report"] == nil {
+	auditPath := filepath.Join(r.dir, "audit.log")
+	r.a.Audit = &devices.Audit{Path: auditPath}
+	r.a.Caller = nil
+	if code, out := r.do(t, "GET", "/admin/v1/diagnostics", ""); code != 403 || out["report"] != nil {
 		t.Fatalf("%d %v", code, out)
+	}
+	b, _ := os.ReadFile(auditPath)
+	if lines := strings.Split(strings.TrimSpace(string(b)), "\n"); len(lines) != 1 || !strings.Contains(lines[0], `"status":403`) {
+		t.Errorf("audit: %q", b)
 	}
 }

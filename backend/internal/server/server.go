@@ -306,20 +306,18 @@ func (s *Server) api() http.Handler {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		sent, err := bus.Send[agentprompt.AgentPromptCommand, queuesvc.Sent](r.Context(), s.commands(), agentprompt.AgentPromptCommand{
-			AgentID: r.PathValue("id"), Text: text, Mode: mode, Front: body.Position == "front", Caller: checked(r)})
+		c := agentprompt.AgentPromptCommand{AgentID: r.PathValue("id"), Text: text, Mode: mode, Front: body.Position == "front", Caller: checked(r)}
+		sent, err := bus.Send[agentprompt.AgentPromptCommand, queuesvc.Sent](r.Context(), s.commands(), c)
 		switch {
 		case err != nil || mode != prompt.Queue:
 			s.act(w, err)
 		case sent.Now:
-			auditNote(r, "sent now")
+			_, note := promptAnswer(c, sent)
+			auditNote(r, note)
 			writeJSON(w, http.StatusOK, map[string]any{"status": "sent"})
 		default:
-			where := "back"
-			if sent.Front {
-				where = "front"
-			}
-			auditNote(r, "queued "+sent.ID+" at the "+where)
+			_, note := promptAnswer(c, sent)
+			auditNote(r, note)
 			writeJSON(w, http.StatusAccepted, map[string]any{"status": "queued", "id": sent.ID, "position": sent.Position})
 		}
 	})
