@@ -38,8 +38,8 @@ func TestMagicTrick(t *testing.T) {
 	}
 	post := func(path, who, body string) int {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
-		if who != "" {
-			r = withCaller(r, who)
+		if who != "" { // a board, as the device listener checks it
+			r = withChecked(r, deviceCaller(devices.Device{Name: who, Scope: devices.Act}))
 		}
 		w := httptest.NewRecorder()
 		if path == "/v1/stash" {
