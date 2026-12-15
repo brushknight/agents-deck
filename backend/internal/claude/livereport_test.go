@@ -34,3 +34,19 @@ func TestLiveReport(t *testing.T) {
 		t.Fatalf("turn over: %+v", e.A)
 	}
 }
+
+// Subagents are compared with their titles redacted, as the store keeps
+// them, and the list given is left as it was (it may be shared).
+func TestPutSubagentsComparesRedacted(t *testing.T) {
+	read := []model.Subagent{{ID: "a1", Title: "deploy with token=abcdef0123456789"}}
+	e := &sessions.Entry{}
+	if !PutSubagents(e, read) || e.A.Subagents[0].Title != "deploy with token=[redacted:secret]" {
+		t.Fatalf("put: %+v", e.A.Subagents)
+	}
+	if PutSubagents(e, read) {
+		t.Error("the same subagents again: a change")
+	}
+	if read[0].Title != "deploy with token=abcdef0123456789" {
+		t.Errorf("the list given was changed: %q", read[0].Title)
+	}
+}

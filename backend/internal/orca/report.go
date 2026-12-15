@@ -1,7 +1,6 @@
 package orca
 
 import (
-	"slices"
 	"strings"
 	"time"
 
@@ -61,8 +60,8 @@ func (r Report) Apply(e *sessions.Entry) bool {
 	if ApplyState(e, a, r.Screen) {
 		changed = true
 	}
-	if subs := subagents(a); !slices.Equal(subs, e.A.Subagents) {
-		e.A.Subagents, changed = subs, true
+	if claude.PutSubagents(e, subagents(a)) { // compared redacted, as the store keeps them
+		changed = true
 	}
 	return changed
 }
@@ -80,7 +79,8 @@ func ApplyState(e *sessions.Entry, a Agent, screen string) bool {
 		}
 		var act *model.Activity
 		if a.ToolName != "" {
-			act = &model.Activity{Tool: a.ToolName, Detail: claude.ClipText(a.ToolInput, 200)}
+			// Redacted, as the store keeps it, so the same call isn't a change on every poll.
+			act = &model.Activity{Tool: a.ToolName, Detail: redact.String(claude.ClipText(a.ToolInput, 200))}
 		}
 		if !claude.SameActivity(act, e.A.Activity) {
 			e.A.Activity, changed = act, true

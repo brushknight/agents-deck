@@ -9,84 +9,22 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/brushknight/agents-deck/backend/internal/domain/access"
-	linkrule "github.com/brushknight/agents-deck/backend/internal/domain/link"
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentproject"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentrank"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/linkremove"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/linkset"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/linklist"
+	linksvc "github.com/brushknight/agents-deck/backend/internal/application/services/link"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // Links between agents and each agent's rank and project: the agent map's
 // lines (GET /v1/links, PUT and DELETE /v1/links/{a}/{b}, PUT
-// /v1/agents/{id}/rank and /project).
-//
-// Who may change what: the page, agentctl and devices change anything
-// (their scope is checked already). An agent calling over MCP changes the
-// links, rank and project of agents ranked below it, and itself: it may
-// lower its own rank, set its own project, and link itself with anyone. An
-// MCP call the deck can't match to an agent changes nothing.
-//
-// The rule is advisory: it keeps agents from tripping over each other, not
-// a security check. The sender is what the caller says (sender.go), so a
-// process holding a token can name another agent; the token's scope is the
-// boundary.
-
-// errUnknownCaller: an MCP call from an agent the deck can't tell.
-var errUnknownCaller = errors.New("the deck can't tell which agent is calling, so it can't check what it may change; call from an agent the deck knows")
-
-// editor is who is changing links or ranks: an agent's id, or "" with
-// all true for the page, agentctl and devices.
-func editor(r *http.Request) (agent string, all bool, err error) {
-	who := callerIs(r)
-	switch {
-	case who.Kind != access.KindToken:
-		return "", true, nil
-	case who.Agent != "":
-		return who.Agent, false, nil
-	}
-	return "", false, errUnknownCaller
-}
-
-// ranks is every agent on the deck (other machines' too) and its rank.
-func (s *Server) ranks() map[string]int {
-	out := map[string]int{}
-	for _, a := range s.DeckModel().Snapshot().Agents {
-		out[a.ID] = a.Rank
-	}
-	return out
-}
-
-// mayEdit runs the edit rule for a change to agent id's rank or project
-// (rank: the new rank; nil for a project change). It answers the request
-// and says false when the change isn't allowed.
-func (s *Server) mayEdit(w http.ResponseWriter, r *http.Request, id string, rank *int) bool {
-	agent, all, err := editor(r)
-	if err != nil {
-		writeErr(w, http.StatusForbidden, err.Error())
-		return false
-	}
-	if all {
-		return true
-	}
-	ranks := s.ranks()
-	if _, ok := ranks[agent]; !ok {
-		writeErr(w, http.StatusForbidden, errUnknownCaller.Error())
-		return false
-	}
-	if _, ok := ranks[id]; !ok {
-		writeErr(w, http.StatusNotFound, "no agent "+id)
-		return false
-	}
-	if rank != nil {
-		err = linkrule.MayRank(agent, ranks, id, *rank)
-	} else {
-		err = linkrule.MayProject(agent, ranks, id)
-	}
-	if err != nil {
-		writeErr(w, http.StatusForbidden, err.Error())
-		return false
-	}
-	return true
-}
+// /v1/agents/{id}/rank and /project). The routes read the body and send the
+// command; the link service (application/services/link) runs it, with the
+// edit rule (domain/link): who may change what.
 
 // rankBody reads {"rank": n}, 0 to 100.
 func rankBody(r *http.Request) (int, error) {
@@ -109,7 +47,7 @@ func (s *Server) checkRemoteEdit(w http.ResponseWriter, r *http.Request, id, res
 	if r.Method != http.MethodPut || (rest != "rank" && rest != "project") {
 		return true
 	}
-	if _, all, err := editor(r); all && err == nil {
+	if linksvc.EditsAll(checked(r)) {
 		return true
 	}
 	var rank *int
@@ -123,92 +61,38 @@ func (s *Server) checkRemoteEdit(w http.ResponseWriter, r *http.Request, id, res
 		}
 		rank = &n
 	}
-	return s.mayEdit(w, r, id, rank)
+	if err := s.linkService().MayEdit(checked(r), id, rank); err != nil {
+		writeErr(w, statusOf(err), err.Error())
+		return false
+	}
+	return true
 }
 
 func (s *Server) linkRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/links", func(w http.ResponseWriter, r *http.Request) {
-		ls := []links.Pair{}
-		if s.Links != nil {
-			ls = s.Links.All()
+		ls, err := bus.Ask[linklist.LinkListQuery, []links.Pair](r.Context(), s.commands(), linklist.LinkListQuery{Caller: checked(r)})
+		if err != nil {
+			s.act(w, err)
+			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"links": ls})
 	})
-	change := func(w http.ResponseWriter, r *http.Request, link bool) {
-		if s.Links == nil {
-			writeErr(w, http.StatusNotFound, "this deck keeps no links")
-			return
-		}
-		a, b := r.PathValue("a"), r.PathValue("b")
-		if _, err := links.NewPair(a, b); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		agent, all, err := editor(r)
-		if err != nil {
-			writeErr(w, http.StatusForbidden, err.Error())
-			return
-		}
-		ranks := s.ranks()
-		if link { // a link is made between agents on the deck; any link can go
-			for _, id := range []string{a, b} {
-				if _, ok := ranks[id]; !ok {
-					writeErr(w, http.StatusNotFound, "no agent "+id)
-					return
-				}
-			}
-		}
-		if !all {
-			if _, ok := ranks[agent]; !ok {
-				writeErr(w, http.StatusForbidden, errUnknownCaller.Error())
-				return
-			}
-			if err := linkrule.MayLink(agent, ranks, a, b); err != nil {
-				writeErr(w, http.StatusForbidden, err.Error())
-				return
-			}
-		}
-		var changed bool
-		if link {
-			changed, err = s.Links.Link(a, b)
-		} else {
-			changed, err = s.Links.Unlink(a, b)
-		}
-		switch {
-		case errors.Is(err, links.ErrFull):
-			writeErr(w, http.StatusConflict, err.Error())
-		case err != nil:
-			writeErr(w, http.StatusInternalServerError, err.Error())
-		case !link && !changed:
-			writeErr(w, http.StatusNotFound, a+" and "+b+" aren't linked")
-		default:
-			if changed {
-				s.Store.Touch()
-			}
-			w.WriteHeader(http.StatusNoContent)
-		}
-	}
-	mux.HandleFunc("PUT /v1/links/{a}/{b}", func(w http.ResponseWriter, r *http.Request) { change(w, r, true) })
-	mux.HandleFunc("DELETE /v1/links/{a}/{b}", func(w http.ResponseWriter, r *http.Request) { change(w, r, false) })
+	mux.HandleFunc("PUT /v1/links/{a}/{b}", func(w http.ResponseWriter, r *http.Request) {
+		send(s, w, r, linkset.LinkSetCommand{A: r.PathValue("a"), B: r.PathValue("b"), Caller: checked(r)})
+	})
+	mux.HandleFunc("DELETE /v1/links/{a}/{b}", func(w http.ResponseWriter, r *http.Request) {
+		send(s, w, r, linkremove.LinkRemoveCommand{A: r.PathValue("a"), B: r.PathValue("b"), Caller: checked(r)})
+	})
 
 	mux.HandleFunc("PUT /v1/agents/{id}/rank", func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("id")
 		n, err := rankBody(r)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if !s.mayEdit(w, r, id, &n) {
-			return
-		}
-		if err := s.Store.SetRank(id, n); err != nil {
-			s.storeErr(w, id, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
+		send(s, w, r, agentrank.AgentRankCommand{AgentID: r.PathValue("id"), Rank: n, Caller: checked(r)})
 	})
 	mux.HandleFunc("PUT /v1/agents/{id}/project", func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("id")
 		var body struct {
 			Project *string `json:"project"`
 		}
@@ -217,27 +101,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 			writeErr(w, http.StatusBadRequest, `body must be {"project": "<project id or name>"}, {"project": ""} for none, or {"project": null} for the project of its folder`)
 			return
 		}
-		var set *string
-		if body.Project != nil {
-			pid := ""
-			if *body.Project != "" {
-				p, ok := s.findProject(*body.Project)
-				if !ok {
-					writeErr(w, http.StatusBadRequest, "no project "+*body.Project)
-					return
-				}
-				pid = p
-			}
-			set = &pid
-		}
-		if !s.mayEdit(w, r, id, nil) {
-			return
-		}
-		if err := s.Store.SetProject(id, set); err != nil {
-			s.storeErr(w, id, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
+		send(s, w, r, agentproject.AgentProjectCommand{AgentID: r.PathValue("id"), Project: body.Project, Caller: checked(r)})
 	})
 }
 
@@ -252,12 +116,4 @@ func (s *Server) findProject(ref string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-func (s *Server) storeErr(w http.ResponseWriter, id string, err error) {
-	if errors.Is(err, store.ErrNoAgent) {
-		writeErr(w, http.StatusNotFound, "no agent "+id)
-		return
-	}
-	writeErr(w, http.StatusBadRequest, err.Error())
 }

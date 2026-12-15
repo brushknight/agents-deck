@@ -60,6 +60,22 @@ func TestAppWatchersReadANewSessionFromItsStart(t *testing.T) {
 			t.Fatalf("session %q %q offset %d pending %q", e.SessionID, e.Transcript, e.Offset, e.Pending)
 		}
 	})
+	t.Run("orca", func(t *testing.T) {
+		src := &readLog{}
+		d := &Daemon{Store: store.New(nil, "test", "0"), transcripts: src}
+		d.orca.client = &fakeOrca{}
+		id := orcaAgentID("tab1:leaf1")
+		d.Store.Add(oldSession(id, "orca", store.Orca("term_1", "tab1:leaf1")))
+		d.live.reported = []claude.Live{{SessionID: "s-new", Transcript: "/work/new.jsonl", Cwd: "/work/app"}}
+		d.syncOrca(orcaSnap("working", "", "", 1))
+		e, _ := d.Store.Get(id)
+		if len(src.reads) != 1 || src.reads[0] != "/work/new.jsonl@0" {
+			t.Fatalf("reads %v", src.reads)
+		}
+		if e.SessionID != "s-new" || e.Transcript != "/work/new.jsonl" || e.Offset != 0 || e.Pending != "" {
+			t.Fatalf("session %q %q offset %d pending %q", e.SessionID, e.Transcript, e.Offset, e.Pending)
+		}
+	})
 	t.Run("cmux", func(t *testing.T) {
 		src := &readLog{}
 		d := &Daemon{Store: store.New(nil, "test", "0"), transcripts: src}

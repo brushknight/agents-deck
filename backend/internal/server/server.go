@@ -208,7 +208,9 @@ type Server struct {
 }
 
 // DeckModel is the deck's read model, with the magic trick's state the
-// server keeps (heldStash) as its Magic source.
+// server keeps (heldStash) as its Magic source. It sets that source on the
+// first call, so a model belongs to one server: two servers sharing one
+// (tests only) would both show the first one's trick.
 func (s *Server) DeckModel() *readdeck.Model {
 	s.deckOnce.Do(func() {
 		if s.Deck == nil {
@@ -553,6 +555,8 @@ func statusOf(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, apperrors.ErrUnavailable):
 		return http.StatusNotImplemented
+	case errors.Is(err, apperrors.ErrMissing):
+		return http.StatusNotFound
 	}
 	return http.StatusInternalServerError
 }
