@@ -214,7 +214,7 @@ What is in now: the bus, with these on it:
   (`controller.HeldPrompter`), which leaves the lock to its caller; the queue types into an emptied
   input box with `PromptCleanHeld` (`controller.CleanHeldPrompter`), never with `PromptClean`, which
   locks. On the listeners the wait ends with the request. A command through `Dispatch` (Deck Link,
-  another machine, MCP) or from Telegram has no request to end it, so it waits at most 10 s
+  another machine), from MCP or from Telegram has no request to end it, so it waits at most 10 s
   (`bus.WithLockWait`), then gets `apperrors.ErrAgentHeld` (409, audited) and never runs.
   Hand over waits its turn too. `focus`, move, attention, a hat, a pet hatch, taking a queued prompt
   back, a rank and a project are marked `Unlocked`: they type nothing. A restart is `Unlocked` too: it
@@ -236,6 +236,15 @@ What is in now: the bus, with these on it:
   and the bus writes them in place of its own line; a call stopped at a wrong argument writes none, as
   before. None waits for an agent's lock: a start has no agent yet, and a restart answers at once and
   takes the lock itself when it stops the agent, a second later.
+- MCP's tools build their commands and queries and send them on the bus as the token (`mcp_calls.go`);
+  none goes through the web API's handlers any more. A tool that stands for a route keeps that route's
+  ways: the bus checks the token before the tool reads what it was sent (`bus.Check`), the route's
+  audit line (its method and path, the HTTP status, the detail) and traffic, the route's body limits,
+  and a call for another machine's agent goes there as the API sends it. `get_agent` asks `agentget`,
+  which, like `get_hierarchy`, has no route and needs what `GET /v1/state` needs. The agent an MCP call
+  names over the unix socket is a label on the line, never a permission. An id the deck doesn't make
+  (a `/`, `?`, `#`, `%` or `..` in it) gets the scope the API read from such a path, and never goes to
+  another machine (`mcpShaped`, `mcpOddCheck`; `forwardCall` refuses it for the API too).
 - The rules of an agent's life on the deck's own tmux server are in `services/agent` (`Lifecycle`):
   start, restart on its own conversation, restore after the server or the computer went down (by hand,
   or at once with restore `auto`), resume, hand over to another Claude account, and which agents count

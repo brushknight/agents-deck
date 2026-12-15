@@ -153,8 +153,8 @@ func (m *Model) Agent(_ context.Context, q agentget.AgentGetQuery) (model.Agent,
 	return model.Agent{}, apperrors.ErrAgentNotFound
 }
 
-// Register puts the deck's state query on b. (The agentget query goes on
-// the bus with the first transport that asks it: MCP's get_agent.)
+// Register puts the deck's queries on b: its state, and one agent.
 func Register(b *bus.Bus, m *Model) {
 	bus.Register(b, m.State)
+	bus.Register(b, m.Agent)
 }
