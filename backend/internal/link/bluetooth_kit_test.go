@@ -1,4 +1,4 @@
-package ble
+package link
 
 import (
 	"bufio"
@@ -20,7 +20,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
 	"github.com/brushknight/agents-deck/backend/internal/server"
@@ -129,7 +128,7 @@ func startBoard(t *testing.T, bin string, args ...string) (*boardLog, *exec.Cmd)
 // Bluetooth helper (the shim), with its folder.
 type kitDeck struct {
 	*rig
-	wd *link.WifiDefault
+	wd *WifiDefault
 }
 
 func newKitDeck(t *testing.T) *kitDeck {
@@ -153,7 +152,7 @@ func newKitDeck(t *testing.T) *kitDeck {
 		st.Add(&store.Entry{A: a})
 		st.Place(a.ID, i)
 	}
-	ctl := &fakeCtl{}
+	ctl := &bleCtl{}
 	srv := &server.Server{Store: st, Ctl: ctl, Static: fstest.MapFS{},
 		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}},
 		Audit:   &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
@@ -166,12 +165,12 @@ func newKitDeck(t *testing.T) *kitDeck {
 		t.Fatal(err)
 	}
 	srv.CA, srv.ServerFingerprint = ca, pki.Fingerprint(srvCert.Certificate[0])
-	wd := &link.WifiDefault{Store: pki.FileKeystore{Dir: filepath.Join(dir, "wifi-keys")}}
+	wd := &WifiDefault{Store: pki.FileKeystore{Dir: filepath.Join(dir, "wifi-keys")}}
 	if err := wd.Set("lab-net", "correct horse"); err != nil {
 		t.Fatal(err)
 	}
-	hub := &link.Hub{Wifi: wd}
-	srv.DeviceLink = link.DeviceUpgradeHandler(link.ServerDeck{S: srv}, hub)
+	hub := &Hub{Wifi: wd}
+	srv.DeviceLink = DeviceUpgradeHandler(ServerDeck{S: srv}, hub)
 	ts := httptest.NewUnstartedServer(srv.DeviceHandler())
 	ts.TLS = srv.TLSConfig(srvCert)
 	ts.StartTLS()
@@ -182,8 +181,8 @@ func newKitDeck(t *testing.T) *kitDeck {
 
 	exe, _ := os.Executable()
 	central := &Central{Path: exe, Env: []string{fakeEnv + "=" + dir}, MinBackoff: 50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond}
-	up := &Uplinks{Central: central, Deck: link.ServerDeck{S: srv}, Hub: hub, Devices: srv.Devices, Audit: srv.Audit.Log,
-		Every: 50 * time.Millisecond, Tune: func(s *link.Session) { s.RecheckEvery, s.Debounce = 50*time.Millisecond, 20*time.Millisecond }}
+	up := &Uplinks{Central: central, Deck: ServerDeck{S: srv}, Hub: hub, Devices: srv.Devices, Audit: srv.Audit.Log,
+		Every: 50 * time.Millisecond, Tune: func(s *Session) { s.RecheckEvery, s.Debounce = 50*time.Millisecond, 20*time.Millisecond }}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go central.Run(ctx)
@@ -289,7 +288,7 @@ func TestBluetoothEndToEndWithTheKit(t *testing.T) {
 	seq := strings.Fields(strings.TrimPrefix(focus, "focus "))[0]
 	ble.wait("result "+seq+" code=204", 5*time.Second)
 	r.waitFor("focus reached the deck", func() bool { return ctl.has("focus a03") })
-	if links := hub.Links(); len(links) != 1 || links[0].Transport != link.OverBLE || !links[0].Approved || links[0].Where != "bluetooth "+name {
+	if links := hub.Links(); len(links) != 1 || links[0].Transport != OverBLE || !links[0].Approved || links[0].Where != "bluetooth "+name {
 		t.Fatalf("links over Bluetooth: %+v", links)
 	}
 
@@ -314,14 +313,14 @@ func TestBluetoothEndToEndWithTheKit(t *testing.T) {
 	wifi.wait("welcome name="+dev+" scope=2 approved=1 cert="+d.CertSerial, 5*time.Second)
 	wifi.wait("snapshot_begin agents=32", 5*time.Second)
 	ble.wait("ble disconnected", 5*time.Second)
-	r.waitFor("Bluetooth stands by", func() bool { ls := up.State(d); return ls.State == "standing by" && ls.Uses == link.OverWifi })
-	if l := hub.Links(); len(l) != 1 || l[0].Transport != link.OverWifi {
+	r.waitFor("Bluetooth stands by", func() bool { ls := up.State(d); return ls.State == "standing by" && ls.Uses == OverWifi })
+	if l := hub.Links(); len(l) != 1 || l[0].Transport != OverWifi {
 		t.Fatalf("links on Wi-Fi: %+v", l)
 	}
 	_ = wifiCmd.Wait()
 	r.waitFor("back on Bluetooth", func() bool {
 		l := hub.Links()
-		return ble.count("ble connected") == 2 && len(l) == 1 && l[0].Transport == link.OverBLE && l[0].Approved
+		return ble.count("ble connected") == 2 && len(l) == 1 && l[0].Transport == OverBLE && l[0].Approved
 	})
 	if n := r.count("connect " + periph1); n != 2 {
 		t.Fatalf("connects: %d\n%s", n, r.commands())

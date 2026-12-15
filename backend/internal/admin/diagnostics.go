@@ -16,6 +16,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/diagnosticsget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
+	device "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -79,13 +80,14 @@ func (a *Admin) caller(r *http.Request) access.Caller {
 }
 
 // queries is the bus the management API asks its queries and sends its
-// commands on: the diagnostics and board firmware, for now. A refusal is
-// written to the audit log.
+// commands on: the diagnostics, board firmware, and Bluetooth's scan and add
+// (ble.go). A refusal is written to the audit log.
 func (a *Admin) queries() *bus.Bus {
 	a.busOnce.Do(func() {
 		a.bus = bus.New(nil, adminAudit{a}, nil)
 		diagsvc.Register(a.bus, diagsvc.NewService(deckFacts{a}, adminLog{a}, time.Now))
 		fwsvc.Register(a.bus, a.firmware())
+		device.RegisterBluetooth(a.bus, device.NewService(device.Deps{Devices: a.Devices, Radio: a.radio}))
 	})
 	return a.bus
 }

@@ -1,18 +1,71 @@
-package ble
+package link
+
+// Deck Link over Bluetooth: a session on the byte stream of every board you
+// added there, and adding one. The carrier (the helper and its streams) is
+// infrastructure/ble; what a board added this way becomes is the device
+// service's (services/device, bluetooth.go).
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
-	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/audit"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
+	"github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/link"
+	carrier "github.com/brushknight/agents-deck/backend/internal/infrastructure/ble"
 )
+
+// Carrier is Bluetooth as Deck Link uses it: the helper's state, the boards
+// nearby, and a byte stream to one of them. The helper (*carrier.Central)
+// is the real one; tests use their own.
+type Carrier interface {
+	Status() carrier.Status
+	// Usable is nil when boards can be connected to now, else why not.
+	Usable() error
+	Scan(on bool) error
+	Nearby() []carrier.Nearby
+	Seen(id string) (carrier.Nearby, bool)
+	// Connect connects to a board and returns its stream once it is paired
+	// and subscribed; passkey is told when the computer asks for the code.
+	Connect(ctx context.Context, id string, passkey func(msg string)) (Conn, error)
+	Forget(id string)
+}
+
+// Conn is a connected board's byte stream.
+type Conn interface {
+	io.ReadWriteCloser
+	// SaidID is the board id in the Info the board gave over the
+	// encrypted link ("" if it couldn't be read).
+	SaidID() string
+}
+
+// bleCentral is the helper as a Carrier.
+type bleCentral struct{ c *carrier.Central }
+
+func (x bleCentral) Status() carrier.Status                { return x.c.Status() }
+func (x bleCentral) Usable() error                         { return x.c.Usable() }
+func (x bleCentral) Scan(on bool) error                    { return x.c.Scan(on) }
+func (x bleCentral) Nearby() []carrier.Nearby              { return x.c.Nearby() }
+func (x bleCentral) Seen(id string) (carrier.Nearby, bool) { return x.c.Seen(id) }
+func (x bleCentral) Forget(id string)                      { x.c.Forget(id) }
+func (x bleCentral) Connect(ctx context.Context, id string, passkey func(string)) (Conn, error) {
+	st, err := x.c.Connect(ctx, id, passkey)
+	if err != nil {
+		return nil, err
+	}
+	return bleStream{st}, nil
+}
+
+type bleStream struct{ *carrier.Stream }
+
+func (s bleStream) SaidID() string { return s.BoardID }
 
 // Uplinks runs a Deck Link session over Bluetooth for every board you added
 // there (devices.Device.BLE), when its uplink preference lets Bluetooth be
@@ -20,14 +73,16 @@ import (
 // alone approved, on sight: Add is the only way in, and it needs the passkey
 // on the board's own screen.
 type Uplinks struct {
-	Central *Central
-	Deck    link.Deck
-	Hub     *link.Hub
+	Central *carrier.Central
+	// Carrier is the Bluetooth the links go over; nil: Central.
+	Carrier Carrier
+	Deck    Deck
+	Hub     *Hub
 	Devices *devices.Registry
 	Audit   func(devices.AuditEntry) // optional
 	Every   time.Duration            // how often it looks at the registry (2 s)
 	// Tune adjusts each session before it runs (tests shorten its timings).
-	Tune func(*link.Session)
+	Tune func(*Session)
 
 	mu    sync.Mutex
 	runs  map[string]*run // by Bluetooth identifier
@@ -55,11 +110,35 @@ func (u *Uplinks) init() {
 	}
 }
 
-func (u *Uplinks) audit(e devices.AuditEntry) {
-	if u.Audit != nil {
-		u.Audit(e)
+// carrier is the Bluetooth the links go over (nil: none).
+func (u *Uplinks) carrier() Carrier {
+	switch {
+	case u == nil:
+		return nil
+	case u.Carrier != nil:
+		return u.Carrier
+	case u.Central != nil:
+		return bleCentral{u.Central}
+	}
+	return nil
+}
+
+// devices is the device service, which decides what a board added here
+// becomes and writes it in the audit log.
+func (u *Uplinks) devices() *device.Service {
+	return device.NewService(device.Deps{Devices: u.Devices, Audit: auditFunc(u.Audit)})
+}
+
+// auditFunc is Audit as the audit port (nil writes nothing).
+type auditFunc func(devices.AuditEntry)
+
+func (f auditFunc) Log(e devices.AuditEntry) {
+	if f != nil {
+		f(e)
 	}
 }
+
+var _ audit.Audit = auditFunc(nil)
 
 // Run follows the registry until ctx ends.
 func (u *Uplinks) Run(ctx context.Context) {
@@ -87,7 +166,8 @@ func (u *Uplinks) Run(ctx context.Context) {
 // reconcile starts and stops links to match the registry and the boards'
 // other uplinks.
 func (u *Uplinks) reconcile(ctx context.Context) {
-	if u.Central == nil || u.Devices == nil {
+	c := u.carrier()
+	if c == nil || u.Devices == nil {
 		return
 	}
 	bound := map[string]devices.Device{}
@@ -126,7 +206,7 @@ func (u *Uplinks) reconcile(ctx context.Context) {
 			}
 		case !d.Active():
 			r.cancel()
-		case !link.UplinkAllowed(d, link.OverBLE) || u.Hub.Preferred(d.Name, link.OverBLE, d.Uplink) != "":
+		case !UplinkAllowed(d, OverBLE) || u.Hub.Preferred(d.Name, OverBLE, d.Uplink) != "":
 			r.cancel() // its preference leaves Bluetooth out, or a better uplink is in use
 		}
 	}
@@ -144,16 +224,16 @@ func (u *Uplinks) reconcile(ctx context.Context) {
 		if u.runs[id] != nil || !d.Active() || time.Now().Before(u.retry[id]) {
 			continue
 		}
-		if !link.UplinkAllowed(d, link.OverBLE) || u.Hub.Preferred(d.Name, link.OverBLE, d.Uplink) != "" {
+		if !UplinkAllowed(d, OverBLE) || u.Hub.Preferred(d.Name, OverBLE, d.Uplink) != "" {
 			continue
 		}
 		start = append(start, d)
 	}
 	u.mu.Unlock()
 	for _, id := range forget {
-		u.Central.Forget(id)
+		c.Forget(id)
 	}
-	if !u.Central.Status().Available {
+	if !c.Status().Available {
 		return
 	}
 	for _, d := range start {
@@ -200,7 +280,7 @@ func (u *Uplinks) connect(ctx context.Context, d devices.Device) {
 	go func() {
 		defer close(r.done)
 		defer r.cancel()
-		st, err := u.Central.Connect(rctx, d.BLE, nil)
+		st, err := u.carrier().Connect(rctx, d.BLE, nil)
 		if err != nil {
 			if rctx.Err() == nil {
 				log.Printf("bluetooth: %s: %v", d.Name, err)
@@ -215,7 +295,7 @@ func (u *Uplinks) connect(ctx context.Context, d devices.Device) {
 }
 
 // session runs Deck Link on a connected board until it ends.
-func (u *Uplinks) session(ctx context.Context, r *run, st *Stream, deck bleDeck) {
+func (u *Uplinks) session(ctx context.Context, r *run, st Conn, deck bleDeck) {
 	var err error
 	defer func() {
 		u.mu.Lock()
@@ -227,14 +307,14 @@ func (u *Uplinks) session(ctx context.Context, r *run, st *Stream, deck bleDeck)
 	u.mu.Unlock()
 	name := r.device
 	if name == "" {
-		name = st.ID
+		name = r.id
 	}
-	s := link.NewSession(deck, st, name+"@ble")
-	s.Hub, s.Transport, s.Where, s.IdleTimeout = u.Hub, link.OverBLE, "bluetooth", link.NetworkIdle
+	s := NewSession(deck, st, name+"@ble")
+	s.Hub, s.Transport, s.Where, s.IdleTimeout = u.Hub, OverBLE, "bluetooth", NetworkIdle
 	if u.Hub != nil {
 		s.Wifi = u.Hub.Wifi // a board paired with its passkey is in hand: it may get the default network
 	}
-	if n, ok := u.Central.Seen(st.ID); ok && n.Name != "" {
+	if n, ok := u.carrier().Seen(r.id); ok && n.Name != "" {
 		s.Where = "bluetooth " + n.Name
 	}
 	if u.Tune != nil {
@@ -254,7 +334,7 @@ func (u *Uplinks) session(ctx context.Context, r *run, st *Stream, deck bleDeck)
 // has a live session on USB or Wi-Fi: then that session must confirm the
 // link (Uplinks.Add) and this Hello is turned away.
 type bleDeck struct {
-	link.Deck
+	Deck
 	u       *Uplinks
 	r       *run
 	boardID string // what it must say in Hello
@@ -304,31 +384,21 @@ func (b bleDeck) Board(boardID, typ, firmware string) (devices.Device, error) {
 
 func viaWords(t string) string {
 	switch t {
-	case link.OverSerial:
+	case OverSerial:
 		return "USB"
-	case link.OverWifi:
+	case OverWifi:
 		return "Wi-Fi"
 	}
 	return t
 }
 
-// bind makes d one of your boards over Bluetooth with the identifier of r:
-// bound to it, approved with scope (unless it was approved before), noted
-// in the audit log.
+// bind makes d one of your boards over Bluetooth with the identifier of r
+// (the device service binds, approves and audits it), and r its run.
 func (u *Uplinks) bind(d devices.Device, r *run, scope devices.Scope, how string) (devices.Device, error) {
-	if err := u.Devices.SetBLE(d.Name, r.id); err != nil {
-		return d, err
-	}
-	nd, approved, err := u.Devices.ApproveAs(d.Name, scope)
+	nd, err := u.devices().AddBluetooth(d, r.id, scope, how)
 	if err != nil {
 		return d, err
 	}
-	if approved {
-		u.audit(devices.AuditEntry{Device: nd.Name, Action: "approve", Status: http.StatusOK,
-			Detail: "added over Bluetooth with the passkey on its screen, scope " + string(nd.Scope)})
-	}
-	u.audit(devices.AuditEntry{Device: "local", Action: "bluetooth add " + nd.Name, Status: http.StatusOK,
-		Detail: "board id " + d.BoardID + ", confirmed by " + how})
 	u.mu.Lock()
 	r.adding, r.hello, r.device = false, true, nd.Name
 	delete(u.why, r.id)
@@ -353,9 +423,6 @@ func (u *Uplinks) confirmed(boardID string, r *run, since time.Time, scope devic
 	return d, via, err == nil, err
 }
 
-// Progress is told each step of adding a board.
-type Progress func(stage, message string)
-
 // AddTimeout bounds adding a board: connecting, the person typing the code,
 // and the board's confirmation.
 var AddTimeout = 3 * time.Minute
@@ -376,20 +443,21 @@ var AddTimeout = 3 * time.Minute
 //
 // A revoked board is refused: approve it first. Stages: connect, passkey (only
 // when the board is in setup), connected, done.
-func (u *Uplinks) Add(ctx context.Context, id string, scope devices.Scope, prog Progress) (devices.Device, error) {
+func (u *Uplinks) Add(ctx context.Context, id string, scope devices.Scope, prog bluetooth.Progress) (devices.Device, error) {
 	if prog == nil {
 		prog = func(string, string) {}
 	}
-	if u == nil || u.Central == nil {
-		return devices.Device{}, ErrUnavailable
+	c := u.carrier()
+	if c == nil {
+		return devices.Device{}, carrier.ErrUnavailable
 	}
-	if err := u.Central.usable(); err != nil {
+	if err := c.Usable(); err != nil {
 		return devices.Device{}, err
 	}
-	if scope != devices.View && scope != devices.Act {
-		return devices.Device{}, errors.New("a board added over Bluetooth gets view or act; admin is given by hand (agentctl devices scope)")
+	if err := device.BluetoothScope(scope); err != nil {
+		return devices.Device{}, err
 	}
-	n, ok := u.Central.Seen(id)
+	n, ok := c.Seen(id)
 	if !ok {
 		return devices.Device{}, errors.New("no such board nearby: scan first (agentctl bluetooth scan)")
 	}
@@ -398,15 +466,7 @@ func (u *Uplinks) Add(ctx context.Context, id string, scope devices.Scope, prog 
 	// (seen on a real board), so its id may be unknown here: then it is taken
 	// from the read made over the encrypted link, which is the one that counts.
 	boardID := n.BoardID
-	known := func(boardID string) (devices.Device, error) {
-		if d, ok := u.Devices.ByBoardID(boardID); ok && d.Revoked {
-			return devices.Device{}, fmt.Errorf("%s was revoked: agentctl devices approve %s first, then add it again", d.Name, d.Name)
-		}
-		if d, ok := u.Devices.ByBLE(id); ok && d.BoardID == boardID && !d.Revoked {
-			return d, fmt.Errorf("%s is already one of your boards over Bluetooth", d.Name)
-		}
-		return devices.Device{}, nil
-	}
+	known := func(boardID string) (devices.Device, error) { return u.devices().CanAddBluetooth(id, boardID) }
 	if boardID != "" {
 		if d, err := known(boardID); err != nil {
 			return d, err
@@ -427,28 +487,28 @@ func (u *Uplinks) Add(ctx context.Context, id string, scope devices.Scope, prog 
 	// The helper says "passkey" once it is connected, has read Info (the board
 	// is in setup) and asks for TX: macOS opens its window for the code now,
 	// and the board shows it.
-	st, err := u.Central.Connect(rctx, id, func(string) {
+	st, err := c.Connect(rctx, id, func(string) {
 		asked.Store(true)
 		prog("passkey", "Type the code shown on "+name+" into the window this computer opens.")
 	})
 	if err != nil {
 		r.cancel()
 		close(r.done)
-		u.Central.Forget(id)
+		c.Forget(id)
 		return devices.Device{}, addFailed(ctx, err, asked.Load(), n.Setup)
 	}
 	fail := func(err error) (devices.Device, error) {
 		r.cancel()
 		<-r.done
-		u.Central.Forget(id)
+		c.Forget(id)
 		return devices.Device{}, err
 	}
 	if boardID == "" {
-		if st.BoardID == "" {
+		if st.SaidID() == "" {
 			go func() { defer close(r.done); _ = st.Close() }()
 			return fail(errors.New("couldn't read what " + name + " is, even over the encrypted link: bring it closer and try again"))
 		}
-		boardID = st.BoardID
+		boardID = st.SaidID()
 		if d, err := known(boardID); err != nil {
 			go func() { defer close(r.done); _ = st.Close() }()
 			r.cancel()
@@ -456,9 +516,9 @@ func (u *Uplinks) Add(ctx context.Context, id string, scope devices.Scope, prog 
 			return d, err
 		}
 	}
-	if st.BoardID != "" && st.BoardID != boardID {
+	if said := st.SaidID(); said != "" && said != boardID {
 		go func() { defer close(r.done); _ = st.Close() }()
-		return fail(fmt.Errorf("over the encrypted link the board says it is %q, but it advertised %q", st.BoardID, boardID))
+		return fail(fmt.Errorf("over the encrypted link the board says it is %q, but it advertised %q", said, boardID))
 	}
 	if asked.Load() {
 		prog("connected", "Paired. Checking with the board.")
@@ -497,7 +557,7 @@ func (u *Uplinks) Add(ctx context.Context, id string, scope devices.Scope, prog 
 				prog("done", d.Name+" is one of your boards now. It uses "+viaWords(via)+" now.")
 				return d, nil
 			}
-			u.Central.Forget(id)
+			c.Forget(id)
 			u.mu.Lock()
 			err := r.err
 			u.mu.Unlock()
@@ -511,7 +571,7 @@ func (u *Uplinks) Add(ctx context.Context, id string, scope devices.Scope, prog 
 		case <-ctx.Done():
 			r.cancel()
 			<-r.done
-			u.Central.Forget(id)
+			c.Forget(id)
 			return devices.Device{}, u.unconfirmed(ctx, boardID)
 		}
 	}
@@ -533,7 +593,7 @@ func (u *Uplinks) unconfirmed(ctx context.Context, boardID string) error {
 
 // addFailed says why connecting and pairing failed, from the person's side.
 func addFailed(ctx context.Context, err error, asked, setup bool) error {
-	var le *LinkError
+	var le *carrier.LinkError
 	if errors.As(err, &le) {
 		switch le.Code {
 		case "pairing-failed":
@@ -565,24 +625,12 @@ func addFailed(ctx context.Context, err error, asked, setup bool) error {
 	return err
 }
 
-// LinkState is a board's Bluetooth link, for the device list.
-type LinkState struct {
-	ID    string    `json:"id"`
-	State string    `json:"state"` // connected | connecting (waiting for it to come in range) | standing by (another uplink is in use) | not used (its preference) | off (Bluetooth isn't available)
-	Uses  string    `json:"uses,omitempty"`
-	Since time.Time `json:"since,omitzero"`
-	// Problem: why the last attempt failed, until the board says Hello again
-	// (the helper's words, such as "the board no longer knows this computer:
-	// … remove it in System Settings, Bluetooth …").
-	Problem string `json:"problem,omitempty"`
-}
-
 // State is the board's Bluetooth link ("" state when it has none).
-func (u *Uplinks) State(d devices.Device) LinkState {
+func (u *Uplinks) State(d devices.Device) bluetooth.LinkState {
 	if u == nil || d.BLE == "" {
-		return LinkState{}
+		return bluetooth.LinkState{}
 	}
-	ls := LinkState{ID: d.BLE}
+	ls := bluetooth.LinkState{ID: d.BLE}
 	u.mu.Lock()
 	ls.Problem = u.why[d.BLE]
 	r := u.runs[d.BLE]
@@ -598,15 +646,15 @@ func (u *Uplinks) State(d devices.Device) LinkState {
 	if r != nil {
 		return ls
 	}
-	if !link.UplinkAllowed(d, link.OverBLE) {
+	if !UplinkAllowed(d, OverBLE) {
 		ls.State = "not used"
 		return ls
 	}
-	if uses := u.Hub.Preferred(d.Name, link.OverBLE, d.Uplink); uses != "" {
+	if uses := u.Hub.Preferred(d.Name, OverBLE, d.Uplink); uses != "" {
 		ls.State, ls.Uses = "standing by", uses
 		return ls
 	}
-	if u.Central == nil || !u.Central.Status().Available {
+	if c := u.carrier(); c == nil || !c.Status().Available {
 		ls.State = "off"
 		return ls
 	}
@@ -615,36 +663,63 @@ func (u *Uplinks) State(d devices.Device) LinkState {
 }
 
 // Status is Bluetooth on this computer.
-func (u *Uplinks) Status() Status {
-	if u == nil || u.Central == nil {
-		return Status{Helper: "none", Why: NotHere}
+func (u *Uplinks) Status() bluetooth.Status {
+	c := u.carrier()
+	if c == nil {
+		return bluetooth.Status{Helper: "none", Why: carrier.NotHere}
 	}
-	return u.Central.Status()
+	return bluetooth.Status(c.Status())
 }
 
 // Scan starts or stops looking for boards (Central.Scan).
 func (u *Uplinks) Scan(on bool) error {
-	if u == nil || u.Central == nil {
+	c := u.carrier()
+	if c == nil {
 		if !on {
 			return nil
 		}
-		return ErrUnavailable
+		return carrier.ErrUnavailable
 	}
-	return u.Central.Scan(on)
+	return c.Scan(on)
 }
 
 // Nearby lists the boards seen since the scan started (Central.Nearby).
-func (u *Uplinks) Nearby() []Nearby {
-	if u == nil || u.Central == nil {
+func (u *Uplinks) Nearby() []bluetooth.Nearby {
+	c := u.carrier()
+	if c == nil {
 		return nil
 	}
-	return u.Central.Nearby()
+	ns := c.Nearby()
+	out := make([]bluetooth.Nearby, len(ns))
+	for i, n := range ns {
+		out[i] = bluetooth.Nearby(n)
+	}
+	return out
 }
 
 // Seen is a board from the scan, by identifier (Central.Seen).
-func (u *Uplinks) Seen(id string) (Nearby, bool) {
-	if u == nil || u.Central == nil {
-		return Nearby{}, false
+func (u *Uplinks) Seen(id string) (bluetooth.Nearby, bool) {
+	c := u.carrier()
+	if c == nil {
+		return bluetooth.Nearby{}, false
 	}
-	return u.Central.Seen(id)
+	n, ok := c.Seen(id)
+	return bluetooth.Nearby(n), ok
+}
+
+// Forget drops a board: its link ends and the helper lets it go
+// (Central.Forget).
+func (u *Uplinks) Forget(id string) {
+	if c := u.carrier(); c != nil {
+		c.Forget(id)
+	}
+}
+
+var _ bluetooth.Radio = (*Uplinks)(nil)
+
+func orText(s, def string) string {
+	if s == "" {
+		return def
+	}
+	return s
 }
