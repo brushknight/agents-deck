@@ -213,10 +213,12 @@ func TestHeard(t *testing.T) {
 func TestParseRefuses(t *testing.T) {
 	for raw, want := range map[string]string{
 		`{"agents": []}`: "no agents",
-		`{"agents": [{"id": "a", "status": "idle", "colour": "red"}]}`:               "unknown field",
-		`{"agents": [{"id": "a", "status": "waiting"}]}`:                             "a waiting agent needs",
-		`{"agents": [{"id": "a", "status": "idle", "statusAgo": "soon"}]}`:           "is not a time ago",
-		`{"agents": [{"id": "a", "status": "idle"}, {"id": "a", "status": "idle"}]}`: "used twice",
+		`{"agents": [{"id": "a", "status": "idle", "colour": "red"}]}`:                                                                     "unknown field",
+		`{"agents": [{"id": "a", "status": "waiting"}]}`:                                                                                   "a waiting agent needs",
+		`{"agents": [{"id": "a", "status": "idle", "statusAgo": "soon"}]}`:                                                                 "is not a time ago",
+		`{"agents": [{"id": "a", "status": "idle"}, {"id": "a", "status": "idle"}]}`:                                                       "used twice",
+		`{"agents": [{"id": "a", "status": "waiting", "waiting": {"id": "p1", "options": [{"key": "1", "label": "yes"}, {"key": "2"}]}}]}`: "needs a key and a label",
+		`{"agents": [{"id": "a", "status": "waiting", "waiting": {"id": "p1", "options": [{"label": "yes"}]}}]}`:                           "needs a key and a label",
 	} {
 		if _, err := Parse([]byte(raw)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", raw, err, want)

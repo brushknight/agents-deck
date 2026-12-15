@@ -83,6 +83,37 @@ func TestDemoRestartSteps(t *testing.T) {
 	}
 }
 
+// While a demo agent's restart runs, a second one is refused, from Restart
+// and from RestartIdle; once it ends, the agent can restart again.
+func TestDemoRefusesASecondRestart(t *testing.T) {
+	st := store.New(nil, "test", "0")
+	st.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
+	hold := make(chan struct{})
+	d := &Demo{St: st, Sleep: func(time.Duration) { <-hold }}
+	if r := d.Restart("k3f9a2", false, false); r.Result != model.RestartStarted {
+		t.Fatalf("first restart: %+v", r)
+	}
+	if r := d.Restart("k3f9a2", true, false); r.Result != model.RestartSkipped || r.Reason != "a restart is already under way" {
+		t.Errorf("second restart: %+v", r)
+	}
+	for _, r := range d.RestartIdle(false) {
+		if r.Result != model.RestartSkipped || r.Reason != "a restart is already under way" {
+			t.Errorf("restart idle: %+v", r)
+		}
+	}
+	close(hold)
+	deadline := time.Now().Add(5 * time.Second)
+	for d.RestartStatus("k3f9a2").Result == model.RestartStarted {
+		if time.Now().After(deadline) {
+			t.Fatal("the restart never ended")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if r := d.Restart("k3f9a2", false, false); r.Result != model.RestartStarted {
+		t.Errorf("restart after the first ended: %+v", r)
+	}
+}
+
 // The demo deck reaches no real terminal, Keychain or file: a fleet at
 // work, and every action on it, leave the data folder and the home folder
 // empty and never run tmux, security or osascript.

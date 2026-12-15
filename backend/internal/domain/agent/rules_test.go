@@ -123,6 +123,7 @@ func TestAfterAnswerAndEscape(t *testing.T) {
 		{"no", false, Done},
 		{"no, and tell Claude what to do differently", false, Done},
 		{"not now", false, Done},
+		{"never mind", false, Working},
 		{"rotating refresh tokens", false, Working},
 		{"no", true, Launched},
 		{"yes", true, Launched},

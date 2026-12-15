@@ -108,6 +108,13 @@ func (f File) check() error {
 		if a.Waiting != nil && (a.Waiting.ID == "" || len(a.Waiting.Options) == 0) {
 			return fmt.Errorf("%s: its prompt needs an id and options", who)
 		}
+		if a.Waiting != nil {
+			for _, o := range a.Waiting.Options {
+				if o.Key == "" || o.Label == "" {
+					return fmt.Errorf("%s: every option of its prompt needs a key and a label (the deck answers by the label)", who)
+				}
+			}
+		}
 		if a.Hat != nil {
 			if a.Hat.Shape == hats.None || a.Hat.Color == "" {
 				return fmt.Errorf("%s: a hat needs a shape and a colour", who)
