@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
@@ -8,6 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentanswer"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentinterrupt"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/herdr"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -120,11 +126,15 @@ func TestRestartHoldsTheAgentUntilStarted(t *testing.T) {
 	}
 }
 
-// Answers and interrupts take the agent's lock too: neither lands between a
-// prompt's text and its Enter. Run it with -race.
+// Answers and interrupts take the agent's lock too, on the bus, which shares
+// the daemon's locks: neither lands between a prompt's text and its Enter.
+// Run it with -race.
 func TestAnswersAndInterruptsWaitTheirTurn(t *testing.T) {
 	fastPrompts(t)
 	d := &Daemon{Store: store.New(nil, "test", "0")}
+	b := bus.New(d.Locks(), nil, nil)
+	agentsvc.Register(b, agentsvc.NewService(d))
+	by := access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
 	k := &keyLog{got: map[string][]string{}}
 	d.herdr.dial = func(string) herdrAPI { return k }
 	d.Store.Add(&store.Entry{Session: store.Herdr("", "w1:p2"), A: model.Agent{ID: "h1", Tool: "codex", Status: model.Running, External: true, App: "herdr"}})
@@ -151,7 +161,8 @@ func TestAnswersAndInterruptsWaitTheirTurn(t *testing.T) {
 		go func() { // interrupts
 			defer wg.Done()
 			for range 4 {
-				_ = d.Interrupt("h1")
+				_, _ = bus.Send[agentinterrupt.AgentInterruptCommand, agentsvc.Done](context.Background(), b,
+					agentinterrupt.AgentInterruptCommand{AgentID: "h1", Caller: by})
 				time.Sleep(15 * time.Millisecond)
 			}
 		}()
@@ -164,7 +175,8 @@ func TestAnswersAndInterruptsWaitTheirTurn(t *testing.T) {
 					e.A.Waiting = &model.Prompt{ID: pid, Kind: "question", Options: []model.Option{{Key: "1", Label: "yes"}}}
 					return true
 				})
-				_ = d.Answer("h1", pid, "1")
+				_, _ = bus.Send[agentanswer.AgentAnswerCommand, agentsvc.Done](context.Background(), b,
+					agentanswer.AgentAnswerCommand{AgentID: "h1", PromptID: pid, Key: "1", Caller: by})
 				time.Sleep(15 * time.Millisecond)
 			}
 		}()

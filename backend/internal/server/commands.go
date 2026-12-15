@@ -1,0 +1,119 @@
+package server
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+)
+
+// commands is the bus the API sends its commands through, with the agent
+// commands on it. Its agent locks are the controller's when it has them
+// (the live daemon), so a command and a prompt or a restart take turns.
+func (s *Server) commands() *bus.Bus {
+	s.busOnce.Do(func() {
+		var locks *agentlock.Locks // nil: the bus's own
+		if c, ok := s.Ctl.(controller.Locker); ok {
+			locks = c.Locks()
+		}
+		s.bus = bus.New(locks, busAudit{s}, busTraffic{s})
+		if s.Ctl != nil {
+			agentsvc.Register(s.bus, agentsvc.NewService(s.Ctl))
+		}
+	})
+	return s.bus
+}
+
+// dispatchWait is how long a command from Dispatch (Deck Link, Telegram,
+// another machine, MCP) waits for an agent another action holds, before it
+// is answered 409 "busy". Requests on the listeners wait until the request
+// ends. Tests shorten it.
+var dispatchWait = 10 * time.Second
+
+// send runs a command for r and writes its answer.
+func send[M bus.Message](s *Server, w http.ResponseWriter, r *http.Request, m M) {
+	_, err := bus.Send[M, agentsvc.Done](r.Context(), s.commands(), m)
+	s.act(w, err)
+}
+
+// ---- who asks ------------------------------------------------------------------
+
+type checkedKey struct{}
+
+// withChecked notes the caller a listener checked: its name, the scope it
+// holds and where it came in. The bus reads it; nothing parses it from a
+// name.
+func withChecked(r *http.Request, by access.Caller) *http.Request {
+	r = withCaller(r, by.String())
+	return r.WithContext(context.WithValue(r.Context(), checkedKey{}, by))
+}
+
+// checked is the caller the listener checked. A request no listener checked
+// has no scope, so the bus refuses its commands.
+func checked(r *http.Request) access.Caller {
+	by, _ := r.Context().Value(checkedKey{}).(access.Caller)
+	return by
+}
+
+// The callers each listener builds: this computer (the unix socket, the
+// dashboard on 127.0.0.1) holds admin; a device holds its own scope.
+var (
+	localCaller = access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
+	webCaller   = access.Caller{Kind: access.KindWeb}.Holding(access.Admin, access.Local)
+)
+
+// deviceCaller is a device or token on the network side (the TLS listener,
+// Deck Link, MCP, Telegram, another machine), with its scope.
+func deviceCaller(d devices.Device) access.Caller {
+	by := d.As
+	if by.Kind == 0 {
+		by = access.Caller{Kind: access.KindDevice, Name: d.Name}
+	}
+	return by.Holding(d.Scope, access.Network)
+}
+
+// ---- audit and traffic for the bus ------------------------------------------
+
+type auditedKey struct{}
+
+// fromHTTP: the request went through audited, which writes the audit line
+// and records traffic with its HTTP status. The bus then leaves both to it,
+// so each command keeps one line.
+func fromHTTP(ctx context.Context) bool {
+	v, _ := ctx.Value(auditedKey{}).(bool)
+	return v
+}
+
+// busAudit writes the audit line for a command that didn't come through
+// the HTTP API.
+type busAudit struct{ s *Server }
+
+func (a busAudit) Command(ctx context.Context, by access.Caller, action string, err error) {
+	if fromHTTP(ctx) || a.s.Audit == nil {
+		return
+	}
+	e := devices.AuditEntry{Device: by.String(), Action: action, Status: statusOf(err)}
+	if err != nil {
+		e.Detail = err.Error()
+	}
+	a.s.Audit.Log(e)
+}
+
+// busTraffic records a command that went through, when it didn't come
+// through the HTTP API.
+type busTraffic struct{ s *Server }
+
+func (t busTraffic) Command(ctx context.Context, by access.Caller, action string) {
+	if fromHTTP(ctx) {
+		return
+	}
+	method, path, _ := strings.Cut(action, " ")
+	t.s.recordTraffic(by.String(), trafficTo(method, path))
+}

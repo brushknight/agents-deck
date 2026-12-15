@@ -1,0 +1,241 @@
+package server
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentinterrupt"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/traffic"
+)
+
+// The commands on the bus, with the body each route needs.
+var commandBodies = map[string]string{
+	"POST /v1/agents/{id}/answer":    `{"promptId": "p1", "key": "1"}`,
+	"POST /v1/agents/{id}/interrupt": "",
+	"POST /v1/agents/{id}/focus":     "",
+	"POST /v1/agents/{id}/dismiss":   "",
+	"POST /v1/agents/{id}/resume":    "",
+}
+
+// Every command on the bus is in the list above, needs what its route
+// needs on the network listener (NeedScope), and has its route: a caller
+// with admin gets it through.
+func TestCommandsMatchTheirRoutes(t *testing.T) {
+	s, _ := newTestServer()
+	boss, _ := s.Devices.Get("boss")
+	var names []string
+	for _, m := range s.commands().Messages() {
+		names = append(names, m.Name())
+		method, pattern, _ := strings.Cut(m.Name(), " ")
+		path := strings.Replace(pattern, "{id}", "a1", 1)
+		if need := NeedScope(method, path); m.Need() != need {
+			t.Errorf("%s needs %s on the bus and %s on its route", m.Name(), m.Need(), need)
+		}
+		if code, out := s.Dispatch(boss, method, path, []byte(commandBodies[m.Name()])); code != http.StatusNoContent {
+			t.Errorf("%s: %d %s", m.Name(), code, out)
+		}
+	}
+	var want []string
+	for n := range commandBodies {
+		want = append(want, n)
+	}
+	if !sameSet(names, want) {
+		t.Errorf("on the bus: %q", names)
+	}
+}
+
+func sameSet(a, b []string) bool {
+	m := map[string]int{}
+	for _, x := range a {
+		m[x]++
+	}
+	for _, x := range b {
+		m[x]--
+	}
+	for _, n := range m {
+		if n != 0 {
+			return false
+		}
+	}
+	return len(a) == len(b)
+}
+
+// A request no listener checked has no scope: the bus refuses every
+// command on it.
+func TestCommandsNeedACheckedCaller(t *testing.T) {
+	s, _ := newTestServer()
+	for _, m := range s.commands().Messages() {
+		method, pattern, _ := strings.Cut(m.Name(), " ")
+		path := strings.Replace(pattern, "{id}", "a1", 1)
+		if w := do(s.api(), method, path, commandBodies[m.Name()], nil); w.Code != http.StatusForbidden {
+			t.Errorf("%s with no caller: %d %s", m.Name(), w.Code, w.Body)
+		}
+	}
+}
+
+// lockingCtl is a controller with its own agent locks, as the daemon has.
+type lockingCtl struct {
+	fakeCtl
+	locks      agentlock.Locks
+	interrupts atomic.Int32
+}
+
+func (c *lockingCtl) Locks() *agentlock.Locks { return &c.locks }
+func (c *lockingCtl) Interrupt(string) error  { c.interrupts.Add(1); return nil }
+
+// The server's bus waits on the controller's locks: an interrupt for an
+// agent a prompt or a restart holds doesn't go through.
+func TestCommandsShareTheControllersLocks(t *testing.T) {
+	s, _ := newTestServer()
+	ctl := &lockingCtl{}
+	s.Ctl = ctl
+	release := ctl.locks.Lock("a1")
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	w := do(withContext{s.UnixHandler(nil), ctx}, "POST", "/v1/agents/a1/interrupt", "", nil)
+	if w.Code == http.StatusNoContent || ctl.interrupts.Load() != 0 {
+		t.Fatalf("interrupted a held agent: %d %s", w.Code, w.Body)
+	}
+	if w.Code != http.StatusConflict {
+		t.Errorf("a wait that gave up: %d %s", w.Code, w.Body)
+	}
+}
+
+type withContext struct {
+	h   http.Handler
+	ctx context.Context
+}
+
+func (c withContext) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	c.h.ServeHTTP(w, r.WithContext(c.ctx))
+}
+
+// A command through Dispatch (a board, Telegram, another machine, MCP) has
+// no request to end its wait: for a held agent it is refused as busy after
+// dispatchWait, audited, and never runs later.
+func TestDispatchGivesUpOnAHeldAgent(t *testing.T) {
+	s, _ := newTestServer()
+	ctl := &lockingCtl{}
+	s.Ctl = ctl
+	defer func(d time.Duration) { dispatchWait = d }(dispatchWait)
+	dispatchWait = 50 * time.Millisecond
+	release := ctl.locks.Lock("a1")
+	panel, _ := s.Devices.Get("panel")
+	type answer struct {
+		code int
+		out  []byte
+	}
+	got := make(chan answer, 1)
+	go func() {
+		code, out := s.Dispatch(panel, "POST", "/v1/agents/a1/interrupt", nil)
+		got <- answer{code, out}
+	}()
+	select {
+	case a := <-got:
+		if a.code != http.StatusConflict || !strings.Contains(string(a.out), "busy") {
+			t.Errorf("%d %s", a.code, a.out)
+		}
+	case <-time.After(5 * time.Second):
+		release()
+		t.Fatal("Dispatch waited with no end for a held agent")
+	}
+	release()
+	time.Sleep(50 * time.Millisecond)
+	if n := ctl.interrupts.Load(); n != 0 {
+		t.Errorf("the interrupt ran %d times after it was refused", n)
+	}
+	b, _ := os.ReadFile(s.Audit.Path)
+	if !strings.Contains(string(b), `"device":"panel","action":"POST /v1/agents/a1/interrupt","status":409`) {
+		t.Errorf("audit: %s", b)
+	}
+	// Once the agent is free, the next one goes through.
+	if code, out := s.Dispatch(panel, "POST", "/v1/agents/a1/interrupt", nil); code != http.StatusNoContent || ctl.interrupts.Load() != 1 {
+		t.Errorf("%d %s", code, out)
+	}
+}
+
+// Focus only raises the agent's window: it answers at once while another
+// action holds the agent.
+func TestFocusDoesntWaitForTheLock(t *testing.T) {
+	s, _ := newTestServer()
+	ctl := &lockingCtl{}
+	s.Ctl = ctl
+	release := ctl.locks.Lock("a1")
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if w := do(withContext{s.UnixHandler(nil), ctx}, "POST", "/v1/agents/a1/focus", "", nil); w.Code != http.StatusNoContent {
+		t.Errorf("focus on the unix socket: %d %s", w.Code, w.Body)
+	}
+	panel, _ := s.Devices.Get("panel")
+	if code, out := s.Dispatch(panel, "POST", "/v1/agents/a1/focus", nil); code != http.StatusNoContent {
+		t.Errorf("focus through Dispatch: %d %s", code, out)
+	}
+}
+
+// Each listener builds its caller, never from a name: this computer and
+// the dashboard hold admin on the local surface; a device or an MCP token
+// holds its own scope on the network one.
+func TestListenerCallers(t *testing.T) {
+	for _, c := range []struct {
+		got, want access.Caller
+	}{
+		{localCaller, access.Caller{Kind: access.KindLocal, Scope: access.Admin, Via: access.Local}},
+		{webCaller, access.Caller{Kind: access.KindWeb, Scope: access.Admin, Via: access.Local}},
+		{deviceCaller(devices.Device{Name: "panel", Scope: devices.Act}),
+			access.Caller{Kind: access.KindDevice, Name: "panel", Scope: access.Act, Via: access.Network}},
+		// A device named like this computer is still a device.
+		{deviceCaller(devices.Device{Name: "local", Scope: devices.View}),
+			access.Caller{Kind: access.KindDevice, Name: "local", Scope: access.View, Via: access.Network}},
+		{deviceCaller(devices.Device{Name: "mcp:ci/a1", Scope: devices.Admin, As: access.Token("ci", "a1")}),
+			access.Caller{Kind: access.KindToken, Name: "ci", Agent: "a1", Scope: access.Admin, Via: access.Network}},
+	} {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%+v, want %+v", c.got, c.want)
+		}
+	}
+}
+
+// A command that didn't come through the HTTP API gets its audit line and
+// traffic from the bus, in the same form; one that did gets them once.
+func TestCommandsAuditedOnce(t *testing.T) {
+	s, _ := newTestServer()
+	s.Traffic = traffic.New()
+	by := deviceCaller(devices.Device{Name: "panel", Scope: devices.Act})
+	if _, err := bus.Send[agentinterrupt.AgentInterruptCommand, agentsvc.Done](context.Background(), s.commands(),
+		agentinterrupt.AgentInterruptCommand{AgentID: "a1", Caller: by}); err != nil {
+		t.Fatal(err)
+	}
+	panel, _ := s.Devices.Get("panel")
+	if code, out := s.Dispatch(panel, "POST", "/v1/agents/a1/interrupt", nil); code != http.StatusNoContent {
+		t.Fatalf("%d %s", code, out)
+	}
+	b, err := os.ReadFile(s.Audit.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("%d lines: %s", len(lines), b)
+	}
+	for _, l := range lines {
+		if !strings.Contains(l, `"device":"panel","action":"POST /v1/agents/a1/interrupt","status":204`) {
+			t.Errorf("audit line %s", l)
+		}
+	}
+	if p := s.Traffic.Pairs(); len(p) != 1 || p[0].From != "panel" || p[0].To != "a1" || p[0].Count1h != 2 {
+		t.Errorf("traffic %+v", p)
+	}
+}

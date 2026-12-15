@@ -1,0 +1,243 @@
+// Package bus is the one dispatcher every transport sends its commands and
+// queries through, so they all get the same steps: the scope and surface
+// check, one action per agent at a time, the audit line and traffic. A
+// handler is a service method; the bus keeps one map from message type to
+// handler and nothing else.
+package bus
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"reflect"
+	"runtime/debug"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+)
+
+// Message is a command or a query. Name is its audit action, as the web
+// API writes it ("POST /v1/agents/{id}/answer"); Need and Surface say what
+// it takes; By is who sent it, as the transport checked it.
+type Message interface {
+	Name() string
+	Need() access.Scope
+	Surface() access.Surface
+	By() access.Caller
+}
+
+// Aimed is a message that names an agent. Send holds that agent's lock
+// while the handler runs, unless the message is Unlocked, and the agent's
+// id fills {id} in its audit action.
+type Aimed interface {
+	Message
+	Agent() string
+}
+
+// Unlocked is an Aimed message that doesn't wait for the agent's lock (it
+// changes nothing the agent does: raising its window).
+type Unlocked interface {
+	Unlocked()
+}
+
+// Handler runs one message: a service method.
+type Handler[M Message, R any] func(ctx context.Context, m M) (R, error)
+
+// Audit writes one line per command: done, failed or refused. action is
+// the message's Name with its agent filled in.
+type Audit interface {
+	Command(ctx context.Context, by access.Caller, action string, err error)
+}
+
+// Traffic records a command that went through (err is nil).
+type Traffic interface {
+	Command(ctx context.Context, by access.Caller, action string)
+}
+
+// Bus dispatches messages. Build it with New, register every handler at
+// start, then Send and Ask from any goroutine.
+type Bus struct {
+	locks   *agentlock.Locks
+	audit   Audit
+	traffic Traffic
+
+	mu       sync.RWMutex
+	handlers map[reflect.Type]any
+}
+
+// New is a bus whose agent locks are locks (nil: its own). The agent lock
+// is shared with whatever else acts on agents outside the bus (the queue
+// worker, restarts), so they still take turns. audit and traffic may be nil.
+func New(locks *agentlock.Locks, audit Audit, traffic Traffic) *Bus {
+	if locks == nil {
+		locks = &agentlock.Locks{}
+	}
+	return &Bus{locks: locks, audit: audit, traffic: traffic, handlers: map[reflect.Type]any{}}
+}
+
+// Register makes h the handler for messages of type M. A second handler
+// for the same type is a wiring mistake: it panics.
+func Register[M Message, R any](b *Bus, h Handler[M, R]) {
+	t := reflect.TypeFor[M]()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if _, ok := b.handlers[t]; ok {
+		panic("bus: two handlers for " + t.String())
+	}
+	b.handlers[t] = h
+}
+
+// Messages is every registered message type, as its zero value, sorted by
+// Name: tests walk it (each command's scope, route and docs row).
+func (b *Bus) Messages() []Message {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	out := make([]Message, 0, len(b.handlers))
+	for t := range b.handlers {
+		out = append(out, reflect.Zero(t).Interface().(Message))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name() < out[j].Name() })
+	return out
+}
+
+// ErrNoHandler: nothing was registered for the message (a wiring mistake).
+var ErrNoHandler = errors.New("bus: no handler")
+
+// ErrPanic: the handler panicked. The bus logs the stack and returns this.
+var ErrPanic = errors.New("the action failed unexpectedly")
+
+// RefusedError is a message the bus refused before running it.
+type RefusedError struct {
+	By   access.Caller
+	Need access.Scope
+	// LocalOnly: the message works on this computer only and came in from
+	// the network.
+	LocalOnly bool
+}
+
+func (e *RefusedError) Error() string {
+	if e.LocalOnly {
+		return "this works on this computer only"
+	}
+	return fmt.Sprintf("%s may %s, this needs %s", e.By, scopeName(e.By.Scope), e.Need)
+}
+
+func scopeName(s access.Scope) string {
+	if s == "" {
+		return "nothing"
+	}
+	return string(s)
+}
+
+func (e *RefusedError) Unwrap() error {
+	if e.LocalOnly {
+		return apperrors.ErrLocalOnly
+	}
+	return apperrors.ErrForbidden
+}
+
+// Send runs a command, in this order: recover from a panic; check the
+// caller's scope against Need and where it came in against Surface; take
+// the agent's lock when it names one; call the handler; write the audit
+// line (refusals too); record traffic when it went through.
+func Send[M Message, R any](ctx context.Context, b *Bus, m M) (r R, err error) {
+	action := Action(m)
+	defer func() {
+		if b.audit != nil {
+			b.audit.Command(ctx, m.By(), action, err)
+		}
+		if err == nil && b.traffic != nil {
+			b.traffic.Command(ctx, m.By(), action)
+		}
+	}()
+	if err := check(m); err != nil {
+		return r, err
+	}
+	if a, ok := any(m).(Aimed); ok {
+		if _, free := any(m).(Unlocked); !free {
+			unlock, err := b.lock(ctx, a.Agent())
+			if err != nil {
+				return r, err
+			}
+			defer unlock()
+		}
+	}
+	return call[M, R](ctx, b, m)
+}
+
+type lockWaitKey struct{}
+
+// WithLockWait caps how long Send waits under ctx for an agent another
+// action holds (a prompt being typed, a restart). A caller whose context
+// never ends (a board, Telegram, another machine) sets it, so its command
+// is refused instead of waiting with no end.
+func WithLockWait(ctx context.Context, d time.Duration) context.Context {
+	return context.WithValue(ctx, lockWaitKey{}, d)
+}
+
+// lock takes the agent's lock, waiting no longer than ctx and its lock
+// wait allow. A wait that gives up is apperrors.ErrAgentHeld, and the
+// command doesn't run, then or later.
+func (b *Bus) lock(ctx context.Context, id string) (unlock func(), err error) {
+	wait := ctx
+	if d, ok := ctx.Value(lockWaitKey{}).(time.Duration); ok {
+		var cancel context.CancelFunc
+		wait, cancel = context.WithTimeout(ctx, d)
+		defer cancel()
+	}
+	unlock, err = b.locks.LockContext(wait, id)
+	if err != nil {
+		return nil, fmt.Errorf("%w (%w)", apperrors.ErrAgentHeld, err)
+	}
+	return unlock, nil
+}
+
+// Ask runs a query: the scope and surface check, then the handler. No
+// lock, no audit, no traffic.
+func Ask[M Message, R any](ctx context.Context, b *Bus, m M) (r R, err error) {
+	if err := check(m); err != nil {
+		return r, err
+	}
+	return call[M, R](ctx, b, m)
+}
+
+func check(m Message) error {
+	by := m.By()
+	if !by.Scope.Allows(m.Need()) {
+		return &RefusedError{By: by, Need: m.Need()}
+	}
+	if m.Surface() == access.Local && by.Via != access.Local {
+		return &RefusedError{By: by, Need: m.Need(), LocalOnly: true}
+	}
+	return nil
+}
+
+func call[M Message, R any](ctx context.Context, b *Bus, m M) (r R, err error) {
+	b.mu.RLock()
+	h, ok := b.handlers[reflect.TypeFor[M]()].(Handler[M, R])
+	b.mu.RUnlock()
+	if !ok {
+		return r, fmt.Errorf("%w for %T", ErrNoHandler, m)
+	}
+	defer func() {
+		if p := recover(); p != nil {
+			log.Printf("%s: panic: %v\n%s", Action(m), p, debug.Stack())
+			err = ErrPanic
+		}
+	}()
+	return h(ctx, m)
+}
+
+// Action is m's audit action: its Name, with the agent it names for {id}.
+func Action(m Message) string {
+	if a, ok := m.(Aimed); ok {
+		return strings.Replace(m.Name(), "{id}", a.Agent(), 1)
+	}
+	return m.Name()
+}

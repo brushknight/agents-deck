@@ -634,12 +634,20 @@ func (d *Daemon) uniqueTitle(base string) string {
 // screen isn't checked against the deck's step before that.
 const formSettle = 1500 * time.Millisecond
 
-// Answer types the chosen option into the agent's terminal.
+// Locks is the daemon's per-agent locks: the bus holds the agent's lock
+// for Answer, Interrupt, Dismiss and Resume, and the daemon takes the same
+// lock for prompts and restarts.
+func (d *Daemon) Locks() *agentlock.Locks { return &d.agents }
+
+var (
+	_ controller.Controller = (*Daemon)(nil)
+	_ controller.Locker     = (*Daemon)(nil)
+)
+
+// Answer types the chosen option into the agent's terminal. The caller holds
+// the agent's lock (the bus does).
 func (d *Daemon) Answer(id, promptID, key string) error {
-	unlock := d.agents.Lock(id)
-	err := d.answer(id, promptID, key)
-	unlock()
-	return d.stampActive(id, err)
+	return d.stampActive(id, d.answer(id, promptID, key))
 }
 
 // stampActive logs an answer or interrupt sent from the deck as the agent's
@@ -745,12 +753,10 @@ func (d *Daemon) answer(id, promptID, key string) error {
 	return nil
 }
 
-// Interrupt sends Esc, which stops Claude's current turn.
+// Interrupt sends Esc, which stops Claude's current turn. The caller holds
+// the agent's lock (the bus does).
 func (d *Daemon) Interrupt(id string) error {
-	unlock := d.agents.Lock(id)
-	err := d.interrupt(id)
-	unlock()
-	return d.stampActive(id, err)
+	return d.stampActive(id, d.interrupt(id))
 }
 
 func (d *Daemon) interrupt(id string) error {

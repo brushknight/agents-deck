@@ -15,6 +15,18 @@ import (
 // ErrAgentNotFound: no agent with that id is on the deck.
 var ErrAgentNotFound = errors.New("no such agent")
 
+// ErrAgentHeld: another action on the agent (a prompt being typed, a
+// restart) still held it when the command gave up waiting. Nothing ran.
+var ErrAgentHeld = errors.New("the agent is busy with another action: try again in a moment")
+
+// The bus refused a command before it ran: the caller's scope doesn't
+// cover it, or it works on this computer only and came in from the network.
+// The error the bus returns says who and what (bus.RefusedError).
+var (
+	ErrForbidden = errors.New("not allowed")
+	ErrLocalOnly = errors.New("on this computer only")
+)
+
 // The agent rules (domain/agent).
 var (
 	ErrAgentBusy     = agent.ErrBusy
