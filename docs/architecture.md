@@ -207,7 +207,8 @@ What is in now: the bus, with these on it:
   Telegram, another machine, MCP) has no request to end it, so it waits at most 10 s
   (`bus.WithLockWait`), then gets `apperrors.ErrAgentHeld` (409, audited) and never runs.
   Hand over waits its turn too. `focus`, move, attention, a hat, a pet hatch, taking a queued prompt
-  back, a rank and a project are marked `Unlocked`: they type nothing. A queue-mode prompt
+  back, a rank and a project are marked `Unlocked`: they type nothing. A restart is `Unlocked` too: it
+  answers at once and takes the lock itself when it stops the agent. A queue-mode prompt
   (`bus.LockedIf`) takes the lock only to type in at once (`bus.Lock`, with the same bound); one that
   is only kept goes in the queue straight away.
 - A refusal is `apperrors.ErrForbidden` or `apperrors.ErrLocalOnly` (403 on HTTP), and it is audited
@@ -215,6 +216,16 @@ What is in now: the bus, with these on it:
   same words as a refusal at a listener: `refused: <scope>, needs <scope>`.
 - The HTTP API keeps writing each command's audit line and traffic with its HTTP status, as before; the
   bus writes them only for a command that came another way, so a command has one line either way.
+- Starting and restarting agents and changing projects over MCP (the admin page keeps its own handlers
+  until it sends these too): `agentstart`, `agentrestart` (one agent, or every idle one) in
+  `services/agent` (`agent_start.go`), and `projectcreate`, `projectupdate`, `projectremove` in
+  `services/project`. They have no route, so each
+  is named after its tool's audit action (`mcp start_agent`), and the bus refuses a token without
+  `admin` in the same words as before. Their audit lines have always said what happened (`start agent`,
+  `claude n3w0n3`; `restart agent <id>`, 202, 409 or 422), so the result words them (`bus.Reported`)
+  and the bus writes them in place of its own line; a call stopped at a wrong argument writes none, as
+  before. None waits for an agent's lock: a start has no agent yet, and a restart answers at once and
+  takes the lock itself when it stops the agent, a second later.
 
 A command returns a small domain value and an error from `apperrors`, never a wire type.
 

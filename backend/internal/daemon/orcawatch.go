@@ -15,6 +15,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/orca"
+	"github.com/brushknight/agents-deck/backend/internal/redact"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
@@ -194,14 +195,6 @@ func orcaTitle(r orcaRow) string {
 
 func orcaBranch(b string) string { return strings.TrimPrefix(b, "refs/heads/") }
 
-func clipText(s string, n int) string {
-	s = strings.TrimSpace(s)
-	if r := []rune(s); len(r) > n {
-		return string(r[:n-1]) + "…"
-	}
-	return s
-}
-
 // ---- actions --------------------------------------------------------------
 
 // orcaHide keeps an Orca agent off the board until it's active again.
@@ -225,5 +218,5 @@ func tabTitle(s string) string {
 	case "", "claude", "claude code", "codex", "opencode", "zsh", "bash", "fish", "sh", "-zsh", "-bash", "node":
 		return ""
 	}
-	return clipText(s, 80)
+	return redact.Clip(s, 80) // redacted before the cut: a shell can put a command line in the title
 }

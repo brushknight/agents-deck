@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
@@ -48,5 +49,28 @@ func TestPutSubagentsComparesRedacted(t *testing.T) {
 	}
 	if read[0].Title != "deploy with token=abcdef0123456789" {
 		t.Errorf("the list given was changed: %q", read[0].Title)
+	}
+}
+
+// Every subagent's title is compared redacted, and a title that changes is
+// a change even when the count stays the same.
+func TestPutSubagentsEveryTitle(t *testing.T) {
+	read := func() []model.Subagent {
+		return []model.Subagent{{ID: "a1", Title: "one token=abcdef0123456789"}, {ID: "a2", Title: "two token=zyxwvu9876543210"}}
+	}
+	e := &sessions.Entry{}
+	PutSubagents(e, read())
+	for _, s := range e.A.Subagents {
+		if !strings.Contains(s.Title, "[redacted") {
+			t.Fatalf("not redacted: %q", s.Title)
+		}
+	}
+	if PutSubagents(e, read()) {
+		t.Error("the same subagents again: a change")
+	}
+	other := read()
+	other[1].Title = "two, done differently"
+	if !PutSubagents(e, other) {
+		t.Error("a title changed, the count didn't: no change")
 	}
 }

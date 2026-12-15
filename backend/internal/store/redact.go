@@ -10,7 +10,7 @@ import (
 // by name only (model.PromptFileNames, before redaction, which could break up
 // a folder's name). Secrets: the
 // last prompt and answer, the session's title, what it is doing, the
-// question it waits on and its subagents' tasks. The store calls it on every
+// question it waits on, its subagents' tasks and its error. The store calls it on every
 // change, so /v1, the dashboard, MCP, Deck Link and the saved state only ever
 // hold the redacted text. redact.String leaves clean text as it is, so
 // scrubbing twice changes nothing.
@@ -28,6 +28,13 @@ func (s *Store) scrub(e *Entry) {
 	CleanPrompt(a.Waiting)
 	for i := range a.Subagents {
 		a.Subagents[i].Title = redact.String(a.Subagents[i].Title)
+	}
+	// The error is redacted where it is read; this is a second line, for any
+	// other place that sets one. A new value, so no reader sees it change.
+	if a.Error != nil {
+		if m := redact.String(a.Error.Message); m != a.Error.Message {
+			a.Error = &model.ErrInfo{Message: m}
+		}
 	}
 }
 

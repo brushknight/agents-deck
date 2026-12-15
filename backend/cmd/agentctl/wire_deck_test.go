@@ -21,6 +21,7 @@ func wireDeck(t *testing.T, demo bool) *wiring {
 		t.Fatal(err)
 	}
 	t.Setenv("AGENTSTERM_HOME", home)
+	t.Setenv("HOME", filepath.Join(t.TempDir(), "made-up user"))
 	t.Setenv("AGENTS_DECK_TELEGRAM_API", "http://127.0.0.1:9")
 	tmuxtest.Own(t, "wd")
 	limitHit, peerMessage := claude.LimitHit, claude.PeerMessage // a deck's daemon sets both
