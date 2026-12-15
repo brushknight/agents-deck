@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"runtime"
 	"sort"
@@ -13,34 +12,22 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 )
 
-// Slowing the heaviest agent while the computer is busy (macOS only): every
-// process on the agent's terminal goes in background mode (efficiency
-// cores, slower disk) until the computer is calm. Only agents whose
-// terminal the deck knows (proc.AgentTerminal): never another program,
-// never the deck's own processes. Never a nice value, a stop signal or a
-// kill.
-const (
-	SlowEvery = 30 * time.Second // look again, and slow the processes the agent started since
-	SlowCap   = 3                // the guard slows at most this many agents in one busy spell
-	SlowFrom  = 5.0              // an agent using less of the CPU (percent of the whole computer) isn't worth slowing
-)
+// Slowing the heaviest agent while the computer is busy (macOS only): the
+// rules are domain/cpuguard's (which agent, which processes, never the
+// deck's own or pid 1); the Slower keeps the state, reads the processes
+// (List) and takes the action (Prio, proc.Priority). Never a nice value, a
+// stop signal or a kill.
 
-// Errors of SlowNow and FullSpeed.
-var (
-	ErrCantSlow   = errors.New("background mode is macOS only")
-	ErrNotBusy    = errors.New("the computer isn't busy")
-	ErrNoTerminal = errors.New("the deck doesn't know this agent's terminal (an agent in another app or a background session), or it has ended")
-	ErrNotSlowed  = errors.New("this agent isn't slowed")
-)
+// CanSlow says whether background mode exists here: macOS only.
+const CanSlow = proc.CanSlow
 
-// Priority puts a process in background mode, or takes it out.
-type Priority interface {
-	Background(pid int, on bool) error
-}
+// osPriority is background mode on macOS, nothing elsewhere.
+type osPriority = proc.Priority
 
 // Spell is the guard as the slower sees it (*Guard).
 type Spell interface {
@@ -84,12 +71,7 @@ type slowed struct {
 }
 
 // view is one look at the processes.
-type view struct {
-	agents map[string]proc.AgentTerminal
-	procs  map[string][]proc.PS // each agent's processes, the deck's left out
-	cpu    map[string]float64
-	alive  map[int]string // every process: pid to start time
-}
+type view = cpuguard.View
 
 func (s *Slower) can() bool { return s.Prio != nil || CanSlow }
 
@@ -133,26 +115,8 @@ func (s *Slower) look() (*view, error) {
 	if cores <= 0 {
 		cores = runtime.NumCPU()
 	}
-	v := &view{agents: map[string]proc.AgentTerminal{}, procs: map[string][]proc.PS{}, cpu: map[string]float64{}, alive: map[int]string{}}
-	byTTY := map[string]proc.AgentTerminal{}
-	for _, a := range agents {
-		byTTY[strings.TrimPrefix(a.TTY, "/dev/")] = a
-		v.agents[a.ID] = a
-		v.cpu[a.ID] = 0
-	}
-	for _, p := range list {
-		v.alive[p.PID] = p.Start
-		a, ok := byTTY[p.TTY]
-		if !ok || p.PID <= 1 || proc.IsDeck(p.PID, p.PPID, p.Comm, s.Self) {
-			continue
-		}
-		v.procs[a.ID] = append(v.procs[a.ID], p)
-		v.cpu[a.ID] += p.CPU / float64(cores)
-	}
-	for id, c := range v.cpu {
-		v.cpu[id] = math.Round(c*10) / 10
-	}
-	return v, nil
+	v := cpuguard.Group(agents, list, s.Self, cores)
+	return &v, nil
 }
 
 // Run looks every 5 s until ctx ends, as the guard does.
@@ -229,10 +193,10 @@ func (s *Slower) apply(set Setting, now time.Time) {
 		return
 	}
 	var msgs []string
-	s.cpu = v.cpu
+	s.cpu = v.CPU
 	s.undoLeft(v)
 	for id, sa := range s.slowed {
-		if _, ok := v.agents[id]; !ok {
+		if _, ok := v.Agents[id]; !ok {
 			s.undo(id, v)
 			msgs = append(msgs, fmt.Sprintf("%q ended: background mode undone", sa.title))
 		}
@@ -246,12 +210,12 @@ func (s *Slower) apply(set Setting, now time.Time) {
 		}
 	} else if id := s.pick(set, now, v); id != "" && s.can() {
 		s.picks, s.lastPick = s.picks+1, now
-		s.slowed[id] = &slowed{title: v.agents[id].Title, pids: map[int]string{}}
+		s.slowed[id] = &slowed{title: v.Agents[id].Title, pids: map[int]string{}}
 		msgs = append(msgs, fmt.Sprintf("background mode for %q (%.0f%% of the CPU): efficiency cores and slower disk until the %s is calm",
-			v.agents[id].Title, v.cpu[id], Machine()))
+			v.Agents[id].Title, v.CPU[id], Machine()))
 	}
 	for id, sa := range s.slowed {
-		s.background(sa, v.procs[id], v)
+		s.background(sa, v.Procs[id], v)
 	}
 	s.save()
 	s.mu.Unlock()
@@ -261,33 +225,16 @@ func (s *Slower) apply(set Setting, now time.Time) {
 	s.changed()
 }
 
-// pick is the next agent to slow, or "": the heaviest one not slowed or at
-// Full speed, using at least SlowFrom; the first on entering busy, then one
-// more each window the computer stays busy, SlowCap in all.
+// pick is the next agent to slow, or "" (cpuguard.Pick): not one slowed
+// already or at Full speed this spell.
 func (s *Slower) pick(set Setting, now time.Time, v *view) string {
-	if s.picks >= SlowCap || (s.picks > 0 && now.Sub(s.lastPick) < set.Window()) {
-		return ""
-	}
-	best := ""
-	for id, c := range v.cpu {
-		if c < SlowFrom || s.slowed[id] != nil || s.full[id] {
-			continue
-		}
-		if best == "" || c > v.cpu[best] || (c == v.cpu[best] && id < best) {
-			best = id
-		}
-	}
-	return best
+	return cpuguard.Pick(set, now, s.picks, s.lastPick, v.CPU, func(id string) bool { return s.slowed[id] != nil || s.full[id] })
 }
 
 // background puts an agent's processes in background mode and records
 // them; it forgets the ones that have ended.
 func (s *Slower) background(sa *slowed, procs []proc.PS, v *view) {
-	for pid, start := range sa.pids {
-		if v.alive[pid] != start {
-			delete(sa.pids, pid)
-		}
-	}
+	cpuguard.Forget(sa.pids, v.Alive)
 	for _, p := range procs {
 		if err := s.prio().Background(p.PID, true); err == nil {
 			sa.pids[p.PID] = p.Start
@@ -295,10 +242,8 @@ func (s *Slower) background(sa *slowed, procs []proc.PS, v *view) {
 	}
 }
 
-// undo puts an agent back to full speed: the processes recorded for it
-// that still run (same pid, same start), and every process on its terminal
-// now (one it started while slowed inherited background mode). With no
-// look (ps failed) they wait in left.
+// undo puts an agent back to full speed (cpuguard.Resume). With no look
+// (ps failed) its processes wait in left.
 func (s *Slower) undo(id string, v *view) {
 	sa := s.slowed[id]
 	delete(s.slowed, id)
@@ -314,26 +259,15 @@ func (s *Slower) undo(id string, v *view) {
 		}
 		return
 	}
-	pids := map[int]bool{}
-	for pid, start := range sa.pids {
-		if v.alive[pid] == start {
-			pids[pid] = true
-		}
-	}
-	for _, p := range v.procs[id] {
-		pids[p.PID] = true
-	}
-	for pid := range pids {
+	for _, pid := range cpuguard.Resume(sa.pids, *v, id) {
 		_ = s.prio().Background(pid, false)
 	}
 }
 
 // undoLeft undoes what a failed look left: the processes that still run.
 func (s *Slower) undoLeft(v *view) {
-	for pid, start := range s.left {
-		if v.alive[pid] == start {
-			_ = s.prio().Background(pid, false)
-		}
+	for _, pid := range cpuguard.Running(s.left, v.Alive) {
+		_ = s.prio().Background(pid, false)
 	}
 	s.left = nil
 }
@@ -381,7 +315,7 @@ func (s *Slower) SlowNow(id string) error {
 		return err
 	}
 	s.mu.Lock()
-	a, ok := v.agents[id]
+	a, ok := v.Agents[id]
 	if !ok || s.stopped {
 		s.mu.Unlock()
 		return ErrNoTerminal
@@ -393,8 +327,8 @@ func (s *Slower) SlowNow(id string) error {
 		sa = &slowed{title: a.Title, byHand: true, pids: map[int]string{}}
 		s.slowed[id] = sa
 	}
-	s.cpu = v.cpu
-	s.background(sa, v.procs[id], v)
+	s.cpu = v.CPU
+	s.background(sa, v.Procs[id], v)
 	s.save()
 	s.mu.Unlock()
 	s.logf("Slow it: background mode for %q until the %s is calm", a.Title, Machine())
@@ -466,17 +400,13 @@ func (s *Slower) Recover() {
 		s.logf("can't list processes (%v): %d slowed processes stay as they are", err, len(f.Slowed))
 		return
 	}
-	alive := map[int]proc.PS{}
-	for _, p := range list {
-		alive[p.PID] = p
+	records := make([]cpuguard.Record, 0, len(f.Slowed))
+	for _, r := range f.Slowed {
+		records = append(records, cpuguard.Record{PID: r.PID, Start: r.Start})
 	}
 	n := 0
-	for _, r := range f.Slowed {
-		p, ok := alive[r.PID]
-		if !ok || p.Start != r.Start || r.PID <= 1 || proc.IsDeck(p.PID, p.PPID, p.Comm, s.Self) {
-			continue
-		}
-		if s.prio().Background(r.PID, false) == nil {
+	for _, pid := range cpuguard.Recover(records, list, s.Self) {
+		if s.prio().Background(pid, false) == nil {
 			n++
 		}
 	}
@@ -546,12 +476,6 @@ func (s *Slower) ids(byHand bool) []string {
 	sort.Strings(ids)
 	return ids
 }
-
-// Who slowed an agent, in Use.
-const (
-	ByGuard = "guard" // the guard's own pick
-	ByYou   = "you"   // Slow it
-)
 
 // Use says which agents are slowed and by whom (ByGuard or ByYou), and
 // each agent's CPU use at the last look (only while the computer is busy),

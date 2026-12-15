@@ -322,6 +322,49 @@ func TestSlowUndoWithoutPS(t *testing.T) {
 	r.wantBG()
 }
 
+// What a failed look left is undone once: then it leaves the file, a calm
+// step after it touches nothing, and a restart has nothing to recover.
+func TestSlowLeftClearedOnceUndone(t *testing.T) {
+	r := newSlowRig(t)
+	changed := 0
+	r.s.Changed = func() { changed++ }
+	r.spell.busy = true
+	r.step(5 * time.Second)
+	r.psErr = errors.New("ps: timed out")
+	r.spell.busy = false
+	r.step(5 * time.Second)
+	r.wantBG(700, 701)
+	r.psErr = nil
+	r.step(5 * time.Second)
+	r.wantBG()
+	if f := r.file(); len(f) != 0 {
+		t.Errorf("undone, still in the file: %+v", f)
+	}
+	if _, err := os.Stat(r.s.File); !os.IsNotExist(err) {
+		t.Errorf("file after the undo: %v", err)
+	}
+	// From here on nothing is touched.
+	var touched []int
+	count := countPrio(func(pid int) { touched = append(touched, pid) })
+	r.s.Prio = count
+	before := changed
+	r.step(5 * time.Second)
+	if changed != before {
+		t.Errorf("a calm step with nothing slowed said %d changes", changed-before)
+	}
+	again := &Slower{File: r.s.File, Prio: count, Self: 600,
+		List: func() ([]proc.PS, error) { return r.ps, nil }}
+	again.Recover()
+	if len(touched) != 0 {
+		t.Errorf("undone already, touched again: %v", touched)
+	}
+}
+
+// countPrio tells of every process it is asked to change.
+type countPrio func(pid int)
+
+func (f countPrio) Background(pid int, on bool) error { f(pid); return nil }
+
 // After a crash: every recorded process that still runs is put back to
 // full speed; a reused pid (another start time) and the deck are left
 // alone; the file goes.
