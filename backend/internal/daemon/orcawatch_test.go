@@ -193,8 +193,8 @@ func TestTabTitle(t *testing.T) {
 	}
 	// A title a shell set to a command line: redacted before the 80-rune cut,
 	// which would leave too little of the key to know.
-	key := "gh" + "p_" + strings.Repeat("Ab3Xy9Qz", 5) // made up
-	got := tabTitle("✳ export GH=1 && run " + strings.Repeat("x", 50) + " " + key)
+	key := "gh" + "p_" + strings.Repeat("Ab3Xy9Qz", 5)                                                               // made up
+	got := tabTitle("✳ export GH=1 && run " + strings.Repeat("x", 42) + " " + key + strings.Repeat(" and more", 10)) // the cut falls 17 characters into the key
 	if len([]rune(got)) != 80 || strings.Contains(redact.String(got), "Ab3Xy9") {
 		t.Errorf("tab title shows part of the key: %q", got)
 	}

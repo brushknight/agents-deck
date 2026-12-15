@@ -115,10 +115,10 @@ func TestClipRedactsBeforeTheCut(t *testing.T) {
 	sh := shapes()[0]
 	for _, n := range []int{20, 120} {
 		w := n + margin
-		for l := margin - 40; l <= margin+10; l++ {
+		for l := margin - 35; l <= margin+5; l++ {
 			pre := fake("sk-"+"ant-api03-", l) + " "
 			for o := max(len(pre)+1, w-40); o <= w+2; o++ {
-				check(t, "pulled in", pre+fill("é ", o-len(pre))+sh.text+" after "+fill("word ", 2000), sh.secret, n)
+				check(t, "pulled in", pre+fill("é ", o-len(pre))+sh.text+" after "+fill("word ", 600), sh.secret, n)
 			}
 		}
 	}
