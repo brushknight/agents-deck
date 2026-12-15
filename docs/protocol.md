@@ -34,11 +34,14 @@ moment. Top-level keys it doesn't know are kept (by value: the keys come back so
 above 2^53 lose precision); an unknown field inside a section it knows, such as an account or a port,
 is dropped when that section is edited. `agentctl set`, `agentctl link add` and `rm`, and
 `agentctl account add`, `default` and `rm` send their edit to the service on the unix socket
-(`POST /local/config` with `{"op", …}`, answered `{"message"}` or `400`). Only while the service is
-stopped does the CLI write the file itself. A demo deck (`agentctl serve --demo`) refuses these edits
-(`400`): it never writes the data folder's `config.json`. A broken `config.json` (see "A broken
-`config.json` never opens more" below) is never written over: every edit is refused until you fix the
-file and restart.
+(`POST /local/config` with `{"op", …}`, answered `{"message"}` or `400`). Each edit, made or refused,
+gets a line in the audit log as `config <op>` (`config set`, `config link-add`, `config account-rm`
+and so on), with the port, the account name, or the setting (and its value, once the edit is made);
+never an account's folder. A body that isn't JSON is refused (`400`) without a line. Only while the
+service is stopped, or older than this route, does the CLI write the file itself. A demo deck
+(`agentctl serve --demo`) refuses these edits (`400`): it never writes the data folder's
+`config.json`. A broken `config.json` (see "A broken `config.json` never opens more" below) is never
+written over: every edit is refused until you fix the file and restart.
 
 ## Endpoints
 

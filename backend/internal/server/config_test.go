@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 )
@@ -14,6 +15,9 @@ func TestConfigEditOnTheSocketOnly(t *testing.T) {
 		got = append(got, e)
 		if e.Op == "link-rm" {
 			return "", errors.New("/dev/cu.made-up isn't registered")
+		}
+		if e.Key == "wifiPassword" {
+			return "", errors.New(`unknown setting "wifiPassword"`)
 		}
 		return "term = tmux", nil
 	}
@@ -39,7 +43,30 @@ func TestConfigEditOnTheSocketOnly(t *testing.T) {
 			t.Errorf("device %s: %d", dev, c)
 		}
 	}
-	if len(got) != 2 || got[0].Key != "term" || got[1].Port != "/dev/cu.made-up" {
+	// An account's name is logged, never its folder; a refused setting's
+	// value is not logged (it may not be a setting at all).
+	if c := do(s.UnixHandler(nil), "POST", "/local/config", `{"op": "account-add", "name": "work", "dir": "/made-up/claude-work", "color": "teal"}`, nil).Code; c != 200 {
+		t.Errorf("account-add: %d", c)
+	}
+	if c := do(s.UnixHandler(nil), "POST", "/local/config", `{"op": "set", "key": "wifiPassword", "value": "made-up-secret"}`, nil).Code; c != 400 {
+		t.Errorf("an unknown setting: %d", c)
+	}
+	if len(got) != 4 || got[0].Key != "term" || got[1].Port != "/dev/cu.made-up" {
 		t.Errorf("edits %+v", got)
+	}
+	// Each edit the service took, made or refused, is in the audit log.
+	b, _ := os.ReadFile(s.Audit.Path)
+	var lines []string
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if strings.Contains(l, `"config `) {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) != 4 || !strings.Contains(lines[0], `"device":"local","action":"config set","status":200,"detail":"term = tmux"`) ||
+		!strings.Contains(lines[1], `"device":"local","action":"config link-rm","status":400,"detail":"/dev/cu.made-up"`) ||
+		!strings.Contains(lines[2], `"action":"config account-add","status":200,"detail":"work"`) ||
+		!strings.Contains(lines[3], `"action":"config set","status":400,"detail":"wifiPassword"`) ||
+		strings.Contains(string(b), "/made-up/claude-work") || strings.Contains(string(b), "made-up-secret") {
+		t.Errorf("audit:\n%s", b)
 	}
 }
