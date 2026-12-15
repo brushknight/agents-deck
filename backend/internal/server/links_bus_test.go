@@ -90,3 +90,26 @@ func TestHierarchyAsksTheBus(t *testing.T) {
 		t.Errorf("without the bus: %v", err)
 	}
 }
+
+// get_hierarchy sees the deck as the caller does: a magic trick's giver
+// doesn't see the agents taken from its screen.
+func TestHierarchySeesWhatTheCallerSees(t *testing.T) {
+	s := linksDeck(t)
+	s.Links.Link("mid", "low1")
+	giver, err := s.Devices.Board("aa:01", "wall-panel", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiver, _ := s.Devices.Board("aa:02", "small-board", "1.0.0")
+	s.Devices.SetMotion(receiver.Name, true) // a knock takes the agents
+	if err := s.Devices.SetMagic(devices.Magic{On: true, Giver: giver.Name, Receiver: receiver.Name}); err != nil {
+		t.Fatal(err)
+	}
+	s.setStash(receiver.Name, []string{"low1"})
+	if out, err := toolGetHierarchy(s, giver, mcpArgs{"agent_id": "mid"}); err != nil || strings.Contains(out, "low1") {
+		t.Errorf("the giver: %q %v", out, err)
+	}
+	if out, err := toolGetHierarchy(s, mcpAs("mcp:main/mid"), mcpArgs{}); err != nil || !strings.Contains(out, "  low1 ") {
+		t.Errorf("anyone else: %q %v", out, err)
+	}
+}
