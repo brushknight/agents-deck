@@ -11,7 +11,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -82,6 +81,7 @@ type Daemon struct {
 	iterm       itermLink
 	term        terminal.Terminal               // the deck's tmux server; nil: tmux.Adapter
 	transcripts sessions.Source                 // what Claude's transcripts report; nil: claude.Source
+	rollouts    sessions.Source                 // what Codex's rollout logs report; nil: codex.Source
 	reporting   map[string]bool                 // ttys we asked to report focus
 	headers     map[string][header.Lines]string // tmux session -> header lines it shows
 	codex       codexWatch
@@ -251,7 +251,7 @@ func (d *Daemon) tick(n int) {
 			if !r.subsRead {
 				subs = claude.Subagents(e.Transcript, e.RunSince(), time.Now())
 			}
-			if putSubagents(e, subs) {
+			if claude.PutSubagents(e, subs) {
 				changed = true
 			}
 			if claude.FollowSubagents(e) {
@@ -424,16 +424,7 @@ func lookedAt(e *store.Entry, focused bool) bool {
 
 // setSubagents reads the session's working subagents into the agent.
 func setSubagents(e *store.Entry, since time.Time) bool {
-	return putSubagents(e, claude.Subagents(e.Transcript, since, time.Now()))
-}
-
-// putSubagents sets the agent's working subagents to subs.
-func putSubagents(e *store.Entry, subs []model.Subagent) bool {
-	if slices.Equal(subs, e.A.Subagents) {
-		return false
-	}
-	e.A.Subagents = subs
-	return true
+	return claude.PutSubagents(e, claude.Subagents(e.Transcript, since, time.Now()))
 }
 
 // exitedTTL is how long an exited agent stays on the board, resumable, before

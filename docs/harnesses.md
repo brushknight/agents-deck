@@ -58,23 +58,33 @@ Test it against a fake: a socket in a temp folder (`herdr_test.go`, `cmux_test.g
   is a `store.Entry` with `External: true` and `A.App` set to the harness's name (11 characters at most:
   Deck Link carries it in 12 bytes). Its id is a letter plus the start of a SHA-256 of the agent's stable
   key; the letters in use are `h` herdr, `l` sessions added by hand, `m` cmux, `o` Orca.
-- Map the harness's state onto the agent:
+- Read the harness before the store's lock and apply what you read under it, through the sessions
+  port (`backend/internal/application/ports/out/sessions`). Give the client package a `Report` that
+  implements `sessions.Report`: one per agent, holding what the watcher read (the harness's state, the
+  Claude session, what its transcript gained, the screen). Its `Apply` folds it into the agent, and
+  `sync<Name>()` calls it with `d.Store.Update(id, report.Apply)`. `cmux/report.go` is the example.
+- `Apply` maps the harness's state onto the agent:
   - working: `model.Running`, with `A.Activity` set to the tool call from the transcript;
-  - waiting for you: `model.Waiting`, with `A.Waiting` set to the prompt. `screenPrompt` (in
-    `harness.go`) builds it from a Claude Code dialog on the screen: the question and numbered options.
+  - waiting for you: `model.Waiting`, with `A.Waiting` set to the prompt. `claude.ScreenPrompt` builds
+    it from a Claude Code dialog on the screen: the question and numbered options.
     For a question form (several questions, tabs on screen) it shows the tab on screen, and "next" on
     a pick-any tab is typed as Tab. Build it once per question, not on every poll, so its id stays the
     same while you answer it;
   - idle: `model.Idle`. Set `A.Unseen` when a turn finished while the deck watched (the hungry tile).
-- For a Claude agent, set `SessionID` and `Transcript`, then call `claude.Tail` (model, context, tokens,
-  cost, title) and `d.subagents` (pass when the session's Claude Code process started, or zero if you
-  don't know). `syncLive` then leaves the session alone, so it doesn't show up twice.
+- For a Claude agent, `Apply` sets `SessionID` and `Transcript`, and starts the transcript over
+  (`TranscriptTail.Reset`) when the session is new. The watcher reads the transcript through
+  `d.source()` (model, context, tokens, cost, title) for the session the agent will have, from offset 0
+  when it is new, and the report folds that read in. Read the subagents with `claude.Subagents` (pass
+  when the session's Claude Code process started, or zero if you don't know). `syncLive` then leaves
+  the session alone, so it doesn't show up twice.
 - Background subagents: while they work and the main thread is between turns, the agent is running
   with `Background` set and the activity "N subagents working" (`claude.FollowSubagents` does this).
   If the harness reports "running" for that (its hooks hear subagents too), don't map it onto a turn
-  of the main thread: check the main transcript's turn (`claude.TranscriptTurn`) first, as `syncCmux`
-  and `liveStatus` do. Call `d.subagents` only while the session's process is alive.
-- Keep what the actions need (a socket path, a terminal id) in new `store.Entry` fields tagged
+  of the main thread: check the main transcript's turn (`claude.TranscriptTurn`) first, as
+  `cmux.Report` and `claude.LiveReport` do. Read the subagents only while the session's process is
+  alive.
+- Keep what the actions need (a socket path, a terminal id) in a part of `sessions.Session` for the
+  harness, its fields tagged
   `json:"-"`: mirrored agents are never saved.
 
 ### 3. The actions: an adapter of the terminal port
