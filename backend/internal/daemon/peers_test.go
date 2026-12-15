@@ -41,21 +41,12 @@ func (s *seen) all() []traffic.Event {
 
 func watchLog(t *testing.T, log *traffic.Log) *seen {
 	s := &seen{}
-	c, stop := log.Subscribe()
-	done := make(chan struct{})
-	t.Cleanup(func() { stop(); close(done) })
-	go func() {
-		for {
-			select {
-			case e := <-c:
-				s.mu.Lock()
-				s.ev = append(s.ev, e)
-				s.mu.Unlock()
-			case <-done:
-				return
-			}
-		}
-	}()
+	log.OnAdd(func(e traffic.Event) {
+		s.mu.Lock()
+		s.ev = append(s.ev, e)
+		s.mu.Unlock()
+	})
+	t.Cleanup(func() { log.OnAdd(nil) })
 	return s
 }
 
@@ -68,7 +59,7 @@ func peerDaemon(t *testing.T) (*Daemon, *traffic.Log, *seen) {
 	d := &Daemon{Store: st}
 	d.startPeers()
 	t.Cleanup(func() { claude.PeerMessage = nil })
-	log := traffic.New()
+	log := traffic.New(time.Now)
 	got := watchLog(t, log)
 	d.CountMessages(log, nil)
 	d.setPeerSessions([]claude.Live{{PID: 4242, SessionID: "5e55a000-0000-4000-8000-000000000001"}})

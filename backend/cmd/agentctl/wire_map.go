@@ -1,9 +1,10 @@
 package main
 
 import (
+	"context"
 	"log"
+	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
@@ -28,7 +29,7 @@ func (w *wiring) linksAndMap() {
 	if *demoMode {
 		positionsPath, viewsPath = "", ""
 	}
-	positions, err := agentmap.Open(positionsPath, viewsPath)
+	positions, err := filestore.OpenPositions(positionsPath, viewsPath)
 	if err != nil {
 		log.Printf("map positions: %v", err)
 	}
@@ -45,7 +46,9 @@ func (w *wiring) linksAndMap() {
 }
 
 // traffic keeps who sent which call to which agent, and hands the server
-// the links, the positions and MCP's project tools.
+// the links, the positions and MCP's project tools. Their changes go out on
+// the deck's notifier from here, and every agent gets its spot on the map
+// when it joins the deck.
 // needs: srv, adm, linkBook, positions, countMessages
 // sets: srv.Traffic, srv.Links, srv.Positions, srv.Projects
 func (w *wiring) traffic() {
@@ -53,9 +56,12 @@ func (w *wiring) traffic() {
 
 	// Traffic: who sent which call to which agent, never the text; in
 	// memory only (the last day, bounded), never on disk.
-	srv.Traffic = traffic.New()
+	srv.Traffic = traffic.New(time.Now)
 	srv.Links = linkBook
 	srv.Positions = positions
+	events := srv.Notifier() // the links, positions and traffic tell it from now on
+	placing := srv.MapService()
+	w.run("map spots", func(ctx context.Context) { placing.Follow(ctx, events) })
 	if countMessages != nil {
 		countMessages(srv.Traffic, adm.CountMessages) // messages between Claude sessions, from transcripts
 	}

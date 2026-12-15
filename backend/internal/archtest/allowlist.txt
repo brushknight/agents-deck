@@ -21,10 +21,6 @@ cmd/agentctl -> internal/link/linkpb             # T03: link sim asks for field 
 internal/admin -> internal/link                  # M04: link ports and the hub become commands
 internal/admin calls os.Rename                   # firmware uploads (H01) # removed by M04
 
-# internal/agentmap
-internal/agentmap -> internal/infrastructure/filestore # positions.json # removed by Q02
-internal/agentmap -> os                          # reads positions.json # removed by Q02
-
 # internal/ble
 internal/ble -> internal/link                    # H03: Bluetooth is a Deck Link carrier behind a port
 
@@ -74,9 +70,6 @@ internal/pets calls time.Now                     # P01
 
 # internal/queue
 internal/queue -> internal/infrastructure/filestore # prompt-queue.json # removed by C02
-
-# internal/traffic
-internal/traffic calls time.Now                  # Q02: New() defaults to now: time.Now (lane K)
 
 # internal/update
 internal/update calls os.Rename                  # update files, binary and downloads # removed by H01

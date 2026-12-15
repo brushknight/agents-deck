@@ -23,7 +23,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,11 +35,13 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -288,13 +289,13 @@ func newDeck(t *testing.T, fromFile bool) *deck {
 	pos, _ := agentmap.Open("", "")
 	q := queue.Open(filepath.Join(dir, "prompt-queue.json"))
 	view.Queued = readdeck.QueuedFunc(q.Agents)
-	tl := traffic.New()
+	tl := traffic.New(time.Now)
 	d.ctl = &fakeCtl{st: st}
 	d.srv = &server.Server{Store: st, Deck: view, Ctl: d.ctl, Static: fstest.MapFS{"settings.html": {Data: []byte("deck")}},
 		WebSession: "golden-session", LocalAddr: "127.0.0.1:7340", Hats: &hats.Book{Path: filepath.Join(dir, "config.json")},
 		Pets: d.ctl, Devices: reg, CA: ca, Audit: &devices.Audit{Path: filepath.Join(dir, "audit.log")}, Tokens: toks,
 		Queue: q, Projects: &fakeProjects{}, Traffic: tl, Links: lb, Positions: pos}
-	pulses, stop := tl.Subscribe()
+	pulses, stop := notifier.Subscribe(d.srv.Notifier(), notifier.Traffic)
 	t.Cleanup(stop)
 	d.pulses = pulses
 	return d

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
@@ -24,6 +25,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/ble"
 	"github.com/brushknight/agents-deck/backend/internal/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -168,6 +170,14 @@ type Admin struct {
 	// projects can be kept but not started (demo mode).
 	Starter Starter
 
+	// Caller is who sent a request, as the listener that took it checked it
+	// (server.Checked). nil: nobody, so every query is refused.
+	Caller func(r *http.Request) access.Caller
+	// Audit gets a line for every query the bus refuses (nil: none).
+	Audit *devices.Audit
+
+	busOnce  sync.Once
+	bus      *bus.Bus // the queries (diagnostics.go)
 	projects projectStore
 	index    projectIndex // which project each agent is in (projectmatch.go)
 	jobs     jobs

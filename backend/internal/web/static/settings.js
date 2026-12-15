@@ -4404,8 +4404,8 @@ function mapTile(a, look) {
   return el;
 }
 
-// loadMap asks for the map: agents new to it get their spots in this read. A read asked for while
-// another is on its way runs right after it.
+// loadMap asks for the map (the deck gives an agent its spot when it joins; a read changes
+// nothing). A read asked for while another is on its way runs right after it.
 let mapLoading = false;
 let mapNext = false;
 async function loadMap() {
