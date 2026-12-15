@@ -227,6 +227,10 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
   (`"status": 202, "detail": "queued q7m2x0d at the back"`; a cancel `"cancelled q7m2x0d"`), and the
   deck logs typing it in under the same name: `{"device": "mcp:claude-main", "action": "deliver queued
   prompt", "status": 204, "detail": "q7m2x0d to k3f9a2"}`. The prompt's text is not logged.
+  A refusal is logged too: a call beyond the token's scope as its request
+  (`"action": "GET /v1/live", "status": 403, "detail": "refused: act, needs admin"`), and a tool that
+  needs admin as `"action": "mcp start_agent"` (or `restart_agent`, `restart_idle_agents`,
+  `create_project`, `update_project`, `remove_project`).
 - **What an orchestrator can do.** An `act` token can type anything into your agents, and they act on
   it with the permissions you gave them. Give `admin` only to an agent you would let start new
   agents in any folder.
