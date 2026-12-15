@@ -1,43 +1,29 @@
 package demo
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"sort"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
-// A restart in the demo: the same rules as a real deck's, then the agent
-// ends, starts and is idle again in its slot, with the same id, so screens
-// and agentctl restart see the whole flow. It only ever touches the demo's
-// own simulated agents; no Claude runs.
+// A restart in the demo: the same rule as a real deck's (agent.CanRestart)
+// and the same bookkeeping (services/agent.Restarts), then the agent ends,
+// starts and is idle again in its slot, with the same id, so screens and
+// agentctl restart see the whole flow. It only ever touches the demo's own
+// simulated agents; no Claude runs.
 
 // restartStep is each step's length, a variable so tests can shorten it.
 var restartStep = time.Second
 
-func (d *Demo) claim(id string) bool {
-	d.rmu.Lock()
-	defer d.rmu.Unlock()
-	if d.restarting == nil {
-		d.restarting = map[string]bool{}
+func (d *Demo) sleep(t time.Duration) {
+	if d.Sleep != nil {
+		d.Sleep(t)
+		return
 	}
-	if d.restarting[id] {
-		return false
-	}
-	d.restarting[id] = true
-	return true
-}
-
-func (d *Demo) release(id string) {
-	d.rmu.Lock()
-	delete(d.restarting, id)
-	d.rmu.Unlock()
+	time.Sleep(t)
 }
 
 func titleOf(e store.Entry) string {
@@ -47,58 +33,40 @@ func titleOf(e store.Entry) string {
 	return e.A.Folder
 }
 
-// transcript is a demo agent's stand-in transcript, in the demo's own data
-// folder: a restart appends to it and keeps its session, as a real resume
-// continues the conversation, so the end-to-end check can see it carry over.
-func (d *Demo) transcript(id string) (session, path string, err error) {
-	var fail error
+// transcript is a demo agent's stand-in transcript, kept in memory
+// (memory.Transcripts), never in a file: a restart appends to it and keeps
+// its session, as a real resume continues the conversation.
+func (d *Demo) transcript(id string) (session, name string, err error) {
+	d.parts()
 	d.St.Update(id, func(e *store.Entry) bool {
 		if e.SessionID == "" {
 			e.SessionID = store.NewUUID()
 		}
 		if e.Transcript == "" {
-			e.Transcript = filepath.Join(paths.Data(), "demo-transcripts", e.A.ID+".jsonl")
+			e.Transcript = "demo-transcripts/" + e.A.ID + ".jsonl"
 		}
-		session, path = e.SessionID, e.Transcript
+		session, name = e.SessionID, e.Transcript
 		return true
 	})
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return "", "", err
+	if !d.transcripts.Has(name) {
+		err = d.transcripts.Append(name, map[string]string{"type": "user", "sessionId": session, "text": "made-up: the conversation so far"})
 	}
-	if _, err := os.Stat(path); err != nil {
-		fail = appendLine(path, map[string]string{"type": "user", "sessionId": session, "text": "made-up: the conversation so far"})
-	}
-	return session, path, fail
+	return session, name, err
 }
 
-func appendLine(path string, v any) error {
-	b, _ := json.Marshal(v)
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
+// Transcript is what the demo agent's stand-in transcript holds, a line of
+// JSON each ("" when it has none yet).
+func (d *Demo) Transcript(id string) string {
+	d.parts()
+	e, ok := d.St.Get(id)
+	if !ok || e.Transcript == "" {
+		return ""
 	}
-	_, err = f.Write(append(b, '\n'))
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	return err
+	return d.transcripts.Read(e.Transcript)
 }
 
 // RestartStatus is a demo agent's latest restart (see Daemon.RestartStatus).
-func (d *Demo) RestartStatus(id string) model.RestartResult {
-	d.rmu.Lock()
-	defer d.rmu.Unlock()
-	return d.lastRestart[id]
-}
-
-func (d *Demo) setLast(res model.RestartResult) {
-	d.rmu.Lock()
-	if d.lastRestart == nil {
-		d.lastRestart = map[string]model.RestartResult{}
-	}
-	d.lastRestart[res.ID] = res
-	d.rmu.Unlock()
-}
+func (d *Demo) RestartStatus(id string) model.RestartResult { return d.restarts.Last(id) }
 
 // Restart schedules one demo agent's restart: restarting, or skipped and why.
 func (d *Demo) Restart(id string, force, dry bool) model.RestartResult {
@@ -112,12 +80,11 @@ func (d *Demo) Restart(id string, force, dry bool) model.RestartResult {
 		res.Result, res.Reason = model.RestartSkipped, why
 	case dry:
 		res.Result = model.RestartWould
-	case !d.claim(id):
+	case !d.restarts.Claim(id, model.RestartResult{ID: id, Title: res.Title, Result: model.RestartStarted}):
 		res.Result, res.Reason = model.RestartSkipped, "a restart is already under way"
 	default:
 		res.Result = model.RestartStarted
-		d.setLast(res)
-		go func() { d.setLast(d.restartSim(id, res)); d.release(id) }()
+		go func() { d.restarts.Finish(d.restartSim(id, res)) }()
 	}
 	return res
 }
@@ -135,11 +102,10 @@ func (d *Demo) RestartIdle(dry bool) []model.RestartResult {
 			res.Result, res.Reason = model.RestartSkipped, why
 		case dry:
 			res.Result = model.RestartWould
-		case !d.claim(e.A.ID):
+		case !d.restarts.Claim(e.A.ID, model.RestartResult{ID: e.A.ID, Title: res.Title, Result: model.RestartStarted}):
 			res.Result, res.Reason = model.RestartSkipped, "a restart is already under way"
 		default:
 			res.Result = model.RestartStarted
-			d.setLast(res)
 			todo = append(todo, e.A.ID)
 		}
 		out = append(out, res)
@@ -151,8 +117,7 @@ func (d *Demo) RestartIdle(dry bool) []model.RestartResult {
 		}
 		go func() {
 			for _, id := range todo {
-				d.setLast(d.restartSim(id, byID[id]))
-				d.release(id)
+				d.restarts.Finish(d.restartSim(id, byID[id]))
 			}
 		}()
 	}
@@ -162,7 +127,7 @@ func (d *Demo) RestartIdle(dry bool) []model.RestartResult {
 // restartSim: ended, then starting (a new start time) on the SAME session
 // and transcript, which gets one more line, then idle.
 func (d *Demo) restartSim(id string, res model.RestartResult) model.RestartResult {
-	session, path, err := d.transcript(id)
+	session, name, err := d.transcript(id)
 	if err != nil {
 		res.Result, res.Reason = model.RestartFailed, err.Error()
 		return res
@@ -175,7 +140,7 @@ func (d *Demo) restartSim(id string, res model.RestartResult) model.RestartResul
 		e.A.StartedAt = d.now()
 		return true
 	})
-	if err := appendLine(path, map[string]string{"type": "system", "sessionId": session, "text": "resumed by a restart"}); err != nil {
+	if err := d.transcripts.Append(name, map[string]string{"type": "system", "sessionId": session, "text": "resumed by a restart"}); err != nil {
 		res.Result, res.Reason = model.RestartFailed, err.Error()
 		return res
 	}

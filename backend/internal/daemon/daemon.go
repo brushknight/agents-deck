@@ -607,13 +607,10 @@ func (d *Daemon) answer(id, promptID, key string) error {
 	ok := d.Store.Update(id, func(e *store.Entry) bool {
 		p := e.A.Waiting
 		var o model.Option
-		if o, err = agent.CheckAnswer(e.A.Status, p, promptID, key); err != nil {
+		if o, err = agent.CheckTypedAnswer(e.A.Status, p, promptID, key); err != nil {
 			return false
 		}
-		if label = o.Label; label == "" {
-			err = apperrors.ErrBadKey
-			return false
-		}
+		label = o.Label
 		if f := claude.ActiveForm(e); f != nil {
 			if screen != "" && claude.SyncForm(e, screen) {
 				err = apperrors.ErrStalePrompt // answered in the terminal meanwhile: show where it is now
@@ -664,14 +661,8 @@ func (d *Daemon) answer(id, promptID, key string) error {
 			claude.AdvanceForm(e, key)
 			return true
 		}
-		if e.Menu {
-			e.Menu = false
-			e.Apply(agent.Launched)
-		} else if strings.HasPrefix(label, "no") {
-			e.Apply(agent.Done) // Claude stops and waits for instructions
-		} else {
-			e.Apply(agent.Working)
-		}
+		e.Apply(agent.AfterAnswer(label, e.Menu))
+		e.Menu = false
 		return true
 	})
 	return nil
@@ -698,7 +689,7 @@ func (d *Daemon) interrupt(id string) error {
 		return err
 	}
 	d.Store.Update(id, func(e *store.Entry) bool {
-		if e.A.Status == model.Running || e.A.Status == model.Waiting {
+		if agent.EscapeStops(e.A.Status) {
 			e.Apply(agent.Done)
 			return true
 		}
