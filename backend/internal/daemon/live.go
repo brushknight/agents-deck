@@ -21,7 +21,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
-	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
@@ -217,16 +216,10 @@ func (d *Daemon) syncLive() {
 		}
 		// Read the transcript before the store's lock; fold it in under it.
 		cur, _ := d.Store.Get(id)
-		tail := d.source().Read(cur.Transcript, cur.TranscriptTail)
-		subs := claude.Subagents(cur.Transcript, l.Started, time.Now()) // it is live: its subagents may be too
-		turn, tool := claude.TranscriptTurn(cur.Transcript, 10*time.Minute)
-		d.Store.Update(id, func(e *store.Entry) bool {
-			changed := applyReport(e, tail) // tokens, context, model, title
-			e.LiveTTY, e.LiveAttach = l.TTY, l.ShortID
-			changed = putSubagents(e, subs) || changed
-			changed = d.liveStatusOf(e, l, turn, tool) || changed
-			return claude.FollowSubagents(e) || changed
-		})
+		r := claude.LiveReport{Live: l, Tail: d.source().Read(cur.Transcript, cur.TranscriptTail),
+			Subagents: claude.Subagents(cur.Transcript, l.Started, time.Now())} // it is live: its subagents may be too
+		r.Turn, r.Tool = claude.TranscriptTurn(cur.Transcript, 10*time.Minute)
+		d.Store.Update(id, r.Apply)
 	}
 }
 
@@ -235,57 +228,7 @@ func (d *Daemon) syncLive() {
 // turn finishes while we watch).
 func (d *Daemon) liveStatus(e *store.Entry, l claude.Live) bool {
 	turn, tool := claude.TranscriptTurn(e.Transcript, 10*time.Minute)
-	return d.liveStatusOf(e, l, turn, tool)
-}
-
-// liveStatusOf is liveStatus with the transcript's turn already read.
-func (d *Daemon) liveStatusOf(e *store.Entry, l claude.Live, turn bool, tool string) bool {
-	running := turn
-	changed := false
-	if l.Reported { // Claude Code's own report beats reading the transcript
-		// Busy with the main thread between turns is its subagents at work:
-		// FollowSubagents shows that.
-		running = l.Busy && (turn || len(e.A.Subagents) == 0)
-		if l.Blocked {
-			if e.A.Status != model.Waiting {
-				e.Apply(agent.Asked)
-				e.A.Waiting = &model.Prompt{ID: e.NextPromptID(), Kind: "input",
-					Title: "needs you", Context: "answer it in its own terminal"}
-				return true
-			}
-			return false
-		}
-		if e.A.Status == model.Waiting { // answered elsewhere
-			e.Apply(agent.Working)
-			changed = true
-		}
-	}
-	switch {
-	case running && (e.A.Status != model.Running || e.Background):
-		e.Apply(agent.Working)
-		e.Background = false // the main thread is in a turn again
-		e.A.Activity = nil
-		e.A.Unseen = false
-		changed = true
-	case !running && e.A.Status == model.Running && !e.Background:
-		e.Apply(agent.Done) // also clears the activity
-		e.A.Unseen = true   // a turn finished while we watched
-		changed = true
-	}
-	if running {
-		cur := ""
-		if e.A.Activity != nil {
-			cur = e.A.Activity.Tool
-		}
-		if cur != tool {
-			e.A.Activity = nil
-			if tool != "" {
-				e.A.Activity = &model.Activity{Tool: tool}
-			}
-			changed = true
-		}
-	}
-	return changed
+	return claude.LiveStatus(e, l, turn, tool)
 }
 
 // LiveJSON lists hand-started sessions for GET /v1/live.

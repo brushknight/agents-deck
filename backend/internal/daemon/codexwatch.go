@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/codex"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -98,8 +99,16 @@ func (d *Daemon) syncCodex(threads []codex.Thread) {
 				Title: t.DisplayTitle(), Cwd: t.Cwd, Folder: filepath.Base(t.Cwd), Branch: t.Branch, Model: t.Model}
 			d.Store.Add(e)
 		}
+		// Read the rollout log before the store's lock; fold it in under it.
+		cur, _ := d.Store.Get(id)
+		tail := d.codexSource().Read(cur.Transcript, cur.TranscriptTail)
+		// The app was closed mid-turn: nothing written for a while means it isn't working.
+		quiet := false
+		if st, err := os.Stat(cur.Transcript); err == nil && time.Since(st.ModTime()) > 10*time.Minute {
+			quiet = true
+		}
 		d.Store.Update(id, func(e *store.Entry) bool {
-			changed := codex.Tail(e)
+			changed := applyReport(e, tail)
 			if t.UpdatedAtMs > 0 && e.MarkActiveStep(time.UnixMilli(t.UpdatedAtMs)) { // Codex's own time
 				changed = true
 			}
@@ -109,16 +118,21 @@ func (d *Daemon) syncCodex(threads []codex.Thread) {
 			if t.Branch != "" && t.Branch != e.A.Branch {
 				e.A.Branch, changed = t.Branch, true
 			}
-			// The app was closed mid-turn: nothing written for a while means it isn't working.
-			if e.A.Status == model.Running || e.A.Status == model.Waiting {
-				if st, err := os.Stat(e.Transcript); err == nil && time.Since(st.ModTime()) > 10*time.Minute {
-					e.Apply(agent.Done)
-					changed = true
-				}
+			if quiet && (e.A.Status == model.Running || e.A.Status == model.Waiting) {
+				e.Apply(agent.Done)
+				changed = true
 			}
 			return changed
 		})
 	}
+}
+
+// codexSource reads Codex's rollout logs (the sessions port).
+func (d *Daemon) codexSource() sessions.Source {
+	if d.rollouts != nil {
+		return d.rollouts
+	}
+	return codex.Source{}
 }
 
 // focusExternal opens the thread in the Codex app (codex:// deep link; no Apple events).

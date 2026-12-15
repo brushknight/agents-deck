@@ -26,7 +26,7 @@ func TestTailLifecycle(t *testing.T) {
 		`{"type":"event_msg","payload":{"type":"task_complete"}}`,
 	)
 	e := &store.Entry{Transcript: path}
-	Tail(e)
+	tailOf(e)
 	if e.A.Status != model.Idle || e.A.Unseen || e.A.ModelLabel != "5-codex" || e.A.Context.Window != 258400 {
 		t.Fatalf("after replay: %+v", e.A)
 	}
@@ -36,7 +36,7 @@ func TestTailLifecycle(t *testing.T) {
 		`{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"go test ./...\nmore"}}`,
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":5000,"cached_input_tokens":3000,"output_tokens":400},"last_token_usage":{"input_tokens":4200},"model_context_window":258400}}}`,
 	)
-	Tail(e)
+	tailOf(e)
 	if e.A.Status != model.Running || e.A.Activity == nil || e.A.Activity.Detail != "go test ./..." || e.A.LastPrompt != "add a health check" {
 		t.Fatalf("running: %+v %+v", e.A, e.A.Activity)
 	}
@@ -44,12 +44,12 @@ func TestTailLifecycle(t *testing.T) {
 		t.Fatalf("tokens: %+v %+v", e.A.Tokens, e.A.Context)
 	}
 	write(`{"type":"response_item","payload":{"type":"function_call","name":"request_user_input_async","arguments":"{\"question\":\"which port?\"}"}}`)
-	Tail(e)
+	tailOf(e)
 	if e.A.Status != model.Waiting || e.A.Waiting == nil || e.A.Waiting.Title != "which port?" {
 		t.Fatalf("question: %+v", e.A.Waiting)
 	}
 	write(`{"type":"response_item","payload":{"type":"function_call_output","output":"8080"}}`, `{"type":"event_msg","payload":{"type":"task_complete"}}`)
-	Tail(e)
+	tailOf(e)
 	if e.A.Status != model.Idle || !e.A.Unseen {
 		t.Fatalf("a turn finishing while watched should be hungry: %+v", e.A)
 	}
@@ -75,7 +75,7 @@ func TestTailStartsNearTheEndOfHugeRollouts(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := &store.Entry{Transcript: path}
-	Tail(e)
+	tailOf(e)
 	if e.A.Status != model.Idle || e.A.Unseen {
 		t.Fatalf("one pass should reach the finished turn at the end: %+v", e.A)
 	}
@@ -98,7 +98,7 @@ func TestRolloutLastActive(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := &store.Entry{Transcript: path}
-	Tail(e)
+	tailOf(e)
 	if want := time.Date(2026, 11, 2, 9, 4, 0, 0, time.UTC); !e.A.LastActive.Equal(want) {
 		t.Fatalf("last active %v, want %v", e.A.LastActive, want)
 	}
@@ -118,12 +118,12 @@ func TestTailLastAnswer(t *testing.T) {
 		`{"timestamp":"2026-03-02T10:00:02Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Looking at the router."}]}}`,
 		`{"timestamp":"2026-03-02T10:00:05Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Added **/healthz** in `+"`server.go`"+`."}]}}`,
 	)
-	Tail(e)
+	tailOf(e)
 	if e.A.LastAnswer != "" {
 		t.Fatalf("turn still running: %q", e.A.LastAnswer)
 	}
 	write(`{"timestamp":"2026-03-02T10:00:06Z","type":"event_msg","payload":{"type":"task_complete"}}`)
-	Tail(e)
+	tailOf(e)
 	if e.A.LastAnswer != "Added /healthz in server.go." || e.A.LastAnswerAt.Format(time.RFC3339) != "2026-03-02T10:00:06Z" {
 		t.Fatalf("answer %q at %v", e.A.LastAnswer, e.A.LastAnswerAt)
 	}
@@ -133,7 +133,7 @@ func TestTailLastAnswer(t *testing.T) {
 		`{"timestamp":"2026-03-02T10:01:02Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Working on it."}]}}`,
 		`{"timestamp":"2026-03-02T10:01:03Z","type":"event_msg","payload":{"type":"turn_aborted"}}`,
 	)
-	Tail(e)
+	tailOf(e)
 	if e.A.LastAnswer != "Added /healthz in server.go." {
 		t.Fatalf("aborted turn replaced the answer: %q", e.A.LastAnswer)
 	}
@@ -141,7 +141,7 @@ func TestTailLastAnswer(t *testing.T) {
 		`{"timestamp":"2026-03-02T10:02:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"go on"}]}}`,
 		`{"timestamp":"2026-03-02T10:02:09Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"Added /readyz too.\n\nBoth return 200."}}`,
 	)
-	Tail(e)
+	tailOf(e)
 	if e.A.LastAnswer != "Added /readyz too. Both return 200." {
 		t.Fatalf("answer %q", e.A.LastAnswer)
 	}

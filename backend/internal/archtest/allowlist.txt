@@ -38,12 +38,12 @@ internal/cpuguard calls time.Now                 # P02
 # internal/daemon
 internal/daemon -> internal/accounts             # I10: the daemon dissolves
 internal/daemon -> internal/claude               # I10: hooks, forms, options, session lookups (transcripts read through sessions.Source since I04)
-internal/daemon -> internal/cmux                 # I05 watcher; harness.go until I10
-internal/daemon -> internal/codex                # I05: sessions.Source for Codex
-internal/daemon -> internal/herdr                # I05 watcher; harness.go until I10
+internal/daemon -> internal/cmux                 # I10: the watcher lists sessions, harness.go (reports through sessions since I05)
+internal/daemon -> internal/codex                # I10: the thread list and rate limits (rollouts read through sessions.Source since I05)
+internal/daemon -> internal/herdr                # I10: the watcher reads snapshots, harness.go (reports through sessions since I05)
 internal/daemon -> internal/infrastructure/filestore # history, watched, offdeck # removed by I10
-internal/daemon -> internal/iterm2               # I05
-internal/daemon -> internal/orca                 # I05 watcher; harness.go until I10
+internal/daemon -> internal/iterm2               # I10: focus selects the iTerm tab (no watcher)
+internal/daemon -> internal/orca                 # I10: the watcher reads snapshots, harness.go (reports through sessions since I05)
 internal/daemon -> internal/paths                # I10
 internal/daemon -> internal/proc                 # I10
 internal/daemon -> internal/term                 # I10

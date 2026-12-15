@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"log"
 	"path/filepath"
@@ -14,10 +13,8 @@ import (
 	"unicode"
 
 	"github.com/brushknight/agents-deck/backend/internal/claude"
-	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/orca"
-	"github.com/brushknight/agents-deck/backend/internal/redact"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
@@ -133,49 +130,17 @@ func (d *Daemon) syncOrca(snap orca.Snapshot) {
 			screen, _ = d.orcaClient().Screen(r.t.Handle)
 		}
 		session := d.orcaSession(r.w.Path)
+		rep := orca.Report{Agent: r.a, Terminal: r.t.Handle, Title: orcaTitle(r), Branch: orcaBranch(r.w.Branch),
+			SessionID: session.SessionID, Transcript: session.Transcript, Screen: screen}
 		// The transcript too, as it will be once the session is set below.
-		var tail sessions.Report
 		if cur, ok := d.Store.Get(id); ok && cur.A.Tool == "claude" {
 			path, off := cur.Transcript, cur.Offset
 			if session.SessionID != "" && cur.SessionID != session.SessionID {
 				path, off = session.Transcript, 0
 			}
-			tail = d.source().Read(path, sessions.TranscriptTail{Offset: off})
+			rep.Tail = d.source().Read(path, sessions.TranscriptTail{Offset: off})
 		}
-		d.Store.Update(id, func(e *store.Entry) bool {
-			changed := false
-			if e.OrcaTerminal != r.t.Handle {
-				e.OrcaTerminal = r.t.Handle
-			}
-			if session.SessionID != "" && e.SessionID != session.SessionID {
-				e.SessionID, e.Transcript = session.SessionID, session.Transcript
-				e.TranscriptTail.Reset()
-				changed = true
-			}
-			if e.Transcript != "" && e.A.Tool == "claude" && applyReport(e, tail) { // model, context, tokens, cost
-				changed = true
-			}
-			if t := orcaTitle(r); t != e.A.Title { // renaming the tab in Orca renames the agent
-				e.A.Title, changed = t, true
-			}
-			if b := orcaBranch(r.w.Branch); b != "" && b != e.A.Branch {
-				e.A.Branch, changed = b, true
-			}
-			// The store keeps the prompt clipped and redacted, so compare it so.
-			if p := redact.String(clipText(r.a.Prompt, 280)); r.a.Prompt != "" && p != e.A.LastPrompt {
-				e.A.LastPrompt, changed = p, true
-			}
-			if r.a.UpdatedAt > 0 && e.MarkActiveStep(time.UnixMilli(r.a.UpdatedAt)) { // Orca's own time
-				changed = true
-			}
-			if orcaApply(e, r.a, screen) {
-				changed = true
-			}
-			if subs := orcaSubagents(r.a); !subagentsEqual(subs, e.A.Subagents) {
-				e.A.Subagents, changed = subs, true
-			}
-			return changed
-		})
+		d.Store.Update(id, rep.Apply)
 	}
 }
 
@@ -195,126 +160,6 @@ func (d *Daemon) orcaSession(path string) claude.Live {
 		return claude.Live{}
 	}
 	return found
-}
-
-// orcaApply maps Orca's state onto the agent; screen (may be "") is the
-// terminal's text when a new prompt appeared.
-func orcaApply(e *store.Entry, a orca.Agent, screen string) bool {
-	changed := false
-	switch {
-	case a.State == "working" && !a.Interrupted:
-		if e.A.Status != model.Running {
-			e.Apply(agent.Working)
-			e.A.Unseen = false
-			changed = true
-		}
-		var act *model.Activity
-		if a.ToolName != "" {
-			act = &model.Activity{Tool: a.ToolName, Detail: clipText(a.ToolInput, 200)}
-		}
-		if !activityEqual(act, e.A.Activity) {
-			e.A.Activity, changed = act, true
-		}
-	case a.State == "blocked" || a.State == "waiting":
-		if e.A.Status != model.Waiting || e.OrcaTurn != a.StateStartedAt {
-			e.Apply(agent.Asked)
-			e.A.Waiting = orcaPrompt(e, a, screen)
-			e.OrcaTurn = a.StateStartedAt
-			changed = true
-		}
-	default: // done (or interrupted)
-		if e.A.Status != model.Idle {
-			if e.A.Status == model.Running || e.A.Status == model.Waiting {
-				e.A.Unseen = true // a turn finished while we watched
-			}
-			e.Apply(agent.Done)
-			changed = true
-		}
-	}
-	return changed
-}
-
-// orcaPrompt builds what the agent is asking, with the options read off its
-// screen when they're there.
-func orcaPrompt(e *store.Entry, a orca.Agent, screen string) *model.Prompt {
-	if p := claude.ScreenFormPrompt(e, screen); p != nil {
-		p.Context += " · in Orca" // a question form: its tab on screen
-		return p
-	}
-	if a.ToolName == "" {
-		detail := a.LastAssistantMessage
-		p := &model.Prompt{ID: e.NextPromptID(), Kind: "input", Title: "needs you", Detail: clipText(detail, 2000),
-			Context: "answer it in Orca"}
-		if opts := claude.ParseOptions(screen); len(opts) >= 2 {
-			p.Kind, p.Options = "question", opts
-		}
-		return p
-	}
-	p := claude.PromptFor(e, a.ToolName, orcaToolInput(a.ToolName, a.ToolInput))
-	p.Context = strings.TrimSuffix(p.Context, " · Orca") + " · in Orca"
-	if opts := claude.ParseOptions(screen); len(opts) >= 2 {
-		p.Options = opts
-		if p.Kind == "input" {
-			p.Kind = "question"
-		}
-	} else if p.Kind == "question" && len(p.Options) == 0 {
-		p.Kind = "input"
-	}
-	if p.Kind == "question" && p.Title == "" {
-		p.Title = strings.ToLower(clipText(a.ToolInput, 200))
-	}
-	return p
-}
-
-// orcaToolInput rebuilds a tool input from Orca's one-line summary (the
-// command, path, url or pattern), enough for the prompt's title and detail.
-func orcaToolInput(tool, summary string) json.RawMessage {
-	key := "command"
-	switch tool {
-	case "Read", "Edit", "MultiEdit", "Write", "NotebookEdit":
-		key = "file_path"
-	case "WebFetch":
-		key = "url"
-	case "WebSearch":
-		key = "query"
-	case "Grep", "Glob":
-		key = "pattern"
-	case "AskUserQuestion":
-		b, _ := json.Marshal(map[string]any{"questions": []map[string]any{{"question": summary}}})
-		return b
-	}
-	b, _ := json.Marshal(map[string]string{key: summary})
-	return b
-}
-
-func orcaSubagents(a orca.Agent) []model.Subagent {
-	var out []model.Subagent
-	for _, s := range a.Subagents {
-		if s.State == "done" || s.State == "completed" {
-			continue
-		}
-		out = append(out, model.Subagent{ID: s.ID, Title: s.Description, Type: s.AgentType})
-	}
-	return out
-}
-
-func subagentsEqual(a, b []model.Subagent) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func activityEqual(a, b *model.Activity) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
 }
 
 func orcaTool(agentType string) string {

@@ -31,15 +31,6 @@ func (s *Store) scrub(e *Entry) {
 	}
 }
 
-// CleanPrompt redacts a prompt's text in place, as the store keeps it.
-func CleanPrompt(p *model.Prompt) {
-	if p == nil {
-		return
-	}
-	p.Title = redact.String(p.Title)
-	p.Detail = redact.String(p.Detail)
-	p.Context = redact.String(p.Context)
-	for i := range p.Options {
-		p.Options[i].Label = redact.String(p.Options[i].Label)
-	}
-}
+// CleanPrompt redacts a prompt's text in place, as the store keeps it
+// (redact.Prompt).
+func CleanPrompt(p *model.Prompt) { redact.Prompt(p) }

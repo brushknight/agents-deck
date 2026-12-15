@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/claude"
-	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/herdr"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -150,31 +149,13 @@ func (d *Daemon) syncHerdr(snaps map[string]herdr.Snapshot) {
 		if session.SessionID != "" && cur.SessionID != session.SessionID {
 			path, off = session.Transcript, 0
 		}
-		var tail sessions.Report
-		tool := ""
+		rep := herdr.Report{Agent: r.a, Title: herdrTitle(r), SessionID: session.SessionID,
+			Transcript: session.Transcript, Screen: screen}
 		if path != "" && cur.A.Tool == "claude" {
-			tail = d.source().Read(path, sessions.TranscriptTail{Offset: off})
-			_, tool = claude.TranscriptTurn(path, 10*time.Minute)
+			rep.Tail = d.source().Read(path, sessions.TranscriptTail{Offset: off})
+			_, rep.Tool = claude.TranscriptTurn(path, 10*time.Minute)
 		}
-		d.Store.Update(id, func(e *store.Entry) bool {
-			changed := false
-			e.HerdrPane = r.a.PaneID
-			if session.SessionID != "" && e.SessionID != session.SessionID {
-				e.SessionID, e.Transcript = session.SessionID, session.Transcript
-				e.TranscriptTail.Reset()
-				changed = true
-			}
-			if e.A.Tool == "claude" && applyReport(e, tail) { // model, context, tokens, cost
-				changed = true
-			}
-			if t := herdrTitle(r); t != e.A.Title && e.A.AITitle == "" {
-				e.A.Title, changed = t, true
-			}
-			if dir != "" && dir != e.A.Cwd {
-				e.A.Cwd, e.A.Folder, changed = dir, filepath.Base(dir), true
-			}
-			return herdrApply(e, r.a, tool, screen) || changed
-		})
+		d.Store.Update(id, rep.Apply)
 	}
 }
 
@@ -199,48 +180,6 @@ func (d *Daemon) herdrSession(r herdrRow) claude.Live {
 		}
 	}
 	return claude.Live{}
-}
-
-// herdrApply maps herdr's status onto the agent; tool is the tool call the
-// agent is in (from its transcript), screen (may be "") the pane's text when
-// a new prompt appeared.
-func herdrApply(e *store.Entry, a herdr.Agent, tool, screen string) bool {
-	changed := false
-	switch a.Status {
-	case "working":
-		// herdr gives no times: while it says the agent works, the service
-		// logs now (a Claude agent's transcript, when known, is exact).
-		if e.MarkActiveStep(time.Now().UTC()) {
-			changed = true
-		}
-		if e.A.Status != model.Running {
-			e.Apply(agent.Working)
-			e.A.Unseen = false
-			changed = true
-		}
-		var act *model.Activity
-		if tool != "" {
-			act = &model.Activity{Tool: tool}
-		}
-		if !activityEqual(act, e.A.Activity) {
-			e.A.Activity, changed = act, true
-		}
-	case "blocked":
-		if e.A.Status != model.Waiting || e.HerdrTurn != a.StateChangeSeq {
-			e.Apply(agent.Asked)
-			e.A.Waiting = screenPrompt(e, tool, screen, "herdr")
-			e.HerdrTurn = a.StateChangeSeq
-			changed = true
-		}
-	default: // idle, done (finished, not looked at yet in herdr), unknown
-		unseen := a.Status == "done"
-		if e.A.Status != model.Idle || e.A.Unseen != unseen {
-			e.Apply(agent.Done)
-			e.A.Unseen = unseen
-			changed = true
-		}
-	}
-	return changed
 }
 
 func herdrTool(agent string) string {

@@ -14,7 +14,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"io"
 	"os"
 	"os/exec"
@@ -23,10 +22,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // Home is Codex's data folder.
@@ -162,45 +162,95 @@ type payload struct {
 	} `json:"content"`
 }
 
-// Tail folds rollout lines appended since the last call into the agent.
-func Tail(e *store.Entry) bool {
-	f, err := os.Open(e.Transcript)
+// Source reports Codex threads through the sessions port: what each
+// thread's rollout log gained (Tail), folded in under the store's lock
+// (TailRead.Apply).
+type Source struct{}
+
+var _ sessions.Source = Source{}
+
+// Read is Tail.
+func (Source) Read(transcript string, tail sessions.TranscriptTail) sessions.Report {
+	return Tail(transcript, tail)
+}
+
+// TailRead is what a rollout log gained since an offset, read by Tail
+// before the store's lock is taken; Apply folds it in under the lock.
+type TailRead struct {
+	path  string
+	from  int64  // the offset it was read from
+	reset bool   // the file is shorter than from (cut or replaced): read from 0
+	moved bool   // at is where the read starts (else nothing was read)
+	at    int64  // the offset of data's first byte
+	first bool   // read from the start of the log: history, not news
+	data  []byte // nil: nothing new
+}
+
+// Tail reads what the rollout log at transcript gained since tail, up to
+// one chunk, without touching any agent. A long log read for the first time
+// is read from its last chunk on.
+func Tail(transcript string, tail sessions.TranscriptTail) TailRead {
+	r := TailRead{path: transcript, from: tail.Offset}
+	f, err := os.Open(transcript)
 	if err != nil {
-		return false
+		return r
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return false
+		return r
 	}
-	if st.Size() < e.Offset {
-		e.Offset, e.Pending = 0, ""
+	at := tail.Offset
+	if st.Size() < at {
+		r.reset, at = true, 0
 	}
-	if st.Size() == e.Offset {
-		return false
+	if st.Size() == at {
+		return r
 	}
-	first := e.Offset == 0
+	r.first = at == 0
 	skipPartial := false
-	if first && st.Size() > maxRead {
+	if r.first && st.Size() > maxRead {
 		// Long threads grow rollouts past a gigabyte. Status, model and the
 		// (cumulative) token counts all come from recent lines, so start at
 		// the tail instead of replaying the whole history.
-		e.Offset, skipPartial = st.Size()-maxRead, true
+		at, skipPartial = st.Size()-maxRead, true
 	}
-	if _, err := f.Seek(e.Offset, io.SeekStart); err != nil {
-		return false
+	r.moved, r.at = true, at
+	if _, err := f.Seek(at, io.SeekStart); err != nil {
+		return r
 	}
 	buf, _ := io.ReadAll(io.LimitReader(f, maxRead))
 	if skipPartial {
 		i := bytes.IndexByte(buf, '\n')
 		if i < 0 {
-			return false
+			return r
 		}
-		e.Offset += int64(i + 1)
+		r.at += int64(i + 1)
 		buf = buf[i+1:]
 	}
-	e.Offset += int64(len(buf))
-	data := append([]byte(e.Pending), buf...)
+	r.data = buf
+	return r
+}
+
+// Apply folds the rollout lines read into the agent they were read for. A
+// read taken at another offset or of another log than the agent's now is
+// dropped: the next read takes it.
+func (r TailRead) Apply(e *sessions.Entry) bool {
+	if r.path == "" || e.Transcript != r.path || e.Offset != r.from {
+		return false
+	}
+	if r.reset {
+		e.TranscriptTail.Reset()
+	}
+	if !r.moved {
+		return false
+	}
+	e.Offset = r.at
+	if r.data == nil {
+		return false
+	}
+	e.Offset += int64(len(r.data))
+	data := append([]byte(e.Pending), r.data...)
 	last := bytes.LastIndexByte(data, '\n')
 	if last < 0 {
 		e.Pending = string(data)
@@ -224,12 +274,12 @@ func Tail(e *store.Entry) bool {
 			changed = true
 		}
 		at, _ := time.Parse(time.RFC3339Nano, l.Timestamp)
-		changed = apply(e, l.Type, p, at, first) || changed
+		changed = apply(e, l.Type, p, at, r.first) || changed
 	}
 	return changed
 }
 
-func apply(e *store.Entry, kind string, p payload, at time.Time, replay bool) bool {
+func apply(e *sessions.Entry, kind string, p payload, at time.Time, replay bool) bool {
 	switch kind {
 	case "turn_context":
 		if p.Model != "" {
@@ -310,7 +360,7 @@ func apply(e *store.Entry, kind string, p payload, at time.Time, replay bool) bo
 // LastAnswer: the final message task_complete carries, or else the latest
 // message the model wrote in the turn. A turn with no text keeps the answer
 // before it.
-func finishAnswer(e *store.Entry, last string, at time.Time) {
+func finishAnswer(e *sessions.Entry, last string, at time.Time) {
 	text := e.Answer
 	if strings.TrimSpace(last) != "" {
 		text = last
@@ -336,7 +386,7 @@ func replyText(p payload) string {
 }
 
 // toolCall maps Codex tools onto the board's activity vocabulary.
-func toolCall(e *store.Entry, p payload) bool {
+func toolCall(e *sessions.Entry, p payload) bool {
 	arg := p.Input
 	if arg == "" {
 		arg = p.Args
