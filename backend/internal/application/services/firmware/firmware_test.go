@@ -153,7 +153,7 @@ func newRig() *rig {
 		r.bg.Add(1)
 		go func() { defer r.bg.Done(); fn() }()
 	})
-	r.svc = NewService(r.jobs, r.cat, r.hw)
+	r.svc = NewService(r.jobs, r.cat, nil, r.hw)
 	return r
 }
 

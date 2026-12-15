@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/buildadd"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/buildremove"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -88,28 +90,25 @@ func (a *Admin) listBuilds(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, BuildList{Dir: b.Dir, Builds: list, Skipped: skipped})
 }
 
-// addBuild: POST /admin/v1/firmware/builds, multipart/form-data with the
-// parts manifest (the board's .manifest.json), full (the .bin) and, for a
-// board with Wi-Fi, app (the .app.bin).
-func (a *Admin) addBuild(w http.ResponseWriter, r *http.Request) {
+// takeBuild checks and files a build (POST /admin/v1/firmware/builds, the
+// buildadd command): multipart/form-data with the parts manifest (the
+// board's .manifest.json), full (the .bin) and, for a board with Wi-Fi, app
+// (the .app.bin).
+func (a *Admin) takeBuild(c buildadd.BuildAddCommand) (any, error) {
 	b := a.builds()
 	if b.Dir == "" {
-		writeErr(w, http.StatusServiceUnavailable, "this service keeps no firmware builds")
-		return
+		return nil, refuse(http.StatusServiceUnavailable, "this service keeps no firmware builds")
 	}
-	mt, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	mt, params, err := mime.ParseMediaType(c.ContentType)
 	if err != nil || mt != "multipart/form-data" || params["boundary"] == "" {
-		writeErr(w, http.StatusBadRequest, "send the build as multipart/form-data: manifest, full and app")
-		return
+		return nil, refuse(http.StatusBadRequest, "send the build as multipart/form-data: manifest, full and app")
 	}
-	if r.ContentLength > maxBuildUpload {
-		writeErr(w, http.StatusRequestEntityTooLarge, firmware.ErrTooBig.Error())
-		return
+	if c.Size > maxBuildUpload {
+		return nil, refuse(http.StatusRequestEntityTooLarge, firmware.ErrTooBig.Error())
 	}
-	mr := multipart.NewReader(http.MaxBytesReader(w, r.Body, maxBuildUpload), params["boundary"])
+	mr := multipart.NewReader(c.Parts, params["boundary"])
 	if err := os.MkdirAll(b.Dir, 0o700); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+		return nil, refuse(http.StatusInternalServerError, err.Error())
 	}
 	var manifest []byte
 	files := map[string]string{}
@@ -125,19 +124,16 @@ func (a *Admin) addBuild(w http.ResponseWriter, r *http.Request) {
 		}
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
-			writeErr(w, http.StatusRequestEntityTooLarge, firmware.ErrTooBig.Error())
-			return
+			return nil, refuse(http.StatusRequestEntityTooLarge, firmware.ErrTooBig.Error())
 		}
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, "couldn't read the upload: "+err.Error())
-			return
+			return nil, refuse(http.StatusBadRequest, "couldn't read the upload: "+err.Error())
 		}
 		name := part.FormName()
 		switch name {
 		case "manifest":
 			if manifest != nil {
-				writeErr(w, http.StatusBadRequest, "one manifest per build")
-				return
+				return nil, refuse(http.StatusBadRequest, "one manifest per build")
 			}
 			manifest, err = io.ReadAll(io.LimitReader(part, 1<<20+1))
 			if err == nil && len(manifest) > 1<<20 {
@@ -145,8 +141,7 @@ func (a *Admin) addBuild(w http.ResponseWriter, r *http.Request) {
 			}
 		case "full", "app":
 			if files[name] != "" {
-				writeErr(w, http.StatusBadRequest, "one "+name+" image per build")
-				return
+				return nil, refuse(http.StatusBadRequest, "one "+name+" image per build")
 			}
 			files[name], err = receivePart(b.Dir, part)
 		default:
@@ -154,29 +149,25 @@ func (a *Admin) addBuild(w http.ResponseWriter, r *http.Request) {
 		}
 		part.Close()
 		if errors.As(err, &tooBig) || errors.Is(err, firmware.ErrTooBig) {
-			writeErr(w, http.StatusRequestEntityTooLarge, firmware.ErrTooBig.Error())
-			return
+			return nil, refuse(http.StatusRequestEntityTooLarge, firmware.ErrTooBig.Error())
 		}
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
+			return nil, refuse(http.StatusBadRequest, err.Error())
 		}
 	}
 	if manifest == nil || files["full"] == "" {
-		writeErr(w, http.StatusBadRequest, "a build needs its manifest and its full image (.bin)")
-		return
+		return nil, refuse(http.StatusBadRequest, "a build needs its manifest and its full image (.bin)")
 	}
 	buildsMu.Lock()
 	lb, err := b.Add(manifest, files["full"], files["app"])
 	buildsMu.Unlock()
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+		return nil, refuse(http.StatusBadRequest, err.Error())
 	}
 	if a.Store != nil {
 		a.Store.Touch()
 	}
-	writeJSON(w, http.StatusOK, lb)
+	return lb, nil
 }
 
 // maxBuildUpload: two images and a manifest.
@@ -205,33 +196,31 @@ func receivePart(dir string, part io.Reader) (string, error) {
 	return f.Name(), nil
 }
 
-// removeBuild: DELETE /admin/v1/firmware/builds/{board}/{version}; version
-// "all" removes every build of the board.
-func (a *Admin) removeBuild(w http.ResponseWriter, r *http.Request) {
+// dropBuild removes builds (DELETE /admin/v1/firmware/builds/{board}/{version},
+// the buildremove command); version "all" removes every build of the board.
+func (a *Admin) dropBuild(c buildremove.BuildRemoveCommand) ([]string, error) {
 	b := a.builds()
 	if b.Dir == "" {
-		writeErr(w, http.StatusServiceUnavailable, "this service keeps no firmware builds")
-		return
+		return nil, refuse(http.StatusServiceUnavailable, "this service keeps no firmware builds")
 	}
-	version := r.PathValue("version")
+	version := c.Version
 	if version == "all" {
 		version = ""
 	}
 	buildsMu.Lock()
-	removed, err := b.Remove(r.PathValue("board"), version)
+	removed, err := b.Remove(c.Board, version)
 	buildsMu.Unlock()
 	if err != nil {
 		code := http.StatusNotFound
 		if len(removed) > 0 {
 			code = http.StatusInternalServerError
 		}
-		writeErr(w, code, err.Error())
-		return
+		return nil, refuse(code, err.Error())
 	}
 	if a.Store != nil {
 		a.Store.Touch()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"removed": removed})
+	return removed, nil
 }
 
 // openLocal finds and checks a build made here for board (version "" the
@@ -257,14 +246,13 @@ func usedLocal(v firmware.Verified, file string, size int64) []string {
 	return []string{fmt.Sprintf("Using %s, built on this computer (%s, checked against its manifest; not a release)", file, megabytes(size))}
 }
 
-// deviceInstallLocal installs the build made here on a board of yours:
-// over its USB cable when it is plugged in (the full image at 0x0), else
-// over Wi-Fi (the app image), as the board's status said.
-func (a *Admin) deviceInstallLocal(w http.ResponseWriter, d devices.Device, version string) {
+// deviceInstallLocal checks an install of the build made here on a board
+// of yours: over its USB cable when it is plugged in (the full image at
+// 0x0), else over Wi-Fi (the app image), as the board's status said.
+func (a *Admin) deviceInstallLocal(d devices.Device, version string) (fwsvc.Plan, error) {
 	row, ok := a.deviceRow(d.Name)
 	if !ok || row.State != "active" {
-		writeErr(w, http.StatusConflict, "approve the board first")
-		return
+		return fwsvc.Plan{}, refuse(http.StatusConflict, "approve the board first")
 	}
 	// The same match as the board's line (deviceRows): its board in the
 	// release, else the Hello types the build's manifest lists.
@@ -273,67 +261,55 @@ func (a *Admin) deviceInstallLocal(w http.ResponseWriter, d devices.Device, vers
 		board = lb.Board
 	}
 	if board == "" {
-		writeErr(w, http.StatusNotFound, "no build on this computer is for "+row.Name+" ("+d.Type+")")
-		return
+		return fwsvc.Plan{}, refuse(http.StatusNotFound, "no build on this computer is for "+row.Name+" ("+d.Type+")")
 	}
 	v, code, err := a.openLocal(board, version)
 	if err != nil {
-		writeErr(w, code, err.Error())
-		return
+		return fwsvc.Plan{}, refuse(code, err.Error())
 	}
 	if row.Chip != "" && !firmware.SameChip(row.Chip, v.Chip) {
-		writeErr(w, http.StatusConflict, fmt.Sprintf("the build of %s on this computer is for an %s, and %s is an %s", board, v.Chip, row.Name, row.Chip))
-		return
+		return fwsvc.Plan{}, refuse(http.StatusConflict, fmt.Sprintf("the build of %s on this computer is for an %s, and %s is an %s", board, v.Chip, row.Name, row.Chip))
 	}
 	if j, ok := a.jobs.running(func(j Job) bool { return j.Device == d.Name || (row.Port != "" && j.Port == row.Port) }); ok {
-		writeJSON(w, http.StatusConflict, map[string]any{"error": row.Name + " is already updating", "job": j.ID})
-		return
+		return fwsvc.Plan{}, fwsvc.InTheWay(http.StatusConflict, row.Name+" is already updating", j.ID)
 	}
 	usbPath, wifi, ble := a.boardLinks(d.Name)
 	switch {
 	case usbPath != "" && a.Flasher != nil:
 		if !a.registered(usbPath) {
-			writeErr(w, http.StatusConflict, "its USB port isn't registered: register it in Boards first")
-			return
+			return fwsvc.Plan{}, refuse(http.StatusConflict, "its USB port isn't registered: register it in Boards first")
 		}
 		info, ok := a.portByPath(usbPath)
 		if !ok {
-			writeErr(w, http.StatusConflict, "the board's port isn't there any more")
-			return
+			return fwsvc.Plan{}, refuse(http.StatusConflict, "the board's port isn't there any more")
 		}
-		job := a.localFlash(info, Job{Kind: "board-update", Device: d.Name}, v)
-		writeJSON(w, http.StatusAccepted, job)
+		return a.localFlash(info, Job{Kind: "board-update", Device: d.Name}, v), nil
 	case wifi:
 		switch {
 		case a.OTA == nil || a.Local == nil:
-			writeErr(w, http.StatusConflict, "this copy can't send firmware over Wi-Fi: plug the board in with a USB cable")
-			return
+			return fwsvc.Plan{}, refuse(http.StatusConflict, "this copy can't send firmware over Wi-Fi: plug the board in with a USB cable")
 		case v.AppPath == "":
-			writeErr(w, http.StatusConflict, "this build has no app image for Wi-Fi (.app.bin): plug the board in with a USB cable")
-			return
+			return fwsvc.Plan{}, refuse(http.StatusConflict, "this build has no app image for Wi-Fi (.app.bin): plug the board in with a USB cable")
 		case v.App.Size > link.MaxAppImage:
-			writeErr(w, http.StatusConflict, fmt.Sprintf("this build's app image is %s: an app slot holds %s", megabytes(v.App.Size), megabytes(link.MaxAppImage)))
-			return
+			return fwsvc.Plan{}, refuse(http.StatusConflict, fmt.Sprintf("this build's app image is %s: an app slot holds %s", megabytes(v.App.Size), megabytes(link.MaxAppImage)))
 		}
 		if _, err := a.Local.AddLocalImage(v.Board.Board, v.Version, v.AppPath); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
+			return fwsvc.Plan{}, refuse(http.StatusBadRequest, err.Error())
 		}
-		job := a.firmware().Start(otaPlan(Job{Kind: "board-update", Device: d.Name, Board: v.Board.Board, Version: v.Version, Source: SourceLocal,
+		return otaPlan(Job{Kind: "board-update", Device: d.Name, Board: v.Board.Board, Version: v.Version, Source: SourceLocal,
 			Stage: "offered", Message: "Offering " + v.Version + ", built on this computer, to the board over Wi-Fi"},
-			d.Name, v.Board.Board, v.Version, usedLocal(v, v.OTA.File, v.App.Size)...))
-		writeJSON(w, http.StatusAccepted, job)
+			d.Name, v.Board.Board, v.Version, usedLocal(v, v.OTA.File, v.App.Size)...), nil
 	case ble:
-		writeErr(w, http.StatusConflict, link.ErrOnBluetooth.Error())
+		return fwsvc.Plan{}, refuse(http.StatusConflict, link.ErrOnBluetooth.Error())
 	default:
-		writeErr(w, http.StatusConflict, "the board isn't connected: plug it in with a USB cable to install it")
+		return fwsvc.Plan{}, refuse(http.StatusConflict, "the board isn't connected: plug it in with a USB cable to install it")
 	}
 }
 
 // localFlash writes a checked build's full image over USB as a job.
-func (a *Admin) localFlash(port serialports.Info, base Job, v firmware.Verified) Job {
+func (a *Admin) localFlash(port serialports.Info, base Job, v firmware.Verified) fwsvc.Plan {
 	base.Board, base.Version, base.Source = v.Board.Board, v.Version, SourceLocal
-	return a.firmware().Start(flashPlan(port, base, v.Offset, fwsvc.Image{Path: v.FullPath, Steps: usedLocal(v, v.File, v.Full.Size)}))
+	return flashPlan(port, base, v.Offset, fwsvc.Image{Path: v.FullPath, Steps: usedLocal(v, v.File, v.Full.Size)})
 }
 
 func (a *Admin) registered(path string) bool {
@@ -345,53 +321,43 @@ func (a *Admin) registered(path string) bool {
 	return false
 }
 
-// portFlashLocal: POST /admin/v1/ports/{id}/flash {"board", "version",
-// "source": "local"}: a build made here, its full image at 0x0. The board's
-// chip must be known: from identify (the bootloader answered), or from the
-// agents deck firmware on it.
-func (a *Admin) portFlashLocal(w http.ResponseWriter, p PortRow, board, version string) {
+// portFlashLocal checks POST /admin/v1/ports/{id}/flash {"board",
+// "version", "source": "local"}: a build made here, its full image at 0x0.
+// The board's chip must be known: from identify (the bootloader answered),
+// or from the agents deck firmware on it.
+func (a *Admin) portFlashLocal(p PortRow, board, version string) (fwsvc.Plan, error) {
 	switch {
 	case !p.Registered:
-		writeErr(w, http.StatusForbidden, "register the port first: the service only opens ports you said are yours")
-		return
+		return fwsvc.Plan{}, refuse(http.StatusForbidden, "register the port first: the service only opens ports you said are yours")
 	case a.Flasher == nil:
-		writeErr(w, http.StatusNotImplemented, "this service can't flash boards")
-		return
+		return fwsvc.Plan{}, refuse(http.StatusNotImplemented, "this service can't flash boards")
 	case p.Job != "" || a.held(p.Path):
-		writeJSON(w, http.StatusConflict, map[string]any{"error": "the service is writing to this board right now", "job": p.Job})
-		return
+		return fwsvc.Plan{}, fwsvc.InTheWay(http.StatusConflict, "the service is writing to this board right now", p.Job)
 	case p.State == PortUnplugged:
-		writeErr(w, http.StatusConflict, "the board isn't plugged in")
-		return
+		return fwsvc.Plan{}, refuse(http.StatusConflict, "the board isn't plugged in")
 	}
 	v, code, err := a.openLocal(board, version)
 	if err != nil {
-		writeErr(w, code, err.Error())
-		return
+		return fwsvc.Plan{}, refuse(code, err.Error())
 	}
 	if p.Device != "" {
 		row, ok := a.deviceRow(p.Device)
 		if ok && row.Chip != "" && !firmware.SameChip(row.Chip, v.Chip) {
-			writeErr(w, http.StatusConflict, fmt.Sprintf("the build of %s is for an %s, and %s is an %s", board, v.Chip, row.Name, row.Chip))
-			return
+			return fwsvc.Plan{}, refuse(http.StatusConflict, fmt.Sprintf("the build of %s is for an %s, and %s is an %s", board, v.Chip, row.Name, row.Chip))
 		}
 		if !ok || row.Chip == "" {
-			writeErr(w, http.StatusConflict, "agents deck doesn't know this board's chip: look at it again (identify)")
-			return
+			return fwsvc.Plan{}, refuse(http.StatusConflict, "agents deck doesn't know this board's chip: look at it again (identify)")
 		}
 	} else {
 		chip, ok := a.chipOn(p)
 		if !ok {
-			writeErr(w, http.StatusConflict, "look at the board first (identify), so agents deck knows its chip")
-			return
+			return fwsvc.Plan{}, refuse(http.StatusConflict, "look at the board first (identify), so agents deck knows its chip")
 		}
 		if err := blankFit(v.Full, chip); err != nil {
-			writeErr(w, http.StatusConflict, err.Error())
-			return
+			return fwsvc.Plan{}, refuse(http.StatusConflict, err.Error())
 		}
 	}
-	job := a.localFlash(p.info(), Job{Kind: "flash", Device: p.Device}, v)
-	writeJSON(w, http.StatusAccepted, job)
+	return a.localFlash(p.info(), Job{Kind: "flash", Device: p.Device}, v), nil
 }
 
 // localCandidates: the newest builds made here that fit a chip with this

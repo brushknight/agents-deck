@@ -17,6 +17,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/diagnosticsget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
 	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/logfile"
@@ -77,12 +78,14 @@ func (a *Admin) caller(r *http.Request) access.Caller {
 	return access.Caller{}
 }
 
-// queries is the bus the management API asks its queries on: the
-// diagnostics, for now. A refusal is written to the audit log.
+// queries is the bus the management API asks its queries and sends its
+// commands on: the diagnostics and board firmware, for now. A refusal is
+// written to the audit log.
 func (a *Admin) queries() *bus.Bus {
 	a.busOnce.Do(func() {
 		a.bus = bus.New(nil, adminAudit{a}, nil)
 		diagsvc.Register(a.bus, diagsvc.NewService(deckFacts{a}, adminLog{a}, time.Now))
+		fwsvc.Register(a.bus, a.firmware())
 	})
 	return a.bus
 }
@@ -96,29 +99,32 @@ func writeQueryErr(w http.ResponseWriter, err error) {
 	writeErr(w, http.StatusInternalServerError, err.Error())
 }
 
-// adminAudit writes the audit line for a query the bus refused, in the
-// words the API uses for a refusal.
+// adminAudit writes the audit line the bus writes for a message: every
+// refusal, in the words the API uses for one, and how a command went.
 //
-// Only GET queries are on this bus today, and the listeners' audited wrapper
-// writes no line for a GET, so each refusal gets one line. A command that
-// is not a GET would get a second line from that wrapper: before one goes on
-// this bus, skip requests the wrapper logs (as server's busAudit does with
-// fromHTTP).
+// The bus writes a query's line only when it refuses it, and the listeners'
+// audited wrapper writes no line for a GET, so each refused query gets one
+// line. The wrapper writes the line of every call that changes something,
+// commands included, so the bus writes none for those (Audited): each
+// command gets one line too.
 type adminAudit struct{ a *Admin }
 
-func (x adminAudit) Command(_ context.Context, by access.Caller, action string, err error) {
-	if x.a.Audit == nil {
+func (x adminAudit) Command(ctx context.Context, by access.Caller, action string, err error) {
+	if x.a.Audit == nil || x.a.Audited != nil && x.a.Audited(ctx) {
 		return
 	}
-	e := devices.AuditEntry{Device: by.String(), Action: action, Status: http.StatusInternalServerError}
+	e := devices.AuditEntry{Device: by.String(), Action: action, Status: http.StatusOK}
 	var refused *bus.RefusedError
+	var no *fwsvc.Refusal
 	switch {
 	case errors.As(err, &refused) && !refused.LocalOnly:
 		e.Status, e.Detail = http.StatusForbidden, "refused: "+string(refused.By.Scope)+", needs "+string(refused.Need)
 	case errors.As(err, &refused):
 		e.Status, e.Detail = http.StatusForbidden, err.Error()
+	case errors.As(err, &no):
+		e.Status, e.Detail = no.Status, no.Reason
 	case err != nil:
-		e.Detail = err.Error()
+		e.Status, e.Detail = http.StatusInternalServerError, err.Error()
 	}
 	x.a.Audit.Log(e)
 }

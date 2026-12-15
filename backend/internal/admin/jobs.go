@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/jobcancel"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 )
 
@@ -57,12 +58,11 @@ func (a *Admin) getJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, j)
 }
 
+// cancelJob: POST /admin/v1/jobs/{id}/cancel, the jobcancel command.
 func (a *Admin) cancelJob(w http.ResponseWriter, r *http.Request) {
-	if !a.jobs.book().Cancel(r.PathValue("id")) {
-		writeErr(w, http.StatusConflict, "that job isn't running")
-		return
+	if _, ok := send[jobcancel.JobCancelCommand, struct{}](a, w, r, jobcancel.JobCancelCommand{Job: r.PathValue("id"), Caller: a.caller(r)}); ok {
+		w.WriteHeader(http.StatusAccepted)
 	}
-	w.WriteHeader(http.StatusAccepted)
 }
 
 // events: GET /admin/v1/events, Server-Sent Events. "job" carries a Job
