@@ -95,19 +95,55 @@ var writeCalls = map[string]bool{
 var writeTypes = map[string]bool{"devices.Registry": true, "devices.Tokens": true, "devices.Audit": true, "queue.Queue": true, "store.Store": true}
 
 func TestDirectWritesListed(t *testing.T) {
-	files, err := filepath.Glob("*.go")
+	found, err := scanDirectWrites(".")
 	if err != nil {
 		t.Fatal(err)
 	}
+	seen := map[string]bool{}
+	for k, n := range found {
+		if n > 1 {
+			k = fmt.Sprintf("%s x%d", k, n)
+		}
+		seen[k] = true
+	}
+	var extra, gone []string
+	for k := range seen {
+		if _, ok := directWrites[k]; !ok {
+			extra = append(extra, k)
+		}
+	}
+	for k := range directWrites {
+		if !seen[k] {
+			gone = append(gone, k)
+		}
+	}
+	sort.Strings(extra)
+	sort.Strings(gone)
+	for _, k := range extra {
+		t.Errorf("the CLI writes beside the service, not listed in directWrites: %s", k)
+	}
+	for _, k := range gone {
+		t.Errorf("listed in directWrites, no longer there (take it off): %s", k)
+	}
+}
+
+// scanDirectWrites counts the write calls in dir's Go files, outside tests
+// and serviceFiles, by "file function call".
+func scanDirectWrites(dir string) (map[string]int, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		return nil, err
+	}
 	fset := token.NewFileSet()
 	found := map[string]int{}
-	for _, f := range files {
+	for _, path := range files {
+		f := filepath.Base(path)
 		if strings.HasSuffix(f, "_test.go") || serviceFiles[f] {
 			continue
 		}
-		af, err := parser.ParseFile(fset, f, nil, 0)
+		af, err := parser.ParseFile(fset, path, nil, 0)
 		if err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
 		pkg := map[string]string{} // the name in this file -> the package's
 		for _, im := range af.Imports {
@@ -153,32 +189,7 @@ func TestDirectWritesListed(t *testing.T) {
 			})
 		}
 	}
-	seen := map[string]bool{}
-	for k, n := range found {
-		if n > 1 {
-			k = fmt.Sprintf("%s x%d", k, n)
-		}
-		seen[k] = true
-	}
-	var extra, gone []string
-	for k := range seen {
-		if _, ok := directWrites[k]; !ok {
-			extra = append(extra, k)
-		}
-	}
-	for k := range directWrites {
-		if !seen[k] {
-			gone = append(gone, k)
-		}
-	}
-	sort.Strings(extra)
-	sort.Strings(gone)
-	for _, k := range extra {
-		t.Errorf("the CLI writes beside the service, not listed in directWrites: %s", k)
-	}
-	for _, k := range gone {
-		t.Errorf("listed in directWrites, no longer there (take it off): %s", k)
-	}
+	return found, nil
 }
 
 // configFileReads are config.json owner's methods that never write the
@@ -259,4 +270,28 @@ func configReads(d ast.Decl, pkg map[string]string) map[*ast.CallExpr]bool {
 		}
 	}
 	return out
+}
+
+// The scan itself, on made-up files: aliases, a call made twice, a
+// package-level func, a config.json owner only read, the wiring files and
+// tests skipped, a file only named like the wiring scanned.
+func TestDirectWritesScan(t *testing.T) {
+	found, err := scanDirectWrites(filepath.Join("testdata", "directwrites"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{
+		"cli.go (package) os.Remove":        1,
+		"cli.go aliased os.WriteFile":       1,
+		"cli.go aliased filestore.Write":    1,
+		"cli.go twice os.Remove":            2,
+		"cli.go edits configfile.At":        1,
+		"cli.go handsOn configfile.At":      1,
+		"cli.go owners devices.Registry{}":  1,
+		"cli.go owners tmux.ServerDefaults": 1,
+		"wire_zz.go notWiring os.WriteFile": 1,
+	}
+	if fmt.Sprint(found) != fmt.Sprint(want) {
+		t.Errorf("scan:\n got %v\nwant %v", found, want)
+	}
 }
