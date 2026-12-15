@@ -1,19 +1,18 @@
 package admin
 
 import (
-	"math"
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
+	settingssvc "github.com/brushknight/agents-deck/backend/internal/application/services/settings"
 )
 
 // Settings the service reads often, kept in memory: "stuck after"
 // (config.json "stuckAfter", minutes; 0 turns it off) and whether messages
 // between Claude sessions count as traffic ("countMessages").
 const (
-	MinStuckAfter = 5    // minutes
-	MaxStuckAfter = 1440 // a day
+	MinStuckAfter = settingssvc.MinStuckAfter // minutes
+	MaxStuckAfter = settingssvc.MaxStuckAfter // a day
 )
 
 // cachedSetting is one setting from config.json, read once and then kept in
@@ -47,29 +46,6 @@ func (s *cachedSetting[T]) set(v T) {
 	s.mu.Unlock()
 }
 
-// intFrom reads a whole number; a missing or bad value is def.
-func intFrom(key string, def int, valid func(int) bool) func(map[string]any) int {
-	return func(cfg map[string]any) int {
-		v, ok := cfg[key].(float64)
-		if !ok || v != math.Trunc(v) || !valid(int(v)) {
-			return def
-		}
-		return int(v)
-	}
-}
-
-// boolFrom reads a switch; a missing or bad value is def.
-func boolFrom(key string, def bool) func(map[string]any) bool {
-	return func(cfg map[string]any) bool {
-		if v, ok := cfg[key].(bool); ok {
-			return v
-		}
-		return def
-	}
-}
-
-func validStuckMinutes(m int) bool { return m == 0 || m >= MinStuckAfter && m <= MaxStuckAfter }
-
 // cachedSettings holds the settings kept in memory.
 type cachedSettings struct {
 	stuck    *cachedSetting[int]
@@ -78,8 +54,8 @@ type cachedSettings struct {
 
 func newCachedSettings() *cachedSettings {
 	return &cachedSettings{
-		stuck:    &cachedSetting[int]{from: intFrom("stuckAfter", int(deck.DefaultStuckAfter/time.Minute), validStuckMinutes)},
-		messages: &cachedSetting[bool]{from: boolFrom("countMessages", true)},
+		stuck:    &cachedSetting[int]{from: settingssvc.StuckAfterOf},
+		messages: &cachedSetting[bool]{from: settingssvc.CountMessagesOf},
 	}
 }
 

@@ -59,6 +59,27 @@ type saidError struct {
 func (e *saidError) Error() string { return e.text }
 func (e *saidError) Unwrap() error { return e.kind }
 
+// Refusal is a management API command its service turned down: the status
+// the API answers (an HTTP status, as the audit log keeps them) and why, in
+// the words the API has always used. WithJob: the answer names the job in
+// the way. The firmware and settings services answer these.
+type Refusal struct {
+	Status  int
+	Reason  string
+	Job     string
+	WithJob bool
+}
+
+func (r *Refusal) Error() string { return r.Reason }
+
+// Refuse is a refusal with its status and reason.
+func Refuse(status int, reason string) error { return &Refusal{Status: status, Reason: reason} }
+
+// InTheWay is a refusal that names the job in the way.
+func InTheWay(status int, reason, job string) error {
+	return &Refusal{Status: status, Reason: reason, Job: job, WithJob: true}
+}
+
 // The agent rules (domain/agent).
 var (
 	ErrAgentBusy     = agent.ErrBusy

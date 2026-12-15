@@ -1,0 +1,243 @@
+package settings
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/accountcolor"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/accountdefault"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/settingspatch"
+	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
+)
+
+// memConfig is config.json in memory; it counts the edits.
+type memConfig struct {
+	cfg    map[string]any
+	broken error
+	edits  int
+}
+
+func (m *memConfig) Read() map[string]any { return maps.Clone(m.cfg) }
+func (m *memConfig) Broken() error        { return m.broken }
+func (m *memConfig) Edit(fn func(cfg map[string]any) error) error {
+	if m.broken != nil {
+		return m.broken
+	}
+	c := maps.Clone(m.cfg)
+	if err := fn(c); err != nil {
+		return err
+	}
+	m.edits++
+	m.cfg = c
+	return nil
+}
+
+// host records what the service asks of this computer, in order.
+type host struct {
+	log    []string
+	login  *Login
+	demo   bool
+	noWifi bool
+}
+
+func (h *host) did(f string, a ...any) { h.log = append(h.log, fmt.Sprintf(f, a...)) }
+
+func (h *host) HasLogin() bool { return h.login != nil }
+func (h *host) Login() Login   { return *h.login }
+func (h *host) LoginLater(on bool) {
+	h.did("login %v", on)
+}
+func (h *host) TrayAvailable() bool       { return true }
+func (h *host) TrayEnabled() bool         { return false }
+func (h *host) SetTray(on bool) error     { h.did("tray %v", on); return nil }
+func (h *host) CanReportUsage() bool      { return true }
+func (h *host) ReportUsage(on bool) error { h.did("usage %v", on); return nil }
+func (h *host) HasRegistry() bool         { return true }
+func (h *host) Magic() devices.Magic      { return devices.Magic{} }
+func (h *host) SetMagic(m devices.Magic) error {
+	h.did("magic %v", m.On)
+	return nil
+}
+func (h *host) WifiSSID() string { return "Lab" }
+func (h *host) CanSetWifi() bool { return !h.noWifi }
+func (h *host) SetWifi(ssid, password string, forget bool) error {
+	h.did("wifi %s", ssid)
+	return nil
+}
+func (h *host) SendWifiToUSB() []string         { h.did("send"); return []string{"made-up-board"} }
+func (h *host) StuckAfterChanged(minutes int)   { h.did("stuck %d", minutes) }
+func (h *host) CountMessagesChanged(on bool)    { h.did("messages %v", on) }
+func (h *host) Touch()                          { h.did("touch") }
+func (h *host) GuardChanged(g cpuguard.Setting) { h.did("guard %d", g.Limit) }
+func (h *host) NetworkRunning() bool            { return true }
+func (h *host) ConfigProblem() string           { return "" }
+func (h *host) CLI() CLIState                   { return CLIState{} }
+func (h *host) Demo() bool                      { return h.demo }
+
+type book struct {
+	err error
+	log []string
+}
+
+func (b *book) SetDefault(name string) error { b.log = append(b.log, "default "+name); return b.err }
+func (b *book) SetColor(name, color string) error {
+	b.log = append(b.log, "color "+name+" "+color)
+	return b.err
+}
+
+func rig() (*Service, *memConfig, *host, *book) {
+	cfg := &memConfig{cfg: map[string]any{"term": "tmux"}}
+	h := &host{login: &Login{Kind: "launchd"}}
+	b := &book{}
+	return NewService(cfg, h, b, func() time.Time { return time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC) }), cfg, h, b
+}
+
+func patch(s *Service, body string) (map[string]any, error) {
+	return s.Patch(context.Background(), settingspatch.SettingsPatchCommand{Body: strings.NewReader(body)})
+}
+
+// A patch runs in one order: the magic trick, config.json in one edit,
+// what the service keeps in memory, then usage, Wi-Fi, the tray and start
+// at login, which goes last, after the answer.
+func TestPatchOrder(t *testing.T) {
+	s, cfg, h, _ := rig()
+	res, err := patch(s, `{"magic":{"on":false},"stuckAfterMinutes":45,"countMessages":false,"cpuGuard":{"limit":80},
+		"usageEverySession":true,"wifi":{"ssid":"Lab","password":"correct horse","send":true},"startAtLogin":true,"sound":true}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "magic false|stuck 45|messages false|touch|guard 80|usage true|wifi Lab|send|tray true|login true"
+	if got := strings.Join(h.log, "|"); got != want {
+		t.Errorf("order:\n%s\nwant\n%s", got, want)
+	}
+	if cfg.edits != 1 {
+		t.Errorf("%d edits of config.json, want one", cfg.edits)
+	}
+	if cfg.cfg["term"] != "tmux" || cfg.cfg["sound"] != true || cfg.cfg["stuckAfter"] != 45 {
+		t.Errorf("config: %v", cfg.cfg)
+	}
+	if res["message"] != "The service now starts when you log in. It restarts to apply this." || res["sent"] == nil {
+		t.Errorf("answer: %v", res)
+	}
+	if strings.Contains(fmt.Sprint(cfg.cfg, res), "correct horse") {
+		t.Error("the Wi-Fi password was kept or sent back")
+	}
+}
+
+// A check that fails writes nothing and reaches nothing; the answer is
+// the API's status and words.
+func TestPatchRefusals(t *testing.T) {
+	for body, want := range map[string]string{
+		`nope`:                                     "400 the body is not valid JSON",
+		`{"updates":"weekly"}`:                     `400 updates must be "notify", "auto" or "off"`,
+		`{"stuckAfterMinutes":3}`:                  "400 stuckAfterMinutes is 0 (never) or 5 to 1440",
+		`{"petStep":1}`:                            "400 step must be 1.05 to 3",
+		`{"cpuGuard":{"limit":7},"sound":true}`:    "400 cpuGuard.limit must be 60 to 95",
+		`{"wifi":{"ssid":"x","password":"short"}}`: "400 a Wi-Fi password has 8 to 63 characters (or 64 hex digits); leave it empty for an open network",
+	} {
+		s, cfg, h, _ := rig()
+		_, err := patch(s, body)
+		var no *apperrors.Refusal
+		if !errors.As(err, &no) || fmt.Sprintf("%d %s", no.Status, no.Reason) != want {
+			t.Errorf("%s: %v, want %s", body, err, want)
+		}
+		if cfg.edits != 0 || len(h.log) != 0 {
+			t.Errorf("%s: %d edits, %v", body, cfg.edits, h.log)
+		}
+	}
+	s, _, h, _ := rig()
+	h.login = nil
+	if _, err := patch(s, `{"startAtLogin":true}`); err == nil || err.Error() != "starting at login is not available on this platform" {
+		t.Errorf("no login: %v", err)
+	}
+	// A broken config.json: nothing kept in memory changes.
+	s, cfg, h, _ := rig()
+	cfg.broken = errors.New("config.json was broken when the service started")
+	_, err := patch(s, `{"stuckAfterMinutes":45,"sound":true}`)
+	var no *apperrors.Refusal
+	if !errors.As(err, &no) || no.Status != 500 || no.Reason != cfg.broken.Error() || len(h.log) != 0 {
+		t.Errorf("broken: %v %v", err, h.log)
+	}
+}
+
+// Wi-Fi that can't be set is refused after config.json was written, as it
+// always was.
+func TestPatchWifiAfterConfig(t *testing.T) {
+	s, cfg, h, _ := rig()
+	h.noWifi = true
+	_, err := patch(s, `{"sound":true,"wifi":{"ssid":"Lab","password":"correct horse"}}`)
+	var no *apperrors.Refusal
+	if !errors.As(err, &no) || no.Status != 503 || cfg.cfg["sound"] != true {
+		t.Errorf("%v %v", err, cfg.cfg)
+	}
+}
+
+// The accounts: a demo deck changes none and reads no body, an unknown
+// name is 404, and a change tells the screens.
+func TestAccounts(t *testing.T) {
+	s, _, h, b := rig()
+	ctx := context.Background()
+	if _, err := s.AccountColor(ctx, accountcolor.AccountColorCommand{Account: "work", Body: strings.NewReader(`{"color":"yellow"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AccountDefault(ctx, accountdefault.AccountDefaultCommand{Account: "side"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(b.log, "|") != "color work yellow|default side" || strings.Join(h.log, "|") != "touch|touch" {
+		t.Errorf("%v %v", b.log, h.log)
+	}
+	if _, err := s.AccountColor(ctx, accountcolor.AccountColorCommand{Account: "work", Body: strings.NewReader(`{"color":"orange"}`)}); err == nil ||
+		err.Error() != "color must be one of the hat colours" {
+		t.Errorf("orange: %v", err)
+	}
+	b.err = fmt.Errorf("wrapped: %w", ErrNoAccount)
+	if _, err := s.AccountDefault(ctx, accountdefault.AccountDefaultCommand{Account: "nobody"}); err == nil || err.Error() != "no account called nobody" {
+		t.Errorf("nobody: %v", err)
+	}
+	b.err = errors.New("account folder: give a full path")
+	var no *apperrors.Refusal
+	if _, err := s.AccountDefault(ctx, accountdefault.AccountDefaultCommand{Account: "side"}); !errors.As(err, &no) || no.Status != 400 {
+		t.Errorf("bad: %v", err)
+	}
+	h.demo, h.log, b.log = true, nil, nil
+	body := &unread{}
+	if _, err := s.AccountColor(ctx, accountcolor.AccountColorCommand{Account: "work", Body: body}); err == nil ||
+		err.Error() != "a demo deck doesn't change your accounts" || body.read || len(b.log) != 0 || len(h.log) != 0 {
+		t.Errorf("demo: %v %v %v", err, b.log, h.log)
+	}
+}
+
+type unread struct{ read bool }
+
+func (u *unread) Read([]byte) (int, error) { u.read = true; return 0, io.EOF }
+
+// Every message here needs admin and works on this computer only.
+func TestLocalOnly(t *testing.T) {
+	b := bus.New(nil, nil, nil)
+	s, _, _, _ := rig()
+	Register(b, s)
+	msgs := b.Messages()
+	if len(msgs) != 4 {
+		t.Fatalf("%d messages", len(msgs))
+	}
+	for _, m := range msgs {
+		if m.Need() != access.Admin || m.Surface() != access.Local {
+			t.Errorf("%s: %s on %s", m.Name(), m.Need(), m.Surface())
+		}
+	}
+	net := access.Caller{Kind: access.KindDevice, Name: "desk-panel"}.Holding(access.Admin, access.Network)
+	if _, err := bus.Send[settingspatch.SettingsPatchCommand, map[string]any](context.Background(), b,
+		settingspatch.SettingsPatchCommand{Body: strings.NewReader(`{}`), Caller: net}); !errors.Is(err, apperrors.ErrLocalOnly) {
+		t.Errorf("from the network: %v", err)
+	}
+}
