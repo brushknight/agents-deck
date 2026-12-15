@@ -1,11 +1,14 @@
 package queue
 
 import (
+	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 )
 
@@ -108,5 +111,84 @@ func TestQueue_WorkerChecksAgainUnderTheLock(t *testing.T) {
 	}
 	if it, ok := d.q.Next("a1"); !ok || it.Text != "queued" {
 		t.Errorf("the queued prompt isn't back: %+v %v", it, ok)
+	}
+}
+
+// When the worker saves that a queued prompt was typed, the prompt is in
+// flight already, and the agent is still the worker's: a queue-mode prompt sent then
+// waits for the agent, sees the prompt in flight and is queued.
+func TestQueue_InFlightBeforeTheSave(t *testing.T) {
+	d := newDeck(t)
+	d.q.Add("a1", "queued", "web", false)
+	answer := make(chan Sent, 1)
+	var arm atomic.Bool
+	var inFlight, held bool
+	now := d.now
+	d.p.Now = func() time.Time {
+		// The worker asks the time for the save (Queue.Typed).
+		if arm.CompareAndSwap(true, false) {
+			inFlight = d.s.m.InFlight("a1")
+			ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+			if unlock, err := d.term.locks.LockContext(ctx, "a1"); err == nil {
+				unlock()
+			} else {
+				held = true
+			}
+			cancel()
+			go func() {
+				sent, err := d.send(t, prompt.Queue, "at once?")
+				if err != nil {
+					t.Error(err)
+				}
+				answer <- sent
+			}()
+		}
+		return now
+	}
+	arm.Store(true)
+	d.s.Deliver(now)
+	sent := <-answer
+	if !inFlight || !held {
+		t.Errorf("when the worker saved that it was typed: in flight %v, the agent held %v", inFlight, held)
+	}
+	if sent.Now || !sent.Queued {
+		t.Errorf("%+v, typed %q", sent, d.term.got())
+	}
+	if got := d.term.got(); len(got) != 1 || got[0] != `a1 "queued" false` {
+		t.Errorf("typed %q", got)
+	}
+}
+
+// The worker reads how many lines to empty once the agent is its own: a
+// queue-mode prompt that went in at once while it waited, and whose Enter
+// failed after the paste, left text in the box, and the worker's prompt is
+// typed into the emptied box.
+func TestQueue_WorkerReadsTheLinesUnderTheLock(t *testing.T) {
+	d, c := cleanDeck(t)
+	d.q.Add("a1", "queued", "web", false)
+	release := d.term.locks.Lock("a1") // another action holds the agent
+	done := make(chan struct{})
+	go func() { d.s.Deliver(d.now); close(done) }()
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		if _, ok := d.q.Next("a1"); !ok {
+			break // taken from the file: the worker now waits for the agent
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the worker never took the queued prompt")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	p := d.p
+	p.Locks = nil // this test holds the agent
+	d.s = New(d.s.m, func() Parts { return p })
+	c.fail = partly
+	if _, err := d.send(t, prompt.Queue, "pasted\nno Enter"); !errors.Is(err, apperrors.ErrTypedPartly) {
+		t.Fatalf("%v", err)
+	}
+	release()
+	<-done
+	c.want(t, "clean")
+	if len(c.lines) != 1 || c.lines[0] != 2 {
+		t.Errorf("lines %v", c.lines)
 	}
 }

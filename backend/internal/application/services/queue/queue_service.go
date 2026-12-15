@@ -680,11 +680,18 @@ func (s *Service) deliverOne(p Parts, id string, now time.Time, typing bool) boo
 		if err := p.Queue.PutBack(it); err != nil {
 			d.unsave(it, true, err)
 		}
+		log.Printf("queue %s: %s not delivered: a prompt went in at once meanwhile; back in the queue", id, it.ID)
 		return false
 	}
 	err = p.promptLocked(id, it.Text, d.lines(id))
 	d.typed(id, it.Text, err)
 	if err == nil {
+		// In flight before the file is told, and before the agent is let
+		// go: a queue-mode prompt that gets the agent after this sees it
+		// in flight and waits for its turn, wherever the unlock goes.
+		d.mu.Lock()
+		d.sent[id] = sentMark{since: e.A.StatusSince, at: now, item: it}
+		d.mu.Unlock()
 		if err := p.Queue.Typed(it.ID, p.now()); err != nil {
 			// Typed in, but the file can't say so: if the deck stops before
 			// its turn ends, the next start types it in again.
@@ -695,7 +702,6 @@ func (s *Service) deliverOne(p Parts, id string, now time.Time, typing bool) boo
 	defer d.mu.Unlock()
 	switch {
 	case err == nil:
-		d.sent[id] = sentMark{since: e.A.StatusSince, at: now, item: it}
 		delete(d.retry, id)
 		log.Printf("queue %s: delivered %s", id, it.ID)
 		auditQueue(p, it, "deliver queued prompt", auditDone, "")
