@@ -15,7 +15,7 @@
 # a line. When the list is empty, 0.8.0 RC1 can be cut.
 
 # cmd/agentctl
-cmd/agentctl -> internal/link/linkpb             # T03: link sim asks for field groups through the adapter
+cmd/agentctl -> internal/link/linkpb             # T05: link sim asks for field groups through the adapter
 
 # internal/admin
 internal/admin -> internal/link                  # M04: link ports and the hub become commands
@@ -39,7 +39,7 @@ internal/daemon -> internal/tmux                 # I09: the launcher adapter, th
 internal/daemon -> os/exec                       # I09
 
 # internal/link
-internal/link -> internal/server                 # D05, T03 (Dispatch, and PairBoard: a wrapper of the device service)
+internal/link -> internal/server                 # T01: BoardCall (the routes' answers) and PairBoard leave the HTTP package
 
 # internal/node
 internal/node calls os.Rename                    # removed by N02

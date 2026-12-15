@@ -171,8 +171,9 @@ the request's `seq`: `Result` (the web API's status code and error text) or a ty
 
 `Result.code` is the HTTP status the web API would give: 204 done, 400 bad request, 403 beyond the
 board's scope (or not approved yet), 404 no such agent, 409 the prompt changed, 501 not available,
-500 failed. Commands run through the same code as the web API and are logged in the deck's audit log
-under the board's name.
+500 failed. Each command goes on the deck's command bus with the board as the caller, with the scope the
+deck gave it, as the web API's command for that endpoint does: the same rules, body limits and answers,
+and one line in the deck's audit log under the board's name.
 
 ## Pairing and Wi-Fi
 

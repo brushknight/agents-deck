@@ -57,7 +57,7 @@ type mcpAnswer struct {
 
 // mcpDo sends a tool's command m as route, in the order the API took for
 // it: the caller's scope (mcpCheck), another machine's
-// agent (the call goes there: mcpRemote), the body as the route read it,
+// agent (the call goes there: remoteCall), the body as the route read it,
 // ready (what the route checks in it before it sends, a 400), then the
 // command, under the route's one audit line. answer is the status and
 // detail of a command that went through (nil: 204, none). remote is set,
@@ -75,8 +75,8 @@ func mcpDo[M bus.Message, R any](s *Server, who devices.Device, route mcpRoute, 
 	if route.body == nil {
 		raw = nil
 	}
-	if id, rest, ok := s.remoteAgent(route.path); ok && mcpShaped(route.path) {
-		a := s.mcpRemote(who, route.method, route.path, id, rest, raw)
+	if id, rest, ok := s.remoteAgent(route.path); ok && shapedPath(route.path) {
+		a := s.remoteCall(who, route.method, route.path, id, rest, raw)
 		if a.code >= 300 {
 			return r, nil, answerError(a.code, a.body)
 		}
@@ -115,7 +115,7 @@ func mcpRemoteAsk[M bus.Message](s *Server, who devices.Device, m M, path string
 	}
 	defer s.seen(who)
 	id, rest, _ := s.remoteAgent(path)
-	a := s.mcpRemote(who, http.MethodGet, path, id, rest, nil)
+	a := s.remoteCall(who, http.MethodGet, path, id, rest, nil)
 	if a.code >= 300 {
 		return nil, answerError(a.code, a.body)
 	}
@@ -126,14 +126,14 @@ func mcpRemoteAsk[M bus.Message](s *Server, who devices.Device, m M, path string
 // id no deck makes never is: it stays here, where nothing has that id.
 func (s *Server) isRemote(path string) bool {
 	_, _, ok := s.remoteAgent(path)
-	return ok && mcpShaped(path)
+	return ok && shapedPath(path)
 }
 
-// mcpShaped: every id in a tool's route path is one the deck makes (an
+// shapedPath: every id in a tool's route path is one the deck makes (an
 // agent id, with its machine's tag for another machine's agent; a queue or
 // session id as one part), so the path reads as the route it stands for.
 // An id a caller sent with a "/", "?", "#", "%" or ".." in it doesn't.
-func mcpShaped(path string) bool {
+func shapedPath(path string) bool {
 	if rest, ok := strings.CutPrefix(path, "/v1/agents/"); ok {
 		id, call, _ := strings.Cut(rest, "/")
 		return model.ValidID(id) && agentCall(call)
@@ -155,7 +155,7 @@ func mcpShaped(path string) bool {
 // before the caller's own check, so a "/" in an id still asks for admin.
 // A call that passes never goes to another machine (isRemote, mcpDo).
 func (s *Server) mcpOddCheck(who devices.Device, route mcpRoute) error {
-	if mcpShaped(route.path) {
+	if shapedPath(route.path) {
 		return nil
 	}
 	u, err := url.ParseRequestURI(route.path)
@@ -193,11 +193,11 @@ func (s *Server) mcpLine(who devices.Device, route mcpRoute, status int, note st
 	s.logCall(deviceCaller(who).String(), route.method, route.path, status, note)
 }
 
-// mcpRemote sends a call for another machine's agent (id) there, as the
+// remoteCall sends a call for another machine's agent (id) there, as the
 // API sends a request (forward): the edit rule for a rank or project
 // first, then the call with the body it was sent. A change also gets the
 // API's own line for it, beside the forward line.
-func (s *Server) mcpRemote(who devices.Device, method, path, id, rest string, raw []byte) mcpAnswer {
+func (s *Server) remoteCall(who devices.Device, method, path, id, rest string, raw []byte) mcpAnswer {
 	by := deviceCaller(who)
 	code, err := s.remoteEdit(by, method, id, rest, func() []byte { return raw })
 	var out []byte

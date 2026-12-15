@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -13,7 +14,8 @@ import (
 )
 
 // ServerDeck is the daemon behind a session: its store, its device registry
-// and its web API, through Server.Dispatch (same scopes, same audit log).
+// and its bus (Server.BoardCall: the web API's scopes, audit lines and
+// answers).
 type ServerDeck struct{ S *server.Server }
 
 func (d ServerDeck) Snapshot() model.State { return d.S.DeckModel().Snapshot() }
@@ -42,8 +44,14 @@ func (d ServerDeck) Board(id, typ, fw string) (devices.Device, error) {
 
 func (d ServerDeck) Device(name string) (devices.Device, bool) { return d.S.Devices.Get(name) }
 
-func (d ServerDeck) Do(dev devices.Device, method, path string, body []byte) (int, []byte) {
-	return d.S.Dispatch(dev, method, path, body)
+// Call runs a board's command or query on the server's bus, as the board.
+func (d ServerDeck) Call(dev devices.Device, m bus.Message, body any) (int, []byte) {
+	return d.S.BoardCall(dev, m, body)
+}
+
+// Read answers a board's read of a route with no query on the bus yet.
+func (d ServerDeck) Read(dev devices.Device, route string) (int, []byte) {
+	return d.S.BoardRead(dev, route)
 }
 
 // Audit appends to the deck's audit log (the firmware download).
