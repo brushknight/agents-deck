@@ -20,3 +20,12 @@ type Store interface {
 	// WriteJSON replaces the file at path with v as JSON.
 	WriteJSON(path string, v any) error
 }
+
+// Files reads JSON state files and writes files as they are given, for
+// files that keep a layout of their own (history.json, watched.json).
+type Files interface {
+	// ReadJSON is Store.ReadJSON.
+	ReadJSON(path string, v any) error
+	// Write replaces the file at path with data, readable by the owner only.
+	Write(path string, data []byte) error
+}

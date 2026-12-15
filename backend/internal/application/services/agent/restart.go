@@ -1,4 +1,4 @@
-package daemon
+package agent
 
 import (
 	"log"
@@ -9,9 +9,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/proc"
 	"github.com/brushknight/agents-deck/backend/internal/store"
-	"github.com/brushknight/agents-deck/backend/internal/tmux"
 )
 
 // Restarting an agent quits its Claude session and resumes THE SAME
@@ -26,19 +24,12 @@ import (
 // Every restart runs detached, after restartDelay, so the request answers
 // first, even when an agent asks to restart itself.
 
-// Timings and the tmux and process calls, variables so tests can replace them.
+// Timings, variables so tests can shorten them.
 var (
 	restartDelay  = time.Second      // the request answers before anything stops
 	restartQuit   = 10 * time.Second // how long a clean /exit may take before the pane is killed
 	restartGap    = 3 * time.Second  // between agents in a restart of every idle agent
 	restartVerify = 20 * time.Second // how long the resumed Claude has to come up on its session
-
-	rsPanePID = tmux.PanePID
-	rsSend    = tmux.SendKeys
-	rsKill    = tmux.Kill
-	rsHas     = func(name string) bool { return tmux.Sessions()[name] }
-	rsNew     = tmux.NewSession
-	rsAlive   = proc.Alive
 )
 
 // restarts are the agents with a restart scheduled or running, and the last
@@ -73,7 +64,7 @@ func (r *restarts) done(res model.RestartResult) {
 
 // RestartStatus is an agent's latest restart: restarting while it runs, then
 // restarted or failed (and why). Result "" when it never restarted.
-func (d *Daemon) RestartStatus(id string) model.RestartResult {
+func (d *Lifecycle) RestartStatus(id string) model.RestartResult {
 	d.restarting.mu.Lock()
 	defer d.restarting.mu.Unlock()
 	return d.restarting.last[id]
@@ -101,7 +92,7 @@ func check(e store.Entry, force bool) (result, why string) {
 // Restart schedules one agent's restart and answers at once: restarting,
 // skipped, or failed when it has no session to resume. dry: only say what
 // would happen. Nothing is touched unless the answer is restarting.
-func (d *Daemon) Restart(id string, force, dry bool) model.RestartResult {
+func (d *Lifecycle) Restart(id string, force, dry bool) model.RestartResult {
 	e, ok := d.Store.Get(id)
 	if !ok {
 		return model.RestartResult{ID: id, Result: model.RestartFailed, Reason: "no such agent"}
@@ -131,7 +122,7 @@ func (d *Daemon) Restart(id string, force, dry bool) model.RestartResult {
 // RestartIdle restarts every idle agent the deck can restart, one at a time,
 // restartGap apart; the rest are skipped (or failed: no session) with why.
 // It answers at once. One agent failing never stops the others.
-func (d *Daemon) RestartIdle(dry bool) []model.RestartResult {
+func (d *Lifecycle) RestartIdle(dry bool) []model.RestartResult {
 	entries := d.Store.Entries()
 	sort.Slice(entries, func(i, j int) bool { return entries[i].A.Slot < entries[j].A.Slot })
 	var out []model.RestartResult
@@ -170,13 +161,13 @@ func (d *Daemon) RestartIdle(dry bool) []model.RestartResult {
 	return out
 }
 
-func (d *Daemon) finish(res model.RestartResult) {
+func (d *Lifecycle) finish(res model.RestartResult) {
 	d.restarting.done(res)
 	d.report(res)
 }
 
 // report logs and audits a restart's outcome.
-func (d *Daemon) report(res model.RestartResult) {
+func (d *Lifecycle) report(res model.RestartResult) {
 	line := res.Result
 	if res.Reason != "" {
 		line += ": " + res.Reason
@@ -193,12 +184,14 @@ func (d *Daemon) report(res model.RestartResult) {
 // with force, or when it doesn't quit in time, the pane is killed, as a
 // handoff does. There is exactly one way to start it again: --resume <the
 // session id it had>.
-func (d *Daemon) restartNow(id string, force bool) model.RestartResult {
+func (d *Lifecycle) restartNow(id string, force bool) model.RestartResult {
 	// The agent's lock is held from the check until Claude is started again,
 	// so no prompt or answer is typed into the Claude that is quitting. The
 	// wait for it to come back runs without it.
-	unlock := d.agents.Lock(id)
+	unlock := d.Locks.Lock(id)
 	defer unlock()
+	// The deck's tmux server, as a restart reaches it.
+	rsPanePID, rsSend, rsKill, rsHas, rsNew, rsAlive := d.Server.PanePID, d.Server.Send, d.Server.Kill, d.Server.Has, d.Server.Start, d.Server.Alive
 	e, ok := d.Store.Get(id)
 	if !ok {
 		return model.RestartResult{ID: id, Result: model.RestartFailed, Reason: "no such agent"}
@@ -212,15 +205,15 @@ func (d *Daemon) restartNow(id string, force bool) model.RestartResult {
 	pid := rsPanePID(name)
 	if pid > 0 && !force && e.A.Status != model.Exited {
 		_ = rsSend(name, "/exit", "Enter")
-		waitFor(func() bool { return !rsAlive(pid) && !rsHas(name) }, restartQuit)
+		d.waitFor(func() bool { return !rsAlive(pid) && !rsHas(name) }, restartQuit)
 	}
 	if rsHas(name) {
 		_ = rsKill(name)
 		if pid > 0 {
-			waitFor(func() bool { return !rsAlive(pid) }, restartQuit)
+			d.waitFor(func() bool { return !rsAlive(pid) }, restartQuit)
 		}
 	}
-	started := time.Now().UTC()
+	started := d.Now().UTC()
 	d.Store.Update(id, func(x *store.Entry) bool {
 		x.Apply(agent.Launched)
 		x.Menu = false
@@ -228,14 +221,14 @@ func (d *Daemon) restartNow(id string, force bool) model.RestartResult {
 		x.A.StartedAt = started // the "still creating" grace period
 		return true
 	})
-	if err := rsNew(name, e.A.Cwd, agentEnv(id), d.claudeArgv(explicitTitle(e), accountOf(e), []string{"--resume", session})); err != nil {
+	if err := rsNew(name, e.A.Cwd, d.Commands.Env(id), d.Commands.Claude(explicitTitle(e), d.Commands.AccountOf(e.Account, e.Transcript), []string{"--resume", session})); err != nil {
 		return d.resumeFailed(id, session, "resume failed: "+err.Error())
 	}
 	unlock() // started: a prompt now waits for Claude's status, not for this lock
 	// It came back on the same conversation? Claude quitting (a session it
 	// can't resume) or reporting another session id is a failed resume.
 	var why string
-	waitFor(func() bool {
+	d.waitFor(func() bool {
 		x, ok := d.Store.Get(id)
 		switch {
 		case !ok:
@@ -257,7 +250,7 @@ func (d *Daemon) restartNow(id string, force bool) model.RestartResult {
 		}
 	}
 	if why != "" {
-		defer d.agents.Lock(id)() // the session it kills is the agent's
+		defer d.Locks.Lock(id)() // the session it kills is the agent's
 		return d.resumeFailed(id, session, why)
 	}
 	res.Result = model.RestartDone
@@ -267,10 +260,10 @@ func (d *Daemon) restartNow(id string, force bool) model.RestartResult {
 // resumeFailed leaves the agent ended, on the session it had, so agentctl
 // resume can try again; a session that came up anyway is stopped, never
 // kept. Nothing new is started.
-func (d *Daemon) resumeFailed(id, session, why string) model.RestartResult {
+func (d *Lifecycle) resumeFailed(id, session, why string) model.RestartResult {
 	e, _ := d.Store.Get(id)
-	if e.TmuxName != "" && rsHas(e.TmuxName) {
-		_ = rsKill(e.TmuxName)
+	if e.TmuxName != "" && d.Server.Has(e.TmuxName) {
+		_ = d.Server.Kill(e.TmuxName)
 	}
 	d.Store.Update(id, func(x *store.Entry) bool {
 		x.SessionID = session // a fresh session never replaces it
@@ -281,8 +274,8 @@ func (d *Daemon) resumeFailed(id, session, why string) model.RestartResult {
 	return model.RestartResult{ID: id, Title: agentTitle(e), Result: model.RestartFailed, Reason: why}
 }
 
-func waitFor(ok func() bool, limit time.Duration) {
-	for end := time.Now().Add(limit); time.Now().Before(end); {
+func (d *Lifecycle) waitFor(ok func() bool, limit time.Duration) {
+	for end := d.Now().Add(limit); d.Now().Before(end); {
 		if ok() {
 			return
 		}

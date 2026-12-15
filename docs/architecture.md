@@ -236,6 +236,13 @@ What is in now: the bus, with these on it:
   and the bus writes them in place of its own line; a call stopped at a wrong argument writes none, as
   before. None waits for an agent's lock: a start has no agent yet, and a restart answers at once and
   takes the lock itself when it stops the agent, a second later.
+- The rules of an agent's life on the deck's own tmux server are in `services/agent` (`Lifecycle`):
+  start, restart on its own conversation, restore after the server or the computer went down (by hand,
+  or at once with restore `auto`), resume, hand over to another Claude account, and which agents count
+  as lost when the deck starts. The daemon builds it over its store and its agent locks, and gives it
+  the tmux server, the login shell and Claude's accounts through `ports/out/launcher`. What is left of
+  `internal/daemon` is adapters: the watchers, the tick that reads tmux, focus and the hooks. Its
+  history, watched and off-deck files go through `statefile.Files`.
 
 - Who may talk to the deck from Telegram is `domain/chat`: only the paired account, only from an
   approved chat, and never a sender that is ignored. `Book.Admit` decides what the bot does with each
