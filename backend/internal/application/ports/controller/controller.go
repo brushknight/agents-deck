@@ -37,6 +37,14 @@ type Prompter interface {
 	Prompt(id, text string, interrupt bool) error
 }
 
+// CleanPrompter types a prompt into an emptied input box, after the queue
+// left text there (a crash or a failed send between the paste and Enter):
+// it empties lines lines first (daemon.PromptClean). A Prompter without it
+// types such a prompt as any other. It takes the agent's lock itself.
+type CleanPrompter interface {
+	PromptClean(id, text string, lines int) error
+}
+
 // HeldPrompter is a Locker whose Prompt and Type take the agent's lock
 // themselves. PromptHeld and TypeHeld do the same with the lock already
 // held by the caller (the bus, the queue worker), so they don't wait on
@@ -45,6 +53,13 @@ type HeldPrompter interface {
 	Locker
 	PromptHeld(id, text string, interrupt bool) error
 	TypeHeld(id, text string) error
+}
+
+// CleanHeldPrompter is CleanPrompter with the agent's lock already held by
+// the caller (the queue worker): PromptCleanHeld doesn't wait on it. Only a
+// CleanHeldPrompter types a prompt clean under the held lock.
+type CleanHeldPrompter interface {
+	PromptCleanHeld(id, text string, lines int) error
 }
 
 // Typer types a prompt into a session even while the agent works ("mode":

@@ -639,9 +639,10 @@ const formSettle = 1500 * time.Millisecond
 func (d *Daemon) Locks() *agentlock.Locks { return &d.agents }
 
 var (
-	_ controller.Controller   = (*Daemon)(nil)
-	_ controller.Locker       = (*Daemon)(nil)
-	_ controller.HeldPrompter = (*Daemon)(nil)
+	_ controller.Controller        = (*Daemon)(nil)
+	_ controller.Locker            = (*Daemon)(nil)
+	_ controller.HeldPrompter      = (*Daemon)(nil)
+	_ controller.CleanHeldPrompter = (*Daemon)(nil)
 )
 
 // Answer types the chosen option into the agent's terminal. The caller holds

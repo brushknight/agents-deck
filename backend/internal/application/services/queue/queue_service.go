@@ -13,6 +13,7 @@ import (
 	"errors"
 	"log"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -114,6 +115,11 @@ type Marks struct {
 	retry    map[string]time.Time // typing failed: not before then
 	missing  map[string]time.Time // off the deck since
 	unsaved  map[string]unsaved   // by prompt id: a put-back or done-mark not saved yet
+	// clean: agents whose input box may hold a queued prompt pasted without
+	// Enter (a crash or a failed send), by agent: the lines to empty before
+	// the next prompt is typed, whichever it is (CleanHeldPrompter). In
+	// memory only.
+	clean map[string]int
 }
 
 type sentMark struct {
@@ -148,8 +154,38 @@ type heldMark struct {
 // Why a queue holds, for list_queue and the agent's details.
 const (
 	HeldNotTaken = "the last queued prompt typed in started no turn (it may have gone to a question or a picker); the queue goes on once the agent's status changes"
-	HeldStopped  = "the deck stopped while it typed in the last queued prompt, before Enter; that prompt is first in the queue again (its text may be in the agent's input box already), and the queue goes on once the agent's status changes"
+	HeldStopped  = "the deck stopped while it typed in the last queued prompt, before Enter; that prompt is first in the queue again, and the queue goes on once the agent's status changes; the deck empties the agent's input box first, where its terminal can"
 )
+
+// dirty notes that text may sit in agent id's input box without Enter
+// (call with d.mu held).
+func (d *Marks) dirty(id, text string) {
+	d.clean[id] = max(d.clean[id], strings.Count(text, "\n")+1)
+}
+
+// lines is how many lines of agent id's input box to empty before the next
+// prompt is typed (0: none).
+func (d *Marks) lines(id string) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.init()
+	return d.clean[id]
+}
+
+// typed notes what typing text into agent id did to its input box: Enter
+// went, so it is empty; or the text went in without Enter, so the next
+// prompt empties it first. A send refused before any key left nothing.
+func (d *Marks) typed(id, text string, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.init()
+	switch {
+	case err == nil:
+		delete(d.clean, id) // Enter went: the box is empty
+	case errors.Is(err, apperrors.ErrTypedPartly):
+		d.dirty(id, text)
+	}
+}
 
 // HeldWhy is why agent id's queue holds ("": it doesn't).
 func (d *Marks) HeldWhy(id string) string {
@@ -181,6 +217,7 @@ func (d *Marks) init() {
 		d.sent = map[string]sentMark{}
 		d.retry, d.missing = map[string]time.Time{}, map[string]time.Time{}
 		d.held, d.unsaved = map[string]heldMark{}, map[string]unsaved{}
+		d.clean = map[string]int{}
 	}
 }
 
@@ -218,22 +255,30 @@ func (p Parts) lock(ctx context.Context, id string) (func(), error) {
 	return bus.Lock(ctx, p.Locks, id)
 }
 
-// promptLocked types text in with the lock taken by lock.
-func (p Parts) promptLocked(id, text string) error {
+// promptLocked types text in with the lock taken by lock. With lines > 0
+// the agent's input box may hold text the queue left there: it is emptied
+// first (lines lines), where the Prompter can. Under the held lock only
+// PromptCleanHeld may do that: PromptClean takes the lock itself.
+func (p Parts) promptLocked(id, text string, lines int) error {
 	if p.Locks == nil {
+		if cp, ok := p.Prompts.(controller.CleanPrompter); ok && lines > 0 {
+			return cp.PromptClean(id, text, lines)
+		}
 		return p.Prompts.Prompt(id, text, false)
+	}
+	if cp, ok := p.Prompts.(controller.CleanHeldPrompter); ok && lines > 0 {
+		return cp.PromptCleanHeld(id, text, lines)
 	}
 	return promptHeld(p.Prompts, id, text, false)
 }
 
-// typeIn types a queued prompt in, under the agent's lock.
-func (p Parts) typeIn(id, text string) error {
+// hold takes the agent's lock for the queue worker, with no deadline (nil
+// Locks: the Prompter locks by itself, and this holds nothing).
+func (p Parts) hold(id string) (unlock func()) {
 	if p.Locks == nil {
-		return p.Prompts.Prompt(id, text, false)
+		return func() {}
 	}
-	unlock := p.Locks.Lock(id)
-	defer unlock()
-	return promptHeld(p.Prompts, id, text, false)
+	return p.Locks.Lock(id)
 }
 
 // waitable: the agent is busy in a way that ends by itself (or with your answer).
@@ -288,7 +333,8 @@ func (s *Service) enqueue(ctx context.Context, p Parts, c agentprompt.AgentPromp
 		if first() { // still nothing before it, now that the agent is ours
 			tried = true
 			e, _ := p.Store.Get(id)
-			err := p.promptLocked(id, c.Text)
+			err := p.promptLocked(id, c.Text, s.m.lines(id))
+			s.m.typed(id, c.Text, err)
 			if err == nil {
 				// Its turn hasn't started yet: a prompt queued right after
 				// waits for it, rather than going in at once too.
@@ -460,6 +506,7 @@ func (s *Service) Settle(first bool) {
 					since = e.A.StatusSince
 				}
 				d.held[it.Agent] = heldMark{since: since, why: HeldStopped}
+				d.dirty(it.Agent, it.Text)
 				log.Printf("queue %s: %s was being typed in when the deck stopped: first in the queue again, which holds until the agent's status changes", it.Agent, it.ID)
 			} else {
 				log.Printf("queue %s: %s was typed in before the deck stopped: done", it.Agent, it.ID)
@@ -620,7 +667,23 @@ func (s *Service) deliverOne(p Parts, id string, now time.Time, typing bool) boo
 	if !ok {
 		return false // cancelled in between
 	}
-	err = p.typeIn(id, it.Text)
+	// The agent's lock is held from before the box's lines are read until
+	// the sent mark is set: a queue-mode prompt sent meanwhile waits, then
+	// sees this one in flight, rather than going in on top of it.
+	unlock := p.hold(id)
+	defer unlock()
+	if d.InFlight(id) {
+		// A queue-mode prompt went in at once while this one waited for the
+		// agent: this one waits for that one's turn.
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if err := p.Queue.PutBack(it); err != nil {
+			d.unsave(it, true, err)
+		}
+		return false
+	}
+	err = p.promptLocked(id, it.Text, d.lines(id))
+	d.typed(id, it.Text, err)
 	if err == nil {
 		if err := p.Queue.Typed(it.ID, p.now()); err != nil {
 			// Typed in, but the file can't say so: if the deck stops before
