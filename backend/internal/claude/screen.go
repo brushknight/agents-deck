@@ -8,6 +8,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/redact"
 )
 
 // The apps that run Claude Code themselves (Orca, herdr, cmux) say only
@@ -119,10 +120,28 @@ func SameActivity(a, b *model.Activity) bool {
 }
 
 // PutSubagents sets the agent's subagents and says whether they changed.
+// The store keeps their titles redacted, so they are compared so: a
+// subagent whose task names a secret is not a change on every read.
 func PutSubagents(e *sessions.Entry, subs []model.Subagent) bool {
+	subs = redactTitles(subs)
 	if slices.Equal(subs, e.A.Subagents) {
 		return false
 	}
 	e.A.Subagents = subs
 	return true
+}
+
+// redactTitles is subs with their titles redacted, as the store keeps them
+// (a copy: subs may be shared).
+func redactTitles(subs []model.Subagent) []model.Subagent {
+	out, copied := subs, false
+	for i, s := range subs {
+		if t := redact.String(s.Title); t != s.Title {
+			if !copied {
+				out, copied = slices.Clone(subs), true
+			}
+			out[i].Title = t
+		}
+	}
+	return out
 }
