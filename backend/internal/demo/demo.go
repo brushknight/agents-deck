@@ -40,6 +40,13 @@ type Demo struct {
 	// Name is the deck name a dataset file asks for ("" = the usual one).
 	Name string
 
+	// Now is the clock (nil: time.Now), Rand the fleet's chance (nil: a
+	// new one when Run starts) and Sleep the wait between a restart's steps
+	// (nil: time.Sleep): tests set them to play the deck at their pace.
+	Now   func() time.Time
+	Rand  *rand.Rand
+	Sleep func(time.Duration)
+
 	rmu         sync.Mutex      // restarting
 	restarting  map[string]bool // agents with a restart under way (restart.go)
 	lastRestart map[string]model.RestartResult
@@ -54,12 +61,33 @@ type Demo struct {
 }
 
 // Load fills st with the built-in fleet (fixture.json).
-func Load(st *store.Store) (*Demo, error) {
+func Load(st *store.Store) (*Demo, error) { return LoadOn(st, nil) }
+
+// now is the clock's time.
+func (d *Demo) now() time.Time {
+	if d.Now != nil {
+		return d.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+// sleep waits t, or what Sleep makes of it.
+func (d *Demo) sleep(t time.Duration) {
+	if d.Sleep != nil {
+		d.Sleep(t)
+		return
+	}
+	time.Sleep(t)
+}
+
+// LoadOn is Load on the clock now (nil: time.Now): a test plays the deck
+// at its own pace.
+func LoadOn(st *store.Store, now func() time.Time) (*Demo, error) {
 	var f File
 	if err := json.Unmarshal(fixture, &f); err != nil {
 		return nil, err
 	}
-	d := &Demo{St: st, ago: map[string]time.Duration{}}
+	d := &Demo{St: st, ago: map[string]time.Duration{}, Now: now}
 	for id, ago := range lastActive {
 		d.ago[id] = ago
 	}
@@ -100,7 +128,10 @@ type FileSubagent struct {
 }
 
 // LoadFile fills st with the fleet of the dataset at path.
-func LoadFile(st *store.Store, path string) (*Demo, error) {
+func LoadFile(st *store.Store, path string) (*Demo, error) { return LoadFileOn(st, path, nil) }
+
+// LoadFileOn is LoadFile on the clock now (nil: time.Now).
+func LoadFileOn(st *store.Store, path string, now func() time.Time) (*Demo, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -114,7 +145,7 @@ func LoadFile(st *store.Store, path string) (*Demo, error) {
 	if err := f.check(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	d := &Demo{St: st, Steady: f.Steady, Name: f.Server.Name, ago: map[string]time.Duration{}}
+	d := &Demo{St: st, Steady: f.Steady, Name: f.Server.Name, ago: map[string]time.Duration{}, Now: now}
 	d.fill(f)
 	return d, nil
 }
@@ -183,7 +214,7 @@ func parseAgo(v string) (time.Duration, error) {
 // fill puts the agents of f on the deck. Times are counted back from now.
 func (d *Demo) fill(f File) {
 	d.hats, d.acts, d.subs, d.step = map[string]model.Hat{}, map[string][]model.Activity{}, map[string][]string{}, map[string]int{}
-	now := time.Now().UTC()
+	now := d.now()
 	for i, fa := range f.Agents {
 		a := fa.Agent
 		a.Subagents = nil
@@ -255,10 +286,12 @@ var activities = []model.Activity{
 	{Tool: "TodoWrite", Detail: "planning 5 steps"},
 }
 
-// Run nudges the fleet every few seconds: activity changes, tokens grow, and
-// now and then a running agent asks for permission or finishes.
+// Run nudges the fleet every few seconds (Tick): activity changes, tokens
+// grow, and now and then a running agent asks for permission or finishes.
 func (d *Demo) Run(ctx context.Context) {
-	r := rand.New(rand.NewSource(time.Now().UnixNano()))
+	if d.Rand == nil {
+		d.Rand = rand.New(rand.NewSource(time.Now().UnixNano()))
+	}
 	tick := time.NewTicker(3 * time.Second)
 	defer tick.Stop()
 	for {
@@ -267,39 +300,45 @@ func (d *Demo) Run(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
-		if d.Still {
-			d.holdStill(time.Now().UTC())
-			continue
-		}
-		if d.Steady {
-			d.steadyTick(r, time.Now().UTC())
-			continue
-		}
-		d.St.Each(func(e *store.Entry) bool {
-			if e.A.Status != model.Running {
-				return false
-			}
-			act := activities[r.Intn(len(activities))]
-			e.A.Activity = &act
-			e.MarkActive(time.Now().UTC())
-			grow := int64(2000 + r.Intn(9000))
-			e.A.Tokens.Output += grow / 8
-			e.A.Tokens.CacheRead += grow * 4
-			e.A.Context.Used = min(e.A.Context.Used+grow, e.A.Context.Window)
-			e.A.CostUSD += float64(grow) * 0.000004
-			switch r.Intn(40) {
-			case 0:
-				e.Apply(agent.Asked)
-				e.A.Waiting = &model.Prompt{ID: e.NextPromptID(), Kind: "permission", Title: "run this command?",
-					Detail: "rm -rf node_modules && npm ci", Context: "bash · ~/dev/" + e.A.Folder,
-					Options: []model.Option{{Key: "1", Label: "yes", Primary: true}, {Key: "2", Label: "yes, and don't ask again for npm ci"}, {Key: "3", Label: "no"}}}
-			case 1:
-				e.Apply(agent.Done)
-				e.A.Unseen = true // finished: hungry until focused
-			}
-			return true
-		})
+		d.Tick()
 	}
+}
+
+// Tick is one move of the fleet, at the clock's time.
+func (d *Demo) Tick() {
+	r := d.Rand
+	if d.Still {
+		d.holdStill(d.now())
+		return
+	}
+	if d.Steady {
+		d.steadyTick(r, d.now())
+		return
+	}
+	d.St.Each(func(e *store.Entry) bool {
+		if e.A.Status != model.Running {
+			return false
+		}
+		act := activities[r.Intn(len(activities))]
+		e.A.Activity = &act
+		e.MarkActive(d.now())
+		grow := int64(2000 + r.Intn(9000))
+		e.A.Tokens.Output += grow / 8
+		e.A.Tokens.CacheRead += grow * 4
+		e.A.Context.Used = min(e.A.Context.Used+grow, e.A.Context.Window)
+		e.A.CostUSD += float64(grow) * 0.000004
+		switch r.Intn(40) {
+		case 0:
+			e.Apply(agent.Asked)
+			e.A.Waiting = &model.Prompt{ID: e.NextPromptID(), Kind: "permission", Title: "run this command?",
+				Detail: "rm -rf node_modules && npm ci", Context: "bash · ~/dev/" + e.A.Folder,
+				Options: []model.Option{{Key: "1", Label: "yes", Primary: true}, {Key: "2", Label: "yes, and don't ask again for npm ci"}, {Key: "3", Label: "no"}}}
+		case 1:
+			e.Apply(agent.Done)
+			e.A.Unseen = true // finished: hungry until focused
+		}
+		return true
+	})
 }
 
 // steadyTick is one step of a steady fleet: some working agents move to
@@ -389,7 +428,7 @@ func (d *Demo) Answer(id, promptID, key string) error {
 				act, d.step[id] = own[0], 1
 			}
 			e.A.Activity = &act
-			e.MarkActive(time.Now().UTC())
+			e.MarkActive(d.now())
 		}
 		return true
 	})

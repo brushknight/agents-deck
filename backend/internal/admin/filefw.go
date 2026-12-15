@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -16,8 +15,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/boardfile"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/boardinstall"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
@@ -28,7 +31,8 @@ import (
 // refused right there when it is the wrong kind or for another chip; then,
 // after the person confirmed, POST /admin/v1/devices/{id}/install-file
 // installs it. Only the management API takes these, so only this computer
-// does (the unix socket and the loopback dashboard behind its login).
+// does (the unix socket and the loopback dashboard behind its login); they
+// are the boardfile and boardinstall commands, marked Local.
 //
 // A file picked here is the owner's explicit choice and isn't checked
 // against a release signature; the board checks what it always checks (its
@@ -120,71 +124,66 @@ func (a *Admin) fileWays(row DeviceRow) ([]string, string) {
 	return nil, "connect it over USB or Wi-Fi first"
 }
 
-// firmwareFile: POST /admin/v1/devices/{id}/firmware-file. The body is the
-// file itself (at most firmware.MaxFileImage); X-File-Name names it.
-func (a *Admin) firmwareFile(w http.ResponseWriter, r *http.Request) {
-	d, row, ok := a.fileDevice(w, r)
-	if !ok {
-		return
+// takeFirmwareFile checks a file picked for a board (POST
+// /admin/v1/devices/{id}/firmware-file, the boardfile command) and keeps it.
+func (a *Admin) takeFirmwareFile(c boardfile.BoardFileCommand) (any, error) {
+	d, row, err := a.fileDevice(c.Device)
+	if err != nil {
+		return nil, err
 	}
 	if len(row.FileVia) == 0 {
-		writeErr(w, http.StatusConflict, row.Name+": "+row.FileNote)
-		return
+		return nil, refuse(http.StatusConflict, row.Name+": "+row.FileNote)
 	}
-	up, info, ok := a.receiveFile(w, r)
-	if !ok {
-		return
+	up, info, err := a.receiveFile(c.File, c.Size, c.FileName)
+	if err != nil {
+		return nil, err
 	}
 	defer os.Remove(up.path) // the upload, unless it was kept under its id
 	up.Device = d.Name
 	if row.Chip != "" {
 		if !firmware.SameChip(row.Chip, info.Chip) {
-			writeErr(w, http.StatusBadRequest, fmt.Sprintf("this file is for an %s, and %s is an %s: pick the firmware built for this board", info.Chip, row.Name, row.Chip))
-			return
+			return nil, refuse(http.StatusBadRequest, fmt.Sprintf("this file is for an %s, and %s is an %s: pick the firmware built for this board", info.Chip, row.Name, row.Chip))
 		}
 		up.ChipChecked = true
 	}
 	via, err := fileVia(info, row)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+		return nil, refuse(http.StatusBadRequest, err.Error())
 	}
 	up.Via = via
 	if via == "wifi" {
 		up.Board = otaBoard(row, d)
 	}
-	a.keepFile(w, up)
+	return a.keepFile(up)
 }
 
-// receiveFile reads the uploaded file into the files folder and reads its
-// headers. It answers the upload so far, its file at up.path (a temporary
-// name the caller removes unless keepFile kept it), or writes the refusal.
-func (a *Admin) receiveFile(w http.ResponseWriter, r *http.Request) (FileUpload, firmware.ImageInfo, bool) {
-	if r.ContentLength > firmware.MaxFileImage {
-		writeErr(w, http.StatusRequestEntityTooLarge, firmware.ErrTooBig.Error())
-		return FileUpload{}, firmware.ImageInfo{}, false
+// receiveFile reads the uploaded file (body, its length as the request
+// said it, and the name it was picked under) into the files folder and
+// reads its headers. It answers the upload so far, its file at up.path (a
+// temporary name the caller removes unless keepFile kept it), or the
+// refusal.
+func (a *Admin) receiveFile(body io.Reader, length int64, picked string) (FileUpload, firmware.ImageInfo, error) {
+	if length > firmware.MaxFileImage {
+		return FileUpload{}, firmware.ImageInfo{}, refuse(http.StatusRequestEntityTooLarge, firmware.ErrTooBig.Error())
 	}
-	name := cleanFileName(r.Header.Get("X-File-Name"))
+	name := cleanFileName(picked)
 	dir := filepath.Join(a.DataDir, "firmware-files")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return FileUpload{}, firmware.ImageInfo{}, false
+		return FileUpload{}, firmware.ImageInfo{}, refuse(http.StatusInternalServerError, err.Error())
 	}
 	a.pruneFiles(dir)
 	tmp, err := os.CreateTemp(dir, "upload-*.bin")
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return FileUpload{}, firmware.ImageInfo{}, false
+		return FileUpload{}, firmware.ImageInfo{}, refuse(http.StatusInternalServerError, err.Error())
 	}
 	defer tmp.Close()
-	fail := func(code int, msg string) (FileUpload, firmware.ImageInfo, bool) {
+	fail := func(code int, msg string) (FileUpload, firmware.ImageInfo, error) {
 		tmp.Close()
 		os.Remove(tmp.Name())
-		writeErr(w, code, msg)
-		return FileUpload{}, firmware.ImageInfo{}, false
+		return FileUpload{}, firmware.ImageInfo{}, refuse(code, msg)
 	}
 	hash := sha256.New()
-	size, err := io.Copy(io.MultiWriter(tmp, hash), http.MaxBytesReader(w, r.Body, firmware.MaxFileImage))
+	size, err := io.Copy(io.MultiWriter(tmp, hash), body)
 	var tooBig *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooBig):
@@ -199,17 +198,16 @@ func (a *Admin) receiveFile(w http.ResponseWriter, r *http.Request) (FileUpload,
 		return fail(http.StatusBadRequest, err.Error())
 	}
 	return FileUpload{Name: name, Size: size, SHA256: hex.EncodeToString(hash.Sum(nil)), Kind: info.Kind, Chip: info.Chip,
-		Version: info.Version, Project: info.Project, path: tmp.Name()}, info, true
+		Version: info.Version, Project: info.Project, path: tmp.Name()}, info, nil
 }
 
 // keepFile files an upload that passed its checks under its id, for the
 // install, and answers it.
-func (a *Admin) keepFile(w http.ResponseWriter, up FileUpload) {
+func (a *Admin) keepFile(up FileUpload) (FileUpload, error) {
 	up.File = up.SHA256[:16]
 	dst := filepath.Join(filepath.Dir(up.path), up.File+".bin")
-	if err := os.Rename(up.path, dst); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+	if err := filestore.Rename(up.path, dst); err != nil {
+		return FileUpload{}, refuse(http.StatusInternalServerError, err.Error())
 	}
 	up.path, up.at = dst, time.Now()
 	a.files.mu.Lock()
@@ -218,7 +216,7 @@ func (a *Admin) keepFile(w http.ResponseWriter, up FileUpload) {
 	}
 	a.files.files[up.File] = up
 	a.files.mu.Unlock()
-	writeJSON(w, http.StatusOK, up)
+	return up, nil
 }
 
 // upload is a kept file while it is still here, when ok says it is the
@@ -267,33 +265,30 @@ func otaBoard(row DeviceRow, d devices.Device) string {
 	return link.BoardOfType(d.Type)
 }
 
-// installFile: POST /admin/v1/devices/{id}/install-file {"file", "version"}.
-func (a *Admin) installFile(w http.ResponseWriter, r *http.Request) {
-	d, row, ok := a.fileDevice(w, r)
-	if !ok {
-		return
+// planInstallFile checks POST /admin/v1/devices/{id}/install-file {"file",
+// "version"} (the boardinstall command).
+func (a *Admin) planInstallFile(c boardinstall.BoardInstallCommand) (fwsvc.Plan, error) {
+	d, row, err := a.fileDevice(c.Device)
+	if err != nil {
+		return fwsvc.Plan{}, err
 	}
 	var b struct {
 		File    string `json:"file"`
 		Version string `json:"version"`
 	}
-	if err := readBody(r, 1024, &b); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+	if err := readJSON(c.Body, 1024, &b); err != nil {
+		return fwsvc.Plan{}, refuse(http.StatusBadRequest, err.Error())
 	}
 	up, ok := a.upload(b.File, func(up FileUpload) bool { return up.Device == d.Name })
 	if !ok {
-		writeErr(w, http.StatusNotFound, "that file isn't here any more: pick it again")
-		return
+		return fwsvc.Plan{}, refuse(http.StatusNotFound, "that file isn't here any more: pick it again")
 	}
 	if j, ok := a.jobs.running(func(j Job) bool { return j.Device == d.Name || (row.Port != "" && j.Port == row.Port) }); ok {
-		writeJSON(w, http.StatusConflict, map[string]any{"error": row.Name + " is already updating", "job": j.ID})
-		return
+		return fwsvc.Plan{}, fwsvc.InTheWay(http.StatusConflict, row.Name+" is already updating", j.ID)
 	}
 	if !contains(row.FileVia, up.Via) {
 		where := map[string]string{"wifi": "on Wi-Fi", "usb": "plugged in"}[up.Via]
-		writeErr(w, http.StatusConflict, row.Name+" isn't "+where+" any more")
-		return
+		return fwsvc.Plan{}, refuse(http.StatusConflict, row.Name+" isn't "+where+" any more")
 	}
 	switch up.Via {
 	case "wifi":
@@ -302,59 +297,44 @@ func (a *Admin) installFile(w http.ResponseWriter, r *http.Request) {
 			version = up.Version
 		}
 		if !versionName.MatchString(version) {
-			writeErr(w, http.StatusBadRequest, "give the version the firmware reports (at most 23 letters, digits, dots, dashes, plus signs or underscores, like 0.2.0-dev.5)")
-			return
+			return fwsvc.Plan{}, refuse(http.StatusBadRequest, "give the version the firmware reports (at most 23 letters, digits, dots, dashes, plus signs or underscores, like 0.2.0-dev.5)")
 		}
 		if _, err := a.Local.AddLocalImage(up.Board, version, up.path); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
+			return fwsvc.Plan{}, refuse(http.StatusBadRequest, err.Error())
 		}
-		job := a.jobs.start(Job{Kind: "board-update", Device: d.Name, Board: up.Board, Version: version, File: up.Name,
-			Stage: "offered", Message: "Offering " + up.Name + " to the board over Wi-Fi"},
-			func(ctx context.Context, upd func(func(*Job))) error {
-				return a.runOTA(ctx, upd, d.Name, up.Board, version)
-			})
-		writeJSON(w, http.StatusAccepted, job)
+		return otaPlan(Job{Kind: "board-update", Device: d.Name, Board: up.Board, Version: version, File: up.Name,
+			Stage: "offered", Message: "Offering " + up.Name + " to the board over Wi-Fi"}, d.Name, up.Board, version), nil
 	case "usb":
 		usbPath, _, _ := a.boardLinks(d.Name)
 		info, ok := a.portByPath(usbPath)
 		if !ok {
-			writeErr(w, http.StatusConflict, "the board's port isn't there any more")
-			return
+			return fwsvc.Plan{}, refuse(http.StatusConflict, "the board's port isn't there any more")
 		}
-		job := a.flashJob(info, Job{Kind: "board-update", Device: d.Name, Board: row.Board, Version: up.Version, File: up.Name},
-			0, func(ctx context.Context) (string, []string, error) {
-				return up.path, []string{fmt.Sprintf("Using %s (%s, not checked against a release)", up.Name, megabytes(up.Size))}, nil
-			})
-		writeJSON(w, http.StatusAccepted, job)
+		return flashPlan(info, Job{Kind: "board-update", Device: d.Name, Board: row.Board, Version: up.Version, File: up.Name},
+			0, fwsvc.Image{Path: up.path, Steps: []string{fmt.Sprintf("Using %s (%s, not checked against a release)", up.Name, megabytes(up.Size))}}), nil
 	default:
-		writeErr(w, http.StatusBadRequest, "that file can't be installed")
+		return fwsvc.Plan{}, refuse(http.StatusBadRequest, "that file can't be installed")
 	}
 }
 
 // fileDevice: the board both calls are about, with its row now.
-func (a *Admin) fileDevice(w http.ResponseWriter, r *http.Request) (devices.Device, DeviceRow, bool) {
+func (a *Admin) fileDevice(id string) (devices.Device, DeviceRow, error) {
 	if a.Devices == nil {
-		writeErr(w, http.StatusServiceUnavailable, "this service keeps no devices")
-		return devices.Device{}, DeviceRow{}, false
+		return devices.Device{}, DeviceRow{}, refuse(http.StatusServiceUnavailable, "this service keeps no devices")
 	}
-	id := r.PathValue("id")
 	d, ok := a.Devices.Get(id)
 	if !ok {
-		writeErr(w, http.StatusNotFound, "no device called "+id)
-		return d, DeviceRow{}, false
+		return d, DeviceRow{}, refuse(http.StatusNotFound, "no device called "+id)
 	}
 	if d.Kind != devices.Serial || d.Revoked {
-		writeErr(w, http.StatusBadRequest, id+" isn't a board that takes firmware")
-		return d, DeviceRow{}, false
+		return d, DeviceRow{}, refuse(http.StatusBadRequest, id+" isn't a board that takes firmware")
 	}
 	for _, row := range a.deviceRows() {
 		if row.ID == id {
-			return d, row, true
+			return d, row, nil
 		}
 	}
-	writeErr(w, http.StatusNotFound, "no device called "+id)
-	return d, DeviceRow{}, false
+	return d, DeviceRow{}, refuse(http.StatusNotFound, "no device called "+id)
 }
 
 // cleanFileName keeps a file's base name in printable characters, for

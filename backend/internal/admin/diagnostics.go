@@ -18,6 +18,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
 	device "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/logfile"
@@ -79,12 +80,13 @@ func (a *Admin) caller(r *http.Request) access.Caller {
 }
 
 // queries is the bus the management API asks its queries and sends its
-// commands on: the diagnostics, and Bluetooth's scan and add (ble.go). A
-// refusal is written to the audit log.
+// commands on: the diagnostics, board firmware, and Bluetooth's scan and add
+// (ble.go). A refusal is written to the audit log.
 func (a *Admin) queries() *bus.Bus {
 	a.busOnce.Do(func() {
 		a.bus = bus.New(nil, adminAudit{a}, nil)
 		diagsvc.Register(a.bus, diagsvc.NewService(deckFacts{a}, adminLog{a}, time.Now))
+		fwsvc.Register(a.bus, a.firmware())
 		device.RegisterBluetooth(a.bus, device.NewService(device.Deps{Devices: a.Devices, Radio: a.radio}))
 	})
 	return a.bus
@@ -115,11 +117,14 @@ func (x adminAudit) Command(ctx context.Context, by access.Caller, action string
 	}
 	e := devices.AuditEntry{Device: by.String(), Action: action, Status: http.StatusOK}
 	var refused *bus.RefusedError
+	var no *fwsvc.Refusal
 	switch {
 	case errors.As(err, &refused) && !refused.LocalOnly:
 		e.Status, e.Detail = http.StatusForbidden, "refused: "+string(refused.By.Scope)+", needs "+string(refused.Need)
 	case errors.As(err, &refused):
 		e.Status, e.Detail = http.StatusForbidden, err.Error()
+	case errors.As(err, &no):
+		e.Status, e.Detail = no.Status, no.Reason
 	case err != nil:
 		e.Status, e.Detail = http.StatusInternalServerError, err.Error()
 	}

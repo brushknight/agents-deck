@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 
+	rule "github.com/brushknight/agents-deck/backend/internal/domain/firmware"
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 )
 
@@ -230,4 +231,4 @@ func cString(b []byte) string {
 }
 
 // SameChip: two chip names ("ESP32-S3", "esp32s3") are the same chip.
-func SameChip(a, b string) bool { return normChip(a) == normChip(b) }
+func SameChip(a, b string) bool { return rule.SameChip(a, b) }

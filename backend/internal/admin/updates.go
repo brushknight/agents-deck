@@ -12,53 +12,16 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 )
 
-const catalogTTL = 15 * time.Minute
-
 // cachedCatalog is the last catalog read, without asking the network.
-func (a *Admin) cachedCatalog() (*firmware.Catalog, string) {
-	a.catMu.Lock()
-	defer a.catMu.Unlock()
-	return a.catalog, a.catErr
-}
+func (a *Admin) cachedCatalog() (*firmware.Catalog, string) { return a.catalogue().Cached() }
 
 // refreshCatalog reads the latest release's catalog in the background when
 // the one in hand is old (lists never wait for the network).
-func (a *Admin) refreshCatalog() {
-	if a.Firmware == nil {
-		return
-	}
-	a.catMu.Lock()
-	if a.catBusy || (time.Since(a.catAt) < catalogTTL && a.catAt != time.Time{}) {
-		a.catMu.Unlock()
-		return
-	}
-	a.catBusy = true
-	a.catMu.Unlock()
-	a.background(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		_, _ = a.loadCatalog(ctx)
-	})
-}
+func (a *Admin) refreshCatalog() { a.catalogue().Refresh() }
 
 // loadCatalog reads the latest release's catalog now.
 func (a *Admin) loadCatalog(ctx context.Context) (firmware.Catalog, error) {
-	if a.Firmware == nil {
-		return firmware.Catalog{}, errors.New("this service has no firmware catalog")
-	}
-	cat, err := a.Firmware.Latest(ctx)
-	a.catMu.Lock()
-	defer a.catMu.Unlock()
-	a.catBusy, a.catAt = false, time.Now()
-	if err != nil {
-		a.catErr = err.Error()
-		if a.catalog != nil {
-			return *a.catalog, nil // keep showing the last one
-		}
-		return firmware.Catalog{}, err
-	}
-	a.catalog, a.catErr = &cat, ""
-	return cat, nil
+	return a.catalogue().Load(ctx)
 }
 
 // releaseKey: whether this build can check downloads (and so install them).

@@ -60,8 +60,9 @@ func (a *Admin) radio() bluetooth.Radio {
 	return a.Bluetooth
 }
 
-// writeCommandErr answers a command that failed, in the words of the error.
-func writeCommandErr(w http.ResponseWriter, err error) {
+// writeBluetoothErr answers a Bluetooth command that failed, in the words of
+// the error, with the status of its kind.
+func writeBluetoothErr(w http.ResponseWriter, err error) {
 	code := http.StatusInternalServerError
 	switch {
 	case errors.Is(err, apperrors.ErrForbidden), errors.Is(err, apperrors.ErrLocalOnly):
@@ -94,7 +95,7 @@ func (a *Admin) bluetoothScan(w http.ResponseWriter, r *http.Request) {
 	on := b.On == nil || *b.On
 	if _, err := bus.Send[bluetoothscan.BluetoothScanCommand, struct{}](r.Context(), a.queries(),
 		bluetoothscan.BluetoothScanCommand{On: on, Caller: a.caller(r)}); err != nil {
-		writeCommandErr(w, err)
+		writeBluetoothErr(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -144,7 +145,7 @@ func (a *Admin) bluetoothAdd(w http.ResponseWriter, r *http.Request) {
 	p, err := bus.Send[bluetoothadd.BluetoothAddCommand, device.Pairing](r.Context(), a.queries(),
 		bluetoothadd.BluetoothAddCommand{ID: id, Scope: b.Scope, Caller: a.caller(r)})
 	if err != nil {
-		writeCommandErr(w, err)
+		writeBluetoothErr(w, err)
 		return
 	}
 	n := p.Board

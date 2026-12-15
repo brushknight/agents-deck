@@ -12,8 +12,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/portflash"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 )
@@ -325,10 +327,14 @@ func (p PortRow) info() serialports.Info {
 	return serialports.Info{Path: p.Path, VID: p.VID, PID: p.PID, Serial: p.Serial, Product: p.Product, Likely: p.Likely}
 }
 
-// portAction: POST /admin/v1/ports/{id}/{register|identify|flash|forget}.
-// flash with "source": "local" writes a build made on this computer
-// (builds.go); without, a release's, downloaded and checked.
+// portAction: POST /admin/v1/ports/{id}/{register|identify|forget|borrow|return}.
+// flash is the portflash command, sent before anything is looked up
+// (planPortFlash makes its checks).
 func (a *Admin) portAction(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("action") == "flash" {
+		a.portFlash(w, r)
+		return
+	}
 	p, ok := a.portByID(r.PathValue("id"))
 	if !ok {
 		writeErr(w, http.StatusNotFound, "no such port: is the board still plugged in?")
@@ -385,42 +391,6 @@ func (a *Admin) portAction(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case "identify":
 		a.identify(w, r, p)
-	case "flash":
-		var b struct {
-			Board   string `json:"board"`
-			Version string `json:"version"`
-			Source  string `json:"source"` // release (the default) | local
-		}
-		if err := readBody(r, 1024, &b); err != nil || b.Board == "" {
-			writeErr(w, http.StatusBadRequest, `body must be {"board": "<board>", "version": "<version>", "source": "release"|"local"} (version optional: the latest)`)
-			return
-		}
-		if b.Source == SourceLocal {
-			a.portFlashLocal(w, p, b.Board, b.Version)
-			return
-		}
-		if !p.Registered {
-			writeErr(w, http.StatusForbidden, "register the port first: the service only opens ports you said are yours")
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
-		defer cancel()
-		cat, err := a.catalogFor(ctx, b.Version)
-		if err != nil {
-			writeErr(w, http.StatusBadGateway, "couldn't read the firmware list: "+err.Error())
-			return
-		}
-		board, ok := cat.Board(b.Board)
-		if !ok {
-			writeErr(w, http.StatusNotFound, "release "+cat.Version+" has no firmware for "+b.Board)
-			return
-		}
-		job, code, err := a.startFlash(p.info(), board, cat.Version, p.Device, "flash")
-		if err != nil {
-			writeErr(w, code, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusAccepted, job)
 	case "borrow":
 		// Another program on this computer (agentctl flash) opens the port
 		// itself: the deck lets go until "return", or until "seconds" pass.
@@ -448,6 +418,41 @@ func (a *Admin) portAction(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeErr(w, http.StatusNotFound, "unknown action: register, identify, flash, forget, borrow, return, firmware-file or install-file")
 	}
+}
+
+// planPortFlash checks POST /admin/v1/ports/{id}/flash. "source": "local"
+// writes a build made on this computer (builds.go); without, a release's,
+// downloaded and checked.
+func (a *Admin) planPortFlash(ctx context.Context, c portflash.PortFlashCommand) (fwsvc.Plan, error) {
+	p, ok := a.portByID(c.Port)
+	if !ok {
+		return fwsvc.Plan{}, refuse(http.StatusNotFound, "no such port: is the board still plugged in?")
+	}
+	var b struct {
+		Board   string `json:"board"`
+		Version string `json:"version"`
+		Source  string `json:"source"` // release (the default) | local
+	}
+	if err := readJSON(c.Body, 1024, &b); err != nil || b.Board == "" {
+		return fwsvc.Plan{}, refuse(http.StatusBadRequest, `body must be {"board": "<board>", "version": "<version>", "source": "release"|"local"} (version optional: the latest)`)
+	}
+	if b.Source == SourceLocal {
+		return a.portFlashLocal(p, b.Board, b.Version)
+	}
+	if !p.Registered {
+		return fwsvc.Plan{}, refuse(http.StatusForbidden, "register the port first: the service only opens ports you said are yours")
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	cat, err := a.catalogFor(ctx, b.Version)
+	if err != nil {
+		return fwsvc.Plan{}, refuse(http.StatusBadGateway, "couldn't read the firmware list: "+err.Error())
+	}
+	board, ok := cat.Board(b.Board)
+	if !ok {
+		return fwsvc.Plan{}, refuse(http.StatusNotFound, "release "+cat.Version+" has no firmware for "+b.Board)
+	}
+	return a.startFlash(p.info(), board, cat.Version, p.Device, "flash")
 }
 
 func (a *Admin) catalogFor(ctx context.Context, version string) (firmware.Catalog, error) {
@@ -528,7 +533,7 @@ func (a *Admin) identify(w http.ResponseWriter, r *http.Request, p PortRow) {
 	chip, err := a.Flasher.Probe(ctx, p.info())
 	a.handBack(p.Path)
 	if err != nil {
-		res := map[string]any{"error": plainFlashError(err)}
+		res := map[string]any{"error": fwsvc.PlainError(err)}
 		if errors.Is(err, flasher.ErrNoBootloader) {
 			res["bootHelp"] = true
 		}
@@ -547,119 +552,26 @@ func (a *Admin) identify(w http.ResponseWriter, r *http.Request, p PortRow) {
 	writeJSON(w, http.StatusOK, id)
 }
 
-func plainFlashError(err error) string {
-	switch {
-	case errors.Is(err, context.DeadlineExceeded):
-		return "the board took too long to answer: hold BOOT, press and release RST, let go of BOOT, then try again"
-	case errors.Is(err, context.Canceled):
-		return "stopped"
-	}
-	return err.Error()
-}
-
-// startFlash downloads and checks a board's image, borrows the port, writes
-// it at the manifest's offset and hands the port back so the board pairs.
-// One at a time per port. It answers the job, or an HTTP status and error.
-func (a *Admin) startFlash(port serialports.Info, board firmware.Board, version, device, kind string) (Job, int, error) {
+// startFlash checks a flash of a release's image for a board: downloaded and
+// checked, then written at the manifest's offset, the port borrowed and
+// handed back so the board pairs. One at a time per port.
+func (a *Admin) startFlash(port serialports.Info, board firmware.Board, version, device, kind string) (fwsvc.Plan, error) {
 	if a.Flasher == nil || a.Firmware == nil {
-		return Job{}, http.StatusNotImplemented, errors.New("this service can't flash boards")
+		return fwsvc.Plan{}, refuse(http.StatusNotImplemented, "this service can't flash boards")
 	}
 	if !a.releaseKey() {
-		return Job{}, http.StatusConflict, errors.New("this copy of agents deck was built from source, so it can't check firmware downloaded from a release and won't install it. " +
+		return fwsvc.Plan{}, refuse(http.StatusConflict, "this copy of agents deck was built from source, so it can't check firmware downloaded from a release and won't install it. "+
 			"Firmware built on this computer installs in one click: put the build there with agentctl firmware add <folder>, or pick a file with Install a firmware file… in Settings, Boards")
 	}
-	if j, ok := a.jobs.running(func(j Job) bool { return j.Port == portID(port.Path) }); ok {
-		return j, http.StatusConflict, errors.New("this board is being written already")
+	if _, ok := a.jobs.running(func(j Job) bool { return j.Port == portID(port.Path) }); ok {
+		return fwsvc.Plan{}, refuse(http.StatusConflict, "this board is being written already")
 	}
 	if version == "" {
 		version = board.Version
 	}
-	job := a.flashJob(port, Job{Kind: kind, Device: device, Board: board.Board, Version: version,
+	return flashPlan(port, Job{Kind: kind, Device: device, Board: board.Board, Version: version,
 		Stage: "download", Message: "Downloading firmware " + version}, board.Offset,
-		func(ctx context.Context) (string, []string, error) {
-			img, err := a.Firmware.Image(ctx, board.Board, version)
-			if err != nil {
-				return "", nil, err
-			}
-			fi, err := os.Stat(img)
-			if err != nil {
-				return "", nil, err
-			}
-			return img, []string{fmt.Sprintf("Downloaded firmware %s (%s)", version, megabytes(fi.Size())),
-				"Checked its signature and checksum"}, nil
-		})
-	return job, http.StatusAccepted, nil
-}
-
-// flashJob runs a flash of the image that image gives (a path, and the
-// steps that took in words), borrowing the port and writing at offset, as
-// a job. The caller checked that nothing else writes to the port.
-func (a *Admin) flashJob(port serialports.Info, base Job, offset uint32, image func(ctx context.Context) (string, []string, error)) Job {
-	base.Port = portID(port.Path)
-	if base.Stage == "" {
-		base.Stage, base.Message = "connect", "Waiting for the board to answer in install mode"
-	}
-	return a.jobs.start(base,
-		func(ctx context.Context, up func(func(*Job))) error {
-			img, steps, err := image(ctx)
-			if err != nil {
-				return err
-			}
-			f, err := os.Open(img)
-			if err != nil {
-				return err
-			}
-			defer f.Close()
-			fi, err := f.Stat()
-			if err != nil {
-				return err
-			}
-			size := fi.Size()
-			up(func(j *Job) {
-				j.Percent = 5
-				j.Steps = append(j.Steps, steps...)
-				j.Stage, j.Message = "connect", "Waiting for the board to answer in install mode"
-			})
-			if err := a.release(ctx, port.Path); err != nil {
-				return err
-			}
-			defer a.handBack(port.Path)
-			answered := false
-			err = a.Flasher.Write(ctx, port, f, size, offset, func(stage string, done, total int64) {
-				up(func(j *Job) {
-					if stage != "connect" && !answered {
-						answered = true
-						j.Steps = append(j.Steps, "Board answered in install mode")
-					}
-					j.Stage, j.Done, j.Total = stage, done, total
-					j.Percent = flashPercent(stage, done, total)
-					j.Message = map[string]string{
-						"connect": "Waiting for the board to answer in install mode",
-						"erase":   "Erasing",
-						"write":   "Writing",
-						"verify":  "Checking what was written",
-						"reset":   "Restarting the board",
-					}[stage]
-					if stage == "reset" && !contains(j.Steps, "Verified what was written") {
-						j.Steps = append(j.Steps, "Wrote the firmware", "Verified what was written")
-					}
-				})
-			})
-			if err != nil {
-				up(func(j *Job) {
-					j.BootHelp = errors.Is(err, flasher.ErrNoBootloader)
-				})
-				return errors.New(plainFlashError(err))
-			}
-			up(func(j *Job) {
-				j.Stage, j.Message = "reset", "Done. The board restarts and pairs in a few seconds."
-				if !contains(j.Steps, "Verified what was written") {
-					j.Steps = append(j.Steps, "Wrote the firmware", "Verified what was written")
-				}
-				j.Steps = append(j.Steps, "Restarted the board")
-			})
-			return nil
-		})
+		fwsvc.Image{Board: board.Board, Version: version}), nil
 }
 
 func contains(l []string, s string) bool {
@@ -671,27 +583,4 @@ func contains(l []string, s string) bool {
 	return false
 }
 
-// flashPercent spreads the flasher's stages over 5..100: writing is most of it.
-func flashPercent(stage string, done, total int64) int {
-	frac := 0.0
-	if total > 0 {
-		frac = float64(done) / float64(total)
-	}
-	switch stage {
-	case "connect":
-		return 5
-	case "erase":
-		return 8
-	case "write":
-		return 10 + int(frac*80)
-	case "verify":
-		return 90 + int(frac*7)
-	case "reset":
-		return 98
-	}
-	return 5
-}
-
-func megabytes(n int64) string {
-	return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
-}
+func megabytes(n int64) string { return fwsvc.Megabytes(n) }

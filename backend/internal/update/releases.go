@@ -1,7 +1,6 @@
 package update
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -22,6 +21,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/releases"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 )
 
@@ -250,8 +250,8 @@ func (r *Releases) store(rel *Release) {
 	if os.MkdirAll(d, 0o700) != nil {
 		return
 	}
-	_ = writeAtomic(filepath.Join(d, SumsFile), rel.Raw)
-	_ = writeAtomic(filepath.Join(d, SigFile), rel.Sig)
+	_ = filestore.Write(filepath.Join(d, SumsFile), rel.Raw)
+	_ = filestore.Write(filepath.Join(d, SigFile), rel.Sig)
 }
 
 // Cached is the path of a release file already downloaded and checked, or "".
@@ -310,7 +310,7 @@ func (r *Releases) File(ctx context.Context, rel *Release, name string, max int6
 		}
 		// The part kept from before was bad; once more from the start.
 	}
-	if err := os.Rename(part, dst); err != nil {
+	if err := filestore.Rename(part, dst); err != nil {
 		return "", err
 	}
 	return dst, nil
@@ -478,24 +478,4 @@ func fileSHA256(p string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// writeAtomic writes through a temporary file and a rename, so a reader never
-// sees half a file.
-func writeAtomic(p string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(p), "."+filepath.Base(p)+".*")
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(tmp, bytes.NewReader(data))
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), p)
-	}
-	if err != nil {
-		os.Remove(tmp.Name())
-	}
-	return err
 }
