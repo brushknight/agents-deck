@@ -156,3 +156,18 @@ func TestTailOfAMissingLog(t *testing.T) {
 		t.Fatalf("offset %d pending %q", e.Offset, e.Pending)
 	}
 }
+
+// A log read again from its start after a reset is history, as a first read
+// is: a turn that finished in it isn't news.
+func TestTailAfterAResetIsHistory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rollout.jsonl")
+	appendLines(t, path, userLine, startedLine, completeLine)
+	e := &sessions.Entry{Transcript: path}
+	e.Offset = 1 << 20 // the old log was longer
+	if !tailOf(e) {
+		t.Fatal("no change")
+	}
+	if e.A.Status != model.Idle || e.A.Unseen {
+		t.Fatalf("a finished turn read again was news: %+v", e.A)
+	}
+}
