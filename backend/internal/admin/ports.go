@@ -14,6 +14,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 )
@@ -528,7 +529,7 @@ func (a *Admin) identify(w http.ResponseWriter, r *http.Request, p PortRow) {
 	chip, err := a.Flasher.Probe(ctx, p.info())
 	a.handBack(p.Path)
 	if err != nil {
-		res := map[string]any{"error": plainFlashError(err)}
+		res := map[string]any{"error": fwsvc.PlainError(err)}
 		if errors.Is(err, flasher.ErrNoBootloader) {
 			res["bootHelp"] = true
 		}
@@ -547,18 +548,9 @@ func (a *Admin) identify(w http.ResponseWriter, r *http.Request, p PortRow) {
 	writeJSON(w, http.StatusOK, id)
 }
 
-func plainFlashError(err error) string {
-	switch {
-	case errors.Is(err, context.DeadlineExceeded):
-		return "the board took too long to answer: hold BOOT, press and release RST, let go of BOOT, then try again"
-	case errors.Is(err, context.Canceled):
-		return "stopped"
-	}
-	return err.Error()
-}
-
 // startFlash downloads and checks a board's image, borrows the port, writes
-// it at the manifest's offset and hands the port back so the board pairs.
+// it at the manifest's offset and hands the port back so the board pairs, as
+// a job of the firmware service.
 // One at a time per port. It answers the job, or an HTTP status and error.
 func (a *Admin) startFlash(port serialports.Info, board firmware.Board, version, device, kind string) (Job, int, error) {
 	if a.Flasher == nil || a.Firmware == nil {
@@ -574,92 +566,10 @@ func (a *Admin) startFlash(port serialports.Info, board firmware.Board, version,
 	if version == "" {
 		version = board.Version
 	}
-	job := a.flashJob(port, Job{Kind: kind, Device: device, Board: board.Board, Version: version,
+	job := a.firmware().Start(flashPlan(port, Job{Kind: kind, Device: device, Board: board.Board, Version: version,
 		Stage: "download", Message: "Downloading firmware " + version}, board.Offset,
-		func(ctx context.Context) (string, []string, error) {
-			img, err := a.Firmware.Image(ctx, board.Board, version)
-			if err != nil {
-				return "", nil, err
-			}
-			fi, err := os.Stat(img)
-			if err != nil {
-				return "", nil, err
-			}
-			return img, []string{fmt.Sprintf("Downloaded firmware %s (%s)", version, megabytes(fi.Size())),
-				"Checked its signature and checksum"}, nil
-		})
+		fwsvc.Image{Board: board.Board, Version: version}))
 	return job, http.StatusAccepted, nil
-}
-
-// flashJob runs a flash of the image that image gives (a path, and the
-// steps that took in words), borrowing the port and writing at offset, as
-// a job. The caller checked that nothing else writes to the port.
-func (a *Admin) flashJob(port serialports.Info, base Job, offset uint32, image func(ctx context.Context) (string, []string, error)) Job {
-	base.Port = portID(port.Path)
-	if base.Stage == "" {
-		base.Stage, base.Message = "connect", "Waiting for the board to answer in install mode"
-	}
-	return a.jobs.start(base,
-		func(ctx context.Context, up func(func(*Job))) error {
-			img, steps, err := image(ctx)
-			if err != nil {
-				return err
-			}
-			f, err := os.Open(img)
-			if err != nil {
-				return err
-			}
-			defer f.Close()
-			fi, err := f.Stat()
-			if err != nil {
-				return err
-			}
-			size := fi.Size()
-			up(func(j *Job) {
-				j.Percent = 5
-				j.Steps = append(j.Steps, steps...)
-				j.Stage, j.Message = "connect", "Waiting for the board to answer in install mode"
-			})
-			if err := a.release(ctx, port.Path); err != nil {
-				return err
-			}
-			defer a.handBack(port.Path)
-			answered := false
-			err = a.Flasher.Write(ctx, port, f, size, offset, func(stage string, done, total int64) {
-				up(func(j *Job) {
-					if stage != "connect" && !answered {
-						answered = true
-						j.Steps = append(j.Steps, "Board answered in install mode")
-					}
-					j.Stage, j.Done, j.Total = stage, done, total
-					j.Percent = flashPercent(stage, done, total)
-					j.Message = map[string]string{
-						"connect": "Waiting for the board to answer in install mode",
-						"erase":   "Erasing",
-						"write":   "Writing",
-						"verify":  "Checking what was written",
-						"reset":   "Restarting the board",
-					}[stage]
-					if stage == "reset" && !contains(j.Steps, "Verified what was written") {
-						j.Steps = append(j.Steps, "Wrote the firmware", "Verified what was written")
-					}
-				})
-			})
-			if err != nil {
-				up(func(j *Job) {
-					j.BootHelp = errors.Is(err, flasher.ErrNoBootloader)
-				})
-				return errors.New(plainFlashError(err))
-			}
-			up(func(j *Job) {
-				j.Stage, j.Message = "reset", "Done. The board restarts and pairs in a few seconds."
-				if !contains(j.Steps, "Verified what was written") {
-					j.Steps = append(j.Steps, "Wrote the firmware", "Verified what was written")
-				}
-				j.Steps = append(j.Steps, "Restarted the board")
-			})
-			return nil
-		})
 }
 
 func contains(l []string, s string) bool {
@@ -671,27 +581,4 @@ func contains(l []string, s string) bool {
 	return false
 }
 
-// flashPercent spreads the flasher's stages over 5..100: writing is most of it.
-func flashPercent(stage string, done, total int64) int {
-	frac := 0.0
-	if total > 0 {
-		frac = float64(done) / float64(total)
-	}
-	switch stage {
-	case "connect":
-		return 5
-	case "erase":
-		return 8
-	case "write":
-		return 10 + int(frac*80)
-	case "verify":
-		return 90 + int(frac*7)
-	case "reset":
-		return 98
-	}
-	return 5
-}
-
-func megabytes(n int64) string {
-	return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
-}
+func megabytes(n int64) string { return fwsvc.Megabytes(n) }

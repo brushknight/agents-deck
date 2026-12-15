@@ -474,11 +474,8 @@ func (a *Admin) deviceUpdate(w http.ResponseWriter, r *http.Request, d devices.D
 			writeJSON(w, http.StatusConflict, map[string]any{"error": "the board is already updating", "job": j.ID})
 			return
 		}
-		job := a.jobs.start(Job{Kind: "board-update", Device: d.Name, Board: board.Board, Version: version,
-			Stage: "offered", Message: "Offering " + version + " to the board over Wi-Fi"},
-			func(ctx context.Context, up func(func(*Job))) error {
-				return a.runOTA(ctx, up, d.Name, board.Board, version)
-			})
+		job := a.firmware().Start(otaPlan(Job{Kind: "board-update", Device: d.Name, Board: board.Board, Version: version,
+			Stage: "offered", Message: "Offering " + version + " to the board over Wi-Fi"}, d.Name, board.Board, version))
 		writeJSON(w, http.StatusAccepted, job)
 	case onBLE:
 		writeErr(w, http.StatusConflict, link.ErrOnBluetooth.Error())

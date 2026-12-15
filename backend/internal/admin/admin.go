@@ -22,10 +22,10 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/ble"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
-	"github.com/brushknight/agents-deck/backend/internal/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -39,11 +39,9 @@ import (
 // uses flash.Demo, tests their own fakes.
 type Flasher = flasher.Flasher
 
-// Firmware is the firmware catalog of releases (firmware.Client).
-type Firmware interface {
-	Latest(ctx context.Context) (firmware.Catalog, error)
-	Image(ctx context.Context, board, version string) (string, error)
-}
+// Firmware is the firmware catalog of releases (firmware.Client), as the
+// firmware service reads it.
+type Firmware = fwsvc.Releases
 
 // Updater checks for and installs new versions of agents deck: the installer
 // port. update.Updater is the real one; demo mode uses update.Demo.
@@ -178,18 +176,16 @@ type Admin struct {
 
 	busOnce  sync.Once
 	bus      *bus.Bus // the queries (diagnostics.go)
+	fwOnce   sync.Once
+	fw       *fwsvc.Service   // board firmware: the jobs and the catalogue (firmware.go)
+	cat      *fwsvc.Catalogue // the release catalogue in hand
 	projects projectStore
 	index    projectIndex // which project each agent is in (projectmatch.go)
-	jobs     jobs
+	jobs     jobBook
 	tgMu     sync.Mutex
 	tgSubs   map[chan struct{}]bool // telegram_events.go
 	ports    portHolds
 	bg       sync.WaitGroup // background work started by a request (Wait: tests)
-	catMu    sync.Mutex
-	catalog  *firmware.Catalog
-	catAt    time.Time
-	catErr   string
-	catBusy  bool
 	updMu    sync.Mutex
 	checked  time.Time
 	labels   labelBook
@@ -201,7 +197,7 @@ type Admin struct {
 // Handler serves /admin/v1/… . The caller has already decided who may reach
 // it: the unix socket, or the dashboard's session cookie.
 func (a *Admin) Handler() http.Handler {
-	a.jobs.init()
+	a.jobs.book()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /admin/v1/system", a.system)
 	if a.Telegram != nil {

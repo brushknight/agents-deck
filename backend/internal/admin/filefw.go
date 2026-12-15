@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -16,8 +15,10 @@ import (
 	"sync"
 	"time"
 
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
@@ -207,7 +208,7 @@ func (a *Admin) receiveFile(w http.ResponseWriter, r *http.Request) (FileUpload,
 func (a *Admin) keepFile(w http.ResponseWriter, up FileUpload) {
 	up.File = up.SHA256[:16]
 	dst := filepath.Join(filepath.Dir(up.path), up.File+".bin")
-	if err := os.Rename(up.path, dst); err != nil {
+	if err := filestore.Rename(up.path, dst); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -309,11 +310,8 @@ func (a *Admin) installFile(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		job := a.jobs.start(Job{Kind: "board-update", Device: d.Name, Board: up.Board, Version: version, File: up.Name,
-			Stage: "offered", Message: "Offering " + up.Name + " to the board over Wi-Fi"},
-			func(ctx context.Context, upd func(func(*Job))) error {
-				return a.runOTA(ctx, upd, d.Name, up.Board, version)
-			})
+		job := a.firmware().Start(otaPlan(Job{Kind: "board-update", Device: d.Name, Board: up.Board, Version: version, File: up.Name,
+			Stage: "offered", Message: "Offering " + up.Name + " to the board over Wi-Fi"}, d.Name, up.Board, version))
 		writeJSON(w, http.StatusAccepted, job)
 	case "usb":
 		usbPath, _, _ := a.boardLinks(d.Name)
@@ -322,10 +320,8 @@ func (a *Admin) installFile(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusConflict, "the board's port isn't there any more")
 			return
 		}
-		job := a.flashJob(info, Job{Kind: "board-update", Device: d.Name, Board: row.Board, Version: up.Version, File: up.Name},
-			0, func(ctx context.Context) (string, []string, error) {
-				return up.path, []string{fmt.Sprintf("Using %s (%s, not checked against a release)", up.Name, megabytes(up.Size))}, nil
-			})
+		job := a.firmware().Start(flashPlan(info, Job{Kind: "board-update", Device: d.Name, Board: row.Board, Version: up.Version, File: up.Name},
+			0, fwsvc.Image{Path: up.path, Steps: []string{fmt.Sprintf("Using %s (%s, not checked against a release)", up.Name, megabytes(up.Size))}}))
 		writeJSON(w, http.StatusAccepted, job)
 	default:
 		writeErr(w, http.StatusBadRequest, "that file can't be installed")
