@@ -12,6 +12,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	linksvc "github.com/brushknight/agents-deck/backend/internal/application/services/link"
+	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
@@ -34,6 +35,8 @@ func (s *Server) commands() *bus.Bus {
 		agentsvc.RegisterDeck(s.bus, agentsvc.NewDeck(s.deckParts))
 		queuesvc.Register(s.bus, s.queueService())
 		linksvc.Register(s.bus, s.linkService())
+		agentsvc.RegisterStarts(s.bus, agentsvc.NewStarts(s.startParts))
+		projectsvc.Register(s.bus, projectsvc.NewService(func() controller.ProjectBook { return s.Projects }))
 	})
 	return s.bus
 }
@@ -55,6 +58,15 @@ func (s *Server) linkService() *linksvc.Service {
 			Now: time.Now,
 		}
 	})
+}
+
+// startParts is what start and restart work on: what the controller can do,
+// and the project list.
+func (s *Server) startParts() agentsvc.StartParts {
+	p := agentsvc.StartParts{Projects: s.Projects}
+	p.Starter, _ = s.Ctl.(Starter)
+	p.Restarter, _ = s.Ctl.(Restarter)
+	return p
 }
 
 // deckParts is what the deck's own commands work on: the store, hats and
@@ -150,6 +162,14 @@ func (a busAudit) Command(ctx context.Context, by access.Caller, action string, 
 	a.s.Audit.Log(e)
 }
 
+// Line writes a line a command words itself (start, restart, projects).
+func (a busAudit) Line(ctx context.Context, by access.Caller, l bus.Line) {
+	if fromHTTP(ctx) || a.s.Audit == nil {
+		return
+	}
+	a.s.Audit.Log(devices.AuditEntry{Device: by.String(), Action: l.Action, Status: l.Status, Detail: l.Detail})
+}
+
 // busTraffic records a command that went through, when it didn't come
 // through the HTTP API.
 type busTraffic struct{ s *Server }
@@ -160,4 +180,12 @@ func (t busTraffic) Command(ctx context.Context, by access.Caller, action string
 	}
 	method, path, _ := strings.Cut(action, " ")
 	t.s.recordTraffic(by.String(), trafficTo(method, path))
+}
+
+// Agent records a call to agent id that didn't come through the HTTP API.
+func (t busTraffic) Agent(ctx context.Context, by access.Caller, id string) {
+	if fromHTTP(ctx) {
+		return
+	}
+	t.s.recordTraffic(by.String(), id)
 }

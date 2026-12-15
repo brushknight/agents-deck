@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
@@ -744,62 +746,20 @@ func toolInterrupt(s *Server, who devices.Device, a mcpArgs) (string, error) {
 }
 
 func toolStartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
-	if err := s.needAdmin(who, "start_agent"); err != nil {
-		return "", err
-	}
-	st, ok := s.Ctl.(Starter)
-	if !ok {
-		return "", errors.New("starting agents is not available on this service (demo mode)")
-	}
-	project, folder := a.str("project"), a.str("folder")
-	if project == "" && folder == "" {
-		return "", errors.New("give project (from list_projects) or folder")
-	}
-	tool := a.str("tool")
-	switch tool {
-	case "", "claude", "codex", "shell":
-	default:
-		return "", errors.New("tool must be claude, codex or shell")
-	}
 	prompt, _ := a["prompt"].(string)
-	var err error
-	if strings.TrimSpace(prompt) != "" {
-		if prompt, err = CleanPrompt(prompt); err != nil {
-			return "", err
-		}
-	} else {
-		prompt = ""
-	}
-	var id string
-	if project != "" {
-		var book ProjectBook
-		if book, err = s.projectBook(); err != nil {
-			return "", err
-		}
-		var started ProjectStartedAgent
-		started, err = book.StartInProject(project, ProjectStartOpts{Folder: folder, Tool: tool, Account: a.str("account"), Title: a.str("title")})
-		id, tool = started.ID, started.Tool
-	} else {
-		if tool == "" {
-			tool = "claude"
-		}
-		id, err = st.Create(CreateOpts{Dir: folder, Title: a.str("title"), Tool: tool, Account: a.str("account")})
-	}
-	code := http.StatusOK
-	if err != nil {
-		code = http.StatusBadRequest
-	}
-	if s.Audit != nil {
-		s.Audit.Log(devices.AuditEntry{Device: who.Name, Action: "start agent", Status: code, Detail: tool + " " + id})
-	}
-	if s.Devices != nil {
+	started, err := mcpSend[agentstart.AgentStartCommand, agentsvc.Started](s, who, "start_agent", agentstart.AgentStartCommand{
+		Project: a.str("project"), Folder: a.str("folder"), Tool: a.str("tool"), Account: a.str("account"), Title: a.str("title"),
+		Prompt: prompt, Caller: deviceCaller(who)})
+	if len(started.Lines()) > 0 && s.Devices != nil {
 		s.Devices.Seen(who.Name)
 	}
 	if err != nil {
 		return "", err
 	}
+	id, tool := started.ID, started.Tool
+	prompt = started.Prompt
+	st, _ := s.Ctl.(Starter)
 	log.Printf("mcp: %s started agent %s (%s)", who.Name, id, tool)
-	s.recordTraffic(who.Name, id)
 	if prompt == "" {
 		return asJSON(map[string]any{"agent_id": id, "started": true, "note": "started; send it a task with send_prompt once list_agents shows it idle"}), nil
 	}

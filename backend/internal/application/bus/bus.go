@@ -61,6 +61,38 @@ type LockedIf interface {
 	Locked() bool
 }
 
+// Reported is a result that words its own audit lines: a command whose
+// line has always said what happened (the agent it started, how each
+// restart went) rather than the action and how it ended. Send writes these
+// lines in place of its own, and none when there are none (a call that
+// stopped at a wrong argument, before it did anything). A refusal, a wait
+// for the agent that gave up and a panic still get Send's own line.
+type Reported interface {
+	Lines() []Line
+}
+
+// Line is one audit line a Reported result words, as the audit log keeps
+// it.
+type Line struct {
+	Action string
+	Status int    // the audit log's status: an HTTP status code
+	Detail string // "" for none
+	To     string // the agent it acted on, recorded as traffic; "" for none
+}
+
+// LineAudit is an Audit that writes a Line as it is worded. Without it,
+// Send writes a Line as a command's line: its Action, and the handler's
+// error.
+type LineAudit interface {
+	Line(ctx context.Context, by access.Caller, l Line)
+}
+
+// AgentTraffic is a Traffic that records a call to an agent by its id (a
+// Line's To).
+type AgentTraffic interface {
+	Agent(ctx context.Context, by access.Caller, id string)
+}
+
 // Handler runs one message: a service method.
 type Handler[M Message, R any] func(ctx context.Context, m M) (R, error)
 
@@ -167,7 +199,12 @@ func (e *RefusedError) Unwrap() error {
 // line (refusals too); record traffic when it went through.
 func Send[M Message, R any](ctx context.Context, b *Bus, m M) (r R, err error) {
 	action := Action(m)
+	ran := false // the handler returned: a Reported result words the lines
 	defer func() {
+		if rep, ok := any(r).(Reported); ok && ran {
+			b.report(ctx, m.By(), rep.Lines(), err)
+			return
+		}
 		if b.audit != nil {
 			b.audit.Command(ctx, m.By(), action, err)
 		}
@@ -191,7 +228,24 @@ func Send[M Message, R any](ctx context.Context, b *Bus, m M) (r R, err error) {
 			defer unlock()
 		}
 	}
-	return call[M, R](ctx, b, m)
+	r, err = call[M, R](ctx, b, m)
+	ran = !errors.Is(err, ErrPanic) && !errors.Is(err, ErrNoHandler)
+	return r, err
+}
+
+// report writes a Reported result's lines, and records traffic for the
+// ones that name the agent they acted on.
+func (b *Bus) report(ctx context.Context, by access.Caller, lines []Line, err error) {
+	for _, l := range lines {
+		if a, ok := b.audit.(LineAudit); ok {
+			a.Line(ctx, by, l)
+		} else if b.audit != nil {
+			b.audit.Command(ctx, by, l.Action, err)
+		}
+		if t, ok := b.traffic.(AgentTraffic); ok && l.To != "" {
+			t.Agent(ctx, by, l.To)
+		}
+	}
 }
 
 type lockWaitKey struct{}

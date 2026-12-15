@@ -149,8 +149,8 @@ func TestRefusalNamesTheWholeCaller(t *testing.T) {
 			if code, _ := s.Dispatch(c.d, "POST", "/v1/agents/a1/focus", nil); code != 403 {
 				t.Fatalf("Dispatch: %d", code)
 			}
-			if err := s.needAdmin(c.d, "start_agent"); err == nil {
-				t.Fatal("needAdmin let a view caller through")
+			if _, err := toolStartAgent(s, c.d, mcpArgs{"folder": "/work/new"}); err == nil {
+				t.Fatal("start_agent let a view caller through")
 			}
 			got := auditLines(t, s)
 			if len(got) != 2 || got[0].Device != c.want || got[1].Device != c.want {

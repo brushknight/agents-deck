@@ -1,11 +1,16 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
-	"net/http"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectcreate"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectremove"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectupdate"
+	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 )
 
@@ -79,14 +84,24 @@ func (s *Server) projectBook() (ProjectBook, error) {
 	return s.Projects, nil
 }
 
-// projectChanged audits a project change made over MCP.
-func (s *Server) projectChanged(who devices.Device, action, detail string, err error) {
-	code := http.StatusOK
-	if err != nil {
-		code = http.StatusBadRequest
+// mcpSend sends an MCP tool's command through the bus, which checks the
+// token's scope and writes the audit line. A refusal reads as it always
+// has: what the token may do, and what to make instead.
+func mcpSend[M bus.Message, R any](s *Server, who devices.Device, tool string, m M) (R, error) {
+	r, err := bus.Send[M, R](bus.WithLockWait(context.Background(), dispatchWait), s.commands(), m)
+	var refused *bus.RefusedError
+	if errors.As(err, &refused) {
+		return r, fmt.Errorf("%s may %s, %s needs %s: create a token with scope %s in Settings, MCP",
+			who.Name, who.Scope, tool, refused.Need, refused.Need)
 	}
-	if s.Audit != nil {
-		s.Audit.Log(devices.AuditEntry{Device: who.Name, Action: action, Status: code, Detail: detail})
+	return r, err
+}
+
+// projectChanged notes a project change made over MCP once it reached the
+// project list (the bus wrote its audit line).
+func (s *Server) projectChanged(who devices.Device, res projectsvc.Changed, action, detail string, err error) {
+	if len(res.Lines()) == 0 {
+		return
 	}
 	if s.Devices != nil {
 		s.Devices.Seen(who.Name)
@@ -94,17 +109,6 @@ func (s *Server) projectChanged(who devices.Device, action, detail string, err e
 	if err == nil {
 		log.Printf("mcp: %s: %s %s", who.Name, action, detail)
 	}
-}
-
-// needAdmin refuses an MCP tool that needs admin to a token with less, and
-// audits the refusal like a refused request (auditRefused).
-func (s *Server) needAdmin(who devices.Device, tool string) error {
-	if who.Scope.Allows(devices.Admin) {
-		return nil
-	}
-	s.Audit.Log(devices.AuditEntry{Device: deviceCaller(who).String(), Action: "mcp " + tool, Status: http.StatusForbidden,
-		Detail: "refused: " + string(who.Scope) + ", needs admin"})
-	return fmt.Errorf("%s may %s, %s needs admin: create a token with scope admin in Settings, MCP", who.Name, who.Scope, tool)
 }
 
 func toolListProjects(s *Server, who devices.Device, _ mcpArgs) (string, error) {
@@ -128,64 +132,33 @@ func toolListProjects(s *Server, who devices.Device, _ mcpArgs) (string, error) 
 }
 
 func toolCreateProject(s *Server, who devices.Device, a mcpArgs) (string, error) {
-	if err := s.needAdmin(who, "create_project"); err != nil {
-		return "", err
-	}
-	book, err := s.projectBook()
+	name := a.str("name")
+	res, err := mcpSend[projectcreate.ProjectCreateCommand, projectsvc.Changed](s, who, "create_project", projectcreate.ProjectCreateCommand{
+		Project: name, Folders: a.strs("folders"), Tool: a.str("tool"), Account: a.str("account"), Caller: deviceCaller(who)})
+	s.projectChanged(who, res, "create project", name, err)
 	if err != nil {
 		return "", err
 	}
-	name, err := a.need("name")
-	if err != nil {
-		return "", err
-	}
-	p, err := book.CreateProject(ProjectInfo{Name: name, Folders: a.strs("folders"), Tool: a.str("tool"), Account: a.str("account")})
-	s.projectChanged(who, "create project", name, err)
-	if err != nil {
-		return "", err
-	}
-	return asJSON(p), nil
+	return asJSON(res.Project), nil
 }
 
 func toolUpdateProject(s *Server, who devices.Device, a mcpArgs) (string, error) {
-	if err := s.needAdmin(who, "update_project"); err != nil {
-		return "", err
-	}
-	book, err := s.projectBook()
+	project := a.str("project")
+	res, err := mcpSend[projectupdate.ProjectUpdateCommand, projectsvc.Changed](s, who, "update_project", projectupdate.ProjectUpdateCommand{
+		Project: project, NewName: a.optStr("name"), Tool: a.optStr("tool"), Account: a.optStr("account"),
+		AddFolders: a.strs("add_folders"), RemoveFolders: a.strs("remove_folders"), Caller: deviceCaller(who)})
+	s.projectChanged(who, res, "change project", project, err)
 	if err != nil {
 		return "", err
 	}
-	project, err := a.need("project")
-	if err != nil {
-		return "", err
-	}
-	c := ProjectChange{Name: a.optStr("name"), Tool: a.optStr("tool"), Account: a.optStr("account"),
-		AddFolders: a.strs("add_folders"), RemoveFolders: a.strs("remove_folders")}
-	if c.Name != nil && *c.Name == "" {
-		return "", errors.New("name can't be empty: leave it out to keep the name")
-	}
-	p, err := book.ChangeProject(project, c)
-	s.projectChanged(who, "change project", project, err)
-	if err != nil {
-		return "", err
-	}
-	return asJSON(p), nil
+	return asJSON(res.Project), nil
 }
 
 func toolRemoveProject(s *Server, who devices.Device, a mcpArgs) (string, error) {
-	if err := s.needAdmin(who, "remove_project"); err != nil {
-		return "", err
-	}
-	book, err := s.projectBook()
-	if err != nil {
-		return "", err
-	}
-	project, err := a.need("project")
-	if err != nil {
-		return "", err
-	}
-	err = book.RemoveProject(project)
-	s.projectChanged(who, "remove project", project, err)
+	project := a.str("project")
+	res, err := mcpSend[projectremove.ProjectRemoveCommand, projectsvc.Changed](s, who, "remove_project", projectremove.ProjectRemoveCommand{
+		Project: project, Caller: deviceCaller(who)})
+	s.projectChanged(who, res, "remove project", project, err)
 	if err != nil {
 		return "", err
 	}
