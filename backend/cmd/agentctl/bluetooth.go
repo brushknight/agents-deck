@@ -20,7 +20,8 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/admin"
-	"github.com/brushknight/agents-deck/backend/internal/ble"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
+	carrier "github.com/brushknight/agents-deck/backend/internal/infrastructure/ble"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 )
@@ -29,12 +30,12 @@ import (
 // $AGENTS_DECK_BLE_HELPER) and the links to the boards added over
 // Bluetooth; run runs both until ctx ends. Without a helper (or in demo
 // mode) they do nothing and say so when asked.
-func newBluetooth(srv *server.Server, hub *link.Hub, demo bool) (u *ble.Uplinks, run func(ctx context.Context)) {
-	c := &ble.Central{Path: ble.Find()}
+func newBluetooth(srv *server.Server, hub *link.Hub, demo bool) (u *link.Uplinks, run func(ctx context.Context)) {
+	c := &carrier.Central{Path: carrier.Find()}
 	if demo {
 		c.Path = ""
 	}
-	u = &ble.Uplinks{Central: c, Deck: link.ServerDeck{S: srv}, Hub: hub, Devices: srv.Devices, Audit: srv.Audit.Log}
+	u = &link.Uplinks{Central: c, Deck: link.ServerDeck{S: srv}, Hub: hub, Devices: srv.Devices, Audit: srv.Audit.Log}
 	return u, func(ctx context.Context) {
 		done := make(chan struct{})
 		go func() { c.Run(ctx); close(done) }()
@@ -104,7 +105,7 @@ func bluetoothCmd(args []string) error {
 }
 
 func bluetoothStatus() error {
-	var st ble.Status
+	var st bluetooth.Status
 	if err := adminCall("GET", "/admin/v1/bluetooth", nil, &st); err != nil {
 		return err
 	}

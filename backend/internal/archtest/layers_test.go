@@ -62,7 +62,6 @@ var standing = map[string]layer{
 	// infrastructure: adapters
 	"internal/accounts":          infrastructure,
 	"internal/admin":             infrastructure,
-	"internal/ble":               infrastructure,
 	"internal/claude":            infrastructure,
 	"internal/cmux":              infrastructure,
 	"internal/codex":             infrastructure,
