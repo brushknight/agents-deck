@@ -204,7 +204,7 @@ What is in now: the bus, with these on it:
   (`controller.HeldPrompter`), which leaves the lock to its caller; the queue types into an emptied
   input box with `PromptCleanHeld` (`controller.CleanHeldPrompter`), never with `PromptClean`, which
   locks. On the listeners the wait ends with the request. A command through `Dispatch` (Deck Link,
-  Telegram, another machine, MCP) has no request to end it, so it waits at most 10 s
+  another machine, MCP) or from Telegram has no request to end it, so it waits at most 10 s
   (`bus.WithLockWait`), then gets `apperrors.ErrAgentHeld` (409, audited) and never runs.
   Hand over waits its turn too. `focus`, move, attention, a hat, a pet hatch, taking a queued prompt
   back, a rank and a project are marked `Unlocked`: they type nothing. A restart is `Unlocked` too: it
@@ -232,7 +232,9 @@ What is in now: the bus, with these on it:
   message (ignore it, count a failed try, ask for approval, keep it for the chat's agent); `Book.Failed`
   counts failed tries to get in and opens the intrusion alert; approving and denying a chat are
   `ApproveChat` and `DenyChat`. The Telegram adapter reads messages, keeps `telegram.json` and says what
-  the rules decide.
+  the rules decide. A chat's messages go to its agent through `application/services/chat`: the prompt
+  command in queue mode from the caller `telegram` (`chat.Caller`, scope `act`), sent through the bus by
+  `Server.Prompt`, which writes the same audit line and traffic as `POST /v1/agents/{id}/prompt`.
 
 A command returns a small domain value and an error from `apperrors`, never a wire type.
 

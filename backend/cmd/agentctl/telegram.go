@@ -3,7 +3,7 @@ package main
 import (
 	"bufio"
 	"cmp"
-	"encoding/json"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,22 +18,21 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	chatsvc "github.com/brushknight/agents-deck/backend/internal/application/services/chat"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
-	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/telegram"
 )
 
-// newTelegram makes the Telegram bridges of the service (serve starts them). Their prompts go
-// in like any other: POST /v1/agents/{id}/prompt with "mode": "queue", as
-// the device "telegram" (scope act), so they wait for a busy agent and show
-// in the audit log.
+// newTelegram makes the Telegram bridges of the service (serve starts them).
+// Their prompts go in like any other: the prompt command in queue mode,
+// through the bus, from the caller "telegram" (scope act), so they wait for
+// a busy agent and show in the audit log as POST /v1/agents/{id}/prompt.
 func newTelegram(srv *server.Server, st *store.Store, keys pki.Keystore, demo bool, changed func()) *telegram.Service {
-	who := devices.Device{Name: "telegram", Scope: devices.Act}
+	chats := chatsvc.NewService(srv.Prompt)
 	var base string
 	if demo {
 		base, _ = standInAPI()
@@ -49,19 +48,7 @@ func newTelegram(srv *server.Server, st *store.Store, keys pki.Keystore, demo bo
 		Logf:    log.Printf,
 		Changed: changed, // the dashboard's "telegram" event
 		Deliver: func(agent, text string) (telegram.Result, error) {
-			body, _ := json.Marshal(map[string]string{"text": text, "mode": "queue"})
-			code, out := srv.Dispatch(who, http.MethodPost, "/v1/agents/"+url.PathEscape(agent)+"/prompt", body)
-			var r struct {
-				Status   string `json:"status"`
-				Position int    `json:"position"`
-				ID       string `json:"id"`
-				Error    string `json:"error"`
-			}
-			_ = json.Unmarshal(out, &r)
-			if code >= 300 {
-				return telegram.Result{}, deliverErr(code, r.Error)
-			}
-			return telegram.Result{Queued: r.Status == "queued", Position: r.Position, ID: r.ID}, nil
+			return chats.Deliver(context.Background(), agent, text)
 		},
 		InQueue: func(agent, id string) (int, bool) {
 			if srv.Queue == nil {
@@ -96,21 +83,13 @@ func newTelegram(srv *server.Server, st *store.Store, keys pki.Keystore, demo bo
 	return s
 }
 
-// deliverErr is the deck's answer to a prompt as the bridge words it.
+// deliverErr is the deck's answer to a prompt as the bridge words it
+// (chatsvc.Refusal), from the answer's status and its error text.
 func deliverErr(code int, msg string) error {
-	switch {
-	case code == http.StatusNotFound:
-		return telegram.ErrAgentGone
-	case msg == server.ErrExited.Error():
-		return telegram.ErrAgentStopped
-	case msg == queue.ErrFull.Error():
-		return telegram.ErrQueueFull
-	case code == http.StatusUnprocessableEntity:
-		return telegram.ErrNoTyping
-	case msg == "":
+	if msg == "" {
 		msg = http.StatusText(code)
 	}
-	return errors.New(msg)
+	return chatsvc.Refusal(code, msg)
 }
 
 // standInAPI reads AGENTS_DECK_TELEGRAM_API, a stand-in for the Bot API in

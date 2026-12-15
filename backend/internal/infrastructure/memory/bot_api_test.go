@@ -3,6 +3,8 @@ package memory
 import (
 	"context"
 	"errors"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,4 +59,117 @@ func TestBotAPIScript(t *testing.T) {
 	if s, _ := f.ChatMember(ctx, -100, 7); s != "administrator" {
 		t.Fatalf("member %q", s)
 	}
+}
+
+// The fake keeps the Bot API's limits: a call after its context ended
+// fails, one getUpdates answers at most 100, a message is 1 to 4096
+// characters, and a file is too big by its size, its bytes or no path.
+func TestBotAPILimits(t *testing.T) {
+	f := NewBotAPI(botapi.User{ID: 7})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := f.GetMe(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("GetMe: %v", err)
+	}
+	if _, err := f.SendMessage(ctx, 42, "a"); !errors.Is(err, context.Canceled) || len(f.Sent()) != 0 {
+		t.Errorf("SendMessage: %v, sent %v", err, f.Sent())
+	}
+	if err := f.Typing(ctx, 42); !errors.Is(err, context.Canceled) || len(f.Typed()) != 0 {
+		t.Errorf("Typing: %v", err)
+	}
+	if _, err := f.ChatMember(ctx, -100, 7); !errors.Is(err, context.Canceled) {
+		t.Errorf("ChatMember: %v", err)
+	}
+	if _, err := f.MemberCount(ctx, -100); !errors.Is(err, context.Canceled) {
+		t.Errorf("MemberCount: %v", err)
+	}
+	if err := f.LeaveChat(ctx, -100); !errors.Is(err, context.Canceled) || len(f.Left()) != 0 {
+		t.Errorf("LeaveChat: %v", err)
+	}
+	if err := f.EditMessageText(ctx, 42, 1, "b"); !errors.Is(err, context.Canceled) {
+		t.Errorf("EditMessageText: %v", err)
+	}
+	if _, err := f.Download(ctx, "x", t.TempDir()+"/x"); !errors.Is(err, context.Canceled) {
+		t.Errorf("Download: %v", err)
+	}
+	if _, err := f.GetUpdates(ctx, 0, time.Second); !errors.Is(err, context.Canceled) {
+		t.Errorf("GetUpdates: %v", err)
+	}
+
+	live := context.Background()
+	for range 150 {
+		f.Push(botapi.Update{})
+	}
+	if ups, _ := f.GetUpdates(live, 0, time.Second); len(ups) != MaxUpdates || ups[0].ID != 1 {
+		t.Errorf("first read: %d", len(ups))
+	}
+	if ups, _ := f.GetUpdates(live, 101, time.Second); len(ups) != 50 || ups[0].ID != 101 {
+		t.Errorf("second read: %d", len(ups))
+	}
+	long := strings.Repeat("ж", MaxText) // characters, not bytes
+	if _, err := f.SendMessage(live, 42, long); err != nil {
+		t.Errorf("4096 characters: %v", err)
+	}
+	if _, err := f.SendMessage(live, 42, long+"!"); err == nil || !strings.Contains(err.Error(), "message is too long") {
+		t.Errorf("4097 characters: %v", err)
+	}
+	if _, err := f.SendMessage(live, 42, " \n"); err == nil || !strings.Contains(err.Error(), "message text is empty") {
+		t.Errorf("empty: %v", err)
+	}
+	if err := f.EditMessageText(live, 42, 1, long+"!"); err == nil {
+		t.Error("a long edit went")
+	}
+	dir := t.TempDir()
+	f.File("liar", BotFile{Data: make([]byte, botapi.MaxDownload+1), Size: 10, Path: "documents/a.bin"})
+	f.File("lost", BotFile{Data: []byte("x"), Size: 1})
+	f.File("ok", BotFile{Data: []byte("made-up"), Size: 7, Path: "documents/b.txt"})
+	for _, id := range []string{"liar", "lost"} {
+		if _, err := f.Download(live, id, dir+"/"+id); !errors.Is(err, botapi.ErrTooBig) {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+	if err := os.WriteFile(dir+"/ok", []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := f.Download(live, "ok", dir+"/ok"); err != nil || p != "documents/b.txt" {
+		t.Errorf("ok: %q %v", p, err)
+	}
+	if b, _ := os.ReadFile(dir + "/ok"); string(b) != "made-up" {
+		t.Errorf("ok holds %q", b)
+	}
+}
+
+// GetMe, ChatMember and MemberCount fail as scripted, then work again; a
+// method the port doesn't have can't be scripted.
+func TestBotAPIScriptedErrors(t *testing.T) {
+	f := NewBotAPI(botapi.User{ID: 7, Username: "made_up_bot"})
+	ctx := context.Background()
+	boom := errors.New("telegram getChatMember: 400 Bad Request: chat not found")
+	f.Fail("GetMe", botapi.ErrUnauthorized)
+	f.Fail("ChatMember", boom)
+	f.Fail("MemberCount", boom)
+	if _, err := f.GetMe(ctx); err != botapi.ErrUnauthorized {
+		t.Errorf("GetMe: %v", err)
+	}
+	if me, err := f.GetMe(ctx); err != nil || me.Username != "made_up_bot" {
+		t.Errorf("GetMe again: %+v %v", me, err)
+	}
+	if s, err := f.ChatMember(ctx, -100, 7); err != boom || s != "" {
+		t.Errorf("ChatMember: %q %v", s, err)
+	}
+	if s, err := f.ChatMember(ctx, -100, 7); err != nil || s != "member" {
+		t.Errorf("ChatMember again: %q %v", s, err)
+	}
+	if n, err := f.MemberCount(ctx, -100); err != boom || n != 0 {
+		t.Errorf("MemberCount: %d %v", n, err)
+	}
+	if n, err := f.MemberCount(ctx, -100); err != nil || n != 2 {
+		t.Errorf("MemberCount again: %d %v", n, err)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("Fail took a method the port doesn't have")
+		}
+	}()
+	f.Fail("SendMesage", boom)
 }

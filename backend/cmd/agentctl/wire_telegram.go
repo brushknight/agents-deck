@@ -16,7 +16,7 @@ func (w *wiring) telegram() {
 	// against a stand-in Bot API on this computer (AGENTS_DECK_TELEGRAM_API,
 	// for tests), with the bot tokens in wifiStore, the file keystore in the
 	// demo's data folder, never the Keychain. Their prompts go to the demo's
-	// simulated agents through the same Dispatch path as a real deck's.
+	// simulated agents through the same bus as a real deck's.
 	w.stopTelegram = func() {}
 	if !*demoMode || telegramInDemo() {
 		// A change reaches the dashboard (the "telegram" event) and, as

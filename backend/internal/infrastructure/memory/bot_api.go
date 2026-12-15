@@ -6,16 +6,22 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
 )
 
 // BotAPI is a scripted Bot API. A test pushes updates and files, can make a
-// method fail, and reads back what the bot sent. It keeps the one rule of
-// getUpdates the bridge depends on: asking with an offset drops every update
-// before it, as Telegram does. Safe for concurrent use.
+// method fail, and reads back what the bot sent. It keeps the Bot API's
+// rules the bridge meets: asking with an offset drops every update before
+// it, one getUpdates answers at most 100, a message is 1 to 4096 characters,
+// a file over MaxDownload (by what Telegram says or by what comes) is too
+// big, and a call whose context has ended fails with the context's error.
+// Safe for concurrent use.
 type BotAPI struct {
 	Me botapi.User // what GetMe answers
 
@@ -35,6 +41,15 @@ type BotAPI struct {
 }
 
 var _ botapi.BotAPI = (*BotAPI)(nil)
+
+// The Bot API's limits the fake keeps.
+const (
+	MaxUpdates = 100  // updates one getUpdates answers
+	MaxText    = 4096 // characters in one message
+)
+
+// methods is every method Fail can script.
+var methods = []string{"GetMe", "GetUpdates", "SendMessage", "EditMessageText", "Typing", "ChatMember", "MemberCount", "LeaveChat", "Download"}
 
 // Sent is one message the bot sent or edited.
 type Sent struct {
@@ -73,8 +88,12 @@ func (f *BotAPI) Push(ups ...botapi.Update) {
 }
 
 // Fail makes the next calls of method ("SendMessage", "GetUpdates", …)
-// return errs, one each, before it works again.
+// return errs, one each, before it works again. A method the port doesn't
+// have is a mistake in the test: it panics.
 func (f *BotAPI) Fail(method string, errs ...error) {
+	if !slices.Contains(methods, method) {
+		panic("memory.BotAPI: no method " + method + " to fail")
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.fail[method] = append(f.fail[method], errs...)
@@ -118,7 +137,7 @@ func (f *BotAPI) Typed() []int64 {
 func (f *BotAPI) Typing(ctx context.Context, chat int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.failing("Typing"); err != nil {
+	if err := f.failing(ctx, "Typing"); err != nil {
 		return err
 	}
 	f.typing = append(f.typing, chat)
@@ -140,8 +159,12 @@ func (f *BotAPI) Read() int64 {
 	return f.asked
 }
 
-// failing pops the next scripted error for method (f.mu held).
-func (f *BotAPI) failing(method string) error {
+// failing is ctx's error once it has ended, else pops the next scripted
+// error for method (f.mu held).
+func (f *BotAPI) failing(ctx context.Context, method string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	errs := f.fail[method]
 	if len(errs) == 0 {
 		return nil
@@ -153,17 +176,29 @@ func (f *BotAPI) failing(method string) error {
 func (f *BotAPI) GetMe(ctx context.Context) (botapi.User, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.Me, f.failing("GetMe")
+	return f.Me, f.failing(ctx, "GetMe")
 }
 
-// GetUpdates drops the updates before offset and returns the rest, waiting
-// up to timeout (or until ctx ends) for one to be pushed.
+// textLimit refuses a message as the Bot API does: empty, or over 4096
+// characters.
+func textLimit(method, text string) error {
+	switch n := utf8.RuneCountInString(text); {
+	case strings.TrimSpace(text) == "":
+		return fmt.Errorf("telegram %s: 400 Bad Request: message text is empty", method)
+	case n > MaxText:
+		return fmt.Errorf("telegram %s: 400 Bad Request: message is too long", method)
+	}
+	return nil
+}
+
+// GetUpdates drops the updates before offset and returns the rest (at most
+// 100), waiting up to timeout (or until ctx ends) for one to be pushed.
 func (f *BotAPI) GetUpdates(ctx context.Context, offset int64, timeout time.Duration) ([]botapi.Update, error) {
 	t := time.NewTimer(timeout)
 	defer t.Stop()
 	for {
 		f.mu.Lock()
-		if err := f.failing("GetUpdates"); err != nil {
+		if err := f.failing(ctx, "GetUpdates"); err != nil {
 			f.mu.Unlock()
 			return nil, err
 		}
@@ -175,7 +210,7 @@ func (f *BotAPI) GetUpdates(ctx context.Context, offset int64, timeout time.Dura
 			}
 		}
 		f.updates = kept
-		out, wake := append([]botapi.Update(nil), kept...), f.wake
+		out, wake := append([]botapi.Update(nil), kept[:min(len(kept), MaxUpdates)]...), f.wake
 		f.mu.Unlock()
 		if len(out) > 0 {
 			return out, nil
@@ -193,7 +228,10 @@ func (f *BotAPI) GetUpdates(ctx context.Context, offset int64, timeout time.Dura
 func (f *BotAPI) SendMessage(ctx context.Context, chat int64, text string) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.failing("SendMessage"); err != nil {
+	if err := f.failing(ctx, "SendMessage"); err != nil {
+		return 0, err
+	}
+	if err := textLimit("sendMessage", text); err != nil {
 		return 0, err
 	}
 	f.nextMsg++
@@ -204,7 +242,10 @@ func (f *BotAPI) SendMessage(ctx context.Context, chat int64, text string) (int6
 func (f *BotAPI) EditMessageText(ctx context.Context, chat, msg int64, text string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.failing("EditMessageText"); err != nil {
+	if err := f.failing(ctx, "EditMessageText"); err != nil {
+		return err
+	}
+	if err := textLimit("editMessageText", text); err != nil {
 		return err
 	}
 	f.sent = append(f.sent, Sent{Chat: chat, Msg: msg, Text: text, Edit: true})
@@ -215,7 +256,7 @@ func (f *BotAPI) EditMessageText(ctx context.Context, chat, msg int64, text stri
 func (f *BotAPI) ChatMember(ctx context.Context, chat, user int64) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.failing("ChatMember"); err != nil {
+	if err := f.failing(ctx, "ChatMember"); err != nil {
 		return "", err
 	}
 	if s, ok := f.members[[2]int64{chat, user}]; ok {
@@ -228,7 +269,7 @@ func (f *BotAPI) ChatMember(ctx context.Context, chat, user int64) (string, erro
 func (f *BotAPI) MemberCount(ctx context.Context, chat int64) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.failing("MemberCount"); err != nil {
+	if err := f.failing(ctx, "MemberCount"); err != nil {
 		return 0, err
 	}
 	if n, ok := f.counts[chat]; ok {
@@ -240,17 +281,18 @@ func (f *BotAPI) MemberCount(ctx context.Context, chat int64) (int, error) {
 func (f *BotAPI) LeaveChat(ctx context.Context, chat int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.failing("LeaveChat"); err != nil {
+	if err := f.failing(ctx, "LeaveChat"); err != nil {
 		return err
 	}
 	f.left = append(f.left, chat)
 	return nil
 }
 
-// Download writes a file set with File to dst.
+// Download writes a file set with File to dst. A file with no path on
+// Telegram's side, or over MaxDownload by its size or its bytes, is too big.
 func (f *BotAPI) Download(ctx context.Context, fileID, dst string) (string, error) {
 	f.mu.Lock()
-	err := f.failing("Download")
+	err := f.failing(ctx, "Download")
 	file, ok := f.files[fileID]
 	f.mu.Unlock()
 	switch {
@@ -258,9 +300,10 @@ func (f *BotAPI) Download(ctx context.Context, fileID, dst string) (string, erro
 		return "", err
 	case !ok:
 		return "", fmt.Errorf("telegram getFile: 400 Bad Request: invalid file_id")
-	case file.Size > botapi.MaxDownload:
+	case file.Path == "" || file.Size > botapi.MaxDownload || len(file.Data) > botapi.MaxDownload:
 		return "", botapi.ErrTooBig
 	}
+	_ = os.Remove(dst) // as the real one: a try that failed halfway
 	if err := os.WriteFile(dst, file.Data, 0o600); err != nil {
 		return "", err
 	}
