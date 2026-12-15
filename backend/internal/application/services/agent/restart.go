@@ -32,15 +32,18 @@ var (
 	restartVerify = 20 * time.Second // how long the resumed Claude has to come up on its session
 )
 
-// restarts are the agents with a restart scheduled or running, and the last
-// outcome per agent (for agentctl restart, which waits for it).
-type restarts struct {
+// Restarts are the agents with a restart scheduled or running, and the last
+// outcome per agent (for agentctl restart, which waits for it). The
+// lifecycle keeps one, and so does the demo deck. The zero value is ready.
+type Restarts struct {
 	mu   sync.Mutex
 	ids  map[string]bool
 	last map[string]model.RestartResult
 }
 
-func (r *restarts) claim(id string, res model.RestartResult) bool {
+// Claim marks a restart of id under way, with res as its outcome so far. It
+// says false, and changes nothing, when one is under way already.
+func (r *Restarts) Claim(id string, res model.RestartResult) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.ids == nil {
@@ -53,7 +56,8 @@ func (r *restarts) claim(id string, res model.RestartResult) bool {
 	return true
 }
 
-func (r *restarts) done(res model.RestartResult) {
+// Finish ends the restart of res.ID with res as its outcome.
+func (r *Restarts) Finish(res model.RestartResult) {
 	r.mu.Lock()
 	delete(r.ids, res.ID)
 	if r.last != nil {
@@ -62,13 +66,17 @@ func (r *restarts) done(res model.RestartResult) {
 	r.mu.Unlock()
 }
 
+// Last is the latest restart of id: restarting while it runs, then
+// restarted or failed (and why). Result "" when it never restarted.
+func (r *Restarts) Last(id string) model.RestartResult {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.last[id]
+}
+
 // RestartStatus is an agent's latest restart: restarting while it runs, then
 // restarted or failed (and why). Result "" when it never restarted.
-func (d *Lifecycle) RestartStatus(id string) model.RestartResult {
-	d.restarting.mu.Lock()
-	defer d.restarting.mu.Unlock()
-	return d.restarting.last[id]
-}
+func (d *Lifecycle) RestartStatus(id string) model.RestartResult { return d.restarting.Last(id) }
 
 // check is whether an agent can be restarted now: "" or why not, with the
 // result that goes with it (skipped, or failed when there is no session to
@@ -108,7 +116,7 @@ func (d *Lifecycle) Restart(id string, force, dry bool) model.RestartResult {
 		return res
 	}
 	res.Result = model.RestartStarted
-	if !d.restarting.claim(id, res) {
+	if !d.restarting.Claim(id, res) {
 		res.Result, res.Reason = model.RestartSkipped, "a restart is already under way"
 		return res
 	}
@@ -133,7 +141,7 @@ func (d *Lifecycle) RestartIdle(dry bool) []model.RestartResult {
 			res.Result, res.Reason = r, why
 		} else if dry {
 			res.Result = model.RestartWould
-		} else if res.Result = model.RestartStarted; !d.restarting.claim(e.A.ID, res) {
+		} else if res.Result = model.RestartStarted; !d.restarting.Claim(e.A.ID, res) {
 			res.Result, res.Reason = model.RestartSkipped, "a restart is already under way"
 		} else {
 			todo = append(todo, e.A.ID)
@@ -162,7 +170,7 @@ func (d *Lifecycle) RestartIdle(dry bool) []model.RestartResult {
 }
 
 func (d *Lifecycle) finish(res model.RestartResult) {
-	d.restarting.done(res)
+	d.restarting.Finish(res)
 	d.report(res)
 }
 

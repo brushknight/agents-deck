@@ -87,6 +87,58 @@ func TestCheckAnswer(t *testing.T) {
 	}
 }
 
+// An answer typed into a terminal also needs a label: the rest is
+// CheckAnswer.
+func TestCheckTypedAnswer(t *testing.T) {
+	q := &model.Prompt{ID: "p1", Options: []model.Option{{Key: "1", Label: "yes"}, {Key: "2"}}}
+	for _, c := range []struct {
+		status model.Status
+		id     string
+		key    string
+		label  string
+		err    error
+	}{
+		{model.Waiting, "p1", "1", "yes", nil},
+		{model.Waiting, "p1", "2", "", ErrBadKey},
+		{model.Waiting, "p1", "3", "", ErrBadKey},
+		{model.Waiting, "p0", "2", "", ErrStalePrompt},
+		{model.Running, "p1", "1", "", ErrStalePrompt},
+	} {
+		o, err := CheckTypedAnswer(c.status, q, c.id, c.key)
+		if o.Label != c.label || err != c.err {
+			t.Errorf("%s %s %s: %q, %v; want %q, %v", c.status, c.id, c.key, o.Label, err, c.label, c.err)
+		}
+	}
+}
+
+// What an answer leads to, and what Esc stops.
+func TestAfterAnswerAndEscape(t *testing.T) {
+	for _, c := range []struct {
+		label string
+		menu  bool
+		want  Event
+	}{
+		{"yes", false, Working},
+		{"yes, and don't ask again for npm ci", false, Working},
+		{"no", false, Done},
+		{"no, and tell Claude what to do differently", false, Done},
+		{"not now", false, Done},
+		{"rotating refresh tokens", false, Working},
+		{"no", true, Launched},
+		{"yes", true, Launched},
+	} {
+		if got := AfterAnswer(c.label, c.menu); got != c.want {
+			t.Errorf("%q (menu %v): %s, want %s", c.label, c.menu, got, c.want)
+		}
+	}
+	for s, want := range map[model.Status]bool{model.Running: true, model.Waiting: true,
+		model.Idle: false, model.Starting: false, model.Exited: false, model.Error: false} {
+		if EscapeStops(s) != want {
+			t.Errorf("Esc on %s: %v, want %v", s, !want, want)
+		}
+	}
+}
+
 func TestCanRestart(t *testing.T) {
 	ok := Restartable{Status: model.Idle, Tool: "claude", SessionID: "s1"}
 	with := func(f func(*Restartable)) Restartable { r := ok; f(&r); return r }

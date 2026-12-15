@@ -8,6 +8,7 @@ package agent
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -95,6 +96,39 @@ func CheckAnswer(status model.Status, open *model.Prompt, promptID, key string) 
 		}
 	}
 	return model.Option{}, ErrBadKey
+}
+
+// CheckTypedAnswer is CheckAnswer for an agent the deck answers by typing
+// into its terminal (its own server, or the demo's): the option chosen must
+// also have a label, since what the answer does is read from it
+// (AfterAnswer).
+func CheckTypedAnswer(status model.Status, open *model.Prompt, promptID, key string) (model.Option, error) {
+	o, err := CheckAnswer(status, open, promptID, key)
+	if err == nil && o.Label == "" {
+		return model.Option{}, ErrBadKey
+	}
+	return o, err
+}
+
+// AfterAnswer is what an answer typed into the agent's terminal leads to:
+// an arrow-key menu answered starts the tool again (Launched), an option
+// whose label starts with "no" ends the turn (Done: Claude stops and waits
+// for instructions), any other answer goes on with it (Working).
+func AfterAnswer(label string, menu bool) Event {
+	switch {
+	case menu:
+		return Launched
+	case strings.HasPrefix(label, "no"):
+		return Done
+	}
+	return Working
+}
+
+// EscapeStops says whether Esc typed into the agent's terminal ends its
+// turn: an agent working or asking stops (Done); any other is left as it
+// is.
+func EscapeStops(status model.Status) bool {
+	return status == model.Running || status == model.Waiting
 }
 
 // NoSession: a restart resumes the agent's conversation; without one it
