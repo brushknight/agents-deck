@@ -43,6 +43,23 @@ func handsOnHeld() {
 	use(f)
 }
 
+var cf *configfile.File
+
+// Held in a package variable: save edits it, so the At counts.
+func load() {
+	cf = configfile.At("a")
+	_ = cf.Broken()
+}
+
+func save() { _ = cf.Edit(nil) }
+
+// Handed through wrap, which may write.
+func wraps() {
+	f := configfile.At("a")
+	f = wrap(f)
+	f.MarkBroken(nil)
+}
+
 func owners() {
 	_ = &devices.Registry{}
 	tmux.ServerDefaults("a")

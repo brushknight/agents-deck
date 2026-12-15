@@ -224,7 +224,9 @@ func configReads(d ast.Decl, pkg map[string]string) map[*ast.CallExpr]bool {
 			}
 		case *ast.AssignStmt:
 			if len(x.Lhs) == 1 && len(x.Rhs) == 1 {
-				if id, ok := x.Lhs[0].(*ast.Ident); ok {
+				// Only f := configfile.At(p): with =, f may be a package
+				// variable that another function edits.
+				if id, ok := x.Lhs[0].(*ast.Ident); ok && x.Tok == token.DEFINE {
 					if at, ok := isAt(x.Rhs[0]); ok {
 						held[id.Name] = at
 					}
@@ -288,6 +290,8 @@ func TestDirectWritesScan(t *testing.T) {
 		"cli.go edits configfile.At":        1,
 		"cli.go handsOnHeld configfile.At":  1,
 		"cli.go handsOn configfile.At":      1,
+		"cli.go load configfile.At":         1,
+		"cli.go wraps configfile.At":        1,
 		"cli.go owners devices.Registry{}":  1,
 		"cli.go owners tmux.ServerDefaults": 1,
 		"wire_zz.go notWiring os.WriteFile": 1,
