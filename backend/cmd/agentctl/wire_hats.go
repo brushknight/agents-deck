@@ -4,11 +4,18 @@ import (
 	"context"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
-	"github.com/brushknight/agents-deck/backend/internal/hats"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pets"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
-	"github.com/brushknight/agents-deck/backend/internal/pets"
+)
+
+// The books are the deck's hats and pets sources.
+var (
+	_ deck.Hats = (*hats.Book)(nil)
+	_ deck.Pets = (*pets.Book)(nil)
 )
 
 // hatsAndPets gives the deck's state each agent's hat, account and pet.
@@ -18,7 +25,7 @@ func (w *wiring) hatsAndPets() {
 	demoMode, st, dm, fleet := w.demoMode, w.st, w.deckModel, w.fleet
 
 	book := &hats.Book{Path: paths.Config()}
-	dm.Hats = deck.HatFunc(book.For)
+	dm.Hats = book
 	if fleet != nil {
 		dm.Hats = deck.HatFunc(demoHats(fleet, book))
 	}
@@ -29,7 +36,7 @@ func (w *wiring) hatsAndPets() {
 		petsPath = ""
 	}
 	petBook := pets.Open(petsPath, petSettings(configfile.At(paths.Config()), pets.Settings(paths.Config())))
-	dm.Pets = deck.PetFunc(petBook.View)
+	dm.Pets = petBook
 	w.run("pets", func(ctx context.Context) {
 		petBook.Follow(st.Subscribe, func() []pets.Sight {
 			var out []pets.Sight
@@ -45,7 +52,7 @@ func (w *wiring) hatsAndPets() {
 
 // petSettings is the pets' settings from config.json, read by settings, or
 // their defaults while the file is broken: never half read.
-func petSettings(file *configfile.File, settings func() pets.Config) func() pets.Config {
+func petSettings(file repository.ConfigRepository, settings func() pets.Config) func() pets.Config {
 	return func() pets.Config {
 		if file.Broken() != nil {
 			return pets.Defaults()

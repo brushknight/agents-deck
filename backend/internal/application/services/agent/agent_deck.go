@@ -21,9 +21,10 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hatlist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/magic"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
-	"github.com/brushknight/agents-deck/backend/internal/hats"
-	"github.com/brushknight/agents-deck/backend/internal/pets"
+	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
+	"github.com/brushknight/agents-deck/backend/internal/domain/pets"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
@@ -31,10 +32,10 @@ import (
 // its commands say they aren't available here.
 type DeckParts struct {
 	Store   *store.Store
-	Hats    *hats.Book          // hats set by folder
-	Pets    controller.Hatcher  // nil: Agent pets is off
-	Live    controller.Watcher  // Claude sessions started by hand
-	Restore controller.Restorer // agents lost with the tmux server
+	Hats    repository.HatRepository // hats set by folder
+	Pets    controller.Hatcher       // nil: Agent pets is off
+	Live    controller.Watcher       // Claude sessions started by hand
+	Restore controller.Restorer      // agents lost with the tmux server
 	Handoff controller.Handoffer
 	Magic   magic.Stash
 }

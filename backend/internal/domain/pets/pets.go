@@ -1,26 +1,21 @@
-// Package pets keeps a little pet for every agent on the deck: it hatches
-// from an egg, eats the agent's tokens (input plus output, not cache reads),
-// grows a level at a time and gets hungry when it is left alone. Nothing here
-// asks a model: food is the token count the deck already reads, and the rest
-// is arithmetic on a clock. An egg that has eaten enough waits, ready, until
-// someone opens its agent and sees it hatch (Hatch). Pets never spend
-// tokens. They live in pets.json in the data folder, and only while Agent
-// pets is on: it is on unless config.json says "pets": {"on": false} (or
-// the older "pets": false).
+// Package pets holds the rules of Agent pets: every agent on the deck has a
+// little pet that hatches from an egg, eats the agent's tokens (input plus
+// output, not cache reads), grows a level at a time and gets hungry when it
+// is left alone. Nothing here asks a model: food is the token count the deck
+// already reads, and the rest is arithmetic on a clock the caller passes
+// in. An egg that has eaten enough waits, ready, until someone opens its
+// agent and sees it hatch (Herd.Hatch). Where the pets are kept, and where
+// their settings are read, is infrastructure/pets's business.
 package pets
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
 	"math"
-	"os"
-	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/hats"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -35,7 +30,7 @@ const (
 	HeartEvery  = 12 * time.Hour // one heart drops per 12 h without food while the agent is idle
 	WeakAfter   = 72 * time.Hour // weak: no hearts left and three days without food
 	SleepAfter  = 7 * 24 * time.Hour
-	forgetAfter = 30 * 24 * time.Hour // a pet whose agent left the deck is dropped after this
+	ForgetAfter = 30 * 24 * time.Hour // a pet whose agent left the deck is dropped after this
 )
 
 // Stages and moods, as the API spells them.
@@ -179,8 +174,8 @@ func StageOf(level int) string {
 	return Legend
 }
 
-// pet is one agent's pet as pets.json keeps it.
-type pet struct {
+// Pet is one agent's pet as it is kept between runs (pets.json).
+type Pet struct {
 	Name      string    `json:"name,omitempty"` // "" while an egg
 	HatchedAt time.Time `json:"hatchedAt,omitzero"`
 	Ate       int64     `json:"ate"`
@@ -208,7 +203,7 @@ type pet struct {
 	shown string // hearts and mood at the last look, to tell screens when they change
 }
 
-// Sight is what the book needs to know about an agent at one look.
+// Sight is what the herd needs to know about an agent at one look.
 type Sight struct {
 	ID      string
 	Session string
@@ -226,85 +221,56 @@ func ticks(s model.Status) bool {
 	return s != model.Running && s != model.Starting && s != model.Waiting
 }
 
-// Book holds every agent's pet.
-type Book struct {
-	Path   string        // pets.json; "" keeps them in memory (demo, tests)
-	Config func() Config // Agent pets and its levels; nil: on, with the default levels
+// Herd is every agent's pet, by agent id. Each look passes the time and
+// the settings in; the herd itself keeps no clock and no file.
+type Herd struct {
+	// Pets is every pet, as it is kept between runs.
+	Pets map[string]*Pet
+	// Dirty: something to keep changed since the pets were last kept.
+	Dirty bool
 
-	mu     sync.Mutex
-	pets   map[string]*pet
-	loaded bool
-	wasOn  bool
-	dirty  bool
-	cfg    Config // as of the last look, under mu
-	now    func() time.Time
+	wasOn bool
+	cfg   Config // as of the last look
 }
 
-// Open reads pets.json (best effort) and returns its book.
-func Open(path string, config func() Config) *Book {
-	b := &Book{Path: path, Config: config}
-	b.load()
-	return b
+// NewHerd is a herd of the pets kept (nil: none yet).
+func NewHerd(kept map[string]*Pet) *Herd {
+	if kept == nil {
+		kept = map[string]*Pet{}
+	}
+	return &Herd{Pets: kept}
 }
 
-func (b *Book) clock() time.Time {
-	if b.now != nil {
-		return b.now()
-	}
-	return time.Now()
-}
-
-func (b *Book) load() {
-	if b.loaded {
-		return
-	}
-	b.loaded, b.pets = true, map[string]*pet{}
-	if b.Path == "" {
-		return
-	}
-	var saved map[string]*pet
-	if filestore.ReadJSON(b.Path, &saved) == nil && saved != nil { // else none yet, or set aside (filestore logs it)
-		b.pets = saved
-	}
-}
-
-// on reads the settings and says whether pets are on, under b.mu. Time with
+// on takes the settings of a look and says whether pets are on. Time with
 // pets off, or with the service stopped, doesn't count: when they come on,
 // every clock restarts now.
-func (b *Book) on(now time.Time) bool {
-	b.load()
-	b.cfg = Defaults()
-	if b.Config != nil {
-		b.cfg = b.Config()
-	}
-	on := b.cfg.On
-	if on && !b.wasOn {
-		for _, p := range b.pets {
+func (h *Herd) on(now time.Time, cfg Config) bool {
+	h.cfg = cfg
+	on := cfg.On
+	if on && !h.wasOn {
+		for _, p := range h.Pets {
 			p.Clock = now
 		}
 	}
-	b.wasOn = on
+	h.wasOn = on
 	return on
 }
 
 // Feed looks at every agent on the deck: food goes to their pets, hunger
 // clocks start and stop with their status, and pets of agents gone for a
 // month are dropped. It reports whether anything a viewer sees changed.
-func (b *Book) Feed(agents []Sight) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	now := b.clock()
-	if !b.on(now) {
+func (h *Herd) Feed(now time.Time, cfg Config, agents []Sight) bool {
+	if !h.on(now, cfg) {
 		return false
 	}
 	seen := map[string]bool{}
 	changed := false
 	for _, s := range agents {
 		seen[s.ID] = true
-		p := b.pets[s.ID]
+		p := h.Pets[s.ID]
 		if p == nil {
-			p = &pet{Hearts: MaxHearts, Session: s.Session, Clock: now, Ticking: ticks(s.Status)}
-			b.pets[s.ID], b.dirty = p, true
+			p = &Pet{Hearts: MaxHearts, Session: s.Session, Clock: now, Ticking: ticks(s.Status)}
+			h.Pets[s.ID], h.Dirty = p, true
 		}
 		p.Last = now
 		if p.Ticking {
@@ -312,7 +278,7 @@ func (b *Book) Feed(agents []Sight) bool {
 		}
 		p.Clock = now
 		if t := ticks(s.Status); t != p.Ticking {
-			p.Ticking, b.dirty = t, true
+			p.Ticking, h.Dirty = t, true
 		}
 		if s.Session != p.Session {
 			p.Session, p.Seen = s.Session, 0
@@ -321,22 +287,22 @@ func (b *Book) Feed(agents []Sight) bool {
 		if total > p.Seen {
 			food := total - p.Seen
 			p.Seen = total
-			b.eat(s.ID, p, food)
+			h.eat(s.ID, p, food)
 			changed = true
 		} else if p.Name != "" && p.Hat == nil {
-			b.grow(s.ID, p) // hatched before mystery hats
-			b.dirty = true
+			h.grow(s.ID, p) // hatched before mystery hats
+			h.Dirty = true
 		}
-		h := hearts(p.Hearts, p.Starve)
-		if shown := mood(h, p.Starve) + string(rune('0'+h)); shown != p.shown {
+		n := hearts(p.Hearts, p.Starve)
+		if shown := mood(n, p.Starve) + string(rune('0'+n)); shown != p.shown {
 			changed = changed || p.shown != ""
 			p.shown = shown
 		}
 	}
-	for id, p := range b.pets {
-		if !seen[id] && now.Sub(p.Last) > forgetAfter {
-			delete(b.pets, id)
-			b.dirty = true
+	for id, p := range h.Pets {
+		if !seen[id] && now.Sub(p.Last) > ForgetAfter {
+			delete(h.Pets, id)
+			h.Dirty = true
 		}
 	}
 	return changed
@@ -345,58 +311,54 @@ func (b *Book) Feed(agents []Sight) bool {
 // eat gives a pet food: any meal wakes it to at least two hearts, every 20k
 // tokens bring one more back, and a hatched pet grows. An egg doesn't hatch
 // by itself: it gets ready and waits for Hatch, eating all the while.
-func (b *Book) eat(id string, p *pet, food int64) {
-	h := max(hearts(p.Hearts, p.Starve), 2)
+func (h *Herd) eat(id string, p *Pet, food int64) {
+	n := max(hearts(p.Hearts, p.Starve), 2)
 	p.Credit += food
-	for p.Credit >= HeartFood && h < MaxHearts {
-		h++
+	for p.Credit >= HeartFood && n < MaxHearts {
+		n++
 		p.Credit -= HeartFood
 	}
-	if h >= MaxHearts {
+	if n >= MaxHearts {
 		p.Credit = 0
 	}
-	p.Hearts, p.Starve, p.Ate = h, 0, p.Ate+food
+	p.Hearts, p.Starve, p.Ate = n, 0, p.Ate+food
 	if p.Name != "" {
-		b.grow(id, p)
+		h.grow(id, p)
 	}
-	b.dirty = true
+	h.Dirty = true
 }
 
 // grow raises a hatched pet's level to what it has eaten (never lower), and
 // gives a pet that hatched before mystery hats its hat.
-func (b *Book) grow(id string, p *pet) {
-	lv, _ := b.cfg.LevelOf(p.Ate)
+func (h *Herd) grow(id string, p *Pet) {
+	lv, _ := h.cfg.LevelOf(p.Ate)
 	p.Level = max(p.Level, lv, 1)
 	if p.Hat == nil {
-		p.Hat = mysteryHat(id)
+		p.Hat = MysteryHat(id)
 	}
 }
 
 // ready: an egg that has eaten enough for level 1.
-func (b *Book) ready(p *pet) bool {
-	return p.Name == "" && p.Ate >= b.cfg.Threshold(1)
+func (h *Herd) ready(p *Pet) bool {
+	return p.Name == "" && p.Ate >= h.cfg.Threshold(1)
 }
 
 // Hatch hatches an agent's egg that is ready, once someone has seen it: it
-// gets its name, its level and its mystery hat, and pets.json is saved.
-// ErrNotReady when there is no such egg, or while pets are off.
-func (b *Book) Hatch(id string) error {
-	b.mu.Lock()
-	now := b.clock()
-	p := b.pets[id]
-	if !b.on(now) || p == nil || !b.ready(p) {
-		b.mu.Unlock()
+// gets its name, its level and its mystery hat. ErrNotReady when there is
+// no such egg, or while pets are off.
+func (h *Herd) Hatch(now time.Time, cfg Config, id string) error {
+	p := h.Pets[id]
+	if !h.on(now, cfg) || p == nil || !h.ready(p) {
 		return ErrNotReady
 	}
-	p.Name, p.HatchedAt = b.pickName(id), now.UTC()
-	b.grow(id, p)
-	b.dirty = true
-	b.mu.Unlock()
-	return b.Save()
+	p.Name, p.HatchedAt = h.pickName(id), now.UTC()
+	h.grow(id, p)
+	h.Dirty = true
+	return nil
 }
 
-// mysteryHat rolls a pet's hat from its agent's id, once, when it hatches.
-func mysteryHat(id string) *model.Hat {
+// MysteryHat rolls a pet's hat from its agent's id, once, when it hatches.
+func MysteryHat(id string) *model.Hat {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte("pet hat " + id))
 	v := h.Sum32()
@@ -404,12 +366,12 @@ func mysteryHat(id string) *model.Hat {
 }
 
 // pickName picks a name from the agent's id, skipping names other pets have.
-func (b *Book) pickName(id string) string {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(id))
-	start := int(h.Sum32() % uint32(len(Names)))
+func (h *Herd) pickName(id string) string {
+	f := fnv.New32a()
+	_, _ = f.Write([]byte(id))
+	start := int(f.Sum32() % uint32(len(Names)))
 	taken := map[string]bool{}
-	for _, p := range b.pets {
+	for _, p := range h.Pets {
 		taken[p.Name] = true
 	}
 	for i := range Names {
@@ -437,103 +399,31 @@ func mood(h int, starve time.Duration) string {
 }
 
 // View is an agent's pet as the API shows it, nil while pets are off. An
-// agent the book hasn't seen yet has a fresh egg.
-func (b *Book) View(a model.Agent) *model.Pet {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	now := b.clock()
-	if !b.on(now) {
+// agent the herd hasn't seen yet has a fresh egg.
+func (h *Herd) View(now time.Time, cfg Config, a model.Agent) *model.Pet {
+	if !h.on(now, cfg) {
 		return nil
 	}
-	p := b.pets[a.ID]
+	p := h.Pets[a.ID]
 	if p == nil {
-		p = &pet{Hearts: MaxHearts}
+		p = &Pet{Hearts: MaxHearts}
 	}
 	starve := p.Starve
 	if p.Ticking && !p.Clock.IsZero() {
 		starve += now.Sub(p.Clock)
 	}
-	h := hearts(p.Hearts, starve)
-	v := &model.Pet{Name: p.Name, Ate: p.Ate, Hearts: h, Mood: mood(h, starve), HatchedAt: p.HatchedAt}
+	n := hearts(p.Hearts, starve)
+	v := &model.Pet{Name: p.Name, Ate: p.Ate, Hearts: n, Mood: mood(n, starve), HatchedAt: p.HatchedAt}
 	if p.Name == "" {
-		v.NextAt, v.Ready = b.cfg.Threshold(1), b.ready(p)
+		v.NextAt, v.Ready = h.cfg.Threshold(1), h.ready(p)
 	} else {
-		lv, _ := b.cfg.LevelOf(p.Ate)
+		lv, _ := h.cfg.LevelOf(p.Ate)
 		v.Level = max(p.Level, lv, 1)
-		v.LevelFrom, v.NextAt = b.cfg.Threshold(v.Level), b.cfg.Threshold(v.Level+1)
+		v.LevelFrom, v.NextAt = h.cfg.Threshold(v.Level), h.cfg.Threshold(v.Level+1)
 		if v.Level >= HatAt && p.Hat != nil {
 			v.Hat = &model.PetHat{Shape: p.Hat.Shape, Color: p.Hat.Color}
 		}
 	}
 	v.Stage = StageOf(v.Level)
 	return v
-}
-
-// Save writes pets.json when something changed since the last save. It
-// writes under the book's lock, so two saves can't land out of order, and a
-// save that fails leaves the book dirty for the next one.
-func (b *Book) Save() error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.Path == "" || !b.dirty {
-		return nil
-	}
-	data, err := json.MarshalIndent(b.pets, "", " ")
-	if err != nil {
-		return err
-	}
-	if err := filestore.Write(b.Path, append(data, '\n')); err != nil {
-		return err
-	}
-	b.dirty = false
-	return nil
-}
-
-// Follow feeds the pets after every change on the deck (and once a minute,
-// so the clocks are saved), saving pets.json a moment later. sub is
-// store.Subscribe, look lists the agents. It returns when stop closes.
-func (b *Book) Follow(sub func() (chan struct{}, func()), look func() []Sight, touch func(), stop <-chan struct{}) {
-	ch, cancel := sub()
-	defer cancel()
-	tick := time.NewTicker(time.Minute)
-	defer tick.Stop()
-	for {
-		if b.Feed(look()) && touch != nil {
-			touch() // a meal: screens see the new numbers
-		}
-		_ = b.Save()
-		select {
-		case <-ch:
-		case <-tick.C:
-		case <-stop:
-			return
-		}
-	}
-}
-
-// Settings reads Agent pets (config.json "pets", on by default), reading
-// the file again only when it changes.
-func Settings(config string) func() Config {
-	var mu sync.Mutex
-	var mtime time.Time
-	var size int64 = -1
-	c := Defaults()
-	return func() Config {
-		mu.Lock()
-		defer mu.Unlock()
-		st, err := os.Stat(config)
-		if err != nil {
-			mtime, size, c = time.Time{}, -1, Defaults()
-			return c
-		}
-		if st.ModTime().Equal(mtime) && st.Size() == size {
-			return c
-		}
-		mtime, size = st.ModTime(), st.Size()
-		var f map[string]any
-		data, _ := os.ReadFile(config)
-		_ = json.Unmarshal(data, &f)
-		c = ConfigOf(f["pets"])
-		return c
-	}
 }

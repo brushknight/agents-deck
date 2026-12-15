@@ -53,10 +53,6 @@ internal/daemon -> os/exec                       # I10
 # internal/firmware
 internal/firmware calls os.Rename                # removed by H01
 
-# internal/hats
-internal/hats -> internal/infrastructure/configfile # config.json # removed by P01
-internal/hats -> os                              # removed by P01
-
 # internal/limits
 internal/limits -> internal/infrastructure/filestore # limits.json # removed by P02
 internal/limits -> os                            # removed by P02
@@ -67,11 +63,6 @@ internal/link -> internal/server                 # D05, T03 (Dispatch, and PairB
 
 # internal/node
 internal/node calls os.Rename                    # removed by N02
-
-# internal/pets
-internal/pets -> internal/infrastructure/filestore # pets.json # removed by P01
-internal/pets -> os                              # removed by P01
-internal/pets calls time.Now                     # P01
 
 # internal/queue
 internal/queue -> internal/infrastructure/filestore # prompt-queue.json # removed by C02
