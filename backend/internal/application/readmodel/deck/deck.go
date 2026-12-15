@@ -14,7 +14,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/agentget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/deckstate"
-	"github.com/brushknight/agents-deck/backend/internal/limits"
+	"github.com/brushknight/agents-deck/backend/internal/domain/limits"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 

@@ -24,13 +24,6 @@ internal/admin calls os.Rename                   # firmware uploads (H01) # remo
 # internal/ble
 internal/ble -> internal/link                    # H03: Bluetooth is a Deck Link carrier behind a port
 
-# internal/cpuguard
-internal/cpuguard -> internal/infrastructure/filestore # slowed.json # removed by P02
-internal/cpuguard -> internal/proc               # P02: process readings behind a port
-internal/cpuguard -> os                          # removed by P02
-internal/cpuguard -> syscall                     # removed by P02
-internal/cpuguard calls time.Now                 # P02
-
 # internal/daemon
 internal/daemon -> internal/accounts             # I10: the daemon dissolves
 internal/daemon -> internal/claude               # I10: hooks, forms, options, session lookups (transcripts read through sessions.Source since I04)
@@ -38,6 +31,7 @@ internal/daemon -> internal/cmux                 # I10: the watcher lists sessio
 internal/daemon -> internal/codex                # I10: the thread list and rate limits (rollouts read through sessions.Source since I05)
 internal/daemon -> internal/herdr                # I10: the watcher reads snapshots, harness.go (reports through sessions since I05)
 internal/daemon -> internal/infrastructure/filestore # history, watched, offdeck # removed by I10
+internal/daemon -> internal/infrastructure/limits # the limits book and limits.json (P02) # removed by I09
 internal/daemon -> internal/iterm2               # I10: focus selects the iTerm tab (no watcher)
 internal/daemon -> internal/orca                 # I10: the watcher reads snapshots, harness.go (reports through sessions since I05)
 internal/daemon -> internal/paths                # I10
@@ -52,11 +46,6 @@ internal/firmware calls os.Rename                # removed by H01
 # internal/hats
 internal/hats -> internal/infrastructure/configfile # config.json # removed by P01
 internal/hats -> os                              # removed by P01
-
-# internal/limits
-internal/limits -> internal/infrastructure/filestore # limits.json # removed by P02
-internal/limits -> os                            # removed by P02
-internal/limits calls time.Now                   # P02
 
 # internal/link
 internal/link -> internal/server                 # D05, T03 (Dispatch, and PairBoard: a wrapper of the device service)

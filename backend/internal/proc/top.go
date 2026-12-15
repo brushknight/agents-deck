@@ -4,21 +4,18 @@ import (
 	"errors"
 	"math"
 	"os"
-	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 )
 
 // AgentTerminal is a deck agent and the terminal it runs on (ttys012,
 // pts/3): every process on that terminal counts as the agent's.
-type AgentTerminal struct {
-	TTY   string
-	ID    string
-	Title string
-}
+type AgentTerminal = cpuguard.Terminal
 
 // CPUUser is one user of the machine's CPU: a deck agent, the deck itself,
 // or any other program.
@@ -106,13 +103,7 @@ func parsePSWith(out string, n int) []psRow {
 }
 
 // PS is one process, for background mode (cpuguard).
-type PS struct {
-	PID, PPID int
-	TTY       string  // "ttys012", "pts/3"; "??" or "?" for none
-	CPU       float64 // percent of one core, as ps has it
-	Start     string  // when it started, to tell a reused pid apart
-	Comm      string
-}
+type PS = cpuguard.Process
 
 // Processes runs ps once for every process, with its start time. Not on
 // Windows.
@@ -141,19 +132,12 @@ func parseProcesses(out string) []PS {
 
 // IsDeck says whether a process is the deck's own: this service (self), a
 // helper it runs, or any agentctl (a hook on an agent's terminal too).
-func IsDeck(pid, ppid int, comm string, self int) bool {
-	return pid == self || ppid == self || programName(comm) == "agentctl"
-}
+func IsDeck(pid, ppid int, comm string, self int) bool { return cpuguard.IsDeck(pid, ppid, comm, self) }
 
 // programName is the name to group a process under: the app it belongs to
 // (the first "Name.app" in its path, so an app's helpers count as the app),
 // else the program's file name.
-func programName(comm string) string {
-	if i := strings.Index(comm, ".app/"); i >= 0 {
-		comm = comm[:i]
-	}
-	return strings.TrimPrefix(filepath.Base(comm), "-") // -zsh: a login shell
-}
+func programName(comm string) string { return cpuguard.ProgramName(comm) }
 
 // groupCPU adds up ps rows into the deck (this service, its helpers right
 // now, any other agentctl), each agent (every process on its terminal), and
