@@ -133,14 +133,15 @@ func (s *Service) Get(_ context.Context, _ diagnosticsget.DiagnosticsGetQuery) (
 		upd += ", latest " + f.Update.Version
 	}
 	if f.Update.Error != "" {
-		upd += ", last check failed: " + red.Clean(f.Update.Error)
+		upd += ", last check failed: " + red.Clean(rule.Secrets(f.Update.Error))
 	}
 	fmt.Fprintf(&b, "updates:   %s (mode %s, release key %s)\n", upd, f.UpdateMode, yesNo(f.ReleaseKey))
 	if f.Firmware != nil {
 		fmt.Fprintf(&b, "firmware:  release %s, %d boards\n", f.Firmware.Version, f.Firmware.Boards)
 	}
 	// Everything above is versions, counts and board models; only the log
-	// (and the error above) can hold names, so only they are redacted.
+	// (and the error above) can hold names or keys, so only they are
+	// redacted.
 	d.Log = s.tail(red)
 	if len(d.Log) > 0 {
 		fmt.Fprintf(&b, "\nlast %d lines of the log:\n", len(d.Log))
@@ -157,9 +158,11 @@ func (s *Service) Tail(_ context.Context, _ logtail.LogTailQuery) ([]string, err
 	return s.tail(rule.NewRedactor(s.facts.Names())), nil
 }
 
-// tail is the last LogLines lines of the log, each redacted and trimmed;
-// none when there is no log to read. The first line of a full window is
-// cut, so it is dropped.
+// tail is the last LogLines lines of the log, redacted and trimmed; none
+// when there is no log to read. Keys and tokens go first, from the whole
+// window, so a private key block over several lines goes whole; then the
+// first line of a full window, which is cut, is dropped; then names go
+// from each line that is left.
 func (s *Service) tail(red rule.Redactor) []string {
 	out := []string{}
 	if s.log == nil {
@@ -169,7 +172,7 @@ func (s *Service) tail(red rule.Redactor) []string {
 	if err != nil {
 		return out
 	}
-	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(rule.Secrets(string(b)), "\n"), "\n")
 	if len(b) == logWindow && len(lines) > 1 {
 		lines = lines[1:] // the first one is cut
 	}
