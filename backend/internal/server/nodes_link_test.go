@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -155,6 +156,25 @@ func waitFor(t *testing.T, what string, within time.Duration, ok func() bool) {
 	t.Fatalf("not within %s: %s", within, what)
 }
 
+// waitMoving waits for done with no clock on the whole wait, only on each
+// step: it fails when the state (said by state) doesn't change for stall.
+func waitMoving(t *testing.T, what string, stall time.Duration, state func() (string, bool)) {
+	t.Helper()
+	last, moved := "", time.Now()
+	for {
+		now, done := state()
+		if done {
+			return
+		}
+		if now != last {
+			last, moved = now, time.Now()
+		} else if time.Since(moved) > stall {
+			t.Fatalf("%s: stuck at %s for %s", what, now, stall)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func reachable(d *deck, name string) bool {
 	for _, s := range d.s.Node.States() {
 		if s.Name == name {
@@ -190,8 +210,15 @@ func TestLinkOnlineAwayBack(t *testing.T) {
 	waitFor(t, "both online again", node.BackoffMax+time.Second, func() bool { return reachable(a, "attic") && reachable(b, "studio") })
 }
 
+// No clock on the delivery itself: 100 calls take as long as the disk and
+// the CPU allow (each one is a file on both sides), many seconds on a busy
+// machine. The test fails when delivery stops moving, or a call runs twice.
 func TestOutboxDeliversInOrderOnceAfterReconnect(t *testing.T) {
 	fast(t)
+	// A heartbeat may take AwayAfter/2; on a busy machine the fast 350 ms
+	// isn't enough, and delivery waits on a heartbeat. Out of reach isn't
+	// what this test is about (TestLinkOnlineAwayBack is).
+	node.AwayAfter = time.Minute
 	a, b, ra, rb, ran := pair(t)
 	ra.down()
 	rb.down()
@@ -217,8 +244,20 @@ func TestOutboxDeliversInOrderOnceAfterReconnect(t *testing.T) {
 	run(t, b)
 	ra.up(t, ra.addr)
 	rb.up(t, rb.addr)
-	waitFor(t, "all delivered", 5*time.Second, func() bool { return a.s.Node.Pending("attic") == 0 && len(ranList(ran[b])) == 100 })
-	for i, body := range ranList(ran[b]) {
+	// Each call runs on b before its answer comes back and its file goes:
+	// once none wait, all 100 have run, each once.
+	waitMoving(t, "all delivered", 30*time.Second, func() (string, bool) {
+		n, p := len(ranList(ran[b])), a.s.Node.Pending("attic")
+		if n > 100 {
+			t.Fatalf("%d calls ran for 100 sent: one ran twice", n)
+		}
+		return fmt.Sprintf("%d ran, %d waiting", n, p), p == 0
+	})
+	got := ranList(ran[b])
+	if len(got) != 100 {
+		t.Fatalf("none waiting, %d calls ran, want 100, each once", len(got))
+	}
+	for i, body := range got {
 		if want := `"` + string(rune('a'+i%26)) + `-` + strconv.Itoa(i) + `"`; body != want {
 			t.Fatalf("call %d: %s, want %s (order)", i, body, want)
 		}
