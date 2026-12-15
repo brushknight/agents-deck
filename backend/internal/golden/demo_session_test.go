@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"math/rand"
 	"net"
 	"net/http"
@@ -49,7 +50,7 @@ func TestDemoSession(t *testing.T) {
 	demoBusy(t, &b)
 	demoSteady(t, &b)
 	demoStill(t, &b)
-	check(t, "demo-session.txt", tidy(b.String()))
+	check(t, "demo-session.txt", tidy(tidyCost(b.String())))
 }
 
 // demoDeck is a server on a demo deck, with the transports the golden deck
@@ -143,6 +144,23 @@ func (dd *demoDeck) board(t *testing.T, sc devices.Scope) *board {
 		b.next()
 	}
 	return b
+}
+
+// costUsd is a cost in a JSON body. The demo adds to costs in small steps,
+// and the sum's last digits depend on the CPU: arm64 fuses a multiply and
+// an add, amd64 rounds between them.
+var costUsd = regexp.MustCompile(`("costUsd": ?)(-?[0-9][0-9.eE+-]*)`)
+
+// tidyCost shows every cost in s to the micro-dollar, the same on any CPU.
+func tidyCost(s string) string {
+	return costUsd.ReplaceAllStringFunc(s, func(m string) string {
+		sub := costUsd.FindStringSubmatch(m)
+		v, err := strconv.ParseFloat(sub[2], 64)
+		if err != nil {
+			return m
+		}
+		return sub[1] + strconv.FormatFloat(math.Round(v*1e6)/1e6, 'f', -1, 64)
+	})
 }
 
 // wallMs is a time in milliseconds in a board's frame, near the wall clock.
