@@ -76,3 +76,4 @@
   audit   {"device":"<caller>","action":"remove project","status":400,"detail":"nowhere"}
 == refused: interrupt with a view token
 /mcp: error: mcp:looker may view, this needs act: create a token with a wider scope in Settings, MCP
+  audit   {"device":"mcp:looker","action":"POST /v1/agents/m7q2xd/interrupt","status":403,"detail":"refused: view, needs act"}

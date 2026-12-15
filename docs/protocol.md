@@ -485,8 +485,9 @@ in `agentctl sessions`.
 | `admin` | also dismiss, resume, hand over to another account, restore, `GET /v1/live`, add a live session, change links, ranks and projects |
 
 A change that isn't listed here (a new or unknown path) needs `admin`. A request beyond the device's
-scope gets `403` with the command that would raise it; on the network listener the refusal is also
-written to the audit log (`"status": 403, "detail": "refused: view, needs act"`).
+scope gets `403` with the command that would raise it. The refusal is also written to the audit log,
+reads included, with the caller's name: on the network listener and for a request that comes through
+Deck Link, MCP, Telegram or another machine alike (`"status": 403, "detail": "refused: view, needs act"`).
 
 **Boards on USB.** The daemon opens only the serial ports you registered (`agentctl link add`). A new
 board that says `Hello` on one of them is approved at once with scope `act`: plugging a board into

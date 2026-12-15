@@ -111,8 +111,7 @@ func (s *Server) DeviceHandler() http.Handler {
 			return
 		}
 		if need := NeedScope(r.Method, r.URL.Path); !d.Scope.Allows(need) {
-			s.Audit.Log(devices.AuditEntry{Device: d.Name, Action: r.Method + " " + r.URL.Path, Status: http.StatusForbidden,
-				Detail: "refused: " + string(d.Scope) + ", needs " + string(need)})
+			s.auditRefused(d, r.Method, r.URL.Path, need)
 			writeErr(w, http.StatusForbidden, d.Name+" may "+string(d.Scope)+", this needs "+string(need)+": agentctl devices scope "+d.Name+" "+string(need))
 			return
 		}
@@ -202,6 +201,7 @@ func (s *Server) Dispatch(d devices.Device, method, path string, body []byte) (i
 		return http.StatusBadRequest, b
 	}
 	if need := NeedScope(method, u.Path); !d.Scope.Allows(need) {
+		s.auditRefused(d, method, u.Path, need)
 		b, _ := json.Marshal(map[string]string{"error": d.Name + " may " + string(d.Scope) + ", this needs " + string(need)})
 		return http.StatusForbidden, b
 	}
@@ -219,6 +219,14 @@ func (s *Server) Dispatch(d devices.Device, method, path string, body []byte) (i
 }
 
 // ---- audit -------------------------------------------------------------------
+
+// auditRefused writes the audit line for a request beyond d's scope, on the
+// network listener and through Dispatch alike, reads included: a board, a
+// token or a machine probing for more than it may do leaves a trace.
+func (s *Server) auditRefused(d devices.Device, method, path string, need devices.Scope) {
+	s.Audit.Log(devices.AuditEntry{Device: deviceCaller(d).String(), Action: method + " " + path, Status: http.StatusForbidden,
+		Detail: "refused: " + string(d.Scope) + ", needs " + string(need)})
+}
 
 type statusWriter struct {
 	http.ResponseWriter
