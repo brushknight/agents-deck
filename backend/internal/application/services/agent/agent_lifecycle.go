@@ -46,7 +46,7 @@ type Lifecycle struct {
 	// Audit records each restart's outcome (the audit log); nil: only the log.
 	Audit func(model.RestartResult)
 
-	restarting restarts // agents with a restart scheduled or running
+	restarting Restarts // agents with a restart scheduled or running
 
 	mu              sync.Mutex
 	lastAutoRestore time.Time
