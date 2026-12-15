@@ -15,6 +15,7 @@ import (
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	mapsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agentmap"
 	linksvc "github.com/brushknight/agents-deck/backend/internal/application/services/link"
+	machinesvc "github.com/brushknight/agents-deck/backend/internal/application/services/machine"
 	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -43,6 +44,7 @@ func (s *Server) commands() *bus.Bus {
 		mapsvc.Register(s.bus, s.MapService())
 		agentsvc.RegisterStarts(s.bus, agentsvc.NewStarts(s.startParts))
 		projectsvc.Register(s.bus, projectsvc.NewService(func() controller.ProjectBook { return s.Projects }))
+		machinesvc.Register(s.bus, s.machineService())
 	})
 	return s.bus
 }

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
@@ -150,20 +149,19 @@ func mcpShaped(path string) bool {
 }
 
 // mcpOddCheck is the API's check of a tool's call whose path has an id no
-// deck makes: as Dispatch read such a path (decoded, up to a "?"), the
-// scope of the route it reads as, refused with that route's line. It ran
-// before the caller's own check, so a "/" in an id still asks for admin.
-// A call that passes never goes to another machine (isRemote, mcpDo).
+// deck makes, as the API ran such a call before tools went on the bus: the
+// tool escaped the id into the path, and Dispatch read the path decoded,
+// which is the path as the tool built it, "?", "#" and "%" in the id
+// included. So the route it reads as decides the scope, refused with that
+// route's line, before the caller's own check: a "/" in an id still asks
+// for admin, and a "?" or a "%" in it changes nothing. A call that passes
+// never goes to another machine (isRemote, mcpDo); here it finds no agent.
 func (s *Server) mcpOddCheck(who devices.Device, route mcpRoute) error {
 	if mcpShaped(route.path) {
 		return nil
 	}
-	u, err := url.ParseRequestURI(route.path)
-	if err != nil {
-		return toolError(http.StatusBadRequest, "bad path")
-	}
-	if need := NeedScope(route.method, u.Path); !who.Scope.Allows(need) {
-		s.auditRefused(who, route.method, u.Path, need)
+	if need := NeedScope(route.method, route.path); !who.Scope.Allows(need) {
+		s.auditRefused(who, route.method, route.path, need)
 		return toolError(http.StatusForbidden, who.Name+" may "+string(who.Scope)+", this needs "+string(need))
 	}
 	return nil
@@ -204,7 +202,7 @@ func (s *Server) mcpRemote(who devices.Device, method, path, id, rest string, ra
 	if err != nil {
 		code, out = errBody(code, err.Error())
 	} else {
-		code, out = s.forwardCall(context.Background(), by.String(), method, path, "", id, func() ([]byte, error) { return raw, nil })
+		code, out = s.forwardCall(context.Background(), by, method, path, id, func() ([]byte, error) { return raw, nil })
 	}
 	if method != http.MethodGet {
 		s.logCall(by.String(), method, path, code, "")

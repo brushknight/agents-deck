@@ -41,8 +41,5 @@ internal/daemon -> os/exec                       # I09
 # internal/link
 internal/link -> internal/server                 # D05, T03 (Dispatch, and PairBoard: a wrapper of the device service)
 
-# internal/node
-internal/node calls os.Rename                    # removed by N02
-
 # internal/queue
 internal/queue -> internal/infrastructure/filestore # prompt-queue.json # removed by C02

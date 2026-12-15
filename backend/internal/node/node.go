@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
 )
 
@@ -188,14 +189,16 @@ func (m *Manager) Get(name string) (Machine, bool) {
 	return x, ok
 }
 
+// load reads machines.json. A file that doesn't read is set aside
+// (filestore.ReadJSON) and the workspace starts without it, so the next
+// save can't overwrite the keys it held.
 func (m *Manager) load() map[string]Machine {
 	ms := map[string]Machine{}
-	if b, err := os.ReadFile(m.Path); err == nil {
-		_ = json.Unmarshal(b, &ms)
-	}
+	_ = filestore.ReadJSON(m.Path, &ms)
 	return ms
 }
 
+// save writes machines.json whole, owner-only, through filestore.
 func (m *Manager) save(ms map[string]Machine) error {
 	b, err := json.MarshalIndent(ms, "", "  ")
 	if err != nil {
@@ -204,11 +207,7 @@ func (m *Manager) save(ms map[string]Machine) error {
 	if err := os.MkdirAll(filepath.Dir(m.Path), 0o700); err != nil {
 		return err
 	}
-	tmp := m.Path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, m.Path)
+	return filestore.Write(m.Path, b)
 }
 
 func (m *Manager) put(x Machine) error {
@@ -240,6 +239,9 @@ func (m *Manager) SetAddress(name, address string) error {
 	ms[name] = x
 	return m.save(ms)
 }
+
+// Self is this machine's name.
+func (m *Manager) Self() string { return m.Name }
 
 // LastSeen is when the machine last made a request here (its device record).
 func (m *Manager) LastSeen(name string) time.Time {

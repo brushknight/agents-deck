@@ -5,17 +5,23 @@ package server
 // socket), and the local ones `agentctl machines` calls on the unix socket.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
-	"regexp"
+	"net/http/httptest"
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
+	machinesvc "github.com/brushknight/agents-deck/backend/internal/application/services/machine"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	machinerule "github.com/brushknight/agents-deck/backend/internal/domain/machine"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/node"
 )
@@ -196,15 +202,16 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 // RunNode wires the workspace to this machine's agents and keeps the links
 // up until ctx ends: this machine's own agents go out to the others
 // (re-indexed on every change), theirs come into the snapshot every screen
-// reads, and a machine's state changing redraws the screens. It wires
-// first, unless WireNode already did.
+// reads, and a machine's state changing redraws the screens. Both come from
+// the deck's notifier. It wires first, unless WireNode already did.
 func (s *Server) RunNode(ctx context.Context) {
 	if !s.nodeWired {
 		s.WireNode()
 	}
 	n := s.Node
-	changes, stop := s.Store.Subscribe()
-	events, unsub := n.Subscribe()
+	events := s.Notifier()
+	changes, stop := notifier.Subscribe(events, notifier.Deck)
+	machines, unsub := notifier.Subscribe(events, notifier.Machines)
 	go func() {
 		defer stop()
 		defer unsub()
@@ -220,7 +227,7 @@ func (s *Server) RunNode(ctx context.Context) {
 				default:
 				}
 				n.ReindexLocal()
-			case e := <-events:
+			case e := <-machines:
 				if e.Kind == "machines" {
 					s.Store.Touch() // their agents' reachable changed
 				}
@@ -231,12 +238,10 @@ func (s *Server) RunNode(ctx context.Context) {
 }
 
 // tellMachines has the node publish its events on the deck's notifier (the
-// machines topic, which /v1/events reads). Setting it again changes nothing.
+// machines topic, which /v1/events and RunNode read). Setting it again
+// changes nothing.
 func (s *Server) tellMachines() {
-	events := s.Store.Notifier()
-	s.Node.OnEvent(func(e node.Event) {
-		notifier.Publish(events, notifier.Machines, notifier.Machine{Kind: e.Kind, Machine: e.Machine, Since: e.Since})
-	})
+	s.Node.SetNotifier(s.Store.Notifier())
 }
 
 // WireNode sets what the workspace and the store take from this server.
@@ -249,12 +254,7 @@ func (s *Server) WireNode() {
 	n.Changed = s.Store.Touch
 	s.tellMachines()
 	if n.Exec == nil {
-		// A call from another machine runs as its /v1 API would for that
-		// machine's device: the same scope check and audit, plus who asked.
-		n.Exec = func(from devices.Device, c node.Call) (int, []byte) {
-			s.Audit.Log(devices.AuditEntry{Device: from.Name, Action: c.Method + " " + c.Path, Detail: "from " + from.Name + ", asked by " + c.By + ", key " + c.Key})
-			return s.Dispatch(from, c.Method, c.Path, c.Body)
-		}
+		n.Exec = s.runFromMachine
 	}
 	d.Machine = readdeck.MachineFunc(func() string {
 		if len(n.List()) == 0 {
@@ -266,13 +266,59 @@ func (s *Server) WireNode() {
 	s.nodeWired = true
 }
 
+// machineService is the workspace's service, over this server's node.
+func (s *Server) machineService() *machinesvc.Service {
+	return machinesvc.NewService(func() machinesvc.Parts {
+		p := machinesvc.Parts{Commands: func() []bus.Message { return s.commands().Messages() }}
+		if s.Node != nil {
+			p.Machines = s.Node
+		}
+		return p
+	})
+}
+
+// runFromMachine runs a call another machine (from) sent, on this machine:
+// a line says who asked; the machine service checks the call with the
+// scope of who asked there (never with the machine's own); the API's route
+// for it runs it, with that scope, under the machine's name. It never goes
+// on to a third machine.
+func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) {
+	action := c.Method + " " + c.Path
+	s.Audit.Log(devices.AuditEntry{Device: from.Name, Action: action, Detail: "from " + from.Name + ", asked by " + c.By + ", key " + c.Key})
+	d, err := s.machineService().Admit(from, c)
+	if err != nil {
+		detail := "not run: not a call for an agent"
+		var refused *bus.RefusedError
+		switch {
+		case errors.As(err, &refused) && refused.LocalOnly:
+			detail = "refused: on this computer only"
+		case errors.As(err, &refused):
+			detail = "refused: " + string(refused.By.Scope) + ", needs " + string(refused.Need)
+		case errors.Is(err, machinesvc.ErrBadScope):
+			detail = "not run: no such scope"
+		}
+		s.Audit.Log(devices.AuditEntry{Device: from.Name, Action: action, Status: statusOf(err), Detail: detail})
+		return errBody(statusOf(err), err.Error())
+	}
+	r := httptest.NewRequest(c.Method, c.Path, bytes.NewReader(c.Body))
+	r.Header.Set("Content-Type", "application/json")
+	// The call has no client to end it, so a command waits for a held agent
+	// no longer than dispatchWait.
+	r = r.WithContext(bus.WithLockWait(r.Context(), dispatchWait))
+	w := httptest.NewRecorder()
+	s.runOnce.Do(func() { s.runMux = s.apiRoutes() })
+	s.audited(deviceCaller(d), s.runMux).ServeHTTP(w, r)
+	s.Devices.Seen(d.Name)
+	return w.Code, w.Body.Bytes()
+}
+
 // forward sends a call for another machine's agent (<id>@<tag>) to that
 // machine as the same call on its own id: now when it can be reached (the
 // answer comes back as if the agent were here), else into its outbox: 202
 // {"waiting": machine, "position": n, "key"}. Both machines' audit logs say
 // who asked.
 func (s *Server) forward(w http.ResponseWriter, r *http.Request, id string) {
-	code, out := s.forwardCall(r.Context(), callerOf(r), r.Method, r.URL.Path, r.URL.RawQuery, id, func() ([]byte, error) {
+	code, out := s.forwardCall(r.Context(), checked(r), r.Method, r.URL.Path, id, func() ([]byte, error) {
 		return io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	})
 	w.Header().Set("Content-Type", "application/json")
@@ -282,47 +328,36 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, id string) {
 	}
 }
 
-// forwardCall is forward for who, whatever sent the call (the API, MCP):
+// forwardCall is forward for by, whatever sent the call (the API, MCP):
 // the status and body it answers with. body reads the call's body.
 //
-// The other machine runs the call as this machine, whose scope is admin, so
-// it must get the very call checked here: only an agent id the deck makes
-// and one of the API's calls for an agent (agentCall) go; a path with a
-// "?", "#", "%", "..", an empty part or another route is refused, with a
-// forward line.
-func (s *Server) forwardCall(ctx context.Context, who, method, urlPath, query, id string, body func() ([]byte, error)) (int, []byte) {
-	rest, cut := strings.CutPrefix(urlPath, "/v1/agents/"+id+"/")
-	if !cut || !model.ValidID(id) || !agentCall(rest) {
-		s.Audit.Log(devices.AuditEntry{Device: who, Action: "forward " + method + " " + urlPath,
-			Status: http.StatusBadRequest, Detail: "not sent: not a call for an agent"})
-		return errBody(http.StatusBadRequest, "bad path")
-	}
-	machine, localID, ok := s.Node.RemoteOwner(id)
-	if !ok {
-		return errBody(http.StatusNotFound, "no machine of this workspace has the tag in "+id)
-	}
-	raw, err := body()
-	if err != nil {
-		return errBody(http.StatusBadRequest, err.Error())
-	}
-	path := "/v1/agents/" + localID + "/" + rest
-	if query != "" {
-		path += "?" + query
-	}
-	by := who + "@" + s.Node.Name // as written, never read back first
-	a, queued, pos, err := s.Node.Forward(ctx, machine, by, method, path, raw)
-	entry := devices.AuditEntry{Device: who, Action: "forward " + method + " " + urlPath}
+// The machine service sends only what the forward rule takes (an agent id
+// the deck makes and one of the API's calls for an agent; no "?", "#",
+// "%", "..", empty part, other route or query); anything else is refused
+// here with a forward line. The other machine reads the call with the same
+// rule and runs it with by's scope.
+func (s *Server) forwardCall(ctx context.Context, by access.Caller, method, urlPath, id string, body func() ([]byte, error)) (int, []byte) {
+	sent, err := s.machineService().Forward(ctx, by, method, urlPath, id, body)
+	entry := devices.AuditEntry{Device: by.String(), Action: "forward " + method + " " + urlPath}
+	var away *machinesvc.AwayError
 	switch {
+	case errors.Is(err, machinesvc.ErrBadPath):
+		entry.Status, entry.Detail = http.StatusBadRequest, "not sent: not a call for an agent"
+		s.Audit.Log(entry)
+		return errBody(http.StatusBadRequest, err.Error())
+	case errors.As(err, &away):
+		entry.Status, entry.Detail = http.StatusServiceUnavailable, "to "+away.Machine+": "+away.Err.Error()
+		s.Audit.Log(entry)
+		return errBody(http.StatusServiceUnavailable, away.Err.Error())
 	case err != nil:
-		entry.Status, entry.Detail = http.StatusServiceUnavailable, "to "+machine+": "+err.Error()
+		return errBody(statusOf(err), err.Error())
+	case sent.Waiting != nil:
+		entry.Status, entry.Detail = http.StatusAccepted, "waits for "+sent.Machine+", key "+sent.Waiting.Key
 		s.Audit.Log(entry)
-		return errBody(http.StatusServiceUnavailable, err.Error())
-	case queued != nil:
-		entry.Status, entry.Detail = http.StatusAccepted, "waits for "+machine+", key "+queued.Key
-		s.Audit.Log(entry)
-		return jsonBody(http.StatusAccepted, map[string]any{"waiting": machine, "position": pos, "key": queued.Key})
+		return jsonBody(http.StatusAccepted, map[string]any{"waiting": sent.Machine, "position": sent.Position, "key": sent.Waiting.Key})
 	}
-	entry.Status, entry.Detail = a.Code, "ran on "+machine
+	a := sent.Answer
+	entry.Status, entry.Detail = a.Code, "ran on "+sent.Machine
 	s.Audit.Log(entry)
 	if len(a.Body) > 0 && a.Code != http.StatusNoContent {
 		return a.Code, a.Body
@@ -341,30 +376,12 @@ func (s *Server) remoteAgent(path string) (id, rest string, ok bool) {
 	return id, rest, s.Node != nil && strings.Contains(id, "@")
 }
 
-// agentCalls are the API's calls for an agent, /v1/agents/{id}/<call>
-// (and queue/{qid}/cancel): the only calls that go to another machine.
-// TestAgentCallsAreTheRoutes keeps it in step with the bus's routes.
-var agentCalls = map[string]bool{
-	"answer": true, "prompt": true, "queue": true, "focus": true, "interrupt": true, "dismiss": true,
-	"move": true, "attention": true, "hat": true, "resume": true, "pet/hatch": true, "handoff": true,
-	"rank": true, "project": true,
-}
+// agentCall: rest is one of the API's calls for an agent (the forward rule,
+// domain/machine).
+func agentCall(rest string) bool { return machinerule.AgentCall(rest) }
 
-// agentCall: rest is one of the API's calls for an agent.
-func agentCall(rest string) bool {
-	if agentCalls[rest] {
-		return true
-	}
-	q, ok := strings.CutPrefix(rest, "queue/")
-	qid, cancel := strings.CutSuffix(q, "/cancel")
-	return ok && cancel && validPart(qid)
-}
-
-// partRe is a queue or session id as the deck makes them, one part of a
-// path: letters, digits, "-", "_" and ".", never first, so never "." or "..".
-var partRe = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$`)
-
-func validPart(s string) bool { return partRe.MatchString(s) }
+// validPart: s is a queue or session id as the deck makes them.
+func validPart(s string) bool { return machinerule.ValidPart(s) }
 
 // OutboxRow is one machine's part of GET /local/outbox: its waiting calls,
 // oldest first, and its recent answers, newest first.

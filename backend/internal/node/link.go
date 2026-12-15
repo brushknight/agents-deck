@@ -24,6 +24,9 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 )
 
 // Timing, all tunable (tests shorten them).
@@ -57,26 +60,12 @@ var (
 
 // State is what this machine knows about another one right now
 // (GET /v1/machines, Deck Link MachineList, `agentctl machines`).
-type State struct {
-	Name      string    `json:"name"`
-	Reachable bool      `json:"reachable"`
-	AwaySince time.Time `json:"awaySince,omitzero"` // since when it can't be reached
-	RTTMs     int       `json:"rttMs,omitempty"`    // the last heartbeat's round trip
-	Version   string    `json:"version,omitempty"`
-	Waiting   int       `json:"waiting"` // calls in this machine's outbox for it
-	// OneWay: it calls this machine, but this machine can't reach it (its
-	// port 7341 closed, or no route): its calls arrive, ours wait.
-	OneWay bool `json:"oneWay,omitempty"`
-}
+type State = machines.State
 
-// Event is what the link tells subscribers (the /v1/events stream): Kind
-// "machines" when any machine's state changed, "machine.ask" once per
-// absence (see OnAwayAsk).
-type Event struct {
-	Kind    string `json:"kind"`
-	Machine string `json:"machine,omitempty"`
-	Since   string `json:"since,omitempty"`
-}
+// Event is what the link tells the deck's notifier (its machines topic,
+// which /v1/events reads): Kind "machines" when any machine's state
+// changed, "machine.ask" once per absence (see OnAwayAsk).
+type Event = notifier.Machine
 
 type peer struct {
 	lastOK, heard, awaySince time.Time
@@ -102,9 +91,8 @@ type linkState struct {
 	tm     timings // set by Run before anything starts
 	lmu    sync.Mutex
 	peers  map[string]*peer
-	subs   map[chan Event]bool
-	tell   func(Event)   // the deck's notifier (OnEvent); nil: none
-	OnAway func() string // config.json "onAway"; nil: DefaultOnAway
+	events notifier.Notifier // the deck's (SetNotifier); nil: nobody hears
+	OnAway func() string     // config.json "onAway"; nil: DefaultOnAway
 }
 
 func (m *Manager) peer(name string) *peer {
@@ -127,41 +115,17 @@ func (m *Manager) Heard(name string) {
 	m.lmu.Unlock()
 }
 
-// Subscribe receives the link's events until cancel.
-func (m *Manager) Subscribe() (<-chan Event, func()) {
-	ch := make(chan Event, 16)
+// SetNotifier has the link tell its events on n, the deck's notifier (its
+// machines topic). Whoever wants them subscribes there.
+func (m *Manager) SetNotifier(n notifier.Notifier) {
 	m.lmu.Lock()
-	if m.subs == nil {
-		m.subs = map[chan Event]bool{}
-	}
-	m.subs[ch] = true
-	m.lmu.Unlock()
-	return ch, func() {
-		m.lmu.Lock()
-		delete(m.subs, ch)
-		m.lmu.Unlock()
-	}
-}
-
-// OnEvent hands every event to tell as well (the deck's notifier, its
-// machines topic; until N02 moves the link's subscribers onto it). tell
-// never waits.
-func (m *Manager) OnEvent(tell func(Event)) {
-	m.lmu.Lock()
-	m.tell = tell
+	m.events = n
 	m.lmu.Unlock()
 }
 
+// publish tells the deck's notifier, which never waits. lmu held.
 func (m *Manager) publish(e Event) {
-	if m.tell != nil { // lmu held
-		m.tell(e)
-	}
-	for ch := range m.subs { // lmu held
-		select {
-		case ch <- e:
-		default: // a slow subscriber misses an event; the next one carries the state
-		}
-	}
+	notifier.Publish(m.events, notifier.Machines, e)
 }
 
 // States is every machine's state, by name.

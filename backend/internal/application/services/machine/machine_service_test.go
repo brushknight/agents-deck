@@ -1,0 +1,218 @@
+package machine
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/machinelist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+)
+
+func TestService_ListsTheMachines(t *testing.T) {
+	b := bus.New(nil, nil, nil)
+	Register(b, service(&fakeMachines{}))
+	viewer := access.Caller{Kind: access.KindDevice, Name: "desk-viewer"}.Holding(access.View, access.Network)
+	l, err := bus.Ask[machinelist.MachineListQuery, []machines.State](context.Background(), b, machinelist.MachineListQuery{Caller: viewer})
+	if err != nil || len(l) != 1 || l[0].Name != "attic" || !l[0].Reachable {
+		t.Fatalf("list: %+v %v", l, err)
+	}
+	// Alone: an empty list, never nil (the API answers [] for it).
+	if l, err := service(nil).List(context.Background(), machinelist.MachineListQuery{}); err != nil || l == nil || len(l) != 0 {
+		t.Fatalf("alone: %#v %v", l, err)
+	}
+	// A caller no listener checked holds nothing.
+	if _, err := bus.Ask[machinelist.MachineListQuery, []machines.State](context.Background(), b, machinelist.MachineListQuery{}); !errors.Is(err, apperrors.ErrForbidden) {
+		t.Fatalf("unchecked: %v", err)
+	}
+}
+
+func body(b string) func() ([]byte, error) { return func() ([]byte, error) { return []byte(b), nil } }
+
+// A call goes as the same call on the agent's own id there, with who asked
+// and the scope they hold here.
+func TestService_ForwardSendsWhoAskedAndTheirScope(t *testing.T) {
+	f := &fakeMachines{reply: machines.Answer{Code: 204}}
+	planner := access.Token("planner", "k3f9a2").Holding(access.Act, access.Network)
+	sent, err := service(f).Forward(context.Background(), planner, "POST", "/v1/agents/b7c1d0@a/prompt", "b7c1d0@a", body(`{"text":"x"}`))
+	if err != nil || sent.Machine != "attic" || sent.Answer.Code != 204 || sent.Waiting != nil {
+		t.Fatalf("sent: %+v %v", sent, err)
+	}
+	c := f.sent[0]
+	if c.By != "mcp:planner/k3f9a2@studio" || c.Scope != "act" || c.Method != "POST" || c.Path != "/v1/agents/b7c1d0/prompt" || string(c.Body) != `{"text":"x"}` {
+		t.Fatalf("call: %+v", c)
+	}
+	// From this computer: admin.
+	local := access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
+	if _, err := service(f).Forward(context.Background(), local, "POST", "/v1/agents/b7c1d0@a/queue/qza1ynl/cancel", "b7c1d0@a", body("")); err != nil {
+		t.Fatal(err)
+	}
+	if c := f.sent[1]; c.By != "local@studio" || c.Scope != "admin" || c.Path != "/v1/agents/b7c1d0/queue/qza1ynl/cancel" {
+		t.Fatalf("call: %+v", c)
+	}
+}
+
+// Apart: a change waits in the outbox, a read fails, and so does a change
+// the outbox can't keep.
+func TestService_ForwardWhileApart(t *testing.T) {
+	f := &fakeMachines{away: true}
+	by := access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
+	sent, err := service(f).Forward(context.Background(), by, "POST", "/v1/agents/b7c1d0@a/interrupt", "b7c1d0@a", body(""))
+	if err != nil || sent.Waiting == nil || sent.Position != 1 || sent.Machine != "attic" {
+		t.Fatalf("change: %+v %v", sent, err)
+	}
+	_, err = service(f).Forward(context.Background(), by, "GET", "/v1/agents/b7c1d0@a/queue", "b7c1d0@a", body(""))
+	var away *AwayError
+	if !errors.As(err, &away) || away.Machine != "attic" || err.Error() != "attic is out of reach" {
+		t.Fatalf("read: %v", err)
+	}
+	f.fail = errors.New("disk full")
+	if _, err := service(f).Forward(context.Background(), by, "POST", "/v1/agents/b7c1d0@a/interrupt", "b7c1d0@a", body("")); !errors.As(err, &away) {
+		t.Fatalf("outbox failed: %v", err)
+	}
+}
+
+// Nothing the forward rule refuses is sent, and its body isn't read.
+func TestService_ForwardRefusesOddCalls(t *testing.T) {
+	f := &fakeMachines{}
+	by := access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
+	read := func() ([]byte, error) { t.Fatal("the body was read"); return nil, nil }
+	for _, c := range []struct{ path, id string }{
+		{"/v1/agents/b7c1d0@a/dismiss?/interrupt", "b7c1d0@a"},
+		{"/v1/agents/b7c1d0@a/%72ank", "b7c1d0@a"},
+		{"/v1/agents/b7c1d0@a/./interrupt", "b7c1d0@a"},
+		{"/v1/agents/b7c1d0@a/", "b7c1d0@a"},
+		{"/v1/agents/b7c1d0@a/nothing", "b7c1d0@a"},
+		{"/v1/agents/b7c1d0@a/queue//cancel", "b7c1d0@a"},
+		{"/v1/agents/b7c1d0?@a/interrupt", "b7c1d0?@a"},
+		{"/v1/agents/B7C1D0@a/interrupt", "B7C1D0@a"},
+		{"/v1/agents/b7c1d0@a/interrupt", "c9d2e1@a"}, // the path isn't the id's
+	} {
+		if _, err := service(f).Forward(context.Background(), by, "POST", c.path, c.id, read); err != ErrBadPath || err.Error() != "bad path" {
+			t.Errorf("%s: %v", c.path, err)
+		}
+	}
+	if _, err := service(f).Forward(context.Background(), by, "POST", "/v1/agents/b7c1d0@z/interrupt", "b7c1d0@z", read); !errors.Is(err, apperrors.ErrMissing) ||
+		err.Error() != "no machine of this workspace has the tag in b7c1d0@z" {
+		t.Errorf("unknown tag: %v", err)
+	}
+	if _, err := service(nil).Forward(context.Background(), by, "POST", "/v1/agents/b7c1d0@a/interrupt", "b7c1d0@a", read); !errors.Is(err, apperrors.ErrMissing) {
+		t.Errorf("no workspace: %v", err)
+	}
+	if len(f.sent) != 0 {
+		t.Fatalf("sent: %+v", f.sent)
+	}
+}
+
+func received(scope, method, path string) machines.Call {
+	return machines.Call{Key: "k1", By: "mcp:planner@studio", Scope: scope, Method: method, Path: path}
+}
+
+// A received call holds the scope of who asked there, never the machine's
+// own (admin): an act caller may act here and nothing more, a view caller
+// may only read.
+func TestService_AdmitChecksWhoAskedNotTheMachine(t *testing.T) {
+	studio := devices.Device{Name: "studio", Kind: devices.Node, Scope: devices.Admin}
+	s := service(nil)
+	for _, c := range []struct {
+		scope, method, path string
+		ok                  bool
+		need                access.Scope
+	}{
+		{"act", "POST", "/v1/agents/k3f9a2/prompt", true, ""},
+		{"act", "POST", "/v1/agents/k3f9a2/interrupt", true, ""},
+		{"act", "POST", "/v1/agents/k3f9a2/queue/qza1ynl/cancel", true, ""},
+		{"act", "GET", "/v1/agents/k3f9a2/queue", true, ""},
+		{"act", "POST", "/v1/agents/k3f9a2/dismiss", false, access.Admin},
+		{"act", "PUT", "/v1/agents/k3f9a2/rank", false, access.Admin},
+		{"view", "GET", "/v1/agents/k3f9a2/queue", true, ""},
+		{"view", "POST", "/v1/agents/k3f9a2/prompt", false, access.Act},
+		{"view", "POST", "/v1/agents/k3f9a2/interrupt", false, access.Act},
+		{"admin", "POST", "/v1/agents/k3f9a2/dismiss", true, ""},
+		{"admin", "PUT", "/v1/agents/k3f9a2/rank", true, ""},
+		{"", "POST", "/v1/agents/k3f9a2/interrupt", true, ""}, // a machine from before 0.8.0: act
+		{"", "POST", "/v1/agents/k3f9a2/dismiss", false, access.Admin},
+	} {
+		d, err := s.Admit(studio, received(c.scope, c.method, c.path))
+		if c.ok {
+			want := access.Scope(c.scope)
+			if want == "" {
+				want = access.Act
+			}
+			if err != nil || d.Scope != want || d.Name != "studio" {
+				t.Errorf("%s %s as %q: %+v %v", c.method, c.path, c.scope, d, err)
+			}
+			continue
+		}
+		var refused *bus.RefusedError
+		if !errors.As(err, &refused) || refused.Need != c.need || !errors.Is(err, apperrors.ErrForbidden) {
+			t.Errorf("%s %s as %q: %v", c.method, c.path, c.scope, err)
+			continue
+		}
+		scope := c.scope
+		if scope == "" {
+			scope = "act"
+		}
+		if want := "mcp:planner@studio may " + scope + ", this needs " + string(c.need); err.Error() != want {
+			t.Errorf("%s %s: %q, want %q", c.method, c.path, err, want)
+		}
+	}
+	// Never more than the machine itself holds here.
+	lowered := studio
+	lowered.Scope = devices.Act
+	if _, err := s.Admit(lowered, received("admin", "POST", "/v1/agents/k3f9a2/dismiss")); !errors.Is(err, apperrors.ErrForbidden) {
+		t.Errorf("an act machine's admin caller: %v", err)
+	}
+	if d, err := s.Admit(lowered, received("admin", "POST", "/v1/agents/k3f9a2/interrupt")); err != nil || d.Scope != devices.Act {
+		t.Errorf("an act machine's admin caller, interrupt: %+v %v", d, err)
+	}
+	if _, err := s.Admit(studio, received("root", "POST", "/v1/agents/k3f9a2/interrupt")); err != ErrBadScope {
+		t.Errorf("no such scope: %v", err)
+	}
+	// A command that works on this computer only never comes from another.
+	if _, err := s.Admit(studio, received("admin", "POST", "/v1/agents/k3f9a2/focus")); !errors.Is(err, apperrors.ErrLocalOnly) {
+		t.Errorf("local only: %v", err)
+	}
+}
+
+// A received call must read, with the forward rule, as one of the API's
+// calls for one of this machine's own agents, with the method of its
+// command; anything else never runs.
+func TestService_AdmitRefusesOddCalls(t *testing.T) {
+	studio := devices.Device{Name: "studio", Kind: devices.Node, Scope: devices.Admin}
+	s := service(nil)
+	for _, c := range []struct{ method, path string }{
+		{"POST", "/v1/agents/k3f9a2/dismiss?/interrupt"},
+		{"POST", "/v1/agents/k3f9a2?/interrupt"},
+		{"POST", "/v1/agents/k3f9a2/interrupt?x=1"},
+		{"POST", "/v1/agents/k3f9a2/interrupt#"},
+		{"PUT", "/v1/agents/k3f9a2/%72ank"},
+		{"POST", "/v1/agents/k3f9a2%2Fdismiss/interrupt"},
+		{"POST", "/v1/agents/k3f9a2/../k3f9a2/dismiss"},
+		{"POST", "/v1/agents/k3f9a2/queue/../../dismiss/cancel"},
+		{"POST", "/v1/agents/k3f9a2@a/interrupt"}, // never on to a third machine
+		{"POST", "/v1/agents/K3F9A2/interrupt"},
+		{"POST", "/v1/agents/k3f9a2/nothing"},
+		{"POST", "/v1/restore"},
+		{"PUT", "/v1/links/k3f9a2/b7c1d0"},
+		{"GET", "/v1/agents/k3f9a2/prompt"}, // a call with another method
+		{"POST", "/v1/agents/k3f9a2/rank"},
+		{"DELETE", "/v1/agents/k3f9a2/queue/qza1ynl/cancel"},
+		{"POST", "/v1/agents/k3f9a2/move"}, // a call the bus doesn't have (in this test)
+	} {
+		if _, err := s.Admit(studio, received("admin", c.method, c.path)); err != ErrBadPath {
+			t.Errorf("%s %s: %v", c.method, c.path, err)
+		}
+	}
+	if _, err := NewService(func() Parts { return Parts{} }).Admit(studio, received("admin", "POST", "/v1/agents/k3f9a2/interrupt")); err != ErrBadPath {
+		t.Errorf("no commands: %v", err)
+	}
+	if !strings.Contains(ErrBadPath.Error(), "bad path") || !errors.Is(ErrBadPath, apperrors.ErrInvalid) {
+		t.Error(ErrBadPath)
+	}
+}

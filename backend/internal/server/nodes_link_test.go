@@ -290,9 +290,10 @@ func TestOutboxSameKeyRunsOnce(t *testing.T) {
 }
 
 // machine.ask goes out once per absence with "Ask me", never with "Do nothing",
-// and /v1/events hears it (the machines topic) however the node was wired:
-// as serve wires it (the notifier first, the node and WireNode after) or
-// with the node there before the notifier's first call.
+// on the deck's notifier, where /v1/events hears it (the machines topic),
+// however the node was wired: as serve wires it (the notifier first, the
+// node and WireNode after) or with the node there before the notifier's
+// first call.
 func TestMachineAsk(t *testing.T) {
 	fast(t)
 	for _, c := range []struct {
@@ -311,21 +312,13 @@ func TestMachineAsk(t *testing.T) {
 			a.s.WireNode()
 		}
 		a.s.Node.OnAway = func() string { return onAway }
-		events, cancel := a.s.Node.Subscribe()
 		told, stop := notifier.Subscribe(a.s.Notifier(), notifier.Machines) // what /v1/events hears
 		run(t, a)
-		asks, toldAsks := 0, 0
+		toldAsks := 0
 		deadline := time.After(node.AskAfter + node.AwayAfter + time.Second)
 	loop:
 		for {
 			select {
-			case e := <-events:
-				if e.Kind == "machine.ask" {
-					asks++
-					if e.Machine != "attic" || e.Since == "" {
-						t.Errorf("event: %+v", e)
-					}
-				}
 			case e := <-told:
 				if e.Kind == "machine.ask" {
 					toldAsks++
@@ -337,10 +330,9 @@ func TestMachineAsk(t *testing.T) {
 				break loop
 			}
 		}
-		cancel()
 		stop()
-		if want := map[string]int{node.OnAwayAsk: 1, node.OnAwayNothing: 0}[onAway]; asks != want || toldAsks != want {
-			t.Errorf("onAway %s (wired as serve: %v): %d asks (%d told), want %d", onAway, c.serve, asks, toldAsks, want)
+		if want := map[string]int{node.OnAwayAsk: 1, node.OnAwayNothing: 0}[onAway]; toldAsks != want {
+			t.Errorf("onAway %s (wired as serve: %v): %d asks told, want %d", onAway, c.serve, toldAsks, want)
 		}
 	}
 }

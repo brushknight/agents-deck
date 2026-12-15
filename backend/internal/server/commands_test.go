@@ -42,6 +42,7 @@ var commandBodies = map[string]struct {
 	"POST /v1/agents/{id}/attention":          {`{"slot": 2}`, 409}, // a1 doesn't need you
 	"POST /v1/order":                          {`{"ids": ["a1"]}`, 204},
 	"GET /v1/hats":                            {"", 200},
+	"GET /v1/machines":                        {"", 200},
 	"POST /v1/hats":                           {`{"folder": "/work/docs", "shape": "cap"}`, 501},
 	"POST /v1/agents/{id}/hat":                {`{"shape": "cap"}`, 400}, // a1 has no folder
 	"POST /v1/agents/{id}/pet/hatch":          {"", 409},
