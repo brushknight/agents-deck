@@ -336,7 +336,7 @@ func followAnswer(e *sessions.Entry, l line, ends bool) bool {
 // CommitAnswer makes the reply of the turn that just ended the agent's
 // LastAnswer, when it has any text. It reports whether that changed.
 func CommitAnswer(e *sessions.Entry) bool {
-	text := model.AnswerText(e.Answer)
+	text := redact.Clip(model.AnswerPlain(e.Answer), model.LastAnswerMax) // redacted before the cut
 	e.Answer, e.AnswerID = "", ""
 	// The store keeps the answer redacted, so compare it so.
 	if text == "" || redact.String(text) == e.A.LastAnswer && e.AnswerAt.Equal(e.A.LastAnswerAt) {

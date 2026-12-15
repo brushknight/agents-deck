@@ -6,6 +6,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/orca"
+	"github.com/brushknight/agents-deck/backend/internal/redact"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
@@ -189,5 +190,12 @@ func TestTabTitle(t *testing.T) {
 		if got := tabTitle(in); got != want {
 			t.Errorf("tabTitle(%q) = %q, want %q", in, got, want)
 		}
+	}
+	// A title a shell set to a command line: redacted before the 80-rune cut,
+	// which would leave too little of the key to know.
+	key := "gh" + "p_" + strings.Repeat("Ab3Xy9Qz", 5) // made up
+	got := tabTitle("✳ export GH=1 && run " + strings.Repeat("x", 50) + " " + key)
+	if len([]rune(got)) != 80 || strings.Contains(redact.String(got), "Ab3Xy9") {
+		t.Errorf("tab title shows part of the key: %q", got)
 	}
 }

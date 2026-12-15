@@ -5,15 +5,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/redact"
 )
 
-const (
-	testKey  = "sk-ant-api03-Zq9xW2mPLk7Rt4Vb8Nc1Hd6Fg3Js5Ka0Qw2Ee9Rr7Tt4Yy1Uu8Ii6Oo3Pp5Aa0Ss2Dd" // made up
-	keyStart = "sk-ant-api03-zq9x"                                                                // any piece of it shown
+var (
+	testKey  = "sk-" + "ant-api03-" + "Zq9xW2mPLk7Rt4Vb" + "8Nc1Hd6Fg3Js5Ka0" + "Qw2Ee9Rr7Tt4Yy1U" + "u8Ii6Oo3Pp5Aa0Ss2Dd" // made up
+	keyStart = "sk-" + "ant-api03-zq9x"                                                                                    // any piece of it shown
 )
 
 func cutInKey(n int) string { return strings.Repeat("x ", (n-20)/2) + testKey + " done" }
@@ -50,5 +51,12 @@ func TestRolloutTextRedactedBeforeTheCut(t *testing.T) {
 	tailOf(e)
 	if e.A.Waiting == nil || strings.Contains(strings.ToLower(redact.String(e.A.Waiting.Title)), keyStart) {
 		t.Errorf("question: %+v", e.A.Waiting)
+	}
+
+	// The reply that ended the turn, cut at its limit.
+	e = &sessions.Entry{}
+	finishAnswer(e, "**Done.** "+cutInKey(model.LastAnswerMax-len("Done. ")), time.Now())
+	if e.A.LastAnswer == "" || strings.Contains(strings.ToLower(redact.String(e.A.LastAnswer)), keyStart) {
+		t.Errorf("last answer shows part of the key: %q", e.A.LastAnswer[max(0, len(e.A.LastAnswer)-60):])
 	}
 }

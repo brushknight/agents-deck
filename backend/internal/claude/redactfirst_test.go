@@ -14,9 +14,9 @@ import (
 
 // testKey is a made-up key of a shape the redaction knows. keyStart is a
 // piece of it that must never be shown, in any case.
-const (
-	testKey  = "sk-ant-api03-Zq9xW2mPLk7Rt4Vb8Nc1Hd6Fg3Js5Ka0Qw2Ee9Rr7Tt4Yy1Uu8Ii6Oo3Pp5Aa0Ss2Dd"
-	keyStart = "sk-ant-api03-zq9x" // any piece of it shown
+var (
+	testKey  = "sk-" + "ant-api03-" + "Zq9xW2mPLk7Rt4Vb" + "8Nc1Hd6Fg3Js5Ka0" + "Qw2Ee9Rr7Tt4Yy1U" + "u8Ii6Oo3Pp5Aa0Ss2Dd"
+	keyStart = "sk-" + "ant-api03-zq9x" // any piece of it shown
 )
 
 // cutInKey is text that a cut at n runes cuts inside testKey.
@@ -58,7 +58,7 @@ func TestRedactedBeforeTheCut(t *testing.T) {
 	noKey(t, "screen question", p.Title)
 	// A random-looking token is known by its mixed case: lower cased first, it
 	// would pass as a word.
-	p = ScreenPrompt(&sessions.Entry{}, "", "────────────────\n Use Zq9xW2mPLk7Rt4Vb8Nc1Hd6Fg3Js5Ka0 for it?\n ❯ 1. Yes\n   2. No\n", "cmux")
+	p = ScreenPrompt(&sessions.Entry{}, "", "────────────────\n Use "+"Zq9xW2mPLk7Rt4Vb"+"8Nc1Hd6Fg3Js5Ka0"+" for it?\n ❯ 1. Yes\n   2. No\n", "cmux")
 	if strings.Contains(redact.String(p.Title), "zq9xw2mp") {
 		t.Errorf("screen question lower cased before redaction: %q", p.Title)
 	}
@@ -82,4 +82,53 @@ func TestRedactedBeforeTheCut(t *testing.T) {
 		t.Fatal("watched session: no prompt read")
 	}
 	noKey(t, "watched session prompt", e.A.LastPrompt)
+
+	// The reply that ended a turn: a Markdown answer, cut at its limit.
+	e = &sessions.Entry{Answer: "**Done.** " + cutInKey(model.LastAnswerMax-len("Done. "))}
+	if !CommitAnswer(e) {
+		t.Fatal("no answer committed")
+	}
+	noKey(t, "last answer", e.A.LastAnswer)
+}
+
+// clip cuts to exactly n runes, "…" last.
+func TestClipLength(t *testing.T) {
+	got := clip(strings.Repeat("日本 word ", 100), 120)
+	if c := len([]rune(got)); c != 120 || !strings.HasSuffix(got, "…") {
+		t.Errorf("clip is %d runes: %q", c, got)
+	}
+	if got := ClipText("  short  ", 120); got != "short" {
+		t.Errorf("ClipText = %q", got)
+	}
+}
+
+// A watched session's prompt sent from Telegram names its files, as the store
+// keeps it: read again, it is no change.
+func TestWatchedTelegramPromptNamesFiles(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "sam example")
+	t.Setenv("AGENTSTERM_HOME", home)
+	file := filepath.Join(home, "telegram", "default", "inbox", "2026-11-26", "145800-12", "01-photo.jpg")
+	prompt := model.TelegramPrefix + "look at this\n image: " + file
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	line, _ := json.Marshal(map[string]string{"type": "last-prompt", "lastPrompt": prompt, "sessionId": "s"})
+	line = append(line, '\n')
+	if err := os.WriteFile(path, line, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := &sessions.Entry{Transcript: path, LiveTTY: "/dev/ttys009"}
+	tailOf(e)
+	if want := model.TelegramPrefix + "look at this image: 01-photo.jpg"; e.A.LastPrompt != want {
+		t.Fatalf("prompt %q, want %q", e.A.LastPrompt, want)
+	}
+	// As the store keeps it.
+	e.A.LastPrompt = redact.String(model.PromptFileNames(filepath.Join(home, "telegram"), e.A.LastPrompt))
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Write(line)
+	f.Close()
+	if tailOf(e) {
+		t.Errorf("the same prompt read again is a change: %q", e.A.LastPrompt)
+	}
 }

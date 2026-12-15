@@ -110,14 +110,14 @@ func TestSamePromptComparesAll(t *testing.T) {
 
 // The hook's note is redacted before it is cut and lower cased.
 func TestBodyRedactedBeforeTheCut(t *testing.T) {
-	key := "sk-ant-api03-Zq9xW2mPLk7Rt4Vb8Nc1Hd6Fg3Js5Ka0Qw2Ee9Rr7Tt4Yy1Uu8Ii6Oo3Pp5Aa0Ss2Dd" // made up
+	key := "sk-" + "ant-api03-" + "Zq9xW2mPLk7Rt4Vb" + "8Nc1Hd6Fg3Js5Ka0" + "Qw2Ee9Rr7Tt4Yy1U" + "u8Ii6Oo3Pp5Aa0Ss2Dd" // made up
 	p := bodyPrompt(&model.Prompt{Title: "needs you"}, strings.Repeat("x ", 90)+key+" done")
-	if t2 := redact.String(p.Title); strings.Contains(strings.ToLower(t2), "sk-ant-api03-zq9x") {
+	if t2 := redact.String(p.Title); strings.Contains(strings.ToLower(t2), "sk-"+"ant-api03-zq9x") {
 		t.Fatalf("the note shows part of the key: %q", t2)
 	}
 	// A random-looking token is known by its mixed case: lower cased first,
 	// it would pass as a word.
-	p = bodyPrompt(&model.Prompt{Title: "needs you"}, "Use Zq9xW2mPLk7Rt4Vb8Nc1Hd6Fg3Js5Ka0 for it?")
+	p = bodyPrompt(&model.Prompt{Title: "needs you"}, "Use "+"Zq9xW2mPLk7Rt4Vb"+"8Nc1Hd6Fg3Js5Ka0"+" for it?")
 	if t2 := redact.String(p.Title); strings.Contains(t2, "zq9xw2mp") {
 		t.Fatalf("the note was lower cased before redaction: %q", t2)
 	}

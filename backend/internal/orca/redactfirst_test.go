@@ -9,9 +9,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/redact"
 )
 
-const (
-	testKey  = "sk-ant-api03-Zq9xW2mPLk7Rt4Vb8Nc1Hd6Fg3Js5Ka0Qw2Ee9Rr7Tt4Yy1Uu8Ii6Oo3Pp5Aa0Ss2Dd" // made up
-	keyStart = "sk-ant-api03-zq9x"                                                                // any piece of it shown
+var (
+	testKey  = "sk-" + "ant-api03-" + "Zq9xW2mPLk7Rt4Vb" + "8Nc1Hd6Fg3Js5Ka0" + "Qw2Ee9Rr7Tt4Yy1U" + "u8Ii6Oo3Pp5Aa0Ss2Dd" // made up
+	keyStart = "sk-" + "ant-api03-zq9x"                                                                                    // any piece of it shown
 )
 
 func cutInKey(n int) string { return strings.Repeat("x ", (n-20)/2) + testKey + " done" }

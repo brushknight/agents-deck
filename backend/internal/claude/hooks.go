@@ -546,16 +546,7 @@ func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 // clip is s redacted, then cut to n runes ("…" last). Redacted first: a cut
 // through a secret leaves its start too short for redaction to know, and the
 // store redacts only the text it is given.
-func clip(s string, n int) string { return cut(redact.String(s), n) }
-
-// cut is s cut to n runes ("…" last).
-func cut(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n-1]) + "…"
-}
+func clip(s string, n int) string { return redact.Clip(s, n) }
 
 func lower(s string) string {
 	s = strings.TrimSpace(s)

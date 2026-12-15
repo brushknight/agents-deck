@@ -107,7 +107,7 @@ func SummaryInput(tool, summary string) json.RawMessage {
 // cased: a cut or lower-cased secret can be too short or too plain for
 // redaction to know.
 func ClipText(s string, n int) string {
-	return cut(redact.String(strings.TrimSpace(s)), n)
+	return redact.Clip(strings.TrimSpace(s), n)
 }
 
 // SameActivity: a and b show the same activity (both none, or equal).

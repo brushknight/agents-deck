@@ -370,7 +370,7 @@ func finishAnswer(e *sessions.Entry, last string, at time.Time) {
 		at = e.AnswerAt
 	}
 	e.Answer = ""
-	if t := model.AnswerText(text); t != "" {
+	if t := redact.Clip(model.AnswerPlain(text), model.LastAnswerMax); t != "" {
 		e.A.LastAnswer, e.A.LastAnswerAt = t, at
 	}
 }
@@ -435,12 +435,7 @@ func firstLine(s string) string {
 // clip is s redacted, then cut to n runes ("…" last): a cut through a secret
 // leaves its start too short for redaction to know.
 func clip(s string, n int) string {
-	s = redact.String(s)
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n-1]) + "…"
+	return redact.Clip(s, n)
 }
 
 func itoa(n int64) string {
