@@ -93,10 +93,10 @@ func (s *Server) deckParts() agentsvc.DeckParts {
 	return p
 }
 
-// dispatchWait is how long a command from Dispatch (Deck Link, Telegram,
-// another machine, MCP) waits for an agent another action holds, before it
-// is answered 409 "busy". Requests on the listeners wait until the request
-// ends. Tests shorten it.
+// dispatchWait is how long a command from Dispatch (Deck Link, another
+// machine), MCP or Telegram waits for an agent another action holds, before
+// it is answered 409 "busy". Requests on the listeners wait until the
+// request ends. Tests shorten it.
 var dispatchWait = 10 * time.Second
 
 // send runs a command for r and writes its answer.

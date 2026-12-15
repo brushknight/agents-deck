@@ -93,7 +93,6 @@ var notRoutes = map[string]string{
 	"GET /v1/firmware/{board}/{version}": "a board's firmware download, served before the mux (DeviceFirmware); boards only",
 	"/v1/pair":                           "POST /v1/pair, served before the certificate check: TestAuditMore pins it",
 	"/v1/link":                           "GET /v1/link, a board's Deck Link session over Wi-Fi: a transport, not an endpoint",
-	"GET /v1/agents/{id}":                "the agentget query's name (one agent, as MCP's get_agent reads it): no web route serves it",
 }
 
 // v1Routes reads every string literal in the daemon's and agentctl's source

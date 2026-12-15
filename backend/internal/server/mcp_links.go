@@ -2,17 +2,20 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentproject"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentrank"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/linkremove"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/linkset"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hierarchyget"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/linklist"
 	linksvc "github.com/brushknight/agents-deck/backend/internal/application/services/link"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/links"
@@ -63,35 +66,38 @@ func init() {
 	mcpTools = append(mcpTools, linkTools...)
 }
 
-func linkPath(a mcpArgs) (string, error) {
-	id, err := a.need("agent_id")
-	if err != nil {
-		return "", err
+// linkArgs is the two agents of a link tool.
+func linkArgs(a mcpArgs) (id, other string, err error) {
+	if id, err = a.need("agent_id"); err != nil {
+		return "", "", err
 	}
-	other, err := a.need("other_id")
-	if err != nil {
-		return "", err
+	if other, err = a.need("other_id"); err != nil {
+		return "", "", err
 	}
-	return "/v1/links/" + url.PathEscape(id) + "/" + url.PathEscape(other), nil
+	return id, other, nil
 }
 
 func toolLinkAgents(s *Server, who devices.Device, a mcpArgs) (string, error) {
-	p, err := linkPath(a)
+	id, other, err := linkArgs(a)
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.call(who, http.MethodPut, p, nil); err != nil {
+	route := mcpRoute{method: http.MethodPut, path: "/v1/links/" + id + "/" + other}
+	c := linkset.LinkSetCommand{A: id, B: other, Caller: deviceCaller(who)}
+	if _, _, err := mcpDo[linkset.LinkSetCommand, linksvc.Done](s, who, route, c, nil, nil); err != nil {
 		return "", err
 	}
 	return "linked " + a.str("agent_id") + " with " + a.str("other_id"), nil
 }
 
 func toolUnlinkAgents(s *Server, who devices.Device, a mcpArgs) (string, error) {
-	p, err := linkPath(a)
+	id, other, err := linkArgs(a)
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.call(who, http.MethodDelete, p, nil); err != nil {
+	route := mcpRoute{method: http.MethodDelete, path: "/v1/links/" + id + "/" + other}
+	c := linkremove.LinkRemoveCommand{A: id, B: other, Caller: deviceCaller(who)}
+	if _, _, err := mcpDo[linkremove.LinkRemoveCommand, linksvc.Done](s, who, route, c, nil, nil); err != nil {
 		return "", err
 	}
 	return "unlinked " + a.str("agent_id") + " from " + a.str("other_id"), nil
@@ -106,7 +112,10 @@ func toolSetRank(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	if !ok || f != float64(int(f)) {
 		return "", errors.New("rank is required: a whole number, 0 to 100")
 	}
-	if _, err := s.call(who, http.MethodPut, "/v1/agents/"+url.PathEscape(id)+"/rank", map[string]int{"rank": int(f)}); err != nil {
+	route := mcpRoute{method: http.MethodPut, path: "/v1/agents/" + id + "/rank", body: map[string]int{"rank": int(f)}}
+	c := agentrank.AgentRankCommand{AgentID: id, Rank: int(f), Caller: deviceCaller(who)}
+	if _, _, err := mcpDo[agentrank.AgentRankCommand, linksvc.Done](s, who, route, c,
+		func(c *agentrank.AgentRankCommand) error { return checkRank(c.Rank) }, nil); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%s ranks %d", id, int(f)), nil
@@ -124,7 +133,10 @@ func toolSetProject(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	case !a.flag("from_folder") && project == nil:
 		return "", errors.New("give project (\"\" for none) or from_folder")
 	}
-	if _, err := s.call(who, http.MethodPut, "/v1/agents/"+url.PathEscape(id)+"/project", map[string]*string{"project": project}); err != nil {
+	route := mcpRoute{method: http.MethodPut, path: "/v1/agents/" + id + "/project", body: map[string]*string{"project": project},
+		limit: 1024, tooLong: projectBodyHelp}
+	c := agentproject.AgentProjectCommand{AgentID: id, Project: project, Caller: deviceCaller(who)}
+	if _, _, err := mcpDo[agentproject.AgentProjectCommand, linksvc.Done](s, who, route, c, nil, nil); err != nil {
 		return "", err
 	}
 	switch {
@@ -146,15 +158,11 @@ type linkSides struct {
 
 // linkGraph is who each agent is linked with (agents on the deck only).
 func (s *Server) linkGraph(who devices.Device, on map[string]model.Agent) (map[string][]string, error) {
-	out, err := s.call(who, http.MethodGet, "/v1/links", nil)
+	ls, err := mcpAsk[linklist.LinkListQuery, []links.Pair](s, who, linklist.LinkListQuery{Caller: deviceCaller(who)})
 	if err != nil {
 		return nil, err
 	}
-	var r struct{ Links []links.Pair }
-	if err := json.Unmarshal(out, &r); err != nil {
-		return nil, err
-	}
-	return linksvc.Graph(r.Links, on), nil
+	return linksvc.Graph(ls, on), nil
 }
 
 // sidesOf splits id's links by rank, each side highest rank first.

@@ -14,6 +14,9 @@ import (
 // MaxPromptBytes is the longest prompt POST /v1/agents/{id}/prompt takes.
 const MaxPromptBytes = prompt.MaxBytes
 
+// promptBodyHelp is the answer to a prompt whose body doesn't read.
+const promptBodyHelp = `body must be {"text": "...", "mode": "now"|"interrupt"|"queue"|"type"}`
+
 // CleanPrompt checks a prompt's text before it is typed into a terminal
 // (prompt.NewText).
 func CleanPrompt(text string) (string, error) {
