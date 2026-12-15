@@ -118,6 +118,9 @@ func (s *Service) inbox(id string) string { return filepath.Join(s.Dir, id, "inb
 func (s *Service) load() error {
 	s.fmu.Lock()
 	defer s.fmu.Unlock()
+	// An older build wrote telegram.json through telegram.json.tmp; one left
+	// by a crash mid-write is never read: it goes.
+	_ = os.Remove(s.Path + ".tmp")
 	b, err := os.ReadFile(s.Path)
 	if errors.Is(err, os.ErrNotExist) {
 		s.cfgs = nil

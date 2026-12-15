@@ -51,6 +51,8 @@ func TestAdmit(t *testing.T) {
 	ignoredBefore.Senders.Block(UserKey(stranger), "", t0)
 	expired := codeBook()
 	expired.PairUntil = t0.Add(-time.Second)
+	expiresNow := codeBook()
+	expiresNow.PairUntil = t0.Add(time.Minute) // the rows run at t0+1m: a code is good before its end, not at it
 	for _, c := range []struct {
 		name string
 		book Book
@@ -104,6 +106,7 @@ func TestAdmit(t *testing.T) {
 		{"a wrong code", codeBook(), Message{Chat: stranger, From: stranger, Command: "/start", Arg: "8DHV9PBX"}, Stranger, true},
 		{"no code", codeBook(), Message{Chat: stranger, From: stranger, Command: "/start"}, Stranger, true},
 		{"an expired code", expired, Message{Chat: stranger, From: stranger, Command: "/start", Arg: "8DHV9PBT"}, Stranger, true},
+		{"a code at exactly its end", expiresNow, Message{Chat: stranger, From: stranger, Command: "/start", Arg: "8DHV9PBT"}, Stranger, true},
 		{"the code with /link", codeBook(), Message{Chat: stranger, From: stranger, Command: "/link", Arg: "8DHV9PBT"}, Stranger, true},
 		{"the right code from an ignored account", ignoredBefore, Message{Chat: stranger, From: stranger, Command: "/start", Arg: "8DHV9PBT"}, Ignore, true},
 		{"the right code in a group", codeBook(), Message{Chat: group, Group: true, From: stranger, Command: "/start", Arg: "8DHV9PBT"}, Stranger, true},
@@ -116,6 +119,44 @@ func TestAdmit(t *testing.T) {
 		v, fail := c.book.Admit(c.m, t0.Add(time.Minute))
 		if v != c.want || fail != c.fail {
 			t.Errorf("%s: %v, failed try %v; want %v, %v", c.name, v, fail, c.want, c.fail)
+		}
+	}
+}
+
+// Six tries count only inside the hour: the sixth exactly an hour after the
+// first opens no alert, one a second sooner does.
+func TestTriesAnHourApart(t *testing.T) {
+	for _, c := range []struct {
+		last  time.Duration
+		alert bool
+	}{{FailWindow, false}, {FailWindow - time.Second, true}} {
+		b := codeBook()
+		var opened []string
+		for i := range FailsToAlert - 1 {
+			opened = append(opened, b.Failed(stranger, "", stranger, "", false, t0.Add(time.Duration(i)*time.Second))...)
+		}
+		opened = append(opened, b.Failed(stranger, "", stranger, "", false, t0.Add(c.last))...)
+		if got := len(opened) == 1; got != c.alert {
+			t.Errorf("sixth try %v after the first: alerts %v, want an alert %v", c.last, opened, c.alert)
+		}
+	}
+}
+
+// Clean keeps newlines and tabs and makes every other control character a
+// space, so nothing typed into a terminal can move its cursor or end a line.
+func TestClean(t *testing.T) {
+	for in, want := range map[string]string{
+		"a\x1b[2Jb":        "a [2Jb",
+		"a\rb":             "a b",
+		"a\r\nb":           "a\nb",
+		"a\x00b\x07c\x08d": "a b c d",
+		"a\x7fb\u0085c":    "a b c",
+		"a\tb\nc":          "a\tb\nc",
+		"  \x1b x \r ":     "x",
+		"\u202e\u00e9":     "\u202e\u00e9",
+	} {
+		if got := Clean(in); got != want {
+			t.Errorf("Clean(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
