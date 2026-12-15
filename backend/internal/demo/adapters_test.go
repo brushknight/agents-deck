@@ -20,11 +20,13 @@ import (
 
 // The demo answers by the deck's own rule (agent.CheckTypedAnswer and
 // agent.AfterAnswer), the one the daemon follows: an option whose label
-// starts with "no" stops the agent, whatever kind of question it is, any
+// says no (agent.Declines) stops the agent, whatever kind of question it is, any
 // other sends it back to work, and an option without a label is refused.
 func TestDemoAnswersByTheDecksRule(t *testing.T) {
 	q := &model.Prompt{ID: "p7", Kind: "question", Title: "keep the old schema?",
-		Options: []model.Option{{Key: "1", Label: "yes, move on"}, {Key: "2", Label: "no, keep the old one"}, {Key: "3"}}}
+		Options: []model.Option{{Key: "1", Label: "yes, move on"}, {Key: "2", Label: "no, keep the old one"}, {Key: "3"},
+			{Key: "5", Label: "Now"}, {Key: "6", Label: "No"}}}
+	labels := map[string]string{"1": "yes, move on", "2": "no, keep the old one", "5": "Now", "6": "No"}
 	for _, c := range []struct {
 		key    string
 		status model.Status
@@ -34,6 +36,8 @@ func TestDemoAnswersByTheDecksRule(t *testing.T) {
 		{"2", model.Idle, nil},
 		{"3", model.Waiting, agent.ErrBadKey},
 		{"4", model.Waiting, agent.ErrBadKey},
+		{"5", model.Running, nil},
+		{"6", model.Idle, nil},
 	} {
 		st := store.New(nil, "test", "0")
 		w := *q
@@ -44,7 +48,7 @@ func TestDemoAnswersByTheDecksRule(t *testing.T) {
 		if !errors.Is(err, c.err) || (err == nil) != (c.err == nil) || e.A.Status != c.status {
 			t.Errorf("key %s: %v, %s; want %v, %s", c.key, err, e.A.Status, c.err, c.status)
 		}
-		if c.err == nil && agent.Apply(model.Waiting, agent.AfterAnswer(map[string]string{"1": "yes, move on", "2": "no, keep the old one"}[c.key], false)) != c.status {
+		if c.err == nil && agent.Apply(model.Waiting, agent.AfterAnswer(labels[c.key], false)) != c.status {
 			t.Errorf("key %s: the demo and the deck's rule disagree", c.key)
 		}
 	}
