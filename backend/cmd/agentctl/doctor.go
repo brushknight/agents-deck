@@ -6,6 +6,7 @@ package main
 // what's missing, one line each.
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -15,7 +16,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/doctorcheck"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/hostcheck"
+	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/node"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
@@ -31,9 +37,9 @@ type check struct {
 }
 
 const (
-	checkOK = iota
-	checkWarn
-	checkFail
+	checkOK   = int(diagsvc.OK)
+	checkWarn = int(diagsvc.Warn)
+	checkFail = int(diagsvc.Fail)
 )
 
 // doctorEnv is what the checks look at; tests fill it with made-up answers.
@@ -107,126 +113,44 @@ func doctor(args []string) error {
 	return nil
 }
 
+// doctorChecks asks the doctor's query (services/diagnostics) about the
+// computer e describes, on a bus of agentctl's own: the checks run here,
+// as this computer, whether or not the service runs.
 func doctorChecks(e doctorEnv) []check {
-	var out []check
-	add := func(c check) { out = append(out, c) }
-
-	// The shell agents start in.
-	if e.shell != "" && e.shell != "sh" {
-		add(check{name: "shell", detail: e.shell + " (agents start in it as a login shell)"})
-	} else {
-		add(check{name: "shell", level: checkFail, detail: "no login shell found",
-			fix: "set your account's login shell (chsh), or $SHELL"})
+	host := hostcheck.Host{
+		OS: e.goos, Shell: e.shell, LookPath: e.lookPath, Run: e.run, DataDir: paths.Data(), Writable: e.writable,
+		TmuxSocket: tmux.Socket, Running: e.running, PortFree: e.portFree, Linger: e.linger, LingerFix: e.lingerFix,
+		Login: hostcheck.Registration{Kind: e.login.Kind, Registered: e.login.Registered, Where: e.login.Where, Note: e.login.Note},
+		Config: hostcheck.Config{LocalAddr: e.cfg.LocalAddr, DeviceAddr: e.cfg.DeviceAddr, Broken: e.cfg.Broken != nil,
+			Problem: e.cfg.problem()},
+		Separate: e.separate, AwayWord: node.AwayWord,
 	}
-
-	// tmux runs every agent.
-	if p := e.lookPath("tmux"); p != "" {
-		v := e.run(p, "-V")
-		add(check{name: "tmux", detail: strings.TrimSpace(v+" · server "+tmux.Socket) + " (" + p + ")"})
-	} else {
-		add(check{name: "tmux", level: checkFail, detail: "not found on your login PATH",
-			fix: "install tmux (brew install tmux, apt install tmux, or environment.systemPackages on NixOS)"})
-	}
-
-	// The tools agents run, and git for moving work between machines.
-	for _, t := range []struct{ name, what, install string }{
-		{"claude", "Claude Code", "npm install -g @anthropic-ai/claude-code, then sign in: claude"},
-		{"codex", "Codex", "npm install -g @openai/codex, then sign in: codex"},
-		{"git", "git", "install git"},
-	} {
-		if p := e.lookPath(t.name); p != "" {
-			add(check{name: t.name, detail: p})
-		} else {
-			add(check{name: t.name, level: checkWarn, detail: t.what + " isn't on your login PATH", fix: t.install})
-		}
-	}
-
-	// The data folder.
-	if err := e.writable(paths.Data()); err != nil {
-		add(check{name: "data", level: checkFail, detail: paths.Data() + ": " + err.Error(),
-			fix: "make it writable for your user, or set AGENTSTERM_HOME to a folder that is"})
-	} else {
-		add(check{name: "data", detail: paths.Data()})
-	}
-
-	// The service, now and at login.
-	if v, ok := e.running(); ok {
-		add(check{name: "service", detail: "running, version " + v})
-	} else if e.separate {
-		add(check{name: "service", level: checkFail, detail: "not running", fix: "agentctl serve (with this AGENTSTERM_HOME)"})
-	} else {
-		add(check{name: "service", level: checkFail, detail: "not running", fix: "agentctl install (or agentctl serve in a terminal)"})
-	}
-	switch {
-	case e.separate:
-		add(check{name: "at login", detail: "not checked: AGENTSTERM_HOME is a data folder of its own, and the login item belongs to the main deck"})
-		add(check{name: "other apps", detail: "test deck: not watching other apps (Orca, cmux, herdr, Codex, Claude sessions started elsewhere), so it never reaches a real session"})
-	case !e.login.Registered:
-		add(check{name: "at login", level: checkWarn, detail: "not set up to start at login", fix: "agentctl install"})
-	case e.login.Note != "":
-		add(check{name: "at login", level: checkWarn, detail: e.login.Kind + ": " + e.login.Note, fix: "agentctl install"})
-	default:
-		add(check{name: "at login", detail: e.login.Kind + " (" + e.login.Where + ")"})
-	}
-
-	// Linux: without linger the service and its agents stop at logout.
-	if e.goos == "linux" && e.linger != nil {
-		switch on, known := e.linger(); {
-		case !known:
-			add(check{name: "linger", level: checkWarn, detail: "couldn't ask loginctl", fix: e.lingerFix})
-		case on:
-			add(check{name: "linger", detail: "on: the service keeps running after you log out"})
-		default:
-			add(check{name: "linger", level: checkWarn, detail: "off", fix: e.lingerFix})
-		}
-	}
-
-	// The ports: the service's own while it runs, else they must be free.
-	_, up := e.running()
-	for _, p := range []struct{ name, addr string }{{"dashboard", e.cfg.LocalAddr}, {"devices", e.cfg.DeviceAddr}} {
-		switch {
-		case p.addr == "":
-		case up:
-			add(check{name: "port", detail: p.addr + " (" + p.name + "): the service's"})
-		case e.portFree(p.addr):
-			add(check{name: "port", detail: p.addr + " (" + p.name + "): free"})
-		default:
-			add(check{name: "port", level: checkFail, detail: p.addr + " (" + p.name + "): another program listens on it",
-				fix: "stop that program, or give this deck other ports (localAddr, deviceAddr in config.json)"})
-		}
-	}
-
-	// Multi-node: each link, and which way it fails.
-	if up && e.machines != nil {
-		for _, x := range e.machines() {
-			switch {
-			case x.Reachable:
-				add(check{name: "machine", detail: fmt.Sprintf("%s: online · %d ms", x.Name, x.RTTMs)})
-			case x.OneWay:
-				add(check{name: "machine", level: checkWarn, detail: x.Name + " reaches this machine, this machine can't reach it",
-					fix: "open port 7341 on " + x.Name + " (its firewall), or check the address in agentctl machines"})
-			default:
-				add(check{name: "machine", level: checkWarn, detail: x.Name + ": " + node.AwayWord + ", both ways",
-					fix: "is " + x.Name + " on, with agentctl running and port 7341 open?"})
+	if e.machines != nil {
+		host.Machines = func() []hostcheck.Machine {
+			var out []hostcheck.Machine
+			for _, x := range e.machines() {
+				out = append(out, hostcheck.Machine{Name: x.Name, Reachable: x.Reachable, OneWay: x.OneWay, RTTMs: x.RTTMs})
 			}
+			return out
 		}
 	}
-
-	// config.json: the problem line, as status and the dashboard say it.
-	if p := e.cfg.problem(); p != "" {
-		add(check{name: "config", level: checkWarn, detail: p})
+	b := bus.New(nil, nil, nil) // agentctl writes no audit log: the service does
+	diagsvc.RegisterDoctor(b, diagsvc.NewDoctor(host))
+	got, err := bus.Ask[doctorcheck.DoctorCheckQuery, []diagsvc.Check](context.Background(), b,
+		doctorcheck.DoctorCheckQuery{Caller: thisComputer})
+	if err != nil {
+		return []check{{name: "doctor", level: checkFail, detail: err.Error()}}
 	}
-
-	// The network listener boards, phones and other machines connect to.
-	if e.cfg.Broken != nil {
-		add(check{name: "network", detail: "off (config.json is broken): only this computer can reach the deck"})
-	} else if e.cfg.DeviceAddr == "" {
-		add(check{name: "network", detail: "off (deviceAddr is empty): only this computer can reach the deck"})
-	} else {
-		add(check{name: "network", detail: "listening on " + e.cfg.DeviceAddr + " for paired devices (TLS 1.3); other machines and boards need it open in the firewall"})
+	out := make([]check, 0, len(got))
+	for _, c := range got {
+		out = append(out, check{name: c.Name, detail: c.Detail, fix: c.Fix, level: int(c.Level)})
 	}
 	return out
 }
+
+// thisComputer is agentctl on this computer: what the local socket's caller
+// holds.
+var thisComputer = access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
 
 // printChecks writes one line per check, a fix under each that has one, and
 // returns how many failed.
