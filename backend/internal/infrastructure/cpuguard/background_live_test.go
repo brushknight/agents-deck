@@ -12,7 +12,7 @@ import (
 
 // Background mode on a sleep this test starts itself, and off again,
 // checked with ps: its priority drops to 4 (the throttled band) and comes
-// back; its nice value never changes. Opt in: AGENTSDECK_LIVE_SLOW=1 go test ./internal/cpuguard -run TestBackgroundLive -v
+// back; its nice value never changes. Opt in: AGENTSDECK_LIVE_SLOW=1 go test ./internal/infrastructure/cpuguard -run TestBackgroundLive -v
 func TestBackgroundLive(t *testing.T) {
 	if os.Getenv("AGENTSDECK_LIVE_SLOW") == "" {
 		t.Skip("set AGENTSDECK_LIVE_SLOW=1 to run")
