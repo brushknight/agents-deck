@@ -1,0 +1,21 @@
+{
+  "server": {"name": "made-up studio"},
+  "steady": true,
+  "agents": [
+    {"id": "b0ard5", "slot": 0, "title": "board firmware", "tool": "claude", "status": "running",
+     "cwd": "/work/boards", "folder": "boards", "context": {"used": 50000, "window": 200000},
+     "hat": {"shape": "cap", "color": "teal"}, "statusAgo": "4m", "startedAgo": "1h", "lastActiveAgo": "20s",
+     "activities": [{"tool": "Read", "detail": "display.c"}, {"tool": "Edit", "detail": "display.c"}, {"tool": "Bash", "detail": "make test"}],
+     "subagents": [{"id": "sa1", "title": "find the frame tests", "type": "Explore", "tool": "Grep", "tools": ["Grep", "Read", "Glob"]},
+                   {"id": "sa2", "title": "check the fonts", "type": "Explore", "tool": "Read", "tools": ["Read"]}]},
+    {"id": "st34dy", "slot": 1, "title": "release", "tool": "claude", "status": "waiting", "cwd": "/work/release", "folder": "release",
+     "waiting": {"id": "p4", "kind": "permission", "title": "run this command?", "detail": "make release",
+                 "options": [{"key": "1", "label": "yes", "primary": true}, {"key": "2", "label": "yes, and don't ask again"}, {"key": "3", "label": "no"}]},
+     "statusAgo": "2m", "lastActiveAgo": "2m"},
+    {"id": "r3v1ew", "slot": 2, "title": "review", "tool": "claude", "status": "idle", "cwd": "/work/review", "folder": "review",
+     "lastPrompt": "review the parser", "lastAnswer": "Two small things to fix.", "statusAgo": "9m", "lastActiveAgo": "9m",
+     "activities": [{"tool": "Read", "detail": "parser.go"}, {"tool": "Grep", "detail": "func parse"}]},
+    {"id": "0ld1e5", "slot": 3, "title": "old work", "tool": "claude", "status": "exited", "cwd": "/work/old", "folder": "old",
+     "resumable": true, "statusAgo": "3h"}
+  ]
+}
