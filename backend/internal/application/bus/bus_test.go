@@ -250,3 +250,22 @@ func TestSend_LockWaitDoesntCutTheHandler(t *testing.T) {
 		t.Errorf("the handler was cut: %v", err)
 	}
 }
+
+// A command naming two agents writes its own action: its audit line and
+// traffic name both, and it takes no agent's lock.
+func TestSend_ActedWritesItsOwnAction(t *testing.T) {
+	b, audit, traffic := newBus(t)
+	Register(b, func(_ context.Context, c pairCommand) (string, error) { return "", nil })
+	release := b.Locks().Lock("a1")
+	defer release()
+	by := board.Holding(access.Admin, access.Network)
+	if _, err := Send[pairCommand, string](context.Background(), b, pairCommand{A: "a1", B: "b2", Caller: by}); err != nil {
+		t.Fatal(err)
+	}
+	if got := audit.all(); len(got) != 1 || got[0] != "desk-panel PUT /v1/pairs/a1/b2: <nil>" {
+		t.Errorf("audit %q", got)
+	}
+	if got := traffic.all(); len(got) != 1 || got[0] != "desk-panel PUT /v1/pairs/a1/b2" {
+		t.Errorf("traffic %q", got)
+	}
+}

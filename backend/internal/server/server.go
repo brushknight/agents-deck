@@ -520,6 +520,8 @@ func statusOf(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, apperrors.ErrUnavailable):
 		return http.StatusNotImplemented
+	case errors.Is(err, apperrors.ErrMissing):
+		return http.StatusNotFound
 	}
 	return http.StatusInternalServerError
 }

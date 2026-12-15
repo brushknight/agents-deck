@@ -40,6 +40,12 @@ type Aimed interface {
 	Agent() string
 }
 
+// Acted is a message that writes its own audit action, for one that names
+// more than one agent (a link between two).
+type Acted interface {
+	Action() string
+}
+
 // Unlocked is an Aimed message that doesn't wait for the agent's lock (it
 // changes nothing the agent does: raising its window).
 type Unlocked interface {
@@ -256,8 +262,12 @@ func call[M Message, R any](ctx context.Context, b *Bus, m M) (r R, err error) {
 	return h(ctx, m)
 }
 
-// Action is m's audit action: its Name, with the agent it names for {id}.
+// Action is m's audit action: its Name, with the agent it names for {id},
+// or the action it writes itself (Acted).
 func Action(m Message) string {
+	if a, ok := m.(Acted); ok {
+		return a.Action()
+	}
 	if a, ok := m.(Aimed); ok {
 		return strings.Replace(m.Name(), "{id}", a.Agent(), 1)
 	}

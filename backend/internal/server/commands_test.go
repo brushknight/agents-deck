@@ -54,6 +54,22 @@ var commandBodies = map[string]struct {
 	"POST /v1/agents/{id}/prompt":             {`{"text": "fix the failing test"}`, 501},
 	"GET /v1/agents/{id}/queue":               {"", 200},
 	"POST /v1/agents/{id}/queue/{qid}/cancel": {"", 404},
+	"GET /v1/links":                           {"", 200},
+	"PUT /v1/links/{a}/{b}":                   {"", 404}, // the test server keeps no links
+	"DELETE /v1/links/{a}/{b}":                {"", 404},
+	"PUT /v1/agents/{id}/rank":                {`{"rank": 60}`, 204},
+	"PUT /v1/agents/{id}/project":             {`{"project": null}`, 204},
+}
+
+// noRoute is each query on the bus with no route of its own, and the routes
+// it reads: it needs what they need.
+var noRoute = map[string][]string{
+	"MCP get_hierarchy": {"GET /v1/state", "GET /v1/links"},
+}
+
+// routePath is the path of route pattern, with made-up ids.
+func routePath(pattern string) string {
+	return strings.NewReplacer("{id}", "a1", "{session}", "s1", "{qid}", "q1", "{a}", "a1", "{b}", "b2").Replace(pattern)
 }
 
 // Every command and query on the bus is in the list above, needs what its
@@ -64,9 +80,22 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 	boss, _ := s.Devices.Get("boss")
 	var names []string
 	for _, m := range s.commands().Messages() {
+		if reads, ok := noRoute[m.Name()]; ok {
+			need := access.View
+			for _, r := range reads {
+				method, pattern, _ := strings.Cut(r, " ")
+				if n := NeedScope(method, routePath(pattern)); !need.Allows(n) {
+					need = n
+				}
+			}
+			if m.Need() != need {
+				t.Errorf("%s needs %s on the bus and %s on the routes it reads", m.Name(), m.Need(), need)
+			}
+			continue
+		}
 		names = append(names, m.Name())
 		method, pattern, _ := strings.Cut(m.Name(), " ")
-		path := strings.NewReplacer("{id}", "a1", "{session}", "s1", "{qid}", "q1").Replace(pattern)
+		path := routePath(pattern)
 		if need := NeedScope(method, path); m.Need() != need {
 			t.Errorf("%s needs %s on the bus and %s on its route", m.Name(), m.Need(), need)
 		}
@@ -79,8 +108,11 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 	bare, _ := newTestServer()
 	bare.busOnce.Do(func() { bare.bus = bus.New(nil, nil, nil) })
 	for _, m := range s.commands().Messages() {
+		if _, ok := noRoute[m.Name()]; ok {
+			continue
+		}
 		method, pattern, _ := strings.Cut(m.Name(), " ")
-		path := strings.NewReplacer("{id}", "a1", "{session}", "s1").Replace(pattern)
+		path := routePath(pattern)
 		if code, out := bare.Dispatch(boss, method, path, []byte(commandBodies[m.Name()].body)); code != http.StatusInternalServerError || !strings.Contains(string(out), "no handler") {
 			t.Errorf("%s doesn't go through the bus: %d %s", m.Name(), code, out)
 		}
@@ -106,7 +138,7 @@ func TestCommandsRefuseAnEncodedPath(t *testing.T) {
 		}
 		n++
 		method, pattern, _ := strings.Cut(m.Name(), " ")
-		path := strings.NewReplacer("{id}", "a1", "{session}", "s1").Replace(pattern)
+		path := routePath(pattern)
 		i := strings.LastIndexAny(path, "abcdefghijklmnopqrstuvwxyz")
 		encoded := fmt.Sprintf("%s%%%02X%s", path[:i], path[i], path[i+1:])
 		body := commandBodies[m.Name()].body
@@ -143,8 +175,11 @@ func sameSet(a, b []string) bool {
 func TestCommandsNeedACheckedCaller(t *testing.T) {
 	s, _ := newTestServer()
 	for _, m := range s.commands().Messages() {
+		if _, ok := noRoute[m.Name()]; ok {
+			continue
+		}
 		method, pattern, _ := strings.Cut(m.Name(), " ")
-		path := strings.NewReplacer("{id}", "a1", "{session}", "s1", "{qid}", "q1").Replace(pattern)
+		path := routePath(pattern)
 		if w := do(s.api(), method, path, commandBodies[m.Name()].body, nil); w.Code != http.StatusForbidden {
 			t.Errorf("%s with no caller: %d %s", m.Name(), w.Code, w.Body)
 		}
