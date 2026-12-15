@@ -1,81 +1,59 @@
 package telegram
 
 import (
-	"cmp"
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/domain/chat"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
-// Chat kinds and what the bot can read in one.
+// Chat kinds, read states, answers and approval: chat's, under the names
+// the bridge has always used.
 const (
-	KindDM         = "dm"
-	KindGroup      = "group"
-	KindSupergroup = "supergroup"
+	KindDM         = chat.KindDM
+	KindGroup      = chat.KindGroup
+	KindSupergroup = chat.KindSupergroup
 
-	AnswersTelegram = "telegram" // the default: a chat gets answers to what it sent
-	AnswersMirror   = "mirror"   // also the turns typed in the deck, as You: and Agent:
+	AnswersTelegram = chat.AnswersTelegram
+	AnswersMirror   = chat.AnswersMirror
 
-	ReadAll      = "all"      // every message: a private chat, or a group where the bot is an admin
-	ReadCommands = "commands" // a group where the bot isn't an admin (any more): only commands reach it
-	ReadUnknown  = "unknown"
+	ReadAll      = chat.ReadAll
+	ReadCommands = chat.ReadCommands
+	ReadUnknown  = chat.ReadUnknown
 
-	// A chat's approval. Only an approved chat reaches an agent; a chat
-	// with no mark is pending, so a mistake fails closed.
-	Approved = "approved"
-	Pending  = "pending"
+	Approved = chat.Approved
+	Pending  = chat.Pending
 )
 
-// ChatLink is one chat the bridge's bot serves: the private chat with the
-// paired account, or a group it linked with /link. Each goes to its own
-// agent. An entry is only ever made by a right pairing code or by the
-// paired account's /link, never because someone added the bot somewhere,
-// and it waits (pending) until it is approved on this computer.
-type ChatLink struct {
-	ChatID     int64     `json:"chatId"`
-	Kind       string    `json:"kind"`
-	Title      string    `json:"title,omitempty"` // cleaned: a group's title is anyone's text
-	Agent      string    `json:"agent,omitempty"`
-	AgentTitle string    `json:"agentTitle,omitempty"` // last known, kept after it ends
-	LinkedAt   time.Time `json:"linkedAt,omitzero"`
-	Left       bool      `json:"left,omitempty"`      // the bot was removed: its batches are held
-	ReadState  string    `json:"readState,omitempty"` // all, commands or unknown
-	Answers    string    `json:"answers,omitempty"`   // telegram (""), or mirror
-	// Members: a group's member count, the bot included, as Telegram said on
-	// /link or the last check (0: not known).
-	Members int `json:"members,omitempty"`
-	// Approval: approved, else pending. RequestedAt: when it asked;
-	// ApprovedAt: when it was approved. FromID and FromName: the account
-	// that asked (the right code, or /link), its name cleaned.
-	Approval    string    `json:"approval,omitempty"`
-	RequestedAt time.Time `json:"requestedAt,omitzero"`
-	ApprovedAt  time.Time `json:"approvedAt,omitzero"`
-	FromID      int64     `json:"fromId,omitempty"`
-	FromName    string    `json:"fromName,omitempty"`
+// ChatLink is one chat the bridge's bot serves (chat.Link): the private
+// chat with the paired account, or a group it linked with /link.
+type ChatLink = chat.Link
+
+// book is the part of c the chat rules read and change, sharing its chats
+// and senders.
+func (c Config) book() chat.Book {
+	return chat.Book{UserID: c.UserID, UserName: c.UserName, Agent: c.Agent, AgentTitle: c.AgentTitle,
+		PairCode: c.PairCode, PairUntil: c.PairUntil, Chats: c.Chats, Senders: c.Senders}
 }
 
-// IsApproved: the chat may reach an agent.
-func (l *ChatLink) IsApproved() bool { return l != nil && l.Approval == Approved }
-
-func (l *ChatLink) approve(now time.Time) {
-	if l.Approval != Approved {
-		l.Approval, l.ApprovedAt = Approved, now
-	}
+// rule runs one of the chat rules on c.
+func (c *Config) rule(f func(*chat.Book)) {
+	k := c.book()
+	f(&k)
+	c.UserID, c.UserName, c.Agent, c.AgentTitle = k.UserID, k.UserName, k.Agent, k.AgentTitle
+	c.PairCode, c.PairUntil, c.Chats, c.Senders = k.PairCode, k.PairUntil, k.Chats, k.Senders
 }
 
 // chat is the entry for a chat id, or nil.
 func (c Config) chat(id int64) *ChatLink {
-	for i := range c.Chats {
-		if c.Chats[i].ChatID == id {
-			return &c.Chats[i]
-		}
-	}
-	return nil
+	k := c.book()
+	return k.Chat(id)
 }
 
 // clone is a copy with its own chats and senders, safe to read after the
@@ -86,117 +64,54 @@ func (c Config) clone() Config {
 	return c
 }
 
-// ensureDM: once paired, the private chat is an entry (its id is the user's),
-// and an agent linked before pairing moves into it. It is approved: the
-// user id is only ever set by an approval or by agentctl on this computer.
-func (c *Config) ensureDM(now time.Time) {
-	if c.UserID == 0 {
-		return
-	}
-	d := c.chat(c.UserID)
-	if d == nil {
-		c.Chats = append(c.Chats, ChatLink{ChatID: c.UserID, Kind: KindDM, LinkedAt: now, ReadState: ReadAll})
-		d = &c.Chats[len(c.Chats)-1]
-	}
-	d.approve(now)
-	if t := clip(clean(c.UserName), 128); t != "" {
-		d.Title = t
-	}
-	if c.Agent != "" {
-		d.Agent, d.AgentTitle = c.Agent, c.AgentTitle
-	}
-	c.Agent, c.AgentTitle = "", ""
-}
+// ensureDM: once paired, the private chat is an entry, approved
+// (chat.Book.EnsureDM).
+func (c *Config) ensureDM(now time.Time) { c.rule(func(k *chat.Book) { k.EnsureDM(now) }) }
 
 // DMAgent is the agent the private chat goes to (before pairing: the one
 // linked ahead of it) and its title.
 func (c Config) DMAgent() (string, string) {
-	if d := c.chat(c.UserID); c.UserID != 0 && d != nil {
-		return d.Agent, d.AgentTitle
-	}
-	return c.Agent, c.AgentTitle
+	k := c.book()
+	return k.DMAgent()
 }
 
 // setDM links the private chat (or, before pairing, the bridge) to agent.
-func (c *Config) setDM(agent, title string) {
-	if d := c.chat(c.UserID); c.UserID != 0 && d != nil {
-		d.Agent, d.AgentTitle = agent, title
-		return
-	}
-	c.Agent, c.AgentTitle = agent, title
-}
+func (c *Config) setDM(agent, title string) { c.rule(func(k *chat.Book) { k.SetDM(agent, title) }) }
 
 // unpair keeps the private chat's agent for whoever pairs next, and drops
 // a private chat still waiting for approval.
-func (c *Config) unpair() {
-	c.Agent, c.AgentTitle = c.DMAgent()
-	c.UserID, c.UserName = 0, ""
-	c.Chats = slices.DeleteFunc(c.Chats, func(l ChatLink) bool { return l.Kind == KindDM && !l.IsApproved() })
-}
+func (c *Config) unpair() { c.rule(func(k *chat.Book) { k.Unpair() }) }
 
 // pendingDM is the private chat waiting for approval from account id, or nil.
 func (c Config) pendingDM(id int64) *ChatLink {
-	if l := c.chat(id); l != nil && l.Kind == KindDM && !l.IsApproved() {
-		return l
-	}
-	return nil
+	k := c.book()
+	return k.PendingDM(id)
 }
 
 // approveChat approves a waiting chat; a private chat pairs the account
 // that asked. It returns the chat's kind, "" when none was waiting.
-func (c *Config) approveChat(chat int64, now time.Time) string {
-	l := c.chat(chat)
-	if l == nil || l.IsApproved() {
-		return ""
-	}
-	if l.Kind == KindDM {
-		c.UserID, c.UserName = l.FromID, l.FromName
-	}
-	l.approve(now)
-	return l.Kind
+func (c *Config) approveChat(id int64, now time.Time) (kind string) {
+	c.rule(func(k *chat.Book) { kind = k.ApproveChat(id, now) })
+	return kind
 }
 
-// denyChat removes a waiting chat and ignores who asked for 24 hours: the
-// account for a private chat, only the group for a group (never the paired
-// account). False when none was waiting.
-func (c *Config) denyChat(chat int64, now time.Time) bool {
-	l := c.chat(chat)
-	if l == nil || l.IsApproved() {
-		return false
-	}
-	if l.Kind == KindDM {
-		c.block(userKey(l.FromID), l.FromName, now)
-	} else {
-		c.block(chatKey(chat), l.Title, now)
-	}
-	c.Chats = slices.DeleteFunc(c.Chats, func(l ChatLink) bool { return l.ChatID == chat })
-	return true
+// denyChat removes a waiting chat and ignores who asked for 24 hours. False
+// when none was waiting.
+func (c *Config) denyChat(id int64, now time.Time) (found bool) {
+	c.rule(func(k *chat.Book) { found = k.DenyChat(id, now) })
+	return found
 }
 
 // approveAll marks every chat approved: the chats a file had before
 // approval existed were all made by the paired account.
 func approveAll(cfgs []Config, now time.Time) {
 	for i := range cfgs {
-		for j := range cfgs[i].Chats {
-			l := &cfgs[i].Chats[j]
-			if l.Approval != Approved {
-				l.Approval, l.ApprovedAt = Approved, cmp.Or(l.LinkedAt, now)
-			}
-		}
+		chat.ApproveAll(cfgs[i].Chats, now)
 	}
 }
 
 // retitle keeps agent's title in every chat linked to it.
-func (c *Config) retitle(agent, title string) {
-	if c.Agent == agent {
-		c.AgentTitle = title
-	}
-	for i := range c.Chats {
-		if c.Chats[i].Agent == agent {
-			c.Chats[i].AgentTitle = title
-		}
-	}
-}
+func (c *Config) retitle(agent, title string) { c.rule(func(k *chat.Book) { k.Retitle(agent, title) }) }
 
 // chatQ is one chat's batches: the open one and those waiting, oldest
 // first. A chat that holds never blocks another chat.
@@ -262,53 +177,6 @@ func (b *Bridge) readState(ctx context.Context, chat int64) string {
 	return ReadCommands
 }
 
-// group handles a message in a group or supergroup. Only the paired account
-// counts; anyone else is counted and ignored without an answer, and their
-// text is never kept or logged.
-func (b *Bridge) group(ctx context.Context, m *Message, cmd, arg string) error {
-	cfg := b.Config()
-	if cfg.UserID == 0 && cmd == "/link" && cfg.pendingDM(m.From.ID) != nil {
-		// The account that sent the right code, before its direct chat is
-		// approved: told there, nothing posted in the group.
-		b.sayEvery(ctx, &b.saidFirst, m.From.ID, m.From.ID, txtApproveDMFirst)
-		return nil
-	}
-	if cfg.UserID == 0 || m.From.ID != cfg.UserID {
-		b.stranger(m.Chat.ID)
-		if cmd == "/start" || cmd == "/link" { // counted, never answered in a group
-			return b.failed(m)
-		}
-		return nil
-	}
-	link := cfg.chat(m.Chat.ID)
-	switch {
-	case cmd == "/start" && arg != "": // a pairing code shows to every member here
-		b.reply(ctx, cfg.UserID, txtPairInGroup)
-		return nil
-	case cmd == "/link":
-		return b.linkGroup(ctx, m)
-	case link != nil && !link.IsApproved(): // waiting: nothing kept, the bot says so now and then
-		b.awaiting(ctx, m.Chat.ID, txtGroupAwaiting)
-		return nil
-	}
-	switch cmd {
-	case "/start", "/help":
-		if link != nil {
-			b.reply(ctx, m.Chat.ID, txtGroupHelp(b.nameOf(link.Agent, link.AgentTitle)))
-		}
-		return nil
-	case "/status":
-		if link != nil {
-			b.reply(ctx, m.Chat.ID, b.statusText(m.Chat.ID))
-		}
-		return nil
-	}
-	if link == nil || link.Left {
-		return nil // not linked: nothing kept
-	}
-	return b.add(m)
-}
-
 // linkGroup makes a group a chat of this bridge (the paired account sent
 // /link there), or brings back one the bot had left. A new group waits for
 // approval on this computer: other members can reach its agent too.
@@ -330,18 +198,10 @@ func (b *Bridge) linkGroup(ctx context.Context, m *Message) error {
 	var agent, title string
 	var approved bool
 	if err := b.Update(func(c *Config) {
-		l := c.chat(m.Chat.ID)
-		if l == nil {
-			now := b.now()
-			c.Chats = append(c.Chats, ChatLink{ChatID: m.Chat.ID, LinkedAt: now, Approval: Pending, RequestedAt: now,
-				FromID: m.From.ID, FromName: clip(clean(m.From.Name()), 64)})
-			l = &c.Chats[len(c.Chats)-1]
-		}
-		l.Kind, l.Title, l.Left, l.ReadState = kind, clip(clean(m.Chat.Title), 128), false, read
-		if members > 0 {
-			l.Members = members
-		}
-		agent, title, approved = l.Agent, l.AgentTitle, l.IsApproved()
+		c.rule(func(k *chat.Book) {
+			l := k.AskGroup(m.Chat.ID, m.From.ID, m.From.Name(), kind, m.Chat.Title, read, members, b.now())
+			agent, title, approved = l.Agent, l.AgentTitle, l.IsApproved()
+		})
 	}); err != nil {
 		return err
 	}
@@ -507,7 +367,7 @@ func mergeDir(src, dst string) error {
 		}
 		from, to := filepath.Join(src, day.Name()), filepath.Join(dst, day.Name())
 		if _, err := os.Stat(to); os.IsNotExist(err) {
-			if err := os.Rename(from, to); err != nil {
+			if err := filestore.Rename(from, to); err != nil {
 				return err
 			}
 			continue
@@ -524,7 +384,7 @@ func mergeDir(src, dst string) error {
 				}
 				target = filepath.Join(to, bt.Name()+"-"+strconv.Itoa(i))
 			}
-			if err := os.Rename(filepath.Join(from, bt.Name()), target); err != nil {
+			if err := filestore.Rename(filepath.Join(from, bt.Name()), target); err != nil {
 				return err
 			}
 		}
