@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -283,7 +284,19 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, id string) {
 
 // forwardCall is forward for who, whatever sent the call (the API, MCP):
 // the status and body it answers with. body reads the call's body.
+//
+// The other machine runs the call as this machine, whose scope is admin, so
+// it must get the very call checked here: only an agent id the deck makes
+// and one of the API's calls for an agent (agentCall) go; a path with a
+// "?", "#", "%", "..", an empty part or another route is refused, with a
+// forward line.
 func (s *Server) forwardCall(ctx context.Context, who, method, urlPath, query, id string, body func() ([]byte, error)) (int, []byte) {
+	rest, cut := strings.CutPrefix(urlPath, "/v1/agents/"+id+"/")
+	if !cut || !model.ValidID(id) || !agentCall(rest) {
+		s.Audit.Log(devices.AuditEntry{Device: who, Action: "forward " + method + " " + urlPath,
+			Status: http.StatusBadRequest, Detail: "not sent: not a call for an agent"})
+		return errBody(http.StatusBadRequest, "bad path")
+	}
 	machine, localID, ok := s.Node.RemoteOwner(id)
 	if !ok {
 		return errBody(http.StatusNotFound, "no machine of this workspace has the tag in "+id)
@@ -292,7 +305,7 @@ func (s *Server) forwardCall(ctx context.Context, who, method, urlPath, query, i
 	if err != nil {
 		return errBody(http.StatusBadRequest, err.Error())
 	}
-	path := "/v1/agents/" + localID + strings.TrimPrefix(urlPath, "/v1/agents/"+id)
+	path := "/v1/agents/" + localID + "/" + rest
 	if query != "" {
 		path += "?" + query
 	}
@@ -327,6 +340,31 @@ func (s *Server) remoteAgent(path string) (id, rest string, ok bool) {
 	id, rest, _ = strings.Cut(strings.TrimPrefix(path, "/v1/agents/"), "/")
 	return id, rest, s.Node != nil && strings.Contains(id, "@")
 }
+
+// agentCalls are the API's calls for an agent, /v1/agents/{id}/<call>
+// (and queue/{qid}/cancel): the only calls that go to another machine.
+// TestAgentCallsAreTheRoutes keeps it in step with the bus's routes.
+var agentCalls = map[string]bool{
+	"answer": true, "prompt": true, "queue": true, "focus": true, "interrupt": true, "dismiss": true,
+	"move": true, "attention": true, "hat": true, "resume": true, "pet/hatch": true, "handoff": true,
+	"rank": true, "project": true,
+}
+
+// agentCall: rest is one of the API's calls for an agent.
+func agentCall(rest string) bool {
+	if agentCalls[rest] {
+		return true
+	}
+	q, ok := strings.CutPrefix(rest, "queue/")
+	qid, cancel := strings.CutSuffix(q, "/cancel")
+	return ok && cancel && validPart(qid)
+}
+
+// partRe is a queue or session id as the deck makes them, one part of a
+// path: letters, digits, "-", "_" and ".", never first, so never "." or "..".
+var partRe = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$`)
+
+func validPart(s string) bool { return partRe.MatchString(s) }
 
 // OutboxRow is one machine's part of GET /local/outbox: its waiting calls,
 // oldest first, and its recent answers, newest first.

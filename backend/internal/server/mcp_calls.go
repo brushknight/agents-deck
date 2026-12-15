@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // How an MCP tool reaches the deck: it builds the command or query and
@@ -62,6 +64,9 @@ type mcpAnswer struct {
 // and r is empty, when another machine answered.
 func mcpDo[M bus.Message, R any](s *Server, who devices.Device, route mcpRoute, m M,
 	ready func(*M) error, answer func(R) (int, string)) (r R, remote *mcpAnswer, err error) {
+	if err := s.mcpOddCheck(who, route); err != nil {
+		return r, nil, err
+	}
 	if err := s.mcpCheck(who, route, m); err != nil {
 		return r, nil, err
 	}
@@ -70,7 +75,7 @@ func mcpDo[M bus.Message, R any](s *Server, who devices.Device, route mcpRoute, 
 	if route.body == nil {
 		raw = nil
 	}
-	if id, rest, ok := s.remoteAgent(route.path); ok {
+	if id, rest, ok := s.remoteAgent(route.path); ok && mcpShaped(route.path) {
 		a := s.mcpRemote(who, route.method, route.path, id, rest, raw)
 		if a.code >= 300 {
 			return r, nil, answerError(a.code, a.body)
@@ -102,6 +107,9 @@ func mcpDo[M bus.Message, R any](s *Server, who devices.Device, route mcpRoute, 
 // mcpRemoteAsk runs a tool's query for another machine's agent as the API
 // ran it: the caller is checked here, then the call goes there.
 func mcpRemoteAsk[M bus.Message](s *Server, who devices.Device, m M, path string) ([]byte, error) {
+	if err := s.mcpOddCheck(who, mcpRoute{method: http.MethodGet, path: path}); err != nil {
+		return nil, err
+	}
 	if err := s.mcpCheck(who, mcpRoute{method: http.MethodGet, path: path}, m); err != nil {
 		return nil, err
 	}
@@ -114,10 +122,51 @@ func mcpRemoteAsk[M bus.Message](s *Server, who devices.Device, m M, path string
 	return a.body, nil
 }
 
-// isRemote: path is a call for another machine's agent.
+// isRemote: path is a call for another machine's agent. A path with an
+// id no deck makes never is: it stays here, where nothing has that id.
 func (s *Server) isRemote(path string) bool {
 	_, _, ok := s.remoteAgent(path)
-	return ok
+	return ok && mcpShaped(path)
+}
+
+// mcpShaped: every id in a tool's route path is one the deck makes (an
+// agent id, with its machine's tag for another machine's agent; a queue or
+// session id as one part), so the path reads as the route it stands for.
+// An id a caller sent with a "/", "?", "#", "%" or ".." in it doesn't.
+func mcpShaped(path string) bool {
+	if rest, ok := strings.CutPrefix(path, "/v1/agents/"); ok {
+		id, call, _ := strings.Cut(rest, "/")
+		return model.ValidID(id) && agentCall(call)
+	}
+	if rest, ok := strings.CutPrefix(path, "/v1/links/"); ok {
+		a, b, _ := strings.Cut(rest, "/")
+		return model.ValidID(a) && model.ValidID(b)
+	}
+	if rest, ok := strings.CutPrefix(path, "/v1/live/"); ok {
+		sid, ok := strings.CutSuffix(rest, "/add")
+		return ok && validPart(sid)
+	}
+	return true
+}
+
+// mcpOddCheck is the API's check of a tool's call whose path has an id no
+// deck makes: as Dispatch read such a path (decoded, up to a "?"), the
+// scope of the route it reads as, refused with that route's line. It ran
+// before the caller's own check, so a "/" in an id still asks for admin.
+// A call that passes never goes to another machine (isRemote, mcpDo).
+func (s *Server) mcpOddCheck(who devices.Device, route mcpRoute) error {
+	if mcpShaped(route.path) {
+		return nil
+	}
+	u, err := url.ParseRequestURI(route.path)
+	if err != nil {
+		return toolError(http.StatusBadRequest, "bad path")
+	}
+	if need := NeedScope(route.method, u.Path); !who.Scope.Allows(need) {
+		s.auditRefused(who, route.method, u.Path, need)
+		return toolError(http.StatusForbidden, who.Name+" may "+string(who.Scope)+", this needs "+string(need))
+	}
+	return nil
 }
 
 // mcpCheck refuses a caller whose scope doesn't cover m before anything

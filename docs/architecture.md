@@ -242,7 +242,9 @@ What is in now: the bus, with these on it:
   audit line (its method and path, the HTTP status, the detail) and traffic, the route's body limits,
   and a call for another machine's agent goes there as the API sends it. `get_agent` asks `agentget`,
   which, like `get_hierarchy`, has no route and needs what `GET /v1/state` needs. The agent an MCP call
-  names over the unix socket is a label on the line, never a permission.
+  names over the unix socket is a label on the line, never a permission. An id the deck doesn't make
+  (a `/`, `?`, `#`, `%` or `..` in it) gets the scope the API read from such a path, and never goes to
+  another machine (`mcpShaped`, `mcpOddCheck`; `forwardCall` refuses it for the API too).
 - The rules of an agent's life on the deck's own tmux server are in `services/agent` (`Lifecycle`):
   start, restart on its own conversation, restore after the server or the computer went down (by hand,
   or at once with restore `auto`), resume, hand over to another Claude account, and which agents count

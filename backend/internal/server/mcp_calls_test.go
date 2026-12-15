@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -40,6 +41,22 @@ var routedTools = []struct {
 	{"set_rank", map[string]any{"agent_id": "a1", "rank": 60}, "PUT /v1/agents/a1/rank", "admin"},
 	{"set_project", map[string]any{"agent_id": "a1", "project": ""}, "PUT /v1/agents/a1/project", "admin"},
 	{"list_sessions", nil, "GET /v1/live", "admin"},
+}
+
+// notRouted are the tools that stand for no single route of the web API,
+// and why: each is checked on the bus with its own line, or is a read.
+var notRouted = map[string]string{
+	"list_agents":         "a read: GET /v1/state, no line",
+	"get_agent":           "a read: agentget, no line",
+	"list_queue":          "a read: GET /v1/agents/{id}/queue, no line (routed only for another machine's agent)",
+	"get_hierarchy":       "a read: the links, no line",
+	"list_projects":       "a read: the project book, no line",
+	"start_agent":         "its own MCP line (C05)",
+	"restart_agent":       "its own MCP line (C05)",
+	"restart_idle_agents": "its own MCP line (C05)",
+	"create_project":      "its own MCP line (C05)",
+	"update_project":      "its own MCP line (C05)",
+	"remove_project":      "its own MCP line (C05)",
 }
 
 // recCtl records what reaches the controller.
@@ -158,7 +175,19 @@ func TestMCPToolsSendTheirCommand(t *testing.T) {
 // seen. Over /local/mcp the agent the caller names changes only the name on
 // the line, never what the token may do.
 func TestMCPRoutedRefusals(t *testing.T) {
-	for _, c := range routedTools {
+	routed := map[string]int{}
+	for i, c := range routedTools {
+		routed[c.tool] = i
+	}
+	for _, tool := range mcpTools {
+		i, ok := routed[tool.Name]
+		if !ok {
+			if notRouted[tool.Name] == "" {
+				t.Errorf("%s is neither a routed tool nor in notRouted", tool.Name)
+			}
+			continue
+		}
+		c := routedTools[i]
 		for _, who := range []string{"looker", "doer"} {
 			scope := map[string]string{"looker": "view", "doer": "act"}[who]
 			if scope == c.need || scope == "act" && c.need == "view" {
@@ -413,5 +442,177 @@ func TestMCPAgentTextAsSent(t *testing.T) {
 	// past 300 bytes, so the short row leaves it out.
 	if !strings.Contains(text, "\"lastPrompt\": \""+strings.Repeat("\uFFFD", 53)+"…\"") || strings.Contains(text, "a\uFFFDa") {
 		t.Errorf("list_agents: %s", text)
+	}
+}
+
+// oddIDs are agent ids no deck makes, around another machine's agent
+// k3f9a2@a: each reads, in a path, as another route or another agent.
+var oddIDs = []string{
+	"k3f9a2@a/dismiss?", "k3f9a2@a/resume?", "k3f9a2@a/focus?", "k3f9a2@a/handoff?", "k3f9a2@a/pet/hatch?",
+	"k3f9a2@a/../../dismiss?", "k3f9a2@a/%72ank?", "k3f9a2@a%2Fdismiss%3F", "k3f9a2?@a", "k3f9a2#@a",
+	"k3f9a2@a#", "k3f9a2@a/dismiss#", "k3f9a2@a/", "k3f9a2@a/.", "k3f9a2 @a",
+	"k3f9a2@a\n/dismiss", "k3f9a2\xff@a", "k3f9a2@@a", "K3F9A2@a", strings.Repeat("k", 5000) + "@a",
+}
+
+// No call with an id no deck makes reaches another machine, from any tool
+// or token, over MCP, the API or Deck Link: that machine runs what it gets
+// as this one (admin), so an id that reads as another route would let a
+// caller do there what it may not do here.
+func TestOddIDsNeverReachAnotherMachine(t *testing.T) {
+	a, b, _, _, ctl := actPair(t)
+	a.s.Tokens = &devices.Tokens{Path: filepath.Join(a.dir, "mcp-tokens.json"), Files: filestore.JSON{}}
+	tok := map[string]string{}
+	for name, sc := range map[string]devices.Scope{"planner": devices.Act, "chief": devices.Admin, "looker": devices.View} {
+		secret, _, err := a.s.Tokens.Create(name, sc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tok[name] = secret
+	}
+	a.s.LocalAddr = "127.0.0.1:7340"
+	h := a.s.LocalHandler()
+	for _, id := range oddIDs {
+		for _, c := range []struct {
+			tool string
+			args map[string]any
+		}{
+			{"send_prompt", map[string]any{"agent_id": id, "text": "made-up task", "mode": "now"}},
+			{"send_prompt", map[string]any{"agent_id": id, "text": "made-up task", "mode": "queue"}},
+			{"interrupt", map[string]any{"agent_id": id}},
+			{"answer", map[string]any{"agent_id": id, "prompt_id": "p1", "key": "1"}},
+			{"list_queue", map[string]any{"agent_id": id}},
+			{"cancel_queued", map[string]any{"agent_id": id, "queue_id": "qzzzzzz"}},
+			{"cancel_queued", map[string]any{"agent_id": "k3f9a2@a", "queue_id": strings.ReplaceAll(id, "k3f9a2@a", "q1")}},
+			{"set_rank", map[string]any{"agent_id": id, "rank": 40.0}},
+			{"set_project", map[string]any{"agent_id": id, "project": ""}},
+			{"get_agent", map[string]any{"agent_id": id}},
+			{"link_agents", map[string]any{"agent_id": id, "other_id": "k3f9a2@a"}},
+			{"unlink_agents", map[string]any{"agent_id": "k3f9a2@a", "other_id": id}},
+			{"add_session", map[string]any{"session_id": strings.ReplaceAll(id, "k3f9a2@a", "../agents/k3f9a2@a")}},
+		} {
+			for _, who := range []string{"planner", "chief", "looker"} {
+				rpc(h, "/mcp", tok[who], call(c.tool, c.args))
+			}
+		}
+		for _, l := range auditLines(t, b.s) {
+			if strings.Contains(l.Action, "/v1/") {
+				t.Fatalf("%q: attic ran %s (%d) for %s", id, l.Action, l.Status, l.Device)
+			}
+		}
+	}
+	// MCP keeps such an id here: it doesn't even try to send it.
+	for _, l := range auditLines(t, a.s) {
+		if strings.HasPrefix(l.Device, "mcp:") && strings.HasPrefix(l.Action, "forward ") {
+			t.Errorf("%s tried to send %s (%d %s)", l.Device, l.Action, l.Status, l.Detail)
+		}
+	}
+	// The API and Deck Link: the path as it comes, encoded.
+	u := a.s.UnixHandler(nil)
+	planner := devices.Device{Name: "panel", Scope: devices.Act}
+	for _, p := range []string{"/v1/agents/k3f9a2@a/dismiss%3F/interrupt", "/v1/agents/k3f9a2%3F@a/interrupt",
+		"/v1/agents/k3f9a2%23@a/interrupt", "/v1/agents/k3f9a2@a/./interrupt", "/v1/agents/k3f9a2@a//interrupt",
+		"/v1/agents/k3f9a2@a/queue/q1%2F..%2F..%2Fdismiss/cancel", "/v1/agents/k3f9a2@a/rank%3F", "/v1/agents/k3f9a2@a/",
+		"/v1/agents/k3f9a2@a", "/v1/agents/k3f9a2@a/nothing", "/v1/agents/k3f9a2@a/queue//cancel"} {
+		for _, method := range []string{"POST", "PUT", "GET"} {
+			w := httptest.NewRecorder()
+			u.ServeHTTP(w, httptest.NewRequest(method, p, strings.NewReader(`{"rank":40,"text":"x"}`)))
+			a.s.Dispatch(planner, method, p, []byte(`{"text":"x"}`))
+		}
+	}
+	answers, prompts, interrupts := ctl.seen()
+	if len(answers)+len(prompts)+interrupts != 0 {
+		t.Errorf("attic's agent was acted on: answers %v prompts %v interrupts %d", answers, prompts, interrupts)
+	}
+	if _, ok := b.s.Store.Get("k3f9a2"); !ok {
+		t.Error("attic's agent is gone")
+	}
+	for _, l := range auditLines(t, b.s) {
+		if strings.Contains(l.Action, "/v1/") {
+			t.Errorf("attic ran %s (%d) for %s", l.Action, l.Status, l.Device)
+		}
+	}
+	// An act token gets the words and the one line the API gave it: the
+	// path reads as an admin route.
+	_, out := rpc(h, "/mcp", tok["planner"], call("interrupt", map[string]any{"agent_id": "k3f9a2@a/dismiss?"}))
+	if text, isErr := toolText(t, out); !isErr || text != "mcp:planner may act, this needs admin: create a token with a wider scope in Settings, MCP" {
+		t.Errorf("act token, dismiss in the id: %q", text)
+	}
+	lines := auditLines(t, a.s)
+	if l := lines[len(lines)-1]; l.Action != "POST /v1/agents/k3f9a2@a/dismiss" || l.Status != 403 || l.Detail != "refused: act, needs admin" {
+		t.Errorf("act token, dismiss in the id: line %+v", l)
+	}
+}
+
+// A rank for another machine's agent runs the edit rule here, whatever the
+// id or the path says, or isn't sent at all.
+func TestRemoteRankAlwaysRunsTheEditRule(t *testing.T) {
+	a, b, _, _, _ := actPair(t)
+	a.s.Tokens = &devices.Tokens{Path: filepath.Join(a.dir, "mcp-tokens.json"), Files: filestore.JSON{}}
+	chief, _, err := a.s.Tokens.Create("chief", devices.Admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.s.LocalAddr = "127.0.0.1:7340"
+	h := a.s.LocalHandler()
+	for _, id := range []string{"k3f9a2@a", "k3f9a2@a/%72ank?", "k3f9a2@a/rank?", "k3f9a2@a/project?", "k3f9a2@a/./rank?", "k3f9a2%40a"} {
+		_, out := rpc(h, "/mcp", chief, call("set_rank", map[string]any{"agent_id": id, "rank": 40.0}))
+		if text, isErr := toolText(t, out); !isErr {
+			t.Errorf("set_rank %q went through: %s", id, text)
+		}
+	}
+	for _, p := range []string{"/v1/agents/k3f9a2@a/rank", "/v1/agents/k3f9a2@a/%72ank", "/v1/agents/k3f9a2@a/rank%3F", "/v1/agents/k3f9a2@a/rank/"} {
+		if code, out := as(a.s, "mcp:chief", "PUT", p, `{"rank": 40}`); code < 400 {
+			t.Errorf("PUT %s: %d %s", p, code, out)
+		}
+	}
+	for _, l := range auditLines(t, b.s) {
+		if strings.Contains(l.Action, "/v1/") {
+			t.Errorf("attic ran %s (%d) for %s", l.Action, l.Status, l.Device)
+		}
+	}
+}
+
+// A call another machine can't be reached for has its forward line; the
+// API's forward answers JSON.
+func TestForwardLineWhenTheMachineIsAway(t *testing.T) {
+	a, _, ra, rb, _ := actPair(t)
+	ra.down()
+	rb.down()
+	waitFor(t, "attic away", 3*time.Second, func() bool { return !reachable(a, "attic") })
+	w := httptest.NewRecorder()
+	a.s.UnixHandler(nil).ServeHTTP(w, httptest.NewRequest("GET", "/v1/agents/k3f9a2@a/queue", nil))
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Content-Type") != "application/json" {
+		t.Errorf("queue of an away agent: %d %q %s", w.Code, w.Header().Get("Content-Type"), w.Body)
+	}
+	lines := auditLines(t, a.s)
+	if l := lines[len(lines)-1]; l.Action != "forward GET /v1/agents/k3f9a2@a/queue" || l.Status != 503 || !strings.HasPrefix(l.Detail, "to attic: ") {
+		t.Errorf("forward line: %+v", l)
+	}
+}
+
+// Every call the API takes for an agent can go to another machine, and
+// nothing else can.
+func TestAgentCallsAreTheRoutes(t *testing.T) {
+	s, _ := newTestServer()
+	n := 0
+	for _, m := range s.commands().Messages() {
+		_, pattern, _ := strings.Cut(m.Name(), " ")
+		rest, ok := strings.CutPrefix(pattern, "/v1/agents/{id}/")
+		if !ok {
+			continue
+		}
+		n++
+		if !agentCall(strings.ReplaceAll(rest, "{qid}", "qzzzzzz")) {
+			t.Errorf("%s doesn't go to another machine", m.Name())
+		}
+	}
+	if n < 10 {
+		t.Fatalf("only %d agent routes on the bus", n)
+	}
+	for _, rest := range []string{"", "/", "nothing", "rank?", "rank/", "%72ank", "queue/", "queue//cancel", "queue/../cancel",
+		"queue/./cancel", "queue/a/b/cancel", "queue/q1?/cancel", "queue/q1#/cancel", "pet", "pet/hatch/x", "../dismiss", "./interrupt"} {
+		if agentCall(rest) {
+			t.Errorf("%q goes to another machine", rest)
+		}
 	}
 }
