@@ -38,10 +38,17 @@ const (
 	Pending  = "pending"
 )
 
+// CallerName is the name a chat's prompts come under. No device may take it:
+// it is one of the names the deck keeps for itself (devices.Reserved).
+const CallerName = "telegram"
+
 // Caller is who a chat's prompts come from, as the audit log, the queue and
-// the scope check see them: the name "telegram", kept for the deck itself
-// (no device may take it), holding act and coming in from the network.
-var Caller = access.Caller{Kind: access.KindDevice, Name: "telegram"}.Holding(access.Act, access.Network)
+// the scope check see them: the name "telegram", holding act and coming in
+// from the network. A new value each call, so no code can widen it for the
+// next chat.
+func Caller() access.Caller {
+	return access.Caller{Kind: access.KindDevice, Name: CallerName}.Holding(access.Act, access.Network)
+}
 
 // Link is one chat a bot serves: the private chat with the paired account,
 // or a group it linked with /link. Each goes to its own agent. A link is
