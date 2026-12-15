@@ -10,16 +10,12 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
-	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
-	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 	"github.com/brushknight/agents-deck/backend/internal/store"
-	"github.com/brushknight/agents-deck/backend/internal/tmux"
 )
 
 // Session is a finished Claude session that can be resumed later.
@@ -52,7 +48,7 @@ func (d *Daemon) History() []Session {
 
 func readHistory() []Session {
 	var h []Session
-	_ = filestore.ReadJSON(historyPath(), &h) // none yet, or set aside (filestore logs it)
+	_ = Files.ReadJSON(historyPath(), &h) // none yet, or set aside (filestore logs it)
 	return h
 }
 
@@ -76,7 +72,7 @@ func remember(e store.Entry) {
 		out = out[:historyMax]
 	}
 	if b, err := json.MarshalIndent(out, "", " "); err == nil {
-		_ = filestore.Write(historyPath(), b)
+		_ = Files.Write(historyPath(), b)
 	}
 }
 
@@ -91,15 +87,8 @@ func forget(sessionID string) {
 		}
 	}
 	if b, err := json.MarshalIndent(out, "", " "); err == nil {
-		_ = filestore.Write(historyPath(), b)
+		_ = Files.Write(historyPath(), b)
 	}
-}
-
-func explicitTitle(e store.Entry) string {
-	if e.TitleSet {
-		return e.A.Title
-	}
-	return ""
 }
 
 // claudeArgv is the login-shell command that runs Claude with our hooks, in
@@ -135,35 +124,7 @@ func agentEnv(id string) []string {
 
 // Resume restarts an exited Claude agent on its previous conversation, in the
 // same slot.
-func (d *Daemon) Resume(id string) error {
-	e, ok := d.Store.Get(id)
-	if !ok {
-		return apperrors.ErrAgentNotFound
-	}
-	if e.External {
-		return externalErr(e)
-	}
-	if e.A.Status != model.Exited {
-		return errors.New("agent is still running")
-	}
-	if e.A.Tool != "claude" || e.SessionID == "" || e.Sim {
-		return errors.New("only Claude sessions can be resumed")
-	}
-	if _, err := os.Stat(e.A.Cwd); err != nil {
-		return errors.New("folder no longer exists: " + e.A.Cwd)
-	}
-	if err := tmux.NewSession(e.TmuxName, e.A.Cwd, agentEnv(id), d.claudeArgv(explicitTitle(e), accountOf(e), []string{"--resume", e.SessionID})); err != nil {
-		return err
-	}
-	d.Store.Update(id, func(e *store.Entry) bool {
-		e.Apply(agent.Launched)
-		e.Menu = false
-		e.A.Lost = false
-		e.A.StartedAt = time.Now().UTC() // restarts the "still creating" grace period
-		return true
-	})
-	return nil
-}
+func (d *Daemon) Resume(id string) error { return d.lifecycle().Resume(id) }
 
 // ResumeSession brings a Claude session back onto the board as a new agent:
 // one from our history, or any session on disk when cwd is given.

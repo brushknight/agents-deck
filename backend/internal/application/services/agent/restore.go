@@ -1,4 +1,4 @@
-package daemon
+package agent
 
 import (
 	"context"
@@ -9,15 +9,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
-	"github.com/brushknight/agents-deck/backend/internal/proc"
 	"github.com/brushknight/agents-deck/backend/internal/store"
-	"github.com/brushknight/agents-deck/backend/internal/tmux"
-)
-
-// Restore modes (`agentctl set restore …`).
-const (
-	RestoreAsk  = "ask"  // mark agents lost with tmux; `agentctl restore` brings them back
-	RestoreAuto = "auto" // bring them back as soon as the loss is noticed
 )
 
 // autoRestoreGap keeps a crashing tmux server from being restarted in a loop.
@@ -31,12 +23,12 @@ type RestoreResult struct {
 	Error  string `json:"error,omitempty"`
 }
 
-// markLost flags agents that ended because the tmux server went away, not by
+// MarkLost flags agents that ended because the tmux server went away, not by
 // themselves: they stay on the board (no expiry) until restored or removed.
 // Several agents gone in one tick with no server left is a crash; on daemon
 // start, agents that were alive before and have no session now went down
 // with the machine or the server.
-func (d *Daemon) markLost(ids []string, why string) {
+func (d *Lifecycle) MarkLost(ids []string, why string) {
 	if len(ids) == 0 {
 		return
 	}
@@ -50,7 +42,7 @@ func (d *Daemon) markLost(ids []string, why string) {
 		})
 	}
 	log.Printf("%d agent(s) lost with the tmux server (%s)", len(ids), why)
-	if CurrentRestore() == RestoreAuto {
+	if d.AutoRestore != nil && d.AutoRestore() {
 		select { // AutoRestores runs it, on serve's root context
 		case d.restoreSignal() <- struct{}{}:
 		default: // one is due already
@@ -58,10 +50,10 @@ func (d *Daemon) markLost(ids []string, why string) {
 	}
 }
 
-// autoRestoreSettle is how long an auto-restore waits before it starts.
-const autoRestoreSettle = time.Second
+// AutoRestoreSettle is how long an auto-restore waits before it starts.
+const AutoRestoreSettle = time.Second
 
-func (d *Daemon) restoreSignal() chan struct{} {
+func (d *Lifecycle) restoreSignal() chan struct{} {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.restoreReq == nil {
@@ -73,7 +65,7 @@ func (d *Daemon) restoreSignal() chan struct{} {
 // AutoRestores brings back the agents lost with the tmux server each time
 // that happens (restore "auto"), until ctx ends. Serve runs it, so a stop
 // waits for a restore under way.
-func (d *Daemon) AutoRestores(ctx context.Context) {
+func (d *Lifecycle) AutoRestores(ctx context.Context) {
 	due := d.restoreSignal()
 	for {
 		select {
@@ -85,16 +77,16 @@ func (d *Daemon) AutoRestores(ctx context.Context) {
 	}
 }
 
-func (d *Daemon) autoRestore(ctx context.Context) {
+func (d *Lifecycle) autoRestore(ctx context.Context) {
 	d.mu.Lock()
-	if time.Since(d.lastAutoRestore) < autoRestoreGap {
+	if d.Now().Sub(d.lastAutoRestore) < autoRestoreGap {
 		d.mu.Unlock()
 		log.Printf("auto-restore skipped: the last one was less than %s ago", autoRestoreGap)
 		return
 	}
-	d.lastAutoRestore = time.Now()
+	d.lastAutoRestore = d.Now()
 	d.mu.Unlock()
-	if !wait(ctx, autoRestoreSettle) { // let the store settle (and a starting tmux server)
+	if !wait(ctx, AutoRestoreSettle) { // let the store settle (and a starting tmux server)
 		return
 	}
 	for _, r := range d.Restore() {
@@ -105,7 +97,7 @@ func (d *Daemon) autoRestore(ctx context.Context) {
 // Restore brings back every agent lost with the tmux server: Claude agents on
 // their own conversation, other tools fresh in their folder, simulated agents
 // dropped. Each keeps its id, title and board position.
-func (d *Daemon) Restore(ids ...string) []RestoreResult {
+func (d *Lifecycle) Restore(ids ...string) []RestoreResult {
 	var lost []store.Entry
 	var out []RestoreResult
 	if len(ids) == 0 {
@@ -160,7 +152,7 @@ func (d *Daemon) Restore(ids ...string) []RestoreResult {
 }
 
 // relaunch starts a lost non-Claude agent again, fresh, in its folder.
-func (d *Daemon) relaunch(e store.Entry) error {
+func (d *Lifecycle) relaunch(e store.Entry) error {
 	if _, err := os.Stat(e.A.Cwd); err != nil {
 		return errors.New("folder no longer exists: " + e.A.Cwd)
 	}
@@ -170,23 +162,23 @@ func (d *Daemon) relaunch(e store.Entry) error {
 	case "codex", "gemini", "opencode":
 		inner = []string{e.A.Tool}
 	case "shell":
-		inner, ev = []string{proc.LoginShell()}, agent.Done // a shell waits at its prompt
+		inner, ev = []string{d.Commands.Shell()}, agent.Done // a shell waits at its prompt
 	default:
 		return fmt.Errorf("can't relaunch %q", e.A.Tool)
 	}
-	if err := tmux.NewSession(e.TmuxName, e.A.Cwd, agentEnv(e.A.ID), loginArgv(inner)); err != nil {
+	if err := d.Server.Start(e.TmuxName, e.A.Cwd, d.Commands.Env(e.A.ID), d.Commands.Login(inner)); err != nil {
 		return err
 	}
 	d.Store.Update(e.A.ID, func(x *store.Entry) bool {
 		x.Apply(ev)
-		x.A.StartedAt = time.Now().UTC()
+		x.A.StartedAt = d.Now().UTC()
 		return true
 	})
 	return nil
 }
 
 // RestoreJSON is Restore for the HTTP APIs.
-func (d *Daemon) RestoreJSON(ids []string) any {
+func (d *Lifecycle) RestoreJSON(ids []string) any {
 	if r := d.Restore(ids...); r != nil {
 		return r
 	}
