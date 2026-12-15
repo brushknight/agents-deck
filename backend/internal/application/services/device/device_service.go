@@ -1,7 +1,8 @@
 // Package device is the device service: pairing a device or a board,
 // approving, revoking and removing it, its scope, approving USB boards by
-// themselves, and MCP tokens. The HTTP pairing, the unix socket's device
-// commands, Deck Link pairing and the admin page all go through it.
+// themselves, MCP tokens, and boards over Bluetooth (bluetooth.go). The
+// HTTP pairing, the unix socket's device commands, Deck Link pairing and
+// the admin page all go through it.
 //
 // The security model is docs/protocol.md's, unchanged: a device is known by
 // the certificate the deck signed for it, a name the deck keeps for itself
@@ -19,6 +20,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/audit"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/certs"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 )
@@ -35,6 +37,9 @@ type Deps struct {
 	// NewCode makes a one-time pairing code.
 	NewCode func() string
 	Now     func() time.Time
+	// Radio is Bluetooth on this computer (bluetooth.go); nil, or a nil
+	// answer: none here.
+	Radio func() bluetooth.Radio
 }
 
 // Service is the device service.

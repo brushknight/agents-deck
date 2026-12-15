@@ -106,13 +106,13 @@ func TestCheck(t *testing.T) {
 				{path: "internal/link", imports: []string{"internal/server", "internal/link/linkpb"}},
 				{path: "internal/link/linkpb"},
 				{path: "internal/server"},
-				{path: "internal/ble", imports: []string{"internal/link"}},
+				{path: "internal/serial", imports: []string{"internal/link"}},
 				{path: "cmd/agentctl", imports: []string{"internal/server", "internal/link/linkpb"}},
 			},
 			want: []string{
 				"cmd/agentctl -> internal/link/linkpb: only the Deck Link adapter imports linkpb",
-				"internal/ble -> internal/link: a transport (internal/link)",
 				"internal/link -> internal/server: a transport (internal/server)",
+				"internal/serial -> internal/link: a transport (internal/link)",
 			},
 		},
 		{

@@ -864,8 +864,10 @@ running real agents. `answer` / `focus` / `interrupt` are accepted and change th
 same rules as a real deck. Its agents, and the conversations a restart carries over, stay in memory: a
 demo writes no `agents.json` and starts no tmux session.
 `--fixture FILE` serves the agents in FILE instead. Answers to them follow the same rule: an option
-whose label starts with "no" stops the agent, any other sends it back to work, so every option in
-FILE needs a key and a label; the demo refuses a file that has one without.
+whose label is the word "no", alone or followed by a space, comma, period or parenthesis, in any
+case ("No", "no, and tell Claude what to do differently"), stops the agent; any other ("Now",
+"None of these") sends it back to work. So every option in FILE needs a key and a label; the demo
+refuses a file that has one without.
 The management API pretends too: made-up boards, USB ports, a release and a flasher in a folder of
 its own, so Settings can be tried without touching a serial port, `config.json` or the network.
 Bluetooth pretends as well: boards appear one by one while it looks, adding one walks through the

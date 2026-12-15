@@ -111,6 +111,27 @@ func TestCheckTypedAnswer(t *testing.T) {
 	}
 }
 
+// Which labels say no: the word "no" alone or followed by a space, comma,
+// period or parenthesis, in any case. "Nope" is not the word "no" and no
+// Claude Code or Codex prompt offers it, so it goes on like "Now".
+func TestDeclines(t *testing.T) {
+	for label, want := range map[string]bool{
+		"No": true, "no": true, "NO": true, " no ": true,
+		"No, and tell Claude what to do differently (esc)": true,
+		"no, and tell Claude what to do differently":       true,
+		"No (esc)": true, "No(esc)": true, "No.": true, "No thanks": true,
+		"No — leave it as it is": true,
+		"Now":                    false, "now": false, "Node.js": false, "Notes": false, "None of these": false,
+		"Normal": false, "Nope": false, "not now": false, "No-op": false, "Yes": false,
+		"Yes, and don't ask again": false, "": false, "n": false, "know": false, "say no": false,
+		"Ño": false,
+	} {
+		if Declines(label) != want {
+			t.Errorf("Declines(%q) = %v, want %v", label, !want, want)
+		}
+	}
+}
+
 // What an answer leads to, and what Esc stops.
 func TestAfterAnswerAndEscape(t *testing.T) {
 	for _, c := range []struct {
@@ -122,7 +143,7 @@ func TestAfterAnswerAndEscape(t *testing.T) {
 		{"yes, and don't ask again for npm ci", false, Working},
 		{"no", false, Done},
 		{"no, and tell Claude what to do differently", false, Done},
-		{"not now", false, Done},
+		{"not now", false, Working},
 		{"never mind", false, Working},
 		{"rotating refresh tokens", false, Working},
 		{"no", true, Launched},

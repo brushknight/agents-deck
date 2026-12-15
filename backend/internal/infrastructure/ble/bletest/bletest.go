@@ -1,4 +1,14 @@
-package ble
+// Package bletest is the fake Bluetooth helper for tests: a test binary,
+// run with DECK_BLE_FAKE=<dir>, speaks the helper's line protocol
+// (clients/ble/README.md) with made-up boards and no radio. The boards are
+// <dir>/boards.json, read again on every scan and connect. A connected
+// board's bytes go to and from the unix socket <dir>/<sock>, where the test
+// plays the board. Every command it gets is appended to <dir>/commands.log.
+//
+// A test package uses it from its TestMain: when Env is set, the process is
+// the helper (Helper(dir)); a Central with Path set to the test binary and
+// Env in its environment runs it.
+package bletest
 
 import (
 	"bufio"
@@ -7,19 +17,16 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 )
 
-// The fake helper: this test binary, run with DECK_BLE_FAKE=<dir>, speaks the
-// helper's line protocol (clients/ble/README.md) with made-up boards and no
-// radio. The boards are <dir>/boards.json, read again on every scan and
-// connect. A connected board's bytes go to and from the unix socket
-// <dir>/<sock>, where the test plays the board. Every command it gets is
-// appended to <dir>/commands.log.
+// Env names the folder of the fake helper's boards; set, the test binary is the helper.
+const Env = "DECK_BLE_FAKE"
 
-const fakeEnv = "DECK_BLE_FAKE"
-
-type fakeBoard struct {
+// Board is a made-up board in range.
+type Board struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	RSSI    int    `json:"rssi"`
@@ -31,7 +38,7 @@ type fakeBoard struct {
 }
 
 // chunk is the most bytes one write or notification carries on b's link.
-func (b fakeBoard) chunk() int {
+func (b Board) chunk() int {
 	if b.MTU <= 3 {
 		return 64
 	}
@@ -48,7 +55,9 @@ func infoField(info, key, def string) string {
 	return def
 }
 
-func fakeHelper(dir string) {
+// Helper is the fake helper: it speaks on stdin and stdout until stdin
+// closes, then exits the process.
+func Helper(dir string) {
 	out := json.NewEncoder(os.Stdout)
 	var omu sync.Mutex
 	emit := func(v map[string]any) {
@@ -56,17 +65,19 @@ func fakeHelper(dir string) {
 		defer omu.Unlock()
 		_ = out.Encode(v)
 	}
-	boards := func() map[string]fakeBoard {
-		var list []fakeBoard
+	boards := func() map[string]Board {
+		var list []Board
 		b, _ := os.ReadFile(filepath.Join(dir, "boards.json"))
 		_ = json.Unmarshal(b, &list)
-		m := map[string]fakeBoard{}
+		m := map[string]Board{}
 		for _, x := range list {
 			m[x.ID] = x
 		}
 		return m
 	}
 	logf, _ := os.OpenFile(filepath.Join(dir, "commands.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	// Its process id, so a test can stop it as a crash would (KillHelper).
+	_ = os.WriteFile(filepath.Join(dir, "helper.pid"), []byte(strconv.Itoa(os.Getpid())), 0o600)
 	emit(map[string]any{"ev": "ready", "protocol": 1, "helper": "fake", "window": 256})
 	emit(map[string]any{"ev": "state", "state": "on", "message": "Bluetooth is on"})
 	var mu sync.Mutex
@@ -200,4 +211,23 @@ func splitSemi(s string) []string {
 		}
 	}
 	return out
+}
+
+// KillHelper stops the fake helper running for dir, as a crash would. It
+// only ever signals the process that fake helper wrote down: the test's own
+// child.
+func KillHelper(dir string) error {
+	b, err := os.ReadFile(filepath.Join(dir, "helper.pid"))
+	if err != nil {
+		return err
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || pid <= 1 || pid == os.Getpid() {
+		return fmt.Errorf("no fake helper to stop: %q", b)
+	}
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return err
+	}
+	return p.Kill()
 }
