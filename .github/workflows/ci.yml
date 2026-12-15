@@ -34,6 +34,7 @@ jobs:
         run: |
           go vet ./...
           go test -race ./...
+          go test ./internal/redact # the full Clip sweeps: under -race they run a sample
       - name: Deck Link code matches link.proto
         working-directory: backend
         run: |

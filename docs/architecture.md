@@ -201,7 +201,8 @@ What is in now: the bus, with these on it:
   the log through `ports/out/logfile` (`infrastructure/logfile`) and the computer through
   `ports/out/hostcheck`; it opens no file itself. What a report may say is the rule in
   `domain/diagnostics`: keys and tokens go first (`redact.String`, over the whole end of the log, so a
-  PEM private key block goes whole, even when its first line is cut off), then names. The management API asks as the caller its listener checked (`server.Checked`);
+  PEM or PGP private key block, in any case, goes whole, even when its first line is cut off), then
+  names. The management API asks as the caller its listener checked (`server.Checked`);
   `agentctl doctor` asks on a bus of its own, as this computer, so it works while the service is down.
 
 - Each listener builds the caller it checked, with its scope and surface (`Caller.Holding`): the unix
@@ -242,6 +243,13 @@ What is in now: the bus, with these on it:
   and a call for another machine's agent goes there as the API sends it. `get_agent` asks `agentget`,
   which, like `get_hierarchy`, has no route and needs what `GET /v1/state` needs. The agent an MCP call
   names over the unix socket is a label on the line, never a permission.
+- The rules of an agent's life on the deck's own tmux server are in `services/agent` (`Lifecycle`):
+  start, restart on its own conversation, restore after the server or the computer went down (by hand,
+  or at once with restore `auto`), resume, hand over to another Claude account, and which agents count
+  as lost when the deck starts. The daemon builds it over its store and its agent locks, and gives it
+  the tmux server, the login shell and Claude's accounts through `ports/out/launcher`. What is left of
+  `internal/daemon` is adapters: the watchers, the tick that reads tmux, focus and the hooks. Its
+  history, watched and off-deck files go through `statefile.Files`.
 
 - Who may talk to the deck from Telegram is `domain/chat`: only the paired account, only from an
   approved chat, and never a sender that is ignored. `Book.Admit` decides what the bot does with each

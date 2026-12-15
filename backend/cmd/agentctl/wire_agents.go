@@ -57,6 +57,7 @@ func (w *wiring) agents() error {
 		st = store.New(filestore.AgentFile{Path: paths.Agents()}, strings.TrimSuffix(host, ".local"), version)
 		st.Telegram = paths.Telegram()
 		st.Load()
+		daemon.Files = filestore.JSON{} // history.json, watched.json, offdeck.json
 		d, err := daemon.New(st, cfg.Config, self)
 		if err != nil {
 			return err

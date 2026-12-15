@@ -21,7 +21,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -89,7 +88,7 @@ func (d *Daemon) saveOffDeck() { writeIDs(offDeckPath(), d.live.offDeck) }
 func readIDs(path string) map[string]bool {
 	set := map[string]bool{}
 	var ids []string
-	_ = filestore.ReadJSON(path, &ids) // none yet, or set aside (filestore logs it)
+	_ = Files.ReadJSON(path, &ids) // none yet, or set aside (filestore logs it)
 	for _, id := range ids {
 		set[id] = true
 	}
@@ -103,7 +102,7 @@ func writeIDs(path string, set map[string]bool) {
 	}
 	sort.Strings(ids)
 	if b, err := json.Marshal(ids); err == nil {
-		_ = filestore.Write(path, b)
+		_ = Files.Write(path, b)
 	}
 }
 
