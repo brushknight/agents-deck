@@ -184,6 +184,8 @@ func TestService_Refusals(t *testing.T) {
 		{send(b, linkremove.LinkRemoveCommand{A: "low1", B: "low2", Caller: socket}), apperrors.ErrMissing, "low1 and low2 aren't linked"},
 		{send(b, agentrank.AgentRankCommand{AgentID: "low1", Rank: 101, Caller: socket}), apperrors.ErrInvalid, "a rank is 0 to 100"},
 		{send(b, agentrank.AgentRankCommand{AgentID: "low1", Rank: -1, Caller: socket}), apperrors.ErrInvalid, "a rank is 0 to 100"},
+		// The range is checked before the edit rule, as the route does.
+		{send(b, agentrank.AgentRankCommand{AgentID: "low1", Rank: 101, Caller: mcp("mid")}), apperrors.ErrInvalid, "a rank is 0 to 100"},
 		{send(b, agentrank.AgentRankCommand{AgentID: "ghost", Rank: 1, Caller: socket}), apperrors.ErrAgentNotFound, "no agent ghost"},
 		{send(b, agentrank.AgentRankCommand{AgentID: "ghost", Rank: 1, Caller: mcp("lead")}), apperrors.ErrAgentNotFound, "no agent ghost"},
 		{send(b, agentproject.AgentProjectCommand{AgentID: "low1", Project: ptr("Lake"), Caller: socket}), apperrors.ErrInvalid, "no project Lake"},
