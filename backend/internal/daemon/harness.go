@@ -5,15 +5,12 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"log"
 	"os/exec"
-	"regexp"
-	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/cmux"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/herdr"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/orca"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
@@ -141,72 +138,6 @@ func (d *Daemon) answerInApp(t terminal.App, h terminal.Handle, id, promptID, ke
 	})
 	log.Printf("answer %s (%s): %s", id, e.A.App, key)
 	return nil
-}
-
-// screenPrompt builds what an agent in app (herdr, cmux) is asking from its
-// screen: the dialog's question and options, and the tool call it waits on
-// when the transcript already has it.
-func screenPrompt(e *store.Entry, tool, screen, app string) *model.Prompt {
-	if p := claude.ScreenFormPrompt(e, screen); p != nil {
-		p.Context += " · in " + app // a question form: its tab on screen
-		return p
-	}
-	title, detail := screenQuestion(screen)
-	p := &model.Prompt{ID: e.NextPromptID(), Kind: "input", Title: "needs you", Context: "answer it in " + app}
-	if tool != "" {
-		p = claude.PromptFor(e, tool, orcaToolInput(tool, ""))
-		p.Context = strings.TrimSuffix(p.Context, " · Orca") + " · in " + app
-	}
-	if title != "" {
-		p.Title, p.Detail = strings.ToLower(clipText(title, 200)), detail
-	}
-	if opts := claude.ParseOptions(screen); len(opts) >= 2 {
-		p.Options = opts
-		if p.Kind == "input" {
-			p.Kind = "question"
-		}
-	} else if p.Kind == "question" && len(p.Options) == 0 {
-		p.Kind = "input"
-	}
-	return p
-}
-
-var (
-	firstOptionRe = regexp.MustCompile(`^[\s│|]*(?:[❯›>]\s*)?1[.)]\s+\S`)
-	ruleRe        = regexp.MustCompile(`^\s*[─━-]{8,}\s*$`)
-)
-
-// screenQuestion reads a Claude Code dialog off the screen: the lines
-// between the rule it starts with and its first option. title is the last of
-// them (the question), detail the ones above it.
-func screenQuestion(screen string) (title, detail string) {
-	lines := strings.Split(screen, "\n")
-	end := -1
-	for i, l := range lines {
-		if firstOptionRe.MatchString(l) {
-			end = i
-		}
-	}
-	if end < 0 {
-		return "", ""
-	}
-	start := end - 8
-	for i := end - 1; i >= 0 && i >= end-12; i-- {
-		if ruleRe.MatchString(lines[i]) {
-			start = i + 1
-			break
-		}
-	}
-	var keep []string
-	for _, l := range lines[max(start, 0):end] {
-		if t := strings.TrimSpace(strings.Trim(l, " │|╭╮╰╯☐☒✔")); t != "" {
-			keep = append(keep, t)
-		}
-	}
-	if len(keep) == 0 {
-		return "", ""
-	}
-	return keep[len(keep)-1], clipText(strings.Join(keep[:len(keep)-1], "\n"), 2000)
 }
 
 // source reads the deck's agents' transcripts (the sessions port).

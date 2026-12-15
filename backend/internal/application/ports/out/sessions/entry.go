@@ -1,6 +1,7 @@
 // Package sessions is the port the harness sources report through: what an
 // agent's session does (started, a turn began, it asks, it ended), read from
-// Claude's hooks and transcripts today. A source keeps an agent's Entry up to
+// Claude's hooks and transcripts, Codex's rollout logs, and the apps that run
+// agents (Orca, herdr, cmux). A source keeps an agent's Entry up to
 // date; it never needs the store, which holds the entries and decides what
 // is shown.
 package sessions
@@ -14,7 +15,7 @@ import (
 )
 
 // Entry is one agent as the deck keeps it: the wire view (A) and the
-// bookkeeping behind it. The harness sources (claude today) keep it up to
+// bookkeeping behind it. The harness sources (claude, codex, the apps) keep it up to
 // date through its methods and fields; the store holds it and decides what
 // is shown (store.Entry is this type).
 type Entry struct {
