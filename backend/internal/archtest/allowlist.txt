@@ -75,9 +75,6 @@ internal/pets calls time.Now                     # P01
 # internal/queue
 internal/queue -> internal/infrastructure/filestore # prompt-queue.json # removed by C02
 
-# internal/telegram
-internal/telegram calls os.Rename                # telegram files and folders # removed by G01
-
 # internal/traffic
 internal/traffic calls time.Now                  # Q02: New() defaults to now: time.Now (lane K)
 

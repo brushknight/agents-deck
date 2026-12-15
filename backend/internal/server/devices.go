@@ -256,11 +256,17 @@ func (s *Server) audited(by access.Caller, h http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, code: http.StatusOK}
 		r, note := withNote(r) // a handler may add a detail (queue.go)
 		h.ServeHTTP(sw, r)
-		if s.Audit != nil {
-			s.Audit.Log(devices.AuditEntry{Device: who, Action: r.Method + " " + r.URL.Path, Status: sw.code, Detail: *note})
-		}
-		s.trafficAfter(who, r, sw.code) // traffic.go
+		s.logCall(who, r.Method, r.URL.Path, sw.code, *note)
 	})
+}
+
+// logCall writes the audit line of a call that changes something, and
+// records its traffic once it has succeeded.
+func (s *Server) logCall(who, method, path string, code int, note string) {
+	if s.Audit != nil {
+		s.Audit.Log(devices.AuditEntry{Device: who, Action: method + " " + path, Status: code, Detail: note})
+	}
+	s.trafficAfter(who, method, path, code) // traffic.go
 }
 
 // ---- device management on the unix socket (agentctl devices / pair) ----------

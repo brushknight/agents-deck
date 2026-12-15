@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -117,6 +118,9 @@ func (s *Service) inbox(id string) string { return filepath.Join(s.Dir, id, "inb
 func (s *Service) load() error {
 	s.fmu.Lock()
 	defer s.fmu.Unlock()
+	// An older build wrote telegram.json through telegram.json.tmp; one left
+	// by a crash mid-write is never read: it goes.
+	_ = os.Remove(s.Path + ".tmp")
 	b, err := os.ReadFile(s.Path)
 	if errors.Is(err, os.ErrNotExist) {
 		s.cfgs = nil
@@ -196,11 +200,7 @@ func (s *Service) writeLocked() error {
 	if err != nil {
 		return err
 	}
-	tmp := s.Path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.Path)
+	return filestore.Write(s.Path, append(data, '\n'))
 }
 
 func (s *Service) config(id string) (Config, bool) {
