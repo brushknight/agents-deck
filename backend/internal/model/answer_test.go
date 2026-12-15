@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestAnswerText(t *testing.T) {
+func TestAnswerPlain(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{"Done. The tests pass.", "Done. The tests pass."},
 		{"## Summary\n\nFixed the **refresh-token race** in `session.ts`.\n\n- added a lock\n- added a *regression* test\n", "Summary Fixed the refresh-token race in session.ts. • added a lock • added a regression test"},
@@ -18,12 +18,12 @@ func TestAnswerText(t *testing.T) {
 		{"  lots   of\n\n\n   space  ", "lots of space"},
 		{"", ""},
 	} {
-		if got := AnswerText(c.in); got != c.want {
-			t.Errorf("AnswerText(%q)\n got %q\nwant %q", c.in, got, c.want)
+		if got := AnswerPlain(c.in); got != c.want {
+			t.Errorf("AnswerPlain(%q)\n got %q\nwant %q", c.in, got, c.want)
 		}
 	}
-	long := AnswerText(strings.Repeat("word ", 400))
-	if r := []rune(long); len(r) != LastAnswerMax || !strings.HasSuffix(long, "…") {
-		t.Errorf("long answer: %d runes, ends %q", len(r), string(r[len(r)-1]))
+	// No cut here: the watcher cuts after it redacts.
+	if long := AnswerPlain(strings.Repeat("word ", 400)); len(long) != 5*400-1 {
+		t.Errorf("long answer: %d bytes", len(long))
 	}
 }

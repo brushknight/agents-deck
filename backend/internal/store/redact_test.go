@@ -70,3 +70,49 @@ func TestStoreKeepsOrdinaryText(t *testing.T) {
 		t.Errorf("ordinary prompt changed: %q", e.A.LastPrompt)
 	}
 }
+
+// The store redacts an activity or an error into a new value. The one it
+// was given stays as it was: a watcher that built it may still read it, and
+// so may a snapshot taken a moment before. Run with -race.
+func TestStoreRedactsIntoNewValues(t *testing.T) {
+	s := New(nil, "test", "0")
+	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "a1"}})
+	act := &model.Activity{Tool: "Bash", Detail: "export GH=" + secret}
+	er := &model.ErrInfo{Message: "API Error: " + secret}
+	stop := make(chan struct{})
+	done := make(chan bool)
+	go func() { // a reader holding what it built, and taking snapshots
+		seen := true
+		for {
+			select {
+			case <-stop:
+				done <- seen
+				return
+			default:
+			}
+			seen = seen && strings.Contains(act.Detail, secret) && strings.Contains(er.Message, secret)
+			for _, a := range s.Snapshot().Agents {
+				if a.Error != nil {
+					_ = a.Error.Message
+				}
+				if a.Activity != nil {
+					_ = a.Activity.Detail
+				}
+			}
+		}
+	}()
+	for i := 0; i < 50; i++ {
+		s.Update("a1", func(e *Entry) bool {
+			e.A.Activity, e.A.Error = act, er
+			return true
+		})
+	}
+	close(stop)
+	if !<-done || !strings.Contains(act.Detail, secret) || !strings.Contains(er.Message, secret) {
+		t.Errorf("the store wrote to the values it was given: %q, %q", act.Detail, er.Message)
+	}
+	e, _ := s.Get("a1")
+	if e.A.Activity.Detail != "export GH="+mark || e.A.Error.Message != "API Error: "+mark {
+		t.Errorf("stored: %q, %q", e.A.Activity.Detail, e.A.Error.Message)
+	}
+}
