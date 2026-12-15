@@ -241,3 +241,15 @@ func TestLocalOnly(t *testing.T) {
 		t.Errorf("from the network: %v", err)
 	}
 }
+
+// The magic trick is set before the Wi-Fi network is checked, as it always
+// was: a patch with both and a bad password has set the trick, and wrote
+// nothing to config.json.
+func TestPatchMagicBeforeWifiCheck(t *testing.T) {
+	s, cfg, h, _ := rig()
+	_, err := patch(s, `{"magic":{"on":false},"wifi":{"ssid":"x","password":"short"}}`)
+	var no *apperrors.Refusal
+	if !errors.As(err, &no) || no.Status != 400 || strings.Join(h.log, "|") != "magic false" || cfg.edits != 0 {
+		t.Errorf("%v %v %d", err, h.log, cfg.edits)
+	}
+}
