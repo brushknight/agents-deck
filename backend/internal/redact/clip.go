@@ -38,10 +38,12 @@ func Clip(s string, n int) string {
 // shape runs across, and whether any of s is left after it.
 //
 // Most key shapes String knows are runs without whitespace. The others:
-//   - a private key block's header has spaces ("-----BEGIN RSA PRIVATE KEY"),
-//     so the window never ends inside one; the block itself is
-//     redacted to the end of the text when its end is past the window;
-//   - "Bearer <value>" and "<name>: <value>" have whitespace before the
+//   - a private key block's header has spaces ("-----BEGIN RSA PRIVATE KEY",
+//     "-----begin pgp private key block"), so the window never ends inside
+//     one; the block itself is redacted to the end of the text when its end
+//     is past the window;
+//   - "Bearer <value>", "Authorization: Basic <value>", "Basic <value>",
+//     "<name>: <value>" and "<name> => <value>" have whitespace before the
 //     value, but what comes before it is kept as it is, and the value is past
 //     the window.
 //
@@ -56,11 +58,11 @@ func window(s string, w int) (string, bool) {
 				c := s[k]
 				switch c {
 				case ' ', '\t', '\n', '\f', '\r':
-					if !(c == ' ' && (hdr || strings.HasSuffix(s[:k], "-----BEGIN"))) {
+					if !(c == ' ' && (hdr || afterBegin(s[:k]))) {
 						return s[:k], true
 					}
 				}
-				hdr = hdr && headerByte(c) || c == ' ' && strings.HasSuffix(s[:k], "-----BEGIN")
+				hdr = hdr && headerByte(c) || c == ' ' && afterBegin(s[:k])
 			}
 			return s, false
 		}
@@ -69,15 +71,23 @@ func window(s string, w int) (string, bool) {
 	return s, false
 }
 
+// afterBegin reports whether s ends in "-----BEGIN", in any case.
+func afterBegin(s string) bool {
+	const b = "-----BEGIN"
+	return len(s) >= len(b) && strings.EqualFold(s[len(s)-len(b):], b)
+}
+
 // inPEMHeader reports whether s[:k] ends inside a private key block's
-// header: "-----BEGIN " and then only capitals, digits and spaces.
+// header: "-----BEGIN " and then only letters, digits and spaces.
 func inPEMHeader(s string, k int) bool {
 	i := k
 	for i > 0 && headerByte(s[i-1]) {
 		i--
 	}
-	return strings.HasSuffix(s[:i], "-----") && strings.HasPrefix(s[i:k], "BEGIN ")
+	return strings.HasSuffix(s[:i], "-----") && len(s[i:k]) >= 6 && strings.EqualFold(s[i:i+6], "BEGIN ")
 }
 
 // headerByte is a byte a private key header's name can hold.
-func headerByte(c byte) bool { return c == ' ' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' }
+func headerByte(c byte) bool {
+	return c == ' ' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
+}
