@@ -40,11 +40,12 @@ var (
 )
 
 // Kinds of refusal a service says in its own words (With): the request
-// can't be done as asked (ErrInvalid, below), can't be done now, or can't
-// be done here.
+// can't be done as asked (ErrInvalid, below), can't be done now, can't be
+// done here, or names something that isn't there.
 var (
 	ErrConflict    = errors.New("not now")
 	ErrUnavailable = errors.New("not available")
+	ErrMissing     = errors.New("not there")
 )
 
 // With is an error of kind (one of the errors here) that reads text.
