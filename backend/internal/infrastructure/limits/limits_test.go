@@ -130,6 +130,25 @@ func TestResetAndHits(t *testing.T) {
 	}
 }
 
+// A limit message read again from a transcript was written before its
+// reset; the Book's own clock, not the message's time, says the reset has
+// passed, so it is no live hit.
+func TestHitUsesTheClockNotTheMessageTime(t *testing.T) {
+	now := time.Date(2026, 11, 24, 14, 0, 0, 0, time.UTC)
+	b := book(now)
+	old := Hit{ID: "seven_day", Label: "week", ResetsAt: now.Add(-time.Hour)}
+	if b.Hit("claude", "p", old, now.Add(-48*time.Hour)) {
+		t.Error("an old hit, past its reset by the clock, should be ignored")
+	}
+	if got := b.State(nil); len(got) != 0 {
+		t.Errorf("no set from an old hit: %+v", got)
+	}
+	live := Hit{ID: "seven_day", Label: "week", ResetsAt: now.Add(time.Hour)}
+	if !b.Hit("claude", "p", live, now.Add(-48*time.Hour)) {
+		t.Error("a hit before its reset by the clock counts, however old the message")
+	}
+}
+
 func TestCodex(t *testing.T) {
 	now := time.Unix(1_795_000_000, 0).UTC()
 	b := book(now)
