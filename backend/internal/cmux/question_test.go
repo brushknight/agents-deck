@@ -122,3 +122,21 @@ func TestBodyRedactedBeforeTheCut(t *testing.T) {
 		t.Fatalf("the note was lower cased before redaction: %q", t2)
 	}
 }
+
+// An option whose label holds a secret is the same option as the held one,
+// which the store keeps redacted: the question read again keeps its id.
+func TestSamePromptRedactsTheLabels(t *testing.T) {
+	label := "use token=" + "abcdef" + "0123456789"
+	read := func() *model.Prompt {
+		return &model.Prompt{ID: "p2", Title: "pick one", Options: []model.Option{{Key: "1", Label: label}, {Key: "2", Label: "skip"}}}
+	}
+	held := read()
+	held.ID = "p1"
+	redact.Prompt(held) // as the store keeps it
+	if held.Options[0].Label == label {
+		t.Fatalf("the label isn't redacted: %q", held.Options[0].Label)
+	}
+	if !samePrompt(read(), held) {
+		t.Error("a label with a secret in it: a new question each time it is read")
+	}
+}

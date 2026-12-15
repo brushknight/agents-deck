@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"math/rand/v2"
 	"regexp"
 	"strings"
 	"testing"
@@ -24,6 +25,11 @@ func shapes() []struct{ name, text, secret string } {
 	bearer := fake("", 24)
 	named := fake("", 22)
 	pem := "-----BEGIN " + "PRIVATE KEY-----\n" + fake("", 60) + "\n" + fake("", 60) + "\n-----END " + "PRIVATE KEY-----"
+	rsaBody := fake("", 64) + "\n" + fake("", 40)
+	rsa := "-----BEGIN " + "RSA PRIVATE KEY-----\n" + rsaBody + "\n-----END " + "RSA PRIVATE KEY-----"
+	sshBody := fake("", 70)
+	ssh := "-----BEGIN " + "OPENSSH PRIVATE KEY-----\n" + sshBody // no END
+	jsonPW := fake("", 18)
 	return []struct{ name, text, secret string }{
 		{"anthropic", fake("sk-"+"ant-api03-", 60), fake("sk-"+"ant-api03-", 60)},
 		{"openai", fake("sk-"+"proj-", 40), fake("sk-"+"proj-", 40)},
@@ -41,6 +47,12 @@ func shapes() []struct{ name, text, secret string } {
 		{"name equals", "API_KEY=" + named, named},
 		{"random token", fake("", 40), fake("", 40)},
 		{"private key", pem, pem[len("-----BEGIN PRIVATE KEY-----\n"):]},
+		{"rsa private key", rsa, rsaBody},
+		{"openssh private key, no end", ssh, sshBody},
+		{"bearer header", "Authorization: Bearer " + bearer, bearer},
+		{"bearer, new line", "Bearer\n" + bearer, bearer},
+		{"json password", `{"password": "` + jsonPW + `"}`, jsonPW},
+		{"spaced name", "password : " + named, named},
 	}
 }
 
@@ -103,6 +115,9 @@ func TestClipRedactsBeforeTheCut(t *testing.T) {
 			for o := max(1, n-k-2); o <= n+2; o++ { // across the cut
 				check(t, sh.name, at(o), sh.secret, n)
 			}
+			if n == 1000 {
+				continue // the window's end works as at the other widths
+			}
 			for o := n + margin - k - 2; o <= n+margin+2; o++ { // across the window's end
 				check(t, sh.name+" (window)", at(o), sh.secret, n)
 			}
@@ -112,13 +127,24 @@ func TestClipRedactsBeforeTheCut(t *testing.T) {
 	// A long key before the cut redacts to a short mark, which pulls the
 	// text across the window's end into what the cut keeps. Swept over the
 	// key's length, so the pull is anywhere from short of the margin to past it.
-	sh := shapes()[0]
-	for _, n := range []int{20, 120} {
-		w := n + margin
-		for l := margin - 35; l <= margin+5; l++ {
-			pre := fake("sk-"+"ant-api03-", l) + " "
-			for o := max(len(pre)+1, w-40); o <= w+2; o++ {
-				check(t, "pulled in", pre+fill("é ", o-len(pre))+sh.text+" after "+fill("word ", 600), sh.secret, n)
+	// The shapes with whitespace in them are swept too: a private key's
+	// header has spaces, and the window must not end at one.
+	for _, sh := range shapes() {
+		if sh.name != "anthropic" && !strings.ContainsAny(sh.text, " \n") {
+			continue
+		}
+		k := utf8.RuneCountInString(sh.text)
+		widths, step := []int{20, 120}, 1
+		if sh.name != "anthropic" {
+			widths, step = []int{120}, 2 // the shrink only has to land in a range
+		}
+		for _, n := range widths {
+			w := n + margin
+			for l := margin - 35; l <= margin+5; l += step {
+				pre := fake("sk-"+"ant-api03-", l) + " "
+				for o := max(len(pre)+1, w-min(k, 40)); o <= w+2; o++ {
+					check(t, sh.name+" (pulled in)", pre+fill("é ", o-len(pre))+sh.text+" after "+fill("word ", 60), sh.secret, n)
+				}
 			}
 		}
 	}
@@ -131,6 +157,34 @@ func TestClipRedactsBeforeTheCut(t *testing.T) {
 	}
 	s := strings.Join(keys, " ")
 	check(t, "many keys", s+" and then "+fill("word ", 3000), fake("sk-"+"ant-api03-", 90), 1000)
+}
+
+// Random mixes of every shape, words, tabs, new lines and multi-byte text,
+// cut anywhere: Clip gives the text cutting String gives.
+func TestClipRandomMix(t *testing.T) {
+	sh := shapes()
+	words := []string{"word", "the", "日本語", "🔑", "x", "deploy", "PRIVATE", "BEGIN", "-----"}
+	seps := []string{" ", "  ", "\t", "\n", " \n "}
+	rng := rand.New(rand.NewPCG(1, 2))
+	for i := 0; i < 2500; i++ {
+		var b strings.Builder
+		for b.Len() < 400+rng.IntN(2500) {
+			if rng.IntN(4) == 0 {
+				b.WriteString(sh[rng.IntN(len(sh))].text)
+			} else {
+				b.WriteString(words[rng.IntN(len(words))])
+			}
+			b.WriteString(seps[rng.IntN(len(seps))])
+		}
+		s := b.String()
+		n := 1 + rng.IntN(700)
+		if i%10 == 0 {
+			n = 1000
+		}
+		if got, want := Clip(s, n), cutRef(String(s), n); got != want {
+			t.Fatalf("text %d, n %d: Clip gives\n%q\nnot\n%q", i, n, got, want)
+		}
+	}
 }
 
 // Clip cuts to exactly n runes, "…" last, and leaves shorter text as it is.

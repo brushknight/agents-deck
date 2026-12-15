@@ -22,15 +22,21 @@ func (s *Store) scrub(e *Entry) {
 	a.LastPrompt = redact.String(model.PromptFileNames(s.Telegram, a.LastPrompt))
 	a.LastAnswer = redact.String(a.LastAnswer)
 	a.AITitle = redact.String(a.AITitle)
+	// The activity and the error are pointers a watcher may still hold and
+	// read: a redacted one is a new value, never a write to theirs.
 	if a.Activity != nil {
-		a.Activity.Detail = redact.String(a.Activity.Detail)
+		if d := redact.String(a.Activity.Detail); d != a.Activity.Detail {
+			act := *a.Activity
+			act.Detail = d
+			a.Activity = &act
+		}
 	}
 	CleanPrompt(a.Waiting)
 	for i := range a.Subagents {
 		a.Subagents[i].Title = redact.String(a.Subagents[i].Title)
 	}
 	// The error is redacted where it is read; this is a second line, for any
-	// other place that sets one. A new value, so no reader sees it change.
+	// other place that sets one.
 	if a.Error != nil {
 		if m := redact.String(a.Error.Message); m != a.Error.Message {
 			a.Error = &model.ErrInfo{Message: m}

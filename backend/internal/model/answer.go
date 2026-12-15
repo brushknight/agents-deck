@@ -5,9 +5,8 @@ import (
 	"strings"
 )
 
-// AnswerText turns an agent's reply, written in Markdown, into the plain
-// text the deck shows as its last answer: one line, at most LastAnswerMax
-// characters (ending in "…" when cut).
+// AnswerPlain turns an agent's reply, written in Markdown, into the plain
+// text the deck shows as its last answer, on one line:
 //
 //   - code fences go, the code inside them stays
 //   - headings, quotes and horizontal rules lose their marks
@@ -16,16 +15,10 @@ import (
 //   - **bold**, __bold__, *italic*, `code`, ~~struck~~ lose their marks
 //   - links and images keep their text: [text](url) is "text"
 //   - all whitespace, line breaks included, collapses to single spaces
-func AnswerText(md string) string {
-	s := AnswerPlain(md)
-	if r := []rune(s); len(r) > LastAnswerMax {
-		s = string(r[:LastAnswerMax-1]) + "…"
-	}
-	return s
-}
-
-// AnswerPlain is AnswerText without the cut. A watcher redacts it before it
-// cuts it (redact.Clip), so a cut through a key leaves none of it behind.
+//
+// It doesn't cut: a watcher redacts the text first and then cuts it to
+// LastAnswerMax (redact.Clip), so a cut through a key leaves none of it
+// behind.
 func AnswerPlain(md string) string {
 	var out []string
 	for _, ln := range strings.Split(md, "\n") {
