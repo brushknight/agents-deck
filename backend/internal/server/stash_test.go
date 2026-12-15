@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
@@ -193,5 +194,32 @@ func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
 	take()
 	if code, _ := s.Dispatch(devices.Device{Name: receiver.Name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": []}`)); code != http.StatusNoContent || taken() {
 		t.Errorf("give back from the receiver: %d", code)
+	}
+}
+
+// A take the receiver stopped repeating (quiet for longer than stashTTL)
+// hides nothing from the giver, even before the expiry watch gives the
+// agents back.
+func TestMagicStaleTakeHidesNothing(t *testing.T) {
+	reg := &devices.Registry{Path: filepath.Join(t.TempDir(), "devices.json"), Files: filestore.JSON{}}
+	giver, _ := reg.Board("aa:01", "wall-panel", "1.0.0")
+	receiver, _ := reg.Board("aa:02", "small-board", "1.0.0")
+	reg.SetMotion(receiver.Name, true)
+	if err := reg.SetMagic(devices.Magic{On: true, Giver: giver.Name, Receiver: receiver.Name}); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Store: store.New(nil, "test deck", "0.0.0"), Devices: reg}
+	st := model.State{Agents: []model.Agent{{ID: "a1", Slot: 0}, {ID: "a2", Slot: 1}}}
+	if !s.setStash(receiver.Name, []string{"a1"}) {
+		t.Fatal("nothing taken")
+	}
+	if v := s.DeckModel().View(st, giver.Name); !v.Magic.Taken || len(v.Agents) != 1 {
+		t.Fatalf("fresh take: %+v %d agents", v.Magic, len(v.Agents))
+	}
+	s.held.mu.Lock()
+	s.held.at = time.Now().Add(-stashTTL - time.Second)
+	s.held.mu.Unlock()
+	if v := s.DeckModel().View(st, giver.Name); v.Magic.Taken || len(v.Agents) != 2 {
+		t.Errorf("stale take: %+v %d agents", v.Magic, len(v.Agents))
 	}
 }
