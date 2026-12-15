@@ -1,14 +1,16 @@
 package admin
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"os"
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/portfile"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/portinstall"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 )
 
@@ -78,50 +80,46 @@ func (a *Admin) chipOn(p PortRow) (flasher.Chip, bool) {
 
 // blankPort: the port both calls are about, with a board on it that has no
 // agents deck firmware yet and whose chip is known.
-func (a *Admin) blankPort(w http.ResponseWriter, r *http.Request) (PortRow, flasher.Chip, bool) {
-	p, ok := a.portByID(r.PathValue("id"))
+func (a *Admin) blankPort(id string) (PortRow, flasher.Chip, error) {
+	p, ok := a.portByID(id)
 	switch {
 	case !ok:
-		writeErr(w, http.StatusNotFound, "no such port: is the board still plugged in?")
+		return p, flasher.Chip{}, refuse(http.StatusNotFound, "no such port: is the board still plugged in?")
 	case !p.Registered:
-		writeErr(w, http.StatusForbidden, "register the port first: the service only opens ports you said are yours")
+		return p, flasher.Chip{}, refuse(http.StatusForbidden, "register the port first: the service only opens ports you said are yours")
 	case a.Flasher == nil:
-		writeErr(w, http.StatusNotImplemented, "this service can't flash boards")
+		return p, flasher.Chip{}, refuse(http.StatusNotImplemented, "this service can't flash boards")
 	case p.Job != "" || a.held(p.Path):
-		writeJSON(w, http.StatusConflict, map[string]any{"error": "the service is writing to this board right now", "job": p.Job})
+		return p, flasher.Chip{}, fwsvc.InTheWay(http.StatusConflict, "the service is writing to this board right now", p.Job)
 	case p.Device != "":
-		writeErr(w, http.StatusConflict, fmt.Sprintf("this board already runs agents deck, as %s: install the file from its row in Boards", p.Name))
+		return p, flasher.Chip{}, refuse(http.StatusConflict, fmt.Sprintf("this board already runs agents deck, as %s: install the file from its row in Boards", p.Name))
 	case p.State == PortUnplugged:
-		writeErr(w, http.StatusConflict, "the board isn't plugged in")
-	default:
-		chip, ok := a.chipOn(p)
-		if !ok {
-			writeErr(w, http.StatusConflict, "look at the board first (identify), so agents deck knows its chip")
-			return p, chip, false
-		}
-		return p, chip, true
+		return p, flasher.Chip{}, refuse(http.StatusConflict, "the board isn't plugged in")
 	}
-	return p, flasher.Chip{}, false
+	chip, ok := a.chipOn(p)
+	if !ok {
+		return p, chip, refuse(http.StatusConflict, "look at the board first (identify), so agents deck knows its chip")
+	}
+	return p, chip, nil
 }
 
-// portFirmwareFile: POST /admin/v1/ports/{id}/firmware-file. The body is
-// the file itself; X-File-Name names it.
-func (a *Admin) portFirmwareFile(w http.ResponseWriter, r *http.Request) {
-	p, chip, ok := a.blankPort(w, r)
-	if !ok {
-		return
+// takePortFirmwareFile checks a file picked for the board on a port (POST
+// /admin/v1/ports/{id}/firmware-file, the portfile command) and keeps it.
+func (a *Admin) takePortFirmwareFile(c portfile.PortFileCommand) (any, error) {
+	p, chip, err := a.blankPort(c.Port)
+	if err != nil {
+		return nil, err
 	}
-	up, info, ok := a.receiveFile(w, r)
-	if !ok {
-		return
+	up, info, err := a.receiveFile(c.File, c.Size, c.FileName)
+	if err != nil {
+		return nil, err
 	}
 	defer os.Remove(up.path) // the upload, unless it was kept under its id
 	if err := blankFit(info, chip); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+		return nil, refuse(http.StatusBadRequest, err.Error())
 	}
 	up.Port, up.Via, up.ChipChecked = p.ID, "usb", true
-	a.keepFile(w, up)
+	return a.keepFile(up)
 }
 
 // blankFit: whether a file brings up a board with nothing of ours on it,
@@ -148,33 +146,27 @@ func blankFit(info firmware.ImageInfo, chip flasher.Chip) error {
 	return nil
 }
 
-// portInstallFile: POST /admin/v1/ports/{id}/install-file {"file"}: writes
-// the full image at 0x0 and hands the port back, so the board says hello
-// and pairs.
-func (a *Admin) portInstallFile(w http.ResponseWriter, r *http.Request) {
+// planPortInstallFile checks POST /admin/v1/ports/{id}/install-file
+// {"file"} (the portinstall command): it writes the full image at 0x0 and
+// hands the port back, so the board says hello and pairs.
+func (a *Admin) planPortInstallFile(c portinstall.PortInstallCommand) (fwsvc.Plan, error) {
 	var b struct {
 		File string `json:"file"`
 	}
-	if err := readBody(r, 1024, &b); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+	if err := readJSON(c.Body, 1024, &b); err != nil {
+		return fwsvc.Plan{}, refuse(http.StatusBadRequest, err.Error())
 	}
-	p, chip, ok := a.blankPort(w, r)
-	if !ok {
-		return
+	p, chip, err := a.blankPort(c.Port)
+	if err != nil {
+		return fwsvc.Plan{}, err
 	}
 	up, ok := a.upload(b.File, func(up FileUpload) bool { return up.Port == p.ID && up.Device == "" })
 	if !ok {
-		writeErr(w, http.StatusNotFound, "that file isn't here any more: pick it again")
-		return
+		return fwsvc.Plan{}, refuse(http.StatusNotFound, "that file isn't here any more: pick it again")
 	}
 	if !firmware.SameChip(up.Chip, chip.Name) || up.Kind != firmware.ImageFull {
-		writeErr(w, http.StatusConflict, "the board on this port changed since the file was picked: look at it again")
-		return
+		return fwsvc.Plan{}, refuse(http.StatusConflict, "the board on this port changed since the file was picked: look at it again")
 	}
-	job := a.flashJob(p.info(), Job{Kind: "flash", Version: up.Version, File: up.Name, Chip: chip.Name},
-		0, func(ctx context.Context) (string, []string, error) {
-			return up.path, []string{fmt.Sprintf("Using %s (%s, not checked against a release)", up.Name, megabytes(up.Size))}, nil
-		})
-	writeJSON(w, http.StatusAccepted, job)
+	return flashPlan(p.info(), Job{Kind: "flash", Version: up.Version, File: up.Name, Chip: chip.Name},
+		0, fwsvc.Image{Path: up.path, Steps: []string{fmt.Sprintf("Using %s (%s, not checked against a release)", up.Name, megabytes(up.Size))}}), nil
 }

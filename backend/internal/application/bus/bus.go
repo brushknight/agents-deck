@@ -295,6 +295,14 @@ func Ask[M Message, R any](ctx context.Context, b *Bus, m M) (r R, err error) {
 	return call[M, R](ctx, b, m)
 }
 
+// Check is the scope and surface check Send and Ask start with, on its
+// own: a *RefusedError, or nil. It writes nothing. It is for a transport
+// that refuses a caller before it reads the rest of what it was sent, as
+// the web API refuses on the route before it reads the body; that
+// transport audits the refusal in its own words, as a listener does.
+// Send checks again.
+func Check(m Message) error { return check(m) }
+
 func check(m Message) error {
 	by := m.By()
 	if !by.Scope.Allows(m.Need()) {

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // appRestart runs detached after the bundle swap: the new bundle's agentctl
@@ -97,8 +98,8 @@ func swapDir(cur, fresh, trash string) error {
 	return nil
 }
 
-// rename is os.Rename; tests make it fail the way macOS does.
-var rename = os.Rename
+// rename is filestore.Rename; tests make it fail the way macOS does.
+var rename = filestore.Rename
 
 // AppManagementError: macOS didn't let agents deck replace its own app.
 // Since macOS 13 (App Management, under Privacy & Security), a program may

@@ -30,3 +30,22 @@ func TestCheckedForTheManagementAPI(t *testing.T) {
 		t.Errorf("no listener: %+v", c)
 	}
 }
+
+// The listeners write the audit line of every call to the management API
+// that changes something, and say so (Audited), so its bus writes none: one
+// line per command. A GET gets no line from them.
+func TestAuditedForTheManagementAPI(t *testing.T) {
+	s, _ := newTestServer()
+	var got []bool
+	s.Admin = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = append(got, Audited(r.Context())) })
+	do(s.UnixHandler(nil), "POST", "/admin/v1/jobs/j1/cancel", "", nil)
+	do(s.LocalHandler(), "DELETE", "/admin/v1/firmware/builds/t4s3/all", "", map[string]string{"Cookie": sessionCookie + "=websession", "Origin": "http://127.0.0.1:7340"})
+	do(s.UnixHandler(nil), "GET", "/admin/v1/jobs", "", nil)
+	if len(got) != 3 || !got[0] || !got[1] || got[2] {
+		t.Fatalf("%v", got)
+	}
+	r, _ := http.NewRequest("POST", "/admin/v1/jobs/j1/cancel", nil)
+	if Audited(r.Context()) {
+		t.Error("no listener took it, and it says audited")
+	}
+}

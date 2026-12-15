@@ -753,6 +753,10 @@ out of reach, the call waits in this machine's outbox and the caller gets `202 {
 under its key (`agentctl machines waiting` lists waiting calls and recent answers; `agentctl machines
 cancel <key>` takes one back before it goes). Reading (`GET`) never waits: `503` while the machine is
 out of reach. Both machines' audit logs record the call and who asked (`<caller>@<machine>`).
+Only an id the deck makes and one of the API's calls for an agent are sent: a path with a `?`, `#`,
+`%`, `..` or an empty part in it, or any other route, gets `400 {"error": "bad path"}` and a forward
+line here, and nothing goes to the other machine. (It runs what it gets as this machine, so the call
+it gets must be the one checked here.)
 
 **State and events.** `GET /v1/machines` says, per machine, whether it is `reachable` (with `rttMs`),
 since when it isn't (`awaySince`), its version and how many calls wait for it; `/v1/events` sends

@@ -9,7 +9,9 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/boardupdate"
 	devicesvc "github.com/brushknight/agents-deck/backend/internal/application/services/device"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/device"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
@@ -238,8 +240,14 @@ func (a *Admin) listDevices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// deviceAction: POST /admin/v1/devices/{id}/{approve|scope|rename|revoke|remove|wifi|update|uplink}.
+// deviceAction: POST /admin/v1/devices/{id}/{approve|scope|rename|revoke|remove|wifi|uplink}.
+// update is the boardupdate command, sent before anything is looked up
+// (planDeviceUpdate makes its checks).
 func (a *Admin) deviceAction(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("action") == "update" {
+		a.deviceUpdate(w, r)
+		return
+	}
 	if a.Devices == nil {
 		writeErr(w, http.StatusServiceUnavailable, "this service keeps no devices")
 		return
@@ -280,9 +288,6 @@ func (a *Admin) deviceAction(w http.ResponseWriter, r *http.Request) {
 		}
 	case "wifi":
 		a.deviceWifi(w, r, d)
-		return
-	case "update":
-		a.deviceUpdate(w, r, d)
 		return
 	case "uplink":
 		err = a.deviceUplink(r, d)
@@ -384,50 +389,51 @@ func (a *Admin) deviceWifi(w http.ResponseWriter, r *http.Request, d devices.Dev
 	writeJSON(w, http.StatusOK, map[string]any{"sent": true, "message": msg})
 }
 
-// deviceUpdate: {"version", "source"} ("" is the latest; source local is a
-// build made on this computer, "" whichever the board's status offers). A board on USB is flashed
-// through its registered port; a board on Wi-Fi is offered the update over
-// the air when this build can (OTA).
-func (a *Admin) deviceUpdate(w http.ResponseWriter, r *http.Request, d devices.Device) {
+// planDeviceUpdate checks POST /admin/v1/devices/{id}/update {"version",
+// "source"} ("" is the latest; source local is a build made on this
+// computer, "" whichever the board's status offers). A board on USB is
+// flashed through its registered port; a board on Wi-Fi is offered the
+// update over the air when this build can (OTA).
+func (a *Admin) planDeviceUpdate(ctx context.Context, c boardupdate.BoardUpdateCommand) (fwsvc.Plan, error) {
+	if a.Devices == nil {
+		return fwsvc.Plan{}, refuse(http.StatusServiceUnavailable, "this service keeps no devices")
+	}
+	d, ok := a.Devices.Get(c.Device)
+	if !ok {
+		return fwsvc.Plan{}, refuse(http.StatusNotFound, "no device called "+c.Device)
+	}
 	var b struct {
 		Version string `json:"version"`
 		Source  string `json:"source"` // release | local; "" the one its status offers
 	}
-	if err := readBody(r, 1024, &b); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+	if err := readJSON(c.Body, 1024, &b); err != nil {
+		return fwsvc.Plan{}, refuse(http.StatusBadRequest, err.Error())
 	}
 	if d.Kind != devices.Serial || d.Type == "" {
-		writeErr(w, http.StatusBadRequest, d.Name+" isn't a board with our firmware")
-		return
+		return fwsvc.Plan{}, refuse(http.StatusBadRequest, d.Name+" isn't a board with our firmware")
 	}
 	switch b.Source {
 	case SourceLocal:
-		a.deviceInstallLocal(w, d, b.Version)
-		return
+		return a.deviceInstallLocal(d, b.Version)
 	case "":
 		if b.Version == "" {
 			if row, ok := a.deviceRow(d.Name); ok && row.Status != nil && row.Status.State == FwLocal {
-				a.deviceInstallLocal(w, d, "")
-				return
+				return a.deviceInstallLocal(d, "")
 			}
 		}
 	case SourceRelease:
 	default:
-		writeErr(w, http.StatusBadRequest, `source is "release" or "local"`)
-		return
+		return fwsvc.Plan{}, refuse(http.StatusBadRequest, `source is "release" or "local"`)
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	cat, err := a.loadCatalog(ctx)
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, "couldn't read the firmware list: "+err.Error())
-		return
+		return fwsvc.Plan{}, refuse(http.StatusBadGateway, "couldn't read the firmware list: "+err.Error())
 	}
 	board, ok := cat.BoardForType(d.Type)
 	if !ok {
-		writeErr(w, http.StatusNotFound, "the latest release has no firmware for "+d.Type)
-		return
+		return fwsvc.Plan{}, refuse(http.StatusNotFound, "the latest release has no firmware for "+d.Type)
 	}
 	var usb, wifi, onBLE bool
 	var usbPath string
@@ -448,41 +454,28 @@ func (a *Admin) deviceUpdate(w http.ResponseWriter, r *http.Request, d devices.D
 	case usb:
 		info, ok := a.portByPath(usbPath)
 		if !ok {
-			writeErr(w, http.StatusConflict, "the board's port isn't there any more")
-			return
+			return fwsvc.Plan{}, refuse(http.StatusConflict, "the board's port isn't there any more")
 		}
-		job, code, err := a.startFlash(info, board, b.Version, d.Name, "board-update")
-		if err != nil {
-			writeErr(w, code, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusAccepted, job)
+		return a.startFlash(info, board, b.Version, d.Name, "board-update")
 	case wifi:
 		if a.OTA == nil {
-			writeErr(w, http.StatusNotImplemented, ErrNoOTA.Error())
-			return
+			return fwsvc.Plan{}, refuse(http.StatusNotImplemented, ErrNoOTA.Error())
 		}
 		if board.OTA == nil {
-			writeErr(w, http.StatusConflict, board.Name+" has no over-the-air image in this release: plug it in to update it")
-			return
+			return fwsvc.Plan{}, refuse(http.StatusConflict, board.Name+" has no over-the-air image in this release: plug it in to update it")
 		}
 		version := b.Version
 		if version == "" {
 			version = board.Version
 		}
 		if j, ok := a.jobs.running(func(j Job) bool { return j.Device == d.Name }); ok {
-			writeJSON(w, http.StatusConflict, map[string]any{"error": "the board is already updating", "job": j.ID})
-			return
+			return fwsvc.Plan{}, fwsvc.InTheWay(http.StatusConflict, "the board is already updating", j.ID)
 		}
-		job := a.jobs.start(Job{Kind: "board-update", Device: d.Name, Board: board.Board, Version: version,
-			Stage: "offered", Message: "Offering " + version + " to the board over Wi-Fi"},
-			func(ctx context.Context, up func(func(*Job))) error {
-				return a.runOTA(ctx, up, d.Name, board.Board, version)
-			})
-		writeJSON(w, http.StatusAccepted, job)
+		return otaPlan(Job{Kind: "board-update", Device: d.Name, Board: board.Board, Version: version,
+			Stage: "offered", Message: "Offering " + version + " to the board over Wi-Fi"}, d.Name, board.Board, version), nil
 	case onBLE:
-		writeErr(w, http.StatusConflict, link.ErrOnBluetooth.Error())
+		return fwsvc.Plan{}, refuse(http.StatusConflict, link.ErrOnBluetooth.Error())
 	default:
-		writeErr(w, http.StatusConflict, "the board isn't connected: plug it in to update it")
+		return fwsvc.Plan{}, refuse(http.StatusConflict, "the board isn't connected: plug it in to update it")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -271,42 +272,99 @@ func (s *Server) WireNode() {
 // {"waiting": machine, "position": n, "key"}. Both machines' audit logs say
 // who asked.
 func (s *Server) forward(w http.ResponseWriter, r *http.Request, id string) {
+	code, out := s.forwardCall(r.Context(), callerOf(r), r.Method, r.URL.Path, r.URL.RawQuery, id, func() ([]byte, error) {
+		return io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	})
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	if len(out) > 0 {
+		_, _ = w.Write(out)
+	}
+}
+
+// forwardCall is forward for who, whatever sent the call (the API, MCP):
+// the status and body it answers with. body reads the call's body.
+//
+// The other machine runs the call as this machine, whose scope is admin, so
+// it must get the very call checked here: only an agent id the deck makes
+// and one of the API's calls for an agent (agentCall) go; a path with a
+// "?", "#", "%", "..", an empty part or another route is refused, with a
+// forward line.
+func (s *Server) forwardCall(ctx context.Context, who, method, urlPath, query, id string, body func() ([]byte, error)) (int, []byte) {
+	rest, cut := strings.CutPrefix(urlPath, "/v1/agents/"+id+"/")
+	if !cut || !model.ValidID(id) || !agentCall(rest) {
+		s.Audit.Log(devices.AuditEntry{Device: who, Action: "forward " + method + " " + urlPath,
+			Status: http.StatusBadRequest, Detail: "not sent: not a call for an agent"})
+		return errBody(http.StatusBadRequest, "bad path")
+	}
 	machine, localID, ok := s.Node.RemoteOwner(id)
 	if !ok {
-		writeErr(w, http.StatusNotFound, "no machine of this workspace has the tag in "+id)
-		return
+		return errBody(http.StatusNotFound, "no machine of this workspace has the tag in "+id)
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	raw, err := body()
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+		return errBody(http.StatusBadRequest, err.Error())
 	}
-	path := "/v1/agents/" + localID + strings.TrimPrefix(r.URL.Path, "/v1/agents/"+id)
-	if r.URL.RawQuery != "" {
-		path += "?" + r.URL.RawQuery
+	path := "/v1/agents/" + localID + "/" + rest
+	if query != "" {
+		path += "?" + query
 	}
-	by := callerOf(r) + "@" + s.Node.Name // as written, never read back first
-	a, queued, pos, err := s.Node.Forward(r.Context(), machine, by, r.Method, path, body)
-	entry := devices.AuditEntry{Device: callerOf(r), Action: "forward " + r.Method + " " + r.URL.Path}
+	by := who + "@" + s.Node.Name // as written, never read back first
+	a, queued, pos, err := s.Node.Forward(ctx, machine, by, method, path, raw)
+	entry := devices.AuditEntry{Device: who, Action: "forward " + method + " " + urlPath}
 	switch {
 	case err != nil:
 		entry.Status, entry.Detail = http.StatusServiceUnavailable, "to "+machine+": "+err.Error()
 		s.Audit.Log(entry)
-		writeErr(w, http.StatusServiceUnavailable, err.Error())
+		return errBody(http.StatusServiceUnavailable, err.Error())
 	case queued != nil:
 		entry.Status, entry.Detail = http.StatusAccepted, "waits for "+machine+", key "+queued.Key
 		s.Audit.Log(entry)
-		writeJSON(w, http.StatusAccepted, map[string]any{"waiting": machine, "position": pos, "key": queued.Key})
-	default:
-		entry.Status, entry.Detail = a.Code, "ran on "+machine
-		s.Audit.Log(entry)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(a.Code)
-		if len(a.Body) > 0 && a.Code != http.StatusNoContent {
-			_, _ = w.Write(a.Body)
-		}
+		return jsonBody(http.StatusAccepted, map[string]any{"waiting": machine, "position": pos, "key": queued.Key})
 	}
+	entry.Status, entry.Detail = a.Code, "ran on "+machine
+	s.Audit.Log(entry)
+	if len(a.Body) > 0 && a.Code != http.StatusNoContent {
+		return a.Code, a.Body
+	}
+	return a.Code, nil
 }
+
+// remoteAgent is the agent a call is for when it is another machine's
+// (<id>@<tag>, multi-node), and what the call does to it: the API sends
+// such a call to that machine (forward).
+func (s *Server) remoteAgent(path string) (id, rest string, ok bool) {
+	if !strings.HasPrefix(path, "/v1/agents/") {
+		return "", "", false
+	}
+	id, rest, _ = strings.Cut(strings.TrimPrefix(path, "/v1/agents/"), "/")
+	return id, rest, s.Node != nil && strings.Contains(id, "@")
+}
+
+// agentCalls are the API's calls for an agent, /v1/agents/{id}/<call>
+// (and queue/{qid}/cancel): the only calls that go to another machine.
+// TestAgentCallsAreTheRoutes keeps it in step with the bus's routes.
+var agentCalls = map[string]bool{
+	"answer": true, "prompt": true, "queue": true, "focus": true, "interrupt": true, "dismiss": true,
+	"move": true, "attention": true, "hat": true, "resume": true, "pet/hatch": true, "handoff": true,
+	"rank": true, "project": true,
+}
+
+// agentCall: rest is one of the API's calls for an agent.
+func agentCall(rest string) bool {
+	if agentCalls[rest] {
+		return true
+	}
+	q, ok := strings.CutPrefix(rest, "queue/")
+	qid, cancel := strings.CutSuffix(q, "/cancel")
+	return ok && cancel && validPart(qid)
+}
+
+// partRe is a queue or session id as the deck makes them, one part of a
+// path: letters, digits, "-", "_" and ".", never first, so never "." or "..".
+var partRe = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$`)
+
+func validPart(s string) bool { return partRe.MatchString(s) }
 
 // OutboxRow is one machine's part of GET /local/outbox: its waiting calls,
 // oldest first, and its recent answers, newest first.

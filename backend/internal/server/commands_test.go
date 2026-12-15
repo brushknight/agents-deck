@@ -68,6 +68,7 @@ var commandBodies = map[string]struct {
 // it reads: it needs what they need.
 var noRoute = map[string][]string{
 	"MCP get_hierarchy": {"GET /v1/state", "GET /v1/links"},
+	"MCP get_agent":     {"GET /v1/state"},
 }
 
 // routePath is the path of route pattern, with made-up ids.

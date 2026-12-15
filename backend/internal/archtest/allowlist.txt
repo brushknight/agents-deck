@@ -19,7 +19,6 @@ cmd/agentctl -> internal/link/linkpb             # T03: link sim asks for field 
 
 # internal/admin
 internal/admin -> internal/link                  # M04: link ports and the hub become commands
-internal/admin calls os.Rename                   # firmware uploads (H01) # removed by M04
 
 # internal/ble
 internal/ble -> internal/link                    # H03: Bluetooth is a Deck Link carrier behind a port
@@ -39,9 +38,6 @@ internal/daemon -> internal/term                 # I09
 internal/daemon -> internal/tmux                 # I09: the launcher adapter, the tick, screens, headers and focus (start, restart, restore, handoff and Adopt go through the launcher port)
 internal/daemon -> os/exec                       # I09
 
-# internal/firmware
-internal/firmware calls os.Rename                # removed by H01
-
 # internal/link
 internal/link -> internal/server                 # D05, T03 (Dispatch, and PairBoard: a wrapper of the device service)
 
@@ -50,6 +46,3 @@ internal/node calls os.Rename                    # removed by N02
 
 # internal/queue
 internal/queue -> internal/infrastructure/filestore # prompt-queue.json # removed by C02
-
-# internal/update
-internal/update calls os.Rename                  # update files, binary and downloads # removed by H01
