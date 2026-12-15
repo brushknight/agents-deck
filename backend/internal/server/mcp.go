@@ -4,8 +4,9 @@ package server
 // the others (docs/mcp.md). JSON-RPC 2.0 by hand over Streamable HTTP
 // (POST /mcp on the loopback listener; POST /local/mcp on the unix socket
 // for `agentctl mcp`, the stdio transport). Both need an MCP token, and
-// every tool call runs through Dispatch as the token's identity: the same
-// scope check, handlers and audit log as a paired device.
+// every tool builds a command or query and sends it on the bus as the
+// token's identity (mcp_calls.go): the same scope check, services and audit
+// log as a paired device.
 
 import (
 	"bytes"
@@ -15,12 +16,22 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentanswer"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentinterrupt"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/queuecancel"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionadd"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/agentget"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/deckstate"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/queuelist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
@@ -390,44 +401,28 @@ func init() {
 	mcpTools = append(mcpTools, projectTools...)
 }
 
-// call runs one API request as who and turns a failure into a plain error.
-func (s *Server) call(who devices.Device, method, path string, body any) ([]byte, error) {
-	var raw []byte
-	if body != nil {
-		raw, _ = json.Marshal(body)
-	}
-	code, out := s.Dispatch(who, method, path, raw)
-	if code < 300 {
-		return out, nil
-	}
-	msg := errText(out)
-	if msg == "" {
-		msg = http.StatusText(code)
-	}
-	if code == http.StatusForbidden && strings.Contains(msg, ", this needs ") {
-		msg += ": create a token with a wider scope in Settings, MCP"
-	}
-	return nil, errors.New(msg)
-}
-
-func errText(body []byte) string {
-	var e struct{ Error string }
-	if json.Unmarshal(body, &e) == nil {
-		return e.Error
-	}
-	return ""
-}
-
+// agents is the deck's agents as who sees them.
 func (s *Server) agents(who devices.Device) ([]model.Agent, error) {
-	out, err := s.call(who, http.MethodGet, "/v1/state", nil)
+	st, err := mcpAsk[deckstate.DeckStateQuery, model.State](s, who, deckstate.DeckStateQuery{Caller: deviceCaller(who)})
 	if err != nil {
 		return nil, err
 	}
-	var st model.State
-	if err := json.Unmarshal(out, &st); err != nil {
-		return nil, err
+	return asSent(st.Agents), nil
+}
+
+// asSent is v as it reads after JSON carried it: text that isn't UTF-8
+// reads as U+FFFD. The tools word, measure and cut an agent's text as it
+// reads then, as they did when they read the deck from GET /v1/state.
+func asSent[T any](v T) T {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return v
 	}
-	return st.Agents, nil
+	var out T
+	if json.Unmarshal(b, &out) != nil {
+		return v
+	}
+	return out
 }
 
 // acceptsPrompts: the deck can type into the agent's session.
@@ -564,17 +559,13 @@ func toolListAgents(s *Server, who devices.Device, args mcpArgs) (string, error)
 	return asJSON(map[string]any{"agents": rows}), nil
 }
 
+// findAgent is agent id as who sees the deck.
 func (s *Server) findAgent(who devices.Device, id string) (model.Agent, error) {
-	list, err := s.agents(who)
-	if err != nil {
-		return model.Agent{}, err
+	a, err := mcpAsk[agentget.AgentGetQuery, model.Agent](s, who, agentget.AgentGetQuery{AgentID: id, Caller: deviceCaller(who)})
+	if errors.Is(err, apperrors.ErrAgentNotFound) {
+		return a, fmt.Errorf("no agent %s on the deck: list_agents shows the ids", id)
 	}
-	for _, a := range list {
-		if a.ID == id {
-			return a, nil
-		}
-	}
-	return model.Agent{}, fmt.Errorf("no agent %s on the deck: list_agents shows the ids", id)
+	return asSent(a), err
 }
 
 func toolGetAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
@@ -636,26 +627,33 @@ func toolSendPrompt(s *Server, who devices.Device, a mcpArgs) (string, error) {
 		return "", errors.New("interrupt true goes with mode interrupt only (or leave mode out)")
 	}
 	body := map[string]any{"text": text, "mode": mode}
+	front := false
 	if mode == prompt.Queue {
 		switch pos := a.str("queue_position"); pos {
 		case "", "back", "front":
 			body["position"] = pos
+			front = pos == "front"
 		default:
 			return "", errors.New("queue_position is back or front")
 		}
 	}
-	out, err := s.call(who, http.MethodPost, "/v1/agents/"+url.PathEscape(id)+"/prompt", body)
+	c := agentprompt.AgentPromptCommand{AgentID: id, Text: text, Mode: mode, Front: front, Caller: deviceCaller(who)}
+	sent, remote, err := s.sendPrompt(who, c, body)
 	if err != nil {
 		return "", err
 	}
-	var r struct {
-		Status   string `json:"status"`
-		ID       string `json:"id"`
-		Position int    `json:"position"`
+	queued := mode == prompt.Queue && !sent.Now
+	if remote != nil { // another machine's agent: its answer, as that machine gave it
+		var r struct {
+			Status   string `json:"status"`
+			ID       string `json:"id"`
+			Position int    `json:"position"`
+		}
+		_ = json.Unmarshal(remote.body, &r)
+		queued, sent.ID, sent.Position = r.Status == "queued", r.ID, r.Position
 	}
-	_ = json.Unmarshal(out, &r)
-	if r.Status == "queued" {
-		res := map[string]any{"status": "queued", "agent_id": id, "queue_id": r.ID, "position": r.Position,
+	if queued {
+		res := map[string]any{"status": "queued", "agent_id": id, "queue_id": sent.ID, "position": sent.Position,
 			"note": "typed in when " + id + "'s turn ends (status idle); list_queue shows it, cancel_queued takes it back"}
 		if why := s.queue.heldWhy(id); why != "" {
 			res["held"] = why
@@ -669,18 +667,45 @@ func toolSendPrompt(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	return "sent: " + id + " has the prompt (list_agents shows it running once it starts)", nil
 }
 
+// sendPrompt sends c for an MCP tool as POST /v1/agents/{id}/prompt with
+// body: the text checked once the caller is, and the route's answer and
+// audit line.
+func (s *Server) sendPrompt(who devices.Device, c agentprompt.AgentPromptCommand, body any) (queuesvc.Sent, *mcpAnswer, error) {
+	route := mcpRoute{method: http.MethodPost, path: "/v1/agents/" + c.AgentID + "/prompt", body: body,
+		limit: 3 * MaxPromptBytes, tooLong: promptBodyHelp}
+	return mcpDo(s, who, route, c,
+		func(c *agentprompt.AgentPromptCommand) (err error) {
+			c.Text, err = CleanPrompt(c.Text)
+			return err
+		},
+		func(sent queuesvc.Sent) (int, string) { return promptAnswer(c, sent) })
+}
+
 func toolListQueue(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	id, err := a.need("agent_id")
 	if err != nil {
 		return "", err
 	}
-	out, err := s.call(who, http.MethodGet, "/v1/agents/"+url.PathEscape(id)+"/queue", nil)
-	if err != nil {
-		return "", err
-	}
-	var r struct{ Queue []QueuedPrompt }
-	if err := json.Unmarshal(out, &r); err != nil {
-		return "", err
+	var queue []QueuedPrompt
+	q := queuelist.QueueListQuery{AgentID: id, Caller: deviceCaller(who)}
+	if path := "/v1/agents/" + id + "/queue"; s.isRemote(path) {
+		out, err := mcpRemoteAsk(s, who, q, path)
+		if err != nil {
+			return "", err
+		}
+		var r struct{ Queue []QueuedPrompt }
+		if err := json.Unmarshal(out, &r); err != nil {
+			return "", err
+		}
+		queue = r.Queue
+	} else {
+		l, err := mcpAsk[queuelist.QueueListQuery, []queuesvc.Queued](s, who, q)
+		if err != nil {
+			return "", err
+		}
+		for _, it := range l {
+			queue = append(queue, QueuedPrompt{ID: it.ID, Text: it.Text, By: it.By, QueuedAt: it.QueuedAt})
+		}
 	}
 	type row struct {
 		QueueID  string    `json:"queue_id"`
@@ -689,8 +714,8 @@ func toolListQueue(s *Server, who devices.Device, a mcpArgs) (string, error) {
 		By       string    `json:"by"`
 		QueuedAt time.Time `json:"queuedAt"`
 	}
-	rows := make([]row, 0, len(r.Queue))
-	for i, q := range r.Queue {
+	rows := make([]row, 0, len(queue))
+	for i, q := range queue {
 		rows = append(rows, row{q.ID, i + 1, q.Text, q.By, q.QueuedAt})
 	}
 	res := map[string]any{"agent_id": id, "queue": rows}
@@ -709,7 +734,9 @@ func toolCancelQueued(s *Server, who devices.Device, a mcpArgs) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.call(who, http.MethodPost, "/v1/agents/"+url.PathEscape(id)+"/queue/"+url.PathEscape(qid)+"/cancel", nil); err != nil {
+	route := mcpRoute{method: http.MethodPost, path: "/v1/agents/" + id + "/queue/" + qid + "/cancel"}
+	if _, _, err := mcpDo(s, who, route, queuecancel.QueueCancelCommand{AgentID: id, QueueID: qid, Caller: deviceCaller(who)}, nil,
+		func(struct{}) (int, string) { return http.StatusNoContent, "cancelled " + qid }); err != nil {
 		return "", err
 	}
 	return "cancelled " + qid + ": it won't be sent to " + id, nil
@@ -728,7 +755,10 @@ func toolAnswer(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.call(who, http.MethodPost, "/v1/agents/"+url.PathEscape(id)+"/answer", map[string]string{"promptId": pid, "key": key}); err != nil {
+	route := mcpRoute{method: http.MethodPost, path: "/v1/agents/" + id + "/answer", body: map[string]string{"promptId": pid, "key": key},
+		limit: 4096, tooLong: "bad json"}
+	c := agentanswer.AgentAnswerCommand{AgentID: id, PromptID: pid, Key: key, Caller: deviceCaller(who)}
+	if _, _, err := mcpDo[agentanswer.AgentAnswerCommand, agentsvc.Done](s, who, route, c, nil, nil); err != nil {
 		return "", err
 	}
 	return "answered " + id + " with option " + key, nil
@@ -739,17 +769,19 @@ func toolInterrupt(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.call(who, http.MethodPost, "/v1/agents/"+url.PathEscape(id)+"/interrupt", nil); err != nil {
+	route := mcpRoute{method: http.MethodPost, path: "/v1/agents/" + id + "/interrupt"}
+	c := agentinterrupt.AgentInterruptCommand{AgentID: id, Caller: deviceCaller(who)}
+	if _, _, err := mcpDo[agentinterrupt.AgentInterruptCommand, agentsvc.Done](s, who, route, c, nil, nil); err != nil {
 		return "", err
 	}
 	return "interrupted " + id + ": its turn is stopped", nil
 }
 
 func toolStartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
-	prompt, _ := a["prompt"].(string)
+	first, _ := a["prompt"].(string)
 	started, err := mcpSend[agentstart.AgentStartCommand, agentsvc.Started](s, who, "start_agent", agentstart.AgentStartCommand{
 		Project: a.str("project"), Folder: a.str("folder"), Tool: a.str("tool"), Account: a.str("account"), Title: a.str("title"),
-		Prompt: prompt, Caller: deviceCaller(who)})
+		Prompt: first, Caller: deviceCaller(who)})
 	if len(started.Lines()) > 0 && s.Devices != nil {
 		s.Devices.Seen(who.Name)
 	}
@@ -757,10 +789,10 @@ func toolStartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
 		return "", err
 	}
 	id, tool := started.ID, started.Tool
-	prompt = started.Prompt
+	first = started.Prompt
 	st, _ := s.Ctl.(Starter)
 	log.Printf("mcp: %s started agent %s (%s)", who.Name, id, tool)
-	if prompt == "" {
+	if first == "" {
 		return asJSON(map[string]any{"agent_id": id, "started": true, "note": "started; send it a task with send_prompt once list_agents shows it idle"}), nil
 	}
 	switch err := st.WaitReady(id, startWait); {
@@ -772,17 +804,22 @@ func toolStartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	case err != nil:
 		return "", fmt.Errorf("started %s, but no prompt was sent: %v", id, err)
 	}
-	if _, err := s.call(who, http.MethodPost, "/v1/agents/"+url.PathEscape(id)+"/prompt", map[string]any{"text": prompt}); err != nil {
+	// As POST /v1/agents/{id}/prompt with only the text: mode now.
+	c := agentprompt.AgentPromptCommand{AgentID: id, Text: first, Mode: prompt.Now, Caller: deviceCaller(who)}
+	if _, _, err := s.sendPrompt(who, c, map[string]any{"text": first}); err != nil {
 		return "", fmt.Errorf("started %s, but the prompt didn't go through: %v", id, err)
 	}
 	return asJSON(map[string]any{"agent_id": id, "started": true, "prompted": true}), nil
 }
 
 func toolListSessions(s *Server, who devices.Device, args mcpArgs) (string, error) {
-	out, err := s.call(who, http.MethodGet, "/v1/live", nil)
+	l, err := mcpAsk[sessionlist.SessionListQuery, any](s, who, sessionlist.SessionListQuery{Caller: deviceCaller(who)})
 	if err != nil {
 		return "", err
 	}
+	// The list as GET /v1/live gives it, read back: each session's keys in
+	// the order the tool has always given them.
+	out, _ := json.Marshal(map[string]any{"sessions": l})
 	project := args.str("project")
 	if project == "" {
 		var v any
@@ -821,7 +858,9 @@ func toolAddSession(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.call(who, http.MethodPost, "/v1/live/"+url.PathEscape(sid)+"/add", nil); err != nil {
+	route := mcpRoute{method: http.MethodPost, path: "/v1/live/" + sid + "/add"}
+	c := sessionadd.SessionAddCommand{SessionID: sid, Slot: -1, Caller: deviceCaller(who)} // the first free slot
+	if _, _, err := mcpDo[sessionadd.SessionAddCommand, agentsvc.Done](s, who, route, c, nil, nil); err != nil {
 		return "", err
 	}
 	return "session " + sid + " is on the deck, watched (read-only)", nil

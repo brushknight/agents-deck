@@ -6,6 +6,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -310,7 +311,7 @@ func (s *Server) api() http.Handler {
 			Position  string `json:"position"` // queue only: back (default) | front
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 3*MaxPromptBytes)).Decode(&body); err != nil {
-			writeErr(w, http.StatusBadRequest, `body must be {"text": "...", "mode": "now"|"interrupt"|"queue"|"type"}`)
+			writeErr(w, http.StatusBadRequest, promptBodyHelp)
 			return
 		}
 		mode := prompt.SendMode(body.Mode)
@@ -497,15 +498,12 @@ func (s *Server) api() http.Handler {
 	// Another machine's agent (<id>@<tag>, multi-node): its calls go to that
 	// machine (nodes.go, forward). The caller's own scope was checked already.
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/v1/agents/") {
-			id, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v1/agents/"), "/")
-			if s.Node != nil && strings.Contains(id, "@") {
-				if !s.checkRemoteEdit(w, r, id, rest) {
-					return
-				}
-				s.forward(w, r, id)
+		if id, rest, ok := s.remoteAgent(r.URL.Path); ok {
+			if !s.checkRemoteEdit(w, r, id, rest) {
 				return
 			}
+			s.forward(w, r, id)
+			return
 		}
 		mux.ServeHTTP(w, r)
 	})
@@ -996,4 +994,17 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// jsonBody is what writeJSON writes, for an answer that is passed on
+// before it is written.
+func jsonBody(code int, v any) (int, []byte) {
+	var b bytes.Buffer
+	_ = json.NewEncoder(&b).Encode(v)
+	return code, b.Bytes()
+}
+
+// errBody is what writeErr writes.
+func errBody(code int, msg string) (int, []byte) {
+	return jsonBody(code, map[string]string{"error": msg})
 }
