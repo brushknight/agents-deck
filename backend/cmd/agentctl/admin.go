@@ -38,9 +38,10 @@ func newAdmin(st *store.Store, srv *server.Server, self, logFile string) *admin.
 		Updater: upd, Firmware: &firmware.Client{Releases: upd.Releases},
 		Open: proc.Open, Exe: self, MagicChanged: srv.MagicChanged,
 		Tokens: srv.Tokens, MCPURL: "http://" + srv.LocalAddr + "/mcp",
-		// Its queries are asked as the caller the listener checked, and a
-		// refusal goes to the deck's audit log.
-		Caller: server.Checked, Audit: srv.Audit,
+		// Its queries and commands are sent as the caller the listener
+		// checked, and a refusal goes to the deck's audit log, once: the
+		// listener writes the line of every command.
+		Caller: server.Checked, Audit: srv.Audit, Audited: server.Audited,
 	}
 	if home != "" {
 		a.CLIDir = filepath.Join(home, ".local", "bin")

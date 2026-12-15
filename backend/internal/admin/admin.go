@@ -18,11 +18,11 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
-	"github.com/brushknight/agents-deck/backend/internal/ble"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
@@ -58,14 +58,12 @@ type OTA interface {
 }
 
 // Bluetooth finds boards nearby, adds them (the person types the code shown
-// on the board) and says how each board's Bluetooth link is (ble.Uplinks).
+// on the board) and says how each board's Bluetooth link is (the Deck Link
+// adapter's Uplinks, internal/link/ble). Scanning and adding are commands
+// of the device service (services/device), sent on this API's bus.
 type Bluetooth interface {
-	Status() ble.Status
-	Scan(on bool) error
-	Nearby() []ble.Nearby
-	Seen(id string) (ble.Nearby, bool)
-	Add(ctx context.Context, id string, scope devices.Scope, prog ble.Progress) (devices.Device, error)
-	State(d devices.Device) ble.LinkState
+	bluetooth.Radio
+	State(d devices.Device) bluetooth.LinkState
 }
 
 // ErrNoOTA: this build can't update a board over Wi-Fi.
@@ -122,7 +120,8 @@ type Admin struct {
 	// Local takes firmware files picked on this computer for boards on
 	// Wi-Fi (link.Hub). nil: files go over USB only.
 	Local LocalFirmware
-	// Bluetooth: boards over Bluetooth (ble.go; *ble.Uplinks, or the demo's).
+	// Bluetooth: boards over Bluetooth (ble.go; the Deck Link adapter's
+	// Uplinks, or the demo's).
 	// nil: this computer has none.
 	Bluetooth Bluetooth
 	// CPU: how much CPU the service and its helpers use (proc.CPUMeter).
@@ -173,11 +172,16 @@ type Admin struct {
 	// Caller is who sent a request, as the listener that took it checked it
 	// (server.Checked). nil: nobody, so every query is refused.
 	Caller func(r *http.Request) access.Caller
-	// Audit gets a line for every query the bus refuses (nil: none).
+	// Audit gets a line for every query the bus refuses (nil: none), and
+	// for every command a listener didn't write one for already.
 	Audit *devices.Audit
+	// Audited says the listener writes the audit line of the request ctx
+	// belongs to (server.Audited), so the bus doesn't write a second one.
+	// nil: no listener does.
+	Audited func(ctx context.Context) bool
 
 	busOnce  sync.Once
-	bus      *bus.Bus // the queries (diagnostics.go)
+	bus      *bus.Bus // the queries (diagnostics.go) and commands (ble.go)
 	projects projectStore
 	index    projectIndex // which project each agent is in (projectmatch.go)
 	jobs     jobs

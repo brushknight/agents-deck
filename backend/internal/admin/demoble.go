@@ -6,7 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/ble"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
+	device "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 )
@@ -41,27 +42,27 @@ const (
 // starts.
 var demoNearby = []struct {
 	after time.Duration
-	n     ble.Nearby
+	n     bluetooth.Nearby
 }{
-	{600 * time.Millisecond, ble.Nearby{ID: demoBleNew, Name: "deck-7c21f0", RSSI: -54, Board: "t4s3-panel", BoardID: "AA:BB:CC:7C:21:F0", Firmware: "0.2.0", Setup: true, HasInfo: true}},
-	{1400 * time.Millisecond, ble.Nearby{ID: demoBleAmoled, Name: "deck-5e6f70", RSSI: -63, Board: "amoled-18", BoardID: "5e6f70", Firmware: "0.1.1", HasInfo: true}},
-	{2200 * time.Millisecond, ble.Nearby{ID: demoBleOther, Name: "deck-3fa9c1", RSSI: -71, Board: "round-28", BoardID: "AA:BB:CC:3F:A9:C1", Firmware: "0.2.0", HasInfo: true}},
-	{3000 * time.Millisecond, ble.Nearby{ID: demoBleWeak, Name: "deck-0e1f22", RSSI: -88, Board: "round-21", BoardID: "AA:BB:CC:0E:1F:22", Firmware: "0.2.0", Setup: true, HasInfo: true}},
+	{600 * time.Millisecond, bluetooth.Nearby{ID: demoBleNew, Name: "deck-7c21f0", RSSI: -54, Board: "t4s3-panel", BoardID: "AA:BB:CC:7C:21:F0", Firmware: "0.2.0", Setup: true, HasInfo: true}},
+	{1400 * time.Millisecond, bluetooth.Nearby{ID: demoBleAmoled, Name: "deck-5e6f70", RSSI: -63, Board: "amoled-18", BoardID: "5e6f70", Firmware: "0.1.1", HasInfo: true}},
+	{2200 * time.Millisecond, bluetooth.Nearby{ID: demoBleOther, Name: "deck-3fa9c1", RSSI: -71, Board: "round-28", BoardID: "AA:BB:CC:3F:A9:C1", Firmware: "0.2.0", HasInfo: true}},
+	{3000 * time.Millisecond, bluetooth.Nearby{ID: demoBleWeak, Name: "deck-0e1f22", RSSI: -88, Board: "round-21", BoardID: "AA:BB:CC:0E:1F:22", Firmware: "0.2.0", Setup: true, HasInfo: true}},
 }
 
-func (b *demoBluetooth) Status() ble.Status {
+func (b *demoBluetooth) Status() bluetooth.Status {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	switch b.unavail {
 	case "none":
-		return ble.Status{Helper: "none", Why: ble.NotHere}
+		return bluetooth.Status{Helper: "none", Why: bluetooth.NotHere}
 	case "off":
-		return ble.Status{Helper: "running", Radio: "off", Why: "Bluetooth is off: turn it on in Control Centre or System Settings"}
+		return bluetooth.Status{Helper: "running", Radio: "off", Why: "Bluetooth is off: turn it on in Control Centre or System Settings"}
 	case "unauthorized":
-		return ble.Status{Helper: "running", Radio: "unauthorized",
+		return bluetooth.Status{Helper: "running", Radio: "unauthorized",
 			Why: "agents deck may not use Bluetooth: allow \"agents deck Bluetooth\" in System Settings, Privacy & Security, Bluetooth"}
 	}
-	return ble.Status{Available: true, Helper: "running", Radio: "on", Scanning: b.scanning}
+	return bluetooth.Status{Available: true, Helper: "running", Radio: "on", Scanning: b.scanning}
 }
 
 func (b *demoBluetooth) Scan(on bool) error {
@@ -77,10 +78,10 @@ func (b *demoBluetooth) Scan(on bool) error {
 	return nil
 }
 
-func (b *demoBluetooth) Nearby() []ble.Nearby {
+func (b *demoBluetooth) Nearby() []bluetooth.Nearby {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	var out []ble.Nearby
+	var out []bluetooth.Nearby
 	if b.since.IsZero() {
 		return out
 	}
@@ -97,16 +98,16 @@ func (b *demoBluetooth) Nearby() []ble.Nearby {
 	return out
 }
 
-func (b *demoBluetooth) Seen(id string) (ble.Nearby, bool) {
+func (b *demoBluetooth) Seen(id string) (bluetooth.Nearby, bool) {
 	for _, n := range b.Nearby() {
 		if n.ID == id {
 			return n, true
 		}
 	}
-	return ble.Nearby{}, false
+	return bluetooth.Nearby{}, false
 }
 
-func (b *demoBluetooth) Add(ctx context.Context, id string, scope devices.Scope, prog ble.Progress) (devices.Device, error) {
+func (b *demoBluetooth) Add(ctx context.Context, id string, scope devices.Scope, prog bluetooth.Progress) (devices.Device, error) {
 	n, ok := b.Seen(id)
 	if !ok {
 		return devices.Device{}, errors.New("no such board nearby: scan first")
@@ -141,10 +142,9 @@ func (b *demoBluetooth) Add(ctx context.Context, id string, scope devices.Scope,
 	if err != nil {
 		return d, err
 	}
-	if err := b.a.Devices.SetBLE(d.Name, id); err != nil {
-		return d, err
-	}
-	d, _, err = b.a.Devices.ApproveAs(d.Name, scope)
+	// The device service binds and approves it, as for a real board (no
+	// audit log in the demo).
+	d, err = device.NewService(device.Deps{Devices: b.a.Devices}).AddBluetooth(d, id, scope, "the demo")
 	if err != nil {
 		return d, err
 	}
@@ -155,11 +155,14 @@ func (b *demoBluetooth) Add(ctx context.Context, id string, scope devices.Scope,
 	return d, nil
 }
 
-func (b *demoBluetooth) State(d devices.Device) ble.LinkState {
+// Forget lets a board go; the demo keeps nothing per board but what it added.
+func (b *demoBluetooth) Forget(string) {}
+
+func (b *demoBluetooth) State(d devices.Device) bluetooth.LinkState {
 	if d.BLE == "" {
-		return ble.LinkState{}
+		return bluetooth.LinkState{}
 	}
-	ls := ble.LinkState{ID: d.BLE}
+	ls := bluetooth.LinkState{ID: d.BLE}
 	switch {
 	case d.Uplink == link.UplinkWifi && d.CertSerial != "":
 		ls.State = "not used"
