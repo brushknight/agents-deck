@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,11 +18,13 @@ import (
 
 // While the CPU guard holds, a prompt typed in at once is still followed:
 // once its turn has run, a person's next queue-mode prompt to the idle
-// agent goes in at once too, as the guard promises.
+// agent goes in at once too, as the guard promises. A prompt queued behind
+// one is not typed while the guard holds, and goes in once it lets go.
 func TestQueueGuardFollowsAPromptSentAtOnce(t *testing.T) {
 	s, ctl, _ := newQueueServer(t, filepath.Join(t.TempDir(), "q.json"))
 	s.Store.Add(&store.Entry{A: model.Agent{ID: "m7c2b9", Title: "notes", Status: model.Idle, Tool: "claude"}})
-	s.Guard = &fakeHold{on: true}
+	guard := &fakeHold{on: true}
+	s.Guard = guard
 	h := s.UnixHandler(nil)
 	if code, out := queuePrompt(t, h, "m7c2b9", "first", ""); code != http.StatusOK {
 		t.Fatalf("first: %d %v", code, out)
@@ -30,7 +33,99 @@ func TestQueueGuardFollowsAPromptSentAtOnce(t *testing.T) {
 	finish(s.Store, "m7c2b9") // its turn ran
 	s.deliver(time.Now())
 	if code, out := queuePrompt(t, h, "m7c2b9", "second", ""); code != http.StatusOK || out["status"] != "sent" {
-		t.Errorf("second: %d %v, typed %v", code, out, ctl.prompted)
+		t.Fatalf("second: %d %v, typed %v", code, out, ctl.prompted)
+	}
+	// One queued behind the second, while its turn hasn't started.
+	if code, out := queuePrompt(t, h, "m7c2b9", "third", ""); code != http.StatusAccepted {
+		t.Fatalf("third: %d %v", code, out)
+	}
+	s.Store.Update("m7c2b9", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
+	finish(s.Store, "m7c2b9")
+	now := time.Now()
+	s.deliver(now)
+	s.deliver(now.Add(5 * time.Minute))
+	if len(ctl.prompted) != 2 || strings.Contains(fmt.Sprint(ctl.prompted), "third") {
+		t.Fatalf("typed under the guard: %v", ctl.prompted)
+	}
+	guard.on = false
+	s.deliver(now.Add(6 * time.Minute))
+	s.deliver(now.Add(7 * time.Minute))
+	if len(ctl.prompted) != 3 || !strings.Contains(ctl.prompted[2], `"third"`) || s.Queue.Count("m7c2b9") != 0 {
+		t.Errorf("after the guard: typed %v, waiting %d", ctl.prompted, s.Queue.Count("m7c2b9"))
+	}
+}
+
+// Two queue-mode prompts that wait for a held, idle agent: the first one
+// through types in at once, and the second, checking again once the agent
+// is its own, sees it in flight and is queued.
+func TestQueueChecksAgainAfterTheLock(t *testing.T) {
+	s, _ := newTestServer()
+	ctl := &promptingCtl{}
+	s.Ctl = ctl
+	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"))
+	panel, _ := s.Devices.Get("panel")
+	release := ctl.locks.Lock("a1")
+	codes := make(chan int, 2)
+	for _, text := range []string{"one", "two"} {
+		go func() {
+			code, _ := s.Dispatch(panel, "POST", "/v1/agents/a1/prompt", []byte(`{"text": "`+text+`", "mode": "queue"}`))
+			codes <- code
+		}()
+	}
+	time.Sleep(200 * time.Millisecond) // both wait on the lock
+	release()
+	got := map[int]int{}
+	for i := 0; i < 2; i++ {
+		select {
+		case c := <-codes:
+			got[c]++
+		case <-time.After(5 * time.Second):
+			t.Fatal("a prompt hung")
+		}
+	}
+	if got[http.StatusOK] != 1 || got[http.StatusAccepted] != 1 || len(ctl.got()) != 1 || s.Queue.Count("a1") != 1 {
+		t.Errorf("answers %v, typed %q, waiting %d", got, ctl.got(), s.Queue.Count("a1"))
+	}
+}
+
+// A queue-mode prompt that would go in at once waits for a held agent no
+// longer than Dispatch's wait: then it is refused as busy, audited, and
+// neither typed nor queued.
+func TestQueueDirectSendGivesUpOnAHeldAgent(t *testing.T) {
+	s, _ := newTestServer()
+	ctl := &promptingCtl{}
+	s.Ctl = ctl
+	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"))
+	defer func(d time.Duration) { dispatchWait = d }(dispatchWait)
+	dispatchWait = 50 * time.Millisecond
+	release := ctl.locks.Lock("a1")
+	panel, _ := s.Devices.Get("panel")
+	type answer struct {
+		code int
+		out  []byte
+	}
+	got := make(chan answer, 1)
+	go func() {
+		code, out := s.Dispatch(panel, "POST", "/v1/agents/a1/prompt", []byte(`{"text": "go", "mode": "queue"}`))
+		got <- answer{code, out}
+	}()
+	select {
+	case a := <-got:
+		if a.code != http.StatusConflict || !strings.Contains(string(a.out), "busy") {
+			t.Errorf("%d %s", a.code, a.out)
+		}
+	case <-time.After(5 * time.Second):
+		release()
+		t.Fatal("a queue-mode prompt waited with no end for a held agent")
+	}
+	release()
+	time.Sleep(50 * time.Millisecond)
+	if len(ctl.got()) != 0 || s.Queue.Count("a1") != 0 {
+		t.Errorf("typed %q, waiting %d", ctl.got(), s.Queue.Count("a1"))
+	}
+	b, _ := os.ReadFile(s.Audit.Path)
+	if !strings.Contains(string(b), `"device":"panel","action":"POST /v1/agents/a1/prompt","status":409`) {
+		t.Errorf("audit: %s", b)
 	}
 }
 
