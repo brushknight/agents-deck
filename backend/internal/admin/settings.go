@@ -25,36 +25,20 @@ import (
 // Settings is GET /admin/v1/settings: every setting as one document.
 type Settings = settingssvc.Settings
 
-// SettingsPatch is PATCH /admin/v1/settings: only the keys given change.
-type SettingsPatch = settingssvc.Patch
-
 // CLIState: whether the agentctl command is there for terminals.
 type CLIState = settingssvc.CLIState
 
-// Notification and update modes (settingssvc).
+// Update modes (settingssvc).
 const (
-	NotifyOff       = settingssvc.NotifyOff
-	NotifyAttention = settingssvc.NotifyAttention
-	NotifyFinished  = settingssvc.NotifyFinished
-
 	UpdatesNotify = settingssvc.UpdatesNotify
 	UpdatesAuto   = settingssvc.UpdatesAuto
 	UpdatesOff    = settingssvc.UpdatesOff
-
-	RestoreAsk  = settingssvc.RestoreAsk
-	RestoreAuto = settingssvc.RestoreAuto
-
-	SessionsPick = settingssvc.SessionsPick
-	SessionsAuto = settingssvc.SessionsAuto
 )
 
 // settingsService is the settings service over this API's config.json.
 func (a *Admin) settingsService() *settingssvc.Service {
 	return settingssvc.NewService(adminConfig{a}, settingsHost{a}, adminAccounts{}, time.Now)
 }
-
-// SettingsNow is every setting as it is now.
-func (a *Admin) SettingsNow() Settings { return a.settingsService().Now() }
 
 // getSettings: GET /admin/v1/settings.
 func (a *Admin) getSettings(w http.ResponseWriter, r *http.Request) {

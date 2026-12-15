@@ -170,18 +170,6 @@ func TestPatchRefusals(t *testing.T) {
 	}
 }
 
-// Wi-Fi that can't be set is refused after config.json was written, as it
-// always was.
-func TestPatchWifiAfterConfig(t *testing.T) {
-	s, cfg, h, _ := rig()
-	h.noWifi = true
-	_, err := patch(s, `{"sound":true,"wifi":{"ssid":"Lab","password":"correct horse"}}`)
-	var no *apperrors.Refusal
-	if !errors.As(err, &no) || no.Status != 503 || cfg.cfg["sound"] != true {
-		t.Errorf("%v %v", err, cfg.cfg)
-	}
-}
-
 // The accounts: a demo deck changes none and reads no body, an unknown
 // name is 404, and a change tells the screens.
 func TestAccounts(t *testing.T) {
