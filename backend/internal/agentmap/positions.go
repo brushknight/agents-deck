@@ -180,7 +180,7 @@ func (p *Positions) Map(agents []Agent, pairs []links.Pair) Map {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	spots := p.doc.Agents
-	if wouldPlace(spots, p.stamp, agents) {
+	if wouldPlace(spots, agents) {
 		q := &Positions{doc: p.doc, stamp: maps.Clone(p.stamp)}
 		q.doc.Agents = maps.Clone(spots)
 		q.place(agents)
@@ -199,8 +199,10 @@ func (p *Positions) Place(agents []Agent) error {
 	return p.commit(p.place(agents))
 }
 
-// wouldPlace says whether place would change anything for agents.
-func wouldPlace(spots map[string]Spot, stamp map[string]bool, agents []Agent) bool {
+// wouldPlace says whether place would move or add a tile for agents. (A
+// spot imported from map-views.json only takes its agent's project there:
+// no tile moves, so a read can leave it to Place.)
+func wouldPlace(spots map[string]Spot, agents []Agent) bool {
 	if len(agents) == 0 {
 		return false
 	}
@@ -209,7 +211,7 @@ func wouldPlace(spots map[string]Spot, stamp map[string]bool, agents []Agent) bo
 	}
 	for _, a := range agents {
 		s, ok := spots[a.ID]
-		if ok && (stamp[a.ID] || s.Project != strings.ToLower(a.Project)) || !ok && len(spots) < MaxSpots {
+		if ok && s.Project != strings.ToLower(a.Project) || !ok && len(spots) < MaxSpots {
 			return true
 		}
 	}
