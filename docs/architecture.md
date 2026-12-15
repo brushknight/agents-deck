@@ -227,6 +227,13 @@ What is in now: the bus, with these on it:
   before. None waits for an agent's lock: a start has no agent yet, and a restart answers at once and
   takes the lock itself when it stops the agent, a second later.
 
+- Who may talk to the deck from Telegram is `domain/chat`: only the paired account, only from an
+  approved chat, and never a sender that is ignored. `Book.Admit` decides what the bot does with each
+  message (ignore it, count a failed try, ask for approval, keep it for the chat's agent); `Book.Failed`
+  counts failed tries to get in and opens the intrusion alert; approving and denying a chat are
+  `ApproveChat` and `DenyChat`. The Telegram adapter reads messages, keeps `telegram.json` and says what
+  the rules decide.
+
 A command returns a small domain value and an error from `apperrors`, never a wire type.
 
 After a write, a service tells the one in-process notifier (topics `deck`, `map`, `traffic`, `machines`,
