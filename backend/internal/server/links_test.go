@@ -173,7 +173,7 @@ func TestNeedScopeLinks(t *testing.T) {
 		"/v1/links/a1/b2":         devices.Admin,
 		"/v1/agents/a1/rank":      devices.Admin,
 		"/v1/agents/a1/project":   devices.Admin,
-		"/v1/agents/a1/interrupt": devices.Act,
+		"/v1/agents/a1/interrupt": devices.Admin, // there is no PUT interrupt: a change NeedScope doesn't know needs admin
 	} {
 		if got := NeedScope("PUT", path); got != want {
 			t.Errorf("%s: %s, want %s", path, got, want)

@@ -28,7 +28,8 @@ import (
 
 // NeedScope is the scope an API request needs: reading is view; acting on an
 // agent is act; stopping, restarting or adding agents, and changing links,
-// ranks and projects (the agent map), is admin.
+// ranks and projects (the agent map), is admin. A change it doesn't know
+// needs admin: a new route gets act only by being listed here.
 func NeedScope(method, path string) devices.Scope {
 	if method == http.MethodGet {
 		if path == "/v1/live" {
@@ -42,8 +43,32 @@ func NeedScope(method, path string) devices.Scope {
 		strings.HasPrefix(path, "/v1/agents/") && (strings.HasSuffix(path, "/rank") || strings.HasSuffix(path, "/project")):
 		return devices.Admin
 	}
-	return devices.Act
+	if actRoutes[method+" "+path] {
+		return devices.Act
+	}
+	if rest, ok := strings.CutPrefix(path, "/v1/agents/"); ok {
+		switch parts := strings.Split(rest, "/"); {
+		case parts[0] == "":
+		case len(parts) == 2 && method == http.MethodPost && agentActs[parts[1]],
+			len(parts) == 3 && method == http.MethodPost && parts[1] == "pet" && parts[2] == "hatch",
+			len(parts) == 4 && method == http.MethodPost && parts[1] == "queue" && parts[3] == "cancel" && parts[2] != "":
+			return devices.Act
+		}
+	}
+	return devices.Admin
 }
+
+// actRoutes and agentActs are the changes act covers: the deck's own
+// layout, and what you do with an agent (POST /v1/agents/{id}/<verb>).
+var (
+	actRoutes = map[string]bool{
+		"PUT /v1/map/positions": true, "POST /v1/stash": true, "POST /v1/magic/view": true,
+		"POST /v1/order": true, "POST /v1/hats": true,
+	}
+	agentActs = map[string]bool{
+		"answer": true, "prompt": true, "focus": true, "interrupt": true, "move": true, "attention": true, "hat": true,
+	}
+)
 
 type deviceKey struct{}
 
@@ -86,6 +111,7 @@ func (s *Server) DeviceHandler() http.Handler {
 			return
 		}
 		if need := NeedScope(r.Method, r.URL.Path); !d.Scope.Allows(need) {
+			s.auditRefused(d, r.Method, r.URL.Path, need)
 			writeErr(w, http.StatusForbidden, d.Name+" may "+string(d.Scope)+", this needs "+string(need)+": agentctl devices scope "+d.Name+" "+string(need))
 			return
 		}
@@ -175,6 +201,7 @@ func (s *Server) Dispatch(d devices.Device, method, path string, body []byte) (i
 		return http.StatusBadRequest, b
 	}
 	if need := NeedScope(method, u.Path); !d.Scope.Allows(need) {
+		s.auditRefused(d, method, u.Path, need)
 		b, _ := json.Marshal(map[string]string{"error": d.Name + " may " + string(d.Scope) + ", this needs " + string(need)})
 		return http.StatusForbidden, b
 	}
@@ -192,6 +219,14 @@ func (s *Server) Dispatch(d devices.Device, method, path string, body []byte) (i
 }
 
 // ---- audit -------------------------------------------------------------------
+
+// auditRefused writes the audit line for a request beyond d's scope, on the
+// network listener and through Dispatch alike, reads included: a board, a
+// token or a machine probing for more than it may do leaves a trace.
+func (s *Server) auditRefused(d devices.Device, method, path string, need devices.Scope) {
+	s.Audit.Log(devices.AuditEntry{Device: deviceCaller(d).String(), Action: method + " " + path, Status: http.StatusForbidden,
+		Detail: "refused: " + string(d.Scope) + ", needs " + string(need)})
+}
 
 type statusWriter struct {
 	http.ResponseWriter
