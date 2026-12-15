@@ -96,13 +96,15 @@ func ApplyState(e *sessionport.Entry, s Session, tool, screen string, interrupte
 		if e.CmuxTurn == s.Updated {
 			break // handled this report already (or answered it from the deck)
 		}
+		held := e.Form // building the prompt sets a new form; the held question keeps its own
 		p := claude.ScreenPrompt(e, tool, screen, "cmux")
 		if screen == "" { // no access to the screen: the hook's note
 			p = bodyPrompt(p, s.Body)
 		}
 		e.CmuxTurn = s.Updated
 		if e.A.Status == model.Waiting && samePrompt(p, e.A.Waiting) {
-			break // the same question, reported again
+			e.Form = held // so "next" on a pick-any tab is still typed as Tab
+			break         // the same question, reported again
 		}
 		e.Apply(agent.Asked)
 		e.A.Waiting = p

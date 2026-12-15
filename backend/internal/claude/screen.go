@@ -102,13 +102,12 @@ func SummaryInput(tool, summary string) json.RawMessage {
 	return b
 }
 
-// ClipText is s without the spaces around it, cut to n runes ("…" last).
+// ClipText is s without the spaces around it, redacted, then cut to n runes
+// ("…" last). Agent text is redacted before any cut, and before it is lower
+// cased: a cut or lower-cased secret can be too short or too plain for
+// redaction to know.
 func ClipText(s string, n int) string {
-	s = strings.TrimSpace(s)
-	if r := []rune(s); len(r) > n {
-		return string(r[:n-1]) + "…"
-	}
-	return s
+	return cut(redact.String(strings.TrimSpace(s)), n)
 }
 
 // SameActivity: a and b show the same activity (both none, or equal).

@@ -27,6 +27,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
+	"github.com/brushknight/agents-deck/backend/internal/redact"
 )
 
 // Home is Codex's data folder.
@@ -431,7 +432,10 @@ func firstLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
+// clip is s redacted, then cut to n runes ("…" last): a cut through a secret
+// leaves its start too short for redaction to know.
 func clip(s string, n int) string {
+	s = redact.String(s)
 	r := []rune(s)
 	if len(r) <= n {
 		return s

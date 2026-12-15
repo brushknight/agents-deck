@@ -8,7 +8,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/redact"
 )
 
 // Report is what the deck read of one Orca agent, for the agent it shows:
@@ -51,7 +50,7 @@ func (r Report) Apply(e *sessions.Entry) bool {
 		e.A.Branch, changed = r.Branch, true
 	}
 	// The store keeps the prompt clipped and redacted, so compare it so.
-	if p := redact.String(claude.ClipText(a.Prompt, 280)); a.Prompt != "" && p != e.A.LastPrompt {
+	if p := claude.ClipText(a.Prompt, 280); a.Prompt != "" && p != e.A.LastPrompt {
 		e.A.LastPrompt, changed = p, true
 	}
 	if a.UpdatedAt > 0 && e.MarkActiveStep(time.UnixMilli(a.UpdatedAt)) { // Orca's own time
@@ -80,7 +79,7 @@ func ApplyState(e *sessions.Entry, a Agent, screen string) bool {
 		var act *model.Activity
 		if a.ToolName != "" {
 			// Redacted, as the store keeps it, so the same call isn't a change on every poll.
-			act = &model.Activity{Tool: a.ToolName, Detail: redact.String(claude.ClipText(a.ToolInput, 200))}
+			act = &model.Activity{Tool: a.ToolName, Detail: claude.ClipText(a.ToolInput, 200)}
 		}
 		if !claude.SameActivity(act, e.A.Activity) {
 			e.A.Activity, changed = act, true

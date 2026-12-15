@@ -13,6 +13,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/redact"
 )
 
 // Events the per-agent settings file subscribes to.
@@ -542,7 +543,13 @@ func ShortPath(p string) string {
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-func clip(s string, n int) string {
+// clip is s redacted, then cut to n runes ("…" last). Redacted first: a cut
+// through a secret leaves its start too short for redaction to know, and the
+// store redacts only the text it is given.
+func clip(s string, n int) string { return cut(redact.String(s), n) }
+
+// cut is s cut to n runes ("…" last).
+func cut(s string, n int) string {
 	r := []rune(s)
 	if len(r) <= n {
 		return s
