@@ -2,11 +2,10 @@ package server
 
 import (
 	"encoding/json"
-	"errors"
-	"net/http"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentrestart"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 var restartTools = []mcpTool{
@@ -35,67 +34,22 @@ func init() {
 	mcpTools = append(mcpTools, restartTools...)
 }
 
-func (s *Server) restarter(who devices.Device, tool string) (Restarter, error) {
-	if err := s.needAdmin(who, tool); err != nil {
-		return nil, err
-	}
-	r, ok := s.Ctl.(Restarter)
-	if !ok {
-		return nil, errors.New("restarting agents is not available on this service")
-	}
-	return r, nil
-}
-
 func toolRestartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
-	r, err := s.restarter(who, "restart_agent")
+	res, err := mcpSend[agentrestart.AgentRestartCommand, agentsvc.Restarted](s, who, "restart_agent",
+		agentrestart.AgentRestartCommand{AgentID: a.str("agent_id"), Force: a.flag("force"), Caller: deviceCaller(who)})
 	if err != nil {
 		return "", err
 	}
-	id := a.str("agent_id")
-	if id == "" {
-		return "", errors.New("agent_id is required (list_agents shows them)")
-	}
-	res := r.Restart(id, a.flag("force"), false)
-	s.auditRestart(who, res)
-	if res.Result == model.RestartStarted {
-		s.recordTraffic(who.Name, id)
-	}
-	b, _ := json.Marshal(res)
+	b, _ := json.Marshal(res.Result)
 	return string(b), nil
 }
 
 func toolRestartIdle(s *Server, who devices.Device, a mcpArgs) (string, error) {
-	r, err := s.restarter(who, "restart_idle_agents")
+	res, err := mcpSend[agentrestart.IdleRestartCommand, agentsvc.IdleRestarted](s, who, "restart_idle_agents",
+		agentrestart.IdleRestartCommand{DryRun: a.flag("dry_run"), Caller: deviceCaller(who)})
 	if err != nil {
 		return "", err
 	}
-	dry := a.flag("dry_run")
-	results := r.RestartIdle(dry)
-	if !dry {
-		for _, res := range results {
-			s.auditRestart(who, res)
-		}
-	}
-	b, _ := json.Marshal(map[string]any{"results": results})
+	b, _ := json.Marshal(map[string]any{"results": res.Results})
 	return string(b), nil
-}
-
-// auditRestart: who asked for which restart, and what it answered (the
-// outcome is logged again when it finishes).
-func (s *Server) auditRestart(who devices.Device, res model.RestartResult) {
-	if s.Audit == nil {
-		return
-	}
-	code := http.StatusAccepted
-	switch res.Result {
-	case model.RestartSkipped:
-		code = http.StatusConflict
-	case model.RestartFailed:
-		code = http.StatusUnprocessableEntity
-	}
-	detail := res.Result
-	if res.Reason != "" {
-		detail += ": " + res.Reason
-	}
-	s.Audit.Log(devices.AuditEntry{Device: who.Name, Action: "restart agent " + res.ID, Status: code, Detail: detail})
 }

@@ -56,6 +56,21 @@ var commandBodies = map[string]struct {
 	"POST /v1/agents/{id}/queue/{qid}/cancel": {"", 404},
 }
 
+// The commands on the bus that only MCP sends: no route, so their name is
+// the tool's audit action ("mcp start_agent"), and the tool that sends
+// them, with arguments that get past the tool's own reading.
+var toolCommands = map[string]struct {
+	tool string
+	args mcpArgs
+}{
+	"mcp start_agent":         {"start_agent", mcpArgs{"folder": "/work/new"}},
+	"mcp restart_agent":       {"restart_agent", mcpArgs{"agent_id": "a1"}},
+	"mcp restart_idle_agents": {"restart_idle_agents", mcpArgs{}},
+	"mcp create_project":      {"create_project", mcpArgs{"name": "garden", "folders": []any{"/work/garden"}}},
+	"mcp update_project":      {"update_project", mcpArgs{"project": "docs", "name": "handbook"}},
+	"mcp remove_project":      {"remove_project", mcpArgs{"project": "docs"}},
+}
+
 // Every command and query on the bus is in the list above, needs what its
 // route needs on the network listener (NeedScope), and has its route: a
 // caller with admin gets the bus's answer.
@@ -65,6 +80,9 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 	var names []string
 	for _, m := range s.commands().Messages() {
 		names = append(names, m.Name())
+		if _, ok := toolCommands[m.Name()]; ok {
+			continue
+		}
 		method, pattern, _ := strings.Cut(m.Name(), " ")
 		path := strings.NewReplacer("{id}", "a1", "{session}", "s1", "{qid}", "q1").Replace(pattern)
 		if need := NeedScope(method, path); m.Need() != need {
@@ -79,6 +97,9 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 	bare, _ := newTestServer()
 	bare.busOnce.Do(func() { bare.bus = bus.New(nil, nil, nil) })
 	for _, m := range s.commands().Messages() {
+		if _, ok := toolCommands[m.Name()]; ok {
+			continue
+		}
 		method, pattern, _ := strings.Cut(m.Name(), " ")
 		path := strings.NewReplacer("{id}", "a1", "{session}", "s1").Replace(pattern)
 		if code, out := bare.Dispatch(boss, method, path, []byte(commandBodies[m.Name()].body)); code != http.StatusInternalServerError || !strings.Contains(string(out), "no handler") {
@@ -87,6 +108,9 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 	}
 	var want []string
 	for n := range commandBodies {
+		want = append(want, n)
+	}
+	for n := range toolCommands {
 		want = append(want, n)
 	}
 	if !sameSet(names, want) {
@@ -101,7 +125,7 @@ func TestCommandsRefuseAnEncodedPath(t *testing.T) {
 	panel, _ := s.Devices.Get("panel")
 	n := 0
 	for _, m := range s.commands().Messages() {
-		if m.Need() != access.Admin {
+		if _, ok := toolCommands[m.Name()]; ok || m.Need() != access.Admin {
 			continue
 		}
 		n++
@@ -143,6 +167,9 @@ func sameSet(a, b []string) bool {
 func TestCommandsNeedACheckedCaller(t *testing.T) {
 	s, _ := newTestServer()
 	for _, m := range s.commands().Messages() {
+		if _, ok := toolCommands[m.Name()]; ok {
+			continue // no route; TestToolCommands checks them
+		}
 		method, pattern, _ := strings.Cut(m.Name(), " ")
 		path := strings.NewReplacer("{id}", "a1", "{session}", "s1", "{qid}", "q1").Replace(pattern)
 		if w := do(s.api(), method, path, commandBodies[m.Name()].body, nil); w.Code != http.StatusForbidden {
