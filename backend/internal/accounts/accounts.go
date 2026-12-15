@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/hats"
+	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"

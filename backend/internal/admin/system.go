@@ -17,9 +17,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/device"
+	"github.com/brushknight/agents-deck/backend/internal/domain/pets"
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/pets"
 )
 
 // System is GET /admin/v1/system: what the tray app's status line shows.
