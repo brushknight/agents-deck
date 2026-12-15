@@ -303,6 +303,26 @@ func TestAddBluetooth(t *testing.T) {
 	}
 }
 
+// AddBluetooth itself gives view or act only: admin (or no scope) is
+// refused whoever calls it, and the board is neither bound nor approved,
+// with no audit line.
+func TestAddBluetoothNeverAdmin(t *testing.T) {
+	for _, sc := range []devices.Scope{devices.Admin, "", "root"} {
+		f := newFixture(t, false)
+		d, err := f.reg.Board(boardA, "round", "0.4.0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.svc.AddBluetooth(d, periphA, sc, "x"); err == nil || err.Error() != BluetoothScope(sc).Error() {
+			t.Fatalf("%q: %v", sc, err)
+		}
+		got, _ := f.reg.Get(d.Name)
+		if got.BLE != "" || got.Approved || got.Scope == devices.Admin || len(*f.audit) != 0 {
+			t.Fatalf("%q: stored %+v, audit %+v", sc, got, *f.audit)
+		}
+	}
+}
+
 func TestCanAddBluetooth(t *testing.T) {
 	f := newFixture(t, false)
 	if _, err := f.svc.CanAddBluetooth(periphA, boardA); err != nil {
