@@ -171,11 +171,16 @@ type Admin struct {
 	// Caller is who sent a request, as the listener that took it checked it
 	// (server.Checked). nil: nobody, so every query is refused.
 	Caller func(r *http.Request) access.Caller
-	// Audit gets a line for every query the bus refuses (nil: none).
+	// Audit gets a line for every query the bus refuses (nil: none), and
+	// for every command a listener didn't write one for already.
 	Audit *devices.Audit
+	// Audited says the listener writes the audit line of the request ctx
+	// belongs to (server.Audited), so the bus doesn't write a second one.
+	// nil: no listener does.
+	Audited func(ctx context.Context) bool
 
 	busOnce  sync.Once
-	bus      *bus.Bus // the queries (diagnostics.go)
+	bus      *bus.Bus // the queries and commands (diagnostics.go, firmware.go)
 	fwOnce   sync.Once
 	fw       *fwsvc.Service   // board firmware: the jobs and the catalogue (firmware.go)
 	cat      *fwsvc.Catalogue // the release catalogue in hand
@@ -278,8 +283,11 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 }
 
 // readBody decodes an optional JSON body (empty is fine).
-func readBody(r *http.Request, max int64, v any) error {
-	b, err := io.ReadAll(io.LimitReader(r.Body, max))
+func readBody(r *http.Request, max int64, v any) error { return readJSON(r.Body, max, v) }
+
+// readJSON decodes an optional JSON body from body (empty is fine).
+func readJSON(body io.Reader, max int64, v any) error {
+	b, err := io.ReadAll(io.LimitReader(body, max))
 	if err != nil {
 		return err
 	}
