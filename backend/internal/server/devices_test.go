@@ -131,6 +131,14 @@ func TestNeedScope(t *testing.T) {
 		{"POST", "/v1/agents/x/explode", "admin"}, {"DELETE", "/v1/agents/x/answer", "admin"}, {"POST", "/v1/agents//answer", "admin"},
 		{"POST", "/v1/agents/x/answer/more", "admin"}, {"POST", "/v1/agents/x/queue//cancel", "admin"}, {"PUT", "/v1/order", "admin"},
 		{"POST", "/v1/new-thing", "admin"},
+		// The shape of each act route is part of it: another method, another
+		// depth or another segment is a change no route is listed for.
+		{"PUT", "/v1/agents/x/pet/hatch", "admin"}, {"POST", "/v1/agents/x/pet/hatch/x", "admin"},
+		{"POST", "/v1/agents/x/pet", "admin"}, {"POST", "/v1/agents/x/foo/q1/cancel", "admin"},
+		{"DELETE", "/v1/agents/x/queue/q1/cancel", "admin"},
+		// Only GET is a read: HEAD (which the mux serves with the GET
+		// handler) and any other method fall under the admin default.
+		{"HEAD", "/v1/state", "admin"}, {"HEAD", "/v1/live", "admin"}, {"OPTIONS", "/v1/state", "admin"},
 	} {
 		if got := NeedScope(c.method, c.path); string(got) != c.want {
 			t.Errorf("%s %s: %s, want %s", c.method, c.path, got, c.want)

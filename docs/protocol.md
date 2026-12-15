@@ -487,7 +487,8 @@ in `agentctl sessions`.
 | `act` | also answer, send and queue prompts (and cancel queued ones), focus, interrupt, move (on the deck and on the Needs you screen), order, map positions, hats, hatch a pet, the magic trick (take, view) |
 | `admin` | also dismiss, resume, hand over to another account, restore, `GET /v1/live`, add a live session, change links, ranks and projects |
 
-A change that isn't listed here (a new or unknown path) needs `admin`. A request beyond the device's
+A change that isn't listed here (a new or unknown path) needs `admin`. Only `GET` is a read: `HEAD`,
+`OPTIONS` and any other method need `admin` too. A request beyond the device's
 scope gets `403` with the command that would raise it. The refusal is also written to the audit log,
 reads included, with the caller's name: on the network listener and for a request that comes through
 Deck Link, MCP, Telegram or another machine alike (`"status": 403, "detail": "refused: view, needs act"`).
@@ -654,7 +655,14 @@ each board is connected right now (USB, Wi-Fi or Bluetooth);
 `{"time", "device", "action": "POST /v1/agents/k3f9a2/answer", "status": 204}`; firmware downloads
 (`GET /v1/firmware/…`) are recorded too, with the byte range in `detail`; the web dashboard is
 `web`, the unix socket `local`, an MCP token `mcp:<name>` (and `"action": "start agent"` for MCP's
-`start_agent`).
+`start_agent`). Every refusal from a known caller is recorded too, reads included: a request beyond the caller's scope
+(`"status": 403, "detail": "refused: view, needs act"`), an MCP tool that needs admin called with a
+smaller token (`"action": "mcp start_agent"`), and a paired device that isn't a machine calling
+`/node/v1` (`"detail": "refused: only machines may call /node/v1"`). The device is named as in the
+caller's other lines: `mcp:<name>/<agent id>` for a token bound to an agent. Each of `device`, `action`
+and `detail` keeps at most 512 bytes; a longer one (a path a caller made up) is cut and ends with
+`[cut: <length> bytes]`, so a line stays a few KB at most, even after escaping. A request without a
+device certificate names no caller and writes no line.
 
 ### Machines (multi-node)
 

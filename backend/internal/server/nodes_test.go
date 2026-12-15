@@ -191,6 +191,27 @@ func TestNodeRoutesForMachinesOnly(t *testing.T) {
 	if c := a.hello(t, b, nil); c != http.StatusOK {
 		t.Fatalf("the node: %d", c)
 	}
+	// The paired phone's 403 is audited; the machine's call writes no
+	// refusal.
+	var refused []devices.AuditEntry
+	for _, e := range auditLines(t, a.s) {
+		if e.Status == http.StatusForbidden {
+			e.Time = time.Time{}
+			refused = append(refused, e)
+		}
+	}
+	want := devices.AuditEntry{Device: "phone", Action: "GET /node/v1/hello", Status: http.StatusForbidden, Detail: "refused: only machines may call /node/v1"}
+	if len(refused) != 1 || refused[0] != want {
+		t.Errorf("refusals audited: %+v, want %+v", refused, want)
+	}
+	// A request without a certificate names no caller, so it writes no line:
+	// otherwise anyone who can reach the port could fill the audit log.
+	before := len(auditLines(t, a.s))
+	w := httptest.NewRecorder()
+	a.s.serveNode(w, httptest.NewRequest("GET", "/node/v1/hello", nil), devices.Device{Name: "stranger"}, false)
+	if w.Code != http.StatusForbidden || len(auditLines(t, a.s)) != before {
+		t.Errorf("no certificate: %d, audit lines %d -> %d", w.Code, before, len(auditLines(t, a.s)))
+	}
 	for name, h := range map[string]http.Handler{"loopback": a.s.LocalHandler(), "unix socket": a.s.UnixHandler(nil)} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", "/node/v1/hello", nil))
