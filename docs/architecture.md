@@ -233,7 +233,7 @@ What is in now: the bus, with these on it:
   counts failed tries to get in and opens the intrusion alert; approving and denying a chat are
   `ApproveChat` and `DenyChat`. The Telegram adapter reads messages, keeps `telegram.json` and says what
   the rules decide. A chat's messages go to its agent through `application/services/chat`: the prompt
-  command in queue mode from the caller `telegram` (`chat.Caller`, scope `act`), sent through the bus by
+  command in queue mode from the caller `telegram` (`chat.Caller()`, scope `act`), sent through the bus by
   `Server.Prompt`, which writes the same audit line and traffic as `POST /v1/agents/{id}/prompt`.
 
 A command returns a small domain value and an error from `apperrors`, never a wire type.

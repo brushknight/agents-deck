@@ -1,6 +1,6 @@
 // Package chat is the chat service: what a chat app's bridge (Telegram)
 // asks of the deck. A chat's messages go to its agent as one prompt command
-// from the caller "telegram" (chat.Caller, scope act), through the bus, in
+// from the caller "telegram" (chat.Caller(), scope act), through the bus, in
 // queue mode: typed in at once to an idle agent, else kept until its turn
 // ends. Who may talk to the deck at all is decided before, by the rules in
 // domain/chat.
@@ -29,12 +29,12 @@ type Service struct{ prompt Prompter }
 // NewService is the chat service, sending its commands with p.
 func NewService(p Prompter) *Service { return &Service{prompt: p} }
 
-// Deliver gives agent a chat's prompt, from chat.Caller, in queue mode. A
+// Deliver gives agent a chat's prompt, from chat.Caller(), in queue mode. A
 // refusal is one of chat's errors when the chat has words for it (the
 // agent is gone, stopped, its queue is full, or nothing can type into it),
 // else the deck's own words.
 func (s *Service) Deliver(ctx context.Context, agent, text string) (chat.Delivery, error) {
-	sent, status, err := s.prompt(ctx, agentprompt.AgentPromptCommand{AgentID: agent, Text: text, Mode: prompt.Queue, Caller: chat.Caller})
+	sent, status, err := s.prompt(ctx, agentprompt.AgentPromptCommand{AgentID: agent, Text: text, Mode: prompt.Queue, Caller: chat.Caller()})
 	if err != nil {
 		return chat.Delivery{}, Refusal(status, err.Error())
 	}

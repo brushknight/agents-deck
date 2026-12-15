@@ -17,6 +17,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -64,7 +65,7 @@ func beforeG01(s *Server, agent, text string) (status int, sent string, errText 
 
 // viaBus is the same prompt as the Telegram bridge sends it now.
 func viaBus(s *Server, agent, text string) (status int, sent string, errText string) {
-	r, code, err := s.Prompt(context.Background(), agentprompt.AgentPromptCommand{AgentID: agent, Text: text, Mode: prompt.Queue, Caller: chat.Caller})
+	r, code, err := s.Prompt(context.Background(), agentprompt.AgentPromptCommand{AgentID: agent, Text: text, Mode: prompt.Queue, Caller: chat.Caller()})
 	if err != nil {
 		return code, "", err.Error()
 	}
@@ -156,7 +157,7 @@ func TestTelegramPromptGivesUpOnAHeldAgent(t *testing.T) {
 	dispatchWait = 50 * time.Millisecond
 	release := ctl.locks.Lock("a1")
 	defer release()
-	_, code, err := s.Prompt(context.Background(), agentprompt.AgentPromptCommand{AgentID: "a1", Text: "go", Mode: prompt.Queue, Caller: chat.Caller})
+	_, code, err := s.Prompt(context.Background(), agentprompt.AgentPromptCommand{AgentID: "a1", Text: "go", Mode: prompt.Queue, Caller: chat.Caller()})
 	if code != http.StatusConflict || err == nil || !strings.Contains(err.Error(), "busy") {
 		t.Fatalf("%d %v", code, err)
 	}
@@ -173,7 +174,7 @@ func TestTelegramPromptGivesUpOnAHeldAgent(t *testing.T) {
 // audited once in the words every refusal has.
 func TestPromptRefusalAuditedOnce(t *testing.T) {
 	s, ctl := telegramDeck(t)
-	viewer := chat.Caller
+	viewer := chat.Caller()
 	viewer.Scope = devices.View
 	_, code, err := s.Prompt(context.Background(), agentprompt.AgentPromptCommand{AgentID: "a1", Text: "go", Mode: prompt.Queue, Caller: viewer})
 	if code != http.StatusForbidden || err == nil {
@@ -184,5 +185,39 @@ func TestPromptRefusalAuditedOnce(t *testing.T) {
 	}
 	if len(sentTexts(ctl)) != 0 || s.Queue.Count("a1") != 0 || len(s.Traffic.Pairs()) != 0 {
 		t.Errorf("typed %v, waiting %d, traffic %v", sentTexts(ctl), s.Queue.Count("a1"), s.Traffic.Pairs())
+	}
+}
+
+// A chat's prompt marks the device "telegram" seen, as the in-process API
+// path always did: a device saved under that name before the name was kept
+// shows as seen when Telegram sends, as before, and nothing else does.
+func TestTelegramPromptMarksSeen(t *testing.T) {
+	s, _ := telegramDeck(t)
+	path := filepath.Join(t.TempDir(), "devices.json")
+	old := &devices.Registry{Path: path, Files: filestore.JSON{}}
+	for _, n := range []string{"legacy-x", "desk-panel"} {
+		if err := old.AddNetwork(n, devices.Act, "0"+n[:1], "ab"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(string(data), `"legacy-x"`, `"telegram"`)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.Devices = &devices.Registry{Path: path, Files: filestore.JSON{}}
+	if d, ok := s.Devices.Get("telegram"); !ok || !d.LastSeen.IsZero() {
+		t.Fatalf("before: %+v %v", d, ok)
+	}
+	if _, code, err := s.Prompt(context.Background(), agentprompt.AgentPromptCommand{AgentID: "a1", Text: "go", Mode: prompt.Queue, Caller: chat.Caller()}); err != nil {
+		t.Fatal(code, err)
+	}
+	if d, _ := s.Devices.Get("telegram"); d.LastSeen.IsZero() {
+		t.Error("the device telegram wasn't marked seen")
+	}
+	if d, _ := s.Devices.Get("desk-panel"); !d.LastSeen.IsZero() {
+		t.Error("another device was marked seen")
 	}
 }

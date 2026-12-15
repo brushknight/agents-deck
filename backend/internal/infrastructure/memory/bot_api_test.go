@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -172,4 +173,33 @@ func TestBotAPIScriptedErrors(t *testing.T) {
 		}
 	}()
 	f.Fail("SendMesage", boom)
+}
+
+// A download goes to a new file, as the real one does: what a try that
+// failed halfway left there goes first, so the file is the file's bytes
+// alone, 0600, and a link left in its place is replaced, never followed.
+func TestBotAPIDownloadReplacesAHalfWrittenFile(t *testing.T) {
+	f := NewBotAPI(botapi.User{ID: 7, IsBot: true, FirstName: "Deck"})
+	f.File("doc", BotFile{Data: []byte("whole"), Size: 5, Path: "documents/a.txt"})
+	dir := t.TempDir()
+	dst, other := filepath.Join(dir, "a.txt"), filepath.Join(dir, "other")
+	if err := os.WriteFile(other, []byte("not mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, dst); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Download(context.Background(), "doc", dst); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(other); string(b) != "not mine" {
+		t.Errorf("the link was followed: %q", b)
+	}
+	info, err := os.Lstat(dst)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+		t.Fatalf("dst %v %v", info.Mode(), err)
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "whole" {
+		t.Errorf("dst %q", b)
+	}
 }
