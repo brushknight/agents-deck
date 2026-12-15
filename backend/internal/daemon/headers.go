@@ -44,7 +44,7 @@ func (d *Daemon) syncHeaders(live map[string]bool) {
 			}
 		}
 		now := time.Now()
-		for _, a := range d.Store.Snapshot().Agents {
+		for _, a := range d.state().Agents {
 			name, ok := names[a.ID]
 			if !ok {
 				continue

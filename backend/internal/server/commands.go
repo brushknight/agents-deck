@@ -9,6 +9,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -30,6 +31,7 @@ func (s *Server) commands() *bus.Bus {
 		}
 		agentsvc.RegisterDeck(s.bus, agentsvc.NewDeck(s.deckParts))
 		queuesvc.Register(s.bus, s.queueService())
+		readdeck.Register(s.bus, s.DeckModel())
 	})
 	return s.bus
 }

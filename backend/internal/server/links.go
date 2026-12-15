@@ -49,7 +49,7 @@ func editor(r *http.Request) (agent string, all bool, err error) {
 // ranks is every agent on the deck (other machines' too) and its rank.
 func (s *Server) ranks() map[string]int {
 	out := map[string]int{}
-	for _, a := range s.Store.Snapshot().Agents {
+	for _, a := range s.DeckModel().Snapshot().Agents {
 		out[a.ID] = a.Rank
 	}
 	return out

@@ -26,11 +26,11 @@ func (d *Daemon) startLimits() {
 	if err := d.limitsKeep.Load(); err != nil {
 		log.Printf("limits: %v", err)
 	}
-	d.Store.Limits = d.LimitsState
 	claude.LimitHit = d.limitHit
 }
 
-// LimitsState is every account's limits, named as the deck names accounts.
+// LimitsState is every account's limits, named as the deck names accounts:
+// the deck's state reads it (serve hands it to readmodel/deck).
 func (d *Daemon) LimitsState() []model.Limits {
 	if d.limits == nil {
 		return nil

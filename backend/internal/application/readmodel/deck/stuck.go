@@ -1,4 +1,4 @@
-package store
+package deck
 
 import (
 	"context"
@@ -16,6 +16,8 @@ const DefaultStuckAfter = 30 * time.Minute
 // stopped being stuck) with no other change.
 const StuckEvery = 30 * time.Second
 
+var stuckEvery = StuckEvery // tests shorten it
+
 // Stuck says whether a has been working or waiting with no status change for
 // after or longer, at now. after <= 0 turns it off.
 func Stuck(a model.Agent, now time.Time, after time.Duration) bool {
@@ -31,27 +33,27 @@ func Stuck(a model.Agent, now time.Time, after time.Duration) bool {
 // WatchStuck tells every screen when the set of stuck agents changes. An
 // agent turns stuck by time passing, with no event of its own, so something
 // has to look. It runs until ctx ends.
-func (s *Store) WatchStuck(ctx context.Context) {
-	t := time.NewTicker(StuckEvery)
+func (m *Model) WatchStuck(ctx context.Context) {
+	t := time.NewTicker(stuckEvery)
 	defer t.Stop()
-	last := s.stuckIDs()
+	last := m.stuckIDs()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if now := s.stuckIDs(); !slices.Equal(now, last) {
+			if now := m.stuckIDs(); !slices.Equal(now, last) {
 				last = now
-				s.Touch()
+				m.agents.Touch()
 			}
 		}
 	}
 }
 
 // stuckIDs is the ids of this machine's stuck agents, in slot order.
-func (s *Store) stuckIDs() []string {
+func (m *Model) stuckIDs() []string {
 	var ids []string
-	for _, a := range s.LocalSnapshot().Agents {
+	for _, a := range m.LocalSnapshot().Agents {
 		if a.Stuck {
 			ids = append(ids, a.ID)
 		}

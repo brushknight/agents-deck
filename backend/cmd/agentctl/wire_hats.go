@@ -4,31 +4,32 @@ import (
 	"context"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/pets"
 )
 
-// hatsAndPets gives the store each agent's hat, account and pet.
-// needs: demoMode, st, fleet
-// sets: book, petBook; st.Hat, st.Account, st.Pet
+// hatsAndPets gives the deck's state each agent's hat, account and pet.
+// needs: demoMode, st, deckModel, fleet
+// sets: book, petBook; deckModel.Hats, deckModel.Accounts, deckModel.Pets
 func (w *wiring) hatsAndPets() {
-	demoMode, st, fleet := w.demoMode, w.st, w.fleet
+	demoMode, st, dm, fleet := w.demoMode, w.st, w.deckModel, w.fleet
 
 	book := &hats.Book{Path: paths.Config()}
-	st.Hat = book.For
+	dm.Hats = deck.HatFunc(book.For)
 	if fleet != nil {
-		st.Hat = demoHats(fleet, book)
+		dm.Hats = deck.HatFunc(demoHats(fleet, book))
 	}
-	st.Account = accounts.Of
+	dm.Accounts = deck.AccountFunc(accounts.Of)
 	// Agent pets (off by default): they eat the agents' tokens.
 	petsPath := paths.Pets()
 	if *demoMode {
 		petsPath = ""
 	}
 	petBook := pets.Open(petsPath, petSettings(configfile.At(paths.Config()), pets.Settings(paths.Config())))
-	st.Pet = petBook.View
+	dm.Pets = deck.PetFunc(petBook.View)
 	w.run("pets", func(ctx context.Context) {
 		petBook.Follow(st.Subscribe, func() []pets.Sight {
 			var out []pets.Sight

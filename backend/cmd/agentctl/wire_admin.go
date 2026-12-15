@@ -8,12 +8,13 @@ import (
 )
 
 // admin builds the admin API (Settings) and wires restarts through it.
-// needs: st, srv, self, logFile, ctl
+// needs: st, deckModel, srv, self, logFile, ctl
 // sets: adm
 func (w *wiring) admin() {
 	st, srv, self, logFile, ctl := w.st, w.srv, w.self, w.logFile, w.ctl
 
 	adm := newAdmin(st, srv, self, *logFile)
+	adm.Deck = w.deckModel
 	adm.ConfigProblem = w.cfg.problem()
 	wireRestart(adm, ctl, srv) // restart.go
 	w.adm = adm
@@ -24,15 +25,15 @@ func (w *wiring) admin() {
 var errDemoConfig = errors.New("a demo deck doesn't change config.json: stop it to change settings, or use its Settings page")
 
 // adminProjects hands the admin API what the daemon offers and gives the
-// store each agent's project.
-// needs: st, adm, usageEverySession
-// sets: adm.UsageEverySession, st.Project
+// deck's state each agent's project.
+// needs: deckModel, adm, usageEverySession
+// sets: adm.UsageEverySession, deckModel.Projects
 func (w *wiring) adminProjects() {
-	st, adm, usageEverySession := w.st, w.adm, w.usageEverySession
+	dm, adm, usageEverySession := w.deckModel, w.adm, w.usageEverySession
 
 	adm.UsageEverySession = usageEverySession
 	// Each agent's project, by its folder.
-	st.Project = adm.ProjectOf
+	dm.Projects = adm
 }
 
 // adminRoutes hands serve Bluetooth and the update checks, and gives the admin API the boards, the

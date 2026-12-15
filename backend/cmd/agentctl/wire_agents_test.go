@@ -43,7 +43,7 @@ func TestAgentsStoreShowsTelegramFilesByName(t *testing.T) {
 			prompt := "[Telegram] 1 message, 1 file 1. 26 Nov 2026 14:58: the logs file: " +
 				filepath.Join(home, "telegram", "default", "inbox", "2026-11-26", "145800-7", "01-payments-1105.log")
 			w.st.Update("t3l9qx", func(e *store.Entry) bool { e.A.LastPrompt = prompt; return true })
-			for _, a := range w.st.Snapshot().Agents {
+			for _, a := range w.deckModel.Snapshot().Agents {
 				if a.ID != "t3l9qx" {
 					continue
 				}

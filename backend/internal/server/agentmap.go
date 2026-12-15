@@ -17,7 +17,7 @@ func (s *Server) getMap(w http.ResponseWriter, r *http.Request) {
 // agentMap is the map of the agents the caller sees. Agents new to the map
 // get their spots (saved).
 func (s *Server) agentMap(r *http.Request) agentmap.Map {
-	agents := mapAgents(s.View(s.Store.Snapshot(), callerOf(r)).Agents)
+	agents := mapAgents(s.stateFor(r).Agents)
 	var pairs []links.Pair
 	if s.Links != nil {
 		pairs = s.Links.All()
@@ -68,7 +68,7 @@ func (s *Server) putPositions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Tidy up lays out the whole deck, whoever asks.
-	if err := s.Positions.Apply(m, mapAgents(s.Store.Snapshot().Agents)); err != nil {
+	if err := s.Positions.Apply(m, mapAgents(s.DeckModel().Snapshot().Agents)); err != nil {
 		writeErr(w, http.StatusInternalServerError, "the positions weren't saved: "+err.Error())
 		return
 	}

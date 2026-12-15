@@ -140,7 +140,7 @@ func (a *Admin) projectToday(w http.ResponseWriter, r *http.Request) {
 	var agents []model.Agent
 	var worked, gone map[string]time.Duration
 	if a.Store != nil {
-		agents = a.Store.Snapshot().Agents
+		agents = a.state().Agents
 		worked, gone = a.Store.Today(now)
 	}
 	y, m, d := now.Date()

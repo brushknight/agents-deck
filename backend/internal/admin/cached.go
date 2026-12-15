@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 )
 
 // Settings the service reads often, kept in memory: "stuck after"
@@ -78,7 +78,7 @@ type cachedSettings struct {
 
 func newCachedSettings() *cachedSettings {
 	return &cachedSettings{
-		stuck:    &cachedSetting[int]{from: intFrom("stuckAfter", int(store.DefaultStuckAfter/time.Minute), validStuckMinutes)},
+		stuck:    &cachedSetting[int]{from: intFrom("stuckAfter", int(deck.DefaultStuckAfter/time.Minute), validStuckMinutes)},
 		messages: &cachedSetting[bool]{from: boolFrom("countMessages", true)},
 	}
 }

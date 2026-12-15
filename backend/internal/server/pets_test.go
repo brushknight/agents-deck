@@ -3,6 +3,7 @@ package server
 import (
 	"testing"
 
+	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/pets"
 )
@@ -18,13 +19,13 @@ func TestHatchPet(t *testing.T) {
 	}
 	book := pets.Open("", nil)
 	s.Pets = book
-	s.Store.Pet = book.View
+	s.DeckModel().Pets = readdeck.PetFunc(book.View)
 	book.Feed([]pets.Sight{{ID: "a1", Session: "s1", Tokens: model.Tokens{Input: 10_000}}})
 	if c := do(h, "POST", "/v1/agents/a1/pet/hatch", "", panel).Code; c != 409 {
 		t.Errorf("an egg that isn't ready: %d", c)
 	}
 	book.Feed([]pets.Sight{{ID: "a1", Session: "s1", Tokens: model.Tokens{Input: 60_000}}})
-	if p := s.Store.Snapshot().Agents[0].Pet; p == nil || !p.Ready {
+	if p := s.DeckModel().Snapshot().Agents[0].Pet; p == nil || !p.Ready {
 		t.Fatalf("ready egg in the state: %+v", p)
 	}
 	if c := do(h, "POST", "/v1/agents/a1/pet/hatch", "", map[string]string{"Device": "viewer"}).Code; c != 403 {
@@ -36,7 +37,7 @@ func TestHatchPet(t *testing.T) {
 	if c := do(h, "POST", "/v1/agents/a1/pet/hatch", "", panel).Code; c != 204 {
 		t.Fatalf("hatch: %d", c)
 	}
-	if p := s.Store.Snapshot().Agents[0].Pet; p.Ready || p.Level != 1 || p.Name == "" {
+	if p := s.DeckModel().Snapshot().Agents[0].Pet; p.Ready || p.Level != 1 || p.Name == "" {
 		t.Errorf("hatched pet in the state: %+v", p)
 	}
 	if c := do(h, "POST", "/v1/agents/a1/pet/hatch", "", panel).Code; c != 409 {

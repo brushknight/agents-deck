@@ -23,7 +23,7 @@ func runNode(t *testing.T, d *deck) {
 
 // remote is deck d's view of another machine's agent with local id id.
 func remote(d *deck, id string) (model.Agent, bool) {
-	for _, a := range d.s.Store.Snapshot().Agents {
+	for _, a := range d.s.DeckModel().Snapshot().Agents {
 		if a.MachineTag != "" && len(a.ID) > len(id) && a.ID[:len(id)+1] == id+"@" {
 			return a, true
 		}
@@ -47,7 +47,7 @@ func TestIndexReplicates(t *testing.T) {
 		t.Fatalf("on attic: %+v", got)
 	}
 	// Its own agents carry its name now that a machine joined; reachable.
-	for _, x := range a.s.Store.Snapshot().Agents {
+	for _, x := range a.s.DeckModel().Snapshot().Agents {
 		if x.ID == "k3f9a2" && (x.Machine != "studio" || !x.Reachable) {
 			t.Errorf("on studio: %+v", x)
 		}
@@ -99,7 +99,7 @@ func TestIndexForgedRecordIgnored(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	for _, a := range b.s.Store.Snapshot().Agents {
+	for _, a := range b.s.DeckModel().Snapshot().Agents {
 		if a.Title == "taken over" {
 			t.Fatalf("forged record shown: %+v", a)
 		}
@@ -113,7 +113,7 @@ func TestIndexSingleMachineUnchanged(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	d.s.RunNode(ctx)
-	for _, a := range d.s.Store.Snapshot().Agents {
+	for _, a := range d.s.DeckModel().Snapshot().Agents {
 		if a.Machine != "" || a.MachineTag != "" || !a.Reachable {
 			t.Fatalf("%+v", a)
 		}

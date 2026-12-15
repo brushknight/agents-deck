@@ -16,7 +16,7 @@ import (
 // and its web API, through Server.Dispatch (same scopes, same audit log).
 type ServerDeck struct{ S *server.Server }
 
-func (d ServerDeck) Snapshot() model.State { return d.S.Store.Snapshot() }
+func (d ServerDeck) Snapshot() model.State { return d.S.DeckModel().Snapshot() }
 
 // Motion notes whether a board has a motion sensor (from its Hello).
 func (d ServerDeck) Motion(name string, on bool) {
@@ -25,8 +25,11 @@ func (d ServerDeck) Motion(name string, on bool) {
 	}
 }
 
-// View is the state as this board sees it (without agents another screen took: server.View).
-func (d ServerDeck) View(st model.State, viewer string) model.State { return d.S.View(st, viewer) }
+// View is the state as this board sees it (without agents another screen
+// took: the deck read model's View).
+func (d ServerDeck) View(st model.State, viewer string) model.State {
+	return d.S.DeckModel().View(st, viewer)
+}
 
 func (d ServerDeck) Changes() (<-chan struct{}, func()) {
 	ch, unsub := d.S.Store.Subscribe()

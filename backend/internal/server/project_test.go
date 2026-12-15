@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
@@ -14,7 +15,7 @@ import (
 func withProjects(s *Server) {
 	s.Store.Add(&store.Entry{A: model.Agent{ID: "hb1", Title: "harbor", Status: model.Idle, Tool: "claude", Cwd: "/home/dev/harbor/api"}})
 	s.Store.Add(&store.Entry{A: model.Agent{ID: "nw1", Title: "northwind", Status: model.Idle, Tool: "claude", Cwd: "/home/dev/northwind"}})
-	s.Store.Project = func(cwd string) (*model.Project, string) {
+	s.DeckModel().Projects = readdeck.ProjectFunc(func(cwd string) (*model.Project, string) {
 		switch {
 		case strings.HasPrefix(cwd, "/home/dev/harbor"):
 			return &model.Project{ID: "p00000001", Name: "Harbor"}, "/home/dev/harbor"
@@ -22,7 +23,7 @@ func withProjects(s *Server) {
 			return &model.Project{ID: "p00000002", Name: "Northwind"}, "/home/dev/northwind"
 		}
 		return nil, ""
-	}
+	})
 }
 
 // Each agent on /v1 carries its project and the folder it matched; an agent

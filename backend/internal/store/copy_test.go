@@ -20,7 +20,7 @@ func TestCopiesOwnTheirQuestion(t *testing.T) {
 			Picked: [][]int{{0}}, Answered: []bool{false}}})
 	s.Update("a1", func(e *Entry) bool { e.SetUsage("m1", "opus", model.Tokens{Input: 1}); return true })
 	e, _ := s.Get("a1")
-	snap := s.Snapshot()
+	snap := snapshotOf(s)
 	list := s.Entries()
 
 	var wg sync.WaitGroup

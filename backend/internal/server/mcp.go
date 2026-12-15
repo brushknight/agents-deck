@@ -240,7 +240,7 @@ func (s *Server) version() string {
 	if s.Store == nil {
 		return ""
 	}
-	return s.Store.Snapshot().Server.Version
+	return s.DeckModel().Snapshot().Server.Version
 }
 
 func toolResult(text string, isErr bool) map[string]any {
@@ -845,10 +845,14 @@ func toolListSessions(s *Server, who devices.Device, args mcpArgs) (string, erro
 
 // projectOf is the project a working folder is in (nil: none, or no projects).
 func (s *Server) projectOf(cwd string) *model.Project {
-	if s.Store == nil || s.Store.Project == nil || cwd == "" {
+	if s.Store == nil || cwd == "" {
 		return nil
 	}
-	p, _ := s.Store.Project(cwd)
+	projects := s.DeckModel().Projects
+	if projects == nil {
+		return nil
+	}
+	p, _ := projects.ProjectOf(cwd)
 	return p
 }
 

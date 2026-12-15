@@ -11,9 +11,9 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/magicview"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/stashtake"
+	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // The magic trick (docs/features.md): switched on in the deck's settings
@@ -117,34 +117,6 @@ func (s *Server) MagicChanged() {
 	}
 }
 
-// View is the state as viewer sees it: the giver without the taken agents,
-// and the giver and the receiver with their part in the trick.
-func (s *Server) View(st model.State, viewer string) model.State {
-	m := s.magic()
-	if !m.On || viewer != m.Giver && viewer != m.Receiver {
-		return st
-	}
-	s.held.mu.Lock()
-	ids, at := s.held.ids, s.held.at
-	s.held.mu.Unlock()
-	taken := len(ids) > 0 && time.Since(at) <= stashTTL
-	out := st
-	if viewer == m.Receiver {
-		out.Magic = &model.Magic{Role: "receiver", Taken: taken, Arrive: m.ReceiverArrive, Leave: m.ReceiverLeave}
-		return out
-	}
-	out.Magic = &model.Magic{Role: "giver", Taken: taken, Arrive: m.GiverArrive, Leave: m.GiverLeave}
-	if taken {
-		out.Agents = make([]model.Agent, 0, len(st.Agents))
-		for _, a := range st.Agents {
-			if !ids[a.ID] {
-				out.Agents = append(out.Agents, a)
-			}
-		}
-	}
-	return out
-}
-
 // postStash: POST /v1/stash {"ids": [...]} or {"all": true}, from the
 // receiver: take those agents, or the ones the giver shows; {"ids": []}
 // gives them back (this computer may give them back too).
@@ -170,7 +142,7 @@ func (s *Server) giverShows() []string {
 	s.held.mu.Lock()
 	view := s.held.view
 	s.held.mu.Unlock()
-	st := s.Store.Snapshot()
+	st := s.DeckModel().Snapshot()
 	have := map[string]bool{}
 	for _, a := range st.Agents {
 		have[a.ID] = true
@@ -214,6 +186,24 @@ type heldStash struct{ s *Server }
 func (h heldStash) Settings() (on bool, giver, receiver string) {
 	m := h.s.magic()
 	return m.On, m.Giver, m.Receiver
+}
+
+// Trick is the trick as the deck's read model shows it (deck.Trick):
+// what the receiver holds counts while it still says so (stashTTL).
+func (h heldStash) Trick() readdeck.TrickState {
+	m := h.s.magic()
+	if !m.On {
+		return readdeck.TrickState{}
+	}
+	h.s.held.mu.Lock()
+	ids, at := h.s.held.ids, h.s.held.at
+	h.s.held.mu.Unlock()
+	t := readdeck.TrickState{On: true, Giver: m.Giver, Receiver: m.Receiver,
+		GiverArrive: m.GiverArrive, GiverLeave: m.GiverLeave, ReceiverArrive: m.ReceiverArrive, ReceiverLeave: m.ReceiverLeave}
+	if len(ids) > 0 && time.Since(at) <= stashTTL {
+		t.Taken = ids
+	}
+	return t
 }
 
 func (h heldStash) Hold(holder string, ids []string) bool { return h.s.setStash(holder, ids) }

@@ -53,6 +53,7 @@ var commandBodies = map[string]struct {
 	"POST /v1/agents/{id}/handoff":            {`{"account": "work"}`, 501},
 	"POST /v1/agents/{id}/prompt":             {`{"text": "fix the failing test"}`, 501},
 	"GET /v1/agents/{id}/queue":               {"", 200},
+	"GET /v1/state":                           {"", 200},
 	"POST /v1/agents/{id}/queue/{qid}/cancel": {"", 404},
 }
 

@@ -36,7 +36,7 @@ func TestStoreRedactsAgentText(t *testing.T) {
 	if strings.Contains(string(b), secret) {
 		t.Fatalf("the secret is still in the agent: %s", b)
 	}
-	snap, _ := json.Marshal(s.Snapshot())
+	snap, _ := json.Marshal(snapshotOf(s))
 	if strings.Contains(string(snap), secret) {
 		t.Fatalf("the secret is still in the snapshot: %s", snap)
 	}

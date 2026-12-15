@@ -26,12 +26,12 @@ func (w *wiring) loadWebSession() error {
 }
 
 // server builds the /v1 server every transport goes through.
-// needs: st, ctl, webSession, cfg, book, petBook
+// needs: st, deckModel, ctl, webSession, cfg, book, petBook
 // sets: srv
 func (w *wiring) server() {
-	st, ctl, webSession, cfg, book, petBook := w.st, w.ctl, w.webSession, w.cfg, w.book, w.petBook
+	st, dm, ctl, webSession, cfg, book, petBook := w.st, w.deckModel, w.ctl, w.webSession, w.cfg, w.book, w.petBook
 
-	srv := &server.Server{Store: st, Ctl: ctl, Static: web.Static(),
+	srv := &server.Server{Store: st, Deck: dm, Ctl: ctl, Static: web.Static(),
 		WebSession: webSession, LocalAddr: cfg.LocalAddr, Hats: book, Pets: petBook,
 		Devices: &devices.Registry{Path: paths.Devices(), Files: filestore.JSON{}}, Audit: &devices.Audit{Path: paths.Audit()},
 		Tokens: &devices.Tokens{Path: paths.MCPTokens(), Files: filestore.JSON{}},

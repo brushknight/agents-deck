@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"os"
 	"path/filepath"
@@ -32,7 +33,8 @@ func fileDeck(t *testing.T, dir, tool string) (*Server, *turnCtl) {
 		st.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "sketch", Status: model.Running, Tool: tool}})
 	}
 	s.Store, ctl.st = st, st
-	st.Queued = s.Queue.Agents
+	s.Deck = readdeck.New(st) // the state of the deck it starts again from
+	s.Deck.Queued = readdeck.QueuedFunc(s.Queue.Agents)
 	return s, ctl
 }
 
@@ -443,7 +445,8 @@ func TestQueueHeldAtTheStartBeforeTheAgentIsSeen(t *testing.T) {
 	st.Close()
 	st.Load()
 	s2.Store, ctl2.st = st, st
-	st.Queued = s2.Queue.Agents
+	s2.Deck = readdeck.New(st) // the state of the deck it starts again from
+	s2.Deck.Queued = readdeck.QueuedFunc(s2.Queue.Agents)
 	if _, ok := st.Get("k3f9a2"); ok {
 		t.Fatal("the agent is on the deck at the start")
 	}

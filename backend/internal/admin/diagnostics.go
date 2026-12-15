@@ -73,7 +73,7 @@ func (a *Admin) Diagnose() Diagnostics {
 	d := Diagnostics{Started: a.Started.UTC(), Uptime: uptime(time.Since(a.Started)), DataDir: a.DataDir, LogFile: a.LogFile}
 	tools := map[string]int{}
 	if a.Store != nil {
-		for _, ag := range a.Store.Snapshot().Agents {
+		for _, ag := range a.state().Agents {
 			d.Agents++
 			t := ag.Tool
 			if ag.App != "" {
@@ -280,7 +280,7 @@ func (a *Admin) redactor() redactor {
 		add(strings.TrimSuffix(h, ".local"))
 	}
 	if a.Store != nil {
-		st := a.Store.Snapshot()
+		st := a.state()
 		add(st.Server.Name)
 		for _, ag := range st.Agents {
 			add(ag.Title)

@@ -20,6 +20,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
+	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/header"
@@ -58,7 +59,11 @@ type Config struct {
 }
 
 type Daemon struct {
-	Store    *store.Store
+	Store *store.Store
+	// Deck is the state the screens show (readmodel/deck): agent titles
+	// are kept apart from it, and the tmux headers draw it. nil: the
+	// store's agents with no other source.
+	Deck     *deck.Model
 	Cfg      Config
 	Agentctl string // absolute path of this binary, used in hook commands
 	// Isolated: a test deck (paths.Separate). It never watches or lists
@@ -612,9 +617,17 @@ func (d *Daemon) Create(o controller.CreateOpts) (string, error) {
 	return id, nil
 }
 
+// state is the deck's state, as the screens show it.
+func (d *Daemon) state() model.State {
+	if d.Deck != nil {
+		return d.Deck.Snapshot()
+	}
+	return deck.New(d.Store).Snapshot()
+}
+
 func (d *Daemon) uniqueTitle(base string) string {
 	taken := map[string]bool{}
-	for _, a := range d.Store.Snapshot().Agents {
+	for _, a := range d.state().Agents {
 		if a.Status != model.Exited {
 			taken[a.Title] = true
 		}

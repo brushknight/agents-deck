@@ -16,6 +16,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/admin"
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
+	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/demo"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
@@ -58,6 +59,7 @@ type wiring struct {
 	host, self       string
 
 	st                *store.Store
+	deckModel         *deck.Model // the state every screen reads; each area hands it its source
 	ctl               server.Controller
 	countMessages     func(*traffic.Log, func() bool) // the real deck only (not a demo)
 	lc                server.LocalController

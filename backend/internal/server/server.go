@@ -42,9 +42,11 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/queuecancel"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionadd"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionsrestore"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/deckstate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hatlist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/queuelist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
+	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
@@ -102,7 +104,11 @@ var (
 )
 
 type Server struct {
-	Store      *store.Store
+	Store *store.Store
+	// Deck is the deck's read model: the state every screen and transport
+	// reads, as each caller may see it (readmodel/deck). nil: one on Store,
+	// with no other source, built when first read (tests).
+	Deck       *readdeck.Model
 	Ctl        Controller
 	Static     fs.FS
 	WebSession string
@@ -198,6 +204,27 @@ type Server struct {
 	apiMux    http.Handler
 	busOnce   sync.Once
 	bus       *bus.Bus // the commands (commands.go)
+	deckOnce  sync.Once
+}
+
+// DeckModel is the deck's read model, with the magic trick's state the
+// server keeps (heldStash) as its Magic source.
+func (s *Server) DeckModel() *readdeck.Model {
+	s.deckOnce.Do(func() {
+		if s.Deck == nil {
+			s.Deck = readdeck.New(s.Store)
+		}
+		if s.Deck.Magic == nil {
+			s.Deck.Magic = heldStash{s}
+		}
+	})
+	return s.Deck
+}
+
+// stateFor is the deck's state as the caller of r sees it.
+func (s *Server) stateFor(r *http.Request) model.State {
+	d := s.DeckModel()
+	return d.View(d.Snapshot(), callerOf(r))
 }
 
 // sharedAPI is one API mux for in-process callers (Dispatch).
@@ -213,7 +240,12 @@ const sessionCookie = "agentsterm_session"
 func (s *Server) api() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/state", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, s.View(s.Store.Snapshot(), callerOf(r)))
+		st, err := bus.Ask[deckstate.DeckStateQuery, model.State](r.Context(), s.commands(), deckstate.DeckStateQuery{Caller: checked(r)})
+		if err != nil {
+			s.act(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, st)
 	})
 	mux.HandleFunc("GET /v1/events", s.events)
 	s.linkRoutes(mux)
@@ -574,7 +606,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		return true
 	}
 	send := func() bool {
-		b, _ := json.Marshal(s.View(s.Store.Snapshot(), callerOf(r)))
+		b, _ := json.Marshal(s.stateFor(r))
 		_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
 		if _, err := fmt.Fprintf(w, "event: state\ndata: %s\n\n", b); err != nil {
 			return false
@@ -853,7 +885,7 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 			Agent     model.Agent `json:"agent"`
 		}
 		var out []row
-		for _, a := range s.Store.Snapshot().Agents {
+		for _, a := range s.DeckModel().Snapshot().Agents {
 			if e, ok := s.Store.Get(a.ID); ok {
 				out = append(out, row{e.SessionID, e.Sim, a})
 			}

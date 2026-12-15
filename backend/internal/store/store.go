@@ -14,7 +14,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
-	"github.com/brushknight/agents-deck/backend/internal/limits"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -47,47 +46,9 @@ type Store struct {
 	// Load. "": prompts are kept as they are.
 	Telegram string
 
-	// Hat gives each agent its hat by working folder (nil: no hats).
-	Hat func(cwd string) *model.Hat
-	// Account gives each agent its Claude account, from the account it was
-	// started in or its transcript's folder (nil: accounts aren't shown).
-	Account func(name, transcript string) *model.Account
-	// Project gives each agent its project and the project folder it
-	// matched, by working folder, from memory (nil: no projects).
-	Project func(cwd string) (*model.Project, string)
-	// Queued counts each agent's queued prompts (nil: no queue).
-	Queued func() map[string]int
-	// Pet gives each agent its pet (nil, or a nil answer: pets are off).
-	Pet func(a model.Agent) *model.Pet
-
-	// Slow says which agents are in background mode and by whom
-	// (cpuguard.ByGuard or ByYou), and each agent's CPU use while the
-	// computer is busy (cpuguard.Slower.Use). nil: neither.
-	Slow func() (slowedBy map[string]string, cpu map[string]float64)
-
-	// Limits is each account's usage limits, as the tools last reported
-	// them (nil: none are kept).
-	Limits func() []model.Limits
-	// Notices is what needs you outside an agent (nil: nothing can). Call
-	// Touch when its answer changes.
-	Notices model.NoticeSource
-	// Multi-node: Machine is this machine's name ("" without other machines:
-	// its agents then carry none); Remote is the other machines' agents, shown
-	// after this machine's own (nil: none).
-	Machine func() string
-	Remote  func() []model.Agent
-
-	// ProjectByID is the project with this id (nil: none), for an agent whose
-	// project was set by hand or by an agent. nil: such agents have none.
-	ProjectByID func(id string) *model.Project
 	// Removed is told the id of an agent that was removed (not one mirrored
 	// from another app that went away), after it went: its links go too.
 	Removed func(id string)
-
-	// StuckAfter is how long one of this machine's agents may work or wait
-	// with no status change before it is stuck (nil or 0: never). Other
-	// machines' agents come with their own machine's answer.
-	StuckAfter func() time.Duration
 
 	// The "Needs you" grid (attention.go): the clock and the random free
 	// spot (tests set both), how long an agent stays after it stops needing
@@ -450,104 +411,9 @@ func (s *Store) FindBySession(sid string) string {
 	return ""
 }
 
-func (s *Store) Snapshot() model.State { return s.snapshot(true) }
-
-// LocalSnapshot is Snapshot without other machines' agents: what this
-// machine owns (and pushes to them).
-func (s *Store) LocalSnapshot() model.State { return s.snapshot(false) }
-
-func (s *Store) snapshot(withRemote bool) model.State {
-	s.mu.Lock()
-	agents := make([]model.Agent, 0, len(s.entries))
-	type where struct {
-		account, transcript string
-		projectSet          bool // its project was set by hand or by an agent
-		projectID           string
-	}
-	places := make([]where, 0, len(s.entries))
-	for _, e := range s.entries {
-		a := ownCopy(e.A)
-		a.Rank = e.RankOf()
-		agents = append(agents, a)
-		places = append(places, where{e.Account, e.Transcript, e.ProjectSet, e.ProjectID})
-	}
-	hat, account, project, queued, slow, pet, lims := s.Hat, s.Account, s.Project, s.Queued, s.Slow, s.Pet, s.Limits
-	projectByID := s.ProjectByID
-	machine, remote, notices := s.Machine, s.Remote, s.Notices
-	stuckAfter := s.StuckAfter
-	s.mu.Unlock()
-	var after time.Duration
-	if stuckAfter != nil {
-		after = stuckAfter()
-	}
-	var counts map[string]int
-	if queued != nil {
-		counts = queued()
-	}
-	var slowedBy map[string]string
-	var cpu map[string]float64
-	if slow != nil {
-		slowedBy, cpu = slow()
-	}
-	var ls []model.Limits
-	if lims != nil {
-		ls = lims()
-	}
-	now := s.now()
-	for i := range agents {
-		agents[i].Stuck = Stuck(agents[i], now, after)
-		agents[i].Queued = counts[agents[i].ID]
-		by := slowedBy[agents[i].ID]
-		agents[i].Slowed, agents[i].SlowedByYou, agents[i].CPU = by != "", by == "you", cpu[agents[i].ID]
-		if hat != nil {
-			agents[i].Hat = hat(agents[i].Cwd)
-		}
-		if account != nil && agents[i].Tool == "claude" {
-			agents[i].Account = account(places[i].account, places[i].transcript)
-		}
-		if pet != nil {
-			agents[i].Pet = pet(agents[i])
-		}
-		switch {
-		case places[i].projectSet:
-			agents[i].Project, agents[i].ProjectFolder = nil, ""
-			if places[i].projectID != "" && projectByID != nil {
-				agents[i].Project = projectByID(places[i].projectID)
-			}
-		case project != nil:
-			agents[i].Project, agents[i].ProjectFolder = project(agents[i].Cwd)
-		}
-		agents[i].OutUntil = limits.OutUntil(ls, agents[i], now)
-		agents[i].Reachable = true
-		if machine != nil {
-			agents[i].Machine = machine()
-		}
-	}
-	sort.Slice(agents, func(i, j int) bool { return agents[i].Slot < agents[j].Slot })
-	if withRemote && remote != nil {
-		// Other machines' agents after this machine's own, in their order.
-		// (Their place on the board comes with the shared layout.)
-		next := 0
-		for _, a := range agents {
-			next = max(next, a.Slot+1)
-		}
-		for _, a := range remote() {
-			a.Slot, a.AttentionSlot = next, 0
-			next++
-			agents = append(agents, a)
-		}
-	}
-	var ns []model.Notice
-	if notices != nil {
-		ns = notices.Notices()
-	}
-	return model.State{
-		Server:  model.Server{Name: s.Name, Version: s.Version, Time: time.Now().UTC()},
-		Agents:  agents,
-		Limits:  ls,
-		Notices: ns,
-	}
-}
+// Names is the deck's name and version (Name, Version), for the state's
+// server part.
+func (s *Store) Names() (name, version string) { return s.Name, s.Version }
 
 // NewID returns a short random id ([a-z0-9]{6}).
 func NewID() string {

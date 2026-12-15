@@ -7,6 +7,7 @@ import (
 	"log"
 	"strings"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/demo"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
@@ -20,11 +21,12 @@ import (
 // agents builds the store and what fills it: a demo fleet, or the daemon
 // and its watchers.
 // needs: the flags, cfg, host, self
-// sets: st, ctl, countMessages, lc, fleet, usageEverySession
+// sets: st, deckModel (deckModel.Limits on a real deck), ctl, countMessages, lc, fleet, usageEverySession
 func (w *wiring) agents() error {
 	demoMode, still, fixture, cfg, host, self := w.demoMode, w.still, w.fixture, w.cfg, w.host, w.self
 
 	var st *store.Store
+	var dm *deck.Model
 	var ctl server.Controller
 	var countMessages func(*traffic.Log, func() bool) // the real deck only (not a demo)
 	var lc server.LocalController
@@ -46,6 +48,7 @@ func (w *wiring) agents() error {
 		if d.Name != "" {
 			st.Name = d.Name // the dataset names the deck
 		}
+		dm = deck.New(st)
 		d.Still = *still
 		fleet = d
 		w.run("demo fleet", d.Run)
@@ -58,6 +61,9 @@ func (w *wiring) agents() error {
 		if err != nil {
 			return err
 		}
+		dm = deck.New(st)
+		dm.Limits = deck.LimitsFunc(d.LimitsState)
+		d.Deck = dm
 		d.Isolated = paths.Separate()
 		if d.Isolated {
 			log.Printf("test deck (%s): not watching other apps (Orca, cmux, herdr, Codex, Claude sessions started elsewhere)", paths.Data())
@@ -84,19 +90,19 @@ func (w *wiring) agents() error {
 		ctl, lc = d, d
 	}
 
-	w.st, w.ctl, w.countMessages, w.lc, w.fleet, w.usageEverySession = st, ctl, countMessages, lc, fleet, usageEverySession
+	w.st, w.deckModel, w.ctl, w.countMessages, w.lc, w.fleet, w.usageEverySession = st, dm, ctl, countMessages, lc, fleet, usageEverySession
 	return nil
 }
 
 // stuck watches for agents stuck longer than the setting.
-// needs: st, adm
-// sets: st.StuckAfter
+// needs: deckModel, adm
+// sets: deckModel.StuckAfter
 func (w *wiring) stuck() {
-	st, adm := w.st, w.adm
+	dm, adm := w.deckModel, w.adm
 
 	// Stuck agents: the setting, and a watcher for the time passing.
-	st.StuckAfter = adm.StuckAfter
-	w.run("stuck agents", st.WatchStuck)
+	dm.StuckAfter = adm
+	w.run("stuck agents", dm.WatchStuck)
 }
 
 // demoHats gives a demo agent its hat: one picked by hand on a screen, else

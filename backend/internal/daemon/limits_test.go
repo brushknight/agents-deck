@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
@@ -21,9 +22,11 @@ func TestLimitsOnState(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := store.New(nil, "test", "0")
-	st.Account = accounts.Of
+	view := deck.New(st)
+	view.Accounts = deck.AccountFunc(accounts.Of)
 	d := &Daemon{Store: st}
 	d.startLimits()
+	view.Limits = deck.LimitsFunc(d.LimitsState)
 	defer func() { claude.LimitHit = nil }()
 
 	resets := time.Now().Add(48 * time.Hour).Unix()
@@ -41,7 +44,7 @@ func TestLimitsOnState(t *testing.T) {
 	work := &store.Entry{Account: "work"}
 	work.A.ID, work.A.Tool, work.A.Model = "w1", "claude", "claude-opus-5-5"
 	st.Add(work)
-	snap := st.Snapshot()
+	snap := view.Snapshot()
 	if len(snap.Limits) != 2 {
 		t.Fatalf("limits: %+v", snap.Limits)
 	}

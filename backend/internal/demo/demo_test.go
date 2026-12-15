@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -41,7 +42,7 @@ func TestDemoNeedsYouGrid(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]int{"k3f9a2": 1, "h0m3l4": 2, "d0cs1t": 3, "t3st5a": 4, "k8sn0d": 5, "4uthfl": 6, "plug1n": 7, "fw0t4x": 8}
-	for _, a := range st.Snapshot().Agents {
+	for _, a := range deck.New(st).Snapshot().Agents {
 		if a.AttentionSlot != want[a.ID] {
 			t.Errorf("%s (%s): attentionSlot %d, want %d", a.ID, a.Status, a.AttentionSlot, want[a.ID])
 		}
@@ -123,7 +124,7 @@ func TestDemoInterrupt(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := 0
-	for _, a := range st.Snapshot().Agents {
+	for _, a := range deck.New(st).Snapshot().Agents {
 		if a.Status != model.Running && a.Status != model.Waiting {
 			continue
 		}
