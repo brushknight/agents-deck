@@ -115,4 +115,10 @@ func TestBodyRedactedBeforeTheCut(t *testing.T) {
 	if t2 := redact.String(p.Title); strings.Contains(strings.ToLower(t2), "sk-ant-api03-zq9x") {
 		t.Fatalf("the note shows part of the key: %q", t2)
 	}
+	// A random-looking token is known by its mixed case: lower cased first,
+	// it would pass as a word.
+	p = bodyPrompt(&model.Prompt{Title: "needs you"}, "Use Zq9xW2mPLk7Rt4Vb8Nc1Hd6Fg3Js5Ka0 for it?")
+	if t2 := redact.String(p.Title); strings.Contains(t2, "zq9xw2mp") {
+		t.Fatalf("the note was lower cased before redaction: %q", t2)
+	}
 }

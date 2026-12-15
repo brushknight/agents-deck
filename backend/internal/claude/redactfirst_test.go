@@ -56,6 +56,12 @@ func TestRedactedBeforeTheCut(t *testing.T) {
 	screen := "────────────────\n " + cutInKey(200) + "\n ❯ 1. Yes\n   2. No\n"
 	p := ScreenPrompt(&sessions.Entry{}, "", screen, "cmux")
 	noKey(t, "screen question", p.Title)
+	// A random-looking token is known by its mixed case: lower cased first, it
+	// would pass as a word.
+	p = ScreenPrompt(&sessions.Entry{}, "", "────────────────\n Use Zq9xW2mPLk7Rt4Vb8Nc1Hd6Fg3Js5Ka0 for it?\n ❯ 1. Yes\n   2. No\n", "cmux")
+	if strings.Contains(redact.String(p.Title), "zq9xw2mp") {
+		t.Errorf("screen question lower cased before redaction: %q", p.Title)
+	}
 	_, detail := ScreenQuestion("────────────────\n " + cutInKey(2000) + "\n which one?\n ❯ 1. Yes\n   2. No\n")
 	noKey(t, "screen question detail", detail)
 
