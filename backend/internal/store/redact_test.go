@@ -81,7 +81,7 @@ func TestStoreRedactsIntoNewValues(t *testing.T) {
 	er := &model.ErrInfo{Message: "API Error: " + secret}
 	stop := make(chan struct{})
 	done := make(chan bool)
-	go func() { // a reader holding what it built, and taking snapshots
+	go func() { // a reader holding what it built, and taking copies
 		seen := true
 		for {
 			select {
@@ -91,7 +91,8 @@ func TestStoreRedactsIntoNewValues(t *testing.T) {
 			default:
 			}
 			seen = seen && strings.Contains(act.Detail, secret) && strings.Contains(er.Message, secret)
-			for _, a := range s.Snapshot().Agents {
+			for _, e := range s.Entries() {
+				a := e.A
 				if a.Error != nil {
 					_ = a.Error.Message
 				}
