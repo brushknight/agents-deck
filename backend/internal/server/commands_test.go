@@ -54,6 +54,22 @@ var commandBodies = map[string]struct {
 	"POST /v1/agents/{id}/prompt":             {`{"text": "fix the failing test"}`, 501},
 	"GET /v1/agents/{id}/queue":               {"", 200},
 	"POST /v1/agents/{id}/queue/{qid}/cancel": {"", 404},
+	"GET /v1/links":                           {"", 200},
+	"PUT /v1/links/{a}/{b}":                   {"", 404}, // the test server keeps no links
+	"DELETE /v1/links/{a}/{b}":                {"", 404},
+	"PUT /v1/agents/{id}/rank":                {`{"rank": 60}`, 204},
+	"PUT /v1/agents/{id}/project":             {`{"project": null}`, 204},
+}
+
+// noRoute is each query on the bus with no route of its own, and the routes
+// it reads: it needs what they need.
+var noRoute = map[string][]string{
+	"MCP get_hierarchy": {"GET /v1/state", "GET /v1/links"},
+}
+
+// routePath is the path of route pattern, with made-up ids.
+func routePath(pattern string) string {
+	return strings.NewReplacer("{id}", "a1", "{session}", "s1", "{qid}", "q1", "{a}", "a1", "{b}", "b2").Replace(pattern)
 }
 
 // The commands on the bus that only MCP sends: no route, so their name is
@@ -79,12 +95,25 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 	boss, _ := s.Devices.Get("boss")
 	var names []string
 	for _, m := range s.commands().Messages() {
+		if reads, ok := noRoute[m.Name()]; ok {
+			need := access.View
+			for _, r := range reads {
+				method, pattern, _ := strings.Cut(r, " ")
+				if n := NeedScope(method, routePath(pattern)); !need.Allows(n) {
+					need = n
+				}
+			}
+			if m.Need() != need {
+				t.Errorf("%s needs %s on the bus and %s on the routes it reads", m.Name(), m.Need(), need)
+			}
+			continue
+		}
 		names = append(names, m.Name())
 		if _, ok := toolCommands[m.Name()]; ok {
 			continue
 		}
 		method, pattern, _ := strings.Cut(m.Name(), " ")
-		path := strings.NewReplacer("{id}", "a1", "{session}", "s1", "{qid}", "q1").Replace(pattern)
+		path := routePath(pattern)
 		if need := NeedScope(method, path); m.Need() != need {
 			t.Errorf("%s needs %s on the bus and %s on its route", m.Name(), m.Need(), need)
 		}
@@ -100,8 +129,11 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 		if _, ok := toolCommands[m.Name()]; ok {
 			continue
 		}
+		if _, ok := noRoute[m.Name()]; ok {
+			continue
+		}
 		method, pattern, _ := strings.Cut(m.Name(), " ")
-		path := strings.NewReplacer("{id}", "a1", "{session}", "s1").Replace(pattern)
+		path := routePath(pattern)
 		if code, out := bare.Dispatch(boss, method, path, []byte(commandBodies[m.Name()].body)); code != http.StatusInternalServerError || !strings.Contains(string(out), "no handler") {
 			t.Errorf("%s doesn't go through the bus: %d %s", m.Name(), code, out)
 		}
@@ -130,7 +162,7 @@ func TestCommandsRefuseAnEncodedPath(t *testing.T) {
 		}
 		n++
 		method, pattern, _ := strings.Cut(m.Name(), " ")
-		path := strings.NewReplacer("{id}", "a1", "{session}", "s1").Replace(pattern)
+		path := routePath(pattern)
 		i := strings.LastIndexAny(path, "abcdefghijklmnopqrstuvwxyz")
 		encoded := fmt.Sprintf("%s%%%02X%s", path[:i], path[i], path[i+1:])
 		body := commandBodies[m.Name()].body
@@ -162,6 +194,25 @@ func sameSet(a, b []string) bool {
 	return len(a) == len(b)
 }
 
+// A message that writes its own audit action names no single agent: the
+// agent it would wait for and the action it writes can't disagree.
+func TestActedIsNeverAimed(t *testing.T) {
+	s, _ := newTestServer()
+	n := 0
+	for _, m := range s.commands().Messages() {
+		if _, acted := m.(bus.Acted); !acted {
+			continue
+		}
+		n++
+		if _, aimed := m.(bus.Aimed); aimed {
+			t.Errorf("%s is Acted and Aimed", m.Name())
+		}
+	}
+	if n == 0 {
+		t.Fatal("no Acted message on the bus")
+	}
+}
+
 // A request no listener checked has no scope: the bus refuses every
 // command on it.
 func TestCommandsNeedACheckedCaller(t *testing.T) {
@@ -170,8 +221,11 @@ func TestCommandsNeedACheckedCaller(t *testing.T) {
 		if _, ok := toolCommands[m.Name()]; ok {
 			continue // no route; TestToolCommands checks them
 		}
+		if _, ok := noRoute[m.Name()]; ok {
+			continue
+		}
 		method, pattern, _ := strings.Cut(m.Name(), " ")
-		path := strings.NewReplacer("{id}", "a1", "{session}", "s1", "{qid}", "q1").Replace(pattern)
+		path := routePath(pattern)
 		if w := do(s.api(), method, path, commandBodies[m.Name()].body, nil); w.Code != http.StatusForbidden {
 			t.Errorf("%s with no caller: %d %s", m.Name(), w.Code, w.Body)
 		}

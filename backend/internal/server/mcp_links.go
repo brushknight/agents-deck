@@ -1,18 +1,21 @@
 package server
 
 import (
-	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hierarchyget"
+	linksvc "github.com/brushknight/agents-deck/backend/internal/application/services/link"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -58,15 +61,6 @@ func init() {
 	mcpToolFuncs["set_rank"] = toolSetRank
 	mcpToolFuncs["set_project"] = toolSetProject
 	mcpTools = append(mcpTools, linkTools...)
-}
-
-// callingAgent is the agent an MCP call comes from ("" when the deck can't
-// tell): who's name is mcp:<token>/<agent id>.
-func callingAgent(who devices.Device) string {
-	if c := access.ParseCaller(who.Name); c.Kind == access.KindToken {
-		return c.Agent
-	}
-	return ""
 }
 
 func linkPath(a mcpArgs) (string, error) {
@@ -156,22 +150,11 @@ func (s *Server) linkGraph(who devices.Device, on map[string]model.Agent) (map[s
 	if err != nil {
 		return nil, err
 	}
-	var r struct{ Links [][2]string }
+	var r struct{ Links []links.Pair }
 	if err := json.Unmarshal(out, &r); err != nil {
 		return nil, err
 	}
-	g := map[string][]string{}
-	for _, l := range r.Links {
-		if _, ok := on[l[0]]; !ok {
-			continue
-		}
-		if _, ok := on[l[1]]; !ok {
-			continue
-		}
-		g[l[0]] = append(g[l[0]], l[1])
-		g[l[1]] = append(g[l[1]], l[0])
-	}
-	return g, nil
+	return linksvc.Graph(r.Links, on), nil
 }
 
 // sidesOf splits id's links by rank, each side highest rank first.
@@ -196,16 +179,7 @@ func sidesOf(id string, g map[string][]string, on map[string]model.Agent) *linkS
 }
 
 // byRank sorts ids highest rank first, then by id.
-func byRank(ids []string, on map[string]model.Agent) []string {
-	out := slices.Clone(ids)
-	slices.SortFunc(out, func(a, b string) int {
-		if c := cmp.Compare(on[b].Rank, on[a].Rank); c != 0 {
-			return c
-		}
-		return cmp.Compare(a, b)
-	})
-	return out
-}
+func byRank(ids []string, on map[string]model.Agent) []string { return linksvc.ByRank(ids, on) }
 
 // inProject: a is in project (its name, any case, or its id); "" is every agent.
 func inProject(a model.Agent, project string) bool {
@@ -213,106 +187,18 @@ func inProject(a model.Agent, project string) bool {
 }
 
 func toolGetHierarchy(s *Server, who devices.Device, a mcpArgs) (string, error) {
-	root := a.str("agent_id")
-	if root == "" {
-		root = callingAgent(who)
+	out, err := bus.Ask[hierarchyget.HierarchyGetQuery, string](context.Background(), s.commands(),
+		hierarchyget.HierarchyGetQuery{AgentID: a.str("agent_id"), Caller: deviceCaller(who)})
+	if errors.Is(err, apperrors.ErrForbidden) {
+		return "", errors.New(err.Error() + ": create a token with a wider scope in Settings, MCP")
 	}
-	list, err := s.agents(who)
-	if err != nil {
-		return "", err
-	}
-	on := make(map[string]model.Agent, len(list))
-	for _, ag := range list {
-		on[ag.ID] = ag
-	}
-	if _, ok := on[root]; root != "" && !ok {
-		return "", fmt.Errorf("no agent %s on the deck: list_agents shows the ids", root)
-	}
-	g, err := s.linkGraph(who, on)
-	if err != nil {
-		return "", err
-	}
-	if root == "" {
-		// Nobody to start from (claude.ai, the desktop app, a token used
-		// outside the deck): start from the top of every tree.
-		return hierarchy(tops(g, on), g, on, time.Now()), nil
-	}
-	return hierarchy([]string{root}, g, on, time.Now()), nil
+	return out, err
 }
 
 // tops is every agent with no link to a higher rank, highest rank first.
-func tops(g map[string][]string, on map[string]model.Agent) []string {
-	var out []string
-	for id, a := range on {
-		top := true
-		for _, o := range g[id] {
-			if _, ok := on[o]; ok && on[o].Rank > a.Rank {
-				top = false
-				break
-			}
-		}
-		if top {
-			out = append(out, id)
-		}
-	}
-	return byRank(out, on)
-}
+func tops(g map[string][]string, on map[string]model.Agent) []string { return linksvc.Tops(g, on) }
 
-// hierarchy writes the tree below each of roots: each agent's links of
-// lower rank, all the way down (ranks fall at every step, so it ends). An
-// agent reached a second time is named, not repeated. One root also lists
-// the agents linked with it at the same or a higher rank.
+// hierarchy writes the tree below each of roots (linksvc.Tree).
 func hierarchy(roots []string, g map[string][]string, on map[string]model.Agent, now time.Time) string {
-	var b strings.Builder
-	seen := map[string]bool{}
-	var walk func(id string, depth int)
-	walk = func(id string, depth int) {
-		b.WriteString(strings.Repeat("  ", depth))
-		if seen[id] {
-			fmt.Fprintf(&b, "%s (again)\n", id)
-			return
-		}
-		seen[id] = true
-		b.WriteString(hierarchyLine(on[id], now) + "\n")
-		for _, o := range byRank(g[id], on) {
-			if _, ok := on[o]; ok && on[o].Rank < on[id].Rank {
-				walk(o, depth+1)
-			}
-		}
-	}
-	for _, r := range roots {
-		walk(r, 0)
-	}
-	switch {
-	case len(roots) == 0:
-		return "(no agents)\n"
-	case len(roots) > 1:
-		return b.String()
-	case len(seen) == 1:
-		b.WriteString("  (nobody below)\n")
-	}
-	var conn []string
-	for _, o := range byRank(g[roots[0]], on) {
-		if _, ok := on[o]; ok && on[o].Rank >= on[roots[0]].Rank {
-			conn = append(conn, hierarchyLine(on[o], now))
-		}
-	}
-	if len(conn) > 0 {
-		b.WriteString("connected, same or higher rank:\n")
-		for _, l := range conn {
-			b.WriteString("  " + l + "\n")
-		}
-	}
-	return b.String()
-}
-
-func hierarchyLine(a model.Agent, now time.Time) string {
-	l := fmt.Sprintf("%s %q %s rank %d", a.ID, a.Title, a.Status, a.Rank)
-	if a.Status == model.Waiting && !a.StatusSince.IsZero() {
-		l += " waited " + now.Sub(a.StatusSince).Round(time.Minute).String()
-	}
-	if a.Stuck {
-		l += " stuck"
-	}
-	return l
+	return linksvc.Tree(roots, g, on, now)
 }
