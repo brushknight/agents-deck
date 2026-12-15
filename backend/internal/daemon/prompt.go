@@ -43,6 +43,17 @@ func (d *Daemon) Type(id, text string) error {
 	return d.stampActive(id, err)
 }
 
+// PromptHeld is Prompt for a caller that holds the agent's lock already
+// (the bus, the queue worker: controller.HeldPrompter).
+func (d *Daemon) PromptHeld(id, text string, interrupt bool) error {
+	return d.stampActive(id, d.prompt(id, text, interrupt, false))
+}
+
+// TypeHeld is Type for a caller that holds the agent's lock already.
+func (d *Daemon) TypeHeld(id, text string) error {
+	return d.stampActive(id, d.prompt(id, text, false, true))
+}
+
 // prompt checks that the agent can take the prompt, then types it. The
 // caller holds the agent's lock, so nothing else acts on it in between.
 func (d *Daemon) prompt(id, text string, interrupt, ahead bool) error {
