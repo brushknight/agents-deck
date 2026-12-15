@@ -109,6 +109,9 @@ type Daemon struct {
 }
 
 func New(st *store.Store, cfg Config, agentctl string) (*Daemon, error) {
+	if Files == nil { // serve sets it; without it history.json and the watched lists can't be read
+		return nil, errors.New("daemon: no Files to keep history.json, watched.json and offdeck.json in")
+	}
 	d := &Daemon{Store: st, Cfg: cfg, Agentctl: agentctl}
 	b, err := claude.HooksSettings(agentctl)
 	if err != nil {

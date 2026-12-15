@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,6 +25,8 @@ type fakeServer struct {
 	up    bool
 	calls []string
 	argv  map[string][]string // the last argv each session was started with
+	fail  bool                // Start fails: tmux couldn't start the session
+	busy  int                 // a stopped pane's process lives this many more checks
 }
 
 func newFakeServer() *fakeServer {
@@ -35,6 +39,9 @@ func (f *fakeServer) Start(name, dir string, env, argv []string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.note("start " + name)
+	if f.fail {
+		return errors.New("made-up: tmux couldn't start it")
+	}
 	f.alive[name], f.up, f.argv[name] = true, true, argv
 	return nil
 }
@@ -64,7 +71,16 @@ func (f *fakeServer) Kill(name string) error {
 	delete(f.alive, name)
 	return nil
 }
-func (f *fakeServer) Alive(int) bool { return false }
+func (f *fakeServer) Alive(int) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.busy > 0 {
+		f.busy--
+		f.note("still running")
+		return true
+	}
+	return false
+}
 func (f *fakeServer) Sessions() map[string]bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -110,7 +126,11 @@ func (f *fakeAccounts) CopySession(tr string, from, to launcher.Account) (string
 type accountCommands struct{ standInCommands }
 
 func (c accountCommands) Claude(title string, acc launcher.Account, session []string) []string {
-	return c.Login(append([]string{"CLAUDE_CONFIG_DIR=" + acc.Dir, "claude"}, session...))
+	argv := []string{"CLAUDE_CONFIG_DIR=" + acc.Dir, "claude"}
+	if title != "" {
+		argv = append(argv, "--name", title)
+	}
+	return c.Login(append(argv, session...))
 }
 func (accountCommands) AccountOf(account, transcript string) launcher.Account {
 	if account == "work" {
@@ -362,7 +382,8 @@ func TestMarkLostFollowsTheRestoreSetting(t *testing.T) {
 		l.AutoRestore = func() bool { return auto }
 		l.Store.Add(&store.Entry{Session: store.Tmux("a-lost01"), A: model.Agent{ID: "lost01", Tool: "shell", Status: model.Exited}})
 		l.Store.Add(&store.Entry{Session: store.Tmux("a-sim003"), Sim: true, A: model.Agent{ID: "sim003", Tool: "claude", Status: model.Exited}})
-		l.MarkLost([]string{"lost01", "sim003"}, "made-up: server stopped")
+		l.Store.Add(&store.Entry{External: true, SessionID: sessA, A: model.Agent{ID: "w4tch2", Tool: "claude", Status: model.Idle, External: true}})
+		l.MarkLost([]string{"lost01", "sim003", "w4tch2"}, "made-up: server stopped")
 		if due := len(l.restoreSignal()) == 1; due != auto {
 			t.Errorf("restore auto %v: a restore due %v", auto, due)
 		}
@@ -371,6 +392,9 @@ func TestMarkLostFollowsTheRestoreSetting(t *testing.T) {
 		}
 		if e, _ := l.Store.Get("sim003"); e.A.Lost {
 			t.Error("a simulated agent is lost")
+		}
+		if e, _ := l.Store.Get("w4tch2"); e.A.Lost {
+			t.Error("a session started by hand is lost")
 		}
 	}
 }
@@ -387,5 +411,107 @@ func TestStartResumedShowsThePromptRedacted(t *testing.T) {
 	e, _ := l.Store.Get(id)
 	if strings.Contains(e.A.LastPrompt, "sk-ant-api03") || e.A.LastPrompt == "" || !srv.Has(e.TmuxName) {
 		t.Errorf("last prompt %q", e.A.LastPrompt)
+	}
+}
+
+// With restore "auto", agents lost with the server come back on their own,
+// a moment after the loss is noticed.
+func TestAutoRestoreBringsThemBack(t *testing.T) {
+	l, srv, _ := newLifecycle(t)
+	l.AutoRestore = func() bool { return true }
+	l.Store.Add(&store.Entry{Session: store.Tmux("a-auto01"), A: model.Agent{ID: "auto01", Tool: "shell", Status: model.Exited, Cwd: t.TempDir()}})
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() { l.AutoRestores(ctx); close(ended) }()
+	defer func() { cancel(); <-ended }()
+	l.MarkLost([]string{"auto01"}, "made-up: server stopped")
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if e, _ := l.Store.Get("auto01"); !e.A.Lost && srv.Has("a-auto01") {
+			return
+		}
+	}
+	t.Fatal("the lost agent never came back")
+}
+
+// When tmux can't start the session, no agent is left on the deck.
+func TestCreateLeavesNothingWhenTmuxFails(t *testing.T) {
+	l, srv, _ := newLifecycle(t)
+	srv.fail = true
+	for _, tool := range []string{"claude", "shell"} {
+		if id, err := l.Create(controller.CreateOpts{Dir: t.TempDir(), Tool: tool}); err == nil {
+			t.Errorf("%s: started %q", tool, id)
+		}
+	}
+	if n := len(l.Store.Entries()); n != 0 {
+		t.Errorf("%d agents left on the deck", n)
+	}
+	if _, err := l.StartResumed(sessA, t.TempDir(), "made-up", "", "", acctHome, ""); err == nil || len(l.Store.Entries()) != 0 {
+		t.Errorf("a resumed session that never started stayed: %v", err)
+	}
+}
+
+// Hand over waits for Claude to exit before it starts it again in the
+// other account: its last lines belong in the copy.
+func TestHandoffWaitsForClaudeToExit(t *testing.T) {
+	l, srv, _ := newLifecycle(t)
+	dir := t.TempDir()
+	l.Store.Add(&store.Entry{Session: store.Tmux("a-h4nd02"), SessionID: sessA, Account: "work", Transcript: "/made-up/work/" + sessA + ".jsonl",
+		A: model.Agent{ID: "h4nd02", Tool: "claude", Status: model.Idle, Cwd: dir}})
+	srv.Start("a-h4nd02", dir, nil, nil)
+	srv.busy = 2
+	if _, err := l.Handoff("h4nd02", "home"); err != nil {
+		t.Fatal(err)
+	}
+	if log := strings.Join(srv.log(), ", "); log != "start a-h4nd02, kill a-h4nd02, still running, still running, start a-h4nd02" {
+		t.Errorf("tmux: %s", log)
+	}
+}
+
+// Resume brings back an ended Claude agent on its conversation, no longer
+// lost; with its folder gone it starts nothing.
+func TestResumeChecksTheFolder(t *testing.T) {
+	l, srv, _ := newLifecycle(t)
+	dir := t.TempDir()
+	l.Store.Add(&store.Entry{Session: store.Tmux("a-res001"), SessionID: sessA, A: model.Agent{ID: "res001", Tool: "claude", Status: model.Exited, Cwd: dir, Lost: true}})
+	l.Store.Add(&store.Entry{Session: store.Tmux("a-res002"), SessionID: sessA, A: model.Agent{ID: "res002", Tool: "claude", Status: model.Exited, Cwd: filepath.Join(dir, "gone")}})
+	if err := l.Resume("res001"); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := l.Store.Get("res001"); e.A.Lost || e.A.Status != model.Starting || !srv.Has("a-res001") {
+		t.Errorf("resumed: lost %v status %s", e.A.Lost, e.A.Status)
+	}
+	if err := l.Resume("res002"); err == nil || !strings.Contains(err.Error(), "folder no longer exists") {
+		t.Errorf("resume without its folder: %v", err)
+	}
+	if srv.Has("a-res002") {
+		t.Error("started without its folder")
+	}
+}
+
+// Adopt reads every agent's transcript again from its start: the totals
+// kept from before the deck stopped are dropped, not counted twice.
+func TestAdoptReadsTranscriptsAgain(t *testing.T) {
+	l, srv, _ := newLifecycle(t)
+	srv.Start("a-tail01", t.TempDir(), nil, nil)
+	e := &store.Entry{Session: store.Tmux("a-tail01"), A: model.Agent{ID: "tail01", Tool: "claude", Status: model.Idle}}
+	e.TranscriptTail.Offset, e.TranscriptTail.Pending = 4096, "made-up half line"
+	l.Store.Add(e)
+	l.Adopt()
+	if got, _ := l.Store.Get("tail01"); got.TranscriptTail.Offset != 0 || got.TranscriptTail.Pending != "" {
+		t.Errorf("tail kept: %+v", got.TranscriptTail)
+	}
+}
+
+// A session put on the deck again (from history, or handed over from a
+// terminal) keeps Claude's own title: the deck's title isn't passed to it.
+func TestStartResumedLeavesClaudeItsTitle(t *testing.T) {
+	l, srv, _ := newLifecycle(t)
+	id, err := l.StartResumed(sessA, t.TempDir(), "made-up title", "", "", acctHome, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, _ := l.Store.Get(id)
+	if c := strings.Join(srv.argv[e.TmuxName], " "); strings.Contains(c, "--name") || e.A.Title != "made-up title" {
+		t.Errorf("title %q, started with %q", e.A.Title, c)
 	}
 }
