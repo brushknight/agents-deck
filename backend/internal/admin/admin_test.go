@@ -21,6 +21,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/flash"
 	"github.com/brushknight/agents-deck/backend/internal/link"
@@ -238,6 +239,10 @@ func newRig(t *testing.T) *rig {
 		Flasher:  r.fl,
 		Firmware: &firmware.Client{Releases: r.rel.Releases(filepath.Join(dir, "releases"))},
 		Updater:  &fakeUpdater{st: update.State{State: update.StateNone, Current: "0.1.0", Install: "app"}},
+		// The unix socket's caller: this computer, holding admin.
+		Caller: func(*http.Request) access.Caller {
+			return access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
+		},
 	}
 	r.a.Links = func() []link.LinkInfo {
 		r.lmu.Lock()
