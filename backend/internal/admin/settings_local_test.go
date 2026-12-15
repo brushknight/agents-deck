@@ -190,3 +190,17 @@ func TestSettingsWriteWholeFile(t *testing.T) {
 		t.Errorf("config.json:\n%s", b)
 	}
 }
+
+// A change to the magic trick tells the screens, once; a refused one
+// doesn't.
+func TestSettingsMagicTellsTheScreens(t *testing.T) {
+	r := newRig(t)
+	told := 0
+	r.a.MagicChanged = func() { told++ }
+	if code, out := r.do(t, "PATCH", "/admin/v1/settings", `{"magic":{"on":false}}`); code != 200 || told != 1 {
+		t.Fatalf("magic: %d %v, told %d", code, out, told)
+	}
+	if code, _ := r.do(t, "PATCH", "/admin/v1/settings", `{"magic":{"on":true,"giver":"nobody"}}`); code != 400 || told != 1 {
+		t.Errorf("a refused magic trick: %d, told %d", code, told)
+	}
+}

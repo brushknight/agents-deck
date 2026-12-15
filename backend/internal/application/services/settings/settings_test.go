@@ -18,6 +18,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
+	"github.com/brushknight/agents-deck/backend/internal/domain/pets"
 )
 
 // memConfig is config.json in memory; it counts the edits.
@@ -44,10 +45,12 @@ func (m *memConfig) Edit(fn func(cfg map[string]any) error) error {
 
 // host records what the service asks of this computer, in order.
 type host struct {
-	log    []string
-	login  *Login
-	demo   bool
-	noWifi bool
+	log     []string
+	login   *Login
+	demo    bool
+	noWifi  bool
+	trayErr error
+	wifiErr error
 }
 
 func (h *host) did(f string, a ...any) { h.log = append(h.log, fmt.Sprintf(f, a...)) }
@@ -59,7 +62,7 @@ func (h *host) LoginLater(on bool) {
 }
 func (h *host) TrayAvailable() bool       { return true }
 func (h *host) TrayEnabled() bool         { return false }
-func (h *host) SetTray(on bool) error     { h.did("tray %v", on); return nil }
+func (h *host) SetTray(on bool) error     { h.did("tray %v", on); return h.trayErr }
 func (h *host) CanReportUsage() bool      { return true }
 func (h *host) ReportUsage(on bool) error { h.did("usage %v", on); return nil }
 func (h *host) HasRegistry() bool         { return true }
@@ -71,8 +74,8 @@ func (h *host) SetMagic(m devices.Magic) error {
 func (h *host) WifiSSID() string { return "Lab" }
 func (h *host) CanSetWifi() bool { return !h.noWifi }
 func (h *host) SetWifi(ssid, password string, forget bool) error {
-	h.did("wifi %s", ssid)
-	return nil
+	h.did("wifi %s %v", ssid, forget)
+	return h.wifiErr
 }
 func (h *host) SendWifiToUSB() []string         { h.did("send"); return []string{"made-up-board"} }
 func (h *host) StuckAfterChanged(minutes int)   { h.did("stuck %d", minutes) }
@@ -116,7 +119,7 @@ func TestPatchOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "magic false|stuck 45|messages false|touch|guard 80|usage true|wifi Lab|send|tray true|login true"
+	want := "magic false|stuck 45|messages false|touch|guard 80|usage true|wifi Lab false|send|tray true|login true"
 	if got := strings.Join(h.log, "|"); got != want {
 		t.Errorf("order:\n%s\nwant\n%s", got, want)
 	}
@@ -193,9 +196,10 @@ func TestAccounts(t *testing.T) {
 		t.Errorf("nobody: %v", err)
 	}
 	b.err = errors.New("account folder: give a full path")
+	h.log = nil
 	var no *apperrors.Refusal
-	if _, err := s.AccountDefault(ctx, accountdefault.AccountDefaultCommand{Account: "side"}); !errors.As(err, &no) || no.Status != 400 {
-		t.Errorf("bad: %v", err)
+	if _, err := s.AccountDefault(ctx, accountdefault.AccountDefaultCommand{Account: "side"}); !errors.As(err, &no) || no.Status != 400 || len(h.log) != 0 {
+		t.Errorf("bad: %v, told the screens: %v", err, h.log)
 	}
 	h.demo, h.log, b.log = true, nil, nil
 	body := &unread{}
@@ -239,5 +243,104 @@ func TestPatchMagicBeforeWifiCheck(t *testing.T) {
 	var no *apperrors.Refusal
 	if !errors.As(err, &no) || no.Status != 400 || strings.Join(h.log, "|") != "magic false" || cfg.edits != 0 {
 		t.Errorf("%v %v %d", err, h.log, cfg.edits)
+	}
+}
+
+// Wi-Fi that can't be set is refused after config.json was written and the
+// service told, as it always was.
+func TestPatchWifiAfterConfig(t *testing.T) {
+	s, cfg, h, _ := rig()
+	h.noWifi = true
+	_, err := patch(s, `{"sound":true,"stuckAfterMinutes":45,"wifi":{"ssid":"Lab","password":"correct horse"}}`)
+	var no *apperrors.Refusal
+	if !errors.As(err, &no) || no.Status != 503 || cfg.cfg["sound"] != true || strings.Join(h.log, "|") != "stuck 45|touch" {
+		t.Errorf("%v %v %v", err, cfg.cfg, h.log)
+	}
+}
+
+// Wi-Fi: a failure is the answer; a network forgotten is never sent to
+// boards, and needs no password.
+func TestPatchWifi(t *testing.T) {
+	s, _, h, _ := rig()
+	res, err := patch(s, `{"wifi":{"forget":true,"send":true}}`)
+	if err != nil || res["sent"] != nil || strings.Join(h.log, "|") != "wifi  true" {
+		t.Errorf("forget: %v %v %v", err, res, h.log)
+	}
+	s, _, h, _ = rig()
+	h.wifiErr = errors.New("the secret store said no")
+	_, err = patch(s, `{"wifi":{"ssid":"Lab","password":"correct horse","send":true}}`)
+	var no *apperrors.Refusal
+	if !errors.As(err, &no) || no.Status != 500 || no.Reason != "the secret store said no" || strings.Contains(strings.Join(h.log, "|"), "send") {
+		t.Errorf("failed: %v %v", err, h.log)
+	}
+}
+
+// Start at login and the tray app: a tray failure is the answer; a
+// registration with a note is made again; one that is right is left alone;
+// turning it off stops the service.
+func TestPatchStartAtLogin(t *testing.T) {
+	s, _, h, _ := rig()
+	h.trayErr = errors.New("its folder is a file")
+	_, err := patch(s, `{"startAtLogin":true}`)
+	if err == nil || err.Error() != "the tray app's autostart entry: its folder is a file" || strings.Contains(strings.Join(h.log, "|"), "login") {
+		t.Errorf("tray: %v %v", err, h.log)
+	}
+	for _, c := range []struct {
+		login     Login
+		body, log string
+		message   any
+	}{
+		{Login{Registered: true, Note: "registered for another agentctl"}, `{"startAtLogin":true}`, "tray true|login true",
+			"The service now starts when you log in. It restarts to apply this."},
+		{Login{Registered: true}, `{"startAtLogin":true}`, "tray true", nil},
+		{Login{Registered: true}, `{"startAtLogin":false}`, "tray false|login false",
+			"The service no longer starts when you log in. It stops now: start it again from the app or with agentctl serve."},
+		{Login{}, `{"startAtLogin":false}`, "tray false", nil},
+	} {
+		s, _, h, _ := rig()
+		h.login = &c.login
+		res, err := patch(s, c.body)
+		if err != nil || strings.Join(h.log, "|") != c.log || res["message"] != c.message {
+			t.Errorf("%+v %s: %v %v %v", c.login, c.body, err, h.log, res["message"])
+		}
+	}
+}
+
+// The body is read up to 16 KiB: a longer one is cut there, so it isn't
+// valid JSON.
+func TestPatchBodyLimit(t *testing.T) {
+	body := func(n int) string {
+		head := `{"sound":true,"pad":"`
+		return head + strings.Repeat("x", n-len(head)-2) + `"}`
+	}
+	s, cfg, _, _ := rig()
+	if _, err := patch(s, body(16384)); err != nil || cfg.cfg["sound"] != true {
+		t.Errorf("16384 bytes: %v", err)
+	}
+	if _, err := patch(s, body(16385)); err == nil || err.Error() != "the body is not valid JSON" {
+		t.Errorf("16385 bytes: %v", err)
+	}
+}
+
+// What a patch writes for the network and the pets, and how stored values
+// read back.
+func TestPatchWritesAndReads(t *testing.T) {
+	s, cfg, _, _ := rig()
+	cfg.cfg["pets"] = map[string]any{"on": false, "firstLevel": 20000.0, "step": 1.5}
+	cfg.cfg["restore"], cfg.cfg["sessions"] = "never", "all"
+	if _, err := patch(s, `{"network":true,"petStep":2}`); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.cfg["deviceAddr"] != ":7341" {
+		t.Errorf("network on: %v", cfg.cfg["deviceAddr"])
+	}
+	if c, ok := cfg.cfg["pets"].(pets.Config); !ok || c.On || c.FirstLevel != 20000 || c.Step != 2 {
+		t.Errorf("pets kept from the stored ones: %#v", cfg.cfg["pets"])
+	}
+	if _, err := patch(s, `{"network":false}`); err != nil || cfg.cfg["deviceAddr"] != "" {
+		t.Errorf("network off: %v %v", err, cfg.cfg["deviceAddr"])
+	}
+	if now := s.Now(); now.Restore != RestoreAsk || now.Sessions != SessionsPick || now.Network {
+		t.Errorf("stored values read: %s %s %v", now.Restore, now.Sessions, now.Network)
 	}
 }

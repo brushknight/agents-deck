@@ -15,7 +15,8 @@ func Checked(r *http.Request) access.Caller { return checked(r) }
 
 // Audited says someone up the stack writes the audit line of the call ctx
 // belongs to, so the management API's bus writes none and each command
-// gets one line (admin.Admin.Audited). Two places set the mark: the
-// listeners' audited wrapper, for every call that changes something (not
-// a GET), and Server.Prompt, which writes a prompt's line itself.
+// gets one line (admin.Admin.Audited). Three places set the mark, and each
+// writes the line itself: the listeners' audited wrapper, for every call
+// that changes something (not a GET); Server.Prompt, for a prompt; and the
+// MCP tools' calls (mcp_calls.go), for a tool's command.
 func Audited(ctx context.Context) bool { return fromHTTP(ctx) }
