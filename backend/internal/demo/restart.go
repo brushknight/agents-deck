@@ -167,19 +167,19 @@ func (d *Demo) restartSim(id string, res model.RestartResult) model.RestartResul
 		res.Result, res.Reason = model.RestartFailed, err.Error()
 		return res
 	}
-	time.Sleep(restartStep)
+	d.sleep(restartStep)
 	d.St.Update(id, func(e *store.Entry) bool { e.Apply(agent.Ended); return true })
-	time.Sleep(restartStep)
+	d.sleep(restartStep)
 	d.St.Update(id, func(e *store.Entry) bool {
 		e.Apply(agent.Launched)
-		e.A.StartedAt = time.Now().UTC()
+		e.A.StartedAt = d.now()
 		return true
 	})
 	if err := appendLine(path, map[string]string{"type": "system", "sessionId": session, "text": "resumed by a restart"}); err != nil {
 		res.Result, res.Reason = model.RestartFailed, err.Error()
 		return res
 	}
-	time.Sleep(restartStep)
+	d.sleep(restartStep)
 	d.St.Update(id, func(e *store.Entry) bool { e.Apply(agent.Done); return true })
 	res.Result = model.RestartDone
 	return res
