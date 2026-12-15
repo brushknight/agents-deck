@@ -31,7 +31,7 @@ func (c *fakeClock) step(d time.Duration) {
 
 func testStore(path string) (*Store, *fakeClock) {
 	c := &fakeClock{t: time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)}
-	s := New(path, "test", "0")
+	s := New(fileAt(path), "test", "0")
 	s.now = c.now
 	s.randn = func(n int) int { return n - 1 } // the highest free spot: tells "random" from "lowest"
 	return s, c
@@ -138,7 +138,7 @@ func TestAttentionLingerAndLeave(t *testing.T) {
 
 // The timer publishes the change by itself, with nothing else happening.
 func TestAttentionLeaveTimer(t *testing.T) {
-	s := New("", "test", "0")
+	s := New(nil, "test", "0")
 	s.linger = 30 * time.Millisecond
 	add(s, "a", model.Running)
 	setStatus(s, "a", model.Idle)
@@ -236,6 +236,30 @@ func TestAttentionMoreThanSixteen(t *testing.T) {
 	if spotOf(s, "late1") != 6 || spotOf(s, "late2") != 10 || spotOf(s, "late3") != 0 {
 		t.Fatalf("the ones waiting longest go first: late1 %d late2 %d late3 %d",
 			spotOf(s, "late1"), spotOf(s, "late2"), spotOf(s, "late3"))
+	}
+}
+
+// On a full grid, the agent that came on it first gets the next free spot,
+// even with a higher deck slot than one that came later.
+func TestAttentionFirstComeFirstPlaced(t *testing.T) {
+	s, c := testStore("")
+	for i := range 16 {
+		add(s, fmt.Sprintf("a%02d", i), model.Running)
+	}
+	add(s, "lower", model.Idle)
+	add(s, "higher", model.Idle)
+	c.step(time.Second)
+	setStatus(s, "higher", model.Waiting)
+	if e, _ := s.Get("higher"); !e.Attn.On || !e.Attn.Joined.Equal(c.now()) {
+		t.Fatalf("on the grid %v, joined %v, want at %v", e.Attn.On, e.Attn.Joined, c.now())
+	}
+	c.step(time.Second)
+	setStatus(s, "lower", model.Waiting)
+	setStatus(s, "a03", model.Idle)
+	c.step(AttentionLinger)
+	s.leaveDue()
+	if spotOf(s, "higher") != 4 || spotOf(s, "lower") != 0 {
+		t.Fatalf("the first to come waits less: higher %d, lower %d", spotOf(s, "higher"), spotOf(s, "lower"))
 	}
 }
 

@@ -60,7 +60,7 @@ func watchLog(t *testing.T, log *traffic.Log) *seen {
 }
 
 func peerDaemon(t *testing.T) (*Daemon, *traffic.Log, *seen) {
-	st := store.New("", "test", "0")
+	st := store.New(nil, "test", "0")
 	st.Add(&store.Entry{SessionID: "5e55a000-0000-4000-8000-000000000001", A: model.Agent{ID: "lead01", Title: "Garden Lead", Tool: "claude"}})
 	st.Add(&store.Entry{SessionID: "5e55a000-0000-4000-8000-000000000002", A: model.Agent{ID: "eng001", Title: "Seed Sorter", Tool: "claude"}})
 	st.Add(&store.Entry{A: model.Agent{ID: "twin01", Title: "Twin", Tool: "claude"}})
@@ -104,12 +104,12 @@ func TestPeerMessages(t *testing.T) {
 	d.Store.Update("eng001", func(e *store.Entry) bool { e.Transcript = path; return false })
 	d.Store.Each(func(e *store.Entry) bool {
 		if e.Transcript != "" {
-			claude.Tail(e)
+			claude.Tail(e.Transcript, e.TranscriptTail).Apply(e)
 		}
 		return false
 	})
 	// Re-reading the whole transcript (a restart, a replaced file) counts nothing again.
-	d.Store.Update("eng001", func(e *store.Entry) bool { e.Offset, e.Pending = 0, ""; claude.Tail(e); return false })
+	d.Store.Update("eng001", func(e *store.Entry) bool { e.Offset, e.Pending = 0, ""; claude.Tail(e.Transcript, e.TranscriptTail).Apply(e); return false })
 
 	senders := []string{}
 	for _, e := range waitEvents(t, got, 4) {

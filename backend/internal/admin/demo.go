@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/flash"
@@ -52,7 +54,7 @@ func UseDemo(a *Admin) error {
 	if err := os.WriteFile(filepath.Join(dir, "devices.json"), b, 0o600); err != nil {
 		return err
 	}
-	a.Devices = &devices.Registry{Path: filepath.Join(dir, "devices.json")}
+	a.Devices = &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
 	for id, name := range map[string]string{"round-28-a1b2c3": "Desk round", "t4s3-panel-d4e5f6": "Tall one",
 		"strip-147-0a0b0c": "Strip", "square-40-123456": "Wall panel", "amoled-18-5e6f70": "Pocket", "square-40-9a8b7c": "Desk 4 inch", "phone": "Phone"} {
 		_ = a.setLabel(id, name)

@@ -10,6 +10,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/demo"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
@@ -41,7 +43,7 @@ func Check(rw io.ReadWriter, out io.Writer, dur time.Duration) (int, error) {
 		return 0, err
 	}
 	defer os.RemoveAll(dir)
-	st := store.New("", "link check", "demo")
+	st := store.New(nil, "link check", "demo")
 	dm, err := demo.Load(st)
 	if err != nil {
 		return 0, err
@@ -50,7 +52,7 @@ func Check(rw io.ReadWriter, out io.Writer, dur time.Duration) (int, error) {
 	defer stopFleet()
 	go dm.Run(fleetCtx)
 	srv := &server.Server{Store: st, Ctl: dm, Static: fstest.MapFS{},
-		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json")},
+		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}},
 		Audit:   &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
 	deck := ServerDeck{srv}
 

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/pets"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -67,7 +68,7 @@ func stopRig(t *testing.T) (w *wiring, agentsFile, petsFile string) {
 	agentsFile, petsFile = filepath.Join(dir, "agents.json"), filepath.Join(dir, "pets.json")
 	w = &wiring{}
 	w.begin()
-	w.st = store.New(agentsFile, "made-up", "0")
+	w.st = store.New(filestore.AgentFile{Path: agentsFile}, "made-up", "0")
 	w.st.Close() // no saver: only the stop's flush writes agents.json
 	w.petBook = pets.Open(petsFile, func() pets.Config { return pets.Defaults() })
 	return w, agentsFile, petsFile

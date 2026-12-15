@@ -50,7 +50,7 @@ func (a *Admin) mcpCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	secret, t, err := a.Tokens.Create(strings.TrimSpace(b.Name), sc)
+	secret, t, err := a.devices().CreateToken(b.Name, sc)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -82,9 +82,9 @@ func (a *Admin) mcpAction(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch name := r.PathValue("name"); r.PathValue("action") {
 	case "revoke":
-		err = a.Tokens.Revoke(name)
+		err = a.devices().RevokeToken(name)
 	case "remove":
-		err = a.Tokens.Remove(name)
+		err = a.devices().RemoveToken(name)
 	default:
 		writeErr(w, http.StatusNotFound, "unknown action: revoke or remove")
 		return

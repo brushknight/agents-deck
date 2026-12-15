@@ -67,7 +67,7 @@ func TestTailPeers(t *testing.T) {
 	PeerMessage = func(e *store.Entry, p Peer) { got = append(got, p) }
 	defer func() { PeerMessage = nil }()
 	e := &store.Entry{Transcript: path, A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}}
-	Tail(e)
+	tailOf(e)
 	if len(got) != 2 || got[0].PID != 4242 || got[1].PID != 4243 {
 		t.Errorf("peers: %+v", got)
 	}

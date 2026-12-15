@@ -8,6 +8,8 @@ package controller
 import (
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
+
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -20,11 +22,29 @@ type Controller interface {
 	Resume(id string) error
 }
 
+// Locker is a controller that shares its per-agent locks with the bus, so a
+// command from the bus and the controller's own work on that agent (a
+// prompt, a queued prompt, a restart) take turns. The controller's Answer
+// and Interrupt then leave the lock to the bus.
+type Locker interface {
+	Locks() *agentlock.Locks
+}
+
 // Prompter types a task into an agent's session and presses Enter (POST
 // /v1/agents/{id}/prompt); with interrupt, it stops the current turn first.
-// Queued prompts (queue.go) go in through it too.
+// Queued prompts (services/queue) go in through it too.
 type Prompter interface {
 	Prompt(id, text string, interrupt bool) error
+}
+
+// HeldPrompter is a Locker whose Prompt and Type take the agent's lock
+// themselves. PromptHeld and TypeHeld do the same with the lock already
+// held by the caller (the bus, the queue worker), so they don't wait on
+// themselves.
+type HeldPrompter interface {
+	Locker
+	PromptHeld(id, text string, interrupt bool) error
+	TypeHeld(id, text string) error
 }
 
 // Typer types a prompt into a session even while the agent works ("mode":

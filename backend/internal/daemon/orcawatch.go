@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"log"
 	"path/filepath"
 	"strings"
@@ -120,7 +121,7 @@ func (d *Daemon) syncOrca(snap orca.Snapshot) {
 	}
 	for id, r := range want {
 		if _, ok := d.Store.Get(id); !ok {
-			e := &store.Entry{External: true, OrcaPane: r.a.PaneKey, OrcaTerminal: r.t.Handle}
+			e := &store.Entry{External: true, Session: store.Orca(r.t.Handle, r.a.PaneKey)}
 			e.A = model.Agent{ID: id, Tool: orcaTool(r.a.AgentType), External: true, App: "orca", Status: model.Idle,
 				Title: orcaTitle(r), Cwd: r.w.Path, Folder: filepath.Base(r.w.Path), Branch: orcaBranch(r.w.Branch)}
 			d.Store.Add(e)
@@ -133,13 +134,13 @@ func (d *Daemon) syncOrca(snap orca.Snapshot) {
 		}
 		session := d.orcaSession(r.w.Path)
 		// The transcript too, as it will be once the session is set below.
-		var tail claude.TailRead
+		var tail sessions.Report
 		if cur, ok := d.Store.Get(id); ok && cur.A.Tool == "claude" {
 			path, off := cur.Transcript, cur.Offset
 			if session.SessionID != "" && cur.SessionID != session.SessionID {
 				path, off = session.Transcript, 0
 			}
-			tail = claude.ReadTail(path, off)
+			tail = d.source().Read(path, sessions.TranscriptTail{Offset: off})
 		}
 		d.Store.Update(id, func(e *store.Entry) bool {
 			changed := false
@@ -147,10 +148,11 @@ func (d *Daemon) syncOrca(snap orca.Snapshot) {
 				e.OrcaTerminal = r.t.Handle
 			}
 			if session.SessionID != "" && e.SessionID != session.SessionID {
-				e.SessionID, e.Transcript, e.Offset, e.Usage, e.Pending = session.SessionID, session.Transcript, 0, nil, ""
+				e.SessionID, e.Transcript = session.SessionID, session.Transcript
+				e.TranscriptTail.Reset()
 				changed = true
 			}
-			if e.Transcript != "" && e.A.Tool == "claude" && claude.ApplyTail(e, tail) { // model, context, tokens, cost
+			if e.Transcript != "" && e.A.Tool == "claude" && applyReport(e, tail) { // model, context, tokens, cost
 				changed = true
 			}
 			if t := orcaTitle(r); t != e.A.Title { // renaming the tab in Orca renames the agent

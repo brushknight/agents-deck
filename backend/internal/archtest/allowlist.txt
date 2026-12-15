@@ -28,9 +28,6 @@ internal/agentmap -> os                          # reads positions.json # remove
 # internal/ble
 internal/ble -> internal/link                    # H03: Bluetooth is a Deck Link carrier behind a port
 
-# internal/claude
-internal/claude calls os.Rename                  # account status cache # removed by I04
-
 # internal/cpuguard
 internal/cpuguard -> internal/infrastructure/filestore # slowed.json # removed by P02
 internal/cpuguard -> internal/proc               # P02: process readings behind a port
@@ -40,7 +37,7 @@ internal/cpuguard calls time.Now                 # P02
 
 # internal/daemon
 internal/daemon -> internal/accounts             # I10: the daemon dissolves
-internal/daemon -> internal/claude               # I04: sessions.Source for Claude
+internal/daemon -> internal/claude               # I10: hooks, forms, options, session lookups (transcripts read through sessions.Source since I04)
 internal/daemon -> internal/cmux                 # I05 watcher; harness.go until I10
 internal/daemon -> internal/codex                # I05: sessions.Source for Codex
 internal/daemon -> internal/herdr                # I05 watcher; harness.go until I10
@@ -52,9 +49,6 @@ internal/daemon -> internal/proc                 # I10
 internal/daemon -> internal/term                 # I10
 internal/daemon -> internal/tmux                 # I10: start, the tick, focus, restart, handoff, screens and Adopt
 internal/daemon -> os/exec                       # I10
-
-# internal/devices
-internal/devices -> internal/infrastructure/filestore # devices.json, mcp-tokens.json # removed by M02
 
 # internal/firmware
 internal/firmware calls os.Rename                # removed by H01
@@ -69,14 +63,7 @@ internal/limits -> os                            # removed by P02
 internal/limits calls time.Now                   # P02
 
 # internal/link
-internal/link -> internal/server                 # D05, T03 (Dispatch) and M02 (PairBoard)
-
-# internal/links
-internal/links -> internal/infrastructure/filestore # links.json # removed by D04
-internal/links -> os                             # reads links.json # removed by D04
-
-# internal/model
-internal/model -> internal/paths                 # I01: the store gets the Telegram inbox folder passed in
+internal/link -> internal/server                 # D05, T03 (Dispatch, and PairBoard: a wrapper of the device service)
 
 # internal/node
 internal/node calls os.Rename                    # removed by N02
@@ -88,9 +75,6 @@ internal/pets calls time.Now                     # P01
 
 # internal/queue
 internal/queue -> internal/infrastructure/filestore # prompt-queue.json # removed by C02
-
-# internal/store
-internal/store -> internal/infrastructure/filestore # agents.json # removed by I01
 
 # internal/telegram
 internal/telegram calls os.Rename                # telegram files and folders # removed by G01

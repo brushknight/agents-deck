@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/statefile"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // Scope is what a device may do (access.Scope).
@@ -51,6 +51,10 @@ type Device struct {
 	Created  time.Time `json:"created"`
 	LastSeen time.Time `json:"lastSeen,omitzero"`
 	Revoked  bool      `json:"revoked,omitempty"`
+
+	// As is who the device stands for when it is not itself: an MCP
+	// client's token and the agent it calls from. Never saved.
+	As access.Caller `json:"-"`
 
 	// The client certificate's serial number and SHA-256: network devices,
 	// and serial boards paired for Wi-Fi (Deck Link CertRequest).
@@ -115,9 +119,11 @@ func ValidName(n string) error {
 
 var ErrUnknown = errors.New("no such device")
 
-// Registry is devices.json, guarded for concurrent use.
+// Registry is devices.json, guarded for concurrent use. Files reads and
+// writes it (filestore.JSON in the deck) and must be set.
 type Registry struct {
-	Path string
+	Path  string
+	Files statefile.Store
 
 	mu      sync.Mutex
 	loaded  bool
@@ -199,8 +205,7 @@ func (r *Registry) load() {
 	r.codes = map[string]pairCode{}
 	r.seenAt = map[string]time.Time{}
 	var list []*Device
-	var bad *filestore.BadError
-	devErr := filestore.ReadJSON(r.Path, &list) // none yet, or set aside (filestore logs it)
+	devErr := r.Files.ReadJSON(r.Path, &list) // none yet, or set aside (the store logs it)
 	for _, d := range list {
 		r.devices[d.Name] = d
 		if Reserved(d.Name) { // saved before the names were kept: it keeps working
@@ -208,11 +213,11 @@ func (r *Registry) load() {
 		}
 	}
 	r.set = DefaultSettings()
-	setErr := filestore.ReadJSON(r.settingsPath(), &r.set)
+	setErr := r.Files.ReadJSON(r.settingsPath(), &r.set)
 	if r.set.AutoApprove.Scope != View && r.set.AutoApprove.Scope != Act {
 		r.set.AutoApprove.Scope = Act
 	}
-	if errors.As(devErr, &bad) || errors.As(setErr, &bad) {
+	if errors.Is(devErr, statefile.ErrSetAside) || errors.Is(setErr, statefile.ErrSetAside) {
 		// A broken file never widens access: without the list, a revoked
 		// board would look new, and without the settings, auto-approve would
 		// be back on. USB auto-approve stays off, saved, until the owner turns
@@ -290,7 +295,7 @@ func (r *Registry) SetMotion(name string, on bool) {
 }
 
 func (r *Registry) saveSettings(next Settings) error {
-	if err := filestore.WriteJSON(r.settingsPath(), next); err != nil {
+	if err := r.Files.WriteJSON(r.settingsPath(), next); err != nil {
 		return err
 	}
 	r.set = next
@@ -326,7 +331,7 @@ func (r *Registry) save() error {
 		list = append(list, d)
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
-	return filestore.WriteJSON(r.Path, list)
+	return r.Files.WriteJSON(r.Path, list)
 }
 
 // List returns every device, sorted by name.

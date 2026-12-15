@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // A broken devices.json or devices-settings.json never widens access: the
@@ -13,7 +15,7 @@ func TestBrokenFileTurnsAutoApproveOff(t *testing.T) {
 	for _, broken := range []string{"devices.json", "devices-settings.json"} {
 		t.Run(broken, func(t *testing.T) {
 			dir := t.TempDir()
-			r := &Registry{Path: filepath.Join(dir, "devices.json")}
+			r := &Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
 			d, _ := r.Board("AA:01", "round", "1")
 			if _, ok, _ := r.AutoApproveUSB(d.Name); !ok {
 				t.Fatal("not approved")
@@ -31,7 +33,7 @@ func TestBrokenFileTurnsAutoApproveOff(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			r2 := &Registry{Path: r.Path}
+			r2 := &Registry{Path: r.Path, Files: filestore.JSON{}}
 			if s := r2.Settings().AutoApprove; s.USB {
 				t.Fatalf("auto-approve after a broken %s: %+v", broken, s)
 			}
@@ -42,7 +44,7 @@ func TestBrokenFileTurnsAutoApproveOff(t *testing.T) {
 			if aside, _ := filepath.Glob(filepath.Join(dir, broken+".bad-*")); len(aside) != 1 {
 				t.Errorf("not kept: %v", aside)
 			}
-			r3 := &Registry{Path: r.Path} // a restart
+			r3 := &Registry{Path: r.Path, Files: filestore.JSON{}} // a restart
 			if s := r3.Settings().AutoApprove; s.USB {
 				t.Fatalf("auto-approve back on after a restart: %+v", s)
 			}

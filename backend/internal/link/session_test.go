@@ -12,6 +12,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/links"
@@ -37,7 +39,7 @@ func (f *fakeCtl) Resume(id string) error    { f.calls = append(f.calls, "resume
 func testDeck(t *testing.T) (*server.Server, *fakeCtl) {
 	t.Helper()
 	dir := t.TempDir()
-	st := store.New("", "test-mac", "9.9")
+	st := store.New(nil, "test-mac", "9.9")
 	st.Add(&store.Entry{A: model.Agent{ID: "a1", Slot: 0, Title: "checkout-api", Tool: "claude", Status: model.Waiting,
 		Waiting: &model.Prompt{ID: "p1", Kind: "permission", Title: "run this command?", Detail: "make test",
 			Options: []model.Option{{Key: "1", Label: "yes", Primary: true}, {Key: "3", Label: "no"}}}}})
@@ -46,7 +48,7 @@ func testDeck(t *testing.T) (*server.Server, *fakeCtl) {
 	st.Place("c3", 20)
 	ctl := &fakeCtl{}
 	return &server.Server{Store: st, Ctl: ctl, Static: fstest.MapFS{},
-		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json")},
+		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}},
 		Audit:   &devices.Audit{Path: filepath.Join(dir, "audit.log")}}, ctl
 }
 

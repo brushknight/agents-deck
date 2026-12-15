@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
@@ -8,6 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentanswer"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentinterrupt"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/herdr"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -38,11 +44,11 @@ func (k *keyLog) SendKeys(pane string, keys ...string) error {
 // each prompt's Enter follows its own text. Run it with -race.
 func TestTwoSendersOneAgent(t *testing.T) {
 	fastPrompts(t)
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	k := &keyLog{got: map[string][]string{}}
 	d.herdr.dial = func(string) herdrAPI { return k }
-	d.Store.Add(&store.Entry{HerdrPane: "w1:p2", A: model.Agent{ID: "h1", Tool: "claude", Status: model.Idle, External: true, App: "herdr"}})
-	d.Store.Add(&store.Entry{HerdrPane: "w1:p3", A: model.Agent{ID: "h2", Tool: "claude", Status: model.Idle, External: true, App: "herdr"}})
+	d.Store.Add(&store.Entry{Session: store.Herdr("", "w1:p2"), A: model.Agent{ID: "h1", Tool: "claude", Status: model.Idle, External: true, App: "herdr"}})
+	d.Store.Add(&store.Entry{Session: store.Herdr("", "w1:p3"), A: model.Agent{ID: "h2", Tool: "claude", Status: model.Idle, External: true, App: "herdr"}})
 
 	var wg sync.WaitGroup
 	for i := range 6 {
@@ -80,7 +86,7 @@ func TestTwoSendersOneAgent(t *testing.T) {
 // A restart holds the agent from its check until Claude is started again:
 // an action sent meanwhile waits for that, not for Claude to come back.
 func TestRestartHoldsTheAgentUntilStarted(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := newRestartTmux(t, d)
 	addRestartAgent(t, d, f, "k3f9a2", sessA)
 	var mu sync.Mutex
@@ -120,14 +126,18 @@ func TestRestartHoldsTheAgentUntilStarted(t *testing.T) {
 	}
 }
 
-// Answers and interrupts take the agent's lock too: neither lands between a
-// prompt's text and its Enter. Run it with -race.
+// Answers and interrupts take the agent's lock too, on the bus, which shares
+// the daemon's locks: neither lands between a prompt's text and its Enter.
+// Run it with -race.
 func TestAnswersAndInterruptsWaitTheirTurn(t *testing.T) {
 	fastPrompts(t)
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
+	b := bus.New(d.Locks(), nil, nil)
+	agentsvc.Register(b, agentsvc.NewService(d))
+	by := access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
 	k := &keyLog{got: map[string][]string{}}
 	d.herdr.dial = func(string) herdrAPI { return k }
-	d.Store.Add(&store.Entry{HerdrPane: "w1:p2", A: model.Agent{ID: "h1", Tool: "codex", Status: model.Running, External: true, App: "herdr"}})
+	d.Store.Add(&store.Entry{Session: store.Herdr("", "w1:p2"), A: model.Agent{ID: "h1", Tool: "codex", Status: model.Running, External: true, App: "herdr"}})
 
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -151,7 +161,8 @@ func TestAnswersAndInterruptsWaitTheirTurn(t *testing.T) {
 		go func() { // interrupts
 			defer wg.Done()
 			for range 4 {
-				_ = d.Interrupt("h1")
+				_, _ = bus.Send[agentinterrupt.AgentInterruptCommand, agentsvc.Done](context.Background(), b,
+					agentinterrupt.AgentInterruptCommand{AgentID: "h1", Caller: by})
 				time.Sleep(15 * time.Millisecond)
 			}
 		}()
@@ -164,7 +175,8 @@ func TestAnswersAndInterruptsWaitTheirTurn(t *testing.T) {
 					e.A.Waiting = &model.Prompt{ID: pid, Kind: "question", Options: []model.Option{{Key: "1", Label: "yes"}}}
 					return true
 				})
-				_ = d.Answer("h1", pid, "1")
+				_, _ = bus.Send[agentanswer.AgentAnswerCommand, agentsvc.Done](context.Background(), b,
+					agentanswer.AgentAnswerCommand{AgentID: "h1", PromptID: pid, Key: "1", Caller: by})
 				time.Sleep(15 * time.Millisecond)
 			}
 		}()
@@ -186,7 +198,7 @@ func TestAnswersAndInterruptsWaitTheirTurn(t *testing.T) {
 // Once Claude is started again, the restart lets go of the agent: an action
 // sent meanwhile runs while the restart still waits for Claude to come up.
 func TestRestartLetsGoOnceStarted(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := newRestartTmux(t, d)
 	addRestartAgent(t, d, f, "k3f9a2", sessA)
 	acted := make(chan struct{})
@@ -226,7 +238,7 @@ func TestRestartLetsGoOnceStarted(t *testing.T) {
 // the agent: an action sent then waits until the stop is done, and never
 // reaches the session being stopped.
 func TestFailedRestartStopsUnderTheAgentLock(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := newRestartTmux(t, d)
 	addRestartAgent(t, d, f, "k3f9a2", sessA)
 	f.resume["k3f9a2"] = "other" // Claude comes up on another session: the check fails

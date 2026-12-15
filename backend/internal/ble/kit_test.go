@@ -17,6 +17,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -138,7 +140,7 @@ func newKitDeck(t *testing.T) *kitDeck {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 
-	st := store.New("", "test-mac", "9.9")
+	st := store.New(nil, "test-mac", "9.9")
 	for i := 0; i < 32; i++ {
 		a := model.Agent{ID: fmt.Sprintf("a%02d", i), Title: fmt.Sprintf("checkout-api %02d: a title long enough to span pieces", i),
 			Tool: "claude", Status: model.Running, Cwd: "/work/checkout-api", Folder: "checkout-api", Branch: "main",
@@ -153,7 +155,7 @@ func newKitDeck(t *testing.T) *kitDeck {
 	}
 	ctl := &fakeCtl{}
 	srv := &server.Server{Store: st, Ctl: ctl, Static: fstest.MapFS{},
-		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json")},
+		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}},
 		Audit:   &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
 	ca, err := pki.LoadOrCreateCA(filepath.Join(dir, "ca.pem"), pki.FileKeystore{Dir: filepath.Join(dir, "keys")}, "test")
 	if err != nil {

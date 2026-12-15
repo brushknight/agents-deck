@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // The names the deck calls itself are refused, in any case, and so is any
@@ -23,7 +25,7 @@ func TestReservedNames(t *testing.T) {
 			t.Errorf("ValidName(%q) = %v", n, err)
 		}
 	}
-	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json")}
+	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json"), Files: filestore.JSON{}}
 	if err := r.AddNetwork("web", Act, "01", "ab"); !errors.Is(err, ErrReservedName) {
 		t.Errorf("AddNetwork(web): %v", err)
 	}
@@ -51,7 +53,7 @@ func TestReservedNameAlreadySaved(t *testing.T) {
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
-	r := &Registry{Path: path}
+	r := &Registry{Path: path, Files: filestore.JSON{}}
 	if d, ok := r.ByCertSerial("0a1b"); !ok || d.Name != "local" || d.Scope != Act {
 		t.Fatalf("the device named local no longer connects: %+v %v", d, ok)
 	}
@@ -78,7 +80,7 @@ func TestReservedNameAlreadySaved(t *testing.T) {
 func TestBoardCantTakeReservedName(t *testing.T) {
 	for _, typ := range []string{"local", "web", "telegram", "LOCAL", "l.o.c.a.l", "local_", "Telegram"} {
 		for _, id := range []string{":", "_", "-", "::"} {
-			r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json")}
+			r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json"), Files: filestore.JSON{}}
 			d, err := r.Board(id, typ, "1.0.0")
 			if err != nil {
 				t.Fatalf("Board(%q, %q): %v", id, typ, err)
@@ -88,7 +90,7 @@ func TestBoardCantTakeReservedName(t *testing.T) {
 			}
 		}
 	}
-	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json")}
+	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json"), Files: filestore.JSON{}}
 	if d, _ := r.Board(":", "local", "1.0.0"); d.Name != "board-local" {
 		t.Errorf("type local: %q, want board-local", d.Name)
 	}

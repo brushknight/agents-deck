@@ -30,10 +30,10 @@ func TestTerminalContractHerdr(t *testing.T) {
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	fastPrompts(t)
 
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	id := herdrAgentID(sock, "term_1")
 	add := func() {
-		d.Store.Add(&store.Entry{External: true, HerdrSocket: sock, HerdrPane: r.Handle,
+		d.Store.Add(&store.Entry{External: true, Session: store.Herdr(sock, r.Handle),
 			A: model.Agent{ID: id, Tool: "claude", External: true, App: "herdr", Status: model.Running}})
 	}
 	add()
@@ -91,11 +91,11 @@ func TestTerminalContractCmux(t *testing.T) {
 	}
 	fastPrompts(t)
 
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	d.cmux.dial = func() cmuxAPI { return cmux.Client{Socket: sock} }
 	id := cmuxAgentID(r.Handle)
 	add := func() {
-		d.Store.Add(&store.Entry{External: true, CmuxSurface: r.Handle,
+		d.Store.Add(&store.Entry{External: true, Session: store.Cmux(r.Handle),
 			A: model.Agent{ID: id, Tool: "claude", External: true, App: "cmux", Status: model.Running}})
 	}
 	add()
@@ -148,13 +148,13 @@ func TestTerminalContractOrca(t *testing.T) {
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	fastPrompts(t)
 
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	c := orca.Client{Bin: self}
 	d.orca.client = c
 	const pane = "tab-1:leaf-1"
 	id := orcaAgentID(pane)
 	add := func() {
-		d.Store.Add(&store.Entry{External: true, OrcaTerminal: r.Handle, OrcaPane: pane,
+		d.Store.Add(&store.Entry{External: true, Session: store.Orca(r.Handle, pane),
 			A: model.Agent{ID: id, Tool: "claude", External: true, App: "orca", Status: model.Running}})
 	}
 	add()

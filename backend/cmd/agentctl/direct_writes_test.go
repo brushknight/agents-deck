@@ -14,8 +14,10 @@ import (
 
 // directWrites lists the CLI's direct file writes beside the service, outside
 // serve and its wiring: each call to os, filestore and the few state owners
-// below, in the file and function that makes it, and why it may. A call made
-// twice in one function is listed with "x2". TestDirectWritesListed is a
+// below, in the file and function that makes it (or "(package)" for a
+// package-level var), and why it may. A call made twice in one function is
+// listed with "x2". A configfile.At whose file is only read (Read, Broken,
+// the broken flag) isn't a write. TestDirectWritesListed is a
 // tripwire for direct file writes, not a full guard: a write through a method
 // or another package isn't seen. Those the CLI makes today, not on the list:
 //   - install and uninstall: the login service's registration (paths.Ensure,
@@ -121,15 +123,16 @@ func TestDirectWritesListed(t *testing.T) {
 			pkg[local] = short
 		}
 		for _, d := range af.Decls {
-			fd, ok := d.(*ast.FuncDecl)
-			if !ok {
-				continue
+			fn := "(package)" // a package-level var's func or value counts too
+			if fd, ok := d.(*ast.FuncDecl); ok {
+				fn = fd.Name.Name
 			}
-			ast.Inspect(fd, func(n ast.Node) bool {
+			readOnly := configReads(d, pkg)
+			ast.Inspect(d, func(n ast.Node) bool {
 				name := ""
 				switch x := n.(type) {
 				case *ast.CallExpr:
-					if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
+					if sel, ok := x.Fun.(*ast.SelectorExpr); ok && !readOnly[x] {
 						if id, ok := sel.X.(*ast.Ident); ok && pkg[id.Name] != "" {
 							if q := pkg[id.Name] + "." + sel.Sel.Name; writeCalls[q] || pkg[id.Name] == "filestore" {
 								name = q
@@ -144,7 +147,7 @@ func TestDirectWritesListed(t *testing.T) {
 					}
 				}
 				if name != "" {
-					found[f+" "+fd.Name.Name+" "+name]++
+					found[f+" "+fn+" "+name]++
 				}
 				return true
 			})
@@ -176,4 +179,84 @@ func TestDirectWritesListed(t *testing.T) {
 	for _, k := range gone {
 		t.Errorf("listed in directWrites, no longer there (take it off): %s", k)
 	}
+}
+
+// configFileReads are config.json owner's methods that never write the
+// file: reading it, and the process's own broken flag and check.
+var configFileReads = map[string]bool{"Read": true, "Broken": true, "Path": true, "MarkBroken": true, "SetCheck": true}
+
+// configReads are the configfile.At calls in d whose owner is only read:
+// configfile.At(p).Broken(), or f := configfile.At(p) with every use of f
+// one of configFileReads. Any other use (Edit, or f handed on) is a write.
+func configReads(d ast.Decl, pkg map[string]string) map[*ast.CallExpr]bool {
+	isAt := func(e ast.Expr) (*ast.CallExpr, bool) {
+		c, ok := e.(*ast.CallExpr)
+		if !ok {
+			return nil, false
+		}
+		sel, ok := c.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return nil, false
+		}
+		id, ok := sel.X.(*ast.Ident)
+		return c, ok && pkg[id.Name] == "configfile" && sel.Sel.Name == "At"
+	}
+	out := map[*ast.CallExpr]bool{}
+	held := map[string]*ast.CallExpr{} // f := configfile.At(p)
+	ast.Inspect(d, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.CallExpr:
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && configFileReads[sel.Sel.Name] {
+				if at, ok := isAt(sel.X); ok {
+					out[at] = true
+				}
+			}
+		case *ast.AssignStmt:
+			if len(x.Lhs) == 1 && len(x.Rhs) == 1 {
+				if id, ok := x.Lhs[0].(*ast.Ident); ok {
+					if at, ok := isAt(x.Rhs[0]); ok {
+						held[id.Name] = at
+					}
+				}
+			}
+		}
+		return true
+	})
+	for v, at := range held {
+		only := true
+		ast.Inspect(d, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.SelectorExpr:
+				if id, ok := x.X.(*ast.Ident); ok && id.Name == v {
+					if !configFileReads[x.Sel.Name] {
+						only = false
+					}
+					return false
+				}
+			case *ast.AssignStmt:
+				if len(x.Lhs) == 1 {
+					if id, ok := x.Lhs[0].(*ast.Ident); ok && id.Name == v {
+						for _, r := range x.Rhs {
+							ast.Inspect(r, func(m ast.Node) bool {
+								if id, ok := m.(*ast.Ident); ok && id.Name == v {
+									only = false
+								}
+								return true
+							})
+						}
+						return false
+					}
+				}
+			case *ast.Ident:
+				if x.Name == v {
+					only = false // f handed on, or used some other way
+				}
+			}
+			return true
+		})
+		if only {
+			out[at] = true
+		}
+	}
+	return out
 }

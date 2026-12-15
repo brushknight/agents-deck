@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -18,14 +20,14 @@ import (
 // giver shows, the giver loses those agents, everyone else (the receiver too)
 // sees everything, and each of the two learns its part and its corners.
 func TestMagicTrick(t *testing.T) {
-	reg := &devices.Registry{Path: filepath.Join(t.TempDir(), "devices.json")}
+	reg := &devices.Registry{Path: filepath.Join(t.TempDir(), "devices.json"), Files: filestore.JSON{}}
 	giver, err := reg.Board("aa:01", "wall-panel", "1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	receiver, _ := reg.Board("aa:02", "small-board", "1.0.0")
 	other, _ := reg.Board("aa:03", "other-board", "1.0.0")
-	s := &Server{Store: store.New("", "test deck", "0.0.0"), Devices: reg}
+	s := &Server{Store: store.New(nil, "test deck", "0.0.0"), Devices: reg}
 	st := model.State{Agents: []model.Agent{{ID: "a1", Slot: 0}, {ID: "a2", Slot: 1}, {ID: "a3", Slot: 20}}}
 	ids := func(st model.State) string {
 		var out []string
@@ -36,8 +38,8 @@ func TestMagicTrick(t *testing.T) {
 	}
 	post := func(path, who, body string) int {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
-		if who != "" {
-			r = withCaller(r, who)
+		if who != "" { // a board, as the device listener checks it
+			r = withChecked(r, deviceCaller(devices.Device{Name: who, Scope: devices.Act}))
 		}
 		w := httptest.NewRecorder()
 		if path == "/v1/stash" {
@@ -139,7 +141,7 @@ func TestMagicTrick(t *testing.T) {
 // device's give-back changes nothing, even one called "local": a device
 // saved under that name before it was kept, coming in like any device.
 func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
-	reg := &devices.Registry{Path: filepath.Join(t.TempDir(), "devices.json")}
+	reg := &devices.Registry{Path: filepath.Join(t.TempDir(), "devices.json"), Files: filestore.JSON{}}
 	giver, _ := reg.Board("aa:01", "wall-panel", "1.0.0")
 	receiver, _ := reg.Board("aa:02", "small-board", "1.0.0")
 	other, _ := reg.Board("aa:03", "other-board", "1.0.0")
@@ -150,7 +152,7 @@ func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
 	if err := reg.AddNetwork("local", devices.Act, "01", "ab"); !errors.Is(err, devices.ErrReservedName) {
 		t.Fatalf("a device named local: %v", err)
 	}
-	s := &Server{Store: store.New("", "test deck", "0.0.0"), Devices: reg}
+	s := &Server{Store: store.New(nil, "test deck", "0.0.0"), Devices: reg}
 	st := model.State{Agents: []model.Agent{{ID: "a1", Slot: 0}, {ID: "a2", Slot: 1}}}
 	taken := func() bool { v := s.View(st, giver.Name); return v.Magic != nil && v.Magic.Taken }
 	take := func() {

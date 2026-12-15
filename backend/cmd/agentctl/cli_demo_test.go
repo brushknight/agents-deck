@@ -16,7 +16,8 @@ import (
 )
 
 // On a demo deck: while the service runs, agentctl set goes to it over the
-// socket (its audit log has the edit); once it stops, the CLI writes
+// socket, which refuses it (a demo never changes config.json) and logs the
+// refusal with the setting and not its value; once it stops, the CLI writes
 // config.json itself, keeping what else the file holds.
 func TestConfigEditOnADemoDeck(t *testing.T) {
 	env, srv := startDemoDeck(t, "r3l34s", "--still")
@@ -34,26 +35,27 @@ func TestConfigEditOnADemoDeck(t *testing.T) {
 	if out, err := exec.Command(filepath.Join(bin, "tmux"), "-V").CombinedOutput(); !errors.As(err, &exit) {
 		t.Fatalf("the test deck's tmux: %v %s", err, out)
 	}
-	set := func(value string) string {
+	set := func(value string) (string, error) {
 		t.Helper()
 		cmd := exec.Command(filepath.Join(bin, "agentctl"), "set", "term", value)
 		cmd.Env = env
 		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("agentctl set term %s: %v\n%s", value, err, out)
-		}
-		return strings.TrimSpace(string(out))
+		return strings.TrimSpace(string(out)), err
 	}
-	edits := func() int {
+	audit := func() string {
 		b, _ := os.ReadFile(filepath.Join(data, "audit.log"))
-		return strings.Count(string(b), `"action":"config set"`)
+		return string(b)
 	}
+	edits := func() int { return strings.Count(audit(), `"action":"config set"`) }
 
-	if out := set("tmux"); out != "term = tmux" {
-		t.Fatalf("by the service: %q", out)
+	if out, err := set("tmux"); err == nil || !strings.Contains(out, "a demo deck doesn't change config.json") {
+		t.Fatalf("by the service: %v %q", err, out)
 	}
 	if n := edits(); n != 1 {
 		t.Fatalf("the service's audit log has %d config edits", n)
+	}
+	if a := audit(); !strings.Contains(a, `"status":400`) || !strings.Contains(a, `"detail":"term"`) || strings.Contains(a, "tmux") {
+		t.Fatalf("the refusal's audit line: %s", a)
 	}
 
 	if err := srv.Process.Signal(syscall.SIGTERM); err != nil {
@@ -67,8 +69,8 @@ func TestConfigEditOnADemoDeck(t *testing.T) {
 		t.Fatal("serve didn't stop")
 	}
 
-	if out := set("window"); out != "term = window" {
-		t.Fatalf("by the CLI: %q", out)
+	if out, err := set("window"); err != nil || out != "term = window" {
+		t.Fatalf("by the CLI: %v %q", err, out)
 	}
 	if n := edits(); n != 1 {
 		t.Fatalf("an edit with the service stopped went to it: %d in the audit log", n)

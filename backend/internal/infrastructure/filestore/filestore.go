@@ -43,7 +43,8 @@ var (
 func Write(path string, data []byte) error { return WriteMode(path, data, Mode) }
 
 // WriteMode is Write for a file others may read too (a public certificate,
-// a launchd plist): mode instead of Mode.
+// a launchd plist), or one that isn't the deck's own and keeps its mode
+// (Claude's settings): mode instead of Mode.
 func WriteMode(path string, data []byte, mode fs.FileMode) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
