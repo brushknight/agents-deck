@@ -13,10 +13,10 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
+	"github.com/brushknight/agents-deck/backend/internal/domain/chat"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // Config is one bridge's settings and progress. It holds no secret: the bot
@@ -37,20 +37,11 @@ type Config struct {
 	Senders []Sender `json:"senders,omitempty"`
 }
 
-// Result is how the deck took a prompt.
-type Result struct {
-	Queued   bool   // false: typed in now
-	Position int    // queued: its place in the agent's queue (1 = next)
-	ID       string // queued: its id in the queue, for InQueue
-}
+// Result is how the deck took a prompt (chat.Delivery).
+type Result = chat.Delivery
 
 // AgentInfo is what the bridge knows about its linked agent.
-type AgentInfo struct {
-	Title  string
-	Status string
-	Queued int
-	Ended  bool // exited: prompts can't go in
-}
+type AgentInfo = chat.AgentInfo
 
 // Timings, variables so tests can shorten them.
 var (
@@ -599,17 +590,6 @@ func (b *Bridge) setErrRetry(s string, wait time.Duration) {
 	b.lastErr = s
 }
 
-// pairDigits is a pairing code as typed, without the dashes and spaces
-// the app shows it with ("8DHV-9PBT").
-func pairDigits(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r == '-' || unicode.IsSpace(r) {
-			return -1
-		}
-		return r
-	}, s)
-}
-
 // handle takes one message: pairing, a command, or part of its chat's open
 // batch (saved before it returns). Anyone but the paired account is ignored
 // without an answer, in every chat.
@@ -632,38 +612,51 @@ func (b *Bridge) handle(ctx context.Context, m *Message) error {
 	default:
 		return nil
 	}
-	if shut, err := b.shut(m, cmd); shut {
+	group := m.Chat.Type != "private"
+	cfg := b.Config()
+	k := cfg.book()
+	v, fail := k.Admit(chat.Message{Chat: m.Chat.ID, Group: group, From: m.From.ID, Command: cmd, Arg: arg}, b.now())
+	switch v {
+	case chat.Ignore: // nothing is answered; each /start or /link pushes the end out
+		var err error
+		if fail {
+			err = b.failed(m)
+		}
 		b.stranger(m.Chat.ID)
 		return err
-	}
-	if m.Chat.Type != "private" {
-		return b.group(ctx, m, cmd, arg)
-	}
-	cfg := b.Config()
-	if cfg.UserID == 0 || m.From.ID != cfg.UserID {
-		if cfg.UserID == 0 && cfg.pendingDM(m.From.ID) != nil { // waiting: nothing kept
-			b.awaiting(ctx, m.Chat.ID, txtAwaitingApproval)
-			return nil
-		}
-		if cmd == "/start" && cfg.UserID == 0 && cfg.PairCode != "" && b.now().Before(cfg.PairUntil) &&
-			strings.EqualFold(pairDigits(arg), pairDigits(cfg.PairCode)) {
-			return b.askApproval(ctx, m)
-		}
+	case chat.Stranger: // counted, never answered in a group
 		b.stranger(m.Chat.ID)
-		if cmd == "/start" || cmd == "/link" { // a wrong, expired or missing code
+		if fail { // a wrong, expired or missing code
 			return b.failed(m)
 		}
-		return nil
-	}
-	switch cmd {
-	case "/start", "/help":
-		b.reply(ctx, m.Chat.ID, txtHelp(b.nameOf(cfg.DMAgent())))
-		return nil
-	case "/status":
+	case chat.ApproveDMFirst:
+		// The account that sent the right code, before its direct chat is
+		// approved: told there, nothing posted in the group.
+		b.sayEvery(ctx, &b.saidFirst, m.From.ID, m.From.ID, txtApproveDMFirst)
+	case chat.Awaiting: // waiting: nothing kept, the bot says so now and then
+		text := txtAwaitingApproval
+		if group {
+			text = txtGroupAwaiting
+		}
+		b.awaiting(ctx, m.Chat.ID, text)
+	case chat.AskApproval:
+		return b.askApproval(ctx, m)
+	case chat.CodeInGroup: // a pairing code shows to every member there
+		b.reply(ctx, cfg.UserID, txtPairInGroup)
+	case chat.LinkGroup:
+		return b.linkGroup(ctx, m)
+	case chat.Help:
+		if !group {
+			b.reply(ctx, m.Chat.ID, txtHelp(b.nameOf(cfg.DMAgent())))
+		} else if l := cfg.chat(m.Chat.ID); l != nil {
+			b.reply(ctx, m.Chat.ID, txtGroupHelp(b.nameOf(l.Agent, l.AgentTitle)))
+		}
+	case chat.Status:
 		b.reply(ctx, m.Chat.ID, b.statusText(m.Chat.ID))
-		return nil
+	case chat.Keep:
+		return b.add(m)
 	}
-	return b.add(m)
+	return nil
 }
 
 // askApproval: a right pairing code never lets anyone in by itself. The
@@ -672,15 +665,7 @@ func (b *Bridge) handle(ctx context.Context, m *Message) error {
 func (b *Bridge) askApproval(ctx context.Context, m *Message) error {
 	now := b.now()
 	if err := b.Update(func(c *Config) {
-		c.PairCode, c.PairUntil = "", time.Time{}
-		l := c.chat(m.From.ID)
-		if l == nil {
-			c.Chats = append(c.Chats, ChatLink{ChatID: m.From.ID})
-			l = &c.Chats[len(c.Chats)-1]
-		}
-		name := clip(clean(m.From.Name()), 64)
-		*l = ChatLink{ChatID: m.From.ID, Kind: KindDM, Title: name, LinkedAt: now, ReadState: ReadAll,
-			Approval: Pending, RequestedAt: now, FromID: m.From.ID, FromName: name}
+		c.rule(func(k *chat.Book) { k.AskDM(m.From.ID, m.From.Name(), now) })
 	}); err != nil {
 		return err
 	}
@@ -960,7 +945,7 @@ func (b *Bridge) download(bt *Batch) {
 				if filepath.Ext(name) == "" { // a photo or thumbnail: the extension Telegram gave it
 					if ext := safeName("x"+path.Ext(got), "x"); len(ext) > 1 {
 						with := taken.take(name + ext[1:])
-						if os.Rename(dst, filepath.Join(bt.dir, with)) == nil {
+						if filestore.Rename(dst, filepath.Join(bt.dir, with)) == nil {
 							name = with
 						}
 					}
@@ -1387,36 +1372,11 @@ func stamp(unix int64) string {
 	return time.Unix(unix, 0).Local().Format("2 Jan 2006 15:04")
 }
 
-// clean makes text safe to type into a terminal: newlines and tabs stay,
-// other control characters become spaces.
-func clean(s string) string {
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	s = strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' {
-			return r
-		}
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, s)
-	return strings.TrimSpace(s)
-}
+// clean makes text safe to type into a terminal (chat.Clean).
+func clean(s string) string { return chat.Clean(s) }
 
-// clip cuts s to at most n bytes on a rune boundary, with "…".
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	if n < 4 {
-		return ""
-	}
-	s = s[:n-3]
-	for len(s) > 0 && !utf8.ValidString(s) {
-		s = s[:len(s)-1]
-	}
-	return strings.TrimRight(s, " \n") + "…"
-}
+// clip cuts s to at most n bytes on a rune boundary, with "…" (chat.Clip).
+func clip(s string, n int) string { return chat.Clip(s, n) }
 
 // NewPairCode is a one-time code for /start: 8 letters and digits that are
 // hard to mix up.
