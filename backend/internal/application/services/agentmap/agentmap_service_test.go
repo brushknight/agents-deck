@@ -88,3 +88,72 @@ func TestFollowPlacesOnJoin(t *testing.T) {
 		t.Errorf("%d left subscribed", n)
 	}
 }
+
+// gatedDeck's first read waits for its gate, then gives stale; every read
+// after it gives fresh.
+type gatedDeck struct {
+	reading, gate chan struct{}
+	stale, fresh  []model.Agent
+	reads         int
+}
+
+func (d *gatedDeck) Snapshot() model.State {
+	d.reads++
+	if d.reads == 1 {
+		close(d.reading)
+		<-d.gate
+		return model.State{Agents: d.stale}
+	}
+	return model.State{Agents: d.fresh}
+}
+
+// placeAround runs Place on a deck whose first read is stale: change runs
+// while that read is under way.
+func placeAround(t *testing.T, p *agentmap.Positions, stale, fresh []model.Agent, change func()) {
+	t.Helper()
+	d := &gatedDeck{reading: make(chan struct{}), gate: make(chan struct{}), stale: stale, fresh: fresh}
+	s := NewService(func() Parts { return Parts{Positions: p, Deck: d} })
+	done := make(chan struct{})
+	go func() { defer close(done); s.Place() }()
+	<-d.reading
+	change()
+	close(d.gate)
+	<-done
+	if d.reads != 2 {
+		t.Errorf("the deck was read %d times, want 2 (the stale read, then again)", d.reads)
+	}
+}
+
+// An agent that leaves while Place reads the deck never gets its spot
+// back: nothing would ever remove it.
+func TestPlaceNeverBringsBackALeftAgent(t *testing.T) {
+	p := agentmap.New(nil)
+	if err := p.Place([]agentmap.Agent{{ID: "a1"}}); err != nil {
+		t.Fatal(err)
+	}
+	placeAround(t, p, []model.Agent{{ID: "a1"}, {ID: "x1"}}, []model.Agent{{ID: "a1"}}, func() { p.Remove("x1") })
+	if _, ok := p.Spots()["x1"]; ok {
+		t.Errorf("x1 left and got a spot: %+v", p.Spots())
+	}
+}
+
+// A Tidy up while Place reads the deck isn't undone by the older read: a
+// tile doesn't go back to its agent's old project.
+func TestPlaceNeverUndoesATidyUp(t *testing.T) {
+	p := agentmap.New(nil)
+	garden, weather := &model.Project{Name: "Garden"}, &model.Project{Name: "Weather"}
+	if err := p.Place([]agentmap.Agent{{ID: "a1", Project: "Garden"}, {ID: "b1", Project: "Weather"}}); err != nil {
+		t.Fatal(err)
+	}
+	now := []model.Agent{{ID: "a1", Project: weather}, {ID: "b1", Project: weather}}
+	var tidied agentmap.Spot
+	placeAround(t, p, []model.Agent{{ID: "a1", Project: garden}, {ID: "b1", Project: weather}}, now, func() {
+		if err := p.Apply(agentmap.Move{Arrange: true, All: true}, agentmap.FromDeck(now)); err != nil {
+			t.Fatal(err)
+		}
+		tidied = p.Spots()["a1"]
+	})
+	if got := p.Spots()["a1"]; got != tidied || got.Project != "weather" {
+		t.Errorf("a1 after Tidy up %+v, then %+v", tidied, got)
+	}
+}

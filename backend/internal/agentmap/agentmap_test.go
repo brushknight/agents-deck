@@ -358,4 +358,18 @@ func TestMapShowsWithoutPlacing(t *testing.T) {
 	if got := placed(t, p, more, nil); fmt.Sprint(got) != fmt.Sprint(shown) {
 		t.Errorf("shown %v, placed %v", shown, got)
 	}
+	// A project change alone: the read shows the tile beside its new
+	// project before the deck moves it there.
+	moved := deck("g1:Garden", "w1:Weather", "free1", "g2:Garden")
+	before = p.Spots()
+	shown = p.Map(moved, nil)
+	if fmt.Sprint(p.Spots()) != fmt.Sprint(before) {
+		t.Fatal("a read moved a tile")
+	}
+	if shown.Nodes[0] == (Node{ID: "g1", X: before["g1"].X, Y: before["g1"].Y}) {
+		t.Errorf("the read shows g1 where it was, not beside Garden: %+v", shown.Nodes[0])
+	}
+	if got := placed(t, p, moved, nil); fmt.Sprint(got) != fmt.Sprint(shown) {
+		t.Errorf("shown %v, placed %v", shown, got)
+	}
 }

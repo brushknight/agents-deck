@@ -250,13 +250,27 @@ func TestOutboxSameKeyRunsOnce(t *testing.T) {
 	}
 }
 
-// machine.ask goes out once per absence with "Ask me", never with "Do nothing".
+// machine.ask goes out once per absence with "Ask me", never with "Do nothing",
+// and /v1/events hears it (the machines topic) however the node was wired:
+// as serve wires it (the notifier first, the node and WireNode after) or
+// with the node there before the notifier's first call.
 func TestMachineAsk(t *testing.T) {
 	fast(t)
-	for _, onAway := range []string{node.OnAwayAsk, node.OnAwayNothing} {
+	for _, c := range []struct {
+		onAway string
+		serve  bool
+	}{{node.OnAwayAsk, true}, {node.OnAwayAsk, false}, {node.OnAwayNothing, true}} {
+		onAway := c.onAway
 		a, _, ra, rb, _ := pair(t)
 		ra.down()
 		rb.down()
+		if c.serve {
+			n := a.s.Node
+			a.s.Node = nil
+			a.s.Notifier() // wire_map's traffic(), before devices() sets the node
+			a.s.Node = n
+			a.s.WireNode()
+		}
 		a.s.Node.OnAway = func() string { return onAway }
 		events, cancel := a.s.Node.Subscribe()
 		told, stop := notifier.Subscribe(a.s.Notifier(), notifier.Machines) // what /v1/events hears
@@ -287,7 +301,7 @@ func TestMachineAsk(t *testing.T) {
 		cancel()
 		stop()
 		if want := map[string]int{node.OnAwayAsk: 1, node.OnAwayNothing: 0}[onAway]; asks != want || toldAsks != want {
-			t.Errorf("onAway %s: %d asks (%d told), want %d", onAway, asks, toldAsks, want)
+			t.Errorf("onAway %s (wired as serve: %v): %d asks (%d told), want %d", onAway, c.serve, asks, toldAsks, want)
 		}
 	}
 }

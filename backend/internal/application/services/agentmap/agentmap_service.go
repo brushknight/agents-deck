@@ -71,16 +71,30 @@ func (s *Service) deck(p Parts) []agentmap.Agent {
 }
 
 // Place gives every agent on the deck that has no spot yet its spot, and
-// moves one whose project changed (saved, and told on map.spots).
+// moves one whose project changed (saved, and told on map.spots). It reads
+// the deck again when an agent left or the map was moved while it read
+// (Positions.PlaceAt), so it never places an agent that is gone; after a
+// few tries it leaves it to the next change.
 func (s *Service) Place() {
 	p := s.parts()
 	if p.Positions == nil || p.Deck == nil {
 		return
 	}
-	if err := p.Positions.Place(s.deck(p)); err != nil {
-		log.Printf("map positions: %v", err)
+	for range placeTries {
+		gen := p.Positions.Gen()
+		done, err := p.Positions.PlaceAt(gen, s.deck(p))
+		if err != nil {
+			log.Printf("map positions: %v", err)
+		}
+		if done {
+			return
+		}
 	}
 }
+
+// placeTries is how often Place reads the deck again before it waits for
+// the next change.
+const placeTries = 5
 
 // Follow places the deck now and after every change on it (the deck topic
 // of events), until ctx ends: a new agent gets its spot when it joins.

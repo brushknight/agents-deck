@@ -320,3 +320,45 @@ func TestMachineEventsOnTheStream(t *testing.T) {
 	notifier.Publish(s.Notifier(), notifier.Machines, notifier.Machine{Kind: "machines"})
 	waitFrame(t, frames, "machines", `{"machines":`)
 }
+
+// Agents join and leave by the hundred while another agent's hooks keep
+// the deck changing and the deck places them: no spot outlives its agent.
+func TestNoSpotOutlivesItsAgent(t *testing.T) {
+	s, _ := newTestServer()
+	s.Positions = agentmap.New(nil)
+	s.Links, _ = links.Open("")
+	s.Store.Removed = func(id string) { s.Links.Drop(id); s.Positions.Remove(id) } // as serve wires it
+	ctx, cancel := context.WithCancel(context.Background())
+	following := make(chan struct{})
+	go func() { defer close(following); s.MapService().Follow(ctx, s.Notifier()) }()
+	stopHooks, hooksDone := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(hooksDone)
+		for i := 0; ; i++ {
+			select {
+			case <-stopHooks:
+				return
+			default:
+			}
+			s.Store.Update("a1", func(e *store.Entry) bool { e.A.Title = fmt.Sprint(i); return true })
+			time.Sleep(50 * time.Microsecond)
+		}
+	}()
+	for i := range 2000 {
+		id := fmt.Sprintf("z%05d", i)
+		s.Store.Add(&store.Entry{A: model.Agent{ID: id, Status: model.Idle}})
+		time.Sleep(time.Duration(i%7) * 20 * time.Microsecond)
+		s.Store.Remove(id)
+	}
+	close(stopHooks)
+	<-hooksDone
+	s.Store.Touch()
+	waitUntil(t, "a1 placed", func() bool { _, ok := s.Positions.Spots()["a1"]; return ok })
+	cancel()
+	<-following
+	for id := range s.Positions.Spots() {
+		if id != "a1" {
+			t.Errorf("%s left the deck and kept a spot", id)
+		}
+	}
+}

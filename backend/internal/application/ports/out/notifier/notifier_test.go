@@ -95,8 +95,8 @@ func TestPayloadsInOrderAndASlowReaderBlocksNobody(t *testing.T) {
 			t.Fatalf("event %d is %s: out of order", i, to)
 		}
 	}
-	if len(slow) != Traffic.depth {
-		t.Errorf("the slow subscriber kept %d, want %d", len(slow), Traffic.depth)
+	if len(slow) != 64 {
+		t.Errorf("the slow subscriber kept %d, want 64", len(slow))
 	}
 	if first := <-slow; first.To != "A" {
 		t.Errorf("the slow subscriber's first is %s", first.To)
@@ -147,4 +147,29 @@ func TestTellAndSender(t *testing.T) {
 	if e := <-p; e.To != "k3f9a2" {
 		t.Errorf("sent %+v", e)
 	}
+}
+
+// Each topic keeps as many waiting as before: one tick for the deck and
+// the map, 64 traffic events, 16 machine events.
+func TestDepths(t *testing.T) {
+	h := New()
+	for name, n := range map[string]int{"deck": fill(h, Deck, Tick{}), "map.links": fill(h, MapLinks, Tick{}),
+		"map.spots": fill(h, MapSpots, Tick{}), "traffic": fill(h, Traffic, traffic.Event{To: "k3f9a2"}),
+		"machines": fill(h, Machines, Machine{Kind: "machines"})} {
+		want := map[string]int{"deck": 1, "map.links": 1, "map.spots": 1, "traffic": 64, "machines": 16}[name]
+		if n != want {
+			t.Errorf("%s keeps %d waiting, want %d", name, n, want)
+		}
+	}
+}
+
+// fill publishes 100 on t to a subscriber that doesn't read, and is how
+// many it kept.
+func fill[T any](h *Hub, t Topic[T], v T) int {
+	c, stop := Subscribe(h, t)
+	defer stop()
+	for range 100 {
+		Publish(h, t, v)
+	}
+	return len(c)
 }

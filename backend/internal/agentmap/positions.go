@@ -91,6 +91,10 @@ type Positions struct {
 	mu      sync.Mutex
 	doc     doc
 	changed func() // nil: nobody is told (OnChange)
+	// gen counts every Remove and Apply. A Place for a deck read before
+	// one of them (PlaceAt) is stale: it could bring back the spot of an
+	// agent that just left, or undo a Tidy up.
+	gen uint64
 	// stamp: spots imported from map-views.json that still need their
 	// agent's project (see ImportViews).
 	stamp map[string]bool
@@ -199,6 +203,25 @@ func (p *Positions) Place(agents []Agent) error {
 	return p.commit(p.place(agents))
 }
 
+// Gen is the map's generation: read it before reading the deck, and hand
+// both to PlaceAt.
+func (p *Positions) Gen() uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.gen
+}
+
+// PlaceAt is Place for a deck read at generation gen. When a Remove or an
+// Apply came since, it places nothing and says false: read the deck again.
+func (p *Positions) PlaceAt(gen uint64, agents []Agent) (bool, error) {
+	p.mu.Lock()
+	if p.gen != gen {
+		p.mu.Unlock()
+		return false, nil
+	}
+	return true, p.commit(p.place(agents))
+}
+
 // wouldPlace says whether place would move or add a tile for agents. (A
 // spot imported from map-views.json only takes its agent's project there:
 // no tile moves, so a read can leave it to Place.)
@@ -269,6 +292,7 @@ func (p *Positions) Apply(m Move, agents []Agent) error {
 		return err
 	}
 	p.mu.Lock()
+	p.gen++
 	if m.Zoom != nil {
 		p.doc.Zoom = *m.Zoom
 	}
@@ -301,6 +325,7 @@ func (p *Positions) Apply(m Move, agents []Agent) error {
 // removed from the deck.
 func (p *Positions) Remove(id string) {
 	p.mu.Lock()
+	p.gen++
 	_, ok := p.doc.Agents[id]
 	delete(p.doc.Agents, id)
 	delete(p.stamp, id)
