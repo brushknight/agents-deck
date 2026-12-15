@@ -1,9 +1,11 @@
 package daemon
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
@@ -55,7 +57,8 @@ func TestPromptCleanHeldDoesntLock(t *testing.T) {
 	afterInterrupt, beforeEnter = time.Millisecond, time.Millisecond
 	t.Cleanup(func() { afterInterrupt, beforeEnter = a, b })
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
-	d := &Daemon{Store: store.New(nil, "test", "0"), term: &timedTerm{}}
+	f := &timedTerm{}
+	d := &Daemon{Store: store.New(nil, "test", "0"), term: f}
 	d.Store.Add(&store.Entry{Session: store.Tmux("a-k3f9a2"), A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle, Cwd: t.TempDir()}})
 	unlock := d.Locks().Lock("k3f9a2")
 	done := make(chan error, 1)
@@ -67,6 +70,14 @@ func TestPromptCleanHeldDoesntLock(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("PromptCleanHeld waited on the lock its caller holds")
+	}
+	// It empties the two lines left in the box, then types the prompt.
+	f.mu.Lock()
+	got := append([]string(nil), f.events...)
+	f.mu.Unlock()
+	want := []string{string(terminal.ClearLine), string(terminal.Backspace), string(terminal.ClearLine), "paste hi", string(terminal.Enter)}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("typed %q, want %q", got, want)
 	}
 	go func() { done <- d.PromptClean("k3f9a2", "later", 1) }()
 	select {

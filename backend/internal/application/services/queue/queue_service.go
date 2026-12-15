@@ -272,13 +272,13 @@ func (p Parts) promptLocked(id, text string, lines int) error {
 	return promptHeld(p.Prompts, id, text, false)
 }
 
-// typeIn types a queued prompt in, under the agent's lock (see promptLocked).
-func (p Parts) typeIn(id, text string, lines int) error {
-	if p.Locks != nil {
-		unlock := p.Locks.Lock(id)
-		defer unlock()
+// hold takes the agent's lock for the queue worker, with no deadline (nil
+// Locks: the Prompter locks by itself, and this holds nothing).
+func (p Parts) hold(id string) (unlock func()) {
+	if p.Locks == nil {
+		return func() {}
 	}
-	return p.promptLocked(id, text, lines)
+	return p.Locks.Lock(id)
 }
 
 // waitable: the agent is busy in a way that ends by itself (or with your answer).
@@ -667,7 +667,22 @@ func (s *Service) deliverOne(p Parts, id string, now time.Time, typing bool) boo
 	if !ok {
 		return false // cancelled in between
 	}
-	err = p.typeIn(id, it.Text, d.lines(id))
+	// The agent's lock is held from before the box's lines are read until
+	// the sent mark is set: a queue-mode prompt sent meanwhile waits, then
+	// sees this one in flight, rather than going in on top of it.
+	unlock := p.hold(id)
+	defer unlock()
+	if d.InFlight(id) {
+		// A queue-mode prompt went in at once while this one waited for the
+		// agent: this one waits for that one's turn.
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if err := p.Queue.PutBack(it); err != nil {
+			d.unsave(it, true, err)
+		}
+		return false
+	}
+	err = p.promptLocked(id, it.Text, d.lines(id))
 	d.typed(id, it.Text, err)
 	if err == nil {
 		if err := p.Queue.Typed(it.ID, p.now()); err != nil {

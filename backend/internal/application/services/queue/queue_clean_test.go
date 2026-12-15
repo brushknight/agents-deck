@@ -245,8 +245,33 @@ func TestClean_SentAtOnce(t *testing.T) {
 	if sent, err := d.send(t, prompt.Queue, "after"); err != nil || !sent.Now {
 		t.Fatalf("%+v %v", sent, err)
 	}
-	c.want(t, "clean", "clean")
+	// Enter went: the box is empty, so the next one is typed plain.
+	turn(d.st, "a1")
+	d.step(time.Second)
+	if sent, err := d.send(t, prompt.Queue, "last"); err != nil || !sent.Now {
+		t.Fatalf("%+v %v", sent, err)
+	}
+	c.want(t, "clean", "clean", "plain")
 	if !reflect.DeepEqual(c.lines, []int{2, 3}) {
+		t.Errorf("lines %v", c.lines)
+	}
+}
+
+// A send refused before any key leaves the box as it was: one the queue
+// left text in is still emptied on the next try.
+func TestClean_RefusedSendKeepsTheMark(t *testing.T) {
+	d, c := cleanDeck(t)
+	d.q.Add("a1", "first\nline two", "web", false)
+	restart(t, d)
+	turn(d.st, "a1") // the hold lifts
+	c.fail = apperrors.ErrReadOnly
+	d.step(time.Second)
+	if len(c.how) != 0 || d.q.Count("a1") != 1 {
+		t.Fatalf("after the refusal: typed %v, waiting %d", c.how, d.q.Count("a1"))
+	}
+	d.step(turns.Retry + time.Second)
+	c.want(t, "clean")
+	if len(c.lines) != 1 || c.lines[0] != 2 {
 		t.Errorf("lines %v", c.lines)
 	}
 }
