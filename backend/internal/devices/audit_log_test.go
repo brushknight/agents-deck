@@ -66,6 +66,9 @@ func TestAuditWriteFailureIsLogged(t *testing.T) {
 // Each field of a line keeps at most MaxAuditField bytes, cut on a whole
 // character and marked with the length it had; a short field is untouched.
 func TestAuditFieldsAreCapped(t *testing.T) {
+	if MaxAuditField != 512 {
+		t.Errorf("MaxAuditField is %d; docs/protocol.md says 512", MaxAuditField)
+	}
 	a := &Audit{Path: filepath.Join(t.TempDir(), "audit.log")}
 	long := strings.Repeat("é", MaxAuditField) // 2 bytes each: the cut falls inside one
 	a.Log(AuditEntry{Device: long, Action: "POST /v1/" + long, Status: 403, Detail: long})
