@@ -12,9 +12,7 @@ func (c *clock) now() time.Time { return c.t }
 
 func testLog() (*Log, *clock) {
 	c := &clock{t: time.Date(2026, 3, 4, 10, 0, 0, 0, time.UTC)} // a fake clock
-	l := New()
-	l.now = c.now
-	return l, c
+	return New(c.now), c
 }
 
 func TestPairs(t *testing.T) {
@@ -70,23 +68,17 @@ func TestMaxPairs(t *testing.T) {
 	}
 }
 
-func TestSubscribe(t *testing.T) {
+func TestOnAdd(t *testing.T) {
 	l, _ := testLog()
-	ch, stop := l.Subscribe()
+	var got []Event
+	l.OnAdd(func(e Event) { got = append(got, e) })
 	l.Add(Event{From: "a1", To: "b2"})
-	select {
-	case e := <-ch:
-		if e.To != "b2" || e.At.IsZero() {
-			t.Errorf("event: %+v", e)
-		}
-	default:
-		t.Fatal("no event")
+	if len(got) != 1 || got[0].To != "b2" || got[0].At.IsZero() {
+		t.Fatalf("told: %+v", got)
 	}
-	stop()
+	l.OnAdd(nil)
 	l.Add(Event{From: "a1", To: "b2"})
-	select {
-	case e := <-ch:
-		t.Errorf("after stop: %+v", e)
-	default:
+	if len(got) != 1 {
+		t.Errorf("after OnAdd(nil): %+v", got)
 	}
 }

@@ -103,6 +103,7 @@ type linkState struct {
 	lmu    sync.Mutex
 	peers  map[string]*peer
 	subs   map[chan Event]bool
+	tell   func(Event)   // the deck's notifier (OnEvent); nil: none
 	OnAway func() string // config.json "onAway"; nil: DefaultOnAway
 }
 
@@ -142,7 +143,19 @@ func (m *Manager) Subscribe() (<-chan Event, func()) {
 	}
 }
 
+// OnEvent hands every event to tell as well (the deck's notifier, its
+// machines topic; until N02 moves the link's subscribers onto it). tell
+// never waits.
+func (m *Manager) OnEvent(tell func(Event)) {
+	m.lmu.Lock()
+	m.tell = tell
+	m.lmu.Unlock()
+}
+
 func (m *Manager) publish(e Event) {
+	if m.tell != nil { // lmu held
+		m.tell(e)
+	}
 	for ch := range m.subs { // lmu held
 		select {
 		case ch <- e:

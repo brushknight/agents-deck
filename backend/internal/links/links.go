@@ -66,12 +66,12 @@ func (p Pair) Other(id string) string {
 }
 
 // Book is the links in memory, saved on every change when it has a saver.
-// Subscribers hear about every saved change.
+// It tells whoever OnChange names about every saved change.
 type Book struct {
-	save  func([]byte) error // nil = memory only (demo, tests)
-	mu    sync.Mutex
-	links []Pair // sorted, no repeats
-	subs  map[chan struct{}]bool
+	save    func([]byte) error // nil = memory only (demo, tests)
+	mu      sync.Mutex
+	links   []Pair // sorted, no repeats
+	changed func() // nil: nobody is told
 }
 
 // New is a book holding links (as Parse gives them), that calls save with
@@ -80,7 +80,7 @@ func New(links []Pair, save func([]byte) error) *Book {
 	if links == nil {
 		links = []Pair{}
 	}
-	return &Book{save: save, links: links, subs: map[chan struct{}]bool{}}
+	return &Book{save: save, links: links}
 }
 
 // Open is a book kept in memory only (path ""). A book kept in links.json
@@ -200,7 +200,7 @@ func (b *Book) Drop(id string) (int, error) {
 }
 
 // change applies fn to a copy of the links. A nil result changes nothing;
-// otherwise the result is saved, kept, and every subscriber told.
+// otherwise the result is saved, kept, and the change told (OnChange).
 func (b *Book) change(fn func([]Pair) ([]Pair, error)) (bool, error) {
 	b.mu.Lock()
 	next, err := fn(slices.Clone(b.links))
@@ -216,32 +216,20 @@ func (b *Book) change(fn func([]Pair) ([]Pair, error)) (bool, error) {
 		}
 	}
 	b.links = next
-	subs := make([]chan struct{}, 0, len(b.subs))
-	for c := range b.subs {
-		subs = append(subs, c)
-	}
+	tell := b.changed
 	b.mu.Unlock()
-	for _, c := range subs {
-		select {
-		case c <- struct{}{}:
-		default: // it has a change waiting already
-		}
+	if tell != nil {
+		tell()
 	}
 	return true, nil
 }
 
-// Subscribe returns a channel that gets a value after each saved change, and
-// the function that stops it.
-func (b *Book) Subscribe() (<-chan struct{}, func()) {
-	c := make(chan struct{}, 1)
+// OnChange names who is told after each saved change: serve hands the
+// deck's notifier (its map.links topic). It never waits.
+func (b *Book) OnChange(tell func()) {
 	b.mu.Lock()
-	b.subs[c] = true
+	b.changed = tell
 	b.mu.Unlock()
-	return c, func() {
-		b.mu.Lock()
-		delete(b.subs, c)
-		b.mu.Unlock()
-	}
 }
 
 func comparePairs(x, y Pair) int {

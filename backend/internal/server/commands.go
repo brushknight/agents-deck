@@ -10,8 +10,10 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	readmap "github.com/brushknight/agents-deck/backend/internal/application/readmodel/agentmap"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	mapsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agentmap"
 	linksvc "github.com/brushknight/agents-deck/backend/internal/application/services/link"
 	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
@@ -37,6 +39,8 @@ func (s *Server) commands() *bus.Bus {
 		queuesvc.Register(s.bus, s.queueService())
 		readdeck.Register(s.bus, s.DeckModel())
 		linksvc.Register(s.bus, s.linkService())
+		readmap.Register(s.bus, s.mapModel())
+		mapsvc.Register(s.bus, s.MapService())
 		agentsvc.RegisterStarts(s.bus, agentsvc.NewStarts(s.startParts))
 		projectsvc.Register(s.bus, projectsvc.NewService(func() controller.ProjectBook { return s.Projects }))
 	})
