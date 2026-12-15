@@ -13,24 +13,41 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
-// A still fleet keeps each agent's last activity the fixture's time ago,
-// however much time passes.
+// A still fleet keeps each agent's last activity the same time ago, however
+// much time passes; an agent the fixture gives no time keeps none.
 func TestHoldStill(t *testing.T) {
 	st := store.New(nil, "test host", "0.0.0")
 	d, err := Load(st)
 	if err != nil {
 		t.Fatal(err)
 	}
-	later := time.Now().UTC().Add(10 * time.Minute)
-	d.holdStill(later)
-	for id, ago := range lastActive {
-		e, ok := st.Get(id)
-		if !ok {
-			t.Fatalf("%s is not in the fixture", id)
+	d.Still = true
+	t1 := time.Now().UTC().Add(10 * time.Minute)
+	d.Now = func() time.Time { return t1 }
+	d.Tick()
+	first := map[string]time.Time{}
+	for _, e := range st.Entries() {
+		first[e.A.ID] = e.A.LastActive
+	}
+	t2 := t1.Add(3 * time.Hour)
+	d.Now = func() time.Time { return t2 }
+	d.Tick()
+	known := 0
+	for _, e := range st.Entries() {
+		was := first[e.A.ID]
+		switch {
+		case was.IsZero():
+			if !e.A.LastActive.IsZero() {
+				t.Errorf("%s: last active %s, want none", e.A.ID, e.A.LastActive)
+			}
+		case !e.A.LastActive.Equal(was.Add(t2.Sub(t1))):
+			t.Errorf("%s: last active %s, want %s", e.A.ID, e.A.LastActive, was.Add(t2.Sub(t1)))
+		default:
+			known++
 		}
-		if !e.A.LastActive.Equal(later.Add(-ago)) {
-			t.Errorf("%s: last active %s, want %s", id, e.A.LastActive, later.Add(-ago))
-		}
+	}
+	if known != 12 {
+		t.Errorf("%d agents with a time ago, want the fixture's 12", known)
 	}
 }
 

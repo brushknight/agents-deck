@@ -3,14 +3,15 @@ package main
 import (
 	"context"
 	"errors"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"log"
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/demo"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/memory"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/server"
@@ -33,7 +34,9 @@ func (w *wiring) agents() error {
 	var fleet *demo.Demo
 	var usageEverySession func(bool) error // nil in a demo
 	if *demoMode {
-		st = store.New(nil, strings.TrimSuffix(host, ".local")+" (demo)", version)
+		// The demo deck keeps its agents in memory, never in agents.json.
+		st = store.New(&memory.Agents{}, strings.TrimSuffix(host, ".local")+" (demo)", version)
+		w.onStop(st.Close) // its saver ends with serve (the last Flush still saves)
 		st.Telegram = paths.Telegram()
 		var d *demo.Demo
 		var err error
