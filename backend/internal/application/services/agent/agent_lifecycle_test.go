@@ -353,3 +353,39 @@ func TestCreateStartsTheTool(t *testing.T) {
 		t.Error("resumed a running agent")
 	}
 }
+
+// Agents lost with the server wait for a restore by hand unless restore is
+// "auto"; simulated and watched agents are never lost.
+func TestMarkLostFollowsTheRestoreSetting(t *testing.T) {
+	for _, auto := range []bool{false, true} {
+		l, _, _ := newLifecycle(t)
+		l.AutoRestore = func() bool { return auto }
+		l.Store.Add(&store.Entry{Session: store.Tmux("a-lost01"), A: model.Agent{ID: "lost01", Tool: "shell", Status: model.Exited}})
+		l.Store.Add(&store.Entry{Session: store.Tmux("a-sim003"), Sim: true, A: model.Agent{ID: "sim003", Tool: "claude", Status: model.Exited}})
+		l.MarkLost([]string{"lost01", "sim003"}, "made-up: server stopped")
+		if due := len(l.restoreSignal()) == 1; due != auto {
+			t.Errorf("restore auto %v: a restore due %v", auto, due)
+		}
+		if e, _ := l.Store.Get("lost01"); !e.A.Lost {
+			t.Error("the agent isn't lost")
+		}
+		if e, _ := l.Store.Get("sim003"); e.A.Lost {
+			t.Error("a simulated agent is lost")
+		}
+	}
+}
+
+// A session started again from what was read off disk (history, a
+// transcript) shows its last prompt redacted from the first frame.
+func TestStartResumedShowsThePromptRedacted(t *testing.T) {
+	l, srv, _ := newLifecycle(t)
+	secret := "export ANTHROPIC_API_KEY=sk-ant-api03-" + strings.Repeat("y", 40)
+	id, err := l.StartResumed(sessA, t.TempDir(), "made-up", "", secret, acctHome, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, _ := l.Store.Get(id)
+	if strings.Contains(e.A.LastPrompt, "sk-ant-api03") || e.A.LastPrompt == "" || !srv.Has(e.TmuxName) {
+		t.Errorf("last prompt %q", e.A.LastPrompt)
+	}
+}
