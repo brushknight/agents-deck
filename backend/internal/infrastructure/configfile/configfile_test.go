@@ -74,3 +74,47 @@ func TestNewFile(t *testing.T) {
 		t.Errorf("file %q", b)
 	}
 }
+
+// A file that breaks while the process runs (it started on a good one, so
+// nothing is marked) is never written over: not an object, a link to
+// nothing, or a value of the wrong type for the typed read (SetCheck).
+func TestFileBrokenLaterIsKept(t *testing.T) {
+	dir := t.TempDir()
+	cases := map[string]string{
+		"null": "null", "empty": "", "white space": " \n", "an array": `[{"term": "tmux"}]`,
+		"a number": "5", "a wrong type": `{"term": 5, "mouse": "native"}`,
+	}
+	for name, body := range cases {
+		path := filepath.Join(dir, strings.ReplaceAll(name, " ", "-")+".json")
+		f := At(path)
+		f.SetCheck(func(b []byte) error {
+			if strings.Contains(string(b), `"term": 5`) {
+				return fmt.Errorf("term: not a string")
+			}
+			return nil
+		})
+		os.WriteFile(path, []byte(body), 0o600)
+		if err := f.Edit(func(cfg map[string]any) error { cfg["term"] = "tmux"; return nil }); err == nil {
+			t.Errorf("%s: edited", name)
+		}
+		if b, _ := os.ReadFile(path); string(b) != body {
+			t.Errorf("%s: file is now %q", name, b)
+		}
+		if len(f.Read()) != 0 {
+			t.Errorf("%s: read as %v", name, f.Read())
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink(filepath.Join(dir, "nowhere.json"), link); err != nil {
+		t.Fatal(err)
+	}
+	if err := At(link).Edit(func(cfg map[string]any) error { cfg["term"] = "tmux"; return nil }); err == nil {
+		t.Error("a link to nothing: edited")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "nowhere.json")); err == nil {
+		t.Error("a link to nothing: its target was made")
+	}
+}

@@ -490,6 +490,7 @@ async function load(what) {
   try {
     const r = await api('GET', paths[what]);
     S[what] = what === 'accounts' ? (r?.accounts || []) : r;
+    if (what === 'system' || what === 'settings') showConfigProblem(r?.configProblem);
     if (what === 'state' && r?.server?.time) setSkew(Date.parse(r.server.time) - Date.now());
     delete S.errors[what];
   } catch (e) {
@@ -499,6 +500,16 @@ async function load(what) {
 }
 
 const loadAll = (...names) => Promise.all(names.map(load));
+
+// showConfigProblem: config.json was broken when the service started, so it
+// runs closed. The line says what to fix; it stays until the service runs on
+// a good file.
+function showConfigProblem(text) {
+  const b = $('#config-banner');
+  if (!b) return;
+  b.hidden = !text;
+  b.textContent = text || '';
+}
 
 function needs(page) {
   return {

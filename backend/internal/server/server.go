@@ -6,6 +6,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,14 +34,18 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agenthandoff"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentinterrupt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentmove"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentresume"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/deckorder"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/hatset"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/pethatch"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/queuecancel"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionadd"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionsrestore"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hatlist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/queuelist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
+	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
@@ -182,14 +187,16 @@ type Server struct {
 	// Admin serves the management API, /admin/v1 (internal/admin): on the
 	// unix socket and on the loopback dashboard behind its session, never on
 	// the network listener. nil: not served.
-	Admin   http.Handler
-	logins  loginCodes
-	apiOnce sync.Once
-	held    stash    // the magic trick: what the receiver holds (stash.go)
-	queue   delivery // typing queued prompts in (queue.go)
-	apiMux  http.Handler
-	busOnce sync.Once
-	bus     *bus.Bus // the commands (commands.go)
+	Admin  http.Handler
+	logins loginCodes
+	// nodeWired: WireNode has run (serve calls it before anything starts).
+	nodeWired bool
+	apiOnce   sync.Once
+	held      stash    // the magic trick: what the receiver holds (stash.go)
+	queue     delivery // typing queued prompts in (queue.go)
+	apiMux    http.Handler
+	busOnce   sync.Once
+	bus       *bus.Bus // the commands (commands.go)
 }
 
 // sharedAPI is one API mux for in-process callers (Dispatch).
@@ -264,28 +271,45 @@ func (s *Server) api() http.Handler {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		p, ok := s.Ctl.(Prompter)
-		if !ok {
-			writeErr(w, http.StatusNotImplemented, "sending prompts is not available here")
-			return
-		}
-		if mode == prompt.Queue {
-			s.enqueue(w, r, p, r.PathValue("id"), text, body.Position == "front")
-			return
-		}
-		if mode == prompt.Type {
-			t, ok := s.Ctl.(Typer)
-			if !ok {
-				writeErr(w, http.StatusNotImplemented, "typing ahead is not available here")
-				return
+		sent, err := bus.Send[agentprompt.AgentPromptCommand, queuesvc.Sent](r.Context(), s.commands(), agentprompt.AgentPromptCommand{
+			AgentID: r.PathValue("id"), Text: text, Mode: mode, Front: body.Position == "front", Caller: checked(r)})
+		switch {
+		case err != nil || mode != prompt.Queue:
+			s.act(w, err)
+		case sent.Now:
+			auditNote(r, "sent now")
+			writeJSON(w, http.StatusOK, map[string]any{"status": "sent"})
+		default:
+			where := "back"
+			if sent.Front {
+				where = "front"
 			}
-			s.act(w, t.Type(r.PathValue("id"), text))
+			auditNote(r, "queued "+sent.ID+" at the "+where)
+			writeJSON(w, http.StatusAccepted, map[string]any{"status": "queued", "id": sent.ID, "position": sent.Position})
+		}
+	})
+	mux.HandleFunc("GET /v1/agents/{id}/queue", func(w http.ResponseWriter, r *http.Request) {
+		l, err := bus.Ask[queuelist.QueueListQuery, []queuesvc.Queued](r.Context(), s.commands(),
+			queuelist.QueueListQuery{AgentID: r.PathValue("id"), Caller: checked(r)})
+		if err != nil {
+			s.act(w, err)
 			return
 		}
-		s.act(w, s.prompt(p, r.PathValue("id"), text, mode == prompt.Interrupt))
+		out := make([]QueuedPrompt, 0, len(l))
+		for _, it := range l {
+			out = append(out, QueuedPrompt{ID: it.ID, Text: it.Text, By: it.By, QueuedAt: it.QueuedAt})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"queue": out})
 	})
-	mux.HandleFunc("GET /v1/agents/{id}/queue", s.getQueue)
-	mux.HandleFunc("POST /v1/agents/{id}/queue/{qid}/cancel", s.cancelQueued)
+	mux.HandleFunc("POST /v1/agents/{id}/queue/{qid}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		qid := r.PathValue("qid")
+		_, err := bus.Send[queuecancel.QueueCancelCommand, struct{}](r.Context(), s.commands(),
+			queuecancel.QueueCancelCommand{AgentID: r.PathValue("id"), QueueID: qid, Caller: checked(r)})
+		if err == nil {
+			auditNote(r, "cancelled "+qid)
+		}
+		s.act(w, err)
+	})
 	mux.HandleFunc("POST /v1/agents/{id}/focus", func(w http.ResponseWriter, r *http.Request) {
 		send(s, w, r, agentfocus.AgentFocusCommand{AgentID: r.PathValue("id"), Caller: checked(r)})
 	})
@@ -475,6 +499,15 @@ func statusOf(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, ErrBadKey):
 		return http.StatusBadRequest
+	case errors.Is(err, apperrors.ErrAgentHeld), errors.Is(err, apperrors.ErrQueueFull):
+		return http.StatusConflict
+	case errors.Is(err, apperrors.ErrNoPrompts), errors.Is(err, apperrors.ErrNoTypeAhead), errors.Is(err, apperrors.ErrNoQueue):
+		return http.StatusNotImplemented
+	case errors.Is(err, apperrors.ErrNoQueueHere), errors.Is(err, apperrors.ErrNoQueued):
+		return http.StatusNotFound
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		// The caller went away or gave up: nothing failed.
+		return http.StatusServiceUnavailable
 	case errors.Is(err, ErrBusy), errors.Is(err, ErrAsking), errors.Is(err, ErrStarting), errors.Is(err, ErrExited):
 		return http.StatusConflict
 	case errors.Is(err, ErrReadOnly):
@@ -714,10 +747,37 @@ func SafeNext(next string) string {
 	return next
 }
 
-func ServeLocal(addr string, h http.Handler) error {
+// ServeLocal serves the loopback dashboard until it fails or ctx ends.
+func ServeLocal(ctx context.Context, addr string, h http.Handler) error {
 	srv := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
-	return srv.ListenAndServe()
+	return serveUntil(ctx, srv, srv.ListenAndServe)
 }
+
+// serveUntil runs serve until it fails or ctx ends. Then srv shuts down:
+// it stops taking connections, and requests under way (their contexts end
+// with ctx, so streams close) get up to shutdownWait to finish.
+func serveUntil(ctx context.Context, srv *http.Server, serve func() error) error {
+	srv.BaseContext = func(net.Listener) context.Context { return ctx }
+	errc := make(chan error, 1)
+	go func() { errc <- serve() }()
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), shutdownWait)
+	defer cancel()
+	if err := srv.Shutdown(sctx); err != nil {
+		srv.Close() // still busy: cut what's left
+	}
+	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// shutdownWait is how long a stop waits for requests under way.
+const shutdownWait = 5 * time.Second
 
 // ---- unix socket (hooks, CLI) --------------------------------------------
 
@@ -834,7 +894,8 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 // socket, so agentctl can say when it and the service differ.
 const VersionHeader = "Agents-Deck-Version"
 
-func ServeUnix(path string, h http.Handler) error {
+// ServeUnix serves the unix socket at path until it fails or ctx ends.
+func ServeUnix(ctx context.Context, path string, h http.Handler) error {
 	_ = os.Remove(path)
 	l, err := net.Listen("unix", path)
 	if err != nil {
@@ -845,7 +906,7 @@ func ServeUnix(path string, h http.Handler) error {
 		return err
 	}
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second}
-	return srv.Serve(l)
+	return serveUntil(ctx, srv, func() error { return srv.Serve(l) })
 }
 
 // ---- helpers --------------------------------------------------------------

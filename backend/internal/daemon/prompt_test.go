@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -30,14 +30,12 @@ func TestPromptIntoTmux(t *testing.T) {
 	}
 	fastPrompts(t)
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
-	old := tmux.Socket
-	tmux.Socket = fmt.Sprintf("agentsdeck-test-p%d", os.Getpid())
-	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
-	d := &Daemon{Store: store.New("", "test", "0"), Agentctl: "/bin/true"}
+	tmuxtest.Own(t, "p")
+	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true"}
 
 	keys := filepath.Join(t.TempDir(), "keys")
 	id := store.NewID()
-	e := &store.Entry{TmuxName: "a-" + id, A: model.Agent{ID: id, Tool: "claude", Status: model.Idle, Cwd: t.TempDir()}}
+	e := &store.Entry{Session: store.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: model.Idle, Cwd: t.TempDir()}}
 	d.Store.Add(e)
 	// Like Claude Code: asks for bracketed paste, reads raw keys.
 	script := `printf '\033[?2004h'; stty raw -echo; exec dd bs=1 of=` + keys + ` 2>/dev/null`
@@ -85,10 +83,8 @@ func TestPromptIntoTmux(t *testing.T) {
 func TestPromptReadOnlyAndHarness(t *testing.T) {
 	fastPrompts(t)
 	// A tmux server of its own, so nothing here can type into a real one.
-	old := tmux.Socket
-	tmux.Socket = fmt.Sprintf("agentsdeck-test-r%d", os.Getpid())
-	t.Cleanup(func() { exec.Command(tmux.Bin, "-L", tmux.Socket, "kill-server").Run(); tmux.Socket = old })
-	d := &Daemon{Store: store.New("", "test", "0")}
+	tmuxtest.Own(t, "r")
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	d.Store.Add(&store.Entry{External: true, A: model.Agent{ID: "live1", Tool: "claude", Status: model.Idle, External: true}})
 	d.Store.Add(&store.Entry{External: true, A: model.Agent{ID: "cdx1", Tool: "codex", Status: model.Idle, External: true}})
 	d.Store.Add(&store.Entry{A: model.Agent{ID: "noterm", Tool: "shell", Status: model.Idle}}) // no tmux session name
@@ -100,7 +96,7 @@ func TestPromptReadOnlyAndHarness(t *testing.T) {
 
 	f := &fakeHerdr{}
 	d.herdr.dial = func(string) herdrAPI { return f }
-	d.Store.Add(&store.Entry{HerdrPane: "w1:p2", A: model.Agent{ID: "h1", Tool: "claude", Status: model.Idle, External: true, App: "herdr"}})
+	d.Store.Add(&store.Entry{Session: store.Herdr("", "w1:p2"), A: model.Agent{ID: "h1", Tool: "claude", Status: model.Idle, External: true, App: "herdr"}})
 	if err := d.Prompt("h1", "one\ntwo", false); err != nil {
 		t.Fatal(err)
 	}

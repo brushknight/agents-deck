@@ -15,7 +15,7 @@ import (
 // A still fleet keeps each agent's last activity the fixture's time ago,
 // however much time passes.
 func TestHoldStill(t *testing.T) {
-	st := store.New("", "test host", "0.0.0")
+	st := store.New(nil, "test host", "0.0.0")
 	d, err := Load(st)
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +36,7 @@ func TestHoldStill(t *testing.T) {
 // The demo fleet has the "Needs you" grid too: the agents that need you, in
 // the order the fixture lists them.
 func TestDemoNeedsYouGrid(t *testing.T) {
-	st := store.New("", "test host", "0.0.0")
+	st := store.New(nil, "test host", "0.0.0")
 	if _, err := Load(st); err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestDemoNeedsYouGrid(t *testing.T) {
 
 // The demo takes prompts by the deck's rule (domain/agent).
 func TestDemoPromptRule(t *testing.T) {
-	st := store.New("", "test host", "0.0.0")
+	st := store.New(nil, "test host", "0.0.0")
 	for _, e := range []*store.Entry{
 		{A: model.Agent{ID: "st4rt1", Tool: "claude", Status: model.Starting}},
 		{A: model.Agent{ID: "w0rk1n", Tool: "claude", Status: model.Running}},
@@ -87,7 +87,7 @@ func TestDemoPromptRule(t *testing.T) {
 func TestTwoPromptsAtOnceOneTakes(t *testing.T) {
 	const n = 4
 	for range 3000 {
-		d := &Demo{St: store.New("", "test", "0")}
+		d := &Demo{St: store.New(nil, "test", "0")}
 		d.St.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
 		errs := make(chan error, n)
 		var ready, gate sync.WaitGroup
@@ -117,7 +117,7 @@ func TestTwoPromptsAtOnceOneTakes(t *testing.T) {
 // An interrupt stops a demo agent where it is (idle, its subagents gone);
 // an id the demo doesn't have is not found, as on the live deck.
 func TestDemoInterrupt(t *testing.T) {
-	st := store.New("", "test host", "0.0.0")
+	st := store.New(nil, "test host", "0.0.0")
 	d, err := Load(st)
 	if err != nil {
 		t.Fatal(err)

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
@@ -75,7 +77,7 @@ func resetCertificates(f resetFiles, ks pki.Keystore, now time.Time) (resetRepor
 		}
 	}
 
-	reg := &devices.Registry{Path: f.Devices}
+	reg := &devices.Registry{Path: f.Devices, Files: filestore.JSON{}}
 	if _, err := os.Stat(f.Devices); err == nil {
 		for _, d := range reg.List() {
 			switch {

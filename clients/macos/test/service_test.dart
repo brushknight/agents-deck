@@ -174,6 +174,30 @@ void main() {
       expect((await s.settingsUrl('general'))?.host, '127.0.0.1');
     });
 
+    test('settingsUrl: nothing read from a broken config.json', () async {
+      // The file is broken elsewhere (the service says so), and names a
+      // port of its own: the closed deck listens on the default.
+      File(
+        '${dir.path}/config.json',
+      ).writeAsStringSync('{"localAddr":"127.0.0.1:7999","deviceAddr":7341}');
+      await serve((r) {
+        if (r.uri.path == '/admin/v1/system') {
+          r.response
+            ..headers.contentType = ContentType.json
+            ..write('{"configProblem":"config.json is broken"}')
+            ..close();
+          return;
+        }
+        r.response
+          ..headers.contentType = ContentType.json
+          ..write('{"code":"c"}')
+          ..close();
+      });
+      final s = client();
+      addTearDown(s.dispose);
+      expect((await s.settingsUrl('general'))?.port, 7340);
+    });
+
     test('settingsUrl: null when the service is down', () async {
       final s = client();
       addTearDown(s.dispose);

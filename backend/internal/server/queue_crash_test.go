@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -24,7 +25,7 @@ func fileDeck(t *testing.T, dir, tool string) (*Server, *turnCtl) {
 	t.Helper()
 	os.MkdirAll(filepath.Join(dir, "q"), 0o700)
 	s, ctl, _ := newQueueServer(t, filepath.Join(dir, "q", "prompt-queue.json"))
-	st := store.New(filepath.Join(dir, "agents.json"), "test", "0")
+	st := store.New(filestore.AgentFile{Path: filepath.Join(dir, "agents.json")}, "test", "0")
 	st.Close()
 	st.Load()
 	if _, ok := st.Get("k3f9a2"); !ok {
@@ -416,5 +417,58 @@ func TestQueueEnqueueWhileTypingSettlesNothing(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("typed %v", sentTexts(ctl))
+	}
+}
+
+// The deck dies after the mark and before Enter, and at the next start the
+// agent isn't on the deck yet when the queue takes its first look (its row
+// never reached agents.json). The prompt comes back and the queue holds
+// with no status time. Once the agent is seen, the hold takes the agent's
+// statusSince: nothing is typed then, nor on a timer, and the prompt goes
+// in once after the agent's status moves.
+func TestQueueHeldAtTheStartBeforeTheAgentIsSeen(t *testing.T) {
+	dir := t.TempDir()
+	s1, _ := fileDeck(t, dir, "claude")
+	s1.Queue.Add("k3f9a2", "keep me", "web", false)
+	finish(s1.Store, "k3f9a2")
+	it, _ := s1.Queue.Next("k3f9a2")
+	if ok, err := s1.Queue.Send(it.ID, time.Now()); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	// kill -9: nothing typed, and agents.json was never written.
+
+	dir = crashed(t, dir)
+	s2, ctl2, _ := newQueueServer(t, filepath.Join(dir, "q", "prompt-queue.json"))
+	st := store.New(filestore.AgentFile{Path: filepath.Join(dir, "agents.json")}, "test", "0")
+	st.Close()
+	st.Load()
+	s2.Store, ctl2.st = st, st
+	st.Queued = s2.Queue.Agents
+	if _, ok := st.Get("k3f9a2"); ok {
+		t.Fatal("the agent is on the deck at the start")
+	}
+	now := time.Now()
+	s2.deliver(now) // the first pass: the agent isn't seen yet
+	if s2.Queue.Count("k3f9a2") != 1 || len(s2.Queue.Sent()) != 0 || !strings.Contains(s2.queue.heldWhy("k3f9a2"), "deck stopped") {
+		t.Fatalf("after the start: waiting %d, sent %d, held %q", s2.Queue.Count("k3f9a2"), len(s2.Queue.Sent()), s2.queue.heldWhy("k3f9a2"))
+	}
+
+	// The daemon finds the agent, idle.
+	st.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "sketch", Status: model.Running, Tool: "claude"}})
+	finish(st, "k3f9a2")
+	s2.deliver(now.Add(time.Second))                   // the hold takes the agent's statusSince
+	s2.deliver(now.Add(2 * time.Second))               // same status: still held
+	s2.deliver(now.Add(queueTurnWait + 3*time.Second)) // never on a timer
+	if len(ctl2.prompted) != 0 || s2.Queue.Count("k3f9a2") != 1 || !strings.Contains(s2.queue.heldWhy("k3f9a2"), "deck stopped") {
+		t.Fatalf("while its status hasn't moved: typed %v, waiting %d, held %q", ctl2.prompted, s2.Queue.Count("k3f9a2"), s2.queue.heldWhy("k3f9a2"))
+	}
+
+	turn(st) // you run a turn in the agent
+	s2.deliver(now.Add(queueTurnWait + 4*time.Second))
+	if got := sentTexts(ctl2); len(got) != 1 || got[0] != `k3f9a2 "keep me" false` {
+		t.Fatalf("after a turn: typed %v, waiting %d, held %q", got, s2.Queue.Count("k3f9a2"), s2.queue.heldWhy("k3f9a2"))
+	}
+	if why := s2.queue.heldWhy("k3f9a2"); why != "" {
+		t.Errorf("still held after the turn: %q", why)
 	}
 }

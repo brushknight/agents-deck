@@ -4,7 +4,6 @@ package store
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"log"
 	mrand "math/rand/v2"
 	"slices"
@@ -12,185 +11,20 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/limits"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
-// Entry is one agent: the wire view plus private bookkeeping.
-type Entry struct {
-	A              model.Agent `json:"agent"`
-	SessionID      string      `json:"sessionId"`  // Claude session uuid
-	Transcript     string      `json:"transcript"` // Claude JSONL path, learned from hooks
-	TmuxName       string      `json:"tmuxName"`
-	Sim            bool        `json:"sim,omitempty"`      // simulated agent (agentctl sim): never resumable, no history
-	TitleSet       bool        `json:"titleSet,omitempty"` // the user named it (-t): never auto-renamed
-	Account        string      `json:"account,omitempty"`  // the Claude account the deck started it in ("" = see its transcript)
-	CustomTitle    string      `json:"-"`                  // Claude's custom-title (/rename), from the transcript
-	External       bool        `json:"-"`                  // mirrored from another app (Codex, Orca, herdr, cmux); never persisted
-	Background     bool        `json:"-"`                  // shown running only because its subagents work (its main thread is between turns)
-	WaitBackground bool        `json:"-"`                  // the open prompt is a subagent's, asked while the main thread was between turns
-	WaitAgent      string      `json:"-"`                  // …and that subagent's id
-	RunStart       time.Time   `json:"-"`                  // when Claude Code last started or resumed the session (SessionStart)
-	CompactToIdle  bool        `json:"-"`                  // the running compaction started between turns: idle again after it
-	LiveTTY        string      `json:"-"`                  // a watched hand-started session: its terminal
-	LiveAttach     string      `json:"-"`                  // a watched background session: its `claude attach` id
-	OrcaTerminal   string      `json:"-"`                  // an agent in Orca: its terminal handle
-	OrcaPane       string      `json:"-"`                  // …and Orca's pane key (stable id)
-	OrcaTurn       int64       `json:"-"`                  // …stateStartedAt of the state its prompt was built for
-	HerdrSocket    string      `json:"-"`                  // an agent in herdr: its session's socket
-	HerdrPane      string      `json:"-"`                  // …its pane ("w1:p2"; changes when panes move)
-	HerdrTurn      int64       `json:"-"`                  // …state_change_seq of the state its prompt was built for
-	CmuxSurface    string      `json:"-"`                  // an agent in cmux: its terminal (surface id)
-	CmuxTurn       float64     `json:"-"`                  // …updatedAt of the hook report its prompt was built for
+// Entry is one agent: the wire view plus private bookkeeping. It is defined
+// with the harness sources that keep it up to date (sessions.Entry), so a
+// source never needs the store.
+type Entry = sessions.Entry
 
-	// The "Needs you" grid (attention.go). AttnHome is the spot it had last
-	// (1..16, 0 = none), kept while it is away and across restarts.
-	AttnHome    int       `json:"attnHome,omitempty"`
-	attnOn      bool      // on the grid now (in a spot, or waiting for one)
-	attnJoined  time.Time // when it came on the grid
-	attnLeaveAt time.Time // stopped needing you: leaves then (zero: not leaving)
-
-	// Transcript accounting (rebuilt from the file on restart).
-	Offset  int64               `json:"-"`
-	Usage   map[string]msgUsage `json:"-"` // message id -> last usage seen
-	Pending string              `json:"-"` // partial trailing line
-	// The reply so far of the turn in progress: becomes the agent's
-	// LastAnswer when the turn ends (claude.Tail).
-	Answer   string    `json:"-"`
-	AnswerID string    `json:"-"` // …the API message it comes from
-	AnswerAt time.Time `json:"-"` // …and when it was written
-	PromptN  int       `json:"promptN"`
-	Menu     bool      `json:"-"`              // current prompt is an arrow-key menu, not numbered
-	Form     *Form     `json:"form,omitempty"` // the open question form, walked one step at a time
-
-	// How long it ran on WorkDay (YYYY-MM-DD, this computer's clock), up to
-	// its last status change (worked.go).
-	WorkDay string        `json:"workDay,omitempty"`
-	Worked  time.Duration `json:"worked,omitempty"`
-
-	// Rank and project, set by hand or by an agent (rank.go). Rank: nil is
-	// the default (DefaultRank). ProjectID: set only when ProjectSet; then
-	// "" is no project, else the project with that id, whatever the folder.
-	Rank       *int   `json:"rank,omitempty"`
-	ProjectSet bool   `json:"projectSet,omitempty"`
-	ProjectID  string `json:"projectId,omitempty"`
-}
-
-type msgUsage struct {
-	Model  string
-	Tokens model.Tokens
-}
-
-// SetUsage records the usage of one API message (re-sent for every content block).
-func (e *Entry) SetUsage(id, modelID string, t model.Tokens) {
-	if e.Usage == nil {
-		e.Usage = map[string]msgUsage{}
-	}
-	e.Usage[id] = msgUsage{modelID, t}
-}
-
-// Totals sums usage across messages; cost needs the per-message model.
-func (e *Entry) Totals(cost func(string, model.Tokens) float64) (model.Tokens, float64) {
-	var sum model.Tokens
-	var usd float64
-	for _, u := range e.Usage {
-		sum.Input += u.Tokens.Input
-		sum.Output += u.Tokens.Output
-		sum.CacheRead += u.Tokens.CacheRead
-		sum.CacheWrite += u.Tokens.CacheWrite
-		usd += cost(u.Model, u.Tokens)
-	}
-	return sum, usd
-}
-
-// NextPromptID returns a fresh id for a new blocking prompt.
-func (e *Entry) NextPromptID() string {
-	e.PromptN++
-	return "p" + itoa(e.PromptN)
-}
-
-// DisplayTitle picks the name shown on tiles: a name the user gave (-t), else a
-// rename inside Claude (unless it is just the folder name — older launches set
-// that), else Claude's own session title, else the folder.
-func (e *Entry) DisplayTitle() string {
-	switch {
-	case e.TitleSet && e.A.Title != "":
-		return e.A.Title
-	case e.CustomTitle != "" && e.CustomTitle != e.A.Folder:
-		return e.CustomTitle
-	case e.A.AITitle != "":
-		return e.A.AITitle
-	case e.A.Folder != "":
-		return e.A.Folder
-	}
-	return e.A.Title
-}
-
-// Apply moves the agent to the status that follows ev (agent.Apply). Every
-// status change in the deck goes through it; SetStatus stays for building
-// fixtures in tests.
-func (e *Entry) Apply(ev agent.Event) { e.SetStatus(agent.Apply(e.A.Status, ev)) }
-
-// SetStatus sets the status, stamping statusSince only on a real change.
-func (e *Entry) SetStatus(s model.Status) {
-	if e.A.Status != s {
-		now := time.Now()
-		e.endStretch(now)
-		e.A.Status = s
-		e.A.StatusSince = now.UTC()
-	}
-	if s != model.Waiting {
-		e.A.Waiting = nil
-		e.Form = nil
-	}
-	if s != model.Error {
-		e.A.Error = nil
-	}
-	if s != model.Running {
-		e.A.Activity = nil
-		e.Background = false
-	}
-	if s != model.Waiting {
-		e.WaitBackground, e.WaitAgent = false, ""
-	}
-}
-
-// RunSince is when the agent's current Claude Code process started, as far
-// as is known: subagents launched before it belong to an earlier run.
-func (e *Entry) RunSince() time.Time {
-	if e.RunStart.After(e.A.StartedAt) {
-		return e.RunStart
-	}
-	return e.A.StartedAt
-}
-
-// MarkActive records activity at t (a message sent to the agent or received
-// from it) when t is newer than what is known. A known time never moves back,
-// so re-reading a transcript after a restart can't make an agent look older,
-// and nothing stamps "now" for activity it didn't see.
-func (e *Entry) MarkActive(t time.Time) bool {
-	if t.IsZero() || !t.After(e.A.LastActive) {
-		return false
-	}
-	e.A.LastActive = t.UTC()
-	return true
-}
-
-// ActiveStep is how far a polled source (an app's status, tmux) must move
-// the last-active time before it counts as a change: an agent at work would
-// otherwise change, and be sent to every screen, every second.
-const ActiveStep = 30 * time.Second
-
-// MarkActiveStep is MarkActive for polled sources: it moves the time only
-// in ActiveStep steps.
-func (e *Entry) MarkActiveStep(t time.Time) bool {
-	if t.Sub(e.A.LastActive) < ActiveStep {
-		return false
-	}
-	return e.MarkActive(t)
-}
+// ActiveStep: see sessions.ActiveStep.
+const ActiveStep = sessions.ActiveStep
 
 type Store struct {
 	mu      sync.Mutex
@@ -200,13 +34,18 @@ type Store struct {
 	beforeWrite func() // lets a test park a Flush between its snapshot and its write
 	entries     map[string]*Entry
 	subs        map[chan struct{}]struct{}
-	path        string // "" = no persistence (demo)
+	repo        repository.AgentRepository // nil: nothing is kept (demo)
 	saveReq     chan struct{}
 	stop        chan struct{} // closed by Close: the saver ends
 	saverDone   chan struct{} // closed when the saver has ended
 	closeOnce   sync.Once
 	Name        string
 	Version     string
+
+	// Telegram is the Telegram bridge's folder (paths.Telegram): a prompt
+	// that names files in it is kept with their names only. Set it before
+	// Load. "": prompts are kept as they are.
+	Telegram string
 
 	// Hat gives each agent its hat by working folder (nil: no hats).
 	Hat func(cwd string) *model.Hat
@@ -261,11 +100,13 @@ type Store struct {
 	gone goneWork // time worked today by agents removed today (worked.go)
 }
 
-func New(path, name, version string) *Store {
-	s := &Store{entries: map[string]*Entry{}, subs: map[chan struct{}]struct{}{}, path: path,
+// New is a store that keeps its agents in repo between runs (nil: it keeps
+// nothing, as in a demo).
+func New(repo repository.AgentRepository, name, version string) *Store {
+	s := &Store{entries: map[string]*Entry{}, subs: map[chan struct{}]struct{}{}, repo: repo,
 		saveReq: make(chan struct{}, 1), stop: make(chan struct{}), saverDone: make(chan struct{}),
 		Name: name, Version: version, now: time.Now, randn: mrand.IntN, linger: AttentionLinger}
-	if path != "" {
+	if repo != nil {
 		go s.saver()
 	} else {
 		close(s.saverDone)
@@ -281,19 +122,21 @@ func (s *Store) Close() {
 	<-s.saverDone
 }
 
-// Load restores persisted entries (best effort).
+// Load restores the kept agents (best effort: a repository that can't
+// give them says why itself).
 func (s *Store) Load() {
-	if s.path == "" {
+	if s.repo == nil {
 		return
 	}
-	var list []*Entry
-	if filestore.ReadJSON(s.path, &list) != nil {
-		return // none yet, or set aside (filestore logs it)
+	recs, err := s.repo.Load()
+	if err != nil {
+		return // set aside (filestore logs it)
 	}
 	s.mu.Lock()
-	for _, e := range list {
+	for _, r := range recs {
+		e := fromRecord(r)
 		e.A.AttentionSlot = 0 // placed again below, at its old spot (AttnHome) when it still needs you
-		scrub(e)              // state saved before redaction came in
+		s.scrub(e)            // state saved before redaction came in
 		s.entries[e.A.ID] = e
 	}
 	s.arrange()
@@ -319,48 +162,29 @@ func (s *Store) saver() {
 	}
 }
 
-// savedEntry is an entry as agents.json keeps it: its agent without the
-// fields the deck works out each time (savedAgent).
-type savedEntry struct {
-	*Entry
-	A savedAgent `json:"agent"`
-}
-
-// savedAgent hides the Agent fields that are worked out, not kept: the
-// fields here are shallower than the embedded ones of the same name, so
-// they win, and being nil they are left out.
-type savedAgent struct {
-	model.Agent
-	Stuck *bool `json:"stuck,omitempty"` // store.Stuck works it out from the time
-	Rank  *int  `json:"rank,omitempty"`  // the record's own rank field holds it (nil: DefaultRank)
-}
-
-// Flush writes the registry now (also called on shutdown so a restart right
-// after a change doesn't resurrect removed agents). The file lock is taken
-// before the snapshot, so two flushes write in the order they read: an
-// older snapshot can't land last. A failed save is logged, once until it
-// works again.
+// Flush saves the agents now (also called on shutdown so a restart right
+// after a change doesn't resurrect removed agents). The save lock is taken
+// before the snapshot, so two flushes save in the order they read: an
+// older snapshot can't land last. Agents mirrored from other apps aren't
+// kept. A failed save is logged, once until it works again.
 func (s *Store) Flush() {
-	if s.path == "" {
+	if s.repo == nil {
 		return
 	}
 	s.fileMu.Lock()
 	defer s.fileMu.Unlock()
 	s.mu.Lock()
-	list := make([]savedEntry, 0, len(s.entries))
+	recs := make([]agent.Record, 0, len(s.entries))
 	for _, e := range s.entries {
 		if !e.External {
-			list = append(list, savedEntry{Entry: e, A: savedAgent{Agent: e.A}})
+			recs = append(recs, recordOf(e))
 		}
 	}
-	b, err := json.MarshalIndent(list, "", " ")
 	s.mu.Unlock()
 	if s.beforeWrite != nil {
 		s.beforeWrite()
 	}
-	if err == nil {
-		err = filestore.Write(s.path, b)
-	}
+	err := s.repo.Save(recs)
 	switch {
 	case err != nil && s.saveErr == "": // the message names a new temporary file each time
 		s.saveErr = err.Error()
@@ -393,7 +217,7 @@ func (s *Store) notify() {
 		default:
 		}
 	}
-	if s.path != "" {
+	if s.repo != nil {
 		select {
 		case s.saveReq <- struct{}{}:
 		default:
@@ -427,10 +251,10 @@ func (s *Store) Add(e *Entry) {
 		slot++
 	}
 	e.A.Slot = slot
-	e.A.AttentionSlot, e.attnOn = 0, false // arrange places it, at AttnHome when the caller kept one
+	e.A.AttentionSlot, e.Attn.On = 0, false // arrange places it, at AttnHome when the caller kept one
 	now := time.Now().UTC()
 	e.A.StartedAt, e.A.UpdatedAt, e.A.StatusSince = now, now, now
-	scrub(e)
+	s.scrub(e)
 	s.entries[e.A.ID] = e
 	s.changed()
 }
@@ -522,7 +346,7 @@ func (s *Store) Update(id string, fn func(*Entry) bool) bool {
 		return false
 	}
 	if fn(e) {
-		scrub(e)
+		s.scrub(e)
 		e.A.UpdatedAt = time.Now().UTC()
 		s.changed()
 	}
@@ -536,7 +360,7 @@ func (s *Store) Each(fn func(*Entry) bool) {
 	dirty := false
 	for _, e := range s.entries {
 		if fn(e) {
-			scrub(e)
+			s.scrub(e)
 			e.A.UpdatedAt = time.Now().UTC()
 			dirty = true
 		}

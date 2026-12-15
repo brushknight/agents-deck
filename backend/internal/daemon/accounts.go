@@ -123,7 +123,8 @@ func (d *Daemon) Handoff(id, name string) (string, error) {
 	}
 	d.Store.Update(id, func(x *store.Entry) bool {
 		x.Account = to.Name
-		x.Transcript, x.Offset, x.Usage, x.Pending = path, 0, nil, ""
+		x.Transcript = path
+		x.TranscriptTail.Reset()
 		x.Apply(agent.Launched)
 		x.Menu = false
 		x.A.Lost = false
@@ -154,7 +155,7 @@ func (d *Daemon) startResumed(sessionID, cwd, title, aiTitle, lastPrompt string,
 		title = filepath.Base(cwd)
 	}
 	id := store.NewID()
-	e := &store.Entry{TmuxName: "a-" + id, SessionID: sessionID, Account: acc.Name, Transcript: transcript}
+	e := &store.Entry{Session: store.Tmux("a-" + id), SessionID: sessionID, Account: acc.Name, Transcript: transcript}
 	e.A = model.Agent{ID: id, Title: d.uniqueTitle(title), AITitle: aiTitle, Tool: "claude", Status: model.Starting,
 		Cwd: cwd, Folder: filepath.Base(cwd), LastPrompt: lastPrompt}
 	d.Store.Add(e)

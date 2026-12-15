@@ -26,7 +26,7 @@ func TestPromptFileNames(t *testing.T) {
 		"   file: "+in("default", "03-payments-1105.log")+" "+
 		"   video too big for the Bot API (40 MB): long_clip.mov, open it in Telegram "+
 		"The messages are long: all of them are in "+in("default", "messages.md")), " ")
-	got := PromptFileNames(p)
+	got := PromptFileNames(filepath.Join(home, "telegram"), p)
 	for _, bad := range []string{home, "sam example", "inbox", "/telegram/"} {
 		if strings.Contains(got, bad) {
 			t.Fatalf("%q is still in what the deck shows:\n%s", bad, got)
@@ -40,7 +40,7 @@ func TestPromptFileNames(t *testing.T) {
 	}
 	// Any other prompt is left alone, paths and all.
 	other := "fix " + in("default", "y.go")
-	if PromptFileNames(other) != other {
+	if PromptFileNames(filepath.Join(home, "telegram"), other) != other {
 		t.Fatal("a prompt not from the bridge changed")
 	}
 }
@@ -51,7 +51,7 @@ func TestPromptFileNamesKeepsTheText(t *testing.T) {
 	file := filepath.Join(home, "telegram", "default", "inbox", "2026-11-26", "145800-12", "01-photo.jpg")
 	p := "[Telegram] 1. 26 Nov 2026 14:58: check the config: /etc/made-up.conf and the screenshot image: " + file
 	want := "[Telegram] 1. 26 Nov 2026 14:58: check the config: /etc/made-up.conf and the screenshot image: 01-photo.jpg"
-	if got := PromptFileNames(p); got != want {
+	if got := PromptFileNames(filepath.Join(home, "telegram"), p); got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
 }
@@ -62,7 +62,7 @@ func TestPromptFileNamesPerChat(t *testing.T) {
 	home := madeUpHome(t)
 	for _, chat := range []string{"1001", "-1001234567890"} {
 		file := filepath.Join(home, "telegram", "default", "inbox", chat, "2026-11-26", "145800-12", "01-photo.jpg")
-		if got := PromptFileNames("[Telegram] see image: " + file); got != "[Telegram] see image: 01-photo.jpg" {
+		if got := PromptFileNames(filepath.Join(home, "telegram"), "[Telegram] see image: "+file); got != "[Telegram] see image: 01-photo.jpg" {
 			t.Errorf("chat %s: %q", chat, got)
 		}
 	}

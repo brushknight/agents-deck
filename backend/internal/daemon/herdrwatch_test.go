@@ -55,7 +55,7 @@ func herdrSnap(status string, seq int64) map[string]herdr.Snapshot {
 }
 
 func TestHerdrAgentsOnTheDeck(t *testing.T) {
-	d := &Daemon{Store: store.New("", "test", "0")}
+	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := &fakeHerdr{screen: questionScreen}
 	d.herdr.dial = func(string) herdrAPI { return f }
 	id := herdrAgentID(sock, "term_1")

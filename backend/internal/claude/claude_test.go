@@ -270,11 +270,11 @@ func TestTailTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := &store.Entry{Transcript: path}
-	if !Tail(e) {
+	if !tailOf(e) {
 		t.Fatal("expected change")
 	}
-	if e.A.Tokens.Output != 100 || e.A.Tokens.CacheRead != 1000 {
-		t.Fatalf("tokens %+v (duplicate message counted twice?)", e.A.Tokens)
+	if want := (model.Tokens{Input: 10, Output: 100, CacheRead: 1000, CacheWrite: 500}); e.A.Tokens != want {
+		t.Fatalf("tokens %+v, want %+v (duplicate message counted twice?)", e.A.Tokens, want)
 	}
 	if e.A.Context.Used != 1510 || e.A.Context.Window != 1_000_000 {
 		t.Errorf("context %+v", e.A.Context)
@@ -285,7 +285,7 @@ func TestTailTranscript(t *testing.T) {
 	if e.A.CostUSD <= 0 {
 		t.Error("cost should be positive")
 	}
-	if Tail(e) {
+	if tailOf(e) {
 		t.Error("no new bytes: no change")
 	}
 
@@ -298,13 +298,13 @@ func TestTailTranscript(t *testing.T) {
 	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString(`{"type":"assistant","isApiErrorMessage":true,"message":{"id":"m2","model":"<synthetic>","content":[{"type":"text","text":"API Error: 529 Overloaded"}]`)
 	f.Close()
-	if Tail(e) {
+	if tailOf(e) {
 		t.Error("partial line must not be parsed")
 	}
 	f, _ = os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString("}}\n")
 	f.Close()
-	Tail(e)
+	tailOf(e)
 	if e.A.Status != model.Error || e.A.Error == nil || !strings.Contains(e.A.Error.Message, "529") {
 		t.Fatalf("api error not surfaced: %s %+v", e.A.Status, e.A.Error)
 	}
@@ -332,14 +332,14 @@ func TestTailRenamesLive(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	os.WriteFile(path, []byte(`{"type":"custom-title","customTitle":"api"}`+"\n"+`{"type":"ai-title","aiTitle":"Fix login race"}`+"\n"), 0o600)
 	e := &store.Entry{Transcript: path, A: model.Agent{Folder: "api", Title: "api"}}
-	Tail(e)
+	tailOf(e)
 	if e.A.Title != "Fix login race" {
 		t.Fatalf("title %q", e.A.Title)
 	}
 	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString(`{"type":"custom-title","customTitle":"auth rewrite"}` + "\n")
 	f.Close()
-	Tail(e)
+	tailOf(e)
 	if e.A.Title != "auth rewrite" {
 		t.Fatalf("rename not picked up: %q", e.A.Title)
 	}
@@ -377,7 +377,7 @@ func TestTailCatchesUpInOneCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := &store.Entry{Transcript: path}
-	if !Tail(e) {
+	if !tailOf(e) {
 		t.Fatal("no change")
 	}
 	if e.A.Context.Used != 50_000 || e.Offset != int64(b.Len()) {
@@ -385,6 +385,52 @@ func TestTailCatchesUpInOneCall(t *testing.T) {
 	}
 	if e.A.Tokens.Input != 950_000 {
 		t.Fatalf("totals over the whole file: %+v", e.A.Tokens)
+	}
+}
+
+// A long transcript replaced by a different one, shorter than where the
+// deck had read to but longer than one read, is read again from its start:
+// the totals are the new file's alone.
+func TestTailReplacedByShorterLongFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	msg := func(id string, ctx int) string {
+		return fmt.Sprintf(`{"type":"assistant","message":{"id":%q,"model":"claude-opus-5-5","usage":{"input_tokens":%d,"output_tokens":10}}}`, id, ctx) + "\n"
+	}
+	pad := `{"type":"user","message":{"content":"` + strings.Repeat("x", 4000) + `"}}` + "\n"
+	long := func(first, last string, size int) string {
+		var b strings.Builder
+		b.WriteString(msg(first, 900_000))
+		for b.Len() < size {
+			b.WriteString(pad)
+		}
+		b.WriteString(msg(last, 50_000))
+		return b.String()
+	}
+	before := long("early", "late", 3*maxRead)
+	if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := &store.Entry{Transcript: path}
+	tailOf(e)
+	if e.Offset != int64(len(before)) || e.A.Tokens.Input != 950_000 {
+		t.Fatalf("the first file: offset %d, %+v", e.Offset, e.A.Tokens)
+	}
+	after := strings.Replace(long("first", "second", maxRead+maxRead/2), "900000", "700000", 1)
+	if len(after) >= len(before) || len(after) <= maxRead {
+		t.Fatalf("the new file is %d bytes", len(after))
+	}
+	if err := os.WriteFile(path, []byte(after), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tailOf(e)
+	fresh := &store.Entry{Transcript: path}
+	tailOf(fresh)
+	if fresh.A.Tokens.Input != 750_000 {
+		t.Fatalf("the fixture: %+v", fresh.A.Tokens)
+	}
+	if e.A.Tokens != fresh.A.Tokens || e.A.CostUSD != fresh.A.CostUSD || e.Offset != int64(len(after)) {
+		t.Fatalf("%+v $%v at %d; a fresh read gives %+v $%v at %d", e.A.Tokens, e.A.CostUSD, e.Offset,
+			fresh.A.Tokens, fresh.A.CostUSD, len(after))
 	}
 }
 
@@ -412,7 +458,7 @@ func TestCompaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Transcript = path
-	Tail(e)
+	tailOf(e)
 	if e.A.Status != model.Running || e.A.Activity != nil {
 		t.Fatalf("auto end: %+v %+v", e.A, e.A.Activity)
 	}
@@ -463,7 +509,7 @@ func TestTailLimitHit(t *testing.T) {
 	var got []hit
 	LimitHit = func(tr, text string, at time.Time) { got = append(got, hit{tr, text, at}) }
 	defer func() { LimitHit = nil }()
-	Tail(&store.Entry{Transcript: path})
+	tailOf(&store.Entry{Transcript: path})
 	if len(got) != 1 || got[0].transcript != path || !strings.HasPrefix(got[0].text, "You've hit your Fable limit") || got[0].at.Minute() != 26 {
 		t.Fatalf("hits: %+v", got)
 	}
@@ -482,14 +528,14 @@ func TestTailWatchedLastPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := &store.Entry{Transcript: path, LiveTTY: "/dev/ttys009"}
-	if !Tail(e) {
+	if !tailOf(e) {
 		t.Fatal("expected change")
 	}
 	if e.A.LastPrompt != "then fix the tests" {
 		t.Errorf("last prompt %q", e.A.LastPrompt)
 	}
 	e = &store.Entry{Transcript: path, LiveAttach: "abc123"}
-	Tail(e)
+	tailOf(e)
 	if e.A.LastPrompt != "then fix the tests" {
 		t.Errorf("background session: last prompt %q", e.A.LastPrompt)
 	}

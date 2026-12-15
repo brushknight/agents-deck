@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -369,4 +370,41 @@ func TestToolScopes(t *testing.T) {
 		}
 	}
 	check(t, "scopes-mcp.txt", tidy(b.String()))
+}
+
+// A route's scope can't be dodged by how its path is written: one letter of
+// it percent-encoded, or a query added. A caller one scope short gets 403,
+// on the network listener and through Dispatch (Deck Link, MCP, Telegram,
+// another machine), for every route that needs more than view.
+func TestEncodedPathScopes(t *testing.T) {
+	below := map[devices.Scope]devices.Scope{devices.Act: devices.View, devices.Admin: devices.Act}
+	n := 0
+	for _, route := range v1Routes(t) {
+		method, path := pathFor(route)
+		short, ok := below[server.NeedScope(method, path)]
+		if !ok || route == "GET /v1/events" {
+			continue
+		}
+		for _, odd := range []string{encodeOne(path), path + "?x=1"} {
+			n++
+			d := newDeck(t, false)
+			r := httptest.NewRequest(method, odd, strings.NewReader(routeCalls[route].body))
+			if w := d.serveDevice(deviceOf[short], r); w.Code != http.StatusForbidden {
+				t.Errorf("%s as %s on the network listener: %d %s", odd, short, w.Code, w.Body)
+			}
+			if code, out := d.srv.Dispatch(devices.Device{Name: deviceOf[short], Scope: short}, method, odd, []byte(routeCalls[route].body)); code != http.StatusForbidden {
+				t.Errorf("%s as %s through Dispatch: %d %s", odd, short, code, out)
+			}
+		}
+	}
+	if n < 20 {
+		t.Fatalf("only %d probes", n)
+	}
+}
+
+// encodeOne percent-encodes the last letter of path ("/v1/agents/k3f9a2/rank"
+// becomes "/v1/agents/k3f9a2/ran%6B").
+func encodeOne(path string) string {
+	i := strings.LastIndexFunc(path, func(r rune) bool { return r >= 'a' && r <= 'z' })
+	return path[:i] + fmt.Sprintf("%%%02X", path[i]) + path[i+1:]
 }

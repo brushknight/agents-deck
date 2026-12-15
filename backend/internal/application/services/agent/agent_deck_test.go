@@ -38,7 +38,7 @@ func device(name string, scope access.Scope) access.Caller {
 func newDeckBus(t *testing.T, p DeckParts) (*bus.Bus, *store.Store) {
 	t.Helper()
 	if p.Store == nil {
-		p.Store = store.New("", "test", "0")
+		p.Store = store.New(nil, "test", "0")
 		p.Store.Add(&store.Entry{A: model.Agent{ID: "a1", Status: model.Idle, Cwd: "/work/docs"}})
 		p.Store.Add(&store.Entry{A: model.Agent{ID: "b2", Status: model.Idle}})
 	}
@@ -229,5 +229,58 @@ func TestDeck_Locks(t *testing.T) {
 	}
 	if !reflect.DeepEqual(locked, want) {
 		t.Errorf("%v", locked)
+	}
+}
+
+// touches says whether f tells every screen the state changed (Touch).
+func touches(st *store.Store, f func()) bool {
+	c, stop := st.Subscribe()
+	defer stop()
+	f()
+	select {
+	case <-c:
+		return true
+	default:
+		return false
+	}
+}
+
+// A hat, a hatch and a take change what the screens show: each tells them.
+func TestDeck_TellsTheScreens(t *testing.T) {
+	book := &hats.Book{Path: filepath.Join(t.TempDir(), "config.json")}
+	m := &fakeStash{on: true, giver: "desk-viewer", receiver: "desk-panel", giverHas: []string{"a1"}}
+	b, st := newDeckBus(t, DeckParts{Hats: book, Pets: fakePets{}, Magic: m})
+	for name, f := range map[string]func() error{
+		"hat by folder": func() error {
+			return second(run[hatset.HatSetCommand, Done](t, b, hatset.HatSetCommand{Folder: "/work/docs", Shape: "cap", Caller: socket}))
+		},
+		"hat by agent": func() error {
+			return second(run[hatset.AgentHatSetCommand, Done](t, b, hatset.AgentHatSetCommand{AgentID: "a1", Shape: "crown", Caller: socket}))
+		},
+		"hatch": func() error {
+			return second(run[pethatch.PetHatchCommand, Done](t, b, pethatch.PetHatchCommand{AgentID: "a1", Caller: socket}))
+		},
+		"take": func() error {
+			return second(run[stashtake.StashTakeCommand, Done](t, b, stashtake.StashTakeCommand{All: true, Caller: device("desk-panel", access.Act)}))
+		},
+	} {
+		var err error
+		if !touches(st, func() { err = f() }) || err != nil {
+			t.Errorf("%s didn't tell the screens: %v", name, err)
+		}
+	}
+}
+
+// The defaults: with no hats book the list still has an empty set of
+// overrides (JSON {}, not null); with pets off an unknown agent is still
+// not found.
+func TestDeck_Defaults(t *testing.T) {
+	b, _ := newDeckBus(t, DeckParts{})
+	l, err := bus.Ask[hatlist.HatListQuery, HatList](context.Background(), b, hatlist.HatListQuery{Caller: socket})
+	if err != nil || l.Overrides == nil {
+		t.Errorf("hats with no book: %+v %v", l, err)
+	}
+	if _, err := run[pethatch.PetHatchCommand, Done](t, b, pethatch.PetHatchCommand{AgentID: "zz", Caller: socket}); !errors.Is(err, apperrors.ErrAgentNotFound) {
+		t.Errorf("hatch nobody with pets off: %v", err)
 	}
 }

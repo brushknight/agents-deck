@@ -1,9 +1,11 @@
 package daemon
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"log"
 	"path/filepath"
 	"strings"
@@ -43,7 +45,7 @@ func cmuxAgentID(surface string) string {
 
 // WatchCmux reads cmux's Claude sessions every 2 seconds (no-op with
 // "cmux": false in config.json).
-func (d *Daemon) WatchCmux() {
+func (d *Daemon) WatchCmux(ctx context.Context) {
 	if d.Isolated { // a test deck: never other apps' sessions
 		return
 	}
@@ -62,7 +64,9 @@ func (d *Daemon) WatchCmux() {
 			logged = ""
 			d.syncCmux(list)
 		}
-		time.Sleep(2 * time.Second)
+		if !wait(ctx, 2*time.Second) {
+			return
+		}
 	}
 }
 
@@ -119,7 +123,7 @@ func (d *Daemon) syncCmux(list []cmux.Session) {
 	}
 	for id, s := range want {
 		if _, ok := d.Store.Get(id); !ok {
-			e := &store.Entry{External: true, CmuxSurface: s.Surface}
+			e := &store.Entry{External: true, Session: store.Cmux(s.Surface)}
 			e.A = model.Agent{ID: id, Tool: "claude", External: true, App: "cmux", Status: model.Idle,
 				Title: filepath.Base(s.Cwd), Cwd: s.Cwd, Folder: filepath.Base(s.Cwd)}
 			d.Store.Add(e)
@@ -139,7 +143,7 @@ func (d *Daemon) syncCmux(list []cmux.Session) {
 		if cur.SessionID != s.ID {
 			path, off = s.Transcript, 0
 		}
-		tail := claude.ReadTail(path, off)
+		tail := d.source().Read(path, sessions.TranscriptTail{Offset: off})
 		tool, interrupted, turn := "", time.Time{}, false
 		if path != "" {
 			turn, tool = claude.TranscriptTurn(path, 10*time.Minute)
@@ -152,10 +156,11 @@ func (d *Daemon) syncCmux(list []cmux.Session) {
 			changed := false
 			e.CmuxSurface = s.Surface
 			if e.SessionID != s.ID {
-				e.SessionID, e.Transcript, e.Offset, e.Usage, e.Pending = s.ID, s.Transcript, 0, nil, ""
+				e.SessionID, e.Transcript = s.ID, s.Transcript
+				e.TranscriptTail.Reset()
 				changed = true
 			}
-			if claude.ApplyTail(e, tail) { // model, context, tokens, cost, title
+			if applyReport(e, tail) { // model, context, tokens, cost, title
 				changed = true
 			}
 			changed = putSubagents(e, subs) || changed

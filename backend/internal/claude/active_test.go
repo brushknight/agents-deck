@@ -44,7 +44,7 @@ func TestTailLastActive(t *testing.T) {
 		`{"type":"ai-title","aiTitle":"Tidy the notes","timestamp":"2026-11-02T10:04:00Z"}`,
 	)
 	e := &store.Entry{Transcript: path}
-	Tail(e)
+	tailOf(e)
 	if want := ts("2026-11-02T09:05:00.25Z"); !e.A.LastActive.Equal(want) {
 		t.Fatalf("last active %v, want %v", e.A.LastActive, want)
 	}
@@ -53,19 +53,19 @@ func TestTailLastActive(t *testing.T) {
 	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString(`{"type":"user","timestamp":"2026-11-03T08:00:00Z","message":{"role":"user","content":"more"}}` + "\n")
 	f.Close()
-	if !Tail(e) || !e.A.LastActive.Equal(ts("2026-11-03T08:00:00Z")) {
+	if !tailOf(e) || !e.A.LastActive.Equal(ts("2026-11-03T08:00:00Z")) {
 		t.Fatalf("after a new prompt: %v", e.A.LastActive)
 	}
 }
 
 func TestTailLastActiveEmpty(t *testing.T) {
 	e := &store.Entry{Transcript: writeLines(t)}
-	Tail(e)
+	tailOf(e)
 	if !e.A.LastActive.IsZero() {
 		t.Fatalf("empty transcript: %v", e.A.LastActive)
 	}
 	e = &store.Entry{Transcript: writeLines(t, `{"type":"summary"}`, `garbage`)}
-	Tail(e)
+	tailOf(e)
 	if !e.A.LastActive.IsZero() {
 		t.Fatalf("no messages: %v", e.A.LastActive)
 	}
@@ -77,7 +77,7 @@ func TestTailNeverMovesBack(t *testing.T) {
 	path := writeLines(t, `{"type":"user","timestamp":"2026-11-02T09:00:00Z","message":{"role":"user","content":"start"}}`)
 	e := &store.Entry{Transcript: path}
 	e.A.LastActive = ts("2026-11-02T11:00:00Z")
-	Tail(e)
+	tailOf(e)
 	if !e.A.LastActive.Equal(ts("2026-11-02T11:00:00Z")) {
 		t.Fatalf("moved back to %v", e.A.LastActive)
 	}

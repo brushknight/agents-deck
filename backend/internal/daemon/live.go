@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -136,13 +137,15 @@ func (d *Daemon) sessionMeta(l claude.Live) claude.SessionInfo {
 
 // WatchLive finds hand-started Claude sessions every few seconds and keeps the
 // ones you added on the board (watch-only: status from their transcripts).
-func (d *Daemon) WatchLive() {
+func (d *Daemon) WatchLive(ctx context.Context) {
 	if d.Isolated { // a test deck: never other apps' sessions
 		return
 	}
 	for {
 		d.syncLive()
-		time.Sleep(3 * time.Second)
+		if !wait(ctx, 3*time.Second) {
+			return
+		}
 	}
 }
 
@@ -214,11 +217,11 @@ func (d *Daemon) syncLive() {
 		}
 		// Read the transcript before the store's lock; fold it in under it.
 		cur, _ := d.Store.Get(id)
-		tail := claude.ReadTail(cur.Transcript, cur.Offset)
+		tail := d.source().Read(cur.Transcript, cur.TranscriptTail)
 		subs := claude.Subagents(cur.Transcript, l.Started, time.Now()) // it is live: its subagents may be too
 		turn, tool := claude.TranscriptTurn(cur.Transcript, 10*time.Minute)
 		d.Store.Update(id, func(e *store.Entry) bool {
-			changed := claude.ApplyTail(e, tail) // tokens, context, model, title
+			changed := applyReport(e, tail) // tokens, context, model, title
 			e.LiveTTY, e.LiveAttach = l.TTY, l.ShortID
 			changed = putSubagents(e, subs) || changed
 			changed = d.liveStatusOf(e, l, turn, tool) || changed

@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
@@ -43,6 +44,13 @@ type Aimed interface {
 // changes nothing the agent does: raising its window).
 type Unlocked interface {
 	Unlocked()
+}
+
+// LockedIf is an Aimed message that says, message by message, whether Send
+// takes the agent's lock for it. A handler that skips the bus's lock can
+// take it itself, for the part that needs it (Lock).
+type LockedIf interface {
+	Locked() bool
 }
 
 // Handler runs one message: a service method.
@@ -91,6 +99,10 @@ func Register[M Message, R any](b *Bus, h Handler[M, R]) {
 	}
 	b.handlers[t] = h
 }
+
+// Locks are the agent locks the bus takes: work on agents outside the bus
+// (the queue worker) takes the same ones.
+func (b *Bus) Locks() *agentlock.Locks { return b.locks }
 
 // Messages is every registered message type, as its zero value, sorted by
 // Name: tests walk it (each command's scope, route and docs row).
@@ -159,8 +171,12 @@ func Send[M Message, R any](ctx context.Context, b *Bus, m M) (r R, err error) {
 		return r, err
 	}
 	if a, ok := any(m).(Aimed); ok {
-		if _, free := any(m).(Unlocked); !free {
-			unlock, err := b.locks.LockContext(ctx, a.Agent())
+		_, free := any(m).(Unlocked)
+		if l, ok := any(m).(LockedIf); ok && !l.Locked() {
+			free = true
+		}
+		if !free {
+			unlock, err := b.lock(ctx, a.Agent())
 			if err != nil {
 				return r, err
 			}
@@ -168,6 +184,40 @@ func Send[M Message, R any](ctx context.Context, b *Bus, m M) (r R, err error) {
 		}
 	}
 	return call[M, R](ctx, b, m)
+}
+
+type lockWaitKey struct{}
+
+// WithLockWait caps how long Send waits under ctx for an agent another
+// action holds (a prompt being typed, a restart). A caller whose context
+// never ends (a board, Telegram, another machine) sets it, so its command
+// is refused instead of waiting with no end.
+func WithLockWait(ctx context.Context, d time.Duration) context.Context {
+	return context.WithValue(ctx, lockWaitKey{}, d)
+}
+
+// lock takes the agent's lock, waiting no longer than ctx and its lock
+// wait allow. A wait that gives up is apperrors.ErrAgentHeld, and the
+// command doesn't run, then or later.
+func (b *Bus) lock(ctx context.Context, id string) (unlock func(), err error) {
+	return Lock(ctx, b.locks, id)
+}
+
+// Lock takes agent id's lock in locks as Send does: waiting no longer than
+// ctx and its lock wait (WithLockWait) allow. A wait that gives up is
+// apperrors.ErrAgentHeld and holds nothing.
+func Lock(ctx context.Context, locks *agentlock.Locks, id string) (unlock func(), err error) {
+	wait := ctx
+	if d, ok := ctx.Value(lockWaitKey{}).(time.Duration); ok {
+		var cancel context.CancelFunc
+		wait, cancel = context.WithTimeout(ctx, d)
+		defer cancel()
+	}
+	unlock, err = locks.LockContext(wait, id)
+	if err != nil {
+		return nil, fmt.Errorf("%w (%w)", apperrors.ErrAgentHeld, err)
+	}
+	return unlock, nil
 }
 
 // Ask runs a query: the scope and surface check, then the handler. No

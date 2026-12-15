@@ -4,11 +4,13 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
@@ -27,6 +29,7 @@ func (s *Server) commands() *bus.Bus {
 			agentsvc.Register(s.bus, agentsvc.NewService(s.Ctl))
 		}
 		agentsvc.RegisterDeck(s.bus, agentsvc.NewDeck(s.deckParts))
+		queuesvc.Register(s.bus, s.queueService())
 	})
 	return s.bus
 }
@@ -43,6 +46,12 @@ func (s *Server) deckParts() agentsvc.DeckParts {
 	p.Handoff, _ = s.Ctl.(Handoffer)
 	return p
 }
+
+// dispatchWait is how long a command from Dispatch (Deck Link, Telegram,
+// another machine, MCP) waits for an agent another action holds, before it
+// is answered 409 "busy". Requests on the listeners wait until the request
+// ends. Tests shorten it.
+var dispatchWait = 10 * time.Second
 
 // send runs a command for r and writes its answer.
 func send[M bus.Message](s *Server, w http.ResponseWriter, r *http.Request, m M) {

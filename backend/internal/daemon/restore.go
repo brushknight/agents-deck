@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -50,11 +51,41 @@ func (d *Daemon) markLost(ids []string, why string) {
 	}
 	log.Printf("%d agent(s) lost with the tmux server (%s)", len(ids), why)
 	if CurrentRestore() == RestoreAuto {
-		go d.autoRestore()
+		select { // AutoRestores runs it, on serve's root context
+		case d.restoreSignal() <- struct{}{}:
+		default: // one is due already
+		}
 	}
 }
 
-func (d *Daemon) autoRestore() {
+// autoRestoreSettle is how long an auto-restore waits before it starts.
+const autoRestoreSettle = time.Second
+
+func (d *Daemon) restoreSignal() chan struct{} {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.restoreReq == nil {
+		d.restoreReq = make(chan struct{}, 1)
+	}
+	return d.restoreReq
+}
+
+// AutoRestores brings back the agents lost with the tmux server each time
+// that happens (restore "auto"), until ctx ends. Serve runs it, so a stop
+// waits for a restore under way.
+func (d *Daemon) AutoRestores(ctx context.Context) {
+	due := d.restoreSignal()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-due:
+			d.autoRestore(ctx)
+		}
+	}
+}
+
+func (d *Daemon) autoRestore(ctx context.Context) {
 	d.mu.Lock()
 	if time.Since(d.lastAutoRestore) < autoRestoreGap {
 		d.mu.Unlock()
@@ -63,7 +94,9 @@ func (d *Daemon) autoRestore() {
 	}
 	d.lastAutoRestore = time.Now()
 	d.mu.Unlock()
-	time.Sleep(time.Second) // let the store settle (and a starting tmux server)
+	if !wait(ctx, autoRestoreSettle) { // let the store settle (and a starting tmux server)
+		return
+	}
 	for _, r := range d.Restore() {
 		log.Printf("auto-restore %s (%s): %s %s", r.ID, r.Title, r.Action, r.Error)
 	}
