@@ -1,9 +1,13 @@
 package redact
 
 import (
+	"encoding/base64"
 	"strings"
 	"testing"
 )
+
+// basic is a made-up "user:password" in base64, as after "Basic".
+func basic() string { return base64.StdEncoding.EncodeToString([]byte("someone:" + fake("", 16))) }
 
 // fake builds a made-up secret: prefix plus n characters of a fixed
 // mixed-case pattern. The secrets are assembled at run time so no
@@ -44,6 +48,36 @@ func TestStringRedacts(t *testing.T) {
 		{"random", "it is " + fake("", 40) + " now", "it is [redacted:token] now"},
 		{"named kind wins", "GITHUB_TOKEN=" + fake("gh"+"p_", 36), "GITHUB_TOKEN=[redacted:github]"},
 		{"two in one", fake("gh"+"p_", 36) + " and " + fake("sk"+"_test_", 20), "[redacted:github] and [redacted:stripe]"},
+
+		{"pgp", "-----BEGIN PGP " + "PRIVATE KEY BLOCK-----\n\n" + fake("", 64) + "/" + fake("", 20) + "\n=" + fake("", 4) + "\n-----END PGP " + "PRIVATE KEY BLOCK----- ok", "[redacted:private-key] ok"},
+		{"pgp, no end", "key: -----BEGIN PGP " + "PRIVATE KEY BLOCK-----\n" + fake("", 64) + "/" + fake("", 9) + "\nmore", "key: [redacted:private-key]"},
+		{"pgp, crlf", "-----BEGIN PGP " + "PRIVATE KEY BLOCK-----\r\n\r\n" + fake("", 40) + "\r\n-----END PGP " + "PRIVATE KEY BLOCK-----\r\nok", "[redacted:private-key]\r\nok"},
+		{"lower-case pem", "-----begin rsa " + "private key-----\nMIIEow" + fake("", 30) + "\n-----end rsa " + "private key-----\nok", "[redacted:private-key]\nok"},
+		{"mixed-case pem, no end", "-----Begin " + "Private Key-----\n" + fake("", 30), "[redacted:private-key]"},
+		{"mixed-case begin, upper end", "-----begin openssh " + "private key-----\n" + fake("", 30) + "\n-----END OPENSSH " + "PRIVATE KEY----- ok", "[redacted:private-key] ok"},
+		{"basic header", `curl -H "Authorization: Basic ` + basic() + `"`, `curl -H "Authorization: Basic [redacted:basic-auth]"`},
+		{"basic header, lower case", "authorization: basic " + basic(), "authorization: basic [redacted:basic-auth]"},
+		{"basic header, not base64", "Authorization: Basic " + fake("", 8) + "-" + fake("", 8), "Authorization: Basic [redacted:basic-auth]"},
+		{"basic header, json", `{"Authorization": "Basic ` + basic() + `"}`, `{"Authorization": "Basic [redacted:basic-auth]"}`},
+		{"proxy basic header", "Proxy-Authorization: Basic " + basic(), "Proxy-Authorization: Basic [redacted:basic-auth]"},
+		{"basic alone", "send Basic " + basic() + " to it", "send Basic [redacted:basic-auth] to it"},
+		{"basic alone, no padding", "BASIC " + strings.TrimRight(base64.StdEncoding.EncodeToString([]byte("ab:"+fake("", 7))), "="), "BASIC [redacted:basic-auth]"},
+		{"basic, shortest", "Basic " + base64.StdEncoding.EncodeToString([]byte("ab:c")) + ".", "Basic [redacted:basic-auth]."},
+		{"basic, one character over", "Basic " + base64.StdEncoding.EncodeToString([]byte("someone:"+fake("", 16))) + "Q", "Basic [redacted:basic-auth]"},
+		{"basic inside a basic value", "Basic " + base64.StdEncoding.EncodeToString([]byte("someone:"+fake("", 16))) + "+basic " + basic(), "Basic [redacted:basic-auth] [redacted:basic-auth]"},
+		{"basic twice", "Basic Basic " + basic(), "Basic Basic [redacted:basic-auth]"},
+		{"basic, empty user", "curl -u sent Basic " + base64.StdEncoding.EncodeToString([]byte(":"+fake("", 12))), "curl -u sent Basic [redacted:basic-auth]"},
+		{"basic, empty user, 8 characters", "Basic " + base64.StdEncoding.EncodeToString([]byte(":"+fake("", 8))), "Basic [redacted:basic-auth]"},
+		{"basic, slash in the user", "Basic " + base64.StdEncoding.EncodeToString([]byte("ci?0bot:"+fake("", 10))), "Basic [redacted:basic-auth]"},
+		{"basic with a colon", "Basic: " + basic() + " and basic:" + basic(), "Basic: [redacted:basic-auth] and basic:[redacted:basic-auth]"},
+		{"basic header, short value", "Authorization: Basic " + base64.RawStdEncoding.EncodeToString([]byte("a:bc")), "Authorization: Basic [redacted:basic-auth]"},
+		{"basic, new line", "Basic\r\n" + basic(), "Basic\r\n[redacted:basic-auth]"},
+		{"arrow", "password => '" + fake("", 14) + "'", "password => '[redacted:secret]'"},
+		{"arrow, quoted name", `"password" => "` + fake("", 14) + `",`, `"password" => "[redacted:secret]",`},
+		{"arrow, no spaces", "'api_key'=>'" + fake("", 14) + "'", "'api_key'=>'[redacted:secret]'"},
+		{"arrow, ruby symbol", ":client_secret => ENV_" + fake("", 10), ":client_secret => [redacted:secret]"},
+		{"arrow, no quotes", "token=>" + fake("", 14), "token=>[redacted:secret]"},
+		{"arrow, across lines", "token =>\n  " + fake("", 14), "token =>\n  [redacted:secret]"},
 	}
 	for _, c := range cases {
 		if got := String(c.in); got != c.want {
@@ -68,6 +102,35 @@ func TestStringKeepsOrdinaryText(t *testing.T) {
 		"https://github.com/example/repo/pull/90",
 		"password reset email copy: keep it short",
 		"Already [redacted:github] here",
+		"Basic auth is described in the README",
+		"Basic setup: install, then pair a board",
+		"BASIC was my first language",
+		"Authorization: Basic realm is set by the server",
+		"Authorization: Basic Rea…",
+		"the Authorization: Basic header carries a user and a password",
+		"WWW-Authenticate: Basic realm=\"deck\"",
+		"basic usage of the CLI is in docs",
+		"Basic Okay, Basic Ezra and Basic Protozoa",
+		"the Paleozoic era: Basic Lorenzo",
+		"Authorization: Basic.",
+		"send Authorization: Basic + a token, or Bearer",
+		"Basic ozone and basic azote",
+		"Basic: install, then pair",
+		"Basic " + base64.StdEncoding.EncodeToString([]byte(":short")) + " is too short with no user",
+		"Basic " + base64.StdEncoding.EncodeToString([]byte("\x01b:"+fake("", 10))) + " is not text",
+		"Basic " + base64.StdEncoding.EncodeToString([]byte(":\x01"+fake("", 10))) + " is not text either",
+		"token=>[redac…",
+		"items.map { |x| x => x * 2 }",
+		"$a = ['name' => 'deck', 'count' => 3];",
+		"tokens => 120000",
+		"keep the PRIVATE KEY in the vault",
+		"BEGIN PRIVATE KEY is how the file starts",
+		"-----BEGIN PUBLIC KEY-----",
+		"-----BEGIN PGP PUBLIC KEY BLOCK-----",
+		"-----BEGIN PGP SIGNATURE-----",
+		"-----BEGIN CERTIFICATE-----",
+		"----- begin private key -----",
+		"the private key block goes in a file",
 	} {
 		if got := String(s); got != s {
 			t.Errorf("changed ordinary text:\n in  %q\n out %q", s, got)
@@ -76,7 +139,9 @@ func TestStringKeepsOrdinaryText(t *testing.T) {
 }
 
 func TestStringIsIdempotent(t *testing.T) {
-	in := "token=" + fake("", 20) + " and " + fake("gh"+"p_", 36) + " and Bearer " + fake("", 20)
+	in := "token=" + fake("", 20) + " and " + fake("gh"+"p_", 36) + " and Bearer " + fake("", 20) +
+		" and Authorization: Basic " + basic() + " and Basic " + basic() + " and password => " + fake("", 12) +
+		" and token=>" + fake("", 12) + " and -----begin pgp " + "private key block-----\n" + fake("", 40)
 	once := String(in)
 	if twice := String(once); twice != once {
 		t.Errorf("second pass changed it:\n once  %q\n twice %q", once, twice)

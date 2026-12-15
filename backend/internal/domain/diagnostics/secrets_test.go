@@ -25,6 +25,12 @@ func TestSecrets(t *testing.T) {
 		{"key block, BEGIN cut off", body + "\n" + body + "/x+y\n-----END RSA PRIVATE KEY-----\nb", "[redacted:private-key]\nb"},
 		{"cut off, then a whole one", body + "\n-----END EC PRIVATE KEY-----\nb\n-----BEGIN EC PRIVATE KEY-----\n" + body + "\n-----END EC PRIVATE KEY-----\nc",
 			"[redacted:private-key]\nb\n[redacted:private-key]\nc"},
+		{"pgp block", "a\n-----BEGIN PGP " + "PRIVATE KEY BLOCK-----\n\n" + body + "\n=" + body[:4] + "\n-----END PGP " + "PRIVATE KEY BLOCK-----\nb", "a\n[redacted:private-key]\nb"},
+		{"pgp block, BEGIN cut off", body + "/x\n=" + body[:4] + "\n-----END PGP " + "PRIVATE KEY BLOCK-----\nb", "[redacted:private-key]\nb"},
+		{"lower-case block, BEGIN cut off", body + "\r\n-----end rsa " + "private key-----\r\nb", "[redacted:private-key]\r\nb"},
+		{"basic auth", "GET / Authorization: Basic " + body[:20] + "==", "GET / Authorization: Basic [redacted:basic-auth]"},
+		{"arrow password", "conf: 'password' => '" + body[:12] + "'", "conf: 'password' => '[redacted:secret]'"},
+		{"public key END is not a key", "x\n-----END PGP PUBLIC KEY BLOCK-----\ny", "x\n-----END PGP PUBLIC KEY BLOCK-----\ny"},
 		{"nothing", "GET /admin/v1/system 200 in 3 ms", "GET /admin/v1/system 200 in 3 ms"},
 	} {
 		if got := Secrets(c.in); got != c.want {

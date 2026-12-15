@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"encoding/base64"
 	"math/rand/v2"
 	"regexp"
 	"strings"
@@ -30,6 +31,18 @@ func shapes() []struct{ name, text, secret string } {
 	sshBody := fake("", 70)
 	ssh := "-----BEGIN " + "OPENSSH PRIVATE KEY-----\n" + sshBody // no END
 	jsonPW := fake("", 18)
+	pgpBody := "Version: made up\n\n" + fake("", 64) + "\n" + fake("", 50) + "\n=" + fake("", 4)
+	pgp := "-----BEGIN " + "PGP PRIVATE KEY BLOCK-----\n" + pgpBody + "\n-----END " + "PGP PRIVATE KEY BLOCK-----"
+	pgpOpen := "-----BEGIN " + "PGP PRIVATE KEY BLOCK-----\n" + pgpBody // no END
+	lowBody := fake("", 60) + "\r\n" + fake("", 30)
+	low := "-----begin " + "rsa private key-----\r\n" + lowBody + "\r\n-----end " + "rsa private key-----"
+	mixedBody := fake("", 66)
+	mixed := "-----Begin " + "Ec Private Key-----\n" + mixedBody // no END
+	edBody := fake("", 70)
+	ed := "-----BEGIN " + "ED25519 PRIVATE KEY-----\n" + edBody // no END; a digit in the header
+	basic := base64.StdEncoding.EncodeToString([]byte("someone:" + fake("", 16)))
+	opaque := fake("", 6) + "-" + fake("", 10) // after the header name, not base64
+	arrow := fake("", 16)
 	return []struct{ name, text, secret string }{
 		{"anthropic", fake("sk-"+"ant-api03-", 60), fake("sk-"+"ant-api03-", 60)},
 		{"openai", fake("sk-"+"proj-", 40), fake("sk-"+"proj-", 40)},
@@ -53,6 +66,16 @@ func shapes() []struct{ name, text, secret string } {
 		{"bearer, new line", "Bearer\n" + bearer, bearer},
 		{"json password", `{"password": "` + jsonPW + `"}`, jsonPW},
 		{"spaced name", "password : " + named, named},
+		{"pgp private key", pgp, pgpBody},
+		{"pgp private key, no end", pgpOpen, pgpBody},
+		{"lower-case private key, crlf", low, lowBody},
+		{"mixed-case private key, no end", mixed, mixedBody},
+		{"ed25519 private key, no end", ed, edBody},
+		{"basic header", "Authorization: Basic " + basic, basic},
+		{"basic header, opaque value", "authorization: basic " + opaque, opaque},
+		{"basic, new line", "BASIC\n" + basic, basic},
+		{"arrow password", "password => '" + arrow + "'", arrow},
+		{"quoted arrow token", `"api_token"=>"` + arrow + `"`, arrow},
 	}
 }
 
@@ -108,6 +131,9 @@ func TestClipRedactsBeforeTheCut(t *testing.T) {
 	for _, sh := range shapes() {
 		k := utf8.RuneCountInString(sh.text)
 		for _, n := range []int{20, 120, 1000} {
+			if n == 1000 && raceOn {
+				continue // the race detector makes these sweeps slow; plain go test runs them all
+			}
 			at := func(o int) string {
 				unit := fillers[o%len(fillers)]
 				return fill(unit, o) + sh.text + " after " + fill(unit, n+margin+50)
@@ -137,6 +163,9 @@ func TestClipRedactsBeforeTheCut(t *testing.T) {
 		widths, step := []int{20, 120}, 1
 		if sh.name != "anthropic" {
 			widths, step = []int{120}, 2 // the shrink only has to land in a range
+			if raceOn {
+				step = 4
+			}
 		}
 		for _, n := range widths {
 			w := n + margin
@@ -163,10 +192,15 @@ func TestClipRedactsBeforeTheCut(t *testing.T) {
 // cut anywhere: Clip gives the text cutting String gives.
 func TestClipRandomMix(t *testing.T) {
 	sh := shapes()
-	words := []string{"word", "the", "日本語", "🔑", "x", "deploy", "PRIVATE", "BEGIN", "-----"}
-	seps := []string{" ", "  ", "\t", "\n", " \n "}
+	words := []string{"word", "the", "日本語", "🔑", "x", "deploy", "PRIVATE", "BEGIN", "-----", "-----begin", "-----BEGIN PGP",
+		"private", "KEY", "BLOCK-----", "Basic", "basic", "Authorization:", "=>", "password", "token", "Zm9vOmJhcg==", "Realm"}
+	seps := []string{" ", "  ", "\t", "\n", " \n ", "\r\n"}
 	rng := rand.New(rand.NewPCG(1, 2))
-	for i := 0; i < 2500; i++ {
+	texts := 5000
+	if raceOn {
+		texts = 1000
+	}
+	for i := 0; i < texts; i++ {
 		var b strings.Builder
 		for b.Len() < 400+rng.IntN(2500) {
 			if rng.IntN(4) == 0 {
