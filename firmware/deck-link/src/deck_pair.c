@@ -7,12 +7,14 @@
 
 #include <stdio.h>
 
+#if MBEDTLS_VERSION_MAJOR < 4
 #include "mbedtls/ctr_drbg.h"
 #include "mbedtls/ecp.h"
 #include "mbedtls/entropy.h"
+#endif
 #include "mbedtls/pk.h"
 #include "mbedtls/x509_csr.h"
-#if defined(MBEDTLS_PSA_CRYPTO_C)
+#if defined(MBEDTLS_PSA_CRYPTO_C) || MBEDTLS_VERSION_MAJOR >= 4
 #include "psa/crypto.h"
 #endif
 #if defined(ESP_PLATFORM)
@@ -20,30 +22,40 @@
 #endif
 
 typedef struct {
+#if MBEDTLS_VERSION_MAJOR < 4
 	mbedtls_entropy_context ent;
 	mbedtls_ctr_drbg_context drbg;
+#endif
 	bool ok;
 } rng_t;
 
 static void rng_open(rng_t *r)
 {
-#if defined(MBEDTLS_PSA_CRYPTO_C)
-	(void)psa_crypto_init();
+#if defined(MBEDTLS_PSA_CRYPTO_C) || MBEDTLS_VERSION_MAJOR >= 4
+	r->ok = (psa_crypto_init() == PSA_SUCCESS);
+#else
+	r->ok = true;
 #endif
 #if defined(ESP_PLATFORM)
 	/* With the radio off, the chip's RNG needs this entropy source to be truly random. */
 	bootloader_random_enable();
 #endif
+#if MBEDTLS_VERSION_MAJOR < 4
 	mbedtls_entropy_init(&r->ent);
 	mbedtls_ctr_drbg_init(&r->drbg);
 	static const unsigned char pers[] = "deck-link pairing";
 	r->ok = mbedtls_ctr_drbg_seed(&r->drbg, mbedtls_entropy_func, &r->ent, pers, sizeof pers - 1) == 0;
+#endif
 }
 
 static void rng_close(rng_t *r)
 {
+#if MBEDTLS_VERSION_MAJOR < 4
 	mbedtls_ctr_drbg_free(&r->drbg);
 	mbedtls_entropy_free(&r->ent);
+#else
+	(void)r;
+#endif
 #if defined(ESP_PLATFORM)
 	bootloader_random_disable();
 #endif
@@ -68,9 +80,27 @@ int deck_pair_make_key(uint8_t *der, size_t cap, size_t *len)
 	int rc = DECK_PAIR_FAILED;
 	rng_open(&r);
 	mbedtls_pk_init(&pk);
+#if MBEDTLS_VERSION_MAJOR >= 4
+	if (r.ok) {
+		psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+		psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
+		psa_set_key_bits(&attr, 256);
+		psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_EXPORT | PSA_KEY_USAGE_SIGN_HASH);
+		psa_set_key_algorithm(&attr, PSA_ALG_ECDSA(PSA_ALG_SHA_256));
+		mbedtls_svc_key_id_t key_id = MBEDTLS_SVC_KEY_ID_INIT;
+		if (psa_generate_key(&attr, &key_id) == PSA_SUCCESS) {
+			if (mbedtls_pk_copy_from_psa(key_id, &pk) == 0) {
+				rc = to_front(mbedtls_pk_write_key_der(&pk, der, cap), der, cap, len);
+			}
+			psa_destroy_key(key_id);
+		}
+		psa_reset_key_attributes(&attr);
+	}
+#else
 	if (r.ok && mbedtls_pk_setup(&pk, mbedtls_pk_info_from_type(MBEDTLS_PK_ECKEY)) == 0 &&
 	    mbedtls_ecp_gen_key(MBEDTLS_ECP_DP_SECP256R1, mbedtls_pk_ec(pk), mbedtls_ctr_drbg_random, &r.drbg) == 0)
 		rc = to_front(mbedtls_pk_write_key_der(&pk, der, cap), der, cap, len);
+#endif
 	mbedtls_pk_free(&pk);
 	rng_close(&r);
 	return rc;
@@ -98,6 +128,14 @@ int deck_pair_make_csr(const uint8_t *key, size_t key_len, const char *cn, uint8
 	rng_open(&r);
 	mbedtls_pk_init(&pk);
 	mbedtls_x509write_csr_init(&req);
+#if MBEDTLS_VERSION_MAJOR >= 4
+	if (r.ok && mbedtls_pk_parse_key(&pk, key, key_len, NULL, 0) == 0) {
+		mbedtls_x509write_csr_set_md_alg(&req, MBEDTLS_MD_SHA256);
+		mbedtls_x509write_csr_set_key(&req, &pk);
+		if (mbedtls_x509write_csr_set_subject_name(&req, subject) == 0)
+			rc = to_front(mbedtls_x509write_csr_der(&req, der, cap), der, cap, len);
+	}
+#else
 	if (r.ok && mbedtls_pk_parse_key(&pk, key, key_len, NULL, 0, mbedtls_ctr_drbg_random, &r.drbg) == 0) {
 		mbedtls_x509write_csr_set_md_alg(&req, MBEDTLS_MD_SHA256);
 		mbedtls_x509write_csr_set_key(&req, &pk);
@@ -105,6 +143,7 @@ int deck_pair_make_csr(const uint8_t *key, size_t key_len, const char *cn, uint8
 			rc = to_front(mbedtls_x509write_csr_der(&req, der, cap, mbedtls_ctr_drbg_random, &r.drbg), der,
 				      cap, len);
 	}
+#endif
 	mbedtls_x509write_csr_free(&req);
 	mbedtls_pk_free(&pk);
 	rng_close(&r);

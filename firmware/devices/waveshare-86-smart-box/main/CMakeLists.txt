@@ -1,0 +1,35 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "uart_link.c"
+        "link_task.c"
+        "agents.c"
+        "display_init_ws86.c"
+        "lcd_panel_probe.c"
+        "panel_init.c"
+        "touch_init_ws86.c"
+        "ui_deck.c"
+    INCLUDE_DIRS
+        "."
+    REQUIRES
+        deck-link
+        p4-common
+        esp_timer
+        esp_lcd
+        espressif__esp_lcd_touch
+        espressif__esp_lcd_touch_gt911
+        espressif__esp_lvgl_adapter
+        lvgl__lvgl
+        waveshare__esp32_p4_wifi6_touch_lcd_4b
+    PRIV_REQUIRES
+        freertos
+        log
+        esp_hw_support
+        esp_driver_gpio
+        esp_driver_i2c
+        esp_driver_i2s
+        esp_driver_ledc
+        esp_driver_sdmmc
+        esp_driver_spi
+        esp_driver_uart
+)

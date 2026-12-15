@@ -24,8 +24,12 @@
 #include "deck_store.h"
 
 #if DECK_LINK_HAS_TLS13
+#if MBEDTLS_VERSION_MAJOR < 4
 #include "mbedtls/ctr_drbg.h"
 #include "mbedtls/entropy.h"
+#else
+#include "psa/crypto.h"
+#endif
 #include "mbedtls/pk.h"
 #include "mbedtls/ssl.h"
 #include "mbedtls/x509_crt.h"
@@ -56,8 +60,10 @@ typedef struct {
 	mbedtls_ssl_config conf;
 	mbedtls_x509_crt ca, own;
 	mbedtls_pk_context key;
+#if MBEDTLS_VERSION_MAJOR < 4
 	mbedtls_entropy_context ent;
 	mbedtls_ctr_drbg_context drbg;
+#endif
 	uint8_t fp[32];
 	bool has_fp;
 	bool inited;

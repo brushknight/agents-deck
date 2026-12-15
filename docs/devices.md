@@ -25,6 +25,8 @@ them again.
 | <img src="images/devices/t4s3-home.png" width="68" alt=""> | [LilyGO T4-S3](#lilygo-t4-s3-241-amoled) | 2.41″ AMOLED, 450×600 | 2×3 tiles in a scrolling list | yes | yes | yes | yes | [`lilygo-t4-s3`](../firmware/devices/lilygo-t4-s3) |
 | <img src="images/devices/lcd147-running.png" width="110" alt=""> | [Waveshare ESP32-S3-LCD-1.47B](#waveshare-esp32-s3-lcd-147b-strip) | 1.47″ strip, 320×172 | one agent in detail and a mini-board | no (one button) | no, USB only | no | yes, while you hold BOOT | [`waveshare-lcd-147`](../firmware/devices/waveshare-lcd-147) |
 | <img src="images/panel-board-v4.png" width="90" alt=""> | [Desk panel](#desk-panel-4-720720) | 4″ square, 720×720 | the full deck (Flutter app) | yes | yes (that's how it connects) | no | yes | [`clients/flutter`](../clients/flutter/agents_ui) |
+| <img src="images/devices/p4-guition-home.png" width="90" alt=""> | [Guition JC8012P4A1](#guition-jc8012p4a1-101-1280800) | 10.1″ landscape, 1280×800 | the deck's 4×4 grid (ESP-IDF + LVGL 9) | yes | yes (ESP32-C6) | no | — | [`guition-jc8012p4a1`](../firmware/devices/guition-jc8012p4a1) |
+| <img src="images/devices/p4-ws86-home.png" width="90" alt=""> | [Waveshare 86 Smart Box](#waveshare-86-smart-box-4-720720) | 4″ square, 720×720 | the deck's 4×4 grid (ESP-IDF + LVGL 9) | yes | yes (ESP32-C6) | no | — | [`waveshare-86-smart-box`](../firmware/devices/waveshare-86-smart-box) |
 
 ## What every board has in common
 
@@ -217,6 +219,34 @@ Any board with a USB serial port can join: [Deck Link](link/protocol.md) is the 
 examples), and [new-device.md](link/new-device.md) walks through adding a device. A new touch screen
 usually needs only its drivers and a layout spec in [`firmware/panel-core`](../firmware/panel-core).
 
+## Guition JC8012P4A1 (10.1″, 1280×800)
+
+An ESP32-P4 + ESP32-C6 10.1″ desk panel (`JD9365` MIPI-DSI rotated 90° to landscape, `GSL3680` touch), running native ESP-IDF 6.1 and LVGL 9.
+
+| grid | detail & prompt |
+|---|---|
+| <img src="images/devices/p4-guition-home.png" width="320" alt="Guition JC8012P4A1 4x4 grid"> | <img src="images/devices/p4-guition-card.png" width="320" alt="Guition JC8012P4A1 agent detail and prompt"> |
+
+- **Ports:** the **top** USB-C port (`USB Full Speed`, `/dev/cu.usbmodem…`) carries Deck Link and also flashes; the **bottom** USB-C port (`CH340`, `/dev/cu.usbserial…`) carries UART0 console logs and also flashes.
+- **Wi-Fi:** over the onboard ESP32-C6 (`esp_hosted` SDIO, TLS 1.3 + device certificate); automatically updates the C6 coprocessor firmware to `3.1.0` if needed.
+- **Chip:** Built for ESP32-P4 chips before revision 3 (`CONFIG_ESP32P4_SELECTS_REV_LESS_V3`); a board with a revision 3 chip needs a different build.
+- **Build:** `cd firmware/devices/guition-jc8012p4a1 && idf.py set-target esp32p4 && idf.py build`. Details: [the board's README](../firmware/devices/guition-jc8012p4a1/README.md).
+
+## Waveshare 86 Smart Box (4″, 720×720)
+
+An ESP32-P4 + ESP32-C6 4″ square wall/desk panel (`ESP32-P4-WIFI6-Touch-LCD-4B`, auto-probing `ST7703` and `JD9365DA` MIPI-DSI panels, `GT911` touch), running native ESP-IDF 6.1 and LVGL 9.
+
+| grid | detail & prompt |
+|---|---|
+| <img src="images/devices/p4-ws86-home.png" width="240" alt="Waveshare 86 Smart Box 4x4 grid"> | <img src="images/devices/p4-ws86-card.png" width="240" alt="Waveshare 86 Smart Box agent detail and prompt"> |
+
+- **Ports:** the **bottom** USB-C port (`CH343`, `/dev/cu.wchusbserial…`) carries **both** flashing and Deck Link (`UART0`, `TX=GPIO37` / `RX=GPIO38`, console disabled); the **top** USB-C port is USB-OTG-HS.
+- **Wi-Fi:** over the onboard ESP32-C6 (`esp_hosted` SDIO, TLS 1.3 + device certificate); automatically updates the C6 coprocessor firmware to `3.1.0` if needed.
+- **Chip:** Built for ESP32-P4 chips before revision 3 (`CONFIG_ESP32P4_SELECTS_REV_LESS_V3`); a board with a revision 3 chip needs a different build.
+- **Build:** `cd firmware/devices/waveshare-86-smart-box && idf.py set-target esp32p4 && idf.py build`. Details: [the board's README](../firmware/devices/waveshare-86-smart-box/README.md).
+
+---
+
 ## Pictures
 
 Every picture on this page, in the README and in [features.md](features.md) is made from the
@@ -226,6 +256,7 @@ them again after a change:
 ```bash
 # boards: docs/images/devices/*.png (Python with pillow)
 python3 firmware/panel-core/tools/render_overview.py
+python3 firmware/devices/p4-common/tools/render_overview.py
 # every screen of each board, into its own docs/ folder
 firmware/panel-core/tools/render_docs.sh
 
