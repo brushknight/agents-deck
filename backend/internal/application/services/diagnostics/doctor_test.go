@@ -89,6 +89,19 @@ func TestDoctorEveryCheck(t *testing.T) {
 	}
 }
 
+// The service is asked twice, as before: once for its own line, once for
+// the ports (so a service that stops in between shows as stopped, then its
+// ports as free or taken).
+func TestDoctorAsksTheServiceTwice(t *testing.T) {
+	h := host()
+	n := 0
+	h.Running = func() (string, bool) { n++; return "0.8.0", n == 1 }
+	got := check(t, h)
+	if n != 2 || !strings.Contains(got, "0 service: running, version 0.8.0\n") || !strings.Contains(got, "0 port: :7341 (devices): free\n") {
+		t.Errorf("%d asks:\n%s", n, got)
+	}
+}
+
 func TestDoctorFailures(t *testing.T) {
 	h := host()
 	h.Shell = "sh"
