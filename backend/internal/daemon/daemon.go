@@ -10,24 +10,22 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"log"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/header"
 	"github.com/brushknight/agents-deck/backend/internal/limits"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
-	"github.com/brushknight/agents-deck/backend/internal/proc"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/term"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
@@ -76,9 +74,13 @@ type Daemon struct {
 	// under it.
 	agents agentlock.Locks
 
-	restarting restarts // agents with a restart scheduled or running (restart.go)
 	// Audit records each restart's outcome (the audit log); nil: only the log.
 	Audit func(model.RestartResult)
+	// life runs start, restart, restore, resume and hand over
+	// (services/agent) over this daemon's store and locks; built on first
+	// use (lifecycle.go).
+	life     *agentsvc.Lifecycle
+	lifeOnce sync.Once
 
 	mu          sync.Mutex
 	scans       sync.WaitGroup // screen reads started by Hook, so tests can wait for them
@@ -100,12 +102,10 @@ type Daemon struct {
 	// lookFailed: tmux listings that failed in a row (Run's goroutine only).
 	lookFailed int
 
-	lastAutoRestore time.Time
-	restoreReq      chan struct{} // an auto-restore is due (AutoRestores runs it); under mu
-	live            liveWatch
-	limits          *limits.Book   // usage limits the tools report (limits.go)
-	limitsKeep      *limits.Keeper // writes them to limits.json
-	peers           peerCounter    // messages between Claude sessions (peers.go)
+	live       liveWatch
+	limits     *limits.Book   // usage limits the tools report (limits.go)
+	limitsKeep *limits.Keeper // writes them to limits.json
+	peers      peerCounter    // messages between Claude sessions (peers.go)
 }
 
 func New(st *store.Store, cfg Config, agentctl string) (*Daemon, error) {
@@ -318,7 +318,7 @@ func (d *Daemon) tick(n int) {
 	// tmux said so: a listing that kept failing may be a server that is
 	// slow, with its agents still in it.
 	if len(died) >= 2 && !st.Running && !st.Failed {
-		d.markLost(died, "tmux server stopped")
+		d.lifecycle().MarkLost(died, "tmux server stopped")
 	}
 	d.syncHeaders(live)
 }
@@ -539,83 +539,7 @@ func (d *Daemon) Hook(agentID string, body []byte) error {
 }
 
 // Create starts a new agent in a detached tmux session and returns its id.
-func (d *Daemon) Create(o controller.CreateOpts) (string, error) {
-	dir, title, tool := o.Dir, o.Title, o.Tool
-	if dir == "" {
-		return "", errors.New("dir required")
-	}
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return "", err
-	}
-	if st, err := os.Stat(abs); err != nil || !st.IsDir() {
-		return "", fmt.Errorf("not a directory: %s", abs)
-	}
-	if tool == "" {
-		tool = "claude"
-	}
-	titleSet := title != ""
-	if title == "" {
-		title = filepath.Base(abs) // placeholder until Claude names the session
-	} else {
-		title = d.uniqueTitle(title)
-	}
-	id := store.NewID()
-	e := &store.Entry{Session: store.Tmux("a-" + id)}
-	e.A = model.Agent{ID: id, Title: title, Tool: tool, Status: agent.FirstStatus(tool), Cwd: abs, Folder: filepath.Base(abs)}
-	e.TitleSet = titleSet
-
-	var inner []string
-	switch tool {
-	case "claude":
-		e.SessionID = store.NewUUID()
-		acc := accounts.Default()
-		if o.Account != "" {
-			a, ok := accounts.Find(o.Account)
-			if !ok {
-				return "", fmt.Errorf("no account named %q", o.Account)
-			}
-			acc = a
-		}
-		e.Account = acc.Name
-		inner = nil // built by claudeArgv below
-	case "codex", "gemini", "opencode":
-		inner = []string{tool}
-	case "sim":
-		e.Sim, e.A.Tool = true, "claude" // looks like Claude everywhere
-		e.Transcript = filepath.Join(paths.Data(), "sim", id+".jsonl")
-		speed := o.Speed
-		if speed <= 0 {
-			speed = 1
-		}
-		patience := o.Patience
-		if patience == 0 {
-			patience = 45
-		}
-		inner = []string{d.Agentctl, "sim-agent", "--dir", abs, "--speed", fmt.Sprint(speed),
-			"--patience", fmt.Sprint(patience), "--transcript", e.Transcript}
-	case "shell":
-		inner = []string{proc.LoginShell()}
-	default:
-		return "", fmt.Errorf("unknown tool %q", tool)
-	}
-	// A login shell gives the agent the user's normal PATH and environment.
-	argv := loginArgv(inner)
-	if tool == "claude" {
-		argv = d.claudeArgv(explicitTitle(*e), accountOf(*e), []string{"--session-id", e.SessionID})
-	}
-	env := agentEnv(id)
-	d.Store.Add(e)
-	if err := tmux.NewSession(e.TmuxName, abs, env, argv); err != nil {
-		d.Store.Remove(id)
-		return "", err
-	}
-	if tool != "claude" && tool != "shell" && tool != "sim" {
-		// No hooks for other tools: show them as running until they exit.
-		d.Store.Update(id, func(e *store.Entry) bool { e.Apply(agent.Working); return true })
-	}
-	return id, nil
-}
+func (d *Daemon) Create(o controller.CreateOpts) (string, error) { return d.lifecycle().Create(o) }
 
 // state is the deck's state, as the screens show it.
 func (d *Daemon) state() model.State {
@@ -623,23 +547,6 @@ func (d *Daemon) state() model.State {
 		return d.Deck.Snapshot()
 	}
 	return deck.New(d.Store).Snapshot()
-}
-
-func (d *Daemon) uniqueTitle(base string) string {
-	taken := map[string]bool{}
-	for _, a := range d.state().Agents {
-		if a.Status != model.Exited {
-			taken[a.Title] = true
-		}
-	}
-	if !taken[base] {
-		return base
-	}
-	for i := 2; ; i++ {
-		if t := fmt.Sprintf("%s-%d", base, i); !taken[t] {
-			return t
-		}
-	}
 }
 
 // formSettle is how long Claude Code takes to redraw a form after a key; the
@@ -911,27 +818,7 @@ func (d *Daemon) Dismiss(id string) error {
 }
 
 // Adopt marks restored agents whose tmux session is gone as exited.
-func (d *Daemon) Adopt() {
-	live := tmux.Sessions()
-	server := tmux.ServerRunning()
-	var lost []string
-	d.Store.Each(func(e *store.Entry) bool {
-		if e.External {
-			return false
-		}
-		e.TranscriptTail.Reset() // rebuild totals from the transcript
-		if !live[e.TmuxName] {
-			// Alive when the daemon last saw it, gone now with no tmux server:
-			// lost with the server or the machine (reboot), not quit.
-			if e.A.Status != model.Exited && !server && !e.Sim {
-				lost = append(lost, e.A.ID)
-			}
-			e.Apply(agent.Ended)
-		}
-		return true
-	})
-	d.markLost(lost, "not running after the daemon started")
-}
+func (d *Daemon) Adopt() { d.lifecycle().Adopt() }
 
 func shellJoin(argv []string) string {
 	q := make([]string, len(argv))
