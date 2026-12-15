@@ -20,19 +20,31 @@ import (
 	"sync"
 	"time"
 
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentanswer"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentattention"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentdismiss"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentfocus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agenthandoff"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentinterrupt"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentmove"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentresume"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/deckorder"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/hatset"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/pethatch"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/queuecancel"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionadd"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionsrestore"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hatlist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/queuelist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
@@ -40,7 +52,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/node"
-	"github.com/brushknight/agents-deck/backend/internal/pets"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -316,8 +327,7 @@ func (s *Server) api() http.Handler {
 			writeErr(w, http.StatusBadRequest, "body must be {\"ids\": [...]}")
 			return
 		}
-		s.Store.Reorder(body.IDs)
-		w.WriteHeader(http.StatusNoContent)
+		send(s, w, r, deckorder.DeckOrderCommand{IDs: body.IDs, Caller: checked(r)})
 	})
 	mux.HandleFunc("POST /v1/agents/{id}/move", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -328,11 +338,7 @@ func (s *Server) api() http.Handler {
 			writeErr(w, http.StatusBadRequest, "body must be {\"slot\": 0..255}")
 			return
 		}
-		if !s.Store.Place(r.PathValue("id"), *body.Slot) {
-			writeErr(w, http.StatusNotFound, "no such agent")
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
+		send(s, w, r, agentmove.AgentMoveCommand{AgentID: r.PathValue("id"), Slot: *body.Slot, Caller: checked(r)})
 	})
 	mux.HandleFunc("POST /v1/agents/{id}/attention", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -343,23 +349,15 @@ func (s *Server) api() http.Handler {
 			writeErr(w, http.StatusBadRequest, "body must be {\"slot\": 1..16}")
 			return
 		}
-		switch err := s.Store.PlaceAttention(r.PathValue("id"), *body.Slot); {
-		case errors.Is(err, store.ErrNoAgent):
-			writeErr(w, http.StatusNotFound, err.Error())
-		case errors.Is(err, store.ErrNotNeedsYou):
-			writeErr(w, http.StatusConflict, err.Error())
-		case err != nil:
-			writeErr(w, http.StatusBadRequest, err.Error())
-		default:
-			w.WriteHeader(http.StatusNoContent)
-		}
+		send(s, w, r, agentattention.AgentAttentionCommand{AgentID: r.PathValue("id"), Spot: *body.Slot, Caller: checked(r)})
 	})
 	mux.HandleFunc("GET /v1/hats", func(w http.ResponseWriter, r *http.Request) {
-		over := map[string]hats.Override{}
-		if s.Hats != nil {
-			over = s.Hats.Overrides()
+		l, err := bus.Ask[hatlist.HatListQuery, agentsvc.HatList](r.Context(), s.commands(), hatlist.HatListQuery{Caller: checked(r)})
+		if err != nil {
+			s.act(w, err)
+			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"shapes": hats.Shapes, "colors": hats.Colors, "overrides": over})
+		writeJSON(w, http.StatusOK, map[string]any{"shapes": l.Shapes, "colors": l.Colors, "overrides": l.Overrides})
 	})
 	mux.HandleFunc("POST /v1/hats", func(w http.ResponseWriter, r *http.Request) {
 		var body hatBody
@@ -367,7 +365,7 @@ func (s *Server) api() http.Handler {
 			writeErr(w, http.StatusBadRequest, `body must be {"folder", "shape", "color"} or {"folder", "auto": true}`)
 			return
 		}
-		s.setHat(w, body.Folder, body)
+		send(s, w, r, hatset.HatSetCommand{Folder: body.Folder, Shape: body.Shape, Color: body.Color, Auto: body.Auto, Caller: checked(r)})
 	})
 	mux.HandleFunc("POST /v1/agents/{id}/hat", func(w http.ResponseWriter, r *http.Request) {
 		var body hatBody
@@ -375,31 +373,17 @@ func (s *Server) api() http.Handler {
 			writeErr(w, http.StatusBadRequest, `body must be {"shape", "color"} or {"auto": true}`)
 			return
 		}
-		e, ok := s.Store.Get(r.PathValue("id"))
-		if !ok {
-			writeErr(w, http.StatusNotFound, "no such agent")
-			return
-		}
-		if e.A.Cwd == "" {
-			writeErr(w, http.StatusBadRequest, "this agent has no working folder")
-			return
-		}
-		s.setHat(w, e.A.Cwd, body)
+		send(s, w, r, hatset.AgentHatSetCommand{AgentID: r.PathValue("id"), Shape: body.Shape, Color: body.Color, Auto: body.Auto, Caller: checked(r)})
 	})
 	mux.HandleFunc("GET /v1/live", func(w http.ResponseWriter, r *http.Request) {
-		lw, ok := s.Ctl.(Watcher)
-		if !ok {
-			writeJSON(w, http.StatusOK, map[string]any{"sessions": []any{}})
+		l, err := bus.Ask[sessionlist.SessionListQuery, any](r.Context(), s.commands(), sessionlist.SessionListQuery{Caller: checked(r)})
+		if err != nil {
+			s.act(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"sessions": lw.LiveJSON()})
+		writeJSON(w, http.StatusOK, map[string]any{"sessions": l})
 	})
 	mux.HandleFunc("POST /v1/live/{session}/add", func(w http.ResponseWriter, r *http.Request) {
-		lw, ok := s.Ctl.(Watcher)
-		if !ok {
-			writeErr(w, http.StatusNotImplemented, "not available")
-			return
-		}
 		body := struct {
 			Slot *int `json:"slot"`
 		}{}
@@ -408,52 +392,31 @@ func (s *Server) api() http.Handler {
 		if body.Slot != nil && *body.Slot >= 0 && *body.Slot <= store.MaxSlot {
 			slot = *body.Slot
 		}
-		s.act(w, lw.AddLive(r.PathValue("session"), slot))
+		send(s, w, r, sessionadd.SessionAddCommand{SessionID: r.PathValue("session"), Slot: slot, Caller: checked(r)})
 	})
 	mux.HandleFunc("POST /v1/restore", func(w http.ResponseWriter, r *http.Request) {
-		rs, ok := s.Ctl.(Restorer)
-		if !ok {
-			writeErr(w, http.StatusNotImplemented, "restore is not available")
-			return
-		}
 		body := struct {
 			IDs []string `json:"ids"`
 		}{}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&body) // optional
-		writeJSON(w, http.StatusOK, map[string]any{"results": rs.RestoreJSON(body.IDs)})
+		res, err := bus.Send[sessionsrestore.SessionsRestoreCommand, any](r.Context(), s.commands(),
+			sessionsrestore.SessionsRestoreCommand{IDs: body.IDs, Caller: checked(r)})
+		if err != nil {
+			s.act(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"results": res})
 	})
 	mux.HandleFunc("POST /v1/agents/{id}/resume", func(w http.ResponseWriter, r *http.Request) {
 		send(s, w, r, agentresume.AgentResumeCommand{AgentID: r.PathValue("id"), Caller: checked(r)})
 	})
 	mux.HandleFunc("POST /v1/agents/{id}/pet/hatch", func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("id")
-		if _, ok := s.Store.Get(id); !ok {
-			writeErr(w, http.StatusNotFound, ErrNotFound.Error())
-			return
-		}
-		if s.Pets == nil {
-			writeErr(w, http.StatusConflict, "Agent pets is off")
-			return
-		}
-		if err := s.Pets.Hatch(id); errors.Is(err, pets.ErrNotReady) {
-			writeErr(w, http.StatusConflict, err.Error())
-			return
-		} else if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		s.Store.Touch() // every screen sees it hatch
-		w.WriteHeader(http.StatusNoContent)
+		send(s, w, r, pethatch.PetHatchCommand{AgentID: r.PathValue("id"), Caller: checked(r)})
 	})
 	mux.HandleFunc("GET /v1/accounts", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"accounts": accountList()})
 	})
 	mux.HandleFunc("POST /v1/agents/{id}/handoff", func(w http.ResponseWriter, r *http.Request) {
-		ho, ok := s.Ctl.(Handoffer)
-		if !ok {
-			writeErr(w, http.StatusNotImplemented, "handing over is not available")
-			return
-		}
 		var body struct {
 			Account string `json:"account"`
 		}
@@ -461,7 +424,8 @@ func (s *Server) api() http.Handler {
 			writeErr(w, http.StatusBadRequest, `body must be {"account": "<name>"}`)
 			return
 		}
-		id, err := ho.Handoff(r.PathValue("id"), body.Account)
+		id, err := bus.Send[agenthandoff.AgentHandoffCommand, string](r.Context(), s.commands(),
+			agenthandoff.AgentHandoffCommand{AgentID: r.PathValue("id"), Account: body.Account, Caller: checked(r)})
 		if err != nil {
 			s.act(w, err)
 			return
@@ -516,23 +480,6 @@ type hatBody struct {
 }
 
 // setHat stores a folder's hat and tells every client.
-func (s *Server) setHat(w http.ResponseWriter, folder string, b hatBody) {
-	if s.Hats == nil {
-		writeErr(w, http.StatusNotImplemented, "hats can't be changed here")
-		return
-	}
-	if !b.Auto && b.Shape == "" {
-		writeErr(w, http.StatusBadRequest, `give a "shape" (or "auto": true)`)
-		return
-	}
-	if err := s.Hats.Set(folder, b.Shape, b.Color, b.Auto); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	s.Store.Touch()
-	w.WriteHeader(http.StatusNoContent)
-}
-
 func (s *Server) act(w http.ResponseWriter, err error) {
 	if err == nil {
 		w.WriteHeader(http.StatusNoContent)
@@ -567,6 +514,12 @@ func statusOf(err error) int {
 		return http.StatusUnprocessableEntity
 	case errors.Is(err, apperrors.ErrForbidden), errors.Is(err, apperrors.ErrLocalOnly):
 		return http.StatusForbidden
+	case errors.Is(err, apperrors.ErrInvalid):
+		return http.StatusBadRequest
+	case errors.Is(err, apperrors.ErrConflict):
+		return http.StatusConflict
+	case errors.Is(err, apperrors.ErrUnavailable):
+		return http.StatusNotImplemented
 	}
 	return http.StatusInternalServerError
 }

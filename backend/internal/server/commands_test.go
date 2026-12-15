@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -25,7 +26,8 @@ import (
 )
 
 // The commands and queries on the bus: the body each route needs, and the
-// answer the test server gives (a controller that can't send prompts, no
+// answer the test server gives (no hats book, pets off, the trick off, a
+// controller that can't add sessions, restore, hand over or send prompts, no
 // queue).
 var commandBodies = map[string]struct {
 	body string
@@ -36,6 +38,19 @@ var commandBodies = map[string]struct {
 	"POST /v1/agents/{id}/focus":              {"", 204},
 	"POST /v1/agents/{id}/dismiss":            {"", 204},
 	"POST /v1/agents/{id}/resume":             {"", 204},
+	"POST /v1/agents/{id}/move":               {`{"slot": 3}`, 204},
+	"POST /v1/agents/{id}/attention":          {`{"slot": 2}`, 409}, // a1 doesn't need you
+	"POST /v1/order":                          {`{"ids": ["a1"]}`, 204},
+	"GET /v1/hats":                            {"", 200},
+	"POST /v1/hats":                           {`{"folder": "/work/docs", "shape": "cap"}`, 501},
+	"POST /v1/agents/{id}/hat":                {`{"shape": "cap"}`, 400}, // a1 has no folder
+	"POST /v1/agents/{id}/pet/hatch":          {"", 409},
+	"POST /v1/stash":                          {`{"ids": []}`, 204},
+	"POST /v1/magic/view":                     {`{"ids": []}`, 204},
+	"GET /v1/live":                            {"", 200},
+	"POST /v1/live/{session}/add":             {"", 501},
+	"POST /v1/restore":                        {"", 501},
+	"POST /v1/agents/{id}/handoff":            {`{"account": "work"}`, 501},
 	"POST /v1/agents/{id}/prompt":             {`{"text": "fix the failing test"}`, 501},
 	"GET /v1/agents/{id}/queue":               {"", 200},
 	"POST /v1/agents/{id}/queue/{qid}/cancel": {"", 404},
@@ -51,12 +66,23 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 	for _, m := range s.commands().Messages() {
 		names = append(names, m.Name())
 		method, pattern, _ := strings.Cut(m.Name(), " ")
-		path := strings.NewReplacer("{id}", "a1", "{qid}", "q1").Replace(pattern)
+		path := strings.NewReplacer("{id}", "a1", "{session}", "s1", "{qid}", "q1").Replace(pattern)
 		if need := NeedScope(method, path); m.Need() != need {
 			t.Errorf("%s needs %s on the bus and %s on its route", m.Name(), m.Need(), need)
 		}
 		if code, out := s.Dispatch(boss, method, path, []byte(commandBodies[m.Name()].body)); code != commandBodies[m.Name()].code {
 			t.Errorf("%s: %d %s", m.Name(), code, out)
+		}
+	}
+	// Each route reaches the bus: with a bus that has no handlers, every
+	// route fails, where a route that skipped the bus would still answer.
+	bare, _ := newTestServer()
+	bare.busOnce.Do(func() { bare.bus = bus.New(nil, nil, nil) })
+	for _, m := range s.commands().Messages() {
+		method, pattern, _ := strings.Cut(m.Name(), " ")
+		path := strings.NewReplacer("{id}", "a1", "{session}", "s1").Replace(pattern)
+		if code, out := bare.Dispatch(boss, method, path, []byte(commandBodies[m.Name()].body)); code != http.StatusInternalServerError || !strings.Contains(string(out), "no handler") {
+			t.Errorf("%s doesn't go through the bus: %d %s", m.Name(), code, out)
 		}
 	}
 	var want []string
@@ -65,6 +91,34 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 	}
 	if !sameSet(names, want) {
 		t.Errorf("on the bus: %q", names)
+	}
+}
+
+// A route that needs admin refuses an act board on every spelling of its
+// path: one letter percent-encoded is still the same route.
+func TestCommandsRefuseAnEncodedPath(t *testing.T) {
+	s, _ := newTestServer()
+	panel, _ := s.Devices.Get("panel")
+	n := 0
+	for _, m := range s.commands().Messages() {
+		if m.Need() != access.Admin {
+			continue
+		}
+		n++
+		method, pattern, _ := strings.Cut(m.Name(), " ")
+		path := strings.NewReplacer("{id}", "a1", "{session}", "s1").Replace(pattern)
+		i := strings.LastIndexAny(path, "abcdefghijklmnopqrstuvwxyz")
+		encoded := fmt.Sprintf("%s%%%02X%s", path[:i], path[i], path[i+1:])
+		body := commandBodies[m.Name()].body
+		if code, out := s.Dispatch(panel, method, encoded, []byte(body)); code != http.StatusForbidden {
+			t.Errorf("%s %s through Dispatch as act: %d %s", method, encoded, code, out)
+		}
+		if w := do(s.DeviceHandler(), method, encoded, body, map[string]string{"Device": "panel"}); w.Code != http.StatusForbidden {
+			t.Errorf("%s %s on the network listener as act: %d %s", method, encoded, w.Code, w.Body)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no admin command on the bus")
 	}
 }
 
@@ -90,7 +144,7 @@ func TestCommandsNeedACheckedCaller(t *testing.T) {
 	s, _ := newTestServer()
 	for _, m := range s.commands().Messages() {
 		method, pattern, _ := strings.Cut(m.Name(), " ")
-		path := strings.NewReplacer("{id}", "a1", "{qid}", "q1").Replace(pattern)
+		path := strings.NewReplacer("{id}", "a1", "{session}", "s1", "{qid}", "q1").Replace(pattern)
 		if w := do(s.api(), method, path, commandBodies[m.Name()].body, nil); w.Code != http.StatusForbidden {
 			t.Errorf("%s with no caller: %d %s", m.Name(), w.Code, w.Body)
 		}

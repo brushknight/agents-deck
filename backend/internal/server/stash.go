@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/magicview"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/stashtake"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -159,34 +161,7 @@ func (s *Server) postStash(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "at most 16 agents at once")
 		return
 	}
-	m := s.magic()
-	who := callerOf(r)
-	take := body.All || len(body.IDs) > 0
-	switch {
-	case !m.On && take:
-		writeErr(w, http.StatusConflict, "the magic trick is off (Settings, Magic trick)")
-		return
-	case take && who != m.Receiver:
-		writeErr(w, http.StatusForbidden, who+" isn't the magic trick's receiver (Settings, Magic trick)")
-		return
-	case !take && who != m.Receiver && !fromThisComputer(r):
-		w.WriteHeader(http.StatusNoContent) // nothing of theirs to give back
-		return
-	}
-	ids := body.IDs
-	if body.All {
-		ids = s.giverShows()
-	}
-	if s.setStash(who, ids) {
-		if len(ids) > 0 {
-			log.Printf("magic trick: %s took %d agents from %s", who, len(ids), m.Giver)
-		} else {
-			log.Printf("magic trick: %s gave the agents back to %s", who, m.Giver)
-		}
-		s.Store.Touch() // the screens get the state again
-	}
-	s.held.watch.Do(func() { go s.expire() })
-	w.WriteHeader(http.StatusNoContent)
+	send(s, w, r, stashtake.StashTakeCommand{IDs: body.IDs, All: body.All, Caller: checked(r)})
 }
 
 // giverShows is what a take takes: the agents the giver last said it
@@ -229,12 +204,26 @@ func (s *Server) postMagicView(w http.ResponseWriter, r *http.Request) {
 	if len(body.IDs) > stashMax {
 		body.IDs = body.IDs[:stashMax]
 	}
-	if m := s.magic(); m.On && callerOf(r) == m.Giver {
-		s.held.mu.Lock()
-		s.held.view = append([]string{}, body.IDs...)
-		s.held.mu.Unlock()
-	}
-	w.WriteHeader(http.StatusNoContent)
+	send(s, w, r, magicview.MagicViewCommand{IDs: body.IDs, Caller: checked(r)})
+}
+
+// heldStash is the magic trick's state as the deck service sees it
+// (magic.Stash): it stays in the server, which shows each screen its part.
+type heldStash struct{ s *Server }
+
+func (h heldStash) Settings() (on bool, giver, receiver string) {
+	m := h.s.magic()
+	return m.On, m.Giver, m.Receiver
+}
+
+func (h heldStash) Hold(holder string, ids []string) bool { return h.s.setStash(holder, ids) }
+func (h heldStash) GiverShows() []string                  { return h.s.giverShows() }
+func (h heldStash) Expire()                               { h.s.held.watch.Do(func() { go h.s.expire() }) }
+
+func (h heldStash) Shows(ids []string) {
+	h.s.held.mu.Lock()
+	h.s.held.view = append([]string{}, ids...)
+	h.s.held.mu.Unlock()
 }
 
 // expire gives the agents back when the receiver has gone quiet for
