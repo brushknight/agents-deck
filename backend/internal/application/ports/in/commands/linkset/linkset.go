@@ -2,7 +2,11 @@
 // a line between them.
 package linkset
 
-import "github.com/brushknight/agents-deck/backend/internal/domain/access"
+import (
+	"strings"
+
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+)
 
 // LinkSetCommand links agents A and B (either order).
 type LinkSetCommand struct {
@@ -19,5 +23,5 @@ func (c LinkSetCommand) By() access.Caller     { return c.Caller }
 // link names two agents and waits for neither: it changes the map, not
 // what they do.
 func (c LinkSetCommand) Action() string {
-	return "PUT /v1/links/" + c.A + "/" + c.B
+	return strings.NewReplacer("{a}", c.A, "{b}", c.B).Replace(c.Name())
 }

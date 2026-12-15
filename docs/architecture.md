@@ -183,6 +183,13 @@ What is in now: the bus, with these on it:
   (`application/services/queue`). The service also runs the queue's delivery worker: it types each
   queued prompt in under the same agent lock the bus takes, and its marks (sent, held, retry, off the
   deck since) stay in the service. The server keeps only the wiring.
+- links, ranks and projects (`application/services/link`): link and unlink two agents, an agent's rank
+  and project, the list of links, and the tree below an agent (`hierarchyget`, the MCP tool
+  `get_hierarchy`, which has no route: it reads what `GET /v1/state` and `GET /v1/links` give the
+  caller, so it needs `view`). The service runs the edit rule from `domain/link`, and a change to
+  another machine's agent runs it here before it goes there. A link names two agents, so it writes its
+  own audit action (`bus.Acted`) and waits for no agent's lock; ranks and projects are `Unlocked`.
+  `ErrMissing` (404) is the kind for something named that isn't there.
 
 - Each listener builds the caller it checked, with its scope and surface (`Caller.Holding`): the unix
   socket and the dashboard hold `admin` on `Local`; a device, an MCP token, Telegram and another machine
@@ -194,8 +201,8 @@ What is in now: the bus, with these on it:
   the request. A command
   through `Dispatch` (Deck Link, Telegram, another machine, MCP) has no request to end it, so it waits
   at most 10 s (`bus.WithLockWait`), then gets `apperrors.ErrAgentHeld` (409, audited) and never runs.
-  Hand over waits its turn too. `focus`, move, attention, a hat, a pet hatch and taking a queued prompt
-  back are marked `Unlocked`: they type nothing. A queue-mode prompt (`bus.LockedIf`) takes the lock
+  Hand over waits its turn too. `focus`, move, attention, a hat, a pet hatch, taking a queued prompt
+  back, a rank and a project are marked `Unlocked`: they type nothing. A queue-mode prompt (`bus.LockedIf`) takes the lock
   only to type in at once (`bus.Lock`, with the same bound); one that is only kept goes in the queue
   straight away.
 - A refusal is `apperrors.ErrForbidden` or `apperrors.ErrLocalOnly` (403 on HTTP), and it is audited
