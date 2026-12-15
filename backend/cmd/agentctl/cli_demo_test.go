@@ -20,8 +20,27 @@ import (
 // refusal with the setting and not its value; once it stops, the CLI writes
 // config.json itself, keeping what else the file holds.
 func TestConfigEditOnADemoDeck(t *testing.T) {
+	// The shell's tmux and deck variables, as in an agent's pane on the
+	// live deck: the test deck takes none of them, and names its own tmux
+	// server.
+	t.Setenv("AGENTSTERM_TMUX_SOCKET", "agentsterm")
+	t.Setenv("TMUX_PANE", "%9999")
+	t.Setenv("AGENTSTERM_ID", "made-up-agent")
 	env, srv := startDemoDeck(t, "r3l34s", "--still")
 	var data, bin string
+	var sockets []string
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		switch k {
+		case "AGENTSTERM_TMUX_SOCKET":
+			sockets = append(sockets, v)
+		case "TMUX_PANE", "AGENTSTERM_ID", "TMUX", "AGENTSTERM_SOCK":
+			t.Errorf("the test deck has %s", kv)
+		}
+	}
+	if len(sockets) != 1 || !strings.HasPrefix(sockets[0], "agentsdeck-test-") {
+		t.Fatalf("the test deck's tmux server: %q", sockets)
+	}
 	for _, kv := range env {
 		if v, ok := strings.CutPrefix(kv, "AGENTSTERM_HOME="); ok {
 			data = v
