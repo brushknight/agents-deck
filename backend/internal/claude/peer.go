@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 )
 
 // Peer is a message another Claude session sent this one (Claude Code's
@@ -22,7 +22,7 @@ type Peer struct {
 // PeerMessage, when set, gets each message from another session that a
 // transcript records. It is called while the store is locked: it must not
 // call the store. Set once, before transcripts are read.
-var PeerMessage func(e *store.Entry, p Peer)
+var PeerMessage func(e *sessions.Entry, p Peer)
 
 // peerOrigin is the "origin" Claude Code writes on a message from another
 // session: on a user turn (delivered between turns), or on a queued_command

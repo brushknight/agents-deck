@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // Background subagents (the Agent tool with run_in_background, and Workflow
@@ -444,7 +444,7 @@ func SubagentsDetail(n int) string {
 
 // ShowBackground shows the agent running for its subagents alone
 // (e.A.Subagents): its main thread is between turns.
-func ShowBackground(e *store.Entry) {
+func ShowBackground(e *sessions.Entry) {
 	e.Apply(agent.Working)
 	e.Background = true
 	e.A.Activity = &model.Activity{Tool: "Task", Detail: SubagentsDetail(len(e.A.Subagents))}
@@ -456,7 +456,7 @@ func ShowBackground(e *store.Entry) {
 // it) like any agent that just finished. A question, a permission prompt or
 // an error is left as it is: those still show. It reports whether the agent
 // changed.
-func FollowSubagents(e *store.Entry) bool {
+func FollowSubagents(e *sessions.Entry) bool {
 	n := len(e.A.Subagents)
 	switch {
 	case n > 0 && e.A.Status == model.Idle:

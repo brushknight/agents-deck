@@ -239,6 +239,30 @@ func TestAttentionMoreThanSixteen(t *testing.T) {
 	}
 }
 
+// On a full grid, the agent that came on it first gets the next free spot,
+// even with a higher deck slot than one that came later.
+func TestAttentionFirstComeFirstPlaced(t *testing.T) {
+	s, c := testStore("")
+	for i := range 16 {
+		add(s, fmt.Sprintf("a%02d", i), model.Running)
+	}
+	add(s, "lower", model.Idle)
+	add(s, "higher", model.Idle)
+	c.step(time.Second)
+	setStatus(s, "higher", model.Waiting)
+	if e, _ := s.Get("higher"); !e.Attn.On || !e.Attn.Joined.Equal(c.now()) {
+		t.Fatalf("on the grid %v, joined %v, want at %v", e.Attn.On, e.Attn.Joined, c.now())
+	}
+	c.step(time.Second)
+	setStatus(s, "lower", model.Waiting)
+	setStatus(s, "a03", model.Idle)
+	c.step(AttentionLinger)
+	s.leaveDue()
+	if spotOf(s, "higher") != 4 || spotOf(s, "lower") != 0 {
+		t.Fatalf("the first to come waits less: higher %d, lower %d", spotOf(s, "higher"), spotOf(s, "lower"))
+	}
+}
+
 // The old spots survive a restart; the 5 s stay doesn't need to.
 func TestAttentionRestartKeepsOldSpots(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
