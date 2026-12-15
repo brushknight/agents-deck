@@ -12,6 +12,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/pricing"
 	"github.com/brushknight/agents-deck/backend/internal/redact"
 )
@@ -235,7 +236,7 @@ func fold(e *sessions.Entry, next func() []byte) bool {
 				if e.LiveTTY == "" && e.LiveAttach == "" || l.Prompt == "" {
 					continue
 				}
-				if p := clip(oneLine(l.Prompt), model.LastPromptMax); p != e.A.LastPrompt {
+				if p := clip(oneLine(model.PromptFileNames(paths.Telegram(), l.Prompt)), model.LastPromptMax); p != e.A.LastPrompt { // names, then redacted, then cut, as the store keeps it
 					e.A.LastPrompt, changed = p, true
 				}
 			case "custom-title":
@@ -335,7 +336,7 @@ func followAnswer(e *sessions.Entry, l line, ends bool) bool {
 // CommitAnswer makes the reply of the turn that just ended the agent's
 // LastAnswer, when it has any text. It reports whether that changed.
 func CommitAnswer(e *sessions.Entry) bool {
-	text := model.AnswerText(e.Answer)
+	text := redact.Clip(model.AnswerPlain(e.Answer), model.LastAnswerMax) // redacted before the cut
 	e.Answer, e.AnswerID = "", ""
 	// The store keeps the answer redacted, so compare it so.
 	if text == "" || redact.String(text) == e.A.LastAnswer && e.AnswerAt.Equal(e.A.LastAnswerAt) {
@@ -439,7 +440,7 @@ func apiErrorText(content json.RawMessage) string {
 	for _, b := range blocks {
 		if t := strings.TrimSpace(b.Text); t != "" {
 			t = strings.TrimPrefix(t, "API Error: ")
-			return clip(lower(oneLine(t)), 120)
+			return lower(clip(oneLine(t), 120)) // redacted before the cut and the lower case
 		}
 	}
 	return "api error"

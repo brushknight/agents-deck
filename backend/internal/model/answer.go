@@ -17,6 +17,16 @@ import (
 //   - links and images keep their text: [text](url) is "text"
 //   - all whitespace, line breaks included, collapses to single spaces
 func AnswerText(md string) string {
+	s := AnswerPlain(md)
+	if r := []rune(s); len(r) > LastAnswerMax {
+		s = string(r[:LastAnswerMax-1]) + "…"
+	}
+	return s
+}
+
+// AnswerPlain is AnswerText without the cut. A watcher redacts it before it
+// cuts it (redact.Clip), so a cut through a key leaves none of it behind.
+func AnswerPlain(md string) string {
 	var out []string
 	for _, ln := range strings.Split(md, "\n") {
 		t := strings.TrimSpace(ln)
@@ -48,11 +58,7 @@ func AnswerText(md string) string {
 		}
 		out = append(out, inline(t))
 	}
-	s := strings.Join(strings.Fields(strings.Join(out, " ")), " ")
-	if r := []rune(s); len(r) > LastAnswerMax {
-		s = string(r[:LastAnswerMax-1]) + "…"
-	}
-	return s
+	return strings.Join(strings.Fields(strings.Join(out, " ")), " ")
 }
 
 var (

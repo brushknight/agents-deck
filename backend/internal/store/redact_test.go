@@ -27,11 +27,15 @@ func TestStoreRedactsAgentText(t *testing.T) {
 			Detail: "curl -H 'Authorization: token " + secret + "'", Context: secret,
 			Options: []model.Option{{Key: "1", Label: "yes, " + secret}}}
 		e.A.Subagents = []model.Subagent{{ID: "s1", Title: "check " + secret}}
+		e.A.Error = &model.ErrInfo{Message: "API Error: " + secret}
 		return true
 	})
 	s.Each(func(e *Entry) bool { return false })
 
 	e, _ := s.Get("a1")
+	if e.A.Error == nil || e.A.Error.Message != "API Error: "+mark {
+		t.Errorf("error: %+v", e.A.Error)
+	}
 	b, _ := json.Marshal(e.A)
 	if strings.Contains(string(b), secret) {
 		t.Fatalf("the secret is still in the agent: %s", b)
