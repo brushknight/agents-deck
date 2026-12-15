@@ -6,6 +6,7 @@ package agentmap
 
 import (
 	"github.com/brushknight/agents-deck/backend/internal/links"
+	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
@@ -59,4 +60,17 @@ func Build(agents []Agent, pairs []links.Pair, spots map[string]Spot) Map {
 		}
 	}
 	return m
+}
+
+// FromDeck is what placing needs of the deck's agents, in their order.
+func FromDeck(in []model.Agent) []Agent {
+	out := make([]Agent, 0, len(in))
+	for _, a := range in {
+		m := Agent{ID: a.ID}
+		if a.Project != nil {
+			m.Project = a.Project.Name
+		}
+		out = append(out, m)
+	}
+	return out
 }

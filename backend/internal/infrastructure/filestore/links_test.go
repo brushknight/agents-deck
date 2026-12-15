@@ -18,8 +18,13 @@ func TestLinksFile(t *testing.T) {
 	if err != nil || len(b.All()) != 0 {
 		t.Fatalf("no file: %v %v", b.All(), err)
 	}
-	ch, stop := b.Subscribe()
-	defer stop()
+	ch := make(chan struct{}, 1)
+	b.OnChange(func() {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	})
 	for _, l := range [][2]string{{"m7q2xd", "k3f9a2"}, {"m7q2xd", "p4n8sa"}, {"s1s4dm", "m7q2xd"}} {
 		if ok, err := b.Link(l[0], l[1]); !ok || err != nil {
 			t.Fatalf("link %v: %v %v", l, ok, err)

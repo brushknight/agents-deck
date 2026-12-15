@@ -7,12 +7,9 @@ import (
 	"log"
 	"maps"
 	"math"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
@@ -85,52 +82,50 @@ func (m Move) Check() error {
 	return nil
 }
 
-// Positions keeps positions.json: in memory, written on every change.
+// Positions keeps the spots in memory, and hands every change to save
+// (filestore.OpenPositions writes positions.json; nil keeps them in memory:
+// demo, tests).
 type Positions struct {
-	path string // "" = memory only (demo, tests)
+	save func([]byte) error // nil = memory only
 
-	mu   sync.Mutex
-	doc  doc
-	subs map[chan struct{}]bool
+	mu      sync.Mutex
+	doc     doc
+	changed func() // nil: nobody is told (OnChange)
 	// stamp: spots imported from map-views.json that still need their
-	// agent's project (see Open).
+	// agent's project (see ImportViews).
 	stamp map[string]bool
 }
 
-// Open reads positions.json at path ("" = memory only). When it doesn't
-// exist yet, the "Desk" view of the older map-views.json at legacy (if any)
-// comes in once: every spot where it was, dragged ones still dragged, with
-// its zoom and centre. Each imported spot takes its agent's project at the
-// first read that sees the agent, so nothing moves for a project the old
-// file had stamped differently. A broken positions.json is set aside as
-// positions.json.bad-<unix time> and the map starts again; so is one that
-// can't be read.
+// New is an empty map (no spots, zoom 1) that saves with save (nil: in
+// memory only).
+func New(save func([]byte) error) *Positions {
+	return &Positions{save: save, doc: doc{Version: Version, Zoom: 1, Agents: map[string]Spot{}}, stamp: map[string]bool{}}
+}
+
+// Open is a map in memory only (path ""). A map kept in positions.json
+// opens with filestore.OpenPositions.
 func Open(path, legacy string) (*Positions, error) {
-	p := &Positions{path: path, doc: doc{Version: Version, Zoom: 1, Agents: map[string]Spot{}}, subs: map[chan struct{}]bool{}, stamp: map[string]bool{}}
-	if path == "" {
-		return p, nil
+	if path != "" {
+		return New(nil), errors.New("agentmap: a map in a file opens with filestore.OpenPositions")
 	}
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return p, p.importViews(legacy)
-	}
-	if err != nil { // there, but can't be read: kept, so the next save can't replace it
-		bad := filestore.SetAside(path, err)
-		if bad.Aside == "" {
-			return p, fmt.Errorf("%s: can't be read, and it can't be set aside: %v", path, bad.Err)
-		}
-		return p, fmt.Errorf("%s: can't be read (%v); kept as %s, the map starts again", path, err, bad.Aside)
-	}
+	return New(nil), nil
+}
+
+// ErrNotPositions: the bytes of positions.json aren't a positions file of
+// this version.
+var ErrNotPositions = errors.New("not a positions file")
+
+// Restore takes the spots, zoom and centre from the bytes of
+// positions.json, or says ErrNotPositions and keeps what it had.
+func (p *Positions) Restore(raw []byte) error {
 	var d doc
-	if err := json.Unmarshal(b, &d); err != nil || d.Version != Version {
-		bad := filestore.SetAside(path, errors.New("not a positions file"))
-		if bad.Aside == "" {
-			return p, fmt.Errorf("%s: not a positions file, and it can't be set aside: %v", path, bad.Err)
-		}
-		return p, fmt.Errorf("%s: not a positions file (version %d); kept as %s, the map starts again", path, Version, bad.Aside)
+	if err := json.Unmarshal(raw, &d); err != nil || d.Version != Version {
+		return ErrNotPositions
 	}
+	p.mu.Lock()
 	p.doc = d.normal()
-	return p, nil
+	p.mu.Unlock()
+	return nil
 }
 
 func (d doc) normal() doc {
@@ -143,19 +138,13 @@ func (d doc) normal() doc {
 	return d
 }
 
-// importViews takes the "Desk" view of map-views.json (the map's older
-// file), if there is one. It is read, never changed.
-func (p *Positions) importViews(legacy string) error {
-	if legacy == "" {
-		return nil
-	}
-	b, err := os.ReadFile(legacy)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
+// ImportViews takes the "Desk" view of map-views.json (the map's older
+// file, read by the caller, never changed; name is for the error): every
+// spot where it was, dragged ones still dragged, with its zoom and centre.
+// Each imported spot takes its agent's project when the agent is first
+// placed, so nothing moves for a project the old file had stamped
+// differently.
+func (p *Positions) ImportViews(raw []byte, name string) error {
 	var old struct {
 		Views map[string]struct {
 			Zoom   float64         `json:"zoom"`
@@ -163,13 +152,15 @@ func (p *Positions) importViews(legacy string) error {
 			Nodes  map[string]Spot `json:"nodes"`
 		} `json:"views"`
 	}
-	if err := json.Unmarshal(b, &old); err != nil {
-		return fmt.Errorf("%s: not a views file, nothing imported", legacy)
+	if err := json.Unmarshal(raw, &old); err != nil {
+		return fmt.Errorf("%s: not a views file, nothing imported", name)
 	}
 	desk, ok := old.Views["Desk"]
 	if !ok {
 		return nil
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.doc.Zoom, p.doc.Center = desk.Zoom, desk.Center
 	for id, s := range desk.Nodes {
 		if model.ValidID(id) && len(p.doc.Agents) < MaxSpots {
@@ -181,15 +172,48 @@ func (p *Positions) importViews(legacy string) error {
 	return nil
 }
 
-// Map places agents (see place) and is their map, with a line for each of
-// pairs between two of them. A read that placed something saves.
+// Map is the map of agents, with a line for each of pairs between two of
+// them. It never changes or saves anything: an agent that Place hasn't
+// placed yet is shown where Place will put it (place on a copy), so it
+// never sits at 0, 0.
 func (p *Positions) Map(agents []Agent, pairs []links.Pair) Map {
 	p.mu.Lock()
-	changed := p.place(agents)
-	m := Build(agents, pairs, p.doc.Agents)
+	defer p.mu.Unlock()
+	spots := p.doc.Agents
+	if wouldPlace(spots, p.stamp, agents) {
+		q := &Positions{doc: p.doc, stamp: maps.Clone(p.stamp)}
+		q.doc.Agents = maps.Clone(spots)
+		q.place(agents)
+		spots = q.doc.Agents
+	}
+	m := Build(agents, pairs, spots)
 	m.Zoom, m.Center = p.doc.Zoom, p.doc.Center
-	_ = p.commit(changed) // a failed write places them again next time
 	return m
+}
+
+// Place gives agents new to the map their spots (see place) and saves when
+// that changed anything. The deck calls it when agents join or change
+// project; a read never does.
+func (p *Positions) Place(agents []Agent) error {
+	p.mu.Lock()
+	return p.commit(p.place(agents))
+}
+
+// wouldPlace says whether place would change anything for agents.
+func wouldPlace(spots map[string]Spot, stamp map[string]bool, agents []Agent) bool {
+	if len(agents) == 0 {
+		return false
+	}
+	if len(spots) == 0 {
+		return true
+	}
+	for _, a := range agents {
+		s, ok := spots[a.ID]
+		if ok && (stamp[a.ID] || s.Project != strings.ToLower(a.Project)) || !ok && len(spots) < MaxSpots {
+			return true
+		}
+	}
+	return false
 }
 
 // Spots is a copy of every saved spot.
@@ -199,11 +223,11 @@ func (p *Positions) Spots() map[string]Spot {
 	return maps.Clone(p.doc.Agents)
 }
 
-// place is what a read does to the spots, under mu. It reports whether
+// place is what placing does to the spots, under mu. It reports whether
 // anything changed.
 //
 //   - With no spots at all, every agent is laid out by project (arrange).
-//   - Otherwise a read only adds a spot for an agent that has none: the free
+//   - Otherwise it only adds a spot for an agent that has none: the free
 //     cell nearest its project's tiles (nearProject). It changes a saved
 //     spot only when that agent's project changed, dragged or not. It never
 //     removes one: an agent's spot goes when the agent is removed (Remove).
@@ -283,49 +307,33 @@ func (p *Positions) Remove(id string) {
 	}
 }
 
-// commit writes the file and tells subscribers when changed. Called with mu
-// held; it unlocks.
+// commit saves and tells (OnChange) when changed. Called with mu held; it
+// unlocks.
 func (p *Positions) commit(changed bool) error {
 	if !changed {
 		p.mu.Unlock()
 		return nil
 	}
 	var err error
-	if p.path != "" {
+	if p.save != nil {
 		var b []byte
 		if b, err = json.MarshalIndent(p.doc, "", "  "); err == nil {
-			if err = os.MkdirAll(filepath.Dir(p.path), 0o700); err == nil {
-				err = writeFile(p.path, append(b, '\n'))
-			}
+			err = p.save(append(b, '\n'))
 		}
 	}
-	subs := make([]chan struct{}, 0, len(p.subs))
-	for c := range p.subs {
-		subs = append(subs, c)
-	}
+	tell := p.changed
 	p.mu.Unlock()
-	for _, c := range subs {
-		select {
-		case c <- struct{}{}:
-		default:
-		}
+	if tell != nil {
+		tell()
 	}
 	return err
 }
 
-// Subscribe returns a channel that ticks when the positions change, and the
-// function that stops it.
-func (p *Positions) Subscribe() (<-chan struct{}, func()) {
-	c := make(chan struct{}, 1)
+// OnChange names who is told after each change to the spots, the zoom or
+// the centre: serve hands the deck's notifier (its map.spots topic). It
+// never waits.
+func (p *Positions) OnChange(tell func()) {
 	p.mu.Lock()
-	p.subs[c] = true
+	p.changed = tell
 	p.mu.Unlock()
-	return c, func() {
-		p.mu.Lock()
-		delete(p.subs, c)
-		p.mu.Unlock()
-	}
 }
-
-// writeFile replaces path with data atomically, readable by the owner only.
-func writeFile(path string, data []byte) error { return filestore.Write(path, data) }

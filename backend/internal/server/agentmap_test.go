@@ -28,8 +28,14 @@ func TestMapAPI(t *testing.T) {
 	if got := fmt.Sprint(m.Lines); got != "[[low1 mid] [mid peer]]" {
 		t.Errorf("lines: %s", got)
 	}
-	if len(m.Nodes) != 7 || len(s.Positions.Spots()) != 7 || m.Traffic == nil {
+	// A read shows every tile where it goes, and saves none (decision 5):
+	// the deck places agents as they join.
+	if len(m.Nodes) != 7 || len(s.Positions.Spots()) != 0 || m.Traffic == nil {
 		t.Errorf("nodes %d, spots %d, traffic %v", len(m.Nodes), len(s.Positions.Spots()), m.Traffic)
+	}
+	s.MapService().Place()
+	if got := getMap(t, s); len(s.Positions.Spots()) != 7 || fmt.Sprint(got.Nodes) != fmt.Sprint(m.Nodes) {
+		t.Errorf("placed: spots %d, nodes %v, the read showed %v", len(s.Positions.Spots()), got.Nodes, m.Nodes)
 	}
 	// A drag is kept; act scope may move tiles, view may not.
 	if code, out := as(s, "local", "PUT", "/v1/map/positions", `{"nodes": {"low1": {"x": 1500, "y": 900}}}`); code != 204 {

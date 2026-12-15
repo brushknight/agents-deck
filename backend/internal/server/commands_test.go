@@ -56,7 +56,9 @@ var commandBodies = map[string]struct {
 	"GET /v1/state":                           {"", 200},
 	"POST /v1/agents/{id}/queue/{qid}/cancel": {"", 404},
 	"GET /v1/links":                           {"", 200},
-	"PUT /v1/links/{a}/{b}":                   {"", 404}, // the test server keeps no links
+	"GET /v1/map":                             {"", 200},
+	"PUT /v1/map/positions":                   {`{"zoom": 1}`, 501}, // the test server keeps no positions
+	"PUT /v1/links/{a}/{b}":                   {"", 404},            // the test server keeps no links
 	"DELETE /v1/links/{a}/{b}":                {"", 404},
 	"PUT /v1/agents/{id}/rank":                {`{"rank": 60}`, 204},
 	"PUT /v1/agents/{id}/project":             {`{"project": null}`, 204},
@@ -361,7 +363,7 @@ func TestListenerCallers(t *testing.T) {
 // traffic from the bus, in the same form; one that did gets them once.
 func TestCommandsAuditedOnce(t *testing.T) {
 	s, _ := newTestServer()
-	s.Traffic = traffic.New()
+	s.Traffic = traffic.New(time.Now)
 	by := deviceCaller(devices.Device{Name: "panel", Scope: devices.Act})
 	if _, err := bus.Send[agentinterrupt.AgentInterruptCommand, agentsvc.Done](context.Background(), s.commands(),
 		agentinterrupt.AgentInterruptCommand{AgentID: "a1", Caller: by}); err != nil {

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -236,6 +237,10 @@ func (s *Server) WireNode() {
 	d := s.DeckModel()
 	n.LocalAgents = func() []model.Agent { return d.LocalSnapshot().Agents }
 	n.Changed = s.Store.Touch
+	events := s.Store.Notifier()
+	n.OnEvent(func(e node.Event) { // the machines topic: /v1/events
+		notifier.Publish(events, notifier.Machines, notifier.Machine{Kind: e.Kind, Machine: e.Machine, Since: e.Since})
+	})
 	if n.Exec == nil {
 		// A call from another machine runs as its /v1 API would for that
 		// machine's device: the same scope check and audit, plus who asked.

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -23,7 +24,7 @@ func toolDeck(t *testing.T) (*Server, *restartCtl, *fakeBook, map[string]string)
 	s.Ctl = rc
 	book := &fakeBook{list: []ProjectInfo{{ID: "p0a1b2c3d", Name: "harbor", Folders: []string{"/work/harbor"}}}}
 	s.Projects = book
-	s.Traffic = traffic.New()
+	s.Traffic = traffic.New(time.Now)
 	return s, rc, book, tok
 }
 

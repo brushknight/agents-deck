@@ -74,7 +74,7 @@ written over: every edit is refused until you fix the file and restart.
 | GET | `/v1/links` | – | `200` `{"links": [["k3f9a2", "m7q2xd"]]}`: the links between agents, the agent map's lines ([Links between agents](#links-between-agents)). A link is a pair of ids, the smaller first, with no direction: the map draws it from the tile higher on the map. Empty when there are none |
 | PUT | `/v1/links/{a}/{b}` | – | `204`: links agents `a` and `b` (either order; `204` too when they were linked already). `400` for the same id twice or an id that isn't shaped like one, `404` when either isn't on the deck, `403` when the caller may not ([who may change what](#links-between-agents)), `409` at 2000 links. Admin scope. Web only: boards read the links (`GetLinks`) and don't change them |
 | DELETE | `/v1/links/{a}/{b}` | – | `204`: removes the link. `404` when they aren't linked, `403` when the caller may not. Admin scope. Web only |
-| GET | `/v1/map` | – | `200` `{"zoom": 1, "center": {"x", "y"}, "nodes": [{"id", "x", "y"}], "lines": [["k3f9a2", "m7q2xd"]], "traffic": [{"from", "to", "count1h", "last"}]}`: the [agent map](#the-agent-map) of the agents the caller sees: each tile's top-left corner in map units (a tile is 120 square), a line per link between two of them, and the traffic pairs. Agents new to the map get their spots in this read (saved). Web only: boards don't draw the map |
+| GET | `/v1/map` | – | `200` `{"zoom": 1, "center": {"x", "y"}, "nodes": [{"id", "x", "y"}], "lines": [["k3f9a2", "m7q2xd"]], "traffic": [{"from", "to", "count1h", "last"}]}`: the [agent map](#the-agent-map) of the agents the caller sees: each tile's top-left corner in map units (a tile is 120 square), a line per link between two of them, and the traffic pairs. A read never changes anything: an agent gets its spot when it joins the deck, and one that just joined shows where it will go. Web only: boards don't draw the map |
 | PUT | `/v1/map/positions` | `{"nodes": {"k3f9a2": {"x": 228, "y": -36}}}`, `{"zoom": 0.8, "center": {"x", "y"}}`, `{"arrange": true}` or `{"arrange": true, "all": true}`, any of them together | `204`: tiles dragged to new spots (on the grid, kept where you put them), where the map opens, or Tidy up (`arrange`: every tile nobody dragged goes back in order by project; with `all`, every tile). `400` for a spot more than 1,000,000 from the centre, a zoom outside 0.125 to 8 or more than 1000 tiles at once. Act scope. Web only |
 | PUT | `/v1/agents/{id}/rank` | `{"rank": 70}` | `204`: sets the agent's rank, 0 to 100. It stays while the agent is stopped and goes when it is removed. `400` out of range, `403` when the caller may not, `404` unknown agent. Admin scope. Web only: boards show each agent's rank and don't change it |
 | PUT | `/v1/agents/{id}/project` | `{"project": "checkout"}` | `204`: sets the agent's project (its id or name, any case), whatever its folder; `""` is no project, `null` goes back to the project of its folder. `400` for an unknown project, `403` when the caller may not, `404` unknown agent. Admin scope. Web only: boards show each agent's project and don't change it |
@@ -95,7 +95,8 @@ Errors are `{"error": "message"}` with a 4xx/5xx status.
 event after every change (debounced ~150 ms), and a `: ping` comment every 15 s.
 It also sends `event: machines` when a machine's state changes (multi-node),
 `event: traffic` for each call aimed at an agent (see [Traffic](#traffic)), and `event: map` with
-the body of `GET /v1/map` when the links or the map's positions change.
+the body of `GET /v1/map` when the links or the map's positions change (an agent that joins the
+deck gets its spot then).
 
 ```
 event: traffic
@@ -174,10 +175,11 @@ each message between two agents. The server keeps where the tiles sit; the page 
   broken file is kept as `positions.json.bad-<unix time>` and the map starts again.
 - **The first time**, every agent is laid out by project: a cluster per project, up to four
   columns, in project name order, then the agents with no project.
-- **After that, a read only adds**: an agent with no spot gets the free cell nearest its project's
-  tiles (past the right end of the map for the first of its project). A tile moves by itself only
-  when its agent's project changes, dragged or not: it goes next to its new project. A read never
-  removes a spot; an agent's spot goes when the agent is removed from the deck. Links and ranks
+- **After that, the deck only adds**: an agent that joins the deck gets the free cell nearest its
+  project's tiles (past the right end of the map for the first of its project), saved then, and
+  open maps get `event: map`. A tile moves by itself only when its agent's project changes, dragged
+  or not: it goes next to its new project. Reading the map (`GET /v1/map`) never writes
+  `positions.json`. An agent's spot goes when the agent is removed from the deck. Links and ranks
   never move a tile.
 - **Tidy up** puts every tile you didn't drag back in order; **Re-arrange all** moves every tile.
 - **From the older map:** when `positions.json` doesn't exist yet, the `Desk` view of

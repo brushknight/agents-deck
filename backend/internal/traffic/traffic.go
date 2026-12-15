@@ -42,16 +42,25 @@ type pairKey struct{ from, to string }
 type Log struct {
 	mu    sync.Mutex
 	pairs map[pairKey][]time.Time // oldest first: the last hour's times, or just the latest
-	subs  map[chan Event]bool
+	added func(Event)             // nil: nobody is told
 	now   func() time.Time
 }
 
-// New starts an empty log.
-func New() *Log {
-	return &Log{pairs: map[pairKey][]time.Time{}, subs: map[chan Event]bool{}, now: time.Now}
+// New starts an empty log on the clock now (serve passes time.Now).
+func New(now func() time.Time) *Log {
+	return &Log{pairs: map[pairKey][]time.Time{}, now: now}
 }
 
-// Add records e and sends it to every subscriber.
+// OnAdd names who is told every event Add records: serve hands the deck's
+// notifier (its traffic topic). It never waits: a slow reader misses a
+// comet, never blocks a call.
+func (l *Log) OnAdd(tell func(Event)) {
+	l.mu.Lock()
+	l.added = tell
+	l.mu.Unlock()
+}
+
+// Add records e and tells it (OnAdd).
 func (l *Log) Add(e Event) {
 	l.mu.Lock()
 	if e.At.IsZero() {
@@ -68,16 +77,10 @@ func (l *Log) Add(e Event) {
 	for len(l.pairs) > MaxPairs {
 		l.dropOldest()
 	}
-	subs := make([]chan Event, 0, len(l.subs))
-	for c := range l.subs {
-		subs = append(subs, c)
-	}
+	tell := l.added
 	l.mu.Unlock()
-	for _, c := range subs {
-		select {
-		case c <- e:
-		default: // a slow reader misses a comet, never blocks a call
-		}
+	if tell != nil {
+		tell(e)
 	}
 }
 
@@ -130,18 +133,4 @@ func (l *Log) Pairs() []Pair {
 		return out[i].Last.After(out[j].Last)
 	})
 	return out
-}
-
-// Subscribe returns a channel that gets every event from now on, and the
-// function that stops it.
-func (l *Log) Subscribe() (<-chan Event, func()) {
-	c := make(chan Event, 64)
-	l.mu.Lock()
-	l.subs[c] = true
-	l.mu.Unlock()
-	return c, func() {
-		l.mu.Lock()
-		delete(l.subs, c)
-		l.mu.Unlock()
-	}
 }
