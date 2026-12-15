@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/hats"
+	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 

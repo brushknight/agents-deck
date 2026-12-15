@@ -253,6 +253,14 @@ What is in now: the bus, with these on it:
   command in queue mode from the caller `telegram` (`chat.Caller()`, scope `act`), sent through the bus by
   `Server.Prompt`, which writes the same audit line and traffic as `POST /v1/agents/{id}/prompt`.
 
+- Hats and pets are rules without files. `domain/hats` picks an agent's hat from its folder and checks a
+  hat set by hand; `domain/pets` is the game (`Herd`: feeding, hunger, hatching, what a pet looks like),
+  with the time and the settings passed in. `infrastructure/hats` keeps the hats set by hand in
+  `config.json` through its one owner (`repository.ConfigRepository`, the adapter is `configfile`);
+  `infrastructure/pets` keeps `pets.json` through `filestore` and reads the pets' settings. Their books
+  are the deck read model's hats and pets sources, and the deck service sets hats through
+  `repository.HatRepository`.
+
 - Usage limits and the CPU guard are rules without the machine. `domain/limits` keeps what the tools
   report and says when an agent is out, with the time passed in; `infrastructure/limits` puts it on the
   clock and keeps `limits.json` through `filestore`. `domain/cpuguard` holds the setting and its

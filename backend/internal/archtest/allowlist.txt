@@ -42,20 +42,11 @@ internal/daemon -> os/exec                       # I09
 # internal/firmware
 internal/firmware calls os.Rename                # removed by H01
 
-# internal/hats
-internal/hats -> internal/infrastructure/configfile # config.json # removed by P01
-internal/hats -> os                              # removed by P01
-
 # internal/link
 internal/link -> internal/server                 # D05, T03 (Dispatch, and PairBoard: a wrapper of the device service)
 
 # internal/node
 internal/node calls os.Rename                    # removed by N02
-
-# internal/pets
-internal/pets -> internal/infrastructure/filestore # pets.json # removed by P01
-internal/pets -> os                              # removed by P01
-internal/pets calls time.Now                     # P01
 
 # internal/queue
 internal/queue -> internal/infrastructure/filestore # prompt-queue.json # removed by C02

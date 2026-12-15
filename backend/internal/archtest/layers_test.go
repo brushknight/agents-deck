@@ -46,11 +46,9 @@ var standing = map[string]layer{
 
 	// domain: rules, no outside world
 	"internal/agentmap": domain,
-	"internal/hats":     domain,
 	"internal/header":   domain,
 	"internal/links":    domain,
 	"internal/model":    domain, // its JSON shapes become application results
-	"internal/pets":     domain,
 	"internal/pricing":  domain,
 	"internal/redact":   domain,
 	"internal/traffic":  domain,

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
@@ -110,6 +111,18 @@ func TestWiringSetsEveryDeckSource(t *testing.T) {
 		}
 		if demo && (m.Limits != nil || m.Slow != nil) {
 			t.Errorf("a demo with limits %v or background mode %v", m.Limits, m.Slow)
+		}
+		// The pets the deck shows are the book that hatches them and saves
+		// pets.json; on a real deck the hats are the book that sets them (a
+		// demo puts its own hats in front of the book).
+		if m.Pets != deck.Pets(w.petBook) || w.petBook == nil {
+			t.Errorf("demo %v: the pets source is %T, not the pets book", demo, m.Pets)
+		}
+		if !demo && (m.Hats != deck.Hats(w.book) || w.book == nil) {
+			t.Errorf("the hats source is %T, not the hats book", m.Hats)
+		}
+		if demo && m.Hats == deck.Hats(w.book) {
+			t.Error("a demo's hats source is the bare book: its fleet's own hats are gone")
 		}
 	}
 }
