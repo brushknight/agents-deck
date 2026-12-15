@@ -74,6 +74,8 @@ type fakeHardware struct {
 	holds   int
 	holdErr error
 	ota     func(ctx context.Context, up Progress) error
+	opened  int // image files opened
+	closed  int // and closed
 }
 
 func (h *fakeHardware) Flasher() flasher.Flasher { return h.fl }
@@ -105,7 +107,29 @@ func (h *fakeHardware) Open(path string) (io.ReadCloser, int64, error) {
 	if !ok {
 		return nil, 0, errors.New("no file " + path)
 	}
-	return io.NopCloser(bytes.NewReader(b)), int64(len(b)), nil
+	h.mu.Lock()
+	h.opened++
+	h.mu.Unlock()
+	return &imageFile{Reader: bytes.NewReader(b), h: h}, int64(len(b)), nil
+}
+
+// imageFile is an opened image; Close counts.
+type imageFile struct {
+	*bytes.Reader
+	h *fakeHardware
+}
+
+func (f *imageFile) Close() error {
+	f.h.mu.Lock()
+	f.h.closed++
+	f.h.mu.Unlock()
+	return nil
+}
+
+func (h *fakeHardware) openFiles() (opened, closed int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.opened, h.closed
 }
 func (h *fakeHardware) FollowOTA(ctx context.Context, up Progress, device, board, version string) error {
 	return h.ota(ctx, up)
