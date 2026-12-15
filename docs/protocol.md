@@ -475,10 +475,11 @@ deck stores an agent's text (`lastPrompt`, `lastAnswer`, `aiTitle`, `activity.de
 prompt, subagent tasks) it replaces each secret it recognises with `[redacted:<kind>]`: keys with a
 known shape (Anthropic, OpenAI, GitHub, Slack, AWS, Google, Stripe, Paddle, `adk_` tokens, JSON Web
 Tokens, private key blocks: PEM and PGP, in any case, up to their END line or to the end of the text
-when it has none), the value after `Bearer`, the value after `Authorization: Basic` and any `Basic`
-followed by a base64 `user:password`, the value after a password, token, secret or API key name
-(`API_KEY=…`, `"password" => "…"`), a password in a URL, and any other long run of letters and digits
-that looks random.
+when it has none), the value after `Bearer`, the value after `Authorization: Basic` (unless it is a
+plain word), any `Basic` or `Basic:` followed by a base64 `user:password` (printable text, with a user
+of 2 characters or more, or no user and a password of 8 or more), the value after a password, token,
+secret or API key name (`API_KEY=…`, `"password" => "…"`), a password in a URL, and any other long run
+of letters and digits that looks random.
 So `/v1`, the dashboard, MCP, Deck Link and the saved state only hold the redacted text. A queued
 prompt is listed redacted and typed into the agent as it was sent. Sessions the deck didn't start are
 read the same way: their titles in `/v1/live` and MCP `list_sessions`, and the titles and last prompts

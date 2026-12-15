@@ -43,6 +43,7 @@ func Clip(s string, n int) string {
 //     one; the block itself is redacted to the end of the text when its end
 //     is past the window;
 //   - "Bearer <value>", "Authorization: Basic <value>", "Basic <value>",
+//     "Basic: <value>",
 //     "<name>: <value>" and "<name> => <value>" have whitespace before the
 //     value, but what comes before it is kept as it is, and the value is past
 //     the window.

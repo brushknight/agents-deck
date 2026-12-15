@@ -38,6 +38,8 @@ func shapes() []struct{ name, text, secret string } {
 	low := "-----begin " + "rsa private key-----\r\n" + lowBody + "\r\n-----end " + "rsa private key-----"
 	mixedBody := fake("", 66)
 	mixed := "-----Begin " + "Ec Private Key-----\n" + mixedBody // no END
+	edBody := fake("", 70)
+	ed := "-----BEGIN " + "ED25519 PRIVATE KEY-----\n" + edBody // no END; a digit in the header
 	basic := base64.StdEncoding.EncodeToString([]byte("someone:" + fake("", 16)))
 	opaque := fake("", 6) + "-" + fake("", 10) // after the header name, not base64
 	arrow := fake("", 16)
@@ -68,6 +70,7 @@ func shapes() []struct{ name, text, secret string } {
 		{"pgp private key, no end", pgpOpen, pgpBody},
 		{"lower-case private key, crlf", low, lowBody},
 		{"mixed-case private key, no end", mixed, mixedBody},
+		{"ed25519 private key, no end", ed, edBody},
 		{"basic header", "Authorization: Basic " + basic, basic},
 		{"basic header, opaque value", "authorization: basic " + opaque, opaque},
 		{"basic, new line", "BASIC\n" + basic, basic},

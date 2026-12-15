@@ -140,8 +140,8 @@ func notWord(s string) bool {
 	return false
 }
 
-// basicWord is "Basic" and the whitespace after it, in any case.
-var basicWord = regexp.MustCompile(`\b` + fold("basic") + `\s+`)
+// basicWord is "Basic" and the whitespace or colon after it, in any case.
+var basicWord = regexp.MustCompile(`\b` + fold("basic") + `(?:\s+|:\s*)`)
 
 // basicValues marks the value after "Basic" anywhere, header name or not,
 // when it is base64 of "user:password". Each "Basic" is judged on its own,
@@ -185,11 +185,13 @@ func base64Byte(c byte) bool {
 }
 
 // userPassword: the value after "Basic" is base64 of "user:password", so
-// it decodes to printable text, a user of two characters or more, then a
-// colon; "Basic setup" and other prose decode to bytes that are not text. Only the start counts (the padding,
-// and what comes after the colon, do not), so a value cut short is judged
-// as the whole one: a cut never makes a value that redacts when the whole
-// one did not.
+// it decodes to printable text, then a colon: after a user of two
+// characters or more, or, with no user at all (":token", as curl -u :token
+// and Azure DevOps tokens send), before a password of eight or more.
+// "Basic setup" and other prose decode to bytes that are not text. Only
+// the start counts (the padding, and the rest of the password, do not), so
+// a value cut short is judged as the whole one: a cut never makes a value
+// that redacts when the whole one did not.
 func userPassword(s string) bool {
 	r := strings.TrimRight(s, "=")
 	r = r[:len(r)-boolInt(len(r)%4 == 1)]
@@ -197,12 +199,21 @@ func userPassword(s string) bool {
 	if err != nil {
 		return false
 	}
+	colon := -1
 	for i, c := range b {
-		if c == ':' {
-			return i >= 2
-		}
-		if c < ' ' || c > '~' {
+		switch {
+		case c < ' ' || c > '~':
 			return false
+		case colon < 0 && c == ':':
+			if i >= 2 {
+				return true
+			}
+			if i == 1 {
+				return false
+			}
+			colon = i
+		case colon == 0 && i >= 8:
+			return true
 		}
 	}
 	return false
