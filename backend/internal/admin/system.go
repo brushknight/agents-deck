@@ -14,11 +14,11 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
-	"github.com/brushknight/agents-deck/backend/internal/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/device"
 	"github.com/brushknight/agents-deck/backend/internal/domain/pets"
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 

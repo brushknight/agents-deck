@@ -1,4 +1,4 @@
-package cpuguard
+package proc
 
 import "syscall"
 
@@ -15,9 +15,12 @@ const (
 // CanSlow says whether background mode exists here: macOS only.
 const CanSlow = true
 
-type osPriority struct{}
+// Priority is the slow-down action the CPU guard's Slower takes
+// (cpuguard.Priority): background mode on macOS.
+type Priority struct{}
 
-func (osPriority) Background(pid int, on bool) error {
+// Background puts process pid in background mode (on), or takes it out.
+func (Priority) Background(pid int, on bool) error {
 	v := 0
 	if on {
 		v = prioDarwinBG

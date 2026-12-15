@@ -261,6 +261,15 @@ What is in now: the bus, with these on it:
   are the deck read model's hats and pets sources, and the deck service sets hats through
   `repository.HatRepository`.
 
+- Usage limits and the CPU guard are rules without the machine. `domain/limits` keeps what the tools
+  report and says when an agent is out, with the time passed in; `infrastructure/limits` puts it on the
+  clock and keeps `limits.json` through `filestore`. `domain/cpuguard` holds the setting and its
+  schedule, when the computer is busy and when it is calm again (`Decide`), and which agent to slow and
+  which processes to put back (`Pick`, `Resume`, `Recover`; never pid 1 or the deck's own).
+  `infrastructure/cpuguard` keeps the state, the clock and `slowed.json`; it reads the processes through
+  `proc.Processes` and takes the action through the `cpuguard.Priority` port (`proc.Priority`: background
+  mode on macOS).
+
 A command returns a small domain value and an error from `apperrors`, never a wire type.
 
 After a write, a service tells the one in-process notifier (topics `deck`, `map`, `traffic`, `machines`,

@@ -6,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/limits"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
@@ -32,18 +33,10 @@ type keptSet struct {
 
 // Marshal is the Book as limits.json holds it, in a stable order.
 func (b *Book) Marshal() ([]byte, error) {
-	b.mu.Lock()
 	k := kept{Version: keepVersion}
-	for key, s := range b.sets {
-		ks := keptSet{Tool: key.tool, Place: key.place, Plan: s.plan, Source: s.source, AsOf: s.asOf}
-		for _, w := range s.win {
-			ks.Windows = append(ks.Windows, w)
-		}
-		sortWindows(ks.Windows)
-		k.Sets = append(k.Sets, ks)
+	for _, set := range b.b.Sets() {
+		k.Sets = append(k.Sets, keptSet{Tool: set.Tool, Place: set.Place, Plan: set.Plan, Source: set.Source, AsOf: set.AsOf, Windows: set.Windows})
 	}
-	b.mu.Unlock()
-	sortSets(k.Sets)
 	return json.MarshalIndent(k, "", "  ")
 }
 
@@ -58,26 +51,11 @@ func (b *Book) Load(data []byte) error {
 	if k.Version != keepVersion {
 		return nil
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.sets == nil {
-		b.sets = map[key]*set{}
-	}
+	sets := make([]limits.Set, 0, len(k.Sets))
 	for _, ks := range k.Sets {
-		if ks.Tool == "" {
-			continue
-		}
-		s := &set{plan: ks.Plan, source: ks.Source, asOf: ks.AsOf, win: map[string]model.LimitWindow{}}
-		for _, w := range ks.Windows {
-			if w.ID == "" {
-				continue
-			}
-			// Level, Reset and Hidden are worked out again when shown.
-			w.Level, w.Reset, w.Hidden = "", false, false
-			s.win[w.ID] = w
-		}
-		b.sets[key{ks.Tool, ks.Place}] = s
+		sets = append(sets, limits.Set{Tool: ks.Tool, Place: ks.Place, Plan: ks.Plan, Source: ks.Source, AsOf: ks.AsOf, Windows: ks.Windows})
 	}
+	b.b.Restore(sets)
 	return nil
 }
 

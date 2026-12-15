@@ -6,115 +6,36 @@ package cpuguard
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
-	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 )
 
-// Clearing busy: the CPU must be ClearGap points under the limit for
-// ClearFor. The gap stops it flapping around the limit.
+// The rules are domain/cpuguard's, under the names they had here.
 const (
-	ClearGap = 10
-	ClearFor = time.Minute
+	ClearGap = cpuguard.ClearGap
+	ClearFor = cpuguard.ClearFor
 )
 
 // every is how often the guard looks at the meter.
-const every = 5 * time.Second
+const every = cpuguard.Every
 
 // Setting is config.json "cpuGuard".
-type Setting struct {
-	On    bool   `json:"on"`    // watch the CPU
-	Limit int    `json:"limit"` // percent of the whole computer (100: every core), 60 to 95
-	For   string `json:"for"`   // how long over the limit: "1m", "2m" or "5m"
-	Hold  bool   `json:"hold"`  // while busy, hold queued prompts (starting agents is never held)
-	Slow  bool   `json:"slow"`  // while busy, run the heaviest agent in background mode (macOS; Slower)
-	// Schedule: other limits for parts of the week; Limit for the rest.
-	Schedule Schedule `json:"schedule"`
-	// Override: a limit picked by hand, until the schedule's next change
-	// (or a time given). nil: none.
-	Override *Override `json:"override,omitempty"`
-}
+type Setting = cpuguard.Setting
 
 // Default is the setting when config.json has none.
-func Default() Setting {
-	return Setting{On: true, Limit: 80, For: "2m", Hold: true, Slow: true, Schedule: Schedule{Blocks: []Block{}}}
-}
+func Default() Setting { return cpuguard.Default() }
 
 // Windows are the lengths For may take.
-var Windows = []string{"1m", "2m", "5m"}
+var Windows = cpuguard.Windows
 
-// Check says what is wrong with a setting given to PATCH /admin/v1/settings.
-func (s Setting) Check() error {
-	if s.Limit < 60 || s.Limit > 95 {
-		return errors.New("cpuGuard.limit must be 60 to 95")
-	}
-	if !slices.Contains(Windows, s.For) {
-		return errors.New(`cpuGuard.for must be "1m", "2m" or "5m"`)
-	}
-	if err := s.Schedule.Check(); err != nil {
-		return err
-	}
-	if o := s.Override; o != nil {
-		if err := CheckLimit(o.Limit); err != nil {
-			return fmt.Errorf("cpuGuard.override.limit %v", err)
-		}
-		if o.Until.IsZero() {
-			return errors.New("cpuGuard.override.until: when it ends")
-		}
-	}
-	return nil
-}
-
-// Window is For as a duration.
-func (s Setting) Window() time.Duration {
-	d, err := time.ParseDuration(s.For)
-	if err != nil {
-		return 2 * time.Minute
-	}
-	return d
-}
-
-// FromConfig reads config.json's "cpuGuard" value (as decoded into a map):
-// keys left out keep their defaults, and a limit or window out of range
-// falls back to the default one.
-func FromConfig(v any) Setting {
-	s := Default()
-	if v != nil {
-		b, _ := json.Marshal(v)
-		_ = json.Unmarshal(b, &s)
-	}
-	return s.Normal()
-}
-
-// Normal puts a limit or window out of range back to the default.
-func (s Setting) Normal() Setting {
-	d := Default()
-	if s.Limit < 60 || s.Limit > 95 {
-		s.Limit = d.Limit
-	}
-	if err := (Setting{Limit: s.Limit, For: s.For}).Check(); err != nil {
-		s.For = d.For
-	}
-	// A schedule edited by hand into something wrong is not followed.
-	if s.Schedule.Blocks == nil {
-		s.Schedule.Blocks = []Block{}
-	}
-	if s.Schedule.Check() != nil {
-		s.Schedule.On = false
-	}
-	if o := s.Override; o != nil && (CheckLimit(o.Limit) != nil || o.Until.IsZero()) {
-		s.Override = nil
-	}
-	return s
-}
+// FromConfig reads config.json's "cpuGuard" value (cpuguard.FromConfig).
+func FromConfig(v any) Setting { return cpuguard.FromConfig(v) }
 
 // Meter is the machine's CPU use (proc.MachineMeter).
 type Meter interface {
@@ -147,10 +68,7 @@ type State struct {
 }
 
 // Peak is the busiest minute of the day so far.
-type Peak struct {
-	Percent float64   `json:"percent"`
-	At      time.Time `json:"at"`
-}
+type Peak = cpuguard.Peak
 
 // Guard decides busy or calm from the meter's averages.
 type Guard struct {
@@ -289,7 +207,7 @@ func (g *Guard) Run(ctx context.Context) {
 	}
 }
 
-// Step looks at the meter once and enters or leaves busy.
+// Step looks at the meter once and enters or leaves busy (cpuguard.Decide).
 func (g *Guard) Step() {
 	g.tick(false)
 	now := g.now()
@@ -297,7 +215,7 @@ func (g *Guard) Step() {
 	last1, ok1 := g.Meter.Average(ClearFor)
 	g.mu.Lock()
 	set := g.set
-	limit, recheck := g.eff.Limit, g.recheck
+	l := cpuguard.Look{Now: now, Setting: set, Limit: g.eff.Limit, Recheck: g.recheck, Available: r.Available, Why: r.Why, Minute: last1, MinuteOK: ok1}
 	g.recheck = false
 	g.read = r
 	g.percent = r.Now
@@ -305,36 +223,13 @@ func (g *Guard) Step() {
 		g.percent = last1
 	}
 	if r.Available && ok1 {
-		y, m, d := now.Date()
-		py, pm, pd := g.peak.At.Date()
-		if last1 > g.peak.Percent || y != py || m != pm || d != pd {
-			g.peak = Peak{Percent: last1, At: now}
-		}
+		g.peak = cpuguard.Busiest(g.peak, last1, now)
 	}
-	var change string
-	switch {
-	case g.busy && (!set.On || !r.Available):
-		// Off, or the CPU can't be read: nothing is ever held.
-		g.busy, g.released = false, false
-		if set.On {
-			change = "can't read the CPU (" + r.Why + "), so nothing is held"
-		}
-	case !set.On || !r.Available:
-	case !g.busy:
-		if avg, ok := g.Meter.Average(set.Window()); ok && avg > float64(limit) {
-			g.busy, g.released, g.since = true, false, now.Add(-set.Window())
-			change = fmt.Sprintf("the %s is busy: %.0f%% of the CPU for %s, over your limit of %d%%", Machine(), avg, set.For, limit)
-		}
-	default:
-		// The limit went up: under it for the window, the computer is calm.
-		if avg, ok := g.Meter.Average(set.Window()); recheck && ok && avg <= float64(limit) {
-			change = fmt.Sprintf("the %s is calm again: %.0f%% of the CPU for %s is under your limit, now %d%%, after %s busy", Machine(), avg, set.For, limit, minutes(now.Sub(g.since)))
-			g.busy, g.released = false, false
-		} else if ok1 && last1 < float64(limit-ClearGap) {
-			change = fmt.Sprintf("the %s is calm again: %.0f%% of the CPU for a minute, after %s busy", Machine(), last1, minutes(now.Sub(g.since)))
-			g.busy, g.released = false, false
-		}
+	if set.On && r.Available {
+		l.Window, l.WindowOK = g.Meter.Average(set.Window())
 	}
+	spell, change := cpuguard.Decide(cpuguard.Spell{Busy: g.busy, Released: g.released, Since: g.since}, l)
+	g.busy, g.released, g.since = spell.Busy, spell.Released, spell.Since
 	g.mu.Unlock()
 	if change == "" {
 		return
@@ -451,17 +346,6 @@ func (g *Guard) state() (State, bool) {
 }
 
 // Machine is what the computer is called in messages: "Mac" on macOS.
-func Machine() string {
-	if runtime.GOOS == "darwin" {
-		return "Mac"
-	}
-	return "computer"
-}
+func Machine() string { return cpuguard.Machine() }
 
-func minutes(d time.Duration) string {
-	n := int(d.Round(time.Minute) / time.Minute)
-	if n <= 1 {
-		return "1 minute"
-	}
-	return fmt.Sprintf("%d minutes", n)
-}
+func minutes(d time.Duration) string { return cpuguard.Minutes(d) }

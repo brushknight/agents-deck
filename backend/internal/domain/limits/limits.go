@@ -8,6 +8,9 @@
 //
 // Nothing is fetched from anywhere: the numbers move only while an agent in
 // that account runs, so every set carries the time of its last report.
+//
+// These are the rules only: the clock is passed in, and limits.json is
+// written by infrastructure/limits.
 package limits
 
 import (
@@ -51,10 +54,8 @@ type Hit struct {
 }
 
 // Book holds the latest report per tool and place (a Claude config folder,
-// a Codex home). Safe for concurrent use.
+// a Codex home). Safe for concurrent use; the zero Book is empty.
 type Book struct {
-	Now func() time.Time // tests set it; nil: time.Now
-
 	mu   sync.Mutex
 	sets map[key]*set
 }
@@ -65,13 +66,6 @@ type set struct {
 	plan, source string
 	asOf         time.Time
 	win          map[string]model.LimitWindow
-}
-
-func (b *Book) now() time.Time {
-	if b.Now != nil {
-		return b.Now()
-	}
-	return time.Now()
 }
 
 // put stores windows for a place; replace drops the place's windows whose
@@ -126,20 +120,19 @@ func fingerprint(s *set) string {
 	return sb.String()
 }
 
-// Hit records a limit hit, until its reset time.
-func (b *Book) Hit(tool, place string, h Hit, at time.Time) bool {
-	if h.ResetsAt.Before(b.now()) {
+// Hit records a limit hit, until its reset time; now is the clock.
+func (b *Book) Hit(tool, place string, h Hit, at, now time.Time) bool {
+	if h.ResetsAt.Before(now) {
 		return false // an old hit, read again from history
 	}
 	w := model.LimitWindow{ID: h.ID, Label: h.Label, Model: h.Model, Used: 100, ResetsAt: h.ResetsAt, Hit: true}
 	return b.put(key{tool, place}, "transcript", "", at, nil, []model.LimitWindow{w})
 }
 
-// State is every set, named: name turns a tool and place into the account's
-// name ("" for none). Windows past their reset show as reset; hits past
-// theirs are gone; a set with nothing left is left out.
-func (b *Book) State(name func(tool, place string) string) []model.Limits {
-	now := b.now()
+// State is every set at now, named: name turns a tool and place into the
+// account's name ("" for none). Windows past their reset show as reset; hits
+// past theirs are gone; a set with nothing left is left out.
+func (b *Book) State(name func(tool, place string) string, now time.Time) []model.Limits {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var out []model.Limits
@@ -184,17 +177,60 @@ func (b *Book) State(name func(tool, place string) string) []model.Limits {
 	return out
 }
 
-func sortWindows(ws []model.LimitWindow) {
-	sort.Slice(ws, func(i, j int) bool { return ws[i].ID < ws[j].ID })
+// Set is one tool and place's windows, as a Book keeps them (for
+// limits.json).
+type Set struct {
+	Tool, Place, Plan, Source string
+	AsOf                      time.Time
+	Windows                   []model.LimitWindow
 }
 
-func sortSets(ss []keptSet) {
-	sort.Slice(ss, func(i, j int) bool {
-		if ss[i].Tool != ss[j].Tool {
-			return ss[i].Tool < ss[j].Tool
+// Sets are the Book's sets in a stable order: by tool, then place, each
+// one's windows by id.
+func (b *Book) Sets() []Set {
+	b.mu.Lock()
+	var out []Set
+	for k, s := range b.sets {
+		set := Set{Tool: k.tool, Place: k.place, Plan: s.plan, Source: s.source, AsOf: s.asOf}
+		for _, w := range s.win {
+			set.Windows = append(set.Windows, w)
 		}
-		return ss[i].Place < ss[j].Place
+		sort.Slice(set.Windows, func(i, j int) bool { return set.Windows[i].ID < set.Windows[j].ID })
+		out = append(out, set)
+	}
+	b.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Tool != out[j].Tool {
+			return out[i].Tool < out[j].Tool
+		}
+		return out[i].Place < out[j].Place
 	})
+	return out
+}
+
+// Restore puts sets back into the Book (a start reading limits.json): a set
+// with no tool and a window with no id are left out; Level, Reset and Hidden
+// are worked out again when shown.
+func (b *Book) Restore(sets []Set) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.sets == nil {
+		b.sets = map[key]*set{}
+	}
+	for _, ks := range sets {
+		if ks.Tool == "" {
+			continue
+		}
+		s := &set{plan: ks.Plan, source: ks.Source, asOf: ks.AsOf, win: map[string]model.LimitWindow{}}
+		for _, w := range ks.Windows {
+			if w.ID == "" {
+				continue
+			}
+			w.Level, w.Reset, w.Hidden = "", false, false
+			s.win[w.ID] = w
+		}
+		b.sets[key{ks.Tool, ks.Place}] = s
+	}
 }
 
 // order: the week first, then per-model weeks, spend, the rest; hidden last.
@@ -241,8 +277,10 @@ func OutUntil(ls []model.Limits, a model.Agent, now time.Time) time.Time {
 	return until
 }
 
-// pct turns a reported percentage into a whole one, rounding up from
+// Percent turns a reported percentage into a whole one, rounding up from
 // 99.5 only to 100 when it is 100 (99.6% is not out).
+func Percent(v float64) int { return pct(v) }
+
 func pct(v float64) int {
 	if v >= 100 {
 		return int(math.Round(v))
