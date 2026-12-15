@@ -50,6 +50,9 @@ func (t Adapter) Send(h terminal.Handle, text string, keys ...terminal.Key) erro
 	if err := h.For("cmux"); err != nil {
 		return err
 	}
+	if err := noLineKeys(keys); err != nil {
+		return err
+	}
 	if text != "" {
 		if err := t.check(t.Client.SendText(h.ID, text)); err != nil {
 			return err
@@ -100,4 +103,16 @@ func (t Adapter) Focus(h terminal.Handle) error {
 		return err
 	}
 	return t.check(t.Client.Focus(h.ID))
+}
+
+// noLineKeys refuses ClearLine and Backspace before anything is sent:
+// cmux's names for Ctrl-E, Ctrl-U and Backspace aren't checked against the
+// app, and a name it doesn't know could reach the agent as text.
+func noLineKeys(keys []terminal.Key) error {
+	for _, k := range keys {
+		if k == terminal.ClearLine || k == terminal.Backspace {
+			return terminal.ErrNoKey
+		}
+	}
+	return nil
 }

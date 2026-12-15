@@ -189,13 +189,20 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
   key, and as typed once Enter is pressed. After the restart:
   - A prompt marked typed is done. It is not typed again, even if the agent never started on it.
   - A prompt not marked typed is first in the queue again, and the queue holds until the agent's next
-    status change, then types it in once. That change is often the deck's own: after a restart its
-    saved status may be behind, and the deck corrects it within about 30 s, with nobody touching the
-    agent. If the deck stopped after pasting the prompt and before Enter, its text is still in the
-    agent's input box, and the prompt is typed in after it: the agent gets the text twice in one
-    message. Clear the box before the queue goes on if you see it.
+    status change, then types it in once. That change is often the deck's own: after a restart its saved
+    status may be behind, and the deck corrects it within about 30 s, with nobody touching the agent. If
+    the deck stopped after pasting the prompt and before Enter, its text is still in the agent's input
+    box: before the next prompt the queue types, whichever it is (this one, one you put in front of it,
+    the one after it if you cancel it, or a queue-mode prompt that goes in at once), the deck empties
+    the box (Ctrl-E and Ctrl-U on each of the left text's lines), so the agent gets the prompt once. The
+    same goes for a prompt whose typing failed after the paste; a send refused before any key leaves the
+    box alone. This works for agents the deck runs in tmux and for Orca; herdr and cmux get the prompt
+    without it (the deck hasn't checked their names for those keys), so there you may still see the text
+    twice: clear the box before the queue goes on.
   - The hold is kept in memory only: if the deck restarts again before it lifts, the prompt is
     typed in as soon as the agent looks idle, without waiting for a status change.
+  - Emptying the box is noted in memory only too: if the deck restarts after a failed send, or again
+    before the next prompt goes in, that prompt is typed without emptying the box first.
   - One short gap is left: Enter pressed, and the deck stopped before it saved the typed mark (the
     time to write the file, tens of milliseconds). That prompt is typed in a second time, after the
     next status change.
@@ -227,6 +234,10 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
   (`"status": 202, "detail": "queued q7m2x0d at the back"`; a cancel `"cancelled q7m2x0d"`), and the
   deck logs typing it in under the same name: `{"device": "mcp:claude-main", "action": "deliver queued
   prompt", "status": 204, "detail": "q7m2x0d to k3f9a2"}`. The prompt's text is not logged.
+  A refusal is logged too: a call beyond the token's scope as its request
+  (`"action": "GET /v1/live", "status": 403, "detail": "refused: act, needs admin"`), and a tool that
+  needs admin as `"action": "mcp start_agent"` (or `restart_agent`, `restart_idle_agents`,
+  `create_project`, `update_project`, `remove_project`).
 - **What an orchestrator can do.** An `act` token can type anything into your agents, and they act on
   it with the permissions you gave them. Give `admin` only to an agent you would let start new
   agents in any folder.

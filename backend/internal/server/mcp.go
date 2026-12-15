@@ -744,8 +744,8 @@ func toolInterrupt(s *Server, who devices.Device, a mcpArgs) (string, error) {
 }
 
 func toolStartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
-	if !who.Scope.Allows(devices.Admin) {
-		return "", fmt.Errorf("%s may %s, start_agent needs admin: create a token with scope admin in Settings, MCP", who.Name, who.Scope)
+	if err := s.needAdmin(who, "start_agent"); err != nil {
+		return "", err
 	}
 	st, ok := s.Ctl.(Starter)
 	if !ok {

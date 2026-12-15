@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -37,8 +36,8 @@ func init() {
 }
 
 func (s *Server) restarter(who devices.Device, tool string) (Restarter, error) {
-	if !who.Scope.Allows(devices.Admin) {
-		return nil, fmt.Errorf("%s may %s, %s needs admin: create a token with scope admin in Settings, MCP", who.Name, who.Scope, tool)
+	if err := s.needAdmin(who, tool); err != nil {
+		return nil, err
 	}
 	r, ok := s.Ctl.(Restarter)
 	if !ok {

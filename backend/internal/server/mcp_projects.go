@@ -96,10 +96,14 @@ func (s *Server) projectChanged(who devices.Device, action, detail string, err e
 	}
 }
 
-func needAdmin(who devices.Device, tool string) error {
+// needAdmin refuses an MCP tool that needs admin to a token with less, and
+// audits the refusal like a refused request (auditRefused).
+func (s *Server) needAdmin(who devices.Device, tool string) error {
 	if who.Scope.Allows(devices.Admin) {
 		return nil
 	}
+	s.Audit.Log(devices.AuditEntry{Device: deviceCaller(who).String(), Action: "mcp " + tool, Status: http.StatusForbidden,
+		Detail: "refused: " + string(who.Scope) + ", needs admin"})
 	return fmt.Errorf("%s may %s, %s needs admin: create a token with scope admin in Settings, MCP", who.Name, who.Scope, tool)
 }
 
@@ -124,7 +128,7 @@ func toolListProjects(s *Server, who devices.Device, _ mcpArgs) (string, error) 
 }
 
 func toolCreateProject(s *Server, who devices.Device, a mcpArgs) (string, error) {
-	if err := needAdmin(who, "create_project"); err != nil {
+	if err := s.needAdmin(who, "create_project"); err != nil {
 		return "", err
 	}
 	book, err := s.projectBook()
@@ -144,7 +148,7 @@ func toolCreateProject(s *Server, who devices.Device, a mcpArgs) (string, error)
 }
 
 func toolUpdateProject(s *Server, who devices.Device, a mcpArgs) (string, error) {
-	if err := needAdmin(who, "update_project"); err != nil {
+	if err := s.needAdmin(who, "update_project"); err != nil {
 		return "", err
 	}
 	book, err := s.projectBook()
@@ -169,7 +173,7 @@ func toolUpdateProject(s *Server, who devices.Device, a mcpArgs) (string, error)
 }
 
 func toolRemoveProject(s *Server, who devices.Device, a mcpArgs) (string, error) {
-	if err := needAdmin(who, "remove_project"); err != nil {
+	if err := s.needAdmin(who, "remove_project"); err != nil {
 		return "", err
 	}
 	book, err := s.projectBook()

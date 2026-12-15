@@ -33,8 +33,8 @@ PUT /v1/links/{a}/{b}                      admin  | 403 403 204 | 403 403 204
 PUT /v1/map/positions                      act    | 403 204 204 | 403 204 204
 
 # NeedScope for other paths
-POST /v1/anything-new                      act
-DELETE /v1/agents/k3f9a2                   act
+POST /v1/anything-new                      admin
+DELETE /v1/agents/k3f9a2                   admin
 PATCH /v1/agents/k3f9a2/rank               admin
 POST /v1/agents/k3f9a2/rank                admin
 POST /v1/agents/k3f9a2/project             admin
@@ -42,10 +42,10 @@ PUT /v1/map/positions                      act
 POST /v1/agents/w2e4r6@attic/dismiss       admin
 POST /v1/agents/w2e4r6@attic/prompt        act
 GET /v1/live/x                             view
-POST /v1/live                              act
-POST /v1/links                             act
-POST /v1/pair                              act
+POST /v1/live                              admin
+POST /v1/links                             admin
+POST /v1/pair                              admin
 GET /v1/link                               view
 GET /v1/firmware/oled-tile/1.0.0           view
-POST /admin/v1/agents/k3f9a2/restart       act
-POST /local/agents                         act
+POST /admin/v1/agents/k3f9a2/restart       admin
+POST /local/agents                         admin

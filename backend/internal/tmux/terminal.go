@@ -16,14 +16,22 @@ func (Adapter) Paste(h terminal.Handle, text string) error {
 	return Paste(h.ID, text)
 }
 
-// Send types text, then presses keys (SendKeys). tmux names keys as the port does.
+// Send types text, then presses keys (SendKeys). tmux names keys as the
+// port does, but for ClearLine (C-e C-u) and Backspace (BSpace).
 func (Adapter) Send(h terminal.Handle, text string, keys ...terminal.Key) error {
 	if err := h.For(""); err != nil {
 		return err
 	}
-	names := make([]string, len(keys))
-	for i, k := range keys {
-		names[i] = string(k)
+	names := make([]string, 0, len(keys))
+	for _, k := range keys {
+		switch k {
+		case terminal.ClearLine:
+			names = append(names, "C-e", "C-u")
+		case terminal.Backspace:
+			names = append(names, "BSpace")
+		default:
+			names = append(names, string(k))
+		}
 	}
 	return SendKeys(h.ID, text, names...)
 }

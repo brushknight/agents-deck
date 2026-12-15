@@ -147,7 +147,7 @@ func (a action) prepare(d *deck, n *ids) (path, qid string) {
 
 // The audit line and the traffic of every /v1 write over HTTP: from a paired
 // device on the network listener (admin), the dashboard ("web") and the
-// socket ("local"); and that a refused call leaves no line.
+// socket ("local"); and the line a refused call leaves.
 func TestAuditHTTP(t *testing.T) {
 	covered(t, v1Routes(t), false, "route")
 	var b strings.Builder

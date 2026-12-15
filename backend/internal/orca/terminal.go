@@ -21,6 +21,7 @@ var _ terminal.App = Adapter{}
 var orcaKeys = map[terminal.Key]string{
 	terminal.Enter: "\r", terminal.Escape: "\x1b", terminal.Tab: "\t",
 	terminal.Up: "\x1b[A", terminal.Down: "\x1b[B",
+	terminal.ClearLine: "\x05\x15", terminal.Backspace: "\x7f", // Ctrl-E Ctrl-U; DEL
 }
 
 // Paste sends the text, bracketed when it has newlines.

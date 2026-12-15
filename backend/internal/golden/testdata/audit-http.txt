@@ -72,3 +72,4 @@
   audit   {"device":"<caller>","action":"PUT /v1/map/positions","status":204}
 == refused: focus from a view device
 network 403 {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  audit   {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2/focus","status":403,"detail":"refused: view, needs act"}

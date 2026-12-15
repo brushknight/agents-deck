@@ -484,10 +484,13 @@ in `agentctl sessions`.
 | scope | may |
 |---|---|
 | `view` | `GET /v1/state`, `/v1/events`, `/v1/hats`, `/v1/accounts`, `/v1/agents/{id}/queue` |
-| `act` | also answer, send and queue prompts (and cancel queued ones), focus, interrupt, move, order, hats |
+| `act` | also answer, send and queue prompts (and cancel queued ones), focus, interrupt, move (on the deck and on the Needs you screen), order, map positions, hats, hatch a pet, the magic trick (take, view) |
 | `admin` | also dismiss, resume, hand over to another account, restore, `GET /v1/live`, add a live session, change links, ranks and projects |
 
-A request beyond the device's scope gets `403` with the command that would raise it.
+A change that isn't listed here (a new or unknown path) needs `admin`. A request beyond the device's
+scope gets `403` with the command that would raise it. The refusal is also written to the audit log,
+reads included, with the caller's name: on the network listener and for a request that comes through
+Deck Link, MCP, Telegram or another machine alike (`"status": 403, "detail": "refused: view, needs act"`).
 
 **Boards on USB.** The daemon opens only the serial ports you registered (`agentctl link add`). A new
 board that says `Hello` on one of them is approved at once with scope `act`: plugging a board into

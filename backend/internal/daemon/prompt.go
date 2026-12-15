@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -33,6 +34,24 @@ func (d *Daemon) Prompt(id, text string, interrupt bool) error {
 	return d.stampActive(id, err)
 }
 
+// PromptClean is Prompt for an agent whose input box may hold text the
+// queue pasted without Enter (a crash or a failed send): it empties lines
+// lines of the box first, so the prompt isn't typed onto what is there. An
+// app whose terminal can't clear a line (herdr, cmux) gets the prompt as
+// Prompt types it.
+func (d *Daemon) PromptClean(id, text string, lines int) error {
+	unlock := d.agents.Lock(id)
+	err := d.promptHow(id, text, false, false, max(lines, 1))
+	unlock()
+	return d.stampActive(id, err)
+}
+
+// PromptCleanHeld is PromptClean for a caller that holds the agent's lock
+// already (the queue worker), so it doesn't wait on it.
+func (d *Daemon) PromptCleanHeld(id, text string, lines int) error {
+	return d.stampActive(id, d.promptHow(id, text, false, false, max(lines, 1)))
+}
+
 // Type types the prompt in now, also while the agent works: the tool's own
 // queue takes it, as when you type ahead in its chat. An agent asking a
 // question refuses it (the text would answer the question).
@@ -57,6 +76,12 @@ func (d *Daemon) TypeHeld(id, text string) error {
 // prompt checks that the agent can take the prompt, then types it. The
 // caller holds the agent's lock, so nothing else acts on it in between.
 func (d *Daemon) prompt(id, text string, interrupt, ahead bool) error {
+	return d.promptHow(id, text, interrupt, ahead, 0)
+}
+
+// promptHow is prompt, with clear: the input box lines to empty first
+// (PromptClean); 0 empties none.
+func (d *Daemon) promptHow(id, text string, interrupt, ahead bool, clear int) error {
 	e, ok := d.Store.Get(id)
 	if !ok {
 		return apperrors.ErrAgentNotFound
@@ -86,15 +111,27 @@ func (d *Daemon) prompt(id, text string, interrupt, ahead bool) error {
 		}
 		time.Sleep(afterInterrupt)
 	}
+	var t terminal.Terminal
 	switch {
 	case inHarness:
-		err = typePrompt(app, h, text)
+		t = app
 	case e.TmuxName == "":
 		// Never let tmux pick a session: an empty target is its "current" one.
 		return fmt.Errorf("%w: the deck has no terminal for this agent", apperrors.ErrReadOnly)
 	default:
-		err = typePrompt(d.tmuxTerm(), tmuxHandle(e), text)
+		t, h = d.tmuxTerm(), tmuxHandle(e)
 	}
+	if clear > 0 {
+		err = clearInput(t, h, clear)
+		if errors.Is(err, terminal.ErrNoKey) {
+			log.Printf("prompt %s: %s can't clear the input line; typing the prompt without", id, appName(e.A.App))
+			err = nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	err = typePrompt(t, h, text)
 	if err != nil {
 		return err
 	}
@@ -139,6 +176,30 @@ func (d *Daemon) WaitReady(id string, timeout time.Duration) error {
 	}
 }
 
+// maxClearLines: the most lines clearInput empties. Claude Code and Codex
+// fold a long paste into one line.
+const maxClearLines = 100
+
+// clearInput empties lines lines of the input box (at most maxClearLines),
+// from the last up: each line is cleared, then Backspace joins it to the
+// one above. On a box that is empty already it changes nothing.
+func clearInput(t terminal.Terminal, h terminal.Handle, lines int) error {
+	n := min(lines, maxClearLines)
+	keys := make([]terminal.Key, 0, 2*n)
+	for range n - 1 {
+		keys = append(keys, terminal.ClearLine, terminal.Backspace)
+	}
+	return t.Send(h, "", append(keys, terminal.ClearLine)...)
+}
+
+// appName names where an agent runs, for the log.
+func appName(app string) string {
+	if app == "" {
+		return "tmux"
+	}
+	return app
+}
+
 // typePrompt types a prompt the way a person would: the text as one paste
 // (its newlines don't submit it), then Enter on its own.
 func typePrompt(t terminal.Terminal, h terminal.Handle, text string) error {
@@ -146,5 +207,9 @@ func typePrompt(t terminal.Terminal, h terminal.Handle, text string) error {
 		return err
 	}
 	time.Sleep(beforeEnter)
-	return t.Send(h, "", terminal.Enter)
+	if err := t.Send(h, "", terminal.Enter); err != nil {
+		// The text is in the box without Enter.
+		return apperrors.TypedPartly(err)
+	}
+	return nil
 }

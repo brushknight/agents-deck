@@ -296,7 +296,10 @@ func TestMCPTools(t *testing.T) {
 
 	// Audited under the token's name.
 	b, _ := os.ReadFile(s.Audit.Path)
-	for _, want := range []string{`"device":"mcp:doer","action":"POST /v1/agents/a1/prompt","status":204`, `"device":"mcp:chief","action":"start agent"`} {
+	for _, want := range []string{`"device":"mcp:doer","action":"POST /v1/agents/a1/prompt","status":204`, `"device":"mcp:chief","action":"start agent"`,
+		// and so are the refusals: a tool that needs admin, and a request beyond the token's scope
+		`"device":"mcp:doer","action":"mcp start_agent","status":403,"detail":"refused: act, needs admin"`,
+		`"device":"mcp:doer","action":"GET /v1/live","status":403,"detail":"refused: act, needs admin"`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("audit lacks %s:\n%s", want, b)
 		}
