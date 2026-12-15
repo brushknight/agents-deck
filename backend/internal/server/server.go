@@ -46,6 +46,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hatlist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/queuelist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -146,6 +147,8 @@ type Server struct {
 	// (positions.json). nil: tiles have no saved spots, and PUT
 	// /v1/map/positions is refused.
 	Positions *agentmap.Positions
+	// The links, the positions, the traffic and the node tell the deck's
+	// notifier (Notifier) of their changes from its first call on.
 
 	// Guard holds what can wait while the computer is busy (cpuguard):
 	// queued prompts. Starting agents is never held. nil: nothing is held.
@@ -205,6 +208,32 @@ type Server struct {
 	busOnce   sync.Once
 	bus       *bus.Bus // the commands (commands.go)
 	deckOnce  sync.Once
+	toldOnce  sync.Once
+}
+
+// Notifier is the deck's one notifier: the store's, whose deck topic ticks
+// on every change to an agent. On the first call it has the links, the
+// positions, the traffic and the node publish there too (map.links,
+// map.spots, traffic, machines), so set those first: serve calls it when
+// they are wired. WireNode has the node publish there too, for a node set
+// after that.
+func (s *Server) Notifier() notifier.Notifier {
+	n := s.Store.Notifier()
+	s.toldOnce.Do(func() {
+		if s.Links != nil {
+			s.Links.OnChange(notifier.Tell(n, notifier.MapLinks))
+		}
+		if s.Positions != nil {
+			s.Positions.OnChange(notifier.Tell(n, notifier.MapSpots))
+		}
+		if s.Traffic != nil {
+			s.Traffic.OnAdd(notifier.Sender(n, notifier.Traffic))
+		}
+		if s.Node != nil {
+			s.tellMachines() // WireNode does too, for a node set later
+		}
+	})
+	return n
 }
 
 // DeckModel is the deck's read model, with the magic trick's state the
@@ -572,34 +601,35 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no")
-	ch, unsub := s.Store.Subscribe()
+	n := s.Notifier() // every change, on one notifier, by topic
+	ch, unsub := notifier.Subscribe(n, notifier.Deck)
 	defer unsub()
-	var nodes <-chan node.Event // multi-node: "machines" when one's state changed, "machine.ask"
+	var nodes <-chan notifier.Machine // multi-node: "machines" when one's state changed, "machine.ask"
 	if s.Node != nil {
-		c, cancel := s.Node.Subscribe()
+		c, cancel := notifier.Subscribe(n, notifier.Machines)
 		defer cancel()
 		nodes = c
 	}
 	var pulses <-chan traffic.Event // "traffic": one per call aimed at an agent
 	if s.Traffic != nil {
-		c, cancel := s.Traffic.Subscribe()
+		c, cancel := notifier.Subscribe(n, notifier.Traffic)
 		defer cancel()
 		pulses = c
 	}
 	var linked, moved <-chan struct{} // "map": the links or the positions changed
 	if s.Links != nil {
-		c, cancel := s.Links.Subscribe()
+		c, cancel := notifier.Subscribe(n, notifier.MapLinks)
 		defer cancel()
 		linked = c
 	}
 	if s.Positions != nil {
-		c, cancel := s.Positions.Subscribe()
+		c, cancel := notifier.Subscribe(n, notifier.MapSpots)
 		defer cancel()
 		moved = c
 	}
 	rc := http.NewResponseController(w)
 	sendMap := func() bool {
-		b, _ := json.Marshal(s.agentMap(r))
+		b, _ := json.Marshal(s.mapModel().Map(checked(r)))
 		_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
 		if _, err := fmt.Fprintf(w, "event: map\ndata: %s\n\n", b); err != nil {
 			return false

@@ -30,7 +30,7 @@ import (
 func telegramDeck(t *testing.T) (*Server, *turnCtl) {
 	t.Helper()
 	s, ctl, _ := newQueueServer(t, filepath.Join(t.TempDir(), "q.json"))
-	s.Traffic = traffic.New()
+	s.Traffic = traffic.New(time.Now)
 	s.Store.Add(&store.Entry{A: model.Agent{ID: "done", Title: "done", Status: model.Exited, Tool: "claude"}})
 	if _, _, err := s.Queue.Add("done", "left over", "web", false); err != nil { // so nothing tries to type into it
 		t.Fatal(err)

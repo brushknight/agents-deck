@@ -1,11 +1,8 @@
 package agentmap
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -32,6 +29,15 @@ func mem(t *testing.T) *Positions {
 	return p
 }
 
+// placed places agents, as the deck does when they join, and is the map.
+func placed(t *testing.T, p *Positions, agents []Agent, pairs []links.Pair) Map {
+	t.Helper()
+	if err := p.Place(agents); err != nil {
+		t.Fatal(err)
+	}
+	return p.Map(agents, pairs)
+}
+
 // keepsAir fails when two tiles, with their tags, sit closer than air.
 func keepsAir(t *testing.T, spots map[string]Spot) {
 	t.Helper()
@@ -56,7 +62,7 @@ func onGrid(t *testing.T, spots map[string]Spot) {
 func TestFirstReadLaysOutByProject(t *testing.T) {
 	p := mem(t)
 	agents := deck("w1:Weather", "g1:Garden", "free1", "g2:Garden", "w2:Weather", "g3:garden", "g4:Garden", "g5:Garden", "free2")
-	m := p.Map(agents, nil)
+	m := placed(t, p, agents, nil)
 	if len(m.Nodes) != len(agents) || m.Nodes[0].ID != "w1" {
 		t.Fatalf("nodes in deck order: %+v", m.Nodes)
 	}
@@ -83,19 +89,17 @@ func TestFirstReadLaysOutByProject(t *testing.T) {
 
 func TestReadAddsOnly(t *testing.T) {
 	p := mem(t)
-	p.Map(deck("g1:Garden", "g2:Garden", "w1:Weather"), nil)
+	placed(t, p, deck("g1:Garden", "g2:Garden", "w1:Weather"), nil)
 	before := p.Spots()
-	ch, stop := p.Subscribe()
-	defer stop()
+	told := 0
+	p.OnChange(func() { told++ })
 	// The same deck again: nothing changes, nothing is told.
-	p.Map(deck("g1:Garden", "g2:Garden", "w1:Weather"), nil)
-	select {
-	case <-ch:
-		t.Error("a read that placed nothing told subscribers")
-	default:
+	placed(t, p, deck("g1:Garden", "g2:Garden", "w1:Weather"), nil)
+	if told != 0 {
+		t.Error("placing nothing told")
 	}
 	// A new agent goes next to its project, nothing else moves.
-	p.Map(deck("g1:Garden", "g2:Garden", "w1:Weather", "g3:Garden"), nil)
+	placed(t, p, deck("g1:Garden", "g2:Garden", "w1:Weather", "g3:Garden"), nil)
 	after := p.Spots()
 	for id, s := range before {
 		if after[id] != s {
@@ -106,7 +110,7 @@ func TestReadAddsOnly(t *testing.T) {
 		t.Errorf("g3 not next to garden: %v (g2 %v)", g, before["g2"])
 	}
 	// An agent missing from a read keeps its spot.
-	p.Map(deck("g1:Garden"), nil)
+	placed(t, p, deck("g1:Garden"), nil)
 	if _, ok := p.Spots()["w1"]; !ok {
 		t.Error("a read removed w1's spot")
 	}
@@ -115,12 +119,12 @@ func TestReadAddsOnly(t *testing.T) {
 
 func TestProjectChangeMoves(t *testing.T) {
 	p := mem(t)
-	p.Map(deck("g1:Garden", "g2:Garden", "w1:Weather", "w2:Weather"), nil)
+	placed(t, p, deck("g1:Garden", "g2:Garden", "w1:Weather", "w2:Weather"), nil)
 	// Dragged far away, then given another project: it moves all the same.
 	if err := p.Apply(Move{Nodes: map[string]Point{"g2": {3000, 3000}}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	p.Map(deck("g1:Garden", "g2:Weather", "w1:Weather", "w2:Weather"), nil)
+	placed(t, p, deck("g1:Garden", "g2:Weather", "w1:Weather", "w2:Weather"), nil)
 	s := p.Spots()
 	if g := s["g2"]; g.Project != "weather" || g.Hand || g.Y < s["w1"].Y || (g.X != s["w1"].X && g.X != s["w2"].X) {
 		t.Errorf("g2 should sit with weather now: %+v (w1 %+v)", g, s["w1"])
@@ -130,8 +134,8 @@ func TestProjectChangeMoves(t *testing.T) {
 
 func TestFirstOfItsProjectGoesRight(t *testing.T) {
 	p := mem(t)
-	p.Map(deck("g1:Garden", "g2:Garden"), nil)
-	p.Map(deck("g1:Garden", "g2:Garden", "n1:New"), nil)
+	placed(t, p, deck("g1:Garden", "g2:Garden"), nil)
+	placed(t, p, deck("g1:Garden", "g2:Garden", "n1:New"), nil)
 	s := p.Spots()
 	if s["n1"].X <= s["g2"].X+tile || s["n1"].Y != s["g1"].Y {
 		t.Errorf("n1 should go past the right end: %+v", s)
@@ -140,7 +144,7 @@ func TestFirstOfItsProjectGoesRight(t *testing.T) {
 
 func TestApplyAndRemove(t *testing.T) {
 	p := mem(t)
-	p.Map(deck("g1:Garden", "g2:Garden"), nil)
+	placed(t, p, deck("g1:Garden", "g2:Garden"), nil)
 	z := 2.0
 	if err := p.Apply(Move{Zoom: &z, Center: &Point{10, 20}, Nodes: map[string]Point{"g1": {301, -7}, "new1": {0, 0}}}, deck("new1:Weather")); err != nil {
 		t.Fatal(err)
@@ -152,7 +156,7 @@ func TestApplyAndRemove(t *testing.T) {
 	if n := s["new1"]; !n.Hand || n.Project != "weather" {
 		t.Errorf("drop for an agent with no spot: %+v", n)
 	}
-	m := p.Map(deck("g1:Garden"), nil)
+	m := placed(t, p, deck("g1:Garden"), nil)
 	if m.Zoom != 2 || m.Center != (Point{10, 20}) {
 		t.Errorf("view: %v %v", m.Zoom, m.Center)
 	}
@@ -175,7 +179,7 @@ func TestApplyAndRemove(t *testing.T) {
 func TestTidyUp(t *testing.T) {
 	p := mem(t)
 	agents := deck("g1:Garden", "g2:Garden", "g3:Garden", "w1:Weather", "w2:Weather")
-	p.Map(agents, nil)
+	placed(t, p, agents, nil)
 	laid := p.Spots()
 	// g1 dragged onto where w1 sits; g3 dragged somewhere free.
 	if err := p.Apply(Move{Nodes: map[string]Point{"g1": {laid["w1"].X, laid["w1"].Y}, "g3": {-2000, 0}}}, agents); err != nil {
@@ -207,7 +211,7 @@ func TestTidyUpKeepsAir(t *testing.T) {
 	for dx := -2 * CellW; dx <= 2*CellW; dx += unit {
 		for dy := -CellH; dy <= CellH; dy += unit {
 			p := mem(t)
-			p.Map(agents, nil)
+			placed(t, p, agents, nil)
 			r1 := p.Spots()["r1"]
 			if err := p.Apply(Move{Nodes: map[string]Point{"g1": {r1.X + dx, r1.Y + dy}}}, agents); err != nil {
 				t.Fatal(err)
@@ -240,11 +244,11 @@ func TestNewAgentKeepsAir(t *testing.T) {
 func TestNewAgentBesideHandPlacedProject(t *testing.T) {
 	p := mem(t)
 	agents := deck("g1:Garden", "g2:Garden", "r1:Recipes", "r2:Recipes", "w1:Weather")
-	p.Map(agents, nil)
+	placed(t, p, agents, nil)
 	if err := p.Apply(Move{Nodes: map[string]Point{"g1": {-600, 300}, "g2": {-456, 300}}}, agents); err != nil {
 		t.Fatal(err)
 	}
-	p.Map(append(agents, Agent{ID: "g3", Project: "Garden"}), nil)
+	placed(t, p, append(agents, Agent{ID: "g3", Project: "Garden"}), nil)
 	s := p.Spots()
 	g3 := s["g3"]
 	near := false
@@ -293,7 +297,7 @@ func TestTidyUpKeepsAProjectTogether(t *testing.T) {
 	}
 	agents := deck("bs", "gl:Garden app", "ga:Garden app", "gd:Garden app", "ge:Garden app", "gm:Garden app", "gs:Garden app", "gq:Garden app", "gp:Garden app",
 		"rb:Recipe book", "rs:Recipe book", "wl:Weather station", "wf:Weather station", "wc:Weather station")
-	p.Map(agents, nil)
+	placed(t, p, agents, nil)
 	if err := p.Apply(Move{Nodes: fleet}, agents); err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +315,7 @@ func TestTidyUpKeepsAProjectTogether(t *testing.T) {
 			agents[i].Project = "Recipe cards"
 		}
 	}
-	p.Map(agents, nil)
+	placed(t, p, agents, nil)
 	if err := p.Apply(Move{Arrange: true}, agents); err != nil {
 		t.Fatal(err)
 	}
@@ -323,70 +327,49 @@ func TestTidyUpKeepsAProjectTogether(t *testing.T) {
 
 func TestLines(t *testing.T) {
 	p := mem(t)
-	m := p.Map(deck("a1", "b1", "c1"), []links.Pair{{"a1", "b1"}, {"b1", "gone1"}, {"a1", "c1"}})
+	m := placed(t, p, deck("a1", "b1", "c1"), []links.Pair{{"a1", "b1"}, {"b1", "gone1"}, {"a1", "c1"}})
 	if got := fmt.Sprint(m.Lines); got != "[[a1 b1] [a1 c1]]" {
 		t.Errorf("lines: %s", got)
 	}
 }
 
-func TestFileAndImport(t *testing.T) {
-	dir := t.TempDir()
-	path, legacy := filepath.Join(dir, "positions.json"), filepath.Join(dir, "map-views.json")
-	// The older file: a Desk view with a dragged tile and a laid out one,
-	// stamped with projects that have changed since; another view is left.
-	old := `{"version": 1, "views": {
-		"Desk": {"zoom": 0.5, "center": {"x": 100, "y": 50}, "arranged": 11, "nodes": {
-			"g1": {"x": 12, "y": -36, "at": "2026-12-01T10:00:00Z", "hand": true, "project": "old"},
-			"g2": {"x": 300, "y": 900, "at": "2026-12-01T10:00:00Z", "project": "older"},
-			"gone1": {"x": 600, "y": 0, "at": "2026-12-01T10:00:00Z", "project": "x"}}},
-		"Wall": {"zoom": 2, "center": {"x": 0, "y": 0}, "nodes": {"g1": {"x": 9, "y": 9}}}}}`
-	if err := os.WriteFile(legacy, []byte(old), 0o600); err != nil {
-		t.Fatal(err)
+// A read shows where Place will put a new agent, a moved project or an
+// imported spot, and changes nothing: Place then saves exactly that.
+func TestMapShowsWithoutPlacing(t *testing.T) {
+	p := mem(t)
+	told := 0
+	p.OnChange(func() { told++ })
+	agents := deck("g1:Garden", "w1:Weather", "free1")
+	first := p.Map(agents, nil)
+	if len(p.Spots()) != 0 || told != 0 {
+		t.Fatalf("a read placed: %v, told %d", p.Spots(), told)
 	}
-	p, err := Open(path, legacy)
-	if err != nil {
-		t.Fatal(err)
+	placed(t, p, agents, nil)
+	if got := p.Map(agents, nil); fmt.Sprint(got) != fmt.Sprint(first) || told != 1 {
+		t.Errorf("read %v, placed %v, told %d", first, got, told)
 	}
-	m := p.Map(deck("g1:Garden", "g2:Garden"), nil)
-	if m.Zoom != 0.5 || m.Center != (Point{100, 50}) {
-		t.Errorf("view not imported: %v %v", m.Zoom, m.Center)
+	// A new agent and a project change, read then placed.
+	more := deck("g1:Weather", "w1:Weather", "free1", "g2:Garden")
+	before := p.Spots()
+	shown := p.Map(more, nil)
+	if fmt.Sprint(p.Spots()) != fmt.Sprint(before) || told != 1 {
+		t.Fatalf("a read changed the spots")
 	}
-	// Nothing moved, and each took its agent's project now.
-	s := p.Spots()
-	if g := s["g1"]; g != (Spot{X: 12, Y: -36, Hand: true, Project: "garden"}) {
-		t.Errorf("g1: %+v", g)
+	if got := placed(t, p, more, nil); fmt.Sprint(got) != fmt.Sprint(shown) {
+		t.Errorf("shown %v, placed %v", shown, got)
 	}
-	if g := s["g2"]; g != (Spot{X: 300, Y: 900, Project: "garden"}) {
-		t.Errorf("g2: %+v", g)
+	// A project change alone: the read shows the tile beside its new
+	// project before the deck moves it there.
+	moved := deck("g1:Garden", "w1:Weather", "free1", "g2:Garden")
+	before = p.Spots()
+	shown = p.Map(moved, nil)
+	if fmt.Sprint(p.Spots()) != fmt.Sprint(before) {
+		t.Fatal("a read moved a tile")
 	}
-	if g := s["gone1"]; g.X != 600 || g.Project != "x" {
-		t.Errorf("an agent not on the deck keeps its spot: %+v", g)
+	if shown.Nodes[0] == (Node{ID: "g1", X: before["g1"].X, Y: before["g1"].Y}) {
+		t.Errorf("the read shows g1 where it was, not beside Garden: %+v", shown.Nodes[0])
 	}
-	// Saved as positions.json (0600); the older file is untouched.
-	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("positions.json: %v %v", fi, err)
-	}
-	if b, _ := os.ReadFile(legacy); string(b) != old {
-		t.Error("map-views.json changed")
-	}
-	var d doc
-	b, _ := os.ReadFile(path)
-	if err := json.Unmarshal(b, &d); err != nil || d.Version != 1 || len(d.Agents) != 3 {
-		t.Errorf("file: %v %s", err, b)
-	}
-	// Opened again: positions.json wins, and the import doesn't run again.
-	os.WriteFile(legacy, []byte(`{"version": 1, "views": {"Desk": {"zoom": 3, "nodes": {}}}}`), 0o600)
-	q, err := Open(path, legacy)
-	if err != nil || q.Spots()["g1"] != s["g1"] {
-		t.Errorf("reopen: %v %+v", err, q.Spots())
-	}
-	// A broken file is set aside, and the map starts again.
-	os.WriteFile(path, []byte("{nope"), 0o600)
-	r, err := Open(path, legacy)
-	if err == nil || len(r.Spots()) != 0 {
-		t.Errorf("broken file: %v %+v", err, r.Spots())
-	}
-	if bad, _ := filepath.Glob(path + ".bad-*"); len(bad) != 1 {
-		t.Errorf("broken file not kept: %v", bad)
+	if got := placed(t, p, moved, nil); fmt.Sprint(got) != fmt.Sprint(shown) {
+		t.Errorf("shown %v, placed %v", shown, got)
 	}
 }

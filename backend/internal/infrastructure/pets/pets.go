@@ -198,7 +198,7 @@ func (b *Book) Save() error {
 // Follow feeds the pets after every change on the deck (and once a minute,
 // so the clocks are saved), saving pets.json a moment later. sub is
 // store.Subscribe, look lists the agents. It returns when stop closes.
-func (b *Book) Follow(sub func() (chan struct{}, func()), look func() []Sight, touch func(), stop <-chan struct{}) {
+func (b *Book) Follow(sub func() (<-chan struct{}, func()), look func() []Sight, touch func(), stop <-chan struct{}) {
 	ch, cancel := sub()
 	defer cancel()
 	tick := time.NewTicker(time.Minute)

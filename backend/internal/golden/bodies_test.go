@@ -70,8 +70,12 @@ func flatten(prefix string, v any, out map[string]string) {
 
 // look is what a caller can read back from the deck: the state, the links,
 // the hats, the map and the queues of two agents, flattened.
+//
+// It places the deck's agents on the map first, as serve does after every
+// change (the map service's Follow): GET /v1/map never saves.
 func look(t *testing.T, d *deck, n *ids) map[string]string {
 	t.Helper()
+	d.srv.MapService().Place()
 	out := map[string]string{}
 	for name, path := range map[string]string{"state": "/v1/state", "links": "/v1/links", "hats": "/v1/hats", "map": "/v1/map",
 		"queue/" + busy: "/v1/agents/" + busy + "/queue", "queue/" + idle: "/v1/agents/" + idle + "/queue"} {

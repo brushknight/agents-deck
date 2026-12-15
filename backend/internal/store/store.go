@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
@@ -32,7 +33,7 @@ type Store struct {
 
 	beforeWrite func() // lets a test park a Flush between its snapshot and its write
 	entries     map[string]*Entry
-	subs        map[chan struct{}]struct{}
+	events      *notifier.Hub              // the deck's notifier: every change is a tick on its deck topic
 	repo        repository.AgentRepository // nil: nothing is kept (demo)
 	saveReq     chan struct{}
 	stop        chan struct{} // closed by Close: the saver ends
@@ -64,7 +65,7 @@ type Store struct {
 // New is a store that keeps its agents in repo between runs (nil: it keeps
 // nothing, as in a demo).
 func New(repo repository.AgentRepository, name, version string) *Store {
-	s := &Store{entries: map[string]*Entry{}, subs: map[chan struct{}]struct{}{}, repo: repo,
+	s := &Store{entries: map[string]*Entry{}, events: notifier.New(), repo: repo,
 		saveReq: make(chan struct{}, 1), stop: make(chan struct{}), saverDone: make(chan struct{}),
 		Name: name, Version: version, now: time.Now, randn: mrand.IntN, linger: AttentionLinger}
 	if repo != nil {
@@ -172,12 +173,7 @@ func (s *Store) changed() {
 }
 
 func (s *Store) notify() {
-	for c := range s.subs {
-		select {
-		case c <- struct{}{}:
-		default:
-		}
-	}
+	notifier.Publish(s.events, notifier.Deck, notifier.Tick{})
 	if s.repo != nil {
 		select {
 		case s.saveReq <- struct{}{}:
@@ -186,17 +182,15 @@ func (s *Store) notify() {
 	}
 }
 
-// Subscribe returns a channel that receives a tick after every change.
-func (s *Store) Subscribe() (chan struct{}, func()) {
-	c := make(chan struct{}, 1)
-	s.mu.Lock()
-	s.subs[c] = struct{}{}
-	s.mu.Unlock()
-	return c, func() {
-		s.mu.Lock()
-		delete(s.subs, c)
-		s.mu.Unlock()
-	}
+// Notifier is the deck's notifier: the store ticks its deck topic after
+// every change, and the rest of the deck publishes on it too (serve hands
+// it to the server).
+func (s *Store) Notifier() *notifier.Hub { return s.events }
+
+// Subscribe returns a channel that receives a tick after every change: the
+// deck topic of the store's notifier.
+func (s *Store) Subscribe() (<-chan struct{}, func()) {
+	return notifier.Subscribe(s.events, notifier.Deck)
 }
 
 // Add registers a new agent in the first free slot.
