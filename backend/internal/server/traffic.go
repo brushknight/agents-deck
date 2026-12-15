@@ -60,14 +60,14 @@ func (s *Server) recordTraffic(who, to string) {
 	}
 }
 
-// trafficAfter records the call r made once it has succeeded; a restart
-// once it is under way (202, not a dry run).
-func (s *Server) trafficAfter(who string, r *http.Request, code int) {
-	to := trafficTo(r.Method, r.URL.Path)
+// trafficAfter records a call (method, path) once it has succeeded; a
+// restart once it is under way (202, not a dry run).
+func (s *Server) trafficAfter(who, method, path string, code int) {
+	to := trafficTo(method, path)
 	if to == "" || code < 200 || code >= 300 {
 		return
 	}
-	if strings.HasSuffix(r.URL.Path, "/restart") && code != http.StatusAccepted {
+	if strings.HasSuffix(path, "/restart") && code != http.StatusAccepted {
 		return
 	}
 	s.recordTraffic(who, to)
