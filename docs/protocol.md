@@ -655,13 +655,14 @@ each board is connected right now (USB, Wi-Fi or Bluetooth);
 `{"time", "device", "action": "POST /v1/agents/k3f9a2/answer", "status": 204}`; firmware downloads
 (`GET /v1/firmware/…`) are recorded too, with the byte range in `detail`; the web dashboard is
 `web`, the unix socket `local`, an MCP token `mcp:<name>` (and `"action": "start agent"` for MCP's
-`start_agent`). Every refusal is recorded too, reads included: a request beyond the caller's scope
+`start_agent`). Every refusal from a known caller is recorded too, reads included: a request beyond the caller's scope
 (`"status": 403, "detail": "refused: view, needs act"`), an MCP tool that needs admin called with a
 smaller token (`"action": "mcp start_agent"`), and a paired device that isn't a machine calling
 `/node/v1` (`"detail": "refused: only machines may call /node/v1"`). The device is named as in the
 caller's other lines: `mcp:<name>/<agent id>` for a token bound to an agent. Each of `device`, `action`
 and `detail` keeps at most 512 bytes; a longer one (a path a caller made up) is cut and ends with
-`[cut: <length> bytes]`, so no request can add a large line.
+`[cut: <length> bytes]`, so a line stays a few KB at most, even after escaping. A request without a
+device certificate names no caller and writes no line.
 
 ### Machines (multi-node)
 
