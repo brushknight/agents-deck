@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
-	"github.com/brushknight/agents-deck/backend/internal/pets"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pets"
 )
 
 // Pets read their settings from config.json, but not from a broken one:

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/brushknight/agents-deck/backend/internal/pets"
+	"github.com/brushknight/agents-deck/backend/internal/domain/pets"
 )
 
 // fakeStash is the magic trick's state, in memory.

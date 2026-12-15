@@ -21,8 +21,11 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
+
+var _ repository.ConfigRepository = (*File)(nil)
 
 // File is one config.json. Get it with At.
 type File struct {

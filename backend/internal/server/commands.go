@@ -80,7 +80,10 @@ func (s *Server) startParts() agentsvc.StartParts {
 // deckParts is what the deck's own commands work on: the store, hats and
 // pets, the magic trick's state, and what the controller can do.
 func (s *Server) deckParts() agentsvc.DeckParts {
-	p := agentsvc.DeckParts{Store: s.Store, Hats: s.Hats, Magic: heldStash{s}}
+	p := agentsvc.DeckParts{Store: s.Store, Magic: heldStash{s}}
+	if s.Hats != nil { // a nil book is no hats, not a book that fails
+		p.Hats = s.Hats
+	}
 	if s.Pets != nil {
 		p.Pets = s.Pets
 	}
