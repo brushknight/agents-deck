@@ -191,6 +191,19 @@ func TestNodeRoutesForMachinesOnly(t *testing.T) {
 	if c := a.hello(t, b, nil); c != http.StatusOK {
 		t.Fatalf("the node: %d", c)
 	}
+	// The paired phone's 403 is audited; the machine's call writes no
+	// refusal.
+	var refused []devices.AuditEntry
+	for _, e := range auditLines(t, a.s) {
+		if e.Status == http.StatusForbidden {
+			e.Time = time.Time{}
+			refused = append(refused, e)
+		}
+	}
+	want := devices.AuditEntry{Device: "phone", Action: "GET /node/v1/hello", Status: http.StatusForbidden, Detail: "refused: only machines may call /node/v1"}
+	if len(refused) != 1 || refused[0] != want {
+		t.Errorf("refusals audited: %+v, want %+v", refused, want)
+	}
 	for name, h := range map[string]http.Handler{"loopback": a.s.LocalHandler(), "unix socket": a.s.UnixHandler(nil)} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", "/node/v1/hello", nil))

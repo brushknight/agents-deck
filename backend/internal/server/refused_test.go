@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -128,5 +129,59 @@ func TestMCPAdminToolRefusalsAreAudited(t *testing.T) {
 	want := []string{"mcp start_agent", "mcp restart_agent", "mcp restart_idle_agents", "mcp create_project", "mcp update_project", "mcp remove_project"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("audit actions %v, want %v", got, want)
+	}
+}
+
+// The refusal line names the caller as its other lines do: an MCP token
+// bound to an agent with that agent, a caller from another machine with its
+// machine. Its device name alone would hide who asked.
+func TestRefusalNamesTheWholeCaller(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		d    devices.Device
+		want string
+	}{
+		{"agent-bound token", devices.Device{Name: "mcp:ci", Scope: devices.View, As: access.Token("ci", "k3f9a2")}, "mcp:ci/k3f9a2"},
+		{"from another machine", devices.Device{Name: "panel", Scope: devices.View, As: access.Caller{Kind: access.KindDevice, Name: "panel"}.At("studio")}, "panel@studio"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, _ := newTestServer()
+			if code, _ := s.Dispatch(c.d, "POST", "/v1/agents/a1/focus", nil); code != 403 {
+				t.Fatalf("Dispatch: %d", code)
+			}
+			if err := s.needAdmin(c.d, "start_agent"); err == nil {
+				t.Fatal("needAdmin let a view caller through")
+			}
+			got := auditLines(t, s)
+			if len(got) != 2 || got[0].Device != c.want || got[1].Device != c.want {
+				t.Errorf("audit: %+v, want both lines by %s", got, c.want)
+			}
+		})
+	}
+}
+
+// A refused request with a path of about 1 MB writes a line of a few
+// hundred bytes, which says it was cut and how long the path was.
+func TestRefusalLineIsCapped(t *testing.T) {
+	s, _ := newTestServer()
+	long := "/v1/" + strings.Repeat("x", 1<<20)
+	if w := do(s.DeviceHandler(), "POST", long, "", map[string]string{"Device": "viewer"}); w.Code != 403 {
+		t.Fatalf("got %d", w.Code)
+	}
+	if code, _ := s.Dispatch(devices.Device{Name: "board", Scope: devices.View}, "POST", long, nil); code != 403 {
+		t.Fatalf("Dispatch: %d", code)
+	}
+	b, _ := os.ReadFile(s.Audit.Path)
+	if len(b) > 2*(devices.MaxAuditField+300) {
+		t.Errorf("audit.log is %d bytes for two refusals", len(b))
+	}
+	got := auditLines(t, s)
+	if len(got) != 2 {
+		t.Fatalf("audit: %d lines", len(got))
+	}
+	for _, e := range got {
+		if !strings.HasPrefix(e.Action, "POST /v1/xxx") || !strings.HasSuffix(e.Action, " [cut: "+strconv.Itoa(len("POST "+long))+" bytes]") {
+			t.Errorf("action %.80q... (%d bytes)", e.Action, len(e.Action))
+		}
 	}
 }

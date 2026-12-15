@@ -47,6 +47,9 @@ func (t Adapter) Send(h terminal.Handle, text string, keys ...terminal.Key) erro
 	if err := h.For("herdr"); err != nil {
 		return err
 	}
+	if err := noLineKeys(keys); err != nil {
+		return err
+	}
 	c := t.client(h.Socket)
 	if text != "" {
 		if err := c.SendText(h.ID, text); err != nil {
@@ -107,4 +110,16 @@ func (t Adapter) Focus(h terminal.Handle) error {
 		return err
 	}
 	return t.client(h.Socket).Focus(h.ID)
+}
+
+// noLineKeys refuses ClearLine and Backspace before anything is sent:
+// herdr's names for Ctrl-E, Ctrl-U and Backspace aren't checked against the
+// app, and a name it doesn't know could reach the agent as text.
+func noLineKeys(keys []terminal.Key) error {
+	for _, k := range keys {
+		if k == terminal.ClearLine || k == terminal.Backspace {
+			return terminal.ErrNoKey
+		}
+	}
+	return nil
 }
