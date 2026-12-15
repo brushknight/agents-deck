@@ -871,7 +871,12 @@ release.
 
 `agentctl serve --demo` serves a fixed, animated fleet (the agents in `fixtures/state.json`
 with statuses cycling) on both listeners, so the panel and web UI can be developed without
-running real agents. `answer` / `focus` / `interrupt` are accepted and change the demo state.
+running real agents. `answer` / `focus` / `interrupt` are accepted and change the demo state, by the
+same rules as a real deck. Its agents, and the conversations a restart carries over, stay in memory: a
+demo writes no `agents.json` and starts no tmux session.
+`--fixture FILE` serves the agents in FILE instead. Answers to them follow the same rule: an option
+whose label starts with "no" stops the agent, any other sends it back to work, so every option in
+FILE needs a key and a label; the demo refuses a file that has one without.
 The management API pretends too: made-up boards, USB ports, a release and a flasher in a folder of
 its own, so Settings can be tried without touching a serial port, `config.json` or the network.
 Bluetooth pretends as well: boards appear one by one while it looks, adding one walks through the

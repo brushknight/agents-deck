@@ -1,7 +1,6 @@
 package demo
 
 import (
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -37,21 +36,21 @@ func TestDemoRestartKeepsTheConversation(t *testing.T) {
 	}
 	e, _ := d.St.Get("k3f9a2")
 	session, tr := e.SessionID, e.Transcript
-	b, err := os.ReadFile(tr)
-	if err != nil || !strings.Contains(string(b), "the conversation so far") || !strings.Contains(string(b), "resumed by a restart") ||
-		strings.Count(string(b), session) != 2 || e.A.Status != model.Idle {
-		t.Fatalf("after: %v status %s\n%s", err, e.A.Status, b)
+	b := d.Transcript("k3f9a2")
+	if !strings.Contains(b, "the conversation so far") || !strings.Contains(b, "resumed by a restart") ||
+		strings.Count(b, session) != 2 || e.A.Status != model.Idle {
+		t.Fatalf("after: status %s\n%s", e.A.Status, b)
 	}
 	// A second restart: the same session and transcript again, one more line.
 	d.Restart("k3f9a2", false, false)
 	for range 200 {
-		if d.RestartStatus("k3f9a2").Result == model.RestartDone && strings.Count(readFile(tr), "resumed by a restart") == 2 {
+		if d.RestartStatus("k3f9a2").Result == model.RestartDone && strings.Count(d.Transcript("k3f9a2"), "resumed by a restart") == 2 {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if e2, _ := d.St.Get("k3f9a2"); e2.SessionID != session || e2.Transcript != tr || strings.Count(readFile(tr), "resumed by a restart") != 2 {
-		t.Fatalf("second restart changed the conversation: %q %q\n%s", e2.SessionID, e2.Transcript, readFile(tr))
+	if e2, _ := d.St.Get("k3f9a2"); e2.SessionID != session || e2.Transcript != tr || strings.Count(d.Transcript("k3f9a2"), "resumed by a restart") != 2 {
+		t.Fatalf("second restart changed the conversation: %q %q\n%s", e2.SessionID, e2.Transcript, d.Transcript("k3f9a2"))
 	}
 	for id, want := range map[string]string{"busy01": "busy: working", "shell1": "a shell"} {
 		if r := d.Restart(id, false, false); r.Result != model.RestartSkipped || !strings.HasPrefix(r.Reason, want) {
@@ -59,5 +58,3 @@ func TestDemoRestartKeepsTheConversation(t *testing.T) {
 		}
 	}
 }
-
-func readFile(p string) string { b, _ := os.ReadFile(p); return string(b) }

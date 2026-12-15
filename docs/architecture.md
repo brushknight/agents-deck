@@ -358,7 +358,8 @@ parity test and [protocol.md](protocol.md) say so, and `link.proto` is not touch
 Contract tests for tmux and the harness apps first; the `Terminal` port; `AgentRepository`, with harness
 bookkeeping moved out of the agent; the deck read model with typed sources; Claude, Codex and the app
 watchers as session sources; what is left of `internal/daemon` moves into services and adapters; the demo
-deck runs on the in-memory adapters.
+deck runs on the in-memory adapters, with a scripted session source (`infrastructure/scripted`) that plays
+its fleet.
 
 ### H: management, hardware, updates, machines
 
