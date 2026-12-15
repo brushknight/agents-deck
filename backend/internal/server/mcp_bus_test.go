@@ -185,3 +185,22 @@ func TestRestartAnswersTheResult(t *testing.T) {
 		t.Errorf("%s", text)
 	}
 }
+
+// A project call stopped before the project list (no name) leaves the
+// caller unmarked; one that reached the list marks it seen, as before.
+func TestProjectCallMarksSeenOnlyOnceItActed(t *testing.T) {
+	s, _, _, _ := toolDeck(t)
+	boss, _ := s.Devices.Get("boss")
+	if _, err := toolCreateProject(s, boss, mcpArgs{"folders": []any{"/work/garden"}}); err == nil {
+		t.Fatal("created a project with no name")
+	}
+	if d, _ := s.Devices.Get("boss"); !d.LastSeen.IsZero() || len(auditLines(t, s)) != 0 {
+		t.Errorf("marked seen (%v) or audited for a call that stopped first", d.LastSeen)
+	}
+	if _, err := toolCreateProject(s, boss, mcpArgs{"name": "garden", "folders": []any{"/work/garden"}}); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := s.Devices.Get("boss"); d.LastSeen.IsZero() {
+		t.Error("a project change didn't mark the caller seen")
+	}
+}

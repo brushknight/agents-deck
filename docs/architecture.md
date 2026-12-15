@@ -203,7 +203,8 @@ What is in now: the bus, with these on it:
   Telegram, another machine, MCP) has no request to end it, so it waits at most 10 s
   (`bus.WithLockWait`), then gets `apperrors.ErrAgentHeld` (409, audited) and never runs.
   Hand over waits its turn too. `focus`, move, attention, a hat, a pet hatch, taking a queued prompt
-  back, a rank and a project are marked `Unlocked`: they type nothing. A queue-mode prompt
+  back, a rank and a project are marked `Unlocked`: they type nothing. A restart is `Unlocked` too: it
+  answers at once and takes the lock itself when it stops the agent. A queue-mode prompt
   (`bus.LockedIf`) takes the lock only to type in at once (`bus.Lock`, with the same bound); one that
   is only kept goes in the queue straight away.
 - A refusal is `apperrors.ErrForbidden` or `apperrors.ErrLocalOnly` (403 on HTTP), and it is audited

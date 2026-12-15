@@ -25,8 +25,11 @@ type fakeStarter struct {
 
 func (f *fakeStarter) Create(o controller.CreateOpts) (string, error) {
 	f.created = append(f.created, o)
-	if o.Dir == "/work/gone" {
+	switch o.Dir {
+	case "/work/gone":
 		return "", errors.New("no folder /work/gone")
+	case "/work/half":
+		return "h4lf00", errors.New("started h4lf00, but it quit at once")
 	}
 	return "n3w0n3", nil
 }
@@ -178,6 +181,10 @@ func TestStarts_Start(t *testing.T) {
 			Started{}, bus.Line{Action: "start agent", Status: 400, Detail: " "}, "no project called nowhere"},
 		{agentstart.AgentStartCommand{Folder: "/work/gone"},
 			Started{}, bus.Line{Action: "start agent", Status: 400, Detail: "claude "}, "no folder /work/gone"},
+		// A start that fails after the agent got an id: the line names it, but
+		// a failed start is no call to an agent (no traffic).
+		{agentstart.AgentStartCommand{Folder: "/work/half"},
+			Started{}, bus.Line{Action: "start agent", Status: 400, Detail: "claude h4lf00"}, "started h4lf00, but it quit at once"},
 	} {
 		res, err := start(b, c.c)
 		if c.err == "" && err != nil || c.err != "" && (err == nil || err.Error() != c.err) {
@@ -191,7 +198,7 @@ func TestStarts_Start(t *testing.T) {
 			t.Errorf("%+v: %+v", c.c, res)
 		}
 	}
-	want := []controller.CreateOpts{{Dir: "/work/new", Title: "docs", Tool: "claude", Account: "work"}, {Dir: "/work/new", Tool: "shell"}, {Dir: "/work/gone", Tool: "claude"}}
+	want := []controller.CreateOpts{{Dir: "/work/new", Title: "docs", Tool: "claude", Account: "work"}, {Dir: "/work/new", Tool: "shell"}, {Dir: "/work/gone", Tool: "claude"}, {Dir: "/work/half", Tool: "claude"}}
 	if !reflect.DeepEqual(f.created, want) {
 		t.Errorf("created %+v", f.created)
 	}
@@ -254,5 +261,19 @@ func TestStarts_RestartIdle(t *testing.T) {
 	}
 	if !reflect.DeepEqual(f.idle, []bool{false, true}) || len(f.restarts) != 0 {
 		t.Errorf("asked %v %v", f.idle, f.restarts)
+	}
+}
+
+// A project start needs something that can start agents too: with a
+// project list but no Starter (the demo), it is refused before the list
+// hears of it, so the transport never waits on a Starter it doesn't have.
+func TestStarts_ProjectStartNeedsAStarter(t *testing.T) {
+	book := &fakeProjects{}
+	res, err := start(newStartBus(StartParts{Projects: book}), agentstart.AgentStartCommand{Project: "harbor", Prompt: "go"})
+	if err == nil || err.Error() != "starting agents is not available on this service (demo mode)" || !errors.Is(err, apperrors.ErrUnavailable) {
+		t.Errorf("%v", err)
+	}
+	if len(res.Lines()) != 0 || len(book.started) != 0 {
+		t.Errorf("lines %+v, started %+v", res.Lines(), book.started)
 	}
 }
