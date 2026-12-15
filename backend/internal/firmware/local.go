@@ -15,6 +15,7 @@ import (
 	"time"
 
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // Firmware built on this computer: a second catalog, next to the releases.
@@ -235,12 +236,7 @@ func (b Builds) Add(manifest []byte, full, app string) (LocalBuild, error) {
 		os.Remove(filepath.Join(b.Dir, base+".app.bin")) // an older build's
 	}
 	mf := filepath.Join(b.Dir, base+".manifest.json")
-	tmp := mf + ".tmp"
-	if err := os.WriteFile(tmp, stored, 0o600); err != nil {
-		return LocalBuild{}, err
-	}
-	if err := os.Rename(tmp, mf); err != nil {
-		os.Remove(tmp)
+	if err := filestore.Write(mf, stored); err != nil {
 		return LocalBuild{}, err
 	}
 	return b.read(mf)
@@ -248,7 +244,7 @@ func (b Builds) Add(manifest []byte, full, app string) (LocalBuild, error) {
 
 // moveInto renames src to dst, or copies it when they are on different disks.
 func moveInto(src, dst string) error {
-	if err := os.Rename(src, dst); err == nil {
+	if err := filestore.Rename(src, dst); err == nil {
 		return nil
 	}
 	in, err := os.Open(src)
@@ -270,7 +266,7 @@ func moveInto(src, dst string) error {
 		os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, dst)
+	return filestore.Rename(tmp, dst)
 }
 
 // Remove deletes board's build of version, or every build of board when

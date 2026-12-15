@@ -65,7 +65,7 @@ func (r *rig) noKey() {
 	rel := r.rel.Releases(filepath.Join(r.dir, "nokey"))
 	rel.Key = nil
 	r.a.Firmware = &firmware.Client{Releases: rel}
-	r.a.catalog = nil
+	r.a.catalogue().Forget()
 }
 
 // setFirmware: the rig's board says hello with another version.

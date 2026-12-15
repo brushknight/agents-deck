@@ -638,3 +638,30 @@ func TestArchiveBesideMacAppDoesNotUpdate(t *testing.T) {
 		t.Errorf("agentctl changed or restarted: %q %v", b, sys.detached)
 	}
 }
+
+// The checksum file and its signature are kept the way every file of the
+// service is written (filestore): whole, only the owner can read them, no
+// part left beside them.
+func TestCachedChecksumsWrittenWhole(t *testing.T) {
+	s := updatetest.New(t)
+	release(t, s, "0.2.0", nil)
+	dir := t.TempDir()
+	if _, err := s.Releases(dir).Latest(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ents, err := os.ReadDir(filepath.Join(dir, "0.2.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range ents {
+		names = append(names, e.Name())
+		info, _ := e.Info()
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("%s: mode %v", e.Name(), info.Mode())
+		}
+	}
+	if strings.Join(names, " ") != update.SumsFile+" "+update.SigFile {
+		t.Errorf("kept: %v", names)
+	}
+}

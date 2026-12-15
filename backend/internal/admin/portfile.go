@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -9,6 +8,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 )
 
@@ -172,9 +172,7 @@ func (a *Admin) portInstallFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "the board on this port changed since the file was picked: look at it again")
 		return
 	}
-	job := a.flashJob(p.info(), Job{Kind: "flash", Version: up.Version, File: up.Name, Chip: chip.Name},
-		0, func(ctx context.Context) (string, []string, error) {
-			return up.path, []string{fmt.Sprintf("Using %s (%s, not checked against a release)", up.Name, megabytes(up.Size))}, nil
-		})
+	job := a.firmware().Start(flashPlan(p.info(), Job{Kind: "flash", Version: up.Version, File: up.Name, Chip: chip.Name},
+		0, fwsvc.Image{Path: up.path, Steps: []string{fmt.Sprintf("Using %s (%s, not checked against a release)", up.Name, megabytes(up.Size))}}))
 	writeJSON(w, http.StatusAccepted, job)
 }

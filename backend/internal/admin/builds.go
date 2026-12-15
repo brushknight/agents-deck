@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/link"
@@ -26,7 +26,7 @@ import (
 // which only the management API takes (the unix socket and the loopback
 // dashboard behind its login). Every install checks the files again
 // (firmware.Builds.Open), and installs go through the same jobs as a
-// release: flashJob over USB, runOTA over Wi-Fi.
+// release (services/firmware): a flash over USB, runOTA over Wi-Fi.
 
 // buildsMu keeps adding and removing builds one at a time.
 var buildsMu sync.Mutex
@@ -319,12 +319,9 @@ func (a *Admin) deviceInstallLocal(w http.ResponseWriter, d devices.Device, vers
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		job := a.jobs.start(Job{Kind: "board-update", Device: d.Name, Board: v.Board.Board, Version: v.Version, Source: SourceLocal,
+		job := a.firmware().Start(otaPlan(Job{Kind: "board-update", Device: d.Name, Board: v.Board.Board, Version: v.Version, Source: SourceLocal,
 			Stage: "offered", Message: "Offering " + v.Version + ", built on this computer, to the board over Wi-Fi"},
-			func(ctx context.Context, upd func(func(*Job))) error {
-				upd(func(j *Job) { j.Steps = append(j.Steps, usedLocal(v, v.OTA.File, v.App.Size)...) })
-				return a.runOTA(ctx, upd, d.Name, v.Board.Board, v.Version)
-			})
+			d.Name, v.Board.Board, v.Version, usedLocal(v, v.OTA.File, v.App.Size)...))
 		writeJSON(w, http.StatusAccepted, job)
 	case ble:
 		writeErr(w, http.StatusConflict, link.ErrOnBluetooth.Error())
@@ -336,9 +333,7 @@ func (a *Admin) deviceInstallLocal(w http.ResponseWriter, d devices.Device, vers
 // localFlash writes a checked build's full image over USB as a job.
 func (a *Admin) localFlash(port serialports.Info, base Job, v firmware.Verified) Job {
 	base.Board, base.Version, base.Source = v.Board.Board, v.Version, SourceLocal
-	return a.flashJob(port, base, v.Offset, func(ctx context.Context) (string, []string, error) {
-		return v.FullPath, usedLocal(v, v.File, v.Full.Size), nil
-	})
+	return a.firmware().Start(flashPlan(port, base, v.Offset, fwsvc.Image{Path: v.FullPath, Steps: usedLocal(v, v.File, v.Full.Size)}))
 }
 
 func (a *Admin) registered(path string) bool {
