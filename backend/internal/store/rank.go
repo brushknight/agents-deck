@@ -1,24 +1,17 @@
 package store
 
-import "fmt"
+import (
+	"fmt"
 
-// An agent's rank: 0 to 100, every agent 50 until it is set (agents from
-// before ranks included). Equal ranks mean the same level, nothing more:
-// get_hierarchy reads links down the ranks, and an agent edits the links and
-// ranks of agents ranked below it. The map's lines follow positions.
-const (
-	MinRank     = 0
-	MaxRank     = 100
-	DefaultRank = 50
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 )
 
-// RankOf is e's rank (DefaultRank until it is set).
-func (e *Entry) RankOf() int {
-	if e.Rank == nil {
-		return DefaultRank
-	}
-	return *e.Rank
-}
+// An agent's rank: see sessions.DefaultRank.
+const (
+	MinRank     = sessions.MinRank
+	MaxRank     = sessions.MaxRank
+	DefaultRank = sessions.DefaultRank
+)
 
 // Rank is the rank of agent id, and whether there is one.
 func (s *Store) Rank(id string) (int, bool) {

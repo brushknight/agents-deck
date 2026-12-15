@@ -19,7 +19,7 @@ func TestReadTailThenApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, b := &store.Entry{Transcript: path}, &store.Entry{Transcript: path}
-	if !Tail(a) || !ApplyTail(b, ReadTail(b.Transcript, b.Offset)) {
+	if !tailOf(a) || !ApplyTail(b, ReadTail(b.Transcript, b.Offset)) {
 		t.Fatal("nothing read")
 	}
 	if a.Offset != b.Offset || a.A.Tokens != b.A.Tokens || a.A.Model != b.A.Model || b.A.Model == "" {
@@ -34,7 +34,7 @@ func TestReadTailThenApply(t *testing.T) {
 	f.WriteString(`{"type":"assistant","message":{"id":"m2","model":"claude-opus-5-5","usage":{"input_tokens":1,"output_tokens":1}}}` + "\n")
 	f.Close()
 	r := ReadTail(b.Transcript, b.Offset)
-	Tail(b)
+	tailOf(b)
 	at := b.Offset
 	if ApplyTail(b, r) || b.Offset != at {
 		t.Errorf("a stale read was applied: offset %d, want %d", b.Offset, at)

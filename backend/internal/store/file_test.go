@@ -112,6 +112,54 @@ func TestFlushWritesInTheOrderItRead(t *testing.T) {
 	}
 }
 
+// A save marshals its own copy of each agent, outside the lock: a change
+// made while it waits to write (the question, an option, a subagent) is not
+// in that write, and is in the next. Run with -race.
+func TestFlushWritesTheCopyItTook(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agents.json")
+	s := New(fileAt(path), "test", "0")
+	s.Close() // no delayed save: only the two flushes below write
+	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "old", Tool: "claude", Status: model.Waiting,
+		Waiting:   &model.Prompt{ID: "p1", Kind: "question", Title: "old question", Options: []model.Option{{Key: "1", Label: "yes"}}},
+		Subagents: []model.Subagent{{ID: "sa1", Title: "old subagent"}}}})
+	parked, release := make(chan struct{}), make(chan struct{})
+	var first atomic.Bool
+	s.beforeWrite = func() { // parks the first flush only; a later one passes
+		if first.CompareAndSwap(false, true) {
+			close(parked)
+			<-release
+		}
+	}
+	done := make(chan struct{})
+	go func() { s.Flush(); close(done) }()
+	<-parked // the first flush has its copy and waits to write it
+	s.Update("a1", func(e *Entry) bool {
+		e.A.Waiting.Title = "new question"
+		e.A.Waiting.Options[0].Label = "no"
+		e.A.Subagents[0].Title = "new subagent"
+		return true
+	})
+	close(release)
+	<-done
+	read := func() (string, string, string) {
+		t.Helper()
+		again := New(fileAt(path), "test", "0")
+		again.Load()
+		g, ok := again.Get("a1")
+		if !ok || g.A.Waiting == nil || len(g.A.Waiting.Options) != 1 || len(g.A.Subagents) != 1 {
+			t.Fatalf("the file lost the agent's question or subagent: %+v", g)
+		}
+		return g.A.Waiting.Title, g.A.Waiting.Options[0].Label, g.A.Subagents[0].Title
+	}
+	if q, o, sub := read(); q != "old question" || o != "yes" || sub != "old subagent" {
+		t.Errorf("the waiting write has %q, %q, %q: changed after it took its copy", q, o, sub)
+	}
+	s.Flush()
+	if q, o, sub := read(); q != "new question" || o != "no" || sub != "new subagent" {
+		t.Errorf("the next write has %q, %q, %q, want the change", q, o, sub)
+	}
+}
+
 // A failed save is logged once, and again when saving works again.
 func TestFlushLogsAFailedSave(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {

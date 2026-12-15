@@ -537,3 +537,20 @@ func (s *Server) linkWifiDefault(w http.ResponseWriter, r *http.Request) {
 
 // CheckWifi is device.CheckWifi.
 func CheckWifi(ssid, password string) error { return device.CheckWifi(ssid, password) }
+
+// ---- audit notes -----------------------------------------------------------------
+
+type noteKey struct{}
+
+// withNote gives the request a place for a handler's audit detail.
+func withNote(r *http.Request) (*http.Request, *string) {
+	note := new(string)
+	return r.WithContext(context.WithValue(r.Context(), noteKey{}, note)), note
+}
+
+// auditNote adds a detail to the request's audit line (the queued prompt's id…).
+func auditNote(r *http.Request, s string) {
+	if p, ok := r.Context().Value(noteKey{}).(*string); ok {
+		*p = s
+	}
+}

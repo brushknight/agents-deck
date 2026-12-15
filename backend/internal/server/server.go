@@ -34,14 +34,18 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agenthandoff"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentinterrupt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentmove"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentresume"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/deckorder"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/hatset"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/pethatch"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/queuecancel"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionadd"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionsrestore"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hatlist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/queuelist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
+	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/hats"
@@ -267,28 +271,45 @@ func (s *Server) api() http.Handler {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		p, ok := s.Ctl.(Prompter)
-		if !ok {
-			writeErr(w, http.StatusNotImplemented, "sending prompts is not available here")
-			return
-		}
-		if mode == prompt.Queue {
-			s.enqueue(w, r, p, r.PathValue("id"), text, body.Position == "front")
-			return
-		}
-		if mode == prompt.Type {
-			t, ok := s.Ctl.(Typer)
-			if !ok {
-				writeErr(w, http.StatusNotImplemented, "typing ahead is not available here")
-				return
+		sent, err := bus.Send[agentprompt.AgentPromptCommand, queuesvc.Sent](r.Context(), s.commands(), agentprompt.AgentPromptCommand{
+			AgentID: r.PathValue("id"), Text: text, Mode: mode, Front: body.Position == "front", Caller: checked(r)})
+		switch {
+		case err != nil || mode != prompt.Queue:
+			s.act(w, err)
+		case sent.Now:
+			auditNote(r, "sent now")
+			writeJSON(w, http.StatusOK, map[string]any{"status": "sent"})
+		default:
+			where := "back"
+			if sent.Front {
+				where = "front"
 			}
-			s.act(w, t.Type(r.PathValue("id"), text))
+			auditNote(r, "queued "+sent.ID+" at the "+where)
+			writeJSON(w, http.StatusAccepted, map[string]any{"status": "queued", "id": sent.ID, "position": sent.Position})
+		}
+	})
+	mux.HandleFunc("GET /v1/agents/{id}/queue", func(w http.ResponseWriter, r *http.Request) {
+		l, err := bus.Ask[queuelist.QueueListQuery, []queuesvc.Queued](r.Context(), s.commands(),
+			queuelist.QueueListQuery{AgentID: r.PathValue("id"), Caller: checked(r)})
+		if err != nil {
+			s.act(w, err)
 			return
 		}
-		s.act(w, s.prompt(p, r.PathValue("id"), text, mode == prompt.Interrupt))
+		out := make([]QueuedPrompt, 0, len(l))
+		for _, it := range l {
+			out = append(out, QueuedPrompt{ID: it.ID, Text: it.Text, By: it.By, QueuedAt: it.QueuedAt})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"queue": out})
 	})
-	mux.HandleFunc("GET /v1/agents/{id}/queue", s.getQueue)
-	mux.HandleFunc("POST /v1/agents/{id}/queue/{qid}/cancel", s.cancelQueued)
+	mux.HandleFunc("POST /v1/agents/{id}/queue/{qid}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		qid := r.PathValue("qid")
+		_, err := bus.Send[queuecancel.QueueCancelCommand, struct{}](r.Context(), s.commands(),
+			queuecancel.QueueCancelCommand{AgentID: r.PathValue("id"), QueueID: qid, Caller: checked(r)})
+		if err == nil {
+			auditNote(r, "cancelled "+qid)
+		}
+		s.act(w, err)
+	})
 	mux.HandleFunc("POST /v1/agents/{id}/focus", func(w http.ResponseWriter, r *http.Request) {
 		send(s, w, r, agentfocus.AgentFocusCommand{AgentID: r.PathValue("id"), Caller: checked(r)})
 	})
@@ -478,8 +499,12 @@ func statusOf(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, ErrBadKey):
 		return http.StatusBadRequest
-	case errors.Is(err, apperrors.ErrAgentHeld):
+	case errors.Is(err, apperrors.ErrAgentHeld), errors.Is(err, apperrors.ErrQueueFull):
 		return http.StatusConflict
+	case errors.Is(err, apperrors.ErrNoPrompts), errors.Is(err, apperrors.ErrNoTypeAhead), errors.Is(err, apperrors.ErrNoQueue):
+		return http.StatusNotImplemented
+	case errors.Is(err, apperrors.ErrNoQueueHere), errors.Is(err, apperrors.ErrNoQueued):
+		return http.StatusNotFound
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		// The caller went away or gave up: nothing failed.
 		return http.StatusServiceUnavailable

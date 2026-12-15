@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"log"
 	"os"
 	"path/filepath"
@@ -149,20 +150,21 @@ func (d *Daemon) syncHerdr(snaps map[string]herdr.Snapshot) {
 		if session.SessionID != "" && cur.SessionID != session.SessionID {
 			path, off = session.Transcript, 0
 		}
-		var tail claude.TailRead
+		var tail sessions.Report
 		tool := ""
 		if path != "" && cur.A.Tool == "claude" {
-			tail = claude.ReadTail(path, off)
+			tail = d.source().Read(path, sessions.TranscriptTail{Offset: off})
 			_, tool = claude.TranscriptTurn(path, 10*time.Minute)
 		}
 		d.Store.Update(id, func(e *store.Entry) bool {
 			changed := false
 			e.HerdrPane = r.a.PaneID
 			if session.SessionID != "" && e.SessionID != session.SessionID {
-				e.SessionID, e.Transcript, e.Offset, e.Usage, e.Pending = session.SessionID, session.Transcript, 0, nil, ""
+				e.SessionID, e.Transcript = session.SessionID, session.Transcript
+				e.TranscriptTail.Reset()
 				changed = true
 			}
-			if e.A.Tool == "claude" && claude.ApplyTail(e, tail) { // model, context, tokens, cost
+			if e.A.Tool == "claude" && applyReport(e, tail) { // model, context, tokens, cost
 				changed = true
 			}
 			if t := herdrTitle(r); t != e.A.Title && e.A.AITitle == "" {

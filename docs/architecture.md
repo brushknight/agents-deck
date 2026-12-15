@@ -172,24 +172,32 @@ state, err := bus.Ask(ctx, b, deckstate.DeckStateQuery{...}) // a query
 
 What is in now: the bus, with these on it:
 
-- answer, interrupt, focus, dismiss and resume (`services/agent`, which still hands each one to the daemon
-  or the demo);
+- answer, interrupt, focus, dismiss and resume (`application/services/agent`, which still hands each one
+  to the daemon or the demo);
 - the deck's own commands (`agent_deck.go`): move, attention, order, hats, pet hatch, the magic trick's
   take and view, adding a session started by hand, restore and hand over, and the hat and session lists.
   A service says a refusal in its own words with `apperrors.With(kind, text)`; the kinds are
   `ErrInvalid` (400), `ErrConflict` (409) and `ErrUnavailable` (501). Each handler still checks the
   shape of its body and keeps its own error text for that.
+- a prompt in every mode, taking a queued prompt back, and the list of queued prompts
+  (`application/services/queue`). The service also runs the queue's delivery worker: it types each
+  queued prompt in under the same agent lock the bus takes, and its marks (sent, held, retry, off the
+  deck since) stay in the service. The server keeps only the wiring.
 
 - Each listener builds the caller it checked, with its scope and surface (`Caller.Holding`): the unix
   socket and the dashboard hold `admin` on `Local`; a device, an MCP token, Telegram and another machine
   hold their own scope on `Network`. The bus never reads a scope from a name, and a request no listener
   checked has no scope, so the bus refuses it.
 - The bus shares the daemon's agent locks (`controller.Locker`), so a command, a prompt, a queued prompt
-  and a restart on one agent take turns. On the listeners the wait ends with the request. A command
+  and a restart on one agent take turns. Under the bus, the daemon types a prompt with `PromptHeld`
+  (`controller.HeldPrompter`), which leaves the lock to its caller. On the listeners the wait ends with
+  the request. A command
   through `Dispatch` (Deck Link, Telegram, another machine, MCP) has no request to end it, so it waits
   at most 10 s (`bus.WithLockWait`), then gets `apperrors.ErrAgentHeld` (409, audited) and never runs.
-  Hand over waits its turn too. `focus`, move, attention, a hat and a pet hatch are marked `Unlocked`:
-  they type nothing.
+  Hand over waits its turn too. `focus`, move, attention, a hat, a pet hatch and taking a queued prompt
+  back are marked `Unlocked`: they type nothing. A queue-mode prompt (`bus.LockedIf`) takes the lock
+  only to type in at once (`bus.Lock`, with the same bound); one that is only kept goes in the queue
+  straight away.
 - A refusal is `apperrors.ErrForbidden` or `apperrors.ErrLocalOnly` (403 on HTTP), and it is audited
   like any other outcome.
 - The HTTP API keeps writing each command's audit line and traffic with its HTTP status, as before; the

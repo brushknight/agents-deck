@@ -72,24 +72,24 @@ func (s *Store) arrange() bool {
 	for _, e := range list {
 		switch {
 		case WantsYou(e.A):
-			e.attnLeaveAt = time.Time{}
-		case e.attnOn:
-			if e.attnLeaveAt.IsZero() {
-				e.attnLeaveAt = now.Add(s.linger)
+			e.Attn.LeaveAt = time.Time{}
+		case e.Attn.On:
+			if e.Attn.LeaveAt.IsZero() {
+				e.Attn.LeaveAt = now.Add(s.linger)
 			}
-			if !now.Before(e.attnLeaveAt) {
-				e.attnOn, e.attnLeaveAt, e.A.AttentionSlot = false, time.Time{}, 0
+			if !now.Before(e.Attn.LeaveAt) {
+				e.Attn.On, e.Attn.LeaveAt, e.A.AttentionSlot = false, time.Time{}, 0
 				continue
 			}
-			if wake.IsZero() || e.attnLeaveAt.Before(wake) {
-				wake = e.attnLeaveAt
+			if wake.IsZero() || e.Attn.LeaveAt.Before(wake) {
+				wake = e.Attn.LeaveAt
 			}
 		default:
 			e.A.AttentionSlot = 0
 			continue
 		}
-		if !e.attnOn {
-			e.attnOn, e.attnJoined = true, now
+		if !e.Attn.On {
+			e.Attn.On, e.Attn.Joined = true, now
 		}
 		members = append(members, e)
 	}
@@ -105,7 +105,7 @@ func (s *Store) arrange() bool {
 		e.A.AttentionSlot = 0
 		waiting = append(waiting, e)
 	}
-	sort.SliceStable(waiting, func(i, j int) bool { return waiting[i].attnJoined.Before(waiting[j].attnJoined) })
+	sort.SliceStable(waiting, func(i, j int) bool { return waiting[i].Attn.Joined.Before(waiting[j].Attn.Joined) })
 	free := func() []int {
 		var f []int
 		for sp := 1; sp <= AttentionSpots; sp++ {
@@ -196,7 +196,7 @@ func (s *Store) PlaceAttention(id string, spot int) error {
 		return ErrNoAgent
 	case spot < 1 || spot > AttentionSpots:
 		return ErrBadSpot
-	case !e.attnOn:
+	case !e.Attn.On:
 		return ErrNotNeedsYou
 	}
 	if e.A.AttentionSlot == spot {
