@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
@@ -118,5 +120,31 @@ func TestSend_ReportedPlainAudit(t *testing.T) {
 	_, _ = Send[lookQuery, told](context.Background(), b, lookQuery{Caller: board.Holding(access.View, access.Network)})
 	if got := audit.all(); len(got) != 1 || got[0] != "desk-panel create project: no such project" {
 		t.Errorf("%q", got)
+	}
+}
+
+// A locked command whose result words its lines, sent while another action
+// holds the agent: the wait gives up, the handler never runs, and the bus
+// writes its own line for the give-up (the handler said nothing).
+func TestSend_ReportedLockGiveUp(t *testing.T) {
+	a, tr := &lineAudit{}, &agentTraffic{}
+	b := New(nil, a, tr)
+	ran := false
+	Register(b, func(context.Context, pokeCommand) (told, error) {
+		ran = true
+		return told{[]Line{{Action: "poked", Status: 200, To: "a1"}}}, nil
+	})
+	release := b.Locks().Lock("a1")
+	defer release()
+	ctx := WithLockWait(context.Background(), 20*time.Millisecond)
+	_, err := Send[pokeCommand, told](ctx, b, pokeCommand{AgentID: "a1", Caller: board.Holding(access.Act, access.Network)})
+	if !errors.Is(err, apperrors.ErrAgentHeld) || ran {
+		t.Fatalf("err %v, ran %v", err, ran)
+	}
+	if got := a.all(); len(got) != 1 || !strings.HasPrefix(got[0], "desk-panel POST /v1/agents/a1/poke: ") || len(a.words) != 0 {
+		t.Errorf("own %q, worded %q", got, a.words)
+	}
+	if len(tr.ids)+len(tr.all()) != 0 {
+		t.Errorf("traffic %q %q", tr.ids, tr.all())
 	}
 }
