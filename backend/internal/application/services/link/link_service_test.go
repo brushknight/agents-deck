@@ -187,6 +187,8 @@ func TestService_Refusals(t *testing.T) {
 		{send(b, agentrank.AgentRankCommand{AgentID: "ghost", Rank: 1, Caller: socket}), apperrors.ErrAgentNotFound, "no agent ghost"},
 		{send(b, agentrank.AgentRankCommand{AgentID: "ghost", Rank: 1, Caller: mcp("lead")}), apperrors.ErrAgentNotFound, "no agent ghost"},
 		{send(b, agentproject.AgentProjectCommand{AgentID: "low1", Project: ptr("Lake"), Caller: socket}), apperrors.ErrInvalid, "no project Lake"},
+		// The project is looked up before the edit rule runs.
+		{send(b, agentproject.AgentProjectCommand{AgentID: "top", Project: ptr("Lake"), Caller: mcp("")}), apperrors.ErrInvalid, "no project Lake"},
 		{send(b, agentproject.AgentProjectCommand{AgentID: "ghost", Caller: socket}), apperrors.ErrAgentNotFound, "no agent ghost"},
 		{send(b, agentrank.AgentRankCommand{AgentID: "low1", Rank: 1, Caller: access.Caller{}}), apperrors.ErrForbidden, ""},
 	} {
