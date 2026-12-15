@@ -14,6 +14,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/links"
@@ -263,13 +264,13 @@ func TestSessionLimits(t *testing.T) {
 	srv, _ := testDeck(t)
 	var mu sync.Mutex
 	used := 86
-	srv.Store.Limits = func() []model.Limits {
+	srv.DeckModel().Limits = deck.LimitsFunc(func() []model.Limits {
 		mu.Lock()
 		defer mu.Unlock()
 		lv := map[bool]string{false: "near", true: "out"}[used >= 100]
 		return []model.Limits{{Tool: "codex", Level: lv, Windows: []model.LimitWindow{
 			{ID: "seven_day", Label: "week", Used: used, Level: lv, ResetsAt: time.Now().Add(time.Hour)}}}}
-	}
+	})
 	b := start(t, srv, Binary)
 	b.send(hi("board-4"))
 	b.next() // welcome (pending)
@@ -407,7 +408,7 @@ func TestSessionNotices(t *testing.T) {
 	since := time.Date(2026, 12, 4, 9, 12, 0, 0, time.UTC)
 	src := &notes{}
 	src.set(model.Notice{Kind: model.NoticeTelegramApproval, Count: 1, Since: since})
-	srv.Store.Notices = src
+	srv.DeckModel().Notices = src
 	b := start(t, srv, Binary)
 	b.send(hi("board-4"))
 	b.next() // welcome (pending)

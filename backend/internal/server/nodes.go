@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/node"
@@ -232,7 +233,8 @@ func (s *Server) RunNode(ctx context.Context) {
 // it is set.
 func (s *Server) WireNode() {
 	n := s.Node
-	n.LocalAgents = func() []model.Agent { return s.Store.LocalSnapshot().Agents }
+	d := s.DeckModel()
+	n.LocalAgents = func() []model.Agent { return d.LocalSnapshot().Agents }
 	n.Changed = s.Store.Touch
 	if n.Exec == nil {
 		// A call from another machine runs as its /v1 API would for that
@@ -242,13 +244,13 @@ func (s *Server) WireNode() {
 			return s.Dispatch(from, c.Method, c.Path, c.Body)
 		}
 	}
-	s.Store.Machine = func() string {
+	d.Machine = readdeck.MachineFunc(func() string {
 		if len(n.List()) == 0 {
 			return ""
 		}
 		return n.Name
-	}
-	s.Store.Remote = n.RemoteAgents
+	})
+	d.Remote = n
 	s.nodeWired = true
 }
 

@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -60,10 +61,10 @@ func (w *wiring) cpu() {
 
 // slower starts the slower, on a real deck only. A clean stop undoes
 // background mode.
-// needs: st, adm, guard
-// sets: guard.Slowed, guard.SlowedByYou, st.Slow, adm.Slower
+// needs: st, deckModel, adm, guard
+// sets: guard.Slowed, guard.SlowedByYou, deckModel.Slow, adm.Slower
 func (w *wiring) slower() {
-	st, adm, guard := w.st, w.adm, w.guard
+	st, dm, adm, guard := w.st, w.deckModel, w.adm, w.guard
 
 	// While busy, the heaviest agent runs in background mode (macOS). Undone
 	// when calm and on a clean stop; after a crash, here on the next start.
@@ -81,6 +82,6 @@ func (w *wiring) slower() {
 	}
 	slower.Recover()
 	w.run("slower", slower.Run)
-	guard.Slowed, guard.SlowedByYou, st.Slow, adm.Slower = slower.Slowed, slower.SlowedByYou, slower.Use, slower
+	guard.Slowed, guard.SlowedByYou, dm.Slow, adm.Slower = slower.Slowed, slower.SlowedByYou, deck.SlowFunc(slower.Use), slower
 	w.onStop(slower.Stop)
 }

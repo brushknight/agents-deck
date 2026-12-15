@@ -11,11 +11,11 @@ import (
 )
 
 // linksAndMap opens the links between agents and the map's positions, and
-// gives the store the project index.
-// needs: demoMode, st, adm
-// sets: linkBook, positions; st.Removed, st.ProjectByID
+// gives the deck's state the project index.
+// needs: demoMode, st, deckModel, adm
+// sets: linkBook, positions; st.Removed, deckModel.ProjectByID
 func (w *wiring) linksAndMap() {
-	demoMode, st, adm := w.demoMode, w.st, w.adm
+	demoMode, st, dm, adm := w.demoMode, w.st, w.deckModel, w.adm
 
 	// Links between agents (a demo keeps them in memory); removing an agent
 	// removes its links. An agent's project can be set by hand, by id.
@@ -38,7 +38,7 @@ func (w *wiring) linksAndMap() {
 		}
 		positions.Remove(id)
 	}
-	st.ProjectByID = adm.ProjectByID
+	dm.ProjectByID = adm
 	adm.Projects() // load the project index now, not inside the first snapshot
 
 	w.linkBook, w.positions = linkBook, positions

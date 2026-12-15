@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
@@ -61,12 +62,12 @@ func TestMCPProjectTools(t *testing.T) {
 	book := &fakeBook{list: []ProjectInfo{{ID: "p0a1b2c3d", Name: "harbor", Folders: []string{"/work/harbor"}}, {ID: "p11111111", Name: "quay", Folders: []string{"/work/quay"}}}}
 	s.Projects = book
 	s.Store.Add(&store.Entry{A: model.Agent{ID: "h1", Title: "h1", Status: model.Idle, Tool: "claude", Cwd: "/work/harbor"}})
-	s.Store.Project = func(cwd string) (*model.Project, string) {
+	s.DeckModel().Projects = readdeck.ProjectFunc(func(cwd string) (*model.Project, string) {
 		if strings.HasPrefix(cwd, "/work/harbor") {
 			return &model.Project{ID: "p0a1b2c3d", Name: "harbor"}, "/work/harbor"
 		}
 		return nil, ""
-	}
+	})
 	_, out = rpc(h, "/mcp", tok["looker"], call("list_projects", nil))
 	text, isErr := toolText(t, out)
 	var list struct{ Projects []ProjectInfo }

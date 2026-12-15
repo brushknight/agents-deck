@@ -9,6 +9,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/linkset"
+	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	linksvc "github.com/brushknight/agents-deck/backend/internal/application/services/link"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -20,9 +21,9 @@ import (
 func TestRemoteEditRunsTheRuleHere(t *testing.T) {
 	s := linksDeck(t)
 	s.Node = &node.Manager{Name: "studio", Path: filepath.Join(t.TempDir(), "machines.json")}
-	s.Store.Remote = func() []model.Agent {
+	s.DeckModel().Remote = readdeck.RemoteFunc(func() []model.Agent {
 		return []model.Agent{{ID: "far1@attic", Rank: 70}, {ID: "low9@attic", Rank: 10}}
-	}
+	})
 	const sent = "no machine of this workspace has the tag in "
 	for _, c := range []struct {
 		who, path, body string
@@ -135,5 +136,24 @@ func TestHierarchyRefusalIsAudited(t *testing.T) {
 	}
 	if b2, _ := os.ReadFile(s.Audit.Path); string(b2) != string(b) {
 		t.Errorf("a read was audited: %s", b2)
+	}
+}
+
+// The edit rule reads the whole deck, other machines' agents and their ranks
+// too, from the deck's read model: a link to another machine's agent is
+// made, and another machine's agent may change what is below it here.
+func TestEditRuleSeesOtherMachinesAgents(t *testing.T) {
+	s := linksDeck(t)
+	s.DeckModel().Remote = readdeck.RemoteFunc(func() []model.Agent {
+		return []model.Agent{{ID: "far1@attic", Rank: 70}}
+	})
+	if code, out := as(s, "local", "PUT", "/v1/links/low1/far1@attic", ""); code != 204 {
+		t.Errorf("a link to another machine's agent: %d %s", code, out)
+	}
+	if code, out := as(s, "mcp:main/far1@attic", "PUT", "/v1/agents/low2/rank", `{"rank": 20}`); code != 204 {
+		t.Errorf("another machine's agent ranks one below it here: %d %s", code, out)
+	}
+	if r, _ := s.Store.Rank("low2"); r != 20 {
+		t.Errorf("low2's rank: %d", r)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -224,7 +225,7 @@ func TestOrder(t *testing.T) {
 		t.Fatalf("order: %d", c)
 	}
 	got := []string{}
-	for _, a := range s.Store.Snapshot().Agents {
+	for _, a := range s.DeckModel().Snapshot().Agents {
 		got = append(got, a.ID)
 	}
 	if strings.Join(got, ",") != "a3,a1,a2" {
@@ -242,7 +243,7 @@ func TestMoveToFreeSlot(t *testing.T) {
 	auth := map[string]string{"Device": "panel"}
 	slots := func() map[string]int {
 		m := map[string]int{}
-		for _, a := range s.Store.Snapshot().Agents {
+		for _, a := range s.DeckModel().Snapshot().Agents {
 			m[a.ID] = a.Slot
 		}
 		return m
@@ -320,12 +321,12 @@ func TestHatEndpoints(t *testing.T) {
 	s, _ := newTestServer()
 	dir := t.TempDir()
 	s.Hats = &hats.Book{Path: filepath.Join(dir, "config.json")}
-	s.Store.Hat = s.Hats.For
+	s.DeckModel().Hats = readdeck.HatFunc(s.Hats.For)
 	s.Store.Update("a1", func(e *store.Entry) bool { e.A.Cwd = "/Users/sam/dev/app"; return true })
 	h := s.DeviceHandler()
 	auth := map[string]string{"Device": "panel"}
 	hatOf := func() *model.Hat {
-		for _, a := range s.Store.Snapshot().Agents {
+		for _, a := range s.DeckModel().Snapshot().Agents {
 			if a.ID == "a1" {
 				return a.Hat
 			}

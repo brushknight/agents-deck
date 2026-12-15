@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
+	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
@@ -158,32 +159,32 @@ const (
 
 var projects = map[string]*model.Project{"p1shop": {ID: "p1shop", Name: "shop"}, "p2docs": {ID: "p2docs", Name: "docs"}}
 
-// hooks are the store's function fields, as the service sets them, with
+// hooks are the deck read model's sources, as the service sets them, with
 // fixed answers.
-func hooks(st *store.Store) {
-	st.Hat = func(cwd string) *model.Hat {
+func hooks(st *readdeck.Model) {
+	st.Hats = readdeck.HatFunc(func(cwd string) *model.Hat {
 		if strings.HasPrefix(cwd, "/work/shop") {
 			return &model.Hat{Shape: "cap", Color: "teal", Auto: true}
 		}
 		return nil
-	}
-	st.Account = func(name, _ string) *model.Account {
+	})
+	st.Accounts = readdeck.AccountFunc(func(name, _ string) *model.Account {
 		if name == "" {
 			name = "personal"
 		}
 		return &model.Account{Name: name, Color: "yellow"}
-	}
-	st.Project = func(cwd string) (*model.Project, string) {
+	})
+	st.Projects = readdeck.ProjectFunc(func(cwd string) (*model.Project, string) {
 		if strings.HasPrefix(cwd, "/work/shop") {
 			return projects["p1shop"], "/work/shop"
 		}
 		return nil, ""
-	}
-	st.ProjectByID = func(id string) *model.Project { return projects[id] }
-	st.Slow = func() (map[string]string, map[string]float64) {
+	})
+	st.ProjectByID = readdeck.ProjectByIDFunc(func(id string) *model.Project { return projects[id] })
+	st.Slow = readdeck.SlowFunc(func() (map[string]string, map[string]float64) {
 		return map[string]string{busy: "guard"}, map[string]float64{busy: 41.5}
-	}
-	st.Pet = func(a model.Agent) *model.Pet {
+	})
+	st.Pets = readdeck.PetFunc(func(a model.Agent) *model.Pet {
 		if a.ID == eggReady {
 			return &model.Pet{Stage: "egg", Ate: 5000, NextAt: 4000, Hearts: 2, Mood: "fed", Ready: true}
 		}
@@ -192,20 +193,20 @@ func hooks(st *store.Store) {
 				Hat: &model.PetHat{Shape: "beanie", Color: "pink"}, HatchedAt: at(1)}
 		}
 		return nil
-	}
-	st.Limits = func() []model.Limits {
+	})
+	st.Limits = readdeck.LimitsFunc(func() []model.Limits {
 		return []model.Limits{{Tool: "claude", Account: "work", Plan: "max", Level: "out", AsOf: at(9), Source: "statusline",
 			Windows: []model.LimitWindow{{ID: "seven_day", Label: "week", Minutes: 10080, Used: 100, ResetsAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), Level: "out", Hit: true},
 				{ID: "five_hour", Label: "5 hours", Minutes: 300, Level: "ok", Reset: true, Hidden: true},
 				{ID: "model_week:fable", Label: "Fable week", Model: "fable", Used: 85, ResetsAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), Level: "near", Reset: true}}}}
-	}
+	})
 	st.Notices = notices{{Kind: "telegram_approval", Count: 1, Since: at(11)}}
-	st.Machine = func() string { return "golden-mac" }
-	st.Remote = func() []model.Agent {
+	st.Machine = readdeck.MachineFunc(func() string { return "golden-mac" })
+	st.Remote = readdeck.RemoteFunc(func() []model.Agent {
 		return []model.Agent{{ID: "w2e4r6@attic", Title: "far away", Tool: "claude", Status: model.Idle, StatusSince: at(3),
 			Machine: "attic", MachineTag: "attic", Reachable: false, StartedAt: at(0), UpdatedAt: at(3), Rank: 50}}
-	}
-	st.StuckAfter = func() time.Duration { return 30 * time.Minute }
+	})
+	st.StuckAfter = readdeck.StuckAfterFunc(func() time.Duration { return 30 * time.Minute })
 }
 
 type notices []model.Notice
@@ -256,7 +257,8 @@ func newDeck(t *testing.T, fromFile bool) *deck {
 			st.Place(e.A.ID, slot)
 		}
 	}
-	hooks(st)
+	view := readdeck.New(st)
+	hooks(view)
 	ca, err := pki.LoadOrCreateCA(filepath.Join(dir, "ca.pem"), pki.FileKeystore{Dir: filepath.Join(dir, "keys")}, "golden")
 	if err != nil {
 		t.Fatal(err)
@@ -285,10 +287,10 @@ func newDeck(t *testing.T, fromFile bool) *deck {
 	lb, _ := links.Open("")
 	pos, _ := agentmap.Open("", "")
 	q := queue.Open(filepath.Join(dir, "prompt-queue.json"))
-	st.Queued = q.Agents
+	view.Queued = readdeck.QueuedFunc(q.Agents)
 	tl := traffic.New()
 	d.ctl = &fakeCtl{st: st}
-	d.srv = &server.Server{Store: st, Ctl: d.ctl, Static: fstest.MapFS{"settings.html": {Data: []byte("deck")}},
+	d.srv = &server.Server{Store: st, Deck: view, Ctl: d.ctl, Static: fstest.MapFS{"settings.html": {Data: []byte("deck")}},
 		WebSession: "golden-session", LocalAddr: "127.0.0.1:7340", Hats: &hats.Book{Path: filepath.Join(dir, "config.json")},
 		Pets: d.ctl, Devices: reg, CA: ca, Audit: &devices.Audit{Path: filepath.Join(dir, "audit.log")}, Tokens: toks,
 		Queue: q, Projects: &fakeProjects{}, Traffic: tl, Links: lb, Positions: pos}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -130,14 +131,14 @@ func (fakeProjectBook) ListProjects() []ProjectInfo {
 func TestSetProjectAPI(t *testing.T) {
 	s := linksDeck(t)
 	s.Projects = fakeProjectBook{}
-	s.Store.ProjectByID = func(id string) *model.Project {
+	s.DeckModel().ProjectByID = readdeck.ProjectByIDFunc(func(id string) *model.Project {
 		for _, p := range (fakeProjectBook{}).ListProjects() {
 			if p.ID == id {
 				return &model.Project{ID: p.ID, Name: p.Name}
 			}
 		}
 		return nil
-	}
+	})
 	project := func() string {
 		e, _ := s.Store.Get("low1")
 		return fmt.Sprint(e.ProjectSet, " ", e.ProjectID)
@@ -159,7 +160,7 @@ func TestSetProjectAPI(t *testing.T) {
 		}
 	}
 	s.Store.SetProject("low1", ptr("p02"))
-	for _, a := range s.Store.Snapshot().Agents {
+	for _, a := range s.DeckModel().Snapshot().Agents {
 		if a.ID == "low1" && (a.Project == nil || a.Project.Name != "Pond" || a.Rank != store.DefaultRank) {
 			t.Errorf("on the state: %+v %d", a.Project, a.Rank)
 		}

@@ -264,7 +264,7 @@ func hours(h float64) string {
 func (a *Admin) agents(w http.ResponseWriter, r *http.Request) {
 	var agents []model.Agent
 	if a.Store != nil {
-		agents = a.Store.Snapshot().Agents
+		agents = a.state().Agents
 	}
 	count := map[string]int{}
 	byAccount := map[string]int{}

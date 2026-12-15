@@ -29,8 +29,11 @@ type Done = struct{}
 
 // Parts is what the service works on.
 type Parts struct {
-	Store *store.Store // the deck: every agent and its rank, other machines' too
-	Links *links.Book  // nil: this deck keeps no links
+	Store *store.Store // this machine's agents: their ranks and projects are set here
+	// Deck is the deck's state (readmodel/deck): every agent and its rank,
+	// other machines' too, as the edit rule reads them.
+	Deck  interface{ Snapshot() model.State }
+	Links *links.Book // nil: this deck keeps no links
 	// FindProject is the id of the project with this id or name (nil: there
 	// are no projects).
 	FindProject func(ref string) (id string, ok bool)
@@ -83,9 +86,9 @@ func EditsAll(by access.Caller) bool {
 }
 
 // ranks is every agent on the deck (other machines' too) and its rank.
-func ranks(st *store.Store) map[string]int {
+func ranks(deck interface{ Snapshot() model.State }) map[string]int {
 	out := map[string]int{}
-	for _, a := range st.Snapshot().Agents {
+	for _, a := range deck.Snapshot().Agents {
 		out[a.ID] = a.Rank
 	}
 	return out
@@ -117,7 +120,7 @@ func (s *Service) change(by access.Caller, a, b string, link bool) error {
 	if err != nil {
 		return refused(err)
 	}
-	rs := ranks(p.Store)
+	rs := ranks(p.Deck)
 	if link { // a link is made between agents on the deck; any link can go
 		for _, id := range []string{a, b} {
 			if _, ok := rs[id]; !ok {
@@ -206,7 +209,7 @@ func mayEdit(p Parts, by access.Caller, id string, rank *int) error {
 	if all {
 		return nil
 	}
-	rs := ranks(p.Store)
+	rs := ranks(p.Deck)
 	if _, ok := rs[agent]; !ok {
 		return refused(ErrUnknownCaller)
 	}

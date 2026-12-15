@@ -11,6 +11,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -60,7 +61,8 @@ func TestHandoff(t *testing.T) {
 	}
 	st := store.New(filestore.AgentFile{Path: filepath.Join(home, "agents.json")}, "test", "0")
 	t.Cleanup(st.Close) // its delayed save is done before the folder goes
-	st.Account = accounts.Of
+	view := deck.New(st)
+	view.Accounts = deck.AccountFunc(accounts.Of)
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	id := store.NewID()
 	st.Add(&store.Entry{Session: store.Tmux("a-" + id), SessionID: sid, Transcript: src, Account: "work",
@@ -68,7 +70,7 @@ func TestHandoff(t *testing.T) {
 	if err := tmux.NewSession("a-"+id, dir, nil, []string{"sleep", "60"}); err != nil { // the out-of-usage Claude
 		t.Fatal(err)
 	}
-	if a := st.Snapshot().Agents[0].Account; a == nil || a.Name != "work" || a.Color != "yellow" {
+	if a := view.Snapshot().Agents[0].Account; a == nil || a.Name != "work" || a.Color != "yellow" {
 		t.Fatalf("account before: %+v", a)
 	}
 
@@ -90,7 +92,7 @@ func TestHandoff(t *testing.T) {
 	if b, _ := os.ReadFile(dst); string(b) != `{"type":"user"}`+"\n" {
 		t.Fatalf("transcript not copied: %q", b)
 	}
-	if a := st.Snapshot().Agents[0].Account; a == nil || a.Name != "personal" {
+	if a := view.Snapshot().Agents[0].Account; a == nil || a.Name != "personal" {
 		t.Fatalf("account after: %+v", a)
 	}
 	// Claude Code's default folder: CLAUDE_CONFIG_DIR unset, whatever the shell had.

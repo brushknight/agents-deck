@@ -20,7 +20,7 @@ func TestTelegramPromptShownWithoutPaths(t *testing.T) {
 	prompt := "[Telegram] 1 message, 1 file 1. 26 Nov 2026 14:58: the logs " +
 		"file: " + filepath.Join(home, "telegram", "default", "inbox", "2026-11-26", "145800-7", "01-payments-1105.log")
 	s.Update("k3f9a2", func(e *Entry) bool { e.A.LastPrompt = prompt; return true })
-	for _, a := range s.Snapshot().Agents {
+	for _, a := range snapshotOf(s).Agents {
 		if a.ID != "k3f9a2" {
 			continue
 		}

@@ -20,11 +20,13 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
+	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/ble"
 	"github.com/brushknight/agents-deck/backend/internal/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/link"
+	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 	"github.com/brushknight/agents-deck/backend/internal/service"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -79,7 +81,11 @@ type Admin struct {
 	Started  time.Time // when the service started
 	Demo     bool      // serve --demo: pretend ports, boards and releases
 
-	Store   *store.Store
+	Store *store.Store
+	// Deck is the state the screens show (readmodel/deck), which the
+	// agent counts, a project's day and the diagnostics read. nil: the
+	// store's agents with no other source.
+	Deck    *deck.Model
 	Devices *devices.Registry
 	Config  string // config.json
 	DataDir string // the service's data folder
@@ -293,3 +299,11 @@ func (a *Admin) background(fn func()) {
 // Wait waits for background work started by requests (the firmware catalog,
 // an update check's download). Tests call it before their folders go.
 func (a *Admin) Wait() { a.bg.Wait() }
+
+// state is the deck's state, as the screens show it.
+func (a *Admin) state() model.State {
+	if a.Deck != nil {
+		return a.Deck.Snapshot()
+	}
+	return deck.New(a.Store).Snapshot()
+}

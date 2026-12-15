@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
@@ -46,7 +47,7 @@ func newQueueServer(t *testing.T, path string) (*Server, *turnCtl, map[string]st
 	ctl := &turnCtl{mcpCtl: mcpCtl{st: s.Store}}
 	s.Ctl = ctl
 	s.Queue = queue.Open(path)
-	s.Store.Queued = s.Queue.Agents
+	s.DeckModel().Queued = readdeck.QueuedFunc(s.Queue.Agents)
 	s.Audit = &devices.Audit{Path: filepath.Join(t.TempDir(), "audit.log")}
 	return s, ctl, tok
 }
@@ -73,8 +74,8 @@ func TestQueueDeliversInOrderAfterEachTurn(t *testing.T) {
 			t.Fatalf("queue %s: %d %v", text, code, out)
 		}
 	}
-	if a, _ := s.Store.Get("busy"); s.Store.Snapshot().Agents[agentIndex(s, "busy")].Queued != 2 || a.A.Status != model.Running {
-		t.Fatalf("queued count: %+v", s.Store.Snapshot().Agents)
+	if a, _ := s.Store.Get("busy"); s.DeckModel().Snapshot().Agents[agentIndex(s, "busy")].Queued != 2 || a.A.Status != model.Running {
+		t.Fatalf("queued count: %+v", s.DeckModel().Snapshot().Agents)
 	}
 	now := time.Now()
 	s.deliver(now)
@@ -105,7 +106,7 @@ func TestQueueDeliversInOrderAfterEachTurn(t *testing.T) {
 }
 
 func agentIndex(s *Server, id string) int {
-	for i, a := range s.Store.Snapshot().Agents {
+	for i, a := range s.DeckModel().Snapshot().Agents {
 		if a.ID == id {
 			return i
 		}

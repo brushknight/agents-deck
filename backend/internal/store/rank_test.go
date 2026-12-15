@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -64,21 +65,23 @@ func TestSetProject(t *testing.T) {
 	s := New(nil, "test", "0")
 	garden := &model.Project{ID: "p01", Name: "Garden app"}
 	pond := &model.Project{ID: "p02", Name: "Pond"}
-	s.Project = func(cwd string) (*model.Project, string) {
-		if cwd == "/garden" {
-			return garden, cwd
-		}
-		return nil, ""
-	}
-	s.ProjectByID = func(id string) *model.Project {
-		if id == "p02" {
-			return pond
-		}
-		return nil
+	projects := func(m *deck.Model) {
+		m.Projects = deck.ProjectFunc(func(cwd string) (*model.Project, string) {
+			if cwd == "/garden" {
+				return garden, cwd
+			}
+			return nil, ""
+		})
+		m.ProjectByID = deck.ProjectByIDFunc(func(id string) *model.Project {
+			if id == "p02" {
+				return pond
+			}
+			return nil
+		})
 	}
 	s.Add(&Entry{A: model.Agent{ID: "a1", Cwd: "/garden"}})
 	project := func() string {
-		a := s.Snapshot().Agents[0]
+		a := snapshotOf(s, projects).Agents[0]
 		if a.Project == nil {
 			return "none " + a.ProjectFolder
 		}

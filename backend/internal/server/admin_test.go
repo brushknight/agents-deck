@@ -229,7 +229,7 @@ func (n fixedNotices) Notices() []model.Notice { return n }
 func TestStateNotices(t *testing.T) {
 	s, _ := newTestServer()
 	since := time.Date(2026, 12, 4, 9, 12, 0, 0, time.UTC)
-	s.Store.Notices = fixedNotices{{Kind: model.NoticeTelegramApproval, Count: 1, Since: since}}
+	s.DeckModel().Notices = fixedNotices{{Kind: model.NoticeTelegramApproval, Count: 1, Since: since}}
 	want := `"notices":[{"kind":"telegram_approval","count":1,"since":"2026-12-04T09:12:00Z"}]`
 	if w := do(s.DeviceHandler(), "GET", "/v1/state", "", map[string]string{"Device": "viewer"}); w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 		t.Errorf("device: %d %s", w.Code, w.Body.String())
@@ -237,7 +237,7 @@ func TestStateNotices(t *testing.T) {
 	if w := do(s.UnixHandler(nil), "GET", "/v1/state", "", nil); !strings.Contains(w.Body.String(), want) {
 		t.Errorf("socket: %s", w.Body.String())
 	}
-	s.Store.Notices = fixedNotices{}
+	s.DeckModel().Notices = fixedNotices{}
 	if w := do(s.UnixHandler(nil), "GET", "/v1/state", "", nil); strings.Contains(w.Body.String(), "notices") {
 		t.Errorf("nothing waits: %s", w.Body.String())
 	}

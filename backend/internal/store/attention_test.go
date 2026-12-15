@@ -48,7 +48,7 @@ func setStatus(s *Store, id string, st model.Status) {
 // spots: agent id -> spot, for every agent with one.
 func spots(s *Store) map[string]int {
 	out := map[string]int{}
-	for _, a := range s.Snapshot().Agents {
+	for _, a := range snapshotOf(s).Agents {
 		if a.AttentionSlot != 0 {
 			out[a.ID] = a.AttentionSlot
 		}

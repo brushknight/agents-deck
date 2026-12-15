@@ -17,6 +17,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/linkset"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hierarchyget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/linklist"
+	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -56,8 +57,11 @@ func newBus(t *testing.T, p Parts) (*bus.Bus, Parts) {
 			return "", false
 		}
 	}
+	if p.Deck == nil {
+		p.Deck = deck.New(p.Store)
+	}
 	if p.Agents == nil {
-		p.Agents = func(access.Caller) []model.Agent { return p.Store.Snapshot().Agents }
+		p.Agents = func(access.Caller) []model.Agent { return p.Deck.Snapshot().Agents }
 	}
 	p.Now = func() time.Time { return now }
 	b := bus.New(nil, nil, nil)
@@ -279,7 +283,7 @@ func TestService_Hierarchy(t *testing.T) {
 	hidden := Parts{Store: p.Store, Links: p.Links, Agents: func(by access.Caller) []model.Agent {
 		asked = by
 		var out []model.Agent
-		for _, a := range p.Store.Snapshot().Agents {
+		for _, a := range p.Deck.Snapshot().Agents {
 			if a.ID != "low1" {
 				out = append(out, a)
 			}

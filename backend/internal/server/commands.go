@@ -10,6 +10,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	linksvc "github.com/brushknight/agents-deck/backend/internal/application/services/link"
 	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
@@ -34,6 +35,7 @@ func (s *Server) commands() *bus.Bus {
 		}
 		agentsvc.RegisterDeck(s.bus, agentsvc.NewDeck(s.deckParts))
 		queuesvc.Register(s.bus, s.queueService())
+		readdeck.Register(s.bus, s.DeckModel())
 		linksvc.Register(s.bus, s.linkService())
 		agentsvc.RegisterStarts(s.bus, agentsvc.NewStarts(s.startParts))
 		projectsvc.Register(s.bus, projectsvc.NewService(func() controller.ProjectBook { return s.Projects }))
@@ -46,6 +48,7 @@ func (s *Server) linkService() *linksvc.Service {
 	return linksvc.NewService(func() linksvc.Parts {
 		return linksvc.Parts{
 			Store:       s.Store,
+			Deck:        s.DeckModel(),
 			Links:       s.Links,
 			FindProject: s.findProject,
 			Agents: func(by access.Caller) []model.Agent { // as GET /v1/state gives them to by
@@ -53,7 +56,8 @@ func (s *Server) linkService() *linksvc.Service {
 				if viewer == "" {
 					viewer = "local"
 				}
-				return s.View(s.Store.Snapshot(), viewer).Agents
+				d := s.DeckModel()
+				return d.View(d.Snapshot(), viewer).Agents
 			},
 			Now: time.Now,
 		}

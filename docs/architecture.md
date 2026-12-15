@@ -121,6 +121,10 @@ Test files are not checked: a test may import what it needs to set the code up.
 - **Results** are the shapes the API sends, in `application/ports/out/results/`: `StateResult`,
   `AgentResult`. Their JSON stays byte for byte what clients get today.
 - **Read models** in `application/readmodel/` build what screens read: the deck snapshot and the agent map.
+  The deck's is in: `readmodel/deck` builds the state from the store's agents and one typed source per
+  part (hats, accounts, projects, queue counts, pets, background mode, limits, notices, other machines,
+  the stuck rule), and shows each caller its view of the magic trick. `GET /v1/state` asks it through
+  the `deckstate` query; until the state has its own result type, the query answers `model.State`.
 - **Errors** a transport can see are sentinels in `application/apperrors`. The rule errors are declared in
   the domain, beside the rule that returns them, and `apperrors` re-exports them, so a transport imports
   one package. Their sentences stay as they are today. The first are in: `domain/agent` declares the

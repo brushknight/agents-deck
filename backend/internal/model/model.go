@@ -158,7 +158,7 @@ type Agent struct {
 	LastActive    time.Time  `json:"lastActive,omitzero"` // its latest message sent or received (zero: not known yet)
 	OutUntil      time.Time  `json:"outUntil,omitzero"`   // its account (or its model) is out of usage until then (zero: not out)
 	// Stuck: working or waiting with no status change for "stuck after"
-	// (store.Stuck).
+	// (readmodel/deck.Stuck).
 	Stuck bool `json:"stuck"`
 	// Rank: 0 to 100, 50 until it is set (store.SetRank): the hierarchy and
 	// who may edit. The agent map's lines follow positions, not ranks.
