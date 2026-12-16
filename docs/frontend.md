@@ -105,6 +105,16 @@ backend/internal/infrastructure/httpserver/web/static/
   atoms/  molecules/  organisms/  templates/  pages/
 ```
 
+What has moved so far: the agent details (`organisms/AgentDetails.js`, the first component, used by
+the sidebar and the agent's page) and what it needs: `atoms/` (`dom.js`, the DOM builders; `icon.js`;
+`sprite.js`, the critter and the pet; `swatch.js`; `TwoStepButton.js`), `molecules/` (`QueueList.js`,
+`PromptBox.js`, `AgentNumbers.js`, `LimitRow.js`), `organisms/HatPicker.js` and `rules/` (`agent.js`,
+`time.js`, `words.js`). The art is still at the top of `static/` (`deck-core.js`, `pets.js`,
+`pet-poses.js`), and so is the rest of the page in `settings.js`, which imports the moved files. They
+load as native ES modules (`<script type="module">`), served as `text/javascript` under the
+dashboard's CSP; a component's stylesheet (`organisms/AgentDetails.css`) is linked from
+`settings.html` after `settings.css`, since the CSP allows no style element.
+
 | rule | plain JS now | React later |
 |---|---|---|
 | one component per file, named after it | `atoms/StatusPill.js` exports `StatusPill` | `atoms/StatusPill.tsx` |
@@ -141,9 +151,14 @@ longer needed and says which to delete, and when a file has fewer colour literal
 it asks for the lower number. A file inside a layer folder never gets a line. In CI,
 `.github/scripts/ui-allowlist-shrinks.sh` fails a pull request that adds a line or raises a count.
 
-**Web.** No guard yet. When the dashboard's files move into the layer folders, a Go test reads their
-`import` lines and checks the same table, with its own allowlist; after the React port, ESLint
-boundaries do it. Until then the rules here hold by review.
+**Web.** `TestLayers` in `backend/internal/infrastructure/httpserver/web/modules_test.go` reads the
+`import` lines of every file in `rules/`, `atoms/`, `molecules/` and `organisms/`: each imports only
+its own layer and the ones below (the art at the top of `static/` counts as below them all), never
+`settings.js`; none of them calls `fetch`, opens an `EventSource` or touches `window`, `location` or
+`localStorage`; `rules/` never touches `document`. `TestModulesServed` checks that every import names
+a file that is there, and that each script and stylesheet is served with its content type and the
+CSP. The rest of `settings.js` holds by review until it moves; after the React port, ESLint boundaries
+do it.
 
 ## Proof for UI pull requests
 

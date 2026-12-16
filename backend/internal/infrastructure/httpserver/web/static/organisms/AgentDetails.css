@@ -1,0 +1,157 @@
+.abbody { min-height: 100%; display: flex; flex-direction: column; gap: 10px; padding: 22px 28px 18px; }
+/* head: critter, tool · account, ×; the name with its state; what it's on */
+.abtop { display: flex; align-items: flex-start; gap: 12px; }
+.abpic { width: 52px; flex: none; --body: var(--bar-ink); --cut: var(--orange); }
+.abpic .spr { width: 52px; }
+/* its pet, in ink on the orange like the critter; outlined on hover */
+.abpet { width: 52px; height: 52px; flex: none; background: transparent; border: 0; border-radius: 0; padding: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer; }
+.abpet:hover { box-shadow: inset 0 0 0 2px var(--bar-ink); }
+.abpic .abpet .spr.pet { width: 40px; }
+/* beside it: tool · branch, the pet's name · stage · level, its bar */
+.abhd { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.abpetln { font-size: 11px; line-height: 16px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.abpetln[hidden], .abprog[hidden] { display: none; }
+.abprog { display: flex; align-items: center; gap: 8px; margin-top: 3px; font-size: 10px; line-height: 14px; letter-spacing: 0.1em; text-transform: uppercase; }
+.abpbar { flex: 1; min-width: 40px; height: 4px; background: rgba(10, 10, 10, 0.22); }
+.abpbar i { display: block; height: 100%; background: var(--bar-ink); }
+.abptx { flex: none; white-space: nowrap; }
+.abmeta { margin-top: 4px; font-size: 11px; line-height: 16px; letter-spacing: 0.12em; text-transform: uppercase; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.abmeta .sw { display: inline-block; width: 9px; height: 9px; border: 1px solid var(--bar-ink); flex: none; }
+.abx { margin-left: auto; width: 32px; height: 32px; flex: none; display: flex; align-items: center; justify-content: center; border: 2px solid var(--bar-ink); background: transparent; color: var(--bar-ink); cursor: pointer; border-radius: 0; padding: 0; }
+.abx:hover { background: var(--bar-ink); color: var(--orange); }
+.abnmrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 2px; min-width: 0; }
+.abname { margin: 0; font-size: 40px; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.abname:focus { outline: none; }
+.abtag { flex: none; background: var(--bar-ink); color: var(--orange); font-size: 11px; line-height: 14px; letter-spacing: 0.1em; text-transform: uppercase; padding: 5px 9px; font-weight: 700; white-space: nowrap; }
+.abtag.off { background: transparent; color: var(--bar-ink); box-shadow: inset 0 0 0 2px var(--bar-ink); }
+.absum { font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.absum[hidden] { display: none; }
+
+/* labels, the question, the command */
+.ablbl { margin-top: 8px; font-size: 11px; line-height: 14px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 700; }
+.dimx { font-weight: 400; }
+.abqn { font-size: 19px; line-height: 1.3; margin-top: -4px; overflow-wrap: anywhere; }
+.abcmd { margin: 0; background: var(--bar-ink); color: var(--text); padding: 12px 14px; font: inherit; font-size: 13px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
+.abcmd[hidden] { display: none; }
+.abcmd .pr { color: var(--orange); }
+.abcmd .sub2 { color: var(--muted); }
+.abctxl { margin: -4px 0 0; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.abplain { margin: -4px 0 0; font-size: 13px; line-height: 18px; }
+.abplain[hidden] { display: none; }
+.ablast { margin: -4px 0 0; font-family: var(--f-text); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere;
+  white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 20; -webkit-box-orient: vertical; overflow: hidden; }
+.ablast.open { display: block; -webkit-line-clamp: unset; }
+.abmore { align-self: flex-start; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700; margin-top: -4px; }
+.abmore[hidden] { display: none; }
+.abbottom > .abown { margin-top: 0; }
+
+/* answers: the suggested one filled black */
+.abopts { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.abopt { display: flex; align-items: center; gap: 12px; width: 100%; border: 2px solid var(--bar-ink); background: transparent; color: var(--bar-ink); padding: 9px 12px;
+  font: 500 13px/1.3 var(--f-mono); text-align: left; cursor: pointer; border-radius: 0; }
+.abopt:hover:not(:disabled) { background: rgba(10, 10, 10, 0.1); }
+.abopt:disabled { opacity: 0.55; cursor: default; }
+.abopt .k { flex: none; width: 24px; height: 24px; border: 2px solid currentColor; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; }
+.abopt .h2 { opacity: 0.75; }
+.abopt .h { margin-left: auto; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.75; }
+.abopt.p { background: var(--bar-ink); color: var(--orange); box-shadow: 4px 4px 0 rgba(10, 10, 10, 0.35); }
+.abopt.p:hover:not(:disabled) { background: #222; }
+
+/* your own text: a field joined to its button */
+.abown { display: flex; align-items: stretch; border: 2px solid var(--bar-ink); margin-top: 4px; }
+.abown input[type="text"] { flex: 1; min-width: 0; height: 40px; border: 0; background: transparent; color: var(--bar-ink); font: 500 12px var(--f-mono); padding: 0 12px; }
+.abown input::placeholder { color: var(--bar-ink); opacity: 0.7; }
+.abown input[type="text"]:focus-visible { outline: none; background: rgba(255, 255, 255, 0.14); }
+.abown .go { flex: none; border: 0; border-radius: 0; background: var(--bar-ink); color: var(--orange); padding: 0 14px; font: 700 12px var(--f-mono); text-transform: uppercase; letter-spacing: 0.1em; cursor: pointer; }
+.abown.dark { background: var(--bar-ink); }
+.abown.dark input[type="text"] { color: var(--text); }
+.abown.dark input::placeholder { color: var(--muted); opacity: 1; }
+.abown.dark input[type="text"]:focus-visible { background: #1a1a1a; }
+.abown.dark .go { background: var(--orange); color: var(--bar-ink); }
+
+/* the queue */
+.abq { display: flex; flex-direction: column; gap: 4px; }
+.abq:empty { display: none; }
+.abqd { font-size: 12px; line-height: 18px; display: flex; gap: 8px; align-items: center; min-width: 0; }
+.abqd .k2 { flex: none; background: var(--bar-ink); color: var(--orange); padding: 1px 6px; font-weight: 700; }
+.abqd .qt { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.abu { flex: none; border: 0; background: none; padding: 0; color: var(--bar-ink); font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* bottom: the numbers, then the actions and the keys */
+.abbottom { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding-top: 18px; }
+.abnums { padding-top: 12px; border-top: 2px solid var(--bar-ink); display: flex; flex-direction: column; gap: 8px; }
+.abctxh { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; text-transform: lowercase; }
+.abctxh small { font-size: 11px; margin-left: 6px; }
+.abticks { display: flex; gap: 3px; height: 10px; }
+.abticks i { flex: 1; background: rgba(10, 10, 10, 0.22); }
+.abticks i.on { background: var(--bar-ink); }
+.abnums dl { margin: 2px 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px; }
+.abnums dt { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.75; }
+.abnums dd { margin: 0; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.abnums dd small { font-size: 10px; font-weight: 400; }
+.abacts { display: flex; gap: 8px; align-items: center; padding-top: 4px; }
+.abacts .btn { height: auto; border: 2px solid var(--bar-ink); padding: 6px 12px; font-size: 11px; line-height: 16px; letter-spacing: 0.12em; font-weight: 700; color: var(--bar-ink); background: transparent; }
+.abacts .btn:hover:not(:disabled) { background: var(--bar-ink); color: var(--orange); border-color: var(--bar-ink); }
+/* Panel view's Back: square, like the other actions */
+.abacts .btn.sq { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.abacts .btn.sq[hidden] { display: none; }
+.abpetrow { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.abhearts { display: inline-flex; gap: 2px; flex: none; }
+.abhearts svg { width: 14px; height: 12px; display: block; }
+.abhearts[hidden] { display: none; }
+.abfull { font-size: 11px; line-height: 16px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; text-decoration: underline; color: var(--bar-ink); padding: 8px 0; }
+.abfull:hover { text-decoration-thickness: 2px; }
+.abnote { margin: 0; font-size: 12px; line-height: 16px; }
+.abnote:empty { display: none; }
+.abnote.err { font-weight: 700; }
+.abhint { font-size: 10px; letter-spacing: 0.06em; opacity: 0.7; }
+.abusage { display: flex; flex-direction: column; gap: 4px; padding-bottom: 10px; margin-bottom: 2px; border-bottom: 1px solid rgba(10, 10, 10, 0.22); }
+.abusage .urow, .abusage .urow .k, .abusage .urow .p, .abusage .urow .t { color: inherit; }
+.abusage .urow .k, .abusage .urow .t { opacity: 0.75; }
+.abusage .urow.near .p, .abusage .urow.low .p { font-weight: 700; }
+.abusage .urow.out .p { background: var(--bar-ink); color: var(--orange); }
+.abusage .umeter i { width: 5px; background: rgba(10, 10, 10, 0.22); }
+.abusage .umeter i.on { background: var(--bar-ink); }
+.uhint { font-size: 11px; line-height: 16px; font-weight: 700; margin-top: 2px; }
+
+/* ---------- wide: the agent's page (#agent/<id>) ----------
+   The same orange organism in two columns (design board AD-01b): its blocks
+   on the left; the numbers and More on the right. Beside it the page keeps
+   the deck in small and Next waiting. Narrow rooms stack the two columns. */
+.agentrow { container: agentrow / inline-size; align-items: stretch; }
+.abbody.wide { flex: 1; min-width: 0; min-height: 0; flex-direction: row; gap: 28px; margin: 0 6px 6px 0;
+  background: var(--orange); color: var(--bar-ink); font-family: var(--f-mono); border: 2px solid var(--bar-ink); box-shadow: 6px 6px 0 var(--bar-ink); }
+.wcol { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.wside { width: 290px; flex: none; display: flex; flex-direction: column; gap: 18px; border-left: 2px solid var(--bar-ink); padding-left: 24px; min-width: 0; }
+@container agentrow (max-width: 960px) {
+  .abbody.wide { flex-direction: column; gap: 18px; }
+  .wside { width: auto; border-left: 0; padding-left: 0; border-top: 2px solid var(--bar-ink); padding-top: 14px; }
+}
+.abbody.wide .abbottom { padding-top: 14px; }
+/* the critter is a button: it opens the hat picker under the head */
+.abcrit:disabled { cursor: default; }
+.abcrit:disabled:hover { box-shadow: none; }
+.abcrit[aria-expanded="true"] { box-shadow: inset 0 0 0 2px var(--bar-ink); }
+.abbody.wide .hatpick { margin-top: 0; }
+/* the prompt box's second button: stop the turn, then send */
+.abown .go.now { background: transparent; color: var(--bar-ink); box-shadow: inset 2px 0 0 var(--bar-ink); }
+.abown.dark .go.now { color: var(--orange); box-shadow: inset 2px 0 0 var(--orange); }
+/* the queue held by the CPU guard */
+.abqd.abheld .qt { white-space: normal; }
+/* the four numbers, big, over the context's ticks */
+.abnums.wide { border-top: 0; padding-top: 0; }
+.abnums dl.big4 { margin: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+.abnums .big4 dd { font-size: 26px; line-height: 1.15; }
+.abnums .big4 small { display: block; font-size: 10px; line-height: 14px; opacity: 0.8; overflow-wrap: anywhere; }
+/* More: Continue on another account, Telegram here, Stop */
+.abmore2 { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 2px solid var(--bar-ink); }
+.abmore2 .ablbl { margin-top: 0; }
+.mrow { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+.mt { font-size: 10px; line-height: 14px; letter-spacing: 0.06em; opacity: 0.75; }
+.abmore2 .btn { height: auto; border: 2px solid var(--bar-ink); padding: 6px 12px; font-size: 11px; line-height: 16px; letter-spacing: 0.12em; font-weight: 700; color: var(--bar-ink); background: transparent; }
+.abmore2 .btn:hover:not(:disabled) { background: var(--bar-ink); color: var(--orange); border-color: var(--bar-ink); }
+.abmore2 .btn.d { border-style: dashed; }
+.abmore2 .btn.armed { background: var(--bar-ink); color: var(--orange); border-style: solid; }
+.abmore2 .tgherewrap { color: var(--ink); }
+.abbody.wide :focus-visible { outline: 2px solid var(--bar-ink); outline-offset: 2px; }
+.abbody.wide .abown input:focus-visible { outline: none; }
