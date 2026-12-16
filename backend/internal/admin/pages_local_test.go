@@ -313,10 +313,11 @@ func TestAgentRestartRoutes(t *testing.T) {
 			t.Errorf("%s %s: %d %s", c.path, c.body, code, body)
 		}
 	}
-	for path, want := range map[string]string{
-		"/admin/v1/agents/a1/restart": `{"id":"a1","title":"fix it","result":"restarted"}`,
-		"/admin/v1/agents/a9/restart": `{"id":"a9","result":""}`,
+	for _, g := range [][2]string{
+		{"/admin/v1/agents/a1/restart", `{"id":"a1","title":"fix it","result":"restarted"}`},
+		{"/admin/v1/agents/a9/restart", `{"id":"a9","result":""}`},
 	} {
+		path, want := g[0], g[1]
 		if code, _, body := p.call(t, "GET", path, ""); code != 200 || strings.TrimSpace(body) != want {
 			t.Errorf("GET %s: %d %s", path, code, body)
 		}
