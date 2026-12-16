@@ -1,0 +1,97 @@
+{
+  "now": "2026-11-24T14:12:00Z",
+  "agents": {
+    "starting": {
+      "agentMetaLine": "starting",
+      "agentPillLabel": "starting · 3m"
+    },
+    "running-edit": {
+      "agentMetaLine": "edit · 41% ctx",
+      "agentPillLabel": "running · 38m"
+    },
+    "running-thinking": {
+      "agentMetaLine": "working · 10% ctx",
+      "agentPillLabel": "running · 5m"
+    },
+    "running-webfetch": {
+      "agentMetaLine": "fetch · 25% ctx",
+      "agentPillLabel": "running · 2m"
+    },
+    "running-task": {
+      "agentMetaLine": "task · 60% ctx",
+      "agentPillLabel": "running · 12m"
+    },
+    "running-subagents": {
+      "agentMetaLine": "3 subagents · 70% ctx",
+      "agentPillLabel": "running · 20m"
+    },
+    "waiting-no-prompt": {
+      "agentMetaLine": "needs you",
+      "agentPillLabel": "needs you · 3m"
+    },
+    "waiting-permission": {
+      "agentMetaLine": "allow run?",
+      "agentPillLabel": "needs you · 3m"
+    },
+    "waiting-permission-bare": {
+      "agentMetaLine": "allow?",
+      "agentPillLabel": "needs you · 1m"
+    },
+    "waiting-question-options": {
+      "agentMetaLine": "pick 1 of 3",
+      "agentPillLabel": "store · question 1 of 2"
+    },
+    "waiting-question-no-options": {
+      "agentMetaLine": "question",
+      "agentPillLabel": "needs you · 2m"
+    },
+    "waiting-free-text": {
+      "agentMetaLine": "needs input",
+      "agentPillLabel": "needs you · 7m"
+    },
+    "idle-5m": {
+      "agentMetaLine": "done · 5m ago",
+      "agentPillLabel": "idle · 5m"
+    },
+    "idle-3h": {
+      "agentMetaLine": "done · 3h ago",
+      "agentPillLabel": "idle · 3h"
+    },
+    "idle-30h": {
+      "agentMetaLine": "done · 1d ago",
+      "agentPillLabel": "idle · 1d"
+    },
+    "hungry": {
+      "agentMetaLine": "hungry · feed me",
+      "agentPillLabel": "hungry · 3m"
+    },
+    "exited-3h": {
+      "agentMetaLine": "exited",
+      "agentPillLabel": "exited · 3h"
+    },
+    "exited-30h": {
+      "agentMetaLine": "exited",
+      "agentPillLabel": "exited · 1d"
+    },
+    "exited-resumable": {
+      "agentMetaLine": "ended · resumable",
+      "agentPillLabel": "exited · 2d"
+    },
+    "exited-lost": {
+      "agentMetaLine": "lost with tmux",
+      "agentPillLabel": "lost with tmux · 1h"
+    },
+    "error": {
+      "agentMetaLine": "api 529 overloaded · retrying",
+      "agentPillLabel": "error"
+    },
+    "error-no-message": {
+      "agentMetaLine": "error",
+      "agentPillLabel": "error"
+    },
+    "status-unknown": {
+      "agentMetaLine": "done · 10m ago",
+      "agentPillLabel": "idle · 10m"
+    }
+  }
+}
