@@ -459,7 +459,14 @@ why:
   which have no query yet;
 - agent restarts (`restart.go`), MCP tokens (`mcp.go`), pairing a device (`pair`), the CPU page and the
   status line (`SystemNow`), and the jobs list and its events: each has its service already (agent,
-  device, cpuguard, firmware) and becomes a query or command there (M04c).
+  device, cpuguard, firmware) and becomes a query or command there (M04c);
+- the adapters the services reach this computer and the running service through: the settings `Host`
+  (`settingsHost`), the diagnostics report's `deckFacts`, the status of the service controls
+  (`adminLogin`, `adminCLI`, `adminFolder`, `adminTray`) and the boards desk's `Host` (`boardHost`).
+  The status line and the report read the desk's rows through one-line forwarders (`deviceRows`,
+  `portRows`). They are wiring, and stay until the composition root (`internal/app`);
+- the demo wiring of `serve --demo` (`demo.go`, `demoble.go`): its made-up boards, ports, flasher,
+  release and Bluetooth; wiring too, until `internal/app`.
 
 ### Tail: the composition root and the folder moves
 
