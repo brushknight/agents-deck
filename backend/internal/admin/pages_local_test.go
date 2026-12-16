@@ -364,6 +364,15 @@ func TestMCPTokenRoutes(t *testing.T) {
 	if err != nil || fi.Mode().Perm() != 0o600 || bytes.Contains(file, []byte(made.Token)) {
 		t.Errorf("mcp-tokens.json: %v %v\n%s", fi.Mode(), err, file)
 	}
+	// The file is replaced whole (a new file renamed over it), never
+	// rewritten in place, so a crash leaves the old list or the new one.
+	if code, _, _ := p.call(t, "POST", "/admin/v1/mcp/tokens", `{"name":"phone"}`); code != 200 {
+		t.Fatalf("second token: %d", code)
+	}
+	if fi2, err := os.Stat(p.a.Tokens.Path); err != nil || os.SameFile(fi, fi2) || fi2.Mode().Perm() != 0o600 {
+		t.Errorf("mcp-tokens.json was written in place: %v", err)
+	}
+	p.call(t, "POST", "/admin/v1/mcp/tokens/phone/remove", "")
 	for _, c := range []struct{ path, body, want string }{
 		{"/admin/v1/mcp/tokens", `{"name":"laptop"}`, ""},
 		{"/admin/v1/mcp/tokens", `{"name":"x","scope":"root"}`, ""},
@@ -385,8 +394,8 @@ func TestMCPTokenRoutes(t *testing.T) {
 	if bytes.Contains(audit, []byte(made.Token)) || strings.Contains(p.logs.String(), made.Token) {
 		t.Errorf("the token leaked:\naudit %s\nlog %s", audit, p.logs.String())
 	}
-	if n := len(p.lines(t)); n != 8 {
-		t.Errorf("%d audit lines for 8 calls", n)
+	if n := len(p.lines(t)); n != 10 {
+		t.Errorf("%d audit lines for 10 calls", n)
 	}
 	p.a.Tokens = nil
 	for _, c := range [][2]string{{"GET", "/admin/v1/mcp"}, {"POST", "/admin/v1/mcp/tokens"}, {"POST", "/admin/v1/mcp/tokens/laptop/bogus"}} {
@@ -486,6 +495,23 @@ func TestPagesOnTheBus(t *testing.T) {
 		"GET /admin/v1/events"} {
 		if !names[n] {
 			t.Errorf("%s is not on the bus", n)
+		}
+	}
+}
+
+// A refused caller's body is never read: not the restart's options, not a
+// new token's name, not a pairing request.
+func TestPagesBodyUnreadWhenRefused(t *testing.T) {
+	p := pagesRig(t)
+	p.a.Caller = func(*http.Request) access.Caller {
+		return access.Caller{Kind: access.KindDevice, Name: "desk-panel"}.Holding(access.Admin, access.Network)
+	}
+	for _, path := range []string{"/admin/v1/agents/a1/restart", "/admin/v1/agents/restart-idle", "/admin/v1/mcp/tokens", "/admin/v1/pair"} {
+		body := &countReader{r: bytes.NewReader([]byte(`{"force":true,"dry":true,"name":"laptop"}`))}
+		w := httptest.NewRecorder()
+		p.listener.ServeHTTP(w, httptest.NewRequest("POST", path, body))
+		if w.Code != 403 || body.n != 0 {
+			t.Errorf("%s: %d, %d bytes read", path, w.Code, body.n)
 		}
 	}
 }
