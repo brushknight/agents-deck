@@ -95,7 +95,7 @@ func mcpDo[M bus.Message, R any](s *Server, who devices.Device, route mcpRoute, 
 	}
 	// The line is the route's, written here; the bus leaves it to its
 	// caller, as it does for the API's own requests.
-	ctx := context.WithValue(mcpContext(), auditedKey{}, true)
+	ctx := httpapi.WithAudited(mcpContext())
 	r, err = bus.Send[M, R](ctx, s.commands(), m)
 	status, note := httpapi.StatusOf(err), ""
 	if err == nil && answer != nil {

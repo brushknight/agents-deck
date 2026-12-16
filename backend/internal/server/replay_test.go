@@ -83,8 +83,7 @@ var routeHolders = map[string][]string{
 	"internal/server.apiRoutes":                 {"Routes"},
 	"internal/infrastructure/httpserver.Routes": {"Routes"},
 	"internal/server.DeviceHandler":             {"api"},
-	"internal/server.webHandler":                {"api"},
-	"internal/server.LocalHandler":              {"webHandler"},
+	"internal/server.LocalHandler":              {"api"},
 	"internal/server.UnixHandler":               {"api"},
 	"cmd/agentctl.listen":                       {"LocalHandler", "DeviceHandler"},
 	"cmd/agentctl.unixHandler":                  {"UnixHandler"},
@@ -99,8 +98,8 @@ var routeNames = map[string]bool{
 // allowedWriters are the deck's own types with a WriteHeader method: each
 // wraps a listener's real writer to read the status it answered.
 var allowedWriters = map[string]string{
-	"internal/server.statusWriter": "the listeners' audit reads the status (audited)",
-	"internal/link.statusWriter":   "a board's firmware download reads the status",
+	"internal/infrastructure/httpserver.statusWriter": "the listeners' audit reads the status (Audit.Audited)",
+	"internal/link.statusWriter":                      "a board's firmware download reads the status",
 }
 
 // testHelpers are packages of helpers for tests that may import httptest:

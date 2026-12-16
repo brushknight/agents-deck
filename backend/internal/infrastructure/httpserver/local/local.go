@@ -4,9 +4,9 @@
 // a login code for the dashboard, the Telegram bridge). The network
 // listener and the dashboard never serve them.
 //
-// The socket itself, its file permissions and the routes it shares with
-// the other listeners (/v1, /admin/v1) are still in internal/server, which
-// puts these routes on its mux.
+// Socket is the socket's handler: these routes, the hooks, and the routes
+// it shares with the other listeners (/v1, /admin/v1). The socket's file
+// and its permissions are httpserver.ServeUnix's.
 package local
 
 import (

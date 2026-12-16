@@ -1,15 +1,12 @@
 package server
 
 import (
-	"context"
 	"log"
-	"net/http"
 	"sync"
 	"time"
 
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
@@ -35,42 +32,6 @@ const (
 	stashMax = httpapi.StashMax // agents a take may hold
 	pageSize = 16               // slots on a page of the 4×4 deck
 )
-
-type callerKey struct{}
-
-// withCaller notes who sent the request (a device's name).
-func withCaller(r *http.Request, who string) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), callerKey{}, who))
-}
-
-// callerOf is the device that sent the request, or "local" (this computer:
-// the dashboard, the CLI).
-func callerOf(r *http.Request) string {
-	if v, _ := r.Context().Value(callerKey{}).(string); v != "" {
-		return v
-	}
-	return "local"
-}
-
-type thisComputerKey struct{}
-
-// onThisComputer marks requests that came in on the unix socket: this
-// computer (the CLI, the menu bar app). Where a request came in decides it,
-// never the caller's name, which a device could share.
-func onThisComputer(h http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), thisComputerKey{}, true)))
-	})
-}
-
-// fromThisComputer: the request came in on the unix socket (onThisComputer).
-func fromThisComputer(r *http.Request) bool {
-	v, _ := r.Context().Value(thisComputerKey{}).(bool)
-	return v
-}
-
-// callerIs is who sent the request, typed.
-func callerIs(r *http.Request) access.Caller { return access.ParseCaller(callerOf(r)) }
 
 // magic is the trick's settings now (off without a device registry).
 func (s *Server) magic() devices.Magic {

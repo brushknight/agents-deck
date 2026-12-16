@@ -1,4 +1,4 @@
-package server
+package httpserver
 
 // restrictSocket: on Windows file modes don't limit who connects. The socket
 // sits in the data folder under the user's profile (or %TEMP%, also under

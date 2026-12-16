@@ -192,7 +192,7 @@ func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) 
 	ctx := bus.WithLockWait(context.Background(), dispatchWait)
 	logged := s.logsCall(c.Method)
 	if logged {
-		ctx = context.WithValue(ctx, auditedKey{}, true) // the line is written here, as audited writes it
+		ctx = httpapi.WithAudited(ctx) // the line is written here, as audited writes it
 	}
 	// Every command Admit can name has its handler (TestEveryAgentCallHasItsHandler).
 	ans := httpapi.Answer{Code: http.StatusNotFound, Body: map[string]string{"error": "not found"}}

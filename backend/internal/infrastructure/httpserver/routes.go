@@ -7,8 +7,12 @@
 // new device pairs (Pair), and the unix socket has its own routes, /local
 // (local).
 //
-// The listeners, TLS, the device certificate check and the cookie session
-// are still in internal/server, which serves these routes.
+// The three listeners are here too (listen.go): the unix socket (Socket,
+// in local), the dashboard on 127.0.0.1 behind its cookie session
+// (Dashboard, session.go) and the network listener, TLS 1.3 with a device
+// certificate checked in the handshake (Device, TLSConfig). Each serves the
+// routes as the caller it checked (checked.go). internal/server still
+// builds their Deps from the service's parts.
 package httpserver
 
 import (
@@ -96,8 +100,20 @@ type (
 	OutboxRow  = local.OutboxRow
 )
 
-// LocalRoutes puts the unix socket's own routes, /local, on mux.
-func LocalRoutes(mux *http.ServeMux, deps func() LocalDeps) { local.Mount(mux, deps) }
+// SocketDeps is what the unix socket needs besides its /local routes'
+// (local.SocketDeps).
+type SocketDeps = local.SocketDeps
+
+// VersionHeader carries the service's version on every answer over the
+// unix socket.
+const VersionHeader = local.VersionHeader
+
+// Socket serves the unix socket: the API's routes and the management API
+// as this computer, its own routes (/local), MCP over stdio and the hooks
+// (local.Socket).
+func Socket(routes http.Handler, deps func() LocalDeps, sd SocketDeps) http.Handler {
+	return local.Socket(routes, deps, sd)
+}
 
 // SocketErr answers a call on the unix socket that failed (local.SocketErr).
 func SocketErr(w http.ResponseWriter, err error) { local.SocketErr(w, err) }

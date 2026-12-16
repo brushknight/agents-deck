@@ -457,9 +457,17 @@ resuming agents, the login code), are in `infrastructure/httpserver/local`. What
 `infrastructure/httpserver/httpapi`: the caller and the audit detail on the request, JSON answers, the
 words for a body a route can't take, and the error registry, one table from an application error to an
 HTTP status (`httpapi.StatusOf`). MCP, Deck Link and another machine's calls read their statuses from that
-table too. `httpserver.Routes` puts the `/v1` routes on a mux, `httpserver.LocalRoutes` the `/local` ones.
-The listeners, TLS, the device certificate check and the cookie session are still in `internal/server`,
-and serve those routes; they move next, as they are. Goldens (`internal/golden`: `TestWire`,
+table too. `httpserver.Routes` puts the `/v1` routes on a mux. The three listeners are in
+`infrastructure/httpserver` too, as they were: the unix socket (`httpserver.Socket`, in `local`: `/v1`,
+`/admin/v1`, `/local`, MCP over stdio and the hooks; `ServeUnix` makes the socket file `0600`), the
+dashboard (`httpserver.Dashboard`: the host check against `127.0.0.1`, the one-time login codes and the
+session cookie, same-origin writes; `LoopbackOnly` refuses any other address before the service starts)
+and the network listener (`httpserver.Device` and `httpserver.TLSConfig`: TLS 1.3, a device certificate
+checked in the handshake, `POST /v1/pair` only without one, the scope check). Each serves the routes as
+the caller it checked (`httpserver.Audit`, which writes the audit line of a call that changes something).
+`internal/server` still builds their deps from the service's parts (`LocalHandler`, `UnixHandler`,
+`DeviceHandler`), and keeps MCP, Deck Link's commands, the calls between machines (`/node/v1`) and
+`NeedScope`; so it still imports `httpserver` and `httpapi`. Goldens (`internal/golden`: `TestWire`,
 `TestWireLocal`, `TestWirePair`, `TestWireEvents`; `internal/server`: `TestWireForward`) pin every route
 over real HTTP on each listener and scope, headers and audit lines included, so the move can't change
 what a caller sees.

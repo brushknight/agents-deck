@@ -1,6 +1,6 @@
 //go:build !windows
 
-package server
+package httpserver
 
 import "os"
 
