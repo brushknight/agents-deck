@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/project"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -61,17 +62,7 @@ func indexFolders(list []Project) []indexedFolder {
 
 // cleanDir is a folder in full (~/ expanded), cleaned; "" when it isn't a
 // full path.
-func cleanDir(f string) string {
-	f = strings.TrimSpace(f)
-	if f == "" {
-		return ""
-	}
-	dir := filepath.Clean(expandHome(f))
-	if !filepath.IsAbs(dir) {
-		return ""
-	}
-	return dir
-}
+func cleanDir(f string) string { return project.CleanDir(f, projectMachine{}) }
 
 // inside reports whether dir is folder or inside it, by whole path segments
 // (~/dev/app2 isn't inside ~/dev/app). Both are cleaned.
@@ -146,25 +137,6 @@ func (a *Admin) reindex(list []Project) {
 	if changed && a.Store != nil {
 		a.Store.Touch()
 	}
-}
-
-// folderOwner is the project other than self (by id) that lists one of
-// folders exactly, and that folder as written there; -1 for none.
-func folderOwner(list []Project, self string, folders []string) (int, string) {
-	for _, f := range folders {
-		dir := cleanDir(f)
-		for i, p := range list {
-			if p.ID == self {
-				continue
-			}
-			for _, g := range p.Folders {
-				if cleanDir(g) == dir {
-					return i, g
-				}
-			}
-		}
-	}
-	return -1, ""
 }
 
 // ProjectByID is the project with this id (nil: none), for an agent whose
