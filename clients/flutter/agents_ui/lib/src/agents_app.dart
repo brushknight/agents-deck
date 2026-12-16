@@ -7,13 +7,18 @@ import 'package:flutter/services.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'organisms/agent_details.dart';
-import 'agents_client.dart';
-import 'agents_model.dart';
+import 'data/deck_commands.dart';
+import 'data/model/agent.dart';
+import 'data/model/snapshot.dart';
+import 'data/model/state.dart';
+import 'rules/formats.dart';
+import 'rules/status_words.dart';
 import 'agents_style.dart';
 import 'attention.dart';
 import 'attention_screen.dart';
 import 'critter.dart';
 import 'live_picker.dart';
+import 'pages/deck_scope.dart';
 import 'pet_art.dart';
 import 'usage_limits.dart';
 
@@ -237,13 +242,17 @@ class _AgentsAppState extends State<AgentsApp> {
 
   @override
   Widget build(BuildContext context) {
-    return CritterScope(
-      clock: _gridClock,
-      child: (widget.cardHost ?? (board) => CardMorph(child: board))(
-        agentsOwnText(
-          ValueListenableBuilder<AgentsSnapshot>(
-            valueListenable: widget.source.snapshot,
-            builder: (context, snap, _) => _body(snap),
+    return DeckScope(
+      queries: widget.source,
+      commands: widget.source,
+      child: CritterScope(
+        clock: _gridClock,
+        child: (widget.cardHost ?? (board) => CardMorph(child: board))(
+          agentsOwnText(
+            ValueListenableBuilder<AgentsSnapshot>(
+              valueListenable: widget.source.snapshot,
+              builder: (context, snap, _) => _body(snap),
+            ),
           ),
         ),
       ),

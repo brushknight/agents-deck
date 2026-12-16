@@ -74,7 +74,7 @@ static inline Look lookOf(const Theme& t, const Agent& a) {
 
 // ---------------------------------------------------------------- text
 
-// The tile's second line (agentMetaLine in agents_model.dart).
+// The tile's second line (agentMetaLine in rules/status_words.dart).
 static inline void metaLine(const Agent& a, int64_t nowEpoch, char* out, size_t cap) {
   char age[8];
   fmtAge(a.statusSince ? nowEpoch - a.statusSince : 0, age, sizeof age);

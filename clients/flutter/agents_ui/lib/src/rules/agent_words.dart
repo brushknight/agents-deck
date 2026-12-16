@@ -1,4 +1,4 @@
-import '../agents_model.dart';
+import '../data/model/agent.dart';
 
 /// The one label for raising an agent's terminal, the same on every screen
 /// and every deck (the desk panel, the menu bar, the boards, the browser):

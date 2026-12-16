@@ -8,8 +8,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import 'agents_client.dart';
-import 'agents_model.dart';
+import 'data/model/command_result.dart';
+import 'data/model/pet.dart';
 import 'pet_art.dart';
 
 /// Builds the pet that is shown: [pet] is the egg while it shakes, then the

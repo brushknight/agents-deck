@@ -3,7 +3,7 @@ library;
 
 import 'package:flutter/widgets.dart';
 
-import 'agents_model.dart';
+import 'data/model/pet.dart';
 
 /// A pet's hearts, full and empty, as pixel hearts.
 class PetHearts extends StatelessWidget {
