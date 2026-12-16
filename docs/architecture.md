@@ -35,7 +35,7 @@ What is in each folder:
 | `domain` | `access` (scope, surface, caller), `agent`, `prompt`, `queue`, `link`, `links`, `agentmap`, `project`, `machine`, `device`, `chat`, `hats`, `pets`, `limits`, `cpuguard`, `firmware`, `update`, `diagnostics`, `redact`, `pricing`, `traffic`, `header`, `model` (the wire shapes) |
 | `application` | `bus`, `apperrors`, `agentlock`; `ports/in` (commands and queries), `ports/out` (one package per role), `ports/repository`, `ports/controller`; `services/<area>`; `readmodel/deck` and `readmodel/agentmap`; `devices`, `store` and `queue` (the device registry, the agents, the queued prompts) |
 | `infrastructure` | the transports: `httpserver` (with `handlers`, `httpapi`, `local`, `admin`, `web`, `node`, `server`), `mcp`, `decklink`, `telegram`; the harnesses and sessions: `tmux`, `claude`, `codex`, `orca`, `herdr`, `cmux`, `iterm2`, `daemon`; files and the machine: `filestore`, `configfile`, `paths`, `pki`, `proc`, `serial`, `flash`, `ble`, `service`, `autostart`, `clilink`, `update`, `firmware`, `logfile`; the books on disk: `hats`, `pets`, `limits`, `cpuguard`, `accounts`, `boarddesk`; the demo: `memory`, `scripted`, `demo`, `sim` |
-| `app` | one module per area (`agents.go`, `hats.go`, `web.go`, `queue.go`, `link.go`, `admin.go`, `telegram.go`, `maps.go`, `cpu.go`, `devices.go`, `node.go`), `run.go`, and `listeners` |
+| `app` | one module per area (`agents.go`, `hats.go`, `web.go`, `queue.go`, `link.go`, `admin.go`, `telegram.go`, `maps.go`, `cpu.go`, `devices.go`, `node.go`), their helpers (`bluetooth.go`, `telegram_bridges.go`, `watchdog.go`), `run.go`, and `listeners` |
 
 ### The import rule
 
@@ -119,8 +119,8 @@ Test files are not checked: a test may import what it needs to set the code up.
   the domain, beside the rule that returns them, and `apperrors` re-exports them, so a transport imports
   one package (`apperrors.ErrAgentBusy` is `agent.ErrBusy`). The words a route answers a body it can't
   take with are in `apperrors` too (`words.go`), so every transport says the same.
-- **Import aliases** name the layer: `agentsvc`, `agenthttp`, `agentfile`, or the rule package
-  (`updaterule`, `chatrule`) where the adapter has the same name.
+- **Import aliases** name the layer: `queuesvc`, `projectsvc`, `chatsvc` for a service, or the rule package
+  (`updaterule`, `chatrule`, `petsrule`) where the adapter has the same name.
 - **Tests** sit beside the code. Fakes are hand-written, in `fakes_test.go`, named `fake<Role>`. No mock
   library.
 

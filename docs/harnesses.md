@@ -41,10 +41,9 @@ focus. Use the Go standard library only (see `AGENTS.md`). Keep the calls short 
 and turn the harness's errors into ones a person can act on; cmux's `ErrDenied` says which setting to
 change.
 
-The backend is moving to the layers in [architecture.md](architecture.md) for 0.8.0, and is frozen for
-features until then. A new harness client goes under `backend/internal/infrastructure/<name>`: the layer
-test (`internal/archtest`) does not accept a new package outside the four layer folders, and CI does not
-accept a new row for one in its table.
+The backend follows the layers in [architecture.md](architecture.md). A new harness client goes under
+`backend/internal/infrastructure/<name>`: the layer test (`internal/archtest`) does not accept a package
+outside the layer folders, and it has no list of exceptions.
 
 Test it against a fake: a socket in a temp folder (`herdr_test.go`, `cmux_test.go`) or a fake CLI on
 `PATH`. Test data uses made-up paths and names.
@@ -52,7 +51,7 @@ Test it against a fake: a socket in a temp folder (`herdr_test.go`, `cmux_test.g
 ### 2. A watcher: `backend/internal/infrastructure/daemon/<name>watch.go`
 
 - `Watch<Name>()` polls every 2 seconds. It returns at once when `config.json` has `"<name>": false`:
-  add the switch to `Config` in `daemon.go` and start the watcher in `cmd/agentctl/main.go` next to the
+  add the switch to `Config` in `daemon.go` and start the watcher in `internal/app/agents.go` next to the
   others.
 - `sync<Name>()` puts the harness's agents on the board and takes off the ones that are gone. Each agent
   is a `sessions.Entry` (`application/ports/out/sessions`) with `External: true` and `A.App` set to the
