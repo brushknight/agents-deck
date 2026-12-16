@@ -193,6 +193,15 @@ func TestBoardsAuditedOnce(t *testing.T) {
 func TestBoardsFilesWrittenWhole(t *testing.T) {
 	r, dev, _ := boardsRig(t)
 	os.WriteFile(r.a.Config, []byte(`{"made-up":{"kept":true}}`), 0o600)
+	names := filepath.Join(r.dir, "device-names.json")
+	os.WriteFile(names, []byte("{}\n"), 0o600)
+	// A second name for each file: a file written whole (a new file renamed
+	// over the old one) leaves it as it was; one written in place changes it.
+	for _, f := range []string{r.a.Config, names} {
+		if err := os.Link(f, filepath.Join(r.dir, "before-"+filepath.Base(f))); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if code, out := r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9001/register", `{"baud":9600}`); code != 200 || out["state"] != PortRegistered {
 		t.Fatalf("register: %d %v", code, out)
 	}
@@ -211,6 +220,11 @@ func TestBoardsFilesWrittenWhole(t *testing.T) {
 		fi, err := os.Stat(filepath.Join(r.dir, name))
 		if err != nil || fi.Mode().Perm() != 0o600 {
 			t.Errorf("%s: %v %v", name, fi.Mode(), err)
+		}
+	}
+	for f, was := range map[string]string{"config.json": `{"made-up":{"kept":true}}`, "device-names.json": "{}\n"} {
+		if b, _ := os.ReadFile(filepath.Join(r.dir, "before-"+f)); string(b) != was {
+			t.Errorf("%s was written in place, not whole:\n%s", f, b)
 		}
 	}
 	ents, _ := os.ReadDir(r.dir)
