@@ -2,13 +2,15 @@ package admin
 
 import (
 	"context"
-	"errors"
-	"log"
 	"net/http"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/updateapply"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/updatecheck"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/updateget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
-	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
+	updatesvc "github.com/brushknight/agents-deck/backend/internal/application/services/update"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 )
 
@@ -53,164 +55,65 @@ func (a *Admin) firmwareCatalog(w http.ResponseWriter, r *http.Request) {
 
 // ---- the app's own updates ---------------------------------------------------------
 
-func (a *Admin) updateMode() string {
-	m := str(a.readConfig(), "updates", UpdatesNotify)
-	if !oneOf(m, UpdatesNotify, UpdatesAuto, UpdatesOff) {
-		return UpdatesNotify
-	}
-	return m
-}
+// The update page is the update service's (services/update): every handler
+// asks its query or sends its command marked Local, as the caller the
+// listener checked.
 
 // UpdateView is GET /admin/v1/update: the updater's state, the mode and when
 // it last looked.
-type UpdateView struct {
-	installer.State
-	Mode       string    `json:"mode"`
-	Checked    time.Time `json:"checked,omitzero"`
-	ReleaseKey bool      `json:"releaseKey"`
-	Job        string    `json:"job,omitempty"` // an install that runs
+type UpdateView = updatesvc.View
+
+// updates is the update service, made at first use: it keeps when the deck
+// last looked, for the page and the daily check alike.
+func (a *Admin) updates() *updatesvc.Service {
+	a.updOnce.Do(func() {
+		a.upd = updatesvc.NewService(updatesvc.Deps{
+			Installer:  func() installer.Installer { return a.Updater },
+			Current:    func() (string, string) { return a.Version, a.Install },
+			Config:     adminConfig{a},
+			Jobs:       a.jobs.book(),
+			ReleaseKey: a.releaseKey,
+			Catalogue: func(ctx context.Context) {
+				if a.Firmware != nil {
+					_, _ = a.loadCatalog(ctx)
+				}
+			},
+			Background: a.background,
+			Now:        time.Now,
+		})
+	})
+	return a.upd
 }
 
-func (a *Admin) updateView() UpdateView {
-	a.updMu.Lock()
-	checked := a.checked
-	a.updMu.Unlock()
-	v := UpdateView{State: a.updaterState(), Mode: a.updateMode(), Checked: checked, ReleaseKey: a.releaseKey()}
-	if j, ok := a.jobs.running(func(j Job) bool { return j.Kind == "app-update" }); ok {
-		v.Job = j.ID
-	}
-	return v
-}
+// RunUpdates checks for updates shortly after start (FirstCheck) and then
+// daily (CheckEvery), as the update mode says ("off" never checks), until
+// ctx ends.
+func (a *Admin) RunUpdates(ctx context.Context) { a.updates().Run(ctx, a.FirstCheck, a.CheckEvery) }
 
+// updateState: GET /admin/v1/update.
 func (a *Admin) updateState(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, a.updateView())
-}
-
-// check looks for a new release; one that is out is downloaded and checked
-// so it is ready to install, and with auto installed.
-func (a *Admin) check(ctx context.Context, install bool) error {
-	if a.Updater == nil {
-		return errors.New("this service can't update itself")
-	}
-	st, err := a.Updater.Check(ctx)
-	a.updMu.Lock()
-	a.checked = time.Now().UTC()
-	a.updMu.Unlock()
-	if a.Firmware != nil {
-		_, _ = a.loadCatalog(ctx)
-	}
+	v, err := bus.Ask[updateget.UpdateGetQuery, UpdateView](r.Context(), a.queries(), updateget.UpdateGetQuery{Caller: a.caller(r)})
 	if err != nil {
-		return err
+		writeQueryErr(w, err)
+		return
 	}
-	if st.State == updaterule.StateAvailable && !updaterule.NotifyOnly(st.Install) && st.Message == "" {
-		if st, err = a.Updater.Download(ctx); err != nil {
-			return err
-		}
-	}
-	if install && st.State == updaterule.StateReady {
-		log.Printf("update: installing %s by itself (updates: auto)", st.Version)
-		return a.Updater.Apply(ctx)
-	}
-	return nil
-}
-
-// RunUpdates checks for updates shortly after start and then daily, as the
-// update mode says ("off" never checks), until ctx ends.
-func (a *Admin) RunUpdates(ctx context.Context) {
-	first, every := a.FirstCheck, a.CheckEvery
-	if first <= 0 {
-		first = 2 * time.Minute
-	}
-	if every <= 0 {
-		every = 24 * time.Hour
-	}
-	t := time.NewTimer(first)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-		if mode := a.updateMode(); mode != UpdatesOff {
-			cctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
-			if err := a.check(cctx, mode == UpdatesAuto); err != nil {
-				log.Printf("update check: %v", err)
-			}
-			cancel()
-		}
-		t.Reset(every)
-	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 // updateCheck: POST /admin/v1/update/check. It answers the state once the
 // release is read; a download that follows runs on.
 func (a *Admin) updateCheck(w http.ResponseWriter, r *http.Request) {
-	if a.Updater == nil {
-		writeErr(w, http.StatusNotImplemented, "this service can't update itself")
-		return
+	m := updatecheck.UpdateCheckCommand{Caller: a.caller(r)}
+	if v, ok := send[updatecheck.UpdateCheckCommand, UpdateView](a, w, r, m); ok {
+		writeJSON(w, http.StatusOK, v)
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-	defer cancel()
-	_, err := a.Updater.Check(ctx)
-	a.updMu.Lock()
-	a.checked = time.Now().UTC()
-	a.updMu.Unlock()
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, "couldn't reach the releases: "+err.Error())
-		return
-	}
-	a.background(func() { // fetch it now, so Install doesn't wait
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-		defer cancel()
-		if err := a.check(ctx, false); err != nil {
-			log.Printf("update: %v", err)
-		}
-	})
-	writeJSON(w, http.StatusOK, a.updateView())
 }
 
 // updateApply: POST /admin/v1/update/apply downloads (if needed) and
 // installs the latest release as a job. The service restarts at the end.
 func (a *Admin) updateApply(w http.ResponseWriter, r *http.Request) {
-	if a.Updater == nil {
-		writeErr(w, http.StatusNotImplemented, "this service can't update itself")
-		return
-	}
-	st := a.Updater.State()
-	switch {
-	case st.State == updaterule.StateDisabled:
-		msg := st.Message
-		if msg == "" {
-			msg = updaterule.ErrNoReleaseKey.Error()
-		}
-		writeErr(w, http.StatusConflict, msg)
-		return
-	case updaterule.NotifyOnly(st.Install):
-		writeErr(w, http.StatusConflict, st.Message)
-		return
-	case st.State == updaterule.StateNone && st.Version != "":
-		writeErr(w, http.StatusConflict, "agents deck is up to date")
-		return
-	}
-	if j, ok := a.jobs.running(func(j Job) bool { return j.Kind == "app-update" }); ok {
+	m := updateapply.UpdateApplyCommand{Caller: a.caller(r)}
+	if j, ok := send[updateapply.UpdateApplyCommand, Job](a, w, r, m); ok {
 		writeJSON(w, http.StatusAccepted, j)
-		return
 	}
-	job := a.jobs.start(Job{Kind: "app-update", Version: st.Version, Message: "Downloading the update"},
-		func(ctx context.Context, up func(func(*Job))) error {
-			up(func(j *Job) { j.Stage, j.Percent = "download", 10 })
-			s, err := a.Updater.Download(ctx)
-			if err != nil {
-				return err
-			}
-			up(func(j *Job) {
-				j.Stage, j.Percent, j.Version = "install", 70, s.Version
-				j.Message = "Installing " + s.Version + ". The service and the app restart in a moment; agents keep running."
-				j.Steps = append(j.Steps, "Downloaded and checked "+s.Version)
-			})
-			log.Printf("update to %s asked from Settings: installing, the service restarts", s.Version)
-			return a.Updater.Apply(ctx)
-		})
-	writeJSON(w, http.StatusAccepted, job)
 }

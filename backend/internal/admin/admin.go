@@ -19,13 +19,16 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bridges"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
+	updatesvc "github.com/brushknight/agents-deck/backend/internal/application/services/update"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/autostart"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -63,6 +66,10 @@ type Bluetooth interface {
 	bluetooth.Radio
 	State(d devices.Device) bluetooth.LinkState
 }
+
+// TrayAutostart is the Linux tray app's autostart entry
+// (infrastructure/autostart).
+type TrayAutostart = autostart.Tray
 
 // ErrNoOTA: this build can't update a board over Wi-Fi.
 var ErrNoOTA = errors.New("over-the-air update is not available in this build: plug the board in with a USB cable to update it")
@@ -113,7 +120,7 @@ type Admin struct {
 	Login        service.Manager // start at login; nil where there is none
 	// Tray: the Linux tray app's autostart entry, switched with Start when I
 	// log in (nil elsewhere).
-	Tray *TrayAutostart
+	Tray *autostart.Tray
 	OTA  OTA
 	// Local takes firmware files picked on this computer for boards on
 	// Wi-Fi (link.Hub). nil: files go over USB only.
@@ -152,10 +159,10 @@ type Admin struct {
 	// not available.
 	Restarter Restarter
 
-	// Telegram serves /admin/v1/telegram, the Telegram bridges (the same
-	// handler as /local/telegram on the unix socket; telegram.Service). nil:
+	// Telegram is the Telegram bridges behind /admin/v1/telegram (the same
+	// calls as /local/telegram on the unix socket; telegram.Service). nil:
 	// no bridges (a demo).
-	Telegram http.Handler
+	Telegram bridges.Bridges
 	// CLIDir is where "install the agentctl command" puts its link
 	// (~/.local/bin); Exe is the agentctl it links to.
 	CLIDir, Exe string
@@ -191,8 +198,8 @@ type Admin struct {
 	tgSubs   map[chan struct{}]bool // telegram_events.go
 	ports    portHolds
 	bg       sync.WaitGroup // background work started by a request (Wait: tests)
-	updMu    sync.Mutex
-	checked  time.Time
+	updOnce  sync.Once
+	upd      *updatesvc.Service // the update page and the daily check (updates.go)
 	labels   labelBook
 	ota      otaWatch
 	files    fileBook
@@ -206,8 +213,8 @@ func (a *Admin) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /admin/v1/system", a.system)
 	if a.Telegram != nil {
-		mux.HandleFunc("GET /admin/v1/telegram", a.Telegram.ServeHTTP)
-		mux.HandleFunc("POST /admin/v1/telegram", a.Telegram.ServeHTTP)
+		mux.HandleFunc("GET /admin/v1/telegram", a.telegramList)
+		mux.HandleFunc("POST /admin/v1/telegram", a.telegramChange)
 	}
 	mux.HandleFunc("GET /admin/v1/settings", a.getSettings)
 	mux.HandleFunc("PATCH /admin/v1/settings", a.patchSettings)

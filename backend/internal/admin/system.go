@@ -2,18 +2,11 @@ package admin
 
 import (
 	"errors"
-	"io"
 	"log"
 	"net/http"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 )
@@ -72,7 +65,7 @@ func (a *Admin) SystemNow() System {
 			s.Ports.New++
 		}
 	}
-	u := a.updaterState()
+	u := a.updates().State()
 	s.Update.State, s.Update.Version = u.State, u.Version
 	if a.Guard != nil {
 		if g, ok := a.Guard.State(); ok {
@@ -145,14 +138,6 @@ func (a *Admin) DropCPUOverride(o cpuguard.Override) {
 	}
 }
 
-func (a *Admin) updaterState() installer.State {
-	if a.Updater == nil {
-		return installer.State{State: updaterule.StateDisabled, Current: a.Version, Install: a.Install,
-			Message: "This service can't update itself."}
-	}
-	return a.Updater.State()
-}
-
 // ---- settings -------------------------------------------------------------------
 
 // The settings are the settings service's (services/settings, settings.go
@@ -188,120 +173,6 @@ func (a *Admin) sendDefaultToUSB() []string {
 		}
 	}
 	return sent
-}
-
-// restart: POST /admin/v1/restart, through what starts it at login.
-func (a *Admin) restart(w http.ResponseWriter, r *http.Request) {
-	if a.Demo {
-		writeErr(w, http.StatusConflict, "demo mode: the service isn't restarted")
-		return
-	}
-	if a.Login == nil {
-		writeErr(w, http.StatusNotImplemented, "this platform has no service manager: stop agentctl serve and start it again")
-		return
-	}
-	reg := a.Login.Registration()
-	if !reg.Registered || reg.Note != "" {
-		writeErr(w, http.StatusConflict, "the service isn't set to start at login, so it can't restart itself: turn on Start when I log in, or stop agentctl serve and start it again")
-		return
-	}
-	log.Printf("restart asked from Settings")
-	a.later(func() error { return a.Login.Install(io.Discard) })
-	writeJSON(w, http.StatusAccepted, map[string]string{"message": "The service restarts now. Agents keep running; boards reconnect in a few seconds."})
-}
-
-// ---- the agentctl command for terminals ------------------------------------------
-
-func (a *Admin) cliLink() string {
-	if a.CLIDir == "" {
-		return ""
-	}
-	name := "agentctl"
-	if runtime.GOOS == "windows" {
-		return ""
-	}
-	return filepath.Join(a.CLIDir, name)
-}
-
-func (a *Admin) cliState() CLIState {
-	st := CLIState{}
-	link := a.cliLink()
-	if p, err := exec.LookPath("agentctl"); err == nil {
-		st.Installed, st.Path = true, p
-	}
-	if link != "" && a.Exe != "" {
-		if t, err := os.Readlink(link); err == nil {
-			st.Installed, st.Path = true, link
-			st.CanChange = t == a.Exe
-		} else if _, err := os.Lstat(link); errors.Is(err, os.ErrNotExist) {
-			st.CanChange = true
-		}
-	}
-	return st
-}
-
-// cli: POST /admin/v1/cli {"installed": true|false} adds or removes the link
-// to this agentctl in CLIDir. It never removes a file it didn't make.
-func (a *Admin) cli(w http.ResponseWriter, r *http.Request) {
-	var b struct {
-		Installed *bool `json:"installed"`
-	}
-	if err := readBody(r, 1024, &b); err != nil || b.Installed == nil {
-		writeErr(w, http.StatusBadRequest, `body must be {"installed": true|false}`)
-		return
-	}
-	link := a.cliLink()
-	if link == "" || a.Exe == "" {
-		writeErr(w, http.StatusNotImplemented, "the installer put agentctl in place; it can't be changed from here")
-		return
-	}
-	if *b.Installed {
-		if t, err := os.Readlink(link); err == nil && t == a.Exe {
-			writeJSON(w, http.StatusOK, a.cliState())
-			return
-		}
-		if _, err := os.Lstat(link); err == nil {
-			writeErr(w, http.StatusConflict, link+" is already there and isn't this agentctl: remove it first")
-			return
-		}
-		if err := os.MkdirAll(a.CLIDir, 0o755); err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		if err := os.Symlink(a.Exe, link); err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-	} else {
-		t, err := os.Readlink(link)
-		if err != nil {
-			writeJSON(w, http.StatusOK, a.cliState())
-			return
-		}
-		if t != a.Exe {
-			writeErr(w, http.StatusConflict, link+" points to another agentctl: it stays")
-			return
-		}
-		if err := os.Remove(link); err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-	}
-	writeJSON(w, http.StatusOK, a.cliState())
-}
-
-// openData: POST /admin/v1/open-data-folder shows the service's folder (its
-// log and settings) in the file manager on this computer.
-func (a *Admin) openData(w http.ResponseWriter, r *http.Request) {
-	if a.Open == nil {
-		writeErr(w, http.StatusNotImplemented, "can't open folders here: the log is "+a.LogFile)
-		return
-	}
-	if err := a.Open(a.DataDir); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // pair: POST /admin/v1/pair {"name", "scope"}: a one-time code a phone or

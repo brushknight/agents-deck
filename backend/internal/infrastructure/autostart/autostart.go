@@ -1,4 +1,6 @@
-package admin
+// Package autostart is the Linux tray app's XDG autostart entry, the
+// adapter of ports/out/autostart.
+package autostart
 
 import (
 	"errors"
@@ -7,26 +9,27 @@ import (
 	"strings"
 )
 
-// TrayAutostart is the Linux tray app's XDG autostart entry, the one
-// install.sh --autostart writes: Start when I log in turns it on and off
-// with the service. (On macOS the app's own login item stays with the app.)
-type TrayAutostart struct {
+// Tray is the Linux tray app's XDG autostart entry, the one install.sh
+// --autostart writes: Start when I log in turns it on and off with the
+// service. (On macOS the app's own login item stays with the app.)
+type Tray struct {
 	Home string
 	// Sources are the app's launcher entries to copy, the first one found
 	// wins (default: install.sh's, then the .deb's).
 	Sources []string
 }
 
-const trayDesktop = "dev.agents-deck.menubar.desktop"
+// Desktop is the entry's file name.
+const Desktop = "dev.agents-deck.menubar.desktop"
 
-func (t *TrayAutostart) path() string {
-	return filepath.Join(t.Home, ".config", "autostart", trayDesktop)
+func (t *Tray) path() string {
+	return filepath.Join(t.Home, ".config", "autostart", Desktop)
 }
 
-func (t *TrayAutostart) source() string {
+func (t *Tray) source() string {
 	srcs := t.Sources
 	if srcs == nil {
-		srcs = []string{filepath.Join(t.Home, ".local", "share", "applications", trayDesktop), "/usr/share/applications/" + trayDesktop}
+		srcs = []string{filepath.Join(t.Home, ".local", "share", "applications", Desktop), "/usr/share/applications/" + Desktop}
 	}
 	for _, s := range srcs {
 		if fi, err := os.Stat(s); err == nil && !fi.IsDir() {
@@ -37,16 +40,16 @@ func (t *TrayAutostart) source() string {
 }
 
 // Available: the tray app is installed here.
-func (t *TrayAutostart) Available() bool { return t != nil && t.source() != "" }
+func (t *Tray) Available() bool { return t != nil && t.source() != "" }
 
 // Enabled: it starts at login.
-func (t *TrayAutostart) Enabled() bool {
+func (t *Tray) Enabled() bool {
 	_, err := os.Stat(t.path())
 	return err == nil
 }
 
 // Set writes or removes the autostart entry.
-func (t *TrayAutostart) Set(on bool) error {
+func (t *Tray) Set(on bool) error {
 	if !on {
 		if err := os.Remove(t.path()); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
