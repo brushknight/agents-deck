@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'theme.dart';
+import 'tokens/deck_tokens.dart';
 import 'widgets.dart';
 import 'organisms/agent_details.dart';
 import 'data/deck_commands.dart';
@@ -895,7 +896,7 @@ class ContextRingPainter extends CustomPainter {
   final Color color;
   final Color track;
 
-  static const stroke = 4.0;
+  static const stroke = DeckTokens.ringWidth;
 
   @override
   void paint(Canvas canvas, Size size) {

@@ -1,14 +1,17 @@
 import 'package:flutter/widgets.dart';
 
-/// The deck's design tokens: near-black surfaces, warm ink, one accent, and
-/// two monospace faces (Share Tech Mono for labels, Roboto Mono for values)
-/// and a serif for names (Instrument Serif).
+import 'tokens/deck_tokens.dart';
+
+/// The deck's theme: near-black surfaces, warm ink, one accent, and two
+/// monospace faces (Share Tech Mono for labels, Roboto Mono for values) and a
+/// serif for names (Instrument Serif). The values come from DeckTokens
+/// (clients/tokens/tokens.json).
 abstract final class DeckHud {
-  static const bg = Color(0xFF0A0A0A);
-  static const panel = Color(0xFF141412);
-  static const ink = Color(0xFFE8E4DC);
-  static const dim = Color(0xFF7A776F);
-  static const accent = Color(0xFFFF4D00);
+  static const bg = DeckTokens.term;
+  static const panel = DeckTokens.panel;
+  static const ink = DeckTokens.ink;
+  static const dim = DeckTokens.dim;
+  static const accent = DeckTokens.orange;
 
   /// Where the font families come from. This package bundles both faces; an
   /// app that registers the same families itself (the desk panel) sets this
@@ -22,7 +25,7 @@ abstract final class DeckHud {
     double weight = 400,
     double? spacing,
   }) => TextStyle(
-    fontFamily: 'RobotoMono',
+    fontFamily: DeckTokens.fontMono,
     package: fontPackage,
     fontSize: size,
     color: color,
@@ -34,20 +37,23 @@ abstract final class DeckHud {
   /// Names and questions on an agent's page: Instrument Serif, always from
   /// this package (hosts that set [fontPackage] to null don't register it).
   static TextStyle serif(double size, Color color) => TextStyle(
-    fontFamily: 'InstrumentSerif',
+    fontFamily: DeckTokens.fontSerif,
     package: 'agents_deck_ui',
     fontSize: size,
     color: color,
     height: 1.0,
-    letterSpacing: size * -0.015,
+    letterSpacing: size * DeckTokens.serifTracking,
   );
 
   /// Labels and status lines: Share Tech Mono, slightly tracked.
-  static TextStyle mono({double size = 13, Color color = ink}) => TextStyle(
-    fontFamily: 'ShareTechMono',
+  static TextStyle mono({
+    double size = DeckTokens.labelSize,
+    Color color = ink,
+  }) => TextStyle(
+    fontFamily: DeckTokens.fontLabel,
     package: fontPackage,
     fontSize: size,
     color: color,
-    letterSpacing: 0.5,
+    letterSpacing: DeckTokens.labelTracking,
   );
 }

@@ -123,6 +123,30 @@ A component never reaches into another's DOM, never calls `fetch`, and never rea
 directly. That is the part that hurts today (one 5 400-line `settings.js`, one global `S`, `api()` calls
 in click handlers), and the part the React port needs to be mechanical.
 
+## Design tokens
+
+`clients/tokens/tokens.json` is the one place a token's value is written: colours, font faces, and the
+sizes and spacing the stacks name today. `gentokens` writes it into both stacks:
+
+- the `:root` block of the dashboard's `settings.css`, between the `gentokens: begin` and
+  `gentokens: end` comments (a token with `css`);
+- `clients/flutter/agents_ui/lib/src/tokens/deck_tokens.dart`, the `DeckTokens` class (a token with
+  `dart`). `DeckHud` and `PageColors` point at it.
+
+To change a token, edit `tokens.json`, then run:
+
+```
+cd backend && go run ./cmd/gentokens
+```
+
+Never edit the generated parts by hand: a Go test (`backend/cmd/gentokens`) runs the generator in memory
+and fails when the committed files differ from what it gives. Where the web and Flutter differ today,
+each stack keeps its value under its own name (`face-label-web` and `face-label-flutter`, for example),
+and the `mismatches` list in `tokens.json` says what differs. A design board settles them, and one
+`look: tokens` pull request applies its values before the first release candidate.
+
+Component CSS files use the custom properties (`var(--ink)`), never a new colour written as a number.
+
 ## The guards
 
 **Flutter.** `test/architecture_test.dart` in `clients/flutter/agents_ui` and in `clients/macos` reads

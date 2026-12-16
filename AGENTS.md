@@ -16,6 +16,7 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 | `backend/internal/infrastructure/decklink` | Deck Link, the serial protocol for boards, and its commands; `linkpb` is the generated code |
 | `proto/agentsdeck/link/v1` | `link.proto` and `link.options`: the Deck Link contract |
 | `clients/flutter/agents_ui` | the deck UI as a Flutter package (desk panel, menu bar app) |
+| `clients/tokens` | `tokens.json`, the design tokens for both stacks; `cd backend && go run ./cmd/gentokens` writes them out |
 | `clients/flutter/agents_ui/test/architecture_test.dart` | the test that keeps the UI layers apart and each UI concept in one place (the menu bar app has the same) |
 | `clients/web` | the web dashboard's screenshot tests (Playwright, dev only) against the demo deck; the dashboard itself is `backend/internal/infrastructure/httpserver/web/static` |
 | `clients/macos` | the menu bar app: `macos/` (Swift shell), and `linux/` (the Linux tray app, a GTK shell) |
