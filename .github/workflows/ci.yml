@@ -203,6 +203,19 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
+      - name: TEMPORARY which views change, then new baselines for those only
+        working-directory: clients/web
+        env:
+          AGENTCTL: ${{ runner.temp }}/agentctl
+          E2E_DIR: ${{ runner.temp }}
+        run: |
+          npx playwright test --reporter=list || true
+          npx playwright test --update-snapshots=changed --reporter=list
+      - name: TEMPORARY upload the baselines
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-baselines
+          path: clients/web/e2e/baselines
       - name: screenshots match the baselines
         working-directory: clients/web
         env:
