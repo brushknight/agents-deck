@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../theme.dart';
+import '../tokens/deck_hud.dart';
 
 /// A square chip in capitals: the agent's status on its page ("WORKING ·
 /// 38M"), "READY TO HATCH", "HAT".

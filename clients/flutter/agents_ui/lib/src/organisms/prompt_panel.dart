@@ -7,7 +7,7 @@ import '../atoms/eyebrow.dart';
 import '../molecules/answer_option.dart';
 import '../rules/agent_words.dart';
 import '../rules/press_flash.dart';
-import '../theme.dart';
+import '../tokens/deck_hud.dart';
 import '../tokens/page_colors.dart';
 import '../widgets.dart';
 

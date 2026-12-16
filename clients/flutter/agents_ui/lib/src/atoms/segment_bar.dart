@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../theme.dart';
+import '../tokens/deck_hud.dart';
 import '../tokens/page_colors.dart';
 
 /// A share as one row of square segments ([segments] of them), orange when
@@ -70,9 +70,7 @@ class SegmentBar extends StatelessWidget {
             SizedBox(
               width: w,
               height: height,
-              child: ColoredBox(
-                color: i < on ? color : PageColors.segmentOff,
-              ),
+              child: ColoredBox(color: i < on ? color : PageColors.segmentOff),
             ),
           ],
         ],
@@ -87,9 +85,7 @@ class SegmentBar extends StatelessWidget {
           for (var i = 0; i < n; i++) ...[
             if (i > 0) SizedBox(width: gap),
             Expanded(
-              child: ColoredBox(
-                color: i < on ? color : PageColors.segmentOff,
-              ),
+              child: ColoredBox(color: i < on ? color : PageColors.segmentOff),
             ),
           ],
         ],

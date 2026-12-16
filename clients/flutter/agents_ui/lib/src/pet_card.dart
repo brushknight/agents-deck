@@ -4,6 +4,7 @@ library;
 import 'package:flutter/widgets.dart';
 
 import 'data/model/pet.dart';
+import 'tokens/deck_tokens.dart';
 
 /// A pet's hearts, full and empty, as pixel hearts.
 class PetHearts extends StatelessWidget {
@@ -59,8 +60,8 @@ class _HeartPainter extends CustomPainter {
     final p = Paint()
       ..isAntiAlias = false
       ..color = onOrange
-          ? (full ? const Color(0xFF0A0A0A) : const Color(0x400A0A0A))
-          : (full ? const Color(0xFFE8452B) : const Color(0xFF3B3A36));
+          ? (full ? DeckTokens.term : DeckTokens.ringTrackOnOrange)
+          : (full ? DeckTokens.petStrength : DeckTokens.rule);
     for (final (y, row) in _rows.indexed) {
       for (var x = 0; x < row.length; x++) {
         if (row[x] == 'r') {

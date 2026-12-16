@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'theme.dart';
+import 'tokens/deck_hud.dart';
 import 'tokens/deck_tokens.dart';
 import 'widgets.dart';
 import 'organisms/agent_details.dart';
@@ -15,7 +15,8 @@ import 'data/model/state.dart';
 import 'rules/formats.dart';
 import 'rules/status_words.dart';
 import 'agents_style.dart';
-import 'attention.dart';
+import 'rules/agent_look.dart';
+import 'rules/needs_you.dart';
 import 'attention_screen.dart';
 import 'critter.dart';
 import 'live_picker.dart';
@@ -1136,7 +1137,7 @@ class _PageBars extends StatelessWidget {
                         ? DeckHud.ink
                         : (hot.contains(p)
                               ? DeckHud.accent
-                              : const Color(0xFF2A2925)),
+                              : DeckTokens.ringTrack),
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),

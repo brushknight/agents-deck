@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../theme.dart';
+import '../tokens/deck_hud.dart';
 
 /// A name in the serif: as big as [size] when it fits on one line, else
 /// the largest size down to [smallest] that does, else two lines at

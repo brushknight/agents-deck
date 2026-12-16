@@ -11,7 +11,7 @@ import '../atoms/fit_name.dart';
 import '../atoms/status_pill.dart';
 import '../critter.dart';
 import '../molecules/agent_mascot.dart';
-import '../theme.dart';
+import '../tokens/deck_hud.dart';
 import '../tokens/page_colors.dart';
 import '../widgets.dart';
 

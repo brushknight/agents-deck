@@ -63,7 +63,7 @@ UD01 to UD05). Line numbers are from that day; both columns are kept up to date 
 | agent tile | `tileIn` :1070 (deck, panel, map); `miniDeck` cells :1678; `freeSpot` :1121 | `agents_app.dart` `AgentTile` | **twice** in web (`miniDeck`) |
 | agent face and mascot | `setFace` :973, `spriteNode` :920, `setSprite` :931, `petNode` :946, `setPet` :961, `critter()` :295, `tgFace` :4534, `cpuFace` :610, `projectFace` :2446, the face in `qrow` :1276 | `CritterSprite`, `PetSprite`, `molecules/agent_mascot.dart` `AgentMascot`, `_CritterIcon` (`usage_limits.dart`) | **ten entry points** in web, **four** in Flutter |
 | status words | `deck-core.js` `tileMeta` :98, `pillText` :119; `map.js` `tipLook` :674 | `rules/status_words.dart` `agentMetaLine`, `agentPillLabel` | **twice** in web (the map); 8 cases differ across stacks |
-| needs you (the rule) | `deck-core.js` `needsYou` :85 and again `settings.js` :537; `onNeedsYou` :1488 means the grid | `attention.dart` `onNeedsYou`, `NeedsYou` | **twice** in web, and one word for two rules |
+| needs you (the rule) | `deck-core.js` `needsYou` :85 and again `settings.js` :537; `onNeedsYou` :1488 means the grid | `rules/needs_you.dart` `onNeedsYou`, `NeedsYou` (UF02) | **twice** in web, and one word for two rules |
 | needs you screen | `drawPanel` :1571 and the side column | `attention_screen.dart` `AttentionScreen` | once |
 | queue | `molecules/QueueList.js` `QueueList` | not built | once |
 | segmented bar | `meterEl` in `molecules/LimitRow.js`, the context ticks in `molecules/AgentNumbers.js`, `barFill` :2122 | `atoms/segment_bar.dart` `SegmentBar` (UD04: the context, a usage window, and `SegmentBar.ticks`; `TickBar` stays as its old name for the desk panel) | **three** in web |

@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../data/model/agent.dart';
 import '../agents_style.dart';
 import '../rules/press_flash.dart';
-import '../theme.dart';
+import '../tokens/deck_hud.dart';
 import '../tokens/page_colors.dart';
 import '../widgets.dart';
 

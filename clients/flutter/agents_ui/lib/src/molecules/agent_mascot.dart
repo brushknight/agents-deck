@@ -4,11 +4,11 @@ import '../data/model/agent.dart';
 import '../data/model/command_result.dart';
 import '../data/model/pet.dart';
 import '../data/model/state.dart';
-import '../agents_style.dart';
+import '../rules/agent_look.dart';
 import '../critter.dart';
 import '../pet_art.dart';
 import '../pet_hatch.dart';
-import '../theme.dart';
+import '../tokens/deck_hud.dart';
 import '../tokens/page_colors.dart';
 
 /// The agent's mascot at the top left of its page, in a 144 x 132 square:

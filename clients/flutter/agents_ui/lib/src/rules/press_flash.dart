@@ -1,6 +1,6 @@
 import 'package:flutter/painting.dart';
 
-import '../theme.dart';
+import '../tokens/deck_hud.dart';
 
 /// How a pressed control answers: "sent" inverts it for a moment, an error
 /// flashes it orange.

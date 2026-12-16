@@ -15,17 +15,6 @@ const petStageNames = {
   'legend': 'Legend',
 };
 
-/// The level each stage starts at.
-const petStageLevel = {
-  'egg': 0,
-  'baby': 1,
-  'kid': 5,
-  'grown': 10,
-  'strong': 20,
-  'mighty': 30,
-  'legend': 40,
-};
-
 /// What a pet's mood is called on screen.
 const petMoodNames = {
   'fed': 'fed',
@@ -36,18 +25,6 @@ const petMoodNames = {
 
 /// A pet's full hearts.
 const petMaxHearts = 4;
-
-/// The tokens eaten that reach level [n], as the service counts them: level
-/// 1 at 50k, each next one at 1.25 times the one before.
-int petLevelAt(int n) => n < 1 ? 0 : (50000 * _pow(1.25, n - 1)).round();
-
-double _pow(double b, int e) {
-  var r = 1.0;
-  for (var i = 0; i < e; i++) {
-    r *= b;
-  }
-  return r;
-}
 
 /// An agent's pet (`"pet"`, sent only while Agent pets is on): it hatches
 /// from an egg and grows on the agent's tokens.
@@ -104,37 +81,6 @@ class AgentPet {
     'grown' => 'Builder',
     _ => '${petStageNames[stage] ?? stage} Builder',
   };
-
-  /// Where the current level started and where the next one is, in tokens.
-  (int, int) get levelSpan {
-    final from = levelFrom ?? petLevelAt(level);
-    final to = nextAt > 0 ? nextAt : petLevelAt(level + 1);
-    return (from, to);
-  }
-
-  /// The tokens eaten that reach level [n] for this pet. The levels can be
-  /// changed in the service's config.json, so they are worked out from its
-  /// own numbers (as the web does): a hatched pet's [levelFrom] and [nextAt]
-  /// give the step, an egg's [nextAt] the first level.
-  int levelAt(int n) {
-    if (n < 1) return 0;
-    var first = 50000.0, step = 1.25;
-    final from = levelFrom ?? 0;
-    if (level >= 1 && from > 0 && nextAt > from) {
-      step = nextAt / from;
-      first = from / _pow(step, level - 1);
-    } else if (level == 0 && nextAt > 0) {
-      first = nextAt.toDouble();
-    }
-    return (first * _pow(step, n - 1)).round();
-  }
-
-  /// How far it is to the next level, 0..1.
-  double get progress {
-    final (from, to) = levelSpan;
-    if (to <= from) return 0;
-    return ((ate - from) / (to - from)).clamp(0.0, 1.0);
-  }
 
   static AgentPet? fromJson(Object? j) {
     if (j is! Map) return null;
