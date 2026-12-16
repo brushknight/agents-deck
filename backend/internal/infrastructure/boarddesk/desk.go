@@ -6,7 +6,7 @@
 // let through; the management API's handlers only send them.
 //
 // It reads the boards through Deck Link's port (ports/out/boardlink), never
-// internal/link, and the parts it was given each time it reads one, so a
+// internal/infrastructure/decklink, and the parts it was given each time it reads one, so a
 // part wired later counts.
 package boarddesk
 

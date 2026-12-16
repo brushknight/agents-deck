@@ -101,7 +101,7 @@ var routeNames = map[string]bool{
 // wraps a listener's real writer to read the status it answered.
 var allowedWriters = map[string]string{
 	"internal/infrastructure/httpserver.statusWriter": "the listeners' audit reads the status (Audit.Audited)",
-	"internal/link.statusWriter":                      "a board's firmware download reads the status",
+	"internal/infrastructure/decklink.statusWriter":   "a board's firmware download reads the status",
 }
 
 // testHelpers are packages of helpers for tests that may import httptest:
@@ -284,7 +284,7 @@ func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) 
 var _ = httptest.NewRecorder`, true},
 		{"httptest inside a listener", "internal/server", `import "net/http/httptest"
 func (s *Server) UnixHandler(lc LocalController) any { _ = httptest.NewRecorder(); return s.api() }`, true},
-		{"a func called Dispatch in another package", "internal/link", `func Dispatch() {}`, true},
+		{"a func called Dispatch in another package", "internal/infrastructure/decklink", `func Dispatch() {}`, true},
 		{"the network listener handed to its socket", "internal/app", `func (m *WebModule) listen() { _ = m.Handlers.DeviceHandler(); _ = m.Handlers.LocalHandler() }`, false},
 		{"the routes the API builds", "internal/app/listeners", `func (h *Handlers) api() any { return h.apiRoutes() }`, false},
 		{"the API built in the server again", "internal/server", `func (s *Server) api() any { return s.apiRoutes() }`, true},

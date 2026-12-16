@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
-	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 )
 
 // csr is a certificate request for a new key, in PEM.

@@ -1,7 +1,7 @@
 // Package boardlink is the port for what the deck knows of its boards'
 // Deck Link: the boards connected now and how, the registered USB ports and
 // their state, an update over Wi-Fi as it goes, and the rules on uplinks and
-// images that the boards page words. The adapter is internal/link, which
+// images that the boards page words. The adapter is internal/infrastructure/decklink, which
 // keeps these names as its own; the management API reads them from here.
 package boardlink
 

@@ -29,12 +29,12 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/demo"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
-	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
@@ -125,7 +125,7 @@ func (dd *demoDeck) board(t *testing.T, sc devices.Scope) *board {
 	dd.boards++
 	deckEnd, boardEnd := net.Pipe()
 	ctx, cancel := context.WithCancel(context.Background())
-	s := link.NewSession(link.ServerDeck{S: dd.srv}, deckEnd, "golden-port")
+	s := decklink.NewSession(decklink.ServerDeck{S: dd.srv}, deckEnd, "golden-port")
 	s.RecheckEvery, s.Debounce = 20*time.Millisecond, 10*time.Millisecond
 	done := make(chan struct{})
 	go func() { _ = s.Run(ctx); close(done) }()

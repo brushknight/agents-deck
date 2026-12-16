@@ -39,8 +39,8 @@ jobs:
         working-directory: backend
         run: |
           go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.10
-          PATH="$(go env GOPATH)/bin:$PATH" go generate ./internal/link
-          git diff --exit-code -I '^// .protoc  ' -- internal/link/linkpb # the protoc version line may differ
+          PATH="$(go env GOPATH)/bin:$PATH" go generate ./internal/infrastructure/decklink
+          git diff --exit-code -I '^// .protoc  ' -- internal/infrastructure/decklink/linkpb # the protoc version line may differ
       - name: cross-compile (every target the release builds)
         working-directory: backend
         run: |
@@ -91,7 +91,7 @@ jobs:
         working-directory: backend
         run: |
           go test ./internal/archtest ./internal/golden
-          go test ./internal/link -run 'Parity|TestPairingAndWifiDocumented|TestLimitsMatchOptions'
+          go test ./internal/infrastructure/decklink -run 'Parity|TestPairingAndWifiDocumented|TestLimitsMatchOptions'
       - name: test
         if: steps.ready.outputs.ok == 'true'
         continue-on-error: true

@@ -15,7 +15,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
-	"github.com/brushknight/agents-deck/backend/internal/link"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 )
 
 // firmwareCalls are the management API's firmware commands, one request
@@ -62,7 +62,7 @@ func auditLines(t *testing.T, path string) []devices.AuditEntry {
 // board, a port or the files.
 func TestFirmwareCommandsRefusedFromTheNetwork(t *testing.T) {
 	r, ota, loc, dev := fileRig(t)
-	r.links = []link.LinkInfo{{Board: dev, Transport: link.OverSerial, Where: usbPort, Approved: true}}
+	r.links = []decklink.LinkInfo{{Board: dev, Transport: decklink.OverSerial, Where: usbPort, Approved: true}}
 	r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9001/register", "")
 	r.addBuild(t, makeBuild("t4s3", "0.3.0-dev.7", true))
 	// A job that runs, for the cancel.

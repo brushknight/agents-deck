@@ -26,13 +26,13 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/pets"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/flash"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update/updatetest"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
 func TestMain(m *testing.M) {
@@ -166,9 +166,9 @@ type fakeOTA struct {
 func (o *fakeOTA) OfferFirmware(dev, board, version string) error {
 	o.offered = append(o.offered, dev+" "+board+" "+version)
 	go func() {
-		for _, st := range []string{link.FirmwareOffered, link.FirmwareDownloading, link.FirmwareVerifying, link.FirmwareRestarting, o.end} {
+		for _, st := range []string{decklink.FirmwareOffered, decklink.FirmwareDownloading, decklink.FirmwareVerifying, decklink.FirmwareRestarting, o.end} {
 			time.Sleep(5 * time.Millisecond)
-			o.a.FirmwareChanged(link.FirmwareJob{Device: dev, Board: board, Version: version, State: st, Percent: 50, Error: "no room"})
+			o.a.FirmwareChanged(decklink.FirmwareJob{Device: dev, Board: board, Version: version, State: st, Percent: 50, Error: "no room"})
 		}
 	}()
 	return nil
@@ -186,7 +186,7 @@ type rig struct {
 	a     *Admin
 	h     http.Handler
 	fl    *fakeFlasher
-	links []link.LinkInfo
+	links []decklink.LinkInfo
 	image []byte
 	dir   string
 	rel   *updatetest.Server
@@ -245,17 +245,17 @@ func newRig(t *testing.T) *rig {
 			return access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
 		},
 	}
-	r.a.Links = func() []link.LinkInfo {
+	r.a.Links = func() []decklink.LinkInfo {
 		r.lmu.Lock()
 		defer r.lmu.Unlock()
-		return append([]link.LinkInfo(nil), r.links...)
+		return append([]decklink.LinkInfo(nil), r.links...)
 	}
 	// The Deck Link manager: it keeps a session (and so a status) on every
 	// registered port it is allowed to open.
-	r.a.PortStatus = func() []link.PortStatus {
-		var out []link.PortStatus
+	r.a.PortStatus = func() []decklink.PortStatus {
+		var out []decklink.PortStatus
 		for _, p := range r.a.LinkPorts(r.a.registeredPorts()) {
-			out = append(out, link.PortStatus{Path: p.Path, Baud: 115200, State: "waiting for the board"})
+			out = append(out, decklink.PortStatus{Path: p.Path, Baud: 115200, State: "waiting for the board"})
 		}
 		return out
 	}
@@ -482,7 +482,7 @@ func TestIdentifySession(t *testing.T) {
 	r := newRig(t)
 	r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9001/register", "")
 	d, _ := r.a.Devices.Board("aa:bb:cc:dd:ee:ff", "t4s3-panel", "0.1.0")
-	r.links = []link.LinkInfo{{Board: d.Name, Transport: link.OverSerial, Where: newPort, Approved: true}}
+	r.links = []decklink.LinkInfo{{Board: d.Name, Transport: decklink.OverSerial, Where: newPort, Approved: true}}
 	code, out := r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9001/identify", "")
 	if code != 200 || out["source"] != "session" {
 		t.Fatalf("identify: %d %v", code, out)
@@ -584,7 +584,7 @@ func TestDevices(t *testing.T) {
 	r := newRig(t)
 	d, _ := r.a.Devices.Board("aa:bb:cc:dd:ee:01", "t4s3-panel", "0.1.0")
 	r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9002/register", "")
-	r.links = []link.LinkInfo{{Board: d.Name, Transport: link.OverSerial, Where: usbPort, Approved: true}}
+	r.links = []decklink.LinkInfo{{Board: d.Name, Transport: decklink.OverSerial, Where: usbPort, Approved: true}}
 	r.a.loadCatalog(context.Background())
 	_, sys := r.do(t, "GET", "/admin/v1/system", "")
 	if sys["boards"].(map[string]any)["pending"].(float64) != 1 {
@@ -618,7 +618,7 @@ func TestDevices(t *testing.T) {
 		t.Errorf("job: %+v", j)
 	}
 	// On Wi-Fi without over-the-air in this build: a plain answer.
-	r.links = []link.LinkInfo{{Board: d.Name, Transport: link.OverWifi, Where: "192.0.2.7", Approved: true}}
+	r.links = []decklink.LinkInfo{{Board: d.Name, Transport: decklink.OverWifi, Where: "192.0.2.7", Approved: true}}
 	code, out = r.do(t, "POST", "/admin/v1/devices/"+d.Name+"/update", "")
 	if code != 501 || out["error"] != ErrNoOTA.Error() {
 		t.Errorf("Wi-Fi without OTA: %d %v", code, out)
@@ -644,7 +644,7 @@ func TestDevices(t *testing.T) {
 
 func TestDeviceUpdateOverTheAir(t *testing.T) {
 	r := newRig(t)
-	ota := &fakeOTA{a: r.a, end: link.FirmwareDone}
+	ota := &fakeOTA{a: r.a, end: decklink.FirmwareDone}
 	r.a.OTA = ota
 	// The release's board needs an over-the-air image for this.
 	img := bytes.Repeat([]byte{1}, 100)
@@ -656,7 +656,7 @@ func TestDeviceUpdateOverTheAir(t *testing.T) {
 	r.rel.Add("0.3.0", map[string][]byte{"agentctl_0.3.0_darwin_arm64.tar.gz": []byte("x"), "a.bin": img, "a.app.bin": app, firmware.ManifestFile: m})
 	d, _ := r.a.Devices.Board("aa:bb:cc:dd:ee:02", "t4s3-panel", "0.2.0")
 	r.a.Devices.Approve(d.Name)
-	r.links = []link.LinkInfo{{Board: d.Name, Transport: link.OverWifi, Where: "192.0.2.8", Approved: true}}
+	r.links = []decklink.LinkInfo{{Board: d.Name, Transport: decklink.OverWifi, Where: "192.0.2.8", Approved: true}}
 	code, out := r.do(t, "POST", "/admin/v1/devices/"+d.Name+"/update", "")
 	if code != 202 {
 		t.Fatalf("OTA: %d %v", code, out)
@@ -668,7 +668,7 @@ func TestDeviceUpdateOverTheAir(t *testing.T) {
 		t.Errorf("offered: %v", ota.offered)
 	}
 	// A board that goes back to its old firmware: the job fails in words.
-	ota.end = link.FirmwareRolledBack
+	ota.end = decklink.FirmwareRolledBack
 	_, out = r.do(t, "POST", "/admin/v1/devices/"+d.Name+"/update", "")
 	if j := r.waitJob(t, out["id"].(string)); j.State != JobFailed || !strings.Contains(j.Error, "went back") {
 		t.Errorf("rolled back: %+v", j)

@@ -3,7 +3,7 @@
 // serial RX and stdout as TX (binary frames only). For running the round
 // boards' logic against a real deck without hardware, e.g. from a Go test
 // with the daemon's link.Session on the other end
-// (backend/internal/link/round_test.go).
+// (backend/internal/infrastructure/decklink/round_test.go).
 //
 //   out/round_sim [--layout orbit|dial|spring|spring28] [--board-id ID] [--type T] [--seconds N]
 //                 [--answer] [--ppm FILE]

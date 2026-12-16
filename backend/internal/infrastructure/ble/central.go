@@ -6,7 +6,7 @@
 // Central runs and supervises the helper and turns a connected board into a
 // byte stream. That is all this package does: it is a carrier for Deck Link.
 // The sessions on those streams, for the boards you added, are the Deck Link
-// adapter's (internal/link, bluetooth.go); scanning, adding and forgetting
+// adapter's (internal/infrastructure/decklink, bluetooth.go); scanning, adding and forgetting
 // a board are commands of the device service (services/device,
 // bluetooth.go).
 package ble

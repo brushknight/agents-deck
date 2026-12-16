@@ -63,8 +63,8 @@ var standing = map[string]layer{
 	"internal/infrastructure/accounts":         infrastructure,
 	"internal/infrastructure/httpserver/admin": infrastructure,
 	"internal/infrastructure/demo":             infrastructure,
-	"internal/link":                            infrastructure,
-	"internal/link/linkpb":                     infrastructure,
+	"internal/infrastructure/decklink":         infrastructure,
+	"internal/infrastructure/decklink/linkpb":  infrastructure,
 	"internal/infrastructure/httpserver/node":  infrastructure,
 	"internal/server":                          infrastructure,
 	"internal/infrastructure/sim":              infrastructure,
@@ -82,13 +82,13 @@ var transports = []string{
 	// where they stand today
 	"internal/server",
 	"internal/infrastructure/httpserver/admin",
-	"internal/link",
+	"internal/infrastructure/decklink",
 	"internal/infrastructure/telegram",
 }
 
 // linkpb is the generated Deck Link code. Only the Deck Link adapter imports it.
-var linkpb = []string{"internal/link/linkpb", "internal/infrastructure/decklink/linkpb"}
-var linkpbUsers = []string{"internal/link", "internal/infrastructure/decklink"}
+var linkpb = []string{"internal/infrastructure/decklink/linkpb", "internal/infrastructure/decklink/linkpb"}
+var linkpbUsers = []string{"internal/infrastructure/decklink", "internal/infrastructure/decklink"}
 
 // banned are standard library packages that domain and application never import.
 var banned = []string{"net/http", "os/exec", "database/sql"}

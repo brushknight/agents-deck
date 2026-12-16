@@ -18,6 +18,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/daemon"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/flash"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
@@ -27,7 +28,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
@@ -145,9 +145,9 @@ func (a *App) wireProjects() { a.admin.projects(a.agents.Deck, a.agents.UsageEve
 type RoutesDeps struct {
 	Server      *server.Server
 	Handlers    *listeners.Handlers
-	Hub         *link.Hub
-	Ports       *link.Manager
-	WifiDefault *link.WifiDefault
+	Hub         *decklink.Hub
+	Ports       *decklink.Manager
+	WifiDefault *decklink.WifiDefault
 	Network     bool // the device listener is on
 	Demo        bool
 }
@@ -179,13 +179,13 @@ func (a *App) wireAdminRoutes() {
 
 // The release catalog is what the hub serves boards on Wi-Fi from.
 var (
-	_ link.FirmwareSource = admin.OTASource{}
-	_ link.BoardTyper     = admin.OTASource{}
+	_ decklink.FirmwareSource = admin.OTASource{}
+	_ decklink.BoardTyper     = admin.OTASource{}
 )
 
 // wireAdmin connects the management API to Deck Link and the listeners
 // (the app runs its update checks). demo: made-up boards, ports and releases.
-func wireAdmin(a *admin.Admin, srv *server.Server, hub *link.Hub, links *link.Manager, wifi *link.WifiDefault, network, demo bool) {
+func wireAdmin(a *admin.Admin, srv *server.Server, hub *decklink.Hub, links *decklink.Manager, wifi *decklink.WifiDefault, network, demo bool) {
 	a.Links, a.PortStatus = hub.Links, links.Status
 	a.WifiSSID, a.WifiDefault = wifi.SSID, srv.LinkWifiDefault
 	a.SendWifi, a.SendDefault = hub.SendWifi, hub.SendDefault

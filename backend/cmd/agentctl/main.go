@@ -32,12 +32,12 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/daemon"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/sim"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
@@ -1049,8 +1049,8 @@ func devicesCmd(args []string) error {
 		if b.DefaultWifi != "" {
 			defWifi[b.Board] = b.DefaultWifi
 		}
-		v := map[string]string{link.OverSerial: "usb", link.OverWifi: "wifi", link.OverBLE: "bluetooth"}[b.Transport]
-		if b.Transport == link.OverWifi && b.Net != nil && b.Net.IP != "" {
+		v := map[string]string{decklink.OverSerial: "usb", decklink.OverWifi: "wifi", decklink.OverBLE: "bluetooth"}[b.Transport]
+		if b.Transport == decklink.OverWifi && b.Net != nil && b.Net.IP != "" {
 			v += " " + b.Net.IP
 			if b.Net.RSSI != 0 {
 				v += fmt.Sprintf(" %d dBm", b.Net.RSSI)
@@ -1183,7 +1183,7 @@ type fileConfig struct {
 	LocalAddr  string `json:"localAddr"`
 	DeviceAddr string `json:"deviceAddr"` // "" disables the network listener (paired devices)
 	Link       struct {
-		Ports []link.PortConfig `json:"ports"` // serial ports with Deck Link boards (agentctl link add)
+		Ports []decklink.PortConfig `json:"ports"` // serial ports with Deck Link boards (agentctl link add)
 	} `json:"link"`
 	CPUGuard json.RawMessage `json:"cpuGuard"` // cpuguard.Setting, read with cpuguard.FromConfig
 	// MachineName is this machine's name in a multi-node workspace (lowercase

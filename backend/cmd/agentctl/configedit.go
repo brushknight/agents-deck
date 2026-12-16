@@ -11,8 +11,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/daemon"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
 // editConfig makes one edit of config.json (agentctl set, link add and rm,
@@ -60,7 +60,7 @@ func applyConfigEdit(e httpserver.ConfigEdit) (string, error) {
 			if l == nil {
 				l = map[string]any{}
 			}
-			var ports []link.PortConfig
+			var ports []decklink.PortConfig
 			configfile.Decode(l, "ports", &ports)
 			var err error
 			if e.Op == "link-add" {
@@ -81,7 +81,7 @@ func applyConfigEdit(e httpserver.ConfigEdit) (string, error) {
 	return "", fmt.Errorf("unknown config edit %q", e.Op)
 }
 
-func addPort(ports []link.PortConfig, port string, baud int) ([]link.PortConfig, string) {
+func addPort(ports []decklink.PortConfig, port string, baud int) ([]decklink.PortConfig, string) {
 	if baud <= 0 {
 		baud = 115200
 	}
@@ -91,11 +91,11 @@ func addPort(ports []link.PortConfig, port string, baud int) ([]link.PortConfig,
 			return ports, fmt.Sprintf("%s: baud %d", port, baud)
 		}
 	}
-	return append(ports, link.PortConfig{Path: port, Baud: baud}),
+	return append(ports, decklink.PortConfig{Path: port, Baud: baud}),
 		fmt.Sprintf("%s registered: the daemon opens it within 2 seconds. A new board then waits for `agentctl devices approve <name>`.", port)
 }
 
-func removePort(ports []link.PortConfig, port string) ([]link.PortConfig, string, error) {
+func removePort(ports []decklink.PortConfig, port string) ([]decklink.PortConfig, string, error) {
 	out := ports[:0]
 	found := false
 	for _, p := range ports {

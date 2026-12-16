@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
 // aBuild is a build as the release script writes it for the rig's board
@@ -135,7 +135,7 @@ func TestLocalBuildOverUSB(t *testing.T) {
 	r, ota, _, dev := fileRig(t)
 	r.noKey()
 	r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9002/register", "")
-	r.links = []link.LinkInfo{{Board: dev, Transport: link.OverSerial, Where: usbPort, Approved: true}}
+	r.links = []decklink.LinkInfo{{Board: dev, Transport: decklink.OverSerial, Where: usbPort, Approved: true}}
 	b := makeBuild("t4s3", "0.3.0-dev.7", true)
 	if code, out := r.addBuild(t, b); code != 200 {
 		t.Fatalf("add: %d %v", code, out)
@@ -177,7 +177,7 @@ func TestLocalBuildOverUSB(t *testing.T) {
 func TestLocalBuildOverWifi(t *testing.T) {
 	r, ota, loc, dev := fileRig(t)
 	r.noKey()
-	r.links = []link.LinkInfo{{Board: dev, Transport: link.OverWifi, Where: "192.0.2.9", Approved: true}}
+	r.links = []decklink.LinkInfo{{Board: dev, Transport: decklink.OverWifi, Where: "192.0.2.9", Approved: true}}
 	b := makeBuild("t4s3", "0.3.0-dev.7", true)
 	r.addBuild(t, b)
 	if st := r.row(t)["status"].(map[string]any); st["state"] != FwLocal || st["how"] != "wifi" || st["ready"] != true {
@@ -214,8 +214,8 @@ func TestLocalBuildOverWifi(t *testing.T) {
 func TestLocalBuildOverWifiAppSlot(t *testing.T) {
 	r, ota, loc, dev := fileRig(t)
 	r.noKey()
-	r.links = []link.LinkInfo{{Board: dev, Transport: link.OverWifi, Where: "192.0.2.9", Approved: true}}
-	app := append(espApp(9, "v0.1.1"), make([]byte, link.MaxAppImage)...)
+	r.links = []decklink.LinkInfo{{Board: dev, Transport: decklink.OverWifi, Where: "192.0.2.9", Approved: true}}
+	app := append(espApp(9, "v0.1.1"), make([]byte, decklink.MaxAppImage)...)
 	if code, out := r.addBuild(t, makeBuildOf("t4s3", "0.3.0-dev.7", true, app)); code != 200 {
 		t.Fatalf("add: %d %v", code, out)
 	}
@@ -232,7 +232,7 @@ func TestLocalBuildOverWifiAppSlot(t *testing.T) {
 func TestLocalBuildCheckedAgain(t *testing.T) {
 	r, _, _, dev := fileRig(t)
 	r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9002/register", "")
-	r.links = []link.LinkInfo{{Board: dev, Transport: link.OverSerial, Where: usbPort, Approved: true}}
+	r.links = []decklink.LinkInfo{{Board: dev, Transport: decklink.OverSerial, Where: usbPort, Approved: true}}
 	b := makeBuild("t4s3", "0.3.0-dev.7", true)
 	r.addBuild(t, b)
 	p := filepath.Join(r.dir, firmware.LocalDir, firmware.BaseName("t4s3", "0.3.0-dev.7")+".bin")
@@ -252,7 +252,7 @@ func TestLocalBuildCheckedAgain(t *testing.T) {
 // Release and build: the newer one is offered, and says where it comes from.
 func TestLocalBuildAgainstRelease(t *testing.T) {
 	r, _, _, dev := fileRig(t) // release 0.2.0 with a key; the board runs 0.3.0-dev.4
-	r.links = []link.LinkInfo{{Board: dev, Transport: link.OverWifi, Where: "192.0.2.9", Approved: true}}
+	r.links = []decklink.LinkInfo{{Board: dev, Transport: decklink.OverWifi, Where: "192.0.2.9", Approved: true}}
 	r.setFirmware(t, "0.1.0")
 	r.addBuild(t, makeBuild("t4s3", "0.1.5", true))
 	if st := r.row(t)["status"].(map[string]any); st["state"] != FwUpdate || st["source"] != "release" || st["latest"] != "0.2.0" {

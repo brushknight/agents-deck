@@ -12,7 +12,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
-	"github.com/brushknight/agents-deck/backend/internal/link"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 )
 
 // The boards and USB ports pages, one request each (the firmware commands
@@ -297,7 +297,7 @@ func TestBoardsPageOTAFlag(t *testing.T) {
 	if _, out := r.do(t, "GET", "/admin/v1/devices", ""); out["ota"] != false {
 		t.Errorf("no OTA sender: ota %v", out["ota"])
 	}
-	r.a.OTA = &fakeOTA{a: r.a, end: link.FirmwareDone}
+	r.a.OTA = &fakeOTA{a: r.a, end: decklink.FirmwareDone}
 	if _, out := r.do(t, "GET", "/admin/v1/devices", ""); out["ota"] != true {
 		t.Errorf("with an OTA sender: ota %v", out["ota"])
 	}

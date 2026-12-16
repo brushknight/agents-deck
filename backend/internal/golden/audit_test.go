@@ -13,8 +13,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
-	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 )
 
 // action is one /v1 write, as a web API request and (when Deck Link has the
@@ -209,7 +209,7 @@ func canon(lines []string, who, sender string) []string {
 type board struct {
 	t    *testing.T
 	conn net.Conn
-	dec  link.Decoder
+	dec  decklink.Decoder
 	q    []*linkpb.Frame
 	seq  uint32
 	name string
@@ -243,7 +243,7 @@ func helloOn(t *testing.T, d *deck, usbPort string) *board {
 	t.Helper()
 	deckEnd, boardEnd := net.Pipe()
 	ctx, cancel := context.WithCancel(context.Background())
-	s := link.NewSession(link.ServerDeck{S: d.srv}, deckEnd, "golden-port")
+	s := decklink.NewSession(decklink.ServerDeck{S: d.srv}, deckEnd, "golden-port")
 	s.RecheckEvery, s.Debounce = 20*time.Millisecond, 10*time.Millisecond // see approval and scope changes at once
 	s.USBPort = usbPort
 	done := make(chan struct{})
@@ -258,7 +258,7 @@ func (b *board) send(f *linkpb.Frame) uint32 {
 	b.t.Helper()
 	b.seq++
 	f.Seq = b.seq
-	w, err := link.Encode(f)
+	w, err := decklink.Encode(f)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func (b *board) reply(seq uint32) string {
 // traffic must be the network listener's (audit-http.txt), with the
 // board's name.
 func TestAuditDeckLink(t *testing.T) {
-	covered(t, link.Routes(), true, "Deck Link command")
+	covered(t, decklink.Routes(), true, "Deck Link command")
 	var b strings.Builder
 	for _, a := range actions {
 		if a.frame == nil {

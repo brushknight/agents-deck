@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
 func (r *rig) portUpload(t *testing.T, port string, body []byte) (int, map[string]any) {
@@ -116,7 +116,7 @@ func TestPortInstallFileRefuses(t *testing.T) {
 
 	// A board that runs agents deck takes files through its own row.
 	d, _ := r.a.Devices.Board("aa:bb:cc:dd:ee:ff", "t4s3-panel", "0.1.0")
-	r.links = []link.LinkInfo{{Board: d.Name, Transport: link.OverSerial, Where: newPort, Approved: true}}
+	r.links = []decklink.LinkInfo{{Board: d.Name, Transport: decklink.OverSerial, Where: newPort, Approved: true}}
 	if code, out := r.portUpload(t, port, full); code != 409 || !strings.Contains(out["error"].(string), "already runs agents deck") {
 		t.Errorf("a board with a session: %d %v", code, out)
 	}

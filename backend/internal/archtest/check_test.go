@@ -103,16 +103,16 @@ func TestCheck(t *testing.T) {
 		{
 			name: "today's transports and linkpb, where they stand",
 			pkgs: []pkg{
-				{path: "internal/link", imports: []string{"internal/server", "internal/link/linkpb"}},
-				{path: "internal/link/linkpb"},
+				{path: "internal/infrastructure/decklink", imports: []string{"internal/server", "internal/infrastructure/decklink/linkpb"}},
+				{path: "internal/infrastructure/decklink/linkpb"},
 				{path: "internal/server"},
-				{path: "internal/infrastructure/serial", imports: []string{"internal/link"}},
-				{path: "cmd/agentctl", imports: []string{"internal/server", "internal/link/linkpb"}},
+				{path: "internal/infrastructure/serial", imports: []string{"internal/infrastructure/decklink"}},
+				{path: "cmd/agentctl", imports: []string{"internal/server", "internal/infrastructure/decklink/linkpb"}},
 			},
 			want: []string{
-				"cmd/agentctl -> internal/link/linkpb: only the Deck Link adapter imports linkpb",
-				"internal/infrastructure/serial -> internal/link: a transport (internal/link)",
-				"internal/link -> internal/server: a transport (internal/server)",
+				"cmd/agentctl -> internal/infrastructure/decklink/linkpb: only the Deck Link adapter imports linkpb",
+				"internal/infrastructure/serial -> internal/infrastructure/decklink: a transport (internal/infrastructure/decklink)",
+				"internal/infrastructure/decklink -> internal/server: a transport (internal/server)",
 			},
 		},
 		{
