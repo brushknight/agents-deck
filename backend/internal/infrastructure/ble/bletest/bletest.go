@@ -14,12 +14,12 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"sync"
+	"time"
 )
 
 // Env names the folder of the fake helper's boards; set, the test binary is the helper.
@@ -35,6 +35,17 @@ type Board struct {
 	Passkey string `json:"passkey"` // ok (default) | fail: what happens when it pairs
 	Sock    string `json:"sock"`    // the test's socket for this board
 	MTU     int    `json:"mtu"`     // the link's ATT MTU: writes and notifications carry MTU - 3 bytes (default 67)
+	// Says is the Info it gives over the encrypted link once connected, when
+	// that isn't Info: a board that advertises one id and is another.
+	Says string `json:"says"`
+}
+
+// said is the Info b gives over the encrypted link.
+func (b Board) said() string {
+	if b.Says != "" {
+		return b.Says
+	}
+	return b.Info
 }
 
 // chunk is the most bytes one write or notification carries on b's link.
@@ -76,8 +87,15 @@ func Helper(dir string) {
 		return m
 	}
 	logf, _ := os.OpenFile(filepath.Join(dir, "commands.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	// Its process id, so a test can stop it as a crash would (KillHelper).
-	_ = os.WriteFile(filepath.Join(dir, "helper.pid"), []byte(strconv.Itoa(os.Getpid())), 0o600)
+	// A test makes it crash by connecting here (CrashHelper): no process id
+	// is written down or signalled, so nothing else can be hit.
+	if l, err := net.Listen("unix", filepath.Join(dir, "crash.sock")); err == nil {
+		go func() {
+			if _, err := l.Accept(); err == nil {
+				os.Exit(2) // as a crash: no goodbye, every link ends with it
+			}
+		}()
+	}
 	emit(map[string]any{"ev": "ready", "protocol": 1, "helper": "fake", "window": 256})
 	emit(map[string]any{"ev": "state", "state": "on", "message": "Bluetooth is on"})
 	var mu sync.Mutex
@@ -134,8 +152,8 @@ func Helper(dir string) {
 			mu.Lock()
 			conns[c.ID] = conn
 			mu.Unlock()
-			emit(map[string]any{"ev": "connected", "id": c.ID, "mtu": b.chunk(), "board": infoField(b.Info, "board", "round"),
-				"boardId": infoID(b.Info), "firmware": infoField(b.Info, "fw", "0.4.0")})
+			emit(map[string]any{"ev": "connected", "id": c.ID, "mtu": b.chunk(), "board": infoField(b.said(), "board", "round"),
+				"boardId": infoID(b.said()), "firmware": infoField(b.said(), "fw", "0.4.0")})
 			chunks[c.ID] = b.chunk()
 			go func(id string, conn net.Conn, size int) {
 				buf := make([]byte, size) // notifications of at most MTU - 3 bytes
@@ -213,21 +231,18 @@ func splitSemi(s string) []string {
 	return out
 }
 
-// KillHelper stops the fake helper running for dir, as a crash would. It
-// only ever signals the process that fake helper wrote down: the test's own
-// child.
-func KillHelper(dir string) error {
-	b, err := os.ReadFile(filepath.Join(dir, "helper.pid"))
+// CrashHelper makes the fake helper running for dir crash, and returns once
+// it is gone. It signals no process: it asks that helper, over the socket
+// it listens on in dir, so only the test's own helper can stop.
+func CrashHelper(dir string) error {
+	c, err := net.Dial("unix", filepath.Join(dir, "crash.sock"))
 	if err != nil {
-		return err
+		return fmt.Errorf("no fake helper to crash: %w", err)
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil || pid <= 1 || pid == os.Getpid() {
-		return fmt.Errorf("no fake helper to stop: %q", b)
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := io.Copy(io.Discard, c); err != nil { // ends when the helper does
+		return fmt.Errorf("the fake helper didn't crash: %w", err)
 	}
-	p, err := os.FindProcess(pid)
-	if err != nil {
-		return err
-	}
-	return p.Kill()
+	return nil
 }

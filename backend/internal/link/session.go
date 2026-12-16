@@ -57,7 +57,7 @@ const (
 const (
 	OverSerial = "serial" // USB serial (and `agentctl link sim`)
 	OverWifi   = "wifi"   // TLS 1.3 on the network listener (GET /v1/link)
-	OverBLE    = "ble"    // Bluetooth LE, paired with the passkey on the board's screen (internal/ble)
+	OverBLE    = "ble"    // Bluetooth LE, paired with the passkey on the board's screen (bluetooth.go)
 )
 
 // Session talks Deck Link with one board over rw until ctx ends or rw fails.

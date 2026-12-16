@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -115,5 +117,86 @@ func TestBluetoothSentAsTheCaller(t *testing.T) {
 	}
 	if strings.Join(radio.calls, ",") != "scan,add 6B1F2C3D-0000-4000-8000-0000000000C1 act" {
 		t.Fatalf("radio: %q", radio.calls)
+	}
+}
+
+// Adding a board that isn't nearby is 404, in the service's words; a scope
+// that isn't view or act is 400. Neither reaches the radio.
+func TestBluetoothAddAnswers(t *testing.T) {
+	r := newRig(t)
+	radio := &btRadio{}
+	r.a.Bluetooth = radio
+	r.a.Caller = func(*http.Request) access.Caller {
+		return access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
+	}
+	code, out := r.do(t, "POST", "/admin/v1/bluetooth/boards/6B1F2C3D-0000-4000-8000-0000000000FF/add", `{"scope":"act"}`)
+	if code != http.StatusNotFound || out["error"] != "no such board nearby: scan first" {
+		t.Fatalf("not nearby: %d %v", code, out)
+	}
+	code, out = r.do(t, "POST", "/admin/v1/bluetooth/boards/6B1F2C3D-0000-4000-8000-0000000000C1/add", `{"scope":"admin"}`)
+	if code != http.StatusBadRequest || out["error"] == nil {
+		t.Fatalf("admin scope: %d %v", code, out)
+	}
+	if len(radio.calls) != 0 {
+		t.Fatalf("radio: %q", radio.calls)
+	}
+}
+
+// serve --demo adds a board through the device service too: the scope asked
+// for is the one stored, and admin is refused there even when the demo's
+// radio is called directly.
+func TestDemoBluetoothAddScope(t *testing.T) {
+	a := &Admin{Version: "0.1.0", Caller: func(*http.Request) access.Caller {
+		return access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
+	}}
+	if err := UseDemo(a); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(a.DataDir) })
+	h := a.Handler()
+	do := func(method, path, body string) (int, map[string]any) {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		var out map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out
+	}
+	if code, _ := do("POST", "/admin/v1/bluetooth/scan", `{"on":true}`); code != 204 {
+		t.Fatalf("scan: %d", code)
+	}
+	time.Sleep(2500 * time.Millisecond) // the demo's boards show up one by one
+	// Admin, straight to the demo's radio, while the job below runs.
+	refused := make(chan error, 1)
+	go func() {
+		_, err := a.Bluetooth.Add(context.Background(), demoBleOther, devices.Admin, func(string, string) {})
+		refused <- err
+	}()
+	code, out := do("POST", "/admin/v1/bluetooth/boards/"+demoBleNew+"/add", `{"scope":"view"}`)
+	if code != http.StatusAccepted {
+		t.Fatalf("add: %d %v", code, out)
+	}
+	id, _ := out["id"].(string)
+	var j Job
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		var ok bool
+		if j, ok = a.jobs.get(id); ok && j.State != JobRunning {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("job %s still running", id)
+		}
+	}
+	if j.State != JobDone {
+		t.Fatalf("add: %+v", j)
+	}
+	d, ok := a.Devices.ByBLE(demoBleNew)
+	if !ok || !d.Approved || d.Scope != devices.View {
+		t.Fatalf("stored: %+v %v", d, ok)
+	}
+	if err := <-refused; err == nil || !strings.Contains(err.Error(), "view or act") {
+		t.Fatalf("admin over the demo: %v", err)
+	}
+	if d, ok := a.Devices.ByBLE(demoBleOther); ok && (d.Approved || d.Scope == devices.Admin) {
+		t.Fatalf("admin over the demo stored: %+v", d)
 	}
 }
