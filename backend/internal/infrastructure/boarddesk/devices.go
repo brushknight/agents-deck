@@ -1,8 +1,9 @@
-package admin
+package boarddesk
 
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"sort"
 	"strings"
@@ -10,13 +11,14 @@ import (
 	"unicode"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/boardupdate"
-	devicesvc "github.com/brushknight/agents-deck/backend/internal/application/services/device"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/devicechange"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/devicelist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	"github.com/brushknight/agents-deck/backend/internal/application/services/boards"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/device"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/pki"
 )
 
 // DeviceRow is one paired board or device in GET /admin/v1/devices.
@@ -83,16 +85,16 @@ type Pending struct {
 	Source  string `json:"source,omitempty"` // release | local (built on this computer)
 }
 
-func (a *Admin) linksNow() []link.LinkInfo {
-	if a.Links == nil {
+func (a *Desk) linksNow() []boardlink.LinkInfo {
+	if a.p().Links == nil {
 		return nil
 	}
-	return a.Links()
+	return a.p().Links()
 }
 
 // deviceRows: every device in the registry, with how it is connected now.
-func (a *Admin) deviceRows() []DeviceRow {
-	if a.Devices == nil {
+func (a *Desk) deviceRows() []DeviceRow {
+	if a.p().Devices == nil {
 		return nil
 	}
 	a.refreshCatalog()
@@ -100,7 +102,7 @@ func (a *Admin) deviceRows() []DeviceRow {
 	key := a.releaseKey()
 	local := a.builds().Latest()
 	labels := a.Labels()
-	links := map[string][]link.LinkInfo{}
+	links := map[string][]boardlink.LinkInfo{}
 	for _, l := range a.linksNow() {
 		links[l.Board] = append(links[l.Board], l)
 	}
@@ -109,7 +111,7 @@ func (a *Admin) deviceRows() []DeviceRow {
 		registered[p.Path] = true
 	}
 	var out []DeviceRow
-	for _, d := range a.Devices.List() {
+	for _, d := range a.p().Devices.List() {
 		row := DeviceRow{ID: d.Name, Name: d.Name, Kind: d.Kind, Scope: string(d.Scope), LastSeen: d.LastSeen,
 			Created: d.Created, Type: d.Type, Firmware: d.Firmware, Motion: d.Motion}
 		if n := labels[d.Name]; n != "" {
@@ -127,19 +129,19 @@ func (a *Admin) deviceRows() []DeviceRow {
 		for _, l := range links[d.Name] {
 			row.Online = true
 			switch l.Transport {
-			case link.OverSerial:
+			case boardlink.OverSerial:
 				row.Connection, usbPath = "usb", l.Where
 				row.Port = portID(l.Where)
-			case link.OverWifi:
+			case boardlink.OverWifi:
 				if row.Connection == "" {
 					row.Connection = "wifi"
 				}
-			case link.OverBLE:
+			case boardlink.OverBLE:
 				if row.Connection == "" {
 					row.Connection = "bluetooth"
 				}
 			}
-			if l.Net != nil && l.Net.BLE != "" && (row.BLEState == "" || l.Transport == link.OverBLE) {
+			if l.Net != nil && l.Net.BLE != "" && (row.BLEState == "" || l.Transport == boardlink.OverBLE) {
 				row.BLEState, row.BoardUplink = l.Net.BLE, l.Net.Uplink
 			}
 			if l.UplinkNote != "" {
@@ -153,7 +155,7 @@ func (a *Admin) deviceRows() []DeviceRow {
 				if l.Net != nil {
 					w.State, w.SSID, w.HasCert = l.Net.Wifi, l.Net.SSID, w.HasCert || l.Net.HasCert
 				}
-				if l.Transport == link.OverWifi {
+				if l.Transport == boardlink.OverWifi {
 					w.Address = l.Where
 				}
 				if l.DefaultWifi != "" {
@@ -184,7 +186,7 @@ func (a *Admin) deviceRows() []DeviceRow {
 		}
 		if d.Kind == devices.Serial && d.Type != "" && !d.Revoked {
 			in := fwInput{Running: d.Firmware, Catalog: cat, CatalogErr: catErr, Board: board, ReleaseKey: key,
-				Registered: registered[usbPath], OTA: a.OTA != nil, Local: lb, LocalOTA: a.OTA != nil && a.Local != nil}
+				Registered: registered[usbPath], OTA: a.p().OTA != nil, Local: lb, LocalOTA: a.p().OTA != nil && a.p().Local != nil}
 			if row.Online {
 				in.Connection = row.Connection
 			}
@@ -217,50 +219,44 @@ func (a *Admin) deviceRows() []DeviceRow {
 	return out
 }
 
-func (a *Admin) listDevices(w http.ResponseWriter, r *http.Request) {
-	if a.Devices == nil {
-		writeErr(w, http.StatusServiceUnavailable, "this service keeps no devices")
-		return
+// DeviceList answers GET /admin/v1/devices (the devicelist query).
+func (a *Desk) DeviceList(context.Context, devicelist.DeviceListQuery) (any, error) {
+	if a.p().Devices == nil {
+		return nil, refuse(http.StatusServiceUnavailable, "this service keeps no devices")
 	}
 	rows := a.deviceRows()
 	if rows == nil {
 		rows = []DeviceRow{}
 	}
 	cat, catErr := a.cachedCatalog()
-	res := map[string]any{"devices": rows, "releaseKey": a.releaseKey(), "ota": a.OTA != nil}
+	res := map[string]any{"devices": rows, "releaseKey": a.releaseKey(), "ota": a.p().OTA != nil}
 	if cat != nil {
 		res["latest"] = cat.Version
 	}
 	if catErr != "" {
 		res["catalogError"] = catErr
 	}
-	if a.WifiSSID != nil {
-		res["wifiDefault"] = a.WifiSSID()
+	if a.p().WifiSSID != nil {
+		res["wifiDefault"] = a.p().WifiSSID()
 	}
-	writeJSON(w, http.StatusOK, res)
+	return res, nil
 }
 
-// deviceAction: POST /admin/v1/devices/{id}/{approve|scope|rename|revoke|remove|wifi|uplink}.
-// update is the boardupdate command, sent before anything is looked up
-// (planDeviceUpdate makes its checks).
-func (a *Admin) deviceAction(w http.ResponseWriter, r *http.Request) {
-	if r.PathValue("action") == "update" {
-		a.deviceUpdate(w, r)
-		return
+// DeviceChange runs POST /admin/v1/devices/{id}/{approve|scope|rename|revoke|remove|wifi|uplink}
+// (the devicechange command). update is the boardupdate command, which the
+// management API sends instead (planDeviceUpdate makes its checks).
+func (a *Desk) DeviceChange(_ context.Context, c devicechange.DeviceChangeCommand) (boards.Answer, error) {
+	if a.p().Devices == nil {
+		return boards.Answer{}, refuse(http.StatusServiceUnavailable, "this service keeps no devices")
 	}
-	if a.Devices == nil {
-		writeErr(w, http.StatusServiceUnavailable, "this service keeps no devices")
-		return
-	}
-	id := r.PathValue("id")
-	d, ok := a.Devices.Get(id)
+	id := c.Device
+	d, ok := a.p().Devices.Get(id)
 	if !ok {
-		writeErr(w, http.StatusNotFound, "no device called "+id)
-		return
+		return boards.Answer{}, refuse(http.StatusNotFound, "no device called "+id)
 	}
 	var err error
 	svc := a.devices()
-	switch r.PathValue("action") {
+	switch c.Do {
 	case "approve":
 		err = svc.Approve(id)
 	case "revoke":
@@ -274,47 +270,35 @@ func (a *Admin) deviceAction(w http.ResponseWriter, r *http.Request) {
 		var b struct {
 			Scope string `json:"scope"`
 		}
-		if err = readBody(r, 1024, &b); err == nil {
+		if err = readJSON(c.Body, 1024, &b); err == nil {
 			err = svc.SetScope(id, b.Scope)
 		}
 	case "rename":
 		var b struct {
 			Name string `json:"name"`
 		}
-		if err = readBody(r, 1024, &b); err == nil {
+		if err = readJSON(c.Body, 1024, &b); err == nil {
 			if err = checkLabel(b.Name); err == nil {
 				err = a.setLabel(id, strings.TrimSpace(b.Name))
 			}
 		}
 	case "wifi":
-		a.deviceWifi(w, r, d)
-		return
+		return a.deviceWifi(c.Body, d)
 	case "uplink":
-		err = a.deviceUplink(r, d)
+		err = a.deviceUplink(c.Body, d)
 	default:
-		writeErr(w, http.StatusNotFound, "unknown action: approve, scope, rename, revoke, remove, wifi, update or uplink")
-		return
+		return boards.Answer{}, refuse(http.StatusNotFound, "unknown action: approve, scope, rename, revoke, remove, wifi, update or uplink")
 	}
 	switch {
 	case errors.Is(err, devices.ErrUnknown):
-		writeErr(w, http.StatusNotFound, err.Error())
-		return
+		return boards.Answer{}, refuse(http.StatusNotFound, err.Error())
 	case err != nil:
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+		return boards.Answer{}, refuse(http.StatusBadRequest, err.Error())
 	}
-	if a.Store != nil {
-		a.Store.Touch() // the devices list on the dashboard
+	if a.p().Store != nil {
+		a.p().Store.Touch() // the devices list on the dashboard
 	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// devices is the device service over the page's registry and tokens. The
-// page signs no certificates (pairing goes through the deck's listener),
-// and redraws the dashboard itself after every action.
-func (a *Admin) devices() *devicesvc.Service {
-	return devicesvc.NewService(devicesvc.Deps{Devices: a.Devices, Tokens: a.Tokens,
-		NewCode: func() string { return pki.RandomToken()[:20] }, Now: time.Now})
+	return boards.Answer{Status: http.StatusNoContent}, nil
 }
 
 // checkLabel: a name for people, 1 to 40 characters, printable.
@@ -334,59 +318,51 @@ func checkLabel(s string) error {
 // deviceWifi: {"ssid", "password"}, {"forget": true} or {"useDefault": true}
 // for a board on USB. The password goes over the cable and is never kept,
 // logged or sent back.
-func (a *Admin) deviceWifi(w http.ResponseWriter, r *http.Request, d devices.Device) {
+func (a *Desk) deviceWifi(body io.Reader, d devices.Device) (boards.Answer, error) {
 	var b struct {
 		SSID       string `json:"ssid"`
 		Password   string `json:"password"`
 		Forget     bool   `json:"forget"`
 		UseDefault bool   `json:"useDefault"`
 	}
-	if err := readBody(r, 4096, &b); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+	if err := readJSON(body, 4096, &b); err != nil {
+		return boards.Answer{}, refuse(http.StatusBadRequest, err.Error())
 	}
 	if d.Kind != devices.Serial {
-		writeErr(w, http.StatusBadRequest, d.Name+" isn't a board: only boards get Wi-Fi from here")
-		return
+		return boards.Answer{}, refuse(http.StatusBadRequest, d.Name+" isn't a board: only boards get Wi-Fi from here")
 	}
 	if b.UseDefault {
-		if err := a.Devices.SetWifiOwn(d.Name, false); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
+		if err := a.p().Devices.SetWifiOwn(d.Name, false); err != nil {
+			return boards.Answer{}, refuse(http.StatusBadRequest, err.Error())
 		}
 		sent, msg := false, "It gets the default network next time it is plugged in."
-		if a.SendDefault != nil {
-			code, m := a.SendDefault(d.Name)
+		if a.p().SendDefault != nil {
+			code, m := a.p().SendDefault(d.Name)
 			switch {
 			case code < 300:
 				sent, msg = true, "Sent the default network. The board is trying it."
 			case code == http.StatusConflict || code == http.StatusNotFound:
 				msg = m
 			default:
-				writeErr(w, code, m)
-				return
+				return boards.Answer{}, refuse(code, m)
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"sent": sent, "message": msg})
-		return
+		return boards.Answer{Status: http.StatusOK, Body: map[string]any{"sent": sent, "message": msg}}, nil
 	}
 	if !b.Forget {
 		if err := device.CheckWifi(b.SSID, b.Password); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
+			return boards.Answer{}, refuse(http.StatusBadRequest, err.Error())
 		}
 	}
-	if a.SendWifi == nil {
-		writeErr(w, http.StatusServiceUnavailable, "Deck Link is off, so boards can't be given Wi-Fi here")
-		return
+	if a.p().SendWifi == nil {
+		return boards.Answer{}, refuse(http.StatusServiceUnavailable, "Deck Link is off, so boards can't be given Wi-Fi here")
 	}
-	code, msg := a.SendWifi(d.Name, b.SSID, b.Password, b.Forget)
+	code, msg := a.p().SendWifi(d.Name, b.SSID, b.Password, b.Forget)
 	if code >= 300 {
-		writeErr(w, code, msg)
-		return
+		return boards.Answer{}, refuse(code, msg)
 	}
-	_ = a.Devices.SetWifiOwn(d.Name, true)
-	writeJSON(w, http.StatusOK, map[string]any{"sent": true, "message": msg})
+	_ = a.p().Devices.SetWifiOwn(d.Name, true)
+	return boards.Answer{Status: http.StatusOK, Body: map[string]any{"sent": true, "message": msg}}, nil
 }
 
 // planDeviceUpdate checks POST /admin/v1/devices/{id}/update {"version",
@@ -394,11 +370,11 @@ func (a *Admin) deviceWifi(w http.ResponseWriter, r *http.Request, d devices.Dev
 // computer, "" whichever the board's status offers). A board on USB is
 // flashed through its registered port; a board on Wi-Fi is offered the
 // update over the air when this build can (OTA).
-func (a *Admin) planDeviceUpdate(ctx context.Context, c boardupdate.BoardUpdateCommand) (fwsvc.Plan, error) {
-	if a.Devices == nil {
+func (a *Desk) planDeviceUpdate(ctx context.Context, c boardupdate.BoardUpdateCommand) (fwsvc.Plan, error) {
+	if a.p().Devices == nil {
 		return fwsvc.Plan{}, refuse(http.StatusServiceUnavailable, "this service keeps no devices")
 	}
-	d, ok := a.Devices.Get(c.Device)
+	d, ok := a.p().Devices.Get(c.Device)
 	if !ok {
 		return fwsvc.Plan{}, refuse(http.StatusNotFound, "no device called "+c.Device)
 	}
@@ -442,11 +418,11 @@ func (a *Admin) planDeviceUpdate(ctx context.Context, c boardupdate.BoardUpdateC
 			continue
 		}
 		switch l.Transport {
-		case link.OverSerial:
+		case boardlink.OverSerial:
 			usb, usbPath = true, l.Where
-		case link.OverWifi:
+		case boardlink.OverWifi:
 			wifi = true
-		case link.OverBLE:
+		case boardlink.OverBLE:
 			onBLE = true
 		}
 	}
@@ -458,7 +434,7 @@ func (a *Admin) planDeviceUpdate(ctx context.Context, c boardupdate.BoardUpdateC
 		}
 		return a.startFlash(info, board, b.Version, d.Name, "board-update")
 	case wifi:
-		if a.OTA == nil {
+		if a.p().OTA == nil {
 			return fwsvc.Plan{}, refuse(http.StatusNotImplemented, ErrNoOTA.Error())
 		}
 		if board.OTA == nil {
@@ -474,7 +450,7 @@ func (a *Admin) planDeviceUpdate(ctx context.Context, c boardupdate.BoardUpdateC
 		return otaPlan(Job{Kind: "board-update", Device: d.Name, Board: board.Board, Version: version,
 			Stage: "offered", Message: "Offering " + version + " to the board over Wi-Fi"}, d.Name, board.Board, version), nil
 	case onBLE:
-		return fwsvc.Plan{}, refuse(http.StatusConflict, link.ErrOnBluetooth.Error())
+		return fwsvc.Plan{}, refuse(http.StatusConflict, boardlink.ErrOnBluetooth.Error())
 	default:
 		return fwsvc.Plan{}, refuse(http.StatusConflict, "the board isn't connected: plug it in to update it")
 	}

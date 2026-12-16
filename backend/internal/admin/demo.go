@@ -12,10 +12,10 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/flash"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/serial"
 	"github.com/brushknight/agents-deck/backend/internal/update"
 )
@@ -57,9 +57,9 @@ func UseDemo(a *Admin) error {
 	a.Devices = &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
 	for id, name := range map[string]string{"round-28-a1b2c3": "Desk round", "t4s3-panel-d4e5f6": "Tall one",
 		"strip-147-0a0b0c": "Strip", "square-40-123456": "Wall panel", "amoled-18-5e6f70": "Pocket", "square-40-9a8b7c": "Desk 4 inch", "phone": "Phone"} {
-		_ = a.setLabel(id, name)
+		_ = a.boards().SetLabel(id, name)
 	}
-	cfg := map[string]any{"link": map[string]any{"ports": []link.PortConfig{
+	cfg := map[string]any{"link": map[string]any{"ports": []boardlink.PortConfig{
 		{Path: "/dev/cu.demo-tall", Baud: 115200}, {Path: "/dev/cu.demo-strip", Baud: 115200}}}}
 	b, _ = json.MarshalIndent(cfg, "", "  ")
 	if err := os.WriteFile(a.Config, b, 0o600); err != nil {
@@ -83,20 +83,20 @@ func UseDemo(a *Admin) error {
 	a.ListPorts = serial.DemoList
 	bt := &demoBluetooth{a: a, added: map[string]time.Time{}, unavail: os.Getenv("AGENTS_DECK_DEMO_BLUETOOTH")}
 	a.Bluetooth = bt
-	a.Links = func() []link.LinkInfo {
-		return append([]link.LinkInfo{
-			{Board: "round-28-a1b2c3", Transport: link.OverWifi, Where: "192.0.2.40", Since: now.Add(-3 * time.Hour), Approved: true,
-				Net: &link.NetInfo{Wifi: "connected", SSID: "Home 2.4", IP: "192.0.2.40", RSSI: -52, HasCert: true, BLE: "paired", Uplink: "auto"}},
-			{Board: "t4s3-panel-d4e5f6", Transport: link.OverSerial, Where: "/dev/cu.demo-tall", Since: now.Add(-time.Hour), Approved: true,
-				Net: &link.NetInfo{Wifi: "off", BLE: "in setup", Uplink: "auto"}},
-			{Board: "strip-147-0a0b0c", Transport: link.OverSerial, Where: "/dev/cu.demo-strip", Since: now.Add(-2 * time.Hour), Approved: true},
-			{Board: "square-40-9a8b7c", Transport: link.OverWifi, Where: "192.0.2.41", Since: now.Add(-20 * time.Minute), Approved: true,
-				Net: &link.NetInfo{Wifi: "connected", SSID: "Home 2.4", IP: "192.0.2.41", RSSI: -60, HasCert: true}},
-			{Board: "amoled-18-5e6f70", Transport: link.OverBLE, Where: "bluetooth deck-5e6f70", Since: now.Add(-40 * time.Minute), Approved: true,
-				Net: &link.NetInfo{Wifi: "not set", BLE: "connected", Uplink: "ble"}},
+	a.Links = func() []boardlink.LinkInfo {
+		return append([]boardlink.LinkInfo{
+			{Board: "round-28-a1b2c3", Transport: boardlink.OverWifi, Where: "192.0.2.40", Since: now.Add(-3 * time.Hour), Approved: true,
+				Net: &boardlink.NetInfo{Wifi: "connected", SSID: "Home 2.4", IP: "192.0.2.40", RSSI: -52, HasCert: true, BLE: "paired", Uplink: "auto"}},
+			{Board: "t4s3-panel-d4e5f6", Transport: boardlink.OverSerial, Where: "/dev/cu.demo-tall", Since: now.Add(-time.Hour), Approved: true,
+				Net: &boardlink.NetInfo{Wifi: "off", BLE: "in setup", Uplink: "auto"}},
+			{Board: "strip-147-0a0b0c", Transport: boardlink.OverSerial, Where: "/dev/cu.demo-strip", Since: now.Add(-2 * time.Hour), Approved: true},
+			{Board: "square-40-9a8b7c", Transport: boardlink.OverWifi, Where: "192.0.2.41", Since: now.Add(-20 * time.Minute), Approved: true,
+				Net: &boardlink.NetInfo{Wifi: "connected", SSID: "Home 2.4", IP: "192.0.2.41", RSSI: -60, HasCert: true}},
+			{Board: "amoled-18-5e6f70", Transport: boardlink.OverBLE, Where: "bluetooth deck-5e6f70", Since: now.Add(-40 * time.Minute), Approved: true,
+				Net: &boardlink.NetInfo{Wifi: "not set", BLE: "connected", Uplink: "ble"}},
 		}, bt.links(now)...)
 	}
-	a.PortStatus = func() []link.PortStatus { return nil }
+	a.PortStatus = func() []boardlink.PortStatus { return nil }
 	a.Flasher = flash.Demo{}
 	// AGENTS_DECK_DEMO_FIRMWARE: "nokey" plays a build without a release key,
 	// "offline" a release list that can't be read.
@@ -121,19 +121,19 @@ func (o demoOTA) AddLocalImage(board, version, path string) (int64, error) {
 func (o demoOTA) OfferFirmware(device, board, version string) error {
 	d, ok := o.a.Devices.Get(device)
 	if !ok {
-		return link.ErrNotConnected
+		return boardlink.ErrNotConnected
 	}
 	go func() {
-		j := link.FirmwareJob{Device: device, Board: board, Version: version, From: d.Firmware, State: link.FirmwareOffered}
+		j := boardlink.FirmwareJob{Device: device, Board: board, Version: version, From: d.Firmware, State: boardlink.FirmwareOffered}
 		o.a.FirmwareChanged(j)
 		time.Sleep(time.Second)
 		for p := 0; p <= 100; p += 10 {
-			j.State, j.Percent = link.FirmwareDownloading, p
+			j.State, j.Percent = boardlink.FirmwareDownloading, p
 			o.a.FirmwareChanged(j)
 			time.Sleep(1200 * time.Millisecond)
 		}
-		for _, st := range []string{link.FirmwareVerifying, link.FirmwareRestarting, link.FirmwareDone} {
-			if st == link.FirmwareDone { // back with the new version, as its Hello says
+		for _, st := range []string{boardlink.FirmwareVerifying, boardlink.FirmwareRestarting, boardlink.FirmwareDone} {
+			if st == boardlink.FirmwareDone { // back with the new version, as its Hello says
 				_, _ = o.a.Devices.Board(d.BoardID, d.Type, version)
 			}
 			j.State = st

@@ -1,12 +1,12 @@
-package admin
+package boarddesk
 
 import (
 	"log"
 	"os"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
 // followPorts keeps the registered ports on their boards. macOS names a USB
@@ -26,8 +26,8 @@ import (
 // Listing the ports runs ioreg on a Mac, so it happens only when a
 // registered path is missing or a registration has no identity yet, and at
 // most every followEvery.
-func (a *Admin) followPorts(ps []link.PortConfig) []link.PortConfig {
-	if a.ListPorts == nil || len(ps) == 0 {
+func (a *Desk) followPorts(ps []boardlink.PortConfig) []boardlink.PortConfig {
+	if a.p().ListPorts == nil || len(ps) == 0 {
 		return ps
 	}
 	a.ports.mu.Lock()
@@ -44,7 +44,7 @@ func (a *Admin) followPorts(ps []link.PortConfig) []link.PortConfig {
 	a.ports.looked = time.Now()
 	a.ports.mu.Unlock()
 
-	listed, err := a.ListPorts()
+	listed, err := a.p().ListPorts()
 	if err != nil {
 		return ps
 	}
@@ -62,7 +62,7 @@ func (a *Admin) followPorts(ps []link.PortConfig) []link.PortConfig {
 	}
 	moved := map[string]string{}   // old path → new path
 	learned := map[string]string{} // path → USB identity
-	out := make([]link.PortConfig, len(ps))
+	out := make([]boardlink.PortConfig, len(ps))
 	copy(out, ps)
 	a.ports.mu.Lock()
 	for i, p := range out {
@@ -92,7 +92,7 @@ func (a *Admin) followPorts(ps []link.PortConfig) []link.PortConfig {
 	if len(moved) == 0 && len(learned) == 0 {
 		return ps
 	}
-	err = a.setRegisteredPorts(func(cur []link.PortConfig) []link.PortConfig {
+	err = a.setRegisteredPorts(func(cur []boardlink.PortConfig) []boardlink.PortConfig {
 		for i, p := range cur {
 			if k, ok := learned[p.Path]; ok && p.USB == "" {
 				cur[i].USB = k

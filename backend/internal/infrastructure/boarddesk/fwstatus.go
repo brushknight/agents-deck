@@ -1,9 +1,9 @@
-package admin
+package boarddesk
 
 import (
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
 // Firmware status states: one per board, the line Settings and agentctl
@@ -106,7 +106,7 @@ func localStatus(in fwInput, rel FirmwareStatus) FirmwareStatus {
 			s.Ready, s.Note = true, "over Wi-Fi"
 		}
 	case "bluetooth":
-		s.How, s.Note = "bluetooth", link.ErrOnBluetooth.Error()
+		s.How, s.Note = "bluetooth", boardlink.ErrOnBluetooth.Error()
 	default:
 		s.How, s.Note = "unplugged", "plug it in with a USB cable to install it"
 		if in.LocalOTA && b.OTA != nil && b.Wifi {
@@ -165,7 +165,7 @@ func releaseStatus(in fwInput) FirmwareStatus {
 			s.Ready, s.Note = true, "over Wi-Fi"
 		}
 	case "bluetooth":
-		s.How, s.Note = "bluetooth", link.ErrOnBluetooth.Error()
+		s.How, s.Note = "bluetooth", boardlink.ErrOnBluetooth.Error()
 	default:
 		s.How, s.Note = "unplugged", "plug it in with a USB cable to update it"
 		if in.OTA && in.Board.OTA != nil && in.Board.Wifi {

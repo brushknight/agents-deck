@@ -250,6 +250,15 @@ What is in now: the bus, with these on it:
   `telegram.Service` answers with the same calls as `/local/telegram` on the unix socket. A bot token
   arrives only in a change's body and never reaches an answer, a refusal, an audit line or the log; only
   a malformed token's bad escape (`invalid URL escape "%zz"`) can show in the refusal, as before.
+- the boards and USB ports pages (`application/services/boards`): the USB ports (`portlist`,
+  `GET /admin/v1/ports`) and an action on one (`portchange`: register, forget, identify, borrow,
+  return), the boards and devices (`devicelist`) and an action on one (`devicechange`: approve, scope,
+  rename, revoke, remove, Wi-Fi, uplink), and the builds made on this computer (`buildlist`). Their
+  firmware commands are the firmware service's. What each one reads and does, and the checks before a
+  firmware job (`services/firmware`'s `Desk` and `Hardware`), are the desk's
+  (`infrastructure/boarddesk`). It reads Deck Link through `ports/out/boardlink`, which holds what the
+  core knows of a link: the boards connected now, the registered ports and their state, an update over
+  Wi-Fi as it goes, and the uplink and image rules; `internal/link` keeps those names as aliases.
 - All of these need `admin` and are marked `Local`; the management API sends them as the caller its
   listener checked, and its listener writes their audit line (`server.Audited`), so each keeps one line.
 - Each listener builds the caller it checked, with its scope and surface (`Caller.Holding`): the unix
@@ -440,12 +449,14 @@ downloading and installing is `ports/out/installer`, with `internal/update` as t
 `update.Demo` as the demo's.
 
 The rest of the admin page then sends commands and asks queries. The update page, the service controls
-and the Telegram bridges went first (M04a). Still calling packages from `internal/admin`, and why:
+and the Telegram bridges went first (M04a), then the USB ports and boards pages with their firmware
+checks, which no longer read `internal/link` (M04b). Still calling packages from `internal/admin`, and
+why:
 
-- the USB ports page (`ports.go`, `follow.go`, `portfile.go`), the boards page (`devices.go`, `fwstatus.go`,
-  `ota.go`, `filefw.go`, `builds.go`) and the firmware checks behind `fwDesk`: they read Deck Link's own
-  types (`link.PortConfig`, `link.LinkInfo`, the hub), so they wait for those types to move behind ports,
-  after T03 (M04b, which also removes `internal/admin -> internal/link` from the allowlist);
+- the Bluetooth page's lists and its add job (`ble.go`): scan and add are commands already, the list of
+  boards nearby and the job around a pairing are next;
+- the firmware catalogue (`GET /admin/v1/firmware`) and the agents and accounts list (`agents.go`),
+  which have no query yet;
 - agent restarts (`restart.go`), MCP tokens (`mcp.go`), pairing a device (`pair`), the CPU page and the
   status line (`SystemNow`), and the jobs list and its events: each has its service already (agent,
   device, cpuguard, firmware) and becomes a query or command there (M04c).
