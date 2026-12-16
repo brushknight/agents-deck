@@ -15,11 +15,14 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
 
@@ -39,7 +42,7 @@ func mapFileDeck(t *testing.T) (*Server, string) {
 	}
 	s.Links, _ = links.Open("")
 	for _, id := range []string{"b1", "c1"} {
-		s.Store.Add(&store.Entry{A: model.Agent{ID: id, Status: model.Idle}})
+		s.Store.Add(&sessions.Entry{A: model.Agent{ID: id, Status: model.Idle}})
 	}
 	s.Links.Link("a1", "b1")
 	return s, path
@@ -73,10 +76,10 @@ func TestMapReadLeavesTheFileAlone(t *testing.T) {
 	var first agentmap.Map
 	for i := range 3 {
 		first = getMap(t, s)
-		if code, out := asDevice(s, devices.Device{Name: "viewer", Scope: devices.View}, "GET", "/v1/map", nil); code != 200 {
+		if code, out := asDevice(s, devices.Device{Name: "viewer", Scope: access.View}, "GET", "/v1/map", nil); code != 200 {
 			t.Fatalf("a view board's read: %d %s", code, out)
 		}
-		_ = s.mapModel().Map(webCaller) // what a /v1/events stream sends
+		_ = s.mapModel().Map(httpserver.WebCaller) // what a /v1/events stream sends
 		if i == 0 && len(first.Nodes) != 3 {
 			t.Fatalf("nodes: %+v", first.Nodes)
 		}
@@ -183,7 +186,7 @@ func TestNewAgentPlacedOnJoin(t *testing.T) {
 
 	frames, stop := stream(t, s.UnixHandler(nil))
 	waitFrame(t, frames, "state", `"id":"c1"`)
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "n1", Status: model.Idle}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "n1", Status: model.Idle}})
 	data := waitFrame(t, frames, "map", `"id":"n1"`)
 	var m agentmap.Map
 	if err := json.Unmarshal([]byte(data), &m); err != nil {
@@ -265,14 +268,14 @@ func TestMapUnderTheMagicTrick(t *testing.T) {
 	}
 	s := &Server{Store: store.New(nil, "test deck", "0.0.0"), Devices: reg}
 	for _, id := range []string{"a1", "a2", "a3"} {
-		s.Store.Add(&store.Entry{A: model.Agent{ID: id, Status: model.Idle}})
+		s.Store.Add(&sessions.Entry{A: model.Agent{ID: id, Status: model.Idle}})
 	}
 	s.Links, _ = links.Open("")
 	s.Links.Link("a1", "a2")
 	s.Positions = agentmap.New(nil)
 	act := func(d devices.Device, method, path, body string) {
 		t.Helper()
-		d.Scope = devices.Act
+		d.Scope = access.Act
 		if code, out := asDevice(s, d, method, path, []byte(body)); code != 204 {
 			t.Fatalf("%s %s: %d %s", method, path, code, out)
 		}
@@ -285,7 +288,7 @@ func TestMapUnderTheMagicTrick(t *testing.T) {
 	if sp := s.Positions.Spots(); len(sp) != 3 {
 		t.Fatalf("spots: %+v", sp)
 	}
-	giver.Scope = devices.View
+	giver.Scope = access.View
 	code, out := asDevice(s, giver, "GET", "/v1/map", nil)
 	if code != 200 {
 		t.Fatalf("giver's map: %d %s", code, out)
@@ -298,7 +301,7 @@ func TestMapUnderTheMagicTrick(t *testing.T) {
 			}
 		}
 	}
-	receiver.Scope = devices.View
+	receiver.Scope = access.View
 	if _, out := asDevice(s, receiver, "GET", "/v1/map", nil); !strings.Contains(string(out), `"a3"`) || !strings.Contains(string(out), `["a1","a2"]`) {
 		t.Errorf("the receiver's map: %s", out)
 	}
@@ -340,13 +343,13 @@ func TestNoSpotOutlivesItsAgent(t *testing.T) {
 				return
 			default:
 			}
-			s.Store.Update("a1", func(e *store.Entry) bool { e.A.Title = fmt.Sprint(i); return true })
+			s.Store.Update("a1", func(e *sessions.Entry) bool { e.A.Title = fmt.Sprint(i); return true })
 			time.Sleep(50 * time.Microsecond)
 		}
 	}()
 	for i := range 2000 {
 		id := fmt.Sprintf("z%05d", i)
-		s.Store.Add(&store.Entry{A: model.Agent{ID: id, Status: model.Idle}})
+		s.Store.Add(&sessions.Entry{A: model.Agent{ID: id, Status: model.Idle}})
 		time.Sleep(time.Duration(i%7) * 20 * time.Microsecond)
 		s.Store.Remove(id)
 	}

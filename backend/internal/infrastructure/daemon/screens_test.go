@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
@@ -73,10 +74,10 @@ func tmuxPerMinute(t *testing.T, busy bool) (looks, captures, other int) {
 	d := &Daemon{Store: store.New(nil, "test", "0")}
 	long := time.Now().Add(-72 * time.Hour)
 	add := func(name string, status model.Status, waiting *model.Prompt) {
-		e := &store.Entry{Session: store.Tmux("a-" + name)}
+		e := &sessions.Entry{Session: sessions.Tmux("a-" + name)}
 		e.A = model.Agent{ID: name, Tool: "claude", Status: status, Waiting: waiting, StartedAt: long, StatusSince: long}
 		d.Store.Add(e)
-		d.Store.Update(name, func(e *store.Entry) bool {
+		d.Store.Update(name, func(e *sessions.Entry) bool {
 			e.A.StartedAt, e.A.StatusSince = long, long // not just started
 			return true
 		})

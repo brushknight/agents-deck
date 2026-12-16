@@ -11,7 +11,7 @@ import (
 func TestEventsOnTheNotifier(t *testing.T) {
 	m := &Manager{}
 	m.lmu.Lock()
-	m.publish(Event{Kind: "machines"}) // no notifier yet: nobody hears, nothing breaks
+	m.publish(notifier.Machine{Kind: "machines"}) // no notifier yet: nobody hears, nothing breaks
 	m.lmu.Unlock()
 
 	hub := notifier.New()
@@ -19,8 +19,8 @@ func TestEventsOnTheNotifier(t *testing.T) {
 	defer stop()
 	m.SetNotifier(hub)
 	m.lmu.Lock()
-	m.publish(Event{Kind: "machines"})
-	m.publish(Event{Kind: "machine.ask", Machine: "studio", Since: "2026-12-15T10:00:00Z"})
+	m.publish(notifier.Machine{Kind: "machines"})
+	m.publish(notifier.Machine{Kind: "machine.ask", Machine: "studio", Since: "2026-12-15T10:00:00Z"})
 	m.lmu.Unlock()
 	if e := <-told; e.Kind != "machines" {
 		t.Fatalf("first: %+v", e)

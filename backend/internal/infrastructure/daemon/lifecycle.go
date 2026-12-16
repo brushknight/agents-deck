@@ -30,9 +30,6 @@ const (
 // autoRestoreSettle is how long an auto-restore waits before it starts.
 const autoRestoreSettle = agentsvc.AutoRestoreSettle
 
-// RestoreResult is what happened to one lost agent.
-type RestoreResult = agentsvc.RestoreResult
-
 // lifecycle runs the rules of the agents' lives (services/agent) on this
 // daemon's store and locks, with tmux and the login shell under them.
 func (d *Daemon) lifecycle() *agentsvc.Lifecycle {
@@ -74,7 +71,9 @@ func (d *Daemon) RestartStatus(id string) model.RestartResult {
 
 // Restore brings back the agents lost with the tmux server: the ones named,
 // or every lost agent.
-func (d *Daemon) Restore(ids ...string) []RestoreResult { return d.lifecycle().Restore(ids...) }
+func (d *Daemon) Restore(ids ...string) []agentsvc.RestoreResult {
+	return d.lifecycle().Restore(ids...)
+}
 
 // RestoreJSON is Restore for the HTTP APIs.
 func (d *Daemon) RestoreJSON(ids []string) any { return d.lifecycle().RestoreJSON(ids) }

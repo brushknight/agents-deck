@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"testing"
 
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update/updatetest"
 )
@@ -267,13 +268,13 @@ func TestCheckVersions(t *testing.T) {
 	release(t, s, "0.2.0-rc.1", nil)
 	release(t, s, "0.2.0", map[string][]byte{update.NotesFile: []byte("Boards update over Wi-Fi.")})
 	for _, c := range []struct{ current, want string }{
-		{"0.1.0", update.StateAvailable},
-		{"0.2.0-rc.1", update.StateAvailable},
-		{"0.2.0", update.StateNone},
-		{"0.3.0", update.StateNone},
-		{"0.3.0-rc.1", update.StateNone},
+		{"0.1.0", updaterule.StateAvailable},
+		{"0.2.0-rc.1", updaterule.StateAvailable},
+		{"0.2.0", updaterule.StateNone},
+		{"0.3.0", updaterule.StateNone},
+		{"0.3.0-rc.1", updaterule.StateNone},
 	} {
-		u, _ := newUpdater(t, s, c.current, update.KindArchive)
+		u, _ := newUpdater(t, s, c.current, updaterule.KindArchive)
 		st, err := u.Check(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -281,14 +282,14 @@ func TestCheckVersions(t *testing.T) {
 		if st.State != c.want || st.Version != "0.2.0" || st.Current != c.current {
 			t.Errorf("current %s: %+v, want %s", c.current, st, c.want)
 		}
-		if c.want == update.StateAvailable && st.Notes != "Boards update over Wi-Fi." {
+		if c.want == updaterule.StateAvailable && st.Notes != "Boards update over Wi-Fi." {
 			t.Errorf("notes: %q", st.Notes)
 		}
 	}
 	// A pre-release published as the latest (as on GitHub only by hand) is offered to a pre-release.
 	s.SetLatest("0.2.0-rc.1")
-	u, _ := newUpdater(t, s, "0.2.0-beta.1", update.KindArchive)
-	if st, _ := u.Check(ctx); st.State != update.StateAvailable || st.Version != "0.2.0-rc.1" {
+	u, _ := newUpdater(t, s, "0.2.0-beta.1", updaterule.KindArchive)
+	if st, _ := u.Check(ctx); st.State != updaterule.StateAvailable || st.Version != "0.2.0-rc.1" {
 		t.Errorf("pre-release: %+v", st)
 	}
 }
@@ -296,20 +297,20 @@ func TestCheckVersions(t *testing.T) {
 func TestDisabledWithoutKey(t *testing.T) {
 	s := updatetest.New(t)
 	release(t, s, "0.2.0", nil)
-	u, sys := newUpdater(t, s, "0.1.0", update.KindArchive)
+	u, sys := newUpdater(t, s, "0.1.0", updaterule.KindArchive)
 	u.Releases.Key = nil
 	os.WriteFile(u.Exe, []byte("old"), 0o755)
 	st, err := u.Check(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.State != update.StateDisabled || st.Version != "0.2.0" || !strings.Contains(st.Message, "release key") {
+	if st.State != updaterule.StateDisabled || st.Version != "0.2.0" || !strings.Contains(st.Message, "release key") {
 		t.Fatalf("%+v", st)
 	}
-	if _, err := u.Download(ctx); !errors.Is(err, update.ErrNoReleaseKey) {
+	if _, err := u.Download(ctx); !errors.Is(err, updaterule.ErrNoReleaseKey) {
 		t.Fatalf("download: %v", err)
 	}
-	if err := u.Apply(ctx); !errors.Is(err, update.ErrNoReleaseKey) {
+	if err := u.Apply(ctx); !errors.Is(err, updaterule.ErrNoReleaseKey) {
 		t.Fatalf("apply: %v", err)
 	}
 	if b, _ := os.ReadFile(u.Exe); string(b) != "old" || len(sys.detached) != 0 {
@@ -323,34 +324,34 @@ func TestDisabledWithoutKey(t *testing.T) {
 func TestNotSelfUpdating(t *testing.T) {
 	s := updatetest.New(t)
 	release(t, s, "0.2.0", nil)
-	u, _ := newUpdater(t, s, "0.1.0", update.KindDeb)
+	u, _ := newUpdater(t, s, "0.1.0", updaterule.KindDeb)
 	st, err := u.Check(ctx)
-	if err != nil || st.State != update.StateAvailable || !strings.Contains(st.Message, ".deb") {
+	if err != nil || st.State != updaterule.StateAvailable || !strings.Contains(st.Message, ".deb") {
 		t.Fatalf("deb: %+v %v", st, err)
 	}
-	if _, err := u.Download(ctx); !errors.Is(err, update.ErrNotSelfUpdating) {
+	if _, err := u.Download(ctx); !errors.Is(err, updaterule.ErrNotSelfUpdating) {
 		t.Fatalf("deb download: %v", err)
 	}
-	if err := u.Apply(ctx); !errors.Is(err, update.ErrNotSelfUpdating) {
+	if err := u.Apply(ctx); !errors.Is(err, updaterule.ErrNotSelfUpdating) {
 		t.Fatalf("deb apply: %v", err)
 	}
-	u, _ = newUpdater(t, s, "0.1.0", update.KindZip)
+	u, _ = newUpdater(t, s, "0.1.0", updaterule.KindZip)
 	st, err = u.Check(ctx)
-	if err != nil || st.State != update.StateAvailable || !strings.Contains(st.Message, "unzipped by hand") {
+	if err != nil || st.State != updaterule.StateAvailable || !strings.Contains(st.Message, "unzipped by hand") {
 		t.Fatalf("zip: %+v %v", st, err)
 	}
-	if _, err := u.Download(ctx); !errors.Is(err, update.ErrNotSelfUpdating) {
+	if _, err := u.Download(ctx); !errors.Is(err, updaterule.ErrNotSelfUpdating) {
 		t.Fatalf("zip download: %v", err)
 	}
-	if err := u.Apply(ctx); !errors.Is(err, update.ErrNotSelfUpdating) {
+	if err := u.Apply(ctx); !errors.Is(err, updaterule.ErrNotSelfUpdating) {
 		t.Fatalf("zip apply: %v", err)
 	}
-	u, _ = newUpdater(t, s, "dev", update.KindSource)
+	u, _ = newUpdater(t, s, "dev", updaterule.KindSource)
 	st, _ = u.Check(ctx)
-	if st.State != update.StateDisabled || !strings.Contains(st.Message, "development build") {
+	if st.State != updaterule.StateDisabled || !strings.Contains(st.Message, "development build") {
 		t.Fatalf("source: %+v", st)
 	}
-	if err := u.Apply(ctx); !errors.Is(err, update.ErrNotSelfUpdating) {
+	if err := u.Apply(ctx); !errors.Is(err, updaterule.ErrNotSelfUpdating) {
 		t.Fatalf("source apply: %v", err)
 	}
 }
@@ -362,7 +363,7 @@ func TestApplyArchive(t *testing.T) {
 			"agents-deck/agents-deck": "app 0.2.0", "agents-deck/data/x": "data",
 		}),
 	})
-	u, sys := newUpdater(t, s, "0.1.0", update.KindArchive)
+	u, sys := newUpdater(t, s, "0.1.0", updaterule.KindArchive)
 	u.AppDir = filepath.Join(t.TempDir(), "app")
 	os.MkdirAll(u.AppDir, 0o755)
 	os.WriteFile(filepath.Join(u.AppDir, "agents-deck"), []byte("app 0.1.0"), 0o755)
@@ -372,7 +373,7 @@ func TestApplyArchive(t *testing.T) {
 	if err := u.Apply(ctx); err == nil {
 		t.Fatal("applied before downloading")
 	}
-	if st, err := u.Download(ctx); err != nil || st.State != update.StateReady {
+	if st, err := u.Download(ctx); err != nil || st.State != updaterule.StateReady {
 		t.Fatalf("download: %+v %v", st, err)
 	}
 	if err := u.Apply(ctx); err != nil {
@@ -397,12 +398,12 @@ func TestApplyArchive(t *testing.T) {
 	if len(leftovers) != 0 {
 		t.Errorf("staging left: %v", leftovers)
 	}
-	if u.State().State != update.StateInstalling {
+	if u.State().State != updaterule.StateInstalling {
 		t.Errorf("state %s", u.State().State)
 	}
 
 	// On macOS the new agentctl registers and restarts its launchd job.
-	u, sys = newUpdater(t, s, "0.1.0", update.KindArchive)
+	u, sys = newUpdater(t, s, "0.1.0", updaterule.KindArchive)
 	u.GOOS, u.GOARCH = "darwin", "arm64"
 	os.WriteFile(u.Exe, []byte("agentctl 0.1.0"), 0o755)
 	if _, err := u.Download(ctx); err != nil {
@@ -419,7 +420,7 @@ func TestApplyArchive(t *testing.T) {
 func TestApplyTamperedCacheRefused(t *testing.T) {
 	s := updatetest.New(t)
 	release(t, s, "0.2.0", nil)
-	u, sys := newUpdater(t, s, "0.1.0", update.KindArchive)
+	u, sys := newUpdater(t, s, "0.1.0", updaterule.KindArchive)
 	os.WriteFile(u.Exe, []byte("agentctl 0.1.0"), 0o755)
 	if _, err := u.Download(ctx); err != nil {
 		t.Fatal(err)
@@ -434,7 +435,7 @@ func TestApplyTamperedCacheRefused(t *testing.T) {
 	if b, _ := os.ReadFile(u.Exe); string(b) != "agentctl 0.1.0" || len(sys.detached) != 0 {
 		t.Fatalf("agentctl changed: %q", b)
 	}
-	if u.State().State != update.StateReady || u.State().Error == "" {
+	if u.State().State != updaterule.StateReady || u.State().Error == "" {
 		t.Errorf("state after a failed apply: %+v", u.State())
 	}
 }
@@ -460,7 +461,7 @@ func TestApplyMacApp(t *testing.T) {
 	release(t, s, "0.2.0", map[string][]byte{"agents-deck_0.2.0_macos_arm64.zip": appZip("0.2.0")})
 
 	setup := func(running, fresh string, verifyFail bool) (*update.Updater, *fakeSystem, string) {
-		u, sys := newUpdater(t, s, "0.1.0", update.KindApp)
+		u, sys := newUpdater(t, s, "0.1.0", updaterule.KindApp)
 		u.GOOS, u.GOARCH = "darwin", "arm64"
 		app := macBundle(t, t.TempDir(), "0.1.0")
 		u.Exe = filepath.Join(app, "Contents", "MacOS", "agentctl")
@@ -525,7 +526,7 @@ func TestApplyMacApp(t *testing.T) {
 func TestApplyWindows(t *testing.T) {
 	s := updatetest.New(t)
 	release(t, s, "0.2.0", map[string][]byte{"agents-deck_0.2.0_windows_amd64_setup.exe": []byte("MZ installer")})
-	u, sys := newUpdater(t, s, "0.1.0", update.KindWindows)
+	u, sys := newUpdater(t, s, "0.1.0", updaterule.KindWindows)
 	u.GOOS = "windows"
 	if _, err := u.Download(ctx); err != nil {
 		t.Fatal(err)
@@ -541,10 +542,10 @@ func TestApplyWindows(t *testing.T) {
 func TestMissingPackage(t *testing.T) {
 	s := updatetest.New(t)
 	release(t, s, "0.2.0", nil)
-	u, _ := newUpdater(t, s, "0.1.0", update.KindApp) // no macOS zip in this release
+	u, _ := newUpdater(t, s, "0.1.0", updaterule.KindApp) // no macOS zip in this release
 	u.GOOS, u.GOARCH = "darwin", "arm64"
 	st, err := u.Check(ctx)
-	if err != nil || st.State != update.StateAvailable || !strings.Contains(st.Message, "no package") {
+	if err != nil || st.State != updaterule.StateAvailable || !strings.Contains(st.Message, "no package") {
 		t.Fatalf("%+v %v", st, err)
 	}
 	if _, err := u.Download(ctx); err == nil {
@@ -559,7 +560,7 @@ func TestApplyMacAppBlockedByAppManagement(t *testing.T) {
 	release(t, s, "0.2.0", map[string][]byte{"agents-deck_0.2.0_macos_arm64.zip": zipOf(t, map[string]string{
 		"agents deck.app/Contents/MacOS/agentctl": "agentctl 0.2.0", "agents deck.app/Contents/Info.plist": "<plist/>",
 	})})
-	u, sys := newUpdater(t, s, "0.1.0", update.KindApp)
+	u, sys := newUpdater(t, s, "0.1.0", updaterule.KindApp)
 	u.GOOS, u.GOARCH = "darwin", "arm64"
 	app := macBundle(t, t.TempDir(), "0.1.0")
 	u.Exe = filepath.Join(app, "Contents", "MacOS", "agentctl")
@@ -592,7 +593,7 @@ func TestApplyArchiveRollsBack(t *testing.T) {
 	release(t, s, "0.2.0", map[string][]byte{
 		"agents-deck_0.2.0_linux_amd64.tar.gz": tarGz(t, map[string]string{"agents-deck/agents-deck": "app 0.2.0"}),
 	})
-	u, sys := newUpdater(t, s, "0.1.0", update.KindArchive)
+	u, sys := newUpdater(t, s, "0.1.0", updaterule.KindArchive)
 	u.AppDir = filepath.Join(t.TempDir(), "app")
 	os.MkdirAll(u.AppDir, 0o755)
 	os.WriteFile(filepath.Join(u.AppDir, "agents-deck"), []byte("app 0.1.0"), 0o755)
@@ -619,19 +620,19 @@ func TestApplyArchiveRollsBack(t *testing.T) {
 func TestArchiveBesideMacAppDoesNotUpdate(t *testing.T) {
 	s := updatetest.New(t)
 	release(t, s, "0.2.0", nil)
-	u, sys := newUpdater(t, s, "0.1.0", update.KindArchive)
+	u, sys := newUpdater(t, s, "0.1.0", updaterule.KindArchive)
 	u.GOOS, u.GOARCH = "darwin", "arm64"
 	u.MacApp = macBundle(t, t.TempDir(), "0.1.0")
 	os.WriteFile(u.Exe, []byte("agentctl 0.1.0"), 0o755)
 
 	st, err := u.Check(ctx)
-	if err != nil || st.State != update.StateAvailable || !strings.Contains(st.Message, u.MacApp) || !strings.Contains(st.Message, "The agentctl command") {
+	if err != nil || st.State != updaterule.StateAvailable || !strings.Contains(st.Message, u.MacApp) || !strings.Contains(st.Message, "The agentctl command") {
 		t.Fatalf("check: %+v %v", st, err)
 	}
 	if _, err := u.Download(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := u.Apply(ctx); !errors.Is(err, update.ErrNotSelfUpdating) {
+	if err := u.Apply(ctx); !errors.Is(err, updaterule.ErrNotSelfUpdating) {
 		t.Fatalf("apply: %v", err)
 	}
 	if b, _ := os.ReadFile(u.Exe); string(b) != "agentctl 0.1.0" || len(sys.detached) != 0 {

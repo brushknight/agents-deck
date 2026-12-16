@@ -47,7 +47,7 @@ type folderMatch struct {
 
 // indexFolders lists the projects' folders, deepest first; folders of the
 // same depth keep the order of the list, so the first project wins a tie.
-func indexFolders(list []Project) []indexedFolder {
+func indexFolders(list []project.Project) []indexedFolder {
 	var out []indexedFolder
 	for _, p := range list {
 		for _, f := range p.Folders {
@@ -122,7 +122,7 @@ func (a *Admin) ProjectOf(cwd string) (*model.Project, string) {
 
 // reindex builds the index from the list just read or written. When it
 // changes, the screens get the deck again with each agent's new project.
-func (a *Admin) reindex(list []Project) {
+func (a *Admin) reindex(list []project.Project) {
 	folders := indexFolders(list)
 	byID := make(map[string]model.Project, len(list))
 	for _, p := range list {

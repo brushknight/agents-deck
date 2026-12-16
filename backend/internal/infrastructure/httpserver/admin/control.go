@@ -36,7 +36,7 @@ func (a *Admin) restart(w http.ResponseWriter, r *http.Request) {
 // to this agentctl in CLIDir. It never removes a file it didn't make.
 func (a *Admin) cli(w http.ResponseWriter, r *http.Request) {
 	m := clilinkset.CLILinkSetCommand{Body: r.Body, Caller: a.caller(r)}
-	if st, ok := send[clilinkset.CLILinkSetCommand, CLIState](a, w, r, m); ok {
+	if st, ok := send[clilinkset.CLILinkSetCommand, clilink.State](a, w, r, m); ok {
 		writeJSON(w, http.StatusOK, st)
 	}
 }

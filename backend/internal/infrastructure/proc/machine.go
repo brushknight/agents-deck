@@ -55,16 +55,13 @@ func (m *MachineMeter) setWhy(why string) {
 	m.mu.Unlock()
 }
 
-// MachineCPU is how busy the whole computer is, in percent of all its cores.
-type MachineCPU = cpumeter.Machine
-
 // Report is the machine's CPU use now and over the last 1, 2 and 10 minutes.
-func (m *MachineMeter) Report() MachineCPU { return m.reportAt(time.Now()) }
+func (m *MachineMeter) Report() cpumeter.Machine { return m.reportAt(time.Now()) }
 
-func (m *MachineMeter) reportAt(now time.Time) MachineCPU {
+func (m *MachineMeter) reportAt(now time.Time) cpumeter.Machine {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	r := MachineCPU{Cores: runtime.NumCPU()}
+	r := cpumeter.Machine{Cores: runtime.NumCPU()}
 	n := len(m.samples)
 	if n == 0 || now.Sub(m.samples[n-1].at) > 3*machineEvery {
 		r.Why = m.why

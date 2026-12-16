@@ -24,17 +24,16 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
-
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/daemon"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/sim"
@@ -357,7 +356,7 @@ func callTimeout(method, path string, in, out any, timeout time.Duration) error 
 		return callErr(err, timeout)
 	}
 	defer resp.Body.Close()
-	noteVersion(resp.Header.Get(httpserver.VersionHeader))
+	noteVersion(resp.Header.Get(local.VersionHeader))
 	if resp.StatusCode >= 300 {
 		var e struct{ Error string }
 		_ = json.NewDecoder(resp.Body).Decode(&e)
@@ -974,7 +973,7 @@ func pair(args []string) error {
 	}
 	body := map[string]string{"name": name, "scope": *scope}
 	if *bundle != "" {
-		var b httpserver.Bundle
+		var b local.Bundle
 		if err := call("POST", "/local/devices/provision", body, &b); err != nil {
 			return err
 		}
@@ -1049,8 +1048,8 @@ func devicesCmd(args []string) error {
 		if b.DefaultWifi != "" {
 			defWifi[b.Board] = b.DefaultWifi
 		}
-		v := map[string]string{decklink.OverSerial: "usb", decklink.OverWifi: "wifi", decklink.OverBLE: "bluetooth"}[b.Transport]
-		if b.Transport == decklink.OverWifi && b.Net != nil && b.Net.IP != "" {
+		v := map[string]string{boardlink.OverSerial: "usb", boardlink.OverWifi: "wifi", boardlink.OverBLE: "bluetooth"}[b.Transport]
+		if b.Transport == boardlink.OverWifi && b.Net != nil && b.Net.IP != "" {
 			v += " " + b.Net.IP
 			if b.Net.RSSI != 0 {
 				v += fmt.Sprintf(" %d dBm", b.Net.RSSI)
@@ -1183,7 +1182,7 @@ type fileConfig struct {
 	LocalAddr  string `json:"localAddr"`
 	DeviceAddr string `json:"deviceAddr"` // "" disables the network listener (paired devices)
 	Link       struct {
-		Ports []decklink.PortConfig `json:"ports"` // serial ports with Deck Link boards (agentctl link add)
+		Ports []boardlink.PortConfig `json:"ports"` // serial ports with Deck Link boards (agentctl link add)
 	} `json:"link"`
 	CPUGuard json.RawMessage `json:"cpuGuard"` // cpuguard.Setting, read with cpuguard.FromConfig
 	// MachineName is this machine's name in a multi-node workspace (lowercase
@@ -1331,7 +1330,7 @@ func setCmd(args []string) error {
 	if len(args) != 2 {
 		return errors.New("usage: agentctl set <key> <value>   e.g. agentctl set term tmux")
 	}
-	if err := printEdit(editConfig(httpserver.ConfigEdit{Op: "set", Key: args[0], Value: args[1]})); err != nil {
+	if err := printEdit(editConfig(local.ConfigEdit{Op: "set", Key: args[0], Value: args[1]})); err != nil {
 		return err
 	}
 	if args[0] == "mouse" { // applies to running agents now; reattach for links and scrollback
@@ -1436,7 +1435,7 @@ func simCmd(args []string) error {
 		for i := 0; i < *slots; i++ {
 			p := projects[i%len(projects)]
 			var res struct{ ID string }
-			if err := call("POST", "/local/agents", server.CreateOpts{Dir: p, Tool: "sim", Speed: *speed, Patience: *patience}, &res); err != nil {
+			if err := call("POST", "/local/agents", controller.CreateOpts{Dir: p, Tool: "sim", Speed: *speed, Patience: *patience}, &res); err != nil {
 				return err
 			}
 			fmt.Printf("%s  %s\n", res.ID, filepath.Base(p))

@@ -19,12 +19,12 @@ import (
 // Token is one MCP access token: a name, a scope, and the SHA-256 of the
 // secret. The secret itself is shown once, when it is made, and never kept.
 type Token struct {
-	Name     string    `json:"name"`
-	Scope    Scope     `json:"scope"`
-	Hash     string    `json:"hash"` // hex SHA-256 of the token
-	Created  time.Time `json:"created"`
-	LastUsed time.Time `json:"lastUsed,omitzero"`
-	Revoked  bool      `json:"revoked,omitempty"`
+	Name     string       `json:"name"`
+	Scope    access.Scope `json:"scope"`
+	Hash     string       `json:"hash"` // hex SHA-256 of the token
+	Created  time.Time    `json:"created"`
+	LastUsed time.Time    `json:"lastUsed,omitzero"`
+	Revoked  bool         `json:"revoked,omitempty"`
 }
 
 // TokenPrefix starts every token, so it is easy to recognise (and to find
@@ -85,12 +85,12 @@ func (s *Tokens) save() error {
 // Create makes a token named name with scope and returns it: the only time
 // the secret exists outside the caller. A revoked token's name can be used
 // again; an active one's can't.
-func (s *Tokens) Create(name string, scope Scope) (string, Token, error) {
+func (s *Tokens) Create(name string, scope access.Scope) (string, Token, error) {
 	name = strings.TrimSpace(name)
 	if err := tokenName(name); err != nil {
 		return "", Token{}, err
 	}
-	if _, err := ParseScope(string(scope)); err != nil {
+	if _, err := access.ParseScope(string(scope)); err != nil {
 		return "", Token{}, err
 	}
 	b := make([]byte, 32)

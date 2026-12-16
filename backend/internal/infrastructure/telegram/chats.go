@@ -9,41 +9,20 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/domain/chat"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
+	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
-// Chat kinds, read states, answers and approval: chat's, under the names
-// the bridge has always used.
-const (
-	KindDM         = chat.KindDM
-	KindGroup      = chat.KindGroup
-	KindSupergroup = chat.KindSupergroup
-
-	AnswersTelegram = chat.AnswersTelegram
-	AnswersMirror   = chat.AnswersMirror
-
-	ReadAll      = chat.ReadAll
-	ReadCommands = chat.ReadCommands
-	ReadUnknown  = chat.ReadUnknown
-
-	Approved = chat.Approved
-	Pending  = chat.Pending
-)
-
-// ChatLink is one chat the bridge's bot serves (chat.Link): the private
-// chat with the paired account, or a group it linked with /link.
-type ChatLink = chat.Link
-
 // book is the part of c the chat rules read and change, sharing its chats
 // and senders.
-func (c Config) book() chat.Book {
-	return chat.Book{UserID: c.UserID, UserName: c.UserName, Agent: c.Agent, AgentTitle: c.AgentTitle,
+func (c Config) book() chatrule.Book {
+	return chatrule.Book{UserID: c.UserID, UserName: c.UserName, Agent: c.Agent, AgentTitle: c.AgentTitle,
 		PairCode: c.PairCode, PairUntil: c.PairUntil, Chats: c.Chats, Senders: c.Senders}
 }
 
 // rule runs one of the chat rules on c.
-func (c *Config) rule(f func(*chat.Book)) {
+func (c *Config) rule(f func(*chatrule.Book)) {
 	k := c.book()
 	f(&k)
 	c.UserID, c.UserName, c.Agent, c.AgentTitle = k.UserID, k.UserName, k.Agent, k.AgentTitle
@@ -51,7 +30,7 @@ func (c *Config) rule(f func(*chat.Book)) {
 }
 
 // chat is the entry for a chat id, or nil.
-func (c Config) chat(id int64) *ChatLink {
+func (c Config) chat(id int64) *chatrule.Link {
 	k := c.book()
 	return k.Chat(id)
 }
@@ -59,14 +38,14 @@ func (c Config) chat(id int64) *ChatLink {
 // clone is a copy with its own chats and senders, safe to read after the
 // lock is let go.
 func (c Config) clone() Config {
-	c.Chats = append([]ChatLink(nil), c.Chats...)
-	c.Senders = append([]Sender(nil), c.Senders...)
+	c.Chats = append([]chatrule.Link(nil), c.Chats...)
+	c.Senders = append([]chatrule.Sender(nil), c.Senders...)
 	return c
 }
 
 // ensureDM: once paired, the private chat is an entry, approved
 // (chat.Book.EnsureDM).
-func (c *Config) ensureDM(now time.Time) { c.rule(func(k *chat.Book) { k.EnsureDM(now) }) }
+func (c *Config) ensureDM(now time.Time) { c.rule(func(k *chatrule.Book) { k.EnsureDM(now) }) }
 
 // DMAgent is the agent the private chat goes to (before pairing: the one
 // linked ahead of it) and its title.
@@ -76,14 +55,14 @@ func (c Config) DMAgent() (string, string) {
 }
 
 // setDM links the private chat (or, before pairing, the bridge) to agent.
-func (c *Config) setDM(agent, title string) { c.rule(func(k *chat.Book) { k.SetDM(agent, title) }) }
+func (c *Config) setDM(agent, title string) { c.rule(func(k *chatrule.Book) { k.SetDM(agent, title) }) }
 
 // unpair keeps the private chat's agent for whoever pairs next, and drops
 // a private chat still waiting for approval.
-func (c *Config) unpair() { c.rule(func(k *chat.Book) { k.Unpair() }) }
+func (c *Config) unpair() { c.rule(func(k *chatrule.Book) { k.Unpair() }) }
 
 // pendingDM is the private chat waiting for approval from account id, or nil.
-func (c Config) pendingDM(id int64) *ChatLink {
+func (c Config) pendingDM(id int64) *chatrule.Link {
 	k := c.book()
 	return k.PendingDM(id)
 }
@@ -91,14 +70,14 @@ func (c Config) pendingDM(id int64) *ChatLink {
 // approveChat approves a waiting chat; a private chat pairs the account
 // that asked. It returns the chat's kind, "" when none was waiting.
 func (c *Config) approveChat(id int64, now time.Time) (kind string) {
-	c.rule(func(k *chat.Book) { kind = k.ApproveChat(id, now) })
+	c.rule(func(k *chatrule.Book) { kind = k.ApproveChat(id, now) })
 	return kind
 }
 
 // denyChat removes a waiting chat and ignores who asked for 24 hours. False
 // when none was waiting.
 func (c *Config) denyChat(id int64, now time.Time) (found bool) {
-	c.rule(func(k *chat.Book) { found = k.DenyChat(id, now) })
+	c.rule(func(k *chatrule.Book) { found = k.DenyChat(id, now) })
 	return found
 }
 
@@ -106,12 +85,14 @@ func (c *Config) denyChat(id int64, now time.Time) (found bool) {
 // approval existed were all made by the paired account.
 func approveAll(cfgs []Config, now time.Time) {
 	for i := range cfgs {
-		chat.ApproveAll(cfgs[i].Chats, now)
+		chatrule.ApproveAll(cfgs[i].Chats, now)
 	}
 }
 
 // retitle keeps agent's title in every chat linked to it.
-func (c *Config) retitle(agent, title string) { c.rule(func(k *chat.Book) { k.Retitle(agent, title) }) }
+func (c *Config) retitle(agent, title string) {
+	c.rule(func(k *chatrule.Book) { k.Retitle(agent, title) })
+}
 
 // chatQ is one chat's batches: the open one and those waiting, oldest
 // first. A chat that holds never blocks another chat.
@@ -151,7 +132,7 @@ func (b *Bridge) chatInbox(chat int64) string {
 
 // SetBot tells the bridge its bot's id (from getMe), for asking whether it
 // is an admin of a group.
-func (b *Bridge) SetBot(me User) {
+func (b *Bridge) SetBot(me botapi.User) {
 	b.mu.Lock()
 	b.botID = me.ID
 	b.mu.Unlock()
@@ -164,33 +145,33 @@ func (b *Bridge) readState(ctx context.Context, chat int64) string {
 	bot := b.botID
 	b.mu.Unlock()
 	if bot == 0 {
-		return ReadUnknown
+		return chatrule.ReadUnknown
 	}
 	st, err := b.API.ChatMember(ctx, chat, bot)
 	switch {
 	case err != nil:
 		b.logf("chat %d: asking whether the bot is an admin: %v", chat, err)
-		return ReadUnknown
+		return chatrule.ReadUnknown
 	case st == "administrator" || st == "creator":
-		return ReadAll
+		return chatrule.ReadAll
 	}
-	return ReadCommands
+	return chatrule.ReadCommands
 }
 
 // linkGroup makes a group a chat of this bridge (the paired account sent
 // /link there), or brings back one the bot had left. A new group waits for
 // approval on this computer: other members can reach its agent too.
-func (b *Bridge) linkGroup(ctx context.Context, m *Message) error {
+func (b *Bridge) linkGroup(ctx context.Context, m *botapi.Message) error {
 	if l := b.Config().chat(m.Chat.ID); l != nil && !l.IsApproved() {
 		b.awaiting(ctx, m.Chat.ID, txtGroupAwaiting)
 		return nil
 	}
-	kind := KindGroup
+	kind := chatrule.KindGroup
 	if m.Chat.Type == "supergroup" {
-		kind = KindSupergroup
+		kind = chatrule.KindSupergroup
 	}
 	read := b.readState(ctx, m.Chat.ID)
-	if read == ReadUnknown {
+	if read == chatrule.ReadUnknown {
 		b.reply(ctx, m.Chat.ID, txtAdminUnknown)
 		return nil
 	}
@@ -198,7 +179,7 @@ func (b *Bridge) linkGroup(ctx context.Context, m *Message) error {
 	var agent, title string
 	var approved bool
 	if err := b.Update(func(c *Config) {
-		c.rule(func(k *chat.Book) {
+		c.rule(func(k *chatrule.Book) {
 			l := k.AskGroup(m.Chat.ID, m.From.ID, m.From.Name(), kind, m.Chat.Title, read, members, b.now())
 			agent, title, approved = l.Agent, l.AgentTitle, l.IsApproved()
 		})
@@ -214,7 +195,7 @@ func (b *Bridge) linkGroup(ctx context.Context, m *Message) error {
 	b.logf("chat %d: linked (%s, reads %s)", m.Chat.ID, kind, read)
 	msg := txtLinked(b.nameOf(agent, title))
 	switch {
-	case read != ReadAll:
+	case read != chatrule.ReadAll:
 		// Listed, so agentctl telegram chats shows it, but no agent can be
 		// picked until the bot is an admin (my_chat_member says when).
 		msg = txtLinkNotAdmin
@@ -247,7 +228,7 @@ func (b *Bridge) stranger(chat int64) {
 // member handles the bot's own membership of a chat changing. It only ever
 // updates an existing entry. Added by anyone else to a group that isn't
 // linked, the bot leaves at once.
-func (b *Bridge) member(ctx context.Context, u *ChatMemberUpdated) error {
+func (b *Bridge) member(ctx context.Context, u *botapi.ChatMemberUpdated) error {
 	if u.Chat.Type != "group" && u.Chat.Type != "supergroup" {
 		return nil
 	}
@@ -262,9 +243,9 @@ func (b *Bridge) member(ctx context.Context, u *ChatMemberUpdated) error {
 		}
 		return nil
 	}
-	read := ReadCommands
+	read := chatrule.ReadCommands
 	if u.New.Status == "administrator" || u.New.Status == "creator" {
-		read = ReadAll
+		read = chatrule.ReadAll
 	}
 	err := b.Update(func(c *Config) {
 		if l := c.chat(u.Chat.ID); l != nil {
@@ -327,7 +308,7 @@ func (b *Bridge) migrate(from, to int64) error {
 	err := b.Update(func(c *Config) {
 		if l := c.chat(from); l != nil {
 			if c.chat(to) == nil {
-				l.ChatID, l.Kind = to, KindSupergroup
+				l.ChatID, l.Kind = to, chatrule.KindSupergroup
 				return
 			}
 			if n := c.chat(to); n.Agent == "" { // linked again before the move: keep the old link's agent
@@ -398,7 +379,7 @@ func mergeDir(src, dst string) error {
 // keeps the answer: all, commands or unknown (Telegram couldn't be asked).
 func (b *Bridge) AdminState(ctx context.Context, chat int64) string {
 	read := b.readState(ctx, chat)
-	if read != ReadUnknown {
+	if read != chatrule.ReadUnknown {
 		if err := b.Update(func(c *Config) {
 			if l := c.chat(chat); l != nil {
 				l.ReadState = read
@@ -467,11 +448,11 @@ func (b *Bridge) waitingMessages(chat int64) int {
 }
 
 // chatName is how a chat shows in answers and logs.
-func chatName(l *ChatLink) string {
+func chatName(l *chatrule.Link) string {
 	if l == nil {
 		return "this chat"
 	}
-	if l.Kind == KindDM {
+	if l.Kind == chatrule.KindDM {
 		return "our private chat"
 	}
 	if t := strings.TrimSpace(l.Title); t != "" {

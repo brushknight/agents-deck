@@ -11,6 +11,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/certs"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // files is a state file store in memory.
@@ -90,7 +91,7 @@ const csr = "-----BEGIN CERTIFICATE REQUEST-----\nx\n-----END CERTIFICATE REQUES
 
 func TestPair(t *testing.T) {
 	f := newFixture(t, true)
-	code, until, err := f.svc.Code("desk-panel", devices.Act)
+	code, until, err := f.svc.Code("desk-panel", access.Act)
 	if err != nil || code != "code-1" || !until.Equal(f.now.Add(devices.PairingCodeTTL)) {
 		t.Fatalf("code: %q %v %v", code, until, err)
 	}
@@ -98,11 +99,11 @@ func TestPair(t *testing.T) {
 		t.Errorf("a wrong code: %v", err)
 	}
 	p, err := f.svc.Pair("code-1", csr)
-	if err != nil || p.Name != "desk-panel" || p.Scope != devices.Act || string(p.Cert.PEM) != "pem desk-panel" {
+	if err != nil || p.Name != "desk-panel" || p.Scope != access.Act || string(p.Cert.PEM) != "pem desk-panel" {
 		t.Fatalf("pair: %+v %v", p, err)
 	}
 	d, ok := f.reg.Get("desk-panel")
-	if !ok || d.Kind != devices.Network || d.Scope != devices.Act || d.CertSerial != p.Cert.Serial || d.CertFingerprint != p.Cert.Fingerprint {
+	if !ok || d.Kind != devices.Network || d.Scope != access.Act || d.CertSerial != p.Cert.Serial || d.CertFingerprint != p.Cert.Fingerprint {
 		t.Errorf("registry: %+v", d)
 	}
 	if got := *f.audit; len(got) != 1 || got[0].Device != "desk-panel" || got[0].Action != "pair" || got[0].Status != 200 || got[0].Detail != "scope act" {
@@ -112,7 +113,7 @@ func TestPair(t *testing.T) {
 		t.Errorf("a code works once: %v", err)
 	}
 	// What the device sends is checked: the request, never its name.
-	f.svc.Code("desk-two", devices.View)
+	f.svc.Code("desk-two", access.View)
 	if _, err := f.svc.Pair("code-1", "junk"); !errors.Is(err, apperrors.ErrInvalid) || err.Error() != "not a PEM certificate request" {
 		t.Errorf("a bad request: %v", err)
 	}
@@ -125,7 +126,7 @@ func TestPair(t *testing.T) {
 func TestEmptyCodeNeverPairs(t *testing.T) {
 	f := newFixture(t, true)
 	f.svc.d.NewCode = func() string { return "" }
-	if _, _, err := f.svc.Code("desk-panel", devices.Act); err != nil {
+	if _, _, err := f.svc.Code("desk-panel", access.Act); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.svc.Pair("", csr); !errors.Is(err, apperrors.ErrBadPairingCode) {
@@ -138,10 +139,10 @@ func TestEmptyCodeNeverPairs(t *testing.T) {
 func TestReservedNamesNeverPair(t *testing.T) {
 	for _, name := range []string{"local", "web", "telegram"} {
 		f := newFixture(t, true)
-		if _, _, err := f.svc.Code(name, devices.Act); !errors.Is(err, devices.ErrReservedName) || !errors.Is(err, apperrors.ErrInvalid) {
+		if _, _, err := f.svc.Code(name, access.Act); !errors.Is(err, devices.ErrReservedName) || !errors.Is(err, apperrors.ErrInvalid) {
 			t.Errorf("%s: code: %v", name, err)
 		}
-		if _, _, err := f.svc.Provision(name, devices.Act); !errors.Is(err, devices.ErrReservedName) || !errors.Is(err, apperrors.ErrInvalid) {
+		if _, _, err := f.svc.Provision(name, access.Act); !errors.Is(err, devices.ErrReservedName) || !errors.Is(err, apperrors.ErrInvalid) {
 			t.Errorf("%s: provision: %v", name, err)
 		}
 		if _, ok := f.reg.Get(name); ok || len(*f.audit) != 0 {
@@ -152,10 +153,10 @@ func TestReservedNamesNeverPair(t *testing.T) {
 
 func TestNoListener(t *testing.T) {
 	f := newFixture(t, false)
-	f.reg.NewPairingCode("desk-panel", devices.Act, "code-1")
+	f.reg.NewPairingCode("desk-panel", access.Act, "code-1")
 	b, _ := f.reg.Board("b1", "oled-tile", "1.0")
 	_, err1 := f.svc.Pair("code-1", csr)
-	_, _, err2 := f.svc.Provision("desk-panel", devices.Act)
+	_, _, err2 := f.svc.Provision("desk-panel", access.Act)
 	_, err3 := f.svc.PairBoard(b, []byte(csr))
 	for i, err := range []error{err1, err2, err3} {
 		if !errors.Is(err, apperrors.ErrNoListener) {
@@ -169,11 +170,11 @@ func TestNoListener(t *testing.T) {
 
 func TestProvision(t *testing.T) {
 	f := newFixture(t, true)
-	c, key, err := f.svc.Provision("desk-panel", devices.View)
+	c, key, err := f.svc.Provision("desk-panel", access.View)
 	if err != nil || string(key) != "KEY desk-panel" || string(c.PEM) != "pem desk-panel" {
 		t.Fatalf("%+v %q %v", c, key, err)
 	}
-	if d, _ := f.reg.Get("desk-panel"); d.Scope != devices.View || d.CertSerial != c.Serial {
+	if d, _ := f.reg.Get("desk-panel"); d.Scope != access.View || d.CertSerial != c.Serial {
 		t.Errorf("registry: %+v", d)
 	}
 	if got := *f.audit; len(got) != 1 || got[0].Device != "local" || got[0].Action != "provision desk-panel" || got[0].Detail != "scope view" {
@@ -211,14 +212,14 @@ func TestPairBoard(t *testing.T) {
 		t.Errorf("revoked: %v", err)
 	}
 	// A device on the network is refused before anything is signed.
-	f.reg.AddNetwork("desk-panel", devices.Admin, "n1", "sha256:n1")
+	f.reg.AddNetwork("desk-panel", access.Admin, "n1", "sha256:n1")
 	panel, _ := f.reg.Get("desk-panel")
 	signed := len(f.ca.csrs)
 	if _, err := f.svc.PairBoard(panel, []byte(csr)); !errors.Is(err, apperrors.ErrRefused) ||
 		err.Error() != "desk-panel isn't approved: agentctl devices approve desk-panel" || len(f.ca.csrs) != signed {
 		t.Errorf("network device: %v, %d signed", err, len(f.ca.csrs)-signed)
 	}
-	if _, err := f.svc.PairBoard(devices.Device{Name: "ghost", Kind: devices.Serial, Approved: true, Scope: devices.Act}, []byte(csr)); !errors.Is(err, apperrors.ErrRefused) {
+	if _, err := f.svc.PairBoard(devices.Device{Name: "ghost", Kind: devices.Serial, Approved: true, Scope: access.Act}, []byte(csr)); !errors.Is(err, apperrors.ErrRefused) {
 		t.Errorf("a board the registry doesn't know: %v", err)
 	}
 }
@@ -233,8 +234,8 @@ func TestChanges(t *testing.T) {
 		want func(devices.Device, bool) bool
 	}{
 		{"approve", func() error { return f.svc.Approve(b.Name) }, nil, func(d devices.Device, _ bool) bool { return d.Approved }},
-		{"scope", func() error { return f.svc.SetScope(b.Name, "admin") }, nil, func(d devices.Device, _ bool) bool { return d.Scope == devices.Admin }},
-		{"bad scope", func() error { return f.svc.SetScope(b.Name, "root") }, apperrors.ErrInvalid, func(d devices.Device, _ bool) bool { return d.Scope == devices.Admin }},
+		{"scope", func() error { return f.svc.SetScope(b.Name, "admin") }, nil, func(d devices.Device, _ bool) bool { return d.Scope == access.Admin }},
+		{"bad scope", func() error { return f.svc.SetScope(b.Name, "root") }, apperrors.ErrInvalid, func(d devices.Device, _ bool) bool { return d.Scope == access.Admin }},
 		{"revoke", func() error { return f.svc.Revoke(b.Name) }, nil, func(d devices.Device, _ bool) bool { return d.Revoked }},
 		{"repair", func() error { return f.svc.Repair(b.Name) }, nil, func(d devices.Device, _ bool) bool { return d.CertSerial == "" }},
 		{"remove", func() error { return f.svc.Remove(b.Name) }, nil, func(_ devices.Device, ok bool) bool { return !ok }},
@@ -266,10 +267,10 @@ func TestChanges(t *testing.T) {
 
 func TestSetAutoApprove(t *testing.T) {
 	f := newFixture(t, true)
-	if aa, err := f.svc.SetAutoApprove("local", true, "view"); err != nil || !aa.USB || aa.Scope != devices.View {
+	if aa, err := f.svc.SetAutoApprove("local", true, "view"); err != nil || !aa.USB || aa.Scope != access.View {
 		t.Fatalf("on: %+v %v", aa, err)
 	}
-	if aa, err := f.svc.SetAutoApprove("local", false, ""); err != nil || aa.USB || aa.Scope != devices.View {
+	if aa, err := f.svc.SetAutoApprove("local", false, ""); err != nil || aa.USB || aa.Scope != access.View {
 		t.Errorf("off keeps the scope: %+v %v", aa, err)
 	}
 	if _, err := f.svc.SetAutoApprove("local", true, "admin"); !errors.Is(err, apperrors.ErrInvalid) {
@@ -286,11 +287,11 @@ func TestSetAutoApprove(t *testing.T) {
 
 func TestTokens(t *testing.T) {
 	f := newFixture(t, true)
-	secret, tok, err := f.svc.CreateToken("  reviewer  ", devices.View)
-	if err != nil || tok.Name != "reviewer" || tok.Scope != devices.View || !strings.HasPrefix(secret, devices.TokenPrefix) {
+	secret, tok, err := f.svc.CreateToken("  reviewer  ", access.View)
+	if err != nil || tok.Name != "reviewer" || tok.Scope != access.View || !strings.HasPrefix(secret, devices.TokenPrefix) {
 		t.Fatalf("%q %+v %v", secret, tok, err)
 	}
-	if _, _, err := f.svc.CreateToken("reviewer", devices.View); !errors.Is(err, apperrors.ErrInvalid) {
+	if _, _, err := f.svc.CreateToken("reviewer", access.View); !errors.Is(err, apperrors.ErrInvalid) {
 		t.Errorf("the same name again: %v", err)
 	}
 	if err := f.svc.RevokeToken("reviewer"); err != nil {

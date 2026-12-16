@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
+	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/memory"
 )
 
@@ -84,7 +85,7 @@ func TestRunStopsOnRefusedToken(t *testing.T) {
 	bot.Fail("GetUpdates", botapi.ErrUnauthorized)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := h.Run(ctx); err != ErrUnauthorized {
+	if err := h.Run(ctx); err != botapi.ErrUnauthorized {
 		t.Fatalf("Run: %v, want ErrUnauthorized", err)
 	}
 	if st := h.Status(); st.Error == "" {
@@ -100,9 +101,9 @@ func TestFilesThroughScriptedBot(t *testing.T) {
 	bot.File("doc-big", memory.BotFile{Size: botapi.MaxDownload + 1})
 	ctx := context.Background()
 	a := msg(1, 42, "two files")
-	a.Document = &Document{FileID: "doc-ok", FileName: "notes.txt"}
+	a.Document = &botapi.Document{FileID: "doc-ok", FileName: "notes.txt"}
 	b := msg(2, 42, "")
-	b.Document = &Document{FileID: "doc-big", FileName: "recording.mov"} // no size here: the bot refuses it
+	b.Document = &botapi.Document{FileID: "doc-big", FileName: "recording.mov"} // no size here: the bot refuses it
 	must(t, h.handle(ctx, a))
 	must(t, h.handle(ctx, b))
 	h.CloseNow()
@@ -178,7 +179,7 @@ func TestHalfSentBatchNotSentTwice(t *testing.T) {
 	h, bot := botHarness(t)
 	var stopped []byte // batch.json as the service left it, stopping during the delivery
 	deliver := h.Deliver
-	h.Deliver = func(agent, text string) (Result, error) {
+	h.Deliver = func(agent, text string) (chatrule.Delivery, error) {
 		files := batchFiles(t, h.inbox)
 		if len(files) != 1 {
 			t.Fatalf("batches %v", files)
@@ -386,9 +387,9 @@ func TestStatusWhileDelivering(t *testing.T) {
 	h, _ := botHarness(t)
 	var n atomic.Int64
 	deliver := h.Deliver
-	h.Deliver = func(agent, text string) (Result, error) {
+	h.Deliver = func(agent, text string) (chatrule.Delivery, error) {
 		if n.Add(1)%3 == 0 {
-			return Result{}, ErrQueueFull
+			return chatrule.Delivery{}, chatrule.ErrQueueFull
 		}
 		return deliver(agent, text)
 	}
@@ -474,7 +475,7 @@ func TestStopStillAnswers(t *testing.T) {
 	h.mu.Unlock()
 	started, release := make(chan struct{}), make(chan struct{})
 	deliver := h.Deliver
-	h.Deliver = func(agent, text string) (Result, error) {
+	h.Deliver = func(agent, text string) (chatrule.Delivery, error) {
 		close(started)
 		<-release
 		return deliver(agent, text)

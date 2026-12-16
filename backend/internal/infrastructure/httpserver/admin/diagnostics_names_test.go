@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -13,7 +13,7 @@ import (
 // other rule would catch it (one segment is not a path).
 func TestDiagnosticsLeaveOutTheFolder(t *testing.T) {
 	r := newRig(t)
-	r.a.Store.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "t-one", Tool: "claude", Status: model.Idle,
+	r.a.Store.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "t-one", Tool: "claude", Status: model.Idle,
 		Cwd: "/zephyrwork", Folder: "f-two"}})
 	os.WriteFile(r.a.LogFile, []byte("2026/11/10 10:42:07 started in /zephyrwork today\n"), 0o600)
 	_, out := r.do(t, "GET", "/admin/v1/diagnostics", "")

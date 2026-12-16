@@ -3,6 +3,7 @@ package devices
 import (
 	"errors"
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // SetBLE binds a board to this computer's identifier for it over Bluetooth
@@ -81,7 +82,7 @@ func (r *Registry) SetUplink(name, pref string) error {
 // ApproveAs approves a board with a scope, unless it was revoked (a revoked
 // board stays revoked until agentctl devices approve). It returns the entry
 // and whether it approved it just now.
-func (r *Registry) ApproveAs(name string, scope Scope) (Device, bool, error) {
+func (r *Registry) ApproveAs(name string, scope access.Scope) (Device, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.load()
@@ -94,7 +95,7 @@ func (r *Registry) ApproveAs(name string, scope Scope) (Device, bool, error) {
 	}
 	d.Approved, d.Scope = true, scope
 	if err := r.save(); err != nil {
-		d.Approved, d.Scope = false, View
+		d.Approved, d.Scope = false, access.View
 		return *d, false, err
 	}
 	return *d, true, nil

@@ -13,13 +13,15 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
-
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/device"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/demo"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
@@ -40,7 +42,7 @@ func linkCmd(args []string) error {
 		if len(args) != 2 {
 			return errors.New("usage: agentctl link rm <port>")
 		}
-		return printEdit(editConfig(httpserver.ConfigEdit{Op: "link-rm", Port: args[1]}))
+		return printEdit(editConfig(local.ConfigEdit{Op: "link-rm", Port: args[1]}))
 	case "sim":
 		return linkSim(args[1:])
 	case "check":
@@ -63,8 +65,8 @@ func linkCmd(args []string) error {
 }
 
 type linkState struct {
-	Ports       []decklink.PortStatus
-	Boards      []decklink.LinkInfo
+	Ports       []boardlink.PortStatus
+	Boards      []boardlink.LinkInfo
 	WifiDefault string
 }
 
@@ -77,7 +79,7 @@ func linkStatus() error {
 		tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 		fmt.Fprintln(tw, "BOARD\tVIA\tFROM\tSINCE\tWI-FI\tBLUETOOTH")
 		for _, b := range res.Boards {
-			via := map[string]string{decklink.OverSerial: "usb", decklink.OverWifi: "wifi", decklink.OverBLE: "bluetooth"}[b.Transport]
+			via := map[string]string{boardlink.OverSerial: "usb", boardlink.OverWifi: "wifi", boardlink.OverBLE: "bluetooth"}[b.Transport]
 			wifi := netLine(b.Net)
 			if b.DefaultWifi != "" {
 				wifi += " · " + b.DefaultWifi
@@ -123,7 +125,7 @@ func linkPorts() error {
 		fmt.Println("no USB serial ports found: plug the board in (and use a data cable)")
 		return nil
 	}
-	infos := map[string]serial.Info{}
+	infos := map[string]serialports.Info{}
 	if all, err := serial.List(); err == nil {
 		for _, i := range all {
 			infos[i.Path] = i
@@ -154,7 +156,7 @@ func linkAdd(args []string) error {
 	if _, err := os.Stat(port); err != nil {
 		fmt.Fprintf(os.Stderr, "note: %s isn't there right now; it's used whenever it appears\n", port)
 	}
-	return printEdit(editConfig(httpserver.ConfigEdit{Op: "link-add", Port: port, Baud: *baud}))
+	return printEdit(editConfig(local.ConfigEdit{Op: "link-add", Port: port, Baud: *baud}))
 }
 
 // printEdit shows what a config edit says it did.
@@ -243,7 +245,7 @@ func linkCheck(args []string) error {
 }
 
 // netLine is a board's Wi-Fi in a few words: "connected · 192.0.2.23 · -58 dBm".
-func netLine(n *decklink.NetInfo) string {
+func netLine(n *boardlink.NetInfo) string {
 	if n == nil {
 		return "-"
 	}
@@ -262,7 +264,7 @@ func netLine(n *decklink.NetInfo) string {
 
 // bleLine is a board's Bluetooth as it reports it, and the uplink
 // preference it holds: "connected · uplink auto", "-" without Bluetooth.
-func bleLine(b decklink.LinkInfo) string {
+func bleLine(b boardlink.LinkInfo) string {
 	if b.Net == nil || b.Net.BLE == "" {
 		return "-"
 	}
@@ -340,7 +342,7 @@ func linkWifi(args []string) error {
 		pw = ""
 	}
 	if !*forget {
-		if err := server.CheckWifi(*ssid, pw); err != nil {
+		if err := device.CheckWifi(*ssid, pw); err != nil {
 			return err
 		}
 	}
@@ -372,7 +374,7 @@ func linkWifi(args []string) error {
 			continue
 		}
 		for _, b := range res.Boards {
-			if b.Board != board || b.Transport == decklink.OverWifi || b.Net == nil {
+			if b.Board != board || b.Transport == boardlink.OverWifi || b.Net == nil {
 				continue
 			}
 			last = b.Net.Wifi

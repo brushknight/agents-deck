@@ -11,13 +11,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
-// MaxPromptBytes is the longest prompt POST /v1/agents/{id}/prompt takes.
-const MaxPromptBytes = httpapi.MaxPromptBytes
-
-// CleanPrompt checks a prompt's text before it is typed into a terminal
-// (prompt.NewText).
-func CleanPrompt(text string) (string, error) { return httpapi.CleanPrompt(text) }
-
 // Prompt sends an agent a prompt for a caller that has no HTTP request (a
 // Telegram chat; c.Caller is set): the same text check and command as POST
 // /v1/agents/{id}/prompt, through the bus, the same wait for an agent
@@ -32,12 +25,12 @@ func (s *Server) Prompt(ctx context.Context, c agentprompt.AgentPromptCommand) (
 			s.Devices.Seen(c.Caller.Name) // as the API's in-process path always did
 		}
 	}()
-	if c.Text, err = CleanPrompt(c.Text); err != nil {
+	if c.Text, err = httpapi.CleanPrompt(c.Text); err != nil {
 		return sent, http.StatusBadRequest, err
 	}
 	// This line is written here: the bus leaves it to its caller, as it
 	// does for the API's own requests.
-	ctx = httpapi.WithAudited(bus.WithLockWait(ctx, dispatchWait))
+	ctx = bus.WithAudited(bus.WithLockWait(ctx, dispatchWait))
 	sent, err = bus.Send[agentprompt.AgentPromptCommand, queuesvc.Sent](ctx, s.Commands(), c)
 	if err != nil {
 		status = httpapi.StatusOf(err)

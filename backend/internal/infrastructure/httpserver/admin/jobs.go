@@ -13,19 +13,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/jobget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/joblist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/systemget"
+	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
-)
-
-// Jobs are the firmware service's (services/firmware): a flash, a board
-// update, an app update or a Bluetooth add, with its progress and cancel.
-type Job = fwsvc.Job
-
-// Job states.
-const (
-	JobRunning   = fwsvc.JobRunning
-	JobDone      = fwsvc.JobDone
-	JobFailed    = fwsvc.JobFailed
-	JobCancelled = fwsvc.JobCancelled
 )
 
 // jobBook is the jobs the firmware service keeps, made at first use.
@@ -41,12 +30,14 @@ func (j *jobBook) book() *fwsvc.Jobs {
 
 // start makes a job and runs fn in the background with a context that
 // cancel ends. fn reports through up and returns the job's outcome.
-func (j *jobBook) start(base Job, fn fwsvc.Run) Job { return j.book().Start(base, fn) }
+func (j *jobBook) start(base fwsvc.Job, fn fwsvc.Run) fwsvc.Job { return j.book().Start(base, fn) }
 
-func (j *jobBook) get(id string) (Job, bool) { return j.book().Get(id) }
+func (j *jobBook) get(id string) (fwsvc.Job, bool) { return j.book().Get(id) }
 
 // running is the job of this kind on this port or device, if one runs.
-func (j *jobBook) running(match func(Job) bool) (Job, bool) { return j.book().Running(match) }
+func (j *jobBook) running(match func(fwsvc.Job) bool) (fwsvc.Job, bool) {
+	return j.book().Running(match)
+}
 
 // ---- HTTP -------------------------------------------------------------------------
 
@@ -59,7 +50,7 @@ func (a *Admin) listJobs(w http.ResponseWriter, r *http.Request) {
 
 // getJob: GET /admin/v1/jobs/{id}, one job with its progress.
 func (a *Admin) getJob(w http.ResponseWriter, r *http.Request) {
-	if j, ok := ask[jobget.JobGetQuery, Job](a, w, r, jobget.JobGetQuery{Job: r.PathValue("id"), Caller: a.caller(r)}); ok {
+	if j, ok := ask[jobget.JobGetQuery, fwsvc.Job](a, w, r, jobget.JobGetQuery{Job: r.PathValue("id"), Caller: a.caller(r)}); ok {
 		writeJSON(w, http.StatusOK, j)
 	}
 }
@@ -110,7 +101,7 @@ func (a *Admin) events(w http.ResponseWriter, r *http.Request) {
 	// system sends the status line, asked as the caller the stream was let
 	// in for; it ends the stream if the query fails.
 	system := func() bool {
-		st, err := bus.Ask[systemget.SystemGetQuery, System](r.Context(), a.queries(), systemget.SystemGetQuery{Caller: by})
+		st, err := bus.Ask[systemget.SystemGetQuery, diagsvc.System](r.Context(), a.queries(), systemget.SystemGetQuery{Caller: by})
 		return err == nil && send("system", st)
 	}
 	if !system() {
@@ -126,7 +117,7 @@ func (a *Admin) events(w http.ResponseWriter, r *http.Request) {
 			if !send("job", j) {
 				return
 			}
-			if j.State != JobRunning && !system() {
+			if j.State != fwsvc.JobRunning && !system() {
 				return
 			}
 		case <-tick.C:

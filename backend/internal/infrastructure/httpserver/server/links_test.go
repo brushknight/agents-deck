@@ -6,8 +6,10 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
@@ -19,7 +21,7 @@ func linksDeck(t *testing.T) *Server {
 	s, _ := newTestServer()
 	s.Links, _ = links.Open("")
 	for id, rank := range map[string]int{"lead": 80, "mid": 60, "low1": -1, "low2": -1, "peer": 60, "top": 90} {
-		s.Store.Add(&store.Entry{A: model.Agent{ID: id, Status: model.Idle}})
+		s.Store.Add(&sessions.Entry{A: model.Agent{ID: id, Status: model.Idle}})
 		if rank >= 0 {
 			if err := s.Store.SetRank(id, rank); err != nil {
 				t.Fatal(err)
@@ -30,7 +32,7 @@ func linksDeck(t *testing.T) *Server {
 }
 
 func as(s *Server, who, method, path, body string) (int, string) {
-	code, out := asDevice(s, devices.Device{Name: who, Scope: devices.Admin}, method, path, []byte(body))
+	code, out := asDevice(s, devices.Device{Name: who, Scope: access.Admin}, method, path, []byte(body))
 	return code, string(out)
 }
 
@@ -62,10 +64,10 @@ func TestLinksAPI(t *testing.T) {
 		t.Errorf("links: %s", out)
 	}
 	// Changing them needs admin; reading, view.
-	if code, _ := asDevice(s, devices.Device{Name: "panel", Scope: devices.Act}, "PUT", "/v1/links/low1/low2", nil); code != 403 {
+	if code, _ := asDevice(s, devices.Device{Name: "panel", Scope: access.Act}, "PUT", "/v1/links/low1/low2", nil); code != 403 {
 		t.Errorf("act scope: %d", code)
 	}
-	if code, _ := asDevice(s, devices.Device{Name: "viewer", Scope: devices.View}, "GET", "/v1/links", nil); code != 200 {
+	if code, _ := asDevice(s, devices.Device{Name: "viewer", Scope: access.View}, "GET", "/v1/links", nil); code != 200 {
 		t.Errorf("view scope reads: %d", code)
 	}
 	// Removing an agent removes its links (main wires Store.Removed).
@@ -122,10 +124,10 @@ func TestLinksEditRule(t *testing.T) {
 	}
 }
 
-type fakeProjectBook struct{ ProjectBook }
+type fakeProjectBook struct{ controller.ProjectBook }
 
-func (fakeProjectBook) ListProjects() []ProjectInfo {
-	return []ProjectInfo{{ID: "p01", Name: "Garden app"}, {ID: "p02", Name: "Pond"}}
+func (fakeProjectBook) ListProjects() []controller.ProjectInfo {
+	return []controller.ProjectInfo{{ID: "p01", Name: "Garden app"}, {ID: "p02", Name: "Pond"}}
 }
 
 func TestSetProjectAPI(t *testing.T) {
@@ -161,7 +163,7 @@ func TestSetProjectAPI(t *testing.T) {
 	}
 	s.Store.SetProject("low1", ptr("p02"))
 	for _, a := range s.DeckModel().Snapshot().Agents {
-		if a.ID == "low1" && (a.Project == nil || a.Project.Name != "Pond" || a.Rank != store.DefaultRank) {
+		if a.ID == "low1" && (a.Project == nil || a.Project.Name != "Pond" || a.Rank != sessions.DefaultRank) {
 			t.Errorf("on the state: %+v %d", a.Project, a.Rank)
 		}
 	}
@@ -169,14 +171,15 @@ func TestSetProjectAPI(t *testing.T) {
 
 func ptr(s string) *string { return &s }
 
-func TestNeedScopeLinks(t *testing.T) {
-	for path, want := range map[string]devices.Scope{
-		"/v1/links/a1/b2":         devices.Admin,
-		"/v1/agents/a1/rank":      devices.Admin,
-		"/v1/agents/a1/project":   devices.Admin,
-		"/v1/agents/a1/interrupt": devices.Admin, // there is no PUT interrupt: a change NeedScope doesn't know needs admin
+func TestNeedLinks(t *testing.T) {
+	s, _ := newTestServer()
+	for path, want := range map[string]access.Scope{
+		"/v1/links/a1/b2":         access.Admin,
+		"/v1/agents/a1/rank":      access.Admin,
+		"/v1/agents/a1/project":   access.Admin,
+		"/v1/agents/a1/interrupt": access.Admin, // there is no PUT interrupt: a change no route serves needs admin
 	} {
-		if got := NeedScope("PUT", path); got != want {
+		if got := s.Need("PUT", path); got != want {
 			t.Errorf("%s: %s, want %s", path, got, want)
 		}
 	}

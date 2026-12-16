@@ -10,6 +10,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/projectget"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/project"
 )
 
 // A project's day: for each of its folders, the agents working in it now and
@@ -45,7 +46,7 @@ type DayAgent struct {
 // dayOf works out p's day from the agents on the deck now, the time each
 // worked today (by id), that of agents removed today (by working folder),
 // and which project folder a working folder belongs to (Admin.ProjectOf).
-func dayOf(p Project, agents []model.Agent, worked, gone map[string]time.Duration,
+func dayOf(p project.Project, agents []model.Agent, worked, gone map[string]time.Duration,
 	match func(cwd string) (*model.Project, string), since time.Time) ProjectDay {
 	out := ProjectDay{Project: model.Project{ID: p.ID, Name: p.Name}, Since: since, Folders: make([]DayFolder, 0, len(p.Folders))}
 	at := map[string]int{} // a folder in full, cleaned: its place in out.Folders
@@ -131,7 +132,7 @@ func readSmall(path string) ([]byte, error) {
 // projectToday is GET /admin/v1/projects/{name}/today: {name} is the
 // project's name or id.
 func (a *Admin) projectToday(w http.ResponseWriter, r *http.Request) {
-	p, err := bus.Ask[projectget.ProjectGetQuery, Project](r.Context(), a.queries(),
+	p, err := bus.Ask[projectget.ProjectGetQuery, project.Project](r.Context(), a.queries(),
 		projectget.ProjectGetQuery{Project: r.PathValue("name"), Caller: a.caller(r)})
 	if err != nil {
 		writeCommandErr(w, err)

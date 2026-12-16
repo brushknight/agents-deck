@@ -8,11 +8,12 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
+	hatsrule "github.com/brushknight/agents-deck/backend/internal/domain/hats"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
 )
 
 // Every writer of config.json in the service edits it at once: the settings
@@ -33,12 +34,12 @@ func TestConfigWritersAtOnce(t *testing.T) {
 	}
 	book := &hats.Book{Path: r.a.Config}
 	const n = 8
-	var listed []serial.Info // made-up USB ports to register and to forget
+	var listed []serialports.Info // made-up USB ports to register and to forget
 	for i := range n {
-		listed = append(listed, serial.Info{Path: fmt.Sprintf("/dev/cu.made-up-%d", i), VID: "303a", PID: "1001", Likely: "esp32-usb"},
-			serial.Info{Path: fmt.Sprintf("/dev/cu.ignored-%d", i), VID: "1a86", PID: "55d3", Likely: "ch340"})
+		listed = append(listed, serialports.Info{Path: fmt.Sprintf("/dev/cu.made-up-%d", i), VID: "303a", PID: "1001", Likely: "esp32-usb"},
+			serialports.Info{Path: fmt.Sprintf("/dev/cu.ignored-%d", i), VID: "1a86", PID: "55d3", Likely: "ch340"})
 	}
-	r.a.ListPorts = func() ([]serial.Info, error) { return listed, nil }
+	r.a.ListPorts = func() ([]serialports.Info, error) { return listed, nil }
 	var wg sync.WaitGroup
 	run := func(f func(i int) error) {
 		for i := range n {
@@ -70,7 +71,7 @@ func TestConfigWritersAtOnce(t *testing.T) {
 		return nil
 	})
 	run(func(i int) error { // hats
-		return book.Set(filepath.Join(work, fmt.Sprintf("project-%d", i)), hats.Shapes[0], hats.Colors[0], false)
+		return book.Set(filepath.Join(work, fmt.Sprintf("project-%d", i)), hatsrule.Shapes[0], hatsrule.Colors[0], false)
 	})
 	run(func(i int) error { // accounts, as agentctl account add does
 		return accounts.Edit(func(list []accounts.Account, def string) ([]accounts.Account, string, error) {

@@ -20,10 +20,6 @@ const (
 	NotifyAttention = "attention" // when an agent needs you
 	NotifyFinished  = "finished"  // also when one finishes
 
-	UpdatesNotify = update.ModeNotify // tell me
-	UpdatesAuto   = update.ModeAuto   // install by itself
-	UpdatesOff    = update.ModeOff    // never check
-
 	RestoreAsk  = "ask"
 	RestoreAuto = "auto"
 
@@ -112,11 +108,8 @@ type Settings struct {
 		SSID string `json:"ssid"`
 	} `json:"wifi"`
 
-	CLI CLIState `json:"cli"`
+	CLI clilink.State `json:"cli"`
 }
-
-// CLIState: whether the agentctl command is there for terminals.
-type CLIState = clilink.State
 
 // Now is every setting as config.json and this computer have it now.
 func (s *Service) Now() Settings {
@@ -141,7 +134,7 @@ func (s *Service) Now() Settings {
 	if st.Sessions = str(cfg, "sessions", SessionsPick); st.Sessions != SessionsAuto {
 		st.Sessions = SessionsPick
 	}
-	st.Updates = str(cfg, "updates", UpdatesNotify)
+	st.Updates = str(cfg, "updates", update.ModeNotify)
 	st.UsageEverySession = boolean(cfg, "usageEverySession", false)
 	pc := pets.ConfigOf(cfg["pets"])
 	st.Pets, st.PetFirstLevel, st.PetStep = pc.On, pc.FirstLevel, pc.Step

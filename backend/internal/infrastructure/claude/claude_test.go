@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -144,7 +144,7 @@ func ev(name string, kv ...string) Event {
 }
 
 func TestApplyLifecycle(t *testing.T) {
-	e := &store.Entry{}
+	e := &sessions.Entry{}
 	e.A.Status = model.Starting
 	e.A.Cwd = "/work/proj"
 
@@ -191,7 +191,7 @@ func TestApplyLifecycle(t *testing.T) {
 }
 
 func TestApplyQuestionBeatsPermissionHook(t *testing.T) {
-	e := &store.Entry{}
+	e := &sessions.Entry{}
 	in := `{"questions":[{"question":"Which color?","options":[{"label":"Red","description":"warm"},{"label":"Green"}]}]}`
 	Apply(e, ev("PreToolUse", "tool", "AskUserQuestion", "input", in))
 	first := e.A.Waiting
@@ -205,7 +205,7 @@ func TestApplyQuestionBeatsPermissionHook(t *testing.T) {
 }
 
 func TestApplyPromptIDsChange(t *testing.T) {
-	e := &store.Entry{}
+	e := &sessions.Entry{}
 	Apply(e, ev("PermissionRequest", "tool", "Bash", "input", `{"command":"a"}`))
 	id1 := e.A.Waiting.ID
 	Apply(e, ev("PostToolUse"))
@@ -269,7 +269,7 @@ func TestTailTranscript(t *testing.T) {
 	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e := &store.Entry{Transcript: path}
+	e := &sessions.Entry{Transcript: path}
 	if !tailOf(e) {
 		t.Fatal("expected change")
 	}
@@ -312,14 +312,14 @@ func TestTailTranscript(t *testing.T) {
 
 func TestDisplayTitle(t *testing.T) {
 	cases := []struct {
-		e    store.Entry
+		e    sessions.Entry
 		want string
 	}{
-		{store.Entry{A: model.Agent{Folder: "api"}}, "api"},
-		{store.Entry{A: model.Agent{Folder: "api", AITitle: "Fix login race"}}, "Fix login race"},
-		{store.Entry{A: model.Agent{Folder: "api", AITitle: "Fix login race"}, CustomTitle: "api"}, "Fix login race"}, // old -n folder launches
-		{store.Entry{A: model.Agent{Folder: "api", AITitle: "Fix login race"}, CustomTitle: "auth rewrite"}, "auth rewrite"},
-		{store.Entry{A: model.Agent{Folder: "api", Title: "mine", AITitle: "x"}, TitleSet: true, CustomTitle: "y"}, "mine"},
+		{sessions.Entry{A: model.Agent{Folder: "api"}}, "api"},
+		{sessions.Entry{A: model.Agent{Folder: "api", AITitle: "Fix login race"}}, "Fix login race"},
+		{sessions.Entry{A: model.Agent{Folder: "api", AITitle: "Fix login race"}, CustomTitle: "api"}, "Fix login race"}, // old -n folder launches
+		{sessions.Entry{A: model.Agent{Folder: "api", AITitle: "Fix login race"}, CustomTitle: "auth rewrite"}, "auth rewrite"},
+		{sessions.Entry{A: model.Agent{Folder: "api", Title: "mine", AITitle: "x"}, TitleSet: true, CustomTitle: "y"}, "mine"},
 	}
 	for i, c := range cases {
 		if got := c.e.DisplayTitle(); got != c.want {
@@ -331,7 +331,7 @@ func TestDisplayTitle(t *testing.T) {
 func TestTailRenamesLive(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	os.WriteFile(path, []byte(`{"type":"custom-title","customTitle":"api"}`+"\n"+`{"type":"ai-title","aiTitle":"Fix login race"}`+"\n"), 0o600)
-	e := &store.Entry{Transcript: path, A: model.Agent{Folder: "api", Title: "api"}}
+	e := &sessions.Entry{Transcript: path, A: model.Agent{Folder: "api", Title: "api"}}
 	tailOf(e)
 	if e.A.Title != "Fix login race" {
 		t.Fatalf("title %q", e.A.Title)
@@ -346,7 +346,7 @@ func TestTailRenamesLive(t *testing.T) {
 }
 
 func TestApplyHungry(t *testing.T) {
-	e := &store.Entry{}
+	e := &sessions.Entry{}
 	Apply(e, ev("UserPromptSubmit", "prompt", "go"))
 	if e.A.Unseen {
 		t.Fatal("working agent can't be hungry")
@@ -376,7 +376,7 @@ func TestTailCatchesUpInOneCall(t *testing.T) {
 	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e := &store.Entry{Transcript: path}
+	e := &sessions.Entry{Transcript: path}
 	if !tailOf(e) {
 		t.Fatal("no change")
 	}
@@ -410,7 +410,7 @@ func TestTailReplacedByShorterLongFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e := &store.Entry{Transcript: path}
+	e := &sessions.Entry{Transcript: path}
 	tailOf(e)
 	if e.Offset != int64(len(before)) || e.A.Tokens.Input != 950_000 {
 		t.Fatalf("the first file: offset %d, %+v", e.Offset, e.A.Tokens)
@@ -423,7 +423,7 @@ func TestTailReplacedByShorterLongFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	tailOf(e)
-	fresh := &store.Entry{Transcript: path}
+	fresh := &sessions.Entry{Transcript: path}
 	tailOf(fresh)
 	if fresh.A.Tokens.Input != 750_000 {
 		t.Fatalf("the fixture: %+v", fresh.A.Tokens)
@@ -435,7 +435,7 @@ func TestTailReplacedByShorterLongFile(t *testing.T) {
 }
 
 func TestCompaction(t *testing.T) {
-	e := &store.Entry{}
+	e := &sessions.Entry{}
 	e.SetStatus(model.Idle)
 	// A /compact you typed: compacting, then back to idle (not hungry).
 	Apply(e, Event{Name: "PreCompact", Trigger: "manual"})
@@ -509,7 +509,7 @@ func TestTailLimitHit(t *testing.T) {
 	var got []hit
 	LimitHit = func(tr, text string, at time.Time) { got = append(got, hit{tr, text, at}) }
 	defer func() { LimitHit = nil }()
-	tailOf(&store.Entry{Transcript: path})
+	tailOf(&sessions.Entry{Transcript: path})
 	if len(got) != 1 || got[0].transcript != path || !strings.HasPrefix(got[0].text, "You've hit your Fable limit") || got[0].at.Minute() != 26 {
 		t.Fatalf("hits: %+v", got)
 	}
@@ -527,14 +527,14 @@ func TestTailWatchedLastPrompt(t *testing.T) {
 	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e := &store.Entry{Transcript: path, LiveTTY: "/dev/ttys009"}
+	e := &sessions.Entry{Transcript: path, LiveTTY: "/dev/ttys009"}
 	if !tailOf(e) {
 		t.Fatal("expected change")
 	}
 	if e.A.LastPrompt != "then fix the tests" {
 		t.Errorf("last prompt %q", e.A.LastPrompt)
 	}
-	e = &store.Entry{Transcript: path, LiveAttach: "abc123"}
+	e = &sessions.Entry{Transcript: path, LiveAttach: "abc123"}
 	tailOf(e)
 	if e.A.LastPrompt != "then fix the tests" {
 		t.Errorf("background session: last prompt %q", e.A.LastPrompt)
@@ -549,7 +549,7 @@ func TestLastPromptNamesFilesBeforeTheCut(t *testing.T) {
 	file := filepath.Join(home, "telegram", "default", "inbox", "2026-11-26", "145800-12", "01-photo.jpg")
 	for cut := 1; cut < len(file); cut += 7 { // the 1000th character anywhere in the path
 		words := strings.Repeat("x", model.LastPromptMax-len("[Telegram] ")-len(" image: ")-cut)
-		e := &store.Entry{}
+		e := &sessions.Entry{}
 		Apply(e, ev("UserPromptSubmit", "prompt", "[Telegram] "+words+"\n image: "+file+"\nmore words"))
 		if strings.Contains(e.A.LastPrompt, "/") || !strings.HasPrefix(e.A.LastPrompt, "[Telegram] xxx") {
 			t.Fatalf("cut %d shows the folder: …%s", cut, e.A.LastPrompt[len(e.A.LastPrompt)-60:])

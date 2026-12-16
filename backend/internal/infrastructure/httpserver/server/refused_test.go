@@ -38,7 +38,7 @@ func auditLines(t *testing.T, s *Server) []devices.AuditEntry {
 // a Deck Link board and from an MCP token alike, for a listed route, a read
 // and a change no route is listed for.
 func TestRefusalsAreAudited(t *testing.T) {
-	token := devices.Device{Name: "mcp:looker", Scope: devices.View, As: access.Token("looker", "")}
+	token := devices.Device{Name: "mcp:looker", Scope: access.View, As: access.Token("looker", "")}
 	for _, c := range []struct {
 		name, method, path string
 		run                func(s *Server) int
@@ -51,21 +51,21 @@ func TestRefusalsAreAudited(t *testing.T) {
 			return do(s.DeviceHandler(), "GET", "/v1/live", "", map[string]string{"Device": "panel"}).Code
 		}, "panel", "refused: act, needs admin"},
 		{"Deck Link, view focus", "POST", "/v1/agents/a1/focus", func(s *Server) int {
-			board := devices.Device{Name: "board", Scope: devices.View}
+			board := devices.Device{Name: "board", Scope: access.View}
 			code, _ := s.BoardCall(board, agentfocus.AgentFocusCommand{AgentID: "a1", Caller: deviceCaller(board)}, nil)
 			return code
 		}, "board", "refused: view, needs act"},
 		{"Deck Link, act read of live", "GET", "/v1/live", func(s *Server) int {
-			board := devices.Device{Name: "board", Scope: devices.Act}
+			board := devices.Device{Name: "board", Scope: access.Act}
 			code, _ := s.BoardCall(board, sessionlist.SessionListQuery{Caller: deviceCaller(board)}, nil)
 			return code
 		}, "board", "refused: act, needs admin"},
 		{"a device, act unknown change", "POST", "/v1/agents/a1/explode", func(s *Server) int {
-			code, _ := asDevice(s, devices.Device{Name: "board", Scope: devices.Act}, "POST", "/v1/agents/a1/explode", nil)
+			code, _ := asDevice(s, devices.Device{Name: "board", Scope: access.Act}, "POST", "/v1/agents/a1/explode", nil)
 			return code
 		}, "board", "refused: act, needs admin"},
 		{"Deck Link, act dismiss (bus route)", "POST", "/v1/agents/a1/dismiss", func(s *Server) int {
-			board := devices.Device{Name: "board", Scope: devices.Act}
+			board := devices.Device{Name: "board", Scope: access.Act}
 			code, _ := s.BoardCall(board, agentdismiss.AgentDismissCommand{AgentID: "a1", Caller: deviceCaller(board)}, nil)
 			return code
 		}, "board", "refused: act, needs admin"},
@@ -98,9 +98,9 @@ func TestRefusalsAreAudited(t *testing.T) {
 func TestAllowedLeavesNoRefusal(t *testing.T) {
 	s, _ := newTestServer()
 	do(s.DeviceHandler(), "POST", "/v1/agents/a1/focus", "", map[string]string{"Device": "panel"})
-	panel := devices.Device{Name: "board", Scope: devices.Act}
+	panel := devices.Device{Name: "board", Scope: access.Act}
 	s.BoardCall(panel, agentfocus.AgentFocusCommand{AgentID: "a1", Caller: deviceCaller(panel)}, nil)
-	viewer := devices.Device{Name: "board", Scope: devices.View}
+	viewer := devices.Device{Name: "board", Scope: access.View}
 	s.BoardCall(viewer, deckstate.DeckStateQuery{Caller: deviceCaller(viewer)}, nil)
 	for _, e := range auditLines(t, s) {
 		if e.Status == 403 || strings.HasPrefix(e.Detail, "refused") {
@@ -152,8 +152,8 @@ func TestRefusalNamesTheWholeCaller(t *testing.T) {
 		d    devices.Device
 		want string
 	}{
-		{"agent-bound token", devices.Device{Name: "mcp:ci", Scope: devices.View, As: access.Token("ci", "k3f9a2")}, "mcp:ci/k3f9a2"},
-		{"from another machine", devices.Device{Name: "panel", Scope: devices.View, As: access.Caller{Kind: access.KindDevice, Name: "panel"}.At("studio")}, "panel@studio"},
+		{"agent-bound token", devices.Device{Name: "mcp:ci", Scope: access.View, As: access.Token("ci", "k3f9a2")}, "mcp:ci/k3f9a2"},
+		{"from another machine", devices.Device{Name: "panel", Scope: access.View, As: access.Caller{Kind: access.KindDevice, Name: "panel"}.At("studio")}, "panel@studio"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, _ := newTestServer()
@@ -181,7 +181,7 @@ func TestRefusalLineIsCapped(t *testing.T) {
 	}
 	// An MCP token's call names a path of about 1 MB too (an agent id that
 	// long): its refusal is cut the same way.
-	looker := devices.Device{Name: "mcp:looker", Scope: devices.View, As: access.Token("looker", "")}
+	looker := devices.Device{Name: "mcp:looker", Scope: access.View, As: access.Token("looker", "")}
 	if _, err := toolInterrupt(s, looker, mcpArgs{"agent_id": strings.Repeat("x", 1<<20)}); err == nil {
 		t.Fatal("interrupt let a view token through")
 	}

@@ -1,7 +1,6 @@
 package archtest
 
 import (
-	"bufio"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -17,7 +16,8 @@ import (
 )
 
 // TestLayers reads every package of the backend and checks its imports
-// against the layer rules (docs/architecture.md, "The import rule").
+// against the layer rules (docs/architecture.md, "The import rule"). There
+// are no exceptions: a package that breaks a rule fails the test.
 func TestLayers(t *testing.T) {
 	pkgs, err := load("../..")
 	if err != nil {
@@ -26,12 +26,22 @@ func TestLayers(t *testing.T) {
 	if len(pkgs) < 10 {
 		t.Fatalf("found only %d packages: is the test running from internal/archtest?", len(pkgs))
 	}
-	allow, err := readAllowlist("allowlist.txt")
+	for _, p := range check(pkgs) {
+		t.Error(p)
+	}
+}
+
+// TestNoAllowlist: the list of imports allowed to break the rules while
+// 0.8.0 moved the packages is gone, and stays gone. Fix the import instead.
+func TestNoAllowlist(t *testing.T) {
+	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range check(pkgs, allow) {
-		t.Error(p)
+	for _, e := range entries {
+		if strings.HasPrefix(strings.ToLower(e.Name()), "allowlist") {
+			t.Errorf("%s: the layer rules have no exceptions; fix the import (docs/architecture.md)", e.Name())
+		}
 	}
 }
 
@@ -163,32 +173,6 @@ func modulePath(gomod string) (string, error) {
 	return "", fmt.Errorf("%s: no module line", gomod)
 }
 
-// entry is one line of allowlist.txt: "a -> b" (a imports b), "a calls
-// time.Now" or "a calls os.Rename".
-type entry struct {
-	key  string
-	line int
-}
-
-// readAllowlist reads one entry per line; "#" starts a comment.
-func readAllowlist(file string) ([]entry, error) {
-	f, err := os.Open(file)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	var out []entry
-	sc := bufio.NewScanner(f)
-	for n := 1; sc.Scan(); n++ {
-		line, _, _ := strings.Cut(sc.Text(), "#")
-		line = strings.Join(strings.Fields(line), " ")
-		if line != "" {
-			out = append(out, entry{key: line, line: n})
-		}
-	}
-	return out, sc.Err()
-}
-
 func importKey(from, to string) string { return from + " -> " + to }
 func timeNowKey(p string) string       { return p + " calls time.Now" }
 func renameKey(p string) string        { return p + " calls os.Rename" }
@@ -200,15 +184,14 @@ func withinAny(p string, dirs []string) bool {
 	return slices.ContainsFunc(dirs, func(d string) bool { return within(p, d) })
 }
 
-// layerOf gives a package's layer, from its folder (0: none). strict is
-// true for a package with a layer: no allowlist entry may name it.
-func layerOf(p string) (l layer, strict bool) {
+// layerOf gives a package's layer, from its folder (0: none).
+func layerOf(p string) layer {
 	for _, f := range folders {
 		if within(p, f.prefix) {
-			return f.layer, true
+			return f.layer
 		}
 	}
-	return 0, false
+	return 0
 }
 
 func isStd(imp string) bool {
@@ -219,7 +202,7 @@ func isStd(imp string) bool {
 // rule says which rule the import from -> to breaks, or "" if none.
 // to is a module package (path inside the module) when local is true.
 func rule(from, to string, local bool) string {
-	fl, _ := layerOf(from)
+	fl := layerOf(from)
 	if local && withinAny(to, linkpb) && !withinAny(from, linkpbUsers) {
 		return "only the Deck Link adapter imports linkpb"
 	}
@@ -236,7 +219,7 @@ func rule(from, to string, local bool) string {
 		}
 		return ""
 	}
-	tl, _ := layerOf(to)
+	tl := layerOf(to)
 	switch fl {
 	case domain:
 		if tl != domain {
@@ -259,10 +242,9 @@ func rule(from, to string, local bool) string {
 	return ""
 }
 
-// check returns one message per problem: a package with no layer, an import
-// that breaks a rule and is not allowed, an allowlist line that is wrong or
-// no longer needed.
-func check(pkgs []pkg, allow []entry) []string {
+// check returns one message per problem: a package with no layer, or an
+// import (or a clock read, or a rename) that breaks a rule.
+func check(pkgs []pkg) []string {
 	var problems []string
 	local := map[string]bool{}
 	for _, p := range pkgs {
@@ -273,7 +255,7 @@ func check(pkgs []pkg, allow []entry) []string {
 		if withinAny(p.path, skipped) {
 			continue
 		}
-		l, _ := layerOf(p.path)
+		l := layerOf(p.path)
 		if l == 0 {
 			problems = append(problems, fmt.Sprintf("%s has no layer: move it into internal/{domain,application,infrastructure,app}", p.path))
 			continue
@@ -294,34 +276,13 @@ func check(pkgs []pkg, allow []entry) []string {
 			broken[renameKey(p.path)] = "state files are replaced through filestore.Write, the one atomic writer"
 		}
 	}
-
-	allowed, seen := map[string]bool{}, map[string]bool{}
-	for _, e := range allow {
-		from, _, _ := strings.Cut(e.key, " ")
-		switch {
-		case !strings.Contains(e.key, " -> ") && !strings.HasSuffix(e.key, " calls time.Now") && !strings.HasSuffix(e.key, " calls os.Rename"):
-			problems = append(problems, fmt.Sprintf("allowlist.txt:%d: %q is not \"a -> b\", \"a calls time.Now\" or \"a calls os.Rename\"", e.line, e.key))
-		case seen[e.key]:
-			problems = append(problems, fmt.Sprintf("allowlist.txt:%d: %q is listed twice: delete this line", e.line, e.key))
-		case func() bool { _, s := layerOf(from); return s }():
-			problems = append(problems, fmt.Sprintf("allowlist.txt:%d: %q: packages in the new folders get no allowlist entries; fix the import instead", e.line, e.key))
-		case broken[e.key] == "":
-			problems = append(problems, fmt.Sprintf("allowlist.txt:%d: %q is no longer needed: delete this line", e.line, e.key))
-		default:
-			allowed[e.key] = true
-		}
-		seen[e.key] = true
-	}
-
 	keys := make([]string, 0, len(broken))
 	for k := range broken {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		if !allowed[k] {
-			problems = append(problems, fmt.Sprintf("%s: %s (see docs/architecture.md; the allowlist only shrinks)", k, broken[k]))
-		}
+		problems = append(problems, fmt.Sprintf("%s: %s (see docs/architecture.md)", k, broken[k]))
 	}
 	return problems
 }

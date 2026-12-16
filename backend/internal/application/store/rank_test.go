@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
@@ -14,9 +15,9 @@ import (
 func TestRank(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
 	s := New(fileAt(path), "test", "0")
-	s.Add(&Entry{A: model.Agent{ID: "a1"}})
-	s.Add(&Entry{A: model.Agent{ID: "b2"}})
-	if r, ok := s.Rank("a1"); !ok || r != DefaultRank {
+	s.Add(&sessions.Entry{A: model.Agent{ID: "a1"}})
+	s.Add(&sessions.Entry{A: model.Agent{ID: "b2"}})
+	if r, ok := s.Rank("a1"); !ok || r != sessions.DefaultRank {
 		t.Errorf("a new agent: %d %v", r, ok)
 	}
 	for _, bad := range []int{-1, 101} {
@@ -47,11 +48,11 @@ func TestRank(t *testing.T) {
 	if r, _ := s2.Rank("a1"); r != 0 {
 		t.Errorf("a1 after a restart: %d", r)
 	}
-	if r, _ := s2.Rank("b2"); r != DefaultRank {
+	if r, _ := s2.Rank("b2"); r != sessions.DefaultRank {
 		t.Errorf("a record from before ranks: %d", r)
 	}
 	// A stopped agent keeps it; a removed one takes it along.
-	s2.Update("a1", func(e *Entry) bool { e.A.Status = model.Exited; return true })
+	s2.Update("a1", func(e *sessions.Entry) bool { e.A.Status = model.Exited; return true })
 	if r, _ := s2.Rank("a1"); r != 0 {
 		t.Errorf("stopped: %d", r)
 	}
@@ -79,7 +80,7 @@ func TestSetProject(t *testing.T) {
 			return nil
 		})
 	}
-	s.Add(&Entry{A: model.Agent{ID: "a1", Cwd: "/garden"}})
+	s.Add(&sessions.Entry{A: model.Agent{ID: "a1", Cwd: "/garden"}})
 	project := func() string {
 		a := snapshotOf(s, projects).Agents[0]
 		if a.Project == nil {
@@ -116,8 +117,8 @@ func TestRemovedHook(t *testing.T) {
 		}
 		told = append(told, id)
 	}
-	s.Add(&Entry{A: model.Agent{ID: "a1"}})
-	s.Add(&Entry{A: model.Agent{ID: "o1"}, External: true})
+	s.Add(&sessions.Entry{A: model.Agent{ID: "a1"}})
+	s.Add(&sessions.Entry{A: model.Agent{ID: "o1"}, External: true})
 	s.Remove("a1")
 	s.Remove("o1") // mirrored from another app: it went away, it wasn't removed
 	s.Remove("zz")
@@ -131,8 +132,8 @@ func TestRemovedHook(t *testing.T) {
 func TestSavedRecordRank(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
 	s := New(fileAt(path), "test", "0")
-	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "a1"}})
-	s.Add(&Entry{A: model.Agent{ID: "b2", Title: "b2"}})
+	s.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "a1"}})
+	s.Add(&sessions.Entry{A: model.Agent{ID: "b2", Title: "b2"}})
 	if err := s.SetRank("b2", 0); err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +163,7 @@ func TestSavedRecordRank(t *testing.T) {
 	}
 	l := New(fileAt(path), "test", "0")
 	l.Load()
-	if a, _ := l.Rank("a1"); a != DefaultRank {
+	if a, _ := l.Rank("a1"); a != sessions.DefaultRank {
 		t.Errorf("a1 reloaded at %d", a)
 	}
 	if b, _ := l.Rank("b2"); b != 0 {

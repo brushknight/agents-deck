@@ -12,11 +12,12 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
 
 // machineCall is one call another machine sends here, and what this machine
@@ -35,7 +36,7 @@ type machineCall struct {
 	traffic      []string // "from>to"
 }
 
-var longPrompt = `{"text": "` + strings.Repeat("a", 3*MaxPromptBytes) + `"}`
+var longPrompt = `{"text": "` + strings.Repeat("a", 3*prompt.MaxBytes) + `"}`
 
 // machineCalls covers every call the forward rule takes, with the bodies
 // each route reads well and badly, and the refusals before a call runs.
@@ -243,7 +244,7 @@ func runMachineCall(t *testing.T, c machineCall) (code int, out string, audit, p
 	}
 	attic := devices.Device{Name: "attic", Kind: devices.Node, Scope: devices.NodeJoinScope}
 	path := strings.ReplaceAll(c.path, "{qid}", it.ID)
-	code, raw := s.runFromMachine(attic, node.Call{Key: "c1", By: "panel@attic", Scope: scope, Method: c.method, Path: path, Body: []byte(c.body)})
+	code, raw := s.runFromMachine(attic, machines.Call{Key: "c1", By: "panel@attic", Scope: scope, Method: c.method, Path: path, Body: []byte(c.body)})
 	norm := func(x string) string {
 		x = strings.ReplaceAll(x, it.ID, "{qid}")
 		x = queuedRe.ReplaceAllString(x, "{new}")
@@ -347,7 +348,7 @@ func TestMachineCallsGiveUpOnAHeldAgent(t *testing.T) {
 		}
 		got := make(chan answer, 1)
 		go func() {
-			code, out := s.runFromMachine(attic, node.Call{Key: "c1", By: "panel@attic", Scope: scope, Method: c.method, Path: c.path, Body: []byte(c.body)})
+			code, out := s.runFromMachine(attic, machines.Call{Key: "c1", By: "panel@attic", Scope: scope, Method: c.method, Path: c.path, Body: []byte(c.body)})
 			got <- answer{code, out}
 		}()
 		var a answer
@@ -408,7 +409,7 @@ func TestMachineCallRefusedForALocalOnlyCommand(t *testing.T) {
 	ran := false
 	bus.Register(s.Commands(), func(context.Context, localOnlyCall) (agentsvc.Done, error) { ran = true; return agentsvc.Done{}, nil })
 	attic := devices.Device{Name: "attic", Kind: devices.Node, Scope: devices.NodeJoinScope}
-	code, out := s.runFromMachine(attic, node.Call{Key: "c1", By: "panel@attic", Scope: "admin", Method: "POST", Path: "/v1/agents/a1/queue"})
+	code, out := s.runFromMachine(attic, machines.Call{Key: "c1", By: "panel@attic", Scope: "admin", Method: "POST", Path: "/v1/agents/a1/queue"})
 	if code != http.StatusForbidden || string(out) != "{\"error\":\"this works on this computer only\"}\n" || ran {
 		t.Errorf("%d %q, ran %v", code, out, ran)
 	}
@@ -451,7 +452,7 @@ func TestMachineCallMarksTheMachineSeen(t *testing.T) {
 	if !boss.LastSeen.IsZero() {
 		t.Fatalf("seen before any call: %v", boss.LastSeen)
 	}
-	call := node.Call{Key: "c1", By: "panel@boss", Scope: "view", Method: "POST", Path: "/v1/agents/a1/interrupt"}
+	call := machines.Call{Key: "c1", By: "panel@boss", Scope: "view", Method: "POST", Path: "/v1/agents/a1/interrupt"}
 	if code, _ := s.runFromMachine(boss, call); code != http.StatusForbidden {
 		t.Fatalf("a viewer's interrupt: %d", code)
 	}

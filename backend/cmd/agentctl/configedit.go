@@ -6,12 +6,12 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/daemon"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 )
 
@@ -19,7 +19,7 @@ import (
 // account add, default and rm). While the service runs it makes it, as
 // config.json's one writer; only when it is stopped does the CLI write the
 // file itself. It answers the line to show.
-func editConfig(e httpserver.ConfigEdit) (string, error) {
+func editConfig(e local.ConfigEdit) (string, error) {
 	// A file this CLI reads as broken is never edited, even by a service
 	// that started on it when it was good: the edit isn't sent.
 	if cfg := loadConfig(); cfg.Broken != nil {
@@ -41,7 +41,7 @@ func editConfig(e httpserver.ConfigEdit) (string, error) {
 // applyConfigEdit makes the edit through config.json's owner in this
 // process (configfile): the service's POST /local/config, or the CLI while
 // the service is stopped. Each edit decides on the file as it is now.
-func applyConfigEdit(e httpserver.ConfigEdit) (string, error) {
+func applyConfigEdit(e local.ConfigEdit) (string, error) {
 	file := configfile.At(paths.Config())
 	switch e.Op {
 	case "set":
@@ -60,7 +60,7 @@ func applyConfigEdit(e httpserver.ConfigEdit) (string, error) {
 			if l == nil {
 				l = map[string]any{}
 			}
-			var ports []decklink.PortConfig
+			var ports []boardlink.PortConfig
 			configfile.Decode(l, "ports", &ports)
 			var err error
 			if e.Op == "link-add" {
@@ -81,7 +81,7 @@ func applyConfigEdit(e httpserver.ConfigEdit) (string, error) {
 	return "", fmt.Errorf("unknown config edit %q", e.Op)
 }
 
-func addPort(ports []decklink.PortConfig, port string, baud int) ([]decklink.PortConfig, string) {
+func addPort(ports []boardlink.PortConfig, port string, baud int) ([]boardlink.PortConfig, string) {
 	if baud <= 0 {
 		baud = 115200
 	}
@@ -91,11 +91,11 @@ func addPort(ports []decklink.PortConfig, port string, baud int) ([]decklink.Por
 			return ports, fmt.Sprintf("%s: baud %d", port, baud)
 		}
 	}
-	return append(ports, decklink.PortConfig{Path: port, Baud: baud}),
+	return append(ports, boardlink.PortConfig{Path: port, Baud: baud}),
 		fmt.Sprintf("%s registered: the daemon opens it within 2 seconds. A new board then waits for `agentctl devices approve <name>`.", port)
 }
 
-func removePort(ports []decklink.PortConfig, port string) ([]decklink.PortConfig, string, error) {
+func removePort(ports []boardlink.PortConfig, port string) ([]boardlink.PortConfig, string, error) {
 	out := ports[:0]
 	found := false
 	for _, p := range ports {
@@ -131,7 +131,7 @@ func defaultOf(list []accounts.Account, def string) string {
 
 // editAccounts is agentctl account add, default and rm on the list and
 // default as config.json holds them.
-func editAccounts(list []accounts.Account, def string, e httpserver.ConfigEdit) ([]accounts.Account, string, error) {
+func editAccounts(list []accounts.Account, def string, e local.ConfigEdit) ([]accounts.Account, string, error) {
 	def = defaultOf(list, def)
 	switch e.Op {
 	case "account-add":

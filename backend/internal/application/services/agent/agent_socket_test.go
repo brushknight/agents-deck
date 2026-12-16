@@ -40,7 +40,7 @@ func (l *socketLocal) HistoryJSON() any                                     { re
 type lineCount struct{ n int }
 
 func (c *lineCount) Command(context.Context, access.Caller, string, error) { c.n++ }
-func (c *lineCount) Line(context.Context, access.Caller, bus.Line)        { c.n++ }
+func (c *lineCount) Line(context.Context, access.Caller, bus.Line)         { c.n++ }
 
 // A hook and a start from the CLI reach the socket's controller as they
 // came, every option of a start included, with its answer and its error

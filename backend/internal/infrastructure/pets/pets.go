@@ -17,47 +17,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
-// The rules, under the names this package has always had (domain/pets).
-const (
-	FirstLevel = pets.FirstLevel
-	Growth     = pets.Growth
-	HatAt      = pets.HatAt
-	CrackAt    = pets.CrackAt
-	HeartFood  = pets.HeartFood
-	MaxHearts  = pets.MaxHearts
-	HeartEvery = pets.HeartEvery
-	WeakAfter  = pets.WeakAfter
-	SleepAfter = pets.SleepAfter
-
-	Egg    = pets.Egg
-	Baby   = pets.Baby
-	Kid    = pets.Kid
-	Grown  = pets.Grown
-	Strong = pets.Strong
-	Mighty = pets.Mighty
-	Legend = pets.Legend
-
-	Fed    = pets.Fed
-	Hungry = pets.Hungry
-	Weak   = pets.Weak
-	Asleep = pets.Asleep
-
-	MinFirstLevel = pets.MinFirstLevel
-	MaxFirstLevel = pets.MaxFirstLevel
-	MinStep       = pets.MinStep
-	MaxStep       = pets.MaxStep
-
-	AlwaysOn = pets.AlwaysOn
-)
-
-var (
-	Names   = pets.Names
-	PetHats = pets.PetHats
-
-	// ErrNotReady is Hatch on a pet that isn't an egg waiting to hatch.
-	ErrNotReady = pets.ErrNotReady
-)
-
 // Config is Agent pets in config.json: "pets": {"on": true, "firstLevel":
 // 50000, "step": 1.25} (pets.Config).
 type Config pets.Config
@@ -72,9 +31,6 @@ func (c Config) Threshold(n int) int64 { return pets.Config(c).Threshold(n) }
 // reaches the next one.
 func (c Config) LevelOf(ate int64) (level int, next int64) { return pets.Config(c).LevelOf(ate) }
 
-// Sight is what the book needs to know about an agent at one look.
-type Sight = pets.Sight
-
 // Defaults is Agent pets on, with the default levels.
 func Defaults() Config { return Config(pets.Defaults()) }
 
@@ -83,18 +39,6 @@ func ConfigOf(v any) Config { return Config(pets.ConfigOf(v)) }
 
 // Stored reads config.json's "pets", "on" as written.
 func Stored(v any) Config { return Config(pets.Stored(v)) }
-
-// Threshold is the food for level n with the default levels.
-func Threshold(n int) int64 { return pets.Threshold(n) }
-
-// LevelOf is the level for the food eaten, with the default levels.
-func LevelOf(ate int64) (level int, next int64) { return pets.LevelOf(ate) }
-
-// StageOf names the stage of a level.
-func StageOf(level int) string { return pets.StageOf(level) }
-
-// Food counts input and output tokens.
-func Food(t model.Tokens) int64 { return pets.Food(t) }
 
 func mysteryHat(id string) *model.Hat { return pets.MysteryHat(id) }
 
@@ -146,7 +90,7 @@ func (b *Book) settings() pets.Config {
 
 // Feed looks at every agent on the deck (pets.Herd.Feed). It reports
 // whether anything a viewer sees changed.
-func (b *Book) Feed(agents []Sight) bool {
+func (b *Book) Feed(agents []pets.Sight) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.load().Feed(b.clock(), b.settings(), agents)
@@ -198,7 +142,7 @@ func (b *Book) Save() error {
 // Follow feeds the pets after every change on the deck (and once a minute,
 // so the clocks are saved), saving pets.json a moment later. sub is
 // store.Subscribe, look lists the agents. It returns when stop closes.
-func (b *Book) Follow(sub func() (<-chan struct{}, func()), look func() []Sight, touch func(), stop <-chan struct{}) {
+func (b *Book) Follow(sub func() (<-chan struct{}, func()), look func() []pets.Sight, touch func(), stop <-chan struct{}) {
 	ch, cancel := sub()
 	defer cancel()
 	tick := time.NewTicker(time.Minute)

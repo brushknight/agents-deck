@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
@@ -160,7 +161,7 @@ func TestHandshakeRefusesUnknownCertificates(t *testing.T) {
 func TestDashboardAnswersItsLoopbackHostOnly(t *testing.T) {
 	s, _ := newTestServer()
 	h := s.LocalHandler()
-	cookie := sessionCookie + "=websession"
+	cookie := httpserver.SessionCookie + "=websession"
 	for _, host := range []string{"0.0.0.0:7340", "192.0.2.10:7340", "127.0.0.1:7341", "127.0.0.1", "localhost.example:7340",
 		"[::1]:7340", "127.0.0.2:7340", "evil.example"} {
 		for _, path := range []string{"/", "/v1/state", "/login?code=x", "/admin/v1/diagnostics", "/mcp"} {
@@ -213,7 +214,7 @@ func TestSessionCookieFlagsAndExpiry(t *testing.T) {
 	}
 	// The API wants the session's own value; an empty session matches nothing.
 	for _, v := range []string{"websessio", "websession2", "WEBSESSION", ""} {
-		if c := do(h, "GET", "/v1/state", "", map[string]string{"Cookie": sessionCookie + "=" + v}).Code; c != http.StatusUnauthorized {
+		if c := do(h, "GET", "/v1/state", "", map[string]string{"Cookie": httpserver.SessionCookie + "=" + v}).Code; c != http.StatusUnauthorized {
 			t.Errorf("cookie %q: %d", v, c)
 		}
 	}
@@ -221,7 +222,7 @@ func TestSessionCookieFlagsAndExpiry(t *testing.T) {
 		t.Errorf("another cookie's name: %d", c)
 	}
 	s.WebSession = ""
-	if c := do(h, "GET", "/v1/state", "", map[string]string{"Cookie": sessionCookie + "="}).Code; c != http.StatusUnauthorized {
+	if c := do(h, "GET", "/v1/state", "", map[string]string{"Cookie": httpserver.SessionCookie + "="}).Code; c != http.StatusUnauthorized {
 		t.Errorf("empty session, empty cookie: %d", c)
 	}
 }
@@ -240,7 +241,7 @@ func TestUnixSocketIsThisUsersOnly(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- ServeUnix(ctx, path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") }))
+		done <- httpserver.ServeUnix(ctx, path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") }))
 	}()
 	var fi os.FileInfo
 	for i := 0; i < 200; i++ {

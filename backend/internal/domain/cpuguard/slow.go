@@ -41,7 +41,7 @@ type Priority interface {
 	Background(pid int, on bool) error
 }
 
-// Process is one process, as ps lists it (proc.PS).
+// Process is one process, as ps lists it (proc.Processes).
 type Process struct {
 	PID, PPID int
 	TTY       string  // "ttys012", "pts/3"; "??" or "?" for none
@@ -51,7 +51,7 @@ type Process struct {
 }
 
 // Terminal is a deck agent and the terminal it runs on (ttys012, pts/3):
-// every process on that terminal counts as the agent's (proc.AgentTerminal).
+// every process on that terminal counts as the agent's.
 type Terminal struct {
 	TTY   string
 	ID    string

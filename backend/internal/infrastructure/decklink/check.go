@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 )
 
@@ -101,7 +101,7 @@ func Check(core Core, rw io.ReadWriter, out io.Writer, dur time.Duration) (int, 
 						reg := core.BoardRegistry()
 						for _, d := range reg.List() {
 							_ = reg.Approve(d.Name)
-							_ = reg.SetScope(d.Name, devices.Admin)
+							_ = reg.SetScope(d.Name, access.Admin)
 						}
 					}()
 					approvedAt = time.Now().Add(time.Second)

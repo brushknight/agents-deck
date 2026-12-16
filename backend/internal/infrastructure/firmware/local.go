@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	rule "github.com/brushknight/agents-deck/backend/internal/domain/firmware"
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
@@ -71,7 +72,7 @@ func BaseName(board, version string) string { return "agents-deck-" + board + "-
 // LocalBuild is one build in the folder: the board as a catalog has it
 // (File and OTA.File are file names in the folder).
 type LocalBuild struct {
-	Board
+	rule.Board
 	Added time.Time `json:"added"`
 }
 
@@ -160,9 +161,9 @@ func sizeIs(path string, size int64) error {
 }
 
 // Latest is the newest build of each board, as a catalog.
-func (b Builds) Latest() Catalog {
+func (b Builds) Latest() rule.Catalog {
 	list, _ := b.List()
-	var cat Catalog
+	var cat rule.Catalog
 	seen := map[string]bool{}
 	for _, lb := range list {
 		if !seen[lb.Board.Board] {
@@ -319,61 +320,61 @@ func (b Builds) Remove(board, version string) ([]string, error) {
 // is what the deck reads), that part alone, or the board's entry in
 // firmware-manifest.json. It answers the board and the bytes to keep in the
 // folder, and refuses names that can't name the build's files.
-func ParseBuildManifest(data []byte) (Board, []byte, error) {
+func ParseBuildManifest(data []byte) (rule.Board, []byte, error) {
 	var wrap struct {
 		AgentsDeck json.RawMessage `json:"agents_deck"`
 	}
 	if err := json.Unmarshal(data, &wrap); err != nil {
-		return Board{}, nil, fmt.Errorf("the manifest isn't JSON: %w", err)
+		return rule.Board{}, nil, fmt.Errorf("the manifest isn't JSON: %w", err)
 	}
 	block, stored := []byte(wrap.AgentsDeck), data
 	if len(block) == 0 || string(block) == "null" {
 		block = data
 		var err error
 		if stored, err = json.MarshalIndent(map[string]json.RawMessage{"agents_deck": data}, "", "  "); err != nil {
-			return Board{}, nil, err
+			return rule.Board{}, nil, err
 		}
 	}
 	var head struct {
 		Version string `json:"version"`
 	}
 	if err := json.Unmarshal(block, &head); err != nil {
-		return Board{}, nil, fmt.Errorf("the manifest's agents_deck part: %w", err)
+		return rule.Board{}, nil, fmt.Errorf("the manifest's agents_deck part: %w", err)
 	}
 	index, err := json.Marshal(struct {
 		Version string            `json:"version"`
 		Boards  []json.RawMessage `json:"boards"`
 	}{head.Version, []json.RawMessage{block}})
 	if err != nil {
-		return Board{}, nil, err
+		return rule.Board{}, nil, err
 	}
 	cat, err := ParseManifest(index)
 	if err != nil {
-		return Board{}, nil, err
+		return rule.Board{}, nil, err
 	}
 	if len(cat.Boards) != 1 {
-		return Board{}, nil, errors.New("the manifest names no board")
+		return rule.Board{}, nil, errors.New("the manifest names no board")
 	}
 	bd := cat.Boards[0]
 	if err := CheckNames(bd.Board, bd.Version); err != nil {
-		return Board{}, nil, err
+		return rule.Board{}, nil, err
 	}
 	base := BaseName(bd.Board, bd.Version)
 	switch {
 	case bd.Chip == "":
-		return Board{}, nil, errors.New("the manifest doesn't say the chip")
+		return rule.Board{}, nil, errors.New("the manifest doesn't say the chip")
 	case bd.File != base+".bin":
-		return Board{}, nil, fmt.Errorf("the manifest's full image is %q, and a build of %s %s is %s.bin", bd.File, bd.Board, bd.Version, base)
+		return rule.Board{}, nil, fmt.Errorf("the manifest's full image is %q, and a build of %s %s is %s.bin", bd.File, bd.Board, bd.Version, base)
 	case bd.Offset != 0:
-		return Board{}, nil, fmt.Errorf("the manifest writes the full image at %#x: a build here is a full image written at 0x0", bd.Offset)
+		return rule.Board{}, nil, fmt.Errorf("the manifest writes the full image at %#x: a build here is a full image written at 0x0", bd.Offset)
 	case bd.OTA != nil && bd.OTA.File != base+".app.bin":
-		return Board{}, nil, fmt.Errorf("the manifest's app image is %q, and a build of %s %s is %s.app.bin", bd.OTA.File, bd.Board, bd.Version, base)
+		return rule.Board{}, nil, fmt.Errorf("the manifest's app image is %q, and a build of %s %s is %s.app.bin", bd.OTA.File, bd.Board, bd.Version, base)
 	}
 	return bd, stored, nil
 }
 
 // verifyBuild checks a build's images against its manifest.
-func verifyBuild(bd Board, full, app string) (ImageInfo, ImageInfo, error) {
+func verifyBuild(bd rule.Board, full, app string) (ImageInfo, ImageInfo, error) {
 	fi, err := verifyImage(full, bd.File, bd.Size, bd.SHA256, ImageFull, bd)
 	if err != nil {
 		return ImageInfo{}, ImageInfo{}, err
@@ -390,7 +391,7 @@ func verifyBuild(bd Board, full, app string) (ImageInfo, ImageInfo, error) {
 	return fi, ai, nil
 }
 
-func verifyImage(path, name string, size int64, sum, kind string, bd Board) (ImageInfo, error) {
+func verifyImage(path, name string, size int64, sum, kind string, bd rule.Board) (ImageInfo, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return ImageInfo{}, fmt.Errorf("%s: %w", name, err)
@@ -424,7 +425,7 @@ func verifyImage(path, name string, size int64, sum, kind string, bd Board) (Ima
 		what := map[string]string{ImageFull: "a full image", ImageApp: "an app image"}
 		return ImageInfo{}, fmt.Errorf("%s is %s, and the manifest lists it as %s", name, what[info.Kind], what[kind])
 	}
-	if !SameChip(info.Chip, bd.Chip) {
+	if !rule.SameChip(info.Chip, bd.Chip) {
 		return ImageInfo{}, fmt.Errorf("%s is for an %s, and its manifest says %s", name, info.Chip, bd.Chip)
 	}
 	// The app description's version is the build system's (often `git

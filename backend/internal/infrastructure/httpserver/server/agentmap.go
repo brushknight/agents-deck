@@ -6,7 +6,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
 // mapModel is the map read model over the server's parts, asked on every
@@ -38,6 +37,3 @@ func (s *Server) MapService() *mapsvc.Service {
 		return mapsvc.Parts{Positions: s.Positions, Deck: s.DeckModel()}
 	})
 }
-
-// MaxPositionsBytes caps a PUT /v1/map/positions body.
-const MaxPositionsBytes = httpapi.MaxPositionsBytes

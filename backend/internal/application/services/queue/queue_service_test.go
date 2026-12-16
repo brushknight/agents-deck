@@ -15,6 +15,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/queuecancel"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/queuelist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	queuefile "github.com/brushknight/agents-deck/backend/internal/application/queue"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
@@ -85,7 +86,7 @@ func newDeck(t *testing.T) *deck {
 	t.Helper()
 	d := &deck{st: store.New(nil, "test", "0"), q: queuefile.Open(filepath.Join(t.TempDir(), "q.json"), filestore.JSON{}),
 		now: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}
-	d.st.Add(&store.Entry{A: model.Agent{ID: "a1", Tool: "claude", Status: model.Running}})
+	d.st.Add(&sessions.Entry{A: model.Agent{ID: "a1", Tool: "claude", Status: model.Running}})
 	idle(d.st, "a1")
 	d.term = &terminal{st: d.st}
 	d.p = Parts{Queue: d.q, Store: d.st, Prompts: d.term, Typer: d.term, Locks: d.term.Locks(), Timing: turns,
@@ -103,12 +104,12 @@ func (d *deck) send(t *testing.T, mode prompt.SendMode, text string) (Sent, erro
 
 func idle(st *store.Store, id string) {
 	time.Sleep(2 * time.Millisecond) // statusSince must move
-	st.Update(id, func(e *store.Entry) bool { e.SetStatus(model.Idle); return true })
+	st.Update(id, func(e *sessions.Entry) bool { e.SetStatus(model.Idle); return true })
 }
 
 // turn runs one turn in the agent.
 func turn(st *store.Store, id string) {
-	st.Update(id, func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
+	st.Update(id, func(e *sessions.Entry) bool { e.SetStatus(model.Running); return true })
 	idle(st, id)
 }
 
@@ -188,7 +189,7 @@ func TestQueue_DirectPromptThatStartsNoTurn(t *testing.T) {
 // leaving again starts the clock afresh (W04).
 func TestQueue_MissingMarkClearedWhenBack(t *testing.T) {
 	d := newDeck(t)
-	d.st.Update("a1", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
+	d.st.Update("a1", func(e *sessions.Entry) bool { e.SetStatus(model.Running); return true })
 	d.q.Add("a1", "later", "web", false)
 	e, _ := d.st.Get("a1")
 	d.st.Remove("a1")

@@ -20,6 +20,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/stashtake"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hatlist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -39,8 +40,8 @@ func newDeckBus(t *testing.T, p DeckParts) (*bus.Bus, *store.Store) {
 	t.Helper()
 	if p.Store == nil {
 		p.Store = store.New(nil, "test", "0")
-		p.Store.Add(&store.Entry{A: model.Agent{ID: "a1", Status: model.Idle, Cwd: "/work/docs"}})
-		p.Store.Add(&store.Entry{A: model.Agent{ID: "b2", Status: model.Idle}})
+		p.Store.Add(&sessions.Entry{A: model.Agent{ID: "a1", Status: model.Idle, Cwd: "/work/docs"}})
+		p.Store.Add(&sessions.Entry{A: model.Agent{ID: "b2", Status: model.Idle}})
 	}
 	b := bus.New(nil, nil, nil)
 	RegisterDeck(b, NewDeck(func() DeckParts { return p }))

@@ -6,17 +6,18 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 func TestTokens(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mcp-tokens.json")
 	s := &Tokens{Path: path, Files: filestore.JSON{}}
-	secret, tok, err := s.Create("claude-main", Act)
+	secret, tok, err := s.Create("claude-main", access.Act)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(secret, TokenPrefix) || len(secret) != len(TokenPrefix)+64 || tok.Scope != Act {
+	if !strings.HasPrefix(secret, TokenPrefix) || len(secret) != len(TokenPrefix)+64 || tok.Scope != access.Act {
 		t.Fatalf("token %q %+v", secret, tok)
 	}
 	// Only the hash is stored.
@@ -35,7 +36,7 @@ func TestTokens(t *testing.T) {
 	}
 	// Found again from a fresh load, and only with the right secret.
 	s2 := &Tokens{Path: path, Files: filestore.JSON{}}
-	if got, ok := s2.Check(secret); !ok || got.Name != "claude-main" || got.Identity().Name != "mcp:claude-main" || got.Identity().Scope != Act {
+	if got, ok := s2.Check(secret); !ok || got.Name != "claude-main" || got.Identity().Name != "mcp:claude-main" || got.Identity().Scope != access.Act {
 		t.Fatalf("check: %+v %v", got, ok)
 	}
 	for _, bad := range []string{"", secret[:len(secret)-1] + "0", strings.TrimPrefix(secret, TokenPrefix), HashToken(secret)} {
@@ -43,15 +44,15 @@ func TestTokens(t *testing.T) {
 			t.Errorf("%q accepted", bad)
 		}
 	}
-	if _, _, err := s2.Create("claude-main", View); err == nil {
+	if _, _, err := s2.Create("claude-main", access.View); err == nil {
 		t.Error("a second active token with the same name")
 	}
 	for _, bad := range []string{"x/y", "", "   "} {
-		if _, _, err := s2.Create(bad, View); err == nil {
+		if _, _, err := s2.Create(bad, access.View); err == nil {
 			t.Errorf("name %q accepted", bad)
 		}
 	}
-	if _, _, err := s2.Create("other", Scope("root")); err == nil {
+	if _, _, err := s2.Create("other", access.Scope("root")); err == nil {
 		t.Error("scope root accepted")
 	}
 	// Revoked: refused at once, listed as revoked, the name free again.
@@ -67,7 +68,7 @@ func TestTokens(t *testing.T) {
 	if l := s2.List(); len(l) != 1 || !l[0].Revoked {
 		t.Fatalf("list: %+v", l)
 	}
-	if _, _, err := s2.Create("claude-main", Admin); err != nil {
+	if _, _, err := s2.Create("claude-main", access.Admin); err != nil {
 		t.Fatalf("name after revoke: %v", err)
 	}
 	if err := s2.Remove("claude-main"); err != nil || len(s2.List()) != 0 {
@@ -83,14 +84,14 @@ func TestTokens(t *testing.T) {
 // characters or "/"; unique ignoring capitals.
 func TestTokenNames(t *testing.T) {
 	s := &Tokens{Path: filepath.Join(t.TempDir(), "mcp-tokens.json"), Files: filestore.JSON{}}
-	if _, tok, err := s.Create("  Fable 5.2 orchestrator ", Act); err != nil || tok.Name != "Fable 5.2 orchestrator" {
+	if _, tok, err := s.Create("  Fable 5.2 orchestrator ", access.Act); err != nil || tok.Name != "Fable 5.2 orchestrator" {
 		t.Fatalf("free text: %+v %v", tok, err)
 	}
-	if _, _, err := s.Create("fable 5.2 ORCHESTRATOR", Act); err == nil {
+	if _, _, err := s.Create("fable 5.2 ORCHESTRATOR", access.Act); err == nil {
 		t.Error("same name in other capitals was accepted")
 	}
 	for _, bad := range []string{"", "a/b", "bell\x07", strings.Repeat("x", 65)} {
-		if _, _, err := s.Create(bad, Act); err == nil {
+		if _, _, err := s.Create(bad, access.Act); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
 	}

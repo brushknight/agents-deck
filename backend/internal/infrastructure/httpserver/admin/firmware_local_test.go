@@ -14,8 +14,9 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 )
 
 // firmwareCalls are the management API's firmware commands, one request
@@ -62,7 +63,7 @@ func auditLines(t *testing.T, path string) []devices.AuditEntry {
 // board, a port or the files.
 func TestFirmwareCommandsRefusedFromTheNetwork(t *testing.T) {
 	r, ota, loc, dev := fileRig(t)
-	r.links = []decklink.LinkInfo{{Board: dev, Transport: decklink.OverSerial, Where: usbPort, Approved: true}}
+	r.links = []boardlink.LinkInfo{{Board: dev, Transport: boardlink.OverSerial, Where: usbPort, Approved: true}}
 	r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9001/register", "")
 	r.addBuild(t, makeBuild("t4s3", "0.3.0-dev.7", true))
 	// A job that runs, for the cancel.
@@ -122,7 +123,7 @@ func TestFirmwareCommandsRefusedFromTheNetwork(t *testing.T) {
 			}
 		}
 	}
-	if j, _ := r.a.jobs.get(id); j.State != JobRunning {
+	if j, _ := r.a.jobs.get(id); j.State != fwsvc.JobRunning {
 		t.Errorf("the running job was stopped from the network: %+v", j)
 	}
 	r.fl.mu.Lock()

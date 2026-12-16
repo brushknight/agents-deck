@@ -9,16 +9,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/cpumeter"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	cpuguardrule "github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 )
 
 // steadyMeter reads the same percent forever.
 type steadyMeter float64
 
-func (m steadyMeter) Report() proc.MachineCPU {
-	return proc.MachineCPU{Available: true, Now: float64(m)}
+func (m steadyMeter) Report() cpumeter.Machine {
+	return cpumeter.Machine{Available: true, Now: float64(m)}
 }
 func (m steadyMeter) Average(time.Duration) (float64, bool) { return float64(m), true }
 
@@ -133,11 +134,11 @@ func TestCPUSlow(t *testing.T) {
 	g := cpuguard.New(steadyMeter(92))
 	prio := bgPrio{}
 	s := &cpuguard.Slower{Guard: g, Prio: prio, Self: 600, Cores: 10,
-		Agents: func() []proc.AgentTerminal {
-			return []proc.AgentTerminal{{TTY: "/dev/ttys003", ID: "a1", Title: "fix it"}}
+		Agents: func() []cpuguardrule.Terminal {
+			return []cpuguardrule.Terminal{{TTY: "/dev/ttys003", ID: "a1", Title: "fix it"}}
 		},
-		List: func() ([]proc.PS, error) {
-			return []proc.PS{{PID: 700, TTY: "ttys003", CPU: 80, Comm: "claude"}, {PID: 500, TTY: "??", CPU: 90, Comm: "browser"}}, nil
+		List: func() ([]cpuguardrule.Process, error) {
+			return []cpuguardrule.Process{{PID: 700, TTY: "ttys003", CPU: 80, Comm: "claude"}, {PID: 500, TTY: "??", CPU: 90, Comm: "browser"}}, nil
 		}}
 	g.Slowed, g.SlowedByYou = s.Slowed, s.SlowedByYou
 	r.a.Guard, r.a.Slower = g, s
@@ -175,18 +176,18 @@ func TestCPUTop(t *testing.T) {
 	a := &Admin{
 		// The unix socket's caller: the CPU page is asked on the bus.
 		Caller: func(*http.Request) access.Caller { return localAdmin },
-		CPU: func() proc.CPUReport {
-			return proc.CPUReport{Budget: 2, Machine: &proc.MachineCPU{Available: true, Now: 42}}
+		CPU: func() cpumeter.Report {
+			return cpumeter.Report{Budget: 2, Machine: &cpumeter.Machine{Available: true, Now: 42}}
 		},
-		CPUTop: func(n int) proc.CPUTop {
+		CPUTop: func(n int) cpumeter.Top {
 			asked = n
-			return proc.CPUTop{Available: true, Users: []proc.CPUUser{{Kind: "deck", Name: "agents deck"}}}
+			return cpumeter.Top{Available: true, Users: []cpumeter.User{{Kind: "deck", Name: "agents deck"}}}
 		},
 	}
-	get := func(path string) (int, proc.CPUReport) {
+	get := func(path string) (int, cpumeter.Report) {
 		w := httptest.NewRecorder()
 		a.cpu(w, httptest.NewRequest("GET", path, nil))
-		var r proc.CPUReport
+		var r cpumeter.Report
 		_ = json.Unmarshal(w.Body.Bytes(), &r)
 		return w.Code, r
 	}

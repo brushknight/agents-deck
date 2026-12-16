@@ -11,6 +11,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/bluetoothscan"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
 	device "github.com/brushknight/agents-deck/backend/internal/application/services/device"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 )
 
 // Bluetooth in the management API: whether this computer can use it, scanning
@@ -139,16 +140,16 @@ func (a *Admin) bluetoothAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n := p.Board
-	if j, ok := a.jobs.running(func(j Job) bool { return j.Kind == "bluetooth-add" && j.Port == id }); ok {
+	if j, ok := a.jobs.running(func(j fwsvc.Job) bool { return j.Kind == "bluetooth-add" && j.Port == id }); ok {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "that board is being added already", "job": j.ID})
 		return
 	}
-	job := a.jobs.start(Job{Kind: "bluetooth-add", Port: id, Board: n.Board, Stage: "connect",
+	job := a.jobs.start(fwsvc.Job{Kind: "bluetooth-add", Port: id, Board: n.Board, Stage: "connect",
 		Message: "Connecting to " + orWord(n.Name, "the board")},
-		func(ctx context.Context, up func(func(*Job))) error {
+		func(ctx context.Context, up func(func(*fwsvc.Job))) error {
 			steps := map[string]int{"connect": 10, "passkey": 30, "connected": 80, "done": 100}
 			d, err := p.Run(ctx, func(stage, msg string) {
-				up(func(j *Job) {
+				up(func(j *fwsvc.Job) {
 					j.Stage, j.Message, j.Percent = stage, msg, steps[stage]
 					if stage == "connected" {
 						j.Steps = append(j.Steps, "Paired")
@@ -156,10 +157,10 @@ func (a *Admin) bluetoothAdd(w http.ResponseWriter, r *http.Request) {
 				})
 			})
 			if err != nil {
-				up(func(j *Job) { j.Message = "Not added: " + err.Error() })
+				up(func(j *fwsvc.Job) { j.Message = "Not added: " + err.Error() })
 				return err
 			}
-			up(func(j *Job) { j.Device = d.Name })
+			up(func(j *fwsvc.Job) { j.Device = d.Name })
 			if a.Store != nil {
 				a.Store.Touch()
 			}

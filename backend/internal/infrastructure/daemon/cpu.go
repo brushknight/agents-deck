@@ -1,8 +1,8 @@
 package daemon
 
 import (
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
+	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 )
 
 // AgentTerminals are the terminals of the agents whose terminal the deck
@@ -11,8 +11,8 @@ import (
 // Claude session started by hand in a terminal. Agents in other apps
 // (Codex, Orca, herdr, cmux) and background Claude sessions have no
 // terminal the deck knows, so they are left out.
-func AgentTerminals(entries []store.Entry, sessions map[string]string) []proc.AgentTerminal {
-	var out []proc.AgentTerminal
+func AgentTerminals(entries []sessions.Entry, sessions map[string]string) []cpuguard.Terminal {
+	var out []cpuguard.Terminal
 	for _, e := range entries {
 		tty := e.LiveTTY
 		if !e.External && e.TmuxName != "" {
@@ -28,7 +28,7 @@ func AgentTerminals(entries []store.Entry, sessions map[string]string) []proc.Ag
 		if title == "" {
 			title = e.A.ID
 		}
-		out = append(out, proc.AgentTerminal{TTY: tty, ID: e.A.ID, Title: title})
+		out = append(out, cpuguard.Terminal{TTY: tty, ID: e.A.ID, Title: title})
 	}
 	return out
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	carrier "github.com/brushknight/agents-deck/backend/internal/infrastructure/ble"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
@@ -64,7 +65,7 @@ func TestDeviceUplink(t *testing.T) {
 		t.Fatalf("ble: %d %v", code, out)
 	}
 	// Over Bluetooth now.
-	r.links = []decklink.LinkInfo{{Board: d.Name, Transport: decklink.OverBLE, Where: "bluetooth deck-ddee07", Approved: true}}
+	r.links = []boardlink.LinkInfo{{Board: d.Name, Transport: boardlink.OverBLE, Where: "bluetooth deck-ddee07", Approved: true}}
 	_, out := r.do(t, "GET", "/admin/v1/devices", "")
 	row := out["devices"].([]any)[0].(map[string]any)
 	if row["connection"] != "bluetooth" || row["uplinkPref"] != "ble" || row["bluetooth"] != true {
@@ -76,7 +77,7 @@ func TestDeviceUplink(t *testing.T) {
 	}
 	// Firmware isn't sent over Bluetooth.
 	r.a.loadCatalog(context.Background())
-	if code, out := r.do(t, "POST", "/admin/v1/devices/"+d.Name+"/update", ""); code != 409 || out["error"] != decklink.ErrOnBluetooth.Error() {
+	if code, out := r.do(t, "POST", "/admin/v1/devices/"+d.Name+"/update", ""); code != 409 || out["error"] != boardlink.ErrOnBluetooth.Error() {
 		t.Errorf("update over Bluetooth: %d %v", code, out)
 	}
 	// Not on Bluetooth, Bluetooth off: it says so.
@@ -96,9 +97,9 @@ func TestDeviceUplink(t *testing.T) {
 	}
 	// What the board says: its Bluetooth, the preference it holds, and a
 	// preference it couldn't keep.
-	r.links = []decklink.LinkInfo{{Board: d.Name, Transport: decklink.OverSerial, Where: "/dev/cu.usbmodem1101", Approved: true,
+	r.links = []boardlink.LinkInfo{{Board: d.Name, Transport: boardlink.OverSerial, Where: "/dev/cu.usbmodem1101", Approved: true,
 		UplinkNote: "it refused its uplink preference: 500 not saved",
-		Net:        &decklink.NetInfo{Wifi: "set, off while on USB", HasCert: true, BLE: "paired", Uplink: "auto"}}}
+		Net:        &boardlink.NetInfo{Wifi: "set, off while on USB", HasCert: true, BLE: "paired", Uplink: "auto"}}}
 	_, out = r.do(t, "GET", "/admin/v1/devices", "")
 	row = out["devices"].([]any)[0].(map[string]any)
 	if row["bleState"] != "paired" || row["boardUplink"] != "auto" || row["hasBluetooth"] != true || row["uplinkNote"] == nil {

@@ -2,6 +2,7 @@ package limits
 
 import (
 	"encoding/json"
+	"github.com/brushknight/agents-deck/backend/internal/domain/limits"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,12 +17,12 @@ func TestKeeperRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	b := &Book{Now: func() time.Time { return now }}
-	var sl StatusLine
+	var sl limits.StatusLine
 	if err := json.Unmarshal([]byte(`{"rate_limits":{"seven_day":{"used_percentage":42,"resets_at":`+strconv.FormatInt(now.Add(48*time.Hour).Unix(), 10)+`}}}`), &sl); err != nil {
 		t.Fatal(err)
 	}
 	b.Claude("/home/a/.claude", sl, now)
-	b.Hit("claude", "/home/a/.claude", Hit{ID: "model_week:fable", Label: "Fable week", Model: "fable", ResetsAt: now.Add(24 * time.Hour)}, now)
+	b.Hit("claude", "/home/a/.claude", limits.Hit{ID: "model_week:fable", Label: "Fable week", Model: "fable", ResetsAt: now.Add(24 * time.Hour)}, now)
 	k := &Keeper{Book: b, Path: filepath.Join(dir, "limits.json")}
 	if err := k.Save(); err != nil {
 		t.Fatal(err)

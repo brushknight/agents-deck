@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentanswer"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentattention"
@@ -39,7 +40,7 @@ var Calls = map[string]httpapi.Call{
 			Key      string `json:"key"`
 		}
 		if err := json.NewDecoder(io.LimitReader(body, 4096)).Decode(&in); err != nil {
-			return httpapi.BadBody(httpapi.BadJSON)
+			return httpapi.BadBody(apperrors.BadJSON)
 		}
 		return httpapi.SendFor(ctx, b, agentanswer.AgentAnswerCommand{AgentID: id, PromptID: in.PromptID, Key: in.Key, Caller: by})
 	},
@@ -59,7 +60,7 @@ var Calls = map[string]httpapi.Call{
 		}
 		if err := json.NewDecoder(io.LimitReader(body, 1024)).Decode(&in); err != nil || in.Slot == nil ||
 			*in.Slot < 0 || *in.Slot > store.MaxSlot {
-			return httpapi.BadBody(httpapi.MoveBodyHelp)
+			return httpapi.BadBody(apperrors.MoveBodyHelp)
 		}
 		return httpapi.SendFor(ctx, b, agentmove.AgentMoveCommand{AgentID: id, Slot: *in.Slot, Caller: by})
 	},
@@ -69,14 +70,14 @@ var Calls = map[string]httpapi.Call{
 		}
 		if err := json.NewDecoder(io.LimitReader(body, 1024)).Decode(&in); err != nil || in.Slot == nil ||
 			*in.Slot < 1 || *in.Slot > store.AttentionSpots {
-			return httpapi.BadBody(httpapi.AttentionBodyHelp)
+			return httpapi.BadBody(apperrors.AttentionBodyHelp)
 		}
 		return httpapi.SendFor(ctx, b, agentattention.AgentAttentionCommand{AgentID: id, Spot: *in.Slot, Caller: by})
 	},
 	"POST /v1/agents/{id}/hat": func(ctx context.Context, b *bus.Bus, by access.Caller, id, _ string, body io.Reader) httpapi.Answer {
 		var in httpapi.HatBody
 		if err := json.NewDecoder(io.LimitReader(body, 4096)).Decode(&in); err != nil {
-			return httpapi.BadBody(httpapi.AgentHatBodyHelp)
+			return httpapi.BadBody(apperrors.AgentHatBodyHelp)
 		}
 		return httpapi.SendFor(ctx, b, hatset.AgentHatSetCommand{AgentID: id, Shape: in.Shape, Color: in.Color, Auto: in.Auto, Caller: by})
 	},
@@ -91,7 +92,7 @@ var Calls = map[string]httpapi.Call{
 			Account string `json:"account"`
 		}
 		if err := json.NewDecoder(io.LimitReader(body, 1024)).Decode(&in); err != nil || in.Account == "" {
-			return httpapi.BadBody(httpapi.HandoffBodyHelp)
+			return httpapi.BadBody(apperrors.HandoffBodyHelp)
 		}
 		newID, err := bus.Send[agenthandoff.AgentHandoffCommand, string](ctx, b,
 			agenthandoff.AgentHandoffCommand{AgentID: id, Account: in.Account, Caller: by})
@@ -114,7 +115,7 @@ var Calls = map[string]httpapi.Call{
 		}
 		raw, _ := io.ReadAll(io.LimitReader(body, 1024))
 		if err := json.Unmarshal(raw, &in); err != nil || !bytes.Contains(raw, []byte(`"project"`)) {
-			return httpapi.BadBody(httpapi.ProjectBodyHelp)
+			return httpapi.BadBody(apperrors.ProjectBodyHelp)
 		}
 		return httpapi.SendFor(ctx, b, agentproject.AgentProjectCommand{AgentID: id, Project: in.Project, Caller: by})
 	},
@@ -131,8 +132,8 @@ func promptCall(ctx context.Context, b *bus.Bus, by access.Caller, id, _ string,
 		Mode      string `json:"mode"`     // now | interrupt | queue | type ("": now, or interrupt with "interrupt": true)
 		Position  string `json:"position"` // queue only: back (default) | front
 	}
-	if err := json.NewDecoder(io.LimitReader(body, 3*httpapi.MaxPromptBytes)).Decode(&in); err != nil {
-		return httpapi.BadBody(httpapi.PromptBodyHelp)
+	if err := json.NewDecoder(io.LimitReader(body, 3*prompt.MaxBytes)).Decode(&in); err != nil {
+		return httpapi.BadBody(apperrors.PromptBodyHelp)
 	}
 	mode := prompt.SendMode(in.Mode)
 	switch {
@@ -141,9 +142,9 @@ func promptCall(ctx context.Context, b *bus.Bus, by access.Caller, id, _ string,
 	case mode == "":
 		mode = prompt.Now
 	case !mode.Valid():
-		return httpapi.BadBody(httpapi.ModeHelp)
+		return httpapi.BadBody(apperrors.ModeHelp)
 	case in.Interrupt && mode != prompt.Interrupt:
-		return httpapi.BadBody(httpapi.InterruptModeHelp)
+		return httpapi.BadBody(apperrors.InterruptModeHelp)
 	}
 	if in.Position != "" && in.Position != "back" && in.Position != "front" {
 		return httpapi.BadBody(`"position" is back or front`)

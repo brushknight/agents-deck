@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
+	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,7 +23,7 @@ const (
 )
 
 // bots: the fake API's tokens and the bot each belongs to.
-var bots = map[string]User{
+var bots = map[string]botapi.User{
 	testToken:  {ID: 1, IsBot: true, FirstName: "Deck", Username: "test_deck_bot"},
 	testToken2: {ID: 2, IsBot: true, FirstName: "Other", Username: "test_other_bot"},
 }
@@ -33,7 +35,7 @@ func init() { retryWait = time.Millisecond }
 // times, or to be too big.
 type fakeAPI struct {
 	mu      sync.Mutex
-	updates map[string][]Update // by token
+	updates map[string][]botapi.Update // by token
 	sent    []string
 	sentBy  map[string][]string // by token
 	fails   map[string]int      // file id: getFile failures left
@@ -48,7 +50,7 @@ type fakeAPI struct {
 }
 
 func newFake(t *testing.T) *fakeAPI {
-	f := &fakeAPI{fails: map[string]int{}, tooBig: map[string]bool{}, updates: map[string][]Update{}, sentBy: map[string][]string{},
+	f := &fakeAPI{fails: map[string]int{}, tooBig: map[string]bool{}, updates: map[string][]botapi.Update{}, sentBy: map[string][]string{},
 		member: map[string]string{}, members: map[string]int{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
@@ -79,7 +81,7 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		result = bots[token]
 	case "getUpdates": // like Telegram: everything from the offset on, until confirmed
 		off, _ := strconv.ParseInt(r.Form.Get("offset"), 10, 64)
-		ups := []Update{}
+		ups := []botapi.Update{}
 		for _, u := range f.updates[token] {
 			if u.ID >= off {
 				ups = append(ups, u)
@@ -131,9 +133,9 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": result})
 }
 
-func (f *fakeAPI) push(ups ...Update) { f.pushTo(testToken, ups...) }
+func (f *fakeAPI) push(ups ...botapi.Update) { f.pushTo(testToken, ups...) }
 
-func (f *fakeAPI) pushTo(token string, ups ...Update) {
+func (f *fakeAPI) pushTo(token string, ups ...botapi.Update) {
 	f.mu.Lock()
 	f.updates[token] = append(f.updates[token], ups...)
 	f.mu.Unlock()
@@ -170,13 +172,13 @@ type harness struct {
 	mu     sync.Mutex
 	got    []delivered
 	saved  Config
-	agents map[string]AgentInfo
+	agents map[string]chatrule.AgentInfo
 	inbox  string
 }
 
 func newHarness(t *testing.T, f *fakeAPI, cfg Config) *harness {
 	h := &harness{f: f, inbox: filepath.Join(t.TempDir(), "inbox"),
-		agents: map[string]AgentInfo{
+		agents: map[string]chatrule.AgentInfo{
 			"m4x8z1": {Title: "Sorting desk", Status: "running", Queued: 1},
 			"k3f9a2": {Title: "Other desk", Status: "idle"},
 		}}
@@ -190,13 +192,13 @@ func (h *harness) bridge(t *testing.T, cfg Config) *Bridge {
 	b.Inbox = h.inbox
 	b.Logf = t.Logf
 	b.Save = func(c Config) error { h.mu.Lock(); h.saved = c; h.mu.Unlock(); return nil }
-	b.Deliver = func(agent, text string) (Result, error) {
+	b.Deliver = func(agent, text string) (chatrule.Delivery, error) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.got = append(h.got, delivered{agent, text})
-		return Result{Queued: true, Position: 2}, nil
+		return chatrule.Delivery{Queued: true, Position: 2}, nil
 	}
-	b.Agent = func(id string) (AgentInfo, bool) {
+	b.Agent = func(id string) (chatrule.AgentInfo, bool) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		a, ok := h.agents[id]
@@ -215,10 +217,10 @@ func (h *harness) prompts() []delivered {
 	return append([]delivered(nil), h.got...)
 }
 
-func from(id int64) *User { return &User{ID: id, FirstName: "Test", LastName: "User"} }
+func from(id int64) *botapi.User { return &botapi.User{ID: id, FirstName: "Test", LastName: "User"} }
 
-func msg(id int64, user int64, text string) *Message {
-	return &Message{ID: id, From: from(user), Chat: Chat{ID: user, Type: "private"}, Date: 1795000000, Text: text}
+func msg(id int64, user int64, text string) *botapi.Message {
+	return &botapi.Message{ID: id, From: from(user), Chat: botapi.Chat{ID: user, Type: "private"}, Date: 1795000000, Text: text}
 }
 
 func must(t *testing.T, err error) {
@@ -247,7 +249,7 @@ func TestPairing(t *testing.T) {
 	if c := h.Config(); c.UserID != 42 || c.UserName != "Test User" || c.PairCode != "" {
 		t.Fatalf("not paired: %+v", c)
 	}
-	if a, _ := h.saved.DMAgent(); h.saved.UserID != 42 || a != "m4x8z1" || len(h.saved.Chats) != 1 || h.saved.Chats[0].Kind != KindDM || !h.saved.Chats[0].IsApproved() {
+	if a, _ := h.saved.DMAgent(); h.saved.UserID != 42 || a != "m4x8z1" || len(h.saved.Chats) != 1 || h.saved.Chats[0].Kind != chatrule.KindDM || !h.saved.Chats[0].IsApproved() {
 		t.Fatalf("saved %+v", h.saved)
 	}
 	if r := f.replies()[1:]; len(r) != 2 || r[0] != txtApprovalAsked || r[1] != "Approved. Send or forward messages here: they go to Sorting desk." {
@@ -258,7 +260,7 @@ func TestPairing(t *testing.T) {
 	must(t, h.handle(ctx, msg(4, 77, "/start ABCD2345")))
 	must(t, h.handle(ctx, msg(5, 77, "a message from a stranger")))
 	g := msg(6, 42, "in a group")
-	g.Chat = Chat{ID: -100, Type: "group"}
+	g.Chat = botapi.Chat{ID: -100, Type: "group"}
 	must(t, h.handle(ctx, g))
 	h.CloseNow()
 	if r := f.replies(); len(r) != 4 || r[3] != txtPrivate || len(h.prompts()) != 0 {
@@ -281,49 +283,49 @@ func TestBatchEveryMediaType(t *testing.T) {
 	f := newFake(t)
 	h := newHarness(t, f, Config{ID: "default", UserID: 42, UserName: "Test User", Agent: "m4x8z1"})
 	ctx := context.Background()
-	origin := &Origin{Type: "user", Date: 1794990000, SenderUser: &User{ID: 9, FirstName: "Sam", LastName: "Example"}}
+	origin := &botapi.Origin{Type: "user", Date: 1794990000, SenderUser: &botapi.User{ID: 9, FirstName: "Sam", LastName: "Example"}}
 
-	var ms []*Message
-	add := func(m *Message) { ms = append(ms, m) }
+	var ms []*botapi.Message
+	add := func(m *botapi.Message) { ms = append(ms, m) }
 	fwd := msg(10, 42, "Made-up feedback: the header feels heavy, try a lighter weight.")
 	fwd.Origin = origin
 	add(fwd)
 	for i, id := range []string{"photoA", "photoB"} { // an album, forwarded
 		m := msg(int64(11+i), 42, "")
 		m.MediaGroupID, m.Origin = "album1", origin
-		m.Photo = []PhotoSize{{FileID: id + "-small", Width: 90, Height: 90}, {FileID: id, Width: 1280, Height: 960}}
+		m.Photo = []botapi.PhotoSize{{FileID: id + "-small", Width: 90, Height: 90}, {FileID: id, Width: 1280, Height: 960}}
 		if i == 0 {
 			m.Caption = "Made-up caption: two options for the empty state."
 		}
 		add(m)
 	}
 	d1 := msg(13, 42, "")
-	d1.Document = &Document{FileID: "doc1", FileName: "../../spec v2 (final).pdf", MimeType: "application/pdf"}
+	d1.Document = &botapi.Document{FileID: "doc1", FileName: "../../spec v2 (final).pdf", MimeType: "application/pdf"}
 	add(d1)
 	d2 := msg(14, 42, "")
-	d2.Document = &Document{FileID: "doc2", FileName: "spec v2 (final).pdf"} // same name: made unique
+	d2.Document = &botapi.Document{FileID: "doc2", FileName: "spec v2 (final).pdf"} // same name: made unique
 	add(d2)
 	v := msg(15, 42, "")
-	v.Video = &Document{FileID: "vid1", FileName: "walkthrough.mp4"}
+	v.Video = &botapi.Document{FileID: "vid1", FileName: "walkthrough.mp4"}
 	add(v)
 	vo := msg(16, 42, "")
-	vo.Voice = &Document{FileID: "voice1"}
+	vo.Voice = &botapi.Document{FileID: "voice1"}
 	add(vo)
 	au := msg(17, 42, "")
-	au.Audio = &Document{FileID: "aud1", FileName: "notes.m4a"}
+	au.Audio = &botapi.Document{FileID: "aud1", FileName: "notes.m4a"}
 	add(au)
 	vn := msg(18, 42, "")
-	vn.VideoNote = &Document{FileID: "vnote1"}
+	vn.VideoNote = &botapi.Document{FileID: "vnote1"}
 	add(vn)
 	an := msg(19, 42, "")
-	an.Animation = &Document{FileID: "anim1", FileName: "loop.mp4"}
-	an.Document = &Document{FileID: "anim1", FileName: "loop.mp4"} // Telegram sends both
+	an.Animation = &botapi.Document{FileID: "anim1", FileName: "loop.mp4"}
+	an.Document = &botapi.Document{FileID: "anim1", FileName: "loop.mp4"} // Telegram sends both
 	add(an)
 	st := msg(20, 42, "")
-	st.Sticker = &Sticker{FileID: "stk1"}
+	st.Sticker = &botapi.Sticker{FileID: "stk1"}
 	add(st)
 	ast := msg(21, 42, "")
-	ast.Sticker = &Sticker{FileID: "stk2", IsAnimated: true, Thumbnail: &PhotoSize{FileID: "thumb2"}}
+	ast.Sticker = &botapi.Sticker{FileID: "stk2", IsAnimated: true, Thumbnail: &botapi.PhotoSize{FileID: "thumb2"}}
 	add(ast)
 	for _, m := range ms {
 		must(t, h.handle(ctx, m))
@@ -385,14 +387,14 @@ func TestTooBigAndFailedDownloads(t *testing.T) {
 	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "m4x8z1"})
 	ctx := context.Background()
 	m1 := msg(1, 42, "made-up clip")
-	m1.Video = &Document{FileID: "huge", FileName: "screen recording.mov", FileSize: 31 << 20}
+	m1.Video = &botapi.Document{FileID: "huge", FileName: "screen recording.mov", FileSize: 31 << 20}
 	m2 := msg(2, 42, "")
-	m2.Document = &Document{FileID: "flaky", FileName: "flaky.png", MimeType: "image/png"}
+	m2.Document = &botapi.Document{FileID: "flaky", FileName: "flaky.png", MimeType: "image/png"}
 	m3 := msg(3, 42, "")
-	m3.Document = &Document{FileID: "broken", FileName: "broken.zip"}
+	m3.Document = &botapi.Document{FileID: "broken", FileName: "broken.zip"}
 	m4 := msg(4, 42, "")
-	m4.Document = &Document{FileID: "bigger", FileName: "no-size.bin"} // size unknown; getFile says too big
-	for _, m := range []*Message{m1, m2, m3, m4} {
+	m4.Document = &botapi.Document{FileID: "bigger", FileName: "no-size.bin"} // size unknown; getFile says too big
+	for _, m := range []*botapi.Message{m1, m2, m3, m4} {
 		must(t, h.handle(ctx, m))
 	}
 	h.CloseNow()
@@ -423,7 +425,7 @@ func TestHeldUntilRelink(t *testing.T) {
 	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "m4x8z1"})
 	ctx := context.Background()
 	h.mu.Lock()
-	h.agents["m4x8z1"] = AgentInfo{Title: "Sorting desk", Status: "exited", Ended: true}
+	h.agents["m4x8z1"] = chatrule.AgentInfo{Title: "Sorting desk", Status: "exited", Ended: true}
 	h.mu.Unlock()
 
 	must(t, h.handle(ctx, msg(1, 42, "made-up first batch")))
@@ -477,17 +479,17 @@ func TestDeliveryRetried(t *testing.T) {
 	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "m4x8z1"})
 	var mu sync.Mutex
 	fails := 1
-	h.Deliver = func(agent, text string) (Result, error) {
+	h.Deliver = func(agent, text string) (chatrule.Delivery, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if fails > 0 {
 			fails--
-			return Result{}, ErrQueueFull
+			return chatrule.Delivery{}, chatrule.ErrQueueFull
 		}
 		h.mu.Lock()
 		h.got = append(h.got, delivered{agent, text})
 		h.mu.Unlock()
-		return Result{}, nil
+		return chatrule.Delivery{}, nil
 	}
 	must(t, h.handle(context.Background(), msg(1, 42, "made-up note")))
 	h.CloseNow()
@@ -508,11 +510,11 @@ func TestStopEndsRetries(t *testing.T) {
 	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "m4x8z1"})
 	var mu sync.Mutex
 	tries := 0
-	h.Deliver = func(agent, text string) (Result, error) {
+	h.Deliver = func(agent, text string) (chatrule.Delivery, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		tries++
-		return Result{}, ErrQueueFull
+		return chatrule.Delivery{}, chatrule.ErrQueueFull
 	}
 	count := func() int { mu.Lock(); defer mu.Unlock(); return tries }
 	must(t, h.handle(context.Background(), msg(1, 42, "made-up note")))
@@ -534,7 +536,7 @@ func TestStopWaitsForDirectDelivery(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	var mu sync.Mutex
 	tries := 0
-	h.Deliver = func(agent, text string) (Result, error) {
+	h.Deliver = func(agent, text string) (chatrule.Delivery, error) {
 		mu.Lock()
 		tries++
 		n := tries
@@ -543,7 +545,7 @@ func TestStopWaitsForDirectDelivery(t *testing.T) {
 			close(entered)
 			<-release
 		}
-		return Result{}, nil
+		return chatrule.Delivery{}, nil
 	}
 	count := func() int { mu.Lock(); defer mu.Unlock(); return tries }
 	must(t, h.handle(context.Background(), msg(1, 42, "made-up note")))
@@ -584,7 +586,7 @@ func TestRunCrashAndResume(t *testing.T) {
 	defer func() { DefaultDebounce = old }()
 	f := newFake(t)
 	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "m4x8z1"})
-	f.push(Update{ID: 100, Message: msg(1, 42, "made-up one")}, Update{ID: 101, Message: msg(2, 42, "made-up two")})
+	f.push(botapi.Update{ID: 100, Message: msg(1, 42, "made-up one")}, botapi.Update{ID: 101, Message: msg(2, 42, "made-up two")})
 
 	// A "crash" while the batch is open: Run stops before the debounce ends.
 	DefaultDebounce = time.Hour
@@ -602,7 +604,7 @@ func TestRunCrashAndResume(t *testing.T) {
 	}
 	// The offset didn't reach the disk before the crash: Telegram hands out
 	// 100 and 101 again, plus a new 102.
-	f.push(Update{ID: 102, Message: msg(3, 42, "made-up three")})
+	f.push(botapi.Update{ID: 102, Message: msg(3, 42, "made-up three")})
 	cfg := h.saved
 	cfg.Offset = 100
 	h.Bridge = h.bridge(t, cfg)
@@ -628,7 +630,7 @@ func TestOffsetWaitsForDisk(t *testing.T) {
 	h := newHarness(t, f, Config{ID: "default", UserID: 42, Agent: "m4x8z1"})
 	must(t, os.MkdirAll(filepath.Dir(h.inbox), 0o700))
 	must(t, os.WriteFile(h.inbox, []byte("not a folder"), 0o600)) // the inbox can't be made
-	f.push(Update{ID: 7, Message: msg(1, 42, "made-up note")})
+	f.push(botapi.Update{ID: 7, Message: msg(1, 42, "made-up note")})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { h.Run(ctx); close(done) }()
@@ -670,7 +672,7 @@ func TestNotLinked(t *testing.T) {
 	}
 	// A forwarded "/to" or "/status" is content, not a command.
 	fw := msg(2, 42, "/status")
-	fw.Origin = &Origin{Type: "hidden_user", SenderUserName: "A. Nonymous", Date: 1}
+	fw.Origin = &botapi.Origin{Type: "hidden_user", SenderUserName: "A. Nonymous", Date: 1}
 	must(t, h.handle(context.Background(), fw))
 	if h.Status().Pending != 1 {
 		t.Fatal("a forwarded command wasn't kept as content")
@@ -684,7 +686,7 @@ func TestErrorsNeverShowTheToken(t *testing.T) {
 		t.Fatalf("error %v", err)
 	}
 	f := newFake(t)
-	if _, err := (&API{Base: f.srv.URL, Token: "999:wrong"}).GetMe(context.Background()); !errors.Is(err, ErrUnauthorized) {
+	if _, err := (&API{Base: f.srv.URL, Token: "999:wrong"}).GetMe(context.Background()); !errors.Is(err, botapi.ErrUnauthorized) {
 		t.Fatalf("wrong token: %v", err)
 	}
 }

@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 )
@@ -55,7 +55,7 @@ func TestBrokenConfigRelaunchesNothing(t *testing.T) {
 	dir := t.TempDir()
 	var ids []string
 	for range 2 {
-		id, err := d.Create(server.CreateOpts{Dir: dir, Tool: "shell"})
+		id, err := d.Create(controller.CreateOpts{Dir: dir, Tool: "shell"})
 		if err != nil {
 			t.Fatal(err)
 		}

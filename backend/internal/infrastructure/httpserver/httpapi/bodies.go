@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
@@ -16,32 +15,10 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
 )
 
-// The words a route answers a body it can't take with, and its limits:
-// the API's handlers say them, and so do Deck Link's commands and MCP's
-// tools, which read the same bodies (application/apperrors).
-const (
-	BadJSON           = apperrors.BadJSON
-	ModeHelp          = apperrors.ModeHelp
-	InterruptModeHelp = apperrors.InterruptModeHelp
-	OrderBodyHelp     = apperrors.OrderBodyHelp
-	MoveBodyHelp      = apperrors.MoveBodyHelp
-	AttentionBodyHelp = apperrors.AttentionBodyHelp
-	FolderHatBodyHelp = apperrors.FolderHatBodyHelp
-	AgentHatBodyHelp  = apperrors.AgentHatBodyHelp
-	HandoffBodyHelp   = apperrors.HandoffBodyHelp
-	RestoreBodyHelp   = apperrors.RestoreBodyHelp
-	RestoreBodyMax    = apperrors.RestoreBodyMax
-	PromptBodyHelp    = apperrors.PromptBodyHelp
-	ProjectBodyHelp   = apperrors.ProjectBodyHelp
-	StashBodyHelp     = apperrors.StashBodyHelp
-	StashTooMany      = apperrors.StashTooMany
-	MagicBodyHelp     = apperrors.MagicBodyHelp
-	StashMax          = apperrors.StashMax
-	// MaxPositionsBytes caps a PUT /v1/map/positions body.
-	MaxPositionsBytes = 256 << 10
-	// MaxPromptBytes is the longest prompt POST /v1/agents/{id}/prompt takes.
-	MaxPromptBytes = prompt.MaxBytes
-)
+// MaxPositionsBytes caps a PUT /v1/map/positions body. The words a route
+// answers a body it can't take with, and the other body limits, are
+// apperrors' (the API, Deck Link and MCP read the same bodies).
+const MaxPositionsBytes = 256 << 10
 
 // CleanPrompt checks a prompt's text before it is typed into a terminal
 // (prompt.NewText).
@@ -75,14 +52,11 @@ func ReadRank(body io.Reader) (int, error) {
 	if err := json.NewDecoder(io.LimitReader(body, 1024)).Decode(&b); err != nil || b.Rank == nil {
 		return 0, errors.New(`body must be {"rank": <0 to 100>}`)
 	}
-	if err := CheckRank(*b.Rank); err != nil {
+	if err := store.CheckRank(*b.Rank); err != nil {
 		return 0, err
 	}
 	return *b.Rank, nil
 }
-
-// CheckRank: a rank is 0 to 100.
-func CheckRank(n int) error { return store.CheckRank(n) }
 
 // QueuedPrompt is one row of GET /v1/agents/{id}/queue.
 type QueuedPrompt struct {

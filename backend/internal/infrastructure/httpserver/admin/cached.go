@@ -7,14 +7,6 @@ import (
 	settingssvc "github.com/brushknight/agents-deck/backend/internal/application/services/settings"
 )
 
-// Settings the service reads often, kept in memory: "stuck after"
-// (config.json "stuckAfter", minutes; 0 turns it off) and whether messages
-// between Claude sessions count as traffic ("countMessages").
-const (
-	MinStuckAfter = settingssvc.MinStuckAfter // minutes
-	MaxStuckAfter = settingssvc.MaxStuckAfter // a day
-)
-
 // cachedSetting is one setting from config.json, read once and then kept in
 // memory: every snapshot asks for "stuck after".
 type cachedSetting[T any] struct {

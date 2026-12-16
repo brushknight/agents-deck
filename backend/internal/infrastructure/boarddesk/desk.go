@@ -17,6 +17,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
@@ -25,11 +26,8 @@ import (
 	devicesvc "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
+	rule "github.com/brushknight/agents-deck/backend/internal/domain/firmware"
 )
-
-// Job is a firmware job (services/firmware).
-type Job = fwsvc.Job
 
 // OTA offers a board on Wi-Fi a new firmware version, which it then
 // downloads from the service over its own link (the Deck Link hub). Its
@@ -105,17 +103,19 @@ func (a *Desk) p() Parts { return a.host.Parts() }
 type hostJobs struct{ h Host }
 
 // running is the job of this kind on this port or device, if one runs.
-func (j hostJobs) running(match func(Job) bool) (Job, bool) { return j.h.Jobs().Running(match) }
+func (j hostJobs) running(match func(fwsvc.Job) bool) (fwsvc.Job, bool) {
+	return j.h.Jobs().Running(match)
+}
 
 // cachedCatalog is the last catalog read, without asking the network.
-func (a *Desk) cachedCatalog() (*firmware.Catalog, string) { return a.host.Catalogue().Cached() }
+func (a *Desk) cachedCatalog() (*rule.Catalog, string) { return a.host.Catalogue().Cached() }
 
 // refreshCatalog reads the latest release's catalog in the background when
 // the one in hand is old (lists never wait for the network).
 func (a *Desk) refreshCatalog() { a.host.Catalogue().Refresh() }
 
 // loadCatalog reads the latest release's catalog now.
-func (a *Desk) loadCatalog(ctx context.Context) (firmware.Catalog, error) {
+func (a *Desk) loadCatalog(ctx context.Context) (rule.Catalog, error) {
 	return a.host.Catalogue().Load(ctx)
 }
 
@@ -146,7 +146,7 @@ func (a *Desk) Hardware() fwsvc.Hardware { return fwHardware{a} }
 // ---- helpers ------------------------------------------------------------------
 
 // refuse is a check that failed: the status the API answers, and why.
-func refuse(status int, reason string) error { return fwsvc.Refuse(status, reason) }
+func refuse(status int, reason string) error { return apperrors.Refuse(status, reason) }
 
 // readJSON decodes an optional JSON body from body (empty is fine).
 func readJSON(body io.Reader, max int64, v any) error {
@@ -167,13 +167,13 @@ func readJSON(body io.Reader, max int64, v any) error {
 }
 
 // flashPlan is a flash of image over USB on port at offset, as a job.
-func flashPlan(port serialports.Info, base Job, offset uint32, image fwsvc.Image) fwsvc.Plan {
+func flashPlan(port serialports.Info, base fwsvc.Job, offset uint32, image fwsvc.Image) fwsvc.Plan {
 	base.Port = portID(port.Path)
 	return fwsvc.Plan{Job: base, Flash: &fwsvc.Flash{Port: port, Offset: offset, Image: image}}
 }
 
 // otaPlan offers a board on Wi-Fi a version as a job, saying steps first.
-func otaPlan(base Job, device, board, version string, steps ...string) fwsvc.Plan {
+func otaPlan(base fwsvc.Job, device, board, version string, steps ...string) fwsvc.Plan {
 	return fwsvc.Plan{Job: base, OTA: &fwsvc.OTA{Device: device, Board: board, Version: version, Steps: steps}}
 }
 

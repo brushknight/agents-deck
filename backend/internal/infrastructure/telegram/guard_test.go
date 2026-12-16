@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -339,9 +340,9 @@ func TestNoticesCountsOnly(t *testing.T) {
 	t0 := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	must(t, h.update("default", func(c *Config) {
 		c.Chats = append(c.Chats,
-			ChatLink{ChatID: 52710044, Kind: KindDM, Title: "Sam Example", FromName: "Sam Example", FromID: 52710044, RequestedAt: t0.Add(time.Hour)},
-			ChatLink{ChatID: -1004, Kind: KindGroup, Title: "night-crew", FromID: 42, RequestedAt: t0},
-			ChatLink{ChatID: -1005, Kind: KindGroup, Title: "approved-crew", Approval: Approved})
+			chatrule.Link{ChatID: 52710044, Kind: chatrule.KindDM, Title: "Sam Example", FromName: "Sam Example", FromID: 52710044, RequestedAt: t0.Add(time.Hour)},
+			chatrule.Link{ChatID: -1004, Kind: chatrule.KindGroup, Title: "night-crew", FromID: 42, RequestedAt: t0},
+			chatrule.Link{ChatID: -1005, Kind: chatrule.KindGroup, Title: "approved-crew", Approval: chatrule.Approved})
 		for range 6 {
 			c.fail("user:77", "Robin Vale", t0.Add(2*time.Hour))
 		}
@@ -368,7 +369,7 @@ func TestPairClearsNotice(t *testing.T) {
 		t.Fatalf("setup: %d %s", code, out)
 	}
 	must(t, h.update("default", func(c *Config) {
-		c.Chats = append(c.Chats, ChatLink{ChatID: 52710044, Kind: KindDM, FromID: 52710044, RequestedAt: time.Now()})
+		c.Chats = append(c.Chats, chatrule.Link{ChatID: 52710044, Kind: chatrule.KindDM, FromID: 52710044, RequestedAt: time.Now()})
 	}))
 	if n := h.Notices(); len(n) != 1 {
 		t.Fatalf("before: %+v", n)

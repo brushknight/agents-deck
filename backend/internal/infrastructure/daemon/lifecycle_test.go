@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -77,7 +78,7 @@ func wiredDaemon(t *testing.T, restore string) (*Daemon, *stubServer) {
 func TestLifecycleFollowsTheRestoreSetting(t *testing.T) {
 	for _, mode := range []string{RestoreAsk, RestoreAuto} {
 		d, srv := wiredDaemon(t, mode)
-		d.Store.Add(&store.Entry{Session: store.Tmux("a-k3f9a2"), A: model.Agent{ID: "k3f9a2", Tool: "shell", Status: model.Exited, Cwd: t.TempDir()}})
+		d.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-k3f9a2"), A: model.Agent{ID: "k3f9a2", Tool: "shell", Status: model.Exited, Cwd: t.TempDir()}})
 		ctx, cancel := context.WithCancel(context.Background())
 		ended := make(chan struct{})
 		go func() { d.AutoRestores(ctx); close(ended) }()
@@ -113,8 +114,8 @@ func TestLifecycleAuditsRestarts(t *testing.T) {
 	d, _ := wiredDaemon(t, "")
 	var audited []string
 	d.Audit = func(r model.RestartResult) { audited = append(audited, r.ID+" "+r.Result) }
-	d.Store.Add(&store.Entry{Session: store.Tmux("a-busy01"), SessionID: sessA, A: model.Agent{ID: "busy01", Tool: "claude", Status: model.Running}})
-	d.Store.Add(&store.Entry{Session: store.Tmux("a-nose01"), A: model.Agent{ID: "nose01", Tool: "claude", Status: model.Idle}})
+	d.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-busy01"), SessionID: sessA, A: model.Agent{ID: "busy01", Tool: "claude", Status: model.Running}})
+	d.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-nose01"), A: model.Agent{ID: "nose01", Tool: "claude", Status: model.Idle}})
 	d.Restart("busy01", false, false)
 	d.Restart("nose01", false, false)
 	if got := strings.Join(audited, ", "); got != "busy01 skipped, nose01 failed" {
@@ -126,7 +127,7 @@ func TestLifecycleAuditsRestarts(t *testing.T) {
 // answer says to use its own terminal.
 func TestLifecycleAnswersForWatchedSessions(t *testing.T) {
 	d, _ := wiredDaemon(t, "")
-	d.Store.Add(&store.Entry{External: true, SessionID: sessA, A: model.Agent{ID: "w4tch1", Tool: "claude", Status: model.Exited, External: true}})
+	d.Store.Add(&sessions.Entry{External: true, SessionID: sessA, A: model.Agent{ID: "w4tch1", Tool: "claude", Status: model.Exited, External: true}})
 	if err := d.Resume("w4tch1"); !errors.Is(err, errLive) {
 		t.Errorf("resume a watched session: %v", err)
 	}

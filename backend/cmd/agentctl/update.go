@@ -11,8 +11,10 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/admin"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
 )
 
@@ -143,10 +145,10 @@ func updateCmd(args []string) error {
 		return err
 	}
 	printUpdate(st)
-	if check || (st.State != update.StateAvailable && st.State != update.StateReady) || u.Kind == update.KindDeb || u.MacApp != "" {
+	if check || (st.State != updaterule.StateAvailable && st.State != updaterule.StateReady) || u.Kind == updaterule.KindDeb || u.MacApp != "" {
 		return nil
 	}
-	if st.State == update.StateAvailable {
+	if st.State == updaterule.StateAvailable {
 		fmt.Printf("downloading %s…\n", st.Version)
 		if st, err = u.Download(ctx); err != nil {
 			return err
@@ -169,17 +171,17 @@ func updateCmd(args []string) error {
 	return nil
 }
 
-func printUpdate(st update.State) {
+func printUpdate(st installer.State) {
 	fmt.Printf("installed: %s (%s)\n", st.Current, st.Install)
 	if st.Version != "" {
 		fmt.Printf("latest:    %s\n", st.Version)
 	}
 	switch st.State {
-	case update.StateNone:
+	case updaterule.StateNone:
 		fmt.Println("up to date")
-	case update.StateAvailable:
+	case updaterule.StateAvailable:
 		fmt.Println("a new version is available")
-	case update.StateReady:
+	case updaterule.StateReady:
 		fmt.Println("a new version is downloaded and ready to install")
 	}
 	if st.Message != "" {
@@ -236,20 +238,20 @@ func firmwareCmd(args []string) error {
 // runs against it, as the running service sees it (nothing when it doesn't run).
 func printYourBoards() {
 	var res struct {
-		Devices []admin.DeviceRow `json:"devices"`
+		Devices []boarddesk.DeviceRow `json:"devices"`
 	}
 	if err := adminCall("GET", "/admin/v1/devices", nil, &res); err != nil {
 		return
 	}
 	for _, d := range res.Devices {
-		if d.Status != nil && d.Status.State == admin.FwChecking {
+		if d.Status != nil && d.Status.State == boarddesk.FwChecking {
 			// The service hasn't read the release list yet: have it read it now.
 			_ = adminCall("GET", "/admin/v1/firmware", nil, nil) // its error shows in the rows
 			_ = adminCall("GET", "/admin/v1/devices", nil, &res)
 			break
 		}
 	}
-	var rows []admin.DeviceRow
+	var rows []boarddesk.DeviceRow
 	for _, d := range res.Devices {
 		if d.Status != nil {
 			rows = append(rows, d)
@@ -263,7 +265,7 @@ func printYourBoards() {
 	why := ""
 	for _, d := range rows {
 		text := d.Status.Text
-		if d.Status.State == admin.FwError { // the reason once, below
+		if d.Status.State == boarddesk.FwError { // the reason once, below
 			text, why = "Couldn't check for updates", strings.TrimPrefix(d.Status.Text, "Couldn't check for updates: ")
 		}
 		fmt.Fprintf(tw, "  %s\t%s\t%s\n", d.Name, orDash(d.Firmware), text)

@@ -13,17 +13,6 @@ import (
 // "dev" and `git describe` output mean a build from source.
 var BuildVersion = "dev"
 
-// Install kinds: how this copy of agentctl was installed, which decides how it
-// updates (design section 07). The rule is domain/update's.
-const (
-	KindApp     = updaterule.KindApp
-	KindWindows = updaterule.KindWindows
-	KindDeb     = updaterule.KindDeb
-	KindArchive = updaterule.KindArchive
-	KindZip     = updaterule.KindZip
-	KindSource  = updaterule.KindSource
-)
-
 // InstallKind tells how this copy of agentctl was installed.
 func InstallKind() string {
 	exe, err := os.Executable()
@@ -36,20 +25,20 @@ func InstallKind() string {
 }
 
 func detectKind(goos, exe, version string) string {
-	if IsDevBuild(version) {
-		return KindSource
+	if updaterule.IsDevBuild(version) {
+		return updaterule.KindSource
 	}
 	switch goos {
 	case "windows":
 		// The installer (Inno Setup) leaves its uninstaller, unins000.exe,
 		// next to agentctl.exe; a copy unzipped by hand has none.
 		if hasUninstaller(exe[:strings.LastIndexAny(exe, `\/`)+1]) {
-			return KindWindows
+			return updaterule.KindWindows
 		}
-		return KindZip
+		return updaterule.KindZip
 	case "darwin":
 		if appBundleOf(exe) != "" {
-			return KindApp
+			return updaterule.KindApp
 		}
 	case "linux":
 		// A .deb puts agentctl in /opt/agents-deck with a link in /usr/bin (the
@@ -57,10 +46,10 @@ func detectKind(goos, exe, version string) string {
 		// under the user's home (or /usr/local, which no package owns).
 		if strings.HasPrefix(exe, "/opt/agents-deck/") ||
 			(strings.HasPrefix(exe, "/usr/") && !strings.HasPrefix(exe, "/usr/local/")) {
-			return KindDeb
+			return updaterule.KindDeb
 		}
 	}
-	return KindArchive
+	return updaterule.KindArchive
 }
 
 // hasUninstaller: dir (ending in a separator) holds an Inno Setup uninstaller (unins000.exe, or
@@ -69,10 +58,6 @@ var hasUninstaller = func(dir string) bool {
 	m, _ := filepath.Glob(dir + "unins[0-9][0-9][0-9].exe")
 	return len(m) > 0
 }
-
-// NotifyOnly: installs that never update themselves; a new release is only
-// announced, with where to download it.
-func NotifyOnly(kind string) bool { return updaterule.NotifyOnly(kind) }
 
 // appBundleOf is the .app folder holding exe at Contents/MacOS/<exe>, or "".
 func appBundleOf(exe string) string {

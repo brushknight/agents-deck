@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	chatsvc "github.com/brushknight/agents-deck/backend/internal/application/services/chat"
+	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/telegram"
 )
 
@@ -192,7 +193,7 @@ func printChats(w io.Writer, b telegram.BridgeStatus) {
 		case c.Agent != "":
 			agent = c.Agent
 		}
-		if c.Answers == telegram.AnswersMirror {
+		if c.Answers == chatrule.AnswersMirror {
 			answers = "mirror all"
 		}
 		last := ""
@@ -203,11 +204,11 @@ func printChats(w io.Writer, b telegram.BridgeStatus) {
 			}
 		}
 		switch {
-		case c.Approval != telegram.Approved:
+		case c.Approval != chatrule.Approved:
 			agent, answers, last, held = "–", "–", "waiting for approval", "–"
 		case c.Left:
 			last, answers, held = "the bot was removed", "–", strconv.Itoa(c.HeldMessages)
-		case c.Kind != telegram.KindDM && c.ReadState != telegram.ReadAll:
+		case c.Kind != chatrule.KindDM && c.ReadState != chatrule.ReadAll:
 			agent, answers, last, held = "–", "–", "not an admin yet", "–"
 		case c.Failed > 0:
 			last = "couldn't deliver " + c.FailedSince.Local().Format("15:04")
@@ -228,7 +229,7 @@ func shortCount(s string) string {
 func chatDone(req telegram.Request, st telegram.BridgeStatus) string {
 	c := st.Chat
 	answers := "telegram only"
-	if c.Answers == telegram.AnswersMirror {
+	if c.Answers == chatrule.AnswersMirror {
 		answers = "mirror everything"
 	}
 	switch req.Op {
@@ -240,17 +241,17 @@ func chatDone(req telegram.Request, st telegram.BridgeStatus) string {
 		}
 		return c.Title + " is off the list. What it delivered stays in the inbox."
 	case "approve":
-		if c.Kind == telegram.KindDM {
+		if c.Kind == chatrule.KindDM {
 			return c.Title + " approved: paired. Messages there go to " + cmp.Or(c.Agent, "no agent yet (agentctl telegram link <agent id>)") + "."
 		}
 		return c.Title + " approved. Messages there go to " + cmp.Or(c.Agent, "no agent yet (agentctl telegram link <agent id> --chat "+strconv.FormatInt(c.ChatID, 10)+")") + "."
 	case "deny":
-		if c.Kind == telegram.KindDM {
+		if c.Kind == chatrule.KindDM {
 			return c.Title + " denied and removed. It needs a new code to ask again (agentctl telegram pair)."
 		}
 		return c.Title + " denied and removed."
 	case "answers":
-		if c.Answers == telegram.AnswersMirror {
+		if c.Answers == chatrule.AnswersMirror {
 			return c.Title + ": mirror everything  · deck turns go there too, as You: and Agent:"
 		}
 		return c.Title + ": telegram replies only  · the chat gets answers to what it sent"
@@ -330,9 +331,9 @@ func summaryLines(b telegram.BridgeStatus) []string {
 	}
 	linked, held, heldMsgs, failed, waiting := 0, 0, 0, 0, 0
 	for _, c := range b.Chats {
-		if c.Approval != telegram.Approved {
+		if c.Approval != chatrule.Approved {
 			waiting++
-			if c.Kind == telegram.KindDM && b.UserID == 0 {
+			if c.Kind == chatrule.KindDM && b.UserID == 0 {
 				paired = c.Title + " asked to pair: approve it (agentctl telegram approve)"
 			}
 			continue
@@ -360,7 +361,7 @@ func summaryLines(b telegram.BridgeStatus) []string {
 
 // alertLine is one open alert: who, how many tries, until when it's
 // ignored, and how to close it.
-func alertLine(a telegram.Sender) string {
+func alertLine(a chatrule.Sender) string {
 	kind, id, _ := strings.Cut(a.Key, ":")
 	who := map[string]string{"user": "the account ", "chat": "the group "}[kind] + cmp.Or(a.Name, id)
 	if a.Key == "bot" {
@@ -463,7 +464,7 @@ func confirmApprove(bridge, chat string, in io.Reader, out io.Writer, terminal b
 func waitingChat(b telegram.BridgeStatus, chat string) (string, bool, error) {
 	var waiting []telegram.ChatStatus
 	for _, c := range b.Chats {
-		if c.Approval == telegram.Approved {
+		if c.Approval == chatrule.Approved {
 			continue
 		}
 		if chat == "" || strings.EqualFold(c.Title, chat) || strconv.FormatInt(c.ChatID, 10) == chat {
@@ -472,7 +473,7 @@ func waitingChat(b telegram.BridgeStatus, chat string) (string, bool, error) {
 	}
 	switch {
 	case len(waiting) == 1:
-		if c := waiting[0]; c.Kind == telegram.KindDM {
+		if c := waiting[0]; c.Kind == chatrule.KindDM {
 			return cmp.Or(c.FromName, c.Title), false, nil
 		}
 		return cmp.Or(waiting[0].Title, strconv.FormatInt(waiting[0].ChatID, 10)), true, nil

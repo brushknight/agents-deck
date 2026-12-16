@@ -3,6 +3,7 @@ package app
 import (
 	"path/filepath"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/admin"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
@@ -46,7 +47,7 @@ func (a *App) wireWifi() {
 type ConnectDeps struct {
 	Server    *server.Server
 	Admin     *admin.Admin
-	LinkPorts func() []decklink.PortConfig // config.json's, as it is now
+	LinkPorts func() []boardlink.PortConfig // config.json's, as it is now
 }
 
 // connect starts Deck Link: the hub for boards and the manager of serial
@@ -56,7 +57,7 @@ func (m *LinkModule) connect(r *runner, d ConnectDeps) {
 
 	hub := &decklink.Hub{Wifi: wifiDefault, OnFirmware: adm.FirmwareChanged} // updates over Wi-Fi feed admin jobs
 	links := &decklink.Manager{Deck: decklink.ServerDeck{S: srv}, Hub: hub, Wifi: wifiDefault,
-		Ports: func() []decklink.PortConfig { return adm.LinkPorts(d.LinkPorts()) }}
+		Ports: func() []boardlink.PortConfig { return adm.LinkPorts(d.LinkPorts()) }}
 	r.run("deck link ports", links.Run)
 	srv.LinkUpgrade = decklink.UpgradeHandler(decklink.ServerDeck{S: srv}, hub)
 	srv.LinkStatus = func() any {

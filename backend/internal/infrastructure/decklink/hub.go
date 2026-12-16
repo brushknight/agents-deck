@@ -20,7 +20,7 @@ type Hub struct {
 	Wifi *WifiDefault // the default network (optional): its status per board
 	// OnFirmware is told every change of a board update over Wi-Fi (ota.go),
 	// for the management API's jobs and events (optional).
-	OnFirmware func(FirmwareJob)
+	OnFirmware func(boardlink.FirmwareJob)
 
 	mu       sync.Mutex
 	live     map[*Session]bool
@@ -45,17 +45,9 @@ func (h *Hub) remove(s *Session) {
 	delete(h.live, s)
 }
 
-// LinkInfo is one connected board, for `agentctl link` and `agentctl
-// devices`; NetInfo is a board's NetStatus in words. Both are the deck's
-// view of a link (ports/out/boardlink).
-type (
-	LinkInfo = boardlink.LinkInfo
-	NetInfo  = boardlink.NetInfo
-)
-
 // netInfo is a NetStatus in words.
-func netInfo(n *linkpb.NetStatus) *NetInfo {
-	ni := &NetInfo{Wifi: WifiStateName(n.Wifi), SSID: n.Ssid, IP: n.Ip, RSSI: int(n.Rssi), HasCert: n.HasCert, BLE: BleStateName(n.Ble)}
+func netInfo(n *linkpb.NetStatus) *boardlink.NetInfo {
+	ni := &boardlink.NetInfo{Wifi: WifiStateName(n.Wifi), SSID: n.Ssid, IP: n.Ip, RSSI: int(n.Rssi), HasCert: n.HasCert, BLE: BleStateName(n.Ble)}
 	if n.Ble != linkpb.BleState_BLE_UNSPECIFIED && n.Ble != linkpb.BleState_BLE_UNSUPPORTED {
 		ni.Uplink = UplinkName(n.Uplink)
 	}
@@ -63,16 +55,16 @@ func netInfo(n *linkpb.NetStatus) *NetInfo {
 }
 
 // Links lists the connected boards (after their Hello), by board name.
-func (h *Hub) Links() []LinkInfo {
+func (h *Hub) Links() []boardlink.LinkInfo {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	out := []LinkInfo{}
+	out := []boardlink.LinkInfo{}
 	for s := range h.live {
 		name := s.Board()
 		if name == "" {
 			continue
 		}
-		li := LinkInfo{Board: name, Transport: s.Transport, Where: s.Where, Since: s.since, Approved: s.live.Load(), UplinkNote: s.UplinkNote()}
+		li := boardlink.LinkInfo{Board: name, Transport: s.Transport, Where: s.Where, Since: s.since, Approved: s.live.Load(), UplinkNote: s.UplinkNote()}
 		if s.Hands() {
 			li.DefaultWifi = h.Wifi.Status(name)
 		}

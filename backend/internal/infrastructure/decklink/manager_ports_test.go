@@ -7,18 +7,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 )
 
 func TestPortPresent(t *testing.T) {
 	missing := func(string) (os.FileInfo, error) { return nil, os.ErrNotExist }
 	there := func(string) (os.FileInfo, error) { return nil, nil }
-	listed := func() ([]serial.Info, error) { return []serial.Info{{Path: "COM3"}, {Path: "COM12"}}, nil }
-	broken := func() ([]serial.Info, error) { return nil, errors.New("registry") }
+	listed := func() ([]serialports.Info, error) { return []serialports.Info{{Path: "COM3"}, {Path: "COM12"}}, nil }
+	broken := func() ([]serialports.Info, error) { return nil, errors.New("registry") }
 	cases := []struct {
 		goos, path string
 		stat       func(string) (os.FileInfo, error)
-		list       func() ([]serial.Info, error)
+		list       func() ([]serialports.Info, error)
 		want       bool
 	}{
 		{"darwin", "/dev/cu.usbmodem101", there, nil, true},
@@ -77,7 +78,7 @@ func TestPortLookSchedule(t *testing.T) {
 	s.heard(t0)
 	r := &portRun{session: s, done: make(chan struct{}), nextLook: t0.Add(lookEvery)}
 	m := &Manager{running: map[string]*portRun{"/dev/x": r}}
-	p := PortConfig{Path: "/dev/x"}
+	p := boardlink.PortConfig{Path: "/dev/x"}
 	due := func(at time.Duration) bool { return m.due(p, nil, t0.Add(at)) }
 
 	// The board talks: nothing until the backstop.

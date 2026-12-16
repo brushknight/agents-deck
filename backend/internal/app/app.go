@@ -30,9 +30,9 @@ import (
 	"os"
 	"syscall"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/daemon"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
@@ -60,11 +60,11 @@ type Config struct {
 
 	// config.json as it is now, read again while the deck runs: the serial
 	// ports with Deck Link boards, and what to do when a machine is away.
-	LinkPorts func() []decklink.PortConfig
+	LinkPorts func() []boardlink.PortConfig
 	OnAway    func() string
 	// EditConfig makes one edit of config.json the CLI sends while the
 	// service runs (POST /local/config).
-	EditConfig func(httpserver.ConfigEdit) (string, error)
+	EditConfig func(local.ConfigEdit) (string, error)
 	// Keystore is the OS secret store (nil: the default,
 	// pki.DefaultKeystore of the data folder). A real deck keeps the Wi-Fi
 	// password and the bot tokens in it; a demo keeps those in a file

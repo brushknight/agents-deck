@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -41,7 +42,7 @@ func TestDemoAnswersByTheDecksRule(t *testing.T) {
 	} {
 		st := store.New(nil, "test", "0")
 		w := *q
-		st.Add(&store.Entry{A: model.Agent{ID: "s3h3ma", Tool: "claude", Status: model.Waiting, Waiting: &w}})
+		st.Add(&sessions.Entry{A: model.Agent{ID: "s3h3ma", Tool: "claude", Status: model.Waiting, Waiting: &w}})
 		d := &Demo{St: st}
 		err := d.Answer("s3h3ma", "p7", c.key)
 		e, _ := st.Get("s3h3ma")
@@ -58,7 +59,7 @@ func TestDemoAnswersByTheDecksRule(t *testing.T) {
 // starting, then idle again.
 func TestDemoRestartSteps(t *testing.T) {
 	st := store.New(nil, "test", "0")
-	st.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
+	st.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
 	var slept []time.Duration
 	var seen []model.Status
 	done := make(chan struct{})
@@ -91,7 +92,7 @@ func TestDemoRestartSteps(t *testing.T) {
 // and from RestartIdle; once it ends, the agent can restart again.
 func TestDemoRefusesASecondRestart(t *testing.T) {
 	st := store.New(nil, "test", "0")
-	st.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
+	st.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
 	hold := make(chan struct{})
 	d := &Demo{St: st, Sleep: func(time.Duration) { <-hold }}
 	if r := d.Restart("k3f9a2", false, false); r.Result != model.RestartStarted {
@@ -172,7 +173,7 @@ func TestDemoDeckReachesNothingReal(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 	}
-	st.Update("r3l34s", func(e *store.Entry) bool { e.A.Lost = true; return true })
+	st.Update("r3l34s", func(e *sessions.Entry) bool { e.A.Lost = true; return true })
 	d.RestoreJSON(nil)
 	for _, e := range st.Entries() {
 		if d.RestartStatus(e.A.ID).Result == model.RestartDone && d.Transcript(e.A.ID) == "" {

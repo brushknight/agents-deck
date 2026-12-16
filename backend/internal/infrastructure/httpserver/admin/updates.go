@@ -10,19 +10,21 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/updatecheck"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/updateget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	updatesvc "github.com/brushknight/agents-deck/backend/internal/application/services/update"
+	rule "github.com/brushknight/agents-deck/backend/internal/domain/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
 // cachedCatalog is the last catalog read, without asking the network.
-func (a *Admin) cachedCatalog() (*firmware.Catalog, string) { return a.catalogue().Cached() }
+func (a *Admin) cachedCatalog() (*rule.Catalog, string) { return a.catalogue().Cached() }
 
 // refreshCatalog reads the latest release's catalog in the background when
 // the one in hand is old (lists never wait for the network).
 func (a *Admin) refreshCatalog() { a.catalogue().Refresh() }
 
 // loadCatalog reads the latest release's catalog now.
-func (a *Admin) loadCatalog(ctx context.Context) (firmware.Catalog, error) {
+func (a *Admin) loadCatalog(ctx context.Context) (rule.Catalog, error) {
 	return a.catalogue().Load(ctx)
 }
 
@@ -48,7 +50,7 @@ func (a *Admin) firmwareCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	boards := cat.Boards
 	if boards == nil {
-		boards = []firmware.Board{}
+		boards = []rule.Board{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"version": cat.Version, "boards": boards, "releaseKey": a.releaseKey()})
 }
@@ -58,10 +60,6 @@ func (a *Admin) firmwareCatalog(w http.ResponseWriter, r *http.Request) {
 // The update page is the update service's (services/update): every handler
 // asks its query or sends its command marked Local, as the caller the
 // listener checked.
-
-// UpdateView is GET /admin/v1/update: the updater's state, the mode and when
-// it last looked.
-type UpdateView = updatesvc.View
 
 // updates is the update service, made at first use: it keeps when the deck
 // last looked, for the page and the daily check alike.
@@ -92,7 +90,7 @@ func (a *Admin) RunUpdates(ctx context.Context) { a.updates().Run(ctx, a.FirstCh
 
 // updateState: GET /admin/v1/update.
 func (a *Admin) updateState(w http.ResponseWriter, r *http.Request) {
-	v, err := bus.Ask[updateget.UpdateGetQuery, UpdateView](r.Context(), a.queries(), updateget.UpdateGetQuery{Caller: a.caller(r)})
+	v, err := bus.Ask[updateget.UpdateGetQuery, updatesvc.View](r.Context(), a.queries(), updateget.UpdateGetQuery{Caller: a.caller(r)})
 	if err != nil {
 		writeQueryErr(w, err)
 		return
@@ -104,7 +102,7 @@ func (a *Admin) updateState(w http.ResponseWriter, r *http.Request) {
 // release is read; a download that follows runs on.
 func (a *Admin) updateCheck(w http.ResponseWriter, r *http.Request) {
 	m := updatecheck.UpdateCheckCommand{Caller: a.caller(r)}
-	if v, ok := send[updatecheck.UpdateCheckCommand, UpdateView](a, w, r, m); ok {
+	if v, ok := send[updatecheck.UpdateCheckCommand, updatesvc.View](a, w, r, m); ok {
 		writeJSON(w, http.StatusOK, v)
 	}
 }
@@ -113,7 +111,7 @@ func (a *Admin) updateCheck(w http.ResponseWriter, r *http.Request) {
 // installs the latest release as a job. The service restarts at the end.
 func (a *Admin) updateApply(w http.ResponseWriter, r *http.Request) {
 	m := updateapply.UpdateApplyCommand{Caller: a.caller(r)}
-	if j, ok := send[updateapply.UpdateApplyCommand, Job](a, w, r, m); ok {
+	if j, ok := send[updateapply.UpdateApplyCommand, fwsvc.Job](a, w, r, m); ok {
 		writeJSON(w, http.StatusAccepted, j)
 	}
 }

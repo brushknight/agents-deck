@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
@@ -21,7 +22,7 @@ func TestBrokenFileTurnsAutoApproveOff(t *testing.T) {
 				t.Fatal("not approved")
 			}
 			_ = r.Revoke(d.Name)
-			if err := r.SetAutoApprove(true, Act); err != nil {
+			if err := r.SetAutoApprove(true, access.Act); err != nil {
 				t.Fatal(err)
 			}
 			// One field of the wrong type sets the whole file aside.

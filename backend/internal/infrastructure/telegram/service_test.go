@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
+	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -51,20 +53,20 @@ func newService(t *testing.T, f *fakeAPI) *svcHarness {
 	h := &svcHarness{keys: &memKeys{m: map[string][]byte{}}}
 	h.Service = &Service{Keys: h.keys, Path: filepath.Join(dir, "telegram.json"), Dir: filepath.Join(dir, "telegram"),
 		Base: f.srv.URL, Logf: t.Logf,
-		Deliver: func(agent, text string) (Result, error) {
+		Deliver: func(agent, text string) (chatrule.Delivery, error) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			h.got = append(h.got, delivered{agent, text})
-			return Result{}, nil
+			return chatrule.Delivery{}, nil
 		},
-		Agent: func(id string) (AgentInfo, bool) {
+		Agent: func(id string) (chatrule.AgentInfo, bool) {
 			switch id {
 			case "m4x8z1", "k3f9a2":
-				return AgentInfo{Title: "Desk " + id, Status: "idle"}, true
+				return chatrule.AgentInfo{Title: "Desk " + id, Status: "idle"}, true
 			case "ended1":
-				return AgentInfo{Status: "exited", Ended: true}, true
+				return chatrule.AgentInfo{Status: "exited", Ended: true}, true
 			}
-			return AgentInfo{}, false
+			return chatrule.AgentInfo{}, false
 		}}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -181,8 +183,8 @@ func TestTwoBridges(t *testing.T) {
 	mustOK(`{"op":"user","bridge":"design","userId":42}`)
 	mustOK(`{"op":"user","bridge":"ops","userId":43}`)
 
-	f.pushTo(testToken, Update{ID: 500, Message: msg(1, 42, "made-up for design")})
-	f.pushTo(testToken2, Update{ID: 9000, Message: msg(1, 43, "made-up for ops")}, Update{ID: 9001, Message: msg(2, 43, "more made-up for ops")})
+	f.pushTo(testToken, botapi.Update{ID: 500, Message: msg(1, 42, "made-up for design")})
+	f.pushTo(testToken2, botapi.Update{ID: 9000, Message: msg(1, 43, "made-up for ops")}, botapi.Update{ID: 9001, Message: msg(2, 43, "more made-up for ops")})
 	waitFor(t, func() bool { return len(h.prompts()) == 2 })
 
 	byAgent := map[string]string{}
@@ -252,11 +254,11 @@ func TestServiceRelinkDeliversHeld(t *testing.T) {
 func TestServiceUnlinkDropRecent(t *testing.T) {
 	f := newFake(t)
 	h := newService(t, f)
-	h.Deliver = func(agent, text string) (Result, error) {
+	h.Deliver = func(agent, text string) (chatrule.Delivery, error) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.got = append(h.got, delivered{agent, text})
-		return Result{Queued: true, Position: 2}, nil
+		return chatrule.Delivery{Queued: true, Position: 2}, nil
 	}
 	if code, out := h.do(t, "POST", `{"op":"setup","token":"`+testToken+`"}`); code != 200 {
 		t.Fatal(out)
@@ -266,7 +268,7 @@ func TestServiceUnlinkDropRecent(t *testing.T) {
 	b := h.runOf("default").bridge
 	ctx := context.Background()
 	fw := msg(1, 42, "Made-up feedback about the receipt email.")
-	fw.Origin = &Origin{Type: "user", Date: 1794990000, SenderUser: &User{ID: 9, FirstName: "Sam", LastName: "Example"}}
+	fw.Origin = &botapi.Origin{Type: "user", Date: 1794990000, SenderUser: &botapi.User{ID: 9, FirstName: "Sam", LastName: "Example"}}
 	must(t, b.handle(ctx, fw))
 	b.CloseNow()
 	must(t, b.handle(ctx, msg(2, 77, "a stranger"))) // counted, not kept
@@ -395,7 +397,7 @@ func TestServiceAgentTitle(t *testing.T) {
 	if code, out := h.do(t, "POST", `{"op":"link","agent":"m4x8z1"}`); code != 200 || !strings.Contains(out, `"agentTitle":"Desk m4x8z1"`) {
 		t.Fatalf("link: %d %s", code, out)
 	}
-	h.Agent = func(id string) (AgentInfo, bool) { return AgentInfo{}, false } // it left the deck
+	h.Agent = func(id string) (chatrule.AgentInfo, bool) { return chatrule.AgentInfo{}, false } // it left the deck
 	if code, out := h.do(t, "GET", ""); code != 200 || !strings.Contains(out, `"agentTitle":"Desk m4x8z1"`) {
 		t.Fatalf("after it left: %d %s", code, out)
 	}

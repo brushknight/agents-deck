@@ -29,20 +29,12 @@ const (
 	latestTTL   = 15 * time.Minute
 )
 
-// The release catalogue's shapes and lookups are the domain's (domain/firmware).
-type (
-	USBID   = rule.USBID
-	OTA     = rule.OTA
-	Board   = rule.Board
-	Catalog = rule.Catalog
-)
-
 // Client reads the catalog and images of releases.
 type Client struct {
 	Releases releases.Source
 
 	mu       sync.Mutex
-	catalogs map[string]Catalog // by version, from signed releases
+	catalogs map[string]rule.Catalog // by version, from signed releases
 	latest   string
 	latestAt time.Time
 }
@@ -52,7 +44,7 @@ func New() *Client { return &Client{Releases: update.NewReleases()} }
 
 // Latest is the latest release's catalog. Without a release key it is read
 // against the unsigned checksums, for showing only: Image and OTAImage refuse.
-func (c *Client) Latest(ctx context.Context) (Catalog, error) {
+func (c *Client) Latest(ctx context.Context) (rule.Catalog, error) {
 	c.mu.Lock()
 	if c.latest != "" && time.Since(c.latestAt) < latestTTL {
 		cat, ok := c.catalogs[c.latest]
@@ -65,7 +57,7 @@ func (c *Client) Latest(ctx context.Context) (Catalog, error) {
 	}
 	rel, err := c.Releases.Latest(ctx)
 	if err != nil {
-		return Catalog{}, err
+		return rule.Catalog{}, err
 	}
 	cat, err := c.catalog(ctx, rel)
 	if err == nil && rel.Signed {
@@ -77,12 +69,12 @@ func (c *Client) Latest(ctx context.Context) (Catalog, error) {
 }
 
 // Catalog is one release's catalog; version "" or "latest" is the latest.
-func (c *Client) Catalog(ctx context.Context, version string) (Catalog, error) {
+func (c *Client) Catalog(ctx context.Context, version string) (rule.Catalog, error) {
 	_, cat, err := c.release(ctx, version)
 	return cat, err
 }
 
-func (c *Client) release(ctx context.Context, version string) (*releases.Release, Catalog, error) {
+func (c *Client) release(ctx context.Context, version string) (*releases.Release, rule.Catalog, error) {
 	var rel *releases.Release
 	var err error
 	if version == "" || version == "latest" {
@@ -91,13 +83,13 @@ func (c *Client) release(ctx context.Context, version string) (*releases.Release
 		rel, err = c.Releases.Release(ctx, version)
 	}
 	if err != nil {
-		return nil, Catalog{}, err
+		return nil, rule.Catalog{}, err
 	}
 	cat, err := c.catalog(ctx, rel)
 	return rel, cat, err
 }
 
-func (c *Client) catalog(ctx context.Context, rel *releases.Release) (Catalog, error) {
+func (c *Client) catalog(ctx context.Context, rel *releases.Release) (rule.Catalog, error) {
 	if rel.Signed {
 		c.mu.Lock()
 		cat, ok := c.catalogs[rel.Version]
@@ -108,29 +100,29 @@ func (c *Client) catalog(ctx context.Context, rel *releases.Release) (Catalog, e
 	}
 	b, err := c.Releases.Read(ctx, rel, ManifestFile, maxManifest)
 	if err != nil {
-		return Catalog{}, err
+		return rule.Catalog{}, err
 	}
 	cat, err := ParseManifest(b)
 	if err != nil {
-		return Catalog{}, err
+		return rule.Catalog{}, err
 	}
 	if v, err := updaterule.ParseVersion(cat.Version); err != nil || v.String() != rel.Version {
-		return Catalog{}, fmt.Errorf("%s is for version %q, the release is %s", ManifestFile, cat.Version, rel.Version)
+		return rule.Catalog{}, fmt.Errorf("%s is for version %q, the release is %s", ManifestFile, cat.Version, rel.Version)
 	}
 	for _, b := range cat.Boards {
 		if sum, ok := rel.Sums[b.File]; !ok || sum != b.SHA256 {
-			return Catalog{}, fmt.Errorf("%s: %s doesn't match SHA256SUMS", ManifestFile, b.File)
+			return rule.Catalog{}, fmt.Errorf("%s: %s doesn't match SHA256SUMS", ManifestFile, b.File)
 		}
 		if b.OTA != nil {
 			if sum, ok := rel.Sums[b.OTA.File]; !ok || sum != b.OTA.SHA256 {
-				return Catalog{}, fmt.Errorf("%s: %s doesn't match SHA256SUMS", ManifestFile, b.OTA.File)
+				return rule.Catalog{}, fmt.Errorf("%s: %s doesn't match SHA256SUMS", ManifestFile, b.OTA.File)
 			}
 		}
 	}
 	if rel.Signed {
 		c.mu.Lock()
 		if c.catalogs == nil {
-			c.catalogs = map[string]Catalog{}
+			c.catalogs = map[string]rule.Catalog{}
 		}
 		c.catalogs[rel.Version] = cat
 		c.mu.Unlock()
@@ -202,37 +194,37 @@ type manifestBoard struct {
 	Env        string          `json:"env"`
 	Version    string          `json:"version"`
 	Types      []string        `json:"types"`
-	USB        []USBID         `json:"usb"`
+	USB        []rule.USBID    `json:"usb"`
 	FlashSize  int64           `json:"flash_size"`
 	Wifi       *bool           `json:"wifi"`
 	Picture    string          `json:"picture"`
-	OTA        *OTA            `json:"ota"`
+	OTA        *rule.OTA       `json:"ota"`
 }
 
 // ParseManifest reads firmware-manifest.json.
-func ParseManifest(b []byte) (Catalog, error) {
+func ParseManifest(b []byte) (rule.Catalog, error) {
 	var m struct {
 		Version string          `json:"version"`
 		Boards  []manifestBoard `json:"boards"`
 	}
 	if err := json.Unmarshal(b, &m); err != nil {
-		return Catalog{}, fmt.Errorf("%s: %w", ManifestFile, err)
+		return rule.Catalog{}, fmt.Errorf("%s: %w", ManifestFile, err)
 	}
-	cat := Catalog{Version: m.Version}
+	cat := rule.Catalog{Version: m.Version}
 	seen := map[string]bool{}
 	for _, mb := range m.Boards {
 		if mb.Board == "" || mb.File == "" || len(mb.SHA256) != 64 {
-			return Catalog{}, fmt.Errorf("%s: a board without board, file or sha256", ManifestFile)
+			return rule.Catalog{}, fmt.Errorf("%s: a board without board, file or sha256", ManifestFile)
 		}
 		if seen[mb.Board] {
-			return Catalog{}, fmt.Errorf("%s: %s listed twice", ManifestFile, mb.Board)
+			return rule.Catalog{}, fmt.Errorf("%s: %s listed twice", ManifestFile, mb.Board)
 		}
 		seen[mb.Board] = true
 		off, err := parseOffset(mb.Offset)
 		if err != nil {
-			return Catalog{}, fmt.Errorf("%s: %s: %w", ManifestFile, mb.Board, err)
+			return rule.Catalog{}, fmt.Errorf("%s: %s: %w", ManifestFile, mb.Board, err)
 		}
-		b := Board{
+		b := rule.Board{
 			Board: mb.Board, Name: mb.Name, Chip: mb.ChipFamily, Types: mb.Types,
 			File: mb.File, Offset: off, Size: mb.Size, SHA256: strings.ToLower(mb.SHA256),
 			FlashSize: mb.FlashSize, Picture: mb.Picture, Version: mb.Version,
@@ -252,12 +244,12 @@ func ParseManifest(b []byte) (Catalog, error) {
 			b.Wifi = *mb.Wifi
 		}
 		for _, u := range mb.USB {
-			b.USB = append(b.USB, USBID{VID: strings.ToLower(u.VID), PID: strings.ToLower(u.PID)})
+			b.USB = append(b.USB, rule.USBID{VID: strings.ToLower(u.VID), PID: strings.ToLower(u.PID)})
 		}
 		// The release script writes an empty ota block for boards without one.
 		if mb.OTA != nil && mb.OTA.File != "" {
 			if len(mb.OTA.SHA256) != 64 {
-				return Catalog{}, fmt.Errorf("%s: %s: ota without sha256", ManifestFile, mb.Board)
+				return rule.Catalog{}, fmt.Errorf("%s: %s: ota without sha256", ManifestFile, mb.Board)
 			}
 			o := *mb.OTA
 			o.SHA256 = strings.ToLower(o.SHA256)

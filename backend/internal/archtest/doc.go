@@ -3,8 +3,7 @@
 // describes them.
 //
 // It has no code of its own. Run it with `go test ./internal/archtest`.
-// The layer of every package is in layers_test.go; the imports that break the
-// rules today, and may stay until the PR named beside them, are in
-// allowlist.txt. That list only shrinks: the test fails on an entry that is
-// no longer needed.
+// A package's layer is its folder (layers_test.go). The rules have no
+// exceptions: there is no allowlist, and an import that breaks a rule fails
+// the test.
 package archtest

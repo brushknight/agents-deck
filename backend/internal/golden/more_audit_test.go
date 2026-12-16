@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 )
 
@@ -171,7 +171,7 @@ func TestAuditMore(t *testing.T) {
 	l.step("web POST /admin/v1/settings", fmt.Sprint(l.d.web("POST", "/admin/v1/settings", `{}`).Code))
 	l.step("web GET /admin/v1/settings", fmt.Sprint(l.d.web("GET", "/admin/v1/settings", "").Code))
 	l.step("local DELETE /admin/v1/projects/p2docs", l.local("DELETE", "/admin/v1/projects/p2docs", ""))
-	l.step("network admin device POST /admin/v1/settings", fmt.Sprint(l.d.device(deviceOf[devices.Admin], "POST", "/admin/v1/settings", "").Code))
+	l.step("network admin device POST /admin/v1/settings", fmt.Sprint(l.d.device(deviceOf[access.Admin], "POST", "/admin/v1/settings", "").Code))
 
 	l.section("the socket's other writes: none is audited", newDeck(t, false))
 	l.step("POST /local/agents", l.local("POST", "/local/agents", `{"dir": "/work/new", "tool": "claude"}`, "id"))

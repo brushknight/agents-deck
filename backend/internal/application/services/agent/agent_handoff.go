@@ -10,6 +10,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/launcher"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -67,7 +68,7 @@ func (d *Lifecycle) Handoff(id, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	d.Store.Update(id, func(x *store.Entry) bool {
+	d.Store.Update(id, func(x *sessions.Entry) bool {
 		x.Account = to.Name
 		x.Transcript = path
 		x.TranscriptTail.Reset()
@@ -101,7 +102,7 @@ func (d *Lifecycle) StartResumed(sessionID, cwd, title, aiTitle, lastPrompt stri
 		title = filepath.Base(cwd)
 	}
 	id := store.NewID()
-	e := &store.Entry{Session: store.Tmux("a-" + id), SessionID: sessionID, Account: acc.Name, Transcript: transcript}
+	e := &sessions.Entry{Session: sessions.Tmux("a-" + id), SessionID: sessionID, Account: acc.Name, Transcript: transcript}
 	e.A = model.Agent{ID: id, Title: d.uniqueTitle(title), AITitle: aiTitle, Tool: "claude", Status: model.Starting,
 		Cwd: cwd, Folder: filepath.Base(cwd), LastPrompt: lastPrompt}
 	d.Store.Add(e)

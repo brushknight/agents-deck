@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/queue"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
@@ -25,14 +25,14 @@ import (
 // one is not typed while the guard holds, and goes in once it lets go.
 func TestQueueGuardFollowsAPromptSentAtOnce(t *testing.T) {
 	s, ctl, _ := newQueueServer(t, filepath.Join(t.TempDir(), "q.json"))
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "m7c2b9", Title: "notes", Status: model.Idle, Tool: "claude"}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "m7c2b9", Title: "notes", Status: model.Idle, Tool: "claude"}})
 	guard := &fakeHold{on: true}
 	s.Guard = guard
 	h := s.UnixHandler(nil)
 	if code, out := queuePrompt(t, h, "m7c2b9", "first", ""); code != http.StatusOK {
 		t.Fatalf("first: %d %v", code, out)
 	}
-	s.Store.Update("m7c2b9", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
+	s.Store.Update("m7c2b9", func(e *sessions.Entry) bool { e.SetStatus(model.Running); return true })
 	finish(s.Store, "m7c2b9") // its turn ran
 	s.deliver(time.Now())
 	if code, out := queuePrompt(t, h, "m7c2b9", "second", ""); code != http.StatusOK || out["status"] != "sent" {
@@ -42,7 +42,7 @@ func TestQueueGuardFollowsAPromptSentAtOnce(t *testing.T) {
 	if code, out := queuePrompt(t, h, "m7c2b9", "third", ""); code != http.StatusAccepted {
 		t.Fatalf("third: %d %v", code, out)
 	}
-	s.Store.Update("m7c2b9", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
+	s.Store.Update("m7c2b9", func(e *sessions.Entry) bool { e.SetStatus(model.Running); return true })
 	finish(s.Store, "m7c2b9")
 	now := time.Now()
 	s.deliver(now)
@@ -103,7 +103,7 @@ func TestQueueDirectSendGivesUpOnAHeldAgent(t *testing.T) {
 	defer func(d time.Duration) { dispatchWait = d }(dispatchWait)
 	dispatchWait = 50 * time.Millisecond
 	release := ctl.locks.Lock("a1")
-	doer := devices.Device{Name: "mcp:doer", Scope: devices.Act, As: access.Token("doer", "")}
+	doer := devices.Device{Name: "mcp:doer", Scope: access.Act, As: access.Token("doer", "")}
 	got := make(chan error, 1)
 	go func() {
 		_, err := toolSendPrompt(s, doer, mcpArgs{"agent_id": "a1", "text": "go", "mode": "queue"})
@@ -137,7 +137,7 @@ func TestQueueKeepsAPromptWhileTheAgentIsHeld(t *testing.T) {
 	ctl := &promptingCtl{}
 	s.Ctl = ctl
 	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"), filestore.JSON{})
-	s.Store.Update("a1", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
+	s.Store.Update("a1", func(e *sessions.Entry) bool { e.SetStatus(model.Running); return true })
 	s.Queue.Add("a1", "waiting already", "web", false)
 	release := ctl.locks.Lock("a1")
 	defer release()
@@ -198,7 +198,7 @@ func TestQueueCancelDoesntWaitForTheLock(t *testing.T) {
 // A queue-mode prompt typed in at once says so in its audit line.
 func TestQueueSentNowIsAudited(t *testing.T) {
 	s, _, _ := newQueueServer(t, filepath.Join(t.TempDir(), "q.json"))
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "m7c2b9", Title: "notes", Status: model.Idle, Tool: "claude"}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "m7c2b9", Title: "notes", Status: model.Idle, Tool: "claude"}})
 	if code, out := queuePrompt(t, s.UnixHandler(nil), "m7c2b9", "go", ""); code != http.StatusOK {
 		t.Fatalf("%d %v", code, out)
 	}

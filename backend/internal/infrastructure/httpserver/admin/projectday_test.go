@@ -6,8 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/project"
 )
 
 // mkdirs makes folders under root and returns them in full.
@@ -46,10 +47,10 @@ func TestDayOf(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sub, ".git"), []byte("gitdir: ../.git/modules/sub\n"), 0o600); err != nil {
 		t.Fatal(err) // a submodule: not a worktree
 	}
-	harbor := Project{ID: "p1", Name: "harbor", Folders: []string{ios, server, site}}
-	nested := Project{ID: "p2", Name: "harbor-watch", Folders: []string{watch}}
-	other := Project{ID: "p3", Name: "northwind", Folders: []string{northwind}}
-	idx := indexFolders([]Project{harbor, nested, other})
+	harbor := project.Project{ID: "p1", Name: "harbor", Folders: []string{ios, server, site}}
+	nested := project.Project{ID: "p2", Name: "harbor-watch", Folders: []string{watch}}
+	other := project.Project{ID: "p3", Name: "northwind", Folders: []string{northwind}}
+	idx := indexFolders([]project.Project{harbor, nested, other})
 	match := func(cwd string) (*model.Project, string) { m := matchFolder(idx, cwd); return m.ref, m.dir }
 
 	agents := []model.Agent{
@@ -87,7 +88,7 @@ func TestDayOf(t *testing.T) {
 	}
 
 	// A project with no agents: its folders, empty.
-	day = dayOf(Project{ID: "p4", Name: "kestrel", Folders: []string{"~/kestrel-not-here", "relative", "~/kestrel-not-here/"}}, agents, worked, gone, match, since)
+	day = dayOf(project.Project{ID: "p4", Name: "kestrel", Folders: []string{"~/kestrel-not-here", "relative", "~/kestrel-not-here/"}}, agents, worked, gone, match, since)
 	if len(day.Folders) != 1 || day.Folders[0].Folder != "~/kestrel-not-here" || day.Folders[0].Path == day.Folders[0].Folder || len(day.Folders[0].Agents) != 0 {
 		t.Errorf("no agents: %+v", day)
 	}
@@ -122,9 +123,9 @@ func TestProjectToday(t *testing.T) {
 	if code, out := r.do(t, "POST", "/admin/v1/projects", body(map[string]any{"name": "kestrel", "folder": d[2]})); code != 200 {
 		t.Fatalf("add: %d %v", code, out)
 	}
-	r.a.Store.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "login screen", Cwd: d[0]}})
-	r.a.Store.Update("a1", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
-	r.a.Store.Add(&store.Entry{A: model.Agent{ID: "a2", Title: "elsewhere", Cwd: root}})
+	r.a.Store.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "login screen", Cwd: d[0]}})
+	r.a.Store.Update("a1", func(e *sessions.Entry) bool { e.SetStatus(model.Running); return true })
+	r.a.Store.Add(&sessions.Entry{A: model.Agent{ID: "a2", Title: "elsewhere", Cwd: root}})
 
 	for _, key := range []string{"harbor", "HARBOR", id} {
 		code, out := r.do(t, "GET", "/admin/v1/projects/"+key+"/today", "")

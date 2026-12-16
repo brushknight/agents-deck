@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -46,7 +47,7 @@ func TestPromptClean(t *testing.T) {
 		mem := &memory.Terminal{}
 		d := &Daemon{Store: store.New(nil, "test", "0"), term: mem}
 		id := store.NewID()
-		e := &store.Entry{A: model.Agent{ID: id, Tool: "claude", Status: model.Idle}}
+		e := &sessions.Entry{A: model.Agent{ID: id, Tool: "claude", Status: model.Idle}}
 		e.TmuxName = "a-" + id
 		d.Store.Add(e)
 		mem.Start("a-"+id, "")
@@ -86,7 +87,7 @@ func TestPromptCleanWithoutTheKeys(t *testing.T) {
 	mem := &memory.Terminal{}
 	d := &Daemon{Store: store.New(nil, "test", "0"), term: noLineTerm{mem}}
 	id := store.NewID()
-	e := &store.Entry{A: model.Agent{ID: id, Tool: "claude", Status: model.Idle}}
+	e := &sessions.Entry{A: model.Agent{ID: id, Tool: "claude", Status: model.Idle}}
 	e.TmuxName = "a-" + id
 	d.Store.Add(e)
 	mem.Start("a-"+id, "")
@@ -106,7 +107,7 @@ func TestPromptCleanClearsTheLinesLeft(t *testing.T) {
 	mem := &memory.Terminal{}
 	d := &Daemon{Store: store.New(nil, "test", "0"), term: mem}
 	id := store.NewID()
-	e := &store.Entry{A: model.Agent{ID: id, Tool: "claude", Status: model.Idle}}
+	e := &sessions.Entry{A: model.Agent{ID: id, Tool: "claude", Status: model.Idle}}
 	e.TmuxName = "a-" + id
 	d.Store.Add(e)
 	mem.Start("a-"+id, "")
@@ -148,7 +149,7 @@ func TestPromptTypedPartly(t *testing.T) {
 		mem := &memory.Terminal{}
 		d := &Daemon{Store: store.New(nil, "test", "0"), term: enterFails{mem, paste}}
 		id := store.NewID()
-		e := &store.Entry{A: model.Agent{ID: id, Tool: "claude", Status: model.Idle}}
+		e := &sessions.Entry{A: model.Agent{ID: id, Tool: "claude", Status: model.Idle}}
 		e.TmuxName = "a-" + id
 		d.Store.Add(e)
 		mem.Start("a-"+id, "")
@@ -171,7 +172,7 @@ func TestPromptCleanTakesTheAgentLock(t *testing.T) {
 	mem := &memory.Terminal{}
 	d := &Daemon{Store: store.New(nil, "test", "0"), term: mem}
 	id := store.NewID()
-	e := &store.Entry{A: model.Agent{ID: id, Tool: "claude", Status: model.Idle}}
+	e := &sessions.Entry{A: model.Agent{ID: id, Tool: "claude", Status: model.Idle}}
 	e.TmuxName = "a-" + id
 	d.Store.Add(e)
 	mem.Start("a-"+id, "")

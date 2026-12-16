@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 )
 
 // errCase is one request that fails: on the network listener as a device
@@ -163,4 +163,4 @@ func TestErrors(t *testing.T) {
 	check(t, "errors-http.txt", tidy(b.String()))
 }
 
-var _ server.Controller = coreCtl{}
+var _ controller.Controller = coreCtl{}

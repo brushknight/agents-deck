@@ -17,6 +17,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/linkset"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hierarchyget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/linklist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
@@ -41,7 +42,7 @@ func newBus(t *testing.T, p Parts) (*bus.Bus, Parts) {
 	if p.Store == nil {
 		p.Store = store.New(nil, "test", "0")
 		for id, rank := range map[string]int{"lead": 80, "mid": 60, "low1": 50, "low2": 50, "peer": 60} {
-			p.Store.Add(&store.Entry{A: model.Agent{ID: id, Title: id + " title", Status: model.Idle}})
+			p.Store.Add(&sessions.Entry{A: model.Agent{ID: id, Title: id + " title", Status: model.Idle}})
 			if err := p.Store.SetRank(id, rank); err != nil {
 				t.Fatal(err)
 			}

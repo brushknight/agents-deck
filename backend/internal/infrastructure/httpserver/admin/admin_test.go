@@ -19,17 +19,22 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/autostart"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/pets"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/flash"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update/updatetest"
@@ -57,21 +62,21 @@ type fakeFlasher struct {
 	held    []bool
 	err     error
 	block   bool // wait for the context to end
-	chip    flash.Chip
+	chip    flasher.Chip
 }
 
-func (f *fakeFlasher) Probe(ctx context.Context, p serial.Info) (flash.Chip, error) {
+func (f *fakeFlasher) Probe(ctx context.Context, p serialports.Info) (flasher.Chip, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.probes++
 	f.held = append(f.held, f.heldNow())
 	if f.err != nil {
-		return flash.Chip{}, f.err
+		return flasher.Chip{}, f.err
 	}
 	return f.chip, nil
 }
 
-func (f *fakeFlasher) Write(ctx context.Context, p serial.Info, image io.Reader, size int64, offset uint32, prog flash.Progress) error {
+func (f *fakeFlasher) Write(ctx context.Context, p serialports.Info, image io.Reader, size int64, offset uint32, prog flasher.Progress) error {
 	f.mu.Lock()
 	f.writes++
 	f.held = append(f.held, f.heldNow())
@@ -127,32 +132,32 @@ func (l *fakeLogin) Registration() service.Registration {
 
 type fakeUpdater struct {
 	mu                       sync.Mutex
-	st                       update.State
+	st                       installer.State
 	checks, downloads, apply int
 }
 
-func (u *fakeUpdater) State() update.State { u.mu.Lock(); defer u.mu.Unlock(); return u.st }
-func (u *fakeUpdater) Check(context.Context) (update.State, error) {
+func (u *fakeUpdater) State() installer.State { u.mu.Lock(); defer u.mu.Unlock(); return u.st }
+func (u *fakeUpdater) Check(context.Context) (installer.State, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.checks++
-	if u.st.State == update.StateNone {
-		u.st.State, u.st.Version = update.StateAvailable, "0.3.0"
+	if u.st.State == updaterule.StateNone {
+		u.st.State, u.st.Version = updaterule.StateAvailable, "0.3.0"
 	}
 	return u.st, nil
 }
-func (u *fakeUpdater) Download(context.Context) (update.State, error) {
+func (u *fakeUpdater) Download(context.Context) (installer.State, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.downloads++
-	u.st.State = update.StateReady
+	u.st.State = updaterule.StateReady
 	return u.st, nil
 }
 func (u *fakeUpdater) Apply(context.Context) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.apply++
-	u.st.State = update.StateInstalling
+	u.st.State = updaterule.StateInstalling
 	return nil
 }
 
@@ -166,9 +171,9 @@ type fakeOTA struct {
 func (o *fakeOTA) OfferFirmware(dev, board, version string) error {
 	o.offered = append(o.offered, dev+" "+board+" "+version)
 	go func() {
-		for _, st := range []string{decklink.FirmwareOffered, decklink.FirmwareDownloading, decklink.FirmwareVerifying, decklink.FirmwareRestarting, o.end} {
+		for _, st := range []string{boardlink.FirmwareOffered, boardlink.FirmwareDownloading, boardlink.FirmwareVerifying, boardlink.FirmwareRestarting, o.end} {
 			time.Sleep(5 * time.Millisecond)
-			o.a.FirmwareChanged(decklink.FirmwareJob{Device: dev, Board: board, Version: version, State: st, Percent: 50, Error: "no room"})
+			o.a.FirmwareChanged(boardlink.FirmwareJob{Device: dev, Board: board, Version: version, State: st, Percent: 50, Error: "no room"})
 		}
 	}()
 	return nil
@@ -186,7 +191,7 @@ type rig struct {
 	a     *Admin
 	h     http.Handler
 	fl    *fakeFlasher
-	links []decklink.LinkInfo
+	links []boardlink.LinkInfo
 	image []byte
 	dir   string
 	rel   *updatetest.Server
@@ -222,7 +227,7 @@ func publish(s *updatetest.Server) []byte {
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	dir := t.TempDir()
-	r := &rig{dir: dir, fl: &fakeFlasher{chip: flash.Chip{Name: "ESP32-S3", MAC: "02:00:00:00:00:01", FlashSize: 16 << 20}}}
+	r := &rig{dir: dir, fl: &fakeFlasher{chip: flasher.Chip{Name: "ESP32-S3", MAC: "02:00:00:00:00:01", FlashSize: 16 << 20}}}
 	r.rel = updatetest.New(t)
 	r.image = publish(r.rel)
 	st := store.New(nil, "test-host", "0.1.0")
@@ -230,8 +235,8 @@ func newRig(t *testing.T) *rig {
 	r.a = &Admin{
 		Version: "0.1.0", Platform: "darwin/arm64", Install: "app", Started: time.Now().Add(-time.Hour),
 		Store: st, Devices: reg, Config: filepath.Join(dir, "config.json"), DataDir: dir, LogFile: filepath.Join(dir, "agentd.log"),
-		ListPorts: func() ([]serial.Info, error) {
-			return []serial.Info{
+		ListPorts: func() ([]serialports.Info, error) {
+			return []serialports.Info{
 				{Path: "/dev/cu.Bluetooth-Incoming-Port"},
 				{Path: newPort, VID: "303a", PID: "1001", Likely: "esp32-usb"},
 				{Path: usbPort, VID: "1a86", PID: "55d3", Likely: "ch340"},
@@ -239,23 +244,23 @@ func newRig(t *testing.T) *rig {
 		},
 		Flasher:  r.fl,
 		Firmware: &firmware.Client{Releases: r.rel.Releases(filepath.Join(dir, "releases"))},
-		Updater:  &fakeUpdater{st: update.State{State: update.StateNone, Current: "0.1.0", Install: "app"}},
+		Updater:  &fakeUpdater{st: installer.State{State: updaterule.StateNone, Current: "0.1.0", Install: "app"}},
 		// The unix socket's caller: this computer, holding admin.
 		Caller: func(*http.Request) access.Caller {
 			return access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
 		},
 	}
-	r.a.Links = func() []decklink.LinkInfo {
+	r.a.Links = func() []boardlink.LinkInfo {
 		r.lmu.Lock()
 		defer r.lmu.Unlock()
-		return append([]decklink.LinkInfo(nil), r.links...)
+		return append([]boardlink.LinkInfo(nil), r.links...)
 	}
 	// The Deck Link manager: it keeps a session (and so a status) on every
 	// registered port it is allowed to open.
-	r.a.PortStatus = func() []decklink.PortStatus {
-		var out []decklink.PortStatus
+	r.a.PortStatus = func() []boardlink.PortStatus {
+		var out []boardlink.PortStatus
 		for _, p := range r.a.LinkPorts(r.a.registeredPorts()) {
-			out = append(out, decklink.PortStatus{Path: p.Path, Baud: 115200, State: "waiting for the board"})
+			out = append(out, boardlink.PortStatus{Path: p.Path, Baud: 115200, State: "waiting for the board"})
 		}
 		return out
 	}
@@ -277,15 +282,15 @@ func (r *rig) do(t *testing.T, method, path, body string) (int, map[string]any) 
 	return w.Code, out
 }
 
-func (r *rig) waitJob(t *testing.T, id string) Job {
+func (r *rig) waitJob(t *testing.T, id string) fwsvc.Job {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if j, ok := r.a.jobs.get(id); ok && j.State != JobRunning {
+		if j, ok := r.a.jobs.get(id); ok && j.State != fwsvc.JobRunning {
 			return j
 		}
 	}
 	t.Fatalf("job %s still running", id)
-	return Job{}
+	return fwsvc.Job{}
 }
 
 // ---- system and settings --------------------------------------------------------------------
@@ -411,7 +416,7 @@ func TestPortsListedWithoutOpening(t *testing.T) {
 	if len(ports) != 2 {
 		t.Fatalf("the Bluetooth port isn't USB and isn't listed: %v", ports)
 	}
-	if s := portState(t, r, "cu.usbmodem9001")["state"]; s != PortNew {
+	if s := portState(t, r, "cu.usbmodem9001")["state"]; s != boarddesk.PortNew {
 		t.Errorf("state %v, want new", s)
 	}
 	for _, action := range []string{"identify", "flash"} {
@@ -424,13 +429,13 @@ func TestPortsListedWithoutOpening(t *testing.T) {
 	}
 	// Not mine: ignored, not new any more.
 	r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9002/forget", "")
-	if s := portState(t, r, "cu.usbmodem9002")["state"]; s != PortIgnored {
+	if s := portState(t, r, "cu.usbmodem9002")["state"]; s != boarddesk.PortIgnored {
 		t.Errorf("after forget: %v", s)
 	}
 	if code, _ := r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9001/register", ""); code != 200 {
 		t.Fatal("register")
 	}
-	if s := portState(t, r, "cu.usbmodem9001")["state"]; s != PortRegistered {
+	if s := portState(t, r, "cu.usbmodem9001")["state"]; s != boarddesk.PortRegistered {
 		t.Errorf("after register: %v", s)
 	}
 	if ps := r.a.registeredPorts(); len(ps) != 1 || ps[0].Path != newPort {
@@ -445,7 +450,7 @@ func TestPortsListedWithoutOpening(t *testing.T) {
 	if ps := r.a.registeredPorts(); len(ps) != 0 {
 		t.Errorf("still registered after forget: %v", ps)
 	}
-	if s := portState(t, r, "cu.usbmodem9001")["state"]; s != PortIgnored {
+	if s := portState(t, r, "cu.usbmodem9001")["state"]; s != boarddesk.PortIgnored {
 		t.Errorf("after forgetting a registered port: %v", s)
 	}
 }
@@ -471,7 +476,7 @@ func TestIdentifyProbe(t *testing.T) {
 		t.Error("the port wasn't handed back to the Deck Link manager")
 	}
 	// A board that doesn't answer: the BOOT/RST hint comes through.
-	r.fl.err = flash.ErrNoBootloader
+	r.fl.err = flasher.ErrNoBootloader
 	code, out = r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9001/identify", "")
 	if code != 502 || out["bootHelp"] != true || !strings.Contains(out["error"].(string), "BOOT") {
 		t.Errorf("no bootloader: %d %v", code, out)
@@ -482,7 +487,7 @@ func TestIdentifySession(t *testing.T) {
 	r := newRig(t)
 	r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9001/register", "")
 	d, _ := r.a.Devices.Board("aa:bb:cc:dd:ee:ff", "t4s3-panel", "0.1.0")
-	r.links = []decklink.LinkInfo{{Board: d.Name, Transport: decklink.OverSerial, Where: newPort, Approved: true}}
+	r.links = []boardlink.LinkInfo{{Board: d.Name, Transport: boardlink.OverSerial, Where: newPort, Approved: true}}
 	code, out := r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9001/identify", "")
 	if code != 200 || out["source"] != "session" {
 		t.Fatalf("identify: %d %v", code, out)
@@ -503,7 +508,7 @@ func TestFlash(t *testing.T) {
 		t.Fatalf("flash: %d %v", code, out)
 	}
 	j := r.waitJob(t, out["id"].(string))
-	if j.State != JobDone || j.Percent != 100 {
+	if j.State != fwsvc.JobDone || j.Percent != 100 {
 		t.Fatalf("job: %+v", j)
 	}
 	if !bytes.Equal(r.fl.image, r.image) || r.fl.offset != imageOff {
@@ -540,7 +545,7 @@ func TestFlashOneAtATimeAndCancel(t *testing.T) {
 	if code, _ := r.do(t, "POST", "/admin/v1/jobs/"+id+"/cancel", ""); code != 202 {
 		t.Errorf("cancel: %d", code)
 	}
-	if j := r.waitJob(t, id); j.State != JobCancelled {
+	if j := r.waitJob(t, id); j.State != fwsvc.JobCancelled {
 		t.Errorf("after cancel: %+v", j)
 	}
 	if r.a.held(newPort) {
@@ -550,11 +555,11 @@ func TestFlashOneAtATimeAndCancel(t *testing.T) {
 
 func TestFlashBootHelp(t *testing.T) {
 	r := newRig(t)
-	r.fl.err = flash.ErrNoBootloader
+	r.fl.err = flasher.ErrNoBootloader
 	r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9001/register", "")
 	_, out := r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9001/flash", `{"board":"t4s3"}`)
 	j := r.waitJob(t, out["id"].(string))
-	if j.State != JobFailed || !j.BootHelp || !strings.Contains(j.Error, "hold BOOT") {
+	if j.State != fwsvc.JobFailed || !j.BootHelp || !strings.Contains(j.Error, "hold BOOT") {
 		t.Errorf("job: %+v", j)
 	}
 }
@@ -584,7 +589,7 @@ func TestDevices(t *testing.T) {
 	r := newRig(t)
 	d, _ := r.a.Devices.Board("aa:bb:cc:dd:ee:01", "t4s3-panel", "0.1.0")
 	r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9002/register", "")
-	r.links = []decklink.LinkInfo{{Board: d.Name, Transport: decklink.OverSerial, Where: usbPort, Approved: true}}
+	r.links = []boardlink.LinkInfo{{Board: d.Name, Transport: boardlink.OverSerial, Where: usbPort, Approved: true}}
 	r.a.loadCatalog(context.Background())
 	_, sys := r.do(t, "GET", "/admin/v1/system", "")
 	if sys["boards"].(map[string]any)["pending"].(float64) != 1 {
@@ -614,16 +619,16 @@ func TestDevices(t *testing.T) {
 	if code != 202 {
 		t.Fatalf("update over USB: %d %v", code, job)
 	}
-	if j := r.waitJob(t, job["id"].(string)); j.State != JobDone || j.Kind != "board-update" {
+	if j := r.waitJob(t, job["id"].(string)); j.State != fwsvc.JobDone || j.Kind != "board-update" {
 		t.Errorf("job: %+v", j)
 	}
 	// On Wi-Fi without over-the-air in this build: a plain answer.
-	r.links = []decklink.LinkInfo{{Board: d.Name, Transport: decklink.OverWifi, Where: "192.0.2.7", Approved: true}}
+	r.links = []boardlink.LinkInfo{{Board: d.Name, Transport: boardlink.OverWifi, Where: "192.0.2.7", Approved: true}}
 	code, out = r.do(t, "POST", "/admin/v1/devices/"+d.Name+"/update", "")
-	if code != 501 || out["error"] != ErrNoOTA.Error() {
+	if code != 501 || out["error"] != boarddesk.ErrNoOTA.Error() {
 		t.Errorf("Wi-Fi without OTA: %d %v", code, out)
 	}
-	if !strings.Contains(ErrNoOTA.Error(), "over-the-air update is not available in this build") {
+	if !strings.Contains(boarddesk.ErrNoOTA.Error(), "over-the-air update is not available in this build") {
 		t.Error("the wording the integrator looks for")
 	}
 	// Not connected.
@@ -644,7 +649,7 @@ func TestDevices(t *testing.T) {
 
 func TestDeviceUpdateOverTheAir(t *testing.T) {
 	r := newRig(t)
-	ota := &fakeOTA{a: r.a, end: decklink.FirmwareDone}
+	ota := &fakeOTA{a: r.a, end: boardlink.FirmwareDone}
 	r.a.OTA = ota
 	// The release's board needs an over-the-air image for this.
 	img := bytes.Repeat([]byte{1}, 100)
@@ -656,21 +661,21 @@ func TestDeviceUpdateOverTheAir(t *testing.T) {
 	r.rel.Add("0.3.0", map[string][]byte{"agentctl_0.3.0_darwin_arm64.tar.gz": []byte("x"), "a.bin": img, "a.app.bin": app, firmware.ManifestFile: m})
 	d, _ := r.a.Devices.Board("aa:bb:cc:dd:ee:02", "t4s3-panel", "0.2.0")
 	r.a.Devices.Approve(d.Name)
-	r.links = []decklink.LinkInfo{{Board: d.Name, Transport: decklink.OverWifi, Where: "192.0.2.8", Approved: true}}
+	r.links = []boardlink.LinkInfo{{Board: d.Name, Transport: boardlink.OverWifi, Where: "192.0.2.8", Approved: true}}
 	code, out := r.do(t, "POST", "/admin/v1/devices/"+d.Name+"/update", "")
 	if code != 202 {
 		t.Fatalf("OTA: %d %v", code, out)
 	}
-	if j := r.waitJob(t, out["id"].(string)); j.State != JobDone || j.Percent != 100 {
+	if j := r.waitJob(t, out["id"].(string)); j.State != fwsvc.JobDone || j.Percent != 100 {
 		t.Errorf("job: %+v", j)
 	}
 	if len(ota.offered) != 1 || ota.offered[0] != d.Name+" t4s3 0.3.0" {
 		t.Errorf("offered: %v", ota.offered)
 	}
 	// A board that goes back to its old firmware: the job fails in words.
-	ota.end = decklink.FirmwareRolledBack
+	ota.end = boardlink.FirmwareRolledBack
 	_, out = r.do(t, "POST", "/admin/v1/devices/"+d.Name+"/update", "")
-	if j := r.waitJob(t, out["id"].(string)); j.State != JobFailed || !strings.Contains(j.Error, "went back") {
+	if j := r.waitJob(t, out["id"].(string)); j.State != fwsvc.JobFailed || !strings.Contains(j.Error, "went back") {
 		t.Errorf("rolled back: %+v", j)
 	}
 }
@@ -710,7 +715,7 @@ func TestUpdateApplyAndLoop(t *testing.T) {
 	if code != 202 {
 		t.Fatalf("apply: %d %v", code, out)
 	}
-	if j := r.waitJob(t, out["id"].(string)); j.State != JobDone {
+	if j := r.waitJob(t, out["id"].(string)); j.State != fwsvc.JobDone {
 		t.Errorf("apply job: %+v", j)
 	}
 	// The check above may still be downloading in the background: read under the lock.
@@ -756,13 +761,13 @@ func TestUpdateRefusedWithoutReleaseKey(t *testing.T) {
 	r := newRig(t)
 	rel := r.rel.Releases(filepath.Join(r.dir, "nokey2"))
 	rel.Key = nil
-	up := &update.Updater{Current: "0.1.0", Kind: update.KindArchive, GOOS: "darwin", GOARCH: "arm64", Releases: rel}
+	up := &update.Updater{Current: "0.1.0", Kind: updaterule.KindArchive, GOOS: "darwin", GOARCH: "arm64", Releases: rel}
 	r.a.Updater = up
 	if code, _ := r.do(t, "POST", "/admin/v1/update/check", ""); code != 200 {
 		t.Fatal("check")
 	}
 	_, st := r.do(t, "GET", "/admin/v1/update", "")
-	if st["state"] != update.StateDisabled || !strings.Contains(st["message"].(string), "release key") {
+	if st["state"] != updaterule.StateDisabled || !strings.Contains(st["message"].(string), "release key") {
 		t.Errorf("state: %v", st)
 	}
 	if code, out := r.do(t, "POST", "/admin/v1/update/apply", ""); code != 409 {
@@ -775,11 +780,11 @@ func TestUpdateRefusedWithoutReleaseKey(t *testing.T) {
 func TestDiagnosticsLeaveOutNames(t *testing.T) {
 	r := newRig(t)
 	home, _ := os.UserHomeDir()
-	r.a.Store.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "payments-refactor", Tool: "claude", Status: model.Idle,
+	r.a.Store.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "payments-refactor", Tool: "claude", Status: model.Idle,
 		Cwd: "/Users/alice/dev/acme-secret", Folder: "acme-secret", Branch: "fix-billing", LastPrompt: "rotate the stripe keys"}})
 	d, _ := r.a.Devices.Board("aa:bb:cc:dd:ee:04", "t4s3-panel", "0.2.0")
 	r.a.setLabel(d.Name, "Kitchen panel")
-	r.a.Devices.AddNetwork("alices-phone", devices.View, "01", "ff")
+	r.a.Devices.AddNetwork("alices-phone", access.View, "01", "ff")
 	r.a.WifiSSID = func() string { return "AcmeGuest" }
 	r.a.loadCatalog(context.Background())
 	log := strings.Join([]string{
@@ -851,7 +856,7 @@ func TestJobsEventsStream(t *testing.T) {
 
 func TestOTASourceBoardTypes(t *testing.T) {
 	r := newRig(t)
-	src := OTASource{Client: r.a.Firmware.(*firmware.Client)}
+	src := boarddesk.OTASource{Client: r.a.Firmware.(*firmware.Client)}
 	types, err := src.BoardTypes(context.Background(), "t4s3")
 	if err != nil || len(types) != 1 || types[0] != "t4s3-panel" {
 		t.Errorf("types %v, %v", types, err)
@@ -867,7 +872,7 @@ func TestTrayAutostartFollowsStartAtLogin(t *testing.T) {
 	home := t.TempDir()
 	src := filepath.Join(home, "launcher.desktop")
 	os.WriteFile(src, []byte("[Desktop Entry]\nType=Application\nName=agents deck\nExec=/opt/agents-deck/agents-deck\n"), 0o644)
-	r.a.Tray = &TrayAutostart{Home: home, Sources: []string{src}}
+	r.a.Tray = &autostart.Tray{Home: home, Sources: []string{src}}
 	r.do(t, "PATCH", "/admin/v1/settings", `{"startAtLogin":true}`)
 	b, err := os.ReadFile(filepath.Join(home, ".config", "autostart", autostart.Desktop))
 	if err != nil || !strings.Contains(string(b), "Exec=/opt/agents-deck/agents-deck --background\n") || !strings.Contains(string(b), "X-GNOME-Autostart-enabled=true") {
@@ -880,7 +885,7 @@ func TestTrayAutostartFollowsStartAtLogin(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".config", "autostart", autostart.Desktop)); err == nil {
 		t.Error("turning it off leaves the tray app's entry")
 	}
-	r.a.Tray = &TrayAutostart{Home: home, Sources: []string{filepath.Join(home, "none")}}
+	r.a.Tray = &autostart.Tray{Home: home, Sources: []string{filepath.Join(home, "none")}}
 	if _, s := r.do(t, "GET", "/admin/v1/settings", ""); s["trayAtLogin"] != nil {
 		t.Error("no tray app installed: no trayAtLogin")
 	}

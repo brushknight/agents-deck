@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"github.com/brushknight/agents-deck/backend/internal/domain/project"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +19,7 @@ func TestMatchFolder(t *testing.T) {
 	}
 	in := func(p ...string) string { return filepath.Join(append([]string{home}, p...)...) }
 	sep := string(filepath.Separator)
-	list := []Project{
+	list := []project.Project{
 		{ID: "p1", Name: "harbor-ios", Folders: []string{"~/dev/app/ios"}}, // before its parent: the order doesn't decide depth
 		{ID: "p2", Name: "harbor", Folders: []string{"~/dev/app", in("dev", "app-web") + "/"}},
 		{ID: "p3", Name: "northwind", Folders: []string{in("srv", "northwind")}},

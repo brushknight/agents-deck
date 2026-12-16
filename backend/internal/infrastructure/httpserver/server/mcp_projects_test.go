@@ -6,22 +6,25 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // fakeBook records what the project tools pass on.
 type fakeBook struct {
-	list    []ProjectInfo
-	created []ProjectInfo
-	changed map[string]ProjectChange
+	list    []controller.ProjectInfo
+	created []controller.ProjectInfo
+	changed map[string]controller.ProjectChange
 	removed []string
-	started []ProjectStartOpts
+	started []controller.ProjectStartOpts
 }
 
-func (f *fakeBook) ListProjects() []ProjectInfo { return append([]ProjectInfo(nil), f.list...) }
-func (f *fakeBook) CreateProject(p ProjectInfo) (ProjectInfo, error) {
+func (f *fakeBook) ListProjects() []controller.ProjectInfo {
+	return append([]controller.ProjectInfo(nil), f.list...)
+}
+func (f *fakeBook) CreateProject(p controller.ProjectInfo) (controller.ProjectInfo, error) {
 	if len(p.Folders) == 0 {
 		return p, errors.New("give the project's folder")
 	}
@@ -29,19 +32,19 @@ func (f *fakeBook) CreateProject(p ProjectInfo) (ProjectInfo, error) {
 	p.ID = "p00000001"
 	return p, nil
 }
-func (f *fakeBook) ChangeProject(project string, c ProjectChange) (ProjectInfo, error) {
+func (f *fakeBook) ChangeProject(project string, c controller.ProjectChange) (controller.ProjectInfo, error) {
 	if f.changed == nil {
-		f.changed = map[string]ProjectChange{}
+		f.changed = map[string]controller.ProjectChange{}
 	}
 	f.changed[project] = c
-	return ProjectInfo{ID: "p0a1b2c3d", Name: project}, nil
+	return controller.ProjectInfo{ID: "p0a1b2c3d", Name: project}, nil
 }
-func (f *fakeBook) StartInProject(project string, o ProjectStartOpts) (ProjectStartedAgent, error) {
+func (f *fakeBook) StartInProject(project string, o controller.ProjectStartOpts) (controller.ProjectStartedAgent, error) {
 	if project != "harbor" {
-		return ProjectStartedAgent{}, errors.New("no project called " + project)
+		return controller.ProjectStartedAgent{}, errors.New("no project called " + project)
 	}
 	f.started = append(f.started, o)
-	return ProjectStartedAgent{ID: "new1", Project: "harbor", Folder: "/work/harbor", Tool: "codex"}, nil
+	return controller.ProjectStartedAgent{ID: "new1", Project: "harbor", Folder: "/work/harbor", Tool: "codex"}, nil
 }
 func (f *fakeBook) RemoveProject(project string) error {
 	f.removed = append(f.removed, project)
@@ -59,9 +62,9 @@ func TestMCPProjectTools(t *testing.T) {
 		t.Errorf("no project service: %v %s", isErr, text)
 	}
 
-	book := &fakeBook{list: []ProjectInfo{{ID: "p0a1b2c3d", Name: "harbor", Folders: []string{"/work/harbor"}}, {ID: "p11111111", Name: "quay", Folders: []string{"/work/quay"}}}}
+	book := &fakeBook{list: []controller.ProjectInfo{{ID: "p0a1b2c3d", Name: "harbor", Folders: []string{"/work/harbor"}}, {ID: "p11111111", Name: "quay", Folders: []string{"/work/quay"}}}}
 	s.Projects = book
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "h1", Title: "h1", Status: model.Idle, Tool: "claude", Cwd: "/work/harbor"}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "h1", Title: "h1", Status: model.Idle, Tool: "claude", Cwd: "/work/harbor"}})
 	s.DeckModel().Projects = readdeck.ProjectFunc(func(cwd string) (*model.Project, string) {
 		if strings.HasPrefix(cwd, "/work/harbor") {
 			return &model.Project{ID: "p0a1b2c3d", Name: "harbor"}, "/work/harbor"
@@ -70,7 +73,7 @@ func TestMCPProjectTools(t *testing.T) {
 	})
 	_, out = rpc(h, "/mcp", tok["looker"], call("list_projects", nil))
 	text, isErr := toolText(t, out)
-	var list struct{ Projects []ProjectInfo }
+	var list struct{ Projects []controller.ProjectInfo }
 	if err := json.Unmarshal([]byte(text), &list); err != nil || isErr || len(list.Projects) != 2 || list.Projects[0].Agents != 1 || list.Projects[1].Agents != 0 {
 		t.Fatalf("list_projects: %v %s", err, text)
 	}

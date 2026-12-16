@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
@@ -88,7 +89,7 @@ func play(st *store.Store, s *scripted.Script, now func() time.Time) *Demo {
 	d := &Demo{St: st, Steady: s.Steady, Name: s.Name, Now: now, script: s}
 	at := d.now()
 	for _, a := range s.Fleet(at) {
-		st.Add(&store.Entry{A: a.Agent})
+		st.Add(&sessions.Entry{A: a.Agent})
 		st.Update(a.Agent.ID, a.Settle.Apply)
 		d.terminal(a.Agent.ID)
 	}
@@ -131,7 +132,7 @@ func (d *Demo) terminal(id string) terminal.Handle {
 
 // heard is what the agent's terminal got since the deck last looked, as the
 // agent takes it (scripted.Script.Heard).
-func (d *Demo) heard(e *store.Entry) bool {
+func (d *Demo) heard(e *sessions.Entry) bool {
 	return d.script.Heard(d.term.Got(e.A.ID), d.now()).Apply(e)
 }
 
@@ -180,7 +181,7 @@ func (d *Demo) Answer(id, promptID, key string) error {
 	}
 	h := d.terminal(id)
 	var err error
-	ok := d.St.Update(id, func(e *store.Entry) bool {
+	ok := d.St.Update(id, func(e *sessions.Entry) bool {
 		var o model.Option
 		if o, err = agent.CheckTypedAnswer(e.A.Status, e.A.Waiting, promptID, key); err != nil {
 			return false
@@ -206,7 +207,7 @@ func (d *Demo) Focus(id string) error {
 	if err := d.term.Focus(d.terminal(id)); err != nil {
 		return err
 	}
-	d.St.Each(func(e *store.Entry) bool {
+	d.St.Each(func(e *sessions.Entry) bool {
 		f := e.A.ID == id
 		if e.A.Focused == f && !(f && e.A.Unseen) {
 			return false
@@ -229,7 +230,7 @@ func (d *Demo) Interrupt(id string) error {
 	}
 	h := d.terminal(id)
 	var err error
-	if !d.St.Update(id, func(e *store.Entry) bool {
+	if !d.St.Update(id, func(e *sessions.Entry) bool {
 		if err = d.term.Send(h, "", terminal.Escape); err != nil {
 			return false
 		}
@@ -268,7 +269,7 @@ func (d *Demo) take(id, text string, how prompt.SendMode) error {
 	}
 	h := d.terminal(id)
 	err := apperrors.ErrAgentNotFound
-	d.St.Update(id, func(e *store.Entry) bool {
+	d.St.Update(id, func(e *sessions.Entry) bool {
 		if _, err = agent.CanTakePrompt(target(*e), how); err != nil {
 			return false
 		}
@@ -285,12 +286,12 @@ func (d *Demo) take(id, text string, how prompt.SendMode) error {
 
 // target is what the prompt rule reads of a demo agent. The demo keeps
 // every agent's status, so it is always trusted.
-func target(e store.Entry) agent.Target {
+func target(e sessions.Entry) agent.Target {
 	return agent.Target{Status: e.A.Status, Tool: e.A.Tool, Trusted: true, ReadOnly: e.A.External && e.A.App == ""}
 }
 
 func (d *Demo) Resume(id string) error {
-	if !d.St.Update(id, func(e *store.Entry) bool { e.Apply(agent.Done); e.A.Resumable = false; return true }) {
+	if !d.St.Update(id, func(e *sessions.Entry) bool { e.Apply(agent.Done); e.A.Resumable = false; return true }) {
 		return apperrors.ErrAgentNotFound
 	}
 	return nil
@@ -315,7 +316,7 @@ func (d *Demo) RestoreJSON(ids []string) any {
 			}
 			continue
 		}
-		d.St.Update(e.A.ID, func(x *store.Entry) bool {
+		d.St.Update(e.A.ID, func(x *sessions.Entry) bool {
 			x.Apply(agent.Done)
 			x.A.Lost, x.A.Resumable = false, false
 			return true

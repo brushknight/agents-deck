@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 )
@@ -33,7 +33,7 @@ func TestBrokenConfigNoEditSent(t *testing.T) {
 	go srv.Serve(l)
 	t.Cleanup(func() { srv.Close() })
 
-	edit := httpserver.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}
+	edit := local.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}
 	for name, body := range map[string]string{"null": "null", "a wrong type": `{"deviceAddr": 7341}`, "cut short": `{"term": "iterm",`} {
 		if err := os.WriteFile(filepath.Join(paths.Data(), "config.json"), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -63,7 +63,7 @@ func TestServiceKeepsAFileBrokenLater(t *testing.T) {
 	}
 	for name, body := range map[string]string{"null": "null", "a wrong type": `{"deviceAddr": 7341, "term": "iterm"}`} {
 		os.WriteFile(path, []byte(body), 0o600)
-		if _, err := applyConfigEdit(httpserver.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}); err == nil {
+		if _, err := applyConfigEdit(local.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}); err == nil {
 			t.Errorf("%s: edited", name)
 		}
 		if b, _ := os.ReadFile(path); string(b) != body {

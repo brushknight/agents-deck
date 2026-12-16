@@ -10,6 +10,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	device "github.com/brushknight/agents-deck/backend/internal/application/services/device"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // demoBluetooth is Bluetooth in serve --demo: boards appear one by one while
@@ -107,7 +108,7 @@ func (b *demoBluetooth) Seen(id string) (bluetooth.Nearby, bool) {
 	return bluetooth.Nearby{}, false
 }
 
-func (b *demoBluetooth) Add(ctx context.Context, id string, scope devices.Scope, prog bluetooth.Progress) (devices.Device, error) {
+func (b *demoBluetooth) Add(ctx context.Context, id string, scope access.Scope, prog bluetooth.Progress) (devices.Device, error) {
 	n, ok := b.Seen(id)
 	if !ok {
 		return devices.Device{}, errors.New("no such board nearby: scan first")

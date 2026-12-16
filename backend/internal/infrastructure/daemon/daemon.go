@@ -230,8 +230,8 @@ func (d *Daemon) tick(n int) {
 	// lock; the lock is held only to fold them in.
 	pre := d.readAhead(n, live)
 	var died []string
-	var gone []store.Entry // copies: remember writes history.json after the lock
-	d.Store.Each(func(e *store.Entry) bool {
+	var gone []sessions.Entry // copies: remember writes history.json after the lock
+	d.Store.Each(func(e *sessions.Entry) bool {
 		if e.External {
 			return false // mirrored by WatchCodex
 		}
@@ -376,7 +376,7 @@ func (d *Daemon) readAhead(n int, live map[string]bool) map[string]ahead {
 // an agent: only for tools without a transcript (a shell, Codex, Gemini or
 // opencode started here), and not the output of starting up (a shell's first
 // prompt is not something you did).
-func tmuxActive(e store.Entry, at time.Time) bool {
+func tmuxActive(e sessions.Entry, at time.Time) bool {
 	if e.A.Tool == "claude" || e.Transcript != "" || at.IsZero() {
 		return false
 	}
@@ -415,14 +415,14 @@ func (d *Daemon) enableFocusReports(list []tmux.Client) {
 // its Claude Code process started) and follows them in its status: an agent
 // whose main thread is between turns runs while any are left, and is idle
 // (unseen) once the last one is done. Call it only while the process lives.
-func (d *Daemon) subagents(e *store.Entry, since time.Time) bool {
+func (d *Daemon) subagents(e *sessions.Entry, since time.Time) bool {
 	changed := setSubagents(e, since)
 	return claude.FollowSubagents(e) || changed
 }
 
 // lookedAt clears unseen when the agent's terminal is the focused one: you
 // see what it finished. It reports whether the agent changed.
-func lookedAt(e *store.Entry, focused bool) bool {
+func lookedAt(e *sessions.Entry, focused bool) bool {
 	if !focused || !e.A.Unseen {
 		return false
 	}
@@ -431,7 +431,7 @@ func lookedAt(e *store.Entry, focused bool) bool {
 }
 
 // setSubagents reads the session's working subagents into the agent.
-func setSubagents(e *store.Entry, since time.Time) bool {
+func setSubagents(e *sessions.Entry, since time.Time) bool {
 	return claude.PutSubagents(e, claude.Subagents(e.Transcript, since, time.Now()))
 }
 
@@ -452,7 +452,7 @@ func (d *Daemon) exitedTTL() time.Duration {
 // its screen: answers typed in the terminal move a form along, and a
 // question answered or cancelled there closes the prompt (cancelling fires
 // no hook). It reports whether the agent changed.
-func (d *Daemon) askOnScreen(e *store.Entry) bool {
+func (d *Daemon) askOnScreen(e *sessions.Entry) bool {
 	if e.A.Waiting.Kind != "question" || time.Since(e.A.StatusSince) < formSettle {
 		return false // permissions have their own reading; a new dialog may not be drawn yet
 	}
@@ -474,7 +474,7 @@ func (d *Daemon) askOnScreen(e *store.Entry) bool {
 
 // scanMenu turns an on-screen arrow-key menu into a prompt, and clears the
 // prompt again once the menu is gone.
-func (d *Daemon) scanMenu(e *store.Entry) bool {
+func (d *Daemon) scanMenu(e *sessions.Entry) bool {
 	title, opts, ok := claude.ParseCursorMenu(d.screens.read(e.TmuxName, 0))
 	switch {
 	case ok && !e.Menu:
@@ -512,7 +512,7 @@ func (d *Daemon) Hook(agentID string, body []byte) error {
 	if cur, ok := d.Store.Get(agentID); ok {
 		read = claude.ReadForHook(cur, ev)
 	}
-	if !d.Store.Update(agentID, func(e *store.Entry) bool {
+	if !d.Store.Update(agentID, func(e *sessions.Entry) bool {
 		var changed bool
 		changed, scan = claude.ApplyRead(e, ev, read)
 		lookedAt(e, front != "" && front == e.TmuxName) // finished while you were watching it
@@ -532,7 +532,7 @@ func (d *Daemon) Hook(agentID string, body []byte) error {
 					continue
 				}
 				screen := d.capture(e, 40) // outside the store's lock
-				d.Store.Update(agentID, func(e *store.Entry) bool {
+				d.Store.Update(agentID, func(e *sessions.Entry) bool {
 					return e.A.Waiting != nil && claude.RefineOptions(e.A.Waiting, screen)
 				})
 			}
@@ -579,7 +579,7 @@ func (d *Daemon) Answer(id, promptID, key string) error {
 func (d *Daemon) stampActive(id string, err error) error {
 	if err == nil {
 		now := time.Now().UTC()
-		d.Store.Update(id, func(e *store.Entry) bool { return e.MarkActive(now) })
+		d.Store.Update(id, func(e *sessions.Entry) bool { return e.MarkActive(now) })
 	}
 	return err
 }
@@ -604,7 +604,7 @@ func (d *Daemon) answer(id, promptID, key string) error {
 	var form bool
 	text := key
 	err := errors.New("")
-	ok := d.Store.Update(id, func(e *store.Entry) bool {
+	ok := d.Store.Update(id, func(e *sessions.Entry) bool {
 		p := e.A.Waiting
 		var o model.Option
 		if o, err = agent.CheckTypedAnswer(e.A.Status, p, promptID, key); err != nil {
@@ -653,7 +653,7 @@ func (d *Daemon) answer(id, promptID, key string) error {
 		return err
 	}
 	log.Printf("answered %s prompt %s with option %s", id, promptID, key)
-	d.Store.Update(id, func(e *store.Entry) bool {
+	d.Store.Update(id, func(e *sessions.Entry) bool {
 		if e.A.Waiting == nil || e.A.Waiting.ID != promptID {
 			return false
 		}
@@ -688,7 +688,7 @@ func (d *Daemon) interrupt(id string) error {
 	if err := d.tmuxTerm().Send(tmuxHandle(e), "", terminal.Escape); err != nil {
 		return err
 	}
-	d.Store.Update(id, func(e *store.Entry) bool {
+	d.Store.Update(id, func(e *sessions.Entry) bool {
 		if agent.EscapeStops(e.A.Status) {
 			e.Apply(agent.Done)
 			return true
@@ -723,7 +723,7 @@ func (d *Daemon) Focus(id string) error {
 	}
 	d.lastFocus = time.Now()
 	d.mu.Unlock()
-	d.Store.Update(id, func(e *store.Entry) bool {
+	d.Store.Update(id, func(e *sessions.Entry) bool {
 		was := e.A.Unseen
 		e.A.Unseen = false
 		return was

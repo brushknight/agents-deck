@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
@@ -119,7 +120,7 @@ func pair(t *testing.T) (a, b *deck, ra, rb *relay, ran map[*deck]*[]string) {
 		list := &[]string{}
 		ran[d] = list
 		d.s.Node.Dir = d.dir
-		d.s.Node.Exec = func(from devices.Device, c node.Call) (int, []byte) {
+		d.s.Node.Exec = func(from devices.Device, c machines.Call) (int, []byte) {
 			mu.Lock()
 			*list = append(*list, string(c.Body))
 			mu.Unlock()
@@ -276,7 +277,7 @@ func TestOutboxSameKeyRunsOnce(t *testing.T) {
 	a, b, _, _, ran := pair(t)
 	_ = a
 	studio, _ := b.s.Devices.Get("studio")
-	body, _ := json.Marshal(map[string]any{"calls": []node.Call{{Key: "k1", Seq: 1, By: "local", Method: "POST", Path: "/v1/test", Body: []byte(`"once"`)}}})
+	body, _ := json.Marshal(map[string]any{"calls": []machines.Call{{Key: "k1", Seq: 1, By: "local", Method: "POST", Path: "/v1/test", Body: []byte(`"once"`)}}})
 	for range 2 {
 		w := httptest.NewRecorder()
 		b.s.Node.ServeOutbox(w, httptest.NewRequest("POST", "/node/v1/outbox", bytes.NewReader(body)), studio)

@@ -12,7 +12,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 )
@@ -165,7 +165,7 @@ func TestAuditHTTP(t *testing.T) {
 			who := via
 			switch via {
 			case "network":
-				who = deviceOf[devices.Admin]
+				who = deviceOf[access.Admin]
 				code = d.device(who, a.method, path, a.body).Code
 			case "web":
 				code = d.web(a.method, path, a.body).Code
@@ -183,7 +183,7 @@ func TestAuditHTTP(t *testing.T) {
 		}
 	}
 	d := newDeck(t, false)
-	w := d.device(deviceOf[devices.View], "POST", "/v1/agents/"+idle+"/focus", "")
+	w := d.device(deviceOf[access.View], "POST", "/v1/agents/"+idle+"/focus", "")
 	fmt.Fprintf(&b, "== refused: focus from a view device\nnetwork %d %s\n%s", w.Code, body(w.Body.Bytes()),
 		strings.Join(canon(d.trail(t, &ids{}), "", ""), ""))
 	check(t, "audit-http.txt", tidy(b.String()))
@@ -218,7 +218,7 @@ type board struct {
 const boardName = "oled-tile-001122"
 
 // plugIn starts a Deck Link session for a board, approved at scope sc.
-func plugIn(t *testing.T, d *deck, sc devices.Scope) *board {
+func plugIn(t *testing.T, d *deck, sc access.Scope) *board {
 	t.Helper()
 	b := helloOn(t, d, "")
 	if w := b.next().GetWelcome(); w.GetDeviceName() != boardName {
@@ -228,7 +228,7 @@ func plugIn(t *testing.T, d *deck, sc devices.Scope) *board {
 		t.Fatal(err)
 	}
 	b.next() // welcome, approved (view)
-	if sc != devices.View {
+	if sc != access.View {
 		if err := d.srv.Devices.SetScope(boardName, sc); err != nil {
 			t.Fatal(err)
 		}
@@ -323,7 +323,7 @@ func TestAuditDeckLink(t *testing.T) {
 		d := newDeck(t, false)
 		n := &ids{}
 		_, qid := a.prepare(d, n)
-		bd := plugIn(t, d, devices.Admin)
+		bd := plugIn(t, d, access.Admin)
 		d.trail(t, n)
 		res := bd.reply(bd.send(a.frame(qid)))
 		got := d.trail(t, n)
@@ -333,14 +333,14 @@ func TestAuditDeckLink(t *testing.T) {
 		hn := &ids{}
 		path, _ := a.prepare(h, hn)
 		h.trail(t, hn)
-		h.device(deviceOf[devices.Admin], a.method, path, a.body)
+		h.device(deviceOf[access.Admin], a.method, path, a.body)
 		want := strings.Join(h.trail(t, hn), "\n")
-		if g := strings.ReplaceAll(strings.Join(got, "\n"), boardName, deviceOf[devices.Admin]); g != want {
+		if g := strings.ReplaceAll(strings.Join(got, "\n"), boardName, deviceOf[access.Admin]); g != want {
 			t.Errorf("%s: Deck Link wrote\n%s\nthe network listener\n%s", a.name, g, want)
 		}
 	}
 	d := newDeck(t, false)
-	bd := plugIn(t, d, devices.View)
+	bd := plugIn(t, d, access.View)
 	d.trail(t, &ids{})
 	res := bd.reply(bd.send(&linkpb.Frame{Body: &linkpb.Frame_Focus{Focus: &linkpb.Focus{AgentId: idle}}}))
 	fmt.Fprintf(&b, "%-36s %s\n%s", "refused, focus from a view board:", res, strings.Join(canon(d.trail(t, &ids{}), "", ""), ""))
@@ -437,7 +437,7 @@ func TestAuditMCP(t *testing.T) {
 				args[k] = v
 			}
 			d.trail(t, n)
-			text, isErr := d.mcp(tokenOf[devices.Admin], via, a.tool, args)
+			text, isErr := d.mcp(tokenOf[access.Admin], via, a.tool, args)
 			where := "/mcp"
 			if via != "" {
 				where = "/local/mcp as " + via
@@ -461,7 +461,7 @@ func TestAuditMCP(t *testing.T) {
 		}
 	}
 	d := newDeck(t, false)
-	text, _ := d.mcp(tokenOf[devices.View], "", "interrupt", map[string]any{"agent_id": busy})
+	text, _ := d.mcp(tokenOf[access.View], "", "interrupt", map[string]any{"agent_id": busy})
 	fmt.Fprintf(&b, "== refused: interrupt with a view token\n/mcp: error: %s\n%s", text, strings.Join(canon(d.trail(t, &ids{}), "", ""), ""))
 	check(t, "audit-mcp.txt", tidy(b.String()))
 }

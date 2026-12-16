@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 )
 
 func text(s string) string { return fmt.Sprintf(`{"type":"text","text":%q}`, s) }
@@ -21,7 +21,7 @@ func TestTailLastAnswer(t *testing.T) {
 		f.Close()
 	}
 	t0 := time.Date(2026, 3, 2, 10, 0, 0, 0, time.UTC)
-	e := &store.Entry{Transcript: path}
+	e := &sessions.Entry{Transcript: path}
 
 	// A turn: text before a tool call is not the answer, the text after the
 	// last one is. One message written a block per line counts as one.
@@ -61,7 +61,7 @@ func TestTailLastAnswer(t *testing.T) {
 	}
 
 	// Re-reading the file from the start (a restart) finds the same answer.
-	again := &store.Entry{Transcript: path}
+	again := &sessions.Entry{Transcript: path}
 	tailOf(again)
 	if again.A.LastAnswer != want {
 		t.Fatalf("after a restart: %q", again.A.LastAnswer)
@@ -77,7 +77,7 @@ func TestStopHookTakesTheAnswer(t *testing.T) {
 	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e := &store.Entry{Transcript: path}
+	e := &sessions.Entry{Transcript: path}
 	Apply(e, Event{Name: "Stop"})
 	if e.A.LastAnswer != "Hi there." || !e.A.LastAnswerAt.Equal(t0.Add(time.Second)) {
 		t.Fatalf("answer %q at %v", e.A.LastAnswer, e.A.LastAnswerAt)

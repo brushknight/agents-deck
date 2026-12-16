@@ -61,16 +61,6 @@ type Hardware interface {
 	FollowOTA(ctx context.Context, up Progress, device, board, version string) error
 }
 
-// Refusal is a command the checks turned down, before anything ran
-// (apperrors.Refusal): the status the management API answers and why.
-type Refusal = apperrors.Refusal
-
-// Refuse is a refusal with its status and reason.
-func Refuse(status int, reason string) error { return apperrors.Refuse(status, reason) }
-
-// InTheWay is a refusal that names the job in the way.
-func InTheWay(status int, reason, job string) error { return apperrors.InTheWay(status, reason, job) }
-
 // Service runs the firmware commands and keeps their jobs.
 type Service struct {
 	jobs      *Jobs
@@ -144,7 +134,7 @@ func (s *Service) BuildRemove(ctx context.Context, c buildremove.BuildRemoveComm
 // job ends cancelled.
 func (s *Service) Cancel(_ context.Context, c jobcancel.JobCancelCommand) (struct{}, error) {
 	if !s.jobs.Cancel(c.Job) {
-		return struct{}{}, Refuse(409, "that job isn't running")
+		return struct{}{}, apperrors.Refuse(409, "that job isn't running")
 	}
 	return struct{}{}, nil
 }

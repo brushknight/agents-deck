@@ -23,7 +23,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/handlers/agent"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/handlers/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/handlers/deck"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/handlers/device"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/handlers/events"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/handlers/link"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/handlers/machine"
@@ -42,11 +41,8 @@ type Deps struct {
 	// Notifier is the deck's notifier GET /v1/events listens on, and
 	// Topics the topics on it that have a source, both asked per stream.
 	Notifier func() notifier.Notifier
-	Topics   func() Topics
+	Topics   func() events.Topics
 }
-
-// Topics are the notifier's topics with a source on this deck (events.Topics).
-type Topics = events.Topics
 
 // AgentCalls are the API's calls for an agent (/v1/agents/{id}/<call>), by
 // route: the calls the forward rule (domain/machine) lets go between
@@ -74,45 +70,6 @@ func Routes(mux *http.ServeMux, d Deps) {
 	for route, call := range AgentCalls {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) { httpapi.Serve(call, d.Bus(), w, r) })
 	}
-}
-
-// Remote is what forwarding needs from the deck (machine.Remote).
-type Remote = machine.Remote
-
-// Forwarding serves a call for another machine's agent (<id>@<tag>) by
-// sending it there, and every other call with next.
-func Forwarding(next http.Handler, rm Remote) http.Handler { return machine.Forwarding(next, rm) }
-
-// Pairing is what POST /v1/pair needs from the deck (device.Pairing).
-type Pairing = device.Pairing
-
-// Pair serves POST /v1/pair, which the network listener serves without a
-// certificate: a one-time code and a key become a paired device.
-func Pair(p Pairing) http.HandlerFunc { return device.Pair(p) }
-
-// The unix socket's own routes (local): what they need, and the shapes
-// agentctl reads and sends.
-type (
-	LocalDeps  = local.Deps
-	ConfigEdit = local.ConfigEdit
-	Bundle     = local.Bundle
-	MachineRow = local.MachineRow
-	OutboxRow  = local.OutboxRow
-)
-
-// SocketDeps is what the unix socket needs besides its /local routes'
-// (local.SocketDeps).
-type SocketDeps = local.SocketDeps
-
-// VersionHeader carries the service's version on every answer over the
-// unix socket.
-const VersionHeader = local.VersionHeader
-
-// Socket serves the unix socket: the API's routes and the management API
-// as this computer, its own routes (/local), MCP over stdio and the hooks
-// (local.Socket).
-func Socket(routes http.Handler, deps func() LocalDeps, sd SocketDeps) http.Handler {
-	return local.Socket(routes, deps, sd)
 }
 
 // SocketErr answers a call on the unix socket that failed (local.SocketErr).

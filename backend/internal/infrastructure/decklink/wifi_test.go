@@ -23,8 +23,11 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
@@ -158,7 +161,7 @@ func listener(t *testing.T, srv *server.Server, cert tls.Certificate, hub *Hub) 
 }
 
 // pairedBoard registers an approved board and pairs it: its TLS certificate.
-func pairedBoard(t *testing.T, srv *server.Server, boardID string, scope devices.Scope) (string, tls.Certificate) {
+func pairedBoard(t *testing.T, srv *server.Server, boardID string, scope access.Scope) (string, tls.Certificate) {
 	t.Helper()
 	d, err := srv.Devices.Board(boardID, "round", "1.0")
 	if err != nil {
@@ -246,7 +249,7 @@ func TestLinkOverTLS(t *testing.T) {
 	srvCert := withCA(t, srv)
 	hub := &Hub{}
 	addr := listener(t, srv, srvCert, hub)
-	name, cert := pairedBoard(t, srv, "AA:BB:CC:00:00:02", devices.Act)
+	name, cert := pairedBoard(t, srv, "AA:BB:CC:00:00:02", access.Act)
 
 	conn, br, err := dialLink(t, addr, srv, &cert)
 	if err != nil {
@@ -286,7 +289,7 @@ func TestLinkOverTLS(t *testing.T) {
 	b.send(&linkpb.Frame{Seq: 5, Body: &linkpb.Frame_Ping{Ping: &linkpb.Ping{TimeMs: 1}}})
 	b.next() // the pong: the NetStatus before it has been handled
 	links := hub.Links()
-	if len(links) != 1 || links[0].Board != name || links[0].Transport != OverWifi || links[0].Net == nil ||
+	if len(links) != 1 || links[0].Board != name || links[0].Transport != boardlink.OverWifi || links[0].Net == nil ||
 		links[0].Net.IP != "192.0.2.23" || links[0].Net.RSSI != -58 || links[0].Net.Wifi != "connected" {
 		t.Fatalf("links: %+v", links)
 	}
@@ -324,8 +327,8 @@ func TestLinkOverTLSIdentity(t *testing.T) {
 	srv, _ := testDeck(t)
 	srvCert := withCA(t, srv)
 	addr := listener(t, srv, srvCert, &Hub{})
-	nameA, certA := pairedBoard(t, srv, "AA:BB:CC:00:00:0A", devices.Act)
-	nameB, _ := pairedBoard(t, srv, "AA:BB:CC:00:00:0B", devices.Admin)
+	nameA, certA := pairedBoard(t, srv, "AA:BB:CC:00:00:0A", access.Act)
+	nameB, _ := pairedBoard(t, srv, "AA:BB:CC:00:00:0B", access.Admin)
 
 	conn, br, err := dialLink(t, addr, srv, &certA)
 	if err != nil {
@@ -348,7 +351,7 @@ func TestLinkOverTLSIdentity(t *testing.T) {
 
 	// A network device's certificate isn't a board's.
 	pcert, pcertPEM, pkeyPEM, _ := srv.CA.NewDeviceKey("panel")
-	_ = srv.Devices.AddNetwork("panel", devices.Act, pki.SerialHex(pcert), pki.Fingerprint(pcert.Raw))
+	_ = srv.Devices.AddNetwork("panel", access.Act, pki.SerialHex(pcert), pki.Fingerprint(pcert.Raw))
 	panel, _ := tls.X509KeyPair(pcertPEM, pkeyPEM)
 	if _, _, err := dialLink(t, addr, srv, &panel); err == nil || !strings.Contains(err.Error(), "403") {
 		t.Fatalf("a network device on /v1/link: %v", err)
@@ -432,7 +435,7 @@ func TestLinkWifiOverSerialOnly(t *testing.T) {
 type fakeLocal struct{ *fakeCtl }
 
 func (fakeLocal) Hook(string, []byte) error                            { return nil }
-func (fakeLocal) Create(server.CreateOpts) (string, error)             { return "", nil }
+func (fakeLocal) Create(controller.CreateOpts) (string, error)         { return "", nil }
 func (fakeLocal) ResumeSession(string, string, string) (string, error) { return "", nil }
 func (fakeLocal) HistoryJSON() any                                     { return nil }
 

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/releases"
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 )
@@ -55,10 +56,6 @@ type Releases struct {
 
 	mu sync.Mutex // one download at a time into the cache
 }
-
-// Release is one release's checksum file (the releases port's). Signed means
-// its signature verified against the release key; only then are its files used.
-type Release = releases.Release
 
 var _ releases.Source = (*Releases)(nil)
 
@@ -133,7 +130,7 @@ func (r *Releases) PageURL(version string) string {
 
 // Latest reads the latest release's checksum file. Without a release key it
 // still answers (Signed false), so the version can be shown.
-func (r *Releases) Latest(ctx context.Context) (*Release, error) {
+func (r *Releases) Latest(ctx context.Context) (*releases.Release, error) {
 	// GitHub redirects latest/download/<file> to the latest release's file.
 	// Its version comes from the signed file names, not from the redirect.
 	rel, err := r.fetchSums(ctx, "")
@@ -147,8 +144,8 @@ func (r *Releases) Latest(ctx context.Context) (*Release, error) {
 }
 
 // Release reads one release's checksum file, from the cache when it's there.
-func (r *Releases) Release(ctx context.Context, version string) (*Release, error) {
-	v, err := ParseVersion(version)
+func (r *Releases) Release(ctx context.Context, version string) (*releases.Release, error) {
+	v, err := updaterule.ParseVersion(version)
 	if err != nil {
 		return nil, err
 	}
@@ -169,12 +166,12 @@ func (r *Releases) Release(ctx context.Context, version string) (*Release, error
 	return rel, nil
 }
 
-func (r *Releases) fetchSums(ctx context.Context, version string) (*Release, error) {
+func (r *Releases) fetchSums(ctx context.Context, version string) (*releases.Release, error) {
 	raw, err := r.get(ctx, r.URL(version, SumsFile), maxSums)
 	if err != nil {
 		return nil, fmt.Errorf("checking for a release: %w", err)
 	}
-	rel := &Release{Raw: raw}
+	rel := &releases.Release{Raw: raw}
 	if rel.Sums, err = ParseSums(raw); err != nil {
 		return nil, err
 	}
@@ -209,7 +206,7 @@ func versionOfSums(sums map[string]string) (string, error) {
 		if m == nil {
 			continue
 		}
-		v, err := ParseVersion(m[1])
+		v, err := updaterule.ParseVersion(m[1])
 		if err != nil {
 			continue
 		}
@@ -226,7 +223,7 @@ func versionOfSums(sums map[string]string) (string, error) {
 
 func (r *Releases) dir(version string) string { return filepath.Join(r.Dir, version) }
 
-func (r *Releases) cached(version string) *Release {
+func (r *Releases) cached(version string) *releases.Release {
 	if r.Key == nil {
 		return nil
 	}
@@ -242,10 +239,10 @@ func (r *Releases) cached(version string) *Release {
 	if v, err := versionOfSums(sums); err != nil || v != version {
 		return nil
 	}
-	return &Release{Version: version, Sums: sums, Signed: true, Raw: raw, Sig: sig}
+	return &releases.Release{Version: version, Sums: sums, Signed: true, Raw: raw, Sig: sig}
 }
 
-func (r *Releases) store(rel *Release) {
+func (r *Releases) store(rel *releases.Release) {
 	d := r.dir(rel.Version)
 	if os.MkdirAll(d, 0o700) != nil {
 		return
@@ -255,7 +252,7 @@ func (r *Releases) store(rel *Release) {
 }
 
 // Cached is the path of a release file already downloaded and checked, or "".
-func (r *Releases) Cached(rel *Release, name string) string {
+func (r *Releases) Cached(rel *releases.Release, name string) string {
 	want, ok := rel.Sums[name]
 	if !ok || !rel.Signed {
 		return ""
@@ -270,9 +267,9 @@ func (r *Releases) Cached(rel *Release, name string) string {
 // File downloads a file of a signed release into the cache (resuming a
 // partial download), checks it against SHA256SUMS and returns its path. A
 // file already there and intact isn't downloaded again.
-func (r *Releases) File(ctx context.Context, rel *Release, name string, max int64) (string, error) {
+func (r *Releases) File(ctx context.Context, rel *releases.Release, name string, max int64) (string, error) {
 	if !rel.Signed {
-		return "", ErrNoReleaseKey
+		return "", updaterule.ErrNoReleaseKey
 	}
 	want, ok := rel.Sums[name]
 	if !ok {
@@ -319,7 +316,7 @@ func (r *Releases) File(ctx context.Context, rel *Release, name string, max int6
 // Read is a small release file's content, checked against SHA256SUMS. It works
 // without a release key too (against the unsigned checksums), for showing
 // what a release holds; nothing read this way may be installed.
-func (r *Releases) Read(ctx context.Context, rel *Release, name string, max int64) ([]byte, error) {
+func (r *Releases) Read(ctx context.Context, rel *releases.Release, name string, max int64) ([]byte, error) {
 	if rel.Signed {
 		p, err := r.File(ctx, rel, name, max)
 		if err != nil {

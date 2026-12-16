@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -19,7 +20,7 @@ type asset struct {
 // documents, video, voice, audio, video notes, animations and stickers (a
 // static sticker is an image; an animated or video one is its file plus
 // its thumbnail as an image).
-func assets(m *Message) []asset {
+func assets(m *botapi.Message) []asset {
 	var out []asset
 	if len(m.Photo) > 0 {
 		big := m.Photo[len(m.Photo)-1]
@@ -30,7 +31,7 @@ func assets(m *Message) []asset {
 		}
 		out = append(out, asset{kind: "image", id: big.FileID, name: "photo", size: big.FileSize})
 	}
-	doc := func(d *Document, kind, fallback string) {
+	doc := func(d *botapi.Document, kind, fallback string) {
 		if d == nil || d.FileID == "" {
 			return
 		}

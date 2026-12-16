@@ -4,8 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/queue"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
@@ -22,9 +23,9 @@ func (c *promptCtl) Prompt(id, text string, interrupt bool) error {
 	e, ok := c.srv.Store.Get(id)
 	switch {
 	case !ok:
-		return server.ErrNotFound
+		return apperrors.ErrAgentNotFound
 	case e.A.Status == model.Running && !interrupt:
-		return server.ErrBusy
+		return apperrors.ErrAgentBusy
 	}
 	c.calls = append(c.calls, "prompt "+id+" "+text)
 	return nil
@@ -44,7 +45,7 @@ func TestSessionTypeAhead(t *testing.T) {
 	b.send(hi("board-t"))
 	b.next()
 	_ = srv.Devices.Approve("oled-tile-boardt")
-	_ = srv.Devices.SetScope("oled-tile-boardt", devices.Act)
+	_ = srv.Devices.SetScope("oled-tile-boardt", access.Act)
 	b.next()
 	b.send(&linkpb.Frame{Seq: 2, Body: &linkpb.Frame_SendPrompt{SendPrompt: &linkpb.SendPrompt{AgentId: "b2", Text: "also this", Mode: linkpb.SendMode_SEND_TYPE}}})
 	if r := b.next(); r.Seq != 2 || r.GetResult().GetCode() != 204 || len(ctl.calls) != 1 || ctl.calls[0] != "type b2 also this" {
@@ -62,7 +63,7 @@ func TestSessionQueue(t *testing.T) {
 	b.send(hi("board-q"))
 	b.next() // welcome (pending)
 	_ = srv.Devices.Approve("oled-tile-boardq")
-	_ = srv.Devices.SetScope("oled-tile-boardq", devices.Act)
+	_ = srv.Devices.SetScope("oled-tile-boardq", access.Act)
 	b.next() // welcome (approved)
 
 	queueIt := func(seq uint32, id, text string, front bool) uint32 {

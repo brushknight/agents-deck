@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 )
 
@@ -66,7 +66,7 @@ func TestHardwarePairsOverUSB(t *testing.T) {
 	name := board()
 	t.Logf("board %s", name)
 	_ = srv.Devices.Approve(name)
-	_ = srv.Devices.SetScope(name, devices.View)
+	_ = srv.Devices.SetScope(name, access.View)
 	until("a certificate", 20*time.Second, func() bool { d, _ := srv.Devices.Get(name); return d.CertSerial != "" })
 	d, _ := srv.Devices.Get(name)
 	t.Logf("paired: certificate %s", d.CertSerial)

@@ -28,7 +28,7 @@ type Core interface {
 	// LogCall writes the audit line of a call as the API writes it.
 	LogCall(who, method, path string, code int, note string)
 	// AuditRefused writes the line of a call refused for its scope.
-	AuditRefused(d devices.Device, method, path string, need devices.Scope)
+	AuditRefused(d devices.Device, method, path string, need access.Scope)
 	// RemoteAgent: path is a call for another machine's agent (id, the
 	// rest of the path after it).
 	RemoteAgent(path string) (id, rest string, ok bool)
@@ -39,7 +39,7 @@ type Core interface {
 	// aren't).
 	QueueHeldWhy(id string) string
 	// Need is the scope the API reads from a route's method and path.
-	Need(method, path string) devices.Scope
+	Need(method, path string) access.Scope
 }
 
 // Deps are the deck's parts MCP reads, as they are when a call comes in.

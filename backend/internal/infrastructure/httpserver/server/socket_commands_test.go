@@ -14,11 +14,13 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionevent"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
@@ -36,7 +38,7 @@ type recLocal struct {
 	*fakeCtl
 	mu     sync.Mutex
 	hooks  []string // "<agent> <body>"
-	starts []CreateOpts
+	starts []controller.CreateOpts
 	err    error
 	panics bool // the controller panics in a hook and a start
 }
@@ -51,7 +53,7 @@ func (l *recLocal) Hook(agent string, body []byte) error {
 	return l.err
 }
 
-func (l *recLocal) Create(o CreateOpts) (string, error) {
+func (l *recLocal) Create(o controller.CreateOpts) (string, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.starts = append(l.starts, o)
@@ -67,10 +69,10 @@ func (l *recLocal) Create(o CreateOpts) (string, error) {
 func (l *recLocal) ResumeSession(string, string, string) (string, error) { return "", nil }
 func (l *recLocal) HistoryJSON() any                                     { return []any{} }
 
-func (l *recLocal) seen() (hooks []string, starts []CreateOpts) {
+func (l *recLocal) seen() (hooks []string, starts []controller.CreateOpts) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return append([]string(nil), l.hooks...), append([]CreateOpts(nil), l.starts...)
+	return append([]string(nil), l.hooks...), append([]controller.CreateOpts(nil), l.starts...)
 }
 
 // socketDeck is a test server whose unix socket goes to a recLocal, and the
@@ -136,7 +138,7 @@ func TestSocketCommands(t *testing.T) {
 // controller hears nothing.
 func TestSocketCommandsRefuseTheNetwork(t *testing.T) {
 	s, lc, _, _ := socketDeck(t)
-	boss := deviceCaller(devices.Device{Name: "boss", Scope: devices.Admin})
+	boss := deviceCaller(devices.Device{Name: "boss", Scope: access.Admin})
 	looker := access.Caller{Kind: access.KindLocal}.Holding(access.View, access.Local)
 	for _, by := range []access.Caller{boss, looker} {
 		if _, err := bus.Send[sessionevent.SessionEventCommand, agentsvc.Unaudited](context.Background(), s.Commands(),
@@ -144,7 +146,7 @@ func TestSocketCommandsRefuseTheNetwork(t *testing.T) {
 			t.Errorf("a hook from %s: %v", by, err)
 		}
 		if _, err := bus.Send[agentstart.LocalStartCommand, agentsvc.LocalStarted](context.Background(), s.Commands(),
-			agentstart.LocalStartCommand{Opts: CreateOpts{Dir: "/work/new"}, Caller: by}); !errors.Is(err, apperrors.ErrLocalOnly) && !errors.Is(err, apperrors.ErrForbidden) {
+			agentstart.LocalStartCommand{Opts: controller.CreateOpts{Dir: "/work/new"}, Caller: by}); !errors.Is(err, apperrors.ErrLocalOnly) && !errors.Is(err, apperrors.ErrForbidden) {
 			t.Errorf("a start from %s: %v", by, err)
 		}
 	}
@@ -161,7 +163,7 @@ func TestSocketCommandsRefuseTheNetwork(t *testing.T) {
 // (signed in): only the unix socket has their routes.
 func TestSocketCommandsOnlyOnTheSocket(t *testing.T) {
 	s, lc, _, _ := socketDeck(t)
-	session := map[string]string{"Cookie": sessionCookie + "=" + s.WebSession, "Origin": "http://127.0.0.1:7340"}
+	session := map[string]string{"Cookie": httpserver.SessionCookie + "=" + s.WebSession, "Origin": "http://127.0.0.1:7340"}
 	for name, c := range socketCommands {
 		method, _, _ := strings.Cut(name, " ")
 		for where, w := range map[string]int{
@@ -255,7 +257,7 @@ func TestHookDoesntWaitForTheAgent(t *testing.T) {
 // recorded once as traffic from this computer to the new agent.
 func TestStartFromTheCLI(t *testing.T) {
 	s, lc, h, seen := socketDeck(t)
-	all := CreateOpts{Dir: "/work/new", Title: "Release notes", Tool: "sim", Account: "work", Speed: 2.5, Patience: 7}
+	all := controller.CreateOpts{Dir: "/work/new", Title: "Release notes", Tool: "sim", Account: "work", Speed: 2.5, Patience: 7}
 	// Every option the CLI has is set above: one added later must be set
 	// here too, so the test sees it reach the controller.
 	for i, v := 0, reflect.ValueOf(all); i < v.NumField(); i++ {

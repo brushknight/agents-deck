@@ -6,8 +6,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
 // Timings of delivery, variables so tests can shorten them.
@@ -29,9 +29,6 @@ type delivery struct{ queuesvc.Marks }
 func (d *delivery) heldWhy(id string) string { return d.HeldWhy(id) }
 func (d *delivery) inFlight(id string) bool  { return d.InFlight(id) }
 
-// QueuedPrompt is one row of GET /v1/agents/{id}/queue.
-type QueuedPrompt = httpapi.QueuedPrompt
-
 // Holder says whether the computer is too busy for work that can wait, and
 // why, in words for whoever asked (cpuguard.Guard).
 type Holder interface {
@@ -47,8 +44,8 @@ func (s *Server) queueService() *queuesvc.Service {
 func (s *Server) queueParts() queuesvc.Parts {
 	p := queuesvc.Parts{Queue: s.Queue, Store: s.Store, Locks: s.Commands().Locks(), Now: time.Now,
 		Timing: queuesvc.Timing{Tick: queueTick, TurnWait: queueTurnWait, Retry: queueRetry, Gone: queueGone}}
-	p.Prompts, _ = s.Ctl.(Prompter)
-	p.Typer, _ = s.Ctl.(Typer)
+	p.Prompts, _ = s.Ctl.(controller.Prompter)
+	p.Typer, _ = s.Ctl.(controller.Typer)
 	if s.Guard != nil {
 		p.Guard = s.Guard
 	}

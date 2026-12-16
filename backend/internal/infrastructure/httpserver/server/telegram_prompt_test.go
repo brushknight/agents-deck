@@ -15,8 +15,9 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/queue"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
@@ -31,11 +32,11 @@ func telegramDeck(t *testing.T) (*Server, *turnCtl) {
 	t.Helper()
 	s, ctl, _ := newQueueServer(t, filepath.Join(t.TempDir(), "q.json"))
 	s.Traffic = traffic.New(time.Now)
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "done", Title: "done", Status: model.Exited, Tool: "claude"}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "done", Title: "done", Status: model.Exited, Tool: "claude"}})
 	if _, _, err := s.Queue.Add("done", "left over", "web", false); err != nil { // so nothing tries to type into it
 		t.Fatal(err)
 	}
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "full", Title: "full", Status: model.Running, Tool: "claude"}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "full", Title: "full", Status: model.Running, Tool: "claude"}})
 	for i := range queue.MaxPerAgent {
 		if _, _, err := s.Queue.Add("full", fmt.Sprintf("waiting %d", i), "web", false); err != nil {
 			t.Fatal(err)
@@ -49,7 +50,7 @@ func telegramDeck(t *testing.T) (*Server, *turnCtl) {
 // and the answer read back from JSON.
 func beforeG01(s *Server, agent, text string) (status int, sent string, errText string) {
 	body, _ := json.Marshal(map[string]string{"text": text, "mode": "queue"})
-	code, out := asDevice(s, devices.Device{Name: "telegram", Scope: devices.Act}, http.MethodPost, "/v1/agents/"+url.PathEscape(agent)+"/prompt", body)
+	code, out := asDevice(s, devices.Device{Name: "telegram", Scope: access.Act}, http.MethodPost, "/v1/agents/"+url.PathEscape(agent)+"/prompt", body)
 	var r struct {
 		Status   string `json:"status"`
 		Position int    `json:"position"`
@@ -175,7 +176,7 @@ func TestTelegramPromptGivesUpOnAHeldAgent(t *testing.T) {
 func TestPromptRefusalAuditedOnce(t *testing.T) {
 	s, ctl := telegramDeck(t)
 	viewer := chat.Caller()
-	viewer.Scope = devices.View
+	viewer.Scope = access.View
 	_, code, err := s.Prompt(context.Background(), agentprompt.AgentPromptCommand{AgentID: "a1", Text: "go", Mode: prompt.Queue, Caller: viewer})
 	if code != http.StatusForbidden || err == nil {
 		t.Fatalf("%d %v", code, err)
@@ -196,7 +197,7 @@ func TestTelegramPromptMarksSeen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "devices.json")
 	old := &devices.Registry{Path: path, Files: filestore.JSON{}}
 	for _, n := range []string{"legacy-x", "desk-panel"} {
-		if err := old.AddNetwork(n, devices.Act, "0"+n[:1], "ab"); err != nil {
+		if err := old.AddNetwork(n, access.Act, "0"+n[:1], "ab"); err != nil {
 			t.Fatal(err)
 		}
 	}

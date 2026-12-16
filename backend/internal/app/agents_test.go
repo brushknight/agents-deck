@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
@@ -38,10 +38,10 @@ func TestAgentsStoreShowsTelegramFilesByName(t *testing.T) {
 			}
 			t.Cleanup(w.agents.Store.Close)
 
-			w.agents.Store.Add(&store.Entry{A: model.Agent{ID: "t3l9qx", Status: model.Idle}})
+			w.agents.Store.Add(&sessions.Entry{A: model.Agent{ID: "t3l9qx", Status: model.Idle}})
 			prompt := "[Telegram] 1 message, 1 file 1. 26 Nov 2026 14:58: the logs file: " +
 				filepath.Join(home, "telegram", "default", "inbox", "2026-11-26", "145800-7", "01-payments-1105.log")
-			w.agents.Store.Update("t3l9qx", func(e *store.Entry) bool { e.A.LastPrompt = prompt; return true })
+			w.agents.Store.Update("t3l9qx", func(e *sessions.Entry) bool { e.A.LastPrompt = prompt; return true })
 			for _, a := range w.agents.Deck.Snapshot().Agents {
 				if a.ID != "t3l9qx" {
 					continue

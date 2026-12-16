@@ -25,6 +25,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -95,7 +96,7 @@ func newDemoDeck(t *testing.T, load func(*store.Store, func() time.Time) (*demo.
 	}
 	reg := &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
 	toks := &devices.Tokens{Path: filepath.Join(dir, "mcp-tokens.json"), Files: filestore.JSON{}}
-	secret, _, err := toks.Create("chief", devices.Admin)
+	secret, _, err := toks.Create("chief", access.Admin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +107,7 @@ func newDemoDeck(t *testing.T, load func(*store.Store, func() time.Time) (*demo.
 		Devices: reg, CA: ca, Audit: &devices.Audit{Path: filepath.Join(dir, "audit.log")}, Tokens: toks,
 		Projects: &fakeProjects{}, Traffic: traffic.New(time.Now), Links: lb, Positions: pos, AgentCalls: httpserver.AgentCalls}
 	dd.deck = &deck{srv: srv, dir: dir, tokens: map[string]string{"chief": secret}}
-	dd.act = dd.board(t, devices.Act)
+	dd.act = dd.board(t, access.Act)
 	return dd
 }
 
@@ -120,7 +121,7 @@ func (dd *demoDeck) move(n int) {
 }
 
 // board pairs a new board with scope sc.
-func (dd *demoDeck) board(t *testing.T, sc devices.Scope) *board {
+func (dd *demoDeck) board(t *testing.T, sc access.Scope) *board {
 	t.Helper()
 	dd.boards++
 	deckEnd, boardEnd := net.Pipe()
@@ -139,7 +140,7 @@ func (dd *demoDeck) board(t *testing.T, sc devices.Scope) *board {
 		t.Fatal(err)
 	}
 	b.next() // welcome, approved (view)
-	if sc != devices.View {
+	if sc != access.View {
 		if err := dd.srv.Devices.SetScope(name, sc); err != nil {
 			t.Fatal(err)
 		}
@@ -201,7 +202,7 @@ func (dd *demoDeck) look(t *testing.T, b *strings.Builder, what string, all bool
 		t.Fatalf("list_agents: %v\n%s", err, text)
 	}
 	b.WriteString("MCP list_agents: " + unwall(one.String()) + "\n")
-	v := dd.board(t, devices.View)
+	v := dd.board(t, access.View)
 	v.send(&linkpb.Frame{Body: &linkpb.Frame_Subscribe{Subscribe: &linkpb.Subscribe{Fields: 63}}})
 	b.WriteString("Deck Link snapshot:\n")
 	n := &ids{}

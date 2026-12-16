@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"fmt"
+	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"net/http"
 	"slices"
 	"strconv"
@@ -13,7 +14,7 @@ import (
 // resolveChat finds a bridge's chat by its Telegram id or its title (any
 // case). A title must match one chat exactly; otherwise the error names
 // the chats it could mean.
-func resolveChat(cfg Config, q string) (*ChatLink, error) {
+func resolveChat(cfg Config, q string) (*chatrule.Link, error) {
 	q = strings.TrimSpace(q)
 	if id, err := strconv.ParseInt(q, 10, 64); err == nil {
 		if l := cfg.chat(id); l != nil {
@@ -21,7 +22,7 @@ func resolveChat(cfg Config, q string) (*ChatLink, error) {
 		}
 		return nil, fmt.Errorf("No chat with the id %d. Run agentctl telegram chats for the list.", id)
 	}
-	var exact, close []*ChatLink
+	var exact, close []*chatrule.Link
 	for i := range cfg.Chats {
 		l := &cfg.Chats[i]
 		t := strings.ToLower(l.Title)
@@ -45,7 +46,7 @@ func resolveChat(cfg Config, q string) (*ChatLink, error) {
 	return nil, fmt.Errorf("No chat called %q. Run agentctl telegram chats for the list.", q)
 }
 
-func ambiguous(q string, ls []*ChatLink) error {
+func ambiguous(q string, ls []*chatrule.Link) error {
 	var names []string
 	for _, l := range ls {
 		names = append(names, fmt.Sprintf("%s (%s, %d)", l.Title, KindLabel(l.Kind), l.ChatID))
@@ -55,7 +56,7 @@ func ambiguous(q string, ls []*ChatLink) error {
 
 // KindLabel is how a chat's kind shows: direct or group.
 func KindLabel(kind string) string {
-	if kind == KindDM {
+	if kind == chatrule.KindDM {
 		return "direct"
 	}
 	return "group"
@@ -68,7 +69,7 @@ func (s *Service) chatOp(ctx context.Context, id string, req Request, x *extra) 
 	if r != nil {
 		cfg = r.bridge.Config()
 	}
-	var l *ChatLink
+	var l *chatrule.Link
 	var err error
 	switch {
 	case req.Chat != "":
@@ -85,7 +86,7 @@ func (s *Service) chatOp(ctx context.Context, id string, req Request, x *extra) 
 	}
 	chat := l.ChatID
 	x.chat = chat
-	set := func(f func(*ChatLink)) error {
+	set := func(f func(*chatrule.Link)) error {
 		return s.update(id, func(c *Config) {
 			if l := c.chat(chat); l != nil {
 				f(l)
@@ -119,32 +120,32 @@ func (s *Service) chatOp(ctx context.Context, id string, req Request, x *extra) 
 		}
 		x.dropped = n
 		if err := b.Update(func(c *Config) {
-			c.Chats = slices.DeleteFunc(c.Chats, func(l ChatLink) bool { return l.ChatID == chat })
+			c.Chats = slices.DeleteFunc(c.Chats, func(l chatrule.Link) bool { return l.ChatID == chat })
 		}); err != nil {
 			return http.StatusInternalServerError, err.Error(), *x
 		}
-		x.forgot = &ChatStatus{ChatLink: *l}
+		x.forgot = &ChatStatus{Link: *l}
 		s.logf("telegram %s: chat %d forgotten", id, chat)
 		s.changed()
 	case "check":
-		if l.Kind == KindDM {
+		if l.Kind == chatrule.KindDM {
 			return http.StatusBadRequest, "check is for a group: whether the bot is an admin there", *x
 		}
 		if r == nil {
 			return http.StatusConflict, "the bridge isn't running, so Telegram can't be asked", *x
 		}
-		if r.bridge.Check(ctx, chat) == ReadUnknown {
+		if r.bridge.Check(ctx, chat) == chatrule.ReadUnknown {
 			return http.StatusServiceUnavailable, "Couldn't ask Telegram about " + l.Title + ". Try again in a moment.", *x
 		}
 	case "answers":
 		mode := strings.ToLower(strings.TrimSpace(req.Answers))
-		if mode != AnswersTelegram && mode != AnswersMirror {
+		if mode != chatrule.AnswersTelegram && mode != chatrule.AnswersMirror {
 			return http.StatusBadRequest, `answers is "telegram" (replies to what the chat sent) or "mirror" (everything)`, *x
 		}
-		if mode == AnswersTelegram {
+		if mode == chatrule.AnswersTelegram {
 			mode = ""
 		}
-		if err := set(func(l *ChatLink) { l.Answers = mode }); err != nil {
+		if err := set(func(l *chatrule.Link) { l.Answers = mode }); err != nil {
 			return http.StatusInternalServerError, err.Error(), *x
 		}
 		s.logf("telegram %s: chat %d answers %s", id, chat, req.Answers)
@@ -154,7 +155,7 @@ func (s *Service) chatOp(ctx context.Context, id string, req Request, x *extra) 
 			if _, err := r.bridge.LinkChat(chat, "", ""); err != nil {
 				return http.StatusInternalServerError, err.Error(), *x
 			}
-		} else if err := set(func(l *ChatLink) { l.Agent, l.AgentTitle = "", "" }); err != nil {
+		} else if err := set(func(l *chatrule.Link) { l.Agent, l.AgentTitle = "", "" }); err != nil {
 			return http.StatusInternalServerError, err.Error(), *x
 		}
 		s.logf("telegram %s: chat %d unlinked", id, chat)
@@ -176,7 +177,7 @@ func (s *Service) chatOp(ctx context.Context, id string, req Request, x *extra) 
 		if !l.IsApproved() {
 			return http.StatusConflict, l.Title + " is waiting for approval: approve it first (agentctl telegram approve --chat " + strconv.FormatInt(chat, 10) + ")", *x
 		}
-		if l.Kind != KindDM {
+		if l.Kind != chatrule.KindDM {
 			if code, msg := s.checkAdmin(ctx, id, r, l); code != http.StatusOK {
 				return code, msg, *x
 			}
@@ -187,7 +188,7 @@ func (s *Service) chatOp(ctx context.Context, id string, req Request, x *extra) 
 				return http.StatusInternalServerError, err.Error(), *x
 			}
 			x.messages = n
-		} else if err := set(func(l *ChatLink) { l.Agent, l.AgentTitle = req.Agent, title }); err != nil {
+		} else if err := set(func(l *chatrule.Link) { l.Agent, l.AgentTitle = req.Agent, title }); err != nil {
 			return http.StatusInternalServerError, err.Error(), *x
 		}
 		s.logf("telegram %s: chat %d linked to %s", id, chat, req.Agent)
@@ -197,7 +198,7 @@ func (s *Service) chatOp(ctx context.Context, id string, req Request, x *extra) 
 
 // checkAdmin: a group's chat can only get an agent while the bot is an
 // admin there. With the bridge running, Telegram is asked now.
-func (s *Service) checkAdmin(ctx context.Context, id string, r *run, l *ChatLink) (int, string) {
+func (s *Service) checkAdmin(ctx context.Context, id string, r *run, l *chatrule.Link) (int, string) {
 	read := l.ReadState
 	bot := "The bot"
 	if r != nil {
@@ -209,9 +210,9 @@ func (s *Service) checkAdmin(ctx context.Context, id string, r *run, l *ChatLink
 		s.mu.Unlock()
 	}
 	switch read {
-	case ReadAll:
+	case chatrule.ReadAll:
 		return http.StatusOK, ""
-	case ReadUnknown:
+	case chatrule.ReadUnknown:
 		return http.StatusServiceUnavailable, "Couldn't ask Telegram whether " + bot + " is an admin in " + l.Title + ". Try again in a moment."
 	}
 	return http.StatusConflict, bot + " isn't an admin in " + l.Title + ", so it would only see commands.\n" +
@@ -228,7 +229,7 @@ func (s *Service) approval(ctx context.Context, id string, req Request, x *extra
 	if r != nil {
 		cfg = r.bridge.Config()
 	}
-	var l *ChatLink
+	var l *chatrule.Link
 	if req.Chat != "" {
 		var err error
 		if l, err = resolveChat(cfg, req.Chat); err != nil {
@@ -238,7 +239,7 @@ func (s *Service) approval(ctx context.Context, id string, req Request, x *extra
 			return http.StatusConflict, l.Title + " is already approved", *x
 		}
 	} else {
-		var waiting []*ChatLink
+		var waiting []*chatrule.Link
 		for i := range cfg.Chats {
 			if !cfg.Chats[i].IsApproved() {
 				waiting = append(waiting, &cfg.Chats[i])
@@ -255,7 +256,7 @@ func (s *Service) approval(ctx context.Context, id string, req Request, x *extra
 	}
 	chat := *l
 	x.chat = chat.ChatID
-	if req.Op == "approve" && chat.Kind == KindDM && cfg.UserID != 0 && cfg.UserID != chat.FromID {
+	if req.Op == "approve" && chat.Kind == chatrule.KindDM && cfg.UserID != 0 && cfg.UserID != chat.FromID {
 		return http.StatusConflict, "this bridge is already paired with another account: pair again first (agentctl telegram pair)", *x
 	}
 	var err error
@@ -273,7 +274,7 @@ func (s *Service) approval(ctx context.Context, id string, req Request, x *extra
 		return http.StatusInternalServerError, err.Error(), *x
 	}
 	if req.Op == "deny" {
-		x.denied = &ChatStatus{ChatLink: chat}
+		x.denied = &ChatStatus{Link: chat}
 	}
 	s.logf("telegram %s: chat %d %sd", id, chat.ChatID, req.Op)
 	return http.StatusOK, "", *x

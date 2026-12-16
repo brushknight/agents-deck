@@ -4,10 +4,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cmux"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 )
 
 type fakeCmux struct {
@@ -63,7 +64,7 @@ func TestCmuxAgentsOnTheDeck(t *testing.T) {
 	}
 
 	// Answering types the key into the terminal; a stale prompt is refused.
-	if err := d.Answer(id, "old", "1"); err != server.ErrStalePrompt {
+	if err := d.Answer(id, "old", "1"); err != apperrors.ErrStalePrompt {
 		t.Fatalf("stale answer: %v", err)
 	}
 	if err := d.Answer(id, p.ID, "2"); err != nil || len(f.sent) != 1 || f.sent[0] != "S1 2" {
@@ -110,15 +111,15 @@ func TestCmuxAgentsOnTheDeck(t *testing.T) {
 }
 
 func TestCmuxInterrupted(t *testing.T) {
-	e := &store.Entry{}
+	e := &sessions.Entry{}
 	e.SetStatus(model.Running)
 	// The hooks last said running (at 100 s); the transcript shows an Esc after that.
-	if !cmuxApply(e, cmux.Session{Lifecycle: "running", Updated: 100}, "", "", time.Unix(105, 0), false) ||
+	if !cmux.ApplyState(e, cmux.Session{Lifecycle: "running", Updated: 100}, "", "", time.Unix(105, 0), false) ||
 		e.A.Status != model.Idle || e.A.Unseen {
 		t.Fatalf("interrupted: %+v", e.A)
 	}
 	// A new turn: the hooks report again after the interrupt.
-	cmuxApply(e, cmux.Session{Lifecycle: "running", Updated: 110}, "", "", time.Unix(105, 0), false)
+	cmux.ApplyState(e, cmux.Session{Lifecycle: "running", Updated: 110}, "", "", time.Unix(105, 0), false)
 	if e.A.Status != model.Running {
 		t.Fatalf("new turn: %+v", e.A)
 	}

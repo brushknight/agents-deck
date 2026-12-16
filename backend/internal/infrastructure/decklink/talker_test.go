@@ -5,6 +5,7 @@ package decklink
 import (
 	"context"
 	"errors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"io"
 	"os"
 	"sync"
@@ -65,7 +66,7 @@ func TestTalkerThatNeverReadsIsOpenedOnce(t *testing.T) {
 	srv, _ := testDeck(t)
 	var opens atomic.Int32
 	m := &Manager{Deck: ServerDeck{srv},
-		Ports:   func() []PortConfig { return []PortConfig{{Path: slave}} },
+		Ports:   func() []boardlink.PortConfig { return []boardlink.PortConfig{{Path: slave}} },
 		Holders: func([]string) map[string]string { return map[string]string{} },
 		Open: func(path string, _ int) (io.ReadWriteCloser, error) {
 			opens.Add(1)

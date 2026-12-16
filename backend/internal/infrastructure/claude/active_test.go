@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 )
 
 func writeLines(t *testing.T, lines ...string) string {
@@ -43,7 +43,7 @@ func TestTailLastActive(t *testing.T) {
 		`{"type":"user","timestamp":"not a time","message":{"role":"user","content":"x"}}`,
 		`{"type":"ai-title","aiTitle":"Tidy the notes","timestamp":"2026-11-02T10:04:00Z"}`,
 	)
-	e := &store.Entry{Transcript: path}
+	e := &sessions.Entry{Transcript: path}
 	tailOf(e)
 	if want := ts("2026-11-02T09:05:00.25Z"); !e.A.LastActive.Equal(want) {
 		t.Fatalf("last active %v, want %v", e.A.LastActive, want)
@@ -59,12 +59,12 @@ func TestTailLastActive(t *testing.T) {
 }
 
 func TestTailLastActiveEmpty(t *testing.T) {
-	e := &store.Entry{Transcript: writeLines(t)}
+	e := &sessions.Entry{Transcript: writeLines(t)}
 	tailOf(e)
 	if !e.A.LastActive.IsZero() {
 		t.Fatalf("empty transcript: %v", e.A.LastActive)
 	}
-	e = &store.Entry{Transcript: writeLines(t, `{"type":"summary"}`, `garbage`)}
+	e = &sessions.Entry{Transcript: writeLines(t, `{"type":"summary"}`, `garbage`)}
 	tailOf(e)
 	if !e.A.LastActive.IsZero() {
 		t.Fatalf("no messages: %v", e.A.LastActive)
@@ -75,7 +75,7 @@ func TestTailLastActiveEmpty(t *testing.T) {
 // service logged itself that is newer than the transcript stays.
 func TestTailNeverMovesBack(t *testing.T) {
 	path := writeLines(t, `{"type":"user","timestamp":"2026-11-02T09:00:00Z","message":{"role":"user","content":"start"}}`)
-	e := &store.Entry{Transcript: path}
+	e := &sessions.Entry{Transcript: path}
 	e.A.LastActive = ts("2026-11-02T11:00:00Z")
 	tailOf(e)
 	if !e.A.LastActive.Equal(ts("2026-11-02T11:00:00Z")) {
@@ -90,13 +90,13 @@ func TestApplyStampsActivity(t *testing.T) {
 	Now = func() time.Time { return now }
 	defer func() { Now = old }()
 
-	e := &store.Entry{}
+	e := &sessions.Entry{}
 	Apply(e, Event{Name: "SessionStart"})
 	if !e.A.LastActive.IsZero() {
 		t.Fatalf("session start counted: %v", e.A.LastActive)
 	}
 	for _, name := range []string{"UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"} {
-		e := &store.Entry{}
+		e := &sessions.Entry{}
 		Apply(e, Event{Name: name, ToolName: "Bash"})
 		if !e.A.LastActive.Equal(now) {
 			t.Errorf("%s: last active %v", name, e.A.LastActive)

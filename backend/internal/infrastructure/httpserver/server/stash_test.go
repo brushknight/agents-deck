@@ -11,9 +11,11 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -40,7 +42,7 @@ func TestMagicTrick(t *testing.T) {
 	post := func(path, who, body string) int {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		if who != "" { // a board, as the device listener checks it
-			r = withChecked(r, deviceCaller(devices.Device{Name: who, Scope: devices.Act}))
+			r = httpserver.WithChecked(r, deviceCaller(devices.Device{Name: who, Scope: access.Act}))
 		}
 		w := httptest.NewRecorder()
 		s.apiRoutes().ServeHTTP(w, r) // the route's handler (infrastructure/httpserver/handlers/deck)
@@ -148,7 +150,7 @@ func TestEventStreamIsTheCallersOwn(t *testing.T) {
 	s := &Server{Store: store.New(nil, "test deck", "0.0.0"), Devices: reg}
 	first := func(d devices.Device) string {
 		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			s.apiRoutes().ServeHTTP(w, withChecked(r, deviceCaller(devices.Device{Name: d.Name, Scope: devices.View})))
+			s.apiRoutes().ServeHTTP(w, httpserver.WithChecked(r, deviceCaller(devices.Device{Name: d.Name, Scope: access.View})))
 		})
 		frames, stop := stream(t, h)
 		defer stop()
@@ -182,7 +184,7 @@ func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
 	if err := reg.SetMagic(devices.Magic{On: true, Giver: giver.Name, Receiver: receiver.Name}); err != nil {
 		t.Fatal(err)
 	}
-	if err := reg.AddNetwork("local", devices.Act, "01", "ab"); !errors.Is(err, devices.ErrReservedName) {
+	if err := reg.AddNetwork("local", access.Act, "01", "ab"); !errors.Is(err, devices.ErrReservedName) {
 		t.Fatalf("a device named local: %v", err)
 	}
 	s := &Server{Store: store.New(nil, "test deck", "0.0.0"), Devices: reg}
@@ -190,14 +192,14 @@ func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
 	taken := func() bool { v := s.DeckModel().View(st, giver.Name); return v.Magic != nil && v.Magic.Taken }
 	take := func() {
 		t.Helper()
-		if code, _ := asDevice(s, devices.Device{Name: receiver.Name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": ["a1"]}`)); code != http.StatusNoContent || !taken() {
+		if code, _ := asDevice(s, devices.Device{Name: receiver.Name, Scope: access.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": ["a1"]}`)); code != http.StatusNoContent || !taken() {
 			t.Fatalf("take: %d", code)
 		}
 	}
 	// Devices, through the same path as a board or the device listener.
 	for _, name := range []string{other.Name, "local", "web", "telegram"} {
 		take()
-		code, _ := asDevice(s, devices.Device{Name: name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": []}`))
+		code, _ := asDevice(s, devices.Device{Name: name, Scope: access.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": []}`))
 		if code != http.StatusNoContent || !taken() {
 			t.Errorf("give back from the device %q: %d, taken %v", name, code, taken())
 		}
@@ -208,13 +210,13 @@ func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
 	take()
 	dash := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:7777/v1/stash", strings.NewReader(`{"ids": []}`))
 	dash.Header.Set("Origin", "http://127.0.0.1:7777")
-	dash.Header.Set("Cookie", sessionCookie+"=websession")
+	dash.Header.Set("Cookie", httpserver.SessionCookie+"=websession")
 	w := httptest.NewRecorder()
 	s.LocalHandler().ServeHTTP(w, dash)
 	if w.Code != http.StatusNoContent || !taken() {
 		t.Errorf("give back from the dashboard: %d, taken %v", w.Code, taken())
 	}
-	asDevice(s, devices.Device{Name: receiver.Name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": []}`))
+	asDevice(s, devices.Device{Name: receiver.Name, Scope: access.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": []}`))
 	// This computer: the unix socket's handler.
 	sock := s.UnixHandler(nil)
 	w = httptest.NewRecorder()
@@ -224,7 +226,7 @@ func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
 	}
 	// The receiver.
 	take()
-	if code, _ := asDevice(s, devices.Device{Name: receiver.Name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": []}`)); code != http.StatusNoContent || taken() {
+	if code, _ := asDevice(s, devices.Device{Name: receiver.Name, Scope: access.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": []}`)); code != http.StatusNoContent || taken() {
 		t.Errorf("give back from the receiver: %d", code)
 	}
 }

@@ -15,7 +15,9 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	carrier "github.com/brushknight/agents-deck/backend/internal/infrastructure/ble"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
@@ -154,7 +156,7 @@ func newFakeRig(t *testing.T, ps ...fakePeriph) *fakeRig {
 	t.Helper()
 	dir := t.TempDir()
 	st := store.New(nil, "test-mac", "9.9")
-	st.Add(&store.Entry{A: model.Agent{ID: "a1", Slot: 0, Title: "checkout-api", Tool: "claude", Status: model.Running}})
+	st.Add(&sessions.Entry{A: model.Agent{ID: "a1", Slot: 0, Title: "checkout-api", Tool: "claude", Status: model.Running}})
 	ctl := &bleCtl{}
 	srv := &server.Server{Store: st, Ctl: ctl, Static: fstest.MapFS{},
 		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}},
@@ -207,7 +209,7 @@ func TestBluetoothOverTheFakeCarrier(t *testing.T) {
 
 	// A mistyped code: not added, and the board is let go.
 	var stages []string
-	if _, err := r.up.Add(context.Background(), periph2, devices.Act, func(s, _ string) { stages = append(stages, s) }); err == nil ||
+	if _, err := r.up.Add(context.Background(), periph2, access.Act, func(s, _ string) { stages = append(stages, s) }); err == nil ||
 		err.Error() != "pairing failed: the code typed didn't match the one on the board, or pairing was cancelled" {
 		t.Fatalf("wrong code: %v", err)
 	}
@@ -226,7 +228,7 @@ func TestBluetoothOverTheFakeCarrier(t *testing.T) {
 	done := make(chan res, 1)
 	stages = nil
 	go func() {
-		d, err := r.up.Add(context.Background(), periph1, devices.Act, func(s, _ string) { stages = append(stages, s) })
+		d, err := r.up.Add(context.Background(), periph1, access.Act, func(s, _ string) { stages = append(stages, s) })
 		done <- res{d, err}
 	}()
 	b := r.board()
@@ -240,7 +242,7 @@ func TestBluetoothOverTheFakeCarrier(t *testing.T) {
 		t.Fatalf("stages: %v", stages)
 	}
 	d, _ := r.srv.Devices.Get(got.d.Name)
-	if d.BLE != periph1 || d.Scope != devices.Act || !d.Approved || d.BoardID != board1 {
+	if d.BLE != periph1 || d.Scope != access.Act || !d.Approved || d.BoardID != board1 {
 		t.Fatalf("stored: %+v", d)
 	}
 	es := r.audit()
@@ -285,13 +287,13 @@ func TestBluetoothAddRefusesOverTheFakeCarrier(t *testing.T) {
 	liar := inSetup(periph1, board1)
 	liar.said = board2
 	r := newFakeRig(t, liar)
-	if _, err := r.up.Add(context.Background(), periph1, devices.Admin, nil); err == nil || !strings.Contains(err.Error(), "view or act") {
+	if _, err := r.up.Add(context.Background(), periph1, access.Admin, nil); err == nil || !strings.Contains(err.Error(), "view or act") {
 		t.Fatalf("admin: %v", err)
 	}
 	if r.c.called() != "" {
 		t.Fatalf("admin connected: %s", r.c.called())
 	}
-	if _, err := r.up.Add(context.Background(), periph1, devices.View, nil); err == nil || !strings.Contains(err.Error(), "over the encrypted link the board says it is") {
+	if _, err := r.up.Add(context.Background(), periph1, access.View, nil); err == nil || !strings.Contains(err.Error(), "over the encrypted link the board says it is") {
 		t.Fatalf("another board id: %v", err)
 	}
 	if !strings.HasSuffix(r.c.called(), "forget "+periph1) {
@@ -303,7 +305,7 @@ func TestBluetoothAddRefusesOverTheFakeCarrier(t *testing.T) {
 	r.c.mu.Lock()
 	r.c.available = false
 	r.c.mu.Unlock()
-	if _, err := r.up.Add(context.Background(), periph1, devices.View, nil); err == nil || err.Error() != "Bluetooth is off" {
+	if _, err := r.up.Add(context.Background(), periph1, access.View, nil); err == nil || err.Error() != "Bluetooth is off" {
 		t.Fatalf("off: %v", err)
 	}
 }

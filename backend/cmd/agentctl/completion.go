@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
@@ -283,7 +283,7 @@ func completeList(w io.Writer, list string, colons bool) {
 			}
 		}
 	case "machines":
-		var res struct{ Machines []httpserver.MachineRow }
+		var res struct{ Machines []local.MachineRow }
 		if call("GET", "/local/machines", nil, &res) == nil {
 			for _, m := range res.Machines {
 				plain(m.Name)

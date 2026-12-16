@@ -81,7 +81,7 @@ func writeCommandErr(w http.ResponseWriter, err error) {
 // (portAction hands it over).
 func (a *Admin) portFlash(w http.ResponseWriter, r *http.Request) {
 	m := portflash.PortFlashCommand{Port: r.PathValue("id"), Body: r.Body, Caller: a.caller(r)}
-	if job, ok := send[portflash.PortFlashCommand, Job](a, w, r, m); ok {
+	if job, ok := send[portflash.PortFlashCommand, fwsvc.Job](a, w, r, m); ok {
 		writeJSON(w, http.StatusAccepted, job)
 	}
 }
@@ -90,7 +90,7 @@ func (a *Admin) portFlash(w http.ResponseWriter, r *http.Request) {
 // (deviceAction hands it over).
 func (a *Admin) deviceUpdate(w http.ResponseWriter, r *http.Request) {
 	m := boardupdate.BoardUpdateCommand{Device: r.PathValue("id"), Body: r.Body, Caller: a.caller(r)}
-	if job, ok := send[boardupdate.BoardUpdateCommand, Job](a, w, r, m); ok {
+	if job, ok := send[boardupdate.BoardUpdateCommand, fwsvc.Job](a, w, r, m); ok {
 		writeJSON(w, http.StatusAccepted, job)
 	}
 }
@@ -98,7 +98,7 @@ func (a *Admin) deviceUpdate(w http.ResponseWriter, r *http.Request) {
 // installFile: POST /admin/v1/devices/{id}/install-file {"file", "version"}.
 func (a *Admin) installFile(w http.ResponseWriter, r *http.Request) {
 	m := boardinstall.BoardInstallCommand{Device: r.PathValue("id"), Body: r.Body, Caller: a.caller(r)}
-	if job, ok := send[boardinstall.BoardInstallCommand, Job](a, w, r, m); ok {
+	if job, ok := send[boardinstall.BoardInstallCommand, fwsvc.Job](a, w, r, m); ok {
 		writeJSON(w, http.StatusAccepted, job)
 	}
 }
@@ -106,7 +106,7 @@ func (a *Admin) installFile(w http.ResponseWriter, r *http.Request) {
 // portInstallFile: POST /admin/v1/ports/{id}/install-file {"file"}.
 func (a *Admin) portInstallFile(w http.ResponseWriter, r *http.Request) {
 	m := portinstall.PortInstallCommand{Port: r.PathValue("id"), Body: r.Body, Caller: a.caller(r)}
-	if job, ok := send[portinstall.PortInstallCommand, Job](a, w, r, m); ok {
+	if job, ok := send[portinstall.PortInstallCommand, fwsvc.Job](a, w, r, m); ok {
 		writeJSON(w, http.StatusAccepted, job)
 	}
 }

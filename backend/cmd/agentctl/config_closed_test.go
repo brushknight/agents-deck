@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
@@ -138,7 +138,7 @@ func TestBrokenConfigNothingHalfReadOrWritten(t *testing.T) {
 	if accounts.InUse() {
 		t.Error("accounts read from a broken file")
 	}
-	if _, err := applyConfigEdit(httpserver.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}); err == nil {
+	if _, err := applyConfigEdit(local.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}); err == nil {
 		t.Error("an edit went through")
 	}
 	if b, _ := os.ReadFile(path); string(b) != body {

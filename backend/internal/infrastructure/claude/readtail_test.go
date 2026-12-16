@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 )
 
 const usageLine = `{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":10,"output_tokens":100,"cache_read_input_tokens":1000,"cache_creation_input_tokens":500}}}` + "\n"
@@ -18,7 +18,7 @@ func TestReadTailThenApply(t *testing.T) {
 	if err := os.WriteFile(path, []byte(usageLine), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a, b := &store.Entry{Transcript: path}, &store.Entry{Transcript: path}
+	a, b := &sessions.Entry{Transcript: path}, &sessions.Entry{Transcript: path}
 	if !tailOf(a) || !ApplyTail(b, ReadTail(b.Transcript, b.Offset)) {
 		t.Fatal("nothing read")
 	}
@@ -40,7 +40,7 @@ func TestReadTailThenApply(t *testing.T) {
 		t.Errorf("a stale read was applied: offset %d, want %d", b.Offset, at)
 	}
 	// Another transcript: dropped too.
-	if ApplyTail(&store.Entry{Transcript: path + "x"}, ReadTail(path, 0)) {
+	if ApplyTail(&sessions.Entry{Transcript: path + "x"}, ReadTail(path, 0)) {
 		t.Error("another transcript's read was applied")
 	}
 

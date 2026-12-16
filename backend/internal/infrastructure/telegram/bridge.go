@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
-	"github.com/brushknight/agents-deck/backend/internal/domain/chat"
+	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
@@ -32,16 +32,10 @@ type Config struct {
 	PairCode        string    `json:"pairCode,omitempty"`
 	PairUntil       time.Time `json:"pairUntil,omitempty"`
 	// Chats: the private chat (once paired) and the groups linked with /link.
-	Chats []ChatLink `json:"chats,omitempty"`
+	Chats []chatrule.Link `json:"chats,omitempty"`
 	// Senders: accounts and groups that failed to get in (guard.go).
-	Senders []Sender `json:"senders,omitempty"`
+	Senders []chatrule.Sender `json:"senders,omitempty"`
 }
-
-// Result is how the deck took a prompt (chat.Delivery).
-type Result = chat.Delivery
-
-// AgentInfo is what the bridge knows about its linked agent.
-type AgentInfo = chat.AgentInfo
 
 // Timings, variables so tests can shorten them.
 var (
@@ -66,8 +60,8 @@ const (
 type Bridge struct {
 	API     botapi.BotAPI
 	Inbox   string // <data>/telegram/<id>/inbox
-	Deliver func(agent, text string) (Result, error)
-	Agent   func(id string) (AgentInfo, bool)
+	Deliver func(agent, text string) (chatrule.Delivery, error)
+	Agent   func(id string) (chatrule.AgentInfo, bool)
 	// InQueue: a queued prompt's place in its agent's queue (1 = next);
 	// false once it left the queue (its turn started). Optional.
 	InQueue func(agent, id string) (int, bool)
@@ -283,7 +277,7 @@ type Status struct {
 
 // ChatStatus is one chat and its batches.
 type ChatStatus struct {
-	ChatLink
+	chatrule.Link
 	Pending      int       `json:"pending,omitempty"`
 	Held         int       `json:"held,omitempty"`
 	Waiting      int       `json:"waiting,omitempty"`
@@ -336,7 +330,7 @@ func (cs *ChatStatus) countBatches(bts []*Batch) {
 func chatStatuses(cfg Config, q func(int64) *chatQ) []ChatStatus {
 	out := make([]ChatStatus, 0, len(cfg.Chats))
 	for _, l := range cfg.Chats {
-		cs := ChatStatus{ChatLink: l}
+		cs := ChatStatus{Link: l}
 		cs.count(q(l.ChatID))
 		out = append(out, cs)
 	}
@@ -505,7 +499,7 @@ func (b *Bridge) Run(ctx context.Context) error {
 				break
 			}
 			b.setErrRetry(err.Error(), backoff)
-			if errors.Is(err, ErrUnauthorized) {
+			if errors.Is(err, botapi.ErrUnauthorized) {
 				b.logf("%v", err)
 				return err
 			}
@@ -593,7 +587,7 @@ func (b *Bridge) setErrRetry(s string, wait time.Duration) {
 // handle takes one message: pairing, a command, or part of its chat's open
 // batch (saved before it returns). Anyone but the paired account is ignored
 // without an answer, in every chat.
-func (b *Bridge) handle(ctx context.Context, m *Message) error {
+func (b *Bridge) handle(ctx context.Context, m *botapi.Message) error {
 	if m.Chat.Type == "group" || m.Chat.Type == "supergroup" {
 		// A group that became a supergroup is followed whoever upgraded it.
 		if m.MigrateToChatID != 0 {
@@ -615,45 +609,45 @@ func (b *Bridge) handle(ctx context.Context, m *Message) error {
 	group := m.Chat.Type != "private"
 	cfg := b.Config()
 	k := cfg.book()
-	v, fail := k.Admit(chat.Message{Chat: m.Chat.ID, Group: group, From: m.From.ID, Command: cmd, Arg: arg}, b.now())
+	v, fail := k.Admit(chatrule.Message{Chat: m.Chat.ID, Group: group, From: m.From.ID, Command: cmd, Arg: arg}, b.now())
 	switch v {
-	case chat.Ignore: // nothing is answered; each /start or /link pushes the end out
+	case chatrule.Ignore: // nothing is answered; each /start or /link pushes the end out
 		var err error
 		if fail {
 			err = b.failed(m)
 		}
 		b.stranger(m.Chat.ID)
 		return err
-	case chat.Stranger: // counted, never answered in a group
+	case chatrule.Stranger: // counted, never answered in a group
 		b.stranger(m.Chat.ID)
 		if fail { // a wrong, expired or missing code
 			return b.failed(m)
 		}
-	case chat.ApproveDMFirst:
+	case chatrule.ApproveDMFirst:
 		// The account that sent the right code, before its direct chat is
 		// approved: told there, nothing posted in the group.
 		b.sayEvery(ctx, &b.saidFirst, m.From.ID, m.From.ID, txtApproveDMFirst)
-	case chat.Awaiting: // waiting: nothing kept, the bot says so now and then
+	case chatrule.Awaiting: // waiting: nothing kept, the bot says so now and then
 		text := txtAwaitingApproval
 		if group {
 			text = txtGroupAwaiting
 		}
 		b.awaiting(ctx, m.Chat.ID, text)
-	case chat.AskApproval:
+	case chatrule.AskApproval:
 		return b.askApproval(ctx, m)
-	case chat.CodeInGroup: // a pairing code shows to every member there
+	case chatrule.CodeInGroup: // a pairing code shows to every member there
 		b.reply(ctx, cfg.UserID, txtPairInGroup)
-	case chat.LinkGroup:
+	case chatrule.LinkGroup:
 		return b.linkGroup(ctx, m)
-	case chat.Help:
+	case chatrule.Help:
 		if !group {
 			b.reply(ctx, m.Chat.ID, txtHelp(b.nameOf(cfg.DMAgent())))
 		} else if l := cfg.chat(m.Chat.ID); l != nil {
 			b.reply(ctx, m.Chat.ID, txtGroupHelp(b.nameOf(l.Agent, l.AgentTitle)))
 		}
-	case chat.Status:
+	case chatrule.Status:
 		b.reply(ctx, m.Chat.ID, b.statusText(m.Chat.ID))
-	case chat.Keep:
+	case chatrule.Keep:
 		return b.add(m)
 	}
 	return nil
@@ -662,10 +656,10 @@ func (b *Bridge) handle(ctx context.Context, m *Message) error {
 // askApproval: a right pairing code never lets anyone in by itself. The
 // code is used up, and the private chat waits, with who sent it, until it
 // is approved on this computer.
-func (b *Bridge) askApproval(ctx context.Context, m *Message) error {
+func (b *Bridge) askApproval(ctx context.Context, m *botapi.Message) error {
 	now := b.now()
 	if err := b.Update(func(c *Config) {
-		c.rule(func(k *chat.Book) { k.AskDM(m.From.ID, m.From.Name(), now) })
+		c.rule(func(k *chatrule.Book) { k.AskDM(m.From.ID, m.From.Name(), now) })
 	}); err != nil {
 		return err
 	}
@@ -725,7 +719,7 @@ func (b *Bridge) Approve(ctx context.Context, chat int64) error {
 	l := cfg.chat(chat)
 	b.logf("chat %d: approved", chat)
 	msg := txtApproved(b.nameOf(l.Agent, l.AgentTitle))
-	if kind != KindDM && l.ReadState != ReadAll {
+	if kind != chatrule.KindDM && l.ReadState != chatrule.ReadAll {
 		msg = txtApprovedNotAdmin
 	}
 	b.reply(ctx, chat, msg)
@@ -779,10 +773,10 @@ func (b *Bridge) statusText(chat int64) string {
 		info, ok := b.Agent(cs.Agent)
 		s = txtStatus(b.nameOf(cs.Agent, cs.AgentTitle), info, ok)
 	}
-	if st.UserName != "" && cs.Kind == KindDM {
+	if st.UserName != "" && cs.Kind == chatrule.KindDM {
 		s += " " + txtPairedWith(clean(st.UserName))
 	}
-	if cs.ReadState == ReadCommands {
+	if cs.ReadState == chatrule.ReadCommands {
 		s += " " + notAdmin
 	}
 	switch {
@@ -799,7 +793,7 @@ func (b *Bridge) statusText(chat int64) string {
 
 // command returns a message's /command and its argument; "" for a forward
 // or a plain message.
-func command(m *Message) (string, string) {
+func command(m *botapi.Message) (string, string) {
 	if m.Origin != nil || m.ForwardDate != 0 || !strings.HasPrefix(m.Text, "/") {
 		return "", ""
 	}
@@ -845,7 +839,7 @@ func outlasting(ctx context.Context) (context.Context, context.CancelFunc) {
 // add puts m in the open batch, saves it, and (re)sets its timer: the batch
 // closes once no message came for the debounce time, at most maxWait after
 // its first, or at once when it holds maxBatch messages.
-func (b *Bridge) add(m *Message) error {
+func (b *Bridge) add(m *botapi.Message) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := b.now()
@@ -927,7 +921,7 @@ func (b *Bridge) download(bt *Batch) {
 	for i := range bt.Messages {
 		for _, a := range assets(&bt.Messages[i]) {
 			f := FileResult{Msg: i, Kind: a.kind, Size: a.size, Name: a.name}
-			if a.size > MaxDownload {
+			if a.size > botapi.MaxDownload {
 				f.Status = "too big"
 				bt.Files = append(bt.Files, f)
 				continue
@@ -936,7 +930,7 @@ func (b *Bridge) download(bt *Batch) {
 			dst := filepath.Join(bt.dir, name)
 			got, err := b.API.Download(ctx, a.id, dst)
 			switch {
-			case errors.Is(err, ErrTooBig):
+			case errors.Is(err, botapi.ErrTooBig):
 				f.Status = "too big"
 			case err != nil:
 				f.Status, f.Error = "failed", err.Error()
@@ -1001,7 +995,7 @@ func (b *Bridge) processChat(chat int64) int {
 			agent = link.Agent
 		}
 		wasHeld := bt.State == stateHeld
-		var info AgentInfo
+		var info chatrule.AgentInfo
 		ok := false
 		if agent != "" && link != nil && !link.Left {
 			info, ok = b.Agent(agent)
@@ -1039,7 +1033,7 @@ func (b *Bridge) processChat(chat int64) int {
 		p := b.build(bt, cfg, link)
 		// On disk as sending before the deck gets it: if the service stops
 		// before it is marked delivered, it isn't sent a second time.
-		var res Result
+		var res chatrule.Delivery
 		was := bt.Agent
 		b.mu.Lock()
 		bt.State, bt.Agent = stateSending, agent
@@ -1217,7 +1211,7 @@ func (b *Bridge) follow(chat, msg int64, agent, queueID, name string, w what, po
 
 // heldWhy says why a chat's batch can't go: the reason kept on the batch,
 // and the answer for the chat ("" when the bot can't answer there).
-func heldWhy(link *ChatLink, agent, name string, found bool, w what) (string, string) {
+func heldWhy(link *chatrule.Link, agent, name string, found bool, w what) (string, string) {
 	switch {
 	case link == nil:
 		return "this chat isn't linked", txtHeldNotLinked(w)
@@ -1269,14 +1263,14 @@ func summarize(bt *Batch) built {
 // with its text or caption and its files by absolute path. The whole text
 // is also saved as messages.md in the batch folder; a prompt over the
 // deck's limit keeps the start and points to it.
-func (b *Bridge) build(bt *Batch, cfg Config, link *ChatLink) built {
+func (b *Bridge) build(bt *Batch, cfg Config, link *chatrule.Link) built {
 	out := b.summary(bt)
 	count := plural(len(bt.Messages), "message")
 	first := "[Telegram] " + count
 	if cfg.UserName != "" {
 		first += " from " + clean(cfg.UserName)
 	}
-	if link != nil && link.Kind != KindDM {
+	if link != nil && link.Kind != chatrule.KindDM {
 		first += " in the group " + chatName(link)
 	}
 	first += strings.TrimPrefix(out.short, count)
@@ -1329,7 +1323,7 @@ func (b *Bridge) build(bt *Batch, cfg Config, link *ChatLink) built {
 }
 
 // forwarded says who wrote a forwarded message and when.
-func forwarded(m *Message) (string, int64, bool) {
+func forwarded(m *botapi.Message) (string, int64, bool) {
 	if o := m.Origin; o != nil {
 		var from string
 		switch {
@@ -1373,10 +1367,10 @@ func stamp(unix int64) string {
 }
 
 // clean makes text safe to type into a terminal (chat.Clean).
-func clean(s string) string { return chat.Clean(s) }
+func clean(s string) string { return chatrule.Clean(s) }
 
 // clip cuts s to at most n bytes on a rune boundary, with "…" (chat.Clip).
-func clip(s string, n int) string { return chat.Clip(s, n) }
+func clip(s string, n int) string { return chatrule.Clip(s, n) }
 
 // NewPairCode is a one-time code for /start: 8 letters and digits that are
 // hard to mix up.

@@ -55,9 +55,10 @@ Test it against a fake: a socket in a temp folder (`herdr_test.go`, `cmux_test.g
   add the switch to `Config` in `daemon.go` and start the watcher in `cmd/agentctl/main.go` next to the
   others.
 - `sync<Name>()` puts the harness's agents on the board and takes off the ones that are gone. Each agent
-  is a `store.Entry` with `External: true` and `A.App` set to the harness's name (11 characters at most:
-  Deck Link carries it in 12 bytes). Its id is a letter plus the start of a SHA-256 of the agent's stable
-  key; the letters in use are `h` herdr, `l` sessions added by hand, `m` cmux, `o` Orca.
+  is a `sessions.Entry` (`application/ports/out/sessions`) with `External: true` and `A.App` set to the
+  harness's name (11 characters at most: Deck Link carries it in 12 bytes). Its id is a letter plus the
+  start of a SHA-256 of the agent's stable key; the letters in use are `h` herdr, `l` sessions added by
+  hand, `m` cmux, `o` Orca.
 - Read the harness before the store's lock and apply what you read under it, through the sessions
   port (`backend/internal/application/ports/out/sessions`). Give the client package a `Report` that
   implements `sessions.Report`: one per agent, holding what the watcher read (the harness's state, the

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/codex"
@@ -21,7 +20,7 @@ import (
 var errExternal = errors.New("this is a Codex app session — answer, interrupt or stop it in the Codex app")
 
 // externalErr is the reason an external agent can't take an action.
-func externalErr(e store.Entry) error {
+func externalErr(e sessions.Entry) error {
 	if e.A.Tool == "claude" {
 		return errLive
 	}
@@ -94,7 +93,7 @@ func (d *Daemon) syncCodex(threads []codex.Thread) {
 	}
 	for id, t := range want {
 		if _, ok := d.Store.Get(id); !ok {
-			e := &store.Entry{External: true, SessionID: t.ID, Transcript: t.RolloutPath}
+			e := &sessions.Entry{External: true, SessionID: t.ID, Transcript: t.RolloutPath}
 			e.A = model.Agent{ID: id, Tool: "codex", External: true, Status: model.Idle,
 				Title: t.DisplayTitle(), Cwd: t.Cwd, Folder: filepath.Base(t.Cwd), Branch: t.Branch, Model: t.Model}
 			d.Store.Add(e)
@@ -107,7 +106,7 @@ func (d *Daemon) syncCodex(threads []codex.Thread) {
 		if st, err := os.Stat(cur.Transcript); err == nil && time.Since(st.ModTime()) > 10*time.Minute {
 			quiet = true
 		}
-		d.Store.Update(id, func(e *store.Entry) bool {
+		d.Store.Update(id, func(e *sessions.Entry) bool {
 			changed := applyReport(e, tail)
 			if t.UpdatedAtMs > 0 && e.MarkActiveStep(time.UnixMilli(t.UpdatedAtMs)) { // Codex's own time
 				changed = true
@@ -137,8 +136,8 @@ func (d *Daemon) codexSource() sessions.Source {
 
 // focusExternal opens the thread in the Codex app (codex:// deep link; no Apple events).
 // It needs the Codex app installed: with only the CLI there is nothing to open.
-func (d *Daemon) focusExternal(e store.Entry) error {
-	d.Store.Update(e.A.ID, func(x *store.Entry) bool { was := x.A.Unseen; x.A.Unseen = false; return was })
+func (d *Daemon) focusExternal(e sessions.Entry) error {
+	d.Store.Update(e.A.ID, func(x *sessions.Entry) bool { was := x.A.Unseen; x.A.Unseen = false; return was })
 	if err := proc.Open("codex://threads/" + e.SessionID); err != nil {
 		return err
 	}
@@ -147,7 +146,7 @@ func (d *Daemon) focusExternal(e store.Entry) error {
 }
 
 // hideExternal keeps a Codex thread off the board until it has new activity.
-func (d *Daemon) hideExternal(e store.Entry) {
+func (d *Daemon) hideExternal(e sessions.Entry) {
 	d.codex.mu.Lock()
 	if d.codex.hidden == nil {
 		d.codex.hidden = map[string]int64{}

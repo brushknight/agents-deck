@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	petsrule "github.com/brushknight/agents-deck/backend/internal/domain/pets"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pets"
 )
 
@@ -24,7 +25,7 @@ func TestNullPetReadsAsNoEntry(t *testing.T) {
 			t.Fatal(err)
 		}
 		s, _ := newTestServer()
-		s.Store.Add(&store.Entry{A: model.Agent{ID: "b2", Title: "two", Status: model.Idle, Slot: 1}})
+		s.Store.Add(&sessions.Entry{A: model.Agent{ID: "b2", Title: "two", Status: model.Idle, Slot: 1}})
 		book := pets.Open(path, nil)
 		s.DeckModel().Pets = book
 		var a1, b2 *model.Pet
@@ -36,7 +37,7 @@ func TestNullPetReadsAsNoEntry(t *testing.T) {
 				b2 = a.Pet
 			}
 		}
-		book.Feed([]pets.Sight{{ID: "b2", Session: "s1", Tokens: model.Tokens{Input: 200_000}}})
+		book.Feed([]petsrule.Sight{{ID: "b2", Session: "s1", Tokens: model.Tokens{Input: 200_000}}})
 		if err := book.Save(); err != nil {
 			t.Fatal(err)
 		}
