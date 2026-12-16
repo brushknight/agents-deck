@@ -300,10 +300,23 @@ func TestApplyOnceAtATime(t *testing.T) {
 	}
 }
 
+// slowJobs is the job book with a pause after each look for a running
+// job, so a look and a start done as two steps would let others in.
+type slowJobs struct{ *fwsvc.Jobs }
+
+func (j slowJobs) Running(match func(fwsvc.Job) bool) (fwsvc.Job, bool) {
+	got, ok := j.Jobs.Running(match)
+	time.Sleep(2 * time.Millisecond)
+	return got, ok
+}
+
 // Installs asked at the same time make one job: all 24 get it, and the
 // release is downloaded and installed once.
 func TestApplyAtTheSameTime(t *testing.T) {
 	r := newRig(available())
+	d := r.s.d
+	d.Jobs = slowJobs{r.jobs}
+	r.s = NewService(d)
 	r.inst.hold = make(chan struct{})
 	const n = 24
 	var (
