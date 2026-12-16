@@ -38,7 +38,6 @@ lib/src/agents_style.dart has 11 Color(0x
 lib/src/critter.dart has 19 Color(0x
 lib/src/pet_art.dart has 30 Color(0x
 lib/src/pet_card.dart has 4 Color(0x
-lib/src/theme.dart has 5 Color(0x
 lib/src/usage_limits.dart has 3 Color(0x
 
 # Concept names outside their owner file (docs/ui-concepts.md).

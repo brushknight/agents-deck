@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import 'data/model/clock.dart';
 import 'theme.dart';
+import 'tokens/deck_tokens.dart';
 
 /// A tap target that rebuilds with `pressed` while a finger or the mouse is
 /// down, for the deck's ink-invert press feedback.
@@ -130,7 +131,7 @@ class DeckGrid extends StatelessWidget {
   final bool square;
 
   static const columns = 4, rows = 4;
-  static const gap = 8.0;
+  static const gap = DeckTokens.deckGap;
 
   @override
   Widget build(BuildContext context) {
