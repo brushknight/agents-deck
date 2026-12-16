@@ -391,8 +391,8 @@ is gone, and a test (`TestTheAPIIsNeverReplayed`) fails if it comes back, or if 
 imports `net/http/httptest` under any name, has a writer of its own to catch an answer in, or names what
 holds the API's routes (`api`, `apiRoutes`, `runMux`, a listener's handler) outside the places that build
 and serve them. It reads names, not types, so it can't see a second call run inside one of those places.
-One replay is left and named in that test: a call another machine sent still runs on the API's routes
-(`runFromMachine`), until it moves onto the bus too. The security model doesn't change: TLS 1.3 and the device
+None is left: a call another machine sent was the last, and now goes on the bus like the rest
+(`runFromMachine`, below). The security model doesn't change: TLS 1.3 and the device
 certificate on the network listener, and the dashboard on `127.0.0.1`, stay in `infrastructure/httpserver`
 with their tests. A management command is marked `Local`, so the bus refuses it from the network listener
 even when it arrives through MCP or a board.
@@ -497,7 +497,11 @@ call carries the scope of the caller who asked, and the receiving machine checks
 for against that scope, never against its trust in the machine. The other machines are
 `ports/out/machines`, with `node.Manager` as the adapter; its link tells the deck's `Notifier` (the
 machines topic), its files go through `filestore`, and a call from another machine runs at most once
-(its key is kept before it runs).
+(its key is kept before it runs). Once `Admit` lets a call in, it names the command the call stands for
+(by its route), the agent and a queued prompt's id; the receiver reads the body with the same code as
+that route on the listeners (`server/agent_calls.go`, one handler per call for an agent) and sends the
+command on the bus as the machine, holding the asker's scope. The answer, the audit lines and the
+traffic are the ones the route gives, byte for byte, so a 0.7 machine reads them as before.
 
 ### Tail: the composition root and the folder moves
 

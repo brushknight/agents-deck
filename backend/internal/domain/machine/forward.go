@@ -41,6 +41,15 @@ func Pattern(rest string) string {
 	return rest
 }
 
+// QueueID is the queued prompt a queue cancel names (rest is
+// "queue/{qid}/cancel", read with AgentCall); "" for every other call.
+func QueueID(rest string) string {
+	if Pattern(rest) != "queue/{qid}/cancel" {
+		return ""
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(rest, "queue/"), "/cancel")
+}
+
 // partRe is a queue or session id as the deck makes them, one part of a
 // path: letters, digits, "-", "_" and ".", never first, so never "." or "..".
 var partRe = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$`)

@@ -417,3 +417,51 @@ func TestMachineCallRefusedForALocalOnlyCommand(t *testing.T) {
 		t.Errorf("audit: %+v", lines)
 	}
 }
+
+// Every call for an agent on the bus has its handler, under the bus's
+// name, and there is no handler for a call the bus doesn't have: a call
+// another machine sends finds the command the machine service named.
+func TestEveryAgentCallHasItsHandler(t *testing.T) {
+	s, _ := newTestServer()
+	onBus := map[string]bool{}
+	for _, m := range s.commands().Messages() {
+		if _, pattern, _ := strings.Cut(m.Name(), " "); strings.HasPrefix(pattern, "/v1/agents/{id}/") {
+			onBus[m.Name()] = true
+			if agentHandlers[m.Name()] == nil {
+				t.Errorf("%s has no handler", m.Name())
+			}
+		}
+	}
+	for name := range agentHandlers {
+		if !onBus[name] {
+			t.Errorf("%s has a handler but no command on the bus", name)
+		}
+	}
+	if len(onBus) < 15 {
+		t.Fatalf("only %d agent calls on the bus", len(onBus))
+	}
+}
+
+// A call another machine sends marks the machine seen once it ran, never
+// when it was refused.
+func TestMachineCallMarksTheMachineSeen(t *testing.T) {
+	s, _ := newTestServer()
+	boss, _ := s.Devices.Get("boss")
+	if !boss.LastSeen.IsZero() {
+		t.Fatalf("seen before any call: %v", boss.LastSeen)
+	}
+	call := node.Call{Key: "c1", By: "panel@boss", Scope: "view", Method: "POST", Path: "/v1/agents/a1/interrupt"}
+	if code, _ := s.runFromMachine(boss, call); code != http.StatusForbidden {
+		t.Fatalf("a viewer's interrupt: %d", code)
+	}
+	if d, _ := s.Devices.Get("boss"); !d.LastSeen.IsZero() {
+		t.Errorf("seen after a refused call: %v", d.LastSeen)
+	}
+	call.Scope, call.Key = "act", "c2"
+	if code, out := s.runFromMachine(boss, call); code != http.StatusNoContent {
+		t.Fatalf("interrupt: %d %s", code, out)
+	}
+	if d, _ := s.Devices.Get("boss"); d.LastSeen.IsZero() {
+		t.Error("not seen after a call that ran")
+	}
+}

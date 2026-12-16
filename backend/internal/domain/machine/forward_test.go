@@ -33,6 +33,15 @@ func TestPattern(t *testing.T) {
 	}
 }
 
+func TestQueueID(t *testing.T) {
+	for rest, want := range map[string]string{"queue/qza1ynl/cancel": "qza1ynl", "queue/q-1_x.y/cancel": "q-1_x.y",
+		"queue": "", "prompt": "", "pet/hatch": "", "": ""} {
+		if got := QueueID(rest); got != want {
+			t.Errorf("%q: %q, want %q", rest, got, want)
+		}
+	}
+}
+
 // A machine takes only a call for one of its own agents, as the sender
 // writes it after the forward rule: no tag, nothing odd, nothing after it.
 func TestReceived(t *testing.T) {

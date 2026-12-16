@@ -138,7 +138,8 @@ func TestService_AdmitChecksWhoAskedNotTheMachine(t *testing.T) {
 		{"", "POST", "/v1/agents/k3f9a2/interrupt", true, ""}, // a machine from before 0.8.0: act
 		{"", "POST", "/v1/agents/k3f9a2/dismiss", false, access.Admin},
 	} {
-		d, err := s.Admit(studio, received(c.scope, c.method, c.path))
+		a, err := s.Admit(studio, received(c.scope, c.method, c.path))
+		d := a.From
 		if c.ok {
 			want := access.Scope(c.scope)
 			if want == "" {
@@ -168,8 +169,8 @@ func TestService_AdmitChecksWhoAskedNotTheMachine(t *testing.T) {
 	if _, err := s.Admit(lowered, received("admin", "POST", "/v1/agents/k3f9a2/dismiss")); !errors.Is(err, apperrors.ErrForbidden) {
 		t.Errorf("an act machine's admin caller: %v", err)
 	}
-	if d, err := s.Admit(lowered, received("admin", "POST", "/v1/agents/k3f9a2/interrupt")); err != nil || d.Scope != devices.Act {
-		t.Errorf("an act machine's admin caller, interrupt: %+v %v", d, err)
+	if a, err := s.Admit(lowered, received("admin", "POST", "/v1/agents/k3f9a2/interrupt")); err != nil || a.From.Scope != devices.Act {
+		t.Errorf("an act machine's admin caller, interrupt: %+v %v", a, err)
 	}
 	if _, err := s.Admit(studio, received("root", "POST", "/v1/agents/k3f9a2/interrupt")); err != ErrBadScope {
 		t.Errorf("no such scope: %v", err)
@@ -214,5 +215,31 @@ func TestService_AdmitRefusesOddCalls(t *testing.T) {
 	}
 	if !strings.Contains(ErrBadPath.Error(), "bad path") || !errors.Is(ErrBadPath, apperrors.ErrInvalid) {
 		t.Error(ErrBadPath)
+	}
+}
+
+// An admitted call names the command it stands for, the agent and, for a
+// queue cancel, the queued prompt: what the receiver sends on its bus.
+func TestService_AdmitNamesTheCommand(t *testing.T) {
+	studio := devices.Device{Name: "studio", Kind: devices.Node, Scope: devices.Admin}
+	s := service(nil)
+	for _, c := range []struct {
+		method, path string
+		want         Admitted
+	}{
+		{"POST", "/v1/agents/k3f9a2/prompt", Admitted{Route: "POST /v1/agents/{id}/prompt", AgentID: "k3f9a2"}},
+		{"GET", "/v1/agents/k3f9a2/queue", Admitted{Route: "GET /v1/agents/{id}/queue", AgentID: "k3f9a2"}},
+		{"POST", "/v1/agents/k3f9a2/queue/q-1_x.y/cancel", Admitted{Route: "POST /v1/agents/{id}/queue/{qid}/cancel", AgentID: "k3f9a2", QueueID: "q-1_x.y"}},
+		{"PUT", "/v1/agents/b7c1d0/rank", Admitted{Route: "PUT /v1/agents/{id}/rank", AgentID: "b7c1d0"}},
+	} {
+		a, err := s.Admit(studio, received("admin", c.method, c.path))
+		c.want.From = studio
+		if err != nil || a != c.want {
+			t.Errorf("%s %s: %+v %v, want %+v", c.method, c.path, a, err, c.want)
+		}
+	}
+	// A refused call names none.
+	if a, err := s.Admit(studio, received("view", "POST", "/v1/agents/k3f9a2/prompt")); err == nil || a.Route != "" || a.AgentID != "" {
+		t.Errorf("refused: %+v %v", a, err)
 	}
 }

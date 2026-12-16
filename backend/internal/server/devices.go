@@ -214,7 +214,7 @@ func (s *Server) audited(by access.Caller, h http.Handler) http.Handler {
 	who := by.String()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = withChecked(r, by) // the stash and the bus know who asks (stash.go)
-		if r.Method == http.MethodGet || s.Audit == nil && s.Traffic == nil {
+		if !s.logsCall(r.Method) {
 			h.ServeHTTP(w, r)
 			return
 		}
@@ -224,6 +224,12 @@ func (s *Server) audited(by access.Caller, h http.Handler) http.Handler {
 		h.ServeHTTP(sw, r)
 		s.logCall(who, r.Method, r.URL.Path, sw.code, *note)
 	})
+}
+
+// logsCall: a call with this method gets an audit line and traffic (it
+// may change something, and the service keeps either).
+func (s *Server) logsCall(method string) bool {
+	return method != http.MethodGet && (s.Audit != nil || s.Traffic != nil)
 }
 
 // logCall writes the audit line of a call that changes something, and

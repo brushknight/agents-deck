@@ -11,7 +11,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"time"
 
@@ -279,13 +278,15 @@ func (s *Server) machineService() *machinesvc.Service {
 
 // runFromMachine runs a call another machine (from) sent, on this machine:
 // a line says who asked; the machine service checks the call with the
-// scope of who asked there (never with the machine's own); the API's route
-// for it runs it, with that scope, under the machine's name. It never goes
-// on to a third machine.
+// scope of who asked there (never with the machine's own) and names the
+// command it stands for; the API's call for an agent (agent_calls.go)
+// reads the body and sends that command on the bus, with that scope, under
+// the machine's name, and its route's audit line is written as the
+// listeners write it. It never goes on to a third machine.
 func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) {
 	action := c.Method + " " + c.Path
 	s.Audit.Log(devices.AuditEntry{Device: from.Name, Action: action, Detail: "from " + from.Name + ", asked by " + c.By + ", key " + c.Key})
-	d, err := s.machineService().Admit(from, c)
+	a, err := s.machineService().Admit(from, c)
 	if err != nil {
 		detail := "not run: not a call for an agent"
 		var refused *bus.RefusedError
@@ -300,16 +301,27 @@ func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) 
 		s.Audit.Log(devices.AuditEntry{Device: from.Name, Action: action, Status: statusOf(err), Detail: detail})
 		return errBody(statusOf(err), err.Error())
 	}
-	r := httptest.NewRequest(c.Method, c.Path, bytes.NewReader(c.Body))
-	r.Header.Set("Content-Type", "application/json")
+	defer s.Devices.Seen(a.From.Name)
+	by := deviceCaller(a.From)
 	// The call has no client to end it, so a command waits for a held agent
 	// no longer than dispatchWait.
-	r = r.WithContext(bus.WithLockWait(r.Context(), dispatchWait))
-	w := httptest.NewRecorder()
-	s.runOnce.Do(func() { s.runMux = s.apiRoutes() })
-	s.audited(deviceCaller(d), s.runMux).ServeHTTP(w, r)
-	s.Devices.Seen(d.Name)
-	return w.Code, w.Body.Bytes()
+	ctx := bus.WithLockWait(context.Background(), dispatchWait)
+	logged := s.logsCall(c.Method)
+	if logged {
+		ctx = context.WithValue(ctx, auditedKey{}, true) // the line is written here, as audited writes it
+	}
+	// Every command Admit can name has its handler (TestEveryAgentCallHasItsHandler).
+	ans := callAnswer{code: http.StatusNotFound, body: map[string]string{"error": "not found"}}
+	if call, ok := agentHandlers[a.Route]; ok {
+		ans = call(ctx, s, by, a.AgentID, a.QueueID, bytes.NewReader(c.Body))
+	}
+	if logged {
+		s.logCall(by.String(), c.Method, c.Path, ans.code, ans.note)
+	}
+	if ans.body == nil {
+		return ans.code, nil
+	}
+	return jsonBody(ans.code, ans.body)
 }
 
 // forward sends a call for another machine's agent (<id>@<tag>) to that
