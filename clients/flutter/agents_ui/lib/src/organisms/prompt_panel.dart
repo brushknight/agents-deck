@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../data/model/agent.dart';
-import '../agents_style.dart';
+import '../atoms/agent_button.dart';
 import '../atoms/back_button.dart';
 import '../atoms/eyebrow.dart';
 import '../molecules/answer_option.dart';
@@ -9,7 +9,7 @@ import '../rules/agent_words.dart';
 import '../rules/press_flash.dart';
 import '../tokens/deck_hud.dart';
 import '../tokens/page_colors.dart';
-import '../widgets.dart';
+import '../atoms/pressable.dart';
 
 /// What an agent waits on, on its page: a permission (the orange card, one
 /// button per answer, a tap answers at once), a question (its answers as

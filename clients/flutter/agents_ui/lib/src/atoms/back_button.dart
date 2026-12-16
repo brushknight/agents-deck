@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../widgets.dart';
+import 'pressable.dart';
 
 /// A square "‹" button that closes the card (hosts without an edge swipe),
 /// the same height and outline as the [AgentButton]s beside it.

@@ -10,9 +10,9 @@ import 'package:flutter/widgets.dart';
 
 import 'data/model/hat.dart';
 import 'data/model/pet.dart';
-import 'critter.dart';
-import 'hats.dart';
-import 'pet_poses.dart';
+import 'art/critter_art.dart';
+import 'art/hats.dart';
+import 'art/pet_poses.dart';
 
 /// The pets on a 16-cell grid, 14 rows. `.` empty, `b` body, `d` body shade,
 /// `e` eye, `w` shell, `v` shell shade, `s` spot (hat colour), `k` crack or
@@ -1033,186 +1033,34 @@ Map<(int, int), Color> petCellsAt(
 Rect petExtent(AgentPet pet, PetDraw draw) =>
     _PetScene.of(pet, null, draw).extent;
 
-/// One motion step, in [CritterClock] ticks (50 ms): the pose classes are
-/// checked every tick, but a pet repaints only when what it shows changes.
-const _msPerTick = 50;
+/// What [pet] drawn as [draw] shows at [ms] on the shared clock, as a
+/// number that changes only when the drawing does ([PetSprite] repaints
+/// then).
+int petSignature(
+  AgentPet pet,
+  AgentHat? hat,
+  PetDraw draw,
+  int ms,
+  bool still,
+) => _PetScene.of(pet, hat, draw).signature(ms, still);
 
-/// An agent's pet. In the critter's box by default ([width] wide, height =
-/// width × 13/18, at the critter's scale: centred where the critter's body
-/// would be); with [cell], standing on the bottom edge of a [width] ×
-/// [height] box, centred, at [cell] logical pixels per pet pixel. Either way
-/// the cells snap to whole device pixels, and auras, the stroke, bubbles,
-/// props and the ice reach past the box. Moves when a [CritterScope] is
-/// above it and the platform allows motion.
-class PetSprite extends StatefulWidget {
-  const PetSprite({
-    super.key,
-    required this.pet,
-    required this.width,
-    this.height,
-    this.cell,
-    this.hat,
-    this.pose,
-    this.bubble = true,
-    this.mystery = false,
-    this.sil,
-    this.idle = false,
-    this.calm = false,
-    this.celebrateUntil,
-    this.afterCelebrate = CritterPose.idle,
-    this.fit = false,
-  });
+/// Whether [pet] drawn as [draw] moves at all (a still one needs no clock).
+bool petMoves(AgentPet pet, AgentHat? hat, PetDraw draw) =>
+    _PetScene.of(pet, hat, draw).moves;
 
-  final AgentPet pet;
-  final double width;
-
-  /// Keep all of it inside the [width] × [height] box: at most [cell] per
-  /// pet pixel, smaller (whole device pixels) when its glow, hat or bubble
-  /// would leave the box, standing on the box's bottom edge.
-  final bool fit;
-
-  /// With [cell]: the box's height (the ground line is its bottom edge).
-  final double? height;
-
-  /// Logical pixels per pet pixel; null: fit the critter's box.
-  final double? cell;
-
-  /// Its agent's hat: only an egg's spots take its colour (the pet wears
-  /// its own, [AgentPet.hat]).
-  final AgentHat? hat;
-
-  /// The critter's pose for its agent ([critterPoseOf]); null holds still.
-  final CritterPose? pose;
-
-  /// False: the pose without its bubble.
-  final bool bubble;
-
-  /// A "?" where its hat will show, until it does.
-  final bool mystery;
-
-  /// One colour, no aura, stroke or motion: a stage not reached yet.
-  final Color? sil;
-
-  /// Without a pose: eyes shut.
-  final bool idle;
-
-  /// The "?" holds still.
-  final bool calm;
-
-  /// For [CritterPose.celebrate]: when the hop ends and [afterCelebrate]
-  /// takes over (checked on every clock tick).
-  final DateTime? celebrateUntil;
-  final CritterPose afterCelebrate;
-
-  @override
-  State<PetSprite> createState() => _PetSpriteState();
-}
-
-class _PetSpriteState extends State<PetSprite> {
-  final _ms = ValueNotifier<int>(0);
-  CritterClock? _clock;
-  bool _still = false;
-  int _sig = 0;
-  CritterPose? _pose;
-
-  @override
-  void initState() {
-    super.initState();
-    _pose = widget.pose;
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final c = CritterScope.of(context);
-    if (c != _clock) {
-      _clock?.removeListener(_onTick);
-      _clock = c?..addListener(_onTick);
-    }
-    _onTick();
-  }
-
-  @override
-  void didUpdateWidget(PetSprite old) {
-    super.didUpdateWidget(old);
-    _pose = widget.pose;
-    _onTick();
-  }
-
-  PetDraw get _draw => PetDraw(
-    pose: _pose,
-    bubble: widget.bubble,
-    mystery: widget.mystery,
-    sil: widget.sil,
-    idle: widget.idle,
-    calm: widget.calm,
-  );
-
-  void _onTick() {
-    var pose = widget.pose;
-    final until = widget.celebrateUntil;
-    if (pose == CritterPose.celebrate &&
-        until != null &&
-        DateTime.now().isAfter(until)) {
-      pose = widget.afterCelebrate;
-    }
-    if (pose != _pose) {
-      _pose = pose;
-      if (mounted) setState(() {});
-    }
-    final ms = (_clock?.value ?? 0) * _msPerTick;
-    final sig = _PetScene.of(
-      widget.pet,
-      widget.hat,
-      _draw,
-    ).signature(ms, _still);
-    if (sig != _sig) {
-      _sig = sig;
-      _ms.value = ms;
-    }
-  }
-
-  @override
-  void dispose() {
-    _clock?.removeListener(_onTick);
-    _ms.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scene = _PetScene.of(widget.pet, widget.hat, _draw);
-    final cell = widget.cell;
-    return RepaintBoundary(
-      child: CustomPaint(
-        size: Size(
-          widget.width,
-          cell == null ? widget.width * 13 / 18 : widget.height ?? widget.width,
-        ),
-        painter: _PetPainter(
-          scene: scene,
-          hatch: PetHatchScope.of(context),
-          still: _still,
-          cell: cell,
-          fit: widget.fit,
-          ms: _still || !scene.moves ? null : _ms,
-        ),
-      ),
-    );
-  }
-}
-
-/// Paints one pet scene; see [PetSprite].
-class _PetPainter extends CustomPainter {
-  _PetPainter({
-    required _PetScene scene,
+/// Paints [pet] drawn as [draw] (with [hat]: an egg's spots take its
+/// colour); see [PetSprite] in `atoms/pet_sprite.dart`.
+class PetPainter extends CustomPainter {
+  PetPainter({
+    required AgentPet pet,
+    AgentHat? hat,
+    required PetDraw draw,
     required this.still,
     this.cell,
     this.fit = false,
     this.hatch,
     this.ms,
-  }) : _scene = scene,
+  }) : _scene = _PetScene.of(pet, hat, draw),
        super(repaint: ms);
 
   final _PetScene _scene;
@@ -1378,7 +1226,7 @@ class _PetPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PetPainter old) =>
+  bool shouldRepaint(PetPainter old) =>
       old._scene != _scene ||
       old.still != still ||
       old.cell != cell ||
@@ -1457,17 +1305,4 @@ class PetHatchStep {
 
   @override
   int get hashCode => Object.hash(dx, dy, shown, white);
-}
-
-/// Tells the pets under it they are hatching or popping in ([PetHatcher]).
-class PetHatchScope extends InheritedWidget {
-  const PetHatchScope({super.key, required this.step, required super.child});
-
-  final PetHatchStep? step;
-
-  static PetHatchStep? of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<PetHatchScope>()?.step;
-
-  @override
-  bool updateShouldNotify(PetHatchScope old) => old.step != step;
 }

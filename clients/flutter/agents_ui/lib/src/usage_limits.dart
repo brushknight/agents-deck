@@ -8,7 +8,7 @@ import 'data/model/state.dart';
 import 'rules/formats.dart';
 import 'rules/agent_look.dart';
 import 'atoms/segment_bar.dart';
-import 'critter.dart';
+import 'art/critter_art.dart';
 import 'tokens/deck_hud.dart';
 import 'tokens/deck_tokens.dart';
 

@@ -4,16 +4,17 @@ import '../data/model/agent.dart';
 import '../data/model/hat.dart';
 import '../data/model/state.dart';
 import '../rules/formats.dart';
-import '../agents_style.dart';
+import '../atoms/agent_button.dart';
 import '../atoms/back_button.dart';
 import '../atoms/eyebrow.dart';
 import '../atoms/fit_name.dart';
 import '../atoms/status_pill.dart';
-import '../critter.dart';
+import '../art/critter_art.dart';
+import '../atoms/critter_sprite.dart';
 import '../molecules/agent_mascot.dart';
 import '../tokens/deck_hud.dart';
 import '../tokens/page_colors.dart';
-import '../widgets.dart';
+import '../atoms/pressable.dart';
 
 /// Sets the hat of an agent's working folder: every agent working there
 /// wears it. Opened from the critter on the agent's page (an agent with a

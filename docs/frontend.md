@@ -76,6 +76,10 @@ clients/flutter/agents_ui/lib/
       deck_type.dart      the type styles: DeckType (rm, serif, mono)
       deck_hud.dart       DeckHud, the first names of colours and type, for the apps that build on them
       page_colors.dart    the agent page's names for tokens
+    art/
+      critter_art.dart    the critter's poses, frames and painter; hat colours
+      hats.dart           the hats' pixel art
+      pet_poses.dart      the critter's poses on a pet's grid
     data/
       model/              the /v1/state model
       deck_queries.dart   what a page reads: snapshot, liveSessions, accounts
@@ -86,9 +90,24 @@ clients/flutter/agents_ui/lib/
       status_words.dart   a tile's second line, the agent page's pill
       needs_you.dart      who is on the "Needs you" screen, and in which spot
       levels.dart         a pet's level span and progress, from the API's numbers
+    atoms/
+      pressable.dart      a tap target with the deck's press feedback
+      hud_clock.dart      HH:MM
+      critter_sprite.dart CritterSprite, and the shared critter clock
+      pet_sprite.dart     PetSprite
+      pet_hearts.dart     a pet's hearts
+      hungry_stripes.dart the stripes on a hungry tile
+      context_ring_painter.dart  a tile's border as a context gauge
+      agent_button.dart   the command button
+      offline_chip.dart   "offline · retrying"
+      (and status_pill, eyebrow, segment_bar, fit_name, text_arrow, back_button)
     pages/
       deck_scope.dart     gives pages the queries and commands
 ```
+
+The pets' own art (`pet_art.dart`) still reads the model (`AgentPet`, `AgentHat`), which the `art`
+layer may not, so it stays outside the layers until it takes plain values; `PetSprite` already sits in
+`atoms/`.
 
 The pet's level numbers come from the API (`levelFrom`, `nextAt`). `rules/levels.dart` still holds the
 service's defaults and stage levels for an older service that sends none, and names the backend
@@ -270,7 +289,7 @@ stack's file in the same pull request (see `testdata/ui/README.md`).
 ## Pixel art in both stacks
 
 The pets and hats are drawn twice: `pets.js`, `pet-poses.js` and the hats in `deck-core.js` for the
-browser, `pet_art.dart`, `pet_poses.dart` and `hats.dart` for Flutter (and a third time in C for the
+browser, `pet_art.dart`, `art/pet_poses.dart` and `art/hats.dart` for Flutter (and a third time in C for the
 boards). `firmware/deck-link/tools/pet_golden.mjs` hashes every frame the browser draws into
 `testdata/ui/pet-golden.json`: each stage, egg, mood and pose, bare-headed and in every hat, every hat
 colour, and every hat on its own, still and in each working frame. `test/pet_parity_test.dart` draws
