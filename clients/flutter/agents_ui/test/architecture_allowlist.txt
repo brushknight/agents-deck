@@ -16,11 +16,6 @@
 
 # Files in no layer folder.
 lib/src/agents_app.dart has no layer
-lib/src/agents_client.dart has no layer
-lib/src/agents_config.dart has no layer
-lib/src/agents_demo_state.dart has no layer
-lib/src/agents_fake.dart has no layer
-lib/src/agents_model.dart has no layer
 lib/src/agents_style.dart has no layer
 lib/src/attention.dart has no layer
 lib/src/attention_screen.dart has no layer
@@ -57,8 +52,6 @@ needs you (the rule): onNeedsYou in lib/src/attention.dart
 needs you (the rule): wantsAttention in lib/src/attention.dart
 needs you screen: AttentionScreen in lib/src/attention_screen.dart
 pairing card (desk panel setup): AgentsPairingCard in lib/src/agents_app.dart
-status words: agentMetaLine in lib/src/agents_model.dart
-status words: agentPillLabel in lib/src/agents_model.dart
 usage corner: UsageCorner in lib/src/usage_limits.dart
 usage rows: UsageContextRow in lib/src/usage_limits.dart
 usage rows: UsageOutLine in lib/src/usage_limits.dart

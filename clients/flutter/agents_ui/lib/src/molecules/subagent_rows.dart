@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../agents_model.dart';
+import '../data/model/agent.dart';
 import '../atoms/text_arrow.dart';
 import '../rules/agent_words.dart';
 import '../theme.dart';

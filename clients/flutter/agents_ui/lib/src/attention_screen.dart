@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'agents_app.dart' show AgentsEmptyTile;
-import 'agents_model.dart';
+import 'data/model/agent.dart';
 import 'attention.dart';
 import 'widgets.dart';
 

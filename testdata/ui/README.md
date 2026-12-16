@@ -7,7 +7,7 @@ These files write down what each says today for the same agents, so the differen
 |---|---|
 | `agents.json` | a `GET /v1/state` with one agent per case: every status, each kind of prompt (permission with and without context, question with and without options, free text), hungry, lost, resumable, subagents, idle and exited at several ages, error with and without a message, starting, and a status the deck doesn't know yet. `server.time` is the fixed "now". Names are made up. |
 | `words-web.json` | for each agent, the web's tile line (`tileMeta`) and pill (`pillText`) from `deck-core.js`, and the map tooltip (`tipLook` in `map.js`: its state, word and line; `null` where the map shows none) |
-| `words-flutter.json` | for each agent, Flutter's tile line (`agentMetaLine`) and pill (`agentPillLabel`) from `agents_model.dart` |
+| `words-flutter.json` | for each agent, Flutter's tile line (`agentMetaLine`) and pill (`agentPillLabel`) from `rules/status_words.dart` |
 
 Two tests check that the code still says exactly this:
 
