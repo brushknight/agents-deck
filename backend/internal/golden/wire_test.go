@@ -142,10 +142,21 @@ func wireRequests() []wireReq {
 type wireDeck struct {
 	*deck
 	local, net, web *httptest.Server
+	// scrub, when set, takes out of a body and an audit line what changes
+	// from run to run (codes, keys, certificates), before a long body is
+	// hashed.
+	scrub func(string) string
 }
 
-func newWireDeck(t *testing.T) *wireDeck {
+func newWireDeck(t *testing.T) *wireDeck { return newWireDeckWith(t, nil) }
+
+// newWireDeckWith is newWireDeck with setup run on the deck before its
+// listeners' handlers are built.
+func newWireDeckWith(t *testing.T, setup func(*deck)) *wireDeck {
 	d := &wireDeck{deck: newDeck(t, false)}
+	if setup != nil {
+		setup(d.deck)
+	}
 	unix := d.srv.UnixHandler(d.ctl)
 	dev := d.srv.DeviceHandler()
 	dash := d.srv.LocalHandler()
@@ -199,6 +210,9 @@ func (d *wireDeck) send(t *testing.T, via string, q wireReq, n *ids) string {
 	res.Body.Close()
 	var out strings.Builder
 	shown := q.body
+	if d.scrub != nil {
+		shown = d.scrub(shown)
+	}
 	if len(shown) > 60 {
 		shown = fmt.Sprintf("%s… (%d bytes)", strings.Join(strings.Fields(shown[:60]), " "), len(q.body))
 	}
@@ -217,11 +231,17 @@ func (d *wireDeck) send(t *testing.T, via string, q wireReq, n *ids) string {
 	body := wireTimes.ReplaceAllString(n.name(queueIDBody.ReplaceAllStringFunc(string(b), func(m string) string {
 		return `"id":"` + n.add(strings.TrimSuffix(strings.TrimPrefix(m, `"id":"`), `"`)) + `"`
 	})), "<now>")
+	if d.scrub != nil {
+		body = d.scrub(body)
+	}
 	if len(body) > 400 {
 		body = fmt.Sprintf("%d bytes, sha256 %x", len(body), sha256.Sum256([]byte(body)))
 	}
 	fmt.Fprintf(&out, "  body: %s\n", strings.TrimSpace(body))
 	for _, l := range d.trail(t, n) {
+		if d.scrub != nil {
+			l = d.scrub(l)
+		}
 		fmt.Fprintf(&out, "  %s\n", wireTimes.ReplaceAllString(l, "<now>"))
 	}
 	return out.String()

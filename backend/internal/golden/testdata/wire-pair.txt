@@ -1,0 +1,137 @@
+net: POST /v1/pair {"code":"<code>","csr":"<pem CERTIFICATE REQUEST>"}
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"pairing code expired or wrong: run `agentctl pair` again"}
+net: POST /v1/pair {"code":"<code>","csr":"not a csr"}
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"not a PEM certificate request"}
+net: POST /v1/pair {"code":"<code>","csr":"<pem CERTIFICATE REQUEST>"}
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"pairing code expired or wrong: run `agentctl pair` again"}
+net: POST /v1/pair {"code":"<code>","csr":"<pem CERTIFICATE REQUEST>"}
+  -> 200
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"ca":"<pem CERTIFICATE>","cert":"<pem CERTIFICATE>","name":"desk-new"}
+  audit   {"device":"desk-new","action":"pair","status":200,"detail":"scope view"}
+net: POST /v1/pair {"code":"<code>","csr":"<pem CERTIFICATE REQUEST>"}
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"pairing code expired or wrong: run `agentctl pair` again"}
+net: PUT /v1/pair {"code":"<code>","csr":"<pem CERTIFICATE REQUEST>"}
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: POST /v1/pair/ {"code":"<code>","csr":"<pem CERTIFICATE REQUEST>"}
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: POST /v1/pair?x=1 {"code":"<code>","csr":"<pem CERTIFICATE REQUEST>"}
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"pairing code expired or wrong: run `agentctl pair` again"}
+net: POST /v1/pair?x=1 {"code":"<code>","csr":"<pem CERTIFICATE REQUEST>"}
+  -> 200
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"ca":"<pem CERTIFICATE>","cert":"<pem CERTIFICATE>","name":"desk-five"}
+  audit   {"device":"desk-five","action":"pair","status":200,"detail":"scope admin"}
+net: POST /v1/pair {"code": "x",… (16407 bytes)
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad json"}
+net:desk-boss POST /v1/pair {"code":"<code>","csr":"<pem CERTIFICATE REQUEST>"}
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+  audit   {"device":"desk-boss","action":"POST /v1/pair","status":404}
+local POST /v1/pair {"code":"<code>","csr":"<pem CERTIFICATE REQUEST>"}
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+  audit   {"device":"local","action":"POST /v1/pair","status":404}
+web POST /v1/pair {"code":"<code>","csr":"<pem CERTIFICATE REQUEST>"}
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+  audit   {"device":"web","action":"POST /v1/pair","status":404}
+device desk-boss network admin
+device desk-five network admin
+device desk-new network view
+device desk-panel network act
+device desk-viewer network view
