@@ -265,7 +265,7 @@ func boardSend[M bus.Message, R any](s *Server, d devices.Device, route boardRou
 	}
 	// The line is the route's, written here; the bus leaves it to its
 	// caller, as it does for the API's own requests.
-	ctx := context.WithValue(bus.WithLockWait(context.Background(), dispatchWait), auditedKey{}, true)
+	ctx := httpapi.WithAudited(bus.WithLockWait(context.Background(), dispatchWait))
 	r, err := bus.Send[M, R](ctx, s.commands(), m)
 	if err != nil {
 		code, out := httpapi.ErrorBody(httpapi.StatusOf(err), err.Error())

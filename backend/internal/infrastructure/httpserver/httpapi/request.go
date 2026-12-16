@@ -37,3 +37,18 @@ func Note(r *http.Request, s string) {
 		*p = s
 	}
 }
+
+type auditedKey struct{}
+
+// WithAudited marks ctx: someone up the stack writes the audit line of the
+// call it belongs to (a listener for a call that changes something, a
+// prompt, an MCP tool, a board, another machine), so the bus writes none.
+func WithAudited(ctx context.Context) context.Context {
+	return context.WithValue(ctx, auditedKey{}, true)
+}
+
+// Audited: ctx carries the WithAudited mark.
+func Audited(ctx context.Context) bool {
+	v, _ := ctx.Value(auditedKey{}).(bool)
+	return v
+}

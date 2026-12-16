@@ -37,7 +37,7 @@ func (s *Server) Prompt(ctx context.Context, c agentprompt.AgentPromptCommand) (
 	}
 	// This line is written here: the bus leaves it to its caller, as it
 	// does for the API's own requests.
-	ctx = context.WithValue(bus.WithLockWait(ctx, dispatchWait), auditedKey{}, true)
+	ctx = httpapi.WithAudited(bus.WithLockWait(ctx, dispatchWait))
 	sent, err = bus.Send[agentprompt.AgentPromptCommand, queuesvc.Sent](ctx, s.commands(), c)
 	if err != nil {
 		status = httpapi.StatusOf(err)

@@ -3,9 +3,6 @@ package server
 import (
 	"context"
 	"crypto/tls"
-	"errors"
-	"io"
-	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -66,98 +63,29 @@ var (
 	}
 )
 
-type deviceKey struct{}
-
-// DeviceHandler serves the API to paired devices. The TLS layer has already
-// checked the certificate against the CA and the registry (TLSConfig); here
-// the device's scope gates each request. A connection without a certificate
-// may only pair (POST /v1/pair with a one-time code).
+// DeviceHandler serves the API to paired devices (httpserver.Device): the
+// TLS layer has already checked the certificate (TLSConfig), the device's
+// scope gates each request, and a connection without a certificate may
+// only pair.
 func (s *Server) DeviceHandler() http.Handler {
-	routes := s.api()
 	pair := httpserver.Pair(httpserver.Pairing{Pair: func(code, csr string) (devicesvc.Paired, error) { return s.devices().Pair(code, csr) },
 		CA: func() []byte { return s.CA.PEM }})
-	return secureHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		d, ok := s.deviceOf(r)
-		if strings.HasPrefix(r.URL.Path, "/node/v1/") {
-			s.serveNode(w, r, d, ok)
-			return
-		}
-		if !ok {
-			if r.Method == http.MethodPost && r.URL.Path == "/v1/pair" {
-				pair.ServeHTTP(w, r)
-				return
-			}
-			time.Sleep(300 * time.Millisecond) // slow down probing
-			httpapi.WriteError(w, http.StatusUnauthorized, "this device isn't paired: run `agentctl pair` on the Mac")
-			return
-		}
-		if !strings.HasPrefix(r.URL.Path, "/v1/") {
-			httpapi.WriteError(w, http.StatusNotFound, "not found")
-			return
-		}
-		if r.URL.Path == "/v1/link" && s.DeviceLink != nil {
-			// A board's Deck Link session over Wi-Fi: a transport, not an API
-			// endpoint. Its commands go on the bus (BoardCall: scope, audit).
-			s.Devices.Seen(d.Name)
-			s.DeviceLink(w, r, d)
-			return
-		}
-		if strings.HasPrefix(r.URL.Path, "/v1/firmware/") && s.DeviceFirmware != nil {
-			// A board's firmware update (Deck Link FirmwareOffer): boards only.
-			s.Devices.Seen(d.Name)
-			s.DeviceFirmware(w, r, d)
-			return
-		}
-		if need := NeedScope(r.Method, r.URL.Path); !d.Scope.Allows(need) {
-			s.auditRefused(d, r.Method, r.URL.Path, need)
-			httpapi.WriteError(w, http.StatusForbidden, d.Name+" may "+string(d.Scope)+", this needs "+string(need)+": agentctl devices scope "+d.Name+" "+string(need))
-			return
-		}
-		s.Devices.Seen(d.Name)
-		s.audited(deviceCaller(d), routes).ServeHTTP(w, r)
-	}))
+	return httpserver.Device(s.api(), pair, func() httpserver.DeviceDeps {
+		return httpserver.DeviceDeps{Devices: s.Devices, Need: NeedScope, Refused: s.auditRefused, Node: s.serveNode,
+			Link: s.DeviceLink, Firmware: s.DeviceFirmware, Audited: s.audited}
+	})
 }
 
-// deviceOf is the active device whose verified certificate made this request.
-func (s *Server) deviceOf(r *http.Request) (devices.Device, bool) {
-	if s.Devices == nil || r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
-		return devices.Device{}, false
-	}
-	return s.Devices.ByCertSerial(pki.SerialHex(r.TLS.VerifiedChains[0][0]))
-}
-
-// TLSConfig: TLS 1.3 only; a client certificate is optional at the handshake
-// (so a new device can pair) but must be signed by the deck's CA and belong
-// to an active device when given; revoked devices fail the handshake.
+// TLSConfig is the network listener's (httpserver.TLSConfig): TLS 1.3, a
+// client certificate optional at the handshake, and refused there when it
+// belongs to no active device.
 func (s *Server) TLSConfig(cert tls.Certificate) *tls.Config {
-	return &tls.Config{
-		Certificates: []tls.Certificate{cert},
-		MinVersion:   tls.VersionTLS13,
-		ClientAuth:   tls.VerifyClientCertIfGiven,
-		ClientCAs:    s.CA.Pool(),
-		VerifyConnection: func(cs tls.ConnectionState) error {
-			if len(cs.VerifiedChains) == 0 {
-				return nil // no certificate: pairing only (DeviceHandler)
-			}
-			if _, ok := s.Devices.ByCertSerial(pki.SerialHex(cs.VerifiedChains[0][0])); !ok {
-				return errors.New("device revoked or unknown")
-			}
-			return nil
-		},
-	}
+	return httpserver.TLSConfig(cert, s.CA, func() *devices.Registry { return s.Devices })
 }
 
 // ServeDevice runs the network listener until it fails or ctx ends.
 func ServeDevice(ctx context.Context, addr string, cfg *tls.Config, h http.Handler) error {
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           h,
-		TLSConfig:         cfg,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       120 * time.Second,
-		ErrorLog:          log.New(io.Discard, "", 0), // device reconnects produce TLS noise
-	}
-	return serveUntil(ctx, srv, func() error { return srv.ListenAndServeTLS("", "") })
+	return httpserver.ServeDevice(ctx, addr, cfg, h)
 }
 
 // ---- audit -------------------------------------------------------------------
@@ -171,36 +99,11 @@ func (s *Server) auditRefused(d devices.Device, method, path string, need device
 		Detail: "refused: " + string(d.Scope) + ", needs " + string(need)})
 }
 
-type statusWriter struct {
-	http.ResponseWriter
-	code int
-}
-
-func (w *statusWriter) WriteHeader(c int) { w.code = c; w.ResponseWriter.WriteHeader(c) }
-func (w *statusWriter) Flush() {
-	if f, ok := w.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
-}
-func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
-// audited logs every request that changes something, under by: the caller
-// the listener checked (commands.go). The bus leaves a command's audit line
-// and traffic to it, with the HTTP status.
+// audited serves h as by, the caller the listener checked, and logs every
+// request that changes something under by (httpserver.Audit). The bus
+// leaves a command's audit line and traffic to it, with the HTTP status.
 func (s *Server) audited(by access.Caller, h http.Handler) http.Handler {
-	who := by.String()
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r = withChecked(r, by) // the stash and the bus know who asks (stash.go)
-		if !s.logsCall(r.Method) {
-			h.ServeHTTP(w, r)
-			return
-		}
-		r = r.WithContext(context.WithValue(r.Context(), auditedKey{}, true))
-		sw := &statusWriter{ResponseWriter: w, code: http.StatusOK}
-		r, note := httpapi.WithNote(r) // a handler may add a detail (queue.go)
-		h.ServeHTTP(sw, r)
-		s.logCall(who, r.Method, r.URL.Path, sw.code, *note)
-	})
+	return httpserver.Audit{Logs: s.logsCall, Log: s.logCall}.Audited(by, h)
 }
 
 // logsCall: a call with this method gets an audit line and traffic (it

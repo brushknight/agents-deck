@@ -20,6 +20,7 @@ import (
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
@@ -105,22 +106,20 @@ var dispatchWait = 10 * time.Second
 
 // ---- who asks ------------------------------------------------------------------
 
-// withChecked notes the caller a listener checked: its name, the scope it
-// holds and where it came in. The bus reads it; nothing parses it from a
-// name.
+// withChecked notes the caller a listener checked (httpserver.WithChecked).
 func withChecked(r *http.Request, by access.Caller) *http.Request {
-	return httpapi.WithCaller(withCaller(r, by.String()), by)
+	return httpserver.WithChecked(r, by)
 }
 
 // checked is the caller the listener checked. A request no listener checked
 // has no scope, so the bus refuses its commands.
 func checked(r *http.Request) access.Caller { return httpapi.Caller(r) }
 
-// The callers each listener builds: this computer (the unix socket, the
-// dashboard on 127.0.0.1) holds admin; a device holds its own scope.
+// The callers each listener builds (httpserver.LocalCaller, WebCaller):
+// this computer (the unix socket, the dashboard on 127.0.0.1) holds admin.
 var (
-	localCaller = access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
-	webCaller   = access.Caller{Kind: access.KindWeb}.Holding(access.Admin, access.Local)
+	localCaller = httpserver.LocalCaller
+	webCaller   = httpserver.WebCaller
 )
 
 // deviceCaller is a device or token on the network side (the TLS listener,
@@ -129,15 +128,11 @@ func deviceCaller(d devices.Device) access.Caller { return d.Caller() }
 
 // ---- audit and traffic for the bus ------------------------------------------
 
-type auditedKey struct{}
-
 // fromHTTP: the request went through audited, which writes the audit line
-// and records traffic with its HTTP status. The bus then leaves both to it,
-// so each command keeps one line.
-func fromHTTP(ctx context.Context) bool {
-	v, _ := ctx.Value(auditedKey{}).(bool)
-	return v
-}
+// and records traffic with its HTTP status (or another place that writes
+// it marked ctx, httpapi.WithAudited). The bus then leaves both to it, so
+// each command keeps one line.
+func fromHTTP(ctx context.Context) bool { return httpapi.Audited(ctx) }
 
 // busAudit writes the audit line for a command that didn't come through
 // the HTTP API.

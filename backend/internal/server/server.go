@@ -1,30 +1,21 @@
-// Package server exposes protocol v1 on three listeners:
-//   - unix socket: hooks, CLI and the menu bar app (trusted by filesystem permissions)
-//   - 127.0.0.1:7340: web UI + API, cookie session from a one-time login code
-//   - network :7341: TLS 1.3 with a client certificate per paired device
-//     (devices.go), signed by the deck's own CA
+// Package server builds what the three listeners serve (the listeners,
+// TLS, the device certificate check and the cookie session are in
+// infrastructure/httpserver): the unix socket for hooks, the CLI and the
+// menu bar app; the dashboard on 127.0.0.1; and the network listener for
+// paired devices. MCP, Deck Link's commands and the calls between
+// machines are still here.
 package server
 
 import (
 	"context"
-	"errors"
-	"io"
 	"io/fs"
-	"net"
 	"net/http"
-	"net/url"
-	"os"
-	"strings"
 	"sync"
-	"time"
-
-	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionevent"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -177,7 +168,7 @@ type Server struct {
 	// unix socket and on the loopback dashboard behind its session, never on
 	// the network listener. nil: not served.
 	Admin  http.Handler
-	logins loginCodes
+	logins loginCodes // the dashboard's one-time login codes
 	// nodeWired: WireNode has run (serve calls it before anything starts).
 	nodeWired bool
 	held      stash    // the magic trick: what the receiver holds (stash.go)
@@ -229,7 +220,8 @@ func (s *Server) DeckModel() *readdeck.Model {
 	return s.Deck
 }
 
-const sessionCookie = "agentsterm_session"
+// sessionCookie is the dashboard's session cookie.
+const sessionCookie = httpserver.SessionCookie
 
 // ---- shared API --------------------------------------------------------
 
@@ -291,190 +283,36 @@ type AccountInfo = httpapi.AccountInfo
 
 // ---- local listener (loopback, web UI) ----------------------------------
 
+// LocalHandler is the loopback dashboard (httpserver.Dashboard).
 func (s *Server) LocalHandler() http.Handler {
-	alt := strings.Replace(s.LocalAddr, "127.0.0.1", "localhost", 1)
-	return s.webHandler(func(r *http.Request) bool {
-		return r.Host == s.LocalAddr || r.Host == alt
-	}, func(w http.ResponseWriter, r *http.Request) bool {
-		// The session cookie belongs to 127.0.0.1; send localhost visitors there
-		// so a bookmark on either name works.
-		if strings.HasPrefix(r.Host, "localhost") && r.Method == http.MethodGet && !isAPI(r.URL.Path) {
-			http.Redirect(w, r, "http://"+s.LocalAddr+r.URL.RequestURI(), http.StatusTemporaryRedirect)
-			return true
-		}
-		return false
+	return httpserver.Dashboard(s.api(), func() httpserver.DashboardDeps {
+		return httpserver.DashboardDeps{Addr: s.LocalAddr, Session: s.WebSession, Logins: &s.logins.Logins, Static: s.Static,
+			Admin: s.Admin, MCP: s.serveMCP, Audited: s.audited}
 	})
 }
 
-// webHandler is the web UI + cookie-authenticated API behind a host check
-// (DNS-rebinding guard) and a same-origin check for writes.
-func (s *Server) webHandler(hostOK func(*http.Request) bool, pre func(http.ResponseWriter, *http.Request) bool) http.Handler {
-	routes := s.api()
-	static := http.FileServerFS(s.Static)
-	return secureHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !hostOK(r) {
-			httpapi.WriteError(w, http.StatusMisdirectedRequest, "bad host")
-			return
-		}
-		if r.URL.Path == "/mcp" {
-			// MCP clients send a token, not the session cookie. A browser page
-			// on another site can't use it: its Origin is refused.
-			if o := r.Header.Get("Origin"); o != "" && o != "http://"+r.Host {
-				httpapi.WriteError(w, http.StatusForbidden, "bad origin")
-				return
-			}
-			s.serveMCP(w, r)
-			return
-		}
-		if pre != nil && pre(w, r) {
-			return
-		}
-		if r.URL.Path == "/login" {
-			if s.logins.redeem(r.URL.Query().Get("code")) {
-				http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: s.WebSession, Path: "/",
-					HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 30 * 24 * 3600})
-				http.Redirect(w, r, SafeNext(r.URL.Query().Get("next")), http.StatusSeeOther)
-				return
-			}
-			httpapi.WriteError(w, http.StatusUnauthorized, "login link expired — run `agentctl web` again")
-			return
-		}
-		if !isAPI(r.URL.Path) {
-			switch r.URL.Path {
-			case "/fixture.json":
-				http.NotFound(w, r) // dev-only file never served by the daemon
-				return
-			case "/", "/settings", "/settings/": // one app: the deck (Home) and its settings
-				http.ServeFileFS(w, r, s.Static, "settings.html")
-				return
-			}
-			static.ServeHTTP(w, r)
-			return
-		}
-		c, err := r.Cookie(sessionCookie)
-		if err != nil || !equal(c.Value, s.WebSession) {
-			httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized")
-			return
-		}
-		if r.Method != http.MethodGet && r.Header.Get("Origin") != "http://"+r.Host {
-			httpapi.WriteError(w, http.StatusForbidden, "bad origin")
-			return
-		}
-		if strings.HasPrefix(r.URL.Path, "/admin/") {
-			if s.Admin == nil {
-				httpapi.WriteError(w, http.StatusNotFound, "this service has no management API")
-				return
-			}
-			s.audited(webCaller, s.Admin).ServeHTTP(w, r)
-			return
-		}
-		s.audited(webCaller, routes).ServeHTTP(w, r)
-	}))
-}
-
-// isAPI: the paths behind the session cookie (everything else is the
-// dashboard's static files).
-func isAPI(path string) bool {
-	return strings.HasPrefix(path, "/v1/") || strings.HasPrefix(path, "/admin/")
-}
-
-// SafeNext is where /login sends you after it set the session: next when it
-// is a path on this dashboard ("/settings"), else "/". Anything that could
-// leave the dashboard (another host, a scheme, "//", backslashes, control
-// characters) is refused.
-func SafeNext(next string) string {
-	if next == "" || len(next) > 512 || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") ||
-		strings.ContainsAny(next, "\\") {
-		return "/"
-	}
-	for _, c := range next {
-		if c < 0x20 || c == 0x7f {
-			return "/"
-		}
-	}
-	u, err := url.Parse(next)
-	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || u.Opaque != "" || !strings.HasPrefix(u.Path, "/") ||
-		strings.HasPrefix(u.Path, "//") {
-		return "/"
-	}
-	return next
-}
+// SafeNext is httpserver.SafeNext.
+func SafeNext(next string) string { return httpserver.SafeNext(next) }
 
 // ServeLocal serves the loopback dashboard until it fails or ctx ends.
 func ServeLocal(ctx context.Context, addr string, h http.Handler) error {
-	srv := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
-	return serveUntil(ctx, srv, srv.ListenAndServe)
+	return httpserver.ServeLocal(ctx, addr, h)
 }
-
-// serveUntil runs serve until it fails or ctx ends. Then srv shuts down:
-// it stops taking connections, and requests under way (their contexts end
-// with ctx, so streams close) get up to shutdownWait to finish.
-func serveUntil(ctx context.Context, srv *http.Server, serve func() error) error {
-	srv.BaseContext = func(net.Listener) context.Context { return ctx }
-	errc := make(chan error, 1)
-	go func() { errc <- serve() }()
-	select {
-	case err := <-errc:
-		return err
-	case <-ctx.Done():
-	}
-	sctx, cancel := context.WithTimeout(context.Background(), shutdownWait)
-	defer cancel()
-	if err := srv.Shutdown(sctx); err != nil {
-		srv.Close() // still busy: cut what's left
-	}
-	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	return nil
-}
-
-// shutdownWait is how long a stop waits for requests under way.
-const shutdownWait = 5 * time.Second
 
 // ---- unix socket (hooks, CLI) --------------------------------------------
 
-// UnixHandler serves the unix socket: the API and the management API as
-// this computer, the CLI's own calls, and the hooks. A hook's event and a
-// start from the CLI go on the bus to lc, this handler's own controller.
+// UnixHandler serves the unix socket (httpserver.Socket): the API and the
+// management API as this computer, the CLI's own calls, and the hooks. A
+// hook's event and a start from the CLI go on the bus to lc, this
+// handler's own controller.
 func (s *Server) UnixHandler(lc LocalController) http.Handler {
-	routes := s.api()
-	mux := http.NewServeMux()
-	mux.Handle("/v1/", onThisComputer(s.audited(localCaller, routes)))
-	if s.Admin != nil {
-		mux.Handle("/admin/v1/", s.audited(localCaller, s.Admin))
-	}
-	httpserver.LocalRoutes(mux, func() httpserver.LocalDeps { return s.localDeps(lc) })
-	mux.HandleFunc("/local/mcp", s.serveMCP) // agentctl mcp (stdio): still needs a token
-	mux.HandleFunc("POST /hook", func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		_, err := bus.Send[sessionevent.SessionEventCommand, agentsvc.Unaudited](withSocket(r.Context(), lc), s.commands(),
-			sessionevent.SessionEventCommand{AgentID: r.URL.Query().Get("agent"), Body: body, Caller: localCaller})
-		if err != nil {
-			s.socketErr(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /statusline", func(w http.ResponseWriter, r *http.Request) {
-		sl, ok := lc.(StatusLiner)
-		if !ok {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		if err := sl.StatusLine(r.URL.Query().Get("dir"), body); err != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.Store != nil && s.Store.Version != "" {
-			w.Header().Set(VersionHeader, s.Store.Version)
-		}
-		mux.ServeHTTP(w, r)
-	})
+	return httpserver.Socket(s.api(), func() httpserver.LocalDeps { return s.localDeps(lc) },
+		httpserver.SocketDeps{Admin: s.Admin, MCP: s.serveMCP, Audited: s.audited, Version: func() string {
+			if s.Store != nil {
+				return s.Store.Version
+			}
+			return ""
+		}})
 }
 
 type socketKey struct{}
@@ -514,39 +352,11 @@ func (s *Server) localDeps(lc LocalController) httpserver.LocalDeps {
 		LoginCode: s.logins.issue}
 }
 
-// socketErr answers a hook or a start from the CLI that failed
-// (httpserver.SocketErr).
-func (s *Server) socketErr(w http.ResponseWriter, err error) { httpserver.SocketErr(w, err) }
-
 // VersionHeader carries the service's version on every answer over the
 // socket, so agentctl can say when it and the service differ.
-const VersionHeader = "Agents-Deck-Version"
+const VersionHeader = httpserver.VersionHeader
 
 // ServeUnix serves the unix socket at path until it fails or ctx ends.
 func ServeUnix(ctx context.Context, path string, h http.Handler) error {
-	_ = os.Remove(path)
-	l, err := net.Listen("unix", path)
-	if err != nil {
-		return err
-	}
-	if err := restrictSocket(path); err != nil {
-		l.Close()
-		return err
-	}
-	srv := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second}
-	return serveUntil(ctx, srv, func() error { return srv.Serve(l) })
-}
-
-// ---- helpers --------------------------------------------------------------
-
-func secureHeaders(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-		h.Set("X-Frame-Options", "DENY")
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Cache-Control", "no-store")
-		next.ServeHTTP(w, r)
-	})
+	return httpserver.ServeUnix(ctx, path, h)
 }

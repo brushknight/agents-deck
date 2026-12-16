@@ -20,6 +20,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/demo"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pets"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/links"
@@ -124,8 +125,8 @@ func runService(args []string, stop <-chan struct{}) error {
 	if p := cfg.problem(); p != "" {
 		log.Print(p)
 	}
-	if cfg.LocalAddr == "" || !strings.HasPrefix(cfg.LocalAddr, "127.0.0.1:") {
-		return errors.New("localAddr must be 127.0.0.1:<port> (the web UI is loopback-only)")
+	if err := httpserver.LoopbackOnly(cfg.LocalAddr); err != nil {
+		return err
 	}
 	host := localHostName()
 	self, err := os.Executable()
