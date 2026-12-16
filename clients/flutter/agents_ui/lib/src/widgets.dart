@@ -1,96 +1,10 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import 'data/model/clock.dart';
 import 'tokens/deck_hud.dart';
 import 'tokens/deck_tokens.dart';
-
-/// A tap target that rebuilds with `pressed` while a finger or the mouse is
-/// down, for the deck's ink-invert press feedback.
-class Pressable extends StatefulWidget {
-  const Pressable({
-    super.key,
-    required this.onTap,
-    required this.builder,
-    this.behavior = HitTestBehavior.opaque,
-  });
-
-  final VoidCallback? onTap;
-  final Widget Function(BuildContext context, bool pressed) builder;
-  final HitTestBehavior behavior;
-
-  @override
-  State<Pressable> createState() => _PressableState();
-}
-
-class _PressableState extends State<Pressable> {
-  var _down = false;
-
-  void _press(bool down) {
-    if (down != _down) setState(() => _down = down);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tap = widget.onTap;
-    if (tap == null) return widget.builder(context, false);
-    return GestureDetector(
-      behavior: widget.behavior,
-      onTapDown: (_) => _press(true),
-      onTapUp: (_) => _press(false),
-      onTapCancel: () => _press(false),
-      onTap: tap,
-      child: widget.builder(context, _down),
-    );
-  }
-}
-
-/// HH:MM, redrawn only when the minute changes.
-class HudClock extends StatefulWidget {
-  const HudClock({super.key, this.color = DeckHud.ink, this.size = 24});
-
-  final Color color;
-  final double size;
-
-  @override
-  State<HudClock> createState() => _HudClockState();
-}
-
-class _HudClockState extends State<HudClock> {
-  late DateTime _shown = deckNow();
-  late final Timer _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-    final now = deckNow();
-    if (now.minute != _shown.minute || now.hour != _shown.hour) {
-      setState(() => _shown = now);
-    }
-  });
-
-  @override
-  void initState() {
-    super.initState();
-    _timer; // start ticking
-  }
-
-  @override
-  void dispose() {
-    _timer.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    String two(int v) => v.toString().padLeft(2, '0');
-    return RepaintBoundary(
-      child: Text(
-        '${two(_shown.hour)}:${two(_shown.minute)}',
-        style: DeckHud.rm(widget.size, widget.color),
-      ),
-    );
-  }
-}
 
 /// The deck's 4×4 board: square cells with an 8 px gap, as large as the
 /// space allows, centred. With [square] false the cells fill the space

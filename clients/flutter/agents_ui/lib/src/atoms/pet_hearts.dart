@@ -3,8 +3,8 @@ library;
 
 import 'package:flutter/widgets.dart';
 
-import 'data/model/pet.dart';
-import 'tokens/deck_tokens.dart';
+import '../data/model/pet.dart';
+import '../tokens/deck_tokens.dart';
 
 /// A pet's hearts, full and empty, as pixel hearts.
 class PetHearts extends StatelessWidget {

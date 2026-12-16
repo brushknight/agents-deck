@@ -18,20 +18,15 @@
 lib/src/agents_app.dart has no layer
 lib/src/agents_style.dart has no layer
 lib/src/attention_screen.dart has no layer
-lib/src/critter.dart has no layer
-lib/src/hats.dart has no layer
 lib/src/live_picker.dart has no layer
 lib/src/pet_art.dart has no layer
-lib/src/pet_card.dart has no layer
 lib/src/pet_hatch.dart has no layer
-lib/src/pet_poses.dart has no layer
 lib/src/usage_limits.dart has no layer
 lib/src/widgets.dart has no layer
 
 # part files.
 
 # Colours written as numbers outside tokens and art: how many per file.
-lib/src/critter.dart has 19 Color(0x
 lib/src/pet_art.dart has 30 Color(0x
 
 # Concept names outside their owner file (docs/ui-concepts.md).

@@ -7,6 +7,10 @@ import 'package:flutter/services.dart';
 import 'tokens/deck_hud.dart';
 import 'tokens/deck_tokens.dart';
 import 'widgets.dart';
+import 'atoms/context_ring_painter.dart';
+import 'atoms/hungry_stripes.dart';
+import 'atoms/offline_chip.dart';
+import 'atoms/pressable.dart';
 import 'organisms/agent_details.dart';
 import 'data/deck_commands.dart';
 import 'data/model/agent.dart';
@@ -18,10 +22,11 @@ import 'agents_style.dart';
 import 'rules/agent_look.dart';
 import 'rules/needs_you.dart';
 import 'attention_screen.dart';
-import 'critter.dart';
+import 'art/critter_art.dart';
+import 'atoms/critter_sprite.dart';
 import 'live_picker.dart';
 import 'pages/deck_scope.dart';
-import 'pet_art.dart';
+import 'atoms/pet_sprite.dart';
 import 'usage_limits.dart';
 
 /// Agents app: a Stream-Deck-style board of the Mac's coding agents
@@ -297,7 +302,7 @@ class _AgentsAppState extends State<AgentsApp> {
           left: 0,
           right: 0,
           bottom: 22,
-          child: Center(child: _OfflineChip(problem: snap.problem)),
+          child: Center(child: OfflineChip(problem: snap.problem)),
         ),
       ],
     );
@@ -791,73 +796,6 @@ class _OutEdgePainter extends CustomPainter {
   bool shouldRepaint(_OutEdgePainter old) => false;
 }
 
-/// Diagonal accent stripes sliding across a hungry tile (a finished agent
-/// whose result nobody has looked at yet), driven by the shared critter clock.
-class HungryStripes extends StatefulWidget {
-  const HungryStripes({super.key});
-
-  @override
-  State<HungryStripes> createState() => _HungryStripesState();
-}
-
-class _HungryStripesState extends State<HungryStripes> {
-  final _step = ValueNotifier<int>(0);
-  CritterClock? _clock;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final c = CritterScope.of(context);
-    if (c != _clock) {
-      _clock?.removeListener(_tick);
-      _clock = c?..addListener(_tick);
-    }
-    _tick();
-  }
-
-  // One step every 100 ms: a calm, stepped slide.
-  void _tick() => _step.value = ((_clock?.value ?? 0) ~/ 2) % 6;
-
-  @override
-  void dispose() {
-    _clock?.removeListener(_tick);
-    _step.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      RepaintBoundary(child: CustomPaint(painter: _StripesPainter(_step)));
-}
-
-class _StripesPainter extends CustomPainter {
-  _StripesPainter(this.step) : super(repaint: step);
-  final ValueListenable<int> step;
-
-  static const period = 24.0; // stripe + gap, along x
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.clipRect(Offset.zero & size);
-    final p = Paint()..color = DeckHud.accent.withValues(alpha: 0.16);
-    final shift = step.value * period / 6;
-    for (var x = -size.height - period + shift; x < size.width; x += period) {
-      canvas.drawPath(
-        Path()
-          ..moveTo(x, size.height)
-          ..lineTo(x + period / 2, size.height)
-          ..lineTo(x + period / 2 + size.height, 0)
-          ..lineTo(x + size.height, 0)
-          ..close(),
-        p,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_StripesPainter old) => false;
-}
-
 /// What follows the finger while a tile is dragged.
 class _DragGhost extends StatelessWidget {
   const _DragGhost({required this.title});
@@ -882,53 +820,6 @@ class _DragGhost extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The tile's border as a context gauge: [fraction] of the perimeter, drawn
-/// clockwise from the top centre over a faint full-length track.
-class ContextRingPainter extends CustomPainter {
-  ContextRingPainter({
-    required this.fraction,
-    required this.color,
-    required this.track,
-  });
-
-  final double fraction;
-  final Color color;
-  final Color track;
-
-  static const stroke = DeckTokens.ringWidth;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const h = stroke / 2;
-    final w = size.width, ht = size.height;
-    final path = Path()
-      ..moveTo(w / 2, h)
-      ..lineTo(w - h, h)
-      ..lineTo(w - h, ht - h)
-      ..lineTo(h, ht - h)
-      ..lineTo(h, h)
-      ..close();
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeJoin = StrokeJoin.miter
-      ..isAntiAlias = false;
-    canvas.drawPath(path, paint..color = track);
-    final f = fraction.clamp(0.0, 1.0);
-    if (f > 0) {
-      final metric = path.computeMetrics().first;
-      canvas.drawPath(
-        metric.extractPath(0, metric.length * f),
-        paint..color = color,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(ContextRingPainter old) =>
-      old.fraction != fraction || old.color != color || old.track != track;
 }
 
 /// Unused slot: near-black block with a faint frame.
@@ -1144,32 +1035,6 @@ class _PageBars extends StatelessWidget {
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-class _OfflineChip extends StatelessWidget {
-  const _OfflineChip({this.problem});
-
-  final String? problem;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      key: const Key('agents-offline'),
-      constraints: const BoxConstraints(maxWidth: 640),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-      decoration: BoxDecoration(
-        color: DeckHud.panel,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: DeckHud.accent, width: 1.5),
-      ),
-      child: Text(
-        'offline · retrying${problem == null ? '' : ' · $problem'}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: DeckHud.rm(14, DeckHud.accent),
       ),
     );
   }
