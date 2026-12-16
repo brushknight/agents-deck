@@ -1,8 +1,11 @@
 // Package project is the service behind the project commands: create,
-// change and remove a project. The bus has already checked the caller when
-// a method runs. The project list keeps the rules and does every check
-// (admin/projects.go, through controller.ProjectBook); the service passes
-// the command on and words the audit line.
+// change and remove a project, and start an agent in one. The bus has
+// already checked the caller when a method runs. Book (project_book.go)
+// keeps the list and applies the rules (domain/project) to every change,
+// from MCP and from the Settings page alike. For MCP's commands
+// (this file) the service passes the command on to the book
+// (controller.ProjectBook) and words the audit line; the page's are in
+// project_page.go.
 package project
 
 import (

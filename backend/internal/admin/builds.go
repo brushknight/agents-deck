@@ -158,9 +158,11 @@ func (a *Admin) takeBuild(c buildadd.BuildAddCommand) (any, error) {
 	if manifest == nil || files["full"] == "" {
 		return nil, refuse(http.StatusBadRequest, "a build needs its manifest and its full image (.bin)")
 	}
-	buildsMu.Lock()
-	lb, err := b.Add(manifest, files["full"], files["app"])
-	buildsMu.Unlock()
+	lb, err := func() (firmware.LocalBuild, error) {
+		buildsMu.Lock()
+		defer buildsMu.Unlock() // a panic in Add, recovered by the bus, leaves the lock free
+		return b.Add(manifest, files["full"], files["app"])
+	}()
 	if err != nil {
 		return nil, refuse(http.StatusBadRequest, err.Error())
 	}
@@ -207,9 +209,11 @@ func (a *Admin) dropBuild(c buildremove.BuildRemoveCommand) ([]string, error) {
 	if version == "all" {
 		version = ""
 	}
-	buildsMu.Lock()
-	removed, err := b.Remove(c.Board, version)
-	buildsMu.Unlock()
+	removed, err := func() ([]string, error) {
+		buildsMu.Lock()
+		defer buildsMu.Unlock()
+		return b.Remove(c.Board, version)
+	}()
 	if err != nil {
 		code := http.StatusNotFound
 		if len(removed) > 0 {

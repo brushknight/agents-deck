@@ -2,7 +2,6 @@ package admin
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -340,87 +339,4 @@ func (a *Admin) accountRows(byAccount map[string]int, cost map[string]float64) [
 		}
 	}
 	return accs
-}
-
-var errNoAccount = errors.New("no such account")
-
-// refuseDemoAccounts answers 409 on a demo deck: it shows your accounts
-// (they live in the data folder's config.json) but never changes them.
-func (a *Admin) refuseDemoAccounts(w http.ResponseWriter) bool {
-	if !a.Demo {
-		return false
-	}
-	writeErr(w, http.StatusConflict, "a demo deck doesn't change your accounts")
-	return true
-}
-
-// accountDefault: POST /admin/v1/accounts/{name}/default: new agents start
-// in that account (agentctl accounts default <name>).
-func (a *Admin) accountDefault(w http.ResponseWriter, r *http.Request) {
-	if a.refuseDemoAccounts(w) {
-		return
-	}
-	name := r.PathValue("name")
-	missing := false
-	err := accounts.Edit(func(list []accounts.Account, _ string) ([]accounts.Account, string, error) {
-		for _, ac := range list {
-			if ac.Name == name {
-				return list, name, nil
-			}
-		}
-		missing = true
-		return nil, "", errNoAccount
-	})
-	if missing {
-		writeErr(w, http.StatusNotFound, "no account called "+name)
-		return
-	}
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if a.Store != nil {
-		a.Store.Touch()
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// accountColor: POST /admin/v1/accounts/{name}/color {"color"}.
-func (a *Admin) accountColor(w http.ResponseWriter, r *http.Request) {
-	if a.refuseDemoAccounts(w) {
-		return
-	}
-	var b struct {
-		Color string `json:"color"`
-	}
-	if err := readBody(r, 1024, &b); err != nil || !oneOf(b.Color, hats.Colors...) {
-		writeErr(w, http.StatusBadRequest, "color must be one of the hat colours")
-		return
-	}
-	missing := false
-	err := accounts.Edit(func(list []accounts.Account, def string) ([]accounts.Account, string, error) {
-		found := false
-		for i := range list {
-			if list[i].Name == r.PathValue("name") {
-				list[i].Color, found = b.Color, true
-			}
-		}
-		if !found {
-			missing = true
-			return nil, "", errNoAccount
-		}
-		return list, def, nil
-	})
-	if missing {
-		writeErr(w, http.StatusNotFound, "no account called "+r.PathValue("name"))
-		return
-	}
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if a.Store != nil {
-		a.Store.Touch()
-	}
-	w.WriteHeader(http.StatusNoContent)
 }

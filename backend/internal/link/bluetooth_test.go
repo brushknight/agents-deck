@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -79,11 +80,7 @@ type rig struct {
 
 func newRig(t *testing.T, boards []fakeBoard) *rig {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "ble") // short: unix socket paths are limited
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := sockDir(t, "ble")
 	st := store.New(nil, "test-mac", "9.9")
 	st.Add(&store.Entry{A: model.Agent{ID: "a1", Slot: 0, Title: "checkout-api", Tool: "claude", Status: model.Running}})
 	ctl := &bleCtl{}
@@ -414,6 +411,28 @@ func TestAddPasskeyFails(t *testing.T) {
 	}
 }
 
+// A board that advertises one board id and, over the encrypted link (the
+// helper's connected event), says it is another is turned away before any
+// session: the id read over the encrypted link is what the carrier reports
+// (bleStream.SaidID). Nothing is registered and the helper lets it go.
+func TestAddRefusesABoardThatSaysItIsAnother(t *testing.T) {
+	boards := setupBoards()
+	boards[0].Says = "board=round;id=" + board2 + ";fw=0.4.0;paired=1"
+	r := newRig(t, boards)
+	r.scan()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_, err := r.up.Add(ctx, periph1, devices.Act, nil)
+	want := fmt.Sprintf("over the encrypted link the board says it is %q, but it advertised %q", board2, board1)
+	if err == nil || err.Error() != want {
+		t.Fatalf("add: %v", err)
+	}
+	if len(r.srv.Devices.List()) != 0 {
+		t.Fatalf("registered: %v", r.srv.Devices.List())
+	}
+	r.waitFor("forgotten", func() bool { return r.count("forget "+periph1) >= 1 })
+}
+
 func TestAddRefusesAnotherBoardsHello(t *testing.T) {
 	r := newRig(t, setupBoards())
 	r.scan()
@@ -458,7 +477,9 @@ func TestRevokeDropsAndForgets(t *testing.T) {
 func TestHelperCrashAndRestart(t *testing.T) {
 	r := newRig(t, setupBoards())
 	b, d := r.add()
-	_ = bletest.KillHelper(r.dir) // the helper crashes
+	if err := bletest.CrashHelper(r.dir); err != nil { // the helper crashes
+		t.Fatal(err)
+	}
 	if !b.closed() {
 		t.Fatal("the link outlived the helper")
 	}

@@ -1,4 +1,4 @@
-package admin
+package project
 
 import (
 	"bytes"
@@ -26,9 +26,10 @@ func TestFirstPromptNotSentIsLogged(t *testing.T) {
 	flags := log.Flags()
 	log.SetFlags(0)
 	t.Cleanup(func() { log.SetOutput(os.Stderr); log.SetFlags(flags) })
-	s := ProjectStarted{ID: "a1", Project: "made-up-shop", Prompt: "Made-up task."}
-	(&Admin{Starter: &refusingStarter{ready: errors.New("not ready in a minute")}}).firstPrompt(s)
-	(&Admin{Starter: &refusingStarter{prompt: errors.New("busy")}}).firstPrompt(s)
+	s := Started{ID: "a1", Project: "made-up-shop", Prompt: "Made-up task."}
+	starting := func(st Starter) *Book { return NewBook(newFakeRepo(), newFakeMachine(), func() Starter { return st }) }
+	starting(&refusingStarter{ready: errors.New("not ready in a minute")}).FirstPrompt(s)
+	starting(&refusingStarter{prompt: errors.New("busy")}).FirstPrompt(s)
 	want := "project made-up-shop: agent a1: first prompt not sent: not ready in a minute\n" +
 		"project made-up-shop: agent a1: first prompt not sent: busy\n"
 	if buf.String() != want {

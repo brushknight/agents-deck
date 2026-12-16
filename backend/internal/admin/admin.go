@@ -57,7 +57,7 @@ type OTA interface {
 
 // Bluetooth finds boards nearby, adds them (the person types the code shown
 // on the board) and says how each board's Bluetooth link is (the Deck Link
-// adapter's Uplinks, internal/link/ble). Scanning and adding are commands
+// adapter's Uplinks, internal/link/bluetooth.go). Scanning and adding are commands
 // of the device service (services/device), sent on this API's bus.
 type Bluetooth interface {
 	bluetooth.Radio
@@ -173,9 +173,10 @@ type Admin struct {
 	// Audit gets a line for every query the bus refuses (nil: none), and
 	// for every command a listener didn't write one for already.
 	Audit *devices.Audit
-	// Audited says the listener writes the audit line of the request ctx
-	// belongs to (server.Audited), so the bus doesn't write a second one.
-	// nil: no listener does.
+	// Audited says someone up the stack writes the audit line of the call
+	// ctx belongs to (server.Audited: the listeners, for every call that
+	// changes something), so the bus doesn't write a second one. nil:
+	// nobody does, and the bus writes every line.
 	Audited func(ctx context.Context) bool
 
 	busOnce  sync.Once

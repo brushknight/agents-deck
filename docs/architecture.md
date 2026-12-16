@@ -214,6 +214,26 @@ What is in now: the bus, with these on it:
   or removing a board, or an add that failed, forgets it in the uplinks. The management API sends scan
   and add on its bus; its listener writes their audit line (`server.Audited`), so each keeps one line.
 
+- the settings and the Claude accounts (`application/services/settings`): every setting as one
+  document (`settingsget`, `GET /admin/v1/settings`), a change to some of them (`settingspatch`), the
+  account new agents start in (`accountdefault`) and an account's colour (`accountcolor`). All four need
+  `admin` and are marked `Local`. The service reads and writes `config.json` through its one owner
+  (`repository.ConfigRepository`, in one edit per change) and reaches the rest of the computer (start at
+  login, the tray app, the default Wi-Fi network, the magic trick, the CPU guard) through its `Host`,
+  which the management API gives it for now. A refusal it words with its HTTP status is
+  `apperrors.Refusal`, as for the firmware commands.
+- the projects (`application/services/project`, `project_book.go` and `project_page.go`): the list as the
+  Settings page reads it (`projectlist`, `GET /admin/v1/projects`), one project for its day
+  (`projectget`, `GET /admin/v1/projects/{name}/today`), and add, save, remove and start
+  (`ProjectCreatePageCommand`, `ProjectUpdatePageCommand`, `ProjectRemovePageCommand` and
+  `ProjectStartPageCommand`, beside MCP's commands in `projectcreate`, `projectupdate`, `projectremove`
+  and `agentstart`). All six need `admin` and are marked `Local`. The rules (what a valid project is, a
+  folder belongs to one project, which project a name or id means) are in `domain/project`; the
+  service's `Book` applies them to the page's calls and to MCP's project tools alike, and keeps the list
+  through `repository.ProjectRepository`. The management API gives the book its repository
+  (`projects.json`, which also refreshes the index of which project each agent is in and tells the
+  screens) and what the rules ask of the computer (`project.Machine`: folders and Claude accounts) for
+  now.
 - Each listener builds the caller it checked, with its scope and surface (`Caller.Holding`): the unix
   socket and the dashboard hold `admin` on `Local`; a device, an MCP token, Telegram and another machine
   hold their own scope on `Network`. The bus never reads a scope from a name, and a request no listener
@@ -235,8 +255,8 @@ What is in now: the bus, with these on it:
   same words as a refusal at a listener: `refused: <scope>, needs <scope>`.
 - The HTTP API keeps writing each command's audit line and traffic with its HTTP status, as before; the
   bus writes them only for a command that came another way, so a command has one line either way.
-- Starting and restarting agents and changing projects over MCP (the admin page keeps its own handlers
-  until it sends these too): `agentstart`, `agentrestart` (one agent, or every idle one) in
+- Starting and restarting agents and changing projects over MCP (the admin page sends its own, marked
+  `Local`, above): `agentstart`, `agentrestart` (one agent, or every idle one) in
   `services/agent` (`agent_start.go`), and `projectcreate`, `projectupdate`, `projectremove` in
   `services/project`. They have no route, so each
   is named after its tool's audit action (`mcp start_agent`), and the bus refuses a token without
