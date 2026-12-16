@@ -970,18 +970,6 @@ class AgentsState {
     return t.add(now.difference(receivedAt));
   }
 
-  /// "last active 3h ago" for [a], or "" while the deck doesn't know.
-  String lastActiveText(Agent a, [DateTime? localNow]) {
-    final ago = agoText(a.lastActive, localNow);
-    return ago.isEmpty ? '' : 'last active $ago';
-  }
-
-  /// "answered 3m ago" for [a]'s last answer, or "" when it has none.
-  String answeredText(Agent a, [DateTime? localNow]) {
-    final ago = agoText(a.lastAnswerAt, localNow);
-    return ago.isEmpty ? '' : 'answered $ago';
-  }
-
   /// "just now", "12m ago", "3h ago", "2d ago" for [at]; "" for null.
   String agoText(DateTime? at, [DateTime? localNow]) {
     if (at == null) return '';

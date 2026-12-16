@@ -10,6 +10,7 @@ export 'src/agents_fake.dart';
 export 'src/agents_model.dart';
 export 'src/agents_style.dart';
 export 'src/atoms/back_button.dart';
+export 'src/atoms/segment_bar.dart' show TickBar;
 export 'src/attention.dart';
 export 'src/attention_screen.dart';
 export 'src/critter.dart';
