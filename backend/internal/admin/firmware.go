@@ -1,11 +1,9 @@
 package admin
 
 import (
-	"context"
 	"errors"
 	"io"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
@@ -18,10 +16,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/portfile"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/portflash"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/portinstall"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
 )
 
 // Board firmware is the firmware service's (services/firmware): the
@@ -50,7 +47,7 @@ func (a *Admin) makeFirmware() {
 		}
 		return a.Firmware
 	}, time.Now, a.background)
-	a.fw = fwsvc.NewService(a.jobs.book(), a.cat, fwDesk{a}, fwHardware{a})
+	a.fw = fwsvc.NewService(a.jobs.book(), a.cat, a.boards().FirmwareDesk(), a.boards().Hardware())
 }
 
 // send sends a command on the management API's bus. A refusal, the bus's
@@ -76,20 +73,6 @@ func writeCommandErr(w http.ResponseWriter, err error) {
 	default:
 		writeQueryErr(w, err)
 	}
-}
-
-// refuse is a check that failed: the status the API answers, and why.
-func refuse(status int, reason string) error { return fwsvc.Refuse(status, reason) }
-
-// flashPlan is a flash of image over USB on port at offset, as a job.
-func flashPlan(port serialports.Info, base Job, offset uint32, image fwsvc.Image) fwsvc.Plan {
-	base.Port = portID(port.Path)
-	return fwsvc.Plan{Job: base, Flash: &fwsvc.Flash{Port: port, Offset: offset, Image: image}}
-}
-
-// otaPlan offers a board on Wi-Fi a version as a job, saying steps first.
-func otaPlan(base Job, device, board, version string, steps ...string) fwsvc.Plan {
-	return fwsvc.Plan{Job: base, OTA: &fwsvc.OTA{Device: device, Board: board, Version: version, Steps: steps}}
 }
 
 // ---- the routes ---------------------------------------------------------------------
@@ -152,7 +135,7 @@ func (a *Admin) portFirmwareFile(w http.ResponseWriter, r *http.Request) {
 // parts manifest (the board's .manifest.json), full (the .bin) and, for a
 // board with Wi-Fi, app (the .app.bin).
 func (a *Admin) addBuild(w http.ResponseWriter, r *http.Request) {
-	m := buildadd.BuildAddCommand{Parts: http.MaxBytesReader(w, r.Body, maxBuildUpload), Size: r.ContentLength,
+	m := buildadd.BuildAddCommand{Parts: http.MaxBytesReader(w, r.Body, boarddesk.MaxBuildUpload), Size: r.ContentLength,
 		ContentType: r.Header.Get("Content-Type"), Caller: a.caller(r)}
 	if lb, ok := send[buildadd.BuildAddCommand, any](a, w, r, m); ok {
 		writeJSON(w, http.StatusOK, lb)
@@ -171,77 +154,4 @@ func (a *Admin) removeBuild(w http.ResponseWriter, r *http.Request) {
 // fileBody is an uploaded file, capped at the biggest image.
 func fileBody(w http.ResponseWriter, r *http.Request) io.Reader {
 	return http.MaxBytesReader(w, r.Body, firmware.MaxFileImage)
-}
-
-// fwHardware is what a firmware job reaches through this API
-// (fwsvc.Hardware): the flasher, the ports it holds, the image files and
-// the boards on Wi-Fi.
-type fwHardware struct{ a *Admin }
-
-var _ fwsvc.Hardware = fwHardware{}
-
-func (h fwHardware) Flasher() flasher.Flasher                    { return h.a.Flasher }
-func (h fwHardware) Hold(ctx context.Context, path string) error { return h.a.release(ctx, path) }
-func (h fwHardware) HandBack(path string)                        { h.a.handBack(path) }
-
-func (h fwHardware) Size(path string) (int64, error) {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return 0, err
-	}
-	return fi.Size(), nil
-}
-
-func (h fwHardware) Open(path string) (io.ReadCloser, int64, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, 0, err
-	}
-	fi, err := f.Stat()
-	if err != nil {
-		f.Close()
-		return nil, 0, err
-	}
-	return f, fi.Size(), nil
-}
-
-func (h fwHardware) FollowOTA(ctx context.Context, up fwsvc.Progress, device, board, version string) error {
-	return h.a.runOTA(ctx, up, device, board, version)
-}
-
-// fwDesk is the checks each firmware command makes here (fwsvc.Desk).
-type fwDesk struct{ a *Admin }
-
-var _ fwsvc.Desk = fwDesk{}
-
-func (d fwDesk) PortFlash(ctx context.Context, c portflash.PortFlashCommand) (fwsvc.Plan, error) {
-	return d.a.planPortFlash(ctx, c)
-}
-
-func (d fwDesk) BoardUpdate(ctx context.Context, c boardupdate.BoardUpdateCommand) (fwsvc.Plan, error) {
-	return d.a.planDeviceUpdate(ctx, c)
-}
-
-func (d fwDesk) BoardInstall(_ context.Context, c boardinstall.BoardInstallCommand) (fwsvc.Plan, error) {
-	return d.a.planInstallFile(c)
-}
-
-func (d fwDesk) PortInstall(_ context.Context, c portinstall.PortInstallCommand) (fwsvc.Plan, error) {
-	return d.a.planPortInstallFile(c)
-}
-
-func (d fwDesk) BoardFile(_ context.Context, c boardfile.BoardFileCommand) (any, error) {
-	return d.a.takeFirmwareFile(c)
-}
-
-func (d fwDesk) PortFile(_ context.Context, c portfile.PortFileCommand) (any, error) {
-	return d.a.takePortFirmwareFile(c)
-}
-
-func (d fwDesk) BuildAdd(_ context.Context, c buildadd.BuildAddCommand) (any, error) {
-	return d.a.takeBuild(c)
-}
-
-func (d fwDesk) BuildRemove(_ context.Context, c buildremove.BuildRemoveCommand) ([]string, error) {
-	return d.a.dropBuild(c)
 }

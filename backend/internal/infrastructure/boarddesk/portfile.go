@@ -1,4 +1,4 @@
-package admin
+package boarddesk
 
 import (
 	"fmt"
@@ -68,7 +68,7 @@ func (b *probeBook) forget(path string) {
 
 // chipOn is the chip the port's bootloader answered lately, while the same
 // USB device is on the port.
-func (a *Admin) chipOn(p PortRow) (flasher.Chip, bool) {
+func (a *Desk) chipOn(p PortRow) (flasher.Chip, bool) {
 	a.probes.mu.Lock()
 	pr, ok := a.probes.byID[p.Path]
 	a.probes.mu.Unlock()
@@ -80,14 +80,14 @@ func (a *Admin) chipOn(p PortRow) (flasher.Chip, bool) {
 
 // blankPort: the port both calls are about, with a board on it that has no
 // agents deck firmware yet and whose chip is known.
-func (a *Admin) blankPort(id string) (PortRow, flasher.Chip, error) {
+func (a *Desk) blankPort(id string) (PortRow, flasher.Chip, error) {
 	p, ok := a.portByID(id)
 	switch {
 	case !ok:
 		return p, flasher.Chip{}, refuse(http.StatusNotFound, "no such port: is the board still plugged in?")
 	case !p.Registered:
 		return p, flasher.Chip{}, refuse(http.StatusForbidden, "register the port first: the service only opens ports you said are yours")
-	case a.Flasher == nil:
+	case a.p().Flasher == nil:
 		return p, flasher.Chip{}, refuse(http.StatusNotImplemented, "this service can't flash boards")
 	case p.Job != "" || a.held(p.Path):
 		return p, flasher.Chip{}, fwsvc.InTheWay(http.StatusConflict, "the service is writing to this board right now", p.Job)
@@ -105,7 +105,7 @@ func (a *Admin) blankPort(id string) (PortRow, flasher.Chip, error) {
 
 // takePortFirmwareFile checks a file picked for the board on a port (POST
 // /admin/v1/ports/{id}/firmware-file, the portfile command) and keeps it.
-func (a *Admin) takePortFirmwareFile(c portfile.PortFileCommand) (any, error) {
+func (a *Desk) takePortFirmwareFile(c portfile.PortFileCommand) (any, error) {
 	p, chip, err := a.blankPort(c.Port)
 	if err != nil {
 		return nil, err
@@ -149,7 +149,7 @@ func blankFit(info firmware.ImageInfo, chip flasher.Chip) error {
 // planPortInstallFile checks POST /admin/v1/ports/{id}/install-file
 // {"file"} (the portinstall command): it writes the full image at 0x0 and
 // hands the port back, so the board says hello and pairs.
-func (a *Admin) planPortInstallFile(c portinstall.PortInstallCommand) (fwsvc.Plan, error) {
+func (a *Desk) planPortInstallFile(c portinstall.PortInstallCommand) (fwsvc.Plan, error) {
 	var b struct {
 		File string `json:"file"`
 	}

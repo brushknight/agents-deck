@@ -1,4 +1,4 @@
-package admin
+package boarddesk
 
 import (
 	"context"
@@ -12,12 +12,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/portchange"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/portflash"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/portlist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
+	"github.com/brushknight/agents-deck/backend/internal/application/services/boards"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
 // Port states.
@@ -85,11 +88,11 @@ func usbKey(i serialports.Info) string {
 // LinkPorts is what the Deck Link manager opens: the registered ports minus
 // the ones the service holds right now (the daemon wires Manager.Ports here).
 // A registered board found on another path is followed there first.
-func (a *Admin) LinkPorts(ps []link.PortConfig) []link.PortConfig {
+func (a *Desk) LinkPorts(ps []boardlink.PortConfig) []boardlink.PortConfig {
 	ps = a.followPorts(ps)
 	a.ports.mu.Lock()
 	defer a.ports.mu.Unlock()
-	out := make([]link.PortConfig, 0, len(ps))
+	out := make([]boardlink.PortConfig, 0, len(ps))
 	for _, p := range ps {
 		if !a.ports.held[p.Path] {
 			out = append(out, p)
@@ -98,7 +101,7 @@ func (a *Admin) LinkPorts(ps []link.PortConfig) []link.PortConfig {
 	return out
 }
 
-func (a *Admin) held(path string) bool {
+func (a *Desk) held(path string) bool {
 	a.ports.mu.Lock()
 	defer a.ports.mu.Unlock()
 	return a.ports.held[path]
@@ -106,7 +109,7 @@ func (a *Admin) held(path string) bool {
 
 // release takes a port from the Deck Link manager and waits until its
 // session has closed the port (the manager checks every 2 seconds).
-func (a *Admin) release(ctx context.Context, path string) error {
+func (a *Desk) release(ctx context.Context, path string) error {
 	a.ports.mu.Lock()
 	if a.ports.held == nil {
 		a.ports.held = map[string]bool{}
@@ -117,13 +120,13 @@ func (a *Admin) release(ctx context.Context, path string) error {
 	}
 	a.ports.held[path] = true
 	a.ports.mu.Unlock()
-	if a.PortStatus == nil {
+	if a.p().PortStatus == nil {
 		return nil
 	}
 	deadline := time.Now().Add(8 * time.Second)
 	for {
 		open := false
-		for _, st := range a.PortStatus() {
+		for _, st := range a.p().PortStatus() {
 			if st.Path == path {
 				open = true
 			}
@@ -146,7 +149,7 @@ func (a *Admin) release(ctx context.Context, path string) error {
 
 // handBack returns a port to the Deck Link manager, which opens it again
 // within 2 seconds so the board can say hello and pair.
-func (a *Admin) handBack(path string) {
+func (a *Desk) handBack(path string) {
 	a.ports.mu.Lock()
 	delete(a.ports.held, path)
 	if t := a.ports.lent[path]; t != nil {
@@ -161,7 +164,7 @@ const maxBorrow = 30 * time.Minute
 
 // lend takes path from the Deck Link manager for another program on this
 // computer (`agentctl flash`), for d at most.
-func (a *Admin) lend(ctx context.Context, path string, d time.Duration) error {
+func (a *Desk) lend(ctx context.Context, path string, d time.Duration) error {
 	if err := a.release(ctx, path); err != nil {
 		return err
 	}
@@ -174,7 +177,7 @@ func (a *Admin) lend(ctx context.Context, path string, d time.Duration) error {
 	return nil
 }
 
-func (a *Admin) ignored() map[string]bool {
+func (a *Desk) ignored() map[string]bool {
 	out := map[string]bool{}
 	if l, ok := a.readConfig()["ignoredPorts"].([]any); ok {
 		for _, v := range l {
@@ -186,7 +189,7 @@ func (a *Admin) ignored() map[string]bool {
 	return out
 }
 
-func (a *Admin) setIgnored(path string, on bool) error {
+func (a *Desk) setIgnored(path string, on bool) error {
 	return a.editConfig(func(cfg map[string]any) error {
 		var keep []string
 		if l, ok := cfg["ignoredPorts"].([]any); ok {
@@ -210,24 +213,24 @@ func (a *Admin) setIgnored(path string, on bool) error {
 
 // portRows lists the serial ports from their USB ids, without opening any,
 // merged with the registered ports and the boards on them.
-func (a *Admin) portRows() []PortRow {
+func (a *Desk) portRows() []PortRow {
 	var listed []serialports.Info
-	if a.ListPorts != nil {
-		listed, _ = a.ListPorts()
+	if a.p().ListPorts != nil {
+		listed, _ = a.p().ListPorts()
 	}
 	registered := map[string]bool{}
 	for _, p := range a.registeredPorts() {
 		registered[p.Path] = true
 	}
-	status := map[string]link.PortStatus{}
-	if a.PortStatus != nil {
-		for _, s := range a.PortStatus() {
+	status := map[string]boardlink.PortStatus{}
+	if a.p().PortStatus != nil {
+		for _, s := range a.p().PortStatus() {
 			status[s.Path] = s
 		}
 	}
 	boards := map[string]string{} // port path → board id
 	for _, l := range a.linksNow() {
-		if l.Transport == link.OverSerial {
+		if l.Transport == boardlink.OverSerial {
 			boards[l.Where] = l.Board
 		}
 	}
@@ -288,7 +291,7 @@ func (a *Admin) portRows() []PortRow {
 	for _, p := range a.registeredPorts() {
 		if !seen[p.Path] {
 			_, err := os.Stat(p.Path)
-			present := err == nil && a.ListPorts == nil
+			present := err == nil && a.p().ListPorts == nil
 			add(serialports.Info{Path: p.Path}, present)
 		}
 	}
@@ -296,16 +299,17 @@ func (a *Admin) portRows() []PortRow {
 	return out
 }
 
-func (a *Admin) listPorts(w http.ResponseWriter, r *http.Request) {
+// PortList answers GET /admin/v1/ports (the portlist query).
+func (a *Desk) PortList(context.Context, portlist.PortListQuery) (any, error) {
 	rows := a.portRows()
 	if rows == nil {
 		rows = []PortRow{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ports": rows})
+	return map[string]any{"ports": rows}, nil
 }
 
 // portByID finds a listed or registered port by its id.
-func (a *Admin) portByID(id string) (PortRow, bool) {
+func (a *Desk) portByID(id string) (PortRow, bool) {
 	for _, p := range a.portRows() {
 		if p.ID == id {
 			return p, true
@@ -314,7 +318,7 @@ func (a *Admin) portByID(id string) (PortRow, bool) {
 	return PortRow{}, false
 }
 
-func (a *Admin) portByPath(path string) (serialports.Info, bool) {
+func (a *Desk) portByPath(path string) (serialports.Info, bool) {
 	for _, p := range a.portRows() {
 		if p.Path == path {
 			return p.info(), true
@@ -327,51 +331,45 @@ func (p PortRow) info() serialports.Info {
 	return serialports.Info{Path: p.Path, VID: p.VID, PID: p.PID, Serial: p.Serial, Product: p.Product, Likely: p.Likely}
 }
 
-// portAction: POST /admin/v1/ports/{id}/{register|identify|forget|borrow|return}.
-// flash is the portflash command, sent before anything is looked up
-// (planPortFlash makes its checks).
-func (a *Admin) portAction(w http.ResponseWriter, r *http.Request) {
-	if r.PathValue("action") == "flash" {
-		a.portFlash(w, r)
-		return
-	}
-	p, ok := a.portByID(r.PathValue("id"))
+// PortChange runs POST /admin/v1/ports/{id}/{register|identify|forget|borrow|return}
+// (the portchange command). flash is the portflash command, which the
+// management API sends instead (planPortFlash makes its checks).
+func (a *Desk) PortChange(ctx context.Context, c portchange.PortChangeCommand) (boards.Answer, error) {
+	p, ok := a.portByID(c.Port)
 	if !ok {
-		writeErr(w, http.StatusNotFound, "no such port: is the board still plugged in?")
-		return
+		return boards.Answer{}, refuse(http.StatusNotFound, "no such port: is the board still plugged in?")
 	}
-	switch r.PathValue("action") {
+	switch c.Do {
 	case "register":
 		// "Yes, it's mine": from now on the deck opens it.
 		var b struct {
 			Baud int `json:"baud"`
 		}
-		_ = readBody(r, 1024, &b)
+		_ = readJSON(c.Body, 1024, &b)
 		if b.Baud <= 0 {
 			b.Baud = 115200
 		}
-		err := a.setRegisteredPorts(func(ps []link.PortConfig) []link.PortConfig {
+		err := a.setRegisteredPorts(func(ps []boardlink.PortConfig) []boardlink.PortConfig {
 			for i := range ps {
 				if ps[i].Path == p.Path {
 					return ps
 				}
 			}
-			return append(ps, link.PortConfig{Path: p.Path, Baud: b.Baud, USB: usbKey(p.info())})
+			return append(ps, boardlink.PortConfig{Path: p.Path, Baud: b.Baud, USB: usbKey(p.info())})
 		})
 		if err == nil {
 			err = a.setIgnored(p.Path, false)
 		}
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
+			return boards.Answer{}, refuse(http.StatusInternalServerError, err.Error())
 		}
 		p, _ = a.portByID(p.ID)
-		writeJSON(w, http.StatusOK, p)
+		return boards.Answer{Status: http.StatusOK, Body: p}, nil
 	case "forget":
 		// Registered: the deck stops using it. New: "not mine", don't ask again.
 		var err error
 		if p.Registered {
-			err = a.setRegisteredPorts(func(ps []link.PortConfig) []link.PortConfig {
+			err = a.setRegisteredPorts(func(ps []boardlink.PortConfig) []boardlink.PortConfig {
 				out := ps[:0]
 				for _, q := range ps {
 					if q.Path != p.Path {
@@ -385,28 +383,26 @@ func (a *Admin) portAction(w http.ResponseWriter, r *http.Request) {
 			err = a.setIgnored(p.Path, true)
 		}
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
+			return boards.Answer{}, refuse(http.StatusInternalServerError, err.Error())
 		}
-		w.WriteHeader(http.StatusNoContent)
+		return boards.Answer{Status: http.StatusNoContent}, nil
 	case "identify":
-		a.identify(w, r, p)
+		return a.identify(ctx, p)
 	case "borrow":
 		// Another program on this computer (agentctl flash) opens the port
 		// itself: the deck lets go until "return", or until "seconds" pass.
 		var b struct {
 			Seconds int `json:"seconds"`
 		}
-		_ = readBody(r, 1024, &b)
+		_ = readJSON(c.Body, 1024, &b)
 		d := time.Duration(b.Seconds) * time.Second
 		if d <= 0 || d > maxBorrow {
 			d = maxBorrow
 		}
-		if err := a.lend(r.Context(), p.Path, d); err != nil {
-			writeErr(w, http.StatusConflict, err.Error())
-			return
+		if err := a.lend(ctx, p.Path, d); err != nil {
+			return boards.Answer{}, refuse(http.StatusConflict, err.Error())
 		}
-		w.WriteHeader(http.StatusNoContent)
+		return boards.Answer{Status: http.StatusNoContent}, nil
 	case "return":
 		a.ports.mu.Lock()
 		lent := a.ports.lent[p.Path] != nil
@@ -414,16 +410,16 @@ func (a *Admin) portAction(w http.ResponseWriter, r *http.Request) {
 		if lent {
 			a.handBack(p.Path)
 		}
-		w.WriteHeader(http.StatusNoContent)
+		return boards.Answer{Status: http.StatusNoContent}, nil
 	default:
-		writeErr(w, http.StatusNotFound, "unknown action: register, identify, flash, forget, borrow, return, firmware-file or install-file")
+		return boards.Answer{}, refuse(http.StatusNotFound, "unknown action: register, identify, flash, forget, borrow, return, firmware-file or install-file")
 	}
 }
 
 // planPortFlash checks POST /admin/v1/ports/{id}/flash. "source": "local"
 // writes a build made on this computer (builds.go); without, a release's,
 // downloaded and checked.
-func (a *Admin) planPortFlash(ctx context.Context, c portflash.PortFlashCommand) (fwsvc.Plan, error) {
+func (a *Desk) planPortFlash(ctx context.Context, c portflash.PortFlashCommand) (fwsvc.Plan, error) {
 	p, ok := a.portByID(c.Port)
 	if !ok {
 		return fwsvc.Plan{}, refuse(http.StatusNotFound, "no such port: is the board still plugged in?")
@@ -455,8 +451,8 @@ func (a *Admin) planPortFlash(ctx context.Context, c portflash.PortFlashCommand)
 	return a.startFlash(p.info(), board, cat.Version, p.Device, "flash")
 }
 
-func (a *Admin) catalogFor(ctx context.Context, version string) (firmware.Catalog, error) {
-	if c, ok := a.Firmware.(interface {
+func (a *Desk) catalogFor(ctx context.Context, version string) (firmware.Catalog, error) {
+	if c, ok := a.p().Firmware.(interface {
 		Catalog(context.Context, string) (firmware.Catalog, error)
 	}); ok && version != "" && version != "latest" {
 		return c.Catalog(ctx, version)
@@ -483,16 +479,14 @@ type Identity struct {
 
 // identify answers from the board's Deck Link session when one is live on
 // the port; otherwise it borrows the port and asks the ROM bootloader.
-func (a *Admin) identify(w http.ResponseWriter, r *http.Request, p PortRow) {
+func (a *Desk) identify(ctx context.Context, p PortRow) (boards.Answer, error) {
 	if !p.Registered {
-		writeErr(w, http.StatusForbidden, "register the port first: the service only opens ports you said are yours")
-		return
+		return boards.Answer{}, refuse(http.StatusForbidden, "register the port first: the service only opens ports you said are yours")
 	}
 	if p.Job != "" {
-		writeErr(w, http.StatusConflict, "the service is writing to this board right now")
-		return
+		return boards.Answer{}, refuse(http.StatusConflict, "the service is writing to this board right now")
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	id := Identity{Candidates: []firmware.Board{}, Local: []firmware.Board{}, ReleaseKey: a.releaseKey()}
 	cat, catErr := a.loadCatalog(ctx)
@@ -518,27 +512,23 @@ func (a *Admin) identify(w http.ResponseWriter, r *http.Request, p PortRow) {
 				}
 			}
 		}
-		writeJSON(w, http.StatusOK, id)
-		return
+		return boards.Answer{Status: http.StatusOK, Body: id}, nil
 	}
-	if a.Flasher == nil {
-		writeErr(w, http.StatusNotImplemented, "this service can't talk to a board's bootloader")
-		return
+	if a.p().Flasher == nil {
+		return boards.Answer{}, refuse(http.StatusNotImplemented, "this service can't talk to a board's bootloader")
 	}
 	if err := a.release(ctx, p.Path); err != nil {
-		writeErr(w, http.StatusConflict, err.Error())
-		return
+		return boards.Answer{}, refuse(http.StatusConflict, err.Error())
 	}
 	a.probes.forget(p.Path)
-	chip, err := a.Flasher.Probe(ctx, p.info())
+	chip, err := a.p().Flasher.Probe(ctx, p.info())
 	a.handBack(p.Path)
 	if err != nil {
 		res := map[string]any{"error": fwsvc.PlainError(err)}
 		if errors.Is(err, flasher.ErrNoBootloader) {
 			res["bootHelp"] = true
 		}
-		writeJSON(w, http.StatusBadGateway, res)
-		return
+		return boards.Answer{Status: http.StatusBadGateway, Body: res}, nil
 	}
 	id.Source, id.Chip, id.FlashSize, id.MAC = "probe", chip.Name, chip.FlashSize, chip.MAC
 	a.probes.put(p.Path, probed{chip: chip, vid: p.VID, pid: p.PID, serialNum: p.Serial, at: time.Now()})
@@ -549,14 +539,14 @@ func (a *Admin) identify(w http.ResponseWriter, r *http.Request, p PortRow) {
 			id.Note = fmt.Sprintf("no board in release %s uses an %s", cat.Version, chip.Name)
 		}
 	}
-	writeJSON(w, http.StatusOK, id)
+	return boards.Answer{Status: http.StatusOK, Body: id}, nil
 }
 
 // startFlash checks a flash of a release's image for a board: downloaded and
 // checked, then written at the manifest's offset, the port borrowed and
 // handed back so the board pairs. One at a time per port.
-func (a *Admin) startFlash(port serialports.Info, board firmware.Board, version, device, kind string) (fwsvc.Plan, error) {
-	if a.Flasher == nil || a.Firmware == nil {
+func (a *Desk) startFlash(port serialports.Info, board firmware.Board, version, device, kind string) (fwsvc.Plan, error) {
+	if a.p().Flasher == nil || a.p().Firmware == nil {
 		return fwsvc.Plan{}, refuse(http.StatusNotImplemented, "this service can't flash boards")
 	}
 	if !a.releaseKey() {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
@@ -12,8 +11,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/bluetoothscan"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
 	device "github.com/brushknight/agents-deck/backend/internal/application/services/device"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
 // Bluetooth in the management API: whether this computer can use it, scanning
@@ -22,13 +19,6 @@ import (
 // Scanning and adding are the device service's commands (services/device,
 // bluetooth.go), sent on this API's bus as the caller the listener checked:
 // they work on this computer only.
-
-// UplinkRow is one way a board reaches this computer right now.
-type UplinkRow struct {
-	Via    string `json:"via"`              // usb | wifi | bluetooth
-	State  string `json:"state"`            // in use | standing by | connecting | not used | off
-	Detail string `json:"detail,omitempty"` // the port, the address, or why it stands by
-}
 
 // BluetoothBoard is a board seen in the scan.
 type BluetoothBoard struct {
@@ -178,70 +168,9 @@ func (a *Admin) bluetoothAdd(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, job)
 }
 
-// deviceUplink: {"uplink": "auto" | "wifi" | "ble"}.
-func (a *Admin) deviceUplink(r *http.Request, d devices.Device) error {
-	var b struct {
-		Uplink string `json:"uplink"`
+func orWord(s, def string) string {
+	if s == "" {
+		return def
 	}
-	if err := readBody(r, 1024, &b); err != nil {
-		return err
-	}
-	pref := strings.TrimSpace(b.Uplink)
-	if pref == "" || !link.ValidUplink(pref) {
-		return errors.New("the uplink is auto, wifi or ble")
-	}
-	if pref == link.UplinkBLE && d.BLE == "" {
-		return errors.New(d.Name + " isn't added over Bluetooth on this computer: add it first (agentctl bluetooth add)")
-	}
-	return a.Devices.SetUplink(d.Name, pref)
-}
-
-// uplinkRows fills a board's uplinks: in use, standing by, connecting.
-func (a *Admin) uplinkRows(row *DeviceRow, d devices.Device, links []link.LinkInfo) {
-	row.UplinkPref = d.Uplink
-	if row.UplinkPref == "" {
-		row.UplinkPref = link.UplinkAuto
-	}
-	row.Bluetooth = d.BLE != ""
-	row.HasBluetooth = row.Bluetooth || (row.BLEState != "" && row.BLEState != "not supported")
-	have := map[string]bool{}
-	for _, l := range links {
-		via := map[string]string{link.OverSerial: "usb", link.OverWifi: "wifi", link.OverBLE: "bluetooth"}[l.Transport]
-		if via == "" || have[via] {
-			continue
-		}
-		have[via] = true
-		row.Uplinks = append(row.Uplinks, UplinkRow{Via: via, State: "in use", Detail: l.Where})
-	}
-	if d.BLE != "" && !have["bluetooth"] && a.Bluetooth != nil {
-		ls := a.Bluetooth.State(d)
-		r := UplinkRow{Via: "bluetooth", State: ls.State}
-		switch ls.State {
-		case "standing by":
-			r.Detail = "it uses " + map[string]string{link.OverSerial: "USB", link.OverWifi: "Wi-Fi"}[ls.Uses]
-		case "connecting":
-			r.Detail = "waiting for it to come in range"
-		case "not used":
-			r.Detail = "its uplink preference is " + row.UplinkPref
-		case "off":
-			r.Detail = a.btStatus().Why
-		}
-		if ls.Problem != "" && r.State != "standing by" && r.State != "not used" {
-			r.Detail = ls.Problem
-		}
-		if r.State != "" && r.State != "connected" {
-			row.Uplinks = append(row.Uplinks, r)
-		}
-	}
-	// Wi-Fi, for a board paired for it but not on it now.
-	if d.CertSerial != "" && !have["wifi"] {
-		r := UplinkRow{Via: "wifi", State: "not connected", Detail: "it isn't on the network now"}
-		switch {
-		case !link.UplinkAllowed(d, link.OverWifi):
-			r.State, r.Detail = "not used", "its uplink preference is "+row.UplinkPref
-		case have["usb"]:
-			r.State, r.Detail = "standing by", "it uses USB"
-		}
-		row.Uplinks = append(row.Uplinks, r)
-	}
+	return s
 }

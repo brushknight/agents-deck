@@ -14,8 +14,10 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/diagnosticsget"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	boardsvc "github.com/brushknight/agents-deck/backend/internal/application/services/boards"
 	chatsvc "github.com/brushknight/agents-deck/backend/internal/application/services/chat"
 	controlsvc "github.com/brushknight/agents-deck/backend/internal/application/services/control"
 	cpusvc "github.com/brushknight/agents-deck/backend/internal/application/services/cpu"
@@ -68,6 +70,7 @@ func (a *Admin) queries() *bus.Bus {
 		a.bus = bus.New(nil, adminAudit{a}, nil)
 		diagsvc.Register(a.bus, diagsvc.NewService(deckFacts{a}, adminLog{a}, time.Now))
 		fwsvc.Register(a.bus, a.firmware())
+		boardsvc.Register(a.bus, a.boards())
 		device.RegisterBluetooth(a.bus, device.NewService(device.Deps{Devices: a.Devices, Radio: a.radio}))
 		settingssvc.Register(a.bus, a.settingsService())
 		projectsvc.RegisterPage(a.bus, a.projectBook())
@@ -221,7 +224,11 @@ func (x deckFacts) Names() []string {
 	if a.WifiSSID != nil {
 		add(a.WifiSSID())
 	}
-	for _, l := range a.linksNow() {
+	var links []boardlink.LinkInfo
+	if a.Links != nil {
+		links = a.Links()
+	}
+	for _, l := range links {
 		if l.Net != nil {
 			add(l.Net.SSID)
 		}

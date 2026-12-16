@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bridges"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
@@ -29,8 +29,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/autostart"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 	"github.com/brushknight/agents-deck/backend/internal/service"
@@ -51,28 +51,27 @@ type Firmware = fwsvc.Releases
 type Updater = installer.Installer
 
 // OTA offers a board on Wi-Fi a new firmware version, which it then downloads
-// from the service over its own link (link.Hub.OfferFirmware). Its progress
-// comes back through FirmwareChanged (link.Hub.OnFirmware). nil: this
-// service can't update boards over Wi-Fi, and a Wi-Fi board says so.
-type OTA interface {
-	OfferFirmware(deviceID, board, version string) error
-}
+// from the service over its own link (the Deck Link hub's OfferFirmware). Its
+// progress comes back through FirmwareChanged (the hub's OnFirmware). nil:
+// this service can't update boards over Wi-Fi, and a Wi-Fi board says so.
+type OTA = boarddesk.OTA
+
+// LocalFirmware takes firmware files picked on this computer for boards on
+// Wi-Fi (the Deck Link hub's AddLocalImage).
+type LocalFirmware = boarddesk.LocalFirmware
 
 // Bluetooth finds boards nearby, adds them (the person types the code shown
 // on the board) and says how each board's Bluetooth link is (the Deck Link
 // adapter's Uplinks, internal/link/bluetooth.go). Scanning and adding are commands
 // of the device service (services/device), sent on this API's bus.
-type Bluetooth interface {
-	bluetooth.Radio
-	State(d devices.Device) bluetooth.LinkState
-}
+type Bluetooth = boarddesk.Bluetooth
 
 // TrayAutostart is the Linux tray app's autostart entry
 // (infrastructure/autostart).
 type TrayAutostart = autostart.Tray
 
 // ErrNoOTA: this build can't update a board over Wi-Fi.
-var ErrNoOTA = errors.New("over-the-air update is not available in this build: plug the board in with a USB cable to update it")
+var ErrNoOTA = boarddesk.ErrNoOTA
 
 // Admin serves /admin/v1. Fields left nil turn their part off with a clear
 // answer, so the page can say what this service can't do.
@@ -98,8 +97,8 @@ type Admin struct {
 
 	// Deck Link: boards connected now, the registered ports' state, the
 	// default Wi-Fi network and sending Wi-Fi to a board on USB.
-	Links       func() []link.LinkInfo
-	PortStatus  func() []link.PortStatus
+	Links       func() []boardlink.LinkInfo
+	PortStatus  func() []boardlink.PortStatus
 	WifiSSID    func() string
 	WifiDefault func(ssid, password string, forget bool) error
 	SendWifi    func(board, ssid, password string, forget bool) (int, string)
@@ -123,7 +122,7 @@ type Admin struct {
 	Tray *autostart.Tray
 	OTA  OTA
 	// Local takes firmware files picked on this computer for boards on
-	// Wi-Fi (link.Hub). nil: files go over USB only.
+	// Wi-Fi (the Deck Link hub). nil: files go over USB only.
 	Local LocalFirmware
 	// Bluetooth: boards over Bluetooth (ble.go; the Deck Link adapter's
 	// Uplinks, or the demo's).
@@ -196,14 +195,11 @@ type Admin struct {
 	jobs     jobBook
 	tgMu     sync.Mutex
 	tgSubs   map[chan struct{}]bool // telegram_events.go
-	ports    portHolds
-	bg       sync.WaitGroup // background work started by a request (Wait: tests)
+	bg       sync.WaitGroup         // background work started by a request (Wait: tests)
 	updOnce  sync.Once
 	upd      *updatesvc.Service // the update page and the daily check (updates.go)
-	labels   labelBook
-	ota      otaWatch
-	files    fileBook
-	probes   probeBook
+	deskOnce sync.Once
+	desk     *boarddesk.Desk // the boards and USB ports pages (boards.go)
 }
 
 // Handler serves /admin/v1/… . The caller has already decided who may reach

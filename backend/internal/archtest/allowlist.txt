@@ -14,9 +14,6 @@
 # Packages under internal/{domain,application,infrastructure,app} never get
 # a line. When the list is empty, 0.8.0 RC1 can be cut.
 
-# internal/admin
-internal/admin -> internal/link                  # M04b: link ports and the hub become commands
-
 # internal/daemon
 internal/daemon -> internal/accounts             # I09: the launcher adapter (Claude accounts), limits, live sessions
 internal/daemon -> internal/claude               # I09: hooks, forms, options, session lookups (transcripts read through sessions.Source since I04)

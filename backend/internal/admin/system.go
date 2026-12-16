@@ -4,8 +4,8 @@ import (
 	"log"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
 // DropCPUOverride takes an override that is over out of config.json
@@ -48,7 +48,7 @@ func (a *Admin) sendDefaultToUSB() []string {
 		return sent
 	}
 	for _, l := range a.Links() {
-		if (l.Transport != link.OverSerial && l.Transport != link.OverBLE) || !l.Approved { // in hand: never over Wi-Fi
+		if (l.Transport != boardlink.OverSerial && l.Transport != boardlink.OverBLE) || !l.Approved { // in hand: never over Wi-Fi
 			continue
 		}
 		if d, ok := a.Devices.Get(l.Board); ok && d.WifiOwn {

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 )
@@ -34,60 +35,35 @@ type FirmwareSource interface {
 }
 
 // BoardTyper is optional on a FirmwareSource: the Hello types a board's
-// firmware reports (firmware-manifest.json "types"). Without it, knownTypes
+// firmware reports (firmware-manifest.json "types"). Without it, KnownTypes
 // and "the type is the board's name" decide.
 type BoardTyper interface {
 	BoardTypes(ctx context.Context, board string) ([]string, error)
 }
 
-// knownTypes: boards whose firmware reports a type other than the board's
-// folder name (firmware/devices/<board>).
-var knownTypes = map[string][]string{
-	"lilygo-t4-s3": {"t4s3-panel"}, // it keeps the earlier firmware's type
-}
-
 // Errors from OfferFirmware, for the management API to word.
 var (
-	ErrNoFirmwareSource = errors.New("no firmware source: this service can't update boards over Wi-Fi")
-	ErrNotConnected     = errors.New("the board isn't connected")
-	ErrNotOnWifi        = errors.New("the board isn't on Wi-Fi: update it over the USB cable")
+	ErrNoFirmwareSource = boardlink.ErrNoFirmwareSource
+	ErrNotConnected     = boardlink.ErrNotConnected
+	ErrNotOnWifi        = boardlink.ErrNotOnWifi
 	ErrWrongBoard       = errors.New("that firmware is for another board")
-	ErrUpdating         = errors.New("the board is already updating")
+	ErrUpdating         = boardlink.ErrUpdating
 )
 
 // Firmware job states (FirmwareJob.State).
 const (
-	FirmwareOffered     = "offered"
-	FirmwareDownloading = "downloading"
-	FirmwareVerifying   = "verifying"
-	FirmwareRestarting  = "restarting"
-	FirmwareDone        = "done"        // the board came back with the new version
-	FirmwareFailed      = "failed"      // the board kept its firmware
-	FirmwareRefused     = "refused"     // the board didn't take the offer
-	FirmwareRolledBack  = "rolled back" // it restarted, didn't reach the deck, and went back
+	FirmwareOffered     = boardlink.FirmwareOffered
+	FirmwareDownloading = boardlink.FirmwareDownloading
+	FirmwareVerifying   = boardlink.FirmwareVerifying
+	FirmwareRestarting  = boardlink.FirmwareRestarting
+	FirmwareDone        = boardlink.FirmwareDone
+	FirmwareFailed      = boardlink.FirmwareFailed
+	FirmwareRefused     = boardlink.FirmwareRefused
+	FirmwareRolledBack  = boardlink.FirmwareRolledBack
 )
 
-// FirmwareJob is one board update over Wi-Fi.
-type FirmwareJob struct {
-	Device  string    `json:"device"`  // the board's name on the deck
-	Board   string    `json:"board"`   // the image's board, e.g. "lilygo-t4-s3"
-	Version string    `json:"version"` // the version offered
-	From    string    `json:"from"`    // what it ran when offered
-	State   string    `json:"state"`
-	Percent int       `json:"percent"`
-	Error   string    `json:"error,omitempty"`
-	Started time.Time `json:"started"`
-	Updated time.Time `json:"updated"`
-}
-
-// Active: not finished yet.
-func (j FirmwareJob) Active() bool {
-	switch j.State {
-	case FirmwareOffered, FirmwareDownloading, FirmwareVerifying, FirmwareRestarting:
-		return true
-	}
-	return false
-}
+// FirmwareJob is one board update over Wi-Fi (ports/out/boardlink).
+type FirmwareJob = boardlink.FirmwareJob
 
 // FirmwareInfo is what the deck knows about a board's firmware.
 type FirmwareInfo struct {
@@ -222,7 +198,7 @@ func boardFits(ctx context.Context, src FirmwareSource, board, typ string) bool 
 	if typ == "" || board == "" {
 		return false
 	}
-	types := knownTypes[board]
+	types := boardlink.KnownTypes(board)
 	if bt, ok := src.(BoardTyper); ok {
 		if t, err := bt.BoardTypes(ctx, board); err == nil && len(t) > 0 {
 			types = t
@@ -300,7 +276,7 @@ func (h *Hub) OfferFirmware(deviceID, board, version string) error {
 	if !boardFits(ctx, src, board, hello.Type) {
 		return fmt.Errorf("%w: %s is a %s", ErrWrongBoard, deviceID, hello.Type)
 	}
-	if j, ok := h.job(deviceID); ok && j.Active() && !j.stale() {
+	if j, ok := h.job(deviceID); ok && j.Active() && !stale(j) {
 		return ErrUpdating
 	}
 	_, size, sum, err := image(ctx, src, board, version)
@@ -326,7 +302,8 @@ func (h *Hub) OfferFirmware(deviceID, board, version string) error {
 	return nil
 }
 
-func (j FirmwareJob) stale() bool {
+// stale: a job the board stopped reporting on.
+func stale(j FirmwareJob) bool {
 	wait := FirmwareStale
 	if j.State == FirmwareRestarting {
 		wait = FirmwareRestartWait

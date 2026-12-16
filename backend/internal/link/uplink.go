@@ -5,6 +5,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 )
 
@@ -26,26 +27,16 @@ import (
 
 // Uplink preferences (devices.Device.Uplink; "" is auto).
 const (
-	UplinkAuto = "auto"
-	UplinkWifi = "wifi"
-	UplinkBLE  = "ble"
+	UplinkAuto = boardlink.UplinkAuto
+	UplinkWifi = boardlink.UplinkWifi
+	UplinkBLE  = boardlink.UplinkBLE
 )
 
 // ValidUplink reports whether p is a preference the deck knows.
-func ValidUplink(p string) bool {
-	return p == "" || p == UplinkAuto || p == UplinkWifi || p == UplinkBLE
-}
+func ValidUplink(p string) bool { return boardlink.ValidUplink(p) }
 
 // UplinkOrder is the transports a preference uses, best first.
-func UplinkOrder(pref string) []string {
-	switch pref {
-	case UplinkWifi:
-		return []string{OverSerial, OverWifi}
-	case UplinkBLE:
-		return []string{OverSerial, OverBLE}
-	}
-	return []string{OverSerial, OverWifi, OverBLE}
-}
+func UplinkOrder(pref string) []string { return boardlink.UplinkOrder(pref) }
 
 // unused ranks a transport the preference doesn't use: after all others.
 const unused = 99
@@ -63,10 +54,7 @@ func uplinkRank(pref, transport string) int {
 // its session at all: Bluetooth under wifi only for setup (no Wi-Fi
 // certificate yet), Wi-Fi never under ble.
 func UplinkAllowed(d devices.Device, transport string) bool {
-	if uplinkRank(d.Uplink, transport) != unused {
-		return true
-	}
-	return transport == OverBLE && d.Uplink == UplinkWifi && d.CertSerial == ""
+	return boardlink.UplinkAllowed(d, transport)
 }
 
 // ErrHandedOver ends a session whose board is on an uplink the deck prefers.
@@ -74,14 +62,7 @@ var ErrHandedOver = errors.New("the board uses a better uplink")
 
 // ErrOnBluetooth: the board is connected over Bluetooth only, and firmware
 // isn't sent over Bluetooth. errors.Is(ErrOnBluetooth, ErrNotOnWifi) holds.
-var ErrOnBluetooth error = onBluetooth{}
-
-type onBluetooth struct{}
-
-func (onBluetooth) Error() string {
-	return "the board is connected over Bluetooth only, which is too slow for firmware: let it join Wi-Fi, or plug it in with a USB cable, to update it"
-}
-func (onBluetooth) Is(target error) bool { return target == ErrNotOnWifi }
+var ErrOnBluetooth = boardlink.ErrOnBluetooth
 
 // Hands: the board is in the owner's hands, on a USB cable or a Bluetooth
 // link paired with the passkey on its own screen. It may then be given Wi-Fi

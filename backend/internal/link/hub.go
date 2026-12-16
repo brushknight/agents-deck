@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 )
 
@@ -44,34 +45,13 @@ func (h *Hub) remove(s *Session) {
 	delete(h.live, s)
 }
 
-// LinkInfo is one connected board, for `agentctl link` and `agentctl devices`.
-type LinkInfo struct {
-	Board     string    `json:"board"`
-	Transport string    `json:"transport"` // serial | wifi | ble
-	Where     string    `json:"where"`     // the port, or the board's address
-	Since     time.Time `json:"since"`
-	Approved  bool      `json:"approved"`
-	Net       *NetInfo  `json:"net,omitempty"` // what the board reports
-	// DefaultWifi: what happened when the deck sent this board its default
-	// network ("default lab: ok", "default lab: wrong password"…).
-	DefaultWifi string `json:"defaultWifi,omitempty"`
-	// UplinkNote: what went wrong sending the board its uplink preference.
-	UplinkNote string `json:"uplinkNote,omitempty"`
-}
-
-// NetInfo is a board's NetStatus in words.
-type NetInfo struct {
-	Wifi    string `json:"wifi"` // WifiStateName
-	SSID    string `json:"ssid,omitempty"`
-	IP      string `json:"ip,omitempty"`
-	RSSI    int    `json:"rssi,omitempty"`
-	HasCert bool   `json:"hasCert"`
-	// Bluetooth as the board reports it (BleStateName: not supported, in
-	// setup, paired, connected; "" from firmware older than Bluetooth), and
-	// the uplink preference it holds (auto, wifi, ble; "" without Bluetooth).
-	BLE    string `json:"ble,omitempty"`
-	Uplink string `json:"uplink,omitempty"`
-}
+// LinkInfo is one connected board, for `agentctl link` and `agentctl
+// devices`; NetInfo is a board's NetStatus in words. Both are the deck's
+// view of a link (ports/out/boardlink).
+type (
+	LinkInfo = boardlink.LinkInfo
+	NetInfo  = boardlink.NetInfo
+)
 
 // netInfo is a NetStatus in words.
 func netInfo(n *linkpb.NetStatus) *NetInfo {

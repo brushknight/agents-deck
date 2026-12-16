@@ -1,6 +1,7 @@
-package admin
+package boarddesk
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,11 +14,12 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/buildadd"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/buildremove"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/buildlist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
 // Firmware built on this computer (firmware.Builds, the firmware-builds
@@ -33,11 +35,11 @@ import (
 // buildsMu keeps adding and removing builds one at a time.
 var buildsMu sync.Mutex
 
-func (a *Admin) builds() firmware.Builds {
-	if a.DataDir == "" {
+func (a *Desk) builds() firmware.Builds {
+	if a.p().DataDir == "" {
 		return firmware.Builds{}
 	}
-	return firmware.Builds{Dir: filepath.Join(a.DataDir, firmware.LocalDir)}
+	return firmware.Builds{Dir: filepath.Join(a.p().DataDir, firmware.LocalDir)}
 }
 
 // localFor is the newest build made here for a board whose firmware says
@@ -54,14 +56,14 @@ func localFor(cat firmware.Catalog, helloType string, board *firmware.Board) *fi
 	if b, ok := cat.BoardForType(helloType); ok {
 		return &b
 	}
-	if b, ok := cat.Board(link.BoardOfType(helloType)); ok {
+	if b, ok := cat.Board(boardlink.BoardOfType(helloType)); ok {
 		return &b
 	}
 	return nil
 }
 
 // deviceRow is one board's row now.
-func (a *Admin) deviceRow(id string) (DeviceRow, bool) {
+func (a *Desk) deviceRow(id string) (DeviceRow, bool) {
 	for _, row := range a.deviceRows() {
 		if row.ID == id {
 			return row, true
@@ -77,24 +79,24 @@ type BuildList struct {
 	Skipped []string              `json:"skipped,omitempty"`
 }
 
-func (a *Admin) listBuilds(w http.ResponseWriter, r *http.Request) {
+// BuildList answers GET /admin/v1/firmware/builds (the buildlist query).
+func (a *Desk) BuildList(context.Context, buildlist.BuildListQuery) (any, error) {
 	b := a.builds()
 	if b.Dir == "" {
-		writeErr(w, http.StatusServiceUnavailable, "this service keeps no firmware builds")
-		return
+		return nil, refuse(http.StatusServiceUnavailable, "this service keeps no firmware builds")
 	}
 	list, skipped := b.List()
 	if list == nil {
 		list = []firmware.LocalBuild{}
 	}
-	writeJSON(w, http.StatusOK, BuildList{Dir: b.Dir, Builds: list, Skipped: skipped})
+	return BuildList{Dir: b.Dir, Builds: list, Skipped: skipped}, nil
 }
 
 // takeBuild checks and files a build (POST /admin/v1/firmware/builds, the
 // buildadd command): multipart/form-data with the parts manifest (the
 // board's .manifest.json), full (the .bin) and, for a board with Wi-Fi, app
 // (the .app.bin).
-func (a *Admin) takeBuild(c buildadd.BuildAddCommand) (any, error) {
+func (a *Desk) takeBuild(c buildadd.BuildAddCommand) (any, error) {
 	b := a.builds()
 	if b.Dir == "" {
 		return nil, refuse(http.StatusServiceUnavailable, "this service keeps no firmware builds")
@@ -103,7 +105,7 @@ func (a *Admin) takeBuild(c buildadd.BuildAddCommand) (any, error) {
 	if err != nil || mt != "multipart/form-data" || params["boundary"] == "" {
 		return nil, refuse(http.StatusBadRequest, "send the build as multipart/form-data: manifest, full and app")
 	}
-	if c.Size > maxBuildUpload {
+	if c.Size > MaxBuildUpload {
 		return nil, refuse(http.StatusRequestEntityTooLarge, firmware.ErrTooBig.Error())
 	}
 	mr := multipart.NewReader(c.Parts, params["boundary"])
@@ -166,14 +168,14 @@ func (a *Admin) takeBuild(c buildadd.BuildAddCommand) (any, error) {
 	if err != nil {
 		return nil, refuse(http.StatusBadRequest, err.Error())
 	}
-	if a.Store != nil {
-		a.Store.Touch()
+	if a.p().Store != nil {
+		a.p().Store.Touch()
 	}
 	return lb, nil
 }
 
-// maxBuildUpload: two images and a manifest.
-const maxBuildUpload = 2*firmware.MaxFileImage + 2<<20
+// MaxBuildUpload is the most a build's upload holds: two images and a manifest.
+const MaxBuildUpload = 2*firmware.MaxFileImage + 2<<20
 
 // receivePart writes an uploaded image to a temporary file in dir.
 func receivePart(dir string, part io.Reader) (string, error) {
@@ -200,7 +202,7 @@ func receivePart(dir string, part io.Reader) (string, error) {
 
 // dropBuild removes builds (DELETE /admin/v1/firmware/builds/{board}/{version},
 // the buildremove command); version "all" removes every build of the board.
-func (a *Admin) dropBuild(c buildremove.BuildRemoveCommand) ([]string, error) {
+func (a *Desk) dropBuild(c buildremove.BuildRemoveCommand) ([]string, error) {
 	b := a.builds()
 	if b.Dir == "" {
 		return nil, refuse(http.StatusServiceUnavailable, "this service keeps no firmware builds")
@@ -221,15 +223,15 @@ func (a *Admin) dropBuild(c buildremove.BuildRemoveCommand) ([]string, error) {
 		}
 		return nil, refuse(code, err.Error())
 	}
-	if a.Store != nil {
-		a.Store.Touch()
+	if a.p().Store != nil {
+		a.p().Store.Touch()
 	}
 	return removed, nil
 }
 
 // openLocal finds and checks a build made here for board (version "" the
 // newest), answering an HTTP status with the error.
-func (a *Admin) openLocal(board, version string) (firmware.Verified, int, error) {
+func (a *Desk) openLocal(board, version string) (firmware.Verified, int, error) {
 	b := a.builds()
 	if version == "" {
 		lb, ok := b.Latest().Board(board)
@@ -253,7 +255,7 @@ func usedLocal(v firmware.Verified, file string, size int64) []string {
 // deviceInstallLocal checks an install of the build made here on a board
 // of yours: over its USB cable when it is plugged in (the full image at
 // 0x0), else over Wi-Fi (the app image), as the board's status said.
-func (a *Admin) deviceInstallLocal(d devices.Device, version string) (fwsvc.Plan, error) {
+func (a *Desk) deviceInstallLocal(d devices.Device, version string) (fwsvc.Plan, error) {
 	row, ok := a.deviceRow(d.Name)
 	if !ok || row.State != "active" {
 		return fwsvc.Plan{}, refuse(http.StatusConflict, "approve the board first")
@@ -279,7 +281,7 @@ func (a *Admin) deviceInstallLocal(d devices.Device, version string) (fwsvc.Plan
 	}
 	usbPath, wifi, ble := a.boardLinks(d.Name)
 	switch {
-	case usbPath != "" && a.Flasher != nil:
+	case usbPath != "" && a.p().Flasher != nil:
 		if !a.registered(usbPath) {
 			return fwsvc.Plan{}, refuse(http.StatusConflict, "its USB port isn't registered: register it in Boards first")
 		}
@@ -290,33 +292,33 @@ func (a *Admin) deviceInstallLocal(d devices.Device, version string) (fwsvc.Plan
 		return a.localFlash(info, Job{Kind: "board-update", Device: d.Name}, v), nil
 	case wifi:
 		switch {
-		case a.OTA == nil || a.Local == nil:
+		case a.p().OTA == nil || a.p().Local == nil:
 			return fwsvc.Plan{}, refuse(http.StatusConflict, "this copy can't send firmware over Wi-Fi: plug the board in with a USB cable")
 		case v.AppPath == "":
 			return fwsvc.Plan{}, refuse(http.StatusConflict, "this build has no app image for Wi-Fi (.app.bin): plug the board in with a USB cable")
-		case v.App.Size > link.MaxAppImage:
-			return fwsvc.Plan{}, refuse(http.StatusConflict, fmt.Sprintf("this build's app image is %s: an app slot holds %s", megabytes(v.App.Size), megabytes(link.MaxAppImage)))
+		case v.App.Size > boardlink.MaxAppImage:
+			return fwsvc.Plan{}, refuse(http.StatusConflict, fmt.Sprintf("this build's app image is %s: an app slot holds %s", megabytes(v.App.Size), megabytes(boardlink.MaxAppImage)))
 		}
-		if _, err := a.Local.AddLocalImage(v.Board.Board, v.Version, v.AppPath); err != nil {
+		if _, err := a.p().Local.AddLocalImage(v.Board.Board, v.Version, v.AppPath); err != nil {
 			return fwsvc.Plan{}, refuse(http.StatusBadRequest, err.Error())
 		}
 		return otaPlan(Job{Kind: "board-update", Device: d.Name, Board: v.Board.Board, Version: v.Version, Source: SourceLocal,
 			Stage: "offered", Message: "Offering " + v.Version + ", built on this computer, to the board over Wi-Fi"},
 			d.Name, v.Board.Board, v.Version, usedLocal(v, v.OTA.File, v.App.Size)...), nil
 	case ble:
-		return fwsvc.Plan{}, refuse(http.StatusConflict, link.ErrOnBluetooth.Error())
+		return fwsvc.Plan{}, refuse(http.StatusConflict, boardlink.ErrOnBluetooth.Error())
 	default:
 		return fwsvc.Plan{}, refuse(http.StatusConflict, "the board isn't connected: plug it in with a USB cable to install it")
 	}
 }
 
 // localFlash writes a checked build's full image over USB as a job.
-func (a *Admin) localFlash(port serialports.Info, base Job, v firmware.Verified) fwsvc.Plan {
+func (a *Desk) localFlash(port serialports.Info, base Job, v firmware.Verified) fwsvc.Plan {
 	base.Board, base.Version, base.Source = v.Board.Board, v.Version, SourceLocal
 	return flashPlan(port, base, v.Offset, fwsvc.Image{Path: v.FullPath, Steps: usedLocal(v, v.File, v.Full.Size)})
 }
 
-func (a *Admin) registered(path string) bool {
+func (a *Desk) registered(path string) bool {
 	for _, p := range a.registeredPorts() {
 		if p.Path == path {
 			return true
@@ -329,11 +331,11 @@ func (a *Admin) registered(path string) bool {
 // "version", "source": "local"}: a build made here, its full image at 0x0.
 // The board's chip must be known: from identify (the bootloader answered),
 // or from the agents deck firmware on it.
-func (a *Admin) portFlashLocal(p PortRow, board, version string) (fwsvc.Plan, error) {
+func (a *Desk) portFlashLocal(p PortRow, board, version string) (fwsvc.Plan, error) {
 	switch {
 	case !p.Registered:
 		return fwsvc.Plan{}, refuse(http.StatusForbidden, "register the port first: the service only opens ports you said are yours")
-	case a.Flasher == nil:
+	case a.p().Flasher == nil:
 		return fwsvc.Plan{}, refuse(http.StatusNotImplemented, "this service can't flash boards")
 	case p.Job != "" || a.held(p.Path):
 		return fwsvc.Plan{}, fwsvc.InTheWay(http.StatusConflict, "the service is writing to this board right now", p.Job)
@@ -366,6 +368,6 @@ func (a *Admin) portFlashLocal(p PortRow, board, version string) (fwsvc.Plan, er
 
 // localCandidates: the newest builds made here that fit a chip with this
 // much flash.
-func (a *Admin) localCandidates(chip string, flashSize int64) []firmware.Board {
+func (a *Desk) localCandidates(chip string, flashSize int64) []firmware.Board {
 	return a.builds().Latest().Candidates(chip, flashSize)
 }

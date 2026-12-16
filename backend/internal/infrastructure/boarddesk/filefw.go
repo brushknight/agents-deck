@@ -1,4 +1,4 @@
-package admin
+package boarddesk
 
 import (
 	"crypto/sha256"
@@ -17,11 +17,11 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/boardfile"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/boardinstall"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
 // Installing a firmware file picked on this computer (a build of your own),
@@ -39,7 +39,7 @@ import (
 // board name in the offer, the image's SHA-256, the bootloader's checks).
 
 // LocalFirmware takes an app image from a file for an update over Wi-Fi
-// (link.Hub.AddLocalImage): the next offer of board's version serves it.
+// (the Deck Link hub's AddLocalImage): the next offer of board's version serves it.
 type LocalFirmware interface {
 	AddLocalImage(board, version, path string) (int64, error)
 }
@@ -83,17 +83,17 @@ type fileBook struct {
 var versionName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,22}$`)
 
 // boardLinks: how a board is connected now.
-func (a *Admin) boardLinks(name string) (usbPath string, wifi, ble bool) {
+func (a *Desk) boardLinks(name string) (usbPath string, wifi, ble bool) {
 	for _, l := range a.linksNow() {
 		if l.Board != name {
 			continue
 		}
 		switch l.Transport {
-		case link.OverSerial:
+		case boardlink.OverSerial:
 			usbPath = l.Where
-		case link.OverWifi:
+		case boardlink.OverWifi:
 			wifi = true
-		case link.OverBLE:
+		case boardlink.OverBLE:
 			ble = true
 		}
 	}
@@ -101,16 +101,16 @@ func (a *Admin) boardLinks(name string) (usbPath string, wifi, ble bool) {
 }
 
 // fileWays: how a firmware file would reach a board row now, or why it can't.
-func (a *Admin) fileWays(row DeviceRow) ([]string, string) {
+func (a *Desk) fileWays(row DeviceRow) ([]string, string) {
 	if row.State != "active" {
 		return nil, "approve the board first"
 	}
 	usbPath, wifi, ble := a.boardLinks(row.ID)
 	var ways []string
-	if usbPath != "" && a.Flasher != nil {
+	if usbPath != "" && a.p().Flasher != nil {
 		ways = append(ways, "usb")
 	}
-	if wifi && a.OTA != nil && a.Local != nil {
+	if wifi && a.p().OTA != nil && a.p().Local != nil {
 		ways = append(ways, "wifi")
 	}
 	switch {
@@ -119,14 +119,14 @@ func (a *Admin) fileWays(row DeviceRow) ([]string, string) {
 	case wifi:
 		return nil, "this build can't send a file over Wi-Fi: plug the board in with a USB cable"
 	case ble:
-		return nil, link.ErrOnBluetooth.Error()
+		return nil, boardlink.ErrOnBluetooth.Error()
 	}
 	return nil, "connect it over USB or Wi-Fi first"
 }
 
 // takeFirmwareFile checks a file picked for a board (POST
 // /admin/v1/devices/{id}/firmware-file, the boardfile command) and keeps it.
-func (a *Admin) takeFirmwareFile(c boardfile.BoardFileCommand) (any, error) {
+func (a *Desk) takeFirmwareFile(c boardfile.BoardFileCommand) (any, error) {
 	d, row, err := a.fileDevice(c.Device)
 	if err != nil {
 		return nil, err
@@ -162,12 +162,12 @@ func (a *Admin) takeFirmwareFile(c boardfile.BoardFileCommand) (any, error) {
 // reads its headers. It answers the upload so far, its file at up.path (a
 // temporary name the caller removes unless keepFile kept it), or the
 // refusal.
-func (a *Admin) receiveFile(body io.Reader, length int64, picked string) (FileUpload, firmware.ImageInfo, error) {
+func (a *Desk) receiveFile(body io.Reader, length int64, picked string) (FileUpload, firmware.ImageInfo, error) {
 	if length > firmware.MaxFileImage {
 		return FileUpload{}, firmware.ImageInfo{}, refuse(http.StatusRequestEntityTooLarge, firmware.ErrTooBig.Error())
 	}
 	name := cleanFileName(picked)
-	dir := filepath.Join(a.DataDir, "firmware-files")
+	dir := filepath.Join(a.p().DataDir, "firmware-files")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return FileUpload{}, firmware.ImageInfo{}, refuse(http.StatusInternalServerError, err.Error())
 	}
@@ -203,7 +203,7 @@ func (a *Admin) receiveFile(body io.Reader, length int64, picked string) (FileUp
 
 // keepFile files an upload that passed its checks under its id, for the
 // install, and answers it.
-func (a *Admin) keepFile(up FileUpload) (FileUpload, error) {
+func (a *Desk) keepFile(up FileUpload) (FileUpload, error) {
 	up.File = up.SHA256[:16]
 	dst := filepath.Join(filepath.Dir(up.path), up.File+".bin")
 	if err := filestore.Rename(up.path, dst); err != nil {
@@ -221,7 +221,7 @@ func (a *Admin) keepFile(up FileUpload) (FileUpload, error) {
 
 // upload is a kept file while it is still here, when ok says it is the
 // one (picked for this device or port).
-func (a *Admin) upload(id string, ok func(FileUpload) bool) (FileUpload, bool) {
+func (a *Desk) upload(id string, ok func(FileUpload) bool) (FileUpload, bool) {
 	a.files.mu.Lock()
 	up, found := a.files.files[id]
 	a.files.mu.Unlock()
@@ -243,8 +243,8 @@ func fileVia(info firmware.ImageInfo, row DeviceRow) (string, error) {
 		if !has("wifi") {
 			return "", errors.New("this is an app image, which goes over Wi-Fi, and " + row.Name + " isn't on Wi-Fi now. Over USB, pick the full image (the release's agents-deck-<board>-<version>.bin, or a merged image written at 0x0)")
 		}
-		if info.Size > link.MaxAppImage {
-			return "", fmt.Errorf("this app image is %s: an app slot holds %s", megabytes(info.Size), megabytes(link.MaxAppImage))
+		if info.Size > boardlink.MaxAppImage {
+			return "", fmt.Errorf("this app image is %s: an app slot holds %s", megabytes(info.Size), megabytes(boardlink.MaxAppImage))
 		}
 		return "wifi", nil
 	case firmware.ImageFull:
@@ -262,12 +262,12 @@ func otaBoard(row DeviceRow, d devices.Device) string {
 	if row.Board != "" {
 		return row.Board
 	}
-	return link.BoardOfType(d.Type)
+	return boardlink.BoardOfType(d.Type)
 }
 
 // planInstallFile checks POST /admin/v1/devices/{id}/install-file {"file",
 // "version"} (the boardinstall command).
-func (a *Admin) planInstallFile(c boardinstall.BoardInstallCommand) (fwsvc.Plan, error) {
+func (a *Desk) planInstallFile(c boardinstall.BoardInstallCommand) (fwsvc.Plan, error) {
 	d, row, err := a.fileDevice(c.Device)
 	if err != nil {
 		return fwsvc.Plan{}, err
@@ -299,7 +299,7 @@ func (a *Admin) planInstallFile(c boardinstall.BoardInstallCommand) (fwsvc.Plan,
 		if !versionName.MatchString(version) {
 			return fwsvc.Plan{}, refuse(http.StatusBadRequest, "give the version the firmware reports (at most 23 letters, digits, dots, dashes, plus signs or underscores, like 0.2.0-dev.5)")
 		}
-		if _, err := a.Local.AddLocalImage(up.Board, version, up.path); err != nil {
+		if _, err := a.p().Local.AddLocalImage(up.Board, version, up.path); err != nil {
 			return fwsvc.Plan{}, refuse(http.StatusBadRequest, err.Error())
 		}
 		return otaPlan(Job{Kind: "board-update", Device: d.Name, Board: up.Board, Version: version, File: up.Name,
@@ -318,11 +318,11 @@ func (a *Admin) planInstallFile(c boardinstall.BoardInstallCommand) (fwsvc.Plan,
 }
 
 // fileDevice: the board both calls are about, with its row now.
-func (a *Admin) fileDevice(id string) (devices.Device, DeviceRow, error) {
-	if a.Devices == nil {
+func (a *Desk) fileDevice(id string) (devices.Device, DeviceRow, error) {
+	if a.p().Devices == nil {
 		return devices.Device{}, DeviceRow{}, refuse(http.StatusServiceUnavailable, "this service keeps no devices")
 	}
-	d, ok := a.Devices.Get(id)
+	d, ok := a.p().Devices.Get(id)
 	if !ok {
 		return d, DeviceRow{}, refuse(http.StatusNotFound, "no device called "+id)
 	}
@@ -357,7 +357,7 @@ func cleanFileName(s string) string {
 }
 
 // pruneFiles forgets uploads past their time and removes old files.
-func (a *Admin) pruneFiles(dir string) {
+func (a *Desk) pruneFiles(dir string) {
 	a.files.mu.Lock()
 	for id, f := range a.files.files {
 		if time.Since(f.at) > fileTTL {
