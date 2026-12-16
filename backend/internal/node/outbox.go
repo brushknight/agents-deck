@@ -58,6 +58,9 @@ type outboxes struct {
 	// seenFailed: the last save of which calls from a machine ran failed
 	// (said once, until one works). Under rmu.
 	seenFailed map[string]bool
+	// writeSeen writes the seen file; nil is writeJSONFile (tests: a save
+	// that fails once).
+	writeSeen func(path string, v any) error
 	// Dir is the data folder (outbox/ and outbox-seen/ go in it).
 	Dir string
 	// Exec runs a call that came from another machine (from: its device):
@@ -248,14 +251,15 @@ func (m *Manager) ServeOutbox(w http.ResponseWriter, r *http.Request, from devic
 	}
 	m.rmu.Lock() // one batch at a time keeps the order
 	defer m.rmu.Unlock()
-	seen := m.loadSeen(from.Name)
 	var out []Answer
-	for _, c := range in.Calls {
-		a, ok := m.runOnce(from, seen, c)
-		if !ok {
-			break // it and the rest stay in the sender's outbox, for the next try
+	if seen, err := m.loadSeen(from.Name); err == nil {
+		for _, c := range in.Calls {
+			a, err := m.runOnce(from, seen, c)
+			if err != nil {
+				break // it and the rest stay in the sender's outbox, for the next try
+			}
+			out = append(out, a)
 		}
-		out = append(out, a)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"answers": out})
 }
@@ -270,42 +274,60 @@ func (m *Manager) ServeAct(w http.ResponseWriter, r *http.Request, from devices.
 		return
 	}
 	m.rmu.Lock()
-	a, ok := m.runOnce(from, m.loadSeen(from.Name), c)
+	seen, err := m.loadSeen(from.Name)
+	var a Answer
+	if err == nil {
+		a, err = m.runOnce(from, seen, c)
+	}
 	m.rmu.Unlock()
-	if !ok {
+	switch {
+	case errors.Is(err, errNotTrusted):
+		writeErr(w, http.StatusForbidden, m.Name+" no longer has "+from.Name+" in its workspace, or not with this certificate")
+	case err != nil:
 		// Not run: the sender keeps it in its outbox, with the same key.
 		writeErr(w, http.StatusServiceUnavailable, "this machine can't keep which calls ran now: try again later")
-		return
+	default:
+		writeJSON(w, http.StatusOK, a)
 	}
-	writeJSON(w, http.StatusOK, a)
 }
 
 // runOnce runs a call from a machine at most once (Risk 12). Its key is
 // kept on disk as started before it runs, and with its answer after it ran;
 // a key seen before gets its answer again. A key kept as started but never
 // answered is a call this machine was running when it stopped: it may have
-// run, so it is not run again, and its answer says so (unsure). ok false:
-// the key couldn't be kept, so the call didn't run, and the sender keeps it
-// for another try. rmu held.
-func (m *Manager) runOnce(from devices.Device, seen map[string]Answer, c Call) (a Answer, ok bool) {
+// run, so it is not run again, and its answer says so (unsure).
+//
+// Before each call, the machine is looked up again by its certificate: one
+// removed or revoked while a batch runs gets no more calls run
+// (errNotTrusted), and one whose scope was narrowed runs the rest with the
+// narrower scope. errNotKept: the key couldn't be kept, so the call didn't
+// run, and the sender keeps it for another try. rmu held.
+func (m *Manager) runOnce(from devices.Device, seen map[string]Answer, c Call) (Answer, error) {
+	if m.Devices != nil {
+		d, ok := m.Devices.ByCertSerial(from.CertSerial)
+		if !ok || d.Kind != devices.Node || d.Name != from.Name {
+			return Answer{}, errNotTrusted
+		}
+		from = d
+	}
 	if a, ok := seen[c.Key]; ok {
 		if a.Code == 0 {
 			a = m.unsure(c.Key)
 			seen[c.Key] = a
 			_ = m.saveSeen(from.Name, seen)
 		}
-		return a, true
+		return a, nil
 	}
 	seen[c.Key] = Answer{Key: c.Key, At: m.clock().UTC()} // started: no code yet
 	if m.saveSeen(from.Name, seen) != nil {
 		delete(seen, c.Key)
-		return Answer{}, false
+		return Answer{}, errNotKept
 	}
 	code, body := http.StatusNotImplemented, []byte(`{"error":"this machine runs no calls from others"}`)
 	if m.Exec != nil {
 		code, body = m.Exec(from, c)
 	}
-	a = Answer{Key: c.Key, Code: code, At: m.clock().UTC()}
+	a := Answer{Key: c.Key, Code: code, At: m.clock().UTC()}
 	if json.Valid(body) {
 		a.Body = body
 	}
@@ -313,8 +335,17 @@ func (m *Manager) runOnce(from devices.Device, seen map[string]Answer, c Call) (
 	// A failed save leaves the key as started: after a restart the call
 	// gets unsure, never a second run.
 	_ = m.saveSeen(from.Name, seen)
-	return a, true
+	return a, nil
 }
+
+var (
+	// errNotKept: which calls ran couldn't be read or kept, so the call
+	// didn't run.
+	errNotKept = errors.New("which calls ran can't be kept now")
+	// errNotTrusted: the machine is no longer a machine of this workspace
+	// (removed, revoked, or joined again with another certificate).
+	errNotTrusted = errors.New("not a machine of this workspace")
+)
 
 // unsure is the answer to a call this machine was running when it stopped.
 func (m *Manager) unsure(key string) Answer {
@@ -358,10 +389,22 @@ func (m *Manager) seenPath(from string) string {
 	return filepath.Join(m.Dir, "outbox-seen", from+".json")
 }
 
-func (m *Manager) loadSeen(from string) map[string]Answer {
+// loadSeen reads which calls from a machine ran. A file that doesn't parse
+// is set aside and the machine starts over (filestore.ReadJSONKeep). One that
+// can't be read now stays as it is, and the error is errNotKept: no call
+// runs until it reads again, since a call that ran must not run twice.
+func (m *Manager) loadSeen(from string) (map[string]Answer, error) {
 	seen := map[string]Answer{}
-	_ = filestore.ReadJSON(m.seenPath(from), &seen)
-	return seen
+	err := filestore.ReadJSONKeep(m.seenPath(from), &seen)
+	var bad *filestore.BadError
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.As(err, &bad) {
+		log.Printf("node: calls from %s: which ran can't be read now: %v", from, briefErr(err))
+		return nil, errNotKept
+	}
+	if seen == nil {
+		seen = map[string]Answer{}
+	}
+	return seen, nil
 }
 
 // saveSeen keeps the keys of SeenTTL, at most SeenMax (the newest). A
@@ -383,7 +426,11 @@ func (m *Manager) saveSeen(from string, seen map[string]Answer) error {
 		}
 	}
 	_ = os.MkdirAll(filepath.Dir(m.seenPath(from)), 0o700)
-	err := writeJSONFile(m.seenPath(from), seen)
+	write := m.writeSeen
+	if write == nil {
+		write = writeJSONFile
+	}
+	err := write(m.seenPath(from), seen)
 	switch {
 	case err != nil && !m.seenFailed[from]:
 		// Before a call: it doesn't run. After it: it stays started, and

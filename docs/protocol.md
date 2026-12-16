@@ -692,7 +692,11 @@ on `127.0.0.1`, and `/admin/v1` and MCP are never on the network.
 Each machine keeps the other in `machines.json` (0600): its address, its CA (the listener is checked
 against it, not against its host name) and the certificate and key this machine holds there. Machine
 names are the host name, or `machineName` in `config.json` (lowercase letters, digits and dashes;
-not `local`, `web` or `telegram`, which a join refuses).
+not `local`, `web` or `telegram`, which a join refuses). A `machines.json`, `outbox-seen/` or
+`remote-agents/` file that doesn't parse is set aside (`.bad-<time>`) and the machine starts without
+it; one that can't be read for a moment (too many open files, say) stays as it is: the workspace keeps
+the machines it last read, nothing is saved over the file, and no call from another machine runs until
+the keys of the calls that ran can be read again.
 
 **Scope.** A machine that joins gets one scope on the other, `admin` for now (start, stop and move
 agents), and is checked against it on `/v1` like any device. It comes from one setting in the code
@@ -712,8 +716,8 @@ are in `audit.log` (`"action": "join"`, `"remove"`).
 | GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint"}` |
 | POST | `/node/v1/leave` | nodes | the caller forgot this machine; it is forgotten here too |
 | POST | `/node/v1/index` | nodes | `{"epoch", "from", "seq", "full", "agents", "removed"}`: the sender's agents (see "Every agent, every machine"); answers `{"epoch", "seq"}`, the seq this machine has |
-| POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "scope", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs at most once however it came. `503` when this machine can't keep the key now: the call didn't run, and the sender keeps it in its outbox |
-| POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't keep a key: the rest stay in the sender's outbox |
+| POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "scope", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs at most once however it came. `503` when this machine can't read or keep the keys now: the call didn't run, and the sender keeps it in its outbox; `403` when the sending machine was removed or revoked here |
+| POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch |
 
 **The link.** Every machine keeps a connection to every other one: it dials the other's listener
 (the address in `machines.json`, the other's CA pinned, its own node certificate), sends a heartbeat
@@ -757,7 +761,8 @@ admin`). The answer comes back as if the agent were here: the same status codes 
 an answer to a question that has moved on). A rank or project change runs the edit rule here, where
 the calling agent is known, before it is sent. When that machine is
 out of reach, the call waits in this machine's outbox and the caller gets `202 {"waiting": "<machine>",
-"position": 2, "key": "…"}`; it goes out in order when the machine is back, and its answer is kept
+"position": 2, "key": "…"}` (an MCP tool says `waiting: <machine> is out of reach, …`, never that it
+was done); it goes out in order when the machine is back, and its answer is kept
 under its key (`agentctl machines waiting` lists waiting calls and recent answers; `agentctl machines
 cancel <key>` takes one back before it goes). Reading (`GET`) never waits: `503` while the machine is
 out of reach. Both machines' audit logs record the call and who asked (`<caller>@<machine>`).

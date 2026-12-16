@@ -114,9 +114,13 @@ func toolSetRank(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	}
 	route := mcpRoute{method: http.MethodPut, path: "/v1/agents/" + id + "/rank", body: map[string]int{"rank": int(f)}}
 	c := agentrank.AgentRankCommand{AgentID: id, Rank: int(f), Caller: deviceCaller(who)}
-	if _, _, err := mcpDo[agentrank.AgentRankCommand, linksvc.Done](s, who, route, c,
-		func(c *agentrank.AgentRankCommand) error { return checkRank(c.Rank) }, nil); err != nil {
+	_, remote, err := mcpDo[agentrank.AgentRankCommand, linksvc.Done](s, who, route, c,
+		func(c *agentrank.AgentRankCommand) error { return checkRank(c.Rank) }, nil)
+	if err != nil {
 		return "", err
+	}
+	if w := mcpWaits(id, remote); w != "" {
+		return w, nil
 	}
 	return fmt.Sprintf("%s ranks %d", id, int(f)), nil
 }
@@ -136,8 +140,12 @@ func toolSetProject(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	route := mcpRoute{method: http.MethodPut, path: "/v1/agents/" + id + "/project", body: map[string]*string{"project": project},
 		limit: 1024, tooLong: projectBodyHelp}
 	c := agentproject.AgentProjectCommand{AgentID: id, Project: project, Caller: deviceCaller(who)}
-	if _, _, err := mcpDo[agentproject.AgentProjectCommand, linksvc.Done](s, who, route, c, nil, nil); err != nil {
+	_, remote, err := mcpDo[agentproject.AgentProjectCommand, linksvc.Done](s, who, route, c, nil, nil)
+	if err != nil {
 		return "", err
+	}
+	if w := mcpWaits(id, remote); w != "" {
+		return w, nil
 	}
 	switch {
 	case project == nil:

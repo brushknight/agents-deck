@@ -345,3 +345,44 @@ func TestCreate(t *testing.T) {
 		t.Errorf("left behind: %v", left)
 	}
 }
+
+// ReadJSONKeep leaves a file it can't read now where it is and says why;
+// only bytes that don't parse are set aside. ReadJSON keeps its own rule
+// (anything that doesn't read is set aside) for the callers that save
+// after a read.
+func TestReadJSONKeep_OnlyWhatDoesntParseIsSetAside(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a file the test can't read")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "machines.json")
+	if err := os.WriteFile(path, []byte(`{"studio":1}`), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	m := map[string]int{"default": 7}
+	err := ReadJSONKeep(path, &m)
+	var bad *BadError
+	if err == nil || errors.As(err, &bad) || errors.Is(err, fs.ErrNotExist) || len(m) != 1 || m["default"] != 7 {
+		t.Fatalf("unreadable: err %v, m %v", err, m)
+	}
+	if got := files(t, dir); len(got) != 1 || got[0] != "machines.json" {
+		t.Fatalf("files after an unreadable read: %v", got)
+	}
+	os.Chmod(path, 0o600)
+	if err := ReadJSONKeep(path, &m); err != nil || m["studio"] != 1 || m["default"] != 7 {
+		t.Fatalf("readable again: err %v, m %v", err, m)
+	}
+
+	if err := os.WriteFile(path, []byte(`{"studio":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReadJSONKeep(path, &m); !errors.As(err, &bad) || bad.Aside == "" {
+		t.Fatalf("cut short: err %v", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a file that doesn't parse stays in place: %v", err)
+	}
+	if err := ReadJSONKeep(path, &m); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("no file: %v", err)
+	}
+}

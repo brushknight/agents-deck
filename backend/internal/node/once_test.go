@@ -75,7 +75,7 @@ func TestKeyKeptBeforeTheCallRuns(t *testing.T) {
 	if onDisk.Key != "k1" || onDisk.Code != 0 {
 		t.Fatalf("on disk while it ran: %+v", onDisk)
 	}
-	seen := m.loadSeen("studio")
+	seen, _ := m.loadSeen("studio")
 	if seen["k1"].Code != http.StatusNoContent || len(*ran) != 1 {
 		t.Fatalf("after: %+v, ran %v", seen, *ran)
 	}
@@ -108,7 +108,7 @@ func TestCallStartedBeforeAStopIsNotRunAgain(t *testing.T) {
 	if _, answers := outbox(m, call("k1")); len(answers) != 1 || answers[0].Code != http.StatusConflict || len(*ran) != 1 {
 		t.Fatalf("again: %+v, ran %v", answers, *ran)
 	}
-	if m.loadSeen("studio")["k1"].Code != http.StatusConflict {
+	if seen, _ := m.loadSeen("studio"); seen["k1"].Code != http.StatusConflict {
 		t.Fatal("the unsure answer wasn't kept")
 	}
 }
@@ -212,5 +212,26 @@ func TestUnreadableMachinesFileSetAside(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(aside[0]); !strings.Contains(string(b), "cut sh") {
 		t.Fatalf("aside: %s", b)
+	}
+}
+
+// A call whose key can't be kept stops the batch there: the calls after it
+// don't run in its place (they'd run out of order), and the next try runs
+// all of them in order. Only the first save fails here.
+func TestCallNotKeptStopsTheBatch(t *testing.T) {
+	m, ran := receiver(t)
+	failed := false
+	m.writeSeen = func(path string, v any) error {
+		if !failed {
+			failed = true
+			return fs.ErrPermission
+		}
+		return writeJSONFile(path, v)
+	}
+	if code, answers := outbox(m, call("k1"), call("k2"), call("k3")); code != http.StatusOK || len(answers) != 0 || len(*ran) != 0 {
+		t.Fatalf("first try: %d %+v, ran %v", code, answers, *ran)
+	}
+	if _, answers := outbox(m, call("k1"), call("k2"), call("k3")); len(answers) != 3 || strings.Join(*ran, ",") != "k1,k2,k3" {
+		t.Fatalf("next try: %+v, ran %v", answers, *ran)
 	}
 }

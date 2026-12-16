@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -66,6 +67,7 @@ type Manager struct {
 	mu      sync.Mutex
 	codes   map[string]time.Time  // join code secret → expiry
 	pending map[string]pendingKey // a joining machine's name → the key this machine sent it a request for
+	last    map[string]Machine    // machines.json as last read or written (load)
 	now     func() time.Time
 }
 
@@ -172,7 +174,7 @@ func parseCode(code string) (secret, fp string, err error) {
 func (m *Manager) List() []Machine {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	ms := m.load()
+	ms, _ := m.load() // can't be read now: the last good copy
 	out := make([]Machine, 0, len(ms))
 	for _, x := range ms {
 		out = append(out, x)
@@ -185,17 +187,47 @@ func (m *Manager) List() []Machine {
 func (m *Manager) Get(name string) (Machine, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	x, ok := m.load()[name]
+	ms, _ := m.load()
+	x, ok := ms[name]
 	return x, ok
 }
 
-// load reads machines.json. A file that doesn't read is set aside
-// (filestore.ReadJSON) and the workspace starts without it, so the next
-// save can't overwrite the keys it held.
-func (m *Manager) load() map[string]Machine {
+// load reads machines.json. A file that doesn't parse is set aside
+// (filestore.ReadJSONKeep) and the workspace starts without it, so the next
+// save can't overwrite the keys it held. A file that can't be read now (too
+// many open files, say) stays as it is: load gives the copy it last read or
+// wrote and the error, and nothing saves over the file (put, drop and
+// SetAddress fail). m.mu held.
+func (m *Manager) load() (map[string]Machine, error) {
 	ms := map[string]Machine{}
-	_ = filestore.ReadJSON(m.Path, &ms)
-	return ms
+	err := filestore.ReadJSONKeep(m.Path, &ms)
+	var bad *filestore.BadError
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.As(err, &bad) {
+		return copyMachines(m.last), err
+	}
+	if ms == nil {
+		ms = map[string]Machine{} // a file holding null
+	}
+	m.last = copyMachines(ms)
+	return ms, nil
+}
+
+func copyMachines(ms map[string]Machine) map[string]Machine {
+	out := make(map[string]Machine, len(ms))
+	for k, v := range ms {
+		out[k] = v
+	}
+	return out
+}
+
+// loadToSave is load for a change: a file that can't be read now is not
+// saved over.
+func (m *Manager) loadToSave() (map[string]Machine, error) {
+	ms, err := m.load()
+	if err != nil {
+		return nil, fmt.Errorf("machines.json can't be read now, so it is left as it is: %w", err)
+	}
+	return ms, nil
 }
 
 // save writes machines.json whole, owner-only, through filestore.
@@ -207,13 +239,20 @@ func (m *Manager) save(ms map[string]Machine) error {
 	if err := os.MkdirAll(filepath.Dir(m.Path), 0o700); err != nil {
 		return err
 	}
-	return filestore.Write(m.Path, b)
+	if err := filestore.Write(m.Path, b); err != nil {
+		return err
+	}
+	m.last = copyMachines(ms)
+	return nil
 }
 
 func (m *Manager) put(x Machine) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	ms := m.load()
+	ms, err := m.loadToSave()
+	if err != nil {
+		return err
+	}
 	ms[x.Name] = x
 	return m.save(ms)
 }
@@ -221,7 +260,10 @@ func (m *Manager) put(x Machine) error {
 func (m *Manager) drop(name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	ms := m.load()
+	ms, err := m.loadToSave()
+	if err != nil {
+		return err
+	}
 	delete(ms, name)
 	return m.save(ms)
 }
@@ -230,7 +272,10 @@ func (m *Manager) drop(name string) error {
 func (m *Manager) SetAddress(name, address string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	ms := m.load()
+	ms, err := m.loadToSave()
+	if err != nil {
+		return err
+	}
 	x, ok := ms[name]
 	if !ok {
 		return fmt.Errorf("no machine called %q", name)

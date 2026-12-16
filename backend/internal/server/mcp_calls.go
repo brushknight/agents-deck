@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -208,6 +209,23 @@ func (s *Server) mcpRemote(who devices.Device, method, path, id, rest string, ra
 		s.logCall(by.String(), method, path, code, "")
 	}
 	return mcpAnswer{code, out}
+}
+
+// mcpWaits is a tool's words for a call another machine's agent gets once
+// that machine is back (202: the call waits in this machine's outbox), so
+// the tool never says it was done; "" when the call ran there.
+func mcpWaits(id string, remote *mcpAnswer) string {
+	if remote == nil || remote.code != http.StatusAccepted {
+		return ""
+	}
+	var w struct {
+		Waiting  string `json:"waiting"`
+		Position int    `json:"position"`
+		Key      string `json:"key"`
+	}
+	_ = json.Unmarshal(remote.body, &w)
+	return fmt.Sprintf("waiting: %s is out of reach, so this call for %s waits in line (position %d) and goes when %s is back; "+
+		"agentctl machines cancel %s takes it back before it goes", w.Waiting, id, w.Position, w.Waiting, w.Key)
 }
 
 // seen marks the device or token that called as active.

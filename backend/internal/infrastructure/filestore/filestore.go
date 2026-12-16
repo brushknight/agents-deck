@@ -210,8 +210,24 @@ func (e *BadError) Unwrap() error { return e.Err }
 //     couldn't read. On Windows a file that is busy is read again for up to
 //     a second first.
 func ReadJSON(path string, v any) error {
+	return readJSON(path, v, true)
+}
+
+// ReadJSONKeep is ReadJSON for a file the caller can do without for a
+// moment, and never saves over after a failed read: only a file that was
+// read and doesn't parse is set aside (*BadError). A file that can't be
+// read now (too many open files, no permission) stays where it is, and the
+// read error comes back as it came, v untouched. No file: as ReadJSON.
+func ReadJSONKeep(path string, v any) error {
+	return readJSON(path, v, false)
+}
+
+func readJSON(path string, v any, asideUnread bool) error {
 	b, err := readFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err != nil && !asideUnread {
 		return err
 	}
 	if err != nil {

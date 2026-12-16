@@ -245,7 +245,7 @@ func (m *Manager) remoteSetLocked(name string) *remoteSet {
 	set := m.remote[name]
 	if set == nil {
 		set = &remoteSet{Agents: map[string]model.Agent{}}
-		if filestore.ReadJSON(m.remotePath(name), set) == nil && set.Agents == nil {
+		if filestore.ReadJSONKeep(m.remotePath(name), set) == nil && set.Agents == nil {
 			set.Agents = map[string]model.Agent{}
 		}
 		m.remote[name] = set
