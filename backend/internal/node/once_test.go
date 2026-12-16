@@ -2,6 +2,7 @@ package node
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"go/ast"
 	"go/parser"
@@ -16,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 var studio = devices.Device{Name: "studio", Kind: devices.Node, Scope: devices.Admin}
@@ -265,5 +267,40 @@ func TestMachinesFileThatDoesntReadIsNotSavedOver(t *testing.T) {
 	}
 	if aside, _ := filepath.Glob(m.Path + ".bad-*"); len(aside) != 0 {
 		t.Fatalf("set aside: %v", aside)
+	}
+}
+
+// Removing a machine while machines.json can't be read: its device goes at
+// once (no rights left), the removal says it couldn't drop the entry, and
+// removing it again once the file reads clears it.
+func TestRemoveWhileMachinesFileCantBeRead(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a file the test can't read")
+	}
+	dir := t.TempDir()
+	reg := &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
+	if err := reg.AddNode("studio", devices.Admin, "aa01", "fp"); err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{Name: "attic", Path: filepath.Join(dir, "machines.json"), Devices: reg,
+		Audit: &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
+	m.Dir = dir
+	if err := m.put(Machine{Name: "studio", Address: "192.0.2.10:7341"}); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(m.Path, 0o000)
+	_, err := m.Remove(context.Background(), "studio")
+	os.Chmod(m.Path, 0o600)
+	if err == nil {
+		t.Fatal("Remove said it removed studio, but machines.json couldn't be written")
+	}
+	if _, ok := reg.Get("studio"); ok {
+		t.Fatal("studio's device stayed")
+	}
+	if _, err := m.Remove(context.Background(), "studio"); err != nil {
+		t.Fatalf("again: %v", err)
+	}
+	if _, ok := m.Get("studio"); ok {
+		t.Fatal("still listed")
 	}
 }

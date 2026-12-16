@@ -212,8 +212,10 @@ func (s *Server) remoteCall(who devices.Device, method, path, id, rest string, r
 }
 
 // mcpWaits is a tool's words for a call another machine's agent gets once
-// that machine is back (202: the call waits in this machine's outbox), so
-// the tool never says it was done; "" when the call ran there.
+// that machine is back (forward's 202, {"waiting": "<machine>", ...}: the
+// call waits in this machine's outbox), so the tool never says it was done;
+// "" when the call ran there (a prompt that machine queued is its own 202,
+// {"status": "queued"}, and is worded as queued).
 func mcpWaits(id string, remote *mcpAnswer) string {
 	if remote == nil || remote.code != http.StatusAccepted {
 		return ""
@@ -223,7 +225,9 @@ func mcpWaits(id string, remote *mcpAnswer) string {
 		Position int    `json:"position"`
 		Key      string `json:"key"`
 	}
-	_ = json.Unmarshal(remote.body, &w)
+	if json.Unmarshal(remote.body, &w) != nil || w.Waiting == "" {
+		return ""
+	}
 	return fmt.Sprintf("waiting: %s is out of reach, so this call for %s waits in line (position %d) and goes when %s is back; "+
 		"agentctl machines cancel %s takes it back before it goes", w.Waiting, id, w.Position, w.Waiting, w.Key)
 }

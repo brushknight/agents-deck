@@ -6,9 +6,13 @@ import (
 	"testing"
 	"time"
 
+	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/node"
+	"github.com/brushknight/agents-deck/backend/internal/queue"
+	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // An id with a "?" or a "%" in it gets the words the API gave it before
@@ -77,5 +81,29 @@ func TestMCPToolSaysACallWaits(t *testing.T) {
 	}
 	if answers, prompts, in := ctl.seen(); len(answers)+len(prompts)+in != 0 {
 		t.Errorf("ran while apart: %v %v %d", answers, prompts, in)
+	}
+}
+
+// A prompt the other machine queued itself (it is reachable, its agent is
+// working) is worded as queued there, with its queue id, never as a call
+// that waits for a machine out of reach.
+func TestMCPPromptQueuedOnAReachableMachine(t *testing.T) {
+	a, b, _, _, _ := actPair(t)
+	b.s.Queue = queue.Open(filepath.Join(b.dir, "q.json"))
+	b.s.DeckModel().Queued = readdeck.QueuedFunc(b.s.Queue.Agents)
+	b.s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "shop api", Tool: "claude", Status: model.Running}})
+	a.s.Tokens = &devices.Tokens{Path: filepath.Join(a.dir, "mcp-tokens.json"), Files: filestore.JSON{}}
+	chief, _, err := a.s.Tokens.Create("chief", devices.Admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.s.LocalAddr = "127.0.0.1:7340"
+	_, out := rpc(a.s.LocalHandler(), "/mcp", chief, call("send_prompt", map[string]any{"agent_id": "k3f9a2@a", "text": "made-up later", "mode": "queue"}))
+	text, isErr := toolText(t, out)
+	if b.s.Queue.Count("k3f9a2") != 1 {
+		t.Fatalf("not queued on attic: %d", b.s.Queue.Count("k3f9a2"))
+	}
+	if isErr || !strings.Contains(text, `"status": "queued"`) || !strings.Contains(text, `"queue_id": "q`) || strings.Contains(text, "out of reach") {
+		t.Errorf("the words for a prompt queued on a reachable machine: %s", text)
 	}
 }
