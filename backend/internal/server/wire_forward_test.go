@@ -296,6 +296,12 @@ func TestWireForward(t *testing.T) {
 			if err := b.s.Store.SetRank("k3f9a2", 30); err != nil {
 				t.Fatal(err)
 			}
+			// The edit rule reads the rank studio has from attic's index:
+			// wait for it to arrive.
+			waitFor(t, "attic's agent back at rank 30 on studio", 3*time.Second, func() bool {
+				x, ok := remote(a, "k3f9a2")
+				return ok && x.Rank == 30
+			})
 			out.WriteString(f.send(t, via, c[0], c[1], c[2]))
 		}
 	}
