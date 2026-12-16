@@ -71,14 +71,28 @@ clients/flutter/agents_ui/lib/
   agents_deck_ui.dart     the public library; old names stay exported (the desk panel app builds on them)
   src/
     tokens/  art/  data/  rules/  atoms/  molecules/  organisms/  templates/  pages/
+    tokens/
+      deck_tokens.dart    generated from clients/tokens/tokens.json (see "Design tokens")
+      deck_type.dart      the type styles: DeckType (rm, serif, mono)
+      deck_hud.dart       DeckHud, the first names of colours and type, for the apps that build on them
+      page_colors.dart    the agent page's names for tokens
     data/
       model/              the /v1/state model
       deck_queries.dart   what a page reads: snapshot, liveSessions, accounts
       deck_commands.dart  what an organism may do: answer, focus, interrupt, setHat...
       http/  fake/        the client, and the fake and demo deck
+    rules/
+      agent_look.dart     what colour and state a tile and its critter show
+      status_words.dart   a tile's second line, the agent page's pill
+      needs_you.dart      who is on the "Needs you" screen, and in which spot
+      levels.dart         a pet's level span and progress, from the API's numbers
     pages/
       deck_scope.dart     gives pages the queries and commands
 ```
+
+The pet's level numbers come from the API (`levelFrom`, `nextAt`). `rules/levels.dart` still holds the
+service's defaults and stage levels for an older service that sends none, and names the backend
+constant each one copies.
 
 `DeckScope` is a widget, so it sits with the pages: the data layer draws nothing. `AgentsSource` (the
 desk panel's name for a deck) is both `DeckQueries` and `DeckCommands`; it stays in
@@ -141,7 +155,8 @@ sizes and spacing the stacks name today. `gentokens` writes it into both stacks:
 - the `:root` block of the dashboard's `settings.css`, between the `gentokens: begin` and
   `gentokens: end` comments (a token with `css`);
 - `clients/flutter/agents_ui/lib/src/tokens/deck_tokens.dart`, the `DeckTokens` class (a token with
-  `dart`). `DeckHud` and `PageColors` point at it.
+  `dart`). `DeckType` (the type styles, `tokens/deck_type.dart`), `DeckHud` and `PageColors` point at
+  it, and so does every colour outside `tokens/` and the art.
 
 To change a token, edit `tokens.json`, then run:
 

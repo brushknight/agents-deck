@@ -4,7 +4,7 @@ import 'atoms/back_button.dart';
 import 'data/deck_commands.dart';
 import 'data/model/live_session.dart';
 import 'critter.dart';
-import 'theme.dart';
+import 'tokens/deck_hud.dart';
 import 'widgets.dart';
 
 /// "add a session": Claude sessions started by hand in other terminals, opened

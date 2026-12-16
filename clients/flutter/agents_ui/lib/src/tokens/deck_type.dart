@@ -1,18 +1,12 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/painting.dart';
 
-import 'tokens/deck_tokens.dart';
+import 'deck_tokens.dart';
 
-/// The deck's theme: near-black surfaces, warm ink, one accent, and two
-/// monospace faces (Share Tech Mono for labels, Roboto Mono for values) and a
-/// serif for names (Instrument Serif). The values come from DeckTokens
+/// The deck's type styles: two monospace faces (Share Tech Mono for labels,
+/// Roboto Mono for values) and a serif for names (Instrument Serif). The
+/// faces, sizes and tracking come from DeckTokens
 /// (clients/tokens/tokens.json).
-abstract final class DeckHud {
-  static const bg = DeckTokens.term;
-  static const panel = DeckTokens.panel;
-  static const ink = DeckTokens.ink;
-  static const dim = DeckTokens.dim;
-  static const accent = DeckTokens.orange;
-
+abstract final class DeckType {
   /// Where the font families come from. This package bundles both faces; an
   /// app that registers the same families itself (the desk panel) sets this
   /// to null so text resolves to its own fonts.
@@ -48,7 +42,7 @@ abstract final class DeckHud {
   /// Labels and status lines: Share Tech Mono, slightly tracked.
   static TextStyle mono({
     double size = DeckTokens.labelSize,
-    Color color = ink,
+    Color color = DeckTokens.ink,
   }) => TextStyle(
     fontFamily: DeckTokens.fontLabel,
     package: fontPackage,

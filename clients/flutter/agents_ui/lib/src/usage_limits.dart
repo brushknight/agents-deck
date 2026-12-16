@@ -6,18 +6,19 @@ import 'data/model/agent.dart';
 import 'data/model/limits.dart';
 import 'data/model/state.dart';
 import 'rules/formats.dart';
-import 'agents_style.dart';
+import 'rules/agent_look.dart';
 import 'atoms/segment_bar.dart';
 import 'critter.dart';
-import 'theme.dart';
+import 'tokens/deck_hud.dart';
+import 'tokens/deck_tokens.dart';
 
 // Usage limits on the deck: how much of each account's week is gone, as
 // Claude Code and Codex report it themselves (direct use only). Grey and
 // quiet under 80%, orange from 80%, an orange block at 100% ("out").
 
-const _muted = Color(0xFF9A968C);
-const _orange2 = Color(0xFFFF6A2E);
-const _ink = Color(0xFF0A0A0A);
+const _muted = DeckTokens.muted;
+const _orange2 = DeckTokens.orange2;
+const _ink = DeckTokens.term;
 
 /// The colour that marks an account: its hat colour (from an agent that
 /// runs in it), Codex's tool colour, else ink.

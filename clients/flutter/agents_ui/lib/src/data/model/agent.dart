@@ -143,6 +143,10 @@ class AgentSubagent {
   );
 }
 
+/// The spots of the "Needs you" grid: 4 x 4. [Agent.attentionSlot] is one
+/// of them, or 0.
+const needsYouSpots = 16;
+
 class Agent {
   const Agent({
     required this.id,
@@ -193,8 +197,9 @@ class Agent {
   final String id;
   final int slot;
 
-  /// Its spot on the "Needs you" grid, 1..16 (4 x 4, by rows), or 0 when it
-  /// isn't there. The service decides it, so every screen shows the same.
+  /// Its spot on the "Needs you" grid, 1..[needsYouSpots] (4 x 4, by rows),
+  /// or 0 when it isn't there. The service decides it, so every screen shows
+  /// the same.
   final int attentionSlot;
   final String title;
   final String aiTitle;

@@ -4,8 +4,8 @@
 /// boards all show the same agents in the same spots. Plain Dart, no widgets.
 library;
 
-import 'data/model/agent.dart';
-import 'data/model/state.dart';
+import '../data/model/agent.dart';
+import '../data/model/state.dart';
 
 /// Working (starting, running) or asking (waiting): the statuses that put an
 /// agent on the "Needs you" screen.
@@ -18,9 +18,6 @@ bool wantsAttention(AgentStatus s) =>
 /// or asking, and one that finished a turn you haven't looked at yet
 /// (hungry). It stays until you check it.
 bool onNeedsYou(Agent a) => wantsAttention(a.status) || a.hungry;
-
-/// The spots of the "Needs you" grid: 4 x 4.
-const needsYouSpots = 16;
 
 /// The "Needs you" screen of one state.
 class NeedsYou {

@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'data/model/clock.dart';
-import 'theme.dart';
+import 'tokens/deck_hud.dart';
 import 'tokens/deck_tokens.dart';
 
 /// A tap target that rebuilds with `pressed` while a finger or the mouse is

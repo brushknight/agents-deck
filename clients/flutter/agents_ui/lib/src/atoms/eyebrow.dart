@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../theme.dart';
+import '../tokens/deck_hud.dart';
 
 /// A small capitalised label ("DOING NOW"), with an optional dimmer tail
 /// (" · BASH").
