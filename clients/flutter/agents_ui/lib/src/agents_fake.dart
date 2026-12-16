@@ -7,6 +7,7 @@ import 'agents_client.dart';
 import 'agents_demo_state.dart';
 import 'agents_model.dart';
 import 'attention.dart';
+import 'data/model/clock.dart';
 
 /// In-memory [AgentsSource]: the protocol fixture, with commands applied the
 /// way `agentctl serve --demo` applies them (an answer resumes the agent,
@@ -40,7 +41,7 @@ class FakeAgentsSource implements AgentsSource {
   /// [pets]: Agent pets on, every agent with one of [demoPets].
   factory FakeAgentsSource.demo({bool animate = false, bool pets = false}) {
     final json = jsonDecode(agentsDemoStateJson) as Map<String, dynamic>;
-    final now = DateTime.now().toUtc();
+    final now = deckNow().toUtc();
     (json['server'] as Map)['time'] = now.toIso8601String();
     for (final a in (json['agents'] as List).cast<Map<String, dynamic>>()) {
       final slot = (a['slot'] as num).toInt();
@@ -79,7 +80,7 @@ class FakeAgentsSource implements AgentsSource {
     String scenario, {
     DateTime? now,
   }) {
-    final t = (now ?? DateTime.now()).toUtc();
+    final t = (now ?? deckNow()).toUtc();
     String at(int hours) => t.add(Duration(hours: hours)).toIso8601String();
     const work = {'k3f9a2', 'h0m3l4', 't3st5a', 'fw0t4x'};
     final out = scenario == 'out';
@@ -307,7 +308,7 @@ class FakeAgentsSource implements AgentsSource {
     final link = _snapshot.value.link;
     if (link == AgentsLink.unconfigured) return;
     if (_attention) _arrangeAttention();
-    final now = DateTime.now().toUtc();
+    final now = deckNow().toUtc();
     final server = _json['server'];
     final prev = server is Map ? DateTime.tryParse('${server['time']}') : null;
     // Keep the daemon clock moving with ours (the demo ages stay intact).
@@ -323,7 +324,7 @@ class FakeAgentsSource implements AgentsSource {
 
   void _setStatus(Map<String, dynamic> a, String status) {
     a['status'] = status;
-    a['statusSince'] = DateTime.now().toUtc().toIso8601String();
+    a['statusSince'] = deckNow().toUtc().toIso8601String();
     if (status != 'waiting') a['waiting'] = null;
     if (status != 'error') a['error'] = null;
     if (status != 'running') a['activity'] = null;
@@ -405,7 +406,7 @@ class FakeAgentsSource implements AgentsSource {
           'nextAt': 62500,
           'hearts': petMaxHearts,
           'ready': false,
-          'hatchedAt': DateTime.now().toUtc().toIso8601String(),
+          'hatchedAt': deckNow().toUtc().toIso8601String(),
         };
       case 'handoff':
         final name = body?['account'];
@@ -436,7 +437,7 @@ class FakeAgentsSource implements AgentsSource {
           'external': false,
           'account': account,
           'status': 'starting',
-          'statusSince': DateTime.now().toUtc().toIso8601String(),
+          'statusSince': deckNow().toUtc().toIso8601String(),
           'activity': null,
           'waiting': null,
           'subagents': null,

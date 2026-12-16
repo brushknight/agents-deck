@@ -13,6 +13,7 @@ export 'src/agents_style.dart';
 export 'src/attention.dart';
 export 'src/attention_screen.dart';
 export 'src/critter.dart';
+export 'src/data/model/clock.dart';
 export 'src/hats.dart';
 export 'src/live_picker.dart';
 export 'src/pet_art.dart';

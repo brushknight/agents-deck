@@ -1,8 +1,5 @@
-import 'dart:io';
-
 import 'package:agents_deck_ui/agents_deck_ui.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The demo fleet with pets, set up like the page's design: checkout-api
@@ -11,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// egg reading a file, docs-site an egg ready to hatch.
 Map<String, dynamic> petsPageState({bool readyEgg = true}) {
   final json = FakeAgentsSource.demo(pets: true).toJson();
-  final now = DateTime.now().toUtc();
+  final now = deckNow().toUtc();
   String ago(Duration d) => now.subtract(d).toIso8601String();
   final byId = {
     for (final a in (json['agents'] as List).cast<Map<String, dynamic>>())
@@ -82,24 +79,10 @@ Map<String, dynamic> petsPageState({bool readyEgg = true}) {
   return json;
 }
 
-Future<void> loadPageFonts() async {
-  for (final (family, file) in [
-    ('RobotoMono', 'RobotoMono.ttf'),
-    ('ShareTechMono', 'ShareTechMono-Regular.ttf'),
-    ('InstrumentSerif', 'InstrumentSerif-Regular.ttf'),
-  ]) {
-    final data = File('fonts/$file').readAsBytesSync();
-    await (FontLoader(
-      'packages/agents_deck_ui/$family',
-    )..addFont(Future.value(ByteData.view(data.buffer)))).load();
-  }
-}
-
 void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     debugAgentsSetupHostname = 'panel';
-    await loadPageFonts();
   });
 
   Future<FakeAgentsSource> pumpBoard(
@@ -130,7 +113,6 @@ void main() {
   }
 
   Future<void> golden(WidgetTester tester, String name) async {
-    if (!autoUpdateGoldenFiles) return;
     await expectLater(
       find.byType(AgentsApp),
       matchesGoldenFile('goldens/pets-page-$name.png'),
@@ -223,7 +205,7 @@ void main() {
   // and checkout-api (working).
   Future<void> pumpAnswers(WidgetTester tester) async {
     final state = petsPageState();
-    final ago = DateTime.now().toUtc().subtract(const Duration(hours: 1));
+    final ago = deckNow().toUtc().subtract(const Duration(hours: 1));
     for (final a in (state['agents'] as List).cast<Map<String, dynamic>>()) {
       if (a['id'] == 'h4ptic' || a['id'] == 'k3f9a2') {
         a['lastAnswer'] =

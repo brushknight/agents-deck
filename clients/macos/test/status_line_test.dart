@@ -1,10 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:agents_deck_menubar/main.dart';
 import 'package:agents_deck_ui/agents_deck_ui.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -45,19 +43,6 @@ const _system = DeckSystem(
 );
 
 void main() {
-  // The deck's own fonts, so the status line measures its parts as in the app.
-  setUpAll(() async {
-    for (final (family, file) in [
-      ('RobotoMono', 'RobotoMono.ttf'),
-      ('ShareTechMono', 'ShareTechMono-Regular.ttf'),
-    ]) {
-      final data = File('../flutter/agents_ui/fonts/$file').readAsBytesSync();
-      await (FontLoader(
-        'packages/agents_deck_ui/$family',
-      )..addFont(Future.value(ByteData.view(data.buffer)))).load();
-    }
-  });
-
   group('statusParts', () {
     List<String> texts(ServiceStatus s) => [
       for (final p in statusParts(s)) p.text,
@@ -336,28 +321,24 @@ void main() {
       expect(find.textContaining('install it and start it'), findsOneWidget);
     });
 
-    testWidgets(
-      'the status line at menu bar size',
-      skip: !autoUpdateGoldenFiles,
-      (tester) async {
-        await pump(
-          tester,
-          const ServiceStatus(
-            ServiceState.running,
-            system: DeckSystem(
-              boardsOnline: 3,
-              boardsTotal: 3,
-              newPorts: 1,
-              updateState: 'ready',
-              updateVersion: '0.2.1',
-            ),
+    testWidgets('the status line at menu bar size', (tester) async {
+      await pump(
+        tester,
+        const ServiceStatus(
+          ServiceState.running,
+          system: DeckSystem(
+            boardsOnline: 3,
+            boardsTotal: 3,
+            newPorts: 1,
+            updateState: 'ready',
+            updateVersion: '0.2.1',
           ),
-        );
-        await expectLater(
-          find.byType(MenuBarDeck),
-          matchesGoldenFile('goldens/menubar-status.png'),
-        );
-      },
-    );
+        ),
+      );
+      await expectLater(
+        find.byType(MenuBarDeck),
+        matchesGoldenFile('goldens/menubar-status.png'),
+      );
+    });
   });
 }

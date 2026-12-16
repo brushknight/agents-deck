@@ -58,15 +58,6 @@ void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     debugAgentsSetupHostname = 'panel';
-    for (final (family, file) in [
-      ('RobotoMono', 'RobotoMono.ttf'),
-      ('ShareTechMono', 'ShareTechMono-Regular.ttf'),
-    ]) {
-      final data = File('fonts/$file').readAsBytesSync();
-      final loader = FontLoader('packages/agents_deck_ui/$family')
-        ..addFont(Future.value(ByteData.view(data.buffer)));
-      await loader.load();
-    }
   });
 
   testWidgets('grid: 11 fixture agents by slot + 5 empty slots, no overflow', (

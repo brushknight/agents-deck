@@ -1,8 +1,5 @@
-import 'dart:io';
-
 import 'package:agents_deck_ui/agents_deck_ui.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Made-up pets, one of each look, for the demo fleet.
@@ -82,15 +79,6 @@ void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     debugAgentsSetupHostname = 'panel';
-    for (final (family, file) in [
-      ('RobotoMono', 'RobotoMono.ttf'),
-      ('ShareTechMono', 'ShareTechMono-Regular.ttf'),
-    ]) {
-      final data = File('fonts/$file').readAsBytesSync();
-      final loader = FontLoader('packages/agents_deck_ui/$family')
-        ..addFont(Future.value(ByteData.view(data.buffer)));
-      await loader.load();
-    }
   });
 
   Future<void> pumpBoard(WidgetTester tester, FakeAgentsSource source) async {
@@ -188,7 +176,7 @@ void main() {
     expect(PetHatchStep.born(0.9), const PetHatchStep());
   });
 
-  testWidgets('pets grid golden', skip: !autoUpdateGoldenFiles, (tester) async {
+  testWidgets('pets grid golden', (tester) async {
     await pumpBoard(tester, _withPets());
     await expectLater(
       find.byType(AgentsApp),
