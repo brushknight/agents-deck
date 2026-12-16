@@ -51,13 +51,13 @@ func TestSocket(t *testing.T) {
 	l := &socketLocal{}
 	audit := &lineCount{}
 	b := bus.New(nil, audit, nil)
-	RegisterSocket(b, NewSocket(func() controller.LocalController { return l }))
+	RegisterSocket(b, NewSocket(func(context.Context) controller.LocalController { return l }))
 	if _, err := bus.Send[sessionevent.SessionEventCommand, Unaudited](context.Background(), b,
 		sessionevent.SessionEventCommand{AgentID: "k3f9a2", Body: []byte(`{"hook_event_name": "Stop"}`), Caller: local}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := bus.Send[agentstart.LocalStartCommand, LocalStarted](context.Background(), b,
-		agentstart.LocalStartCommand{Folder: "/work/new", Title: "notes", Tool: "sim", Account: "work", Speed: 2, Patience: 5, Caller: local})
+		agentstart.LocalStartCommand{Opts: controller.CreateOpts{Dir: "/work/new", Title: "notes", Tool: "sim", Account: "work", Speed: 2, Patience: 5}, Caller: local})
 	if err != nil || got.ID != "n3w0n3" {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -81,7 +81,7 @@ func TestSocket(t *testing.T) {
 	}
 
 	none := bus.New(nil, nil, nil)
-	RegisterSocket(none, NewSocket(func() controller.LocalController { return nil }))
+	RegisterSocket(none, NewSocket(func(context.Context) controller.LocalController { return nil }))
 	if _, err := bus.Send[sessionevent.SessionEventCommand, Unaudited](context.Background(), none,
 		sessionevent.SessionEventCommand{Caller: local}); !errors.Is(err, apperrors.ErrUnavailable) {
 		t.Errorf("hook with no controller: %v", err)

@@ -51,26 +51,155 @@ func asDevice(s *Server, d devices.Device, method, path string, body []byte) (in
 	return w.Code, w.Body.Bytes()
 }
 
+// What the guard below reads, and what it can't see.
+//
+// The API's routes are the whole API: whoever holds them can run any call.
+// So a replay is any of these in the deck's own (non-test) code:
+//   - an import of net/http/httptest, under any name;
+//   - a type of its own with a WriteHeader method (a writer to catch an
+//     answer in), but for the listeners' wrappers in allowedWriters;
+//   - a reference, called or not, to what holds the routes: api,
+//     apiRoutes, runMux, or a listener's handler (DeviceHandler,
+//     LocalHandler, UnixHandler, webHandler), outside the places in
+//     routeHolders that build or serve them;
+//   - a function called Dispatch or sharedAPI, or a Server.Dispatch method.
+//
+// It reads names, not types: it can't see a replay inside a place it
+// allows (a listener's handler that runs a second call through its own
+// routes, or a second replay inside runFromMachine), a handler reached
+// some way that names none of the above, or an answer caught by one of the
+// allowed wrappers.
+
 // replayLeft is each place in the deck's own code that still runs a call
 // by replaying it through the API's routes, and why. When the last one
 // goes, its row goes too.
 var replayLeft = map[string]string{
-	"server.runFromMachine": "a call another machine sent runs on the API's routes; it moves onto the bus next (T04b)",
+	"internal/server.runFromMachine": "a call another machine sent runs on the API's routes; it moves onto the bus next (T04b)",
 }
 
-// listenerFuncs build the API's routes for a listener: only they, and the
-// API itself, may build them.
-var listenerFuncs = map[string]bool{
-	"server.DeviceHandler": true, "server.LocalHandler": true, "server.UnixHandler": true, "server.webHandler": true,
-	"server.api": true,
+// routeHolders are the places that may name what holds the API's routes:
+// the API and the listeners build and serve them, and serve hands the
+// listeners to their sockets. Each with the names it may use.
+var routeHolders = map[string][]string{
+	"internal/server.api":           {"apiRoutes"},
+	"internal/server.DeviceHandler": {"api"},
+	"internal/server.webHandler":    {"api"},
+	"internal/server.LocalHandler":  {"webHandler"},
+	"internal/server.UnixHandler":   {"api"},
+	"cmd/agentctl.listen":           {"LocalHandler", "DeviceHandler"},
+	"cmd/agentctl.unixHandler":      {"UnixHandler"},
+}
+
+// routeNames hold the API's routes.
+var routeNames = map[string]bool{
+	"api": true, "apiRoutes": true, "runMux": true,
+	"DeviceHandler": true, "LocalHandler": true, "UnixHandler": true, "webHandler": true,
+}
+
+// allowedWriters are the deck's own types with a WriteHeader method: each
+// wraps a listener's real writer to read the status it answered.
+var allowedWriters = map[string]string{
+	"internal/server.statusWriter": "the listeners' audit reads the status (audited)",
+	"internal/link.statusWriter":   "a board's firmware download reads the status",
+}
+
+// testHelpers are packages of helpers for tests that may import httptest:
+// no deck code imports them.
+var testHelpers = map[string]bool{"internal/update/updatetest": true}
+
+// replays reads one non-test file of package dir (its path under backend,
+// "internal/server") and gives each replay it finds, and each place in
+// replayLeft it saw replay.
+func replays(fset *token.FileSet, dir string, f *ast.File) (found, left []string) {
+	where := func(n ast.Node) string { return fset.Position(n.Pos()).String() }
+	// The name the file gives httptest, if it imports it.
+	ht := ""
+	for _, im := range f.Imports {
+		if p, _ := strconv.Unquote(im.Path.Value); p == "net/http/httptest" {
+			ht = "httptest"
+			if im.Name != nil {
+				ht = im.Name.Name
+			}
+		}
+	}
+	htLeft := ht != "" // every use of httptest is in a place replayLeft names
+	for _, d := range f.Decls {
+		owner := dir + "." // package level
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			owner += d.Name.Name
+			if d.Name.Name == "Dispatch" || d.Name.Name == "sharedAPI" {
+				found = append(found, where(d)+": a func called "+d.Name.Name+" is back")
+			}
+			if d.Recv != nil && d.Name.Name == "WriteHeader" && len(d.Recv.List) == 1 {
+				if t := recvType(d.Recv.List[0].Type); allowedWriters[dir+"."+t] == "" {
+					found = append(found, where(d)+": "+t+" is a writer of its own (WriteHeader): it can catch an answer replayed through the API")
+				}
+			}
+		case *ast.GenDecl:
+			owner += "var"
+		}
+		isLeft := replayLeft[owner] != ""
+		replayed := false
+		ast.Inspect(d, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.Ident:
+				if ht != "" && x.Name == ht {
+					if isLeft {
+						replayed = true
+					} else {
+						htLeft = false
+					}
+				}
+			case *ast.SelectorExpr:
+				name := x.Sel.Name
+				if !routeNames[name] {
+					return true
+				}
+				if isLeft {
+					replayed = true
+					return true
+				}
+				if !slicesContains(routeHolders[owner], name) {
+					found = append(found, where(x)+": "+owner+" names "+name+", which holds the API's routes: send the command on the bus instead")
+				}
+			}
+			return true
+		})
+		if replayed {
+			left = append(left, owner)
+		}
+	}
+	if ht != "" && !htLeft && !testHelpers[dir] {
+		found = append(found, fset.Position(f.Package).Filename+": imports net/http/httptest (as "+ht+"): the deck makes no request to itself; send the command on the bus")
+	}
+	return found, left
+}
+
+func recvType(e ast.Expr) string {
+	if s, ok := e.(*ast.StarExpr); ok {
+		e = s.X
+	}
+	if id, ok := e.(*ast.Ident); ok {
+		return id.Name
+	}
+	return ""
+}
+
+func slicesContains(xs []string, x string) bool {
+	for _, y := range xs {
+		if y == x {
+			return true
+		}
+	}
+	return false
 }
 
 // Server.Dispatch is gone, and nothing in the deck's own code replays a
-// call through the API in its place: every transport sends its command or
-// query on the bus. Nothing builds the API's routes but the listeners;
-// nothing makes an in-process request (net/http/httptest); no function
-// is called Dispatch or sharedAPI. The places still left are named in
-// replayLeft, and a row for a place that no longer replays fails too.
+// call through the API in its place (see replays for what that means and
+// what it can't see): every transport sends its command or query on the
+// bus. The places still left are named in replayLeft, and a row for a
+// place that no longer replays fails too.
 func TestTheAPIIsNeverReplayed(t *testing.T) {
 	if _, ok := reflect.TypeFor[*Server]().MethodByName("Dispatch"); ok {
 		t.Error("Server.Dispatch is back: send the command on the bus instead")
@@ -78,6 +207,10 @@ func TestTheAPIIsNeverReplayed(t *testing.T) {
 	seen := map[string]bool{}
 	fset := token.NewFileSet()
 	n := 0
+	backend, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, root := range []string{"..", "../../cmd"} {
 		err := filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
 			if err != nil {
@@ -91,47 +224,20 @@ func TestTheAPIIsNeverReplayed(t *testing.T) {
 				return err
 			}
 			n++
-			testHelper := strings.HasSuffix(f.Name.Name, "test") // a package of test helpers (updatetest)
-			for _, im := range f.Imports {
-				if p, _ := strconv.Unquote(im.Path.Value); p == "net/http/httptest" && !testHelper && !replaysOnly(f) {
-					t.Errorf("%s imports net/http/httptest: the deck makes no request to itself; send the command on the bus", path)
-				}
+			abs, err := filepath.Abs(filepath.Dir(path))
+			if err != nil {
+				return err
 			}
-			for _, d := range f.Decls {
-				fn, ok := d.(*ast.FuncDecl)
-				if !ok {
-					continue
-				}
-				name := f.Name.Name + "." + fn.Name.Name
-				switch fn.Name.Name {
-				case "Dispatch", "sharedAPI":
-					t.Errorf("%s: %s is back: send the command on the bus instead", fset.Position(fn.Pos()), name)
-				}
-				if fn.Body == nil || listenerFuncs[name] || testHelper {
-					continue
-				}
-				replays := false
-				ast.Inspect(fn.Body, func(x ast.Node) bool {
-					if c, ok := x.(*ast.CallExpr); ok {
-						if sel, ok := c.Fun.(*ast.SelectorExpr); ok && f.Name.Name == "server" &&
-							(sel.Sel.Name == "api" || sel.Sel.Name == "apiRoutes") {
-							replays = true
-						}
-					}
-					if sel, ok := x.(*ast.SelectorExpr); ok {
-						if id, ok := sel.X.(*ast.Ident); ok && id.Name == "httptest" {
-							replays = true
-						}
-					}
-					return true
-				})
-				if !replays {
-					continue
-				}
-				seen[name] = true
-				if replayLeft[name] == "" {
-					t.Errorf("%s: %s replays a call through the API's routes: send the command on the bus instead", fset.Position(fn.Pos()), name)
-				}
+			rel, err := filepath.Rel(backend, abs)
+			if err != nil {
+				return err
+			}
+			found, left := replays(fset, filepath.ToSlash(rel), f)
+			for _, x := range found {
+				t.Error(x)
+			}
+			for _, x := range left {
+				seen[x] = true
 			}
 			return nil
 		})
@@ -149,21 +255,47 @@ func TestTheAPIIsNeverReplayed(t *testing.T) {
 	}
 }
 
-// replaysOnly: every use of httptest in f is in a function replayLeft
-// names, so its import is accounted for there.
-func replaysOnly(f *ast.File) bool {
-	ok := true
-	for _, d := range f.Decls {
-		fn, isFn := d.(*ast.FuncDecl)
-		left := isFn && replayLeft[f.Name.Name+"."+fn.Name.Name] != ""
-		ast.Inspect(d, func(x ast.Node) bool {
-			if sel, isSel := x.(*ast.SelectorExpr); isSel {
-				if id, isID := sel.X.(*ast.Ident); isID && id.Name == "httptest" && !left {
-					ok = false
-				}
-			}
-			return true
-		})
+// Each way a replay could come back is seen, under any name and in any
+// package; the deck's own wiring is not.
+func TestReplayGuardSeesEachWayBack(t *testing.T) {
+	const writer = "type w struct{ h http.Header; code int; b []byte }\nfunc (x *w) Header() http.Header { return x.h }\nfunc (x *w) Write(b []byte) (int, error) { x.b = append(x.b, b...); return len(b), nil }\nfunc (x *w) WriteHeader(c int) { x.code = c }\n"
+	for _, c := range []struct {
+		name, dir, src string
+		replays        bool
+	}{
+		{"a Dispatch under another name", "internal/server", `import ("net/http/httptest"; "strings")
+func (s *Server) relay(m, p string) int { r := httptest.NewRequest(m, p, strings.NewReader("")); w := httptest.NewRecorder(); s.api().ServeHTTP(w, r); return w.Code }`, true},
+		{"httptest under another name, through the dashboard", "internal/server", `import (ht "net/http/httptest"; "strings")
+func (s *Server) relay(m, p string) int { w := ht.NewRecorder(); s.LocalHandler().ServeHTTP(w, ht.NewRequest(m, p, strings.NewReader(""))); return w.Code }`, true},
+		{"a writer of its own and the API", "internal/server", "import \"net/http\"\n" + writer + `func (s *Server) relay(r *http.Request) int { x := &w{h: http.Header{}}; s.api().ServeHTTP(x, r); return x.code }`, true},
+		{"a writer of its own and the network listener", "internal/server", "import \"net/http\"\n" + writer + `func (s *Server) DispatchCall(r *http.Request) int { x := &w{h: http.Header{}}; s.DeviceHandler().ServeHTTP(x, r); return x.code }`, true},
+		{"a writer of its own and the dashboard, in cmd", "cmd/agentctl", "import \"net/http\"\n" + writer + `func relay(srv interface{ LocalHandler() http.Handler }, r *http.Request) int { x := &w{h: http.Header{}}; srv.LocalHandler().ServeHTTP(x, r); return x.code }`, true},
+		{"a route's handler with a writer of its own", "internal/server", "import \"net/http\"\n" + writer + `func (s *Server) relay(r *http.Request) int { x := &w{h: http.Header{}}; s.events(x, r); return x.code }`, true},
+		{"the API as a method value", "internal/server", `func (s *Server) relay() { routes := s.api; _ = routes }`, true},
+		{"the routes in a package-level func", "internal/server", `var relay = func(s *Server) any { return s.apiRoutes() }`, true},
+		{"another machine's routes reused", "internal/server", `func (s *Server) relay() any { return s.runMux }`, true},
+		{"httptest in a package whose name ends in test", "internal/sneaktest", `import "net/http/httptest"
+var _ = httptest.NewRecorder`, true},
+		{"httptest inside a listener", "internal/server", `import "net/http/httptest"
+func (s *Server) UnixHandler(lc LocalController) any { _ = httptest.NewRecorder(); return s.api() }`, true},
+		{"a func called Dispatch in another package", "internal/link", `func Dispatch() {}`, true},
+		{"the network listener handed to its socket", "cmd/agentctl", `func (w *wiring) listen() { _ = w.srv.DeviceHandler(); _ = w.srv.LocalHandler() }`, false},
+		{"the routes the API builds", "internal/server", `func (s *Server) api() any { return s.apiRoutes() }`, false},
+		{"the updatetest helpers", "internal/update/updatetest", `import "net/http/httptest"
+var _ = httptest.NewServer`, false},
+	} {
+		fset := token.NewFileSet()
+		pkg := filepath.Base(c.dir)
+		if c.dir == "cmd/agentctl" {
+			pkg = "main"
+		}
+		f, err := parser.ParseFile(fset, "sneak.go", "package "+pkg+"\n"+c.src, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		found, _ := replays(fset, c.dir, f)
+		if (len(found) > 0) != c.replays {
+			t.Errorf("%s: seen %q, want a replay: %v", c.name, found, c.replays)
+		}
 	}
-	return ok
 }

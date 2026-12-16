@@ -157,8 +157,8 @@ func TestRefusalNamesTheWholeCaller(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, _ := newTestServer()
-			if code, _ := asDevice(s, c.d, "POST", "/v1/agents/a1/focus", nil); code != 403 {
-				t.Fatalf("as a device: %d", code)
+			if _, err := toolInterrupt(s, c.d, mcpArgs{"agent_id": "a1"}); err == nil {
+				t.Fatal("interrupt let a view caller through")
 			}
 			if _, err := toolStartAgent(s, c.d, mcpArgs{"folder": "/work/new"}); err == nil {
 				t.Fatal("start_agent let a view caller through")
@@ -179,8 +179,11 @@ func TestRefusalLineIsCapped(t *testing.T) {
 	if w := do(s.DeviceHandler(), "POST", long, "", map[string]string{"Device": "viewer"}); w.Code != 403 {
 		t.Fatalf("got %d", w.Code)
 	}
-	if code, _ := asDevice(s, devices.Device{Name: "board", Scope: devices.View}, "POST", long, nil); code != 403 {
-		t.Fatalf("as a device: %d", code)
+	// An MCP token's call names a path of about 1 MB too (an agent id that
+	// long): its refusal is cut the same way.
+	looker := devices.Device{Name: "mcp:looker", Scope: devices.View, As: access.Token("looker", "")}
+	if _, err := toolInterrupt(s, looker, mcpArgs{"agent_id": strings.Repeat("x", 1<<20)}); err == nil {
+		t.Fatal("interrupt let a view token through")
 	}
 	b, _ := os.ReadFile(s.Audit.Path)
 	if len(b) > 2*(devices.MaxAuditField+300) {
@@ -191,7 +194,11 @@ func TestRefusalLineIsCapped(t *testing.T) {
 		t.Fatalf("audit: %d lines", len(got))
 	}
 	for _, e := range got {
-		if !strings.HasPrefix(e.Action, "POST /v1/xxx") || !strings.HasSuffix(e.Action, " [cut: "+strconv.Itoa(len("POST "+long))+" bytes]") {
+		full := len("POST " + long)
+		if e.Device == "mcp:looker" {
+			full = len("POST /v1/agents/" + strings.Repeat("x", 1<<20) + "/interrupt")
+		}
+		if !strings.HasPrefix(e.Action, "POST /v1/") || !strings.HasSuffix(e.Action, " [cut: "+strconv.Itoa(full)+" bytes]") {
 			t.Errorf("action %.80q... (%d bytes)", e.Action, len(e.Action))
 		}
 	}

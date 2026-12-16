@@ -15,12 +15,15 @@ import (
 // written an audit line: a hook comes several times a turn, and agentctl
 // new is this computer's own user at the keyboard.
 type Socket struct {
-	local func() controller.LocalController
+	local func(ctx context.Context) controller.LocalController
 }
 
-// NewSocket is the service over the controller local gives when a command
-// runs: the one the unix socket was built with (nil: none).
-func NewSocket(local func() controller.LocalController) *Socket { return &Socket{local: local} }
+// NewSocket is the service over the controller local gives for a command's
+// context: the one the unix socket that took the command was built with
+// (nil: none).
+func NewSocket(local func(ctx context.Context) controller.LocalController) *Socket {
+	return &Socket{local: local}
+}
 
 // RegisterSocket puts the socket's commands on b.
 func RegisterSocket(b *bus.Bus, s *Socket) {
@@ -48,8 +51,8 @@ var errNoSocket = apperrors.With(apperrors.ErrUnavailable, "this service has no 
 
 // SessionEvent folds one hook payload into its agent, at once: it waits
 // for no lock, so hooks are folded in the order they come.
-func (s *Socket) SessionEvent(_ context.Context, c sessionevent.SessionEventCommand) (Unaudited, error) {
-	lc := s.local()
+func (s *Socket) SessionEvent(ctx context.Context, c sessionevent.SessionEventCommand) (Unaudited, error) {
+	lc := s.local(ctx)
 	if lc == nil {
 		return Unaudited{}, errNoSocket
 	}
@@ -57,14 +60,13 @@ func (s *Socket) SessionEvent(_ context.Context, c sessionevent.SessionEventComm
 }
 
 // StartLocal starts a new agent as the CLI asked, with every option it
-// has; the controller checks them.
-func (s *Socket) StartLocal(_ context.Context, c agentstart.LocalStartCommand) (LocalStarted, error) {
-	lc := s.local()
+// gave; the controller checks them.
+func (s *Socket) StartLocal(ctx context.Context, c agentstart.LocalStartCommand) (LocalStarted, error) {
+	lc := s.local(ctx)
 	if lc == nil {
 		return LocalStarted{}, errNoSocket
 	}
-	id, err := lc.Create(controller.CreateOpts{Dir: c.Folder, Title: c.Title, Tool: c.Tool, Account: c.Account,
-		Speed: c.Speed, Patience: c.Patience})
+	id, err := lc.Create(c.Opts)
 	if err != nil {
 		return LocalStarted{}, err
 	}

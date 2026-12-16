@@ -212,12 +212,8 @@ type Server struct {
 	runMux    *http.ServeMux // the routes a call from another machine runs on (nodes.go)
 	busOnce   sync.Once
 	bus       *bus.Bus // the commands (commands.go)
-	// local is the controller the unix socket was built with (UnixHandler):
-	// a hook's event and a start from the CLI go to it.
-	localMu  sync.Mutex
-	local    LocalController
-	deckOnce sync.Once
-	toldOnce sync.Once
+	deckOnce  sync.Once
+	toldOnce  sync.Once
 }
 
 // Notifier is the deck's one notifier: the store's, whose deck topic ticks
@@ -899,12 +895,8 @@ const shutdownWait = 5 * time.Second
 
 // UnixHandler serves the unix socket: the API and the management API as
 // this computer, the CLI's own calls, and the hooks. A hook's event and a
-// start from the CLI go on the bus to lc; a server has one socket, so a
-// later UnixHandler takes over from an earlier one.
+// start from the CLI go on the bus to lc, this handler's own controller.
 func (s *Server) UnixHandler(lc LocalController) http.Handler {
-	s.localMu.Lock()
-	s.local = lc
-	s.localMu.Unlock()
 	api := s.api()
 	mux := http.NewServeMux()
 	mux.Handle("/v1/", onThisComputer(s.audited(localCaller, api)))
@@ -935,7 +927,7 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 	})
 	mux.HandleFunc("POST /hook", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		_, err := bus.Send[sessionevent.SessionEventCommand, agentsvc.Unaudited](r.Context(), s.commands(),
+		_, err := bus.Send[sessionevent.SessionEventCommand, agentsvc.Unaudited](withSocket(r.Context(), lc), s.commands(),
 			sessionevent.SessionEventCommand{AgentID: r.URL.Query().Get("agent"), Body: body, Caller: localCaller})
 		if err != nil {
 			s.socketErr(w, err)
@@ -962,9 +954,8 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 			writeErr(w, http.StatusBadRequest, "bad json")
 			return
 		}
-		started, err := bus.Send[agentstart.LocalStartCommand, agentsvc.LocalStarted](r.Context(), s.commands(),
-			agentstart.LocalStartCommand{Folder: body.Dir, Title: body.Title, Tool: body.Tool, Account: body.Account,
-				Speed: body.Speed, Patience: body.Patience, Caller: localCaller})
+		started, err := bus.Send[agentstart.LocalStartCommand, agentsvc.LocalStarted](withSocket(r.Context(), lc), s.commands(),
+			agentstart.LocalStartCommand{Opts: body, Caller: localCaller})
 		if err != nil {
 			s.socketErr(w, err)
 			return
@@ -1017,12 +1008,19 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 	})
 }
 
-// localController is the controller the unix socket was built with, or
-// nil.
-func (s *Server) localController() LocalController {
-	s.localMu.Lock()
-	defer s.localMu.Unlock()
-	return s.local
+type socketKey struct{}
+
+// withSocket notes lc, the controller of the unix socket that took a
+// command, for the command's service (socketOf).
+func withSocket(ctx context.Context, lc LocalController) context.Context {
+	return context.WithValue(ctx, socketKey{}, lc)
+}
+
+// socketOf is the controller of the unix socket that took the command ctx
+// belongs to, or nil.
+func socketOf(ctx context.Context) LocalController {
+	lc, _ := ctx.Value(socketKey{}).(LocalController)
+	return lc
 }
 
 // socketErr answers a hook or a start from the CLI that failed: the bus's

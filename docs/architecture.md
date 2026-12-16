@@ -305,7 +305,8 @@ What is in now: the bus, with these on it:
 - The unix socket's own writes go on the bus too, as this computer (`admin`, marked `Local`, so the
   network side is refused even with `admin`): a hook's event (`POST /hook`, `sessionevent`) and a start
   from the CLI (`POST /local/agents`, `agentstart.LocalStartCommand`), in `services/agent`
-  (`agent_socket.go`), to the controller the socket was built with. Neither names an agent to the bus,
+  (`agent_socket.go`), to the controller that socket's handler was built with (each handler keeps its
+  own); a start carries the CLI's options whole. Neither names an agent to the bus,
   so a hook never waits for an agent's lock and hooks are folded in the order they come. Neither has
   ever written an audit line, and neither does now (`bus.Reported` with no lines); a start that went
   through is recorded as traffic from this computer to the new agent, as before.
@@ -386,8 +387,11 @@ four things and no more:
    Link result code, an MCP error text, a CLI line.
 
 No transport calls another one, and none replays an HTTP request inside the process: `Server.Dispatch`
-is gone, and a test fails if it, or another replay through the API's routes, comes back. One replay is
-left and named in that test: a call another machine sent still runs on the API's routes
+is gone, and a test (`TestTheAPIIsNeverReplayed`) fails if it comes back, or if the deck's own code
+imports `net/http/httptest` under any name, has a writer of its own to catch an answer in, or names what
+holds the API's routes (`api`, `apiRoutes`, `runMux`, a listener's handler) outside the places that build
+and serve them. It reads names, not types, so it can't see a second call run inside one of those places.
+One replay is left and named in that test: a call another machine sent still runs on the API's routes
 (`runFromMachine`), until it moves onto the bus too. The security model doesn't change: TLS 1.3 and the device
 certificate on the network listener, and the dashboard on `127.0.0.1`, stay in `infrastructure/httpserver`
 with their tests. A management command is marked `Local`, so the bus refuses it from the network listener

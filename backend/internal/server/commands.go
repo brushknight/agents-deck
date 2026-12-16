@@ -43,7 +43,7 @@ func (s *Server) commands() *bus.Bus {
 		readmap.Register(s.bus, s.mapModel())
 		mapsvc.Register(s.bus, s.MapService())
 		agentsvc.RegisterStarts(s.bus, agentsvc.NewStarts(s.startParts))
-		agentsvc.RegisterSocket(s.bus, agentsvc.NewSocket(s.localController))
+		agentsvc.RegisterSocket(s.bus, agentsvc.NewSocket(socketOf))
 		projectsvc.Register(s.bus, projectsvc.NewService(func() controller.ProjectBook { return s.Projects }))
 		machinesvc.Register(s.bus, s.machineService())
 	})

@@ -37,12 +37,16 @@ type recLocal struct {
 	hooks  []string // "<agent> <body>"
 	starts []CreateOpts
 	err    error
+	panics bool // the controller panics in a hook and a start
 }
 
 func (l *recLocal) Hook(agent string, body []byte) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.hooks = append(l.hooks, agent+" "+string(body))
+	if l.panics {
+		panic("made-up controller failure")
+	}
 	return l.err
 }
 
@@ -50,6 +54,9 @@ func (l *recLocal) Create(o CreateOpts) (string, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.starts = append(l.starts, o)
+	if l.panics {
+		panic("made-up controller failure")
+	}
 	if l.err != nil {
 		return "", l.err
 	}
@@ -136,7 +143,7 @@ func TestSocketCommandsRefuseTheNetwork(t *testing.T) {
 			t.Errorf("a hook from %s: %v", by, err)
 		}
 		if _, err := bus.Send[agentstart.LocalStartCommand, agentsvc.LocalStarted](context.Background(), s.commands(),
-			agentstart.LocalStartCommand{Folder: "/work/new", Caller: by}); !errors.Is(err, apperrors.ErrLocalOnly) && !errors.Is(err, apperrors.ErrForbidden) {
+			agentstart.LocalStartCommand{Opts: CreateOpts{Dir: "/work/new"}, Caller: by}); !errors.Is(err, apperrors.ErrLocalOnly) && !errors.Is(err, apperrors.ErrForbidden) {
 			t.Errorf("a start from %s: %v", by, err)
 		}
 	}
@@ -247,11 +254,19 @@ func TestHookDoesntWaitForTheAgent(t *testing.T) {
 // recorded once as traffic from this computer to the new agent.
 func TestStartFromTheCLI(t *testing.T) {
 	s, lc, h, seen := socketDeck(t)
+	all := CreateOpts{Dir: "/work/new", Title: "Release notes", Tool: "sim", Account: "work", Speed: 2.5, Patience: 7}
+	// Every option the CLI has is set above: one added later must be set
+	// here too, so the test sees it reach the controller.
+	for i, v := 0, reflect.ValueOf(all); i < v.NumField(); i++ {
+		if v.Field(i).IsZero() {
+			t.Fatalf("CreateOpts.%s isn't set in this test", v.Type().Field(i).Name)
+		}
+	}
 	w := do(h, "POST", "/local/agents", `{"dir": "/work/new", "title": "Release notes", "tool": "sim", "account": "work", "speed": 2.5, "patience": 7}`, nil)
 	if w.Code != http.StatusOK || w.Body.String() != "{\"id\":\"n3w0n3\"}\n" {
 		t.Errorf("start: %d %s", w.Code, w.Body)
 	}
-	if _, starts := lc.seen(); len(starts) != 1 || !reflect.DeepEqual(starts[0], CreateOpts{Dir: "/work/new", Title: "Release notes", Tool: "sim", Account: "work", Speed: 2.5, Patience: 7}) {
+	if _, starts := lc.seen(); len(starts) != 1 || !reflect.DeepEqual(starts[0], all) {
 		t.Errorf("the controller was asked %+v", starts)
 	}
 	if got := seen(); len(got) != 1 || got[0].From != "local" || got[0].To != "n3w0n3" {
@@ -276,6 +291,56 @@ func TestStartFromTheCLI(t *testing.T) {
 	}
 	if got := seen(); len(got) != 1 {
 		t.Errorf("a failed start was recorded as traffic: %+v", got)
+	}
+}
+
+// A start body up to 8 KB is read whole: a long title just under the
+// limit starts the agent with all of it.
+func TestStartFromTheCLIReadsUpTo8KB(t *testing.T) {
+	_, lc, h, _ := socketDeck(t)
+	title := strings.Repeat("t", 8000)
+	if w := do(h, "POST", "/local/agents", `{"dir": "/work/new", "title": "`+title+`"}`, nil); w.Code != http.StatusOK {
+		t.Fatalf("a %d-byte body: %d %s", len(title)+40, w.Code, w.Body)
+	}
+	if _, starts := lc.seen(); len(starts) != 1 || starts[0].Title != title {
+		t.Errorf("the controller was asked %d starts", len(starts))
+	}
+}
+
+// A controller that panics in a hook or a start gets 500 "the action failed
+// unexpectedly" and one audit line, under this computer, and the deck goes
+// on.
+func TestSocketControllerPanic(t *testing.T) {
+	for name, c := range socketCommands {
+		s, lc, h, _ := socketDeck(t)
+		lc.panics = true
+		method, _, _ := strings.Cut(name, " ")
+		w := do(h, method, c.path, c.body, nil)
+		if w.Code != http.StatusInternalServerError || w.Body.String() != "{\"error\":\"the action failed unexpectedly\"}\n" {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+		got := auditLines(t, s)
+		if len(got) != 1 || got[0].Device != "local" || got[0].Action != name || got[0].Status != http.StatusInternalServerError {
+			t.Errorf("%s: audit %+v", name, got)
+		}
+	}
+}
+
+// Each unix socket handler keeps its own controller: a second handler on
+// the same server takes no hooks or starts from the first.
+func TestEachSocketKeepsItsController(t *testing.T) {
+	s, ctl := newTestServer()
+	one, two := &recLocal{fakeCtl: ctl}, &recLocal{fakeCtl: ctl}
+	h1 := s.UnixHandler(one)
+	h2 := s.UnixHandler(two)
+	do(h1, "POST", "/hook?agent=a1", `{"hook_event_name": "Stop"}`, nil)
+	do(h1, "POST", "/local/agents", `{"dir": "/work/one"}`, nil)
+	do(h2, "POST", "/hook?agent=a1", `{"hook_event_name": "UserPromptSubmit"}`, nil)
+	h1hooks, h1starts := one.seen()
+	h2hooks, h2starts := two.seen()
+	if len(h1hooks) != 1 || len(h1starts) != 1 || h1starts[0].Dir != "/work/one" || len(h2hooks) != 1 || len(h2starts) != 0 ||
+		!strings.Contains(h2hooks[0], "UserPromptSubmit") {
+		t.Errorf("first socket %q %+v, second %q %+v", h1hooks, h1starts, h2hooks, h2starts)
 	}
 }
 
