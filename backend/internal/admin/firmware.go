@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/boardfile"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/boardinstall"
@@ -66,7 +67,7 @@ func send[M bus.Message, R any](a *Admin, w http.ResponseWriter, r *http.Request
 // writeCommandErr answers a command that didn't run: a check's refusal as
 // the API has always worded it, the bus's as 403.
 func writeCommandErr(w http.ResponseWriter, err error) {
-	var no *fwsvc.Refusal
+	var no *apperrors.Refusal
 	switch {
 	case errors.As(err, &no) && no.WithJob:
 		writeJSON(w, no.Status, map[string]any{"error": no.Reason, "job": no.Job})

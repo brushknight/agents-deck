@@ -42,6 +42,15 @@ func boolean(cfg map[string]any, key string, def bool) bool {
 	return def
 }
 
+func oneOf(v string, allowed ...string) bool {
+	for _, a := range allowed {
+		if v == a {
+			return true
+		}
+	}
+	return false
+}
+
 // registeredPorts is config.json "link.ports" (agentctl link add).
 func (a *Admin) registeredPorts() []link.PortConfig {
 	return a.registeredPortsFrom(a.readConfig()) // none while config.json is broken

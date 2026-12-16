@@ -214,6 +214,14 @@ What is in now: the bus, with these on it:
   or removing a board, or an add that failed, forgets it in the uplinks. The management API sends scan
   and add on its bus; its listener writes their audit line (`server.Audited`), so each keeps one line.
 
+- the settings and the Claude accounts (`application/services/settings`): every setting as one
+  document (`settingsget`, `GET /admin/v1/settings`), a change to some of them (`settingspatch`), the
+  account new agents start in (`accountdefault`) and an account's colour (`accountcolor`). All four need
+  `admin` and are marked `Local`. The service reads and writes `config.json` through its one owner
+  (`repository.ConfigRepository`, in one edit per change) and reaches the rest of the computer (start at
+  login, the tray app, the default Wi-Fi network, the magic trick, the CPU guard) through its `Host`,
+  which the management API gives it for now. A refusal it words with its HTTP status is
+  `apperrors.Refusal`, as for the firmware commands.
 - Each listener builds the caller it checked, with its scope and surface (`Caller.Holding`): the unix
   socket and the dashboard hold `admin` on `Local`; a device, an MCP token, Telegram and another machine
   hold their own scope on `Network`. The bus never reads a scope from a name, and a request no listener
