@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // A wrong pairing code is answered after 300 ms, with 401, and spends nothing.
 func TestWrongPairingCodeIsSlow(t *testing.T) {
 	s, _ := newTestServer()
 	h := s.DeviceHandler()
-	if err := s.Devices.NewPairingCode("phone", devices.View, "good-code"); err != nil {
+	if err := s.Devices.NewPairingCode("phone", access.View, "good-code"); err != nil {
 		t.Fatal(err)
 	}
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

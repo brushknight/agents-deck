@@ -23,19 +23,6 @@ import (
 // controls use (control.go); the rest a setting reaches beyond config.json
 // is settingsHost.
 
-// Settings is GET /admin/v1/settings: every setting as one document.
-type Settings = settingssvc.Settings
-
-// CLIState: whether the agentctl command is there for terminals.
-type CLIState = settingssvc.CLIState
-
-// Update modes (settingssvc).
-const (
-	UpdatesNotify = settingssvc.UpdatesNotify
-	UpdatesAuto   = settingssvc.UpdatesAuto
-	UpdatesOff    = settingssvc.UpdatesOff
-)
-
 // settingsService is the settings service over this API's config.json.
 func (a *Admin) settingsService() *settingssvc.Service {
 	machine := settingssvc.Machine{Login: adminLogin{a}, Tray: adminTray{a}, CLI: adminCLI{a}}
@@ -44,7 +31,7 @@ func (a *Admin) settingsService() *settingssvc.Service {
 
 // getSettings: GET /admin/v1/settings.
 func (a *Admin) getSettings(w http.ResponseWriter, r *http.Request) {
-	s, err := bus.Ask[settingsget.SettingsGetQuery, Settings](r.Context(), a.queries(),
+	s, err := bus.Ask[settingsget.SettingsGetQuery, settingssvc.Settings](r.Context(), a.queries(),
 		settingsget.SettingsGetQuery{Caller: a.caller(r)})
 	if err != nil {
 		writeQueryErr(w, err)

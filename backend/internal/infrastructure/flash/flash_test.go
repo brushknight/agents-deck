@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"math/rand"
 	"strings"
 	"testing"
@@ -76,7 +77,7 @@ func TestProbe(t *testing.T) {
 		if err != nil {
 			t.Fatalf("usb=%v: %v", usb, err)
 		}
-		want := Chip{Name: "ESP32-S3", MAC: "11:22:33:44:55:66", FlashSize: 4 << 20}
+		want := flasher.Chip{Name: "ESP32-S3", MAC: "11:22:33:44:55:66", FlashSize: 4 << 20}
 		if chip != want {
 			t.Errorf("usb=%v: %+v, want %+v", usb, chip, want)
 		}
@@ -231,7 +232,7 @@ func TestNeverSyncs(t *testing.T) {
 			b := newFakeBoard()
 			c.setup(b)
 			_, err := Probe(context.Background(), b)
-			if !errors.Is(err, ErrNoBootloader) {
+			if !errors.Is(err, flasher.ErrNoBootloader) {
 				t.Fatalf("got %v, want ErrNoBootloader", err)
 			}
 			if !strings.Contains(err.Error(), "hold BOOT, press and release RST") || !strings.Contains(err.Error(), c.want) {

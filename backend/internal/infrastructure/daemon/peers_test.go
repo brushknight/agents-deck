@@ -10,10 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
-	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 )
 
 // The marker is in each message's body; it must reach neither an event nor
@@ -52,10 +53,10 @@ func watchLog(t *testing.T, log *traffic.Log) *seen {
 
 func peerDaemon(t *testing.T) (*Daemon, *traffic.Log, *seen) {
 	st := store.New(nil, "test", "0")
-	st.Add(&store.Entry{SessionID: "5e55a000-0000-4000-8000-000000000001", A: model.Agent{ID: "lead01", Title: "Garden Lead", Tool: "claude"}})
-	st.Add(&store.Entry{SessionID: "5e55a000-0000-4000-8000-000000000002", A: model.Agent{ID: "eng001", Title: "Seed Sorter", Tool: "claude"}})
-	st.Add(&store.Entry{A: model.Agent{ID: "twin01", Title: "Twin", Tool: "claude"}})
-	st.Add(&store.Entry{A: model.Agent{ID: "twin02", Title: "Twin", Tool: "claude"}})
+	st.Add(&sessions.Entry{SessionID: "5e55a000-0000-4000-8000-000000000001", A: model.Agent{ID: "lead01", Title: "Garden Lead", Tool: "claude"}})
+	st.Add(&sessions.Entry{SessionID: "5e55a000-0000-4000-8000-000000000002", A: model.Agent{ID: "eng001", Title: "Seed Sorter", Tool: "claude"}})
+	st.Add(&sessions.Entry{A: model.Agent{ID: "twin01", Title: "Twin", Tool: "claude"}})
+	st.Add(&sessions.Entry{A: model.Agent{ID: "twin02", Title: "Twin", Tool: "claude"}})
 	d := &Daemon{Store: st}
 	d.startPeers()
 	t.Cleanup(func() { claude.PeerMessage = nil })
@@ -92,15 +93,19 @@ func TestPeerMessages(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	_ = os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
-	d.Store.Update("eng001", func(e *store.Entry) bool { e.Transcript = path; return false })
-	d.Store.Each(func(e *store.Entry) bool {
+	d.Store.Update("eng001", func(e *sessions.Entry) bool { e.Transcript = path; return false })
+	d.Store.Each(func(e *sessions.Entry) bool {
 		if e.Transcript != "" {
 			claude.Tail(e.Transcript, e.TranscriptTail).Apply(e)
 		}
 		return false
 	})
 	// Re-reading the whole transcript (a restart, a replaced file) counts nothing again.
-	d.Store.Update("eng001", func(e *store.Entry) bool { e.Offset, e.Pending = 0, ""; claude.Tail(e.Transcript, e.TranscriptTail).Apply(e); return false })
+	d.Store.Update("eng001", func(e *sessions.Entry) bool {
+		e.Offset, e.Pending = 0, ""
+		claude.Tail(e.Transcript, e.TranscriptTail).Apply(e)
+		return false
+	})
 
 	senders := []string{}
 	for _, e := range waitEvents(t, got, 4) {
@@ -122,12 +127,12 @@ func TestPeerMessagesOff(t *testing.T) {
 	d, log, got := peerDaemon(t)
 	var on atomic.Bool
 	d.CountMessages(log, on.Load)
-	d.peerMessage(&store.Entry{A: model.Agent{ID: "eng001"}}, claude.Peer{ID: "00000000-0000-4000-8000-0000000000b1", PID: 4242, At: time.Now().Add(time.Second)})
+	d.peerMessage(&sessions.Entry{A: model.Agent{ID: "eng001"}}, claude.Peer{ID: "00000000-0000-4000-8000-0000000000b1", PID: 4242, At: time.Now().Add(time.Second)})
 	if r := waitEvents(t, got, 1); len(r) != 0 {
 		t.Errorf("off, yet counted: %+v", r)
 	}
 	on.Store(true)
-	d.peerMessage(&store.Entry{A: model.Agent{ID: "eng001"}}, claude.Peer{ID: "00000000-0000-4000-8000-0000000000b2", PID: 4242, At: time.Now().Add(time.Second)})
+	d.peerMessage(&sessions.Entry{A: model.Agent{ID: "eng001"}}, claude.Peer{ID: "00000000-0000-4000-8000-0000000000b2", PID: 4242, At: time.Now().Add(time.Second)})
 	if r := waitEvents(t, got, 1); len(r) != 1 || r[0].From != "lead01" {
 		t.Errorf("on: %+v", r)
 	}

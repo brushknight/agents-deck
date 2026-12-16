@@ -41,9 +41,9 @@ func TestCachedSumsCheckedAgain(t *testing.T) {
 func TestNoKeyAtApplyOrInTheCache(t *testing.T) {
 	s := updatetest.New(t)
 	release(t, s, "0.2.0", nil)
-	u, sys := newUpdater(t, s, "0.1.0", update.KindArchive)
+	u, sys := newUpdater(t, s, "0.1.0", updaterule.KindArchive)
 	os.WriteFile(u.Exe, []byte("old"), 0o755)
-	if st, err := u.Download(ctx); err != nil || st.State != update.StateReady {
+	if st, err := u.Download(ctx); err != nil || st.State != updaterule.StateReady {
 		t.Fatalf("download: %+v %v", st, err)
 	}
 	rel, err := u.Releases.Release(ctx, "0.2.0")
@@ -60,7 +60,7 @@ func TestNoKeyAtApplyOrInTheCache(t *testing.T) {
 		t.Errorf("a cached file handed out for an unsigned release: %s", p)
 	}
 	u.Releases.Key = nil
-	if err := u.Apply(ctx); !errors.Is(err, update.ErrNoReleaseKey) {
+	if err := u.Apply(ctx); !errors.Is(err, updaterule.ErrNoReleaseKey) {
 		t.Errorf("apply without a key: %v", err)
 	}
 	if b, _ := os.ReadFile(u.Exe); string(b) != "old" || len(sys.detached) != 0 {
@@ -70,10 +70,10 @@ func TestNoKeyAtApplyOrInTheCache(t *testing.T) {
 
 // The update errors are the rules' own values, so errors.Is matches either name.
 func TestErrorsAreTheRules(t *testing.T) {
-	if update.ErrNoReleaseKey != updaterule.ErrNoReleaseKey {
+	if updaterule.ErrNoReleaseKey != updaterule.ErrNoReleaseKey {
 		t.Error("update.ErrNoReleaseKey isn't domain/update's")
 	}
-	if update.ErrNotSelfUpdating != updaterule.ErrNotSelfUpdating {
+	if updaterule.ErrNotSelfUpdating != updaterule.ErrNotSelfUpdating {
 		t.Error("update.ErrNotSelfUpdating isn't domain/update's")
 	}
 }

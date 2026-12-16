@@ -10,6 +10,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -65,7 +66,7 @@ func TestHandoff(t *testing.T) {
 	view.Accounts = deck.AccountFunc(accounts.Of)
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	id := store.NewID()
-	st.Add(&store.Entry{Session: store.Tmux("a-" + id), SessionID: sid, Transcript: src, Account: "work",
+	st.Add(&sessions.Entry{Session: sessions.Tmux("a-" + id), SessionID: sid, Transcript: src, Account: "work",
 		A: model.Agent{ID: id, Tool: "claude", Status: model.Error, Cwd: dir, Folder: filepath.Base(dir)}})
 	if err := tmux.NewSession("a-"+id, dir, nil, []string{"sleep", "60"}); err != nil { // the out-of-usage Claude
 		t.Fatal(err)

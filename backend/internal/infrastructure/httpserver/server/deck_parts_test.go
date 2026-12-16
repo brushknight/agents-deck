@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // addLiveCtl is a controller that can add sessions started by hand.
@@ -67,7 +68,7 @@ func TestDeck_MagicViewKeeps16(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		ids = append(ids, `"a`+strconv.Itoa(i)+`"`)
 	}
-	g := devices.Device{Name: giver.Name, Scope: devices.Act} // as an act board
+	g := devices.Device{Name: giver.Name, Scope: access.Act} // as an act board
 	if code, out := asDevice(s, g, "POST", "/v1/magic/view", []byte(`{"ids": [`+strings.Join(ids, ",")+`]}`)); code != http.StatusNoContent {
 		t.Fatalf("%d %s", code, out)
 	}

@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/releases"
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
@@ -31,7 +32,7 @@ const linuxRestart = `systemctl --user try-restart --no-block agents-deck.servic
 // in the release's zip, after checking the new one's signature: it must
 // verify, and when the running app is signed with a Developer ID the new one
 // must be signed by the same team.
-func (u *Updater) applyApp(ctx context.Context, rel *Release, zip string) error {
+func (u *Updater) applyApp(ctx context.Context, rel *releases.Release, zip string) error {
 	bundle := appBundleOf(u.Exe)
 	if bundle == "" {
 		return fmt.Errorf("%s isn't inside an app bundle", u.Exe)
@@ -154,7 +155,7 @@ func appExecutable(bundle string) string {
 
 // applyArchive replaces agentctl in place (and on Linux the tray app's
 // folder, when there is one and the release has it), then restarts the service.
-func (u *Updater) applyArchive(ctx context.Context, rel *Release, files map[string]string) error {
+func (u *Updater) applyArchive(ctx context.Context, rel *releases.Release, files map[string]string) error {
 	stage, err := os.MkdirTemp(filepath.Dir(u.Exe), ".agentctl-update-")
 	if err != nil {
 		return fmt.Errorf("can't write next to %s: %w", u.Exe, err)

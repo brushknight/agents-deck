@@ -18,6 +18,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bridges"
+	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
@@ -54,8 +55,8 @@ type Service struct {
 	Base    string // DefaultBase, or a test server
 	HTTP    *http.Client
 	Bot     func(token string) botapi.BotAPI // the Bot API for a token; nil: API, with Base and HTTP
-	Deliver func(agent, text string) (Result, error)
-	Agent   func(id string) (AgentInfo, bool)
+	Deliver func(agent, text string) (chatrule.Delivery, error)
+	Agent   func(id string) (chatrule.AgentInfo, bool)
 	InQueue func(agent, id string) (int, bool)
 	Limit   int
 	Logf    func(format string, args ...any)
@@ -349,7 +350,7 @@ func (s *Service) poll(ctx context.Context, id string, r *run) {
 			break
 		}
 		s.setErr(r, err.Error())
-		if errors.Is(err, ErrUnauthorized) {
+		if errors.Is(err, botapi.ErrUnauthorized) {
 			s.logf("telegram %s: %v", id, err)
 			return
 		}
@@ -406,16 +407,16 @@ type BridgeStatus struct {
 	Chats []ChatStatus `json:"chats,omitempty"`
 	// Alerts: every open alert (6 failed tries in an hour from one account
 	// or group, or more than 20 from anyone), oldest first.
-	Alerts []Sender `json:"alerts,omitempty"`
+	Alerts []chatrule.Sender `json:"alerts,omitempty"`
 	// Blocked: senders ignored now with no open alert (acknowledged, or
 	// denied), soonest to lift first. Only on this handler, never on /v1.
-	Blocked []Sender `json:"blocked,omitempty"`
-	Pending int      `json:"pending,omitempty"`
-	Held    int      `json:"held,omitempty"`
-	Waiting int      `json:"waiting,omitempty"`
-	Error   string   `json:"error,omitempty"`
-	Inbox   string   `json:"inbox"`
-	Ignored int      `json:"ignored,omitempty"` // messages from other accounts, dropped (since the service started)
+	Blocked []chatrule.Sender `json:"blocked,omitempty"`
+	Pending int               `json:"pending,omitempty"`
+	Held    int               `json:"held,omitempty"`
+	Waiting int               `json:"waiting,omitempty"`
+	Error   string            `json:"error,omitempty"`
+	Inbox   string            `json:"inbox"`
+	Ignored int               `json:"ignored,omitempty"` // messages from other accounts, dropped (since the service started)
 	// IgnoredToday: the same, today only.
 	IgnoredToday int `json:"ignoredToday,omitempty"`
 	// PairUntil: while a pairing code waits for /start, when it runs out (the code itself is only in setup's or pair's answer).

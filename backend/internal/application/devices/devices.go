@@ -18,18 +18,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
-// Scope is what a device may do (access.Scope).
-type Scope = access.Scope
-
-const (
-	View  = access.View  // state and events
-	Act   = access.Act   // also answer, focus, interrupt, move, order, hats
-	Admin = access.Admin // also dismiss, resume, restore, add live sessions
-)
-
-// ParseScope reads a scope's name (access.ParseScope).
-func ParseScope(v string) (Scope, error) { return access.ParseScope(v) }
-
 // Kinds of device.
 const (
 	Network = "network" // TLS with a client certificate (panel, phone)
@@ -41,16 +29,16 @@ const (
 // machines are trusted", read as full control at once (start, stop and move
 // agents). Still an open question ("admin on join"): if the answer is no,
 // this becomes Act and nothing else changes.
-var NodeJoinScope = Admin
+var NodeJoinScope = access.Admin
 
 // Device is one registry entry.
 type Device struct {
-	Name     string    `json:"name"`
-	Kind     string    `json:"kind"`
-	Scope    Scope     `json:"scope"`
-	Created  time.Time `json:"created"`
-	LastSeen time.Time `json:"lastSeen,omitzero"`
-	Revoked  bool      `json:"revoked,omitempty"`
+	Name     string       `json:"name"`
+	Kind     string       `json:"kind"`
+	Scope    access.Scope `json:"scope"`
+	Created  time.Time    `json:"created"`
+	LastSeen time.Time    `json:"lastSeen,omitzero"`
+	Revoked  bool         `json:"revoked,omitempty"`
 
 	// As is who the device stands for when it is not itself: an MCP
 	// client's token and the agent it calls from. Never saved.
@@ -190,12 +178,14 @@ func (m Magic) WithDefaults() Magic {
 // counts as the owner's consent. Never over Wi-Fi or the network listener,
 // and never a revoked board.
 type AutoApprove struct {
-	USB   bool  `json:"usb"`
-	Scope Scope `json:"scope"`
+	USB   bool         `json:"usb"`
+	Scope access.Scope `json:"scope"`
 }
 
 // DefaultSettings: boards plugged in over USB are approved with scope act.
-func DefaultSettings() Settings { return Settings{AutoApprove: AutoApprove{USB: true, Scope: Act}} }
+func DefaultSettings() Settings {
+	return Settings{AutoApprove: AutoApprove{USB: true, Scope: access.Act}}
+}
 
 func (r *Registry) settingsPath() string {
 	return strings.TrimSuffix(r.Path, ".json") + "-settings.json"
@@ -203,7 +193,7 @@ func (r *Registry) settingsPath() string {
 
 type pairCode struct {
 	name    string
-	scope   Scope
+	scope   access.Scope
 	expires time.Time
 }
 
@@ -225,8 +215,8 @@ func (r *Registry) load() {
 	}
 	r.set = DefaultSettings()
 	setErr := r.Files.ReadJSON(r.settingsPath(), &r.set)
-	if r.set.AutoApprove.Scope != View && r.set.AutoApprove.Scope != Act {
-		r.set.AutoApprove.Scope = Act
+	if r.set.AutoApprove.Scope != access.View && r.set.AutoApprove.Scope != access.Act {
+		r.set.AutoApprove.Scope = access.Act
 	}
 	if errors.Is(devErr, statefile.ErrSetAside) || errors.Is(setErr, statefile.ErrSetAside) {
 		// A broken file never widens access: without the list, a revoked
@@ -251,8 +241,8 @@ func (r *Registry) Settings() Settings {
 
 // SetAutoApprove turns approving boards plugged in over USB on or off, and
 // sets the scope they get: view or act (admin is always given by hand).
-func (r *Registry) SetAutoApprove(on bool, scope Scope) error {
-	if scope != View && scope != Act {
+func (r *Registry) SetAutoApprove(on bool, scope access.Scope) error {
+	if scope != access.View && scope != access.Act {
 		return errors.New("boards approved automatically get view or act; admin is given by hand (agentctl devices scope)")
 	}
 	r.mu.Lock()
@@ -330,7 +320,7 @@ func (r *Registry) AutoApproveUSB(name string) (Device, bool, error) {
 	}
 	d.Approved, d.Scope = true, r.set.AutoApprove.Scope
 	if err := r.save(); err != nil {
-		d.Approved, d.Scope = false, View
+		d.Approved, d.Scope = false, access.View
 		return *d, false, err
 	}
 	return *d, true, nil
@@ -371,7 +361,7 @@ func (r *Registry) Get(name string) (Device, bool) {
 
 // AddNetwork records a network device's new certificate. Pairing a name again
 // replaces its certificate (the old one stops working).
-func (r *Registry) AddNetwork(name string, scope Scope, certSerial, certFingerprint string) error {
+func (r *Registry) AddNetwork(name string, scope access.Scope, certSerial, certFingerprint string) error {
 	if err := ValidName(name); err != nil {
 		return err
 	}
@@ -389,7 +379,7 @@ func (r *Registry) AddNetwork(name string, scope Scope, certSerial, certFingerpr
 // AddNode records a machine that joined (kind node) with the certificate
 // this machine's CA signed for it. A name already used by another kind of
 // device is refused; joining again replaces the node's certificate.
-func (r *Registry) AddNode(name string, scope Scope, certSerial, certFingerprint string) error {
+func (r *Registry) AddNode(name string, scope access.Scope, certSerial, certFingerprint string) error {
 	if err := ValidName(name); err != nil {
 		return err
 	}
@@ -470,7 +460,7 @@ func (r *Registry) Board(boardID, typ, firmware string) (Device, error) {
 	for i := 2; r.devices[name] != nil; i++ {
 		name = fmt.Sprintf("%s-%d", boardName(typ, boardID), i)
 	}
-	d := &Device{Name: name, Kind: Serial, Scope: View, Created: time.Now().UTC(), BoardID: boardID, Type: typ, Firmware: firmware}
+	d := &Device{Name: name, Kind: Serial, Scope: access.View, Created: time.Now().UTC(), BoardID: boardID, Type: typ, Firmware: firmware}
 	r.devices[name] = d
 	return *d, r.save()
 }
@@ -552,7 +542,7 @@ func (r *Registry) SetWifiOwn(name string, own bool) error {
 }
 
 // SetScope changes what a device may do.
-func (r *Registry) SetScope(name string, s Scope) error {
+func (r *Registry) SetScope(name string, s access.Scope) error {
 	return r.update(name, func(d *Device) error { d.Scope = s; return nil })
 }
 
@@ -604,7 +594,7 @@ const PairingCodeTTL = 2 * time.Minute
 
 // NewPairingCode returns a one-time code that lets a device ask for a
 // certificate under name, with scope.
-func (r *Registry) NewPairingCode(name string, scope Scope, code string) error {
+func (r *Registry) NewPairingCode(name string, scope access.Scope, code string) error {
 	if err := ValidName(name); err != nil {
 		return err
 	}
@@ -622,7 +612,7 @@ func (r *Registry) NewPairingCode(name string, scope Scope, code string) error {
 }
 
 // RedeemPairingCode spends a code: the name and scope it was issued for.
-func (r *Registry) RedeemPairingCode(code string, equal func(a, b string) bool) (string, Scope, bool) {
+func (r *Registry) RedeemPairingCode(code string, equal func(a, b string) bool) (string, access.Scope, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.load()

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	machinerule "github.com/brushknight/agents-deck/backend/internal/domain/machine"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
@@ -337,7 +338,7 @@ func (s deckCalls) boardCheck(d devices.Device, method, route string, m bus.Mess
 
 // boardRefused refuses board d a call beyond its scope, as the route did:
 // one audit line, and the board's name and scope in the words.
-func (s deckCalls) boardRefused(d devices.Device, method, p string, need devices.Scope) (int, []byte) {
+func (s deckCalls) boardRefused(d devices.Device, method, p string, need access.Scope) (int, []byte) {
 	s.AuditRefused(d, method, p, need)
 	b, _ := json.Marshal(map[string]string{"error": d.Name + " may " + string(d.Scope) + ", this needs " + string(need)})
 	return http.StatusForbidden, b

@@ -9,6 +9,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/pets"
 )
 
 // rig is a book on a fake clock with one agent, "a1".
@@ -29,7 +30,7 @@ func newRig(t *testing.T, path string) *rig {
 }
 
 func (r *rig) feed() bool {
-	return r.b.Feed([]Sight{{ID: "a1", Session: r.sess, Tokens: model.Tokens{Input: r.tok / 2, Output: r.tok - r.tok/2, CacheRead: 9_000_000}, Status: r.st}})
+	return r.b.Feed([]pets.Sight{{ID: "a1", Session: r.sess, Tokens: model.Tokens{Input: r.tok / 2, Output: r.tok - r.tok/2, CacheRead: 9_000_000}, Status: r.st}})
 }
 
 func (r *rig) eat(n int64) { r.tok += n; r.feed() }
@@ -51,36 +52,36 @@ func TestLevels(t *testing.T) {
 		level int
 		stage string
 	}{
-		{0, 0, Egg}, {49_999, 0, Egg}, {50_000, 1, Baby}, {62_500, 2, Baby}, {122_070, 5, Kid},
-		{372_529, 10, Grown}, {3_469_447, 20, Strong}, {32_311_743, 30, Mighty}, {300_926_554, 40, Legend},
+		{0, 0, pets.Egg}, {49_999, 0, pets.Egg}, {50_000, 1, pets.Baby}, {62_500, 2, pets.Baby}, {122_070, 5, pets.Kid},
+		{372_529, 10, pets.Grown}, {3_469_447, 20, pets.Strong}, {32_311_743, 30, pets.Mighty}, {300_926_554, 40, pets.Legend},
 	} {
-		lv, next := LevelOf(c.ate)
-		if lv != c.level || StageOf(lv) != c.stage {
-			t.Errorf("ate %d: level %d %s, want %d %s", c.ate, lv, StageOf(lv), c.level, c.stage)
+		lv, next := pets.LevelOf(c.ate)
+		if lv != c.level || pets.StageOf(lv) != c.stage {
+			t.Errorf("ate %d: level %d %s, want %d %s", c.ate, lv, pets.StageOf(lv), c.level, c.stage)
 		}
-		if next <= c.ate || next != Threshold(lv+1) {
+		if next <= c.ate || next != pets.Threshold(lv+1) {
 			t.Errorf("ate %d: next level at %d", c.ate, next)
 		}
 	}
 	// The design's milestones: kid about 120k, grown 370k, strong 3.5M, mighty 32M, legend 300M.
-	if Threshold(5) != 122_070 || Threshold(40) != 300_926_554 {
-		t.Errorf("thresholds: kid %d, legend %d", Threshold(5), Threshold(40))
+	if pets.Threshold(5) != 122_070 || pets.Threshold(40) != 300_926_554 {
+		t.Errorf("thresholds: kid %d, legend %d", pets.Threshold(5), pets.Threshold(40))
 	}
 }
 
 func TestEatingAndHatching(t *testing.T) {
 	r := newRig(t, "")
-	if p := r.view(); p.Stage != Egg || p.Hearts != 4 || p.Mood != Fed || p.Name != "" || p.NextAt != FirstLevel || p.Ready {
+	if p := r.view(); p.Stage != pets.Egg || p.Hearts != 4 || p.Mood != pets.Fed || p.Name != "" || p.NextAt != pets.FirstLevel || p.Ready {
 		t.Fatalf("a new agent's pet: %+v", p)
 	}
-	if err := r.b.Hatch("a1"); err != ErrNotReady {
+	if err := r.b.Hatch("a1"); err != pets.ErrNotReady {
 		t.Errorf("hatching an egg nobody fed: %v", err)
 	}
 	r.eat(30_000)
 	if p := r.view(); p.Ate != 30_000 || p.Level != 0 || p.Name != "" || p.Ready || p.LevelFrom != 0 {
 		t.Errorf("cracking egg: %+v", p)
 	}
-	if err := r.b.Hatch("a1"); err != ErrNotReady {
+	if err := r.b.Hatch("a1"); err != pets.ErrNotReady {
 		t.Errorf("hatching a cracking egg: %v", err)
 	}
 	// Enough food: ready, but it waits to be seen, eating all the while.
@@ -88,21 +89,21 @@ func TestEatingAndHatching(t *testing.T) {
 	r.wait(3 * time.Hour)
 	r.eat(20_000)
 	p := r.view()
-	if !p.Ready || p.Level != 0 || p.Stage != Egg || p.Name != "" || p.Ate != 75_000 || p.Hat != nil {
+	if !p.Ready || p.Level != 0 || p.Stage != pets.Egg || p.Name != "" || p.Ate != 75_000 || p.Hat != nil {
 		t.Fatalf("ready egg: %+v", p)
 	}
 	r.hatch()
 	p = r.view()
-	if p.Ready || p.Level != 2 || p.Stage != Baby || p.Name == "" || !p.HatchedAt.Equal(r.at) ||
+	if p.Ready || p.Level != 2 || p.Stage != pets.Baby || p.Name == "" || !p.HatchedAt.Equal(r.at) ||
 		p.LevelFrom != 62_500 || p.NextAt != 78_125 || p.Hat != nil {
 		t.Fatalf("hatched: %+v", p)
 	}
-	if err := r.b.Hatch("a1"); err != ErrNotReady {
+	if err := r.b.Hatch("a1"); err != pets.ErrNotReady {
 		t.Errorf("hatching twice: %v", err)
 	}
 	name := p.Name
 	r.eat(5_000_000)
-	if p := r.view(); p.Name != name || p.Stage != Strong || p.Ate != 5_075_000 || p.LevelFrom > p.Ate || p.NextAt <= p.Ate {
+	if p := r.view(); p.Name != name || p.Stage != pets.Strong || p.Ate != 5_075_000 || p.LevelFrom > p.Ate || p.NextAt <= p.Ate {
 		t.Errorf("grown: %+v", p)
 	}
 }
@@ -111,14 +112,14 @@ func TestEatingAndHatching(t *testing.T) {
 // from level 5 (a kid) on.
 func TestMysteryHat(t *testing.T) {
 	r := newRig(t, "")
-	r.eat(Threshold(4))
+	r.eat(pets.Threshold(4))
 	r.hatch()
 	if p := r.view(); p.Level != 4 || p.Hat != nil {
 		t.Fatalf("a baby shows no hat: %+v", p)
 	}
-	r.eat(Threshold(5) - Threshold(4))
+	r.eat(pets.Threshold(5) - pets.Threshold(4))
 	p := r.view()
-	if p.Stage != Kid || p.Hat == nil {
+	if p.Stage != pets.Kid || p.Hat == nil {
 		t.Fatalf("a kid shows its hat: %+v", p)
 	}
 	want := mysteryHat("a1")
@@ -131,7 +132,7 @@ func TestMysteryHat(t *testing.T) {
 	for i := range 2000 {
 		seen[mysteryHat(string(rune('a'+i%26))+string(rune('a'+i/26))).Shape] = true
 	}
-	if len(seen) != len(PetHats) || !seen["devil horns"] {
+	if len(seen) != len(pets.PetHats) || !seen["devil horns"] {
 		t.Errorf("hats rolled: %v", seen)
 	}
 	for _, s := range hats.Shapes {
@@ -158,7 +159,7 @@ func TestLevelSettings(t *testing.T) {
 	// A slower setting never takes a level away.
 	c = Defaults()
 	r.feed()
-	if p := r.view(); p.Level != 3 || p.LevelFrom != Threshold(3) || p.NextAt != Threshold(4) {
+	if p := r.view(); p.Level != 3 || p.LevelFrom != pets.Threshold(3) || p.NextAt != pets.Threshold(4) {
 		t.Errorf("after the levels got slower: %+v", p)
 	}
 }
@@ -189,38 +190,38 @@ func TestHungerAndWaking(t *testing.T) {
 	r.eat(60_000)
 	r.hatch()
 	r.wait(11 * time.Hour)
-	if p := r.view(); p.Hearts != 4 || p.Mood != Fed {
+	if p := r.view(); p.Hearts != 4 || p.Mood != pets.Fed {
 		t.Errorf("11 h: %+v", p)
 	}
 	r.wait(time.Hour)
-	if p := r.view(); p.Hearts != 3 || p.Mood != Fed {
+	if p := r.view(); p.Hearts != 3 || p.Mood != pets.Fed {
 		t.Errorf("12 h: %+v", p)
 	}
 	r.wait(12 * time.Hour)
-	if p := r.view(); p.Hearts != 2 || p.Mood != Hungry {
+	if p := r.view(); p.Hearts != 2 || p.Mood != pets.Hungry {
 		t.Errorf("a day: %+v", p)
 	}
 	r.wait(48 * time.Hour)
-	if p := r.view(); p.Hearts != 0 || p.Mood != Weak {
+	if p := r.view(); p.Hearts != 0 || p.Mood != pets.Weak {
 		t.Errorf("three days: %+v", p)
 	}
 	r.wait(4 * 24 * time.Hour)
 	p := r.view()
-	if p.Mood != Asleep || p.Level != 1 {
+	if p.Mood != pets.Asleep || p.Level != 1 {
 		t.Errorf("a week: %+v", p)
 	}
 	// Views between looks count the time too, without a Feed.
 	r.at = r.at.Add(time.Hour)
-	if p := r.view(); p.Mood != Asleep {
+	if p := r.view(); p.Mood != pets.Asleep {
 		t.Errorf("view: %+v", p)
 	}
 	// Any food wakes it to two hearts; every 20k brings one more.
 	r.eat(1)
-	if p := r.view(); p.Hearts != 2 || p.Mood != Hungry || p.Level != 1 {
+	if p := r.view(); p.Hearts != 2 || p.Mood != pets.Hungry || p.Level != 1 {
 		t.Errorf("woken: %+v", p)
 	}
 	r.eat(39_999)
-	if p := r.view(); p.Hearts != 4 || p.Mood != Fed {
+	if p := r.view(); p.Hearts != 4 || p.Mood != pets.Fed {
 		t.Errorf("fed again: %+v", p)
 	}
 }
@@ -264,7 +265,7 @@ func TestOff(t *testing.T) {
 	on = false
 	r.wait(10 * 24 * time.Hour)
 	on = true
-	if p := r.view(); p.Mood != Fed || p.Hearts != 4 {
+	if p := r.view(); p.Mood != pets.Fed || p.Hearts != 4 {
 		t.Errorf("after 10 days off: %+v", p)
 	}
 }
@@ -285,7 +286,7 @@ func TestSavedAndForgotten(t *testing.T) {
 		t.Errorf("after a restart: %+v", p)
 	}
 	// Names differ between pets while there are names left.
-	r2.b.Feed([]Sight{{ID: "a1", Session: "s1", Tokens: model.Tokens{Input: 70_000}}, {ID: "b2", Tokens: model.Tokens{Input: 60_000}}})
+	r2.b.Feed([]pets.Sight{{ID: "a1", Session: "s1", Tokens: model.Tokens{Input: 70_000}}, {ID: "b2", Tokens: model.Tokens{Input: 60_000}}})
 	if err := r2.b.Hatch("b2"); err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +295,7 @@ func TestSavedAndForgotten(t *testing.T) {
 	}
 	// An agent gone for a month loses its pet.
 	r2.at = r2.at.Add(31 * 24 * time.Hour)
-	r2.b.Feed([]Sight{{ID: "b2", Tokens: model.Tokens{Input: 60_000}}})
+	r2.b.Feed([]pets.Sight{{ID: "b2", Tokens: model.Tokens{Input: 60_000}}})
 	if p := r2.b.View(model.Agent{ID: "a1"}); p.Ate != 0 {
 		t.Errorf("forgotten pet: %+v", p)
 	}
@@ -320,7 +321,7 @@ func TestSettings(t *testing.T) {
 		{`{"pets":{"on":true,"firstLevel":5,"step":9}}`, Config{true, 50_000, 1.25}},
 	} {
 		os.WriteFile(cfg, []byte(x.json), 0o600)
-		if AlwaysOn { // pets can't be turned off for now: "off" reads as on
+		if pets.AlwaysOn { // pets can't be turned off for now: "off" reads as on
 			x.want.On = true
 		}
 		if c := get(); c != x.want {
@@ -347,7 +348,7 @@ func TestOlderPetGetsItsHat(t *testing.T) {
 	r.tok = 200_000
 	r.feed()
 	p := r.view()
-	if p.Name != "Nib" || p.Ready || p.Stage != Kid || p.Hat == nil || p.Hat.Shape != mysteryHat("a1").Shape {
+	if p.Name != "Nib" || p.Ready || p.Stage != pets.Kid || p.Hat == nil || p.Hat.Shape != mysteryHat("a1").Shape {
 		t.Errorf("older pet: %+v", p)
 	}
 }

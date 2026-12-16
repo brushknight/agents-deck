@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cmux"
@@ -121,7 +120,7 @@ func (d *Daemon) syncCmux(list []cmux.Session) {
 	}
 	for id, s := range want {
 		if _, ok := d.Store.Get(id); !ok {
-			e := &store.Entry{External: true, Session: store.Cmux(s.Surface)}
+			e := &sessions.Entry{External: true, Session: sessions.Cmux(s.Surface)}
 			e.A = model.Agent{ID: id, Tool: "claude", External: true, App: "cmux", Status: model.Idle,
 				Title: filepath.Base(s.Cwd), Cwd: s.Cwd, Folder: filepath.Base(s.Cwd)}
 			d.Store.Add(e)
@@ -156,7 +155,7 @@ func (d *Daemon) syncCmux(list []cmux.Session) {
 // ---- actions --------------------------------------------------------------
 
 // cmuxHide keeps a cmux agent off the board until its state changes.
-func (d *Daemon) cmuxHide(e store.Entry) {
+func (d *Daemon) cmuxHide(e sessions.Entry) {
 	at := float64(1 << 62)
 	if list, err := d.cmuxSessions(); err == nil {
 		for _, s := range list {

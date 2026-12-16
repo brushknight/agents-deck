@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // The C firmware kit's board_sim (firmware/deck-link/test/host) against the
@@ -51,7 +51,7 @@ func TestFirmwareKitAgainstTheDeck(t *testing.T) {
 			approved = true
 			go func() {
 				_ = srv.Devices.Approve("oled-tile-001122")
-				_ = srv.Devices.SetScope("oled-tile-001122", devices.Act)
+				_ = srv.Devices.SetScope("oled-tile-001122", access.Act)
 			}()
 		}
 	}

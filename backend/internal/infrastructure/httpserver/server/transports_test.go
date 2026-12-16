@@ -11,19 +11,10 @@ import (
 
 // MCP (infrastructure/mcp) and Deck Link's commands (infrastructure/decklink)
 // run over this server, as the app wires them (Handlers.mcp,
-// decklink.ServerDeck). These tests drive them through the names they had
-// when both lived here.
+// decklink.ServerDeck). These helpers drive them the way the app does.
 
-type (
-	mcpArgs     = map[string]any
-	mcpAgentRow = mcp.AgentRow
-)
-
-const (
-	AgentHeader   = mcp.AgentHeader
-	SessionHeader = mcp.SessionHeader
-	MCPProtocol   = mcp.MCPProtocol
-)
+// mcpArgs is a tool call's arguments.
+type mcpArgs = map[string]any
 
 // JSON-RPC's error codes, as MCP answers them.
 const (

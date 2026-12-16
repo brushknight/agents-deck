@@ -10,6 +10,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/launcher"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -42,7 +43,7 @@ type Lifecycle struct {
 	AutoRestore func() bool
 	// Watched is the answer for an agent the deck doesn't run (a session
 	// started by hand, a thread of another app): it can't be resumed here.
-	Watched func(store.Entry) error
+	Watched func(sessions.Entry) error
 	// Audit records each restart's outcome (the audit log); nil: only the log.
 	Audit func(model.RestartResult)
 
@@ -75,7 +76,7 @@ func (d *Lifecycle) Resume(id string) error {
 	if err := d.Server.Start(e.TmuxName, e.A.Cwd, d.Commands.Env(id), d.Commands.Claude(explicitTitle(e), d.Commands.AccountOf(e.Account, e.Transcript), []string{"--resume", e.SessionID})); err != nil {
 		return err
 	}
-	d.Store.Update(id, func(e *store.Entry) bool {
+	d.Store.Update(id, func(e *sessions.Entry) bool {
 		e.Apply(agent.Launched)
 		e.Menu = false
 		e.A.Lost = false
@@ -90,7 +91,7 @@ func (d *Lifecycle) Adopt() {
 	live := d.Server.Sessions()
 	server := d.Server.Running()
 	var lost []string
-	d.Store.Each(func(e *store.Entry) bool {
+	d.Store.Each(func(e *sessions.Entry) bool {
 		if e.External {
 			return false
 		}
@@ -110,7 +111,7 @@ func (d *Lifecycle) Adopt() {
 
 // explicitTitle is the agent's title when the user chose it; "" lets
 // Claude's own title show through.
-func explicitTitle(e store.Entry) string {
+func explicitTitle(e sessions.Entry) string {
 	if e.TitleSet {
 		return e.A.Title
 	}

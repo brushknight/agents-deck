@@ -12,10 +12,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 )
 
-// Info describes a serial port as the system lists it. Listing never opens
-// the port. It is the port's type (serialports.Info).
-type Info = serialports.Info
-
 // Port is an open serial port.
 //
 // Read returns ErrTimeout when no byte arrived within the read timeout (zero,
@@ -37,7 +33,7 @@ var ErrUnsupported = errors.New("serial ports aren't supported on this platform 
 
 // List enumerates the serial ports, sorted by path. It never opens a port.
 // It is the serialports.List adapter.
-func List() ([]Info, error) {
+func List() ([]serialports.Info, error) {
 	out, err := list()
 	for i := range out {
 		out[i].VID, out[i].PID = normID(out[i].VID), normID(out[i].PID)
@@ -68,19 +64,16 @@ func Likely(vid, pid string) string {
 	return ""
 }
 
-// LikelyName is Likely in words, for people.
-func LikelyName(likely string) string { return serialports.LikelyName(likely) }
-
 // Lookup returns what List knows about path (only Path set when it isn't
 // listed).
-func Lookup(path string) Info {
+func Lookup(path string) serialports.Info {
 	ports, _ := List()
 	for _, p := range ports {
 		if p.Path == path || strings.EqualFold(p.Path, path) {
 			return p
 		}
 	}
-	return Info{Path: path}
+	return serialports.Info{Path: path}
 }
 
 // normID turns "0x303A", "303A" or "12346" (decimal from ioreg is converted by

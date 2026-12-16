@@ -13,13 +13,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
-// Restarter restarts agents on their own conversation, so their connectors
-// and tools load again (daemon.Daemon, or demo.Demo with its simulated
-// agents). A restart always resumes the agent's session; it never starts a
-// new one. The routes send the agent service's restart commands
-// (services/agent, restart_page.go) as the caller the listener checked.
-type Restarter = controller.RestartLog
-
 // restarts is Restarter as the agent service asks for it.
 func (a *Admin) restarts() controller.RestartLog { return a.Restarter }
 

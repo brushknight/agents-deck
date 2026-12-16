@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/app"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
@@ -95,7 +95,7 @@ func appConfig(cfg fileConfig, demo, still bool, fixture, logFile, host, self st
 		Version: version, Host: host, Self: self,
 		Daemon: cfg.Config, LocalAddr: cfg.LocalAddr, DeviceAddr: cfg.DeviceAddr, CPUGuard: cfg.CPUGuard,
 		MachineName: cfg.MachineName, ConfigProblem: cfg.problem(),
-		LinkPorts:  func() []decklink.PortConfig { return loadConfig().Link.Ports },
+		LinkPorts:  func() []boardlink.PortConfig { return loadConfig().Link.Ports },
 		OnAway:     func() string { return loadConfig().OnAway },
 		EditConfig: applyConfigEdit,
 		LANIPs:     lanIPs,

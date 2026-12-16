@@ -17,8 +17,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // sources are the folders the daemon and agentctl are built from: a route
@@ -87,8 +86,8 @@ var methodPath = regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE) (/v1/\S*)$`)
 var notRoutes = map[string]string{
 	"/v1/":                               "a prefix: the socket hands /v1/ to the API; the diagnostics keep /v1/ paths",
 	"/v1/agents/":                        "a prefix: agent paths are built from it",
-	"/v1/live/":                          "a prefix (NeedScope)",
-	"/v1/links/":                         "a prefix (NeedScope, the MCP link tools)",
+	"/v1/live/":                          "a prefix: adding a live session (Deck Link, MCP, agentctl)",
+	"/v1/links/":                         "a prefix: the MCP link tools",
 	"/v1/firmware/":                      "a prefix: a board's firmware download (below)",
 	"GET /v1/firmware/{board}/{version}": "a board's firmware download, served before the mux (DeviceFirmware); boards only",
 	"/v1/pair":                           "POST /v1/pair, served before the certificate check: TestAuditMore pins it",
@@ -206,13 +205,16 @@ func patternRE(pattern string) *regexp.Regexp {
 	return regexp.MustCompile("^" + regexp.MustCompile(`\\\{[a-z]+\\\}`).ReplaceAllString(regexp.QuoteMeta(pattern), `[^/]+`) + "$")
 }
 
-// The scope each /v1 route needs (NeedScope), and what a view, an act and
-// an admin caller get from it on the network listener (a paired device).
+// The scope each /v1 route needs (the server's Need: its command's or
+// query's on the bus; the golden's column keeps its old heading,
+// NeedScope), and what a view, an act and an admin caller get from it on
+// the network listener (a paired device).
 // Each cell is a fresh deck, so the cells don't depend on each other. (Deck
 // Link, MCP and Telegram send their commands on the bus: the link, MCP and
 // Telegram tests pin their scopes.)
 func TestRouteScopes(t *testing.T) {
 	routes := v1Routes(t)
+	need := newDeck(t, false).srv.Need
 	if len(routes) < 30 {
 		t.Fatalf("found only %d /v1 routes in %v", len(routes), sources)
 	}
@@ -225,7 +227,7 @@ func TestRouteScopes(t *testing.T) {
 			continue
 		}
 		method, path := pathFor(route)
-		fmt.Fprintf(&b, "%-42s %-6s |", route, server.NeedScope(method, path))
+		fmt.Fprintf(&b, "%-42s %-6s |", route, need(method, path))
 		for _, sc := range scopes {
 			d := newDeck(t, false)
 			r := httptest.NewRequest(method, path, strings.NewReader(c.body))
@@ -244,8 +246,9 @@ func TestRouteScopes(t *testing.T) {
 			t.Errorf("routeCalls has %s, which the server no longer registers", route)
 		}
 	}
-	// What NeedScope says for paths no route above serves: the scope comes
-	// from the URL's shape, and a write is act unless its path says otherwise.
+	// What Need says for paths no route above serves, or that a route serves
+	// with an odd id: a read is view, a change admin, unless a route's
+	// command says otherwise.
 	b.WriteString("\n# NeedScope for other paths\n")
 	for _, p := range []string{
 		"POST /v1/anything-new", "DELETE /v1/agents/k3f9a2", "PATCH /v1/agents/k3f9a2/rank",
@@ -255,7 +258,7 @@ func TestRouteScopes(t *testing.T) {
 		"GET /v1/firmware/oled-tile/1.0.0", "POST /admin/v1/agents/k3f9a2/restart", "POST /local/agents",
 	} {
 		m, path, _ := strings.Cut(p, " ")
-		fmt.Fprintf(&b, "%-42s %s\n", p, server.NeedScope(m, path))
+		fmt.Fprintf(&b, "%-42s %s\n", p, need(m, path))
 	}
 	check(t, "scopes-http.txt", tidy(b.String()))
 }
@@ -316,7 +319,7 @@ func tools(t *testing.T, d *deck) []tool {
 }
 
 // What each MCP tool answers a view, an act and an admin token: "ok" or
-// its error. Most tools need what their route needs (NeedScope); start_agent, the
+// its error. Most tools need what their route needs (Need); start_agent, the
 // restart tools and the project tools check the scope themselves. Called
 // over /mcp, without a calling agent, and over /local/mcp as an agent (the
 // agent's name in the refusal, mcp:<token>/<agent>, is written mcp:<token>;
@@ -369,11 +372,12 @@ func TestToolScopes(t *testing.T) {
 // (Deck Link, MCP and another machine read an odd path the same way: the
 // link, MCP and node tests pin them.)
 func TestEncodedPathScopes(t *testing.T) {
-	below := map[devices.Scope]devices.Scope{devices.Act: devices.View, devices.Admin: devices.Act}
+	below := map[access.Scope]access.Scope{access.Act: access.View, access.Admin: access.Act}
 	n := 0
+	need := newDeck(t, false).srv.Need
 	for _, route := range v1Routes(t) {
 		method, path := pathFor(route)
-		short, ok := below[server.NeedScope(method, path)]
+		short, ok := below[need(method, path)]
 		if !ok || route == "GET /v1/events" {
 			continue
 		}

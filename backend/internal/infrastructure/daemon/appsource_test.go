@@ -28,8 +28,8 @@ func (s *readLog) Read(transcript string, tail sessions.TranscriptTail) sessions
 
 // oldSession is a Claude agent in an app, 900 bytes into its old session's
 // transcript.
-func oldSession(id, app string, s sessions.Session) *store.Entry {
-	e := &store.Entry{External: true, SessionID: "s-old", Transcript: "/work/old.jsonl", Session: s}
+func oldSession(id, app string, s sessions.Session) *sessions.Entry {
+	e := &sessions.Entry{External: true, SessionID: "s-old", Transcript: "/work/old.jsonl", Session: s}
 	e.Offset, e.Pending = 900, `{"type":"assi`
 	e.A = model.Agent{ID: id, Tool: "claude", App: app, External: true, Status: model.Idle}
 	return e
@@ -42,7 +42,7 @@ func TestAppWatchersReadANewSessionFromItsStart(t *testing.T) {
 		src := &readLog{}
 		d := &Daemon{Store: store.New(nil, "test", "0"), transcripts: src}
 		id := herdrAgentID(sock, "term_1")
-		d.Store.Add(oldSession(id, "herdr", store.Herdr(sock, "w1:p2")))
+		d.Store.Add(oldSession(id, "herdr", sessions.Herdr(sock, "w1:p2")))
 		d.live.reported = []claude.Live{{SessionID: "s-new", Transcript: "/work/new.jsonl"}}
 		snap := herdrSnap("idle", 1)
 		a := &snap[sock].Agents[0]
@@ -65,7 +65,7 @@ func TestAppWatchersReadANewSessionFromItsStart(t *testing.T) {
 		d := &Daemon{Store: store.New(nil, "test", "0"), transcripts: src}
 		d.orca.client = &fakeOrca{}
 		id := orcaAgentID("tab1:leaf1")
-		d.Store.Add(oldSession(id, "orca", store.Orca("term_1", "tab1:leaf1")))
+		d.Store.Add(oldSession(id, "orca", sessions.Orca("term_1", "tab1:leaf1")))
 		d.live.reported = []claude.Live{{SessionID: "s-new", Transcript: "/work/new.jsonl", Cwd: "/work/app"}}
 		d.syncOrca(orcaSnap("working", "", "", 1))
 		e, _ := d.Store.Get(id)
@@ -80,7 +80,7 @@ func TestAppWatchersReadANewSessionFromItsStart(t *testing.T) {
 		src := &readLog{}
 		d := &Daemon{Store: store.New(nil, "test", "0"), transcripts: src}
 		id := cmuxAgentID("S1")
-		d.Store.Add(oldSession(id, "cmux", store.Cmux("S1")))
+		d.Store.Add(oldSession(id, "cmux", sessions.Cmux("S1")))
 		d.syncCmux([]cmux.Session{{ID: "s-new", Surface: "S1", PID: 101, Cwd: "/work/api", Transcript: "/work/new.jsonl", Lifecycle: "running", Updated: 1}})
 		e, _ := d.Store.Get(id)
 		if len(src.reads) != 1 || src.reads[0] != "/work/new.jsonl@0" {

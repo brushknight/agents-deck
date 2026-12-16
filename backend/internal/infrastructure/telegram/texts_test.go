@@ -3,6 +3,8 @@ package telegram
 import (
 	"context"
 	"errors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
+	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"strings"
 	"sync"
 	"testing"
@@ -14,17 +16,17 @@ import (
 func batchOf(n int, files ...string) *Batch {
 	bt := &Batch{}
 	for range n {
-		bt.Messages = append(bt.Messages, Message{Text: "made-up text"})
+		bt.Messages = append(bt.Messages, botapi.Message{Text: "made-up text"})
 	}
 	for _, k := range files {
-		bt.Messages = append(bt.Messages, Message{})
+		bt.Messages = append(bt.Messages, botapi.Message{})
 		bt.Files = append(bt.Files, FileResult{Msg: len(bt.Messages) - 1, Kind: k, Status: "ok"})
 	}
 	return bt
 }
 
 func TestWhatWords(t *testing.T) {
-	captioned := &Batch{Messages: []Message{{Caption: "made-up caption"}}, Files: []FileResult{{Kind: "image", Status: "ok"}}}
+	captioned := &Batch{Messages: []botapi.Message{{Caption: "made-up caption"}}, Files: []FileResult{{Kind: "image", Status: "ok"}}}
 	for _, c := range []struct {
 		bt   *Batch
 		want string
@@ -61,43 +63,43 @@ func TestReplyWords(t *testing.T) {
 	photo := batchWhat(batchOf(0, "image"))
 	gone := errors.New("made-up deck error")
 	for got, want := range map[string]string{
-		txtGot("Night shift", one):                                              "Night shift got your message.",
-		txtGot("Night shift", more):                                             "Night shift got your 2 messages and a photo.",
-		txtGot(someAgent, one):                                                  "Your agent got your message.",
-		txtDelivered("Night shift", one):                                        "Delivered to Night shift · 1 message",
-		txtDelivered("Night shift", more):                                       "Delivered to Night shift · 2 messages and 1 photo",
-		txtDelivered("Night shift", photo):                                      "Delivered to Night shift · 1 photo",
-		txtQueued("Night shift", one, 1):                                        "Night shift is busy. Your message is next in line.",
-		txtQueued("Night shift", two, 1):                                        "Night shift is busy. Your 2 messages are next in line.",
-		txtQueued("Night shift", one, 2):                                        "Night shift is busy. Your message is 2nd in line.",
-		txtQueued("Night shift", more, 3):                                       "Night shift is busy. Your 2 messages and a photo are 3rd in line.",
-		txtQueued("Night shift", one, 11):                                       "Night shift is busy. Your message is 11th in line.",
-		txtHeldNotLinked(one):                                                   "This chat isn't linked any more, so your message is waiting. To send it, link this chat to an agent in agents deck.",
-		txtHeldNoAgent(more):                                                    "No agent gets this chat yet, so your 2 messages and a photo are waiting. To send them, link this chat to an agent in agents deck.",
-		txtHeldEnded("Night shift", two):                                        "Night shift has ended, so your 2 messages are waiting. To send them, link this chat to an agent in agents deck.",
-		txtHeldGone(someAgent, one):                                             "Your agent is no longer on the deck, so your message is waiting. To send it, link this chat to an agent in agents deck.",
-		txtFailed("Night shift", one, ErrAgentStopped):                          "Night shift has ended, so your message is waiting. To send it, link this chat to an agent in agents deck.",
-		txtFailed("Night shift", one, ErrAgentGone):                             "Night shift is no longer on the deck, so your message is waiting. To send it, link this chat to an agent in agents deck.",
-		txtFailed("Night shift", one, ErrNoTyping):                              "The deck can't type into Night shift, so your message is waiting. To send it, link this chat to another agent in agents deck.",
-		txtFailed("Night shift", two, ErrQueueFull):                             "The queue for Night shift is full. Your 2 messages are kept and go when there's room.",
-		txtFailed("Night shift", one, gone):                                     "Couldn't deliver to Night shift just now. Your message is kept: I'll try again in a minute.",
-		txtApproved("Night shift"):                                              "Approved. Send or forward messages here: they go to Night shift.",
-		txtApproved(""):                                                         "Approved. Send or forward messages here: they go to no agent yet (link one in agents deck).",
-		txtApprovedNotAdmin:                                                     "Approved. I'm not an admin of this group, so I only see commands here. Make me an admin: group settings, Administrators, Add Admin, then pick me. Then link it to an agent in agents deck.",
-		txtGroupHelp("Night shift"):                                             "Messages here go to Night shift. /status shows where things stand.",
-		txtLinked("Night shift"):                                                "Linked. Messages here go to Night shift.",
-		txtStatus("Night shift", AgentInfo{Status: "running", Queued: 2}, true): "Night shift is working, 2 waiting.",
-		txtStatus("Night shift", AgentInfo{Status: "idle"}, true):               "Night shift is free.",
-		txtStatus("Night shift", AgentInfo{Status: "waiting"}, true):            "Night shift is waiting on a question.",
-		txtStatus("Night shift", AgentInfo{Ended: true}, true):                  "Night shift has ended. Link this chat to another agent in agents deck.",
-		txtStatus("Night shift", AgentInfo{}, false):                            "Night shift is no longer on the deck. Link this chat to another agent in agents deck.",
-		txtHeldCount(1):                                                         "A message waits here.",
-		txtHeldCount(3):                                                         "3 messages wait here.",
-		txtArriving(1):                                                          "A message is arriving.",
-		txtArriving(2):                                                          "2 messages are arriving.",
-		place(1):                                                                "next",
-		place(22):                                                               "22nd",
-		plural(2, "batch"):                                                      "2 batches",
+		txtGot("Night shift", one):                              "Night shift got your message.",
+		txtGot("Night shift", more):                             "Night shift got your 2 messages and a photo.",
+		txtGot(someAgent, one):                                  "Your agent got your message.",
+		txtDelivered("Night shift", one):                        "Delivered to Night shift · 1 message",
+		txtDelivered("Night shift", more):                       "Delivered to Night shift · 2 messages and 1 photo",
+		txtDelivered("Night shift", photo):                      "Delivered to Night shift · 1 photo",
+		txtQueued("Night shift", one, 1):                        "Night shift is busy. Your message is next in line.",
+		txtQueued("Night shift", two, 1):                        "Night shift is busy. Your 2 messages are next in line.",
+		txtQueued("Night shift", one, 2):                        "Night shift is busy. Your message is 2nd in line.",
+		txtQueued("Night shift", more, 3):                       "Night shift is busy. Your 2 messages and a photo are 3rd in line.",
+		txtQueued("Night shift", one, 11):                       "Night shift is busy. Your message is 11th in line.",
+		txtHeldNotLinked(one):                                   "This chat isn't linked any more, so your message is waiting. To send it, link this chat to an agent in agents deck.",
+		txtHeldNoAgent(more):                                    "No agent gets this chat yet, so your 2 messages and a photo are waiting. To send them, link this chat to an agent in agents deck.",
+		txtHeldEnded("Night shift", two):                        "Night shift has ended, so your 2 messages are waiting. To send them, link this chat to an agent in agents deck.",
+		txtHeldGone(someAgent, one):                             "Your agent is no longer on the deck, so your message is waiting. To send it, link this chat to an agent in agents deck.",
+		txtFailed("Night shift", one, chatrule.ErrAgentStopped): "Night shift has ended, so your message is waiting. To send it, link this chat to an agent in agents deck.",
+		txtFailed("Night shift", one, chatrule.ErrAgentGone):    "Night shift is no longer on the deck, so your message is waiting. To send it, link this chat to an agent in agents deck.",
+		txtFailed("Night shift", one, chatrule.ErrNoTyping):     "The deck can't type into Night shift, so your message is waiting. To send it, link this chat to another agent in agents deck.",
+		txtFailed("Night shift", two, chatrule.ErrQueueFull):    "The queue for Night shift is full. Your 2 messages are kept and go when there's room.",
+		txtFailed("Night shift", one, gone):                     "Couldn't deliver to Night shift just now. Your message is kept: I'll try again in a minute.",
+		txtApproved("Night shift"):                              "Approved. Send or forward messages here: they go to Night shift.",
+		txtApproved(""):                                         "Approved. Send or forward messages here: they go to no agent yet (link one in agents deck).",
+		txtApprovedNotAdmin:                                     "Approved. I'm not an admin of this group, so I only see commands here. Make me an admin: group settings, Administrators, Add Admin, then pick me. Then link it to an agent in agents deck.",
+		txtGroupHelp("Night shift"):                             "Messages here go to Night shift. /status shows where things stand.",
+		txtLinked("Night shift"):                                "Linked. Messages here go to Night shift.",
+		txtStatus("Night shift", chatrule.AgentInfo{Status: "running", Queued: 2}, true): "Night shift is working, 2 waiting.",
+		txtStatus("Night shift", chatrule.AgentInfo{Status: "idle"}, true):               "Night shift is free.",
+		txtStatus("Night shift", chatrule.AgentInfo{Status: "waiting"}, true):            "Night shift is waiting on a question.",
+		txtStatus("Night shift", chatrule.AgentInfo{Ended: true}, true):                  "Night shift has ended. Link this chat to another agent in agents deck.",
+		txtStatus("Night shift", chatrule.AgentInfo{}, false):                            "Night shift is no longer on the deck. Link this chat to another agent in agents deck.",
+		txtHeldCount(1):    "A message waits here.",
+		txtHeldCount(3):    "3 messages wait here.",
+		txtArriving(1):     "A message is arriving.",
+		txtArriving(2):     "2 messages are arriving.",
+		place(1):           "next",
+		place(22):          "22nd",
+		plural(2, "batch"): "2 batches",
 	} {
 		if got != want {
 			t.Errorf("%q, want %q", got, want)
@@ -148,8 +150,8 @@ func TestAnswerFollowsTheQueue(t *testing.T) {
 
 	var mu sync.Mutex
 	pos := 2 // in the deck's queue; 0: taken
-	h.Deliver = func(agent, text string) (Result, error) {
-		return Result{Queued: true, Position: 2, ID: "made-up-q1"}, nil
+	h.Deliver = func(agent, text string) (chatrule.Delivery, error) {
+		return chatrule.Delivery{Queued: true, Position: 2, ID: "made-up-q1"}, nil
 	}
 	h.InQueue = func(agent, id string) (int, bool) {
 		mu.Lock()
@@ -169,7 +171,7 @@ func TestAnswerFollowsTheQueue(t *testing.T) {
 	waitFor(t, func() bool { return f.shown()[0] == "Sorting desk got your message." })
 	waitFor(t, func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.typing >= 2 })
 	h.mu.Lock()
-	h.agents["m4x8z1"] = AgentInfo{Title: "Sorting desk", Status: "idle"} // the turn ended
+	h.agents["m4x8z1"] = chatrule.AgentInfo{Title: "Sorting desk", Status: "idle"} // the turn ended
 	h.mu.Unlock()
 	time.Sleep(30 * time.Millisecond)
 	f.mu.Lock()

@@ -2,6 +2,7 @@ package serial
 
 import (
 	"errors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"io"
 	"os"
 	"strings"
@@ -364,7 +365,7 @@ func (p *winPort) SetReadTimeout(d time.Duration) error {
 
 // list reads HARDWARE\DEVICEMAP\SERIALCOMM (the COM ports there are now) and
 // finds each one's USB ids under SYSTEM\CurrentControlSet\Enum.
-func list() ([]Info, error) {
+func list() ([]serialports.Info, error) {
 	h, err := regOpen(syscall.HKEY_LOCAL_MACHINE, `HARDWARE\DEVICEMAP\SERIALCOMM`)
 	if err != nil {
 		if errors.Is(err, syscall.ERROR_FILE_NOT_FOUND) {
@@ -375,11 +376,11 @@ func list() ([]Info, error) {
 	names := regStringValues(h)
 	syscall.RegCloseKey(h)
 	usb := usbPorts()
-	out := make([]Info, 0, len(names))
+	out := make([]serialports.Info, 0, len(names))
 	for _, n := range names {
 		info, ok := usb[strings.ToUpper(n)]
 		if !ok {
-			info = Info{}
+			info = serialports.Info{}
 		}
 		info.Path = n
 		out = append(out, info)
@@ -389,8 +390,8 @@ func list() ([]Info, error) {
 
 // usbPorts maps COMn to the USB device that has it, from the device keys of
 // the usual USB serial drivers.
-func usbPorts() map[string]Info {
-	res := map[string]Info{}
+func usbPorts() map[string]serialports.Info {
+	res := map[string]serialports.Info{}
 	for _, bus := range []string{"USB", "FTDIBUS"} {
 		root, err := regOpen(syscall.HKEY_LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Enum\`+bus)
 		if err != nil {
@@ -420,7 +421,7 @@ func usbPorts() map[string]Info {
 							serial = winInstanceSerial(inst)
 						}
 						product := winFriendly(regString(ik, "FriendlyName"), port)
-						res[port] = Info{VID: vid, PID: pid, Serial: serial, Product: product}
+						res[port] = serialports.Info{VID: vid, PID: pid, Serial: serial, Product: product}
 					}
 				}
 				syscall.RegCloseKey(ik)

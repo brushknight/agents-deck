@@ -5,13 +5,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // A pairing code stops working after PairingCodeTTL, and is spent by the try.
 func TestPairingCodeExpires(t *testing.T) {
 	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json"), Files: filestore.JSON{}}
-	if err := r.NewPairingCode("tablet", View, "c1"); err != nil {
+	if err := r.NewPairingCode("tablet", access.View, "c1"); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()

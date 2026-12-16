@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -38,11 +39,11 @@ func testStore(path string) (*Store, *fakeClock) {
 }
 
 func add(s *Store, id string, st model.Status) {
-	s.Add(&Entry{A: model.Agent{ID: id, Status: st}})
+	s.Add(&sessions.Entry{A: model.Agent{ID: id, Status: st}})
 }
 
 func setStatus(s *Store, id string, st model.Status) {
-	s.Update(id, func(e *Entry) bool { e.SetStatus(st); return true })
+	s.Update(id, func(e *sessions.Entry) bool { e.SetStatus(st); return true })
 }
 
 // spots: agent id -> spot, for every agent with one.
@@ -83,7 +84,7 @@ func TestAttentionNewcomersTakeLowestFreeSpot(t *testing.T) {
 	add(s, "b", model.Idle)
 	add(s, "c", model.Waiting)
 	add(s, "d", model.Idle)
-	s.Update("d", func(e *Entry) bool { e.A.Unseen = true; return true }) // hungry
+	s.Update("d", func(e *sessions.Entry) bool { e.A.Unseen = true; return true }) // hungry
 	if got := spots(s); fmt.Sprint(got) != "map[a:1 c:2 d:3]" {
 		t.Fatalf("spots %v", got)
 	}
@@ -196,8 +197,8 @@ func TestAttentionReturningBeforeNewcomer(t *testing.T) {
 	s, _ := testStore("")
 	add(s, "x", model.Idle)
 	add(s, "a", model.Idle)
-	s.Update("a", func(e *Entry) bool { e.AttnHome = 1; return false })
-	s.Each(func(e *Entry) bool { e.SetStatus(model.Running); return true })
+	s.Update("a", func(e *sessions.Entry) bool { e.AttnHome = 1; return false })
+	s.Each(func(e *sessions.Entry) bool { e.SetStatus(model.Running); return true })
 	if got := spots(s); fmt.Sprint(got) != "map[a:1 x:2]" {
 		t.Fatalf("spots %v", got)
 	}
@@ -212,7 +213,7 @@ func TestAttentionMoreThanSixteen(t *testing.T) {
 	add(s, "late1", model.Idle)
 	add(s, "late2", model.Idle)
 	// Both start needing you at the same moment: the lower slot goes first.
-	s.Each(func(e *Entry) bool {
+	s.Each(func(e *sessions.Entry) bool {
 		if e.A.Status == model.Idle {
 			e.SetStatus(model.Waiting)
 			return true
@@ -295,12 +296,12 @@ func TestAttentionEveryChangePath(t *testing.T) {
 		t.Fatal("Add")
 	}
 	add(s, "b", model.Idle)
-	s.Update("b", func(e *Entry) bool { e.A.Unseen = true; return true }) // Update
+	s.Update("b", func(e *sessions.Entry) bool { e.A.Unseen = true; return true }) // Update
 	if spotOf(s, "b") != 2 {
 		t.Fatal("Update")
 	}
 	add(s, "c", model.Idle)
-	s.Each(func(e *Entry) bool { // Each
+	s.Each(func(e *sessions.Entry) bool { // Each
 		if e.A.ID == "c" {
 			e.SetStatus(model.Starting)
 			return true

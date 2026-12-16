@@ -24,9 +24,6 @@ import (
 // DefaultBase is the Bot API's address.
 const DefaultBase = "https://api.telegram.org"
 
-// MaxDownload is the biggest file the Bot API lets a bot download.
-const MaxDownload = botapi.MaxDownload
-
 // API is a small Bot API client: the real adapter for the botapi port. The
 // token is part of every URL, so every error it returns has the token taken
 // out (Go's own errors quote the URL).
@@ -38,13 +35,6 @@ type API struct {
 
 var _ botapi.BotAPI = (*API)(nil)
 
-// The port's errors, under the names the bridge has always used.
-var (
-	ErrUnauthorized = botapi.ErrUnauthorized
-	ErrTooBig       = botapi.ErrTooBig
-	ErrConflict     = botapi.ErrConflict
-)
-
 // retryWait is the first pause between tries; it doubles each time.
 var retryWait = time.Second
 
@@ -54,7 +44,7 @@ func retry(ctx context.Context, tries int, f func() error) error {
 	wait := retryWait
 	var err error
 	for i := range tries {
-		if err = f(); err == nil || errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrTooBig) || ctx.Err() != nil {
+		if err = f(); err == nil || errors.Is(err, botapi.ErrUnauthorized) || errors.Is(err, botapi.ErrTooBig) || ctx.Err() != nil {
 			return err
 		}
 		if i == tries-1 {
@@ -131,9 +121,9 @@ func (a *API) call(ctx context.Context, method string, v url.Values, out any) er
 	if !r.OK {
 		switch r.ErrorCode {
 		case http.StatusUnauthorized, http.StatusNotFound: // a wrong token answers 404 too
-			return ErrUnauthorized
+			return botapi.ErrUnauthorized
 		case http.StatusConflict:
-			return ErrConflict
+			return botapi.ErrConflict
 		}
 		return a.scrub(fmt.Errorf("telegram %s: %d %s", method, r.ErrorCode, r.Description))
 	}
@@ -144,14 +134,14 @@ func (a *API) call(ctx context.Context, method string, v url.Values, out any) er
 }
 
 // GetMe returns the bot itself: it checks the token.
-func (a *API) GetMe(ctx context.Context) (User, error) {
-	var u User
+func (a *API) GetMe(ctx context.Context) (botapi.User, error) {
+	var u botapi.User
 	err := a.call(ctx, "getMe", url.Values{}, &u)
 	return u, err
 }
 
 // GetUpdates waits up to timeout for new messages after offset.
-func (a *API) GetUpdates(ctx context.Context, offset int64, timeout time.Duration) ([]Update, error) {
+func (a *API) GetUpdates(ctx context.Context, offset int64, timeout time.Duration) ([]botapi.Update, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout+20*time.Second)
 	defer cancel()
 	v := url.Values{
@@ -159,7 +149,7 @@ func (a *API) GetUpdates(ctx context.Context, offset int64, timeout time.Duratio
 		"timeout":         {strconv.Itoa(int(timeout / time.Second))},
 		"allowed_updates": {`["message","my_chat_member"]`},
 	}
-	var ups []Update
+	var ups []botapi.Update
 	err := a.call(ctx, "getUpdates", v, &ups)
 	return ups, err
 }
@@ -201,7 +191,7 @@ func (a *API) Typing(ctx context.Context, chat int64) error {
 // ChatMember returns the bot's (or anyone's) status in a chat: creator,
 // administrator, member, restricted, left or kicked.
 func (a *API) ChatMember(ctx context.Context, chat, user int64) (string, error) {
-	var m ChatMember
+	var m botapi.ChatMember
 	c, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	err := a.call(c, "getChatMember", url.Values{"chat_id": {strconv.FormatInt(chat, 10)}, "user_id": {strconv.FormatInt(user, 10)}}, &m)
@@ -246,12 +236,12 @@ func (a *API) download(ctx context.Context, fileID, dst string) (string, error) 
 	}
 	if err := a.call(ctx, "getFile", url.Values{"file_id": {fileID}}, &f); err != nil {
 		if strings.Contains(err.Error(), "too big") {
-			return "", ErrTooBig
+			return "", botapi.ErrTooBig
 		}
 		return "", err
 	}
-	if f.Path == "" || f.Size > MaxDownload {
-		return "", ErrTooBig
+	if f.Path == "" || f.Size > botapi.MaxDownload {
+		return "", botapi.ErrTooBig
 	}
 	_ = os.Remove(dst) // a try that failed halfway, or a run that crashed
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.base()+"/file/bot"+a.Token+"/"+f.Path, nil)
@@ -270,12 +260,12 @@ func (a *API) download(ctx context.Context, fileID, dst string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	n, err := io.Copy(out, io.LimitReader(resp.Body, MaxDownload+1))
+	n, err := io.Copy(out, io.LimitReader(resp.Body, botapi.MaxDownload+1))
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
-	if err == nil && n > MaxDownload {
-		err = ErrTooBig
+	if err == nil && n > botapi.MaxDownload {
+		err = botapi.ErrTooBig
 	}
 	if err != nil {
 		os.Remove(dst)
@@ -283,21 +273,6 @@ func (a *API) download(ctx context.Context, fileID, dst string) (string, error) 
 	}
 	return f.Path, nil
 }
-
-// The Bot API's answers, as the bridge reads them. They are the port's
-// types (botapi); the names here stay for the code that uses them.
-type (
-	Update            = botapi.Update
-	ChatMemberUpdated = botapi.ChatMemberUpdated
-	ChatMember        = botapi.ChatMember
-	Message           = botapi.Message
-	User              = botapi.User
-	Chat              = botapi.Chat
-	PhotoSize         = botapi.PhotoSize
-	Document          = botapi.Document
-	Sticker           = botapi.Sticker
-	Origin            = botapi.Origin
-)
 
 // StandIn checks AGENTS_DECK_TELEGRAM_API, a stand-in for the Bot API in
 // tests: it is used only when it is an http:// or https:// URL on this

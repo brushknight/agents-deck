@@ -10,7 +10,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 )
 
@@ -73,7 +73,7 @@ func TestDeckLinkBodies(t *testing.T) {
 	n := &ids{}
 	n.add(queueOne(d))
 	linkOne(d)
-	bd := plugIn(t, d, devices.Admin)
+	bd := plugIn(t, d, access.Admin)
 	var b strings.Builder
 	b.WriteString("# Subscribe to every field: the snapshot, a frame per line\n")
 	bd.send(&linkpb.Frame{Body: &linkpb.Frame_Subscribe{Subscribe: &linkpb.Subscribe{Fields: 63}}})

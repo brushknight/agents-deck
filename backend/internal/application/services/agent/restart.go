@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
@@ -81,7 +81,7 @@ func (d *Lifecycle) RestartStatus(id string) model.RestartResult { return d.rest
 // check is whether an agent can be restarted now: "" or why not, with the
 // result that goes with it (skipped, or failed when there is no session to
 // resume).
-func check(e store.Entry, force bool) (result, why string) {
+func check(e sessions.Entry, force bool) (result, why string) {
 	if why := agent.CanRestart(e.Restartable(), force, true); why != "" {
 		if why == agent.NoSession {
 			return model.RestartFailed, why
@@ -222,7 +222,7 @@ func (d *Lifecycle) restartNow(id string, force bool) model.RestartResult {
 		}
 	}
 	started := d.Now().UTC()
-	d.Store.Update(id, func(x *store.Entry) bool {
+	d.Store.Update(id, func(x *sessions.Entry) bool {
 		x.Apply(agent.Launched)
 		x.Menu = false
 		x.A.Lost = false
@@ -273,7 +273,7 @@ func (d *Lifecycle) resumeFailed(id, session, why string) model.RestartResult {
 	if e.TmuxName != "" && d.Server.Has(e.TmuxName) {
 		_ = d.Server.Kill(e.TmuxName)
 	}
-	d.Store.Update(id, func(x *store.Entry) bool {
+	d.Store.Update(id, func(x *sessions.Entry) bool {
 		x.SessionID = session // a fresh session never replaces it
 		x.Apply(agent.Ended)
 		x.A.Resumable = true
@@ -291,7 +291,7 @@ func (d *Lifecycle) waitFor(ok func() bool, limit time.Duration) {
 	}
 }
 
-func agentTitle(e store.Entry) string {
+func agentTitle(e sessions.Entry) string {
 	if e.A.Title != "" {
 		return e.A.Title
 	}

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -20,7 +21,7 @@ func TestPromptHeldDoesntLock(t *testing.T) {
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	f := &timedTerm{}
 	d := &Daemon{Store: store.New(nil, "test", "0"), term: f}
-	d.Store.Add(&store.Entry{Session: store.Tmux("a-k3f9a2"), A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle, Cwd: t.TempDir()}})
+	d.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-k3f9a2"), A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle, Cwd: t.TempDir()}})
 	unlock := d.Locks().Lock("k3f9a2")
 	done := make(chan error, 2)
 	go func() { done <- d.PromptHeld("k3f9a2", "hi", false) }()
@@ -59,7 +60,7 @@ func TestPromptCleanHeldDoesntLock(t *testing.T) {
 	t.Setenv("AGENTSTERM_HOME", t.TempDir())
 	f := &timedTerm{}
 	d := &Daemon{Store: store.New(nil, "test", "0"), term: f}
-	d.Store.Add(&store.Entry{Session: store.Tmux("a-k3f9a2"), A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle, Cwd: t.TempDir()}})
+	d.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-k3f9a2"), A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle, Cwd: t.TempDir()}})
 	unlock := d.Locks().Lock("k3f9a2")
 	done := make(chan error, 1)
 	go func() { done <- d.PromptCleanHeld("k3f9a2", "hi", 2) }()

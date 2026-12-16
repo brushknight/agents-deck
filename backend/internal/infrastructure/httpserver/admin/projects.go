@@ -28,26 +28,6 @@ import (
 // which project each agent is in (projectmatch.go), which every read and
 // write of the list refreshes.
 
-// Project is a piece of work you start agents in (domain/project).
-type Project = project.Project
-
-// ProjectHat is a project's hat: a shape and a colour from the deck's set.
-type ProjectHat = project.Hat
-
-// ProjectError is a project change refused, with the HTTP status it
-// answers with.
-type ProjectError = project.Error
-
-// ProjectTools are the tools a project can start.
-var ProjectTools = project.Tools
-
-// MaxProjects caps the list.
-const MaxProjects = project.Max
-
-// Starter starts agents (the live daemon); nil in demo mode and in tests
-// that don't start anything.
-type Starter = projectsvc.Starter
-
 // projectStore guards projects.json in the data folder.
 type projectStore struct {
 	mu   sync.Mutex
@@ -68,7 +48,7 @@ func (a *Admin) projectBook() *projectsvc.Book {
 
 // Projects is the stored list, in the order it was made, with each
 // project's folders in full.
-func (a *Admin) Projects() []Project { return a.projectBook().List() }
+func (a *Admin) Projects() []project.Project { return a.projectBook().List() }
 
 // MCPProjects is the project list for MCP's project tools: every change
 // goes through the same rules as the page's.
@@ -80,13 +60,13 @@ type projectFile struct{ a *Admin }
 
 var _ repository.ProjectRepository = projectFile{}
 
-func (f projectFile) List() []Project {
+func (f projectFile) List() []project.Project {
 	f.a.projects.mu.Lock()
 	defer f.a.projects.mu.Unlock()
 	return f.a.readProjects()
 }
 
-func (f projectFile) Edit(fn func(list []Project) ([]Project, error)) error {
+func (f projectFile) Edit(fn func(list []project.Project) ([]project.Project, error)) error {
 	f.a.projects.mu.Lock()
 	defer f.a.projects.mu.Unlock()
 	list, err := fn(f.a.readProjects())
@@ -98,21 +78,21 @@ func (f projectFile) Edit(fn func(list []Project) ([]Project, error)) error {
 
 // readProjects reads projects.json and builds the index agents are matched
 // against from it (projectmatch.go).
-func (a *Admin) readProjects() []Project {
+func (a *Admin) readProjects() []project.Project {
 	list := a.loadProjects()
 	a.reindex(list)
 	return list
 }
 
-func (a *Admin) loadProjects() []Project {
+func (a *Admin) loadProjects() []project.Project {
 	var file struct {
-		Projects []Project `json:"projects"`
+		Projects []project.Project `json:"projects"`
 	}
 	if filestore.ReadJSON(a.projectsPath(), &file) != nil {
-		return []Project{} // none yet, or set aside (filestore logs it)
+		return []project.Project{} // none yet, or set aside (filestore logs it)
 	}
 	if file.Projects == nil {
-		return []Project{}
+		return []project.Project{}
 	}
 	// Projects kept by an older version have one folder and no id: given
 	// them here, and kept so the id stays the same.
@@ -134,7 +114,7 @@ func (a *Admin) loadProjects() []Project {
 	return file.Projects
 }
 
-func (a *Admin) writeProjects(list []Project) error {
+func (a *Admin) writeProjects(list []project.Project) error {
 	for i := range list {
 		list[i].Path, list[i].Paths = "", nil
 	}
@@ -190,7 +170,7 @@ func (a *Admin) projectsList(w http.ResponseWriter, r *http.Request) {
 // projectsAdd is POST /admin/v1/projects {"name", "folders", "tool", "account", "hat"}.
 func (a *Admin) projectsAdd(w http.ResponseWriter, r *http.Request) {
 	m := projectcreate.ProjectCreatePageCommand{Body: r.Body, Caller: a.caller(r)}
-	if p, ok := send[projectcreate.ProjectCreatePageCommand, Project](a, w, r, m); ok {
+	if p, ok := send[projectcreate.ProjectCreatePageCommand, project.Project](a, w, r, m); ok {
 		writeJSON(w, http.StatusOK, p)
 	}
 }
@@ -203,7 +183,7 @@ func (a *Admin) projectAction(w http.ResponseWriter, r *http.Request) {
 	switch r.PathValue("action") {
 	case "update":
 		m := projectupdate.ProjectUpdatePageCommand{Project: name, Body: r.Body, Caller: a.caller(r)}
-		if p, ok := send[projectupdate.ProjectUpdatePageCommand, Project](a, w, r, m); ok {
+		if p, ok := send[projectupdate.ProjectUpdatePageCommand, project.Project](a, w, r, m); ok {
 			writeJSON(w, http.StatusOK, p)
 		}
 	case "remove":

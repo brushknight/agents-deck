@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
@@ -34,7 +34,7 @@ func remote(d *deck, id string) (model.Agent, bool) {
 func TestIndexReplicates(t *testing.T) {
 	fast(t)
 	a, b, ra, rb, _ := pair(t)
-	a.s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "shop api", Tool: "claude", Status: model.Running}})
+	a.s.Store.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Title: "shop api", Tool: "claude", Status: model.Running}})
 	runNode(t, a)
 	runNode(t, b)
 
@@ -53,7 +53,7 @@ func TestIndexReplicates(t *testing.T) {
 		}
 	}
 	// A change, then a removal, each within 2 s.
-	a.s.Store.Update("k3f9a2", func(e *store.Entry) bool { e.A.Title = "shop api v2"; return true })
+	a.s.Store.Update("k3f9a2", func(e *sessions.Entry) bool { e.A.Title = "shop api v2"; return true })
 	waitFor(t, "change", 2*time.Second, func() bool { x, _ := remote(b, "k3f9a2"); return x.Title == "shop api v2" })
 	slot := func() int { x, _ := remote(b, "k3f9a2"); return x.Slot }
 	before := slot()
@@ -66,8 +66,8 @@ func TestIndexReplicates(t *testing.T) {
 		t.Errorf("slot moved: %d → %d", before, slot())
 	}
 	// While apart, one agent changes and one starts; back, only those two records go.
-	a.s.Store.Update("k3f9a2", func(e *store.Entry) bool { e.A.Status = model.Idle; return true })
-	a.s.Store.Add(&store.Entry{A: model.Agent{ID: "n7aaaa", Title: "docs", Tool: "claude", Status: model.Idle}})
+	a.s.Store.Update("k3f9a2", func(e *sessions.Entry) bool { e.A.Status = model.Idle; return true })
+	a.s.Store.Add(&sessions.Entry{A: model.Agent{ID: "n7aaaa", Title: "docs", Tool: "claude", Status: model.Idle}})
 	time.Sleep(300 * time.Millisecond)
 	n := b.s.Node.Received.Load()
 	ra.up(t, ra.addr)
@@ -87,7 +87,7 @@ func TestIndexReplicates(t *testing.T) {
 // A record for an agent this machine owns, from another machine, is ignored.
 func TestIndexForgedRecordIgnored(t *testing.T) {
 	_, b, _, _, _ := pair(t)
-	b.s.Store.Add(&store.Entry{A: model.Agent{ID: "mine01", Title: "attic's own", Tool: "claude"}})
+	b.s.Store.Add(&sessions.Entry{A: model.Agent{ID: "mine01", Title: "attic's own", Tool: "claude"}})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	b.s.RunNode(ctx)
@@ -109,7 +109,7 @@ func TestIndexForgedRecordIgnored(t *testing.T) {
 // One machine on its own: agents carry no machine (agentctl ls looks as before).
 func TestIndexSingleMachineUnchanged(t *testing.T) {
 	d := newDeck(t, "studio")
-	d.s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "x", Tool: "claude"}})
+	d.s.Store.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Title: "x", Tool: "claude"}})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	d.s.RunNode(ctx)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/launcher"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -33,7 +34,7 @@ type Daemon struct {
 func (d *Daemon) lifecycle() *Lifecycle {
 	d.once.Do(func() {
 		d.life = &Lifecycle{Store: d.Store, Locks: &d.agents, Server: standInServer{}, Commands: standInCommands{},
-			State: d.state, Now: time.Now, AutoRestore: restoreSettingAuto, Watched: func(store.Entry) error { return errWatched }}
+			State: d.state, Now: time.Now, AutoRestore: restoreSettingAuto, Watched: func(sessions.Entry) error { return errWatched }}
 	})
 	return d.life
 }

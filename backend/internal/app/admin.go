@@ -14,15 +14,19 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
+	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/autostart"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/flash"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/admin"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
@@ -36,7 +40,7 @@ type AdminDeps struct {
 	Store          *store.Store
 	Deck           *deck.Model
 	Server         *server.Server
-	Ctl            server.Controller
+	Ctl            controller.Controller
 	Self, LogFile  string
 	Version        string
 	ConfigProblem  string
@@ -88,7 +92,7 @@ func newAdmin(st *store.Store, srv *server.Server, self, logFile, version string
 	if home != "" {
 		a.CLIDir = filepath.Join(home, ".local", "bin")
 		if runtime.GOOS == "linux" {
-			a.Tray = &admin.TrayAutostart{Home: home}
+			a.Tray = &autostart.Tray{Home: home}
 		}
 	}
 	if manager != nil {
@@ -101,8 +105,8 @@ func newAdmin(st *store.Store, srv *server.Server, self, logFile, version string
 
 // wireRestart gives the management API the deck's restarts (the daemon's,
 // or the demo's simulated ones) and puts each outcome in the audit log.
-func wireRestart(adm *admin.Admin, ctl server.Controller, srv *server.Server) {
-	r, ok := ctl.(admin.Restarter)
+func wireRestart(adm *admin.Admin, ctl controller.Controller, srv *server.Server) {
+	r, ok := ctl.(controller.RestartLog)
 	if !ok {
 		return
 	}
@@ -168,7 +172,7 @@ func (m *AdminModule) routes(r *runner, d RoutesDeps) {
 	// copy, and agentctl get reads the data folder's file, which a demo never
 	// writes.
 	if d.Demo {
-		d.Handlers.EditConfig = func(httpserver.ConfigEdit) (string, error) { return "", errDemoConfig }
+		d.Handlers.EditConfig = func(local.ConfigEdit) (string, error) { return "", errDemoConfig }
 	}
 }
 
@@ -179,8 +183,8 @@ func (a *App) wireAdminRoutes() {
 
 // The release catalog is what the hub serves boards on Wi-Fi from.
 var (
-	_ decklink.FirmwareSource = admin.OTASource{}
-	_ decklink.BoardTyper     = admin.OTASource{}
+	_ decklink.FirmwareSource = boarddesk.OTASource{}
+	_ decklink.BoardTyper     = boarddesk.OTASource{}
 )
 
 // wireAdmin connects the management API to Deck Link and the listeners
@@ -202,10 +206,10 @@ func wireAdmin(a *admin.Admin, srv *server.Server, hub *decklink.Hub, links *dec
 	// reaches the jobs through hub.OnFirmware (set where the hub is made).
 	// Boards on USB update through the flasher.
 	if c, ok := a.Firmware.(*firmware.Client); ok {
-		hub.SetFirmwareSource(admin.OTASource{Client: c})
+		hub.SetFirmwareSource(boarddesk.OTASource{Client: c})
 	}
 	a.OTA, a.Local = hub, hub
-	if st, ok := srv.Ctl.(admin.Starter); ok {
+	if st, ok := srv.Ctl.(projectsvc.Starter); ok {
 		a.Starter = st // Home starts agents in a project
 	}
 

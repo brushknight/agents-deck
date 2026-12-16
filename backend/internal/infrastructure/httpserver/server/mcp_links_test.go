@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mcp"
 )
 
-func mcpAs(name string) devices.Device { return devices.Device{Name: name, Scope: devices.Admin} }
+func mcpAs(name string) devices.Device { return devices.Device{Name: name, Scope: access.Admin} }
 
 func TestMCPLinkTools(t *testing.T) {
 	s := linksDeck(t)
@@ -23,7 +25,7 @@ func TestMCPLinkTools(t *testing.T) {
 	if _, err := toolLinkAgents(s, mcpAs("mcp:main"), mcpArgs{"agent_id": "low1", "other_id": "low2"}); err == nil || !strings.Contains(err.Error(), "can't tell") {
 		t.Errorf("unknown caller: %v", err)
 	}
-	if _, err := toolLinkAgents(s, devices.Device{Name: "mcp:looker/mid", Scope: devices.View}, mcpArgs{"agent_id": "low1", "other_id": "low2"}); err == nil || !strings.Contains(err.Error(), "wider scope") {
+	if _, err := toolLinkAgents(s, devices.Device{Name: "mcp:looker/mid", Scope: access.View}, mcpArgs{"agent_id": "low1", "other_id": "low2"}); err == nil || !strings.Contains(err.Error(), "wider scope") {
 		t.Errorf("view token: %v", err)
 	}
 	if _, err := toolUnlinkAgents(s, mid, mcpArgs{"agent_id": "low2", "other_id": "low1"}); err != nil {
@@ -59,9 +61,9 @@ func TestMCPListAgentsLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var r struct{ Agents []mcpAgentRow }
+	var r struct{ Agents []mcp.AgentRow }
 	json.Unmarshal([]byte(out), &r)
-	got := map[string]mcpAgentRow{}
+	got := map[string]mcp.AgentRow{}
 	for _, a := range r.Agents {
 		got[a.ID] = a
 	}

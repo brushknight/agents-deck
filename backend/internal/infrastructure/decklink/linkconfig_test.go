@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 )
 
@@ -21,7 +22,7 @@ func bleSession(t *testing.T, deck Deck, hub *Hub, wifi *WifiDefault, id string)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() { cancel(); deckEnd.Close(); boardEnd.Close() })
 	s := NewSession(deck, deckEnd, "test@ble")
-	s.Hub, s.Transport, s.Where, s.Wifi = hub, OverBLE, "bluetooth deck-test", wifi
+	s.Hub, s.Transport, s.Where, s.Wifi = hub, boardlink.OverBLE, "bluetooth deck-test", wifi
 	s.RecheckEvery = 50 * time.Millisecond
 	ended := make(chan error, 1)
 	go func() { ended <- s.Run(ctx); deckEnd.Close() }()
@@ -87,7 +88,7 @@ func TestLinkConfigFollowsThePreference(t *testing.T) {
 		t.Fatal("LinkConfig sent to a board that holds the preference")
 	}
 	// ble: sent; the board keeps it and says so.
-	if err := srv.Devices.SetUplink(d.Name, UplinkBLE); err != nil {
+	if err := srv.Devices.SetUplink(d.Name, boardlink.UplinkBLE); err != nil {
 		t.Fatal(err)
 	}
 	f := b.next()
@@ -104,15 +105,15 @@ func TestLinkConfigFollowsThePreference(t *testing.T) {
 		t.Fatal("sent again after the board kept it")
 	}
 	// wifi: this firmware answers 501. The note says so; nothing more is sent.
-	_ = srv.Devices.SetUplink(d.Name, UplinkWifi)
+	_ = srv.Devices.SetUplink(d.Name, boardlink.UplinkWifi)
 	f = b.next()
 	if f.GetLinkConfig().GetUplink() != linkpb.Uplink_UPLINK_WIFI {
 		t.Fatalf("want LinkConfig wifi, got %v", f)
 	}
 	b.send(&linkpb.Frame{Seq: f.Seq, Body: &linkpb.Frame_Result{Result: &linkpb.Result{Code: 501}}})
 	waitFor(t, func() bool { l := hub.Links(); return len(l) == 1 && strings.Contains(l[0].UplinkNote, "no Bluetooth") })
-	_ = srv.Devices.SetUplink(d.Name, UplinkAuto)
-	_ = srv.Devices.SetUplink(d.Name, UplinkBLE)
+	_ = srv.Devices.SetUplink(d.Name, boardlink.UplinkAuto)
+	_ = srv.Devices.SetUplink(d.Name, boardlink.UplinkBLE)
 	if !b.silent(300 * time.Millisecond) {
 		t.Fatal("LinkConfig sent again after a 501")
 	}
@@ -124,8 +125,8 @@ func TestLinkConfigNotWithoutBluetooth(t *testing.T) {
 	srv, _ := testDeck(t)
 	const id = "AA:BB:CC:00:44:02"
 	d := approved(t, srv.Devices, id)
-	_ = srv.Devices.SetUplink(d.Name, UplinkWifi)
-	b, _, _ := uplinkSession(t, ServerDeck{srv}, &Hub{}, OverSerial, "/dev/cu.test", id)
+	_ = srv.Devices.SetUplink(d.Name, boardlink.UplinkWifi)
+	b, _, _ := uplinkSession(t, ServerDeck{srv}, &Hub{}, boardlink.OverSerial, "/dev/cu.test", id)
 	if w := b.next().GetWelcome(); w == nil || !w.Approved {
 		t.Fatalf("welcome: %+v", w)
 	}
@@ -200,7 +201,7 @@ func TestQuietSessionGivesWay(t *testing.T) {
 		t.Fatal("no welcome on USB")
 	}
 	// Fresh, USB wins: the Bluetooth Hello is turned away.
-	_, ended, _ := uplinkSession(t, ServerDeck{srv}, hub, OverBLE, "bluetooth", id)
+	_, ended, _ := uplinkSession(t, ServerDeck{srv}, hub, boardlink.OverBLE, "bluetooth", id)
 	endedWith(t, ended, ErrHandedOver)
 	// The board stops answering on USB (it left the cable's silent deck).
 	go func() { // keep reading so the deck's pings don't block the pipe
@@ -212,10 +213,10 @@ func TestQuietSessionGivesWay(t *testing.T) {
 		}
 	}()
 	time.Sleep(300 * time.Millisecond)
-	if p := hub.Preferred(usb.Board(), OverBLE, ""); p != "" {
+	if p := hub.Preferred(usb.Board(), boardlink.OverBLE, ""); p != "" {
 		t.Fatalf("a quiet USB session still counts: %q", p)
 	}
-	bb, _, _ := uplinkSession(t, ServerDeck{srv}, hub, OverBLE, "bluetooth", id)
+	bb, _, _ := uplinkSession(t, ServerDeck{srv}, hub, boardlink.OverBLE, "bluetooth", id)
 	if w := bb.next().GetWelcome(); w == nil || !w.Approved {
 		t.Fatalf("welcome over Bluetooth: %+v", w)
 	}

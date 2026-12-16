@@ -42,7 +42,7 @@ func (r *radio) Seen(id string) (bluetooth.Nearby, bool) {
 	}
 	return bluetooth.Nearby{}, false
 }
-func (r *radio) Add(_ context.Context, id string, scope devices.Scope, prog bluetooth.Progress) (devices.Device, error) {
+func (r *radio) Add(_ context.Context, id string, scope access.Scope, prog bluetooth.Progress) (devices.Device, error) {
 	r.calls = append(r.calls, "add "+id+" "+string(scope))
 	prog("done", "added")
 	return r.added, nil
@@ -203,13 +203,13 @@ func TestBluetoothAdd(t *testing.T) {
 	}
 	for _, c := range []struct {
 		id, scope string
-		want      devices.Scope
+		want      access.Scope
 		kind      error
 		text      string
 	}{
-		{periphA, "", devices.View, nil, ""},
-		{periphA, "act", devices.Act, nil, ""},
-		{periphA, "view", devices.View, nil, ""},
+		{periphA, "", access.View, nil, ""},
+		{periphA, "act", access.Act, nil, ""},
+		{periphA, "view", access.View, nil, ""},
 		{periphA, "admin", "", apperrors.ErrInvalid, "a board added over Bluetooth gets view or act; admin is given by hand"},
 		{periphA, "root", "", apperrors.ErrInvalid, "a board added over Bluetooth gets view or act; admin is given by hand"},
 		{periphB, "act", "", apperrors.ErrMissing, "no such board nearby: scan first"},
@@ -274,12 +274,12 @@ func TestAddBluetooth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nd, err := f.svc.AddBluetooth(d, periphA, devices.View, "its Hello over the encrypted link")
+	nd, err := f.svc.AddBluetooth(d, periphA, access.View, "its Hello over the encrypted link")
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, _ := f.reg.Get(d.Name)
-	if nd.BLE != periphA || got.BLE != periphA || !got.Approved || got.Scope != devices.View || nd.Scope != devices.View {
+	if nd.BLE != periphA || got.BLE != periphA || !got.Approved || got.Scope != access.View || nd.Scope != access.View {
 		t.Fatalf("stored: %+v, returned %+v", got, nd)
 	}
 	want := []devices.AuditEntry{
@@ -291,14 +291,14 @@ func TestAddBluetooth(t *testing.T) {
 	}
 	// Again, approved already: its scope stays, one line.
 	*f.audit = nil
-	if nd, err = f.svc.AddBluetooth(got, periphB, devices.Act, "its USB session (NetStatus: Bluetooth connected)"); err != nil {
+	if nd, err = f.svc.AddBluetooth(got, periphB, access.Act, "its USB session (NetStatus: Bluetooth connected)"); err != nil {
 		t.Fatal(err)
 	}
-	if nd.BLE != periphB || nd.Scope != devices.View || len(*f.audit) != 1 || (*f.audit)[0].Action != "bluetooth add "+d.Name {
+	if nd.BLE != periphB || nd.Scope != access.View || len(*f.audit) != 1 || (*f.audit)[0].Action != "bluetooth add "+d.Name {
 		t.Fatalf("again: %+v %+v", nd, *f.audit)
 	}
 	// An unknown board is never bound.
-	if _, err := f.svc.AddBluetooth(devices.Device{Name: "round-ffffff"}, periphA, devices.Act, "x"); err == nil {
+	if _, err := f.svc.AddBluetooth(devices.Device{Name: "round-ffffff"}, periphA, access.Act, "x"); err == nil {
 		t.Fatal("an unknown board was bound")
 	}
 }
@@ -307,7 +307,7 @@ func TestAddBluetooth(t *testing.T) {
 // refused whoever calls it, and the board is neither bound nor approved,
 // with no audit line.
 func TestAddBluetoothNeverAdmin(t *testing.T) {
-	for _, sc := range []devices.Scope{devices.Admin, "", "root"} {
+	for _, sc := range []access.Scope{access.Admin, "", "root"} {
 		f := newFixture(t, false)
 		d, err := f.reg.Board(boardA, "round", "0.4.0")
 		if err != nil {
@@ -317,7 +317,7 @@ func TestAddBluetoothNeverAdmin(t *testing.T) {
 			t.Fatalf("%q: %v", sc, err)
 		}
 		got, _ := f.reg.Get(d.Name)
-		if got.BLE != "" || got.Approved || got.Scope == devices.Admin || len(*f.audit) != 0 {
+		if got.BLE != "" || got.Approved || got.Scope == access.Admin || len(*f.audit) != 0 {
 			t.Fatalf("%q: stored %+v, audit %+v", sc, got, *f.audit)
 		}
 	}
@@ -329,7 +329,7 @@ func TestCanAddBluetooth(t *testing.T) {
 		t.Fatalf("a new board: %v", err)
 	}
 	d, _ := f.reg.Board(boardA, "round", "0.4.0")
-	if _, err := f.svc.AddBluetooth(d, periphA, devices.Act, "x"); err != nil {
+	if _, err := f.svc.AddBluetooth(d, periphA, access.Act, "x"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := f.svc.CanAddBluetooth(periphA, boardA); err == nil || got.Name != d.Name || err.Error() != d.Name+" is already one of your boards over Bluetooth" {
@@ -347,7 +347,7 @@ func TestCanAddBluetooth(t *testing.T) {
 }
 
 func TestBluetoothScope(t *testing.T) {
-	for sc, ok := range map[devices.Scope]bool{devices.View: true, devices.Act: true, devices.Admin: false, "": false} {
+	for sc, ok := range map[access.Scope]bool{access.View: true, access.Act: true, access.Admin: false, "": false} {
 		if err := BluetoothScope(sc); (err == nil) != ok {
 			t.Errorf("%q: %v", sc, err)
 		}

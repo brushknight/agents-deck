@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 )
 
@@ -13,7 +14,7 @@ import (
 func TestDemoProbe(t *testing.T) {
 	t.Parallel()
 	chip, err := Demo{}.Probe(context.Background(), serialports.Info{Path: "/dev/cu.demo-new"})
-	if err != nil || chip != (Chip{Name: "ESP32-S3", MAC: "02:00:00:00:00:01", FlashSize: 16 << 20}) {
+	if err != nil || chip != (flasher.Chip{Name: "ESP32-S3", MAC: "02:00:00:00:00:01", FlashSize: 16 << 20}) {
 		t.Fatalf("%+v %v", chip, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

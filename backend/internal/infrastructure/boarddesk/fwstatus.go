@@ -2,8 +2,8 @@ package boarddesk
 
 import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	rule "github.com/brushknight/agents-deck/backend/internal/domain/firmware"
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
 // Firmware status states: one per board, the line Settings and agentctl
@@ -42,17 +42,17 @@ const (
 
 // fwInput is what the status is decided from.
 type fwInput struct {
-	Running    string            // what the board runs ("" unknown)
-	Catalog    *firmware.Catalog // the latest release's, nil when not read
-	CatalogErr string            // why it couldn't be read
-	Board      *firmware.Board   // this board in the catalog, nil when it isn't there
-	ReleaseKey bool              // this build can check (and so install) downloads
-	Connection string            // usb | wifi | bluetooth | "" (not connected)
-	Registered bool              // on USB: its port is registered
-	OTA        bool              // this service can update boards over Wi-Fi
+	Running    string        // what the board runs ("" unknown)
+	Catalog    *rule.Catalog // the latest release's, nil when not read
+	CatalogErr string        // why it couldn't be read
+	Board      *rule.Board   // this board in the catalog, nil when it isn't there
+	ReleaseKey bool          // this build can check (and so install) downloads
+	Connection string        // usb | wifi | bluetooth | "" (not connected)
+	Registered bool          // on USB: its port is registered
+	OTA        bool          // this service can update boards over Wi-Fi
 	// Local is the newest build of this board made on this computer (nil:
 	// none); LocalOTA that this service can send one over Wi-Fi.
-	Local    *firmware.Board
+	Local    *rule.Board
 	LocalOTA bool
 }
 

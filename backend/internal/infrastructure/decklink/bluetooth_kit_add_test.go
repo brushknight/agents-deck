@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/ble/bletest"
 )
 
 // Adding a board over Bluetooth while it is live on USB or Wi-Fi, with the
@@ -94,20 +96,20 @@ func TestBluetoothAddWhileOnUSBWithTheKit(t *testing.T) {
 	// 1. The board on USB, approved; it pairs for Wi-Fi over the cable.
 	usb, usbCmd, unplug := startUSBBoard(t, k, bin, "--serial", "--ble", sock, "--store", store, "--mtu", "185", "--seconds", "90")
 	name, info := advertised(usb)
-	boards := []fakeBoard{{ID: periph1, Name: name, RSSI: -48, Info: info, Sock: "k.sock", MTU: 185}}
+	boards := []bletest.Board{{ID: periph1, Name: name, RSSI: -48, Info: info, Sock: "k.sock", MTU: 185}}
 	k.setBoards(boards)
 	k.waitFor("registered", func() bool { _, ok := k.srv.Devices.Get(kitDev); return ok })
 	if err := k.srv.Devices.Approve(kitDev); err != nil {
 		t.Fatal(err)
 	}
-	onlyLink(k.rig, OverSerial)
+	onlyLink(k.rig, boardlink.OverSerial)
 	usb.wait("paired serial=", 5*time.Second)
 
 	// 2. Added over Bluetooth while USB carries it: the passkey, no Hello over
 	// Bluetooth, the USB session confirms, and Bluetooth stands by.
 	k.scanFor(name)
 	var stages []string
-	d, err := k.up.Add(context.Background(), periph1, devices.Act, func(stage, _ string) { stages = append(stages, stage) })
+	d, err := k.up.Add(context.Background(), periph1, access.Act, func(stage, _ string) { stages = append(stages, stage) })
 	if err != nil {
 		t.Fatalf("add: %v\n%s", err, usb.all())
 	}
@@ -122,8 +124,8 @@ func TestBluetoothAddWhileOnUSBWithTheKit(t *testing.T) {
 	if usb.count("ble carries") != 0 {
 		t.Fatalf("Bluetooth carried the session beside USB:\n%s", usb.all())
 	}
-	k.waitFor("Bluetooth stands by", func() bool { ls := k.up.State(d); return ls.State == "standing by" && ls.Uses == OverSerial })
-	onlyLink(k.rig, OverSerial)
+	k.waitFor("Bluetooth stands by", func() bool { ls := k.up.State(d); return ls.State == "standing by" && ls.Uses == boardlink.OverSerial })
+	onlyLink(k.rig, boardlink.OverSerial)
 
 	// 3. ble: the board holds it (over USB), and USB still wins while it is there.
 	if err := k.srv.Devices.SetUplink(kitDev, "ble"); err != nil {
@@ -140,7 +142,7 @@ func TestBluetoothAddWhileOnUSBWithTheKit(t *testing.T) {
 	k.setBoards(boards)
 	unplug()
 	usb.wait("serial unplugged", 5*time.Second)
-	onlyLink(k.rig, OverBLE)
+	onlyLink(k.rig, boardlink.OverBLE)
 	usb.wait("ble carries", time.Second)
 	usb.wait("snapshot_end", 5*time.Second)
 
@@ -154,10 +156,10 @@ func TestBluetoothAddWhileOnUSBWithTheKit(t *testing.T) {
 	wifi, wifiCmd := startBoard(t, bin, "--wifi", "--store", store, "--seconds", "3")
 	wifi.wait("welcome name="+kitDev, 5*time.Second)
 	k.waitFor("Bluetooth gave way", func() bool { return usb.count("ble disconnected") == 2 })
-	k.waitFor("Bluetooth stands by for Wi-Fi", func() bool { ls := k.up.State(d); return ls.State == "standing by" && ls.Uses == OverWifi })
+	k.waitFor("Bluetooth stands by for Wi-Fi", func() bool { ls := k.up.State(d); return ls.State == "standing by" && ls.Uses == boardlink.OverWifi })
 	_ = wifiCmd.Wait()
 	k.waitFor("back on Bluetooth", func() bool { return usb.count("ble carries") == 2 })
-	onlyLink(k.rig, OverBLE)
+	onlyLink(k.rig, boardlink.OverBLE)
 
 	// 6. The board drops Bluetooth (it restarts, or goes out of range): the
 	// deck connects again when it is back.
@@ -165,7 +167,7 @@ func TestBluetoothAddWhileOnUSBWithTheKit(t *testing.T) {
 	k.waitFor("the session over Bluetooth ended", func() bool { return len(k.hub.Links()) == 0 })
 	again, _ := startBoard(t, bin, "--ble", sock, "--store", store, "--mtu", "185", "--seconds", "30")
 	again.wait("ble carries", 15*time.Second)
-	onlyLink(k.rig, OverBLE)
+	onlyLink(k.rig, boardlink.OverBLE)
 }
 
 // A board on Wi-Fi that this computer is still paired with over Bluetooth
@@ -197,13 +199,13 @@ func TestBluetoothAddWhileOnWifiWithALeftoverBondWithTheKit(t *testing.T) {
 	}
 	wifi, _ := startBoard(t, bin, "--wifi", "--ble", sock, "--store", store, "--mtu", "185", "--seconds", "60")
 	name, info := advertised(wifi)
-	k.setBoards([]fakeBoard{{ID: periph1, Name: name, RSSI: -48, Info: info, Sock: "k.sock", MTU: 185, Paired: true}})
+	k.setBoards([]bletest.Board{{ID: periph1, Name: name, RSSI: -48, Info: info, Sock: "k.sock", MTU: 185, Paired: true}})
 	wifi.wait("welcome name="+kitDev, 5*time.Second)
-	onlyLink(k.rig, OverWifi)
+	onlyLink(k.rig, boardlink.OverWifi)
 
 	k.scanFor(name)
 	var stages []string
-	d, err := k.up.Add(context.Background(), periph1, devices.Act, func(stage, _ string) { stages = append(stages, stage) })
+	d, err := k.up.Add(context.Background(), periph1, access.Act, func(stage, _ string) { stages = append(stages, stage) })
 	if err != nil {
 		t.Fatalf("add: %v\n%s", err, wifi.all())
 	}
@@ -218,7 +220,7 @@ func TestBluetoothAddWhileOnWifiWithALeftoverBondWithTheKit(t *testing.T) {
 	if wifi.count("ble carries") != 0 {
 		t.Fatalf("Bluetooth carried the session beside Wi-Fi:\n%s", wifi.all())
 	}
-	k.waitFor("Bluetooth stands by", func() bool { ls := k.up.State(d); return ls.State == "standing by" && ls.Uses == OverWifi })
+	k.waitFor("Bluetooth stands by", func() bool { ls := k.up.State(d); return ls.State == "standing by" && ls.Uses == boardlink.OverWifi })
 	audit, _ := os.ReadFile(k.srv.Audit.Path)
 	if !strings.Contains(string(audit), "confirmed by its Wi-Fi session") {
 		t.Fatalf("audit:\n%s", audit)

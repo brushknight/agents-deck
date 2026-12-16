@@ -16,6 +16,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/accountcolor"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/accountdefault"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/settingspatch"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/clilink"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/login"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/domain/pets"
@@ -46,7 +48,7 @@ func (m *memConfig) Edit(fn func(cfg map[string]any) error) error {
 // host records what the service asks of this computer, in order.
 type host struct {
 	log     []string
-	login   *Login
+	login   *login.Registration
 	demo    bool
 	noWifi  bool
 	trayErr error
@@ -58,9 +60,9 @@ func (h *host) did(f string, a ...any) { h.log = append(h.log, fmt.Sprintf(f, a.
 // hostLogin, hostTray and noCLI are the machine's ports, recording on the host.
 type hostLogin struct{ h *host }
 
-func (l hostLogin) Available() bool     { return l.h.login != nil }
-func (l hostLogin) Registration() Login { return *l.h.login }
-func (l hostLogin) Later(on bool)       { l.h.did("login %v", on) }
+func (l hostLogin) Available() bool                  { return l.h.login != nil }
+func (l hostLogin) Registration() login.Registration { return *l.h.login }
+func (l hostLogin) Later(on bool)                    { l.h.did("login %v", on) }
 
 type hostTray struct{ h *host }
 
@@ -70,8 +72,8 @@ func (t hostTray) Set(on bool) error { t.h.did("tray %v", on); return t.h.trayEr
 
 type noCLI struct{}
 
-func (noCLI) State() CLIState { return CLIState{} }
-func (noCLI) Set(bool) error  { return nil }
+func (noCLI) State() clilink.State { return clilink.State{} }
+func (noCLI) Set(bool) error       { return nil }
 
 func (h *host) CanReportUsage() bool      { return true }
 func (h *host) ReportUsage(on bool) error { h.did("usage %v", on); return nil }
@@ -109,7 +111,7 @@ func (b *book) SetColor(name, color string) error {
 
 func rig() (*Service, *memConfig, *host, *book) {
 	cfg := &memConfig{cfg: map[string]any{"term": "tmux"}}
-	h := &host{login: &Login{Kind: "launchd"}}
+	h := &host{login: &login.Registration{Kind: "launchd"}}
 	b := &book{}
 	return NewService(cfg, h, Machine{Login: hostLogin{h}, Tray: hostTray{h}, CLI: noCLI{}}, b, func() time.Time { return time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC) }), cfg, h, b
 }
@@ -295,16 +297,16 @@ func TestPatchStartAtLogin(t *testing.T) {
 		t.Errorf("tray: %v %v", err, h.log)
 	}
 	for _, c := range []struct {
-		login     Login
+		login     login.Registration
 		body, log string
 		message   any
 	}{
-		{Login{Registered: true, Note: "registered for another agentctl"}, `{"startAtLogin":true}`, "tray true|login true",
+		{login.Registration{Registered: true, Note: "registered for another agentctl"}, `{"startAtLogin":true}`, "tray true|login true",
 			"The service now starts when you log in. It restarts to apply this."},
-		{Login{Registered: true}, `{"startAtLogin":true}`, "tray true", nil},
-		{Login{Registered: true}, `{"startAtLogin":false}`, "tray false|login false",
+		{login.Registration{Registered: true}, `{"startAtLogin":true}`, "tray true", nil},
+		{login.Registration{Registered: true}, `{"startAtLogin":false}`, "tray false|login false",
 			"The service no longer starts when you log in. It stops now: start it again from the app or with agentctl serve."},
-		{Login{}, `{"startAtLogin":false}`, "tray false", nil},
+		{login.Registration{}, `{"startAtLogin":false}`, "tray false", nil},
 	} {
 		s, _, h, _ := rig()
 		h.login = &c.login

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 )
 
 // adminProbe stands in for the management API and records every call that
@@ -86,7 +87,7 @@ func TestFirmwareFileNotOnNetwork(t *testing.T) {
 	// On this computer it does, behind the dashboard's session and Origin.
 	web := s.LocalHandler()
 	for _, p := range fileCalls {
-		hdr := map[string]string{"Cookie": sessionCookie + "=websession", "Content-Type": "application/octet-stream"}
+		hdr := map[string]string{"Cookie": httpserver.SessionCookie + "=websession", "Content-Type": "application/octet-stream"}
 		if c := do(web, "POST", p, img, hdr).Code; c != 403 {
 			t.Errorf("%s without the dashboard's Origin: %d", p, c)
 		}
@@ -114,7 +115,7 @@ func TestAdminOnSocketAndDashboard(t *testing.T) {
 	if c := do(web, "GET", "/admin/v1/system", "", nil).Code; c != 401 {
 		t.Errorf("dashboard without a session: %d", c)
 	}
-	cookie := map[string]string{"Cookie": sessionCookie + "=websession"}
+	cookie := map[string]string{"Cookie": httpserver.SessionCookie + "=websession"}
 	if c := do(web, "GET", "/admin/v1/system", "", cookie).Code; c != 200 {
 		t.Errorf("dashboard with the session: %d", c)
 	}
@@ -125,7 +126,7 @@ func TestAdminOnSocketAndDashboard(t *testing.T) {
 	if c := do(web, "PATCH", "/admin/v1/settings", "{}", cookie).Code; c != 200 {
 		t.Errorf("a write from the dashboard: %d", c)
 	}
-	if c := do(web, "GET", "/admin/v1/system", "", map[string]string{"Host": "attacker.example", "Cookie": sessionCookie + "=websession"}).Code; c != http.StatusMisdirectedRequest {
+	if c := do(web, "GET", "/admin/v1/system", "", map[string]string{"Host": "attacker.example", "Cookie": httpserver.SessionCookie + "=websession"}).Code; c != http.StatusMisdirectedRequest {
 		t.Errorf("another host name (DNS rebinding): %d", c)
 	}
 	if len(probe.calls) != 3 {
@@ -133,7 +134,7 @@ func TestAdminOnSocketAndDashboard(t *testing.T) {
 	}
 	// Without a management API: a plain 404 behind the session.
 	s.Admin = nil
-	if c := do(s.LocalHandler(), "GET", "/admin/v1/system", "", map[string]string{"Cookie": sessionCookie + "=websession"}).Code; c != 404 {
+	if c := do(s.LocalHandler(), "GET", "/admin/v1/system", "", map[string]string{"Cookie": httpserver.SessionCookie + "=websession"}).Code; c != 404 {
 		t.Errorf("no admin: %d", c)
 	}
 }
@@ -158,7 +159,7 @@ func TestSafeNext(t *testing.T) {
 		"/\tsettings":                  "/",
 		"/" + strings.Repeat("a", 600): "/",
 	} {
-		if got := SafeNext(in); got != want {
+		if got := httpserver.SafeNext(in); got != want {
 			t.Errorf("SafeNext(%q) = %q, want %q", in, got, want)
 		}
 	}
@@ -179,7 +180,7 @@ func TestLoginNext(t *testing.T) {
 		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != want {
 			t.Errorf("next=%s: %d %q, want %q", next, w.Code, w.Header().Get("Location"), want)
 		}
-		if !strings.Contains(w.Header().Get("Set-Cookie"), sessionCookie) {
+		if !strings.Contains(w.Header().Get("Set-Cookie"), httpserver.SessionCookie) {
 			t.Errorf("next=%s: no session cookie", next)
 		}
 	}

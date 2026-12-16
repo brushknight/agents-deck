@@ -8,7 +8,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -124,7 +124,7 @@ func TestQueueFailedSendTypesClean(t *testing.T) {
 	t.Cleanup(func() { queueRetry = old })
 	s, ctl, _ := newQueueServer(t, t.TempDir()+"/prompt-queue.json")
 	c := withClean(s, ctl)
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
 	s.Queue.Add("k3f9a2", "first", "web", false)
 
 	c.fail = partly
@@ -141,7 +141,7 @@ func TestQueueFailedSendTypesClean(t *testing.T) {
 	// Busy in between: put back, nothing typed, so the next try is plain.
 	finish(s.Store, "k3f9a2")
 	s.Queue.Add("k3f9a2", "second", "web", false)
-	c.fail = ErrBusy
+	c.fail = apperrors.ErrAgentBusy
 	s.deliver(now.Add(2 * time.Second)) // the first one's turn ended: done; "second" meets busy
 	if c.fail != nil || len(c.how) != 1 || s.Queue.Count("k3f9a2") != 1 {
 		t.Fatalf("busy not met: fail %v, typed %v, waiting %d", c.fail, c.how, s.Queue.Count("k3f9a2"))
@@ -161,7 +161,7 @@ func TestQueueNotTakenTypesPlain(t *testing.T) {
 	s, ctl, _ := newQueueServer(t, t.TempDir()+"/prompt-queue.json")
 	c := withClean(s, ctl)
 	ctl.noTurn = true
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
 	s.Queue.Add("k3f9a2", "first", "web", false)
 	now := time.Now()
 	s.deliver(now)
@@ -182,7 +182,7 @@ func TestQueueCleanOnce(t *testing.T) {
 	t.Cleanup(func() { queueRetry = old })
 	s, ctl, _ := newQueueServer(t, t.TempDir()+"/prompt-queue.json")
 	c := withClean(s, ctl)
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
 	s.Queue.Add("k3f9a2", "first", "web", false)
 	c.fail = partly
 	now := time.Now()
@@ -261,10 +261,10 @@ func TestQueueRefusedSendTypesPlain(t *testing.T) {
 	old := queueRetry
 	queueRetry = time.Millisecond
 	t.Cleanup(func() { queueRetry = old })
-	for _, fail := range []error{ErrExited, ErrReadOnly, ErrNotFound, errors.New("tmux: no such session")} {
+	for _, fail := range []error{apperrors.ErrAgentExited, apperrors.ErrReadOnly, apperrors.ErrAgentNotFound, errors.New("tmux: no such session")} {
 		s, ctl, _ := newQueueServer(t, t.TempDir()+"/prompt-queue.json")
 		c := withClean(s, ctl)
-		s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
+		s.Store.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
 		s.Queue.Add("k3f9a2", "first", "web", false)
 		c.fail = fail
 		now := time.Now()

@@ -33,10 +33,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 )
 
-// Login is how the service starts at login: whether it is registered, by
-// what, and what is off about it.
-type Login = login.Registration
-
 // Machine is what a setting turns on this computer through its ports: start
 // at login, the tray app with it, and the agentctl command.
 type Machine struct {

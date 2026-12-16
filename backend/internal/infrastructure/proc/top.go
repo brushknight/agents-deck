@@ -14,29 +14,15 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 )
 
-// AgentTerminal is a deck agent and the terminal it runs on (ttys012,
-// pts/3): every process on that terminal counts as the agent's.
-type AgentTerminal = cpuguard.Terminal
-
-// CPUUser is one user of the machine's CPU: a deck agent, the deck itself,
-// or any other program.
-type CPUUser = cpumeter.User
-
-// Command is one program on an agent's terminal and its share of the CPU.
-type Command = cpumeter.Command
-
 // TopCommands is how many of an agent's programs CPUUser.Commands lists.
 const TopCommands = 3
-
-// CPUTop is who uses the machine's CPU, biggest first.
-type CPUTop = cpumeter.Top
 
 // TopUsers runs ps once and returns the n biggest users of the CPU. ps's
 // %cpu is a decaying average of the last minute or so on macOS, and the
 // average over each process's life on Linux. Not on Windows.
-func TopUsers(agents []AgentTerminal, n int) CPUTop {
+func TopUsers(agents []cpuguard.Terminal, n int) cpumeter.Top {
 	if runtime.GOOS == "windows" {
-		return CPUTop{Why: "not measured on Windows", Users: []CPUUser{}}
+		return cpumeter.Top{Why: "not measured on Windows", Users: []cpumeter.User{}}
 	}
 	all := "-ax"
 	if runtime.GOOS == "linux" {
@@ -44,9 +30,9 @@ func TopUsers(agents []AgentTerminal, n int) CPUTop {
 	}
 	out, err := Output(10*time.Second, "/bin/ps", all, "-o", "pid=,ppid=,tty=,%cpu=,comm=")
 	if err != nil {
-		return CPUTop{Why: "ps: " + err.Error(), Users: []CPUUser{}}
+		return cpumeter.Top{Why: "ps: " + err.Error(), Users: []cpumeter.User{}}
 	}
-	return CPUTop{Available: true, Users: groupCPU(parsePS(string(out)), agents, os.Getpid(), runtime.NumCPU(), n)}
+	return cpumeter.Top{Available: true, Users: groupCPU(parsePS(string(out)), agents, os.Getpid(), runtime.NumCPU(), n)}
 }
 
 type psRow struct {
@@ -86,12 +72,9 @@ func parsePSWith(out string, n int) []psRow {
 	return rows
 }
 
-// PS is one process, for background mode (cpuguard).
-type PS = cpuguard.Process
-
 // Processes runs ps once for every process, with its start time. Not on
 // Windows.
-func Processes() ([]PS, error) {
+func Processes() ([]cpuguard.Process, error) {
 	if runtime.GOOS == "windows" {
 		return nil, errors.New("not on Windows")
 	}
@@ -106,17 +89,13 @@ func Processes() ([]PS, error) {
 	return parseProcesses(string(out)), nil
 }
 
-func parseProcesses(out string) []PS {
-	var list []PS
+func parseProcesses(out string) []cpuguard.Process {
+	var list []cpuguard.Process
 	for _, r := range parsePSWith(out, 5) {
-		list = append(list, PS{PID: r.pid, PPID: r.ppid, TTY: r.tty, CPU: r.cpu, Start: r.start, Comm: r.comm})
+		list = append(list, cpuguard.Process{PID: r.pid, PPID: r.ppid, TTY: r.tty, CPU: r.cpu, Start: r.start, Comm: r.comm})
 	}
 	return list
 }
-
-// IsDeck says whether a process is the deck's own: this service (self), a
-// helper it runs, or any agentctl (a hook on an agent's terminal too).
-func IsDeck(pid, ppid int, comm string, self int) bool { return cpuguard.IsDeck(pid, ppid, comm, self) }
 
 // programName is the name to group a process under: the app it belongs to
 // (the first "Name.app" in its path, so an app's helpers count as the app),
@@ -128,25 +107,25 @@ func programName(comm string) string { return cpuguard.ProgramName(comm) }
 // every other program by name, in percent of the whole machine, and keeps
 // the n biggest. The deck is always listed; others only when they use some
 // CPU.
-func groupCPU(rows []psRow, agents []AgentTerminal, self, cores, n int) []CPUUser {
+func groupCPU(rows []psRow, agents []cpuguard.Terminal, self, cores, n int) []cpumeter.User {
 	n = max(n, 1)
-	byTTY := map[string]AgentTerminal{}
+	byTTY := map[string]cpuguard.Terminal{}
 	for _, a := range agents {
 		byTTY[strings.TrimPrefix(a.TTY, "/dev/")] = a
 	}
-	deck := &CPUUser{Kind: "deck", Name: "agents deck"}
-	groups := map[string]*CPUUser{"deck": deck}
+	deck := &cpumeter.User{Kind: "deck", Name: "agents deck"}
+	groups := map[string]*cpumeter.User{"deck": deck}
 	commands := map[string]map[string]float64{} // by group: each program's share
 	for _, r := range rows {
 		name := programName(r.comm)
-		key, u := "deck", CPUUser{}
+		key, u := "deck", cpumeter.User{}
 		a, onAgent := byTTY[r.tty]
 		switch {
-		case IsDeck(r.pid, r.ppid, r.comm, self):
+		case cpuguard.IsDeck(r.pid, r.ppid, r.comm, self):
 		case onAgent:
-			key, u = "agent "+a.ID, CPUUser{Kind: "agent", Name: a.Title, Agent: a.ID}
+			key, u = "agent "+a.ID, cpumeter.User{Kind: "agent", Name: a.Title, Agent: a.ID}
 		default:
-			key, u = "program "+name, CPUUser{Kind: "program", Name: name}
+			key, u = "program "+name, cpumeter.User{Kind: "program", Name: name}
 		}
 		g := groups[key]
 		if g == nil {
@@ -163,7 +142,7 @@ func groupCPU(rows []psRow, agents []AgentTerminal, self, cores, n int) []CPUUse
 			commands[key][name] += share
 		}
 	}
-	var out []CPUUser
+	var out []cpumeter.User
 	for key, g := range groups {
 		g.Percent = math.Round(g.Percent*10) / 10
 		g.Commands = topCommands(commands[key])
@@ -187,11 +166,11 @@ func groupCPU(rows []psRow, agents []AgentTerminal, self, cores, n int) []CPUUse
 
 // topCommands is the TopCommands biggest programs, in percent of the whole
 // machine; nil when none uses any.
-func topCommands(by map[string]float64) []Command {
-	var out []Command
+func topCommands(by map[string]float64) []cpumeter.Command {
+	var out []cpumeter.Command
 	for name, p := range by {
 		if p = math.Round(p*10) / 10; p > 0 {
-			out = append(out, Command{Name: name, Percent: p})
+			out = append(out, cpumeter.Command{Name: name, Percent: p})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

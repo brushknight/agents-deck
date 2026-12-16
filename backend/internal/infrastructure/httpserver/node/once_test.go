@@ -17,10 +17,12 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
-var studio = devices.Device{Name: "studio", Kind: devices.Node, Scope: devices.Admin}
+var studio = devices.Device{Name: "studio", Kind: devices.Node, Scope: access.Admin}
 
 // receiver is a machine whose Exec counts the calls it runs and can look
 // at its own files while one runs.
@@ -29,43 +31,43 @@ func receiver(t *testing.T) (*Manager, *[]string) {
 	m := &Manager{Name: "attic"}
 	m.Dir = t.TempDir()
 	ran := &[]string{}
-	m.Exec = func(_ devices.Device, c Call) (int, []byte) {
+	m.Exec = func(_ devices.Device, c machines.Call) (int, []byte) {
 		*ran = append(*ran, c.Key)
 		return http.StatusNoContent, nil
 	}
 	return m, ran
 }
 
-func act(m *Manager, c Call) *httptest.ResponseRecorder {
+func act(m *Manager, c machines.Call) *httptest.ResponseRecorder {
 	b, _ := json.Marshal(c)
 	w := httptest.NewRecorder()
 	m.ServeAct(w, httptest.NewRequest("POST", "/node/v1/act", bytes.NewReader(b)), studio)
 	return w
 }
 
-func outbox(m *Manager, calls ...Call) (int, []Answer) {
+func outbox(m *Manager, calls ...machines.Call) (int, []machines.Answer) {
 	b, _ := json.Marshal(map[string]any{"calls": calls})
 	w := httptest.NewRecorder()
 	m.ServeOutbox(w, httptest.NewRequest("POST", "/node/v1/outbox", bytes.NewReader(b)), studio)
-	var out struct{ Answers []Answer }
+	var out struct{ Answers []machines.Answer }
 	_ = json.Unmarshal(w.Body.Bytes(), &out)
 	return w.Code, out.Answers
 }
 
-func call(key string) Call {
-	return Call{Key: key, By: "local@studio", Scope: "admin", Method: "POST", Path: "/v1/agents/k3f9a2/interrupt"}
+func call(key string) machines.Call {
+	return machines.Call{Key: key, By: "local@studio", Scope: "admin", Method: "POST", Path: "/v1/agents/k3f9a2/interrupt"}
 }
 
 // Risk 12: a call's key is on disk, as started, before the call runs.
 func TestKeyKeptBeforeTheCallRuns(t *testing.T) {
 	m, ran := receiver(t)
-	var onDisk Answer
-	m.Exec = func(_ devices.Device, c Call) (int, []byte) {
+	var onDisk machines.Answer
+	m.Exec = func(_ devices.Device, c machines.Call) (int, []byte) {
 		b, err := os.ReadFile(m.seenPath("studio"))
 		if err != nil {
 			t.Fatalf("nothing kept before the call ran: %v", err)
 		}
-		var seen map[string]Answer
+		var seen map[string]machines.Answer
 		_ = json.Unmarshal(b, &seen)
 		onDisk = seen[c.Key]
 		*ran = append(*ran, c.Key)
@@ -89,11 +91,11 @@ func TestKeyKeptBeforeTheCallRuns(t *testing.T) {
 func TestCallStartedBeforeAStopIsNotRunAgain(t *testing.T) {
 	m, ran := receiver(t)
 	os.MkdirAll(filepath.Dir(m.seenPath("studio")), 0o700)
-	b, _ := json.Marshal(map[string]Answer{"k1": {Key: "k1", At: m.clock().UTC()}, "k2": {Key: "k2", At: m.clock().UTC()}})
+	b, _ := json.Marshal(map[string]machines.Answer{"k1": {Key: "k1", At: m.clock().UTC()}, "k2": {Key: "k2", At: m.clock().UTC()}})
 	os.WriteFile(m.seenPath("studio"), b, 0o600)
 
 	w := act(m, call("k1"))
-	var a Answer
+	var a machines.Answer
 	_ = json.Unmarshal(w.Body.Bytes(), &a)
 	want := `{"error":"attic stopped while it ran this call, so it may have run: it was not run again"}`
 	if w.Code != http.StatusOK || a.Code != http.StatusConflict || string(a.Body) != want {
@@ -279,7 +281,7 @@ func TestRemoveWhileMachinesFileCantBeRead(t *testing.T) {
 	}
 	dir := t.TempDir()
 	reg := &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
-	if err := reg.AddNode("studio", devices.Admin, "aa01", "fp"); err != nil {
+	if err := reg.AddNode("studio", access.Admin, "aa01", "fp"); err != nil {
 		t.Fatal(err)
 	}
 	m := &Manager{Name: "attic", Path: filepath.Join(dir, "machines.json"), Devices: reg,

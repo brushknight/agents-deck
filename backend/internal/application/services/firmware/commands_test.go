@@ -168,7 +168,7 @@ func TestFirmwareCommandsRun(t *testing.T) {
 	errs := everyCommand(b, local)
 	for action, err := range errs {
 		if action == "POST /admin/v1/jobs/j1/cancel" {
-			var no *Refusal
+			var no *apperrors.Refusal
 			if !errors.As(err, &no) || no.Status != 409 || no.Reason != "that job isn't running" {
 				t.Errorf("cancel: %v", err)
 			}
@@ -181,9 +181,9 @@ func TestFirmwareCommandsRun(t *testing.T) {
 	if desk.calls != 8 || len(r.jobs.List()) != 4 || len(audit.lines) != 9 {
 		t.Fatalf("%d checks, %d jobs, %d lines", desk.calls, len(r.jobs.List()), len(audit.lines))
 	}
-	desk.err = InTheWay(409, "the board is already updating", "j9")
+	desk.err = apperrors.InTheWay(409, "the board is already updating", "j9")
 	_, err := bus.Send[boardupdate.BoardUpdateCommand, Job](context.Background(), b, boardupdate.BoardUpdateCommand{Device: "d1", Caller: local})
-	var no *Refusal
+	var no *apperrors.Refusal
 	if !errors.As(err, &no) || !no.WithJob || no.Job != "j9" || no.Status != 409 || len(r.jobs.List()) != 4 {
 		t.Fatalf("refused: %v", err)
 	}

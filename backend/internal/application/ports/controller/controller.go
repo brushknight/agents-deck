@@ -1,8 +1,7 @@
 // Package controller holds the ports the transports drive agents through:
 // what the live daemon and the demo do for the HTTP API, MCP and the admin
-// page. The services in application/services replace them command by
-// command; until then the daemon and the demo implement them, and server
-// keeps their old names as aliases.
+// page. The daemon and the demo implement them; the services in
+// application/services and the transports call them.
 package controller
 
 import (

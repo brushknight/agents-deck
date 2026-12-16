@@ -11,10 +11,18 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mcp"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 )
 
 // mcpCtl is fakeCtl that also takes prompts and starts agents.
@@ -22,20 +30,20 @@ type mcpCtl struct {
 	fakeCtl
 	st       *store.Store
 	prompted []string
-	started  []CreateOpts
+	started  []controller.CreateOpts
 }
 
 func (c *mcpCtl) Prompt(id, text string, interrupt bool) error {
 	e, ok := c.st.Get(id)
 	switch {
 	case !ok:
-		return ErrNotFound
+		return apperrors.ErrAgentNotFound
 	case e.A.External && e.A.App == "":
-		return fmt.Errorf("%w: this session runs in another terminal", ErrReadOnly)
+		return fmt.Errorf("%w: this session runs in another terminal", apperrors.ErrReadOnly)
 	case e.A.Status == model.Running && !interrupt:
-		return ErrBusy
+		return apperrors.ErrAgentBusy
 	case e.A.Status == model.Waiting && !interrupt:
-		return ErrAsking
+		return apperrors.ErrAgentAsking
 	}
 	c.prompted = append(c.prompted, fmt.Sprintf("%s %q %v", id, text, interrupt))
 	return nil
@@ -47,17 +55,17 @@ func (c *mcpCtl) Type(id, text string) error {
 	e, ok := c.st.Get(id)
 	switch {
 	case !ok:
-		return ErrNotFound
+		return apperrors.ErrAgentNotFound
 	case e.A.Status == model.Waiting:
-		return ErrAsking
+		return apperrors.ErrAgentAsking
 	}
 	c.prompted = append(c.prompted, fmt.Sprintf("%s %q typed", id, text))
 	return nil
 }
 
-func (c *mcpCtl) Create(o CreateOpts) (string, error) {
+func (c *mcpCtl) Create(o controller.CreateOpts) (string, error) {
 	c.started = append(c.started, o)
-	c.st.Add(&store.Entry{A: model.Agent{ID: "n1", Title: "new", Status: model.Idle, Tool: o.Tool}})
+	c.st.Add(&sessions.Entry{A: model.Agent{ID: "n1", Title: "new", Status: model.Idle, Tool: o.Tool}})
 	return "n1", nil
 }
 
@@ -66,16 +74,16 @@ func (c *mcpCtl) WaitReady(string, time.Duration) error { return nil }
 func newMCPServer(t *testing.T) (*Server, *mcpCtl, map[string]string) {
 	t.Helper()
 	s, _ := newTestServer()
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "busy", Title: "busy", Status: model.Running, Tool: "claude",
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "busy", Title: "busy", Status: model.Running, Tool: "claude",
 		Activity: &model.Activity{Tool: "Edit", Detail: "main.go"}, Context: model.Context{Used: 50, Window: 200}}})
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "ask", Title: "ask", Status: model.Waiting, Tool: "claude",
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "ask", Title: "ask", Status: model.Waiting, Tool: "claude",
 		Waiting: &model.Prompt{ID: "p1", Kind: "permission", Title: "run this command?", Options: []model.Option{{Key: "1", Label: "yes"}, {Key: "2", Label: "no"}}}}})
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "ext", Title: "elsewhere", Status: model.Idle, Tool: "claude", External: true}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "ext", Title: "elsewhere", Status: model.Idle, Tool: "claude", External: true}})
 	ctl := &mcpCtl{st: s.Store}
 	s.Ctl = ctl
 	s.Tokens = &devices.Tokens{Path: filepath.Join(t.TempDir(), "mcp-tokens.json"), Files: filestore.JSON{}}
 	tok := map[string]string{}
-	for name, sc := range map[string]devices.Scope{"looker": devices.View, "doer": devices.Act, "chief": devices.Admin, "old": devices.Act} {
+	for name, sc := range map[string]access.Scope{"looker": access.View, "doer": access.Act, "chief": access.Admin, "old": access.Act} {
 		secret, _, err := s.Tokens.Create(name, sc)
 		if err != nil {
 			t.Fatal(err)
@@ -126,7 +134,7 @@ func TestMCPHandshake(t *testing.T) {
 		res["capabilities"].(map[string]any)["tools"] == nil || out["id"].(float64) != 1 {
 		t.Fatalf("initialize: %d %v", code, out)
 	}
-	if _, out = rpc(h, "/mcp", tok["doer"], `{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}`); out["result"].(map[string]any)["protocolVersion"] != MCPProtocol {
+	if _, out = rpc(h, "/mcp", tok["doer"], `{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}`); out["result"].(map[string]any)["protocolVersion"] != mcp.MCPProtocol {
 		t.Fatalf("unknown version: %v", out)
 	}
 	if w := do(h, "POST", "/mcp", `{"jsonrpc":"2.0","method":"notifications/initialized"}`, map[string]string{"Authorization": "Bearer " + tok["doer"]}); w.Code != http.StatusAccepted || w.Body.Len() != 0 {
@@ -198,7 +206,7 @@ func TestMCPNeedsToken(t *testing.T) {
 		}
 	}
 	// The web session cookie is not a token.
-	w := do(s.LocalHandler(), "POST", "/mcp", init, map[string]string{"Cookie": sessionCookie + "=websession"})
+	w := do(s.LocalHandler(), "POST", "/mcp", init, map[string]string{"Cookie": httpserver.SessionCookie + "=websession"})
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("cookie: %d", w.Code)
 	}
@@ -220,11 +228,11 @@ func TestMCPTools(t *testing.T) {
 
 	_, out := rpc(h, "/mcp", tok["looker"], call("list_agents", nil))
 	text, isErr := toolText(t, out)
-	var list struct{ Agents []mcpAgentRow }
+	var list struct{ Agents []mcp.AgentRow }
 	if err := json.Unmarshal([]byte(text), &list); err != nil || isErr || len(list.Agents) != 4 {
 		t.Fatalf("list_agents: %v %s", err, text)
 	}
-	rows := map[string]mcpAgentRow{}
+	rows := map[string]mcp.AgentRow{}
 	for _, r := range list.Agents {
 		rows[r.ID] = r
 	}
@@ -326,7 +334,7 @@ func TestPromptEndpoint(t *testing.T) {
 		{"ext", `{"text": "go"}`, 422},
 		{"zzz", `{"text": "go"}`, 404},
 		{"a1", `{"text": "  "}`, 400},
-		{"a1", `{"text": "` + strings.Repeat("x", MaxPromptBytes+1) + `"}`, 400},
+		{"a1", `{"text": "` + strings.Repeat("x", prompt.MaxBytes+1) + `"}`, 400},
 		{"a1", `{"text": "beep\u0007"}`, 400},
 		{"a1", `nope`, 400},
 	} {
@@ -337,20 +345,20 @@ func TestPromptEndpoint(t *testing.T) {
 	if len(ctl.prompted) != 2 {
 		t.Errorf("prompted %v", ctl.prompted)
 	}
-	if NeedScope("POST", "/v1/agents/a1/prompt") != devices.Act {
+	if s.Need("POST", "/v1/agents/a1/prompt") != access.Act {
 		t.Error("sending a prompt should need act")
 	}
 }
 
 func TestCleanPrompt(t *testing.T) {
-	if got, err := CleanPrompt("line one\r\nline two\n\n"); err != nil || got != "line one\nline two" {
+	if got, err := httpapi.CleanPrompt("line one\r\nline two\n\n"); err != nil || got != "line one\nline two" {
 		t.Errorf("%q %v", got, err)
 	}
-	if _, err := CleanPrompt("tab\tok"); err != nil {
+	if _, err := httpapi.CleanPrompt("tab\tok"); err != nil {
 		t.Error(err)
 	}
 	for _, bad := range []string{"", "\n", "a\x00b", "a\x1bb", "a\u009bb", "\xff"} {
-		if _, err := CleanPrompt(bad); err == nil {
+		if _, err := httpapi.CleanPrompt(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
 	}
@@ -362,7 +370,7 @@ func TestMCPRedactsSecrets(t *testing.T) {
 	s, _, tok := newMCPServer(t)
 	h := s.LocalHandler()
 	key := "pdl" + "_live_apikey_" + strings.Repeat("Zq4Wm8Kd", 4) // made up
-	s.Store.Update("busy", func(e *store.Entry) bool {
+	s.Store.Update("busy", func(e *sessions.Entry) bool {
 		e.A.LastPrompt, e.A.LastAnswer = "new token "+key, "saved "+key
 		return true
 	})

@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
@@ -38,10 +37,3 @@ func Note(r *http.Request, s string) {
 		*p = s
 	}
 }
-
-// WithAudited is bus.WithAudited: someone up the stack writes the audit
-// line of the call ctx belongs to, so the bus writes none.
-func WithAudited(ctx context.Context) context.Context { return bus.WithAudited(ctx) }
-
-// Audited is bus.Audited.
-func Audited(ctx context.Context) bool { return bus.Audited(ctx) }

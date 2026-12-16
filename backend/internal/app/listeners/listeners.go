@@ -13,10 +13,15 @@ import (
 	"net/http"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	devicesvc "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/handlers/device"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/handlers/events"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/handlers/machine"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mcp"
 )
@@ -32,7 +37,7 @@ type Handlers struct {
 	// service runs (POST /local/config: agentctl set, link add and rm,
 	// account add, default and rm), so the service stays its one writer.
 	// It answers a line to show. nil: not served. Read on every request.
-	EditConfig func(httpserver.ConfigEdit) (string, error)
+	EditConfig func(local.ConfigEdit) (string, error)
 	logins     httpserver.Logins // the dashboard's one-time login codes
 }
 
@@ -41,7 +46,7 @@ type Handlers struct {
 // caller's own scope was checked already.
 func (h *Handlers) api() http.Handler {
 	s := h.Server
-	return httpserver.Forwarding(h.apiRoutes(), httpserver.Remote{Agent: s.RemoteAgent, MayEdit: s.RemoteEdit, Forward: s.ForwardCall})
+	return machine.Forwarding(h.apiRoutes(), machine.Remote{Agent: s.RemoteAgent, MayEdit: s.RemoteEdit, Forward: s.ForwardCall})
 }
 
 // apiRoutes are the API's routes, every one for this machine: nothing
@@ -52,8 +57,8 @@ func (h *Handlers) apiRoutes() *http.ServeMux {
 	s := h.Server
 	mux := http.NewServeMux()
 	httpserver.Routes(mux, httpserver.Deps{Bus: s.Commands, KeepsPositions: func() bool { return s.Positions != nil },
-		Notifier: s.Notifier, Topics: func() httpserver.Topics {
-			return httpserver.Topics{Machines: s.Node != nil, Traffic: s.Traffic != nil, Links: s.Links != nil, Positions: s.Positions != nil}
+		Notifier: s.Notifier, Topics: func() events.Topics {
+			return events.Topics{Machines: s.Node != nil, Traffic: s.Traffic != nil, Links: s.Links != nil, Positions: s.Positions != nil}
 		}})
 	return mux
 }
@@ -88,10 +93,10 @@ func (h *Handlers) LocalHandler() http.Handler {
 // management API as this computer, the CLI's own calls, and the hooks. A
 // hook's event and a start from the CLI go on the bus to lc, this
 // handler's own controller.
-func (h *Handlers) UnixHandler(lc server.LocalController) http.Handler {
+func (h *Handlers) UnixHandler(lc controller.LocalController) http.Handler {
 	s := h.Server
-	return httpserver.Socket(h.api(), func() httpserver.LocalDeps { return h.localDeps(lc) },
-		httpserver.SocketDeps{Admin: s.Admin, MCP: h.mcp().ServeMCP, Audited: h.audited, Version: func() string {
+	return local.Socket(h.api(), func() local.Deps { return h.localDeps(lc) },
+		local.SocketDeps{Admin: s.Admin, MCP: h.mcp().ServeMCP, Audited: h.audited, Version: func() string {
 			if s.Store != nil {
 				return s.Store.Version
 			}
@@ -101,9 +106,9 @@ func (h *Handlers) UnixHandler(lc server.LocalController) http.Handler {
 
 // localDeps is what the unix socket's own routes (/local) need, now; lc is
 // the socket's controller.
-func (h *Handlers) localDeps(lc server.LocalController) httpserver.LocalDeps {
+func (h *Handlers) localDeps(lc controller.LocalController) local.Deps {
 	s := h.Server
-	return httpserver.LocalDeps{Devices: s.Devices, CA: s.CA, Audit: s.Audit, DeviceService: s.DeviceService,
+	return local.Deps{Devices: s.Devices, CA: s.CA, Audit: s.Audit, DeviceService: s.DeviceService,
 		DeviceURL: s.DeviceURL, ServerFingerprint: s.ServerFingerprint, Node: s.Node,
 		LinkUpgrade: s.LinkUpgrade, LinkStatus: s.LinkStatus, LinkWifi: s.LinkWifi, LinkWifiDefault: s.LinkWifiDefault,
 		LinkWifiUseDefault: s.LinkWifiUseDefault, LinkFirmware: s.LinkFirmware, LinkFirmwareStatus: s.LinkFirmwareStatus,
@@ -128,10 +133,10 @@ func (h *Handlers) localDeps(lc server.LocalController) httpserver.LocalDeps {
 // only pair.
 func (h *Handlers) DeviceHandler() http.Handler {
 	s := h.Server
-	pair := httpserver.Pair(httpserver.Pairing{Pair: func(code, csr string) (devicesvc.Paired, error) { return s.DeviceService().Pair(code, csr) },
+	pair := device.Pair(device.Pairing{Pair: func(code, csr string) (devicesvc.Paired, error) { return s.DeviceService().Pair(code, csr) },
 		CA: func() []byte { return s.CA.PEM }})
 	return httpserver.Device(h.api(), pair, func() httpserver.DeviceDeps {
-		return httpserver.DeviceDeps{Devices: s.Devices, Need: server.NeedScope, Refused: s.AuditRefused, Node: s.ServeNode,
+		return httpserver.DeviceDeps{Devices: s.Devices, Need: s.Need, Refused: s.AuditRefused, Node: s.ServeNode,
 			Link: s.DeviceLink, Firmware: s.DeviceFirmware, Audited: h.audited}
 	})
 }

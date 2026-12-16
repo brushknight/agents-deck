@@ -15,11 +15,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/boardfile"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/boardinstall"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
+	rule "github.com/brushknight/agents-deck/backend/internal/domain/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
@@ -141,7 +143,7 @@ func (a *Desk) takeFirmwareFile(c boardfile.BoardFileCommand) (any, error) {
 	defer os.Remove(up.path) // the upload, unless it was kept under its id
 	up.Device = d.Name
 	if row.Chip != "" {
-		if !firmware.SameChip(row.Chip, info.Chip) {
+		if !rule.SameChip(row.Chip, info.Chip) {
 			return nil, refuse(http.StatusBadRequest, fmt.Sprintf("this file is for an %s, and %s is an %s: pick the firmware built for this board", info.Chip, row.Name, row.Chip))
 		}
 		up.ChipChecked = true
@@ -283,8 +285,8 @@ func (a *Desk) planInstallFile(c boardinstall.BoardInstallCommand) (fwsvc.Plan, 
 	if !ok {
 		return fwsvc.Plan{}, refuse(http.StatusNotFound, "that file isn't here any more: pick it again")
 	}
-	if j, ok := a.jobs.running(func(j Job) bool { return j.Device == d.Name || (row.Port != "" && j.Port == row.Port) }); ok {
-		return fwsvc.Plan{}, fwsvc.InTheWay(http.StatusConflict, row.Name+" is already updating", j.ID)
+	if j, ok := a.jobs.running(func(j fwsvc.Job) bool { return j.Device == d.Name || (row.Port != "" && j.Port == row.Port) }); ok {
+		return fwsvc.Plan{}, apperrors.InTheWay(http.StatusConflict, row.Name+" is already updating", j.ID)
 	}
 	if !contains(row.FileVia, up.Via) {
 		where := map[string]string{"wifi": "on Wi-Fi", "usb": "plugged in"}[up.Via]
@@ -302,7 +304,7 @@ func (a *Desk) planInstallFile(c boardinstall.BoardInstallCommand) (fwsvc.Plan, 
 		if _, err := a.p().Local.AddLocalImage(up.Board, version, up.path); err != nil {
 			return fwsvc.Plan{}, refuse(http.StatusBadRequest, err.Error())
 		}
-		return otaPlan(Job{Kind: "board-update", Device: d.Name, Board: up.Board, Version: version, File: up.Name,
+		return otaPlan(fwsvc.Job{Kind: "board-update", Device: d.Name, Board: up.Board, Version: version, File: up.Name,
 			Stage: "offered", Message: "Offering " + up.Name + " to the board over Wi-Fi"}, d.Name, up.Board, version), nil
 	case "usb":
 		usbPath, _, _ := a.boardLinks(d.Name)
@@ -310,7 +312,7 @@ func (a *Desk) planInstallFile(c boardinstall.BoardInstallCommand) (fwsvc.Plan, 
 		if !ok {
 			return fwsvc.Plan{}, refuse(http.StatusConflict, "the board's port isn't there any more")
 		}
-		return flashPlan(info, Job{Kind: "board-update", Device: d.Name, Board: row.Board, Version: up.Version, File: up.Name},
+		return flashPlan(info, fwsvc.Job{Kind: "board-update", Device: d.Name, Board: row.Board, Version: up.Version, File: up.Name},
 			0, fwsvc.Image{Path: up.path, Steps: []string{fmt.Sprintf("Using %s (%s, not checked against a release)", up.Name, megabytes(up.Size))}}), nil
 	default:
 		return fwsvc.Plan{}, refuse(http.StatusBadRequest, "that file can't be installed")

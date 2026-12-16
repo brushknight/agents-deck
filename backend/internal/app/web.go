@@ -8,11 +8,13 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/web"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
@@ -28,12 +30,12 @@ func loadWebSession() (string, error) {
 type WebDeps struct {
 	Store      *store.Store
 	Deck       *deck.Model
-	Ctl        server.Controller
+	Ctl        controller.Controller
 	Session    string // the dashboard's session secret (loadWebSession)
 	LocalAddr  string
 	Hats       *hats.Book
 	Pets       *pets.Book
-	EditConfig func(httpserver.ConfigEdit) (string, error)
+	EditConfig func(local.ConfigEdit) (string, error)
 }
 
 // WebModule is the /v1 server every transport goes through, and the
@@ -62,8 +64,8 @@ func (a *App) wireWeb(session string) {
 
 // ListenDeps is what the listeners need once every module is wired.
 type ListenDeps struct {
-	Local      server.LocalController // the daemon (nil in a demo)
-	Ctl        server.Controller
+	Local      controller.LocalController // the daemon (nil in a demo)
+	Ctl        controller.Controller
 	LocalAddr  string
 	DeviceAddr string
 	DeviceTLS  *tls.Config // nil: no network listener
@@ -96,14 +98,14 @@ func (a *App) wireListeners() {
 
 // unixHandler is the unix socket's handler, with the controller its hooks
 // and the CLI's starts go to (socketController).
-func (m *WebModule) unixHandler(lc server.LocalController, ctl server.Controller) http.Handler {
+func (m *WebModule) unixHandler(lc controller.LocalController, ctl controller.Controller) http.Handler {
 	return m.Handlers.UnixHandler(socketController(lc, ctl))
 }
 
 // socketController is the controller the unix socket's hooks and the CLI's
 // starts go to: the daemon's on a real deck (lc), or, on a demo deck, which
 // has none, the demo's stand-in, which takes hooks and starts nothing.
-func socketController(lc server.LocalController, ctl server.Controller) server.LocalController {
+func socketController(lc controller.LocalController, ctl controller.Controller) controller.LocalController {
 	if lc == nil {
 		return demoLocal{ctl}
 	}

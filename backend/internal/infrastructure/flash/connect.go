@@ -48,10 +48,6 @@ var tm = timings{
 	afterSyncRx: 100 * time.Millisecond,
 }
 
-// ErrNoBootloader: the board never answered in its download mode. It is the
-// port's flasher.ErrNoBootloader, so errors.Is matches either name.
-var ErrNoBootloader = flasher.ErrNoBootloader
-
 // ErrWrongChip: the board isn't an ESP32-S3.
 var ErrWrongChip = errors.New("this flasher only writes ESP32-S3 boards")
 
@@ -173,13 +169,13 @@ func (c *conn) enter(kinds []resetKind) error {
 	noise := string(c.dec.noise)
 	switch m := bootLine.FindStringSubmatch(noise); {
 	case bytes.Contains(c.dec.noise, []byte("waiting for download")):
-		return fmt.Errorf("%w (it is in download mode but doesn't answer: try another cable or USB socket)", ErrNoBootloader)
+		return fmt.Errorf("%w (it is in download mode but doesn't answer: try another cable or USB socket)", flasher.ErrNoBootloader)
 	case m != nil:
-		return fmt.Errorf("%w (it started its firmware instead, boot:%s%s)", ErrNoBootloader, m[1], m[2])
+		return fmt.Errorf("%w (it started its firmware instead, boot:%s%s)", flasher.ErrNoBootloader, m[1], m[2])
 	case len(noise) > 0:
-		return fmt.Errorf("%w (it only sent other output)", ErrNoBootloader)
+		return fmt.Errorf("%w (it only sent other output)", flasher.ErrNoBootloader)
 	}
-	return fmt.Errorf("%w (no reply at all)", ErrNoBootloader)
+	return fmt.Errorf("%w (no reply at all)", flasher.ErrNoBootloader)
 }
 
 // ESP32-S3 registers.
@@ -222,7 +218,7 @@ var chipMagics = map[uint32]string{0x00F01D83: "ESP32", 0x000007C6: "ESP32-S2", 
 type session struct {
 	*conn
 	usbJTAG, usbOTG bool
-	chip            Chip
+	chip            flasher.Chip
 	flashID         uint32
 }
 
@@ -270,7 +266,7 @@ func open(c *conn, kinds []resetKind) (*session, error) {
 	if secure {
 		return nil, errors.New("the chip is in secure download mode: this flasher can't verify what it writes there, use esptool")
 	}
-	s := &session{conn: c, chip: Chip{Name: "ESP32-S3"}}
+	s := &session{conn: c, chip: flasher.Chip{Name: "ESP32-S3"}}
 	if v, err := c.readReg(uartDevBufNo); err == nil {
 		s.usbOTG, s.usbJTAG = v&0xff == uartNoUSBOTG, v&0xff == uartNoUSBJTAG
 	}

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -25,7 +25,7 @@ func TestTailLifecycle(t *testing.T) {
 		`{"type":"event_msg","payload":{"type":"task_started","model_context_window":258400}}`,
 		`{"type":"event_msg","payload":{"type":"task_complete"}}`,
 	)
-	e := &store.Entry{Transcript: path}
+	e := &sessions.Entry{Transcript: path}
 	tailOf(e)
 	if e.A.Status != model.Idle || e.A.Unseen || e.A.ModelLabel != "5-codex" || e.A.Context.Window != 258400 {
 		t.Fatalf("after replay: %+v", e.A)
@@ -74,7 +74,7 @@ func TestTailStartsNearTheEndOfHugeRollouts(t *testing.T) {
 	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e := &store.Entry{Transcript: path}
+	e := &sessions.Entry{Transcript: path}
 	tailOf(e)
 	if e.A.Status != model.Idle || e.A.Unseen {
 		t.Fatalf("one pass should reach the finished turn at the end: %+v", e.A)
@@ -97,7 +97,7 @@ func TestRolloutLastActive(t *testing.T) {
 	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e := &store.Entry{Transcript: path}
+	e := &sessions.Entry{Transcript: path}
 	tailOf(e)
 	if want := time.Date(2026, 11, 2, 9, 4, 0, 0, time.UTC); !e.A.LastActive.Equal(want) {
 		t.Fatalf("last active %v, want %v", e.A.LastActive, want)
@@ -111,7 +111,7 @@ func TestTailLastAnswer(t *testing.T) {
 		f.WriteString(strings.Join(lines, "\n") + "\n")
 		f.Close()
 	}
-	e := &store.Entry{Transcript: path}
+	e := &sessions.Entry{Transcript: path}
 	write(
 		`{"timestamp":"2026-03-02T10:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"add a health check"}]}}`,
 		`{"timestamp":"2026-03-02T10:00:01Z","type":"event_msg","payload":{"type":"task_started"}}`,

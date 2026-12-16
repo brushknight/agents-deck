@@ -37,9 +37,5 @@ func (s *Server) BoardListener() (hosts []string, port int, fingerprint string, 
 	return s.DeviceHosts, s.DevicePort, s.ServerFingerprint, ca
 }
 
-// Need is the scope the API reads from a route's method and path
-// (NeedScope), for Deck Link's commands and MCP's tools.
-func (s *Server) Need(method, path string) devices.Scope { return NeedScope(method, path) }
-
 // Machines is GET /v1/machines's answer, for a board's read of it.
 func (s *Server) Machines() map[string]any { return s.machinesBody() }

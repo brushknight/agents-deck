@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 )
 
@@ -35,7 +35,7 @@ func TestCheckPassesForAGoodBoard(t *testing.T) {
 		for _, d := range srv.Devices.List() {
 			if d.BoardID == "check-board" {
 				found = true
-				if d.Scope != devices.Admin || !d.Approved {
+				if d.Scope != access.Admin || !d.Approved {
 					t.Errorf("the check gave the board %s (approved %v)", d.Scope, d.Approved)
 				}
 			}

@@ -145,7 +145,7 @@ func headerChip(r io.ReaderAt, off int64) (string, error) {
 
 // BootloaderOffset is where chip's ROM looks for the bootloader.
 func BootloaderOffset(chip string) int64 {
-	if SameChip(chip, "ESP32") || SameChip(chip, "ESP32-S2") {
+	if rule.SameChip(chip, "ESP32") || rule.SameChip(chip, "ESP32-S2") {
 		return 0x1000
 	}
 	return 0
@@ -229,6 +229,3 @@ func cString(b []byte) string {
 	}
 	return s
 }
-
-// SameChip: two chip names ("ESP32-S3", "esp32s3") are the same chip.
-func SameChip(a, b string) bool { return rule.SameChip(a, b) }

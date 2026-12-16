@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
 )
 
@@ -92,8 +92,8 @@ func TestDoctorSeparateInstance(t *testing.T) {
 // A one-way link is named, with the machine whose port to open.
 func TestDoctorOneWayMachine(t *testing.T) {
 	e := serverEnv()
-	e.machines = func() []node.State {
-		return []node.State{{Name: "attic", Reachable: true, RTTMs: 38}, {Name: "garage", OneWay: true}}
+	e.machines = func() []machines.State {
+		return []machines.State{{Name: "attic", Reachable: true, RTTMs: 38}, {Name: "garage", OneWay: true}}
 	}
 	var out bytes.Buffer
 	printChecks(&out, doctorChecks(e))

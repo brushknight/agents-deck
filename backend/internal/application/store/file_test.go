@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -23,8 +24,8 @@ func TestLoadSetsATruncatedFileAside(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "agents.json")
 	s := New(fileAt(path), "test", "0")
-	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "one", Tool: "claude"}})
-	s.Add(&Entry{A: model.Agent{ID: "a2", Title: "two", Tool: "claude"}})
+	s.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "one", Tool: "claude"}})
+	s.Add(&sessions.Entry{A: model.Agent{ID: "a2", Title: "two", Tool: "claude"}})
 	s.Flush()
 	full, err := os.ReadFile(path)
 	if err != nil {
@@ -61,14 +62,14 @@ func TestLoadSetsATruncatedFileAside(t *testing.T) {
 func TestFlushNeverWritesAnOlderSnapshotLast(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
 	s := New(fileAt(path), "test", "0")
-	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "0", Tool: "claude"}})
+	s.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "0", Tool: "claude"}})
 	for range 10 {
 		var wg sync.WaitGroup
 		for i := range 8 {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				s.Update("a1", func(e *Entry) bool { e.A.Title = strconv.Itoa(i); return true })
+				s.Update("a1", func(e *sessions.Entry) bool { e.A.Title = strconv.Itoa(i); return true })
 				s.Flush()
 			}()
 		}
@@ -95,11 +96,11 @@ func TestFlushWritesInTheOrderItRead(t *testing.T) {
 			<-release
 		}
 	}
-	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "old", Tool: "claude"}})
+	s.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "old", Tool: "claude"}})
 	done := make(chan struct{})
 	go func() { s.Flush(); close(done) }()
 	<-parked // the first flush has "old" and waits to write it
-	s.Update("a1", func(e *Entry) bool { e.A.Title = "new"; return true })
+	s.Update("a1", func(e *sessions.Entry) bool { e.A.Title = "new"; return true })
 	second := make(chan struct{})
 	go func() { s.Flush(); close(second) }()
 	time.Sleep(50 * time.Millisecond) // the second flush would write "new" now, if it could
@@ -120,7 +121,7 @@ func TestFlushWritesTheCopyItTook(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
 	s := New(fileAt(path), "test", "0")
 	s.Close() // no delayed save: only the two flushes below write
-	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "old", Tool: "claude", Status: model.Waiting,
+	s.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "old", Tool: "claude", Status: model.Waiting,
 		Waiting:   &model.Prompt{ID: "p1", Kind: "question", Title: "old question", Options: []model.Option{{Key: "1", Label: "yes"}}},
 		Subagents: []model.Subagent{{ID: "sa1", Title: "old subagent"}}}})
 	parked, release := make(chan struct{}), make(chan struct{})
@@ -134,7 +135,7 @@ func TestFlushWritesTheCopyItTook(t *testing.T) {
 	done := make(chan struct{})
 	go func() { s.Flush(); close(done) }()
 	<-parked // the first flush has its copy and waits to write it
-	s.Update("a1", func(e *Entry) bool {
+	s.Update("a1", func(e *sessions.Entry) bool {
 		e.A.Waiting.Title = "new question"
 		e.A.Waiting.Options[0].Label = "no"
 		e.A.Subagents[0].Title = "new subagent"
@@ -169,7 +170,7 @@ func TestFlushLogsAFailedSave(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "d")
 	os.Mkdir(dir, 0o700)
 	s := New(fileAt(filepath.Join(dir, "agents.json")), "test", "0")
-	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "one", Tool: "claude"}})
+	s.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "one", Tool: "claude"}})
 	var buf lockedBuf
 	log.SetOutput(&buf)
 	defer log.SetOutput(os.Stderr)
@@ -205,7 +206,7 @@ func (l *lockedBuf) Write(p []byte) (int, error) {
 func TestCloseEndsTheSaver(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
 	s := New(fileAt(path), "test", "0")
-	s.Add(&Entry{A: model.Agent{ID: "k3f9a2", Title: "sketch"}})
+	s.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Title: "sketch"}})
 	s.Close()
 	time.Sleep(700 * time.Millisecond) // past the saver's delay
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -223,7 +224,7 @@ func TestCloseEndsTheSaver(t *testing.T) {
 func TestSavedRecordLeavesOutStuck(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
 	s := New(fileAt(path), "test", "0")
-	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "a1", Status: model.Running, Stuck: true}})
+	s.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "a1", Status: model.Running, Stuck: true}})
 	s.Flush()
 	raw, err := os.ReadFile(path)
 	if err != nil {

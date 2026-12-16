@@ -5,59 +5,82 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/certs"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	devicesvc "github.com/brushknight/agents-deck/backend/internal/application/services/device"
-	"github.com/brushknight/agents-deck/backend/internal/domain/device"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
 // ---- network listener: TLS 1.3, one client certificate per device ----------
 
-// NeedScope is the scope an API request needs: reading is view; acting on an
-// agent is act; stopping, restarting or adding agents, and changing links,
-// ranks and projects (the agent map), is admin. A change it doesn't know
-// needs admin: a new route gets act only by being listed here.
-func NeedScope(method, path string) devices.Scope {
+// Need is the scope an API request needs, on the network listener and for
+// Deck Link's commands and MCP's tools: the Need of the command or query
+// its route sends on the bus (reading is view; acting on an agent is act;
+// stopping, restarting or adding agents, and changing links, ranks and
+// projects, is admin). A path no route of the bus serves needs view to
+// read and admin to change, so a new route gets less than admin only
+// through its command, and an id with a "/" in it still asks for admin.
+func (s *Server) Need(method, path string) access.Scope {
+	if m, ok := s.routeMessage(method, path); ok {
+		return m.Need()
+	}
 	if method == http.MethodGet {
-		if path == "/v1/live" {
-			return devices.Admin // lists sessions outside the deck, to add them
-		}
-		return devices.View
+		return access.View
 	}
-	switch {
-	case strings.HasSuffix(path, "/dismiss"), strings.HasSuffix(path, "/resume"), strings.HasSuffix(path, "/handoff"),
-		path == "/v1/restore", strings.HasPrefix(path, "/v1/live/"), strings.HasPrefix(path, "/v1/links/"),
-		strings.HasPrefix(path, "/v1/agents/") && (strings.HasSuffix(path, "/rank") || strings.HasSuffix(path, "/project")):
-		return devices.Admin
-	}
-	if actRoutes[method+" "+path] {
-		return devices.Act
-	}
-	if rest, ok := strings.CutPrefix(path, "/v1/agents/"); ok {
-		switch parts := strings.Split(rest, "/"); {
-		case parts[0] == "":
-		case len(parts) == 2 && method == http.MethodPost && agentActs[parts[1]],
-			len(parts) == 3 && method == http.MethodPost && parts[1] == "pet" && parts[2] == "hatch",
-			len(parts) == 4 && method == http.MethodPost && parts[1] == "queue" && parts[3] == "cancel" && parts[2] != "":
-			return devices.Act
-		}
-	}
-	return devices.Admin
+	return access.Admin
 }
 
-// actRoutes and agentActs are the changes act covers: the deck's own
-// layout, and what you do with an agent (POST /v1/agents/{id}/<verb>).
-var (
-	actRoutes = map[string]bool{
-		"PUT /v1/map/positions": true, "POST /v1/stash": true, "POST /v1/magic/view": true,
-		"POST /v1/order": true, "POST /v1/hats": true,
+// routeMessage is the command or query on the bus whose route ("POST
+// /v1/agents/{id}/prompt") serves method and path: a {name} is one
+// segment, never empty. The agent commands are on the bus only with a
+// controller; their routes need what they need without one too (a machine
+// that only forwards still asks act for an answer).
+func (s *Server) routeMessage(method, path string) (bus.Message, bool) {
+	s.routesOnce.Do(func() {
+		agents := bus.New(nil, nil, nil)
+		agentsvc.Register(agents, agentsvc.NewService(nil))
+		for _, m := range append(s.Commands().Messages(), agents.Messages()...) {
+			mm, pattern, ok := strings.Cut(m.Name(), " ")
+			if ok && strings.HasPrefix(pattern, "/v1/") {
+				s.routes = append(s.routes, busRoute{mm, strings.Split(pattern, "/"), m})
+			}
+		}
+	})
+	segs := strings.Split(path, "/")
+	for _, r := range s.routes {
+		if r.method == method && sameRoute(r.segs, segs) {
+			return r.m, true
+		}
 	}
-	agentActs = map[string]bool{
-		"answer": true, "prompt": true, "focus": true, "interrupt": true, "move": true, "attention": true, "hat": true,
+	return nil, false
+}
+
+// busRoute is one route of the bus, split at "/".
+type busRoute struct {
+	method string
+	segs   []string
+	m      bus.Message
+}
+
+func sameRoute(pattern, path []string) bool {
+	if len(pattern) != len(path) {
+		return false
 	}
-)
+	for i, p := range pattern {
+		if strings.HasPrefix(p, "{") && strings.HasSuffix(p, "}") {
+			if path[i] == "" {
+				return false
+			}
+		} else if p != path[i] {
+			return false
+		}
+	}
+	return true
+}
 
 // ---- audit -------------------------------------------------------------------
 
@@ -65,7 +88,7 @@ var (
 // network listener, reads included (a Deck Link board's, an MCP token's and
 // another machine's refusals have the same words): a caller probing for
 // more than it may do leaves a trace.
-func (s *Server) AuditRefused(d devices.Device, method, path string, need devices.Scope) {
+func (s *Server) AuditRefused(d devices.Device, method, path string, need access.Scope) {
 	s.Audit.Log(devices.AuditEntry{Device: deviceCaller(d).String(), Action: method + " " + path, Status: http.StatusForbidden,
 		Detail: "refused: " + string(d.Scope) + ", needs " + string(need)})
 }
@@ -110,8 +133,5 @@ func (s *Server) DeviceService() *devicesvc.Service {
 		changed = s.Store.Touch // the devices list on the web dashboard
 	}
 	return devicesvc.NewService(devicesvc.Deps{Devices: s.Devices, Tokens: s.Tokens, CA: ca, Audit: s.Audit,
-		Changed: changed, NewCode: func() string { return RandomToken()[:20] }, Now: time.Now})
+		Changed: changed, NewCode: func() string { return pki.RandomToken()[:20] }, Now: time.Now})
 }
-
-// CheckWifi is device.CheckWifi.
-func CheckWifi(ssid, password string) error { return device.CheckWifi(ssid, password) }

@@ -18,21 +18,13 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
-// Entry is one agent: the wire view plus private bookkeeping. It is defined
-// with the harness sources that keep it up to date (sessions.Entry), so a
-// source never needs the store.
-type Entry = sessions.Entry
-
-// ActiveStep: see sessions.ActiveStep.
-const ActiveStep = sessions.ActiveStep
-
 type Store struct {
 	mu      sync.Mutex
 	fileMu  sync.Mutex // serialises writes of the registry file; taken before mu
 	saveErr string     // the last save's error ("" when it worked), under fileMu: logged when it changes
 
 	beforeWrite func() // lets a test park a Flush between its snapshot and its write
-	entries     map[string]*Entry
+	entries     map[string]*sessions.Entry
 	events      *notifier.Hub              // the deck's notifier: every change is a tick on its deck topic
 	repo        repository.AgentRepository // nil: nothing is kept (demo)
 	saveReq     chan struct{}
@@ -65,7 +57,7 @@ type Store struct {
 // New is a store that keeps its agents in repo between runs (nil: it keeps
 // nothing, as in a demo).
 func New(repo repository.AgentRepository, name, version string) *Store {
-	s := &Store{entries: map[string]*Entry{}, events: notifier.New(), repo: repo,
+	s := &Store{entries: map[string]*sessions.Entry{}, events: notifier.New(), repo: repo,
 		saveReq: make(chan struct{}, 1), stop: make(chan struct{}), saverDone: make(chan struct{}),
 		Name: name, Version: version, now: time.Now, randn: mrand.IntN, linger: AttentionLinger}
 	if repo != nil {
@@ -194,7 +186,7 @@ func (s *Store) Subscribe() (<-chan struct{}, func()) {
 }
 
 // Add registers a new agent in the first free slot.
-func (s *Store) Add(e *Entry) {
+func (s *Store) Add(e *sessions.Entry) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	used := map[int]bool{}
@@ -220,14 +212,14 @@ func (s *Store) Reorder(ids []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	listed := map[string]bool{}
-	var order []*Entry
+	var order []*sessions.Entry
 	for _, id := range ids {
 		if e, ok := s.entries[id]; ok && !listed[id] {
 			listed[id] = true
 			order = append(order, e)
 		}
 	}
-	var rest []*Entry
+	var rest []*sessions.Entry
 	for id, e := range s.entries {
 		if !listed[id] {
 			rest = append(rest, e)
@@ -293,7 +285,7 @@ func (s *Store) Remove(id string) bool {
 }
 
 // Update mutates one agent under the lock; fn returns false to signal "no change".
-func (s *Store) Update(id string, fn func(*Entry) bool) bool {
+func (s *Store) Update(id string, fn func(*sessions.Entry) bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.entries[id]
@@ -309,7 +301,7 @@ func (s *Store) Update(id string, fn func(*Entry) bool) bool {
 }
 
 // Each visits every agent under the lock; fn returns true when it changed something.
-func (s *Store) Each(fn func(*Entry) bool) {
+func (s *Store) Each(fn func(*sessions.Entry) bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	dirty := false
@@ -326,10 +318,10 @@ func (s *Store) Each(fn func(*Entry) bool) {
 }
 
 // Entries returns copies of every entry, in slot order.
-func (s *Store) Entries() []Entry {
+func (s *Store) Entries() []sessions.Entry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := make([]Entry, 0, len(s.entries))
+	out := make([]sessions.Entry, 0, len(s.entries))
 	for _, e := range s.entries {
 		out = append(out, Copy(e))
 	}
@@ -341,7 +333,7 @@ func (s *Store) Entries() []Entry {
 // the store's lock: its agent (ownCopy) and its question form are its own.
 // It has no Usage: that map is the store's bookkeeping of the transcript.
 // Call it with the lock held (Each, Update) or on an entry no one else has.
-func Copy(e *Entry) Entry {
+func Copy(e *sessions.Entry) sessions.Entry {
 	c := *e
 	c.A = ownCopy(c.A)
 	c.Usage = nil
@@ -383,12 +375,12 @@ func ownCopy(a model.Agent) model.Agent {
 }
 
 // Get returns a copy of one entry's wire view and private fields.
-func (s *Store) Get(id string) (Entry, bool) {
+func (s *Store) Get(id string) (sessions.Entry, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.entries[id]
 	if !ok {
-		return Entry{}, false
+		return sessions.Entry{}, false
 	}
 	return Copy(e), true
 }

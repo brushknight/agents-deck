@@ -15,16 +15,16 @@ type Demo struct{}
 
 var _ flasher.Flasher = (*Demo)(nil)
 
-func (Demo) Probe(ctx context.Context, port serialports.Info) (Chip, error) {
+func (Demo) Probe(ctx context.Context, port serialports.Info) (flasher.Chip, error) {
 	select {
 	case <-ctx.Done():
-		return Chip{}, ctx.Err()
+		return flasher.Chip{}, ctx.Err()
 	case <-time.After(1500 * time.Millisecond):
 	}
-	return Chip{Name: "ESP32-S3", MAC: "02:00:00:00:00:01", FlashSize: 16 << 20}, nil
+	return flasher.Chip{Name: "ESP32-S3", MAC: "02:00:00:00:00:01", FlashSize: 16 << 20}, nil
 }
 
-func (Demo) Write(ctx context.Context, port serialports.Info, image io.Reader, size int64, offset uint32, prog Progress) error {
+func (Demo) Write(ctx context.Context, port serialports.Info, image io.Reader, size int64, offset uint32, prog flasher.Progress) error {
 	step := func(d time.Duration) error {
 		select {
 		case <-ctx.Done():

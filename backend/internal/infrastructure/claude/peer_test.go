@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -64,9 +64,9 @@ func TestTailPeers(t *testing.T) {
 	usage := `{"type":"assistant","timestamp":"2026-03-04T10:06:00Z","origin":"odd","message":{"id":"msg1","model":"claude-haiku-4-5","usage":{"input_tokens":5,"output_tokens":7}}}`
 	_ = os.WriteFile(path, []byte(peerUser+"\n"+peerAtt+"\n"+usage+"\n"), 0o600)
 	var got []Peer
-	PeerMessage = func(e *store.Entry, p Peer) { got = append(got, p) }
+	PeerMessage = func(e *sessions.Entry, p Peer) { got = append(got, p) }
 	defer func() { PeerMessage = nil }()
-	e := &store.Entry{Transcript: path, A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}}
+	e := &sessions.Entry{Transcript: path, A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}}
 	tailOf(e)
 	if len(got) != 2 || got[0].PID != 4242 || got[1].PID != 4243 {
 		t.Errorf("peers: %+v", got)

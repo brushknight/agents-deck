@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
@@ -29,21 +30,21 @@ const (
 // batch.json is written before Telegram is told the messages were read, so
 // nothing is lost if the service stops.
 type Batch struct {
-	ID        string       `json:"id"`
-	State     string       `json:"state"`
-	Opened    time.Time    `json:"opened"`
-	Chat      int64        `json:"chat"`
-	Messages  []Message    `json:"messages"`
-	Files     []FileResult `json:"files,omitempty"`
-	Agent     string       `json:"agent,omitempty"` // delivered to, or held for
-	Error     string       `json:"error,omitempty"` // why it hasn't gone yet
-	Delivered time.Time    `json:"delivered,omitempty"`
-	Queued    bool         `json:"queued,omitempty"`   // delivered into the agent's queue (it was busy)
-	Position  int          `json:"position,omitempty"` // its place there then (1 = next)
-	WasHeld   bool         `json:"wasHeld,omitempty"`  // delivered after being held
-	Dropped   int          `json:"dropped,omitempty"`  // a tombstone: how many held messages were dropped then
-	Reply     int64        `json:"reply,omitempty"`    // the bot's answer about this batch, edited as it goes
-	Unsure    bool         `json:"unsure,omitempty"`   // the service stopped while sending it: it may not have arrived
+	ID        string           `json:"id"`
+	State     string           `json:"state"`
+	Opened    time.Time        `json:"opened"`
+	Chat      int64            `json:"chat"`
+	Messages  []botapi.Message `json:"messages"`
+	Files     []FileResult     `json:"files,omitempty"`
+	Agent     string           `json:"agent,omitempty"` // delivered to, or held for
+	Error     string           `json:"error,omitempty"` // why it hasn't gone yet
+	Delivered time.Time        `json:"delivered,omitempty"`
+	Queued    bool             `json:"queued,omitempty"`   // delivered into the agent's queue (it was busy)
+	Position  int              `json:"position,omitempty"` // its place there then (1 = next)
+	WasHeld   bool             `json:"wasHeld,omitempty"`  // delivered after being held
+	Dropped   int              `json:"dropped,omitempty"`  // a tombstone: how many held messages were dropped then
+	Reply     int64            `json:"reply,omitempty"`    // the bot's answer about this batch, edited as it goes
+	Unsure    bool             `json:"unsure,omitempty"`   // the service stopped while sending it: it may not have arrived
 
 	dir string
 }
@@ -70,7 +71,7 @@ func (b *Batch) save() error {
 }
 
 // newBatch is an empty open batch for a message that arrived at t.
-func newBatch(inbox string, t time.Time, first *Message) *Batch {
+func newBatch(inbox string, t time.Time, first *botapi.Message) *Batch {
 	id := fmt.Sprintf("%s-%d", t.Format("20060102-150405"), first.ID)
 	return &Batch{ID: id, State: stateOpen, Opened: t, Chat: first.Chat.ID,
 		dir: filepath.Join(inbox, t.Format("2006-01-02"), id)}

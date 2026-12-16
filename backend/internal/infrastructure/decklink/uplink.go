@@ -5,7 +5,6 @@ import (
 	"log"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 )
 
@@ -25,24 +24,11 @@ import (
 // session that has heard nothing from its board for two pings doesn't count:
 // the board has left it (it carries one session at a time).
 
-// Uplink preferences (devices.Device.Uplink; "" is auto).
-const (
-	UplinkAuto = boardlink.UplinkAuto
-	UplinkWifi = boardlink.UplinkWifi
-	UplinkBLE  = boardlink.UplinkBLE
-)
-
-// ValidUplink reports whether p is a preference the deck knows.
-func ValidUplink(p string) bool { return boardlink.ValidUplink(p) }
-
-// UplinkOrder is the transports a preference uses, best first.
-func UplinkOrder(pref string) []string { return boardlink.UplinkOrder(pref) }
-
 // unused ranks a transport the preference doesn't use: after all others.
 const unused = 99
 
 func uplinkRank(pref, transport string) int {
-	for i, t := range UplinkOrder(pref) {
+	for i, t := range boardlink.UplinkOrder(pref) {
 		if t == transport {
 			return i
 		}
@@ -50,26 +36,15 @@ func uplinkRank(pref, transport string) int {
 	return unused
 }
 
-// UplinkAllowed reports whether the board's preference lets transport carry
-// its session at all: Bluetooth under wifi only for setup (no Wi-Fi
-// certificate yet), Wi-Fi never under ble.
-func UplinkAllowed(d devices.Device, transport string) bool {
-	return boardlink.UplinkAllowed(d, transport)
-}
-
 // ErrHandedOver ends a session whose board is on an uplink the deck prefers.
 var ErrHandedOver = errors.New("the board uses a better uplink")
-
-// ErrOnBluetooth: the board is connected over Bluetooth only, and firmware
-// isn't sent over Bluetooth. errors.Is(ErrOnBluetooth, ErrNotOnWifi) holds.
-var ErrOnBluetooth = boardlink.ErrOnBluetooth
 
 // Hands: the board is in the owner's hands, on a USB cable or a Bluetooth
 // link paired with the passkey on its own screen. It may then be given Wi-Fi
 // and paired for it. A board whose NetStatus names another transport than
 // its link's isn't (checkTransport).
 func (s *Session) Hands() bool {
-	return (s.Transport == OverSerial || s.Transport == OverBLE) && !s.wrongTransport.Load()
+	return (s.Transport == boardlink.OverSerial || s.Transport == boardlink.OverBLE) && !s.wrongTransport.Load()
 }
 
 // handOver ends the session (once) for a better uplink.
@@ -154,7 +129,7 @@ func (h *Hub) onlyBLE(board string) bool {
 		if s.Board() != board || s.helloSeen.Load() == nil {
 			continue
 		}
-		if s.Transport != OverBLE {
+		if s.Transport != boardlink.OverBLE {
 			return false
 		}
 		any = true
@@ -178,7 +153,7 @@ func (h *Hub) BLEConfirm(board string, since time.Time) (via string, confirmed b
 		if s.Board() != board || s.helloSeen.Load() == nil || s.handedOver() || s.quiet() || s.wrongTransport.Load() {
 			continue
 		}
-		if s.Transport != OverSerial && (s.Transport != OverWifi || s.Peer == nil) {
+		if s.Transport != boardlink.OverSerial && (s.Transport != boardlink.OverWifi || s.Peer == nil) {
 			continue
 		}
 		if via == "" {

@@ -9,9 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
 )
 
 func (r *rig) portUpload(t *testing.T, port string, body []byte) (int, map[string]any) {
@@ -62,7 +63,7 @@ func TestPortInstallFile(t *testing.T) {
 		t.Fatalf("install: %d %v", code, job)
 	}
 	j := r.waitJob(t, job["id"].(string))
-	if j.State != JobDone || !strings.Contains(strings.Join(j.Steps, "|"), "not checked against a release") {
+	if j.State != fwsvc.JobDone || !strings.Contains(strings.Join(j.Steps, "|"), "not checked against a release") {
 		t.Errorf("job: %+v", j)
 	}
 	if !bytes.Equal(r.fl.image, full) || r.fl.offset != 0 {
@@ -106,8 +107,8 @@ func TestPortInstallFileRefuses(t *testing.T) {
 	full := espFull(9, app)
 	_, up := r.portUpload(t, port, full)
 	list := r.a.ListPorts
-	r.a.ListPorts = func() ([]serial.Info, error) {
-		return []serial.Info{{Path: newPort, VID: "303a", PID: "1001", Serial: "OTHER", Likely: "esp32-usb"}}, nil
+	r.a.ListPorts = func() ([]serialports.Info, error) {
+		return []serialports.Info{{Path: newPort, VID: "303a", PID: "1001", Serial: "OTHER", Likely: "esp32-usb"}}, nil
 	}
 	if code, out := r.do(t, "POST", "/admin/v1/ports/"+port+"/install-file", `{"file":"`+up["file"].(string)+`"}`); code != 409 || !strings.Contains(out["error"].(string), "look at the board first") {
 		t.Errorf("another board on the port: %d %v", code, out)
@@ -116,7 +117,7 @@ func TestPortInstallFileRefuses(t *testing.T) {
 
 	// A board that runs agents deck takes files through its own row.
 	d, _ := r.a.Devices.Board("aa:bb:cc:dd:ee:ff", "t4s3-panel", "0.1.0")
-	r.links = []decklink.LinkInfo{{Board: d.Name, Transport: decklink.OverSerial, Where: newPort, Approved: true}}
+	r.links = []boardlink.LinkInfo{{Board: d.Name, Transport: boardlink.OverSerial, Where: newPort, Approved: true}}
 	if code, out := r.portUpload(t, port, full); code != 409 || !strings.Contains(out["error"].(string), "already runs agents deck") {
 		t.Errorf("a board with a session: %d %v", code, out)
 	}

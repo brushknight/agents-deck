@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
 )
@@ -25,16 +27,16 @@ func TestTerminalAnswersOnTmux(t *testing.T) {
 	dir := t.TempDir()
 	opts := []model.Option{{Key: "1", Label: "yes"}, {Key: "2", Label: "yes, and don't ask"}, {Key: "3", Label: "no"}}
 
-	menu := &store.Entry{Session: store.Tmux("menu-" + store.NewID()), Menu: true, A: model.Agent{ID: store.NewID(), Tool: "claude",
+	menu := &sessions.Entry{Session: sessions.Tmux("menu-" + store.NewID()), Menu: true, A: model.Agent{ID: store.NewID(), Tool: "claude",
 		Status: model.Waiting, Cwd: dir, Waiting: &model.Prompt{ID: "p1", Kind: "question", Options: opts}}}
-	form := &store.Entry{Session: store.Tmux("form-" + store.NewID()), A: model.Agent{ID: store.NewID(), Tool: "claude",
+	form := &sessions.Entry{Session: sessions.Tmux("form-" + store.NewID()), A: model.Agent{ID: store.NewID(), Tool: "claude",
 		Status: model.Waiting, Cwd: dir, Waiting: &model.Prompt{ID: "p2", Kind: "question", Options: opts}},
-		Form: &store.Form{PromptID: "p2", Typed: time.Now(), // just typed: no screen check yet
-			Questions: []store.FormQuestion{{Question: "toppings?", Multi: true, Options: []store.FormOption{{Label: "cheese"}, {Label: "olives"}}}},
+		Form: &agent.Form{PromptID: "p2", Typed: time.Now(), // just typed: no screen check yet
+			Questions: []agent.FormQuestion{{Question: "toppings?", Multi: true, Options: []agent.FormOption{{Label: "cheese"}, {Label: "olives"}}}},
 			Picked:    [][]int{nil}, Answered: []bool{false}}}
 
 	for _, c := range []struct {
-		e         *store.Entry
+		e         *sessions.Entry
 		key, want string
 	}{
 		// The second option. The literal "2" before the arrows is a known
@@ -48,7 +50,7 @@ func TestTerminalAnswersOnTmux(t *testing.T) {
 			d.Store.Add(c.e)
 		}
 		keys := startShell(t, c.e.TmuxName+c.key, dir, "  "+c.key)
-		d.Store.Update(c.e.A.ID, func(x *store.Entry) bool { x.TmuxName = c.e.TmuxName + c.key; return true })
+		d.Store.Update(c.e.A.ID, func(x *sessions.Entry) bool { x.TmuxName = c.e.TmuxName + c.key; return true })
 		cur, _ := d.Store.Get(c.e.A.ID)
 		if err := d.Answer(c.e.A.ID, cur.A.Waiting.ID, c.key); err != nil {
 			t.Fatalf("%s answer %s: %v", c.e.TmuxName, c.key, err)

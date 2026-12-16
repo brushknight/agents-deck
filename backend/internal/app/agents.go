@@ -6,8 +6,10 @@ import (
 	"log"
 	"strings"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	hatsrule "github.com/brushknight/agents-deck/backend/internal/domain/hats"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/daemon"
@@ -15,7 +17,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/admin"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/memory"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 )
@@ -36,12 +37,12 @@ type AgentsModule struct {
 	// Deck is the state every screen reads; each module hands it its source.
 	// On a real deck it has the daemon's limits.
 	Deck *deck.Model
-	Ctl  server.Controller
+	Ctl  controller.Controller
 	// CountMessages counts messages between Claude sessions (the real deck
 	// only, not a demo).
 	CountMessages func(*traffic.Log, func() bool)
 	// Local is the daemon (nil in a demo).
-	Local server.LocalController
+	Local controller.LocalController
 	// Fleet is the demo fleet (nil on a real deck).
 	Fleet *demo.Demo
 	// UsageEverySession is the daemon's (nil in a demo).
@@ -138,7 +139,7 @@ func (a *App) wireStuck() { a.agents.watchStuck(&a.runner, a.admin.Admin) }
 // the one its dataset names, else the usual one for its folder.
 func demoHats(d *demo.Demo, book *hats.Book) func(cwd string) *model.Hat {
 	return func(cwd string) *model.Hat {
-		if _, byHand := book.Overrides()[hats.Clean(cwd)]; !byHand {
+		if _, byHand := book.Overrides()[hatsrule.Clean(cwd)]; !byHand {
 			if h := d.Hat(cwd); h != nil {
 				return h
 			}
@@ -148,10 +149,10 @@ func demoHats(d *demo.Demo, book *hats.Book) func(cwd string) *model.Hat {
 }
 
 // demoLocal lets the CLI talk to a demo daemon (no hooks, no create).
-type demoLocal struct{ server.Controller }
+type demoLocal struct{ controller.Controller }
 
 func (demoLocal) Hook(string, []byte) error { return nil }
-func (demoLocal) Create(server.CreateOpts) (string, error) {
+func (demoLocal) Create(controller.CreateOpts) (string, error) {
 	return "", errors.New("demo mode: agents can't be created")
 }
 func (demoLocal) ResumeSession(string, string, string) (string, error) {

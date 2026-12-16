@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
@@ -65,16 +66,16 @@ func devicesRoutes(mux *http.ServeMux, deps func() Deps) {
 		Name  string `json:"name"`
 		Scope string `json:"scope"`
 	}
-	read := func(w http.ResponseWriter, r *http.Request) (string, devices.Scope, bool) {
+	read := func(w http.ResponseWriter, r *http.Request) (string, access.Scope, bool) {
 		var b nameScope
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil {
 			httpapi.WriteError(w, http.StatusBadRequest, "bad json")
 			return "", "", false
 		}
 		if b.Scope == "" {
-			b.Scope = string(devices.Act)
+			b.Scope = string(access.Act)
 		}
-		sc, err := devices.ParseScope(b.Scope)
+		sc, err := access.ParseScope(b.Scope)
 		if err == nil {
 			err = devices.ValidName(b.Name)
 		}

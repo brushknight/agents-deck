@@ -12,6 +12,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/linkset"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	linksvc "github.com/brushknight/agents-deck/backend/internal/application/services/link"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
@@ -54,7 +55,7 @@ func TestLinkCommandsAuditedOnce(t *testing.T) {
 	if code, out := as(s, "boss", "PUT", "/v1/links/low1/low2", ""); code != 204 {
 		t.Fatalf("%d %s", code, out)
 	}
-	by := deviceCaller(devices.Device{Name: "boss", Scope: devices.Admin})
+	by := deviceCaller(devices.Device{Name: "boss", Scope: access.Admin})
 	if _, err := bus.Send[linkset.LinkSetCommand, linksvc.Done](context.Background(), s.Commands(),
 		linkset.LinkSetCommand{A: "low1", B: "peer", Caller: by}); err != nil {
 		t.Fatal(err)
@@ -79,7 +80,7 @@ func TestLinkCommandsAuditedOnce(t *testing.T) {
 func TestHierarchyAsksTheBus(t *testing.T) {
 	s := linksDeck(t)
 	s.Links.Link("mid", "low1")
-	viewer := devices.Device{Name: "mcp:looker/mid", Scope: devices.View}
+	viewer := devices.Device{Name: "mcp:looker/mid", Scope: access.View}
 	if out, err := toolGetHierarchy(s, viewer, mcpArgs{}); err != nil || !strings.HasPrefix(out, "mid ") {
 		t.Errorf("a view token: %q %v", out, err)
 	}
@@ -120,7 +121,7 @@ func TestHierarchySeesWhatTheCallerSees(t *testing.T) {
 // token's stored scope can be one no listener knows (a hand-edited file).
 func TestHierarchyRefusalIsAudited(t *testing.T) {
 	s := linksDeck(t)
-	odd := devices.Device{Name: "mcp:odd", Scope: devices.Scope("bogus")}
+	odd := devices.Device{Name: "mcp:odd", Scope: access.Scope("bogus")}
 	if _, err := toolGetHierarchy(s, odd, mcpArgs{}); err == nil || !strings.Contains(err.Error(), "wider scope") {
 		t.Fatalf("a bogus scope: %v", err)
 	}

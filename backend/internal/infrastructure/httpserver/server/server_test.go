@@ -15,12 +15,16 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
@@ -30,10 +34,10 @@ type fakeCtl struct{ answered string }
 
 func (f *fakeCtl) Answer(id, p, k string) error {
 	if id != "a1" {
-		return ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	if p != "p1" {
-		return ErrStalePrompt
+		return apperrors.ErrStalePrompt
 	}
 	f.answered = k
 	return nil
@@ -50,7 +54,7 @@ var testCerts = map[string]tls.Certificate{}
 // "boss" (admin), plus "gone", revoked.
 func newTestServer() (*Server, *fakeCtl) {
 	st := store.New(nil, "test", "0")
-	st.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "one", Status: model.Idle}})
+	st.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "one", Status: model.Idle}})
 	ctl := &fakeCtl{}
 	dir, _ := os.MkdirTemp("", "deck-server-test")
 	ca, err := pki.LoadOrCreateCA(filepath.Join(dir, "ca.pem"), pki.FileKeystore{Dir: filepath.Join(dir, "keys")}, "test")
@@ -58,7 +62,7 @@ func newTestServer() (*Server, *fakeCtl) {
 		panic(err)
 	}
 	reg := &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
-	for name, scope := range map[string]devices.Scope{"viewer": devices.View, "panel": devices.Act, "boss": devices.Admin, "gone": devices.Admin} {
+	for name, scope := range map[string]access.Scope{"viewer": access.View, "panel": access.Act, "boss": access.Admin, "gone": access.Admin} {
 		cert, certPEM, keyPEM, err := ca.NewDeviceKey(name)
 		if err != nil {
 			panic(err)
@@ -148,11 +152,11 @@ func TestLocalGuards(t *testing.T) {
 	if c := do(h, "GET", "/v1/state", "", nil).Code; c != 401 {
 		t.Errorf("no cookie: %d", c)
 	}
-	cookie := map[string]string{"Cookie": sessionCookie + "=websession"}
+	cookie := map[string]string{"Cookie": httpserver.SessionCookie + "=websession"}
 	if c := do(h, "GET", "/v1/state", "", cookie).Code; c != 200 {
 		t.Errorf("cookie: %d", c)
 	}
-	post := map[string]string{"Cookie": sessionCookie + "=websession", "Origin": "https://evil.example"}
+	post := map[string]string{"Cookie": httpserver.SessionCookie + "=websession", "Origin": "https://evil.example"}
 	if c := do(h, "POST", "/v1/agents/a1/focus", "", post).Code; c != 403 {
 		t.Errorf("cross-origin post: %d", c)
 	}
@@ -210,7 +214,7 @@ func TestEventsStream(t *testing.T) {
 	if first := readEvent(); !strings.Contains(first, `"title":"one"`) {
 		t.Fatalf("first event: %s", first)
 	}
-	s.Store.Update("a1", func(e *store.Entry) bool { e.A.Title = "renamed"; return true })
+	s.Store.Update("a1", func(e *sessions.Entry) bool { e.A.Title = "renamed"; return true })
 	if next := readEvent(); !strings.Contains(next, `"title":"renamed"`) {
 		t.Fatalf("change event: %s", next)
 	}
@@ -218,8 +222,8 @@ func TestEventsStream(t *testing.T) {
 
 func TestOrder(t *testing.T) {
 	s, _ := newTestServer()
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "a2", Title: "two"}})
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "a3", Title: "three"}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "a2", Title: "two"}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "a3", Title: "three"}})
 	h := s.DeviceHandler()
 	auth := map[string]string{"Device": "panel"}
 	if c := do(h, "POST", "/v1/order", `{"ids":["a3","zz","a1"]}`, auth).Code; c != 204 {
@@ -239,7 +243,7 @@ func TestOrder(t *testing.T) {
 
 func TestMoveToFreeSlot(t *testing.T) {
 	s, _ := newTestServer()
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "a2", Title: "two"}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "a2", Title: "two"}})
 	h := s.DeviceHandler()
 	auth := map[string]string{"Device": "panel"}
 	slots := func() map[string]int {
@@ -261,7 +265,7 @@ func TestMoveToFreeSlot(t *testing.T) {
 	if got := slots(); got["a2"] != 9 || got["a1"] != 1 {
 		t.Fatalf("taken spot should swap: %v", got)
 	}
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "a3", Title: "three"}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "a3", Title: "three"}})
 	if got := slots(); got["a3"] != 0 {
 		t.Fatalf("new agents take the first free spot: %v", got)
 	}
@@ -278,9 +282,9 @@ func TestMoveToFreeSlot(t *testing.T) {
 func TestMoveAttention(t *testing.T) {
 	s, _ := newTestServer()
 	for _, id := range []string{"r1", "r2"} {
-		s.Store.Add(&store.Entry{A: model.Agent{ID: id, Status: model.Running}})
+		s.Store.Add(&sessions.Entry{A: model.Agent{ID: id, Status: model.Running}})
 	}
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "i1", Status: model.Idle}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "i1", Status: model.Idle}})
 	h := s.DeviceHandler()
 	auth := map[string]string{"Device": "panel"}
 	spot := func(id string) int { e, _ := s.Store.Get(id); return e.A.AttentionSlot }
@@ -323,7 +327,7 @@ func TestHatEndpoints(t *testing.T) {
 	dir := t.TempDir()
 	s.Hats = &hats.Book{Path: filepath.Join(dir, "config.json")}
 	s.DeckModel().Hats = readdeck.HatFunc(s.Hats.For)
-	s.Store.Update("a1", func(e *store.Entry) bool { e.A.Cwd = "/Users/sam/dev/app"; return true })
+	s.Store.Update("a1", func(e *sessions.Entry) bool { e.A.Cwd = "/Users/sam/dev/app"; return true })
 	h := s.DeviceHandler()
 	auth := map[string]string{"Device": "panel"}
 	hatOf := func() *model.Hat {
@@ -362,7 +366,7 @@ func TestHatEndpoints(t *testing.T) {
 func TestSocketAnswersCarryTheVersion(t *testing.T) {
 	s := &Server{Store: store.New(nil, "test", "0.5.0")}
 	w := do(s.UnixHandler(nil), "GET", "/v1/state", "", nil)
-	if got := w.Header().Get(VersionHeader); got != "0.5.0" {
-		t.Fatalf("%s: %q", VersionHeader, got)
+	if got := w.Header().Get(local.VersionHeader); got != "0.5.0" {
+		t.Fatalf("%s: %q", local.VersionHeader, got)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 )
 
@@ -21,9 +22,9 @@ import (
 // uplinkPB is a device's preference as the board knows it.
 func uplinkPB(pref string) linkpb.Uplink {
 	switch pref {
-	case UplinkWifi:
+	case boardlink.UplinkWifi:
 		return linkpb.Uplink_UPLINK_WIFI
-	case UplinkBLE:
+	case boardlink.UplinkBLE:
 		return linkpb.Uplink_UPLINK_BLE
 	}
 	return linkpb.Uplink_UPLINK_AUTO
@@ -33,11 +34,11 @@ func uplinkPB(pref string) linkpb.Uplink {
 func UplinkName(u linkpb.Uplink) string {
 	switch u {
 	case linkpb.Uplink_UPLINK_WIFI:
-		return UplinkWifi
+		return boardlink.UplinkWifi
 	case linkpb.Uplink_UPLINK_BLE:
-		return UplinkBLE
+		return boardlink.UplinkBLE
 	}
-	return UplinkAuto
+	return boardlink.UplinkAuto
 }
 
 // BleStateName is a NetStatus.ble in words ("" from firmware older than
@@ -59,9 +60,9 @@ func BleStateName(b linkpb.BleState) string {
 // transportPB is what a board on this transport says in NetStatus.transport.
 func transportPB(t string) linkpb.Transport {
 	switch t {
-	case OverWifi:
+	case boardlink.OverWifi:
 		return linkpb.Transport_TRANSPORT_WIFI
-	case OverBLE:
+	case boardlink.OverBLE:
 		return linkpb.Transport_TRANSPORT_BLE
 	}
 	return linkpb.Transport_TRANSPORT_SERIAL

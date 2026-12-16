@@ -3,10 +3,11 @@ package daemon
 import (
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/herdr"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 )
 
 type fakeHerdr struct {
@@ -81,10 +82,10 @@ func TestHerdrAgentsOnTheDeck(t *testing.T) {
 	}
 
 	// Answering types the key into the pane; a stale prompt is refused.
-	if err := d.Answer(id, "old", "1"); err != server.ErrStalePrompt {
+	if err := d.Answer(id, "old", "1"); err != apperrors.ErrStalePrompt {
 		t.Fatalf("stale answer: %v", err)
 	}
-	if err := d.Answer(id, p.ID, "9"); err != server.ErrBadKey {
+	if err := d.Answer(id, p.ID, "9"); err != apperrors.ErrBadKey {
 		t.Fatalf("bad key: %v", err)
 	}
 	if err := d.Answer(id, p.ID, "2"); err != nil || len(f.sent) != 1 || f.sent[0] != "w1:p2 2" {
@@ -125,11 +126,11 @@ func TestHerdrAgentsOnTheDeck(t *testing.T) {
 
 func TestScreenQuestion(t *testing.T) {
 	// A permission dialog without a rule above it.
-	title, detail := screenQuestion(permissionScreen)
+	title, detail := claude.ScreenQuestion(permissionScreen)
 	if title != "Do you want to proceed?" || detail != "Bash command\nrm -rf build" {
 		t.Errorf("permission: %q / %q", title, detail)
 	}
-	if title, _ := screenQuestion("❯ fix the tests\n\n  esc to interrupt"); title != "" {
+	if title, _ := claude.ScreenQuestion("❯ fix the tests\n\n  esc to interrupt"); title != "" {
 		t.Errorf("no dialog: %q", title)
 	}
 }

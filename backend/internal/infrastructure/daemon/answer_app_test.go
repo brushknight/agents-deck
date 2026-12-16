@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
@@ -21,7 +22,7 @@ func TestAnswerInAppTypesTheKey(t *testing.T) {
 		term.Start("t1", "")
 		d := &Daemon{Store: store.New(nil, "test", "0")}
 		id := store.NewID()
-		d.Store.Add(&store.Entry{External: true, A: model.Agent{ID: id, Tool: "claude", App: "orca", Status: model.Waiting, External: true,
+		d.Store.Add(&sessions.Entry{External: true, A: model.Agent{ID: id, Tool: "claude", App: "orca", Status: model.Waiting, External: true,
 			Waiting: &model.Prompt{ID: "p1", Kind: "question", Options: []model.Option{{Key: key, Label: "yes"}}}}})
 		err := d.answerInApp(term, terminal.Handle{App: "orca", ID: "t1"}, id, "p1", key)
 		e, _ := d.Store.Get(id)

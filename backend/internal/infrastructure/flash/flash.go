@@ -18,17 +18,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
 )
 
-// Chip is what Probe found (the port's flasher.Chip).
-type Chip = flasher.Chip
-
-// Progress reports a stage ("connect", "erase", "write", "verify", "reset")
-// and how far it is, in bytes of the image (0, 0 when it has no size). It is
-// the port's flasher.Progress.
-type Progress = flasher.Progress
-
 // Options tune Probe and Write. The zero value is fine.
 type Options struct {
-	// VID and PID of the port (serial.Info), lower-case hex. They pick the
+	// VID and PID of the port (serialports.Info), lower-case hex. They pick the
 	// reset sequence: the S3's own USB (303a:1001) has its own. Unknown ids
 	// try both.
 	VID, PID string
@@ -42,19 +34,19 @@ var ErrVerify = errors.New("the flash doesn't hold the image after writing (MD5 
 
 // Probe enters the ROM bootloader, reads the chip, and resets the board
 // into its firmware again.
-func Probe(ctx context.Context, p serial.Port) (Chip, error) {
+func Probe(ctx context.Context, p serial.Port) (flasher.Chip, error) {
 	return ProbeWith(ctx, p, Options{})
 }
 
 // ProbeWith is Probe with options.
-func ProbeWith(ctx context.Context, p serial.Port, o Options) (Chip, error) {
+func ProbeWith(ctx context.Context, p serial.Port, o Options) (flasher.Chip, error) {
 	c, err := newConn(ctx, p)
 	if err != nil {
-		return Chip{}, err
+		return flasher.Chip{}, err
 	}
 	s, err := open(c, resetsFor(o.VID, o.PID))
 	if err != nil {
-		return Chip{}, err
+		return flasher.Chip{}, err
 	}
 	chip := s.chip
 	if err := s.leave(); err != nil {
@@ -65,12 +57,12 @@ func ProbeWith(ctx context.Context, p serial.Port, o Options) (Chip, error) {
 
 // Write puts image (size bytes) into flash at offset, verifies it, and
 // resets the board into it.
-func Write(ctx context.Context, p serial.Port, image io.Reader, size int64, offset uint32, prog Progress) error {
+func Write(ctx context.Context, p serial.Port, image io.Reader, size int64, offset uint32, prog flasher.Progress) error {
 	return WriteWith(ctx, p, image, size, offset, prog, Options{})
 }
 
 // WriteWith is Write with options.
-func WriteWith(ctx context.Context, p serial.Port, image io.Reader, size int64, offset uint32, prog Progress, o Options) error {
+func WriteWith(ctx context.Context, p serial.Port, image io.Reader, size int64, offset uint32, prog flasher.Progress, o Options) error {
 	if prog == nil {
 		prog = func(string, int64, int64) {}
 	}
@@ -218,7 +210,7 @@ func plainAfter(cps []checkpoint, comp int64) int64 {
 	return cps[len(cps)-1].plain
 }
 
-func (s *session) writeDeflate(data []byte, offset uint32, prog Progress) error {
+func (s *session) writeDeflate(data []byte, offset uint32, prog flasher.Progress) error {
 	size := int64(len(data))
 	comp, cps, err := compress(data)
 	if err != nil {
@@ -253,7 +245,7 @@ func (s *session) writeDeflate(data []byte, offset uint32, prog Progress) error 
 	return nil
 }
 
-func (s *session) writePlain(data []byte, offset uint32, prog Progress) error {
+func (s *session) writePlain(data []byte, offset uint32, prog flasher.Progress) error {
 	size := int64(len(data))
 	blocks := (len(data) + romBlock - 1) / romBlock
 	prog("erase", 0, size)

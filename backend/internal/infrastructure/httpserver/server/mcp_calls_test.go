@@ -17,11 +17,14 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mcp"
 )
 
 // The tools that stand for a web API route, with arguments that get past
@@ -96,7 +99,7 @@ func (c *recCtl) Prompt(id, text string, interrupt bool) error {
 // through it: TestTheAPIIsNeverReplayed), and every tool still answers.
 func TestMCPToolsDontReplayTheAPI(t *testing.T) {
 	s, _, tok := newMCPServer(t)
-	s.Projects = &fakeBook{list: []ProjectInfo{{ID: "p0a1b2c3d", Name: "harbor", Folders: []string{"/work/harbor"}}}}
+	s.Projects = &fakeBook{list: []controller.ProjectInfo{{ID: "p0a1b2c3d", Name: "harbor", Folders: []string{"/work/harbor"}}}}
 	h := s.LocalHandler()
 	calls := map[string]map[string]any{"list_agents": nil, "get_agent": {"agent_id": "a1"}, "list_queue": {"agent_id": "a1"},
 		"get_hierarchy": nil, "list_projects": nil, "start_agent": {"folder": "/work/new", "prompt": "go"}}
@@ -207,7 +210,7 @@ func TestMCPRoutedRefusals(t *testing.T) {
 				h, path, hdr, by := s.LocalHandler(), "/mcp", map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + tok[who]}, "mcp:"+who
 				if as != "" {
 					h, path, by = s.UnixHandler(nil), "/local/mcp", by+"/"+as
-					hdr[AgentHeader] = as
+					hdr[mcp.AgentHeader] = as
 				}
 				w := do(h, "POST", path, call(c.tool, args), hdr)
 				var out map[string]any
@@ -373,11 +376,11 @@ func (f fixedTrick) Trick() readdeck.TrickState { return f.st }
 func TestMCPToolsReachAnotherMachine(t *testing.T) {
 	a, _, _, _, ctl := actPair(t)
 	a.s.Tokens = &devices.Tokens{Path: filepath.Join(a.dir, "mcp-tokens.json"), Files: filestore.JSON{}}
-	secret, _, err := a.s.Tokens.Create("planner", devices.Act)
+	secret, _, err := a.s.Tokens.Create("planner", access.Act)
 	if err != nil {
 		t.Fatal(err)
 	}
-	chief, _, err := a.s.Tokens.Create("chief", devices.Admin)
+	chief, _, err := a.s.Tokens.Create("chief", access.Admin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +429,7 @@ func TestMCPToolsReachAnotherMachine(t *testing.T) {
 // and measure it after that.
 func TestMCPAgentTextAsSent(t *testing.T) {
 	s, _, tok := newMCPServer(t)
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "u7f8x9", Title: "odd\xff", Status: model.Waiting, Tool: "claude",
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "u7f8x9", Title: "odd\xff", Status: model.Waiting, Tool: "claude",
 		LastPrompt: strings.Repeat("\xfe", 120),
 		Waiting:    &model.Prompt{ID: "p2", Kind: "question", Title: "pick", Detail: strings.Repeat("a\xff", 120)}}})
 	h := s.LocalHandler()
@@ -461,7 +464,7 @@ func TestOddIDsNeverReachAnotherMachine(t *testing.T) {
 	a, b, _, _, ctl := actPair(t)
 	a.s.Tokens = &devices.Tokens{Path: filepath.Join(a.dir, "mcp-tokens.json"), Files: filestore.JSON{}}
 	tok := map[string]string{}
-	for name, sc := range map[string]devices.Scope{"planner": devices.Act, "chief": devices.Admin, "looker": devices.View} {
+	for name, sc := range map[string]access.Scope{"planner": access.Act, "chief": access.Admin, "looker": access.View} {
 		secret, _, err := a.s.Tokens.Create(name, sc)
 		if err != nil {
 			t.Fatal(err)
@@ -507,7 +510,7 @@ func TestOddIDsNeverReachAnotherMachine(t *testing.T) {
 	}
 	// The API and Deck Link: the path as it comes, encoded.
 	u := a.s.UnixHandler(nil)
-	planner := devices.Device{Name: "panel", Scope: devices.Act}
+	planner := devices.Device{Name: "panel", Scope: access.Act}
 	for _, p := range []string{"/v1/agents/k3f9a2@a/dismiss%3F/interrupt", "/v1/agents/k3f9a2%3F@a/interrupt",
 		"/v1/agents/k3f9a2%23@a/interrupt", "/v1/agents/k3f9a2@a/./interrupt", "/v1/agents/k3f9a2@a//interrupt",
 		"/v1/agents/k3f9a2@a/queue/q1%2F..%2F..%2Fdismiss/cancel", "/v1/agents/k3f9a2@a/rank%3F", "/v1/agents/k3f9a2@a/",
@@ -547,7 +550,7 @@ func TestOddIDsNeverReachAnotherMachine(t *testing.T) {
 func TestRemoteRankAlwaysRunsTheEditRule(t *testing.T) {
 	a, b, _, _, _ := actPair(t)
 	a.s.Tokens = &devices.Tokens{Path: filepath.Join(a.dir, "mcp-tokens.json"), Files: filestore.JSON{}}
-	chief, _, err := a.s.Tokens.Create("chief", devices.Admin)
+	chief, _, err := a.s.Tokens.Create("chief", access.Admin)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 )
 
 // UpgradeHandler serves POST /local/link on the daemon's unix socket: the
@@ -61,7 +62,7 @@ func DeviceUpgradeHandler(deck Deck, hub *Hub) func(http.ResponseWriter, *http.R
 		defer conn.Close()
 		host, _, _ := net.SplitHostPort(r.RemoteAddr)
 		s := NewSession(deck, stream, d.Name+"@wifi")
-		s.Hub, s.Transport, s.Where, s.Peer, s.IdleTimeout = hub, OverWifi, host, &d, NetworkIdle
+		s.Hub, s.Transport, s.Where, s.Peer, s.IdleTimeout = hub, boardlink.OverWifi, host, &d, NetworkIdle
 		log.Printf("link: %s connected over Wi-Fi from %s", d.Name, host)
 		err = s.Run(r.Context()) // ends with the service: its listener's base context
 		log.Printf("link: %s left Wi-Fi (%v)", d.Name, err)

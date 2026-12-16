@@ -3,6 +3,7 @@ package firmware
 import (
 	"context"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/eventswatch"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/jobget"
@@ -33,7 +34,7 @@ func (s *Service) JobList(_ context.Context, _ joblist.JobListQuery) (JobList, e
 func (s *Service) JobGet(_ context.Context, q jobget.JobGetQuery) (Job, error) {
 	j, ok := s.jobs.Get(q.Job)
 	if !ok {
-		return Job{}, Refuse(404, "no such job (jobs are kept until the service restarts)")
+		return Job{}, apperrors.Refuse(404, "no such job (jobs are kept until the service restarts)")
 	}
 	return j, nil
 }

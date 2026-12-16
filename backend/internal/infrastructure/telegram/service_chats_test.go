@@ -4,15 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
+	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"strings"
 	"testing"
 )
 
 func TestResolveChat(t *testing.T) {
-	cfg := Config{Chats: []ChatLink{
-		{ChatID: 41207719, Kind: KindDM, Title: "Robin Vale"},
-		{ChatID: -1002299001122, Kind: KindGroup, Title: "robin-test"},
-		{ChatID: -1003, Kind: KindGroup, Title: "design-crit"},
+	cfg := Config{Chats: []chatrule.Link{
+		{ChatID: 41207719, Kind: chatrule.KindDM, Title: "Robin Vale"},
+		{ChatID: -1002299001122, Kind: chatrule.KindGroup, Title: "robin-test"},
+		{ChatID: -1003, Kind: chatrule.KindGroup, Title: "design-crit"},
 	}}
 	for q, want := range map[string]string{
 		"design-crit": "design-crit",
@@ -82,12 +84,12 @@ func TestServiceChatOps(t *testing.T) {
 	// Made an admin: held messages in the group go with the link. (A batch
 	// waits for an agent: the group isn't linked to one yet.)
 	f.member[fmt.Sprint(groupID)] = "administrator"
-	must(t, b.member(ctx, &ChatMemberUpdated{Chat: Chat{ID: groupID, Type: "group"}, From: User{ID: paired}, New: ChatMember{Status: "administrator"}}))
+	must(t, b.member(ctx, &botapi.ChatMemberUpdated{Chat: botapi.Chat{ID: groupID, Type: "group"}, From: botapi.User{ID: paired}, New: botapi.ChatMember{Status: "administrator"}}))
 	must(t, b.handle(ctx, groupMsg(2, paired, "made-up one")))
 	must(t, b.handle(ctx, groupMsg(3, paired, "made-up two")))
 	b.CloseNow()
 	code, st, out := post(fmt.Sprintf(`{"op":"link","agent":"k3f9a2","chat":"%d"}`, groupID))
-	if code != 200 || st.Chat == nil || st.Chat.Agent != "k3f9a2" || st.DeliveredMessages != 2 || st.Chat.ReadState != ReadAll {
+	if code != 200 || st.Chat == nil || st.Chat.Agent != "k3f9a2" || st.DeliveredMessages != 2 || st.Chat.ReadState != chatrule.ReadAll {
 		t.Fatalf("link: %d %s", code, out)
 	}
 	if got := h.prompts(); len(got) != 1 || got[0].agent != "k3f9a2" {
@@ -95,14 +97,14 @@ func TestServiceChatOps(t *testing.T) {
 	}
 
 	code, st, out = post(`{"op":"answers","answers":"mirror","chat":"made-up  team"}`)
-	if code != 200 || st.Chat.Answers != AnswersMirror {
+	if code != 200 || st.Chat.Answers != chatrule.AnswersMirror {
 		t.Fatalf("answers: %d %s", code, out)
 	}
 	if code, _, _ := post(`{"op":"answers","answers":"loud","chat":"made-up  team"}`); code != 400 {
 		t.Fatalf("answers loud: %d", code)
 	}
 	code, st, out = post(`{"op":"unlink","chat":"made-up  team"}`)
-	if code != 200 || st.Unlinked != "k3f9a2" || st.Chat.Agent != "" || st.Chat.Answers != AnswersMirror {
+	if code != 200 || st.Unlinked != "k3f9a2" || st.Chat.Agent != "" || st.Chat.Answers != chatrule.AnswersMirror {
 		t.Fatalf("unlink: %d %s", code, out)
 	}
 	if code, _, out := post(`{"op":"link","agent":"k3f9a2","chat":"design"}`); code != 400 || !strings.Contains(out, `No chat called \"design\"`) {
@@ -137,20 +139,20 @@ func TestCheckGroup(t *testing.T) {
 	f.member[fmt.Sprint(groupID)], f.members[fmt.Sprint(groupID)] = "member", 3
 	f.mu.Unlock()
 	must(t, b.handle(ctx, groupMsg(1, paired, "/link")))
-	if l := b.Config().chat(groupID); l == nil || l.Members != 3 || l.ReadState != ReadCommands {
+	if l := b.Config().chat(groupID); l == nil || l.Members != 3 || l.ReadState != chatrule.ReadCommands {
 		t.Fatalf("after /link: %+v", l)
 	}
 	f.mu.Lock()
 	f.member[fmt.Sprint(groupID)], f.members[fmt.Sprint(groupID)] = "administrator", 4
 	f.mu.Unlock()
 	h.do(t, "GET", "")
-	if l := b.Config().chat(groupID); l.Members != 3 || l.ReadState != ReadCommands {
+	if l := b.Config().chat(groupID); l.Members != 3 || l.ReadState != chatrule.ReadCommands {
 		t.Fatalf("a page load asked Telegram: %+v", l)
 	}
 	code, out := h.do(t, "POST", fmt.Sprintf(`{"op":"check","chat":"%d"}`, groupID))
 	var st BridgeStatus
 	json.Unmarshal([]byte(out), &st)
-	if code != 200 || st.Chat == nil || st.Chat.Members != 4 || st.Chat.ReadState != ReadAll {
+	if code != 200 || st.Chat == nil || st.Chat.Members != 4 || st.Chat.ReadState != chatrule.ReadAll {
 		t.Fatalf("check: %d %s", code, out)
 	}
 	if code, out := h.do(t, "POST", `{"op":"check","chat":"42"}`); code != 400 {
@@ -196,7 +198,7 @@ func TestDropChatAndForget(t *testing.T) {
 	}
 	must(t, b.handle(ctx, groupMsg(5, paired, "made-up three")))
 	b.CloseNow()
-	must(t, b.member(ctx, &ChatMemberUpdated{Chat: Chat{ID: groupID, Type: "group"}, From: User{ID: 99}, New: ChatMember{Status: "kicked"}}))
+	must(t, b.member(ctx, &botapi.ChatMemberUpdated{Chat: botapi.Chat{ID: groupID, Type: "group"}, From: botapi.User{ID: 99}, New: botapi.ChatMember{Status: "kicked"}}))
 	code, out = h.do(t, "POST", fmt.Sprintf(`{"op":"forget","chat":"%d"}`, groupID))
 	st = BridgeStatus{}
 	json.Unmarshal([]byte(out), &st)

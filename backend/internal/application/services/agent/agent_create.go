@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -35,7 +36,7 @@ func (d *Lifecycle) Create(o controller.CreateOpts) (string, error) {
 		title = d.uniqueTitle(title)
 	}
 	id := store.NewID()
-	e := &store.Entry{Session: store.Tmux("a-" + id)}
+	e := &sessions.Entry{Session: sessions.Tmux("a-" + id)}
 	e.A = model.Agent{ID: id, Title: title, Tool: tool, Status: agent.FirstStatus(tool), Cwd: abs, Folder: filepath.Base(abs)}
 	e.TitleSet = titleSet
 
@@ -86,7 +87,7 @@ func (d *Lifecycle) Create(o controller.CreateOpts) (string, error) {
 	}
 	if tool != "claude" && tool != "shell" && tool != "sim" {
 		// No hooks for other tools: show them as running until they exit.
-		d.Store.Update(id, func(e *store.Entry) bool { e.Apply(agent.Working); return true })
+		d.Store.Update(id, func(e *sessions.Entry) bool { e.Apply(agent.Working); return true })
 	}
 	return id, nil
 }

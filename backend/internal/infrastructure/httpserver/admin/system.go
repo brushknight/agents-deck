@@ -5,14 +5,14 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
+	cpuguardrule "github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 )
 
 // DropCPUOverride takes an override that is over out of config.json
 // (cpuguard.Guard.Ended), unless another one replaced it since.
-func (a *Admin) DropCPUOverride(o cpuguard.Override) {
+func (a *Admin) DropCPUOverride(o cpuguardrule.Override) {
 	err := a.editConfig(func(cfg map[string]any) error {
-		g := cpuguard.FromConfig(cfg["cpuGuard"])
+		g := cpuguardrule.FromConfig(cfg["cpuGuard"])
 		if g.Override != nil && g.Override.Until.Equal(o.Until) && g.Override.Limit == o.Limit {
 			g.Override = nil
 			cfg["cpuGuard"] = g

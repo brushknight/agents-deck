@@ -19,7 +19,9 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/admin"
 )
 
@@ -66,7 +68,7 @@ func bluetoothCmd(args []string) error {
 		if err != nil {
 			return err
 		}
-		var job admin.Job
+		var job fwsvc.Job
 		body := map[string]string{}
 		if *scope != "" {
 			body["scope"] = *scope
@@ -100,7 +102,7 @@ func bluetoothStatus() error {
 	if st.LastError != "" {
 		fmt.Println("last problem: " + st.LastError)
 	}
-	var res struct{ Devices []admin.DeviceRow }
+	var res struct{ Devices []boarddesk.DeviceRow }
 	if err := adminCall("GET", "/admin/v1/devices", nil, &res); err != nil {
 		return err
 	}
@@ -124,7 +126,7 @@ func bluetoothStatus() error {
 	return nil
 }
 
-func uplinkWords(us []admin.UplinkRow) string {
+func uplinkWords(us []boarddesk.UplinkRow) string {
 	var out []string
 	for _, u := range us {
 		s := u.Via + " " + u.State
@@ -212,7 +214,7 @@ func pickBluetoothBoard(rows []admin.BluetoothBoard, ref string) (admin.Bluetoot
 
 // devicesUplink: agentctl devices uplink <name> auto|wifi|ble.
 func devicesUplink(args []string) error {
-	if len(args) != 3 || !decklink.ValidUplink(args[2]) || args[2] == "" {
+	if len(args) != 3 || !boardlink.ValidUplink(args[2]) || args[2] == "" {
 		return errors.New("usage: agentctl devices uplink <name> auto|wifi|ble\n" +
 			"  auto: USB when plugged in, else Wi-Fi, else Bluetooth\n" +
 			"  wifi: USB, else Wi-Fi; Bluetooth only to set it up\n" +

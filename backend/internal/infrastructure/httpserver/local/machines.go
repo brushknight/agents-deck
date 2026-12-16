@@ -8,13 +8,13 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
 
 // MachineRow is one line of `agentctl machines` (GET /local/machines).
 type MachineRow struct {
-	node.State
+	machines.State
 	Address  string    `json:"address"`
 	Joined   time.Time `json:"joined"`
 	LastSeen time.Time `json:"lastSeen,omitzero"` // its last request here
@@ -24,9 +24,9 @@ type MachineRow struct {
 // OutboxRow is one machine's part of GET /local/outbox: its waiting calls,
 // oldest first, and its recent answers, newest first.
 type OutboxRow struct {
-	Machine string        `json:"machine"`
-	Waiting []node.Call   `json:"waiting"`
-	Answers []node.Answer `json:"answers"`
+	Machine string            `json:"machine"`
+	Waiting []machines.Call   `json:"waiting"`
+	Answers []machines.Answer `json:"answers"`
 }
 
 // machinesRoutes: agentctl machines (join, invite, remove, leave) and its
@@ -46,7 +46,7 @@ func machinesRoutes(mux *http.ServeMux, deps func() Deps) {
 			return
 		}
 		rows := []MachineRow{}
-		states := map[string]node.State{}
+		states := map[string]machines.State{}
 		for _, st := range d.Node.States() {
 			states[st.Name] = st
 		}

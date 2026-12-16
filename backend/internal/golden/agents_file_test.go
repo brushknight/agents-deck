@@ -12,6 +12,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -32,10 +33,10 @@ func TestAgentsFile(t *testing.T) {
 			e.WorkDay, e.Worked = "2026-01-12", 95*time.Minute
 		case asking:
 			e.TmuxName, e.TitleSet, e.PromptN = "a-"+asking, true, 1
-			e.Form = &store.Form{PromptID: "p1", Step: 1, Picked: [][]int{{0}, nil}, Answered: []bool{true, false}, Screen: true, Next: "3",
-				Questions: []store.FormQuestion{
-					{Question: "Which color?", Header: "Color", Options: []store.FormOption{{Label: "red"}, {Label: "blue", Description: "the sky"}}},
-					{Question: "Toppings?", Multi: true, Options: []store.FormOption{{Label: "cheese"}, {Label: "olives"}}},
+			e.Form = &agent.Form{PromptID: "p1", Step: 1, Picked: [][]int{{0}, nil}, Answered: []bool{true, false}, Screen: true, Next: "3",
+				Questions: []agent.FormQuestion{
+					{Question: "Which color?", Header: "Color", Options: []agent.FormOption{{Label: "red"}, {Label: "blue", Description: "the sky"}}},
+					{Question: "Toppings?", Multi: true, Options: []agent.FormOption{{Label: "cheese"}, {Label: "olives"}}},
 				}}
 		case codex:
 			e.Sim = true

@@ -117,7 +117,7 @@ func received(scope, method, path string) machines.Call {
 // own (admin): an act caller may act here and nothing more, a view caller
 // may only read.
 func TestService_AdmitChecksWhoAskedNotTheMachine(t *testing.T) {
-	studio := devices.Device{Name: "studio", Kind: devices.Node, Scope: devices.Admin}
+	studio := devices.Device{Name: "studio", Kind: devices.Node, Scope: access.Admin}
 	s := service(nil)
 	for _, c := range []struct {
 		scope, method, path string
@@ -165,11 +165,11 @@ func TestService_AdmitChecksWhoAskedNotTheMachine(t *testing.T) {
 	}
 	// Never more than the machine itself holds here.
 	lowered := studio
-	lowered.Scope = devices.Act
+	lowered.Scope = access.Act
 	if _, err := s.Admit(lowered, received("admin", "POST", "/v1/agents/k3f9a2/dismiss")); !errors.Is(err, apperrors.ErrForbidden) {
 		t.Errorf("an act machine's admin caller: %v", err)
 	}
-	if a, err := s.Admit(lowered, received("admin", "POST", "/v1/agents/k3f9a2/interrupt")); err != nil || a.From.Scope != devices.Act {
+	if a, err := s.Admit(lowered, received("admin", "POST", "/v1/agents/k3f9a2/interrupt")); err != nil || a.From.Scope != access.Act {
 		t.Errorf("an act machine's admin caller, interrupt: %+v %v", a, err)
 	}
 	if _, err := s.Admit(studio, received("root", "POST", "/v1/agents/k3f9a2/interrupt")); err != ErrBadScope {
@@ -185,7 +185,7 @@ func TestService_AdmitChecksWhoAskedNotTheMachine(t *testing.T) {
 // calls for one of this machine's own agents, with the method of its
 // command; anything else never runs.
 func TestService_AdmitRefusesOddCalls(t *testing.T) {
-	studio := devices.Device{Name: "studio", Kind: devices.Node, Scope: devices.Admin}
+	studio := devices.Device{Name: "studio", Kind: devices.Node, Scope: access.Admin}
 	s := service(nil)
 	for _, c := range []struct{ method, path string }{
 		{"POST", "/v1/agents/k3f9a2/dismiss?/interrupt"},
@@ -221,7 +221,7 @@ func TestService_AdmitRefusesOddCalls(t *testing.T) {
 // An admitted call names the command it stands for, the agent and, for a
 // queue cancel, the queued prompt: what the receiver sends on its bus.
 func TestService_AdmitNamesTheCommand(t *testing.T) {
-	studio := devices.Device{Name: "studio", Kind: devices.Node, Scope: devices.Admin}
+	studio := devices.Device{Name: "studio", Kind: devices.Node, Scope: access.Admin}
 	s := service(nil)
 	for _, c := range []struct {
 		method, path string

@@ -4,6 +4,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -26,7 +27,7 @@ func (d *Demo) sleep(t time.Duration) {
 	time.Sleep(t)
 }
 
-func titleOf(e store.Entry) string {
+func titleOf(e sessions.Entry) string {
 	if e.A.Title != "" {
 		return e.A.Title
 	}
@@ -38,7 +39,7 @@ func titleOf(e store.Entry) string {
 // its session, as a real resume continues the conversation.
 func (d *Demo) transcript(id string) (session, name string, err error) {
 	d.parts()
-	d.St.Update(id, func(e *store.Entry) bool {
+	d.St.Update(id, func(e *sessions.Entry) bool {
 		if e.SessionID == "" {
 			e.SessionID = store.NewUUID()
 		}
@@ -133,9 +134,9 @@ func (d *Demo) restartSim(id string, res model.RestartResult) model.RestartResul
 		return res
 	}
 	d.sleep(restartStep)
-	d.St.Update(id, func(e *store.Entry) bool { e.Apply(agent.Ended); return true })
+	d.St.Update(id, func(e *sessions.Entry) bool { e.Apply(agent.Ended); return true })
 	d.sleep(restartStep)
-	d.St.Update(id, func(e *store.Entry) bool {
+	d.St.Update(id, func(e *sessions.Entry) bool {
 		e.Apply(agent.Launched)
 		e.A.StartedAt = d.now()
 		return true
@@ -145,7 +146,7 @@ func (d *Demo) restartSim(id string, res model.RestartResult) model.RestartResul
 		return res
 	}
 	d.sleep(restartStep)
-	d.St.Update(id, func(e *store.Entry) bool { e.Apply(agent.Done); return true })
+	d.St.Update(id, func(e *sessions.Entry) bool { e.Apply(agent.Done); return true })
 	res.Result = model.RestartDone
 	return res
 }

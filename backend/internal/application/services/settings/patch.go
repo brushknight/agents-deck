@@ -10,6 +10,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/domain/device"
 	"github.com/brushknight/agents-deck/backend/internal/domain/pets"
+	"github.com/brushknight/agents-deck/backend/internal/domain/update"
 )
 
 // Patch is PATCH /admin/v1/settings: only the keys given change.
@@ -57,7 +58,7 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 		return nil, refuse(400, `restore must be "ask" or "auto"`)
 	case p.Sessions != nil && !oneOf(*p.Sessions, SessionsPick, SessionsAuto):
 		return nil, refuse(400, `sessions must be "pick" or "auto"`)
-	case p.Updates != nil && !oneOf(*p.Updates, UpdatesNotify, UpdatesAuto, UpdatesOff):
+	case p.Updates != nil && !oneOf(*p.Updates, update.ModeNotify, update.ModeAuto, update.ModeOff):
 		return nil, refuse(400, `updates must be "notify", "auto" or "off"`)
 	case p.UsageEverySession != nil && !s.host.CanReportUsage():
 		return nil, refuse(501, "reporting usage from every session is not available here")

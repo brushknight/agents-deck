@@ -14,10 +14,14 @@ import (
 	"testing/fstest"
 	"time"
 
+	carrier "github.com/brushknight/agents-deck/backend/internal/infrastructure/ble"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/ble/bletest"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
@@ -25,8 +29,8 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if dir := os.Getenv(fakeEnv); dir != "" {
-		fakeHelper(dir) // this process is the fake Bluetooth helper
+	if dir := os.Getenv(bletest.Env); dir != "" {
+		bletest.Helper(dir) // this process is the fake Bluetooth helper
 		return
 	}
 	home, _ := os.MkdirTemp("", "ble-test-home")
@@ -73,16 +77,16 @@ type rig struct {
 	srv     *server.Server
 	ctl     *bleCtl
 	hub     *Hub
-	central *Central
+	central *carrier.Central
 	up      *Uplinks
 	socks   map[string]chan net.Conn
 }
 
-func newRig(t *testing.T, boards []fakeBoard) *rig {
+func newRig(t *testing.T, boards []bletest.Board) *rig {
 	t.Helper()
 	dir := sockDir(t, "ble")
 	st := store.New(nil, "test-mac", "9.9")
-	st.Add(&store.Entry{A: model.Agent{ID: "a1", Slot: 0, Title: "checkout-api", Tool: "claude", Status: model.Running}})
+	st.Add(&sessions.Entry{A: model.Agent{ID: "a1", Slot: 0, Title: "checkout-api", Tool: "claude", Status: model.Running}})
 	ctl := &bleCtl{}
 	srv := &server.Server{Store: st, Ctl: ctl, Static: fstest.MapFS{},
 		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}},
@@ -108,7 +112,7 @@ func newRig(t *testing.T, boards []fakeBoard) *rig {
 		t.Cleanup(func() { l.Close() })
 	}
 	exe, _ := os.Executable()
-	r.central = &Central{Path: exe, Env: []string{fakeEnv + "=" + dir}, MinBackoff: 50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond}
+	r.central = &carrier.Central{Path: exe, Env: []string{bletest.Env + "=" + dir}, MinBackoff: 50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond}
 	r.up = &Uplinks{Central: r.central, Deck: ServerDeck{S: srv}, Hub: r.hub, Devices: srv.Devices,
 		Audit: srv.Audit.Log, Every: 50 * time.Millisecond,
 		Tune: func(s *Session) { s.RecheckEvery, s.Debounce = 50*time.Millisecond, 20*time.Millisecond }}
@@ -120,7 +124,7 @@ func newRig(t *testing.T, boards []fakeBoard) *rig {
 	return r
 }
 
-func (r *rig) setBoards(boards []fakeBoard) {
+func (r *rig) setBoards(boards []bletest.Board) {
 	b, _ := json.Marshal(boards)
 	if err := os.WriteFile(filepath.Join(r.dir, "boards.json"), b, 0o600); err != nil {
 		r.t.Fatal(err)
@@ -237,8 +241,8 @@ func bleHello(id string) *linkpb.Frame {
 	return &linkpb.Frame{Seq: 1, Body: &linkpb.Frame_Hello{Hello: &linkpb.Hello{Protocol: 1, BoardId: id, Type: "round", Firmware: "0.4.0"}}}
 }
 
-func setupBoards() []fakeBoard {
-	return []fakeBoard{
+func setupBoards() []bletest.Board {
+	return []bletest.Board{
 		{ID: periph1, Name: "deck-3fa9c1", RSSI: -50, Info: "board=round;id=" + board1 + ";fw=0.4.0;paired=0", Sock: "1.sock"},
 		{ID: periph2, Name: "deck-3fa9c2", RSSI: -70, Info: "board=round;id=" + board2 + ";fw=0.4.0;paired=0", Sock: "2.sock"},
 	}
@@ -256,7 +260,7 @@ func (r *rig) add() (*bleBoard, devices.Device) {
 	}
 	done := make(chan res, 1)
 	go func() {
-		d, err := r.up.Add(context.Background(), periph1, devices.Act, func(stage, msg string) {
+		d, err := r.up.Add(context.Background(), periph1, access.Act, func(stage, msg string) {
 			mu.Lock()
 			stages = append(stages, stage)
 			mu.Unlock()
@@ -284,28 +288,28 @@ func (r *rig) add() (*bleBoard, devices.Device) {
 // ---- tests ------------------------------------------------------------------------
 
 func TestNoHelper(t *testing.T) {
-	c := &Central{}
+	c := &carrier.Central{}
 	c.Run(context.Background()) // returns at once
 	st := c.Status()
-	if st.Available || st.Helper != "none" || st.Why != NotHere {
+	if st.Available || st.Helper != "none" || st.Why != carrier.NotHere {
 		t.Fatalf("status: %+v", st)
 	}
-	if err := c.Scan(true); err == nil || err.Error() != NotHere {
+	if err := c.Scan(true); err == nil || err.Error() != carrier.NotHere {
 		t.Fatalf("scan: %v", err)
 	}
-	if _, err := c.Connect(context.Background(), periph1, nil); err == nil || err.Error() != NotHere {
+	if _, err := c.Connect(context.Background(), periph1, nil); err == nil || err.Error() != carrier.NotHere {
 		t.Fatalf("connect: %v", err)
 	}
 	u := &Uplinks{Central: c, Devices: &devices.Registry{Path: filepath.Join(t.TempDir(), "d.json"), Files: filestore.JSON{}}}
-	if _, err := u.Add(context.Background(), periph1, devices.Act, nil); err == nil || err.Error() != NotHere {
+	if _, err := u.Add(context.Background(), periph1, access.Act, nil); err == nil || err.Error() != carrier.NotHere {
 		t.Fatalf("add: %v", err)
 	}
 	u.reconcile(context.Background()) // nothing to do, nothing breaks
-	if (*Uplinks)(nil).Status().Why != NotHere {
+	if (*Uplinks)(nil).Status().Why != carrier.NotHere {
 		t.Fatal("nil uplinks")
 	}
-	t.Setenv(EnvHelper, "none")
-	if Find() != "" {
+	t.Setenv(carrier.EnvHelper, "none")
+	if carrier.Find() != "" {
 		t.Fatal("none turns it off")
 	}
 }
@@ -332,7 +336,7 @@ func TestScanAndList(t *testing.T) {
 func TestAddAndSession(t *testing.T) {
 	r := newRig(t, setupBoards())
 	b, d := r.add()
-	if d.Name != "round-3fa9c1" || !d.Approved || d.Scope != devices.Act || d.BLE != periph1 || d.BoardID != board1 {
+	if d.Name != "round-3fa9c1" || !d.Approved || d.Scope != access.Act || d.BLE != periph1 || d.BoardID != board1 {
 		t.Fatalf("device: %+v", d)
 	}
 	// The usual session: subscribe, snapshot, a command, the audit log.
@@ -354,7 +358,7 @@ func TestAddAndSession(t *testing.T) {
 		t.Fatal("focus didn't reach the controller")
 	}
 	links := r.hub.Links()
-	if len(links) != 1 || links[0].Transport != OverBLE || links[0].Where != "bluetooth deck-3fa9c1" || !links[0].Approved {
+	if len(links) != 1 || links[0].Transport != boardlink.OverBLE || links[0].Where != "bluetooth deck-3fa9c1" || !links[0].Approved {
 		t.Fatalf("links: %+v", links)
 	}
 	if ls := r.up.State(d); ls.State != "connected" {
@@ -369,11 +373,11 @@ func TestAddAndSession(t *testing.T) {
 	// Firmware isn't offered over Bluetooth.
 	r.hub.SetFirmwareSource(noImages{})
 	err := r.hub.OfferFirmware(d.Name, "round", "0.5.0")
-	if !errors.Is(err, ErrOnBluetooth) || !errors.Is(err, ErrNotOnWifi) || !strings.Contains(err.Error(), "Bluetooth") {
+	if !errors.Is(err, boardlink.ErrOnBluetooth) || !errors.Is(err, boardlink.ErrNotOnWifi) || !strings.Contains(err.Error(), "Bluetooth") {
 		t.Fatalf("offer over Bluetooth: %v", err)
 	}
 	// Adding it again is refused.
-	if _, err := r.up.Add(context.Background(), periph1, devices.Act, nil); err == nil {
+	if _, err := r.up.Add(context.Background(), periph1, access.Act, nil); err == nil {
 		t.Fatal("added twice")
 	}
 }
@@ -390,7 +394,7 @@ func TestAddPasskeyFails(t *testing.T) {
 	r := newRig(t, boards)
 	r.scan()
 	var stages []string
-	_, err := r.up.Add(context.Background(), periph1, devices.Act, func(stage, msg string) { stages = append(stages, stage) })
+	_, err := r.up.Add(context.Background(), periph1, access.Act, func(stage, msg string) { stages = append(stages, stage) })
 	if err == nil || !strings.Contains(err.Error(), "pairing failed") {
 		t.Fatalf("add: %v", err)
 	}
@@ -403,10 +407,10 @@ func TestAddPasskeyFails(t *testing.T) {
 	// The helper writes its log a moment after Add returns.
 	r.waitFor("forgotten", func() bool { return r.count("forget "+periph1) >= 1 })
 	// Admin scope is never given here; unknown boards are refused.
-	if _, err := r.up.Add(context.Background(), periph2, devices.Admin, nil); err == nil {
+	if _, err := r.up.Add(context.Background(), periph2, access.Admin, nil); err == nil {
 		t.Fatal("admin scope accepted")
 	}
-	if _, err := r.up.Add(context.Background(), "6B1F2C3D-0000-4000-8000-0000000000FF", devices.Act, nil); err == nil || !strings.Contains(err.Error(), "scan first") {
+	if _, err := r.up.Add(context.Background(), "6B1F2C3D-0000-4000-8000-0000000000FF", access.Act, nil); err == nil || !strings.Contains(err.Error(), "scan first") {
 		t.Fatalf("unknown board: %v", err)
 	}
 }
@@ -422,7 +426,7 @@ func TestAddRefusesABoardThatSaysItIsAnother(t *testing.T) {
 	r.scan()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	_, err := r.up.Add(ctx, periph1, devices.Act, nil)
+	_, err := r.up.Add(ctx, periph1, access.Act, nil)
 	want := fmt.Sprintf("over the encrypted link the board says it is %q, but it advertised %q", board2, board1)
 	if err == nil || err.Error() != want {
 		t.Fatalf("add: %v", err)
@@ -438,7 +442,7 @@ func TestAddRefusesAnotherBoardsHello(t *testing.T) {
 	r.scan()
 	done := make(chan error, 1)
 	go func() {
-		_, err := r.up.Add(context.Background(), periph1, devices.Act, nil)
+		_, err := r.up.Add(context.Background(), periph1, access.Act, nil)
 		done <- err
 	}()
 	b := r.accept(periph1)
@@ -485,7 +489,7 @@ func TestHelperCrashAndRestart(t *testing.T) {
 	}
 	r.waitFor("restarted", func() bool { st := r.central.Status(); return st.Restarts >= 1 && st.Available })
 	// The board is known: it reconnects by itself, without a passkey prompt or approval.
-	r.setBoards(func() []fakeBoard { bs := setupBoards(); bs[0].Paired = true; return bs }())
+	r.setBoards(func() []bletest.Board { bs := setupBoards(); bs[0].Paired = true; return bs }())
 	b2 := r.accept(periph1)
 	b2.send(bleHello(board1))
 	if w := b2.next().GetWelcome(); w == nil || !w.Approved || w.DeviceName != d.Name {
@@ -502,7 +506,7 @@ func TestHelperCrashAndRestart(t *testing.T) {
 func (r *rig) wifi(ctx context.Context, boardID string) (*bleBoard, chan error) {
 	deckEnd, boardEnd := net.Pipe()
 	s := NewSession(ServerDeck{S: r.srv}, deckEnd, "test@wifi")
-	s.Hub, s.Transport, s.Where = r.hub, OverWifi, "192.0.2.7"
+	s.Hub, s.Transport, s.Where = r.hub, boardlink.OverWifi, "192.0.2.7"
 	s.RecheckEvery = 50 * time.Millisecond
 	ended := make(chan error, 1)
 	go func() { ended <- s.Run(ctx); deckEnd.Close() }()
@@ -515,7 +519,7 @@ func (r *rig) wifi(ctx context.Context, boardID string) (*bleBoard, chan error) 
 func TestUplinkPreferenceAndHandOver(t *testing.T) {
 	r := newRig(t, setupBoards())
 	ble, d := r.add()
-	r.setBoards(func() []fakeBoard { bs := setupBoards(); bs[0].Paired = true; return bs }())
+	r.setBoards(func() []bletest.Board { bs := setupBoards(); bs[0].Paired = true; return bs }())
 
 	// auto: Wi-Fi beats Bluetooth. The Bluetooth link closes and stays closed.
 	ctx, cancel := context.WithCancel(context.Background())
@@ -526,7 +530,7 @@ func TestUplinkPreferenceAndHandOver(t *testing.T) {
 	if !ble.closed() {
 		t.Fatal("Bluetooth stayed up beside Wi-Fi")
 	}
-	r.waitFor("standing by", func() bool { return r.up.State(d).State == "standing by" && r.up.State(d).Uses == OverWifi })
+	r.waitFor("standing by", func() bool { return r.up.State(d).State == "standing by" && r.up.State(d).Uses == boardlink.OverWifi })
 	time.Sleep(150 * time.Millisecond)
 	if n := r.count("connect " + periph1); n != 1 {
 		t.Fatalf("Bluetooth reconnected while Wi-Fi is in use (%d connects)", n)
@@ -562,7 +566,7 @@ func TestUplinkPreferenceAndHandOver(t *testing.T) {
 		t.Fatalf("state: %+v", ls)
 	}
 	cancel()
-	if links := r.hub.Links(); len(links) != 1 || links[0].Transport != OverBLE {
+	if links := r.hub.Links(); len(links) != 1 || links[0].Transport != boardlink.OverBLE {
 		t.Fatalf("one session per board: %+v", links)
 	}
 }
@@ -599,7 +603,7 @@ func (r *rig) addAsync() chan addResult {
 	done := make(chan addResult, 1)
 	go func() {
 		var stages []string
-		d, err := r.up.Add(context.Background(), periph1, devices.Act, func(stage, _ string) { stages = append(stages, stage) })
+		d, err := r.up.Add(context.Background(), periph1, access.Act, func(stage, _ string) { stages = append(stages, stage) })
 		done <- addResult{d, err, stages}
 	}()
 	return done
@@ -637,8 +641,11 @@ func TestAddWhileOnUSB(t *testing.T) {
 	if !ble.closed() {
 		t.Fatal("the Bluetooth link stayed up beside USB")
 	}
-	r.waitFor("standing by", func() bool { ls := r.up.State(res.d); return ls.State == "standing by" && ls.Uses == OverSerial })
-	if l := r.hub.Links(); len(l) != 1 || l[0].Transport != OverSerial {
+	r.waitFor("standing by", func() bool {
+		ls := r.up.State(res.d)
+		return ls.State == "standing by" && ls.Uses == boardlink.OverSerial
+	})
+	if l := r.hub.Links(); len(l) != 1 || l[0].Transport != boardlink.OverSerial {
 		t.Fatalf("links: %+v", l)
 	}
 	// ble is allowed now; USB still wins while it is there.

@@ -58,15 +58,6 @@ var (
 	AskAfter      = 10 * time.Minute
 )
 
-// State is what this machine knows about another one right now
-// (GET /v1/machines, Deck Link MachineList, `agentctl machines`).
-type State = machines.State
-
-// Event is what the link tells the deck's notifier (its machines topic,
-// which /v1/events reads): Kind "machines" when any machine's state
-// changed, "machine.ask" once per absence (see OnAwayAsk).
-type Event = notifier.Machine
-
 type peer struct {
 	lastOK, heard, awaySince time.Time
 	rtt                      time.Duration
@@ -124,22 +115,22 @@ func (m *Manager) SetNotifier(n notifier.Notifier) {
 }
 
 // publish tells the deck's notifier, which never waits. lmu held.
-func (m *Manager) publish(e Event) {
+func (m *Manager) publish(e notifier.Machine) {
 	notifier.Publish(m.events, notifier.Machines, e)
 }
 
 // States is every machine's state, by name.
-func (m *Manager) States() []State {
+func (m *Manager) States() []machines.State {
 	names := m.List()
 	m.lmu.Lock()
 	defer m.lmu.Unlock()
 	if m.tm == (timings{}) {
 		m.tm = current()
 	}
-	out := make([]State, 0, len(names))
+	out := make([]machines.State, 0, len(names))
 	for _, x := range names {
 		p := m.peer(x.Name)
-		s := State{Name: x.Name, Reachable: p.reachable, Version: p.version, Waiting: m.Pending(x.Name)}
+		s := machines.State{Name: x.Name, Reachable: p.reachable, Version: p.version, Waiting: m.Pending(x.Name)}
 		if p.reachable {
 			s.RTTMs = int(p.rtt.Milliseconds())
 		} else {
@@ -324,10 +315,10 @@ func (m *Manager) watch() {
 		}
 		if !reach && !p.asked && onAway == OnAwayAsk && now.Sub(p.awaySince) >= m.tm.ask {
 			p.asked = true
-			m.publish(Event{Kind: "machine.ask", Machine: name, Since: p.awaySince.UTC().Format(time.RFC3339)})
+			m.publish(notifier.Machine{Kind: "machine.ask", Machine: name, Since: p.awaySince.UTC().Format(time.RFC3339)})
 		}
 	}
 	if changed {
-		m.publish(Event{Kind: "machines"})
+		m.publish(notifier.Machine{Kind: "machines"})
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testguard"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
@@ -57,7 +58,7 @@ func TestDevicesResetStartsOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	reg := &devices.Registry{Path: f.Devices, Files: filestore.JSON{}}
-	if err := reg.AddNetwork("phone", devices.View, "aa01", "fp1"); err != nil {
+	if err := reg.AddNetwork("phone", access.View, "aa01", "fp1"); err != nil {
 		t.Fatal(err)
 	}
 	board, err := reg.Board("b0001", "t4s3-panel", "0.2.0")

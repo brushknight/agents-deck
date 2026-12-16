@@ -19,10 +19,15 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
 
+	carrier "github.com/brushknight/agents-deck/backend/internal/infrastructure/ble"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/ble/bletest"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
@@ -147,7 +152,7 @@ func newKitDeck(t *testing.T) *kitDeck {
 			a.Waiting = &model.Prompt{ID: "p" + a.ID, Kind: "permission", Title: "run this command?", Detail: "go test ./...",
 				Options: []model.Option{{Key: "1", Label: "yes", Primary: true}, {Key: "3", Label: "no"}}}
 		}
-		st.Add(&store.Entry{A: a})
+		st.Add(&sessions.Entry{A: a})
 		st.Place(a.ID, i)
 	}
 	ctl := &bleCtl{}
@@ -178,7 +183,7 @@ func newKitDeck(t *testing.T) *kitDeck {
 	srv.DevicePort, _ = strconv.Atoi(port)
 
 	exe, _ := os.Executable()
-	central := &Central{Path: exe, Env: []string{fakeEnv + "=" + dir}, MinBackoff: 50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond}
+	central := &carrier.Central{Path: exe, Env: []string{bletest.Env + "=" + dir}, MinBackoff: 50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond}
 	up := &Uplinks{Central: central, Deck: ServerDeck{S: srv}, Hub: hub, Devices: srv.Devices, Audit: srv.Audit.Log,
 		Every: 50 * time.Millisecond, Tune: func(s *Session) { s.RecheckEvery, s.Debounce = 50*time.Millisecond, 20*time.Millisecond }}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -220,7 +225,7 @@ func TestBluetoothEndToEndWithTheKit(t *testing.T) {
 	if name != "deck-000077" || !strings.Contains(info, "id=AA:BB:CC:00:00:77") {
 		t.Fatalf("advertised %q with Info %q", name, info)
 	}
-	boards := []fakeBoard{{ID: periph1, Name: name, RSSI: -48, Info: info, Sock: "k.sock", MTU: 185}}
+	boards := []bletest.Board{{ID: periph1, Name: name, RSSI: -48, Info: info, Sock: "k.sock", MTU: 185}}
 	writeBoards := func() {
 		b, _ := json.Marshal(boards)
 		if err := os.WriteFile(filepath.Join(dir, "boards.json"), b, 0o600); err != nil {
@@ -241,7 +246,7 @@ func TestBluetoothEndToEndWithTheKit(t *testing.T) {
 
 	// 2. Add it (the passkey step), its Hello, approved with the scope chosen.
 	var stages []string
-	d, err := up.Add(context.Background(), periph1, devices.Act, func(stage, _ string) { stages = append(stages, stage) })
+	d, err := up.Add(context.Background(), periph1, access.Act, func(stage, _ string) { stages = append(stages, stage) })
 	if err != nil {
 		t.Fatalf("add: %v\n%s", err, ble.all())
 	}
@@ -249,7 +254,7 @@ func TestBluetoothEndToEndWithTheKit(t *testing.T) {
 		t.Fatalf("stages: %v", stages)
 	}
 	const dev = "board-wifi-000077"
-	if d.Name != dev || !d.Approved || d.Scope != devices.Act || d.BLE != periph1 {
+	if d.Name != dev || !d.Approved || d.Scope != access.Act || d.BLE != periph1 {
 		t.Fatalf("device: %+v", d)
 	}
 	ble.wait("ble connected", time.Second)
@@ -286,7 +291,7 @@ func TestBluetoothEndToEndWithTheKit(t *testing.T) {
 	seq := strings.Fields(strings.TrimPrefix(focus, "focus "))[0]
 	ble.wait("result "+seq+" code=204", 5*time.Second)
 	r.waitFor("focus reached the deck", func() bool { return ctl.has("focus a03") })
-	if links := hub.Links(); len(links) != 1 || links[0].Transport != OverBLE || !links[0].Approved || links[0].Where != "bluetooth "+name {
+	if links := hub.Links(); len(links) != 1 || links[0].Transport != boardlink.OverBLE || !links[0].Approved || links[0].Where != "bluetooth "+name {
 		t.Fatalf("links over Bluetooth: %+v", links)
 	}
 
@@ -311,14 +316,14 @@ func TestBluetoothEndToEndWithTheKit(t *testing.T) {
 	wifi.wait("welcome name="+dev+" scope=2 approved=1 cert="+d.CertSerial, 5*time.Second)
 	wifi.wait("snapshot_begin agents=32", 5*time.Second)
 	ble.wait("ble disconnected", 5*time.Second)
-	r.waitFor("Bluetooth stands by", func() bool { ls := up.State(d); return ls.State == "standing by" && ls.Uses == OverWifi })
-	if l := hub.Links(); len(l) != 1 || l[0].Transport != OverWifi {
+	r.waitFor("Bluetooth stands by", func() bool { ls := up.State(d); return ls.State == "standing by" && ls.Uses == boardlink.OverWifi })
+	if l := hub.Links(); len(l) != 1 || l[0].Transport != boardlink.OverWifi {
 		t.Fatalf("links on Wi-Fi: %+v", l)
 	}
 	_ = wifiCmd.Wait()
 	r.waitFor("back on Bluetooth", func() bool {
 		l := hub.Links()
-		return ble.count("ble connected") == 2 && len(l) == 1 && l[0].Transport == OverBLE && l[0].Approved
+		return ble.count("ble connected") == 2 && len(l) == 1 && l[0].Transport == boardlink.OverBLE && l[0].Approved
 	})
 	if n := r.count("connect " + periph1); n != 2 {
 		t.Fatalf("connects: %d\n%s", n, r.commands())

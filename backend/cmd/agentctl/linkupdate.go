@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 )
 
@@ -47,7 +48,7 @@ func linkUpdate(args []string) error {
 			}
 			j := fi.Job
 			line := j.State
-			if j.State == decklink.FirmwareDownloading {
+			if j.State == boardlink.FirmwareDownloading {
 				line = fmt.Sprintf("%s %d%%", j.State, j.Percent)
 			}
 			if j.Error != "" {
@@ -58,10 +59,10 @@ func linkUpdate(args []string) error {
 				last = line
 			}
 			switch j.State {
-			case decklink.FirmwareDone:
+			case boardlink.FirmwareDone:
 				fmt.Printf("%s runs %s\n", device, fi.Version)
 				return nil
-			case decklink.FirmwareFailed, decklink.FirmwareRefused, decklink.FirmwareRolledBack:
+			case boardlink.FirmwareFailed, boardlink.FirmwareRefused, boardlink.FirmwareRolledBack:
 				return fmt.Errorf("%s: %s", device, line)
 			}
 		}

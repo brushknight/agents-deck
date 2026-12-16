@@ -8,9 +8,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
-// RandomToken is pki.RandomToken.
-func RandomToken() string { return pki.RandomToken() }
-
 // LoadOrCreateSecret reads a 0600 secret file, creating it when missing.
 func LoadOrCreateSecret(path string) (string, error) {
 	if b, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(b))) >= 32 {
@@ -20,6 +17,6 @@ func LoadOrCreateSecret(path string) (string, error) {
 }
 
 func RotateSecret(path string) (string, error) {
-	t := RandomToken()
+	t := pki.RandomToken()
 	return t, filestore.Write(path, []byte(t+"\n"))
 }

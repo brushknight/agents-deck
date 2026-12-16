@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 
@@ -185,7 +186,7 @@ func TestNodeRoutesForMachinesOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = a.s.Devices.AddNetwork("phone", devices.Admin, pki.SerialHex(cert), pki.Fingerprint(cert.Raw))
+	_ = a.s.Devices.AddNetwork("phone", access.Admin, pki.SerialHex(cert), pki.Fingerprint(cert.Raw))
 	phone, _ := tls.X509KeyPair(certPEM, keyPEM)
 	if c := a.hello(t, nil, &phone); c != http.StatusForbidden {
 		t.Fatalf("a phone on /node/v1: %d", c)
@@ -226,7 +227,7 @@ func TestNodeRoutesForMachinesOnly(t *testing.T) {
 // The scope a machine gets comes from one setting: flip it, and nothing else.
 func TestMachinesJoinScopeSetting(t *testing.T) {
 	old := devices.NodeJoinScope
-	devices.NodeJoinScope = devices.Act
+	devices.NodeJoinScope = access.Act
 	defer func() { devices.NodeJoinScope = old }()
 	a, b := newDeck(t, "studio"), newDeck(t, "attic")
 	code, _, _ := a.s.Node.Invite()
@@ -234,7 +235,7 @@ func TestMachinesJoinScopeSetting(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []struct{ me, other *deck }{{a, b}, {b, a}} {
-		if d, _ := p.me.s.Devices.Get(p.other.s.Node.Name); d.Scope != devices.Act {
+		if d, _ := p.me.s.Devices.Get(p.other.s.Node.Name); d.Scope != access.Act {
 			t.Errorf("%s: scope %s", p.me.s.Node.Name, d.Scope)
 		}
 	}

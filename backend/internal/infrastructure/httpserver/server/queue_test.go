@@ -11,11 +11,14 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/queue"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
 // turnCtl is a fake agent runner: a prompt typed into an idle agent starts
@@ -31,7 +34,7 @@ func (c *turnCtl) Prompt(id, text string, interrupt bool) error {
 		return err
 	}
 	if !c.noTurn {
-		c.st.Update(id, func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
+		c.st.Update(id, func(e *sessions.Entry) bool { e.SetStatus(model.Running); return true })
 	}
 	return nil
 }
@@ -39,7 +42,7 @@ func (c *turnCtl) Prompt(id, text string, interrupt bool) error {
 // finish ends the agent's turn: idle, with a new statusSince.
 func finish(st *store.Store, id string) {
 	time.Sleep(2 * time.Millisecond) // statusSince must move
-	st.Update(id, func(e *store.Entry) bool { e.SetStatus(model.Idle); return true })
+	st.Update(id, func(e *sessions.Entry) bool { e.SetStatus(model.Idle); return true })
 }
 
 func newQueueServer(t *testing.T, path string) (*Server, *turnCtl, map[string]string) {
@@ -155,7 +158,7 @@ func TestQueueHoldsWhenAPromptStartsNoTurn(t *testing.T) {
 	}
 	// Its status moves (the question was answered, a turn ran): the queue goes on, the first one first.
 	ctl.noTurn = false
-	s.Store.Update("busy", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
+	s.Store.Update("busy", func(e *sessions.Entry) bool { e.SetStatus(model.Running); return true })
 	finish(s.Store, "busy")
 	s.deliver(now.Add(4*queueTurnWait + 2*time.Second))
 	if got := sentTexts(ctl); len(got) != 2 || !strings.Contains(got[1], `"one"`) || s.queue.heldWhy("busy") != "" {
@@ -172,7 +175,7 @@ func TestQueueHoldsWhenAPromptStartsNoTurn(t *testing.T) {
 func TestQueueTimerForToolsWithoutStatus(t *testing.T) {
 	s, ctl, _ := newQueueServer(t, "")
 	ctl.noTurn = true
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "cdx", Title: "cdx", Status: model.Running, Tool: "codex"}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "cdx", Title: "cdx", Status: model.Running, Tool: "codex"}})
 	h := s.UnixHandler(nil)
 	queuePrompt(t, h, "cdx", "one", "")
 	queuePrompt(t, h, "cdx", "two", "")
@@ -257,7 +260,7 @@ func TestQueueCancel(t *testing.T) {
 	qid := out["id"].(string)
 	queuePrompt(t, h, "busy", "keep", "")
 	w := do(h, "GET", "/v1/agents/busy/queue", "", nil)
-	var l struct{ Queue []QueuedPrompt }
+	var l struct{ Queue []httpapi.QueuedPrompt }
 	if json.Unmarshal(w.Body.Bytes(), &l); w.Code != 200 || len(l.Queue) != 2 || l.Queue[0].ID != qid || l.Queue[0].By != "local" {
 		t.Fatalf("list: %d %s", w.Code, w.Body)
 	}
@@ -307,7 +310,7 @@ func TestQueueModes(t *testing.T) {
 		}
 	}
 	// An agent that has exited takes no more.
-	s.Store.Update("a1", func(e *store.Entry) bool { e.SetStatus(model.Exited); return true })
+	s.Store.Update("a1", func(e *sessions.Entry) bool { e.SetStatus(model.Exited); return true })
 	if code, _ := queuePrompt(t, h, "a1", "third", ""); code != http.StatusConflict {
 		t.Fatalf("exited: %d", code)
 	}
@@ -420,7 +423,7 @@ func TestQueueOverMCP(t *testing.T) {
 			t.Errorf("audit lacks %s:\n%s", want, b)
 		}
 	}
-	if NeedScope("GET", "/v1/agents/busy/queue") != devices.View || NeedScope("POST", "/v1/agents/busy/queue/q1/cancel") != devices.Act {
+	if s.Need("GET", "/v1/agents/busy/queue") != access.View || s.Need("POST", "/v1/agents/busy/queue/q1/cancel") != access.Act {
 		t.Error("scopes of the queue endpoints")
 	}
 }
@@ -493,7 +496,7 @@ func TestQueueHeldWhileBusy(t *testing.T) {
 		t.Fatalf("delivered while held: %v", ctl.prompted)
 	}
 	// Typed by hand: an idle agent with nothing queued takes it now.
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "free", Title: "free", Status: model.Idle, Tool: "claude"}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "free", Title: "free", Status: model.Idle, Tool: "claude"}})
 	if code, out := queuePrompt(t, h, "free", "by hand", ""); code != http.StatusOK || out["status"] != "sent" {
 		t.Fatalf("queue mode to an idle agent: %d %v", code, out)
 	}
@@ -633,7 +636,7 @@ func TestQueueGoneClockStartsAfresh(t *testing.T) {
 	}
 	s.deliver(now.Add(time.Minute)) // nothing waits for it any more
 	// It comes back, busy, gets a prompt queued, and leaves again much later.
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "gone1", Title: "gone1", Status: model.Running, Tool: "claude"}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "gone1", Title: "gone1", Status: model.Running, Tool: "claude"}})
 	s.Queue.Add("gone1", "y", "mcp:boss", false)
 	s.Store.Remove("gone1")
 	s.deliver(now.Add(queueGone + time.Hour))

@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
@@ -38,17 +39,17 @@ func TestBluetoothBindingAndUplink(t *testing.T) {
 	if r.SetUplink(b.Name, "usb") == nil {
 		t.Fatal("unknown uplink accepted")
 	}
-	if d, ok, _ := r.ApproveAs(b.Name, Act); !ok || !d.Approved || d.Scope != Act {
+	if d, ok, _ := r.ApproveAs(b.Name, access.Act); !ok || !d.Approved || d.Scope != access.Act {
 		t.Fatalf("approve: %+v", d)
 	}
 	_ = r.Revoke(b.Name)
 	if d, _ := r.Get(b.Name); d.BLE != "" || !d.Revoked {
 		t.Fatalf("revoke keeps the Bluetooth binding: %+v", d)
 	}
-	if _, ok, _ := r.ApproveAs(b.Name, Act); ok {
+	if _, ok, _ := r.ApproveAs(b.Name, access.Act); ok {
 		t.Fatal("a revoked board was approved by adding it")
 	}
-	_ = r.AddNetwork("phone", View, "01", "ff")
+	_ = r.AddNetwork("phone", access.View, "01", "ff")
 	if r.SetBLE("phone", id) == nil || r.SetUplink("phone", "wifi") == nil {
 		t.Fatal("a network device took a Bluetooth binding or uplink")
 	}

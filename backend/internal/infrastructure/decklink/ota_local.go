@@ -19,9 +19,6 @@ import (
 // board before it is released. The file goes into the hub's local images,
 // which come before the release catalog, and the board gets the usual offer.
 
-// MaxAppImage is an app slot's size on the released boards (6.25 MB).
-const MaxAppImage = boardlink.MaxAppImage
-
 type localImage struct {
 	path, sha string
 	size      int64
@@ -38,7 +35,7 @@ func (l layered) OTAImage(ctx context.Context, board, version string) (string, i
 		return im.path, im.size, im.sha, nil
 	}
 	if l.next == nil {
-		return "", 0, "", ErrNoFirmwareSource
+		return "", 0, "", boardlink.ErrNoFirmwareSource
 	}
 	return l.next.OTAImage(ctx, board, version)
 }
@@ -100,8 +97,8 @@ func (h *Hub) AddLocalImage(board, version, path string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if size > MaxAppImage {
-		return 0, localImageErr{fmt.Sprintf("%s is %d bytes: an app slot holds %d", path, size, MaxAppImage)}
+	if size > boardlink.MaxAppImage {
+		return 0, localImageErr{fmt.Sprintf("%s is %d bytes: an app slot holds %d", path, size, boardlink.MaxAppImage)}
 	}
 	h.mu.Lock()
 	if h.local == nil {
@@ -112,17 +109,13 @@ func (h *Hub) AddLocalImage(board, version, path string) (int64, error) {
 	return size, nil
 }
 
-// BoardOfType is the firmware/devices folder whose firmware says Hello as
-// typ, when the release catalog can't say (ports/out/boardlink).
-func BoardOfType(typ string) string { return boardlink.BoardOfType(typ) }
-
 func firmwareErrCode(err error) int {
 	switch {
-	case errors.Is(err, ErrNoFirmwareSource):
+	case errors.Is(err, boardlink.ErrNoFirmwareSource):
 		return http.StatusServiceUnavailable
-	case errors.Is(err, ErrNotConnected):
+	case errors.Is(err, boardlink.ErrNotConnected):
 		return http.StatusNotFound
-	case errors.Is(err, ErrNotOnWifi), errors.Is(err, ErrUpdating):
+	case errors.Is(err, boardlink.ErrNotOnWifi), errors.Is(err, boardlink.ErrUpdating):
 		return http.StatusConflict
 	}
 	return http.StatusBadRequest

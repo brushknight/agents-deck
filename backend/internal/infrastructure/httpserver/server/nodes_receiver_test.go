@@ -14,15 +14,14 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentinterrupt"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
 
 // rcvAct posts a raw body to attic's /node/v1/act as studio.
-func rcvAct(t *testing.T, b *deck, raw string) (int, node.Answer) {
+func rcvAct(t *testing.T, b *deck, raw string) (int, machines.Answer) {
 	t.Helper()
 	from, ok := b.s.Devices.Get("studio")
 	if !ok {
@@ -30,18 +29,18 @@ func rcvAct(t *testing.T, b *deck, raw string) (int, node.Answer) {
 	}
 	w := httptest.NewRecorder()
 	b.s.Node.ServeAct(w, httptest.NewRequest("POST", "/node/v1/act", strings.NewReader(raw)), from)
-	var a node.Answer
+	var a machines.Answer
 	_ = json.Unmarshal(w.Body.Bytes(), &a)
 	return w.Code, a
 }
 
-func rcvOutbox(t *testing.T, b *deck, calls ...node.Call) []node.Answer {
+func rcvOutbox(t *testing.T, b *deck, calls ...machines.Call) []machines.Answer {
 	t.Helper()
 	from, _ := b.s.Devices.Get("studio")
 	raw, _ := json.Marshal(map[string]any{"calls": calls})
 	w := httptest.NewRecorder()
 	b.s.Node.ServeOutbox(w, httptest.NewRequest("POST", "/node/v1/outbox", bytes.NewReader(raw)), from)
-	var out struct{ Answers []node.Answer }
+	var out struct{ Answers []machines.Answer }
 	_ = json.Unmarshal(w.Body.Bytes(), &out)
 	return out.Answers
 }
@@ -71,7 +70,7 @@ func TestReceiverScopeMatrix(t *testing.T) {
 		{"PUT", "/v1/agents/zzzzzz/rank", "admin"},
 	}
 	sent := []string{"", "view", "act", "admin", "ADMIN", "Admin", " admin", "admin ", "admin\x00", "root", "admin,act", "*", "null"}
-	for _, ms := range []devices.Scope{devices.View, devices.Act, devices.Admin} {
+	for _, ms := range []access.Scope{access.View, access.Act, access.Admin} {
 		if err := b.s.Devices.SetScope("studio", ms); err != nil {
 			t.Fatal(err)
 		}
@@ -215,8 +214,8 @@ func TestReceiverForgedCallerOnlyLabels(t *testing.T) {
 // for another call gets the first call's answer and the new call doesn't run.
 func TestReceiverReplayAndReorder(t *testing.T) {
 	_, b, _, _, ctl := actPair(t)
-	mk := func(key, path string) node.Call {
-		return node.Call{Key: key, By: "local@studio", Scope: "admin", Method: "POST", Path: path}
+	mk := func(key, path string) machines.Call {
+		return machines.Call{Key: key, By: "local@studio", Scope: "admin", Method: "POST", Path: path}
 	}
 	i := "/v1/agents/k3f9a2/interrupt"
 	if ans := rcvOutbox(t, b, mk("r1", i)); len(ans) != 1 || ans[0].Code != 204 {
@@ -248,8 +247,8 @@ func TestReceiverReplayAndReorder(t *testing.T) {
 // a removed machine is told so.
 func TestReceiverMachineCutOffMidBatch(t *testing.T) {
 	i := "/v1/agents/k3f9a2/interrupt"
-	mk := func(key, method, path string) node.Call {
-		return node.Call{Key: key, By: "local@studio", Scope: "admin", Method: method, Path: path}
+	mk := func(key, method, path string) machines.Call {
+		return machines.Call{Key: key, By: "local@studio", Scope: "admin", Method: method, Path: path}
 	}
 
 	_, b, _, _, ctl := actPair(t)
@@ -267,7 +266,7 @@ func TestReceiverMachineCutOffMidBatch(t *testing.T) {
 	}
 
 	_, b, _, _, ctl = actPair(t)
-	b.s.Ctl = &cutCtl{actCtl: ctl, onFirst: func() { _ = b.s.Devices.SetScope("studio", devices.View) }}
+	b.s.Ctl = &cutCtl{actCtl: ctl, onFirst: func() { _ = b.s.Devices.SetScope("studio", access.View) }}
 	ans = rcvOutbox(t, b, mk("nw1", "POST", i), mk("nw2", "POST", i), mk("nw3", "GET", "/v1/agents/k3f9a2/queue"))
 	if len(ans) != 3 || ans[0].Code != 204 || ans[1].Code != 403 || ans[2].Code != 200 {
 		t.Fatalf("narrowed to view after the first: %+v", ans)
@@ -304,11 +303,11 @@ func TestReceiverRunsOnTheRoutesWithTheCappedScope(t *testing.T) {
 		return agentsvc.Done{}, nil
 	})
 
-	for _, c := range []struct{ machine, sent, want devices.Scope }{
-		{devices.Admin, "act", devices.Act},
-		{devices.Admin, "", devices.Act},
-		{devices.Act, "admin", devices.Act},
-		{devices.Admin, "admin", devices.Admin},
+	for _, c := range []struct{ machine, sent, want access.Scope }{
+		{access.Admin, "act", access.Act},
+		{access.Admin, "", access.Act},
+		{access.Act, "admin", access.Act},
+		{access.Admin, "admin", access.Admin},
 	} {
 		if err := b.s.Devices.SetScope("studio", c.machine); err != nil {
 			t.Fatal(err)

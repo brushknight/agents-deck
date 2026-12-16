@@ -4,6 +4,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -12,13 +14,13 @@ import (
 // agent's under the lock, and has no usage map. Run it with -race.
 func TestCopiesOwnTheirQuestion(t *testing.T) {
 	s := New(nil, "test", "0")
-	s.Add(&Entry{A: model.Agent{ID: "a1", Status: model.Waiting, Waiting: &model.Prompt{ID: "p1", Kind: "question",
+	s.Add(&sessions.Entry{A: model.Agent{ID: "a1", Status: model.Waiting, Waiting: &model.Prompt{ID: "p1", Kind: "question",
 		Options: []model.Option{{Key: "1", Label: "red"}, {Key: "2", Label: "blue"}}},
 		Activity: &model.Activity{Tool: "Read"}, Error: &model.ErrInfo{Message: "none"},
 		Subagents: []model.Subagent{{ID: "s1", Title: "look"}}},
-		Form: &Form{PromptID: "p1", Questions: []FormQuestion{{Question: "colour?", Options: []FormOption{{Label: "red"}}}},
+		Form: &agent.Form{PromptID: "p1", Questions: []agent.FormQuestion{{Question: "colour?", Options: []agent.FormOption{{Label: "red"}}}},
 			Picked: [][]int{{0}}, Answered: []bool{false}}})
-	s.Update("a1", func(e *Entry) bool { e.SetUsage("m1", "opus", model.Tokens{Input: 1}); return true })
+	s.Update("a1", func(e *sessions.Entry) bool { e.SetUsage("m1", "opus", model.Tokens{Input: 1}); return true })
 	e, _ := s.Get("a1")
 	snap := snapshotOf(s)
 	list := s.Entries()
@@ -28,7 +30,7 @@ func TestCopiesOwnTheirQuestion(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for range 100 {
-			s.Update("a1", func(e *Entry) bool {
+			s.Update("a1", func(e *sessions.Entry) bool {
 				e.A.Waiting.Title = "changed"
 				e.A.Waiting.Options[0].Label = "green"
 				e.A.Waiting.Options = append(e.A.Waiting.Options[:1], model.Option{Key: "3", Label: "pink"})
@@ -40,7 +42,7 @@ func TestCopiesOwnTheirQuestion(t *testing.T) {
 		}
 	}()
 	for range 100 {
-		for _, c := range []Entry{e, list[0]} {
+		for _, c := range []sessions.Entry{e, list[0]} {
 			f := c.Form
 			if c.Usage != nil || f.Step != 0 || f.Questions[0].Options[0].Label != "red" || f.Picked[0][0] != 0 || f.Answered[0] {
 				t.Fatalf("a copy's form changed: %+v", f)

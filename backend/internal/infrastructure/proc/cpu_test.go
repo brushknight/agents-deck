@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/cpumeter"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -12,11 +13,11 @@ import (
 // and the helpers that ran in it, biggest first.
 func TestCPUSpan(t *testing.T) {
 	t0 := time.Unix(1_700_000_000, 0)
-	a := cpuSample{at: t0, self: time.Second, children: 2 * time.Second, helpers: map[string]HelperUse{
+	a := cpuSample{at: t0, self: time.Second, children: 2 * time.Second, helpers: map[string]cpumeter.Helper{
 		"lsof": {Program: "lsof", Runs: 10, CPU: 10 * time.Second},
 		"tmux": {Program: "tmux", Runs: 5, CPU: time.Second},
 	}}
-	b := cpuSample{at: t0.Add(10 * time.Minute), self: 7 * time.Second, children: 14 * time.Second, helpers: map[string]HelperUse{
+	b := cpuSample{at: t0.Add(10 * time.Minute), self: 7 * time.Second, children: 14 * time.Second, helpers: map[string]cpumeter.Helper{
 		"lsof": {Program: "lsof", Runs: 10, CPU: 10 * time.Second}, // didn't run in the span
 		"tmux": {Program: "tmux", Runs: 605, CPU: 4 * time.Second},
 		"ps":   {Program: "ps", Runs: 200, CPU: 9 * time.Second},

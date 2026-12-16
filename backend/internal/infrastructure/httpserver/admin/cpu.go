@@ -9,7 +9,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/cpumeter"
 	cpusvc "github.com/brushknight/agents-deck/backend/internal/application/services/cpu"
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 )
 
 // The CPU page is the CPU service's (services/cpu): every route here asks
@@ -40,7 +39,7 @@ func (a *Admin) cpuService() *cpusvc.Service {
 // the whole machine's, and with top its N biggest users.
 func (a *Admin) cpu(w http.ResponseWriter, r *http.Request) {
 	q := cpuget.CPUGetQuery{Top: r.URL.Query().Get("top"), Caller: a.caller(r)}
-	if rep, ok := ask[cpuget.CPUGetQuery, proc.CPUReport](a, w, r, q); ok {
+	if rep, ok := ask[cpuget.CPUGetQuery, cpumeter.Report](a, w, r, q); ok {
 		writeJSON(w, http.StatusOK, rep)
 	}
 }

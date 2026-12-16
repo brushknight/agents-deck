@@ -4,10 +4,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/redact"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/orca"
 )
 
@@ -79,10 +80,10 @@ func TestOrcaAgentsOnTheDeck(t *testing.T) {
 	}
 
 	// Answering types the key into the Orca terminal; a stale prompt is refused.
-	if err := d.Answer(id, "old", "1"); err != server.ErrStalePrompt {
+	if err := d.Answer(id, "old", "1"); err != apperrors.ErrStalePrompt {
 		t.Fatalf("stale answer: %v", err)
 	}
-	if err := d.Answer(id, p.ID, "9"); err != server.ErrBadKey {
+	if err := d.Answer(id, p.ID, "9"); err != apperrors.ErrBadKey {
 		t.Fatalf("bad key: %v", err)
 	}
 	if err := d.Answer(id, p.ID, "1"); err != nil || len(f.sent) != 1 || f.sent[0] != "term_1 1" {
@@ -170,7 +171,7 @@ func TestOrcaTabTitleNamesTheAgent(t *testing.T) {
 	if got := title(); got != "Login rework" {
 		t.Fatalf("tab title: %q", got)
 	}
-	d.Store.Update(orcaAgentID("tab1:leaf1"), func(e *store.Entry) bool { e.A.AITitle = "Fix the login bug"; return true })
+	d.Store.Update(orcaAgentID("tab1:leaf1"), func(e *sessions.Entry) bool { e.A.AITitle = "Fix the login bug"; return true })
 	d.syncOrca(snap("Payments"))
 	if got := title(); got != "Payments" {
 		t.Fatalf("renamed tab: %q", got)

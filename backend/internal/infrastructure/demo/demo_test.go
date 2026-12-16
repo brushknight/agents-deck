@@ -7,10 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 )
 
 // A still fleet keeps each agent's last activity the same time ago, however
@@ -69,7 +70,7 @@ func TestDemoNeedsYouGrid(t *testing.T) {
 // The demo takes prompts by the deck's rule (domain/agent).
 func TestDemoPromptRule(t *testing.T) {
 	st := store.New(nil, "test host", "0.0.0")
-	for _, e := range []*store.Entry{
+	for _, e := range []*sessions.Entry{
 		{A: model.Agent{ID: "st4rt1", Tool: "claude", Status: model.Starting}},
 		{A: model.Agent{ID: "w0rk1n", Tool: "claude", Status: model.Running}},
 		{A: model.Agent{ID: "byh4nd", Tool: "claude", Status: model.Idle, External: true}},
@@ -82,9 +83,9 @@ func TestDemoPromptRule(t *testing.T) {
 		ahead bool
 		err   error
 	}{
-		{"st4rt1", false, server.ErrStarting},
-		{"byh4nd", false, server.ErrReadOnly},
-		{"byh4nd", true, server.ErrReadOnly},
+		{"st4rt1", false, apperrors.ErrAgentStarting},
+		{"byh4nd", false, apperrors.ErrReadOnly},
+		{"byh4nd", true, apperrors.ErrReadOnly},
 		{"w0rk1n", true, nil},
 	} {
 		send := func() error { return d.Prompt(c.id, "run the tests", false) }
@@ -106,7 +107,7 @@ func TestTwoPromptsAtOnceOneTakes(t *testing.T) {
 	const n = 4
 	for range 3000 {
 		d := &Demo{St: store.New(nil, "test", "0")}
-		d.St.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
+		d.St.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Tool: "claude", Status: model.Idle}})
 		errs := make(chan error, n)
 		var ready, gate sync.WaitGroup
 		ready.Add(n)
@@ -156,7 +157,7 @@ func TestDemoInterrupt(t *testing.T) {
 	if n == 0 {
 		t.Fatal("the fixture has no working or asking agent")
 	}
-	if err := d.Interrupt("nobody"); !errors.Is(err, server.ErrNotFound) {
+	if err := d.Interrupt("nobody"); !errors.Is(err, apperrors.ErrAgentNotFound) {
 		t.Errorf("no such agent: %v", err)
 	}
 }

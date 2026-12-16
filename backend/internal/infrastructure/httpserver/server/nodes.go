@@ -14,6 +14,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	machinesvc "github.com/brushknight/agents-deck/backend/internal/application/services/machine"
@@ -21,7 +22,6 @@ import (
 	machinerule "github.com/brushknight/agents-deck/backend/internal/domain/machine"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
 
 // ServeNode answers /node/v1/ on the device listener. Only the CA and the
@@ -158,7 +158,7 @@ func (s *Server) machineService() *machinesvc.Service {
 // reads the body and sends that command on the bus, with that scope, under
 // the machine's name, and its route's audit line is written as the
 // listeners write it. It never goes on to a third machine.
-func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) {
+func (s *Server) runFromMachine(from devices.Device, c machines.Call) (int, []byte) {
 	action := c.Method + " " + c.Path
 	s.Audit.Log(devices.AuditEntry{Device: from.Name, Action: action, Detail: "from " + from.Name + ", asked by " + c.By + ", key " + c.Key})
 	a, err := s.machineService().Admit(from, c)
@@ -183,7 +183,7 @@ func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) 
 	ctx := bus.WithLockWait(context.Background(), dispatchWait)
 	logged := s.LogsCall(c.Method)
 	if logged {
-		ctx = httpapi.WithAudited(ctx) // the line is written here, as audited writes it
+		ctx = bus.WithAudited(ctx) // the line is written here, as audited writes it
 	}
 	// Every command Admit can name has its handler (TestEveryAgentCallHasItsHandler).
 	ans := httpapi.Answer{Code: http.StatusNotFound, Body: map[string]string{"error": "not found"}}

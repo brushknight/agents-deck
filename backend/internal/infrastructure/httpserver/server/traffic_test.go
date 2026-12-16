@@ -15,6 +15,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/queue"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mcp"
 )
 
 func TestTrafficTo(t *testing.T) {
@@ -94,7 +96,7 @@ func TestTrafficNeverHasText(t *testing.T) {
 
 	// An agent the deck started sends a prompt with the marker over agentctl mcp.
 	w := do(s.UnixHandler(nil), "POST", "/local/mcp", call("send_prompt", map[string]any{"agent_id": "busy", "text": "please " + marker, "mode": "queue"}),
-		map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + tok["doer"], AgentHeader: "ask"})
+		map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + tok["doer"], mcp.AgentHeader: "ask"})
 	if w.Code != 200 {
 		t.Fatalf("send_prompt: %d %s", w.Code, w.Body)
 	}
@@ -129,7 +131,7 @@ func TestTrafficCounts(t *testing.T) {
 	mcp := func(token, sender, tool string, args map[string]any) {
 		hdr := map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + token}
 		if sender != "" {
-			hdr[AgentHeader] = sender
+			hdr[mcp.AgentHeader] = sender
 		}
 		do(unix, "POST", "/local/mcp", call(tool, args), hdr)
 	}
@@ -137,7 +139,7 @@ func TestTrafficCounts(t *testing.T) {
 	mcp(tok["doer"], "ask", "answer", map[string]any{"agent_id": "ask", "prompt_id": "p1", "key": "1"}) // fails in the fake: no event
 	mcp(tok["doer"], "ask", "list_agents", nil)                                                         // a read: no event
 	mcp(tok["looker"], "ask", "interrupt", map[string]any{"agent_id": "busy"})                          // refused: no event
-	web := map[string]string{"Cookie": sessionCookie + "=websession", "Origin": "http://127.0.0.1:7340"}
+	web := map[string]string{"Cookie": httpserver.SessionCookie + "=websession", "Origin": "http://127.0.0.1:7340"}
 	do(s.LocalHandler(), "POST", "/v1/agents/a1/answer", `{"promptId":"p1","key":"2"}`, web)             // the dashboard
 	do(s.DeviceHandler(), "POST", "/v1/agents/busy/interrupt", "", map[string]string{"Device": "panel"}) // a board
 	do(unix, "POST", "/v1/agents/zz/interrupt", "", nil)                                                 // agentctl (the fake takes any id)

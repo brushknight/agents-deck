@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	limitsrule "github.com/brushknight/agents-deck/backend/internal/domain/limits"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
@@ -61,7 +62,7 @@ func claudePlace(dir string) string {
 // StatusLine takes one status line report (agentctl statusline): the
 // account's config folder and Claude Code's status line input.
 func (d *Daemon) StatusLine(dir string, body []byte) error {
-	var sl limits.StatusLine
+	var sl limitsrule.StatusLine
 	if err := json.Unmarshal(body, &sl); err != nil {
 		return err
 	}
@@ -74,7 +75,7 @@ func (d *Daemon) StatusLine(dir string, body []byte) error {
 // limitHit is claude.LimitHit: a transcript recorded a limit hit. It runs
 // while the store is locked, so the redraw is asked for on the side.
 func (d *Daemon) limitHit(transcript, text string, at time.Time) {
-	h, ok := limits.ParseHit(text, at)
+	h, ok := limitsrule.ParseHit(text, at)
 	if !ok || d.limits == nil {
 		return
 	}

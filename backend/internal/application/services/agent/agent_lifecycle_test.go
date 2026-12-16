@@ -13,6 +13,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/launcher"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
@@ -145,7 +146,7 @@ func newLifecycle(t *testing.T) (*Lifecycle, *fakeServer, *fakeAccounts) {
 	st := store.New(nil, "made-up", "0")
 	return &Lifecycle{Store: st, Locks: &agentlock.Locks{}, Server: srv, Commands: accountCommands{}, Accounts: acc,
 		State: func() model.State { return model.State{} }, Now: time.Now,
-		Watched: func(store.Entry) error { return errWatched }}, srv, acc
+		Watched: func(sessions.Entry) error { return errWatched }}, srv, acc
 }
 
 // Restore brings back every agent lost with the server, each its own way:
@@ -154,12 +155,12 @@ func newLifecycle(t *testing.T) (*Lifecycle, *fakeServer, *fakeAccounts) {
 func TestRestoreBringsBackEveryLostAgent(t *testing.T) {
 	l, srv, _ := newLifecycle(t)
 	dir := t.TempDir()
-	l.Store.Add(&store.Entry{Session: store.Tmux("a-c1aude"), SessionID: sessA, Account: "work",
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-c1aude"), SessionID: sessA, Account: "work",
 		A: model.Agent{ID: "c1aude", Title: "made-up claude", Tool: "claude", Status: model.Exited, Cwd: dir, Lost: true}})
-	l.Store.Add(&store.Entry{Session: store.Tmux("a-she11a"), A: model.Agent{ID: "she11a", Tool: "shell", Status: model.Exited, Cwd: dir, Lost: true}})
-	l.Store.Add(&store.Entry{Session: store.Tmux("a-codexb"), A: model.Agent{ID: "codexb", Tool: "codex", Status: model.Exited, Cwd: dir, Lost: true}})
-	l.Store.Add(&store.Entry{Session: store.Tmux("a-sim001"), Sim: true, A: model.Agent{ID: "sim001", Tool: "claude", Status: model.Exited, Cwd: dir, Lost: true}})
-	l.Store.Add(&store.Entry{Session: store.Tmux("a-fine01"), A: model.Agent{ID: "fine01", Tool: "shell", Status: model.Idle, Cwd: dir}})
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-she11a"), A: model.Agent{ID: "she11a", Tool: "shell", Status: model.Exited, Cwd: dir, Lost: true}})
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-codexb"), A: model.Agent{ID: "codexb", Tool: "codex", Status: model.Exited, Cwd: dir, Lost: true}})
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-sim001"), Sim: true, A: model.Agent{ID: "sim001", Tool: "claude", Status: model.Exited, Cwd: dir, Lost: true}})
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-fine01"), A: model.Agent{ID: "fine01", Tool: "shell", Status: model.Idle, Cwd: dir}})
 
 	got := map[string]string{}
 	for _, r := range l.Restore() {
@@ -208,9 +209,9 @@ func TestRestoreBringsBackEveryLostAgent(t *testing.T) {
 // one that had ended, one still running and a simulated one are not.
 func TestAdoptMarksAgentsLostWithTheServer(t *testing.T) {
 	l, _, _ := newLifecycle(t)
-	l.Store.Add(&store.Entry{Session: store.Tmux("a-gone01"), A: model.Agent{ID: "gone01", Tool: "shell", Status: model.Idle}})
-	l.Store.Add(&store.Entry{Session: store.Tmux("a-ended1"), A: model.Agent{ID: "ended1", Tool: "shell", Status: model.Exited}})
-	l.Store.Add(&store.Entry{Session: store.Tmux("a-sim002"), Sim: true, A: model.Agent{ID: "sim002", Tool: "claude", Status: model.Idle}})
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-gone01"), A: model.Agent{ID: "gone01", Tool: "shell", Status: model.Idle}})
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-ended1"), A: model.Agent{ID: "ended1", Tool: "shell", Status: model.Exited}})
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-sim002"), Sim: true, A: model.Agent{ID: "sim002", Tool: "claude", Status: model.Idle}})
 	l.Adopt()
 	for id, lost := range map[string]bool{"gone01": true, "ended1": false, "sim002": false} {
 		if e, _ := l.Store.Get(id); e.A.Lost != lost || e.A.Status != model.Exited {
@@ -220,7 +221,7 @@ func TestAdoptMarksAgentsLostWithTheServer(t *testing.T) {
 	// With the server still up, an agent gone from it quit by itself.
 	l2, srv2, _ := newLifecycle(t)
 	srv2.up = true
-	l2.Store.Add(&store.Entry{Session: store.Tmux("a-quit01"), A: model.Agent{ID: "quit01", Tool: "shell", Status: model.Idle}})
+	l2.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-quit01"), A: model.Agent{ID: "quit01", Tool: "shell", Status: model.Idle}})
 	l2.Adopt()
 	if e, _ := l2.Store.Get("quit01"); e.A.Lost {
 		t.Error("an agent that quit with the server up is lost")
@@ -234,7 +235,7 @@ func TestHandoffStopsAndStartsTheSameSession(t *testing.T) {
 	l, srv, acc := newLifecycle(t)
 	dir := t.TempDir()
 	tr := "/made-up/work/projects/-made-up/" + sessA + ".jsonl"
-	l.Store.Add(&store.Entry{Session: store.Tmux("pane-of-h4nd01"), SessionID: sessA, Account: "work", Transcript: tr,
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("pane-of-h4nd01"), SessionID: sessA, Account: "work", Transcript: tr,
 		A: model.Agent{ID: "h4nd01", Tool: "claude", Status: model.Error, Cwd: dir}})
 	srv.Start("pane-of-h4nd01", dir, nil, nil)
 	srv.Start("pane-of-other", dir, nil, nil)
@@ -280,9 +281,9 @@ func TestHandoffOfAWatchedSessionStartsANewAgent(t *testing.T) {
 	l, srv, _ := newLifecycle(t)
 	dir := t.TempDir()
 	secret := "export ANTHROPIC_API_KEY=sk-ant-api03-" + strings.Repeat("x", 40)
-	l.Store.Add(&store.Entry{External: true, SessionID: sessA, Account: "work", Transcript: "/made-up/work/projects/-p/" + sessA + ".jsonl",
+	l.Store.Add(&sessions.Entry{External: true, SessionID: sessA, Account: "work", Transcript: "/made-up/work/projects/-p/" + sessA + ".jsonl",
 		A: model.Agent{ID: "w4tch1", Title: "by hand", Tool: "claude", Status: model.Idle, Cwd: dir, External: true}})
-	l.Store.Update("w4tch1", func(e *store.Entry) bool { e.A.LastPrompt = secret; return true })
+	l.Store.Update("w4tch1", func(e *sessions.Entry) bool { e.A.LastPrompt = secret; return true })
 	id, err := l.Handoff("w4tch1", "home")
 	if err != nil || id == "w4tch1" {
 		t.Fatalf("handoff: %q, %v", id, err)
@@ -307,7 +308,7 @@ func TestRestartAuditsEachOutcomeOnce(t *testing.T) {
 	}
 	addRestartAgent(t, d, f, "k3f9a2", sessA)
 	addRestartAgent(t, d, f, "busy03", sessA)
-	d.Store.Update("busy03", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
+	d.Store.Update("busy03", func(e *sessions.Entry) bool { e.SetStatus(model.Running); return true })
 	d.Restart("busy03", false, false)
 	d.Restart("k3f9a2", false, false)
 	waitRestartDone(t, d, "k3f9a2")
@@ -380,9 +381,9 @@ func TestMarkLostFollowsTheRestoreSetting(t *testing.T) {
 	for _, auto := range []bool{false, true} {
 		l, _, _ := newLifecycle(t)
 		l.AutoRestore = func() bool { return auto }
-		l.Store.Add(&store.Entry{Session: store.Tmux("a-lost01"), A: model.Agent{ID: "lost01", Tool: "shell", Status: model.Exited}})
-		l.Store.Add(&store.Entry{Session: store.Tmux("a-sim003"), Sim: true, A: model.Agent{ID: "sim003", Tool: "claude", Status: model.Exited}})
-		l.Store.Add(&store.Entry{External: true, SessionID: sessA, A: model.Agent{ID: "w4tch2", Tool: "claude", Status: model.Idle, External: true}})
+		l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-lost01"), A: model.Agent{ID: "lost01", Tool: "shell", Status: model.Exited}})
+		l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-sim003"), Sim: true, A: model.Agent{ID: "sim003", Tool: "claude", Status: model.Exited}})
+		l.Store.Add(&sessions.Entry{External: true, SessionID: sessA, A: model.Agent{ID: "w4tch2", Tool: "claude", Status: model.Idle, External: true}})
 		l.MarkLost([]string{"lost01", "sim003", "w4tch2"}, "made-up: server stopped")
 		if due := len(l.restoreSignal()) == 1; due != auto {
 			t.Errorf("restore auto %v: a restore due %v", auto, due)
@@ -419,7 +420,7 @@ func TestStartResumedShowsThePromptRedacted(t *testing.T) {
 func TestAutoRestoreBringsThemBack(t *testing.T) {
 	l, srv, _ := newLifecycle(t)
 	l.AutoRestore = func() bool { return true }
-	l.Store.Add(&store.Entry{Session: store.Tmux("a-auto01"), A: model.Agent{ID: "auto01", Tool: "shell", Status: model.Exited, Cwd: t.TempDir()}})
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-auto01"), A: model.Agent{ID: "auto01", Tool: "shell", Status: model.Exited, Cwd: t.TempDir()}})
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan struct{})
 	go func() { l.AutoRestores(ctx); close(ended) }()
@@ -455,7 +456,7 @@ func TestCreateLeavesNothingWhenTmuxFails(t *testing.T) {
 func TestHandoffWaitsForClaudeToExit(t *testing.T) {
 	l, srv, _ := newLifecycle(t)
 	dir := t.TempDir()
-	l.Store.Add(&store.Entry{Session: store.Tmux("a-h4nd02"), SessionID: sessA, Account: "work", Transcript: "/made-up/work/" + sessA + ".jsonl",
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-h4nd02"), SessionID: sessA, Account: "work", Transcript: "/made-up/work/" + sessA + ".jsonl",
 		A: model.Agent{ID: "h4nd02", Tool: "claude", Status: model.Idle, Cwd: dir}})
 	srv.Start("a-h4nd02", dir, nil, nil)
 	srv.busy = 2
@@ -472,8 +473,8 @@ func TestHandoffWaitsForClaudeToExit(t *testing.T) {
 func TestResumeChecksTheFolder(t *testing.T) {
 	l, srv, _ := newLifecycle(t)
 	dir := t.TempDir()
-	l.Store.Add(&store.Entry{Session: store.Tmux("a-res001"), SessionID: sessA, A: model.Agent{ID: "res001", Tool: "claude", Status: model.Exited, Cwd: dir, Lost: true}})
-	l.Store.Add(&store.Entry{Session: store.Tmux("a-res002"), SessionID: sessA, A: model.Agent{ID: "res002", Tool: "claude", Status: model.Exited, Cwd: filepath.Join(dir, "gone")}})
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-res001"), SessionID: sessA, A: model.Agent{ID: "res001", Tool: "claude", Status: model.Exited, Cwd: dir, Lost: true}})
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-res002"), SessionID: sessA, A: model.Agent{ID: "res002", Tool: "claude", Status: model.Exited, Cwd: filepath.Join(dir, "gone")}})
 	if err := l.Resume("res001"); err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +494,7 @@ func TestResumeChecksTheFolder(t *testing.T) {
 func TestAdoptReadsTranscriptsAgain(t *testing.T) {
 	l, srv, _ := newLifecycle(t)
 	srv.Start("a-tail01", t.TempDir(), nil, nil)
-	e := &store.Entry{Session: store.Tmux("a-tail01"), A: model.Agent{ID: "tail01", Tool: "claude", Status: model.Idle}}
+	e := &sessions.Entry{Session: sessions.Tmux("a-tail01"), A: model.Agent{ID: "tail01", Tool: "claude", Status: model.Idle}}
 	e.TranscriptTail.Offset, e.TranscriptTail.Pending = 4096, "made-up half line"
 	l.Store.Add(e)
 	l.Adopt()

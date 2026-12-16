@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/deckorder"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/hatset"
@@ -42,7 +43,7 @@ func Routes(mux *http.ServeMux, b func() *bus.Bus) {
 			IDs []string `json:"ids"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&body); err != nil || len(body.IDs) == 0 {
-			httpapi.WriteError(w, http.StatusBadRequest, httpapi.OrderBodyHelp)
+			httpapi.WriteError(w, http.StatusBadRequest, apperrors.OrderBodyHelp)
 			return
 		}
 		httpapi.Send(b(), w, r, deckorder.DeckOrderCommand{IDs: body.IDs, Caller: httpapi.Caller(r)})
@@ -58,7 +59,7 @@ func Routes(mux *http.ServeMux, b func() *bus.Bus) {
 	mux.HandleFunc("POST /v1/hats", func(w http.ResponseWriter, r *http.Request) {
 		var body httpapi.HatBody
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || body.Folder == "" {
-			httpapi.WriteError(w, http.StatusBadRequest, httpapi.FolderHatBodyHelp)
+			httpapi.WriteError(w, http.StatusBadRequest, apperrors.FolderHatBodyHelp)
 			return
 		}
 		httpapi.Send(b(), w, r, hatset.HatSetCommand{Folder: body.Folder, Shape: body.Shape, Color: body.Color, Auto: body.Auto, Caller: httpapi.Caller(r)})
@@ -88,9 +89,9 @@ func Routes(mux *http.ServeMux, b func() *bus.Bus) {
 		}{}
 		// The body is optional, but one past the limit is refused: cut short,
 		// its list would read as none, and none restores every lost agent.
-		raw, _ := io.ReadAll(io.LimitReader(r.Body, httpapi.RestoreBodyMax+1))
-		if len(raw) > httpapi.RestoreBodyMax {
-			httpapi.WriteError(w, http.StatusBadRequest, httpapi.RestoreBodyHelp)
+		raw, _ := io.ReadAll(io.LimitReader(r.Body, apperrors.RestoreBodyMax+1))
+		if len(raw) > apperrors.RestoreBodyMax {
+			httpapi.WriteError(w, http.StatusBadRequest, apperrors.RestoreBodyHelp)
 			return
 		}
 		_ = json.NewDecoder(bytes.NewReader(raw)).Decode(&body) // optional
@@ -116,11 +117,11 @@ func postStash(b *bus.Bus, w http.ResponseWriter, r *http.Request) {
 		All bool     `json:"all"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || body.IDs == nil && !body.All {
-		httpapi.WriteError(w, http.StatusBadRequest, httpapi.StashBodyHelp)
+		httpapi.WriteError(w, http.StatusBadRequest, apperrors.StashBodyHelp)
 		return
 	}
-	if len(body.IDs) > httpapi.StashMax {
-		httpapi.WriteError(w, http.StatusBadRequest, httpapi.StashTooMany)
+	if len(body.IDs) > apperrors.StashMax {
+		httpapi.WriteError(w, http.StatusBadRequest, apperrors.StashTooMany)
 		return
 	}
 	httpapi.Send(b, w, r, stashtake.StashTakeCommand{IDs: body.IDs, All: body.All, Caller: httpapi.Caller(r)})
@@ -133,11 +134,11 @@ func postMagicView(b *bus.Bus, w http.ResponseWriter, r *http.Request) {
 		IDs []string `json:"ids"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || body.IDs == nil {
-		httpapi.WriteError(w, http.StatusBadRequest, httpapi.MagicBodyHelp)
+		httpapi.WriteError(w, http.StatusBadRequest, apperrors.MagicBodyHelp)
 		return
 	}
-	if len(body.IDs) > httpapi.StashMax {
-		body.IDs = body.IDs[:httpapi.StashMax]
+	if len(body.IDs) > apperrors.StashMax {
+		body.IDs = body.IDs[:apperrors.StashMax]
 	}
 	httpapi.Send(b, w, r, magicview.MagicViewCommand{IDs: body.IDs, Caller: httpapi.Caller(r)})
 }

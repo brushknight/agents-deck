@@ -11,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	petsrule "github.com/brushknight/agents-deck/backend/internal/domain/pets"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pets"
 )
@@ -82,21 +84,21 @@ func TestStopOrder(t *testing.T) {
 	var mu sync.Mutex
 	var order []string
 	note := func(s string) { mu.Lock(); order = append(order, s); mu.Unlock() }
-	w.agents.Store.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "made-up one"}})
-	w.hats.Pets.Feed([]pets.Sight{{ID: "a1", Session: "made-up-session", Status: model.Running}}) // a pet to save
+	w.agents.Store.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "made-up one"}})
+	w.hats.Pets.Feed([]petsrule.Sight{{ID: "a1", Session: "made-up-session", Status: model.Running}}) // a pet to save
 	w.telegram = &TelegramModule{}
 	w.telegram.Stop = func() {
 		if w.ctx.Err() == nil {
 			note("telegram before the context ended")
 		}
 		time.Sleep(100 * time.Millisecond) // a delivery under way
-		w.agents.Store.Add(&store.Entry{A: model.Agent{ID: "a2", Title: "made-up from telegram"}})
+		w.agents.Store.Add(&sessions.Entry{A: model.Agent{ID: "a2", Title: "made-up from telegram"}})
 		note("telegram")
 	}
 	w.run("queue", func(ctx context.Context) {
 		<-ctx.Done()
 		time.Sleep(200 * time.Millisecond) // its last delivery
-		w.agents.Store.Add(&store.Entry{A: model.Agent{ID: "a3", Title: "made-up from the queue"}})
+		w.agents.Store.Add(&sessions.Entry{A: model.Agent{ID: "a3", Title: "made-up from the queue"}})
 		note("job")
 	})
 	w.onStop(func() {
@@ -133,7 +135,7 @@ func TestStopIsBounded(t *testing.T) {
 	t.Cleanup(func() { stopWait = old })
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	w.agents.Store.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "made-up one"}})
+	w.agents.Store.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "made-up one"}})
 	w.telegram = &TelegramModule{}
 	w.telegram.Stop = func() { time.Sleep(250 * time.Millisecond) }
 	w.run("stuck", func(context.Context) { <-release })

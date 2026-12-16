@@ -19,6 +19,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/doctorcheck"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/hostcheck"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/daemon"
@@ -51,7 +52,7 @@ type doctorEnv struct {
 	writable  func(dir string) error  // can the data folder be written
 	running   func() (string, bool)   // the service's version, and whether it answers
 	portFree  func(addr string) bool  // nothing listens on addr now
-	machines  func() []node.State     // multi-node: the service's view of the other machines (nil: none)
+	machines  func() []machines.State // multi-node: the service's view of the other machines (nil: none)
 	login     service.Registration    // what starts the service at login
 	linger    func() (on, known bool) // Linux: systemd keeps the user's services after logout
 	lingerFix string                  // how to turn linger on
@@ -94,8 +95,8 @@ func doctor(args []string) error {
 			l.Close()
 			return true
 		},
-		machines: func() []node.State {
-			var r struct{ Machines []node.State }
+		machines: func() []machines.State {
+			var r struct{ Machines []machines.State }
 			if callTimeout("GET", "/v1/machines", nil, &r, 3*time.Second) != nil {
 				return nil
 			}

@@ -15,9 +15,6 @@ import (
 // marked Local, as the caller the listener checked. A token's secret and a
 // pairing code are in the answer that makes them, and nowhere else.
 
-// MCPCommands are the `claude mcp add` lines for a token.
-var MCPCommands = devicesvc.MCPCommands
-
 // devicePage is the device service and what the page's calls need, as the
 // fields are now.
 func (a *Admin) devicePage() (*devicesvc.Service, devicesvc.Page) {

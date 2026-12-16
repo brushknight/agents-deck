@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
@@ -26,13 +27,13 @@ func TestReservedNames(t *testing.T) {
 		}
 	}
 	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json"), Files: filestore.JSON{}}
-	if err := r.AddNetwork("web", Act, "01", "ab"); !errors.Is(err, ErrReservedName) {
+	if err := r.AddNetwork("web", access.Act, "01", "ab"); !errors.Is(err, ErrReservedName) {
 		t.Errorf("AddNetwork(web): %v", err)
 	}
-	if err := r.AddNode("telegram", Admin, "02", "cd"); !errors.Is(err, ErrReservedName) {
+	if err := r.AddNode("telegram", access.Admin, "02", "cd"); !errors.Is(err, ErrReservedName) {
 		t.Errorf("AddNode(telegram): %v", err)
 	}
-	if err := r.NewPairingCode("local", View, "c0de"); !errors.Is(err, ErrReservedName) {
+	if err := r.NewPairingCode("local", access.View, "c0de"); !errors.Is(err, ErrReservedName) {
 		t.Errorf("NewPairingCode(local): %v", err)
 	}
 	if !strings.Contains(ErrReservedName.Error(), "pick another name") {
@@ -54,14 +55,14 @@ func TestReservedNameAlreadySaved(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
 	r := &Registry{Path: path, Files: filestore.JSON{}}
-	if d, ok := r.ByCertSerial("0a1b"); !ok || d.Name != "local" || d.Scope != Act {
+	if d, ok := r.ByCertSerial("0a1b"); !ok || d.Name != "local" || d.Scope != access.Act {
 		t.Fatalf("the device named local no longer connects: %+v %v", d, ok)
 	}
 	if d, ok := r.Get("web"); !ok || !d.Active() || d.Kind != Node {
 		t.Fatalf("the machine named web: %+v %v", d, ok)
 	}
 	// Joining again keeps it refused: it is told to take another name.
-	if err := r.AddNode("web", Admin, "0e3f", "dd"); !errors.Is(err, ErrReservedName) {
+	if err := r.AddNode("web", access.Admin, "0e3f", "dd"); !errors.Is(err, ErrReservedName) {
 		t.Errorf("AddNode(web) again: %v", err)
 	}
 	out := logs.String()

@@ -10,11 +10,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	rule "github.com/brushknight/agents-deck/backend/internal/domain/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/flash"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
@@ -36,19 +37,19 @@ func UseDemo(a *Admin) error {
 	a.NetworkOn = true
 	now := time.Now().UTC()
 	devs := []devices.Device{
-		{Name: "round-28-a1b2c3", Kind: devices.Serial, Scope: devices.Act, Created: now.Add(-30 * 24 * time.Hour), LastSeen: now,
+		{Name: "round-28-a1b2c3", Kind: devices.Serial, Scope: access.Act, Created: now.Add(-30 * 24 * time.Hour), LastSeen: now,
 			BoardID: "a1b2c3", Type: "round-28", Firmware: "0.1.1", Approved: true, CertSerial: "01", BLE: demoBleRound},
-		{Name: "t4s3-panel-d4e5f6", Kind: devices.Serial, Scope: devices.Act, Created: now.Add(-9 * 24 * time.Hour), LastSeen: now,
+		{Name: "t4s3-panel-d4e5f6", Kind: devices.Serial, Scope: access.Act, Created: now.Add(-9 * 24 * time.Hour), LastSeen: now,
 			BoardID: "d4e5f6", Type: "t4s3-panel", Firmware: "0.2.0", Approved: true},
-		{Name: "strip-147-0a0b0c", Kind: devices.Serial, Scope: devices.View, Created: now.Add(-4 * 24 * time.Hour), LastSeen: now,
+		{Name: "strip-147-0a0b0c", Kind: devices.Serial, Scope: access.View, Created: now.Add(-4 * 24 * time.Hour), LastSeen: now,
 			BoardID: "0a0b0c", Type: "strip-147", Firmware: "0.1.1", Approved: true},
-		{Name: "square-40-123456", Kind: devices.Serial, Scope: devices.Act, Created: now.Add(-60 * 24 * time.Hour), LastSeen: now.Add(-26 * time.Hour),
+		{Name: "square-40-123456", Kind: devices.Serial, Scope: access.Act, Created: now.Add(-60 * 24 * time.Hour), LastSeen: now.Add(-26 * time.Hour),
 			BoardID: "123456", Type: "square-40", Firmware: "0.1.1", Approved: true, BLE: demoBleSquare},
-		{Name: "amoled-18-5e6f70", Kind: devices.Serial, Scope: devices.Act, Created: now.Add(-2 * 24 * time.Hour), LastSeen: now,
+		{Name: "amoled-18-5e6f70", Kind: devices.Serial, Scope: access.Act, Created: now.Add(-2 * 24 * time.Hour), LastSeen: now,
 			BoardID: "5e6f70", Type: "amoled-18", Firmware: "0.1.1", Approved: true, BLE: demoBleAmoled, Uplink: "ble"},
-		{Name: "square-40-9a8b7c", Kind: devices.Serial, Scope: devices.Act, Created: now.Add(-24 * time.Hour), LastSeen: now,
+		{Name: "square-40-9a8b7c", Kind: devices.Serial, Scope: access.Act, Created: now.Add(-24 * time.Hour), LastSeen: now,
 			BoardID: "9a8b7c", Type: "square-40", Firmware: "0.3.0-dev.4", Approved: true, CertSerial: "03"},
-		{Name: "phone", Kind: devices.Network, Scope: devices.View, Created: now.Add(-7 * 24 * time.Hour), LastSeen: now.Add(-50 * time.Hour), CertSerial: "02"},
+		{Name: "phone", Kind: devices.Network, Scope: access.View, Created: now.Add(-7 * 24 * time.Hour), LastSeen: now.Add(-50 * time.Hour), CertSerial: "02"},
 	}
 	b, _ := json.MarshalIndent(devs, "", "  ")
 	if err := os.WriteFile(filepath.Join(dir, "devices.json"), b, 0o600); err != nil {
@@ -168,18 +169,18 @@ type demoFirmware struct {
 
 func (f *demoFirmware) HasReleaseKey() bool { return f.mode != "nokey" }
 
-var demoCatalog = firmware.Catalog{Version: "0.2.0", Boards: []firmware.Board{
-	{Board: "t4s3-panel", Name: "LilyGO T4-S3", Chip: "ESP32-S3", Types: []string{"t4s3-panel"}, Wifi: true, FlashSize: 16 << 20, Size: 1887436, Version: "0.2.0", OTA: &firmware.OTA{File: "t4s3.app.bin"}},
-	{Board: "round-28", Name: "Waveshare 2.8″ round", Chip: "ESP32-S3", Types: []string{"round-28"}, Wifi: true, FlashSize: 16 << 20, Size: 1700000, Version: "0.2.0", OTA: &firmware.OTA{File: "round-28.app.bin"}},
+var demoCatalog = rule.Catalog{Version: "0.2.0", Boards: []rule.Board{
+	{Board: "t4s3-panel", Name: "LilyGO T4-S3", Chip: "ESP32-S3", Types: []string{"t4s3-panel"}, Wifi: true, FlashSize: 16 << 20, Size: 1887436, Version: "0.2.0", OTA: &rule.OTA{File: "t4s3.app.bin"}},
+	{Board: "round-28", Name: "Waveshare 2.8″ round", Chip: "ESP32-S3", Types: []string{"round-28"}, Wifi: true, FlashSize: 16 << 20, Size: 1700000, Version: "0.2.0", OTA: &rule.OTA{File: "round-28.app.bin"}},
 	{Board: "round-21", Name: "Waveshare 2.1″ round", Chip: "ESP32-S3", Types: []string{"round-21"}, Wifi: true, FlashSize: 16 << 20, Size: 1700000, Version: "0.2.0"},
-	{Board: "square-40", Name: "Waveshare 4″ square", Chip: "ESP32-S3", Types: []string{"square-40"}, Wifi: true, FlashSize: 16 << 20, Size: 1600000, Version: "0.2.0", OTA: &firmware.OTA{File: "square-40.app.bin"}},
+	{Board: "square-40", Name: "Waveshare 4″ square", Chip: "ESP32-S3", Types: []string{"square-40"}, Wifi: true, FlashSize: 16 << 20, Size: 1600000, Version: "0.2.0", OTA: &rule.OTA{File: "square-40.app.bin"}},
 	{Board: "amoled-18", Name: "Waveshare 1.8″ AMOLED", Chip: "ESP32-S3", Types: []string{"amoled-18"}, Wifi: true, FlashSize: 16 << 20, Size: 1650000, Version: "0.2.0"},
 	{Board: "strip-147", Name: "Waveshare 1.47″ strip", Chip: "ESP32-S3", Types: []string{"strip-147"}, Wifi: false, FlashSize: 16 << 20, Size: 1200000, Version: "0.2.0"},
 }}
 
-func (f *demoFirmware) Latest(ctx context.Context) (firmware.Catalog, error) {
+func (f *demoFirmware) Latest(ctx context.Context) (rule.Catalog, error) {
 	if f.mode == "offline" {
-		return firmware.Catalog{}, errors.New("Get \"https://github.com/brushknight/agents-deck/releases/latest\": dial tcp: lookup github.com: no such host")
+		return rule.Catalog{}, errors.New("Get \"https://github.com/brushknight/agents-deck/releases/latest\": dial tcp: lookup github.com: no such host")
 	}
 	return demoCatalog, nil
 }
