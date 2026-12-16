@@ -21,6 +21,8 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mcp"
+
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 )
@@ -43,8 +45,8 @@ func mcpCmd(args []string) error {
 	if *token == "" {
 		*token = os.Getenv(mcpTokenEnv)
 	}
-	agent := strings.TrimSpace(os.Getenv(server.AgentIDEnv))     // set in agents the deck started
-	session := strings.TrimSpace(os.Getenv(server.SessionIDEnv)) // set by Claude Code
+	agent := strings.TrimSpace(os.Getenv(server.AgentIDEnv))  // set in agents the deck started
+	session := strings.TrimSpace(os.Getenv(mcp.SessionIDEnv)) // set by Claude Code
 	return mcpStdio(os.Stdin, os.Stdout, strings.TrimSpace(*token), func(body []byte, token string) (int, []byte, error) {
 		req := mcpRequest(body, token, agent, session)
 		// start_agent waits up to a minute for a new agent.
@@ -69,10 +71,10 @@ func mcpRequest(body []byte, token, agent, session string) *http.Request {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	if agent != "" {
-		req.Header.Set(server.AgentHeader, agent)
+		req.Header.Set(mcp.AgentHeader, agent)
 	}
 	if session != "" && !strings.ContainsFunc(session, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-		req.Header.Set(server.SessionHeader, session)
+		req.Header.Set(mcp.SessionHeader, session)
 	}
 	return req
 }

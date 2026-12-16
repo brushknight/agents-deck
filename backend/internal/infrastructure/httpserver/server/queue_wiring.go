@@ -72,3 +72,7 @@ func (s *Server) holding() (bool, string) {
 	}
 	return s.Guard.Holding()
 }
+
+// QueueHeldWhy is why agent id's queued prompts are held, "" when they
+// aren't (MCP's Core).
+func (s *Server) QueueHeldWhy(id string) string { return s.queue.heldWhy(id) }

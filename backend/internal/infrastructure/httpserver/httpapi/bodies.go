@@ -3,11 +3,11 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
@@ -18,29 +18,25 @@ import (
 
 // The words a route answers a body it can't take with, and its limits:
 // the API's handlers say them, and so do Deck Link's commands and MCP's
-// tools, which read the same bodies.
+// tools, which read the same bodies (application/apperrors).
 const (
-	BadJSON           = "bad json"
-	ModeHelp          = `"mode" is now, interrupt, queue or type`
-	InterruptModeHelp = `"interrupt": true goes with "mode": "interrupt" only`
-	OrderBodyHelp     = "body must be {\"ids\": [...]}"
-	MoveBodyHelp      = "body must be {\"slot\": 0..255}"
-	AttentionBodyHelp = "body must be {\"slot\": 1..16}"
-	FolderHatBodyHelp = `body must be {"folder", "shape", "color"} or {"folder", "auto": true}`
-	AgentHatBodyHelp  = `body must be {"shape", "color"} or {"auto": true}`
-	HandoffBodyHelp   = `body must be {"account": "<name>"}`
-	RestoreBodyHelp   = `body must be {"ids": [...]} up to 16 KB, or none to restore every lost agent`
-	RestoreBodyMax    = 16 << 10 // POST /v1/restore refuses a body past this
-	// PromptBodyHelp is the answer to a prompt whose body doesn't read.
-	PromptBodyHelp = `body must be {"text": "...", "mode": "now"|"interrupt"|"queue"|"type"}`
-	// ProjectBodyHelp is the answer to a project change whose body doesn't read.
-	ProjectBodyHelp = `body must be {"project": "<project id or name>"}, {"project": ""} for none, or {"project": null} for the project of its folder`
-	// What POST /v1/stash and POST /v1/magic/view answer a body they can't take.
-	StashBodyHelp = "body must be {\"ids\": [...]} or {\"all\": true} ({\"ids\": []} gives them back)"
-	StashTooMany  = "at most 16 agents at once"
-	MagicBodyHelp = "body must be {\"ids\": [...]}"
-	// StashMax is how many agents a take of the magic trick may hold.
-	StashMax = 16
+	BadJSON           = apperrors.BadJSON
+	ModeHelp          = apperrors.ModeHelp
+	InterruptModeHelp = apperrors.InterruptModeHelp
+	OrderBodyHelp     = apperrors.OrderBodyHelp
+	MoveBodyHelp      = apperrors.MoveBodyHelp
+	AttentionBodyHelp = apperrors.AttentionBodyHelp
+	FolderHatBodyHelp = apperrors.FolderHatBodyHelp
+	AgentHatBodyHelp  = apperrors.AgentHatBodyHelp
+	HandoffBodyHelp   = apperrors.HandoffBodyHelp
+	RestoreBodyHelp   = apperrors.RestoreBodyHelp
+	RestoreBodyMax    = apperrors.RestoreBodyMax
+	PromptBodyHelp    = apperrors.PromptBodyHelp
+	ProjectBodyHelp   = apperrors.ProjectBodyHelp
+	StashBodyHelp     = apperrors.StashBodyHelp
+	StashTooMany      = apperrors.StashTooMany
+	MagicBodyHelp     = apperrors.MagicBodyHelp
+	StashMax          = apperrors.StashMax
 	// MaxPositionsBytes caps a PUT /v1/map/positions body.
 	MaxPositionsBytes = 256 << 10
 	// MaxPromptBytes is the longest prompt POST /v1/agents/{id}/prompt takes.
@@ -86,12 +82,7 @@ func ReadRank(body io.Reader) (int, error) {
 }
 
 // CheckRank: a rank is 0 to 100.
-func CheckRank(n int) error {
-	if n < store.MinRank || n > store.MaxRank {
-		return fmt.Errorf("a rank is %d to %d", store.MinRank, store.MaxRank)
-	}
-	return nil
-}
+func CheckRank(n int) error { return store.CheckRank(n) }
 
 // QueuedPrompt is one row of GET /v1/agents/{id}/queue.
 type QueuedPrompt struct {

@@ -1,4 +1,4 @@
-package server
+package mcp
 
 import (
 	"context"
@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"strings"
 
+	machinerule "github.com/brushknight/agents-deck/backend/internal/domain/machine"
+
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
-	"github.com/brushknight/agents-deck/backend/internal/domain/model"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
 // How an MCP tool reaches the deck: it builds the command or query and
@@ -23,15 +23,15 @@ import (
 
 // mcpContext is the context of a tool's call: it has no client to end it,
 // so a command waits for an agent another action holds no longer than
-// dispatchWait, as a board's or a chat's does.
-func mcpContext() context.Context {
-	return bus.WithLockWait(context.Background(), dispatchWait)
+// LockWait, as a board's or a chat's does.
+func (s *Server) mcpContext() context.Context {
+	return bus.WithLockWait(context.Background(), s.LockWait())
 }
 
 // mcpAsk runs a tool's query. The bus checks the caller and audits a
 // refusal; a query that goes through writes no line.
 func mcpAsk[M bus.Message, R any](s *Server, who devices.Device, m M) (R, error) {
-	r, err := bus.Ask[M, R](mcpContext(), s.Commands(), m)
+	r, err := bus.Ask[M, R](s.mcpContext(), s.Commands(), m)
 	if !scopeRefused(err) {
 		s.seen(who)
 	}
@@ -76,7 +76,7 @@ func mcpDo[M bus.Message, R any](s *Server, who devices.Device, route mcpRoute, 
 	if route.body == nil {
 		raw = nil
 	}
-	if id, rest, ok := s.RemoteAgent(route.path); ok && shapedPath(route.path) {
+	if id, rest, ok := s.RemoteAgent(route.path); ok && machinerule.ShapedPath(route.path) {
 		a := s.remoteCall(who, route.method, route.path, id, rest, raw)
 		if a.code >= 300 {
 			return r, nil, answerError(a.code, a.body)
@@ -95,9 +95,9 @@ func mcpDo[M bus.Message, R any](s *Server, who devices.Device, route mcpRoute, 
 	}
 	// The line is the route's, written here; the bus leaves it to its
 	// caller, as it does for the API's own requests.
-	ctx := httpapi.WithAudited(mcpContext())
+	ctx := bus.WithAudited(s.mcpContext())
 	r, err = bus.Send[M, R](ctx, s.Commands(), m)
-	status, note := httpapi.StatusOf(err), ""
+	status, note := statusOf(err), ""
 	if err == nil && answer != nil {
 		status, note = answer(r)
 	}
@@ -127,27 +127,7 @@ func mcpRemoteAsk[M bus.Message](s *Server, who devices.Device, m M, path string
 // id no deck makes never is: it stays here, where nothing has that id.
 func (s *Server) isRemote(path string) bool {
 	_, _, ok := s.RemoteAgent(path)
-	return ok && shapedPath(path)
-}
-
-// shapedPath: every id in a tool's route path is one the deck makes (an
-// agent id, with its machine's tag for another machine's agent; a queue or
-// session id as one part), so the path reads as the route it stands for.
-// An id a caller sent with a "/", "?", "#", "%" or ".." in it doesn't.
-func shapedPath(path string) bool {
-	if rest, ok := strings.CutPrefix(path, "/v1/agents/"); ok {
-		id, call, _ := strings.Cut(rest, "/")
-		return model.ValidID(id) && agentCall(call)
-	}
-	if rest, ok := strings.CutPrefix(path, "/v1/links/"); ok {
-		a, b, _ := strings.Cut(rest, "/")
-		return model.ValidID(a) && model.ValidID(b)
-	}
-	if rest, ok := strings.CutPrefix(path, "/v1/live/"); ok {
-		sid, ok := strings.CutSuffix(rest, "/add")
-		return ok && validPart(sid)
-	}
-	return true
+	return ok && machinerule.ShapedPath(path)
 }
 
 // mcpOddCheck is the API's check of a tool's call whose path has an id no
@@ -159,10 +139,10 @@ func shapedPath(path string) bool {
 // for admin, and a "?" or a "%" in it changes nothing. A call that passes
 // never goes to another machine (isRemote, mcpDo); here it finds no agent.
 func (s *Server) mcpOddCheck(who devices.Device, route mcpRoute) error {
-	if shapedPath(route.path) {
+	if machinerule.ShapedPath(route.path) {
 		return nil
 	}
-	if need := NeedScope(route.method, route.path); !who.Scope.Allows(need) {
+	if need := s.Need(route.method, route.path); !who.Scope.Allows(need) {
 		s.AuditRefused(who, route.method, route.path, need)
 		return toolError(http.StatusForbidden, who.Name+" may "+string(who.Scope)+", this needs "+string(need))
 	}
@@ -181,7 +161,7 @@ func (s *Server) mcpCheck(who devices.Device, route mcpRoute, m bus.Message) err
 	case errors.As(err, &refused) && !refused.LocalOnly:
 		s.AuditRefused(who, route.method, route.path, refused.Need)
 	default: // the API's route took it this far, and its line says so
-		s.mcpLine(who, route, httpapi.StatusOf(err), "")
+		s.mcpLine(who, route, statusOf(err), "")
 		s.seen(who)
 	}
 	return mcpError(err)
@@ -194,21 +174,9 @@ func (s *Server) mcpLine(who devices.Device, route mcpRoute, status int, note st
 }
 
 // remoteCall sends a call for another machine's agent (id) there, as the
-// API sends a request (httpserver.Forwarding): the edit rule for a rank or project
-// first, then the call with the body it was sent. A change also gets the
-// API's own line for it, beside the forward line.
+// API sends it (Core.RemoteCall).
 func (s *Server) remoteCall(who devices.Device, method, path, id, rest string, raw []byte) mcpAnswer {
-	by := deviceCaller(who)
-	code, err := s.RemoteEdit(by, method, id, rest, func() []byte { return raw })
-	var out []byte
-	if err != nil {
-		code, out = httpapi.ErrorBody(code, err.Error())
-	} else {
-		code, out = s.ForwardCall(context.Background(), by, method, path, id, func() ([]byte, error) { return raw, nil })
-	}
-	if method != http.MethodGet {
-		s.LogCall(by.String(), method, path, code, "")
-	}
+	code, out := s.RemoteCall(who, method, path, id, rest, raw)
 	return mcpAnswer{code, out}
 }
 
@@ -235,8 +203,8 @@ func mcpWaits(id string, remote *mcpAnswer) string {
 
 // seen marks the device or token that called as active.
 func (s *Server) seen(who devices.Device) {
-	if s.Devices != nil {
-		s.Devices.Seen(who.Name)
+	if s.d().Devices != nil {
+		s.d().Devices.Seen(who.Name)
 	}
 }
 
@@ -252,7 +220,7 @@ func mcpError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return wrapped{toolError(httpapi.StatusOf(err), err.Error()), err}
+	return wrapped{toolError(statusOf(err), err.Error()), err}
 }
 
 // wrapped is an error with MCP's words that is still the error it words.

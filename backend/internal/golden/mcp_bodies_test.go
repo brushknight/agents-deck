@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mcp"
 )
 
 // since is how long an agent has had its status: the clock's.
@@ -66,9 +66,9 @@ type edit struct {
 	read  string // what shows the effect: a GET path, "rank <id>" or "project <id>"
 }
 
-func as(id string) map[string]string { return map[string]string{server.AgentHeader: id} }
+func as(id string) map[string]string { return map[string]string{mcp.AgentHeader: id} }
 
-var bySession = map[string]string{server.SessionHeader: "0b7c1a52-1111-4222-8333-944455556666"} // k3f9a2's
+var bySession = map[string]string{mcp.SessionHeader: "0b7c1a52-1111-4222-8333-944455556666"} // k3f9a2's
 
 var edits = []edit{
 	// An agent edits agents ranked below it, and itself (h0m3l4 ranks 20, m7q2xd 50, k3f9a2 70).

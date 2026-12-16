@@ -168,3 +168,7 @@ func (t busTraffic) Agent(ctx context.Context, by access.Caller, id string) {
 	}
 	t.s.RecordTraffic(by.String(), id)
 }
+
+// LockWait is dispatchWait: how long a command from a transport with no
+// client to end it waits for an agent another action holds (MCP's Core).
+func (s *Server) LockWait() time.Duration { return dispatchWait }

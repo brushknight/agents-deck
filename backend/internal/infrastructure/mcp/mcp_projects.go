@@ -1,4 +1,4 @@
-package server
+package mcp
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectcreate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectremove"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectupdate"
@@ -20,7 +21,7 @@ func foldersProp(desc string) map[string]any {
 	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": desc}
 }
 
-var projectTools = []mcpTool{
+var projectTools = []Tool{
 	{Name: "list_projects", Title: "List projects",
 		Description: "The projects on this deck: id, name, folders (full paths), the tool and Claude account their agents start with, " +
 			"and how many agents work in them now. An agent belongs to the project whose folder holds its working folder (the deepest wins).",
@@ -77,18 +78,18 @@ func (a mcpArgs) optStr(k string) *string {
 	return &v
 }
 
-func (s *Server) projectBook() (ProjectBook, error) {
-	if s.Projects == nil {
+func (s *Server) projectBook() (controller.ProjectBook, error) {
+	if s.d().Projects == nil {
 		return nil, errors.New("projects are not available on this service")
 	}
-	return s.Projects, nil
+	return s.d().Projects, nil
 }
 
 // mcpSend sends an MCP tool's command through the bus, which checks the
 // token's scope and writes the audit line. A refusal reads as it always
 // has: what the token may do, and what to make instead.
 func mcpSend[M bus.Message, R any](s *Server, who devices.Device, tool string, m M) (R, error) {
-	r, err := bus.Send[M, R](bus.WithLockWait(context.Background(), dispatchWait), s.Commands(), m)
+	r, err := bus.Send[M, R](bus.WithLockWait(context.Background(), s.LockWait()), s.Commands(), m)
 	var refused *bus.RefusedError
 	if errors.As(err, &refused) {
 		return r, fmt.Errorf("%s may %s, %s needs %s: create a token with scope %s in Settings, MCP",
@@ -103,8 +104,8 @@ func (s *Server) projectChanged(who devices.Device, res projectsvc.Changed, acti
 	if len(res.Lines()) == 0 {
 		return
 	}
-	if s.Devices != nil {
-		s.Devices.Seen(who.Name)
+	if s.d().Devices != nil {
+		s.d().Devices.Seen(who.Name)
 	}
 	if err == nil {
 		log.Printf("mcp: %s: %s %s", who.Name, action, detail)

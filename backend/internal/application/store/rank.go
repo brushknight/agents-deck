@@ -13,6 +13,15 @@ const (
 	DefaultRank = sessions.DefaultRank
 )
 
+// CheckRank: a rank is MinRank to MaxRank. The transports check a rank
+// change's body with it before they send the command.
+func CheckRank(n int) error {
+	if n < MinRank || n > MaxRank {
+		return fmt.Errorf("a rank is %d to %d", MinRank, MaxRank)
+	}
+	return nil
+}
+
 // Rank is the rank of agent id, and whether there is one.
 func (s *Store) Rank(id string) (int, bool) {
 	s.mu.Lock()

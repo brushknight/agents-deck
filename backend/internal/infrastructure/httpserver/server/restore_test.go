@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionsrestore"
 )
 
@@ -52,14 +53,14 @@ func restoreBody(n int) (string, []string) {
 // refused with 400 and one audit line, and restores nothing, over HTTP and
 // from a board alike. It never reads as no list (every lost agent).
 func TestRestoreLimit(t *testing.T) {
-	const limit = 16 << 10 // the documented limit, not restoreBodyMax: a test that read it would follow it
+	const limit = 16 << 10 // the documented limit, not apperrors.RestoreBodyMax: a test that read it would follow it
 	atLimit, ids := restoreBody(limit)
 	over, _ := restoreBody(limit + 1)
 	if len(atLimit) != limit || len(over) != limit+1 {
 		t.Fatalf("bodies of %d and %d bytes", len(atLimit), len(over))
 	}
 	boss := map[string]string{"Device": "boss"}
-	tooLong := `{"error":` + strconv.Quote(restoreBodyHelp) + `}`
+	tooLong := `{"error":` + strconv.Quote(apperrors.RestoreBodyHelp) + `}`
 	type call func(s *Server, body string) (int, string)
 	overHTTP := func(s *Server, body string) (int, string) {
 		w := do(s.DeviceHandler(), "POST", "/v1/restore", body, boss)

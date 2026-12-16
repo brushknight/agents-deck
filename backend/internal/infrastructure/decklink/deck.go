@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
@@ -28,12 +29,23 @@ type Core interface {
 	// something changed.
 	AuditLog(e devices.AuditEntry)
 	Touch()
-	// BoardCall runs board d's command or query m on the bus, as d, and
-	// answers as the web API's route for it: its status and JSON body.
-	BoardCall(d devices.Device, m bus.Message, body any) (int, []byte)
-	// BoardRead answers board d's read of a route with no query on the bus
-	// yet (GET /v1/machines, GET /v1/accounts).
-	BoardRead(d devices.Device, route string) (int, []byte)
+	// Commands is the deck's bus, where a board's commands and queries go
+	// (board_calls.go); LockWait is how long one waits for an agent another
+	// action holds.
+	Commands() *bus.Bus
+	LockWait() time.Duration
+	// Need is the scope the web API reads from a route's method and path.
+	Need(method, path string) devices.Scope
+	// LogCall writes a call's audit line as the API writes it, and
+	// AuditRefused the line of one refused for its scope.
+	LogCall(who, method, path string, code int, note string)
+	AuditRefused(d devices.Device, method, path string, need devices.Scope)
+	// RemoteAgent: path is a call for another machine's agent; RemoteCall
+	// sends it there, with the API's audit lines, and gives the answer.
+	RemoteAgent(path string) (id, rest string, ok bool)
+	RemoteCall(who devices.Device, method, path, id, rest string, raw []byte) (int, []byte)
+	// Machines is GET /v1/machines's answer: the workspace's machines.
+	Machines() map[string]any
 	// PairBoard issues an approved board its Wi-Fi certificate from a CSR,
 	// or an HTTP status and error.
 	PairBoard(d devices.Device, csr []byte) (cert []byte, serial string, code int, err error)
@@ -71,12 +83,12 @@ func (d ServerDeck) Device(name string) (devices.Device, bool) { return d.S.Boar
 
 // Call runs a board's command or query on the server's bus, as the board.
 func (d ServerDeck) Call(dev devices.Device, m bus.Message, body any) (int, []byte) {
-	return d.S.BoardCall(dev, m, body)
+	return deckCalls{d.S}.call(dev, m, body)
 }
 
 // Read answers a board's read of a route with no query on the bus yet.
 func (d ServerDeck) Read(dev devices.Device, route string) (int, []byte) {
-	return d.S.BoardRead(dev, route)
+	return deckCalls{d.S}.read(dev, route)
 }
 
 // Audit appends to the deck's audit log (the firmware download).

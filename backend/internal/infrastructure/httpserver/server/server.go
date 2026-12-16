@@ -217,28 +217,6 @@ func (s *Server) DeckModel() *readdeck.Model {
 
 // ---- shared API --------------------------------------------------------
 
-// The words a route answers a body it can't take with: the API's handlers
-// (infrastructure/httpserver) and Deck Link's commands (board_calls.go)
-// both say them. These names stay until the other transports move.
-const (
-	badJSON           = httpapi.BadJSON
-	modeHelp          = httpapi.ModeHelp
-	interruptModeHelp = httpapi.InterruptModeHelp
-	orderBodyHelp     = httpapi.OrderBodyHelp
-	moveBodyHelp      = httpapi.MoveBodyHelp
-	attentionBodyHelp = httpapi.AttentionBodyHelp
-	folderHatBodyHelp = httpapi.FolderHatBodyHelp
-	agentHatBodyHelp  = httpapi.AgentHatBodyHelp
-	handoffBodyHelp   = httpapi.HandoffBodyHelp
-	restoreBodyHelp   = httpapi.RestoreBodyHelp
-	restoreBodyMax    = httpapi.RestoreBodyMax
-	promptBodyHelp    = httpapi.PromptBodyHelp
-	projectBodyHelp   = httpapi.ProjectBodyHelp
-	stashBodyHelp     = httpapi.StashBodyHelp
-	stashTooMany      = httpapi.StashTooMany
-	magicBodyHelp     = httpapi.MagicBodyHelp
-)
-
 // machinesBody is GET /v1/machines's answer: the workspace's machines.
 func (s *Server) machinesBody() map[string]any {
 	ms := []node.State{}

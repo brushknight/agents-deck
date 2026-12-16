@@ -260,3 +260,24 @@ func agentCall(rest string) bool { return machinerule.AgentCall(rest) }
 
 // validPart: s is a queue or session id as the deck makes them.
 func validPart(s string) bool { return machinerule.ValidPart(s) }
+
+// RemoteCall sends a call for another machine's agent (id) there, as the
+// API sends a request (httpserver.Forwarding): the edit rule for a rank or
+// project first, then the call with the body it was sent. A change also
+// gets the API's own line for it, beside the forward line. MCP's tools and
+// Deck Link's commands call it for who, the token or board that called; it
+// answers with that machine's status and body.
+func (s *Server) RemoteCall(who devices.Device, method, path, id, rest string, raw []byte) (int, []byte) {
+	by := deviceCaller(who)
+	code, err := s.RemoteEdit(by, method, id, rest, func() []byte { return raw })
+	var out []byte
+	if err != nil {
+		code, out = httpapi.ErrorBody(code, err.Error())
+	} else {
+		code, out = s.ForwardCall(context.Background(), by, method, path, id, func() ([]byte, error) { return raw, nil })
+	}
+	if method != http.MethodGet {
+		s.LogCall(by.String(), method, path, code, "")
+	}
+	return code, out
+}

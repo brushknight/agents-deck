@@ -14,6 +14,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mcp"
 )
 
 // ---- the handlers: internal/infrastructure/httpserver/server's tests run a copy of what follows (TestHandlersAreTheAppOnes) ----
@@ -61,12 +62,21 @@ func (h *Handlers) audited(by access.Caller, next http.Handler) http.Handler {
 	return httpserver.Audit{Logs: s.LogsCall, Log: s.LogCall}.Audited(by, next)
 }
 
+// mcp is the deck as an MCP server (infrastructure/mcp) over this server,
+// for POST /mcp on the dashboard and POST /local/mcp on the unix socket.
+func (h *Handlers) mcp() *mcp.Server {
+	s := h.Server
+	return &mcp.Server{Core: s, Deps: func() mcp.Deps {
+		return mcp.Deps{Store: s.Store, Devices: s.Devices, Tokens: s.Tokens, Projects: s.Projects, Queue: s.Queue, Ctl: s.Ctl}
+	}}
+}
+
 // LocalHandler is the loopback dashboard (httpserver.Dashboard).
 func (h *Handlers) LocalHandler() http.Handler {
 	s := h.Server
 	return httpserver.Dashboard(h.api(), func() httpserver.DashboardDeps {
 		return httpserver.DashboardDeps{Addr: s.LocalAddr, Session: s.WebSession, Logins: &h.logins, Static: s.Static,
-			Admin: s.Admin, MCP: s.ServeMCP, Audited: h.audited}
+			Admin: s.Admin, MCP: h.mcp().ServeMCP, Audited: h.audited}
 	})
 }
 
@@ -77,7 +87,7 @@ func (h *Handlers) LocalHandler() http.Handler {
 func (h *Handlers) UnixHandler(lc LocalController) http.Handler {
 	s := h.Server
 	return httpserver.Socket(h.api(), func() httpserver.LocalDeps { return h.localDeps(lc) },
-		httpserver.SocketDeps{Admin: s.Admin, MCP: s.ServeMCP, Audited: h.audited, Version: func() string {
+		httpserver.SocketDeps{Admin: s.Admin, MCP: h.mcp().ServeMCP, Audited: h.audited, Version: func() string {
 			if s.Store != nil {
 				return s.Store.Version
 			}

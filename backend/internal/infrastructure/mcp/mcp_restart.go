@@ -1,4 +1,4 @@
-package server
+package mcp
 
 import (
 	"encoding/json"
@@ -8,7 +8,7 @@ import (
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 )
 
-var restartTools = []mcpTool{
+var restartTools = []Tool{
 	{Name: "restart_agent", Title: "Restart an agent",
 		Description: "Restarts an agent on ITS OWN conversation (claude --resume), so its connectors and MCP tools load again, " +
 			"for example after an MCP server added tools. The same agent id, title, folder, account and hat; context and history are kept. " +

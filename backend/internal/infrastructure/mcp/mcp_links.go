@@ -1,4 +1,4 @@
-package server
+package mcp
 
 import (
 	"context"
@@ -18,9 +18,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hierarchyget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/linklist"
 	linksvc "github.com/brushknight/agents-deck/backend/internal/application/services/link"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
 // MCP tools for links between agents and ranks: the agent map's lines
@@ -28,7 +28,7 @@ import (
 
 var otherIDProp = prop("string", "The other agent's id from list_agents.")
 
-var linkTools = []mcpTool{
+var linkTools = []Tool{
 	{Name: "get_hierarchy", Title: "Get the hierarchy",
 		Description: "The agents below one agent, all the way down, as a short plain-text tree: an agent is below another when they are linked " +
 			"and it ranks lower. One line per agent: id, title, status, rank, how long it has waited, stuck. Then the agents linked with it " +
@@ -116,7 +116,7 @@ func toolSetRank(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	route := mcpRoute{method: http.MethodPut, path: "/v1/agents/" + id + "/rank", body: map[string]int{"rank": int(f)}}
 	c := agentrank.AgentRankCommand{AgentID: id, Rank: int(f), Caller: deviceCaller(who)}
 	_, remote, err := mcpDo[agentrank.AgentRankCommand, linksvc.Done](s, who, route, c,
-		func(c *agentrank.AgentRankCommand) error { return httpapi.CheckRank(c.Rank) }, nil)
+		func(c *agentrank.AgentRankCommand) error { return store.CheckRank(c.Rank) }, nil)
 	if err != nil {
 		return "", err
 	}
@@ -139,7 +139,7 @@ func toolSetProject(s *Server, who devices.Device, a mcpArgs) (string, error) {
 		return "", errors.New("give project (\"\" for none) or from_folder")
 	}
 	route := mcpRoute{method: http.MethodPut, path: "/v1/agents/" + id + "/project", body: map[string]*string{"project": project},
-		limit: 1024, tooLong: projectBodyHelp}
+		limit: 1024, tooLong: apperrors.ProjectBodyHelp}
 	c := agentproject.AgentProjectCommand{AgentID: id, Project: project, Caller: deviceCaller(who)}
 	_, remote, err := mcpDo[agentproject.AgentProjectCommand, linksvc.Done](s, who, route, c, nil, nil)
 	if err != nil {

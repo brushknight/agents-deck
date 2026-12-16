@@ -1,4 +1,4 @@
-package server
+package mcp
 
 import (
 	"net/http"
@@ -29,16 +29,16 @@ var sessionRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 // Anything else is ignored ("": an unknown sender). A label, never a
 // permission: the token's scope alone decides what the call may do.
 func (s *Server) mcpSender(r *http.Request) string {
-	if r.URL.Path != "/local/mcp" || s.Store == nil {
+	if r.URL.Path != "/local/mcp" || s.d().Store == nil {
 		return ""
 	}
 	if id := r.Header.Get(AgentHeader); model.ValidID(id) && !strings.Contains(id, "@") {
-		if _, ok := s.Store.Get(id); ok {
+		if _, ok := s.d().Store.Get(id); ok {
 			return id
 		}
 	}
 	if sid := r.Header.Get(SessionHeader); sessionRe.MatchString(sid) {
-		if id := s.Store.FindBySession(sid); id != "" && !strings.Contains(id, "@") {
+		if id := s.d().Store.FindBySession(sid); id != "" && !strings.Contains(id, "@") {
 			return id
 		}
 	}

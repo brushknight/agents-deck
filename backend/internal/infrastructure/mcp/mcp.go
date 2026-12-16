@@ -1,4 +1,4 @@
-package server
+package mcp
 
 // MCP: the deck as a Model Context Protocol server, so one agent can run
 // the others (docs/mcp.md). JSON-RPC 2.0 by hand over Streamable HTTP
@@ -21,6 +21,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentanswer"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentinterrupt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
@@ -36,7 +37,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
 // MCPProtocol is the protocol version this server speaks; MCPProtocols are
@@ -89,12 +89,12 @@ const (
 func (s *Server) ServeMCP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", mcpAllowedMethods)
-		httpapi.WriteError(w, http.StatusMethodNotAllowed, "the MCP endpoint takes POST only (no server-sent stream)")
+		writeError(w, http.StatusMethodNotAllowed, "the MCP endpoint takes POST only (no server-sent stream)")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, mcpMaxBody+1))
 	if err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "can't read the request")
+		writeError(w, http.StatusBadRequest, "can't read the request")
 		return
 	}
 	if len(body) > mcpMaxBody {
@@ -110,7 +110,7 @@ func (s *Server) ServeMCP(w http.ResponseWriter, r *http.Request) {
 			Error: &rpcError{rpcUnauthorized, NoTokenHelp}})
 		return
 	}
-	s.Tokens.Used(tok.Name)
+	s.d().Tokens.Used(tok.Name)
 	who := tok.Identity()
 	// mcp:<token>/<agent id>: the queue's "by" and the audit log name the
 	// agent too. Only the name changes, never the scope.
@@ -151,14 +151,14 @@ func (s *Server) ServeMCP(w http.ResponseWriter, r *http.Request) {
 
 // mcpToken is the active token the request carries.
 func (s *Server) mcpToken(r *http.Request) (devices.Token, bool) {
-	if s.Tokens == nil {
+	if s.d().Tokens == nil {
 		return devices.Token{}, false
 	}
 	h := r.Header.Get("Authorization")
 	if len(h) <= len(bearerPrefix) || !strings.EqualFold(h[:len(bearerPrefix)], bearerPrefix) {
 		return devices.Token{}, false
 	}
-	return s.Tokens.Check(h[len(bearerPrefix):])
+	return s.d().Tokens.Check(h[len(bearerPrefix):])
 }
 
 // firstID is the id of a single request, for an error answered before it is
@@ -172,7 +172,7 @@ func firstID(body []byte) json.RawMessage {
 }
 
 func writeRPC(w http.ResponseWriter, code int, v any) {
-	httpapi.WriteJSON(w, code, v)
+	writeJSON(w, code, v)
 }
 
 // mcpOne answers one JSON-RPC message; ok is false for a notification.
@@ -251,7 +251,7 @@ func (s *Server) mcpMethod(who devices.Device, req rpcRequest) (any, *rpcError) 
 }
 
 func (s *Server) version() string {
-	if s.Store == nil {
+	if s.d().Store == nil {
 		return ""
 	}
 	return s.DeckModel().Snapshot().Server.Version
@@ -284,7 +284,8 @@ func (a mcpArgs) flag(k string) bool {
 
 // ---- tools ---------------------------------------------------------------------
 
-type mcpTool struct {
+// Tool is one of the tools tools/list gives.
+type Tool struct {
 	Name        string         `json:"name"`
 	Title       string         `json:"title"`
 	Description string         `json:"description"`
@@ -304,7 +305,7 @@ func prop(typ, desc string) map[string]any { return map[string]any{"type": typ, 
 
 var agentIDProp = prop("string", "The agent's id from list_agents (6 characters, e.g. k3f9a2).")
 
-var mcpTools = []mcpTool{
+var mcpTools = []Tool{
 	{Name: "list_agents", Title: "List agents",
 		Description: "Every agent on the deck, compact: id, title, folder, tool, where it runs, status (starting, running, waiting, idle, error, exited), " +
 			"what it is doing, the question it waits on (with option keys to pass to answer), context use, working subagents, " +
@@ -469,7 +470,8 @@ func promptOf(p *model.Prompt, full bool) *mcpPrompt {
 	return m
 }
 
-type mcpAgentRow struct {
+// AgentRow is one agent of list_agents's answer.
+type AgentRow struct {
 	ID             string     `json:"id"`
 	Title          string     `json:"title"`
 	Folder         string     `json:"folder"`
@@ -493,8 +495,8 @@ type mcpAgentRow struct {
 	Links          *linkSides `json:"links,omitempty"` // who it is linked with, by their rank against its own
 }
 
-func rowOf(a model.Agent) mcpAgentRow {
-	r := mcpAgentRow{ID: a.ID, Title: a.Title, Folder: a.Folder, Tool: a.Tool, RunsIn: runsIn(a), Status: string(a.Status),
+func rowOf(a model.Agent) AgentRow {
+	r := AgentRow{ID: a.ID, Title: a.Title, Folder: a.Folder, Tool: a.Tool, RunsIn: runsIn(a), Status: string(a.Status),
 		LastPrompt: clip(a.LastPrompt, 160), LastAnswer: clip(a.LastAnswer, 160), Waiting: promptOf(a.Waiting, false), Subagents: len(a.Subagents), Queued: a.Queued,
 		Unseen: a.Unseen, AcceptsPrompts: acceptsPrompts(a), Rank: a.Rank}
 	if a.AITitle != "" {
@@ -547,14 +549,14 @@ func toolListAgents(s *Server, who devices.Device, args mcpArgs) (string, error)
 	if err != nil {
 		return "", err
 	}
-	rows := make([]mcpAgentRow, 0, len(list))
+	rows := make([]AgentRow, 0, len(list))
 	for _, a := range list {
 		if !inProject(a, project) {
 			continue
 		}
 		r := rowOf(a)
 		r.Links = sidesOf(a.ID, g, on)
-		r.QueueHeld = s.queue.heldWhy(a.ID)
+		r.QueueHeld = s.QueueHeldWhy(a.ID)
 		rows = append(rows, r)
 	}
 	return asJSON(map[string]any{"agents": rows}), nil
@@ -579,7 +581,7 @@ func toolGetAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
 		return "", err
 	}
 	type full struct {
-		mcpAgentRow
+		AgentRow
 		Cwd       string           `json:"cwd"`
 		Branch    string           `json:"branch,omitempty"`
 		Model     string           `json:"model,omitempty"`
@@ -594,11 +596,11 @@ func toolGetAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
 		Resumable bool             `json:"resumable,omitempty"`
 		Note      string           `json:"note,omitempty"`
 	}
-	f := full{mcpAgentRow: rowOf(ag), Cwd: ag.Cwd, Branch: ag.Branch, Model: ag.Model, Effort: ag.Effort, Context: ag.Context,
+	f := full{AgentRow: rowOf(ag), Cwd: ag.Cwd, Branch: ag.Branch, Model: ag.Model, Effort: ag.Effort, Context: ag.Context,
 		Tokens: ag.Tokens, CostUSD: ag.CostUSD, Turns: ag.Turns, Subagents: ag.Subagents, Started: ag.StartedAt, Resumable: ag.Resumable}
 	f.LastPrompt, f.LastAnswer = ag.LastPrompt, ag.LastAnswer
 	f.Waiting = promptOf(ag.Waiting, true)
-	f.QueueHeld = s.queue.heldWhy(ag.ID)
+	f.QueueHeld = s.QueueHeldWhy(ag.ID)
 	if ag.Account != nil {
 		f.Account = ag.Account.Name
 	}
@@ -618,7 +620,7 @@ func toolSendPrompt(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	switch {
 	case mode == "" && a.flag("interrupt"):
 		mode = prompt.Interrupt
-	case mode == "" && s.Queue == nil:
+	case mode == "" && s.d().Queue == nil:
 		mode = prompt.Now // a service without a queue (some tests)
 	case mode == "":
 		mode = prompt.Queue
@@ -659,7 +661,7 @@ func toolSendPrompt(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	if queued {
 		res := map[string]any{"status": "queued", "agent_id": id, "queue_id": sent.ID, "position": sent.Position,
 			"note": "typed in when " + id + "'s turn ends (status idle); list_queue shows it, cancel_queued takes it back"}
-		if why := s.queue.heldWhy(id); why != "" {
+		if why := s.QueueHeldWhy(id); why != "" {
 			res["held"] = why
 			res["note"] = id + "'s queue holds: " + why + ". Look at it with get_agent; list_queue shows what waits"
 		}
@@ -676,13 +678,13 @@ func toolSendPrompt(s *Server, who devices.Device, a mcpArgs) (string, error) {
 // audit line.
 func (s *Server) sendPrompt(who devices.Device, c agentprompt.AgentPromptCommand, body any) (queuesvc.Sent, *mcpAnswer, error) {
 	route := mcpRoute{method: http.MethodPost, path: "/v1/agents/" + c.AgentID + "/prompt", body: body,
-		limit: 3 * MaxPromptBytes, tooLong: promptBodyHelp}
+		limit: 3 * prompt.MaxBytes, tooLong: apperrors.PromptBodyHelp}
 	return mcpDo(s, who, route, c,
 		func(c *agentprompt.AgentPromptCommand) (err error) {
-			c.Text, err = CleanPrompt(c.Text)
+			c.Text, err = cleanPrompt(c.Text)
 			return err
 		},
-		func(sent queuesvc.Sent) (int, string) { return httpapi.PromptAnswer(c, sent) })
+		func(sent queuesvc.Sent) (int, string) { return promptAnswer(c, sent) })
 }
 
 func toolListQueue(s *Server, who devices.Device, a mcpArgs) (string, error) {
@@ -690,14 +692,14 @@ func toolListQueue(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var queue []QueuedPrompt
+	var queue []queuedPrompt
 	q := queuelist.QueueListQuery{AgentID: id, Caller: deviceCaller(who)}
 	if path := "/v1/agents/" + id + "/queue"; s.isRemote(path) {
 		out, err := mcpRemoteAsk(s, who, q, path)
 		if err != nil {
 			return "", err
 		}
-		var r struct{ Queue []QueuedPrompt }
+		var r struct{ Queue []queuedPrompt }
 		if err := json.Unmarshal(out, &r); err != nil {
 			return "", err
 		}
@@ -708,7 +710,7 @@ func toolListQueue(s *Server, who devices.Device, a mcpArgs) (string, error) {
 			return "", err
 		}
 		for _, it := range l {
-			queue = append(queue, QueuedPrompt{ID: it.ID, Text: it.Text, By: it.By, QueuedAt: it.QueuedAt})
+			queue = append(queue, queuedPrompt{ID: it.ID, Text: it.Text, By: it.By, QueuedAt: it.QueuedAt})
 		}
 	}
 	type row struct {
@@ -723,7 +725,7 @@ func toolListQueue(s *Server, who devices.Device, a mcpArgs) (string, error) {
 		rows = append(rows, row{q.ID, i + 1, q.Text, q.By, q.QueuedAt})
 	}
 	res := map[string]any{"agent_id": id, "queue": rows}
-	if why := s.queue.heldWhy(id); why != "" {
+	if why := s.QueueHeldWhy(id); why != "" {
 		res["held"] = why
 	}
 	return asJSON(res), nil
@@ -798,21 +800,21 @@ func toolStartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	started, err := mcpSend[agentstart.AgentStartCommand, agentsvc.Started](s, who, "start_agent", agentstart.AgentStartCommand{
 		Project: a.str("project"), Folder: a.str("folder"), Tool: a.str("tool"), Account: a.str("account"), Title: a.str("title"),
 		Prompt: first, Caller: deviceCaller(who)})
-	if len(started.Lines()) > 0 && s.Devices != nil {
-		s.Devices.Seen(who.Name)
+	if len(started.Lines()) > 0 && s.d().Devices != nil {
+		s.d().Devices.Seen(who.Name)
 	}
 	if err != nil {
 		return "", err
 	}
 	id, tool := started.ID, started.Tool
 	first = started.Prompt
-	st, _ := s.Ctl.(Starter)
+	st, _ := s.d().Ctl.(controller.Starter)
 	log.Printf("mcp: %s started agent %s (%s)", who.Name, id, tool)
 	if first == "" {
 		return asJSON(map[string]any{"agent_id": id, "started": true, "note": "started; send it a task with send_prompt once list_agents shows it idle"}), nil
 	}
 	switch err := st.WaitReady(id, startWait); {
-	case errors.Is(err, ErrAsking):
+	case errors.Is(err, apperrors.ErrAgentAsking):
 		ag, _ := s.findAgent(who, id)
 		return asJSON(map[string]any{"agent_id": id, "started": true, "prompted": false,
 			"note":    "it asks something before it can work: answer it, then send the prompt with send_prompt",
@@ -858,7 +860,7 @@ func toolListSessions(s *Server, who devices.Device, args mcpArgs) (string, erro
 
 // projectOf is the project a working folder is in (nil: none, or no projects).
 func (s *Server) projectOf(cwd string) *model.Project {
-	if s.Store == nil || cwd == "" {
+	if s.d().Store == nil || cwd == "" {
 		return nil
 	}
 	projects := s.DeckModel().Projects
@@ -880,4 +882,17 @@ func toolAddSession(s *Server, who devices.Device, a mcpArgs) (string, error) {
 		return "", err
 	}
 	return "session " + sid + " is on the deck, watched (read-only)", nil
+}
+
+// Tools are the tools tools/list gives, in its order.
+func Tools() []Tool { return mcpTools }
+
+// CallTool runs the tool named name for who with args, as tools/call runs
+// it, and gives its text or its error.
+func (s *Server) CallTool(who devices.Device, name string, args map[string]any) (string, error) {
+	tool, ok := mcpToolFuncs[name]
+	if !ok {
+		return "", errors.New("no tool named " + name + " (see tools/list)")
+	}
+	return tool(s, who, mcpArgs(args))
 }

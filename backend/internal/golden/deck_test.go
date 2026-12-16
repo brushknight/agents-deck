@@ -34,6 +34,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mcp"
+
 	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 
@@ -362,7 +364,7 @@ func (d *deck) mcp(token, agent, tool string, args map[string]any) (string, bool
 	hdr := map[string]string{"Authorization": "Bearer " + d.tokens[token], "Content-Type": "application/json"}
 	var w *httptest.ResponseRecorder
 	if agent != "" {
-		hdr[server.AgentHeader] = agent
+		hdr[mcp.AgentHeader] = agent
 		w = d.local("POST", "/local/mcp", string(b), hdr)
 	} else {
 		w = d.webWith("POST", "/mcp", string(b), hdr)

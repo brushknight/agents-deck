@@ -34,10 +34,10 @@ type Deck interface {
 	// Call runs board d's command or query m on the deck's bus (m is built
 	// from the board's frame, with d as the caller), with the body the
 	// frame stands for, and answers as the web API's route for it: its
-	// status and JSON body (server.BoardCall).
+	// status and JSON body (board_calls.go).
 	Call(d devices.Device, m bus.Message, body any) (int, []byte)
 	// Read is board d's read of a route with no query on the bus yet
-	// (server.BoardRead).
+	// (board_calls.go).
 	Read(d devices.Device, route string) (int, []byte)
 	// Pair issues an approved board its Wi-Fi certificate from a CSR (the
 	// reply to CertRequest), or returns an HTTP status and error.

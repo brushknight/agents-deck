@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
@@ -108,9 +109,12 @@ func TestMCPToolsDontReplayTheAPI(t *testing.T) {
 			t.Errorf("%s: %s", name, text)
 		}
 	}
-	// And none of the MCP files names a way into the API.
+	// And none of the MCP files (infrastructure/mcp) names a way into the API.
 	fset := token.NewFileSet()
-	files, _ := filepath.Glob("mcp*.go")
+	files, _ := filepath.Glob(filepath.Join("..", "..", "mcp", "*.go"))
+	if len(files) < 5 {
+		t.Fatalf("found only %d MCP files: is the test running from its folder?", len(files))
+	}
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
@@ -266,10 +270,10 @@ func TestMCPToolsKeepTheRouteLimits(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{"send_prompt", map[string]any{"agent_id": "a1", "text": strings.Repeat("<", 2001), "mode": "now"}, promptBodyHelp},
+		{"send_prompt", map[string]any{"agent_id": "a1", "text": strings.Repeat("<", 2001), "mode": "now"}, apperrors.PromptBodyHelp},
 		{"send_prompt", map[string]any{"agent_id": "a1", "text": strings.Repeat("a", 4001), "mode": "now"}, "longer than 4000 bytes"},
 		{"answer", map[string]any{"agent_id": "a1", "prompt_id": "p1", "key": strings.Repeat("k", 4100)}, "bad json"},
-		{"set_project", map[string]any{"agent_id": "a1", "project": strings.Repeat("p", 1100)}, projectBodyHelp},
+		{"set_project", map[string]any{"agent_id": "a1", "project": strings.Repeat("p", 1100)}, apperrors.ProjectBodyHelp},
 		{"set_rank", map[string]any{"agent_id": "a1", "rank": 101}, "a rank is 0 to 100"},
 	} {
 		before := len(auditLines(t, s))
