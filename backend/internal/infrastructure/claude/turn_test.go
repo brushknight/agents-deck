@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // Made-up transcript lines, shaped like the ones Claude Code writes.

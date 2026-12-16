@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // A new agent's title is kept apart from every title on the deck, other

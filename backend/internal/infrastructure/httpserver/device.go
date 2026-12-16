@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"

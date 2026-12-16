@@ -10,8 +10,8 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 
-	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 )
 

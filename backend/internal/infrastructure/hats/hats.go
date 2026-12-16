@@ -13,8 +13,8 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
 	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // The rules, under the names this package has always had (domain/hats).

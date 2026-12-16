@@ -3,7 +3,7 @@ package sessions
 import (
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // How long each agent worked today: the time it spent running, from the

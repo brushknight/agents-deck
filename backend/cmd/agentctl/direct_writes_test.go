@@ -25,7 +25,7 @@ import (
 //   - update with the service stopped: u.Download and u.Apply replace the
 //     program;
 //   - flash without --board: writes a board over serial;
-//   - sim: its transcript file, written in internal/sim;
+//   - sim: its transcript file, written in internal/infrastructure/sim;
 //   - link check: a temp folder;
 //   - attach: tmux new-window, or exec of tmux.
 var directWrites = map[string]string{
@@ -77,8 +77,8 @@ const internalPkg = "github.com/brushknight/agents-deck/backend/internal/"
 
 var watched = map[string]string{
 	"os": "os", internalPkg + "infrastructure/filestore": "filestore", internalPkg + "infrastructure/configfile": "configfile",
-	internalPkg + "accounts": "accounts", internalPkg + "infrastructure/pki": "pki", internalPkg + "infrastructure/tmux": "tmux",
-	internalPkg + "devices": "devices", internalPkg + "queue": "queue", internalPkg + "store": "store",
+	internalPkg + "infrastructure/accounts": "accounts", internalPkg + "infrastructure/pki": "pki", internalPkg + "infrastructure/tmux": "tmux",
+	internalPkg + "application/devices": "devices", internalPkg + "application/queue": "queue", internalPkg + "application/store": "store",
 }
 
 // serve.go reads the flags and config.json and hands them to the app

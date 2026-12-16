@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // Entry is one agent as the deck keeps it: the wire view (A) and the

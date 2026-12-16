@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"

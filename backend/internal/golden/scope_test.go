@@ -17,8 +17,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/server"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 )
 
 // sources are the folders the daemon and agentctl are built from: a route
@@ -177,7 +177,7 @@ func v1Routes(t *testing.T) []string {
 // Every /v1 route the server registers has a row in the endpoint table of
 // docs/protocol.md, and every row there is a route the server registers (or
 // in notRoutes, served outside the mux). The Deck Link parity test
-// (internal/link) reads the table, so a route missing from it would skip
+// (internal/infrastructure/decklink) reads the table, so a route missing from it would skip
 // that test too.
 func TestRoutesInProtocolDoc(t *testing.T) {
 	doc, err := os.ReadFile("../../../docs/protocol.md")

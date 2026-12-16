@@ -1,6 +1,6 @@
 #pragma once
 // The mascots of agents-deck, ported from spriteSVG() and hatSVG() in
-// backend/internal/web/static/deck-core.js: Claude's flat block with arms, the
+// backend/internal/infrastructure/httpserver/web/static/deck-core.js: Claude's flat block with arms, the
 // Codex onigiri, and the pixel hat of the agent's working folder.
 //
 // All geometry is in the SVG's own units: an 18 x 13 box whose top-left is

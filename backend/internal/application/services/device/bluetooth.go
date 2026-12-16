@@ -7,11 +7,11 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/bluetoothadd"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/bluetoothforget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/bluetoothscan"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 )
 
 // Boards over Bluetooth (docs/protocol.md, "Boards over Bluetooth").

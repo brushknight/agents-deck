@@ -277,5 +277,5 @@ make -C test/host board_wifi  # a board that pairs over serial and connects over
 
 `board_sim` is a board on stdin (RX) and stdout (TX), used by the daemon's Go tests. `board_wifi` pairs
 the same way, keeps its certificate in a folder, and then connects to the deck over TLS 1.3 with the
-kit's own transport (`backend/internal/link/wifi_kit_test.go` runs it end to end). Its flags and the
+kit's own transport (`backend/internal/infrastructure/decklink/wifi_kit_test.go` runs it end to end). Its flags and the
 lines it logs to stderr are documented at the top of `test/host/board_sim.c`.

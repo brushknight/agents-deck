@@ -10,17 +10,17 @@ import (
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
-	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 // DevicesDeps is what the network listener needs.
 type DevicesDeps struct {
 	Server     *server.Server
 	Handlers   *listeners.Handlers
-	Hub        *link.Hub
+	Hub        *decklink.Hub
 	DeviceAddr string       // "": no network listener
 	Keystore   pki.Keystore // the CA's key (Config.Keystore)
 	Host       string
@@ -57,8 +57,8 @@ func NewDevicesModule(r *runner, d DevicesDeps) (*DevicesModule, error) {
 		// Where a board on Wi-Fi finds the deck: the .local name, then the addresses.
 		srv.DeviceHosts = append([]string{host}, d.LANIPs()...)
 		srv.DevicePort, _ = strconv.Atoi(port)
-		srv.DeviceLink = link.DeviceUpgradeHandler(link.ServerDeck{S: srv}, hub)
-		srv.DeviceFirmware = link.FirmwareHandler(link.ServerDeck{S: srv}, hub) // images from the release catalog (wireAdmin)
+		srv.DeviceLink = decklink.DeviceUpgradeHandler(decklink.ServerDeck{S: srv}, hub)
+		srv.DeviceFirmware = decklink.FirmwareHandler(decklink.ServerDeck{S: srv}, hub) // images from the release catalog (wireAdmin)
 		srv.ServerFingerprint = pki.Fingerprint(cert.Certificate[0])
 		tlsConfig := d.Handlers.TLSConfig(cert)
 		if err := newNode(r, srv, d.Node, ca, port); err != nil { // node.go

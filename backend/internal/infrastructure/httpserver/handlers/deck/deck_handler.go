@@ -20,9 +20,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hatlist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // Routes puts the deck's routes on mux, sending on the bus b gives.

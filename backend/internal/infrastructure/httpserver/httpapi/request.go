@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
@@ -38,17 +39,9 @@ func Note(r *http.Request, s string) {
 	}
 }
 
-type auditedKey struct{}
+// WithAudited is bus.WithAudited: someone up the stack writes the audit
+// line of the call ctx belongs to, so the bus writes none.
+func WithAudited(ctx context.Context) context.Context { return bus.WithAudited(ctx) }
 
-// WithAudited marks ctx: someone up the stack writes the audit line of the
-// call it belongs to (a listener for a call that changes something, a
-// prompt, an MCP tool, a board, another machine), so the bus writes none.
-func WithAudited(ctx context.Context) context.Context {
-	return context.WithValue(ctx, auditedKey{}, true)
-}
-
-// Audited: ctx carries the WithAudited mark.
-func Audited(ctx context.Context) bool {
-	v, _ := ctx.Value(auditedKey{}).(bool)
-	return v
-}
+// Audited is bus.Audited.
+func Audited(ctx context.Context) bool { return bus.Audited(ctx) }

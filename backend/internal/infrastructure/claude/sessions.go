@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/redact"
+	"github.com/brushknight/agents-deck/backend/internal/domain/redact"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // SessionInfo describes one Claude Code session found on disk.

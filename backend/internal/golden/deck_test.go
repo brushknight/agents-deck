@@ -34,26 +34,28 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mcp"
+
 	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 
-	"github.com/brushknight/agents-deck/backend/internal/agentmap"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
+	"github.com/brushknight/agents-deck/backend/internal/application/queue"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
+	"github.com/brushknight/agents-deck/backend/internal/domain/links"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
+	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pets"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
-	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
-	"github.com/brushknight/agents-deck/backend/internal/links"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/queue"
-	"github.com/brushknight/agents-deck/backend/internal/server"
-	"github.com/brushknight/agents-deck/backend/internal/store"
-	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
 var update = flag.Bool("update", false, "write the golden files in testdata from what the code does now")
@@ -291,7 +293,7 @@ func newDeck(t *testing.T, fromFile bool) *deck {
 	}
 	lb, _ := links.Open("")
 	pos, _ := agentmap.Open("", "")
-	q := queue.Open(filepath.Join(dir, "prompt-queue.json"))
+	q := queue.Open(filepath.Join(dir, "prompt-queue.json"), filestore.JSON{})
 	view.Queued = readdeck.QueuedFunc(q.Agents)
 	tl := traffic.New(time.Now)
 	d.ctl = &fakeCtl{st: st}
@@ -362,7 +364,7 @@ func (d *deck) mcp(token, agent, tool string, args map[string]any) (string, bool
 	hdr := map[string]string{"Authorization": "Bearer " + d.tokens[token], "Content-Type": "application/json"}
 	var w *httptest.ResponseRecorder
 	if agent != "" {
-		hdr[server.AgentHeader] = agent
+		hdr[mcp.AgentHeader] = agent
 		w = d.local("POST", "/local/mcp", string(b), hdr)
 	} else {
 		w = d.webWith("POST", "/mcp", string(b), hdr)

@@ -8,7 +8,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentrestart"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/restartget"
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // The management API's restarts (the Settings page and agentctl restart):

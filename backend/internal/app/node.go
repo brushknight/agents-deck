@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
-	"github.com/brushknight/agents-deck/backend/internal/node"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 // NodeDeps is what other machines need, besides the server, the

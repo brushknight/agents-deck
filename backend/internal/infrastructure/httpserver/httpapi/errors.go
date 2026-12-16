@@ -14,10 +14,10 @@ import (
 
 // statuses is the error registry: each application error the deck answers
 // over HTTP, with its status. The first that matches wins; an error none
-// matches is 500. The /v1 calls, MCP's tool errors, Deck Link's results,
-// another machine's answers and the audit lines read this table; pairing
-// reads deviceStatuses. The management API (internal/admin, the board desk)
-// keeps its own statuses.
+// matches is 500. The /v1 calls, another machine's answers and the audit
+// lines read this table; pairing reads deviceStatuses. MCP and Deck Link keep
+// tables of their own (a test holds each to this one), and so does the
+// management API (httpserver/admin, the board desk).
 var statuses = []status{
 	{apperrors.ErrAgentNotFound, http.StatusNotFound},
 	{apperrors.ErrStalePrompt, http.StatusConflict},

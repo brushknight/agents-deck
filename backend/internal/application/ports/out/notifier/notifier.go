@@ -15,7 +15,7 @@ package notifier
 import (
 	"sync"
 
-	"github.com/brushknight/agents-deck/backend/internal/traffic"
+	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 )
 
 // Topic is a kind of change, what it carries (T) and how many a subscriber

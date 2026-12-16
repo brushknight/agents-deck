@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/accountcolor"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/accountdefault"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/settingsget"
@@ -29,7 +30,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/clilink"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/login"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 )
 

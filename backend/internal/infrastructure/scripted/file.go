@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 //go:embed fixture.json

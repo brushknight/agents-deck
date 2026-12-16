@@ -1,5 +1,5 @@
 /* COBS (Consistent Overhead Byte Stuffing) for Deck Link frames.
- * Same encoding as backend/internal/link/frame.go: the output holds no zero
+ * Same encoding as backend/internal/infrastructure/decklink/frame.go: the output holds no zero
  * byte; the 0x00 delimiter is not added here. */
 #ifndef DECK_COBS_H
 #define DECK_COBS_H

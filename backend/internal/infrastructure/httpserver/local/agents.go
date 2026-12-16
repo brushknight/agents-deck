@@ -9,8 +9,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // agentsRoutes: agentctl new, ls, history, resume, and the dashboard's

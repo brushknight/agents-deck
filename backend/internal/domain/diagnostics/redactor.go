@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/brushknight/agents-deck/backend/internal/redact"
+	"github.com/brushknight/agents-deck/backend/internal/domain/redact"
 )
 
 // Redactor takes names out of a line of text: the words it was given, and

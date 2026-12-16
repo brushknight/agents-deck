@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 func TestFirstStatus(t *testing.T) {

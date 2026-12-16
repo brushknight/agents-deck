@@ -1,0 +1,158 @@
+package server
+
+import (
+	"log"
+	"sync"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
+)
+
+// The magic trick (docs/features.md): switched on in the deck's settings
+// (devices.Magic), a knock on the receiver takes the agents the giver shows,
+// and the next knock gives them back. While they are taken the giver leaves
+// them out, so their places on it go empty; every other screen, the
+// receiver included, sees everything as usual. Each screen in the trick
+// learns its part from model.State.Magic (Deck Link: the Magic frame) and
+// flies its tiles to and from its corners. With the trick off nothing
+// happens: takes are refused and nobody gets a part.
+type stash struct {
+	mu     sync.Mutex
+	holder string          // who took them
+	ids    map[string]bool // what was taken (none: nothing is held)
+	at     time.Time       // when the holder last said so (it repeats itself every few seconds)
+	view   []string        // what the giver last said it shows
+	watch  sync.Once       // the timeout watcher (expire)
+}
+
+const (
+	stashTTL = 30 * time.Second // the receiver repeats itself every 5 s: quiet this long, it is gone
+	stashMax = httpapi.StashMax // agents a take may hold
+	pageSize = 16               // slots on a page of the 4×4 deck
+)
+
+// magic is the trick's settings now (off without a device registry).
+func (s *Server) magic() devices.Magic {
+	if s.Devices == nil {
+		return devices.Magic{}
+	}
+	return s.Devices.Settings().Magic.WithDefaults()
+}
+
+// setStash makes holder the one holding ids (none: nothing is held). It
+// says whether anything changed.
+func (s *Server) setStash(holder string, ids []string) bool {
+	s.held.mu.Lock()
+	defer s.held.mu.Unlock()
+	same := len(ids) == len(s.held.ids) && (len(ids) == 0 || holder == s.held.holder)
+	for _, id := range ids {
+		same = same && s.held.ids[id]
+	}
+	s.held.at = time.Now()
+	if same {
+		return false
+	}
+	s.held.holder, s.held.ids = holder, nil
+	if len(ids) > 0 {
+		s.held.ids = make(map[string]bool, len(ids))
+		for _, id := range ids {
+			s.held.ids[id] = true
+		}
+	}
+	return true
+}
+
+// MagicChanged drops what is held after the settings change (a new giver
+// or receiver, or the trick switched off) and tells every screen.
+func (s *Server) MagicChanged() {
+	s.held.mu.Lock()
+	s.held.ids, s.held.view = nil, nil
+	s.held.mu.Unlock()
+	if s.Store != nil {
+		s.Store.Touch()
+	}
+}
+
+// giverShows is what a take takes: the agents the giver last said it
+// shows, still on the deck; before it said anything, the first page.
+func (s *Server) giverShows() []string {
+	s.held.mu.Lock()
+	view := s.held.view
+	s.held.mu.Unlock()
+	st := s.DeckModel().Snapshot()
+	have := map[string]bool{}
+	for _, a := range st.Agents {
+		have[a.ID] = true
+	}
+	var ids []string
+	for _, id := range view {
+		if have[id] && len(ids) < stashMax {
+			ids = append(ids, id)
+		}
+	}
+	if view == nil {
+		for _, a := range st.Agents {
+			if a.Slot < pageSize && len(ids) < stashMax {
+				ids = append(ids, a.ID)
+			}
+		}
+	}
+	return ids
+}
+
+// heldStash is the magic trick's state as the deck service sees it
+// (magic.Stash): it stays in the server, which shows each screen its part.
+type heldStash struct{ s *Server }
+
+func (h heldStash) Settings() (on bool, giver, receiver string) {
+	m := h.s.magic()
+	return m.On, m.Giver, m.Receiver
+}
+
+// Trick is the trick as the deck's read model shows it (deck.Trick):
+// what the receiver holds counts while it still says so (stashTTL).
+func (h heldStash) Trick() readdeck.TrickState {
+	m := h.s.magic()
+	if !m.On {
+		return readdeck.TrickState{}
+	}
+	h.s.held.mu.Lock()
+	ids, at := h.s.held.ids, h.s.held.at
+	h.s.held.mu.Unlock()
+	t := readdeck.TrickState{On: true, Giver: m.Giver, Receiver: m.Receiver,
+		GiverArrive: m.GiverArrive, GiverLeave: m.GiverLeave, ReceiverArrive: m.ReceiverArrive, ReceiverLeave: m.ReceiverLeave}
+	if len(ids) > 0 && time.Since(at) <= stashTTL {
+		t.Taken = ids
+	}
+	return t
+}
+
+func (h heldStash) Hold(holder string, ids []string) bool { return h.s.setStash(holder, ids) }
+func (h heldStash) GiverShows() []string                  { return h.s.giverShows() }
+func (h heldStash) Expire()                               { h.s.held.watch.Do(func() { go h.s.expire() }) }
+
+func (h heldStash) Shows(ids []string) {
+	h.s.held.mu.Lock()
+	h.s.held.view = append([]string{}, ids...)
+	h.s.held.mu.Unlock()
+}
+
+// expire gives the agents back when the receiver has gone quiet for
+// stashTTL (unplugged mid-trick), and tells the screens.
+func (s *Server) expire() {
+	for range time.Tick(2 * time.Second) {
+		s.held.mu.Lock()
+		gone := len(s.held.ids) > 0 && time.Since(s.held.at) > stashTTL
+		holder := s.held.holder
+		if gone {
+			s.held.ids = nil
+		}
+		s.held.mu.Unlock()
+		if gone {
+			log.Printf("magic trick: nothing from %s for %s: the agents go back", holder, stashTTL)
+			s.Store.Touch()
+		}
+	}
+}

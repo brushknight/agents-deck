@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/mapmove"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/mapget"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 

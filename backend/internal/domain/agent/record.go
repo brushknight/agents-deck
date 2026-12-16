@@ -3,7 +3,7 @@ package agent
 import (
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // Record is an agent as the deck keeps it between runs: its view (the

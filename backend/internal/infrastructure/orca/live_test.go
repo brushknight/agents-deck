@@ -19,7 +19,7 @@ import (
 // worktree.ps, terminal.list, terminal read, a method Orca doesn't have, and
 // a wrong token. Skipped unless ORCA_LIVE=1 and Orca is running:
 //
-//	cd backend && ORCA_LIVE=1 go test -run Live -v ./internal/infrastructure/orca ./internal/daemon
+//	cd backend && ORCA_LIVE=1 go test -run Live -v ./internal/infrastructure/orca ./internal/infrastructure/daemon
 
 func liveClient(t *testing.T) Client {
 	t.Helper()

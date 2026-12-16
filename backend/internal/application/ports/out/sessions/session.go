@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // Session is an agent's bookkeeping for the harness it runs in, one part per

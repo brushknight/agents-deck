@@ -1,6 +1,6 @@
 /// Agent pets do the critter's poses: the same bubbles, props and timings,
 /// on whole cells of the pet's 16-cell grid. A port of the web's
-/// pet-poses.js (backend/internal/web/static/pet-poses.js); docs/pet-poses.md
+/// pet-poses.js (backend/internal/infrastructure/httpserver/web/static/pet-poses.js); docs/pet-poses.md
 /// is the spec both follow: edit them together.
 library;
 

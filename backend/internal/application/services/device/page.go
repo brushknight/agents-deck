@@ -10,11 +10,11 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/paircode"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/tokenchange"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/tokencreate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/mcpget"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 )
 
 // The Settings page's MCP tokens and pairing codes (the management API).

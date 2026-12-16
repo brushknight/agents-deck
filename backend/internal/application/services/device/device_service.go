@@ -19,10 +19,10 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/audit"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/certs"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 )
 
 // Deps is what the service works with.

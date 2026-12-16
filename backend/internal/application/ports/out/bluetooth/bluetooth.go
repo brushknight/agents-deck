@@ -2,7 +2,7 @@
 // device service and the management API see it: whether it can be used,
 // the boards seen nearby, adding one (the person types the code shown on
 // the board) and letting one go. The adapter is the Deck Link adapter's
-// Bluetooth uplinks (internal/link, bluetooth.go), over the carrier
+// Bluetooth uplinks (internal/infrastructure/decklink, bluetooth.go), over the carrier
 // (infrastructure/ble); serve --demo has its own.
 package bluetooth
 
@@ -10,7 +10,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 )
 
 // NotHere is what every Bluetooth call says on a computer without a helper.

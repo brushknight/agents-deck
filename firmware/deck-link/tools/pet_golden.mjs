@@ -13,7 +13,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const dir = resolve(process.argv[2] || resolve(here, '../../../backend/internal/web/static'));
+const dir = resolve(process.argv[2] || resolve(here, '../../../backend/internal/infrastructure/httpserver/web/static'));
 const { petLook } = await import(pathToFileURL(`${dir}/pets.js`).href);
 const { posePet } = await import(pathToFileURL(`${dir}/pet-poses.js`).href);
 const { HAT_ART, WORKING_POSES } = await import(pathToFileURL(`${dir}/deck-core.js`).href);

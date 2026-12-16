@@ -277,10 +277,10 @@ The panel's init sequence is Waveshare's, byte for byte (`src/main.cpp`).
 - The detail, prompt and notices it shares with the 2.8″ are in `round_ui.h`.
 - The state machine is in `round_view.h`.
 - `sim/round_sim.cpp` runs it all against a deck over stdin and stdout; the Go test
-  `backend/internal/link/round_test.go` does that with the real deck code.
+  `backend/internal/infrastructure/decklink/round_test.go` does that with the real deck code.
 
 ```bash
 firmware/panel-core/tests/run.sh
-cd backend && go test ./internal/link -run TestRoundBoard
+cd backend && go test ./internal/infrastructure/decklink -run TestRoundBoard
 firmware/panel-core/tools/render_docs.sh      # docs/, needs pillow
 ```

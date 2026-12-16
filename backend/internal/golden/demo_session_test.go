@@ -22,20 +22,20 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 
-	"github.com/brushknight/agents-deck/backend/internal/agentmap"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
-	"github.com/brushknight/agents-deck/backend/internal/demo"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
+	"github.com/brushknight/agents-deck/backend/internal/domain/links"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/demo"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
-	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
-	"github.com/brushknight/agents-deck/backend/internal/links"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/server"
-	"github.com/brushknight/agents-deck/backend/internal/store"
-	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
 // The demo deck, played for minutes of its own clock: what the web API,
@@ -125,7 +125,7 @@ func (dd *demoDeck) board(t *testing.T, sc devices.Scope) *board {
 	dd.boards++
 	deckEnd, boardEnd := net.Pipe()
 	ctx, cancel := context.WithCancel(context.Background())
-	s := link.NewSession(link.ServerDeck{S: dd.srv}, deckEnd, "golden-port")
+	s := decklink.NewSession(decklink.ServerDeck{S: dd.srv}, deckEnd, "golden-port")
 	s.RecheckEvery, s.Debounce = 20*time.Millisecond, 10*time.Millisecond
 	done := make(chan struct{})
 	go func() { _ = s.Run(ctx); close(done) }()

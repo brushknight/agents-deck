@@ -3,11 +3,11 @@ package app
 import (
 	"path/filepath"
 
-	"github.com/brushknight/agents-deck/backend/internal/admin"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/admin"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
-	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 // LinkDeps is what Deck Link needs first.
@@ -21,9 +21,9 @@ type LinkDeps struct {
 // hub for boards and the manager of serial ports.
 type LinkModule struct {
 	WifiStore   pki.Keystore
-	WifiDefault *link.WifiDefault
-	Hub         *link.Hub
-	Ports       *link.Manager
+	WifiDefault *decklink.WifiDefault
+	Hub         *decklink.Hub
+	Ports       *decklink.Manager
 }
 
 // NewLinkModule picks the secret store for Wi-Fi passwords and bot tokens,
@@ -35,7 +35,7 @@ func NewLinkModule(d LinkDeps) *LinkModule {
 	if d.Demo { // a demo never touches the real secret store
 		wifiStore = pki.FileKeystore{Dir: filepath.Join(paths.Data(), "keys")}
 	}
-	return &LinkModule{WifiStore: wifiStore, WifiDefault: &link.WifiDefault{Store: wifiStore}}
+	return &LinkModule{WifiStore: wifiStore, WifiDefault: &decklink.WifiDefault{Store: wifiStore}}
 }
 
 func (a *App) wireWifi() {
@@ -46,7 +46,7 @@ func (a *App) wireWifi() {
 type ConnectDeps struct {
 	Server    *server.Server
 	Admin     *admin.Admin
-	LinkPorts func() []link.PortConfig // config.json's, as it is now
+	LinkPorts func() []decklink.PortConfig // config.json's, as it is now
 }
 
 // connect starts Deck Link: the hub for boards and the manager of serial
@@ -54,11 +54,11 @@ type ConnectDeps struct {
 func (m *LinkModule) connect(r *runner, d ConnectDeps) {
 	srv, adm, wifiDefault := d.Server, d.Admin, m.WifiDefault
 
-	hub := &link.Hub{Wifi: wifiDefault, OnFirmware: adm.FirmwareChanged} // updates over Wi-Fi feed admin jobs
-	links := &link.Manager{Deck: link.ServerDeck{S: srv}, Hub: hub, Wifi: wifiDefault,
-		Ports: func() []link.PortConfig { return adm.LinkPorts(d.LinkPorts()) }}
+	hub := &decklink.Hub{Wifi: wifiDefault, OnFirmware: adm.FirmwareChanged} // updates over Wi-Fi feed admin jobs
+	links := &decklink.Manager{Deck: decklink.ServerDeck{S: srv}, Hub: hub, Wifi: wifiDefault,
+		Ports: func() []decklink.PortConfig { return adm.LinkPorts(d.LinkPorts()) }}
 	r.run("deck link ports", links.Run)
-	srv.LinkUpgrade = link.UpgradeHandler(link.ServerDeck{S: srv}, hub)
+	srv.LinkUpgrade = decklink.UpgradeHandler(decklink.ServerDeck{S: srv}, hub)
 	srv.LinkStatus = func() any {
 		return map[string]any{"ports": links.Status(), "boards": hub.Links(), "wifiDefault": wifiDefault.SSID()}
 	}

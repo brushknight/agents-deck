@@ -2,7 +2,7 @@
  * "Bluetooth") and then connects over the network, with the kit's own
  * pairing (deck_pair.c), TLS 1.3 transport (deck_tls.c) on mbedTLS 3 and
  * Bluetooth byte stream (deck_ble.c). The daemon's Go test
- * (backend/internal/link/wifi_kit_test.go) runs it against the real deck.
+ * (backend/internal/infrastructure/decklink/wifi_kit_test.go) runs it against the real deck.
  *
  *   board_wifi --serial --store DIR [--board-id ID] [--seconds N]
  *       stdin/stdout are the serial line: Hello; once approved, a key and a

@@ -32,7 +32,7 @@ in the harness) is still worth having; say so in the docs.
 ## The pieces
 
 Look at cmux for a small, complete example: `backend/internal/infrastructure/cmux` and
-`backend/internal/daemon/cmuxwatch.go`.
+`backend/internal/infrastructure/daemon/cmuxwatch.go`.
 
 ### 1. A client package: `backend/internal/infrastructure/<name>/`
 
@@ -49,7 +49,7 @@ accept a new row for one in its table.
 Test it against a fake: a socket in a temp folder (`herdr_test.go`, `cmux_test.go`) or a fake CLI on
 `PATH`. Test data uses made-up paths and names.
 
-### 2. A watcher: `backend/internal/daemon/<name>watch.go`
+### 2. A watcher: `backend/internal/infrastructure/daemon/<name>watch.go`
 
 - `Watch<Name>()` polls every 2 seconds. It returns at once when `config.json` has `"<name>": false`:
   add the switch to `Config` in `daemon.go` and start the watcher in `cmd/agentctl/main.go` next to the
@@ -103,7 +103,7 @@ implements `terminal.App`:
 | `Focus(h)` | shows the agent's terminal in the harness |
 
 The handle (`terminal.Handle`) is read from the agent's record. Then add a case for the harness's name
-in `appOf`, `focusInApp` and `hideInApp` (`backend/internal/daemon/harness.go`): bringing the harness
+in `appOf`, `focusInApp` and `hideInApp` (`backend/internal/infrastructure/daemon/harness.go`): bringing the harness
 forward after focus, and taking the agent off the deck until its state changes (it keeps running in the
 harness), are the daemon's.
 
@@ -116,7 +116,7 @@ The web dashboard, the menu bar app, the desk panel and the boards need no chang
 ### 4. Contract and docs
 
 - `proto/agentsdeck/link/v1/link.proto`: add the name to the comment on `Agent.app`, then regenerate
-  both sides (`go generate ./internal/link` and `firmware/deck-link/tools/generate.sh`). Only the comment
+  both sides (`go generate ./internal/infrastructure/decklink` and `firmware/deck-link/tools/generate.sh`). Only the comment
   changes.
 - `docs/protocol.md`: add the name to the `app` field.
 - `README.md`: a row in the harness table.

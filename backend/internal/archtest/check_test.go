@@ -101,32 +101,34 @@ func TestCheck(t *testing.T) {
 			want: []string{"internal/app -> internal/infrastructure/decklink/linkpb: only the Deck Link adapter imports linkpb"},
 		},
 		{
-			name: "today's transports and linkpb, where they stand",
+			name: "a transport's own packages, and another's",
 			pkgs: []pkg{
-				{path: "internal/link", imports: []string{"internal/server", "internal/link/linkpb"}},
-				{path: "internal/link/linkpb"},
-				{path: "internal/server"},
-				{path: "internal/infrastructure/serial", imports: []string{"internal/link"}},
-				{path: "cmd/agentctl", imports: []string{"internal/server", "internal/link/linkpb"}},
+				{path: "internal/infrastructure/httpserver/server", imports: []string{"internal/infrastructure/httpserver/httpapi"}},
+				{path: "internal/infrastructure/httpserver/httpapi"},
+				{path: "internal/infrastructure/mcp", imports: []string{"internal/infrastructure/httpserver/httpapi"}},
+				{path: "internal/infrastructure/decklink", imports: []string{"internal/infrastructure/decklink/linkpb"}},
+				{path: "internal/infrastructure/decklink/linkpb"},
+				{path: "internal/infrastructure/serial", imports: []string{"internal/infrastructure/decklink"}},
+				{path: "cmd/agentctl", imports: []string{"internal/infrastructure/httpserver/server", "internal/infrastructure/decklink/linkpb"}},
 			},
 			want: []string{
-				"cmd/agentctl -> internal/link/linkpb: only the Deck Link adapter imports linkpb",
-				"internal/infrastructure/serial -> internal/link: a transport (internal/link)",
-				"internal/link -> internal/server: a transport (internal/server)",
+				"cmd/agentctl -> internal/infrastructure/decklink/linkpb: only the Deck Link adapter imports linkpb",
+				"internal/infrastructure/mcp -> internal/infrastructure/httpserver/httpapi: a transport (internal/infrastructure/httpserver)",
+				"internal/infrastructure/serial -> internal/infrastructure/decklink: a transport (internal/infrastructure/decklink)",
 			},
 		},
 		{
 			name: "domain touches files, the network or the system",
 			pkgs: []pkg{
 				{path: "internal/domain/agent", imports: []string{"os", "net/netip", "syscall", "io/fs", "path/filepath"}},
-				{path: "internal/links", imports: []string{"os"}},
-				{path: "internal/daemon", imports: []string{"os", "net", "syscall"}}, // application may
+				{path: "internal/domain/links", imports: []string{"os"}},
+				{path: "internal/infrastructure/daemon", imports: []string{"os", "net", "syscall"}}, // infrastructure may
 			},
 			want: []string{
 				"internal/domain/agent -> net/netip: domain never imports net/netip",
 				"internal/domain/agent -> os: domain never imports os",
 				"internal/domain/agent -> syscall: domain never imports syscall",
-				"internal/links -> os: domain never imports os",
+				"internal/domain/links -> os: domain never imports os",
 			},
 		},
 		{
@@ -134,20 +136,17 @@ func TestCheck(t *testing.T) {
 			pkgs: []pkg{
 				{path: "internal/infrastructure/filestore", renames: true},
 				{path: "internal/infrastructure/tmux", renames: true},
-				{path: "internal/queue", renames: true},
-				{path: "internal/telegram", renames: true},
+				{path: "internal/application/queue", renames: true},
 			},
-			allow: []string{"internal/telegram calls os.Rename"},
 			want: []string{
+				"internal/application/queue calls os.Rename",
 				"internal/infrastructure/tmux calls os.Rename: state files are replaced through filestore.Write",
-				"internal/queue calls os.Rename",
 			},
 		},
 		{
 			name:  "an os.Rename line no longer needed",
-			pkgs:  []pkg{{path: "internal/queue"}},
-			allow: []string{"internal/queue calls os.Rename"},
-			want:  []string{`allowlist.txt:1: "internal/queue calls os.Rename" is no longer needed: delete this line`},
+			allow: []string{"internal/oldqueue calls os.Rename"},
+			want:  []string{`allowlist.txt:1: "internal/oldqueue calls os.Rename" is no longer needed: delete this line`},
 		},
 		{
 			name: "a package with no layer",
@@ -155,17 +154,19 @@ func TestCheck(t *testing.T) {
 			want: []string{"internal/newthing has no layer"},
 		},
 		{
-			name: "today's packages stand where they are, and the allowlist covers them",
+			name: "cmd and the folders give every layer",
 			pkgs: []pkg{
-				{path: "internal/daemon", imports: []string{"internal/infrastructure/tmux", "os/exec"}},
+				{path: "cmd/agentctl", imports: []string{"os/exec", "internal/app", "internal/infrastructure/tmux"}},
+				{path: "internal/app", imports: []string{"internal/infrastructure/httpserver"}},
 				{path: "internal/infrastructure/tmux"},
-				{path: "internal/links", timeNow: true},
+				{path: "internal/infrastructure/httpserver"},
+				{path: "internal/server"},
 			},
-			allow: []string{"internal/daemon -> internal/infrastructure/tmux", "internal/daemon -> os/exec", "internal/links calls time.Now"},
+			want: []string{"internal/server has no layer: move it into internal/{domain,application,infrastructure,app}"},
 		},
 		{
 			name:  "an allowlist line no longer needed",
-			pkgs:  []pkg{{path: "internal/daemon"}, {path: "internal/infrastructure/tmux"}},
+			pkgs:  []pkg{{path: "internal/infrastructure/tmux"}},
 			allow: []string{"internal/daemon -> internal/infrastructure/tmux"},
 			want:  []string{`allowlist.txt:1: "internal/daemon -> internal/infrastructure/tmux" is no longer needed: delete this line`},
 		},
@@ -183,9 +184,13 @@ func TestCheck(t *testing.T) {
 		},
 		{
 			name:  "a bad or doubled line",
-			pkgs:  []pkg{{path: "internal/daemon", imports: []string{"internal/infrastructure/tmux"}}, {path: "internal/infrastructure/tmux"}},
+			pkgs:  []pkg{{path: "internal/infrastructure/tmux"}},
 			allow: []string{"internal/daemon imports internal/infrastructure/tmux", "internal/daemon -> internal/infrastructure/tmux", "internal/daemon -> internal/infrastructure/tmux"},
-			want:  []string{"allowlist.txt:1: \"internal/daemon imports internal/infrastructure/tmux\" is not", "allowlist.txt:3: \"internal/daemon -> internal/infrastructure/tmux\" is listed twice"},
+			want: []string{
+				"allowlist.txt:1: \"internal/daemon imports internal/infrastructure/tmux\" is not",
+				"allowlist.txt:2: \"internal/daemon -> internal/infrastructure/tmux\" is no longer needed",
+				"allowlist.txt:3: \"internal/daemon -> internal/infrastructure/tmux\" is listed twice",
+			},
 		},
 	}
 	for _, tt := range tests {
@@ -235,18 +240,5 @@ func TestReadAllowlist(t *testing.T) {
 	want := []entry{{key: "a -> b", line: 3}, {key: "c calls time.Now", line: 4}, {key: "f calls os.Rename", line: 6}}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
-	}
-}
-
-func TestStaleRows(t *testing.T) {
-	var pkgs []pkg
-	for path := range standing {
-		if path != "internal/web" {
-			pkgs = append(pkgs, pkg{path: path})
-		}
-	}
-	got := staleRows(pkgs)
-	if len(got) != 1 || !strings.Contains(got[0], `"internal/web" is no package any more: delete its row`) {
-		t.Errorf("got %q", got)
 	}
 }

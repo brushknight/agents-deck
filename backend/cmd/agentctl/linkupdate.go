@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/link"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 )
 
 // linkUpdate: `agentctl link update <board> --image FILE --board B --version V`
@@ -37,7 +37,7 @@ func linkUpdate(args []string) error {
 	deadline := time.Now().Add(*wait)
 	for time.Now().Before(deadline) {
 		time.Sleep(time.Second)
-		var all []link.FirmwareInfo
+		var all []decklink.FirmwareInfo
 		if err := call("GET", "/local/link/firmware", nil, &all); err != nil {
 			continue // the daemon restarting: try again
 		}
@@ -47,7 +47,7 @@ func linkUpdate(args []string) error {
 			}
 			j := fi.Job
 			line := j.State
-			if j.State == link.FirmwareDownloading {
+			if j.State == decklink.FirmwareDownloading {
 				line = fmt.Sprintf("%s %d%%", j.State, j.Percent)
 			}
 			if j.Error != "" {
@@ -58,10 +58,10 @@ func linkUpdate(args []string) error {
 				last = line
 			}
 			switch j.State {
-			case link.FirmwareDone:
+			case decklink.FirmwareDone:
 				fmt.Printf("%s runs %s\n", device, fi.Version)
 				return nil
-			case link.FirmwareFailed, link.FirmwareRefused, link.FirmwareRolledBack:
+			case decklink.FirmwareFailed, decklink.FirmwareRefused, decklink.FirmwareRolledBack:
 				return fmt.Errorf("%s: %s", device, line)
 			}
 		}

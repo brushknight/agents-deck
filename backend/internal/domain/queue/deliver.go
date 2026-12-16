@@ -5,7 +5,7 @@ package queue
 import (
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // Agent is what the delivery rule reads of an agent.

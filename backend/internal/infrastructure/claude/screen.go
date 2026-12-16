@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/redact"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/redact"
 )
 
 // The apps that run Claude Code themselves (Orca, herdr, cmux) say only

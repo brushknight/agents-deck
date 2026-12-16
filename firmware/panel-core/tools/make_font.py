@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 # firmware/panel-core inside the agents deck repository.
-TTF = ROOT.parent.parent / "backend/internal/web/static/fonts/RobotoMono.ttf"
+TTF = ROOT.parent.parent / "backend/internal/infrastructure/httpserver/web/static/fonts/RobotoMono.ttf"
 OUT = ROOT / "src/font_data.h"
 
 # Roboto Mono advances 0.6 em, so these sizes give whole-pixel cells.

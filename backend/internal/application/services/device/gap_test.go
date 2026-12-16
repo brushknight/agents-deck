@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 )
 
 // Only the whole code pairs: not a part of it, not a longer one, not another case.

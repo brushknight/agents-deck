@@ -8,8 +8,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // autoRestoreGap keeps a crashing tmux server from being restarted in a loop.

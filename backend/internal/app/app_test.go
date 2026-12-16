@@ -23,14 +23,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
-	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // freeAddr is a free port on 127.0.0.1.
@@ -125,7 +125,7 @@ func startAndStop(t *testing.T, demo bool) {
 	before := runtime.NumGoroutine()
 	cfg := Config{Demo: demo, Still: true, Version: "0.0.0-test", Host: "made-up.local", Self: "agentctl",
 		LocalAddr: freeAddr(t), DeviceAddr: freeAddr(t), Keystore: pki.FileKeystore{Dir: filepath.Join(data, "test-keys")},
-		LinkPorts: func() []link.PortConfig { return nil }, OnAway: func() string { return "" },
+		LinkPorts: func() []decklink.PortConfig { return nil }, OnAway: func() string { return "" },
 		LANIPs: func() []string { return []string{"192.0.2.10"} }, Stopping: func() { step("stopping") }}
 	var edits []string
 	cfg.EditConfig = func(e httpserver.ConfigEdit) (string, error) {
@@ -317,7 +317,7 @@ func TestNewStopsWhatItBuiltWhenWiringFails(t *testing.T) {
 			before := runtime.NumGoroutine()
 			cfg := Config{Demo: true, Still: true, Version: "0.0.0-test", Host: "made-up.local", Self: "agentctl",
 				LocalAddr: freeAddr(t), DeviceAddr: freeAddr(t), Keystore: failingKeystore{},
-				LinkPorts: func() []link.PortConfig { return nil }, OnAway: func() string { return "" },
+				LinkPorts: func() []decklink.PortConfig { return nil }, OnAway: func() string { return "" },
 				LANIPs: func() []string { return []string{"192.0.2.10"} }, Stopping: func() { stopped++ }}
 			if panics {
 				cfg.Keystore = pki.FileKeystore{Dir: filepath.Join(paths.Data(), "test-keys")}

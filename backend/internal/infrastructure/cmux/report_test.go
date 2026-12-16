@@ -5,8 +5,8 @@ import (
 	"time"
 
 	sessionport "github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/redact"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/redact"
 )
 
 // newTail is a transcript read for path from its start: it applies only to

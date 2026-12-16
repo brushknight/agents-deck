@@ -15,11 +15,12 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/queuecancel"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/queuelist"
+	queuefile "github.com/brushknight/agents-deck/backend/internal/application/queue"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	queuefile "github.com/brushknight/agents-deck/backend/internal/queue"
-	"github.com/brushknight/agents-deck/backend/internal/store"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // terminal is a fake terminal: it records what is typed, and refuses a
@@ -82,7 +83,7 @@ type deck struct {
 
 func newDeck(t *testing.T) *deck {
 	t.Helper()
-	d := &deck{st: store.New(nil, "test", "0"), q: queuefile.Open(filepath.Join(t.TempDir(), "q.json")),
+	d := &deck{st: store.New(nil, "test", "0"), q: queuefile.Open(filepath.Join(t.TempDir(), "q.json"), filestore.JSON{}),
 		now: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}
 	d.st.Add(&store.Entry{A: model.Agent{ID: "a1", Tool: "claude", Status: model.Running}})
 	idle(d.st, "a1")

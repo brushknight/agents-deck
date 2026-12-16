@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 func TestCanTakePrompt(t *testing.T) {

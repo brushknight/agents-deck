@@ -15,14 +15,14 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 
-	"github.com/brushknight/agents-deck/backend/internal/demo"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/demo"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
-	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/server"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 func linkCmd(args []string) error {
@@ -63,8 +63,8 @@ func linkCmd(args []string) error {
 }
 
 type linkState struct {
-	Ports       []link.PortStatus
-	Boards      []link.LinkInfo
+	Ports       []decklink.PortStatus
+	Boards      []decklink.LinkInfo
 	WifiDefault string
 }
 
@@ -77,12 +77,12 @@ func linkStatus() error {
 		tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 		fmt.Fprintln(tw, "BOARD\tVIA\tFROM\tSINCE\tWI-FI\tBLUETOOTH")
 		for _, b := range res.Boards {
-			via := map[string]string{link.OverSerial: "usb", link.OverWifi: "wifi", link.OverBLE: "bluetooth"}[b.Transport]
+			via := map[string]string{decklink.OverSerial: "usb", decklink.OverWifi: "wifi", decklink.OverBLE: "bluetooth"}[b.Transport]
 			wifi := netLine(b.Net)
 			if b.DefaultWifi != "" {
 				wifi += " · " + b.DefaultWifi
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", b.Board, via, b.Where, link.Ago(b.Since), wifi, bleLine(b))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", b.Board, via, b.Where, decklink.Ago(b.Since), wifi, bleLine(b))
 		}
 		_ = tw.Flush()
 		fmt.Println()
@@ -106,7 +106,7 @@ func linkStatus() error {
 		}
 		since := ""
 		if !p.Since.IsZero() {
-			since = link.Ago(p.Since)
+			since = decklink.Ago(p.Since)
 		}
 		fmt.Fprintf(tw, "%s\t%d\t%s\t%s\t%s\n", p.Path, p.Baud, state, p.Board, since)
 	}
@@ -118,7 +118,7 @@ func linkPorts() error {
 	for _, p := range loadConfig().Link.Ports {
 		registered[p.Path] = true
 	}
-	ports := link.CandidatePorts()
+	ports := decklink.CandidatePorts()
 	if len(ports) == 0 {
 		fmt.Println("no USB serial ports found: plug the board in (and use a data cable)")
 		return nil
@@ -172,16 +172,16 @@ func linkSim(args []string) error {
 	fields := fs.String("fields", "tile,prompt", "field groups: tile, card, prompt, numbers")
 	asJSON := fs.Bool("json", false, "speak the legacy JSON-lines format")
 	_ = fs.Parse(args)
-	f, err := link.SimFields(*fields)
+	f, err := decklink.SimFields(*fields)
 	if err != nil {
 		return err
 	}
-	conn, err := link.DialSim(paths.Socket())
+	conn, err := decklink.DialSim(paths.Socket())
 	if err != nil {
 		return fmt.Errorf("is the daemon running? %w", err)
 	}
 	defer conn.Close()
-	b := link.NewSimBoard(conn, *id, version, f, *asJSON, os.Stdout)
+	b := decklink.NewSimBoard(conn, *id, version, f, *asJSON, os.Stdout)
 	done := make(chan error, 1)
 	go func() { done <- b.Run() }()
 	fmt.Fprintln(os.Stderr, "a simulated board on the deck. commands: answer <agent> <key>, focus|interrupt|dismiss|resume <agent>, move <agent> <slot>, hats, live, state, quit")
@@ -195,7 +195,7 @@ func linkSim(args []string) error {
 			if w[0] == "quit" || w[0] == "exit" {
 				os.Exit(0)
 			}
-			if err := link.SimCommand(b, w); err != nil {
+			if err := decklink.SimCommand(b, w); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 			}
 		}
@@ -221,7 +221,7 @@ func linkCheck(args []string) error {
 			return fmt.Errorf("the daemon uses %s: `agentctl link rm %s` first (add it back after)", port, port)
 		}
 	}
-	f, err := link.OpenPort(port, *baud)
+	f, err := decklink.OpenPort(port, *baud)
 	if err != nil {
 		return err
 	}
@@ -231,7 +231,7 @@ func linkCheck(args []string) error {
 		return err
 	}
 	defer stop()
-	fails, err := link.Check(core, f, os.Stdout, time.Duration(*secs)*time.Second)
+	fails, err := decklink.Check(core, f, os.Stdout, time.Duration(*secs)*time.Second)
 	if err != nil {
 		return err
 	}
@@ -243,7 +243,7 @@ func linkCheck(args []string) error {
 }
 
 // netLine is a board's Wi-Fi in a few words: "connected · 192.0.2.23 · -58 dBm".
-func netLine(n *link.NetInfo) string {
+func netLine(n *decklink.NetInfo) string {
 	if n == nil {
 		return "-"
 	}
@@ -262,7 +262,7 @@ func netLine(n *link.NetInfo) string {
 
 // bleLine is a board's Bluetooth as it reports it, and the uplink
 // preference it holds: "connected · uplink auto", "-" without Bluetooth.
-func bleLine(b link.LinkInfo) string {
+func bleLine(b decklink.LinkInfo) string {
 	if b.Net == nil || b.Net.BLE == "" {
 		return "-"
 	}
@@ -372,7 +372,7 @@ func linkWifi(args []string) error {
 			continue
 		}
 		for _, b := range res.Boards {
-			if b.Board != board || b.Transport == link.OverWifi || b.Net == nil {
+			if b.Board != board || b.Transport == decklink.OverWifi || b.Net == nil {
 				continue
 			}
 			last = b.Net.Wifi
@@ -426,7 +426,7 @@ func askPassword(prompt string) (string, error) {
 // a store of its own and a registry and audit log in a temporary folder, so
 // nothing reaches your real agents or devices. stop ends the fleet and
 // removes the folder.
-func linkCheckCore() (core link.Core, stop func(), err error) {
+func linkCheckCore() (core decklink.Core, stop func(), err error) {
 	dir, err := os.MkdirTemp("", "deck-link-check")
 	if err != nil {
 		return nil, nil, err

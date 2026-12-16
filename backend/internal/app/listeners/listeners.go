@@ -2,7 +2,7 @@
 // server's parts: the unix socket (hooks, the CLI, the menu bar app), the
 // dashboard on 127.0.0.1 and the network listener for paired devices, with
 // its TLS config. The HTTP adapter (infrastructure/httpserver) has the
-// listeners and their routes; internal/server is the core they reach. It is
+// listeners and their routes; internal/infrastructure/httpserver/server is the core they reach. It is
 // the composition root's (internal/app), in a package of its own so the
 // tests of the packages app wires (link, web) can build the same handlers.
 package listeners
@@ -12,15 +12,16 @@ import (
 	"crypto/tls"
 	"net/http"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	devicesvc "github.com/brushknight/agents-deck/backend/internal/application/services/device"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/server"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mcp"
 )
 
-// ---- the handlers: internal/server's tests run a copy of what follows (TestHandlersAreTheAppOnes) ----
+// ---- the handlers: internal/infrastructure/httpserver/server's tests run a copy of what follows (TestHandlersAreTheAppOnes) ----
 
 // Handlers builds the listeners' handlers of one server, and keeps what
 // they share that the server doesn't: the dashboard's one-time login codes
@@ -65,12 +66,21 @@ func (h *Handlers) audited(by access.Caller, next http.Handler) http.Handler {
 	return httpserver.Audit{Logs: s.LogsCall, Log: s.LogCall}.Audited(by, next)
 }
 
+// mcp is the deck as an MCP server (infrastructure/mcp) over this server,
+// for POST /mcp on the dashboard and POST /local/mcp on the unix socket.
+func (h *Handlers) mcp() *mcp.Server {
+	s := h.Server
+	return &mcp.Server{Core: s, Deps: func() mcp.Deps {
+		return mcp.Deps{Store: s.Store, Devices: s.Devices, Tokens: s.Tokens, Projects: s.Projects, Queue: s.Queue, Ctl: s.Ctl}
+	}}
+}
+
 // LocalHandler is the loopback dashboard (httpserver.Dashboard).
 func (h *Handlers) LocalHandler() http.Handler {
 	s := h.Server
 	return httpserver.Dashboard(h.api(), func() httpserver.DashboardDeps {
 		return httpserver.DashboardDeps{Addr: s.LocalAddr, Session: s.WebSession, Logins: &h.logins, Static: s.Static,
-			Admin: s.Admin, MCP: s.ServeMCP, Audited: h.audited}
+			Admin: s.Admin, MCP: h.mcp().ServeMCP, Audited: h.audited}
 	})
 }
 
@@ -81,7 +91,7 @@ func (h *Handlers) LocalHandler() http.Handler {
 func (h *Handlers) UnixHandler(lc server.LocalController) http.Handler {
 	s := h.Server
 	return httpserver.Socket(h.api(), func() httpserver.LocalDeps { return h.localDeps(lc) },
-		httpserver.SocketDeps{Admin: s.Admin, MCP: s.ServeMCP, Audited: h.audited, Version: func() string {
+		httpserver.SocketDeps{Admin: s.Admin, MCP: h.mcp().ServeMCP, Audited: h.audited, Version: func() string {
 			if s.Store != nil {
 				return s.Store.Version
 			}
