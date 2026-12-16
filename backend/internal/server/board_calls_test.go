@@ -39,8 +39,8 @@ import (
 )
 
 // boardCall is one board command: the message and body Deck Link builds
-// from its frame, and the request a board's frame was before (through
-// Dispatch): the method, the path with its ids escaped, the body.
+// from its frame, and the request a board's frame was before (replayed
+// through the API, asDevice): the method, the path with its ids escaped, the body.
 type boardCall struct {
 	m            bus.Message
 	body         any
@@ -154,7 +154,7 @@ func (c *boardCtl) take() []string {
 }
 
 // A board's command on the bus answers, audits and runs as its request did
-// through Dispatch, for every command, with ids the deck makes and ids it
+// when it was replayed through the API (asDevice), for every command, with ids the deck makes and ids it
 // doesn't, bodies past each route's limits, and each scope: the status, the
 // body, every audit line and what the controller was asked to do.
 func TestBoardCallAnswersAsDispatch(t *testing.T) {
@@ -183,10 +183,10 @@ func TestBoardCallAnswersAsDispatch(t *testing.T) {
 		for _, c := range calls {
 			seen1, seen2 := lastSeen(bus1), lastSeen(was)
 			code1, out1 := bus1.BoardCall(d, c.m, c.body)
-			code2, out2 := was.Dispatch(d, c.method, c.path, c.raw())
+			code2, out2 := asDevice(was, d, c.method, c.path, c.raw())
 			what := fmt.Sprintf("%s: %T %s %s", name, c.m, c.method, c.path)
 			if a, b := lastSeen(bus1) != seen1, lastSeen(was) != seen2; a != b {
-				t.Errorf("%s: seen on the bus %v, through Dispatch %v", what, a, b)
+				t.Errorf("%s: seen on the bus %v, replayed %v", what, a, b)
 			}
 			switch {
 			case c.path == "/v1/state" && code1 == http.StatusOK && code2 == http.StatusOK:
@@ -195,29 +195,29 @@ func TestBoardCallAnswersAsDispatch(t *testing.T) {
 				out2 = nil // the redirect's HTML page or the mux's "404 page not found": a board only reads an error from it, and there is none
 			}
 			if code1 != code2 || string(out1) != string(out2) {
-				t.Errorf("%s: bus %d %q, Dispatch %d %q", what, code1, out1, code2, out2)
+				t.Errorf("%s: bus %d %q, replayed %d %q", what, code1, out1, code2, out2)
 			}
 			l1, l2 := auditLines(t, bus1)[n1:], auditLines(t, was)[n2:]
 			n1, n2 = n1+len(l1), n2+len(l2)
 			if fmt.Sprint(lineWords(l1)) != fmt.Sprint(lineWords(l2)) {
-				t.Errorf("%s: audit on the bus %v, through Dispatch %v", what, lineWords(l1), lineWords(l2))
+				t.Errorf("%s: audit on the bus %v, replayed %v", what, lineWords(l1), lineWords(l2))
 			}
 			if a, b := c1.take(), c2.take(); fmt.Sprint(a) != fmt.Sprint(b) {
-				t.Errorf("%s: the bus asked the controller %v, Dispatch %v", what, a, b)
+				t.Errorf("%s: the bus asked the controller %v, replayed %v", what, a, b)
 			}
 			if a, b := fmt.Sprint(bus1.held.view), fmt.Sprint(was.held.view); a != b {
-				t.Errorf("%s: the giver's view on the bus %s, through Dispatch %s", what, a, b)
+				t.Errorf("%s: the giver's view on the bus %s, replayed %s", what, a, b)
 			}
 		}
 		for _, r := range []string{"/v1/machines", "/v1/accounts"} {
 			seen1, seen2 := lastSeen(bus1), lastSeen(was)
 			code1, out1 := bus1.BoardRead(d, r)
-			code2, out2 := was.Dispatch(d, "GET", r, nil)
+			code2, out2 := asDevice(was, d, "GET", r, nil)
 			if a, b := lastSeen(bus1) != seen1, lastSeen(was) != seen2; a != b {
-				t.Errorf("%s: read %s: seen %v, through Dispatch %v", name, r, a, b)
+				t.Errorf("%s: read %s: seen %v, replayed %v", name, r, a, b)
 			}
 			if code1 != code2 || string(out1) != string(out2) {
-				t.Errorf("%s: read %s: %d %s, Dispatch %d %s", name, r, code1, out1, code2, out2)
+				t.Errorf("%s: read %s: %d %s, replayed %d %s", name, r, code1, out1, code2, out2)
 			}
 		}
 	}

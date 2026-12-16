@@ -207,16 +207,17 @@ func patternRE(pattern string) *regexp.Regexp {
 }
 
 // The scope each /v1 route needs (NeedScope), and what a view, an act and
-// an admin caller get from it: on the network listener (a paired device)
-// and through Dispatch (Deck Link, MCP, Telegram). Each cell is a fresh
-// deck, so the cells don't depend on each other.
+// an admin caller get from it on the network listener (a paired device).
+// Each cell is a fresh deck, so the cells don't depend on each other. (Deck
+// Link, MCP and Telegram send their commands on the bus: the link, MCP and
+// Telegram tests pin their scopes.)
 func TestRouteScopes(t *testing.T) {
 	routes := v1Routes(t)
 	if len(routes) < 30 {
 		t.Fatalf("found only %d /v1 routes in %v", len(routes), sources)
 	}
 	var b strings.Builder
-	b.WriteString("# route | NeedScope | network listener: view act admin | Dispatch: view act admin\n")
+	b.WriteString("# route | NeedScope | network listener: view act admin\n")
 	for _, route := range routes {
 		c, ok := routeCalls[route]
 		if !ok {
@@ -235,16 +236,6 @@ func TestRouteScopes(t *testing.T) {
 			}
 			w := d.serveDevice(deviceOf[sc], r)
 			fmt.Fprintf(&b, " %d", w.Code)
-		}
-		b.WriteString(" |")
-		for _, sc := range scopes {
-			if route == "GET /v1/events" {
-				b.WriteString(" -") // a stream: Dispatch would wait on it for ever
-				continue
-			}
-			d := newDeck(t, false)
-			code, _ := d.srv.Dispatch(devices.Device{Name: deviceOf[sc], Scope: sc}, method, path, []byte(c.body))
-			fmt.Fprintf(&b, " %d", code)
 		}
 		b.WriteString("\n")
 	}
@@ -325,7 +316,7 @@ func tools(t *testing.T, d *deck) []tool {
 }
 
 // What each MCP tool answers a view, an act and an admin token: "ok" or
-// its error. Most tools go through Dispatch (NeedScope); start_agent, the
+// its error. Most tools need what their route needs (NeedScope); start_agent, the
 // restart tools and the project tools check the scope themselves. Called
 // over /mcp, without a calling agent, and over /local/mcp as an agent (the
 // agent's name in the refusal, mcp:<token>/<agent>, is written mcp:<token>;
@@ -374,8 +365,9 @@ func TestToolScopes(t *testing.T) {
 
 // A route's scope can't be dodged by how its path is written: one letter of
 // it percent-encoded, or a query added. A caller one scope short gets 403,
-// on the network listener and through Dispatch (Deck Link, MCP, Telegram,
-// another machine), for every route that needs more than view.
+// on the network listener, for every route that needs more than view.
+// (Deck Link, MCP and another machine read an odd path the same way: the
+// link, MCP and node tests pin them.)
 func TestEncodedPathScopes(t *testing.T) {
 	below := map[devices.Scope]devices.Scope{devices.Act: devices.View, devices.Admin: devices.Act}
 	n := 0
@@ -391,9 +383,6 @@ func TestEncodedPathScopes(t *testing.T) {
 			r := httptest.NewRequest(method, odd, strings.NewReader(routeCalls[route].body))
 			if w := d.serveDevice(deviceOf[short], r); w.Code != http.StatusForbidden {
 				t.Errorf("%s as %s on the network listener: %d %s", odd, short, w.Code, w.Body)
-			}
-			if code, out := d.srv.Dispatch(devices.Device{Name: deviceOf[short], Scope: short}, method, odd, []byte(routeCalls[route].body)); code != http.StatusForbidden {
-				t.Errorf("%s as %s through Dispatch: %d %s", odd, short, code, out)
 			}
 		}
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"net/http"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
@@ -47,12 +48,9 @@ func (w *wiring) server() {
 // needs: lc, ctl, srv, cfg, deviceTLS
 // sets: nothing; serve starts the listeners
 func (w *wiring) listen() {
-	lc, ctl, srv, cfg, deviceTLS := w.lc, w.ctl, w.srv, w.cfg, w.deviceTLS
+	srv, cfg, deviceTLS := w.srv, w.cfg, w.deviceTLS
 
-	unix := srv.UnixHandler(lc)
-	if lc == nil {
-		unix = srv.UnixHandler(demoLocal{ctl})
-	}
+	unix := w.unixHandler()
 	w.listener("unix socket", func(ctx context.Context) error { return server.ServeUnix(ctx, paths.Socket(), unix) })
 	w.listener("web "+cfg.LocalAddr, func(ctx context.Context) error {
 		return server.ServeLocal(ctx, cfg.LocalAddr, srv.LocalHandler())
@@ -64,4 +62,21 @@ func (w *wiring) listen() {
 		})
 	}
 	log.Printf("agentctl %s serving web on http://%s", version, cfg.LocalAddr)
+}
+
+// unixHandler is the unix socket's handler, with the controller its hooks
+// and the CLI's starts go to (socketController).
+// needs: lc, ctl, srv
+func (w *wiring) unixHandler() http.Handler {
+	return w.srv.UnixHandler(socketController(w.lc, w.ctl))
+}
+
+// socketController is the controller the unix socket's hooks and the CLI's
+// starts go to: the daemon's on a real deck (lc), or, on a demo deck, which
+// has none, the demo's stand-in, which takes hooks and starts nothing.
+func socketController(lc server.LocalController, ctl server.Controller) server.LocalController {
+	if lc == nil {
+		return demoLocal{ctl}
+	}
+	return lc
 }

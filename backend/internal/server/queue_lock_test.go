@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -68,7 +70,7 @@ func TestQueueChecksAgainAfterTheLock(t *testing.T) {
 	codes := make(chan int, 2)
 	for _, text := range []string{"one", "two"} {
 		go func() {
-			code, _ := s.Dispatch(panel, "POST", "/v1/agents/a1/prompt", []byte(`{"text": "`+text+`", "mode": "queue"}`))
+			code, _ := asDevice(s, panel, "POST", "/v1/agents/a1/prompt", []byte(`{"text": "`+text+`", "mode": "queue"}`))
 			codes <- code
 		}()
 	}
@@ -89,8 +91,9 @@ func TestQueueChecksAgainAfterTheLock(t *testing.T) {
 }
 
 // A queue-mode prompt that would go in at once waits for a held agent no
-// longer than Dispatch's wait: then it is refused as busy, audited, and
-// neither typed nor queued.
+// longer than dispatchWait, when its caller has no request to end the wait
+// (here an MCP token's; a board's and Telegram's go the same way): then it
+// is refused as busy, audited, and neither typed nor queued.
 func TestQueueDirectSendGivesUpOnAHeldAgent(t *testing.T) {
 	s, _ := newTestServer()
 	ctl := &promptingCtl{}
@@ -99,20 +102,16 @@ func TestQueueDirectSendGivesUpOnAHeldAgent(t *testing.T) {
 	defer func(d time.Duration) { dispatchWait = d }(dispatchWait)
 	dispatchWait = 50 * time.Millisecond
 	release := ctl.locks.Lock("a1")
-	panel, _ := s.Devices.Get("panel")
-	type answer struct {
-		code int
-		out  []byte
-	}
-	got := make(chan answer, 1)
+	doer := devices.Device{Name: "mcp:doer", Scope: devices.Act, As: access.Token("doer", "")}
+	got := make(chan error, 1)
 	go func() {
-		code, out := s.Dispatch(panel, "POST", "/v1/agents/a1/prompt", []byte(`{"text": "go", "mode": "queue"}`))
-		got <- answer{code, out}
+		_, err := toolSendPrompt(s, doer, mcpArgs{"agent_id": "a1", "text": "go", "mode": "queue"})
+		got <- err
 	}()
 	select {
-	case a := <-got:
-		if a.code != http.StatusConflict || !strings.Contains(string(a.out), "busy") {
-			t.Errorf("%d %s", a.code, a.out)
+	case err := <-got:
+		if err == nil || !strings.Contains(err.Error(), "busy") {
+			t.Errorf("%v", err)
 		}
 	case <-time.After(5 * time.Second):
 		release()
@@ -124,14 +123,14 @@ func TestQueueDirectSendGivesUpOnAHeldAgent(t *testing.T) {
 		t.Errorf("typed %q, waiting %d", ctl.got(), s.Queue.Count("a1"))
 	}
 	b, _ := os.ReadFile(s.Audit.Path)
-	if !strings.Contains(string(b), `"device":"panel","action":"POST /v1/agents/a1/prompt","status":409`) {
+	if !strings.Contains(string(b), `"device":"mcp:doer","action":"POST /v1/agents/a1/prompt","status":409`) {
 		t.Errorf("audit: %s", b)
 	}
 }
 
 // A queue-mode prompt that would only be kept goes in the queue at once,
 // even while another action holds the agent, on the unix socket and
-// through Dispatch alike.
+// as a device (asDevice) alike.
 func TestQueueKeepsAPromptWhileTheAgentIsHeld(t *testing.T) {
 	s, _ := newTestServer()
 	ctl := &promptingCtl{}
@@ -150,8 +149,8 @@ func TestQueueKeepsAPromptWhileTheAgentIsHeld(t *testing.T) {
 	}
 	panel, _ := s.Devices.Get("panel")
 	t0 = time.Now()
-	if code, out := s.Dispatch(panel, "POST", "/v1/agents/a1/prompt", []byte(`{"text": "after that", "mode": "queue"}`)); code != http.StatusAccepted || time.Since(t0) > time.Second {
-		t.Errorf("Dispatch: %d %s after %v", code, out, time.Since(t0))
+	if code, out := asDevice(s, panel, "POST", "/v1/agents/a1/prompt", []byte(`{"text": "after that", "mode": "queue"}`)); code != http.StatusAccepted || time.Since(t0) > time.Second {
+		t.Errorf("as a device: %d %s after %v", code, out, time.Since(t0))
 	}
 	if s.Queue.Count("a1") != 3 || len(ctl.got()) != 0 {
 		t.Errorf("waiting %d, typed %q", s.Queue.Count("a1"), ctl.got())

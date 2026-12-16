@@ -90,17 +90,12 @@ func (c *recCtl) Prompt(id, text string, interrupt bool) error {
 	return c.mcpCtl.Prompt(id, text, interrupt)
 }
 
-// No tool reaches the deck through the web API's handlers: the API's mux
-// fails the test if anything calls it, and every tool still answers.
+// No tool reaches the deck through the web API's handlers: none of the MCP
+// files names a way into the API (and nothing in the deck replays a call
+// through it: TestTheAPIIsNeverReplayed), and every tool still answers.
 func TestMCPToolsDontReplayTheAPI(t *testing.T) {
 	s, _, tok := newMCPServer(t)
 	s.Projects = &fakeBook{list: []ProjectInfo{{ID: "p0a1b2c3d", Name: "harbor", Folders: []string{"/work/harbor"}}}}
-	s.apiOnce.Do(func() {
-		s.apiMux = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			t.Errorf("a tool went through the API: %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(http.StatusTeapot)
-		})
-	})
 	h := s.LocalHandler()
 	calls := map[string]map[string]any{"list_agents": nil, "get_agent": {"agent_id": "a1"}, "list_queue": {"agent_id": "a1"},
 		"get_hierarchy": nil, "list_projects": nil, "start_agent": {"folder": "/work/new", "prompt": "go"}}
@@ -516,7 +511,7 @@ func TestOddIDsNeverReachAnotherMachine(t *testing.T) {
 		for _, method := range []string{"POST", "PUT", "GET"} {
 			w := httptest.NewRecorder()
 			u.ServeHTTP(w, httptest.NewRequest(method, p, strings.NewReader(`{"rank":40,"text":"x"}`)))
-			a.s.Dispatch(planner, method, p, []byte(`{"text":"x"}`))
+			asDevice(a.s, planner, method, p, []byte(`{"text":"x"}`))
 		}
 	}
 	answers, prompts, interrupts := ctl.seen()

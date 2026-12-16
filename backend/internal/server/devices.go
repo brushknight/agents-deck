@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -9,13 +8,10 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"strings"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
-	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/certs"
 	devicesvc "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -99,7 +95,7 @@ func (s *Server) DeviceHandler() http.Handler {
 		}
 		if r.URL.Path == "/v1/link" && s.DeviceLink != nil {
 			// A board's Deck Link session over Wi-Fi: a transport, not an API
-			// endpoint. Its commands go through Dispatch (scope, audit).
+			// endpoint. Its commands go on the bus (BoardCall: scope, audit).
 			s.Devices.Seen(d.Name)
 			s.DeviceLink(w, r, d)
 			return
@@ -187,42 +183,12 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"name": p.Name, "cert": string(p.Cert.PEM), "ca": string(s.CA.PEM)})
 }
 
-// Dispatch runs one API request for a device that isn't on the network
-// listener (a Deck Link board): the same scope check, handlers and audit log.
-// It returns the status code and the response body.
-func (s *Server) Dispatch(d devices.Device, method, path string, body []byte) (int, []byte) {
-	// The scope is read from the path as the API's mux will match it:
-	// decoded, without its query. Read from the string as given, an encoded
-	// letter ("ran%6B") or a query ("/v1/live?x=1") changed the scope a
-	// route needs, but not the route.
-	u, err := url.ParseRequestURI(path)
-	if err != nil {
-		b, _ := json.Marshal(map[string]string{"error": "bad path"})
-		return http.StatusBadRequest, b
-	}
-	if need := NeedScope(method, u.Path); !d.Scope.Allows(need) {
-		s.auditRefused(d, method, u.Path, need)
-		b, _ := json.Marshal(map[string]string{"error": d.Name + " may " + string(d.Scope) + ", this needs " + string(need)})
-		return http.StatusForbidden, b
-	}
-	r := httptest.NewRequest(method, path, bytes.NewReader(body))
-	r.Header.Set("Content-Type", "application/json")
-	// The request has no client to end it, so a command waits for a held
-	// agent no longer than dispatchWait.
-	r = r.WithContext(bus.WithLockWait(r.Context(), dispatchWait))
-	w := httptest.NewRecorder()
-	s.audited(deviceCaller(d), s.sharedAPI()).ServeHTTP(w, r)
-	if s.Devices != nil {
-		s.Devices.Seen(d.Name)
-	}
-	return w.Code, w.Body.Bytes()
-}
-
 // ---- audit -------------------------------------------------------------------
 
-// auditRefused writes the audit line for a request beyond d's scope, on the
-// network listener and through Dispatch alike, reads included: a board, a
-// token or a machine probing for more than it may do leaves a trace.
+// auditRefused writes the audit line for a request beyond d's scope on the
+// network listener, reads included (a Deck Link board's, an MCP token's and
+// another machine's refusals have the same words): a caller probing for
+// more than it may do leaves a trace.
 func (s *Server) auditRefused(d devices.Device, method, path string, need devices.Scope) {
 	s.Audit.Log(devices.AuditEntry{Device: deviceCaller(d).String(), Action: method + " " + path, Status: http.StatusForbidden,
 		Detail: "refused: " + string(d.Scope) + ", needs " + string(need)})

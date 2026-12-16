@@ -46,7 +46,7 @@ import (
 // builds the command or query from its frame and hands it here, with the
 // body the frame stands for. It goes on the bus with the board as the
 // caller, and is answered, audited and recorded as the web API's route for
-// it answered the board before (through Dispatch): the route's audit line
+// it answered the board when frames were replayed through the API: the route's audit line
 // (its method and path, the HTTP status, the detail) and traffic, its body
 // limits and words, a call for another machine's agent sent there, and the
 // answer as the route's status and JSON body, which the session turns into
@@ -55,7 +55,7 @@ import (
 // boardRoute is the web API route a board's command stands for.
 type boardRoute struct {
 	method  string
-	path    string // as Dispatch was given it: each id escaped (url.PathEscape)
+	path    string // as the route was called: each id escaped (url.PathEscape)
 	body    any    // the body as the frame gave it; nil: none
 	limit   int    // the most of the body the route read (0: no limit)
 	tooLong string // the route's answer to a body past limit
@@ -230,8 +230,8 @@ func boardPrompt(s *Server, d devices.Device, c agentprompt.AgentPromptCommand, 
 		})
 }
 
-// boardSend sends board d's command m as route, in the order Dispatch and
-// the route took for it: the caller's scope, another machine's agent (the
+// boardSend sends board d's command m as route, in the order the replayed
+// route took for it: the caller's scope, another machine's agent (the
 // call goes there), a path the API's mux sends elsewhere, the body as the
 // route read it, ready (what the route checks before it sends, a 400),
 // then the command, under the route's one audit line. reply is the
@@ -304,7 +304,7 @@ func boardAsk[M bus.Message, R any](s *Server, d devices.Device, route string, m
 }
 
 // boardCheck checks board d's call before anything it sent is read: the
-// path as Dispatch read it (decoded, p), and the board's scope. When every
+// path as the route read it (decoded, p), and the board's scope. When every
 // id in the path is one the deck makes, the bus checks the board's caller
 // against what m needs (the same as the route needs); otherwise the path
 // gets the scope the API read from it, so a "/" in an id still asks for
@@ -330,7 +330,7 @@ func (s *Server) boardCheck(d devices.Device, method, route string, m bus.Messag
 	return p, 0, nil, false
 }
 
-// boardRefused refuses board d a call beyond its scope, as Dispatch did:
+// boardRefused refuses board d a call beyond its scope, as the route did:
 // one audit line, and the board's name and scope in the words.
 func (s *Server) boardRefused(d devices.Device, method, p string, need devices.Scope) (int, []byte) {
 	s.auditRefused(d, method, p, need)

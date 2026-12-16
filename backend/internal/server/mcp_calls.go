@@ -151,7 +151,7 @@ func shapedPath(path string) bool {
 
 // mcpOddCheck is the API's check of a tool's call whose path has an id no
 // deck makes, as the API ran such a call before tools went on the bus: the
-// tool escaped the id into the path, and Dispatch read the path decoded,
+// tool escaped the id into the path, and the API read the path decoded,
 // which is the path as the tool built it, "?", "#" and "%" in the id
 // included. So the route it reads as decides the scope, refused with that
 // route's line, before the caller's own check: a "/" in an id still asks

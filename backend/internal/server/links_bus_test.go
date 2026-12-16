@@ -116,7 +116,7 @@ func TestHierarchySeesWhatTheCallerSees(t *testing.T) {
 }
 
 // A refused get_hierarchy is audited as it was when the tool read the deck
-// through Dispatch: the first route it reads, and the scope it lacks. A
+// through the API: the first route it reads, and the scope it lacks. A
 // token's stored scope can be one no listener knows (a hand-edited file).
 func TestHierarchyRefusalIsAudited(t *testing.T) {
 	s := linksDeck(t)

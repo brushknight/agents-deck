@@ -73,7 +73,7 @@ func TestMapReadLeavesTheFileAlone(t *testing.T) {
 	var first agentmap.Map
 	for i := range 3 {
 		first = getMap(t, s)
-		if code, out := s.Dispatch(devices.Device{Name: "viewer", Scope: devices.View}, "GET", "/v1/map", nil); code != 200 {
+		if code, out := asDevice(s, devices.Device{Name: "viewer", Scope: devices.View}, "GET", "/v1/map", nil); code != 200 {
 			t.Fatalf("a view board's read: %d %s", code, out)
 		}
 		_ = s.mapModel().Map(webCaller) // what a /v1/events stream sends
@@ -273,7 +273,7 @@ func TestMapUnderTheMagicTrick(t *testing.T) {
 	act := func(d devices.Device, method, path, body string) {
 		t.Helper()
 		d.Scope = devices.Act
-		if code, out := s.Dispatch(d, method, path, []byte(body)); code != 204 {
+		if code, out := asDevice(s, d, method, path, []byte(body)); code != 204 {
 			t.Fatalf("%s %s: %d %s", method, path, code, out)
 		}
 	}
@@ -286,7 +286,7 @@ func TestMapUnderTheMagicTrick(t *testing.T) {
 		t.Fatalf("spots: %+v", sp)
 	}
 	giver.Scope = devices.View
-	code, out := s.Dispatch(giver, "GET", "/v1/map", nil)
+	code, out := asDevice(s, giver, "GET", "/v1/map", nil)
 	if code != 200 {
 		t.Fatalf("giver's map: %d %s", code, out)
 	}
@@ -299,7 +299,7 @@ func TestMapUnderTheMagicTrick(t *testing.T) {
 		}
 	}
 	receiver.Scope = devices.View
-	if _, out := s.Dispatch(receiver, "GET", "/v1/map", nil); !strings.Contains(string(out), `"a3"`) || !strings.Contains(string(out), `["a1","a2"]`) {
+	if _, out := asDevice(s, receiver, "GET", "/v1/map", nil); !strings.Contains(string(out), `"a3"`) || !strings.Contains(string(out), `["a1","a2"]`) {
 		t.Errorf("the receiver's map: %s", out)
 	}
 }

@@ -280,7 +280,7 @@ What is in now: the bus, with these on it:
   (`controller.HeldPrompter`), which leaves the lock to its caller; the queue types into an emptied
   input box with `PromptCleanHeld` (`controller.CleanHeldPrompter`), never with `PromptClean`, which
   locks. On the listeners the wait ends with the request. A command from a Deck Link board, another
-  machine (`Dispatch`), MCP or Telegram has no request to end it, so it waits at most 10 s
+  machine, MCP or Telegram has no request to end it, so it waits at most 10 s
   (`bus.WithLockWait`), then gets `apperrors.ErrAgentHeld` (409, audited) and never runs.
   Hand over waits its turn too. `focus`, move, attention, a hat, a pet hatch, taking a queued prompt
   back, a rank and a project are marked `Unlocked`: they type nothing. A restart is `Unlocked` too: it
@@ -302,6 +302,14 @@ What is in now: the bus, with these on it:
   and the bus writes them in place of its own line; a call stopped at a wrong argument writes none, as
   before. None waits for an agent's lock: a start has no agent yet, and a restart answers at once and
   takes the lock itself when it stops the agent, a second later.
+- The unix socket's own writes go on the bus too, as this computer (`admin`, marked `Local`, so the
+  network side is refused even with `admin`): a hook's event (`POST /hook`, `sessionevent`) and a start
+  from the CLI (`POST /local/agents`, `agentstart.LocalStartCommand`), in `services/agent`
+  (`agent_socket.go`), to the controller that socket's handler was built with (each handler keeps its
+  own); a start carries the CLI's options whole. Neither names an agent to the bus,
+  so a hook never waits for an agent's lock and hooks are folded in the order they come. Neither has
+  ever written an audit line, and neither does now (`bus.Reported` with no lines); a start that went
+  through is recorded as traffic from this computer to the new agent, as before.
 - MCP's tools build their commands and queries and send them on the bus as the token (`mcp_calls.go`);
   none goes through the web API's handlers any more. A tool that stands for a route keeps that route's
   ways: the bus checks the token before the tool reads what it was sent (`bus.Check`), the route's
@@ -314,7 +322,7 @@ What is in now: the bus, with these on it:
 - Deck Link boards send commands too. A session builds the command or query from each frame, with the
   board as the caller (`server.DeviceCaller`: its name and the scope the registry gives it), and the
   deck runs it on the bus (`Server.BoardCall`, `board_calls.go`) the way the web API's route for it
-  did when a frame was replayed through `Dispatch`: the board's scope checked before anything it sent
+  did when frames were replayed through the API: the board's scope checked before anything it sent
   is read, the route's audit line and traffic, its body limits and words, a call for another machine's
   agent sent there, and the route's status and JSON body as the answer the session turns into its reply.
   A command whose caller isn't the board is refused. An id the deck doesn't make gets the scope the API
@@ -378,8 +386,13 @@ four things and no more:
 4. turn the answer or the error into their own form, from one small table each: an HTTP status, a Deck
    Link result code, an MCP error text, a CLI line.
 
-No transport calls another one. Today another machine's calls still reach the core by replaying an HTTP
-request inside the process (`Server.Dispatch`); that goes in 0.8.0. The security model doesn't change: TLS 1.3 and the device
+No transport calls another one, and none replays an HTTP request inside the process: `Server.Dispatch`
+is gone, and a test (`TestTheAPIIsNeverReplayed`) fails if it comes back, or if the deck's own code
+imports `net/http/httptest` under any name, has a writer of its own to catch an answer in, or names what
+holds the API's routes (`api`, `apiRoutes`, `runMux`, a listener's handler) outside the places that build
+and serve them. It reads names, not types, so it can't see a second call run inside one of those places.
+One replay is left and named in that test: a call another machine sent still runs on the API's routes
+(`runFromMachine`), until it moves onto the bus too. The security model doesn't change: TLS 1.3 and the device
 certificate on the network listener, and the dashboard on `127.0.0.1`, stay in `infrastructure/httpserver`
 with their tests. A management command is marked `Local`, so the bus refuses it from the network listener
 even when it arrives through MCP or a board.
@@ -429,7 +442,8 @@ writes the audit log through `ports/out/audit`, and `devices.json` and `mcp-toke
 The parity test sees PUT and DELETE routes; the deck's other commands (move, attention, order, hats, pets,
 the magic trick, sessions, handoff); start, restart and projects on the bus; Telegram's Bot API behind a
 port and its chat rules as a service. Then MCP, Deck Link and HTTP `/v1` become adapters in
-`infrastructure/{mcp,decklink,httpserver}`, and `Server.Dispatch` is deleted.
+`infrastructure/{mcp,decklink,httpserver}`; `Server.Dispatch` is deleted, and the unix socket's hook
+and agent start are commands.
 
 Links, ranks, projects and map positions stay web-only in 0.8.0: they have no Deck Link command, the
 parity test and [protocol.md](protocol.md) say so, and `link.proto` is not touched.
