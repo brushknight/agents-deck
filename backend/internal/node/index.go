@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -244,11 +245,8 @@ func (m *Manager) remoteSetLocked(name string) *remoteSet {
 	set := m.remote[name]
 	if set == nil {
 		set = &remoteSet{Agents: map[string]model.Agent{}}
-		if b, err := os.ReadFile(m.remotePath(name)); err == nil {
-			_ = json.Unmarshal(b, set)
-			if set.Agents == nil {
-				set.Agents = map[string]model.Agent{}
-			}
+		if filestore.ReadJSONKeep(m.remotePath(name), set) == nil && set.Agents == nil {
+			set.Agents = map[string]model.Agent{}
 		}
 		m.remote[name] = set
 	}

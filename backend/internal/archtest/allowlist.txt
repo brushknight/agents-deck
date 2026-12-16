@@ -29,8 +29,5 @@ internal/daemon -> internal/term                 # I09
 internal/daemon -> internal/tmux                 # I09: the launcher adapter, the tick, screens, headers and focus (start, restart, restore, handoff and Adopt go through the launcher port)
 internal/daemon -> os/exec                       # I09
 
-# internal/node
-internal/node calls os.Rename                    # removed by N02
-
 # internal/queue
 internal/queue -> internal/infrastructure/filestore # prompt-queue.json # removed by C02

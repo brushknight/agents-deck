@@ -538,7 +538,7 @@ func TestOddIDsNeverReachAnotherMachine(t *testing.T) {
 		t.Errorf("act token, dismiss in the id: %q", text)
 	}
 	lines := auditLines(t, a.s)
-	if l := lines[len(lines)-1]; l.Action != "POST /v1/agents/k3f9a2@a/dismiss" || l.Status != 403 || l.Detail != "refused: act, needs admin" {
+	if l := lines[len(lines)-1]; l.Action != "POST /v1/agents/k3f9a2@a/dismiss?/interrupt" || l.Status != 403 || l.Detail != "refused: act, needs admin" {
 		t.Errorf("act token, dismiss in the id: line %+v", l)
 	}
 }

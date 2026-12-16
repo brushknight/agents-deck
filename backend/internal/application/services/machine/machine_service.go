@@ -1,0 +1,170 @@
+// Package machine is the workspace's service (multi-node): the list of the
+// other machines, a call for another machine's agent sent there, and a call
+// from another machine run here.
+//
+// A call goes between machines as the API call it is (method, path, body),
+// with who asked and the scope they hold where they asked. The sending
+// machine checks the caller and the edit rule, then sends only a call the
+// forward rule (domain/machine) takes. The receiving machine reads it with
+// the same rule, finds the command it stands for, and runs it with the
+// caller's scope, never with the machine's own (admin): a caller who may
+// only act there may only act here.
+package machine
+
+import (
+	"context"
+	"strings"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/machinelist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/machine"
+	"github.com/brushknight/agents-deck/backend/internal/model"
+)
+
+// Parts is what the service works on.
+type Parts struct {
+	Machines machines.Machines // nil: this machine is in no workspace
+	// Commands are the commands a received call may stand for: the bus's,
+	// each named by its route.
+	Commands func() []bus.Message
+}
+
+// Service lists the machines and moves calls between them.
+type Service struct{ parts func() Parts }
+
+// NewService is the service over the parts parts gives, asked for on every
+// call, so a part wired later counts.
+func NewService(parts func() Parts) *Service { return &Service{parts: parts} }
+
+// Register puts the machine queries on b.
+func Register(b *bus.Bus, s *Service) {
+	bus.Register(b, s.List)
+}
+
+// List is every other machine of the workspace and how it is now, by name;
+// none when this machine is in no workspace.
+func (s *Service) List(_ context.Context, _ machinelist.MachineListQuery) ([]machines.State, error) {
+	p := s.parts()
+	if p.Machines == nil {
+		return []machines.State{}, nil
+	}
+	return p.Machines.States(), nil
+}
+
+// Sent is a call for another machine's agent once it went: the machine's
+// answer when it ran now, or the call waiting in the outbox and its place.
+type Sent struct {
+	Machine  string
+	Answer   machines.Answer
+	Waiting  *machines.Call
+	Position int
+}
+
+// AwayError: the call could not go to Machine now, and does not wait for it
+// (a read, or the outbox failed).
+type AwayError struct {
+	Machine string
+	Err     error
+}
+
+func (e *AwayError) Error() string { return e.Err.Error() }
+func (e *AwayError) Unwrap() error { return e.Err }
+
+// ErrBadPath is a call between machines the forward rule refuses: nothing
+// is sent, nothing runs.
+var ErrBadPath = apperrors.With(apperrors.ErrInvalid, "bad path")
+
+// ErrBadScope is a received call that names a scope that isn't one.
+var ErrBadScope = apperrors.With(apperrors.ErrInvalid, "bad scope")
+
+// Forward sends a call for another machine's agent (id, <local id>@<tag>)
+// to that machine as the same call on its own id, for by, whose scope and
+// edit rule were checked here. Only a call the forward rule takes goes: an
+// agent id the deck makes and one of the API's calls for an agent, and no
+// query (no call for an agent reads one); anything else is ErrBadPath and
+// nothing is sent. body reads the call's body.
+func (s *Service) Forward(ctx context.Context, by access.Caller, method, urlPath, id string, body func() ([]byte, error)) (Sent, error) {
+	p := s.parts()
+	rest, cut := strings.CutPrefix(urlPath, "/v1/agents/"+id+"/")
+	if !cut || !model.ValidID(id) || !machine.AgentCall(rest) {
+		return Sent{}, ErrBadPath
+	}
+	name, localID, ok := "", "", false
+	if p.Machines != nil {
+		name, localID, ok = p.Machines.RemoteOwner(id)
+	}
+	if !ok {
+		return Sent{}, apperrors.With(apperrors.ErrMissing, "no machine of this workspace has the tag in "+id)
+	}
+	raw, err := body()
+	if err != nil {
+		return Sent{}, apperrors.With(apperrors.ErrInvalid, err.Error())
+	}
+	c := machines.Call{
+		By:     by.String() + "@" + p.Machines.Self(), // as written, never read back first
+		Scope:  string(by.Scope),
+		Method: method,
+		Path:   "/v1/agents/" + localID + "/" + rest,
+		Body:   raw,
+	}
+	a, waiting, pos, err := p.Machines.Forward(ctx, name, c)
+	switch {
+	case err != nil:
+		return Sent{Machine: name}, &AwayError{Machine: name, Err: err}
+	case waiting != nil:
+		return Sent{Machine: name, Waiting: waiting, Position: pos}, nil
+	}
+	return Sent{Machine: name, Answer: a}, nil
+}
+
+// Admit checks a call another machine (from) sent before it runs here. It
+// must be one of the API's calls for one of this machine's own agents, read
+// with the forward rule, and the scope of the caller who asked there (at
+// most from's own) must cover the command it stands for. It gives from
+// holding that scope, for the API's route to run the call as; or
+// ErrBadPath, ErrBadScope or a *bus.RefusedError naming who asked.
+func (s *Service) Admit(from devices.Device, c machines.Call) (devices.Device, error) {
+	p := s.parts()
+	_, rest, ok := machine.Received(c.Path)
+	var cmd bus.Message
+	if ok {
+		cmd = command(p, c.Method, machine.Pattern(rest))
+	}
+	if cmd == nil {
+		return from, ErrBadPath
+	}
+	scope, ok := machine.Scope(c.Scope, from.Scope)
+	if !ok {
+		return from, ErrBadScope
+	}
+	asker := access.ParseCaller(c.By).Holding(scope, access.Network)
+	if cmd.Surface() == access.Local {
+		return from, &bus.RefusedError{By: asker, Need: cmd.Need(), LocalOnly: true}
+	}
+	if !scope.Allows(cmd.Need()) {
+		return from, &bus.RefusedError{By: asker, Need: cmd.Need()}
+	}
+	from.Scope = scope
+	return from, nil
+}
+
+// command is the bus's command named method /v1/agents/{id}/<pattern>, or
+// nil.
+func command(p Parts, method, pattern string) bus.Message {
+	if p.Commands == nil {
+		return nil
+	}
+	// The prefix and the pattern stay two strings: the golden route scan
+	// takes a whole "/v1/..." string for a route of its own.
+	name := method + " " + "/v1/agents/" + "{id}/" + pattern
+	for _, m := range p.Commands() {
+		if m.Name() == name {
+			return m
+		}
+	}
+	return nil
+}

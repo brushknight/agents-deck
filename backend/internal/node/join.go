@@ -125,6 +125,12 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 	m.mu.Unlock()
 	if err := m.put(Machine{Name: req.Name, Address: net.JoinHostPort(host, port), CA: req.CA,
 		CAFingerprint: pki.Fingerprint(theirCA.Raw), Key: string(keyPEM), Joined: m.clock().UTC()}); err != nil {
+		// Not joined: the device goes again, so a try later isn't refused
+		// for a name already taken.
+		_ = m.Devices.Remove(req.Name)
+		m.mu.Lock()
+		delete(m.pending, req.Name)
+		m.mu.Unlock()
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -178,16 +184,28 @@ func (m *Manager) ServeHello(w http.ResponseWriter, r *http.Request, d devices.D
 // ServeLeave: POST /node/v1/leave: the calling machine removed this one, or
 // left; it is forgotten here too.
 func (m *Manager) ServeLeave(w http.ResponseWriter, r *http.Request, d devices.Device) {
-	m.forget(d.Name, "left the workspace (told by "+d.Name+")")
+	if err := m.forget(d.Name, "left the workspace (told by "+d.Name+")"); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (m *Manager) forget(name, why string) {
+// forget takes a machine out here: its device first (its certificate stops
+// working at once), then its entry in machines.json. An entry that can't be
+// dropped now (machines.json can't be read or written) is the error: the
+// machine no longer has any rights here, and forgetting it again clears it.
+func (m *Manager) forget(name, why string) error {
 	_ = m.Devices.Remove(name)
-	_ = m.drop(name)
+	if err := m.drop(name); err != nil {
+		m.audit(name, "remove", http.StatusInternalServerError, why+"; still in machines.json: "+err.Error())
+		log.Printf("node: %s %s, but it is still in machines.json: %v", name, why, briefErr(err))
+		return fmt.Errorf("%s's certificate no longer works here, but it is still listed: %w", name, err)
+	}
 	m.forgetRemote(name)
 	m.audit(name, "remove", http.StatusOK, why)
 	log.Printf("node: %s %s", name, why)
+	return nil
 }
 
 // ---- the joining machine's side -----------------------------------------------------------------
@@ -260,6 +278,7 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 	x := Machine{Name: ans.Name, Address: addr, CA: ca.CA, CAFingerprint: pki.Fingerprint(theirCA.Raw),
 		Cert: ans.Cert, Key: string(keyPEM), Joined: m.clock().UTC()}
 	if err := m.put(x); err != nil {
+		_ = m.Devices.Remove(ans.Name) // not joined: a try later isn't refused for the name
 		return Machine{}, err
 	}
 
@@ -269,7 +288,7 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 		return Machine{}, err
 	}
 	if _, err := post(ctx, client, base+"/node/v1/join/finish", map[string]string{"cert": string(certPEM)}, nil); err != nil {
-		m.forget(x.Name, "join didn't finish: "+err.Error())
+		_ = m.forget(x.Name, "join didn't finish: "+err.Error())
 		return Machine{}, fmt.Errorf("joining %s didn't finish: %w", x.Name, err)
 	}
 	m.audit(x.Name, "join", http.StatusOK, "joined its workspace, scope "+string(devices.NodeJoinScope))
@@ -290,8 +309,7 @@ func (m *Manager) Remove(ctx context.Context, name string) (told bool, err error
 		cancel()
 		told = err == nil
 	}
-	m.forget(name, "removed here")
-	return told, nil
+	return told, m.forget(name, "removed here")
 }
 
 // Leave takes this machine out of the workspace: every machine is told,

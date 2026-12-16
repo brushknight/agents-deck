@@ -642,6 +642,9 @@ func toolSendPrompt(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if w := mcpWaits(id, remote); w != "" {
+		return w, nil
+	}
 	queued := mode == prompt.Queue && !sent.Now
 	if remote != nil { // another machine's agent: its answer, as that machine gave it
 		var r struct {
@@ -735,9 +738,13 @@ func toolCancelQueued(s *Server, who devices.Device, a mcpArgs) (string, error) 
 		return "", err
 	}
 	route := mcpRoute{method: http.MethodPost, path: "/v1/agents/" + id + "/queue/" + qid + "/cancel"}
-	if _, _, err := mcpDo(s, who, route, queuecancel.QueueCancelCommand{AgentID: id, QueueID: qid, Caller: deviceCaller(who)}, nil,
-		func(struct{}) (int, string) { return http.StatusNoContent, "cancelled " + qid }); err != nil {
+	_, remote, err := mcpDo(s, who, route, queuecancel.QueueCancelCommand{AgentID: id, QueueID: qid, Caller: deviceCaller(who)}, nil,
+		func(struct{}) (int, string) { return http.StatusNoContent, "cancelled " + qid })
+	if err != nil {
 		return "", err
+	}
+	if w := mcpWaits(id, remote); w != "" {
+		return w, nil
 	}
 	return "cancelled " + qid + ": it won't be sent to " + id, nil
 }
@@ -758,8 +765,12 @@ func toolAnswer(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	route := mcpRoute{method: http.MethodPost, path: "/v1/agents/" + id + "/answer", body: map[string]string{"promptId": pid, "key": key},
 		limit: 4096, tooLong: "bad json"}
 	c := agentanswer.AgentAnswerCommand{AgentID: id, PromptID: pid, Key: key, Caller: deviceCaller(who)}
-	if _, _, err := mcpDo[agentanswer.AgentAnswerCommand, agentsvc.Done](s, who, route, c, nil, nil); err != nil {
+	_, remote, err := mcpDo[agentanswer.AgentAnswerCommand, agentsvc.Done](s, who, route, c, nil, nil)
+	if err != nil {
 		return "", err
+	}
+	if w := mcpWaits(id, remote); w != "" {
+		return w, nil
 	}
 	return "answered " + id + " with option " + key, nil
 }
@@ -771,8 +782,12 @@ func toolInterrupt(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	}
 	route := mcpRoute{method: http.MethodPost, path: "/v1/agents/" + id + "/interrupt"}
 	c := agentinterrupt.AgentInterruptCommand{AgentID: id, Caller: deviceCaller(who)}
-	if _, _, err := mcpDo[agentinterrupt.AgentInterruptCommand, agentsvc.Done](s, who, route, c, nil, nil); err != nil {
+	_, remote, err := mcpDo[agentinterrupt.AgentInterruptCommand, agentsvc.Done](s, who, route, c, nil, nil)
+	if err != nil {
 		return "", err
+	}
+	if w := mcpWaits(id, remote); w != "" {
+		return w, nil
 	}
 	return "interrupted " + id + ": its turn is stopped", nil
 }

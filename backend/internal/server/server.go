@@ -45,8 +45,10 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionsrestore"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/deckstate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hatlist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/machinelist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/queuelist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
@@ -206,6 +208,8 @@ type Server struct {
 	held      stash    // the magic trick: what the receiver holds (stash.go)
 	queue     delivery // typing queued prompts in (queue.go)
 	apiMux    http.Handler
+	runOnce   sync.Once
+	runMux    *http.ServeMux // the routes a call from another machine runs on (nodes.go)
 	busOnce   sync.Once
 	bus       *bus.Bus // the commands (commands.go)
 	deckOnce  sync.Once
@@ -286,6 +290,24 @@ const (
 )
 
 func (s *Server) api() http.Handler {
+	mux := s.apiRoutes()
+	// Another machine's agent (<id>@<tag>, multi-node): its calls go to that
+	// machine (nodes.go, forward). The caller's own scope was checked already.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id, rest, ok := s.remoteAgent(r.URL.Path); ok {
+			if !s.checkRemoteEdit(w, r, id, rest) {
+				return
+			}
+			s.forward(w, r, id)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// apiRoutes are the API's routes, every one for this machine: nothing
+// here sends a call on to another machine.
+func (s *Server) apiRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/state", func(w http.ResponseWriter, r *http.Request) {
 		st, err := bus.Ask[deckstate.DeckStateQuery, model.State](r.Context(), s.commands(), deckstate.DeckStateQuery{Caller: checked(r)})
@@ -300,7 +322,12 @@ func (s *Server) api() http.Handler {
 	mux.HandleFunc("GET /v1/map", s.getMap)
 	mux.HandleFunc("PUT /v1/map/positions", s.putPositions)
 	mux.HandleFunc("GET /v1/machines", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, s.machinesBody())
+		ms, err := bus.Ask[machinelist.MachineListQuery, []machines.State](r.Context(), s.commands(), machinelist.MachineListQuery{Caller: checked(r)})
+		if err != nil {
+			s.act(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"machines": ms})
 	})
 	mux.HandleFunc("POST /v1/stash", s.postStash)
 	mux.HandleFunc("POST /v1/magic/view", s.postMagicView)
@@ -510,18 +537,7 @@ func (s *Server) api() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"id": id})
 	})
-	// Another machine's agent (<id>@<tag>, multi-node): its calls go to that
-	// machine (nodes.go, forward). The caller's own scope was checked already.
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if id, rest, ok := s.remoteAgent(r.URL.Path); ok {
-			if !s.checkRemoteEdit(w, r, id, rest) {
-				return
-			}
-			s.forward(w, r, id)
-			return
-		}
-		mux.ServeHTTP(w, r)
-	})
+	return mux
 }
 
 // machinesBody is GET /v1/machines's answer: the workspace's machines.

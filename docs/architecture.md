@@ -475,6 +475,16 @@ page, the status line and the jobs (M04c). Still calling packages from `internal
 - the demo wiring of `serve --demo` (`demo.go`, `demoble.go`): its made-up boards, ports, flasher,
   release and Bluetooth, wiring too, until the composition root.
 
+Machines (multi-node) are behind the bus too. `application/services/machine` answers `machinelist`
+(`GET /v1/machines`), sends a call for another machine's agent there (`Forward`), and checks a call
+another machine sent before it runs here (`Admit`). Both sides read a call with one rule,
+`domain/machine`: an agent id the deck makes and one of the API's calls for an agent, nothing else. A
+call carries the scope of the caller who asked, and the receiving machine checks the command it stands
+for against that scope, never against its trust in the machine. The other machines are
+`ports/out/machines`, with `node.Manager` as the adapter; its link tells the deck's `Notifier` (the
+machines topic), its files go through `filestore`, and a call from another machine runs at most once
+(its key is kept before it runs).
+
 ### Tail: the composition root and the folder moves
 
 `internal/app` with one module per area, built from the wiring files; the remaining packages move into

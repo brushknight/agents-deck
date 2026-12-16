@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
@@ -150,20 +150,19 @@ func shapedPath(path string) bool {
 }
 
 // mcpOddCheck is the API's check of a tool's call whose path has an id no
-// deck makes: as Dispatch read such a path (decoded, up to a "?"), the
-// scope of the route it reads as, refused with that route's line. It ran
-// before the caller's own check, so a "/" in an id still asks for admin.
-// A call that passes never goes to another machine (isRemote, mcpDo).
+// deck makes, as the API ran such a call before tools went on the bus: the
+// tool escaped the id into the path, and Dispatch read the path decoded,
+// which is the path as the tool built it, "?", "#" and "%" in the id
+// included. So the route it reads as decides the scope, refused with that
+// route's line, before the caller's own check: a "/" in an id still asks
+// for admin, and a "?" or a "%" in it changes nothing. A call that passes
+// never goes to another machine (isRemote, mcpDo); here it finds no agent.
 func (s *Server) mcpOddCheck(who devices.Device, route mcpRoute) error {
 	if shapedPath(route.path) {
 		return nil
 	}
-	u, err := url.ParseRequestURI(route.path)
-	if err != nil {
-		return toolError(http.StatusBadRequest, "bad path")
-	}
-	if need := NeedScope(route.method, u.Path); !who.Scope.Allows(need) {
-		s.auditRefused(who, route.method, u.Path, need)
+	if need := NeedScope(route.method, route.path); !who.Scope.Allows(need) {
+		s.auditRefused(who, route.method, route.path, need)
 		return toolError(http.StatusForbidden, who.Name+" may "+string(who.Scope)+", this needs "+string(need))
 	}
 	return nil
@@ -204,12 +203,33 @@ func (s *Server) remoteCall(who devices.Device, method, path, id, rest string, r
 	if err != nil {
 		code, out = errBody(code, err.Error())
 	} else {
-		code, out = s.forwardCall(context.Background(), by.String(), method, path, "", id, func() ([]byte, error) { return raw, nil })
+		code, out = s.forwardCall(context.Background(), by, method, path, id, func() ([]byte, error) { return raw, nil })
 	}
 	if method != http.MethodGet {
 		s.logCall(by.String(), method, path, code, "")
 	}
 	return mcpAnswer{code, out}
+}
+
+// mcpWaits is a tool's words for a call another machine's agent gets once
+// that machine is back (forward's 202, {"waiting": "<machine>", ...}: the
+// call waits in this machine's outbox), so the tool never says it was done;
+// "" when the call ran there (a prompt that machine queued is its own 202,
+// {"status": "queued"}, and is worded as queued).
+func mcpWaits(id string, remote *mcpAnswer) string {
+	if remote == nil || remote.code != http.StatusAccepted {
+		return ""
+	}
+	var w struct {
+		Waiting  string `json:"waiting"`
+		Position int    `json:"position"`
+		Key      string `json:"key"`
+	}
+	if json.Unmarshal(remote.body, &w) != nil || w.Waiting == "" {
+		return ""
+	}
+	return fmt.Sprintf("waiting: %s is out of reach, so this call for %s waits in line (position %d) and goes when %s is back; "+
+		"agentctl machines cancel %s takes it back before it goes", w.Waiting, id, w.Position, w.Waiting, w.Key)
 }
 
 // seen marks the device or token that called as active.

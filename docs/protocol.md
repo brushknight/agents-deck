@@ -692,11 +692,16 @@ on `127.0.0.1`, and `/admin/v1` and MCP are never on the network.
 Each machine keeps the other in `machines.json` (0600): its address, its CA (the listener is checked
 against it, not against its host name) and the certificate and key this machine holds there. Machine
 names are the host name, or `machineName` in `config.json` (lowercase letters, digits and dashes;
-not `local`, `web` or `telegram`, which a join refuses).
+not `local`, `web` or `telegram`, which a join refuses). A `machines.json`, `outbox-seen/` or
+`remote-agents/` file that doesn't parse is set aside (`.bad-<time>`) and the machine starts without
+it; one that can't be read for a moment (too many open files, say) stays as it is: the workspace keeps
+the machines it last read, nothing is saved over the file, and no call from another machine runs until
+the keys of the calls that ran can be read again.
 
 **Scope.** A machine that joins gets one scope on the other, `admin` for now (start, stop and move
 agents), and is checked against it on `/v1` like any device. It comes from one setting in the code
-(`devices.NodeJoinScope`).
+(`devices.NodeJoinScope`). A call a machine sends for someone else holds that caller's scope, never
+more than the machine's own (see "Acting on another machine's agent").
 
 **Removing.** `agentctl machines remove <name>` forgets a machine and tells it (`POST
 /node/v1/leave`) when it can be reached, so it forgets this one too; `agentctl machines leave` does
@@ -711,8 +716,8 @@ are in `audit.log` (`"action": "join"`, `"remove"`).
 | GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint"}` |
 | POST | `/node/v1/leave` | nodes | the caller forgot this machine; it is forgotten here too |
 | POST | `/node/v1/index` | nodes | `{"epoch", "from", "seq", "full", "agents", "removed"}`: the sender's agents (see "Every agent, every machine"); answers `{"epoch", "seq"}`, the seq this machine has |
-| POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs once however it came |
-| POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (its scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}` |
+| POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "scope", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs at most once however it came. `503` when this machine can't read or keep the keys now: the call didn't run, and the sender keeps it in its outbox; `403` when the sending machine was removed or revoked here |
+| POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch |
 
 **The link.** Every machine keeps a connection to every other one: it dials the other's listener
 (the address in `machines.json`, the other's CA pinned, its own node certificate), sends a heartbeat
@@ -727,8 +732,11 @@ a machine waits for the link: its own agents, screens and API go on as before.
 **The outbox.** A call for another machine waits on disk (`outbox/<machine>/` in the data folder, in
 order, a key each) until that machine is reachable, then goes out, oldest first, in batches of 50 over
 `POST /node/v1/outbox`. Calls survive a restart; a call can be taken back until it goes. The other
-machine runs each call once: it keeps the keys it ran (and their answers) for 7 days, so a call sent
-again after a dropped connection gets its first answer. Answers are kept for their caller for a day.
+machine runs each call at most once: it keeps a call's key on disk before the call runs and its
+answer after (for 7 days), so a call sent again after a dropped connection gets its first answer. A
+call that machine was running when it stopped is not run again: its answer is `409` "<machine>
+stopped while it ran this call, so it may have run: it was not run again". Answers are kept for their
+caller for a day.
 
 **Every agent, every machine.** Each machine is the only writer of its own agents' records and sends
 them to the others over its own connection (`POST /node/v1/index`): the full set first, then what
@@ -745,18 +753,26 @@ last known state. `agentctl ls` gets a MACHINE column once another machine has j
 **Acting on another machine's agent.** Every `/v1/agents/<id>@<tag>/…` call (answer, prompt and the
 queue, interrupt, stop, rename; reading its queue too) is checked against the caller's scope on this
 machine, then sent to the machine that runs the agent as the same call on its own id, over this
-machine's connection (`POST /node/v1/act`). There it runs with that machine's normal checks, against
-the scope this machine has there, and the answer comes back as if the agent were here: the same
-status codes and errors (`409` for an answer to a question that has moved on). When that machine is
+machine's connection (`POST /node/v1/act`), with who asked and the scope they hold here. There it runs
+with that machine's normal checks, against the caller's scope (at most the scope this machine has
+there; a machine older than 0.8.0 sends none, and its calls hold `act`): a token that may only act
+here may only act there, and a `403` there says who asked (`mcp:planner@studio may act, this needs
+admin`). The answer comes back as if the agent were here: the same status codes and errors (`409` for
+an answer to a question that has moved on). A rank or project change runs the edit rule here, where
+the calling agent is known, before it is sent. When that machine is
 out of reach, the call waits in this machine's outbox and the caller gets `202 {"waiting": "<machine>",
-"position": 2, "key": "…"}`; it goes out in order when the machine is back, and its answer is kept
+"position": 2, "key": "…"}` (an MCP tool says `waiting: <machine> is out of reach, …`, never that it
+was done); it goes out in order when the machine is back, and its answer is kept
 under its key (`agentctl machines waiting` lists waiting calls and recent answers; `agentctl machines
 cancel <key>` takes one back before it goes). Reading (`GET`) never waits: `503` while the machine is
 out of reach. Both machines' audit logs record the call and who asked (`<caller>@<machine>`).
-Only an id the deck makes and one of the API's calls for an agent are sent: a path with a `?`, `#`,
-`%`, `..` or an empty part in it, or any other route, gets `400 {"error": "bad path"}` and a forward
-line here, and nothing goes to the other machine. (It runs what it gets as this machine, so the call
-it gets must be the one checked here.)
+Only an id the deck makes and one of the API's calls for an agent are sent, without a query (no call
+for an agent reads one): a path with a `?`, `#`, `%`, `..` or an empty part in it, or any other route,
+gets `400 {"error": "bad path"}` and a forward line here (`"detail": "not sent: not a call for an
+agent"`), and nothing goes to the other machine. The other machine reads what it gets with the same
+rule, for one of its own agents (no tag: a call never goes on to a third machine): anything else gets
+`400 {"error": "bad path"}` there, with a line (`"detail": "not run: not a call for an agent"`), and
+does not run.
 
 **State and events.** `GET /v1/machines` says, per machine, whether it is `reachable` (with `rttMs`),
 since when it isn't (`awaySince`), its version and how many calls wait for it; `/v1/events` sends
