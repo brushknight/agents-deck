@@ -162,12 +162,10 @@ func (s *Server) BoardCall(d devices.Device, m bus.Message, body any) (int, []by
 				return nil
 			}, nil)
 	case sessionsrestore.SessionsRestoreCommand:
-		// The body is optional: one longer than the route reads it read as
-		// none, so the list is dropped and every agent is restored.
-		if raw, _ := json.Marshal(body); body != nil && len(raw) > restoreBodyMax {
-			m.IDs = nil
-		}
-		return boardSend(s, d, boardRoute{method: http.MethodPost, path: "/v1/restore", body: body}, m, nil,
+		// The body is optional; one past the limit is refused, as the route
+		// refuses it, never read as none (every lost agent).
+		return boardSend(s, d, boardRoute{method: http.MethodPost, path: "/v1/restore", body: body,
+			limit: restoreBodyMax, tooLong: restoreBodyHelp}, m, nil,
 			func(res any) (int, any, string) { return http.StatusOK, map[string]any{"results": res}, "" })
 	}
 	return errBody(http.StatusBadRequest, "not a command")
