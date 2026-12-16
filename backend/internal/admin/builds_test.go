@@ -21,8 +21,12 @@ type aBuild struct {
 }
 
 func makeBuild(board, version string, withApp bool) aBuild {
+	return makeBuildOf(board, version, withApp, espApp(9, "v0.1.1-108-gd574bf3-dirty")) // the build system's version, not the release's
+}
+
+// makeBuildOf is makeBuild with app as its app image.
+func makeBuildOf(board, version string, withApp bool, app []byte) aBuild {
 	base := firmware.BaseName(board, version)
-	app := espApp(9, "v0.1.1-108-gd574bf3-dirty") // the build system's version, not the release's
 	full := espFull(9, app)
 	full[3] = 4 << 4 // 16 MB of flash
 	ad := map[string]any{"board": board, "version": version, "chip": "esp32s3", "file": base + ".bin", "offset": "0x0",
@@ -202,6 +206,25 @@ func TestLocalBuildOverWifi(t *testing.T) {
 	}
 	if code, out := r.do(t, "POST", "/admin/v1/devices/"+dev+"/update", `{"source":"local"}`); code != 409 || !strings.Contains(out["error"].(string), "USB cable") {
 		t.Errorf("install without an app image: %d %v", code, out)
+	}
+}
+
+// A build whose app image is bigger than an app slot isn't sent over Wi-Fi:
+// the install is refused and nothing reaches the board.
+func TestLocalBuildOverWifiAppSlot(t *testing.T) {
+	r, ota, loc, dev := fileRig(t)
+	r.noKey()
+	r.links = []link.LinkInfo{{Board: dev, Transport: link.OverWifi, Where: "192.0.2.9", Approved: true}}
+	app := append(espApp(9, "v0.1.1"), make([]byte, link.MaxAppImage)...)
+	if code, out := r.addBuild(t, makeBuildOf("t4s3", "0.3.0-dev.7", true, app)); code != 200 {
+		t.Fatalf("add: %d %v", code, out)
+	}
+	code, out := r.do(t, "POST", "/admin/v1/devices/"+dev+"/update", `{"source":"local"}`)
+	if code != 409 || !strings.Contains(out["error"].(string), "app slot") {
+		t.Errorf("install: %d %v", code, out)
+	}
+	if len(loc.added) != 0 || len(ota.offered) != 0 {
+		t.Errorf("sent anyway: local %v, offered %v", loc.added, ota.offered)
 	}
 }
 

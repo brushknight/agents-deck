@@ -162,6 +162,16 @@ func (a *Desk) handBack(path string) {
 // maxBorrow: how long a port can be lent (borrow) before the deck takes it back.
 const maxBorrow = 30 * time.Minute
 
+// borrowFor is how long a borrow asking for seconds lends the port:
+// maxBorrow when it asks for none, or for more.
+func borrowFor(seconds int) time.Duration {
+	d := time.Duration(seconds) * time.Second
+	if d <= 0 || d > maxBorrow {
+		return maxBorrow
+	}
+	return d
+}
+
 // lend takes path from the Deck Link manager for another program on this
 // computer (`agentctl flash`), for d at most.
 func (a *Desk) lend(ctx context.Context, path string, d time.Duration) error {
@@ -395,11 +405,7 @@ func (a *Desk) PortChange(ctx context.Context, c portchange.PortChangeCommand) (
 			Seconds int `json:"seconds"`
 		}
 		_ = readJSON(c.Body, 1024, &b)
-		d := time.Duration(b.Seconds) * time.Second
-		if d <= 0 || d > maxBorrow {
-			d = maxBorrow
-		}
-		if err := a.lend(ctx, p.Path, d); err != nil {
+		if err := a.lend(ctx, p.Path, borrowFor(b.Seconds)); err != nil {
 			return boards.Answer{}, refuse(http.StatusConflict, err.Error())
 		}
 		return boards.Answer{Status: http.StatusNoContent}, nil

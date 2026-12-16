@@ -40,3 +40,20 @@ func TestMaxAppImageIsTheBoardsAppSlot(t *testing.T) {
 		t.Errorf("MaxAppImage is %#x, the smallest app slot is %#x", MaxAppImage, smallest)
 	}
 }
+
+// The LilyGO T4-S3 still says Hello as t4s3-panel, the earlier firmware's
+// type: without a release catalog the deck must still know which board that
+// is. Every other type is its own board.
+func TestKnownTypes(t *testing.T) {
+	if got := KnownTypes("lilygo-t4-s3"); len(got) != 1 || got[0] != "t4s3-panel" {
+		t.Errorf("KnownTypes(lilygo-t4-s3) = %v", got)
+	}
+	if got := KnownTypes("waveshare-touch-lcd-4"); got != nil {
+		t.Errorf("a board that says its own name: %v", got)
+	}
+	for typ, board := range map[string]string{"t4s3-panel": "lilygo-t4-s3", "waveshare-touch-lcd-4": "waveshare-touch-lcd-4", "": ""} {
+		if got := BoardOfType(typ); got != board {
+			t.Errorf("BoardOfType(%q) = %q, want %q", typ, got, board)
+		}
+	}
+}

@@ -468,8 +468,12 @@ page, the status line and the jobs (M04c). Still calling packages from `internal
 - the firmware catalogue (`GET /admin/v1/firmware`) and the agents and accounts list (`agents.go`),
   which have no query yet;
 - the adapters the services read through (`deckFacts`, `statusFacts`, `cpuMeter`, `devicePage`,
-  `projectFile`, the settings `Host`): they read the deck's fields and other packages, so they go with
-  the composition root.
+  `projectFile`, the settings `Host`), the service controls' (`adminLogin`, `adminCLI`, `adminFolder`,
+  `adminTray`) and the boards desk's `Host` (`boardHost`): they read the deck's fields and other
+  packages, so they go with the composition root. The status line and the report read the desk's rows
+  through one-line forwarders (`deviceRows`, `portRows`);
+- the demo wiring of `serve --demo` (`demo.go`, `demoble.go`): its made-up boards, ports, flasher,
+  release and Bluetooth, wiring too, until the composition root.
 
 ### Tail: the composition root and the folder moves
 

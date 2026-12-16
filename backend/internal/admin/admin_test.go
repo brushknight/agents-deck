@@ -915,8 +915,8 @@ func TestPortBorrow(t *testing.T) {
 		t.Fatalf("return: %d, open %v", code, open())
 	}
 	// A borrow runs out by itself.
-	if err := r.a.lend(context.Background(), newPort, 50*time.Millisecond); err != nil {
-		t.Fatal(err)
+	if code, _ := r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9001/borrow", `{"seconds": 1}`); code != 204 {
+		t.Fatalf("borrow for a second: %d", code)
 	}
 	for deadline := time.Now().Add(5 * time.Second); !open(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
