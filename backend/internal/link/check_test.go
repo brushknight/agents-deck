@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 )
 
@@ -27,6 +28,20 @@ func TestCheckPassesForAGoodBoard(t *testing.T) {
 		}
 		if !strings.Contains(out.String(), "ok   board recovers from garbage") {
 			t.Fatalf("report:\n%s", out.String())
+		}
+		// The check approves the board with admin scope, so every command
+		// it tries runs.
+		found := false
+		for _, d := range srv.Devices.List() {
+			if d.BoardID == "check-board" {
+				found = true
+				if d.Scope != devices.Admin || !d.Approved {
+					t.Errorf("the check gave the board %s (approved %v)", d.Scope, d.Approved)
+				}
+			}
+		}
+		if !found {
+			t.Error("the board isn't in the check's registry")
 		}
 	}
 }
