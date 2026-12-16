@@ -112,7 +112,7 @@ class UsageCorner extends StatelessWidget {
       );
     }
 
-    final gap = size * 7 / 15 + 1;
+    final gap = size * 7 / 15;
     return Row(
       key: const Key('usage-corner'),
       mainAxisSize: MainAxisSize.min,
