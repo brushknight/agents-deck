@@ -16,7 +16,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
@@ -137,34 +136,6 @@ func (a *Desk) PortRows() []PortRow { return a.portRows() }
 
 // DeviceRows are the devices, as GET /admin/v1/devices lists them.
 func (a *Desk) DeviceRows() []DeviceRow { return a.deviceRows() }
-
-// PortID is how a port at path is named in URLs (its last part).
-func PortID(path string) string { return portID(path) }
-
-// RegisteredPorts is config.json "link.ports"; SetRegisteredPorts rewrites
-// it with fn's answer.
-func (a *Desk) RegisteredPorts() []boardlink.PortConfig { return a.registeredPorts() }
-
-func (a *Desk) SetRegisteredPorts(fn func([]boardlink.PortConfig) []boardlink.PortConfig) error {
-	return a.setRegisteredPorts(fn)
-}
-
-// Registered says whether the port at path is registered.
-func (a *Desk) Registered(path string) bool { return a.registered(path) }
-
-// Ignored are the ports you said aren't yours (config.json
-// "ignoredPorts"); SetIgnored adds path to them or takes it out.
-func (a *Desk) Ignored() map[string]bool { return a.ignored() }
-
-func (a *Desk) SetIgnored(path string, on bool) error { return a.setIgnored(path, on) }
-
-// Held says whether the service holds the port at path, taken from Deck
-// Link; Lend takes it for another program on this computer for d at most.
-func (a *Desk) Held(path string) bool { return a.held(path) }
-
-func (a *Desk) Lend(ctx context.Context, path string, d time.Duration) error {
-	return a.lend(ctx, path, d)
-}
 
 // FirmwareDesk is the checks each firmware command makes (fwsvc.Desk).
 func (a *Desk) FirmwareDesk() fwsvc.Desk { return fwDesk{a} }

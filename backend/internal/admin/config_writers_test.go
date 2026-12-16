@@ -11,8 +11,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
+	"github.com/brushknight/agents-deck/backend/internal/serial"
 )
 
 // Every writer of config.json in the service edits it at once: the settings
@@ -33,6 +33,12 @@ func TestConfigWritersAtOnce(t *testing.T) {
 	}
 	book := &hats.Book{Path: r.a.Config}
 	const n = 8
+	var listed []serial.Info // made-up USB ports to register and to forget
+	for i := range n {
+		listed = append(listed, serial.Info{Path: fmt.Sprintf("/dev/cu.made-up-%d", i), VID: "303a", PID: "1001", Likely: "esp32-usb"},
+			serial.Info{Path: fmt.Sprintf("/dev/cu.ignored-%d", i), VID: "1a86", PID: "55d3", Likely: "ch340"})
+	}
+	r.a.ListPorts = func() ([]serial.Info, error) { return listed, nil }
 	var wg sync.WaitGroup
 	run := func(f func(i int) error) {
 		for i := range n {
@@ -52,11 +58,17 @@ func TestConfigWritersAtOnce(t *testing.T) {
 		return nil
 	})
 	run(func(i int) error { // ports registered from the page
-		return r.a.setRegisteredPorts(func(ps []link.PortConfig) []link.PortConfig {
-			return append(ps, link.PortConfig{Path: fmt.Sprintf("/dev/cu.made-up-%d", i), Baud: 115200})
-		})
+		if code, out := r.do(t, "POST", fmt.Sprintf("/admin/v1/ports/cu.made-up-%d/register", i), ""); code != 200 {
+			return fmt.Errorf("register: %d %v", code, out)
+		}
+		return nil
 	})
-	run(func(i int) error { return r.a.setIgnored(fmt.Sprintf("/dev/cu.ignored-%d", i), true) })
+	run(func(i int) error { // new ports forgotten from the page: not mine
+		if code, out := r.do(t, "POST", fmt.Sprintf("/admin/v1/ports/cu.ignored-%d/forget", i), ""); code != 204 {
+			return fmt.Errorf("forget: %d %v", code, out)
+		}
+		return nil
+	})
 	run(func(i int) error { // hats
 		return book.Set(filepath.Join(work, fmt.Sprintf("project-%d", i)), hats.Shapes[0], hats.Colors[0], false)
 	})
