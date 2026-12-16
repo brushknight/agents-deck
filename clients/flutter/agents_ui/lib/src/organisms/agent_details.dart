@@ -24,6 +24,7 @@ import '../pet_card.dart';
 import '../rules/agent_words.dart';
 import '../rules/levels.dart';
 import '../rules/press_flash.dart';
+import '../rules/status_words.dart';
 import '../tokens/deck_hud.dart';
 import '../tokens/page_colors.dart';
 import '../usage_limits.dart';
@@ -471,7 +472,7 @@ class _AgentDetailState extends State<AgentDetail> {
         PageColors.inkOnOrange,
       ),
       AgentStatus.error => chip(
-        'error',
+        'error · $t',
         DeckHud.accent,
         PageColors.inkOnOrange,
       ),
@@ -488,6 +489,12 @@ class _AgentDetailState extends State<AgentDetail> {
       ),
       AgentStatus.starting => chip(
         'starting · $t',
+        PageColors.clear,
+        PageColors.muted,
+        outline: PageColors.rule,
+      ),
+      AgentStatus.unknown => chip(
+        '${a.statusWord} · $t',
         PageColors.clear,
         PageColors.muted,
         outline: PageColors.rule,
@@ -910,7 +917,9 @@ class _AgentDetailState extends State<AgentDetail> {
                         ? a.activity!.detail
                         : act == null
                         ? 'thinking'
-                        : (act.detail.isNotEmpty ? act.detail : act.verb),
+                        : (act.detail.isNotEmpty
+                              ? act.detail
+                              : toolVerb(act.tool)),
                   ),
                 ],
               ),

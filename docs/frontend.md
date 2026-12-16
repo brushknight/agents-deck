@@ -280,11 +280,13 @@ job uploads the report with the expected, actual and difference images.
 
 ## Status words
 
-The web dashboard and the Flutter deck each have their own status words today (`deck-core.js` and the
-map's tooltip; `rules/status_words.dart`). `testdata/ui` holds one set of agents and what each stack says for
-them, and a Node test (`clients/web/unit`) and a Dart test (`status_words_test.dart`) check that the
-code still says that. Until both stacks use one set of words, a change to a status word updates its
-stack's file in the same pull request (see `testdata/ui/README.md`).
+The web dashboard and the Flutter deck say the same status words: `rules/words.js` (`tileMeta`,
+`pillText`, and `mapWord` for the map's tooltip) and `rules/status_words.dart` (`agentMetaLine`,
+`agentPillLabel`). `testdata/ui/words.json` holds what each agent in `testdata/ui/agents.json` shows,
+and a Node test (`clients/web/unit`) and a Dart test (`status_words_test.dart`) check both stacks
+against it. A change to a status word changes both stacks, the boards' copy
+(`firmware/panel-core/src/deck_ui.h`) and `words.json` in one pull request (see
+`testdata/ui/README.md`).
 
 ## Pixel art in both stacks
 

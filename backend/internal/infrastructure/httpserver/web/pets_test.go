@@ -21,7 +21,11 @@ func TestPetArt(t *testing.T) {
 		t.Skip("node is not installed")
 	}
 	dir := t.TempDir()
-	for _, name := range []string{"deck-core.js", "pets.js", "pet-poses.js"} {
+	// deck-core.js takes the status words from rules/.
+	if err := os.Mkdir(filepath.Join(dir, "rules"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"deck-core.js", "pets.js", "pet-poses.js", "rules/agent.js", "rules/words.js"} {
 		b, err := fs.ReadFile(web.Static(), name)
 		if err != nil {
 			t.Fatal(err)

@@ -4,6 +4,15 @@
 // critter.dart (the panel), panel-core and the t4s3 panel's critter.c;
 // tools/gen_hats.mjs there reads HAT_ART from this file.
 
+import { age, ctxPct, VERBS, verb, subsOnly, tileMeta as tileAt, pillText as pillAt } from './rules/words.js';
+import { hungry } from './rules/agent.js';
+
+// The status words live in rules/words.js; the deck's pages import them from
+// here with the server's clock.
+export { ctxPct, VERBS, verb, subsOnly, hungry };
+export const tileMeta = (a) => tileAt(a, now());
+export const pillText = (a) => pillAt(a, now());
+
 // The server's clock minus this computer's (ms), so "2m ago" matches the deck.
 let skew = 0;
 export const setSkew = (ms) => { skew = Number.isFinite(ms) ? ms : 0; };
@@ -21,17 +30,8 @@ export const fmtN = (n) => {
   return String(Math.round(n));
 };
 export const fmtCost = (usd) => `$${(Number(usd) || 0).toFixed(2)}`;
-export const rel = (iso) => {
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return '';
-  const s = Math.max(0, Math.round((now() - t) / 1000));
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 48) return `${h}h`;
-  return `${Math.floor(h / 24)}d`;
-};
+// "3m", "2d": how long ago, on the server's clock (rules/words.js age).
+export const rel = (iso) => age(iso, now());
 // "last active 3h ago", or "" while the deck doesn't know.
 export const lastActive = (a) => {
   const r = a.lastActive ? rel(a.lastActive) : '';
@@ -46,13 +46,6 @@ export const lastShown = (a) => (a.status === 'idle' || a.status === 'exited') &
   : { label: 'Last prompt', text: a.lastPrompt || '–', at: a.lastActive || '' };
 export const ageMin = (iso) => (now() - Date.parse(iso)) / 60000;
 export const tilde = (p) => (p || '').replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, '~');
-export const ctxPct = (a) => {
-  const w = a.context?.window || 0;
-  return w ? Math.min(100, Math.round((a.context.used / w) * 100)) : 0;
-};
-export const VERBS = { compact: 'compacting', todowrite: 'plan', webfetch: 'web', websearch: 'search', multiedit: 'edit', notebookedit: 'edit', task: 'agent' };
-export const verb = (tool) => { const t = (tool || '').toLowerCase(); return VERBS[t] || t || 'thinking'; };
-
 // status → sprite pose
 export const POSE = { running: 'run', waiting: 'wait', error: 'err', idle: 'idle', starting: 'start', exited: 'exit' };
 // A running agent's pose follows its tool; a just-finished one hops for a bit.
@@ -81,52 +74,6 @@ export const inApp = (a) => !!a.app; // runs in another app (Orca, herdr): answe
 // The one label for raising an agent's terminal, the same on every deck (the
 // desk panel, the menu bar and the boards say it in lower case).
 export const openLabel = (a) => (codexThread(a) ? 'Open in Codex' : inApp(a) ? `Open in ${a.app}` : 'Open in terminal');
-
-export const needsYou = (a) => a.status === 'waiting' || a.status === 'error';
-
-// Finished a turn nobody has reviewed yet: hungry until its terminal is focused.
-export const hungry = (a) => a.status === 'idle' && a.unseen;
-
-// Claude's turn is over and only its subagents work: "3 subagents", not the
-// main thread at a tool (the service sets this activity line for it).
-export function subsOnly(a) {
-  const n = (a.subagents || []).length;
-  if (!n || !/^\d+ subagents? working$/.test(a.activity?.detail || '')) return '';
-  return `${n} subagent${n === 1 ? '' : 's'}`;
-}
-
-export function tileMeta(a) {
-  if (hungry(a)) return 'hungry · feed me';
-  switch (a.status) {
-    case 'running': return `${subsOnly(a) || verb(a.activity?.tool)} · ${ctxPct(a)}% ctx`;
-    case 'waiting': {
-      const w = a.waiting || {};
-      if (w.kind === 'permission') {
-        const what = (w.context || '').split('·')[0].trim().toLowerCase();
-        return what ? `allow ${what}?` : 'allow?';
-      }
-      if (w.kind === 'question') return `pick 1 of ${(w.options || []).length}`;
-      return 'needs input';
-    }
-    case 'idle': return ageMin(a.statusSince) < 120 ? `done · ${rel(a.statusSince)} ago` : `idle · ${rel(a.statusSince)}`;
-    case 'error': return a.error?.message || 'error';
-    case 'starting': return 'starting…';
-    case 'exited': return a.lost ? 'lost with tmux' : a.resumable ? `ended · resumable` : `exited · ${rel(a.statusSince)} ago`;
-    default: return a.status || '';
-  }
-}
-
-export function pillText(a) {
-  const since = rel(a.statusSince);
-  switch (a.status) {
-    case 'running': return `running · ${since}`;
-    case 'waiting': return a.waiting?.kind === 'question' && a.waiting.context ? a.waiting.context : `needs you · ${since}`;
-    case 'idle': return a.unseen ? `hungry · ${since}` : `idle · ${since}`;
-    case 'error': return `error · ${since}`;
-    case 'exited': return a.lost ? `lost with tmux · ${since}` : `exited · ${since}`;
-    default: return a.status;
-  }
-}
 
 // ---------------------------------------------------------------- sprite
 // Pixel critter (viewBox 0 -4 18 13; mirrors critter.dart on the panel): Claude's flat

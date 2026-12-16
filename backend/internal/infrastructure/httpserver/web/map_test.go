@@ -12,7 +12,9 @@ import (
 // link's line, so no route of its own; an unlinked pair gets a route of its
 // own between its two tiles, from the sender, never through a third agent;
 // an unknown sender gets a "?".
-func TestMapTraffic(t *testing.T) { runJSCheck(t, trafficCheck, "map.js", "map-router.js") }
+func TestMapTraffic(t *testing.T) {
+	runJSCheck(t, trafficCheck, "map.js", "map-router.js", "rules/words.js", "rules/agent.js")
+}
 
 const trafficCheck = `
 import { pipeRouter } from './map-router.js';
@@ -71,7 +73,7 @@ func TestMapLinkPreview(t *testing.T) {
 		c, _ := json.Marshal(map[string]any{"before": before, "add": add, "after": book.All()})
 		cases = append(cases, string(c))
 	}
-	runJSCheck(t, strings.Replace(previewCheck, "CASES", "["+strings.Join(cases, ",")+"]", 1), "map.js", "map-router.js")
+	runJSCheck(t, strings.Replace(previewCheck, "CASES", "["+strings.Join(cases, ",")+"]", 1), "map.js", "map-router.js", "rules/words.js", "rules/agent.js")
 }
 
 const previewCheck = `

@@ -74,34 +74,45 @@ static inline Look lookOf(const Theme& t, const Agent& a) {
 
 // ---------------------------------------------------------------- text
 
-// The tile's second line (agentMetaLine in rules/status_words.dart).
+// A tool's short verb, lower case: "edit", "web", "agent"; "thinking" with
+// no tool (toolVerb in rules/status_words.dart, verb in rules/words.js).
+// buf holds the lower-cased tool when no other word stands for it.
+static inline const char* toolVerb(const char* tool, char* buf, size_t cap) {
+  size_t i = 0;
+  for (; tool[i] && i < cap - 1; i++) buf[i] = (char)tolower((unsigned char)tool[i]);
+  buf[i] = '\0';
+  if (!buf[0]) return "thinking";
+  if (!strcmp(buf, "todowrite")) return "plan";
+  if (!strcmp(buf, "multiedit") || !strcmp(buf, "notebookedit")) return "edit";
+  if (!strcmp(buf, "webfetch")) return "web";
+  if (!strcmp(buf, "websearch")) return "search";
+  if (!strcmp(buf, "task")) return "agent";
+  if (!strcmp(buf, "compact")) return "compacting";
+  return buf;
+}
+
+// The tile's second line (agentMetaLine in rules/status_words.dart, tileMeta
+// in rules/words.js; testdata/ui/words.json).
 static inline void metaLine(const Agent& a, int64_t nowEpoch, char* out, size_t cap) {
   char age[8];
   fmtAge(a.statusSince ? nowEpoch - a.statusSince : 0, age, sizeof age);
   switch (a.status) {
     case Status::Running: {
       char verb[16];
-      size_t i = 0;
-      for (; a.actTool[i] && i < sizeof verb - 1; i++) verb[i] = (char)tolower((unsigned char)a.actTool[i]);
-      verb[i] = '\0';
-      const char* v = verb[0] ? verb : "working";
-      if (!strcmp(verb, "todowrite")) v = "plan";
-      else if (!strcmp(verb, "multiedit") || !strcmp(verb, "notebookedit")) v = "edit";
-      else if (!strcmp(verb, "webfetch")) v = "fetch";
-      else if (!strcmp(verb, "websearch")) v = "search";
-      else if (!strcmp(verb, "compact")) v = "compacting";
-      snprintf(out, cap, "%s" DECK_DOT "%d%% ctx", v, ctxPct(a));
+      snprintf(out, cap, "%s" DECK_DOT "%d%% ctx", toolVerb(a.actTool, verb, sizeof verb), ctxPct(a));
       return;
     }
     case Status::Waiting:
       if (!a.waitKind[0]) { snprintf(out, cap, "needs you"); return; }
       if (!strcmp(a.waitKind, "permission")) {
-        char word[16];
+        // "Run command · make": what comes before the first "·", lower case.
+        char word[32];
         size_t n = 0;
         const char* p = a.promptCtx;
         while (*p == ' ') p++;
-        while (*p && *p != ' ' && (unsigned char)*p != 0xC2 && n < sizeof word - 1)
+        while (*p && strncmp(p, "\xC2\xB7", 2) != 0 && n < sizeof word - 1)
           word[n++] = (char)tolower((unsigned char)*p++);
+        while (n && word[n - 1] == ' ') n--;
         word[n] = '\0';
         if (n) snprintf(out, cap, "allow %s?", word); else snprintf(out, cap, "allow?");
       } else if (!strcmp(a.waitKind, "question")) {
@@ -118,7 +129,9 @@ static inline void metaLine(const Agent& a, int64_t nowEpoch, char* out, size_t 
     case Status::Error:    snprintf(out, cap, "%s", a.errMsg[0] ? a.errMsg : "error"); return;
     case Status::Starting: snprintf(out, cap, "starting"); return;
     case Status::Exited:
-      snprintf(out, cap, "%s", a.lost ? "lost with tmux" : a.resumable ? "ended" DECK_DOT "resumable" : "exited");
+      if (a.lost) snprintf(out, cap, "lost with tmux");
+      else if (a.resumable) snprintf(out, cap, "ended" DECK_DOT "resumable");
+      else snprintf(out, cap, "exited" DECK_DOT "%s ago", age);
       return;
   }
   out[0] = '\0';

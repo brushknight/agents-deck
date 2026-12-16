@@ -994,7 +994,7 @@ static inline void compact(uint64_t n, char* out, size_t cap) {
   }
 }
 
-// agentPillLabel.
+// The status pill (agentPillLabel; testdata/ui/words.json).
 static inline void pillLabel(const Agent& a, int64_t now, char* out, size_t cap) {
   char t[8];
   fmtAge(a.statusSince ? now - a.statusSince : 0, t, sizeof t);
@@ -1005,7 +1005,7 @@ static inline void pillLabel(const Agent& a, int64_t now, char* out, size_t cap)
       else snprintf(out, cap, "needs you" DECK_DOT "%s", t);
       break;
     case Status::Idle:     snprintf(out, cap, "%s" DECK_DOT "%s", a.unseen ? "hungry" : "idle", t); break;
-    case Status::Error:    snprintf(out, cap, "error"); break;
+    case Status::Error:    snprintf(out, cap, "error" DECK_DOT "%s", t); break;
     case Status::Starting: snprintf(out, cap, "starting" DECK_DOT "%s", t); break;
     case Status::Exited:   snprintf(out, cap, "%s" DECK_DOT "%s", a.lost ? "lost with tmux" : "exited", t); break;
     default:               snprintf(out, cap, "idle" DECK_DOT "%s", t);
