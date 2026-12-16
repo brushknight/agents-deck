@@ -218,6 +218,7 @@ static inline void agentToLink(const Json& j, agentsdeck_link_v1_Agent& a) {
   a.focused = j["focused"].truthy();
   a.unseen = j["unseen"].truthy();
   a.external = j["external"].truthy();
+  FIXTURE_COPY(a.app, j["app"].str());
   a.subagent_count = (uint32_t)j["subagents"].a.size();
   for (const Json& sj : j["subagents"].a) {
     if (a.subagents_count >= 6) break;

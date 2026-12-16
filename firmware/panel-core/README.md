@@ -69,6 +69,15 @@ frame and says what lies under a point (`hit`), and the shared state machine doe
 swipes, drags round the rim, the stop hold, the timeout, a new waiting agent). Its devices call
 `roundAppSetup()` with a `RoundBoard`.
 
+## Opening an agent on the 4″ panel
+
+The button on an agent's page names the app that opens it. Agents in Orca, herdr and cmux
+open in that app. A standalone Codex thread opens in Codex. For a watched Claude session
+the button says **Open in terminal**. Windows can't bring that terminal forward yet.
+
+**Interrupt** appears during a turn when the board can act and the deck or a connected app
+controls the agent. For a watched session, interrupt it in its own terminal or app.
+
 ## Needs you
 
 The square boards have the deck's "Needs you" screen (docs/features.md). The deck decides who is on

@@ -67,6 +67,8 @@ struct Subagent {
 
 // Which harness runs the agent (Deck Link's Tool), for the tile's corner chip.
 enum class ToolKind : uint8_t { Other, Claude, Codex, Gemini };
+// The app that can focus and interrupt this agent, independent of its tool.
+enum class AgentApp : uint8_t { None, Orca, Herdr, Cmux };
 
 struct Agent {
   char id[12];              // Deck Link ids are at most 11 bytes (link.options)
@@ -103,6 +105,7 @@ struct Agent {
   uint8_t hatColor;         // index into kHatColors
   // For the grid and the card (the 1.47" layout doesn't draw these).
   ToolKind tool;
+  AgentApp app;
   bool focused, lost, resumable;
   char subTool[16];         // the first working subagent's tool, for its corner critter
   uint8_t subCount;         // subagents kept in subs (CARD), at most kMaxSubs

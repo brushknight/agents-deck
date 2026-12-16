@@ -268,6 +268,11 @@ struct BigButtons {
   Rect r[4];
 };
 
+// Only the deck and its connected apps can interrupt a turn.
+static inline bool bigCanInterrupt(const Agent& a, DeckScope scope) {
+  return canAct(scope) && a.status == Status::Running && (!a.external || a.app != AgentApp::None);
+}
+
 // The card's: back, then the wide one (open in terminal; resume or remove once
 // it has exited), then interrupt while it runs, stop while it doesn't. What
 // the scope allows: focus and interrupt need act, stop, resume and remove admin.
@@ -282,7 +287,7 @@ static inline BigButtons bigCardButtons(const BigSpec& S, const Agent& a, DeckSc
   Hit wide = Hit::None, side = Hit::None;
   if (!exited) {
     if (act) wide = Hit::Focus;
-    if (running && act) side = Hit::Interrupt;
+    if (bigCanInterrupt(a, scope)) side = Hit::Interrupt;
     else if (!running && admin) side = Hit::Stop;
   } else if (admin) {
     wide = a.resumable ? Hit::Resume : Hit::Stop;
@@ -505,6 +510,8 @@ static inline DeckCommand bigTap(PanelUi& ui, const Fleet& f, const PanelHit& h,
       uiToast(ui, "opened", ms, 1200);
       break;
     case Hit::Interrupt:
+      // The agent or the board's scope can change while the finger is down.
+      if (h.agent < 0 || h.agent >= f.count || !bigCanInterrupt(f.agents[h.agent], scope)) break;
       out = commandFor(DeckCmd::Interrupt, f.agents[h.agent]);
       uiToast(ui, "sent", ms, 1200);
       break;
@@ -1164,10 +1171,15 @@ static inline int hook(Canvas& c, int x, int y, int lineH, uint16_t col) {
   return 12;
 }
 
-// The one label for raising the agent's terminal, the same on every screen
-// and every deck: "open in terminal" ("open in codex" for a Codex app
-// thread). Pressed, the toast says "opened".
-static inline const char* openLabel(const Agent& a) { return a.external ? "open in codex" : "open in terminal"; }
+// Focus goes through the app first, even for a Codex agent in its pane.
+static inline const char* openLabel(const Agent& a) {
+  switch (a.app) {
+    case AgentApp::Orca: return "open in orca";
+    case AgentApp::Herdr: return "open in herdr";
+    case AgentApp::Cmux: return "open in cmux";
+    default: return a.external && a.tool == ToolKind::Codex ? "open in codex" : "open in terminal";
+  }
+}
 
 // The rows a font's digits fill in its cell (top, height): where "42%" is ink.
 static inline void digitRows(const Font& f, int& top, int& h) {

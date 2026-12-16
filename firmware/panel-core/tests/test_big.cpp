@@ -89,6 +89,52 @@ int main() {
     assert(ui.screen == Screen::Home);
   }
 
+  // The tool and the app that runs it are independent. Exercise the same
+  // conversion as the simulator and the board, including a reused agent.
+  {
+    Agent a{};
+    auto check = [&](const char* tool, const char* app, const char* label, bool interrupt) {
+      fixture::Json j;
+      char json[160];
+      snprintf(json, sizeof json, R"({"id":"test","status":"running","external":true,"tool":"%s","app":"%s"})", tool, app);
+      assert(fixture::parse(json, j));
+      agentsdeck_link_v1_Agent wire{};
+      fixture::agentToLink(j, wire);
+      agentFromLink(wire, a);
+      assert(!strcmp(big_detail::openLabel(a), label));
+      assert(bigCardButtons(S, a, DeckScope::View).n == 1);
+      for (DeckScope scope : {DeckScope::Act, DeckScope::Admin}) {
+        const BigButtons b = bigCardButtons(S, a, scope);
+        assert(b.n == (interrupt ? 3 : 2) && b.kind[1] == Hit::Focus);
+        if (interrupt) assert(b.kind[2] == Hit::Interrupt);
+        Fleet f = fleetOf({a});
+        PanelUi ui;
+        bigOpen(ui, f, 0);
+        const DeckCommand c = tap(S, ui, f, b.r[b.n - 1], scope, 100);
+        assert(c.cmd == (interrupt ? DeckCmd::Interrupt : DeckCmd::Focus));
+      }
+    };
+    check("claude", "", "open in terminal", false);
+    check("gemini", "", "open in terminal", false);
+    check("codex", "", "open in codex", false);
+    check("codex", "herdr", "open in herdr", true);
+    check("claude", "orca", "open in orca", true);
+    check("claude", "cmux", "open in cmux", true);
+    check("claude", "", "open in terminal", false);
+    a.external = false;
+    a.tool = ToolKind::Codex;
+    assert(!strcmp(big_detail::openLabel(a), "open in terminal"));
+    Fleet f = fleetOf({a});
+    PanelUi ui;
+    bigOpen(ui, f, 0);
+    const Rect r = bigCardButtons(S, a, DeckScope::Act).r[2];
+    const PanelHit hit = bigHit(S, ui, f, r.x + r.w / 2, r.y + r.h / 2, DeckScope::Act);
+    assert(hit.kind == Hit::Interrupt);
+    assert(bigTap(ui, f, hit, DeckScope::View, 0).cmd == DeckCmd::None);
+    f.agents[0].external = true;
+    assert(bigTap(ui, f, hit, DeckScope::Act, 0).cmd == DeckCmd::None);
+  }
+
   // ---- the card's buttons, as the desk panel's agent page has them: back, the wide one, then
   // interrupt (running) or stop; by status and scope
   {
