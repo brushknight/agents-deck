@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/autostart"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -859,7 +860,7 @@ func TestTrayAutostartFollowsStartAtLogin(t *testing.T) {
 	os.WriteFile(src, []byte("[Desktop Entry]\nType=Application\nName=agents deck\nExec=/opt/agents-deck/agents-deck\n"), 0o644)
 	r.a.Tray = &TrayAutostart{Home: home, Sources: []string{src}}
 	r.do(t, "PATCH", "/admin/v1/settings", `{"startAtLogin":true}`)
-	b, err := os.ReadFile(filepath.Join(home, ".config", "autostart", trayDesktop))
+	b, err := os.ReadFile(filepath.Join(home, ".config", "autostart", autostart.Desktop))
 	if err != nil || !strings.Contains(string(b), "Exec=/opt/agents-deck/agents-deck --background\n") || !strings.Contains(string(b), "X-GNOME-Autostart-enabled=true") {
 		t.Fatalf("autostart entry: %v\n%s", err, b)
 	}
@@ -867,7 +868,7 @@ func TestTrayAutostartFollowsStartAtLogin(t *testing.T) {
 		t.Errorf("trayAtLogin: %v", s["trayAtLogin"])
 	}
 	r.do(t, "PATCH", "/admin/v1/settings", `{"startAtLogin":false}`)
-	if _, err := os.Stat(filepath.Join(home, ".config", "autostart", trayDesktop)); err == nil {
+	if _, err := os.Stat(filepath.Join(home, ".config", "autostart", autostart.Desktop)); err == nil {
 		t.Error("turning it off leaves the tray app's entry")
 	}
 	r.a.Tray = &TrayAutostart{Home: home, Sources: []string{filepath.Join(home, "none")}}

@@ -71,8 +71,26 @@ func NewJobs(now func() time.Time) *Jobs {
 // Start makes a job and runs fn in the background with a context that
 // Cancel ends. fn reports through up and returns the job's outcome.
 func (j *Jobs) Start(base Job, fn Run) Job {
-	ctx, cancel := context.WithCancel(context.Background())
+	job, _ := j.StartUnless(nil, base, fn)
+	return job
+}
+
+// StartUnless starts a job as Start does, unless a running job that match
+// picks is there: then that job is the answer and nothing starts (false).
+// Looking and starting are one step, so calls at the same time start one
+// job. A nil match always starts.
+func (j *Jobs) StartUnless(match func(Job) bool, base Job, fn Run) (Job, bool) {
 	j.mu.Lock()
+	if match != nil {
+		for _, r := range j.all {
+			if r.job.State == JobRunning && match(r.job) {
+				cp := r.job
+				j.mu.Unlock()
+				return cp, false
+			}
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
 	j.n++
 	base.ID = strconv.FormatInt(j.now().Unix()%100000, 36) + "-" + strconv.Itoa(j.n)
 	base.State, base.Started = JobRunning, j.now().UTC()
@@ -104,7 +122,7 @@ func (j *Jobs) Start(base Job, fn Run) Job {
 			}
 		})
 	}()
-	return base
+	return base, true
 }
 
 func (j *Jobs) trim() {

@@ -218,9 +218,11 @@ What is in now: the bus, with these on it:
   document (`settingsget`, `GET /admin/v1/settings`), a change to some of them (`settingspatch`), the
   account new agents start in (`accountdefault`) and an account's colour (`accountcolor`). All four need
   `admin` and are marked `Local`. The service reads and writes `config.json` through its one owner
-  (`repository.ConfigRepository`, in one edit per change) and reaches the rest of the computer (start at
-  login, the tray app, the default Wi-Fi network, the magic trick, the CPU guard) through its `Host`,
-  which the management API gives it for now. A refusal it words with its HTTP status is
+  (`repository.ConfigRepository`, in one edit per change). Start at login, the tray app and the agentctl
+  command are ports: `ports/out/login` (the service manager, `internal/service`), `ports/out/autostart`
+  (`infrastructure/autostart`) and `ports/out/clilink` (`infrastructure/clilink`). The rest of the
+  computer it reaches (the default Wi-Fi network, the magic trick, the CPU guard, the screens) is its
+  `Host`, which the management API gives it for now. A refusal it words with its HTTP status is
   `apperrors.Refusal`, as for the firmware commands.
 - the projects (`application/services/project`, `project_book.go` and `project_page.go`): the list as the
   Settings page reads it (`projectlist`, `GET /admin/v1/projects`), one project for its day
@@ -234,6 +236,22 @@ What is in now: the bus, with these on it:
   (`projects.json`, which also refreshes the index of which project each agent is in and tells the
   screens) and what the rules ask of the computer (`project.Machine`: folders and Claude accounts) for
   now.
+- the update page (`application/services/update`): what the updater knows (`updateget`,
+  `GET /admin/v1/update`), a check now (`updatecheck`) and an install (`updateapply`), which runs as a job
+  in the firmware service's job book and downloads and checks the release before it installs it. The
+  daily check (`Service.Run`) follows the update mode (`domain/update`, `ModeOf`). Checking, downloading
+  and installing are `ports/out/installer` (`internal/update`).
+- the deck's own service controls (`application/services/control`): restart (`servicerestart`), only
+  through what starts the service at login and only after the answer went out; the agentctl command for
+  terminals (`clilinkset`), which never removes a file it didn't make; and the data folder
+  (`datafolderopen`).
+- the Telegram bridges in Settings (`application/services/chat`, its file `chat_bridges.go`): every bridge
+  (`telegramget`) and a change to one (`telegramchange`). The bridges are `ports/out/bridges`, which
+  `telegram.Service` answers with the same calls as `/local/telegram` on the unix socket. A bot token
+  arrives only in a change's body and never reaches an answer, a refusal, an audit line or the log; only
+  a malformed token's bad escape (`invalid URL escape "%zz"`) can show in the refusal, as before.
+- All of these need `admin` and are marked `Local`; the management API sends them as the caller its
+  listener checked, and its listener writes their audit line (`server.Audited`), so each keeps one line.
 - Each listener builds the caller it checked, with its scope and surface (`Caller.Holding`): the unix
   socket and the dashboard hold `admin` on `Local`; a device, an MCP token, Telegram and another machine
   hold their own scope on `Network`. The bus never reads a scope from a name, and a request no listener
@@ -405,6 +423,17 @@ Updates follow: the rules (what a version is and which is newer, how a copy was 
 offers for a release) are in `domain/update`; reading releases is `ports/out/releases` and checking,
 downloading and installing is `ports/out/installer`, with `internal/update` as the adapter for both and
 `update.Demo` as the demo's.
+
+The rest of the admin page then sends commands and asks queries. The update page, the service controls
+and the Telegram bridges went first (M04a). Still calling packages from `internal/admin`, and why:
+
+- the USB ports page (`ports.go`, `follow.go`, `portfile.go`), the boards page (`devices.go`, `fwstatus.go`,
+  `ota.go`, `filefw.go`, `builds.go`) and the firmware checks behind `fwDesk`: they read Deck Link's own
+  types (`link.PortConfig`, `link.LinkInfo`, the hub), so they wait for those types to move behind ports,
+  after T03 (M04b, which also removes `internal/admin -> internal/link` from the allowlist);
+- agent restarts (`restart.go`), MCP tokens (`mcp.go`), pairing a device (`pair`), the CPU page and the
+  status line (`SystemNow`), and the jobs list and its events: each has its service already (agent,
+  device, cpuguard, firmware) and becomes a query or command there (M04c).
 
 ### Tail: the composition root and the folder moves
 

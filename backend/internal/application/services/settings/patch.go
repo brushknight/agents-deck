@@ -63,7 +63,7 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 		return nil, refuse(501, "reporting usage from every session is not available here")
 	case p.StuckAfterMinutes != nil && !ValidStuckMinutes(*p.StuckAfterMinutes):
 		return nil, refuse(400, fmt.Sprintf("stuckAfterMinutes is 0 (never) or %d to %d", MinStuckAfter, MaxStuckAfter))
-	case p.StartAtLogin != nil && !s.host.HasLogin():
+	case p.StartAtLogin != nil && !s.machine.Login.Available():
 		return nil, refuse(501, "starting at login is not available on this platform")
 	}
 	petLevels := p.PetFirstLevel != nil || p.PetStep != nil
@@ -188,13 +188,13 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 			res["sent"] = s.host.SendWifiToUSB()
 		}
 	}
-	if p.StartAtLogin != nil && s.host.TrayAvailable() {
-		if err := s.host.SetTray(*p.StartAtLogin); err != nil {
+	if p.StartAtLogin != nil && s.machine.Tray.Available() {
+		if err := s.machine.Tray.Set(*p.StartAtLogin); err != nil {
 			return nil, refuse(500, "the tray app's autostart entry: "+err.Error())
 		}
 	}
 	if p.StartAtLogin != nil {
-		reg := s.host.Login()
+		reg := s.machine.Login.Registration()
 		if *p.StartAtLogin != reg.Registered || (*p.StartAtLogin && reg.Note != "") {
 			// Both restart or stop this very service, so they run after the answer.
 			if *p.StartAtLogin {
@@ -202,7 +202,7 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 			} else {
 				res["message"] = "The service no longer starts when you log in. It stops now: start it again from the app or with agentctl serve."
 			}
-			s.host.LoginLater(*p.StartAtLogin)
+			s.machine.Login.Later(*p.StartAtLogin)
 		}
 	}
 	now := s.Now()
