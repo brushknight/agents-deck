@@ -291,7 +291,7 @@ func newDeck(t *testing.T, fromFile bool) *deck {
 	}
 	lb, _ := links.Open("")
 	pos, _ := agentmap.Open("", "")
-	q := queue.Open(filepath.Join(dir, "prompt-queue.json"))
+	q := queue.Open(filepath.Join(dir, "prompt-queue.json"), filestore.JSON{})
 	view.Queued = readdeck.QueuedFunc(q.Agents)
 	tl := traffic.New(time.Now)
 	d.ctl = &fakeCtl{st: st}

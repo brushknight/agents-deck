@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
@@ -34,7 +35,7 @@ func queueBy(t *testing.T, s *Server, h http.Handler, path, token, sender string
 
 func TestMCPSender(t *testing.T) {
 	s, _, tok := newMCPServer(t)
-	s.Queue = queue.Open(filepath.Join(t.TempDir(), "queue.json"))
+	s.Queue = queue.Open(filepath.Join(t.TempDir(), "queue.json"), filestore.JSON{})
 	unix := s.UnixHandler(nil)
 
 	// A deck-started agent's call (agentctl mcp sends its id): labelled.
@@ -75,7 +76,7 @@ func TestMCPSender(t *testing.T) {
 // stronger token) gains a view token nothing.
 func TestMCPSenderGainsNoRights(t *testing.T) {
 	s, ctl, tok := newMCPServer(t)
-	s.Queue = queue.Open(filepath.Join(t.TempDir(), "queue.json"))
+	s.Queue = queue.Open(filepath.Join(t.TempDir(), "queue.json"), filestore.JSON{})
 	unix := s.UnixHandler(nil)
 	text, isErr, by := queueBy(t, s, unix, "/local/mcp", tok["looker"], "ask")
 	if !isErr || by != "" || !strings.Contains(text, "mcp:looker/ask may view") {

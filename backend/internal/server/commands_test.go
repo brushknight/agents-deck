@@ -23,6 +23,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/node"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -480,7 +481,7 @@ func TestPromptsTakeTheSharedLock(t *testing.T) {
 	s, _ := newTestServer()
 	ctl := &promptingCtl{}
 	s.Ctl = ctl
-	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"))
+	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"), filestore.JSON{})
 	release := ctl.locks.Lock("a1")
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()

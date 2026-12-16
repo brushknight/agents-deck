@@ -13,6 +13,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 )
 
@@ -62,7 +63,7 @@ const marker = "MARKER-7f3a-never-stored"
 
 func TestTrafficNeverHasText(t *testing.T) {
 	s, _, tok := newMCPServer(t)
-	s.Queue = queue.Open(filepath.Join(t.TempDir(), "queue.json"))
+	s.Queue = queue.Open(filepath.Join(t.TempDir(), "queue.json"), filestore.JSON{})
 	s.Traffic = traffic.New(time.Now)
 	ts := httptest.NewServer(s.UnixHandler(nil))
 	defer ts.Close()
@@ -120,7 +121,7 @@ func TestTrafficNeverHasText(t *testing.T) {
 
 func TestTrafficCounts(t *testing.T) {
 	s, _, tok := newMCPServer(t)
-	s.Queue = queue.Open(filepath.Join(t.TempDir(), "queue.json"))
+	s.Queue = queue.Open(filepath.Join(t.TempDir(), "queue.json"), filestore.JSON{})
 	s.Traffic = traffic.New(time.Now)
 	events, stop := notifier.Subscribe(s.Notifier(), notifier.Traffic)
 	defer stop()

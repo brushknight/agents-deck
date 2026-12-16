@@ -89,7 +89,7 @@ func TestMCPToolSaysACallWaits(t *testing.T) {
 // that waits for a machine out of reach.
 func TestMCPPromptQueuedOnAReachableMachine(t *testing.T) {
 	a, b, _, _, _ := actPair(t)
-	b.s.Queue = queue.Open(filepath.Join(b.dir, "q.json"))
+	b.s.Queue = queue.Open(filepath.Join(b.dir, "q.json"), filestore.JSON{})
 	b.s.DeckModel().Queued = readdeck.QueuedFunc(b.s.Queue.Agents)
 	b.s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "shop api", Tool: "claude", Status: model.Running}})
 	a.s.Tokens = &devices.Tokens{Path: filepath.Join(a.dir, "mcp-tokens.json"), Files: filestore.JSON{}}

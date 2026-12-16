@@ -14,6 +14,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
@@ -64,7 +65,7 @@ func TestQueueChecksAgainAfterTheLock(t *testing.T) {
 	s, _ := newTestServer()
 	ctl := &promptingCtl{}
 	s.Ctl = ctl
-	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"))
+	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"), filestore.JSON{})
 	panel, _ := s.Devices.Get("panel")
 	release := ctl.locks.Lock("a1")
 	codes := make(chan int, 2)
@@ -98,7 +99,7 @@ func TestQueueDirectSendGivesUpOnAHeldAgent(t *testing.T) {
 	s, _ := newTestServer()
 	ctl := &promptingCtl{}
 	s.Ctl = ctl
-	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"))
+	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"), filestore.JSON{})
 	defer func(d time.Duration) { dispatchWait = d }(dispatchWait)
 	dispatchWait = 50 * time.Millisecond
 	release := ctl.locks.Lock("a1")
@@ -135,7 +136,7 @@ func TestQueueKeepsAPromptWhileTheAgentIsHeld(t *testing.T) {
 	s, _ := newTestServer()
 	ctl := &promptingCtl{}
 	s.Ctl = ctl
-	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"))
+	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"), filestore.JSON{})
 	s.Store.Update("a1", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
 	s.Queue.Add("a1", "waiting already", "web", false)
 	release := ctl.locks.Lock("a1")
@@ -163,7 +164,7 @@ func TestQueueWorkerTypesUnderTheSharedLock(t *testing.T) {
 	s, _ := newTestServer()
 	ctl := &promptingCtl{}
 	s.Ctl = ctl
-	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"))
+	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"), filestore.JSON{})
 	s.Queue.Add("a1", "from the queue", "web", false)
 	done := make(chan struct{})
 	go func() { s.deliver(time.Now()); close(done) }()
@@ -183,7 +184,7 @@ func TestQueueCancelDoesntWaitForTheLock(t *testing.T) {
 	s, _ := newTestServer()
 	ctl := &promptingCtl{}
 	s.Ctl = ctl
-	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"))
+	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"), filestore.JSON{})
 	it, _, _ := s.Queue.Add("a1", "never mind", "web", false)
 	release := ctl.locks.Lock("a1")
 	defer release()

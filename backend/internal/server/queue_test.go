@@ -13,6 +13,7 @@ import (
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
@@ -46,7 +47,7 @@ func newQueueServer(t *testing.T, path string) (*Server, *turnCtl, map[string]st
 	s, _, tok := newMCPServer(t)
 	ctl := &turnCtl{mcpCtl: mcpCtl{st: s.Store}}
 	s.Ctl = ctl
-	s.Queue = queue.Open(path)
+	s.Queue = queue.Open(path, filestore.JSON{})
 	s.DeckModel().Queued = readdeck.QueuedFunc(s.Queue.Agents)
 	s.Audit = &devices.Audit{Path: filepath.Join(t.TempDir(), "audit.log")}
 	return s, ctl, tok

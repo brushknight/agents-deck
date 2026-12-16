@@ -152,7 +152,7 @@ func TestTelegramPromptGivesUpOnAHeldAgent(t *testing.T) {
 	s, _ := newTestServer()
 	ctl := &promptingCtl{}
 	s.Ctl = ctl
-	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"))
+	s.Queue = queue.Open(filepath.Join(t.TempDir(), "q.json"), filestore.JSON{})
 	defer func(d time.Duration) { dispatchWait = d }(dispatchWait)
 	dispatchWait = 50 * time.Millisecond
 	release := ctl.locks.Lock("a1")

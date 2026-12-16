@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/statefile"
 )
 
 // MaxPerAgent is how many prompts one agent can have waiting.
@@ -42,18 +42,20 @@ type Item struct {
 func (it Item) waiting() bool { return it.Sent == nil }
 
 // Queue is every agent's waiting prompts, in the order they will be sent.
-// Path "" keeps it in memory only (demo mode).
+// Path "" keeps it in memory only (demo mode). Files reads and writes the
+// file (filestore.JSON; nil only with no path).
 type Queue struct {
-	Path string
+	Path  string
+	Files statefile.Store
 
 	mu     sync.Mutex
 	loaded bool
 	items  []Item // per agent, in delivery order
 }
 
-// Open reads the queue at path (none yet is an empty queue).
-func Open(path string) *Queue {
-	q := &Queue{Path: path}
+// Open reads the queue at path through files (none yet is an empty queue).
+func Open(path string, files statefile.Store) *Queue {
+	q := &Queue{Path: path, Files: files}
 	q.mu.Lock()
 	q.load()
 	q.mu.Unlock()
@@ -69,7 +71,7 @@ func (q *Queue) load() {
 		return
 	}
 	var l []Item
-	if filestore.ReadJSON(q.Path, &l) == nil {
+	if q.Files.ReadJSON(q.Path, &l) == nil {
 		q.items = l
 	}
 }
@@ -82,7 +84,7 @@ func (q *Queue) save() error {
 	if l == nil {
 		l = []Item{}
 	}
-	return filestore.WriteJSON(q.Path, l)
+	return q.Files.WriteJSON(q.Path, l)
 }
 
 // Add queues text for agent, last (or first, with front). It returns the

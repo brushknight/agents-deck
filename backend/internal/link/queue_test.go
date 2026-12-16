@@ -6,6 +6,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/server"
@@ -56,7 +57,7 @@ func TestSessionQueue(t *testing.T) {
 	srv, _ := testDeck(t)
 	ctl := &promptCtl{srv: srv}
 	srv.Ctl = ctl
-	srv.Queue = queue.Open("")
+	srv.Queue = queue.Open("", filestore.JSON{})
 	b := start(t, srv, Binary)
 	b.send(hi("board-q"))
 	b.next() // welcome (pending)

@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/server"
@@ -28,7 +29,7 @@ func NewQueueModule(r *runner, d QueueDeps) *QueueModule {
 		queuePath = ""
 	}
 	srv := d.Server
-	srv.Queue = queue.Open(queuePath)
+	srv.Queue = queue.Open(queuePath, filestore.JSON{})
 	d.Deck.Queued = deck.QueuedFunc(srv.Queue.Agents)
 	r.run("prompt queue", srv.RunQueue)
 	return &QueueModule{Queue: srv.Queue}

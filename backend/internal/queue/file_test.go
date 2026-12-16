@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // A prompt-queue.json that doesn't parse is set aside, so the next Add
@@ -14,7 +16,7 @@ import (
 func TestBrokenFileIsSetAside(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "prompt-queue.json")
-	q := Open(path)
+	q := Open(path, filestore.JSON{})
 	q.Add("k3f9a2", "one", "web", false)
 	q.Add("k3f9a2", "two", "web", false)
 	full, err := os.ReadFile(path)
@@ -25,7 +27,7 @@ func TestBrokenFileIsSetAside(t *testing.T) {
 	if err := os.WriteFile(path, cut, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	again := Open(path)
+	again := Open(path, filestore.JSON{})
 	if n := again.Count("k3f9a2"); n != 0 {
 		t.Errorf("read %d prompts from a broken file", n)
 	}
@@ -51,7 +53,7 @@ func TestSaveErrorsAreReturned(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "prompt-queue.json")
-	q := Open(path)
+	q := Open(path, filestore.JSON{})
 	one, _, _ := q.Add("k3f9a2", "one", "web", false)
 	q.Add("k3f9a2", "two", "web", false)
 	if err := os.Chmod(dir, 0o500); err != nil {
@@ -84,7 +86,7 @@ func TestSaveErrorsAreReturned(t *testing.T) {
 		t.Errorf("done: %v, sent %v", err, q.Sent())
 	}
 	os.Chmod(dir, 0o700)
-	if again := Open(path); len(again.Sent()) != 1 || again.Count("k3f9a2") != 1 {
+	if again := Open(path, filestore.JSON{}); len(again.Sent()) != 1 || again.Count("k3f9a2") != 1 {
 		t.Errorf("the file: sent %v, %d waiting", again.Sent(), again.Count("k3f9a2"))
 	}
 }
@@ -93,7 +95,7 @@ func TestSaveErrorsAreReturned(t *testing.T) {
 // loses it when put back, and goes with its agent's queue on a drop.
 func TestSentPrompts(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "prompt-queue.json")
-	q := Open(path)
+	q := Open(path, filestore.JSON{})
 	one, _, _ := q.Add("k3f9a2", "one", "web", false)
 	q.Add("k3f9a2", "two", "web", false)
 	q.Send(one.ID, time.Now())
@@ -103,7 +105,7 @@ func TestSentPrompts(t *testing.T) {
 	if err := q.Typed(one.ID, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	again := Open(path)
+	again := Open(path, filestore.JSON{})
 	if l := again.Sent(); len(l) != 1 || l[0].Typed == nil || l[0].Sent == nil {
 		t.Fatalf("after a restart: %+v", l)
 	}

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 func texts(l []Item) []string {
@@ -29,7 +31,7 @@ func same(a, b []string) bool {
 }
 
 func TestOrderFrontAndCancel(t *testing.T) {
-	q := Open(filepath.Join(t.TempDir(), "prompt-queue.json"))
+	q := Open(filepath.Join(t.TempDir(), "prompt-queue.json"), filestore.JSON{})
 	a, pos, _ := q.Add("k3f9a2", "one", "mcp:boss", false)
 	if pos != 1 || len(a.ID) != 7 || a.ID[0] != 'q' {
 		t.Fatalf("first: %+v %d", a, pos)
@@ -76,20 +78,20 @@ func TestOrderFrontAndCancel(t *testing.T) {
 // A new Queue on the same file (a restarted service) has every prompt, in order.
 func TestSurvivesRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "prompt-queue.json")
-	q := Open(path)
+	q := Open(path, filestore.JSON{})
 	first, _, _ := q.Add("k3f9a2", "one", "mcp:boss", false)
 	q.Add("k3f9a2", "two\nlines", "mcp:boss", false)
 	fi, err := os.Stat(path)
 	if err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("file: %v %v", fi, err)
 	}
-	again := Open(path)
+	again := Open(path, filestore.JSON{})
 	l := again.List("k3f9a2")
 	if got := texts(l); !same(got, []string{"one", "two\nlines"}) || l[0].ID != first.ID || l[0].By != "mcp:boss" || l[0].Queued.IsZero() {
 		t.Fatalf("after restart: %+v", l)
 	}
 	// In memory only: nothing is written.
-	m := Open("")
+	m := Open("", filestore.JSON{})
 	m.Add("a", "x", "web", false)
 	if m.Count("a") != 1 {
 		t.Fatal("memory queue")
@@ -97,7 +99,7 @@ func TestSurvivesRestart(t *testing.T) {
 }
 
 func TestFull(t *testing.T) {
-	q := Open("")
+	q := Open("", filestore.JSON{})
 	for i := range MaxPerAgent {
 		if _, _, err := q.Add("a", "x", "web", i%2 == 0); err != nil {
 			t.Fatal(err)

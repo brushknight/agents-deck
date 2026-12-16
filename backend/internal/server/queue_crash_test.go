@@ -190,7 +190,7 @@ func TestQueueSettlesEverySentPrompt(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "q", "prompt-queue.json")
 	os.MkdirAll(filepath.Dir(path), 0o700)
-	q := queue.Open(path)
+	q := queue.Open(path, filestore.JSON{})
 	old, _, _ := q.Add("k3f9a2", "old", "web", false)
 	cut, _, _ := q.Add("k3f9a2", "cut off", "web", false)
 	q.Add("k3f9a2", "last", "web", false)
@@ -215,12 +215,12 @@ func TestQueueMarkedBeforeTyping(t *testing.T) {
 	finish(s.Store, "k3f9a2")
 	path := filepath.Join(dir, "q", "prompt-queue.json")
 	var at []queue.Item
-	s.Ctl = &errCtl{turnCtl: ctl, before: func() { at = queue.Open(path).Sent() }}
+	s.Ctl = &errCtl{turnCtl: ctl, before: func() { at = queue.Open(path, filestore.JSON{}).Sent() }}
 	s.deliver(time.Now())
 	if len(at) != 1 || at[0].ID != it.ID || at[0].Typed != nil {
 		t.Fatalf("the file while typing: %+v", at)
 	}
-	if l := queue.Open(path).Sent(); len(l) != 1 || l[0].Typed == nil {
+	if l := queue.Open(path, filestore.JSON{}).Sent(); len(l) != 1 || l[0].Typed == nil {
 		t.Fatalf("the file after typing: %+v", l)
 	}
 }

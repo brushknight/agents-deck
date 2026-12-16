@@ -18,6 +18,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	queuefile "github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
@@ -82,7 +83,7 @@ type deck struct {
 
 func newDeck(t *testing.T) *deck {
 	t.Helper()
-	d := &deck{st: store.New(nil, "test", "0"), q: queuefile.Open(filepath.Join(t.TempDir(), "q.json")),
+	d := &deck{st: store.New(nil, "test", "0"), q: queuefile.Open(filepath.Join(t.TempDir(), "q.json"), filestore.JSON{}),
 		now: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}
 	d.st.Add(&store.Entry{A: model.Agent{ID: "a1", Tool: "claude", Status: model.Running}})
 	idle(d.st, "a1")
