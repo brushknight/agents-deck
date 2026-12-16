@@ -250,6 +250,25 @@ What is in now: the bus, with these on it:
   `telegram.Service` answers with the same calls as `/local/telegram` on the unix socket. A bot token
   arrives only in a change's body and never reaches an answer, a refusal, an audit line or the log; only
   a malformed token's bad escape (`invalid URL escape "%zz"`) can show in the refusal, as before.
+- the boards and USB ports pages (`application/services/boards`): the USB ports (`portlist`,
+  `GET /admin/v1/ports`) and an action on one (`portchange`: register, forget, identify, borrow,
+  return), the boards and devices (`devicelist`) and an action on one (`devicechange`: approve, scope,
+  rename, revoke, remove, Wi-Fi, uplink), and the builds made on this computer (`buildlist`). Their
+  firmware commands are the firmware service's. What each one reads and does, and the checks before a
+  firmware job (`services/firmware`'s `Desk` and `Hardware`), are the desk's
+  (`infrastructure/boarddesk`). It reads Deck Link through `ports/out/boardlink`, which holds what the
+  core knows of a link: the boards connected now, the registered ports and their state, an update over
+  Wi-Fi as it goes, and the uplink and image rules; `internal/link` keeps those names as aliases.
+- the rest of the admin page that has a service of its own: agent restarts (`services/agent`,
+  `restart_page.go`: `AgentRestartPageCommand`, `IdleRestartPageCommand` and `restartget`, over
+  `controller.RestartLog`); MCP tokens and pairing codes (`services/device`, `page.go`: `mcpget`,
+  `tokencreate`, `tokenchange`, `paircode`); the CPU page (`services/cpu`: `cpuget`, `cpurelease` and
+  `cpuslow`, over `ports/out/cpumeter`, which `proc` and `infrastructure/cpuguard` answer); the status line
+  (`services/diagnostics`, `status.go`: `systemget`, over `deckfacts.StatusSource`); and the jobs
+  (`services/firmware`, `jobs_page.go`: `joblist`, `jobget`, and `eventswatch`, which lets the caller of
+  `GET /admin/v1/events` in once before the stream starts; the stream asks the status line as that
+  caller). All need `admin` and are marked `Local`. A token's secret and a pairing code are in the answer
+  that makes them and nowhere else: not in a refusal, an audit line or the log.
 - All of these need `admin` and are marked `Local`; the management API sends them as the caller its
   listener checked, and its listener writes their audit line (`server.Audited`), so each keeps one line.
 - Each listener builds the caller it checked, with its scope and surface (`Caller.Holding`): the unix
@@ -440,15 +459,21 @@ downloading and installing is `ports/out/installer`, with `internal/update` as t
 `update.Demo` as the demo's.
 
 The rest of the admin page then sends commands and asks queries. The update page, the service controls
-and the Telegram bridges went first (M04a). Still calling packages from `internal/admin`, and why:
+and the Telegram bridges went first (M04a), then the USB ports and boards pages with their firmware
+checks, which no longer read `internal/link` (M04b), then agent restarts, MCP tokens, pairing, the CPU
+page, the status line and the jobs (M04c). Still calling packages from `internal/admin`, and why:
 
-- the USB ports page (`ports.go`, `follow.go`, `portfile.go`), the boards page (`devices.go`, `fwstatus.go`,
-  `ota.go`, `filefw.go`, `builds.go`) and the firmware checks behind `fwDesk`: they read Deck Link's own
-  types (`link.PortConfig`, `link.LinkInfo`, the hub), so they wait for those types to move behind ports,
-  after T03 (M04b, which also removes `internal/admin -> internal/link` from the allowlist);
-- agent restarts (`restart.go`), MCP tokens (`mcp.go`), pairing a device (`pair`), the CPU page and the
-  status line (`SystemNow`), and the jobs list and its events: each has its service already (agent,
-  device, cpuguard, firmware) and becomes a query or command there (M04c).
+- the Bluetooth page's lists and its add job (`ble.go`): scan and add are commands already, the list of
+  boards nearby and the job around a pairing are next;
+- the firmware catalogue (`GET /admin/v1/firmware`) and the agents and accounts list (`agents.go`),
+  which have no query yet;
+- the adapters the services read through (`deckFacts`, `statusFacts`, `cpuMeter`, `devicePage`,
+  `projectFile`, the settings `Host`), the service controls' (`adminLogin`, `adminCLI`, `adminFolder`,
+  `adminTray`) and the boards desk's `Host` (`boardHost`): they read the deck's fields and other
+  packages, so they go with the composition root. The status line and the report read the desk's rows
+  through one-line forwarders (`deviceRows`, `portRows`);
+- the demo wiring of `serve --demo` (`demo.go`, `demoble.go`): its made-up boards, ports, flasher,
+  release and Bluetooth, wiring too, until the composition root.
 
 Machines (multi-node) are behind the bus too. `application/services/machine` answers `machinelist`
 (`GET /v1/machines`), sends a call for another machine's agent there (`Forward`), and checks a call

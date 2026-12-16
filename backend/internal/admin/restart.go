@@ -5,58 +5,61 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentrestart"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/restartget"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // Restarter restarts agents on their own conversation, so their connectors
 // and tools load again (daemon.Daemon, or demo.Demo with its simulated
 // agents). A restart always resumes the agent's session; it never starts a
-// new one.
-type Restarter interface {
-	Restart(id string, force, dry bool) model.RestartResult
-	RestartIdle(dry bool) []model.RestartResult
-	RestartStatus(id string) model.RestartResult
-}
+// new one. The routes send the agent service's restart commands
+// (services/agent, restart_page.go) as the caller the listener checked.
+type Restarter = controller.RestartLog
+
+// restarts is Restarter as the agent service asks for it.
+func (a *Admin) restarts() controller.RestartLog { return a.Restarter }
 
 // restartAgent: POST /admin/v1/agents/{id}/restart {"force", "dry"}.
 func (a *Admin) restartAgent(w http.ResponseWriter, r *http.Request) {
-	if a.Restarter == nil {
-		writeErr(w, http.StatusNotImplemented, "restarting agents isn't available here")
-		return
-	}
 	var body struct {
 		Force bool `json:"force"`
 		Dry   bool `json:"dry"`
 	}
-	_ = json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body) // optional
-	res := a.Restarter.Restart(r.PathValue("id"), body.Force, body.Dry)
-	writeJSON(w, restartCode(res), res)
+	m := agentrestart.AgentRestartPageCommand{AgentID: r.PathValue("id"), Caller: a.caller(r)}
+	if bus.Check(m) == nil && a.Restarter != nil { // without restarts the answer is 501, the body unread
+		_ = json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body) // optional
+	}
+	m.Force, m.Dry = body.Force, body.Dry
+	if res, ok := send[agentrestart.AgentRestartPageCommand, model.RestartResult](a, w, r, m); ok {
+		writeJSON(w, restartCode(res), res)
+	}
 }
 
 // restartStatus: GET /admin/v1/agents/{id}/restart, the agent's latest restart.
 func (a *Admin) restartStatus(w http.ResponseWriter, r *http.Request) {
-	if a.Restarter == nil {
-		writeErr(w, http.StatusNotImplemented, "restarting agents isn't available here")
-		return
+	q := restartget.RestartGetQuery{AgentID: r.PathValue("id"), Caller: a.caller(r)}
+	if res, ok := ask[restartget.RestartGetQuery, model.RestartResult](a, w, r, q); ok {
+		writeJSON(w, http.StatusOK, res)
 	}
-	res := a.Restarter.RestartStatus(r.PathValue("id"))
-	if res.ID == "" {
-		res = model.RestartResult{ID: r.PathValue("id")}
-	}
-	writeJSON(w, http.StatusOK, res)
 }
 
 // restartIdle: POST /admin/v1/agents/restart-idle {"dry"}.
 func (a *Admin) restartIdle(w http.ResponseWriter, r *http.Request) {
-	if a.Restarter == nil {
-		writeErr(w, http.StatusNotImplemented, "restarting agents isn't available here")
-		return
-	}
 	var body struct {
 		Dry bool `json:"dry"`
 	}
-	_ = json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body)
-	writeJSON(w, http.StatusOK, map[string]any{"results": a.Restarter.RestartIdle(body.Dry)})
+	m := agentrestart.IdleRestartPageCommand{Caller: a.caller(r)}
+	if bus.Check(m) == nil && a.Restarter != nil {
+		_ = json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body)
+	}
+	m.DryRun = body.Dry
+	if res, ok := send[agentrestart.IdleRestartPageCommand, agentsvc.Idle](a, w, r, m); ok {
+		writeJSON(w, http.StatusOK, res)
+	}
 }
 
 // restartCode: 202 restarting, 200 a dry run, 409 skipped, 404 no such

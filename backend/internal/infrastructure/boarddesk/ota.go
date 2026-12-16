@@ -1,4 +1,4 @@
-package admin
+package boarddesk
 
 import (
 	"context"
@@ -7,19 +7,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
 // OTASource is the release catalog as the Deck Link hub reads it for updates
 // over Wi-Fi: the over-the-air images (firmware.Client) and, from the
 // manifest's "types", which Hello types each board's firmware reports.
 type OTASource struct{ *firmware.Client }
-
-var (
-	_ link.FirmwareSource = OTASource{}
-	_ link.BoardTyper     = OTASource{}
-)
 
 // BoardTypes: the Hello types of a board's firmware in the latest release.
 func (s OTASource) BoardTypes(ctx context.Context, board string) ([]string, error) {
@@ -34,14 +29,17 @@ func (s OTASource) BoardTypes(ctx context.Context, board string) ([]string, erro
 	return b.Types, nil
 }
 
+// ErrNoOTA: this build can't update a board over Wi-Fi.
+var ErrNoOTA = errors.New("over-the-air update is not available in this build: plug the board in with a USB cable to update it")
+
 // otaWatch passes the hub's job changes to the job that waits on that board.
 type otaWatch struct {
 	mu   sync.Mutex
-	subs map[string]chan link.FirmwareJob // by device name
+	subs map[string]chan boardlink.FirmwareJob // by device name
 }
 
-// FirmwareChanged is link.Hub.OnFirmware: a board update over Wi-Fi moved on.
-func (a *Admin) FirmwareChanged(j link.FirmwareJob) {
+// FirmwareChanged is the Deck Link hub's OnFirmware: a board update over Wi-Fi moved on.
+func (a *Desk) FirmwareChanged(j boardlink.FirmwareJob) {
 	a.ota.mu.Lock()
 	ch := a.ota.subs[j.Device]
 	a.ota.mu.Unlock()
@@ -54,11 +52,11 @@ func (a *Admin) FirmwareChanged(j link.FirmwareJob) {
 	}
 }
 
-func (a *Admin) watchOTA(device string) (chan link.FirmwareJob, func()) {
-	ch := make(chan link.FirmwareJob, 16)
+func (a *Desk) watchOTA(device string) (chan boardlink.FirmwareJob, func()) {
+	ch := make(chan boardlink.FirmwareJob, 16)
 	a.ota.mu.Lock()
 	if a.ota.subs == nil {
-		a.ota.subs = map[string]chan link.FirmwareJob{}
+		a.ota.subs = map[string]chan boardlink.FirmwareJob{}
 	}
 	a.ota.subs[device] = ch
 	a.ota.mu.Unlock()
@@ -76,10 +74,10 @@ var otaWait = 20 * time.Minute
 
 // runOTA offers the board the version and follows it until it is done,
 // failed, refused or rolled back.
-func (a *Admin) runOTA(ctx context.Context, up func(func(*Job)), device, board, version string) error {
+func (a *Desk) runOTA(ctx context.Context, up func(func(*Job)), device, board, version string) error {
 	ch, stop := a.watchOTA(device)
 	defer stop()
-	if err := a.OTA.OfferFirmware(device, board, version); err != nil {
+	if err := a.p().OTA.OfferFirmware(device, board, version); err != nil {
 		return plainOTAError(err)
 	}
 	up(func(j *Job) {
@@ -100,31 +98,31 @@ func (a *Admin) runOTA(ctx context.Context, up func(func(*Job)), device, board, 
 			pct, msg := otaProgress(fj)
 			up(func(j *Job) { j.Stage, j.Percent, j.Message = fj.State, pct, msg })
 			switch fj.State {
-			case link.FirmwareDone:
+			case boardlink.FirmwareDone:
 				up(func(j *Job) { j.Steps = append(j.Steps, "The board runs "+version) })
 				return nil
-			case link.FirmwareFailed, link.FirmwareRefused, link.FirmwareRolledBack:
+			case boardlink.FirmwareFailed, boardlink.FirmwareRefused, boardlink.FirmwareRolledBack:
 				return errors.New(msg)
 			}
 		}
 	}
 }
 
-func otaProgress(j link.FirmwareJob) (int, string) {
+func otaProgress(j boardlink.FirmwareJob) (int, string) {
 	switch j.State {
-	case link.FirmwareOffered:
+	case boardlink.FirmwareOffered:
 		return 3, "Offered: waiting for the board to start the download"
-	case link.FirmwareDownloading:
+	case boardlink.FirmwareDownloading:
 		return 5 + j.Percent*80/100, "The board is downloading the firmware"
-	case link.FirmwareVerifying:
+	case boardlink.FirmwareVerifying:
 		return 88, "The board is checking the firmware"
-	case link.FirmwareRestarting:
+	case boardlink.FirmwareRestarting:
 		return 94, "The board restarts into the new firmware"
-	case link.FirmwareDone:
+	case boardlink.FirmwareDone:
 		return 100, "Done. The board runs " + j.Version + "."
-	case link.FirmwareRefused:
+	case boardlink.FirmwareRefused:
 		return j.Percent, "The board didn't take the update" + reason(j.Error)
-	case link.FirmwareRolledBack:
+	case boardlink.FirmwareRolledBack:
 		return j.Percent, "The new firmware didn't reach the deck, so the board went back to " + orWord(j.From, "its old firmware") + reason(j.Error)
 	}
 	return j.Percent, "The update didn't work; the board kept its firmware" + reason(j.Error)
@@ -146,15 +144,15 @@ func orWord(s, def string) string {
 
 func plainOTAError(err error) error {
 	switch {
-	case errors.Is(err, link.ErrNoFirmwareSource):
+	case errors.Is(err, boardlink.ErrNoFirmwareSource):
 		return ErrNoOTA
-	case errors.Is(err, link.ErrOnBluetooth):
-		return link.ErrOnBluetooth
-	case errors.Is(err, link.ErrNotOnWifi):
+	case errors.Is(err, boardlink.ErrOnBluetooth):
+		return boardlink.ErrOnBluetooth
+	case errors.Is(err, boardlink.ErrNotOnWifi):
 		return errors.New("the board isn't on Wi-Fi right now: update it over the USB cable")
-	case errors.Is(err, link.ErrNotConnected):
+	case errors.Is(err, boardlink.ErrNotConnected):
 		return errors.New("the board isn't connected: plug it in or bring it back on Wi-Fi")
-	case errors.Is(err, link.ErrUpdating):
+	case errors.Is(err, boardlink.ErrUpdating):
 		return errors.New("the board is already updating")
 	}
 	return err

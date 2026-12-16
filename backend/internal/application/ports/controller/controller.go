@@ -136,6 +136,13 @@ type Restarter interface {
 	RestartIdle(dry bool) []model.RestartResult
 }
 
+// RestartLog is a Restarter that also says how an agent's latest restart
+// went, for the management API (daemon.Daemon, or the demo's agents).
+type RestartLog interface {
+	Restarter
+	RestartStatus(id string) model.RestartResult
+}
+
 // ProjectBook is the project list as MCP changes it. The admin service
 // keeps the list and does every check (admin/projects.go); these tools only
 // pass the arguments on. nil: MCP has no project tools.

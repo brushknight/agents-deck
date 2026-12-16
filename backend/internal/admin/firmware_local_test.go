@@ -134,6 +134,10 @@ func TestFirmwareCommandsRefusedFromTheNetwork(t *testing.T) {
 	if got := entries(t, filepath.Join(r.dir, "firmware-files")); got != files {
 		t.Errorf("a refused file was kept: %d files, had %d", got, files)
 	}
+	// The list is a query on the bus too since M04b: asked from this computer.
+	r.a.Caller = func(*http.Request) access.Caller {
+		return access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
+	}
 	if _, out := r.do(t, "GET", "/admin/v1/firmware/builds", ""); len(out["builds"].([]any)) != 1 {
 		t.Errorf("builds: %v", out)
 	}

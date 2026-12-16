@@ -6,8 +6,8 @@
 // network listener.
 //
 // The checks that read the boards, the ports and the files picked for them
-// (Deck Link's state, the port book) stay with the management API, behind
-// Desk, until M04b leaves it handlers only; this service runs what they
+// (Deck Link's state, the port book) are the boards desk's
+// (infrastructure/boarddesk), behind Desk; this service runs what they
 // allow.
 package firmware
 

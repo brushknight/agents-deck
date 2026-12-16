@@ -55,6 +55,12 @@ func newAdmin(st *store.Store, srv *server.Server, self, logFile string) *admin.
 	return a
 }
 
+// The release catalog is what the hub serves boards on Wi-Fi from.
+var (
+	_ link.FirmwareSource = admin.OTASource{}
+	_ link.BoardTyper     = admin.OTASource{}
+)
+
 // wireAdmin connects the management API to Deck Link and the listeners
 // (serve runs its update checks). demo: made-up boards, ports and releases.
 func wireAdmin(a *admin.Admin, srv *server.Server, hub *link.Hub, links *link.Manager, wifi *link.WifiDefault, network, demo bool) {

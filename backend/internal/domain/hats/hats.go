@@ -94,14 +94,33 @@ func For(folder string, over map[string]Override) *model.Hat {
 
 // Keep is the hats set by hand that count, as read from where they are
 // kept: the valid ones, by clean folder. It is never nil.
+//
+// Two keys can name one folder ("/a/b" and "/a/b/", from a hand-edited
+// file). Then the key already clean wins, as that is the one a set writes;
+// among the others the first in sorted order does. So a folder always wears
+// the same hat, whichever order the keys were read in.
 func Keep(read map[string]Override) map[string]Override {
 	out := map[string]Override{}
+	from := map[string]string{} // clean folder -> the key its hat came from
 	for k, v := range read {
-		if Validate(v.Shape, v.Color) == nil {
-			out[Clean(k)] = v
+		if Validate(v.Shape, v.Color) != nil {
+			continue
 		}
+		c := Clean(k)
+		if prev, ok := from[c]; ok && !wins(k, prev, c) {
+			continue
+		}
+		out[c], from[c] = v, k
 	}
 	return out
+}
+
+// wins says whether key k beats key prev, both naming the clean folder c.
+func wins(k, prev, c string) bool {
+	if (k == c) != (prev == c) {
+		return k == c
+	}
+	return k < prev
 }
 
 // CheckSet says what is wrong with setting a hat for folder (auto: back to
@@ -116,13 +135,19 @@ func CheckSet(folder, shape, color string, auto bool) error {
 	return nil
 }
 
-// Set is all with the hat for folder set (auto: the hand-set one removed).
-// It changes all and returns it; a nil all starts empty.
+// Set is all with the hat for folder set (auto: the hand-set one removed),
+// under its clean key only: other keys that name the same folder go. It
+// changes all and returns it; a nil all starts empty.
 func Set(all map[string]Override, folder, shape, color string, auto bool) map[string]Override {
 	if all == nil {
 		all = map[string]Override{}
 	}
 	folder = Clean(folder)
+	for k := range all { // every other spelling of the folder goes too
+		if k != folder && Clean(k) == folder {
+			delete(all, k)
+		}
+	}
 	if auto {
 		delete(all, folder)
 	} else {

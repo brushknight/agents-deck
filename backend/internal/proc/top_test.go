@@ -66,9 +66,9 @@ func TestGroupCPU(t *testing.T) {
 	got := groupCPU(parsePS(psFixture), agents, 600, 10, 10)
 	want := []CPUUser{
 		{Kind: "agent", Name: "fix the login page", Agent: "a1", Percent: 10, Processes: 5,
-			Commands: []Command{{"go", 5}, {"claude", 3}, {"compile", 2}}},
+			Commands: []Command{{Name: "go", Percent: 5}, {Name: "claude", Percent: 3}, {Name: "compile", Percent: 2}}},
 		{Kind: "program", Name: "Example Browser", Percent: 6, Processes: 2},
-		{Kind: "agent", Name: "write the docs", Agent: "a2", Percent: 0.8, Processes: 1, Commands: []Command{{"claude", 0.8}}},
+		{Kind: "agent", Name: "write the docs", Agent: "a2", Percent: 0.8, Processes: 1, Commands: []Command{{Name: "claude", Percent: 0.8}}},
 		{Kind: "program", Name: "zsh", Percent: 0.5, Processes: 1},
 		{Kind: "deck", Name: "agents deck", Percent: 0.4, Processes: 3},
 	}

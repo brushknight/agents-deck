@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -104,6 +105,16 @@ func TestInstallFileOverWifi(t *testing.T) {
 	}
 	if len(ota.offered) != 0 || len(loc.added) != 0 {
 		t.Fatal("something was sent before the install was confirmed")
+	}
+	// Kept for the install, for this user only.
+	dir := filepath.Join(r.a.DataDir, "firmware-files")
+	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("firmware-files: %v %v", fi.Mode(), err)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, up["file"].(string)+".bin")); err != nil {
+		t.Errorf("the kept file: %v", err)
+	} else if fi.Mode().Perm() != 0o600 {
+		t.Errorf("the kept file: %v", fi.Mode())
 	}
 	code, job := r.do(t, "POST", "/admin/v1/devices/"+dev+"/install-file", `{"file":"`+up["file"].(string)+`"}`)
 	if code != 202 || job["file"] != "firmware.bin" {
