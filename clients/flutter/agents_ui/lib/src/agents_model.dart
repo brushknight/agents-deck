@@ -863,6 +863,18 @@ class AgentsState {
     return null;
   }
 
+  /// Whether [account]'s usage in [tool] is out (its whole week or 5 hours;
+  /// a model's week alone doesn't count: the other models still work).
+  bool accountOut(String tool, String account) {
+    for (final l in limits) {
+      if (l.tool != tool || l.account != account) continue;
+      for (final w in l.windows) {
+        if (w.model.isEmpty && !w.reset && w.out) return true;
+      }
+    }
+    return false;
+  }
+
   /// The account and window closest to running out (its week; a model's
   /// week counts less, the other models still work); null without limits.
   (AgentLimits, LimitWindow)? get worstLimit {

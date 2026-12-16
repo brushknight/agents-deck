@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'agent_detail.dart' show CardBackButton;
+import 'atoms/back_button.dart';
 import 'agents_client.dart';
 import 'agents_model.dart';
 import 'critter.dart';

@@ -15,8 +15,6 @@
 # fails a pull request that adds a line.
 
 # Files in no layer folder.
-lib/src/agent_detail.dart has no layer
-lib/src/agent_detail_pets.dart has no layer
 lib/src/agents_app.dart has no layer
 lib/src/agents_client.dart has no layer
 lib/src/agents_config.dart has no layer
@@ -38,12 +36,8 @@ lib/src/usage_limits.dart has no layer
 lib/src/widgets.dart has no layer
 
 # part files.
-lib/src/agent_detail.dart uses part
-lib/src/agent_detail_pets.dart uses part
 
 # Colours written as numbers outside tokens and art: how many per file.
-lib/src/agent_detail.dart has 6 Color(0x
-lib/src/agent_detail_pets.dart has 21 Color(0x
 lib/src/agents_app.dart has 1 Color(0x
 lib/src/agents_style.dart has 11 Color(0x
 lib/src/critter.dart has 19 Color(0x
@@ -53,59 +47,21 @@ lib/src/theme.dart has 5 Color(0x
 lib/src/usage_limits.dart has 4 Color(0x
 
 # Concept names outside their owner file (docs/ui-concepts.md).
-agent details: AgentDetail in lib/src/agent_detail.dart
-agent details: _AgentDetailState in lib/src/agent_detail.dart
-agent details: _PetsPage in lib/src/agent_detail_pets.dart
-agent details: _overview in lib/src/agent_detail.dart
-agent details: _petHead in lib/src/agent_detail_pets.dart
-agent details: _petOverview in lib/src/agent_detail_pets.dart
-agent details: _petsBuild in lib/src/agent_detail_pets.dart
-agent details: _topBar in lib/src/agent_detail.dart
 agent face and mascot: _CritterIcon in lib/src/usage_limits.dart
-agent face and mascot: _PetDesignBox in lib/src/agent_detail_pets.dart
-agent face and mascot: _petZone in lib/src/agent_detail_pets.dart
 agent tile: AgentTile in lib/src/agents_app.dart
 agent tile: _AgentTileState in lib/src/agents_app.dart
-answer options: _options in lib/src/agent_detail.dart
-answer options: _permissionButton in lib/src/agent_detail.dart
-answer options: _questionRow in lib/src/agent_detail.dart
-back button: CardBackButton in lib/src/agent_detail.dart
-back button: _ChevronPainter in lib/src/agent_detail.dart
-back button: _back in lib/src/agent_detail.dart
-back button: _petBack in lib/src/agent_detail_pets.dart
 card frame: CardMorph in lib/src/widgets.dart
 card frame: CardMorphState in lib/src/widgets.dart
-card frame: _card in lib/src/agent_detail.dart
-card frame: _petCard in lib/src/agent_detail_pets.dart
-eyebrow label: _label in lib/src/agent_detail.dart
-eyebrow label: _pLabel in lib/src/agent_detail_pets.dart
-hat picker: _hatPicker in lib/src/agent_detail.dart
-level bar: _pBar in lib/src/agent_detail_pets.dart
 needs you (the rule): NeedsYou in lib/src/attention.dart
 needs you (the rule): onNeedsYou in lib/src/attention.dart
 needs you (the rule): wantsAttention in lib/src/attention.dart
 needs you screen: AttentionScreen in lib/src/attention_screen.dart
 pairing card (desk panel setup): AgentsPairingCard in lib/src/agents_app.dart
-pet view: _levelBox in lib/src/agent_detail_pets.dart
-pet view: _petNext in lib/src/agent_detail_pets.dart
-pet view: _petPath in lib/src/agent_detail_pets.dart
-pet view: _petTiles in lib/src/agent_detail_pets.dart
-pet view: _petView in lib/src/agent_detail_pets.dart
-prompt panel (permission, question, input): _input in lib/src/agent_detail.dart
-prompt panel (permission, question, input): _permission in lib/src/agent_detail.dart
-prompt panel (permission, question, input): _petInput in lib/src/agent_detail_pets.dart
-prompt panel (permission, question, input): _petPermission in lib/src/agent_detail_pets.dart
-prompt panel (permission, question, input): _petQuestion in lib/src/agent_detail_pets.dart
-prompt panel (permission, question, input): _question in lib/src/agent_detail.dart
 segmented bar: TickBar in lib/src/widgets.dart
-segmented bar: _ContextSegments in lib/src/agent_detail_pets.dart
 segmented bar: _Segments in lib/src/usage_limits.dart
 segmented bar: _TicksPainter in lib/src/widgets.dart
 status words: agentMetaLine in lib/src/agents_model.dart
 status words: agentPillLabel in lib/src/agents_model.dart
-subagent rows: SubagentRows in lib/src/agent_detail.dart
-subagent rows: _Lead in lib/src/agent_detail.dart
-subagent rows: _SubagentLine in lib/src/agent_detail.dart
 usage corner: UsageCorner in lib/src/usage_limits.dart
 usage rows: UsageContextRow in lib/src/usage_limits.dart
 usage rows: UsageOutLine in lib/src/usage_limits.dart

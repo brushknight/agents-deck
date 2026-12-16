@@ -124,11 +124,11 @@ void main() {
   ) async {
     await pumpBoard(tester);
     await open(tester, 'checkout-api');
-    expect(find.byKey(const Key('agent-pets-card')), findsOneWidget);
+    expect(find.byKey(const Key('agent-card')), findsOneWidget);
     // Only one mascot: the pet.
     expect(
       find.descendant(
-        of: find.byKey(const Key('agent-pets-card')),
+        of: find.byKey(const Key('agent-card')),
         matching: find.byType(CritterSprite),
       ),
       findsNothing,
@@ -423,34 +423,152 @@ void main() {
     expect(name.data, a['title']);
     expect(name.style!.fontSize, lessThan(56));
     expect(find.text('please tidy the export tables'), findsOneWidget);
-    // With two accounts: which one it runs in, beside the status; moving
-    // it to the other is for the browser.
+    // With two accounts: which one it runs in, and one line over the
+    // buttons to continue in the other.
     // A working agent: at the end of the last prompt's row, the square and
     // the name only.
     expect(find.byKey(const Key('agent-account')), findsNothing);
     expect(find.byKey(const Key('agent-account-name')), findsOneWidget);
     expect(find.text('personal'), findsOneWidget);
-    expect(find.text('CONTINUE ON WORK'), findsNothing);
+    expect(find.text('CONTINUE ON WORK'), findsOneWidget);
+    expect(find.text('stops it, continues in work'), findsOneWidget);
     // No clock on this page.
     expect(find.byType(HudClock), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('pets off: the critter page as before', (tester) async {
+  Future<void> pumpDemo(WidgetTester tester, FakeAgentsSource source) async {
     tester.view.physicalSize = const Size(720, 720);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: AgentsApp(source: FakeAgentsSource.demo(), animate: false),
-        ),
+        home: Scaffold(body: AgentsApp(source: source, animate: false)),
       ),
     );
     await tester.pump();
+  }
+
+  testWidgets('no pet: the critter stands in the pet\'s place, at its size', (
+    tester,
+  ) async {
+    await pumpDemo(tester, FakeAgentsSource.demo());
     await open(tester, 'checkout-api');
-    expect(find.byKey(const Key('agent-pets-card')), findsNothing);
-    expect(find.byKey(const Key('agent-hat')), findsOneWidget);
-    expect(find.text('tokens out'), findsOneWidget);
+    // The same page as with a pet.
+    final card = find.byKey(const Key('agent-card'));
+    expect(card, findsOneWidget);
+    expect(find.byKey(const Key('agent-title')), findsOneWidget);
+    expect(find.byKey(const Key('agent-doing')), findsOneWidget);
+    // In the pet's square, top left, with "tap: hat" in its corner.
+    final critter = find.byKey(const Key('agent-hat'));
+    expect(critter, findsOneWidget);
+    expect(tester.getSize(critter), const Size(144, 132));
+    expect(
+      tester.getTopLeft(critter) - tester.getTopLeft(card),
+      const Offset(36, 32),
+    );
+    expect(
+      find.descendant(of: critter, matching: find.byType(CritterSprite)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: critter, matching: find.text('TAP: HAT')),
+      findsOneWidget,
+    );
+    // No pet: no hearts, no level, no pet page.
+    expect(find.byType(PetSprite), findsNothing);
+    expect(find.byType(PetHearts), findsNothing);
+    expect(find.byKey(const Key('agent-pet-level')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('no pet: tapping the critter opens the hat picker', (
+    tester,
+  ) async {
+    final source = FakeAgentsSource.demo();
+    await pumpDemo(tester, source);
+    await open(tester, 'checkout-api');
+    await tester.tap(find.byKey(const Key('agent-hat')));
+    await tester.pump();
+    final picker = find.byKey(const Key('hat-picker'));
+    expect(picker, findsOneWidget);
+    // In the page's square language: its card, the critter boxed, "HAT",
+    // the name in the serif, the folder it is for.
+    expect(find.byKey(const Key('agent-card')), findsOneWidget);
+    expect(find.text('HAT'), findsOneWidget);
+    expect(find.text('SHAPE'), findsOneWidget);
+    expect(find.text('COLOUR'), findsOneWidget);
+    expect(
+      find.textContaining('for ~/dev/checkout-api · every agent there'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('agent-doing')), findsNothing);
+    await tester.tap(find.byKey(const Key('hat-shape-crown')));
+    await tester.pump();
+    expect(source.calls.last.$1, 'hat');
+    expect(source.calls.last.$3, {'shape': 'crown', 'color': 'blue'});
+    await tester.tap(find.byKey(const Key('hat-done')));
+    await tester.pump();
+    expect(picker, findsNothing);
+    expect(find.byKey(const Key('agent-doing')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('no pet, needs you: the critter boxed, still opens the hats', (
+    tester,
+  ) async {
+    await pumpDemo(tester, FakeAgentsSource.demo());
+    await open(tester, 'infra-network');
+    // The permission on the page's orange card.
+    expect(find.text('IT ASKS · PERMISSION'), findsOneWidget);
+    expect(find.text('Run this command?'), findsOneWidget);
+    final critter = find.byKey(const Key('agent-hat'));
+    final box = tester.widget<Container>(
+      find.descendant(of: critter, matching: find.byType(Container)).first,
+    );
+    expect(box.color, const Color(0xFF0A0A0A));
+    await tester.tap(critter);
+    await tester.pump();
+    expect(find.byKey(const Key('hat-picker')), findsOneWidget);
+  });
+
+  testWidgets('no folder: no hat to pick, no hint', (tester) async {
+    final json = FakeAgentsSource.demo().toJson();
+    ((json['agents'] as List).first as Map<String, dynamic>)['cwd'] = '';
+    await pumpDemo(tester, FakeAgentsSource.fromState(json));
+    await open(tester, 'checkout-api');
+    expect(find.text('TAP: HAT'), findsNothing);
+    await tester.tap(find.byKey(const Key('agent-hat')));
+    await tester.pump();
+    expect(find.byKey(const Key('hat-picker')), findsNothing);
+  });
+
+  testWidgets('free text: asked here, typed at the terminal', (tester) async {
+    final json = FakeAgentsSource.demo().toJson();
+    final a = (json['agents'] as List).cast<Map<String, dynamic>>().firstWhere(
+      (a) => a['id'] == '4uthfl',
+    );
+    a['waiting'] = {
+      'id': 'p30',
+      'kind': 'input',
+      'title': 'what should the release be called?',
+      'detail': 'it goes in the changelog heading',
+      'context': 'input · ~/dev/auth-flow',
+      'options': <Object>[],
+    };
+    final source = FakeAgentsSource.fromState(json);
+    await pumpDemo(tester, source);
+    await open(tester, 'auth-flow');
+    expect(find.text('IT ASKS · INPUT'), findsOneWidget);
+    expect(find.text('What should the release be called?'), findsOneWidget);
+    expect(find.text('it goes in the changelog heading'), findsOneWidget);
+    expect(find.text('type the answer at the terminal'), findsOneWidget);
+    expect(find.byKey(const Key('agent-send')), findsNothing);
+    await tester.tap(find.byKey(const Key('agent-focus')));
+    await tester.pump();
+    expect(source.calls.last.$1, 'focus');
+    expect(source.calls.last.$2, '4uthfl');
+    expect(find.text('OPENED'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
   });
 }
