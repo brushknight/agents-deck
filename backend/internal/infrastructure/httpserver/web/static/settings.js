@@ -9,10 +9,15 @@ import { h, sv, put, svgNode } from './atoms/dom.js';
 import { icon } from './atoms/icon.js';
 import { setSprite, petNode, setPet as drawPet } from './atoms/sprite.js';
 import { LimitRow } from './molecules/LimitRow.js';
-import { TOOL_NAMES, acctColor, agentName, askOf } from './rules/agent.js';
+import { TOOL_NAMES, agentName, askOf } from './rules/agent.js';
+import { acctColor } from './atoms/swatch.js';
 import { plural, cap } from './rules/words.js';
 import { ago, whenText } from './rules/time.js';
 import { AgentDetails } from './organisms/AgentDetails.js';
+import { onClient, api } from './data/client.js'; // api: the map's own writes (map.js) until it moves (UB11)
+import * as queries from './data/queries.js';
+import * as commands from './data/commands.js';
+import { deckEvents, adminEvents } from './data/events.js';
 
 const PAGES = ['home', 'agents', 'map', 'telegram', 'boards', 'network', 'general', 'updates', 'troubleshoot', 'about'];
 const SCOPES = [
@@ -96,10 +101,6 @@ const S = {
 
 const $ = (sel, el = document) => el.querySelector(sel);
 
-class ApiError extends Error {
-  constructor(status, msg, data) { super(msg); this.status = status; this.data = data || {}; }
-}
-
 let connOK = true;
 function setConn(ok, why) {
   const changed = connOK !== ok;
@@ -112,30 +113,9 @@ function setConn(ok, why) {
   if (changed) drawTop();
 }
 
-async function api(method, path, body) {
-  let r;
-  try {
-    r = await fetch(path, {
-      method, credentials: 'same-origin', cache: 'no-store',
-      headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-  } catch (e) {
-    setConn(false);
-    throw new ApiError(0, "The service isn't answering. It may be restarting.");
-  }
-  if (r.status === 401) { showExpired(); throw new ApiError(401, 'Your session ended.'); }
-  setConn(true);
-  const text = await r.text();
-  let data = null;
-  if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
-  if (!r.ok) {
-    let msg = (data && data.error) || r.statusText || 'Something went wrong';
-    if (r.status === 404 && path.startsWith('/admin/') && !(data && data.error)) msg = 'This service is too old for Settings: update agents deck.';
-    throw new ApiError(r.status, msg, data);
-  }
-  return data;
-}
+// The one HTTP client (data/client.js) says here when the service stops or
+// starts answering, and when the session ends.
+onClient({ connection: (ok) => setConn(ok), expired: () => showExpired() });
 
 function showExpired() {
   if (APP) $('#expired p').textContent = 'Close this window and open Settings again from the agents deck icon.';
@@ -395,13 +375,8 @@ const hasUpdate = (d) => d.status && (d.status.state === 'update' || d.status.st
 // ---- data ------------------------------------------------------------------------------
 
 async function load(what) {
-  const paths = {
-    system: '/admin/v1/system', settings: '/admin/v1/settings', devices: '/admin/v1/devices',
-    ports: '/admin/v1/ports', update: '/admin/v1/update', agents: '/admin/v1/agents', diag: '/admin/v1/diagnostics',
-    live: '/v1/live', state: '/v1/state', telegram: '/admin/v1/telegram', projects: '/admin/v1/projects', accounts: '/v1/accounts', mcp: '/admin/v1/mcp', bt: '/admin/v1/bluetooth', btBoards: '/admin/v1/bluetooth/boards', jobList: '/admin/v1/jobs', cpu: '/admin/v1/cpu',
-  };
   try {
-    const r = await api('GET', paths[what]);
+    const r = await queries.read(what);
     S[what] = what === 'accounts' ? (r?.accounts || []) : r;
     if (what === 'system' || what === 'settings') showConfigProblem(r?.configProblem);
     if (what === 'state' && r?.server?.time) setSkew(Date.parse(r.server.time) - Date.now());
@@ -512,7 +487,7 @@ const topWindow = () => ((S.system?.platform || '').startsWith('darwin') ? 'abou
 // cpuRelease is Send them now: queued prompts go in although the computer
 // is busy, until it is calm again.
 const cpuRelease = (el) => busy(el, async () => {
-  S.system.cpu = await api('POST', '/admin/v1/cpu/release');
+  S.system.cpu = await commands.cpuRelease();
   showSystem(S.system);
   updateDeck();
 }, 'Sending the queued prompts');
@@ -609,7 +584,7 @@ function usingTheMost() {
   if (!c) return null;
   if (!S.cpuTopAt || Date.now() - S.cpuTopAt > 30000) {
     S.cpuTopAt = Date.now();
-    api('GET', '/admin/v1/cpu?top=6').then((r) => { S.cpuTop = r?.top; if (S.page === 'agents') draw(false); }).catch(() => {});
+    queries.cpuTop().then((r) => { S.cpuTop = r?.top; if (S.page === 'agents') draw(false); }).catch(() => {});
   }
   const top = S.cpuTop;
   const rule = h('div', { class: 'rule' }, h('h2', {}, 'Using the most'), h('span', { class: 'm' }, `${topWindow()} · 100% = every core`));
@@ -623,7 +598,7 @@ function usingTheMost() {
   if (!users.length) return [rule, blk(h('div', { class: 'row thin' }, h('span', { class: 'sub' }, top ? 'Nothing uses the CPU right now.' : 'Looking…')))];
   const byYou = (id) => (c.slowedByYou ? c.slowedByYou.includes(id) : !!agentsList().find((x) => x.id === id)?.slowedByYou);
   const act = (path, id, text, done) => btn(text, (e) => busy(e.currentTarget, async () => {
-    S.system.cpu = await api('POST', `/admin/v1/cpu/${path}/${encodeURIComponent(id)}`);
+    S.system.cpu = await commands.cpuAgent(path, id);
     showSystem(S.system);
     draw(true);
   }, done), '', { 'data-k': `cpu-${path}:${id}` });
@@ -734,7 +709,7 @@ async function saveSched(el) {
   el.disabled = true;
   el.setAttribute('aria-busy', 'true');
   try {
-    const r = await api('PATCH', '/admin/v1/settings', { cpuGuard: { schedule: { on: true, blocks: s.blocks } } });
+    const r = await commands.settingsPatch({ cpuGuard: { schedule: { on: true, blocks: s.blocks } } });
     S.settings = r.settings;
     S.sched = null;
     toast('Saved');
@@ -869,7 +844,7 @@ function seeHatch(a) {
   setTimeout(async () => {
     hatching.set(a.id, 0);
     try {
-      await post(a, 'pet/hatch');
+      await commands.petHatch(a.id);
       bornUntil.set(a.id, Date.now() + 1500);
     } catch (ex) { if (ex.status !== 409 && ex.status !== 401) toast(ex.message, true); }
     await load('state');
@@ -979,7 +954,7 @@ function wireDrop(el, slot, id) {
     el.classList.remove('drop');
     const target = slot ?? agentsList().find((a) => a.id === id)?.slot;
     if (!canDrop(id) || target == null) return;
-    try { await api('POST', `/v1/agents/${encodeURIComponent(dragId)}/move`, { slot: target }); } catch (ex) { if (ex.status !== 401) toast(ex.message, true); }
+    try { await commands.agentMove(dragId, target); } catch (ex) { if (ex.status !== 401) toast(ex.message, true); }
     await load('state');
     updateDeck();
   });
@@ -1247,7 +1222,7 @@ function fillDeck() {
   const lost = agentsList().filter((a) => a.lost);
   put(deck.strip, summaryStrip(), cpuBlock(), lost.length ? h('div', { class: 'blk lostbar' }, h('div', { class: 'row thin' },
     h('span', { class: 'txt grow' }, `${lost.length === 1 ? 'One agent was' : `${say(lost.length)} agents were`} lost with tmux. Restore brings ${lost.length === 1 ? 'it' : 'them'} back where ${lost.length === 1 ? 'it' : 'they'} stopped.`),
-    btn('Restore all', (e) => busy(e.currentTarget, async () => { await api('POST', '/v1/restore', {}); await load('state'); updateDeck(); }, 'Restoring'), 'p', { 'data-k': 'restore-all' }))) : null);
+    btn('Restore all', (e) => busy(e.currentTarget, async () => { await commands.restoreAll(); await load('state'); updateDeck(); }, 'Restoring'), 'p', { 'data-k': 'restore-all' }))) : null);
   const need = agentsList().filter(needsYou);
   const tgn = tgNeeds();
   const ready = readyRows();
@@ -1386,7 +1361,7 @@ function drawEmptyDeck() {
       : h('p', { class: 'txt' }, 'Projects are the folders your agents work in. Add one, then start agents in it from here.'),
     h('div', { class: 'actions' }, projects.length ? link(`Start in ${projects[0].name}`, `#start/0/${encodeURIComponent(projects[0].name)}`, 'p') : null, link('Add a project', '#agents/projects', projects.length ? '' : 'p')));
   const add = live.length ? sec('Or add a Claude session', `${live.length} running elsewhere`, null, blk(...live.map((s) => row(s.title || s.folder || 'Claude session', `${s.background ? 'in the background' : 'in a terminal'} · ${ago(s.started)}`, [
-    btn('Add', (e) => busy(e.currentTarget, async () => { await api('POST', `/v1/live/${encodeURIComponent(s.sessionId)}/add`, {}); await loadAll('state', 'live'); draw(true); }, 'Added to the deck'), '', { 'aria-label': `Add ${s.title || s.folder || 'this session'} to the deck` }),
+    btn('Add', (e) => busy(e.currentTarget, async () => { await commands.liveAdd(s.sessionId); await loadAll('state', 'live'); draw(true); }, 'Added to the deck'), '', { 'aria-label': `Add ${s.title || s.folder || 'this session'} to the deck` }),
   ], { name: true })))) : null;
   deck = null;
   return [h('header', { class: 'hd row2 lead-row' }, critter({ pose: 'idle', hat: { shape: 'propeller', color: 'blue' }, body: '#7A776F', cut: '#1A1A18', centre: true }),
@@ -1419,8 +1394,9 @@ function drawPanel() {
 // commands as functions.
 
 let agentView = null; // { id, details, side, crumbs, back, tg }
-const sending = new Map(); // prompt id -> { key, status }
-const post = (a, path, body) => api('POST', `/v1/agents/${encodeURIComponent(a.id)}/${path}`, body);
+// The answers on their way, kept here so a redraw and the other view of the
+// agent (the sidebar, its page) show them: prompt id -> { key, status }.
+const sending = new Map();
 
 // queueOf: an agent's queued prompts. They are read again when the count,
 // its status or the CPU guard changes; the details redraw when they come.
@@ -1432,7 +1408,7 @@ function queueOf(a) {
   q = { sig, items: a.queued ? q?.items || [] : [], error: '' };
   queues.set(a.id, q);
   if (a.queued) {
-    api('GET', `/v1/agents/${encodeURIComponent(a.id)}/queue`).then((r) => { if (queues.get(a.id) === q) { q.items = r?.queue || []; redrawAgent(); } },
+    queries.agentQueue(a.id).then((r) => { if (queues.get(a.id) === q) { q.items = r?.queue || []; redrawAgent(); } },
       (ex) => { if (ex.status !== 401 && queues.get(a.id) === q) { q.error = `Queued prompts: ${ex.message}`; redrawAgent(); } });
   }
   return q;
@@ -1443,15 +1419,15 @@ const redrawAgent = () => { syncBar(); if (S.page === 'agent') updateAgent(); };
 function agentCmd(a) {
   const reload = async () => { await load('state'); updateDeck(); };
   return {
-    focus: () => post(a, 'focus', {}),
-    resume: () => post(a, 'resume', {}),
-    interrupt: () => post(a, 'interrupt', {}),
-    answer: (promptId, key) => post(a, 'answer', { promptId, key }),
-    prompt: async (body) => { const r = await post(a, 'prompt', body); if (r?.status === 'queued') await reload(); return r; },
+    focus: () => commands.agentFocus(a.id),
+    resume: () => commands.agentResume(a.id),
+    interrupt: () => commands.agentInterrupt(a.id),
+    answer: (promptId, key) => commands.agentAnswer(a.id, promptId, key),
+    prompt: async (body) => { const r = await commands.agentPrompt(a.id, body); if (r?.status === 'queued') await reload(); return r; },
     cancelQueued: async (it) => {
       let gone = false;
       try {
-        await api('POST', `/v1/agents/${encodeURIComponent(a.id)}/queue/${encodeURIComponent(it.id)}/cancel`);
+        await commands.queueCancel(a.id, it.id);
       } catch (ex) {
         if (ex.status !== 404) throw ex;
         gone = true;
@@ -1461,9 +1437,9 @@ function agentCmd(a) {
       return gone;
     },
     releaseQueue: (el) => cpuRelease(el),
-    handoff: (account) => post(a, 'handoff', { account }),
-    dismiss: () => post(a, 'dismiss', {}),
-    hat: async (body) => { await post(a, 'hat', body); await reload(); },
+    handoff: (account) => commands.agentHandoff(a.id, account),
+    dismiss: () => commands.agentDismiss(a.id),
+    hat: async (body) => { await commands.agentHat(a.id, body); await reload(); },
     // From the page, its pet opens in the sidebar over Home.
     openPet: () => { if (S.page === 'agent') { pendingPet = a.id; location.hash = `#home/${encodeURIComponent(a.id)}`; } else openPet(true); },
     close: closeBar,
@@ -1473,7 +1449,8 @@ function agentCmd(a) {
 // detailsProps: what AgentDetails draws an agent from.
 const detailsProps = (a, wide) => ({
   agent: a, wide, accounts: S.accounts || [], queue: queueOf(a), held: !!S.system?.cpu?.hold, machine: machine(),
-  limits: limitsOf(a), outUntil: outUntil(a), panel: !!S.panel, ...hatchFx(a), sending, cmd: agentCmd(a),
+  limits: limitsOf(a), outUntil: outUntil(a), panel: !!S.panel, ...hatchFx(a),
+  sent: a.waiting ? sending.get(a.waiting.id) : null, onSending: (id, s) => { if (s) sending.set(id, s); else sending.delete(id); }, cmd: agentCmd(a),
   telegram: wide ? agentView?.tg : null, fullHref: `#agent/${encodeURIComponent(a.id)}`,
 });
 
@@ -1569,7 +1546,8 @@ function openPet(on) {
   b.pet = on ? b.id : '';
   b.petSig = '';
   syncBar();
-  (on ? b.pane.querySelector('[data-k="pet-back"]') : b.body.querySelector('[data-k="bar-pet"]'))?.focus({ preventScroll: true });
+  if (on) b.pane.querySelector('[data-k="pet-back"]')?.focus({ preventScroll: true });
+  else b.details?.focusPet();
 }
 const petOpen = () => !!bar?.pet && bar.pet === bar.id && bar.el.classList.contains('petv');
 
@@ -1679,7 +1657,7 @@ function syncBar() {
     b.body.replaceWith(b.details.el);
     b.body = b.details.el;
     b.el.querySelector('.abin').scrollTop = 0;
-    if (hadFocus) b.body.querySelector('h2')?.focus({ preventScroll: true });
+    if (hadFocus) b.details.focus();
   } else b.details.update(props);
   const pet = !!b.pet && !!a.pet; // pets turned off: back to the chat
   b.el.classList.toggle('petv', pet);
@@ -1766,11 +1744,11 @@ function drawStart() {
           const b = e.currentTarget;
           b.disabled = true;
           try {
-            const r = await api('POST', `/admin/v1/projects/${encodeURIComponent(p.name)}/start`, { prompt: st.prompt, tool, account: tool === 'claude' ? account : '', folder });
+            const r = await commands.projectStart(p.name, { prompt: st.prompt, tool, account: tool === 'claude' ? account : '', folder });
             S.startForm = null;
             if (slot != null && r?.id) {
               for (let i = 0; i < 20 && !agentsList().some((x) => x.id === r.id); i++) { await new Promise((res) => setTimeout(res, 250)); await load('state'); }
-              await api('POST', `/v1/agents/${encodeURIComponent(r.id)}/move`, { slot }).catch(() => null);
+              await commands.agentMove(r.id, slot).catch(() => null);
             }
             toast(`Started in ${p.name}`);
             location.hash = r?.id ? `#agent/${encodeURIComponent(r.id)}` : '#home';
@@ -1788,7 +1766,7 @@ function drawStart() {
   if (live.length) {
     main.append(sec('Or add a Claude session', `${live.length} running elsewhere`, null, blk(...live.map((x) => row(x.title || x.folder || 'Claude session', `${x.background ? 'in the background' : 'in a terminal'} · started ${ago(x.started)}`, [
       btn('Add', (e) => busy(e.currentTarget, async () => {
-        await api('POST', `/v1/live/${encodeURIComponent(x.sessionId)}/add`, slot != null ? { slot } : {});
+        await commands.liveAdd(x.sessionId, slot);
         await load('state');
         location.hash = '#home';
       }, 'Added to the deck'), '', { 'aria-label': `Add ${x.title || x.folder || 'this session'} to the deck` }),
@@ -1814,7 +1792,7 @@ function rcard(vis, eyebrow, title, meta, acts, cls = '') {
 }
 
 async function installApp(el) {
-  const j = await busy(el, () => api('POST', '/admin/v1/update/apply', {}));
+  const j = await busy(el, () => commands.updateApply());
   if (j?.id) { putJob(j); S.appJob = j.id; await load('update'); draw(true); }
 }
 
@@ -1837,7 +1815,7 @@ function newPortCard(p) {
 // ---- General -----------------------------------------------------------------------------
 
 async function patchSettings(body, btnEl) {
-  const r = await busy(btnEl, () => api('PATCH', '/admin/v1/settings', body));
+  const r = await busy(btnEl, () => commands.settingsPatch(body));
   if (!r) return;
   S.settings = r.settings;
   if (r.message) toast(r.message);
@@ -1893,7 +1871,7 @@ function drawGeneral() {
   const cli = s.cli || {};
   const cliBtn = cli.canChange
     ? btn(cli.installed ? 'Remove' : 'Install', (e) => busy(e.currentTarget, async () => {
-      S.settings.cli = await api('POST', '/admin/v1/cli', { installed: !cli.installed });
+      S.settings.cli = await commands.cliInstall(!cli.installed);
       draw();
     }, cli.installed ? 'Removed the agentctl command' : 'Installed the agentctl command'), cli.installed ? '' : 'p')
     : null;
@@ -1975,7 +1953,7 @@ function drawAgents() {
     const where = s.background ? 'in the background' : 'in a terminal';
     rows.push(row(s.title || s.folder || 'Claude session', `Claude Code · started ${ago(s.started)} · ${where}`, [
       btn('Add to deck', (e) => busy(e.currentTarget, async () => {
-        await api('POST', `/v1/live/${encodeURIComponent(s.sessionId)}/add`, {});
+        await commands.liveAdd(s.sessionId);
         await load('live'); draw();
       }, 'Added to the deck'), '', { 'aria-label': `Add ${s.title || s.folder || 'this session'} to the deck` }),
     ], { name: true, pic: h('span', { class: 'face' }, critter({ pose: 'idle', body: '#7A776F', cut: '#141412', centre: true })) }));
@@ -1989,11 +1967,11 @@ function drawAgents() {
     sw.style.background = (HAT_COLORS[ac.color] || HAT_COLORS.ink)[0];
     acc.push(row(ac.name, `${plural(ac.agents, 'agent')} · $${ac.costUsd.toFixed(2)} on the deck`, [
       ac.default ? chip('New agents start here') : btn('Start here', (e) => busy(e.currentTarget, async () => {
-        await api('POST', `/admin/v1/accounts/${encodeURIComponent(ac.name)}/default`, {});
+        await commands.accountDefault(ac.name);
         await load('agents'); draw();
       }, `New agents start in ${ac.name}`), '', { 'aria-label': `Start new agents in ${ac.name}` }),
       btn('Colour', (e) => busy(e.currentTarget, async () => {
-        await api('POST', `/admin/v1/accounts/${encodeURIComponent(ac.name)}/color`, { color: next });
+        await commands.accountColor(ac.name, next);
         await load('agents'); draw();
       }), '', { 'aria-label': `Colour of ${ac.name}: ${ac.color}. Change to ${next}` }),
     ], { name: true, pic: sw }));
@@ -2041,9 +2019,9 @@ function projectForm(accs) {
     b.disabled = true;
     const body = { name: f.name, folders: f.folders.map((x) => x.trim()).filter(Boolean), tool: f.tool || '', account: f.tool && f.tool !== 'claude' ? '' : (f.account || ''), hat: f.hat || null };
     try {
-      const r = editing ? await api('POST', `/admin/v1/projects/${encodeURIComponent(editing)}/update`, body) : await api('POST', '/admin/v1/projects', body);
+      const r = editing ? await commands.projectUpdate(editing, body) : await commands.projectCreate(body);
       // Agents in a project wear its hat: it is each of its folders' hat.
-      if (r?.hat) for (const folder of projFolders(r)) await api('POST', '/v1/hats', { folder, shape: r.hat.shape, color: r.hat.color }).catch(() => null);
+      if (r?.hat) for (const folder of projFolders(r)) await commands.folderHat(folder, r.hat).catch(() => null);
       S.projForm = null; S.open.project = '';
       await load('projects');
       toast(editing ? 'Saved' : `Added ${r.name}`);
@@ -2074,7 +2052,7 @@ function projectForm(accs) {
       btn('Cancel', () => { S.projForm = null; S.open.project = ''; draw(true); }),
       editing ? h('span', { class: 'sp' }) : null,
       editing ? btn('Remove', (e) => busy(e.currentTarget, async () => {
-        await api('POST', `/admin/v1/projects/${encodeURIComponent(editing)}/remove`, {});
+        await commands.projectRemove(editing);
         S.projForm = null; S.open.project = '';
         await load('projects'); draw(true);
       }, `Removed ${editing}`), 'd') : null));
@@ -2086,7 +2064,7 @@ async function loadToday() {
   const id = S.today?.id;
   if (!id) return;
   try {
-    const day = await api('GET', `/admin/v1/projects/${encodeURIComponent(id)}/today`);
+    const day = await queries.projectToday(id);
     if (S.today?.id === id) S.today = { id, day };
   } catch (e) {
     if (S.today?.id === id) S.today = { id, day: S.today.day, err: e.message };
@@ -2150,15 +2128,15 @@ function projectsSection(accs) {
     const name = cwd.split('/').filter(Boolean).pop() || cwd;
     rows.push(row(name, `${tilde(cwd)} · seen on the deck`, [
       btn('Keep it', (e) => busy(e.currentTarget, async () => {
-        await api('POST', '/admin/v1/projects', { name: name.slice(0, 40), folder: cwd });
+        await commands.projectCreate({ name: name.slice(0, 40), folder: cwd });
         await load('projects'); draw(true);
       }, `Added ${name}`), '', { 'aria-label': `Keep ${name} as a project` }),
       list.length ? pickSel(`Add ${name} to a project`, list.map((p) => ({ value: p.name, text: p.name })), '', async (v) => {
         const p = list.find((x) => x.name === v);
         if (!p) return;
         try {
-          await api('POST', `/admin/v1/projects/${encodeURIComponent(p.name)}/update`, { ...p, folders: [...(p.folders?.length ? p.folders : [p.folder]), cwd], path: undefined, paths: undefined });
-          if (p.hat) await api('POST', '/v1/hats', { folder: cwd, shape: p.hat.shape, color: p.hat.color }).catch(() => null);
+          await commands.projectUpdate(p.name, { ...p, folders: [...(p.folders?.length ? p.folders : [p.folder]), cwd], path: undefined, paths: undefined });
+          if (p.hat) await commands.folderHat(cwd, p.hat).catch(() => null);
           toast(`Added to ${p.name}`);
         } catch (ex) { toast(ex.message); }
         await load('projects'); draw(true);
@@ -2240,7 +2218,7 @@ function mcpSection() {
           const b = e.currentTarget;
           b.disabled = true;
           try {
-            const r = await api('POST', '/admin/v1/mcp/tokens', { name: $('#mcp-name').value.trim(), scope: n.scope });
+            const r = await commands.mcpTokenCreate($('#mcp-name').value.trim(), n.scope);
             S.mcpNew = r;
             await load('mcp');
             draw(true);
@@ -2260,11 +2238,11 @@ function mcpSection() {
         t.revoked ? chip('Revoked', 'off st') : chip(scopeWords(t.scope), 'acc st'),
         t.revoked
           ? btn('Remove', (e) => busy(e.currentTarget, async () => {
-            await api('POST', `/admin/v1/mcp/tokens/${encodeURIComponent(t.name)}/remove`, {});
+            await commands.mcpTokenRemove(t.name);
             await load('mcp'); draw();
           }, 'Removed'), '', { 'aria-label': `Remove ${t.name}` })
           : btn('Revoke', (e) => busy(e.currentTarget, async () => {
-            await api('POST', `/admin/v1/mcp/tokens/${encodeURIComponent(t.name)}/revoke`, {});
+            await commands.mcpTokenRevoke(t.name);
             await load('mcp'); draw();
           }, 'Revoked: it stops working now'), 'd', { 'aria-label': `Revoke ${t.name}` }),
       ], { name: true, off: t.revoked, pic: ico('key') });
@@ -2276,7 +2254,7 @@ function mcpSection() {
 // ---- devices: actions --------------------------------------------------------------------
 
 async function deviceAction(d, action, body, btnEl, okMsg) {
-  const r = await busy(btnEl, () => api('POST', `/admin/v1/devices/${encodeURIComponent(d.id)}/${action}`, body), okMsg);
+  const r = await busy(btnEl, () => commands.deviceAction(d.id, action, body), okMsg);
   await loadAll('devices', 'system');
   showSystem(S.system);
   if (action === 'remove' && r !== undefined && S.page === 'board' && S.arg === d.id) { location.hash = d.kind === 'network' ? '#network' : '#boards'; return r; }
@@ -2289,7 +2267,7 @@ async function deviceAction(d, action, body, btnEl, okMsg) {
 async function updateDevice(d, btnEl) {
   const st = d.status || d.update || {};
   const body = st.source === 'local' ? { source: 'local', version: st.latest || st.version } : {};
-  const job = await busy(btnEl, () => api('POST', `/admin/v1/devices/${encodeURIComponent(d.id)}/update`, body));
+  const job = await busy(btnEl, () => commands.deviceAction(d.id, 'update', body));
   if (job && job.id) {
     putJob(job);
     location.hash = `#flash/${job.id}`;
@@ -2313,7 +2291,7 @@ function wifiForm(d, onDone) {
           const b = e.currentTarget;
           b.disabled = true;
           try {
-            const r = await api('POST', `/admin/v1/devices/${encodeURIComponent(d.id)}/wifi`, { ssid: $(`#${CSS.escape(ssidId)}`).value.trim(), password: $(`#${CSS.escape(pwId)}`).value });
+            const r = await commands.deviceWifi(d.id, $(`#${CSS.escape(ssidId)}`).value.trim(), $(`#${CSS.escape(pwId)}`).value);
             S.open.wifi = '';
             toast(r?.message || 'Sent');
             if (onDone) await onDone();
@@ -2396,13 +2374,8 @@ async function uploadFile(t, f) {
   draw(true);
   if (f.size > MAX_FILE) { st.stage = 'error'; st.error = 'The file is bigger than 32 MB, more than any board\'s flash.'; draw(true); return; }
   try {
-    const r = await fetch(`${t.base}/firmware-file`, {
-      method: 'POST', credentials: 'same-origin', cache: 'no-store',
-      headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(f.name) }, body: f,
-    });
-    if (r.status === 401) { showExpired(); delete S.file[t.key]; return; }
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || r.statusText);
+    const data = await commands.firmwareFileSend(t.base, f);
+    if (data === undefined) { delete S.file[t.key]; return; } // the session ended
     Object.assign(st, { stage: 'confirm', up: data, version: data.version || '' });
   } catch (e) {
     st.stage = 'error';
@@ -2418,9 +2391,9 @@ async function installFile(t, st, btnEl) {
   st.error = '';
   const job = await busy(btnEl, async () => {
     try {
-      return await api('POST', `${t.base}/install-file`, t.port ? { file: st.up.file } : { file: st.up.file, version });
+      return await commands.firmwareFileInstall(t.base, t.port ? { file: st.up.file } : { file: st.up.file, version });
     } catch (e) {
-      if (e.status === 409 && e.data.job) return api('GET', `/admin/v1/jobs/${encodeURIComponent(e.data.job)}`);
+      if (e.status === 409 && e.data.job) return queries.job(e.data.job);
       st.error = e.message;
       draw(true);
       return undefined;
@@ -2485,7 +2458,7 @@ function portWords(p) {
 }
 
 async function portAction(p, action, body, btnEl, okMsg) {
-  const r = await busy(btnEl, () => api('POST', `/admin/v1/ports/${encodeURIComponent(p.id)}/${action}`, body), okMsg);
+  const r = await busy(btnEl, () => commands.portAction(p.id, action, body), okMsg);
   await loadAll('ports', 'system');
   showSystem(S.system);
   draw(true);
@@ -2943,7 +2916,7 @@ function signal(rssi) {
 const labelOf = (id) => (S.devices?.devices || []).find((d) => d.id === id)?.name || id;
 
 async function btScan(on, el) {
-  await busy(el, () => api('POST', '/admin/v1/bluetooth/scan', { on })); // a refusal says why in a toast
+  await busy(el, () => commands.bluetoothScan(on)); // a refusal says why in a toast
   await loadAll('bt', 'btBoards');
   draw(true);
 }
@@ -2955,7 +2928,7 @@ async function btAddFor(d, el) {
   S.btFind[d.id] = true;
   draw(true);
   try {
-    if (!S.bt.scanning) await api('POST', '/admin/v1/bluetooth/scan', { on: true });
+    if (!S.bt.scanning) await commands.bluetoothScan(true);
     for (let i = 0; i < 24; i++) {
       await loadAll('bt', 'btBoards');
       const b = (S.btBoards?.boards || []).find((x) => x.device === d.id);
@@ -2981,9 +2954,9 @@ async function btAddBoard(b, el) {
   let job;
   try {
     if (el) el.disabled = true;
-    job = await api('POST', `/admin/v1/bluetooth/boards/${encodeURIComponent(b.id)}/add`, { scope });
+    job = await commands.bluetoothAdd(b.id, scope);
   } catch (e) {
-    if (e.status === 409 && e.data.job) job = await api('GET', `/admin/v1/jobs/${encodeURIComponent(e.data.job)}`).catch(() => null);
+    if (e.status === 409 && e.data.job) job = await queries.job(e.data.job).catch(() => null);
     else if (e.status !== 401) toast(e.message, true);
   } finally {
     if (el && el.isConnected) el.disabled = false;
@@ -3017,7 +2990,7 @@ function addFlow(b, j) {
       list.append(h('li', { class: st }, h('i', { 'aria-hidden': 'true' }), text, st === 'cur' ? h('span', { class: 'sr' }, '(now)') : null));
     });
     box.append(list, h('div', { class: 'actions' },
-      btn('Cancel', (e) => busy(e.currentTarget, () => api('POST', `/admin/v1/jobs/${encodeURIComponent(j.id)}/cancel`, {})), '', { 'data-k': `btc-${b.id}` })));
+      btn('Cancel', (e) => busy(e.currentTarget, () => commands.jobCancel(j.id)), '', { 'data-k': `btc-${b.id}` })));
   } else if (j.state === 'done') {
     box.append(h('p', { class: 'txt', role: 'status' }, j.message || `${b.name} is one of your boards now.`),
       h('div', { class: 'actions' }, btn('Done', close, 'p', { 'data-k': `btd-${b.id}` })));
@@ -3089,7 +3062,7 @@ async function nbIdentify() {
   nb.step = 2; nb.identity = null; nb.error = null; nb.looking = true;
   draw();
   try {
-    nb.identity = await api('POST', `/admin/v1/ports/${encodeURIComponent(nb.port)}/identify`, {});
+    nb.identity = await commands.portIdentify(nb.port);
     const id = nb.identity;
     const offers = nbOffers(id);
     if (id.board) nb.choice = id.board.board;
@@ -3139,7 +3112,7 @@ function newerVersion(a, b) {
 async function nbInstall(btnEl, offer) {
   const nb = S.nb;
   const body = offer && offer.source === 'local' ? { board: offer.board, version: offer.version, source: 'local' } : { board: nb.choice };
-  const job = await busy(btnEl, () => api('POST', `/admin/v1/ports/${encodeURIComponent(nb.port)}/flash`, body));
+  const job = await busy(btnEl, () => commands.portFlash(nb.port, body));
   if (job && job.id) {
     putJob(job);
     nb.job = job.id;
@@ -3164,7 +3137,7 @@ function drawNewBoard() {
         note('Yes lets agents deck open this port and look at the board. It never opens a port you haven\'t said yes to.'),
         h('div', { class: 'actions' },
           btn('Yes, it\'s mine', async (e) => {
-            const r = await busy(e.currentTarget, () => api('POST', `/admin/v1/ports/${encodeURIComponent(p.id)}/register`, {}));
+            const r = await busy(e.currentTarget, () => commands.portRegister(p.id));
             if (!r) return;
             await load('ports');
             nbIdentify();
@@ -3308,7 +3281,7 @@ function drawFlash() {
         h('div', { class: 'txt', role: 'status' }, j.message),
         note('The board keeps showing your agents while it downloads. If the new firmware doesn\'t reach the deck, it goes back to the old one by itself.')]));
       out.push(otaSteps(j));
-      out.push(h('div', { class: 'actions' }, btn('Stop following', (e) => busy(e.currentTarget, () => api('POST', `/admin/v1/jobs/${encodeURIComponent(j.id)}/cancel`, {})))));
+      out.push(h('div', { class: 'actions' }, btn('Stop following', (e) => busy(e.currentTarget, () => commands.jobCancel(j.id)))));
     } else if (j.state === 'done') {
       out.push(otaSteps(j));
       out.push(doneBlock(j.message, [backBtn('p')]));
@@ -3354,13 +3327,13 @@ function drawFlash() {
     out.push(bootHelp([
       link('Back to Boards', '#boards'),
       j.port && j.kind === 'flash' && !j.file ? btn('Try again', async (e) => {
-        const job = await busy(e.currentTarget, () => api('POST', `/admin/v1/ports/${encodeURIComponent(j.port)}/flash`,
+        const job = await busy(e.currentTarget, () => commands.portFlash(j.port,
           j.source === 'local' ? { board: j.board, version: j.version, source: 'local' } : { board: j.board, version: j.version }));
         if (job?.id) { putJob(job); if (S.nb) S.nb.job = job.id; location.hash = `#flash/${job.id}`; }
       }, 'p') : null,
     ]));
   } else {
-    out.push(bootHelp([btn('Stop', (e) => busy(e.currentTarget, () => api('POST', `/admin/v1/jobs/${encodeURIComponent(j.id)}/cancel`, {})), '', { 'data-k': 'flash-stop' })]));
+    out.push(bootHelp([btn('Stop', (e) => busy(e.currentTarget, () => commands.jobCancel(j.id)), '', { 'data-k': 'flash-stop' })]));
   }
   return out;
 }
@@ -3398,7 +3371,7 @@ function drawNetwork() {
         const b = e.currentTarget;
         b.disabled = true;
         try {
-          const r = await api('PATCH', '/admin/v1/settings', { wifi: { ssid: $('#ssid').value.trim(), password: $('#pw').value, send: true } });
+          const r = await commands.settingsPatch({ wifi: { ssid: $('#ssid').value.trim(), password: $('#pw').value, send: true } });
           S.settings = r.settings;
           const n = (r.sent || []).length;
           toast(n ? `Saved and sent to ${plural(n, 'board')} on USB or Bluetooth` : 'Saved. Boards get it when they\'re plugged in or on Bluetooth.');
@@ -3469,7 +3442,7 @@ function phones(s) {
         h('div', { class: 'field' }, h('span', { class: 'kl' }, 'It may'), seg('What it may do', SCOPES.slice(0, 2), scope, (v) => { S.pairing.scope = v; S.pairing.name = $('#pair-name').value; draw(); }, { key: 'pair-scope' }))),
       h('div', { class: 'actions' },
         btn('Make a code', async (e) => {
-          const r = await busy(e.currentTarget, () => api('POST', '/admin/v1/pair', { name: $('#pair-name').value.trim(), scope }));
+          const r = await busy(e.currentTarget, () => commands.pair($('#pair-name').value.trim(), scope));
           if (r) { S.pairing = { code: r }; draw(); }
         }, 'p'),
         btn('Cancel', () => { S.pairing = null; draw(); }))));
@@ -3501,7 +3474,7 @@ function phones(s) {
 }
 
 async function restartService(btnEl) {
-  const r = await busy(btnEl, () => api('POST', '/admin/v1/restart', {}));
+  const r = await busy(btnEl, () => commands.restart());
   if (r) {
     toast(r.message);
     setTimeout(() => refresh(true), 4000);
@@ -3557,7 +3530,7 @@ function drawUpdates() {
       if (r) { await load('update'); draw(); }
     }),
     btn('Check now', (e) => busy(e.currentTarget, async () => {
-      S.update = await api('POST', '/admin/v1/update/check', {});
+      S.update = await commands.updateCheck();
       S.laterUpdate = '';
       draw();
     }, () => (S.update.state === 'none' ? 'Up to date' : `Found ${S.update.version}`)), '', { 'data-k': 'check-now' }),
@@ -3606,7 +3579,7 @@ function drawTroubleshoot() {
       }, 'p'),
     ], { name: true, pic: ico('copy') })));
   if (S.showReport) out.push(h('pre', { class: 'report', id: 'report', tabindex: '0' }, d.report));
-  const openData = (e) => busy(e.currentTarget, () => api('POST', '/admin/v1/open-data-folder', {}));
+  const openData = (e) => busy(e.currentTarget, () => commands.openDataFolder());
   const logSec = sec('Latest from the log', 'problems in red', null);
   logSec.querySelector('.rule').append(h('button', { type: 'button', class: 'btn link small', onclick: openData }, 'Open the log folder →'));
   if (!d.log.length) {
@@ -3689,7 +3662,7 @@ async function loadMap() {
   if (mapLoading) { mapNext = true; return; }
   mapLoading = true;
   try {
-    const m = await api('GET', '/v1/map');
+    const m = await queries.deckMap();
     if (S.page === 'map') mapView?.setData(m);
   } catch (e) {
     if (e.status !== 401) toast(`The map didn't load: ${e.message}`, true);
@@ -3753,7 +3726,7 @@ const tgOpen = (b) => !!b.agent && !!tgAgent(b.agent) && tgAgent(b.agent).status
 
 // tgPost runs one op; the answer's bridge replaces the one on the page.
 async function tgPost(op, body = {}, btnEl = null, okMsg = null) {
-  const r = await busy(btnEl, () => api('POST', '/admin/v1/telegram', { op, ...body }), okMsg);
+  const r = await busy(btnEl, () => commands.telegram(op, body), okMsg);
   if (r !== undefined) { await load('telegram'); draw(true); }
   return r;
 }
@@ -3844,7 +3817,7 @@ async function tgCheck(btnEl) {
   t.checking = true; t.err = '';
   draw(true);
   try {
-    const r = await api('POST', '/admin/v1/telegram', { op: 'setup', token });
+    const r = await commands.telegram('setup', { token });
     input.value = '•'.repeat(Math.min(token.length, 46)); // dots only: the token is gone from the page
     t.bot = r; t.code = r.pairCode || ''; t.until = Date.parse(r.pairUntil) || Date.now() + TG_PAIR_MIN * 60000;
     await load('telegram');
@@ -3895,7 +3868,7 @@ function tgPairView(b) {
   const out = Date.now() > t.until;
   const code = h('div', { class: `term tgcode${out ? ' old' : ''}` }, h('span', { class: 'bigcode' }, h('span', { class: 'p' }, '/start'), ` ${tgShowCode(t.code)}`));
   const fresh = async (e) => {
-    const r = await busy(e.currentTarget, () => api('POST', '/admin/v1/telegram', { op: 'pair', bridge: b.id }));
+    const r = await busy(e.currentTarget, () => commands.telegram('pair', { bridge: b.id }));
     if (r) { t.code = r.pairCode || ''; t.until = Date.parse(r.pairUntil) || Date.now() + TG_PAIR_MIN * 60000; await load('telegram'); draw(true); }
   };
   const body = out ? [
@@ -4084,7 +4057,7 @@ function tgAsk() {
   let box;
   if (t.ask.kind === 'approve') {
     const yes = async (e) => {
-      const r = await busy(e.currentTarget, () => api('POST', '/admin/v1/telegram', { op: 'approve', bridge: b.id, chat: String(c.chatId) }), `${name} approved`);
+      const r = await busy(e.currentTarget, () => commands.telegram('approve', { bridge: b.id, chat: String(c.chatId) }), `${name} approved`);
       if (r === undefined) return;
       t.ask = null;
       await load('telegram');
@@ -4137,7 +4110,7 @@ function tgAlerts(b) {
         h('span', { class: 'sub' }, `${first ? `${hhmm(new Date(first))} to ` : ''}${hhmm(new Date(x.last))}${x.ignoredUntil ? ` · ignored until ${tgUntil(x.ignoredUntil)}` : ''}`));
     }
     const acts = x.key === 'bot' ? [btn('New code', async (e) => {
-      const r = await busy(e.currentTarget, () => api('POST', '/admin/v1/telegram', { op: 'pair', bridge: b.id }));
+      const r = await busy(e.currentTarget, () => commands.telegram('pair', { bridge: b.id }));
       if (r) { Object.assign(S.tg, { step: 2, bot: r, code: r.pairCode || '', until: Date.parse(r.pairUntil) || Date.now() + TG_PAIR_MIN * 60000 }); await load('telegram'); draw(true); }
     }, '', { 'data-k': `tg-alert-code:${b.id}` })] : [];
     acts.push(btn('Acknowledge', ack(x), 'p', { 'data-k': `tg-ack:${x.key}` }));
@@ -4350,7 +4323,7 @@ function tgStates(b) {
     out.push(tgCard('Not paired yet', 'mut', tgLine(tgBot(b), chip('not paired', 'off', 'dot')),
       h('p', { class: 'txt' }, 'The token works, but no one has sent the pairing code. Until then the bot answers no one.'),
       tgActs(btn('Pair', async (e) => {
-        const r = await busy(e.currentTarget, () => api('POST', '/admin/v1/telegram', { op: 'pair', bridge: b.id }));
+        const r = await busy(e.currentTarget, () => commands.telegram('pair', { bridge: b.id }));
         if (r) { Object.assign(t, { step: 2, bot: r, code: r.pairCode || '', until: Date.parse(r.pairUntil) || Date.now() + TG_PAIR_MIN * 60000 }); await load('telegram'); draw(true); }
       }, 'p', { 'data-k': 'tg-pair' }))));
   }
@@ -4400,7 +4373,7 @@ function tgHere(holder, a) {
   holder.hidden = false;
   const here = list.find((b) => b.agent === a.id);
   const link = async (b, el) => {
-    const r = await busy(el, () => api('POST', '/admin/v1/telegram', { op: 'link', bridge: b.id, agent: a.id }), (x) => `${tgBot(b)} → ${agentName(a)}${x.delivered ? `: ${plural(x.delivered, 'held batch', 'held batches')} delivered` : ''}`);
+    const r = await busy(el, () => commands.telegram('link', { bridge: b.id, agent: a.id }), (x) => `${tgBot(b)} → ${agentName(a)}${x.delivered ? `: ${plural(x.delivered, 'held batch', 'held batches')} delivered` : ''}`);
     if (r) { await load('telegram'); set(null); }
   };
   const pickBridge = (b, el) => (b.agent && tgOpen(b) ? set({ mode: 'confirm', bridge: b.id }) : link(b, el));
@@ -4415,7 +4388,7 @@ function tgHere(holder, a) {
     kids = h('div', { class: 'tgherebox' }, h('span', { class: 'eyebrow acc2' }, 'Unlink'),
       h('p', { class: 'txt' }, `Unlink ${tgBot(here)} from ${agentName(a)}? The bot stays paired. Until you link it again, what ${tgUser(here)} sends is held and the bot says so.`),
       tgActs(btn('Keep it', () => set(null), '', { 'data-k': 'tg-keep' }), btn('Unlink', async (e) => {
-        if (await busy(e.currentTarget, () => api('POST', '/admin/v1/telegram', { op: 'unlink', bridge: here.id }), `${tgBot(here)} unlinked`)) { await load('telegram'); set(null); }
+        if (await busy(e.currentTarget, () => commands.telegram('unlink', { bridge: here.id }), `${tgBot(here)} unlinked`)) { await load('telegram'); set(null); }
       }, 'd', { 'data-k': 'tg-unlink-yes' })));
   } else if (st?.mode === 'pick') {
     const group = h('div', { class: 'opts', role: 'radiogroup', 'aria-label': 'Bridge' });
@@ -4519,7 +4492,7 @@ async function route(initial) {
     const opening = !S.arg && arg;
     S.arg = arg;
     if (S.panel) updatePanel(); else updateDeck();
-    if (opening) bar?.el.querySelector('h2')?.focus({ preventScroll: true });
+    if (opening) bar?.details?.focus();
     else if (!arg) document.querySelector(`.tile[data-id="${CSS.escape(bar?.id || '')}"]`)?.focus({ preventScroll: true });
     return;
   }
@@ -4551,7 +4524,7 @@ async function route(initial) {
   drawTop();
   if (changed) $('#main').scrollTop = 0;
   if (page === 'flash' && arg && !S.jobs[arg]) {
-    try { S.jobs[arg] = await api('GET', `/admin/v1/jobs/${encodeURIComponent(arg)}`); } catch (e) { S.errors.job = e; }
+    try { S.jobs[arg] = await queries.job(arg); } catch (e) { S.errors.job = e; }
   }
   await loadAll(...needs(page), ...extras(page));
   if (page === 'agents') await loadToday();
@@ -4595,35 +4568,31 @@ setInterval(async () => {
 
 // ---- the deck's live state -----------------------------------------------------------------
 
-// The service sends its whole state on every change (/v1/events); the deck,
-// an agent's page and the counts follow it, at most once a frame.
-let stateES = null, stateQueued = false;
-function listenState() {
-  if (stateES) stateES.close();
-  stateES = new EventSource('/v1/events');
-  stateES.addEventListener('state', (e) => {
-    try { S.state = JSON.parse(e.data); } catch (x) { return; }
-    if (S.state?.server?.time) setSkew(Date.parse(S.state.server.time) - Date.now());
-    if (stateQueued) return;
-    stateQueued = true;
-    requestAnimationFrame(() => {
-      stateQueued = false;
-      showSystem(S.system);
-      if (['home', 'agent'].includes(S.page) && !S.panel) updateDeck();
-      else if (S.page === 'map') { mapView?.render(); syncBar(); }
-      else if (S.page === 'home' && S.panel) updatePanel();
-    });
+// The service sends its whole state on every change (/v1/events, through
+// data/events.js); the deck, an agent's page and the counts follow it, at
+// most once a frame.
+let stateQueued = false;
+deckEvents.on('state', (state) => {
+  S.state = state;
+  if (S.state?.server?.time) setSkew(Date.parse(S.state.server.time) - Date.now());
+  if (stateQueued) return;
+  stateQueued = true;
+  requestAnimationFrame(() => {
+    stateQueued = false;
+    showSystem(S.system);
+    if (['home', 'agent'].includes(S.page) && !S.panel) updateDeck();
+    else if (S.page === 'map') { mapView?.render(); syncBar(); }
+    else if (S.page === 'home' && S.panel) updatePanel();
   });
-  stateES.addEventListener('traffic', (e) => { // one message between agents: a comet on its line
-    if (S.page !== 'map' || !mapView) return;
-    try { mapView.comet(JSON.parse(e.data)); } catch (x) { /* ignore */ }
-  });
-  stateES.addEventListener('map', (e) => { // the links or the positions changed
-    if (S.page !== 'map' || !mapView) return;
-    try { mapView.setData(JSON.parse(e.data)); } catch (x) { /* ignore */ }
-  });
-  stateES.onerror = () => { if (stateES.readyState === EventSource.CLOSED) setTimeout(listenState, 3000); };
-}
+});
+deckEvents.on('traffic', (m) => { // one message between agents: a comet on its line
+  if (S.page !== 'map' || !mapView) return;
+  try { mapView.comet(m); } catch (x) { /* ignore */ }
+});
+deckEvents.on('map', (m) => { // the links or the positions changed
+  if (S.page !== 'map' || !mapView) return;
+  try { mapView.setData(m); } catch (x) { /* ignore */ }
+});
 
 // Keys on the deck: Esc goes back to the tiles, 1 to 9 answer the agent
 // that asks, ← and → turn the deck's pages.
@@ -4637,8 +4606,9 @@ document.addEventListener('keydown', (e) => {
     if ((S.page === 'agent' || S.page === 'start') && !typing) location.hash = '#home';
     return;
   }
-  if (!typing && S.page === 'agent' && agentView?.details && /^[1-9]$/.test(e.key)) { e.preventDefault(); agentView.details.answer(e.key); }
-  if (!typing && barPage() && bar?.id && bar.details && /^[1-9]$/.test(e.key)) { e.preventDefault(); bar.details.answer(e.key); }
+  // A digit is taken only while the agent asks: answer says so.
+  if (!typing && S.page === 'agent' && agentView?.details && /^[1-9]$/.test(e.key) && agentView.details.answer(e.key)) e.preventDefault();
+  if (!typing && barPage() && bar?.id && bar.details && /^[1-9]$/.test(e.key) && bar.details.answer(e.key)) e.preventDefault();
   if (!typing && barPage() && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); barStep(e.key === 'ArrowRight' ? 1 : -1); return; }
   const inSwitch = document.activeElement?.getAttribute('role') === 'radio' && !document.activeElement.closest('.pager, .pvbar');
   if (!typing && S.page === 'home' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !inSwitch && !byProject()) {
@@ -4662,28 +4632,18 @@ document.addEventListener('keydown', (e) => {
 
 // ---- live job progress -----------------------------------------------------------------------
 
-let es = null;
-function listen() {
-  if (es) es.close();
-  es = new EventSource('/admin/v1/events');
-  es.addEventListener('system', (e) => { try { showSystem(JSON.parse(e.data)); setConn(true); } catch (x) { /* ignore */ } });
-  // A chat asked, was approved or denied, or an alert opened or closed.
-  es.addEventListener('telegram', async () => { await Promise.all([load('telegram'), load('state')]); showSystem(S.system); if (['telegram', 'home'].includes(S.page)) draw(true); });
-  es.addEventListener('job', (e) => {
-    let j;
-    try { j = JSON.parse(e.data); } catch (x) { return; }
-    putJob(j);
-    if (S.page === 'flash' && S.arg === j.id) draw();
-    if ((S.page === 'boards' || S.page === 'board') && j.device && j.state === 'running') draw(false);
-    if (j.kind === 'bluetooth-add' && (S.page === 'boards' || S.page === 'board') && Object.values(S.btAdd).includes(j.id)) draw(true);
-    if (j.kind === 'app-update' && j.state === 'failed') toast(`The update didn't install: ${j.error}`, true);
-    if ((S.page === 'updates' || S.page === 'home') && j.kind === 'app-update') draw(true);
-    if (j.state !== 'running' && ['boards', 'board', 'updates', 'home'].includes(S.page)) refresh(true);
-  });
-  es.onerror = () => {
-    if (es.readyState === EventSource.CLOSED) setTimeout(listen, 3000);
-  };
-}
+adminEvents.on('system', (sys) => { try { showSystem(sys); setConn(true); } catch (x) { /* ignore */ } });
+// A chat asked, was approved or denied, or an alert opened or closed.
+adminEvents.on('telegram', async () => { await Promise.all([load('telegram'), load('state')]); showSystem(S.system); if (['telegram', 'home'].includes(S.page)) draw(true); });
+adminEvents.on('job', (j) => {
+  putJob(j);
+  if (S.page === 'flash' && S.arg === j.id) draw();
+  if ((S.page === 'boards' || S.page === 'board') && j.device && j.state === 'running') draw(false);
+  if (j.kind === 'bluetooth-add' && (S.page === 'boards' || S.page === 'board') && Object.values(S.btAdd).includes(j.id)) draw(true);
+  if (j.kind === 'app-update' && j.state === 'failed') toast(`The update didn't install: ${j.error}`, true);
+  if ((S.page === 'updates' || S.page === 'home') && j.kind === 'app-update') draw(true);
+  if (j.state !== 'running' && ['boards', 'board', 'updates', 'home'].includes(S.page)) refresh(true);
+});
 
 // ---- start ------------------------------------------------------------------------------------
 
@@ -4706,6 +4666,6 @@ setInterval(() => refresh(false), 4000);
   showSystem(sys);
   if (new URLSearchParams(location.search).has('panel')) S.panel = true;
   await route(true);
-  listen();
-  listenState();
+  adminEvents.open();
+  deckEvents.open();
 })();

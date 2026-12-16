@@ -1,0 +1,60 @@
+// The one HTTP client: every request the dashboard makes to the service goes
+// through here (queries.js reads, commands.js writes). It draws nothing: the
+// page says how to show a lost connection and an ended session (onClient).
+
+export class ApiError extends Error {
+  constructor(status, msg, data) { super(msg); this.status = status; this.data = data || {}; }
+}
+
+// What the page does when the service stops or starts answering, and when
+// the session ends (401). Until the page sets them, nothing.
+const hooks = { connection: () => {}, expired: () => {} };
+
+// onClient: the page's handlers: connection(ok) and expired().
+export function onClient({ connection, expired }) {
+  if (connection) hooks.connection = connection;
+  if (expired) hooks.expired = expired;
+}
+
+// api sends one request and resolves to the JSON answer (null when empty).
+// A failure is an ApiError: status 0 when the service isn't answering, the
+// service's own error message otherwise.
+export async function api(method, path, body) {
+  let r;
+  try {
+    r = await fetch(path, {
+      method, credentials: 'same-origin', cache: 'no-store',
+      headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (e) {
+    hooks.connection(false);
+    throw new ApiError(0, "The service isn't answering. It may be restarting.");
+  }
+  if (r.status === 401) { hooks.expired(); throw new ApiError(401, 'Your session ended.'); }
+  hooks.connection(true);
+  const text = await r.text();
+  let data = null;
+  if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
+  if (!r.ok) {
+    let msg = (data && data.error) || r.statusText || 'Something went wrong';
+    if (r.status === 404 && path.startsWith('/admin/') && !(data && data.error)) msg = 'This service is too old for Settings: update agents deck.';
+    throw new ApiError(r.status, msg, data);
+  }
+  return data;
+}
+
+// upload sends a file as it is (a firmware image) and resolves to the JSON
+// answer, or to undefined when the session ended. A network failure rejects with
+// the browser's TypeError; a refusal with an Error that has the service's
+// message.
+export async function upload(path, file) {
+  const r = await fetch(path, {
+    method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) }, body: file,
+  });
+  if (r.status === 401) { hooks.expired(); return undefined; }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}

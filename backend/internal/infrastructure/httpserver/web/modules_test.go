@@ -2,8 +2,10 @@ package web_test
 
 import (
 	"io/fs"
+	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,22 +15,43 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/web"
 )
 
-var importRe = regexp.MustCompile(`(?m)^\s*(?:import|export)\s[^;]*?\bfrom\s+'([^']+)'`)
+// importRe: a static import or re-export, with or without names, in either
+// quote style, over several lines: import x from './a.js', import { a,
+// b } from "./a.js", import './a.js', export * from './a.js'.
+var importRe = regexp.MustCompile(`(?m)^\s*(?:import|export)\b(?:[^;'"]*?\bfrom)?\s*['"]([^'"]+)['"]`)
 
-// imports: the files a script imports, as paths in the static folder.
-func imports(t *testing.T, name string) []string {
+// dynamicImportRe: import(...), which no guard can follow. The scripts import
+// statically only.
+var dynamicImportRe = regexp.MustCompile(`\bimport\s*\(`)
+
+// commentRe: line comments (after a space or at a line's start) and block
+// comments, which the guards don't read.
+var commentRe = regexp.MustCompile(`/\*(?s:.*?)\*/|(?m:(?:^|[ \t])//.*$)`)
+
+// source: a script without its comments.
+func source(t *testing.T, name string) string {
 	t.Helper()
 	b, err := fs.ReadFile(web.Static(), name)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return commentRe.ReplaceAllString(string(b), "")
+}
+
+// imports: the files a script imports, as paths in the static folder.
+func imports(t *testing.T, name string) []string {
+	t.Helper()
+	src := source(t, name)
 	var out []string
-	for _, m := range importRe.FindAllStringSubmatch(string(b), -1) {
+	for _, m := range importRe.FindAllStringSubmatch(src, -1) {
 		if !strings.HasPrefix(m[1], "./") && !strings.HasPrefix(m[1], "../") {
 			t.Errorf("%s imports %q: imports are relative, with their .js", name, m[1])
 			continue
 		}
 		out = append(out, path.Join(path.Dir(name), m[1]))
+	}
+	if dynamicImportRe.MatchString(src) {
+		t.Errorf("%s uses import(): imports are static, so the layer guard can read them", name)
 	}
 	return out
 }
@@ -76,45 +99,129 @@ func TestModulesServed(t *testing.T) {
 	})
 }
 
-// The layers (docs/frontend.md): rules, atoms, molecules and organisms each
-// import only their own layer and the ones below; the art (deck-core.js,
-// pets.js) sits under them all. None of them imports the page (settings.js)
-// or talks to the service: the page reads and passes the commands down.
-// rules draw nothing.
-func TestLayers(t *testing.T) {
-	rank := map[string]int{"rules": 1, "atoms": 2, "molecules": 3, "organisms": 4}
-	layer := func(p string) (string, int) {
-		dir, _, ok := strings.Cut(p, "/")
-		if !ok {
-			if p == "deck-core.js" || p == "pets.js" || p == "pet-poses.js" {
-				return "art", 0
-			}
-			return "page", 9
+// The layer folders and what each may import (docs/frontend.md, the layer
+// table). "art" is the pixel art: today deck-core.js, pets.js and
+// pet-poses.js at the top of static/, until they move into art/ (UB02).
+var mayImport = map[string][]string{
+	"tokens":    {},
+	"art":       {"art", "tokens"},
+	"data":      {"data"},
+	"rules":     {"rules", "tokens"},
+	"atoms":     {"atoms", "rules", "art", "tokens"},
+	"molecules": {"molecules", "atoms", "rules", "art", "tokens"},
+	"organisms": {"organisms", "molecules", "atoms", "rules", "art", "tokens"},
+	"templates": {"templates", "organisms", "molecules", "atoms", "rules", "art", "tokens"},
+	"pages":     {"pages", "templates", "organisms", "molecules", "atoms", "rules", "art", "tokens", "data"},
+}
+
+// layerOf: a file's layer folder, or "" when it is in none. The art at the
+// top of static/ counts as art for what may import it.
+func layerOf(p string) (layer string, folder bool) {
+	dir, _, ok := strings.Cut(p, "/")
+	if ok {
+		if _, known := mayImport[dir]; known {
+			return dir, true
 		}
-		if r, ok := rank[dir]; ok {
-			return dir, r
-		}
-		return dir, 9
+		return "", false
 	}
-	talks := regexp.MustCompile(`\bfetch\(|\bEventSource\b|\bXMLHttpRequest\b|\bwindow\.|\blocalStorage\b|\blocation\.`)
+	switch p {
+	case "deck-core.js", "pets.js", "pet-poses.js":
+		return "art", false
+	}
+	return "", false
+}
+
+// webAllowlist: layers_allowlist.txt, the known breaks of the rules, as a
+// set of entries. It only shrinks.
+func webAllowlist(t *testing.T) map[string]bool {
+	t.Helper()
+	b, err := os.ReadFile("layers_allowlist.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]bool{}
+	for _, line := range strings.Split(string(b), "\n") {
+		line, _, _ = strings.Cut(line, "#")
+		if line = strings.Join(strings.Fields(line), " "); line != "" {
+			out[line] = true
+		}
+	}
+	return out
+}
+
+var (
+	// The browser beyond the document: its globals, storage and cookies.
+	// No layer touches them; the page passes down what a component needs.
+	browserRe = regexp.MustCompile(`(?m)(?:^|[^.\w$])(?:window\s*[.\[]|globalThis\b|localStorage\b|sessionStorage\b|indexedDB\b|location\s*[.\[=])|\bdocument\s*\.\s*cookie\b|\bnavigator\s*\.\s*sendBeacon\b`)
+	// The network. Only data/ talks to the service: data/client.js holds
+	// the one fetch, data/events.js the event streams.
+	networkRe = regexp.MustCompile(`\bfetch\s*\(|\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b|\bsendBeacon\b`)
+	fetchRe   = regexp.MustCompile(`\bfetch\s*\(`)
+	streamRe  = regexp.MustCompile(`\bEventSource\b`)
+	pascalRe  = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*\.js$`)
+)
+
+// The layers (docs/frontend.md): each layer folder imports only what the
+// layer table lets it, statically, with either quote style; nothing imports
+// the page (settings.js). No layered file touches the browser beyond the
+// document (window, globalThis, storage, cookies, location); only data/
+// talks to the network, anywhere in static/; rules/ and data/ draw nothing.
+// A file outside the layer folders is on layers_allowlist.txt until it
+// moves, and that list only shrinks.
+func TestLayers(t *testing.T) {
+	allow := webAllowlist(t)
+	used := map[string]bool{}
 	n := 0
 	for _, name := range scripts(t) {
-		from, fr := layer(name)
-		if fr == 0 || fr == 9 {
+		src := source(t, name)
+		from, folder := layerOf(name)
+		deps := imports(t, name)
+		if fetchRe.MatchString(src) && name != "data/client.js" {
+			t.Errorf("%s calls fetch: data/client.js is the one HTTP client", name)
+		} else if streamRe.MatchString(src) && name != "data/events.js" {
+			t.Errorf("%s opens an EventSource: data/events.js holds the event streams", name)
+		} else if m := networkRe.FindString(src); m != "" && from != "data" {
+			t.Errorf("%s uses %s: only data/ talks to the service", name, m)
+		}
+		if !folder {
+			if entry := name + " has no layer"; allow[entry] {
+				used[entry] = true
+			} else {
+				t.Errorf("%s is in no layer folder (docs/frontend.md): move it into one", name)
+			}
 			continue
 		}
 		n++
-		for _, dep := range imports(t, name) {
-			if to, tr := layer(dep); tr > fr {
-				t.Errorf("%s (%s) imports %s (%s): a layer imports only its own and the ones below", name, from, dep, to)
+		for _, dep := range deps {
+			to, _ := layerOf(dep)
+			if !slices.Contains(mayImport[from], to) {
+				if to == "" {
+					to = "no layer"
+				}
+				t.Errorf("%s (%s) imports %s (%s): the layer table doesn't allow it", name, from, dep, to)
 			}
 		}
-		b, _ := fs.ReadFile(web.Static(), name)
-		if m := talks.FindString(string(b)); m != "" {
-			t.Errorf("%s uses %s: only the page talks to the service and the browser", name, m)
+		if m := browserRe.FindString(src); m != "" {
+			t.Errorf("%s uses %s: only the page talks to the browser", name, strings.TrimSpace(m))
 		}
-		if from == "rules" && strings.Contains(string(b), "document") {
-			t.Errorf("%s touches the document: rules draw nothing", name)
+		if (from == "rules" || from == "data") && regexp.MustCompile(`\bdocument\b`).MatchString(src) {
+			t.Errorf("%s touches the document: %s draws nothing", name, from)
+		}
+		// A component is a PascalCase file that exports its function;
+		// molecules and up are components only (atoms may hold helpers).
+		base := path.Base(name)
+		if pascalRe.MatchString(base) && !strings.Contains(src, "export function "+strings.TrimSuffix(base, ".js")+"(") {
+			t.Errorf("%s doesn't export the function %s", name, strings.TrimSuffix(base, ".js"))
+		}
+		if !pascalRe.MatchString(base) && (from == "molecules" || from == "organisms" || from == "templates") {
+			t.Errorf("%s: a %s file is a component, named after it in PascalCase", name, from)
+		}
+	}
+	for entry := range allow {
+		if strings.HasSuffix(entry, " has no layer") && !used[entry] {
+			t.Errorf("layers_allowlist.txt: %q is no longer needed: delete the line", entry)
+		} else if !strings.HasSuffix(entry, " has no layer") && !strings.HasSuffix(entry, " uses innerHTML") {
+			t.Errorf("layers_allowlist.txt: %q isn't an entry this test knows", entry)
 		}
 	}
 	if n < 10 {
