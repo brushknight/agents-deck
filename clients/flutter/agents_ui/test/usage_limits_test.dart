@@ -157,12 +157,13 @@ void main() {
         tester.getRect(find.byKey(const Key('agent-usage'))).height,
         lessThan(24),
       );
+      // Two accounts: one line over the buttons continues in the other.
+      expect(find.text('CONTINUE ON PERSONAL'), findsOneWidget);
       if (scenario == 'out') {
         // The chip says until when, and the line under the rows says the
-        // agent waits (the page has no "continue on" row any more).
+        // agent waits.
         expect(find.textContaining('OUT · BACK'), findsOneWidget);
         expect(find.byKey(const Key('agent-usage-out')), findsOneWidget);
-        expect(find.byKey(const Key('agent-handoff-note')), findsNothing);
       } else {
         expect(find.textContaining('OUT · BACK'), findsNothing);
       }

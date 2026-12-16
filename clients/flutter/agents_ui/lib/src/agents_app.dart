@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'theme.dart';
 import 'widgets.dart';
-import 'agent_detail.dart';
+import 'organisms/agent_details.dart';
 import 'agents_client.dart';
 import 'agents_model.dart';
 import 'agents_style.dart';
