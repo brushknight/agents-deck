@@ -33,7 +33,9 @@ const JobKind = "app-update"
 
 // Jobs is the job book an install runs in (fwsvc.Jobs).
 type Jobs interface {
-	Start(base fwsvc.Job, fn fwsvc.Run) fwsvc.Job
+	// StartUnless starts a job unless a running one that match picks is
+	// there (that one is the answer), in one step.
+	StartUnless(match func(fwsvc.Job) bool, base fwsvc.Job, fn fwsvc.Run) (fwsvc.Job, bool)
 	Running(match func(fwsvc.Job) bool) (fwsvc.Job, bool)
 }
 
@@ -167,10 +169,8 @@ func (s *Service) Apply(_ context.Context, _ updateapply.UpdateApplyCommand) (fw
 	case st.State == updaterule.StateNone && st.Version != "":
 		return fwsvc.Job{}, apperrors.Refuse(409, "agents deck is up to date")
 	}
-	if j, ok := s.d.Jobs.Running(isInstall); ok {
-		return j, nil
-	}
-	return s.d.Jobs.Start(fwsvc.Job{Kind: JobKind, Version: st.Version, Message: "Downloading the update"},
+	// One step: installs asked at the same time make one job.
+	j, _ := s.d.Jobs.StartUnless(isInstall, fwsvc.Job{Kind: JobKind, Version: st.Version, Message: "Downloading the update"},
 		func(ctx context.Context, up func(func(*fwsvc.Job))) error {
 			up(func(j *fwsvc.Job) { j.Stage, j.Percent = "download", 10 })
 			inst := s.d.Installer()
@@ -185,7 +185,8 @@ func (s *Service) Apply(_ context.Context, _ updateapply.UpdateApplyCommand) (fw
 			})
 			log.Printf("update to %s asked from Settings: installing, the service restarts", got.Version)
 			return inst.Apply(ctx)
-		}), nil
+		})
+	return j, nil
 }
 
 // check looks for a new release; one that is out is downloaded and checked

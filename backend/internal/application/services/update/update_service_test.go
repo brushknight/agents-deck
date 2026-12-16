@@ -28,6 +28,7 @@ type fakeInstaller struct {
 	downloadErr error
 	applyErr    error
 	ready       installer.State // what Download makes the state
+	hold        chan struct{}   // set: Download waits for it to close
 }
 
 func (f *fakeInstaller) did(c string) { f.calls = append(f.calls, c) }
@@ -40,6 +41,9 @@ func (f *fakeInstaller) Check(context.Context) (installer.State, error) {
 	return f.st, f.checkErr
 }
 func (f *fakeInstaller) Download(context.Context) (installer.State, error) {
+	if f.hold != nil {
+		<-f.hold
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.did("download")
@@ -143,6 +147,11 @@ func TestGetShape(t *testing.T) {
 	want := `{"state":"available","current":"0.7.0","version":"0.8.0","install":"app","mode":"notify","releaseKey":true}`
 	if string(b) != want {
 		t.Errorf("page:\n%s\nwant\n%s", b, want)
+	}
+	r.key = false
+	v, _ = r.s.Get(context.Background(), updateget.UpdateGetQuery{})
+	if b, _ = json.Marshal(v); !strings.Contains(string(b), `"releaseKey":false`) {
+		t.Errorf("no release key: %s", b)
 	}
 	if r.inst.log() != "" {
 		t.Errorf("the page asked the network: %s", r.inst.log())
@@ -288,6 +297,52 @@ func TestApplyOnceAtATime(t *testing.T) {
 	}
 	if r.inst.log() != "" {
 		t.Errorf("calls: %s", r.inst.log())
+	}
+}
+
+// Installs asked at the same time make one job: all 24 get it, and the
+// release is downloaded and installed once.
+func TestApplyAtTheSameTime(t *testing.T) {
+	r := newRig(available())
+	r.inst.hold = make(chan struct{})
+	const n = 24
+	var (
+		wg   sync.WaitGroup
+		go_  = make(chan struct{})
+		ids  = make([]string, n)
+		errs = make([]error, n)
+	)
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-go_
+			j, err := r.s.Apply(context.Background(), updateapply.UpdateApplyCommand{})
+			ids[i], errs[i] = j.ID, err
+		}()
+	}
+	close(go_)
+	wg.Wait()
+	for i := range n {
+		if errs[i] != nil || ids[i] == "" || ids[i] != ids[0] {
+			t.Fatalf("apply %d: %q %v (first %q)", i, ids[i], errs[i], ids[0])
+		}
+	}
+	jobs := 0
+	for _, j := range r.jobs.List() {
+		if j.Kind == JobKind {
+			jobs++
+		}
+	}
+	if jobs != 1 {
+		t.Errorf("%d install jobs, want 1", jobs)
+	}
+	close(r.inst.hold)
+	if j := r.wait(t, ids[0]); j.State != fwsvc.JobDone {
+		t.Errorf("job: %+v", j)
+	}
+	if got := r.inst.log(); got != "download apply" {
+		t.Errorf("calls: %s", got)
 	}
 }
 

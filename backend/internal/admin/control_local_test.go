@@ -285,6 +285,12 @@ func TestUpdateRoutes(t *testing.T) {
 	if code != 200 || out["state"] != update.StateNone || out["mode"] != "notify" || out["releaseKey"] != true || out["checked"] != nil {
 		t.Errorf("page: %d %v", code, out)
 	}
+	fw := r.a.Firmware
+	r.a.Firmware = nil // no release key to check a download with
+	if code, out = r.do(t, "GET", "/admin/v1/update", ""); code != 200 || out["releaseKey"] != false {
+		t.Errorf("no release key: %d %v", code, out)
+	}
+	r.a.Firmware = fw
 	r.a.Updater = nil
 	code, out = r.do(t, "GET", "/admin/v1/update", "")
 	if code != 200 || out["state"] != update.StateDisabled || out["current"] != "0.1.0" || out["install"] != "app" ||
