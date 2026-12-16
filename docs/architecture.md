@@ -248,7 +248,8 @@ What is in now: the bus, with these on it:
 - the Telegram bridges in Settings (`application/services/chat`, its file `chat_bridges.go`): every bridge
   (`telegramget`) and a change to one (`telegramchange`). The bridges are `ports/out/bridges`, which
   `telegram.Service` answers with the same calls as `/local/telegram` on the unix socket. A bot token
-  arrives only in a change's body and never reaches an answer, a refusal, an audit line or the log.
+  arrives only in a change's body and never reaches an answer, a refusal, an audit line or the log; only
+  a malformed token's bad escape (`invalid URL escape "%zz"`) can show in the refusal, as before.
 - All of these need `admin` and are marked `Local`; the management API sends them as the caller its
   listener checked, and its listener writes their audit line (`server.Audited`), so each keeps one line.
 - Each listener builds the caller it checked, with its scope and surface (`Caller.Holding`): the unix

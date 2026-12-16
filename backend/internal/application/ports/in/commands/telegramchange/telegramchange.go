@@ -1,7 +1,7 @@
 // Package telegramchange is the command that changes a Telegram bridge as its body
 // says: set a bot up, pair, link a chat, approve a chat, turn a bridge off
 // (telegram.Request). The bot token it may carry never reaches an answer,
-// an audit line or the log.
+// an audit line or the log (a malformed token's bad escape aside, as before).
 // It works on this computer only: the management API is never on the
 // network listener, and the bus refuses it from the network all the same.
 package telegramchange

@@ -5,7 +5,8 @@
 // agentctl telegram on the unix socket.
 //
 // A bot token arrives only in a change's body; neither the answer, an
-// error nor the log ever carries it.
+// error nor the log ever carries it. Only a malformed token's bad escape
+// (Go's "invalid URL escape") can show in an error, as before.
 package bridges
 
 import (

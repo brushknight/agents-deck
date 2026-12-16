@@ -31,7 +31,7 @@ func (s *Bridges) Get(_ context.Context, q telegramget.TelegramGetQuery) (any, e
 
 // Change runs the change the command's body asks for. Its body may carry
 // a bot token: it goes to the bridges only, never into an answer, an
-// error or the log.
+// error or the log (a malformed token's bad escape aside, as before).
 func (s *Bridges) Change(ctx context.Context, c telegramchange.TelegramChangeCommand) (any, error) {
 	return s.bridges.Change(ctx, c.Body)
 }
