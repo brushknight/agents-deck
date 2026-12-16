@@ -144,11 +144,21 @@ func TestControlAuditedOnce(t *testing.T) {
 	audit := filepath.Join(r.dir, "audit.log")
 	r.a.Audit = &devices.Audit{Path: audit}
 	r.a.Caller = func(*http.Request) access.Caller { return localAdmin }
-	r.a.Audited = func(context.Context) bool { return true }
+	// A stand-in listener: it marks every call that changes something, as
+	// server.Audited reads the mark from the request's context.
+	r.a.Audited = func(ctx context.Context) bool { return ctx.Value(listenerMark{}) != nil }
+	h := r.h
+	r.h = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodGet {
+			req = req.WithContext(context.WithValue(req.Context(), listenerMark{}, true))
+		}
+		h.ServeHTTP(w, req)
+	})
 	r.a.Demo = true
 	for _, c := range controlCalls {
 		r.do(t, c.method, c.path, c.body)
 	}
+	r.h = h
 	r.a.Wait()
 	if l := auditLines(t, audit); len(l) != 0 {
 		t.Fatalf("the bus wrote a line the listener writes: %+v", l)
@@ -171,6 +181,8 @@ func TestControlAuditedOnce(t *testing.T) {
 		t.Errorf("the token is in the audit log:\n%s", b)
 	}
 }
+
+type listenerMark struct{}
 
 // Restart: only through what starts the service at login, after the
 // answer; never in a demo, nor where the service isn't registered for this
