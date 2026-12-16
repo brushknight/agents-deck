@@ -1,0 +1,13 @@
+{
+  "name": "agents-deck-web-tests",
+  "private": true,
+  "description": "Screenshot tests of the web dashboard against the demo deck. Dev only: the dashboard itself is the plain files in backend/internal/infrastructure/httpserver/web/static, embedded in agentctl with no build step.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "update": "playwright test --update-snapshots"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}

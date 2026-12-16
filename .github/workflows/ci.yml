@@ -1,6 +1,7 @@
 # Tests on every push and pull request: the Go daemon/CLI (on macOS and
-# Windows), the deck UI, the Linux tray app, the packages (built unsigned and
-# installed on a clean runner) and the firmware.
+# Windows), the deck UI, the web dashboard's screenshots, the Linux tray app,
+# the packages (built unsigned and installed on a clean runner) and the
+# firmware.
 name: ci
 
 on:
@@ -175,6 +176,44 @@ jobs:
           packaging/linux/package.sh --bundle clients/macos/build/linux/x64/release/bundle \
             --agentctl build/agentctl --version 0.0.0-ci --arch amd64 --out dist
           packaging/linux/check-deb.sh dist/agents-deck_0.0.0-ci_linux_amd64.deb 0.0.0-ci
+
+  # Screenshots of the web dashboard against the demo deck (clients/web):
+  # every page at three sizes, compared with e2e/baselines pixel for pixel.
+  # The baselines are made on this image, so the image, Node and Playwright
+  # (package-lock.json) stay pinned; Playwright installs its own browser.
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.15.0
+      - name: agentctl
+        working-directory: backend
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/agentctl" ./cmd/agentctl
+      - name: Playwright and its browser
+        working-directory: clients/web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: screenshots match the baselines
+        working-directory: clients/web
+        env:
+          AGENTCTL: ${{ runner.temp }}/agentctl
+          E2E_DIR: ${{ runner.temp }}
+        run: npx playwright test
+      - name: the report, with the differences
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-screenshots-report
+          path: clients/web/playwright-report
+          retention-days: 14
 
   # The macOS app packaged as the release does it, ad hoc signed: .dmg and .zip.
   package-macos:
