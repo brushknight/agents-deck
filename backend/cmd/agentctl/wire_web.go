@@ -49,10 +49,10 @@ func (w *wiring) server() {
 func (w *wiring) listen() {
 	lc, ctl, srv, cfg, deviceTLS := w.lc, w.ctl, w.srv, w.cfg, w.deviceTLS
 
-	unix := srv.UnixHandler(lc)
 	if lc == nil {
-		unix = srv.UnixHandler(demoLocal{ctl})
+		lc = demoLocal{ctl}
 	}
+	unix := srv.UnixHandler(lc)
 	w.listener("unix socket", func(ctx context.Context) error { return server.ServeUnix(ctx, paths.Socket(), unix) })
 	w.listener("web "+cfg.LocalAddr, func(ctx context.Context) error {
 		return server.ServeLocal(ctx, cfg.LocalAddr, srv.LocalHandler())

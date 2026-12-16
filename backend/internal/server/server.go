@@ -37,11 +37,13 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentmove"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentresume"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/deckorder"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/hatset"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/pethatch"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/queuecancel"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionadd"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionevent"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionsrestore"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/deckstate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hatlist"
@@ -204,16 +206,18 @@ type Server struct {
 	logins loginCodes
 	// nodeWired: WireNode has run (serve calls it before anything starts).
 	nodeWired bool
-	apiOnce   sync.Once
 	held      stash    // the magic trick: what the receiver holds (stash.go)
 	queue     delivery // typing queued prompts in (queue.go)
-	apiMux    http.Handler
 	runOnce   sync.Once
 	runMux    *http.ServeMux // the routes a call from another machine runs on (nodes.go)
 	busOnce   sync.Once
 	bus       *bus.Bus // the commands (commands.go)
-	deckOnce  sync.Once
-	toldOnce  sync.Once
+	// local is the controller the unix socket was built with (UnixHandler):
+	// a hook's event and a start from the CLI go to it.
+	localMu  sync.Mutex
+	local    LocalController
+	deckOnce sync.Once
+	toldOnce sync.Once
 }
 
 // Notifier is the deck's one notifier: the store's, whose deck topic ticks
@@ -261,12 +265,6 @@ func (s *Server) DeckModel() *readdeck.Model {
 func (s *Server) stateFor(r *http.Request) model.State {
 	d := s.DeckModel()
 	return d.View(d.Snapshot(), callerOf(r))
-}
-
-// sharedAPI is one API mux for in-process callers (Dispatch).
-func (s *Server) sharedAPI() http.Handler {
-	s.apiOnce.Do(func() { s.apiMux = s.api() })
-	return s.apiMux
 }
 
 const sessionCookie = "agentsterm_session"
@@ -899,7 +897,14 @@ const shutdownWait = 5 * time.Second
 
 // ---- unix socket (hooks, CLI) --------------------------------------------
 
+// UnixHandler serves the unix socket: the API and the management API as
+// this computer, the CLI's own calls, and the hooks. A hook's event and a
+// start from the CLI go on the bus to lc; a server has one socket, so a
+// later UnixHandler takes over from an earlier one.
 func (s *Server) UnixHandler(lc LocalController) http.Handler {
+	s.localMu.Lock()
+	s.local = lc
+	s.localMu.Unlock()
 	api := s.api()
 	mux := http.NewServeMux()
 	mux.Handle("/v1/", onThisComputer(s.audited(localCaller, api)))
@@ -930,8 +935,10 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 	})
 	mux.HandleFunc("POST /hook", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		if err := lc.Hook(r.URL.Query().Get("agent"), body); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
+		_, err := bus.Send[sessionevent.SessionEventCommand, agentsvc.Unaudited](r.Context(), s.commands(),
+			sessionevent.SessionEventCommand{AgentID: r.URL.Query().Get("agent"), Body: body, Caller: localCaller})
+		if err != nil {
+			s.socketErr(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -955,13 +962,15 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 			writeErr(w, http.StatusBadRequest, "bad json")
 			return
 		}
-		id, err := lc.Create(body)
+		started, err := bus.Send[agentstart.LocalStartCommand, agentsvc.LocalStarted](r.Context(), s.commands(),
+			agentstart.LocalStartCommand{Folder: body.Dir, Title: body.Title, Tool: body.Tool, Account: body.Account,
+				Speed: body.Speed, Patience: body.Patience, Caller: localCaller})
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
+			s.socketErr(w, err)
 			return
 		}
-		s.recordTraffic("local", id) // agentctl new
-		writeJSON(w, http.StatusOK, map[string]string{"id": id})
+		s.recordTraffic("local", started.ID) // agentctl new
+		writeJSON(w, http.StatusOK, map[string]string{"id": started.ID})
 	})
 	mux.HandleFunc("GET /local/agents", func(w http.ResponseWriter, r *http.Request) {
 		type row struct {
@@ -1006,6 +1015,26 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// localController is the controller the unix socket was built with, or
+// nil.
+func (s *Server) localController() LocalController {
+	s.localMu.Lock()
+	defer s.localMu.Unlock()
+	return s.local
+}
+
+// socketErr answers a hook or a start from the CLI that failed: the bus's
+// own refusals and failures as the API words them, anything the
+// controller said as 400 with its words, as these routes always have.
+func (s *Server) socketErr(w http.ResponseWriter, err error) {
+	var refused *bus.RefusedError
+	if errors.As(err, &refused) || errors.Is(err, bus.ErrNoHandler) || errors.Is(err, bus.ErrPanic) {
+		s.act(w, err)
+		return
+	}
+	writeErr(w, http.StatusBadRequest, err.Error())
 }
 
 // VersionHeader carries the service's version on every answer over the

@@ -68,7 +68,7 @@ func TestQueueChecksAgainAfterTheLock(t *testing.T) {
 	codes := make(chan int, 2)
 	for _, text := range []string{"one", "two"} {
 		go func() {
-			code, _ := s.Dispatch(panel, "POST", "/v1/agents/a1/prompt", []byte(`{"text": "`+text+`", "mode": "queue"}`))
+			code, _ := asDevice(s, panel, "POST", "/v1/agents/a1/prompt", []byte(`{"text": "`+text+`", "mode": "queue"}`))
 			codes <- code
 		}()
 	}
@@ -89,7 +89,7 @@ func TestQueueChecksAgainAfterTheLock(t *testing.T) {
 }
 
 // A queue-mode prompt that would go in at once waits for a held agent no
-// longer than Dispatch's wait: then it is refused as busy, audited, and
+// longer than dispatchWait (a board's, MCP's or Telegram's wait): then it is refused as busy, audited, and
 // neither typed nor queued.
 func TestQueueDirectSendGivesUpOnAHeldAgent(t *testing.T) {
 	s, _ := newTestServer()
@@ -106,7 +106,7 @@ func TestQueueDirectSendGivesUpOnAHeldAgent(t *testing.T) {
 	}
 	got := make(chan answer, 1)
 	go func() {
-		code, out := s.Dispatch(panel, "POST", "/v1/agents/a1/prompt", []byte(`{"text": "go", "mode": "queue"}`))
+		code, out := asDevice(s, panel, "POST", "/v1/agents/a1/prompt", []byte(`{"text": "go", "mode": "queue"}`))
 		got <- answer{code, out}
 	}()
 	select {
@@ -131,7 +131,7 @@ func TestQueueDirectSendGivesUpOnAHeldAgent(t *testing.T) {
 
 // A queue-mode prompt that would only be kept goes in the queue at once,
 // even while another action holds the agent, on the unix socket and
-// through Dispatch alike.
+// as a device (asDevice) alike.
 func TestQueueKeepsAPromptWhileTheAgentIsHeld(t *testing.T) {
 	s, _ := newTestServer()
 	ctl := &promptingCtl{}
@@ -150,8 +150,8 @@ func TestQueueKeepsAPromptWhileTheAgentIsHeld(t *testing.T) {
 	}
 	panel, _ := s.Devices.Get("panel")
 	t0 = time.Now()
-	if code, out := s.Dispatch(panel, "POST", "/v1/agents/a1/prompt", []byte(`{"text": "after that", "mode": "queue"}`)); code != http.StatusAccepted || time.Since(t0) > time.Second {
-		t.Errorf("Dispatch: %d %s after %v", code, out, time.Since(t0))
+	if code, out := asDevice(s, panel, "POST", "/v1/agents/a1/prompt", []byte(`{"text": "after that", "mode": "queue"}`)); code != http.StatusAccepted || time.Since(t0) > time.Second {
+		t.Errorf("as a device: %d %s after %v", code, out, time.Since(t0))
 	}
 	if s.Queue.Count("a1") != 3 || len(ctl.got()) != 0 {
 		t.Errorf("waiting %d, typed %q", s.Queue.Count("a1"), ctl.got())

@@ -45,11 +45,11 @@ func telegramDeck(t *testing.T) (*Server, *turnCtl) {
 }
 
 // beforeG01 is how a Telegram prompt went in before it went through the
-// bus: Dispatch as the device "telegram" (act), a JSON body in queue mode,
+// bus: replayed through the API as the device "telegram" (act, asDevice), a JSON body in queue mode,
 // and the answer read back from JSON.
 func beforeG01(s *Server, agent, text string) (status int, sent string, errText string) {
 	body, _ := json.Marshal(map[string]string{"text": text, "mode": "queue"})
-	code, out := s.Dispatch(devices.Device{Name: "telegram", Scope: devices.Act}, http.MethodPost, "/v1/agents/"+url.PathEscape(agent)+"/prompt", body)
+	code, out := asDevice(s, devices.Device{Name: "telegram", Scope: devices.Act}, http.MethodPost, "/v1/agents/"+url.PathEscape(agent)+"/prompt", body)
 	var r struct {
 		Status   string `json:"status"`
 		Position int    `json:"position"`
@@ -99,7 +99,7 @@ func record(t *testing.T, s *Server, ctl *turnCtl) string {
 }
 
 // A Telegram prompt through the bus answers, audits, records traffic,
-// types and queues exactly as it did through Dispatch, for every agent
+// types and queues exactly as it did replayed through the API, for every agent
 // state and for text the deck refuses.
 func TestTelegramPromptAsBefore(t *testing.T) {
 	type send func(s *Server, agent, text string) (int, string, string)

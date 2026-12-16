@@ -68,7 +68,7 @@ func TestDeck_MagicViewKeeps16(t *testing.T) {
 		ids = append(ids, `"a`+strconv.Itoa(i)+`"`)
 	}
 	g := devices.Device{Name: giver.Name, Scope: devices.Act} // as an act board
-	if code, out := s.Dispatch(g, "POST", "/v1/magic/view", []byte(`{"ids": [`+strings.Join(ids, ",")+`]}`)); code != http.StatusNoContent {
+	if code, out := asDevice(s, g, "POST", "/v1/magic/view", []byte(`{"ids": [`+strings.Join(ids, ",")+`]}`)); code != http.StatusNoContent {
 		t.Fatalf("%d %s", code, out)
 	}
 	if n := len(s.held.view); n != stashMax {

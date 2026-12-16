@@ -21,7 +21,10 @@ import (
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/node"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
+	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
@@ -117,12 +120,15 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 		if _, ok := toolCommands[m.Name()]; ok {
 			continue
 		}
+		if _, ok := socketCommands[m.Name()]; ok {
+			continue // the unix socket's own: TestSocketCommands
+		}
 		method, pattern, _ := strings.Cut(m.Name(), " ")
 		path := routePath(pattern)
 		if need := NeedScope(method, path); m.Need() != need {
 			t.Errorf("%s needs %s on the bus and %s on its route", m.Name(), m.Need(), need)
 		}
-		if code, out := s.Dispatch(boss, method, path, []byte(commandBodies[m.Name()].body)); code != commandBodies[m.Name()].code {
+		if code, out := asDevice(s, boss, method, path, []byte(commandBodies[m.Name()].body)); code != commandBodies[m.Name()].code {
 			t.Errorf("%s: %d %s", m.Name(), code, out)
 		}
 	}
@@ -137,9 +143,12 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 		if _, ok := noRoute[m.Name()]; ok {
 			continue
 		}
+		if _, ok := socketCommands[m.Name()]; ok {
+			continue
+		}
 		method, pattern, _ := strings.Cut(m.Name(), " ")
 		path := routePath(pattern)
-		if code, out := bare.Dispatch(boss, method, path, []byte(commandBodies[m.Name()].body)); code != http.StatusInternalServerError || !strings.Contains(string(out), "no handler") {
+		if code, out := asDevice(bare, boss, method, path, []byte(commandBodies[m.Name()].body)); code != http.StatusInternalServerError || !strings.Contains(string(out), "no handler") {
 			t.Errorf("%s doesn't go through the bus: %d %s", m.Name(), code, out)
 		}
 	}
@@ -148,6 +157,9 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 		want = append(want, n)
 	}
 	for n := range toolCommands {
+		want = append(want, n)
+	}
+	for n := range socketCommands {
 		want = append(want, n)
 	}
 	if !sameSet(names, want) {
@@ -165,14 +177,17 @@ func TestCommandsRefuseAnEncodedPath(t *testing.T) {
 		if _, ok := toolCommands[m.Name()]; ok || m.Need() != access.Admin {
 			continue
 		}
+		if _, ok := socketCommands[m.Name()]; ok {
+			continue // not on the network listener at all: TestSocketCommandsOnlyOnTheSocket
+		}
 		n++
 		method, pattern, _ := strings.Cut(m.Name(), " ")
 		path := routePath(pattern)
 		i := strings.LastIndexAny(path, "abcdefghijklmnopqrstuvwxyz")
 		encoded := fmt.Sprintf("%s%%%02X%s", path[:i], path[i], path[i+1:])
 		body := commandBodies[m.Name()].body
-		if code, out := s.Dispatch(panel, method, encoded, []byte(body)); code != http.StatusForbidden {
-			t.Errorf("%s %s through Dispatch as act: %d %s", method, encoded, code, out)
+		if code, out := asDevice(s, panel, method, encoded, []byte(body)); code != http.StatusForbidden {
+			t.Errorf("%s %s as an act device: %d %s", method, encoded, code, out)
 		}
 		if w := do(s.DeviceHandler(), method, encoded, body, map[string]string{"Device": "panel"}); w.Code != http.StatusForbidden {
 			t.Errorf("%s %s on the network listener as act: %d %s", method, encoded, w.Code, w.Body)
@@ -226,6 +241,9 @@ func TestCommandsNeedACheckedCaller(t *testing.T) {
 		if _, ok := toolCommands[m.Name()]; ok {
 			continue // no route; TestToolCommands checks them
 		}
+		if _, ok := socketCommands[m.Name()]; ok {
+			continue // the unix socket's caller: TestSocketCommandsRefuseTheNetwork
+		}
 		if _, ok := noRoute[m.Name()]; ok {
 			continue
 		}
@@ -275,24 +293,27 @@ func (c withContext) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.h.ServeHTTP(w, r.WithContext(c.ctx))
 }
 
-// A command through Dispatch (a board, Telegram, another machine, MCP) has
-// no request to end its wait: for a held agent it is refused as busy after
-// dispatchWait, audited, and never runs later.
-func TestDispatchGivesUpOnAHeldAgent(t *testing.T) {
+// A command another machine sent has no request to end its wait: for a
+// held agent it is refused as busy after dispatchWait, audited, and never
+// runs later. (A board's, an MCP token's and Telegram's do the same: their
+// own tests pin them.)
+func TestAnotherMachineGivesUpOnAHeldAgent(t *testing.T) {
 	s, _ := newTestServer()
+	s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "two", Status: model.Idle}})
 	ctl := &lockingCtl{}
 	s.Ctl = ctl
 	defer func(d time.Duration) { dispatchWait = d }(dispatchWait)
 	dispatchWait = 50 * time.Millisecond
-	release := ctl.locks.Lock("a1")
-	panel, _ := s.Devices.Get("panel")
+	release := ctl.locks.Lock("k3f9a2")
+	attic := devices.Device{Name: "attic", Scope: devices.Act}
+	call := node.Call{Key: "c1", By: "panel@attic", Scope: "act", Method: "POST", Path: "/v1/agents/k3f9a2/interrupt"}
 	type answer struct {
 		code int
 		out  []byte
 	}
 	got := make(chan answer, 1)
 	go func() {
-		code, out := s.Dispatch(panel, "POST", "/v1/agents/a1/interrupt", nil)
+		code, out := s.runFromMachine(attic, call)
 		got <- answer{code, out}
 	}()
 	select {
@@ -302,7 +323,7 @@ func TestDispatchGivesUpOnAHeldAgent(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		release()
-		t.Fatal("Dispatch waited with no end for a held agent")
+		t.Fatal("a call from another machine waited with no end for a held agent")
 	}
 	release()
 	time.Sleep(50 * time.Millisecond)
@@ -310,11 +331,12 @@ func TestDispatchGivesUpOnAHeldAgent(t *testing.T) {
 		t.Errorf("the interrupt ran %d times after it was refused", n)
 	}
 	b, _ := os.ReadFile(s.Audit.Path)
-	if !strings.Contains(string(b), `"device":"panel","action":"POST /v1/agents/a1/interrupt","status":409`) {
+	if !strings.Contains(string(b), `"device":"attic","action":"POST /v1/agents/k3f9a2/interrupt","status":409`) {
 		t.Errorf("audit: %s", b)
 	}
 	// Once the agent is free, the next one goes through.
-	if code, out := s.Dispatch(panel, "POST", "/v1/agents/a1/interrupt", nil); code != http.StatusNoContent || ctl.interrupts.Load() != 1 {
+	call.Key = "c2"
+	if code, out := s.runFromMachine(attic, call); code != http.StatusNoContent || ctl.interrupts.Load() != 1 {
 		t.Errorf("%d %s", code, out)
 	}
 }
@@ -333,8 +355,8 @@ func TestFocusDoesntWaitForTheLock(t *testing.T) {
 		t.Errorf("focus on the unix socket: %d %s", w.Code, w.Body)
 	}
 	panel, _ := s.Devices.Get("panel")
-	if code, out := s.Dispatch(panel, "POST", "/v1/agents/a1/focus", nil); code != http.StatusNoContent {
-		t.Errorf("focus through Dispatch: %d %s", code, out)
+	if code, out := asDevice(s, panel, "POST", "/v1/agents/a1/focus", nil); code != http.StatusNoContent {
+		t.Errorf("focus as a device: %d %s", code, out)
 	}
 }
 
@@ -372,7 +394,7 @@ func TestCommandsAuditedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	panel, _ := s.Devices.Get("panel")
-	if code, out := s.Dispatch(panel, "POST", "/v1/agents/a1/interrupt", nil); code != http.StatusNoContent {
+	if code, out := asDevice(s, panel, "POST", "/v1/agents/a1/interrupt", nil); code != http.StatusNoContent {
 		t.Fatalf("%d %s", code, out)
 	}
 	b, err := os.ReadFile(s.Audit.Path)
@@ -497,20 +519,21 @@ func within(t *testing.T, h http.Handler, method, path, body string) *httptest.R
 	}
 }
 
-// A prompt through Dispatch (a board, Telegram, another machine, MCP) for a
-// held agent is refused as busy after dispatchWait, audited, and never
-// typed in later.
-func TestDispatchGivesUpOnAPromptForAHeldAgent(t *testing.T) {
+// A prompt another machine sent for a held agent is refused as busy after
+// dispatchWait, audited, and never typed in later.
+func TestAnotherMachineGivesUpOnAPromptForAHeldAgent(t *testing.T) {
 	s, _ := newTestServer()
+	s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "two", Status: model.Idle}})
 	ctl := &promptingCtl{}
 	s.Ctl = ctl
 	defer func(d time.Duration) { dispatchWait = d }(dispatchWait)
 	dispatchWait = 50 * time.Millisecond
-	release := ctl.locks.Lock("a1")
-	panel, _ := s.Devices.Get("panel")
+	release := ctl.locks.Lock("k3f9a2")
+	attic := devices.Device{Name: "attic", Scope: devices.Act}
 	got := make(chan int, 1)
 	go func() {
-		code, _ := s.Dispatch(panel, "POST", "/v1/agents/a1/prompt", []byte(`{"text": "fix the failing test"}`))
+		code, _ := s.runFromMachine(attic, node.Call{Key: "c1", By: "panel@attic", Scope: "act", Method: "POST",
+			Path: "/v1/agents/k3f9a2/prompt", Body: []byte(`{"text": "fix the failing test"}`)})
 		got <- code
 	}()
 	select {
@@ -520,7 +543,7 @@ func TestDispatchGivesUpOnAPromptForAHeldAgent(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		release()
-		t.Fatal("Dispatch waited with no end for a held agent")
+		t.Fatal("a call from another machine waited with no end for a held agent")
 	}
 	release()
 	time.Sleep(50 * time.Millisecond)
@@ -528,7 +551,7 @@ func TestDispatchGivesUpOnAPromptForAHeldAgent(t *testing.T) {
 		t.Errorf("typed after it was refused: %q", typed)
 	}
 	b, _ := os.ReadFile(s.Audit.Path)
-	if !strings.Contains(string(b), `"device":"panel","action":"POST /v1/agents/a1/prompt","status":409`) {
+	if !strings.Contains(string(b), `"device":"attic","action":"POST /v1/agents/k3f9a2/prompt","status":409`) {
 		t.Errorf("audit: %s", b)
 	}
 }

@@ -158,14 +158,14 @@ func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
 	taken := func() bool { v := s.DeckModel().View(st, giver.Name); return v.Magic != nil && v.Magic.Taken }
 	take := func() {
 		t.Helper()
-		if code, _ := s.Dispatch(devices.Device{Name: receiver.Name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": ["a1"]}`)); code != http.StatusNoContent || !taken() {
+		if code, _ := asDevice(s, devices.Device{Name: receiver.Name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": ["a1"]}`)); code != http.StatusNoContent || !taken() {
 			t.Fatalf("take: %d", code)
 		}
 	}
 	// Devices, through the same path as a board or the device listener.
 	for _, name := range []string{other.Name, "local", "web", "telegram"} {
 		take()
-		code, _ := s.Dispatch(devices.Device{Name: name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": []}`))
+		code, _ := asDevice(s, devices.Device{Name: name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": []}`))
 		if code != http.StatusNoContent || !taken() {
 			t.Errorf("give back from the device %q: %d, taken %v", name, code, taken())
 		}
@@ -182,7 +182,7 @@ func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
 	if w.Code != http.StatusNoContent || !taken() {
 		t.Errorf("give back from the dashboard: %d, taken %v", w.Code, taken())
 	}
-	s.Dispatch(devices.Device{Name: receiver.Name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": []}`))
+	asDevice(s, devices.Device{Name: receiver.Name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": []}`))
 	// This computer: the unix socket's handler.
 	sock := s.UnixHandler(nil)
 	w = httptest.NewRecorder()
@@ -192,7 +192,7 @@ func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
 	}
 	// The receiver.
 	take()
-	if code, _ := s.Dispatch(devices.Device{Name: receiver.Name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": []}`)); code != http.StatusNoContent || taken() {
+	if code, _ := asDevice(s, devices.Device{Name: receiver.Name, Scope: devices.Act}, http.MethodPost, "/v1/stash", []byte(`{"ids": []}`)); code != http.StatusNoContent || taken() {
 		t.Errorf("give back from the receiver: %d", code)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/node"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
@@ -113,10 +114,10 @@ func TestActForwardedLive(t *testing.T) {
 	if log, _ := os.ReadFile(b.s.Audit.Path); !strings.Contains(string(log), "asked by local@studio") {
 		t.Errorf("attic audit: %s", log)
 	}
-	// MCP's tools act through Dispatch, the same path.
-	code, out := a.s.Dispatch(devices.Device{Name: "mcp:planner", Kind: devices.Network, Scope: devices.Act}, "POST", "/v1/agents/k3f9a2@a/prompt", []byte(`{"text":"from mcp","mode":"now"}`))
-	if code >= 300 {
-		t.Fatalf("mcp prompt: %d %s", code, out)
+	// An MCP tool's call goes there too.
+	planner := devices.Device{Name: "mcp:planner", Kind: devices.Network, Scope: devices.Act, As: access.Token("planner", "")}
+	if out, err := toolSendPrompt(a.s, planner, mcpArgs{"agent_id": "k3f9a2@a", "text": "from mcp", "mode": "now"}); err != nil {
+		t.Fatalf("mcp prompt: %v %s", err, out)
 	}
 	if _, prompts, _ := ctl.seen(); len(prompts) != 2 {
 		t.Fatalf("mcp prompt didn't land: %v", prompts)

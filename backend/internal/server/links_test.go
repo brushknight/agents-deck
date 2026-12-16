@@ -30,7 +30,7 @@ func linksDeck(t *testing.T) *Server {
 }
 
 func as(s *Server, who, method, path, body string) (int, string) {
-	code, out := s.Dispatch(devices.Device{Name: who, Scope: devices.Admin}, method, path, []byte(body))
+	code, out := asDevice(s, devices.Device{Name: who, Scope: devices.Admin}, method, path, []byte(body))
 	return code, string(out)
 }
 
@@ -62,10 +62,10 @@ func TestLinksAPI(t *testing.T) {
 		t.Errorf("links: %s", out)
 	}
 	// Changing them needs admin; reading, view.
-	if code, _ := s.Dispatch(devices.Device{Name: "panel", Scope: devices.Act}, "PUT", "/v1/links/low1/low2", nil); code != 403 {
+	if code, _ := asDevice(s, devices.Device{Name: "panel", Scope: devices.Act}, "PUT", "/v1/links/low1/low2", nil); code != 403 {
 		t.Errorf("act scope: %d", code)
 	}
-	if code, _ := s.Dispatch(devices.Device{Name: "viewer", Scope: devices.View}, "GET", "/v1/links", nil); code != 200 {
+	if code, _ := asDevice(s, devices.Device{Name: "viewer", Scope: devices.View}, "GET", "/v1/links", nil); code != 200 {
 		t.Errorf("view scope reads: %d", code)
 	}
 	// Removing an agent removes its links (main wires Store.Removed).

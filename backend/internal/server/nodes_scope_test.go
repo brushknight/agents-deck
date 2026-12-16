@@ -216,7 +216,7 @@ func TestOddIDsInThePathNeverLeave(t *testing.T) {
 			w := httptest.NewRecorder()
 			u.ServeHTTP(w, httptest.NewRequest("POST", p, strings.NewReader(`{"text":"x"}`)))
 			for _, sc := range []devices.Scope{devices.Act, devices.Admin} {
-				a.s.Dispatch(devices.Device{Name: "panel", Scope: sc}, "POST", p, []byte(`{"text":"x"}`))
+				asDevice(a.s, devices.Device{Name: "panel", Scope: sc}, "POST", p, []byte(`{"text":"x"}`))
 			}
 		}
 	}

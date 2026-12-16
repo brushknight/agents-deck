@@ -43,6 +43,7 @@ func (s *Server) commands() *bus.Bus {
 		readmap.Register(s.bus, s.mapModel())
 		mapsvc.Register(s.bus, s.MapService())
 		agentsvc.RegisterStarts(s.bus, agentsvc.NewStarts(s.startParts))
+		agentsvc.RegisterSocket(s.bus, agentsvc.NewSocket(s.localController))
 		projectsvc.Register(s.bus, projectsvc.NewService(func() controller.ProjectBook { return s.Projects }))
 		machinesvc.Register(s.bus, s.machineService())
 	})
@@ -95,8 +96,8 @@ func (s *Server) deckParts() agentsvc.DeckParts {
 	return p
 }
 
-// dispatchWait is how long a command from Dispatch (Deck Link, another
-// machine), MCP or Telegram waits for an agent another action holds, before
+// dispatchWait is how long a command from a Deck Link board, another
+// machine, MCP or Telegram waits for an agent another action holds, before
 // it is answered 409 "busy". Requests on the listeners wait until the
 // request ends. Tests shorten it.
 var dispatchWait = 10 * time.Second
@@ -161,7 +162,7 @@ func (a busAudit) Command(ctx context.Context, by access.Caller, action string, 
 	var refused *bus.RefusedError
 	switch {
 	case errors.As(err, &refused) && !refused.LocalOnly:
-		// The same words as a refusal at a listener or Dispatch (auditRefused).
+		// The same words as a refusal at a listener (auditRefused).
 		e.Detail = "refused: " + string(refused.By.Scope) + ", needs " + string(refused.Need)
 	case err != nil:
 		e.Detail = err.Error()

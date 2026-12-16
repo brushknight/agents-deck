@@ -31,7 +31,8 @@ type Token struct {
 // in a file it shouldn't be in).
 const TokenPrefix = "adk_"
 
-// TokenKind is the Device.Kind of a token's identity in Dispatch.
+// TokenKind is the Device.Kind of a token's identity when its MCP calls go
+// on the bus.
 const TokenKind = "token"
 
 // Identity is who a token acts as in the API and the audit log: "mcp:<name>",

@@ -7,6 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentdismiss"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentfocus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/deckstate"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
@@ -30,9 +34,9 @@ func auditLines(t *testing.T, s *Server) []devices.AuditEntry {
 }
 
 // A request beyond the caller's scope writes one audit line, with the
-// caller, the request, 403 and what it lacks: on the network listener and
-// through Dispatch (Deck Link, MCP, Telegram, another machine) alike, for a
-// listed route, a read and a change no route is listed for.
+// caller, the request, 403 and what it lacks: on the network listener, from
+// a Deck Link board and from an MCP token alike, for a listed route, a read
+// and a change no route is listed for.
 func TestRefusalsAreAudited(t *testing.T) {
 	token := devices.Device{Name: "mcp:looker", Scope: devices.View, As: access.Token("looker", "")}
 	for _, c := range []struct {
@@ -46,25 +50,30 @@ func TestRefusalsAreAudited(t *testing.T) {
 		{"network, act read of live", "GET", "/v1/live", func(s *Server) int {
 			return do(s.DeviceHandler(), "GET", "/v1/live", "", map[string]string{"Device": "panel"}).Code
 		}, "panel", "refused: act, needs admin"},
-		{"Dispatch, view focus", "POST", "/v1/agents/a1/focus", func(s *Server) int {
-			code, _ := s.Dispatch(devices.Device{Name: "board", Scope: devices.View}, "POST", "/v1/agents/a1/focus", nil)
+		{"Deck Link, view focus", "POST", "/v1/agents/a1/focus", func(s *Server) int {
+			board := devices.Device{Name: "board", Scope: devices.View}
+			code, _ := s.BoardCall(board, agentfocus.AgentFocusCommand{AgentID: "a1", Caller: deviceCaller(board)}, nil)
 			return code
 		}, "board", "refused: view, needs act"},
-		{"Dispatch, act read of live", "GET", "/v1/live", func(s *Server) int {
-			code, _ := s.Dispatch(devices.Device{Name: "board", Scope: devices.Act}, "GET", "/v1/live?x=1", nil)
+		{"Deck Link, act read of live", "GET", "/v1/live", func(s *Server) int {
+			board := devices.Device{Name: "board", Scope: devices.Act}
+			code, _ := s.BoardCall(board, sessionlist.SessionListQuery{Caller: deviceCaller(board)}, nil)
 			return code
 		}, "board", "refused: act, needs admin"},
-		{"Dispatch, act unknown change", "POST", "/v1/agents/a1/explode", func(s *Server) int {
-			code, _ := s.Dispatch(devices.Device{Name: "board", Scope: devices.Act}, "POST", "/v1/agents/a1/explode", nil)
+		{"a device, act unknown change", "POST", "/v1/agents/a1/explode", func(s *Server) int {
+			code, _ := asDevice(s, devices.Device{Name: "board", Scope: devices.Act}, "POST", "/v1/agents/a1/explode", nil)
 			return code
 		}, "board", "refused: act, needs admin"},
-		{"Dispatch, act dismiss (bus route)", "POST", "/v1/agents/a1/dismiss", func(s *Server) int {
-			code, _ := s.Dispatch(devices.Device{Name: "board", Scope: devices.Act}, "POST", "/v1/agents/a1/dismiss", nil)
+		{"Deck Link, act dismiss (bus route)", "POST", "/v1/agents/a1/dismiss", func(s *Server) int {
+			board := devices.Device{Name: "board", Scope: devices.Act}
+			code, _ := s.BoardCall(board, agentdismiss.AgentDismissCommand{AgentID: "a1", Caller: deviceCaller(board)}, nil)
 			return code
 		}, "board", "refused: act, needs admin"},
-		{"Dispatch, view MCP token prompt", "POST", "/v1/agents/a1/prompt", func(s *Server) int {
-			code, _ := s.Dispatch(token, "POST", "/v1/agents/a1/prompt", []byte(`{"text": "hi"}`))
-			return code
+		{"MCP, view token prompt", "POST", "/v1/agents/a1/prompt", func(s *Server) int {
+			if _, err := toolSendPrompt(s, token, mcpArgs{"agent_id": "a1", "text": "hi"}); err == nil {
+				return 200
+			}
+			return 403
 		}, "mcp:looker", "refused: view, needs act"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -89,8 +98,10 @@ func TestRefusalsAreAudited(t *testing.T) {
 func TestAllowedLeavesNoRefusal(t *testing.T) {
 	s, _ := newTestServer()
 	do(s.DeviceHandler(), "POST", "/v1/agents/a1/focus", "", map[string]string{"Device": "panel"})
-	s.Dispatch(devices.Device{Name: "board", Scope: devices.Act}, "POST", "/v1/agents/a1/focus", nil)
-	s.Dispatch(devices.Device{Name: "board", Scope: devices.View}, "GET", "/v1/state", nil)
+	panel := devices.Device{Name: "board", Scope: devices.Act}
+	s.BoardCall(panel, agentfocus.AgentFocusCommand{AgentID: "a1", Caller: deviceCaller(panel)}, nil)
+	viewer := devices.Device{Name: "board", Scope: devices.View}
+	s.BoardCall(viewer, deckstate.DeckStateQuery{Caller: deviceCaller(viewer)}, nil)
 	for _, e := range auditLines(t, s) {
 		if e.Status == 403 || strings.HasPrefix(e.Detail, "refused") {
 			t.Errorf("an allowed request was audited as refused: %+v", e)
@@ -146,8 +157,8 @@ func TestRefusalNamesTheWholeCaller(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, _ := newTestServer()
-			if code, _ := s.Dispatch(c.d, "POST", "/v1/agents/a1/focus", nil); code != 403 {
-				t.Fatalf("Dispatch: %d", code)
+			if code, _ := asDevice(s, c.d, "POST", "/v1/agents/a1/focus", nil); code != 403 {
+				t.Fatalf("as a device: %d", code)
 			}
 			if _, err := toolStartAgent(s, c.d, mcpArgs{"folder": "/work/new"}); err == nil {
 				t.Fatal("start_agent let a view caller through")
@@ -168,8 +179,8 @@ func TestRefusalLineIsCapped(t *testing.T) {
 	if w := do(s.DeviceHandler(), "POST", long, "", map[string]string{"Device": "viewer"}); w.Code != 403 {
 		t.Fatalf("got %d", w.Code)
 	}
-	if code, _ := s.Dispatch(devices.Device{Name: "board", Scope: devices.View}, "POST", long, nil); code != 403 {
-		t.Fatalf("Dispatch: %d", code)
+	if code, _ := asDevice(s, devices.Device{Name: "board", Scope: devices.View}, "POST", long, nil); code != 403 {
+		t.Fatalf("as a device: %d", code)
 	}
 	b, _ := os.ReadFile(s.Audit.Path)
 	if len(b) > 2*(devices.MaxAuditField+300) {
