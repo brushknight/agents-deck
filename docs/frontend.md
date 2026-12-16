@@ -84,8 +84,10 @@ The menu bar app (`clients/macos/lib`) has the same folders directly under `lib/
 
 ## Web: plain ES modules, no build step (0.8.0)
 
-In 0.8.0 the dashboard stays plain JavaScript modules served as they are: no npm, no bundler. Right
-after 0.8.0 it moves to React and npm. So every rule below is written to map one to one onto a React
+In 0.8.0 the dashboard stays plain JavaScript modules served as they are: no npm, no bundler; `agentctl`
+embeds the files with no build step. The one npm package is Playwright, for the screenshot tests in
+`clients/web` (dev only: nothing shipped depends on it). Right after 0.8.0 the dashboard moves to React
+and npm. So every rule below is written to map one to one onto a React
 file, and the port becomes a translation, not a redesign.
 
 ```
@@ -145,14 +147,44 @@ boundaries do it. Until then the rules here hold by review.
   code or changes what you see, never both. A PR that changes what you see says so in its title
   (`look: ...`).
 - **Any visible change is shown side by side**: the canvas board, before, after, for every screen it
-  touches, in the PR description (images go in the description, never in the repo). It lists every
+  touches, in the PR description (those images go in the description, never in the repo; only the
+  baselines below are committed). It lists every
   golden or screenshot that changed, names the variant that won when two copies merge and why, and lists
   where it differs from the board.
 - **Goldens and screenshots are the baseline.** Flutter goldens live in `test/goldens/`; today their
-  tests run only with `--update-goldens`, and they become checks during 0.8.0. Web screenshots become
-  test fixtures when they land. A changed baseline is regenerated in its own commit, so the
-  review sees the images change on their own.
+  tests run only with `--update-goldens`, and they become checks during 0.8.0. Web screenshots live in
+  `clients/web/e2e/baselines` and are checked in CI (see "Web screenshots"). A changed baseline is
+  regenerated in its own commit, so the review sees the images change on their own.
 - **Screenshots come from the demo deck only**: `agentctl serve --demo` in a fresh data folder, never a
   real deck or real sessions.
 - Run `flutter analyze && flutter test` in both Flutter packages, and `go vet ./... && go test ./...` in
   `backend/` for the web dashboard.
+
+## Web screenshots
+
+`clients/web/e2e/dashboard.spec.mjs` shoots every view of the dashboard: each page in the sidebar, Start
+an agent, a board's page, setting up a new board, the agent sidebar, the agent's page, the pet view, the
+panel view, and the map with and without the sidebar. Each at three sizes: 1440 and 1024 wide, and the
+menu bar app's Settings window (960 by 660, the page as it shows in the app). The `web` job in CI
+compares them with `clients/web/e2e/baselines`, and not one pixel may differ.
+
+Each test starts its own demo deck (`e2e/deck.mjs`): `agentctl serve --demo --still` with its own data
+folder, HOME, temp folder and tmux server name, a tmux that always fails first in PATH, no device
+listener, and the dashboard on 127.0.0.1 on a free port. It never sees your deck or your sessions.
+The browser's clock is set to the deck's time and stands still, so relative times and the pets' frames
+come out the same; times of day, temporary folders, the log and the free port are masked.
+
+The baselines are made on the CI image (Linux), because fonts render differently on a Mac. To run the
+tests on your machine, for a quick look:
+
+```
+cd clients/web
+npm ci && npx playwright install chromium
+npx playwright test --update-snapshots   # then look at the images in e2e/baselines
+git checkout e2e/baselines               # never commit images made on a Mac
+```
+
+When a pull request changes what you see on purpose, make the new baselines on CI: add a step that runs
+`npx playwright test --update-snapshots` and uploads `e2e/baselines` as an artifact, download it with
+`gh run download`, commit the images in their own commit, and remove the step. When a check fails, the
+job uploads the report with the expected, actual and difference images.

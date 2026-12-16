@@ -17,6 +17,7 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 | `proto/agentsdeck/link/v1` | `link.proto` and `link.options`: the Deck Link contract |
 | `clients/flutter/agents_ui` | the deck UI as a Flutter package (desk panel, menu bar app) |
 | `clients/flutter/agents_ui/test/architecture_test.dart` | the test that keeps the UI layers apart and each UI concept in one place (the menu bar app has the same) |
+| `clients/web` | the web dashboard's screenshot tests (Playwright, dev only) against the demo deck; the dashboard itself is `backend/internal/infrastructure/httpserver/web/static` |
 | `clients/macos` | the menu bar app: `macos/` (Swift shell), and `linux/` (the Linux tray app, a GTK shell) |
 | `firmware/deck-link` | the C firmware kit for Deck Link boards, with examples |
 | `firmware/devices` | firmware for specific devices |
@@ -28,6 +29,8 @@ the menu bar, on a desk panel, and on small boards over USB serial.
   (this runs `internal/archtest`: fix a wrong-way import; there is no list of exceptions)
 - `flutter analyze && flutter test` in `clients/flutter/agents_ui` and in `clients/macos` if you touched Flutter
   (this runs `test/architecture_test.dart`: fix the code, never add to `test/architecture_allowlist.txt`)
+- If you touched the web dashboard, the `web` job in CI compares its screenshots with the baselines; they
+  are made on Linux, so make new ones there (see "Web screenshots" in [docs/frontend.md](docs/frontend.md))
 - `clients/macos/linux/test/smoke.sh` (on Linux, after `flutter build linux`) if you touched `clients/macos/linux`
 - `make -C firmware/deck-link/test/host test` and the PlatformIO builds if you touched firmware
 - Keep `docs/` in step with the code: the API table in `docs/protocol.md` is checked against Deck Link
