@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -231,6 +232,35 @@ func TestBoardsFilesWrittenWhole(t *testing.T) {
 	for _, e := range ents {
 		if strings.HasPrefix(e.Name(), ".") || strings.Contains(e.Name(), ".tmp") || strings.HasSuffix(e.Name(), "~") {
 			t.Errorf("left beside the files: %s", e.Name())
+		}
+	}
+}
+
+// Each route answers as before: a change with nothing to say is a 204 with
+// no body and no content type; a list or a row is JSON.
+func TestBoardsAnswerShapes(t *testing.T) {
+	r, dev, _ := boardsRig(t)
+	want := map[string]int{
+		"/admin/v1/ports": 200, "/admin/v1/ports/cu.usbmodem9001/register": 200,
+		"/admin/v1/ports/cu.usbmodem9001/identify": 200, "/admin/v1/ports/cu.usbmodem9001/borrow": 204,
+		"/admin/v1/ports/cu.usbmodem9001/return": 204, "/admin/v1/ports/cu.usbmodem9002/forget": 204,
+		"/admin/v1/devices": 200, "/admin/v1/devices/{dev}/approve": 204, "/admin/v1/devices/{dev}/scope": 204,
+		"/admin/v1/devices/{dev}/rename": 204, "/admin/v1/devices/{dev}/wifi": 200, "/admin/v1/devices/{dev}/uplink": 204,
+		"/admin/v1/devices/{dev}/revoke": 204, "/admin/v1/devices/{dev}/remove": 204, "/admin/v1/firmware/builds": 200,
+	}
+	for _, c := range boardCalls {
+		req := httptest.NewRequest(c.method, boardPath(c.path, dev), strings.NewReader(c.body))
+		w := httptest.NewRecorder()
+		r.h.ServeHTTP(w, req)
+		r.a.Wait()
+		code, ct, body := w.Code, w.Header().Get("Content-Type"), w.Body.String()
+		switch {
+		case code != want[c.path]:
+			t.Errorf("%s %s: %d, want %d: %s", c.method, c.path, code, want[c.path], body)
+		case code == 204 && (body != "" || ct != ""):
+			t.Errorf("%s %s: 204 with %q %q", c.method, c.path, ct, body)
+		case code == 200 && (ct != "application/json" || !strings.HasPrefix(body, "{")):
+			t.Errorf("%s %s: 200 with %q %q", c.method, c.path, ct, body)
 		}
 	}
 }
