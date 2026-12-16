@@ -1,9 +1,7 @@
-// Words and colours for an agent, from its state: pure functions, no DOM.
-
-import { HAT_COLORS } from '../deck-core.js';
+// Words for an agent, from its state: pure functions, no DOM. (An account's
+// colour is art: acctColor is in atoms/swatch.js.)
 
 export const TOOL_NAMES = { claude: 'Claude Code', codex: 'Codex', shell: 'Shell', gemini: 'Gemini CLI', opencode: 'opencode', sim: 'Simulated' };
-export const acctColor = (acc) => (HAT_COLORS[acc?.color] || HAT_COLORS.ink)[0];
 export const agentName = (a) => a.title || a.folder || 'agent';
 
 // The question an agent asks, short: "Allow bash?", "Pick 1 of 3".

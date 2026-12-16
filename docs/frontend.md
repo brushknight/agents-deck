@@ -8,7 +8,8 @@ named, and what a UI pull request has to show. Which component draws which thing
 
 **This is the target, not today's code.** In 0.8.0 the frontend moves here PR by PR. Until a file has
 moved, it stays where it is. New code follows this page from now on. In Flutter a test keeps the rules
-from the first PR (see "The guards"); the web gets its guard when its files move.
+from the first PR (see "The guards"); on the web the guard checks every file that has moved, and
+lists the rest.
 
 Nothing a user sees changes because of a move: a PR that moves code proves it with unchanged goldens or
 screenshots.
@@ -56,9 +57,10 @@ with a fake and no network.
 | folder | the layer: `lib/src/atoms/` | the layer: `static/atoms/` |
 | a component's file | `snake_case.dart`, after the widget: `segment_bar.dart` holds `SegmentBar` | `PascalCase.js`, after the component: `SegmentMeter.js` exports `SegmentMeter` |
 | a component | a widget class, `PascalCase` | a function `PascalCase(props)`; see "Web: plain ES modules" |
-| rules and data | `snake_case.dart`: `status_words.dart` | `camelCase.js`: `rules/status.js`, `data/queries/agents.js` |
-| a query | a method on `DeckQueries`: `snapshot`, `liveSessions` | `data/queries/<entity>.js`, a function named for what it reads |
-| a command | a method on `DeckCommands`: `answer`, `setHat` | `data/commands/<entity>.js`, a verb: `agentAnswer`, `queueCancel` |
+| rules and data | `snake_case.dart`: `status_words.dart` | `camelCase.js`: `rules/status.js`, `data/queries.js` |
+| a helper file in `atoms/` | | `camelCase.js` when it holds helpers, not one component: `dom.js` (`h`, `put`), `icon.js`, `sprite.js`, `swatch.js` |
+| a query | a method on `DeckQueries`: `snapshot`, `liveSessions` | a function in `data/queries.js`, named for what it reads: `agentQueue`, `job` |
+| a command | a method on `DeckCommands`: `answer`, `setHat` | a function in `data/commands.js`, a verb: `agentAnswer`, `queueCancel` |
 | a concept | one name for one thing in both stacks where the platforms allow (`AgentDetails`, `AgentTile`, `StatusPill`) | same |
 
 Say what a thing is from the user's side: `NeedsYouGrid`, not `AttentionScreen`; `asksYou` for the rule
@@ -100,17 +102,21 @@ backend/internal/infrastructure/httpserver/web/static/
   tokens/     tokens.css
   lib/deck/   deck-core.js, pets.js, pet-poses.js (the art layer)
   lib/map/    map.js, map-router.js
-  data/       client.js (the one fetch), events.js (the one EventSource), queries/, commands/
+  data/       client.js (the one fetch), events.js (the event streams), queries.js, commands.js
   rules/      status.js, needsYou.js, look.js
   atoms/  molecules/  organisms/  templates/  pages/
 ```
 
 What has moved so far: the agent details (`organisms/AgentDetails.js`, the first component, used by
 the sidebar and the agent's page) and what it needs: `atoms/` (`dom.js`, the DOM builders; `icon.js`;
-`sprite.js`, the critter and the pet; `swatch.js`; `TwoStepButton.js`), `molecules/` (`QueueList.js`,
-`PromptBox.js`, `AgentNumbers.js`, `LimitRow.js`), `organisms/HatPicker.js` and `rules/` (`agent.js`,
-`time.js`, `words.js`). The art is still at the top of `static/` (`deck-core.js`, `pets.js`,
-`pet-poses.js`), and so is the rest of the page in `settings.js`, which imports the moved files. They
+`sprite.js`, the critter and the pet; `swatch.js`, an account's colour; `TwoStepButton.js`),
+`molecules/` (`QueueList.js`, `PromptBox.js`, `AgentNumbers.js`, `LimitRow.js`),
+`organisms/HatPicker.js` and `rules/` (`agent.js`, `time.js`, `words.js`). Every request goes through
+`data/`: `client.js` sends them (and tells the page when the service stops answering or the session
+ends), `queries.js` holds the reads, `commands.js` the writes, and `events.js` the two event streams
+(`/v1/events`: state, traffic, map; `/admin/v1/events`: system, telegram, job), which the page
+subscribes to. The art is still at the top of `static/` (`deck-core.js`, `pets.js`, `pet-poses.js`),
+and so is the rest of the page in `settings.js`, which imports the moved files. They
 load as native ES modules (`<script type="module">`), served as `text/javascript` under the
 dashboard's CSP; a component's stylesheet (`organisms/AgentDetails.css`) is linked from
 `settings.html` after `settings.css`, since the CSP allows no style element.
@@ -124,7 +130,7 @@ dashboard's CSP; a component's stylesheet (`organisms/AgentDetails.css`) is link
 | no state shared between components | a component reads only its props; the one store is in `data/` | the query cache |
 | reads | pages call `data/queries/*`, and pass the result down | `useQuery` in pages |
 | writes | organisms get the command functions as props (`onAnswer`) | the same props |
-| the event stream | `data/events.js` alone opens it and updates the store; pages subscribe | writes into the query cache |
+| the event stream | `data/events.js` alone opens the streams; pages subscribe and keep what comes | writes into the query cache |
 | styles | the component's own rules in `<Name>.css` beside it, on tokens; no inline styles (the CSP) | CSS Modules on the same tokens |
 | no globals | no `window` state, no global `S`; imports only | the same |
 | imports | relative, with the `.js` extension, down the layer table | the same paths, without the extension |
@@ -151,14 +157,27 @@ longer needed and says which to delete, and when a file has fewer colour literal
 it asks for the lower number. A file inside a layer folder never gets a line. In CI,
 `.github/scripts/ui-allowlist-shrinks.sh` fails a pull request that adds a line or raises a count.
 
-**Web.** `TestLayers` in `backend/internal/infrastructure/httpserver/web/modules_test.go` reads the
-`import` lines of every file in `rules/`, `atoms/`, `molecules/` and `organisms/`: each imports only
-its own layer and the ones below (the art at the top of `static/` counts as below them all), never
-`settings.js`; none of them calls `fetch`, opens an `EventSource` or touches `window`, `location` or
-`localStorage`; `rules/` never touches `document`. `TestModulesServed` checks that every import names
-a file that is there, and that each script and stylesheet is served with its content type and the
-CSP. The rest of `settings.js` holds by review until it moves; after the React port, ESLint boundaries
-do it.
+**Web.** `TestLayers` in `backend/internal/infrastructure/httpserver/web/modules_test.go` reads every
+script in `static/`, comments left out, and checks:
+
+- every import, with names or without (`import './x.js'`), in either quote style and over several
+  lines, is relative with its `.js`; a file in a layer folder imports only what its layer may (the
+  table above; the art at the top of `static/` counts as `art`, so `rules/` may not import it), never
+  `settings.js`; no script uses `import()`;
+- only `data/` talks to the service, in any script: `fetch` only in `data/client.js`, `EventSource`
+  only in `data/events.js`, no `XMLHttpRequest`, `WebSocket` or `sendBeacon` anywhere else;
+- no file in a layer folder touches `window`, `globalThis`, `location`, `localStorage`,
+  `sessionStorage`, `indexedDB` or `document.cookie`; `rules/` and `data/` never touch `document`;
+- a `PascalCase` file exports the function it is named after; files in `molecules/`, `organisms/`
+  and `templates/` are all components.
+
+A script outside the layer folders is listed in `web/layers_allowlist.txt` ("has no layer") until it
+moves, and so is a file that still builds HTML from a string ("uses innerHTML", checked by
+`TestNoInlineCode`). That list only shrinks, as the Flutter ones do: the tests fail on a line that is
+no longer needed, and `.github/scripts/ui-allowlist-shrinks.sh` fails a pull request that adds one.
+What `settings.js` does inside itself holds by review until it moves; after the React port, ESLint
+boundaries do it. `TestModulesServed` checks that every import names a file that is there, and that
+each script and stylesheet is served with its content type and the CSP.
 
 ## Proof for UI pull requests
 

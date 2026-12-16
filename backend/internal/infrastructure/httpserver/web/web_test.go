@@ -97,13 +97,20 @@ func TestNoInlineCode(t *testing.T) {
 	if regexp.MustCompile(`<script(?:\s[^>]*)?>[^<]`).MatchString(html) || strings.Contains(html, "<style") || strings.Contains(html, " style=") {
 		t.Error("settings.html has inline script or style")
 	}
+	// map.js still draws its icons from SVG strings: it is on
+	// layers_allowlist.txt ("uses innerHTML") until UB11 takes them out.
+	allow := webAllowlist(t)
 	for _, name := range scripts(t) {
-		if name == "map.js" || name == "map-router.js" {
-			continue // the map's own files, checked by their own tests
-		}
 		js, _ := fs.ReadFile(web.Static(), name)
-		if strings.Contains(string(js), ".innerHTML") || strings.Contains(string(js), "setAttribute('style'") {
-			t.Errorf("%s builds HTML from strings or sets style attributes", name)
+		inner := strings.Contains(string(js), ".innerHTML")
+		switch entry := name + " uses innerHTML"; {
+		case inner && !allow[entry]:
+			t.Errorf("%s builds HTML from strings", name)
+		case !inner && allow[entry]:
+			t.Errorf("layers_allowlist.txt: %q is no longer needed: delete the line", entry)
+		}
+		if strings.Contains(string(js), "setAttribute('style'") {
+			t.Errorf("%s sets style attributes", name)
 		}
 	}
 }

@@ -1,0 +1,26 @@
+# What breaks the web dashboard's layer rules today (docs/frontend.md).
+# TestLayers and TestNoInlineCode (modules_test.go, web_test.go) read this list.
+#
+# One entry per line, a path in static/:
+#   <file> has no layer     the file is in no layer folder yet
+#   <file> uses innerHTML   the file builds HTML from a string
+#
+# This list only shrinks. Never add a line: move or fix the code instead.
+# The tests fail on a line that is no longer needed. A file inside a layer
+# folder never gets a "has no layer" line. In CI,
+# .github/scripts/ui-allowlist-shrinks.sh fails a pull request that adds one.
+
+# Not yet layered: the page and what it draws itself (UB04 to UB14).
+settings.js has no layer
+# The art and the deck's words, imported by the layers as art until they
+# move into art/ and rules/ (UB02).
+deck-core.js has no layer
+pet-poses.js has no layer
+pets.js has no layer
+# The map (UB11).
+map-router.js has no layer
+map.js has no layer
+
+# The map draws its own icons and legend from SVG strings (map.js, el's html
+# attribute into innerHTML; UB11).
+map.js uses innerHTML

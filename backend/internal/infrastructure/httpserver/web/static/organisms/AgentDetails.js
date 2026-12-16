@@ -18,15 +18,20 @@
 //   limits, outUntil   its account's usage, and when it can run again
 //   panel       Panel view is open: a square Back first in the actions
 //   hatching, born   an egg bursting, a pet popping in
-//   sending     the answers on their way (prompt id -> { key, status }),
-//               shared by the page and the sidebar so a redraw keeps them
+//   sent        the answer on its way to the question shown ({ key,
+//               status: 'sending' or 'sent' }, or none): the page keeps
+//               them, so a redraw, or the other view of the agent, keeps it
+//   onSending(promptId, sent)   tells the page an answer is on its way
+//               (sent), or that it failed (null)
 //   telegram    the Telegram here block (wide), drawn by the page
 //   fullHref    the agent's page (narrow)
 //   cmd         what it can do: focus, resume, interrupt, answer(promptId,
 //               key), prompt(body), cancelQueued(item), releaseQueue(button),
 //               handoff(account), dismiss(), hat(body), openPet(), close()
-// Returns { el, update(props), answer(key) }: answer presses an answer by
-// its key (1 to 9 on the keyboard).
+// Returns { el, update(props), answer(key), focus(), focusPet() }: answer
+// presses an answer by its key (1 to 9 on the keyboard) and says whether the
+// agent asks (so the key is taken); focus moves the focus to the agent's
+// name, focusPet to its pet's button.
 
 import { h, put, svgNode } from '../atoms/dom.js';
 import { icon } from '../atoms/icon.js';
@@ -51,7 +56,11 @@ const keyOf = (p) => `${p.agent.id}|${p.agent.status}|${p.agent.waiting?.id || '
 export function AgentDetails(props) {
   const wide = !!props.wide;
   const el = h('div', { class: wide ? 'abbody wide' : 'abbody' });
-  const self = { el, answer: () => {}, update };
+  const self = {
+    el, answer: () => false, update,
+    focus: () => el.querySelector('.abname')?.focus({ preventScroll: true }),
+    focusPet: () => el.querySelector('[data-k="bar-pet"]')?.focus({ preventScroll: true }),
+  };
   let key = '', fill = null;
   function update(p) {
     const k = keyOf(p);
@@ -59,7 +68,7 @@ export function AgentDetails(props) {
       const hadFocus = el.contains(document.activeElement) && document.activeElement.tagName !== 'INPUT';
       key = k;
       fill = build(p, el, self);
-      if (hadFocus) el.querySelector('.abname')?.focus({ preventScroll: true });
+      if (hadFocus) self.focus();
     }
     fill(p);
   }
@@ -71,7 +80,8 @@ function build(p, body, self) {
   const a = p.agent;
   const wide = !!p.wide;
   const cmd = p.cmd;
-  const sending = p.sending;
+  // The answer on its way (p.sent): kept by the page, mirrored here.
+  let sent = p.sent || null;
   const label = (text, more) => h('span', { class: 'ablbl' }, text, more ? h('span', { class: 'dimx' }, ` · ${more}`) : null);
   const note = h('p', { class: 'abnote', role: 'status', 'aria-live': 'polite' });
   const external = codexThread(a);
@@ -126,19 +136,20 @@ function build(p, body, self) {
   let mid = [];
   let low = null; // the prompt box: at the bottom, over the numbers
   let liveUpd = () => {};
-  self.answer = () => {};
+  self.answer = () => false;
   if (a.status === 'waiting' && a.waiting) {
     const w = a.waiting;
+    const mark = (s) => { sent = s; p.onSending(w.id, s); };
     const isQ = w.kind === 'question';
     const opts = [];
     const lock = (on) => opts.forEach((o) => { o.disabled = on; });
     const answer = async (k) => {
-      if (sending.get(w.id)) return;
-      sending.set(w.id, { key: k, status: 'sending' });
+      if (sent) return;
+      mark({ key: k, status: 'sending' });
       lock(true);
       say(note, `Sending ${k}…`);
-      try { await cmd.answer(w.id, k); sending.set(w.id, { key: k, status: 'sent' }); say(note, `Sent ${k}. Waiting for the agent…`); } catch (ex) {
-        sending.delete(w.id); lock(false);
+      try { await cmd.answer(w.id, k); mark({ key: k, status: 'sent' }); say(note, `Sent ${k}. Waiting for the agent…`); } catch (ex) {
+        mark(null); lock(false);
         say(note, ex.status === 409 ? 'The question changed: showing the latest.' : `Not sent: ${ex.message}`, true);
       }
     };
@@ -150,19 +161,18 @@ function build(p, body, self) {
         h('span', { class: 'k' }, o.key), h('span', {}, t, sub ? h('span', { class: 'h2' }, ` · ${sub}`) : null), o.selected ? h('span', { class: 'h' }, 'ticked') : null);
       opts.push(b); list.append(b);
     }
-    const s = sending.get(w.id);
-    if (s) { lock(true); say(note, s.status === 'sent' ? `Sent ${s.key}. Waiting for the agent…` : `Sending ${s.key}…`); }
-    self.answer = (k) => { if ((w.options || []).some((o) => o.key === k)) answer(k); };
+    if (sent) { lock(true); say(note, sent.status === 'sent' ? `Sent ${sent.key}. Waiting for the agent…` : `Sending ${sent.key}…`); }
+    self.answer = (k) => { if ((w.options || []).some((o) => o.key === k)) answer(k); return true; };
     const free = w.kind === 'input' || !(w.options || []).length;
     // Your own answer: the deck presses Esc on the question, then types the
     // text in as the next prompt (POST /prompt with interrupt). Agents in
     // another app's terminal can't be typed into, so they don't get the field.
     const own = typable ? PromptBox({ placeholder: free ? 'What should it do?' : w.kind === 'permission' ? 'Tell it what to do instead' : 'Type your own answer', go: 'Send', id: `bar-in-${a.id}`, onSend: async (text, input) => {
-      if (sending.get(w.id)) return;
-      sending.set(w.id, { key: 'your answer', status: 'sending' }); lock(true);
+      if (sent) return;
+      mark({ key: 'your answer', status: 'sending' }); lock(true);
       say(note, 'Sending your answer…');
-      try { await cmd.prompt({ text, interrupt: true }); sending.set(w.id, { key: 'your answer', status: 'sent' }); input.value = ''; say(note, 'Sent your answer. Waiting for the agent…'); } catch (ex) {
-        sending.delete(w.id); lock(false); say(note, `Not sent: ${ex.message}`, true);
+      try { await cmd.prompt({ text, interrupt: true }); mark({ key: 'your answer', status: 'sent' }); input.value = ''; say(note, 'Sent your answer. Waiting for the agent…'); } catch (ex) {
+        mark(null); lock(false); say(note, `Not sent: ${ex.message}`, true);
       }
     } }).el : null;
     const ctxLine = [w.title && !isQ ? cap(w.title) : '', w.context && !isQ ? w.context : ''].filter(Boolean).join(' · ');
@@ -271,6 +281,7 @@ function build(p, body, self) {
   return (q) => {
     const x = q.agent;
     self.agent = x;
+    sent = q.sent || null;
     spr.hidden = !!x.pet;
     if (hatBtn) { hatBtn.hidden = !!x.pet; if (x.pet) closeHats(); }
     petBtn.hidden = petLine.hidden = prog.hidden = !x.pet;

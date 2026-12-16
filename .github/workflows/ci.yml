@@ -122,7 +122,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # the merge base, for the allowlist check below
-      - name: the UI allowlists only shrink (architecture, pet art parity)
+      - name: the UI allowlists only shrink (architecture, pet art parity, web layers)
         if: github.event_name == 'pull_request'
         run: .github/scripts/ui-allowlist-shrinks.sh "origin/${{ github.base_ref }}"
       - uses: subosito/flutter-action@v2
