@@ -16,16 +16,18 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 | `backend/internal/infrastructure/decklink` | Deck Link, the serial protocol for boards, and its commands; `linkpb` is the generated code |
 | `proto/agentsdeck/link/v1` | `link.proto` and `link.options`: the Deck Link contract |
 | `clients/flutter/agents_ui` | the deck UI as a Flutter package (desk panel, menu bar app) |
+| `clients/flutter/agents_ui/test/architecture_test.dart` | the test that keeps the UI layers apart and each UI concept in one place (the menu bar app has the same) |
 | `clients/macos` | the menu bar app: `macos/` (Swift shell), and `linux/` (the Linux tray app, a GTK shell) |
 | `firmware/deck-link` | the C firmware kit for Deck Link boards, with examples |
 | `firmware/devices` | firmware for specific devices |
-| `docs/` | `architecture.md` (the backend's layers and names), `protocol.md` (the API and security), `link/` (Deck Link), `features.md`, `harnesses.md` (adding a harness) |
+| `docs/` | `architecture.md` (the backend's layers and names), `frontend.md` (the UI layers, names and proof rules), `ui-concepts.md` (one component per UI concept), `protocol.md` (the API and security), `link/` (Deck Link), `features.md`, `harnesses.md` (adding a harness) |
 
 ## Before you open a PR
 
 - `cd backend && go vet ./... && go test ./...`
   (this runs `internal/archtest`: fix a wrong-way import; there is no list of exceptions)
-- `cd clients/flutter/agents_ui && flutter analyze && flutter test` if you touched Flutter
+- `flutter analyze && flutter test` in `clients/flutter/agents_ui` and in `clients/macos` if you touched Flutter
+  (this runs `test/architecture_test.dart`: fix the code, never add to `test/architecture_allowlist.txt`)
 - `clients/macos/linux/test/smoke.sh` (on Linux, after `flutter build linux`) if you touched `clients/macos/linux`
 - `make -C firmware/deck-link/test/host test` and the PlatformIO builds if you touched firmware
 - Keep `docs/` in step with the code: the API table in `docs/protocol.md` is checked against Deck Link
@@ -45,6 +47,9 @@ the menu bar, on a desk panel, and on small boards over USB serial.
   device certificate; the web dashboard stays on `127.0.0.1`.
 - Write plainly in docs and UI text: say what something does, from the user's side.
 - A new command or query: see "Adding code" in [docs/architecture.md](docs/architecture.md).
+- UI code follows [docs/frontend.md](docs/frontend.md): one component per concept, named in
+  [docs/ui-concepts.md](docs/ui-concepts.md). A PR either moves code (goldens unchanged) or changes what
+  you see; a visible change shows the board, before and after side by side in the PR description.
 
 ## Adding a harness
 

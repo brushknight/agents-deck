@@ -1,0 +1,158 @@
+# Frontend architecture
+
+This page says how the user interfaces are laid out: the web dashboard (served by `agentctl`), the
+Flutter deck package (`clients/flutter/agents_ui`, used by the desk panel and the menu bar), and the menu
+bar app (`clients/macos`). It names the layers, what may import what, how files and components are
+named, and what a UI pull request has to show. Which component draws which thing is in
+[ui-concepts.md](ui-concepts.md). The backend has its own page, [architecture.md](architecture.md).
+
+**This is the target, not today's code.** In 0.8.0 the frontend moves here PR by PR. Until a file has
+moved, it stays where it is. New code follows this page from now on. In Flutter a test keeps the rules
+from the first PR (see "The guards"); the web gets its guard when its files move.
+
+Nothing a user sees changes because of a move: a PR that moves code proves it with unchanged goldens or
+screenshots.
+
+## The layers (both stacks)
+
+From the bottom up:
+
+| layer | holds | may import | never |
+|---|---|---|---|
+| `tokens` | colours, type, spacing, radius, motion | nothing | |
+| `art` (web: `lib/deck`) | pixel art: critter, hats, pets, poses | `tokens` | widget state, the network |
+| `data` | the model, queries, commands, the event stream, the fake | other `data` | widgets or the DOM, `tokens`, `rules` |
+| `rules` | pure functions on the model: status words, needs you, looks, levels as the API gives them | `tokens`, the model (`data/model`) | widgets or the DOM, the network |
+| `atoms` | one visual thing: props in, local UI state at most | `tokens`, `art`, `rules`, the model | molecules and up, the rest of `data` |
+| `molecules` | a few atoms with one job, props only | atoms and below | organisms and up, the rest of `data` |
+| `organisms` | a section with behaviour; gets its data and commands as arguments | molecules and below, the model, the commands interface | the HTTP client, queries, pages |
+| `templates` | a layout with slots, no data | organisms and below | `data` |
+| `pages` | one per route or screen: reads queries, passes commands down | everything | |
+
+**Queries apart from commands**, as in the backend: one function per read (`deckState`,
+`devicesList`...), one per write (`agentAnswer`, `agentPrompt`, `queueCancel`...). Pages call queries;
+organisms get the command functions they need as arguments. That is what lets a test draw an organism
+with a fake and no network.
+
+### The import rule
+
+1. A layer imports only the layers it may import in the table: down, never up or sideways into a layer
+   it does not list. A layer may import its own files.
+2. Only `data` talks to the service (HTTP, the event stream, the socket). Only pages read queries.
+   Organisms get the commands interface, never the client.
+3. `data` and `rules` draw nothing: in Flutter they don't import `package:flutter/widgets.dart`,
+   `material`, `cupertino`, `rendering`, `services`, `animation`, `gestures` or `scheduler`
+   (`foundation` and `painting` are fine); on the web they don't touch `document`.
+4. A colour is written as a number only in `tokens` and `art`. Everywhere else it is a token.
+5. One concept, one component: the name and file in [ui-concepts.md](ui-concepts.md). A second agent
+   details, queue, prompt panel or segmented bar is a bug, even when it looks different.
+6. One library per file: no Dart `part` or `part of`, no extension that holds half of another widget's
+   state.
+
+## Names
+
+| what | Flutter | web (plain JS modules now, React later) |
+|---|---|---|
+| folder | the layer: `lib/src/atoms/` | the layer: `static/atoms/` |
+| a component's file | `snake_case.dart`, after the widget: `segment_bar.dart` holds `SegmentBar` | `PascalCase.js`, after the component: `SegmentMeter.js` exports `SegmentMeter` |
+| a component | a widget class, `PascalCase` | a function `PascalCase(props)`; see "Web: plain ES modules" |
+| rules and data | `snake_case.dart`: `status_words.dart` | `camelCase.js`: `rules/status.js`, `data/queries/agents.js` |
+| a query | a method on `DeckQueries`: `snapshot`, `liveSessions` | `data/queries/<entity>.js`, a function named for what it reads |
+| a command | a method on `DeckCommands`: `answer`, `setHat` | `data/commands/<entity>.js`, a verb: `agentAnswer`, `queueCancel` |
+| a concept | one name for one thing in both stacks where the platforms allow (`AgentDetails`, `AgentTile`, `StatusPill`) | same |
+
+Say what a thing is from the user's side: `NeedsYouGrid`, not `AttentionScreen`; `asksYou` for the rule
+behind the orange count, not a second `needsYou`.
+
+## Flutter: the layers
+
+```
+clients/flutter/agents_ui/lib/
+  agents_deck_ui.dart     the public library; old names stay exported (the desk panel app builds on them)
+  src/
+    tokens/  art/  data/  rules/  atoms/  molecules/  organisms/  templates/  pages/
+    data/
+      model/              the /v1/state model
+      deck_queries.dart   what a page reads: snapshot, liveSessions, accounts
+      deck_commands.dart  what an organism may do: answer, focus, interrupt, setHat...
+      http/  fake/        the client, and the fake and demo deck
+      deck_scope.dart     gives pages the queries and commands
+```
+
+The menu bar app (`clients/macos/lib`) has the same folders directly under `lib/` (`pages/`,
+`organisms/`, `data/`...); `main.dart` stays where it is.
+
+## Web: plain ES modules, no build step (0.8.0)
+
+In 0.8.0 the dashboard stays plain JavaScript modules served as they are: no npm, no bundler. Right
+after 0.8.0 it moves to React and npm. So every rule below is written to map one to one onto a React
+file, and the port becomes a translation, not a redesign.
+
+```
+backend/internal/infrastructure/httpserver/web/static/
+  tokens/     tokens.css
+  lib/deck/   deck-core.js, pets.js, pet-poses.js (the art layer)
+  lib/map/    map.js, map-router.js
+  data/       client.js (the one fetch), events.js (the one EventSource), queries/, commands/
+  rules/      status.js, needsYou.js, look.js
+  atoms/  molecules/  organisms/  templates/  pages/
+```
+
+| rule | plain JS now | React later |
+|---|---|---|
+| one component per file, named after it | `atoms/StatusPill.js` exports `StatusPill` | `atoms/StatusPill.tsx` |
+| props in, one object | `StatusPill({ status, since })` | the same props |
+| what it returns | `{ el, update(props) }`: the element, and a function that redraws it from new props | the element; React redraws |
+| local UI state | a variable inside the function (open, hover) | `useState` |
+| no state shared between components | a component reads only its props; the one store is in `data/` | the query cache |
+| reads | pages call `data/queries/*`, and pass the result down | `useQuery` in pages |
+| writes | organisms get the command functions as props (`onAnswer`) | the same props |
+| the event stream | `data/events.js` alone opens it and updates the store; pages subscribe | writes into the query cache |
+| styles | the component's own rules in `<Name>.css` beside it, on tokens; no inline styles (the CSP) | CSS Modules on the same tokens |
+| no globals | no `window` state, no global `S`; imports only | the same |
+| imports | relative, with the `.js` extension, down the layer table | the same paths, without the extension |
+
+A component never reaches into another's DOM, never calls `fetch`, and never reads the global state
+directly. That is the part that hurts today (one 5 400-line `settings.js`, one global `S`, `api()` calls
+in click handlers), and the part the React port needs to be mechanical.
+
+## The guards
+
+**Flutter.** `test/architecture_test.dart` in `clients/flutter/agents_ui` and in `clients/macos` reads
+the package's `lib/` and checks:
+
+- every file is in a layer folder (the public library and the menu bar's `main.dart` excepted);
+- a layered file imports only what its layer may (the table above), and `data` and `rules` import no
+  widget library;
+- no `Color(0x` outside `tokens/` and `art/`;
+- no `part` files;
+- each name in [ui-concepts.md](ui-concepts.md) is declared only in its owner file.
+
+What breaks a rule today is listed in that package's `test/architecture_allowlist.txt`, one line each.
+**That list only shrinks.** Never add a line: fix the code instead. The test fails on a line that is no
+longer needed and says which to delete, and when a file has fewer colour literals than its line says,
+it asks for the lower number. A file inside a layer folder never gets a line. In CI,
+`.github/scripts/ui-allowlist-shrinks.sh` fails a pull request that adds a line or raises a count.
+
+**Web.** No guard yet. When the dashboard's files move into the layer folders, a Go test reads their
+`import` lines and checks the same table, with its own allowlist; after the React port, ESLint
+boundaries do it. Until then the rules here hold by review.
+
+## Proof for UI pull requests
+
+- **A move changes nothing on screen.** Moving or splitting code keeps every Flutter golden and every
+  web screenshot as it is; the description says "no visual change, goldens unchanged". A PR either moves
+  code or changes what you see, never both. A PR that changes what you see says so in its title
+  (`look: ...`).
+- **Any visible change is shown side by side**: the canvas board, before, after, for every screen it
+  touches, in the PR description (images go in the description, never in the repo). It lists every
+  golden or screenshot that changed, names the variant that won when two copies merge and why, and lists
+  where it differs from the board.
+- **Goldens and screenshots are the baseline.** Flutter goldens live in `test/goldens/`; today their
+  tests run only with `--update-goldens`, and they become checks during 0.8.0. Web screenshots become
+  test fixtures when they land. A changed baseline is regenerated in its own commit, so the
+  review sees the images change on their own.
+- **Screenshots come from the demo deck only**: `agentctl serve --demo` in a fresh data folder, never a
+  real deck or real sessions.
+- Run `flutter analyze && flutter test` in both Flutter packages, and `go vet ./... && go test ./...` in
+  `backend/` for the web dashboard.

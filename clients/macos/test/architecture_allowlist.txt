@@ -1,0 +1,24 @@
+# What breaks the frontend rules today (docs/frontend.md, docs/ui-concepts.md).
+# test/architecture_test.dart reads this list.
+#
+# One entry per line:
+#   <file> has no layer           the file is in no layer folder yet
+#   <file> uses part              a part or part of file
+#   <file> -> <file or library>   an import against the layer table
+#   <file> has <n> Color(0x       colours written as numbers, outside tokens and art
+#   <concept>: <name> in <file>   a concept's name outside its owner file
+#
+# This list only shrinks. Never add a line or raise a number: fix the code
+# instead. The test fails on a line that is no longer needed, and asks for a
+# lower number when a file has fewer colour literals. A file inside a layer
+# folder never gets a line. In CI, .github/scripts/ui-allowlist-shrinks.sh
+# fails a pull request that adds a line.
+
+# Files in no layer folder.
+lib/service.dart has no layer
+lib/status_line.dart has no layer
+
+# Concept names outside their owner file (docs/ui-concepts.md).
+menu bar deck: MenuBarDeck in lib/main.dart
+service not running (menu bar): NotRunningCard in lib/main.dart
+service status line: StatusLine in lib/status_line.dart
