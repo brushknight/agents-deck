@@ -1,0 +1,15 @@
+# Pets and hats that Flutter draws differently from the web today
+# (docs/frontend.md, "Pixel art in both stacks"). test/pet_parity_test.dart
+# reads this list.
+#
+# One case per line, as the test names it, then "#" and why:
+#   pet <stage>/<mood>/<pose>/<hat shape.colour or none>   # reason
+#   hat <shape>/<colour>/<critter or onigiri>/<still or frame>   # reason
+# "*" stands for any run of characters.
+#
+# This list only shrinks. Never add a line: make the art match instead. The
+# test fails on a line that matches nothing that differs any more. In CI,
+# .github/scripts/ui-allowlist-shrinks.sh fails a pull request that adds a
+# line.
+#
+# Nothing differs today.

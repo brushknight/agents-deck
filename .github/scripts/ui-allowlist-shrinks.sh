@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# The Flutter architecture allowlists only shrink: fail when this branch adds
-# an entry to one, or raises a file's count of colour literals, against its
-# merge base. Deleting a line, lowering a count and changing a comment are
-# fine. A list that does not exist at the merge base is its first list.
+# The Flutter allowlists (architecture, pet art parity) only shrink: fail
+# when this branch adds an entry to one, or raises a file's count of colour
+# literals, against its merge base. Deleting a line, lowering a count and
+# changing a comment are fine. A list that does not exist at the merge base
+# is its first list.
 # Usage: ui-allowlist-shrinks.sh <base ref>
 set -euo pipefail
 
 base=$(git merge-base "$1" HEAD)
-files="clients/flutter/agents_ui/test/architecture_allowlist.txt clients/macos/test/architecture_allowlist.txt"
+files="clients/flutter/agents_ui/test/architecture_allowlist.txt clients/macos/test/architecture_allowlist.txt
+  clients/flutter/agents_ui/test/pet_parity_allowlist.txt"
 fail=0
 
 # entries: the lines of a list without comments or extra spaces.

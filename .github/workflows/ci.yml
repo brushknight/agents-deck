@@ -122,7 +122,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # the merge base, for the allowlist check below
-      - name: the architecture allowlists only shrink
+      - name: the UI allowlists only shrink (architecture, pet art parity)
         if: github.event_name == 'pull_request'
         run: .github/scripts/ui-allowlist-shrinks.sh "origin/${{ github.base_ref }}"
       - uses: subosito/flutter-action@v2
@@ -193,7 +193,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26.15.0
-      - name: status words match testdata/ui (plain Node, no packages)
+      - name: status words and pet goldens match testdata/ui (plain Node, no packages)
         run: node --test clients/web/unit/*.test.mjs
       - name: agentctl
         working-directory: backend

@@ -227,3 +227,15 @@ map's tooltip; `rules/status_words.dart`). `testdata/ui` holds one set of agents
 them, and a Node test (`clients/web/unit`) and a Dart test (`status_words_test.dart`) check that the
 code still says that. Until both stacks use one set of words, a change to a status word updates its
 stack's file in the same pull request (see `testdata/ui/README.md`).
+
+## Pixel art in both stacks
+
+The pets and hats are drawn twice: `pets.js`, `pet-poses.js` and the hats in `deck-core.js` for the
+browser, `pet_art.dart`, `pet_poses.dart` and `hats.dart` for Flutter (and a third time in C for the
+boards). `firmware/deck-link/tools/pet_golden.mjs` hashes every frame the browser draws into
+`testdata/ui/pet-golden.json`: each stage, egg, mood and pose, bare-headed and in every hat, every hat
+colour, and every hat on its own, still and in each working frame. `test/pet_parity_test.dart` draws
+the same cases in Flutter and compares. A Node test (`clients/web/unit`) checks the JSON and the
+boards' `pet_golden.h` are up to date with the browser's art, so a change to the art writes both files
+again and changes the Dart art to match in the same pull request. What differs on purpose goes on
+`test/pet_parity_allowlist.txt`, a line and a reason each; that list only shrinks too.

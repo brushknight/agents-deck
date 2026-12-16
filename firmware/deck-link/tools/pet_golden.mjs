@@ -8,12 +8,21 @@
 // cells ("x,y,key;" in rows, top to bottom, left to right) at each of the
 // times in MS, one after another. The motion classes become whole-cell moves
 // as docs/pet-poses.md times them.
+//
+//   node tools/pet_golden.mjs --json [folder] > ../../testdata/ui/pet-golden.json
+//
+// writes the same pets in colour for the Flutter deck instead (its parity
+// test, clients/flutter/agents_ui/test/pet_parity_test.dart), and the hats
+// of deck-core.js. See testdata/ui/README.md.
 import { pathToFileURL } from 'node:url';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const dir = resolve(process.argv[2] || resolve(here, '../../../backend/internal/infrastructure/httpserver/web/static'));
+const args = process.argv.slice(2);
+const json = args.includes('--json');
+const dir = resolve(args.find((a) => !a.startsWith('--')) || resolve(here, '../../../backend/internal/infrastructure/httpserver/web/static'));
 const { petLook } = await import(pathToFileURL(`${dir}/pets.js`).href);
 const { posePet } = await import(pathToFileURL(`${dir}/pet-poses.js`).href);
 const { HAT_ART, WORKING_POSES } = await import(pathToFileURL(`${dir}/deck-core.js`).href);
@@ -32,6 +41,9 @@ const at = (k) => k.split(',').map(Number);
 const rnd = (v) => { const f = Math.floor(v); const d = v - f; return d > 0.5 ? f + 1 : d < 0.5 ? f : (f % 2 ? f + 1 : f); };
 
 // One motion class string at ms: [visible, dx, dy]. zz2: the second "z".
+// The boards hide what the web only dims (the "…" and the "?"); with
+// dimShows (--json) a dimmed cell counts as shown, as the Flutter deck has it.
+let dimShows = false;
 function move(cls, ms, zz2) {
   const c = new Set(cls.split(' ').filter(Boolean));
   const per = c.has('fast') ? 200 : c.has('slow') ? 800 : 500;
@@ -49,11 +61,11 @@ function move(cls, ms, zz2) {
   if (c.has('t3')) vis = ms % 1200 >= 600;
   if (c.has('cursor')) vis = ms % 1000 < 500;
   for (const i of [0, 1, 2]) if (c.has(`tick${i}`)) vis = ms % 2000 < (i + 1) * 500;
-  if (c.has('dots')) vis = ms % 1200 >= 400 && ms % 1200 < 800;
+  if (c.has('dots')) vis = dimShows || (ms % 1200 >= 400 && ms % 1200 < 800);
   if (c.has('press2')) vis = ms % 1200 < 400;
   if (c.has('press1')) vis = ms % 1200 < 800;
   if (c.has('bobc')) dy = ms % 600 >= 300 ? 1 : 0;
-  if (c.has('blink')) vis = ms % 1000 < 600;
+  if (c.has('blink')) vis = dimShows || ms % 1000 < 600;
   if (c.has('zz')) dy = (ms + (zz2 ? 1200 : 0)) % 2400 >= 1200 ? -1 : 0;
   return [vis, dx, dy];
 }
@@ -129,19 +141,134 @@ const PETS = [
   [3, 0, 0, 0, 11], [3, 1, 0, 0, 9], [4, 0, 0, 0, 2], [5, 0, 0, 0, 14], [6, 2, 0, 0, 10], [3, 3, 0, 0, 5],
   [0, 3, 0, 0, 0], [6, 0, 0, 0, 13],
 ];
-const lines = [];
-for (const [stage, mood, cracked, ready, hat] of PETS) {
-  const pet = { stage: STAGES[stage], mood: MOODS[mood], ate: stage === 0 ? (cracked ? 40000 : 100) : 1000000, ready: !!ready,
-    hat: hat ? { shape: SHAPES[hat - 1], color: 'blue' } : undefined };
-  POSES.forEach((pose, i) => {
-    const h = MS.map((ms) => hashOf(frame(pet, pose, ms)));
-    lines.push(`\t{${stage}, ${mood}, ${cracked}, ${ready}, ${hat}, ${i + 1}, {${h.map((v) => `0x${v.toString(16).padStart(8, '0')}u`).join(', ')}}},`);
-  });
+// --json: testdata/ui/pet-golden.json, for the Flutter deck's parity test.
+// The pets are the same frames as above, in colour and with the black stroke
+// round every cell (what petSVG paints, without the aura and the ice); the
+// hats are hatSVG's rects. Each case hashes its cells the same way:
+// "x,y,#RRGGBB;" (hats: "x,y,w,h,#RRGGBB;"), rows top to bottom, left to
+// right, FNV-1a. box and pal (indices into palette) describe the first frame,
+// so a mismatch can be told apart without the grid.
+async function goldenJSON() {
+  dimShows = true;
+  // pets.js keeps its colours to itself: load a copy with one export added,
+  // its imports pointed at the real files.
+  let src = readFileSync(`${dir}/pets.js`, 'utf8');
+  for (const f of ['deck-core.js', 'pet-poses.js']) {
+    if (!src.includes(`from './${f}'`)) throw new Error(`pets.js no longer imports ./${f}`);
+    src = src.replace(`from './${f}'`, `from '${pathToFileURL(`${dir}/${f}`).href}'`);
+  }
+  const pets = await import(`data:text/javascript;base64,${Buffer.from(`${src}\nexport { colours, darker };\n`).toString('base64')}`);
+  const { hatSVG, HAT_COLORS, HAT_SHAPES, HAT_COLOR_NAMES } = await import(pathToFileURL(`${dir}/deck-core.js`).href);
+
+  const palette = new Map();
+  const ix = (hex) => { if (!palette.has(hex)) palette.set(hex, palette.size); return palette.get(hex); };
+  const hex8 = (v) => v.toString(16).padStart(8, '0');
+  const sortCells = (list) => list.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  const describe = (list) => {
+    const xs = list.map((c) => c[0]), ys = list.map((c) => c[1]);
+    const ends = list.map((c) => [c[0] + (c.length > 3 ? c[2] : 1), c[1] + (c.length > 3 ? c[3] : 1)]);
+    const x0 = Math.min(...xs), y0 = Math.min(...ys);
+    return {
+      box: [x0, y0, Math.max(...ends.map((e) => e[0])) - x0, Math.max(...ends.map((e) => e[1])) - y0],
+      pal: [...new Set(list.map((c) => ix(c[c.length - 1])))].sort((a, b) => a - b),
+    };
+  };
+
+  // A pet at ms: the stroke under it, then its cells in paint order.
+  function petCells(pet, pose, ms) {
+    const cells = frame(pet, pose, ms);
+    const look = petLook(pet, { pose });
+    const c = pets.colours(pet.hat, undefined, look.weak, undefined);
+    if (posePet(look, pose, { bubble: true }).shade) { c.h = c.H; c.H = pets.darker(c.H); }
+    c.P = '#FFFFFF';
+    const out = new Map();
+    for (const k of cells.keys()) {
+      const [x, y] = at(k);
+      for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) out.set(key(x + dx, y + dy), '#000000');
+    }
+    for (const [k, ch] of cells) out.set(k, (c[ch] || c.b).toUpperCase());
+    return sortCells([...out].map(([k, hex]) => [...at(k), hex]));
+  }
+  const petHash = (list) => hex8(fnv(0x811c9dc5, list.map(([x, y, hx]) => `${x},${y},${hx};`).join('')));
+
+  const petCases = [];
+  const addPet = (stage, egg, mood, pose, hat) => {
+    const pet = { stage, mood, ate: stage === 'egg' ? (egg === 'cracked' ? 40000 : 100) : 1000000, ready: egg === 'ready', hat };
+    const frames = MS.map((ms) => petCells(pet, pose, ms));
+    // stage (egg-whole, egg-cracked, egg-ready), mood, pose, hat shape.colour or none
+    const id = [egg ? `${stage}-${egg}` : stage, mood, pose, hat ? `${hat.shape}.${hat.color}` : 'none'].join('/');
+    petCases.push({ id, ...describe(frames[0]), hash: frames.map(petHash) });
+  };
+  const STAGE_CASES = [['egg', 'whole'], ['egg', 'cracked'], ['egg', 'ready'], ...STAGES.slice(1).map((s) => [s, ''])];
+  // Every stage, mood and pose, bare-headed.
+  for (const [stage, egg] of STAGE_CASES) for (const mood of MOODS) for (const pose of POSES) addPet(stage, egg, mood, pose);
+  // Every hat (and the devil horns) in every pose, on the kid (its small cuts)
+  // and the builder: fed, weak and asleep.
+  const WEARERS = [['kid', 'fed'], ['grown', 'fed'], ['grown', 'weak'], ['grown', 'asleep']];
+  for (const shape of SHAPES) for (const [stage, mood] of WEARERS) for (const pose of POSES) addPet(stage, '', mood, pose, { shape, color: 'blue' });
+  // Every colour of every hat, working (it animates) and exited (the shade).
+  for (const shape of SHAPES) for (const color of HAT_COLOR_NAMES) {
+    if (color === 'blue') continue;
+    for (const [stage, mood] of WEARERS.slice(0, 3)) for (const pose of ['run', 'exit']) addPet(stage, '', mood, pose, { shape, color });
+  }
+  // The egg's spots take its hat's colour.
+  for (const color of HAT_COLOR_NAMES) addPet('egg', 'whole', 'fed', 'idle', { shape: 'cap', color });
+
+  // A hat's rects from hatSVG: the still one, or each working frame (the
+  // ear cups, outside the frames, belong to every frame).
+  const rects = (markup) => [...markup.matchAll(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" fill="([^"]+)"\/>/g)]
+    .map((m) => [+m[1], +m[2], +m[3], +m[4], m[5].toUpperCase()]);
+  const flatten = (list) => {
+    const m = new Map();
+    for (const r of list) m.set(r.slice(0, 4).join(','), r);
+    return sortCells([...m.values()]);
+  };
+  const hatCases = [];
+  for (const shape of HAT_SHAPES) for (const color of HAT_COLOR_NAMES) for (const oni of [false, true]) {
+    const hat = { shape, color };
+    const add = (frameName, list) => {
+      const cells = flatten(list);
+      hatCases.push({ id: `${shape}/${color}/${oni ? 'onigiri' : 'critter'}/${frameName}`, ...describe(cells),
+        hash: hex8(fnv(0x811c9dc5, cells.map(([x, y, w, h, hx]) => `${x},${y},${w},${h},${hx};`).join(''))) });
+    };
+    add('still', rects(hatSVG(hat, oni, false, false)));
+    const anim = hatSVG(hat, oni, false, true);
+    const groups = [...anim.matchAll(/<g class="hf-\d+-\d+-(\d+)[^"]*">(.*?)<\/g>/g)];
+    const shared = rects(anim.replace(/<g class="hf-[^"]*">.*?<\/g>/g, ''));
+    for (const g of groups) add(g[1], [...rects(g[2]), ...shared]);
+  }
+
+  const line = (o) => JSON.stringify(o);
+  return `{
+  "about": "Generated by firmware/deck-link/tools/pet_golden.mjs --json from pets.js, pet-poses.js and deck-core.js: do not edit. See testdata/ui/README.md.",
+  "ms": ${line(MS)},
+  "hatColors": ${line(HAT_COLORS)},
+  "palette": ${line([...palette.keys()])},
+  "pets": [
+    ${petCases.map(line).join(',\n    ')}
+  ],
+  "hats": [
+    ${hatCases.map(line).join(',\n    ')}
+  ]
+}`;
 }
 
-console.log(`/* Generated by tools/pet_golden.mjs from pets.js and pet-poses.js: do not edit. */
+if (json) console.log(await goldenJSON());
+else {
+  const lines = [];
+  for (const [stage, mood, cracked, ready, hat] of PETS) {
+    const pet = { stage: STAGES[stage], mood: MOODS[mood], ate: stage === 0 ? (cracked ? 40000 : 100) : 1000000, ready: !!ready,
+      hat: hat ? { shape: SHAPES[hat - 1], color: 'blue' } : undefined };
+    POSES.forEach((pose, i) => {
+      const h = MS.map((ms) => hashOf(frame(pet, pose, ms)));
+      lines.push(`\t{${stage}, ${mood}, ${cracked}, ${ready}, ${hat}, ${i + 1}, {${h.map((v) => `0x${v.toString(16).padStart(8, '0')}u`).join(', ')}}},`);
+    });
+  }
+
+  console.log(`/* Generated by tools/pet_golden.mjs from pets.js and pet-poses.js: do not edit. */
 /* stage, mood, cracked, ready, hat (1 + shape), pose, hash of the cells at each of pet_golden_ms */
 static const uint32_t pet_golden_ms[] = {${MS.join(', ')}};
 static const struct { int stage, mood, cracked, ready, hat, pose; uint32_t hash[${MS.length}]; } pet_golden[] = {
 ${lines.join('\n')}
 };`);
+}
