@@ -64,6 +64,11 @@ func boardCalls(by access.Caller, id string) []boardCall {
 		{agentanswer.AgentAnswerCommand{AgentID: id, PromptID: "p1", Key: "1", Caller: by}, map[string]string{"promptId": "p1", "key": "1"}, "POST", agent("answer")},
 		{agentanswer.AgentAnswerCommand{AgentID: id, PromptID: "p1", Key: strings.Repeat("<", 700), Caller: by},
 			map[string]string{"promptId": "p1", "key": strings.Repeat("<", 700)}, "POST", agent("answer")},
+		// {"key":"…","promptId":"p1"} at 4096 bytes, the route's limit, and one past it.
+		{agentanswer.AgentAnswerCommand{AgentID: id, PromptID: "p1", Key: strings.Repeat("x", 4070), Caller: by},
+			map[string]string{"promptId": "p1", "key": strings.Repeat("x", 4070)}, "POST", agent("answer")},
+		{agentanswer.AgentAnswerCommand{AgentID: id, PromptID: "p1", Key: strings.Repeat("x", 4071), Caller: by},
+			map[string]string{"promptId": "p1", "key": strings.Repeat("x", 4071)}, "POST", agent("answer")},
 		{agentfocus.AgentFocusCommand{AgentID: id, Caller: by}, nil, "POST", agent("focus")},
 		{agentinterrupt.AgentInterruptCommand{AgentID: id, Caller: by}, nil, "POST", agent("interrupt")},
 		{agentdismiss.AgentDismissCommand{AgentID: id, Caller: by}, nil, "POST", agent("dismiss")},
