@@ -112,16 +112,29 @@ func CheckTypedAnswer(status model.Status, open *model.Prompt, promptID, key str
 
 // AfterAnswer is what an answer typed into the agent's terminal leads to:
 // an arrow-key menu answered starts the tool again (Launched), an option
-// whose label starts with "no" ends the turn (Done: Claude stops and waits
-// for instructions), any other answer goes on with it (Working).
+// that declines ends the turn (Done: Claude stops and waits for
+// instructions), any other answer goes on with it (Working).
 func AfterAnswer(label string, menu bool) Event {
 	switch {
 	case menu:
 		return Launched
-	case strings.HasPrefix(label, "no"):
+	case Declines(label):
 		return Done
 	}
 	return Working
+}
+
+// Declines says whether an option's label says no: the word "no", in any
+// case, as the whole label or followed by a space, comma, period or
+// parenthesis ("No", "No, and tell Claude what to do differently (esc)").
+// Labels that only start with the letters, like "Now", "Node.js" or "None
+// of these", do not.
+func Declines(label string) bool {
+	l := strings.TrimSpace(label)
+	if len(l) < 2 || !strings.EqualFold(l[:2], "no") {
+		return false
+	}
+	return len(l) == 2 || strings.ContainsRune(" ,.(", rune(l[2]))
 }
 
 // EscapeStops says whether Esc typed into the agent's terminal ends its

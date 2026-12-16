@@ -11,6 +11,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/cmux"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/herdr"
+	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/orca"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
@@ -113,10 +114,11 @@ func inApp(e store.Entry) bool { return e.A.App != "" }
 // through the app the agent runs in.
 func (d *Daemon) answerInApp(t terminal.App, h terminal.Handle, id, promptID, key string) error {
 	var e store.Entry
+	var o model.Option
 	text := key
 	err := errors.New("")
 	d.Store.Update(id, func(x *store.Entry) bool {
-		if _, err = agent.CheckAnswer(x.A.Status, x.A.Waiting, promptID, key); err == nil {
+		if o, err = agent.CheckAnswer(x.A.Status, x.A.Waiting, promptID, key); err == nil {
 			e = store.Copy(x)
 			text = claude.ScreenFormKey(x, key) // "next" on a pick-any tab is Tab
 			if text == "" {
@@ -132,7 +134,13 @@ func (d *Daemon) answerInApp(t terminal.App, h terminal.Handle, id, promptID, ke
 		return err
 	}
 	d.Store.Update(id, func(x *store.Entry) bool {
-		x.Apply(agent.Working) // until the app reports the next state
+		// Until the app reports the next state: a "no" ends the turn, any
+		// other answer (or a step of a question form) goes on with it.
+		if claude.ActiveForm(x) != nil {
+			x.Apply(agent.Working)
+		} else {
+			x.Apply(agent.AfterAnswer(o.Label, false))
+		}
 		x.A.Waiting = nil
 		return true
 	})

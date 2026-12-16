@@ -15,6 +15,7 @@ import (
 	"context"
 	"io"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/boardfile"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/boardinstall"
@@ -60,25 +61,15 @@ type Hardware interface {
 	FollowOTA(ctx context.Context, up Progress, device, board, version string) error
 }
 
-// Refusal is a command the checks turned down, before anything ran: the
-// status the management API answers (an HTTP status, as the audit log
-// keeps them) and why. WithJob: the answer names the job in the way.
-type Refusal struct {
-	Status  int
-	Reason  string
-	Job     string
-	WithJob bool
-}
-
-func (r *Refusal) Error() string { return r.Reason }
+// Refusal is a command the checks turned down, before anything ran
+// (apperrors.Refusal): the status the management API answers and why.
+type Refusal = apperrors.Refusal
 
 // Refuse is a refusal with its status and reason.
-func Refuse(status int, reason string) error { return &Refusal{Status: status, Reason: reason} }
+func Refuse(status int, reason string) error { return apperrors.Refuse(status, reason) }
 
 // InTheWay is a refusal that names the job in the way.
-func InTheWay(status int, reason, job string) error {
-	return &Refusal{Status: status, Reason: reason, Job: job, WithJob: true}
-}
+func InTheWay(status int, reason, job string) error { return apperrors.InTheWay(status, reason, job) }
 
 // Service runs the firmware commands and keeps their jobs.
 type Service struct {

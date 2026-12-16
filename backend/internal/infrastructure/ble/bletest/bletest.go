@@ -1,25 +1,32 @@
-package ble
+// Package bletest is the fake Bluetooth helper for tests: a test binary,
+// run with DECK_BLE_FAKE=<dir>, speaks the helper's line protocol
+// (clients/ble/README.md) with made-up boards and no radio. The boards are
+// <dir>/boards.json, read again on every scan and connect. A connected
+// board's bytes go to and from the unix socket <dir>/<sock>, where the test
+// plays the board. Every command it gets is appended to <dir>/commands.log.
+//
+// A test package uses it from its TestMain: when Env is set, the process is
+// the helper (Helper(dir)); a Central with Path set to the test binary and
+// Env in its environment runs it.
+package bletest
 
 import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
-// The fake helper: this test binary, run with DECK_BLE_FAKE=<dir>, speaks the
-// helper's line protocol (clients/ble/README.md) with made-up boards and no
-// radio. The boards are <dir>/boards.json, read again on every scan and
-// connect. A connected board's bytes go to and from the unix socket
-// <dir>/<sock>, where the test plays the board. Every command it gets is
-// appended to <dir>/commands.log.
+// Env names the folder of the fake helper's boards; set, the test binary is the helper.
+const Env = "DECK_BLE_FAKE"
 
-const fakeEnv = "DECK_BLE_FAKE"
-
-type fakeBoard struct {
+// Board is a made-up board in range.
+type Board struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	RSSI    int    `json:"rssi"`
@@ -28,10 +35,21 @@ type fakeBoard struct {
 	Passkey string `json:"passkey"` // ok (default) | fail: what happens when it pairs
 	Sock    string `json:"sock"`    // the test's socket for this board
 	MTU     int    `json:"mtu"`     // the link's ATT MTU: writes and notifications carry MTU - 3 bytes (default 67)
+	// Says is the Info it gives over the encrypted link once connected, when
+	// that isn't Info: a board that advertises one id and is another.
+	Says string `json:"says"`
+}
+
+// said is the Info b gives over the encrypted link.
+func (b Board) said() string {
+	if b.Says != "" {
+		return b.Says
+	}
+	return b.Info
 }
 
 // chunk is the most bytes one write or notification carries on b's link.
-func (b fakeBoard) chunk() int {
+func (b Board) chunk() int {
 	if b.MTU <= 3 {
 		return 64
 	}
@@ -48,7 +66,9 @@ func infoField(info, key, def string) string {
 	return def
 }
 
-func fakeHelper(dir string) {
+// Helper is the fake helper: it speaks on stdin and stdout until stdin
+// closes, then exits the process.
+func Helper(dir string) {
 	out := json.NewEncoder(os.Stdout)
 	var omu sync.Mutex
 	emit := func(v map[string]any) {
@@ -56,17 +76,26 @@ func fakeHelper(dir string) {
 		defer omu.Unlock()
 		_ = out.Encode(v)
 	}
-	boards := func() map[string]fakeBoard {
-		var list []fakeBoard
+	boards := func() map[string]Board {
+		var list []Board
 		b, _ := os.ReadFile(filepath.Join(dir, "boards.json"))
 		_ = json.Unmarshal(b, &list)
-		m := map[string]fakeBoard{}
+		m := map[string]Board{}
 		for _, x := range list {
 			m[x.ID] = x
 		}
 		return m
 	}
 	logf, _ := os.OpenFile(filepath.Join(dir, "commands.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	// A test makes it crash by connecting here (CrashHelper): no process id
+	// is written down or signalled, so nothing else can be hit.
+	if l, err := net.Listen("unix", filepath.Join(dir, "crash.sock")); err == nil {
+		go func() {
+			if _, err := l.Accept(); err == nil {
+				os.Exit(2) // as a crash: no goodbye, every link ends with it
+			}
+		}()
+	}
 	emit(map[string]any{"ev": "ready", "protocol": 1, "helper": "fake", "window": 256})
 	emit(map[string]any{"ev": "state", "state": "on", "message": "Bluetooth is on"})
 	var mu sync.Mutex
@@ -123,8 +152,8 @@ func fakeHelper(dir string) {
 			mu.Lock()
 			conns[c.ID] = conn
 			mu.Unlock()
-			emit(map[string]any{"ev": "connected", "id": c.ID, "mtu": b.chunk(), "board": infoField(b.Info, "board", "round"),
-				"boardId": infoID(b.Info), "firmware": infoField(b.Info, "fw", "0.4.0")})
+			emit(map[string]any{"ev": "connected", "id": c.ID, "mtu": b.chunk(), "board": infoField(b.said(), "board", "round"),
+				"boardId": infoID(b.said()), "firmware": infoField(b.said(), "fw", "0.4.0")})
 			chunks[c.ID] = b.chunk()
 			go func(id string, conn net.Conn, size int) {
 				buf := make([]byte, size) // notifications of at most MTU - 3 bytes
@@ -200,4 +229,20 @@ func splitSemi(s string) []string {
 		}
 	}
 	return out
+}
+
+// CrashHelper makes the fake helper running for dir crash, and returns once
+// it is gone. It signals no process: it asks that helper, over the socket
+// it listens on in dir, so only the test's own helper can stop.
+func CrashHelper(dir string) error {
+	c, err := net.Dial("unix", filepath.Join(dir, "crash.sock"))
+	if err != nil {
+		return fmt.Errorf("no fake helper to crash: %w", err)
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := io.Copy(io.Discard, c); err != nil { // ends when the helper does
+		return fmt.Errorf("the fake helper didn't crash: %w", err)
+	}
+	return nil
 }

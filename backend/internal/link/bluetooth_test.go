@@ -1,9 +1,10 @@
-package ble
+package link
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -16,7 +17,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/link"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/ble/bletest"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/server"
@@ -37,18 +38,18 @@ func TestMain(m *testing.M) {
 
 // ---- the rig ----------------------------------------------------------------------
 
-type fakeCtl struct {
+type bleCtl struct {
 	mu    sync.Mutex
 	calls []string
 }
 
-func (f *fakeCtl) add(s string)                 { f.mu.Lock(); f.calls = append(f.calls, s); f.mu.Unlock() }
-func (f *fakeCtl) Answer(id, p, k string) error { f.add("answer " + id); return nil }
-func (f *fakeCtl) Focus(id string) error        { f.add("focus " + id); return nil }
-func (f *fakeCtl) Interrupt(id string) error    { f.add("interrupt " + id); return nil }
-func (f *fakeCtl) Dismiss(id string) error      { f.add("dismiss " + id); return nil }
-func (f *fakeCtl) Resume(id string) error       { f.add("resume " + id); return nil }
-func (f *fakeCtl) has(s string) bool {
+func (f *bleCtl) add(s string)                 { f.mu.Lock(); f.calls = append(f.calls, s); f.mu.Unlock() }
+func (f *bleCtl) Answer(id, p, k string) error { f.add("answer " + id); return nil }
+func (f *bleCtl) Focus(id string) error        { f.add("focus " + id); return nil }
+func (f *bleCtl) Interrupt(id string) error    { f.add("interrupt " + id); return nil }
+func (f *bleCtl) Dismiss(id string) error      { f.add("dismiss " + id); return nil }
+func (f *bleCtl) Resume(id string) error       { f.add("resume " + id); return nil }
+func (f *bleCtl) has(s string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, c := range f.calls {
@@ -70,8 +71,8 @@ type rig struct {
 	t       *testing.T
 	dir     string
 	srv     *server.Server
-	ctl     *fakeCtl
-	hub     *link.Hub
+	ctl     *bleCtl
+	hub     *Hub
 	central *Central
 	up      *Uplinks
 	socks   map[string]chan net.Conn
@@ -79,18 +80,14 @@ type rig struct {
 
 func newRig(t *testing.T, boards []fakeBoard) *rig {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "ble") // short: unix socket paths are limited
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := sockDir(t, "ble")
 	st := store.New(nil, "test-mac", "9.9")
 	st.Add(&store.Entry{A: model.Agent{ID: "a1", Slot: 0, Title: "checkout-api", Tool: "claude", Status: model.Running}})
-	ctl := &fakeCtl{}
+	ctl := &bleCtl{}
 	srv := &server.Server{Store: st, Ctl: ctl, Static: fstest.MapFS{},
 		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}},
 		Audit:   &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
-	r := &rig{t: t, dir: dir, srv: srv, ctl: ctl, hub: &link.Hub{}, socks: map[string]chan net.Conn{}}
+	r := &rig{t: t, dir: dir, srv: srv, ctl: ctl, hub: &Hub{}, socks: map[string]chan net.Conn{}}
 	r.setBoards(boards)
 	for _, b := range boards {
 		l, err := net.Listen("unix", filepath.Join(dir, b.Sock))
@@ -112,9 +109,9 @@ func newRig(t *testing.T, boards []fakeBoard) *rig {
 	}
 	exe, _ := os.Executable()
 	r.central = &Central{Path: exe, Env: []string{fakeEnv + "=" + dir}, MinBackoff: 50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond}
-	r.up = &Uplinks{Central: r.central, Deck: link.ServerDeck{S: srv}, Hub: r.hub, Devices: srv.Devices,
+	r.up = &Uplinks{Central: r.central, Deck: ServerDeck{S: srv}, Hub: r.hub, Devices: srv.Devices,
 		Audit: srv.Audit.Log, Every: 50 * time.Millisecond,
-		Tune: func(s *link.Session) { s.RecheckEvery, s.Debounce = 50*time.Millisecond, 20*time.Millisecond }}
+		Tune: func(s *Session) { s.RecheckEvery, s.Debounce = 50*time.Millisecond, 20*time.Millisecond }}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go r.central.Run(ctx)
@@ -158,12 +155,12 @@ func (r *rig) count(line string) int {
 }
 
 // accept is the board's end of its next Bluetooth connection.
-func (r *rig) accept(id string) *board {
+func (r *rig) accept(id string) *bleBoard {
 	r.t.Helper()
 	select {
 	case c := <-r.socks[id]:
 		r.t.Cleanup(func() { c.Close() })
-		return &board{t: r.t, conn: c}
+		return &bleBoard{t: r.t, conn: c}
 	case <-time.After(5 * time.Second):
 		r.t.Fatalf("no Bluetooth connection to %s", id)
 	}
@@ -187,16 +184,16 @@ func (r *rig) scan() {
 }
 
 // board is the test's side of a board's Bluetooth stream.
-type board struct {
+type bleBoard struct {
 	t    *testing.T
 	conn net.Conn
-	dec  link.Decoder
-	q    []link.Decoded
+	dec  Decoder
+	q    []Decoded
 }
 
-func (b *board) send(f *linkpb.Frame) {
+func (b *bleBoard) send(f *linkpb.Frame) {
 	b.t.Helper()
-	w, err := link.Encode(f)
+	w, err := Encode(f)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -205,7 +202,7 @@ func (b *board) send(f *linkpb.Frame) {
 	}
 }
 
-func (b *board) next() *linkpb.Frame {
+func (b *bleBoard) next() *linkpb.Frame {
 	b.t.Helper()
 	buf := make([]byte, 4096)
 	for {
@@ -226,7 +223,7 @@ func (b *board) next() *linkpb.Frame {
 }
 
 // closed: the deck hung up on the board.
-func (b *board) closed() bool {
+func (b *bleBoard) closed() bool {
 	_ = b.conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	buf := make([]byte, 4096)
 	for {
@@ -236,7 +233,7 @@ func (b *board) closed() bool {
 	}
 }
 
-func hello(id string) *linkpb.Frame {
+func bleHello(id string) *linkpb.Frame {
 	return &linkpb.Frame{Seq: 1, Body: &linkpb.Frame_Hello{Hello: &linkpb.Hello{Protocol: 1, BoardId: id, Type: "round", Firmware: "0.4.0"}}}
 }
 
@@ -248,7 +245,7 @@ func setupBoards() []fakeBoard {
 }
 
 // add adds periph1 and plays its board through Hello and the first Welcome.
-func (r *rig) add() (*board, devices.Device) {
+func (r *rig) add() (*bleBoard, devices.Device) {
 	r.t.Helper()
 	r.scan()
 	var mu sync.Mutex
@@ -267,7 +264,7 @@ func (r *rig) add() (*board, devices.Device) {
 		done <- res{d, err}
 	}()
 	b := r.accept(periph1)
-	b.send(hello(board1))
+	b.send(bleHello(board1))
 	w := b.next().GetWelcome()
 	if w == nil {
 		r.t.Fatal("no welcome")
@@ -357,7 +354,7 @@ func TestAddAndSession(t *testing.T) {
 		t.Fatal("focus didn't reach the controller")
 	}
 	links := r.hub.Links()
-	if len(links) != 1 || links[0].Transport != link.OverBLE || links[0].Where != "bluetooth deck-3fa9c1" || !links[0].Approved {
+	if len(links) != 1 || links[0].Transport != OverBLE || links[0].Where != "bluetooth deck-3fa9c1" || !links[0].Approved {
 		t.Fatalf("links: %+v", links)
 	}
 	if ls := r.up.State(d); ls.State != "connected" {
@@ -372,7 +369,7 @@ func TestAddAndSession(t *testing.T) {
 	// Firmware isn't offered over Bluetooth.
 	r.hub.SetFirmwareSource(noImages{})
 	err := r.hub.OfferFirmware(d.Name, "round", "0.5.0")
-	if !errors.Is(err, link.ErrOnBluetooth) || !errors.Is(err, link.ErrNotOnWifi) || !strings.Contains(err.Error(), "Bluetooth") {
+	if !errors.Is(err, ErrOnBluetooth) || !errors.Is(err, ErrNotOnWifi) || !strings.Contains(err.Error(), "Bluetooth") {
 		t.Fatalf("offer over Bluetooth: %v", err)
 	}
 	// Adding it again is refused.
@@ -414,6 +411,28 @@ func TestAddPasskeyFails(t *testing.T) {
 	}
 }
 
+// A board that advertises one board id and, over the encrypted link (the
+// helper's connected event), says it is another is turned away before any
+// session: the id read over the encrypted link is what the carrier reports
+// (bleStream.SaidID). Nothing is registered and the helper lets it go.
+func TestAddRefusesABoardThatSaysItIsAnother(t *testing.T) {
+	boards := setupBoards()
+	boards[0].Says = "board=round;id=" + board2 + ";fw=0.4.0;paired=1"
+	r := newRig(t, boards)
+	r.scan()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_, err := r.up.Add(ctx, periph1, devices.Act, nil)
+	want := fmt.Sprintf("over the encrypted link the board says it is %q, but it advertised %q", board2, board1)
+	if err == nil || err.Error() != want {
+		t.Fatalf("add: %v", err)
+	}
+	if len(r.srv.Devices.List()) != 0 {
+		t.Fatalf("registered: %v", r.srv.Devices.List())
+	}
+	r.waitFor("forgotten", func() bool { return r.count("forget "+periph1) >= 1 })
+}
+
 func TestAddRefusesAnotherBoardsHello(t *testing.T) {
 	r := newRig(t, setupBoards())
 	r.scan()
@@ -423,7 +442,7 @@ func TestAddRefusesAnotherBoardsHello(t *testing.T) {
 		done <- err
 	}()
 	b := r.accept(periph1)
-	b.send(hello(board2)) // its Info said board1
+	b.send(bleHello(board2)) // its Info said board1
 	if err := <-done; err == nil || !strings.Contains(err.Error(), "said Hello as") {
 		t.Fatalf("add: %v", err)
 	}
@@ -458,10 +477,9 @@ func TestRevokeDropsAndForgets(t *testing.T) {
 func TestHelperCrashAndRestart(t *testing.T) {
 	r := newRig(t, setupBoards())
 	b, d := r.add()
-	r.central.mu.Lock()
-	p := r.central.proc
-	r.central.mu.Unlock()
-	_ = p.Kill()
+	if err := bletest.CrashHelper(r.dir); err != nil { // the helper crashes
+		t.Fatal(err)
+	}
 	if !b.closed() {
 		t.Fatal("the link outlived the helper")
 	}
@@ -469,28 +487,28 @@ func TestHelperCrashAndRestart(t *testing.T) {
 	// The board is known: it reconnects by itself, without a passkey prompt or approval.
 	r.setBoards(func() []fakeBoard { bs := setupBoards(); bs[0].Paired = true; return bs }())
 	b2 := r.accept(periph1)
-	b2.send(hello(board1))
+	b2.send(bleHello(board1))
 	if w := b2.next().GetWelcome(); w == nil || !w.Approved || w.DeviceName != d.Name {
 		t.Fatalf("welcome after restart: %+v", w)
 	}
 	// Speaking for another board on a known link is refused.
-	b2.send(hello(board2))
+	b2.send(bleHello(board2))
 	if !b2.closed() {
 		t.Fatal("a known link said Hello as another board and stayed")
 	}
 }
 
 // wifi plays a Wi-Fi session of the board on the same hub.
-func (r *rig) wifi(ctx context.Context, boardID string) (*board, chan error) {
+func (r *rig) wifi(ctx context.Context, boardID string) (*bleBoard, chan error) {
 	deckEnd, boardEnd := net.Pipe()
-	s := link.NewSession(link.ServerDeck{S: r.srv}, deckEnd, "test@wifi")
-	s.Hub, s.Transport, s.Where = r.hub, link.OverWifi, "192.0.2.7"
+	s := NewSession(ServerDeck{S: r.srv}, deckEnd, "test@wifi")
+	s.Hub, s.Transport, s.Where = r.hub, OverWifi, "192.0.2.7"
 	s.RecheckEvery = 50 * time.Millisecond
 	ended := make(chan error, 1)
 	go func() { ended <- s.Run(ctx); deckEnd.Close() }()
-	b := &board{t: r.t, conn: boardEnd}
+	b := &bleBoard{t: r.t, conn: boardEnd}
 	r.t.Cleanup(func() { boardEnd.Close() })
-	b.send(hello(boardID))
+	b.send(bleHello(boardID))
 	return b, ended
 }
 
@@ -508,7 +526,7 @@ func TestUplinkPreferenceAndHandOver(t *testing.T) {
 	if !ble.closed() {
 		t.Fatal("Bluetooth stayed up beside Wi-Fi")
 	}
-	r.waitFor("standing by", func() bool { return r.up.State(d).State == "standing by" && r.up.State(d).Uses == link.OverWifi })
+	r.waitFor("standing by", func() bool { return r.up.State(d).State == "standing by" && r.up.State(d).Uses == OverWifi })
 	time.Sleep(150 * time.Millisecond)
 	if n := r.count("connect " + periph1); n != 1 {
 		t.Fatalf("Bluetooth reconnected while Wi-Fi is in use (%d connects)", n)
@@ -519,13 +537,13 @@ func TestUplinkPreferenceAndHandOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	ble2 := r.accept(periph1)
-	ble2.send(hello(board1))
+	ble2.send(bleHello(board1))
 	if w := ble2.next().GetWelcome(); w == nil || !w.Approved {
 		t.Fatalf("ble welcome: %+v", w)
 	}
 	select {
 	case err := <-wifiEnded:
-		if !errors.Is(err, link.ErrHandedOver) {
+		if !errors.Is(err, ErrHandedOver) {
 			t.Fatalf("wifi ended with %v", err)
 		}
 	case <-time.After(5 * time.Second):
@@ -533,7 +551,7 @@ func TestUplinkPreferenceAndHandOver(t *testing.T) {
 	}
 	// A Wi-Fi Hello while Bluetooth is preferred is turned away.
 	_, ended := r.wifi(ctx, board1)
-	if err := <-ended; !errors.Is(err, link.ErrHandedOver) {
+	if err := <-ended; !errors.Is(err, ErrHandedOver) {
 		t.Fatalf("second wifi: %v", err)
 	}
 
@@ -544,29 +562,29 @@ func TestUplinkPreferenceAndHandOver(t *testing.T) {
 		t.Fatalf("state: %+v", ls)
 	}
 	cancel()
-	if links := r.hub.Links(); len(links) != 1 || links[0].Transport != link.OverBLE {
+	if links := r.hub.Links(); len(links) != 1 || links[0].Transport != OverBLE {
 		t.Fatalf("one session per board: %+v", links)
 	}
 }
 
 // usb plays a USB serial session of the board on the same hub.
-func (r *rig) usb(ctx context.Context, boardID string) (*board, chan error) {
+func (r *rig) usb(ctx context.Context, boardID string) (*bleBoard, chan error) {
 	deckEnd, boardEnd := net.Pipe()
-	s := link.NewSession(link.ServerDeck{S: r.srv}, deckEnd, "test-port")
+	s := NewSession(ServerDeck{S: r.srv}, deckEnd, "test-port")
 	s.Hub, s.Where = r.hub, "test-port"
 	s.RecheckEvery = 50 * time.Millisecond
 	ended := make(chan error, 1)
 	go func() { ended <- s.Run(ctx); deckEnd.Close() }()
-	b := &board{t: r.t, conn: boardEnd}
+	b := &bleBoard{t: r.t, conn: boardEnd}
 	r.t.Cleanup(func() { boardEnd.Close() })
-	b.send(hello(boardID))
+	b.send(bleHello(boardID))
 	if w := b.next().GetWelcome(); w == nil {
 		r.t.Fatal("no welcome on USB")
 	}
 	return b, ended
 }
 
-func netStatus(t linkpb.Transport, ble linkpb.BleState) *linkpb.Frame {
+func bleNetStatus(t linkpb.Transport, ble linkpb.BleState) *linkpb.Frame {
 	return &linkpb.Frame{Body: &linkpb.Frame_NetStatus{NetStatus: &linkpb.NetStatus{Transport: t, Ble: ble, Wifi: linkpb.WifiState_WIFI_NOT_SET}}}
 }
 
@@ -595,7 +613,7 @@ func TestAddWhileOnUSB(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	usb, _ := r.usb(ctx, board1)
-	usb.send(netStatus(linkpb.Transport_TRANSPORT_SERIAL, linkpb.BleState_BLE_SETUP))
+	usb.send(bleNetStatus(linkpb.Transport_TRANSPORT_SERIAL, linkpb.BleState_BLE_SETUP))
 	r.scan()
 	done := r.addAsync()
 	ble := r.accept(periph1)
@@ -605,7 +623,7 @@ func TestAddWhileOnUSB(t *testing.T) {
 		t.Fatalf("added before the board confirmed: %+v", res)
 	default:
 	}
-	usb.send(netStatus(linkpb.Transport_TRANSPORT_SERIAL, linkpb.BleState_BLE_CONNECTED))
+	usb.send(bleNetStatus(linkpb.Transport_TRANSPORT_SERIAL, linkpb.BleState_BLE_CONNECTED))
 	res := <-done
 	if res.err != nil {
 		t.Fatal(res.err)
@@ -619,8 +637,8 @@ func TestAddWhileOnUSB(t *testing.T) {
 	if !ble.closed() {
 		t.Fatal("the Bluetooth link stayed up beside USB")
 	}
-	r.waitFor("standing by", func() bool { ls := r.up.State(res.d); return ls.State == "standing by" && ls.Uses == link.OverSerial })
-	if l := r.hub.Links(); len(l) != 1 || l[0].Transport != link.OverSerial {
+	r.waitFor("standing by", func() bool { ls := r.up.State(res.d); return ls.State == "standing by" && ls.Uses == OverSerial })
+	if l := r.hub.Links(); len(l) != 1 || l[0].Transport != OverSerial {
 		t.Fatalf("links: %+v", l)
 	}
 	// ble is allowed now; USB still wins while it is there.
@@ -643,7 +661,7 @@ func TestAddWithALeftoverBond(t *testing.T) {
 	defer cancel()
 	usb, _ := r.usb(ctx, board1)
 	// A NetStatus from before the attempt doesn't count.
-	usb.send(netStatus(linkpb.Transport_TRANSPORT_SERIAL, linkpb.BleState_BLE_CONNECTED))
+	usb.send(bleNetStatus(linkpb.Transport_TRANSPORT_SERIAL, linkpb.BleState_BLE_CONNECTED))
 	time.Sleep(50 * time.Millisecond)
 	r.scan()
 	done := r.addAsync()
@@ -654,7 +672,7 @@ func TestAddWithALeftoverBond(t *testing.T) {
 		t.Fatalf("added on an old NetStatus: %+v", res)
 	default:
 	}
-	usb.send(netStatus(linkpb.Transport_TRANSPORT_SERIAL, linkpb.BleState_BLE_CONNECTED))
+	usb.send(bleNetStatus(linkpb.Transport_TRANSPORT_SERIAL, linkpb.BleState_BLE_CONNECTED))
 	res := <-done
 	if res.err != nil {
 		t.Fatal(res.err)
@@ -677,7 +695,7 @@ func TestAddWhileOnUSBTurnsAwayAHello(t *testing.T) {
 	r.scan()
 	done := r.addAsync()
 	ble := r.accept(periph1)
-	ble.send(hello(board1))
+	ble.send(bleHello(board1))
 	res := <-done
 	if res.err == nil || !strings.Contains(res.err.Error(), "confirms this Bluetooth link there") {
 		t.Fatalf("add: %+v", res)

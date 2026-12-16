@@ -6,7 +6,12 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/brushknight/agents-deck/backend/internal/ble"
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/bluetoothadd"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/bluetoothscan"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
+	device "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 )
@@ -14,6 +19,9 @@ import (
 // Bluetooth in the management API: whether this computer can use it, scanning
 // for boards nearby, adding one (the computer pairs with it while the person
 // types the code shown on the board), and each board's uplink preference.
+// Scanning and adding are the device service's commands (services/device,
+// bluetooth.go), sent on this API's bus as the caller the listener checked:
+// they work on this computer only.
 
 // UplinkRow is one way a board reaches this computer right now.
 type UplinkRow struct {
@@ -36,11 +44,37 @@ type BluetoothBoard struct {
 	Added    bool   `json:"added"`            // and added over Bluetooth on this computer
 }
 
-func (a *Admin) btStatus() ble.Status {
+func (a *Admin) btStatus() bluetooth.Status {
 	if a.Bluetooth == nil {
-		return ble.Status{Helper: "none", Why: ble.NotHere}
+		return bluetooth.Status{Helper: "none", Why: bluetooth.NotHere}
 	}
 	return a.Bluetooth.Status()
+}
+
+// radio is Bluetooth for the device service: nil when this computer has
+// none.
+func (a *Admin) radio() bluetooth.Radio {
+	if a.Bluetooth == nil {
+		return nil
+	}
+	return a.Bluetooth
+}
+
+// writeBluetoothErr answers a Bluetooth command that failed, in the words of
+// the error, with the status of its kind.
+func writeBluetoothErr(w http.ResponseWriter, err error) {
+	code := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, apperrors.ErrForbidden), errors.Is(err, apperrors.ErrLocalOnly):
+		code = http.StatusForbidden
+	case errors.Is(err, apperrors.ErrInvalid):
+		code = http.StatusBadRequest
+	case errors.Is(err, apperrors.ErrMissing):
+		code = http.StatusNotFound
+	case errors.Is(err, apperrors.ErrUnavailable):
+		code = http.StatusServiceUnavailable
+	}
+	writeErr(w, code, err.Error())
 }
 
 // bluetoothStatus: GET /admin/v1/bluetooth.
@@ -59,16 +93,9 @@ func (a *Admin) bluetoothScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	on := b.On == nil || *b.On
-	if a.Bluetooth == nil {
-		if !on {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		writeErr(w, http.StatusServiceUnavailable, ble.NotHere)
-		return
-	}
-	if err := a.Bluetooth.Scan(on); err != nil {
-		writeErr(w, http.StatusServiceUnavailable, err.Error())
+	if _, err := bus.Send[bluetoothscan.BluetoothScanCommand, struct{}](r.Context(), a.queries(),
+		bluetoothscan.BluetoothScanCommand{On: on, Caller: a.caller(r)}); err != nil {
+		writeBluetoothErr(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -114,29 +141,14 @@ func (a *Admin) bluetoothAdd(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if a.Bluetooth == nil || a.Devices == nil {
-		writeErr(w, http.StatusServiceUnavailable, ble.NotHere)
-		return
-	}
-	scope := a.Devices.Settings().AutoApprove.Scope
-	if b.Scope != "" {
-		sc, err := devices.ParseScope(b.Scope)
-		if err != nil || sc == devices.Admin {
-			writeErr(w, http.StatusBadRequest, "a board added over Bluetooth gets view or act; admin is given by hand")
-			return
-		}
-		scope = sc
-	}
 	id := r.PathValue("id")
-	if st := a.btStatus(); !st.Available {
-		writeErr(w, http.StatusServiceUnavailable, st.Why)
+	p, err := bus.Send[bluetoothadd.BluetoothAddCommand, device.Pairing](r.Context(), a.queries(),
+		bluetoothadd.BluetoothAddCommand{ID: id, Scope: b.Scope, Caller: a.caller(r)})
+	if err != nil {
+		writeBluetoothErr(w, err)
 		return
 	}
-	n, ok := a.Bluetooth.Seen(id)
-	if !ok {
-		writeErr(w, http.StatusNotFound, "no such board nearby: scan first")
-		return
-	}
+	n := p.Board
 	if j, ok := a.jobs.running(func(j Job) bool { return j.Kind == "bluetooth-add" && j.Port == id }); ok {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "that board is being added already", "job": j.ID})
 		return
@@ -145,7 +157,7 @@ func (a *Admin) bluetoothAdd(w http.ResponseWriter, r *http.Request) {
 		Message: "Connecting to " + orWord(n.Name, "the board")},
 		func(ctx context.Context, up func(func(*Job))) error {
 			steps := map[string]int{"connect": 10, "passkey": 30, "connected": 80, "done": 100}
-			d, err := a.Bluetooth.Add(ctx, id, scope, func(stage, msg string) {
+			d, err := p.Run(ctx, func(stage, msg string) {
 				up(func(j *Job) {
 					j.Stage, j.Message, j.Percent = stage, msg, steps[stage]
 					if stage == "connected" {

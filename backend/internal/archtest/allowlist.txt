@@ -20,9 +20,6 @@ cmd/agentctl -> internal/link/linkpb             # T05: link sim asks for field 
 # internal/admin
 internal/admin -> internal/link                  # M04: link ports and the hub become commands
 
-# internal/ble
-internal/ble -> internal/link                    # H03: Bluetooth is a Deck Link carrier behind a port
-
 # internal/daemon
 internal/daemon -> internal/accounts             # I09: the launcher adapter (Claude accounts), limits, live sessions
 internal/daemon -> internal/claude               # I09: hooks, forms, options, session lookups (transcripts read through sessions.Source since I04)
