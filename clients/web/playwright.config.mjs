@@ -26,6 +26,13 @@ export default defineConfig({
     timezoneId: 'UTC',
     colorScheme: 'dark',
     deviceScaleFactor: 1,
+    // The same pixels every time: no partial or GPU raster, one colour
+    // profile, plain anti-aliased text.
+    launchOptions: {
+      args: ['--force-color-profile=srgb', '--disable-partial-raster', '--disable-gpu-rasterization',
+        '--disable-skia-runtime-opts', '--font-render-hinting=none', '--disable-lcd-text', '--disable-font-subpixel-positioning',
+        '--run-all-compositor-stages-before-draw', '--disable-checker-imaging'],
+    },
   },
   projects: [
     { name: 'w1440', use: { viewport: { width: 1440, height: 900 } } },

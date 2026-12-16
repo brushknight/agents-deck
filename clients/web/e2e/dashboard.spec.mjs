@@ -10,8 +10,8 @@
 //   text is replaced by a fixed word, so the layout around them stays the
 //   same, and the box is painted over (MASKED below).
 //
-// A page taller than the window is shot whole: the window grows to the
-// page's height first. Pages that fill the window (the map, the panel view)
+// A page taller than the window is shot whole: the window grows until
+// nothing scrolls. Pages that fill the window (the map, the panel view)
 // are shot at the window's size.
 
 import { test as base, expect } from '@playwright/test';
@@ -21,6 +21,17 @@ const test = base.extend({
   deck: async ({}, use) => {
     const deck = await startDeck();
     try { await use(deck); } finally { await deck.stop(); }
+  },
+  // The page's requests still on their way, and its two event streams: a
+  // screenshot waits until both streams answered and no request is open.
+  page: async ({ page }, use) => {
+    const open = new Set(), streams = new Set();
+    const stream = (r) => /\/events$/.test(new URL(r.url()).pathname);
+    page.on('request', (r) => { if (!stream(r)) open.add(r); });
+    page.on('response', (r) => { if (stream(r.request())) streams.add(new URL(r.url()).pathname); });
+    for (const ev of ['requestfinished', 'requestfailed']) page.on(ev, (r) => open.delete(r));
+    page.busy = () => open.size + (2 - streams.size);
+    await use(page);
   },
 });
 
@@ -47,6 +58,12 @@ const MASKED = [
 async function open(page, deck, path) {
   const login = await page.request.get(await deck.loginURL());
   expect(login.ok()).toBeTruthy();
+  // The deck checks its boards' firmware for a moment after it starts:
+  // wait for that, or a page could show the boards before and after.
+  await expect.poll(async () => {
+    const r = await (await page.request.get(`${deck.url}/admin/v1/devices`)).json();
+    return (r.devices || []).filter((d) => d.status?.state === 'checking').length;
+  }, { timeout: 10_000 }).toBe(0);
   const state = await (await page.request.get(`${deck.url}/v1/state`)).json();
   const now = Date.parse(state.server.time);
   await page.clock.install({ time: now });
@@ -56,11 +73,33 @@ async function open(page, deck, path) {
 }
 
 // settle waits until the page has drawn what it loads, then runs its timers
-// for two seconds of its (stopped) clock.
+// for two seconds of its (stopped) clock, and waits for its transitions.
 async function settle(page) {
   await page.waitForFunction(() => !document.querySelector('section:not([hidden]) .body[aria-busy="true"]'));
   await page.clock.runFor(2000);
   await page.evaluate(() => document.fonts.ready);
+  await still(page);
+}
+
+// still waits until the page is done: both event streams answered (their
+// first events redraw parts of the page), no request is on its way, no
+// transition or other finite animation runs (a sidebar sliding in, a
+// button's focus: they run on the browser's real clock), and the page
+// hasn't changed for half a second. The endless animations (the pets) are
+// frozen by toHaveScreenshot itself.
+async function still(page) {
+  let last = '';
+  for (let quiet = 0, i = 0; quiet < 5; i++) {
+    const { running, sig } = await page.evaluate(() => ({
+      running: document.getAnimations()
+        .filter((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime)).length,
+      sig: `${document.body.innerHTML.length}:${document.documentElement.scrollHeight}`,
+    }));
+    quiet = running || page.busy() || sig !== last ? 0 : quiet + 1;
+    last = sig;
+    if (i === 200) throw new Error(`the page is still busy after 20 s: ${running} animations, ${page.busy()} requests or streams`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
 }
 
 // mask replaces the text of what MASKED names and returns locators for it.
@@ -84,14 +123,19 @@ async function mask(page) {
 }
 
 async function shot(page, name, { whole = true } = {}) {
-  if (whole) {
+  // Whole: grow the window until nothing scrolls (the page, or a pane of its
+  // own such as the open sidebar), so every part is in the shot and nothing
+  // sits at a scroll position. The closed sidebar (inert) doesn't count.
+  for (let i = 0; whole && i < 4; i++) {
+    const more = await page.evaluate(() => Math.max(0, ...[...document.querySelectorAll('*')]
+      .filter((el) => el.scrollHeight > el.clientHeight && !el.closest('[inert], [aria-hidden="true"]')
+        && (el === document.documentElement || /auto|scroll/.test(getComputedStyle(el).overflowY)))
+      .map((el) => el.scrollHeight - el.clientHeight)));
+    if (!more) break;
     const size = page.viewportSize();
-    const height = await page.evaluate(() => Math.max(...[document.documentElement, document.querySelector('.main')]
-      .filter(Boolean).map((el) => el.scrollHeight)));
-    if (height > size.height) {
-      await page.setViewportSize({ width: size.width, height });
-      await page.clock.runFor(500);
-    }
+    await page.setViewportSize({ width: size.width, height: size.height + more });
+    await page.clock.runFor(500);
+    await still(page);
   }
   await expect(page).toHaveScreenshot(`${name}.png`, { mask: await mask(page) });
 }
