@@ -29,6 +29,11 @@ const agentsFocusedAccent = DeckTokens.focusOrange;
 const agentsRingTrack = DeckTokens.ringTrack;
 const agentsRingTrackOnAccent = DeckTokens.ringTrackOnOrange;
 
+/// Question option rows: resting outline, and the sub-line on a selected
+/// (ink) row.
+const agentsRowOutline = DeckTokens.ringTrack;
+const agentsRowSubOnInk = DeckTokens.rule;
+
 /// How a status paints its grid tile and critter.
 class AgentLook {
   const AgentLook({

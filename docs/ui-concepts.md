@@ -60,22 +60,22 @@ UD01 to UD05). Line numbers are from that day; both columns are kept up to date 
 | agent details | `organisms/AgentDetails.js` `AgentDetails` (UD01: the sidebar and the page, narrow and wide) | `organisms/agent_details.dart` `AgentDetail` (UD02: the pets layout; with no pet the critter stands in) | once |
 | prompt panel | inside `organisms/AgentDetails.js`; the field is `molecules/PromptBox.js` | `organisms/prompt_panel.dart` `PromptPanel` | once |
 | answer options | inside `organisms/AgentDetails.js` | `molecules/answer_option.dart` `AnswerOption`, `AnswerList` | once |
-| agent tile | `tileIn` :1070 (deck, panel, map); `miniDeck` cells :1678; `freeSpot` :1121 | `agents_app.dart` `AgentTile` | **twice** in web (`miniDeck`) |
-| agent face and mascot | `setFace` :973, `spriteNode` :920, `setSprite` :931, `petNode` :946, `setPet` :961, `critter()` :295, `tgFace` :4534, `cpuFace` :610, `projectFace` :2446, the face in `qrow` :1276 | `atoms/critter_sprite.dart` `CritterSprite` (its painter in `art/critter_art.dart`), `atoms/pet_sprite.dart` `PetSprite`, `molecules/agent_mascot.dart` `AgentMascot`, `_CritterIcon` (`usage_limits.dart`) | **ten entry points** in web, **four** in Flutter |
+| agent tile | `tileIn` :1070 (deck, panel, map); `miniDeck` cells :1678; `freeSpot` :1121 | `organisms/agent_tile.dart` `AgentTile` | **twice** in web (`miniDeck`) |
+| agent face and mascot | `setFace` :973, `spriteNode` :920, `setSprite` :931, `petNode` :946, `setPet` :961, `critter()` :295, `tgFace` :4534, `cpuFace` :610, `projectFace` :2446, the face in `qrow` :1276 | `atoms/critter_sprite.dart` `CritterSprite` (its painter in `art/critter_art.dart`), `atoms/pet_sprite.dart` `PetSprite`, `molecules/agent_mascot.dart` `AgentMascot` and the usage corner's `CritterIcon` | **ten entry points** in web, **four** in Flutter |
 | status words | `deck-core.js` `tileMeta` :98, `pillText` :119; `map.js` `tipLook` :674 | `rules/status_words.dart` `agentMetaLine`, `agentPillLabel` | **twice** in web (the map); 8 cases differ across stacks |
 | needs you (the rule) | `deck-core.js` `needsYou` :85 and again `settings.js` :537; `onNeedsYou` :1488 means the grid | `rules/needs_you.dart` `onNeedsYou`, `NeedsYou` (UF02) | **twice** in web, and one word for two rules |
-| needs you screen | `drawPanel` :1571 and the side column | `attention_screen.dart` `AttentionScreen` | once |
+| needs you screen | `drawPanel` :1571 and the side column | `organisms/needs_you_grid.dart` `AttentionScreen` | once |
 | queue | `molecules/QueueList.js` `QueueList` | not built | once |
 | segmented bar | `meterEl` in `molecules/LimitRow.js`, the context ticks in `molecules/AgentNumbers.js`, `barFill` :2122 | `atoms/segment_bar.dart` `SegmentBar` (UD04: the context, a usage window, and `SegmentBar.ticks`; `TickBar` stays as its old name for the desk panel) | **three** in web |
 | level bar | `barFill` :2122 | `molecules/level_bar.dart` `LevelBar` | once |
 | hat picker | `organisms/HatPicker.js` `HatPicker` | `organisms/hat_picker.dart` `HatPicker` | once |
 | pet view | `fillPet` :2047 | `organisms/pet_view.dart` `PetView` | once ("What growing unlocks" is Flutter only) |
 | subagent rows | inside `organisms/AgentDetails.js` | `molecules/subagent_rows.dart` `SubagentRows` | once |
-| usage | `molecules/LimitRow.js` `LimitRow`, `usageSec` :1363 | `usage_limits.dart` `UsageCorner`, `UsageContextRow`, `UsageOutLine` | once |
+| usage | `molecules/LimitRow.js` `LimitRow`, `usageSec` :1363 | `organisms/usage_corner.dart` `UsageCorner`, `molecules/usage_row.dart` `UsageContextRow`, `UsageOutLine` (which window each shows: `rules/usage.dart`) | once |
 | back button | links in each page | `atoms/back_button.dart` `CardBackButton` (the only one: Flutter has no other back button to merge) | once |
 | eyebrow label | `.eyebrow` in `head` :365, `rrow` :1288 and inline | `atoms/eyebrow.dart` `Eyebrow` | once |
 | card frame | `rcard`, and Telegram's own `tgCard` :4550 | `widgets.dart` `CardMorph`; the rounded card inside `organisms/agent_details.dart` until the templates exist | **twice** in each |
-| pairing card | Network `phones` :4179 and Telegram pairing :4616 (different things) | `agents_app.dart` `AgentsPairingCard`; menu bar `NotRunningCard` (different things) | once each |
+| pairing card | Network `phones` :4179 and Telegram pairing :4616 (different things) | `organisms/pairing_card.dart` `AgentsPairingCard`; menu bar `NotRunningCard` (different things) | once each |
 | service status line | `drawTop` :564, `summaryStrip` :1373 | menu bar `status_line.dart` `StatusLine` | once |
 | service not running | none | menu bar `main.dart` `NotRunningCard` | once |
 | menu bar deck | none | menu bar `main.dart` `MenuBarDeck` (hosts `AgentsApp(menuBar: true)`, the same deck as the desk panel) | once |

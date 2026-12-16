@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
 
 import '../art/critter_art.dart';
+import '../art/pet_art.dart';
 import '../data/model/hat.dart';
 import '../data/model/pet.dart';
-import '../pet_art.dart';
 import 'critter_sprite.dart';
 
 /// One motion step, in [CritterClock] ticks (50 ms): the pose classes are
@@ -135,7 +135,12 @@ class _PetSpriteState extends State<PetSprite> {
       if (mounted) setState(() {});
     }
     final ms = (_clock?.value ?? 0) * _msPerTick;
-    final sig = petSignature(widget.pet, widget.hat, _draw, ms, _still);
+    final sig = petSignature(
+      petTraitsOf(widget.pet, widget.hat),
+      _draw,
+      ms,
+      _still,
+    );
     if (sig != _sig) {
       _sig = sig;
       _ms.value = ms;
@@ -153,6 +158,7 @@ class _PetSpriteState extends State<PetSprite> {
   Widget build(BuildContext context) {
     final draw = _draw;
     final cell = widget.cell;
+    final traits = petTraitsOf(widget.pet, widget.hat);
     return RepaintBoundary(
       child: CustomPaint(
         size: Size(
@@ -160,14 +166,13 @@ class _PetSpriteState extends State<PetSprite> {
           cell == null ? widget.width * 13 / 18 : widget.height ?? widget.width,
         ),
         painter: PetPainter(
-          pet: widget.pet,
-          hat: widget.hat,
+          pet: traits,
           draw: draw,
           hatch: PetHatchScope.of(context),
           still: _still,
           cell: cell,
           fit: widget.fit,
-          ms: _still || !petMoves(widget.pet, widget.hat, draw) ? null : _ms,
+          ms: _still || !petMoves(traits, draw) ? null : _ms,
         ),
       ),
     );
@@ -186,3 +191,57 @@ class PetHatchScope extends InheritedWidget {
   @override
   bool updateShouldNotify(PetHatchScope old) => old.step != step;
 }
+
+/// What the pet art reads of [pet], with [hat] (its agent's hat: an egg's
+/// spots take its colour): a colour that is not a hat colour counts as none.
+PetTraits petTraitsOf(AgentPet pet, [AgentHat? hat]) {
+  final own = pet.hat;
+  return PetTraits(
+    stage: pet.stage,
+    mood: pet.mood,
+    ate: pet.ate,
+    ready: pet.ready,
+    hatShape: own?.shape,
+    hatColor: hatColors.contains(own?.color) ? own!.color : null,
+    spots: hatColors.contains(hat?.color) ? hat!.color : null,
+  );
+}
+
+/// What to draw for a pet: which art, and its cells (x, y) -> colour key
+/// (see [PetArtLook]).
+class PetLook extends PetArtLook {
+  PetLook._(super.o) : super.from();
+
+  /// The pet wears its own hat ([AgentPet.hat], from kid on). [idle]: eyes
+  /// shut (only without a [posed] pose: a pose sets its own eyes).
+  /// [mystery]: a "?" where the hat will be, until it shows.
+  factory PetLook.of(
+    AgentPet pet, {
+    bool idle = false,
+    bool posed = false,
+    bool mystery = false,
+  }) => PetLook._(
+    PetArtLook.of(petTraitsOf(pet), idle: idle, posed: posed, mystery: mystery),
+  );
+}
+
+/// The flame cells of [pet]'s aura (empty without an aura).
+@visibleForTesting
+Set<(int, int)> petFlameCells(AgentPet pet) => petFlames(petTraitsOf(pet));
+
+/// The cells drawn for [pet] doing [draw] at [ms] on the shared clock, by
+/// colour: what a frame of the web's SVG shows (for tests). The stroke is
+/// [petStroke]; see-through layers (the ice) are left out.
+@visibleForTesting
+Map<(int, int), Color> petCellsAt(
+  AgentPet pet,
+  PetDraw draw,
+  int ms, {
+  AgentHat? spots,
+  bool still = false,
+}) => petCells(petTraitsOf(pet, spots), draw, ms, still: still);
+
+/// Every cell [pet] can reach drawn as [draw], over all of its motion
+/// (for tests: what has to fit a tile).
+@visibleForTesting
+Rect petExtent(AgentPet pet, PetDraw draw) => petReach(petTraitsOf(pet), draw);

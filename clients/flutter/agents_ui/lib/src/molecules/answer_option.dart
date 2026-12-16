@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../data/model/agent.dart';
-import '../agents_style.dart';
+import '../rules/agent_look.dart';
 import '../atoms/agent_button.dart';
 import '../rules/press_flash.dart';
 import '../tokens/deck_hud.dart';

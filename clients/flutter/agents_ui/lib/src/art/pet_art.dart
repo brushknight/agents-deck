@@ -8,11 +8,49 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import 'data/model/hat.dart';
-import 'data/model/pet.dart';
-import 'art/critter_art.dart';
-import 'art/hats.dart';
-import 'art/pet_poses.dart';
+import 'critter_art.dart';
+import 'hats.dart';
+import 'pet_poses.dart';
+
+/// What the art reads of a pet, as plain values: the art layer does not read
+/// the model. `atoms/pet_sprite.dart` builds it from an agent's pet and hat.
+@immutable
+class PetTraits {
+  const PetTraits({
+    this.stage = 'egg',
+    this.mood = '',
+    this.ate = 0,
+    this.ready = false,
+    this.hatShape,
+    this.hatColor,
+    this.spots,
+  });
+
+  /// egg, baby, kid, grown, strong, mighty or legend.
+  final String stage;
+
+  /// hungry, weak, asleep, or "" for fine.
+  final String mood;
+
+  /// Tokens eaten (an egg cracks from 30 000).
+  final int ate;
+
+  /// An egg ready to hatch.
+  final bool ready;
+
+  /// The shape of the hat the pet wears (from kid on); null: none.
+  final String? hatShape;
+
+  /// The colour of that hat, when it is one of the hat colours; null: none
+  /// or unknown (teal is drawn).
+  final String? hatColor;
+
+  /// The colour of its agent's hat, when it is one of the hat colours: an
+  /// egg's spots take it.
+  final String? spots;
+
+  bool get isEgg => stage == 'egg';
+}
 
 /// The pets on a 16-cell grid, 14 rows. `.` empty, `b` body, `d` body shade,
 /// `e` eye, `w` shell, `v` shell shade, `s` spot (hat colour), `k` crack or
@@ -227,8 +265,9 @@ int _rnd(double v) {
 typedef _Cell = (int, int);
 
 /// What to draw for a pet: which art, and its cells (x, y) -> colour key.
-class PetLook {
-  PetLook._(
+/// `PetLook` (`atoms/pet_sprite.dart`) is the same, built from the model.
+class PetArtLook {
+  PetArtLook._(
     this.art,
     this.pix,
     this.base,
@@ -240,11 +279,25 @@ class PetLook {
     this.hatCells,
   );
 
-  /// The pet wears its own hat ([AgentPet.hat], from kid on). [idle]: eyes
-  /// shut (only without a [posed] pose: a pose sets its own eyes).
+  /// The same look as [o].
+  PetArtLook.from(PetArtLook o)
+    : this._(
+        o.art,
+        o.pix,
+        o.base,
+        o.weak,
+        o.asleep,
+        o.hungry,
+        o.aura,
+        o.egg,
+        o.hatCells,
+      );
+
+  /// The pet wears its own hat ([PetTraits.hatShape], from kid on). [idle]:
+  /// eyes shut (only without a [posed] pose: a pose sets its own eyes).
   /// [mystery]: a "?" where the hat will be, until it shows.
-  factory PetLook.of(
-    AgentPet pet, {
+  factory PetArtLook.of(
+    PetTraits pet, {
     bool idle = false,
     bool posed = false,
     bool mystery = false,
@@ -279,8 +332,8 @@ class PetLook {
     }
     final base = Map.of(pix);
     final hatPix = <_Cell, String>{};
-    if (art != 'baby' && !egg && pet.hat != null) {
-      _putHat(hatPix, art, pet.hat!);
+    if (art != 'baby' && !egg && pet.hatShape != null) {
+      _putHat(hatPix, art, pet.hatShape!);
     }
     pix.addAll(hatPix);
     if (hatPix.isEmpty && mystery) {
@@ -293,7 +346,7 @@ class PetLook {
       }
     }
     final aura = !weak && !asleep && _auras.containsKey(stage) ? stage : '';
-    return PetLook._(
+    return PetArtLook._(
       art,
       pix,
       base,
@@ -363,21 +416,21 @@ class PetLook {
   static void _putHat(
     Map<_Cell, String> pix,
     String art,
-    AgentHat hat, [
+    String hat, [
     HatFrame? frame,
   ]) {
     const keys = {'a': 'h', 'b': 'H', 'c': 'c', 'd': 'K'};
-    if (hat.shape == 'devil horns' && _horns[art] != null) {
+    if (hat == 'devil horns' && _horns[art] != null) {
       for (final (i, c) in _horns[art]!.indexed) {
         pix[c] = i % 3 == 0 ? 'H' : 'h';
       }
       return;
     }
-    final hatArtFor = hatArt[hat.shape];
+    final hatArtFor = hatArt[hat];
     final place = _hatAt[art];
     if (hatArtFor == null || place == null) return;
     final (top, cx, small) = place;
-    final cut = petSmallHats[hat.shape];
+    final cut = petSmallHats[hat];
     if (small && cut != null) {
       final x0 = _rnd(cx - cut[0].length / 2 + 0.5);
       final y0 = top - cut.length;
@@ -398,7 +451,7 @@ class PetLook {
     for (final (x, y, ch) in f.extras) {
       if (keys[ch] case final k?) pix[(x + ox, y + top)] = k;
     }
-    if (hat.shape == 'headphones') {
+    if (hat == 'headphones') {
       // The ear cups, beside the head.
       for (final dy in const [0, 1]) {
         pix[(ox - 1, top + dy)] = 'H';
@@ -410,14 +463,11 @@ class PetLook {
   /// The hat's working frames on an art (each a cell map) and how long each
   /// shows; null when it has none (the kid's small cuts and the devil horns
   /// hold still).
-  static (List<Map<_Cell, String>>, int)? _hatFrames(
-    String art,
-    AgentHat? hat,
-  ) {
-    final a = hatArt[hat?.shape];
+  static (List<Map<_Cell, String>>, int)? _hatFrames(String art, String? hat) {
+    final a = hatArt[hat];
     final place = _hatAt[art];
     if (a == null || place == null) return null;
-    if (place.$3 && petSmallHats.containsKey(hat!.shape)) return null;
+    if (place.$3 && petSmallHats.containsKey(hat!)) return null;
     return (
       [
         for (final f in a.critter)
@@ -541,23 +591,17 @@ class PetDraw {
 /// front (flames, strokes, the pet, its bubble and props, sparks and stars,
 /// the ice), each with its motion class.
 class _PetScene {
-  _PetScene(AgentPet pet, AgentHat? spots, PetDraw d) {
+  _PetScene(PetTraits pet, PetDraw d) {
     final pose = d.sil != null ? null : d.pose;
-    look = PetLook.of(
+    look = PetArtLook.of(
       pet,
       idle: d.idle,
       posed: pose != null,
       mystery: d.mystery,
     );
-    final hat = pet.hat;
-    final (main, shade) = hatColor(
-      hatColors.contains(hat?.color) ? hat!.color : 'teal',
-    );
-    final spot = hatColors.contains(spots?.color)
-        ? spots!.color
-        : hatColors.contains(hat?.color)
-        ? hat!.color
-        : 'teal';
+    final hat = pet.hatShape;
+    final (main, shade) = hatColor(pet.hatColor ?? 'teal');
+    final spot = pet.spots ?? pet.hatColor ?? 'teal';
     final col = {..._colours, 's': hatColor(spot).$1, 'h': main, 'H': shade};
     if (look.weak) col['b'] = col['d'] = _weakBody;
     final glow =
@@ -586,7 +630,7 @@ class _PetScene {
     // with the body, the rest one layer per frame.
     final hatParts = <PetPart>[];
     final hf = p != null && critterPoseWorking(pose!) && !look.asleep
-        ? PetLook._hatFrames(look.art, hat)
+        ? PetArtLook._hatFrames(look.art, hat)
         : null;
     if (hf != null) {
       final (frames, ms) = hf;
@@ -717,7 +761,7 @@ class _PetScene {
     if (glow) _aura(filled, _auras[look.aura]!, look.aura == 'legend');
   }
 
-  late final PetLook look;
+  late final PetArtLook look;
   late final Set<_Cell> filled;
 
   /// The box the body (and its ice) takes, in cells.
@@ -966,41 +1010,38 @@ class _PetScene {
 
   static final _cache = <Object, _PetScene>{};
 
-  static _PetScene of(AgentPet pet, AgentHat? spots, PetDraw d) {
+  static _PetScene of(PetTraits pet, PetDraw d) {
     final key = (
       pet.stage,
       pet.mood,
       pet.isEgg && (pet.ate >= _crackAt || pet.ready),
       pet.ready,
-      pet.hat?.shape,
-      pet.hat?.color,
-      pet.isEgg ? spots?.color : null,
+      pet.hatShape,
+      pet.hatColor,
+      pet.isEgg ? pet.spots : null,
       d,
     );
     final hit = _cache[key];
     if (hit != null) return hit;
     if (_cache.length > 96) _cache.clear();
-    return _cache[key] = _PetScene(pet, spots, d);
+    return _cache[key] = _PetScene(pet, d);
   }
 }
 
 /// The flame cells of [pet]'s aura (empty without an aura).
-@visibleForTesting
-Set<(int, int)> petFlameCells(AgentPet pet) =>
-    _PetScene.of(pet, null, const PetDraw()).flames;
+Set<(int, int)> petFlames(PetTraits pet) =>
+    _PetScene.of(pet, const PetDraw()).flames;
 
-/// The cells drawn for [pet] doing [pose] at [ms] on the shared clock, by
+/// The cells drawn for [pet] doing [draw] at [ms] on the shared clock, by
 /// colour: what a frame of the web's SVG shows (for tests). The stroke is
 /// [petStroke]; see-through layers (the ice) are left out.
-@visibleForTesting
-Map<(int, int), Color> petCellsAt(
-  AgentPet pet,
+Map<(int, int), Color> petCells(
+  PetTraits pet,
   PetDraw draw,
   int ms, {
-  AgentHat? spots,
   bool still = false,
 }) {
-  final s = _PetScene.of(pet, spots, draw);
+  final s = _PetScene.of(pet, draw);
   final out = <(int, int), Color>{};
   final (_, gx, gy) = s.motion(s.grp, ms, still);
   final (_, qx, qy) = s.motion(s.squeeze, ms, still);
@@ -1029,38 +1070,29 @@ Map<(int, int), Color> petCellsAt(
 
 /// Every cell [pet] can reach drawn as [draw], over all of its motion
 /// (for tests: what has to fit a tile).
-@visibleForTesting
-Rect petExtent(AgentPet pet, PetDraw draw) =>
-    _PetScene.of(pet, null, draw).extent;
+Rect petReach(PetTraits pet, PetDraw draw) => _PetScene.of(pet, draw).extent;
 
 /// What [pet] drawn as [draw] shows at [ms] on the shared clock, as a
-/// number that changes only when the drawing does ([PetSprite] repaints
+/// number that changes only when the drawing does (`PetSprite` repaints
 /// then).
-int petSignature(
-  AgentPet pet,
-  AgentHat? hat,
-  PetDraw draw,
-  int ms,
-  bool still,
-) => _PetScene.of(pet, hat, draw).signature(ms, still);
+int petSignature(PetTraits pet, PetDraw draw, int ms, bool still) =>
+    _PetScene.of(pet, draw).signature(ms, still);
 
 /// Whether [pet] drawn as [draw] moves at all (a still one needs no clock).
-bool petMoves(AgentPet pet, AgentHat? hat, PetDraw draw) =>
-    _PetScene.of(pet, hat, draw).moves;
+bool petMoves(PetTraits pet, PetDraw draw) => _PetScene.of(pet, draw).moves;
 
-/// Paints [pet] drawn as [draw] (with [hat]: an egg's spots take its
-/// colour); see [PetSprite] in `atoms/pet_sprite.dart`.
+/// Paints [pet] drawn as [draw] (an egg's spots take [PetTraits.spots]);
+/// see `PetSprite` in `atoms/pet_sprite.dart`.
 class PetPainter extends CustomPainter {
   PetPainter({
-    required AgentPet pet,
-    AgentHat? hat,
+    required PetTraits pet,
     required PetDraw draw,
     required this.still,
     this.cell,
     this.fit = false,
     this.hatch,
     this.ms,
-  }) : _scene = _PetScene.of(pet, hat, draw),
+  }) : _scene = _PetScene.of(pet, draw),
        super(repaint: ms);
 
   final _PetScene _scene;
