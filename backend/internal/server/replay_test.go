@@ -66,16 +66,14 @@ func asDevice(s *Server, d devices.Device, method, path string, body []byte) (in
 //
 // It reads names, not types: it can't see a replay inside a place it
 // allows (a listener's handler that runs a second call through its own
-// routes, or a second replay inside runFromMachine), a handler reached
-// some way that names none of the above, or an answer caught by one of the
-// allowed wrappers.
+// routes), a handler reached some way that names none of the above, or an
+// answer caught by one of the allowed wrappers.
 
 // replayLeft is each place in the deck's own code that still runs a call
-// by replaying it through the API's routes, and why. When the last one
-// goes, its row goes too.
-var replayLeft = map[string]string{
-	"internal/server.runFromMachine": "a call another machine sent runs on the API's routes; it moves onto the bus next (T04b)",
-}
+// by replaying it through the API's routes, and why. None is left: a call
+// another machine sends went onto the bus last (runFromMachine). A row
+// added here must name a place that replays, or the test fails.
+var replayLeft = map[string]string{}
 
 // routeHolders are the places that may name what holds the API's routes:
 // the API and the listeners build and serve them, and serve hands the
@@ -274,6 +272,9 @@ func (s *Server) relay(m, p string) int { w := ht.NewRecorder(); s.LocalHandler(
 		{"the API as a method value", "internal/server", `func (s *Server) relay() { routes := s.api; _ = routes }`, true},
 		{"the routes in a package-level func", "internal/server", `var relay = func(s *Server) any { return s.apiRoutes() }`, true},
 		{"another machine's routes reused", "internal/server", `func (s *Server) relay() any { return s.runMux }`, true},
+		{"a call from another machine replayed again", "internal/server", `import ("bytes"; "net/http/httptest"; "github.com/brushknight/agents-deck/backend/internal/node")
+func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) { w := httptest.NewRecorder(); s.audited(deviceCaller(from), s.apiRoutes()).ServeHTTP(w, httptest.NewRequest(c.Method, c.Path, bytes.NewReader(c.Body))); return w.Code, w.Body.Bytes() }`, true},
+		{"a call from another machine on the routes built once", "internal/server", `func (s *Server) runFromMachine() { s.runOnce.Do(func() { s.runMux = s.apiRoutes() }) }`, true},
 		{"httptest in a package whose name ends in test", "internal/sneaktest", `import "net/http/httptest"
 var _ = httptest.NewRecorder`, true},
 		{"httptest inside a listener", "internal/server", `import "net/http/httptest"

@@ -28,34 +28,21 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentanswer"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentattention"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentdismiss"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentfocus"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agenthandoff"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentinterrupt"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentmove"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentresume"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/deckorder"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/hatset"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/pethatch"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/queuecancel"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionadd"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionevent"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionsrestore"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/deckstate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hatlist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/machinelist"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/queuelist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -208,8 +195,6 @@ type Server struct {
 	nodeWired bool
 	held      stash    // the magic trick: what the receiver holds (stash.go)
 	queue     delivery // typing queued prompts in (queue.go)
-	runOnce   sync.Once
-	runMux    *http.ServeMux // the routes a call from another machine runs on (nodes.go)
 	busOnce   sync.Once
 	bus       *bus.Bus // the commands (commands.go)
 	deckOnce  sync.Once
@@ -325,92 +310,7 @@ func (s *Server) apiRoutes() *http.ServeMux {
 	})
 	mux.HandleFunc("POST /v1/stash", s.postStash)
 	mux.HandleFunc("POST /v1/magic/view", s.postMagicView)
-	mux.HandleFunc("POST /v1/agents/{id}/answer", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			PromptID string `json:"promptId"`
-			Key      string `json:"key"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
-			writeErr(w, http.StatusBadRequest, badJSON)
-			return
-		}
-		send(s, w, r, agentanswer.AgentAnswerCommand{AgentID: r.PathValue("id"), PromptID: body.PromptID, Key: body.Key, Caller: checked(r)})
-	})
-	mux.HandleFunc("POST /v1/agents/{id}/prompt", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Text      string `json:"text"`
-			Interrupt bool   `json:"interrupt"`
-			Mode      string `json:"mode"`     // now | interrupt | queue | type ("": now, or interrupt with "interrupt": true)
-			Position  string `json:"position"` // queue only: back (default) | front
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 3*MaxPromptBytes)).Decode(&body); err != nil {
-			writeErr(w, http.StatusBadRequest, promptBodyHelp)
-			return
-		}
-		mode := prompt.SendMode(body.Mode)
-		switch {
-		case mode == "" && body.Interrupt:
-			mode = prompt.Interrupt
-		case mode == "":
-			mode = prompt.Now
-		case !mode.Valid():
-			writeErr(w, http.StatusBadRequest, modeHelp)
-			return
-		case body.Interrupt && mode != prompt.Interrupt:
-			writeErr(w, http.StatusBadRequest, interruptModeHelp)
-			return
-		}
-		if body.Position != "" && body.Position != "back" && body.Position != "front" {
-			writeErr(w, http.StatusBadRequest, `"position" is back or front`)
-			return
-		}
-		text, err := CleanPrompt(body.Text)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		c := agentprompt.AgentPromptCommand{AgentID: r.PathValue("id"), Text: text, Mode: mode, Front: body.Position == "front", Caller: checked(r)}
-		sent, err := bus.Send[agentprompt.AgentPromptCommand, queuesvc.Sent](r.Context(), s.commands(), c)
-		switch {
-		case err != nil || mode != prompt.Queue:
-			s.act(w, err)
-		case sent.Now:
-			_, note := promptAnswer(c, sent)
-			auditNote(r, note)
-			writeJSON(w, http.StatusOK, map[string]any{"status": "sent"})
-		default:
-			_, note := promptAnswer(c, sent)
-			auditNote(r, note)
-			writeJSON(w, http.StatusAccepted, map[string]any{"status": "queued", "id": sent.ID, "position": sent.Position})
-		}
-	})
-	mux.HandleFunc("GET /v1/agents/{id}/queue", func(w http.ResponseWriter, r *http.Request) {
-		l, err := bus.Ask[queuelist.QueueListQuery, []queuesvc.Queued](r.Context(), s.commands(),
-			queuelist.QueueListQuery{AgentID: r.PathValue("id"), Caller: checked(r)})
-		if err != nil {
-			s.act(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, queueBody(l))
-	})
-	mux.HandleFunc("POST /v1/agents/{id}/queue/{qid}/cancel", func(w http.ResponseWriter, r *http.Request) {
-		qid := r.PathValue("qid")
-		_, err := bus.Send[queuecancel.QueueCancelCommand, struct{}](r.Context(), s.commands(),
-			queuecancel.QueueCancelCommand{AgentID: r.PathValue("id"), QueueID: qid, Caller: checked(r)})
-		if err == nil {
-			auditNote(r, "cancelled "+qid)
-		}
-		s.act(w, err)
-	})
-	mux.HandleFunc("POST /v1/agents/{id}/focus", func(w http.ResponseWriter, r *http.Request) {
-		send(s, w, r, agentfocus.AgentFocusCommand{AgentID: r.PathValue("id"), Caller: checked(r)})
-	})
-	mux.HandleFunc("POST /v1/agents/{id}/interrupt", func(w http.ResponseWriter, r *http.Request) {
-		send(s, w, r, agentinterrupt.AgentInterruptCommand{AgentID: r.PathValue("id"), Caller: checked(r)})
-	})
-	mux.HandleFunc("POST /v1/agents/{id}/dismiss", func(w http.ResponseWriter, r *http.Request) {
-		send(s, w, r, agentdismiss.AgentDismissCommand{AgentID: r.PathValue("id"), Caller: checked(r)})
-	})
+	s.agentRoutes(mux) // /v1/agents/{id}/<call> (agent_calls.go)
 	mux.HandleFunc("POST /v1/order", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			IDs []string `json:"ids"`
@@ -420,28 +320,6 @@ func (s *Server) apiRoutes() *http.ServeMux {
 			return
 		}
 		send(s, w, r, deckorder.DeckOrderCommand{IDs: body.IDs, Caller: checked(r)})
-	})
-	mux.HandleFunc("POST /v1/agents/{id}/move", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Slot *int `json:"slot"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&body); err != nil || body.Slot == nil ||
-			*body.Slot < 0 || *body.Slot > store.MaxSlot {
-			writeErr(w, http.StatusBadRequest, moveBodyHelp)
-			return
-		}
-		send(s, w, r, agentmove.AgentMoveCommand{AgentID: r.PathValue("id"), Slot: *body.Slot, Caller: checked(r)})
-	})
-	mux.HandleFunc("POST /v1/agents/{id}/attention", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Slot *int `json:"slot"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&body); err != nil || body.Slot == nil ||
-			*body.Slot < 1 || *body.Slot > store.AttentionSpots {
-			writeErr(w, http.StatusBadRequest, attentionBodyHelp)
-			return
-		}
-		send(s, w, r, agentattention.AgentAttentionCommand{AgentID: r.PathValue("id"), Spot: *body.Slot, Caller: checked(r)})
 	})
 	mux.HandleFunc("GET /v1/hats", func(w http.ResponseWriter, r *http.Request) {
 		l, err := bus.Ask[hatlist.HatListQuery, agentsvc.HatList](r.Context(), s.commands(), hatlist.HatListQuery{Caller: checked(r)})
@@ -458,14 +336,6 @@ func (s *Server) apiRoutes() *http.ServeMux {
 			return
 		}
 		send(s, w, r, hatset.HatSetCommand{Folder: body.Folder, Shape: body.Shape, Color: body.Color, Auto: body.Auto, Caller: checked(r)})
-	})
-	mux.HandleFunc("POST /v1/agents/{id}/hat", func(w http.ResponseWriter, r *http.Request) {
-		var body hatBody
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
-			writeErr(w, http.StatusBadRequest, agentHatBodyHelp)
-			return
-		}
-		send(s, w, r, hatset.AgentHatSetCommand{AgentID: r.PathValue("id"), Shape: body.Shape, Color: body.Color, Auto: body.Auto, Caller: checked(r)})
 	})
 	mux.HandleFunc("GET /v1/live", func(w http.ResponseWriter, r *http.Request) {
 		l, err := bus.Ask[sessionlist.SessionListQuery, any](r.Context(), s.commands(), sessionlist.SessionListQuery{Caller: checked(r)})
@@ -506,30 +376,8 @@ func (s *Server) apiRoutes() *http.ServeMux {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"results": res})
 	})
-	mux.HandleFunc("POST /v1/agents/{id}/resume", func(w http.ResponseWriter, r *http.Request) {
-		send(s, w, r, agentresume.AgentResumeCommand{AgentID: r.PathValue("id"), Caller: checked(r)})
-	})
-	mux.HandleFunc("POST /v1/agents/{id}/pet/hatch", func(w http.ResponseWriter, r *http.Request) {
-		send(s, w, r, pethatch.PetHatchCommand{AgentID: r.PathValue("id"), Caller: checked(r)})
-	})
 	mux.HandleFunc("GET /v1/accounts", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"accounts": accountList()})
-	})
-	mux.HandleFunc("POST /v1/agents/{id}/handoff", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Account string `json:"account"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&body); err != nil || body.Account == "" {
-			writeErr(w, http.StatusBadRequest, handoffBodyHelp)
-			return
-		}
-		id, err := bus.Send[agenthandoff.AgentHandoffCommand, string](r.Context(), s.commands(),
-			agenthandoff.AgentHandoffCommand{AgentID: r.PathValue("id"), Account: body.Account, Caller: checked(r)})
-		if err != nil {
-			s.act(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"id": id})
 	})
 	return mux
 }

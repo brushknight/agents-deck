@@ -10,8 +10,6 @@ import (
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentproject"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentrank"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/linkremove"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/linkset"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/linklist"
@@ -23,12 +21,9 @@ import (
 
 // Links between agents and each agent's rank and project: the agent map's
 // lines (GET /v1/links, PUT and DELETE /v1/links/{a}/{b}, PUT
-// /v1/agents/{id}/rank and /project). The routes read the body and send the
-// command; the link service (application/services/link) runs it, with the
+// /v1/agents/{id}/rank and /project, which are agent calls: agent_calls.go).
+// The routes read the body and send the command; the link service (application/services/link) runs it, with the
 // edit rule (domain/link): who may change what.
-
-// rankBody reads {"rank": n}, 0 to 100.
-func rankBody(r *http.Request) (int, error) { return readRank(r.Body) }
 
 // readRank reads a rank change's body, {"rank": n}.
 func readRank(body io.Reader) (int, error) {
@@ -109,26 +104,6 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("DELETE /v1/links/{a}/{b}", func(w http.ResponseWriter, r *http.Request) {
 		send(s, w, r, linkremove.LinkRemoveCommand{A: r.PathValue("a"), B: r.PathValue("b"), Caller: checked(r)})
-	})
-
-	mux.HandleFunc("PUT /v1/agents/{id}/rank", func(w http.ResponseWriter, r *http.Request) {
-		n, err := rankBody(r)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		send(s, w, r, agentrank.AgentRankCommand{AgentID: r.PathValue("id"), Rank: n, Caller: checked(r)})
-	})
-	mux.HandleFunc("PUT /v1/agents/{id}/project", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Project *string `json:"project"`
-		}
-		raw, _ := io.ReadAll(io.LimitReader(r.Body, 1024))
-		if err := json.Unmarshal(raw, &body); err != nil || !bytes.Contains(raw, []byte(`"project"`)) {
-			writeErr(w, http.StatusBadRequest, projectBodyHelp)
-			return
-		}
-		send(s, w, r, agentproject.AgentProjectCommand{AgentID: r.PathValue("id"), Project: body.Project, Caller: checked(r)})
 	})
 }
 

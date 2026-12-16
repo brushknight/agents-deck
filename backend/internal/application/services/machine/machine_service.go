@@ -121,35 +121,45 @@ func (s *Service) Forward(ctx context.Context, by access.Caller, method, urlPath
 	return Sent{Machine: name, Answer: a}, nil
 }
 
+// Admitted is a call another machine sent, once Admit let it run here:
+// who it runs as, the command or query it stands for (named by its route,
+// as the bus names it), and the agent and queued prompt it names.
+type Admitted struct {
+	From    devices.Device // the machine, holding the scope of who asked there
+	Route   string         // the command's name: "POST /v1/agents/{id}/prompt"
+	AgentID string
+	QueueID string // a queue cancel's {qid}; "" for every other call
+}
+
 // Admit checks a call another machine (from) sent before it runs here. It
 // must be one of the API's calls for one of this machine's own agents, read
 // with the forward rule, and the scope of the caller who asked there (at
-// most from's own) must cover the command it stands for. It gives from
-// holding that scope, for the API's route to run the call as; or
+// most from's own) must cover the command it stands for. It gives the call
+// as the command to send, with from holding that scope as its caller; or
 // ErrBadPath, ErrBadScope or a *bus.RefusedError naming who asked.
-func (s *Service) Admit(from devices.Device, c machines.Call) (devices.Device, error) {
+func (s *Service) Admit(from devices.Device, c machines.Call) (Admitted, error) {
 	p := s.parts()
-	_, rest, ok := machine.Received(c.Path)
+	id, rest, ok := machine.Received(c.Path)
 	var cmd bus.Message
 	if ok {
 		cmd = command(p, c.Method, machine.Pattern(rest))
 	}
 	if cmd == nil {
-		return from, ErrBadPath
+		return Admitted{From: from}, ErrBadPath
 	}
 	scope, ok := machine.Scope(c.Scope, from.Scope)
 	if !ok {
-		return from, ErrBadScope
+		return Admitted{From: from}, ErrBadScope
 	}
 	asker := access.ParseCaller(c.By).Holding(scope, access.Network)
 	if cmd.Surface() == access.Local {
-		return from, &bus.RefusedError{By: asker, Need: cmd.Need(), LocalOnly: true}
+		return Admitted{From: from}, &bus.RefusedError{By: asker, Need: cmd.Need(), LocalOnly: true}
 	}
 	if !scope.Allows(cmd.Need()) {
-		return from, &bus.RefusedError{By: asker, Need: cmd.Need()}
+		return Admitted{From: from}, &bus.RefusedError{By: asker, Need: cmd.Need()}
 	}
 	from.Scope = scope
-	return from, nil
+	return Admitted{From: from, Route: cmd.Name(), AgentID: id, QueueID: machine.QueueID(rest)}, nil
 }
 
 // command is the bus's command named method /v1/agents/{id}/<pattern>, or

@@ -6,13 +6,16 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentinterrupt"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/node"
@@ -286,19 +289,20 @@ func (c *cutCtl) Interrupt(id string) error {
 	return err
 }
 
-// The route a call from another machine runs on is the API's, without the
-// forward step (so it never goes on to a third machine), and it runs as the
-// machine holding the scope of who asked, capped: never the machine's own
-// admin. A probe stands in for the routes here.
+// A call from another machine sends the command its route sends, on the
+// bus, without the forward step (so it never goes on to a third machine),
+// as the machine holding the scope of who asked, capped: never the
+// machine's own admin. A bus with only a probe for the interrupt stands in
+// for the deck's here.
 func TestReceiverRunsOnTheRoutesWithTheCappedScope(t *testing.T) {
 	_, b, _, _, ctl := actPair(t)
 	var got []access.Caller
-	probe := http.NewServeMux()
-	probe.HandleFunc("POST /v1/agents/{id}/interrupt", func(w http.ResponseWriter, r *http.Request) {
-		got = append(got, checked(r))
-		w.WriteHeader(http.StatusNoContent)
+	b.s.commands() // the deck's bus is built once; the probe's replaces it
+	b.s.bus = bus.New(nil, busAudit{b.s}, busTraffic{b.s})
+	bus.Register(b.s.bus, func(_ context.Context, m agentinterrupt.AgentInterruptCommand) (agentsvc.Done, error) {
+		got = append(got, m.Caller)
+		return agentsvc.Done{}, nil
 	})
-	b.s.runOnce.Do(func() { b.s.runMux = probe })
 
 	for _, c := range []struct{ machine, sent, want devices.Scope }{
 		{devices.Admin, "act", devices.Act},
