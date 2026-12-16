@@ -7,9 +7,11 @@
 // refuses it from the network, and the management API that sends it is
 // never on the network listener.
 //
-// What a change reaches beyond config.json (start at login, the tray app,
-// the default Wi-Fi network, the magic trick, the CPU guard, the screens)
-// is the management API's, behind Host, until M04 leaves it handlers only.
+// Start at login, the tray app and the agentctl command are ports
+// (ports/out/login, autostart and clilink), shared with the service
+// controls (services/control). The rest a change reaches beyond
+// config.json (the default Wi-Fi network, the magic trick, the CPU guard,
+// the screens) is the management API's, behind Host.
 package settings
 
 import (
@@ -23,6 +25,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/accountcolor"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/accountdefault"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/settingsget"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/autostart"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/clilink"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/login"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
@@ -30,26 +35,20 @@ import (
 
 // Login is how the service starts at login: whether it is registered, by
 // what, and what is off about it.
-type Login struct {
-	Registered bool
-	Kind, Note string
+type Login = login.Registration
+
+// Machine is what a setting turns on this computer through its ports: start
+// at login, the tray app with it, and the agentctl command.
+type Machine struct {
+	Login login.Login
+	Tray  autostart.Tray
+	CLI   clilink.Link
 }
 
-// Host is what a setting reaches beyond config.json: this computer and the
-// running service. Each part this service can't do here says so (false),
-// and the settings answer then says it is off.
+// Host is what a setting reaches beyond config.json and the Machine: the
+// running service and its parts. Each part this service can't do here
+// says so (false), and the settings answer then says it is off.
 type Host interface {
-	// HasLogin is false where this platform has no way to start the
-	// service at login; Login is how it starts now. LoginLater registers
-	// it (on) or takes it out, a moment after the answer went out: it
-	// restarts or stops this very service.
-	HasLogin() bool
-	Login() Login
-	LoginLater(on bool)
-	// The Linux tray app's autostart entry, switched with start at login.
-	TrayAvailable() bool
-	TrayEnabled() bool
-	SetTray(on bool) error
 	// The deck's status line in every Claude account's settings.json.
 	CanReportUsage() bool
 	ReportUsage(on bool) error
@@ -74,7 +73,6 @@ type Host interface {
 	NetworkRunning() bool
 	// ConfigProblem: config.json was broken when the service started ("").
 	ConfigProblem() string
-	CLI() CLIState
 	// Demo: a demo deck, which shows your accounts but never changes them.
 	Demo() bool
 }
@@ -94,14 +92,15 @@ var ErrNoAccount = errors.New("no such account")
 type Service struct {
 	config   repository.ConfigRepository
 	host     Host
+	machine  Machine
 	accounts Accounts
 	now      func() time.Time
 }
 
 // NewService reads and writes config through config, reaches the rest
-// through host and accounts, and reads the time from now.
-func NewService(config repository.ConfigRepository, host Host, accounts Accounts, now func() time.Time) *Service {
-	return &Service{config: config, host: host, accounts: accounts, now: now}
+// through host, machine and accounts, and reads the time from now.
+func NewService(config repository.ConfigRepository, host Host, machine Machine, accounts Accounts, now func() time.Time) *Service {
+	return &Service{config: config, host: host, machine: machine, accounts: accounts, now: now}
 }
 
 // Register puts every settings command and query on b.

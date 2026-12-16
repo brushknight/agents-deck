@@ -4,19 +4,11 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"sync"
-	"testing/fstest"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-
-	"github.com/brushknight/agents-deck/backend/internal/demo"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
-	"github.com/brushknight/agents-deck/backend/internal/server"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // lockedRW serialises writes, so Check can inject noise between the
@@ -33,28 +25,12 @@ func (l *lockedRW) Write(b []byte) (int, error) {
 	return l.w.Write(b)
 }
 
-// Check runs a conformance check against a board on rw: it plays a deck
-// with the demo fleet (nothing reaches your real agents), approves the board
-// with admin scope, and reports what the board does right and wrong. It
-// returns the number of failed checks.
-func Check(rw io.ReadWriter, out io.Writer, dur time.Duration) (int, error) {
-	dir, err := os.MkdirTemp("", "deck-link-check")
-	if err != nil {
-		return 0, err
-	}
-	defer os.RemoveAll(dir)
-	st := store.New(nil, "link check", "demo")
-	dm, err := demo.Load(st)
-	if err != nil {
-		return 0, err
-	}
-	fleetCtx, stopFleet := context.WithCancel(context.Background())
-	defer stopFleet()
-	go dm.Run(fleetCtx)
-	srv := &server.Server{Store: st, Ctl: dm, Static: fstest.MapFS{},
-		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}},
-		Audit:   &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
-	deck := ServerDeck{srv}
+// Check runs a conformance check against a board on rw: it plays the deck
+// core (cmd/agentctl gives it one with the demo fleet, so nothing reaches
+// your real agents), approves the board with admin scope, and reports what
+// the board does right and wrong. It returns the number of failed checks.
+func Check(core Core, rw io.ReadWriter, out io.Writer, dur time.Duration) (int, error) {
+	deck := ServerDeck{core}
 
 	// Watch what the board sends, alongside the session.
 	pr, pw := io.Pipe()
@@ -122,9 +98,10 @@ func Check(rw io.ReadWriter, out io.Writer, dur time.Duration) (int, error) {
 					report(h.Type != "" && h.Firmware != "", "type and firmware set")
 					go func() {
 						time.Sleep(time.Second)
-						for _, d := range srv.Devices.List() {
-							_ = srv.Devices.Approve(d.Name)
-							_ = srv.Devices.SetScope(d.Name, devices.Admin)
+						reg := core.BoardRegistry()
+						for _, d := range reg.List() {
+							_ = reg.Approve(d.Name)
+							_ = reg.SetScope(d.Name, devices.Admin)
 						}
 					}()
 					approvedAt = time.Now().Add(time.Second)

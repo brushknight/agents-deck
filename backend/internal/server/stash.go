@@ -117,6 +117,14 @@ func (s *Server) MagicChanged() {
 	}
 }
 
+// What POST /v1/stash and POST /v1/magic/view answer a body they can't
+// take (Deck Link's commands say the same).
+const (
+	stashBodyHelp = "body must be {\"ids\": [...]} or {\"all\": true} ({\"ids\": []} gives them back)"
+	stashTooMany  = "at most 16 agents at once"
+	magicBodyHelp = "body must be {\"ids\": [...]}"
+)
+
 // postStash: POST /v1/stash {"ids": [...]} or {"all": true}, from the
 // receiver: take those agents, or the ones the giver shows; {"ids": []}
 // gives them back (this computer may give them back too).
@@ -126,11 +134,11 @@ func (s *Server) postStash(w http.ResponseWriter, r *http.Request) {
 		All bool     `json:"all"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || body.IDs == nil && !body.All {
-		writeErr(w, http.StatusBadRequest, "body must be {\"ids\": [...]} or {\"all\": true} ({\"ids\": []} gives them back)")
+		writeErr(w, http.StatusBadRequest, stashBodyHelp)
 		return
 	}
 	if len(body.IDs) > stashMax {
-		writeErr(w, http.StatusBadRequest, "at most 16 agents at once")
+		writeErr(w, http.StatusBadRequest, stashTooMany)
 		return
 	}
 	send(s, w, r, stashtake.StashTakeCommand{IDs: body.IDs, All: body.All, Caller: checked(r)})
@@ -170,7 +178,7 @@ func (s *Server) postMagicView(w http.ResponseWriter, r *http.Request) {
 		IDs []string `json:"ids"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || body.IDs == nil {
-		writeErr(w, http.StatusBadRequest, "body must be {\"ids\": [...]}")
+		writeErr(w, http.StatusBadRequest, magicBodyHelp)
 		return
 	}
 	if len(body.IDs) > stashMax {

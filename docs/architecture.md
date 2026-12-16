@@ -218,9 +218,11 @@ What is in now: the bus, with these on it:
   document (`settingsget`, `GET /admin/v1/settings`), a change to some of them (`settingspatch`), the
   account new agents start in (`accountdefault`) and an account's colour (`accountcolor`). All four need
   `admin` and are marked `Local`. The service reads and writes `config.json` through its one owner
-  (`repository.ConfigRepository`, in one edit per change) and reaches the rest of the computer (start at
-  login, the tray app, the default Wi-Fi network, the magic trick, the CPU guard) through its `Host`,
-  which the management API gives it for now. A refusal it words with its HTTP status is
+  (`repository.ConfigRepository`, in one edit per change). Start at login, the tray app and the agentctl
+  command are ports: `ports/out/login` (the service manager, `internal/service`), `ports/out/autostart`
+  (`infrastructure/autostart`) and `ports/out/clilink` (`infrastructure/clilink`). The rest of the
+  computer it reaches (the default Wi-Fi network, the magic trick, the CPU guard, the screens) is its
+  `Host`, which the management API gives it for now. A refusal it words with its HTTP status is
   `apperrors.Refusal`, as for the firmware commands.
 - the projects (`application/services/project`, `project_book.go` and `project_page.go`): the list as the
   Settings page reads it (`projectlist`, `GET /admin/v1/projects`), one project for its day
@@ -234,6 +236,22 @@ What is in now: the bus, with these on it:
   (`projects.json`, which also refreshes the index of which project each agent is in and tells the
   screens) and what the rules ask of the computer (`project.Machine`: folders and Claude accounts) for
   now.
+- the update page (`application/services/update`): what the updater knows (`updateget`,
+  `GET /admin/v1/update`), a check now (`updatecheck`) and an install (`updateapply`), which runs as a job
+  in the firmware service's job book and downloads and checks the release before it installs it. The
+  daily check (`Service.Run`) follows the update mode (`domain/update`, `ModeOf`). Checking, downloading
+  and installing are `ports/out/installer` (`internal/update`).
+- the deck's own service controls (`application/services/control`): restart (`servicerestart`), only
+  through what starts the service at login and only after the answer went out; the agentctl command for
+  terminals (`clilinkset`), which never removes a file it didn't make; and the data folder
+  (`datafolderopen`).
+- the Telegram bridges in Settings (`application/services/chat`, its file `chat_bridges.go`): every bridge
+  (`telegramget`) and a change to one (`telegramchange`). The bridges are `ports/out/bridges`, which
+  `telegram.Service` answers with the same calls as `/local/telegram` on the unix socket. A bot token
+  arrives only in a change's body and never reaches an answer, a refusal, an audit line or the log; only
+  a malformed token's bad escape (`invalid URL escape "%zz"`) can show in the refusal, as before.
+- All of these need `admin` and are marked `Local`; the management API sends them as the caller its
+  listener checked, and its listener writes their audit line (`server.Audited`), so each keeps one line.
 - Each listener builds the caller it checked, with its scope and surface (`Caller.Holding`): the unix
   socket and the dashboard hold `admin` on `Local`; a device, an MCP token, Telegram and another machine
   hold their own scope on `Network`. The bus never reads a scope from a name, and a request no listener
@@ -242,8 +260,8 @@ What is in now: the bus, with these on it:
   and a restart on one agent take turns. Under the bus, the daemon types a prompt with `PromptHeld`
   (`controller.HeldPrompter`), which leaves the lock to its caller; the queue types into an emptied
   input box with `PromptCleanHeld` (`controller.CleanHeldPrompter`), never with `PromptClean`, which
-  locks. On the listeners the wait ends with the request. A command through `Dispatch` (Deck Link,
-  another machine), from MCP or from Telegram has no request to end it, so it waits at most 10 s
+  locks. On the listeners the wait ends with the request. A command from a Deck Link board, another
+  machine (`Dispatch`), MCP or Telegram has no request to end it, so it waits at most 10 s
   (`bus.WithLockWait`), then gets `apperrors.ErrAgentHeld` (409, audited) and never runs.
   Hand over waits its turn too. `focus`, move, attention, a hat, a pet hatch, taking a queued prompt
   back, a rank and a project are marked `Unlocked`: they type nothing. A restart is `Unlocked` too: it
@@ -273,7 +291,22 @@ What is in now: the bus, with these on it:
   which, like `get_hierarchy`, has no route and needs what `GET /v1/state` needs. The agent an MCP call
   names over the unix socket is a label on the line, never a permission. An id the deck doesn't make
   (a `/`, `?`, `#`, `%` or `..` in it) gets the scope the API read from such a path, and never goes to
-  another machine (`mcpShaped`, `mcpOddCheck`; `forwardCall` refuses it for the API too).
+  another machine (`shapedPath`, `mcpOddCheck`; `forwardCall` refuses it for the API too).
+- Deck Link boards send commands too. A session builds the command or query from each frame, with the
+  board as the caller (`server.DeviceCaller`: its name and the scope the registry gives it), and the
+  deck runs it on the bus (`Server.BoardCall`, `board_calls.go`) the way the web API's route for it
+  did when a frame was replayed through `Dispatch`: the board's scope checked before anything it sent
+  is read, the route's audit line and traffic, its body limits and words, a call for another machine's
+  agent sent there, and the route's status and JSON body as the answer the session turns into its reply.
+  A command whose caller isn't the board is refused. An id the deck doesn't make gets the scope the API
+  read from its path and never goes to another machine. `link.Commands` lists what each frame sends;
+  the parity test walks it against `link.proto` and [protocol.md](protocol.md), and a test sends every
+  frame and checks it. `GET /v1/machines` and `GET /v1/accounts` have no query on the bus yet
+  (`link.Reads`): their queries come with the node and the settings.
+- Deck Link doesn't import the HTTP server. It defines the port it needs, `link.Core` (the read model,
+  the device registry and audit log, `BoardCall`, `BoardRead`, pairing); `server.Server` implements it
+  and `cmd/agentctl` wires it in. `agentctl link sim` and `agentctl link check` go through the adapter
+  too (`link.NewSimBoard`, `link.SimCommand`, `link.Check`): only `internal/link` imports `linkpb`.
 - The rules of an agent's life on the deck's own tmux server are in `services/agent` (`Lifecycle`):
   start, restart on its own conversation, restore after the server or the computer went down (by hand,
   or at once with restore `auto`), resume, hand over to another Claude account, and which agents count
@@ -326,8 +359,8 @@ four things and no more:
 4. turn the answer or the error into their own form, from one small table each: an HTTP status, a Deck
    Link result code, an MCP error text, a CLI line.
 
-No transport calls another one. Today the core is reached by replaying an HTTP request inside the process
-(`Server.Dispatch`); that goes in 0.8.0. The security model doesn't change: TLS 1.3 and the device
+No transport calls another one. Today another machine's calls still reach the core by replaying an HTTP
+request inside the process (`Server.Dispatch`); that goes in 0.8.0. The security model doesn't change: TLS 1.3 and the device
 certificate on the network listener, and the dashboard on `127.0.0.1`, stay in `infrastructure/httpserver`
 with their tests. A management command is marked `Local`, so the bus refuses it from the network listener
 even when it arrives through MCP or a board.
@@ -405,6 +438,17 @@ Updates follow: the rules (what a version is and which is newer, how a copy was 
 offers for a release) are in `domain/update`; reading releases is `ports/out/releases` and checking,
 downloading and installing is `ports/out/installer`, with `internal/update` as the adapter for both and
 `update.Demo` as the demo's.
+
+The rest of the admin page then sends commands and asks queries. The update page, the service controls
+and the Telegram bridges went first (M04a). Still calling packages from `internal/admin`, and why:
+
+- the USB ports page (`ports.go`, `follow.go`, `portfile.go`), the boards page (`devices.go`, `fwstatus.go`,
+  `ota.go`, `filefw.go`, `builds.go`) and the firmware checks behind `fwDesk`: they read Deck Link's own
+  types (`link.PortConfig`, `link.LinkInfo`, the hub), so they wait for those types to move behind ports,
+  after T03 (M04b, which also removes `internal/admin -> internal/link` from the allowlist);
+- agent restarts (`restart.go`), MCP tokens (`mcp.go`), pairing a device (`pair`), the CPU page and the
+  status line (`SystemNow`), and the jobs list and its events: each has its service already (agent,
+  device, cpuguard, firmware) and becomes a query or command there (M04c).
 
 Machines (multi-node) are behind the bus too. `application/services/machine` answers `machinelist`
 (`GET /v1/machines`), sends a call for another machine's agent there (`Forward`), and checks a call

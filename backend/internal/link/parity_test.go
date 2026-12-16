@@ -165,15 +165,15 @@ func TestEndpointParity(t *testing.T) {
 	if len(endpoints) < 12 {
 		t.Fatalf("found only %d endpoints in docs/protocol.md", len(endpoints))
 	}
+	// The routes are the Names of the commands and queries each Deck Link
+	// command sends on the bus (Commands), and the reads with no query yet.
 	routed := map[string]bool{}
-	for _, r := range Routes {
-		for _, one := range strings.Split(r, " | ") {
-			routed[one] = true
-		}
+	for _, r := range Routes() {
+		routed[r] = true
 	}
 	for e := range endpoints {
 		if !routed[e] {
-			t.Errorf("web API %s has no Deck Link command (link.proto, Routes in session.go)", e)
+			t.Errorf("web API %s has no Deck Link command (link.proto, Commands in commands.go)", e)
 		}
 	}
 	for e := range routed {
@@ -183,16 +183,47 @@ func TestEndpointParity(t *testing.T) {
 			t.Errorf("Deck Link route %s is not in docs/protocol.md", e)
 		}
 	}
-	// Commands are Frame fields 30..49 and 70..89; each needs a route.
+	// Commands are Frame fields 30..49 and 70..89: each sends its commands
+	// on the bus or is a read, and every entry of those lists is one.
 	fields := (&linkpb.Frame{}).ProtoReflect().Descriptor().Fields()
+	commands := map[string]bool{}
 	for i := range fields.Len() {
 		fd := fields.Get(i)
 		if n := fd.Number(); n >= 30 && n < 50 || n >= 70 && n < 90 {
-			if _, ok := Routes[string(fd.Name())]; !ok {
-				t.Errorf("command %s has no route", fd.Name())
+			name := string(fd.Name())
+			commands[name] = true
+			ms, onBus := Commands[name]
+			_, read := Reads[name]
+			switch {
+			case onBus && read:
+				t.Errorf("command %s is both on the bus and a read", name)
+			case !onBus && !read:
+				t.Errorf("command %s sends nothing on the bus and is no read", name)
+			case onBus && len(ms) == 0:
+				t.Errorf("command %s lists no command or query", name)
 			}
 		}
 	}
+	for _, list := range []map[string]bool{keys(Commands), keys(Reads)} {
+		for name := range list {
+			if !commands[name] {
+				t.Errorf("%s is not a Deck Link command (Frame fields 30..49, 70..89)", name)
+			}
+		}
+	}
+	for _, r := range Reads {
+		if !strings.HasPrefix(r, "GET ") {
+			t.Errorf("read %s isn't a GET", r)
+		}
+	}
+}
+
+func keys[V any](m map[string]V) map[string]bool {
+	out := map[string]bool{}
+	for k := range m {
+		out[k] = true
+	}
+	return out
 }
 
 // Every field of the JSON Agent has a protobuf field (times as *_ms), and
@@ -334,7 +365,8 @@ func TestPairingAndWifiDocumented(t *testing.T) {
 		if msg := string(fd.Message().Name()); !strings.Contains(string(linkDoc), "`"+msg) {
 			t.Errorf("%s (Frame field %d) isn't in docs/link/protocol.md", msg, fd.Number())
 		}
-		if _, ok := Routes[string(fd.Name())]; ok {
+		_, onBus := Commands[string(fd.Name())]
+		if _, read := Reads[string(fd.Name())]; onBus || read {
 			t.Errorf("%s has a web API route: pairing and Wi-Fi have none", fd.Name())
 		}
 	}

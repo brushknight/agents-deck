@@ -135,13 +135,7 @@ var (
 
 // deviceCaller is a device or token on the network side (the TLS listener,
 // Deck Link, MCP, Telegram, another machine), with its scope.
-func deviceCaller(d devices.Device) access.Caller {
-	by := d.As
-	if by.Kind == 0 {
-		by = access.Caller{Kind: access.KindDevice, Name: d.Name}
-	}
-	return by.Holding(d.Scope, access.Network)
-}
+func deviceCaller(d devices.Device) access.Caller { return d.Caller() }
 
 // ---- audit and traffic for the bus ------------------------------------------
 

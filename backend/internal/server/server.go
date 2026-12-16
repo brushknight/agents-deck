@@ -273,6 +273,22 @@ const sessionCookie = "agentsterm_session"
 
 // ---- shared API --------------------------------------------------------
 
+// The words a route answers a body it can't take with: the API's handlers
+// and Deck Link's commands (board_calls.go) both say them.
+const (
+	badJSON           = "bad json"
+	modeHelp          = `"mode" is now, interrupt, queue or type`
+	interruptModeHelp = `"interrupt": true goes with "mode": "interrupt" only`
+	orderBodyHelp     = "body must be {\"ids\": [...]}"
+	moveBodyHelp      = "body must be {\"slot\": 0..255}"
+	attentionBodyHelp = "body must be {\"slot\": 1..16}"
+	folderHatBodyHelp = `body must be {"folder", "shape", "color"} or {"folder", "auto": true}`
+	agentHatBodyHelp  = `body must be {"shape", "color"} or {"auto": true}`
+	handoffBodyHelp   = `body must be {"account": "<name>"}`
+	restoreBodyHelp   = `body must be {"ids": [...]} up to 16 KB, or none to restore every lost agent`
+	restoreBodyMax    = 16 << 10 // POST /v1/restore refuses a body past this
+)
+
 func (s *Server) api() http.Handler {
 	mux := s.apiRoutes()
 	// Another machine's agent (<id>@<tag>, multi-node): its calls go to that
@@ -321,7 +337,7 @@ func (s *Server) apiRoutes() *http.ServeMux {
 			Key      string `json:"key"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
-			writeErr(w, http.StatusBadRequest, "bad json")
+			writeErr(w, http.StatusBadRequest, badJSON)
 			return
 		}
 		send(s, w, r, agentanswer.AgentAnswerCommand{AgentID: r.PathValue("id"), PromptID: body.PromptID, Key: body.Key, Caller: checked(r)})
@@ -344,10 +360,10 @@ func (s *Server) apiRoutes() *http.ServeMux {
 		case mode == "":
 			mode = prompt.Now
 		case !mode.Valid():
-			writeErr(w, http.StatusBadRequest, `"mode" is now, interrupt, queue or type`)
+			writeErr(w, http.StatusBadRequest, modeHelp)
 			return
 		case body.Interrupt && mode != prompt.Interrupt:
-			writeErr(w, http.StatusBadRequest, `"interrupt": true goes with "mode": "interrupt" only`)
+			writeErr(w, http.StatusBadRequest, interruptModeHelp)
 			return
 		}
 		if body.Position != "" && body.Position != "back" && body.Position != "front" {
@@ -381,11 +397,7 @@ func (s *Server) apiRoutes() *http.ServeMux {
 			s.act(w, err)
 			return
 		}
-		out := make([]QueuedPrompt, 0, len(l))
-		for _, it := range l {
-			out = append(out, QueuedPrompt{ID: it.ID, Text: it.Text, By: it.By, QueuedAt: it.QueuedAt})
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"queue": out})
+		writeJSON(w, http.StatusOK, queueBody(l))
 	})
 	mux.HandleFunc("POST /v1/agents/{id}/queue/{qid}/cancel", func(w http.ResponseWriter, r *http.Request) {
 		qid := r.PathValue("qid")
@@ -410,7 +422,7 @@ func (s *Server) apiRoutes() *http.ServeMux {
 			IDs []string `json:"ids"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&body); err != nil || len(body.IDs) == 0 {
-			writeErr(w, http.StatusBadRequest, "body must be {\"ids\": [...]}")
+			writeErr(w, http.StatusBadRequest, orderBodyHelp)
 			return
 		}
 		send(s, w, r, deckorder.DeckOrderCommand{IDs: body.IDs, Caller: checked(r)})
@@ -421,7 +433,7 @@ func (s *Server) apiRoutes() *http.ServeMux {
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&body); err != nil || body.Slot == nil ||
 			*body.Slot < 0 || *body.Slot > store.MaxSlot {
-			writeErr(w, http.StatusBadRequest, "body must be {\"slot\": 0..255}")
+			writeErr(w, http.StatusBadRequest, moveBodyHelp)
 			return
 		}
 		send(s, w, r, agentmove.AgentMoveCommand{AgentID: r.PathValue("id"), Slot: *body.Slot, Caller: checked(r)})
@@ -432,7 +444,7 @@ func (s *Server) apiRoutes() *http.ServeMux {
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&body); err != nil || body.Slot == nil ||
 			*body.Slot < 1 || *body.Slot > store.AttentionSpots {
-			writeErr(w, http.StatusBadRequest, "body must be {\"slot\": 1..16}")
+			writeErr(w, http.StatusBadRequest, attentionBodyHelp)
 			return
 		}
 		send(s, w, r, agentattention.AgentAttentionCommand{AgentID: r.PathValue("id"), Spot: *body.Slot, Caller: checked(r)})
@@ -443,12 +455,12 @@ func (s *Server) apiRoutes() *http.ServeMux {
 			s.act(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"shapes": l.Shapes, "colors": l.Colors, "overrides": l.Overrides})
+		writeJSON(w, http.StatusOK, hatsBody(l))
 	})
 	mux.HandleFunc("POST /v1/hats", func(w http.ResponseWriter, r *http.Request) {
 		var body hatBody
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || body.Folder == "" {
-			writeErr(w, http.StatusBadRequest, `body must be {"folder", "shape", "color"} or {"folder", "auto": true}`)
+			writeErr(w, http.StatusBadRequest, folderHatBodyHelp)
 			return
 		}
 		send(s, w, r, hatset.HatSetCommand{Folder: body.Folder, Shape: body.Shape, Color: body.Color, Auto: body.Auto, Caller: checked(r)})
@@ -456,7 +468,7 @@ func (s *Server) apiRoutes() *http.ServeMux {
 	mux.HandleFunc("POST /v1/agents/{id}/hat", func(w http.ResponseWriter, r *http.Request) {
 		var body hatBody
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
-			writeErr(w, http.StatusBadRequest, `body must be {"shape", "color"} or {"auto": true}`)
+			writeErr(w, http.StatusBadRequest, agentHatBodyHelp)
 			return
 		}
 		send(s, w, r, hatset.AgentHatSetCommand{AgentID: r.PathValue("id"), Shape: body.Shape, Color: body.Color, Auto: body.Auto, Caller: checked(r)})
@@ -484,7 +496,14 @@ func (s *Server) apiRoutes() *http.ServeMux {
 		body := struct {
 			IDs []string `json:"ids"`
 		}{}
-		_ = json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&body) // optional
+		// The body is optional, but one past the limit is refused: cut short,
+		// its list would read as none, and none restores every lost agent.
+		raw, _ := io.ReadAll(io.LimitReader(r.Body, restoreBodyMax+1))
+		if len(raw) > restoreBodyMax {
+			writeErr(w, http.StatusBadRequest, restoreBodyHelp)
+			return
+		}
+		_ = json.NewDecoder(bytes.NewReader(raw)).Decode(&body) // optional
 		res, err := bus.Send[sessionsrestore.SessionsRestoreCommand, any](r.Context(), s.commands(),
 			sessionsrestore.SessionsRestoreCommand{IDs: body.IDs, Caller: checked(r)})
 		if err != nil {
@@ -507,7 +526,7 @@ func (s *Server) apiRoutes() *http.ServeMux {
 			Account string `json:"account"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&body); err != nil || body.Account == "" {
-			writeErr(w, http.StatusBadRequest, `body must be {"account": "<name>"}`)
+			writeErr(w, http.StatusBadRequest, handoffBodyHelp)
 			return
 		}
 		id, err := bus.Send[agenthandoff.AgentHandoffCommand, string](r.Context(), s.commands(),
@@ -519,6 +538,30 @@ func (s *Server) apiRoutes() *http.ServeMux {
 		writeJSON(w, http.StatusOK, map[string]string{"id": id})
 	})
 	return mux
+}
+
+// machinesBody is GET /v1/machines's answer: the workspace's machines.
+func (s *Server) machinesBody() map[string]any {
+	ms := []node.State{}
+	if s.Node != nil {
+		ms = s.Node.States()
+	}
+	return map[string]any{"machines": ms}
+}
+
+// hatsBody is GET /v1/hats's answer.
+func hatsBody(l agentsvc.HatList) any {
+	return map[string]any{"shapes": l.Shapes, "colors": l.Colors, "overrides": l.Overrides}
+}
+
+// queueBody is GET /v1/agents/{id}/queue's answer: the prompts queued for
+// the agent, next first.
+func queueBody(l []queuesvc.Queued) any {
+	out := make([]QueuedPrompt, 0, len(l))
+	for _, it := range l {
+		out = append(out, QueuedPrompt{ID: it.ID, Text: it.Text, By: it.By, QueuedAt: it.QueuedAt})
+	}
+	return map[string]any{"queue": out}
 }
 
 // AccountInfo is one row of GET /v1/accounts.
