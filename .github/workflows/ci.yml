@@ -126,6 +126,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the merge base, for the allowlist check below
+      - name: the architecture allowlists only shrink
+        if: github.event_name == 'pull_request'
+        run: .github/scripts/ui-allowlist-shrinks.sh "origin/${{ github.base_ref }}"
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.44.6
