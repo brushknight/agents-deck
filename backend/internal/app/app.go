@@ -65,10 +65,11 @@ type Config struct {
 	// EditConfig makes one edit of config.json the CLI sends while the
 	// service runs (POST /local/config).
 	EditConfig func(httpserver.ConfigEdit) (string, error)
-	// Keystore is the OS secret store a real deck keeps the Wi-Fi password,
-	// the bot tokens and the certificate authority's key in (nil: the
-	// default, pki.DefaultKeystore of the data folder; a demo keeps the
-	// first two in a file keystore of its own anyway).
+	// Keystore is the OS secret store (nil: the default,
+	// pki.DefaultKeystore of the data folder). A real deck keeps the Wi-Fi
+	// password and the bot tokens in it; a demo keeps those in a file
+	// keystore under the data folder instead. Any deck with a device
+	// address, a demo too, keeps the certificate authority's key in it.
 	Keystore pki.Keystore
 	// LANIPs are this computer's non-loopback IPv4 addresses.
 	LANIPs func() []string
@@ -110,10 +111,16 @@ type App struct {
 func New(cfg Config) (*App, error) {
 	a := &App{cfg: cfg}
 	a.begin()
+	wired := false
+	defer func() { // a wiring error or panic stops what was built so far
+		if !wired {
+			a.shutdown()
+		}
+	}()
 	if err := a.wire(); err != nil {
-		a.shutdown()
 		return nil, err
 	}
+	wired = true
 	return a, nil
 }
 

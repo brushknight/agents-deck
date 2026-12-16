@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
@@ -72,7 +74,11 @@ func TestAppStartsAndStops(t *testing.T) {
 	}
 }
 
-func startAndStop(t *testing.T, demo bool) {
+// isolate gives the test a deck of its own: a data folder and a home, a
+// stand-in for the releases, a tmux server whose socket sits in a folder of
+// the test's own. It returns the data folder.
+func isolate(t *testing.T) string {
+	t.Helper()
 	data := t.TempDir()
 	t.Setenv("AGENTSTERM_HOME", data)
 	t.Setenv("HOME", t.TempDir())
@@ -91,6 +97,15 @@ func startAndStop(t *testing.T, demo bool) {
 	t.Cleanup(func() {
 		asked.Range(func(k, _ any) bool { t.Logf("asked the releases for %s", k); return true })
 	})
+	// The tmux socket in a folder of the test's own, never the user's tmux
+	// folder. A short one from os.MkdirTemp: the data folder's path is too
+	// long for a socket on macOS.
+	tmuxDir, err := os.MkdirTemp("", "ap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(tmuxDir) }) // after the server ends (Own's cleanup runs first)
+	t.Setenv("TMUX_TMPDIR", tmuxDir)
 	tmuxtest.Own(t, "ap")
 	limitHit, peerMessage := claude.LimitHit, claude.PeerMessage // a deck's daemon sets both
 	t.Cleanup(func() { claude.LimitHit, claude.PeerMessage = limitHit, peerMessage })
@@ -99,7 +114,11 @@ func startAndStop(t *testing.T, demo bool) {
 	if err := paths.Ensure(); err != nil {
 		t.Fatal(err)
 	}
+	return data
+}
 
+func startAndStop(t *testing.T, demo bool) {
+	data := isolate(t)
 	var mu sync.Mutex
 	var steps []string
 	step := func(s string) { mu.Lock(); steps = append(steps, s); mu.Unlock() }
@@ -108,12 +127,30 @@ func startAndStop(t *testing.T, demo bool) {
 		LocalAddr: freeAddr(t), DeviceAddr: freeAddr(t), Keystore: pki.FileKeystore{Dir: filepath.Join(data, "test-keys")},
 		LinkPorts: func() []link.PortConfig { return nil }, OnAway: func() string { return "" },
 		LANIPs: func() []string { return []string{"192.0.2.10"} }, Stopping: func() { step("stopping") }}
+	var edits []string
+	cfg.EditConfig = func(e httpserver.ConfigEdit) (string, error) {
+		mu.Lock()
+		edits = append(edits, e.Op+" "+e.Key+"="+e.Value)
+		mu.Unlock()
+		return "set " + e.Key, nil
+	}
 	a, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if (a.agents.Local == nil) != demo || (a.agents.Fleet != nil) != demo {
 		t.Fatalf("demo %v: the daemon %T, the fleet %v", demo, a.agents.Local, a.agents.Fleet != nil)
+	}
+	// Wi-Fi passwords and bot tokens: a real deck keeps them in the OS
+	// secret store (Config.Keystore); a demo in a file keystore of its own,
+	// never the one it was given.
+	if demo {
+		own := pki.FileKeystore{Dir: filepath.Join(data, "keys")}
+		if a.link.WifiStore != own || a.link.WifiDefault.Store != own {
+			t.Errorf("a demo keeps its Wi-Fi password in %v and %v, not its own %v", a.link.WifiStore, a.link.WifiDefault.Store, own)
+		}
+	} else if a.link.WifiStore != cfg.Keystore || a.link.WifiDefault.Store != cfg.Keystore {
+		t.Errorf("a real deck keeps its Wi-Fi password in %v and %v, not the secret store", a.link.WifiStore, a.link.WifiDefault.Store)
 	}
 	if a.web.Server.AgentCalls == nil {
 		t.Error("the server has no calls for another machine's agents")
@@ -149,6 +186,24 @@ func startAndStop(t *testing.T, demo bool) {
 	if code, body := get(t, unix, "http://agentd/v1/state"); code != http.StatusOK || !strings.Contains(body, `"agents"`) {
 		t.Errorf("unix socket GET /v1/state: %d %.200s", code, body)
 	}
+	// agentctl set: a config edit on the socket goes to Config.EditConfig on
+	// a real deck; a demo deck refuses it.
+	resp, err := unix.Post("http://agentd/local/config", "application/json", strings.NewReader(`{"op":"set","key":"made-up","value":"1"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	mu.Lock()
+	got := strings.Join(edits, ", ")
+	mu.Unlock()
+	if want := http.StatusOK; demo {
+		if resp.StatusCode != http.StatusBadRequest || got != "" {
+			t.Errorf("demo POST /local/config: %d %s, edits %q", resp.StatusCode, b, got)
+		}
+	} else if resp.StatusCode != want || !strings.Contains(string(b), "set made-up") || got != "set made-up=1" {
+		t.Errorf("POST /local/config: %d %s, edits %q", resp.StatusCode, b, got)
+	}
 	// The management API is on the socket: the admin module set it before
 	// the listeners were built.
 	if code, _ := get(t, unix, "http://agentd/admin/v1/system"); code != http.StatusOK {
@@ -163,7 +218,7 @@ func startAndStop(t *testing.T, demo bool) {
 	}
 	// A login code from the socket (agentctl web) signs the dashboard in:
 	// both listeners share the codes.
-	resp, err := unix.Post("http://agentd/local/login-code", "application/json", nil)
+	resp, err = unix.Post("http://agentd/local/login-code", "application/json", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +261,7 @@ func startAndStop(t *testing.T, demo bool) {
 		t.Fatal("Run didn't return 20s after the stop")
 	}
 	mu.Lock()
-	got := strings.Join(steps, ", ")
+	got = strings.Join(steps, ", ")
 	mu.Unlock()
 	if got != "stopping, modules stop" {
 		t.Errorf("the stop went %q", got)
@@ -235,4 +290,63 @@ func startAndStop(t *testing.T, demo bool) {
 	}
 	buf := make([]byte, 1<<20)
 	t.Errorf("%d goroutines before New, %d after Run returned:\n%s", before, now, buf[:runtime.Stack(buf, true)])
+}
+
+// failingKeystore refuses everything: the certificate authority can't load.
+type failingKeystore struct{}
+
+func (failingKeystore) Load(string) ([]byte, error) {
+	return nil, errors.New("made-up keystore failure")
+}
+func (failingKeystore) Save(string, []byte) error { return errors.New("made-up keystore failure") }
+func (failingKeystore) Delete(string) error       { return nil }
+func (failingKeystore) Where() string             { return "nowhere" }
+
+// When wiring fails late (the device listener's certificate authority, after
+// the deck, the queue, Telegram and the map are built), or panics there, New
+// stops what it built: the stop runs and nothing it started is left.
+func TestNewStopsWhatItBuiltWhenWiringFails(t *testing.T) {
+	for _, panics := range []bool{false, true} {
+		name := "error"
+		if panics {
+			name = "panic"
+		}
+		t.Run(name, func(t *testing.T) {
+			isolate(t)
+			stopped := 0
+			before := runtime.NumGoroutine()
+			cfg := Config{Demo: true, Still: true, Version: "0.0.0-test", Host: "made-up.local", Self: "agentctl",
+				LocalAddr: freeAddr(t), DeviceAddr: freeAddr(t), Keystore: failingKeystore{},
+				LinkPorts: func() []link.PortConfig { return nil }, OnAway: func() string { return "" },
+				LANIPs: func() []string { return []string{"192.0.2.10"} }, Stopping: func() { stopped++ }}
+			if panics {
+				cfg.Keystore = pki.FileKeystore{Dir: filepath.Join(paths.Data(), "test-keys")}
+				cfg.LANIPs = func() []string { panic("made-up wiring panic") }
+			}
+			var err error
+			func() {
+				defer func() {
+					if r := recover(); (r != nil) != panics {
+						t.Errorf("panic %v", r)
+					}
+				}()
+				_, err = New(cfg)
+			}()
+			if !panics && (err == nil || !strings.Contains(err.Error(), "certificate authority")) {
+				t.Fatalf("New: %v", err)
+			}
+			if stopped != 1 {
+				t.Errorf("the stop ran %d times", stopped)
+			}
+			var now int
+			for range 50 {
+				if now = runtime.NumGoroutine(); now <= before {
+					return
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			buf := make([]byte, 1<<20)
+			t.Errorf("%d goroutines before New, %d after it failed:\n%s", before, now, buf[:runtime.Stack(buf, true)])
+		})
+	}
 }
