@@ -126,7 +126,7 @@ h1, h2, h3 { margin: 0; font-weight: 400; }
 .grp { font-family: var(--f-mono); font-size: 11px; line-height: 14px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); padding: 16px 16px 6px; white-space: nowrap; }
 .nav { display: flex; flex-direction: column; }
 .nav a {
-  position: relative; display: flex; align-items: center; gap: 13px; height: 38px; padding: 0 14px 0 13px;
+  position: relative; display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 14px 0 13px;
   color: var(--soft); font-family: var(--f-mono); font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase;
   border-left: 3px solid transparent; white-space: nowrap;
 }
