@@ -76,8 +76,13 @@ clients/flutter/agents_ui/lib/
       deck_queries.dart   what a page reads: snapshot, liveSessions, accounts
       deck_commands.dart  what an organism may do: answer, focus, interrupt, setHat...
       http/  fake/        the client, and the fake and demo deck
+    pages/
       deck_scope.dart     gives pages the queries and commands
 ```
+
+`DeckScope` is a widget, so it sits with the pages: the data layer draws nothing. `AgentsSource` (the
+desk panel's name for a deck) is both `DeckQueries` and `DeckCommands`; it stays in
+`deck_commands.dart` while widgets still take the whole source.
 
 The menu bar app (`clients/macos/lib`) has the same folders directly under `lib/` (`pages/`,
 `organisms/`, `data/`...); `main.dart` stays where it is.
@@ -203,7 +208,7 @@ job uploads the report with the expected, actual and difference images.
 ## Status words
 
 The web dashboard and the Flutter deck each have their own status words today (`deck-core.js` and the
-map's tooltip; `agents_model.dart`). `testdata/ui` holds one set of agents and what each stack says for
+map's tooltip; `rules/status_words.dart`). `testdata/ui` holds one set of agents and what each stack says for
 them, and a Node test (`clients/web/unit`) and a Dart test (`status_words_test.dart`) check that the
 code still says that. Until both stacks use one set of words, a change to a status word updates its
 stack's file in the same pull request (see `testdata/ui/README.md`).

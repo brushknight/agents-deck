@@ -1,6 +1,9 @@
 import 'package:flutter/widgets.dart';
 
-import '../agents_model.dart';
+import '../data/model/agent.dart';
+import '../data/model/hat.dart';
+import '../data/model/state.dart';
+import '../rules/formats.dart';
 import '../agents_style.dart';
 import '../atoms/back_button.dart';
 import '../atoms/eyebrow.dart';

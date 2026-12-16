@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import 'theme.dart';
 import 'widgets.dart';
-import 'agents_model.dart';
+import 'data/model/agent.dart';
 
 /// Corner-chip colour per agent tool (the only non-palette colours in the
 /// app, as small as the deck's configured tile chips).

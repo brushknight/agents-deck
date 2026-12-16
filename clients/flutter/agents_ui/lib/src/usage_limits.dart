@@ -2,7 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import 'agents_model.dart';
+import 'data/model/agent.dart';
+import 'data/model/limits.dart';
+import 'data/model/state.dart';
+import 'rules/formats.dart';
 import 'agents_style.dart';
 import 'atoms/segment_bar.dart';
 import 'critter.dart';

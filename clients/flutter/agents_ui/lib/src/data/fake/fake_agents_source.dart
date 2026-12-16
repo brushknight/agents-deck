@@ -3,11 +3,17 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import 'agents_client.dart';
-import 'agents_demo_state.dart';
-import 'agents_model.dart';
-import 'attention.dart';
-import 'data/model/clock.dart';
+import '../deck_commands.dart';
+import '../model/account.dart';
+import '../model/clock.dart';
+import '../model/command_result.dart';
+import '../model/hat.dart';
+import '../model/live_session.dart';
+import '../model/pet.dart';
+import '../model/snapshot.dart';
+import '../model/state.dart';
+import '../../attention.dart';
+import 'demo_state.dart';
 
 /// In-memory [AgentsSource]: the protocol fixture, with commands applied the
 /// way `agentctl serve --demo` applies them (an answer resumes the agent,

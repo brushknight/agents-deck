@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'atoms/back_button.dart';
-import 'agents_client.dart';
-import 'agents_model.dart';
+import 'data/deck_commands.dart';
+import 'data/model/live_session.dart';
 import 'critter.dart';
 import 'theme.dart';
 import 'widgets.dart';

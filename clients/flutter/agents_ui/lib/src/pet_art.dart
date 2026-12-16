@@ -8,7 +8,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import 'agents_model.dart';
+import 'data/model/hat.dart';
+import 'data/model/pet.dart';
 import 'critter.dart';
 import 'hats.dart';
 import 'pet_poses.dart';

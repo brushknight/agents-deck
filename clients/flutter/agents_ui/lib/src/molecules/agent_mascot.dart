@@ -1,7 +1,9 @@
 import 'package:flutter/widgets.dart';
 
-import '../agents_client.dart';
-import '../agents_model.dart';
+import '../data/model/agent.dart';
+import '../data/model/command_result.dart';
+import '../data/model/pet.dart';
+import '../data/model/state.dart';
 import '../agents_style.dart';
 import '../critter.dart';
 import '../pet_art.dart';

@@ -4,7 +4,8 @@
 /// boards all show the same agents in the same spots. Plain Dart, no widgets.
 library;
 
-import 'agents_model.dart';
+import 'data/model/agent.dart';
+import 'data/model/state.dart';
 
 /// Working (starting, running) or asking (waiting): the statuses that put an
 /// agent on the "Needs you" screen.

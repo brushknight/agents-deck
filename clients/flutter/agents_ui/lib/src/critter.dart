@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import 'agents_model.dart';
+import 'data/model/agent.dart';
+import 'data/model/hat.dart';
 import 'hats.dart';
 
 /// The agents app's pixel critter: Claude's flat 12×6 block with 1×2 arms

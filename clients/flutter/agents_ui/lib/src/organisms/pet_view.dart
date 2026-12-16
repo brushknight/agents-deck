@@ -1,7 +1,10 @@
 import 'package:flutter/widgets.dart';
 
-import '../agents_client.dart';
-import '../agents_model.dart';
+import '../data/model/agent.dart';
+import '../data/model/command_result.dart';
+import '../data/model/hat.dart';
+import '../data/model/pet.dart';
+import '../data/model/state.dart';
 import '../atoms/back_button.dart';
 import '../atoms/eyebrow.dart';
 import '../atoms/fit_name.dart';
