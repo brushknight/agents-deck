@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // withProjects gives the deck two agents in projects (the matching itself is

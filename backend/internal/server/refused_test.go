@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentdismiss"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentfocus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/deckstate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 

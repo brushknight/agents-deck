@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
@@ -30,7 +31,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // freeAddr is a free port on 127.0.0.1.

@@ -15,10 +15,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/audit"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
 	"github.com/brushknight/agents-deck/backend/internal/application/services/device"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 	carrier "github.com/brushknight/agents-deck/backend/internal/infrastructure/ble"
 )
 

@@ -10,9 +10,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentanswer"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentinterrupt"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // The status an answer or an interrupt leaves, and the error each refusal

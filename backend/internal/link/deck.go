@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 )

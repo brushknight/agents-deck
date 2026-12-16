@@ -13,11 +13,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/herdr"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/term"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // herdrWatch mirrors agents running in herdr's panes onto the board: status

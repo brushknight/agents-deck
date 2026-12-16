@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 )
 
 // Calls from another machine that ran but couldn't be kept as run are said

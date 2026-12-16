@@ -7,13 +7,13 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/admin"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/server"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // MapDeps is what the links and the map need.

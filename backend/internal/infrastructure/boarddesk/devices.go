@@ -10,13 +10,13 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/boardupdate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/devicechange"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/devicelist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/services/boards"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/device"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )

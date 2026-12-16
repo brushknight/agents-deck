@@ -17,15 +17,15 @@ import (
 	"io"
 	"os"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	devicesvc "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // Job is a firmware job (services/firmware).

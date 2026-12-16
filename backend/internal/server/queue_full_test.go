@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/queue"
+	"github.com/brushknight/agents-deck/backend/internal/application/queue"
 )
 
 // A full queue answers 409 with its own sentence, through the bus.

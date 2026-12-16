@@ -4,9 +4,9 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // The deck's own agents by their tmux pane, hand-started Claude sessions by

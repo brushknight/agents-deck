@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // A demo restart keeps the agent's session and continues its transcript,

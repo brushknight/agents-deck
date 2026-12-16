@@ -17,7 +17,7 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 )
 
 // asDevice runs one API call as device d, the way the deck ran a call for

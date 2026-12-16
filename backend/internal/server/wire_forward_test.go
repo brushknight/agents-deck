@@ -35,11 +35,11 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 	"github.com/brushknight/agents-deck/backend/internal/node"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 var updateForward = flag.Bool("update-forward", false, "write testdata/wire-forward.txt from what the code does now")

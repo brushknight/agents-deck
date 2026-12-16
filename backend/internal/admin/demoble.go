@@ -6,10 +6,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	device "github.com/brushknight/agents-deck/backend/internal/application/services/device"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 )
 
 // demoBluetooth is Bluetooth in serve --demo: boards appear one by one while

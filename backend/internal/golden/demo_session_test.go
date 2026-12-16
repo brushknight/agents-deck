@@ -22,9 +22,10 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/demo"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -35,7 +36,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/server"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // The demo deck, played for minutes of its own clock: what the web API,

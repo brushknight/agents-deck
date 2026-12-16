@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // timedTerm is a terminal that notes what the deck typed and when.

@@ -7,11 +7,11 @@ import (
 	"log"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectcreate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectremove"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectupdate"
 	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 )
 
 var projectProp = prop("string", "The project: its name (any case) or its id, from list_projects.")

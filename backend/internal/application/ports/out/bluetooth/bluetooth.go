@@ -10,7 +10,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 )
 
 // NotHere is what every Bluetooth call says on a computer without a helper.

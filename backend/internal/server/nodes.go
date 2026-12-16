@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	machinesvc "github.com/brushknight/agents-deck/backend/internal/application/services/machine"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	machinerule "github.com/brushknight/agents-deck/backend/internal/domain/machine"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"

@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/queue"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-	"github.com/brushknight/agents-deck/backend/internal/queue"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // While the CPU guard holds, a prompt typed in at once is still followed:

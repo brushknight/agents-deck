@@ -3,11 +3,11 @@ package daemon
 import (
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cmux"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/herdr"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/orca"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // secretText has a value the store redacts, also once lowercased (a prompt's

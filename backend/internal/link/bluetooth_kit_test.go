@@ -21,11 +21,11 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 	"github.com/brushknight/agents-deck/backend/internal/server"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // End to end over Bluetooth with the firmware kit's own code: board_wifi

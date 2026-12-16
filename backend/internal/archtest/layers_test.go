@@ -54,10 +54,10 @@ var standing = map[string]layer{
 	"internal/domain/traffic":  domain,
 
 	// application: use cases and state
-	"internal/daemon":  application,
-	"internal/devices": application,
-	"internal/queue":   application,
-	"internal/store":   application,
+	"internal/daemon":              application,
+	"internal/application/devices": application,
+	"internal/application/queue":   application,
+	"internal/application/store":   application,
 
 	// infrastructure: adapters
 	"internal/accounts":    infrastructure,

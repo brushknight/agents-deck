@@ -13,9 +13,9 @@ import (
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/queue"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
-	"github.com/brushknight/agents-deck/backend/internal/queue"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // fileDeck is a deck on real files in dir, as after a start: agents.json

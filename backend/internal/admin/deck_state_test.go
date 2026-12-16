@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // The agent counts, a project's day and the diagnostics read the deck's

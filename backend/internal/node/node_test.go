@@ -3,7 +3,7 @@ package node
 import (
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 )
 
 func TestMachineName(t *testing.T) {

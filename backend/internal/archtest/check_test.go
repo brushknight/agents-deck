@@ -134,20 +134,20 @@ func TestCheck(t *testing.T) {
 			pkgs: []pkg{
 				{path: "internal/infrastructure/filestore", renames: true},
 				{path: "internal/infrastructure/tmux", renames: true},
-				{path: "internal/queue", renames: true},
+				{path: "internal/application/queue", renames: true},
 				{path: "internal/telegram", renames: true},
 			},
 			allow: []string{"internal/telegram calls os.Rename"},
 			want: []string{
 				"internal/infrastructure/tmux calls os.Rename: state files are replaced through filestore.Write",
-				"internal/queue calls os.Rename",
+				"internal/application/queue calls os.Rename",
 			},
 		},
 		{
 			name:  "an os.Rename line no longer needed",
-			pkgs:  []pkg{{path: "internal/queue"}},
-			allow: []string{"internal/queue calls os.Rename"},
-			want:  []string{`allowlist.txt:1: "internal/queue calls os.Rename" is no longer needed: delete this line`},
+			pkgs:  []pkg{{path: "internal/application/queue"}},
+			allow: []string{"internal/application/queue calls os.Rename"},
+			want:  []string{`allowlist.txt:1: "internal/application/queue calls os.Rename" is no longer needed: delete this line`},
 		},
 		{
 			name: "a package with no layer",

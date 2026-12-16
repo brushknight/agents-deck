@@ -17,11 +17,11 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/linkset"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hierarchyget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/linklist"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	linkrule "github.com/brushknight/agents-deck/backend/internal/domain/link"
 	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // Done is a command's result when it has nothing to say.

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/codex"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // The Codex watcher reads each thread's rollout log through the sessions

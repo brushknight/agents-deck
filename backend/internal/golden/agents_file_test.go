@@ -11,8 +11,8 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // agents.json as the deck writes it: every agent the fixture has, plus the

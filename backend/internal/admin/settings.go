@@ -6,12 +6,12 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/accountcolor"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/accountdefault"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/settingspatch"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/settingsget"
 	settingssvc "github.com/brushknight/agents-deck/backend/internal/application/services/settings"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 )

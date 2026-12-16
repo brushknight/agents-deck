@@ -3,7 +3,7 @@ package admin
 import (
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 )
 
 // The page's scope and revoke do what was asked, and no more.

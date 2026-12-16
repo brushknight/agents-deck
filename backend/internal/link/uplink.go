@@ -5,8 +5,8 @@ import (
 	"log"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 )
 
 // A board may reach the deck over USB, Wi-Fi and Bluetooth at once, but the

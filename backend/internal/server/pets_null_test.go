@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pets"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // A pets.json entry that is null is no pet: the deck's state shows the same

@@ -11,9 +11,9 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/memory"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // noLineTerm is a terminal that can't clear a line, as herdr and cmux.

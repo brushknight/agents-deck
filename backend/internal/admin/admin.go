@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bridges"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
@@ -26,7 +27,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	updatesvc "github.com/brushknight/agents-deck/backend/internal/application/services/update"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/autostart"
@@ -34,7 +35,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // Flasher talks to a board's ROM bootloader on a serial port it opens

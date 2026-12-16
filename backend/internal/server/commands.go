@@ -9,6 +9,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	readmap "github.com/brushknight/agents-deck/backend/internal/application/readmodel/agentmap"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
@@ -18,7 +19,6 @@ import (
 	machinesvc "github.com/brushknight/agents-deck/backend/internal/application/services/machine"
 	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"

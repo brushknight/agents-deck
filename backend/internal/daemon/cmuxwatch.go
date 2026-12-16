@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cmux"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // cmuxWatch mirrors the Claude agents running in cmux's terminals onto the

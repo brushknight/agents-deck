@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // With restore "auto", agents lost with the tmux server are restored by

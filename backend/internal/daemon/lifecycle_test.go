@@ -12,9 +12,9 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // stubServer stands in for tmux under the daemon's own wiring: the rest of

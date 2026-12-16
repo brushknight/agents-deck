@@ -8,10 +8,10 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/linkset"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	linksvc "github.com/brushknight/agents-deck/backend/internal/application/services/link"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/node"
 )

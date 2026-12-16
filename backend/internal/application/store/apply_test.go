@@ -40,7 +40,7 @@ func TestApply(t *testing.T) {
 
 // Outside tests, a status changes only through Entry.Apply, so every change
 // says which event caused it: no SetStatus (called or taken as a value) and
-// no status written directly, outside internal/store and the entry's own
+// no status written directly, outside internal/application/store and the entry's own
 // methods.
 func TestStatusChangesGoThroughApply(t *testing.T) {
 	root := filepath.Join("..", "..")

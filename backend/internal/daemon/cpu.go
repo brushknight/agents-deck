@@ -1,8 +1,8 @@
 package daemon
 
 import (
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // AgentTerminals are the terminals of the agents whose terminal the deck

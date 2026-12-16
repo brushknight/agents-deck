@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // Answers on tmux go through the terminal port as text and keys by name.

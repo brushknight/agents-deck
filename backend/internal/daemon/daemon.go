@@ -20,6 +20,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/header"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -28,7 +29,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/term"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 type Config struct {

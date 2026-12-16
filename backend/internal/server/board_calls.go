@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentanswer"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentattention"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentdismiss"
@@ -35,12 +36,11 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // How a Deck Link board's command reaches the deck: the board's session

@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/certs"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 )
 
 // files is a state file store in memory.

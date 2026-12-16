@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 )
 
 // Adding a board over Bluetooth while it is live on USB or Wi-Fi, with the

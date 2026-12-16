@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentanswer"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentattention"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentdismiss"
@@ -33,7 +34,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/linklist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/queuelist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 )

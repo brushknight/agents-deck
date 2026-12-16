@@ -15,11 +15,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/boardfile"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/boardinstall"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )

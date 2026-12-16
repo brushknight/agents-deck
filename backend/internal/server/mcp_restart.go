@@ -3,9 +3,9 @@ package server
 import (
 	"encoding/json"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentrestart"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 )
 
 var restartTools = []mcpTool{

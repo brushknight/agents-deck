@@ -4,9 +4,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // Messages between Claude sessions (Claude Code's SendMessage) travel over

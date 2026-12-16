@@ -4,10 +4,10 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/memory"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // Only the word "no" stops an agent, on every path an answer takes: a

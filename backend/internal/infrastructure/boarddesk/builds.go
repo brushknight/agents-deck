@@ -12,13 +12,13 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/buildadd"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/buildremove"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/buildlist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 

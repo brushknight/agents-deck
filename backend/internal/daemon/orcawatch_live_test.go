@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/orca"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // liveOrca is the real Orca, read-only: screens are read once per terminal

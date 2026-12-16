@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/server"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // Without a device address (a closed deck's config, or deviceAddr "") the

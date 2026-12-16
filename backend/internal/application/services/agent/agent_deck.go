@@ -22,10 +22,10 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/magic"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
 	"github.com/brushknight/agents-deck/backend/internal/domain/pets"
-	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 // DeckParts is what the deck's own commands work on. A part left nil makes

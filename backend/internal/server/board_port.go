@@ -1,7 +1,7 @@
 package server
 
 import (
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 )
 
 // The rest of what Deck Link needs from the deck (link.Core): Server

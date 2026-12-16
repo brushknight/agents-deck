@@ -13,6 +13,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/diagnosticsget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
@@ -27,7 +28,6 @@ import (
 	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
 	settingssvc "github.com/brushknight/agents-deck/backend/internal/application/services/settings"
 	updatesvc "github.com/brushknight/agents-deck/backend/internal/application/services/update"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/logfile"
 )

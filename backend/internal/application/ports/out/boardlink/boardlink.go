@@ -9,7 +9,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 )
 
 // Transports a session runs on.

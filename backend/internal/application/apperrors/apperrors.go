@@ -6,11 +6,11 @@ package apperrors
 import (
 	"errors"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/queue"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
-	"github.com/brushknight/agents-deck/backend/internal/queue"
 )
 
 // ErrAgentNotFound: no agent with that id is on the deck.
