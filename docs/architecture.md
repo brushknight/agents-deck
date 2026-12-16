@@ -234,6 +234,16 @@ What is in now: the bus, with these on it:
   (`projects.json`, which also refreshes the index of which project each agent is in and tells the
   screens) and what the rules ask of the computer (`project.Machine`: folders and Claude accounts) for
   now.
+- the rest of the admin page that has a service of its own: agent restarts (`services/agent`,
+  `restart_page.go`: `AgentRestartPageCommand`, `IdleRestartPageCommand` and `restartget`, over
+  `controller.RestartLog`); MCP tokens and pairing codes (`services/device`, `page.go`: `mcpget`,
+  `tokencreate`, `tokenchange`, `paircode`); the CPU page (`services/cpu`: `cpuget`, `cpurelease` and
+  `cpuslow`, over `ports/out/cpumeter`, which `proc` and `infrastructure/cpuguard` answer); the status line
+  (`services/diagnostics`, `status.go`: `systemget`, over `deckfacts.StatusSource`); and the jobs
+  (`services/firmware`, `jobs_page.go`: `joblist`, `jobget`, and `eventswatch`, which lets the caller of
+  `GET /admin/v1/events` in once before the stream starts; the stream asks the status line as that
+  caller). All need `admin` and are marked `Local`. A token's secret and a pairing code are in the answer
+  that makes them and nowhere else: not in a refusal, an audit line or the log.
 - Each listener builds the caller it checked, with its scope and surface (`Caller.Holding`): the unix
   socket and the dashboard hold `admin` on `Local`; a device, an MCP token, Telegram and another machine
   hold their own scope on `Network`. The bus never reads a scope from a name, and a request no listener

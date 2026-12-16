@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/cpumeter"
 )
 
 // machineEvery is how often the machine's CPU use is read.
@@ -54,15 +56,7 @@ func (m *MachineMeter) setWhy(why string) {
 }
 
 // MachineCPU is how busy the whole computer is, in percent of all its cores.
-type MachineCPU struct {
-	Available bool     `json:"available"`        // there is a reading from the last 15 s
-	Why       string   `json:"why,omitempty"`    // when not available
-	Cores     int      `json:"cores"`            // logical cores
-	Now       float64  `json:"now"`              // the last 5 s
-	Last1     *float64 `json:"last1,omitempty"`  // the last minute, once there is a minute of readings
-	Last2     *float64 `json:"last2,omitempty"`  // 2 minutes
-	Last10    *float64 `json:"last10,omitempty"` // 10 minutes
-}
+type MachineCPU = cpumeter.Machine
 
 // Report is the machine's CPU use now and over the last 1, 2 and 10 minutes.
 func (m *MachineMeter) Report() MachineCPU { return m.reportAt(time.Now()) }

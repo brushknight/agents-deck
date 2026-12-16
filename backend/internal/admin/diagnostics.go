@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/user"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +15,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/diagnosticsget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	cpusvc "github.com/brushknight/agents-deck/backend/internal/application/services/cpu"
 	device "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
@@ -24,7 +25,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/logfile"
-	"github.com/brushknight/agents-deck/backend/internal/proc"
 )
 
 // Diagnostics is GET /admin/v1/diagnostics (services/diagnostics): the
@@ -41,32 +41,6 @@ func (a *Admin) diagnostics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, d)
-}
-
-// cpu: GET /admin/v1/cpu[?top=N], the service's CPU use and its helpers',
-// the whole machine's, and with top its N biggest users.
-func (a *Admin) cpu(w http.ResponseWriter, r *http.Request) {
-	if a.CPU == nil {
-		writeErr(w, http.StatusNotFound, "this service doesn't count its CPU use")
-		return
-	}
-	var n int
-	if q := r.URL.Query().Get("top"); q != "" {
-		var err error
-		if n, err = strconv.Atoi(q); err != nil || n < 1 {
-			writeErr(w, http.StatusBadRequest, "top: how many users to list, 1 or more")
-			return
-		}
-	}
-	rep := a.CPU()
-	if n > 0 {
-		top := proc.CPUTop{Why: "this service doesn't list who uses the CPU", Users: []proc.CPUUser{}}
-		if a.CPUTop != nil {
-			top = a.CPUTop(min(n, 50))
-		}
-		rep.Top = &top
-	}
-	writeJSON(w, http.StatusOK, rep)
 }
 
 // ---- the queries ------------------------------------------------------------------
@@ -93,6 +67,11 @@ func (a *Admin) queries() *bus.Bus {
 		device.RegisterBluetooth(a.bus, device.NewService(device.Deps{Devices: a.Devices, Radio: a.radio}))
 		settingssvc.Register(a.bus, a.settingsService())
 		projectsvc.RegisterPage(a.bus, a.projectBook())
+		agentsvc.RegisterRestartPage(a.bus, a.restarts)
+		device.RegisterPage(a.bus, a.devicePage)
+		diagsvc.RegisterStatus(a.bus, statusFacts{a})
+		fwsvc.RegisterJobs(a.bus, a.firmware())
+		cpusvc.Register(a.bus, a.cpuService())
 	})
 	return a.bus
 }

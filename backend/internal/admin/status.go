@@ -1,0 +1,52 @@
+package admin
+
+import (
+	"net/http"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/systemget"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
+	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
+)
+
+// System is GET /admin/v1/system: what the tray app's status line shows
+// (services/diagnostics, status.go). Keep the shape: the tray app reads
+// exactly these keys.
+type System = diagsvc.System
+
+// SystemNow is the status line's numbers, as this computer sees them.
+func (a *Admin) SystemNow() System { return diagsvc.StatusOf(statusFacts{a}.Status()) }
+
+// system asks the status line's query, as the caller the listener checked.
+func (a *Admin) system(w http.ResponseWriter, r *http.Request) {
+	if s, ok := ask[systemget.SystemGetQuery, System](a, w, r, systemget.SystemGetQuery{Caller: a.caller(r)}); ok {
+		writeJSON(w, http.StatusOK, s)
+	}
+}
+
+// statusFacts is what the status line counts: the boards, the ports, the
+// updater and the CPU guard, read in that order.
+type statusFacts struct{ a *Admin }
+
+func (x statusFacts) Status() deckfacts.Status {
+	a := x.a
+	st := deckfacts.Status{Version: a.Version, Platform: a.Platform, Install: a.Install, Started: a.Started,
+		ConfigProblem: a.ConfigProblem}
+	for _, d := range a.deviceRows() {
+		b := deckfacts.StatusBoard{State: d.State, Online: d.Online, Offered: d.Update != nil}
+		if d.Status != nil {
+			b.Firmware = d.Status.State
+		}
+		st.Boards = append(st.Boards, b)
+	}
+	for _, p := range a.portRows() {
+		st.Ports = append(st.Ports, p.State)
+	}
+	u := a.updaterState()
+	st.Update = deckfacts.Update{State: u.State, Version: u.Version}
+	if a.Guard != nil {
+		if g, ok := a.Guard.State(); ok {
+			st.CPU = &g
+		}
+	}
+	return st
+}
