@@ -66,7 +66,7 @@ UD01 to UD05). Line numbers are from that day; the Flutter column is kept up to 
 | needs you (the rule) | `deck-core.js` `needsYou` :85 and again `settings.js` :537; `onNeedsYou` :1488 means the grid | `attention.dart` `onNeedsYou`, `NeedsYou` | **twice** in web, and one word for two rules |
 | needs you screen | `drawPanel` :1571 and the side column | `attention_screen.dart` `AttentionScreen` | once |
 | queue | `queueBlock` :1796; the sidebar's `showQ` :2226 | not built | **twice** in web |
-| segmented bar | `meterEl` :1341, sidebar ticks :2396, page `.prog` :1943, `barFill` :2122 | `widgets.dart` `TickBar`, `atoms/segment_bar.dart` `SegmentBar` (hot from 85%), `usage_limits.dart` `_Segments` (hot from the window's flag) | **four** in web, **three** in Flutter |
+| segmented bar | `meterEl` :1341, sidebar ticks :2396, page `.prog` :1943, `barFill` :2122 | `atoms/segment_bar.dart` `SegmentBar` (UD04: the context, a usage window, and `SegmentBar.ticks`; `TickBar` stays as its old name for the desk panel) | **four** in web |
 | level bar | `barFill` :2122 | `molecules/level_bar.dart` `LevelBar` | once |
 | hat picker | `hatPicker` :1652 | `organisms/hat_picker.dart` `HatPicker` | once |
 | pet view | `fillPet` :2047 | `organisms/pet_view.dart` `PetView` | once ("What growing unlocks" is Flutter only) |

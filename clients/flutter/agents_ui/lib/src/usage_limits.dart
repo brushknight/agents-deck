@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import 'agents_model.dart';
 import 'agents_style.dart';
+import 'atoms/segment_bar.dart';
 import 'critter.dart';
 import 'theme.dart';
 
@@ -12,7 +13,6 @@ import 'theme.dart';
 // quiet under 80%, orange from 80%, an orange block at 100% ("out").
 
 const _muted = Color(0xFF9A968C);
-const _segOff = Color(0xFF2A2925);
 const _orange2 = Color(0xFFFF6A2E);
 const _ink = Color(0xFF0A0A0A);
 
@@ -236,7 +236,15 @@ class UsageContextRow extends StatelessWidget {
         ),
         if (w != null) ...[
           SizedBox(width: size * 0.8),
-          _Segments(w, n: n, width: size * 0.6, height: size * 0.8),
+          // Square segments: ink while fine, orange from the window's hot.
+          SegmentBar(
+            w.reset ? 0 : w.used / 100,
+            segments: n,
+            hot: w.hot,
+            segmentWidth: size * 0.6,
+            gap: size * 0.6 / 4.5,
+            height: size * 0.8,
+          ),
           SizedBox(width: size * 0.8),
           _value(w),
           if (reset.isNotEmpty) ...[
@@ -307,39 +315,6 @@ class UsageOutLine extends StatelessWidget {
     overflow: TextOverflow.ellipsis,
     style: DeckHud.rm(size, _orange2, weight: 700),
   );
-}
-
-/// A window as square segments: ink while fine, orange from 80%.
-class _Segments extends StatelessWidget {
-  const _Segments(
-    this.w, {
-    required this.n,
-    required this.width,
-    required this.height,
-  });
-
-  final LimitWindow w;
-  final int n;
-  final double width, height;
-
-  @override
-  Widget build(BuildContext context) {
-    final on = w.reset ? 0 : (w.used.clamp(0, 100) / 100 * n).round();
-    final color = w.hot ? DeckHud.accent : DeckHud.ink;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < n; i++) ...[
-          if (i > 0) SizedBox(width: width / 4.5),
-          SizedBox(
-            width: width,
-            height: height,
-            child: ColoredBox(color: i < on ? color : _segOff),
-          ),
-        ],
-      ],
-    );
-  }
 }
 
 /// The menu bar's status line part: the account closest to running out,

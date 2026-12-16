@@ -1,7 +1,7 @@
 #pragma once
 // The big panel layout: the Flutter desk panel's UI (clients/flutter/
-// agents_ui: AgentsApp, AgentTile, DeckGrid, agent_detail.dart) drawn at a
-// scale. The desk panel is a 4" 720 x 720 screen; a board of the same size
+// agents_ui: AgentsApp, AgentTile, DeckGrid, organisms/agent_details.dart)
+// drawn at a scale. The desk panel is a 4" 720 x 720 screen; a board of the same size
 // at 480 x 480 gets every Flutter size times 2/3 (specBig480()), with the
 // nearest bitmap fonts and whole-number critter scales. A 720 x 720 board
 // would use k = 1 and larger fonts.
@@ -9,8 +9,8 @@
 //   home    the deck's 4 x 4 grid of square tiles by slot, paged, with the
 //           page bars under it (AgentTile, DeckGrid, _PageBars); a pet is
 //           drawn small enough that all it reaches stays in its tile
-//   card    the agent page with its pet (agent_detail_pets.dart): the head
-//           (pet, status chip, hearts and level, name, session); doing now,
+//   card    the agent page with its pet (organisms/agent_details.dart): the
+//           head (pet, status chip, hearts and level, name, session); doing now,
 //           or the status and the account; the last prompt, or the last
 //           answer once it has finished; context and where it runs; back,
 //           open in terminal, then interrupt while running, otherwise stop
@@ -195,7 +195,7 @@ static inline int bigBarAt(const BigBars& b, int x) {
 
 // ---------------------------------------------------------------- the agent's page
 // The agent's own screens on the 4": the desk panel's agent page with its pet
-// (agent_detail_pets.dart) at 2/3, in the firmware's Roboto Mono sizes. The
+// (organisms/agent_details.dart) at 2/3, in the firmware's Roboto Mono sizes. The
 // buttons are sharp; only the page has round corners (a question's orange edge).
 //
 //   card        the head: the pet on its baseline (or, an egg ready to hatch,
@@ -1013,7 +1013,7 @@ static inline void pillLabel(const Agent& a, int64_t now, char* out, size_t cap)
 }
 
 // ---------------------------------------------------------------- the agent's page
-// The design's colours (agent_detail_pets.dart): on the dark page and on orange.
+// The design's colours (tokens/page_colors.dart): on the dark page and on orange.
 constexpr uint16_t kRule = rgb565(0x3B, 0x3A, 0x36);
 constexpr uint16_t kText = rgb565(0xC9, 0xC5, 0xBC);
 constexpr uint16_t kMuted = rgb565(0x9A, 0x96, 0x8C);
