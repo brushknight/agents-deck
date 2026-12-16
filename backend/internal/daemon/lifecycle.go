@@ -9,10 +9,10 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/launcher"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/statefile"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/paths"
-	"github.com/brushknight/agents-deck/backend/internal/proc"
-	"github.com/brushknight/agents-deck/backend/internal/tmux"
 )
 
 // Files is where the daemon keeps history.json (sessions you can resume),

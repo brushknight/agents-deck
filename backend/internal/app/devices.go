@@ -10,9 +10,9 @@ import (
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/paths"
-	"github.com/brushknight/agents-deck/backend/internal/pki"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 

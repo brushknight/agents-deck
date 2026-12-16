@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/update"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
 )
 
 func TestFirmwareStatus(t *testing.T) {

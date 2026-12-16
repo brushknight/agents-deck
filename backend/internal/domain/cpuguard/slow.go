@@ -36,7 +36,7 @@ const (
 )
 
 // Priority is the slow-down action, the port: a process in background
-// mode, or out of it (internal/proc on macOS; a fake in tests).
+// mode, or out of it (internal/infrastructure/proc on macOS; a fake in tests).
 type Priority interface {
 	Background(pid int, on bool) error
 }

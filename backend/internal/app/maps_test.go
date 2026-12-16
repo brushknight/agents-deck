@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/paths"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 )
 
 // A real deck keeps its links in links.json in the data folder; a demo

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/serial"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
 )
 
 func TestPortPresent(t *testing.T) {

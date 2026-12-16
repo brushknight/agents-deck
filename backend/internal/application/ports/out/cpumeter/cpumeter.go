@@ -1,7 +1,7 @@
 // Package cpumeter is the port for the CPU page (GET /admin/v1/cpu and
 // its buttons): how much CPU the service and its helpers use, the whole
 // machine's use, who uses it most, and the CPU guard and background mode
-// the page drives. internal/proc and infrastructure/cpuguard are the
+// the page drives. internal/infrastructure/proc and infrastructure/cpuguard are the
 // adapters; the shapes here are what the page reads, byte for byte.
 package cpumeter
 

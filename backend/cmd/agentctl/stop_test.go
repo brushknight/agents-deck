@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/paths"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 )
 
 // inProcess is a demo deck served by runService in this test's process.

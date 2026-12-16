@@ -45,8 +45,8 @@ jobs:
         working-directory: backend
         run: |
           for t in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
-            # Windows joins once the backend has its service package (internal/service).
-            if [ "${t%/*}" = windows ] && [ ! -d internal/service ]; then
+            # Windows joins once the backend has its service package (internal/infrastructure/service).
+            if [ "${t%/*}" = windows ] && [ ! -d internal/infrastructure/service ]; then
               echo "::warning::$t skipped: the backend doesn't build for Windows yet"
               continue
             fi
@@ -73,8 +73,8 @@ jobs:
       - name: does the backend build for Windows yet?
         id: ready
         run: |
-          if [ -d backend/internal/service ]; then echo "ok=true" >> "$GITHUB_OUTPUT"
-          else echo "::warning::no backend/internal/service yet: Windows checks skipped"; fi
+          if [ -d backend/internal/infrastructure/service ]; then echo "ok=true" >> "$GITHUB_OUTPUT"
+          else echo "::warning::no backend/internal/infrastructure/service yet: Windows checks skipped"; fi
       - name: build and vet
         if: steps.ready.outputs.ok == 'true'
         working-directory: backend

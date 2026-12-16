@@ -31,10 +31,10 @@ in the harness) is still worth having; say so in the docs.
 
 ## The pieces
 
-Look at cmux for a small, complete example: `backend/internal/cmux` and
+Look at cmux for a small, complete example: `backend/internal/infrastructure/cmux` and
 `backend/internal/daemon/cmuxwatch.go`.
 
-### 1. A client package: `backend/internal/<name>/`
+### 1. A client package: `backend/internal/infrastructure/<name>/`
 
 It speaks the harness's interface and nothing else: list agents, read a screen, send text, press keys,
 focus. Use the Go standard library only (see `AGENTS.md`). Keep the calls short (a few seconds' timeout)

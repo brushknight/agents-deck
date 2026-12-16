@@ -32,8 +32,8 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/admin"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
-	"github.com/brushknight/agents-deck/backend/internal/proc"
-	"github.com/brushknight/agents-deck/backend/internal/update"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
 )
 
 // errOld: the service runs but has no management API (an older version).

@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/pki"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
 // Joining, step by step (A is a member, B joins):

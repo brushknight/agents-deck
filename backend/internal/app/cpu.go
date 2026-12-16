@@ -10,12 +10,12 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/demo"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/paths"
-	"github.com/brushknight/agents-deck/backend/internal/proc"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
-	"github.com/brushknight/agents-deck/backend/internal/tmux"
 )
 
 // CPUDeps is what the CPU meters and the guard need.

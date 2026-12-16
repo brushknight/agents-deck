@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
-	"github.com/brushknight/agents-deck/backend/internal/tmux"
 )
 
 // The terminal contract: what the deck asks of the place an agent runs, and

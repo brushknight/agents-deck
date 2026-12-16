@@ -2,7 +2,7 @@
 // schedule, when the computer is busy and when it is calm again, and which
 // agent's processes go in background mode and which come out. It reads no
 // clock and touches no process: the readings and the slow-down action are
-// passed in (infrastructure/cpuguard and internal/proc).
+// passed in (infrastructure/cpuguard and internal/infrastructure/proc).
 package cpuguard
 
 import (

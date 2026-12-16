@@ -20,7 +20,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"github.com/brushknight/agents-deck/backend/internal/application/services/boards"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
 // Port states.

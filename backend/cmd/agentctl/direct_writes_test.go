@@ -77,7 +77,7 @@ const internalPkg = "github.com/brushknight/agents-deck/backend/internal/"
 
 var watched = map[string]string{
 	"os": "os", internalPkg + "infrastructure/filestore": "filestore", internalPkg + "infrastructure/configfile": "configfile",
-	internalPkg + "accounts": "accounts", internalPkg + "pki": "pki", internalPkg + "tmux": "tmux",
+	internalPkg + "accounts": "accounts", internalPkg + "infrastructure/pki": "pki", internalPkg + "infrastructure/tmux": "tmux",
 	internalPkg + "devices": "devices", internalPkg + "queue": "queue", internalPkg + "store": "store",
 }
 

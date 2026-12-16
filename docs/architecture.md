@@ -80,8 +80,8 @@ Modules other than the standard library (today only `google.golang.org/protobuf`
   the rule holds for it with no exception, even while the folder is empty. The first domain package can't
   import infrastructure.
 - Today's packages get the layer they belong to where they stand, in a table (`layers_test.go`):
-  `links`, `agentmap` and `traffic` are domain, `daemon` and `store` are application, `server`, `tmux` and
-  `claude` are infrastructure, and so on. `server`, `admin`, `link` and `telegram` count as transports.
+  `links`, `agentmap` and `traffic` are domain, `daemon` and `store` are application, `server`, `demo` and
+  `node` are infrastructure, and so on. `server`, `admin`, `link` and `telegram` count as transports.
   A package that is half one thing and half another gets the layer most of it will end in. A new package
   outside the four folders fails the test until it has a row, and a row whose package is gone fails too:
   delete it.
@@ -219,7 +219,7 @@ What is in now: the bus, with these on it:
   account new agents start in (`accountdefault`) and an account's colour (`accountcolor`). All four need
   `admin` and are marked `Local`. The service reads and writes `config.json` through its one owner
   (`repository.ConfigRepository`, in one edit per change). Start at login, the tray app and the agentctl
-  command are ports: `ports/out/login` (the service manager, `internal/service`), `ports/out/autostart`
+  command are ports: `ports/out/login` (the service manager, `internal/infrastructure/service`), `ports/out/autostart`
   (`infrastructure/autostart`) and `ports/out/clilink` (`infrastructure/clilink`). The rest of the
   computer it reaches (the default Wi-Fi network, the magic trick, the CPU guard, the screens) is its
   `Host`, which the management API gives it for now. A refusal it words with its HTTP status is
@@ -240,7 +240,7 @@ What is in now: the bus, with these on it:
   `GET /admin/v1/update`), a check now (`updatecheck`) and an install (`updateapply`), which runs as a job
   in the firmware service's job book and downloads and checks the release before it installs it. The
   daily check (`Service.Run`) follows the update mode (`domain/update`, `ModeOf`). Checking, downloading
-  and installing are `ports/out/installer` (`internal/update`).
+  and installing are `ports/out/installer` (`internal/infrastructure/update`).
 - the deck's own service controls (`application/services/control`): restart (`servicerestart`), only
   through what starts the service at login and only after the answer went out; the agentctl command for
   terminals (`clilinkset`), which never removes a file it didn't make; and the data folder
@@ -497,7 +497,7 @@ see the ports only.
 
 Updates follow: the rules (what a version is and which is newer, how a copy was installed, what the deck
 offers for a release) are in `domain/update`; reading releases is `ports/out/releases` and checking,
-downloading and installing is `ports/out/installer`, with `internal/update` as the adapter for both and
+downloading and installing is `ports/out/installer`, with `internal/infrastructure/update` as the adapter for both and
 `update.Demo` as the demo's.
 
 The rest of the admin page then sends commands and asks queries. The update page, the service controls

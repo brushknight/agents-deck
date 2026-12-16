@@ -18,7 +18,7 @@ import (
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/device"
-	"github.com/brushknight/agents-deck/backend/internal/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
 // DeviceRow is one paired board or device in GET /admin/v1/devices.

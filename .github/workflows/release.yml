@@ -303,7 +303,7 @@ jobs:
           mkdir -p ../build/windows ../dist
           if ! CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
               -o ../build/windows/agentctl.exe ./cmd/agentctl; then
-            if [ ! -d internal/service ]; then
+            if [ ! -d internal/infrastructure/service ]; then
               echo "::warning::the backend doesn't build for Windows yet: no Windows files in this release"
               echo "skip=true" >> "$GITHUB_OUTPUT"
               exit 0
@@ -530,10 +530,10 @@ jobs:
           "$RUNNER_TEMP/agentctl" release-key sign dist/SHA256SUMS
           test -s dist/SHA256SUMS.sig
           # The key in the code must be the one that signed: else no copy could check it.
-          if [ -s backend/internal/update/release.pub ]; then
+          if [ -s backend/internal/infrastructure/update/release.pub ]; then
             "$RUNNER_TEMP/agentctl" release-key verify dist/SHA256SUMS
           else
-            echo "::warning::backend/internal/update/release.pub is empty: agentctl from this release can't check signatures"
+            echo "::warning::backend/internal/infrastructure/update/release.pub is empty: agentctl from this release can't check signatures"
           fi
       - name: release
         run: |

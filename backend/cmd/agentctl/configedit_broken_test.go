@@ -12,7 +12,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 
-	"github.com/brushknight/agents-deck/backend/internal/paths"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 )
 
 // A running service started on a good config.json, which then broke: the

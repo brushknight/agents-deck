@@ -15,7 +15,7 @@ import (
 	devicesvc "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
-	"github.com/brushknight/agents-deck/backend/internal/pki"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
 // The boards and USB ports pages are the boards service's (services/boards)

@@ -14,9 +14,9 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
-	"github.com/brushknight/agents-deck/backend/internal/herdr"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/herdr"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/orca"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/orca"
 )
 
 // Tool is one place the deck finds agents (GET /admin/v1/agents).

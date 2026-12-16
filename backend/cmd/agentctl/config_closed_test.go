@@ -20,8 +20,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testguard"
-	"github.com/brushknight/agents-deck/backend/internal/paths"
 )
 
 // configIn points the paths at a data folder of the test's own and, with

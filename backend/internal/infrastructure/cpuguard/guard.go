@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
-	"github.com/brushknight/agents-deck/backend/internal/proc"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 )
 
 // The rules are domain/cpuguard's, under the names they had here.

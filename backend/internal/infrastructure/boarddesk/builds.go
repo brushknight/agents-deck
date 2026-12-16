@@ -19,7 +19,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
 // Firmware built on this computer (firmware.Builds, the firmware-builds

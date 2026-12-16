@@ -16,17 +16,17 @@
 
 # internal/daemon
 internal/daemon -> internal/accounts             # I09: the launcher adapter (Claude accounts), limits, live sessions
-internal/daemon -> internal/claude               # I09: hooks, forms, options, session lookups (transcripts read through sessions.Source since I04)
-internal/daemon -> internal/cmux                 # I09: the watcher lists sessions, harness.go (reports through sessions since I05)
-internal/daemon -> internal/codex                # I09: the thread list and rate limits (rollouts read through sessions.Source since I05)
-internal/daemon -> internal/herdr                # I09: the watcher reads snapshots, harness.go (reports through sessions since I05)
+internal/daemon -> internal/infrastructure/claude # hooks, forms, options, session lookups (transcripts read through sessions.Source since I04) # removed by I09
+internal/daemon -> internal/infrastructure/cmux # the watcher lists sessions, harness.go (reports through sessions since I05) # removed by I09
+internal/daemon -> internal/infrastructure/codex # the thread list and rate limits (rollouts read through sessions.Source since I05) # removed by I09
+internal/daemon -> internal/infrastructure/herdr # the watcher reads snapshots, harness.go (reports through sessions since I05) # removed by I09
+internal/daemon -> internal/infrastructure/iterm2 # focus selects the iTerm tab (no watcher) # removed by I09
 internal/daemon -> internal/infrastructure/limits # the limits book and limits.json (P02) # removed by I09
-internal/daemon -> internal/iterm2               # I09: focus selects the iTerm tab (no watcher)
-internal/daemon -> internal/orca                 # I09: the watcher reads snapshots, harness.go (reports through sessions since I05)
-internal/daemon -> internal/paths                # I09: what is left of the daemon is adapters; it moves under infrastructure
-internal/daemon -> internal/proc                 # I09
-internal/daemon -> internal/term                 # I09
-internal/daemon -> internal/tmux                 # I09: the launcher adapter, the tick, screens, headers and focus (start, restart, restore, handoff and Adopt go through the launcher port)
+internal/daemon -> internal/infrastructure/orca # the watcher reads snapshots, harness.go (reports through sessions since I05) # removed by I09
+internal/daemon -> internal/infrastructure/paths # what is left of the daemon is adapters; it moves under infrastructure # removed by I09
+internal/daemon -> internal/infrastructure/proc # removed by I09
+internal/daemon -> internal/infrastructure/term # removed by I09
+internal/daemon -> internal/infrastructure/tmux # the launcher adapter, the tick, screens, headers and focus (start, restart, restore, handoff and Adopt go through the launcher port) # removed by I09
 internal/daemon -> os/exec                       # I09
 
 # internal/queue

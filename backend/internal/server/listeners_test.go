@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/pki"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
 // The security model in docs/protocol.md, pinned on the listeners: TLS 1.3

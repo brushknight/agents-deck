@@ -1,6 +1,6 @@
 // Package releases is the port for reading releases of agents deck: the
 // signed checksum file of a release, and any file in it, checked and cached.
-// The adapter is internal/update (update.Releases); the firmware catalog and
+// The adapter is internal/infrastructure/update (update.Releases); the firmware catalog and
 // the app's own updates read through it.
 package releases
 

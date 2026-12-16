@@ -106,13 +106,13 @@ func TestCheck(t *testing.T) {
 				{path: "internal/link", imports: []string{"internal/server", "internal/link/linkpb"}},
 				{path: "internal/link/linkpb"},
 				{path: "internal/server"},
-				{path: "internal/serial", imports: []string{"internal/link"}},
+				{path: "internal/infrastructure/serial", imports: []string{"internal/link"}},
 				{path: "cmd/agentctl", imports: []string{"internal/server", "internal/link/linkpb"}},
 			},
 			want: []string{
 				"cmd/agentctl -> internal/link/linkpb: only the Deck Link adapter imports linkpb",
+				"internal/infrastructure/serial -> internal/link: a transport (internal/link)",
 				"internal/link -> internal/server: a transport (internal/server)",
-				"internal/serial -> internal/link: a transport (internal/link)",
 			},
 		},
 		{
@@ -157,17 +157,17 @@ func TestCheck(t *testing.T) {
 		{
 			name: "today's packages stand where they are, and the allowlist covers them",
 			pkgs: []pkg{
-				{path: "internal/daemon", imports: []string{"internal/tmux", "os/exec"}},
-				{path: "internal/tmux"},
+				{path: "internal/daemon", imports: []string{"internal/infrastructure/tmux", "os/exec"}},
+				{path: "internal/infrastructure/tmux"},
 				{path: "internal/links", timeNow: true},
 			},
-			allow: []string{"internal/daemon -> internal/tmux", "internal/daemon -> os/exec", "internal/links calls time.Now"},
+			allow: []string{"internal/daemon -> internal/infrastructure/tmux", "internal/daemon -> os/exec", "internal/links calls time.Now"},
 		},
 		{
 			name:  "an allowlist line no longer needed",
-			pkgs:  []pkg{{path: "internal/daemon"}, {path: "internal/tmux"}},
-			allow: []string{"internal/daemon -> internal/tmux"},
-			want:  []string{`allowlist.txt:1: "internal/daemon -> internal/tmux" is no longer needed: delete this line`},
+			pkgs:  []pkg{{path: "internal/daemon"}, {path: "internal/infrastructure/tmux"}},
+			allow: []string{"internal/daemon -> internal/infrastructure/tmux"},
+			want:  []string{`allowlist.txt:1: "internal/daemon -> internal/infrastructure/tmux" is no longer needed: delete this line`},
 		},
 		{
 			name: "the new folders get no allowlist",
@@ -183,9 +183,9 @@ func TestCheck(t *testing.T) {
 		},
 		{
 			name:  "a bad or doubled line",
-			pkgs:  []pkg{{path: "internal/daemon", imports: []string{"internal/tmux"}}, {path: "internal/tmux"}},
-			allow: []string{"internal/daemon imports internal/tmux", "internal/daemon -> internal/tmux", "internal/daemon -> internal/tmux"},
-			want:  []string{"allowlist.txt:1: \"internal/daemon imports internal/tmux\" is not", "allowlist.txt:3: \"internal/daemon -> internal/tmux\" is listed twice"},
+			pkgs:  []pkg{{path: "internal/daemon", imports: []string{"internal/infrastructure/tmux"}}, {path: "internal/infrastructure/tmux"}},
+			allow: []string{"internal/daemon imports internal/infrastructure/tmux", "internal/daemon -> internal/infrastructure/tmux", "internal/daemon -> internal/infrastructure/tmux"},
+			want:  []string{"allowlist.txt:1: \"internal/daemon imports internal/infrastructure/tmux\" is not", "allowlist.txt:3: \"internal/daemon -> internal/infrastructure/tmux\" is listed twice"},
 		},
 	}
 	for _, tt := range tests {

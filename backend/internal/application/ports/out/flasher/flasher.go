@@ -1,5 +1,5 @@
 // Package flasher is the port for writing firmware to a board on a USB serial
-// port, through its ROM bootloader. The adapter is internal/flash
+// port, through its ROM bootloader. The adapter is internal/infrastructure/flash
 // (flash.SerialFlasher); demo mode uses flash.Demo, tests their own fakes.
 package flasher
 

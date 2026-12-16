@@ -15,7 +15,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/brushknight/agents-deck/backend/internal/update"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
 )
 
 // quietVersion: commands that other programs run (hooks, the status line,

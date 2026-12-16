@@ -17,8 +17,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/portflash"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/portinstall"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
 // Board firmware is the firmware service's (services/firmware): the

@@ -1,6 +1,6 @@
 // Package serialports is the port for the USB serial ports the deck can see:
 // what a listing says about each one, and the listing itself. The adapter is
-// internal/serial (serial.List); demo mode uses serial.DemoList.
+// internal/infrastructure/serial (serial.List); demo mode uses serial.DemoList.
 package serialports
 
 // Info describes a serial port as the system lists it. Listing never opens

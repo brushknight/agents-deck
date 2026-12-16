@@ -9,7 +9,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/cpumeter"
 	cpusvc "github.com/brushknight/agents-deck/backend/internal/application/services/cpu"
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
-	"github.com/brushknight/agents-deck/backend/internal/proc"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 )
 
 // The CPU page is the CPU service's (services/cpu): every route here asks

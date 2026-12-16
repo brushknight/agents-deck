@@ -11,7 +11,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
-	"github.com/brushknight/agents-deck/backend/internal/proc"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 )
 
 // steadyMeter reads the same percent forever.

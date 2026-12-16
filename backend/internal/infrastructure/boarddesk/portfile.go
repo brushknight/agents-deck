@@ -11,7 +11,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/portinstall"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
 // Installing a firmware file picked on this computer on a board with no
