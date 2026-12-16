@@ -11,26 +11,6 @@
 # Two exceptions, checked in CI by .github/scripts/archtest-shrinks.sh: a PR
 # that adds a rule lists today's breaks of it, and a line a PR can't avoid
 # ends with "# removed by <id>", a later PR of the plan.
-# Packages under internal/{domain,application,infrastructure,app} never get
-# a line. When the list is empty, 0.8.0 RC1 can be cut.
-
-# internal/daemon
-internal/daemon -> internal/accounts             # I09: the launcher adapter (Claude accounts), limits, live sessions
-internal/daemon -> internal/infrastructure/claude # hooks, forms, options, session lookups (transcripts read through sessions.Source since I04) # removed by I09
-internal/daemon -> internal/infrastructure/cmux # the watcher lists sessions, harness.go (reports through sessions since I05) # removed by I09
-internal/daemon -> internal/infrastructure/codex # the thread list and rate limits (rollouts read through sessions.Source since I05) # removed by I09
-internal/daemon -> internal/infrastructure/herdr # the watcher reads snapshots, harness.go (reports through sessions since I05) # removed by I09
-internal/daemon -> internal/infrastructure/iterm2 # focus selects the iTerm tab (no watcher) # removed by I09
-internal/daemon -> internal/infrastructure/limits # the limits book and limits.json (P02) # removed by I09
-internal/daemon -> internal/infrastructure/orca # the watcher reads snapshots, harness.go (reports through sessions since I05) # removed by I09
-internal/daemon -> internal/infrastructure/paths # what is left of the daemon is adapters; it moves under infrastructure # removed by I09
-internal/daemon -> internal/infrastructure/proc # removed by I09
-internal/daemon -> internal/infrastructure/term # removed by I09
-internal/daemon -> internal/infrastructure/tmux # the launcher adapter, the tick, screens, headers and focus (start, restart, restore, handoff and Adopt go through the launcher port) # removed by I09
-internal/daemon -> os/exec                       # I09
-
-# internal/queue
-internal/queue -> internal/infrastructure/filestore # prompt-queue.json # removed by C02
-
-# internal/server
-internal/server -> internal/infrastructure/httpserver/httpapi # MCP and Deck Link, still in server, say the API's words and statuses; they move out with their own error tables # removed by I09
+# Packages under internal/{domain,application,infrastructure,app} and cmd
+# never get a line, and since I09 every package is there, so the list is
+# empty: F01 deletes it, and then 0.8.0 RC1 can be cut.

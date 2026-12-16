@@ -24,9 +24,9 @@ func (l layer) String() string {
 	return "no layer"
 }
 
-// folders are the target layout. A package under one of these folders gets
-// its layer from the folder, and the rules hold for it strictly: no allowlist
-// entry may name it as the importer.
+// folders are the layout. A package gets its layer from the folder it is
+// in, and the rules hold for it strictly: no allowlist entry may name it as
+// the importer. A package in none of them has no layer, and the test fails.
 var folders = []struct {
 	prefix string
 	layer  layer
@@ -35,41 +35,7 @@ var folders = []struct {
 	{"internal/application", application},
 	{"internal/infrastructure", infrastructure},
 	{"internal/app", app},
-}
-
-// standing gives today's packages the layer they belong to where they stand,
-// before they move into the folders above. Their wrong-way imports are on
-// allowlist.txt. A row goes when its package moves into a folder (I08, I09);
-// a new package outside the folders needs a row here.
-var standing = map[string]layer{
-	"cmd/agentctl": app, // the CLI, and serve, which hands the flags to internal/app
-
-	// domain: rules, no outside world
-	"internal/domain/agentmap": domain,
-	"internal/domain/header":   domain,
-	"internal/domain/links":    domain,
-	"internal/domain/model":    domain, // its JSON shapes become application results
-	"internal/domain/pricing":  domain,
-	"internal/domain/redact":   domain,
-	"internal/domain/traffic":  domain,
-
-	// application: use cases and state
-	"internal/infrastructure/daemon": application,
-	"internal/application/devices":   application,
-	"internal/application/queue":     application,
-	"internal/application/store":     application,
-
-	// infrastructure: adapters
-	"internal/infrastructure/accounts":          infrastructure,
-	"internal/infrastructure/httpserver/admin":  infrastructure,
-	"internal/infrastructure/demo":              infrastructure,
-	"internal/infrastructure/decklink":          infrastructure,
-	"internal/infrastructure/decklink/linkpb":   infrastructure,
-	"internal/infrastructure/httpserver/node":   infrastructure,
-	"internal/infrastructure/httpserver/server": infrastructure,
-	"internal/infrastructure/sim":               infrastructure,
-	"internal/infrastructure/telegram":          infrastructure,
-	"internal/infrastructure/httpserver/web":    infrastructure,
+	{"cmd", app}, // the CLI, and serve, which hands the flags to internal/app
 }
 
 // transports are the driving adapters. No other infrastructure package may
@@ -79,16 +45,11 @@ var transports = []string{
 	"internal/infrastructure/mcp",
 	"internal/infrastructure/decklink",
 	"internal/infrastructure/telegram",
-	// where they stand today
-	"internal/infrastructure/httpserver/server",
-	"internal/infrastructure/httpserver/admin",
-	"internal/infrastructure/decklink",
-	"internal/infrastructure/telegram",
 }
 
 // linkpb is the generated Deck Link code. Only the Deck Link adapter imports it.
-var linkpb = []string{"internal/infrastructure/decklink/linkpb", "internal/infrastructure/decklink/linkpb"}
-var linkpbUsers = []string{"internal/infrastructure/decklink", "internal/infrastructure/decklink"}
+var linkpb = []string{"internal/infrastructure/decklink/linkpb"}
+var linkpbUsers = []string{"internal/infrastructure/decklink"}
 
 // banned are standard library packages that domain and application never import.
 var banned = []string{"net/http", "os/exec", "database/sql"}

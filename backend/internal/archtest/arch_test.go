@@ -33,26 +33,6 @@ func TestLayers(t *testing.T) {
 	for _, p := range check(pkgs, allow) {
 		t.Error(p)
 	}
-	for _, p := range staleRows(pkgs) {
-		t.Error(p)
-	}
-}
-
-// staleRows reports a row of standing whose package is gone: the table
-// shrinks the way the allowlist does.
-func staleRows(pkgs []pkg) []string {
-	loaded := map[string]bool{}
-	for _, p := range pkgs {
-		loaded[p.path] = true
-	}
-	var out []string
-	for path := range standing {
-		if !loaded[path] {
-			out = append(out, fmt.Sprintf("layers_test.go: %q is no package any more: delete its row in standing", path))
-		}
-	}
-	sort.Strings(out)
-	return out
 }
 
 // pkg is one package of the module: its path inside the module
@@ -220,15 +200,15 @@ func withinAny(p string, dirs []string) bool {
 	return slices.ContainsFunc(dirs, func(d string) bool { return within(p, d) })
 }
 
-// layerOf gives a package's layer: from its folder, else from its row in standing.
-// strict is true for packages in the target folders.
+// layerOf gives a package's layer, from its folder (0: none). strict is
+// true for a package with a layer: no allowlist entry may name it.
 func layerOf(p string) (l layer, strict bool) {
 	for _, f := range folders {
 		if within(p, f.prefix) {
 			return f.layer, true
 		}
 	}
-	return standing[p], false
+	return 0, false
 }
 
 func isStd(imp string) bool {
@@ -295,7 +275,7 @@ func check(pkgs []pkg, allow []entry) []string {
 		}
 		l, _ := layerOf(p.path)
 		if l == 0 {
-			problems = append(problems, fmt.Sprintf("%s has no layer: move it into internal/{domain,application,infrastructure,app}, or give it a row in layers_test.go", p.path))
+			problems = append(problems, fmt.Sprintf("%s has no layer: move it into internal/{domain,application,infrastructure,app}", p.path))
 			continue
 		}
 		for _, imp := range p.imports {
