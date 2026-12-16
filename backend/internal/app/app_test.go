@@ -6,10 +6,12 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"io"
 	"log"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -159,6 +161,26 @@ func startAndStop(t *testing.T, demo bool) {
 	if code, _ := get(t, web, "http://"+cfg.LocalAddr+"/"); code != http.StatusOK {
 		t.Errorf("dashboard GET /: %d", code)
 	}
+	// A login code from the socket (agentctl web) signs the dashboard in:
+	// both listeners share the codes.
+	resp, err := unix.Post("http://agentd/local/login-code", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lc struct{ Code string }
+	err = json.NewDecoder(resp.Body).Decode(&lc)
+	resp.Body.Close()
+	if err != nil || lc.Code == "" {
+		t.Fatalf("POST /local/login-code: %v %q", err, lc.Code)
+	}
+	jar, _ := cookiejar.New(nil)
+	signedIn := &http.Client{Timeout: 3 * time.Second, Jar: jar, Transport: &http.Transport{DisableKeepAlives: true}}
+	if code, _ := get(t, signedIn, "http://"+cfg.LocalAddr+"/login?code="+lc.Code); code != http.StatusOK {
+		t.Errorf("dashboard GET /login with the socket's code: %d", code)
+	}
+	if code, body := get(t, signedIn, "http://"+cfg.LocalAddr+"/v1/state"); code != http.StatusOK || !strings.Contains(body, `"agents"`) {
+		t.Errorf("dashboard GET /v1/state signed in: %d %.200s", code, body)
+	}
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(a.web.Server.CA.PEM)
 	dev := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{DisableKeepAlives: true,
@@ -166,7 +188,7 @@ func startAndStop(t *testing.T, demo bool) {
 	if code, _ := get(t, dev, "https://"+cfg.DeviceAddr+"/v1/state"); code != http.StatusUnauthorized {
 		t.Errorf("device listener GET /v1/state without a certificate: %d", code)
 	}
-	for _, c := range []*http.Client{unix, web, dev} {
+	for _, c := range []*http.Client{unix, web, signedIn, dev} {
 		c.CloseIdleConnections() // the test's own connections (HTTP/2 to the device listener keeps one)
 	}
 
