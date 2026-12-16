@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
+	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentanswer"
@@ -34,7 +36,6 @@ import (
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -50,10 +51,6 @@ import (
 // limits and words, a call for another machine's agent sent there, and the
 // answer as the route's status and JSON body, which the session turns into
 // its reply frame.
-
-// DeviceCaller is the caller a device or board is, with its own scope, on
-// the network side: what the bus checks.
-func DeviceCaller(d devices.Device) access.Caller { return deviceCaller(d) }
 
 // boardRoute is the web API route a board's command stands for.
 type boardRoute struct {
@@ -347,20 +344,26 @@ func (s *Server) boardRefused(d devices.Device, method, p string, need devices.S
 // one for another machine's agent goes there (forwardCall sends only the
 // calls the deck makes, and refuses the rest with "bad path"), and a path
 // with an empty, "." or ".." id was redirected (301) to its cleaned path
-// (the redirect's HTML page, which a board never read, isn't kept).
+// (the redirect's HTML page, which a board never read, isn't kept), and one
+// with an id of just "/" matched no route (404, nothing ran: the mux's
+// text page has no error a board reads either).
 // Either way the route's line is written, as audited wrote it. ok: answered.
 func (s *Server) boardElsewhere(d devices.Device, method, route, p string, raw []byte) (code int, out []byte, ok bool) {
 	if id, rest, remote := s.remoteAgent(p); remote {
 		a := s.remoteCall(d, method, p, id, rest, raw)
 		return a.code, a.body, true
 	}
-	if path.Clean(route) == route {
+	code = http.StatusMovedPermanently
+	switch {
+	case slices.Contains(strings.Split(route, "/"), "%2F"):
+		code = http.StatusNotFound
+	case path.Clean(route) == route:
 		return 0, nil, false
 	}
 	if method != http.MethodGet {
-		s.logCall(deviceCaller(d).String(), method, p, http.StatusMovedPermanently, "")
+		s.logCall(deviceCaller(d).String(), method, p, code, "")
 	}
-	return http.StatusMovedPermanently, nil, true
+	return code, nil, true
 }
 
 func postTo(path string) boardRoute { return boardRoute{method: http.MethodPost, path: path} }

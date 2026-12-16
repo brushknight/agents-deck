@@ -33,7 +33,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/redact"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 // ---- commands -------------------------------------------------------------
@@ -94,7 +93,7 @@ func Routes() []string {
 // frame, with the board as the caller, and the deck runs it on its bus as
 // the web API's route for it; the answer becomes a Result or a typed reply.
 func (s *Session) command(f *linkpb.Frame) error {
-	by := server.DeviceCaller(s.dev)
+	by := s.dev.Caller()
 	var m bus.Message
 	var body any // the route's body the frame stands for
 	switch b := f.Body.(type) {

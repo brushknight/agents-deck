@@ -15,6 +15,8 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/hatset"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionadd"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/server"
@@ -23,15 +25,16 @@ import (
 // recordingDeck is the server's deck that notes what each board call was.
 type recordingDeck struct {
 	ServerDeck
-	mu   sync.Mutex
-	sent []bus.Message
-	read []string
-	by   []devices.Device
+	mu     sync.Mutex
+	sent   []bus.Message
+	bodies []any
+	read   []string
+	by     []devices.Device
 }
 
 func (d *recordingDeck) Call(dev devices.Device, m bus.Message, body any) (int, []byte) {
 	d.mu.Lock()
-	d.sent, d.by = append(d.sent, m), append(d.by, dev)
+	d.sent, d.bodies, d.by = append(d.sent, m), append(d.bodies, body), append(d.by, dev)
 	d.mu.Unlock()
 	return d.ServerDeck.Call(dev, m, body)
 }
@@ -47,7 +50,15 @@ func (d *recordingDeck) take() (sent []bus.Message, read []string, by []devices.
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	sent, read, by = d.sent, d.read, d.by
-	d.sent, d.read, d.by = nil, nil, nil
+	d.sent, d.bodies, d.read, d.by = nil, nil, nil, nil
+	return
+}
+
+func (d *recordingDeck) takeBodies() (sent []bus.Message, bodies []any) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	sent, bodies = d.sent, d.bodies
+	d.sent, d.bodies, d.read, d.by = nil, nil, nil, nil
 	return
 }
 
@@ -85,17 +96,7 @@ var commandFrames = map[string][]*linkpb.Frame{
 // the caller is always the board as the registry has it: its name and its
 // scope, never more.
 func TestFramesSendTheirCommands(t *testing.T) {
-	srv, _ := testDeck(t)
-	rec := &recordingDeck{ServerDeck: ServerDeck{srv}}
-	b := startDeck(t, rec, Binary)
-	b.send(hi("oled-tile-cmds01"))
-	b.next() // Welcome, waiting for approval
-	_ = srv.Devices.Approve("oled-tile-cmds01")
-	_ = srv.Devices.SetScope("oled-tile-cmds01", devices.Act)
-	for f := b.next(); f.GetWelcome() == nil || !f.GetWelcome().Approved; f = b.next() {
-	}
-	board, _ := srv.Devices.Get("oled-tile-cmds01")
-	rec.take()
+	rec, b, board := recordedBoard(t, "oled-tile-cmds01")
 
 	fields := (&linkpb.Frame{}).ProtoReflect().Descriptor().Fields()
 	seq := uint32(10)
@@ -136,7 +137,7 @@ func TestFramesSendTheirCommands(t *testing.T) {
 				continue
 			}
 			m := sent[0]
-			if want := server.DeviceCaller(board); m.By() != want {
+			if want := board.Caller(); m.By() != want {
 				t.Errorf("%s: %T is sent as %+v, want the board %+v", name, m, m.By(), want)
 			}
 			listed := false
@@ -244,5 +245,55 @@ func (b *board) reply(seq uint32) string {
 			return fmt.Sprintf("result %d", r.Code)
 		}
 		return fmt.Sprintf("reply %T", f.Body)
+	}
+}
+
+// recordedBoard is an act board, approved, on a deck that records its calls.
+func recordedBoard(t *testing.T, name string) (*recordingDeck, *board, devices.Device) {
+	t.Helper()
+	srv, _ := testDeck(t)
+	rec := &recordingDeck{ServerDeck: ServerDeck{srv}}
+	b := startDeck(t, rec, Binary)
+	b.send(hi(name))
+	b.next() // Welcome, waiting for approval
+	_ = srv.Devices.Approve(name)
+	_ = srv.Devices.SetScope(name, devices.Act)
+	for f := b.next(); f.GetWelcome() == nil || !f.GetWelcome().Approved; f = b.next() {
+	}
+	d, _ := srv.Devices.Get(name)
+	rec.take()
+	return rec, b, d
+}
+
+// The fields a frame's command is built from: add_live's slot (0 is a
+// slot, -1 is none) and set_hat's target (an agent id wins over a folder).
+func TestFrameFieldsInTheirCommand(t *testing.T) {
+	rec, b, board := recordedBoard(t, "oled-tile-cmds02")
+	by := board.Caller()
+	for i, c := range []struct {
+		f    *linkpb.Frame
+		want bus.Message
+		body string
+	}{
+		{&linkpb.Frame{Body: &linkpb.Frame_AddLive{AddLive: &linkpb.AddLive{SessionId: "s1", Slot: 0}}}, sessionadd.SessionAddCommand{SessionID: "s1", Slot: 0, Caller: by}, `{"slot":0}`},
+		{&linkpb.Frame{Body: &linkpb.Frame_AddLive{AddLive: &linkpb.AddLive{SessionId: "s1", Slot: 7}}}, sessionadd.SessionAddCommand{SessionID: "s1", Slot: 7, Caller: by}, `{"slot":7}`},
+		{&linkpb.Frame{Body: &linkpb.Frame_AddLive{AddLive: &linkpb.AddLive{SessionId: "s1", Slot: -1}}}, sessionadd.SessionAddCommand{SessionID: "s1", Slot: -1, Caller: by}, `null`},
+		{&linkpb.Frame{Body: &linkpb.Frame_SetHat{SetHat: &linkpb.SetHat{AgentId: "a1", Folder: "/work/shop", Shape: "cap"}}},
+			hatset.AgentHatSetCommand{AgentID: "a1", Shape: "cap", Caller: by}, `{"auto":false,"color":"","shape":"cap"}`},
+		{&linkpb.Frame{Body: &linkpb.Frame_SetHat{SetHat: &linkpb.SetHat{Folder: "/work/shop", Shape: "cap"}}},
+			hatset.HatSetCommand{Folder: "/work/shop", Shape: "cap", Caller: by}, `{"auto":false,"color":"","folder":"/work/shop","shape":"cap"}`},
+	} {
+		seq := uint32(40 + i)
+		c.f.Seq = seq
+		b.send(c.f)
+		b.reply(seq)
+		sent, bodies := rec.takeBodies()
+		if len(sent) != 1 || !reflect.DeepEqual(sent[0], c.want) {
+			t.Errorf("%T: sent %+v, want %+v", c.f.Body, sent, c.want)
+			continue
+		}
+		if got, _ := json.Marshal(bodies[0]); string(got) != c.body {
+			t.Errorf("%T: body %s, want %s", c.f.Body, got, c.body)
+		}
 	}
 }

@@ -273,6 +273,10 @@ What is in now: the bus, with these on it:
   the parity test walks it against `link.proto` and [protocol.md](protocol.md), and a test sends every
   frame and checks it. `GET /v1/machines` and `GET /v1/accounts` have no query on the bus yet
   (`link.Reads`): their queries come with the node and the settings.
+- Deck Link doesn't import the HTTP server. It defines the port it needs, `link.Core` (the read model,
+  the device registry and audit log, `BoardCall`, `BoardRead`, pairing); `server.Server` implements it
+  and `cmd/agentctl` wires it in. `agentctl link sim` and `agentctl link check` go through the adapter
+  too (`link.NewSimBoard`, `link.SimCommand`, `link.Check`): only `internal/link` imports `linkpb`.
 - The rules of an agent's life on the deck's own tmux server are in `services/agent` (`Lifecycle`):
   start, restart on its own conversation, restore after the server or the computer went down (by hand,
   or at once with restore `auto`), resume, hand over to another Claude account, and which agents count

@@ -2,20 +2,25 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
-	"strconv"
+	"path/filepath"
 	"strings"
+	"testing/fstest"
 	"text/tabwriter"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/demo"
+	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/serial"
 	"github.com/brushknight/agents-deck/backend/internal/server"
+	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
 func linkCmd(args []string) error {
@@ -159,33 +164,13 @@ func printEdit(msg string, err error) error {
 	return nil
 }
 
-func parseFields(s string) (uint32, error) {
-	var f uint32
-	for _, part := range strings.Split(s, ",") {
-		switch strings.TrimSpace(part) {
-		case "tile":
-			f |= uint32(linkpb.FieldGroup_FIELDS_TILE)
-		case "card":
-			f |= uint32(linkpb.FieldGroup_FIELDS_CARD)
-		case "prompt":
-			f |= uint32(linkpb.FieldGroup_FIELDS_PROMPT)
-		case "numbers":
-			f |= uint32(linkpb.FieldGroup_FIELDS_NUMBERS)
-		case "":
-		default:
-			return 0, fmt.Errorf("unknown field group %q (tile, card, prompt, numbers)", part)
-		}
-	}
-	return f, nil
-}
-
 func linkSim(args []string) error {
 	fs := flag.NewFlagSet("link sim", flag.ExitOnError)
 	id := fs.String("id", "sim-board", "board id (a new id is a new board to approve)")
 	fields := fs.String("fields", "tile,prompt", "field groups: tile, card, prompt, numbers")
 	asJSON := fs.Bool("json", false, "speak the legacy JSON-lines format")
 	_ = fs.Parse(args)
-	f, err := parseFields(*fields)
+	f, err := link.SimFields(*fields)
 	if err != nil {
 		return err
 	}
@@ -194,28 +179,7 @@ func linkSim(args []string) error {
 		return fmt.Errorf("is the daemon running? %w", err)
 	}
 	defer conn.Close()
-	b := link.NewBoard(conn, &linkpb.Hello{Protocol: 1, BoardId: *id, Type: "sim", Firmware: version}, f)
-	if *asJSON {
-		b.Mode = link.JSON
-	}
-	b.Event = func(f *linkpb.Frame) {
-		if line := link.Describe(f); line != "" {
-			fmt.Println(line)
-		}
-	}
-	// A simulated board has no radio: it keeps the network and pretends it
-	// joined (a documentation address), so `agentctl link wifi` can be tried.
-	b.Wifi = func(w *linkpb.WifiConfig) (uint32, string) {
-		st := &linkpb.NetStatus{Transport: linkpb.Transport_TRANSPORT_SERIAL, Wifi: linkpb.WifiState_WIFI_NOT_SET}
-		if !w.Forget {
-			st.Wifi, st.Ssid, st.Ip, st.Rssi = linkpb.WifiState_WIFI_IDLE, w.Ssid, "192.0.2.50", -50
-		}
-		go func() {
-			time.Sleep(500 * time.Millisecond)
-			b.Send(&linkpb.Frame{Body: &linkpb.Frame_NetStatus{NetStatus: st}})
-		}()
-		return 204, ""
-	}
+	b := link.NewSimBoard(conn, *id, version, f, *asJSON, os.Stdout)
 	done := make(chan error, 1)
 	go func() { done <- b.Run() }()
 	fmt.Fprintln(os.Stderr, "a simulated board on the deck. commands: answer <agent> <key>, focus|interrupt|dismiss|resume <agent>, move <agent> <slot>, hats, live, state, quit")
@@ -226,72 +190,16 @@ func linkSim(args []string) error {
 			if len(w) == 0 {
 				continue
 			}
-			if err := simCommand(b, w); err != nil {
+			if w[0] == "quit" || w[0] == "exit" {
+				os.Exit(0)
+			}
+			if err := link.SimCommand(b, w); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 			}
 		}
 		done <- nil
 	}()
 	return <-done
-}
-
-func simCommand(b *link.Board, w []string) error {
-	agent := func() (*linkpb.Agent, error) {
-		if len(w) < 2 {
-			return nil, fmt.Errorf("usage: %s <agent id or title>", w[0])
-		}
-		if a := b.Agent(w[1]); a != nil {
-			return a, nil
-		}
-		return nil, fmt.Errorf("no agent %q on this board", w[1])
-	}
-	switch w[0] {
-	case "quit", "exit":
-		os.Exit(0)
-	case "state":
-		b.Send(&linkpb.Frame{Body: &linkpb.Frame_GetState{GetState: &linkpb.GetState{}}})
-	case "hats":
-		b.Send(&linkpb.Frame{Body: &linkpb.Frame_ListHats{ListHats: &linkpb.ListHats{}}})
-	case "live":
-		b.Send(&linkpb.Frame{Body: &linkpb.Frame_ListLive{ListLive: &linkpb.ListLive{}}})
-	case "answer":
-		a, err := agent()
-		if err != nil {
-			return err
-		}
-		if a.Waiting == nil || len(w) < 3 {
-			return errors.New("usage: answer <agent> <key> (the agent must be waiting; subscribe with --fields tile,prompt)")
-		}
-		b.Send(&linkpb.Frame{Body: &linkpb.Frame_Answer{Answer: &linkpb.Answer{AgentId: a.Id, PromptId: a.Waiting.Id, Key: w[2]}}})
-	case "focus", "interrupt", "dismiss", "resume":
-		a, err := agent()
-		if err != nil {
-			return err
-		}
-		frames := map[string]*linkpb.Frame{
-			"focus":     {Body: &linkpb.Frame_Focus{Focus: &linkpb.Focus{AgentId: a.Id}}},
-			"interrupt": {Body: &linkpb.Frame_Interrupt{Interrupt: &linkpb.Interrupt{AgentId: a.Id}}},
-			"dismiss":   {Body: &linkpb.Frame_Dismiss{Dismiss: &linkpb.Dismiss{AgentId: a.Id}}},
-			"resume":    {Body: &linkpb.Frame_Resume{Resume: &linkpb.Resume{AgentId: a.Id}}},
-		}
-		b.Send(frames[w[0]])
-	case "move":
-		a, err := agent()
-		if err != nil {
-			return err
-		}
-		if len(w) < 3 {
-			return errors.New("usage: move <agent> <slot>")
-		}
-		n, err := strconv.Atoi(w[2])
-		if err != nil {
-			return err
-		}
-		b.Send(&linkpb.Frame{Body: &linkpb.Frame_Move{Move: &linkpb.Move{AgentId: a.Id, Slot: uint32(n)}}})
-	default:
-		return fmt.Errorf("unknown command %q", w[0])
-	}
-	return nil
 }
 
 func linkCheck(args []string) error {
@@ -316,7 +224,12 @@ func linkCheck(args []string) error {
 		return err
 	}
 	defer f.Close()
-	fails, err := link.Check(f, os.Stdout, time.Duration(*secs)*time.Second)
+	core, stop, err := linkCheckCore()
+	if err != nil {
+		return err
+	}
+	defer stop()
+	fails, err := link.Check(core, f, os.Stdout, time.Duration(*secs)*time.Second)
 	if err != nil {
 		return err
 	}
@@ -505,4 +418,27 @@ func askPassword(prompt string) (string, error) {
 		return "", err
 	}
 	return strings.TrimRight(line, "\r\n"), nil
+}
+
+// linkCheckCore is the deck `agentctl link check` plays: the demo fleet in
+// a store of its own and a registry and audit log in a temporary folder, so
+// nothing reaches your real agents or devices. stop ends the fleet and
+// removes the folder.
+func linkCheckCore() (core link.Core, stop func(), err error) {
+	dir, err := os.MkdirTemp("", "deck-link-check")
+	if err != nil {
+		return nil, nil, err
+	}
+	st := store.New(nil, "link check", "demo")
+	dm, err := demo.Load(st)
+	if err != nil {
+		os.RemoveAll(dir)
+		return nil, nil, err
+	}
+	ctx, stopFleet := context.WithCancel(context.Background())
+	go dm.Run(ctx)
+	srv := &server.Server{Store: st, Ctl: dm, Static: fstest.MapFS{},
+		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}},
+		Audit:   &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
+	return srv, func() { stopFleet(); os.RemoveAll(dir) }, nil
 }

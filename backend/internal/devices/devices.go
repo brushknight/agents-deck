@@ -79,6 +79,17 @@ type Device struct {
 	Motion bool `json:"motion,omitempty"`
 }
 
+// Caller is the device as a caller on the bus, on the network side (the TLS
+// listener, Deck Link, MCP, Telegram, another machine): its name, or the
+// caller it stands for (As), with its own scope.
+func (d Device) Caller() access.Caller {
+	by := d.As
+	if by.Kind == 0 {
+		by = access.Caller{Kind: access.KindDevice, Name: d.Name}
+	}
+	return by.Holding(d.Scope, access.Network)
+}
+
 // Active: may connect right now.
 func (d Device) Active() bool { return !d.Revoked && (d.Kind != Serial || d.Approved) }
 

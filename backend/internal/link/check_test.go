@@ -18,7 +18,8 @@ func TestCheckPassesForAGoodBoard(t *testing.T) {
 		b.Mode = mode
 		go func() { _ = b.Run() }()
 		var out bytes.Buffer
-		fails, err := Check(deckEnd, &out, 5*time.Second)
+		srv, _ := testDeck(t)
+		fails, err := Check(srv, deckEnd, &out, 5*time.Second)
 		deckEnd.Close()
 		boardEnd.Close()
 		if err != nil || fails != 0 {
@@ -46,7 +47,8 @@ func TestCheckCatchesASilentBoard(t *testing.T) {
 		}
 	}()
 	var out bytes.Buffer
-	fails, _ := Check(deckEnd, &out, 3*time.Second)
+	srv, _ := testDeck(t)
+	fails, _ := Check(srv, deckEnd, &out, 3*time.Second)
 	if fails < 2 {
 		t.Fatalf("expected failures:\n%s", out.String())
 	}

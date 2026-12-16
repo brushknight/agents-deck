@@ -87,6 +87,9 @@ func boardCalls(by access.Caller, id string) []boardCall {
 		{hatset.AgentHatSetCommand{AgentID: id, Shape: "cap", Caller: by}, map[string]any{"shape": "cap", "color": "", "auto": false}, "POST", agent("hat")},
 		{sessionadd.SessionAddCommand{SessionID: id, Slot: -1, Caller: by}, nil, "POST", "/v1/live/" + url.PathEscape(id) + "/add"},
 		{sessionadd.SessionAddCommand{SessionID: id, Slot: -1, Caller: by}, map[string]int{"slot": 999}, "POST", "/v1/live/" + url.PathEscape(id) + "/add"},
+		{sessionadd.SessionAddCommand{SessionID: id, Slot: 0, Caller: by}, map[string]int{"slot": 0}, "POST", "/v1/live/" + url.PathEscape(id) + "/add"},
+		{sessionadd.SessionAddCommand{SessionID: id, Slot: 255, Caller: by}, map[string]int{"slot": 255}, "POST", "/v1/live/" + url.PathEscape(id) + "/add"},
+		{sessionadd.SessionAddCommand{SessionID: id, Slot: 256, Caller: by}, map[string]int{"slot": 256}, "POST", "/v1/live/" + url.PathEscape(id) + "/add"},
 	}
 }
 
@@ -114,7 +117,7 @@ func deckCalls(by access.Caller) []boardCall {
 }
 
 // boardOddIDs are ids no deck makes, beside real ones.
-var boardOddIDs = []string{"a1", "zz9", "", ".", "..", "a1/dismiss", "a1/dismiss?", "a1?", "a1#x", "a%2Fb", "a%zz", "a1/",
+var boardOddIDs = []string{"a1", "/", "//", "a1//dismiss", "zz9", "", ".", "..", "a1/dismiss", "a1/dismiss?", "a1?", "a1#x", "a%2Fb", "a%zz", "a1/",
 	"dismiss", "x/../dismiss", "./a1", "A1", "a 1", "ü", strings.Repeat("a", 41), "q/x", "a1;x"}
 
 type boardCtl struct {
@@ -133,6 +136,10 @@ func (c *boardCtl) Focus(id string) error        { return c.rec("focus " + id) }
 func (c *boardCtl) Interrupt(id string) error    { return c.rec("interrupt " + id) }
 func (c *boardCtl) Dismiss(id string) error      { return c.rec("dismiss " + id) }
 func (c *boardCtl) Resume(id string) error       { return c.rec("resume " + id) }
+func (c *boardCtl) LiveJSON() any                { return []any{} }
+func (c *boardCtl) AddLive(id string, slot int) error {
+	return c.rec(fmt.Sprintf("add %s in slot %d", id, slot))
+}
 func (c *boardCtl) take() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -152,8 +159,15 @@ func TestBoardCallAnswersAsDispatch(t *testing.T) {
 		c1, c2 := &boardCtl{}, &boardCtl{}
 		bus1.Ctl, was.Ctl = c1, c2
 		_, _ = ctl1, ctl2
+		for _, s := range []*Server{bus1, was} { // the board gives the magic trick's view
+			receiver, _ := s.Devices.Board("aa:02", "small-board", "1.0.0")
+			s.Devices.SetMotion(receiver.Name, true)
+			if err := s.Devices.SetMagic(devices.Magic{On: true, Giver: name, Receiver: receiver.Name}); err != nil {
+				t.Fatal(err)
+			}
+		}
 		d, _ := bus1.Devices.Get(name)
-		by := DeviceCaller(d)
+		by := d.Caller()
 		var calls []boardCall
 		for _, id := range boardOddIDs {
 			calls = append(calls, boardCalls(by, id)...)
@@ -172,8 +186,8 @@ func TestBoardCallAnswersAsDispatch(t *testing.T) {
 			switch {
 			case c.path == "/v1/state" && code1 == http.StatusOK && code2 == http.StatusOK:
 				out2 = nil // the state's body: a board only reads its status
-			case code2 == http.StatusMovedPermanently && errText(out2) == "":
-				out2 = nil // the redirect's HTML page: a board only reads an error from it, and there is none
+			case (code2 == http.StatusMovedPermanently || code2 == http.StatusNotFound) && !json.Valid(out2):
+				out2 = nil // the redirect's HTML page or the mux's "404 page not found": a board only reads an error from it, and there is none
 			}
 			if code1 != code2 || string(out1) != string(out2) {
 				t.Errorf("%s: bus %d %q, Dispatch %d %q", what, code1, out1, code2, out2)
@@ -186,10 +200,17 @@ func TestBoardCallAnswersAsDispatch(t *testing.T) {
 			if a, b := c1.take(), c2.take(); fmt.Sprint(a) != fmt.Sprint(b) {
 				t.Errorf("%s: the bus asked the controller %v, Dispatch %v", what, a, b)
 			}
+			if a, b := fmt.Sprint(bus1.held.view), fmt.Sprint(was.held.view); a != b {
+				t.Errorf("%s: the giver's view on the bus %s, through Dispatch %s", what, a, b)
+			}
 		}
 		for _, r := range []string{"/v1/machines", "/v1/accounts"} {
+			seen1, seen2 := lastSeen(bus1), lastSeen(was)
 			code1, out1 := bus1.BoardRead(d, r)
 			code2, out2 := was.Dispatch(d, "GET", r, nil)
+			if a, b := lastSeen(bus1) != seen1, lastSeen(was) != seen2; a != b {
+				t.Errorf("%s: read %s: seen %v, through Dispatch %v", name, r, a, b)
+			}
 			if code1 != code2 || string(out1) != string(out2) {
 				t.Errorf("%s: read %s: %d %s, Dispatch %d %s", name, r, code1, out1, code2, out2)
 			}
@@ -213,8 +234,8 @@ func TestBoardCallerIsTheBoard(t *testing.T) {
 	s.Ctl = c
 	panel, _ := s.Devices.Get("panel")
 	for _, by := range []access.Caller{
-		DeviceCaller(panel).Holding(access.Admin, access.Network),
-		DeviceCaller(panel).Holding(access.Act, access.Local),
+		panel.Caller().Holding(access.Admin, access.Network),
+		panel.Caller().Holding(access.Act, access.Local),
 		{Kind: access.KindDevice, Name: "boss"},
 		{},
 	} {
@@ -226,7 +247,7 @@ func TestBoardCallerIsTheBoard(t *testing.T) {
 	if calls := c.take(); len(calls) != 0 {
 		t.Errorf("ran %v", calls)
 	}
-	if code, out := s.BoardCall(panel, agentdismiss.AgentDismissCommand{AgentID: "a1", Caller: DeviceCaller(panel)}, nil); code != http.StatusForbidden ||
+	if code, out := s.BoardCall(panel, agentdismiss.AgentDismissCommand{AgentID: "a1", Caller: panel.Caller()}, nil); code != http.StatusForbidden ||
 		!strings.Contains(string(out), "panel may act, this needs admin") {
 		t.Errorf("the board itself: %d %s", code, out)
 	}
@@ -252,7 +273,7 @@ func TestBoardOddIDsNeverReachAnotherMachine(t *testing.T) {
 		d := devices.Device{Name: "panel", Scope: scope}
 		for _, id := range []string{"k3f9a2@a/dismiss?", "k3f9a2@a/resume", "k3f9a2@a/%72ank?", "k3f9a2?@a", "k3f9a2@a/../x",
 			"k3f9a2@a/", "k3f9a2@a/queue/q1/cancel", "k3f9a2@a/dismiss#"} {
-			for _, c := range boardCalls(DeviceCaller(d), id) {
+			for _, c := range boardCalls(d.Caller(), id) {
 				before := len(auditLines(t, a.s))
 				code, out := a.s.BoardCall(d, c.m, c.body)
 				if code < 400 {
@@ -274,10 +295,54 @@ func TestBoardOddIDsNeverReachAnotherMachine(t *testing.T) {
 		t.Fatalf("the other machine ran %v %v %d", answers, prompts, interrupts)
 	}
 	panel := devices.Device{Name: "panel", Scope: devices.Act}
-	if code, out := a.s.BoardCall(panel, agentinterrupt.AgentInterruptCommand{AgentID: "k3f9a2@a", Caller: DeviceCaller(panel)}, nil); code != http.StatusNoContent {
+	if code, out := a.s.BoardCall(panel, agentinterrupt.AgentInterruptCommand{AgentID: "k3f9a2@a", Caller: panel.Caller()}, nil); code != http.StatusNoContent {
 		t.Fatalf("a real call: %d %s", code, out)
 	}
 	if _, _, interrupts := ctl.seen(); interrupts != 1 || arrived() != 1 {
 		t.Fatalf("the real call didn't reach the other machine once: %d", interrupts)
+	}
+}
+
+// A board's command for an agent another action holds waits at most
+// dispatchWait, then answers 409 with one line: a session runs its board's
+// frames one at a time, so without the wait one held agent would stop the
+// whole board (its replies, pings and events).
+func TestBoardHeldAgent(t *testing.T) {
+	old := dispatchWait
+	dispatchWait = 100 * time.Millisecond
+	t.Cleanup(func() { dispatchWait = old })
+	s, _, _ := newQueueServer(t, "")
+	panel := devices.Device{Name: "panel", Scope: devices.Act}
+	by := panel.Caller()
+	unlock := s.commands().Locks().Lock("a1")
+	defer unlock()
+	for _, c := range []struct {
+		m    bus.Message
+		body any
+	}{
+		{agentprompt.AgentPromptCommand{AgentID: "a1", Text: "fix it", Caller: by}, map[string]any{"text": "fix it", "interrupt": false}},
+		{agentanswer.AgentAnswerCommand{AgentID: "a1", PromptID: "p1", Key: "1", Caller: by}, map[string]string{"promptId": "p1", "key": "1"}},
+		{agentinterrupt.AgentInterruptCommand{AgentID: "a1", Caller: by}, nil},
+	} {
+		before := len(auditLines(t, s))
+		type answer struct {
+			code int
+			out  []byte
+		}
+		done := make(chan answer, 1)
+		go func() { code, out := s.BoardCall(panel, c.m, c.body); done <- answer{code, out} }()
+		var a answer
+		select {
+		case a = <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%T: no answer: the call waited past its wait", c.m)
+		}
+		if a.code != http.StatusConflict || !strings.Contains(string(a.out), "busy with another action") {
+			t.Errorf("%T: %d %s", c.m, a.code, a.out)
+		}
+		lines := auditLines(t, s)[before:]
+		if len(lines) != 1 || lines[0].Status != http.StatusConflict || lines[0].Device != "panel" {
+			t.Errorf("%T: lines %+v", c.m, lines)
+		}
 	}
 }

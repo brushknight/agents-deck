@@ -117,9 +117,6 @@ func (s *Server) MagicChanged() {
 	}
 }
 
-// postStash: POST /v1/stash {"ids": [...]} or {"all": true}, from the
-// receiver: take those agents, or the ones the giver shows; {"ids": []}
-// gives them back (this computer may give them back too).
 // What POST /v1/stash and POST /v1/magic/view answer a body they can't
 // take (Deck Link's commands say the same).
 const (
@@ -128,6 +125,9 @@ const (
 	magicBodyHelp = "body must be {\"ids\": [...]}"
 )
 
+// postStash: POST /v1/stash {"ids": [...]} or {"all": true}, from the
+// receiver: take those agents, or the ones the giver shows; {"ids": []}
+// gives them back (this computer may give them back too).
 func (s *Server) postStash(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		IDs []string `json:"ids"`

@@ -1,0 +1,38 @@
+package server
+
+import (
+	"github.com/brushknight/agents-deck/backend/internal/devices"
+)
+
+// The rest of what Deck Link needs from the deck (link.Core): Server
+// implements the port, link doesn't import this package.
+
+// BoardRegistry is the device registry boards register in (nil: none).
+func (s *Server) BoardRegistry() *devices.Registry { return s.Devices }
+
+// Changes is the store's change feed.
+func (s *Server) Changes() (<-chan struct{}, func()) { return s.Store.Subscribe() }
+
+// AuditLog appends e to the deck's audit log, if it has one.
+func (s *Server) AuditLog(e devices.AuditEntry) {
+	if s.Audit != nil {
+		s.Audit.Log(e)
+	}
+}
+
+// Touch tells the dashboard something changed (the devices list).
+func (s *Server) Touch() {
+	if s.Store != nil {
+		s.Store.Touch()
+	}
+}
+
+// BoardListener is where a paired board reaches the network listener: its
+// names and addresses, its port, its certificate's fingerprint, and the
+// deck's CA certificate.
+func (s *Server) BoardListener() (hosts []string, port int, fingerprint string, ca []byte) {
+	if s.CA != nil && s.CA.Cert != nil {
+		ca = s.CA.Cert.Raw
+	}
+	return s.DeviceHosts, s.DevicePort, s.ServerFingerprint, ca
+}
