@@ -22,7 +22,7 @@ its owner written here first.
 
 | concept | web | Flutter | Flutter names | board |
 |---|---|---|---|---|
-| agent details | `organisms/AgentDetails.js` | `ui:organisms/agent_details.dart` | `AgentDetail, AgentDetails, _AgentDetailState, _topBar, _overview, _petsBuild, _PetsPage, _petHead, _petOverview` | AD-01 (to draw), from Sidebar-Proposal, Pets-Page, AppMapV4-deck-detail |
+| agent details | `organisms/AgentDetails.js` | `ui:organisms/agent_details.dart` | `AgentDetail, AgentDetails, _AgentDetailState, _topBar, _overview, _petsBuild, _PetsPage, _petHead, _petOverview` | AD-01b (browser), AD-01e (Flutter) |
 | prompt panel (permission, question, input) | inside `organisms/AgentDetails.js` | `ui:organisms/prompt_panel.dart` | `PromptPanel, _permission, _question, _input, _petPermission, _petQuestion, _petInput` | AppMap-09, AppMap-10, AppMap-03 |
 | answer options | `molecules/AnswerList.js` | `ui:molecules/answer_option.dart` | `AnswerOption, AnswerList, _permissionButton, _questionRow, _options` | AppMap-09, AppMap-10 |
 | agent tile | `organisms/AgentTile.js` | `ui:organisms/agent_tile.dart` | `AgentTile, _AgentTileState` | AppMapV4-deck, Card-Compare |
@@ -57,21 +57,21 @@ UD01 to UD05). Line numbers are from that day.
 
 | concept | web today (`settings.js` unless named) | Flutter today (`lib/src/`) | same stack |
 |---|---|---|---|
-| agent details | `drawAgent` :1698, `agentHead` :1742, `buildAgent` :1838 (the page); `buildBar` :2187 (the sidebar) | `agent_detail.dart` `_topBar`, `_overview` (pets off); `agent_detail_pets.dart` `_petHead`, `_petOverview` (pets on) | **twice** in each |
-| prompt panel | `buildAgent` :1953; sidebar `ownRow` :2274, :2303 | `agent_detail.dart` `_permission`, `_question`, `_input`; `agent_detail_pets.dart` `_petPermission`, `_petQuestion`, `_petInput` | **twice** in each |
-| answer options | page and sidebar answer lists | `_permissionButton`, `_questionRow` and the pet versions inline | **twice** in each |
+| agent details | `organisms/AgentDetails.js` `AgentDetails` (UD01: the sidebar and the page, narrow and wide) | `agent_detail.dart` `_topBar`, `_overview` (pets off); `agent_detail_pets.dart` `_petHead`, `_petOverview` (pets on) | **twice** in Flutter |
+| prompt panel | inside `organisms/AgentDetails.js`; the field is `molecules/PromptBox.js` | `agent_detail.dart` `_permission`, `_question`, `_input`; `agent_detail_pets.dart` `_petPermission`, `_petQuestion`, `_petInput` | **twice** in Flutter |
+| answer options | inside `organisms/AgentDetails.js` | `_permissionButton`, `_questionRow` and the pet versions inline | **twice** in Flutter |
 | agent tile | `tileIn` :1070 (deck, panel, map); `miniDeck` cells :1678; `freeSpot` :1121 | `agents_app.dart` `AgentTile` | **twice** in web (`miniDeck`) |
 | agent face and mascot | `setFace` :973, `spriteNode` :920, `setSprite` :931, `petNode` :946, `setPet` :961, `critter()` :295, `tgFace` :4534, `cpuFace` :610, `projectFace` :2446, the face in `qrow` :1276 | `CritterSprite`, `PetSprite`, `_petZone`, `_PetDesignBox` (`agent_detail_pets.dart`), `_CritterIcon` (`usage_limits.dart`) | **ten entry points** in web, **four** in Flutter |
 | status words | `deck-core.js` `tileMeta` :98, `pillText` :119; `map.js` `tipLook` :674 | `agents_model.dart` `agentMetaLine`, `agentPillLabel` | **twice** in web (the map); 8 cases differ across stacks |
 | needs you (the rule) | `deck-core.js` `needsYou` :85 and again `settings.js` :537; `onNeedsYou` :1488 means the grid | `attention.dart` `onNeedsYou`, `NeedsYou` | **twice** in web, and one word for two rules |
 | needs you screen | `drawPanel` :1571 and the side column | `attention_screen.dart` `AttentionScreen` | once |
-| queue | `queueBlock` :1796; the sidebar's `showQ` :2226 | not built | **twice** in web |
+| queue | `molecules/QueueList.js` `QueueList` | not built | once |
 | segmented bar | `meterEl` :1341, sidebar ticks :2396, page `.prog` :1943, `barFill` :2122 | `widgets.dart` `TickBar`, `agent_detail_pets.dart` `_ContextSegments` (hot from 85%), `usage_limits.dart` `_Segments` (hot from the window's flag) | **four** in web, **three** in Flutter |
 | level bar | `barFill` :2122 | `agent_detail_pets.dart` `_pBar` | once |
-| hat picker | `hatPicker` :1652 | `agent_detail.dart` `_hatPicker` | once |
+| hat picker | `organisms/HatPicker.js` `HatPicker` | `agent_detail.dart` `_hatPicker` | once |
 | pet view | `fillPet` :2047 | `agent_detail_pets.dart` `_petView`, `_levelBox`, `_petTiles`, `_petNext`, `_petPath` | once ("What growing unlocks" is Flutter only) |
-| subagent rows | inline in the page and the sidebar | `agent_detail.dart` `SubagentRows` | **twice** in web |
-| usage | `limitRow` :1347, `usageSec` :1363 | `usage_limits.dart` `UsageCorner`, `UsageContextRow`, `UsageOutLine` | once |
+| subagent rows | inside `organisms/AgentDetails.js` | `agent_detail.dart` `SubagentRows` | once |
+| usage | `molecules/LimitRow.js` `LimitRow`, `usageSec` :1363 | `usage_limits.dart` `UsageCorner`, `UsageContextRow`, `UsageOutLine` | once |
 | back button | links in each page | `agent_detail.dart` `CardBackButton`, `_back`; `agent_detail_pets.dart` `_petBack` | **twice** in Flutter |
 | eyebrow label | `.eyebrow` in `head` :365, `rrow` :1288 and inline | `agent_detail.dart` `_label`; `agent_detail_pets.dart` `_pLabel` | **twice** in Flutter |
 | card frame | `rcard`, and Telegram's own `tgCard` :4550 | `widgets.dart` `CardMorph`; `agent_detail.dart` `_card`; `agent_detail_pets.dart` `_petCard` | **twice** in each |
