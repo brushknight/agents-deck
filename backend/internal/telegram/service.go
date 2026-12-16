@@ -15,7 +15,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bridges"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
@@ -68,6 +70,9 @@ type Service struct {
 	fmu  sync.Mutex // telegram.json and cfgs; never held while calling into a bridge
 	cfgs []Config
 }
+
+// The Telegram bridges as Settings manages them.
+var _ bridges.Bridges = (*Service)(nil)
 
 // bot is the Bot API for token.
 func (s *Service) bot(token string) botapi.BotAPI {
@@ -566,43 +571,62 @@ func (s *Service) pick(id, op string) (string, error) {
 	return "", fmt.Errorf("there are %d bridges (%s): say which with --bridge <id>", len(ids), strings.Join(ids, ", "))
 }
 
+// ServeHTTP answers agentctl telegram on the unix socket (/local/telegram):
+// GET is List, POST is Change.
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
-		var out []BridgeStatus
-		for _, id := range s.ids() {
-			if q := r.URL.Query().Get("bridge"); q == "" || q == id {
-				st := s.status(id)
-				if r.URL.Query().Get("recent") != "" {
-					st.Recent = recentDeliveries(s.inbox(id), 10)
-				}
-				out = append(out, st)
-			}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"bridges": out})
+		writeJSON(w, http.StatusOK, s.List(r.URL.Query().Get("bridge"), r.URL.Query().Get("recent") != ""))
 		return
 	}
 	if r.Method != http.MethodPost {
 		writeErr(w, http.StatusMethodNotAllowed, "GET or POST")
 		return
 	}
-	var req Request
-	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, `body must be {"op": "setup"|"pair"|"link"|"unlink"|"answers"|"check"|"approve"|"deny"|"ack"|"drop"|"forget"|"user"|"retry"|"off"|"remove", "bridge": …}`)
+	out, err := s.Change(r.Context(), r.Body)
+	var no *apperrors.Refusal
+	if errors.As(err, &no) {
+		writeErr(w, no.Status, no.Reason)
 		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// List is every bridge, or only the one named, as one document
+// ({"bridges": [...]}; bridges.Bridges). recent adds each one's newest
+// deliveries.
+func (s *Service) List(bridge string, recent bool) any {
+	var out []BridgeStatus
+	for _, id := range s.ids() {
+		if bridge == "" || bridge == id {
+			st := s.status(id)
+			if recent {
+				st.Recent = recentDeliveries(s.inbox(id), 10)
+			}
+			out = append(out, st)
+		}
+	}
+	return map[string]any{"bridges": out}
+}
+
+// Change runs the change body asks for (a Request) and answers the bridge
+// after it (bridges.Bridges). A change that can't run is an
+// apperrors.Refusal. A token arrives only here and never leaves: not in
+// the answer, a refusal or the log.
+func (s *Service) Change(ctx context.Context, body io.Reader) (any, error) {
+	var req Request
+	if err := json.NewDecoder(io.LimitReader(body, 8<<10)).Decode(&req); err != nil {
+		return nil, apperrors.Refuse(http.StatusBadRequest, `body must be {"op": "setup"|"pair"|"link"|"unlink"|"answers"|"check"|"approve"|"deny"|"ack"|"drop"|"forget"|"user"|"retry"|"off"|"remove", "bridge": …}`)
 	}
 	id, err := s.pick(req.Bridge, req.Op)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+		return nil, apperrors.Refuse(http.StatusBadRequest, err.Error())
 	}
-	code, msg, extra := s.do(r.Context(), id, req)
+	code, msg, extra := s.do(ctx, id, req)
 	if code != http.StatusOK {
-		writeErr(w, code, msg)
-		return
+		return nil, apperrors.Refuse(code, msg)
 	}
 	if req.Op == "remove" {
-		writeJSON(w, http.StatusOK, BridgeStatus{ID: id, Dropped: extra.dropped})
-		return
+		return BridgeStatus{ID: id, Dropped: extra.dropped}, nil
 	}
 	out := s.status(id)
 	out.PairCode, out.Delivered, out.Dropped = extra.code, extra.delivered, extra.dropped
@@ -620,7 +644,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if extra.forgot != nil {
 		out.Chat = extra.forgot
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
 type extra struct {

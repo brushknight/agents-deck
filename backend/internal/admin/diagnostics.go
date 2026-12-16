@@ -16,12 +16,15 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/diagnosticsget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	chatsvc "github.com/brushknight/agents-deck/backend/internal/application/services/chat"
+	controlsvc "github.com/brushknight/agents-deck/backend/internal/application/services/control"
 	cpusvc "github.com/brushknight/agents-deck/backend/internal/application/services/cpu"
 	device "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
 	settingssvc "github.com/brushknight/agents-deck/backend/internal/application/services/settings"
+	updatesvc "github.com/brushknight/agents-deck/backend/internal/application/services/update"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/logfile"
@@ -57,8 +60,9 @@ func (a *Admin) caller(r *http.Request) access.Caller {
 
 // queries is the bus the management API asks its queries and sends its
 // commands on: the diagnostics, board firmware, Bluetooth's scan and add
-// (ble.go), the settings and accounts, and the projects (projects.go). A
-// refusal is written to the audit log.
+// (ble.go), the settings and accounts, the projects (projects.go), the
+// update page, the service controls and the Telegram bridges. A refusal is
+// written to the audit log.
 func (a *Admin) queries() *bus.Bus {
 	a.busOnce.Do(func() {
 		a.bus = bus.New(nil, adminAudit{a}, nil)
@@ -72,6 +76,11 @@ func (a *Admin) queries() *bus.Bus {
 		diagsvc.RegisterStatus(a.bus, statusFacts{a})
 		fwsvc.RegisterJobs(a.bus, a.firmware())
 		cpusvc.Register(a.bus, a.cpuService())
+		updatesvc.Register(a.bus, a.updates())
+		controlsvc.Register(a.bus, a.controlService())
+		if a.Telegram != nil {
+			chatsvc.RegisterBridges(a.bus, chatsvc.NewBridges(a.Telegram))
+		}
 	})
 	return a.bus
 }
@@ -146,9 +155,9 @@ func (x deckFacts) Facts() deckfacts.Facts {
 	for _, p := range a.portRows() {
 		f.Ports = append(f.Ports, p.State)
 	}
-	u := a.updaterState()
+	u := a.updates().State()
 	f.Update = deckfacts.Update{State: u.State, Version: u.Version, Error: u.Error}
-	f.UpdateMode = a.updateMode()
+	f.UpdateMode = a.updates().Mode()
 	f.ReleaseKey = a.releaseKey()
 	if cat, _ := a.cachedCatalog(); cat != nil {
 		f.Firmware = &deckfacts.Firmware{Version: cat.Version, Boards: len(cat.Boards)}

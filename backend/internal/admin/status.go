@@ -41,7 +41,7 @@ func (x statusFacts) Status() deckfacts.Status {
 	for _, p := range a.portRows() {
 		st.Ports = append(st.Ports, p.State)
 	}
-	u := a.updaterState()
+	u := a.updates().State()
 	st.Update = deckfacts.Update{State: u.State, Version: u.Version}
 	if a.Guard != nil {
 		if g, ok := a.Guard.State(); ok {

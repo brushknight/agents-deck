@@ -5,11 +5,13 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/clilink"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
 	"github.com/brushknight/agents-deck/backend/internal/domain/pets"
+	"github.com/brushknight/agents-deck/backend/internal/domain/update"
 )
 
 // Notification and update modes.
@@ -18,9 +20,9 @@ const (
 	NotifyAttention = "attention" // when an agent needs you
 	NotifyFinished  = "finished"  // also when one finishes
 
-	UpdatesNotify = "notify" // tell me
-	UpdatesAuto   = "auto"   // install by itself
-	UpdatesOff    = "off"    // never check
+	UpdatesNotify = update.ModeNotify // tell me
+	UpdatesAuto   = update.ModeAuto   // install by itself
+	UpdatesOff    = update.ModeOff    // never check
 
 	RestoreAsk  = "ask"
 	RestoreAuto = "auto"
@@ -114,23 +116,19 @@ type Settings struct {
 }
 
 // CLIState: whether the agentctl command is there for terminals.
-type CLIState struct {
-	Installed bool   `json:"installed"`
-	Path      string `json:"path,omitempty"`
-	CanChange bool   `json:"canChange"` // this service can add or remove its link
-}
+type CLIState = clilink.State
 
 // Now is every setting as config.json and this computer have it now.
 func (s *Service) Now() Settings {
 	cfg := s.config.Read()
 	var st Settings
-	if s.host.HasLogin() {
-		reg := s.host.Login()
+	if s.machine.Login.Available() {
+		reg := s.machine.Login.Registration()
 		on := reg.Registered
 		st.StartAtLogin, st.LoginKind, st.LoginNote = &on, reg.Kind, reg.Note
 	}
-	if s.host.TrayAvailable() {
-		on := s.host.TrayEnabled()
+	if s.machine.Tray.Available() {
+		on := s.machine.Tray.Enabled()
 		st.TrayAtLogin = &on
 	}
 	problem := s.host.ConfigProblem()
@@ -154,7 +152,7 @@ func (s *Service) Now() Settings {
 	st.ConfigProblem = problem
 	st.NetworkRunning = s.host.NetworkRunning()
 	st.Wifi.SSID = s.host.WifiSSID()
-	st.CLI = s.host.CLI()
+	st.CLI = s.machine.CLI.State()
 	if s.host.HasRegistry() {
 		st.Magic = s.host.Magic().WithDefaults()
 	}

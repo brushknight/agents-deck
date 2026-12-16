@@ -55,14 +55,24 @@ type host struct {
 
 func (h *host) did(f string, a ...any) { h.log = append(h.log, fmt.Sprintf(f, a...)) }
 
-func (h *host) HasLogin() bool { return h.login != nil }
-func (h *host) Login() Login   { return *h.login }
-func (h *host) LoginLater(on bool) {
-	h.did("login %v", on)
-}
-func (h *host) TrayAvailable() bool       { return true }
-func (h *host) TrayEnabled() bool         { return false }
-func (h *host) SetTray(on bool) error     { h.did("tray %v", on); return h.trayErr }
+// hostLogin, hostTray and noCLI are the machine's ports, recording on the host.
+type hostLogin struct{ h *host }
+
+func (l hostLogin) Available() bool     { return l.h.login != nil }
+func (l hostLogin) Registration() Login { return *l.h.login }
+func (l hostLogin) Later(on bool)       { l.h.did("login %v", on) }
+
+type hostTray struct{ h *host }
+
+func (t hostTray) Available() bool   { return true }
+func (t hostTray) Enabled() bool     { return false }
+func (t hostTray) Set(on bool) error { t.h.did("tray %v", on); return t.h.trayErr }
+
+type noCLI struct{}
+
+func (noCLI) State() CLIState { return CLIState{} }
+func (noCLI) Set(bool) error  { return nil }
+
 func (h *host) CanReportUsage() bool      { return true }
 func (h *host) ReportUsage(on bool) error { h.did("usage %v", on); return nil }
 func (h *host) HasRegistry() bool         { return true }
@@ -84,7 +94,6 @@ func (h *host) Touch()                          { h.did("touch") }
 func (h *host) GuardChanged(g cpuguard.Setting) { h.did("guard %d", g.Limit) }
 func (h *host) NetworkRunning() bool            { return true }
 func (h *host) ConfigProblem() string           { return "" }
-func (h *host) CLI() CLIState                   { return CLIState{} }
 func (h *host) Demo() bool                      { return h.demo }
 
 type book struct {
@@ -102,7 +111,7 @@ func rig() (*Service, *memConfig, *host, *book) {
 	cfg := &memConfig{cfg: map[string]any{"term": "tmux"}}
 	h := &host{login: &Login{Kind: "launchd"}}
 	b := &book{}
-	return NewService(cfg, h, b, func() time.Time { return time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC) }), cfg, h, b
+	return NewService(cfg, h, Machine{Login: hostLogin{h}, Tray: hostTray{h}, CLI: noCLI{}}, b, func() time.Time { return time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC) }), cfg, h, b
 }
 
 func patch(s *Service, body string) (map[string]any, error) {

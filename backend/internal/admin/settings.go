@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"io"
 	"net/http"
 	"time"
 
@@ -19,8 +18,10 @@ import (
 
 // The settings and the Claude accounts are the settings service's
 // (services/settings). Every handler here asks its query or sends its
-// command marked Local, as the caller the listener checked; what a setting
-// reaches beyond config.json is settingsHost.
+// command marked Local, as the caller the listener checked. Start at login,
+// the tray app and the agentctl command are the same ports the service
+// controls use (control.go); the rest a setting reaches beyond config.json
+// is settingsHost.
 
 // Settings is GET /admin/v1/settings: every setting as one document.
 type Settings = settingssvc.Settings
@@ -37,7 +38,8 @@ const (
 
 // settingsService is the settings service over this API's config.json.
 func (a *Admin) settingsService() *settingssvc.Service {
-	return settingssvc.NewService(adminConfig{a}, settingsHost{a}, adminAccounts{}, time.Now)
+	machine := settingssvc.Machine{Login: adminLogin{a}, Tray: adminTray{a}, CLI: adminCLI{a}}
+	return settingssvc.NewService(adminConfig{a}, settingsHost{a}, machine, adminAccounts{}, time.Now)
 }
 
 // getSettings: GET /admin/v1/settings.
@@ -131,24 +133,6 @@ type settingsHost struct{ a *Admin }
 
 var _ settingssvc.Host = settingsHost{}
 
-func (h settingsHost) HasLogin() bool { return h.a.Login != nil }
-
-func (h settingsHost) Login() settingssvc.Login {
-	reg := h.a.Login.Registration()
-	return settingssvc.Login{Registered: reg.Registered, Kind: reg.Kind, Note: reg.Note}
-}
-
-func (h settingsHost) LoginLater(on bool) {
-	if on {
-		h.a.later(func() error { return h.a.Login.Install(io.Discard) })
-	} else {
-		h.a.later(func() error { return h.a.Login.Uninstall(io.Discard) })
-	}
-}
-
-func (h settingsHost) TrayAvailable() bool       { return h.a.Tray.Available() }
-func (h settingsHost) TrayEnabled() bool         { return h.a.Tray.Enabled() }
-func (h settingsHost) SetTray(on bool) error     { return h.a.Tray.Set(on) }
 func (h settingsHost) CanReportUsage() bool      { return h.a.UsageEverySession != nil }
 func (h settingsHost) ReportUsage(on bool) error { return h.a.UsageEverySession(on) }
 func (h settingsHost) HasRegistry() bool         { return h.a.Devices != nil }
@@ -180,7 +164,6 @@ func (h settingsHost) StuckAfterChanged(minutes int) { h.a.settings().stuck.set(
 func (h settingsHost) CountMessagesChanged(on bool)  { h.a.settings().messages.set(on) }
 func (h settingsHost) NetworkRunning() bool          { return h.a.NetworkOn }
 func (h settingsHost) ConfigProblem() string         { return h.a.ConfigProblem }
-func (h settingsHost) CLI() CLIState                 { return h.a.cliState() }
 func (h settingsHost) Demo() bool                    { return h.a.Demo }
 
 func (h settingsHost) Touch() {

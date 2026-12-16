@@ -18,7 +18,7 @@
 cmd/agentctl -> internal/link/linkpb             # T03: link sim asks for field groups through the adapter
 
 # internal/admin
-internal/admin -> internal/link                  # M04: link ports and the hub become commands
+internal/admin -> internal/link                  # M04b: link ports and the hub become commands
 
 # internal/daemon
 internal/daemon -> internal/accounts             # I09: the launcher adapter (Claude accounts), limits, live sessions
