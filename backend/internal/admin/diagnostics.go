@@ -19,6 +19,7 @@ import (
 	device "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
+	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
 	settingssvc "github.com/brushknight/agents-deck/backend/internal/application/services/settings"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
@@ -82,8 +83,8 @@ func (a *Admin) caller(r *http.Request) access.Caller {
 
 // queries is the bus the management API asks its queries and sends its
 // commands on: the diagnostics, board firmware, Bluetooth's scan and add
-// (ble.go), and the settings and accounts. A refusal is written to the
-// audit log.
+// (ble.go), the settings and accounts, and the projects (projects.go). A
+// refusal is written to the audit log.
 func (a *Admin) queries() *bus.Bus {
 	a.busOnce.Do(func() {
 		a.bus = bus.New(nil, adminAudit{a}, nil)
@@ -91,6 +92,7 @@ func (a *Admin) queries() *bus.Bus {
 		fwsvc.Register(a.bus, a.firmware())
 		device.RegisterBluetooth(a.bus, device.NewService(device.Deps{Devices: a.Devices, Radio: a.radio}))
 		settingssvc.Register(a.bus, a.settingsService())
+		projectsvc.RegisterPage(a.bus, a.projectBook())
 	})
 	return a.bus
 }

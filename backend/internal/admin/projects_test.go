@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
@@ -238,11 +239,13 @@ func TestProjectsOlderFile(t *testing.T) {
 	}
 }
 
-// The project methods the web API and MCP share: refusals carry the status
-// they answer with, and an edit keeps the id and is checked like a new one.
+// The project list the page and MCP share (services/project over
+// projects.json): refusals carry the status they answer with, and an edit
+// keeps the id and is checked like a new one.
 func TestProjectMethods(t *testing.T) {
 	r := newRig(t)
 	app, web, other := t.TempDir(), t.TempDir(), t.TempDir()
+	b := r.a.projectBook()
 	code := func(err error) int {
 		var pe *ProjectError
 		if errors.As(err, &pe) {
@@ -250,66 +253,66 @@ func TestProjectMethods(t *testing.T) {
 		}
 		return 0
 	}
-	p, err := r.a.AddProject(Project{Name: "harbor", Folders: []string{app}})
+	p, err := b.Add(Project{Name: "harbor", Folders: []string{app}})
 	if err != nil || p.ID == "" || p.Path != app {
 		t.Fatalf("add: %+v %v", p, err)
 	}
-	if _, err := r.a.AddProject(Project{Name: "HARBOR", Folders: []string{web}}); code(err) != 409 {
+	if _, err := b.Add(Project{Name: "HARBOR", Folders: []string{web}}); code(err) != 409 {
 		t.Errorf("same name: %v", err)
 	}
-	if _, err := r.a.AddProject(Project{Name: "quay", Folders: []string{app}}); code(err) != 409 {
+	if _, err := b.Add(Project{Name: "quay", Folders: []string{app}}); code(err) != 409 {
 		t.Errorf("a folder of harbor's: %v", err)
 	}
-	if _, err := r.a.AddProject(Project{Name: "quay"}); code(err) != 400 {
+	if _, err := b.Add(Project{Name: "quay"}); code(err) != 400 {
 		t.Errorf("no folder: %v", err)
 	}
-	if _, err := r.a.AddProject(Project{Name: "quay", Folders: []string{other}}); err != nil {
+	if _, err := b.Add(Project{Name: "quay", Folders: []string{other}}); err != nil {
 		t.Fatal(err)
 	}
 
-	e, err := r.a.EditProject(p.ID, func(p *Project) error { p.Folders = append(p.Folders, web); return nil })
+	e, err := b.Edit(p.ID, func(p *Project) error { p.Folders = append(p.Folders, web); return nil })
 	if err != nil || e.ID != p.ID || len(e.Folders) != 2 || e.Paths[1] != web {
 		t.Fatalf("add a folder: %+v %v", e, err)
 	}
-	if _, err := r.a.EditProject("harbor", func(p *Project) error { p.Folders = append(p.Folders, other); return nil }); code(err) != 409 {
+	if _, err := b.Edit("harbor", func(p *Project) error { p.Folders = append(p.Folders, other); return nil }); code(err) != 409 {
 		t.Errorf("quay's folder: %v", err)
 	}
-	if _, err := r.a.EditProject("harbor", func(p *Project) error { p.Name = "Quay"; return nil }); code(err) != 409 {
+	if _, err := b.Edit("harbor", func(p *Project) error { p.Name = "Quay"; return nil }); code(err) != 409 {
 		t.Errorf("rename onto quay: %v", err)
 	}
-	if _, err := r.a.EditProject("nope", func(*Project) error { return nil }); code(err) != 404 {
+	if _, err := b.Edit("nope", func(*Project) error { return nil }); code(err) != 404 {
 		t.Errorf("no such project: %v", err)
 	}
 	if got := r.a.Projects(); len(got[0].Folders) != 2 || got[0].Name != "harbor" {
 		t.Errorf("a refused edit changed the list: %+v", got[0])
 	}
 
-	if _, err := r.a.StartInProject("harbor", ProjectStart{}); code(err) != 503 {
+	if _, err := b.StartIn("harbor", projectsvc.Start{}); code(err) != 503 {
 		t.Errorf("start without a starter: %v", err)
 	}
 	st := &fakeStarter{}
 	r.a.Starter = st
-	s, err := r.a.StartInProject("harbor", ProjectStart{Folder: web, Prompt: "fix it"})
+	s, err := b.StartIn("harbor", projectsvc.Start{Folder: web, Prompt: "fix it"})
 	if err != nil || s.Folder != web || s.Tool != "claude" || s.Prompt != "fix it" || len(st.created) != 1 || st.created[0].Dir != web {
 		t.Fatalf("start: %+v %v %+v", s, err, st.created)
 	}
 	if len(st.prompted) != 0 {
-		t.Error("StartInProject sent the prompt itself")
+		t.Error("StartIn sent the prompt itself")
 	}
-	if _, err := r.a.StartInProject("harbor", ProjectStart{Folder: other}); code(err) != 400 {
+	if _, err := b.StartIn("harbor", projectsvc.Start{Folder: other}); code(err) != 400 {
 		t.Errorf("a folder of another project: %v", err)
 	}
 
-	if err := r.a.RemoveProject("harbor"); err != nil {
+	if err := b.Remove("harbor"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.a.RemoveProject("harbor"); code(err) != 404 {
+	if err := b.Remove("harbor"); code(err) != 404 {
 		t.Errorf("removed twice: %v", err)
 	}
 }
 
 // MCP's view of the list: folders added and removed one at a time, through
-// EditProject's checks.
+// the same checks as an edit from the page.
 func TestMCPProjects(t *testing.T) {
 	r := newRig(t)
 	app, web, api := t.TempDir(), t.TempDir(), t.TempDir()

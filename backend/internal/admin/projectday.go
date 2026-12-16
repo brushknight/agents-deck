@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/projectget"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -129,11 +131,10 @@ func readSmall(path string) ([]byte, error) {
 // projectToday is GET /admin/v1/projects/{name}/today: {name} is the
 // project's name or id.
 func (a *Admin) projectToday(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	list := a.Projects()
-	i := findProject(list, name)
-	if i < 0 {
-		writeErr(w, http.StatusNotFound, "no project called "+name)
+	p, err := bus.Ask[projectget.ProjectGetQuery, Project](r.Context(), a.queries(),
+		projectget.ProjectGetQuery{Project: r.PathValue("name"), Caller: a.caller(r)})
+	if err != nil {
+		writeCommandErr(w, err)
 		return
 	}
 	now := time.Now()
@@ -144,5 +145,5 @@ func (a *Admin) projectToday(w http.ResponseWriter, r *http.Request) {
 		worked, gone = a.Store.Today(now)
 	}
 	y, m, d := now.Date()
-	writeJSON(w, http.StatusOK, dayOf(list[i], agents, worked, gone, a.ProjectOf, time.Date(y, m, d, 0, 0, 0, 0, now.Location())))
+	writeJSON(w, http.StatusOK, dayOf(p, agents, worked, gone, a.ProjectOf, time.Date(y, m, d, 0, 0, 0, 0, now.Location())))
 }
