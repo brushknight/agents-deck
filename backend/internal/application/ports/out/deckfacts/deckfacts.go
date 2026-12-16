@@ -4,7 +4,11 @@
 // (internal/admin).
 package deckfacts
 
-import "time"
+import (
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
+)
 
 // Source gives the facts and the names.
 type Source interface {
@@ -59,4 +63,36 @@ type Update struct {
 type Firmware struct {
 	Version string
 	Boards  int
+}
+
+// StatusSource gives what the status line counts (GET /admin/v1/system).
+type StatusSource interface {
+	Status() Status
+}
+
+// Status is the deck as the status line reads it.
+type Status struct {
+	Version  string    // this service's version
+	Platform string    // GOOS/GOARCH
+	Install  string    // how it was installed
+	Started  time.Time // when the service started
+	// ConfigProblem: config.json was broken when the service started ("":
+	// it wasn't).
+	ConfigProblem string
+
+	Boards []StatusBoard // every device in the registry
+	Ports  []string      // each serial port's state
+	Update Update        // the updater's state and latest version
+	// CPU is the CPU guard's state; nil while the guard is off or absent.
+	CPU *cpuguard.State
+}
+
+// StatusBoard is one device, as the status line counts it.
+type StatusBoard struct {
+	State  string // "revoked", "waiting", ...
+	Online bool
+	// Offered: a firmware update is offered for it; Firmware is its
+	// firmware status ("update", "local", ...; "" when unknown).
+	Offered  bool
+	Firmware string
 }

@@ -7,7 +7,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/jobcancel"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/eventswatch"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/jobget"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/joblist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/systemget"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 )
 
@@ -45,17 +50,18 @@ func (j *jobBook) running(match func(Job) bool) (Job, bool) { return j.book().Ru
 
 // ---- HTTP -------------------------------------------------------------------------
 
+// listJobs: GET /admin/v1/jobs, every job kept, the newest first.
 func (a *Admin) listJobs(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"jobs": a.jobs.book().List()})
+	if l, ok := ask[joblist.JobListQuery, fwsvc.JobList](a, w, r, joblist.JobListQuery{Caller: a.caller(r)}); ok {
+		writeJSON(w, http.StatusOK, l)
+	}
 }
 
+// getJob: GET /admin/v1/jobs/{id}, one job with its progress.
 func (a *Admin) getJob(w http.ResponseWriter, r *http.Request) {
-	j, ok := a.jobs.get(r.PathValue("id"))
-	if !ok {
-		writeErr(w, http.StatusNotFound, "no such job (jobs are kept until the service restarts)")
-		return
+	if j, ok := ask[jobget.JobGetQuery, Job](a, w, r, jobget.JobGetQuery{Job: r.PathValue("id"), Caller: a.caller(r)}); ok {
+		writeJSON(w, http.StatusOK, j)
 	}
-	writeJSON(w, http.StatusOK, j)
 }
 
 // cancelJob: POST /admin/v1/jobs/{id}/cancel, the jobcancel command.
@@ -67,21 +73,28 @@ func (a *Admin) cancelJob(w http.ResponseWriter, r *http.Request) {
 
 // events: GET /admin/v1/events, Server-Sent Events. "job" carries a Job
 // whenever one changes; "system" carries System every 10 seconds and after a
-// job ends; "telegram" ({}) says the Telegram bridges changed. It is a stream of its own, not /v1/events: that one also goes to
-// paired devices on the network and over Deck Link, and the management API
-// never does.
+// job ends; "telegram" ({}) says the Telegram bridges changed. It is a
+// stream of its own, not /v1/events: that one also goes to paired devices on
+// the network and over Deck Link, and the management API never does. The
+// caller the listener checked is let in once, by the eventswatch query,
+// before the stream starts; the status line is asked as that caller.
 func (a *Admin) events(w http.ResponseWriter, r *http.Request) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
 		writeErr(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
+	by := a.caller(r)
+	watch, ok := ask[eventswatch.EventsWatchQuery, fwsvc.Watching](a, w, r, eventswatch.EventsWatchQuery{Caller: by})
+	if !ok {
+		return
+	}
+	defer watch.Stop()
+	ch := watch.Jobs
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no")
-	ch, unsub := a.jobs.book().Subscribe()
-	defer unsub()
 	tg, tgUnsub := a.telegramSubscribe()
 	defer tgUnsub()
 	rc := http.NewResponseController(w)
@@ -94,7 +107,13 @@ func (a *Admin) events(w http.ResponseWriter, r *http.Request) {
 		fl.Flush()
 		return true
 	}
-	if !send("system", a.SystemNow()) {
+	// system sends the status line, asked as the caller the stream was let
+	// in for; it ends the stream if the query fails.
+	system := func() bool {
+		st, err := bus.Ask[systemget.SystemGetQuery, System](r.Context(), a.queries(), systemget.SystemGetQuery{Caller: by})
+		return err == nil && send("system", st)
+	}
+	if !system() {
 		return
 	}
 	tick := time.NewTicker(10 * time.Second)
@@ -107,11 +126,11 @@ func (a *Admin) events(w http.ResponseWriter, r *http.Request) {
 			if !send("job", j) {
 				return
 			}
-			if j.State != JobRunning && !send("system", a.SystemNow()) {
+			if j.State != JobRunning && !system() {
 				return
 			}
 		case <-tick.C:
-			if !send("system", a.SystemNow()) {
+			if !system() {
 				return
 			}
 		case <-tg:

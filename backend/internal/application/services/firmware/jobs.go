@@ -202,6 +202,14 @@ func (j *Jobs) Subscribe() (chan Job, func()) {
 	}
 }
 
+// Watchers is how many are following the jobs now (Subscribe, until
+// they stop).
+func (j *Jobs) Watchers() int {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return len(j.subs)
+}
+
 // Running is a running job that match picks, if one runs.
 func (j *Jobs) Running(match func(Job) bool) (Job, bool) {
 	j.mu.Lock()
