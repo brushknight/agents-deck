@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 )
 
 // Updating a board from an image file on this Mac (`agentctl link update`,
@@ -18,7 +20,7 @@ import (
 // which come before the release catalog, and the board gets the usual offer.
 
 // MaxAppImage is an app slot's size on the released boards (6.25 MB).
-const MaxAppImage = 0x640000
+const MaxAppImage = boardlink.MaxAppImage
 
 type localImage struct {
 	path, sha string
@@ -111,18 +113,8 @@ func (h *Hub) AddLocalImage(board, version, path string) (int64, error) {
 }
 
 // BoardOfType is the firmware/devices folder whose firmware says Hello as
-// typ, when the release catalog can't say: the boards that kept an older
-// type (knownTypes), else the type itself.
-func BoardOfType(typ string) string {
-	for board, types := range knownTypes {
-		for _, t := range types {
-			if t == typ {
-				return board
-			}
-		}
-	}
-	return typ
-}
+// typ, when the release catalog can't say (ports/out/boardlink).
+func BoardOfType(typ string) string { return boardlink.BoardOfType(typ) }
 
 func firmwareErrCode(err error) int {
 	switch {

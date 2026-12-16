@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/model"
@@ -60,9 +61,9 @@ const (
 
 // Transports a session runs on.
 const (
-	OverSerial = "serial" // USB serial (and `agentctl link sim`)
-	OverWifi   = "wifi"   // TLS 1.3 on the network listener (GET /v1/link)
-	OverBLE    = "ble"    // Bluetooth LE, paired with the passkey on the board's screen (bluetooth.go)
+	OverSerial = boardlink.OverSerial // USB serial (and `agentctl link sim`)
+	OverWifi   = boardlink.OverWifi   // TLS 1.3 on the network listener (GET /v1/link)
+	OverBLE    = boardlink.OverBLE    // Bluetooth LE, paired with the passkey on the board's screen (bluetooth.go)
 )
 
 // Session talks Deck Link with one board over rw until ctx ends or rw fails.

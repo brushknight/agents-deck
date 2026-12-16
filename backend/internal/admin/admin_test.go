@@ -439,6 +439,15 @@ func TestPortsListedWithoutOpening(t *testing.T) {
 	if code, _ := r.do(t, "POST", "/admin/v1/ports/nope/register", ""); code != 404 {
 		t.Errorf("unknown port: %d", code)
 	}
+	// Forgetting a registered port: the deck stops using it, and doesn't ask
+	// about it again.
+	r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9001/forget", "")
+	if ps := r.a.registeredPorts(); len(ps) != 0 {
+		t.Errorf("still registered after forget: %v", ps)
+	}
+	if s := portState(t, r, "cu.usbmodem9001")["state"]; s != PortIgnored {
+		t.Errorf("after forgetting a registered port: %v", s)
+	}
 }
 
 func TestIdentifyProbe(t *testing.T) {

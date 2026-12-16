@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	device "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
 // demoBluetooth is Bluetooth in serve --demo: boards appear one by one while
@@ -164,10 +164,10 @@ func (b *demoBluetooth) State(d devices.Device) bluetooth.LinkState {
 	}
 	ls := bluetooth.LinkState{ID: d.BLE}
 	switch {
-	case d.Uplink == link.UplinkWifi && d.CertSerial != "":
+	case d.Uplink == boardlink.UplinkWifi && d.CertSerial != "":
 		ls.State = "not used"
 	case d.Name == "round-28-a1b2c3":
-		ls.State, ls.Uses = "standing by", link.OverWifi
+		ls.State, ls.Uses = "standing by", boardlink.OverWifi
 	case d.Name == "square-40-123456":
 		ls.State, ls.Problem = "connecting", "the board no longer knows this computer: put it back in setup from its screen, remove it in System Settings, Bluetooth if it is listed there, and add it again"
 	default:
@@ -177,14 +177,14 @@ func (b *demoBluetooth) State(d devices.Device) bluetooth.LinkState {
 }
 
 // links: the demo's boards on Bluetooth (the ones added in the demo too).
-func (b *demoBluetooth) links(now time.Time) []link.LinkInfo {
+func (b *demoBluetooth) links(now time.Time) []boardlink.LinkInfo {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	var out []link.LinkInfo
+	var out []boardlink.LinkInfo
 	for name, at := range b.added {
 		if d, ok := b.a.Devices.Get(name); ok && d.Active() && d.BLE != "" {
-			out = append(out, link.LinkInfo{Board: name, Transport: link.OverBLE, Where: "bluetooth deck-7c21f0", Since: at, Approved: true,
-				Net: &link.NetInfo{Wifi: "not set", BLE: "connected", Uplink: link.UplinkName(0)}})
+			out = append(out, boardlink.LinkInfo{Board: name, Transport: boardlink.OverBLE, Where: "bluetooth deck-7c21f0", Since: at, Approved: true,
+				Net: &boardlink.NetInfo{Wifi: "not set", BLE: "connected", Uplink: boardlink.UplinkAuto}})
 		}
 	}
 	return out

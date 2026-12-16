@@ -16,30 +16,17 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 	"github.com/brushknight/agents-deck/backend/internal/serial"
 )
 
-// PortConfig is one registered serial port (config.json "link.ports").
-type PortConfig struct {
-	Path string `json:"path"`
-	Baud int    `json:"baud,omitempty"` // default 115200
-	// USB is the board's USB identity, "vid:pid:serial" (an ESP32 on its own
-	// USB gives its MAC as the serial). The deck follows a registered board
-	// to another path by it: macOS names a port after its place on the hub.
-	// Empty for a port with no serial number; filled in when first seen.
-	USB string `json:"usb,omitempty"`
-}
-
-// PortStatus is what `agentctl link` shows for a port.
-type PortStatus struct {
-	Path    string    `json:"path"`
-	Baud    int       `json:"baud"`
-	State   string    `json:"state"` // connected | waiting for the board | waiting for the board to take bytes | not plugged in | in use by <program> | error
-	Board   string    `json:"board,omitempty"`
-	Since   time.Time `json:"since,omitzero"`
-	Problem string    `json:"problem,omitempty"`
-}
+// PortConfig is one registered serial port (config.json "link.ports");
+// PortStatus is what `agentctl link` shows for a port (ports/out/boardlink).
+type (
+	PortConfig = boardlink.PortConfig
+	PortStatus = boardlink.PortStatus
+)
 
 // Manager keeps a session on every registered port that is plugged in and
 // not in use by another program.
