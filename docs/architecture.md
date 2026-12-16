@@ -270,8 +270,8 @@ What is in now: the bus, with these on it:
   and a restart on one agent take turns. Under the bus, the daemon types a prompt with `PromptHeld`
   (`controller.HeldPrompter`), which leaves the lock to its caller; the queue types into an emptied
   input box with `PromptCleanHeld` (`controller.CleanHeldPrompter`), never with `PromptClean`, which
-  locks. On the listeners the wait ends with the request. A command through `Dispatch` (Deck Link,
-  another machine), from MCP or from Telegram has no request to end it, so it waits at most 10 s
+  locks. On the listeners the wait ends with the request. A command from a Deck Link board, another
+  machine (`Dispatch`), MCP or Telegram has no request to end it, so it waits at most 10 s
   (`bus.WithLockWait`), then gets `apperrors.ErrAgentHeld` (409, audited) and never runs.
   Hand over waits its turn too. `focus`, move, attention, a hat, a pet hatch, taking a queued prompt
   back, a rank and a project are marked `Unlocked`: they type nothing. A restart is `Unlocked` too: it
@@ -301,7 +301,22 @@ What is in now: the bus, with these on it:
   which, like `get_hierarchy`, has no route and needs what `GET /v1/state` needs. The agent an MCP call
   names over the unix socket is a label on the line, never a permission. An id the deck doesn't make
   (a `/`, `?`, `#`, `%` or `..` in it) gets the scope the API read from such a path, and never goes to
-  another machine (`mcpShaped`, `mcpOddCheck`; `forwardCall` refuses it for the API too).
+  another machine (`shapedPath`, `mcpOddCheck`; `forwardCall` refuses it for the API too).
+- Deck Link boards send commands too. A session builds the command or query from each frame, with the
+  board as the caller (`server.DeviceCaller`: its name and the scope the registry gives it), and the
+  deck runs it on the bus (`Server.BoardCall`, `board_calls.go`) the way the web API's route for it
+  did when a frame was replayed through `Dispatch`: the board's scope checked before anything it sent
+  is read, the route's audit line and traffic, its body limits and words, a call for another machine's
+  agent sent there, and the route's status and JSON body as the answer the session turns into its reply.
+  A command whose caller isn't the board is refused. An id the deck doesn't make gets the scope the API
+  read from its path and never goes to another machine. `link.Commands` lists what each frame sends;
+  the parity test walks it against `link.proto` and [protocol.md](protocol.md), and a test sends every
+  frame and checks it. `GET /v1/machines` and `GET /v1/accounts` have no query on the bus yet
+  (`link.Reads`): their queries come with the node and the settings.
+- Deck Link doesn't import the HTTP server. It defines the port it needs, `link.Core` (the read model,
+  the device registry and audit log, `BoardCall`, `BoardRead`, pairing); `server.Server` implements it
+  and `cmd/agentctl` wires it in. `agentctl link sim` and `agentctl link check` go through the adapter
+  too (`link.NewSimBoard`, `link.SimCommand`, `link.Check`): only `internal/link` imports `linkpb`.
 - The rules of an agent's life on the deck's own tmux server are in `services/agent` (`Lifecycle`):
   start, restart on its own conversation, restore after the server or the computer went down (by hand,
   or at once with restore `auto`), resume, hand over to another Claude account, and which agents count
@@ -354,8 +369,8 @@ four things and no more:
 4. turn the answer or the error into their own form, from one small table each: an HTTP status, a Deck
    Link result code, an MCP error text, a CLI line.
 
-No transport calls another one. Today the core is reached by replaying an HTTP request inside the process
-(`Server.Dispatch`); that goes in 0.8.0. The security model doesn't change: TLS 1.3 and the device
+No transport calls another one. Today another machine's calls still reach the core by replaying an HTTP
+request inside the process (`Server.Dispatch`); that goes in 0.8.0. The security model doesn't change: TLS 1.3 and the device
 certificate on the network listener, and the dashboard on `127.0.0.1`, stay in `infrastructure/httpserver`
 with their tests. A management command is marked `Local`, so the bus refuses it from the network listener
 even when it arrives through MCP or a board.

@@ -9,30 +9,35 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"net/url"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/redact"
 )
 
 // Deck is what a session needs from the daemon: the state, its changes, the
-// device registry and the web API (for commands, with the board's scope).
+// device registry, and the bus for the board's commands (with its scope).
 type Deck interface {
 	Snapshot() model.State
 	Changes() (<-chan struct{}, func())
 	Board(boardID, typ, firmware string) (devices.Device, error)
 	Device(name string) (devices.Device, bool)
-	Do(d devices.Device, method, path string, body []byte) (int, []byte)
+	// Call runs board d's command or query m on the deck's bus (m is built
+	// from the board's frame, with d as the caller), with the body the
+	// frame stands for, and answers as the web API's route for it: its
+	// status and JSON body (server.BoardCall).
+	Call(d devices.Device, m bus.Message, body any) (int, []byte)
+	// Read is board d's read of a route with no query on the bus yet
+	// (server.BoardRead).
+	Read(d devices.Device, route string) (int, []byte)
 	// Pair issues an approved board its Wi-Fi certificate from a CSR (the
 	// reply to CertRequest), or returns an HTTP status and error.
 	Pair(d devices.Device, csr []byte) (*linkpb.CertIssued, int, string)
@@ -829,250 +834,6 @@ func (s *Session) result(seq uint32, code int, msg string) error {
 }
 
 // ---- commands -------------------------------------------------------------
-
-// Routes: the web API endpoint behind each command (Frame field name). The
-// parity test checks this against docs/protocol.md and link.proto.
-var Routes = map[string]string{
-	"get_state":      "GET /v1/state",
-	"list_hats":      "GET /v1/hats",
-	"list_live":      "GET /v1/live",
-	"answer":         "POST /v1/agents/{id}/answer",
-	"focus":          "POST /v1/agents/{id}/focus",
-	"interrupt":      "POST /v1/agents/{id}/interrupt",
-	"send_prompt":    "POST /v1/agents/{id}/prompt",
-	"queue":          "GET /v1/agents/{id}/queue | POST /v1/agents/{id}/queue/{qid}/cancel",
-	"list_machines":  "GET /v1/machines",
-	"get_links":      "GET /v1/links",
-	"dismiss":        "POST /v1/agents/{id}/dismiss",
-	"resume":         "POST /v1/agents/{id}/resume",
-	"move":           "POST /v1/agents/{id}/move",
-	"move_attention": "POST /v1/agents/{id}/attention",
-	"stash":          "POST /v1/stash",
-	"magic_view":     "POST /v1/magic/view",
-	"order":          "POST /v1/order",
-	"restore":        "POST /v1/restore",
-	"set_hat":        "POST /v1/agents/{id}/hat | POST /v1/hats",
-	"add_live":       "POST /v1/live/{session}/add",
-	"handoff":        "POST /v1/agents/{id}/handoff",
-	"hatch_pet":      "POST /v1/agents/{id}/pet/hatch",
-
-	"list_accounts": "GET /v1/accounts",
-}
-
-func agentPath(id, action string) string { return "/v1/agents/" + url.PathEscape(id) + "/" + action }
-
-func (s *Session) command(f *linkpb.Frame) error {
-	var method, path string
-	var body any
-	switch b := f.Body.(type) {
-	case *linkpb.Frame_GetState:
-		if code, out := s.Deck.Do(s.dev, http.MethodGet, "/v1/state", nil); code != http.StatusOK {
-			return s.result(f.Seq, code, errText(out))
-		}
-		if s.sub != nil {
-			if err := s.push(true); err != nil {
-				return err
-			}
-		}
-		return s.result(f.Seq, http.StatusNoContent, "")
-	case *linkpb.Frame_ListHats:
-		return s.typed(f.Seq, "/v1/hats", func(raw []byte) *linkpb.Frame {
-			var r struct {
-				Shapes, Colors []string
-				Overrides      map[string]struct{ Shape, Color string }
-			}
-			_ = json.Unmarshal(raw, &r)
-			h := &linkpb.HatList{Shapes: r.Shapes, Colors: r.Colors}
-			folders := make([]string, 0, len(r.Overrides))
-			for k := range r.Overrides {
-				folders = append(folders, k)
-			}
-			sort.Strings(folders)
-			for _, k := range folders {
-				h.Overrides = append(h.Overrides, &linkpb.HatOverride{Folder: k, Shape: r.Overrides[k].Shape, Color: r.Overrides[k].Color})
-			}
-			return &linkpb.Frame{Body: &linkpb.Frame_HatList{HatList: h}}
-		})
-	case *linkpb.Frame_ListLive:
-		return s.typed(f.Seq, "/v1/live", func(raw []byte) *linkpb.Frame {
-			var r struct {
-				Sessions []struct {
-					SessionID, Title, Cwd, Folder string
-					Started                       time.Time
-					OnBoard, Background           bool
-				}
-			}
-			_ = json.Unmarshal(raw, &r)
-			l := &linkpb.LiveSessions{}
-			for _, x := range r.Sessions {
-				l.Sessions = append(l.Sessions, &linkpb.LiveSession{SessionId: x.SessionID, Title: x.Title, Cwd: x.Cwd,
-					Folder: x.Folder, StartedMs: ms(x.Started), OnBoard: x.OnBoard, Background: x.Background})
-			}
-			return &linkpb.Frame{Body: &linkpb.Frame_LiveSessions{LiveSessions: l}}
-		})
-	case *linkpb.Frame_GetLinks:
-		return s.typed(f.Seq, "/v1/links", func(raw []byte) *linkpb.Frame {
-			var r struct{ Links [][2]string }
-			_ = json.Unmarshal(raw, &r)
-			l := &linkpb.LinkList{Total: uint32(len(r.Links))}
-			for _, x := range r.Links[:min(len(r.Links), 16)] {
-				a, at, _ := strings.Cut(x[0], "@")
-				b, bt, _ := strings.Cut(x[1], "@")
-				l.Links = append(l.Links, &linkpb.AgentLink{A: a, B: b, ATag: at, BTag: bt})
-			}
-			return &linkpb.Frame{Body: &linkpb.Frame_LinkList{LinkList: l}}
-		})
-	case *linkpb.Frame_ListMachines:
-		return s.typed(f.Seq, "/v1/machines", func(raw []byte) *linkpb.Frame {
-			var r struct {
-				Machines []struct {
-					Name, Version     string
-					Reachable, OneWay bool
-					AwaySince         time.Time
-					RttMs, Waiting    int
-				}
-			}
-			_ = json.Unmarshal(raw, &r)
-			l := &linkpb.MachineList{}
-			for _, x := range r.Machines {
-				l.Machines = append(l.Machines, &linkpb.MachineInfo{Name: x.Name, Reachable: x.Reachable,
-					AwaySinceMs: uint64(max(ms(x.AwaySince), 0)), RttMs: uint32(x.RttMs), Version: x.Version, Waiting: uint32(x.Waiting), OneWay: x.OneWay})
-			}
-			return &linkpb.Frame{Body: &linkpb.Frame_MachineList{MachineList: l}}
-		})
-	case *linkpb.Frame_ListAccounts:
-		return s.typed(f.Seq, "/v1/accounts", func(raw []byte) *linkpb.Frame {
-			var r struct {
-				Accounts []struct {
-					Name, Color string
-					Default     bool
-				}
-			}
-			_ = json.Unmarshal(raw, &r)
-			l := &linkpb.AccountList{}
-			for _, x := range r.Accounts {
-				l.Accounts = append(l.Accounts, &linkpb.AccountInfo{Name: x.Name, Color: x.Color, IsDefault: x.Default})
-			}
-			return &linkpb.Frame{Body: &linkpb.Frame_AccountList{AccountList: l}}
-		})
-	case *linkpb.Frame_Restore:
-		var in []byte
-		if ids := b.Restore.AgentIds; len(ids) > 0 {
-			in, _ = json.Marshal(map[string][]string{"ids": ids})
-		}
-		code, out := s.Deck.Do(s.dev, http.MethodPost, "/v1/restore", in)
-		if code != http.StatusOK {
-			return s.result(f.Seq, code, errText(out))
-		}
-		var r struct {
-			Results []struct{ ID, Title, Action, Error string }
-		}
-		_ = json.Unmarshal(out, &r)
-		rr := &linkpb.RestoreResult{}
-		for _, x := range r.Results {
-			rr.Results = append(rr.Results, &linkpb.Restored{Id: x.ID, Title: x.Title, Action: x.Action, Error: x.Error})
-		}
-		return s.sendReply(f.Seq, &linkpb.Frame{Body: &linkpb.Frame_RestoreResult{RestoreResult: rr}})
-	case *linkpb.Frame_Answer:
-		method, path, body = http.MethodPost, agentPath(b.Answer.AgentId, "answer"), map[string]string{"promptId": b.Answer.PromptId, "key": b.Answer.Key}
-	case *linkpb.Frame_SendPrompt:
-		sp := b.SendPrompt
-		pb := map[string]any{"text": sp.Text, "interrupt": sp.Interrupt}
-		switch sp.Mode {
-		case linkpb.SendMode_SEND_INTERRUPT:
-			pb["interrupt"] = true
-		case linkpb.SendMode_SEND_QUEUE:
-			pb["mode"] = "queue"
-			if sp.Front {
-				pb["position"] = "front"
-			}
-		case linkpb.SendMode_SEND_TYPE:
-			pb["mode"] = "type"
-		}
-		method, path, body = http.MethodPost, agentPath(sp.AgentId, "prompt"), pb
-	case *linkpb.Frame_Queue:
-		if b.Queue.CancelId != "" {
-			method, path = http.MethodPost, agentPath(b.Queue.AgentId, "queue/"+url.PathEscape(b.Queue.CancelId)+"/cancel")
-			break
-		}
-		return s.typed(f.Seq, agentPath(b.Queue.AgentId, "queue"), func(raw []byte) *linkpb.Frame {
-			var r struct {
-				Queue []struct {
-					ID, Text, By string
-					QueuedAt     time.Time
-				}
-			}
-			_ = json.Unmarshal(raw, &r)
-			l := &linkpb.QueueList{Total: uint32(len(r.Queue))}
-			for _, x := range r.Queue {
-				l.Prompts = append(l.Prompts, &linkpb.QueuedPrompt{Id: x.ID, Text: redact.String(x.Text), By: x.By, QueuedAtMs: ms(x.QueuedAt)})
-			}
-			return &linkpb.Frame{Body: &linkpb.Frame_QueueList{QueueList: l}}
-		})
-	case *linkpb.Frame_Focus:
-		method, path = http.MethodPost, agentPath(b.Focus.AgentId, "focus")
-	case *linkpb.Frame_Interrupt:
-		method, path = http.MethodPost, agentPath(b.Interrupt.AgentId, "interrupt")
-	case *linkpb.Frame_Dismiss:
-		method, path = http.MethodPost, agentPath(b.Dismiss.AgentId, "dismiss")
-	case *linkpb.Frame_HatchPet:
-		method, path = http.MethodPost, agentPath(b.HatchPet.AgentId, "pet/hatch")
-	case *linkpb.Frame_Resume:
-		method, path = http.MethodPost, agentPath(b.Resume.AgentId, "resume")
-	case *linkpb.Frame_Handoff:
-		method, path, body = http.MethodPost, agentPath(b.Handoff.AgentId, "handoff"), map[string]string{"account": b.Handoff.Account}
-	case *linkpb.Frame_Move:
-		method, path, body = http.MethodPost, agentPath(b.Move.AgentId, "move"), map[string]int{"slot": int(b.Move.Slot)}
-	case *linkpb.Frame_MoveAttention:
-		method, path, body = http.MethodPost, agentPath(b.MoveAttention.AgentId, "attention"), map[string]int{"slot": int(b.MoveAttention.Slot)}
-	case *linkpb.Frame_Order:
-		method, path, body = http.MethodPost, "/v1/order", map[string][]string{"ids": b.Order.AgentIds}
-	case *linkpb.Frame_MagicView:
-		ids := b.MagicView.AgentIds
-		if ids == nil {
-			ids = []string{}
-		}
-		method, path, body = http.MethodPost, "/v1/magic/view", map[string][]string{"ids": ids}
-	case *linkpb.Frame_Stash:
-		ids := b.Stash.AgentIds
-		if ids == nil {
-			ids = []string{} // none: give them back
-		}
-		method, path, body = http.MethodPost, "/v1/stash", map[string]any{"ids": ids, "all": b.Stash.All}
-	case *linkpb.Frame_SetHat:
-		h := b.SetHat
-		hb := map[string]any{"shape": h.Shape, "color": h.Color, "auto": h.Automatic}
-		if h.AgentId != "" {
-			method, path = http.MethodPost, agentPath(h.AgentId, "hat")
-		} else {
-			method, path = http.MethodPost, "/v1/hats"
-			hb["folder"] = h.Folder
-		}
-		body = hb
-	case *linkpb.Frame_AddLive:
-		method, path = http.MethodPost, "/v1/live/"+url.PathEscape(b.AddLive.SessionId)+"/add"
-		if b.AddLive.Slot >= 0 {
-			body = map[string]int{"slot": int(b.AddLive.Slot)}
-		}
-	default:
-		return s.result(f.Seq, http.StatusBadRequest, "not a command")
-	}
-	var raw []byte
-	if body != nil {
-		raw, _ = json.Marshal(body)
-	}
-	code, out := s.Deck.Do(s.dev, method, path, raw)
-	return s.result(f.Seq, code, errText(out))
-}
-
-// typed runs a GET and sends its typed reply (or a Result on failure).
-func (s *Session) typed(seq uint32, path string, build func([]byte) *linkpb.Frame) error {
-	code, out := s.Deck.Do(s.dev, http.MethodGet, path, nil)
-	if code != http.StatusOK {
-		return s.result(seq, code, errText(out))
-	}
-	return s.sendReply(seq, build(out))
-}
 
 func (s *Session) sendReply(seq uint32, f *linkpb.Frame) error {
 	f.Seq = seq

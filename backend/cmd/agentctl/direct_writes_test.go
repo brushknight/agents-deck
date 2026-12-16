@@ -43,6 +43,13 @@ var directWrites = map[string]string{
 	"devices_reset.go resetCertificates pki.RemoveCA":       "the CA certificate and its stored key",
 	"devices_reset.go resetCertificates os.Remove":          "the network listener's certificate and key, made again on the next start",
 
+	// agentctl link check: the deck it plays keeps its registry and audit
+	// log in a temporary folder of its own, removed when the check ends
+	// (link.Check used to make it; it can't build the server's core now).
+	"link.go linkCheckCore devices.Registry{}": "the check's own devices.json, in its temporary folder",
+	"link.go linkCheckCore devices.Audit{}":    "the check's own audit log, in its temporary folder",
+	"link.go linkCheckCore os.RemoveAll x2":    "the check's temporary folder, when the check ends or fails to start",
+
 	// agentctl doctor: a probe file, made and removed at once.
 	"doctor.go writableDir os.MkdirAll":   "the data folder, if missing, to test it",
 	"doctor.go writableDir os.CreateTemp": "the probe file",
