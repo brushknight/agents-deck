@@ -720,8 +720,12 @@ class _AgentDetailState extends State<AgentDetail> {
             const SizedBox(height: 8),
             UsageOutLine(
               until: state.outUntil(a)!,
-              // The line over the buttons can move it there.
-              moveTo: others.firstOrNull?.name,
+              // The line over the buttons can move it there: the first
+              // other account that isn't out itself, else it waits.
+              moveTo: others
+                  .where((o) => !state.accountOut(a.tool, o.name))
+                  .firstOrNull
+                  ?.name,
               size: _fs(15),
             ),
           ],

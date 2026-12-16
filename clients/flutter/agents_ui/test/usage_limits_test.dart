@@ -37,6 +37,10 @@ void main() {
       expect(s.outUntil(byTitle['mobile-app']!), isNull);
       expect(s.limitsOf(byTitle['checkout-api']!)?.name, 'work');
       expect(s.limitsOf(byTitle['docs-site']!)?.name, 'codex');
+      // Only the week or 5 hours make an account out, not one model's week.
+      expect(s.accountOut('claude', 'work'), isTrue);
+      expect(s.accountOut('claude', 'personal'), isFalse);
+      expect(s.accountOut('codex', 'work'), isFalse);
     });
 
     test('an older service: no limits, nothing out', () {
