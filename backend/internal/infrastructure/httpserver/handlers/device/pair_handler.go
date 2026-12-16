@@ -43,7 +43,7 @@ func Pair(p Pairing) http.HandlerFunc {
 			httpapi.WriteError(w, http.StatusUnauthorized, err.Error())
 			return
 		case err != nil:
-			httpapi.WriteError(w, httpapi.StatusOf(err), err.Error())
+			httpapi.WriteError(w, httpapi.DeviceStatusOf(err), err.Error())
 			return
 		}
 		httpapi.WriteJSON(w, http.StatusOK, map[string]string{"name": paired.Name, "cert": string(paired.Cert.PEM), "ca": string(p.CA())})

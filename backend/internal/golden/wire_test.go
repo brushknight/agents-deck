@@ -81,7 +81,7 @@ func wireRequests() []wireReq {
 	add("POST", agent(idle, "prompt"), `{"text": "hi", "mode": "queue", "position": "front"}`)
 	add("POST", agent(idle, "prompt"), `{"text": "hi", "interrupt": true}`)
 	add("POST", agent(idle, "prompt"), `{"text": "hi", "mode": "type"}`)
-	// Bodies past each limit, and just inside it.
+	// Bodies past each limit, and just inside it (more at the end).
 	add("POST", agent(idle, "prompt"), `{"text": "`+strings.Repeat("a", 3*4000)+`"}`)
 	add("POST", agent(idle, "prompt"), `{"text": "hi"}`+pad(3*4000))
 	add("POST", "/v1/order", `{"ids": ["`+strings.Repeat("a", 16400)+`"]}`)
@@ -133,6 +133,29 @@ func wireRequests() []wireReq {
 	add("POST", agent(busy, "move"), `{"slot": 255}`)
 	add("GET", "/v1/state", "")
 	add("GET", "/v1/map", "")
+	// Last, so the rows above stay as they were: a body exactly at each
+	// limit and one byte past it, the padding inside the JSON value, so only
+	// the size decides. The prompt body (3x the prompt's 4000 bytes) and the
+	// prompt's text go to an agent that isn't there: read whole, the call
+	// gets as far as the agent.
+	inPadding := func(key, value string, n int) string {
+		return `{"` + key + `":` + pad(n-len(`{"`+key+`":`+value+`}`)) + value + `}`
+	}
+	add("POST", agent(nobody, "prompt"), inPadding("text", `"hi"`, 3*4000))
+	add("POST", agent(nobody, "prompt"), inPadding("text", `"hi"`, 3*4000+1))
+	add("POST", agent(nobody, "prompt"), `{"text": "`+strings.Repeat("a", 4000)+`"}`)
+	add("POST", agent(nobody, "prompt"), `{"text": "`+strings.Repeat("a", 4001)+`"}`)
+	add("PUT", "/v1/map/positions", inPadding("zoom", "1", 256<<10))
+	add("PUT", "/v1/map/positions", inPadding("zoom", "1", 256<<10+1))
+	stash := func(n int) string {
+		ids := make([]string, n)
+		for i := range ids {
+			ids[i] = fmt.Sprintf(`"s%02d"`, i)
+		}
+		return `{"ids": [` + strings.Join(ids, ", ") + `]}`
+	}
+	add("POST", "/v1/stash", stash(16))
+	add("POST", "/v1/stash", stash(17))
 	return out
 }
 
