@@ -32,7 +32,7 @@ var sentinels = map[string]error{
 	"ErrNoReleaseKey": apperrors.ErrNoReleaseKey, "ErrNoListener": apperrors.ErrNoListener,
 	"ErrBadPairingCode": apperrors.ErrBadPairingCode, "ErrUnknownDevice": apperrors.ErrUnknownDevice,
 	"ErrInvalid": apperrors.ErrInvalid, "ErrRefused": apperrors.ErrRefused,
-	"ErrTypedPartly": apperrors.ErrTypedPartly,
+	"ErrTypedPartly":   apperrors.ErrTypedPartly,
 	"context.Canceled": context.Canceled, "context.DeadlineExceeded": context.DeadlineExceeded,
 }
 
