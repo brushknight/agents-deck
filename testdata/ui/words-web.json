@@ -1,0 +1,196 @@
+{
+  "now": "2026-11-24T14:12:00Z",
+  "agents": {
+    "starting": {
+      "tileMeta": "starting…",
+      "pillText": "starting",
+      "mapTip": {
+        "state": "idle",
+        "word": "starting",
+        "line": ""
+      }
+    },
+    "running-edit": {
+      "tileMeta": "edit · 41% ctx",
+      "pillText": "running · 38m",
+      "mapTip": {
+        "state": "working",
+        "word": "working",
+        "line": "parser/tabs.go"
+      }
+    },
+    "running-thinking": {
+      "tileMeta": "thinking · 10% ctx",
+      "pillText": "running · 5m",
+      "mapTip": {
+        "state": "working",
+        "word": "working",
+        "line": "thinking"
+      }
+    },
+    "running-webfetch": {
+      "tileMeta": "web · 25% ctx",
+      "pillText": "running · 2m",
+      "mapTip": {
+        "state": "working",
+        "word": "working",
+        "line": "https://example.com/spec"
+      }
+    },
+    "running-task": {
+      "tileMeta": "agent · 60% ctx",
+      "pillText": "running · 12m",
+      "mapTip": {
+        "state": "working",
+        "word": "working",
+        "line": "Review the cache layer"
+      }
+    },
+    "running-subagents": {
+      "tileMeta": "3 subagents · 70% ctx",
+      "pillText": "running · 20m",
+      "mapTip": {
+        "state": "working",
+        "word": "working",
+        "line": "3 subagents working"
+      }
+    },
+    "waiting-no-prompt": {
+      "tileMeta": "needs input",
+      "pillText": "needs you · 3m",
+      "mapTip": {
+        "state": "waiting",
+        "word": "waiting",
+        "line": ""
+      }
+    },
+    "waiting-permission": {
+      "tileMeta": "allow run command?",
+      "pillText": "needs you · 3m",
+      "mapTip": {
+        "state": "waiting",
+        "word": "waiting",
+        "line": "Run this command? make deploy"
+      }
+    },
+    "waiting-permission-bare": {
+      "tileMeta": "allow?",
+      "pillText": "needs you · 1m",
+      "mapTip": {
+        "state": "waiting",
+        "word": "waiting",
+        "line": "Allow this edit?"
+      }
+    },
+    "waiting-question-options": {
+      "tileMeta": "pick 1 of 3",
+      "pillText": "store · question 1 of 2",
+      "mapTip": {
+        "state": "waiting",
+        "word": "waiting",
+        "line": "Pick the store for sessions"
+      }
+    },
+    "waiting-question-no-options": {
+      "tileMeta": "pick 1 of 0",
+      "pillText": "needs you · 2m",
+      "mapTip": {
+        "state": "waiting",
+        "word": "waiting",
+        "line": "What should the flag be called?"
+      }
+    },
+    "waiting-free-text": {
+      "tileMeta": "needs input",
+      "pillText": "needs you · 7m",
+      "mapTip": {
+        "state": "waiting",
+        "word": "waiting",
+        "line": "Tell me more about the audience"
+      }
+    },
+    "idle-5m": {
+      "tileMeta": "done · 5m ago",
+      "pillText": "idle · 5m",
+      "mapTip": {
+        "state": "idle",
+        "word": "idle",
+        "line": "Run the tests"
+      }
+    },
+    "idle-3h": {
+      "tileMeta": "idle · 3h",
+      "pillText": "idle · 3h",
+      "mapTip": {
+        "state": "idle",
+        "word": "idle",
+        "line": "Update the README"
+      }
+    },
+    "idle-30h": {
+      "tileMeta": "idle · 30h",
+      "pillText": "idle · 30h",
+      "mapTip": {
+        "state": "idle",
+        "word": "idle",
+        "line": "Try the new layout"
+      }
+    },
+    "hungry": {
+      "tileMeta": "hungry · feed me",
+      "pillText": "hungry · 3m",
+      "mapTip": {
+        "state": "check",
+        "word": "check",
+        "line": "Fixed: empty input now returns early."
+      }
+    },
+    "exited-3h": {
+      "tileMeta": "exited · 3h ago",
+      "pillText": "exited · 3h",
+      "mapTip": null
+    },
+    "exited-30h": {
+      "tileMeta": "exited · 30h ago",
+      "pillText": "exited · 30h",
+      "mapTip": null
+    },
+    "exited-resumable": {
+      "tileMeta": "ended · resumable",
+      "pillText": "exited · 2d",
+      "mapTip": null
+    },
+    "exited-lost": {
+      "tileMeta": "lost with tmux",
+      "pillText": "lost with tmux · 1h",
+      "mapTip": null
+    },
+    "error": {
+      "tileMeta": "api 529 overloaded · retrying",
+      "pillText": "error · 3m",
+      "mapTip": {
+        "state": "error",
+        "word": "error",
+        "line": "api 529 overloaded · retrying"
+      }
+    },
+    "error-no-message": {
+      "tileMeta": "error",
+      "pillText": "error · 3m",
+      "mapTip": {
+        "state": "error",
+        "word": "error",
+        "line": ""
+      }
+    },
+    "status-unknown": {
+      "tileMeta": "paused",
+      "pillText": "paused",
+      "mapTip": {
+        "state": "idle",
+        "word": "idle",
+        "line": ""
+      }
+    }
+  }
+}

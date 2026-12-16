@@ -2,6 +2,16 @@ import 'package:agents_deck_ui/agents_deck_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:agents_deck_ui/src/atoms/eyebrow.dart';
+import 'package:agents_deck_ui/src/atoms/fit_name.dart';
+import 'package:agents_deck_ui/src/atoms/segment_bar.dart';
+import 'package:agents_deck_ui/src/atoms/status_pill.dart';
+import 'package:agents_deck_ui/src/molecules/agent_mascot.dart';
+import 'package:agents_deck_ui/src/molecules/answer_option.dart';
+import 'package:agents_deck_ui/src/molecules/level_bar.dart';
+import 'package:agents_deck_ui/src/rules/press_flash.dart';
+import 'package:agents_deck_ui/src/tokens/page_colors.dart';
+
 import 'pets_page_test.dart' show petsPageState;
 
 /// The kit: every reusable widget of the package drawn once, on its own, so a
@@ -22,6 +32,7 @@ void main() {
     final hungry = byTitle['search-index']!;
     final egg = byTitle['api-tests']!;
     final work = state.limits.firstWhere((l) => l.name == 'work');
+    final noPets = FakeAgentsSource.demo().snapshot.value.state!;
 
     Widget item(String name, double width, double height, Widget child) =>
         SizedBox(
@@ -43,7 +54,7 @@ void main() {
       AgentTile(agent: a, state: state, onOpen: (_, _, _) {}),
     );
 
-    tester.view.physicalSize = const Size(720, 1460);
+    tester.view.physicalSize = const Size(720, 2080);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -227,11 +238,108 @@ void main() {
                   item(
                     'SubagentRows',
                     420,
-                    SubagentRows.rowHeight * 2,
-                    SubagentRows(
-                      subagents: working.subagents,
-                      body: DeckHud.accent,
-                      cut: DeckHud.bg,
+                    64,
+                    SubagentRows(subagents: working.subagents),
+                  ),
+                  item(
+                    'StatusPill',
+                    360,
+                    30,
+                    const Row(
+                      children: [
+                        StatusPill(
+                          'working · 38m',
+                          fill: DeckHud.ink,
+                          ink: DeckHud.bg,
+                        ),
+                        SizedBox(width: 12),
+                        StatusPill(
+                          'idle · 1h',
+                          fill: PageColors.clear,
+                          ink: PageColors.muted,
+                          outline: PageColors.rule,
+                        ),
+                      ],
+                    ),
+                  ),
+                  item(
+                    'Eyebrow',
+                    300,
+                    22,
+                    const Eyebrow('doing now', PageColors.muted, tail: 'bash'),
+                  ),
+                  item('SegmentBar', 320, 13, const SegmentBar(0.41)),
+                  item('SegmentBar · hot', 320, 13, const SegmentBar(0.9)),
+                  item(
+                    'LevelBar',
+                    150,
+                    6,
+                    const LevelBar(
+                      0.62,
+                      width: 150,
+                      height: 6,
+                      fill: PageColors.level,
+                      track: PageColors.track,
+                    ),
+                  ),
+                  item(
+                    'FitName',
+                    300,
+                    60,
+                    const FitName(
+                      'checkout-api',
+                      color: DeckHud.ink,
+                      size: 56,
+                      smallest: 34,
+                    ),
+                  ),
+                  item(
+                    'AgentMascot · critter',
+                    144,
+                    132,
+                    AgentMascot(
+                      agent: noPets.agents.first,
+                      state: noPets,
+                      onTap: () {},
+                    ),
+                  ),
+                  item(
+                    'AgentMascot · pet, boxed',
+                    144,
+                    132,
+                    AgentMascot(agent: asking, state: state, boxed: true),
+                  ),
+                  item(
+                    'AnswerOption · permission',
+                    320,
+                    64,
+                    ColoredBox(
+                      color: DeckHud.accent,
+                      child: AnswerOption.permission(
+                        option: const AgentOption(
+                          key: '1',
+                          label: 'yes',
+                          primary: true,
+                        ),
+                        flash: const FlashState(),
+                        busy: false,
+                        closing: false,
+                        onTap: () {},
+                      ),
+                    ),
+                  ),
+                  item(
+                    'AnswerOption · question',
+                    320,
+                    74,
+                    AnswerOption.question(
+                      option: const AgentOption(
+                        key: '2',
+                        label: 'plain SVG: no new dependency',
+                      ),
+                      selected: false,
+                      busy: false,
+                      onTap: () {},
                     ),
                   ),
                   item(

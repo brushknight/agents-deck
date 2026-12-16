@@ -47,7 +47,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  final card = find.byKey(const Key('agent-pets-card'));
+  final card = find.byKey(const Key('agent-card'));
 
   void checkMenuBarRules(WidgetTester tester, String what) {
     expect(card, findsOneWidget, reason: what);

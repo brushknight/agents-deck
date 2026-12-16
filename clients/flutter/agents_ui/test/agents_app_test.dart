@@ -98,22 +98,28 @@ void main() {
     await _pumpApp(tester, FakeAgentsSource.demo());
     await _open(tester, 'checkout-api');
 
-    expect(find.text('doing now'), findsOneWidget);
-    expect(find.text('running · 38m'), findsOneWidget);
-    expect(find.text('410k / 1m'), findsOneWidget);
+    expect(find.byKey(const Key('agent-doing')), findsOneWidget);
+    expect(find.text('WORKING · 38M'), findsOneWidget);
+    expect(find.byKey(const Key('agent-context')), findsOneWidget);
     expect(find.text('41%'), findsOneWidget);
-    expect(find.text('84k'), findsOneWidget);
-    expect(find.text('3.1m'), findsOneWidget);
-    expect(find.text('\$4.12'), findsOneWidget);
-    expect(find.text('opus 5.5 · ~/dev/checkout-api · main'), findsOneWidget);
+    expect(
+      find.text('claude code · opus 5.5 · ~/dev/checkout-api · main'),
+      findsOneWidget,
+    );
     expect(find.text('workstation'), findsOneWidget);
     expect(find.byKey(const Key('agent-interrupt')), findsOneWidget);
+    // The four numbers are the browser's: not on this page.
+    for (final gone in ['tokens out', 'cache read', 'turns', '\$4.12']) {
+      expect(find.textContaining(gone), findsNothing, reason: gone);
+    }
+    // Nor the clock: the status chip says how long.
+    expect(find.byType(HudClock), findsNothing);
     expect(tester.takeException(), isNull);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('doing now'), findsNothing);
+    expect(find.byKey(const Key('agent-doing')), findsNothing);
   });
 
   testWidgets('the card says when the agent was last active', (tester) async {
@@ -130,15 +136,17 @@ void main() {
     }
     await _pumpApp(tester, FakeAgentsSource.fromState(fixture));
     await _open(tester, 'checkout-api');
-    expect(find.text('last active 3h ago'), findsOneWidget);
-    expect(find.text('last prompt'), findsOneWidget);
+    expect(find.text('LAST PROMPT · 3H AGO'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    // Not known: no line at all.
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pump(const Duration(milliseconds: 400));
+    // Not known: the label alone.
+    await tester.pumpWidget(const SizedBox());
+    await _pumpApp(tester, FakeAgentsSource.fromState(fixture));
     await _open(tester, 'billing-jobs');
-    expect(find.byKey(const Key('agent-last-active')), findsNothing);
+    expect(
+      find.textContaining(RegExp(r'^LAST (PROMPT|ANSWER)$')),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -159,8 +167,7 @@ void main() {
       }
       await _pumpApp(tester, FakeAgentsSource.fromState(fixture));
       await _open(tester, 'docs-site'); // idle
-      expect(find.text('last answer'), findsOneWidget);
-      expect(find.text('answered 7m ago'), findsOneWidget);
+      expect(find.text('LAST ANSWER · 7M AGO'), findsOneWidget);
       expect(
         find.text('Rewrote the install guide for the new CLI.'),
         findsOneWidget,
@@ -182,7 +189,7 @@ void main() {
     }
     await _pumpApp(tester, FakeAgentsSource.fromState(fixture));
     await _open(tester, 'checkout-api');
-    expect(find.text('last prompt'), findsOneWidget);
+    expect(find.textContaining('LAST PROMPT'), findsOneWidget);
     expect(find.byKey(const Key('agent-last-prompt')), findsOneWidget);
     expect(find.text('Done before.'), findsNothing);
   });
@@ -192,7 +199,7 @@ void main() {
   ) async {
     await _pumpApp(tester, FakeAgentsSource.demo());
     await _open(tester, 'checkout-api');
-    expect(find.text('doing now'), findsOneWidget);
+    expect(find.byKey(const Key('agent-doing')), findsOneWidget);
     expect(find.byKey(const Key('agent-back')), findsOneWidget);
   });
 
@@ -213,11 +220,11 @@ void main() {
     );
     await tester.pump();
     await _open(tester, 'checkout-api');
-    expect(find.text('doing now'), findsOneWidget);
+    expect(find.byKey(const Key('agent-doing')), findsOneWidget);
     await tester.tap(find.byKey(const Key('agent-back')));
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('doing now'), findsNothing);
+    expect(find.byKey(const Key('agent-doing')), findsNothing);
   });
 
   testWidgets('a free cell adds a hand-started session into that cell', (
@@ -241,7 +248,7 @@ void main() {
     // It's on the deck now, watched: no answering, a "remove from deck".
     expect(find.text('notes cleanup'), findsOneWidget);
     await _open(tester, 'notes cleanup');
-    expect(find.text('remove from deck'), findsOneWidget);
+    expect(find.text('REMOVE FROM DECK'), findsOneWidget);
     expect(find.byKey(const Key('agent-interrupt')), findsNothing);
   });
 
@@ -277,7 +284,7 @@ void main() {
     await tester.tap(find.byKey(const Key('hat-done')));
     await tester.pump();
     expect(find.byKey(const Key('hat-picker')), findsNothing);
-    expect(find.text('doing now'), findsOneWidget);
+    expect(find.byKey(const Key('agent-doing')), findsOneWidget);
   });
 
   testWidgets('idle and error cards: no interrupt, error message shown', (
@@ -285,7 +292,7 @@ void main() {
   ) async {
     await _pumpApp(tester, FakeAgentsSource.demo());
     await _open(tester, 'docs-site');
-    expect(find.text('hungry · 12m'), findsOneWidget);
+    expect(find.text('HUNGRY · 12M'), findsOneWidget);
     expect(find.text('rewrite install guide'), findsOneWidget);
     expect(find.byKey(const Key('agent-interrupt')), findsNothing);
     expect(find.byKey(const Key('agent-focus')), findsOneWidget);
@@ -299,13 +306,13 @@ void main() {
     await _pumpApp(tester, source);
     await _open(tester, 'infra-network');
 
-    expect(find.text('run this command?'), findsOneWidget);
+    expect(find.text('Run this command?'), findsOneWidget);
     expect(
-      find.text('terraform apply -target=module.staging_net'),
+      find.text(r'$ terraform apply -target=module.staging_net'),
       findsOneWidget,
     );
     expect(find.text('bash · ~/dev/infra-network/terraform'), findsOneWidget);
-    expect(find.text('needs you · 2m'), findsOneWidget);
+    expect(find.text('NEEDS YOU · 2M'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.byKey(const Key('agent-option-2')));
@@ -325,7 +332,7 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 600)); // hold -> close
     await tester.pump(const Duration(milliseconds: 300)); // morph back
-    expect(find.text('run this command?'), findsNothing);
+    expect(find.text('Run this command?'), findsNothing);
     expect(find.byType(AgentTile), findsNWidgets(11));
     // The tile followed the answer: infra-network is working again.
     expect(find.text('allow bash?'), findsNothing);
@@ -365,7 +372,7 @@ void main() {
     await tester.pump();
     expect(find.text('timed out'), findsOneWidget);
     expect(
-      find.text('run this command?'),
+      find.text('Run this command?'),
       findsOneWidget,
       reason: 'stays open',
     );
@@ -380,7 +387,7 @@ void main() {
     await _open(tester, 'auth-flow');
 
     expect(
-      find.text('which session strategy should the login flow use?'),
+      find.text('Which session strategy should the login flow use?'),
       findsOneWidget,
     );
     expect(find.text('rotating refresh tokens'), findsOneWidget);
@@ -388,13 +395,13 @@ void main() {
       find.text('short access token, refresh rotates on use'),
       findsOneWidget,
     );
-    expect(find.text('send 1'), findsOneWidget);
+    expect(find.text('SEND 1'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.byKey(const Key('agent-option-3')));
     await tester.pump();
     expect(source.calls, isEmpty, reason: 'selecting does not send');
-    expect(find.text('send 3'), findsOneWidget);
+    expect(find.text('SEND 3'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('agent-send')));
     await tester.pump();
@@ -405,7 +412,7 @@ void main() {
     });
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('send 3'), findsNothing);
+    expect(find.text('SEND 3'), findsNothing);
   });
 
   testWidgets('question form: one step at a time, ticks, stays open', (
@@ -454,20 +461,23 @@ void main() {
     await _pumpApp(tester, source);
     await _open(tester, 'auth-flow');
 
-    expect(find.text('store · question 1 of 2'), findsOneWidget);
+    expect(find.text('IT ASKS · STORE · QUESTION 1 OF 2'), findsOneWidget);
     await tester.tap(find.byKey(const Key('agent-send')));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     // Still on the card: the next step, with its tick and "next" preselected.
-    expect(find.text('which checks?'), findsOneWidget);
-    expect(find.text('checks · question 2 of 2 · pick any'), findsOneWidget);
+    expect(find.text('Which checks?'), findsOneWidget);
+    expect(
+      find.text('IT ASKS · CHECKS · QUESTION 2 OF 2 · PICK ANY'),
+      findsOneWidget,
+    );
     expect(find.byKey(const Key('agent-option-2-ticked')), findsOneWidget);
     expect(find.byKey(const Key('agent-option-1-ticked')), findsNothing);
-    expect(find.text('send 3'), findsOneWidget);
+    expect(find.text('SEND 3'), findsOneWidget);
     await tester.tap(find.byKey(const Key('agent-send')));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('submit these answers?'), findsOneWidget);
+    expect(find.text('Submit these answers?'), findsOneWidget);
     expect(source.calls.map((c) => c.$3?['key']), ['1', '3']);
     expect(source.calls.map((c) => c.$3?['promptId']), ['p19', 'p20']);
   });
@@ -479,7 +489,7 @@ void main() {
     await tester.tap(find.byKey(const Key('agent-focus')));
     await tester.pump();
     _expectCall(source.calls.last, 'focus', 'k3f9a2', null);
-    expect(find.text('opened'), findsOneWidget);
+    expect(find.text('OPENED'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 500));
 
     await tester.tap(find.byKey(const Key('agent-interrupt')));
@@ -499,12 +509,12 @@ void main() {
     expect(find.byKey(const Key('agent-interrupt')), findsNothing);
     await tester.tap(find.byKey(const Key('agent-remove')));
     await tester.pump();
-    expect(find.text('tap again to stop'), findsOneWidget);
+    expect(find.text('TAP AGAIN TO STOP'), findsOneWidget);
     expect(source.calls.where((c) => c.$1 == 'dismiss'), isEmpty);
 
     // The confirmation lapses on its own.
     await tester.pump(const Duration(seconds: 4));
-    expect(find.text('stop'), findsOneWidget);
+    expect(find.text('STOP'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('agent-remove')));
     await tester.pump();
@@ -530,7 +540,7 @@ void main() {
     await _pumpApp(tester, source);
     await _open(tester, 'search-index');
     expect(find.byKey(const Key('agent-focus')), findsNothing);
-    expect(find.text('remove'), findsOneWidget);
+    expect(find.text('REMOVE'), findsOneWidget);
     await tester.tap(find.byKey(const Key('agent-remove')));
     await tester.pump();
     _expectCall(source.calls.last, 'dismiss', 'h4ptic', null);
@@ -622,23 +632,27 @@ void main() {
     expect(find.text('×3'), findsOneWidget);
   });
 
-  testWidgets('the card shows each subagent on its own row, with a count', (
+  testWidgets('the card shows its subagents under the command, with a count', (
     tester,
   ) async {
     await _pumpApp(tester, FakeAgentsSource.demo());
     await _open(tester, 'checkout-api');
 
-    expect(find.text('3 subagents'), findsOneWidget);
-    for (final (id, title) in [
-      ('a1f3c9', 'map the payment retry paths'),
-      ('b72e01', 'write tests for refunds'),
-      ('c90d4a', 'check the webhook docs'),
+    expect(find.text('3 SUBAGENTS'), findsOneWidget);
+    // Two rows under the command at most: the last prompt keeps its room.
+    for (final (id, title, shown) in [
+      ('a1f3c9', 'map the payment retry paths', true),
+      ('b72e01', 'write tests for refunds', true),
+      ('c90d4a', 'check the webhook docs', false),
     ]) {
       final row = find.byKey(Key('agent-subagent-$id'));
-      expect(row, findsOneWidget);
-      // A small critter and the task, in that row.
+      expect(row, shown ? findsOneWidget : findsNothing, reason: id);
+      if (!shown) continue;
       expect(
-        find.descendant(of: row, matching: find.byType(CritterSprite)),
+        find.descendant(
+          of: find.byKey(const Key('agent-command')),
+          matching: row,
+        ),
         findsOneWidget,
       );
       expect(
@@ -649,17 +663,17 @@ void main() {
         findsOneWidget,
       );
     }
-    // The rows are top to bottom, oldest first.
-    final ys = [
-      for (final id in ['a1f3c9', 'b72e01', 'c90d4a'])
-        tester.getTopLeft(find.byKey(Key('agent-subagent-$id'))).dy,
-    ];
-    expect(ys, orderedEquals([...ys]..sort()));
-    expect(find.byKey(const Key('agent-subagents-more')), findsNothing);
+    // Top to bottom, oldest first.
+    expect(
+      tester.getTopLeft(find.byKey(const Key('agent-subagent-a1f3c9'))).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const Key('agent-subagent-b72e01'))).dy,
+      ),
+    );
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('many subagents: the rows stop at four, "+N more" last', (
+  testWidgets('many subagents: two rows, the count says how many', (
     tester,
   ) async {
     final fixture = FakeAgentsSource.demo().toJson();
@@ -671,14 +685,13 @@ void main() {
     await _pumpApp(tester, FakeAgentsSource.fromState(fixture));
     await _open(tester, 'checkout-api');
 
-    expect(find.text('7 subagents'), findsOneWidget);
+    expect(find.text('7 SUBAGENTS'), findsOneWidget);
     for (var i = 0; i < 7; i++) {
       expect(
         find.byKey(Key('agent-subagent-s$i')),
-        i < 3 ? findsOneWidget : findsNothing,
+        i < 2 ? findsOneWidget : findsNothing,
       );
     }
-    expect(find.text('+4 more'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -691,11 +704,11 @@ void main() {
     await _pumpApp(tester, FakeAgentsSource.fromState(fixture));
     await _open(tester, 'checkout-api');
 
-    expect(find.text('1 subagent'), findsOneWidget);
+    expect(find.text('1 SUBAGENT'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const Key('agent-subagent-x1')),
-        matching: find.text('Explore', findRichText: true),
+        matching: find.textContaining('Explore', findRichText: true),
       ),
       findsOneWidget,
     );
@@ -719,7 +732,7 @@ void main() {
     expect(find.byType(HungryStripes), findsOneWidget);
     await _open(tester, 'docs-site');
     // One label for the terminal, hungry or not.
-    expect(find.text('open in terminal'), findsOneWidget);
+    expect(find.text('OPEN IN TERMINAL'), findsOneWidget);
     expect(find.text('hungry · feed me'), findsWidgets);
     // The daemon clears it once its terminal has been looked at.
     final json = source.toJson();
@@ -728,7 +741,7 @@ void main() {
     )['unseen'] = false;
     source.load(json);
     await tester.pump();
-    expect(find.text('open in terminal'), findsOneWidget);
+    expect(find.text('OPEN IN TERMINAL'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 500));
   });
 
@@ -738,7 +751,7 @@ void main() {
     final source = FakeAgentsSource.demo();
     await _pumpApp(tester, source);
     await _open(tester, 'docs-site');
-    expect(find.text('hungry · 12m'), findsOneWidget);
+    expect(find.text('HUNGRY · 12M'), findsOneWidget);
 
     // A permission prompt appears on the open agent: layout swaps in place.
     final json = source.toJson();
@@ -759,7 +772,7 @@ void main() {
     };
     source.load(json);
     await tester.pump();
-    expect(find.text('edit this file?'), findsOneWidget);
+    expect(find.text('Edit this file?'), findsOneWidget);
 
     (json['agents'] as List).removeWhere((a) => (a as Map)['id'] == 'd0cs1t');
     source.load(json);
@@ -904,23 +917,28 @@ void main() {
     final source = _twoAccounts();
     await _pumpApp(tester, source);
     await _open(tester, 'checkout-api');
-    expect(find.byKey(const Key('agent-account')), findsOneWidget);
+    // A working agent: its account at the end of the last prompt's row.
+    expect(find.byKey(const Key('agent-account-name')), findsOneWidget);
     expect(find.text('personal'), findsOneWidget);
+    // One line over the buttons: what it does, and the button.
+    final line = find.byKey(const Key('agent-handoff'));
+    expect(line, findsOneWidget);
     expect(
-      find.text('stops it and continues the conversation in work'),
-      findsOneWidget,
+      tester.getRect(line).bottom,
+      lessThan(tester.getRect(find.byKey(const Key('agent-focus'))).top),
     );
-    expect(find.text('continue on work'), findsOneWidget);
-    expect(find.text('continue on personal'), findsNothing);
+    expect(find.text('stops it, continues in work'), findsOneWidget);
+    expect(find.text('CONTINUE ON WORK'), findsOneWidget);
+    expect(find.text('CONTINUE ON PERSONAL'), findsNothing);
 
     await tester.tap(find.byKey(const Key('agent-handoff-work')));
     await tester.pump();
-    expect(find.text('tap again'), findsOneWidget);
+    expect(find.text('TAP AGAIN'), findsOneWidget);
     expect(source.calls.where((c) => c.$1 == 'handoff'), isEmpty);
 
     // The confirmation lapses on its own.
     await tester.pump(const Duration(seconds: 4));
-    expect(find.text('continue on work'), findsOneWidget);
+    expect(find.text('CONTINUE ON WORK'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('agent-handoff-work')));
     await tester.pump();
@@ -929,7 +947,7 @@ void main() {
     _expectCall(source.calls.last, 'handoff', 'k3f9a2', {'account': 'work'});
     // The same agent comes back in the other account: the card follows.
     expect(find.text('work'), findsOneWidget);
-    expect(find.text('continue on personal'), findsOneWidget);
+    expect(find.text('CONTINUE ON PERSONAL'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
   });
@@ -939,7 +957,7 @@ void main() {
     await _pumpApp(tester, source);
     await _open(tester, 'search-index');
     expect(
-      find.text('starts a copy in work; this terminal keeps running'),
+      find.text('starts a copy in work, this terminal keeps running'),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const Key('agent-handoff-work')));
@@ -975,6 +993,38 @@ void main() {
     await _open(tester, 'mobile-app'); // claude, no account
     expect(find.byKey(const Key('agent-handoff-work')), findsNothing);
     expect(find.byKey(const Key('agent-account')), findsNothing);
+  });
+
+  testWidgets('one account: no line to continue elsewhere', (tester) async {
+    final fixture = FakeAgentsSource.demo().toJson();
+    for (final a in (fixture['agents'] as List).cast<Map<String, dynamic>>()) {
+      if (a['id'] == 'k3f9a2' || a['id'] == 'h4ptic') {
+        a['account'] = {'name': 'personal', 'color': 'teal'};
+      }
+    }
+    final source = FakeAgentsSource.fromState(fixture)
+      ..accountList.add(
+        const AgentAccount(name: 'personal', color: 'teal', isDefault: true),
+      );
+    for (final title in ['checkout-api', 'search-index']) {
+      await tester.pumpWidget(const SizedBox());
+      await _pumpApp(tester, source);
+      await _open(tester, title);
+      expect(find.byKey(const Key('agent-handoff')), findsNothing);
+      expect(find.byKey(const Key('agent-handoff-note')), findsNothing);
+      expect(find.textContaining('CONTINUE ON'), findsNothing);
+      // Nor which account: there is only the one.
+      expect(find.byKey(const Key('agent-account-name')), findsNothing);
+    }
+    // A second account: the line is there, on an idle agent too.
+    source.accountList.add(const AgentAccount(name: 'work', color: 'yellow'));
+    await tester.pumpWidget(const SizedBox());
+    await _pumpApp(tester, source);
+    await _open(tester, 'search-index');
+    expect(find.byKey(const Key('agent-handoff')), findsOneWidget);
+    expect(find.text('stops it, continues in work'), findsOneWidget);
+    expect(find.byKey(const Key('agent-account')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   test('fixture copy under test/fixtures matches the demo fleet ids', () {

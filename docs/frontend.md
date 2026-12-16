@@ -214,3 +214,11 @@ When a pull request changes what you see on purpose, make the new baselines on C
 `npx playwright test --update-snapshots` and uploads `e2e/baselines` as an artifact, download it with
 `gh run download`, commit the images in their own commit, and remove the step. When a check fails, the
 job uploads the report with the expected, actual and difference images.
+
+## Status words
+
+The web dashboard and the Flutter deck each have their own status words today (`deck-core.js` and the
+map's tooltip; `agents_model.dart`). `testdata/ui` holds one set of agents and what each stack says for
+them, and a Node test (`clients/web/unit`) and a Dart test (`status_words_test.dart`) check that the
+code still says that. Until both stacks use one set of words, a change to a status word updates its
+stack's file in the same pull request (see `testdata/ui/README.md`).
