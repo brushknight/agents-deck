@@ -1,7 +1,4 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:agents_deck_ui/agents_deck_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -16,14 +13,6 @@ class _ParkedClock extends CritterClock {
 /// Every critter pose (rows) at successive moments of its animation (columns):
 ///   flutter test --update-goldens test/agents_critter_golden_test.dart
 void main() {
-  setUpAll(() async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    final data = File('fonts/ShareTechMono-Regular.ttf').readAsBytesSync();
-    final loader = FontLoader('packages/agents_deck_ui/ShareTechMono')
-      ..addFont(Future.value(ByteData.view(data.buffer)));
-    await loader.load();
-  });
-
   testWidgets('critter poses sheet', (tester) async {
     const poses = CritterPose.values;
     final rows = [

@@ -6,6 +6,8 @@ library;
 
 import 'dart:convert';
 
+import 'data/model/clock.dart';
+
 /// Agent lifecycle as reported by the daemon. [unknown] covers statuses a
 /// newer daemon may add; it renders like [idle].
 enum AgentStatus { starting, running, waiting, idle, error, exited, unknown }
@@ -826,7 +828,7 @@ String resetText(DateTime t, [DateTime? now]) {
     'dec',
   ];
   final l = t.toLocal();
-  final n = (now ?? DateTime.now()).toLocal();
+  final n = (now ?? deckNow()).toLocal();
   String two(int v) => v.toString().padLeft(2, '0');
   final hm = '${two(l.hour)}:${two(l.minute)}';
   if (l.year == n.year && l.month == n.month && l.day == n.day) return hm;
@@ -846,7 +848,7 @@ class AgentsState {
   }) : agents = List.unmodifiable(
          [...agents]..sort((a, b) => a.slot.compareTo(b.slot)),
        ),
-       receivedAt = receivedAt ?? DateTime.now();
+       receivedAt = receivedAt ?? deckNow();
 
   /// Each account's usage limits (empty: nothing reported yet, or an older
   /// service). Only the sets with something to show.
@@ -950,7 +952,7 @@ class AgentsState {
   /// "Now" on the daemon's clock: its timestamp at send time plus however
   /// long ago that was here. Falls back to the local clock.
   DateTime serverNow([DateTime? localNow]) {
-    final now = localNow ?? DateTime.now();
+    final now = localNow ?? deckNow();
     final t = server.time;
     if (t == null) return now;
     return t.add(now.difference(receivedAt));

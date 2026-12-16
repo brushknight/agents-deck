@@ -151,10 +151,21 @@ boundaries do it. Until then the rules here hold by review.
   baselines below are committed). It lists every
   golden or screenshot that changed, names the variant that won when two copies merge and why, and lists
   where it differs from the board.
-- **Goldens and screenshots are the baseline.** Flutter goldens live in `test/goldens/`; today their
-  tests run only with `--update-goldens`, and they become checks during 0.8.0. Web screenshots live in
-  `clients/web/e2e/baselines` and are checked in CI (see "Web screenshots"). A changed baseline is
-  regenerated in its own commit, so the review sees the images change on their own.
+- **Goldens and screenshots are the baseline.** Flutter goldens live in `test/goldens/` and every
+  `flutter test` checks them. Web screenshots live in `clients/web/e2e/baselines` and the `web` job in
+  CI checks them (see "Web screenshots"). A changed baseline is regenerated in its own commit
+  (`flutter test --update-goldens`; for the web, on CI), so the review sees the images change on their
+  own.
+- **How the Flutter goldens compare.** `test/flutter_test_config.dart` in both packages runs
+  `test/support/deck_goldens.dart` in the deck UI package before every test file: it loads the three
+  bundled fonts, pins the clock (`deckNow`, a Tuesday at 14:12 local time) and sets the comparator. A
+  pixel counts as changed when a channel is off by more than 8 of 255; a golden fails when more than
+  16 pixels changed or the size differs. That absorbs anti-aliasing that differs between machines;
+  moving a widget by 1 px changes every pixel along its edges and always fails. Failure images go to
+  `test/failures/` (not committed).
+- **The kit golden** (`test/goldens/kit.png`) draws every reusable widget of the deck UI package once,
+  outside any screen. A move that changes one widget shows there even when no screen golden covers it.
+  A new reusable widget gets a place in the kit.
 - **Screenshots come from the demo deck only**: `agentctl serve --demo` in a fresh data folder, never a
   real deck or real sessions.
 - Run `flutter analyze && flutter test` in both Flutter packages, and `go vet ./... && go test ./...` in

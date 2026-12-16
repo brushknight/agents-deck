@@ -159,5 +159,5 @@ or a loopback port with a token only your user can read) on both sides.
 
 ```bash
 flutter analyze && flutter test
-flutter test --update-goldens   # redraws test/goldens/ (the golden tests only run then)
+flutter test --update-goldens   # redraws test/goldens/ after a change you meant (plain flutter test checks them)
 ```

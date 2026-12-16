@@ -2,7 +2,7 @@ import 'package:agents_deck_ui/agents_deck_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'pets_page_test.dart' show loadPageFonts, petsPageState;
+import 'pets_page_test.dart' show petsPageState;
 
 /// Usage limits on the wall panel: the header line, out tiles, the agent
 /// page's usage row. Goldens:
@@ -11,7 +11,6 @@ void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     debugAgentsSetupHostname = 'panel';
-    await loadPageFonts();
   });
 
   AgentsState state(String scenario) => AgentsState.fromJson(
@@ -112,7 +111,6 @@ void main() {
   }
 
   Future<void> golden(WidgetTester tester, String name) async {
-    if (!autoUpdateGoldenFiles) return;
     await expectLater(
       find.byType(AgentsApp),
       matchesGoldenFile('goldens/usage-$name.png'),

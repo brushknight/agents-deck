@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'data/model/clock.dart';
 import 'theme.dart';
 
 /// A tap target that rebuilds with `pressed` while a finger or the mouse is
@@ -115,9 +116,9 @@ class HudClock extends StatefulWidget {
 }
 
 class _HudClockState extends State<HudClock> {
-  late DateTime _shown = DateTime.now();
+  late DateTime _shown = deckNow();
   late final Timer _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-    final now = DateTime.now();
+    final now = deckNow();
     if (now.minute != _shown.minute || now.hour != _shown.hour) {
       setState(() => _shown = now);
     }

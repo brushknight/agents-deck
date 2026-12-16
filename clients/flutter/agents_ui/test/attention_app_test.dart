@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:agents_deck_ui/agents_deck_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -12,15 +10,6 @@ void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     debugAgentsSetupHostname = 'panel';
-    for (final (family, file) in [
-      ('RobotoMono', 'RobotoMono.ttf'),
-      ('ShareTechMono', 'ShareTechMono-Regular.ttf'),
-    ]) {
-      final data = File('fonts/$file').readAsBytesSync();
-      final loader = FontLoader('packages/agents_deck_ui/$family')
-        ..addFont(Future.value(ByteData.view(data.buffer)));
-      await loader.load();
-    }
   });
 
   Future<void> pump(WidgetTester tester, AgentsSource source) async {

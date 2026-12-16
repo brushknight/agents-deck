@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:agents_deck_ui/agents_deck_ui.dart';
@@ -13,15 +11,6 @@ void main() {
     TestWidgetsFlutterBinding.ensureInitialized();
     // Never bake the developer machine's hostname into the PNGs.
     debugAgentsSetupHostname = 'panel';
-    for (final (family, file) in [
-      ('RobotoMono', 'RobotoMono.ttf'),
-      ('ShareTechMono', 'ShareTechMono-Regular.ttf'),
-    ]) {
-      final data = File('fonts/$file').readAsBytesSync();
-      final loader = FontLoader('packages/agents_deck_ui/$family')
-        ..addFont(Future.value(ByteData.view(data.buffer)));
-      await loader.load();
-    }
   });
 
   Future<void> pumpBoard(WidgetTester tester, FakeAgentsSource source) async {
@@ -38,9 +27,7 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('agents grid golden', skip: !autoUpdateGoldenFiles, (
-    tester,
-  ) async {
+  testWidgets('agents grid golden', (tester) async {
     await pumpBoard(tester, FakeAgentsSource.demo());
     await expectLater(
       find.byType(AgentsApp),
@@ -48,9 +35,7 @@ void main() {
     );
   });
 
-  testWidgets('agents hat picker golden', skip: !autoUpdateGoldenFiles, (
-    tester,
-  ) async {
+  testWidgets('agents hat picker golden', (tester) async {
     await pumpBoard(tester, FakeAgentsSource.demo());
     await tester.tap(find.text('checkout-api'));
     await tester.pump(const Duration(milliseconds: 100));
@@ -63,9 +48,7 @@ void main() {
     );
   });
 
-  testWidgets('agents paged golden', skip: !autoUpdateGoldenFiles, (
-    tester,
-  ) async {
+  testWidgets('agents paged golden', (tester) async {
     final fixture = FakeAgentsSource.demo().toJson();
     final base = (fixture['agents'] as List).cast<Map<String, dynamic>>();
     await pumpBoard(
@@ -94,7 +77,7 @@ void main() {
     ('infra-network', 'agents-permission'),
     ('auth-flow', 'agents-question'),
   ]) {
-    testWidgets('$golden golden', skip: !autoUpdateGoldenFiles, (tester) async {
+    testWidgets('$golden golden', (tester) async {
       await pumpBoard(tester, FakeAgentsSource.demo());
       await tester.tap(find.text(title));
       await tester.pump(const Duration(milliseconds: 100));
@@ -119,9 +102,7 @@ void main() {
       ]);
   }
 
-  testWidgets('agents accounts grid golden', skip: !autoUpdateGoldenFiles, (
-    tester,
-  ) async {
+  testWidgets('agents accounts grid golden', (tester) async {
     await pumpBoard(tester, twoAccounts());
     await expectLater(
       find.byType(AgentsApp),
@@ -129,9 +110,7 @@ void main() {
     );
   });
 
-  testWidgets('agents accounts detail golden', skip: !autoUpdateGoldenFiles, (
-    tester,
-  ) async {
+  testWidgets('agents accounts detail golden', (tester) async {
     await pumpBoard(tester, twoAccounts());
     await tester.tap(find.text('checkout-api'));
     await tester.pump(const Duration(milliseconds: 100));
@@ -144,9 +123,7 @@ void main() {
 
   // The "Needs you" screen, one step left of the first page: the demo
   // fleet's busy agents after api-tests finished and left its spot empty.
-  testWidgets('agents attention golden', skip: !autoUpdateGoldenFiles, (
-    tester,
-  ) async {
+  testWidgets('agents attention golden', (tester) async {
     final source = FakeAgentsSource.demo();
     await pumpBoard(tester, source);
     final json = source.toJson();
@@ -167,9 +144,7 @@ void main() {
     );
   });
 
-  testWidgets('agents attention empty golden', skip: !autoUpdateGoldenFiles, (
-    tester,
-  ) async {
+  testWidgets('agents attention empty golden', (tester) async {
     final json = FakeAgentsSource.demo().toJson();
     for (final a in (json['agents'] as List).cast<Map<String, dynamic>>()) {
       if (a['status'] != 'error') a['status'] = 'idle';
@@ -185,9 +160,7 @@ void main() {
     );
   });
 
-  testWidgets('agents attention full golden', skip: !autoUpdateGoldenFiles, (
-    tester,
-  ) async {
+  testWidgets('agents attention full golden', (tester) async {
     final fixture = FakeAgentsSource.demo().toJson();
     final base = (fixture['agents'] as List).cast<Map<String, dynamic>>();
     final busy = [
@@ -217,9 +190,7 @@ void main() {
     );
   });
 
-  testWidgets('agents unpaired golden', skip: !autoUpdateGoldenFiles, (
-    tester,
-  ) async {
+  testWidgets('agents unpaired golden', (tester) async {
     final source = FakeAgentsSource.demo()
       ..setLink(AgentsLink.unconfigured, keepState: false);
     await pumpBoard(tester, source);
