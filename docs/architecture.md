@@ -259,6 +259,16 @@ What is in now: the bus, with these on it:
   (`infrastructure/boarddesk`). It reads Deck Link through `ports/out/boardlink`, which holds what the
   core knows of a link: the boards connected now, the registered ports and their state, an update over
   Wi-Fi as it goes, and the uplink and image rules; `internal/link` keeps those names as aliases.
+- the rest of the admin page that has a service of its own: agent restarts (`services/agent`,
+  `restart_page.go`: `AgentRestartPageCommand`, `IdleRestartPageCommand` and `restartget`, over
+  `controller.RestartLog`); MCP tokens and pairing codes (`services/device`, `page.go`: `mcpget`,
+  `tokencreate`, `tokenchange`, `paircode`); the CPU page (`services/cpu`: `cpuget`, `cpurelease` and
+  `cpuslow`, over `ports/out/cpumeter`, which `proc` and `infrastructure/cpuguard` answer); the status line
+  (`services/diagnostics`, `status.go`: `systemget`, over `deckfacts.StatusSource`); and the jobs
+  (`services/firmware`, `jobs_page.go`: `joblist`, `jobget`, and `eventswatch`, which lets the caller of
+  `GET /admin/v1/events` in once before the stream starts; the stream asks the status line as that
+  caller). All need `admin` and are marked `Local`. A token's secret and a pairing code are in the answer
+  that makes them and nowhere else: not in a refusal, an audit line or the log.
 - All of these need `admin` and are marked `Local`; the management API sends them as the caller its
   listener checked, and its listener writes their audit line (`server.Audited`), so each keeps one line.
 - Each listener builds the caller it checked, with its scope and surface (`Caller.Holding`): the unix
@@ -450,23 +460,20 @@ downloading and installing is `ports/out/installer`, with `internal/update` as t
 
 The rest of the admin page then sends commands and asks queries. The update page, the service controls
 and the Telegram bridges went first (M04a), then the USB ports and boards pages with their firmware
-checks, which no longer read `internal/link` (M04b). Still calling packages from `internal/admin`, and
-why:
+checks, which no longer read `internal/link` (M04b), then agent restarts, MCP tokens, pairing, the CPU
+page, the status line and the jobs (M04c). Still calling packages from `internal/admin`, and why:
 
 - the Bluetooth page's lists and its add job (`ble.go`): scan and add are commands already, the list of
   boards nearby and the job around a pairing are next;
 - the firmware catalogue (`GET /admin/v1/firmware`) and the agents and accounts list (`agents.go`),
   which have no query yet;
-- agent restarts (`restart.go`), MCP tokens (`mcp.go`), pairing a device (`pair`), the CPU page and the
-  status line (`SystemNow`), and the jobs list and its events: each has its service already (agent,
-  device, cpuguard, firmware) and becomes a query or command there (M04c);
-- the adapters the services reach this computer and the running service through: the settings `Host`
-  (`settingsHost`), the diagnostics report's `deckFacts`, the status of the service controls
-  (`adminLogin`, `adminCLI`, `adminFolder`, `adminTray`) and the boards desk's `Host` (`boardHost`).
-  The status line and the report read the desk's rows through one-line forwarders (`deviceRows`,
-  `portRows`). They are wiring, and stay until the composition root (`internal/app`);
+- the adapters the services read through (`deckFacts`, `statusFacts`, `cpuMeter`, `devicePage`,
+  `projectFile`, the settings `Host`), the service controls' (`adminLogin`, `adminCLI`, `adminFolder`,
+  `adminTray`) and the boards desk's `Host` (`boardHost`): they read the deck's fields and other
+  packages, so they go with the composition root. The status line and the report read the desk's rows
+  through one-line forwarders (`deviceRows`, `portRows`);
 - the demo wiring of `serve --demo` (`demo.go`, `demoble.go`): its made-up boards, ports, flasher,
-  release and Bluetooth; wiring too, until `internal/app`.
+  release and Bluetooth, wiring too, until the composition root.
 
 ### Tail: the composition root and the folder moves
 

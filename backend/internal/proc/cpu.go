@@ -2,14 +2,14 @@ package proc
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"os/exec"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/cpumeter"
 )
 
 // CPUBudget is what the service and its helpers may use, idle, averaged
@@ -24,12 +24,7 @@ var helperCPU = struct {
 }{by: map[string]*HelperUse{}}
 
 // HelperUse is one helper program's share.
-type HelperUse struct {
-	Program string        `json:"program"`
-	Runs    int           `json:"runs"`
-	CPU     time.Duration `json:"-"`
-	Percent float64       `json:"percent"` // of one core, over the report's span
-}
+type HelperUse = cpumeter.Helper
 
 func noteHelper(cmd *exec.Cmd) {
 	st := cmd.ProcessState
@@ -116,41 +111,10 @@ func (m *CPUMeter) add(s cpuSample) {
 }
 
 // CPUSpan is the use over one span of time, in percent of one core.
-type CPUSpan struct {
-	Minutes  float64     `json:"minutes"`
-	Percent  float64     `json:"percent"`  // the service and its helpers
-	Service  float64     `json:"service"`  // the service itself
-	Children float64     `json:"children"` // its helpers, all of them
-	Helpers  []HelperUse `json:"helpers"`  // the helpers it runs with a time limit, biggest first
-}
-
-// Line is the span in one line, for the log.
-func (s CPUSpan) Line() string {
-	var top []string
-	for i, h := range s.Helpers {
-		if i == 4 {
-			break
-		}
-		top = append(top, fmt.Sprintf("%s %.1f%% (%d runs)", h.Program, h.Percent, h.Runs))
-	}
-	line := fmt.Sprintf("%.1f%% over %.0f min (service %.1f%%, helpers %.1f%%)", s.Percent, s.Minutes, s.Service, s.Children)
-	if len(top) > 0 {
-		line += ": " + strings.Join(top, ", ")
-	}
-	return line
-}
+type CPUSpan = cpumeter.Span
 
 // CPUReport is what GET /admin/v1/cpu answers.
-type CPUReport struct {
-	Budget float64  `json:"budget"`
-	Last1  *CPUSpan `json:"last1,omitempty"`
-	Last10 *CPUSpan `json:"last10,omitempty"`
-	Last60 *CPUSpan `json:"last60,omitempty"`
-	Since  *CPUSpan `json:"sinceStart"`
-
-	Machine *MachineCPU `json:"machine,omitempty"` // the whole computer (MachineMeter)
-	Top     *CPUTop     `json:"top,omitempty"`     // who uses it, when asked (TopUsers)
-}
+type CPUReport = cpumeter.Report
 
 // Report is the use over the last 1, 10 and 60 minutes (when the service
 // has run that long) and since it started, up to now.

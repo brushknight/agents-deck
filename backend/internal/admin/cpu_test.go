@@ -2,12 +2,14 @@ package admin
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
 )
@@ -171,6 +173,8 @@ func TestCPUSlow(t *testing.T) {
 func TestCPUTop(t *testing.T) {
 	asked := 0
 	a := &Admin{
+		// The unix socket's caller: the CPU page is asked on the bus.
+		Caller: func(*http.Request) access.Caller { return localAdmin },
 		CPU: func() proc.CPUReport {
 			return proc.CPUReport{Budget: 2, Machine: &proc.MachineCPU{Available: true, Now: 42}}
 		},

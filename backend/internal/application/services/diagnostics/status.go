@@ -1,0 +1,89 @@
+package diagnostics
+
+import (
+	"context"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/systemget"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
+	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
+)
+
+// System is the status line the tray app and the Settings page show (GET
+// /admin/v1/system). Keep the shape: the tray app reads exactly these keys.
+type System struct {
+	Version  string    `json:"version"`
+	Platform string    `json:"platform"`
+	Install  string    `json:"install"`
+	Started  time.Time `json:"started"`
+	Boards   struct {
+		Online  int `json:"online"`
+		Total   int `json:"total"`
+		Pending int `json:"pending"`
+	} `json:"boards"`
+	Ports struct {
+		New int `json:"new"`
+	} `json:"ports"`
+	Update struct {
+		State   string `json:"state"`
+		Version string `json:"version"`
+	} `json:"update"`
+	FirmwareUpdates int `json:"firmware_updates"`
+	// CPU is the CPU guard: how busy the computer is and what is held.
+	// Absent while the guard is off.
+	CPU *cpuguard.State `json:"cpu,omitempty"`
+	// ConfigProblem: config.json was broken when the service started, and
+	// it runs closed until the file is fixed and it restarts.
+	ConfigProblem string `json:"configProblem,omitempty"`
+}
+
+// What the status line counts, in the words the boards and ports pages
+// use: a revoked board, a board waiting for approval, a firmware update
+// this build can install (a release, or a build made here), a new port.
+const (
+	boardRevoked = "revoked"
+	boardWaiting = "waiting"
+	fwUpdate     = "update"
+	fwLocal      = "local"
+	portNew      = "new"
+)
+
+// RegisterStatus puts the status line's query on b, over src.
+func RegisterStatus(b *bus.Bus, src deckfacts.StatusSource) {
+	bus.Register(b, func(_ context.Context, _ systemget.SystemGetQuery) (System, error) {
+		return StatusOf(src.Status()), nil
+	})
+}
+
+// StatusOf counts the status line from what the deck is now: every board
+// but a revoked one, and of those the ones waiting, online, and with a
+// firmware update ready to install.
+func StatusOf(st deckfacts.Status) System {
+	var s System
+	s.Version, s.Platform, s.Install, s.Started = st.Version, st.Platform, st.Install, st.Started.UTC().Truncate(time.Second)
+	s.ConfigProblem = st.ConfigProblem
+	for _, d := range st.Boards {
+		if d.State == boardRevoked {
+			continue
+		}
+		s.Boards.Total++
+		if d.State == boardWaiting {
+			s.Boards.Pending++
+		}
+		if d.Online {
+			s.Boards.Online++
+		}
+		if d.Offered && (d.Firmware == fwUpdate || d.Firmware == fwLocal) { // not when this build can't install it
+			s.FirmwareUpdates++
+		}
+	}
+	for _, p := range st.Ports {
+		if p == portNew {
+			s.Ports.New++
+		}
+	}
+	s.Update.State, s.Update.Version = st.Update.State, st.Update.Version
+	s.CPU = st.CPU
+	return s
+}

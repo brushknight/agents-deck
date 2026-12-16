@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/cpumeter"
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 )
 
@@ -19,33 +20,16 @@ type AgentTerminal = cpuguard.Terminal
 
 // CPUUser is one user of the machine's CPU: a deck agent, the deck itself,
 // or any other program.
-type CPUUser struct {
-	Kind      string  `json:"kind"`            // "agent", "deck" or "program"
-	Name      string  `json:"name"`            // the agent's title, "agents deck", or the program
-	Agent     string  `json:"agent,omitempty"` // the agent's id
-	Percent   float64 `json:"percent"`         // of the whole machine, as MachineCPU
-	Processes int     `json:"processes"`
-	// Commands: for an agent, what on its terminal uses the most, by
-	// program (the build or test it runs, more often than the agent
-	// itself), at most TopCommands. Omitted for the others.
-	Commands []Command `json:"commands,omitempty"`
-}
+type CPUUser = cpumeter.User
 
 // Command is one program on an agent's terminal and its share of the CPU.
-type Command struct {
-	Name    string  `json:"name"`
-	Percent float64 `json:"percent"` // of the whole machine
-}
+type Command = cpumeter.Command
 
 // TopCommands is how many of an agent's programs CPUUser.Commands lists.
 const TopCommands = 3
 
 // CPUTop is who uses the machine's CPU, biggest first.
-type CPUTop struct {
-	Available bool      `json:"available"`
-	Why       string    `json:"why,omitempty"` // when not available
-	Users     []CPUUser `json:"users"`
-}
+type CPUTop = cpumeter.Top
 
 // TopUsers runs ps once and returns the n biggest users of the CPU. ps's
 // %cpu is a decaying average of the last minute or so on macOS, and the
@@ -207,7 +191,7 @@ func topCommands(by map[string]float64) []Command {
 	var out []Command
 	for name, p := range by {
 		if p = math.Round(p*10) / 10; p > 0 {
-			out = append(out, Command{name, p})
+			out = append(out, Command{Name: name, Percent: p})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
