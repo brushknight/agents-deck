@@ -542,8 +542,6 @@ select.pick.sm { min-width: 0; width: 100%; padding: 0 26px 0 10px; }
 .rule .go { font: inherit; letter-spacing: inherit; text-transform: inherit; color: var(--orange2); background: none; border: 0; padding: 0; cursor: pointer; }
 .rule .go:hover:not(:disabled) { color: var(--ink); }
 .rule .go:disabled { opacity: 0.45; cursor: default; }
-/* a small Held chip beside Cancel (not the buttons' height) */
-.row.qitem > .r:has(> .btn.sm:not(.link)) > .chip.held { height: 24px; }
 /* one size for every button in a row (the CPU guard's) */
 .btn.fix { width: 172px; }
 .seg.even button { width: 62px; padding: 0; justify-content: center; text-align: center; }
@@ -676,27 +674,11 @@ button.chip.fchip:hover:not(.fill) { border-color: var(--edge); color: var(--ink
 .crumbs .ico:hover { color: var(--ink); border-color: var(--edge); }
 .agentmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 .agentside { width: 196px; flex: none; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.ahead { display: flex; gap: 18px; align-items: center; }
-.ahead .grow { gap: 6px; }
-.tile.mascot { width: 96px; height: 96px; flex: none; cursor: pointer; aspect-ratio: auto; }
-.tile.mascot .spr { width: 60px; }
-.tile.mascot:disabled { cursor: default; }
-div.tile.mascot { cursor: default; } /* its pet, with Agent pets on: nothing to click */
-.eyebrow.dim { color: var(--muted); }
-.acsw { display: inline-block; width: 9px; height: 9px; margin: 0 4px 1px 2px; }
-.chip.st2 { min-width: 140px; }
 .stats4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .stats4 .stat { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; border-left: 1px solid var(--rule); min-width: 0; }
 .stats4 .stat:first-child { border-left: 0; }
 .stats4 .v { font-family: var(--f-mono); font-size: 24px; line-height: 30px; font-weight: 700; color: var(--ink); white-space: nowrap; }
-.prog { height: 4px; background: #2A2925; position: relative; margin-top: 4px; }
-.prog i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--orange); }
 .term .body .d { color: var(--muted); }
-.askblk { background: var(--orange); border: 2px solid var(--term); box-shadow: 6px 6px 0 var(--term); padding: 14px 18px 16px; color: var(--term); display: flex; flex-direction: column; gap: 10px; margin-right: 6px; }
-.askblk .eyebrow { font-weight: 700; }
-.askblk .q { font-size: 34px; line-height: 1; overflow-wrap: anywhere; }
-.askblk .term { font-size: 12px; }
-.askblk .txt.dark { color: var(--term); }
 .opts { display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
 .opt { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--edge); color: var(--ink); font: 500 13px/18px var(--f-mono); text-align: left; cursor: pointer; border-radius: 0; }
 .opt:hover:not(:disabled) { border-color: var(--ink); }
@@ -707,9 +689,6 @@ div.tile.mascot { cursor: default; } /* its pet, with Agent pets on: nothing to 
 .opt.p { background: var(--orange); border-color: var(--term); color: var(--term); font-weight: 700; box-shadow: 4px 4px 0 var(--term); }
 .opt.p .k { border-color: var(--term); }
 .opt.p .h2 { color: var(--term); }
-.promptrow { display: flex; gap: 10px; align-items: flex-end; }
-.promptrow .btn { height: 40px; }
-.qlist2 .qitem .ttl { font-family: var(--f-mono); font-size: 12px; line-height: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .btn.armed { background: var(--bad); border-color: var(--bad); color: var(--term); }
 .hatpick { margin-top: 12px; }
 .hatrow { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1114,7 +1093,6 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
   border-left: 2px solid var(--bar-ink); transform: translateX(102%); transition: transform 240ms var(--bar-ease); font-family: var(--f-mono); }
 .barred .agentbar { transform: none; }
 .abin { height: 100%; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(10, 10, 10, 0.5) transparent; }
-.abbody { min-height: 100%; display: flex; flex-direction: column; gap: 10px; padding: 22px 28px 18px; }
 
 /* the page beside it: Home's side column fades, the deck keeps clear of it */
 .deckside { transition: opacity 160ms; }
@@ -1132,22 +1110,6 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .barred .pvscreen { width: min(636px, calc(100vh - 150px), calc(100vw - var(--bar) - 60px)); }
 @media (prefers-reduced-motion: reduce) { .agentbar, .deckmain, .deckside, .panelview, .pvscreen { transition: none; } }
 
-/* head: critter, tool · account, ×; the name with its state; what it's on */
-.abtop { display: flex; align-items: flex-start; gap: 12px; }
-.abpic { width: 52px; flex: none; --body: var(--bar-ink); --cut: var(--orange); }
-.abpic .spr { width: 52px; }
-/* its pet, in ink on the orange like the critter; outlined on hover */
-.abpet { width: 52px; height: 52px; flex: none; background: transparent; border: 0; border-radius: 0; padding: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer; }
-.abpet:hover { box-shadow: inset 0 0 0 2px var(--bar-ink); }
-.abpic .abpet .spr.pet { width: 40px; }
-/* beside it: tool · branch, the pet's name · stage · level, its bar */
-.abhd { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.abpetln { font-size: 11px; line-height: 16px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.abpetln[hidden], .abprog[hidden] { display: none; }
-.abprog { display: flex; align-items: center; gap: 8px; margin-top: 3px; font-size: 10px; line-height: 14px; letter-spacing: 0.1em; text-transform: uppercase; }
-.abpbar { flex: 1; min-width: 40px; height: 4px; background: rgba(10, 10, 10, 0.22); }
-.abpbar i { display: block; height: 100%; background: var(--bar-ink); }
-.abptx { flex: none; white-space: nowrap; }
 
 /* the pet's view: the sidebar widens over the deck, up to the menu on the left */
 .agentbar { transition: transform 240ms var(--bar-ease), width 240ms var(--bar-ease); }
@@ -1209,99 +1171,11 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 }
 @media (max-width: 480px) { .pvbox .spr.pet { width: 160px; } }
 @media (prefers-reduced-motion: reduce) { .agentbar { transition: none; } }
-.abmeta { margin-top: 4px; font-size: 11px; line-height: 16px; letter-spacing: 0.12em; text-transform: uppercase; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
-.abmeta .sw { display: inline-block; width: 9px; height: 9px; border: 1px solid var(--bar-ink); flex: none; }
-.abx { margin-left: auto; width: 32px; height: 32px; flex: none; display: flex; align-items: center; justify-content: center; border: 2px solid var(--bar-ink); background: transparent; color: var(--bar-ink); cursor: pointer; border-radius: 0; padding: 0; }
-.abx:hover { background: var(--bar-ink); color: var(--orange); }
-.abnmrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 2px; min-width: 0; }
-.abname { margin: 0; font-size: 40px; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.abname:focus { outline: none; }
-.abtag { flex: none; background: var(--bar-ink); color: var(--orange); font-size: 11px; line-height: 14px; letter-spacing: 0.1em; text-transform: uppercase; padding: 5px 9px; font-weight: 700; white-space: nowrap; }
-.abtag.off { background: transparent; color: var(--bar-ink); box-shadow: inset 0 0 0 2px var(--bar-ink); }
-.absum { font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
-.absum[hidden] { display: none; }
-
-/* labels, the question, the command */
-.ablbl { margin-top: 8px; font-size: 11px; line-height: 14px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 700; }
-.dimx { font-weight: 400; }
-.abqn { font-size: 19px; line-height: 1.3; margin-top: -4px; overflow-wrap: anywhere; }
-.abcmd { margin: 0; background: var(--bar-ink); color: var(--text); padding: 12px 14px; font: inherit; font-size: 13px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
-.abcmd[hidden] { display: none; }
-.abcmd .pr { color: var(--orange); }
-.abcmd .sub2 { color: var(--muted); }
-.abctxl { margin: -4px 0 0; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
-.abplain { margin: -4px 0 0; font-size: 13px; line-height: 18px; }
-.abplain[hidden] { display: none; }
-.ablast { margin: -4px 0 0; font-family: var(--f-text); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere;
-  white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 20; -webkit-box-orient: vertical; overflow: hidden; }
-.ablast.open { display: block; -webkit-line-clamp: unset; }
-.abmore { align-self: flex-start; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700; margin-top: -4px; }
-.abmore[hidden] { display: none; }
-.abbottom > .abown { margin-top: 0; }
-
-/* answers: the suggested one filled black */
-.abopts { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
-.abopt { display: flex; align-items: center; gap: 12px; width: 100%; border: 2px solid var(--bar-ink); background: transparent; color: var(--bar-ink); padding: 9px 12px;
-  font: 500 13px/1.3 var(--f-mono); text-align: left; cursor: pointer; border-radius: 0; }
-.abopt:hover:not(:disabled) { background: rgba(10, 10, 10, 0.1); }
-.abopt:disabled { opacity: 0.55; cursor: default; }
-.abopt .k { flex: none; width: 24px; height: 24px; border: 2px solid currentColor; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; }
-.abopt .h2 { opacity: 0.75; }
-.abopt .h { margin-left: auto; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.75; }
-.abopt.p { background: var(--bar-ink); color: var(--orange); box-shadow: 4px 4px 0 rgba(10, 10, 10, 0.35); }
-.abopt.p:hover:not(:disabled) { background: #222; }
-
-/* your own text: a field joined to its button */
-.abown { display: flex; align-items: stretch; border: 2px solid var(--bar-ink); margin-top: 4px; }
-.abown input[type="text"] { flex: 1; min-width: 0; height: 40px; border: 0; background: transparent; color: var(--bar-ink); font: 500 12px var(--f-mono); padding: 0 12px; }
-.abown input::placeholder { color: var(--bar-ink); opacity: 0.7; }
-.abown input[type="text"]:focus-visible { outline: none; background: rgba(255, 255, 255, 0.14); }
-.abown .go { flex: none; border: 0; border-radius: 0; background: var(--bar-ink); color: var(--orange); padding: 0 14px; font: 700 12px var(--f-mono); text-transform: uppercase; letter-spacing: 0.1em; cursor: pointer; }
-.abown.dark { background: var(--bar-ink); }
-.abown.dark input[type="text"] { color: var(--text); }
-.abown.dark input::placeholder { color: var(--muted); opacity: 1; }
-.abown.dark input[type="text"]:focus-visible { background: #1a1a1a; }
-.abown.dark .go { background: var(--orange); color: var(--bar-ink); }
-
-/* the queue */
-.abq { display: flex; flex-direction: column; gap: 4px; }
-.abq:empty { display: none; }
-.abqd { font-size: 12px; line-height: 18px; display: flex; gap: 8px; align-items: center; min-width: 0; }
-.abqd .k2 { flex: none; background: var(--bar-ink); color: var(--orange); padding: 1px 6px; font-weight: 700; }
-.abqd .qt { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.abu { flex: none; border: 0; background: none; padding: 0; color: var(--bar-ink); font: inherit; text-decoration: underline; cursor: pointer; }
-
-/* bottom: the numbers, then the actions and the keys */
-.abbottom { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding-top: 18px; }
-.abnums { padding-top: 12px; border-top: 2px solid var(--bar-ink); display: flex; flex-direction: column; gap: 8px; }
-.abctxh { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; text-transform: lowercase; }
-.abctxh small { font-size: 11px; margin-left: 6px; }
-.abticks { display: flex; gap: 3px; height: 10px; }
-.abticks i { flex: 1; background: rgba(10, 10, 10, 0.22); }
-.abticks i.on { background: var(--bar-ink); }
-.abnums dl { margin: 2px 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px; }
-.abnums dt { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.75; }
-.abnums dd { margin: 0; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.abnums dd small { font-size: 10px; font-weight: 400; }
-.abacts { display: flex; gap: 8px; align-items: center; padding-top: 4px; }
-.abacts .btn { height: auto; border: 2px solid var(--bar-ink); padding: 6px 12px; font-size: 11px; line-height: 16px; letter-spacing: 0.12em; font-weight: 700; color: var(--bar-ink); background: transparent; }
-.abacts .btn:hover:not(:disabled) { background: var(--bar-ink); color: var(--orange); border-color: var(--bar-ink); }
-/* Panel view's Back: square, like the other actions */
-.abacts .btn.sq, .pvacts .btn.sq { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: none; }
-.abacts .btn.sq[hidden] { display: none; }
-.pvacts { display: flex; gap: 8px; }
-.abpetrow { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.abhearts { display: inline-flex; gap: 2px; flex: none; }
-.abhearts svg { width: 14px; height: 12px; display: block; }
-.abhearts[hidden] { display: none; }
-.abfull { font-size: 11px; line-height: 16px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; text-decoration: underline; color: var(--bar-ink); padding: 8px 0; }
-.abfull:hover { text-decoration-thickness: 2px; }
-.abnote { margin: 0; font-size: 12px; line-height: 16px; }
-.abnote:empty { display: none; }
-.abnote.err { font-weight: 700; }
-.abhint { font-size: 10px; letter-spacing: 0.06em; opacity: 0.7; }
 .agentbar :focus-visible { outline: 2px solid var(--bar-ink); outline-offset: 2px; }
 .agentbar .abown input:focus-visible { outline: none; }
+/* the pet view's Back in Panel view: square, like the sidebar's actions */
+.pvacts { display: flex; gap: 8px; }
+.pvacts .btn.sq { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 
 /* narrow windows: the deck can't keep clear, the sidebar just covers it */
 @media (max-width: 900px) {
@@ -1327,14 +1201,6 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .umeter.near i.on, .umeter.low i.on, .umeter.out i.on { background: var(--orange); }
 .unote { font-size: 11px; line-height: 16px; color: var(--dim); }
 /* In the agent's bar: drawn in the bar's ink, like its context. */
-.abusage { display: flex; flex-direction: column; gap: 4px; padding-bottom: 10px; margin-bottom: 2px; border-bottom: 1px solid rgba(10, 10, 10, 0.22); }
-.abusage .urow, .abusage .urow .k, .abusage .urow .p, .abusage .urow .t { color: inherit; }
-.abusage .urow .k, .abusage .urow .t { opacity: 0.75; }
-.abusage .urow.near .p, .abusage .urow.low .p { font-weight: 700; }
-.abusage .urow.out .p { background: var(--bar-ink); color: var(--orange); }
-.abusage .umeter i { width: 5px; background: rgba(10, 10, 10, 0.22); }
-.abusage .umeter i.on { background: var(--bar-ink); }
-.uhint { font-size: 11px; line-height: 16px; font-weight: 700; margin-top: 2px; }
 .tile.uout { border: 1px dashed var(--orange); --body: var(--dim); }
 .tile.uout .tm { color: var(--orange2); }
 .tile.uout .spr { opacity: 0.55; }

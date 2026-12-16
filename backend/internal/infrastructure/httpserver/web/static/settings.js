@@ -2,12 +2,17 @@
 // (/admin/v1, docs/protocol.md): the same calls the CLI makes. Plain DOM, no
 // innerHTML: names and messages from the service are always text.
 
-import {
-  setSkew, now, fmtN, fmtCost, rel, ageMin, lastActive, lastShown, tilde, ctxPct, verb, TOOL_POSE, poseOf, codexThread, watched, inApp, openLabel, hungry,
-  subsOnly, tileMeta, pillText, HAT_ART, HAT_COLORS, HAT_SHAPES, HAT_COLOR_NAMES, BOT_BODY, spriteSVG,
-} from './deck-core.js';
+import { setSkew, now, rel, tilde, ctxPct, verb, poseOf, codexThread, hungry, tileMeta, HAT_ART, HAT_COLORS, HAT_COLOR_NAMES, BOT_BODY } from './deck-core.js';
 import { AgentMap, dim, dimDrawing } from './map.js';
-import { petSVG, heartSVG, petKind, levelAt, STAGES, STAGE_NAMES, STAGE_LEVEL, MOOD_NAMES, MAX_HEARTS } from './pets.js';
+import { heartSVG, petKind, levelAt, STAGES, STAGE_NAMES, STAGE_LEVEL, MOOD_NAMES, MAX_HEARTS } from './pets.js';
+import { h, sv, put, svgNode } from './atoms/dom.js';
+import { icon } from './atoms/icon.js';
+import { setSprite, petNode, setPet as drawPet } from './atoms/sprite.js';
+import { LimitRow } from './molecules/LimitRow.js';
+import { TOOL_NAMES, acctColor, agentName, askOf } from './rules/agent.js';
+import { plural, cap } from './rules/words.js';
+import { ago, whenText } from './rules/time.js';
+import { AgentDetails } from './organisms/AgentDetails.js';
 
 const PAGES = ['home', 'agents', 'map', 'telegram', 'boards', 'network', 'general', 'updates', 'troubleshoot', 'about'];
 const SCOPES = [
@@ -91,43 +96,6 @@ const S = {
 
 const $ = (sel, el = document) => el.querySelector(sel);
 
-// acctSwatch: a small square in an account's colour. The colour goes through
-// element.style, which the dashboard's CSP allows; a style attribute would be dropped.
-function acctSwatch(acc) {
-  const sw = h('i', { class: 'sw' });
-  sw.style.setProperty('background', acctColor(acc));
-  return sw;
-}
-
-function h(tag, attrs, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === undefined || v === null || v === false) continue;
-    if (k === 'class') el.className = v;
-    else if (k === 'text') el.textContent = v;
-    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (v === true) el.setAttribute(k, '');
-    else el.setAttribute(k, String(v));
-  }
-  for (const c of kids.flat()) {
-    if (c === undefined || c === null || c === false) continue;
-    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  }
-  return el;
-}
-
-// put: el's children become kids; null, false and undefined are left out
-// (replaceChildren would write them in as text: "null").
-const put = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
-
-const NS = 'http://www.w3.org/2000/svg';
-function sv(tag, attrs, ...kids) {
-  const el = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs || {})) if (v !== undefined && v !== null && v !== false) el.setAttribute(k, String(v));
-  for (const c of kids.flat()) if (c) el.append(c);
-  return el;
-}
-
 class ApiError extends Error {
   constructor(status, msg, data) { super(msg); this.status = status; this.data = data || {}; }
 }
@@ -184,24 +152,8 @@ function toast(msg, bad) {
   toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 7000 : 4000);
 }
 
-function ago(iso) {
-  if (!iso) return '';
-  const t = new Date(iso).getTime();
-  if (!t) return '';
-  const s = Math.max(0, (Date.now() - t) / 1000);
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 2 * 3600) return 'an hour ago';
-  if (s < 24 * 3600) return `${Math.round(s / 3600)} h ago`;
-  if (s < 48 * 3600) return 'yesterday';
-  if (s < 14 * 86400) return `${Math.round(s / 86400)} days ago`;
-  return `${Math.round(s / (7 * 86400))} weeks ago`;
-}
-
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 const say = (n) => WORDS[n] || String(n);
-const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 // mb: megabytes with one decimal; anything started shows as at least 0.1.
 const mb = (n) => (n > 0 && n < 104858 ? '0.1' : (n / 1048576).toFixed(1));
@@ -238,45 +190,6 @@ async function copyText(text) {
   }
 }
 const copied = async (text, what = 'Copied') => toast(await copyText(text) ? what : 'Couldn\'t copy: select it by hand', false);
-
-// ---- icons (the kit's line icons) ---------------------------------------------------------
-
-const ICONS = {
-  usb: [['path', { d: 'M12 3v13M9 6l3-3 3 3M7 10v2.5l5 3 5-3V10' }], ['circle', { cx: 12, cy: 18.5, r: 2 }]],
-  wifi: [['path', { d: 'M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.8 16a4.8 4.8 0 0 1 6.4 0' }], ['circle', { cx: 12, cy: 19.3, r: 0.9 }]],
-  bluetooth: [['path', { d: 'M7 7.5l10 9-5 4.5V3l5 4.5-10 9' }]],
-  offline: [['path', { d: 'M4 4l16 16' }], ['path', { d: 'M8.8 16a4.8 4.8 0 0 1 6.4 0M5.5 12.5a9.5 9.5 0 0 1 4-2.3' }]],
-  plus: [['path', { d: 'M12 5v14M5 12h14' }]],
-  x: [['path', { d: 'M6.5 6.5l11 11M17.5 6.5l-11 11' }]],
-  check: [['path', { d: 'M5 12.5l4.5 4.5L19 7.5' }]],
-  copy: [['rect', { x: 8, y: 8, width: 12, height: 12, rx: 1 }], ['path', { d: 'M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3' }]],
-  key: [['circle', { cx: 8, cy: 15, r: 4 }], ['path', { d: 'M11 12l8.5-8.5M16 7l3 3' }]],
-  magic: [['path', { d: 'M4 20L15 9M14 4v3M19 9h-3M17.5 5.5l-2 2M9 4.5v1.5M20 14h-1.5' }]],
-  lock: [['rect', { x: 5, y: 10.5, width: 14, height: 10, rx: 1 }], ['path', { d: 'M8 10.5V7.5a4 4 0 0 1 8 0v3' }]],
-  phone: [['rect', { x: 7, y: 2.5, width: 10, height: 19, rx: 2 }], ['path', { d: 'M11 18.5h2' }]],
-  panel: [['rect', { x: 3.5, y: 4.5, width: 17, height: 12, rx: 1.5 }], ['path', { d: 'M9 20h6M12 16.5V20' }]],
-  board: [['rect', { x: 6, y: 6, width: 12, height: 12, rx: 2 }], ['path', { d: 'M9.5 2.5V6M14.5 2.5V6M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5' }]],
-  back: [['path', { d: 'M14.5 5.5L8 12l6.5 6.5' }]],
-  restart: [['path', { d: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7' }]],
-  out: [['path', { d: 'M7 17L17 7M9 7h8v8' }]],
-  eye: [['path', { d: 'M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z' }], ['circle', { cx: 12, cy: 12, r: 2.6 }]],
-  reply: [['path', { d: 'M10 7L4.5 12l5.5 5M5 12h9a5.5 5.5 0 0 1 5.5 5.5V19' }]],
-  auto: [['path', { d: 'M4 12a8 8 0 0 1 13.7-5.6M20 12a8 8 0 0 1-13.7 5.6M17.5 3v3.6h-3.6M6.5 21v-3.6h3.6' }]],
-  power: [['path', { d: 'M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0' }]],
-  gauge: [['path', { d: 'M5.6 18.4a9 9 0 1 1 12.8 0' }], ['path', { d: 'M12 14l4.5-5' }], ['circle', { cx: 12, cy: 14, r: 1.6 }]],
-  send: [['path', { d: 'M20.5 3.5L3.5 10.5l6.5 2.5 2.5 6.5z' }], ['path', { d: 'M10 13l10.5-9.5' }]],
-  link: [['path', { d: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1' }], ['path', { d: 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1' }]],
-  down: [['path', { d: 'M6 9l6 6 6-6' }]],
-  user: [['circle', { cx: 12, cy: 8, r: 3.5 }], ['path', { d: 'M5 20c1-4 4-5.5 7-5.5s6 1.5 7 5.5' }]],
-  shield: [['path', { d: 'M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z' }], ['path', { d: 'M12 8.5v4.5M12 16v.3' }]],
-  ban: [['circle', { cx: 12, cy: 12, r: 8.5 }], ['path', { d: 'M6 18L18 6' }]],
-  warn: [['path', { d: 'M12 3.5l9.5 16.5h-19z' }], ['path', { d: 'M12 10v4.5M12 17.4v.3' }]],
-  users: [['circle', { cx: 9, cy: 8.5, r: 3 }], ['circle', { cx: 16.5, cy: 9.5, r: 2.5 }], ['path', { d: 'M3 19.5c.8-3.4 3.3-4.8 6-4.8s5.2 1.4 6 4.8M15.5 14.8c2.6 0 4.6 1.2 5.5 4.2' }]],
-};
-function icon(name, size = 14, width = 2) {
-  return sv('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
-    (ICONS[name] || []).map(([t, a]) => sv(t, a)));
-}
 
 // ---- the critter (from the deck) ----------------------------------------------------------
 
@@ -909,67 +822,19 @@ function setFolded(on) {
 
 const SPOTS = 16;
 const TOOL_COLORS = { claude: '#C98B6B', codex: '#4FB3A6' };
-const acctColor = (acc) => (HAT_COLORS[acc?.color] || HAT_COLORS.ink)[0];
 // The colour in a tile's corner: its Claude account's, else its tool's.
 const chipColor = (a) => (a.account ? acctColor(a.account) : TOOL_COLORS[a.tool] || '#E8E4DC');
-const TOOL_NAMES = { claude: 'Claude Code', codex: 'Codex', shell: 'Shell', gemini: 'Gemini CLI', opencode: 'opencode', sim: 'Simulated' };
-
-// spriteNode: the deck's critter as an SVG element (parsed from the
-// deck's own drawing; the drawing holds no names or text from agents).
-const spriteCache = new Map();
-function spriteNode(pose, tool = 'claude', hat = null, opts = {}) {
-  const key = `${pose}|${tool}|${hat ? `${hat.shape}/${hat.color}` : ''}|${opts.bubble === false ? 'nb' : ''}`;
-  let node = spriteCache.get(key);
-  if (!node) {
-    const doc = new DOMParser().parseFromString(spriteSVG(pose, tool, hat, opts).replace('<svg ', `<svg xmlns="${NS}" `), 'image/svg+xml');
-    node = document.importNode(doc.documentElement, true);
-    spriteCache.set(key, node);
-  }
-  return node.cloneNode(true);
-}
-// setSprite fills el with a critter, redrawing only when its pose changes.
-function setSprite(el, pose, tool, hat, opts = {}) {
-  const key = `${pose}|${tool}|${hat ? `${hat.shape}/${hat.color}` : ''}|${opts.bubble === false ? 'nb' : ''}`;
-  if (el.dataset.pose === key) return;
-  el.dataset.pose = key;
-  el.replaceChildren(spriteNode(pose, tool, hat, opts));
-}
 
 // Agent pets can't be turned off for now: Settings hides the switch (the
 // service treats them as on). true brings the switch back.
 const PETS_SWITCH = false;
 
-// Agent pets (pets.js): an agent's pet in place of its critter, while
-// Agent pets is on (the service then sends each agent's "pet"). It does the
-// critter's poses (pet-poses.js), bubble and all.
-const petCache = new Map();
-function petNode(pet, opts) {
-  const k = JSON.stringify([pet.stage, pet.mood, pet.ate >= 30000, !!pet.ready, pet.hat?.shape, pet.hat?.color, opts.hat?.color, opts.pose || '', opts.bubble !== false, !!opts.glow,
-    !!opts.waking, !!opts.mystery, !!opts.hatching, !!opts.born, opts.sil || '', !!opts.still]);
-  let node = petCache.get(k);
-  if (!node) {
-    const doc = new DOMParser().parseFromString(petSVG(pet, opts).replace('<svg ', `<svg xmlns="${NS}" `), 'image/svg+xml');
-    node = document.importNode(doc.documentElement, true);
-    petCache.set(k, node);
-  }
-  return { k, node: node.cloneNode(true) };
-}
-// setPet fills el with an agent's pet doing its agent's pose, the ice
-// cracking off when it wakes, the egg bursting while it hatches and the new
-// pet popping in. more: waking, mystery ("?" where its hat will be),
-// bubble (false: the pose without its bubble).
-function setPet(el, a, more = {}) {
-  const { k, node } = petNode(a.pet, { hat: a.hat, pose: poseOf(a), ...more,
-    hatching: Date.now() < (hatching.get(a.id) || 0), born: Date.now() < (bornUntil.get(a.id) || 0) });
-  if (el.dataset.pose === `pet${k}`) return;
-  el.dataset.pose = `pet${k}`;
-  el.className = `spr pet dk${el.classList.contains('off') ? ' off' : ''}`;
-  el.replaceChildren(node);
-  watchPet(el);
-}
 // setFace draws an agent where a small face of it goes (the Needs you list,
 // the mini deck, the CPU list): its pet while it has one, else its critter.
 // Pets everywhere: never a critter for an agent with a pet.
+// setPet: the pet atom, with the burst of an egg you are watching hatch.
+const hatchFx = (a) => ({ hatching: Date.now() < (hatching.get(a.id) || 0), born: Date.now() < (bornUntil.get(a.id) || 0) });
+const setPet = (el, a, more = {}) => drawPet(el, a, { ...hatchFx(a), ...more });
 function setFace(el, a, pose) {
   if (a?.pet) {
     setPet(el, a, { pose, bubble: false });
@@ -989,15 +854,6 @@ function petFloor(el) {
     petFloors.set(k, b);
   }
   return petFloors.get(k);
-}
-// Pets off screen hold still: their motion pauses until they scroll back.
-const petSeen = typeof IntersectionObserver === 'function'
-  ? new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle('off', !e.isIntersecting))) : null;
-const petWatched = new WeakSet();
-function watchPet(el) {
-  if (!petSeen || petWatched.has(el)) return;
-  petWatched.add(el);
-  petSeen.observe(el);
 }
 
 // Hatching you witness: an egg that has eaten enough waits, ready, until you
@@ -1027,31 +883,6 @@ const pageCount = () => {
   const last = list.length ? Math.max(...list.map((a) => a.slot ?? 0)) : 0;
   return Math.floor(last / SPOTS) + 1;
 };
-const agentName = (a) => a.title || a.folder || 'agent';
-
-// The question an agent asks, short: "Allow bash?", "Pick 1 of 3".
-function askOf(a) {
-  if (a.status === 'error') return { q: 'Stopped with an error', dt: a.error?.message || '' };
-  const w = a.waiting || {};
-  if (w.kind === 'permission') {
-    const what = (w.context || '').split('·')[0].trim();
-    return { q: what ? `Allow ${what.toLowerCase()}?` : 'Allow this?', dt: w.detail ? `$ ${w.detail}` : (w.title || '') };
-  }
-  if (w.kind === 'question') return { q: `Pick 1 of ${(w.options || []).length}`, dt: w.title || w.context || '' };
-  return { q: 'Needs input', dt: w.title || w.detail || '' };
-}
-
-// The label over a question: "Question · 1 of 1", "Question · size · pick
-// any". A context that already says "question" ("question · 1 of 1", "size ·
-// question 2 of 3", "review · 2 questions") goes in as it is.
-function askLabel(w) {
-  if (w.kind === 'permission') return 'Permission';
-  if (w.kind !== 'question') return 'Input';
-  const c = (w.context || '').trim();
-  if (!c) return `Question · pick 1 of ${(w.options || []).length}`;
-  return /\bquestions?\b/i.test(c) ? c : `Question · ${c}`;
-}
-
 function tileClass(a) {
   if (a.status === 'waiting') return 'wait';
   if (a.status === 'error') return 'err';
@@ -1314,21 +1145,6 @@ function readyRows() {
 // as fresh as the last agent that ran in that account.
 
 const limitsList = () => (S.state?.limits || []).filter((l) => (l.windows || []).some((w) => !w.hidden));
-function limitLabel(l, w) {
-  if (w.model) return `${cap(w.model)} · week`;
-  if (l.tool === 'claude' && w.id === 'seven_day') return 'all models · week';
-  return w.label;
-}
-const DAY3 = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-// whenText: "16:40" today, "thu 09:00" within the week, "26 nov" later.
-function whenText(iso) {
-  const d = new Date(iso);
-  if (!+d) return '';
-  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  if (d.toDateString() === new Date().toDateString()) return hm;
-  if (d - Date.now() < 6.5 * 86400000) return `${DAY3[d.getDay()]} ${hm}`;
-  return `${d.getDate()} ${d.toLocaleString('en', { month: 'short' }).toLowerCase()}`;
-}
 // outUntil: when an agent whose account (or model) is out can run again.
 const outUntil = (a) => (a.outUntil && new Date(a.outUntil) > Date.now() ? a.outUntil : '');
 // limitsOf: the limits of an agent's account in its tool.
@@ -1337,20 +1153,6 @@ function limitColor(l) {
   if (l.tool !== 'claude' || !l.account) return TOOL_COLORS[l.tool] || '#E8E4DC';
   const acc = (S.accounts || []).find((x) => x.name === l.account) || agentsList().find((a) => a.account?.name === l.account)?.account;
   return acc ? acctColor(acc) : TOOL_COLORS.claude;
-}
-function meterEl(used, level, n) {
-  const m = h('span', { class: `umeter ${level}`, 'aria-hidden': 'true' });
-  const lit = Math.round((Math.min(used, 100) / 100) * n);
-  for (let i = 0; i < n; i++) m.append(h('i', { class: i < lit ? 'on' : null }));
-  return m;
-}
-function limitRow(l, w, n = 10) {
-  const out = w.level === 'out' && !w.reset;
-  return h('div', { class: `urow ${w.reset ? 'reset' : w.level}` },
-    h('span', { class: 'k' }, limitLabel(l, w)),
-    meterEl(w.reset ? 0 : w.used, w.level, n),
-    h('span', { class: 'p' }, w.reset ? '–' : out ? 'out' : `${w.used}%`),
-    h('span', { class: 't' }, w.resetsAt ? `${w.reset ? 'reset ' : ''}${whenText(w.resetsAt)}` : ''));
 }
 const staleLimits = (l) => Date.now() - new Date(l.asOf).getTime() > 30 * 60000;
 function limitHead(l) {
@@ -1366,7 +1168,7 @@ function usageSec() {
   const hot = ls.filter((l) => l.level !== 'ok').length;
   return h('section', { class: 'sec usage', id: 'usage' },
     h('div', { class: 'rule' }, h('h2', {}, 'Usage'), h('span', { class: `m${hot ? ' hot' : ''}` }, hot ? `${say(hot).toLowerCase()} running low` : 'plenty left')),
-    ls.map((l) => h('div', { class: `uacct ${l.level}` }, limitHead(l), (l.windows || []).filter((w) => !w.hidden).map((w) => limitRow(l, w)))),
+    ls.map((l) => h('div', { class: `uacct ${l.level}` }, limitHead(l), (l.windows || []).filter((w) => !w.hidden).map((w) => LimitRow({ limits: l, window: w }).el))),
     h('p', { class: 'unote' }, 'As Claude Code and Codex report it, for direct use only. It moves while an agent in that account works.'));
 }
 
@@ -1609,70 +1411,71 @@ function drawPanel() {
     h('div', { class: 'pager pvpager' }, ...panelPager()));
 }
 
-// ---- an agent: its page from a tile -------------------------------------------------------
+// ---- an agent: its details, on its page and in the sidebar -----------------------------------
+//
+// One organism, AgentDetails (organisms/AgentDetails.js): narrow in the
+// sidebar beside Home and over the map, wide on the agent's page. The page
+// reads (the agent, its queue, its usage) and passes them down, with the
+// commands as functions.
 
-let agentView = null; // { key, id, update }
+let agentView = null; // { id, details, side, crumbs, back, tg }
 const sending = new Map(); // prompt id -> { key, status }
-
-function agentKey(a) { return `${a.id}|${a.status}|${a.waiting?.id || ''}|${a.resumable ? 'r' : ''}|${a.account?.name || ''}|${(S.accounts || []).map((x) => x.name).join(',')}`; }
 const post = (a, path, body) => api('POST', `/v1/agents/${encodeURIComponent(a.id)}/${path}`, body);
 
-// noteEl: one line under the actions that says what happened.
-function say2(note, text, bad) { note.textContent = text; note.classList.toggle('err', !!bad); }
-
-function actButton(a, label, path, note, cls = '', ic = null) {
-  return h('button', { type: 'button', class: `btn sm ${cls}`.trim(), onclick: async (e) => {
-    const b = e.currentTarget;
-    b.disabled = true;
-    say2(note, `${label}: sending…`);
-    try { await post(a, path, {}); say2(note, `${label}: sent`); } catch (ex) { say2(note, `${label} didn't work: ${ex.message}`, true); }
-    if (b.isConnected) b.disabled = false;
-  } }, ic ? icon(ic, 14) : null, label);
+// queueOf: an agent's queued prompts. They are read again when the count,
+// its status or the CPU guard changes; the details redraw when they come.
+const queues = new Map(); // id -> { sig, items, error }
+function queueOf(a) {
+  const sig = `${a.queued || 0}|${a.status}|${a.statusSince || ''}|${S.system?.cpu?.hold ? 'held' : ''}`;
+  let q = queues.get(a.id);
+  if (q && q.sig === sig) return q;
+  q = { sig, items: a.queued ? q?.items || [] : [], error: '' };
+  queues.set(a.id, q);
+  if (a.queued) {
+    api('GET', `/v1/agents/${encodeURIComponent(a.id)}/queue`).then((r) => { if (queues.get(a.id) === q) { q.items = r?.queue || []; redrawAgent(); } },
+      (ex) => { if (ex.status !== 401 && queues.get(a.id) === q) { q.error = `Queued prompts: ${ex.message}`; redrawAgent(); } });
+  }
+  return q;
 }
+const redrawAgent = () => { syncBar(); if (S.page === 'agent') updateAgent(); };
 
-// twoStep: a button that asks for a second click (it stops an agent).
-function twoStep(label, confirm, cls, run) {
-  let armed = null;
-  const b = h('button', { type: 'button', class: `btn sm ${cls}`.trim() }, label);
-  b.addEventListener('click', async () => {
-    if (confirm && !armed) {
-      b.textContent = confirm;
-      b.classList.add('armed');
-      armed = setTimeout(() => { armed = null; b.textContent = label; b.classList.remove('armed'); }, 3000);
-      return;
-    }
-    clearTimeout(armed); armed = null;
-    b.disabled = true;
-    await run();
-    if (b.isConnected) { b.disabled = false; b.textContent = label; b.classList.remove('armed'); }
-  });
-  return b;
-}
-
-function hatPicker(a, onDone) {
-  const hat = a.hat || { shape: '', color: 'ink', auto: true };
-  const note = h('span', { class: 'sub' });
-  const pick = async (body) => {
-    try { await post(a, 'hat', body); await load('state'); onDone(); } catch (ex) { note.textContent = `Hat: ${ex.message}`; note.classList.add('err'); }
+// agentCmd: what the details may do with an agent.
+function agentCmd(a) {
+  const reload = async () => { await load('state'); updateDeck(); };
+  return {
+    focus: () => post(a, 'focus', {}),
+    resume: () => post(a, 'resume', {}),
+    interrupt: () => post(a, 'interrupt', {}),
+    answer: (promptId, key) => post(a, 'answer', { promptId, key }),
+    prompt: async (body) => { const r = await post(a, 'prompt', body); if (r?.status === 'queued') await reload(); return r; },
+    cancelQueued: async (it) => {
+      let gone = false;
+      try {
+        await api('POST', `/v1/agents/${encodeURIComponent(a.id)}/queue/${encodeURIComponent(it.id)}/cancel`);
+      } catch (ex) {
+        if (ex.status !== 404) throw ex;
+        gone = true;
+      }
+      queues.delete(a.id);
+      await reload();
+      return gone;
+    },
+    releaseQueue: (el) => cpuRelease(el),
+    handoff: (account) => post(a, 'handoff', { account }),
+    dismiss: () => post(a, 'dismiss', {}),
+    hat: async (body) => { await post(a, 'hat', body); await reload(); },
+    // From the page, its pet opens in the sidebar over Home.
+    openPet: () => { if (S.page === 'agent') { pendingPet = a.id; location.hash = `#home/${encodeURIComponent(a.id)}`; } else openPet(true); },
+    close: closeBar,
   };
-  const shapes = HAT_SHAPES.map((shape) => {
-    const b = h('button', { type: 'button', class: 'hatsw dk', role: 'radio', 'aria-checked': shape === hat.shape && !hat.auto ? 'true' : 'false', title: shape, 'aria-label': `Hat: ${shape}`, onclick: () => pick({ shape, color: hat.color || 'ink' }) });
-    const spr = h('span', { class: 'spr c' });
-    setSprite(spr, 'wait', a.tool, { shape, color: hat.color || 'ink' }, { bubble: false });
-    b.append(spr);
-    return b;
-  });
-  const colors = HAT_COLOR_NAMES.map((color) => {
-    const b = h('button', { type: 'button', class: 'colsw', role: 'radio', 'aria-checked': color === hat.color && !hat.auto ? 'true' : 'false', title: color, 'aria-label': `Colour: ${color}`, onclick: () => pick({ shape: hat.shape || 'cap', color }) });
-    b.style.background = HAT_COLORS[color][0];
-    return b;
-  });
-  return h('div', { class: 'blk pad hatpick' },
-    h('span', { class: 'sub' }, `For ${tilde(a.cwd || '')}. Every agent working there wears it.`),
-    h('div', { class: 'hatrow', role: 'radiogroup', 'aria-label': 'Hat' }, shapes),
-    h('div', { class: 'hatrow', role: 'radiogroup', 'aria-label': 'Colour' }, colors),
-    h('div', { class: 'actions' }, btn(hat.auto ? 'Automatic' : 'Back to automatic', () => pick({ auto: true }), '', { disabled: hat.auto }), note));
 }
+
+// detailsProps: what AgentDetails draws an agent from.
+const detailsProps = (a, wide) => ({
+  agent: a, wide, accounts: S.accounts || [], queue: queueOf(a), held: !!S.system?.cpu?.hold, machine: machine(),
+  limits: limitsOf(a), outUntil: outUntil(a), panel: !!S.panel, ...hatchFx(a), sending, cmd: agentCmd(a),
+  telegram: wide ? agentView?.tg : null, fullHref: `#agent/${encodeURIComponent(a.id)}`,
+});
 
 // The deck in small, beside an agent: its page, the agent outlined.
 function miniDeck(page, cur, landing) {
@@ -1695,28 +1498,30 @@ function miniDeck(page, cur, landing) {
   return g;
 }
 
+// The agent's page: AgentDetails wide, and beside it the deck in small and
+// who else needs you. Over it: back to the deck, and the agents before and
+// after (among the waiting ones while this one waits).
 function drawAgent() {
   const a = agentsList().find((x) => x.id === S.arg);
   agentView = null;
   const back = h('a', { class: 'btn link', href: '#home', 'data-k': 'deck-back' }, icon('back', 14), 'Deck');
   if (!a) return [h('div', { class: 'crumbs' }, back), head('Deck', 'This agent isn\'t on the deck', 'any more.'), note('It ended or was removed.')];
-  const body = h('div', { class: 'agentmain' });
   const side = h('div', { class: 'agentside' });
   const crumbs = h('div', { class: 'crumbs' });
-  agentView = { key: '', id: a.id, body, side, crumbs, back };
+  const tg = h('div', { class: 'blk tgherewrap', hidden: true });
+  agentView = { id: a.id, details: null, side, crumbs, back, tg };
   fillAgent();
-  return [crumbs, h('div', { class: 'deckrow' }, body, side)];
+  return [crumbs, h('div', { class: 'deckrow agentrow' }, agentView.details.el, side)];
 }
 
 function updateAgent() {
-  if (!agentView || !agentView.body.isConnected) return;
+  if (!agentView || !agentView.details.el.isConnected) return;
   if (!agentsList().some((x) => x.id === agentView.id)) { draw(true); return; }
   fillAgent();
 }
 
 function fillAgent() {
   const a = agentsList().find((x) => x.id === agentView.id);
-  // prev and next: among the waiting ones while this one waits, else the deck
   const list = a.status === 'waiting' ? agentsList().filter((x) => x.status === 'waiting') : bySlot();
   const i = list.findIndex((x) => x.id === a.id);
   const step = (d) => list[(i + d + list.length) % list.length];
@@ -1729,291 +1534,19 @@ function fillAgent() {
   const others = agentsList().filter((x) => needsYou(x) && x.id !== a.id);
   put(agentView.side, h('span', { class: 'kl' }, 'The deck'), miniDeck(page, a.id),
     others.length ? h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, a.status === 'waiting' ? 'Next waiting' : 'Needs you')), h('div', { class: 'qlist' }, others.slice(0, 4).map(qrow))) : null);
-  const key = agentKey(a);
-  if (agentView.key !== key) {
-    const hadFocus = agentView.body.contains(document.activeElement) && document.activeElement.tagName !== 'INPUT';
-    agentView.key = key;
-    agentView.update = buildAgent(a, agentView.body);
-    if (hadFocus) agentView.body.querySelector('h1')?.focus({ preventScroll: true });
-  }
-  agentView.update(a);
-}
-
-function agentHead(a) {
-  const mascot = h('button', { type: 'button', class: `tile ${tileClass(a)} mascot`, 'aria-label': `Change the hat of ${agentName(a)}`, 'aria-expanded': 'false', disabled: !a.cwd });
-  const spr = h('span', { class: 'spr c dk' });
-  mascot.append(spr);
-  // With Agent pets on, the pet stands here doing its pose, and the hat
-  // can't be changed (the pet wears its own): no button.
-  const petSpr = h('span', { class: 'spr pet' });
-  const petBox = h('div', { class: `tile ${tileClass(a)} mascot`, hidden: true }, petSpr);
-  const holder = h('div', {});
-  mascot.addEventListener('click', () => {
-    const open = mascot.getAttribute('aria-expanded') === 'true';
-    mascot.setAttribute('aria-expanded', open ? 'false' : 'true');
-    holder.replaceChildren(open ? '' : hatPicker(agentsList().find((x) => x.id === a.id) || a, () => { mascot.setAttribute('aria-expanded', 'false'); holder.replaceChildren(); updateDeck(); }));
-  });
-  const sw = h('span', { class: 'acsw', 'aria-hidden': 'true' });
-  const eyebrow = h('span', { class: 'eyebrow dim' });
-  const status = h('span', { class: 'chip st2' });
-  const chips = h('div', { class: 'chips' });
-  const el = h('div', { class: 'ahead' }, mascot, petBox, h('div', { class: 'grow' }, eyebrow, h('h1', { class: 'sm', tabindex: '-1' }, agentName(a)), chips));
-  return {
-    el: h('div', {}, el, holder),
-    update: (x) => {
-      mascot.hidden = !!x.pet;
-      petBox.hidden = !x.pet;
-      if (x.pet) {
-        if (mascot.getAttribute('aria-expanded') === 'true') { mascot.setAttribute('aria-expanded', 'false'); holder.replaceChildren(); }
-        setPet(petSpr, x);
-        petBox.className = `tile ${tileClass(x)} mascot`;
-      } else setSprite(spr, poseOf(x), x.tool, x.hat);
-      mascot.className = `tile ${tileClass(x)} mascot`;
-      eyebrow.replaceChildren(...[TOOL_NAMES[x.tool] || x.tool || '', x.account ? ' · ' : '', x.account ? sw : '', x.account ? x.account.name : ''].filter((v) => v !== ''));
-      if (x.account) sw.style.background = acctColor(x.account);
-      const since = rel(x.statusSince);
-      const st = { running: ['Working', 'acc'], waiting: ['Needs you', 'fill'], error: ['Error', 'bad'], idle: [x.unseen ? 'Hungry' : 'Idle', x.unseen ? 'acc' : 'off'], starting: ['Starting', 'off'], exited: ['Ended', 'off'] }[x.status] || [x.status, ''];
-      status.className = `chip st2 ${st[1]}`;
-      status.replaceChildren(h('i', { 'aria-hidden': 'true' }), `${st[0]}${since ? ` · ${since}` : ''}`);
-      put(chips, status, x.queued ? chip(`${x.queued} queued`, 'acc', null, { 'data-k': 'queued-chip' }) : null, x.branch ? chip(x.branch) : null, x.modelLabel || x.model ? chip(x.modelLabel || x.model) : null,
-        x.aiTitle && x.aiTitle !== agentName(x) ? chip(x.aiTitle, 'off') : null);
-    },
-  };
-}
-
-// who queued a prompt, from the user's side.
-function queuedBy(by) {
-  if (!by || by === 'local') return 'from this computer';
-  if (by === 'web') return 'from the browser';
-  if (by.startsWith('mcp:')) return `from ${by.slice(4)} over MCP`;
-  return `from ${by}`;
-}
-
-// queueBlock: the prompts queued for an agent, each with Cancel. They go in
-// one at a time, as each turn ends; it reads them again when the count or
-// the status changes. While the CPU guard holds the queue, they say Held, and
-// Send now sends them anyway.
-function queueBlock(a, note) {
-  const list = h('div', { class: 'blk qlist2' });
-  const rule = h('div', { class: 'rule' });
-  const el = h('section', { class: 'sec', 'data-sec': 'queued', hidden: true }, rule, list);
-  let sig = null;
-  const show = (items) => {
-    el.hidden = !items.length;
-    const held = !!S.system?.cpu?.hold && items.length > 0;
-    put(rule, h('h2', {}, 'Queued'), held
-      ? [h('span', { class: 'm acc2' }, `Held: the ${machine()} is busy`),
-        h('button', { type: 'button', class: 'go', 'data-k': 'cpu-release-queue', onclick: (e) => cpuRelease(e.currentTarget) }, 'Send now →')]
-      : h('span', { class: 'm' }, 'each goes in when a turn ends'));
-    list.replaceChildren(...items.map((it, i) => row(it.text, `${i === 0 ? 'next' : `${i + 1}.`} · ${queuedBy(it.by)} · ${ago(it.queuedAt)}`, [
-      held ? chip('Held', 'acc held', null, { title: `Held until the ${machine()} is calm` }) : null,
-      btn('Cancel', (e) => busy(e.currentTarget, async () => {
-        let gone = false;
-        try {
-          await api('POST', `/v1/agents/${encodeURIComponent(a.id)}/queue/${encodeURIComponent(it.id)}/cancel`);
-        } catch (ex) {
-          if (ex.status !== 404) throw ex;
-          gone = true;
-        }
-        sig = null;
-        await load('state');
-        updateDeck();
-        return gone;
-      }, (gone) => (gone ? 'It was sent already' : 'Cancelled: it won\'t be sent')), '', { 'aria-label': `Cancel the queued prompt: ${it.text.slice(0, 60)}`, 'data-k': `qcancel-${it.id}` })],
-      { cls: 'qitem' })));
-  };
-  const update = async (x) => {
-    // Read again when the CPU guard starts or stops holding, too.
-    const want = `${x.queued || 0}|${x.status}|${x.statusSince || ''}|${S.system?.cpu?.hold ? 'held' : ''}`;
-    if (want === sig) return;
-    sig = want;
-    if (!x.queued) { show([]); return; }
-    try { const r = await api('GET', `/v1/agents/${encodeURIComponent(x.id)}/queue`); if (sig === want) show(r?.queue || []); } catch (ex) { if (ex.status !== 401) say2(note, `Queued prompts: ${ex.message}`, true); }
-  };
-  return { el, update };
-}
-
-// buildAgent fills the agent's page for its state: working (stats, what it
-// does, a prompt box) or asking (the question and its answers).
-function buildAgent(a, body, view = agentView) {
-  const hd = agentHead(a);
-  const tg = h('div', { class: 'blk tgherewrap', hidden: true });
-  const note = h('p', { class: 'sub', role: 'status', 'aria-live': 'polite' });
-  const acts = h('div', { class: 'actions' });
-  const external = codexThread(a);
-  if (a.status !== 'exited') acts.append(actButton(a, openLabel(a), 'focus', note));
-  else if (a.resumable) acts.append(actButton(a, 'Resume', 'resume', note, 'p'));
-  if (a.status === 'running' && (!a.external || inApp(a))) acts.append(actButton(a, 'Interrupt', 'interrupt', note));
-  if (a.tool === 'claude' && a.account) {
-    for (const acc of S.accounts || []) {
-      if (acc.name === a.account.name) continue;
-      acts.append(twoStep(`Continue on ${acc.name}`, a.external ? `Again: a copy starts in ${acc.name}` : `Again: stops it, resumes in ${acc.name}`, '', async () => {
-        say2(note, `Continue on ${acc.name}: sending…`);
-        try { await post(a, 'handoff', { account: acc.name }); say2(note, a.external ? `Started in ${acc.name} as a new agent. This terminal keeps running.` : `Continuing in ${acc.name}.`); } catch (ex) { say2(note, `Didn't work: ${ex.message}`, true); }
-      }));
-    }
-  }
-  const quick = a.status === 'exited' || a.external;
-  const rmLabel = external || inApp(a) ? 'Hide' : watched(a) ? 'Remove from deck' : a.status === 'exited' ? 'Remove' : 'Stop';
-  acts.append(h('span', { class: 'sp' }), twoStep(rmLabel, quick ? '' : 'Click again to stop', 'd', async () => {
-    say2(note, `${rmLabel}: sending…`);
-    try { await post(a, 'dismiss', {}); say2(note, `${rmLabel}: done`); } catch (ex) { say2(note, `${rmLabel} didn't work: ${ex.message}`, true); }
-  }));
-
-  if (a.status === 'waiting' && a.waiting) {
-    const w = a.waiting;
-    const isQ = w.kind === 'question';
-    const opts = [];
-    const answer = async (key) => {
-      if (sending.get(w.id)) return;
-      sending.set(w.id, { key, status: 'sending' });
-      opts.forEach((o) => { o.disabled = true; });
-      say2(note, `Sending ${key}…`);
-      try {
-        await post(a, 'answer', { promptId: w.id, key });
-        sending.set(w.id, { key, status: 'sent' });
-        say2(note, `Sent ${key}. Waiting for the agent…`);
-      } catch (ex) {
-        sending.delete(w.id);
-        opts.forEach((o) => { o.disabled = false; });
-        say2(note, ex.status === 409 ? 'The question changed: showing the latest.' : `Not sent: ${ex.message}`, true);
-      }
-    };
-    const list = h('div', { class: 'opts', role: 'group', 'aria-label': 'Answers' });
-    for (const o of w.options || []) {
-      const i = o.label.indexOf(' — ');
-      const [t, sub] = i > 0 ? [o.label.slice(0, i), o.label.slice(i + 3)] : [o.label, ''];
-      const b = h('button', { type: 'button', class: `opt${o.primary ? ' p' : ''}`, 'aria-keyshortcuts': o.key, 'data-k': `opt-${o.key}`, onclick: () => answer(o.key) },
-        h('span', { class: 'k' }, o.key), h('span', {}, t, sub ? h('span', { class: 'h2' }, ` · ${sub}`) : null), o.selected ? h('span', { class: 'h' }, 'ticked') : null);
-      opts.push(b);
-      list.append(b);
-    }
-    const s = sending.get(w.id);
-    if (s) { opts.forEach((o) => { o.disabled = true; }); say2(note, s.status === 'sent' ? `Sent ${s.key}. Waiting for the agent…` : `Sending ${s.key}…`); }
-    view.answer = (key) => { if ((w.options || []).some((o) => o.key === key)) answer(key); };
-    const ask = h('div', { class: 'askblk' },
-      h('span', { class: 'eyebrow' }, askLabel(w)),
-      h('span', { class: 'serif q' }, isQ ? w.title : askOf(a).q),
-      !isQ && (w.detail || w.title) ? h('div', { class: 'term' }, h('div', { class: 'body' },
-        w.detail ? h('div', {}, h('span', { class: 'p' }, '$ '), h('span', { class: 'w' }, w.detail)) : null,
-        w.title ? h('div', { class: 'd' }, cap(w.title)) : null,
-        w.context ? h('div', { class: 'd' }, w.context) : null)) : (isQ && w.detail ? h('p', { class: 'txt dark' }, w.detail) : null));
-    const free = w.kind === 'input' || !(w.options || []).length;
-    // Your own answer: the deck presses Esc on the question, then types the
-    // text in as the next prompt (POST /prompt with interrupt). Agents in
-    // another app's terminal can't be typed into, so they don't get the field.
-    let own = null;
-    if (!external && (!a.external || inApp(a))) {
-      const fid = `own-${a.id}`;
-      const input = h('input', { type: 'text', id: fid, placeholder: free ? 'What should it do?' : w.kind === 'permission' ? 'Tell it what to do instead' : 'Something other than the answers above', maxlength: '4000', autocomplete: 'off', 'data-k': fid });
-      const sendOwn = async (e) => {
-        e?.preventDefault();
-        const text = input.value.trim();
-        if (!text || sending.get(w.id)) return;
-        sending.set(w.id, { key: 'your answer', status: 'sending' });
-        opts.forEach((o) => { o.disabled = true; });
-        say2(note, 'Sending your answer…');
-        try {
-          await post(a, 'prompt', { text, interrupt: true });
-          sending.set(w.id, { key: 'your answer', status: 'sent' });
-          input.value = '';
-          say2(note, 'Sent your answer. Waiting for the agent…');
-        } catch (ex) {
-          sending.delete(w.id);
-          opts.forEach((o) => { o.disabled = false; });
-          say2(note, `Not sent: ${ex.message}`, true);
-        }
-      };
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendOwn(e); });
-      own = h('div', { class: 'promptrow own' },
-        h('div', { class: 'field' }, h('label', { for: fid }, 'Type your own answer'), input),
-        h('button', { type: 'button', class: 'btn p sm', onclick: sendOwn }, 'Send'));
-    }
-    const hint = free ? (own ? 'Or answer it in its terminal.' : 'It wants free text: answer it in its terminal.')
-      : `Answer here with 1 to ${(w.options || []).length} on the keyboard${own ? ', type your own' : ''}, or answer in its terminal.`;
-    const qb = queueBlock(a, note);
-    put(body, hd.el, tg, ask, free ? null : list, own, h('p', { class: free && !own ? 'txt' : 'sub' }, hint), acts, note, qb.el);
-    return (x) => { hd.update(x); qb.update(x); tgHere(tg, x); };
-  }
-
-  view.answer = null;
-  const stat = (k) => { const v = h('span', { class: 'v' }); return [h('div', { class: 'stat' }, h('span', { class: 'kl' }, k), v), v]; };
-  const [sCtx, vCtx] = stat('Context'), [sTok, vTok] = stat('Tokens'), [sCost, vCost] = stat('Cost'), [sTurns, vTurns] = stat('Turns');
-  const prog = h('i', {});
-  sCtx.append(h('div', { class: 'prog' }, prog));
-  const doingBar = h('div', { class: 'bar' });
-  const doing = h('div', { class: 'body' });
-  const lastLbl = h('span', { class: 'kl' });
-  const last = h('p', { class: 'txt' });
-  const lastWhen = h('span', { class: 'sub' });
-  const foot = h('p', { class: 'sub' });
-  let promptBox = null;
-  const qb = queueBlock(a, note);
-  if (!external && a.status !== 'exited' && a.status !== 'error') {
-    // Busy: queue it for when this turn ends (Enter), or stop the turn and
-    // send it now. Idle: it goes in at once, after anything queued before it.
-    const busyNow = a.status === 'running' || a.status === 'starting';
-    const input = h('input', { type: 'text', id: `pr-${a.id}`, placeholder: busyNow ? 'Tell it what to do next (it goes in when this turn ends)' : 'Tell it what to do next', maxlength: '4000', autocomplete: 'off', 'data-k': `pr-${a.id}` });
-    const send = async (e, mode = 'queue') => {
-      e?.preventDefault();
-      const text = input.value.trim();
-      if (!text) return;
-      say2(note, 'Sending…');
-      try {
-        const r = await post(a, 'prompt', { text, mode });
-        input.value = '';
-        say2(note, r?.status === 'queued' ? `Queued${r.position > 1 ? `, number ${r.position}` : ''}: it goes in when ${r.position > 1 ? 'the turns before it end' : 'this turn ends'}.` : 'Sent.');
-        if (r?.status === 'queued') { await load('state'); updateDeck(); }
-      } catch (ex) { say2(note, `Not sent: ${ex.message}`, true); }
-    };
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(e); });
-    promptBox = h('div', { class: 'promptrow' }, h('label', { for: `pr-${a.id}`, class: 'sr' }, 'Prompt'), h('div', { class: 'field' }, input),
-      h('button', { type: 'button', class: 'btn p sm', 'data-k': 'pr-send', onclick: (e) => send(e) }, busyNow ? 'Queue' : 'Send'),
-      a.status === 'running' && (!a.external || inApp(a)) ? h('button', { type: 'button', class: 'btn sm', 'data-k': 'pr-now', title: 'Stops this turn (Esc), then sends it', onclick: (e) => send(e, 'interrupt') }, 'Stop and send') : null);
-  }
-  put(body, hd.el, tg, h('div', { class: 'blk stats4' }, sCtx, sTok, sCost, sTurns),
-    h('div', { class: 'term' }, doingBar, doing),
-    h('div', { class: 'grow' }, lastLbl, last, lastWhen), promptBox, qb.el, acts, note, foot);
-  return (x) => {
-    hd.update(x);
-    qb.update(x);
-    tgHere(tg, x);
-    const pct = ctxPct(x);
-    vCtx.textContent = `${pct}%`;
-    prog.style.width = `${pct}%`;
-    const t = x.tokens || {};
-    vTok.textContent = fmtN((t.input || 0) + (t.output || 0) + (t.cacheRead || 0) + (t.cacheWrite || 0));
-    vTok.title = `in ${fmtN(t.input)} · out ${fmtN(t.output)} · cache read ${fmtN(t.cacheRead)} · cache write ${fmtN(t.cacheWrite)}`;
-    vCost.textContent = codexThread(x) ? '–' : fmtCost(x.costUsd);
-    vTurns.textContent = String(x.turns ?? 0);
-    const subs = x.subagents || [];
-    if (x.status === 'running') {
-      doingBar.replaceChildren(h('i', {}), `doing now · ${subsOnly(x) || verb(x.activity?.tool)}${subs.length ? ` · ${plural(subs.length, 'subagent')}` : ''}`);
-      doing.replaceChildren(h('div', {}, h('span', { class: 'p' }, '$ '), h('span', { class: 'w' }, x.activity?.detail || 'thinking…')),
-        ...subs.slice(0, 4).map((s) => h('div', {}, h('span', { class: 'p' }, '↳ '), s.title, s.tool ? h('span', { class: 'd' }, ` ${verb(s.tool)}`) : null)));
-    } else if (x.status === 'error') {
-      doingBar.replaceChildren(h('i', {}), 'error');
-      doing.replaceChildren(h('div', { class: 'badc' }, x.error?.message || 'unknown error'));
-    } else {
-      doingBar.replaceChildren(h('i', {}), 'status');
-      doing.replaceChildren(h('div', { class: 'd' }, x.status === 'idle' ? `finished ${rel(x.statusSince)} ago${x.unseen ? ' · nobody has looked yet' : ''}` : x.status === 'starting' ? 'starting…' : `ended ${rel(x.statusSince)} ago${x.resumable ? ' · it can resume' : ''}`));
-    }
-    const ls = lastShown(x);
-    lastLbl.textContent = ls.label;
-    last.textContent = ls.text;
-    lastWhen.textContent = ls.label === 'Last answer' ? (ls.at ? `answered ${ageMin(ls.at) < 1 ? 'just now' : `${rel(ls.at)} ago`}` : '') : lastActive(x);
-    foot.textContent = [tilde(x.cwd), S.state?.server?.name].filter(Boolean).join(' · ');
-  };
+  const props = detailsProps(a, true);
+  if (agentView.details) agentView.details.update(props); else agentView.details = AgentDetails(props);
+  tgHere(agentView.tg, a);
 }
 
 // ---- the sidebar: an agent beside the deck ----------------------------------------------------
 //
 // A tile on Home opens its agent in an orange column on the right (#home/<id>);
-// the deck (or Panel view) gives it room. The same answers, prompt box and
-// queue as the agent's page; Full page ↗ has the rest.
+// the deck (or Panel view) gives it room. AgentDetails, narrow: the same
+// answers, prompt box and queue as the agent's page; Full page ↗ has the rest.
 
-const CTX_TICKS = 28;
-let bar = null; // { el, body, id, key, update, answer }
+let bar = null; // { el, body, pane, id, details, pet, petSig }
+let pendingPet = ''; // the agent's page asked for its pet: open it with the sidebar
 
 function barEl() {
   if (bar) return bar;
@@ -2021,7 +1554,7 @@ function barEl() {
   const pane = h('section', { class: 'abpane', 'aria-label': 'Its pet' });
   const el = h('aside', { class: 'agentbar', id: 'agentbar', 'aria-label': 'Agent', 'aria-hidden': 'true', inert: '' }, h('div', { class: 'abin' }, body, pane));
   document.body.append(el);
-  bar = { el, body, pane, id: '', key: '', update: null, answer: null, pet: '', petSig: '' };
+  bar = { el, body, pane, id: '', details: null, pet: '', petSig: '' };
   return bar;
 }
 
@@ -2120,10 +1653,6 @@ function fillPet(pane, a) {
       nextEl));
 }
 const barFill = (pct) => { const i = h('i', {}); i.style.width = `${pct}%`; return i; };
-function svgNode(str) {
-  const doc = new DOMParser().parseFromString(str.replace('<svg ', `<svg xmlns="${NS}" `), 'image/svg+xml');
-  return document.importNode(doc.documentElement, true);
-}
 
 // syncBar opens, fills or closes the sidebar for the page and the state.
 function syncBar() {
@@ -2136,20 +1665,22 @@ function syncBar() {
   b.el.setAttribute('aria-hidden', open ? 'false' : 'true');
   b.el.inert = !open;
   fitDeck(open);
-  if (!a) { b.key = ''; b.answer = null; b.pet = ''; b.el.classList.remove('petv'); return; } // the last agent stays while it slides out
+  if (!a) { b.id = ''; b.pet = ''; b.el.classList.remove('petv'); return; } // the last agent stays while it slides out
+  if (pendingPet) { if (pendingPet === a.id) b.pet = a.id; pendingPet = ''; }
   if (b.pet && b.pet !== a.id) b.pet = ''; // another agent: its chat
-  const key = agentKey(a);
-  if (b.id !== a.id || b.key !== key) {
-    const hadFocus = b.body.contains(document.activeElement) && document.activeElement.tagName !== 'INPUT';
-    const swapped = b.id !== a.id;
-    b.id = a.id; b.key = key;
-    b.update = buildBar(a, b.body, b);
-    if (swapped) b.el.querySelector('.abin').scrollTop = 0;
-    if (hadFocus) b.body.querySelector('h2')?.focus({ preventScroll: true });
-  }
   if (!a.pet?.ready && hatching.get(a.id) === 0) hatching.delete(a.id); // it hatched
   seeHatch(a); // you see its sidebar: a ready egg hatches
-  b.update(a);
+  const props = detailsProps(a, false);
+  if (b.id !== a.id) {
+    // another agent, or opened again: drawn afresh, from the top
+    const hadFocus = b.body.contains(document.activeElement) && document.activeElement.tagName !== 'INPUT';
+    b.id = a.id;
+    b.details = AgentDetails(props);
+    b.body.replaceWith(b.details.el);
+    b.body = b.details.el;
+    b.el.querySelector('.abin').scrollTop = 0;
+    if (hadFocus) b.body.querySelector('h2')?.focus({ preventScroll: true });
+  } else b.details.update(props);
   const pet = !!b.pet && !!a.pet; // pets turned off: back to the chat
   b.el.classList.toggle('petv', pet);
   b.body.hidden = pet;
@@ -2178,260 +1709,6 @@ function fitDeck(open) {
   m.style.maxWidth = max;
 }
 window.addEventListener('resize', () => { fitDeck(document.documentElement.classList.contains('barred')); fitPanel(); });
-
-// buildBar fills the sidebar as the design draws it: the critter, tool and
-// ×; the name in serif with its state; then the question and its answers, or
-// what it does now and the last prompt (its last answer once it has
-// finished); the prompt box and the queue; and at
-// the bottom the numbers, Focus / Interrupt and Full page ↗.
-function buildBar(a, body, view) {
-  const label = (text, more) => h('span', { class: 'ablbl' }, text, more ? h('span', { class: 'dimx' }, ` · ${more}`) : null);
-  const note = h('p', { class: 'abnote', role: 'status', 'aria-live': 'polite' });
-  const external = codexThread(a);
-  const typable = !external && (!a.external || inApp(a));
-
-  // head
-  const spr = h('span', { class: 'spr c dk' });
-  // With pets on, its pet takes the corner, on a black square: a click opens
-  // the pet's view. Beside it two lines (tool · branch; the pet's name, stage
-  // and level), and under them a slim bar to its next level.
-  const petSpr = h('span', { class: 'spr pet' });
-  const petBtn = h('button', { type: 'button', class: 'abpet', hidden: true, 'aria-label': 'Its pet', title: 'Its pet', 'data-k': 'bar-pet', onclick: () => openPet(true) }, petSpr);
-  const meta = h('span', { class: 'abmeta' });
-  const petLine = h('span', { class: 'abpetln', hidden: true });
-  const petHearts = h('span', { class: 'abhearts', hidden: true }); // its hearts, as on the menu bar app's agent page
-  const progFill = h('i', {});
-  const progTxt = h('span', { class: 'abptx' });
-  const prog = h('div', { class: 'abprog', hidden: true }, h('span', { class: 'abpbar', 'aria-hidden': 'true' }, progFill), progTxt);
-  const tag = h('span', { class: 'abtag' });
-  const sum = h('span', { class: 'absum' });
-  const head = [
-    h('div', { class: 'abtop' }, h('span', { class: 'abpic' }, spr, petBtn), h('div', { class: 'abhd' }, meta, h('div', { class: 'abpetrow' }, petLine, petHearts), prog),
-      h('button', { type: 'button', class: 'abx', 'aria-label': 'Close (Esc)', title: 'Close · Esc', 'data-k': 'bar-close', onclick: closeBar }, icon('x', 16, 2.2))),
-    h('div', { class: 'abnmrow' }, h('h2', { class: 'serif abname', tabindex: '-1', title: agentName(a) }, agentName(a)), tag),
-    sum,
-  ];
-
-  // an input joined to its button: the design's "own" row
-  const ownRow = (placeholder, go, dark, onSend) => {
-    const input = h('input', { type: 'text', placeholder, maxlength: '4000', autocomplete: 'off', 'aria-label': placeholder, 'data-k': `bar-in-${a.id}` });
-    const send = (e) => { e?.preventDefault(); const text = input.value.trim(); if (text) onSend(text, input); };
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(e); });
-    return h('div', { class: `abown${dark ? ' dark' : ''}` }, input, h('button', { type: 'button', class: 'go', onclick: send }, go));
-  };
-
-  // the queue, one line each: "+1 queued · "then open a PR" cancel"
-  const qEl = h('div', { class: 'abq' });
-  let qSig = null;
-  const showQ = (items) => {
-    put(qEl, items.map((it, i) => h('div', { class: 'abqd' }, h('span', { class: 'k2' }, i === 0 ? `+${items.length}` : `${i + 1}.`),
-      h('span', { class: 'qt', title: it.text }, i === 0 ? `queued · “${it.text}”` : `“${it.text}”`),
-      h('button', { type: 'button', class: 'abu', 'aria-label': `Cancel the queued prompt: ${it.text.slice(0, 60)}`, onclick: async () => {
-        try { await api('POST', `/v1/agents/${encodeURIComponent(a.id)}/queue/${encodeURIComponent(it.id)}/cancel`); say2(note, 'Cancelled: it won\'t be sent'); } catch (ex) { say2(note, ex.status === 404 ? 'It was sent already' : ex.message, ex.status !== 404); }
-        qSig = null; await load('state'); updateDeck();
-      } }, 'cancel'))));
-  };
-  const updQ = async (x) => {
-    const want = `${x.queued || 0}|${x.status}|${x.statusSince || ''}`;
-    if (want === qSig) return;
-    qSig = want;
-    if (!x.queued) { showQ([]); return; }
-    try { const r = await api('GET', `/v1/agents/${encodeURIComponent(x.id)}/queue`); if (qSig === want) showQ(r?.queue || []); } catch (ex) { if (ex.status !== 401) say2(note, `Queued prompts: ${ex.message}`, true); }
-  };
-
-  // middle: the question, or what it does
-  let mid = [];
-  let low = null; // the prompt box: at the bottom, over the numbers
-  let liveUpd = () => {};
-  view.answer = null;
-  if (a.status === 'waiting' && a.waiting) {
-    const w = a.waiting;
-    const isQ = w.kind === 'question';
-    const opts = [];
-    const lock = (on) => opts.forEach((o) => { o.disabled = on; });
-    const answer = async (key) => {
-      if (sending.get(w.id)) return;
-      sending.set(w.id, { key, status: 'sending' });
-      lock(true);
-      say2(note, `Sending ${key}…`);
-      try { await post(a, 'answer', { promptId: w.id, key }); sending.set(w.id, { key, status: 'sent' }); say2(note, `Sent ${key}. Waiting for the agent…`); } catch (ex) {
-        sending.delete(w.id); lock(false);
-        say2(note, ex.status === 409 ? 'The question changed: showing the latest.' : `Not sent: ${ex.message}`, true);
-      }
-    };
-    const list = h('div', { class: 'abopts', role: 'group', 'aria-label': 'Answers' });
-    for (const o of w.options || []) {
-      const i = o.label.indexOf(' — ');
-      const [t, sub] = i > 0 ? [o.label.slice(0, i), o.label.slice(i + 3)] : [o.label, ''];
-      const b = h('button', { type: 'button', class: `abopt${o.primary ? ' p' : ''}`, 'aria-keyshortcuts': o.key, 'data-k': `bar-opt-${o.key}`, onclick: () => answer(o.key) },
-        h('span', { class: 'k' }, o.key), h('span', {}, t, sub ? h('span', { class: 'h2' }, ` · ${sub}`) : null), o.selected ? h('span', { class: 'h' }, 'ticked') : null);
-      opts.push(b); list.append(b);
-    }
-    const s = sending.get(w.id);
-    if (s) { lock(true); say2(note, s.status === 'sent' ? `Sent ${s.key}. Waiting for the agent…` : `Sending ${s.key}…`); }
-    view.answer = (key) => { if ((w.options || []).some((o) => o.key === key)) answer(key); };
-    const free = w.kind === 'input' || !(w.options || []).length;
-    const own = typable ? ownRow(free ? 'What should it do?' : w.kind === 'permission' ? 'Tell it what to do instead' : 'Type your own answer', 'Send', false, async (text, input) => {
-      if (sending.get(w.id)) return;
-      sending.set(w.id, { key: 'your answer', status: 'sending' }); lock(true);
-      say2(note, 'Sending your answer…');
-      try { await post(a, 'prompt', { text, interrupt: true }); sending.set(w.id, { key: 'your answer', status: 'sent' }); input.value = ''; say2(note, 'Sent your answer. Waiting for the agent…'); } catch (ex) {
-        sending.delete(w.id); lock(false); say2(note, `Not sent: ${ex.message}`, true);
-      }
-    }) : null;
-    const ctxLine = [w.title && !isQ ? cap(w.title) : '', w.context && !isQ ? w.context : ''].filter(Boolean).join(' · ');
-    mid = [label(askLabel(w)), h('b', { class: 'abqn' }, isQ ? w.title : askOf(a).q),
-      !isQ && w.detail ? h('pre', { class: 'abcmd' }, h('span', { class: 'pr' }, '$ '), w.detail) : null,
-      ctxLine ? h('span', { class: 'abctxl' }, ctxLine) : null,
-      isQ && w.detail ? h('p', { class: 'ablast' }, w.detail) : null,
-      free ? null : list, own,
-      free && !own ? h('p', { class: 'abctxl' }, 'It wants free text: answer it in its terminal.') : null];
-  } else {
-    const doingLbl = h('span', { class: 'ablbl' });
-    const doing = h('pre', { class: 'abcmd' });
-    const plain = h('p', { class: 'abplain' });
-    const lastLbl = h('span', { class: 'ablbl' });
-    const last = h('p', { class: 'ablast' });
-    // A long prompt or answer shows 20 lines; "Show all" opens the rest.
-    const more = h('button', { type: 'button', class: 'abu abmore', hidden: true, onclick: () => {
-      const open = last.classList.toggle('open');
-      more.textContent = open ? 'Show less' : 'Show all';
-    } }, 'Show all');
-    let box = null;
-    if (!external && a.status !== 'exited' && a.status !== 'error') {
-      const busyNow = a.status === 'running' || a.status === 'starting';
-      box = ownRow(busyNow ? 'Tell it what to do next (goes in when this turn ends)' : 'Tell it what to do next', busyNow ? 'Queue' : 'Send', true, async (text, input) => {
-        say2(note, 'Sending…');
-        try {
-          const r = await post(a, 'prompt', { text, mode: 'queue' });
-          input.value = '';
-          say2(note, r?.status === 'queued' ? `Queued${r.position > 1 ? `, number ${r.position}` : ''}: it goes in when ${r.position > 1 ? 'the turns before it end' : 'this turn ends'}.` : 'Sent.');
-          if (r?.status === 'queued') { await load('state'); updateDeck(); }
-        } catch (ex) { say2(note, `Not sent: ${ex.message}`, true); }
-      });
-    }
-    mid = [doingLbl, doing, plain, lastLbl, last, more];
-    low = box;
-    liveUpd = (x) => {
-      const subs = x.subagents || [];
-      if (x.status === 'running') {
-        doingLbl.replaceChildren(`Doing now · ${subsOnly(x) || verb(x.activity?.tool)}`, subs.length ? h('span', { class: 'dimx' }, ` · ${plural(subs.length, 'subagent')}`) : '');
-        put(doing, h('div', {}, h('span', { class: 'pr' }, '$ '), x.activity?.detail || 'thinking…'),
-          subs.slice(0, 4).map((sa) => h('div', { class: 'sub2' }, h('span', { class: 'pr' }, '↳ '), sa.title, sa.tool ? ` · ${verb(sa.tool)}` : '')));
-        doing.hidden = false; plain.hidden = true;
-      } else {
-        doingLbl.textContent = x.status === 'error' ? 'Error' : 'Status';
-        plain.textContent = x.status === 'error' ? (x.error?.message || 'unknown error')
-          : x.status === 'idle' ? `Finished ${rel(x.statusSince)} ago${x.unseen ? ' · nobody has looked yet' : ''}`
-            : x.status === 'starting' ? 'Starting…' : `Ended ${rel(x.statusSince)} ago${x.resumable ? ' · it can resume' : ''}`;
-        doing.hidden = true; plain.hidden = false;
-      }
-      // Finished or ended: what it answered; else what it was asked.
-      const ls = lastShown(x);
-      const when = ls.at ? rel(ls.at) : '';
-      lastLbl.replaceChildren(ls.label, when ? h('span', { class: 'dimx' }, ` · ${ageMin(ls.at) < 1 ? 'just now' : `${when} ago`}`) : '');
-      if (last.textContent !== ls.text) {
-        last.textContent = ls.text;
-        requestAnimationFrame(() => { more.hidden = !last.classList.contains('open') && last.scrollHeight <= last.clientHeight + 2; });
-      }
-    };
-  }
-
-  // bottom: numbers, actions, keys
-  const nums = barNumbers();
-  const acts = h('div', { class: 'abacts' });
-  // Panel view: a square Back first, as on the menu bar app's agent page
-  const back = h('button', { type: 'button', class: 'btn sm sq', 'data-k': 'bar-back', 'aria-label': 'Back to the grid', title: 'Back to the grid · Esc', hidden: !S.panel, onclick: closeBar }, icon('back', 14, 2.2));
-  acts.append(back);
-  if (a.status !== 'exited') acts.append(actButton(a, openLabel(a), 'focus', note));
-  else if (a.resumable) acts.append(actButton(a, 'Resume', 'resume', note));
-  if (a.status === 'running' && (!a.external || inApp(a))) acts.append(actButton(a, 'Interrupt', 'interrupt', note));
-  acts.append(h('span', { class: 'sp' }), h('a', { class: 'abfull', href: `#agent/${encodeURIComponent(a.id)}`, 'data-k': 'bar-full', title: 'The agent\'s whole page: handoff, Stop and more' }, 'Full page ↗'));
-  const n = (a.waiting?.options || []).length;
-  const hint = h('span', { class: 'abhint' }, [a.status === 'waiting' && n ? `1–${n} answers` : '', 'Esc closes', '← → next agent'].filter(Boolean).join(' · '));
-
-  put(body, head, mid, h('div', { class: 'abbottom' }, qEl, low, nums.el, acts, note, hint));
-  return (x) => {
-    spr.hidden = !!x.pet;
-    petBtn.hidden = petLine.hidden = prog.hidden = !x.pet;
-    if (!x.pet) petHearts.hidden = true;
-    back.hidden = !S.panel;
-    if (x.pet) {
-      const p = x.pet;
-      setPet(petSpr, x, { bubble: false });
-      petLine.textContent = p.stage === 'egg' ? `Egg · ${p.ready ? 'ready to hatch' : 'level 0'}` : `${STAGE_NAMES[p.stage] || p.stage} · Lv ${p.level}`;
-      const hs = `${p.hearts || 0}`;
-      petHearts.hidden = p.stage === 'egg';
-      if (petHearts.dataset.n !== hs) {
-        petHearts.dataset.n = hs;
-        petHearts.replaceChildren(...Array.from({ length: MAX_HEARTS }, (_, i) => svgNode(heartSVG(i < (p.hearts || 0), true))));
-        petHearts.title = `${p.hearts || 0} of ${MAX_HEARTS} hearts`;
-        petHearts.setAttribute('aria-label', petHearts.title);
-      }
-      const from = p.stage === 'egg' ? 0 : (p.levelFrom || 0);
-      const pct = Math.max(0, Math.min(100, ((p.ate - from) / Math.max(1, p.nextAt - from)) * 100));
-      progFill.style.width = `${pct.toFixed(1)}%`;
-      const left = fmtN(Math.max(0, p.nextAt - p.ate));
-      progTxt.textContent = p.stage !== 'egg' ? `${left} to Lv ${p.level + 1}` : p.ready ? 'hatching' : `${left} tokens to hatch`;
-      petBtn.title = p.stage !== 'egg' ? `${agentName(x)}'s pet: open` : `${agentName(x)}'s egg: open`;
-      petBtn.setAttribute('aria-label', petBtn.title);
-    } else setSprite(spr, poseOf(x), x.tool, x.hat, { bubble: false });
-    put(meta, TOOL_NAMES[x.tool] || x.tool || '', x.account ? [' · ', acctSwatch(x.account), x.account.name] : null,
-      x.branch ? h('span', { class: 'dimx' }, ` · ${x.branch}`) : null);
-    const since = rel(x.statusSince);
-    const st = { running: 'working', waiting: 'needs you', error: 'error', idle: x.unseen ? 'hungry' : 'idle', starting: 'starting', exited: 'ended' }[x.status] || x.status;
-    tag.textContent = `${st}${since ? ` · ${since}` : ''}`;
-    tag.className = `abtag${['running', 'waiting', 'error'].includes(x.status) || x.unseen ? '' : ' off'}`;
-    const s2 = x.aiTitle && x.aiTitle !== agentName(x) ? x.aiTitle : '';
-    sum.textContent = s2;
-    sum.hidden = !s2;
-    liveUpd(x);
-    updQ(x);
-    nums.update(x);
-  };
-}
-
-// barNumbers: "context 56k / 200k ... 28%", 28 ticks, then tokens in and
-// out, cache read and write, cost and turns, small.
-function barNumbers() {
-  const ticks = h('div', { class: 'abticks', 'aria-hidden': 'true' });
-  for (let i = 0; i < CTX_TICKS; i++) ticks.append(h('i', {}));
-  const used = h('small', {});
-  const pctEl = h('b', {});
-  const cell = (k, extra) => { const v = h('dd', {}); return [h('div', {}, h('dt', {}, k), v), v, extra]; };
-  const [cIn, vIn] = cell('Tokens in'), [cOut, vOut] = cell('Tokens out'), [cRd, vRd] = cell('Cache read'),
-    [cWr, vWr] = cell('Cache write'), [cCost, vCost] = cell('Cost'), [cTurns, vTurns] = cell('Turns');
-  const usage = h('div', { class: 'abusage', hidden: true });
-  const el = h('section', { class: 'abnums', 'aria-label': 'Numbers' }, usage,
-    h('div', { class: 'abctxh' }, h('span', {}, h('b', {}, 'Context'), used), pctEl), ticks,
-    h('dl', {}, cIn, cOut, cRd, cWr, cCost, cTurns));
-  return {
-    el,
-    update: (x) => {
-      // Its account's usage, over the context: the week, and a model's week once hit.
-      const l = limitsOf(x);
-      usage.hidden = !l;
-      if (l) {
-        const out = outUntil(x);
-        put(usage, h('div', { class: 'abctxh' }, h('span', {}, h('b', {}, 'Usage'), h('small', {}, l.tool === 'codex' ? 'codex' : (l.account || 'claude'))), h('small', {}, ago(l.asOf))),
-          (l.windows || []).filter((w) => !w.hidden).map((w) => limitRow(l, w, 16)),
-          out ? h('p', { class: 'uhint' }, `Out of usage until ${whenText(out)}. ${x.tool === 'claude' && (S.accounts || []).length > 1 ? 'Continue on another account, or let it wait.' : 'It waits until then.'}`) : null);
-      }
-      const pct = ctxPct(x);
-      const c = x.context || {};
-      used.textContent = c.window ? `${fmtN(c.used)} / ${fmtN(c.window)}` : '';
-      pctEl.textContent = c.window ? `${pct}%` : '–';
-      const lit = Math.round((pct / 100) * CTX_TICKS);
-      [...ticks.children].forEach((t, i) => t.classList.toggle('on', i < lit));
-      const t = x.tokens || {};
-      vIn.textContent = fmtN(t.input); vOut.textContent = fmtN(t.output);
-      vRd.textContent = fmtN(t.cacheRead); vWr.textContent = fmtN(t.cacheWrite);
-      if (codexThread(x)) vCost.textContent = '–';
-      else put(vCost, fmtCost(x.costUsd), h('small', {}, ' est'));
-      vTurns.textContent = String(x.turns ?? 0);
-    },
-  };
-}
 
 // barStep: ← and → while the sidebar is open go to the agent before or after.
 function barStep(d) {
@@ -5360,8 +4637,8 @@ document.addEventListener('keydown', (e) => {
     if ((S.page === 'agent' || S.page === 'start') && !typing) location.hash = '#home';
     return;
   }
-  if (!typing && S.page === 'agent' && agentView?.answer && /^[1-9]$/.test(e.key)) { e.preventDefault(); agentView.answer(e.key); }
-  if (!typing && barPage() && bar?.answer && /^[1-9]$/.test(e.key)) { e.preventDefault(); bar.answer(e.key); }
+  if (!typing && S.page === 'agent' && agentView?.details && /^[1-9]$/.test(e.key)) { e.preventDefault(); agentView.details.answer(e.key); }
+  if (!typing && barPage() && bar?.id && bar.details && /^[1-9]$/.test(e.key)) { e.preventDefault(); bar.details.answer(e.key); }
   if (!typing && barPage() && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); barStep(e.key === 'ArrowRight' ? 1 : -1); return; }
   const inSwitch = document.activeElement?.getAttribute('role') === 'radio' && !document.activeElement.closest('.pager, .pvbar');
   if (!typing && S.page === 'home' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !inSwitch && !byProject()) {

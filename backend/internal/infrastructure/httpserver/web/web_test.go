@@ -74,6 +74,22 @@ func TestPagesAndFilesServed(t *testing.T) {
 	}
 }
 
+// scripts: every script the dashboard serves, in its folders too.
+func scripts(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	err := fs.WalkDir(web.Static(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".js") {
+			out = append(out, p)
+		}
+		return err
+	})
+	if err != nil || len(out) < 10 {
+		t.Fatalf("scripts: %v, %d found", err, len(out))
+	}
+	return out
+}
+
 // The page has no inline script or style: the dashboard's CSP allows neither.
 func TestNoInlineCode(t *testing.T) {
 	b, _ := fs.ReadFile(web.Static(), "settings.html")
@@ -81,7 +97,10 @@ func TestNoInlineCode(t *testing.T) {
 	if regexp.MustCompile(`<script(?:\s[^>]*)?>[^<]`).MatchString(html) || strings.Contains(html, "<style") || strings.Contains(html, " style=") {
 		t.Error("settings.html has inline script or style")
 	}
-	for _, name := range []string{"settings.js", "deck-core.js", "pets.js", "pet-poses.js"} {
+	for _, name := range scripts(t) {
+		if name == "map.js" || name == "map-router.js" {
+			continue // the map's own files, checked by their own tests
+		}
 		js, _ := fs.ReadFile(web.Static(), name)
 		if strings.Contains(string(js), ".innerHTML") || strings.Contains(string(js), "setAttribute('style'") {
 			t.Errorf("%s builds HTML from strings or sets style attributes", name)
@@ -96,12 +115,12 @@ func TestScriptsParse(t *testing.T) {
 		t.Skip("node is not installed")
 	}
 	dir := t.TempDir()
-	for _, name := range []string{"settings.js", "deck-core.js", "pets.js", "pet-poses.js"} {
+	for _, name := range scripts(t) {
 		b, err := fs.ReadFile(web.Static(), name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		p := filepath.Join(dir, strings.TrimSuffix(name, ".js")+".mjs") // both are ES modules
+		p := filepath.Join(dir, strings.ReplaceAll(strings.TrimSuffix(name, ".js"), "/", "_")+".mjs") // all are ES modules
 		if err := os.WriteFile(p, b, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -152,8 +171,7 @@ func TestTileForTakesTheAgentOnly(t *testing.T) {
 // classes only.
 func TestNoInlineStyleAttributes(t *testing.T) {
 	bad := regexp.MustCompile(`[{,]\s*style:\s*[` + "`" + `'"]|\bstyle="|setAttribute\(\s*['"]style['"]|\.cssText\s*=`)
-	names, _ := fs.Glob(web.Static(), "*.js")
-	for _, name := range names {
+	for _, name := range scripts(t) {
 		js, _ := fs.ReadFile(web.Static(), name)
 		for i, line := range strings.Split(string(js), "\n") {
 			if bad.MatchString(line) {
