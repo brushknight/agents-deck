@@ -330,8 +330,9 @@ List<(String, int)> declarations(String text) {
       continue;
     }
     final f = _funcDecl.firstMatch(line);
-    if (f != null && !_notTypes.contains(f.group(1)))
+    if (f != null && !_notTypes.contains(f.group(1))) {
       out.add((f.group(2)!, i + 1));
+    }
   }
   return out;
 }
@@ -378,8 +379,8 @@ String? ownerIn(Package p, Concept c) {
     if (layer != '') {
       for (final to in imps.local) {
         final kind = kindOf(p, to);
-        if (kind == '' || p.exempt.contains(to))
-          continue; // not moved yet: it has its own line
+        // A file not moved yet has its own line.
+        if (kind == '' || p.exempt.contains(to)) continue;
         if (!mayImport[layer]!.contains(kind)) {
           broken['$path -> $to'] =
               '$layer may import ${mayImport[layer]!.join(', ')}; not $kind';
@@ -468,14 +469,14 @@ List<String> check(
         problems.add(
           '$file:${e.line}: "${e.key}" is no longer needed: delete this line',
         );
-      } else if (have < want) {
+        continue;
+      }
+      if (have < want) {
         problems.add(
           '$file:${e.line}: ${colour.group(1)} now has $have Color(0x, not $want: change the number to $have',
         );
-        colourAllowed[colour.group(1)!] = want;
-      } else {
-        colourAllowed[colour.group(1)!] = want;
       }
+      colourAllowed[colour.group(1)!] = want;
       continue;
     }
     if (!found.broken.containsKey(e.key)) {
