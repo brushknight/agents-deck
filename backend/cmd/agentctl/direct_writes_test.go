@@ -81,12 +81,9 @@ var watched = map[string]string{
 	internalPkg + "devices": "devices", internalPkg + "queue": "queue", internalPkg + "store": "store",
 }
 
-// The wiring files of serve: the service itself, not the CLI.
-var serviceFiles = map[string]bool{
-	"serve.go": true, "wire_admin.go": true, "wire_agents.go": true, "wire_cpu.go": true, "wire_devices.go": true,
-	"wire_hats.go": true, "wire_link.go": true, "wire_map.go": true, "wire_node.go": true, "wire_queue.go": true,
-	"wire_run.go": true, "wire_telegram.go": true, "wire_web.go": true,
-}
+// serve.go reads the flags and config.json and hands them to the app
+// (internal/app), which is the service itself, not the CLI.
+var serviceFiles = map[string]bool{"serve.go": true}
 
 // The calls that write or change state, by package and function. Any
 // filestore call counts.

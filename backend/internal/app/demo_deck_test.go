@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"errors"
@@ -10,17 +10,17 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
-// serve --demo wires the demo deck, not the daemon, and keeps its agents in
+// A demo (serve --demo) wires the demo deck, not the daemon, and keeps its agents in
 // memory: saving the deck writes no agents.json in the data folder.
 func TestDemoDeckKeepsAgentsInMemory(t *testing.T) {
 	w := wireDeck(t, true)
-	if w.fleet == nil || w.ctl != server.Controller(w.fleet) || w.lc != nil {
-		t.Fatalf("the demo deck's controller is %T (local %T)", w.ctl, w.lc)
+	if w.agents.Fleet == nil || w.agents.Ctl != server.Controller(w.agents.Fleet) || w.agents.Local != nil {
+		t.Fatalf("the demo deck's controller is %T (local %T)", w.agents.Ctl, w.agents.Local)
 	}
-	if !w.st.Update("k3f9a2", func(e *store.Entry) bool { e.A.LastPrompt = "made-up"; return true }) {
+	if !w.agents.Store.Update("k3f9a2", func(e *store.Entry) bool { e.A.LastPrompt = "made-up"; return true }) {
 		t.Fatal("the built-in fleet isn't on the deck")
 	}
-	w.st.Flush()
+	w.agents.Store.Flush()
 	if _, err := os.Stat(paths.Agents()); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a demo deck wrote %s: %v", paths.Agents(), err)
 	}

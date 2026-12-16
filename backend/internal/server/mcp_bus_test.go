@@ -34,7 +34,7 @@ func toolDeck(t *testing.T) (*Server, *restartCtl, *fakeBook, map[string]string)
 func TestToolCommands(t *testing.T) {
 	s, _, _, _ := toolDeck(t)
 	n := 0
-	for _, m := range s.commands().Messages() {
+	for _, m := range s.Commands().Messages() {
 		if _, ok := toolCommands[m.Name()]; !ok {
 			continue
 		}

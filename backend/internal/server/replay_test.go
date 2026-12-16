@@ -36,7 +36,7 @@ func asDevice(s *Server, d devices.Device, method, path string, body []byte) (in
 		return http.StatusBadRequest, b
 	}
 	if need := NeedScope(method, u.Path); !d.Scope.Allows(need) {
-		s.auditRefused(d, method, u.Path, need)
+		s.AuditRefused(d, method, u.Path, need)
 		b, _ := json.Marshal(map[string]string{"error": d.Name + " may " + string(d.Scope) + ", this needs " + string(need)})
 		return http.StatusForbidden, b
 	}
@@ -60,7 +60,8 @@ func asDevice(s *Server, d devices.Device, method, path string, body []byte) (in
 //     answer in), but for the listeners' wrappers in allowedWriters;
 //   - a reference, called or not, to what holds the routes: api,
 //     apiRoutes, runMux, the HTTP adapter's Routes, or a listener's
-//     handler (DeviceHandler, LocalHandler, UnixHandler, webHandler),
+//     handler (DeviceHandler, LocalHandler, UnixHandler, webHandler; built
+//     in internal/app/listeners),
 //     outside the places in routeHolders that build or serve them;
 //   - a function called Dispatch or sharedAPI, or a Server.Dispatch method.
 //
@@ -76,17 +77,18 @@ func asDevice(s *Server, d devices.Device, method, path string, body []byte) (in
 var replayLeft = map[string]string{}
 
 // routeHolders are the places that may name what holds the API's routes:
-// the API and the listeners build and serve them, and serve hands the
-// listeners to their sockets. Each with the names it may use.
+// the API and the listeners build and serve them (the composition root's
+// listeners package), and the app hands the listeners to their sockets.
+// Each with the names it may use.
 var routeHolders = map[string][]string{
-	"internal/server.api":                       {"apiRoutes"},
-	"internal/server.apiRoutes":                 {"Routes"},
+	"internal/app/listeners.api":                {"apiRoutes"},
+	"internal/app/listeners.apiRoutes":          {"Routes"},
 	"internal/infrastructure/httpserver.Routes": {"Routes"},
-	"internal/server.DeviceHandler":             {"api"},
-	"internal/server.LocalHandler":              {"api"},
-	"internal/server.UnixHandler":               {"api"},
-	"cmd/agentctl.listen":                       {"LocalHandler", "DeviceHandler"},
-	"cmd/agentctl.unixHandler":                  {"UnixHandler"},
+	"internal/app/listeners.DeviceHandler":      {"api"},
+	"internal/app/listeners.LocalHandler":       {"api"},
+	"internal/app/listeners.UnixHandler":        {"api"},
+	"internal/app.listen":                       {"LocalHandler", "DeviceHandler"},
+	"internal/app.unixHandler":                  {"UnixHandler"},
 }
 
 // routeNames hold the API's routes.
@@ -283,8 +285,9 @@ var _ = httptest.NewRecorder`, true},
 		{"httptest inside a listener", "internal/server", `import "net/http/httptest"
 func (s *Server) UnixHandler(lc LocalController) any { _ = httptest.NewRecorder(); return s.api() }`, true},
 		{"a func called Dispatch in another package", "internal/link", `func Dispatch() {}`, true},
-		{"the network listener handed to its socket", "cmd/agentctl", `func (w *wiring) listen() { _ = w.srv.DeviceHandler(); _ = w.srv.LocalHandler() }`, false},
-		{"the routes the API builds", "internal/server", `func (s *Server) api() any { return s.apiRoutes() }`, false},
+		{"the network listener handed to its socket", "internal/app", `func (m *WebModule) listen() { _ = m.Handlers.DeviceHandler(); _ = m.Handlers.LocalHandler() }`, false},
+		{"the routes the API builds", "internal/app/listeners", `func (h *Handlers) api() any { return h.apiRoutes() }`, false},
+		{"the API built in the server again", "internal/server", `func (s *Server) api() any { return s.apiRoutes() }`, true},
 		{"the updatetest helpers", "internal/update/updatetest", `import "net/http/httptest"
 var _ = httptest.NewServer`, false},
 	} {

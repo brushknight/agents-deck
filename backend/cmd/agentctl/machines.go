@@ -11,8 +11,9 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+
 	"github.com/brushknight/agents-deck/backend/internal/node"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 const machinesUsage = `usage: agentctl machines                      the machines of this workspace
@@ -68,7 +69,7 @@ func machinesCmd(args []string) error {
 		}
 		return nil
 	case "waiting":
-		var r struct{ Outbox []server.OutboxRow }
+		var r struct{ Outbox []httpserver.OutboxRow }
 		if err := call("GET", "/local/outbox", nil, &r); err != nil {
 			return err
 		}
@@ -116,7 +117,7 @@ func machinesCmd(args []string) error {
 func machinesList() error {
 	var r struct {
 		Name     string
-		Machines []server.MachineRow
+		Machines []httpserver.MachineRow
 	}
 	if err := call("GET", "/local/machines", nil, &r); err != nil {
 		return err

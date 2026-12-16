@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"net/http"
@@ -22,7 +22,7 @@ func TestUnixSocketController(t *testing.T) {
 		{true, "204 ", "400 {\"error\":\"demo mode: agents can't be created\"}"},
 	} {
 		w := wireDeck(t, c.demo)
-		h := w.unixHandler()
+		h := w.web.unixHandler(w.agents.Local, w.agents.Ctl)
 		for _, call := range []struct{ path, body, want string }{
 			{"/hook?agent=zzzzzz", `{"hook_event_name": "Stop"}`, c.hook},
 			{"/local/agents", `{"dir": "/made-up/none"}`, c.start},

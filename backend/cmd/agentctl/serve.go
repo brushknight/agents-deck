@@ -1,8 +1,6 @@
 package main
 
 import (
-	"context"
-	"crypto/tls"
 	"errors"
 	"flag"
 	"log"
@@ -14,82 +12,22 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/admin"
-	"github.com/brushknight/agents-deck/backend/internal/agentmap"
-	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
-	"github.com/brushknight/agents-deck/backend/internal/demo"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
+	"github.com/brushknight/agents-deck/backend/internal/app"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pets"
 	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
-	"github.com/brushknight/agents-deck/backend/internal/pki"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/service"
-	"github.com/brushknight/agents-deck/backend/internal/store"
-	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
-
-// wiring is what serve builds, area by area. Each area lives in its own
-// wire_<area>.go, so a change to one area's wiring edits one file:
-//
-//	wire_agents.go    the store, the demo fleet or the daemon, stuck agents
-//	wire_hats.go      hats, accounts, pets
-//	wire_web.go       the web session, the server and the three listeners
-//	wire_queue.go     the prompt queue
-//	wire_link.go      Deck Link: the Wi-Fi default, the hub and the port manager
-//	wire_admin.go     the admin API, restarts, Bluetooth
-//	wire_telegram.go  the Telegram bridges
-//	wire_map.go       links, map positions, projects, traffic
-//	wire_cpu.go       the CPU meters, the CPU guard and the slower
-//	wire_devices.go   the certificate authority and the device listener
-//	wire_node.go      other machines (multi-node)
-//
-// Each area reads what earlier areas built from here and stores what it
-// builds for later ones. Its goroutines go to w.run (wire_run.go).
-type wiring struct {
-	running // the root context, the goroutines and the stops (wire_run.go)
-
-	// The flags and the setup serve did before the areas.
-	demoMode, still  *bool
-	fixture, logFile *string
-	cfg              fileConfig
-	host, self       string
-
-	st                *store.Store
-	deckModel         *deck.Model // the state every screen reads; each area hands it its source
-	ctl               server.Controller
-	countMessages     func(*traffic.Log, func() bool) // the real deck only (not a demo)
-	lc                server.LocalController
-	fleet             *demo.Demo
-	usageEverySession func(bool) error // nil in a demo
-
-	webSession string
-	book       *hats.Book
-	petBook    *pets.Book
-	srv        *server.Server
-
-	wifiStore   pki.Keystore
-	wifiDefault *link.WifiDefault
-	adm         *admin.Admin
-	linkBook    *links.Book
-	positions   *agentmap.Positions
-
-	stopTelegram func() // stops the Telegram bridges; does nothing when none run
-
-	guard *cpuguard.Guard
-
-	hub       *link.Hub
-	links     *link.Manager
-	deviceTLS *tls.Config
-}
 
 func serve(args []string) error { return runService(args, serveStop) }
 
-// runService is serve until stop closes (or a signal, or a listener fails).
+// stopping is called as a stop begins (tests hold the stop there).
+var stopping = func() {}
+
+// runService is serve until stop closes (or a signal, or a listener
+// fails): it reads the flags and config.json, and the app (internal/app)
+// wires the deck and runs it.
 func runService(args []string, stop <-chan struct{}) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	demoMode := fs.Bool("demo", false, "serve a simulated fleet instead of real agents")
@@ -135,56 +73,36 @@ func runService(args []string, stop <-chan struct{}) error {
 	}
 	self, _ = filepath.EvalSymlinks(self)
 
-	// The areas, in the order they are wired. The order is load-bearing:
-	// each area reads what earlier ones set (see "needs" and "sets" above
-	// each wire function). Their goroutines start only once all are wired
-	// (w.start), and stop on w.ctx; w.shutdown saves the state last.
-	w := &wiring{demoMode: demoMode, still: still, fixture: fixture, logFile: logFile, cfg: cfg, host: host, self: self}
-	w.begin() // wire_run.go
 	// Signals are caught from here until the stop is over: a second SIGTERM
 	// or SIGHUP while it runs (a closing terminal sends more than one) is
-	// swallowed, not the default kill. So signal.Stop is deferred first.
+	// swallowed, not the default kill. So signal.Stop is deferred first, and
+	// runs after the app's stop.
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer signal.Stop(sig)
-	defer w.shutdown()                 // also when an area fails: what started stops, the state is saved
-	if err := w.agents(); err != nil { // wire_agents.go
-		return err
+	a, err := app.New(appConfig(cfg, *demoMode, *still, *fixture, *logFile, host, self))
+	if err != nil {
+		return err // New stopped what it had set up
 	}
-	if err := w.loadWebSession(); err != nil { // wire_web.go
-		return err
-	}
-	w.hatsAndPets()   // wire_hats.go
-	w.server()        // wire_web.go
-	w.promptQueue()   // wire_queue.go
-	w.wifi()          // wire_link.go
-	w.admin()         // wire_admin.go
-	w.telegram()      // wire_telegram.go
-	w.adminProjects() // wire_admin.go
-	w.linksAndMap()   // wire_map.go
-	w.stuck()         // wire_agents.go
-	w.traffic()       // wire_map.go
-	w.cpu()           // wire_cpu.go
-	if !*demoMode {
-		w.slower() // wire_cpu.go
-	}
-	w.link()                            // wire_link.go
-	if err := w.devices(); err != nil { // wire_devices.go, wire_node.go
-		return err
-	}
-	w.adminRoutes()                                                                      // wire_admin.go
-	w.listen()                                                                           // wire_web.go
-	w.run("stall watch", func(ctx context.Context) { watchStalls(ctx, paths.Socket()) }) // watchdog.go
+	return a.Run(sig, stop)
+}
 
-	// Everything is wired: now the goroutines start.
-	w.start()
-	select {
-	case err := <-w.errc:
-		return err
-	case s := <-sig:
-		log.Printf("stopping (%s)", sigName(s))
-	case <-stop:
-		log.Printf("stopping (asked from Settings)")
+// appConfig is what the app takes from serve: the flags, config.json as
+// read now, and the CLI's own config.json reads and edits for later.
+func appConfig(cfg fileConfig, demo, still bool, fixture, logFile, host, self string) app.Config {
+	return app.Config{
+		Demo: demo, Still: still, Fixture: fixture, LogFile: logFile,
+		Version: version, Host: host, Self: self,
+		Daemon: cfg.Config, LocalAddr: cfg.LocalAddr, DeviceAddr: cfg.DeviceAddr, CPUGuard: cfg.CPUGuard,
+		MachineName: cfg.MachineName, ConfigProblem: cfg.problem(),
+		LinkPorts:  func() []link.PortConfig { return loadConfig().Link.Ports },
+		OnAway:     func() string { return loadConfig().OnAway },
+		EditConfig: applyConfigEdit,
+		LANIPs:     lanIPs,
+		ServiceManager: func() (service.Manager, error) {
+			m, _, err := serviceManager()
+			return m, err
+		},
+		Stopping: func() { stopping() },
 	}
-	return nil
 }

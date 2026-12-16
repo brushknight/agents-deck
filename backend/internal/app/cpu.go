@@ -1,37 +1,54 @@
-package main
+package app
 
 import (
+	"encoding/json"
 	"log"
 	"os"
 
+	"github.com/brushknight/agents-deck/backend/internal/admin"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
+	"github.com/brushknight/agents-deck/backend/internal/demo"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
+	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 	"github.com/brushknight/agents-deck/backend/internal/tmux"
 )
 
-// cpu starts the CPU meters and the CPU guard. The machine's meter (and
-// its iostat) stops with the root context.
-// needs: st, srv (with its Queue), adm, fleet, cfg
-// sets: guard; adm.CPU, adm.CPUTop, srv.Guard, adm.Guard
-func (w *wiring) cpu() {
-	st, srv, adm, fleet, cfg := w.st, w.srv, w.adm, w.fleet, w.cfg
+// CPUDeps is what the CPU meters and the guard need.
+type CPUDeps struct {
+	Store    *store.Store
+	Server   *server.Server // with its Queue
+	Admin    *admin.Admin
+	Fleet    *demo.Demo // nil on a real deck
+	CPUGuard json.RawMessage
+}
+
+// CPUModule is the CPU guard. It sets Admin.CPU, Admin.CPUTop, Server.Guard
+// and Admin.Guard.
+type CPUModule struct {
+	Guard *cpuguard.Guard
+}
+
+// NewCPUModule starts the CPU meters and the CPU guard. The machine's meter
+// (and its iostat) stops with the root context.
+func NewCPUModule(r *runner, d CPUDeps) *CPUModule {
+	st, srv, adm, fleet := d.Store, d.Server, d.Admin, d.Fleet
 
 	meter := proc.NewCPUMeter()
-	w.run("cpu meter", meter.Run)
+	r.run("cpu meter", meter.Run)
 	// The whole machine's CPU: one reader for the service's life, stopped
-	// (its iostat killed) before serve returns.
+	// (its iostat killed) before the app's Run returns.
 	machine := proc.NewMachineMeter()
-	w.run("machine meter", machine.Run)
+	r.run("machine meter", machine.Run)
 	adm.CPU = func() proc.CPUReport {
-		r := meter.Report()
+		rep := meter.Report()
 		m := machine.Report()
-		r.Machine = &m
-		return r
+		rep.Machine = &m
+		return rep
 	}
 	adm.CPUTop = func(n int) proc.CPUTop {
 		var panes map[string]string
@@ -52,19 +69,23 @@ func (w *wiring) cpu() {
 	guard.Top = func() []proc.CPUUser { return adm.CPUTop(5).Users }
 	guard.Changed, guard.Logf = st.Touch, log.Printf
 	guard.Ended = adm.DropCPUOverride // a limit picked by hand is over: out of config.json
-	guard.Set(cpuguard.FromConfig(cfg.CPUGuard))
+	guard.Set(cpuguard.FromConfig(d.CPUGuard))
 	srv.Guard, adm.Guard = guard, guard
-	w.run("cpu guard", guard.Run)
+	r.run("cpu guard", guard.Run)
 
-	w.guard = guard
+	return &CPUModule{Guard: guard}
+}
+
+func (a *App) wireCPU() {
+	a.cpu = NewCPUModule(&a.runner, CPUDeps{Store: a.agents.Store, Server: a.web.Server, Admin: a.admin.Admin,
+		Fleet: a.agents.Fleet, CPUGuard: a.cfg.CPUGuard})
 }
 
 // slower starts the slower, on a real deck only. A clean stop undoes
-// background mode.
-// needs: st, deckModel, adm, guard
-// sets: guard.Slowed, guard.SlowedByYou, deckModel.Slow, adm.Slower
-func (w *wiring) slower() {
-	st, dm, adm, guard := w.st, w.deckModel, w.adm, w.guard
+// background mode. It sets Guard.Slowed, Guard.SlowedByYou, Deck.Slow and
+// Admin.Slower.
+func (m *CPUModule) slower(r *runner, st *store.Store, dm *deck.Model, adm *admin.Admin) {
+	guard := m.Guard
 
 	// While busy, the heaviest agent runs in background mode (macOS). Undone
 	// when calm and on a clean stop; after a crash, here on the next start.
@@ -81,7 +102,9 @@ func (w *wiring) slower() {
 		return daemon.AgentTerminals(live, tmux.SessionTTYs())
 	}
 	slower.Recover()
-	w.run("slower", slower.Run)
+	r.run("slower", slower.Run)
 	guard.Slowed, guard.SlowedByYou, dm.Slow, adm.Slower = slower.Slowed, slower.SlowedByYou, deck.SlowFunc(slower.Use), slower
-	w.onStop(slower.Stop)
+	r.onStop(slower.Stop)
 }
+
+func (a *App) wireSlower() { a.cpu.slower(&a.runner, a.agents.Store, a.agents.Deck, a.admin.Admin) }

@@ -17,6 +17,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
+
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -167,8 +169,8 @@ func newKitDeck(t *testing.T) *kitDeck {
 	}
 	hub := &Hub{Wifi: wd}
 	srv.DeviceLink = DeviceUpgradeHandler(ServerDeck{S: srv}, hub)
-	ts := httptest.NewUnstartedServer(srv.DeviceHandler())
-	ts.TLS = srv.TLSConfig(srvCert)
+	ts := httptest.NewUnstartedServer((&listeners.Handlers{Server: srv}).DeviceHandler())
+	ts.TLS = (&listeners.Handlers{Server: srv}).TLSConfig(srvCert)
 	ts.StartTLS()
 	t.Cleanup(ts.Close)
 	_, port, _ := net.SplitHostPort(ts.Listener.Addr().String())

@@ -31,7 +31,7 @@ func mcpContext() context.Context {
 // mcpAsk runs a tool's query. The bus checks the caller and audits a
 // refusal; a query that goes through writes no line.
 func mcpAsk[M bus.Message, R any](s *Server, who devices.Device, m M) (R, error) {
-	r, err := bus.Ask[M, R](mcpContext(), s.commands(), m)
+	r, err := bus.Ask[M, R](mcpContext(), s.Commands(), m)
 	if !scopeRefused(err) {
 		s.seen(who)
 	}
@@ -76,7 +76,7 @@ func mcpDo[M bus.Message, R any](s *Server, who devices.Device, route mcpRoute, 
 	if route.body == nil {
 		raw = nil
 	}
-	if id, rest, ok := s.remoteAgent(route.path); ok && shapedPath(route.path) {
+	if id, rest, ok := s.RemoteAgent(route.path); ok && shapedPath(route.path) {
 		a := s.remoteCall(who, route.method, route.path, id, rest, raw)
 		if a.code >= 300 {
 			return r, nil, answerError(a.code, a.body)
@@ -96,7 +96,7 @@ func mcpDo[M bus.Message, R any](s *Server, who devices.Device, route mcpRoute, 
 	// The line is the route's, written here; the bus leaves it to its
 	// caller, as it does for the API's own requests.
 	ctx := httpapi.WithAudited(mcpContext())
-	r, err = bus.Send[M, R](ctx, s.commands(), m)
+	r, err = bus.Send[M, R](ctx, s.Commands(), m)
 	status, note := httpapi.StatusOf(err), ""
 	if err == nil && answer != nil {
 		status, note = answer(r)
@@ -115,7 +115,7 @@ func mcpRemoteAsk[M bus.Message](s *Server, who devices.Device, m M, path string
 		return nil, err
 	}
 	defer s.seen(who)
-	id, rest, _ := s.remoteAgent(path)
+	id, rest, _ := s.RemoteAgent(path)
 	a := s.remoteCall(who, http.MethodGet, path, id, rest, nil)
 	if a.code >= 300 {
 		return nil, answerError(a.code, a.body)
@@ -126,7 +126,7 @@ func mcpRemoteAsk[M bus.Message](s *Server, who devices.Device, m M, path string
 // isRemote: path is a call for another machine's agent. A path with an
 // id no deck makes never is: it stays here, where nothing has that id.
 func (s *Server) isRemote(path string) bool {
-	_, _, ok := s.remoteAgent(path)
+	_, _, ok := s.RemoteAgent(path)
 	return ok && shapedPath(path)
 }
 
@@ -163,7 +163,7 @@ func (s *Server) mcpOddCheck(who devices.Device, route mcpRoute) error {
 		return nil
 	}
 	if need := NeedScope(route.method, route.path); !who.Scope.Allows(need) {
-		s.auditRefused(who, route.method, route.path, need)
+		s.AuditRefused(who, route.method, route.path, need)
 		return toolError(http.StatusForbidden, who.Name+" may "+string(who.Scope)+", this needs "+string(need))
 	}
 	return nil
@@ -171,7 +171,7 @@ func (s *Server) mcpOddCheck(who devices.Device, route mcpRoute) error {
 
 // mcpCheck refuses a caller whose scope doesn't cover m before anything
 // it sent is read, with the refusal's one audit line: the route, 403 and
-// what the caller lacks, as the API refuses it (auditRefused).
+// what the caller lacks, as the API refuses it (AuditRefused).
 func (s *Server) mcpCheck(who devices.Device, route mcpRoute, m bus.Message) error {
 	err := bus.Check(m)
 	var refused *bus.RefusedError
@@ -179,7 +179,7 @@ func (s *Server) mcpCheck(who devices.Device, route mcpRoute, m bus.Message) err
 	case err == nil:
 		return nil
 	case errors.As(err, &refused) && !refused.LocalOnly:
-		s.auditRefused(who, route.method, route.path, refused.Need)
+		s.AuditRefused(who, route.method, route.path, refused.Need)
 	default: // the API's route took it this far, and its line says so
 		s.mcpLine(who, route, httpapi.StatusOf(err), "")
 		s.seen(who)
@@ -190,7 +190,7 @@ func (s *Server) mcpCheck(who devices.Device, route mcpRoute, m bus.Message) err
 // mcpLine writes a tool's command's audit line as the API wrote it for
 // route, and records its traffic once it went through.
 func (s *Server) mcpLine(who devices.Device, route mcpRoute, status int, note string) {
-	s.logCall(deviceCaller(who).String(), route.method, route.path, status, note)
+	s.LogCall(deviceCaller(who).String(), route.method, route.path, status, note)
 }
 
 // remoteCall sends a call for another machine's agent (id) there, as the
@@ -199,15 +199,15 @@ func (s *Server) mcpLine(who devices.Device, route mcpRoute, status int, note st
 // API's own line for it, beside the forward line.
 func (s *Server) remoteCall(who devices.Device, method, path, id, rest string, raw []byte) mcpAnswer {
 	by := deviceCaller(who)
-	code, err := s.remoteEdit(by, method, id, rest, func() []byte { return raw })
+	code, err := s.RemoteEdit(by, method, id, rest, func() []byte { return raw })
 	var out []byte
 	if err != nil {
 		code, out = httpapi.ErrorBody(code, err.Error())
 	} else {
-		code, out = s.forwardCall(context.Background(), by, method, path, id, func() ([]byte, error) { return raw, nil })
+		code, out = s.ForwardCall(context.Background(), by, method, path, id, func() ([]byte, error) { return raw, nil })
 	}
 	if method != http.MethodGet {
-		s.logCall(by.String(), method, path, code, "")
+		s.LogCall(by.String(), method, path, code, "")
 	}
 	return mcpAnswer{code, out}
 }

@@ -174,7 +174,7 @@ func TestLoginNext(t *testing.T) {
 		"%2F%5Cevil.example":    "/",
 		"":                      "/",
 	} {
-		code := s.logins.issue()
+		code := handlersOf(s).logins.Issue()
 		w := do(web, "GET", "/login?code="+code+"&next="+next, "", nil)
 		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != want {
 			t.Errorf("next=%s: %d %q, want %q", next, w.Code, w.Header().Get("Location"), want)

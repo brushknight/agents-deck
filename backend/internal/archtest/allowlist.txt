@@ -33,5 +33,4 @@ internal/daemon -> os/exec                       # I09
 internal/queue -> internal/infrastructure/filestore # prompt-queue.json # removed by C02
 
 # internal/server
-internal/server -> internal/infrastructure/httpserver     # server still builds the listeners' deps; the composition root takes that over # removed by I07
 internal/server -> internal/infrastructure/httpserver/httpapi # MCP and Deck Link, still in server, say the API's words and statuses; they move out with their own error tables # removed by I09

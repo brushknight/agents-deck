@@ -97,7 +97,7 @@ func socketDeck(t *testing.T) (*Server, *recLocal, http.Handler, func() []traffi
 func TestSocketCommands(t *testing.T) {
 	s, _ := newTestServer()
 	n := 0
-	for _, m := range s.commands().Messages() {
+	for _, m := range s.Commands().Messages() {
 		if _, ok := socketCommands[m.Name()]; !ok {
 			continue
 		}
@@ -139,11 +139,11 @@ func TestSocketCommandsRefuseTheNetwork(t *testing.T) {
 	boss := deviceCaller(devices.Device{Name: "boss", Scope: devices.Admin})
 	looker := access.Caller{Kind: access.KindLocal}.Holding(access.View, access.Local)
 	for _, by := range []access.Caller{boss, looker} {
-		if _, err := bus.Send[sessionevent.SessionEventCommand, agentsvc.Unaudited](context.Background(), s.commands(),
+		if _, err := bus.Send[sessionevent.SessionEventCommand, agentsvc.Unaudited](context.Background(), s.Commands(),
 			sessionevent.SessionEventCommand{AgentID: "a1", Body: []byte(`{}`), Caller: by}); !errors.Is(err, apperrors.ErrLocalOnly) && !errors.Is(err, apperrors.ErrForbidden) {
 			t.Errorf("a hook from %s: %v", by, err)
 		}
-		if _, err := bus.Send[agentstart.LocalStartCommand, agentsvc.LocalStarted](context.Background(), s.commands(),
+		if _, err := bus.Send[agentstart.LocalStartCommand, agentsvc.LocalStarted](context.Background(), s.Commands(),
 			agentstart.LocalStartCommand{Opts: CreateOpts{Dir: "/work/new"}, Caller: by}); !errors.Is(err, apperrors.ErrLocalOnly) && !errors.Is(err, apperrors.ErrForbidden) {
 			t.Errorf("a start from %s: %v", by, err)
 		}

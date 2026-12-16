@@ -88,7 +88,7 @@ func (s *Server) projectBook() (ProjectBook, error) {
 // token's scope and writes the audit line. A refusal reads as it always
 // has: what the token may do, and what to make instead.
 func mcpSend[M bus.Message, R any](s *Server, who devices.Device, tool string, m M) (R, error) {
-	r, err := bus.Send[M, R](bus.WithLockWait(context.Background(), dispatchWait), s.commands(), m)
+	r, err := bus.Send[M, R](bus.WithLockWait(context.Background(), dispatchWait), s.Commands(), m)
 	var refused *bus.RefusedError
 	if errors.As(err, &refused) {
 		return r, fmt.Errorf("%s may %s, %s needs %s: create a token with scope %s in Settings, MCP",

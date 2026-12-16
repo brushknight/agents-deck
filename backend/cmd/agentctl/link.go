@@ -13,6 +13,8 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+
 	"github.com/brushknight/agents-deck/backend/internal/demo"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
@@ -38,7 +40,7 @@ func linkCmd(args []string) error {
 		if len(args) != 2 {
 			return errors.New("usage: agentctl link rm <port>")
 		}
-		return printEdit(editConfig(server.ConfigEdit{Op: "link-rm", Port: args[1]}))
+		return printEdit(editConfig(httpserver.ConfigEdit{Op: "link-rm", Port: args[1]}))
 	case "sim":
 		return linkSim(args[1:])
 	case "check":
@@ -152,7 +154,7 @@ func linkAdd(args []string) error {
 	if _, err := os.Stat(port); err != nil {
 		fmt.Fprintf(os.Stderr, "note: %s isn't there right now; it's used whenever it appears\n", port)
 	}
-	return printEdit(editConfig(server.ConfigEdit{Op: "link-add", Port: port, Baud: *baud}))
+	return printEdit(editConfig(httpserver.ConfigEdit{Op: "link-add", Port: port, Baud: *baud}))
 }
 
 // printEdit shows what a config edit says it did.

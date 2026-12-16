@@ -24,6 +24,8 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
@@ -355,7 +357,7 @@ func callTimeout(method, path string, in, out any, timeout time.Duration) error 
 		return callErr(err, timeout)
 	}
 	defer resp.Body.Close()
-	noteVersion(resp.Header.Get(server.VersionHeader))
+	noteVersion(resp.Header.Get(httpserver.VersionHeader))
 	if resp.StatusCode >= 300 {
 		var e struct{ Error string }
 		_ = json.NewDecoder(resp.Body).Decode(&e)
@@ -972,7 +974,7 @@ func pair(args []string) error {
 	}
 	body := map[string]string{"name": name, "scope": *scope}
 	if *bundle != "" {
-		var b server.Bundle
+		var b httpserver.Bundle
 		if err := call("POST", "/local/devices/provision", body, &b); err != nil {
 			return err
 		}
@@ -1329,7 +1331,7 @@ func setCmd(args []string) error {
 	if len(args) != 2 {
 		return errors.New("usage: agentctl set <key> <value>   e.g. agentctl set term tmux")
 	}
-	if err := printEdit(editConfig(server.ConfigEdit{Op: "set", Key: args[0], Value: args[1]})); err != nil {
+	if err := printEdit(editConfig(httpserver.ConfigEdit{Op: "set", Key: args[0], Value: args[1]})); err != nil {
 		return err
 	}
 	if args[0] == "mouse" { // applies to running agents now; reattach for links and scrollback
@@ -1485,19 +1487,4 @@ func simAgent(args []string) error {
 	}
 	return sim.Run(sim.Config{ID: id, Socket: sock, Dir: *dir, Transcript: *transcript,
 		Seed: time.Now().UnixNano() ^ int64(len(id))<<20, Speed: *speed, Patience: pat})
-}
-
-// sigName says which signal stopped the service, for the log: SIGTERM is
-// launchd or systemd (agentctl install, a restart, logging out), SIGINT is
-// Ctrl-C.
-func sigName(s os.Signal) string {
-	switch s {
-	case syscall.SIGTERM:
-		return "SIGTERM"
-	case syscall.SIGINT:
-		return "SIGINT"
-	case syscall.SIGHUP:
-		return "SIGHUP"
-	}
-	return s.String()
 }

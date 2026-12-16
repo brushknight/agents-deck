@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"os"
@@ -11,11 +11,11 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 )
 
-// wireDeck runs serve's wiring of the deck's state, up to the stuck rule,
-// without starting anything: the jobs stay handed over. On a real deck it
-// leaves out Telegram, which reads the login Keychain; a demo runs it
-// against a stand-in Bot API that nothing calls.
-func wireDeck(t *testing.T, demo bool) *wiring {
+// wireDeck runs the app's wiring of the deck's state, up to the stuck
+// rule, without starting anything: the jobs stay handed over. On a real
+// deck it leaves out Telegram, which reads the login Keychain; a demo runs
+// it against a stand-in Bot API that nothing calls.
+func wireDeck(t *testing.T, demo bool) *App {
 	t.Helper()
 	home := filepath.Join(t.TempDir(), "made-up home")
 	if err := os.MkdirAll(home, 0o700); err != nil {
@@ -28,71 +28,71 @@ func wireDeck(t *testing.T, demo bool) *wiring {
 	limitHit, peerMessage := claude.LimitHit, claude.PeerMessage // a deck's daemon sets both
 	t.Cleanup(func() { claude.LimitHit, claude.PeerMessage = limitHit, peerMessage })
 
-	still, fixture, logFile := true, "", filepath.Join(home, "serve.log")
-	w := &wiring{demoMode: &demo, still: &still, fixture: &fixture, logFile: &logFile, host: "made-up.local", self: "agentctl"}
-	w.begin()
-	t.Cleanup(w.cancel)
-	if err := w.agents(); err != nil {
+	a := &App{cfg: Config{Demo: demo, Still: true, LogFile: filepath.Join(home, "serve.log"), Host: "made-up.local", Self: "agentctl", Version: "dev"}}
+	a.begin()
+	t.Cleanup(a.cancel)
+	if err := a.wireAgents(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(w.st.Close)
-	if err := w.loadWebSession(); err != nil {
+	t.Cleanup(a.agents.Store.Close)
+	session, err := loadWebSession()
+	if err != nil {
 		t.Fatal(err)
 	}
-	w.hatsAndPets()
-	w.server()
-	w.promptQueue()
-	w.wifi()
-	w.admin()
+	a.wireHats()
+	a.wireWeb(session)
+	a.wireQueue()
+	a.wireWifi()
+	a.wireAdmin()
 	if demo {
-		w.telegram()
+		a.wireTelegram()
 	}
-	w.adminProjects()
-	w.linksAndMap()
-	w.stuck()
-	w.traffic()
-	w.cpu()
+	a.wireProjects()
+	a.wireMap()
+	a.wireStuck()
+	a.wireTraffic()
+	a.wireCPU()
 	if !demo {
-		w.slower()
+		a.wireSlower()
 	}
-	return w
+	return a
 }
 
-// serve builds one deck model, and every part that reads the deck's state
+// The app builds one deck model, and every part that reads the deck's state
 // reads that one: the server, the admin API and, on a real deck, the daemon.
 // A part left without it would show the agents with no hats, accounts,
 // projects, limits or other machines.
 func TestWiringSharesOneDeckModel(t *testing.T) {
 	for _, demo := range []bool{false, true} {
 		w := wireDeck(t, demo)
-		if w.deckModel == nil {
+		if w.agents.Deck == nil {
 			t.Fatalf("demo %v: no deck model", demo)
 		}
-		if w.srv.Deck != w.deckModel {
+		if w.web.Server.Deck != w.agents.Deck {
 			t.Errorf("demo %v: the server reads another model", demo)
 		}
-		if w.adm.Deck != w.deckModel {
+		if w.admin.Admin.Deck != w.agents.Deck {
 			t.Errorf("demo %v: the admin API reads another model", demo)
 		}
 		if !demo {
-			d, ok := w.ctl.(*daemon.Daemon)
+			d, ok := w.agents.Ctl.(*daemon.Daemon)
 			if !ok {
-				t.Fatalf("the controller is a %T", w.ctl)
+				t.Fatalf("the controller is a %T", w.agents.Ctl)
 			}
-			if d.Deck != w.deckModel {
+			if d.Deck != w.agents.Deck {
 				t.Error("the daemon reads another model")
 			}
 		}
 	}
 }
 
-// serve gives the deck model every source it has: a real deck all of them
+// The app gives the deck model every source it has: a real deck all of them
 // but the notices (Telegram, left out here); a demo all but the limits and
 // background mode, which a demo doesn't have.
 func TestWiringSetsEveryDeckSource(t *testing.T) {
 	for _, demo := range []bool{false, true} {
 		w := wireDeck(t, demo)
-		m := w.deckModel
+		m := w.agents.Deck
 		for name, set := range map[string]bool{
 			"hats":          m.Hats != nil,
 			"accounts":      m.Accounts != nil,
@@ -115,13 +115,13 @@ func TestWiringSetsEveryDeckSource(t *testing.T) {
 		// The pets the deck shows are the book that hatches them and saves
 		// pets.json; on a real deck the hats are the book that sets them (a
 		// demo puts its own hats in front of the book).
-		if m.Pets != deck.Pets(w.petBook) || w.petBook == nil {
+		if m.Pets != deck.Pets(w.hats.Pets) || w.hats.Pets == nil {
 			t.Errorf("demo %v: the pets source is %T, not the pets book", demo, m.Pets)
 		}
-		if !demo && (m.Hats != deck.Hats(w.book) || w.book == nil) {
+		if !demo && (m.Hats != deck.Hats(w.hats.Book) || w.hats.Book == nil) {
 			t.Errorf("the hats source is %T, not the hats book", m.Hats)
 		}
-		if demo && m.Hats == deck.Hats(w.book) {
+		if demo && m.Hats == deck.Hats(w.hats.Book) {
 			t.Error("a demo's hats source is the bare book: its fleet's own hats are gone")
 		}
 	}

@@ -102,7 +102,7 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 	s, _ := newTestServer()
 	boss, _ := s.Devices.Get("boss")
 	var names []string
-	for _, m := range s.commands().Messages() {
+	for _, m := range s.Commands().Messages() {
 		if reads, ok := noRoute[m.Name()]; ok {
 			need := access.View
 			for _, r := range reads {
@@ -136,7 +136,7 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 	// route fails, where a route that skipped the bus would still answer.
 	bare, _ := newTestServer()
 	bare.busOnce.Do(func() { bare.bus = bus.New(nil, nil, nil) })
-	for _, m := range s.commands().Messages() {
+	for _, m := range s.Commands().Messages() {
 		if _, ok := toolCommands[m.Name()]; ok {
 			continue
 		}
@@ -173,7 +173,7 @@ func TestCommandsRefuseAnEncodedPath(t *testing.T) {
 	s, _ := newTestServer()
 	panel, _ := s.Devices.Get("panel")
 	n := 0
-	for _, m := range s.commands().Messages() {
+	for _, m := range s.Commands().Messages() {
 		if _, ok := toolCommands[m.Name()]; ok || m.Need() != access.Admin {
 			continue
 		}
@@ -219,7 +219,7 @@ func sameSet(a, b []string) bool {
 func TestActedIsNeverAimed(t *testing.T) {
 	s, _ := newTestServer()
 	n := 0
-	for _, m := range s.commands().Messages() {
+	for _, m := range s.Commands().Messages() {
 		if _, acted := m.(bus.Acted); !acted {
 			continue
 		}
@@ -237,7 +237,7 @@ func TestActedIsNeverAimed(t *testing.T) {
 // command on it.
 func TestCommandsNeedACheckedCaller(t *testing.T) {
 	s, _ := newTestServer()
-	for _, m := range s.commands().Messages() {
+	for _, m := range s.Commands().Messages() {
 		if _, ok := toolCommands[m.Name()]; ok {
 			continue // no route; TestToolCommands checks them
 		}
@@ -389,7 +389,7 @@ func TestCommandsAuditedOnce(t *testing.T) {
 	s, _ := newTestServer()
 	s.Traffic = traffic.New(time.Now)
 	by := deviceCaller(devices.Device{Name: "panel", Scope: devices.Act})
-	if _, err := bus.Send[agentinterrupt.AgentInterruptCommand, agentsvc.Done](context.Background(), s.commands(),
+	if _, err := bus.Send[agentinterrupt.AgentInterruptCommand, agentsvc.Done](context.Background(), s.Commands(),
 		agentinterrupt.AgentInterruptCommand{AgentID: "a1", Caller: by}); err != nil {
 		t.Fatal(err)
 	}

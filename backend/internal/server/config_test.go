@@ -11,7 +11,7 @@ import (
 func TestConfigEditOnTheSocketOnly(t *testing.T) {
 	s, _ := newTestServer()
 	var got []ConfigEdit
-	s.EditConfig = func(e ConfigEdit) (string, error) {
+	handlersOf(s).EditConfig = func(e ConfigEdit) (string, error) {
 		got = append(got, e)
 		if e.Op == "link-rm" {
 			return "", errors.New("/dev/cu.made-up isn't registered")

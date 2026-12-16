@@ -34,6 +34,9 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
@@ -217,6 +220,7 @@ func (n notices) Notices() []model.Notice { return n }
 // deck is a server on the fixture, with every part a transport reaches.
 type deck struct {
 	srv    *server.Server
+	lis    *listeners.Handlers // the listeners' handlers (handlers)
 	ctl    *fakeCtl
 	dir    string
 	certs  map[string]*x509.Certificate // network devices' certificates, by name
@@ -294,7 +298,7 @@ func newDeck(t *testing.T, fromFile bool) *deck {
 	d.srv = &server.Server{Store: st, Deck: view, Ctl: d.ctl, Static: fstest.MapFS{"settings.html": {Data: []byte("deck")}},
 		WebSession: "golden-session", LocalAddr: "127.0.0.1:7340", Hats: &hats.Book{Path: filepath.Join(dir, "config.json")},
 		Pets: d.ctl, Devices: reg, CA: ca, Audit: &devices.Audit{Path: filepath.Join(dir, "audit.log")}, Tokens: toks,
-		Queue: q, Projects: &fakeProjects{}, Traffic: tl, Links: lb, Positions: pos}
+		Queue: q, Projects: &fakeProjects{}, Traffic: tl, Links: lb, Positions: pos, AgentCalls: httpserver.AgentCalls}
 	pulses, stop := notifier.Subscribe(d.srv.Notifier(), notifier.Traffic)
 	t.Cleanup(stop)
 	d.pulses = pulses
@@ -314,7 +318,7 @@ func (d *deck) serveDevice(name string, r *http.Request) *httptest.ResponseRecor
 		r.TLS = &tls.ConnectionState{VerifiedChains: [][]*x509.Certificate{{d.certs[name]}}}
 	}
 	w := httptest.NewRecorder()
-	d.srv.DeviceHandler().ServeHTTP(w, r)
+	d.handlers().DeviceHandler().ServeHTTP(w, r)
 	return w
 }
 
@@ -335,7 +339,7 @@ func (d *deck) webWith(method, path, body string, hdr map[string]string) *httpte
 		r.Header.Set(k, v)
 	}
 	w := httptest.NewRecorder()
-	d.srv.LocalHandler().ServeHTTP(w, r)
+	d.handlers().LocalHandler().ServeHTTP(w, r)
 	return w
 }
 
@@ -346,7 +350,7 @@ func (d *deck) local(method, path, body string, hdr map[string]string) *httptest
 		r.Header.Set(k, v)
 	}
 	w := httptest.NewRecorder()
-	d.srv.UnixHandler(d.ctl).ServeHTTP(w, r)
+	d.handlers().UnixHandler(d.ctl).ServeHTTP(w, r)
 	return w
 }
 
@@ -656,3 +660,13 @@ var (
 	_ server.Restarter       = (*fakeCtl)(nil)
 	_ server.ProjectBook     = fakeProjects{}
 )
+
+// handlers are the listeners' handlers of d's server, as the app builds
+// them: one set per deck, so a login code the socket issues is good on the
+// dashboard.
+func (d *deck) handlers() *listeners.Handlers {
+	if d.lis == nil {
+		d.lis = &listeners.Handlers{Server: d.srv}
+	}
+	return d.lis
+}

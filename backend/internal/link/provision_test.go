@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
+
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -176,7 +178,7 @@ func boardLink(hub *Hub, name string) LinkInfo {
 func TestUSBBoardProvisionsItself(t *testing.T) {
 	logs := captureLog(t)
 	srv, m, _, keys := provisionDeck(t)
-	unix := srv.UnixHandler(fakeLocal{&fakeCtl{}})
+	unix := (&listeners.Handlers{Server: srv}).UnixHandler(fakeLocal{&fakeCtl{}})
 	w := httptest.NewRecorder()
 	unix.ServeHTTP(w, httptest.NewRequest("POST", "/local/link/wifi-default", strings.NewReader(`{"ssid":"lab","password":"s3cret-pass"}`)))
 	if w.Code != 204 {
@@ -265,7 +267,7 @@ func TestUSBDefaultWifiNoLoop(t *testing.T) {
 // A board given its own network keeps it; --use-default sends the default.
 func TestUSBDefaultWifiOverride(t *testing.T) {
 	srv, m, wd, _ := provisionDeck(t)
-	unix := srv.UnixHandler(fakeLocal{&fakeCtl{}})
+	unix := (&listeners.Handlers{Server: srv}).UnixHandler(fakeLocal{&fakeCtl{}})
 	post := func(path, body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		unix.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader(body)))

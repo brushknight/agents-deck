@@ -17,6 +17,7 @@ import (
 
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
@@ -68,7 +69,7 @@ func newTestServer() (*Server, *fakeCtl) {
 	_ = reg.Revoke("gone")
 	return &Server{Store: st, Ctl: ctl, Static: fstest.MapFS{"settings.html": {Data: []byte("hi")}},
 		WebSession: "websession", LocalAddr: "127.0.0.1:7340", CA: ca, Devices: reg,
-		Audit: &devices.Audit{Path: filepath.Join(dir, "audit.log")}}, ctl
+		Audit: &devices.Audit{Path: filepath.Join(dir, "audit.log")}, AgentCalls: httpserver.AgentCalls}, ctl
 }
 
 // do runs one request; a "Device" header makes it come from that paired
@@ -168,7 +169,7 @@ func TestLocalGuards(t *testing.T) {
 func TestLoginCodeOneTime(t *testing.T) {
 	s, _ := newTestServer()
 	h := s.LocalHandler()
-	code := s.logins.issue()
+	code := handlersOf(s).logins.Issue()
 	w := do(h, "GET", "/login?code="+code, "", nil)
 	if w.Code != http.StatusSeeOther || !strings.Contains(w.Header().Get("Set-Cookie"), "HttpOnly") ||
 		!strings.Contains(w.Header().Get("Set-Cookie"), "SameSite=Strict") {

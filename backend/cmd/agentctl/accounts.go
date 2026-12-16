@@ -8,10 +8,11 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 var accountUsage = `usage:
@@ -26,7 +27,7 @@ func accountsCmd(args []string) error {
 	if len(args) == 0 {
 		return listAccounts()
 	}
-	e := server.ConfigEdit{Op: "account-" + args[0]}
+	e := httpserver.ConfigEdit{Op: "account-" + args[0]}
 	switch args[0] {
 	case "add":
 		if len(args) != 4 {

@@ -45,7 +45,7 @@ func (s *Server) queueService() *queuesvc.Service {
 }
 
 func (s *Server) queueParts() queuesvc.Parts {
-	p := queuesvc.Parts{Queue: s.Queue, Store: s.Store, Locks: s.commands().Locks(), Now: time.Now,
+	p := queuesvc.Parts{Queue: s.Queue, Store: s.Store, Locks: s.Commands().Locks(), Now: time.Now,
 		Timing: queuesvc.Timing{Tick: queueTick, TurnWait: queueTurnWait, Retry: queueRetry, Gone: queueGone}}
 	p.Prompts, _ = s.Ctl.(Prompter)
 	p.Typer, _ = s.Ctl.(Typer)

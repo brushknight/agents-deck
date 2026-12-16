@@ -319,7 +319,7 @@ func TestBoardHeldAgent(t *testing.T) {
 	s, _, _ := newQueueServer(t, "")
 	panel := devices.Device{Name: "panel", Scope: devices.Act}
 	by := panel.Caller()
-	unlock := s.commands().Locks().Lock("a1")
+	unlock := s.Commands().Locks().Lock("a1")
 	defer unlock()
 	for _, c := range []struct {
 		m    bus.Message

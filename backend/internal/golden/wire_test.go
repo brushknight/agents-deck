@@ -180,9 +180,9 @@ func newWireDeckWith(t *testing.T, setup func(*deck)) *wireDeck {
 	if setup != nil {
 		setup(d.deck)
 	}
-	unix := d.srv.UnixHandler(d.ctl)
-	dev := d.srv.DeviceHandler()
-	dash := d.srv.LocalHandler()
+	unix := d.handlers().UnixHandler(d.ctl)
+	dev := d.handlers().DeviceHandler()
+	dash := d.handlers().LocalHandler()
 	d.local = httptest.NewServer(unix)
 	d.net = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if name := r.Header.Get("X-Golden-Device"); name != "" {

@@ -1,4 +1,4 @@
-// The service's own wiring: not scanned.
+// serve, which hands the flags to the app: not scanned.
 package main
 
 import "os"

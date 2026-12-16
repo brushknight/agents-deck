@@ -21,9 +21,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/node"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
@@ -210,7 +211,7 @@ func withSockets(d *deck) {
 	s.LinkFirmwareStatus = func() any {
 		return []map[string]string{{"device": boardName, "board": "oled-tile", "version": "1.1.0"}}
 	}
-	s.EditConfig = func(e server.ConfigEdit) (string, error) {
+	d.handlers().EditConfig = func(e httpserver.ConfigEdit) (string, error) {
 		if e.Key == "nope" {
 			return "", errors.New("no setting called nope")
 		}

@@ -30,7 +30,7 @@ backend/
 | domain | what may happen: when an agent takes a prompt, what a valid answer is, who may change a link or a rank, when the queue delivers. No files, no network, no clock of its own | `domain/agent`: `CanTakePrompt`, the status machine |
 | application | what the deck does, step by step: one service per aggregate, the commands and queries it takes, the ports it needs from the outside | `services/agent`: `Prompt`, `Answer`, `Restart` |
 | infrastructure | how it talks to the world: each adapter implements a port or drives the application | `infrastructure/tmux`, `infrastructure/httpserver` |
-| app | which adapter goes behind which port, for the real deck and for the demo | `app.New(cfg).Run(ctx)` |
+| app | which adapter goes behind which port, for the real deck and for the demo | `app.New(cfg)`, then `Run` |
 
 ### The import rule
 
@@ -465,9 +465,10 @@ session cookie, same-origin writes; `LoopbackOnly` refuses any other address bef
 and the network listener (`httpserver.Device` and `httpserver.TLSConfig`: TLS 1.3, a device certificate
 checked in the handshake, `POST /v1/pair` only without one, the scope check). Each serves the routes as
 the caller it checked (`httpserver.Audit`, which writes the audit line of a call that changes something).
-`internal/server` still builds their deps from the service's parts (`LocalHandler`, `UnixHandler`,
-`DeviceHandler`), and keeps MCP, Deck Link's commands, the calls between machines (`/node/v1`) and
-`NeedScope`; so it still imports `httpserver` and `httpapi`. Goldens (`internal/golden`: `TestWire`,
+The composition root builds their deps from the server's parts (`internal/app/listeners`:
+`LocalHandler`, `UnixHandler`, `DeviceHandler`, `TLSConfig`; I07). `internal/server` keeps MCP, Deck
+Link's commands, the calls between machines (`/node/v1`) and `NeedScope`; it no longer imports
+`httpserver`, only `httpapi` for the API's words and statuses (until I09). Goldens (`internal/golden`: `TestWire`,
 `TestWireLocal`, `TestWirePair`, `TestWireEvents`; `internal/server`: `TestWireForward`) pin every route
 over real HTTP on each listener and scope, headers and audit lines included, so the move can't change
 what a caller sees.
@@ -532,9 +533,15 @@ traffic are the ones the route gives, byte for byte, so a 0.7 machine reads them
 
 ### Tail: the composition root and the folder moves
 
-`internal/app` with one module per area, built from the wiring files; the remaining packages move into
-the four folders with `git mv`; the aliases kept during the move and the allowlist go. After that this page
-describes what is.
+`internal/app` (I07) is the composition root: `agentctl serve` reads its flags and `config.json` into an
+`app.Config`; `app.New` wires the deck one module per area (`agents.go`, `hats.go`, `web.go`, `queue.go`,
+`link.go`, `admin.go`, `telegram.go`, `maps.go`, `cpu.go`, `devices.go`, `node.go`, each with its
+`XxxDeps`, `XxxModule` and `NewXxxModule`), in the order the A03 wiring files had; `Run` starts their
+goroutines (`run.go`, the one place that may) and the listeners last, and on a stop ends them, runs the
+modules' stops and saves the state last. `internal/app/listeners` builds the three listeners' handlers
+from the server's parts, in a package of its own so the tests of the packages app wires can build the
+same ones. Next, the remaining packages move into the four folders with `git mv`; the aliases kept
+during the move and the allowlist go. After that this page describes what is.
 
 ## Adding code during 0.8.0
 
