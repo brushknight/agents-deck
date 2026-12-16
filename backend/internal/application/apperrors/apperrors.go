@@ -9,6 +9,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
+	"github.com/brushknight/agents-deck/backend/internal/domain/project"
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 )
@@ -90,6 +91,10 @@ var (
 	ErrStalePrompt   = agent.ErrStalePrompt
 	ErrBadKey        = agent.ErrBadKey
 )
+
+// ProjectError is a project change the project rules refused
+// (domain/project), with the status it answers with.
+type ProjectError = project.Error
 
 // ErrNoBootloader: the board never answered in its download mode (the
 // flasher port's; the admin page turns it into the "hold BOOT" help).
