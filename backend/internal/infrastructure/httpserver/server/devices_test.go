@@ -165,6 +165,9 @@ func TestNeed(t *testing.T) {
 		// Only GET is a read: HEAD (which the mux serves with the GET
 		// handler) and any other method fall under the admin default.
 		{"HEAD", "/v1/state", "admin"}, {"HEAD", "/v1/live", "admin"}, {"OPTIONS", "/v1/state", "admin"},
+		// Paths are case-sensitive, as the router is: another case is a
+		// change no route is listed for.
+		{"POST", "/v1/agents/x/ANSWER", "admin"}, {"POST", "/V1/order", "admin"}, {"POST", "/v1/Order", "admin"},
 	} {
 		if got := s.Need(c.method, c.path); string(got) != c.want {
 			t.Errorf("%s %s: %s, want %s", c.method, c.path, got, c.want)
