@@ -231,7 +231,7 @@ type Bundle = httpserver.Bundle
 func (s *Server) PairBoard(d devices.Device, csr []byte) (cert []byte, serial string, code int, err error) {
 	c, err := s.devices().PairBoard(d, csr)
 	if err != nil {
-		return nil, "", httpapi.StatusOf(err), err
+		return nil, "", httpapi.DeviceStatusOf(err), err
 	}
 	return c.DER, c.Serial, http.StatusOK, nil
 }

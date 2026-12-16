@@ -96,6 +96,29 @@ func TestPairWithCode(t *testing.T) {
 	if out.Name != "phone" || !strings.Contains(out.CA, "BEGIN CERTIFICATE") {
 		t.Fatalf("pair result: %+v", out)
 	}
+	// "ca" is the deck's CA, which the device trusts from now on (never its
+	// own certificate), and the device's new certificate verifies against it.
+	blk, rest := pem.Decode([]byte(out.CA))
+	if blk == nil || blk.Type != "CERTIFICATE" || strings.TrimSpace(string(rest)) != "" {
+		t.Fatalf("ca is not one PEM certificate: %q", out.CA)
+	}
+	ca, err := x509.ParseCertificate(blk.Bytes)
+	if err != nil || !ca.Equal(s.CA.Cert) || !ca.IsCA {
+		t.Fatalf("ca is not the deck's CA: %v", err)
+	}
+	cb, _ := pem.Decode([]byte(out.Cert))
+	if cb == nil {
+		t.Fatalf("cert is not PEM: %q", out.Cert)
+	}
+	leaf, err := x509.ParseCertificate(cb.Bytes)
+	if err != nil || leaf.Equal(ca) {
+		t.Fatalf("cert: %v", err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(ca)
+	if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}}); err != nil {
+		t.Fatalf("cert does not verify against the ca: %v", err)
+	}
 	if r := post("abc123"); r.StatusCode != 401 {
 		t.Fatalf("code reused: %d", r.StatusCode)
 	}
