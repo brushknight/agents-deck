@@ -20,8 +20,8 @@ internal/daemon -> internal/infrastructure/claude # hooks, forms, options, sessi
 internal/daemon -> internal/infrastructure/cmux # the watcher lists sessions, harness.go (reports through sessions since I05) # removed by I09
 internal/daemon -> internal/infrastructure/codex # the thread list and rate limits (rollouts read through sessions.Source since I05) # removed by I09
 internal/daemon -> internal/infrastructure/herdr # the watcher reads snapshots, harness.go (reports through sessions since I05) # removed by I09
-internal/daemon -> internal/infrastructure/limits # the limits book and limits.json (P02) # removed by I09
 internal/daemon -> internal/infrastructure/iterm2 # focus selects the iTerm tab (no watcher) # removed by I09
+internal/daemon -> internal/infrastructure/limits # the limits book and limits.json (P02) # removed by I09
 internal/daemon -> internal/infrastructure/orca # the watcher reads snapshots, harness.go (reports through sessions since I05) # removed by I09
 internal/daemon -> internal/infrastructure/paths # what is left of the daemon is adapters; it moves under infrastructure # removed by I09
 internal/daemon -> internal/infrastructure/proc # removed by I09
