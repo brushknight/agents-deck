@@ -59,9 +59,9 @@ func asDevice(s *Server, d devices.Device, method, path string, body []byte) (in
 //   - a type of its own with a WriteHeader method (a writer to catch an
 //     answer in), but for the listeners' wrappers in allowedWriters;
 //   - a reference, called or not, to what holds the routes: api,
-//     apiRoutes, runMux, or a listener's handler (DeviceHandler,
-//     LocalHandler, UnixHandler, webHandler), outside the places in
-//     routeHolders that build or serve them;
+//     apiRoutes, runMux, the HTTP adapter's Routes, or a listener's
+//     handler (DeviceHandler, LocalHandler, UnixHandler, webHandler),
+//     outside the places in routeHolders that build or serve them;
 //   - a function called Dispatch or sharedAPI, or a Server.Dispatch method.
 //
 // It reads names, not types: it can't see a replay inside a place it
@@ -79,18 +79,20 @@ var replayLeft = map[string]string{}
 // the API and the listeners build and serve them, and serve hands the
 // listeners to their sockets. Each with the names it may use.
 var routeHolders = map[string][]string{
-	"internal/server.api":           {"apiRoutes"},
-	"internal/server.DeviceHandler": {"api"},
-	"internal/server.webHandler":    {"api"},
-	"internal/server.LocalHandler":  {"webHandler"},
-	"internal/server.UnixHandler":   {"api"},
-	"cmd/agentctl.listen":           {"LocalHandler", "DeviceHandler"},
-	"cmd/agentctl.unixHandler":      {"UnixHandler"},
+	"internal/server.api":                       {"apiRoutes"},
+	"internal/server.apiRoutes":                 {"Routes"},
+	"internal/infrastructure/httpserver.Routes": {"Routes"},
+	"internal/server.DeviceHandler":             {"api"},
+	"internal/server.webHandler":                {"api"},
+	"internal/server.LocalHandler":              {"webHandler"},
+	"internal/server.UnixHandler":               {"api"},
+	"cmd/agentctl.listen":                       {"LocalHandler", "DeviceHandler"},
+	"cmd/agentctl.unixHandler":                  {"UnixHandler"},
 }
 
 // routeNames hold the API's routes.
 var routeNames = map[string]bool{
-	"api": true, "apiRoutes": true, "runMux": true,
+	"api": true, "apiRoutes": true, "runMux": true, "Routes": true,
 	"DeviceHandler": true, "LocalHandler": true, "UnixHandler": true, "webHandler": true,
 }
 
@@ -271,6 +273,8 @@ func (s *Server) relay(m, p string) int { w := ht.NewRecorder(); s.LocalHandler(
 		{"a route's handler with a writer of its own", "internal/server", "import \"net/http\"\n" + writer + `func (s *Server) relay(r *http.Request) int { x := &w{h: http.Header{}}; s.events(x, r); return x.code }`, true},
 		{"the API as a method value", "internal/server", `func (s *Server) relay() { routes := s.api; _ = routes }`, true},
 		{"the routes in a package-level func", "internal/server", `var relay = func(s *Server) any { return s.apiRoutes() }`, true},
+		{"the HTTP adapter's routes on a mux of its own", "internal/server", `import ("net/http"; "github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver")
+func (s *Server) relay() { m := http.NewServeMux(); httpserver.Routes(m, httpserver.Deps{}) }`, true},
 		{"another machine's routes reused", "internal/server", `func (s *Server) relay() any { return s.runMux }`, true},
 		{"a call from another machine replayed again", "internal/server", `import ("bytes"; "net/http/httptest"; "github.com/brushknight/agents-deck/backend/internal/node")
 func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) { w := httptest.NewRecorder(); s.audited(deviceCaller(from), s.apiRoutes()).ServeHTTP(w, httptest.NewRequest(c.Method, c.Path, bytes.NewReader(c.Body))); return w.Code, w.Body.Bytes() }`, true},

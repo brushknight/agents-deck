@@ -43,11 +43,7 @@ func TestMagicTrick(t *testing.T) {
 			r = withChecked(r, deviceCaller(devices.Device{Name: who, Scope: devices.Act}))
 		}
 		w := httptest.NewRecorder()
-		if path == "/v1/stash" {
-			s.postStash(w, r)
-		} else {
-			s.postMagicView(w, r)
-		}
+		s.apiRoutes().ServeHTTP(w, r) // the route's handler (infrastructure/httpserver/handlers/deck)
 		return w.Code
 	}
 

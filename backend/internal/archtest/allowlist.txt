@@ -31,3 +31,7 @@ internal/daemon -> os/exec                       # I09
 
 # internal/queue
 internal/queue -> internal/infrastructure/filestore # prompt-queue.json # removed by C02
+
+# internal/server
+internal/server -> internal/infrastructure/httpserver     # the listeners serve the HTTP adapter's routes until they move into it # removed by T01
+internal/server -> internal/infrastructure/httpserver/httpapi # MCP and Deck Link, still in server, say the API's words and statuses # removed by T01

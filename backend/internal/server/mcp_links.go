@@ -18,6 +18,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/linklist"
 	linksvc "github.com/brushknight/agents-deck/backend/internal/application/services/link"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
@@ -115,7 +116,7 @@ func toolSetRank(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	route := mcpRoute{method: http.MethodPut, path: "/v1/agents/" + id + "/rank", body: map[string]int{"rank": int(f)}}
 	c := agentrank.AgentRankCommand{AgentID: id, Rank: int(f), Caller: deviceCaller(who)}
 	_, remote, err := mcpDo[agentrank.AgentRankCommand, linksvc.Done](s, who, route, c,
-		func(c *agentrank.AgentRankCommand) error { return checkRank(c.Rank) }, nil)
+		func(c *agentrank.AgentRankCommand) error { return httpapi.CheckRank(c.Rank) }, nil)
 	if err != nil {
 		return "", err
 	}

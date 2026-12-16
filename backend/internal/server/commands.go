@@ -20,6 +20,7 @@ import (
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -102,30 +103,18 @@ func (s *Server) deckParts() agentsvc.DeckParts {
 // request ends. Tests shorten it.
 var dispatchWait = 10 * time.Second
 
-// send runs a command for r and writes its answer.
-func send[M bus.Message](s *Server, w http.ResponseWriter, r *http.Request, m M) {
-	_, err := bus.Send[M, agentsvc.Done](r.Context(), s.commands(), m)
-	s.act(w, err)
-}
-
 // ---- who asks ------------------------------------------------------------------
-
-type checkedKey struct{}
 
 // withChecked notes the caller a listener checked: its name, the scope it
 // holds and where it came in. The bus reads it; nothing parses it from a
 // name.
 func withChecked(r *http.Request, by access.Caller) *http.Request {
-	r = withCaller(r, by.String())
-	return r.WithContext(context.WithValue(r.Context(), checkedKey{}, by))
+	return httpapi.WithCaller(withCaller(r, by.String()), by)
 }
 
 // checked is the caller the listener checked. A request no listener checked
 // has no scope, so the bus refuses its commands.
-func checked(r *http.Request) access.Caller {
-	by, _ := r.Context().Value(checkedKey{}).(access.Caller)
-	return by
-}
+func checked(r *http.Request) access.Caller { return httpapi.Caller(r) }
 
 // The callers each listener builds: this computer (the unix socket, the
 // dashboard on 127.0.0.1) holds admin; a device holds its own scope.
@@ -158,7 +147,7 @@ func (a busAudit) Command(ctx context.Context, by access.Caller, action string, 
 	if fromHTTP(ctx) || a.s.Audit == nil {
 		return
 	}
-	e := devices.AuditEntry{Device: by.String(), Action: action, Status: statusOf(err)}
+	e := devices.AuditEntry{Device: by.String(), Action: action, Status: httpapi.StatusOf(err)}
 	var refused *bus.RefusedError
 	switch {
 	case errors.As(err, &refused) && !refused.LocalOnly:

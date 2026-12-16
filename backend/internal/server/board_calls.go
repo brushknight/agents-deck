@@ -37,6 +37,7 @@ import (
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
@@ -69,19 +70,19 @@ func (s *Server) BoardCall(d devices.Device, m bus.Message, body any) (int, []by
 	if m.By() != deviceCaller(d) {
 		// The bus checks the message's caller: it must be the board, with
 		// the scope the registry gives it, never one the frame names.
-		return errBody(http.StatusInternalServerError, "the command's caller isn't the board")
+		return httpapi.ErrorBody(http.StatusInternalServerError, "the command's caller isn't the board")
 	}
 	switch m := m.(type) {
 	case deckstate.DeckStateQuery:
 		return boardAsk(s, d, "/v1/state", m, func(model.State) any { return nil })
 	case hatlist.HatListQuery:
-		return boardAsk(s, d, "/v1/hats", m, hatsBody)
+		return boardAsk(s, d, "/v1/hats", m, httpapi.HatsBody)
 	case sessionlist.SessionListQuery:
 		return boardAsk(s, d, "/v1/live", m, func(l any) any { return map[string]any{"sessions": l} })
 	case linklist.LinkListQuery:
 		return boardAsk(s, d, "/v1/links", m, func(ls []links.Pair) any { return map[string]any{"links": ls} })
 	case queuelist.QueueListQuery:
-		return boardAsk(s, d, agentRoute(m.AgentID, "queue"), m, queueBody)
+		return boardAsk(s, d, agentRoute(m.AgentID, "queue"), m, httpapi.QueueBody)
 	case agentanswer.AgentAnswerCommand:
 		return boardSend[agentanswer.AgentAnswerCommand, agentsvc.Done](s, d, boardRoute{method: http.MethodPost,
 			path: agentRoute(m.AgentID, "answer"), body: body, limit: 4096, tooLong: badJSON}, m, nil, nil)
@@ -168,7 +169,7 @@ func (s *Server) BoardCall(d devices.Device, m bus.Message, body any) (int, []by
 			limit: restoreBodyMax, tooLong: restoreBodyHelp}, m, nil,
 			func(res any) (int, any, string) { return http.StatusOK, map[string]any{"results": res}, "" })
 	}
-	return errBody(http.StatusBadRequest, "not a command")
+	return httpapi.ErrorBody(http.StatusBadRequest, "not a command")
 }
 
 // BoardRead answers board d's read of a route with no query on the bus
@@ -179,15 +180,15 @@ func (s *Server) BoardRead(d devices.Device, route string) (int, []byte) {
 	case "/v1/machines":
 		v = s.machinesBody()
 	case "/v1/accounts":
-		v = map[string]any{"accounts": accountList()}
+		v = map[string]any{"accounts": httpapi.AccountList()}
 	default:
-		return errBody(http.StatusBadRequest, "not a command")
+		return httpapi.ErrorBody(http.StatusBadRequest, "not a command")
 	}
 	if need := NeedScope(http.MethodGet, route); !d.Scope.Allows(need) {
 		return s.boardRefused(d, http.MethodGet, route, need)
 	}
 	defer s.seen(d)
-	return jsonBody(http.StatusOK, v)
+	return httpapi.JSONBody(http.StatusOK, v)
 }
 
 // boardPrompt sends a prompt as POST /v1/agents/{id}/prompt read it: the
@@ -219,7 +220,7 @@ func boardPrompt(s *Server, d devices.Device, c agentprompt.AgentPromptCommand, 
 			return err
 		},
 		func(r queuesvc.Sent) (int, any, string) {
-			code, note := promptAnswer(sent, r)
+			code, note := httpapi.PromptAnswer(sent, r)
 			switch code {
 			case http.StatusOK:
 				return code, map[string]any{"status": "sent"}, note
@@ -254,12 +255,12 @@ func boardSend[M bus.Message, R any](s *Server, d devices.Device, route boardRou
 	who := deviceCaller(d).String()
 	if route.limit > 0 && len(raw) > route.limit {
 		s.logCall(who, route.method, p, http.StatusBadRequest, "")
-		return errBody(http.StatusBadRequest, route.tooLong)
+		return httpapi.ErrorBody(http.StatusBadRequest, route.tooLong)
 	}
 	if ready != nil {
 		if err := ready(&m); err != nil {
 			s.logCall(who, route.method, p, http.StatusBadRequest, "")
-			return errBody(http.StatusBadRequest, err.Error())
+			return httpapi.ErrorBody(http.StatusBadRequest, err.Error())
 		}
 	}
 	// The line is the route's, written here; the bus leaves it to its
@@ -267,7 +268,7 @@ func boardSend[M bus.Message, R any](s *Server, d devices.Device, route boardRou
 	ctx := context.WithValue(bus.WithLockWait(context.Background(), dispatchWait), auditedKey{}, true)
 	r, err := bus.Send[M, R](ctx, s.commands(), m)
 	if err != nil {
-		code, out := errBody(statusOf(err), err.Error())
+		code, out := httpapi.ErrorBody(httpapi.StatusOf(err), err.Error())
 		s.logCall(who, route.method, p, code, "")
 		return code, out
 	}
@@ -279,7 +280,7 @@ func boardSend[M bus.Message, R any](s *Server, d devices.Device, route boardRou
 	if v == nil {
 		return code, nil
 	}
-	return jsonBody(code, v)
+	return httpapi.JSONBody(code, v)
 }
 
 // boardAsk runs board d's query m as GET route ran it; body is the route's
@@ -295,10 +296,10 @@ func boardAsk[M bus.Message, R any](s *Server, d devices.Device, route string, m
 	}
 	r, err := bus.Ask[M, R](bus.WithLockWait(context.Background(), dispatchWait), s.commands(), m)
 	if err != nil {
-		return errBody(statusOf(err), err.Error())
+		return httpapi.ErrorBody(httpapi.StatusOf(err), err.Error())
 	}
 	if v := body(r); v != nil {
-		return jsonBody(http.StatusOK, v)
+		return httpapi.JSONBody(http.StatusOK, v)
 	}
 	return http.StatusOK, nil
 }

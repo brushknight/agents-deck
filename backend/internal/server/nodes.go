@@ -21,6 +21,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	machinerule "github.com/brushknight/agents-deck/backend/internal/domain/machine"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/node"
 )
@@ -31,7 +33,7 @@ import (
 // every other device gets 403.
 func (s *Server) serveNode(w http.ResponseWriter, r *http.Request, d devices.Device, paired bool) {
 	if s.Node == nil {
-		writeErr(w, http.StatusNotFound, "this machine isn't set up for a workspace")
+		httpapi.WriteError(w, http.StatusNotFound, "this machine isn't set up for a workspace")
 		return
 	}
 	route := r.Method + " " + strings.TrimPrefix(r.URL.Path, "/node/v1")
@@ -51,7 +53,7 @@ func (s *Server) serveNode(w http.ResponseWriter, r *http.Request, d devices.Dev
 				Status: http.StatusForbidden, Detail: "refused: only machines may call /node/v1"})
 		}
 		time.Sleep(300 * time.Millisecond)
-		writeErr(w, http.StatusForbidden, "only machines of this workspace may call /node/v1")
+		httpapi.WriteError(w, http.StatusForbidden, "only machines of this workspace may call /node/v1")
 		return
 	}
 	s.Devices.Seen(d.Name)
@@ -70,7 +72,7 @@ func (s *Server) serveNode(w http.ResponseWriter, r *http.Request, d devices.Dev
 	case "POST /leave":
 		s.Node.ServeLeave(w, r, d)
 	default:
-		writeErr(w, http.StatusNotFound, "not found")
+		httpapi.WriteError(w, http.StatusNotFound, "not found")
 	}
 }
 
@@ -87,7 +89,7 @@ type MachineRow struct {
 func (s *Server) localMachines(mux *http.ServeMux) {
 	need := func(w http.ResponseWriter) bool {
 		if s.Node == nil {
-			writeErr(w, http.StatusNotImplemented, "this machine isn't set up for a workspace (no network listener: deviceAddr is empty)")
+			httpapi.WriteError(w, http.StatusNotImplemented, "this machine isn't set up for a workspace (no network listener: deviceAddr is empty)")
 			return false
 		}
 		return true
@@ -109,7 +111,7 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 			}
 			rows = append(rows, row)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"name": s.Node.Name, "machines": rows})
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": s.Node.Name, "machines": rows})
 	})
 	mux.HandleFunc("POST /local/machines/invite", func(w http.ResponseWriter, r *http.Request) {
 		if !need(w) {
@@ -117,10 +119,10 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 		}
 		code, exp, err := s.Node.Invite()
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
+			httpapi.WriteError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"name": s.Node.Name, "code": code, "expires": exp,
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": s.Node.Name, "code": code, "expires": exp,
 			"port": s.Node.DevicePort, "fingerprint": s.CA.Fingerprint()})
 	})
 	mux.HandleFunc("POST /local/machines/join", func(w http.ResponseWriter, r *http.Request) {
@@ -129,17 +131,17 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 		}
 		var b struct{ Address, Code string }
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil || b.Address == "" || b.Code == "" {
-			writeErr(w, http.StatusBadRequest, `body must be {"address": "host[:port]", "code": "…"}`)
+			httpapi.WriteError(w, http.StatusBadRequest, `body must be {"address": "host[:port]", "code": "…"}`)
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 		x, err := s.Node.Join(ctx, b.Address, b.Code)
 		if err != nil {
-			writeErr(w, http.StatusBadGateway, err.Error())
+			httpapi.WriteError(w, http.StatusBadGateway, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"name": x.Name, "address": x.Address, "scope": devices.NodeJoinScope})
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": x.Name, "address": x.Address, "scope": devices.NodeJoinScope})
 	})
 	mux.HandleFunc("POST /local/machines/remove", func(w http.ResponseWriter, r *http.Request) {
 		if !need(w) {
@@ -147,15 +149,15 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 		}
 		var b struct{ Name string }
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil || b.Name == "" {
-			writeErr(w, http.StatusBadRequest, `body must be {"name": "…"}`)
+			httpapi.WriteError(w, http.StatusBadRequest, `body must be {"name": "…"}`)
 			return
 		}
 		told, err := s.Node.Remove(r.Context(), b.Name)
 		if err != nil {
-			writeErr(w, http.StatusNotFound, err.Error())
+			httpapi.WriteError(w, http.StatusNotFound, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"name": b.Name, "told": told})
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": b.Name, "told": told})
 	})
 	mux.HandleFunc("GET /local/outbox", func(w http.ResponseWriter, r *http.Request) {
 		if !need(w) {
@@ -165,7 +167,7 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 		for _, x := range s.Node.List() {
 			rows = append(rows, OutboxRow{Machine: x.Name, Waiting: s.Node.Waiting(x.Name), Answers: s.Node.Answers(x.Name)})
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"outbox": rows})
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"outbox": rows})
 	})
 	mux.HandleFunc("POST /local/outbox/cancel", func(w http.ResponseWriter, r *http.Request) {
 		if !need(w) {
@@ -173,7 +175,7 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 		}
 		var b struct{ Key string }
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil || b.Key == "" {
-			writeErr(w, http.StatusBadRequest, `body must be {"key": "…"}`)
+			httpapi.WriteError(w, http.StatusBadRequest, `body must be {"key": "…"}`)
 			return
 		}
 		for _, x := range s.Node.List() {
@@ -183,7 +185,7 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 				return
 			}
 		}
-		writeErr(w, http.StatusNotFound, "no waiting call with that key (it went already, or was cancelled)")
+		httpapi.WriteError(w, http.StatusNotFound, "no waiting call with that key (it went already, or was cancelled)")
 	})
 	mux.HandleFunc("POST /local/machines/leave", func(w http.ResponseWriter, r *http.Request) {
 		if !need(w) {
@@ -191,10 +193,10 @@ func (s *Server) localMachines(mux *http.ServeMux) {
 		}
 		names, err := s.Node.Leave(r.Context())
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
+			httpapi.WriteError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"left": names})
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"left": names})
 	})
 }
 
@@ -298,8 +300,8 @@ func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) 
 		case errors.Is(err, machinesvc.ErrBadScope):
 			detail = "not run: no such scope"
 		}
-		s.Audit.Log(devices.AuditEntry{Device: from.Name, Action: action, Status: statusOf(err), Detail: detail})
-		return errBody(statusOf(err), err.Error())
+		s.Audit.Log(devices.AuditEntry{Device: from.Name, Action: action, Status: httpapi.StatusOf(err), Detail: detail})
+		return httpapi.ErrorBody(httpapi.StatusOf(err), err.Error())
 	}
 	defer s.Devices.Seen(a.From.Name)
 	by := deviceCaller(a.From)
@@ -311,17 +313,17 @@ func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) 
 		ctx = context.WithValue(ctx, auditedKey{}, true) // the line is written here, as audited writes it
 	}
 	// Every command Admit can name has its handler (TestEveryAgentCallHasItsHandler).
-	ans := callAnswer{code: http.StatusNotFound, body: map[string]string{"error": "not found"}}
-	if call, ok := agentHandlers[a.Route]; ok {
-		ans = call(ctx, s, by, a.AgentID, a.QueueID, bytes.NewReader(c.Body))
+	ans := httpapi.Answer{Code: http.StatusNotFound, Body: map[string]string{"error": "not found"}}
+	if call, ok := httpserver.AgentCalls[a.Route]; ok {
+		ans = call(ctx, s.commands(), by, a.AgentID, a.QueueID, bytes.NewReader(c.Body))
 	}
 	if logged {
-		s.logCall(by.String(), c.Method, c.Path, ans.code, ans.note)
+		s.logCall(by.String(), c.Method, c.Path, ans.Code, ans.Note)
 	}
-	if ans.body == nil {
-		return ans.code, nil
+	if ans.Body == nil {
+		return ans.Code, nil
 	}
-	return jsonBody(ans.code, ans.body)
+	return httpapi.JSONBody(ans.Code, ans.Body)
 }
 
 // forward sends a call for another machine's agent (<id>@<tag>) to that
@@ -356,17 +358,17 @@ func (s *Server) forwardCall(ctx context.Context, by access.Caller, method, urlP
 	case errors.Is(err, machinesvc.ErrBadPath):
 		entry.Status, entry.Detail = http.StatusBadRequest, "not sent: not a call for an agent"
 		s.Audit.Log(entry)
-		return errBody(http.StatusBadRequest, err.Error())
+		return httpapi.ErrorBody(http.StatusBadRequest, err.Error())
 	case errors.As(err, &away):
 		entry.Status, entry.Detail = http.StatusServiceUnavailable, "to "+away.Machine+": "+away.Err.Error()
 		s.Audit.Log(entry)
-		return errBody(http.StatusServiceUnavailable, away.Err.Error())
+		return httpapi.ErrorBody(http.StatusServiceUnavailable, away.Err.Error())
 	case err != nil:
-		return errBody(statusOf(err), err.Error())
+		return httpapi.ErrorBody(httpapi.StatusOf(err), err.Error())
 	case sent.Waiting != nil:
 		entry.Status, entry.Detail = http.StatusAccepted, "waits for "+sent.Machine+", key "+sent.Waiting.Key
 		s.Audit.Log(entry)
-		return jsonBody(http.StatusAccepted, map[string]any{"waiting": sent.Machine, "position": sent.Position, "key": sent.Waiting.Key})
+		return httpapi.JSONBody(http.StatusAccepted, map[string]any{"waiting": sent.Machine, "position": sent.Position, "key": sent.Waiting.Key})
 	}
 	a := sent.Answer
 	entry.Status, entry.Detail = a.Code, "ran on "+sent.Machine

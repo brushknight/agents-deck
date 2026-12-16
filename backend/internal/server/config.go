@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
 // ConfigEdit is one edit of config.json, as agentctl sends it.
@@ -29,7 +30,7 @@ type ConfigEdit struct {
 func (s *Server) editConfig(w http.ResponseWriter, r *http.Request) {
 	var e ConfigEdit
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&e); err != nil {
-		writeErr(w, http.StatusBadRequest, "body must be a config edit")
+		httpapi.WriteError(w, http.StatusBadRequest, "body must be a config edit")
 		return
 	}
 	msg, err := s.EditConfig(e)
@@ -41,10 +42,10 @@ func (s *Server) editConfig(w http.ResponseWriter, r *http.Request) {
 		s.Audit.Log(devices.AuditEntry{Device: "local", Action: "config " + e.Op, Status: code, Detail: e.what(err == nil)})
 	}
 	if err != nil {
-		writeErr(w, code, err.Error())
+		httpapi.WriteError(w, code, err.Error())
 		return
 	}
-	writeJSON(w, code, map[string]string{"message": msg})
+	httpapi.WriteJSON(w, code, map[string]string{"message": msg})
 }
 
 // what is the edit's subject, for the audit log: the setting (and its value

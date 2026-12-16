@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
 // linkFirmware: POST /local/link/firmware {"device", "board", "version",
@@ -15,10 +16,10 @@ import (
 func (s *Server) linkFirmware(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		if s.LinkFirmwareStatus == nil {
-			writeJSON(w, http.StatusOK, []any{})
+			httpapi.WriteJSON(w, http.StatusOK, []any{})
 			return
 		}
-		writeJSON(w, http.StatusOK, s.LinkFirmwareStatus())
+		httpapi.WriteJSON(w, http.StatusOK, s.LinkFirmwareStatus())
 		return
 	}
 	var b struct {
@@ -29,11 +30,11 @@ func (s *Server) linkFirmware(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil || b.Device == "" || b.Board == "" ||
 		b.Version == "" || b.File == "" {
-		writeErr(w, http.StatusBadRequest, `body must be {"device", "board", "version", "file"}`)
+		httpapi.WriteError(w, http.StatusBadRequest, `body must be {"device", "board", "version", "file"}`)
 		return
 	}
 	if s.LinkFirmware == nil {
-		writeErr(w, http.StatusServiceUnavailable, "Deck Link is off")
+		httpapi.WriteError(w, http.StatusServiceUnavailable, "Deck Link is off")
 		return
 	}
 	code, msg := s.LinkFirmware(b.Device, b.Board, b.Version, b.File)
@@ -41,8 +42,8 @@ func (s *Server) linkFirmware(w http.ResponseWriter, r *http.Request) {
 		s.Audit.Log(devices.AuditEntry{Device: "local", Action: "firmware " + b.Device, Status: code, Detail: b.Board + " " + b.Version})
 	}
 	if code >= 300 {
-		writeErr(w, code, msg)
+		httpapi.WriteError(w, code, msg)
 		return
 	}
-	writeJSON(w, code, map[string]string{"message": msg})
+	httpapi.WriteJSON(w, code, map[string]string{"message": msg})
 }

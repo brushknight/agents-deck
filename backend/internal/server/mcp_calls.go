@@ -10,6 +10,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -96,7 +97,7 @@ func mcpDo[M bus.Message, R any](s *Server, who devices.Device, route mcpRoute, 
 	// caller, as it does for the API's own requests.
 	ctx := context.WithValue(mcpContext(), auditedKey{}, true)
 	r, err = bus.Send[M, R](ctx, s.commands(), m)
-	status, note := statusOf(err), ""
+	status, note := httpapi.StatusOf(err), ""
 	if err == nil && answer != nil {
 		status, note = answer(r)
 	}
@@ -180,7 +181,7 @@ func (s *Server) mcpCheck(who devices.Device, route mcpRoute, m bus.Message) err
 	case errors.As(err, &refused) && !refused.LocalOnly:
 		s.auditRefused(who, route.method, route.path, refused.Need)
 	default: // the API's route took it this far, and its line says so
-		s.mcpLine(who, route, statusOf(err), "")
+		s.mcpLine(who, route, httpapi.StatusOf(err), "")
 		s.seen(who)
 	}
 	return mcpError(err)
@@ -201,7 +202,7 @@ func (s *Server) remoteCall(who devices.Device, method, path, id, rest string, r
 	code, err := s.remoteEdit(by, method, id, rest, func() []byte { return raw })
 	var out []byte
 	if err != nil {
-		code, out = errBody(code, err.Error())
+		code, out = httpapi.ErrorBody(code, err.Error())
 	} else {
 		code, out = s.forwardCall(context.Background(), by, method, path, id, func() ([]byte, error) { return raw, nil })
 	}
@@ -251,7 +252,7 @@ func mcpError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return wrapped{toolError(statusOf(err), err.Error()), err}
+	return wrapped{toolError(httpapi.StatusOf(err), err.Error()), err}
 }
 
 // wrapped is an error with MCP's words that is still the error it words.
