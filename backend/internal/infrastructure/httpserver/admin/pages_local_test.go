@@ -16,12 +16,16 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/cpumeter"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
+	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	cpuguardrule "github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
 )
 
 // pageCalls are the routes M04c put on the bus: agent restarts, MCP tokens,
@@ -114,19 +118,19 @@ func pagesRig(t *testing.T) *pages {
 	a.Tokens = &devices.Tokens{Path: filepath.Join(p.dir, "mcp-tokens.json"), Files: filestore.JSON{}}
 	a.MCPURL, a.Exe = "http://127.0.0.1:7342/mcp", "/opt/made-up/agentctl"
 	a.PairInfo = func() (string, string) { return "https://192.0.2.10:7341", "SHA256:made-up" }
-	a.CPU = func() proc.CPUReport {
-		return proc.CPUReport{Budget: 2, Machine: &proc.MachineCPU{Available: true, Now: 42}}
+	a.CPU = func() cpumeter.Report {
+		return cpumeter.Report{Budget: 2, Machine: &cpumeter.Machine{Available: true, Now: 42}}
 	}
-	a.CPUTop = func(n int) proc.CPUTop {
-		return proc.CPUTop{Available: true, Users: []proc.CPUUser{{Kind: "deck", Name: "agents deck", Processes: n}}}
+	a.CPUTop = func(n int) cpumeter.Top {
+		return cpumeter.Top{Available: true, Users: []cpumeter.User{{Kind: "deck", Name: "agents deck", Processes: n}}}
 	}
 	g := cpuguard.New(steadyMeter(92))
 	s := &cpuguard.Slower{Guard: g, Prio: p.prio, Self: 600, Cores: 10,
-		Agents: func() []proc.AgentTerminal {
-			return []proc.AgentTerminal{{TTY: "/dev/ttys003", ID: "a1", Title: "fix it"}}
+		Agents: func() []cpuguardrule.Terminal {
+			return []cpuguardrule.Terminal{{TTY: "/dev/ttys003", ID: "a1", Title: "fix it"}}
 		},
-		List: func() ([]proc.PS, error) {
-			return []proc.PS{{PID: 700, TTY: "ttys003", CPU: 80, Comm: "claude"}}, nil
+		List: func() ([]cpuguardrule.Process, error) {
+			return []cpuguardrule.Process{{PID: 700, TTY: "ttys003", CPU: 80, Comm: "claude"}}, nil
 		}}
 	g.Slowed, g.SlowedByYou = s.Slowed, s.SlowedByYou
 	g.Queued = func() int { return 2 }
@@ -235,7 +239,7 @@ func TestPagesRefused(t *testing.T) {
 // GET. The bus writes none of its own.
 func TestPagesFromThisComputer(t *testing.T) {
 	p := pagesRig(t)
-	p.a.Tokens.Create("old-laptop", devices.View)
+	p.a.Tokens.Create("old-laptop", access.View)
 	want := []int{200, 200, 202, 200, 200, 200, 204, 200, 200, 200, 200, 200, 200, 404, 200}
 	var posts int
 	for i, c := range pageCalls {
@@ -268,7 +272,7 @@ func TestPagesFromThisComputer(t *testing.T) {
 func TestPagesAuditedByTheBus(t *testing.T) {
 	p := pagesRig(t)
 	p.a.Audited = nil
-	p.a.Tokens.Create("old-laptop", devices.View)
+	p.a.Tokens.Create("old-laptop", access.View)
 	for _, c := range pageCalls {
 		if c.method == "POST" {
 			req := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
@@ -423,7 +427,7 @@ func TestPairRoute(t *testing.T) {
 		t.Errorf("the code leaked:\naudit %s\nlog %s", audit, p.logs.String())
 	}
 	eq := func(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
-	if name, sc, ok := p.a.Devices.RedeemPairingCode(out["code"], eq); !ok || name != "desk-panel" || sc != devices.Act {
+	if name, sc, ok := p.a.Devices.RedeemPairingCode(out["code"], eq); !ok || name != "desk-panel" || sc != access.Act {
 		t.Errorf("redeem: %s %s %v", name, sc, ok)
 	}
 	for _, c := range []struct {
@@ -471,7 +475,7 @@ func TestSystemCounts(t *testing.T) {
 	p := pagesRig(t)
 	p.a.ConfigProblem = "config.json: made-up problem"
 	code, _, body := p.call(t, "GET", "/admin/v1/system", "")
-	var s System
+	var s diagsvc.System
 	if err := json.Unmarshal([]byte(body), &s); err != nil || code != 200 || s.Version != "0.1.0" || s.Platform != "darwin/arm64" ||
 		s.Install != "app" || s.Started.Nanosecond() != 0 || s.ConfigProblem != "config.json: made-up problem" || s.CPU == nil ||
 		!s.CPU.Busy || s.Update.State != "none" || s.Ports.New != 2 {
@@ -601,19 +605,19 @@ func TestEventsStreamStopsWatching(t *testing.T) {
 // state and version come from the updater.
 func TestStatusFactsFromTheRows(t *testing.T) {
 	for _, c := range []struct {
-		row  DeviceRow
+		row  boarddesk.DeviceRow
 		want string
 	}{
-		{DeviceRow{State: "approved", Online: true}, "{approved true false }"},
-		{DeviceRow{State: "approved", Status: &FirmwareStatus{State: FwUpdate}}, "{approved false false update}"},
-		{DeviceRow{State: "waiting", Status: &FirmwareStatus{State: FwLocal}, Update: &Pending{Version: "0.2.0"}}, "{waiting false true local}"},
+		{boarddesk.DeviceRow{State: "approved", Online: true}, "{approved true false }"},
+		{boarddesk.DeviceRow{State: "approved", Status: &boarddesk.FirmwareStatus{State: boarddesk.FwUpdate}}, "{approved false false update}"},
+		{boarddesk.DeviceRow{State: "waiting", Status: &boarddesk.FirmwareStatus{State: boarddesk.FwLocal}, Update: &boarddesk.Pending{Version: "0.2.0"}}, "{waiting false true local}"},
 	} {
 		if got := fmt.Sprint(statusBoard(c.row)); got != c.want {
 			t.Errorf("%+v: %s, want %s", c.row, got, c.want)
 		}
 	}
 	p := pagesRig(t)
-	p.a.Updater = &fakeUpdater{st: update.State{State: update.StateAvailable, Current: "0.1.0", Version: "0.2.0", Install: "app"}}
+	p.a.Updater = &fakeUpdater{st: installer.State{State: updaterule.StateAvailable, Current: "0.1.0", Version: "0.2.0", Install: "app"}}
 	_, _, body := p.call(t, "GET", "/admin/v1/system", "")
 	if !strings.Contains(body, `"update":{"state":"available","version":"0.2.0"}`) {
 		t.Errorf("system: %s", body)

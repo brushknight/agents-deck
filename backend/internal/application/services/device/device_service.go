@@ -23,6 +23,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/audit"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/certs"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // Deps is what the service works with.
@@ -62,7 +63,7 @@ func (s *Service) log(e devices.AuditEntry) {
 // Paired is a device that paired with a code: its name and certificate.
 type Paired struct {
 	Name  string
-	Scope devices.Scope
+	Scope access.Scope
 	Cert  certs.Cert
 }
 
@@ -96,7 +97,7 @@ func equal(a, b string) bool {
 
 // Code makes a one-time pairing code for the device name with scope sc,
 // good until the time it returns.
-func (s *Service) Code(name string, sc devices.Scope) (string, time.Time, error) {
+func (s *Service) Code(name string, sc access.Scope) (string, time.Time, error) {
 	code := s.d.NewCode()
 	if err := s.d.Devices.NewPairingCode(name, sc, code); err != nil {
 		return "", time.Time{}, apperrors.Invalid(err)
@@ -107,7 +108,7 @@ func (s *Service) Code(name string, sc devices.Scope) (string, time.Time, error)
 // Provision makes a key and certificate here for the device name, for a
 // device set up by hand (the bundle is copied to it once): the certificate
 // and the key (PEM).
-func (s *Service) Provision(name string, sc devices.Scope) (certs.Cert, []byte, error) {
+func (s *Service) Provision(name string, sc access.Scope) (certs.Cert, []byte, error) {
 	if s.d.CA == nil || s.d.Devices == nil {
 		return certs.Cert{}, nil, apperrors.ErrNoListener
 	}
@@ -162,7 +163,7 @@ func (s *Service) Remove(name string) error { return s.change(s.d.Devices.Remove
 
 // SetScope gives a device the scope named sc: view, act or admin.
 func (s *Service) SetScope(name, sc string) error {
-	scope, err := devices.ParseScope(sc)
+	scope, err := access.ParseScope(sc)
 	if err != nil {
 		return apperrors.Invalid(err)
 	}
@@ -187,7 +188,7 @@ func (s *Service) change(err error) error {
 func (s *Service) SetAutoApprove(by string, on bool, sc string) (devices.AutoApprove, error) {
 	scope := s.d.Devices.Settings().AutoApprove.Scope
 	if sc != "" {
-		scope = devices.Scope(sc)
+		scope = access.Scope(sc)
 	}
 	if err := s.d.Devices.SetAutoApprove(on, scope); err != nil {
 		return devices.AutoApprove{}, apperrors.Invalid(err)
@@ -201,7 +202,7 @@ func (s *Service) SetAutoApprove(by string, on bool, sc string) (devices.AutoApp
 }
 
 // CreateToken makes an MCP token: the secret, shown this once, and the token.
-func (s *Service) CreateToken(name string, sc devices.Scope) (string, devices.Token, error) {
+func (s *Service) CreateToken(name string, sc access.Scope) (string, devices.Token, error) {
 	secret, t, err := s.d.Tokens.Create(strings.TrimSpace(name), sc)
 	if err != nil {
 		return "", devices.Token{}, apperrors.Invalid(err)

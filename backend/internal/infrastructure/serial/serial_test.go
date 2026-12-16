@@ -1,6 +1,7 @@
 package serial
 
 import (
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -66,7 +67,7 @@ const ioregFixture = `+-o Example Hub@00100000  <class IOUSBHostDevice, id 0x100
 
 func TestParseIoreg(t *testing.T) {
 	got := parseIoreg(ioregFixture)
-	want := map[string]Info{
+	want := map[string]serialports.Info{
 		"/dev/cu.usbmodem1101":    {Path: "/dev/cu.usbmodem1101", VID: "303a", PID: "1001", Serial: "AA:BB:CC:00:11:22", Product: "USB JTAG_serial debug unit"},
 		"/dev/cu.wchusbserial210": {Path: "/dev/cu.wchusbserial210", VID: "1a86", PID: "7523", Product: "USB Serial"},
 	}
@@ -111,7 +112,7 @@ func TestListSysfs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Info{
+	want := []serialports.Info{
 		{Path: "/dev/ttyACM0", VID: "303a", PID: "1001", Serial: "AA:BB:CC:00:11:22", Product: "USB JTAG/serial debug unit"},
 		{Path: "/dev/ttyUSB0", VID: "10c4", PID: "ea60", Product: "CP2102 USB to UART Bridge Controller"},
 	}

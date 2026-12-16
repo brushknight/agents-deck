@@ -30,10 +30,14 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/admin"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/cpumeter"
+	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
+	settingssvc "github.com/brushknight/agents-deck/backend/internal/application/services/settings"
+	updatesvc "github.com/brushknight/agents-deck/backend/internal/application/services/update"
+	cpuguardrule "github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
 )
 
 // errOld: the service runs but has no management API (an older version).
@@ -53,7 +57,7 @@ func systemCmd(args []string) error {
 	fs := flag.NewFlagSet("system", flag.ExitOnError)
 	asJSON := fs.Bool("json", false, "print it as JSON")
 	_ = fs.Parse(args)
-	var s admin.System
+	var s diagsvc.System
 	if err := adminCall("GET", "/admin/v1/system", nil, &s); err != nil {
 		return err
 	}
@@ -101,7 +105,7 @@ func settingsCmd(args []string) error {
 	const usage = "usage: agentctl settings [start-at-login on|off | notifications off|attention|finished | sound on|off |\n" +
 		"                         restore ask|auto | sessions pick|auto | updates notify|auto|off | network on|off]"
 	if len(args) == 0 {
-		var s admin.Settings
+		var s settingssvc.Settings
 		if err := adminCall("GET", "/admin/v1/settings", nil, &s); err != nil {
 			return err
 		}
@@ -183,7 +187,7 @@ func portRef(p string) string { return url.PathEscape(filepath.Base(strings.Repl
 func portsCmd(args []string) error {
 	const usage = "usage: agentctl ports [register <port> | identify <port> | forget <port>]"
 	if len(args) == 0 {
-		var res struct{ Ports []admin.PortRow }
+		var res struct{ Ports []boarddesk.PortRow }
 		if err := adminCall("GET", "/admin/v1/ports", nil, &res); err != nil {
 			return err
 		}
@@ -192,9 +196,9 @@ func portsCmd(args []string) error {
 			return nil
 		}
 		words := map[string]string{
-			admin.PortNew: "new: a likely board, not opened", admin.PortRegistered: "registered, waiting for the board",
-			admin.PortConnected: "connected", admin.PortBusy: "busy", admin.PortFlashing: "the service is writing to it",
-			admin.PortUnplugged: "registered, not plugged in", admin.PortIgnored: "not a board (you said)", admin.PortOther: "doesn't look like a board",
+			boarddesk.PortNew: "new: a likely board, not opened", boarddesk.PortRegistered: "registered, waiting for the board",
+			boarddesk.PortConnected: "connected", boarddesk.PortBusy: "busy", boarddesk.PortFlashing: "the service is writing to it",
+			boarddesk.PortUnplugged: "registered, not plugged in", boarddesk.PortIgnored: "not a board (you said)", boarddesk.PortOther: "doesn't look like a board",
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 		fmt.Fprintln(tw, "PORT\tUSB ID\tSTATE\tBOARD")
@@ -207,7 +211,7 @@ func portsCmd(args []string) error {
 				}
 			}
 			st := words[p.State]
-			if p.State == admin.PortBusy && p.Detail != "" {
+			if p.State == boarddesk.PortBusy && p.Detail != "" {
 				st = p.Detail
 			}
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", p.Path, id, st, p.Name)
@@ -222,7 +226,7 @@ func portsCmd(args []string) error {
 	port := portRef(args[1])
 	switch args[0] {
 	case "register", "add":
-		var p admin.PortRow
+		var p boarddesk.PortRow
 		if err := adminCall("POST", "/admin/v1/ports/"+port+"/register", nil, &p); err != nil {
 			return err
 		}
@@ -236,7 +240,7 @@ func portsCmd(args []string) error {
 		return nil
 	case "identify":
 		fmt.Println("asking the board… (if nothing happens: hold BOOT, press and release RST, let go of BOOT)")
-		var id admin.Identity
+		var id boarddesk.Identity
 		if err := call("POST", "/admin/v1/ports/"+port+"/identify", nil, &id); err != nil {
 			return err
 		}
@@ -246,7 +250,7 @@ func portsCmd(args []string) error {
 	return errors.New(usage)
 }
 
-func printIdentity(id admin.Identity, port string) {
+func printIdentity(id boarddesk.Identity, port string) {
 	if id.Source == "session" && id.Device != nil {
 		d := id.Device
 		fmt.Printf("%s runs agents deck firmware %s (%s, %s)\n", d.Name, d.Firmware, d.Type, d.ID)
@@ -311,7 +315,7 @@ func flashBoardCmd(args []string) error {
 	}
 	body := localBody(*local, *ver)
 	body["board"] = *board
-	var job admin.Job
+	var job fwsvc.Job
 	if err := adminCall("POST", "/admin/v1/ports/"+portRef(pos[0])+"/flash", body, &job); err != nil {
 		return err
 	}
@@ -319,7 +323,7 @@ func flashBoardCmd(args []string) error {
 }
 
 // followJob prints a job's progress until it ends; Ctrl-C stops it.
-func followJob(job admin.Job) error {
+func followJob(job fwsvc.Job) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	last := ""
@@ -337,7 +341,7 @@ func followJob(job admin.Job) error {
 			}
 			last = line
 		}
-		if job.State != admin.JobRunning {
+		if job.State != fwsvc.JobRunning {
 			break
 		}
 		select {
@@ -358,12 +362,12 @@ func followJob(job admin.Job) error {
 		fmt.Println()
 	}
 	switch job.State {
-	case admin.JobDone:
+	case fwsvc.JobDone:
 		for _, s := range job.Steps {
 			fmt.Println("  " + s)
 		}
 		return nil
-	case admin.JobCancelled:
+	case fwsvc.JobCancelled:
 		return errors.New("stopped")
 	}
 	if job.BootHelp {
@@ -392,7 +396,7 @@ func devicesAdminCmd(args []string) error {
 		ver := fs.String("version", "", "the firmware version (default: the newest, a release's or one built on this computer)")
 		local := fs.Bool("local", false, "install the build made on this computer (agentctl firmware add), not a release's")
 		_ = fs.Parse(args[2:])
-		var job admin.Job
+		var job fwsvc.Job
 		if err := adminCall("POST", "/admin/v1/devices/"+url.PathEscape(args[1])+"/update", localBody(*local, *ver), &job); err != nil {
 			return err
 		}
@@ -402,7 +406,7 @@ func devicesAdminCmd(args []string) error {
 }
 
 func diagnosticsCmd(args []string) error {
-	var d admin.Diagnostics
+	var d diagsvc.Diagnostics
 	if err := adminCall("GET", "/admin/v1/diagnostics", nil, &d); err != nil {
 		return err
 	}
@@ -430,7 +434,7 @@ func cpuCmd(args []string) error {
 	if *withTop {
 		path += "?top=15"
 	}
-	var r proc.CPUReport
+	var r cpumeter.Report
 	if err := adminCall("GET", path, nil, &r); err != nil {
 		return err
 	}
@@ -442,7 +446,7 @@ func cpuCmd(args []string) error {
 	fmt.Printf("budget: %.0f%% of one core, idle\n", r.Budget)
 	for _, s := range []struct {
 		name string
-		span *proc.CPUSpan
+		span *cpumeter.Span
 	}{{"last minute", r.Last1}, {"last 10 min", r.Last10}, {"last hour", r.Last60}, {"since start", r.Since}} {
 		if s.span == nil {
 			continue
@@ -461,7 +465,7 @@ func cpuCmd(args []string) error {
 	}
 	if m := r.Machine; m != nil {
 		fmt.Println()
-		var s admin.System
+		var s diagsvc.System
 		if err := adminCall("GET", "/admin/v1/system", nil, &s); err == nil && s.CPU != nil {
 			fmt.Printf("limit:   %s\n", limitLine(s.CPU))
 		}
@@ -503,12 +507,12 @@ func cpuCmd(args []string) error {
 
 // limitLine is the CPU guard's limit now and where it comes from: "60% from
 // the schedule (Mon 09:00-18:00), until 18:00, then 80%".
-func limitLine(c *cpuguard.State) string {
+func limitLine(c *cpuguardrule.State) string {
 	line := fmt.Sprintf("%d%%", c.Limit)
 	switch c.LimitFrom {
-	case cpuguard.FromSchedule:
+	case cpuguardrule.FromSchedule:
 		line += fmt.Sprintf(" from the schedule (%s)", c.Block)
-	case cpuguard.FromOverride:
+	case cpuguardrule.FromOverride:
 		line += " picked by hand"
 		if c.By != "" {
 			line += " in " + c.By
@@ -524,7 +528,7 @@ func limitLine(c *cpuguard.State) string {
 	if c.Until != nil {
 		line += fmt.Sprintf(", until %s, then %d%%", when(*c.Until), c.Next)
 	}
-	if c.LimitFrom == cpuguard.FromOverride {
+	if c.LimitFrom == cpuguardrule.FromOverride {
 		line += " (agentctl cpu limit schedule: back to the schedule)"
 	}
 	return line
@@ -559,7 +563,7 @@ func cpuLimitCmd(args []string) error {
 		if err != nil {
 			return errors.New(usage)
 		}
-		if err := cpuguard.CheckLimit(n); err != nil {
+		if err := cpuguardrule.CheckLimit(n); err != nil {
 			return fmt.Errorf("the limit %v", err)
 		}
 		fs := flag.NewFlagSet("cpu limit", flag.ExitOnError)
@@ -570,7 +574,7 @@ func cpuLimitCmd(args []string) error {
 		}
 		o := map[string]any{"limit": n, "by": "agentctl"}
 		if *dur > 0 {
-			if *dur > cpuguard.MaxOverride {
+			if *dur > cpuguardrule.MaxOverride {
 				return errors.New("--for: at most a week (168h)")
 			}
 			o["until"] = time.Now().Add(*dur).Truncate(time.Minute).Format(time.RFC3339)
@@ -580,7 +584,7 @@ func cpuLimitCmd(args []string) error {
 	if err := adminCall("PATCH", "/admin/v1/settings", map[string]any{"cpuGuard": body}, nil); err != nil {
 		return err
 	}
-	var s admin.System
+	var s diagsvc.System
 	if err := adminCall("GET", "/admin/v1/system", nil, &s); err != nil {
 		return err
 	}
@@ -597,12 +601,12 @@ func cpuScheduleCmd(args []string) error {
 	if len(args) > 0 {
 		return errors.New("usage: agentctl cpu schedule (change it in Settings, Agents, When the Mac is busy)")
 	}
-	var set admin.Settings
+	var set settingssvc.Settings
 	if err := adminCall("GET", "/admin/v1/settings", nil, &set); err != nil {
 		return err
 	}
 	fmt.Print(scheduleText(set.CPUGuard))
-	var s admin.System
+	var s diagsvc.System
 	if err := adminCall("GET", "/admin/v1/system", nil, &s); err == nil && s.CPU != nil {
 		fmt.Printf("\nnow: %s\n", limitLine(s.CPU))
 	}
@@ -610,7 +614,7 @@ func cpuScheduleCmd(args []string) error {
 }
 
 // scheduleText is the schedule, a block a line, in the order of the week.
-func scheduleText(g cpuguard.Setting) string {
+func scheduleText(g cpuguardrule.Setting) string {
 	var b strings.Builder
 	switch {
 	case !g.On:
@@ -639,7 +643,7 @@ func scheduleText(g cpuguard.Setting) string {
 // CLI, the tray app and Settings share one download and one state. It
 // reports false when no service answers (then the CLI updates by itself).
 func updateViaService(check, yes bool) (bool, error) {
-	var st admin.UpdateView
+	var st updatesvc.View
 	resp, err := unixClient(2 * time.Second).Get("http://agentd/admin/v1/update")
 	if err != nil {
 		return false, nil
@@ -653,7 +657,7 @@ func updateViaService(check, yes bool) (bool, error) {
 		return true, err
 	}
 	printUpdate(st.State)
-	if check || (st.State.State != update.StateAvailable && st.State.State != update.StateReady) || st.Install == update.KindDeb || st.Message != "" {
+	if check || (st.State.State != updaterule.StateAvailable && st.State.State != updaterule.StateReady) || st.Install == updaterule.KindDeb || st.Message != "" {
 		return true, nil
 	}
 	if !yes {
@@ -664,7 +668,7 @@ func updateViaService(check, yes bool) (bool, error) {
 			return true, nil
 		}
 	}
-	var job admin.Job
+	var job fwsvc.Job
 	if err := call("POST", "/admin/v1/update/apply", nil, &job); err != nil {
 		return true, err
 	}

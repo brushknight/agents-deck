@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // NotHere is what every Bluetooth call says on a computer without a helper.
@@ -71,7 +72,7 @@ type Radio interface {
 	// Add connects to a board seen in the scan, lets the computer pair with
 	// it, and makes it one of your boards with scope (the device service
 	// binds and approves it).
-	Add(ctx context.Context, id string, scope devices.Scope, prog Progress) (devices.Device, error)
+	Add(ctx context.Context, id string, scope access.Scope, prog Progress) (devices.Device, error)
 	// Forget drops a board: its link ends and the helper lets it go.
 	Forget(id string)
 }

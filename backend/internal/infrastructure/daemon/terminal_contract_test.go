@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
@@ -201,7 +202,7 @@ func TestTerminalContractTmux(t *testing.T) {
 	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true"}
 	dir := t.TempDir()
 	id := store.NewID()
-	e := &store.Entry{Session: store.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: dir}}
+	e := &sessions.Entry{Session: sessions.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: dir}}
 	d.Store.Add(e)
 	// Lines the capture must give back as they are: indented ones (the first
 	// too, so nothing may trim the screen), and one wider than the pane (200
@@ -273,7 +274,7 @@ func TestTerminalContractTmux(t *testing.T) {
 		},
 		gone: func(t *testing.T) {
 			// Dismiss took it off the deck; put it back as the deck had it.
-			d.Store.Add(&store.Entry{Session: store.Tmux(e.TmuxName), A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: dir}})
+			d.Store.Add(&sessions.Entry{Session: sessions.Tmux(e.TmuxName), A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: dir}})
 		},
 	})
 	if b, _ := os.ReadFile(otherKeys); len(b) > 0 {

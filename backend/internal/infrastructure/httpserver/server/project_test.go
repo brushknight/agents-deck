@@ -5,16 +5,18 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mcp"
 )
 
 // withProjects gives the deck two agents in projects (the matching itself is
 // admin's, tested there) and one outside any.
 func withProjects(s *Server) {
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "hb1", Title: "harbor", Status: model.Idle, Tool: "claude", Cwd: "/home/dev/harbor/api"}})
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "nw1", Title: "northwind", Status: model.Idle, Tool: "claude", Cwd: "/home/dev/northwind"}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "hb1", Title: "harbor", Status: model.Idle, Tool: "claude", Cwd: "/home/dev/harbor/api"}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "nw1", Title: "northwind", Status: model.Idle, Tool: "claude", Cwd: "/home/dev/northwind"}})
 	s.DeckModel().Projects = readdeck.ProjectFunc(func(cwd string) (*model.Project, string) {
 		switch {
 		case strings.HasPrefix(cwd, "/home/dev/harbor"):
@@ -31,7 +33,7 @@ func withProjects(s *Server) {
 func TestStateProject(t *testing.T) {
 	s, _ := newTestServer()
 	withProjects(s)
-	w := do(s.LocalHandler(), "GET", "/v1/state", "", map[string]string{"Cookie": sessionCookie + "=websession"})
+	w := do(s.LocalHandler(), "GET", "/v1/state", "", map[string]string{"Cookie": httpserver.SessionCookie + "=websession"})
 	var st struct {
 		Agents []map[string]any `json:"agents"`
 	}
@@ -60,11 +62,11 @@ func TestMCPListByProject(t *testing.T) {
 	s, _, tok := newMCPServer(t)
 	withProjects(s)
 	h := s.LocalHandler()
-	list := func(args map[string]any) []mcpAgentRow {
+	list := func(args map[string]any) []mcp.AgentRow {
 		t.Helper()
 		_, out := rpc(h, "/mcp", tok["looker"], call("list_agents", args))
 		text, isErr := toolText(t, out)
-		var l struct{ Agents []mcpAgentRow }
+		var l struct{ Agents []mcp.AgentRow }
 		if err := json.Unmarshal([]byte(text), &l); err != nil || isErr {
 			t.Fatalf("list_agents %v: %v %s", args, err, text)
 		}

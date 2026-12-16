@@ -5,6 +5,7 @@ import (
 
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	petsrule "github.com/brushknight/agents-deck/backend/internal/domain/pets"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pets"
 )
 
@@ -20,11 +21,11 @@ func TestHatchPet(t *testing.T) {
 	book := pets.Open("", nil)
 	s.Pets = book
 	s.DeckModel().Pets = readdeck.PetFunc(book.View)
-	book.Feed([]pets.Sight{{ID: "a1", Session: "s1", Tokens: model.Tokens{Input: 10_000}}})
+	book.Feed([]petsrule.Sight{{ID: "a1", Session: "s1", Tokens: model.Tokens{Input: 10_000}}})
 	if c := do(h, "POST", "/v1/agents/a1/pet/hatch", "", panel).Code; c != 409 {
 		t.Errorf("an egg that isn't ready: %d", c)
 	}
-	book.Feed([]pets.Sight{{ID: "a1", Session: "s1", Tokens: model.Tokens{Input: 60_000}}})
+	book.Feed([]petsrule.Sight{{ID: "a1", Session: "s1", Tokens: model.Tokens{Input: 60_000}}})
 	if p := s.DeckModel().Snapshot().Agents[0].Pet; p == nil || !p.Ready {
 		t.Fatalf("ready egg in the state: %+v", p)
 	}

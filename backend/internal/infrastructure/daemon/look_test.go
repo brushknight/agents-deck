@@ -7,6 +7,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
@@ -26,11 +27,11 @@ func TestFailedLookExitsNoOne(t *testing.T) {
 
 	st := store.New(filestore.AgentFile{Path: filepath.Join(home, "agents.json")}, "test", "0")
 	long := time.Now().Add(-time.Hour)
-	st.Add(&store.Entry{Session: store.Tmux("a-ask"), A: model.Agent{ID: "ask", Title: "ask", Tool: "shell", Status: model.Waiting,
+	st.Add(&sessions.Entry{Session: sessions.Tmux("a-ask"), A: model.Agent{ID: "ask", Title: "ask", Tool: "shell", Status: model.Waiting,
 		StartedAt: long, Waiting: &model.Prompt{ID: "p1", Kind: "question", Title: "which one?"}}})
-	st.Add(&store.Entry{Session: store.Tmux("a-work"), A: model.Agent{ID: "work", Title: "work", Tool: "shell", Status: model.Running, StartedAt: long}})
+	st.Add(&sessions.Entry{Session: sessions.Tmux("a-work"), A: model.Agent{ID: "work", Title: "work", Tool: "shell", Status: model.Running, StartedAt: long}})
 	for _, id := range []string{"ask", "work"} { // started an hour ago, not being set up
-		st.Update(id, func(e *store.Entry) bool { e.A.StartedAt = long; return true })
+		st.Update(id, func(e *sessions.Entry) bool { e.A.StartedAt = long; return true })
 	}
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	lost := func() (bool, bool) {

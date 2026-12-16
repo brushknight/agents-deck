@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
+	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,7 +57,7 @@ func TestPendingKeepsNothing(t *testing.T) {
 	must(t, h.handle(ctx, msg(3, 42, "/status")))
 	clk.add(time.Minute)
 	m := msg(4, 42, "")
-	m.Document = &Document{FileID: "doc1", FileName: "made-up.pdf"}
+	m.Document = &botapi.Document{FileID: "doc1", FileName: "made-up.pdf"}
 	must(t, h.handle(ctx, m))
 	h.CloseNow()
 
@@ -157,9 +159,9 @@ func TestGroupWaitsForApproval(t *testing.T) {
 
 // A new pairing code drops a private chat still waiting from the last one.
 func TestPairDropsWaiting(t *testing.T) {
-	c := Config{ID: "default", Chats: []ChatLink{
-		{ChatID: 42, Kind: KindDM, Approval: Pending, FromID: 42},
-		{ChatID: groupID, Kind: KindGroup, Approval: Approved},
+	c := Config{ID: "default", Chats: []chatrule.Link{
+		{ChatID: 42, Kind: chatrule.KindDM, Approval: chatrule.Pending, FromID: 42},
+		{ChatID: groupID, Kind: chatrule.KindGroup, Approval: chatrule.Approved},
 	}}
 	c.unpair()
 	if len(c.Chats) != 1 || c.Chats[0].ChatID != groupID {
@@ -225,7 +227,7 @@ func TestServiceApproval(t *testing.T) {
 		json.Unmarshal([]byte(out), &st)
 		return code, st, out
 	}
-	if code, st, out := post(`{"op":"approve"}`); code != 200 || st.UserID != 42 || st.Chat == nil || !st.Chat.IsApproved() || st.Chat.Kind != KindDM {
+	if code, st, out := post(`{"op":"approve"}`); code != 200 || st.UserID != 42 || st.Chat == nil || !st.Chat.IsApproved() || st.Chat.Kind != chatrule.KindDM {
 		t.Fatalf("approve: %d %s", code, out)
 	}
 	if code, _, out := post(`{"op":"deny","chat":"42"}`); code != 409 || !strings.Contains(out, "already approved") {
@@ -236,7 +238,7 @@ func TestServiceApproval(t *testing.T) {
 	f.member["-1002"] = "administrator"
 	must(t, b.handle(ctx, groupMsg(2, 42, "/link")))
 	g2 := groupMsg(3, 42, "/link")
-	g2.Chat = Chat{ID: -1002, Type: "group", Title: "Made-up Second"}
+	g2.Chat = botapi.Chat{ID: -1002, Type: "group", Title: "Made-up Second"}
 	must(t, b.handle(ctx, g2))
 	if code, _, out := post(`{"op":"approve"}`); code != 400 || !strings.Contains(out, "2 chats are waiting") {
 		t.Fatalf("approve with two waiting: %d %s", code, out)
@@ -270,7 +272,7 @@ func TestOlderBuildRewriteFailsClosed(t *testing.T) {
 	must(t, s.load())
 	// A group asks, so v3 holds an approved and a pending chat.
 	must(t, s.update("default", func(c *Config) {
-		c.Chats = append(c.Chats, ChatLink{ChatID: -1002, Kind: KindGroup, Approval: Pending, FromID: 42})
+		c.Chats = append(c.Chats, chatrule.Link{ChatID: -1002, Kind: chatrule.KindGroup, Approval: chatrule.Pending, FromID: 42})
 	}))
 	// The older build rewrites it as v2, dropping the approval fields.
 	older := `{"v":2,"bridges":[{"id":"default","userId":42,"chats":[{"chatId":42,"kind":"dm"},{"chatId":-1001,"kind":"group","agent":"k3f9a2"},{"chatId":-1002,"kind":"group"}]}]}`

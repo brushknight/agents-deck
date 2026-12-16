@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/boardupdate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/devicechange"
@@ -18,7 +19,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/services/boards"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/domain/device"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
+	rule "github.com/brushknight/agents-deck/backend/internal/domain/firmware"
 )
 
 // DeviceRow is one paired board or device in GET /admin/v1/devices.
@@ -173,7 +174,7 @@ func (a *Desk) deviceRows() []DeviceRow {
 		if d.Kind == devices.Serial {
 			a.uplinkRows(&row, d, links[d.Name])
 		}
-		var board *firmware.Board
+		var board *rule.Board
 		if cat != nil && d.Type != "" {
 			if b, ok := cat.BoardForType(d.Type); ok {
 				row.Board, row.Model, row.CanWifi, row.Chip = b.Board, b.Name, b.Wifi, b.Chip
@@ -205,7 +206,7 @@ func (a *Desk) deviceRows() []DeviceRow {
 			}
 			row.FileVia, row.FileNote = a.fileWays(row)
 		}
-		if j, ok := a.jobs.running(func(j Job) bool { return j.Device == d.Name || (row.Port != "" && j.Port == row.Port) }); ok {
+		if j, ok := a.jobs.running(func(j fwsvc.Job) bool { return j.Device == d.Name || (row.Port != "" && j.Port == row.Port) }); ok {
 			row.Job = j.ID
 		}
 		out = append(out, row)
@@ -444,10 +445,10 @@ func (a *Desk) planDeviceUpdate(ctx context.Context, c boardupdate.BoardUpdateCo
 		if version == "" {
 			version = board.Version
 		}
-		if j, ok := a.jobs.running(func(j Job) bool { return j.Device == d.Name }); ok {
-			return fwsvc.Plan{}, fwsvc.InTheWay(http.StatusConflict, "the board is already updating", j.ID)
+		if j, ok := a.jobs.running(func(j fwsvc.Job) bool { return j.Device == d.Name }); ok {
+			return fwsvc.Plan{}, apperrors.InTheWay(http.StatusConflict, "the board is already updating", j.ID)
 		}
-		return otaPlan(Job{Kind: "board-update", Device: d.Name, Board: board.Board, Version: version,
+		return otaPlan(fwsvc.Job{Kind: "board-update", Device: d.Name, Board: board.Board, Version: version,
 			Stage: "offered", Message: "Offering " + version + " to the board over Wi-Fi"}, d.Name, board.Board, version), nil
 	case onBLE:
 		return fwsvc.Plan{}, refuse(http.StatusConflict, boardlink.ErrOnBluetooth.Error())

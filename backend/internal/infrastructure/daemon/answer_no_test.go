@@ -3,6 +3,7 @@ package daemon
 import (
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -37,7 +38,7 @@ func TestOnlyNoStopsTheAgent(t *testing.T) {
 		for _, app := range []bool{false, true} {
 			t.Setenv("AGENTSTERM_HOME", t.TempDir())
 			d := &Daemon{Store: store.New(nil, "test", "0"), term: &timedTerm{}}
-			e := &store.Entry{Session: store.Tmux("a-x"), A: model.Agent{ID: store.NewID(), Tool: "claude", Status: model.Waiting,
+			e := &sessions.Entry{Session: sessions.Tmux("a-x"), A: model.Agent{ID: store.NewID(), Tool: "claude", Status: model.Waiting,
 				Waiting: &model.Prompt{ID: "p1", Kind: "question", Options: c.opts}}}
 			var err error
 			if app {

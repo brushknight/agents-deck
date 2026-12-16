@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
@@ -31,7 +32,7 @@ func fileDeck(t *testing.T, dir, tool string) (*Server, *turnCtl) {
 	st.Close()
 	st.Load()
 	if _, ok := st.Get("k3f9a2"); !ok {
-		st.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "sketch", Status: model.Running, Tool: tool}})
+		st.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Title: "sketch", Status: model.Running, Tool: tool}})
 	}
 	s.Store, ctl.st = st, st
 	s.Deck = readdeck.New(st) // the state of the deck it starts again from
@@ -59,7 +60,7 @@ func crashed(t *testing.T, dir string) string {
 
 // turn runs one turn in the agent, as you would by typing into it.
 func turn(st *store.Store) {
-	st.Update("k3f9a2", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
+	st.Update("k3f9a2", func(e *sessions.Entry) bool { e.SetStatus(model.Running); return true })
 	finish(st, "k3f9a2")
 }
 
@@ -458,7 +459,7 @@ func TestQueueHeldAtTheStartBeforeTheAgentIsSeen(t *testing.T) {
 	}
 
 	// The daemon finds the agent, idle.
-	st.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "sketch", Status: model.Running, Tool: "claude"}})
+	st.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Title: "sketch", Status: model.Running, Tool: "claude"}})
 	finish(st, "k3f9a2")
 	s2.deliver(now.Add(time.Second))                   // the hold takes the agent's statusSince
 	s2.deliver(now.Add(2 * time.Second))               // same status: still held

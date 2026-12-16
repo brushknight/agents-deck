@@ -7,10 +7,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/portfile"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/portinstall"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
+	rule "github.com/brushknight/agents-deck/backend/internal/domain/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
@@ -90,7 +92,7 @@ func (a *Desk) blankPort(id string) (PortRow, flasher.Chip, error) {
 	case a.p().Flasher == nil:
 		return p, flasher.Chip{}, refuse(http.StatusNotImplemented, "this service can't flash boards")
 	case p.Job != "" || a.held(p.Path):
-		return p, flasher.Chip{}, fwsvc.InTheWay(http.StatusConflict, "the service is writing to this board right now", p.Job)
+		return p, flasher.Chip{}, apperrors.InTheWay(http.StatusConflict, "the service is writing to this board right now", p.Job)
 	case p.Device != "":
 		return p, flasher.Chip{}, refuse(http.StatusConflict, fmt.Sprintf("this board already runs agents deck, as %s: install the file from its row in Boards", p.Name))
 	case p.State == PortUnplugged:
@@ -125,7 +127,7 @@ func (a *Desk) takePortFirmwareFile(c portfile.PortFileCommand) (any, error) {
 // blankFit: whether a file brings up a board with nothing of ours on it,
 // written at 0x0 over USB, and why not in words.
 func blankFit(info firmware.ImageInfo, chip flasher.Chip) error {
-	if !firmware.SameChip(info.Chip, chip.Name) {
+	if !rule.SameChip(info.Chip, chip.Name) {
 		return fmt.Errorf("this file is for an %s, and the board on this port is an %s: pick the firmware built for this board", info.Chip, chip.Name)
 	}
 	if info.Kind == firmware.ImageApp {
@@ -164,9 +166,9 @@ func (a *Desk) planPortInstallFile(c portinstall.PortInstallCommand) (fwsvc.Plan
 	if !ok {
 		return fwsvc.Plan{}, refuse(http.StatusNotFound, "that file isn't here any more: pick it again")
 	}
-	if !firmware.SameChip(up.Chip, chip.Name) || up.Kind != firmware.ImageFull {
+	if !rule.SameChip(up.Chip, chip.Name) || up.Kind != firmware.ImageFull {
 		return fwsvc.Plan{}, refuse(http.StatusConflict, "the board on this port changed since the file was picked: look at it again")
 	}
-	return flashPlan(p.info(), Job{Kind: "flash", Version: up.Version, File: up.Name, Chip: chip.Name},
+	return flashPlan(p.info(), fwsvc.Job{Kind: "flash", Version: up.Version, File: up.Name, Chip: chip.Name},
 		0, fwsvc.Image{Path: up.path, Steps: []string{fmt.Sprintf("Using %s (%s, not checked against a release)", up.Name, megabytes(up.Size))}}), nil
 }

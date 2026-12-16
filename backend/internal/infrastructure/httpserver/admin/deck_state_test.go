@@ -3,6 +3,7 @@ package admin
 import (
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -13,7 +14,7 @@ import (
 // here, another machine's agent and an account.
 func TestStateReadsTheDeckModel(t *testing.T) {
 	st := store.New(nil, "made-up", "0")
-	st.Add(&store.Entry{A: model.Agent{ID: "a1", Tool: "claude"}, Account: "work"})
+	st.Add(&sessions.Entry{A: model.Agent{ID: "a1", Tool: "claude"}, Account: "work"})
 	m := deck.New(st)
 	m.Accounts = deck.AccountFunc(func(name, _ string) *model.Account { return &model.Account{Name: name} })
 	m.Remote = deck.RemoteFunc(func() []model.Agent { return []model.Agent{{ID: "far1@attic"}} })

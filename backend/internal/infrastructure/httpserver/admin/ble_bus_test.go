@@ -13,6 +13,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
@@ -37,7 +38,7 @@ func (r *btRadio) Seen(id string) (bluetooth.Nearby, bool) {
 	}
 	return bluetooth.Nearby{}, false
 }
-func (r *btRadio) Add(_ context.Context, id string, scope devices.Scope, _ bluetooth.Progress) (devices.Device, error) {
+func (r *btRadio) Add(_ context.Context, id string, scope access.Scope, _ bluetooth.Progress) (devices.Device, error) {
 	r.calls = append(r.calls, "add "+id+" "+string(scope))
 	return devices.Device{Name: "round-0000c1"}, nil
 }
@@ -168,7 +169,7 @@ func TestDemoBluetoothAddScope(t *testing.T) {
 	// Admin, straight to the demo's radio, while the job below runs.
 	refused := make(chan error, 1)
 	go func() {
-		_, err := a.Bluetooth.Add(context.Background(), demoBleOther, devices.Admin, func(string, string) {})
+		_, err := a.Bluetooth.Add(context.Background(), demoBleOther, access.Admin, func(string, string) {})
 		refused <- err
 	}()
 	code, out := do("POST", "/admin/v1/bluetooth/boards/"+demoBleNew+"/add", `{"scope":"view"}`)
@@ -176,27 +177,27 @@ func TestDemoBluetoothAddScope(t *testing.T) {
 		t.Fatalf("add: %d %v", code, out)
 	}
 	id, _ := out["id"].(string)
-	var j Job
+	var j fwsvc.Job
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		var ok bool
-		if j, ok = a.jobs.get(id); ok && j.State != JobRunning {
+		if j, ok = a.jobs.get(id); ok && j.State != fwsvc.JobRunning {
 			break
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("job %s still running", id)
 		}
 	}
-	if j.State != JobDone {
+	if j.State != fwsvc.JobDone {
 		t.Fatalf("add: %+v", j)
 	}
 	d, ok := a.Devices.ByBLE(demoBleNew)
-	if !ok || !d.Approved || d.Scope != devices.View {
+	if !ok || !d.Approved || d.Scope != access.View {
 		t.Fatalf("stored: %+v %v", d, ok)
 	}
 	if err := <-refused; err == nil || !strings.Contains(err.Error(), "view or act") {
 		t.Fatalf("admin over the demo: %v", err)
 	}
-	if d, ok := a.Devices.ByBLE(demoBleOther); ok && (d.Approved || d.Scope == devices.Admin) {
+	if d, ok := a.Devices.ByBLE(demoBleOther); ok && (d.Approved || d.Scope == access.Admin) {
 		t.Fatalf("admin over the demo stored: %+v", d)
 	}
 }

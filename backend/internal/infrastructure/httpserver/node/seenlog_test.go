@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 )
 
 // Calls from another machine that ran but couldn't be kept as run are said
@@ -33,10 +34,10 @@ func TestSeenSaveFailureLoggedOnce(t *testing.T) {
 	os.Chmod(seen, 0o500)
 	t.Cleanup(func() { os.Chmod(seen, 0o700) })
 	m.rmu.Lock()
-	m.runOnce(from, map[string]Answer{}, Call{Key: "k1"})
-	m.runOnce(from, map[string]Answer{}, Call{Key: "k2"})
+	m.runOnce(from, map[string]machines.Answer{}, machines.Call{Key: "k1"})
+	m.runOnce(from, map[string]machines.Answer{}, machines.Call{Key: "k2"})
 	os.Chmod(seen, 0o700)
-	m.runOnce(from, map[string]Answer{}, Call{Key: "k3"})
+	m.runOnce(from, map[string]machines.Answer{}, machines.Call{Key: "k3"})
 	m.rmu.Unlock()
 
 	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")

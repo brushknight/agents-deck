@@ -1,6 +1,7 @@
 package store
 
 import (
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/redact"
 )
@@ -17,7 +18,7 @@ import (
 //
 // Watchers that compare what they read with what the store holds compare
 // against redact.String of what they read (CleanPrompt for a prompt).
-func (s *Store) scrub(e *Entry) {
+func (s *Store) scrub(e *sessions.Entry) {
 	a := &e.A
 	a.LastPrompt = redact.String(model.PromptFileNames(s.Telegram, a.LastPrompt))
 	a.LastAnswer = redact.String(a.LastAnswer)

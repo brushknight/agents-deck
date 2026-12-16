@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 )
 
 // session runs a session of one transport on hub and says Hello as id.
@@ -41,11 +42,11 @@ func endedWith(t *testing.T, ended chan error, want error) {
 
 func TestUplinkOrder(t *testing.T) {
 	for pref, want := range map[string]string{"": "serial wifi ble", "auto": "serial wifi ble", "wifi": "serial wifi", "ble": "serial ble"} {
-		if got := strings.Join(UplinkOrder(pref), " "); got != want {
+		if got := strings.Join(boardlink.UplinkOrder(pref), " "); got != want {
 			t.Errorf("%q: %s", pref, got)
 		}
 	}
-	if ValidUplink("usb") || !ValidUplink("ble") {
+	if boardlink.ValidUplink("usb") || !boardlink.ValidUplink("ble") {
 		t.Error("ValidUplink")
 	}
 	for _, c := range []struct {
@@ -53,13 +54,13 @@ func TestUplinkOrder(t *testing.T) {
 		transport string
 		want      bool
 	}{
-		{devices.Device{}, OverBLE, true},
-		{devices.Device{Uplink: "wifi"}, OverBLE, true}, // setup: no Wi-Fi certificate yet
-		{devices.Device{Uplink: "wifi", CertSerial: "0a"}, OverBLE, false},
-		{devices.Device{Uplink: "ble"}, OverWifi, false},
-		{devices.Device{Uplink: "ble"}, OverSerial, true},
+		{devices.Device{}, boardlink.OverBLE, true},
+		{devices.Device{Uplink: "wifi"}, boardlink.OverBLE, true}, // setup: no Wi-Fi certificate yet
+		{devices.Device{Uplink: "wifi", CertSerial: "0a"}, boardlink.OverBLE, false},
+		{devices.Device{Uplink: "ble"}, boardlink.OverWifi, false},
+		{devices.Device{Uplink: "ble"}, boardlink.OverSerial, true},
 	} {
-		if got := UplinkAllowed(c.d, c.transport); got != c.want {
+		if got := boardlink.UplinkAllowed(c.d, c.transport); got != c.want {
 			t.Errorf("%+v over %s: %v", c.d, c.transport, got)
 		}
 	}
@@ -74,7 +75,7 @@ func TestOneSessionPerBoard(t *testing.T) {
 	const id = "AA:BB:CC:00:00:77"
 	name := "oled-tile-000077"
 
-	blue, blueEnded, _ := uplinkSession(t, deck, hub, OverBLE, "bluetooth deck-000077", id)
+	blue, blueEnded, _ := uplinkSession(t, deck, hub, boardlink.OverBLE, "bluetooth deck-000077", id)
 	if blue.next().GetWelcome() == nil {
 		t.Fatal("no welcome over Bluetooth")
 	}
@@ -87,12 +88,12 @@ func TestOneSessionPerBoard(t *testing.T) {
 	}
 
 	// auto: Wi-Fi's Hello ends Bluetooth.
-	wifi, wifiEnded, _ := uplinkSession(t, deck, hub, OverWifi, "192.0.2.9", id)
+	wifi, wifiEnded, _ := uplinkSession(t, deck, hub, boardlink.OverWifi, "192.0.2.9", id)
 	if wifi.next().GetWelcome() == nil {
 		t.Fatal("no welcome on Wi-Fi")
 	}
 	endedWith(t, blueEnded, ErrHandedOver)
-	if hub.Preferred(name, OverBLE, "") != OverWifi || hub.Preferred(name, OverWifi, "") != "" {
+	if hub.Preferred(name, boardlink.OverBLE, "") != boardlink.OverWifi || hub.Preferred(name, boardlink.OverWifi, "") != "" {
 		t.Fatal("Preferred under auto")
 	}
 
@@ -100,28 +101,28 @@ func TestOneSessionPerBoard(t *testing.T) {
 	if err := srv.Devices.SetUplink(name, "ble"); err != nil {
 		t.Fatal(err)
 	}
-	usb, usbEnded, cancelUSB := uplinkSession(t, deck, hub, OverSerial, "/dev/cu.test-board", id)
+	usb, usbEnded, cancelUSB := uplinkSession(t, deck, hub, boardlink.OverSerial, "/dev/cu.test-board", id)
 	if usb.next().GetWelcome() == nil {
 		t.Fatal("no welcome on USB")
 	}
 	endedWith(t, wifiEnded, ErrHandedOver)
 	// While on USB, Bluetooth is turned away.
-	_, ended, _ := uplinkSession(t, deck, hub, OverBLE, "bluetooth deck-000077", id)
+	_, ended, _ := uplinkSession(t, deck, hub, boardlink.OverBLE, "bluetooth deck-000077", id)
 	endedWith(t, ended, ErrHandedOver)
 
 	// Unplugged, under ble: Bluetooth's Hello ends a Wi-Fi session.
 	cancelUSB()
 	endedWith(t, usbEnded, context.Canceled)
-	wifi2, wifi2Ended, _ := uplinkSession(t, deck, hub, OverWifi, "192.0.2.9", id)
+	wifi2, wifi2Ended, _ := uplinkSession(t, deck, hub, boardlink.OverWifi, "192.0.2.9", id)
 	if wifi2.next().GetWelcome() == nil { // the only uplink: it stays
 		t.Fatal("no welcome on Wi-Fi")
 	}
-	blue2, _, _ := uplinkSession(t, deck, hub, OverBLE, "bluetooth deck-000077", id)
+	blue2, _, _ := uplinkSession(t, deck, hub, boardlink.OverBLE, "bluetooth deck-000077", id)
 	if blue2.next().GetWelcome() == nil {
 		t.Fatal("no welcome over Bluetooth")
 	}
 	endedWith(t, wifi2Ended, ErrHandedOver)
-	if links := hub.Links(); len(links) != 1 || links[0].Transport != OverBLE {
+	if links := hub.Links(); len(links) != 1 || links[0].Transport != boardlink.OverBLE {
 		t.Fatalf("one session per board: %+v", links)
 	}
 }

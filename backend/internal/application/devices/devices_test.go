@@ -5,19 +5,20 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 func TestRegistry(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "devices.json")
 	r := &Registry{Path: path, Files: filestore.JSON{}}
-	if err := r.AddNetwork("Desk Panel", Act, "ab", "sha256:00"); err == nil {
+	if err := r.AddNetwork("Desk Panel", access.Act, "ab", "sha256:00"); err == nil {
 		t.Error("bad name accepted")
 	}
-	if err := r.AddNetwork("desk-panel", Act, "ab", "sha256:00"); err != nil {
+	if err := r.AddNetwork("desk-panel", access.Act, "ab", "sha256:00"); err != nil {
 		t.Fatal(err)
 	}
-	if d, ok := r.ByCertSerial("ab"); !ok || d.Name != "desk-panel" || d.Scope != Act {
+	if d, ok := r.ByCertSerial("ab"); !ok || d.Name != "desk-panel" || d.Scope != access.Act {
 		t.Fatalf("by serial: %+v %v", d, ok)
 	}
 	// Persisted.
@@ -32,7 +33,7 @@ func TestRegistry(t *testing.T) {
 		t.Error("revoked device still active")
 	}
 	// Re-pairing the name replaces the certificate and un-revokes.
-	_ = r2.AddNetwork("desk-panel", Act, "cd", "sha256:01")
+	_ = r2.AddNetwork("desk-panel", access.Act, "cd", "sha256:01")
 	if _, ok := r2.ByCertSerial("ab"); ok {
 		t.Error("old certificate still works after re-pairing")
 	}
@@ -47,7 +48,7 @@ func TestBoards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Name != "oled-tile-3fa9c1" || d.Active() || d.Scope != View {
+	if d.Name != "oled-tile-3fa9c1" || d.Active() || d.Scope != access.View {
 		t.Fatalf("new board: %+v", d)
 	}
 	if err := r.Approve(d.Name); err != nil {
@@ -76,14 +77,14 @@ func TestBoards(t *testing.T) {
 func TestPairingCodes(t *testing.T) {
 	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json"), Files: filestore.JSON{}}
 	eq := func(a, b string) bool { return a == b }
-	if err := r.NewPairingCode("phone", Act, "c0de"); err != nil {
+	if err := r.NewPairingCode("phone", access.Act, "c0de"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, ok := r.RedeemPairingCode("nope", eq); ok {
 		t.Error("wrong code accepted")
 	}
 	name, scope, ok := r.RedeemPairingCode("c0de", eq)
-	if !ok || name != "phone" || scope != Act {
+	if !ok || name != "phone" || scope != access.Act {
 		t.Fatalf("redeem: %s %s %v", name, scope, ok)
 	}
 	if _, _, ok := r.RedeemPairingCode("c0de", eq); ok {
@@ -92,7 +93,7 @@ func TestPairingCodes(t *testing.T) {
 }
 
 func TestScopes(t *testing.T) {
-	if !Admin.Allows(Act) || !Act.Allows(View) || View.Allows(Act) || Act.Allows(Admin) || Scope("").Allows(View) {
+	if !access.Admin.Allows(access.Act) || !access.Act.Allows(access.View) || access.View.Allows(access.Act) || access.Act.Allows(access.Admin) || access.Scope("").Allows(access.View) {
 		t.Error("scope order")
 	}
 }
@@ -130,7 +131,7 @@ func TestBoardCert(t *testing.T) {
 	if _, ok := r.ByCertSerial(""); ok {
 		t.Error("an empty serial matched")
 	}
-	if err := r.AddNetwork("panel", Act, "n1", "sha256:03"); err != nil {
+	if err := r.AddNetwork("panel", access.Act, "n1", "sha256:03"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.SetBoardCert("panel", "x", "y"); err == nil {
@@ -143,12 +144,12 @@ func TestBoardCert(t *testing.T) {
 func TestAutoApproveUSB(t *testing.T) {
 	dir := t.TempDir()
 	r := &Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
-	if s := r.Settings().AutoApprove; !s.USB || s.Scope != Act {
+	if s := r.Settings().AutoApprove; !s.USB || s.Scope != access.Act {
 		t.Fatalf("default: %+v", s)
 	}
 	d, _ := r.Board("AA:01", "round", "1")
 	got, ok, err := r.AutoApproveUSB(d.Name)
-	if err != nil || !ok || !got.Approved || got.Scope != Act {
+	if err != nil || !ok || !got.Approved || got.Scope != access.Act {
 		t.Fatalf("new board: %+v %v %v", got, ok, err)
 	}
 	if _, ok, _ := r.AutoApproveUSB(d.Name); ok {
@@ -158,18 +159,18 @@ func TestAutoApproveUSB(t *testing.T) {
 	if got, ok, _ := r.AutoApproveUSB(d.Name); ok || got.Active() {
 		t.Fatal("a revoked board was approved again")
 	}
-	if err := r.SetAutoApprove(false, View); err != nil {
+	if err := r.SetAutoApprove(false, access.View); err != nil {
 		t.Fatal(err)
 	}
 	d2, _ := r.Board("AA:02", "round", "1")
 	if _, ok, _ := r.AutoApproveUSB(d2.Name); ok {
 		t.Fatal("approved with the setting off")
 	}
-	if err := r.SetAutoApprove(true, Admin); err == nil {
+	if err := r.SetAutoApprove(true, access.Admin); err == nil {
 		t.Fatal("admin")
 	}
 	r2 := &Registry{Path: r.Path, Files: filestore.JSON{}}
-	if s := r2.Settings().AutoApprove; s.USB || s.Scope != View {
+	if s := r2.Settings().AutoApprove; s.USB || s.Scope != access.View {
 		t.Fatalf("reloaded: %+v", s)
 	}
 	if st, err := os.Stat(filepath.Join(dir, "devices-settings.json")); err != nil || st.Mode().Perm() != 0o600 {
@@ -179,7 +180,7 @@ func TestAutoApproveUSB(t *testing.T) {
 		t.Fatalf("unknown: %v", err)
 	}
 	// A network device takes no Wi-Fi override.
-	_ = r.AddNetwork("panel", Act, "01", "fp")
+	_ = r.AddNetwork("panel", access.Act, "01", "fp")
 	if err := r.SetWifiOwn("panel", true); err == nil {
 		t.Fatal("wifi override on a network device")
 	}

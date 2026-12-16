@@ -10,6 +10,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 )
@@ -35,11 +36,11 @@ type Core interface {
 	Commands() *bus.Bus
 	LockWait() time.Duration
 	// Need is the scope the web API reads from a route's method and path.
-	Need(method, path string) devices.Scope
+	Need(method, path string) access.Scope
 	// LogCall writes a call's audit line as the API writes it, and
 	// AuditRefused the line of one refused for its scope.
 	LogCall(who, method, path string, code int, note string)
-	AuditRefused(d devices.Device, method, path string, need devices.Scope)
+	AuditRefused(d devices.Device, method, path string, need access.Scope)
 	// RemoteAgent: path is a call for another machine's agent; RemoteCall
 	// sends it there, with the API's audit lines, and gives the answer.
 	RemoteAgent(path string) (id, rest string, ok bool)

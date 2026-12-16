@@ -35,7 +35,7 @@ func asDevice(s *Server, d devices.Device, method, path string, body []byte) (in
 		b, _ := json.Marshal(map[string]string{"error": "bad path"})
 		return http.StatusBadRequest, b
 	}
-	if need := NeedScope(method, u.Path); !d.Scope.Allows(need) {
+	if need := s.Need(method, u.Path); !d.Scope.Allows(need) {
 		s.AuditRefused(d, method, u.Path, need)
 		b, _ := json.Marshal(map[string]string{"error": d.Name + " may " + string(d.Scope) + ", this needs " + string(need)})
 		return http.StatusForbidden, b

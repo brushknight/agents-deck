@@ -17,22 +17,16 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
-)
-
-// PortConfig is one registered serial port (config.json "link.ports");
-// PortStatus is what `agentctl link` shows for a port (ports/out/boardlink).
-type (
-	PortConfig = boardlink.PortConfig
-	PortStatus = boardlink.PortStatus
 )
 
 // Manager keeps a session on every registered port that is plugged in and
 // not in use by another program.
 type Manager struct {
 	Deck  Deck
-	Ports func() []PortConfig
+	Ports func() []boardlink.PortConfig
 	Hub   *Hub // optional: where `agentctl link wifi` finds the sessions
 	// Wifi is the default network for boards plugged in here (optional).
 	Wifi *WifiDefault
@@ -44,7 +38,7 @@ type Manager struct {
 
 	mu      sync.Mutex
 	running map[string]*portRun
-	status  map[string]PortStatus
+	status  map[string]boardlink.PortStatus
 }
 
 type portRun struct {
@@ -62,13 +56,13 @@ type portRun struct {
 // Run checks the registered ports every 2 seconds until ctx ends.
 func (m *Manager) Run(ctx context.Context) {
 	m.mu.Lock()
-	m.running, m.status = map[string]*portRun{}, map[string]PortStatus{}
+	m.running, m.status = map[string]*portRun{}, map[string]boardlink.PortStatus{}
 	m.mu.Unlock()
 	retry := map[string]time.Time{}
 	t := time.NewTicker(tickEvery)
 	defer t.Stop()
 	for {
-		want := map[string]PortConfig{}
+		want := map[string]boardlink.PortConfig{}
 		for _, p := range m.Ports() {
 			if p.Baud == 0 {
 				p.Baud = 115200
@@ -156,7 +150,7 @@ var (
 )
 
 // due: p needs a look for another program this tick.
-func (m *Manager) due(p PortConfig, retry map[string]time.Time, now time.Time) bool {
+func (m *Manager) due(p boardlink.PortConfig, retry map[string]time.Time, now time.Time) bool {
 	m.mu.Lock()
 	r := m.running[p.Path]
 	m.mu.Unlock()
@@ -199,7 +193,7 @@ func (r *portRun) stop() {
 	<-r.done
 }
 
-func (m *Manager) set(p PortConfig, state, problem string) {
+func (m *Manager) set(p boardlink.PortConfig, state, problem string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	st := m.status[p.Path]
@@ -216,7 +210,7 @@ func (m *Manager) set(p PortConfig, state, problem string) {
 }
 
 // check keeps p's session going. looked: others (from holders) covers p.
-func (m *Manager) check(ctx context.Context, p PortConfig, retry map[string]time.Time, others map[string]string, looked bool) {
+func (m *Manager) check(ctx context.Context, p boardlink.PortConfig, retry map[string]time.Time, others map[string]string, looked bool) {
 	m.mu.Lock()
 	r := m.running[p.Path]
 	m.mu.Unlock()
@@ -303,17 +297,17 @@ func (m *Manager) check(ctx context.Context, p PortConfig, retry map[string]time
 
 // portSession is the session on a registered port: USB in the owner's hands
 // (auto-approval, the default Wi-Fi network).
-func (m *Manager) portSession(rw io.ReadWriter, p PortConfig) *Session {
+func (m *Manager) portSession(rw io.ReadWriter, p boardlink.PortConfig) *Session {
 	s := NewSession(m.Deck, rw, filepath.Base(p.Path))
 	s.Hub, s.Where, s.USBPort, s.Wifi = m.Hub, p.Path, p.Path, m.Wifi
 	return s
 }
 
 // Status lists every registered port.
-func (m *Manager) Status() []PortStatus {
+func (m *Manager) Status() []boardlink.PortStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := make([]PortStatus, 0, len(m.status))
+	out := make([]boardlink.PortStatus, 0, len(m.status))
 	for _, s := range m.status {
 		out = append(out, s)
 	}
@@ -362,7 +356,7 @@ func lsofPath(goos string, look func(string) (string, error), stat func(string) 
 // portPresent: the port is there to open. On Windows a COM port is a device
 // name, not a file (os.Stat fails on it, or on one another program holds), so
 // the ports Windows lists right now decide.
-func portPresent(goos, path string, stat func(string) (os.FileInfo, error), list func() ([]serial.Info, error)) bool {
+func portPresent(goos, path string, stat func(string) (os.FileInfo, error), list func() ([]serialports.Info, error)) bool {
 	if goos != "windows" {
 		_, err := stat(path)
 		return err == nil

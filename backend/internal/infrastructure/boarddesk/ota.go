@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
@@ -74,13 +75,13 @@ var otaWait = 20 * time.Minute
 
 // runOTA offers the board the version and follows it until it is done,
 // failed, refused or rolled back.
-func (a *Desk) runOTA(ctx context.Context, up func(func(*Job)), device, board, version string) error {
+func (a *Desk) runOTA(ctx context.Context, up func(func(*fwsvc.Job)), device, board, version string) error {
 	ch, stop := a.watchOTA(device)
 	defer stop()
 	if err := a.p().OTA.OfferFirmware(device, board, version); err != nil {
 		return plainOTAError(err)
 	}
-	up(func(j *Job) {
+	up(func(j *fwsvc.Job) {
 		j.Percent, j.Message = 3, "Offered "+version+": waiting for the board to start the download"
 	})
 	timeout := time.NewTimer(otaWait)
@@ -96,10 +97,10 @@ func (a *Desk) runOTA(ctx context.Context, up func(func(*Job)), device, board, v
 				continue // an older offer's news
 			}
 			pct, msg := otaProgress(fj)
-			up(func(j *Job) { j.Stage, j.Percent, j.Message = fj.State, pct, msg })
+			up(func(j *fwsvc.Job) { j.Stage, j.Percent, j.Message = fj.State, pct, msg })
 			switch fj.State {
 			case boardlink.FirmwareDone:
-				up(func(j *Job) { j.Steps = append(j.Steps, "The board runs "+version) })
+				up(func(j *fwsvc.Job) { j.Steps = append(j.Steps, "The board runs "+version) })
 				return nil
 			case boardlink.FirmwareFailed, boardlink.FirmwareRefused, boardlink.FirmwareRolledBack:
 				return errors.New(msg)

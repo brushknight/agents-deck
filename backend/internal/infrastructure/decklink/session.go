@@ -20,6 +20,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 )
@@ -57,13 +58,6 @@ const (
 	PingEvery    = 5 * time.Second
 	RecheckEvery = 2 * time.Second // registry: approval, scope, revocation
 	Debounce     = 150 * time.Millisecond
-)
-
-// Transports a session runs on.
-const (
-	OverSerial = boardlink.OverSerial // USB serial (and `agentctl link sim`)
-	OverWifi   = boardlink.OverWifi   // TLS 1.3 on the network listener (GET /v1/link)
-	OverBLE    = boardlink.OverBLE    // Bluetooth LE, paired with the passkey on the board's screen (bluetooth.go)
 )
 
 // Session talks Deck Link with one board over rw until ctx ends or rw fails.
@@ -168,7 +162,7 @@ func (s *Session) setDevice(d devices.Device) {
 
 // NewSession prepares a session; Run drives it.
 func NewSession(deck Deck, rw io.ReadWriter, name string) *Session {
-	return &Session{Deck: deck, rw: rw, Name: name, maxFrame: MaxFrame, Transport: OverSerial,
+	return &Session{Deck: deck, rw: rw, Name: name, maxFrame: MaxFrame, Transport: boardlink.OverSerial,
 		PingEvery: PingEvery, RecheckEvery: RecheckEvery, Debounce: Debounce,
 		outbox: make(chan *linkpb.Frame, 4), pending: map[uint32]chan *linkpb.Frame{}, done: make(chan struct{}), stop: make(chan struct{}), quit: make(chan struct{}), writeWait: WriteTimeout}
 }
@@ -378,7 +372,7 @@ func (s *Session) welcome() error {
 	}}})
 }
 
-var scopes = map[devices.Scope]linkpb.Scope{devices.View: linkpb.Scope_SCOPE_VIEW, devices.Act: linkpb.Scope_SCOPE_ACT, devices.Admin: linkpb.Scope_SCOPE_ADMIN}
+var scopes = map[access.Scope]linkpb.Scope{access.View: linkpb.Scope_SCOPE_VIEW, access.Act: linkpb.Scope_SCOPE_ACT, access.Admin: linkpb.Scope_SCOPE_ADMIN}
 
 func (s *Session) handle(in Decoded) error {
 	f := in.Frame
@@ -442,7 +436,7 @@ func (s *Session) onHello(seq uint32, h *linkpb.Hello, mode Mode) error {
 	if err != nil {
 		return fmt.Errorf("registering board: %w", err)
 	}
-	if a, ok := s.Deck.(AutoApprover); ok && s.USBPort != "" && s.Peer == nil && s.Transport == OverSerial && !d.Active() {
+	if a, ok := s.Deck.(AutoApprover); ok && s.USBPort != "" && s.Peer == nil && s.Transport == boardlink.OverSerial && !d.Active() {
 		d, _ = a.AutoApprove(d, s.USBPort)
 	}
 	if s.hello == nil || s.hello.BoardId != h.BoardId {
@@ -529,7 +523,7 @@ func (s *Session) getsDefault() bool {
 	if s.Wifi == nil || !s.Hands() {
 		return false
 	}
-	return s.Transport == OverBLE || (s.Transport == OverSerial && s.USBPort != "")
+	return s.Transport == boardlink.OverBLE || (s.Transport == boardlink.OverSerial && s.USBPort != "")
 }
 
 // defaultWifi gives an approved board on a registered USB port or on

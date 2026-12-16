@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // The unix socket's device commands do what they say and leave one audit line each.
@@ -18,7 +18,7 @@ func TestLocalDeviceActionsAreAudited(t *testing.T) {
 	if c := do(h, "POST", "/local/devices/panel/revoke", "", nil).Code; c != 204 {
 		t.Fatalf("revoke: %d", c)
 	}
-	if d, _ := s.Devices.Get("viewer"); d.Scope != devices.Act {
+	if d, _ := s.Devices.Get("viewer"); d.Scope != access.Act {
 		t.Errorf("viewer: scope %s", d.Scope)
 	}
 	if d, _ := s.Devices.Get("panel"); !d.Revoked {

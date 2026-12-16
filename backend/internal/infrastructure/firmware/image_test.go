@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	rule "github.com/brushknight/agents-deck/backend/internal/domain/firmware"
 	"strings"
 	"testing"
 )
@@ -89,7 +90,7 @@ func TestInspectImageRefuses(t *testing.T) {
 }
 
 func TestSameChip(t *testing.T) {
-	if !SameChip("ESP32-S3", "esp32s3") || SameChip("ESP32-S3", "ESP32-C3") {
+	if !rule.SameChip("ESP32-S3", "esp32s3") || rule.SameChip("ESP32-S3", "ESP32-C3") {
 		t.Error("SameChip")
 	}
 }

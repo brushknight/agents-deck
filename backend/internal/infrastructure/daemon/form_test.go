@@ -9,9 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 )
@@ -24,7 +25,7 @@ const formAsk = `{"questions":[
 func formAgent(t *testing.T, d *Daemon, script string) string {
 	t.Helper()
 	id := store.NewID()
-	e := &store.Entry{Session: store.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: t.TempDir()}}
+	e := &sessions.Entry{Session: sessions.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: model.Running, Cwd: t.TempDir()}}
 	d.Store.Add(e)
 	if err := tmux.NewSession(e.TmuxName, e.A.Cwd, nil, []string{"/bin/sh", "-c", script}); err != nil {
 		t.Fatal(err)
@@ -75,7 +76,7 @@ func TestAnswerWalksAForm(t *testing.T) {
 	if e.A.Status != model.Running || e.Form != nil {
 		t.Fatalf("submitted: %+v", e.A)
 	}
-	if err := d.Answer(id, "p1", "1"); !errors.Is(err, server.ErrStalePrompt) {
+	if err := d.Answer(id, "p1", "1"); !errors.Is(err, apperrors.ErrStalePrompt) {
 		t.Fatalf("an old step: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -99,7 +100,7 @@ func TestAnswerFollowsAFormAnsweredInTheTerminal(t *testing.T) {
 	id := formAgent(t, d, "printf '"+screen+"'; exec sleep 30")
 	time.Sleep(400 * time.Millisecond)
 	p := waiting(t, d, id)
-	if err := d.Answer(id, p.ID, "1"); !errors.Is(err, server.ErrStalePrompt) {
+	if err := d.Answer(id, p.ID, "1"); !errors.Is(err, apperrors.ErrStalePrompt) {
 		t.Fatalf("answer to a step already answered: %v", err)
 	}
 	np := waiting(t, d, id)
@@ -120,14 +121,14 @@ func TestFormCancelledInTheTerminal(t *testing.T) {
 	id := formAgent(t, d, `printf '⏺ User declined to answer questions\n'; exec sleep 30`)
 	time.Sleep(300 * time.Millisecond)
 	var changed bool
-	d.Store.Update(id, func(e *store.Entry) bool {
+	d.Store.Update(id, func(e *sessions.Entry) bool {
 		changed = d.askOnScreen(e)
 		return changed
 	})
 	if changed {
 		t.Fatal("a dialog this new may not be drawn yet: wait")
 	}
-	d.Store.Update(id, func(e *store.Entry) bool {
+	d.Store.Update(id, func(e *sessions.Entry) bool {
 		e.A.StatusSince = time.Now().Add(-5 * time.Second)
 		changed = d.askOnScreen(e)
 		return changed

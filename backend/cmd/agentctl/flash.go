@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/flash"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
 )
@@ -61,7 +62,7 @@ func flashCmd(args []string) error {
 
 	info := serial.Lookup(port)
 	if info.Likely != "" {
-		fmt.Printf("%s: %s (%s:%s)\n", port, serial.LikelyName(info.Likely), info.VID, info.PID)
+		fmt.Printf("%s: %s (%s:%s)\n", port, serialports.LikelyName(info.Likely), info.VID, info.PID)
 	}
 	// The service lets go of the port while this runs (it no longer watches
 	// its ports for other programs every few seconds).
@@ -152,12 +153,12 @@ func waitPortFree(port string) {
 
 // portNote is what `agentctl link ports` adds after a port: its USB id and
 // what it likely is.
-func portNote(i serial.Info) string {
+func portNote(i serialports.Info) string {
 	if i.VID == "" {
 		return ""
 	}
 	s := fmt.Sprintf("  %s:%s", i.VID, i.PID)
-	if n := serial.LikelyName(i.Likely); n != "" {
+	if n := serialports.LikelyName(i.Likely); n != "" {
 		s += "  " + n
 	} else if i.Product != "" {
 		s += "  " + i.Product

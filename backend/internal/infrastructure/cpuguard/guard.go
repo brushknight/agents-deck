@@ -12,42 +12,18 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/cpumeter"
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
-)
-
-// The rules are domain/cpuguard's, under the names they had here.
-const (
-	ClearGap = cpuguard.ClearGap
-	ClearFor = cpuguard.ClearFor
 )
 
 // every is how often the guard looks at the meter.
 const every = cpuguard.Every
 
-// Setting is config.json "cpuGuard".
-type Setting = cpuguard.Setting
-
-// Default is the setting when config.json has none.
-func Default() Setting { return cpuguard.Default() }
-
-// Windows are the lengths For may take.
-var Windows = cpuguard.Windows
-
-// FromConfig reads config.json's "cpuGuard" value (cpuguard.FromConfig).
-func FromConfig(v any) Setting { return cpuguard.FromConfig(v) }
-
 // Meter is the machine's CPU use (proc.MachineMeter).
 type Meter interface {
-	Report() proc.MachineCPU
+	Report() cpumeter.Machine
 	Average(span time.Duration) (float64, bool)
 }
-
-// State is the guard in GET /admin/v1/system ("cpu").
-type State = cpuguard.State
-
-// Peak is the busiest minute of the day so far.
-type Peak = cpuguard.Peak
 
 // Guard decides busy or calm from the meter's averages.
 type Guard struct {
@@ -56,7 +32,7 @@ type Guard struct {
 	Queued func() int
 	// Top names the biggest users of the CPU for the log line on entering
 	// and leaving busy. nil: the line names none.
-	Top func() []proc.CPUUser
+	Top func() []cpumeter.User
 	// Changed is called when busy, or what is held, changes: the queue
 	// looks again. nil: nothing is told.
 	Changed func()
@@ -66,30 +42,30 @@ type Guard struct {
 	SlowedByYou func() []string
 	// Ended is called when an override is over, to drop it from
 	// config.json. nil: it stays there (and is ignored).
-	Ended func(Override)
+	Ended func(cpuguard.Override)
 	Logf  func(format string, args ...any)
 	Now   func() time.Time // the clock, local time; nil: time.Now
 
 	mu       sync.Mutex
-	set      Setting
-	eff      Effective // the limit in use
-	effAt    time.Time // the minute it was worked out
-	effSet   bool      // it has been
-	recheck  bool      // the limit changed: decide busy again at the next reading
+	set      cpuguard.Setting
+	eff      cpuguard.Effective // the limit in use
+	effAt    time.Time          // the minute it was worked out
+	effSet   bool               // it has been
+	recheck  bool               // the limit changed: decide busy again at the next reading
 	busy     bool
 	since    time.Time
 	released bool
-	read     proc.MachineCPU
+	read     cpumeter.Machine
 	percent  float64
-	peak     Peak
+	peak     cpuguard.Peak
 }
 
 // New is a guard with the default setting.
-func New(m Meter) *Guard { return &Guard{Meter: m, set: Default()} }
+func New(m Meter) *Guard { return &Guard{Meter: m, set: cpuguard.Default()} }
 
 // Set changes the setting; the limit applies at once, busy is decided again
 // at the next look.
-func (g *Guard) Set(s Setting) {
+func (g *Guard) Set(s cpuguard.Setting) {
 	g.mu.Lock()
 	g.set = s.Normal()
 	g.mu.Unlock()
@@ -119,13 +95,13 @@ func (g *Guard) tick(force bool) {
 }
 
 // settle is tick under the lock: the log line, and the override that ended.
-func (g *Guard) settle(now time.Time, force bool) (string, *Override) {
+func (g *Guard) settle(now time.Time, force bool) (string, *cpuguard.Override) {
 	minute := now.Truncate(time.Minute)
 	if !force && g.effSet && minute.Equal(g.effAt) {
 		return "", nil
 	}
 	g.effAt = minute
-	var ended *Override
+	var ended *cpuguard.Override
 	if o := g.set.Override; o != nil && !now.Before(o.Until) {
 		ended, g.set.Override = o, nil
 	}
@@ -138,14 +114,14 @@ func (g *Guard) settle(now time.Time, force bool) (string, *Override) {
 	if !first && e.Limit != old.Limit {
 		g.recheck = true
 	}
-	if first && e.From == FromLimit {
+	if first && e.From == cpuguard.FromLimit {
 		return "", ended
 	}
 	return e.Line(), ended
 }
 
 // Limit is the limit in use now and where it comes from.
-func (g *Guard) Limit() Effective {
+func (g *Guard) Limit() cpuguard.Effective {
 	g.tick(false)
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -153,7 +129,7 @@ func (g *Guard) Limit() Effective {
 }
 
 // Setting is the setting in use.
-func (g *Guard) Setting() Setting {
+func (g *Guard) Setting() cpuguard.Setting {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.set
@@ -191,7 +167,7 @@ func (g *Guard) Step() {
 	g.tick(false)
 	now := g.now()
 	r := g.Meter.Report()
-	last1, ok1 := g.Meter.Average(ClearFor)
+	last1, ok1 := g.Meter.Average(cpuguard.ClearFor)
 	g.mu.Lock()
 	set := g.set
 	l := cpuguard.Look{Now: now, Setting: set, Limit: g.eff.Limit, Recheck: g.recheck, Available: r.Available, Why: r.Why, Minute: last1, MinuteOK: ok1}
@@ -244,7 +220,7 @@ func (g *Guard) Holding() (bool, string) {
 	if !g.holding() {
 		return false, ""
 	}
-	return true, fmt.Sprintf("The %s is busy (%.0f%% CPU for %s); try again in a few minutes", Machine(), g.percent, minutes(g.now().Sub(g.since)))
+	return true, fmt.Sprintf("The %s is busy (%.0f%% CPU for %s); try again in a few minutes", cpuguard.Machine(), g.percent, minutes(g.now().Sub(g.since)))
 }
 
 func (g *Guard) holding() bool { return g.busy && g.set.On && g.set.Hold && !g.released }
@@ -259,7 +235,7 @@ func (g *Guard) Release() bool {
 	}
 	g.mu.Unlock()
 	if was {
-		g.logf("cpu guard: Send them now: queued prompts go in while the %s is busy, until it is calm again", Machine())
+		g.logf("cpu guard: Send them now: queued prompts go in while the %s is busy, until it is calm again", cpuguard.Machine())
 		if g.Changed != nil {
 			g.Changed()
 		}
@@ -268,7 +244,7 @@ func (g *Guard) Release() bool {
 }
 
 // State is the guard now; ok is false when it is turned off.
-func (g *Guard) State() (State, bool) {
+func (g *Guard) State() (cpuguard.State, bool) {
 	g.tick(false)
 	s, ok := g.state()
 	if ok && s.Hold && g.Queued != nil {
@@ -292,13 +268,13 @@ func (g *Guard) Busy() bool {
 	return g.busy && g.set.On
 }
 
-func (g *Guard) state() (State, bool) {
+func (g *Guard) state() (cpuguard.State, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.set.On {
-		return State{}, false
+		return cpuguard.State{}, false
 	}
-	s := State{Available: g.read.Available, Why: g.read.Why, Percent: math.Round(g.percent*10) / 10, Busy: g.busy,
+	s := cpuguard.State{Available: g.read.Available, Why: g.read.Why, Percent: math.Round(g.percent*10) / 10, Busy: g.busy,
 		Limit: g.eff.Limit, LimitFrom: g.eff.From, Block: g.eff.Block, By: g.eff.By, Scheduled: g.set.Schedule.On,
 		For: g.set.For, Hold: g.holding(), Released: g.busy && g.released}
 	if !g.eff.Until.IsZero() {
@@ -323,8 +299,5 @@ func (g *Guard) state() (State, bool) {
 	}
 	return s, true
 }
-
-// Machine is what the computer is called in messages: "Mac" on macOS.
-func Machine() string { return cpuguard.Machine() }
 
 func minutes(d time.Duration) string { return cpuguard.Minutes(d) }

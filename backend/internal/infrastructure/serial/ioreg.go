@@ -2,6 +2,7 @@ package serial
 
 import (
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"strconv"
 	"strings"
 )
@@ -9,14 +10,14 @@ import (
 // parseIoreg reads `ioreg -r -c IOUSBHostDevice -l` and returns, per callout
 // device (/dev/cu.*), the USB device it hangs off: the nearest
 // IOUSBHostDevice above the IOSerialBSDClient in the tree.
-func parseIoreg(out string) map[string]Info {
+func parseIoreg(out string) map[string]serialports.Info {
 	type node struct {
 		depth int
 		class string
 		props map[string]string
 	}
 	var stack []*node
-	res := map[string]Info{}
+	res := map[string]serialports.Info{}
 	for _, line := range strings.Split(out, "\n") {
 		if i := strings.Index(line, "+-o "); i >= 0 {
 			for len(stack) > 0 && stack[len(stack)-1].depth >= i {
@@ -49,7 +50,7 @@ func parseIoreg(out string) map[string]Info {
 			if n.class != "IOUSBHostDevice" && n.class != "IOUSBDevice" {
 				continue
 			}
-			info := Info{Path: v, VID: decHex(n.props["idVendor"]), PID: decHex(n.props["idProduct"]), Serial: n.props["USB Serial Number"]}
+			info := serialports.Info{Path: v, VID: decHex(n.props["idVendor"]), PID: decHex(n.props["idProduct"]), Serial: n.props["USB Serial Number"]}
 			info.Product = n.props["USB Product Name"]
 			if info.Product == "" {
 				info.Product = n.props["kUSBProductString"]

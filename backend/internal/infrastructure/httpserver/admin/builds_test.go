@@ -10,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
@@ -135,14 +137,14 @@ func TestLocalBuildOverUSB(t *testing.T) {
 	r, ota, _, dev := fileRig(t)
 	r.noKey()
 	r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9002/register", "")
-	r.links = []decklink.LinkInfo{{Board: dev, Transport: decklink.OverSerial, Where: usbPort, Approved: true}}
+	r.links = []boardlink.LinkInfo{{Board: dev, Transport: boardlink.OverSerial, Where: usbPort, Approved: true}}
 	b := makeBuild("t4s3", "0.3.0-dev.7", true)
 	if code, out := r.addBuild(t, b); code != 200 {
 		t.Fatalf("add: %d %v", code, out)
 	}
 	row := r.row(t)
 	st := row["status"].(map[string]any)
-	if st["state"] != FwLocal || st["source"] != "local" || st["latest"] != "0.3.0-dev.7" || st["how"] != "usb" || st["ready"] != true ||
+	if st["state"] != boarddesk.FwLocal || st["source"] != "local" || st["latest"] != "0.3.0-dev.7" || st["how"] != "usb" || st["ready"] != true ||
 		st["text"] != "0.3.0-dev.7 built on this computer" {
 		t.Fatalf("status: %v", st)
 	}
@@ -157,7 +159,7 @@ func TestLocalBuildOverUSB(t *testing.T) {
 		t.Fatalf("install: %d %v", code, job)
 	}
 	j := r.waitJob(t, job["id"].(string))
-	if j.State != JobDone || !strings.Contains(strings.Join(j.Steps, "|"), "built on this computer") {
+	if j.State != fwsvc.JobDone || !strings.Contains(strings.Join(j.Steps, "|"), "built on this computer") {
 		t.Errorf("job: %+v", j)
 	}
 	if !bytes.Equal(r.fl.image, b.full) || r.fl.offset != 0 {
@@ -168,7 +170,7 @@ func TestLocalBuildOverUSB(t *testing.T) {
 	}
 	// The board now runs it: nothing more to install.
 	r.setFirmware(t, "0.3.0-dev.7")
-	if st := r.row(t)["status"].(map[string]any); st["state"] == FwLocal {
+	if st := r.row(t)["status"].(map[string]any); st["state"] == boarddesk.FwLocal {
 		t.Errorf("after the install: %v", st)
 	}
 }
@@ -177,17 +179,17 @@ func TestLocalBuildOverUSB(t *testing.T) {
 func TestLocalBuildOverWifi(t *testing.T) {
 	r, ota, loc, dev := fileRig(t)
 	r.noKey()
-	r.links = []decklink.LinkInfo{{Board: dev, Transport: decklink.OverWifi, Where: "192.0.2.9", Approved: true}}
+	r.links = []boardlink.LinkInfo{{Board: dev, Transport: boardlink.OverWifi, Where: "192.0.2.9", Approved: true}}
 	b := makeBuild("t4s3", "0.3.0-dev.7", true)
 	r.addBuild(t, b)
-	if st := r.row(t)["status"].(map[string]any); st["state"] != FwLocal || st["how"] != "wifi" || st["ready"] != true {
+	if st := r.row(t)["status"].(map[string]any); st["state"] != boarddesk.FwLocal || st["how"] != "wifi" || st["ready"] != true {
 		t.Fatalf("status: %v", st)
 	}
 	code, job := r.do(t, "POST", "/admin/v1/devices/"+dev+"/update", `{"source":"local"}`)
 	if code != 202 || job["source"] != "local" || job["port"] != nil {
 		t.Fatalf("install: %d %v", code, job)
 	}
-	if j := r.waitJob(t, job["id"].(string)); j.State != JobDone {
+	if j := r.waitJob(t, job["id"].(string)); j.State != fwsvc.JobDone {
 		t.Errorf("job: %+v", j)
 	}
 	if len(loc.added) != 1 || loc.added[0] != "t4s3 0.3.0-dev.7" || !bytes.Equal(loc.data, b.app) {
@@ -201,7 +203,7 @@ func TestLocalBuildOverWifi(t *testing.T) {
 	r.do(t, "DELETE", "/admin/v1/firmware/builds/t4s3/all", "")
 	r.addBuild(t, makeBuild("t4s3", "0.3.0-dev.8", false))
 	st := r.row(t)["status"].(map[string]any)
-	if st["state"] != FwLocal || st["ready"] == true || !strings.Contains(st["note"].(string), "plug it in") {
+	if st["state"] != boarddesk.FwLocal || st["ready"] == true || !strings.Contains(st["note"].(string), "plug it in") {
 		t.Errorf("no app image: %v", st)
 	}
 	if code, out := r.do(t, "POST", "/admin/v1/devices/"+dev+"/update", `{"source":"local"}`); code != 409 || !strings.Contains(out["error"].(string), "USB cable") {
@@ -214,8 +216,8 @@ func TestLocalBuildOverWifi(t *testing.T) {
 func TestLocalBuildOverWifiAppSlot(t *testing.T) {
 	r, ota, loc, dev := fileRig(t)
 	r.noKey()
-	r.links = []decklink.LinkInfo{{Board: dev, Transport: decklink.OverWifi, Where: "192.0.2.9", Approved: true}}
-	app := append(espApp(9, "v0.1.1"), make([]byte, decklink.MaxAppImage)...)
+	r.links = []boardlink.LinkInfo{{Board: dev, Transport: boardlink.OverWifi, Where: "192.0.2.9", Approved: true}}
+	app := append(espApp(9, "v0.1.1"), make([]byte, boardlink.MaxAppImage)...)
 	if code, out := r.addBuild(t, makeBuildOf("t4s3", "0.3.0-dev.7", true, app)); code != 200 {
 		t.Fatalf("add: %d %v", code, out)
 	}
@@ -232,7 +234,7 @@ func TestLocalBuildOverWifiAppSlot(t *testing.T) {
 func TestLocalBuildCheckedAgain(t *testing.T) {
 	r, _, _, dev := fileRig(t)
 	r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9002/register", "")
-	r.links = []decklink.LinkInfo{{Board: dev, Transport: decklink.OverSerial, Where: usbPort, Approved: true}}
+	r.links = []boardlink.LinkInfo{{Board: dev, Transport: boardlink.OverSerial, Where: usbPort, Approved: true}}
 	b := makeBuild("t4s3", "0.3.0-dev.7", true)
 	r.addBuild(t, b)
 	p := filepath.Join(r.dir, firmware.LocalDir, firmware.BaseName("t4s3", "0.3.0-dev.7")+".bin")
@@ -252,14 +254,14 @@ func TestLocalBuildCheckedAgain(t *testing.T) {
 // Release and build: the newer one is offered, and says where it comes from.
 func TestLocalBuildAgainstRelease(t *testing.T) {
 	r, _, _, dev := fileRig(t) // release 0.2.0 with a key; the board runs 0.3.0-dev.4
-	r.links = []decklink.LinkInfo{{Board: dev, Transport: decklink.OverWifi, Where: "192.0.2.9", Approved: true}}
+	r.links = []boardlink.LinkInfo{{Board: dev, Transport: boardlink.OverWifi, Where: "192.0.2.9", Approved: true}}
 	r.setFirmware(t, "0.1.0")
 	r.addBuild(t, makeBuild("t4s3", "0.1.5", true))
-	if st := r.row(t)["status"].(map[string]any); st["state"] != FwUpdate || st["source"] != "release" || st["latest"] != "0.2.0" {
+	if st := r.row(t)["status"].(map[string]any); st["state"] != boarddesk.FwUpdate || st["source"] != "release" || st["latest"] != "0.2.0" {
 		t.Errorf("an older build than the release: %v", st)
 	}
 	r.addBuild(t, makeBuild("t4s3", "0.2.1-dev.1", true))
-	if st := r.row(t)["status"].(map[string]any); st["state"] != FwLocal || st["latest"] != "0.2.1-dev.1" {
+	if st := r.row(t)["status"].(map[string]any); st["state"] != boarddesk.FwLocal || st["latest"] != "0.2.1-dev.1" {
 		t.Errorf("a newer build than the release: %v", st)
 	}
 	// Without the key, the build is offered even when the release is newer.
@@ -267,7 +269,7 @@ func TestLocalBuildAgainstRelease(t *testing.T) {
 	r.do(t, "DELETE", "/admin/v1/firmware/builds/t4s3/0.2.1-dev.1", "")
 	r.a.loadCatalog(t.Context())
 	st := r.row(t)["status"].(map[string]any)
-	if st["state"] != FwLocal || st["latest"] != "0.1.5" || !strings.Contains(st["text"].(string), "Release 0.2.0 is newer") {
+	if st["state"] != boarddesk.FwLocal || st["latest"] != "0.1.5" || !strings.Contains(st["text"].(string), "Release 0.2.0 is newer") {
 		t.Errorf("no key, an older build: %v", st)
 	}
 }
@@ -298,7 +300,7 @@ func TestLocalBuildOnBlankPort(t *testing.T) {
 	if code != 202 || job["source"] != "local" || job["kind"] != "flash" {
 		t.Fatalf("flash: %d %v", code, job)
 	}
-	if j := r.waitJob(t, job["id"].(string)); j.State != JobDone {
+	if j := r.waitJob(t, job["id"].(string)); j.State != fwsvc.JobDone {
 		t.Errorf("job: %+v", j)
 	}
 	if !bytes.Equal(r.fl.image, b.full) || r.fl.offset != 0 {

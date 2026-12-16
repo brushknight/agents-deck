@@ -36,13 +36,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
-// Call is one call for another machine: one of the API's calls for one of
-// its agents, with who asked and the scope they hold here.
-type Call = machines.Call
-
-// Answer is what the other machine said to a call.
-type Answer = machines.Answer
-
 // Tunable.
 var (
 	DeliverBatch = 50                 // calls per delivery request
@@ -66,38 +59,38 @@ type outboxes struct {
 	// Exec runs a call that came from another machine (from: its device):
 	// the machine service checks it with the scope of who asked there, and
 	// the API's route for it runs it. nil refuses.
-	Exec func(from devices.Device, c Call) (int, []byte)
+	Exec func(from devices.Device, c machines.Call) (int, []byte)
 }
 
 func (m *Manager) outboxDir(name string) string { return filepath.Join(m.Dir, "outbox", name) }
 
 // Enqueue keeps a call for a machine and wakes its link. It returns the call
 // with its key and place.
-func (m *Manager) Enqueue(machine, by, method, path string, body []byte) (Call, error) {
+func (m *Manager) Enqueue(machine, by, method, path string, body []byte) (machines.Call, error) {
 	k := make([]byte, 8)
 	if _, err := rand.Read(k); err != nil {
-		return Call{}, err
+		return machines.Call{}, err
 	}
-	return m.enqueue(machine, Call{Key: hex.EncodeToString(k), By: by, Method: method, Path: path, Body: body})
+	return m.enqueue(machine, machines.Call{Key: hex.EncodeToString(k), By: by, Method: method, Path: path, Body: body})
 }
 
 // enqueue keeps c (its key, who asked and their scope, the call) for a
 // machine, numbered after the calls waiting.
-func (m *Manager) enqueue(machine string, c Call) (Call, error) {
+func (m *Manager) enqueue(machine string, c machines.Call) (machines.Call, error) {
 	if _, ok := m.Get(machine); !ok {
-		return Call{}, fmt.Errorf("no machine called %q", machine)
+		return machines.Call{}, fmt.Errorf("no machine called %q", machine)
 	}
 	m.omu.Lock()
 	dir := m.outboxDir(machine)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		m.omu.Unlock()
-		return Call{}, err
+		return machines.Call{}, err
 	}
 	c.Seq, c.At = m.nextSeq(dir), m.clock().UTC()
 	err := writeJSONFile(filepath.Join(dir, fmt.Sprintf("%012d.json", c.Seq)), c)
 	m.omu.Unlock()
 	if err != nil {
-		return Call{}, err
+		return machines.Call{}, err
 	}
 	m.Wake(machine)
 	return c, nil
@@ -120,14 +113,14 @@ func (m *Manager) nextSeq(dir string) int64 {
 }
 
 // waiting reads a machine's waiting calls, oldest first. omu held.
-func (m *Manager) waiting(dir string) []Call {
+func (m *Manager) waiting(dir string) []machines.Call {
 	ents, _ := os.ReadDir(dir)
-	var out []Call
+	var out []machines.Call
 	for _, e := range ents {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
-		var c Call
+		var c machines.Call
 		if b, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil && json.Unmarshal(b, &c) == nil {
 			out = append(out, c)
 		}
@@ -137,7 +130,7 @@ func (m *Manager) waiting(dir string) []Call {
 }
 
 // Waiting is the calls waiting for a machine, oldest first.
-func (m *Manager) Waiting(machine string) []Call {
+func (m *Manager) Waiting(machine string) []machines.Call {
 	m.omu.Lock()
 	defer m.omu.Unlock()
 	return m.waiting(m.outboxDir(machine))
@@ -164,12 +157,12 @@ func (m *Manager) Cancel(machine, key string) bool {
 }
 
 // Answers is a machine's recent answers to this machine's calls, newest first.
-func (m *Manager) Answers(machine string) []Answer {
+func (m *Manager) Answers(machine string) []machines.Answer {
 	dir := filepath.Join(m.outboxDir(machine), "results")
 	ents, _ := os.ReadDir(dir)
-	var out []Answer
+	var out []machines.Answer
 	for _, e := range ents {
-		var a Answer
+		var a machines.Answer
 		if b, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil && json.Unmarshal(b, &a) == nil {
 			out = append(out, a)
 		}
@@ -179,11 +172,11 @@ func (m *Manager) Answers(machine string) []Answer {
 }
 
 // Result is the other machine's answer to a call, once it came.
-func (m *Manager) Result(machine, key string) (Answer, bool) {
-	var a Answer
+func (m *Manager) Result(machine, key string) (machines.Answer, bool) {
+	var a machines.Answer
 	b, err := os.ReadFile(filepath.Join(m.outboxDir(machine), "results", key+".json"))
 	if err != nil || json.Unmarshal(b, &a) != nil {
-		return Answer{}, false
+		return machines.Answer{}, false
 	}
 	return a, true
 }
@@ -229,14 +222,14 @@ func (m *Manager) deliver(ctx context.Context, name string) {
 	}
 }
 
-func (m *Manager) send(ctx context.Context, name string, calls []Call) ([]Answer, error) {
+func (m *Manager) send(ctx context.Context, name string, calls []machines.Call) ([]machines.Answer, error) {
 	c, x, err := m.linkClient(name)
 	if err != nil {
 		return nil, err
 	}
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	var out struct{ Answers []Answer }
+	var out struct{ Answers []machines.Answer }
 	_, err = post(cctx, c, "https://"+x.Address+"/node/v1/outbox", map[string]any{"calls": calls}, &out)
 	return out.Answers, err
 }
@@ -244,14 +237,14 @@ func (m *Manager) send(ctx context.Context, name string, calls []Call) ([]Answer
 // ServeOutbox: POST /node/v1/outbox from a node: its calls for this
 // machine, run in order; a key seen before gets its first answer again.
 func (m *Manager) ServeOutbox(w http.ResponseWriter, r *http.Request, from devices.Device) {
-	var in struct{ Calls []Call }
+	var in struct{ Calls []machines.Call }
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad json")
 		return
 	}
 	m.rmu.Lock() // one batch at a time keeps the order
 	defer m.rmu.Unlock()
-	var out []Answer
+	var out []machines.Answer
 	if seen, err := m.loadSeen(from.Name); err == nil {
 		for _, c := range in.Calls {
 			a, err := m.runOnce(from, seen, c)
@@ -268,14 +261,14 @@ func (m *Manager) ServeOutbox(w http.ResponseWriter, r *http.Request, from devic
 // reachable). The same keys as the outbox, so a call that was sent live,
 // timed out, and then went through the outbox runs once.
 func (m *Manager) ServeAct(w http.ResponseWriter, r *http.Request, from devices.Device) {
-	var c Call
+	var c machines.Call
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&c); err != nil || c.Key == "" {
 		writeErr(w, http.StatusBadRequest, "bad json")
 		return
 	}
 	m.rmu.Lock()
 	seen, err := m.loadSeen(from.Name)
-	var a Answer
+	var a machines.Answer
 	if err == nil {
 		a, err = m.runOnce(from, seen, c)
 	}
@@ -302,11 +295,11 @@ func (m *Manager) ServeAct(w http.ResponseWriter, r *http.Request, from devices.
 // (errNotTrusted), and one whose scope was narrowed runs the rest with the
 // narrower scope. errNotKept: the key couldn't be kept, so the call didn't
 // run, and the sender keeps it for another try. rmu held.
-func (m *Manager) runOnce(from devices.Device, seen map[string]Answer, c Call) (Answer, error) {
+func (m *Manager) runOnce(from devices.Device, seen map[string]machines.Answer, c machines.Call) (machines.Answer, error) {
 	if m.Devices != nil {
 		d, ok := m.Devices.ByCertSerial(from.CertSerial)
 		if !ok || d.Kind != devices.Node || d.Name != from.Name {
-			return Answer{}, errNotTrusted
+			return machines.Answer{}, errNotTrusted
 		}
 		from = d
 	}
@@ -318,16 +311,16 @@ func (m *Manager) runOnce(from devices.Device, seen map[string]Answer, c Call) (
 		}
 		return a, nil
 	}
-	seen[c.Key] = Answer{Key: c.Key, At: m.clock().UTC()} // started: no code yet
+	seen[c.Key] = machines.Answer{Key: c.Key, At: m.clock().UTC()} // started: no code yet
 	if m.saveSeen(from.Name, seen) != nil {
 		delete(seen, c.Key)
-		return Answer{}, errNotKept
+		return machines.Answer{}, errNotKept
 	}
 	code, body := http.StatusNotImplemented, []byte(`{"error":"this machine runs no calls from others"}`)
 	if m.Exec != nil {
 		code, body = m.Exec(from, c)
 	}
-	a := Answer{Key: c.Key, Code: code, At: m.clock().UTC()}
+	a := machines.Answer{Key: c.Key, Code: code, At: m.clock().UTC()}
 	if json.Valid(body) {
 		a.Body = body
 	}
@@ -348,19 +341,19 @@ var (
 )
 
 // unsure is the answer to a call this machine was running when it stopped.
-func (m *Manager) unsure(key string) Answer {
+func (m *Manager) unsure(key string) machines.Answer {
 	b, _ := json.Marshal(map[string]string{"error": m.Name + " stopped while it ran this call, so it may have run: it was not run again"})
-	return Answer{Key: key, Code: http.StatusConflict, Body: b, At: m.clock().UTC()}
+	return machines.Answer{Key: key, Code: http.StatusConflict, Body: b, At: m.clock().UTC()}
 }
 
 // Forward runs a call on another machine: now, over this machine's dial,
 // when it is reachable; else (or when the live call doesn't get through) it
 // waits in the outbox, with the same key so it can't run twice. queued is
 // the waiting call (and its place in line) when it didn't run now.
-func (m *Manager) Forward(ctx context.Context, machine string, call Call) (a Answer, queued *Call, position int, err error) {
+func (m *Manager) Forward(ctx context.Context, machine string, call machines.Call) (a machines.Answer, queued *machines.Call, position int, err error) {
 	k := make([]byte, 8)
 	if _, err := rand.Read(k); err != nil {
-		return Answer{}, nil, 0, err
+		return machines.Answer{}, nil, 0, err
 	}
 	call.Key = hex.EncodeToString(k)
 	if m.reachable(machine) {
@@ -376,13 +369,13 @@ func (m *Manager) Forward(ctx context.Context, machine string, call Call) (a Ans
 		}
 	}
 	if call.Method == http.MethodGet { // reading waits for nobody
-		return Answer{}, nil, 0, fmt.Errorf("%s is %s", machine, AwayWord)
+		return machines.Answer{}, nil, 0, fmt.Errorf("%s is %s", machine, AwayWord)
 	}
 	c, err := m.enqueue(machine, call)
 	if err != nil {
-		return Answer{}, nil, 0, err
+		return machines.Answer{}, nil, 0, err
 	}
-	return Answer{}, &c, m.Pending(machine), nil
+	return machines.Answer{}, &c, m.Pending(machine), nil
 }
 
 func (m *Manager) seenPath(from string) string {
@@ -393,8 +386,8 @@ func (m *Manager) seenPath(from string) string {
 // is set aside and the machine starts over (filestore.ReadJSONKeep). One that
 // can't be read now stays as it is, and the error is errNotKept: no call
 // runs until it reads again, since a call that ran must not run twice.
-func (m *Manager) loadSeen(from string) (map[string]Answer, error) {
-	seen := map[string]Answer{}
+func (m *Manager) loadSeen(from string) (map[string]machines.Answer, error) {
+	seen := map[string]machines.Answer{}
 	err := filestore.ReadJSONKeep(m.seenPath(from), &seen)
 	var bad *filestore.BadError
 	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.As(err, &bad) {
@@ -402,14 +395,14 @@ func (m *Manager) loadSeen(from string) (map[string]Answer, error) {
 		return nil, errNotKept
 	}
 	if seen == nil {
-		seen = map[string]Answer{}
+		seen = map[string]machines.Answer{}
 	}
 	return seen, nil
 }
 
 // saveSeen keeps the keys of SeenTTL, at most SeenMax (the newest). A
 // failure is logged once until a save works again.
-func (m *Manager) saveSeen(from string, seen map[string]Answer) error {
+func (m *Manager) saveSeen(from string, seen map[string]machines.Answer) error {
 	now := m.clock()
 	var keys []string
 	for k, a := range seen {

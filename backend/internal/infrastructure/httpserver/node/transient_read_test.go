@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -28,12 +29,12 @@ func TestTransientReadErrorKeepsTheWorkspaceAndTheKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	ran := 0
-	m.Exec = func(devices.Device, Call) (int, []byte) { ran++; return 204, nil }
-	batch := func(calls ...Call) int {
+	m.Exec = func(devices.Device, machines.Call) (int, []byte) { ran++; return 204, nil }
+	batch := func(calls ...machines.Call) int {
 		raw, _ := json.Marshal(map[string]any{"calls": calls})
 		w := httptest.NewRecorder()
 		m.ServeOutbox(w, httptest.NewRequest("POST", "/node/v1/outbox", bytes.NewReader(raw)), studio)
-		var out struct{ Answers []Answer }
+		var out struct{ Answers []machines.Answer }
 		_ = json.Unmarshal(w.Body.Bytes(), &out)
 		return len(out.Answers)
 	}

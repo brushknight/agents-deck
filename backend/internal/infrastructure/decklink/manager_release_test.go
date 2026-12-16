@@ -2,6 +2,7 @@ package decklink
 
 import (
 	"context"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"testing"
 	"time"
 )
@@ -15,7 +16,7 @@ func (f closerFunc) Close() error { return f() }
 // and then opens it itself, so the deck must have let go by then. And the
 // stop happens outside the Manager's lock: Status answers meanwhile.
 func TestPortLeavesStatusOnlyOnceClosed(t *testing.T) {
-	m := &Manager{Ports: func() []PortConfig { return nil },
+	m := &Manager{Ports: func() []boardlink.PortConfig { return nil },
 		Holders: func([]string) map[string]string { return map[string]string{} }}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -38,7 +39,7 @@ func TestPortLeavesStatusOnlyOnceClosed(t *testing.T) {
 	}()
 	m.mu.Lock()
 	m.running[path] = run
-	m.status[path] = PortStatus{Path: path, State: "connected"}
+	m.status[path] = boardlink.PortStatus{Path: path, State: "connected"}
 	m.mu.Unlock()
 
 	deadline := time.Now().Add(10 * time.Second)

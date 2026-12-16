@@ -17,7 +17,7 @@ import (
 // Entry is one agent as the deck keeps it: the wire view (A) and the
 // bookkeeping behind it. The harness sources (claude, codex, the apps) keep it up to
 // date through its methods and fields; the store holds it and decides what
-// is shown (store.Entry is this type).
+// is shown.
 type Entry struct {
 	A              model.Agent `json:"agent"`
 	SessionID      string      `json:"sessionId"`          // Claude session uuid

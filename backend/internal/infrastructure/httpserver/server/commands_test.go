@@ -19,14 +19,15 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentinterrupt"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/queue"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 )
 
 // The commands and queries on the bus: the body each route needs, and the
@@ -96,9 +97,47 @@ var toolCommands = map[string]struct {
 	"mcp remove_project":      {"remove_project", mcpArgs{"project": "docs"}},
 }
 
-// Every command and query on the bus is in the list above, needs what its
-// route needs on the network listener (NeedScope), and has its route: a
-// caller with admin gets the bus's answer.
+// routeNeeds is the scope each route's command or query needs: reading is
+// view; acting on an agent or on the deck's layout is act; stopping,
+// restarting, adding or handing over agents, and changing links, ranks and
+// projects, is admin. The network listener, Deck Link and MCP read it from
+// the bus (Server.Need), so this table is the API's scopes.
+var routeNeeds = map[string]access.Scope{
+	"DELETE /v1/links/{a}/{b}":                access.Admin,
+	"GET /v1/agents/{id}/queue":               access.View,
+	"GET /v1/hats":                            access.View,
+	"GET /v1/links":                           access.View,
+	"GET /v1/live":                            access.Admin,
+	"GET /v1/machines":                        access.View,
+	"GET /v1/map":                             access.View,
+	"GET /v1/state":                           access.View,
+	"POST /v1/agents/{id}/answer":             access.Act,
+	"POST /v1/agents/{id}/attention":          access.Act,
+	"POST /v1/agents/{id}/dismiss":            access.Admin,
+	"POST /v1/agents/{id}/focus":              access.Act,
+	"POST /v1/agents/{id}/handoff":            access.Admin,
+	"POST /v1/agents/{id}/hat":                access.Act,
+	"POST /v1/agents/{id}/interrupt":          access.Act,
+	"POST /v1/agents/{id}/move":               access.Act,
+	"POST /v1/agents/{id}/pet/hatch":          access.Act,
+	"POST /v1/agents/{id}/prompt":             access.Act,
+	"POST /v1/agents/{id}/queue/{qid}/cancel": access.Act,
+	"POST /v1/agents/{id}/resume":             access.Admin,
+	"POST /v1/hats":                           access.Act,
+	"POST /v1/live/{session}/add":             access.Admin,
+	"POST /v1/magic/view":                     access.Act,
+	"POST /v1/order":                          access.Act,
+	"POST /v1/restore":                        access.Admin,
+	"POST /v1/stash":                          access.Act,
+	"PUT /v1/agents/{id}/project":             access.Admin,
+	"PUT /v1/agents/{id}/rank":                access.Admin,
+	"PUT /v1/links/{a}/{b}":                   access.Admin,
+	"PUT /v1/map/positions":                   access.Act,
+}
+
+// Every command and query on the bus is in the lists above, needs the scope
+// routeNeeds gives its route, and has its route: a caller with admin gets
+// the bus's answer. Server.Need gives every route that same scope.
 func TestCommandsMatchTheirRoutes(t *testing.T) {
 	s, _ := newTestServer()
 	boss, _ := s.Devices.Get("boss")
@@ -108,7 +147,7 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 			need := access.View
 			for _, r := range reads {
 				method, pattern, _ := strings.Cut(r, " ")
-				if n := NeedScope(method, routePath(pattern)); !need.Allows(n) {
+				if n := s.Need(method, routePath(pattern)); !need.Allows(n) {
 					need = n
 				}
 			}
@@ -126,8 +165,15 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 		}
 		method, pattern, _ := strings.Cut(m.Name(), " ")
 		path := routePath(pattern)
-		if need := NeedScope(method, path); m.Need() != need {
-			t.Errorf("%s needs %s on the bus and %s on its route", m.Name(), m.Need(), need)
+		want, ok := routeNeeds[m.Name()]
+		if !ok {
+			t.Errorf("%s has no row in routeNeeds", m.Name())
+		}
+		if m.Need() != want {
+			t.Errorf("%s needs %s on the bus, routeNeeds says %s", m.Name(), m.Need(), want)
+		}
+		if got := s.Need(method, path); got != want {
+			t.Errorf("%s: Need says %s on its route, routeNeeds says %s", m.Name(), got, want)
 		}
 		if code, out := asDevice(s, boss, method, path, []byte(commandBodies[m.Name()].body)); code != commandBodies[m.Name()].code {
 			t.Errorf("%s: %d %s", m.Name(), code, out)
@@ -165,6 +211,11 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 	}
 	if !sameSet(names, want) {
 		t.Errorf("on the bus: %q", names)
+	}
+	for n := range routeNeeds {
+		if _, ok := commandBodies[n]; !ok {
+			t.Errorf("routeNeeds has %s, which no command or query on the bus routes", n)
+		}
 	}
 }
 
@@ -300,14 +351,14 @@ func (c withContext) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // own tests pin them.)
 func TestAnotherMachineGivesUpOnAHeldAgent(t *testing.T) {
 	s, _ := newTestServer()
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "two", Status: model.Idle}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Title: "two", Status: model.Idle}})
 	ctl := &lockingCtl{}
 	s.Ctl = ctl
 	defer func(d time.Duration) { dispatchWait = d }(dispatchWait)
 	dispatchWait = 50 * time.Millisecond
 	release := ctl.locks.Lock("k3f9a2")
-	attic := devices.Device{Name: "attic", Scope: devices.Act}
-	call := node.Call{Key: "c1", By: "panel@attic", Scope: "act", Method: "POST", Path: "/v1/agents/k3f9a2/interrupt"}
+	attic := devices.Device{Name: "attic", Scope: access.Act}
+	call := machines.Call{Key: "c1", By: "panel@attic", Scope: "act", Method: "POST", Path: "/v1/agents/k3f9a2/interrupt"}
 	type answer struct {
 		code int
 		out  []byte
@@ -368,14 +419,14 @@ func TestListenerCallers(t *testing.T) {
 	for _, c := range []struct {
 		got, want access.Caller
 	}{
-		{localCaller, access.Caller{Kind: access.KindLocal, Scope: access.Admin, Via: access.Local}},
-		{webCaller, access.Caller{Kind: access.KindWeb, Scope: access.Admin, Via: access.Local}},
-		{deviceCaller(devices.Device{Name: "panel", Scope: devices.Act}),
+		{httpserver.LocalCaller, access.Caller{Kind: access.KindLocal, Scope: access.Admin, Via: access.Local}},
+		{httpserver.WebCaller, access.Caller{Kind: access.KindWeb, Scope: access.Admin, Via: access.Local}},
+		{deviceCaller(devices.Device{Name: "panel", Scope: access.Act}),
 			access.Caller{Kind: access.KindDevice, Name: "panel", Scope: access.Act, Via: access.Network}},
 		// A device named like this computer is still a device.
-		{deviceCaller(devices.Device{Name: "local", Scope: devices.View}),
+		{deviceCaller(devices.Device{Name: "local", Scope: access.View}),
 			access.Caller{Kind: access.KindDevice, Name: "local", Scope: access.View, Via: access.Network}},
-		{deviceCaller(devices.Device{Name: "mcp:ci/a1", Scope: devices.Admin, As: access.Token("ci", "a1")}),
+		{deviceCaller(devices.Device{Name: "mcp:ci/a1", Scope: access.Admin, As: access.Token("ci", "a1")}),
 			access.Caller{Kind: access.KindToken, Name: "ci", Agent: "a1", Scope: access.Admin, Via: access.Network}},
 	} {
 		if !reflect.DeepEqual(c.got, c.want) {
@@ -389,7 +440,7 @@ func TestListenerCallers(t *testing.T) {
 func TestCommandsAuditedOnce(t *testing.T) {
 	s, _ := newTestServer()
 	s.Traffic = traffic.New(time.Now)
-	by := deviceCaller(devices.Device{Name: "panel", Scope: devices.Act})
+	by := deviceCaller(devices.Device{Name: "panel", Scope: access.Act})
 	if _, err := bus.Send[agentinterrupt.AgentInterruptCommand, agentsvc.Done](context.Background(), s.Commands(),
 		agentinterrupt.AgentInterruptCommand{AgentID: "a1", Caller: by}); err != nil {
 		t.Fatal(err)
@@ -524,16 +575,16 @@ func within(t *testing.T, h http.Handler, method, path, body string) *httptest.R
 // dispatchWait, audited, and never typed in later.
 func TestAnotherMachineGivesUpOnAPromptForAHeldAgent(t *testing.T) {
 	s, _ := newTestServer()
-	s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "two", Status: model.Idle}})
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Title: "two", Status: model.Idle}})
 	ctl := &promptingCtl{}
 	s.Ctl = ctl
 	defer func(d time.Duration) { dispatchWait = d }(dispatchWait)
 	dispatchWait = 50 * time.Millisecond
 	release := ctl.locks.Lock("k3f9a2")
-	attic := devices.Device{Name: "attic", Scope: devices.Act}
+	attic := devices.Device{Name: "attic", Scope: access.Act}
 	got := make(chan int, 1)
 	go func() {
-		code, _ := s.runFromMachine(attic, node.Call{Key: "c1", By: "panel@attic", Scope: "act", Method: "POST",
+		code, _ := s.runFromMachine(attic, machines.Call{Key: "c1", By: "panel@attic", Scope: "act", Method: "POST",
 			Path: "/v1/agents/k3f9a2/prompt", Body: []byte(`{"text": "fix the failing test"}`)})
 		got <- code
 	}()

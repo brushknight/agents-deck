@@ -36,8 +36,10 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
@@ -95,7 +97,7 @@ func (f *fwdWire) send(t *testing.T, via, method, path, body string) string {
 	hdr := http.Header{}
 	var out []byte
 	if who, ok := strings.CutPrefix(via, "as:"); ok {
-		code, out = asDevice(f.a.s, devices.Device{Name: who, Scope: devices.Admin}, method, path, []byte(body))
+		code, out = asDevice(f.a.s, devices.Device{Name: who, Scope: access.Admin}, method, path, []byte(body))
 	} else {
 		base := f.local.URL
 		switch {
@@ -118,7 +120,7 @@ func (f *fwdWire) send(t *testing.T, via, method, path, body string) string {
 			r.Header.Set("X-Wire-Device", strings.TrimPrefix(via, "net:"))
 		case via == "web":
 			r.Host = "127.0.0.1:7340"
-			r.Header.Set("Cookie", sessionCookie+"=wire-session")
+			r.Header.Set("Cookie", httpserver.SessionCookie+"=wire-session")
 			r.Header.Set("Origin", "http://127.0.0.1:7340")
 		}
 		res, err := (&http.Client{Timeout: 30 * time.Second}).Do(r)
@@ -234,8 +236,8 @@ func TestWireForward(t *testing.T) {
 	f := &fwdWire{a: a, b: b, certs: map[string]*x509.Certificate{}}
 	for _, d := range []struct {
 		name  string
-		scope devices.Scope
-	}{{"desk-viewer", devices.View}, {"desk-panel", devices.Act}, {"desk-boss", devices.Admin}} {
+		scope access.Scope
+	}{{"desk-viewer", access.View}, {"desk-panel", access.Act}, {"desk-boss", access.Admin}} {
 		cert, _, _, err := a.s.CA.NewDeviceKey(d.name)
 		if err != nil {
 			t.Fatal(err)
@@ -250,8 +252,8 @@ func TestWireForward(t *testing.T) {
 	if err := b.s.Store.SetRank("k3f9a2", 30); err != nil {
 		t.Fatal(err)
 	}
-	a.s.Store.Add(&store.Entry{A: model.Agent{ID: "a1b2c3", Title: "lead", Tool: "claude", Status: model.Idle}})
-	a.s.Store.Add(&store.Entry{A: model.Agent{ID: "d4e5f6", Title: "helper", Tool: "claude", Status: model.Idle}})
+	a.s.Store.Add(&sessions.Entry{A: model.Agent{ID: "a1b2c3", Title: "lead", Tool: "claude", Status: model.Idle}})
+	a.s.Store.Add(&sessions.Entry{A: model.Agent{ID: "d4e5f6", Title: "helper", Tool: "claude", Status: model.Idle}})
 	if a.s.Store.SetRank("a1b2c3", 80) != nil || a.s.Store.SetRank("d4e5f6", 20) != nil {
 		t.Fatal("ranks")
 	}

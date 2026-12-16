@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
@@ -53,7 +53,7 @@ func readHistory() []Session {
 }
 
 // remember records a Claude agent's session when it leaves the board.
-func remember(e store.Entry) {
+func remember(e sessions.Entry) {
 	if e.Sim || e.A.Tool != "claude" || e.SessionID == "" || e.A.Turns == 0 && e.A.LastPrompt == "" {
 		return // nothing worth continuing
 	}

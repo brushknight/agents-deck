@@ -5,21 +5,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/brushknight/agents-deck/backend/internal/domain/chat"
+	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
 )
 
 // Every line the bot sends is written here, so the wording can be tuned in
 // one place. An agent is always named by its title (or its folder), never
 // by its id. Each answer is one short line.
-
-// Why a prompt didn't go in, as the deck says it (Deliver returns these):
-// chat's, under the names the bridge has always used.
-var (
-	ErrAgentGone    = chat.ErrAgentGone
-	ErrAgentStopped = chat.ErrAgentStopped
-	ErrQueueFull    = chat.ErrQueueFull
-	ErrNoTyping     = chat.ErrNoTyping
-)
 
 // what a batch holds, in words: "your message", "2 messages and a photo",
 // "3 files". A message counts when it has words or nothing else; photos and
@@ -247,13 +238,13 @@ func txtHeldGone(agent string, w what) string {
 // bridge tries again (held reasons wait for a new link instead).
 func txtFailed(agent string, w what, err error) string {
 	switch {
-	case errors.Is(err, ErrAgentStopped):
+	case errors.Is(err, chatrule.ErrAgentStopped):
 		return txtHeldEnded(agent, w)
-	case errors.Is(err, ErrAgentGone):
+	case errors.Is(err, chatrule.ErrAgentGone):
 		return txtHeldGone(agent, w)
-	case errors.Is(err, ErrNoTyping):
+	case errors.Is(err, chatrule.ErrNoTyping):
 		return "The deck can't type into " + agent + ", " + waiting(w, true)
-	case errors.Is(err, ErrQueueFull):
+	case errors.Is(err, chatrule.ErrQueueFull):
 		goes := "go"
 		if w.one() {
 			goes = "goes"
@@ -312,7 +303,7 @@ func agentOrNone(agent string) string {
 }
 
 // txtStatus is the agent part of /status: "Night shift is working, 2 waiting."
-func txtStatus(agent string, info AgentInfo, found bool) string {
+func txtStatus(agent string, info chatrule.AgentInfo, found bool) string {
 	switch {
 	case !found:
 		return first(agent) + " is no longer on the deck. Link this chat to another agent in agents deck."

@@ -11,8 +11,9 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
 )
 
 // The boards and USB ports pages, one request each (the firmware commands
@@ -204,7 +205,7 @@ func TestBoardsFilesWrittenWhole(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if code, out := r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9001/register", `{"baud":9600}`); code != 200 || out["state"] != PortRegistered {
+	if code, out := r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9001/register", `{"baud":9600}`); code != 200 || out["state"] != boarddesk.PortRegistered {
 		t.Fatalf("register: %d %v", code, out)
 	}
 	if code, _ := r.do(t, "POST", "/admin/v1/devices/"+dev+"/rename", `{"name":"Hall panel"}`); code != 204 {
@@ -297,7 +298,7 @@ func TestBoardsPageOTAFlag(t *testing.T) {
 	if _, out := r.do(t, "GET", "/admin/v1/devices", ""); out["ota"] != false {
 		t.Errorf("no OTA sender: ota %v", out["ota"])
 	}
-	r.a.OTA = &fakeOTA{a: r.a, end: decklink.FirmwareDone}
+	r.a.OTA = &fakeOTA{a: r.a, end: boardlink.FirmwareDone}
 	if _, out := r.do(t, "GET", "/admin/v1/devices", ""); out["ota"] != true {
 		t.Errorf("with an OTA sender: ota %v", out["ota"])
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/linkset"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hierarchyget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/linklist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	linkrule "github.com/brushknight/agents-deck/backend/internal/domain/link"
@@ -159,8 +160,8 @@ func (s *Service) change(by access.Caller, a, b string, link bool) error {
 // Rank gives an agent its rank.
 func (s *Service) Rank(_ context.Context, c agentrank.AgentRankCommand) (Done, error) {
 	p := s.parts()
-	if c.Rank < store.MinRank || c.Rank > store.MaxRank {
-		return Done{}, apperrors.With(apperrors.ErrInvalid, fmt.Sprintf("a rank is %d to %d", store.MinRank, store.MaxRank))
+	if c.Rank < sessions.MinRank || c.Rank > sessions.MaxRank {
+		return Done{}, apperrors.With(apperrors.ErrInvalid, fmt.Sprintf("a rank is %d to %d", sessions.MinRank, sessions.MaxRank))
 	}
 	if err := mayEdit(p, c.Caller, c.AgentID, &c.Rank); err != nil {
 		return Done{}, err

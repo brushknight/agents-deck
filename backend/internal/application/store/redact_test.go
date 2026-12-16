@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -18,8 +19,8 @@ const mark = "[redacted:github]"
 
 func TestStoreRedactsAgentText(t *testing.T) {
 	s := New(nil, "test", "0")
-	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "a1", LastPrompt: "deploy with " + secret}})
-	s.Update("a1", func(e *Entry) bool {
+	s.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "a1", LastPrompt: "deploy with " + secret}})
+	s.Update("a1", func(e *sessions.Entry) bool {
 		e.A.LastAnswer = "used " + secret
 		e.A.AITitle = "rotate " + secret
 		e.A.Activity = &model.Activity{Tool: "Bash", Detail: "export GH=" + secret}
@@ -30,7 +31,7 @@ func TestStoreRedactsAgentText(t *testing.T) {
 		e.A.Error = &model.ErrInfo{Message: "API Error: " + secret}
 		return true
 	})
-	s.Each(func(e *Entry) bool { return false })
+	s.Each(func(e *sessions.Entry) bool { return false })
 
 	e, _ := s.Get("a1")
 	if e.A.Error == nil || e.A.Error.Message != "API Error: "+mark {
@@ -51,7 +52,7 @@ func TestStoreRedactsAgentText(t *testing.T) {
 
 func TestStoreRedactsSavedState(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
-	old := []*Entry{{A: model.Agent{ID: "a1", Title: "a1", LastPrompt: "token " + secret}}}
+	old := []*sessions.Entry{{A: model.Agent{ID: "a1", Title: "a1", LastPrompt: "token " + secret}}}
 	b, _ := json.Marshal(old)
 	if err := os.WriteFile(path, b, 0o600); err != nil {
 		t.Fatal(err)
@@ -65,7 +66,7 @@ func TestStoreRedactsSavedState(t *testing.T) {
 
 func TestStoreKeepsOrdinaryText(t *testing.T) {
 	s := New(nil, "test", "0")
-	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "a1", LastPrompt: "fix the failing test in queue_test.go"}})
+	s.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "a1", LastPrompt: "fix the failing test in queue_test.go"}})
 	if e, _ := s.Get("a1"); e.A.LastPrompt != "fix the failing test in queue_test.go" {
 		t.Errorf("ordinary prompt changed: %q", e.A.LastPrompt)
 	}
@@ -76,7 +77,7 @@ func TestStoreKeepsOrdinaryText(t *testing.T) {
 // so may a snapshot taken a moment before. Run with -race.
 func TestStoreRedactsIntoNewValues(t *testing.T) {
 	s := New(nil, "test", "0")
-	s.Add(&Entry{A: model.Agent{ID: "a1", Title: "a1"}})
+	s.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "a1"}})
 	act := &model.Activity{Tool: "Bash", Detail: "export GH=" + secret}
 	er := &model.ErrInfo{Message: "API Error: " + secret}
 	stop := make(chan struct{})
@@ -103,7 +104,7 @@ func TestStoreRedactsIntoNewValues(t *testing.T) {
 		}
 	}()
 	for i := 0; i < 50; i++ {
-		s.Update("a1", func(e *Entry) bool {
+		s.Update("a1", func(e *sessions.Entry) bool {
 			e.A.Activity, e.A.Error = act, er
 			return true
 		})

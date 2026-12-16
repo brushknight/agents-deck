@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/launcher"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 )
@@ -12,7 +12,7 @@ import (
 // accountOf is the Claude account an agent runs in: the one the deck started
 // it in, else the folder its transcript is in, else Claude Code's default
 // folder (where every agent ran before accounts).
-func accountOf(e store.Entry) accounts.Account { return accountFor(e.Account, e.Transcript) }
+func accountOf(e sessions.Entry) accounts.Account { return accountFor(e.Account, e.Transcript) }
 
 // accountFor is accountOf for an agent started in account (by name) whose
 // transcript is at transcript.

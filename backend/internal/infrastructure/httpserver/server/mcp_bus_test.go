@@ -10,6 +10,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
@@ -22,7 +23,7 @@ func toolDeck(t *testing.T) (*Server, *restartCtl, *fakeBook, map[string]string)
 	s, ctl, tok := newMCPServer(t)
 	rc := &restartCtl{mcpCtl: ctl}
 	s.Ctl = rc
-	book := &fakeBook{list: []ProjectInfo{{ID: "p0a1b2c3d", Name: "harbor", Folders: []string{"/work/harbor"}}}}
+	book := &fakeBook{list: []controller.ProjectInfo{{ID: "p0a1b2c3d", Name: "harbor", Folders: []string{"/work/harbor"}}}}
 	s.Projects = book
 	s.Traffic = traffic.New(time.Now)
 	return s, rc, book, tok
@@ -53,7 +54,7 @@ func TestToolCommands(t *testing.T) {
 	}
 	bare, rc, book, _ := toolDeck(t)
 	bare.busOnce.Do(func() { bare.bus = bus.New(nil, nil, nil) })
-	chief := devices.Device{Name: "mcp:chief", Scope: devices.Admin, As: access.Token("chief", "")}
+	chief := devices.Device{Name: "mcp:chief", Scope: access.Admin, As: access.Token("chief", "")}
 	for name, c := range toolCommands {
 		if _, err := mcpToolFuncs[c.tool](bare, chief, c.args); err == nil || !errors.Is(err, bus.ErrNoHandler) {
 			t.Errorf("%s doesn't go through the bus: %v", name, err)
@@ -142,7 +143,7 @@ func TestToolCallsWriteTheirLines(t *testing.T) {
 	} {
 		s, _, _, _ := toolDeck(t)
 		// An agent-bound token: the lines name the agent, and traffic comes from it.
-		who := devices.Device{Name: "mcp:chief/k3f9a2", Scope: devices.Admin, As: access.Token("chief", "k3f9a2")}
+		who := devices.Device{Name: "mcp:chief/k3f9a2", Scope: access.Admin, As: access.Token("chief", "k3f9a2")}
 		_, err := mcpToolFuncs[c.tool](s, who, c.args)
 		switch {
 		case c.errText == "" && err != nil, c.errText != "" && err == nil:
@@ -176,7 +177,7 @@ func TestToolCallsWriteTheirLines(t *testing.T) {
 // restart_agent answers the controller's result as it is.
 func TestRestartAnswersTheResult(t *testing.T) {
 	s, _, _, _ := toolDeck(t)
-	who := devices.Device{Name: "mcp:chief", Scope: devices.Admin, As: access.Token("chief", "")}
+	who := devices.Device{Name: "mcp:chief", Scope: access.Admin, As: access.Token("chief", "")}
 	text, err := toolRestartAgent(s, who, mcpArgs{"agent_id": "busy", "force": true})
 	if err != nil {
 		t.Fatal(err)

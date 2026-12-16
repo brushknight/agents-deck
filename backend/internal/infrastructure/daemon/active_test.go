@@ -8,10 +8,12 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/herdr"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 )
@@ -30,11 +32,11 @@ func TestRestoreSome(t *testing.T) {
 	t.Cleanup(st.Close) // its delayed save is done before the folder goes
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	dir := t.TempDir()
-	a, err := d.Create(server.CreateOpts{Dir: dir, Tool: "shell"})
+	a, err := d.Create(controller.CreateOpts{Dir: dir, Tool: "shell"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := d.Create(server.CreateOpts{Dir: dir, Tool: "shell"})
+	b, err := d.Create(controller.CreateOpts{Dir: dir, Tool: "shell"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +44,7 @@ func TestRestoreSome(t *testing.T) {
 		t.Fatalf("tmux gives no activity time: %v", act)
 	}
 	was := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
-	st.Update(a, func(e *store.Entry) bool { return e.MarkActive(was) })
+	st.Update(a, func(e *sessions.Entry) bool { return e.MarkActive(was) })
 
 	tmuxtest.EndServer(t, tmux.Socket)
 	d.Adopt()
@@ -50,7 +52,7 @@ func TestRestoreSome(t *testing.T) {
 	if len(res) != 2 {
 		t.Fatalf("results: %+v", res)
 	}
-	byID := map[string]RestoreResult{}
+	byID := map[string]agentsvc.RestoreResult{}
 	for _, r := range res {
 		byID[r.ID] = r
 	}
@@ -75,14 +77,14 @@ func TestRestoreSome(t *testing.T) {
 // output of starting up.
 func TestTmuxActive(t *testing.T) {
 	start := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
-	shell := store.Entry{A: model.Agent{Tool: "shell", StartedAt: start}}
+	shell := sessions.Entry{A: model.Agent{Tool: "shell", StartedAt: start}}
 	if tmuxActive(shell, start.Add(2*time.Second)) {
 		t.Error("a shell's first prompt is not activity")
 	}
 	if !tmuxActive(shell, start.Add(time.Minute)) {
 		t.Error("later output is")
 	}
-	if tmuxActive(store.Entry{A: model.Agent{Tool: "claude", StartedAt: start}}, start.Add(time.Hour)) {
+	if tmuxActive(sessions.Entry{A: model.Agent{Tool: "claude", StartedAt: start}}, start.Add(time.Hour)) {
 		t.Error("Claude agents have a transcript")
 	}
 	if tmuxActive(shell, time.Time{}) {
@@ -92,12 +94,12 @@ func TestTmuxActive(t *testing.T) {
 
 // herdr gives no times: an agent it reports working is active now.
 func TestHerdrWorkingStampsActivity(t *testing.T) {
-	e := &store.Entry{A: model.Agent{Status: model.Idle}}
-	herdrApply(e, herdr.Agent{Status: "idle"}, "", "")
+	e := &sessions.Entry{A: model.Agent{Status: model.Idle}}
+	herdr.ApplyState(e, herdr.Agent{Status: "idle"}, "", "")
 	if !e.A.LastActive.IsZero() {
 		t.Fatal("idle on first sight says nothing about when")
 	}
-	herdrApply(e, herdr.Agent{Status: "working"}, "", "")
+	herdr.ApplyState(e, herdr.Agent{Status: "working"}, "", "")
 	if time.Since(e.A.LastActive) > time.Minute {
 		t.Fatalf("working: last active %v", e.A.LastActive)
 	}

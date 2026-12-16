@@ -25,8 +25,8 @@ func (l layer) String() string {
 }
 
 // folders are the layout. A package gets its layer from the folder it is
-// in, and the rules hold for it strictly: no allowlist entry may name it as
-// the importer. A package in none of them has no layer, and the test fails.
+// in, and the rules hold for it. A package in none of them has no layer,
+// and the test fails.
 var folders = []struct {
 	prefix string
 	layer  layer
@@ -58,8 +58,8 @@ var banned = []string{"net/http", "os/exec", "database/sql"}
 // domain never imports: files, the network and the system sit behind ports.
 var domainBanned = []string{"os", "net", "syscall"}
 
-// renamers may call os.Rename: the one atomic writer. Anywhere else a rename
-// is on the allowlist until its files go through filestore.
+// renamers may call os.Rename: the one atomic writer. Anywhere else state
+// files go through filestore.
 var renamers = []string{"internal/infrastructure/filestore"}
 
 // skipped have no layer: this test itself.

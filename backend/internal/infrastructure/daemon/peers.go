@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 )
@@ -61,7 +61,7 @@ func (d *Daemon) startPeers() {
 }
 
 // peerMessage is claude.PeerMessage: queue it, never block a transcript read.
-func (d *Daemon) peerMessage(e *store.Entry, p claude.Peer) {
+func (d *Daemon) peerMessage(e *sessions.Entry, p claude.Peer) {
 	d.peers.once.Do(func() { go d.countPeers() })
 	select {
 	case d.peers.queue <- peerMsg{to: e.A.ID, p: p}:

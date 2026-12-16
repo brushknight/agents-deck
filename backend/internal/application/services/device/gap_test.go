@@ -9,13 +9,13 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // Only the whole code pairs: not a part of it, not a longer one, not another case.
 func TestOnlyTheWholeCodePairs(t *testing.T) {
 	f := newFixture(t, true)
-	if _, _, err := f.svc.Code("desk-panel", devices.Act); err != nil {
+	if _, _, err := f.svc.Code("desk-panel", access.Act); err != nil {
 		t.Fatal(err)
 	}
 	for _, code := range []string{"code-", "c", "code-1 ", "code-11", "CODE-1", " code-1"} {
@@ -35,7 +35,7 @@ func TestTokenSecretStaysOut(t *testing.T) {
 	var logged bytes.Buffer
 	log.SetOutput(&logged)
 	defer log.SetOutput(os.Stderr)
-	secret, _, err := f.svc.CreateToken("robot", devices.Act)
+	secret, _, err := f.svc.CreateToken("robot", access.Act)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestTokenSecretStaysOut(t *testing.T) {
 // Revoking a token stops it at once.
 func TestRevokedTokenStopsAtOnce(t *testing.T) {
 	f := newFixture(t, true)
-	secret, _, err := f.svc.CreateToken("robot", devices.Act)
+	secret, _, err := f.svc.CreateToken("robot", access.Act)
 	if err != nil {
 		t.Fatal(err)
 	}

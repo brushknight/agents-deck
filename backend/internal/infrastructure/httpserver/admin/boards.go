@@ -25,50 +25,6 @@ import (
 // job, are the desk's (infrastructure/boarddesk), which reads Deck Link
 // through its port (ports/out/boardlink).
 
-// The pages' shapes and states, as the CLI and the tests read them.
-type (
-	PortRow        = boarddesk.PortRow
-	Identity       = boarddesk.Identity
-	DeviceRow      = boarddesk.DeviceRow
-	WifiRow        = boarddesk.WifiRow
-	Pending        = boarddesk.Pending
-	UplinkRow      = boarddesk.UplinkRow
-	FirmwareStatus = boarddesk.FirmwareStatus
-	FileUpload     = boarddesk.FileUpload
-	BuildList      = boarddesk.BuildList
-	// OTASource is the release catalog as the Deck Link hub reads it for
-	// updates over Wi-Fi.
-	OTASource = boarddesk.OTASource
-)
-
-// Port states.
-const (
-	PortNew        = boarddesk.PortNew
-	PortRegistered = boarddesk.PortRegistered
-	PortConnected  = boarddesk.PortConnected
-	PortBusy       = boarddesk.PortBusy
-	PortFlashing   = boarddesk.PortFlashing
-	PortUnplugged  = boarddesk.PortUnplugged
-	PortIgnored    = boarddesk.PortIgnored
-	PortOther      = boarddesk.PortOther
-)
-
-// Firmware status states, and where an update comes from.
-const (
-	FwUpdate      = boarddesk.FwUpdate
-	FwCurrent     = boarddesk.FwCurrent
-	FwNewer       = boarddesk.FwNewer
-	FwOwn         = boarddesk.FwOwn
-	FwNoKey       = boarddesk.FwNoKey
-	FwLocal       = boarddesk.FwLocal
-	FwError       = boarddesk.FwError
-	FwUnlisted    = boarddesk.FwUnlisted
-	FwUnknown     = boarddesk.FwUnknown
-	FwChecking    = boarddesk.FwChecking
-	SourceRelease = boarddesk.SourceRelease
-	SourceLocal   = boarddesk.SourceLocal
-)
-
 // boards is the desk behind the pages, made at first use.
 func (a *Admin) boards() *boarddesk.Desk {
 	a.deskOnce.Do(func() { a.desk = boarddesk.New(boardHost{a}) })
@@ -154,9 +110,9 @@ func (a *Admin) FirmwareChanged(j boardlink.FirmwareJob) { a.boards().FirmwareCh
 // Labels are the names given to devices in Settings, by device id.
 func (a *Admin) Labels() map[string]string { return a.boards().Labels() }
 
-func (a *Admin) deviceRows() []DeviceRow { return a.boards().DeviceRows() }
+func (a *Admin) deviceRows() []boarddesk.DeviceRow { return a.boards().DeviceRows() }
 
-func (a *Admin) portRows() []PortRow { return a.boards().PortRows() }
+func (a *Admin) portRows() []boarddesk.PortRow { return a.boards().PortRows() }
 
 // devices is the device service over the page's registry and tokens. The
 // page signs no certificates (pairing goes through the deck's listener),

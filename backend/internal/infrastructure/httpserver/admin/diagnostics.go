@@ -32,14 +32,10 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/logfile"
 )
 
-// Diagnostics is GET /admin/v1/diagnostics (services/diagnostics): the
-// report behind Copy a report, and the tail of the log.
-type Diagnostics = diagsvc.Diagnostics
-
 // diagnostics asks the diagnostics query, as the caller the listener
 // checked. It works on this computer only.
 func (a *Admin) diagnostics(w http.ResponseWriter, r *http.Request) {
-	d, err := bus.Ask[diagnosticsget.DiagnosticsGetQuery, Diagnostics](r.Context(), a.queries(),
+	d, err := bus.Ask[diagnosticsget.DiagnosticsGetQuery, diagsvc.Diagnostics](r.Context(), a.queries(),
 		diagnosticsget.DiagnosticsGetQuery{Caller: a.caller(r)})
 	if err != nil {
 		writeQueryErr(w, err)

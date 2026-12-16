@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // buildRoundSim compiles the round boards' host program
@@ -91,7 +91,7 @@ func TestRoundBoardAnswersThroughTheDeck(t *testing.T) {
 					approved = true
 					go func() {
 						_ = srv.Devices.Approve(tc.name)
-						_ = srv.Devices.SetScope(tc.name, devices.Act)
+						_ = srv.Devices.SetScope(tc.name, access.Act)
 					}()
 				}
 			}

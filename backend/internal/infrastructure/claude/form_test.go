@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -27,7 +27,7 @@ func keys(p *model.Prompt) string {
 
 // answer types a deck key into the open form, as the daemon does once it has
 // sent the keys FormKeys gives.
-func answer(t *testing.T, e *store.Entry, key string) FormDone {
+func answer(t *testing.T, e *sessions.Entry, key string) FormDone {
 	t.Helper()
 	f := ActiveForm(e)
 	if f == nil {
@@ -40,7 +40,7 @@ func answer(t *testing.T, e *store.Entry, key string) FormDone {
 }
 
 func TestFormWalk(t *testing.T) {
-	e := &store.Entry{}
+	e := &sessions.Entry{}
 	Apply(e, ev("PreToolUse", "tool", "AskUserQuestion", "input", formInput))
 	p := e.A.Waiting
 	if e.A.Status != model.Waiting || p == nil || p.Kind != "question" || p.Title != "which color?" ||
@@ -91,7 +91,7 @@ func TestFormWalk(t *testing.T) {
 }
 
 func TestFormCancel(t *testing.T) {
-	e := &store.Entry{}
+	e := &sessions.Entry{}
 	Apply(e, ev("PreToolUse", "tool", "AskUserQuestion", "input",
 		`{"questions":[{"question":"Which pets?","multiSelect":true,"options":[{"label":"Cat"},{"label":"Dog"}]}]}`))
 	if p := e.A.Waiting; p == nil || p.Context != "question 1 of 1 · pick any" || keys(p) != "1=Cat | 2=Dog | 3=next — review your answers" {
@@ -107,7 +107,7 @@ func TestFormCancel(t *testing.T) {
 }
 
 func TestSingleQuestionIsNoForm(t *testing.T) {
-	e := &store.Entry{}
+	e := &sessions.Entry{}
 	Apply(e, ev("PreToolUse", "tool", "AskUserQuestion", "input", `{"questions":[{"question":"A?","options":[{"label":"x"},{"label":"y"}]}]}`))
 	if e.Form != nil || e.A.Waiting == nil || e.A.Waiting.Context != "question · 1 of 1" {
 		t.Fatalf("one pick-one question is answered with one key: %+v %+v", e.Form, e.A.Waiting)
@@ -115,7 +115,7 @@ func TestSingleQuestionIsNoForm(t *testing.T) {
 }
 
 func TestFormClosesWithTheTool(t *testing.T) {
-	e := &store.Entry{}
+	e := &sessions.Entry{}
 	Apply(e, ev("PreToolUse", "tool", "AskUserQuestion", "input", formInput))
 	Apply(e, ev("PostToolUse", "tool", "AskUserQuestion"))
 	if e.Form != nil || ActiveForm(e) != nil {
@@ -125,7 +125,7 @@ func TestFormClosesWithTheTool(t *testing.T) {
 
 func TestPromptForKeepsFormsInTheTerminal(t *testing.T) {
 	// Apps that run agents (Orca, herdr, cmux) type keys their own way: no form there.
-	e := &store.Entry{}
+	e := &sessions.Entry{}
 	p := PromptFor(e, "AskUserQuestion", []byte(formInput))
 	if p.Kind != "input" || len(p.Options) != 0 || e.Form != nil {
 		t.Fatalf("%+v", p)
@@ -181,7 +181,7 @@ Ready to submit your answers?
 `
 
 func TestSyncFormFollowsTheTerminal(t *testing.T) {
-	e := &store.Entry{}
+	e := &sessions.Entry{}
 	Apply(e, ev("PreToolUse", "tool", "AskUserQuestion", "input", formInput))
 	first := e.A.Waiting.ID
 	if SyncForm(e, "no form on screen yet") {
@@ -211,7 +211,7 @@ func TestSyncFormFollowsTheTerminal(t *testing.T) {
 }
 
 func TestScreenFormPrompt(t *testing.T) {
-	e := &store.Entry{}
+	e := &sessions.Entry{}
 	if ScreenFormPrompt(e, "❯ 1. Yes\n  2. No") != nil {
 		t.Fatal("no tab row: not a form")
 	}

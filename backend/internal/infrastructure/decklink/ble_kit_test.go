@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 )
 
@@ -48,7 +48,7 @@ func TestFirmwareKitOverBluetoothSocket(t *testing.T) {
 		case strings.HasPrefix(l, "welcome ") && strings.Contains(l, "approved=0"):
 			go func() {
 				_ = srv.Devices.Approve(name)
-				_ = srv.Devices.SetScope(name, devices.Act)
+				_ = srv.Devices.SetScope(name, access.Act)
 			}()
 		}
 	}, "--ble", sock, "--store", t.TempDir(), "--mtu", "23", "--seconds", "3")

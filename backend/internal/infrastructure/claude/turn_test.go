@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -105,7 +105,7 @@ func TestTailReplayKeepsAFinishedTurnIdle(t *testing.T) {
 		prompt(old.Add(time.Hour), "and the docs"),
 		finalReply(old.Add(time.Hour+time.Minute), "m3"),
 	)
-	e := &store.Entry{Transcript: path}
+	e := &sessions.Entry{Transcript: path}
 	e.SetStatus(model.Idle) // as the store kept it
 	tailOf(e)
 	if e.A.Status != model.Idle {
@@ -114,7 +114,7 @@ func TestTailReplayKeepsAFinishedTurnIdle(t *testing.T) {
 
 	// The same, for an agent the store kept in error: it recovered long ago,
 	// and its turn is over.
-	e = &store.Entry{Transcript: path}
+	e = &sessions.Entry{Transcript: path}
 	e.SetStatus(model.Error)
 	tailOf(e)
 	if e.A.Status != model.Idle || e.A.Error != nil {
@@ -126,7 +126,7 @@ func TestTailAPIErrorWhileWatching(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	now := time.Now()
 	writeTo(t, path, prompt(now, "go"), toolCall(now, "m1", "Read"))
-	e := &store.Entry{Transcript: path}
+	e := &sessions.Entry{Transcript: path}
 	e.SetStatus(model.Running)
 	tailOf(e)
 
@@ -142,7 +142,7 @@ func TestTailAPIErrorWhileWatching(t *testing.T) {
 		t.Fatalf("recovered mid-turn: %s", e.A.Status)
 	}
 	// A transcript read in one go that ends on an error shows the error.
-	other := &store.Entry{Transcript: path}
+	other := &sessions.Entry{Transcript: path}
 	appendLines(t, path, apiError(now))
 	tailOf(other)
 	if other.A.Status != model.Error {
@@ -155,7 +155,7 @@ func TestTailAPIErrorWhileWatching(t *testing.T) {
 // once the compaction is done.
 func TestCompactionBetweenTurns(t *testing.T) {
 	for _, end := range []string{"hook", "transcript"} {
-		e := &store.Entry{}
+		e := &sessions.Entry{}
 		e.SetStatus(model.Idle)
 		Apply(e, Event{Name: "PreCompact", Trigger: "auto"})
 		if e.A.Status != model.Running || e.A.Activity == nil || e.A.Activity.Tool != CompactTool {
@@ -175,7 +175,7 @@ func TestCompactionBetweenTurns(t *testing.T) {
 	}
 
 	// Shown running only because subagents were writing: still between turns.
-	e := &store.Entry{Background: true}
+	e := &sessions.Entry{Background: true}
 	e.SetStatus(model.Running)
 	Apply(e, Event{Name: "PreCompact", Trigger: "auto"})
 	Apply(e, Event{Name: "SessionStart", Source: "compact"})
@@ -184,7 +184,7 @@ func TestCompactionBetweenTurns(t *testing.T) {
 	}
 
 	// In the middle of a turn the turn goes on (see TestCompaction too).
-	e = &store.Entry{}
+	e = &sessions.Entry{}
 	Apply(e, ev("UserPromptSubmit", "prompt", "go"))
 	Apply(e, Event{Name: "PreCompact", Trigger: "auto"})
 	Apply(e, Event{Name: "SessionStart", Source: "compact"})
@@ -262,15 +262,15 @@ func TestSettle(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	now := time.Now()
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
-	agent := func(status model.Status, since time.Duration) *store.Entry {
-		e := &store.Entry{Transcript: path}
+	agent := func(status model.Status, since time.Duration) *sessions.Entry {
+		e := &sessions.Entry{Transcript: path}
 		e.SetStatus(status)
 		e.A.StatusSince = ago(since)
 		return e
 	}
 	cases := []struct {
 		name   string
-		e      *store.Entry
+		e      *sessions.Entry
 		lines  []string
 		settle bool
 	}{
@@ -288,17 +288,17 @@ func TestSettle(t *testing.T) {
 			[]string{prompt(ago(10*time.Minute), "go"), finalReply(ago(5*time.Second), "m1")}, false},
 		{"just prompted: the prompt isn't in the transcript yet", agent(model.Running, 5*time.Second),
 			[]string{finalReply(ago(time.Hour), "m0")}, false},
-		{"compacting between turns", func() *store.Entry {
+		{"compacting between turns", func() *sessions.Entry {
 			e := agent(model.Running, time.Minute)
 			e.A.Activity = &model.Activity{Tool: CompactTool}
 			return e
 		}(), []string{finalReply(ago(time.Hour), "m0")}, false},
-		{"a compaction that never reported its end", func() *store.Entry {
+		{"a compaction that never reported its end", func() *sessions.Entry {
 			e := agent(model.Running, time.Hour)
 			e.A.Activity = &model.Activity{Tool: CompactTool}
 			return e
 		}(), append([]string{finalReply(ago(2*time.Hour), "m0")}, idleCompaction(ago(time.Hour))...), true},
-		{"running only for its subagents", func() *store.Entry {
+		{"running only for its subagents", func() *sessions.Entry {
 			e := agent(model.Running, time.Hour)
 			e.Background = true
 			return e
@@ -326,7 +326,7 @@ func TestSettle(t *testing.T) {
 			t.Errorf("%s: status moved to %s", c.name, c.e.A.Status)
 		}
 	}
-	if Settle(&store.Entry{A: model.Agent{Status: model.Running}}, now) {
+	if Settle(&sessions.Entry{A: model.Agent{Status: model.Running}}, now) {
 		t.Error("no transcript: nothing to go by")
 	}
 }

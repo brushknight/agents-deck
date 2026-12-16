@@ -10,13 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // Apply moves the entry to the event's status, with what SetStatus clears.
 func TestApply(t *testing.T) {
-	e := &Entry{A: model.Agent{ID: "k3f9a2", Status: model.Waiting, Waiting: &model.Prompt{ID: "p1"},
+	e := &sessions.Entry{A: model.Agent{ID: "k3f9a2", Status: model.Waiting, Waiting: &model.Prompt{ID: "p1"},
 		Error: &model.ErrInfo{Message: "overloaded"}, Activity: &model.Activity{Tool: "Edit"}}}
 	before := time.Now()
 	e.Apply(agent.Working)

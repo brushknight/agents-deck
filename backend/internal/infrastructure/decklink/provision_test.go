@@ -14,10 +14,12 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
@@ -74,7 +76,7 @@ func plugIn(t *testing.T, m *Manager, boardID string, startSSID string, try func
 	t.Helper()
 	deckEnd, boardEnd := net.Pipe()
 	ctx, cancel := context.WithCancel(context.Background())
-	s := m.portSession(deckEnd, PortConfig{Path: testPort})
+	s := m.portSession(deckEnd, boardlink.PortConfig{Path: testPort})
 	s.RecheckEvery, s.Debounce = 50*time.Millisecond, 20*time.Millisecond
 	done := make(chan struct{})
 	go func() { _ = s.Run(ctx); close(done) }()
@@ -163,13 +165,13 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-func boardLink(hub *Hub, name string) LinkInfo {
+func boardLink(hub *Hub, name string) boardlink.LinkInfo {
 	for _, l := range hub.Links() {
 		if l.Board == name {
 			return l
 		}
 	}
-	return LinkInfo{}
+	return boardlink.LinkInfo{}
 }
 
 // The whole chain with no commands: a new board plugged into a registered
@@ -196,7 +198,7 @@ func TestUSBBoardProvisionsItself(t *testing.T) {
 	}
 	name := hub(m).Links()[0].Board
 	d, _ := srv.Devices.Get(name)
-	if !d.Approved || d.Scope != devices.Act || d.CertSerial == "" {
+	if !d.Approved || d.Scope != access.Act || d.CertSerial == "" {
 		t.Fatalf("registry: %+v", d)
 	}
 	waitFor(t, func() bool { return boardLink(hub(m), name).DefaultWifi == "default lab: ok" })
@@ -316,7 +318,7 @@ func TestUSBAutoApproveLimits(t *testing.T) {
 	srv, m, wd, _ := provisionDeck(t)
 	_ = wd.Set("lab", "s3cret-pass")
 
-	if err := srv.Devices.SetAutoApprove(false, devices.Act); err != nil {
+	if err := srv.Devices.SetAutoApprove(false, access.Act); err != nil {
 		t.Fatal(err)
 	}
 	b, unplug := plugIn(t, m, "AA:BB:CC:00:04:04", "", works)
@@ -333,18 +335,18 @@ func TestUSBAutoApproveLimits(t *testing.T) {
 	unplug()
 	// The setting persists with the registry.
 	r2 := &devices.Registry{Path: srv.Devices.Path, Files: filestore.JSON{}}
-	if s := r2.Settings().AutoApprove; s.USB || s.Scope != devices.Act {
+	if s := r2.Settings().AutoApprove; s.USB || s.Scope != access.Act {
 		t.Fatalf("settings after reload: %+v", s)
 	}
-	if err := srv.Devices.SetAutoApprove(true, devices.Admin); err == nil {
+	if err := srv.Devices.SetAutoApprove(true, access.Admin); err == nil {
 		t.Fatal("admin by auto-approval")
 	}
-	_ = srv.Devices.SetAutoApprove(true, devices.View)
+	_ = srv.Devices.SetAutoApprove(true, access.View)
 
 	// Now on: the waiting board is approved when it says Hello again, with scope view.
 	b2, unplug2 := plugIn(t, m, "AA:BB:CC:00:04:04", "", works)
 	waitFor(t, func() bool { d, _ := srv.Devices.Get(name); return d.Approved })
-	if d, _ := srv.Devices.Get(name); d.Scope != devices.View {
+	if d, _ := srv.Devices.Get(name); d.Scope != access.View {
 		t.Fatalf("scope %s", d.Scope)
 	}
 	_ = b2
@@ -366,7 +368,7 @@ func TestUSBAutoApproveLimits(t *testing.T) {
 		set  func(s *Session)
 	}{
 		{"sim", func(s *Session) {}},
-		{"wifi", func(s *Session) { s.Transport, s.USBPort = OverWifi, testPort }},
+		{"wifi", func(s *Session) { s.Transport, s.USBPort = boardlink.OverWifi, testPort }},
 	} {
 		deckEnd, boardEnd := net.Pipe()
 		ctx, cancel := context.WithCancel(context.Background())
@@ -387,8 +389,8 @@ func TestUSBAutoApproveLimits(t *testing.T) {
 // The manager's sessions are the USB ones.
 func TestPortSessionIsUSB(t *testing.T) {
 	m := &Manager{Hub: &Hub{}, Wifi: &WifiDefault{}}
-	s := m.portSession(nil, PortConfig{Path: testPort})
-	if s.USBPort != testPort || s.Wifi != m.Wifi || s.Transport != OverSerial || s.Hub != m.Hub {
+	s := m.portSession(nil, boardlink.PortConfig{Path: testPort})
+	if s.USBPort != testPort || s.Wifi != m.Wifi || s.Transport != boardlink.OverSerial || s.Hub != m.Hub {
 		t.Fatalf("%+v", s)
 	}
 }

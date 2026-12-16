@@ -10,22 +10,23 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 )
 
 // list globs the callout devices and asks ioreg (no cgo, no port opened)
 // which USB device each belongs to.
-func list() ([]Info, error) {
+func list() ([]serialports.Info, error) {
 	paths, err := filepath.Glob("/dev/cu.*")
 	if err != nil {
 		return nil, err
 	}
 	usb := usbIDs(paths)
-	out := make([]Info, 0, len(paths))
+	out := make([]serialports.Info, 0, len(paths))
 	for _, p := range paths {
 		info, ok := usb[p]
 		if !ok {
-			info = Info{}
+			info = serialports.Info{}
 		}
 		info.Path = p
 		out = append(out, info)
@@ -41,17 +42,17 @@ func list() ([]Info, error) {
 var ioregCache struct {
 	sync.Mutex
 	key string
-	ids map[string]Info
+	ids map[string]serialports.Info
 }
 
-func usbIDs(paths []string) map[string]Info {
+func usbIDs(paths []string) map[string]serialports.Info {
 	key := devicesKey(paths, os.Stat)
 	ioregCache.Lock()
 	defer ioregCache.Unlock()
 	if ioregCache.ids != nil && key == ioregCache.key {
 		return ioregCache.ids
 	}
-	usb := map[string]Info{}
+	usb := map[string]serialports.Info{}
 	out, err := proc.Output(5*time.Second, "/usr/sbin/ioreg", "-r", "-c", "IOUSBHostDevice", "-l")
 	if err == nil {
 		usb = parseIoreg(string(out))

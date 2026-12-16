@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
 )
 
@@ -46,10 +47,10 @@ func TestMapAPI(t *testing.T) {
 			t.Errorf("drag lost: %+v", n)
 		}
 	}
-	if code, _ := asDevice(s, devices.Device{Name: "panel", Scope: devices.Act}, "PUT", "/v1/map/positions", []byte(`{"zoom": 2}`)); code != 204 {
+	if code, _ := asDevice(s, devices.Device{Name: "panel", Scope: access.Act}, "PUT", "/v1/map/positions", []byte(`{"zoom": 2}`)); code != 204 {
 		t.Errorf("act scope: %d", code)
 	}
-	if code, _ := asDevice(s, devices.Device{Name: "viewer", Scope: devices.View}, "PUT", "/v1/map/positions", []byte(`{"zoom": 2}`)); code != 403 {
+	if code, _ := asDevice(s, devices.Device{Name: "viewer", Scope: access.View}, "PUT", "/v1/map/positions", []byte(`{"zoom": 2}`)); code != 403 {
 		t.Errorf("view scope: %d", code)
 	}
 	for _, body := range []string{`{"nodes": {"low1": {"x": 9e9, "y": 0}}}`, `{"view": "Desk"}`, `{"zoom": 99}`} {

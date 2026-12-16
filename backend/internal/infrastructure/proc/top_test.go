@@ -1,6 +1,8 @@
 package proc
 
 import (
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/cpumeter"
+	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 	"reflect"
 	"testing"
 )
@@ -58,17 +60,17 @@ func TestProgramName(t *testing.T) {
 // its helpers); idle programs are left out. Percent is of the whole
 // machine (10 cores here).
 func TestGroupCPU(t *testing.T) {
-	agents := []AgentTerminal{
+	agents := []cpuguard.Terminal{
 		{TTY: "/dev/ttys003", ID: "a1", Title: "fix the login page"},
 		{TTY: "/dev/ttys004", ID: "a2", Title: "write the docs"},
 		{TTY: "/dev/ttys011", ID: "a3", Title: "gone quiet"},
 	}
 	got := groupCPU(parsePS(psFixture), agents, 600, 10, 10)
-	want := []CPUUser{
+	want := []cpumeter.User{
 		{Kind: "agent", Name: "fix the login page", Agent: "a1", Percent: 10, Processes: 5,
-			Commands: []Command{{Name: "go", Percent: 5}, {Name: "claude", Percent: 3}, {Name: "compile", Percent: 2}}},
+			Commands: []cpumeter.Command{{Name: "go", Percent: 5}, {Name: "claude", Percent: 3}, {Name: "compile", Percent: 2}}},
 		{Kind: "program", Name: "Example Browser", Percent: 6, Processes: 2},
-		{Kind: "agent", Name: "write the docs", Agent: "a2", Percent: 0.8, Processes: 1, Commands: []Command{{Name: "claude", Percent: 0.8}}},
+		{Kind: "agent", Name: "write the docs", Agent: "a2", Percent: 0.8, Processes: 1, Commands: []cpumeter.Command{{Name: "claude", Percent: 0.8}}},
 		{Kind: "program", Name: "zsh", Percent: 0.5, Processes: 1},
 		{Kind: "deck", Name: "agents deck", Percent: 0.4, Processes: 3},
 	}
@@ -93,14 +95,14 @@ func TestParseProcesses(t *testing.T) {
   501   500 ??        20.0 Sun Nov 22 09:00:00 2026     /Applications/Example App.app/Contents/MacOS/Example App
   bad line
 `)
-	want := []PS{
+	want := []cpuguard.Process{
 		{PID: 700, PPID: 690, TTY: "ttys003", CPU: 30, Start: "Mon Nov 23 10:04:05 2026", Comm: "claude"},
 		{PID: 501, PPID: 500, TTY: "??", CPU: 20, Start: "Sun Nov 22 09:00:00 2026", Comm: "/Applications/Example App.app/Contents/MacOS/Example App"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v", got)
 	}
-	if !IsDeck(5, 1, "/usr/local/bin/agentctl", 9) || !IsDeck(9, 1, "x", 9) || !IsDeck(5, 9, "iostat", 9) || IsDeck(5, 1, "claude", 9) {
+	if !cpuguard.IsDeck(5, 1, "/usr/local/bin/agentctl", 9) || !cpuguard.IsDeck(9, 1, "x", 9) || !cpuguard.IsDeck(5, 9, "iostat", 9) || cpuguard.IsDeck(5, 1, "claude", 9) {
 		t.Error("IsDeck")
 	}
 }

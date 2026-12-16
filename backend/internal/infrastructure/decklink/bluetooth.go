@@ -18,7 +18,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/audit"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/services/device"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	carrier "github.com/brushknight/agents-deck/backend/internal/infrastructure/ble"
 )
 
@@ -206,7 +208,7 @@ func (u *Uplinks) reconcile(ctx context.Context) {
 			}
 		case !d.Active():
 			r.cancel()
-		case !UplinkAllowed(d, OverBLE) || u.Hub.Preferred(d.Name, OverBLE, d.Uplink) != "":
+		case !boardlink.UplinkAllowed(d, boardlink.OverBLE) || u.Hub.Preferred(d.Name, boardlink.OverBLE, d.Uplink) != "":
 			r.cancel() // its preference leaves Bluetooth out, or a better uplink is in use
 		}
 	}
@@ -224,7 +226,7 @@ func (u *Uplinks) reconcile(ctx context.Context) {
 		if u.runs[id] != nil || !d.Active() || time.Now().Before(u.retry[id]) {
 			continue
 		}
-		if !UplinkAllowed(d, OverBLE) || u.Hub.Preferred(d.Name, OverBLE, d.Uplink) != "" {
+		if !boardlink.UplinkAllowed(d, boardlink.OverBLE) || u.Hub.Preferred(d.Name, boardlink.OverBLE, d.Uplink) != "" {
 			continue
 		}
 		start = append(start, d)
@@ -310,7 +312,7 @@ func (u *Uplinks) session(ctx context.Context, r *run, st Conn, deck bleDeck) {
 		name = r.id
 	}
 	s := NewSession(deck, st, name+"@ble")
-	s.Hub, s.Transport, s.Where, s.IdleTimeout = u.Hub, OverBLE, "bluetooth", NetworkIdle
+	s.Hub, s.Transport, s.Where, s.IdleTimeout = u.Hub, boardlink.OverBLE, "bluetooth", NetworkIdle
 	if u.Hub != nil {
 		s.Wifi = u.Hub.Wifi // a board paired with its passkey is in hand: it may get the default network
 	}
@@ -342,7 +344,7 @@ type bleDeck struct {
 }
 
 type adding struct {
-	scope devices.Scope
+	scope access.Scope
 	hello chan devices.Device
 }
 
@@ -384,9 +386,9 @@ func (b bleDeck) Board(boardID, typ, firmware string) (devices.Device, error) {
 
 func viaWords(t string) string {
 	switch t {
-	case OverSerial:
+	case boardlink.OverSerial:
 		return "USB"
-	case OverWifi:
+	case boardlink.OverWifi:
 		return "Wi-Fi"
 	}
 	return t
@@ -394,7 +396,7 @@ func viaWords(t string) string {
 
 // bind makes d one of your boards over Bluetooth with the identifier of r
 // (the device service binds, approves and audits it), and r its run.
-func (u *Uplinks) bind(d devices.Device, r *run, scope devices.Scope, how string) (devices.Device, error) {
+func (u *Uplinks) bind(d devices.Device, r *run, scope access.Scope, how string) (devices.Device, error) {
 	nd, err := u.devices().AddBluetooth(d, r.id, scope, how)
 	if err != nil {
 		return d, err
@@ -410,7 +412,7 @@ func (u *Uplinks) bind(d devices.Device, r *run, scope devices.Scope, how string
 // confirms the Bluetooth link: the board reported a secure central there
 // since the attempt began. ok is false while it hasn't (or it has no such
 // session; via says which).
-func (u *Uplinks) confirmed(boardID string, r *run, since time.Time, scope devices.Scope) (d devices.Device, via string, ok bool, err error) {
+func (u *Uplinks) confirmed(boardID string, r *run, since time.Time, scope access.Scope) (d devices.Device, via string, ok bool, err error) {
 	d, found := u.Devices.ByBoardID(boardID)
 	if !found {
 		return d, "", false, nil
@@ -443,7 +445,7 @@ var AddTimeout = 3 * time.Minute
 //
 // A revoked board is refused: approve it first. Stages: connect, passkey (only
 // when the board is in setup), connected, done.
-func (u *Uplinks) Add(ctx context.Context, id string, scope devices.Scope, prog bluetooth.Progress) (devices.Device, error) {
+func (u *Uplinks) Add(ctx context.Context, id string, scope access.Scope, prog bluetooth.Progress) (devices.Device, error) {
 	if prog == nil {
 		prog = func(string, string) {}
 	}
@@ -646,11 +648,11 @@ func (u *Uplinks) State(d devices.Device) bluetooth.LinkState {
 	if r != nil {
 		return ls
 	}
-	if !UplinkAllowed(d, OverBLE) {
+	if !boardlink.UplinkAllowed(d, boardlink.OverBLE) {
 		ls.State = "not used"
 		return ls
 	}
-	if uses := u.Hub.Preferred(d.Name, OverBLE, d.Uplink); uses != "" {
+	if uses := u.Hub.Preferred(d.Name, boardlink.OverBLE, d.Uplink); uses != "" {
 		ls.State, ls.Uses = "standing by", uses
 		return ls
 	}

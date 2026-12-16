@@ -17,27 +17,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 )
 
-// The rules, under the names this package has always had (domain/hats).
-var (
-	Shapes = hats.Shapes
-	Colors = hats.Colors
-)
-
-// None is the shape for "no hat".
-const None = hats.None
-
-// Override is a manual choice for one folder.
-type Override = hats.Override
-
-// Auto picks the hat for a working folder (hats.Auto).
-func Auto(folder string) model.Hat { return hats.Auto(folder) }
-
-// Clean normalizes a folder key (hats.Clean).
-func Clean(folder string) string { return hats.Clean(folder) }
-
-// Validate checks a shape and colour (hats.Validate).
-func Validate(shape, color string) error { return hats.Validate(shape, color) }
-
 // Book holds the overrides from config.json, re-read when the file changes.
 type Book struct {
 	Path string // config.json
@@ -45,7 +24,7 @@ type Book struct {
 	mu    sync.Mutex
 	mtime time.Time
 	size  int64
-	over  map[string]Override
+	over  map[string]hats.Override
 }
 
 // config is config.json's one owner in this process.
@@ -63,15 +42,15 @@ func (b *Book) For(folder string) *model.Hat {
 func (b *Book) HatFor(cwd string) *model.Hat { return b.For(cwd) }
 
 // Overrides returns a copy of every manual choice, by folder.
-func (b *Book) Overrides() map[string]Override {
-	out := map[string]Override{}
+func (b *Book) Overrides() map[string]hats.Override {
+	out := map[string]hats.Override{}
 	for k, v := range b.overrides() {
 		out[k] = v
 	}
 	return out
 }
 
-func (b *Book) overrides() map[string]Override {
+func (b *Book) overrides() map[string]hats.Override {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	st, err := os.Stat(b.Path)
@@ -83,7 +62,7 @@ func (b *Book) overrides() map[string]Override {
 		return b.over
 	}
 	var c struct {
-		Hats map[string]Override `json:"hats"`
+		Hats map[string]hats.Override `json:"hats"`
 	}
 	if raw, err := os.ReadFile(b.Path); err == nil {
 		_ = json.Unmarshal(raw, &c)
@@ -100,7 +79,7 @@ func (b *Book) Set(folder, shape, color string, auto bool) error {
 		return err
 	}
 	err := b.config().Edit(func(cfg map[string]any) error {
-		all := map[string]Override{}
+		all := map[string]hats.Override{}
 		configfile.Decode(cfg, "hats", &all)
 		all = hats.Set(all, folder, shape, color, auto) // "hats": null reads as none
 		if len(all) == 0 {

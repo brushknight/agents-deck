@@ -6,19 +6,15 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/systemget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
 	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
 )
 
-// System is GET /admin/v1/system: what the tray app's status line shows
-// (services/diagnostics, status.go). Keep the shape: the tray app reads
-// exactly these keys.
-type System = diagsvc.System
-
 // SystemNow is the status line's numbers, as this computer sees them.
-func (a *Admin) SystemNow() System { return diagsvc.StatusOf(statusFacts{a}.Status()) }
+func (a *Admin) SystemNow() diagsvc.System { return diagsvc.StatusOf(statusFacts{a}.Status()) }
 
 // system asks the status line's query, as the caller the listener checked.
 func (a *Admin) system(w http.ResponseWriter, r *http.Request) {
-	if s, ok := ask[systemget.SystemGetQuery, System](a, w, r, systemget.SystemGetQuery{Caller: a.caller(r)}); ok {
+	if s, ok := ask[systemget.SystemGetQuery, diagsvc.System](a, w, r, systemget.SystemGetQuery{Caller: a.caller(r)}); ok {
 		writeJSON(w, http.StatusOK, s)
 	}
 }
@@ -50,7 +46,7 @@ func (x statusFacts) Status() deckfacts.Status {
 // statusBoard is a board's row as the status line counts it: its state,
 // whether it is online, whether an update is offered for it, and its
 // firmware status.
-func statusBoard(d DeviceRow) deckfacts.StatusBoard {
+func statusBoard(d boarddesk.DeviceRow) deckfacts.StatusBoard {
 	b := deckfacts.StatusBoard{State: d.State, Online: d.Online, Offered: d.Update != nil}
 	if d.Status != nil {
 		b.Firmware = d.Status.State

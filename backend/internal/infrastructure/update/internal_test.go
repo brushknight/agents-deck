@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"crypto/ed25519"
 	"encoding/base64"
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,7 +58,7 @@ func TestSignVerify(t *testing.T) {
 	if err := Verify(pk, data, []byte("bm90IGEgc2lnbmF0dXJl\n")); err == nil {
 		t.Fatal("garbage verified")
 	}
-	if err := Verify(nil, data, sig); err != ErrNoReleaseKey {
+	if err := Verify(nil, data, sig); err != updaterule.ErrNoReleaseKey {
 		t.Fatalf("no key: %v", err)
 	}
 	if _, err := ParsePublicKey("AAAA"); err == nil {
@@ -92,11 +93,11 @@ func TestVersions(t *testing.T) {
 	}
 	for i := range order {
 		for j := range order {
-			a, err := ParseVersion(order[i])
+			a, err := updaterule.ParseVersion(order[i])
 			if err != nil {
 				t.Fatal(err)
 			}
-			b, _ := ParseVersion(order[j])
+			b, _ := updaterule.ParseVersion(order[j])
 			want := 0
 			if i < j {
 				want = -1
@@ -108,22 +109,22 @@ func TestVersions(t *testing.T) {
 			}
 		}
 	}
-	if v, _ := ParseVersion("1.2.3+build.5"); v.Compare(Version{Major: 1, Minor: 2, Patch: 3}) != 0 {
+	if v, _ := updaterule.ParseVersion("1.2.3+build.5"); v.Compare(updaterule.Version{Major: 1, Minor: 2, Patch: 3}) != 0 {
 		t.Error("build metadata counts")
 	}
 	for _, bad := range []string{"", "dev", "1.2", "1.2.3.4", "01.2.3", "1.2.3-", "1.2.3-01", "1.2.x"} {
-		if _, err := ParseVersion(bad); err == nil {
+		if _, err := updaterule.ParseVersion(bad); err == nil {
 			t.Errorf("parsed %q", bad)
 		}
 	}
-	if !Newer("0.2.0", "0.2.0-rc.1") || Newer("0.2.0-rc.1", "0.2.0") || Newer("0.1.9", "0.2.0") || Newer("0.2.0", "dev") {
+	if !updaterule.Newer("0.2.0", "0.2.0-rc.1") || updaterule.Newer("0.2.0-rc.1", "0.2.0") || updaterule.Newer("0.1.9", "0.2.0") || updaterule.Newer("0.2.0", "dev") {
 		t.Error("Newer")
 	}
 	for v, dev := range map[string]bool{
 		"0.2.0": false, "0.2.0-rc.1": false, "dev": true, "": true, "v0.2.0": true,
 		"0.2.0-3-gabc1234": true, "0.2.0-dirty": true, "abc1234": true,
 	} {
-		if IsDevBuild(v) != dev {
+		if updaterule.IsDevBuild(v) != dev {
 			t.Errorf("IsDevBuild(%q) = %v", v, !dev)
 		}
 	}
@@ -131,16 +132,16 @@ func TestVersions(t *testing.T) {
 
 func TestDetectKind(t *testing.T) {
 	cases := []struct{ goos, exe, version, want string }{
-		{"darwin", "/Applications/agents deck.app/Contents/MacOS/agentctl", "0.2.0", KindApp},
-		{"darwin", "/Users/someone/.local/bin/agentctl", "0.2.0", KindArchive},
-		{"darwin", "/Applications/agents deck.app/Contents/MacOS/agentctl", "dev", KindSource},
-		{"linux", "/usr/bin/agentctl", "0.2.0", KindDeb},
-		{"linux", "/opt/agents-deck/agentctl", "0.2.0", KindDeb},
-		{"linux", "/usr/local/bin/agentctl", "0.2.0", KindArchive},
-		{"linux", "/home/someone/.local/bin/agentctl", "0.2.0", KindArchive},
-		{"linux", "/home/someone/.local/bin/agentctl", "v0.2.0-1-gabcdef0", KindSource},
-		{"windows", `C:\Users\someone\AppData\Local\Programs\agents deck\agentctl.exe`, "0.2.0", KindWindows},
-		{"windows", `C:\Users\someone\Downloads\agentctl.exe`, "0.2.0", KindZip},
+		{"darwin", "/Applications/agents deck.app/Contents/MacOS/agentctl", "0.2.0", updaterule.KindApp},
+		{"darwin", "/Users/someone/.local/bin/agentctl", "0.2.0", updaterule.KindArchive},
+		{"darwin", "/Applications/agents deck.app/Contents/MacOS/agentctl", "dev", updaterule.KindSource},
+		{"linux", "/usr/bin/agentctl", "0.2.0", updaterule.KindDeb},
+		{"linux", "/opt/agents-deck/agentctl", "0.2.0", updaterule.KindDeb},
+		{"linux", "/usr/local/bin/agentctl", "0.2.0", updaterule.KindArchive},
+		{"linux", "/home/someone/.local/bin/agentctl", "0.2.0", updaterule.KindArchive},
+		{"linux", "/home/someone/.local/bin/agentctl", "v0.2.0-1-gabcdef0", updaterule.KindSource},
+		{"windows", `C:\Users\someone\AppData\Local\Programs\agents deck\agentctl.exe`, "0.2.0", updaterule.KindWindows},
+		{"windows", `C:\Users\someone\Downloads\agentctl.exe`, "0.2.0", updaterule.KindZip},
 	}
 	old := hasUninstaller
 	hasUninstaller = func(dir string) bool { return dir == `C:\Users\someone\AppData\Local\Programs\agents deck\` }

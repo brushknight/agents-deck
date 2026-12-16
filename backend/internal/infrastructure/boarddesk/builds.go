@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/buildadd"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/buildremove"
@@ -19,6 +20,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
+	rule "github.com/brushknight/agents-deck/backend/internal/domain/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
@@ -44,7 +46,7 @@ func (a *Desk) builds() firmware.Builds {
 
 // localFor is the newest build made here for a board whose firmware says
 // Hello as helloType (board: that board in the release, when it is there).
-func localFor(cat firmware.Catalog, helloType string, board *firmware.Board) *firmware.Board {
+func localFor(cat rule.Catalog, helloType string, board *rule.Board) *rule.Board {
 	if board != nil {
 		if b, ok := cat.Board(board.Board); ok {
 			return &b
@@ -263,7 +265,7 @@ func (a *Desk) deviceInstallLocal(d devices.Device, version string) (fwsvc.Plan,
 	// The same match as the board's line (deviceRows): its board in the
 	// release, else the Hello types the build's manifest lists.
 	board := ""
-	if lb := localFor(a.builds().Latest(), d.Type, &firmware.Board{Board: row.Board}); lb != nil {
+	if lb := localFor(a.builds().Latest(), d.Type, &rule.Board{Board: row.Board}); lb != nil {
 		board = lb.Board
 	}
 	if board == "" {
@@ -273,11 +275,11 @@ func (a *Desk) deviceInstallLocal(d devices.Device, version string) (fwsvc.Plan,
 	if err != nil {
 		return fwsvc.Plan{}, refuse(code, err.Error())
 	}
-	if row.Chip != "" && !firmware.SameChip(row.Chip, v.Chip) {
+	if row.Chip != "" && !rule.SameChip(row.Chip, v.Chip) {
 		return fwsvc.Plan{}, refuse(http.StatusConflict, fmt.Sprintf("the build of %s on this computer is for an %s, and %s is an %s", board, v.Chip, row.Name, row.Chip))
 	}
-	if j, ok := a.jobs.running(func(j Job) bool { return j.Device == d.Name || (row.Port != "" && j.Port == row.Port) }); ok {
-		return fwsvc.Plan{}, fwsvc.InTheWay(http.StatusConflict, row.Name+" is already updating", j.ID)
+	if j, ok := a.jobs.running(func(j fwsvc.Job) bool { return j.Device == d.Name || (row.Port != "" && j.Port == row.Port) }); ok {
+		return fwsvc.Plan{}, apperrors.InTheWay(http.StatusConflict, row.Name+" is already updating", j.ID)
 	}
 	usbPath, wifi, ble := a.boardLinks(d.Name)
 	switch {
@@ -289,7 +291,7 @@ func (a *Desk) deviceInstallLocal(d devices.Device, version string) (fwsvc.Plan,
 		if !ok {
 			return fwsvc.Plan{}, refuse(http.StatusConflict, "the board's port isn't there any more")
 		}
-		return a.localFlash(info, Job{Kind: "board-update", Device: d.Name}, v), nil
+		return a.localFlash(info, fwsvc.Job{Kind: "board-update", Device: d.Name}, v), nil
 	case wifi:
 		switch {
 		case a.p().OTA == nil || a.p().Local == nil:
@@ -302,7 +304,7 @@ func (a *Desk) deviceInstallLocal(d devices.Device, version string) (fwsvc.Plan,
 		if _, err := a.p().Local.AddLocalImage(v.Board.Board, v.Version, v.AppPath); err != nil {
 			return fwsvc.Plan{}, refuse(http.StatusBadRequest, err.Error())
 		}
-		return otaPlan(Job{Kind: "board-update", Device: d.Name, Board: v.Board.Board, Version: v.Version, Source: SourceLocal,
+		return otaPlan(fwsvc.Job{Kind: "board-update", Device: d.Name, Board: v.Board.Board, Version: v.Version, Source: SourceLocal,
 			Stage: "offered", Message: "Offering " + v.Version + ", built on this computer, to the board over Wi-Fi"},
 			d.Name, v.Board.Board, v.Version, usedLocal(v, v.OTA.File, v.App.Size)...), nil
 	case ble:
@@ -313,7 +315,7 @@ func (a *Desk) deviceInstallLocal(d devices.Device, version string) (fwsvc.Plan,
 }
 
 // localFlash writes a checked build's full image over USB as a job.
-func (a *Desk) localFlash(port serialports.Info, base Job, v firmware.Verified) fwsvc.Plan {
+func (a *Desk) localFlash(port serialports.Info, base fwsvc.Job, v firmware.Verified) fwsvc.Plan {
 	base.Board, base.Version, base.Source = v.Board.Board, v.Version, SourceLocal
 	return flashPlan(port, base, v.Offset, fwsvc.Image{Path: v.FullPath, Steps: usedLocal(v, v.File, v.Full.Size)})
 }
@@ -338,7 +340,7 @@ func (a *Desk) portFlashLocal(p PortRow, board, version string) (fwsvc.Plan, err
 	case a.p().Flasher == nil:
 		return fwsvc.Plan{}, refuse(http.StatusNotImplemented, "this service can't flash boards")
 	case p.Job != "" || a.held(p.Path):
-		return fwsvc.Plan{}, fwsvc.InTheWay(http.StatusConflict, "the service is writing to this board right now", p.Job)
+		return fwsvc.Plan{}, apperrors.InTheWay(http.StatusConflict, "the service is writing to this board right now", p.Job)
 	case p.State == PortUnplugged:
 		return fwsvc.Plan{}, refuse(http.StatusConflict, "the board isn't plugged in")
 	}
@@ -348,7 +350,7 @@ func (a *Desk) portFlashLocal(p PortRow, board, version string) (fwsvc.Plan, err
 	}
 	if p.Device != "" {
 		row, ok := a.deviceRow(p.Device)
-		if ok && row.Chip != "" && !firmware.SameChip(row.Chip, v.Chip) {
+		if ok && row.Chip != "" && !rule.SameChip(row.Chip, v.Chip) {
 			return fwsvc.Plan{}, refuse(http.StatusConflict, fmt.Sprintf("the build of %s is for an %s, and %s is an %s", board, v.Chip, row.Name, row.Chip))
 		}
 		if !ok || row.Chip == "" {
@@ -363,11 +365,11 @@ func (a *Desk) portFlashLocal(p PortRow, board, version string) (fwsvc.Plan, err
 			return fwsvc.Plan{}, refuse(http.StatusConflict, err.Error())
 		}
 	}
-	return a.localFlash(p.info(), Job{Kind: "flash", Device: p.Device}, v), nil
+	return a.localFlash(p.info(), fwsvc.Job{Kind: "flash", Device: p.Device}, v), nil
 }
 
 // localCandidates: the newest builds made here that fit a chip with this
 // much flash.
-func (a *Desk) localCandidates(chip string, flashSize int64) []firmware.Board {
+func (a *Desk) localCandidates(chip string, flashSize int64) []rule.Board {
 	return a.builds().Latest().Candidates(chip, flashSize)
 }

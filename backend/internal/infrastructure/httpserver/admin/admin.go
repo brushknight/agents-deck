@@ -19,13 +19,16 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bridges"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/cpumeter"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
+	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
 	updatesvc "github.com/brushknight/agents-deck/backend/internal/application/services/update"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
@@ -33,45 +36,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/autostart"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
 )
-
-// Flasher talks to a board's ROM bootloader on a serial port it opens
-// itself: the flasher port. flash.SerialFlasher is the real one; demo mode
-// uses flash.Demo, tests their own fakes.
-type Flasher = flasher.Flasher
-
-// Firmware is the firmware catalog of releases (firmware.Client), as the
-// firmware service reads it.
-type Firmware = fwsvc.Releases
-
-// Updater checks for and installs new versions of agents deck: the installer
-// port. update.Updater is the real one; demo mode uses update.Demo.
-type Updater = installer.Installer
-
-// OTA offers a board on Wi-Fi a new firmware version, which it then downloads
-// from the service over its own link (the Deck Link hub's OfferFirmware). Its
-// progress comes back through FirmwareChanged (the hub's OnFirmware). nil:
-// this service can't update boards over Wi-Fi, and a Wi-Fi board says so.
-type OTA = boarddesk.OTA
-
-// LocalFirmware takes firmware files picked on this computer for boards on
-// Wi-Fi (the Deck Link hub's AddLocalImage).
-type LocalFirmware = boarddesk.LocalFirmware
-
-// Bluetooth finds boards nearby, adds them (the person types the code shown
-// on the board) and says how each board's Bluetooth link is (the Deck Link
-// adapter's Uplinks, internal/infrastructure/decklink/bluetooth.go). Scanning and adding are commands
-// of the device service (services/device), sent on this API's bus.
-type Bluetooth = boarddesk.Bluetooth
-
-// TrayAutostart is the Linux tray app's autostart entry
-// (infrastructure/autostart).
-type TrayAutostart = autostart.Tray
-
-// ErrNoOTA: this build can't update a board over Wi-Fi.
-var ErrNoOTA = boarddesk.ErrNoOTA
 
 // Admin serves /admin/v1. Fields left nil turn their part off with a clear
 // answer, so the page can say what this service can't do.
@@ -113,27 +79,27 @@ type Admin struct {
 	UsageEverySession func(on bool) error
 	// MagicChanged tells the screens the magic trick's settings changed.
 	MagicChanged func()
-	Flasher      Flasher
-	Firmware     Firmware
-	Updater      Updater
+	Flasher      flasher.Flasher
+	Firmware     fwsvc.Releases
+	Updater      installer.Installer
 	Login        service.Manager // start at login; nil where there is none
 	// Tray: the Linux tray app's autostart entry, switched with Start when I
 	// log in (nil elsewhere).
 	Tray *autostart.Tray
-	OTA  OTA
+	OTA  boarddesk.OTA
 	// Local takes firmware files picked on this computer for boards on
 	// Wi-Fi (the Deck Link hub). nil: files go over USB only.
-	Local LocalFirmware
+	Local boarddesk.LocalFirmware
 	// Bluetooth: boards over Bluetooth (ble.go; the Deck Link adapter's
 	// Uplinks, or the demo's).
 	// nil: this computer has none.
-	Bluetooth Bluetooth
+	Bluetooth boarddesk.Bluetooth
 	// CPU: how much CPU the service and its helpers use (proc.CPUMeter).
 	// nil: 404.
-	CPU func() proc.CPUReport
+	CPU func() cpumeter.Report
 	// CPUTop: the n biggest users of the machine's CPU (proc.TopUsers), for
 	// ?top=n. nil: the report says it isn't available.
-	CPUTop func(n int) proc.CPUTop
+	CPUTop func(n int) cpumeter.Top
 	// Guard: the CPU guard (cpuguard), its state in GET /admin/v1/system
 	// and its setting in /admin/v1/settings. nil: neither.
 	Guard *cpuguard.Guard
@@ -156,7 +122,7 @@ type Admin struct {
 	Open func(path string) error
 	// Restarter restarts agents on their own conversation (restart.go); nil:
 	// not available.
-	Restarter Restarter
+	Restarter controller.RestartLog
 
 	// Telegram is the Telegram bridges behind /admin/v1/telegram (the same
 	// calls as /local/telegram on the unix socket; telegram.Service). nil:
@@ -171,7 +137,7 @@ type Admin struct {
 
 	// Starter starts agents in a project's folder (the live daemon); nil:
 	// projects can be kept but not started (demo mode).
-	Starter Starter
+	Starter projectsvc.Starter
 
 	// Caller is who sent a request, as the listener that took it checked it
 	// (server.Checked). nil: nobody, so every query is refused.

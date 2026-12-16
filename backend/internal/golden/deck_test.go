@@ -39,22 +39,26 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/queue"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	petsrule "github.com/brushknight/agents-deck/backend/internal/domain/pets"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pets"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
@@ -118,10 +122,10 @@ func rank(n int) *int { return &n }
 
 // fixture is the deck the goldens look at: made-up agents, one of each kind
 // the state can describe, with fixed ids and times.
-func fixture() []*store.Entry {
+func fixture() []*sessions.Entry {
 	ask := &model.Prompt{ID: "p1", Kind: "permission", Title: "run this command?", Detail: "make test", Context: "the tests changed",
 		Options: []model.Option{{Key: "1", Label: "yes", Primary: true}, {Key: "2", Label: "no", Selected: true}}}
-	return []*store.Entry{
+	return []*sessions.Entry{
 		{A: model.Agent{ID: "k3f9a2", Slot: 0, Title: "checkout-api", Tool: "claude", Status: model.Idle, StatusSince: at(5),
 			Cwd: "/work/shop/checkout", Folder: "checkout", Branch: "main", Model: "claude-model", ModelLabel: "Model", Effort: "high",
 			LastPrompt: "fix the failing test", LastAnswer: "The test passes now.", LastAnswerAt: at(4),
@@ -232,9 +236,9 @@ type deck struct {
 
 // Network devices and MCP tokens, one per scope.
 var (
-	deviceOf = map[devices.Scope]string{devices.View: "desk-viewer", devices.Act: "desk-panel", devices.Admin: "desk-boss"}
-	tokenOf  = map[devices.Scope]string{devices.View: "looker", devices.Act: "doer", devices.Admin: "chief"}
-	scopes   = []devices.Scope{devices.View, devices.Act, devices.Admin}
+	deviceOf = map[access.Scope]string{access.View: "desk-viewer", access.Act: "desk-panel", access.Admin: "desk-boss"}
+	tokenOf  = map[access.Scope]string{access.View: "looker", access.Act: "doer", access.Admin: "chief"}
+	scopes   = []access.Scope{access.View, access.Act, access.Admin}
 )
 
 // newDeck builds the deck in its own data folder. With fromFile, the agents
@@ -482,7 +486,7 @@ type fakeCtl struct{ st *store.Store }
 func (f *fakeCtl) get(id string) (model.Agent, error) {
 	e, ok := f.st.Get(id)
 	if !ok {
-		return model.Agent{}, server.ErrNotFound
+		return model.Agent{}, apperrors.ErrAgentNotFound
 	}
 	return e.A, nil
 }
@@ -533,7 +537,7 @@ func (f *fakeCtl) take(id string, how prompt.SendMode) error {
 
 func (f *fakeCtl) Hatch(id string) error {
 	if id != eggReady {
-		return pets.ErrNotReady
+		return petsrule.ErrNotReady
 	}
 	return nil
 }
@@ -566,16 +570,16 @@ func (f *fakeCtl) LiveJSON() any {
 
 func (f *fakeCtl) AddLive(session string, slot int) error {
 	if session != "5e551011-aaaa-4bbb-8ccc-dddddddddddd" {
-		return server.ErrNotFound // daemon/live.go
+		return apperrors.ErrAgentNotFound // daemon/live.go
 	}
 	return nil
 }
 
-func (f *fakeCtl) Create(o server.CreateOpts) (string, error) {
+func (f *fakeCtl) Create(o controller.CreateOpts) (string, error) {
 	if o.Dir == "" {
 		return "", errors.New("dir required") // daemon/daemon.go
 	}
-	f.st.Add(&store.Entry{A: model.Agent{ID: "n3w0n3", Title: "new", Tool: o.Tool, Status: model.Idle, Cwd: o.Dir}})
+	f.st.Add(&sessions.Entry{A: model.Agent{ID: "n3w0n3", Title: "new", Tool: o.Tool, Status: model.Idle, Cwd: o.Dir}})
 	return "n3w0n3", nil
 }
 
@@ -607,19 +611,19 @@ func (f *fakeCtl) HistoryJSON() any                                     { return
 // fakeProjects is the project list: shop and docs.
 type fakeProjects struct{}
 
-func (fakeProjects) ListProjects() []server.ProjectInfo {
-	return []server.ProjectInfo{{ID: "p1shop", Name: "shop", Folders: []string{"/work/shop"}}, {ID: "p2docs", Name: "docs", Folders: []string{"/work/docs"}}}
+func (fakeProjects) ListProjects() []controller.ProjectInfo {
+	return []controller.ProjectInfo{{ID: "p1shop", Name: "shop", Folders: []string{"/work/shop"}}, {ID: "p2docs", Name: "docs", Folders: []string{"/work/docs"}}}
 }
 
-func (fakeProjects) CreateProject(p server.ProjectInfo) (server.ProjectInfo, error) {
+func (fakeProjects) CreateProject(p controller.ProjectInfo) (controller.ProjectInfo, error) {
 	if strings.EqualFold(p.Name, "shop") {
-		return server.ProjectInfo{}, errors.New("there is a project called shop already") // admin/projects.go
+		return controller.ProjectInfo{}, errors.New("there is a project called shop already") // admin/projects.go
 	}
 	p.ID = "p3new"
 	return p, nil
 }
 
-func (f fakeProjects) ChangeProject(project string, c server.ProjectChange) (server.ProjectInfo, error) {
+func (f fakeProjects) ChangeProject(project string, c controller.ProjectChange) (controller.ProjectInfo, error) {
 	for _, p := range f.ListProjects() {
 		if p.ID == project || strings.EqualFold(p.Name, project) {
 			if c.Name != nil {
@@ -628,19 +632,19 @@ func (f fakeProjects) ChangeProject(project string, c server.ProjectChange) (ser
 			return p, nil
 		}
 	}
-	return server.ProjectInfo{}, errors.New("no project called " + project) // admin/projects.go
+	return controller.ProjectInfo{}, errors.New("no project called " + project) // admin/projects.go
 }
 
 func (f fakeProjects) RemoveProject(project string) error {
-	_, err := f.ChangeProject(project, server.ProjectChange{})
+	_, err := f.ChangeProject(project, controller.ProjectChange{})
 	return err
 }
 
-func (f fakeProjects) StartInProject(project string, o server.ProjectStartOpts) (server.ProjectStartedAgent, error) {
-	if _, err := f.ChangeProject(project, server.ProjectChange{}); err != nil {
-		return server.ProjectStartedAgent{}, err
+func (f fakeProjects) StartInProject(project string, o controller.ProjectStartOpts) (controller.ProjectStartedAgent, error) {
+	if _, err := f.ChangeProject(project, controller.ProjectChange{}); err != nil {
+		return controller.ProjectStartedAgent{}, err
 	}
-	return server.ProjectStartedAgent{ID: "n3w0n3", Project: project, Folder: "/work/shop", Tool: "claude"}, nil
+	return controller.ProjectStartedAgent{ID: "n3w0n3", Project: project, Folder: "/work/shop", Tool: "claude"}, nil
 }
 
 // pathOf fills a route pattern's wildcards with the fixture's names.
@@ -651,16 +655,16 @@ func pathOf(pattern string) string {
 
 // ensure the fake does what the server asks of it.
 var (
-	_ server.LocalController = (*fakeCtl)(nil)
-	_ server.Prompter        = (*fakeCtl)(nil)
-	_ server.Typer           = (*fakeCtl)(nil)
-	_ server.Hatcher         = (*fakeCtl)(nil)
-	_ server.Restorer        = (*fakeCtl)(nil)
-	_ server.Handoffer       = (*fakeCtl)(nil)
-	_ server.Watcher         = (*fakeCtl)(nil)
-	_ server.Starter         = (*fakeCtl)(nil)
-	_ server.Restarter       = (*fakeCtl)(nil)
-	_ server.ProjectBook     = fakeProjects{}
+	_ controller.LocalController = (*fakeCtl)(nil)
+	_ controller.Prompter        = (*fakeCtl)(nil)
+	_ controller.Typer           = (*fakeCtl)(nil)
+	_ controller.Hatcher         = (*fakeCtl)(nil)
+	_ controller.Restorer        = (*fakeCtl)(nil)
+	_ controller.Handoffer       = (*fakeCtl)(nil)
+	_ controller.Watcher         = (*fakeCtl)(nil)
+	_ controller.Starter         = (*fakeCtl)(nil)
+	_ controller.Restarter       = (*fakeCtl)(nil)
+	_ controller.ProjectBook     = fakeProjects{}
 )
 
 // handlers are the listeners' handlers of d's server, as the app builds

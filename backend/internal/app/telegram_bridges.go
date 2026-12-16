@@ -8,7 +8,9 @@ import (
 
 	chatsvc "github.com/brushknight/agents-deck/backend/internal/application/services/chat"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
@@ -32,10 +34,10 @@ func newTelegram(srv *server.Server, st *store.Store, keys pki.Keystore, demo bo
 		Path:    filepath.Join(paths.Data(), "telegram.json"),
 		Dir:     filepath.Join(paths.Data(), "telegram"),
 		Base:    base, // tests: a stand-in for the Bot API on this computer ("": Telegram's)
-		Limit:   server.MaxPromptBytes,
+		Limit:   prompt.MaxBytes,
 		Logf:    log.Printf,
 		Changed: changed, // the dashboard's "telegram" event
-		Deliver: func(agent, text string) (telegram.Result, error) {
+		Deliver: func(agent, text string) (chat.Delivery, error) {
 			return chats.Deliver(context.Background(), agent, text)
 		},
 		InQueue: func(agent, id string) (int, bool) {
@@ -49,10 +51,10 @@ func newTelegram(srv *server.Server, st *store.Store, keys pki.Keystore, demo bo
 			}
 			return 0, false
 		},
-		Agent: func(id string) (telegram.AgentInfo, bool) {
+		Agent: func(id string) (chat.AgentInfo, bool) {
 			e, ok := st.Get(id)
 			if !ok {
-				return telegram.AgentInfo{}, false
+				return chat.AgentInfo{}, false
 			}
 			title := e.A.Title
 			if title == "" {
@@ -65,7 +67,7 @@ func newTelegram(srv *server.Server, st *store.Store, keys pki.Keystore, demo bo
 			if srv.Queue != nil {
 				n = srv.Queue.Count(id)
 			}
-			return telegram.AgentInfo{Title: title, Status: string(e.A.Status), Queued: n, Ended: e.A.Status == model.Exited}, true
+			return chat.AgentInfo{Title: title, Status: string(e.A.Status), Queued: n, Ended: e.A.Status == model.Exited}, true
 		},
 	}
 	return s

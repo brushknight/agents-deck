@@ -10,18 +10,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
+	"github.com/brushknight/agents-deck/backend/internal/domain/project"
 )
 
 // fakeStarter records the agents it was asked to start and the prompts sent.
 type fakeStarter struct {
 	mu       sync.Mutex
-	created  []server.CreateOpts
+	created  []controller.CreateOpts
 	prompted map[string]string
 }
 
-func (f *fakeStarter) Create(o server.CreateOpts) (string, error) {
+func (f *fakeStarter) Create(o controller.CreateOpts) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.created = append(f.created, o)
@@ -247,40 +248,40 @@ func TestProjectMethods(t *testing.T) {
 	app, web, other := t.TempDir(), t.TempDir(), t.TempDir()
 	b := r.a.projectBook()
 	code := func(err error) int {
-		var pe *ProjectError
+		var pe *project.Error
 		if errors.As(err, &pe) {
 			return pe.Code
 		}
 		return 0
 	}
-	p, err := b.Add(Project{Name: "harbor", Folders: []string{app}})
+	p, err := b.Add(project.Project{Name: "harbor", Folders: []string{app}})
 	if err != nil || p.ID == "" || p.Path != app {
 		t.Fatalf("add: %+v %v", p, err)
 	}
-	if _, err := b.Add(Project{Name: "HARBOR", Folders: []string{web}}); code(err) != 409 {
+	if _, err := b.Add(project.Project{Name: "HARBOR", Folders: []string{web}}); code(err) != 409 {
 		t.Errorf("same name: %v", err)
 	}
-	if _, err := b.Add(Project{Name: "quay", Folders: []string{app}}); code(err) != 409 {
+	if _, err := b.Add(project.Project{Name: "quay", Folders: []string{app}}); code(err) != 409 {
 		t.Errorf("a folder of harbor's: %v", err)
 	}
-	if _, err := b.Add(Project{Name: "quay"}); code(err) != 400 {
+	if _, err := b.Add(project.Project{Name: "quay"}); code(err) != 400 {
 		t.Errorf("no folder: %v", err)
 	}
-	if _, err := b.Add(Project{Name: "quay", Folders: []string{other}}); err != nil {
+	if _, err := b.Add(project.Project{Name: "quay", Folders: []string{other}}); err != nil {
 		t.Fatal(err)
 	}
 
-	e, err := b.Edit(p.ID, func(p *Project) error { p.Folders = append(p.Folders, web); return nil })
+	e, err := b.Edit(p.ID, func(p *project.Project) error { p.Folders = append(p.Folders, web); return nil })
 	if err != nil || e.ID != p.ID || len(e.Folders) != 2 || e.Paths[1] != web {
 		t.Fatalf("add a folder: %+v %v", e, err)
 	}
-	if _, err := b.Edit("harbor", func(p *Project) error { p.Folders = append(p.Folders, other); return nil }); code(err) != 409 {
+	if _, err := b.Edit("harbor", func(p *project.Project) error { p.Folders = append(p.Folders, other); return nil }); code(err) != 409 {
 		t.Errorf("quay's folder: %v", err)
 	}
-	if _, err := b.Edit("harbor", func(p *Project) error { p.Name = "Quay"; return nil }); code(err) != 409 {
+	if _, err := b.Edit("harbor", func(p *project.Project) error { p.Name = "Quay"; return nil }); code(err) != 409 {
 		t.Errorf("rename onto quay: %v", err)
 	}
-	if _, err := b.Edit("nope", func(*Project) error { return nil }); code(err) != 404 {
+	if _, err := b.Edit("nope", func(*project.Project) error { return nil }); code(err) != 404 {
 		t.Errorf("no such project: %v", err)
 	}
 	if got := r.a.Projects(); len(got[0].Folders) != 2 || got[0].Name != "harbor" {
@@ -317,23 +318,23 @@ func TestMCPProjects(t *testing.T) {
 	r := newRig(t)
 	app, web, api := t.TempDir(), t.TempDir(), t.TempDir()
 	m := r.a.MCPProjects()
-	p, err := m.CreateProject(server.ProjectInfo{Name: "harbor", Folders: []string{app, web}})
+	p, err := m.CreateProject(controller.ProjectInfo{Name: "harbor", Folders: []string{app, web}})
 	if err != nil || len(p.Folders) != 2 || p.ID == "" {
 		t.Fatalf("create: %+v %v", p, err)
 	}
-	p, err = m.ChangeProject("harbor", server.ProjectChange{AddFolders: []string{api}})
+	p, err = m.ChangeProject("harbor", controller.ProjectChange{AddFolders: []string{api}})
 	if err != nil || len(p.Folders) != 3 || p.Folders[2] != api {
 		t.Fatalf("add a folder: %+v %v", p, err)
 	}
 	name := "dock"
-	p, err = m.ChangeProject(p.ID, server.ProjectChange{Name: &name, RemoveFolders: []string{app}})
+	p, err = m.ChangeProject(p.ID, controller.ProjectChange{Name: &name, RemoveFolders: []string{app}})
 	if err != nil || p.Name != "dock" || len(p.Folders) != 2 || p.Folders[0] != web {
 		t.Fatalf("rename, remove a folder: %+v %v", p, err)
 	}
-	if _, err := m.ChangeProject("dock", server.ProjectChange{RemoveFolders: []string{app}}); err == nil {
+	if _, err := m.ChangeProject("dock", controller.ProjectChange{RemoveFolders: []string{app}}); err == nil {
 		t.Error("removing a folder it doesn't have")
 	}
-	if _, err := m.ChangeProject("dock", server.ProjectChange{RemoveFolders: []string{web, api}}); err == nil {
+	if _, err := m.ChangeProject("dock", controller.ProjectChange{RemoveFolders: []string{web, api}}); err == nil {
 		t.Error("removing every folder")
 	}
 	if l := m.ListProjects(); len(l) != 1 || l[0].Name != "dock" || len(l[0].Folders) != 2 {

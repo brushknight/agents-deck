@@ -9,9 +9,9 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 |---|---|
 | `backend/` | `agentctl`, the Go daemon and CLI. Go standard library plus `google.golang.org/protobuf`; keep it that way. |
 | `backend/internal/{domain,application,infrastructure,app}` | the backend's four layers; every package is in one, and new code follows [docs/architecture.md](docs/architecture.md) |
-| `backend/internal/archtest` | the test that keeps the layers apart; a package's layer is its folder |
+| `backend/internal/archtest` | the test that keeps the layers apart; a package's layer is its folder, and the rules have no exceptions |
 | `backend/internal/app` | the composition root: `agentctl serve` hands it the flags and `config.json`; one module per area, and the listeners' handlers (`listeners`) |
-| `backend/internal/infrastructure/httpserver` | the HTTP adapter: the three listeners, `/v1` (`handlers`), `/admin/v1` (`admin`), the dashboard (`web`), machine-to-machine calls (`node`), and `server`, the core they reach: device scopes (`devices.go`), the bus's audit and the calls between machines |
+| `backend/internal/infrastructure/httpserver` | the HTTP adapter: the three listeners, `/v1` (`handlers`), `/admin/v1` (`admin`), the dashboard (`web`), machine-to-machine calls (`node`), and `server`, the core they reach: the bus's wiring and audit, the scope each route needs (`Need`, from its command on the bus, `devices.go`) and the calls between machines |
 | `backend/internal/infrastructure/mcp` | the MCP server: the tools, over the HTTP server's core |
 | `backend/internal/infrastructure/decklink` | Deck Link, the serial protocol for boards, and its commands; `linkpb` is the generated code |
 | `proto/agentsdeck/link/v1` | `link.proto` and `link.options`: the Deck Link contract |
@@ -24,7 +24,7 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 ## Before you open a PR
 
 - `cd backend && go vet ./... && go test ./...`
-  (this runs `internal/archtest`: fix a wrong-way import, never list it)
+  (this runs `internal/archtest`: fix a wrong-way import; there is no list of exceptions)
 - `cd clients/flutter/agents_ui && flutter analyze && flutter test` if you touched Flutter
 - `clients/macos/linux/test/smoke.sh` (on Linux, after `flutter build linux`) if you touched `clients/macos/linux`
 - `make -C firmware/deck-link/test/host test` and the PlatformIO builds if you touched firmware
@@ -44,6 +44,7 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 - Never weaken the security model in `docs/protocol.md`: nothing on the network without TLS 1.3 and a
   device certificate; the web dashboard stays on `127.0.0.1`.
 - Write plainly in docs and UI text: say what something does, from the user's side.
+- A new command or query: see "Adding code" in [docs/architecture.md](docs/architecture.md).
 
 ## Adding a harness
 

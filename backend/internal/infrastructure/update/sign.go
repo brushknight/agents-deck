@@ -29,11 +29,6 @@ import (
 //go:embed release.pub
 var releasePub []byte
 
-// ErrNoReleaseKey: this build has no release key, so nothing from the network
-// can be checked, and nothing is installed.
-// It is domain/update's, so errors.Is matches either name.
-var ErrNoReleaseKey = updaterule.ErrNoReleaseKey
-
 // ReleaseKey is the public key built into this binary, or nil when it has none.
 func ReleaseKey() (ed25519.PublicKey, error) {
 	s := strings.TrimSpace(string(releasePub))
@@ -100,7 +95,7 @@ func Sign(priv ed25519.PrivateKey, data []byte) []byte {
 // Verify checks sig (the content of a .sig file) against data.
 func Verify(pub ed25519.PublicKey, data, sig []byte) error {
 	if len(pub) != ed25519.PublicKeySize {
-		return ErrNoReleaseKey
+		return updaterule.ErrNoReleaseKey
 	}
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sig)))
 	if err != nil || len(raw) != ed25519.SignatureSize {

@@ -12,6 +12,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/bluetoothforget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/bluetoothscan"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // Boards over Bluetooth (docs/protocol.md, "Boards over Bluetooth").
@@ -60,7 +61,7 @@ func (s *Service) BluetoothScan(_ context.Context, c bluetoothscan.BluetoothScan
 // Pairing is a board the add command let through: Run pairs with it.
 type Pairing struct {
 	ID    string           // this computer's identifier for the board
-	Scope devices.Scope    // what it gets
+	Scope access.Scope     // what it gets
 	Board bluetooth.Nearby // as the scan saw it
 	radio bluetooth.Radio
 }
@@ -82,8 +83,8 @@ func (s *Service) BluetoothAdd(_ context.Context, c bluetoothadd.BluetoothAddCom
 	}
 	scope := s.d.Devices.Settings().AutoApprove.Scope
 	if c.Scope != "" {
-		sc, err := devices.ParseScope(c.Scope)
-		if err != nil || sc == devices.Admin {
+		sc, err := access.ParseScope(c.Scope)
+		if err != nil || sc == access.Admin {
 			return Pairing{}, apperrors.With(apperrors.ErrInvalid, "a board added over Bluetooth gets view or act; admin is given by hand")
 		}
 		scope = sc
@@ -110,8 +111,8 @@ func (s *Service) BluetoothForget(_ context.Context, c bluetoothforget.Bluetooth
 
 // BluetoothScope says why a board can't be added over Bluetooth with sc:
 // only view and act are given that way.
-func BluetoothScope(sc devices.Scope) error {
-	if sc != devices.View && sc != devices.Act {
+func BluetoothScope(sc access.Scope) error {
+	if sc != access.View && sc != access.Act {
 		return errors.New("a board added over Bluetooth gets view or act; admin is given by hand (agentctl devices scope)")
 	}
 	return nil
@@ -135,7 +136,7 @@ func (s *Service) CanAddBluetooth(id, boardID string) (devices.Device, error) {
 // approved with scope (unless it was approved before), and noted in the
 // audit log with how the board proved itself. scope is view or act: admin
 // is refused here too, whoever calls, and nothing is bound or written.
-func (s *Service) AddBluetooth(d devices.Device, id string, scope devices.Scope, how string) (devices.Device, error) {
+func (s *Service) AddBluetooth(d devices.Device, id string, scope access.Scope, how string) (devices.Device, error) {
 	if err := BluetoothScope(scope); err != nil {
 		return d, err
 	}

@@ -21,8 +21,9 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
@@ -121,9 +122,9 @@ func status(b *Board, st linkpb.FirmwareState, pct uint32, msg string) {
 	b.Send(&linkpb.Frame{Body: &linkpb.Frame_FirmwareStatus{FirmwareStatus: &linkpb.FirmwareStatus{State: st, Percent: pct, Error: msg}}})
 }
 
-func waitJob(t *testing.T, hub *Hub, name, state string) FirmwareJob {
+func waitJob(t *testing.T, hub *Hub, name, state string) boardlink.FirmwareJob {
 	t.Helper()
-	var j FirmwareJob
+	var j boardlink.FirmwareJob
 	for i := 0; i < 250; i++ {
 		if j, _ = hub.FirmwareJob(name); j.State == state {
 			return j
@@ -140,12 +141,12 @@ func TestFirmwareOverWifi(t *testing.T) {
 	srv, _ := testDeck(t)
 	hub := &Hub{}
 	addr := otaListener(t, srv, hub)
-	name, cert := pairedBoard(t, srv, "AA:BB:CC:00:00:51", devices.View)
+	name, cert := pairedBoard(t, srv, "AA:BB:CC:00:00:51", access.View)
 	src := newFakeSource(t)
 	img := src.add(t, "round-board", "0.2.0", 300<<10, "round")
-	var events []FirmwareJob
+	var events []boardlink.FirmwareJob
 	var emu sync.Mutex
-	hub.OnFirmware = func(j FirmwareJob) { emu.Lock(); events = append(events, j); emu.Unlock() }
+	hub.OnFirmware = func(j boardlink.FirmwareJob) { emu.Lock(); events = append(events, j); emu.Unlock() }
 
 	// No source yet: a clean "no firmware source", on both sides.
 	got := make(chan []byte, 1)
@@ -174,7 +175,7 @@ func TestFirmwareOverWifi(t *testing.T) {
 		got <- all
 	})
 	waitFor(t, func() bool { s, _ := hub.wifiSession(name); return s != nil })
-	if err := hub.OfferFirmware(name, "round-board", "0.2.0"); !errors.Is(err, ErrNoFirmwareSource) {
+	if err := hub.OfferFirmware(name, "round-board", "0.2.0"); !errors.Is(err, boardlink.ErrNoFirmwareSource) {
 		t.Fatalf("offer without a source: %v", err)
 	}
 	if code, body, _, _ := get(httpsAs(srv, &cert), addr, "/v1/firmware/round-board/0.2.0", ""); code != 503 || !strings.Contains(string(body), "no firmware source") {
@@ -193,11 +194,11 @@ func TestFirmwareOverWifi(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatalf("no download: %+v", hub.Firmware())
 	}
-	j := waitJob(t, hub, name, FirmwareRestarting)
+	j := waitJob(t, hub, name, boardlink.FirmwareRestarting)
 	if j.Percent != 100 || j.From != "0.1.0" || j.Board != "round-board" {
 		t.Fatalf("job: %+v", j)
 	}
-	if err := hub.OfferFirmware(name, "round-board", "0.2.0"); !errors.Is(err, ErrUpdating) {
+	if err := hub.OfferFirmware(name, "round-board", "0.2.0"); !errors.Is(err, boardlink.ErrUpdating) {
 		t.Fatalf("a second offer while it restarts: %v", err)
 	}
 	// It restarts into 0.2.0 and says Hello: done.
@@ -205,9 +206,9 @@ func TestFirmwareOverWifi(t *testing.T) {
 	_ = b
 	_, closeB2 := wifiBoard(t, addr, srv, &cert, "AA:BB:CC:00:00:51", "0.2.0", nil)
 	defer closeB2()
-	waitJob(t, hub, name, FirmwareDone)
+	waitJob(t, hub, name, boardlink.FirmwareDone)
 	fi := hub.Firmware()
-	if len(fi) != 1 || fi[0].Version != "0.2.0" || fi[0].Transport != OverWifi || fi[0].Type != "round" || fi[0].Job.State != FirmwareDone {
+	if len(fi) != 1 || fi[0].Version != "0.2.0" || fi[0].Transport != boardlink.OverWifi || fi[0].Type != "round" || fi[0].Job.State != boardlink.FirmwareDone {
 		t.Fatalf("firmware: %+v", fi)
 	}
 	emu.Lock()
@@ -229,7 +230,7 @@ func TestFirmwareOverWifi(t *testing.T) {
 	if err := hub.OfferFirmware(name, "round-board", "0.2.0"); err != nil {
 		t.Fatal(err)
 	}
-	if j := waitJob(t, hub, name, FirmwareRefused); !strings.Contains(j.Error, "can't update") {
+	if j := waitJob(t, hub, name, boardlink.FirmwareRefused); !strings.Contains(j.Error, "can't update") {
 		t.Fatalf("refused: %+v", j)
 	}
 	// Not in the catalog.
@@ -243,7 +244,7 @@ func TestFirmwareRolledBack(t *testing.T) {
 	srv, _ := testDeck(t)
 	hub := &Hub{}
 	addr := otaListener(t, srv, hub)
-	name, cert := pairedBoard(t, srv, "AA:BB:CC:00:00:52", devices.View)
+	name, cert := pairedBoard(t, srv, "AA:BB:CC:00:00:52", access.View)
 	src := newFakeSource(t)
 	src.add(t, "round-board", "0.2.0", 4096, "round")
 	hub.SetFirmwareSource(src)
@@ -254,11 +255,11 @@ func TestFirmwareRolledBack(t *testing.T) {
 	if err := hub.OfferFirmware(name, "round-board", "0.2.0"); err != nil {
 		t.Fatal(err)
 	}
-	waitJob(t, hub, name, FirmwareRestarting)
+	waitJob(t, hub, name, boardlink.FirmwareRestarting)
 	closeB()
 	_, closeB2 := wifiBoard(t, addr, srv, &cert, "AA:BB:CC:00:00:52", "0.1.0", nil)
 	defer closeB2()
-	if j := waitJob(t, hub, name, FirmwareRolledBack); !strings.Contains(j.Error, "0.1.0") {
+	if j := waitJob(t, hub, name, boardlink.FirmwareRolledBack); !strings.Contains(j.Error, "0.1.0") {
 		t.Fatalf("job: %+v", j)
 	}
 }
@@ -268,7 +269,7 @@ func TestFirmwareRefusals(t *testing.T) {
 	srv, _ := testDeck(t)
 	hub := &Hub{}
 	addr := otaListener(t, srv, hub)
-	name, cert := pairedBoard(t, srv, "AA:BB:CC:00:00:53", devices.View)
+	name, cert := pairedBoard(t, srv, "AA:BB:CC:00:00:53", access.View)
 	src := newFakeSource(t)
 	src.add(t, "round-board", "0.2.0", 4096, "round")
 	src.add(t, "other-board", "0.2.0", 4096, "other")
@@ -289,7 +290,7 @@ func TestFirmwareRefusals(t *testing.T) {
 		t.Fatalf("no version: %d", code)
 	}
 	// Not connected, then on Wi-Fi with the wrong board.
-	if err := hub.OfferFirmware(name, "round-board", "0.2.0"); !errors.Is(err, ErrNotConnected) {
+	if err := hub.OfferFirmware(name, "round-board", "0.2.0"); !errors.Is(err, boardlink.ErrNotConnected) {
 		t.Fatalf("offline: %v", err)
 	}
 	_, closeB := wifiBoard(t, addr, srv, &cert, "AA:BB:CC:00:00:53", "0.1.0", nil)
@@ -307,7 +308,7 @@ func TestFirmwareRefusals(t *testing.T) {
 		t.Fatalf("no certificate: %d", code)
 	}
 	pcert, pcertPEM, pkeyPEM, _ := srv.CA.NewDeviceKey("panel")
-	_ = srv.Devices.AddNetwork("panel", devices.Admin, pki.SerialHex(pcert), pki.Fingerprint(pcert.Raw))
+	_ = srv.Devices.AddNetwork("panel", access.Admin, pki.SerialHex(pcert), pki.Fingerprint(pcert.Raw))
 	panel, _ := tls.X509KeyPair(pcertPEM, pkeyPEM)
 	if code, _, _, _ := get(httpsAs(srv, &panel), addr, "/v1/firmware/round-board/0.2.0", ""); code != 403 {
 		t.Fatalf("a network device: %d", code)
@@ -347,7 +348,7 @@ func TestFirmwareNotOverSerial(t *testing.T) {
 	name := hub.Links()[0].Board
 	_ = srv.Devices.Approve(name)
 	waitFor(t, func() bool { return hub.serial(name) != nil })
-	if err := hub.OfferFirmware(name, "round-board", "0.2.0"); !errors.Is(err, ErrNotOnWifi) {
+	if err := hub.OfferFirmware(name, "round-board", "0.2.0"); !errors.Is(err, boardlink.ErrNotOnWifi) {
 		t.Fatalf("over USB: %v", err)
 	}
 }
@@ -427,18 +428,18 @@ func TestFirmwareKitUpdateOverWifi(t *testing.T) {
 	if b, _ := os.ReadFile(out); !bytes.Equal(b, img) {
 		t.Fatal("the board wrote another image")
 	}
-	if j := waitJob(t, hub, name, FirmwareRestarting); j.Percent != 100 {
+	if j := waitJob(t, hub, name, boardlink.FirmwareRestarting); j.Percent != 100 {
 		t.Fatalf("job: %+v", j)
 	}
 
 	// The deck thinks other-board's image fits (its catalog says so); the board knows better.
-	hub.noteJob(FirmwareJob{Device: name, State: FirmwareDone})
+	hub.noteJob(boardlink.FirmwareJob{Device: name, State: boardlink.FirmwareDone})
 	log, _ = runBoard(t, bin, nil, offer("other-board"), "--wifi", "--store", store, "--board-id", "AA:BB:CC:00:00:78",
 		"--firmware-board", "board-wifi", "--firmware-out", out, "--seconds", "2")
 	if !strings.Contains(log, "firmware refused this is board-wifi, not other-board") {
 		t.Fatalf("another board's image:\n%s", log)
 	}
-	if j := waitJob(t, hub, name, FirmwareRefused); !strings.Contains(j.Error, "not other-board") {
+	if j := waitJob(t, hub, name, boardlink.FirmwareRefused); !strings.Contains(j.Error, "not other-board") {
 		t.Fatalf("job: %+v", j)
 	}
 }
@@ -455,7 +456,7 @@ func TestFirmwareFromFile(t *testing.T) {
 		unix.ServeHTTP(w, httptest.NewRequest("POST", "/local/link/firmware", strings.NewReader(body)))
 		return w
 	}
-	name, cert := pairedBoard(t, srv, "AA:BB:CC:00:00:55", devices.View)
+	name, cert := pairedBoard(t, srv, "AA:BB:CC:00:00:55", access.View)
 	dir := t.TempDir()
 	good := filepath.Join(dir, "firmware.bin")
 	img := append([]byte{0xE9}, bytes.Repeat([]byte{7}, 5000)...)
@@ -486,7 +487,7 @@ func TestFirmwareFromFile(t *testing.T) {
 	if data := <-got; !bytes.Equal(data, img) {
 		t.Fatal("the board got another image")
 	}
-	waitJob(t, hub, name, FirmwareRestarting)
+	waitJob(t, hub, name, boardlink.FirmwareRestarting)
 	w := httptest.NewRecorder()
 	unix.ServeHTTP(w, httptest.NewRequest("GET", "/local/link/firmware", nil))
 	if !strings.Contains(w.Body.String(), `"state":"restarting"`) {

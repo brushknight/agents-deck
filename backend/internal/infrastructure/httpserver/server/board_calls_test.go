@@ -274,7 +274,7 @@ func TestBoardOddIDsNeverReachAnotherMachine(t *testing.T) {
 		}
 		return n
 	}
-	for _, scope := range []devices.Scope{devices.Act, devices.Admin} {
+	for _, scope := range []access.Scope{access.Act, access.Admin} {
 		d := devices.Device{Name: "panel", Scope: scope}
 		for _, id := range []string{"k3f9a2@a/dismiss?", "k3f9a2@a/resume", "k3f9a2@a/%72ank?", "k3f9a2?@a", "k3f9a2@a/../x",
 			"k3f9a2@a/", "k3f9a2@a/queue/q1/cancel", "k3f9a2@a/dismiss#"} {
@@ -284,7 +284,7 @@ func TestBoardOddIDsNeverReachAnotherMachine(t *testing.T) {
 				if code < 400 {
 					t.Errorf("%s %T for %q: %d %s", scope, c.m, id, code, out)
 				}
-				if scope == devices.Act && strings.HasSuffix(c.path, "/dismiss") {
+				if scope == access.Act && strings.HasSuffix(c.path, "/dismiss") {
 					lines := auditLines(t, a.s)[before:]
 					if code != http.StatusForbidden || len(lines) != 1 || lines[0].Detail != "refused: act, needs admin" {
 						t.Errorf("act %T for %q: %d %s, lines %v", c.m, id, code, out, lineWords(lines))
@@ -299,7 +299,7 @@ func TestBoardOddIDsNeverReachAnotherMachine(t *testing.T) {
 	if answers, prompts, interrupts := ctl.seen(); len(answers)+len(prompts)+interrupts != 0 {
 		t.Fatalf("the other machine ran %v %v %d", answers, prompts, interrupts)
 	}
-	panel := devices.Device{Name: "panel", Scope: devices.Act}
+	panel := devices.Device{Name: "panel", Scope: access.Act}
 	if code, out := a.s.BoardCall(panel, agentinterrupt.AgentInterruptCommand{AgentID: "k3f9a2@a", Caller: panel.Caller()}, nil); code != http.StatusNoContent {
 		t.Fatalf("a real call: %d %s", code, out)
 	}
@@ -317,7 +317,7 @@ func TestBoardHeldAgent(t *testing.T) {
 	dispatchWait = 100 * time.Millisecond
 	t.Cleanup(func() { dispatchWait = old })
 	s, _, _ := newQueueServer(t, "")
-	panel := devices.Device{Name: "panel", Scope: devices.Act}
+	panel := devices.Device{Name: "panel", Scope: access.Act}
 	by := panel.Caller()
 	unlock := s.Commands().Locks().Lock("a1")
 	defer unlock()

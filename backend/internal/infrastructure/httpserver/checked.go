@@ -3,6 +3,7 @@ package httpserver
 import (
 	"net/http"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
@@ -38,7 +39,7 @@ func (a Audit) Audited(by access.Caller, h http.Handler) http.Handler {
 			h.ServeHTTP(w, r)
 			return
 		}
-		r = r.WithContext(httpapi.WithAudited(r.Context()))
+		r = r.WithContext(bus.WithAudited(r.Context()))
 		sw := &statusWriter{ResponseWriter: w, code: http.StatusOK}
 		r, note := httpapi.WithNote(r) // a handler may add a detail (a queued prompt's id)
 		h.ServeHTTP(sw, r)

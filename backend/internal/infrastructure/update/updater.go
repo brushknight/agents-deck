@@ -10,24 +10,9 @@ import (
 	"sync"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/releases"
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 )
-
-// States of an update (domain/update's).
-const (
-	StateNone       = updaterule.StateNone
-	StateAvailable  = updaterule.StateAvailable
-	StateReady      = updaterule.StateReady
-	StateInstalling = updaterule.StateInstalling
-	StateDisabled   = updaterule.StateDisabled
-)
-
-// State is what the updater knows: the installer port's State.
-type State = installer.State
-
-// ErrNotSelfUpdating: this install is updated some other way (State.Message
-// says how). It is domain/update's, so errors.Is matches either name.
-var ErrNotSelfUpdating = updaterule.ErrNotSelfUpdating
 
 const maxNotes = 256 << 10
 
@@ -48,8 +33,8 @@ type Updater struct {
 	Sys      System
 
 	mu    sync.Mutex
-	state State
-	rel   *Release
+	state installer.State
+	rel   *releases.Release
 }
 
 var _ installer.Installer = (*Updater)(nil)
@@ -66,7 +51,7 @@ func New(current string) *Updater {
 		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Exe: exe,
 		Releases: NewReleases(), Sys: HostSystem{},
 	}
-	if runtime.GOOS == "darwin" && u.Kind == KindArchive {
+	if runtime.GOOS == "darwin" && u.Kind == updaterule.KindArchive {
 		u.MacApp = InstalledMacApp()
 	}
 	if runtime.GOOS == "linux" {
@@ -81,38 +66,38 @@ func New(current string) *Updater {
 }
 
 // State is the last known state, without asking the network.
-func (u *Updater) State() State {
+func (u *Updater) State() installer.State {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return u.base(u.state)
 }
 
-func (u *Updater) base(s State) State {
+func (u *Updater) base(s installer.State) installer.State {
 	s.Current, s.Install = u.Current, u.Kind
 	if s.State == "" {
-		s.State = StateNone
+		s.State = updaterule.StateNone
 	}
 	return s
 }
 
 // Check reads the latest release's checksum file and compares versions. When
 // this release's files are already downloaded and checked, the state is ready.
-func (u *Updater) Check(ctx context.Context) (State, error) {
+func (u *Updater) Check(ctx context.Context) (installer.State, error) {
 	rel, err := u.Releases.Latest(ctx)
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if err != nil {
 		s := u.base(u.state)
-		if s.State == StateInstalling {
-			s.State = StateNone
+		if s.State == updaterule.StateInstalling {
+			s.State = updaterule.StateNone
 		}
 		s.Error = err.Error()
 		u.state = s
 		return s, err
 	}
 	u.rel = rel
-	s := u.base(State{Version: rel.Version, Page: u.Releases.PageURL(rel.Version)})
-	if Newer(rel.Version, u.Current) {
+	s := u.base(installer.State{Version: rel.Version, Page: u.Releases.PageURL(rel.Version)})
+	if updaterule.Newer(rel.Version, u.Current) {
 		if b, err := u.Releases.Read(ctx, rel, NotesFile, maxNotes); err == nil {
 			s.Notes = string(b)
 		}
@@ -124,7 +109,7 @@ func (u *Updater) Check(ctx context.Context) (State, error) {
 		if names, err := u.assets(rel); err != nil {
 			s.Message = err.Error() + " Download it from " + s.Page + "."
 		} else if u.allCached(rel, names) {
-			s.State = StateReady
+			s.State = updaterule.StateReady
 		}
 	}
 	u.state = s
@@ -133,7 +118,7 @@ func (u *Updater) Check(ctx context.Context) (State, error) {
 
 // Download fetches this platform's package of the latest release into the
 // data folder and checks it. It checks for a release first when needed.
-func (u *Updater) Download(ctx context.Context) (State, error) {
+func (u *Updater) Download(ctx context.Context) (installer.State, error) {
 	u.mu.Lock()
 	rel := u.rel
 	u.mu.Unlock()
@@ -147,13 +132,13 @@ func (u *Updater) Download(ctx context.Context) (State, error) {
 	}
 	s := u.State()
 	switch {
-	case s.State == StateDisabled && u.Kind == KindSource:
-		return s, fmt.Errorf("%w: %s", ErrNotSelfUpdating, s.Message)
-	case s.State == StateDisabled:
-		return s, ErrNoReleaseKey
-	case NotifyOnly(u.Kind):
-		return s, fmt.Errorf("%w: %s", ErrNotSelfUpdating, s.Message)
-	case s.State == StateNone, s.State == StateReady, s.State == StateInstalling:
+	case s.State == updaterule.StateDisabled && u.Kind == updaterule.KindSource:
+		return s, fmt.Errorf("%w: %s", updaterule.ErrNotSelfUpdating, s.Message)
+	case s.State == updaterule.StateDisabled:
+		return s, updaterule.ErrNoReleaseKey
+	case updaterule.NotifyOnly(u.Kind):
+		return s, fmt.Errorf("%w: %s", updaterule.ErrNotSelfUpdating, s.Message)
+	case s.State == updaterule.StateNone, s.State == updaterule.StateReady, s.State == updaterule.StateInstalling:
 		return s, nil
 	}
 	names, err := u.assets(rel)
@@ -173,7 +158,7 @@ func (u *Updater) Download(ctx context.Context) (State, error) {
 		u.state.Error = err.Error()
 		return u.base(u.state), err
 	}
-	u.state.State, u.state.Error = StateReady, ""
+	u.state.State, u.state.Error = updaterule.StateReady, ""
 	return u.base(u.state), nil
 }
 
@@ -183,19 +168,19 @@ func (u *Updater) Download(ctx context.Context) (State, error) {
 func (u *Updater) Apply(ctx context.Context) error {
 	u.mu.Lock()
 	rel, s := u.rel, u.base(u.state)
-	if s.State != StateReady || rel == nil {
+	if s.State != updaterule.StateReady || rel == nil {
 		u.mu.Unlock()
 		switch {
-		case s.State == StateDisabled && u.Kind != KindSource:
-			return ErrNoReleaseKey
-		case s.State == StateDisabled, NotifyOnly(u.Kind):
-			return fmt.Errorf("%w: %s", ErrNotSelfUpdating, s.Message)
-		case s.State == StateInstalling:
+		case s.State == updaterule.StateDisabled && u.Kind != updaterule.KindSource:
+			return updaterule.ErrNoReleaseKey
+		case s.State == updaterule.StateDisabled, updaterule.NotifyOnly(u.Kind):
+			return fmt.Errorf("%w: %s", updaterule.ErrNotSelfUpdating, s.Message)
+		case s.State == updaterule.StateInstalling:
 			return errors.New("already installing")
 		}
 		return errors.New("no update downloaded yet")
 	}
-	u.state.State = StateInstalling
+	u.state.State = updaterule.StateInstalling
 	u.mu.Unlock()
 
 	err := u.apply(ctx, rel)
@@ -203,14 +188,14 @@ func (u *Updater) Apply(ctx context.Context) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if err != nil {
-		u.state.State, u.state.Error = StateReady, err.Error()
+		u.state.State, u.state.Error = updaterule.StateReady, err.Error()
 	}
 	return err
 }
 
-func (u *Updater) apply(ctx context.Context, rel *Release) error {
+func (u *Updater) apply(ctx context.Context, rel *releases.Release) error {
 	if !rel.Signed || u.Releases.Key == nil {
-		return ErrNoReleaseKey
+		return updaterule.ErrNoReleaseKey
 	}
 	names, err := u.assets(rel)
 	if err != nil {
@@ -226,28 +211,28 @@ func (u *Updater) apply(ctx context.Context, rel *Release) error {
 		files[n] = p
 	}
 	if u.MacApp != "" {
-		return fmt.Errorf("%w: %s", ErrNotSelfUpdating, u.besideAppMessage())
+		return fmt.Errorf("%w: %s", updaterule.ErrNotSelfUpdating, u.besideAppMessage())
 	}
 	switch u.Kind {
-	case KindApp:
+	case updaterule.KindApp:
 		return u.applyApp(ctx, rel, files[macApp(rel.Version, u.GOARCH)])
-	case KindArchive:
+	case updaterule.KindArchive:
 		return u.applyArchive(ctx, rel, files)
-	case KindWindows:
+	case updaterule.KindWindows:
 		return u.applyWindows(files[windowsInstaller(rel.Version, u.GOARCH)])
 	}
-	return fmt.Errorf("%w (installed as %q)", ErrNotSelfUpdating, u.Kind)
+	return fmt.Errorf("%w (installed as %q)", updaterule.ErrNotSelfUpdating, u.Kind)
 }
 
 // assets: the release files this install needs.
-func (u *Updater) assets(rel *Release) ([]string, error) {
+func (u *Updater) assets(rel *releases.Release) ([]string, error) {
 	var names []string
 	switch u.Kind {
-	case KindApp:
+	case updaterule.KindApp:
 		names = []string{macApp(rel.Version, u.GOARCH)}
-	case KindWindows:
+	case updaterule.KindWindows:
 		names = []string{windowsInstaller(rel.Version, u.GOARCH)}
-	case KindArchive:
+	case updaterule.KindArchive:
 		names = []string{cliArchive(rel.Version, u.GOOS, u.GOARCH)}
 		if app := linuxApp(rel.Version, u.GOARCH); u.GOOS == "linux" && u.AppDir != "" {
 			if _, ok := rel.Sums[app]; ok {
@@ -255,7 +240,7 @@ func (u *Updater) assets(rel *Release) ([]string, error) {
 			}
 		}
 	default:
-		return nil, fmt.Errorf("%w (installed as %q)", ErrNotSelfUpdating, u.Kind)
+		return nil, fmt.Errorf("%w (installed as %q)", updaterule.ErrNotSelfUpdating, u.Kind)
 	}
 	for _, n := range names {
 		if _, ok := rel.Sums[n]; !ok {
@@ -265,7 +250,7 @@ func (u *Updater) assets(rel *Release) ([]string, error) {
 	return names, nil
 }
 
-func (u *Updater) allCached(rel *Release, names []string) bool {
+func (u *Updater) allCached(rel *releases.Release, names []string) bool {
 	for _, n := range names {
 		if u.Releases.Cached(rel, n) == "" {
 			return false

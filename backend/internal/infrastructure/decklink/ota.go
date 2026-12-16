@@ -43,35 +43,16 @@ type BoardTyper interface {
 
 // Errors from OfferFirmware, for the management API to word.
 var (
-	ErrNoFirmwareSource = boardlink.ErrNoFirmwareSource
-	ErrNotConnected     = boardlink.ErrNotConnected
-	ErrNotOnWifi        = boardlink.ErrNotOnWifi
-	ErrWrongBoard       = errors.New("that firmware is for another board")
-	ErrUpdating         = boardlink.ErrUpdating
+	ErrWrongBoard = errors.New("that firmware is for another board")
 )
-
-// Firmware job states (FirmwareJob.State).
-const (
-	FirmwareOffered     = boardlink.FirmwareOffered
-	FirmwareDownloading = boardlink.FirmwareDownloading
-	FirmwareVerifying   = boardlink.FirmwareVerifying
-	FirmwareRestarting  = boardlink.FirmwareRestarting
-	FirmwareDone        = boardlink.FirmwareDone
-	FirmwareFailed      = boardlink.FirmwareFailed
-	FirmwareRefused     = boardlink.FirmwareRefused
-	FirmwareRolledBack  = boardlink.FirmwareRolledBack
-)
-
-// FirmwareJob is one board update over Wi-Fi (ports/out/boardlink).
-type FirmwareJob = boardlink.FirmwareJob
 
 // FirmwareInfo is what the deck knows about a board's firmware.
 type FirmwareInfo struct {
-	Device    string       `json:"device"`
-	Type      string       `json:"type"`                // Hello.type
-	Version   string       `json:"version"`             // Hello.firmware: what it runs
-	Transport string       `json:"transport,omitempty"` // serial | wifi while connected
-	Job       *FirmwareJob `json:"job,omitempty"`       // the last update over Wi-Fi
+	Device    string                 `json:"device"`
+	Type      string                 `json:"type"`                // Hello.type
+	Version   string                 `json:"version"`             // Hello.firmware: what it runs
+	Transport string                 `json:"transport,omitempty"` // serial | wifi while connected
+	Job       *boardlink.FirmwareJob `json:"job,omitempty"`       // the last update over Wi-Fi
 }
 
 // firmwareTimeouts: an active job with nothing new for this long no longer
@@ -84,11 +65,11 @@ var (
 
 type firmwareBook struct {
 	mu   sync.Mutex
-	jobs map[string]*FirmwareJob // by device name
+	jobs map[string]*boardlink.FirmwareJob // by device name
 }
 
 func (h *Hub) fw() *firmwareBook {
-	h.fwOnce.Do(func() { h.fwBook = &firmwareBook{jobs: map[string]*FirmwareJob{}} })
+	h.fwOnce.Do(func() { h.fwBook = &firmwareBook{jobs: map[string]*boardlink.FirmwareJob{}} })
 	return h.fwBook
 }
 
@@ -116,7 +97,7 @@ func (h *Hub) source() FirmwareSource {
 }
 
 // note records a job change and tells OnFirmware.
-func (h *Hub) noteJob(j FirmwareJob) {
+func (h *Hub) noteJob(j boardlink.FirmwareJob) {
 	j.Updated = time.Now()
 	b := h.fw()
 	b.mu.Lock()
@@ -127,18 +108,18 @@ func (h *Hub) noteJob(j FirmwareJob) {
 	}
 }
 
-func (h *Hub) job(device string) (FirmwareJob, bool) {
+func (h *Hub) job(device string) (boardlink.FirmwareJob, bool) {
 	b := h.fw()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if j, ok := b.jobs[device]; ok {
 		return *j, true
 	}
-	return FirmwareJob{}, false
+	return boardlink.FirmwareJob{}, false
 }
 
 // FirmwareJob is the last update over Wi-Fi of a board (by device name).
-func (h *Hub) FirmwareJob(device string) (FirmwareJob, bool) { return h.job(device) }
+func (h *Hub) FirmwareJob(device string) (boardlink.FirmwareJob, bool) { return h.job(device) }
 
 // Firmware lists the connected boards' firmware (version, type, transport)
 // and every board's last update over Wi-Fi, by device name.
@@ -152,7 +133,7 @@ func (h *Hub) Firmware() []FirmwareInfo {
 			continue
 		}
 		fi := byName[name]
-		if fi == nil || s.Transport == OverWifi {
+		if fi == nil || s.Transport == boardlink.OverWifi {
 			byName[name] = &FirmwareInfo{Device: name, Type: hp.Type, Version: hp.Firmware, Transport: s.Transport}
 		}
 	}
@@ -185,7 +166,7 @@ func (h *Hub) wifiSession(device string) (wifi *Session, other bool) {
 		if s.Board() != device || s.helloSeen.Load() == nil {
 			continue
 		}
-		if s.Transport == OverWifi && s.live.Load() {
+		if s.Transport == boardlink.OverWifi && s.live.Load() {
 			return s, true
 		}
 		other = true
@@ -254,7 +235,7 @@ var OfferTimeout = 5 * time.Second
 func (h *Hub) OfferFirmware(deviceID, board, version string) error {
 	src := h.source()
 	if src == nil {
-		return ErrNoFirmwareSource
+		return boardlink.ErrNoFirmwareSource
 	}
 	if !firmwareName.MatchString(board) || !firmwareName.MatchString(version) ||
 		len(board) >= limits["FirmwareOffer.board"].size || len(version) >= limits["FirmwareOffer.version"].size {
@@ -264,11 +245,11 @@ func (h *Hub) OfferFirmware(deviceID, board, version string) error {
 	if s == nil {
 		if other {
 			if h.onlyBLE(deviceID) {
-				return ErrOnBluetooth
+				return boardlink.ErrOnBluetooth
 			}
-			return ErrNotOnWifi
+			return boardlink.ErrNotOnWifi
 		}
-		return ErrNotConnected
+		return boardlink.ErrNotConnected
 	}
 	hello := s.helloSeen.Load()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -277,7 +258,7 @@ func (h *Hub) OfferFirmware(deviceID, board, version string) error {
 		return fmt.Errorf("%w: %s is a %s", ErrWrongBoard, deviceID, hello.Type)
 	}
 	if j, ok := h.job(deviceID); ok && j.Active() && !stale(j) {
-		return ErrUpdating
+		return boardlink.ErrUpdating
 	}
 	_, size, sum, err := image(ctx, src, board, version)
 	if err != nil {
@@ -287,25 +268,25 @@ func (h *Hub) OfferFirmware(deviceID, board, version string) error {
 	if len(path) >= limits["FirmwareOffer.path"].size {
 		return fmt.Errorf("firmware path too long: %s", path)
 	}
-	h.noteJob(FirmwareJob{Device: deviceID, Board: board, Version: version, From: hello.Firmware,
-		State: FirmwareOffered, Started: time.Now()})
+	h.noteJob(boardlink.FirmwareJob{Device: deviceID, Board: board, Version: version, From: hello.Firmware,
+		State: boardlink.FirmwareOffered, Started: time.Now()})
 	f := &linkpb.Frame{Body: &linkpb.Frame_FirmwareOffer{FirmwareOffer: &linkpb.FirmwareOffer{
 		Board: board, Version: version, Size: uint64(size), Sha256: sum, Path: path}}}
 	sctx, scancel := context.WithTimeout(context.Background(), OfferTimeout)
 	defer scancel()
 	if err := s.post(sctx, f); err != nil {
-		h.noteJob(FirmwareJob{Device: deviceID, Board: board, Version: version, From: hello.Firmware,
-			State: FirmwareFailed, Error: "the offer didn't reach the board: " + err.Error(), Started: time.Now()})
-		return fmt.Errorf("%w: %v", ErrNotConnected, err)
+		h.noteJob(boardlink.FirmwareJob{Device: deviceID, Board: board, Version: version, From: hello.Firmware,
+			State: boardlink.FirmwareFailed, Error: "the offer didn't reach the board: " + err.Error(), Started: time.Now()})
+		return fmt.Errorf("%w: %v", boardlink.ErrNotConnected, err)
 	}
 	log.Printf("link: offered %s firmware %s %s (%d bytes)", deviceID, board, version, size)
 	return nil
 }
 
 // stale: a job the board stopped reporting on.
-func stale(j FirmwareJob) bool {
+func stale(j boardlink.FirmwareJob) bool {
 	wait := FirmwareStale
-	if j.State == FirmwareRestarting {
+	if j.State == boardlink.FirmwareRestarting {
 		wait = FirmwareRestartWait
 	}
 	return time.Since(j.Updated) > wait
@@ -315,19 +296,19 @@ func stale(j FirmwareJob) bool {
 func (h *Hub) firmwareStatus(device string, st *linkpb.FirmwareStatus) {
 	j, ok := h.job(device)
 	if !ok {
-		j = FirmwareJob{Device: device, Started: time.Now()}
+		j = boardlink.FirmwareJob{Device: device, Started: time.Now()}
 	}
 	switch st.State {
 	case linkpb.FirmwareState_FIRMWARE_DOWNLOADING:
-		j.State = FirmwareDownloading
+		j.State = boardlink.FirmwareDownloading
 	case linkpb.FirmwareState_FIRMWARE_VERIFYING:
-		j.State = FirmwareVerifying
+		j.State = boardlink.FirmwareVerifying
 	case linkpb.FirmwareState_FIRMWARE_RESTARTING:
-		j.State = FirmwareRestarting
+		j.State = boardlink.FirmwareRestarting
 	case linkpb.FirmwareState_FIRMWARE_FAILED:
-		j.State = FirmwareFailed
+		j.State = boardlink.FirmwareFailed
 	case linkpb.FirmwareState_FIRMWARE_REFUSED:
-		j.State = FirmwareRefused
+		j.State = boardlink.FirmwareRefused
 	default:
 		return
 	}
@@ -336,7 +317,7 @@ func (h *Hub) firmwareStatus(device string, st *linkpb.FirmwareStatus) {
 		j.Percent = 100
 	}
 	j.Error = st.Error
-	if j.State == FirmwareFailed || j.State == FirmwareRefused || j.State == FirmwareRestarting {
+	if j.State == boardlink.FirmwareFailed || j.State == boardlink.FirmwareRefused || j.State == boardlink.FirmwareRestarting {
 		line := j.State
 		if j.Error != "" {
 			line += ": " + j.Error
@@ -350,17 +331,17 @@ func (h *Hub) firmwareStatus(device string, st *linkpb.FirmwareStatus) {
 // update went.
 func (h *Hub) firmwareHello(device, firmware string) {
 	j, ok := h.job(device)
-	if !ok || j.State != FirmwareRestarting {
+	if !ok || j.State != boardlink.FirmwareRestarting {
 		return
 	}
 	switch firmware {
 	case j.Version:
-		j.State, j.Error = FirmwareDone, ""
+		j.State, j.Error = boardlink.FirmwareDone, ""
 		log.Printf("link: %s now runs %s", device, firmware)
 	case j.From:
 		// The new firmware's first Hello may come before it went back: only
 		// the old version after a restart means it went back.
-		j.State, j.Error = FirmwareRolledBack, "the board went back to "+firmware
+		j.State, j.Error = boardlink.FirmwareRolledBack, "the board went back to "+firmware
 		log.Printf("link: %s went back to %s after the update to %s", device, firmware, j.Version)
 	default:
 		return
@@ -410,7 +391,7 @@ func serveFirmware(w http.ResponseWriter, r *http.Request, d devices.Device, dec
 	}
 	src := hub.source()
 	if src == nil {
-		return fail(http.StatusServiceUnavailable, ErrNoFirmwareSource.Error())
+		return fail(http.StatusServiceUnavailable, boardlink.ErrNoFirmwareSource.Error())
 	}
 	ctx := r.Context()
 	if !boardFits(ctx, src, board, d.Type) {

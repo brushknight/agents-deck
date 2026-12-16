@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/herdr"
@@ -128,7 +127,7 @@ func (d *Daemon) syncHerdr(snaps map[string]herdr.Snapshot) {
 	for id, r := range want {
 		dir := r.a.Dir()
 		if _, ok := d.Store.Get(id); !ok {
-			e := &store.Entry{External: true, Session: store.Herdr(r.socket, r.a.PaneID)}
+			e := &sessions.Entry{External: true, Session: sessions.Herdr(r.socket, r.a.PaneID)}
 			e.A = model.Agent{ID: id, Tool: herdrTool(r.a.Agent), External: true, App: "herdr", Status: model.Idle,
 				Title: herdrTitle(r), Cwd: dir, Folder: filepath.Base(dir)}
 			d.Store.Add(e)
@@ -203,7 +202,7 @@ func herdrTitle(r herdrRow) string {
 
 // herdrRaise brings up the terminal tab herdr runs in, once herdr shows the
 // agent's pane.
-func (d *Daemon) herdrRaise(e store.Entry) error {
+func (d *Daemon) herdrRaise(e sessions.Entry) error {
 	ttys := herdr.ClientTTYs(herdr.SessionName(e.HerdrSocket))
 	if len(ttys) == 0 {
 		return errors.New("herdr isn't open in a terminal: run herdr to see it")
@@ -220,7 +219,7 @@ func (d *Daemon) herdrRaise(e store.Entry) error {
 }
 
 // herdrHide keeps a herdr agent off the board until its state changes.
-func (d *Daemon) herdrHide(e store.Entry) {
+func (d *Daemon) herdrHide(e sessions.Entry) {
 	seq := int64(1 << 62)
 	if snap, err := d.herdrClient(e.HerdrSocket).Read(); err == nil {
 		for _, a := range snap.Agents {

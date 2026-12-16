@@ -76,8 +76,8 @@ func (s *Server) linkService() *linksvc.Service {
 // and the project list.
 func (s *Server) startParts() agentsvc.StartParts {
 	p := agentsvc.StartParts{Projects: s.Projects}
-	p.Starter, _ = s.Ctl.(Starter)
-	p.Restarter, _ = s.Ctl.(Restarter)
+	p.Starter, _ = s.Ctl.(controller.Starter)
+	p.Restarter, _ = s.Ctl.(controller.Restarter)
 	return p
 }
 
@@ -91,9 +91,9 @@ func (s *Server) deckParts() agentsvc.DeckParts {
 	if s.Pets != nil {
 		p.Pets = s.Pets
 	}
-	p.Live, _ = s.Ctl.(Watcher)
-	p.Restore, _ = s.Ctl.(Restorer)
-	p.Handoff, _ = s.Ctl.(Handoffer)
+	p.Live, _ = s.Ctl.(controller.Watcher)
+	p.Restore, _ = s.Ctl.(controller.Restorer)
+	p.Handoff, _ = s.Ctl.(controller.Handoffer)
 	return p
 }
 
@@ -119,7 +119,7 @@ func deviceCaller(d devices.Device) access.Caller { return d.Caller() }
 // and records traffic with its HTTP status (or another place that writes
 // it marked ctx, httpapi.WithAudited). The bus then leaves both to it, so
 // each command keeps one line.
-func fromHTTP(ctx context.Context) bool { return httpapi.Audited(ctx) }
+func fromHTTP(ctx context.Context) bool { return bus.Audited(ctx) }
 
 // busAudit writes the audit line for a command that didn't come through
 // the HTTP API.

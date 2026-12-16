@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -303,7 +303,7 @@ func TestSubagentHooksNoFlap(t *testing.T) {
 	s := newSession(t)
 	now := time.Now()
 	s.lines(launch(now.Add(-time.Minute), "a1111111111111111", "x"), launch(now.Add(-time.Minute), "a2222222222222222", "y"))
-	e := &store.Entry{Transcript: s.main}
+	e := &sessions.Entry{Transcript: s.main}
 	e.A.StartedAt = now.Add(-time.Hour)
 	Apply(e, Event{Name: "UserPromptSubmit", Prompt: "go"})
 	Apply(e, Event{Name: "Stop"})
@@ -359,7 +359,7 @@ func TestSubagentHooksNoFlap(t *testing.T) {
 func TestSubagentHooksMainTurn(t *testing.T) {
 	// The main thread in a turn: its own tool calls set the activity, and a
 	// subagent's do not (no "thinking" from a subagent's tool result).
-	e := &store.Entry{}
+	e := &sessions.Entry{}
 	Apply(e, Event{Name: "UserPromptSubmit", Prompt: "go"})
 	Apply(e, Event{Name: "PreToolUse", ToolName: "Agent", ToolInput: json.RawMessage(`{"description":"dig"}`)})
 	Apply(e, Event{Name: "PostToolUse", ToolName: "Grep", AgentID: "a1111111111111111"})
@@ -381,7 +381,7 @@ func TestSubagentHooksMainTurn(t *testing.T) {
 func TestSubagentSessionStartRun(t *testing.T) {
 	s := newSession(t)
 	s.lines(launch(time.Now().Add(-time.Minute), "a1111111111111111", "x"))
-	e := &store.Entry{Transcript: s.main}
+	e := &sessions.Entry{Transcript: s.main}
 	Now = func() time.Time { return time.Now().UTC() }
 	Apply(e, Event{Name: "SessionStart", Source: "resume"})
 	Apply(e, Event{Name: "Stop"})

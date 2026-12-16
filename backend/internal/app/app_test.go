@@ -23,11 +23,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
@@ -125,10 +125,10 @@ func startAndStop(t *testing.T, demo bool) {
 	before := runtime.NumGoroutine()
 	cfg := Config{Demo: demo, Still: true, Version: "0.0.0-test", Host: "made-up.local", Self: "agentctl",
 		LocalAddr: freeAddr(t), DeviceAddr: freeAddr(t), Keystore: pki.FileKeystore{Dir: filepath.Join(data, "test-keys")},
-		LinkPorts: func() []decklink.PortConfig { return nil }, OnAway: func() string { return "" },
+		LinkPorts: func() []boardlink.PortConfig { return nil }, OnAway: func() string { return "" },
 		LANIPs: func() []string { return []string{"192.0.2.10"} }, Stopping: func() { step("stopping") }}
 	var edits []string
-	cfg.EditConfig = func(e httpserver.ConfigEdit) (string, error) {
+	cfg.EditConfig = func(e local.ConfigEdit) (string, error) {
 		mu.Lock()
 		edits = append(edits, e.Op+" "+e.Key+"="+e.Value)
 		mu.Unlock()
@@ -168,7 +168,7 @@ func startAndStop(t *testing.T, demo bool) {
 		if _, err := unix.Get("http://agentd/v1/state"); err == nil {
 			step("the unix socket still answers")
 		}
-		a.agents.Store.Add(&store.Entry{A: model.Agent{ID: "s4v3d1", Title: "made-up last", Status: model.Idle}})
+		a.agents.Store.Add(&sessions.Entry{A: model.Agent{ID: "s4v3d1", Title: "made-up last", Status: model.Idle}})
 		step("modules stop")
 	})
 
@@ -317,7 +317,7 @@ func TestNewStopsWhatItBuiltWhenWiringFails(t *testing.T) {
 			before := runtime.NumGoroutine()
 			cfg := Config{Demo: true, Still: true, Version: "0.0.0-test", Host: "made-up.local", Self: "agentctl",
 				LocalAddr: freeAddr(t), DeviceAddr: freeAddr(t), Keystore: failingKeystore{},
-				LinkPorts: func() []decklink.PortConfig { return nil }, OnAway: func() string { return "" },
+				LinkPorts: func() []boardlink.PortConfig { return nil }, OnAway: func() string { return "" },
 				LANIPs: func() []string { return []string{"192.0.2.10"} }, Stopping: func() { stopped++ }}
 			if panics {
 				cfg.Keystore = pki.FileKeystore{Dir: filepath.Join(paths.Data(), "test-keys")}

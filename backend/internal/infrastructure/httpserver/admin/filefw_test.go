@@ -14,7 +14,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
@@ -76,7 +78,7 @@ func (r *rig) upload(t *testing.T, dev string, body io.Reader, size int64) (int,
 
 func fileRig(t *testing.T) (*rig, *fakeOTA, *fakeLocal, string) {
 	r := newRig(t)
-	ota := &fakeOTA{a: r.a, end: decklink.FirmwareDone}
+	ota := &fakeOTA{a: r.a, end: boardlink.FirmwareDone}
 	loc := &fakeLocal{}
 	r.a.OTA, r.a.Local = ota, loc
 	d, _ := r.a.Devices.Board("aa:bb:cc:dd:ee:09", "t4s3-panel", "0.3.0-dev.4")
@@ -89,11 +91,11 @@ func fileRig(t *testing.T) (*rig, *fakeOTA, *fakeLocal, string) {
 
 func TestInstallFileOverWifi(t *testing.T) {
 	r, ota, loc, dev := fileRig(t)
-	r.links = []decklink.LinkInfo{{Board: dev, Transport: decklink.OverWifi, Where: "192.0.2.9", Approved: true}}
+	r.links = []boardlink.LinkInfo{{Board: dev, Transport: boardlink.OverWifi, Where: "192.0.2.9", Approved: true}}
 	_, list := r.do(t, "GET", "/admin/v1/devices", "")
 	row := list["devices"].([]any)[0].(map[string]any)
 	st := row["status"].(map[string]any)
-	if st["state"] != FwNewer || !strings.Contains(st["text"].(string), "0.2.0") || row["fileVia"].([]any)[0] != "wifi" {
+	if st["state"] != boarddesk.FwNewer || !strings.Contains(st["text"].(string), "0.2.0") || row["fileVia"].([]any)[0] != "wifi" {
 		t.Errorf("row: status %v fileVia %v", st, row["fileVia"])
 	}
 
@@ -120,7 +122,7 @@ func TestInstallFileOverWifi(t *testing.T) {
 	if code != 202 || job["file"] != "firmware.bin" {
 		t.Fatalf("install: %d %v", code, job)
 	}
-	if j := r.waitJob(t, job["id"].(string)); j.State != JobDone || j.Version != "0.2.0-dev.5" {
+	if j := r.waitJob(t, job["id"].(string)); j.State != fwsvc.JobDone || j.Version != "0.2.0-dev.5" {
 		t.Errorf("job: %+v", j)
 	}
 	if len(loc.added) != 1 || loc.added[0] != "t4s3 0.2.0-dev.5" || !bytes.Equal(loc.data, img) {
@@ -149,7 +151,7 @@ func TestInstallFileOverWifi(t *testing.T) {
 
 func TestInstallFileRefusesWrongFiles(t *testing.T) {
 	r, ota, loc, dev := fileRig(t)
-	r.links = []decklink.LinkInfo{{Board: dev, Transport: decklink.OverWifi, Where: "192.0.2.9", Approved: true}}
+	r.links = []boardlink.LinkInfo{{Board: dev, Transport: boardlink.OverWifi, Where: "192.0.2.9", Approved: true}}
 	for name, tc := range map[string]struct {
 		body []byte
 		code int
@@ -174,7 +176,7 @@ func TestInstallFileRefusesWrongFiles(t *testing.T) {
 		t.Errorf("too large while reading: %d", code)
 	}
 	// An app image bigger than an app slot.
-	slot := append(espApp(9, "0.2.0"), make([]byte, decklink.MaxAppImage)...)
+	slot := append(espApp(9, "0.2.0"), make([]byte, boardlink.MaxAppImage)...)
 	if code, out := r.upload(t, dev, bytes.NewReader(slot), int64(len(slot))); code != 400 || !strings.Contains(out["error"].(string), "app slot") {
 		t.Errorf("bigger than a slot: %d %v", code, out)
 	}
@@ -184,7 +186,7 @@ func TestInstallFileRefusesWrongFiles(t *testing.T) {
 	if code, out := r.upload(t, dev, bytes.NewReader(img), int64(len(img))); code != 409 || !strings.Contains(out["error"].(string), "connect it") {
 		t.Errorf("unplugged: %d %v", code, out)
 	}
-	r.links = []decklink.LinkInfo{{Board: dev, Transport: decklink.OverBLE, Where: "bluetooth", Approved: true}}
+	r.links = []boardlink.LinkInfo{{Board: dev, Transport: boardlink.OverBLE, Where: "bluetooth", Approved: true}}
 	if code, out := r.upload(t, dev, bytes.NewReader(img), int64(len(img))); code != 409 || !strings.Contains(out["error"].(string), "Bluetooth") {
 		t.Errorf("bluetooth: %d %v", code, out)
 	}
@@ -203,7 +205,7 @@ func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
 func TestInstallFileOverUSB(t *testing.T) {
 	r, ota, _, dev := fileRig(t)
 	r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9002/register", "")
-	r.links = []decklink.LinkInfo{{Board: dev, Transport: decklink.OverSerial, Where: usbPort, Approved: true}}
+	r.links = []boardlink.LinkInfo{{Board: dev, Transport: boardlink.OverSerial, Where: usbPort, Approved: true}}
 	// No release key: a file picked here installs all the same.
 	rel := r.rel.Releases(r.dir + "/nokey")
 	rel.Key = nil
@@ -223,7 +225,7 @@ func TestInstallFileOverUSB(t *testing.T) {
 		t.Fatalf("install: %d %v", code, job)
 	}
 	j := r.waitJob(t, job["id"].(string))
-	if j.State != JobDone || j.Port != "cu.usbmodem9002" || !strings.Contains(strings.Join(j.Steps, "|"), "not checked against a release") {
+	if j.State != fwsvc.JobDone || j.Port != "cu.usbmodem9002" || !strings.Contains(strings.Join(j.Steps, "|"), "not checked against a release") {
 		t.Errorf("job: %+v", j)
 	}
 	if !bytes.Equal(r.fl.image, full) || r.fl.offset != 0 {

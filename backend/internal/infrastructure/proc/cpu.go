@@ -20,11 +20,8 @@ const CPUBudget = 2.0 // percent of one core
 // program, since the service started.
 var helperCPU = struct {
 	sync.Mutex
-	by map[string]*HelperUse
-}{by: map[string]*HelperUse{}}
-
-// HelperUse is one helper program's share.
-type HelperUse = cpumeter.Helper
+	by map[string]*cpumeter.Helper
+}{by: map[string]*cpumeter.Helper{}}
 
 func noteHelper(cmd *exec.Cmd) {
 	st := cmd.ProcessState
@@ -35,7 +32,7 @@ func noteHelper(cmd *exec.Cmd) {
 	helperCPU.Lock()
 	h := helperCPU.by[name]
 	if h == nil {
-		h = &HelperUse{Program: name}
+		h = &cpumeter.Helper{Program: name}
 		helperCPU.by[name] = h
 	}
 	h.Runs++
@@ -43,10 +40,10 @@ func noteHelper(cmd *exec.Cmd) {
 	helperCPU.Unlock()
 }
 
-func helpersNow() map[string]HelperUse {
+func helpersNow() map[string]cpumeter.Helper {
 	helperCPU.Lock()
 	defer helperCPU.Unlock()
-	out := make(map[string]HelperUse, len(helperCPU.by))
+	out := make(map[string]cpumeter.Helper, len(helperCPU.by))
 	for k, v := range helperCPU.by {
 		out[k] = *v
 	}
@@ -58,7 +55,7 @@ type cpuSample struct {
 	at       time.Time
 	self     time.Duration // the service itself
 	children time.Duration // every helper that has ended (its own and theirs)
-	helpers  map[string]HelperUse
+	helpers  map[string]cpumeter.Helper
 }
 
 func sampleNow() cpuSample {
@@ -110,19 +107,13 @@ func (m *CPUMeter) add(s cpuSample) {
 	}
 }
 
-// CPUSpan is the use over one span of time, in percent of one core.
-type CPUSpan = cpumeter.Span
-
-// CPUReport is what GET /admin/v1/cpu answers.
-type CPUReport = cpumeter.Report
-
 // Report is the use over the last 1, 10 and 60 minutes (when the service
 // has run that long) and since it started, up to now.
-func (m *CPUMeter) Report() CPUReport {
+func (m *CPUMeter) Report() cpumeter.Report {
 	now := sampleNow()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	back := func(min int) *CPUSpan {
+	back := func(min int) *cpumeter.Span {
 		// the newest sample at least min minutes old
 		for i := len(m.samples) - 1; i >= 0; i-- {
 			if now.at.Sub(m.samples[i].at) >= time.Duration(min)*time.Minute-time.Second {
@@ -133,10 +124,10 @@ func (m *CPUMeter) Report() CPUReport {
 		return nil
 	}
 	start := span(m.started, now)
-	return CPUReport{Budget: CPUBudget, Last1: back(1), Last10: back(10), Last60: back(60), Since: &start}
+	return cpumeter.Report{Budget: CPUBudget, Last1: back(1), Last10: back(10), Last60: back(60), Since: &start}
 }
 
-func span(a, b cpuSample) CPUSpan {
+func span(a, b cpuSample) cpumeter.Span {
 	wall := b.at.Sub(a.at)
 	pct := func(d time.Duration) float64 {
 		if wall <= 0 {
@@ -144,13 +135,13 @@ func span(a, b cpuSample) CPUSpan {
 		}
 		return float64(d) / float64(wall) * 100
 	}
-	s := CPUSpan{Minutes: wall.Minutes(), Service: pct(b.self - a.self), Children: pct(b.children - a.children)}
+	s := cpumeter.Span{Minutes: wall.Minutes(), Service: pct(b.self - a.self), Children: pct(b.children - a.children)}
 	s.Percent = s.Service + s.Children
 	for name, h := range b.helpers {
 		d := h.CPU - a.helpers[name].CPU
 		runs := h.Runs - a.helpers[name].Runs
 		if runs > 0 {
-			s.Helpers = append(s.Helpers, HelperUse{Program: name, Runs: runs, CPU: d, Percent: pct(d)})
+			s.Helpers = append(s.Helpers, cpumeter.Helper{Program: name, Runs: runs, CPU: d, Percent: pct(d)})
 		}
 	}
 	sort.Slice(s.Helpers, func(i, j int) bool {

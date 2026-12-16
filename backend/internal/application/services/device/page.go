@@ -15,6 +15,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/tokenchange"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/tokencreate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/mcpget"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // The Settings page's MCP tokens and pairing codes (the management API).
@@ -74,7 +75,7 @@ func (p page) mcp(_ context.Context, _ mcpget.MCPGetQuery) (MCPInfo, error) {
 type TokenMade struct {
 	Commands map[string]string `json:"commands"`
 	Name     string            `json:"name"`
-	Scope    devices.Scope     `json:"scope"`
+	Scope    access.Scope      `json:"scope"`
 	Token    string            `json:"token"`
 	URL      string            `json:"url"`
 }
@@ -92,9 +93,9 @@ func (p page) createToken(_ context.Context, c tokencreate.TokenCreateCommand) (
 		return TokenMade{}, err
 	}
 	if b.Scope == "" {
-		b.Scope = string(devices.Act)
+		b.Scope = string(access.Act)
 	}
-	sc, err := devices.ParseScope(b.Scope)
+	sc, err := access.ParseScope(b.Scope)
 	if err != nil {
 		return TokenMade{}, apperrors.Refuse(400, err.Error())
 	}
@@ -162,9 +163,9 @@ func (p page) pairCode(_ context.Context, c paircode.PairCodeCommand) (PairCode,
 		return PairCode{}, err
 	}
 	if b.Scope == "" {
-		b.Scope = string(devices.View)
+		b.Scope = string(access.View)
 	}
-	sc, err := devices.ParseScope(b.Scope)
+	sc, err := access.ParseScope(b.Scope)
 	if err == nil {
 		err = devices.ValidName(b.Name)
 	}

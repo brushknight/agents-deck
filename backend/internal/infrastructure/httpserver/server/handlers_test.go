@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 )
 
 // The listeners of a server in this package's tests: the handlers the
@@ -24,31 +24,17 @@ func handlersOf(s *Server) *Handlers {
 	return h.(*Handlers)
 }
 
-func (s *Server) LocalHandler() http.Handler                  { return handlersOf(s).LocalHandler() }
-func (s *Server) UnixHandler(lc LocalController) http.Handler { return handlersOf(s).UnixHandler(lc) }
-func (s *Server) DeviceHandler() http.Handler                 { return handlersOf(s).DeviceHandler() }
-func (s *Server) TLSConfig(cert tls.Certificate) *tls.Config  { return handlersOf(s).TLSConfig(cert) }
-func (s *Server) api() http.Handler                           { return handlersOf(s).api() }
-func (s *Server) apiRoutes() *http.ServeMux                   { return handlersOf(s).apiRoutes() }
+func (s *Server) LocalHandler() http.Handler { return handlersOf(s).LocalHandler() }
+func (s *Server) UnixHandler(lc controller.LocalController) http.Handler {
+	return handlersOf(s).UnixHandler(lc)
+}
+func (s *Server) DeviceHandler() http.Handler                { return handlersOf(s).DeviceHandler() }
+func (s *Server) TLSConfig(cert tls.Certificate) *tls.Config { return handlersOf(s).TLSConfig(cert) }
+func (s *Server) api() http.Handler                          { return handlersOf(s).api() }
+func (s *Server) apiRoutes() *http.ServeMux                  { return handlersOf(s).apiRoutes() }
 func (s *Server) audited(by access.Caller, h http.Handler) http.Handler {
 	return handlersOf(s).audited(by, h)
 }
-
-// The HTTP adapter's names the tests use.
-const (
-	sessionCookie = httpserver.SessionCookie
-	VersionHeader = httpserver.VersionHeader
-)
-
-type ConfigEdit = httpserver.ConfigEdit
-
-var (
-	localCaller = httpserver.LocalCaller
-	webCaller   = httpserver.WebCaller
-	withChecked = httpserver.WithChecked
-	SafeNext    = httpserver.SafeNext
-	ServeUnix   = httpserver.ServeUnix
-)
 
 // The copy the tests run is the composition root's, word for word, but for
 // the package name in front of the server's names.

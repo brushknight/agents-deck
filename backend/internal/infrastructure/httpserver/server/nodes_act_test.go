@@ -13,8 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
@@ -35,10 +36,10 @@ func (c *actCtl) Answer(id, prompt, key string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, ok := c.st.Get(id); !ok {
-		return ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	if prompt != c.question {
-		return ErrStalePrompt
+		return apperrors.ErrStalePrompt
 	}
 	c.answers = append(c.answers, key)
 	c.question = "" // it moved on
@@ -49,7 +50,7 @@ func (c *actCtl) Interrupt(id string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, ok := c.st.Get(id); !ok {
-		return ErrNotFound
+		return apperrors.ErrAgentNotFound
 	}
 	c.interrupts++
 	return nil
@@ -69,7 +70,7 @@ func actPair(t *testing.T) (a, b *deck, ra, rb *relay, ctl *actCtl) {
 	a.s.Node.Exec, b.s.Node.Exec = nil, nil // the real one (RunNode)
 	ctl = &actCtl{mcpCtl: mcpCtl{st: b.s.Store}, question: "p1"}
 	b.s.Ctl = ctl
-	b.s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "shop api", Tool: "claude", Status: model.Idle}})
+	b.s.Store.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Title: "shop api", Tool: "claude", Status: model.Idle}})
 	runNode(t, a)
 	runNode(t, b)
 	waitFor(t, "both online", 2*time.Second, func() bool { return reachable(a, "attic") && reachable(b, "studio") })
@@ -115,7 +116,7 @@ func TestActForwardedLive(t *testing.T) {
 		t.Errorf("attic audit: %s", log)
 	}
 	// An MCP tool's call goes there too.
-	planner := devices.Device{Name: "mcp:planner", Kind: devices.Network, Scope: devices.Act, As: access.Token("planner", "")}
+	planner := devices.Device{Name: "mcp:planner", Kind: devices.Network, Scope: access.Act, As: access.Token("planner", "")}
 	if out, err := toolSendPrompt(a.s, planner, mcpArgs{"agent_id": "k3f9a2@a", "text": "from mcp", "mode": "now"}); err != nil {
 		t.Fatalf("mcp prompt: %v %s", err, out)
 	}
@@ -182,7 +183,7 @@ func TestActViewScopeRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = a.s.Devices.AddNetwork("wall", devices.View, pki.SerialHex(cert), pki.Fingerprint(cert.Raw))
+	_ = a.s.Devices.AddNetwork("wall", access.View, pki.SerialHex(cert), pki.Fingerprint(cert.Raw))
 	pair, _ := tls.X509KeyPair(certPEM, keyPEM)
 	ca, _ := x509.ParseCertificate(a.s.CA.Cert.Raw)
 	c := node.Pinned(ca, []tls.Certificate{pair})

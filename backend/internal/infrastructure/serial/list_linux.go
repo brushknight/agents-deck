@@ -1,3 +1,5 @@
 package serial
 
-func list() ([]Info, error) { return listSysfs("/sys") }
+import "github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
+
+func list() ([]serialports.Info, error) { return listSysfs("/sys") }

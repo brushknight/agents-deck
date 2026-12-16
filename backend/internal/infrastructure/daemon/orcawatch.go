@@ -12,7 +12,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/redact"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
@@ -119,7 +118,7 @@ func (d *Daemon) syncOrca(snap orca.Snapshot) {
 	}
 	for id, r := range want {
 		if _, ok := d.Store.Get(id); !ok {
-			e := &store.Entry{External: true, Session: store.Orca(r.t.Handle, r.a.PaneKey)}
+			e := &sessions.Entry{External: true, Session: sessions.Orca(r.t.Handle, r.a.PaneKey)}
 			e.A = model.Agent{ID: id, Tool: orcaTool(r.a.AgentType), External: true, App: "orca", Status: model.Idle,
 				Title: orcaTitle(r), Cwd: r.w.Path, Folder: filepath.Base(r.w.Path), Branch: orcaBranch(r.w.Branch)}
 			d.Store.Add(e)
@@ -198,7 +197,7 @@ func orcaBranch(b string) string { return strings.TrimPrefix(b, "refs/heads/") }
 // ---- actions --------------------------------------------------------------
 
 // orcaHide keeps an Orca agent off the board until it's active again.
-func (d *Daemon) orcaHide(e store.Entry) {
+func (d *Daemon) orcaHide(e sessions.Entry) {
 	d.orca.mu.Lock()
 	if d.orca.hidden == nil {
 		d.orca.hidden = map[string]int64{}

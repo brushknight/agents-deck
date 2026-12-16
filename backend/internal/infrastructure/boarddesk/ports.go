@@ -20,7 +20,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"github.com/brushknight/agents-deck/backend/internal/application/services/boards"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
+	rule "github.com/brushknight/agents-deck/backend/internal/domain/firmware"
 )
 
 // Port states.
@@ -269,7 +269,7 @@ func (a *Desk) portRows() []PortRow {
 				row.Name = row.Device
 			}
 		}
-		if j, ok := a.jobs.running(func(j Job) bool { return j.Port == row.ID }); ok {
+		if j, ok := a.jobs.running(func(j fwsvc.Job) bool { return j.Port == row.ID }); ok {
 			row.Job = j.ID
 		}
 		switch {
@@ -457,9 +457,9 @@ func (a *Desk) planPortFlash(ctx context.Context, c portflash.PortFlashCommand) 
 	return a.startFlash(p.info(), board, cat.Version, p.Device, "flash")
 }
 
-func (a *Desk) catalogFor(ctx context.Context, version string) (firmware.Catalog, error) {
+func (a *Desk) catalogFor(ctx context.Context, version string) (rule.Catalog, error) {
 	if c, ok := a.p().Firmware.(interface {
-		Catalog(context.Context, string) (firmware.Catalog, error)
+		Catalog(context.Context, string) (rule.Catalog, error)
 	}); ok && version != "" && version != "latest" {
 		return c.Catalog(ctx, version)
 	}
@@ -468,19 +468,19 @@ func (a *Desk) catalogFor(ctx context.Context, version string) (firmware.Catalog
 
 // Identity is what POST /admin/v1/ports/{id}/identify found.
 type Identity struct {
-	Source     string           `json:"source"` // session (our firmware said hello) | probe (the bootloader answered)
-	Device     *DeviceRow       `json:"device,omitempty"`
-	Board      *firmware.Board  `json:"board,omitempty"` // the catalog board, when known
-	Chip       string           `json:"chip,omitempty"`
-	FlashSize  int64            `json:"flashSize,omitempty"`
-	MAC        string           `json:"mac,omitempty"`
-	Candidates []firmware.Board `json:"candidates"`
+	Source     string       `json:"source"` // session (our firmware said hello) | probe (the bootloader answered)
+	Device     *DeviceRow   `json:"device,omitempty"`
+	Board      *rule.Board  `json:"board,omitempty"` // the catalog board, when known
+	Chip       string       `json:"chip,omitempty"`
+	FlashSize  int64        `json:"flashSize,omitempty"`
+	MAC        string       `json:"mac,omitempty"`
+	Candidates []rule.Board `json:"candidates"`
 	// Local: builds made on this computer that fit (the newest of each
 	// board), installed with flash {"source": "local"}.
-	Local      []firmware.Board `json:"local"`
-	Latest     string           `json:"latest,omitempty"`
-	ReleaseKey bool             `json:"releaseKey"`
-	Note       string           `json:"note,omitempty"`
+	Local      []rule.Board `json:"local"`
+	Latest     string       `json:"latest,omitempty"`
+	ReleaseKey bool         `json:"releaseKey"`
+	Note       string       `json:"note,omitempty"`
 }
 
 // identify answers from the board's Deck Link session when one is live on
@@ -494,7 +494,7 @@ func (a *Desk) identify(ctx context.Context, p PortRow) (boards.Answer, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	id := Identity{Candidates: []firmware.Board{}, Local: []firmware.Board{}, ReleaseKey: a.releaseKey()}
+	id := Identity{Candidates: []rule.Board{}, Local: []rule.Board{}, ReleaseKey: a.releaseKey()}
 	cat, catErr := a.loadCatalog(ctx)
 	if catErr == nil {
 		id.Latest = cat.Version
@@ -508,7 +508,7 @@ func (a *Desk) identify(ctx context.Context, p PortRow) (boards.Answer, error) {
 			if d.ID == p.Device {
 				d := d
 				id.Device = &d
-				var board *firmware.Board
+				var board *rule.Board
 				if b, ok := cat.BoardForType(d.Type); ok && catErr == nil {
 					id.Board, board = &b, &b
 					id.Candidates = append(id.Candidates, b)
@@ -551,7 +551,7 @@ func (a *Desk) identify(ctx context.Context, p PortRow) (boards.Answer, error) {
 // startFlash checks a flash of a release's image for a board: downloaded and
 // checked, then written at the manifest's offset, the port borrowed and
 // handed back so the board pairs. One at a time per port.
-func (a *Desk) startFlash(port serialports.Info, board firmware.Board, version, device, kind string) (fwsvc.Plan, error) {
+func (a *Desk) startFlash(port serialports.Info, board rule.Board, version, device, kind string) (fwsvc.Plan, error) {
 	if a.p().Flasher == nil || a.p().Firmware == nil {
 		return fwsvc.Plan{}, refuse(http.StatusNotImplemented, "this service can't flash boards")
 	}
@@ -559,13 +559,13 @@ func (a *Desk) startFlash(port serialports.Info, board firmware.Board, version, 
 		return fwsvc.Plan{}, refuse(http.StatusConflict, "this copy of agents deck was built from source, so it can't check firmware downloaded from a release and won't install it. "+
 			"Firmware built on this computer installs in one click: put the build there with agentctl firmware add <folder>, or pick a file with Install a firmware file… in Settings, Boards")
 	}
-	if _, ok := a.jobs.running(func(j Job) bool { return j.Port == portID(port.Path) }); ok {
+	if _, ok := a.jobs.running(func(j fwsvc.Job) bool { return j.Port == portID(port.Path) }); ok {
 		return fwsvc.Plan{}, refuse(http.StatusConflict, "this board is being written already")
 	}
 	if version == "" {
 		version = board.Version
 	}
-	return flashPlan(port, Job{Kind: kind, Device: device, Board: board.Board, Version: version,
+	return flashPlan(port, fwsvc.Job{Kind: kind, Device: device, Board: board.Board, Version: version,
 		Stage: "download", Message: "Downloading firmware " + version}, board.Offset,
 		fwsvc.Image{Board: board.Board, Version: version}), nil
 }

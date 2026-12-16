@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 )
 
@@ -179,7 +180,7 @@ func TestBodies(t *testing.T) {
 		{"POST /v1/agents/zz9zz9/focus (404)", d.local("POST", "/v1/agents/"+nobody+"/focus", "", nil).Header()},
 		{"POST /v1/agents/k3f9a2/focus (204)", d.local("POST", "/v1/agents/"+idle+"/focus", "", nil).Header()},
 		{"GET /v1/events", sse},
-		{"network GET /v1/hats", d.device(deviceOf[devices.View], "GET", "/v1/hats", "").Header()},
+		{"network GET /v1/hats", d.device(deviceOf[access.View], "GET", "/v1/hats", "").Header()},
 	} {
 		fmt.Fprintf(&b, "%s:\n", c.what)
 		for _, k := range sorted(c.hdr) {
@@ -189,8 +190,8 @@ func TestBodies(t *testing.T) {
 
 	b.WriteString("\n# the magic trick on, desk-viewer the giver and desk-panel the receiver: the magic in each one's GET /v1/state\n")
 	d = newDeck(t, false)
-	d.srv.Devices.SetMotion(deviceOf[devices.Act], true)
-	if err := d.srv.Devices.SetMagic(devices.Magic{On: true, Giver: deviceOf[devices.View], Receiver: deviceOf[devices.Act]}); err != nil {
+	d.srv.Devices.SetMotion(deviceOf[access.Act], true)
+	if err := d.srv.Devices.SetMagic(devices.Magic{On: true, Giver: deviceOf[access.View], Receiver: deviceOf[access.Act]}); err != nil {
 		t.Fatal(err)
 	}
 	for _, sc := range scopes {

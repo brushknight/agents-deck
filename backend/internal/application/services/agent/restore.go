@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 )
 
@@ -33,7 +33,7 @@ func (d *Lifecycle) MarkLost(ids []string, why string) {
 		return
 	}
 	for _, id := range ids {
-		d.Store.Update(id, func(e *store.Entry) bool {
+		d.Store.Update(id, func(e *sessions.Entry) bool {
 			if e.Sim || e.External {
 				return false
 			}
@@ -98,7 +98,7 @@ func (d *Lifecycle) autoRestore(ctx context.Context) {
 // their own conversation, other tools fresh in their folder, simulated agents
 // dropped. Each keeps its id, title and board position.
 func (d *Lifecycle) Restore(ids ...string) []RestoreResult {
-	var lost []store.Entry
+	var lost []sessions.Entry
 	var out []RestoreResult
 	if len(ids) == 0 {
 		for _, e := range d.Store.Entries() {
@@ -144,7 +144,7 @@ func (d *Lifecycle) Restore(ids ...string) []RestoreResult {
 		if err != nil {
 			r.Action, r.Error = "failed", err.Error()
 		} else if r.Action != "removed" {
-			d.Store.Update(e.A.ID, func(x *store.Entry) bool { x.A.Lost = false; return true })
+			d.Store.Update(e.A.ID, func(x *sessions.Entry) bool { x.A.Lost = false; return true })
 		}
 		out = append(out, r)
 	}
@@ -152,7 +152,7 @@ func (d *Lifecycle) Restore(ids ...string) []RestoreResult {
 }
 
 // relaunch starts a lost non-Claude agent again, fresh, in its folder.
-func (d *Lifecycle) relaunch(e store.Entry) error {
+func (d *Lifecycle) relaunch(e sessions.Entry) error {
 	if _, err := os.Stat(e.A.Cwd); err != nil {
 		return errors.New("folder no longer exists: " + e.A.Cwd)
 	}
@@ -169,7 +169,7 @@ func (d *Lifecycle) relaunch(e store.Entry) error {
 	if err := d.Server.Start(e.TmuxName, e.A.Cwd, d.Commands.Env(e.A.ID), d.Commands.Login(inner)); err != nil {
 		return err
 	}
-	d.Store.Update(e.A.ID, func(x *store.Entry) bool {
+	d.Store.Update(e.A.ID, func(x *sessions.Entry) bool {
 		x.Apply(ev)
 		x.A.StartedAt = d.Now().UTC()
 		return true

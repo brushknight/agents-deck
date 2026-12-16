@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
@@ -41,7 +42,7 @@ func TestLimitsOnState(t *testing.T) {
 	back := time.Now().UTC().Add(72 * time.Hour).Format("Jan 2 at 3pm")
 	d.limitHit(filepath.Join(home, ".claude", "projects", "-p", "s.jsonl"), "You've hit your Fable limit · resets "+back+" (UTC). /model to switch models.", time.Now())
 
-	work := &store.Entry{Account: "work"}
+	work := &sessions.Entry{Account: "work"}
 	work.A.ID, work.A.Tool, work.A.Model = "w1", "claude", "claude-opus-5-5"
 	st.Add(work)
 	snap := view.Snapshot()

@@ -12,17 +12,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
+	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 )
 
 // fakeSpell is the guard: busy or not, with a setting.
 type fakeSpell struct {
 	busy bool
-	set  Setting
+	set  cpuguard.Setting
 }
 
-func (f *fakeSpell) Busy() bool       { return f.busy }
-func (f *fakeSpell) Setting() Setting { return f.set }
+func (f *fakeSpell) Busy() bool                { return f.busy }
+func (f *fakeSpell) Setting() cpuguard.Setting { return f.set }
 
 // fakePrio records which processes are in background mode, and fails the
 // test when anything outside an agent's terminal is touched.
@@ -60,22 +60,22 @@ type rig struct {
 	spell  *fakeSpell
 	prio   *fakePrio
 	now    time.Time
-	agents []proc.AgentTerminal
-	ps     []proc.PS
+	agents []cpuguard.Terminal
+	ps     []cpuguard.Process
 	psErr  error
 	logs   []string
 }
 
-func ps(pid, ppid int, tty string, cpu float64, comm string) proc.PS {
-	return proc.PS{PID: pid, PPID: ppid, TTY: tty, CPU: cpu, Start: "Mon Nov 23 10:00:00 2026", Comm: comm}
+func ps(pid, ppid int, tty string, cpu float64, comm string) cpuguard.Process {
+	return cpuguard.Process{PID: pid, PPID: ppid, TTY: tty, CPU: cpu, Start: "Mon Nov 23 10:00:00 2026", Comm: comm}
 }
 
 func newSlowRig(t *testing.T) *rig {
-	r := &rig{t: t, spell: &fakeSpell{set: Default()}, now: time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)}
+	r := &rig{t: t, spell: &fakeSpell{set: cpuguard.Default()}, now: time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)}
 	r.prio = &fakePrio{t: t, bg: map[int]bool{}, never: map[int]bool{1: true, 500: true, 600: true, 601: true, 702: true}}
-	r.agents = []proc.AgentTerminal{{TTY: "/dev/ttys003", ID: "a1", Title: "fix the login page"},
+	r.agents = []cpuguard.Terminal{{TTY: "/dev/ttys003", ID: "a1", Title: "fix the login page"},
 		{TTY: "/dev/ttys004", ID: "a2", Title: "write the docs"}, {TTY: "/dev/ttys005", ID: "a3", Title: "port the tests"}}
-	r.ps = []proc.PS{
+	r.ps = []cpuguard.Process{
 		ps(1, 0, "??", 0, "/sbin/launchd"),
 		ps(500, 1, "??", 300, "/Applications/Example Browser.app/Contents/MacOS/Example Browser"),
 		ps(600, 1, "??", 2, "/usr/local/bin/agentctl"),
@@ -88,8 +88,8 @@ func newSlowRig(t *testing.T) *rig {
 	}
 	r.s = &Slower{Guard: r.spell, Prio: r.prio, Self: 600, Cores: 10,
 		File: filepath.Join(t.TempDir(), "slowed.json"), Now: func() time.Time { return r.now },
-		Agents: func() []proc.AgentTerminal { return r.agents },
-		List:   func() ([]proc.PS, error) { return r.ps, r.psErr },
+		Agents: func() []cpuguard.Terminal { return r.agents },
+		List:   func() ([]cpuguard.Process, error) { return r.ps, r.psErr },
 		Logf:   func(f string, a ...any) { r.logs = append(r.logs, f) }}
 	return r
 }
@@ -139,7 +139,7 @@ func TestSlowHeaviest(t *testing.T) {
 	r.wantSlowed("a1")
 	r.wantBG(700, 701)
 	slowedBy, cpu := r.s.Use()
-	if slowedBy["a1"] != ByGuard || len(slowedBy) != 1 || cpu["a1"] != 8 || cpu["a2"] != 6 || cpu["a3"] != 5.5 {
+	if slowedBy["a1"] != cpuguard.ByGuard || len(slowedBy) != 1 || cpu["a1"] != 8 || cpu["a2"] != 6 || cpu["a3"] != 5.5 {
 		t.Errorf("use: %v %v", slowedBy, cpu)
 	}
 	if f := r.file(); len(f) != 2 || f[0] != (slowedPID{700, "Mon Nov 23 10:00:00 2026", "a1"}) || f[1].PID != 701 {
@@ -161,8 +161,8 @@ func TestSlowHeaviest(t *testing.T) {
 // agents using at least SlowFrom.
 func TestSlowEscalation(t *testing.T) {
 	r := newSlowRig(t)
-	r.agents = append(r.agents, proc.AgentTerminal{TTY: "/dev/ttys006", ID: "a4", Title: "idle one"},
-		proc.AgentTerminal{TTY: "/dev/ttys007", ID: "a5", Title: "fourth"})
+	r.agents = append(r.agents, cpuguard.Terminal{TTY: "/dev/ttys006", ID: "a4", Title: "idle one"},
+		cpuguard.Terminal{TTY: "/dev/ttys007", ID: "a5", Title: "fourth"})
 	r.ps = append(r.ps, ps(730, 690, "ttys006", 4, "claude"), ps(740, 690, "ttys007", 52, "claude"))
 	r.spell.busy = true
 	r.step(5 * time.Second)
@@ -209,7 +209,7 @@ func TestSlowReapply(t *testing.T) {
 // spell may slow it again.
 func TestSlowFullSpeed(t *testing.T) {
 	r := newSlowRig(t)
-	if err := r.s.FullSpeed("a1"); !errors.Is(err, ErrNotSlowed) {
+	if err := r.s.FullSpeed("a1"); !errors.Is(err, cpuguard.ErrNotSlowed) {
 		t.Errorf("full speed, not slowed: %v", err)
 	}
 	r.spell.busy = true
@@ -241,7 +241,7 @@ func TestSlowAgentEnds(t *testing.T) {
 	r.spell.busy = true
 	r.step(5 * time.Second)
 	r.agents = r.agents[1:]
-	r.ps = []proc.PS{ps(701, 1, "??", 50, "go"), ps(710, 690, "ttys004", 60, "claude")}
+	r.ps = []cpuguard.Process{ps(701, 1, "??", 50, "go"), ps(710, 690, "ttys004", 60, "claude")}
 	r.step(30 * time.Second)
 	if r.prio.bg[701] {
 		t.Error("701 still in background mode")
@@ -256,12 +256,12 @@ func TestSlowAgentEnds(t *testing.T) {
 // own.
 func TestSlowNow(t *testing.T) {
 	r := newSlowRig(t)
-	if err := r.s.SlowNow("a2"); !errors.Is(err, ErrNotBusy) {
+	if err := r.s.SlowNow("a2"); !errors.Is(err, cpuguard.ErrNotBusy) {
 		t.Errorf("calm: %v", err)
 	}
 	r.spell.busy = true
 	r.spell.set.Slow = false
-	if err := r.s.SlowNow("a9"); !errors.Is(err, ErrNoTerminal) {
+	if err := r.s.SlowNow("a9"); !errors.Is(err, cpuguard.ErrNoTerminal) {
 		t.Errorf("unknown: %v", err)
 	}
 	if err := r.s.SlowNow("a3"); err != nil {
@@ -279,7 +279,7 @@ func TestSlowNow(t *testing.T) {
 	if got := r.s.SlowedByYou(); !reflect.DeepEqual(got, []string{"a3"}) {
 		t.Errorf("slowed by you: %v", got)
 	}
-	if by, _ := r.s.Use(); by["a1"] != ByGuard || by["a3"] != ByYou {
+	if by, _ := r.s.Use(); by["a1"] != cpuguard.ByGuard || by["a3"] != cpuguard.ByYou {
 		t.Errorf("use: %v", by)
 	}
 	r.spell.set.Slow = false
@@ -353,7 +353,7 @@ func TestSlowLeftClearedOnceUndone(t *testing.T) {
 		t.Errorf("a calm step with nothing slowed said %d changes", changed-before)
 	}
 	again := &Slower{File: r.s.File, Prio: count, Self: 600,
-		List: func() ([]proc.PS, error) { return r.ps, nil }}
+		List: func() ([]cpuguard.Process, error) { return r.ps, nil }}
 	again.Recover()
 	if len(touched) != 0 {
 		t.Errorf("undone already, touched again: %v", touched)

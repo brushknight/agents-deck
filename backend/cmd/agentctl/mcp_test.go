@@ -17,7 +17,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 )
@@ -34,12 +36,12 @@ func (nopCtl) Resume(string) error                 { return nil }
 // the unix socket (POST /local/mcp) with the same lookup and scopes.
 func TestMCPStdioNeedsToken(t *testing.T) {
 	st := store.New(nil, "test", "0")
-	st.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "one", Status: model.Idle}})
+	st.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "one", Status: model.Idle}})
 	dir := t.TempDir()
 	srv := &server.Server{Store: st, Ctl: nopCtl{}, Tokens: &devices.Tokens{Path: filepath.Join(dir, "mcp-tokens.json"), Files: filestore.JSON{}},
 		Audit: &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
-	good, _, _ := srv.Tokens.Create("main", devices.Act)
-	old, _, _ := srv.Tokens.Create("old", devices.Act)
+	good, _, _ := srv.Tokens.Create("main", access.Act)
+	old, _, _ := srv.Tokens.Create("old", access.Act)
 	_ = srv.Tokens.Revoke("old")
 	h := (&listeners.Handlers{Server: srv}).UnixHandler(nil)
 	post := func(body []byte, token string) (int, []byte, error) {

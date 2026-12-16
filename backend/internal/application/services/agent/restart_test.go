@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
@@ -67,7 +68,7 @@ func newRestartTmux(t *testing.T, d *Daemon) *restartTmux {
 			switch how {
 			case "quit":
 			case "other": // Claude reports another session (its hooks)
-				f.d.Store.Update(id, func(e *store.Entry) bool {
+				f.d.Store.Update(id, func(e *sessions.Entry) bool {
 					e.SessionID = "99999999-0000-4000-8000-000000000000"
 					e.SetStatus(model.Idle)
 					return true
@@ -77,7 +78,7 @@ func newRestartTmux(t *testing.T, d *Daemon) *restartTmux {
 				fh, _ := os.OpenFile(e.Transcript, os.O_APPEND|os.O_WRONLY, 0o600)
 				fh.WriteString(`{"type":"system","note":"resumed"}` + "\n")
 				fh.Close()
-				f.d.Store.Update(id, func(e *store.Entry) bool { e.SetStatus(model.Idle); return true })
+				f.d.Store.Update(id, func(e *sessions.Entry) bool { e.SetStatus(model.Idle); return true })
 			}
 		}()
 		return nil
@@ -101,7 +102,7 @@ func addRestartAgent(t *testing.T, d *Daemon, f *restartTmux, id, session string
 			t.Fatal(err)
 		}
 	}
-	d.Store.Add(&store.Entry{Session: store.Tmux("a-" + id), SessionID: session, Transcript: tr,
+	d.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-" + id), SessionID: session, Transcript: tr,
 		A: model.Agent{ID: id, Title: "made-up " + id, Tool: "claude", Status: model.Idle, Cwd: dir, Folder: "work"}})
 	f.mu.Lock()
 	f.alive["a-"+id] = true
@@ -206,8 +207,8 @@ func TestRestartIdleKeepsGoing(t *testing.T) {
 	addRestartAgent(t, d, f, "bad002", "31111111-2222-4333-8444-555555555555")
 	addRestartAgent(t, d, f, "good02", "41111111-2222-4333-8444-555555555555")
 	addRestartAgent(t, d, f, "busy01", "51111111-2222-4333-8444-555555555555")
-	d.Store.Update("busy01", func(e *store.Entry) bool { e.SetStatus(model.Running); return true })
-	d.Store.Add(&store.Entry{Session: store.Tmux("a-shell1"), A: model.Agent{ID: "shell1", Tool: "shell", Status: model.Idle}})
+	d.Store.Update("busy01", func(e *sessions.Entry) bool { e.SetStatus(model.Running); return true })
+	d.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-shell1"), A: model.Agent{ID: "shell1", Tool: "shell", Status: model.Idle}})
 	f.resume["bad002"] = "quit"
 	res := d.RestartIdle(false)
 	got := map[string]model.RestartResult{}
@@ -244,7 +245,7 @@ func TestRestartRulesAndDryRun(t *testing.T) {
 	d := &Daemon{Store: store.New(nil, "test", "0")}
 	f := newRestartTmux(t, d)
 	addRestartAgent(t, d, f, "busy02", sessA)
-	d.Store.Update("busy02", func(e *store.Entry) bool { e.SetStatus(model.Waiting); return true })
+	d.Store.Update("busy02", func(e *sessions.Entry) bool { e.SetStatus(model.Waiting); return true })
 	if r := d.Restart("busy02", false, false); r.Result != model.RestartSkipped || !strings.Contains(r.Reason, "waiting on a question") {
 		t.Fatalf("busy: %+v", r)
 	}
@@ -254,15 +255,15 @@ func TestRestartRulesAndDryRun(t *testing.T) {
 	if r := d.Restart("nosuch", false, false); r.Result != model.RestartFailed || r.Reason != "no such agent" {
 		t.Fatalf("unknown: %+v", r)
 	}
-	d.Store.Add(&store.Entry{Session: store.Tmux("a-ext001"), SessionID: sessA, External: true, A: model.Agent{ID: "ext001", Tool: "claude", Status: model.Idle}})
+	d.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-ext001"), SessionID: sessA, External: true, A: model.Agent{ID: "ext001", Tool: "claude", Status: model.Idle}})
 	if r := d.Restart("ext001", true, false); r.Result != model.RestartSkipped || !strings.Contains(r.Reason, "not started by the deck") {
 		t.Fatalf("watched: %+v", r)
 	}
 	// Ended or lost: that's agentctl resume's job, never a restart's.
 	addRestartAgent(t, d, f, "ended1", sessA)
-	d.Store.Update("ended1", func(e *store.Entry) bool { e.SetStatus(model.Exited); return true })
+	d.Store.Update("ended1", func(e *sessions.Entry) bool { e.SetStatus(model.Exited); return true })
 	addRestartAgent(t, d, f, "lost01", sessA)
-	d.Store.Update("lost01", func(e *store.Entry) bool { e.A.Lost = true; return true })
+	d.Store.Update("lost01", func(e *sessions.Entry) bool { e.A.Lost = true; return true })
 	for _, id := range []string{"ended1", "lost01"} {
 		if r := d.Restart(id, true, false); r.Result != model.RestartSkipped || !strings.HasPrefix(r.Reason, "ended") {
 			t.Fatalf("%s: %+v", id, r)

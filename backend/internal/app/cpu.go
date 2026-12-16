@@ -5,8 +5,11 @@ import (
 	"log"
 	"os"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/cpumeter"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	cpuguardrule "github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/daemon"
@@ -44,13 +47,13 @@ func NewCPUModule(r *runner, d CPUDeps) *CPUModule {
 	// (its iostat killed) before the app's Run returns.
 	machine := proc.NewMachineMeter()
 	r.run("machine meter", machine.Run)
-	adm.CPU = func() proc.CPUReport {
+	adm.CPU = func() cpumeter.Report {
 		rep := meter.Report()
 		m := machine.Report()
 		rep.Machine = &m
 		return rep
 	}
-	adm.CPUTop = func(n int) proc.CPUTop {
+	adm.CPUTop = func(n int) cpumeter.Top {
 		var panes map[string]string
 		if fleet == nil { // a demo's agents have no terminals
 			panes = tmux.SessionTTYs()
@@ -66,10 +69,10 @@ func NewCPUModule(r *runner, d CPUDeps) *CPUModule {
 		}
 		return n
 	}
-	guard.Top = func() []proc.CPUUser { return adm.CPUTop(5).Users }
+	guard.Top = func() []cpumeter.User { return adm.CPUTop(5).Users }
 	guard.Changed, guard.Logf = st.Touch, log.Printf
 	guard.Ended = adm.DropCPUOverride // a limit picked by hand is over: out of config.json
-	guard.Set(cpuguard.FromConfig(d.CPUGuard))
+	guard.Set(cpuguardrule.FromConfig(d.CPUGuard))
 	srv.Guard, adm.Guard = guard, guard
 	r.run("cpu guard", guard.Run)
 
@@ -92,8 +95,8 @@ func (m *CPUModule) slower(r *runner, st *store.Store, dm *deck.Model, adm *admi
 	// A demo's agents have no processes: nothing to slow.
 	slower := &cpuguard.Slower{Guard: guard, List: proc.Processes, File: paths.Slowed(), Self: os.Getpid(),
 		Logf: log.Printf, Changed: st.Touch}
-	slower.Agents = func() []proc.AgentTerminal {
-		var live []store.Entry
+	slower.Agents = func() []cpuguardrule.Terminal {
+		var live []sessions.Entry
 		for _, e := range st.Entries() {
 			if e.A.Status != model.Exited {
 				live = append(live, e)

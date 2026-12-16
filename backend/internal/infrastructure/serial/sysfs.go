@@ -1,6 +1,7 @@
 package serial
 
 import (
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,7 +10,7 @@ import (
 // listSysfs reads <sys>/class/tty: every tty with a USB device above it
 // (ttyACM*, ttyUSB*, and others behind USB), with the device's ids. Built
 // for Linux, plain file reads, so it is tested everywhere.
-func listSysfs(sys string) ([]Info, error) {
+func listSysfs(sys string) ([]serialports.Info, error) {
 	if r, err := filepath.EvalSymlinks(sys); err == nil {
 		sys = r
 	}
@@ -17,14 +18,14 @@ func listSysfs(sys string) ([]Info, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []Info
+	var out []serialports.Info
 	for _, e := range entries {
 		name := e.Name()
 		dev, err := filepath.EvalSymlinks(filepath.Join(sys, "class", "tty", name, "device"))
 		if err != nil {
 			continue // virtual consoles and ptys have no device
 		}
-		info := Info{Path: "/dev/" + name}
+		info := serialports.Info{Path: "/dev/" + name}
 		found := false
 		for d := dev; strings.HasPrefix(d, sys) && len(d) > len(sys); d = filepath.Dir(d) {
 			if vid := readSys(d, "idVendor"); vid != "" {

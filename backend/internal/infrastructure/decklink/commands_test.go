@@ -18,6 +18,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/hatset"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionadd"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 )
@@ -257,7 +258,7 @@ func recordedBoard(t *testing.T, name string) (*recordingDeck, *board, devices.D
 	b.send(hi(name))
 	b.next() // Welcome, waiting for approval
 	_ = srv.Devices.Approve(name)
-	_ = srv.Devices.SetScope(name, devices.Act)
+	_ = srv.Devices.SetScope(name, access.Act)
 	for f := b.next(); f.GetWelcome() == nil || !f.GetWelcome().Approved; f = b.next() {
 	}
 	d, _ := srv.Devices.Get(name)

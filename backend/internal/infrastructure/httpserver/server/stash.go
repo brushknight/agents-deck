@@ -5,9 +5,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
 // The magic trick (docs/features.md): switched on in the deck's settings
@@ -28,9 +28,9 @@ type stash struct {
 }
 
 const (
-	stashTTL = 30 * time.Second // the receiver repeats itself every 5 s: quiet this long, it is gone
-	stashMax = httpapi.StashMax // agents a take may hold
-	pageSize = 16               // slots on a page of the 4×4 deck
+	stashTTL = 30 * time.Second   // the receiver repeats itself every 5 s: quiet this long, it is gone
+	stashMax = apperrors.StashMax // agents a take may hold
+	pageSize = 16                 // slots on a page of the 4×4 deck
 )
 
 // magic is the trick's settings now (off without a device registry).

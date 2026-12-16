@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
@@ -52,7 +53,7 @@ func WantsYou(a model.Agent) bool {
 // agent's spot changed, and sets the timer for the next lingering agent.
 func (s *Store) arrange() bool {
 	now := s.now()
-	list := make([]*Entry, 0, len(s.entries))
+	list := make([]*sessions.Entry, 0, len(s.entries))
 	for _, e := range s.entries {
 		list = append(list, e)
 	}
@@ -62,13 +63,13 @@ func (s *Store) arrange() bool {
 		}
 		return list[i].A.ID < list[j].A.ID
 	})
-	before := make(map[*Entry]int, len(list))
+	before := make(map[*sessions.Entry]int, len(list))
 	for _, e := range list {
 		before[e] = e.A.AttentionSlot
 	}
 
 	var wake time.Time
-	var members []*Entry
+	var members []*sessions.Entry
 	for _, e := range list {
 		switch {
 		case WantsYou(e.A):
@@ -96,7 +97,7 @@ func (s *Store) arrange() bool {
 
 	// Spots that are still valid keep their agent; the others are placed again.
 	var taken [AttentionSpots + 1]bool
-	var waiting []*Entry
+	var waiting []*sessions.Entry
 	for _, e := range members {
 		if sp := e.A.AttentionSlot; sp >= 1 && sp <= AttentionSpots && !taken[sp] {
 			taken[sp] = true
@@ -118,12 +119,12 @@ func (s *Store) arrange() bool {
 	if n := len(free()); len(waiting) > n {
 		waiting = waiting[:n] // oldest first; the rest wait for a spot
 	}
-	put := func(e *Entry, sp int) {
+	put := func(e *sessions.Entry, sp int) {
 		taken[sp] = true
 		e.A.AttentionSlot, e.AttnHome = sp, sp
 	}
 	// Old spots first, so a newcomer doesn't take the spot a returning agent had.
-	var rest []*Entry
+	var rest []*sessions.Entry
 	for _, e := range waiting {
 		if h := e.AttnHome; h >= 1 && h <= AttentionSpots && !taken[h] {
 			put(e, h)

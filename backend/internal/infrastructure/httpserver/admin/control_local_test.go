@@ -15,8 +15,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
 )
 
 // The service controls, the update page and the Telegram bridges, one
@@ -282,7 +282,7 @@ func TestCLIAndFolderRoutes(t *testing.T) {
 func TestUpdateRoutes(t *testing.T) {
 	r := newRig(t)
 	code, out := r.do(t, "GET", "/admin/v1/update", "")
-	if code != 200 || out["state"] != update.StateNone || out["mode"] != "notify" || out["releaseKey"] != true || out["checked"] != nil {
+	if code != 200 || out["state"] != updaterule.StateNone || out["mode"] != "notify" || out["releaseKey"] != true || out["checked"] != nil {
 		t.Errorf("page: %d %v", code, out)
 	}
 	fw := r.a.Firmware
@@ -293,7 +293,7 @@ func TestUpdateRoutes(t *testing.T) {
 	r.a.Firmware = fw
 	r.a.Updater = nil
 	code, out = r.do(t, "GET", "/admin/v1/update", "")
-	if code != 200 || out["state"] != update.StateDisabled || out["current"] != "0.1.0" || out["install"] != "app" ||
+	if code != 200 || out["state"] != updaterule.StateDisabled || out["current"] != "0.1.0" || out["install"] != "app" ||
 		out["message"] != "This service can't update itself." {
 		t.Errorf("no updater: %d %v", code, out)
 	}
@@ -302,7 +302,7 @@ func TestUpdateRoutes(t *testing.T) {
 			t.Errorf("%s: %d %v", p, code, out)
 		}
 	}
-	if _, s := r.do(t, "GET", "/admin/v1/system", ""); s["update"].(map[string]any)["state"] != update.StateDisabled {
+	if _, s := r.do(t, "GET", "/admin/v1/system", ""); s["update"].(map[string]any)["state"] != updaterule.StateDisabled {
 		t.Errorf("system: %v", s["update"])
 	}
 }

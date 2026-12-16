@@ -7,9 +7,10 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/queue"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
@@ -53,7 +54,7 @@ func TestMCPOddIDWordsAsTheAPIGaveThem(t *testing.T) {
 func TestMCPToolSaysACallWaits(t *testing.T) {
 	a, _, ra, rb, ctl := actPair(t)
 	a.s.Tokens = &devices.Tokens{Path: filepath.Join(a.dir, "mcp-tokens.json"), Files: filestore.JSON{}}
-	chief, _, err := a.s.Tokens.Create("chief", devices.Admin)
+	chief, _, err := a.s.Tokens.Create("chief", access.Admin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,9 +92,9 @@ func TestMCPPromptQueuedOnAReachableMachine(t *testing.T) {
 	a, b, _, _, _ := actPair(t)
 	b.s.Queue = queue.Open(filepath.Join(b.dir, "q.json"), filestore.JSON{})
 	b.s.DeckModel().Queued = readdeck.QueuedFunc(b.s.Queue.Agents)
-	b.s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "shop api", Tool: "claude", Status: model.Running}})
+	b.s.Store.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Title: "shop api", Tool: "claude", Status: model.Running}})
 	a.s.Tokens = &devices.Tokens{Path: filepath.Join(a.dir, "mcp-tokens.json"), Files: filestore.JSON{}}
-	chief, _, err := a.s.Tokens.Create("chief", devices.Admin)
+	chief, _, err := a.s.Tokens.Create("chief", access.Admin)
 	if err != nil {
 		t.Fatal(err)
 	}

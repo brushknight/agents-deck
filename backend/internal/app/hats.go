@@ -6,6 +6,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	petsrule "github.com/brushknight/agents-deck/backend/internal/domain/pets"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/demo"
@@ -53,10 +54,10 @@ func NewHatsModule(r *runner, d HatsDeps) *HatsModule {
 	petBook := pets.Open(petsPath, petSettings(configfile.At(paths.Config()), pets.Settings(paths.Config())))
 	dm.Pets = petBook
 	r.run("pets", func(ctx context.Context) {
-		petBook.Follow(st.Subscribe, func() []pets.Sight {
-			var out []pets.Sight
+		petBook.Follow(st.Subscribe, func() []petsrule.Sight {
+			var out []petsrule.Sight
 			for _, e := range st.Entries() {
-				out = append(out, pets.Sight{ID: e.A.ID, Session: e.SessionID, Tokens: e.A.Tokens, Status: e.A.Status})
+				out = append(out, petsrule.Sight{ID: e.A.ID, Session: e.SessionID, Tokens: e.A.Tokens, Status: e.A.Status})
 			}
 			return out
 		}, st.Touch, ctx.Done())

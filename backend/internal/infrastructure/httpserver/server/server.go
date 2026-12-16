@@ -1,5 +1,5 @@
 // Package server is the deck's core the listeners serve: the bus and its
-// audit and traffic, the scopes (NeedScope) and the calls between machines.
+// audit and traffic, the scopes (Need) and the calls between machines.
 // MCP (infrastructure/mcp) and Deck Link's commands (infrastructure/decklink)
 // run over it through ports of their own (mcp.Core, decklink.Core), which
 // Server implements. The listeners themselves, TLS, the device
@@ -13,10 +13,10 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	"github.com/brushknight/agents-deck/backend/internal/application/queue"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
@@ -30,56 +30,13 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
-// The ports the daemon and the demo implement live in
-// application/ports/controller; these names stay until the handlers move.
-type (
-	Controller          = controller.Controller
-	Prompter            = controller.Prompter
-	CleanPrompter       = controller.CleanPrompter
-	Typer               = controller.Typer
-	Hatcher             = controller.Hatcher
-	Restorer            = controller.Restorer
-	Handoffer           = controller.Handoffer
-	Watcher             = controller.Watcher
-	LocalController     = controller.LocalController
-	StatusLiner         = controller.StatusLiner
-	CreateOpts          = controller.CreateOpts
-	Starter             = controller.Starter
-	Restarter           = controller.Restarter
-	ProjectBook         = controller.ProjectBook
-	ProjectStartOpts    = controller.ProjectStartOpts
-	ProjectStartedAgent = controller.ProjectStartedAgent
-	ProjectInfo         = controller.ProjectInfo
-	ProjectChange       = controller.ProjectChange
-)
-
-// AgentIDEnv is controller.AgentIDEnv.
-const AgentIDEnv = controller.AgentIDEnv
-
-// Typed errors map to HTTP statuses. They live in application/apperrors
-// (the agent rules' in domain/agent); these names stay until the handlers
-// move.
-var (
-	ErrNotFound    = apperrors.ErrAgentNotFound
-	ErrStalePrompt = apperrors.ErrStalePrompt
-	ErrBadKey      = apperrors.ErrBadKey
-	// Sending a prompt (POST /v1/agents/{id}/prompt).
-	ErrBusy     = apperrors.ErrAgentBusy
-	ErrAsking   = apperrors.ErrAgentAsking
-	ErrStarting = apperrors.ErrAgentStarting
-	ErrExited   = apperrors.ErrAgentExited
-	// ErrReadOnly: the session can't be typed into from the deck (it runs
-	// in another terminal or app). Errors that wrap it answer 422.
-	ErrReadOnly = apperrors.ErrReadOnly
-)
-
 type Server struct {
 	Store *store.Store
 	// Deck is the deck's read model: the state every screen and transport
 	// reads, as each caller may see it (readmodel/deck). nil: one on Store,
 	// with no other source, built when first read (tests).
 	Deck       *readdeck.Model
-	Ctl        Controller
+	Ctl        controller.Controller
 	Static     fs.FS
 	WebSession string
 	LocalAddr  string // e.g. 127.0.0.1:7340
@@ -87,7 +44,7 @@ type Server struct {
 	Hats *hats.Book
 	// Pets hatches the agents' eggs that are ready (nil: Agent pets isn't
 	// available, as in tests).
-	Pets Hatcher
+	Pets controller.Hatcher
 	// Devices and CA: paired devices and the authority that signs their
 	// certificates (nil: no network listener). Audit records their actions.
 	Devices *devices.Registry
@@ -105,7 +62,7 @@ type Server struct {
 	Queue *queue.Queue
 	// Projects is the project list MCP's project tools change (the admin
 	// service; nil: no project tools).
-	Projects ProjectBook
+	Projects controller.ProjectBook
 	// Traffic keeps who sent calls to which agents, in memory (traffic.go):
 	// the agent map's comets. nil: none kept.
 	Traffic *traffic.Log
@@ -167,13 +124,15 @@ type Server struct {
 	// through them (runFromMachine). nil: such a call answers 404.
 	AgentCalls map[string]httpapi.Call
 	// nodeWired: WireNode has run (serve calls it before anything starts).
-	nodeWired bool
-	held      stash    // the magic trick: what the receiver holds (stash.go)
-	queue     delivery // typing queued prompts in (queue.go)
-	busOnce   sync.Once
-	bus       *bus.Bus // the commands (commands.go)
-	deckOnce  sync.Once
-	toldOnce  sync.Once
+	nodeWired  bool
+	held       stash    // the magic trick: what the receiver holds (stash.go)
+	queue      delivery // typing queued prompts in (queue.go)
+	busOnce    sync.Once
+	bus        *bus.Bus // the commands (commands.go)
+	routesOnce sync.Once
+	routes     []busRoute // the bus's /v1 routes, for Need (devices.go)
+	deckOnce   sync.Once
+	toldOnce   sync.Once
 }
 
 // Notifier is the deck's one notifier: the store's, whose deck topic ticks
@@ -221,15 +180,12 @@ func (s *Server) DeckModel() *readdeck.Model {
 
 // machinesBody is GET /v1/machines's answer: the workspace's machines.
 func (s *Server) machinesBody() map[string]any {
-	ms := []node.State{}
+	ms := []machines.State{}
 	if s.Node != nil {
 		ms = s.Node.States()
 	}
 	return map[string]any{"machines": ms}
 }
-
-// AccountInfo is one row of GET /v1/accounts.
-type AccountInfo = httpapi.AccountInfo
 
 // ---- the unix socket ------------------------------------------------------
 
@@ -238,13 +194,13 @@ type socketKey struct{}
 // WithSocket notes lc, the controller of the unix socket that took a
 // command, for the command's service (socketOf). The socket's listener
 // calls it on every command it takes.
-func WithSocket(ctx context.Context, lc LocalController) context.Context {
+func WithSocket(ctx context.Context, lc controller.LocalController) context.Context {
 	return context.WithValue(ctx, socketKey{}, lc)
 }
 
 // socketOf is the controller of the unix socket that took the command ctx
 // belongs to, or nil.
-func socketOf(ctx context.Context) LocalController {
-	lc, _ := ctx.Value(socketKey{}).(LocalController)
+func socketOf(ctx context.Context) controller.LocalController {
+	lc, _ := ctx.Value(socketKey{}).(controller.LocalController)
 	return lc
 }

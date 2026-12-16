@@ -138,7 +138,10 @@ func TestPairWithCode(t *testing.T) {
 	}
 }
 
-func TestNeedScope(t *testing.T) {
+// Need, route by route: the scope each route's command or query on the bus
+// needs, and admin for a change no route serves.
+func TestNeed(t *testing.T) {
+	s, _ := newTestServer()
 	for _, c := range []struct {
 		method, path string
 		want         string
@@ -163,8 +166,20 @@ func TestNeedScope(t *testing.T) {
 		// handler) and any other method fall under the admin default.
 		{"HEAD", "/v1/state", "admin"}, {"HEAD", "/v1/live", "admin"}, {"OPTIONS", "/v1/state", "admin"},
 	} {
-		if got := NeedScope(c.method, c.path); string(got) != c.want {
+		if got := s.Need(c.method, c.path); string(got) != c.want {
 			t.Errorf("%s %s: %s, want %s", c.method, c.path, got, c.want)
 		}
+	}
+	// A server with no controller (one that only forwards to other
+	// machines) has no agent commands on its bus, and still asks the same.
+	bare, _ := newTestServer()
+	bare.Ctl = nil
+	for _, path := range []string{"answer", "interrupt", "focus"} {
+		if got := bare.Need("POST", "/v1/agents/x/"+path); got != "act" {
+			t.Errorf("no controller: POST %s needs %s, want act", path, got)
+		}
+	}
+	if got := bare.Need("POST", "/v1/agents/x/dismiss"); got != "admin" {
+		t.Errorf("no controller: dismiss needs %s, want admin", got)
 	}
 }

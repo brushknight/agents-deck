@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -55,7 +56,7 @@ func TestPromptWaits(t *testing.T) {
 		f := &timedTerm{}
 		d := &Daemon{Store: store.New(nil, "test", "0"), term: f}
 		id := store.NewID()
-		d.Store.Add(&store.Entry{Session: store.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: c.status, Cwd: t.TempDir()}})
+		d.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: c.status, Cwd: t.TempDir()}})
 		if err := d.Prompt(id, "hi", c.interrupt); err != nil {
 			t.Fatal(err)
 		}

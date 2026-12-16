@@ -10,7 +10,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update/updatetest"
 )
 
@@ -199,10 +199,10 @@ func TestNoKeyListsButNeverDownloads(t *testing.T) {
 	if err != nil || len(cat.Boards) != 2 {
 		t.Fatalf("listing without a key: %v", err)
 	}
-	if _, err := c.Image(ctx, "lilygo-t4-s3", ""); !errors.Is(err, update.ErrNoReleaseKey) {
+	if _, err := c.Image(ctx, "lilygo-t4-s3", ""); !errors.Is(err, updaterule.ErrNoReleaseKey) {
 		t.Fatalf("image: %v", err)
 	}
-	if _, _, _, err := c.OTAImage(ctx, "lilygo-t4-s3", ""); !errors.Is(err, update.ErrNoReleaseKey) {
+	if _, _, _, err := c.OTAImage(ctx, "lilygo-t4-s3", ""); !errors.Is(err, updaterule.ErrNoReleaseKey) {
 		t.Fatalf("ota: %v", err)
 	}
 	if s.Hits(".bin") != 0 {

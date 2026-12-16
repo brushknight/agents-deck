@@ -9,6 +9,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentanswer"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentinterrupt"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
@@ -19,15 +20,15 @@ import (
 // gives, sent through the bus as the API sends them.
 func TestStatusAfterAnswerAndInterrupt(t *testing.T) {
 	opts := []model.Option{{Key: "1", Label: "yes"}, {Key: "2", Label: "no, and tell Claude what to do"}}
-	asking := func(id string, menu bool) *store.Entry {
-		return &store.Entry{Session: store.Tmux("a-" + id), Menu: menu, A: model.Agent{ID: id, Tool: "claude", Status: model.Waiting,
+	asking := func(id string, menu bool) *sessions.Entry {
+		return &sessions.Entry{Session: sessions.Tmux("a-" + id), Menu: menu, A: model.Agent{ID: id, Tool: "claude", Status: model.Waiting,
 			Waiting: &model.Prompt{ID: "p1", Kind: "question", Options: opts}}}
 	}
-	working := func(id string, s model.Status) *store.Entry {
-		return &store.Entry{Session: store.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: s}}
+	working := func(id string, s model.Status) *sessions.Entry {
+		return &sessions.Entry{Session: sessions.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: s}}
 	}
 	d := &Daemon{Store: store.New(nil, "test", "0"), term: &timedTerm{}}
-	for _, e := range []*store.Entry{asking("menu", true), asking("yes", false), asking("no", false), asking("stale", false),
+	for _, e := range []*sessions.Entry{asking("menu", true), asking("yes", false), asking("no", false), asking("stale", false),
 		asking("badkey", false), working("run", model.Running), working("wait", model.Waiting), working("gone", model.Exited)} {
 		d.Store.Add(e)
 	}

@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
@@ -94,7 +95,7 @@ func TestFirmwareKitPairsThenConnectsOverWifi(t *testing.T) {
 		case strings.HasPrefix(l, "welcome ") && strings.Contains(l, "approved=0"):
 			go func() {
 				_ = srv.Devices.Approve(name)
-				_ = srv.Devices.SetScope(name, devices.Act)
+				_ = srv.Devices.SetScope(name, access.Act)
 			}()
 		case strings.HasPrefix(l, "paired "):
 			go func() {
@@ -124,7 +125,7 @@ func TestFirmwareKitPairsThenConnectsOverWifi(t *testing.T) {
 	// 2. Over the network, with the certificate from its store.
 	log, code := runBoard(t, bin, nil, func(l string) {
 		if strings.HasPrefix(l, "snapshot_end") {
-			if links := hub.Links(); len(links) == 0 || links[0].Transport != OverWifi {
+			if links := hub.Links(); len(links) == 0 || links[0].Transport != boardlink.OverWifi {
 				t.Errorf("links while on Wi-Fi: %+v", links)
 			}
 		}

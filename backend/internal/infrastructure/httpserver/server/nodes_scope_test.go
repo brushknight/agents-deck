@@ -18,7 +18,9 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
@@ -26,7 +28,7 @@ import (
 
 // sendRaw has studio send attic a call as it is, over the real link: what
 // a sender with a bug, or an older one, could send.
-func sendRaw(t *testing.T, a *deck, c node.Call) node.Answer {
+func sendRaw(t *testing.T, a *deck, c machines.Call) machines.Answer {
 	t.Helper()
 	ans, waiting, _, err := a.s.Node.Forward(context.Background(), "attic", c)
 	if err != nil || waiting != nil {
@@ -74,7 +76,7 @@ func TestForwardedCallHoldsTheCallersScope(t *testing.T) {
 		{"root", "POST", "/v1/agents/k3f9a2/interrupt", "", 400, "bad scope"},
 		{"Admin", "POST", "/v1/agents/k3f9a2/dismiss", "", 400, "bad scope"},
 	} {
-		a1 := sendRaw(t, a, node.Call{By: "mcp:planner@studio", Scope: c.scope, Method: c.method, Path: c.path, Body: []byte(c.body)})
+		a1 := sendRaw(t, a, machines.Call{By: "mcp:planner@studio", Scope: c.scope, Method: c.method, Path: c.path, Body: []byte(c.body)})
 		var e struct{ Error string }
 		_ = json.Unmarshal(a1.Body, &e)
 		if a1.Code != c.code || e.Error != c.words {
@@ -120,7 +122,7 @@ func TestForwardedCallHoldsTheCallersScope(t *testing.T) {
 		{"view", "GET", "/v1/agents/k3f9a2/queue", "", 200},
 		{"admin", "PUT", "/v1/agents/k3f9a2/rank", `{"rank":10}`, 204},
 	} {
-		if a1 := sendRaw(t, a, node.Call{By: "local@studio", Scope: c.scope, Method: c.method, Path: c.path, Body: []byte(c.body)}); a1.Code != c.code {
+		if a1 := sendRaw(t, a, machines.Call{By: "local@studio", Scope: c.scope, Method: c.method, Path: c.path, Body: []byte(c.body)}); a1.Code != c.code {
 			t.Errorf("%s %s as %q: %d %s", c.method, c.path, c.scope, a1.Code, a1.Body)
 		}
 	}
@@ -136,13 +138,13 @@ func TestForwardedCallHoldsTheCallersScope(t *testing.T) {
 // holds: its admin caller may only act.
 func TestForwardedCallNeverMoreThanTheMachine(t *testing.T) {
 	a, b, _, _, ctl := actPair(t)
-	if err := b.s.Devices.SetScope("studio", devices.Act); err != nil {
+	if err := b.s.Devices.SetScope("studio", access.Act); err != nil {
 		t.Fatal(err)
 	}
-	if a1 := sendRaw(t, a, node.Call{By: "local@studio", Scope: "admin", Method: "POST", Path: "/v1/agents/k3f9a2/dismiss"}); a1.Code != 403 {
+	if a1 := sendRaw(t, a, machines.Call{By: "local@studio", Scope: "admin", Method: "POST", Path: "/v1/agents/k3f9a2/dismiss"}); a1.Code != 403 {
 		t.Fatalf("dismiss: %d %s", a1.Code, a1.Body)
 	}
-	if a1 := sendRaw(t, a, node.Call{By: "local@studio", Scope: "admin", Method: "POST", Path: "/v1/agents/k3f9a2/interrupt"}); a1.Code != 204 {
+	if a1 := sendRaw(t, a, machines.Call{By: "local@studio", Scope: "admin", Method: "POST", Path: "/v1/agents/k3f9a2/interrupt"}); a1.Code != 204 {
 		t.Fatalf("interrupt: %d %s", a1.Code, a1.Body)
 	}
 	if _, _, n := ctl.seen(); n != 1 {
@@ -170,7 +172,7 @@ func TestOddCallsNeverRunOnTheReceiver(t *testing.T) {
 		"/v1/links/k3f9a2/b7c1d0", "/v1/agents/k3f9a2", "/v1/agents/k3f9a2/", "/node/v1/leave", "")
 	for _, p := range paths {
 		for _, method := range []string{"POST", "PUT"} {
-			if a1 := sendRaw(t, a, node.Call{By: "local@studio", Scope: "admin", Method: method, Path: p, Body: []byte(`{"rank":10}`)}); a1.Code != 400 {
+			if a1 := sendRaw(t, a, machines.Call{By: "local@studio", Scope: "admin", Method: method, Path: p, Body: []byte(`{"rank":10}`)}); a1.Code != 400 {
 				t.Errorf("%s %q: %d %s", method, p, a1.Code, a1.Body)
 			}
 		}
@@ -215,7 +217,7 @@ func TestOddIDsInThePathNeverLeave(t *testing.T) {
 			p := "/v1/agents/" + url.PathEscape(id) + "/" + call
 			w := httptest.NewRecorder()
 			u.ServeHTTP(w, httptest.NewRequest("POST", p, strings.NewReader(`{"text":"x"}`)))
-			for _, sc := range []devices.Scope{devices.Act, devices.Admin} {
+			for _, sc := range []access.Scope{access.Act, access.Admin} {
 				asDevice(a.s, devices.Device{Name: "panel", Scope: sc}, "POST", p, []byte(`{"text":"x"}`))
 			}
 		}
@@ -266,8 +268,8 @@ func TestRemoteRankRunsTheEditRuleForTheCallingAgent(t *testing.T) {
 	if err := b.s.Store.SetRank("k3f9a2", 30); err != nil {
 		t.Fatal(err)
 	}
-	a.s.Store.Add(&store.Entry{A: model.Agent{ID: "a1b2c3", Title: "lead", Tool: "claude", Status: model.Idle}})
-	a.s.Store.Add(&store.Entry{A: model.Agent{ID: "d4e5f6", Title: "helper", Tool: "claude", Status: model.Idle}})
+	a.s.Store.Add(&sessions.Entry{A: model.Agent{ID: "a1b2c3", Title: "lead", Tool: "claude", Status: model.Idle}})
+	a.s.Store.Add(&sessions.Entry{A: model.Agent{ID: "d4e5f6", Title: "helper", Tool: "claude", Status: model.Idle}})
 	if a.s.Store.SetRank("a1b2c3", 80) != nil || a.s.Store.SetRank("d4e5f6", 20) != nil {
 		t.Fatal("ranks")
 	}

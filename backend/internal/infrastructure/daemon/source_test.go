@@ -53,8 +53,8 @@ func TestTickReadsThroughTheSource(t *testing.T) {
 	}
 	src := &scripted{model: map[string]string{"/work/one.jsonl": "claude-test-model"}}
 	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true", reporting: map[string]bool{}, transcripts: src}
-	d.Store.Add(&store.Entry{Session: store.Tmux("a-one"), Transcript: "/work/one.jsonl", A: model.Agent{ID: "one", Tool: "shell", Status: model.Idle}})
-	d.Store.Add(&store.Entry{Session: store.Tmux("a-two"), Transcript: "/work/two.jsonl", A: model.Agent{ID: "two", Tool: "shell", Status: model.Idle}})
+	d.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-one"), Transcript: "/work/one.jsonl", A: model.Agent{ID: "one", Tool: "shell", Status: model.Idle}})
+	d.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-two"), Transcript: "/work/two.jsonl", A: model.Agent{ID: "two", Tool: "shell", Status: model.Idle}})
 	d.tick(1)
 	if e, _ := d.Store.Get("one"); e.A.Model != "claude-test-model" {
 		t.Errorf("one: model %q", e.A.Model)
@@ -77,8 +77,8 @@ func TestStopHookReadsOutsideTheStore(t *testing.T) {
 		t.Skip("no named pipes here:", err)
 	}
 	d := &Daemon{Store: store.New(nil, "test", "0"), Agentctl: "/bin/true", reporting: map[string]bool{}}
-	d.Store.Add(&store.Entry{Transcript: fifo, A: model.Agent{ID: "slow", Tool: "claude", Status: model.Running}})
-	d.Store.Add(&store.Entry{A: model.Agent{ID: "other", Tool: "shell", Status: model.Idle}})
+	d.Store.Add(&sessions.Entry{Transcript: fifo, A: model.Agent{ID: "slow", Tool: "claude", Status: model.Running}})
+	d.Store.Add(&sessions.Entry{A: model.Agent{ID: "other", Tool: "shell", Status: model.Idle}})
 
 	hooked := make(chan error, 1)
 	go func() { hooked <- d.Hook("slow", []byte(`{"hook_event_name": "Stop"}`)) }()

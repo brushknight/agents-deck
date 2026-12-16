@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
+	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,9 +20,9 @@ const (
 	groupID  = -1001
 )
 
-func groupMsg(id, user int64, text string) *Message {
+func groupMsg(id, user int64, text string) *botapi.Message {
 	m := msg(id, user, text)
-	m.Chat = Chat{ID: groupID, Type: "group", Title: "Made-up\x07 Team"}
+	m.Chat = botapi.Chat{ID: groupID, Type: "group", Title: "Made-up\x07 Team"}
 	return m
 }
 
@@ -75,7 +77,7 @@ func TestTwoChatsTwoAgents(t *testing.T) {
 
 	linkApproved(t, h, 1)
 	c := h.Config().chat(groupID)
-	if c == nil || c.Kind != KindGroup || c.Title != "Made-up  Team" || c.ReadState != ReadAll || c.Agent != "" || !c.IsApproved() {
+	if c == nil || c.Kind != chatrule.KindGroup || c.Title != "Made-up  Team" || c.ReadState != chatrule.ReadAll || c.Agent != "" || !c.IsApproved() {
 		t.Fatalf("group entry %+v", c)
 	}
 	must(t, h.Update(func(c *Config) { c.chat(groupID).Agent = "k3f9a2" }))
@@ -156,23 +158,23 @@ func TestLinkNeedsAdmin(t *testing.T) {
 	ctx := context.Background()
 	f.member[fmt.Sprint(groupID)] = "member"
 	linkApproved(t, h, 1)
-	if c := h.Config().chat(groupID); c == nil || c.ReadState != ReadCommands || !strings.Contains(f.replies()[1], "Approved. I'm not an admin") {
+	if c := h.Config().chat(groupID); c == nil || c.ReadState != chatrule.ReadCommands || !strings.Contains(f.replies()[1], "Approved. I'm not an admin") {
 		t.Fatalf("/link without admin: %+v %q", h.Config().Chats, f.replies())
 	}
 	f.member[fmt.Sprint(groupID)] = "administrator"
 	must(t, h.handle(ctx, groupMsg(2, paired, "/link")))
-	if c := h.Config().chat(groupID); c == nil || c.ReadState != ReadAll {
+	if c := h.Config().chat(groupID); c == nil || c.ReadState != chatrule.ReadAll {
 		t.Fatalf("admin link: %+v", c)
 	}
-	demote := &ChatMemberUpdated{Chat: Chat{ID: groupID, Type: "group"}, From: User{ID: paired}, New: ChatMember{Status: "member"}}
+	demote := &botapi.ChatMemberUpdated{Chat: botapi.Chat{ID: groupID, Type: "group"}, From: botapi.User{ID: paired}, New: botapi.ChatMember{Status: "member"}}
 	must(t, h.member(ctx, demote))
 	must(t, h.handle(ctx, groupMsg(3, paired, "/status")))
-	if c := h.Config().chat(groupID); c.ReadState != ReadCommands || !strings.Contains(f.replies()[len(f.replies())-1], "not an admin") {
+	if c := h.Config().chat(groupID); c.ReadState != chatrule.ReadCommands || !strings.Contains(f.replies()[len(f.replies())-1], "not an admin") {
 		t.Fatalf("demoted: %q %q", c.ReadState, f.replies())
 	}
 	demote.New.Status = "administrator"
 	must(t, h.member(ctx, demote))
-	if c := h.Config().chat(groupID); c.ReadState != ReadAll {
+	if c := h.Config().chat(groupID); c.ReadState != chatrule.ReadAll {
 		t.Fatalf("promoted: %q", c.ReadState)
 	}
 }
@@ -184,8 +186,8 @@ func TestBotMembership(t *testing.T) {
 	f := newFake(t)
 	h, _ := chatHarness(t, f)
 	ctx := context.Background()
-	added := func(by int64, chat int64, status string) *ChatMemberUpdated {
-		return &ChatMemberUpdated{Chat: Chat{ID: chat, Type: "group"}, From: User{ID: by}, New: ChatMember{Status: status}}
+	added := func(by int64, chat int64, status string) *botapi.ChatMemberUpdated {
+		return &botapi.ChatMemberUpdated{Chat: botapi.Chat{ID: chat, Type: "group"}, From: botapi.User{ID: by}, New: botapi.ChatMember{Status: status}}
 	}
 	must(t, h.member(ctx, added(stranger, -2001, "member")))
 	must(t, h.member(ctx, added(paired, -2002, "member")))
@@ -257,11 +259,11 @@ func TestSupergroupMigration(t *testing.T) {
 	m.MigrateToChatID = super
 	must(t, h.handle(ctx, m))
 	m2 := groupMsg(4, stranger, "")
-	m2.Chat = Chat{ID: super, Type: "supergroup"}
+	m2.Chat = botapi.Chat{ID: super, Type: "supergroup"}
 	m2.MigrateFromChatID = groupID
 	must(t, h.handle(ctx, m2)) // the second announcement is a no-op
 	c := h.Config()
-	if c.chat(groupID) != nil || c.chat(super) == nil || c.chat(super).Kind != KindSupergroup {
+	if c.chat(groupID) != nil || c.chat(super) == nil || c.chat(super).Kind != chatrule.KindSupergroup {
 		t.Fatalf("chats %+v", c.Chats)
 	}
 	if m, _ := filepath.Glob(filepath.Join(h.inbox, fmt.Sprint(super), "*", "*", "batch.json")); len(m) != 1 {
@@ -282,7 +284,7 @@ func TestSupergroupMigration(t *testing.T) {
 	must(t, h.handle(ctx, g))
 	must(t, h.Update(func(c *Config) { c.chat(old2).Agent, c.chat(old2).AgentTitle = "m4x8z1", "Sorting desk" }))
 	g2 := groupMsg(11, paired, "/link")
-	g2.Chat = Chat{ID: super2, Type: "supergroup", Title: "Made-up Team"}
+	g2.Chat = botapi.Chat{ID: super2, Type: "supergroup", Title: "Made-up Team"}
 	must(t, h.handle(ctx, g2))
 	mv := groupMsg(12, stranger, "")
 	mv.Chat.ID, mv.MigrateToChatID = old2, super2
@@ -306,7 +308,7 @@ func TestMigrateV1(t *testing.T) {
 	put := func(day, id, state string, opened time.Time) {
 		d := filepath.Join(inbox, day, id)
 		must(t, os.MkdirAll(d, 0o700))
-		b, _ := json.Marshal(Batch{ID: id, State: state, Opened: opened, Chat: 42, Messages: []Message{*msg(1, 42, "made-up "+state)}})
+		b, _ := json.Marshal(Batch{ID: id, State: state, Opened: opened, Chat: 42, Messages: []botapi.Message{*msg(1, 42, "made-up "+state)}})
 		must(t, os.WriteFile(filepath.Join(d, "batch.json"), b, 0o600))
 	}
 	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
@@ -330,7 +332,7 @@ func TestMigrateV1(t *testing.T) {
 	check := func(s *Service) {
 		t.Helper()
 		c, _ := s.config("default")
-		if a, title := c.DMAgent(); len(c.Chats) != 1 || c.Chats[0].ChatID != 42 || c.Chats[0].Kind != KindDM || !c.Chats[0].IsApproved() || a != "m4x8z1" || title != "Sorting desk" || c.Agent != "" || c.Offset != 7 {
+		if a, title := c.DMAgent(); len(c.Chats) != 1 || c.Chats[0].ChatID != 42 || c.Chats[0].Kind != chatrule.KindDM || !c.Chats[0].IsApproved() || a != "m4x8z1" || title != "Sorting desk" || c.Agent != "" || c.Offset != 7 {
 			t.Fatalf("default: %+v", c)
 		}
 		if sp, _ := s.config("spare"); len(sp.Chats) != 0 || sp.Agent != "k3f9a2" {

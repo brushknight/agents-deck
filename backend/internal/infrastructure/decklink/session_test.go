@@ -16,9 +16,12 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
@@ -30,7 +33,7 @@ type fakeCtl struct{ calls []string }
 func (f *fakeCtl) Answer(id, p, k string) error {
 	f.calls = append(f.calls, "answer "+id+" "+p+" "+k)
 	if p != "p1" {
-		return server.ErrStalePrompt
+		return apperrors.ErrStalePrompt
 	}
 	return nil
 }
@@ -43,11 +46,11 @@ func testDeck(t *testing.T) (*server.Server, *fakeCtl) {
 	t.Helper()
 	dir := t.TempDir()
 	st := store.New(nil, "test-mac", "9.9")
-	st.Add(&store.Entry{A: model.Agent{ID: "a1", Slot: 0, Title: "checkout-api", Tool: "claude", Status: model.Waiting,
+	st.Add(&sessions.Entry{A: model.Agent{ID: "a1", Slot: 0, Title: "checkout-api", Tool: "claude", Status: model.Waiting,
 		Waiting: &model.Prompt{ID: "p1", Kind: "permission", Title: "run this command?", Detail: "make test",
 			Options: []model.Option{{Key: "1", Label: "yes", Primary: true}, {Key: "3", Label: "no"}}}}})
-	st.Add(&store.Entry{A: model.Agent{ID: "b2", Slot: 1, Title: strings.Repeat("long title ", 20), Tool: "codex", Status: model.Running}})
-	st.Add(&store.Entry{A: model.Agent{ID: "c3", Title: "far away", Status: model.Idle}})
+	st.Add(&sessions.Entry{A: model.Agent{ID: "b2", Slot: 1, Title: strings.Repeat("long title ", 20), Tool: "codex", Status: model.Running}})
+	st.Add(&sessions.Entry{A: model.Agent{ID: "c3", Title: "far away", Status: model.Idle}})
 	st.Place("c3", 20)
 	ctl := &fakeCtl{}
 	return &server.Server{Store: st, Ctl: ctl, Static: fstest.MapFS{},
@@ -160,7 +163,7 @@ func TestSessionApprovalSnapshotAndUpdates(t *testing.T) {
 			t.Fatalf("answer with view scope: %+v", r)
 		}
 		// Raise the scope: Welcome again, and the answer goes through the web API.
-		_ = srv.Devices.SetScope("oled-tile-001122", devices.Act)
+		_ = srv.Devices.SetScope("oled-tile-001122", access.Act)
 		if w := b.next().GetWelcome(); w.GetScope() != linkpb.Scope_SCOPE_ACT {
 			t.Fatalf("welcome after scope change: %+v", w)
 		}
@@ -180,7 +183,7 @@ func TestSessionApprovalSnapshotAndUpdates(t *testing.T) {
 			t.Fatalf("controller calls: %v", ctl.calls)
 		}
 		// A change reaches the board as one AgentChanged; leaving the slots as AgentRemoved.
-		srv.Store.Update("a1", func(e *store.Entry) bool { e.SetStatus(model.Running); e.A.Waiting = nil; return true })
+		srv.Store.Update("a1", func(e *sessions.Entry) bool { e.SetStatus(model.Running); e.A.Waiting = nil; return true })
 		if a := b.next().GetAgentChanged().GetAgent(); a.GetId() != "a1" || a.Status != linkpb.Status_STATUS_RUNNING || a.Waiting != nil {
 			t.Fatalf("update: %+v", a)
 		}
@@ -238,7 +241,7 @@ func TestSessionAttentionSlot(t *testing.T) {
 	if r := b.next().GetResult(); r.GetCode() != 403 {
 		t.Fatalf("move with view scope: %+v", r)
 	}
-	_ = srv.Devices.SetScope("oled-tile-board3", devices.Act)
+	_ = srv.Devices.SetScope("oled-tile-board3", access.Act)
 	b.next() // welcome (act)
 	b.send(move)
 	var moved, done bool
@@ -315,7 +318,7 @@ func TestSessionTypedReplies(t *testing.T) {
 	b.send(hi("board-2"))
 	b.next() // welcome (pending)
 	_ = srv.Devices.Approve("oled-tile-board2")
-	_ = srv.Devices.SetScope("oled-tile-board2", devices.Admin)
+	_ = srv.Devices.SetScope("oled-tile-board2", access.Admin)
 	b.next() // welcome (approved)
 	b.send(&linkpb.Frame{Seq: 2, Body: &linkpb.Frame_ListHats{ListHats: &linkpb.ListHats{}}})
 	if r := b.next(); r.Seq != 2 || r.GetResult().GetCode() != 501 {
@@ -340,7 +343,7 @@ func TestSessionTypedReplies(t *testing.T) {
 
 func TestSmallFramesAndNoise(t *testing.T) {
 	srv, _ := testDeck(t)
-	srv.Store.Update("a1", func(e *store.Entry) bool { e.A.Waiting.Detail = strings.Repeat("x", 2000); return true })
+	srv.Store.Update("a1", func(e *sessions.Entry) bool { e.A.Waiting.Detail = strings.Repeat("x", 2000); return true })
 	b := start(t, srv, Binary)
 	// Boot log noise first, then a Hello asking for small frames.
 	_, _ = io.WriteString(b.conn, "ets Jun  8 2016\r\nrst:0x1 (POWERON_RESET)\r\n")
@@ -382,7 +385,7 @@ func TestSessionRestoreSome(t *testing.T) {
 	b.send(hi("board-3"))
 	b.next()
 	_ = srv.Devices.Approve("oled-tile-board3")
-	_ = srv.Devices.SetScope("oled-tile-board3", devices.Admin)
+	_ = srv.Devices.SetScope("oled-tile-board3", access.Admin)
 	b.next()
 	b.send(&linkpb.Frame{Seq: 2, Body: &linkpb.Frame_Restore{Restore: &linkpb.Restore{AgentIds: []string{"a1"}}}})
 	r := b.next()
@@ -406,7 +409,7 @@ func TestSessionRestoreTooLong(t *testing.T) {
 	b.send(hi("board-5"))
 	b.next()
 	_ = srv.Devices.Approve("oled-tile-board5")
-	_ = srv.Devices.SetScope("oled-tile-board5", devices.Admin)
+	_ = srv.Devices.SetScope("oled-tile-board5", access.Admin)
 	b.next()
 	huge := strings.Split(strings.Repeat("<,", 2999)+"<", ",")
 	b.send(&linkpb.Frame{Seq: 2, Body: &linkpb.Frame_Restore{Restore: &linkpb.Restore{AgentIds: huge}}})

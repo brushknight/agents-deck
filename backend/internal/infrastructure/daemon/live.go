@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
@@ -208,7 +208,7 @@ func (d *Daemon) syncLive() {
 	}
 	for id, l := range want {
 		if _, ok := d.Store.Get(id); !ok {
-			e := &store.Entry{External: true, SessionID: l.SessionID, Transcript: l.Transcript, LiveTTY: l.TTY, LiveAttach: l.ShortID}
+			e := &sessions.Entry{External: true, SessionID: l.SessionID, Transcript: l.Transcript, LiveTTY: l.TTY, LiveAttach: l.ShortID}
 			e.A = model.Agent{ID: id, Tool: "claude", External: true, Status: model.Idle,
 				Title: filepath.Base(l.Cwd), Cwd: l.Cwd, Folder: filepath.Base(l.Cwd)}
 			d.Store.Add(e)
@@ -225,7 +225,7 @@ func (d *Daemon) syncLive() {
 // liveStatus reads a watched session's state off the end of its transcript:
 // working until Claude's final reply of the turn, then idle (hungry once a
 // turn finishes while we watch).
-func (d *Daemon) liveStatus(e *store.Entry, l claude.Live) bool {
+func (d *Daemon) liveStatus(e *sessions.Entry, l claude.Live) bool {
 	turn, tool := claude.TranscriptTurn(e.Transcript, 10*time.Minute)
 	return claude.LiveStatus(e, l, turn, tool)
 }
@@ -271,7 +271,7 @@ func (d *Daemon) AddLive(sessionID string, slot int) error {
 }
 
 // removeLive takes a watched session off the deck (it keeps running).
-func (d *Daemon) removeLive(e store.Entry) {
+func (d *Daemon) removeLive(e sessions.Entry) {
 	d.live.mu.Lock()
 	delete(d.liveAdded(), e.SessionID)
 	d.saveAdded()
@@ -322,8 +322,8 @@ func (d *Daemon) discover(skip, ours map[string]bool) []claude.Live {
 
 // focusLive brings up the terminal tab a watched session runs in; a
 // background session opens in a new iTerm tab with `claude attach`.
-func (d *Daemon) focusLive(e store.Entry) error {
-	d.Store.Update(e.A.ID, func(x *store.Entry) bool { was := x.A.Unseen; x.A.Unseen = false; return was })
+func (d *Daemon) focusLive(e sessions.Entry) error {
+	d.Store.Update(e.A.ID, func(x *sessions.Entry) bool { was := x.A.Unseen; x.A.Unseen = false; return was })
 	if e.LiveTTY == "" && e.LiveAttach != "" {
 		return d.attachBackground(e)
 	}
@@ -343,7 +343,7 @@ func (d *Daemon) focusLive(e store.Entry) error {
 
 // attachBackground opens a background session in a new iTerm tab
 // (`claude attach <id>`, Claude Code's own way in).
-func (d *Daemon) attachBackground(e store.Entry) error {
+func (d *Daemon) attachBackground(e sessions.Entry) error {
 	d.live.mu.Lock()
 	bin := d.live.claudeBin
 	d.live.mu.Unlock()

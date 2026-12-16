@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
-	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
 
@@ -100,8 +102,8 @@ func TestMachinesListedOverHTTP(t *testing.T) {
 	}
 	var outbox struct {
 		Outbox []struct {
-			Machine string      `json:"machine"`
-			Waiting []node.Call `json:"waiting"`
+			Machine string          `json:"machine"`
+			Waiting []machines.Call `json:"waiting"`
 		} `json:"outbox"`
 	}
 	if code := getJSON(t, h, "/local/outbox", &outbox); code != http.StatusOK || len(outbox.Outbox) != 1 {
@@ -153,8 +155,8 @@ func stateAgent(t *testing.T, d *deck, id string) (map[string]any, bool) {
 func TestRemoteAgentsInTheState(t *testing.T) {
 	fast(t)
 	a, b, ra, rb, _ := pair(t)
-	a.s.Store.Add(&store.Entry{A: model.Agent{ID: "k3f9a2", Title: "shop api", Tool: "claude", Status: model.Idle}})
-	b.s.Store.Add(&store.Entry{A: model.Agent{ID: "p0c4d1", Title: "docs", Tool: "codex", Status: model.Running}})
+	a.s.Store.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Title: "shop api", Tool: "claude", Status: model.Idle}})
+	b.s.Store.Add(&sessions.Entry{A: model.Agent{ID: "p0c4d1", Title: "docs", Tool: "codex", Status: model.Running}})
 	runNode(t, a)
 	runNode(t, b)
 
@@ -212,7 +214,7 @@ func TestForwardedReadLiveOrRefused(t *testing.T) {
 	a, _, ra, rb, _ := actPair(t)
 	h := a.s.UnixHandler(nil)
 	var q struct {
-		Queue []QueuedPrompt `json:"queue"`
+		Queue []httpapi.QueuedPrompt `json:"queue"`
 	}
 	if code := getJSON(t, h, "/v1/agents/k3f9a2@a/queue", &q); code != http.StatusOK || q.Queue == nil {
 		t.Fatalf("live read: %d %+v", code, q)

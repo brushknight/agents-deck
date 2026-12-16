@@ -8,9 +8,10 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 )
@@ -28,17 +29,17 @@ func TestLostWithTmuxAndRestore(t *testing.T) {
 	st := store.New(filestore.AgentFile{Path: filepath.Join(home, "agents.json")}, "test", "0")
 	d := &Daemon{Store: st, Agentctl: "/bin/true"}
 	dir := t.TempDir()
-	a, err := d.Create(server.CreateOpts{Dir: dir, Tool: "shell"})
+	a, err := d.Create(controller.CreateOpts{Dir: dir, Tool: "shell"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := d.Create(server.CreateOpts{Dir: dir, Tool: "shell"})
+	b, err := d.Create(controller.CreateOpts{Dir: dir, Tool: "shell"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	st.Place(b, 9) // restore must keep board positions
 	sim := store.NewID()
-	st.Add(&store.Entry{Session: store.Tmux("a-" + sim), Sim: true, A: model.Agent{ID: sim, Tool: "claude", Status: model.Idle, Cwd: dir}})
+	st.Add(&sessions.Entry{Session: sessions.Tmux("a-" + sim), Sim: true, A: model.Agent{ID: sim, Tool: "claude", Status: model.Idle, Cwd: dir}})
 	if !tmux.ServerRunning() {
 		t.Fatal("tmux server should be up")
 	}

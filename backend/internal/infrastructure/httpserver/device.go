@@ -20,10 +20,11 @@ import (
 type DeviceDeps struct {
 	// Devices are the paired devices (nil: none is known).
 	Devices *devices.Registry
-	// Need is the scope a request needs (server.NeedScope); Refused writes
-	// the audit line of a request beyond the device's scope.
-	Need    func(method, path string) devices.Scope
-	Refused func(d devices.Device, method, path string, need devices.Scope)
+	// Need is the scope a request needs (server.Need: the Need of the
+	// route's command or query on the bus); Refused writes the audit line
+	// of a request beyond the device's scope.
+	Need    func(method, path string) access.Scope
+	Refused func(d devices.Device, method, path string, need access.Scope)
 	// Node answers /node/v1/ (another machine of the workspace), paired or
 	// not.
 	Node func(w http.ResponseWriter, r *http.Request, d devices.Device, paired bool)
