@@ -14,6 +14,7 @@ import (
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/node"
 	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
@@ -427,12 +428,12 @@ func TestEveryAgentCallHasItsHandler(t *testing.T) {
 	for _, m := range s.commands().Messages() {
 		if _, pattern, _ := strings.Cut(m.Name(), " "); strings.HasPrefix(pattern, "/v1/agents/{id}/") {
 			onBus[m.Name()] = true
-			if agentHandlers[m.Name()] == nil {
+			if httpserver.AgentCalls[m.Name()] == nil {
 				t.Errorf("%s has no handler", m.Name())
 			}
 		}
 	}
-	for name := range agentHandlers {
+	for name := range httpserver.AgentCalls {
 		if !onBus[name] {
 			t.Errorf("%s has a handler but no command on the bus", name)
 		}

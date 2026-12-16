@@ -2,18 +2,15 @@ package server
 
 import (
 	"context"
-	"encoding/json"
-	"io"
 	"log"
 	"net/http"
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/magicview"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/stashtake"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
 // The magic trick (docs/features.md): switched on in the deck's settings
@@ -35,7 +32,7 @@ type stash struct {
 
 const (
 	stashTTL = 30 * time.Second // the receiver repeats itself every 5 s: quiet this long, it is gone
-	stashMax = 16               // agents a take may hold
+	stashMax = httpapi.StashMax // agents a take may hold
 	pageSize = 16               // slots on a page of the 4×4 deck
 )
 
@@ -117,33 +114,6 @@ func (s *Server) MagicChanged() {
 	}
 }
 
-// What POST /v1/stash and POST /v1/magic/view answer a body they can't
-// take (Deck Link's commands say the same).
-const (
-	stashBodyHelp = "body must be {\"ids\": [...]} or {\"all\": true} ({\"ids\": []} gives them back)"
-	stashTooMany  = "at most 16 agents at once"
-	magicBodyHelp = "body must be {\"ids\": [...]}"
-)
-
-// postStash: POST /v1/stash {"ids": [...]} or {"all": true}, from the
-// receiver: take those agents, or the ones the giver shows; {"ids": []}
-// gives them back (this computer may give them back too).
-func (s *Server) postStash(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		IDs []string `json:"ids"`
-		All bool     `json:"all"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || body.IDs == nil && !body.All {
-		writeErr(w, http.StatusBadRequest, stashBodyHelp)
-		return
-	}
-	if len(body.IDs) > stashMax {
-		writeErr(w, http.StatusBadRequest, stashTooMany)
-		return
-	}
-	send(s, w, r, stashtake.StashTakeCommand{IDs: body.IDs, All: body.All, Caller: checked(r)})
-}
-
 // giverShows is what a take takes: the agents the giver last said it
 // shows, still on the deck; before it said anything, the first page.
 func (s *Server) giverShows() []string {
@@ -169,22 +139,6 @@ func (s *Server) giverShows() []string {
 		}
 	}
 	return ids
-}
-
-// postMagicView: POST /v1/magic/view {"ids": [...]}, from the giver: the
-// agents it shows now. From anyone else, ignored.
-func (s *Server) postMagicView(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		IDs []string `json:"ids"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || body.IDs == nil {
-		writeErr(w, http.StatusBadRequest, magicBodyHelp)
-		return
-	}
-	if len(body.IDs) > stashMax {
-		body.IDs = body.IDs[:stashMax]
-	}
-	send(s, w, r, magicview.MagicViewCommand{IDs: body.IDs, Caller: checked(r)})
 }
 
 // heldStash is the magic trick's state as the deck service sees it

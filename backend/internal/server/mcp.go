@@ -35,6 +35,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
@@ -88,12 +89,12 @@ const (
 func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", mcpAllowedMethods)
-		writeErr(w, http.StatusMethodNotAllowed, "the MCP endpoint takes POST only (no server-sent stream)")
+		httpapi.WriteError(w, http.StatusMethodNotAllowed, "the MCP endpoint takes POST only (no server-sent stream)")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, mcpMaxBody+1))
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "can't read the request")
+		httpapi.WriteError(w, http.StatusBadRequest, "can't read the request")
 		return
 	}
 	if len(body) > mcpMaxBody {
@@ -171,7 +172,7 @@ func firstID(body []byte) json.RawMessage {
 }
 
 func writeRPC(w http.ResponseWriter, code int, v any) {
-	writeJSON(w, code, v)
+	httpapi.WriteJSON(w, code, v)
 }
 
 // mcpOne answers one JSON-RPC message; ok is false for a notification.
@@ -681,7 +682,7 @@ func (s *Server) sendPrompt(who devices.Device, c agentprompt.AgentPromptCommand
 			c.Text, err = CleanPrompt(c.Text)
 			return err
 		},
-		func(sent queuesvc.Sent) (int, string) { return promptAnswer(c, sent) })
+		func(sent queuesvc.Sent) (int, string) { return httpapi.PromptAnswer(c, sent) })
 }
 
 func toolListQueue(s *Server, who devices.Device, a mcpArgs) (string, error) {

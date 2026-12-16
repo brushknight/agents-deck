@@ -18,6 +18,7 @@ import (
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
@@ -346,6 +347,6 @@ func TestEachSocketKeepsItsController(t *testing.T) {
 
 // quote is s as JSON writes it.
 func quote(s string) string {
-	_, b := jsonBody(0, s)
+	_, b := httpapi.JSONBody(0, s)
 	return strings.TrimSuffix(string(b), "\n")
 }

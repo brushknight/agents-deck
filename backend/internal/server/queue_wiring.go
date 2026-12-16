@@ -7,6 +7,7 @@ import (
 	"time"
 
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
 // Timings of delivery, variables so tests can shorten them.
@@ -29,12 +30,7 @@ func (d *delivery) heldWhy(id string) string { return d.HeldWhy(id) }
 func (d *delivery) inFlight(id string) bool  { return d.InFlight(id) }
 
 // QueuedPrompt is one row of GET /v1/agents/{id}/queue.
-type QueuedPrompt struct {
-	ID       string    `json:"id"`
-	Text     string    `json:"text"`
-	By       string    `json:"by"`
-	QueuedAt time.Time `json:"queuedAt"`
-}
+type QueuedPrompt = httpapi.QueuedPrompt
 
 // Holder says whether the computer is too busy for work that can wait, and
 // why, in words for whoever asked (cpuguard.Guard).

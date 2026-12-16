@@ -445,6 +445,17 @@ port and its chat rules as a service. Then MCP, Deck Link and HTTP `/v1` become 
 `infrastructure/{mcp,decklink,httpserver}`; `Server.Dispatch` is deleted, and the unix socket's hook
 and agent start are commands.
 
+HTTP `/v1` is moving in steps. Its handlers are in `infrastructure/httpserver/handlers/<entity>` (`agent`,
+`queue`, `link`, `agentmap`, `deck`, `machine`): each reads its request, builds the command or query with
+the caller the listener checked, sends it on the bus and writes the answer. What they share is in
+`infrastructure/httpserver/httpapi`: the caller and the audit detail on the request, JSON answers, the
+words for a body a route can't take, and the error registry, one table from an application error to an
+HTTP status (`httpapi.StatusOf`). MCP, Deck Link and another machine's calls read their statuses from that
+table too. `httpserver.Routes` puts the routes on a mux. The listeners, TLS, the device certificate check,
+the cookie session and the event stream are still in `internal/server`, and serve those routes; they move
+next, as they are. A golden (`internal/golden`, `TestWire`) pins every route over real HTTP on each
+listener and scope, headers and audit lines included, so the move can't change what a caller sees.
+
 Links, ranks, projects and map positions stay web-only in 0.8.0: they have no Deck Link command, the
 parity test and [protocol.md](protocol.md) say so, and `link.proto` is not touched.
 
@@ -499,7 +510,7 @@ for against that scope, never against its trust in the machine. The other machin
 machines topic), its files go through `filestore`, and a call from another machine runs at most once
 (its key is kept before it runs). Once `Admit` lets a call in, it names the command the call stands for
 (by its route), the agent and a queued prompt's id; the receiver reads the body with the same code as
-that route on the listeners (`server/agent_calls.go`, one handler per call for an agent) and sends the
+that route on the listeners (`httpserver.AgentCalls`, one handler per call for an agent) and sends the
 command on the bus as the machine, holding the asker's scope. The answer, the audit lines and the
 traffic are the ones the route gives, byte for byte, so a 0.7 machine reads them as before.
 

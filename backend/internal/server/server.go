@@ -6,7 +6,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,27 +22,18 @@ import (
 
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 
-	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/deckorder"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/hatset"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionadd"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionevent"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionsrestore"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/deckstate"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hatlist"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/machinelist"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
-	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/links"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/node"
@@ -253,19 +243,25 @@ const sessionCookie = "agentsterm_session"
 // ---- shared API --------------------------------------------------------
 
 // The words a route answers a body it can't take with: the API's handlers
-// and Deck Link's commands (board_calls.go) both say them.
+// (infrastructure/httpserver) and Deck Link's commands (board_calls.go)
+// both say them. These names stay until the other transports move.
 const (
-	badJSON           = "bad json"
-	modeHelp          = `"mode" is now, interrupt, queue or type`
-	interruptModeHelp = `"interrupt": true goes with "mode": "interrupt" only`
-	orderBodyHelp     = "body must be {\"ids\": [...]}"
-	moveBodyHelp      = "body must be {\"slot\": 0..255}"
-	attentionBodyHelp = "body must be {\"slot\": 1..16}"
-	folderHatBodyHelp = `body must be {"folder", "shape", "color"} or {"folder", "auto": true}`
-	agentHatBodyHelp  = `body must be {"shape", "color"} or {"auto": true}`
-	handoffBodyHelp   = `body must be {"account": "<name>"}`
-	restoreBodyHelp   = `body must be {"ids": [...]} up to 16 KB, or none to restore every lost agent`
-	restoreBodyMax    = 16 << 10 // POST /v1/restore refuses a body past this
+	badJSON           = httpapi.BadJSON
+	modeHelp          = httpapi.ModeHelp
+	interruptModeHelp = httpapi.InterruptModeHelp
+	orderBodyHelp     = httpapi.OrderBodyHelp
+	moveBodyHelp      = httpapi.MoveBodyHelp
+	attentionBodyHelp = httpapi.AttentionBodyHelp
+	folderHatBodyHelp = httpapi.FolderHatBodyHelp
+	agentHatBodyHelp  = httpapi.AgentHatBodyHelp
+	handoffBodyHelp   = httpapi.HandoffBodyHelp
+	restoreBodyHelp   = httpapi.RestoreBodyHelp
+	restoreBodyMax    = httpapi.RestoreBodyMax
+	promptBodyHelp    = httpapi.PromptBodyHelp
+	projectBodyHelp   = httpapi.ProjectBodyHelp
+	stashBodyHelp     = httpapi.StashBodyHelp
+	stashTooMany      = httpapi.StashTooMany
+	magicBodyHelp     = httpapi.MagicBodyHelp
 )
 
 func (s *Server) api() http.Handler {
@@ -285,100 +281,12 @@ func (s *Server) api() http.Handler {
 }
 
 // apiRoutes are the API's routes, every one for this machine: nothing
-// here sends a call on to another machine.
+// here sends a call on to another machine. The handlers are the HTTP
+// adapter's (infrastructure/httpserver); the event stream is still here.
 func (s *Server) apiRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/state", func(w http.ResponseWriter, r *http.Request) {
-		st, err := bus.Ask[deckstate.DeckStateQuery, model.State](r.Context(), s.commands(), deckstate.DeckStateQuery{Caller: checked(r)})
-		if err != nil {
-			s.act(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, st)
-	})
 	mux.HandleFunc("GET /v1/events", s.events)
-	s.linkRoutes(mux)
-	mux.HandleFunc("GET /v1/map", s.getMap)
-	mux.HandleFunc("PUT /v1/map/positions", s.putPositions)
-	mux.HandleFunc("GET /v1/machines", func(w http.ResponseWriter, r *http.Request) {
-		ms, err := bus.Ask[machinelist.MachineListQuery, []machines.State](r.Context(), s.commands(), machinelist.MachineListQuery{Caller: checked(r)})
-		if err != nil {
-			s.act(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"machines": ms})
-	})
-	mux.HandleFunc("POST /v1/stash", s.postStash)
-	mux.HandleFunc("POST /v1/magic/view", s.postMagicView)
-	s.agentRoutes(mux) // /v1/agents/{id}/<call> (agent_calls.go)
-	mux.HandleFunc("POST /v1/order", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			IDs []string `json:"ids"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&body); err != nil || len(body.IDs) == 0 {
-			writeErr(w, http.StatusBadRequest, orderBodyHelp)
-			return
-		}
-		send(s, w, r, deckorder.DeckOrderCommand{IDs: body.IDs, Caller: checked(r)})
-	})
-	mux.HandleFunc("GET /v1/hats", func(w http.ResponseWriter, r *http.Request) {
-		l, err := bus.Ask[hatlist.HatListQuery, agentsvc.HatList](r.Context(), s.commands(), hatlist.HatListQuery{Caller: checked(r)})
-		if err != nil {
-			s.act(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, hatsBody(l))
-	})
-	mux.HandleFunc("POST /v1/hats", func(w http.ResponseWriter, r *http.Request) {
-		var body hatBody
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || body.Folder == "" {
-			writeErr(w, http.StatusBadRequest, folderHatBodyHelp)
-			return
-		}
-		send(s, w, r, hatset.HatSetCommand{Folder: body.Folder, Shape: body.Shape, Color: body.Color, Auto: body.Auto, Caller: checked(r)})
-	})
-	mux.HandleFunc("GET /v1/live", func(w http.ResponseWriter, r *http.Request) {
-		l, err := bus.Ask[sessionlist.SessionListQuery, any](r.Context(), s.commands(), sessionlist.SessionListQuery{Caller: checked(r)})
-		if err != nil {
-			s.act(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"sessions": l})
-	})
-	mux.HandleFunc("POST /v1/live/{session}/add", func(w http.ResponseWriter, r *http.Request) {
-		body := struct {
-			Slot *int `json:"slot"`
-		}{}
-		_ = json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&body) // optional
-		slot := -1
-		if body.Slot != nil && *body.Slot >= 0 && *body.Slot <= store.MaxSlot {
-			slot = *body.Slot
-		}
-		send(s, w, r, sessionadd.SessionAddCommand{SessionID: r.PathValue("session"), Slot: slot, Caller: checked(r)})
-	})
-	mux.HandleFunc("POST /v1/restore", func(w http.ResponseWriter, r *http.Request) {
-		body := struct {
-			IDs []string `json:"ids"`
-		}{}
-		// The body is optional, but one past the limit is refused: cut short,
-		// its list would read as none, and none restores every lost agent.
-		raw, _ := io.ReadAll(io.LimitReader(r.Body, restoreBodyMax+1))
-		if len(raw) > restoreBodyMax {
-			writeErr(w, http.StatusBadRequest, restoreBodyHelp)
-			return
-		}
-		_ = json.NewDecoder(bytes.NewReader(raw)).Decode(&body) // optional
-		res, err := bus.Send[sessionsrestore.SessionsRestoreCommand, any](r.Context(), s.commands(),
-			sessionsrestore.SessionsRestoreCommand{IDs: body.IDs, Caller: checked(r)})
-		if err != nil {
-			s.act(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"results": res})
-	})
-	mux.HandleFunc("GET /v1/accounts", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"accounts": accountList()})
-	})
+	httpserver.Routes(mux, httpserver.Deps{Bus: s.commands, KeepsPositions: func() bool { return s.Positions != nil }})
 	return mux
 }
 
@@ -391,97 +299,8 @@ func (s *Server) machinesBody() map[string]any {
 	return map[string]any{"machines": ms}
 }
 
-// hatsBody is GET /v1/hats's answer.
-func hatsBody(l agentsvc.HatList) any {
-	return map[string]any{"shapes": l.Shapes, "colors": l.Colors, "overrides": l.Overrides}
-}
-
-// queueBody is GET /v1/agents/{id}/queue's answer: the prompts queued for
-// the agent, next first.
-func queueBody(l []queuesvc.Queued) any {
-	out := make([]QueuedPrompt, 0, len(l))
-	for _, it := range l {
-		out = append(out, QueuedPrompt{ID: it.ID, Text: it.Text, By: it.By, QueuedAt: it.QueuedAt})
-	}
-	return map[string]any{"queue": out}
-}
-
 // AccountInfo is one row of GET /v1/accounts.
-type AccountInfo struct {
-	Name    string `json:"name"`
-	Color   string `json:"color"`
-	Default bool   `json:"default"` // new agents start in it
-}
-
-// accountList is the configured Claude accounts; empty while there is only
-// one (nothing to choose between).
-func accountList() []AccountInfo {
-	out := []AccountInfo{}
-	if !accounts.InUse() {
-		return out
-	}
-	def := accounts.Default().Name
-	for _, a := range accounts.List() {
-		out = append(out, AccountInfo{Name: a.Name, Color: a.Color, Default: a.Name == def})
-	}
-	return out
-}
-
-// hatBody picks a hat ({"shape", "color"}; "color" optional) or goes back to
-// the automatic one ({"auto": true}).
-type hatBody struct {
-	Folder string `json:"folder"`
-	Shape  string `json:"shape"`
-	Color  string `json:"color"`
-	Auto   bool   `json:"auto"`
-}
-
-// setHat stores a folder's hat and tells every client.
-func (s *Server) act(w http.ResponseWriter, err error) {
-	if err == nil {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	writeErr(w, statusOf(err), err.Error())
-}
-
-// statusOf is the HTTP status for an action's error (204: none).
-func statusOf(err error) int {
-	switch {
-	case err == nil:
-		return http.StatusNoContent
-	case errors.Is(err, ErrNotFound):
-		return http.StatusNotFound
-	case errors.Is(err, ErrStalePrompt):
-		return http.StatusConflict
-	case errors.Is(err, ErrBadKey):
-		return http.StatusBadRequest
-	case errors.Is(err, apperrors.ErrAgentHeld), errors.Is(err, apperrors.ErrQueueFull):
-		return http.StatusConflict
-	case errors.Is(err, apperrors.ErrNoPrompts), errors.Is(err, apperrors.ErrNoTypeAhead), errors.Is(err, apperrors.ErrNoQueue):
-		return http.StatusNotImplemented
-	case errors.Is(err, apperrors.ErrNoQueueHere), errors.Is(err, apperrors.ErrNoQueued):
-		return http.StatusNotFound
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		// The caller went away or gave up: nothing failed.
-		return http.StatusServiceUnavailable
-	case errors.Is(err, ErrBusy), errors.Is(err, ErrAsking), errors.Is(err, ErrStarting), errors.Is(err, ErrExited):
-		return http.StatusConflict
-	case errors.Is(err, ErrReadOnly):
-		return http.StatusUnprocessableEntity
-	case errors.Is(err, apperrors.ErrForbidden), errors.Is(err, apperrors.ErrLocalOnly):
-		return http.StatusForbidden
-	case errors.Is(err, apperrors.ErrInvalid):
-		return http.StatusBadRequest
-	case errors.Is(err, apperrors.ErrConflict):
-		return http.StatusConflict
-	case errors.Is(err, apperrors.ErrUnavailable):
-		return http.StatusNotImplemented
-	case errors.Is(err, apperrors.ErrMissing):
-		return http.StatusNotFound
-	}
-	return http.StatusInternalServerError
-}
+type AccountInfo = httpapi.AccountInfo
 
 // events streams full snapshots: one on connect, one per change (debounced),
 // pings every 15s, "traffic" for each call aimed at an agent, and "map" when
@@ -489,7 +308,7 @@ func statusOf(err error) int {
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
-		writeErr(w, http.StatusInternalServerError, "streaming unsupported")
+		httpapi.WriteError(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
 	h := w.Header()
@@ -616,18 +435,18 @@ func (s *Server) LocalHandler() http.Handler {
 // webHandler is the web UI + cookie-authenticated API behind a host check
 // (DNS-rebinding guard) and a same-origin check for writes.
 func (s *Server) webHandler(hostOK func(*http.Request) bool, pre func(http.ResponseWriter, *http.Request) bool) http.Handler {
-	api := s.api()
+	routes := s.api()
 	static := http.FileServerFS(s.Static)
 	return secureHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !hostOK(r) {
-			writeErr(w, http.StatusMisdirectedRequest, "bad host")
+			httpapi.WriteError(w, http.StatusMisdirectedRequest, "bad host")
 			return
 		}
 		if r.URL.Path == "/mcp" {
 			// MCP clients send a token, not the session cookie. A browser page
 			// on another site can't use it: its Origin is refused.
 			if o := r.Header.Get("Origin"); o != "" && o != "http://"+r.Host {
-				writeErr(w, http.StatusForbidden, "bad origin")
+				httpapi.WriteError(w, http.StatusForbidden, "bad origin")
 				return
 			}
 			s.serveMCP(w, r)
@@ -643,7 +462,7 @@ func (s *Server) webHandler(hostOK func(*http.Request) bool, pre func(http.Respo
 				http.Redirect(w, r, SafeNext(r.URL.Query().Get("next")), http.StatusSeeOther)
 				return
 			}
-			writeErr(w, http.StatusUnauthorized, "login link expired — run `agentctl web` again")
+			httpapi.WriteError(w, http.StatusUnauthorized, "login link expired — run `agentctl web` again")
 			return
 		}
 		if !isAPI(r.URL.Path) {
@@ -660,22 +479,22 @@ func (s *Server) webHandler(hostOK func(*http.Request) bool, pre func(http.Respo
 		}
 		c, err := r.Cookie(sessionCookie)
 		if err != nil || !equal(c.Value, s.WebSession) {
-			writeErr(w, http.StatusUnauthorized, "unauthorized")
+			httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
 		if r.Method != http.MethodGet && r.Header.Get("Origin") != "http://"+r.Host {
-			writeErr(w, http.StatusForbidden, "bad origin")
+			httpapi.WriteError(w, http.StatusForbidden, "bad origin")
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/admin/") {
 			if s.Admin == nil {
-				writeErr(w, http.StatusNotFound, "this service has no management API")
+				httpapi.WriteError(w, http.StatusNotFound, "this service has no management API")
 				return
 			}
 			s.audited(webCaller, s.Admin).ServeHTTP(w, r)
 			return
 		}
-		s.audited(webCaller, api).ServeHTTP(w, r)
+		s.audited(webCaller, routes).ServeHTTP(w, r)
 	}))
 }
 
@@ -745,9 +564,9 @@ const shutdownWait = 5 * time.Second
 // this computer, the CLI's own calls, and the hooks. A hook's event and a
 // start from the CLI go on the bus to lc, this handler's own controller.
 func (s *Server) UnixHandler(lc LocalController) http.Handler {
-	api := s.api()
+	routes := s.api()
 	mux := http.NewServeMux()
-	mux.Handle("/v1/", onThisComputer(s.audited(localCaller, api)))
+	mux.Handle("/v1/", onThisComputer(s.audited(localCaller, routes)))
 	if s.Admin != nil {
 		mux.Handle("/admin/v1/", s.audited(localCaller, s.Admin))
 	}
@@ -768,10 +587,10 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 	mux.HandleFunc("/local/link/firmware", s.linkFirmware)
 	mux.HandleFunc("GET /local/link", func(w http.ResponseWriter, r *http.Request) {
 		if s.LinkStatus == nil {
-			writeJSON(w, http.StatusOK, map[string]any{"ports": []any{}, "boards": []any{}})
+			httpapi.WriteJSON(w, http.StatusOK, map[string]any{"ports": []any{}, "boards": []any{}})
 			return
 		}
-		writeJSON(w, http.StatusOK, s.LinkStatus())
+		httpapi.WriteJSON(w, http.StatusOK, s.LinkStatus())
 	})
 	mux.HandleFunc("POST /hook", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
@@ -791,7 +610,7 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 		}
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 		if err := sl.StatusLine(r.URL.Query().Get("dir"), body); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
+			httpapi.WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -799,7 +618,7 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 	mux.HandleFunc("POST /local/agents", func(w http.ResponseWriter, r *http.Request) {
 		var body CreateOpts
 		if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&body); err != nil {
-			writeErr(w, http.StatusBadRequest, "bad json")
+			httpapi.WriteError(w, http.StatusBadRequest, "bad json")
 			return
 		}
 		started, err := bus.Send[agentstart.LocalStartCommand, agentsvc.LocalStarted](withSocket(r.Context(), lc), s.commands(),
@@ -809,7 +628,7 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 			return
 		}
 		s.recordTraffic("local", started.ID) // agentctl new
-		writeJSON(w, http.StatusOK, map[string]string{"id": started.ID})
+		httpapi.WriteJSON(w, http.StatusOK, map[string]string{"id": started.ID})
 	})
 	mux.HandleFunc("GET /local/agents", func(w http.ResponseWriter, r *http.Request) {
 		type row struct {
@@ -823,10 +642,10 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 				out = append(out, row{e.SessionID, e.Sim, a})
 			}
 		}
-		writeJSON(w, http.StatusOK, out)
+		httpapi.WriteJSON(w, http.StatusOK, out)
 	})
 	mux.HandleFunc("GET /local/history", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, lc.HistoryJSON())
+		httpapi.WriteJSON(w, http.StatusOK, lc.HistoryJSON())
 	})
 	mux.HandleFunc("POST /local/resume", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -835,18 +654,18 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 			Title     string `json:"title"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&body); err != nil {
-			writeErr(w, http.StatusBadRequest, "bad json")
+			httpapi.WriteError(w, http.StatusBadRequest, "bad json")
 			return
 		}
 		id, err := lc.ResumeSession(body.SessionID, body.Cwd, body.Title)
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
+			httpapi.WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"id": id})
+		httpapi.WriteJSON(w, http.StatusOK, map[string]string{"id": id})
 	})
 	mux.HandleFunc("POST /local/login-code", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"code": s.logins.issue()})
+		httpapi.WriteJSON(w, http.StatusOK, map[string]string{"code": s.logins.issue()})
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.Store != nil && s.Store.Version != "" {
@@ -877,10 +696,10 @@ func socketOf(ctx context.Context) LocalController {
 func (s *Server) socketErr(w http.ResponseWriter, err error) {
 	var refused *bus.RefusedError
 	if errors.As(err, &refused) || errors.Is(err, bus.ErrNoHandler) || errors.Is(err, bus.ErrPanic) {
-		s.act(w, err)
+		httpapi.Act(w, err)
 		return
 	}
-	writeErr(w, http.StatusBadRequest, err.Error())
+	httpapi.WriteError(w, http.StatusBadRequest, err.Error())
 }
 
 // VersionHeader carries the service's version on every answer over the
@@ -914,27 +733,4 @@ func secureHeaders(next http.Handler) http.Handler {
 		h.Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r)
 	})
-}
-
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeErr(w http.ResponseWriter, code int, msg string) {
-	writeJSON(w, code, map[string]string{"error": msg})
-}
-
-// jsonBody is what writeJSON writes, for an answer that is passed on
-// before it is written.
-func jsonBody(code int, v any) (int, []byte) {
-	var b bytes.Buffer
-	_ = json.NewEncoder(&b).Encode(v)
-	return code, b.Bytes()
-}
-
-// errBody is what writeErr writes.
-func errBody(code int, msg string) (int, []byte) {
-	return jsonBody(code, map[string]string{"error": msg})
 }
