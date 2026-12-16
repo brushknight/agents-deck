@@ -297,7 +297,7 @@ func (c *cutCtl) Interrupt(id string) error {
 func TestReceiverRunsOnTheRoutesWithTheCappedScope(t *testing.T) {
 	_, b, _, _, ctl := actPair(t)
 	var got []access.Caller
-	b.s.commands() // the deck's bus is built once; the probe's replaces it
+	b.s.Commands() // the deck's bus is built once; the probe's replaces it
 	b.s.bus = bus.New(nil, busAudit{b.s}, busTraffic{b.s})
 	bus.Register(b.s.bus, func(_ context.Context, m agentinterrupt.AgentInterruptCommand) (agentsvc.Done, error) {
 		got = append(got, m.Caller)

@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"os"
@@ -30,20 +30,19 @@ func TestAgentsStoreShowsTelegramFilesByName(t *testing.T) {
 			limitHit, peerMessage := claude.LimitHit, claude.PeerMessage // a deck's daemon sets both
 			t.Cleanup(func() { claude.LimitHit, claude.PeerMessage = limitHit, peerMessage })
 
-			demo, still, fixture := c.demo, true, ""
-			w := &wiring{demoMode: &demo, still: &still, fixture: &fixture, host: "made-up.local", self: "agentctl"}
+			w := &App{cfg: Config{Demo: c.demo, Still: true, Host: "made-up.local", Self: "agentctl"}}
 			w.begin()
 			t.Cleanup(w.cancel) // nothing was started: the jobs stay handed over
-			if err := w.agents(); err != nil {
+			if err := w.wireAgents(); err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(w.st.Close)
+			t.Cleanup(w.agents.Store.Close)
 
-			w.st.Add(&store.Entry{A: model.Agent{ID: "t3l9qx", Status: model.Idle}})
+			w.agents.Store.Add(&store.Entry{A: model.Agent{ID: "t3l9qx", Status: model.Idle}})
 			prompt := "[Telegram] 1 message, 1 file 1. 26 Nov 2026 14:58: the logs file: " +
 				filepath.Join(home, "telegram", "default", "inbox", "2026-11-26", "145800-7", "01-payments-1105.log")
-			w.st.Update("t3l9qx", func(e *store.Entry) bool { e.A.LastPrompt = prompt; return true })
-			for _, a := range w.deckModel.Snapshot().Agents {
+			w.agents.Store.Update("t3l9qx", func(e *store.Entry) bool { e.A.LastPrompt = prompt; return true })
+			for _, a := range w.agents.Deck.Snapshot().Agents {
 				if a.ID != "t3l9qx" {
 					continue
 				}

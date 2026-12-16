@@ -85,8 +85,8 @@ const (
 	mcpAllowedMethods = "POST"
 )
 
-// serveMCP is POST /mcp (loopback) and POST /local/mcp (unix socket).
-func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
+// ServeMCP is POST /mcp (loopback) and POST /local/mcp (unix socket).
+func (s *Server) ServeMCP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", mcpAllowedMethods)
 		httpapi.WriteError(w, http.StatusMethodNotAllowed, "the MCP endpoint takes POST only (no server-sent stream)")

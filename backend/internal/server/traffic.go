@@ -49,8 +49,8 @@ func senderOf(who string) (from string, ok bool) {
 	return who, true
 }
 
-// recordTraffic adds one event, when the service keeps traffic.
-func (s *Server) recordTraffic(who, to string) {
+// RecordTraffic adds one event, when the service keeps traffic.
+func (s *Server) RecordTraffic(who, to string) {
 	if s.Traffic == nil || to == "" {
 		return
 	}
@@ -69,5 +69,5 @@ func (s *Server) trafficAfter(who, method, path string, code int) {
 	if strings.HasSuffix(path, "/restart") && code != http.StatusAccepted {
 		return
 	}
-	s.recordTraffic(who, to)
+	s.RecordTraffic(who, to)
 }

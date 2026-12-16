@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
@@ -447,7 +449,7 @@ func TestFirmwareFromFile(t *testing.T) {
 	hub := &Hub{}
 	addr := otaListener(t, srv, hub)
 	srv.LinkFirmware, srv.LinkFirmwareStatus = hub.UpdateFromFile, func() any { return hub.Firmware() }
-	unix := srv.UnixHandler(fakeLocal{&fakeCtl{}})
+	unix := (&listeners.Handlers{Server: srv}).UnixHandler(fakeLocal{&fakeCtl{}})
 	post := func(body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		unix.ServeHTTP(w, httptest.NewRequest("POST", "/local/link/firmware", strings.NewReader(body)))

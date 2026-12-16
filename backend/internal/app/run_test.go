@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"context"
@@ -27,7 +27,7 @@ func TestJobsRecoverAndStop(t *testing.T) {
 	restartAfterPanic = 10 * time.Millisecond
 	t.Cleanup(func() { restartAfterPanic = old })
 
-	w := &wiring{}
+	w := &App{}
 	w.ctx, w.cancel = context.WithCancel(context.Background())
 	var runs, quiet atomic.Int32
 	w.run("flaky", func(ctx context.Context) {
@@ -60,17 +60,17 @@ func TestJobsRecoverAndStop(t *testing.T) {
 	}
 }
 
-// stopRig is a wiring with a real store and pets book in a temp folder;
+// stopRig is an app with a real store and pets book in a temp folder;
 // the store saves only when the stop flushes it.
-func stopRig(t *testing.T) (w *wiring, agentsFile, petsFile string) {
+func stopRig(t *testing.T) (w *App, agentsFile, petsFile string) {
 	t.Helper()
 	dir := t.TempDir()
 	agentsFile, petsFile = filepath.Join(dir, "agents.json"), filepath.Join(dir, "pets.json")
-	w = &wiring{}
+	w = &App{}
 	w.begin()
-	w.st = store.New(filestore.AgentFile{Path: agentsFile}, "made-up", "0")
-	w.st.Close() // no saver: only the stop's flush writes agents.json
-	w.petBook = pets.Open(petsFile, func() pets.Config { return pets.Defaults() })
+	w.agents = &AgentsModule{Store: store.New(filestore.AgentFile{Path: agentsFile}, "made-up", "0")}
+	w.agents.Store.Close() // no saver: only the stop's flush writes agents.json
+	w.hats = &HatsModule{Pets: pets.Open(petsFile, func() pets.Config { return pets.Defaults() })}
 	return w, agentsFile, petsFile
 }
 
@@ -82,20 +82,21 @@ func TestStopOrder(t *testing.T) {
 	var mu sync.Mutex
 	var order []string
 	note := func(s string) { mu.Lock(); order = append(order, s); mu.Unlock() }
-	w.st.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "made-up one"}})
-	w.petBook.Feed([]pets.Sight{{ID: "a1", Session: "made-up-session", Status: model.Running}}) // a pet to save
-	w.stopTelegram = func() {
+	w.agents.Store.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "made-up one"}})
+	w.hats.Pets.Feed([]pets.Sight{{ID: "a1", Session: "made-up-session", Status: model.Running}}) // a pet to save
+	w.telegram = &TelegramModule{}
+	w.telegram.Stop = func() {
 		if w.ctx.Err() == nil {
 			note("telegram before the context ended")
 		}
 		time.Sleep(100 * time.Millisecond) // a delivery under way
-		w.st.Add(&store.Entry{A: model.Agent{ID: "a2", Title: "made-up from telegram"}})
+		w.agents.Store.Add(&store.Entry{A: model.Agent{ID: "a2", Title: "made-up from telegram"}})
 		note("telegram")
 	}
 	w.run("queue", func(ctx context.Context) {
 		<-ctx.Done()
 		time.Sleep(200 * time.Millisecond) // its last delivery
-		w.st.Add(&store.Entry{A: model.Agent{ID: "a3", Title: "made-up from the queue"}})
+		w.agents.Store.Add(&store.Entry{A: model.Agent{ID: "a3", Title: "made-up from the queue"}})
 		note("job")
 	})
 	w.onStop(func() {
@@ -132,8 +133,9 @@ func TestStopIsBounded(t *testing.T) {
 	t.Cleanup(func() { stopWait = old })
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	w.st.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "made-up one"}})
-	w.stopTelegram = func() { time.Sleep(250 * time.Millisecond) }
+	w.agents.Store.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "made-up one"}})
+	w.telegram = &TelegramModule{}
+	w.telegram.Stop = func() { time.Sleep(250 * time.Millisecond) }
 	w.run("stuck", func(context.Context) { <-release })
 	w.start()
 	t0 := time.Now()

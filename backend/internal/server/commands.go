@@ -20,15 +20,14 @@ import (
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
-// commands is the bus the API sends its commands through, with the agent
+// Commands is the bus the API sends its commands through, with the agent
 // commands on it. Its agent locks are the controller's when it has them
 // (the live daemon), so a command and a prompt or a restart take turns.
-func (s *Server) commands() *bus.Bus {
+func (s *Server) Commands() *bus.Bus {
 	s.busOnce.Do(func() {
 		var locks *agentlock.Locks // nil: the bus's own
 		if c, ok := s.Ctl.(controller.Locker); ok {
@@ -106,21 +105,9 @@ var dispatchWait = 10 * time.Second
 
 // ---- who asks ------------------------------------------------------------------
 
-// withChecked notes the caller a listener checked (httpserver.WithChecked).
-func withChecked(r *http.Request, by access.Caller) *http.Request {
-	return httpserver.WithChecked(r, by)
-}
-
 // checked is the caller the listener checked. A request no listener checked
 // has no scope, so the bus refuses its commands.
 func checked(r *http.Request) access.Caller { return httpapi.Caller(r) }
-
-// The callers each listener builds (httpserver.LocalCaller, WebCaller):
-// this computer (the unix socket, the dashboard on 127.0.0.1) holds admin.
-var (
-	localCaller = httpserver.LocalCaller
-	webCaller   = httpserver.WebCaller
-)
 
 // deviceCaller is a device or token on the network side (the TLS listener,
 // Deck Link, MCP, Telegram, another machine), with its scope.
@@ -146,7 +133,7 @@ func (a busAudit) Command(ctx context.Context, by access.Caller, action string, 
 	var refused *bus.RefusedError
 	switch {
 	case errors.As(err, &refused) && !refused.LocalOnly:
-		// The same words as a refusal at a listener (auditRefused).
+		// The same words as a refusal at a listener (AuditRefused).
 		e.Detail = "refused: " + string(refused.By.Scope) + ", needs " + string(refused.Need)
 	case err != nil:
 		e.Detail = err.Error()
@@ -171,7 +158,7 @@ func (t busTraffic) Command(ctx context.Context, by access.Caller, action string
 		return
 	}
 	method, path, _ := strings.Cut(action, " ")
-	t.s.recordTraffic(by.String(), trafficTo(method, path))
+	t.s.RecordTraffic(by.String(), trafficTo(method, path))
 }
 
 // Agent records a call to agent id that didn't come through the HTTP API.
@@ -179,5 +166,5 @@ func (t busTraffic) Agent(ctx context.Context, by access.Caller, id string) {
 	if fromHTTP(ctx) {
 		return
 	}
-	t.s.recordTraffic(by.String(), id)
+	t.s.RecordTraffic(by.String(), id)
 }

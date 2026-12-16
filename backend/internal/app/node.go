@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"context"
@@ -10,31 +10,39 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/node"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
+	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
-// node lets other machines join this one's workspace, on the device
-// listener's port. devices calls it once the certificate authority is up.
-// needs: demoMode, srv, cfg, host
-// sets: srv.Node
-func (w *wiring) node(ca *pki.CA, port string) error {
-	demoMode, srv, cfg, host := w.demoMode, w.srv, w.cfg, w.host
+// NodeDeps is what other machines need, besides the server, the
+// certificate authority and the device listener's port.
+type NodeDeps struct {
+	Demo        bool
+	MachineName string // config.json's ("": from Host)
+	Host        string
+	Version     string
+	OnAway      func() string // config.json's, as it is now
+}
 
+// newNode lets other machines join this one's workspace, on the device
+// listener's port (Server.Node). NewDevicesModule calls it once the
+// certificate authority is up.
+func newNode(r *runner, srv *server.Server, d NodeDeps, ca *pki.CA, port string) error {
 	// Multi-node: other machines join this one's workspace over the
 	// same listener (/node/v1). Demo decks never join one.
-	if !*demoMode {
-		name := cfg.MachineName
+	if !d.Demo {
+		name := d.MachineName
 		if name == "" {
-			name = node.MachineName(host)
+			name = node.MachineName(d.Host)
 		}
 		if err := checkMachineName(name, log.Printf); err != nil {
 			return err
 		}
-		srv.Node = &node.Manager{Name: name, Version: version, CA: ca, Devices: srv.Devices, Audit: srv.Audit,
+		srv.Node = &node.Manager{Name: name, Version: d.Version, CA: ca, Devices: srv.Devices, Audit: srv.Audit,
 			Path: paths.Machines(), DevicePort: port}
 		srv.Node.Dir = paths.Data()
-		srv.Node.OnAway = func() string { return loadConfig().OnAway }
+		srv.Node.OnAway = d.OnAway
 		srv.WireNode()
-		w.run("machines", func(ctx context.Context) { srv.RunNode(ctx); <-ctx.Done() })
+		r.run("machines", func(ctx context.Context) { srv.RunNode(ctx); <-ctx.Done() })
 	}
 	return nil
 }

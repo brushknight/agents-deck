@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
+
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
@@ -148,8 +150,8 @@ func TestPairOverSerial(t *testing.T) {
 func listener(t *testing.T, srv *server.Server, cert tls.Certificate, hub *Hub) string {
 	t.Helper()
 	srv.DeviceLink = DeviceUpgradeHandler(ServerDeck{srv}, hub)
-	ts := httptest.NewUnstartedServer(srv.DeviceHandler())
-	ts.TLS = srv.TLSConfig(cert)
+	ts := httptest.NewUnstartedServer((&listeners.Handlers{Server: srv}).DeviceHandler())
+	ts.TLS = (&listeners.Handlers{Server: srv}).TLSConfig(cert)
 	ts.StartTLS()
 	t.Cleanup(ts.Close)
 	return ts.Listener.Addr().String()
@@ -370,7 +372,7 @@ func TestLinkWifiOverSerialOnly(t *testing.T) {
 	srv, _ := testDeck(t)
 	hub := &Hub{}
 	srv.LinkWifi = hub.SendWifi
-	unix := srv.UnixHandler(fakeLocal{&fakeCtl{}})
+	unix := (&listeners.Handlers{Server: srv}).UnixHandler(fakeLocal{&fakeCtl{}})
 	post := func(body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "/local/link/wifi", strings.NewReader(body))
 		w := httptest.NewRecorder()

@@ -336,7 +336,7 @@ func TestMachineCallsGiveUpOnAHeldAgent(t *testing.T) {
 		s.Traffic = traffic.New(time.Now)
 		attic := devices.Device{Name: "attic", Kind: devices.Node, Scope: devices.NodeJoinScope}
 		id := strings.Split(c.path, "/")[3]
-		release := s.commands().Locks().Lock(id)
+		release := s.Commands().Locks().Lock(id)
 		scope := c.scope
 		if scope == "" {
 			scope = "act"
@@ -406,7 +406,7 @@ func (c localOnlyCall) Agent() string         { return c.AgentID }
 func TestMachineCallRefusedForALocalOnlyCommand(t *testing.T) {
 	s, _, _ := newQueueServer(t, "")
 	ran := false
-	bus.Register(s.commands(), func(context.Context, localOnlyCall) (agentsvc.Done, error) { ran = true; return agentsvc.Done{}, nil })
+	bus.Register(s.Commands(), func(context.Context, localOnlyCall) (agentsvc.Done, error) { ran = true; return agentsvc.Done{}, nil })
 	attic := devices.Device{Name: "attic", Kind: devices.Node, Scope: devices.NodeJoinScope}
 	code, out := s.runFromMachine(attic, node.Call{Key: "c1", By: "panel@attic", Scope: "admin", Method: "POST", Path: "/v1/agents/a1/queue"})
 	if code != http.StatusForbidden || string(out) != "{\"error\":\"this works on this computer only\"}\n" || ran {
@@ -425,7 +425,7 @@ func TestMachineCallRefusedForALocalOnlyCommand(t *testing.T) {
 func TestEveryAgentCallHasItsHandler(t *testing.T) {
 	s, _ := newTestServer()
 	onBus := map[string]bool{}
-	for _, m := range s.commands().Messages() {
+	for _, m := range s.Commands().Messages() {
 		if _, pattern, _ := strings.Cut(m.Name(), " "); strings.HasPrefix(pattern, "/v1/agents/{id}/") {
 			onBus[m.Name()] = true
 			if httpserver.AgentCalls[m.Name()] == nil {

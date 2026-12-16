@@ -3,10 +3,8 @@ package server
 import (
 	"os"
 	"strings"
-	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
 )
 
@@ -25,10 +23,3 @@ func RotateSecret(path string) (string, error) {
 	t := RandomToken()
 	return t, filestore.Write(path, []byte(t+"\n"))
 }
-
-// loginCodes are the dashboard's one-time, 60-second login codes
-// (httpserver.Logins).
-type loginCodes struct{ httpserver.Logins }
-
-func (l *loginCodes) issue() string                     { return l.Issue() }
-func (l *loginCodes) issueFor(ttl time.Duration) string { return l.IssueFor(ttl) }

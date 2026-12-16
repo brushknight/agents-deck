@@ -11,11 +11,12 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 // agentctl set, link add and rm and account add, default and rm, with the
@@ -32,10 +33,10 @@ func TestConfigEditsWithTheServiceStopped(t *testing.T) {
 	os.Mkdir(work, 0o700)
 
 	// No service: editConfig falls back to writing the file.
-	if msg, err := editConfig(server.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}); err != nil || msg != "term = tmux" {
+	if msg, err := editConfig(httpserver.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}); err != nil || msg != "term = tmux" {
 		t.Fatalf("set: %q %v", msg, err)
 	}
-	if _, err := editConfig(server.ConfigEdit{Op: "set", Key: "term", Value: "nope"}); err == nil {
+	if _, err := editConfig(httpserver.ConfigEdit{Op: "set", Key: "term", Value: "nope"}); err == nil {
 		t.Error("a bad value was set")
 	}
 
@@ -45,7 +46,7 @@ func TestConfigEditsWithTheServiceStopped(t *testing.T) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			if _, err := applyConfigEdit(server.ConfigEdit{Op: "link-add", Port: fmt.Sprintf("/dev/cu.made-up-%d", i)}); err != nil {
+			if _, err := applyConfigEdit(httpserver.ConfigEdit{Op: "link-add", Port: fmt.Sprintf("/dev/cu.made-up-%d", i)}); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -57,19 +58,19 @@ func TestConfigEditsWithTheServiceStopped(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if msg, err := applyConfigEdit(server.ConfigEdit{Op: "link-rm", Port: "/dev/cu.made-up-0"}); err != nil || !strings.Contains(msg, "removed") {
+	if msg, err := applyConfigEdit(httpserver.ConfigEdit{Op: "link-rm", Port: "/dev/cu.made-up-0"}); err != nil || !strings.Contains(msg, "removed") {
 		t.Fatalf("rm: %q %v", msg, err)
 	}
-	if _, err := applyConfigEdit(server.ConfigEdit{Op: "link-rm", Port: "/dev/cu.made-up-0"}); err == nil {
+	if _, err := applyConfigEdit(httpserver.ConfigEdit{Op: "link-rm", Port: "/dev/cu.made-up-0"}); err == nil {
 		t.Error("removed twice")
 	}
-	if _, err := applyConfigEdit(server.ConfigEdit{Op: "account-add", Name: "work", Dir: work, Color: "sky"}); err != nil {
+	if _, err := applyConfigEdit(httpserver.ConfigEdit{Op: "account-add", Name: "work", Dir: work, Color: "sky"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := applyConfigEdit(server.ConfigEdit{Op: "account-add", Name: "gone", Dir: filepath.Join(home, "none"), Color: "sky"}); err == nil {
+	if _, err := applyConfigEdit(httpserver.ConfigEdit{Op: "account-add", Name: "gone", Dir: filepath.Join(home, "none"), Color: "sky"}); err == nil {
 		t.Error("an account without its folder")
 	}
-	if _, err := applyConfigEdit(server.ConfigEdit{Op: "account-default", Name: "nobody"}); err == nil {
+	if _, err := applyConfigEdit(httpserver.ConfigEdit{Op: "account-default", Name: "nobody"}); err == nil {
 		t.Error("a default that isn't an account")
 	}
 
@@ -82,7 +83,7 @@ func TestConfigEditsWithTheServiceStopped(t *testing.T) {
 	if list := accounts.Configured(); len(list) != 1 || accounts.Default().Name != "work" {
 		t.Errorf("accounts %+v", list)
 	}
-	if _, err := applyConfigEdit(server.ConfigEdit{Op: "account-rm", Name: "work"}); err != nil || len(accounts.Configured()) != 0 {
+	if _, err := applyConfigEdit(httpserver.ConfigEdit{Op: "account-rm", Name: "work"}); err != nil || len(accounts.Configured()) != 0 {
 		t.Errorf("rm account: %v", err)
 	}
 }
@@ -116,15 +117,15 @@ func TestConfigEditGoesToTheService(t *testing.T) {
 	}))
 	answer := func(c int, b string) { mu.Lock(); code, body = c, b; mu.Unlock() }
 
-	if msg, err := editConfig(server.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}); err != nil || msg != "term = tmux" {
+	if msg, err := editConfig(httpserver.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}); err != nil || msg != "term = tmux" {
 		t.Fatalf("by the service: %q %v", msg, err)
 	}
 	answer(500, ``)
-	if _, err := editConfig(server.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}); err == nil {
+	if _, err := editConfig(httpserver.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}); err == nil {
 		t.Fatal("a 500 was taken for an old service")
 	}
 	answer(400, `{"error": "term: no such value"}`)
-	if _, err := editConfig(server.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}); err == nil || err.Error() != "term: no such value" {
+	if _, err := editConfig(httpserver.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}); err == nil || err.Error() != "term: no such value" {
 		t.Fatalf("a refusal: %v", err)
 	}
 	if _, err := os.Stat(paths.Config()); !os.IsNotExist(err) {
@@ -132,7 +133,7 @@ func TestConfigEditGoesToTheService(t *testing.T) {
 	}
 	answer(404, `404 page not found`)
 	os.MkdirAll(filepath.Dir(paths.Config()), 0o700)
-	if msg, err := editConfig(server.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}); err != nil || msg != "term = tmux" {
+	if msg, err := editConfig(httpserver.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}); err != nil || msg != "term = tmux" {
 		t.Fatalf("an older service: %q %v", msg, err)
 	}
 	if configfile.At(paths.Config()).Read()["term"] != "tmux" {

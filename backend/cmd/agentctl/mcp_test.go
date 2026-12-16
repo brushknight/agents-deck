@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
+
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
@@ -37,7 +39,7 @@ func TestMCPStdioNeedsToken(t *testing.T) {
 	good, _, _ := srv.Tokens.Create("main", devices.Act)
 	old, _, _ := srv.Tokens.Create("old", devices.Act)
 	_ = srv.Tokens.Revoke("old")
-	h := srv.UnixHandler(nil)
+	h := (&listeners.Handlers{Server: srv}).UnixHandler(nil)
 	post := func(body []byte, token string) (int, []byte, error) {
 		r := httptest.NewRequest(http.MethodPost, "/local/mcp", bytes.NewReader(body))
 		if token != "" {

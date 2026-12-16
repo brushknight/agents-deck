@@ -19,17 +19,16 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	machinerule "github.com/brushknight/agents-deck/backend/internal/domain/machine"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/node"
 )
 
-// serveNode answers /node/v1/ on the device listener. Only the CA and the
+// ServeNode answers /node/v1/ on the device listener. Only the CA and the
 // join itself are served without a certificate (like POST /v1/pair, the
 // code is the key); the rest is for machines that joined: kind node only,
 // every other device gets 403.
-func (s *Server) serveNode(w http.ResponseWriter, r *http.Request, d devices.Device, paired bool) {
+func (s *Server) ServeNode(w http.ResponseWriter, r *http.Request, d devices.Device, paired bool) {
 	if s.Node == nil {
 		httpapi.WriteError(w, http.StatusNotFound, "this machine isn't set up for a workspace")
 		return
@@ -46,7 +45,7 @@ func (s *Server) serveNode(w http.ResponseWriter, r *http.Request, d devices.Dev
 	if !paired || d.Kind != devices.Node {
 		if paired {
 			// A paired board or phone probing the machines' routes leaves a
-			// trace, like any other refusal (auditRefused).
+			// trace, like any other refusal (AuditRefused).
 			s.Audit.Log(devices.AuditEntry{Device: deviceCaller(d).String(), Action: r.Method + " " + r.URL.Path,
 				Status: http.StatusForbidden, Detail: "refused: only machines may call /node/v1"})
 		}
@@ -73,14 +72,6 @@ func (s *Server) serveNode(w http.ResponseWriter, r *http.Request, d devices.Dev
 		httpapi.WriteError(w, http.StatusNotFound, "not found")
 	}
 }
-
-// MachineRow and OutboxRow are the lines of `agentctl machines` and
-// `agentctl machines outbox` (GET /local/machines, GET /local/outbox),
-// served by the HTTP adapter's /local routes.
-type (
-	MachineRow = httpserver.MachineRow
-	OutboxRow  = httpserver.OutboxRow
-)
 
 // RunNode wires the workspace to this machine's agents and keeps the links
 // up until ctx ends: this machine's own agents go out to the others
@@ -152,7 +143,7 @@ func (s *Server) WireNode() {
 // machineService is the workspace's service, over this server's node.
 func (s *Server) machineService() *machinesvc.Service {
 	return machinesvc.NewService(func() machinesvc.Parts {
-		p := machinesvc.Parts{Commands: func() []bus.Message { return s.commands().Messages() }}
+		p := machinesvc.Parts{Commands: func() []bus.Message { return s.Commands().Messages() }}
 		if s.Node != nil {
 			p.Machines = s.Node
 		}
@@ -190,17 +181,17 @@ func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) 
 	// The call has no client to end it, so a command waits for a held agent
 	// no longer than dispatchWait.
 	ctx := bus.WithLockWait(context.Background(), dispatchWait)
-	logged := s.logsCall(c.Method)
+	logged := s.LogsCall(c.Method)
 	if logged {
 		ctx = httpapi.WithAudited(ctx) // the line is written here, as audited writes it
 	}
 	// Every command Admit can name has its handler (TestEveryAgentCallHasItsHandler).
 	ans := httpapi.Answer{Code: http.StatusNotFound, Body: map[string]string{"error": "not found"}}
-	if call, ok := httpserver.AgentCalls[a.Route]; ok {
-		ans = call(ctx, s.commands(), by, a.AgentID, a.QueueID, bytes.NewReader(c.Body))
+	if call, ok := s.AgentCalls[a.Route]; ok {
+		ans = call(ctx, s.Commands(), by, a.AgentID, a.QueueID, bytes.NewReader(c.Body))
 	}
 	if logged {
-		s.logCall(by.String(), c.Method, c.Path, ans.Code, ans.Note)
+		s.LogCall(by.String(), c.Method, c.Path, ans.Code, ans.Note)
 	}
 	if ans.Body == nil {
 		return ans.Code, nil
@@ -208,7 +199,7 @@ func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) 
 	return httpapi.JSONBody(ans.Code, ans.Body)
 }
 
-// forwardCall sends a call for another machine's agent (<id>@<tag>) to
+// ForwardCall sends a call for another machine's agent (<id>@<tag>) to
 // that machine as the same call on its own id: now when it can be reached
 // (the answer comes back as if the agent were here), else into its
 // outbox: 202 {"waiting": machine, "position": n, "key"}. Both machines'
@@ -223,7 +214,7 @@ func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) 
 // "%", "..", empty part, other route or query); anything else is refused
 // here with a forward line. The other machine reads the call with the same
 // rule and runs it with by's scope.
-func (s *Server) forwardCall(ctx context.Context, by access.Caller, method, urlPath, id string, body func() ([]byte, error)) (int, []byte) {
+func (s *Server) ForwardCall(ctx context.Context, by access.Caller, method, urlPath, id string, body func() ([]byte, error)) (int, []byte) {
 	sent, err := s.machineService().Forward(ctx, by, method, urlPath, id, body)
 	entry := devices.AuditEntry{Device: by.String(), Action: "forward " + method + " " + urlPath}
 	var away *machinesvc.AwayError
@@ -252,10 +243,10 @@ func (s *Server) forwardCall(ctx context.Context, by access.Caller, method, urlP
 	return a.Code, nil
 }
 
-// remoteAgent is the agent a call is for when it is another machine's
+// RemoteAgent is the agent a call is for when it is another machine's
 // (<id>@<tag>, multi-node), and what the call does to it: the API sends
-// such a call to that machine (forwardCall).
-func (s *Server) remoteAgent(path string) (id, rest string, ok bool) {
+// such a call to that machine (ForwardCall).
+func (s *Server) RemoteAgent(path string) (id, rest string, ok bool) {
 	if !strings.HasPrefix(path, "/v1/agents/") {
 		return "", "", false
 	}

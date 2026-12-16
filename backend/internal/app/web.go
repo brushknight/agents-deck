@@ -1,0 +1,111 @@
+package app
+
+import (
+	"context"
+	"crypto/tls"
+	"log"
+	"net/http"
+
+	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
+	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
+	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pets"
+	"github.com/brushknight/agents-deck/backend/internal/paths"
+	"github.com/brushknight/agents-deck/backend/internal/server"
+	"github.com/brushknight/agents-deck/backend/internal/store"
+	"github.com/brushknight/agents-deck/backend/internal/web"
+)
+
+// loadWebSession loads the dashboard's session secret, or makes one.
+func loadWebSession() (string, error) {
+	return server.LoadOrCreateSecret(paths.WebToken())
+}
+
+// WebDeps is what the server and its listeners need.
+type WebDeps struct {
+	Store      *store.Store
+	Deck       *deck.Model
+	Ctl        server.Controller
+	Session    string // the dashboard's session secret (loadWebSession)
+	LocalAddr  string
+	Hats       *hats.Book
+	Pets       *pets.Book
+	EditConfig func(httpserver.ConfigEdit) (string, error)
+}
+
+// WebModule is the /v1 server every transport goes through, and the
+// listeners' handlers over it.
+type WebModule struct {
+	Server   *server.Server
+	Handlers *listeners.Handlers
+}
+
+// NewWebModule builds the server and its listeners' handlers. The
+// listeners start last (listen).
+func NewWebModule(d WebDeps) *WebModule {
+	srv := &server.Server{Store: d.Store, Deck: d.Deck, Ctl: d.Ctl, Static: web.Static(),
+		WebSession: d.Session, LocalAddr: d.LocalAddr, Hats: d.Hats, Pets: d.Pets,
+		Devices: &devices.Registry{Path: paths.Devices(), Files: filestore.JSON{}}, Audit: &devices.Audit{Path: paths.Audit()},
+		Tokens:     &devices.Tokens{Path: paths.MCPTokens(), Files: filestore.JSON{}},
+		AgentCalls: httpserver.AgentCalls}
+	// The CLI's config.json edits come here while the service runs.
+	return &WebModule{Server: srv, Handlers: &listeners.Handlers{Server: srv, EditConfig: d.EditConfig}}
+}
+
+func (a *App) wireWeb(session string) {
+	a.web = NewWebModule(WebDeps{Store: a.agents.Store, Deck: a.agents.Deck, Ctl: a.agents.Ctl, Session: session,
+		LocalAddr: a.cfg.LocalAddr, Hats: a.hats.Book, Pets: a.hats.Pets, EditConfig: a.cfg.EditConfig})
+}
+
+// ListenDeps is what the listeners need once every module is wired.
+type ListenDeps struct {
+	Local      server.LocalController // the daemon (nil in a demo)
+	Ctl        server.Controller
+	LocalAddr  string
+	DeviceAddr string
+	DeviceTLS  *tls.Config // nil: no network listener
+	Version    string
+}
+
+// listen hands the app the listeners: the unix socket, the web dashboard
+// on loopback and, when it is on, the device listener. They start last;
+// an error from one stops the app, and they shut down on the root context.
+func (m *WebModule) listen(r *runner, d ListenDeps) {
+	srv := m.Server
+	unix := m.unixHandler(d.Local, d.Ctl)
+	r.listener("unix socket", func(ctx context.Context) error { return httpserver.ServeUnix(ctx, paths.Socket(), unix) })
+	r.listener("web "+d.LocalAddr, func(ctx context.Context) error {
+		return httpserver.ServeLocal(ctx, d.LocalAddr, m.Handlers.LocalHandler())
+	})
+	if d.DeviceTLS != nil {
+		log.Printf("device listener %s: TLS 1.3, client certificates from CA %s", d.DeviceAddr, srv.CA.Fingerprint())
+		r.listener("devices "+d.DeviceAddr, func(ctx context.Context) error {
+			return httpserver.ServeDevice(ctx, d.DeviceAddr, d.DeviceTLS, m.Handlers.DeviceHandler())
+		})
+	}
+	log.Printf("agentctl %s serving web on http://%s", d.Version, d.LocalAddr)
+}
+
+func (a *App) wireListeners() {
+	a.web.listen(&a.runner, ListenDeps{Local: a.agents.Local, Ctl: a.agents.Ctl, LocalAddr: a.cfg.LocalAddr,
+		DeviceAddr: a.cfg.DeviceAddr, DeviceTLS: a.devices.TLS, Version: a.cfg.Version})
+}
+
+// unixHandler is the unix socket's handler, with the controller its hooks
+// and the CLI's starts go to (socketController).
+func (m *WebModule) unixHandler(lc server.LocalController, ctl server.Controller) http.Handler {
+	return m.Handlers.UnixHandler(socketController(lc, ctl))
+}
+
+// socketController is the controller the unix socket's hooks and the CLI's
+// starts go to: the daemon's on a real deck (lc), or, on a demo deck, which
+// has none, the demo's stand-in, which takes hooks and starts nothing.
+func socketController(lc server.LocalController, ctl server.Controller) server.LocalController {
+	if lc == nil {
+		return demoLocal{ctl}
+	}
+	return lc
+}

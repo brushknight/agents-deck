@@ -204,7 +204,7 @@ func inProject(a model.Agent, project string) bool {
 }
 
 func toolGetHierarchy(s *Server, who devices.Device, a mcpArgs) (string, error) {
-	out, err := bus.Ask[hierarchyget.HierarchyGetQuery, string](context.Background(), s.commands(),
+	out, err := bus.Ask[hierarchyget.HierarchyGetQuery, string](context.Background(), s.Commands(),
 		hierarchyget.HierarchyGetQuery{AgentID: a.str("agent_id"), Caller: deviceCaller(who)})
 	if errors.Is(err, apperrors.ErrForbidden) {
 		return "", errors.New(err.Error() + ": create a token with a wider scope in Settings, MCP")

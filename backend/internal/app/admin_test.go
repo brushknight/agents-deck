@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"encoding/json"
@@ -18,17 +18,17 @@ import (
 // refused.
 func TestAdminAsksAsTheListenersCaller(t *testing.T) {
 	w := wireDeck(t, true)
-	if w.adm.Caller == nil || w.adm.Audit != w.srv.Audit {
-		t.Fatalf("caller set: %v, audit is the server's: %v", w.adm.Caller != nil, w.adm.Audit == w.srv.Audit)
+	if w.admin.Admin.Caller == nil || w.admin.Admin.Audit != w.web.Server.Audit {
+		t.Fatalf("caller set: %v, audit is the server's: %v", w.admin.Admin.Caller != nil, w.admin.Admin.Audit == w.web.Server.Audit)
 	}
-	w.srv.Admin = w.adm.Handler()
+	w.web.Server.Admin = w.admin.Admin.Handler()
 	rec := httptest.NewRecorder()
-	w.srv.UnixHandler(nil).ServeHTTP(rec, httptest.NewRequest("GET", "/admin/v1/diagnostics", nil))
+	w.web.Handlers.UnixHandler(nil).ServeHTTP(rec, httptest.NewRequest("GET", "/admin/v1/diagnostics", nil))
 	if rec.Code != http.StatusOK {
 		t.Errorf("on the unix socket: %d %s", rec.Code, rec.Body)
 	}
 	rec = httptest.NewRecorder()
-	w.adm.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/admin/v1/diagnostics", nil))
+	w.admin.Admin.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/admin/v1/diagnostics", nil))
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("without a listener: %d", rec.Code)
 	}
@@ -40,11 +40,11 @@ func TestAdminAsksAsTheListenersCaller(t *testing.T) {
 // listener's: the bus leaves a command's line to it).
 func TestBluetoothCommandsAuditedOnce(t *testing.T) {
 	w := wireDeck(t, true)
-	if w.adm.Audited == nil {
+	if w.admin.Admin.Audited == nil {
 		t.Fatal("the management API doesn't know which requests its listener logs")
 	}
 	lines := func(action string) (n int, status []int) {
-		b, _ := os.ReadFile(w.srv.Audit.Path)
+		b, _ := os.ReadFile(w.web.Server.Audit.Path)
 		for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
 			var e devices.AuditEntry
 			if json.Unmarshal([]byte(l), &e) == nil && e.Action == action {
@@ -55,10 +55,10 @@ func TestBluetoothCommandsAuditedOnce(t *testing.T) {
 		return n, status
 	}
 	const scan, add = "/admin/v1/bluetooth/scan", "/admin/v1/bluetooth/boards/6B1F2C3D-0000-4000-8000-00000000D001/add"
-	w.srv.Admin = w.adm.Handler()
+	w.web.Server.Admin = w.admin.Admin.Handler()
 	post := func(path string) int {
 		rec := httptest.NewRecorder()
-		w.srv.UnixHandler(nil).ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(`{"on":false}`)))
+		w.web.Handlers.UnixHandler(nil).ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(`{"on":false}`)))
 		return rec.Code
 	}
 	if code := post(scan); code != http.StatusNoContent {
@@ -68,7 +68,7 @@ func TestBluetoothCommandsAuditedOnce(t *testing.T) {
 		t.Fatalf("scan: %d lines %v", n, st)
 	}
 	// A caller from the network, as if a listener had let one through.
-	w.adm.Caller = func(*http.Request) access.Caller {
+	w.admin.Admin.Caller = func(*http.Request) access.Caller {
 		return access.Caller{Kind: access.KindDevice, Name: "desk-panel"}.Holding(access.Admin, access.Network)
 	}
 	for _, path := range []string{scan, add} {

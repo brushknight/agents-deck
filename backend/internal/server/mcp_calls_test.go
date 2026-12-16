@@ -294,7 +294,7 @@ func TestMCPHeldAgent(t *testing.T) {
 	t.Cleanup(func() { dispatchWait = old })
 	s, _, tok := newQueueServer(t, "")
 	h := s.LocalHandler()
-	unlock := s.commands().Locks().Lock("a1")
+	unlock := s.Commands().Locks().Lock("a1")
 	defer unlock()
 	for _, tool := range []string{"send_prompt", "answer", "interrupt"} {
 		args := map[string]any{"agent_id": "a1", "text": "token=s3cr3tvalue now", "mode": "now", "prompt_id": "p1", "key": "1"}
@@ -590,7 +590,7 @@ func TestForwardLineWhenTheMachineIsAway(t *testing.T) {
 func TestAgentCallsAreTheRoutes(t *testing.T) {
 	s, _ := newTestServer()
 	n := 0
-	for _, m := range s.commands().Messages() {
+	for _, m := range s.Commands().Messages() {
 		_, pattern, _ := strings.Cut(m.Name(), " ")
 		rest, ok := strings.CutPrefix(pattern, "/v1/agents/{id}/")
 		if !ok {

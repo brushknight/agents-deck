@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/node"
@@ -42,8 +43,9 @@ func newDeck(t *testing.T, name string) *deck {
 		t.Fatal(err)
 	}
 	s := &Server{Store: store.New(nil, name, "0.6.0"), CA: ca,
-		Devices: &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}},
-		Audit:   &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
+		Devices:    &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}},
+		Audit:      &devices.Audit{Path: filepath.Join(dir, "audit.log")},
+		AgentCalls: httpserver.AgentCalls}
 	ts := httptest.NewUnstartedServer(s.DeviceHandler())
 	ts.TLS = s.TLSConfig(cert)
 	ts.StartTLS()
@@ -208,7 +210,7 @@ func TestNodeRoutesForMachinesOnly(t *testing.T) {
 	// otherwise anyone who can reach the port could fill the audit log.
 	before := len(auditLines(t, a.s))
 	w := httptest.NewRecorder()
-	a.s.serveNode(w, httptest.NewRequest("GET", "/node/v1/hello", nil), devices.Device{Name: "stranger"}, false)
+	a.s.ServeNode(w, httptest.NewRequest("GET", "/node/v1/hello", nil), devices.Device{Name: "stranger"}, false)
 	if w.Code != http.StatusForbidden || len(auditLines(t, a.s)) != before {
 		t.Errorf("no certificate: %d, audit lines %d -> %d", w.Code, before, len(auditLines(t, a.s)))
 	}

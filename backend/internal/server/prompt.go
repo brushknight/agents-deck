@@ -27,7 +27,7 @@ func (s *Server) Prompt(ctx context.Context, c agentprompt.AgentPromptCommand) (
 	who, path := c.Caller.String(), "/v1/agents/"+c.AgentID+"/prompt"
 	note := ""
 	defer func() {
-		s.logCall(who, http.MethodPost, path, status, note)
+		s.LogCall(who, http.MethodPost, path, status, note)
 		if s.Devices != nil {
 			s.Devices.Seen(c.Caller.Name) // as the API's in-process path always did
 		}
@@ -38,11 +38,11 @@ func (s *Server) Prompt(ctx context.Context, c agentprompt.AgentPromptCommand) (
 	// This line is written here: the bus leaves it to its caller, as it
 	// does for the API's own requests.
 	ctx = httpapi.WithAudited(bus.WithLockWait(ctx, dispatchWait))
-	sent, err = bus.Send[agentprompt.AgentPromptCommand, queuesvc.Sent](ctx, s.commands(), c)
+	sent, err = bus.Send[agentprompt.AgentPromptCommand, queuesvc.Sent](ctx, s.Commands(), c)
 	if err != nil {
 		status = httpapi.StatusOf(err)
 		var refused *bus.RefusedError
-		if errors.As(err, &refused) && !refused.LocalOnly { // the words of every refusal (auditRefused)
+		if errors.As(err, &refused) && !refused.LocalOnly { // the words of every refusal (AuditRefused)
 			note = "refused: " + string(refused.By.Scope) + ", needs " + string(refused.Need)
 		}
 		if err.Error() == "" {

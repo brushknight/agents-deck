@@ -42,7 +42,7 @@ var folders = []struct {
 // allowlist.txt. A row goes when its package moves into a folder (I08, I09);
 // a new package outside the folders needs a row here.
 var standing = map[string]layer{
-	"cmd/agentctl": app, // the CLI and serve, the composition root until I07
+	"cmd/agentctl": app, // the CLI, and serve, which hands the flags to internal/app
 
 	// domain: rules, no outside world
 	"internal/agentmap": domain,

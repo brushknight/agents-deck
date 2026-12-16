@@ -254,29 +254,29 @@ func boardSend[M bus.Message, R any](s *Server, d devices.Device, route boardRou
 	}
 	who := deviceCaller(d).String()
 	if route.limit > 0 && len(raw) > route.limit {
-		s.logCall(who, route.method, p, http.StatusBadRequest, "")
+		s.LogCall(who, route.method, p, http.StatusBadRequest, "")
 		return httpapi.ErrorBody(http.StatusBadRequest, route.tooLong)
 	}
 	if ready != nil {
 		if err := ready(&m); err != nil {
-			s.logCall(who, route.method, p, http.StatusBadRequest, "")
+			s.LogCall(who, route.method, p, http.StatusBadRequest, "")
 			return httpapi.ErrorBody(http.StatusBadRequest, err.Error())
 		}
 	}
 	// The line is the route's, written here; the bus leaves it to its
 	// caller, as it does for the API's own requests.
 	ctx := httpapi.WithAudited(bus.WithLockWait(context.Background(), dispatchWait))
-	r, err := bus.Send[M, R](ctx, s.commands(), m)
+	r, err := bus.Send[M, R](ctx, s.Commands(), m)
 	if err != nil {
 		code, out := httpapi.ErrorBody(httpapi.StatusOf(err), err.Error())
-		s.logCall(who, route.method, p, code, "")
+		s.LogCall(who, route.method, p, code, "")
 		return code, out
 	}
 	code, v, note := http.StatusNoContent, any(nil), ""
 	if reply != nil {
 		code, v, note = reply(r)
 	}
-	s.logCall(who, route.method, p, code, note)
+	s.LogCall(who, route.method, p, code, note)
 	if v == nil {
 		return code, nil
 	}
@@ -294,7 +294,7 @@ func boardAsk[M bus.Message, R any](s *Server, d devices.Device, route string, m
 	if code, out, ok := s.boardElsewhere(d, http.MethodGet, route, p, nil); ok {
 		return code, out
 	}
-	r, err := bus.Ask[M, R](bus.WithLockWait(context.Background(), dispatchWait), s.commands(), m)
+	r, err := bus.Ask[M, R](bus.WithLockWait(context.Background(), dispatchWait), s.Commands(), m)
 	if err != nil {
 		return httpapi.ErrorBody(httpapi.StatusOf(err), err.Error())
 	}
@@ -334,13 +334,13 @@ func (s *Server) boardCheck(d devices.Device, method, route string, m bus.Messag
 // boardRefused refuses board d a call beyond its scope, as the route did:
 // one audit line, and the board's name and scope in the words.
 func (s *Server) boardRefused(d devices.Device, method, p string, need devices.Scope) (int, []byte) {
-	s.auditRefused(d, method, p, need)
+	s.AuditRefused(d, method, p, need)
 	b, _ := json.Marshal(map[string]string{"error": d.Name + " may " + string(d.Scope) + ", this needs " + string(need)})
 	return http.StatusForbidden, b
 }
 
 // boardElsewhere answers a call the API's mux didn't send to its route:
-// one for another machine's agent goes there (forwardCall sends only the
+// one for another machine's agent goes there (ForwardCall sends only the
 // calls the deck makes, and refuses the rest with "bad path"), and a path
 // with an empty, "." or ".." id was redirected (301) to its cleaned path
 // (the redirect's HTML page, which a board never read, isn't kept), and one
@@ -348,7 +348,7 @@ func (s *Server) boardRefused(d devices.Device, method, p string, need devices.S
 // text page has no error a board reads either).
 // Either way the route's line is written, as audited wrote it. ok: answered.
 func (s *Server) boardElsewhere(d devices.Device, method, route, p string, raw []byte) (code int, out []byte, ok bool) {
-	if id, rest, remote := s.remoteAgent(p); remote {
+	if id, rest, remote := s.RemoteAgent(p); remote {
 		a := s.remoteCall(d, method, p, id, rest, raw)
 		return a.code, a.body, true
 	}
@@ -360,7 +360,7 @@ func (s *Server) boardElsewhere(d devices.Device, method, route, p string, raw [
 		return 0, nil, false
 	}
 	if method != http.MethodGet {
-		s.logCall(deviceCaller(d).String(), method, p, code, "")
+		s.LogCall(deviceCaller(d).String(), method, p, code, "")
 	}
 	return code, nil, true
 }

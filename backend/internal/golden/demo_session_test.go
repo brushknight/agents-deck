@@ -20,6 +20,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+
 	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/demo"
@@ -102,7 +104,7 @@ func newDemoDeck(t *testing.T, load func(*store.Store, func() time.Time) (*demo.
 	srv := &server.Server{Store: st, Deck: readdeck.New(st), Ctl: d, Static: fstest.MapFS{"settings.html": {Data: []byte("deck")}},
 		WebSession: "golden-session", LocalAddr: "127.0.0.1:7340", Hats: &hats.Book{Path: filepath.Join(dir, "config.json")},
 		Devices: reg, CA: ca, Audit: &devices.Audit{Path: filepath.Join(dir, "audit.log")}, Tokens: toks,
-		Projects: &fakeProjects{}, Traffic: traffic.New(time.Now), Links: lb, Positions: pos}
+		Projects: &fakeProjects{}, Traffic: traffic.New(time.Now), Links: lb, Positions: pos, AgentCalls: httpserver.AgentCalls}
 	dd.deck = &deck{srv: srv, dir: dir, tokens: map[string]string{"chief": secret}}
 	dd.act = dd.board(t, devices.Act)
 	return dd
@@ -223,7 +225,7 @@ func (dd *demoDeck) firstEvent(t *testing.T) string {
 	r.Header.Set("Origin", "http://127.0.0.1:7340")
 	pr, pw := io.Pipe()
 	done := make(chan struct{})
-	go func() { dd.srv.LocalHandler().ServeHTTP(stream{http.Header{}, pw}, r); pw.Close(); close(done) }()
+	go func() { dd.handlers().LocalHandler().ServeHTTP(stream{http.Header{}, pw}, r); pw.Close(); close(done) }()
 	defer func() { cancel(); pr.Close(); <-done }()
 	rd := bufio.NewReader(pr)
 	for {

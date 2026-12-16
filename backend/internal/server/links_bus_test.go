@@ -55,7 +55,7 @@ func TestLinkCommandsAuditedOnce(t *testing.T) {
 		t.Fatalf("%d %s", code, out)
 	}
 	by := deviceCaller(devices.Device{Name: "boss", Scope: devices.Admin})
-	if _, err := bus.Send[linkset.LinkSetCommand, linksvc.Done](context.Background(), s.commands(),
+	if _, err := bus.Send[linkset.LinkSetCommand, linksvc.Done](context.Background(), s.Commands(),
 		linkset.LinkSetCommand{A: "low1", B: "peer", Caller: by}); err != nil {
 		t.Fatal(err)
 	}

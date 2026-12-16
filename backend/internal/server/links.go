@@ -17,13 +17,13 @@ import (
 // who may change what. A rank or project change for another machine's
 // agent is checked here before it goes there.
 
-// remoteEdit runs the edit rule here, before a rank or project change for
+// RemoteEdit runs the edit rule here, before a rank or project change for
 // another machine's agent goes there (that machine sees the call as this
 // machine's, not the agent's), for by, whatever sent the call (the API's
 // httpserver.Forwarding, MCP): nil when the change may go to the other
 // machine, else the status and why not. body is the call's body, read
 // only for a rank.
-func (s *Server) remoteEdit(by access.Caller, method, id, rest string, body func() []byte) (int, error) {
+func (s *Server) RemoteEdit(by access.Caller, method, id, rest string, body func() []byte) (int, error) {
 	if method != http.MethodPut || (rest != "rank" && rest != "project") {
 		return 0, nil
 	}

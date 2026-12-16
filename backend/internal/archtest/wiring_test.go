@@ -10,24 +10,30 @@ import (
 	"testing"
 )
 
-// TestWiringStartsNothingItself holds serve's one chokepoint
-// (cmd/agentctl/wire_run.go): the wiring files of
-// cmd/agentctl (serve.go and wire_*.go) start no goroutine and make no
-// context of their own. They hand their work to w.run, which starts it on
-// the root context and waits for it on a stop; only wire_run.go, which is
-// that chokepoint, may do either.
+// TestWiringStartsNothingItself holds the app's one chokepoint
+// (internal/app/run.go): the composition root's files (internal/app and
+// its listeners, and serve.go in cmd/agentctl) start no goroutine and make
+// no context of their own. They hand their work to r.run, which starts it
+// on the root context and waits for it on a stop; only run.go, which is
+// that chokepoint, may do either. ranInJobs are the app's files with what
+// runs inside a job (its own goroutines and contexts end with it), not
+// wiring.
 func TestWiringStartsNothingItself(t *testing.T) {
-	files, err := filepath.Glob("../../cmd/agentctl/wire_*.go")
+	files, err := filepath.Glob("../app/*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	files = append(files, "../../cmd/agentctl/serve.go")
-	if len(files) < 5 {
+	more, err := filepath.Glob("../app/listeners/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(append(files, more...), "../../cmd/agentctl/serve.go")
+	if len(files) < 12 {
 		t.Fatalf("found only %d wiring files: is the test running from internal/archtest?", len(files))
 	}
 	for _, f := range files {
 		base := filepath.Base(f)
-		if base == "wire_run.go" || strings.HasSuffix(base, "_test.go") {
+		if base == "run.go" || ranInJobs[base] || strings.HasSuffix(base, "_test.go") {
 			continue
 		}
 		for _, p := range wiringProblems(t, f) {
@@ -35,6 +41,10 @@ func TestWiringStartsNothingItself(t *testing.T) {
 		}
 	}
 }
+
+// ranInJobs: the Bluetooth helper's run, the Telegram bridges' deliveries
+// and the stall watch.
+var ranInJobs = map[string]bool{"bluetooth.go": true, "telegram_bridges.go": true, "watchdog.go": true}
 
 // wiringProblems lists each go statement and context.Background or
 // context.TODO call in file, with its line.
@@ -49,10 +59,10 @@ func wiringProblems(t *testing.T, file string) []string {
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.GoStmt:
-			out = append(out, fset.Position(n.Pos()).String()+": a go statement (hand it to w.run)")
+			out = append(out, fset.Position(n.Pos()).String()+": a go statement (hand it to r.run)")
 		case *ast.SelectorExpr:
 			if id, ok := n.X.(*ast.Ident); ok && id.Name == "context" && (n.Sel.Name == "Background" || n.Sel.Name == "TODO") {
-				out = append(out, fset.Position(n.Pos()).String()+": context."+n.Sel.Name+" (use the root context, w.ctx)")
+				out = append(out, fset.Position(n.Pos()).String()+": context."+n.Sel.Name+" (use the root context, r.ctx)")
 			}
 		}
 		return true

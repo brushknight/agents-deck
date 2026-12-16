@@ -14,13 +14,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testguard"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 // configIn points the paths at a data folder of the test's own and, with
@@ -137,7 +138,7 @@ func TestBrokenConfigNothingHalfReadOrWritten(t *testing.T) {
 	if accounts.InUse() {
 		t.Error("accounts read from a broken file")
 	}
-	if _, err := applyConfigEdit(server.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}); err == nil {
+	if _, err := applyConfigEdit(httpserver.ConfigEdit{Op: "set", Key: "term", Value: "tmux"}); err == nil {
 		t.Error("an edit went through")
 	}
 	if b, _ := os.ReadFile(path); string(b) != body {
@@ -160,21 +161,13 @@ func TestConfigGoodIsRead(t *testing.T) {
 	}
 }
 
-// A closed deck builds no device listener: no certificate authority, no
-// TLS config, no node (other machines). The address is checked first: with
-// one, devices() would make a certificate authority, whose key goes to the
-// Keychain, so the test stops before it.
+// A closed deck builds no device listener: the app gets no device address
+// (with none it makes no certificate authority, TLS config or node:
+// TestNoDeviceAddrNoDeviceListener in internal/app).
 func TestClosedDeckHasNoDeviceListener(t *testing.T) {
 	configIn(t, "{", true)
-	w := &wiring{cfg: loadConfig()}
-	if w.cfg.DeviceAddr != "" {
-		t.Fatalf("a closed deck has the device address %q", w.cfg.DeviceAddr)
-	}
-	if err := w.devices(); err != nil {
-		t.Fatal(err)
-	}
-	if w.deviceTLS != nil {
-		t.Error("a closed deck set up the device listener")
+	if c := appConfig(loadConfig(), false, false, "", "", "made-up.local", "agentctl"); c.DeviceAddr != "" {
+		t.Fatalf("a closed deck has the device address %q", c.DeviceAddr)
 	}
 }
 

@@ -1,8 +1,6 @@
 package server
 
 import (
-	"context"
-	"crypto/tls"
 	"net/http"
 	"strings"
 	"time"
@@ -10,9 +8,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/certs"
 	devicesvc "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/device"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
 )
@@ -63,67 +59,31 @@ var (
 	}
 )
 
-// DeviceHandler serves the API to paired devices (httpserver.Device): the
-// TLS layer has already checked the certificate (TLSConfig), the device's
-// scope gates each request, and a connection without a certificate may
-// only pair.
-func (s *Server) DeviceHandler() http.Handler {
-	pair := httpserver.Pair(httpserver.Pairing{Pair: func(code, csr string) (devicesvc.Paired, error) { return s.devices().Pair(code, csr) },
-		CA: func() []byte { return s.CA.PEM }})
-	return httpserver.Device(s.api(), pair, func() httpserver.DeviceDeps {
-		return httpserver.DeviceDeps{Devices: s.Devices, Need: NeedScope, Refused: s.auditRefused, Node: s.serveNode,
-			Link: s.DeviceLink, Firmware: s.DeviceFirmware, Audited: s.audited}
-	})
-}
-
-// TLSConfig is the network listener's (httpserver.TLSConfig): TLS 1.3, a
-// client certificate optional at the handshake, and refused there when it
-// belongs to no active device.
-func (s *Server) TLSConfig(cert tls.Certificate) *tls.Config {
-	return httpserver.TLSConfig(cert, s.CA, func() *devices.Registry { return s.Devices })
-}
-
-// ServeDevice runs the network listener until it fails or ctx ends.
-func ServeDevice(ctx context.Context, addr string, cfg *tls.Config, h http.Handler) error {
-	return httpserver.ServeDevice(ctx, addr, cfg, h)
-}
-
 // ---- audit -------------------------------------------------------------------
 
-// auditRefused writes the audit line for a request beyond d's scope on the
+// AuditRefused writes the audit line for a request beyond d's scope on the
 // network listener, reads included (a Deck Link board's, an MCP token's and
 // another machine's refusals have the same words): a caller probing for
 // more than it may do leaves a trace.
-func (s *Server) auditRefused(d devices.Device, method, path string, need devices.Scope) {
+func (s *Server) AuditRefused(d devices.Device, method, path string, need devices.Scope) {
 	s.Audit.Log(devices.AuditEntry{Device: deviceCaller(d).String(), Action: method + " " + path, Status: http.StatusForbidden,
 		Detail: "refused: " + string(d.Scope) + ", needs " + string(need)})
 }
 
-// audited serves h as by, the caller the listener checked, and logs every
-// request that changes something under by (httpserver.Audit). The bus
-// leaves a command's audit line and traffic to it, with the HTTP status.
-func (s *Server) audited(by access.Caller, h http.Handler) http.Handler {
-	return httpserver.Audit{Logs: s.logsCall, Log: s.logCall}.Audited(by, h)
-}
-
-// logsCall: a call with this method gets an audit line and traffic (it
+// LogsCall: a call with this method gets an audit line and traffic (it
 // may change something, and the service keeps either).
-func (s *Server) logsCall(method string) bool {
+func (s *Server) LogsCall(method string) bool {
 	return method != http.MethodGet && (s.Audit != nil || s.Traffic != nil)
 }
 
-// logCall writes the audit line of a call that changes something, and
+// LogCall writes the audit line of a call that changes something, and
 // records its traffic once it has succeeded.
-func (s *Server) logCall(who, method, path string, code int, note string) {
+func (s *Server) LogCall(who, method, path string, code int, note string) {
 	if s.Audit != nil {
 		s.Audit.Log(devices.AuditEntry{Device: who, Action: method + " " + path, Status: code, Detail: note})
 	}
 	s.trafficAfter(who, method, path, code) // traffic.go
 }
-
-// Bundle is what a provisioned device needs to connect (POST
-// /local/devices/provision, served by the HTTP adapter's /local routes).
-type Bundle = httpserver.Bundle
 
 // ---- Deck Link boards: Wi-Fi certificates and credentials --------------------
 
@@ -132,15 +92,15 @@ type Bundle = httpserver.Bundle
 // same name, scope, revocation and audit log over Wi-Fi as over USB. It
 // returns the certificate (DER) and its serial, or an HTTP status and error.
 func (s *Server) PairBoard(d devices.Device, csr []byte) (cert []byte, serial string, code int, err error) {
-	c, err := s.devices().PairBoard(d, csr)
+	c, err := s.DeviceService().PairBoard(d, csr)
 	if err != nil {
 		return nil, "", httpapi.DeviceStatusOf(err), err
 	}
 	return c.DER, c.Serial, http.StatusOK, nil
 }
 
-// devices is the device service over the server's registry, tokens and CA.
-func (s *Server) devices() *devicesvc.Service {
+// DeviceService is the device service over the server's registry, tokens and CA.
+func (s *Server) DeviceService() *devicesvc.Service {
 	var ca certs.Issuer
 	if s.CA != nil {
 		ca = pki.Issuer{CA: s.CA}

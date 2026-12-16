@@ -80,7 +80,7 @@ func (c *cleanCtl) failing() error {
 func withClean(s *Server, ctl *turnCtl) *cleanCtl {
 	c := &cleanCtl{turnCtl: ctl}
 	s.Ctl = c
-	c.locks = s.commands().Locks()
+	c.locks = s.Commands().Locks()
 	return c
 }
 

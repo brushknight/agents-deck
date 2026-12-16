@@ -6,19 +6,20 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 	"github.com/brushknight/agents-deck/backend/internal/paths"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 // editConfig makes one edit of config.json (agentctl set, link add and rm,
 // account add, default and rm). While the service runs it makes it, as
 // config.json's one writer; only when it is stopped does the CLI write the
 // file itself. It answers the line to show.
-func editConfig(e server.ConfigEdit) (string, error) {
+func editConfig(e httpserver.ConfigEdit) (string, error) {
 	// A file this CLI reads as broken is never edited, even by a service
 	// that started on it when it was good: the edit isn't sent.
 	if cfg := loadConfig(); cfg.Broken != nil {
@@ -40,7 +41,7 @@ func editConfig(e server.ConfigEdit) (string, error) {
 // applyConfigEdit makes the edit through config.json's owner in this
 // process (configfile): the service's POST /local/config, or the CLI while
 // the service is stopped. Each edit decides on the file as it is now.
-func applyConfigEdit(e server.ConfigEdit) (string, error) {
+func applyConfigEdit(e httpserver.ConfigEdit) (string, error) {
 	file := configfile.At(paths.Config())
 	switch e.Op {
 	case "set":
@@ -130,7 +131,7 @@ func defaultOf(list []accounts.Account, def string) string {
 
 // editAccounts is agentctl account add, default and rm on the list and
 // default as config.json holds them.
-func editAccounts(list []accounts.Account, def string, e server.ConfigEdit) ([]accounts.Account, string, error) {
+func editAccounts(list []accounts.Account, def string, e httpserver.ConfigEdit) ([]accounts.Account, string, error) {
 	def = defaultOf(list, def)
 	switch e.Op {
 	case "account-add":

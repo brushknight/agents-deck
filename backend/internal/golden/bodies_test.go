@@ -226,7 +226,7 @@ func events(t *testing.T, d *deck) ([]string, http.Header) {
 	done := make(chan struct{})
 	go func() {
 		r := httptest.NewRequest("GET", "/v1/events", nil).WithContext(ctx)
-		d.srv.UnixHandler(d.ctl).ServeHTTP(stream{hdr, pw}, r)
+		d.handlers().UnixHandler(d.ctl).ServeHTTP(stream{hdr, pw}, r)
 		pw.Close()
 		close(done)
 	}()

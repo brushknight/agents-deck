@@ -7,9 +7,10 @@ import (
 	"os"
 	"strings"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 // zshCompletion is printed by `agentctl completion zsh`; load it with
@@ -282,7 +283,7 @@ func completeList(w io.Writer, list string, colons bool) {
 			}
 		}
 	case "machines":
-		var res struct{ Machines []server.MachineRow }
+		var res struct{ Machines []httpserver.MachineRow }
 		if call("GET", "/local/machines", nil, &res) == nil {
 			for _, m := range res.Machines {
 				plain(m.Name)

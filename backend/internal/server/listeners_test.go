@@ -189,19 +189,19 @@ func TestDashboardAnswersItsLoopbackHostOnly(t *testing.T) {
 func TestSessionCookieFlagsAndExpiry(t *testing.T) {
 	s, _ := newTestServer()
 	h := s.LocalHandler()
-	w := do(h, "GET", "/login?code="+s.logins.issue()+"&next=/settings", "", nil)
+	w := do(h, "GET", "/login?code="+handlersOf(s).logins.Issue()+"&next=/settings", "", nil)
 	if got, want := w.Header().Values("Set-Cookie"), []string{"agentsterm_session=websession; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict"}; len(got) != 1 || got[0] != want[0] {
 		t.Errorf("Set-Cookie: %q, want %q", got, want)
 	}
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/settings" {
 		t.Errorf("login: %d to %q", w.Code, w.Header().Get("Location"))
 	}
-	if w := do(h, "GET", "/login?code="+s.logins.issue()+"&next=//evil.example/x", "", nil); w.Header().Get("Location") != "/" {
+	if w := do(h, "GET", "/login?code="+handlersOf(s).logins.Issue()+"&next=//evil.example/x", "", nil); w.Header().Get("Location") != "/" {
 		t.Errorf("login next off the dashboard: %q", w.Header().Get("Location"))
 	}
 
 	// An expired code sets nothing, and is gone after.
-	old := s.logins.issueFor(-time.Second)
+	old := handlersOf(s).logins.IssueFor(-time.Second)
 	for i := 0; i < 2; i++ {
 		w := do(h, "GET", "/login?code="+old, "", nil)
 		if w.Code != http.StatusUnauthorized || w.Header().Get("Set-Cookie") != "" {
