@@ -28,13 +28,13 @@ Rect _corners(RenderBox b) {
 }
 
 void main() {
-  Future<void> pumpDeck(WidgetTester tester) async {
+  Future<void> pumpDeck(WidgetTester tester, {bool pets = true}) async {
     tester.view.physicalSize = const Size(880, 880); // 440 pt, Retina
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MenuBarDeck(
-        source: FakeAgentsSource.demo(pets: true),
+        source: FakeAgentsSource.demo(pets: pets),
         visible: ValueNotifier(true),
       ),
     );
@@ -130,5 +130,16 @@ void main() {
       find.byType(MenuBarDeck),
       matchesGoldenFile('goldens/menubar-pets-pet.png'),
     );
+  });
+
+  testWidgets('no pet: the hat picker at menu bar size', (tester) async {
+    await pumpDeck(tester, pets: false);
+    await open(tester, 'checkout-api');
+    await tester.tap(find.byKey(const Key('agent-hat')));
+    await tester.pump();
+    final picker = find.byKey(const Key('hat-picker'));
+    expect(picker, findsOneWidget);
+    checkMenuBarRules(tester, 'hat picker');
+    expect(tester.takeException(), isNull);
   });
 }

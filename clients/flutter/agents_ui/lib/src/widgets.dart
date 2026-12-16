@@ -47,63 +47,6 @@ class _PressableState extends State<Pressable> {
   }
 }
 
-/// A meter drawn as a row of thin ticks with a solid bar over the filled
-/// part (context used, and the like).
-class TickBar extends StatelessWidget {
-  const TickBar({
-    super.key,
-    required this.value,
-    required this.color,
-    this.height = 14,
-  });
-
-  /// 0..1.
-  final double value;
-  final Color color;
-  final double height;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: height,
-    child: CustomPaint(
-      size: Size.infinite,
-      painter: _TicksPainter(value.clamp(0.0, 1.0), color),
-    ),
-  );
-}
-
-class _TicksPainter extends CustomPainter {
-  _TicksPainter(this.value, this.color);
-
-  final double value;
-  final Color color;
-
-  static const _pitch = 6.0;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final mid = size.height / 2;
-    final thin = Paint()
-      ..color = color
-      ..strokeWidth = 1.6;
-    for (var x = 0.0; x < size.width; x += _pitch) {
-      canvas.drawLine(Offset(x, mid - 3.5), Offset(x, mid + 3.5), thin);
-    }
-    if (value <= 0) return;
-    canvas.drawLine(
-      Offset(0, mid),
-      Offset(size.width * value, mid),
-      Paint()
-        ..color = color
-        ..strokeWidth = 7,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_TicksPainter old) =>
-      old.value != value || old.color != color;
-}
-
 /// HH:MM, redrawn only when the minute changes.
 class HudClock extends StatefulWidget {
   const HudClock({super.key, this.color = DeckHud.ink, this.size = 24});
