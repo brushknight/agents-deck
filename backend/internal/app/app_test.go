@@ -133,6 +133,11 @@ func startAndStop(t *testing.T, demo bool) {
 	if code, body := get(t, unix, "http://agentd/v1/state"); code != http.StatusOK || !strings.Contains(body, `"agents"`) {
 		t.Errorf("unix socket GET /v1/state: %d %.200s", code, body)
 	}
+	// The management API is on the socket: the admin module set it before
+	// the listeners were built.
+	if code, _ := get(t, unix, "http://agentd/admin/v1/system"); code != http.StatusOK {
+		t.Errorf("unix socket GET /admin/v1/system: %d", code)
+	}
 	web := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
 	if code, _ := get(t, web, "http://"+cfg.LocalAddr+"/v1/state"); code != http.StatusUnauthorized {
 		t.Errorf("dashboard GET /v1/state without the session: %d", code)

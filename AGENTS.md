@@ -10,7 +10,8 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 | `backend/` | `agentctl`, the Go daemon and CLI. Go standard library plus `google.golang.org/protobuf`; keep it that way. |
 | `backend/internal/{domain,application,infrastructure,app}` | the four layers the backend moves into in 0.8.0; new code goes here and follows [docs/architecture.md](docs/architecture.md) |
 | `backend/internal/archtest` | the test that keeps the layers apart; its allowlist of today's wrong-way imports only shrinks |
-| `backend/internal/server` | builds what the three listeners serve; device scopes (`devices.go`), MCP, Deck Link's commands, the calls between machines. Moving to `infrastructure/` |
+| `backend/internal/app` | the composition root: `agentctl serve` hands it the flags and `config.json`; one module per area, and the listeners' handlers (`listeners`) |
+| `backend/internal/server` | the core the three listeners serve; device scopes (`devices.go`), MCP, Deck Link's commands, the calls between machines. Moving to `infrastructure/` |
 | `backend/internal/link` | Deck Link, the serial protocol for boards. Moving to `infrastructure/decklink` |
 | `proto/agentsdeck/link/v1` | `link.proto` and `link.options`: the Deck Link contract |
 | `clients/flutter/agents_ui` | the deck UI as a Flutter package (desk panel, menu bar app) |
