@@ -30,7 +30,7 @@ func (a *Admin) restartAgent(w http.ResponseWriter, r *http.Request) {
 		Dry   bool `json:"dry"`
 	}
 	m := agentrestart.AgentRestartPageCommand{AgentID: r.PathValue("id"), Caller: a.caller(r)}
-	if bus.Check(m) == nil {
+	if bus.Check(m) == nil && a.Restarter != nil { // without restarts the answer is 501, the body unread
 		_ = json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body) // optional
 	}
 	m.Force, m.Dry = body.Force, body.Dry
@@ -53,7 +53,7 @@ func (a *Admin) restartIdle(w http.ResponseWriter, r *http.Request) {
 		Dry bool `json:"dry"`
 	}
 	m := agentrestart.IdleRestartPageCommand{Caller: a.caller(r)}
-	if bus.Check(m) == nil {
+	if bus.Check(m) == nil && a.Restarter != nil {
 		_ = json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body)
 	}
 	m.DryRun = body.Dry

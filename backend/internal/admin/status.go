@@ -32,11 +32,7 @@ func (x statusFacts) Status() deckfacts.Status {
 	st := deckfacts.Status{Version: a.Version, Platform: a.Platform, Install: a.Install, Started: a.Started,
 		ConfigProblem: a.ConfigProblem}
 	for _, d := range a.deviceRows() {
-		b := deckfacts.StatusBoard{State: d.State, Online: d.Online, Offered: d.Update != nil}
-		if d.Status != nil {
-			b.Firmware = d.Status.State
-		}
-		st.Boards = append(st.Boards, b)
+		st.Boards = append(st.Boards, statusBoard(d))
 	}
 	for _, p := range a.portRows() {
 		st.Ports = append(st.Ports, p.State)
@@ -49,4 +45,15 @@ func (x statusFacts) Status() deckfacts.Status {
 		}
 	}
 	return st
+}
+
+// statusBoard is a board's row as the status line counts it: its state,
+// whether it is online, whether an update is offered for it, and its
+// firmware status.
+func statusBoard(d DeviceRow) deckfacts.StatusBoard {
+	b := deckfacts.StatusBoard{State: d.State, Online: d.Online, Offered: d.Update != nil}
+	if d.Status != nil {
+		b.Firmware = d.Status.State
+	}
+	return b
 }

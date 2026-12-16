@@ -21,6 +21,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/proc"
+	"github.com/brushknight/agents-deck/backend/internal/update"
 )
 
 // pageCalls are the routes M04c put on the bus: agent restarts, MCP tokens,
@@ -513,5 +514,108 @@ func TestPagesBodyUnreadWhenRefused(t *testing.T) {
 		if w.Code != 403 || body.n != 0 {
 			t.Errorf("%s: %d, %d bytes read", path, w.Code, body.n)
 		}
+	}
+}
+
+// Without restarts, a restart from this computer answers 501 before its
+// body is read, as it did before the bus.
+func TestRestartsOffBodyUnread(t *testing.T) {
+	p := pagesRig(t)
+	p.a.Restarter = nil
+	for _, path := range []string{"/admin/v1/agents/a1/restart", "/admin/v1/agents/restart-idle"} {
+		body := &countReader{r: bytes.NewReader([]byte(`{"force":true,"dry":true}`))}
+		w := httptest.NewRecorder()
+		p.listener.ServeHTTP(w, httptest.NewRequest("POST", path, body))
+		if w.Code != 501 || body.n != 0 || !strings.Contains(w.Body.String(), "restarting agents isn't available here") {
+			t.Errorf("%s: %d %s, %d bytes read", path, w.Code, w.Body.String(), body.n)
+		}
+	}
+}
+
+// Revoke keeps a token listed, revoked, and it stops working; remove
+// forgets it. Revoke is never a remove.
+func TestMCPTokenRevokeKeepsIt(t *testing.T) {
+	p := pagesRig(t)
+	_, _, body := p.call(t, "POST", "/admin/v1/mcp/tokens", `{"name":"laptop"}`)
+	var made struct{ Token string }
+	_ = json.Unmarshal([]byte(body), &made)
+	if code, _, _ := p.call(t, "POST", "/admin/v1/mcp/tokens/laptop/revoke", ""); code != 204 {
+		t.Fatalf("revoke: %d", code)
+	}
+	l := p.a.Tokens.List()
+	if len(l) != 1 || l[0].Name != "laptop" || !l[0].Revoked {
+		t.Fatalf("after revoke: %+v", l)
+	}
+	if _, _, list := p.call(t, "GET", "/admin/v1/mcp", ""); !strings.Contains(list, `"name":"laptop"`) || !strings.Contains(list, `"revoked":true`) {
+		t.Errorf("list after revoke: %s", list)
+	}
+	if _, ok := p.a.Tokens.Check(made.Token); ok {
+		t.Error("a revoked token still works")
+	}
+	if code, _, _ := p.call(t, "POST", "/admin/v1/mcp/tokens/laptop/remove", ""); code != 204 || len(p.a.Tokens.List()) != 0 {
+		t.Errorf("remove: %d %+v", code, p.a.Tokens.List())
+	}
+}
+
+// A token's and a pairing request's body is read up to 4096 bytes: a
+// valid body of exactly 4096 bytes is taken, one byte more is cut off and
+// so isn't valid JSON. An empty body is read as no fields.
+func TestPageBodyLimit(t *testing.T) {
+	p := pagesRig(t)
+	pad := func(s string, size int) string { return s[:len(s)-1] + strings.Repeat(" ", size-len(s)) + "}" }
+	for _, c := range []struct{ path, body string }{
+		{"/admin/v1/mcp/tokens", `{"name":"laptop"}`},
+		{"/admin/v1/pair", `{"name":"desk-panel"}`},
+	} {
+		if code, _, body := p.call(t, "POST", c.path, pad(c.body, 4097)); code != 400 || !strings.Contains(body, "the body is not valid JSON") {
+			t.Errorf("%s, 4097 bytes: %d %s", c.path, code, body)
+		}
+		if code, _, body := p.call(t, "POST", c.path, pad(c.body, 4096)); code != 200 {
+			t.Errorf("%s, 4096 bytes: %d %s", c.path, code, body)
+		}
+	}
+	if code, _, body := p.call(t, "POST", "/admin/v1/mcp/tokens", ""); code != 400 || strings.Contains(body, "JSON") {
+		t.Errorf("empty token body: %d %s", code, body)
+	}
+	if code, _, body := p.call(t, "POST", "/admin/v1/pair", ""); code != 400 || strings.Contains(body, "JSON") {
+		t.Errorf("empty pairing body: %d %s", code, body)
+	}
+}
+
+// A stream that ends stops following the jobs: nobody is left watching.
+func TestEventsStreamStopsWatching(t *testing.T) {
+	p := pagesRig(t)
+	jobs := p.a.jobs.book()
+	for i := 0; i < 3; i++ {
+		if code, ctype, _ := p.call(t, "GET", "/admin/v1/events", ""); code != 200 || ctype != "text/event-stream" {
+			t.Fatalf("stream: %d %s", code, ctype)
+		}
+	}
+	if n := jobs.Watchers(); n != 0 {
+		t.Errorf("%d watchers left after the streams ended", n)
+	}
+}
+
+// The status line's board comes from the board's row as it is: offered
+// only with an update, and the firmware status's state; the update's
+// state and version come from the updater.
+func TestStatusFactsFromTheRows(t *testing.T) {
+	for _, c := range []struct {
+		row  DeviceRow
+		want string
+	}{
+		{DeviceRow{State: "approved", Online: true}, "{approved true false }"},
+		{DeviceRow{State: "approved", Status: &FirmwareStatus{State: FwUpdate}}, "{approved false false update}"},
+		{DeviceRow{State: "waiting", Status: &FirmwareStatus{State: FwLocal}, Update: &Pending{Version: "0.2.0"}}, "{waiting false true local}"},
+	} {
+		if got := fmt.Sprint(statusBoard(c.row)); got != c.want {
+			t.Errorf("%+v: %s, want %s", c.row, got, c.want)
+		}
+	}
+	p := pagesRig(t)
+	p.a.Updater = &fakeUpdater{st: update.State{State: update.StateAvailable, Current: "0.1.0", Version: "0.2.0", Install: "app"}}
+	_, _, body := p.call(t, "GET", "/admin/v1/system", "")
+	if !strings.Contains(body, `"update":{"state":"available","version":"0.2.0"}`) {
+		t.Errorf("system: %s", body)
 	}
 }
