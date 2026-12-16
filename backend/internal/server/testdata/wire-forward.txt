@@ -1,0 +1,2014 @@
+# attic can be reached
+local POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"2"}
+  -> 204
+  Agents-Deck-Version: 0.6.0
+  Content-Type: application/json
+  body:
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/answer","status":204,"detail":"ran on attic"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/answer","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/answer","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/answer","status":204}
+local POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"2"}
+  -> 409
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"prompt changed"}
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/answer","status":409,"detail":"ran on attic"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/answer","status":409}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/answer","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/answer","status":409}
+local POST /v1/agents/k3f9a2@a/prompt {"text":"run the tests","mode":"now"}
+  -> 204
+  Agents-Deck-Version: 0.6.0
+  Content-Type: application/json
+  body:
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/prompt","status":204,"detail":"ran on attic"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/prompt","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/prompt","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/prompt","status":204}
+local POST /v1/agents/k3f9a2@a/prompt {"text":"later","mode":"queue"}
+  -> 501
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"queueing prompts is not available here"}
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/prompt","status":501,"detail":"ran on attic"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/prompt","status":501}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/prompt","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/prompt","status":501}
+local POST /v1/agents/k3f9a2@a/interrupt
+  -> 204
+  Agents-Deck-Version: 0.6.0
+  Content-Type: application/json
+  body:
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/interrupt","status":204,"detail":"ran on attic"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/interrupt","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/interrupt","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/interrupt","status":204}
+local POST /v1/agents/k3f9a2@a/focus
+  -> 204
+  Agents-Deck-Version: 0.6.0
+  Content-Type: application/json
+  body:
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/focus","status":204,"detail":"ran on attic"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/focus","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/focus","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/focus","status":204}
+local GET /v1/agents/k3f9a2@a/queue
+  -> 200
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"queue":[]}
+  studio {"device":"local","action":"forward GET /v1/agents/k3f9a2@a/queue","status":200,"detail":"ran on attic"}
+  attic  {"device":"studio","action":"GET /v1/agents/k3f9a2/queue","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+local POST /v1/agents/k3f9a2@a/dismiss
+  -> 204
+  Agents-Deck-Version: 0.6.0
+  Content-Type: application/json
+  body:
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/dismiss","status":204,"detail":"ran on attic"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/dismiss","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/dismiss","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/dismiss","status":204}
+local POST /v1/agents/k3f9a2@a/resume
+  -> 204
+  Agents-Deck-Version: 0.6.0
+  Content-Type: application/json
+  body:
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/resume","status":204,"detail":"ran on attic"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/resume","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/resume","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/resume","status":204}
+local PUT /v1/agents/k3f9a2@a/rank {"rank": 40}
+  -> 204
+  Agents-Deck-Version: 0.6.0
+  Content-Type: application/json
+  body:
+  studio {"device":"local","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":204,"detail":"ran on attic"}
+  studio {"device":"local","action":"PUT /v1/agents/k3f9a2@a/rank","status":204}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":204}
+local PUT /v1/agents/k3f9a2@a/rank {"rank": "high"}
+  -> 400
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"rank\": \u003c0 to 100\u003e}"}
+  studio {"device":"local","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":400,"detail":"ran on attic"}
+  studio {"device":"local","action":"PUT /v1/agents/k3f9a2@a/rank","status":400}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":400}
+local PUT /v1/agents/k3f9a2@a/rank {"rank":… (1036 bytes)
+  -> 204
+  Agents-Deck-Version: 0.6.0
+  Content-Type: application/json
+  body:
+  studio {"device":"local","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":204,"detail":"ran on attic"}
+  studio {"device":"local","action":"PUT /v1/agents/k3f9a2@a/rank","status":204}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":204}
+local PUT /v1/agents/k3f9a2@a/project {"project": "docs"}
+  -> 400
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"no project docs"}
+  studio {"device":"local","action":"forward PUT /v1/agents/k3f9a2@a/project","status":400,"detail":"ran on attic"}
+  studio {"device":"local","action":"PUT /v1/agents/k3f9a2@a/project","status":400}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/project","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/project","status":400}
+local GET /v1/agents/k3f9a2@a/prompt
+  -> 400
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad path"}
+  studio {"device":"local","action":"forward GET /v1/agents/k3f9a2@a/prompt","status":400,"detail":"ran on attic"}
+  attic  {"device":"studio","action":"GET /v1/agents/k3f9a2/prompt","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"GET /v1/agents/k3f9a2/prompt","status":400,"detail":"not run: not a call for an agent"}
+local DELETE /v1/agents/k3f9a2@a/prompt
+  -> 400
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad path"}
+  studio {"device":"local","action":"forward DELETE /v1/agents/k3f9a2@a/prompt","status":400,"detail":"ran on attic"}
+  studio {"device":"local","action":"DELETE /v1/agents/k3f9a2@a/prompt","status":400}
+  attic  {"device":"studio","action":"DELETE /v1/agents/k3f9a2/prompt","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"DELETE /v1/agents/k3f9a2/prompt","status":400,"detail":"not run: not a call for an agent"}
+local POST /v1/agents/k3f9a2@a/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (1048588 bytes)
+  -> 503
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"json: error calling MarshalJSON for type json.RawMessage: unexpected end of JSON input"}
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/prompt","status":503,"detail":"to attic: json: error calling MarshalJSON for type json.RawMessage: unexpected end of JSON input"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/prompt","status":503}
+local POST /v1/agents/k3f9a2@a/dismiss%3F/interrupt
+  -> 400
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad path"}
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":400}
+local POST /v1/agents/k3f9a2@a/
+  -> 400
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad path"}
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/","status":400}
+local POST /v1/agents/k3f9a2@a/pet/hatch
+  -> 409
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"Agent pets is off"}
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/pet/hatch","status":409,"detail":"ran on attic"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/pet/hatch","status":409}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/pet/hatch","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/pet/hatch","status":409}
+local POST /v1/agents/k3f9a2@a/queue/q0none0/cancel
+  -> 404
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"no such queued prompt"}
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/queue/<queued>/cancel","status":404,"detail":"ran on attic"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/queue/<queued>/cancel","status":404}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/queue/<queued>/cancel","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/queue/<queued>/cancel","status":404}
+local GET /v1/agents/k3f9a2@a
+  -> 400
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad path"}
+  studio {"device":"local","action":"forward GET /v1/agents/k3f9a2@a","status":400,"detail":"not sent: not a call for an agent"}
+local POST /v1/agents/zzzzzz@a/interrupt
+  -> 404
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"no such agent"}
+  studio {"device":"local","action":"forward POST /v1/agents/zzzzzz@a/interrupt","status":404,"detail":"ran on attic"}
+  studio {"device":"local","action":"POST /v1/agents/zzzzzz@a/interrupt","status":404}
+  attic  {"device":"studio","action":"POST /v1/agents/zzzzzz/interrupt","status":0,"detail":"from studio, asked by local@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/zzzzzz/interrupt","status":404}
+local POST /v1/agents/k3f9a2@q/interrupt
+  -> 404
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"no machine of this workspace has the tag in k3f9a2@q"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@q/interrupt","status":404}
+local POST /v1/agents/k3f9a2@/interrupt
+  -> 400
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad path"}
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@/interrupt","status":400}
+local POST /v1/agents/k3f9a2@a@a/interrupt
+  -> 400
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad path"}
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a@a/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a@a/interrupt","status":400}
+local POST /v1/agents/..@a/interrupt
+  -> 400
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad path"}
+  studio {"device":"local","action":"forward POST /v1/agents/..@a/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"local","action":"POST /v1/agents/..@a/interrupt","status":400}
+
+net:desk-viewer POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"2"}
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2@a/answer","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"2"}
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2@a/answer","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer POST /v1/agents/k3f9a2@a/prompt {"text":"run the tests","mode":"now"}
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2@a/prompt","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer POST /v1/agents/k3f9a2@a/prompt {"text":"later","mode":"queue"}
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2@a/prompt","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer POST /v1/agents/k3f9a2@a/interrupt
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2@a/interrupt","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer POST /v1/agents/k3f9a2@a/focus
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2@a/focus","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer GET /v1/agents/k3f9a2@a/queue
+  -> 200
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"queue":[]}
+  studio {"device":"desk-viewer","action":"forward GET /v1/agents/k3f9a2@a/queue","status":200,"detail":"ran on attic"}
+  attic  {"device":"studio","action":"GET /v1/agents/k3f9a2/queue","status":0,"detail":"from studio, asked by desk-viewer@studio, key <key>"}
+net:desk-viewer POST /v1/agents/k3f9a2@a/dismiss
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs admin: agentctl devices scope desk-viewer admin"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2@a/dismiss","status":403,"detail":"refused: view, needs admin"}
+net:desk-viewer POST /v1/agents/k3f9a2@a/resume
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs admin: agentctl devices scope desk-viewer admin"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2@a/resume","status":403,"detail":"refused: view, needs admin"}
+net:desk-viewer PUT /v1/agents/k3f9a2@a/rank {"rank": 40}
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs admin: agentctl devices scope desk-viewer admin"}
+  studio {"device":"desk-viewer","action":"PUT /v1/agents/k3f9a2@a/rank","status":403,"detail":"refused: view, needs admin"}
+net:desk-viewer PUT /v1/agents/k3f9a2@a/rank {"rank": "high"}
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs admin: agentctl devices scope desk-viewer admin"}
+  studio {"device":"desk-viewer","action":"PUT /v1/agents/k3f9a2@a/rank","status":403,"detail":"refused: view, needs admin"}
+net:desk-viewer PUT /v1/agents/k3f9a2@a/rank {"rank":… (1036 bytes)
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs admin: agentctl devices scope desk-viewer admin"}
+  studio {"device":"desk-viewer","action":"PUT /v1/agents/k3f9a2@a/rank","status":403,"detail":"refused: view, needs admin"}
+net:desk-viewer PUT /v1/agents/k3f9a2@a/project {"project": "docs"}
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs admin: agentctl devices scope desk-viewer admin"}
+  studio {"device":"desk-viewer","action":"PUT /v1/agents/k3f9a2@a/project","status":403,"detail":"refused: view, needs admin"}
+net:desk-viewer GET /v1/agents/k3f9a2@a/prompt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"desk-viewer","action":"forward GET /v1/agents/k3f9a2@a/prompt","status":400,"detail":"ran on attic"}
+  attic  {"device":"studio","action":"GET /v1/agents/k3f9a2/prompt","status":0,"detail":"from studio, asked by desk-viewer@studio, key <key>"}
+  attic  {"device":"studio","action":"GET /v1/agents/k3f9a2/prompt","status":400,"detail":"not run: not a call for an agent"}
+net:desk-viewer DELETE /v1/agents/k3f9a2@a/prompt
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs admin: agentctl devices scope desk-viewer admin"}
+  studio {"device":"desk-viewer","action":"DELETE /v1/agents/k3f9a2@a/prompt","status":403,"detail":"refused: view, needs admin"}
+net:desk-viewer POST /v1/agents/k3f9a2@a/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (1048588 bytes)
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2@a/prompt","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer POST /v1/agents/k3f9a2@a/dismiss%3F/interrupt
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs admin: agentctl devices scope desk-viewer admin"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":403,"detail":"refused: view, needs admin"}
+net:desk-viewer POST /v1/agents/k3f9a2@a/
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs admin: agentctl devices scope desk-viewer admin"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2@a/","status":403,"detail":"refused: view, needs admin"}
+net:desk-viewer POST /v1/agents/k3f9a2@a/pet/hatch
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2@a/pet/hatch","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer POST /v1/agents/k3f9a2@a/queue/q0none0/cancel
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2@a/queue/<queued>/cancel","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer GET /v1/agents/k3f9a2@a
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"desk-viewer","action":"forward GET /v1/agents/k3f9a2@a","status":400,"detail":"not sent: not a call for an agent"}
+net:desk-viewer POST /v1/agents/zzzzzz@a/interrupt
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/zzzzzz@a/interrupt","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer POST /v1/agents/k3f9a2@q/interrupt
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2@q/interrupt","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer POST /v1/agents/k3f9a2@/interrupt
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2@/interrupt","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer POST /v1/agents/k3f9a2@a@a/interrupt
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/k3f9a2@a@a/interrupt","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer POST /v1/agents/..@a/interrupt
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  studio {"device":"desk-viewer","action":"POST /v1/agents/..@a/interrupt","status":403,"detail":"refused: view, needs act"}
+
+net:desk-panel POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"2"}
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"desk-panel","action":"forward POST /v1/agents/k3f9a2@a/answer","status":204,"detail":"ran on attic"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/answer","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/answer","status":0,"detail":"from studio, asked by desk-panel@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/answer","status":204}
+net:desk-panel POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"2"}
+  -> 409
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"prompt changed"}
+  studio {"device":"desk-panel","action":"forward POST /v1/agents/k3f9a2@a/answer","status":409,"detail":"ran on attic"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/answer","status":409}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/answer","status":0,"detail":"from studio, asked by desk-panel@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/answer","status":409}
+net:desk-panel POST /v1/agents/k3f9a2@a/prompt {"text":"run the tests","mode":"now"}
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"desk-panel","action":"forward POST /v1/agents/k3f9a2@a/prompt","status":204,"detail":"ran on attic"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/prompt","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/prompt","status":0,"detail":"from studio, asked by desk-panel@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/prompt","status":204}
+net:desk-panel POST /v1/agents/k3f9a2@a/prompt {"text":"later","mode":"queue"}
+  -> 501
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"queueing prompts is not available here"}
+  studio {"device":"desk-panel","action":"forward POST /v1/agents/k3f9a2@a/prompt","status":501,"detail":"ran on attic"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/prompt","status":501}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/prompt","status":0,"detail":"from studio, asked by desk-panel@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/prompt","status":501}
+net:desk-panel POST /v1/agents/k3f9a2@a/interrupt
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"desk-panel","action":"forward POST /v1/agents/k3f9a2@a/interrupt","status":204,"detail":"ran on attic"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/interrupt","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/interrupt","status":0,"detail":"from studio, asked by desk-panel@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/interrupt","status":204}
+net:desk-panel POST /v1/agents/k3f9a2@a/focus
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"desk-panel","action":"forward POST /v1/agents/k3f9a2@a/focus","status":204,"detail":"ran on attic"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/focus","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/focus","status":0,"detail":"from studio, asked by desk-panel@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/focus","status":204}
+net:desk-panel GET /v1/agents/k3f9a2@a/queue
+  -> 200
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"queue":[]}
+  studio {"device":"desk-panel","action":"forward GET /v1/agents/k3f9a2@a/queue","status":200,"detail":"ran on attic"}
+  attic  {"device":"studio","action":"GET /v1/agents/k3f9a2/queue","status":0,"detail":"from studio, asked by desk-panel@studio, key <key>"}
+net:desk-panel POST /v1/agents/k3f9a2@a/dismiss
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/dismiss","status":403,"detail":"refused: act, needs admin"}
+net:desk-panel POST /v1/agents/k3f9a2@a/resume
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/resume","status":403,"detail":"refused: act, needs admin"}
+net:desk-panel PUT /v1/agents/k3f9a2@a/rank {"rank": 40}
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
+  studio {"device":"desk-panel","action":"PUT /v1/agents/k3f9a2@a/rank","status":403,"detail":"refused: act, needs admin"}
+net:desk-panel PUT /v1/agents/k3f9a2@a/rank {"rank": "high"}
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
+  studio {"device":"desk-panel","action":"PUT /v1/agents/k3f9a2@a/rank","status":403,"detail":"refused: act, needs admin"}
+net:desk-panel PUT /v1/agents/k3f9a2@a/rank {"rank":… (1036 bytes)
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
+  studio {"device":"desk-panel","action":"PUT /v1/agents/k3f9a2@a/rank","status":403,"detail":"refused: act, needs admin"}
+net:desk-panel PUT /v1/agents/k3f9a2@a/project {"project": "docs"}
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
+  studio {"device":"desk-panel","action":"PUT /v1/agents/k3f9a2@a/project","status":403,"detail":"refused: act, needs admin"}
+net:desk-panel GET /v1/agents/k3f9a2@a/prompt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"desk-panel","action":"forward GET /v1/agents/k3f9a2@a/prompt","status":400,"detail":"ran on attic"}
+  attic  {"device":"studio","action":"GET /v1/agents/k3f9a2/prompt","status":0,"detail":"from studio, asked by desk-panel@studio, key <key>"}
+  attic  {"device":"studio","action":"GET /v1/agents/k3f9a2/prompt","status":400,"detail":"not run: not a call for an agent"}
+net:desk-panel DELETE /v1/agents/k3f9a2@a/prompt
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
+  studio {"device":"desk-panel","action":"DELETE /v1/agents/k3f9a2@a/prompt","status":403,"detail":"refused: act, needs admin"}
+net:desk-panel POST /v1/agents/k3f9a2@a/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (1048588 bytes)
+  -> 503
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"json: error calling MarshalJSON for type json.RawMessage: unexpected end of JSON input"}
+  studio {"device":"desk-panel","action":"forward POST /v1/agents/k3f9a2@a/prompt","status":503,"detail":"to attic: json: error calling MarshalJSON for type json.RawMessage: unexpected end of JSON input"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/prompt","status":503}
+net:desk-panel POST /v1/agents/k3f9a2@a/dismiss%3F/interrupt
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":403,"detail":"refused: act, needs admin"}
+net:desk-panel POST /v1/agents/k3f9a2@a/
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/","status":403,"detail":"refused: act, needs admin"}
+net:desk-panel POST /v1/agents/k3f9a2@a/pet/hatch
+  -> 409
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"Agent pets is off"}
+  studio {"device":"desk-panel","action":"forward POST /v1/agents/k3f9a2@a/pet/hatch","status":409,"detail":"ran on attic"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/pet/hatch","status":409}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/pet/hatch","status":0,"detail":"from studio, asked by desk-panel@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/pet/hatch","status":409}
+net:desk-panel POST /v1/agents/k3f9a2@a/queue/q0none0/cancel
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no such queued prompt"}
+  studio {"device":"desk-panel","action":"forward POST /v1/agents/k3f9a2@a/queue/<queued>/cancel","status":404,"detail":"ran on attic"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/queue/<queued>/cancel","status":404}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/queue/<queued>/cancel","status":0,"detail":"from studio, asked by desk-panel@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/queue/<queued>/cancel","status":404}
+net:desk-panel GET /v1/agents/k3f9a2@a
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"desk-panel","action":"forward GET /v1/agents/k3f9a2@a","status":400,"detail":"not sent: not a call for an agent"}
+net:desk-panel POST /v1/agents/zzzzzz@a/interrupt
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no such agent"}
+  studio {"device":"desk-panel","action":"forward POST /v1/agents/zzzzzz@a/interrupt","status":404,"detail":"ran on attic"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/zzzzzz@a/interrupt","status":404}
+  attic  {"device":"studio","action":"POST /v1/agents/zzzzzz/interrupt","status":0,"detail":"from studio, asked by desk-panel@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/zzzzzz/interrupt","status":404}
+net:desk-panel POST /v1/agents/k3f9a2@q/interrupt
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no machine of this workspace has the tag in k3f9a2@q"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@q/interrupt","status":404}
+net:desk-panel POST /v1/agents/k3f9a2@/interrupt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"desk-panel","action":"forward POST /v1/agents/k3f9a2@/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@/interrupt","status":400}
+net:desk-panel POST /v1/agents/k3f9a2@a@a/interrupt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"desk-panel","action":"forward POST /v1/agents/k3f9a2@a@a/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a@a/interrupt","status":400}
+net:desk-panel POST /v1/agents/..@a/interrupt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"desk-panel","action":"forward POST /v1/agents/..@a/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/..@a/interrupt","status":400}
+
+net:desk-boss POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"2"}
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/answer","status":204,"detail":"ran on attic"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/answer","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/answer","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/answer","status":204}
+net:desk-boss POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"2"}
+  -> 409
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"prompt changed"}
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/answer","status":409,"detail":"ran on attic"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/answer","status":409}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/answer","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/answer","status":409}
+net:desk-boss POST /v1/agents/k3f9a2@a/prompt {"text":"run the tests","mode":"now"}
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/prompt","status":204,"detail":"ran on attic"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/prompt","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/prompt","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/prompt","status":204}
+net:desk-boss POST /v1/agents/k3f9a2@a/prompt {"text":"later","mode":"queue"}
+  -> 501
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"queueing prompts is not available here"}
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/prompt","status":501,"detail":"ran on attic"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/prompt","status":501}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/prompt","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/prompt","status":501}
+net:desk-boss POST /v1/agents/k3f9a2@a/interrupt
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/interrupt","status":204,"detail":"ran on attic"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/interrupt","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/interrupt","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/interrupt","status":204}
+net:desk-boss POST /v1/agents/k3f9a2@a/focus
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/focus","status":204,"detail":"ran on attic"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/focus","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/focus","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/focus","status":204}
+net:desk-boss GET /v1/agents/k3f9a2@a/queue
+  -> 200
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"queue":[]}
+  studio {"device":"desk-boss","action":"forward GET /v1/agents/k3f9a2@a/queue","status":200,"detail":"ran on attic"}
+  attic  {"device":"studio","action":"GET /v1/agents/k3f9a2/queue","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+net:desk-boss POST /v1/agents/k3f9a2@a/dismiss
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/dismiss","status":204,"detail":"ran on attic"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/dismiss","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/dismiss","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/dismiss","status":204}
+net:desk-boss POST /v1/agents/k3f9a2@a/resume
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/resume","status":204,"detail":"ran on attic"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/resume","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/resume","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/resume","status":204}
+net:desk-boss PUT /v1/agents/k3f9a2@a/rank {"rank": 40}
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"desk-boss","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":204,"detail":"ran on attic"}
+  studio {"device":"desk-boss","action":"PUT /v1/agents/k3f9a2@a/rank","status":204}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":204}
+net:desk-boss PUT /v1/agents/k3f9a2@a/rank {"rank": "high"}
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"body must be {\"rank\": \u003c0 to 100\u003e}"}
+  studio {"device":"desk-boss","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":400,"detail":"ran on attic"}
+  studio {"device":"desk-boss","action":"PUT /v1/agents/k3f9a2@a/rank","status":400}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":400}
+net:desk-boss PUT /v1/agents/k3f9a2@a/rank {"rank":… (1036 bytes)
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"desk-boss","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":204,"detail":"ran on attic"}
+  studio {"device":"desk-boss","action":"PUT /v1/agents/k3f9a2@a/rank","status":204}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":204}
+net:desk-boss PUT /v1/agents/k3f9a2@a/project {"project": "docs"}
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no project docs"}
+  studio {"device":"desk-boss","action":"forward PUT /v1/agents/k3f9a2@a/project","status":400,"detail":"ran on attic"}
+  studio {"device":"desk-boss","action":"PUT /v1/agents/k3f9a2@a/project","status":400}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/project","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/project","status":400}
+net:desk-boss GET /v1/agents/k3f9a2@a/prompt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"desk-boss","action":"forward GET /v1/agents/k3f9a2@a/prompt","status":400,"detail":"ran on attic"}
+  attic  {"device":"studio","action":"GET /v1/agents/k3f9a2/prompt","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"GET /v1/agents/k3f9a2/prompt","status":400,"detail":"not run: not a call for an agent"}
+net:desk-boss DELETE /v1/agents/k3f9a2@a/prompt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"desk-boss","action":"forward DELETE /v1/agents/k3f9a2@a/prompt","status":400,"detail":"ran on attic"}
+  studio {"device":"desk-boss","action":"DELETE /v1/agents/k3f9a2@a/prompt","status":400}
+  attic  {"device":"studio","action":"DELETE /v1/agents/k3f9a2/prompt","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"DELETE /v1/agents/k3f9a2/prompt","status":400,"detail":"not run: not a call for an agent"}
+net:desk-boss POST /v1/agents/k3f9a2@a/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (1048588 bytes)
+  -> 503
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"json: error calling MarshalJSON for type json.RawMessage: unexpected end of JSON input"}
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/prompt","status":503,"detail":"to attic: json: error calling MarshalJSON for type json.RawMessage: unexpected end of JSON input"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/prompt","status":503}
+net:desk-boss POST /v1/agents/k3f9a2@a/dismiss%3F/interrupt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":400}
+net:desk-boss POST /v1/agents/k3f9a2@a/
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/","status":400}
+net:desk-boss POST /v1/agents/k3f9a2@a/pet/hatch
+  -> 409
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"Agent pets is off"}
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/pet/hatch","status":409,"detail":"ran on attic"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/pet/hatch","status":409}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/pet/hatch","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/pet/hatch","status":409}
+net:desk-boss POST /v1/agents/k3f9a2@a/queue/q0none0/cancel
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no such queued prompt"}
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/queue/<queued>/cancel","status":404,"detail":"ran on attic"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/queue/<queued>/cancel","status":404}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/queue/<queued>/cancel","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/queue/<queued>/cancel","status":404}
+net:desk-boss GET /v1/agents/k3f9a2@a
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"desk-boss","action":"forward GET /v1/agents/k3f9a2@a","status":400,"detail":"not sent: not a call for an agent"}
+net:desk-boss POST /v1/agents/zzzzzz@a/interrupt
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no such agent"}
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/zzzzzz@a/interrupt","status":404,"detail":"ran on attic"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/zzzzzz@a/interrupt","status":404}
+  attic  {"device":"studio","action":"POST /v1/agents/zzzzzz/interrupt","status":0,"detail":"from studio, asked by desk-boss@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/zzzzzz/interrupt","status":404}
+net:desk-boss POST /v1/agents/k3f9a2@q/interrupt
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no machine of this workspace has the tag in k3f9a2@q"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@q/interrupt","status":404}
+net:desk-boss POST /v1/agents/k3f9a2@/interrupt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@/interrupt","status":400}
+net:desk-boss POST /v1/agents/k3f9a2@a@a/interrupt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a@a/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a@a/interrupt","status":400}
+net:desk-boss POST /v1/agents/..@a/interrupt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/..@a/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/..@a/interrupt","status":400}
+
+net: POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"2"}
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"2"}
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: PUT /v1/agents/k3f9a2@a/rank {"rank": 40}
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: PUT /v1/agents/k3f9a2@a/rank {"rank": "high"}
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: PUT /v1/agents/k3f9a2@a/rank {"rank":… (1036 bytes)
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+
+web POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"2"}
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/answer","status":204,"detail":"ran on attic"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/answer","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/answer","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/answer","status":204}
+web POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"2"}
+  -> 409
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"prompt changed"}
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/answer","status":409,"detail":"ran on attic"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/answer","status":409}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/answer","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/answer","status":409}
+web POST /v1/agents/k3f9a2@a/prompt {"text":"run the tests","mode":"now"}
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/prompt","status":204,"detail":"ran on attic"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/prompt","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/prompt","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/prompt","status":204}
+web POST /v1/agents/k3f9a2@a/prompt {"text":"later","mode":"queue"}
+  -> 501
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"queueing prompts is not available here"}
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/prompt","status":501,"detail":"ran on attic"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/prompt","status":501}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/prompt","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/prompt","status":501}
+web POST /v1/agents/k3f9a2@a/interrupt
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/interrupt","status":204,"detail":"ran on attic"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/interrupt","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/interrupt","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/interrupt","status":204}
+web POST /v1/agents/k3f9a2@a/focus
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/focus","status":204,"detail":"ran on attic"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/focus","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/focus","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/focus","status":204}
+web GET /v1/agents/k3f9a2@a/queue
+  -> 200
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"queue":[]}
+  studio {"device":"web","action":"forward GET /v1/agents/k3f9a2@a/queue","status":200,"detail":"ran on attic"}
+  attic  {"device":"studio","action":"GET /v1/agents/k3f9a2/queue","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+web POST /v1/agents/k3f9a2@a/dismiss
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/dismiss","status":204,"detail":"ran on attic"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/dismiss","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/dismiss","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/dismiss","status":204}
+web POST /v1/agents/k3f9a2@a/resume
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/resume","status":204,"detail":"ran on attic"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/resume","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/resume","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/resume","status":204}
+web PUT /v1/agents/k3f9a2@a/rank {"rank": 40}
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"web","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":204,"detail":"ran on attic"}
+  studio {"device":"web","action":"PUT /v1/agents/k3f9a2@a/rank","status":204}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":204}
+web PUT /v1/agents/k3f9a2@a/rank {"rank": "high"}
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"body must be {\"rank\": \u003c0 to 100\u003e}"}
+  studio {"device":"web","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":400,"detail":"ran on attic"}
+  studio {"device":"web","action":"PUT /v1/agents/k3f9a2@a/rank","status":400}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":400}
+web PUT /v1/agents/k3f9a2@a/rank {"rank":… (1036 bytes)
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  studio {"device":"web","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":204,"detail":"ran on attic"}
+  studio {"device":"web","action":"PUT /v1/agents/k3f9a2@a/rank","status":204}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":204}
+web PUT /v1/agents/k3f9a2@a/project {"project": "docs"}
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no project docs"}
+  studio {"device":"web","action":"forward PUT /v1/agents/k3f9a2@a/project","status":400,"detail":"ran on attic"}
+  studio {"device":"web","action":"PUT /v1/agents/k3f9a2@a/project","status":400}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/project","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/project","status":400}
+web GET /v1/agents/k3f9a2@a/prompt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"web","action":"forward GET /v1/agents/k3f9a2@a/prompt","status":400,"detail":"ran on attic"}
+  attic  {"device":"studio","action":"GET /v1/agents/k3f9a2/prompt","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"GET /v1/agents/k3f9a2/prompt","status":400,"detail":"not run: not a call for an agent"}
+web DELETE /v1/agents/k3f9a2@a/prompt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"web","action":"forward DELETE /v1/agents/k3f9a2@a/prompt","status":400,"detail":"ran on attic"}
+  studio {"device":"web","action":"DELETE /v1/agents/k3f9a2@a/prompt","status":400}
+  attic  {"device":"studio","action":"DELETE /v1/agents/k3f9a2/prompt","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"DELETE /v1/agents/k3f9a2/prompt","status":400,"detail":"not run: not a call for an agent"}
+web POST /v1/agents/k3f9a2@a/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (1048588 bytes)
+  -> 503
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"json: error calling MarshalJSON for type json.RawMessage: unexpected end of JSON input"}
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/prompt","status":503,"detail":"to attic: json: error calling MarshalJSON for type json.RawMessage: unexpected end of JSON input"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/prompt","status":503}
+web POST /v1/agents/k3f9a2@a/dismiss%3F/interrupt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":400}
+web POST /v1/agents/k3f9a2@a/
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/","status":400}
+web POST /v1/agents/k3f9a2@a/pet/hatch
+  -> 409
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"Agent pets is off"}
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/pet/hatch","status":409,"detail":"ran on attic"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/pet/hatch","status":409}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/pet/hatch","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/pet/hatch","status":409}
+web POST /v1/agents/k3f9a2@a/queue/q0none0/cancel
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no such queued prompt"}
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/queue/<queued>/cancel","status":404,"detail":"ran on attic"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/queue/<queued>/cancel","status":404}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/queue/<queued>/cancel","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/queue/<queued>/cancel","status":404}
+web GET /v1/agents/k3f9a2@a
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"web","action":"forward GET /v1/agents/k3f9a2@a","status":400,"detail":"not sent: not a call for an agent"}
+web POST /v1/agents/zzzzzz@a/interrupt
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no such agent"}
+  studio {"device":"web","action":"forward POST /v1/agents/zzzzzz@a/interrupt","status":404,"detail":"ran on attic"}
+  studio {"device":"web","action":"POST /v1/agents/zzzzzz@a/interrupt","status":404}
+  attic  {"device":"studio","action":"POST /v1/agents/zzzzzz/interrupt","status":0,"detail":"from studio, asked by web@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/zzzzzz/interrupt","status":404}
+web POST /v1/agents/k3f9a2@q/interrupt
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no machine of this workspace has the tag in k3f9a2@q"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@q/interrupt","status":404}
+web POST /v1/agents/k3f9a2@/interrupt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@/interrupt","status":400}
+web POST /v1/agents/k3f9a2@a@a/interrupt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a@a/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a@a/interrupt","status":400}
+web POST /v1/agents/..@a/interrupt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"web","action":"forward POST /v1/agents/..@a/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"web","action":"POST /v1/agents/..@a/interrupt","status":400}
+
+# callers that are agents
+as:mcp:chief/a1b2c3 PUT /v1/agents/k3f9a2@a/rank {"rank": 90}
+  -> 403
+  body: {"error":"an agent ranks others below itself (80), not 90"}
+  studio {"device":"mcp:chief/a1b2c3","action":"PUT /v1/agents/k3f9a2@a/rank","status":403}
+as:mcp:chief/a1b2c3 PUT /v1/agents/k3f9a2@a/rank {"rank": 10}
+  -> 204
+  body:
+  studio {"device":"mcp:chief/a1b2c3","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":204,"detail":"ran on attic"}
+  studio {"device":"mcp:chief/a1b2c3","action":"PUT /v1/agents/k3f9a2@a/rank","status":204}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":0,"detail":"from studio, asked by mcp:chief/a1b2c3@studio, key <key>"}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/rank","status":204}
+as:mcp:chief/a1b2c3 PUT /v1/agents/k3f9a2@a/rank {"rank": "high"}
+  -> 400
+  body: {"error":"body must be {\"rank\": \u003c0 to 100\u003e}"}
+  studio {"device":"mcp:chief/a1b2c3","action":"PUT /v1/agents/k3f9a2@a/rank","status":400}
+as:mcp:chief/a1b2c3 PUT /v1/agents/k3f9a2@a/rank {"rank":… (1036 bytes)
+  -> 400
+  body: {"error":"body must be {\"rank\": \u003c0 to 100\u003e}"}
+  studio {"device":"mcp:chief/a1b2c3","action":"PUT /v1/agents/k3f9a2@a/rank","status":400}
+as:mcp:chief/a1b2c3 PUT /v1/agents/k3f9a2@a/rank
+  -> 400
+  body: {"error":"body must be {\"rank\": \u003c0 to 100\u003e}"}
+  studio {"device":"mcp:chief/a1b2c3","action":"PUT /v1/agents/k3f9a2@a/rank","status":400}
+as:mcp:chief/a1b2c3 PUT /v1/agents/k3f9a2@a/project {"project": "docs"}
+  -> 400
+  body: {"error":"no project docs"}
+  studio {"device":"mcp:chief/a1b2c3","action":"forward PUT /v1/agents/k3f9a2@a/project","status":400,"detail":"ran on attic"}
+  studio {"device":"mcp:chief/a1b2c3","action":"PUT /v1/agents/k3f9a2@a/project","status":400}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/project","status":0,"detail":"from studio, asked by mcp:chief/a1b2c3@studio, key <key>"}
+  attic  {"device":"studio","action":"PUT /v1/agents/k3f9a2/project","status":400}
+as:mcp:chief/a1b2c3 POST /v1/agents/k3f9a2@a/interrupt
+  -> 204
+  body:
+  studio {"device":"mcp:chief/a1b2c3","action":"forward POST /v1/agents/k3f9a2@a/interrupt","status":204,"detail":"ran on attic"}
+  studio {"device":"mcp:chief/a1b2c3","action":"POST /v1/agents/k3f9a2@a/interrupt","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/interrupt","status":0,"detail":"from studio, asked by mcp:chief/a1b2c3@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/interrupt","status":204}
+as:mcp:chief/d4e5f6 PUT /v1/agents/k3f9a2@a/rank {"rank": 90}
+  -> 403
+  body: {"error":"k3f9a2@a ranks 30, not below d4e5f6 (20): an agent changes the ranks of agents ranked below it"}
+  studio {"device":"mcp:chief/d4e5f6","action":"PUT /v1/agents/k3f9a2@a/rank","status":403}
+as:mcp:chief/d4e5f6 PUT /v1/agents/k3f9a2@a/rank {"rank": 10}
+  -> 403
+  body: {"error":"k3f9a2@a ranks 30, not below d4e5f6 (20): an agent changes the ranks of agents ranked below it"}
+  studio {"device":"mcp:chief/d4e5f6","action":"PUT /v1/agents/k3f9a2@a/rank","status":403}
+as:mcp:chief/d4e5f6 PUT /v1/agents/k3f9a2@a/rank {"rank": "high"}
+  -> 400
+  body: {"error":"body must be {\"rank\": \u003c0 to 100\u003e}"}
+  studio {"device":"mcp:chief/d4e5f6","action":"PUT /v1/agents/k3f9a2@a/rank","status":400}
+as:mcp:chief/d4e5f6 PUT /v1/agents/k3f9a2@a/rank {"rank":… (1036 bytes)
+  -> 400
+  body: {"error":"body must be {\"rank\": \u003c0 to 100\u003e}"}
+  studio {"device":"mcp:chief/d4e5f6","action":"PUT /v1/agents/k3f9a2@a/rank","status":400}
+as:mcp:chief/d4e5f6 PUT /v1/agents/k3f9a2@a/rank
+  -> 400
+  body: {"error":"body must be {\"rank\": \u003c0 to 100\u003e}"}
+  studio {"device":"mcp:chief/d4e5f6","action":"PUT /v1/agents/k3f9a2@a/rank","status":400}
+as:mcp:chief/d4e5f6 PUT /v1/agents/k3f9a2@a/project {"project": "docs"}
+  -> 403
+  body: {"error":"k3f9a2@a ranks 30, not below d4e5f6 (20): an agent sets the project of agents ranked below it, and its own"}
+  studio {"device":"mcp:chief/d4e5f6","action":"PUT /v1/agents/k3f9a2@a/project","status":403}
+as:mcp:chief/d4e5f6 POST /v1/agents/k3f9a2@a/interrupt
+  -> 204
+  body:
+  studio {"device":"mcp:chief/d4e5f6","action":"forward POST /v1/agents/k3f9a2@a/interrupt","status":204,"detail":"ran on attic"}
+  studio {"device":"mcp:chief/d4e5f6","action":"POST /v1/agents/k3f9a2@a/interrupt","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/interrupt","status":0,"detail":"from studio, asked by mcp:chief/d4e5f6@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/interrupt","status":204}
+as:mcp:chief/zzzzzz PUT /v1/agents/k3f9a2@a/rank {"rank": 90}
+  -> 403
+  body: {"error":"the deck can't tell which agent is calling, so it can't check what it may change; call from an agent the deck knows"}
+  studio {"device":"mcp:chief/zzzzzz","action":"PUT /v1/agents/k3f9a2@a/rank","status":403}
+as:mcp:chief/zzzzzz PUT /v1/agents/k3f9a2@a/rank {"rank": 10}
+  -> 403
+  body: {"error":"the deck can't tell which agent is calling, so it can't check what it may change; call from an agent the deck knows"}
+  studio {"device":"mcp:chief/zzzzzz","action":"PUT /v1/agents/k3f9a2@a/rank","status":403}
+as:mcp:chief/zzzzzz PUT /v1/agents/k3f9a2@a/rank {"rank": "high"}
+  -> 400
+  body: {"error":"body must be {\"rank\": \u003c0 to 100\u003e}"}
+  studio {"device":"mcp:chief/zzzzzz","action":"PUT /v1/agents/k3f9a2@a/rank","status":400}
+as:mcp:chief/zzzzzz PUT /v1/agents/k3f9a2@a/rank {"rank":… (1036 bytes)
+  -> 400
+  body: {"error":"body must be {\"rank\": \u003c0 to 100\u003e}"}
+  studio {"device":"mcp:chief/zzzzzz","action":"PUT /v1/agents/k3f9a2@a/rank","status":400}
+as:mcp:chief/zzzzzz PUT /v1/agents/k3f9a2@a/rank
+  -> 400
+  body: {"error":"body must be {\"rank\": \u003c0 to 100\u003e}"}
+  studio {"device":"mcp:chief/zzzzzz","action":"PUT /v1/agents/k3f9a2@a/rank","status":400}
+as:mcp:chief/zzzzzz PUT /v1/agents/k3f9a2@a/project {"project": "docs"}
+  -> 403
+  body: {"error":"the deck can't tell which agent is calling, so it can't check what it may change; call from an agent the deck knows"}
+  studio {"device":"mcp:chief/zzzzzz","action":"PUT /v1/agents/k3f9a2@a/project","status":403}
+as:mcp:chief/zzzzzz POST /v1/agents/k3f9a2@a/interrupt
+  -> 204
+  body:
+  studio {"device":"mcp:chief/zzzzzz","action":"forward POST /v1/agents/k3f9a2@a/interrupt","status":204,"detail":"ran on attic"}
+  studio {"device":"mcp:chief/zzzzzz","action":"POST /v1/agents/k3f9a2@a/interrupt","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/interrupt","status":0,"detail":"from studio, asked by mcp:chief/zzzzzz@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/interrupt","status":204}
+as:mcp:chief PUT /v1/agents/k3f9a2@a/rank {"rank": 90}
+  -> 403
+  body: {"error":"the deck can't tell which agent is calling, so it can't check what it may change; call from an agent the deck knows"}
+  studio {"device":"mcp:chief","action":"PUT /v1/agents/k3f9a2@a/rank","status":403}
+as:mcp:chief PUT /v1/agents/k3f9a2@a/rank {"rank": 10}
+  -> 403
+  body: {"error":"the deck can't tell which agent is calling, so it can't check what it may change; call from an agent the deck knows"}
+  studio {"device":"mcp:chief","action":"PUT /v1/agents/k3f9a2@a/rank","status":403}
+as:mcp:chief PUT /v1/agents/k3f9a2@a/rank {"rank": "high"}
+  -> 400
+  body: {"error":"body must be {\"rank\": \u003c0 to 100\u003e}"}
+  studio {"device":"mcp:chief","action":"PUT /v1/agents/k3f9a2@a/rank","status":400}
+as:mcp:chief PUT /v1/agents/k3f9a2@a/rank {"rank":… (1036 bytes)
+  -> 400
+  body: {"error":"body must be {\"rank\": \u003c0 to 100\u003e}"}
+  studio {"device":"mcp:chief","action":"PUT /v1/agents/k3f9a2@a/rank","status":400}
+as:mcp:chief PUT /v1/agents/k3f9a2@a/rank
+  -> 400
+  body: {"error":"body must be {\"rank\": \u003c0 to 100\u003e}"}
+  studio {"device":"mcp:chief","action":"PUT /v1/agents/k3f9a2@a/rank","status":400}
+as:mcp:chief PUT /v1/agents/k3f9a2@a/project {"project": "docs"}
+  -> 403
+  body: {"error":"the deck can't tell which agent is calling, so it can't check what it may change; call from an agent the deck knows"}
+  studio {"device":"mcp:chief","action":"PUT /v1/agents/k3f9a2@a/project","status":403}
+as:mcp:chief POST /v1/agents/k3f9a2@a/interrupt
+  -> 204
+  body:
+  studio {"device":"mcp:chief","action":"forward POST /v1/agents/k3f9a2@a/interrupt","status":204,"detail":"ran on attic"}
+  studio {"device":"mcp:chief","action":"POST /v1/agents/k3f9a2@a/interrupt","status":204}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/interrupt","status":0,"detail":"from studio, asked by mcp:chief@studio, key <key>"}
+  attic  {"device":"studio","action":"POST /v1/agents/k3f9a2/interrupt","status":204}
+
+# the stream says attic went away
+  event: machines | [{Name:attic Reachable:false}]
+
+# attic can't be reached
+local POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"1"}
+  -> 202
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"key":"<key>","position":1,"waiting":"attic"}
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/answer","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/answer","status":202}
+local POST /v1/agents/k3f9a2@a/interrupt
+  -> 202
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"key":"<key>","position":2,"waiting":"attic"}
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/interrupt","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/interrupt","status":202}
+local GET /v1/agents/k3f9a2@a/queue
+  -> 503
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"attic is out of reach"}
+  studio {"device":"local","action":"forward GET /v1/agents/k3f9a2@a/queue","status":503,"detail":"to attic: attic is out of reach"}
+local PUT /v1/agents/k3f9a2@a/rank {"rank": 25}
+  -> 202
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"key":"<key>","position":3,"waiting":"attic"}
+  studio {"device":"local","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"local","action":"PUT /v1/agents/k3f9a2@a/rank","status":202}
+local POST /v1/agents/k3f9a2@a/dismiss
+  -> 202
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"key":"<key>","position":4,"waiting":"attic"}
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/dismiss","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/dismiss","status":202}
+local POST /v1/agents/k3f9a2@a/dismiss%3F/interrupt
+  -> 400
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad path"}
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":400}
+net:desk-panel POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"1"}
+  -> 202
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"key":"<key>","position":5,"waiting":"attic"}
+  studio {"device":"desk-panel","action":"forward POST /v1/agents/k3f9a2@a/answer","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/answer","status":202}
+net:desk-panel POST /v1/agents/k3f9a2@a/interrupt
+  -> 202
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"key":"<key>","position":6,"waiting":"attic"}
+  studio {"device":"desk-panel","action":"forward POST /v1/agents/k3f9a2@a/interrupt","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/interrupt","status":202}
+net:desk-panel GET /v1/agents/k3f9a2@a/queue
+  -> 503
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"attic is out of reach"}
+  studio {"device":"desk-panel","action":"forward GET /v1/agents/k3f9a2@a/queue","status":503,"detail":"to attic: attic is out of reach"}
+net:desk-panel PUT /v1/agents/k3f9a2@a/rank {"rank": 25}
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
+  studio {"device":"desk-panel","action":"PUT /v1/agents/k3f9a2@a/rank","status":403,"detail":"refused: act, needs admin"}
+net:desk-panel POST /v1/agents/k3f9a2@a/dismiss
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/dismiss","status":403,"detail":"refused: act, needs admin"}
+net:desk-panel POST /v1/agents/k3f9a2@a/dismiss%3F/interrupt
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
+  studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":403,"detail":"refused: act, needs admin"}
+net:desk-boss POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"1"}
+  -> 202
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"key":"<key>","position":7,"waiting":"attic"}
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/answer","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/answer","status":202}
+net:desk-boss POST /v1/agents/k3f9a2@a/interrupt
+  -> 202
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"key":"<key>","position":8,"waiting":"attic"}
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/interrupt","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/interrupt","status":202}
+net:desk-boss GET /v1/agents/k3f9a2@a/queue
+  -> 503
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"attic is out of reach"}
+  studio {"device":"desk-boss","action":"forward GET /v1/agents/k3f9a2@a/queue","status":503,"detail":"to attic: attic is out of reach"}
+net:desk-boss PUT /v1/agents/k3f9a2@a/rank {"rank": 25}
+  -> 202
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"key":"<key>","position":9,"waiting":"attic"}
+  studio {"device":"desk-boss","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"desk-boss","action":"PUT /v1/agents/k3f9a2@a/rank","status":202}
+net:desk-boss POST /v1/agents/k3f9a2@a/dismiss
+  -> 202
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"key":"<key>","position":10,"waiting":"attic"}
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/dismiss","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/dismiss","status":202}
+net:desk-boss POST /v1/agents/k3f9a2@a/dismiss%3F/interrupt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":400}
+web POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"1"}
+  -> 202
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"key":"<key>","position":11,"waiting":"attic"}
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/answer","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/answer","status":202}
+web POST /v1/agents/k3f9a2@a/interrupt
+  -> 202
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"key":"<key>","position":12,"waiting":"attic"}
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/interrupt","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/interrupt","status":202}
+web GET /v1/agents/k3f9a2@a/queue
+  -> 503
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"attic is out of reach"}
+  studio {"device":"web","action":"forward GET /v1/agents/k3f9a2@a/queue","status":503,"detail":"to attic: attic is out of reach"}
+web PUT /v1/agents/k3f9a2@a/rank {"rank": 25}
+  -> 202
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"key":"<key>","position":13,"waiting":"attic"}
+  studio {"device":"web","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"web","action":"PUT /v1/agents/k3f9a2@a/rank","status":202}
+web POST /v1/agents/k3f9a2@a/dismiss
+  -> 202
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"key":"<key>","position":14,"waiting":"attic"}
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/dismiss","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/dismiss","status":202}
+web POST /v1/agents/k3f9a2@a/dismiss%3F/interrupt
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad path"}
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":400}
+as:mcp:chief/a1b2c3 POST /v1/agents/k3f9a2@a/answer {"promptId":"p1","key":"1"}
+  -> 202
+  body: {"key":"<key>","position":15,"waiting":"attic"}
+  studio {"device":"mcp:chief/a1b2c3","action":"forward POST /v1/agents/k3f9a2@a/answer","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"mcp:chief/a1b2c3","action":"POST /v1/agents/k3f9a2@a/answer","status":202}
+as:mcp:chief/a1b2c3 POST /v1/agents/k3f9a2@a/interrupt
+  -> 202
+  body: {"key":"<key>","position":16,"waiting":"attic"}
+  studio {"device":"mcp:chief/a1b2c3","action":"forward POST /v1/agents/k3f9a2@a/interrupt","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"mcp:chief/a1b2c3","action":"POST /v1/agents/k3f9a2@a/interrupt","status":202}
+as:mcp:chief/a1b2c3 GET /v1/agents/k3f9a2@a/queue
+  -> 503
+  body: {"error":"attic is out of reach"}
+  studio {"device":"mcp:chief/a1b2c3","action":"forward GET /v1/agents/k3f9a2@a/queue","status":503,"detail":"to attic: attic is out of reach"}
+as:mcp:chief/a1b2c3 PUT /v1/agents/k3f9a2@a/rank {"rank": 25}
+  -> 202
+  body: {"key":"<key>","position":17,"waiting":"attic"}
+  studio {"device":"mcp:chief/a1b2c3","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"mcp:chief/a1b2c3","action":"PUT /v1/agents/k3f9a2@a/rank","status":202}
+as:mcp:chief/a1b2c3 POST /v1/agents/k3f9a2@a/dismiss
+  -> 202
+  body: {"key":"<key>","position":18,"waiting":"attic"}
+  studio {"device":"mcp:chief/a1b2c3","action":"forward POST /v1/agents/k3f9a2@a/dismiss","status":202,"detail":"waits for attic, key <key>"}
+  studio {"device":"mcp:chief/a1b2c3","action":"POST /v1/agents/k3f9a2@a/dismiss","status":202}
+as:mcp:chief/a1b2c3 POST /v1/agents/k3f9a2@a/dismiss%3F/interrupt
+  -> 400
+  body: {"error":"bad path"}
+  studio {"device":"mcp:chief/a1b2c3","action":"forward POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":400,"detail":"not sent: not a call for an agent"}
+  studio {"device":"mcp:chief/a1b2c3","action":"POST /v1/agents/k3f9a2@a/dismiss?/interrupt","status":400}
+
+# the outbox, on the socket
+local GET /local/outbox
+  -> 200
+  Agents-Deck-Version: 0.6.0
+  Content-Type: application/json
+  body: 2602 bytes, sha256 a39fb9f0792401a65fbab8ee21ddc452e1d1ccf1fc23c3c7717a9c948f18f6ab
+local GET /local/machines
+  -> 200
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"machines":[{"name":"attic","reachable":false,"awaySince":"<now>","version":"0.6.0","waiting":18,"address":"127.0.0.1:<port>","joined":"<now>","lastSeen":"<now>","scope":"admin"}],"name":"studio"}
+local POST /local/outbox/cancel {"key":"<key>"}
+  -> 204
+  Agents-Deck-Version: 0.6.0
+  body:
+  studio {"device":"local","action":"cancel waiting call","status":204,"detail":"for attic, key <key>"}
+local POST /local/outbox/cancel {"key":"<key>"}
+  -> 404
+  Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"no waiting call with that key (it went already, or was cancelled)"}
+local GET /local/outbox
+  -> 200
+  Agents-Deck-Version: 0.6.0
+  Content-Type: application/json
+  body: 2444 bytes, sha256 1e7255101b8d913697d49834c5b71a7253da8406182b1b53f88c8ac74dfbd7bb

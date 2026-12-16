@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"crypto/tls"
-	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -11,12 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/certs"
 	devicesvc "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/device"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/pki"
 )
@@ -75,6 +74,8 @@ type deviceKey struct{}
 // may only pair (POST /v1/pair with a one-time code).
 func (s *Server) DeviceHandler() http.Handler {
 	routes := s.api()
+	pair := httpserver.Pair(httpserver.Pairing{Pair: func(code, csr string) (devicesvc.Paired, error) { return s.devices().Pair(code, csr) },
+		CA: func() []byte { return s.CA.PEM }})
 	return secureHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d, ok := s.deviceOf(r)
 		if strings.HasPrefix(r.URL.Path, "/node/v1/") {
@@ -83,7 +84,7 @@ func (s *Server) DeviceHandler() http.Handler {
 		}
 		if !ok {
 			if r.Method == http.MethodPost && r.URL.Path == "/v1/pair" {
-				s.pair(w, r)
+				pair.ServeHTTP(w, r)
 				return
 			}
 			time.Sleep(300 * time.Millisecond) // slow down probing
@@ -159,31 +160,6 @@ func ServeDevice(ctx context.Context, addr string, cfg *tls.Config, h http.Handl
 	return serveUntil(ctx, srv, func() error { return srv.ListenAndServeTLS("", "") })
 }
 
-// pair: POST /v1/pair {"code", "csr"} → {"name", "cert", "ca"}. The code
-// (from `agentctl pair <name>`, 2 minutes, single use) names the device and
-// its scope; the request's key becomes the device's.
-func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Code string `json:"code"`
-		CSR  string `json:"csr"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&body); err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "bad json")
-		return
-	}
-	p, err := s.devices().Pair(body.Code, body.CSR)
-	switch {
-	case errors.Is(err, apperrors.ErrBadPairingCode):
-		time.Sleep(300 * time.Millisecond)
-		httpapi.WriteError(w, http.StatusUnauthorized, err.Error())
-		return
-	case err != nil:
-		httpapi.WriteError(w, httpapi.StatusOf(err), err.Error())
-		return
-	}
-	httpapi.WriteJSON(w, http.StatusOK, map[string]string{"name": p.Name, "cert": string(p.Cert.PEM), "ca": string(s.CA.PEM)})
-}
-
 // ---- audit -------------------------------------------------------------------
 
 // auditRefused writes the audit line for a request beyond d's scope on the
@@ -242,146 +218,9 @@ func (s *Server) logCall(who, method, path string, code int, note string) {
 	s.trafficAfter(who, method, path, code) // traffic.go
 }
 
-// ---- device management on the unix socket (agentctl devices / pair) ----------
-
-// Bundle is what a provisioned device needs to connect: where, whom to trust,
-// and its own certificate and key.
-type Bundle struct {
-	Name        string `json:"name"`
-	URL         string `json:"url"`
-	CA          string `json:"ca"`          // PEM: the deck's CA
-	Fingerprint string `json:"fingerprint"` // the listener's certificate, for hosts its names don't cover
-	Cert        string `json:"cert"`        // PEM: the device's certificate
-	Key         string `json:"key"`         // PEM: the device's private key
-}
-
-func (s *Server) localDevices(mux *http.ServeMux) {
-	ready := func(w http.ResponseWriter) bool {
-		if s.Devices == nil || s.CA == nil {
-			httpapi.WriteError(w, http.StatusServiceUnavailable, "the network listener is off (deviceAddr in config.json)")
-			return false
-		}
-		return true
-	}
-	mux.HandleFunc("GET /local/devices", func(w http.ResponseWriter, r *http.Request) {
-		if !ready(w) {
-			return
-		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"devices": s.Devices.List(), "ca": s.CA.Fingerprint(), "url": s.DeviceURL,
-			"autoApprove": s.Devices.Settings().AutoApprove})
-	})
-	// Approving boards plugged in over USB by themselves: on or off, and the scope they get.
-	mux.HandleFunc("POST /local/devices/auto-approve", func(w http.ResponseWriter, r *http.Request) {
-		if s.Devices == nil {
-			httpapi.WriteError(w, http.StatusServiceUnavailable, "no device registry")
-			return
-		}
-		var b struct {
-			USB   *bool  `json:"usb"`
-			Scope string `json:"scope"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&b); err != nil || b.USB == nil {
-			httpapi.WriteError(w, http.StatusBadRequest, `body must be {"usb": true|false, "scope": "view"|"act"}`)
-			return
-		}
-		aa, err := s.devices().SetAutoApprove("local", *b.USB, b.Scope)
-		if err != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		httpapi.WriteJSON(w, http.StatusOK, aa)
-	})
-	type nameScope struct {
-		Name  string `json:"name"`
-		Scope string `json:"scope"`
-	}
-	read := func(w http.ResponseWriter, r *http.Request) (string, devices.Scope, bool) {
-		var b nameScope
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, "bad json")
-			return "", "", false
-		}
-		if b.Scope == "" {
-			b.Scope = string(devices.Act)
-		}
-		sc, err := devices.ParseScope(b.Scope)
-		if err == nil {
-			err = devices.ValidName(b.Name)
-		}
-		if err != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, err.Error())
-			return "", "", false
-		}
-		return b.Name, sc, true
-	}
-	// A one-time code for a device that makes its own key (POST /v1/pair).
-	mux.HandleFunc("POST /local/devices/code", func(w http.ResponseWriter, r *http.Request) {
-		if !ready(w) {
-			return
-		}
-		name, sc, ok := read(w, r)
-		if !ok {
-			return
-		}
-		code, expires, err := s.devices().Code(name, sc)
-		if err != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]string{"code": code, "url": s.DeviceURL, "ca": s.CA.Fingerprint(),
-			"expires": expires.UTC().Format(time.RFC3339)})
-	})
-	// A key and certificate made here, for a device you set up over SSH.
-	mux.HandleFunc("POST /local/devices/provision", func(w http.ResponseWriter, r *http.Request) {
-		if !ready(w) {
-			return
-		}
-		name, sc, ok := read(w, r)
-		if !ok {
-			return
-		}
-		cert, keyPEM, err := s.devices().Provision(name, sc)
-		if err != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		httpapi.WriteJSON(w, http.StatusOK, Bundle{Name: name, URL: s.DeviceURL, CA: string(s.CA.PEM), Fingerprint: s.ServerFingerprint,
-			Cert: string(cert.PEM), Key: string(keyPEM)})
-	})
-	mux.HandleFunc("POST /local/devices/{name}/{action}", func(w http.ResponseWriter, r *http.Request) {
-		if !ready(w) {
-			return
-		}
-		name, svc := r.PathValue("name"), s.devices()
-		var err error
-		switch r.PathValue("action") {
-		case "revoke":
-			err = svc.Revoke(name)
-		case "approve":
-			err = svc.Approve(name)
-		case "repair": // a board pairs again over USB (a new key and certificate)
-			err = svc.Repair(name)
-		case "remove":
-			err = svc.Remove(name)
-		case "scope":
-			var b nameScope
-			_ = json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&b)
-			err = svc.SetScope(name, b.Scope)
-		default:
-			httpapi.WriteError(w, http.StatusNotFound, "unknown action")
-			return
-		}
-		switch {
-		case errors.Is(err, devices.ErrUnknown):
-			httpapi.WriteError(w, http.StatusNotFound, err.Error())
-		case err != nil:
-			httpapi.WriteError(w, http.StatusBadRequest, err.Error())
-		default:
-			s.Audit.Log(devices.AuditEntry{Device: "local", Action: r.PathValue("action") + " " + name, Status: http.StatusNoContent})
-			w.WriteHeader(http.StatusNoContent)
-		}
-	})
-}
+// Bundle is what a provisioned device needs to connect (POST
+// /local/devices/provision, served by the HTTP adapter's /local routes).
+type Bundle = httpserver.Bundle
 
 // ---- Deck Link boards: Wi-Fi certificates and credentials --------------------
 
@@ -409,127 +248,6 @@ func (s *Server) devices() *devicesvc.Service {
 	}
 	return devicesvc.NewService(devicesvc.Deps{Devices: s.Devices, Tokens: s.Tokens, CA: ca, Audit: s.Audit,
 		Changed: changed, NewCode: func() string { return RandomToken()[:20] }, Now: time.Now})
-}
-
-// linkWifi: POST /local/link/wifi {"device", "ssid", "password", "forget"}.
-// Unix socket only: the password goes straight to the board over USB serial
-// and is never stored, logged or audited on the Mac. There is deliberately no
-// /v1 counterpart: /v1 is reachable from the network, and a Wi-Fi password
-// shouldn't travel further than this Mac and the board's USB cable.
-func (s *Server) linkWifi(w http.ResponseWriter, r *http.Request) {
-	var b struct {
-		Device     string `json:"device"`
-		SSID       string `json:"ssid"`
-		Password   string `json:"password"`
-		Forget     bool   `json:"forget"`
-		UseDefault bool   `json:"useDefault"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil || b.Device == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, `body must be {"device", "ssid", "password"}, {"device", "forget": true} or {"device", "useDefault": true}`)
-		return
-	}
-	if b.UseDefault {
-		s.linkWifiUseDefault(w, b.Device)
-		return
-	}
-	if !b.Forget {
-		if err := CheckWifi(b.SSID, b.Password); err != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-	}
-	if s.LinkWifi == nil {
-		httpapi.WriteError(w, http.StatusServiceUnavailable, "Deck Link is off")
-		return
-	}
-	code, msg := s.LinkWifi(b.Device, b.SSID, b.Password, b.Forget)
-	what := "set"
-	if b.Forget {
-		what = "forget"
-	}
-	if s.Audit != nil {
-		s.Audit.Log(devices.AuditEntry{Device: "local", Action: "wifi " + b.Device, Status: code, Detail: what})
-	}
-	if code >= 300 {
-		httpapi.WriteError(w, code, msg)
-		return
-	}
-	// Its own network (or none): the default network leaves it alone.
-	if s.Devices != nil {
-		if err := s.Devices.SetWifiOwn(b.Device, true); err != nil {
-			log.Printf("wifi %s: %v", b.Device, err)
-		}
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// linkWifiUseDefault: the board follows the default network again; on USB
-// right now, it gets it at once. Answers {"sent", "message"}.
-func (s *Server) linkWifiUseDefault(w http.ResponseWriter, device string) {
-	if s.Devices == nil {
-		httpapi.WriteError(w, http.StatusServiceUnavailable, "no device registry")
-		return
-	}
-	if err := s.Devices.SetWifiOwn(device, false); err != nil {
-		code := http.StatusBadRequest
-		if errors.Is(err, devices.ErrUnknown) {
-			code = http.StatusNotFound
-		}
-		httpapi.WriteError(w, code, err.Error())
-		return
-	}
-	s.Audit.Log(devices.AuditEntry{Device: "local", Action: "wifi " + device, Status: http.StatusOK, Detail: "use default"})
-	sent, msg := false, "it gets the default network next time it is plugged in"
-	if s.LinkWifiUseDefault != nil {
-		code, m := s.LinkWifiUseDefault(device)
-		switch {
-		case code < 300:
-			sent, msg = true, "sent the default network: it is testing it"
-		case code == http.StatusConflict || code == http.StatusNotFound:
-			msg = m
-		default:
-			httpapi.WriteError(w, code, m)
-			return
-		}
-	}
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"sent": sent, "message": msg})
-}
-
-// linkWifiDefault: POST /local/link/wifi-default {"ssid", "password"} or
-// {"forget": true}. Unix socket only, like linkWifi: the password goes to the
-// OS secret store (the Keychain) and to boards over USB, and is never logged
-// or audited.
-func (s *Server) linkWifiDefault(w http.ResponseWriter, r *http.Request) {
-	var b struct {
-		SSID     string `json:"ssid"`
-		Password string `json:"password"`
-		Forget   bool   `json:"forget"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, `body must be {"ssid", "password"} or {"forget": true}`)
-		return
-	}
-	if !b.Forget {
-		if err := CheckWifi(b.SSID, b.Password); err != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-	}
-	if s.LinkWifiDefault == nil {
-		httpapi.WriteError(w, http.StatusServiceUnavailable, "Deck Link is off")
-		return
-	}
-	what := "wifi default set"
-	if b.Forget {
-		what = "wifi default cleared"
-	}
-	if err := s.LinkWifiDefault(b.SSID, b.Password, b.Forget); err != nil {
-		s.Audit.Log(devices.AuditEntry{Device: "local", Action: what, Status: http.StatusInternalServerError})
-		httpapi.WriteError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	s.Audit.Log(devices.AuditEntry{Device: "local", Action: what, Status: http.StatusNoContent})
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // CheckWifi is device.CheckWifi.

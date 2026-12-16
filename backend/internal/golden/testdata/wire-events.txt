@@ -1,0 +1,117 @@
+local GET /v1/events
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Cache-Control: no-store
+  Content-Type: text/event-stream
+  X-Accel-Buffering: no
+  first:                     event: state | 8625 bytes, sha256 572861db630da3c5e84075518cf6fe33a8f058077818e43bd2313fb8f6af5572
+  link k3f9a2 and m7q2xd:    event: map | 410 bytes, sha256 8e7371b4ba619e7af6e8125879a5a45eff14d06be02dfb33005b9892d8089d80
+  traffic local to k3f9a2:   event: traffic | {"from":"local","to":"k3f9a2","at":"<now>"}
+  a tile moved:              event: map | 405 bytes, sha256 2de4daa254601daf2bc216e56bd9a21d007b508a7fbc60af64d60b0392784618
+  the store changed:         event: state | 8625 bytes, sha256 572861db630da3c5e84075518cf6fe33a8f058077818e43bd2313fb8f6af5572
+
+net:desk-viewer GET /v1/events
+  -> 200
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/event-stream
+  Referrer-Policy: no-referrer
+  X-Accel-Buffering: no
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  first:                     event: state | 8625 bytes, sha256 572861db630da3c5e84075518cf6fe33a8f058077818e43bd2313fb8f6af5572
+  link k3f9a2 and m7q2xd:    event: map | 410 bytes, sha256 8e7371b4ba619e7af6e8125879a5a45eff14d06be02dfb33005b9892d8089d80
+  traffic local to k3f9a2:   event: traffic | {"from":"local","to":"k3f9a2","at":"<now>"}
+  a tile moved:              event: map | 405 bytes, sha256 2de4daa254601daf2bc216e56bd9a21d007b508a7fbc60af64d60b0392784618
+  the store changed:         event: state | 8625 bytes, sha256 572861db630da3c5e84075518cf6fe33a8f058077818e43bd2313fb8f6af5572
+
+net:desk-panel GET /v1/events
+  -> 200
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/event-stream
+  Referrer-Policy: no-referrer
+  X-Accel-Buffering: no
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  first:                     event: state | 8625 bytes, sha256 572861db630da3c5e84075518cf6fe33a8f058077818e43bd2313fb8f6af5572
+  link k3f9a2 and m7q2xd:    event: map | 410 bytes, sha256 8e7371b4ba619e7af6e8125879a5a45eff14d06be02dfb33005b9892d8089d80
+  traffic local to k3f9a2:   event: traffic | {"from":"local","to":"k3f9a2","at":"<now>"}
+  a tile moved:              event: map | 405 bytes, sha256 2de4daa254601daf2bc216e56bd9a21d007b508a7fbc60af64d60b0392784618
+  the store changed:         event: state | 8625 bytes, sha256 572861db630da3c5e84075518cf6fe33a8f058077818e43bd2313fb8f6af5572
+
+net:desk-boss GET /v1/events
+  -> 200
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/event-stream
+  Referrer-Policy: no-referrer
+  X-Accel-Buffering: no
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  first:                     event: state | 8625 bytes, sha256 572861db630da3c5e84075518cf6fe33a8f058077818e43bd2313fb8f6af5572
+  link k3f9a2 and m7q2xd:    event: map | 410 bytes, sha256 8e7371b4ba619e7af6e8125879a5a45eff14d06be02dfb33005b9892d8089d80
+  traffic local to k3f9a2:   event: traffic | {"from":"local","to":"k3f9a2","at":"<now>"}
+  a tile moved:              event: map | 405 bytes, sha256 2de4daa254601daf2bc216e56bd9a21d007b508a7fbc60af64d60b0392784618
+  the store changed:         event: state | 8625 bytes, sha256 572861db630da3c5e84075518cf6fe33a8f058077818e43bd2313fb8f6af5572
+
+net: GET /v1/events
+  -> 401
+  Cache-Control: no-store
+  Content-Length: 69
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+
+web GET /v1/events
+  -> 200
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/event-stream
+  Referrer-Policy: no-referrer
+  X-Accel-Buffering: no
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  first:                     event: state | 8625 bytes, sha256 572861db630da3c5e84075518cf6fe33a8f058077818e43bd2313fb8f6af5572
+  link k3f9a2 and m7q2xd:    event: map | 410 bytes, sha256 8e7371b4ba619e7af6e8125879a5a45eff14d06be02dfb33005b9892d8089d80
+  traffic local to k3f9a2:   event: traffic | {"from":"local","to":"k3f9a2","at":"<now>"}
+  a tile moved:              event: map | 405 bytes, sha256 2de4daa254601daf2bc216e56bd9a21d007b508a7fbc60af64d60b0392784618
+  the store changed:         event: state | 8625 bytes, sha256 572861db630da3c5e84075518cf6fe33a8f058077818e43bd2313fb8f6af5572
+
+local GET /v1/events?since=0
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Cache-Control: no-store
+  Content-Type: text/event-stream
+  X-Accel-Buffering: no
+  first:                     event: state | 8625 bytes, sha256 572861db630da3c5e84075518cf6fe33a8f058077818e43bd2313fb8f6af5572
+net:desk-viewer HEAD /v1/events
+  -> 403
+  Cache-Control: no-store
+  Content-Length: 93
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+net:desk-boss HEAD /v1/events
+  -> 200
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/event-stream
+  Referrer-Policy: no-referrer
+  X-Accel-Buffering: no
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+local HEAD /v1/events
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Cache-Control: no-store
+  Content-Type: text/event-stream
+  X-Accel-Buffering: no
+  body:

@@ -7,9 +7,7 @@ package server
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -76,129 +74,13 @@ func (s *Server) serveNode(w http.ResponseWriter, r *http.Request, d devices.Dev
 	}
 }
 
-// MachineRow is one line of `agentctl machines` (GET /local/machines).
-type MachineRow struct {
-	node.State
-	Address  string    `json:"address"`
-	Joined   time.Time `json:"joined"`
-	LastSeen time.Time `json:"lastSeen,omitzero"` // its last request here
-	Scope    string    `json:"scope"`             // what it may do here
-}
-
-// localMachines adds the unix-socket routes behind `agentctl machines`.
-func (s *Server) localMachines(mux *http.ServeMux) {
-	need := func(w http.ResponseWriter) bool {
-		if s.Node == nil {
-			httpapi.WriteError(w, http.StatusNotImplemented, "this machine isn't set up for a workspace (no network listener: deviceAddr is empty)")
-			return false
-		}
-		return true
-	}
-	mux.HandleFunc("GET /local/machines", func(w http.ResponseWriter, r *http.Request) {
-		if !need(w) {
-			return
-		}
-		rows := []MachineRow{}
-		states := map[string]node.State{}
-		for _, st := range s.Node.States() {
-			states[st.Name] = st
-		}
-		for _, x := range s.Node.List() {
-			row := MachineRow{State: states[x.Name], Address: x.Address, Joined: x.Joined, LastSeen: s.Node.LastSeen(x.Name)}
-			row.Name = x.Name
-			if d, ok := s.Devices.Get(x.Name); ok {
-				row.Scope = string(d.Scope)
-			}
-			rows = append(rows, row)
-		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": s.Node.Name, "machines": rows})
-	})
-	mux.HandleFunc("POST /local/machines/invite", func(w http.ResponseWriter, r *http.Request) {
-		if !need(w) {
-			return
-		}
-		code, exp, err := s.Node.Invite()
-		if err != nil {
-			httpapi.WriteError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": s.Node.Name, "code": code, "expires": exp,
-			"port": s.Node.DevicePort, "fingerprint": s.CA.Fingerprint()})
-	})
-	mux.HandleFunc("POST /local/machines/join", func(w http.ResponseWriter, r *http.Request) {
-		if !need(w) {
-			return
-		}
-		var b struct{ Address, Code string }
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil || b.Address == "" || b.Code == "" {
-			httpapi.WriteError(w, http.StatusBadRequest, `body must be {"address": "host[:port]", "code": "…"}`)
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		defer cancel()
-		x, err := s.Node.Join(ctx, b.Address, b.Code)
-		if err != nil {
-			httpapi.WriteError(w, http.StatusBadGateway, err.Error())
-			return
-		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": x.Name, "address": x.Address, "scope": devices.NodeJoinScope})
-	})
-	mux.HandleFunc("POST /local/machines/remove", func(w http.ResponseWriter, r *http.Request) {
-		if !need(w) {
-			return
-		}
-		var b struct{ Name string }
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil || b.Name == "" {
-			httpapi.WriteError(w, http.StatusBadRequest, `body must be {"name": "…"}`)
-			return
-		}
-		told, err := s.Node.Remove(r.Context(), b.Name)
-		if err != nil {
-			httpapi.WriteError(w, http.StatusNotFound, err.Error())
-			return
-		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": b.Name, "told": told})
-	})
-	mux.HandleFunc("GET /local/outbox", func(w http.ResponseWriter, r *http.Request) {
-		if !need(w) {
-			return
-		}
-		rows := []OutboxRow{}
-		for _, x := range s.Node.List() {
-			rows = append(rows, OutboxRow{Machine: x.Name, Waiting: s.Node.Waiting(x.Name), Answers: s.Node.Answers(x.Name)})
-		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"outbox": rows})
-	})
-	mux.HandleFunc("POST /local/outbox/cancel", func(w http.ResponseWriter, r *http.Request) {
-		if !need(w) {
-			return
-		}
-		var b struct{ Key string }
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil || b.Key == "" {
-			httpapi.WriteError(w, http.StatusBadRequest, `body must be {"key": "…"}`)
-			return
-		}
-		for _, x := range s.Node.List() {
-			if s.Node.Cancel(x.Name, b.Key) {
-				s.Audit.Log(devices.AuditEntry{Device: "local", Action: "cancel waiting call", Status: http.StatusNoContent, Detail: "for " + x.Name + ", key " + b.Key})
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
-		}
-		httpapi.WriteError(w, http.StatusNotFound, "no waiting call with that key (it went already, or was cancelled)")
-	})
-	mux.HandleFunc("POST /local/machines/leave", func(w http.ResponseWriter, r *http.Request) {
-		if !need(w) {
-			return
-		}
-		names, err := s.Node.Leave(r.Context())
-		if err != nil {
-			httpapi.WriteError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"left": names})
-	})
-}
+// MachineRow and OutboxRow are the lines of `agentctl machines` and
+// `agentctl machines outbox` (GET /local/machines, GET /local/outbox),
+// served by the HTTP adapter's /local routes.
+type (
+	MachineRow = httpserver.MachineRow
+	OutboxRow  = httpserver.OutboxRow
+)
 
 // RunNode wires the workspace to this machine's agents and keeps the links
 // up until ctx ends: this machine's own agents go out to the others
@@ -326,24 +208,15 @@ func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) 
 	return httpapi.JSONBody(ans.Code, ans.Body)
 }
 
-// forward sends a call for another machine's agent (<id>@<tag>) to that
-// machine as the same call on its own id: now when it can be reached (the
-// answer comes back as if the agent were here), else into its outbox: 202
-// {"waiting": machine, "position": n, "key"}. Both machines' audit logs say
-// who asked.
-func (s *Server) forward(w http.ResponseWriter, r *http.Request, id string) {
-	code, out := s.forwardCall(r.Context(), checked(r), r.Method, r.URL.Path, id, func() ([]byte, error) {
-		return io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	})
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	if len(out) > 0 {
-		_, _ = w.Write(out)
-	}
-}
-
-// forwardCall is forward for by, whatever sent the call (the API, MCP):
-// the status and body it answers with. body reads the call's body.
+// forwardCall sends a call for another machine's agent (<id>@<tag>) to
+// that machine as the same call on its own id: now when it can be reached
+// (the answer comes back as if the agent were here), else into its
+// outbox: 202 {"waiting": machine, "position": n, "key"}. Both machines'
+// audit logs say who asked. The API (httpserver.Forwarding) and MCP send
+// through it.
+//
+// It gives the status and body to answer with, for by, whatever sent the
+// call; body reads the call's body.
 //
 // The machine service sends only what the forward rule takes (an agent id
 // the deck makes and one of the API's calls for an agent; no "?", "#",
@@ -381,7 +254,7 @@ func (s *Server) forwardCall(ctx context.Context, by access.Caller, method, urlP
 
 // remoteAgent is the agent a call is for when it is another machine's
 // (<id>@<tag>, multi-node), and what the call does to it: the API sends
-// such a call to that machine (forward).
+// such a call to that machine (forwardCall).
 func (s *Server) remoteAgent(path string) (id, rest string, ok bool) {
 	if !strings.HasPrefix(path, "/v1/agents/") {
 		return "", "", false
@@ -396,11 +269,3 @@ func agentCall(rest string) bool { return machinerule.AgentCall(rest) }
 
 // validPart: s is a queue or session id as the deck makes them.
 func validPart(s string) bool { return machinerule.ValidPart(s) }
-
-// OutboxRow is one machine's part of GET /local/outbox: its waiting calls,
-// oldest first, and its recent answers, newest first.
-type OutboxRow struct {
-	Machine string        `json:"machine"`
-	Waiting []node.Call   `json:"waiting"`
-	Answers []node.Answer `json:"answers"`
-}

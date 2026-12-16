@@ -194,7 +194,7 @@ func (s *Server) mcpLine(who devices.Device, route mcpRoute, status int, note st
 }
 
 // remoteCall sends a call for another machine's agent (id) there, as the
-// API sends a request (forward): the edit rule for a rank or project
+// API sends a request (httpserver.Forwarding): the edit rule for a rank or project
 // first, then the call with the body it was sent. A change also gets the
 // API's own line for it, beside the forward line.
 func (s *Server) remoteCall(who devices.Device, method, path, id, rest string, raw []byte) mcpAnswer {

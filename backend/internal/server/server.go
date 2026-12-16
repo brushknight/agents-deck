@@ -7,9 +7,7 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -26,7 +24,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionevent"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
@@ -154,7 +151,7 @@ type Server struct {
 	// (link.FirmwareHandler, which checks and audits it).
 	DeviceFirmware func(w http.ResponseWriter, r *http.Request, d devices.Device)
 	// LinkFirmware offers a board on Wi-Fi an image file (POST
-	// /local/link/firmware, linkfirmware.go); LinkFirmwareStatus is its GET.
+	// /local/link/firmware, httpserver/local); LinkFirmwareStatus is its GET.
 	LinkFirmware       func(device, board, version, file string) (int, string)
 	LinkFirmwareStatus func() any
 	// LinkWifi sends Wi-Fi credentials to a board connected over USB serial
@@ -232,12 +229,6 @@ func (s *Server) DeckModel() *readdeck.Model {
 	return s.Deck
 }
 
-// stateFor is the deck's state as the caller of r sees it.
-func (s *Server) stateFor(r *http.Request) model.State {
-	d := s.DeckModel()
-	return d.View(d.Snapshot(), callerOf(r))
-}
-
 const sessionCookie = "agentsterm_session"
 
 // ---- shared API --------------------------------------------------------
@@ -265,29 +256,25 @@ const (
 )
 
 func (s *Server) api() http.Handler {
-	mux := s.apiRoutes()
 	// Another machine's agent (<id>@<tag>, multi-node): its calls go to that
-	// machine (nodes.go, forward). The caller's own scope was checked already.
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if id, rest, ok := s.remoteAgent(r.URL.Path); ok {
-			if !s.checkRemoteEdit(w, r, id, rest) {
-				return
-			}
-			s.forward(w, r, id)
-			return
-		}
-		mux.ServeHTTP(w, r)
-	})
+	// machine (nodes.go, forwardCall). The caller's own scope was checked already.
+	return httpserver.Forwarding(s.apiRoutes(), httpserver.Remote{Agent: s.remoteAgent, MayEdit: s.remoteEdit, Forward: s.forwardCall})
 }
 
 // apiRoutes are the API's routes, every one for this machine: nothing
 // here sends a call on to another machine. The handlers are the HTTP
-// adapter's (infrastructure/httpserver); the event stream is still here.
+// adapter's (infrastructure/httpserver), the event stream among them.
 func (s *Server) apiRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/events", s.events)
-	httpserver.Routes(mux, httpserver.Deps{Bus: s.commands, KeepsPositions: func() bool { return s.Positions != nil }})
+	httpserver.Routes(mux, httpserver.Deps{Bus: s.commands, KeepsPositions: func() bool { return s.Positions != nil },
+		Notifier: s.Notifier, Topics: s.topics})
 	return mux
+}
+
+// topics are the deck's notifier topics that have a source now: the event
+// stream listens to those.
+func (s *Server) topics() httpserver.Topics {
+	return httpserver.Topics{Machines: s.Node != nil, Traffic: s.Traffic != nil, Links: s.Links != nil, Positions: s.Positions != nil}
 }
 
 // machinesBody is GET /v1/machines's answer: the workspace's machines.
@@ -301,119 +288,6 @@ func (s *Server) machinesBody() map[string]any {
 
 // AccountInfo is one row of GET /v1/accounts.
 type AccountInfo = httpapi.AccountInfo
-
-// events streams full snapshots: one on connect, one per change (debounced),
-// pings every 15s, "traffic" for each call aimed at an agent, and "map" when
-// the links or the map positions change.
-func (s *Server) events(w http.ResponseWriter, r *http.Request) {
-	fl, ok := w.(http.Flusher)
-	if !ok {
-		httpapi.WriteError(w, http.StatusInternalServerError, "streaming unsupported")
-		return
-	}
-	h := w.Header()
-	h.Set("Content-Type", "text/event-stream")
-	h.Set("Cache-Control", "no-store")
-	h.Set("X-Accel-Buffering", "no")
-	n := s.Notifier() // every change, on one notifier, by topic
-	ch, unsub := notifier.Subscribe(n, notifier.Deck)
-	defer unsub()
-	var nodes <-chan notifier.Machine // multi-node: "machines" when one's state changed, "machine.ask"
-	if s.Node != nil {
-		c, cancel := notifier.Subscribe(n, notifier.Machines)
-		defer cancel()
-		nodes = c
-	}
-	var pulses <-chan traffic.Event // "traffic": one per call aimed at an agent
-	if s.Traffic != nil {
-		c, cancel := notifier.Subscribe(n, notifier.Traffic)
-		defer cancel()
-		pulses = c
-	}
-	var linked, moved <-chan struct{} // "map": the links or the positions changed
-	if s.Links != nil {
-		c, cancel := notifier.Subscribe(n, notifier.MapLinks)
-		defer cancel()
-		linked = c
-	}
-	if s.Positions != nil {
-		c, cancel := notifier.Subscribe(n, notifier.MapSpots)
-		defer cancel()
-		moved = c
-	}
-	rc := http.NewResponseController(w)
-	sendMap := func() bool {
-		b, _ := json.Marshal(s.mapModel().Map(checked(r)))
-		_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		if _, err := fmt.Fprintf(w, "event: map\ndata: %s\n\n", b); err != nil {
-			return false
-		}
-		fl.Flush()
-		return true
-	}
-	send := func() bool {
-		b, _ := json.Marshal(s.stateFor(r))
-		_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		if _, err := fmt.Fprintf(w, "event: state\ndata: %s\n\n", b); err != nil {
-			return false
-		}
-		fl.Flush()
-		return true
-	}
-	if !send() {
-		return
-	}
-	ping := time.NewTicker(15 * time.Second)
-	defer ping.Stop()
-	for {
-		select {
-		case <-r.Context().Done():
-			return
-		case <-ch:
-			time.Sleep(150 * time.Millisecond) // coalesce bursts of hook events
-			select {
-			case <-ch:
-			default:
-			}
-			if !send() {
-				return
-			}
-		case <-linked:
-			if !sendMap() {
-				return
-			}
-		case <-moved:
-			if !sendMap() {
-				return
-			}
-		case e := <-pulses:
-			b, _ := json.Marshal(trafficPulse{From: e.From, To: e.To, At: e.At})
-			_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			if _, err := fmt.Fprintf(w, "event: traffic\ndata: %s\n\n", b); err != nil {
-				return
-			}
-			fl.Flush()
-		case e := <-nodes:
-			var b []byte
-			if e.Kind == "machines" {
-				b, _ = json.Marshal(map[string]any{"machines": s.Node.States()})
-			} else {
-				b, _ = json.Marshal(e)
-			}
-			_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.Kind, b); err != nil {
-				return
-			}
-			fl.Flush()
-		case <-ping.C:
-			_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
-				return
-			}
-			fl.Flush()
-		}
-	}
-}
 
 // ---- local listener (loopback, web UI) ----------------------------------
 
@@ -570,28 +444,8 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 	if s.Admin != nil {
 		mux.Handle("/admin/v1/", s.audited(localCaller, s.Admin))
 	}
-	s.localDevices(mux)
-	s.localMachines(mux)
-	if s.LinkUpgrade != nil {
-		mux.HandleFunc("POST /local/link", s.LinkUpgrade)
-	}
+	httpserver.LocalRoutes(mux, func() httpserver.LocalDeps { return s.localDeps(lc) })
 	mux.HandleFunc("/local/mcp", s.serveMCP) // agentctl mcp (stdio): still needs a token
-	if s.Telegram != nil {
-		mux.Handle("/local/telegram", s.Telegram)
-	}
-	if s.EditConfig != nil {
-		mux.HandleFunc("POST /local/config", s.editConfig)
-	}
-	mux.HandleFunc("POST /local/link/wifi", s.linkWifi)
-	mux.HandleFunc("POST /local/link/wifi-default", s.linkWifiDefault)
-	mux.HandleFunc("/local/link/firmware", s.linkFirmware)
-	mux.HandleFunc("GET /local/link", func(w http.ResponseWriter, r *http.Request) {
-		if s.LinkStatus == nil {
-			httpapi.WriteJSON(w, http.StatusOK, map[string]any{"ports": []any{}, "boards": []any{}})
-			return
-		}
-		httpapi.WriteJSON(w, http.StatusOK, s.LinkStatus())
-	})
 	mux.HandleFunc("POST /hook", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 		_, err := bus.Send[sessionevent.SessionEventCommand, agentsvc.Unaudited](withSocket(r.Context(), lc), s.commands(),
@@ -614,58 +468,6 @@ func (s *Server) UnixHandler(lc LocalController) http.Handler {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /local/agents", func(w http.ResponseWriter, r *http.Request) {
-		var body CreateOpts
-		if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&body); err != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, "bad json")
-			return
-		}
-		started, err := bus.Send[agentstart.LocalStartCommand, agentsvc.LocalStarted](withSocket(r.Context(), lc), s.commands(),
-			agentstart.LocalStartCommand{Opts: body, Caller: localCaller})
-		if err != nil {
-			s.socketErr(w, err)
-			return
-		}
-		s.recordTraffic("local", started.ID) // agentctl new
-		httpapi.WriteJSON(w, http.StatusOK, map[string]string{"id": started.ID})
-	})
-	mux.HandleFunc("GET /local/agents", func(w http.ResponseWriter, r *http.Request) {
-		type row struct {
-			SessionID string      `json:"sessionId"`
-			Sim       bool        `json:"sim"`
-			Agent     model.Agent `json:"agent"`
-		}
-		var out []row
-		for _, a := range s.DeckModel().Snapshot().Agents {
-			if e, ok := s.Store.Get(a.ID); ok {
-				out = append(out, row{e.SessionID, e.Sim, a})
-			}
-		}
-		httpapi.WriteJSON(w, http.StatusOK, out)
-	})
-	mux.HandleFunc("GET /local/history", func(w http.ResponseWriter, r *http.Request) {
-		httpapi.WriteJSON(w, http.StatusOK, lc.HistoryJSON())
-	})
-	mux.HandleFunc("POST /local/resume", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			SessionID string `json:"sessionId"`
-			Cwd       string `json:"cwd"`
-			Title     string `json:"title"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&body); err != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, "bad json")
-			return
-		}
-		id, err := lc.ResumeSession(body.SessionID, body.Cwd, body.Title)
-		if err != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]string{"id": id})
-	})
-	mux.HandleFunc("POST /local/login-code", func(w http.ResponseWriter, r *http.Request) {
-		httpapi.WriteJSON(w, http.StatusOK, map[string]string{"code": s.logins.issue()})
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.Store != nil && s.Store.Version != "" {
@@ -690,17 +492,31 @@ func socketOf(ctx context.Context) LocalController {
 	return lc
 }
 
-// socketErr answers a hook or a start from the CLI that failed: the bus's
-// own refusals and failures as the API words them, anything the
-// controller said as 400 with its words, as these routes always have.
-func (s *Server) socketErr(w http.ResponseWriter, err error) {
-	var refused *bus.RefusedError
-	if errors.As(err, &refused) || errors.Is(err, bus.ErrNoHandler) || errors.Is(err, bus.ErrPanic) {
-		httpapi.Act(w, err)
-		return
-	}
-	httpapi.WriteError(w, http.StatusBadRequest, err.Error())
+// localDeps is what the unix socket's own routes (/local) need, now; lc is
+// the socket's controller.
+func (s *Server) localDeps(lc LocalController) httpserver.LocalDeps {
+	return httpserver.LocalDeps{Devices: s.Devices, CA: s.CA, Audit: s.Audit, DeviceService: s.devices,
+		DeviceURL: s.DeviceURL, ServerFingerprint: s.ServerFingerprint, Node: s.Node,
+		LinkUpgrade: s.LinkUpgrade, LinkStatus: s.LinkStatus, LinkWifi: s.LinkWifi, LinkWifiDefault: s.LinkWifiDefault,
+		LinkWifiUseDefault: s.LinkWifiUseDefault, LinkFirmware: s.LinkFirmware, LinkFirmwareStatus: s.LinkFirmwareStatus,
+		EditConfig: s.EditConfig, Telegram: s.Telegram,
+		Bus: s.commands, Caller: localCaller, Controller: lc,
+		OnSocket:      func(ctx context.Context) context.Context { return withSocket(ctx, lc) },
+		RecordTraffic: s.recordTraffic,
+		Agents:        func() []model.Agent { return s.DeckModel().Snapshot().Agents },
+		Session: func(id string) (string, bool, bool) {
+			e, ok := s.Store.Get(id)
+			if !ok {
+				return "", false, false
+			}
+			return e.SessionID, e.Sim, true
+		},
+		LoginCode: s.logins.issue}
 }
+
+// socketErr answers a hook or a start from the CLI that failed
+// (httpserver.SocketErr).
+func (s *Server) socketErr(w http.ResponseWriter, err error) { httpserver.SocketErr(w, err) }
 
 // VersionHeader carries the service's version on every answer over the
 // socket, so agentctl can say when it and the service differ.

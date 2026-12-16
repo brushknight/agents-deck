@@ -3,7 +3,6 @@ package server
 import (
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/traffic"
@@ -71,11 +70,4 @@ func (s *Server) trafficAfter(who, method, path string, code int) {
 		return
 	}
 	s.recordTraffic(who, to)
-}
-
-// trafficPulse is the body of event: traffic on /v1/events.
-type trafficPulse struct {
-	From string    `json:"from"`
-	To   string    `json:"to"`
-	At   time.Time `json:"at"`
 }
