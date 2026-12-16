@@ -158,7 +158,8 @@ so draw pets from one task.
 
 `test/host/pet_golden.h` holds every pose's cells over time as pets.js and pet-poses.js draw them
 (`tools/pet_golden.mjs` writes it); `test_pet` checks the kit against it, so a change to the art goes
-in both.
+in both. `tools/pet_golden.mjs --json` writes the same frames for the Flutter deck
+(`testdata/ui/pet-golden.json`).
 
 ## Pairing and Wi-Fi
 

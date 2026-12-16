@@ -19,3 +19,33 @@ again with `UPDATE_WORDS=1` before either command and commit it with the change.
 
 Next: once the words are picked case by case, one pull request makes both stacks say the same thing,
 and these two files become one `words.json` that both tests read.
+
+## Pet and hat pixels
+
+`pet-golden.json` is written by `firmware/deck-link/tools/pet_golden.mjs --json` from the web's
+`pets.js`, `pet-poses.js` and `deck-core.js`: a hash of every frame the web draws, so the Flutter deck
+can check its copy of the art cell for cell.
+
+- `pets`: each stage (the egg whole, cracked and ready), mood and pose, bare-headed; every hat (and the
+  devil horns) in every pose on the kid and on the builder, fed, weak and asleep; every hat colour,
+  working and exited; the egg's spots in each colour. The id is stage/mood/pose/hat, the hat as
+  shape.colour or `none`. `hash` has one entry per time in `ms`: the cells at that moment in colour,
+  with the black stroke round them (the aura and the ice are left out, and a cell the web only dims
+  counts as shown).
+- `hats`: every hat on its own, in every colour, on the critter and on the onigiri: its still version
+  and each working frame (`hatSVG` in `deck-core.js`).
+- `box` and `pal` describe a case's first frame: where its cells sit (x, y, width, height) and which
+  colours of `palette` it uses, so a mismatch can be told apart without the grid.
+
+Two tests read it:
+
+- web: `node --test clients/web/unit/*.test.mjs` checks the file (and the boards' `pet_golden.h`) is up
+  to date with the web's art
+- Flutter: `flutter test test/pet_parity_test.dart` in `clients/flutter/agents_ui` draws every case
+  and compares; what differs today is on `test/pet_parity_allowlist.txt`, a line and a reason each, and
+  that list only shrinks
+
+After a change to the art, from `firmware/deck-link`:
+
+    node tools/pet_golden.mjs --json > ../../testdata/ui/pet-golden.json
+    node tools/pet_golden.mjs > test/host/pet_golden.h
