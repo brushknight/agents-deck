@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/accountcolor"
@@ -13,6 +12,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/settingsget"
 	settingssvc "github.com/brushknight/agents-deck/backend/internal/application/services/settings"
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 )
 

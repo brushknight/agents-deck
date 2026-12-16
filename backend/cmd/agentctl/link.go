@@ -17,7 +17,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
-	"github.com/brushknight/agents-deck/backend/internal/demo"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/demo"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"

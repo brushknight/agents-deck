@@ -1,6 +1,6 @@
 package server
 
-// Multi-node (internal/node): the routes other machines of the workspace
+// Multi-node (internal/infrastructure/httpserver/node): the routes other machines of the workspace
 // call, on the device listener only (never on 127.0.0.1:7340 or the unix
 // socket), and the local ones `agentctl machines` calls on the unix socket.
 
@@ -21,7 +21,7 @@ import (
 	machinerule "github.com/brushknight/agents-deck/backend/internal/domain/machine"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
-	"github.com/brushknight/agents-deck/backend/internal/node"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
 
 // ServeNode answers /node/v1/ on the device listener. Only the CA and the

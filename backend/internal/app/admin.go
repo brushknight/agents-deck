@@ -1,6 +1,6 @@
 package app
 
-// The management API (/admin/v1, internal/admin) as the service runs it.
+// The management API (/admin/v1, internal/infrastructure/httpserver/admin) as the service runs it.
 
 import (
 	"context"
@@ -12,16 +12,16 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/admin"
 	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
-	"github.com/brushknight/agents-deck/backend/internal/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/flash"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/admin"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"

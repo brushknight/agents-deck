@@ -38,8 +38,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
-	"github.com/brushknight/agents-deck/backend/internal/node"
 )
 
 var updateForward = flag.Bool("update-forward", false, "write testdata/wire-forward.txt from what the code does now")

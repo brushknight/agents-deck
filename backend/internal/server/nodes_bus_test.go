@@ -16,7 +16,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
-	"github.com/brushknight/agents-deck/backend/internal/node"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
 
 // machineCall is one call another machine sends here, and what this machine

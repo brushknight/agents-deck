@@ -18,7 +18,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentinterrupt"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
-	"github.com/brushknight/agents-deck/backend/internal/node"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
 
 // rcvAct posts a raw body to attic's /node/v1/act as studio.

@@ -24,8 +24,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
-	"github.com/brushknight/agents-deck/backend/internal/node"
 )
 
 // The ports the daemon and the demo implement live in
@@ -94,7 +94,7 @@ type Server struct {
 	// Tokens are the MCP access tokens (mcp.go): POST /mcp on the loopback
 	// listener and POST /local/mcp on the unix socket need one. nil: MCP off.
 	Tokens *devices.Tokens
-	// Node is this machine's side of a multi-node workspace (internal/node):
+	// Node is this machine's side of a multi-node workspace (internal/infrastructure/httpserver/node):
 	// /node/v1 on the device listener, /local/machines on the unix socket.
 	// nil: no workspace (no network listener).
 	Node *node.Manager
@@ -156,7 +156,7 @@ type Server struct {
 	// {"ports": serial ports, "boards": connected boards on either transport}.
 	LinkUpgrade http.HandlerFunc
 	LinkStatus  func() any
-	// Admin serves the management API, /admin/v1 (internal/admin): on the
+	// Admin serves the management API, /admin/v1 (internal/infrastructure/httpserver/admin): on the
 	// unix socket and on the loopback dashboard behind its session, never on
 	// the network listener. nil: not served.
 	Admin http.Handler

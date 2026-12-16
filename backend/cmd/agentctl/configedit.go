@@ -8,9 +8,9 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 
-	"github.com/brushknight/agents-deck/backend/internal/accounts"
-	"github.com/brushknight/agents-deck/backend/internal/daemon"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 )

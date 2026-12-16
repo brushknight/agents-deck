@@ -54,22 +54,22 @@ var standing = map[string]layer{
 	"internal/domain/traffic":  domain,
 
 	// application: use cases and state
-	"internal/daemon":              application,
-	"internal/application/devices": application,
-	"internal/application/queue":   application,
-	"internal/application/store":   application,
+	"internal/infrastructure/daemon": application,
+	"internal/application/devices":   application,
+	"internal/application/queue":     application,
+	"internal/application/store":     application,
 
 	// infrastructure: adapters
-	"internal/accounts":    infrastructure,
-	"internal/admin":       infrastructure,
-	"internal/demo":        infrastructure,
-	"internal/link":        infrastructure,
-	"internal/link/linkpb": infrastructure,
-	"internal/node":        infrastructure,
-	"internal/server":      infrastructure,
-	"internal/sim":         infrastructure,
-	"internal/telegram":    infrastructure,
-	"internal/web":         infrastructure,
+	"internal/infrastructure/accounts":         infrastructure,
+	"internal/infrastructure/httpserver/admin": infrastructure,
+	"internal/infrastructure/demo":             infrastructure,
+	"internal/link":                            infrastructure,
+	"internal/link/linkpb":                     infrastructure,
+	"internal/infrastructure/httpserver/node":  infrastructure,
+	"internal/server":                          infrastructure,
+	"internal/infrastructure/sim":              infrastructure,
+	"internal/infrastructure/telegram":         infrastructure,
+	"internal/infrastructure/httpserver/web":   infrastructure,
 }
 
 // transports are the driving adapters. No other infrastructure package may
@@ -81,9 +81,9 @@ var transports = []string{
 	"internal/infrastructure/telegram",
 	// where they stand today
 	"internal/server",
-	"internal/admin",
+	"internal/infrastructure/httpserver/admin",
 	"internal/link",
-	"internal/telegram",
+	"internal/infrastructure/telegram",
 }
 
 // linkpb is the generated Deck Link code. Only the Deck Link adapter imports it.

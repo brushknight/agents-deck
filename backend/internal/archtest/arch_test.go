@@ -56,7 +56,7 @@ func staleRows(pkgs []pkg) []string {
 }
 
 // pkg is one package of the module: its path inside the module
-// ("internal/daemon"), what its non-test files import (module packages by
+// ("internal/infrastructure/daemon"), what its non-test files import (module packages by
 // their path inside the module, the rest as written), whether they read
 // the clock (time.Now, time.Since, time.Until, or a dot import of "time") and
 // whether they use os.Rename.

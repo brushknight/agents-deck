@@ -13,7 +13,7 @@ import (
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	linksvc "github.com/brushknight/agents-deck/backend/internal/application/services/link"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
-	"github.com/brushknight/agents-deck/backend/internal/node"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
 
 // A rank or project change for another machine's agent runs the edit rule

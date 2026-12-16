@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
-	"github.com/brushknight/agents-deck/backend/internal/node"
 )
 
 // A NixOS-like server: bash from the system profile, no zsh anywhere.

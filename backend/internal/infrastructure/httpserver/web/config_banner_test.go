@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/web"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/web"
 )
 
 // Settings shows the config.json problem line: the page has the banner,

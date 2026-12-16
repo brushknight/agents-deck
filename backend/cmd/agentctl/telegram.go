@@ -16,7 +16,7 @@ import (
 	"unicode/utf8"
 
 	chatsvc "github.com/brushknight/agents-deck/backend/internal/application/services/chat"
-	"github.com/brushknight/agents-deck/backend/internal/telegram"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/telegram"
 )
 
 // deliverErr is the deck's answer to a prompt as the bridge words it

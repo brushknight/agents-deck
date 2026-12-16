@@ -11,8 +11,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/telegram"
 	"github.com/brushknight/agents-deck/backend/internal/server"
-	"github.com/brushknight/agents-deck/backend/internal/telegram"
 )
 
 // newTelegram makes the Telegram bridges of the service (the app starts them).

@@ -9,7 +9,7 @@ import (
 // docs/protocol.md's Management API table and the routes in Handler are the
 // same list (and kept apart from the /v1 table the Deck Link parity test reads).
 func TestDocsListEveryCall(t *testing.T) {
-	doc, err := os.ReadFile("../../../docs/protocol.md")
+	doc, err := os.ReadFile("../../../../../docs/protocol.md")
 	if err != nil {
 		t.Fatal(err)
 	}

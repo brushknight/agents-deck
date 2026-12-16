@@ -18,8 +18,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/admin"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/admin"
 	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 

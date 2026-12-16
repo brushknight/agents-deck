@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectcreate"
@@ -18,6 +17,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
 	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
 	"github.com/brushknight/agents-deck/backend/internal/domain/project"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 

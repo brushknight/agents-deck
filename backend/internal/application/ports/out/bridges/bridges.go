@@ -1,7 +1,7 @@
 // Package bridges is the port for the Telegram bridges as Settings
 // manages them: every bridge's state, and a change to one (set a bot up,
 // pair, link a chat to an agent, approve a chat, turn a bridge off). The
-// adapter is internal/telegram (telegram.Service); the same calls answer
+// adapter is internal/infrastructure/telegram (telegram.Service); the same calls answer
 // agentctl telegram on the unix socket.
 //
 // A bot token arrives only in a change's body; neither the answer, an

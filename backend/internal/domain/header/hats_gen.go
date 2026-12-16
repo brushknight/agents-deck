@@ -1,4 +1,4 @@
-// Code generated from backend/internal/web/static/app.js (HAT_COLORS); DO NOT EDIT.
+// Code generated from backend/internal/infrastructure/httpserver/web/static/app.js (HAT_COLORS); DO NOT EDIT.
 
 package header
 

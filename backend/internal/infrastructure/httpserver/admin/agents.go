@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/herdr"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/orca"
 )
@@ -56,7 +56,7 @@ var tools = []struct{ id, name, cfg string }{
 }
 
 // probe looks for each tool the way the watcher that reads it does
-// (internal/daemon: codexwatch.go, orcawatch.go, herdrwatch.go,
+// (internal/infrastructure/daemon: codexwatch.go, orcawatch.go, herdrwatch.go,
 // cmuxwatch.go, live.go). Tests fill it with temp folders.
 type probe struct {
 	home      string

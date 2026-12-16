@@ -120,7 +120,7 @@ func TestCheck(t *testing.T) {
 			pkgs: []pkg{
 				{path: "internal/domain/agent", imports: []string{"os", "net/netip", "syscall", "io/fs", "path/filepath"}},
 				{path: "internal/domain/links", imports: []string{"os"}},
-				{path: "internal/daemon", imports: []string{"os", "net", "syscall"}}, // application may
+				{path: "internal/infrastructure/daemon", imports: []string{"os", "net", "syscall"}}, // application may
 			},
 			want: []string{
 				"internal/domain/agent -> net/netip: domain never imports net/netip",
@@ -135,9 +135,9 @@ func TestCheck(t *testing.T) {
 				{path: "internal/infrastructure/filestore", renames: true},
 				{path: "internal/infrastructure/tmux", renames: true},
 				{path: "internal/application/queue", renames: true},
-				{path: "internal/telegram", renames: true},
+				{path: "internal/infrastructure/telegram", renames: true},
 			},
-			allow: []string{"internal/telegram calls os.Rename"},
+			allow: []string{"internal/infrastructure/telegram calls os.Rename"},
 			want: []string{
 				"internal/infrastructure/tmux calls os.Rename: state files are replaced through filestore.Write",
 				"internal/application/queue calls os.Rename",
@@ -157,17 +157,17 @@ func TestCheck(t *testing.T) {
 		{
 			name: "today's packages stand where they are, and the allowlist covers them",
 			pkgs: []pkg{
-				{path: "internal/daemon", imports: []string{"internal/infrastructure/tmux", "os/exec"}},
+				{path: "internal/infrastructure/daemon", imports: []string{"internal/infrastructure/tmux", "os/exec"}},
 				{path: "internal/infrastructure/tmux"},
 				{path: "internal/domain/links", timeNow: true},
 			},
-			allow: []string{"internal/daemon -> internal/infrastructure/tmux", "internal/daemon -> os/exec", "internal/domain/links calls time.Now"},
+			allow: []string{"internal/infrastructure/daemon -> internal/infrastructure/tmux", "internal/infrastructure/daemon -> os/exec", "internal/domain/links calls time.Now"},
 		},
 		{
 			name:  "an allowlist line no longer needed",
-			pkgs:  []pkg{{path: "internal/daemon"}, {path: "internal/infrastructure/tmux"}},
-			allow: []string{"internal/daemon -> internal/infrastructure/tmux"},
-			want:  []string{`allowlist.txt:1: "internal/daemon -> internal/infrastructure/tmux" is no longer needed: delete this line`},
+			pkgs:  []pkg{{path: "internal/infrastructure/daemon"}, {path: "internal/infrastructure/tmux"}},
+			allow: []string{"internal/infrastructure/daemon -> internal/infrastructure/tmux"},
+			want:  []string{`allowlist.txt:1: "internal/infrastructure/daemon -> internal/infrastructure/tmux" is no longer needed: delete this line`},
 		},
 		{
 			name: "the new folders get no allowlist",
@@ -183,9 +183,9 @@ func TestCheck(t *testing.T) {
 		},
 		{
 			name:  "a bad or doubled line",
-			pkgs:  []pkg{{path: "internal/daemon", imports: []string{"internal/infrastructure/tmux"}}, {path: "internal/infrastructure/tmux"}},
-			allow: []string{"internal/daemon imports internal/infrastructure/tmux", "internal/daemon -> internal/infrastructure/tmux", "internal/daemon -> internal/infrastructure/tmux"},
-			want:  []string{"allowlist.txt:1: \"internal/daemon imports internal/infrastructure/tmux\" is not", "allowlist.txt:3: \"internal/daemon -> internal/infrastructure/tmux\" is listed twice"},
+			pkgs:  []pkg{{path: "internal/infrastructure/daemon", imports: []string{"internal/infrastructure/tmux"}}, {path: "internal/infrastructure/tmux"}},
+			allow: []string{"internal/infrastructure/daemon imports internal/infrastructure/tmux", "internal/infrastructure/daemon -> internal/infrastructure/tmux", "internal/infrastructure/daemon -> internal/infrastructure/tmux"},
+			want:  []string{"allowlist.txt:1: \"internal/infrastructure/daemon imports internal/infrastructure/tmux\" is not", "allowlist.txt:3: \"internal/infrastructure/daemon -> internal/infrastructure/tmux\" is listed twice"},
 		},
 	}
 	for _, tt := range tests {
@@ -241,12 +241,12 @@ func TestReadAllowlist(t *testing.T) {
 func TestStaleRows(t *testing.T) {
 	var pkgs []pkg
 	for path := range standing {
-		if path != "internal/web" {
+		if path != "internal/infrastructure/httpserver/web" {
 			pkgs = append(pkgs, pkg{path: path})
 		}
 	}
 	got := staleRows(pkgs)
-	if len(got) != 1 || !strings.Contains(got[0], `"internal/web" is no package any more: delete its row`) {
+	if len(got) != 1 || !strings.Contains(got[0], `"internal/infrastructure/httpserver/web" is no package any more: delete its row`) {
 		t.Errorf("got %q", got)
 	}
 }

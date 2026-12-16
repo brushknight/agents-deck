@@ -20,13 +20,13 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/doctorcheck"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/hostcheck"
 	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
-	"github.com/brushknight/agents-deck/backend/internal/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/daemon"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
-	"github.com/brushknight/agents-deck/backend/internal/node"
 )
 
 // check is one line of the report. A failed check stops agents from

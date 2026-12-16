@@ -1,7 +1,7 @@
 // Package deckfacts is the port for what a diagnostics report says about
 // this deck: versions, counts, board models and states, and the names the
 // report must leave out. The management API is its adapter today
-// (internal/admin).
+// (internal/infrastructure/httpserver/admin).
 package deckfacts
 
 import (

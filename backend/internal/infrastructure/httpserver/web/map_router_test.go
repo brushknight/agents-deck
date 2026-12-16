@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/web"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/web"
 )
 
 // The map's lines (map-router.js pipeRouter), run in node when it is installed:

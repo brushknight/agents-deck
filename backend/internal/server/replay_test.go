@@ -277,7 +277,7 @@ func (s *Server) relay(m, p string) int { w := ht.NewRecorder(); s.LocalHandler(
 		{"the HTTP adapter's routes on a mux of its own", "internal/server", `import ("net/http"; "github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver")
 func (s *Server) relay() { m := http.NewServeMux(); httpserver.Routes(m, httpserver.Deps{}) }`, true},
 		{"another machine's routes reused", "internal/server", `func (s *Server) relay() any { return s.runMux }`, true},
-		{"a call from another machine replayed again", "internal/server", `import ("bytes"; "net/http/httptest"; "github.com/brushknight/agents-deck/backend/internal/node")
+		{"a call from another machine replayed again", "internal/server", `import ("bytes"; "net/http/httptest"; "github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node")
 func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) { w := httptest.NewRecorder(); s.audited(deviceCaller(from), s.apiRoutes()).ServeHTTP(w, httptest.NewRequest(c.Method, c.Path, bytes.NewReader(c.Body))); return w.Code, w.Body.Bytes() }`, true},
 		{"a call from another machine on the routes built once", "internal/server", `func (s *Server) runFromMachine() { s.runOnce.Do(func() { s.runMux = s.apiRoutes() }) }`, true},
 		{"httptest in a package whose name ends in test", "internal/sneaktest", `import "net/http/httptest"

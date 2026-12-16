@@ -43,8 +43,8 @@ func TestApply(t *testing.T) {
 // no status written directly, outside internal/application/store and the entry's own
 // methods.
 func TestStatusChangesGoThroughApply(t *testing.T) {
-	root := filepath.Join("..", "..")
-	store := filepath.Join(root, "internal", "store")
+	root := filepath.Join("..", "..", "..")
+	store := filepath.Join(root, "internal", "application", "store")
 	// The entry's own methods (Apply, and the SetStatus it calls) live with
 	// the sessions port since I04.
 	entry := filepath.Join(root, "internal", "application", "ports", "out", "sessions", "entry.go")

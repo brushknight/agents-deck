@@ -16,7 +16,7 @@ import (
 // over HTTP, with its status. The first that matches wins; an error none
 // matches is 500. The /v1 calls, MCP's tool errors, Deck Link's results,
 // another machine's answers and the audit lines read this table; pairing
-// reads deviceStatuses. The management API (internal/admin, the board desk)
+// reads deviceStatuses. The management API (internal/infrastructure/httpserver/admin, the board desk)
 // keeps its own statuses.
 var statuses = []status{
 	{apperrors.ErrAgentNotFound, http.StatusNotFound},

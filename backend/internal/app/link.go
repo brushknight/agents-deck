@@ -3,7 +3,7 @@ package app
 import (
 	"path/filepath"
 
-	"github.com/brushknight/agents-deck/backend/internal/admin"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/admin"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 	"github.com/brushknight/agents-deck/backend/internal/link"
