@@ -52,9 +52,10 @@ func restoreBody(n int) (string, []string) {
 // refused with 400 and one audit line, and restores nothing, over HTTP and
 // from a board alike. It never reads as no list (every lost agent).
 func TestRestoreLimit(t *testing.T) {
-	atLimit, ids := restoreBody(restoreBodyMax)
-	over, _ := restoreBody(restoreBodyMax + 1)
-	if len(atLimit) != restoreBodyMax || len(over) != restoreBodyMax+1 {
+	const limit = 16 << 10 // the documented limit, not restoreBodyMax: a test that read it would follow it
+	atLimit, ids := restoreBody(limit)
+	over, _ := restoreBody(limit + 1)
+	if len(atLimit) != limit || len(over) != limit+1 {
 		t.Fatalf("bodies of %d and %d bytes", len(atLimit), len(over))
 	}
 	boss := map[string]string{"Device": "boss"}
