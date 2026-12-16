@@ -281,7 +281,8 @@ const (
 	folderHatBodyHelp = `body must be {"folder", "shape", "color"} or {"folder", "auto": true}`
 	agentHatBodyHelp  = `body must be {"shape", "color"} or {"auto": true}`
 	handoffBodyHelp   = `body must be {"account": "<name>"}`
-	restoreBodyMax    = 16 << 10 // POST /v1/restore reads its optional body up to this
+	restoreBodyHelp   = `body must be {"ids": [...]} up to 16 KB, or none to restore every lost agent`
+	restoreBodyMax    = 16 << 10 // POST /v1/restore refuses a body past this
 )
 
 func (s *Server) api() http.Handler {
@@ -468,7 +469,14 @@ func (s *Server) api() http.Handler {
 		body := struct {
 			IDs []string `json:"ids"`
 		}{}
-		_ = json.NewDecoder(io.LimitReader(r.Body, restoreBodyMax)).Decode(&body) // optional
+		// The body is optional, but one past the limit is refused: cut short,
+		// its list would read as none, and none restores every lost agent.
+		raw, _ := io.ReadAll(io.LimitReader(r.Body, restoreBodyMax+1))
+		if len(raw) > restoreBodyMax {
+			writeErr(w, http.StatusBadRequest, restoreBodyHelp)
+			return
+		}
+		_ = json.NewDecoder(bytes.NewReader(raw)).Decode(&body) // optional
 		res, err := bus.Send[sessionsrestore.SessionsRestoreCommand, any](r.Context(), s.commands(),
 			sessionsrestore.SessionsRestoreCommand{IDs: body.IDs, Caller: checked(r)})
 		if err != nil {

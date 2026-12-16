@@ -2,10 +2,12 @@ package link
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -359,10 +361,11 @@ func TestSmallFramesAndNoise(t *testing.T) {
 type restoringCtl struct {
 	fakeCtl
 	asked []string
+	n     int // times asked
 }
 
 func (r *restoringCtl) RestoreJSON(ids []string) any {
-	r.asked = ids
+	r.asked, r.n = ids, r.n+1
 	out := []map[string]string{}
 	for _, id := range ids {
 		out = append(out, map[string]string{"id": id, "title": "t", "action": "resumed"})
@@ -388,6 +391,41 @@ func TestSessionRestoreSome(t *testing.T) {
 	}
 	if len(ctl.asked) != 1 || ctl.asked[0] != "a1" {
 		t.Fatalf("asked: %q", ctl.asked)
+	}
+}
+
+// A binary Restore frame whose list is past the route's 16 KB of JSON is
+// refused with 400 and restores nothing; it never reads as no list (every
+// lost agent). 3,000 ids of "<" are about 9 KB on the wire and over 16 KB
+// as JSON ("\u003c" each). A list at exactly 16 KB restores just its ids.
+func TestSessionRestoreTooLong(t *testing.T) {
+	srv, _ := testDeck(t)
+	ctl := &restoringCtl{}
+	srv.Ctl = ctl
+	b := start(t, srv, Binary)
+	b.send(hi("board-5"))
+	b.next()
+	_ = srv.Devices.Approve("oled-tile-board5")
+	_ = srv.Devices.SetScope("oled-tile-board5", devices.Admin)
+	b.next()
+	huge := strings.Split(strings.Repeat("<,", 2999)+"<", ",")
+	b.send(&linkpb.Frame{Seq: 2, Body: &linkpb.Frame_Restore{Restore: &linkpb.Restore{AgentIds: huge}}})
+	r := b.next()
+	if res := r.GetResult(); r.Seq != 2 || res.GetCode() != 400 || !strings.HasPrefix(res.GetError(), `body must be {"ids": [...]}`) {
+		t.Fatalf("restore 3,000 ids: %+v", r)
+	}
+	if ctl.n != 0 {
+		t.Fatalf("a refused list restored, asked for %d ids", len(ctl.asked))
+	}
+	// {"ids":["\u003c",…,"a"]}: 1,819 of "<" and one "a" make 16,384 bytes.
+	fit := append(strings.Split(strings.Repeat("<,", 1818)+"<", ","), "a")
+	if raw, _ := json.Marshal(map[string][]string{"ids": fit}); len(raw) != 16<<10 {
+		t.Fatalf("the list at the limit is %d bytes", len(raw))
+	}
+	b.send(&linkpb.Frame{Seq: 3, Body: &linkpb.Frame_Restore{Restore: &linkpb.Restore{AgentIds: fit}}})
+	r = b.next()
+	if r.Seq != 3 || r.GetResult() != nil || !slices.Equal(ctl.asked, fit) {
+		t.Fatalf("restore at the limit: %+v, asked %d ids", r.GetResult(), len(ctl.asked))
 	}
 }
 
