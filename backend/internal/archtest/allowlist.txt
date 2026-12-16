@@ -14,9 +14,6 @@
 # Packages under internal/{domain,application,infrastructure,app} never get
 # a line. When the list is empty, 0.8.0 RC1 can be cut.
 
-# cmd/agentctl
-cmd/agentctl -> internal/link/linkpb             # T03: link sim asks for field groups through the adapter
-
 # internal/admin
 internal/admin -> internal/link                  # M04b: link ports and the hub become commands
 
@@ -34,9 +31,6 @@ internal/daemon -> internal/proc                 # I09
 internal/daemon -> internal/term                 # I09
 internal/daemon -> internal/tmux                 # I09: the launcher adapter, the tick, screens, headers and focus (start, restart, restore, handoff and Adopt go through the launcher port)
 internal/daemon -> os/exec                       # I09
-
-# internal/link
-internal/link -> internal/server                 # D05, T03 (Dispatch, and PairBoard: a wrapper of the device service)
 
 # internal/node
 internal/node calls os.Rename                    # removed by N02

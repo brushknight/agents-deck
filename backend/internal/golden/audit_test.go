@@ -314,11 +314,7 @@ func (b *board) reply(seq uint32) string {
 // traffic must be the network listener's (audit-http.txt), with the
 // board's name.
 func TestAuditDeckLink(t *testing.T) {
-	var routes []string
-	for _, r := range link.Routes {
-		routes = append(routes, strings.Split(r, " | ")...)
-	}
-	covered(t, routes, true, "Deck Link command")
+	covered(t, link.Routes(), true, "Deck Link command")
 	var b strings.Builder
 	for _, a := range actions {
 		if a.frame == nil {
