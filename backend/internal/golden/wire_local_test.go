@@ -412,6 +412,9 @@ func (d *wireDeck) openEvents(t *testing.T, via, method, query string) (head str
 		tr.CloseIdleConnections() // a HEAD's stream ends when its connection does
 		return h.String(), nil, strings.TrimSpace(string(b)), func() {}
 	}
+	// A test that fails before it cancels still ends the stream, so the
+	// servers can close.
+	t.Cleanup(func() { stop(); res.Body.Close(); tr.CloseIdleConnections() })
 	ch := make(chan [2]string, 32)
 	ended := make(chan struct{})
 	go func() {
