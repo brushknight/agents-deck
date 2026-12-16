@@ -10,7 +10,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentrestart"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/restartget"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // Restarter restarts agents on their own conversation, so their connectors

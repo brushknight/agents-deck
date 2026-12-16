@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // An agents.json cut short is set aside, not read as no agents, so the

@@ -8,7 +8,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 

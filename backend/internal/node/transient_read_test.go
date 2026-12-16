@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // A moment when no file can be opened (too many open files: anyone can

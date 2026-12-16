@@ -15,7 +15,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/agentget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/deckstate"
 	"github.com/brushknight/agents-deck/backend/internal/domain/limits"
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // Model builds the deck's state. Set its sources before anything reads it

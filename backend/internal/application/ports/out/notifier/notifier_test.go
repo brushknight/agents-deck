@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/traffic"
+	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 )
 
 // A tick topic keeps one waiting: any number of changes is one "read

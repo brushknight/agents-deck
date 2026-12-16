@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/links"
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/links"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // Graph is who each agent is linked with, among the agents on (a link with

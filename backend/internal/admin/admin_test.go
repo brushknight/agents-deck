@@ -23,6 +23,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/pets"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/flash"
@@ -31,7 +32,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update/updatetest"
 	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 

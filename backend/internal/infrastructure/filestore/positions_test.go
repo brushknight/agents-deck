@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/agentmap"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
 )
 
 // deck: agents in deck order, each with its project.

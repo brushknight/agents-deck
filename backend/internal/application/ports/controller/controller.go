@@ -10,7 +10,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // Controller performs agent actions; the live daemon and demo mode implement it.

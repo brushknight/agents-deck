@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // Each event leads to its status from every status; an unknown event changes

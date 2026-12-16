@@ -1,6 +1,6 @@
 package diagnostics
 
-import "github.com/brushknight/agents-deck/backend/internal/redact"
+import "github.com/brushknight/agents-deck/backend/internal/domain/redact"
 
 // Secrets is text with its keys and tokens left out, as the store and the
 // watchers leave them out (redact.String): known key shapes, Bearer and

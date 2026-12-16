@@ -18,10 +18,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 func serviceManager() (service.Manager, string, error) {

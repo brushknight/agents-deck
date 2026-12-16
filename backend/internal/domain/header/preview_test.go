@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
-// HEADER_PREVIEW=file.html go test -run TestPreview ./internal/header
+// HEADER_PREVIEW=file.html go test -run TestPreview ./internal/domain/header
 func TestPreview(t *testing.T) {
 	out := os.Getenv("HEADER_PREVIEW")
 	if out == "" {

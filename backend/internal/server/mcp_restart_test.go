@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // restartCtl is mcpCtl plus a fake Restarter that records what it was asked.

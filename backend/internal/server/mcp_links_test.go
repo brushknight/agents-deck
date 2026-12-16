@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 func mcpAs(name string) devices.Device { return devices.Device{Name: name, Scope: devices.Admin} }

@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
-	"github.com/brushknight/agents-deck/backend/internal/traffic"
+	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 )
 
 // The marker is in each message's body; it must reach neither an event nor

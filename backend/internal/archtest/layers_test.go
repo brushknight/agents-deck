@@ -45,13 +45,13 @@ var standing = map[string]layer{
 	"cmd/agentctl": app, // the CLI, and serve, which hands the flags to internal/app
 
 	// domain: rules, no outside world
-	"internal/agentmap": domain,
-	"internal/header":   domain,
-	"internal/links":    domain,
-	"internal/model":    domain, // its JSON shapes become application results
-	"internal/pricing":  domain,
-	"internal/redact":   domain,
-	"internal/traffic":  domain,
+	"internal/domain/agentmap": domain,
+	"internal/domain/header":   domain,
+	"internal/domain/links":    domain,
+	"internal/domain/model":    domain, // its JSON shapes become application results
+	"internal/domain/pricing":  domain,
+	"internal/domain/redact":   domain,
+	"internal/domain/traffic":  domain,
 
 	// application: use cases and state
 	"internal/daemon":  application,

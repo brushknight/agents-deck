@@ -1,6 +1,6 @@
 package deck
 
-import "github.com/brushknight/agents-deck/backend/internal/model"
+import "github.com/brushknight/agents-deck/backend/internal/domain/model"
 
 // Trick is the magic trick as the deck keeps it (docs/features.md): its
 // settings, and what the receiver holds.

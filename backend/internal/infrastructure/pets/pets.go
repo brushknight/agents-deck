@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/pets"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // The rules, under the names this package has always had (domain/pets).

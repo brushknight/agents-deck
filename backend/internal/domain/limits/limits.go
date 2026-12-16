@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // The levels: ok below Near, near from Near, low from Low, out at 100 or hit.

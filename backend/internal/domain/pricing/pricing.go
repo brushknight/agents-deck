@@ -5,7 +5,7 @@ package pricing
 import (
 	"strings"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 type rate struct {

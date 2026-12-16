@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/header"
+	"github.com/brushknight/agents-deck/backend/internal/domain/header"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
 )
 

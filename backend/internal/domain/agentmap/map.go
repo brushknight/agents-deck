@@ -5,9 +5,9 @@
 package agentmap
 
 import (
-	"github.com/brushknight/agents-deck/backend/internal/links"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/traffic"
+	"github.com/brushknight/agents-deck/backend/internal/domain/links"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 )
 
 // Map is GET /v1/map. It names agents by id and leaves the rest about them

@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // The rule errors. Their sentences are what callers read, over HTTP, Deck

@@ -11,16 +11,16 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/deckstate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/machinelist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/mapget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
 // Topics says which of the notifier's topics have a source on this deck:

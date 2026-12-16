@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // restartWait is how long agentctl restart waits for each agent to be back.

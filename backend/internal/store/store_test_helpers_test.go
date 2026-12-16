@@ -3,8 +3,8 @@ package store
 import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // fileAt keeps a test store's agents in the file at path, as the deck does.

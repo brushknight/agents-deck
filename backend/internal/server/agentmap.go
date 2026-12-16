@@ -4,9 +4,9 @@ import (
 	readmap "github.com/brushknight/agents-deck/backend/internal/application/readmodel/agentmap"
 	mapsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
 // mapModel is the map read model over the server's parts, asked on every

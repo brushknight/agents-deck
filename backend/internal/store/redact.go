@@ -1,8 +1,8 @@
 package store
 
 import (
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/redact"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/redact"
 )
 
 // scrub takes secrets and local paths out of the agent text the deck shows

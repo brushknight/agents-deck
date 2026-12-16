@@ -18,8 +18,8 @@ import (
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
-	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
 // socketCommands are the commands only the unix socket sends, each with a

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // tailOf reads e's rollout log and folds it in, as the watcher does.

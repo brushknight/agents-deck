@@ -18,8 +18,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bridges"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // TokenName is a bridge's bot token's name in the keystore.

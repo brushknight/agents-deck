@@ -37,23 +37,23 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 
-	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
+	"github.com/brushknight/agents-deck/backend/internal/domain/links"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
+	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pets"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
-	"github.com/brushknight/agents-deck/backend/internal/links"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/queue"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
-	"github.com/brushknight/agents-deck/backend/internal/traffic"
 )
 
 var update = flag.Bool("update", false, "write the golden files in testdata from what the code does now")

@@ -26,11 +26,11 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/queuelist"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	queuerule "github.com/brushknight/agents-deck/backend/internal/domain/queue"
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/redact"
 	queuefile "github.com/brushknight/agents-deck/backend/internal/queue"
-	"github.com/brushknight/agents-deck/backend/internal/redact"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // Reset starts the tail over: no offset, no usage and no partial line left

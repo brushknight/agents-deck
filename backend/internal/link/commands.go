@@ -31,8 +31,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/queuelist"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/sessionlist"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
+	"github.com/brushknight/agents-deck/backend/internal/domain/redact"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
-	"github.com/brushknight/agents-deck/backend/internal/redact"
 )
 
 // ---- commands -------------------------------------------------------------

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/links"
+	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 )
 
 // The comets' routes (map.js trafficPipes): a linked pair's comets take the

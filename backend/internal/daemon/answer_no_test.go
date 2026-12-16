@@ -4,9 +4,9 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/memory"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 

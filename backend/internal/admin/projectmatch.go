@@ -7,8 +7,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/project"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // An agent belongs to the project whose folder holds its working folder: the

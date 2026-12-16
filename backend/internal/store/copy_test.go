@@ -4,7 +4,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // A copy someone reads without the lock keeps its own question, options,

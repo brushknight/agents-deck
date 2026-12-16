@@ -17,10 +17,10 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/memory"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/scripted"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 

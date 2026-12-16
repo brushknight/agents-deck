@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/links"
+	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 )
 
 // deck: agents in deck order; "id:project" ("id" alone: no project).

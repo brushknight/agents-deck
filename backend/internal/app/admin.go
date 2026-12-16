@@ -17,6 +17,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/flash"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
@@ -26,7 +27,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
 	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 	"github.com/brushknight/agents-deck/backend/internal/server"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )

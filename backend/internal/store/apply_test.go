@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // Apply moves the entry to the event's status, with what SetStatus clears.

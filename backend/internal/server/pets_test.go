@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pets"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // POST /v1/agents/{id}/pet/hatch hatches a ready egg, for a device that may

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
 )
 
 func getMap(t *testing.T, s *Server) agentmap.Map {

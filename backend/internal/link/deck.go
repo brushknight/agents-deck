@@ -9,8 +9,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // Core is the port Deck Link needs from the deck: the read model, the

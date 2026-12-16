@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // guarded is an unpaired bridge waiting for a code, on a hand-moved clock.

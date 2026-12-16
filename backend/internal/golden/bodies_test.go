@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/traffic"
+	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 )
 
 // wallClock is a time in a body. The fixture's are on its day or in 2099;

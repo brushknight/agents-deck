@@ -119,14 +119,14 @@ func TestCheck(t *testing.T) {
 			name: "domain touches files, the network or the system",
 			pkgs: []pkg{
 				{path: "internal/domain/agent", imports: []string{"os", "net/netip", "syscall", "io/fs", "path/filepath"}},
-				{path: "internal/links", imports: []string{"os"}},
+				{path: "internal/domain/links", imports: []string{"os"}},
 				{path: "internal/daemon", imports: []string{"os", "net", "syscall"}}, // application may
 			},
 			want: []string{
 				"internal/domain/agent -> net/netip: domain never imports net/netip",
 				"internal/domain/agent -> os: domain never imports os",
 				"internal/domain/agent -> syscall: domain never imports syscall",
-				"internal/links -> os: domain never imports os",
+				"internal/domain/links -> os: domain never imports os",
 			},
 		},
 		{
@@ -159,9 +159,9 @@ func TestCheck(t *testing.T) {
 			pkgs: []pkg{
 				{path: "internal/daemon", imports: []string{"internal/infrastructure/tmux", "os/exec"}},
 				{path: "internal/infrastructure/tmux"},
-				{path: "internal/links", timeNow: true},
+				{path: "internal/domain/links", timeNow: true},
 			},
-			allow: []string{"internal/daemon -> internal/infrastructure/tmux", "internal/daemon -> os/exec", "internal/links calls time.Now"},
+			allow: []string{"internal/daemon -> internal/infrastructure/tmux", "internal/daemon -> os/exec", "internal/domain/links calls time.Now"},
 		},
 		{
 			name:  "an allowlist line no longer needed",

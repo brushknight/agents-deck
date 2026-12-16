@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
-	"github.com/brushknight/agents-deck/backend/internal/traffic"
+	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 )
 
 // trafficTo says which agent a call is aimed at, from its method and path

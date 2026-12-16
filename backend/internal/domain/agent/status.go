@@ -1,6 +1,6 @@
 package agent
 
-import "github.com/brushknight/agents-deck/backend/internal/model"
+import "github.com/brushknight/agents-deck/backend/internal/domain/model"
 
 // Event is something that happened to an agent, as a harness, a watcher or
 // the deck itself saw it. The adapters say what happened (a hook, a line in

@@ -13,7 +13,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // Version is the links file format this deck reads and writes.

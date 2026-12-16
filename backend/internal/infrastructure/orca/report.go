@@ -6,8 +6,8 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // Report is what the deck read of one Orca agent, for the agent it shows:

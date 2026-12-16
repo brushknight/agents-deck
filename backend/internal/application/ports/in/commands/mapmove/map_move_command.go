@@ -3,8 +3,8 @@
 package mapmove
 
 import (
-	"github.com/brushknight/agents-deck/backend/internal/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
 )
 
 // MapMoveCommand saves Move: the tiles that moved, the zoom and centre, or

@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/limits"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // The Book on disk (limits.json), so the numbers survive a restart of the

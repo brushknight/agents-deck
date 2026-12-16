@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/limits"
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // The rules, under the names they had here.

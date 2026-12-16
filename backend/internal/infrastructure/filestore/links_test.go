@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/links"
+	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 )
 
 func TestLinksFile(t *testing.T) {

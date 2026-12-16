@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
-	"github.com/brushknight/agents-deck/backend/internal/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // rig is a book on a fake clock with one agent, "a1".

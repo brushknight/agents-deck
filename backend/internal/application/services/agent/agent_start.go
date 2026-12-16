@@ -9,8 +9,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentrestart"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
-	"github.com/brushknight/agents-deck/backend/internal/model"
 )
 
 // StartParts is what start and restart work on: what can start agents,
