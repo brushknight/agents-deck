@@ -57,7 +57,7 @@ type OTA interface {
 
 // Bluetooth finds boards nearby, adds them (the person types the code shown
 // on the board) and says how each board's Bluetooth link is (the Deck Link
-// adapter's Uplinks, internal/link/ble). Scanning and adding are commands
+// adapter's Uplinks, internal/link/bluetooth.go). Scanning and adding are commands
 // of the device service (services/device), sent on this API's bus.
 type Bluetooth interface {
 	bluetooth.Radio

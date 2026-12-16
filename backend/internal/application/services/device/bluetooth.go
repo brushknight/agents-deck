@@ -19,7 +19,7 @@ import (
 // this computer only: each needs admin and is refused from the network. A
 // board seen nearby is never added on sight: adding it is the command, and
 // the computer pairs with it while the person types the code shown on the
-// board's own screen. The Deck Link adapter (internal/link/ble) runs that
+// board's own screen. The Deck Link adapter (link/bluetooth.go) runs that
 // pairing and the board's first session; what the board becomes is decided
 // here: view or act, never admin, bound to this computer's identifier for
 // it, approved, and written to the audit log.
@@ -133,8 +133,12 @@ func (s *Service) CanAddBluetooth(id, boardID string) (devices.Device, error) {
 
 // AddBluetooth makes d one of your boards over Bluetooth: bound to id,
 // approved with scope (unless it was approved before), and noted in the
-// audit log with how the board proved itself.
+// audit log with how the board proved itself. scope is view or act: admin
+// is refused here too, whoever calls, and nothing is bound or written.
 func (s *Service) AddBluetooth(d devices.Device, id string, scope devices.Scope, how string) (devices.Device, error) {
+	if err := BluetoothScope(scope); err != nil {
+		return d, err
+	}
 	if err := s.d.Devices.SetBLE(d.Name, id); err != nil {
 		return d, err
 	}

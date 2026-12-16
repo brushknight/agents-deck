@@ -13,7 +13,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/link/linkpb"
 )
 
-// bleSession runs a Bluetooth session (as internal/ble does) for an approved
+// bleSession runs a Bluetooth session (as bluetooth.go does) for an approved
 // board and plays the board through its Welcome.
 func bleSession(t *testing.T, deck Deck, hub *Hub, wifi *WifiDefault, id string) (*board, *Session, chan error) {
 	t.Helper()

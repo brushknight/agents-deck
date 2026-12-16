@@ -133,11 +133,7 @@ type kitDeck struct {
 
 func newKitDeck(t *testing.T) *kitDeck {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "blekit") // short: unix socket paths are limited
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := sockDir(t, "blekit")
 
 	st := store.New(nil, "test-mac", "9.9")
 	for i := 0; i < 32; i++ {
