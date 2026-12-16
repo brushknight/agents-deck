@@ -999,6 +999,60 @@ local GET /v1/map
   Content-Length: the body's
   Content-Type: application/json
   body: 584 bytes, sha256 69d63ccb06d8f77da5f3d71f8a5adddc1583c31dbf567c8ba9018b98928cac79
+local POST /v1/agents/zz9zz9/prompt {"text":… (12000 bytes)
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"no such agent"}
+  audit   {"device":"local","action":"POST /v1/agents/zz9zz9/prompt","status":404}
+local POST /v1/agents/zz9zz9/prompt {"text":… (12001 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"text\": \"...\", \"mode\": \"now\"|\"interrupt\"|\"queue\"|\"type\"}"}
+  audit   {"device":"local","action":"POST /v1/agents/zz9zz9/prompt","status":400}
+local POST /v1/agents/zz9zz9/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (4012 bytes)
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"no such agent"}
+  audit   {"device":"local","action":"POST /v1/agents/zz9zz9/prompt","status":404}
+local POST /v1/agents/zz9zz9/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (4013 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"the prompt is longer than 4000 bytes"}
+  audit   {"device":"local","action":"POST /v1/agents/zz9zz9/prompt","status":400}
+local PUT /v1/map/positions {"zoom":… (262144 bytes)
+  -> 204
+  Agents-Deck-Version: 0.0.0-golden
+  body:
+  audit   {"device":"local","action":"PUT /v1/map/positions","status":204}
+local PUT /v1/map/positions {"zoom":… (262145 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad body: http: request body too large"}
+  audit   {"device":"local","action":"PUT /v1/map/positions","status":400}
+local POST /v1/stash {"ids": ["s00", "s01", "s02", "s03", "s04", "s05", "s06", "s… (121 bytes)
+  -> 409
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"the magic trick is off (Settings, Magic trick)"}
+  audit   {"device":"local","action":"POST /v1/stash","status":409}
+local POST /v1/stash {"ids": ["s00", "s01", "s02", "s03", "s04", "s05", "s06", "s… (128 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"at most 16 agents at once"}
+  audit   {"device":"local","action":"POST /v1/stash","status":400}
 
 # net:desk-viewer
 net:desk-viewer GET /v1/accounts
@@ -2589,6 +2643,94 @@ net:desk-viewer GET /v1/map
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   body: {"zoom":1,"center":{"x":0,"y":0},"nodes":[{"id":"k3f9a2","x":-156,"y":12},{"id":"m7q2xd","x":-12,"y":12},{"id":"p4w8ze","x":-276,"y":300},{"id":"r5t1nb","x":-372,"y":12},{"id":"h0m3l4","x":132,"y":12},{"id":"x9y8z7","x":-132,"y":300},{"id":"l0st01","x":12,"y":300},{"id":"e1x2t3","x":156,"y":300},{"id":"o4r5c6","x":276,"y":12},{"id":"w2e4r6@attic","x":-60,"y":492}],"lines":[],"traffic":[]}
+net:desk-viewer POST /v1/agents/zz9zz9/prompt {"text":… (12000 bytes)
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  audit   {"device":"desk-viewer","action":"POST /v1/agents/zz9zz9/prompt","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer POST /v1/agents/zz9zz9/prompt {"text":… (12001 bytes)
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  audit   {"device":"desk-viewer","action":"POST /v1/agents/zz9zz9/prompt","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer POST /v1/agents/zz9zz9/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (4012 bytes)
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  audit   {"device":"desk-viewer","action":"POST /v1/agents/zz9zz9/prompt","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer POST /v1/agents/zz9zz9/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (4013 bytes)
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  audit   {"device":"desk-viewer","action":"POST /v1/agents/zz9zz9/prompt","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer PUT /v1/map/positions {"zoom":… (262144 bytes)
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  audit   {"device":"desk-viewer","action":"PUT /v1/map/positions","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer PUT /v1/map/positions {"zoom":… (262145 bytes)
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  audit   {"device":"desk-viewer","action":"PUT /v1/map/positions","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer POST /v1/stash {"ids": ["s00", "s01", "s02", "s03", "s04", "s05", "s06", "s… (121 bytes)
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  audit   {"device":"desk-viewer","action":"POST /v1/stash","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer POST /v1/stash {"ids": ["s00", "s01", "s02", "s03", "s04", "s05", "s06", "s… (128 bytes)
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  audit   {"device":"desk-viewer","action":"POST /v1/stash","status":403,"detail":"refused: view, needs act"}
 
 # net:desk-panel
 net:desk-panel GET /v1/accounts
@@ -4147,6 +4289,92 @@ net:desk-panel GET /v1/map
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   body: 580 bytes, sha256 2b9f742f95151a37aed60ac570f83f86e288a88c82be7bd9681142a38c3baed3
+net:desk-panel POST /v1/agents/zz9zz9/prompt {"text":… (12000 bytes)
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no such agent"}
+  audit   {"device":"desk-panel","action":"POST /v1/agents/zz9zz9/prompt","status":404}
+net:desk-panel POST /v1/agents/zz9zz9/prompt {"text":… (12001 bytes)
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"body must be {\"text\": \"...\", \"mode\": \"now\"|\"interrupt\"|\"queue\"|\"type\"}"}
+  audit   {"device":"desk-panel","action":"POST /v1/agents/zz9zz9/prompt","status":400}
+net:desk-panel POST /v1/agents/zz9zz9/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (4012 bytes)
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no such agent"}
+  audit   {"device":"desk-panel","action":"POST /v1/agents/zz9zz9/prompt","status":404}
+net:desk-panel POST /v1/agents/zz9zz9/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (4013 bytes)
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"the prompt is longer than 4000 bytes"}
+  audit   {"device":"desk-panel","action":"POST /v1/agents/zz9zz9/prompt","status":400}
+net:desk-panel PUT /v1/map/positions {"zoom":… (262144 bytes)
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  audit   {"device":"desk-panel","action":"PUT /v1/map/positions","status":204}
+net:desk-panel PUT /v1/map/positions {"zoom":… (262145 bytes)
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad body: http: request body too large"}
+  audit   {"device":"desk-panel","action":"PUT /v1/map/positions","status":400}
+net:desk-panel POST /v1/stash {"ids": ["s00", "s01", "s02", "s03", "s04", "s05", "s06", "s… (121 bytes)
+  -> 409
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"the magic trick is off (Settings, Magic trick)"}
+  audit   {"device":"desk-panel","action":"POST /v1/stash","status":409}
+net:desk-panel POST /v1/stash {"ids": ["s00", "s01", "s02", "s03", "s04", "s05", "s06", "s… (128 bytes)
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"at most 16 agents at once"}
+  audit   {"device":"desk-panel","action":"POST /v1/stash","status":400}
 
 # net:desk-boss
 net:desk-boss GET /v1/accounts
@@ -5700,6 +5928,92 @@ net:desk-boss GET /v1/map
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   body: 596 bytes, sha256 c8f91947e3d6de0f733f2e3c951cf7d2cc3659ed53b3489ed31cc71521f0940d
+net:desk-boss POST /v1/agents/zz9zz9/prompt {"text":… (12000 bytes)
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no such agent"}
+  audit   {"device":"desk-boss","action":"POST /v1/agents/zz9zz9/prompt","status":404}
+net:desk-boss POST /v1/agents/zz9zz9/prompt {"text":… (12001 bytes)
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"body must be {\"text\": \"...\", \"mode\": \"now\"|\"interrupt\"|\"queue\"|\"type\"}"}
+  audit   {"device":"desk-boss","action":"POST /v1/agents/zz9zz9/prompt","status":400}
+net:desk-boss POST /v1/agents/zz9zz9/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (4012 bytes)
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no such agent"}
+  audit   {"device":"desk-boss","action":"POST /v1/agents/zz9zz9/prompt","status":404}
+net:desk-boss POST /v1/agents/zz9zz9/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (4013 bytes)
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"the prompt is longer than 4000 bytes"}
+  audit   {"device":"desk-boss","action":"POST /v1/agents/zz9zz9/prompt","status":400}
+net:desk-boss PUT /v1/map/positions {"zoom":… (262144 bytes)
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  audit   {"device":"desk-boss","action":"PUT /v1/map/positions","status":204}
+net:desk-boss PUT /v1/map/positions {"zoom":… (262145 bytes)
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad body: http: request body too large"}
+  audit   {"device":"desk-boss","action":"PUT /v1/map/positions","status":400}
+net:desk-boss POST /v1/stash {"ids": ["s00", "s01", "s02", "s03", "s04", "s05", "s06", "s… (121 bytes)
+  -> 409
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"the magic trick is off (Settings, Magic trick)"}
+  audit   {"device":"desk-boss","action":"POST /v1/stash","status":409}
+net:desk-boss POST /v1/stash {"ids": ["s00", "s01", "s02", "s03", "s04", "s05", "s06", "s… (128 bytes)
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"at most 16 agents at once"}
+  audit   {"device":"desk-boss","action":"POST /v1/stash","status":400}
 
 # net:
 net: GET /v1/state
@@ -7413,4 +7727,90 @@ web GET /v1/map
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   body: 578 bytes, sha256 dbacb79b388ff46119197f6cd2fc0ddf54a5eb14da7ef665bc6eb7eff009b9f2
+web POST /v1/agents/zz9zz9/prompt {"text":… (12000 bytes)
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no such agent"}
+  audit   {"device":"web","action":"POST /v1/agents/zz9zz9/prompt","status":404}
+web POST /v1/agents/zz9zz9/prompt {"text":… (12001 bytes)
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"body must be {\"text\": \"...\", \"mode\": \"now\"|\"interrupt\"|\"queue\"|\"type\"}"}
+  audit   {"device":"web","action":"POST /v1/agents/zz9zz9/prompt","status":400}
+web POST /v1/agents/zz9zz9/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (4012 bytes)
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"no such agent"}
+  audit   {"device":"web","action":"POST /v1/agents/zz9zz9/prompt","status":404}
+web POST /v1/agents/zz9zz9/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (4013 bytes)
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"the prompt is longer than 4000 bytes"}
+  audit   {"device":"web","action":"POST /v1/agents/zz9zz9/prompt","status":400}
+web PUT /v1/map/positions {"zoom":… (262144 bytes)
+  -> 204
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body:
+  audit   {"device":"web","action":"PUT /v1/map/positions","status":204}
+web PUT /v1/map/positions {"zoom":… (262145 bytes)
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"bad body: http: request body too large"}
+  audit   {"device":"web","action":"PUT /v1/map/positions","status":400}
+web POST /v1/stash {"ids": ["s00", "s01", "s02", "s03", "s04", "s05", "s06", "s… (121 bytes)
+  -> 409
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"the magic trick is off (Settings, Magic trick)"}
+  audit   {"device":"web","action":"POST /v1/stash","status":409}
+web POST /v1/stash {"ids": ["s00", "s01", "s02", "s03", "s04", "s05", "s06", "s… (128 bytes)
+  -> 400
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"at most 16 agents at once"}
+  audit   {"device":"web","action":"POST /v1/stash","status":400}
 

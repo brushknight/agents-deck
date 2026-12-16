@@ -14,13 +14,11 @@ import (
 
 // statuses is the error registry: each application error the deck answers
 // over HTTP, with its status. The first that matches wins; an error none
-// matches is 500. Every transport that answers in HTTP statuses (the
-// listeners, MCP's tool errors, Deck Link's results, another machine's
-// answers, the audit lines) reads this one table.
-var statuses = []struct {
-	err  error
-	code int
-}{
+// matches is 500. The /v1 calls, MCP's tool errors, Deck Link's results,
+// another machine's answers and the audit lines read this table; pairing
+// reads deviceStatuses. The management API (internal/admin, the board desk)
+// keeps its own statuses.
+var statuses = []status{
 	{apperrors.ErrAgentNotFound, http.StatusNotFound},
 	{apperrors.ErrStalePrompt, http.StatusConflict},
 	{apperrors.ErrBadKey, http.StatusBadRequest},
@@ -46,20 +44,39 @@ var statuses = []struct {
 	{apperrors.ErrConflict, http.StatusConflict},
 	{apperrors.ErrUnavailable, http.StatusNotImplemented},
 	{apperrors.ErrMissing, http.StatusNotFound},
-	// The device service (pairing, approving, revoking): only its errors
-	// reach these rows.
+}
+
+// deviceStatuses is the registry for the device service's errors (pairing
+// over the network and over USB serial), in its own order: an error that
+// carries two kinds answers with the first here, so a refusal that wraps a
+// bad request stays 403. An error none matches is 500.
+var deviceStatuses = []status{
 	{apperrors.ErrNoListener, http.StatusServiceUnavailable},
 	{apperrors.ErrBadPairingCode, http.StatusUnauthorized},
 	{apperrors.ErrRefused, http.StatusForbidden}, // before ErrUnknownDevice: a board gone while it paired is refused
+	{apperrors.ErrInvalid, http.StatusBadRequest},
 	{apperrors.ErrUnknownDevice, http.StatusNotFound},
 }
 
+// status is one row of a registry.
+type status struct {
+	err  error
+	code int
+}
+
 // StatusOf is the HTTP status for an action's error (204: none).
-func StatusOf(err error) int {
+func StatusOf(err error) int { return lookup(statuses, err) }
+
+// DeviceStatusOf is the HTTP status for an error of the device service
+// (204: none).
+func DeviceStatusOf(err error) int { return lookup(deviceStatuses, err) }
+
+// lookup is the status of the first row err matches.
+func lookup(rows []status, err error) int {
 	if err == nil {
 		return http.StatusNoContent
 	}
-	for _, s := range statuses {
+	for _, s := range rows {
 		if errors.Is(err, s.err) {
 			return s.code
 		}

@@ -133,6 +133,42 @@ func TestMagicTrick(t *testing.T) {
 	}
 }
 
+// The event stream sends each caller its own state: with the magic trick on,
+// the giver's first frame has the giver's part, the receiver's the
+// receiver's, and another board's none.
+func TestEventStreamIsTheCallersOwn(t *testing.T) {
+	reg := &devices.Registry{Path: filepath.Join(t.TempDir(), "devices.json"), Files: filestore.JSON{}}
+	giver, _ := reg.Board("aa:01", "wall-panel", "1.0.0")
+	receiver, _ := reg.Board("aa:02", "small-board", "1.0.0")
+	other, _ := reg.Board("aa:03", "other-board", "1.0.0")
+	reg.SetMotion(receiver.Name, true)
+	if err := reg.SetMagic(devices.Magic{On: true, Giver: giver.Name, Receiver: receiver.Name}); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Store: store.New(nil, "test deck", "0.0.0"), Devices: reg}
+	first := func(d devices.Device) string {
+		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			s.apiRoutes().ServeHTTP(w, withChecked(r, deviceCaller(devices.Device{Name: d.Name, Scope: devices.View})))
+		})
+		frames, stop := stream(t, h)
+		defer stop()
+		return waitFrame(t, frames, "state", "")
+	}
+	for _, c := range []struct {
+		d          devices.Device
+		has, hasnt string
+	}{
+		{giver, `"role":"giver"`, `"role":"receiver"`},
+		{receiver, `"role":"receiver"`, `"role":"giver"`},
+		{other, "", `"magic"`},
+	} {
+		got := first(c.d)
+		if !strings.Contains(got, c.has) || strings.Contains(got, c.hasnt) {
+			t.Errorf("%s's first state: %s", c.d.Name, got)
+		}
+	}
+}
+
 // Giving the agents back: the receiver may, and so may this computer, known
 // by where the request came in (the unix socket), never by its name. Another
 // device's give-back changes nothing, even one called "local": a device
