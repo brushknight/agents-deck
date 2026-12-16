@@ -8,11 +8,12 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 | path | what |
 |---|---|
 | `backend/` | `agentctl`, the Go daemon and CLI. Go standard library plus `google.golang.org/protobuf`; keep it that way. |
-| `backend/internal/{domain,application,infrastructure,app}` | the four layers the backend moves into in 0.8.0; new code goes here and follows [docs/architecture.md](docs/architecture.md) |
-| `backend/internal/archtest` | the test that keeps the layers apart; its allowlist of today's wrong-way imports only shrinks |
+| `backend/internal/{domain,application,infrastructure,app}` | the backend's four layers; every package is in one, and new code follows [docs/architecture.md](docs/architecture.md) |
+| `backend/internal/archtest` | the test that keeps the layers apart; a package's layer is its folder |
 | `backend/internal/app` | the composition root: `agentctl serve` hands it the flags and `config.json`; one module per area, and the listeners' handlers (`listeners`) |
-| `backend/internal/server` | the core the three listeners serve; device scopes (`devices.go`), MCP, Deck Link's commands, the calls between machines. Moving to `infrastructure/` |
-| `backend/internal/link` | Deck Link, the serial protocol for boards. Moving to `infrastructure/decklink` |
+| `backend/internal/infrastructure/httpserver` | the HTTP adapter: the three listeners, `/v1` (`handlers`), `/admin/v1` (`admin`), the dashboard (`web`), machine-to-machine calls (`node`), and `server`, the core they reach: device scopes (`devices.go`), the bus's audit and the calls between machines |
+| `backend/internal/infrastructure/mcp` | the MCP server: the tools, over the HTTP server's core |
+| `backend/internal/infrastructure/decklink` | Deck Link, the serial protocol for boards, and its commands; `linkpb` is the generated code |
 | `proto/agentsdeck/link/v1` | `link.proto` and `link.options`: the Deck Link contract |
 | `clients/flutter/agents_ui` | the deck UI as a Flutter package (desk panel, menu bar app) |
 | `clients/macos` | the menu bar app: `macos/` (Swift shell), and `linux/` (the Linux tray app, a GTK shell) |
@@ -23,7 +24,7 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 ## Before you open a PR
 
 - `cd backend && go vet ./... && go test ./...`
-  (this runs `internal/archtest`: fix a wrong-way import, never add an allowlist line)
+  (this runs `internal/archtest`: fix a wrong-way import, never list it)
 - `cd clients/flutter/agents_ui && flutter analyze && flutter test` if you touched Flutter
 - `clients/macos/linux/test/smoke.sh` (on Linux, after `flutter build linux`) if you touched `clients/macos/linux`
 - `make -C firmware/deck-link/test/host test` and the PlatformIO builds if you touched firmware
@@ -35,10 +36,10 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 - No secrets, host names, IP addresses, user names or personal paths in code, tests, fixtures or docs.
   Tests use `192.0.2.x` (documentation range) and made-up names.
 - The web API and Deck Link stay at parity: a new endpoint or Agent field needs its `link.proto`
-  counterpart in the same PR (`go test ./internal/link` fails otherwise). An endpoint that is meant to stay web
-  only gets a `webOnly` entry with a reason (`backend/internal/link/parity_test.go`) and "Web
+  counterpart in the same PR (`go test ./internal/infrastructure/decklink` fails otherwise). An endpoint that is meant to stay web
+  only gets a `webOnly` entry with a reason (`backend/internal/infrastructure/decklink/parity_test.go`) and "Web
   only" in its row of `docs/protocol.md`. Changing `link.proto` means
-  regenerating both sides: `protoc` for Go (see `backend/internal/link/generate.go`) and
+  regenerating both sides: `protoc` for Go (see `backend/internal/infrastructure/decklink/generate.go`) and
   `firmware/deck-link/tools/generate.sh` for nanopb.
 - Never weaken the security model in `docs/protocol.md`: nothing on the network without TLS 1.3 and a
   device certificate; the web dashboard stays on `127.0.0.1`.
@@ -47,7 +48,7 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 ## Adding a harness
 
 Follow [docs/harnesses.md](docs/harnesses.md): a client package under `backend/internal/infrastructure/<name>`, a
-watcher in `backend/internal/daemon`, and a case in `appOf` (`harness.go`).
+watcher in `backend/internal/infrastructure/daemon`, and a case in `appOf` (`harness.go`).
 
 ## Adding a Deck Link device
 

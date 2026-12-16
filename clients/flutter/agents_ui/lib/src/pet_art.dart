@@ -1,6 +1,6 @@
 /// Agent pets: the pixel art and how it is drawn. The grids, hats, auras and
 /// the ice cube mirror the web dashboard's pets.js
-/// (backend/internal/web/static/pets.js): edit both together.
+/// (backend/internal/infrastructure/httpserver/web/static/pets.js): edit both together.
 library;
 
 import 'dart:math' as math;

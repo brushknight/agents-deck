@@ -4,8 +4,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 )
 
-// The rest of what Deck Link needs from the deck (link.Core): Server
-// implements the port, link doesn't import this package.
+// The rest of what Deck Link needs from the deck (decklink.Core): Server
+// implements the port, decklink doesn't import this package.
 
 // BoardRegistry is the device registry boards register in (nil: none).
 func (s *Server) BoardRegistry() *devices.Registry { return s.Devices }

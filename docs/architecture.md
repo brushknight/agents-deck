@@ -53,8 +53,8 @@ Dependencies point inward: infrastructure imports application, application impor
    one, so a crash leaves the old file or the new one. `filestore.ReadJSON` sets a file it can't parse
    aside as `<name>.bad-<time>` and says so, so the next save can't wipe it. `filestore.WriteMode` is
    the same for a file others may read (a public certificate, a launchd plist), and `filestore.Rename`
-   is for plain moves (a finished download, a copy made beside its target, a folder). Outside the
-   allowlist, no other package calls `os.Rename`.
+   is for plain moves (a finished download, a copy made beside its target, a folder). No other
+   package calls `os.Rename`.
 8. One action at a time reaches an agent: a prompt, an answer, an interrupt or a restart takes the
    agent's lock (`application/agentlock`) for the check that it can and for the keys that do it,
    whichever surface sent it. The tick and the hooks read transcripts, the turn, subagents, screens
@@ -76,24 +76,16 @@ Modules other than the standard library (today only `google.golang.org/protobuf`
 
 `go test ./internal/archtest` parses every non-test Go file of the backend and checks each import.
 
-- A package under `internal/{domain,application,infrastructure,app}` gets its layer from its folder, and
-  the rule holds for it with no exception, even while the folder is empty. The first domain package can't
-  import infrastructure.
-- Today's packages get the layer they belong to where they stand, in a table (`layers_test.go`):
-  `links`, `agentmap` and `traffic` are domain, `daemon` and `store` are application, `server`, `demo` and
-  `node` are infrastructure, and so on. `server`, `admin`, `link` and `telegram` count as transports.
-  A package that is half one thing and half another gets the layer most of it will end in. A new package
-  outside the four folders fails the test until it has a row, and a row whose package is gone fails too:
-  delete it.
-- What today's packages still import the wrong way is listed in `allowlist.txt`, one line per import,
-  grouped by package, each with the PR that removes it.
-- **The allowlist only shrinks.** A wrong import that isn't listed fails the test. A listed line that is
-  no longer needed fails it too, with "delete this line", so a PR that fixes an import also removes its
-  line. A package in the new folders never gets one.
-- Lines are not added, with two exceptions that CI checks (`.github/scripts/archtest-shrinks.sh`): a
-  PR that adds a rule lists what breaks it today, and a line a PR can't avoid ends with
-  `removed by <id>`, naming a later PR of the plan (`archtest-plan-ids.txt` beside the script).
-- When the allowlist is empty and every package lives in one of the four folders, 0.8.0 RC1 can be cut.
+- Every package gets its layer from its folder: `internal/{domain,application,infrastructure,app}`, and
+  `cmd` counts as `app`. The rule holds for it with no exception. A package in none of them fails the
+  test until it moves into one.
+- The transports are `infrastructure/httpserver` (with `admin`, `web`, `node` and `server` under it),
+  `infrastructure/mcp`, `infrastructure/decklink` and `infrastructure/telegram`. A transport's own
+  packages may import each other; no other infrastructure package imports one, and no transport imports
+  another.
+- `allowlist.txt` listed the wrong-way imports while packages still stood outside the folders. Since the
+  folder moves (I09) every package is in one, so no line can be added and the list is empty; F01
+  deletes it. A wrong import fails the test: change the code.
 
 Test files are not checked: a test may import what it needs to set the code up.
 
@@ -209,7 +201,7 @@ What is in now: the bus, with these on it:
   scope (view or act, never admin) and that the board is nearby; its `Pairing` runs the pairing in a job.
   What the board becomes (bound to the computer's identifier for it, approved, two audit lines) is the
   service's `AddBluetooth`. The radio is `ports/out/bluetooth`; its adapter is Deck Link's `Uplinks`
-  (`internal/link/bluetooth.go`), which runs the sessions over the carrier, `infrastructure/ble`: the
+  (`infrastructure/decklink/bluetooth.go`), which runs the sessions over the carrier, `infrastructure/ble`: the
   helper and its byte streams, nothing else (`bletest` is its fake helper). Forget has no route: revoking
   or removing a board, or an add that failed, forgets it in the uplinks. The management API sends scan
   and add on its bus; its listener writes their audit line (`server.Audited`), so each keeps one line.
@@ -258,7 +250,7 @@ What is in now: the bus, with these on it:
   firmware job (`services/firmware`'s `Desk` and `Hardware`), are the desk's
   (`infrastructure/boarddesk`). It reads Deck Link through `ports/out/boardlink`, which holds what the
   core knows of a link: the boards connected now, the registered ports and their state, an update over
-  Wi-Fi as it goes, and the uplink and image rules; `internal/link` keeps those names as aliases.
+  Wi-Fi as it goes, and the uplink and image rules; `decklink` keeps those names as aliases.
 - the rest of the admin page that has a service of its own: agent restarts (`services/agent`,
   `restart_page.go`: `AgentRestartPageCommand`, `IdleRestartPageCommand` and `restartget`, over
   `controller.RestartLog`); MCP tokens and pairing codes (`services/device`, `page.go`: `mcpget`,
@@ -310,7 +302,8 @@ What is in now: the bus, with these on it:
   so a hook never waits for an agent's lock and hooks are folded in the order they come. Neither has
   ever written an audit line, and neither does now (`bus.Reported` with no lines); a start that went
   through is recorded as traffic from this computer to the new agent, as before.
-- MCP's tools build their commands and queries and send them on the bus as the token (`mcp_calls.go`);
+- MCP's tools build their commands and queries and send them on the bus as the token
+  (`infrastructure/mcp`, `mcp_calls.go`);
   none goes through the web API's handlers any more. A tool that stands for a route keeps that route's
   ways: the bus checks the token before the tool reads what it was sent (`bus.Check`), the route's
   audit line (its method and path, the HTTP status, the detail) and traffic, the route's body limits,
@@ -318,10 +311,14 @@ What is in now: the bus, with these on it:
   which, like `get_hierarchy`, has no route and needs what `GET /v1/state` needs. The agent an MCP call
   names over the unix socket is a label on the line, never a permission. An id the deck doesn't make
   (a `/`, `?`, `#`, `%` or `..` in it) gets the scope the API read from such a path, and never goes to
-  another machine (`shapedPath`, `mcpOddCheck`; `forwardCall` refuses it for the API too).
+  another machine (`machine.ShapedPath`, `mcpOddCheck`; `forwardCall` refuses it for the API too). MCP
+  doesn't import the HTTP adapter: it reaches the deck through `mcp.Core` (the bus, the read model, the
+  API's audit lines, a call sent to another machine) and `mcp.Deps`, which `server.Server` and the
+  composition root give it (`internal/app/listeners`), and it keeps its own table from an application
+  error to the status its audit line names (`errors.go`), a test holding it to the API's.
 - Deck Link boards send commands too. A session builds the command or query from each frame, with the
-  board as the caller (`server.DeviceCaller`: its name and the scope the registry gives it), and the
-  deck runs it on the bus (`Server.BoardCall`, `board_calls.go`) the way the web API's route for it
+  board as the caller (its name and the scope the registry gives it), and the deck runs it on the bus
+  (`decklink.ServerDeck.Call`, `board_calls.go`) the way the web API's route for it
   did when frames were replayed through the API: the board's scope checked before anything it sent
   is read, the route's audit line and traffic, its body limits and words, a call for another machine's
   agent sent there, and the route's status and JSON body as the answer the session turns into its reply.
@@ -330,16 +327,19 @@ What is in now: the bus, with these on it:
   the parity test walks it against `link.proto` and [protocol.md](protocol.md), and a test sends every
   frame and checks it. `GET /v1/machines` and `GET /v1/accounts` have no query on the bus yet
   (`link.Reads`): their queries come with the node and the settings.
-- Deck Link doesn't import the HTTP server. It defines the port it needs, `link.Core` (the read model,
-  the device registry and audit log, `BoardCall`, `BoardRead`, pairing); `server.Server` implements it
-  and `cmd/agentctl` wires it in. `agentctl link sim` and `agentctl link check` go through the adapter
-  too (`link.NewSimBoard`, `link.SimCommand`, `link.Check`): only `internal/link` imports `linkpb`.
+- Deck Link doesn't import the HTTP server. It defines the port it needs, `decklink.Core` (the read
+  model, the device registry and audit log, the bus, the API's audit lines and scopes, a call sent to
+  another machine, pairing); `server.Server` implements it and `internal/app` wires it in. It keeps its
+  own table from an application error to the status of a board's Result (`board_answers.go`), a test
+  holding it to the API's. `agentctl link sim` and `agentctl link check` go through the adapter too
+  (`decklink.NewSimBoard`, `decklink.SimCommand`, `decklink.Check`): only `infrastructure/decklink`
+  imports `linkpb`.
 - The rules of an agent's life on the deck's own tmux server are in `services/agent` (`Lifecycle`):
   start, restart on its own conversation, restore after the server or the computer went down (by hand,
   or at once with restore `auto`), resume, hand over to another Claude account, and which agents count
   as lost when the deck starts. The daemon builds it over its store and its agent locks, and gives it
   the tmux server, the login shell and Claude's accounts through `ports/out/launcher`. What is left of
-  `internal/daemon` is adapters: the watchers, the tick that reads tmux, focus and the hooks. Its
+  `infrastructure/daemon` is adapters: the watchers, the tick that reads tmux, focus and the hooks. Its
   history, watched and off-deck files go through `statefile.Files`.
 
 - Who may talk to the deck from Telegram is `domain/chat`: only the paired account, only from an
@@ -456,8 +456,8 @@ unix socket's own routes, `/local` (devices, machines, Deck Link boards, config 
 resuming agents, the login code), are in `infrastructure/httpserver/local`. What they share is in
 `infrastructure/httpserver/httpapi`: the caller and the audit detail on the request, JSON answers, the
 words for a body a route can't take, and the error registry, one table from an application error to an
-HTTP status (`httpapi.StatusOf`). MCP, Deck Link and another machine's calls read their statuses from that
-table too. `httpserver.Routes` puts the `/v1` routes on a mux. The three listeners are in
+HTTP status (`httpapi.StatusOf`). Another machine's calls read their statuses from that table too;
+MCP and Deck Link keep their own. The words are `apperrors`' (`words.go`), so every transport says the same. `httpserver.Routes` puts the `/v1` routes on a mux. The three listeners are in
 `infrastructure/httpserver` too, as they were: the unix socket (`httpserver.Socket`, in `local`: `/v1`,
 `/admin/v1`, `/local`, MCP over stdio and the hooks; `ServeUnix` makes the socket file `0600`), the
 dashboard (`httpserver.Dashboard`: the host check against `127.0.0.1`, the one-time login codes and the
@@ -466,10 +466,11 @@ and the network listener (`httpserver.Device` and `httpserver.TLSConfig`: TLS 1.
 checked in the handshake, `POST /v1/pair` only without one, the scope check). Each serves the routes as
 the caller it checked (`httpserver.Audit`, which writes the audit line of a call that changes something).
 The composition root builds their deps from the server's parts (`internal/app/listeners`:
-`LocalHandler`, `UnixHandler`, `DeviceHandler`, `TLSConfig`; I07). `internal/server` keeps MCP, Deck
-Link's commands, the calls between machines (`/node/v1`) and `NeedScope`; it no longer imports
-`httpserver`, only `httpapi` for the API's words and statuses (until I09). Goldens (`internal/golden`: `TestWire`,
-`TestWireLocal`, `TestWirePair`, `TestWireEvents`; `internal/server`: `TestWireForward`) pin every route
+`LocalHandler`, `UnixHandler`, `DeviceHandler`, `TLSConfig`; I07). What was left of the server is
+`infrastructure/httpserver/server` (I09): the bus's wiring, audit and traffic, the calls between machines
+(`/node/v1`) and `NeedScope`. MCP and Deck Link's commands left it for their own adapters. Goldens
+(`internal/golden`: `TestWire`, `TestWireLocal`, `TestWirePair`, `TestWireEvents`;
+`infrastructure/httpserver/server`: `TestWireForward`) pin every route
 over real HTTP on each listener and scope, headers and audit lines included, so the move can't change
 what a caller sees.
 
@@ -480,7 +481,7 @@ parity test and [protocol.md](protocol.md) say so, and `link.proto` is not touch
 
 Contract tests for tmux and the harness apps first; the `Terminal` port; `AgentRepository`, with harness
 bookkeeping moved out of the agent; the deck read model with typed sources; Claude, Codex and the app
-watchers as session sources; what is left of `internal/daemon` moves into services and adapters; the demo
+watchers as session sources; what is left of the daemon moves into services and adapters; the demo
 deck runs on the in-memory adapters, with a scripted session source (`infrastructure/scripted`) that plays
 its fleet.
 
@@ -502,8 +503,8 @@ downloading and installing is `ports/out/installer`, with `internal/infrastructu
 
 The rest of the admin page then sends commands and asks queries. The update page, the service controls
 and the Telegram bridges went first (M04a), then the USB ports and boards pages with their firmware
-checks, which no longer read `internal/link` (M04b), then agent restarts, MCP tokens, pairing, the CPU
-page, the status line and the jobs (M04c). Still calling packages from `internal/admin`, and why:
+checks, which no longer read Deck Link's package (M04b), then agent restarts, MCP tokens, pairing, the CPU
+page, the status line and the jobs (M04c). Still calling packages from the admin API (`infrastructure/httpserver/admin`), and why:
 
 - the Bluetooth page's lists and its add job (`ble.go`): scan and add are commands already, the list of
   boards nearby and the job around a pairing are next;
@@ -540,14 +541,24 @@ traffic are the ones the route gives, byte for byte, so a 0.7 machine reads them
 goroutines (`run.go`, the one place that may) and the listeners last, and on a stop ends them, runs the
 modules' stops and saves the state last. `internal/app/listeners` builds the three listeners' handlers
 from the server's parts, in a package of its own so the tests of the packages app wires can build the
-same ones. Next, the remaining packages move into the four folders with `git mv`; the aliases kept
-during the move and the allowlist go. After that this page describes what is.
+same ones. Then every package moved into the four folders with `git mv` (I08: the harness, hardware
+and tool adapters; I09: the rest, see below). Last, the aliases kept during the move and the allowlist
+go (F01); after that this page describes what is.
+
+Where the packages that stood outside the folders went (I09):
+
+| was | is |
+|---|---|
+| `model`, `header`, `links`, `agentmap`, `pricing`, `redact`, `traffic` | `domain/<name>` |
+| `devices`, `store`, `queue` | `application/<name>` (the queue reads and writes its file through `statefile`) |
+| `accounts`, `daemon`, `demo`, `sim`, `telegram` | `infrastructure/<name>` |
+| `web`, `node`, `admin`, `server` | `infrastructure/httpserver/<name>` |
+| `link` (with `linkpb`) | `infrastructure/decklink` |
+| MCP (`server/mcp*.go`, `sender.go`) | `infrastructure/mcp` |
+| Deck Link's commands (`server/board_calls.go`) | `infrastructure/decklink` |
 
 ## Adding code during 0.8.0
 
 - The backend is feature-frozen until 0.8.0 RC1: bug fixes go in as their own PRs, features wait.
 - New packages go into the four folders and follow this page. The test holds there from day one.
-- A fix in a package that hasn't moved yet goes to the lane that owns it, and doesn't add an allowlist
-  line.
-- If the test fails on an import, change the code, not the list. If it says a line is no longer needed,
-  delete the line.
+- If the test fails on an import, change the code.

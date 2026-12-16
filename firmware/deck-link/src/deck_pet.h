@@ -2,7 +2,7 @@
  * pixel art. Optional, like deck_tiles: a board that never calls it links
  * none of it.
  *
- * The art is the web deck's (backend/internal/web/static/pets.js): a 16 x 14
+ * The art is the web deck's (backend/internal/infrastructure/httpserver/web/static/pets.js): a 16 x 14
  * grid per look (egg, cracked egg, baby, kid, grown-up, weak grown-up), the
  * pet's own hat, an open mouth when it is hungry, an ice cube while it
  * hibernates and flames round strong, mighty and legend pets. It does the

@@ -1,6 +1,8 @@
 // Package server is the deck's core the listeners serve: the bus and its
-// audit and traffic, the scopes (NeedScope), MCP, Deck Link's commands and
-// the calls between machines. The listeners themselves, TLS, the device
+// audit and traffic, the scopes (NeedScope) and the calls between machines.
+// MCP (infrastructure/mcp) and Deck Link's commands (infrastructure/decklink)
+// run over it through ports of their own (mcp.Core, decklink.Core), which
+// Server implements. The listeners themselves, TLS, the device
 // certificate check and the cookie session are in infrastructure/httpserver;
 // internal/app builds them from this package's parts (internal/app/listeners).
 package server
