@@ -12,6 +12,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/link"
 )
 
 // The boards and USB ports pages, one request each (the firmware commands
@@ -262,5 +263,42 @@ func TestBoardsAnswerShapes(t *testing.T) {
 		case code == 200 && (ct != "application/json" || !strings.HasPrefix(body, "{")):
 			t.Errorf("%s %s: 200 with %q %q", c.method, c.path, ct, body)
 		}
+	}
+}
+
+// A body is read up to 1 KB: past that it is cut, so a longer one doesn't
+// count. A rename is refused and changes nothing; a register keeps its
+// default speed.
+func TestBoardsBodyLimit(t *testing.T) {
+	r, dev, _ := boardsRig(t)
+	body := func(json string, size int) string {
+		return json[:len(json)-1] + strings.Repeat(" ", size-len(json)) + "}"
+	}
+	before := boardsState(t, r)
+	if code, _ := r.do(t, "POST", "/admin/v1/devices/"+dev+"/rename", body(`{"name":"Desk"}`, 1025)); code != 400 || boardsState(t, r) != before {
+		t.Errorf("a rename over 1 KB: %d, changed %v", code, boardsState(t, r) != before)
+	}
+	if code, _ := r.do(t, "POST", "/admin/v1/devices/"+dev+"/rename", body(`{"name":"Desk"}`, 1024)); code != 204 || r.a.Labels()[dev] != "Desk" {
+		t.Errorf("a rename of 1 KB: %d, names %v", code, r.a.Labels())
+	}
+	if code, _ := r.do(t, "POST", "/admin/v1/ports/cu.usbmodem9001/register", body(`{"baud":9600}`, 1025)); code != 200 {
+		t.Fatalf("register: %d", code)
+	}
+	if ps := r.a.registeredPorts(); len(ps) != 1 || ps[0].Baud != 115200 {
+		t.Errorf("a register over 1 KB: %+v", ps)
+	}
+}
+
+// The boards page's "ota" says whether this copy can send firmware over
+// Wi-Fi: it follows the OTA sender, not the store of local images.
+func TestBoardsPageOTAFlag(t *testing.T) {
+	r, _, _ := boardsRig(t)
+	r.a.Local = &fakeLocal{}
+	if _, out := r.do(t, "GET", "/admin/v1/devices", ""); out["ota"] != false {
+		t.Errorf("no OTA sender: ota %v", out["ota"])
+	}
+	r.a.OTA = &fakeOTA{a: r.a, end: link.FirmwareDone}
+	if _, out := r.do(t, "GET", "/admin/v1/devices", ""); out["ota"] != true {
+		t.Errorf("with an OTA sender: ota %v", out["ota"])
 	}
 }
