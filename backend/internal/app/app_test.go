@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -75,6 +76,19 @@ func startAndStop(t *testing.T, demo bool) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("AGENTSTERM_SOCK", "")
 	t.Setenv("AGENTS_DECK_TELEGRAM_API", "")
+	// A real deck reads the releases (what's new, the boards' firmware):
+	// here from a stand-in that has none, never from the internet.
+	var asked sync.Map
+	rel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Store(r.URL.Path, true)
+		w.Header().Set("Connection", "close")
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(rel.Close)
+	t.Setenv("AGENTS_DECK_BASE_URL", rel.URL)
+	t.Cleanup(func() {
+		asked.Range(func(k, _ any) bool { t.Logf("asked the releases for %s", k); return true })
+	})
 	tmuxtest.Own(t, "ap")
 	limitHit, peerMessage := claude.LimitHit, claude.PeerMessage // a deck's daemon sets both
 	t.Cleanup(func() { claude.LimitHit, claude.PeerMessage = limitHit, peerMessage })
@@ -151,6 +165,9 @@ func startAndStop(t *testing.T, demo bool) {
 		TLSClientConfig: &tls.Config{RootCAs: roots, ServerName: "localhost", MinVersion: tls.VersionTLS13}}}
 	if code, _ := get(t, dev, "https://"+cfg.DeviceAddr+"/v1/state"); code != http.StatusUnauthorized {
 		t.Errorf("device listener GET /v1/state without a certificate: %d", code)
+	}
+	for _, c := range []*http.Client{unix, web, dev} {
+		c.CloseIdleConnections() // the test's own connections (HTTP/2 to the device listener keeps one)
 	}
 
 	if demo {
