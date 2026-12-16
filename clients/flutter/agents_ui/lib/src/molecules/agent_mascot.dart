@@ -8,7 +8,7 @@ import '../rules/agent_look.dart';
 import '../art/critter_art.dart';
 import '../atoms/critter_sprite.dart';
 import '../atoms/pet_sprite.dart';
-import '../pet_hatch.dart';
+import 'pet_hatcher.dart';
 import '../tokens/deck_hud.dart';
 import '../tokens/page_colors.dart';
 
@@ -267,4 +267,43 @@ class _DashedEdge extends CustomPainter {
 
   @override
   bool shouldRepaint(_DashedEdge old) => old.color != color;
+}
+
+/// The usage corner's critter, in the colour of the account in use.
+class CritterIcon extends StatelessWidget {
+  const CritterIcon({super.key, required this.size, required this.color});
+
+  final Size size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(size: size, painter: _CritterIcon(color));
+}
+
+/// The corner's critter: 7 × 4 pixels, as on the boards.
+class _CritterIcon extends CustomPainter {
+  const _CritterIcon(this.color);
+
+  final Color color;
+
+  static const _rows = ['.xxxxx.', 'xx.x.xx', 'xxxxxxx', '.x.x.x.'];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final px = size.width / 7, py = size.height / 4;
+    final paint = Paint()
+      ..color = color
+      ..isAntiAlias = false;
+    for (var y = 0; y < 4; y++) {
+      for (var x = 0; x < 7; x++) {
+        if (_rows[y][x] == 'x') {
+          canvas.drawRect(Rect.fromLTWH(x * px, y * py, px, py), paint);
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CritterIcon old) => old.color != color;
 }

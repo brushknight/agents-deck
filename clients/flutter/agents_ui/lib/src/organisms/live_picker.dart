@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
-import 'atoms/back_button.dart';
-import 'data/deck_commands.dart';
-import 'data/model/live_session.dart';
-import 'art/critter_art.dart';
-import 'atoms/critter_sprite.dart';
-import 'tokens/deck_hud.dart';
-import 'atoms/pressable.dart';
+import '../art/critter_art.dart';
+import '../atoms/back_button.dart';
+import '../atoms/critter_sprite.dart';
+import '../atoms/pressable.dart';
+import '../data/deck_commands.dart';
+import '../data/model/live_session.dart';
+import '../tokens/deck_hud.dart';
 
 /// "add a session": Claude sessions started by hand in other terminals, opened
 /// from a free cell of the deck. The one you pick goes into that cell

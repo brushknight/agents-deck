@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
 
-import 'agents_app.dart' show AgentsEmptyTile;
-import 'data/model/agent.dart';
-import 'rules/needs_you.dart';
-import 'widgets.dart';
+import '../atoms/empty_tile.dart';
+import '../data/model/agent.dart';
+import '../rules/needs_you.dart';
+import 'deck_grid.dart';
 
 /// The "Needs you" screen: one page that looks exactly like a page of the
 /// deck (same grid, same tiles, same empty cells), holding only the agents

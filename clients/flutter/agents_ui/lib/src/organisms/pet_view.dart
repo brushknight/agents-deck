@@ -13,7 +13,7 @@ import '../atoms/critter_sprite.dart';
 import '../molecules/level_bar.dart';
 import '../atoms/pet_sprite.dart';
 import '../atoms/pet_hearts.dart';
-import '../pet_hatch.dart';
+import '../molecules/pet_hatcher.dart';
 import '../rules/agent_words.dart';
 import '../rules/levels.dart';
 import '../tokens/deck_hud.dart';
