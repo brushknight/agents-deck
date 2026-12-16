@@ -19,9 +19,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/proc"
-	"github.com/brushknight/agents-deck/backend/internal/update"
 )
 
 // pageCalls are the routes M04c put on the bus: agent restarts, MCP tokens,

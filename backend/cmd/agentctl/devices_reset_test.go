@@ -13,7 +13,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/pki"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
 // noKeystore fails every call: a test that reaches for the platform's

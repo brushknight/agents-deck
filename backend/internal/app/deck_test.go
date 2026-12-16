@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
-	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/daemon"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 )
 

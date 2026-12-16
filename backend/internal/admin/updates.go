@@ -11,7 +11,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/updateget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
 	updatesvc "github.com/brushknight/agents-deck/backend/internal/application/services/update"
-	"github.com/brushknight/agents-deck/backend/internal/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
 // cachedCatalog is the last catalog read, without asking the network.

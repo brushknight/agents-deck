@@ -15,8 +15,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
-	"github.com/brushknight/agents-deck/backend/internal/service"
-	"github.com/brushknight/agents-deck/backend/internal/update"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
 )
 
 // The service controls, the update page and the Telegram bridges, one

@@ -11,7 +11,7 @@ import (
 	devicesvc "github.com/brushknight/agents-deck/backend/internal/application/services/device"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
-	"github.com/brushknight/agents-deck/backend/internal/serial"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
 )
 
 // Made-up boards: an ESP32 on its own USB (its MAC as the serial) and an

@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
-	"github.com/brushknight/agents-deck/backend/internal/claude"
-	"github.com/brushknight/agents-deck/backend/internal/codex"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/codex"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/limits"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/paths"
 )
 
 // Usage limits, from what Claude Code and Codex report themselves (see

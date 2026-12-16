@@ -1,5 +1,5 @@
 // Package installer is the port for updating agents deck itself: check for a
-// release, download it, install it. The adapter is internal/update
+// release, download it, install it. The adapter is internal/infrastructure/update
 // (update.Updater); demo mode uses update.Demo. The rules it follows are in
 // domain/update.
 package installer

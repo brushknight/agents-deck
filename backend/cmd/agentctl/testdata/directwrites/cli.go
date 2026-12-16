@@ -8,7 +8,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/devices"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	fs "github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-	"github.com/brushknight/agents-deck/backend/internal/tmux"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
 )
 
 var later = func() { _ = os.Remove("a") }

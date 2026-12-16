@@ -11,8 +11,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
-	"github.com/brushknight/agents-deck/backend/internal/claude"
 	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 )
 
 var accountUsage = `usage:

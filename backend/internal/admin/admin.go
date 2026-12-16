@@ -31,9 +31,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/autostart"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/cpuguard"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/proc"
-	"github.com/brushknight/agents-deck/backend/internal/service"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 

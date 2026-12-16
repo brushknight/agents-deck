@@ -1,7 +1,7 @@
 // Package update holds the rules for updating agents deck: what a version is
 // and which one is newer, how a copy was installed and whether it updates
 // itself, and what the deck offers for a release. Plain Go: no network, no
-// files. The adapter that downloads and installs is internal/update.
+// files. The adapter that downloads and installs is internal/infrastructure/update.
 package update
 
 import (

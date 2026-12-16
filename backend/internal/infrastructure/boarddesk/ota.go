@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
-	"github.com/brushknight/agents-deck/backend/internal/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
 // OTASource is the release catalog as the Deck Link hub reads it for updates

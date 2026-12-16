@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/flash"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/flash"
 )
 
 // serve --demo lists the made-up ports and flashes with the demo flasher:

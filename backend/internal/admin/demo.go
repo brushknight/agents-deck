@@ -14,10 +14,10 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/flash"
-	"github.com/brushknight/agents-deck/backend/internal/serial"
-	"github.com/brushknight/agents-deck/backend/internal/update"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/flash"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
 )
 
 // UseDemo turns a into the pretend deck of serve --demo: its own folder for

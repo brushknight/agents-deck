@@ -20,11 +20,11 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
-	"github.com/brushknight/agents-deck/backend/internal/claude"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/term"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/paths"
 	"github.com/brushknight/agents-deck/backend/internal/store"
-	"github.com/brushknight/agents-deck/backend/internal/term"
 )
 
 // errLive answers actions a watched session can't take from the deck.

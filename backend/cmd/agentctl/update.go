@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/admin"
-	"github.com/brushknight/agents-deck/backend/internal/firmware"
-	"github.com/brushknight/agents-deck/backend/internal/update"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
 )
 
 // The update package tells a release build from a build from source by this.
@@ -38,7 +38,7 @@ func releaseKeyCmd(args []string) error {
 		}
 		fmt.Printf("private: %s\npublic:  %s\n", priv, pub)
 		fmt.Fprintln(os.Stderr, "\nThe private key signs releases: store it as the GitHub Actions secret AGENTS_DECK_RELEASE_KEY")
-		fmt.Fprintln(os.Stderr, "and keep a backup outside GitHub. The public key goes in backend/internal/update/release.pub.")
+		fmt.Fprintln(os.Stderr, "and keep a backup outside GitHub. The public key goes in backend/internal/infrastructure/update/release.pub.")
 		return nil
 	case "sign":
 		if len(args) != 2 {

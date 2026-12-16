@@ -3,7 +3,7 @@ package boarddesk
 import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
-	"github.com/brushknight/agents-deck/backend/internal/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
 // Firmware status states: one per board, the line Settings and agentctl

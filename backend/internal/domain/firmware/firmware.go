@@ -2,7 +2,7 @@
 // boards a release has firmware for, where each image is written, and which
 // board fits a chip or a USB id. Plain Go: no network, no files. The adapter
 // that reads firmware-manifest.json and downloads the images is
-// internal/firmware.
+// internal/infrastructure/firmware.
 package firmware
 
 import (

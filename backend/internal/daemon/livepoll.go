@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/accounts"
-	"github.com/brushknight/agents-deck/backend/internal/claude"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
 )
 
 // How often each account's Claude Code is asked for its sessions

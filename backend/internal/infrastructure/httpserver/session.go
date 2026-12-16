@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/pki"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
 // SessionCookie is the dashboard's session cookie: its value is the

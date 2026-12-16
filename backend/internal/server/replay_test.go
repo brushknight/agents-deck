@@ -106,7 +106,7 @@ var allowedWriters = map[string]string{
 
 // testHelpers are packages of helpers for tests that may import httptest:
 // no deck code imports them.
-var testHelpers = map[string]bool{"internal/update/updatetest": true}
+var testHelpers = map[string]bool{"internal/infrastructure/update/updatetest": true}
 
 // replays reads one non-test file of package dir (its path under backend,
 // "internal/server") and gives each replay it finds, and each place in
@@ -288,7 +288,7 @@ func (s *Server) UnixHandler(lc LocalController) any { _ = httptest.NewRecorder(
 		{"the network listener handed to its socket", "internal/app", `func (m *WebModule) listen() { _ = m.Handlers.DeviceHandler(); _ = m.Handlers.LocalHandler() }`, false},
 		{"the routes the API builds", "internal/app/listeners", `func (h *Handlers) api() any { return h.apiRoutes() }`, false},
 		{"the API built in the server again", "internal/server", `func (s *Server) api() any { return s.apiRoutes() }`, true},
-		{"the updatetest helpers", "internal/update/updatetest", `import "net/http/httptest"
+		{"the updatetest helpers", "internal/infrastructure/update/updatetest", `import "net/http/httptest"
 var _ = httptest.NewServer`, false},
 	} {
 		fset := token.NewFileSet()

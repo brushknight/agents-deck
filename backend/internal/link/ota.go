@@ -29,7 +29,7 @@ import (
 
 // FirmwareSource gives the app image (the over-the-air file) of a board's
 // firmware version: a verified file on disk, its size and its SHA-256 (hex).
-// The release catalog (internal/firmware's Client) satisfies it.
+// The release catalog (internal/infrastructure/firmware's Client) satisfies it.
 type FirmwareSource interface {
 	OTAImage(ctx context.Context, board, version string) (path string, size int64, sha256 string, err error)
 }

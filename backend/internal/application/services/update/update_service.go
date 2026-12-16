@@ -5,7 +5,7 @@
 // management API that sends them is never on the network listener.
 //
 // Checking, downloading and installing are ports/out/installer
-// (internal/update); the rules on versions and installs are domain/update.
+// (internal/infrastructure/update); the rules on versions and installs are domain/update.
 // An install runs as a job of the firmware service's job book, beside the
 // boards' flashes and updates, so the dashboard follows it the same way.
 package update

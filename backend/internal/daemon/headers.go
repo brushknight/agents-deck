@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/header"
-	"github.com/brushknight/agents-deck/backend/internal/tmux"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
 )
 
 // Header modes (`agentctl set header …`).

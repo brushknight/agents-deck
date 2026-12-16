@@ -27,7 +27,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/admin"
-	"github.com/brushknight/agents-deck/backend/internal/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
 // buildFiles is one build to send: its manifest and its images on disk.

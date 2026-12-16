@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
-	"github.com/brushknight/agents-deck/backend/internal/paths"
-	"github.com/brushknight/agents-deck/backend/internal/tmux"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
 )
 
 // argvServer is stubServer that also keeps the command each session runs.

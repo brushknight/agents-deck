@@ -248,7 +248,7 @@ void main() {
           daemonSocketPath('/home/someone/.local/share/agents-terminal'),
           '/home/someone/.local/share/agents-terminal/agentd.sock',
         );
-        // The same name backend/internal/paths.Socket picks: the first 4 bytes
+        // The same name backend/internal/infrastructure/paths.Socket picks: the first 4 bytes
         // of sha256(dataDir), in the temp dir without its trailing slash.
         final deep = '/x/${'d' * 100}';
         expect(

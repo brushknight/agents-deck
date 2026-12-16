@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/brushknight/agents-deck/backend/internal/paths"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 )
 
 // Focus modes (`agentctl set term …`).

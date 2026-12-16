@@ -1,7 +1,7 @@
 // Package login is the port for starting the deck's service when I log in
 // (launchd on a Mac, systemd on Linux, a startup entry on Windows). Turning
 // it on or off restarts or stops this very service, so it runs a moment
-// after the answer went out. The adapter is internal/service, which the
+// after the answer went out. The adapter is internal/infrastructure/service, which the
 // management API wraps.
 package login
 

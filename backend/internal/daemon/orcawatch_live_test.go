@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/orca"
 	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/orca"
 	"github.com/brushknight/agents-deck/backend/internal/store"
 )
 
@@ -70,7 +70,7 @@ func deckAgents(o *liveOrca, snap orca.Snapshot) []model.Agent {
 // goes to the CLI (pinned to the real runtime file, as the CLI honours
 // ORCA_USER_DATA_PATH too). Read-only; changes nothing in Orca.
 //
-//	cd backend && ORCA_LIVE=1 go test -run Live -v ./internal/orca ./internal/daemon
+//	cd backend && ORCA_LIVE=1 go test -run Live -v ./internal/infrastructure/orca ./internal/daemon
 func TestLiveOrcaDeck(t *testing.T) {
 	if os.Getenv("ORCA_LIVE") == "" {
 		t.Skip("set ORCA_LIVE=1 to read the running Orca")

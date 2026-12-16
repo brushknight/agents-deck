@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/tmux"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
 )
 
 // Only a test's own server can be ended: never the deck's default, nor
@@ -44,7 +44,7 @@ func TestOwnEndsItsOwnServerByName(t *testing.T) {
 	}
 }
 
-// No test outside internal/tmux runs tmux itself: exec of tmux.Bin or of
+// No test outside internal/infrastructure/tmux runs tmux itself: exec of tmux.Bin or of
 // "tmux" goes around the guard, so it goes through EndServer (here) or the
 // tmux package instead.
 func TestNoTestRunsTmuxItself(t *testing.T) {
