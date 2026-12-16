@@ -235,3 +235,35 @@ func TestCallNotKeptStopsTheBatch(t *testing.T) {
 		t.Fatalf("next try: %+v, ran %v", answers, *ran)
 	}
 }
+
+// machines.json this machine can't read (but could write over) is never
+// saved over: a change fails, the workspace keeps the machines it last
+// read, and the file holds them when it reads again.
+func TestMachinesFileThatDoesntReadIsNotSavedOver(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a file the test can't read")
+	}
+	m := &Manager{Name: "attic"}
+	m.Path = filepath.Join(t.TempDir(), "machines.json")
+	if err := m.put(Machine{Name: "studio", Address: "192.0.2.10:7341"}); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(m.Path, 0o000)
+	t.Cleanup(func() { os.Chmod(m.Path, 0o600) })
+	if err := m.put(Machine{Name: "garage"}); err == nil {
+		t.Fatal("put saved over a file it couldn't read")
+	}
+	if err := m.SetAddress("studio", "192.0.2.11:7341"); err == nil {
+		t.Fatal("SetAddress saved over a file it couldn't read")
+	}
+	if l := m.List(); len(l) != 1 || l[0].Name != "studio" {
+		t.Fatalf("list while it can't be read: %+v", l)
+	}
+	os.Chmod(m.Path, 0o600)
+	if l := m.List(); len(l) != 1 || l[0].Address != "192.0.2.10:7341" {
+		t.Fatalf("after: %+v", l)
+	}
+	if aside, _ := filepath.Glob(m.Path + ".bad-*"); len(aside) != 0 {
+		t.Fatalf("set aside: %v", aside)
+	}
+}
