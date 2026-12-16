@@ -446,15 +446,23 @@ port and its chat rules as a service. Then MCP, Deck Link and HTTP `/v1` become 
 and agent start are commands.
 
 HTTP `/v1` is moving in steps. Its handlers are in `infrastructure/httpserver/handlers/<entity>` (`agent`,
-`queue`, `link`, `agentmap`, `deck`, `machine`): each reads its request, builds the command or query with
-the caller the listener checked, sends it on the bus and writes the answer. What they share is in
+`queue`, `link`, `agentmap`, `deck`, `machine`, `events`, `device`): each reads its request, builds the
+command or query with the caller the listener checked, sends it on the bus and writes the answer. The
+event stream (`GET /v1/events`) asks the state, the map and the machines on the bus as its caller, each
+time the deck's notifier ticks. A call for another machine's agent (`<id>@<tag>`) goes through
+`httpserver.Forwarding`, which reads the request and writes the answer; the machine service decides what
+may go and the server writes the forward's audit line, for MCP too. `POST /v1/pair` is `device.Pair`. The
+unix socket's own routes, `/local` (devices, machines, Deck Link boards, config edits, starting and
+resuming agents, the login code), are in `infrastructure/httpserver/local`. What they share is in
 `infrastructure/httpserver/httpapi`: the caller and the audit detail on the request, JSON answers, the
 words for a body a route can't take, and the error registry, one table from an application error to an
 HTTP status (`httpapi.StatusOf`). MCP, Deck Link and another machine's calls read their statuses from that
-table too. `httpserver.Routes` puts the routes on a mux. The listeners, TLS, the device certificate check,
-the cookie session and the event stream are still in `internal/server`, and serve those routes; they move
-next, as they are. A golden (`internal/golden`, `TestWire`) pins every route over real HTTP on each
-listener and scope, headers and audit lines included, so the move can't change what a caller sees.
+table too. `httpserver.Routes` puts the `/v1` routes on a mux, `httpserver.LocalRoutes` the `/local` ones.
+The listeners, TLS, the device certificate check and the cookie session are still in `internal/server`,
+and serve those routes; they move next, as they are. Goldens (`internal/golden`: `TestWire`,
+`TestWireLocal`, `TestWirePair`, `TestWireEvents`; `internal/server`: `TestWireForward`) pin every route
+over real HTTP on each listener and scope, headers and audit lines included, so the move can't change
+what a caller sees.
 
 Links, ranks, projects and map positions stay web-only in 0.8.0: they have no Deck Link command, the
 parity test and [protocol.md](protocol.md) say so, and `link.proto` is not touched.
