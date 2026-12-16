@@ -5,9 +5,9 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/admin"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 // LinkDeps is what Deck Link needs first.

@@ -7,8 +7,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/redact"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/orca"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 type fakeOrca struct {

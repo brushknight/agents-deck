@@ -2,7 +2,7 @@
 // server's parts: the unix socket (hooks, the CLI, the menu bar app), the
 // dashboard on 127.0.0.1 and the network listener for paired devices, with
 // its TLS config. The HTTP adapter (infrastructure/httpserver) has the
-// listeners and their routes; internal/server is the core they reach. It is
+// listeners and their routes; internal/infrastructure/httpserver/server is the core they reach. It is
 // the composition root's (internal/app), in a package of its own so the
 // tests of the packages app wires (link, web) can build the same handlers.
 package listeners
@@ -17,10 +17,10 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
-	"github.com/brushknight/agents-deck/backend/internal/server"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 )
 
-// ---- the handlers: internal/server's tests run a copy of what follows (TestHandlersAreTheAppOnes) ----
+// ---- the handlers: internal/infrastructure/httpserver/server's tests run a copy of what follows (TestHandlersAreTheAppOnes) ----
 
 // Handlers builds the listeners' handlers of one server, and keeps what
 // they share that the server doesn't: the dashboard's one-time login codes

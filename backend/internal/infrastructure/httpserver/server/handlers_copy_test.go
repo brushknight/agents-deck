@@ -16,7 +16,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 )
 
-// ---- the handlers: internal/server's tests run a copy of what follows (TestHandlersAreTheAppOnes) ----
+// ---- the handlers: internal/infrastructure/httpserver/server's tests run a copy of what follows (TestHandlersAreTheAppOnes) ----
 
 // Handlers builds the listeners' handlers of one server, and keeps what
 // they share that the server doesn't: the dashboard's one-time login codes

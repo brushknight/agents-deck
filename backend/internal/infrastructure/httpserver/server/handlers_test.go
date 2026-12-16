@@ -65,7 +65,7 @@ func TestHandlersAreTheAppOnes(t *testing.T) {
 		}
 		return string(b[i:])
 	}
-	app := regexp.MustCompile(`\bserver\.`).ReplaceAllString(part(filepath.Join("..", "app", "listeners", "listeners.go")), "")
+	app := regexp.MustCompile(`\bserver\.`).ReplaceAllString(part(filepath.Join("..", "..", "..", "app", "listeners", "listeners.go")), "")
 	if copied := part("handlers_copy_test.go"); copied != app {
 		t.Error("handlers_copy_test.go is not internal/app/listeners/listeners.go any more: copy it again (the part from the marker on, without \"server.\")")
 	}

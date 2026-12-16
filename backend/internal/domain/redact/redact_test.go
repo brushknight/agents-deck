@@ -96,7 +96,7 @@ func TestStringKeepsOrdinaryText(t *testing.T) {
 		"the task-runner-for-the-nightly-build is slow",
 		"look at commit 179515df6857650a44c78dba114bb8587a73bfc3",
 		"agent 857bfa4b-3232-40c4-8230-3c8505bf7d72 is done",
-		"open backend/internal/server/queue_test.go and clients/flutter/agents_ui/lib/src/agents_app.dart",
+		"open backend/internal/infrastructure/httpserver/server/queue_test.go and clients/flutter/agents_ui/lib/src/agents_app.dart",
 		"the function TestStringKeepsOrdinaryTextWhenItIsLong passes",
 		"sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
 		"https://github.com/example/repo/pull/90",

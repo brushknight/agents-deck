@@ -19,7 +19,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/hatset"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionadd"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
-	"github.com/brushknight/agents-deck/backend/internal/server"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 )
 
 // recordingDeck is the server's deck that notes what each board call was.

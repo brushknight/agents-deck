@@ -11,9 +11,9 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 func fastPrompts(t *testing.T) {

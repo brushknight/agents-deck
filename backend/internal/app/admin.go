@@ -23,12 +23,12 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/flash"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/admin"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 // AdminDeps is what the admin API needs when it is made.

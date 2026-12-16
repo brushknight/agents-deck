@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/server"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 )
 
 // Every agent the deck starts, restarts or resumes gets its id in

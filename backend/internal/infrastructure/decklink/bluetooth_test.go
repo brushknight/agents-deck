@@ -21,7 +21,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/ble/bletest"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
-	"github.com/brushknight/agents-deck/backend/internal/server"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 )
 
 func TestMain(m *testing.M) {

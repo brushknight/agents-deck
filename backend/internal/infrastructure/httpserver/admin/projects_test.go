@@ -11,7 +11,7 @@ import (
 	"time"
 
 	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
-	"github.com/brushknight/agents-deck/backend/internal/server"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 )
 
 // fakeStarter records the agents it was asked to start and the prompts sent.

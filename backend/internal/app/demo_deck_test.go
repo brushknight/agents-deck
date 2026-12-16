@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 // A demo (serve --demo) wires the demo deck, not the daemon, and keeps its agents in

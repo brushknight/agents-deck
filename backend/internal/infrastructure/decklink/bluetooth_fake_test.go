@@ -20,7 +20,7 @@ import (
 	carrier "github.com/brushknight/agents-deck/backend/internal/infrastructure/ble"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-	"github.com/brushknight/agents-deck/backend/internal/server"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 )
 
 // fakeCarrier is Bluetooth in memory: made-up boards nearby, each

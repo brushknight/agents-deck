@@ -11,7 +11,7 @@ package server
 //
 // To write testdata/wire-forward.txt again from what the code does now:
 //
-//	cd backend && go test ./internal/server -run TestWireForward -update-forward
+//	cd backend && go test ./internal/infrastructure/httpserver/server -run TestWireForward -update-forward
 
 import (
 	"bufio"

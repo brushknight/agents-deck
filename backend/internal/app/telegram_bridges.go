@@ -9,10 +9,10 @@ import (
 	chatsvc "github.com/brushknight/agents-deck/backend/internal/application/services/chat"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/telegram"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 // newTelegram makes the Telegram bridges of the service (the app starts them).

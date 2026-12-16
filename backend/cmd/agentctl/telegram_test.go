@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/queue"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/telegram"
-	"github.com/brushknight/agents-deck/backend/internal/server"
 )
 
 // The deck's answers to a prompt, as the bot words them.

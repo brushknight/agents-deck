@@ -60,16 +60,16 @@ var standing = map[string]layer{
 	"internal/application/store":     application,
 
 	// infrastructure: adapters
-	"internal/infrastructure/accounts":         infrastructure,
-	"internal/infrastructure/httpserver/admin": infrastructure,
-	"internal/infrastructure/demo":             infrastructure,
-	"internal/infrastructure/decklink":         infrastructure,
-	"internal/infrastructure/decklink/linkpb":  infrastructure,
-	"internal/infrastructure/httpserver/node":  infrastructure,
-	"internal/server":                          infrastructure,
-	"internal/infrastructure/sim":              infrastructure,
-	"internal/infrastructure/telegram":         infrastructure,
-	"internal/infrastructure/httpserver/web":   infrastructure,
+	"internal/infrastructure/accounts":          infrastructure,
+	"internal/infrastructure/httpserver/admin":  infrastructure,
+	"internal/infrastructure/demo":              infrastructure,
+	"internal/infrastructure/decklink":          infrastructure,
+	"internal/infrastructure/decklink/linkpb":   infrastructure,
+	"internal/infrastructure/httpserver/node":   infrastructure,
+	"internal/infrastructure/httpserver/server": infrastructure,
+	"internal/infrastructure/sim":               infrastructure,
+	"internal/infrastructure/telegram":          infrastructure,
+	"internal/infrastructure/httpserver/web":    infrastructure,
 }
 
 // transports are the driving adapters. No other infrastructure package may
@@ -80,7 +80,7 @@ var transports = []string{
 	"internal/infrastructure/decklink",
 	"internal/infrastructure/telegram",
 	// where they stand today
-	"internal/server",
+	"internal/infrastructure/httpserver/server",
 	"internal/infrastructure/httpserver/admin",
 	"internal/infrastructure/decklink",
 	"internal/infrastructure/telegram",

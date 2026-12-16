@@ -5,7 +5,7 @@ import (
 
 	carrier "github.com/brushknight/agents-deck/backend/internal/infrastructure/ble"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink"
-	"github.com/brushknight/agents-deck/backend/internal/server"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 )
 
 // newBluetooth makes the Bluetooth helper (deck-ble next to agentctl, or

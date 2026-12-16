@@ -109,7 +109,7 @@ var allowedWriters = map[string]string{
 var testHelpers = map[string]bool{"internal/infrastructure/update/updatetest": true}
 
 // replays reads one non-test file of package dir (its path under backend,
-// "internal/server") and gives each replay it finds, and each place in
+// "internal/infrastructure/httpserver/server") and gives each replay it finds, and each place in
 // replayLeft it saw replay.
 func replays(fset *token.FileSet, dir string, f *ast.File) (found, left []string) {
 	where := func(n ast.Node) string { return fset.Position(n.Pos()).String() }
@@ -208,11 +208,11 @@ func TestTheAPIIsNeverReplayed(t *testing.T) {
 	seen := map[string]bool{}
 	fset := token.NewFileSet()
 	n := 0
-	backend, err := filepath.Abs("../..")
+	backend, err := filepath.Abs("../../../..")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, root := range []string{"..", "../../cmd"} {
+	for _, root := range []string{"../../..", "../../../../cmd"} {
 		err := filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -264,30 +264,30 @@ func TestReplayGuardSeesEachWayBack(t *testing.T) {
 		name, dir, src string
 		replays        bool
 	}{
-		{"a Dispatch under another name", "internal/server", `import ("net/http/httptest"; "strings")
+		{"a Dispatch under another name", "internal/infrastructure/httpserver/server", `import ("net/http/httptest"; "strings")
 func (s *Server) relay(m, p string) int { r := httptest.NewRequest(m, p, strings.NewReader("")); w := httptest.NewRecorder(); s.api().ServeHTTP(w, r); return w.Code }`, true},
-		{"httptest under another name, through the dashboard", "internal/server", `import (ht "net/http/httptest"; "strings")
+		{"httptest under another name, through the dashboard", "internal/infrastructure/httpserver/server", `import (ht "net/http/httptest"; "strings")
 func (s *Server) relay(m, p string) int { w := ht.NewRecorder(); s.LocalHandler().ServeHTTP(w, ht.NewRequest(m, p, strings.NewReader(""))); return w.Code }`, true},
-		{"a writer of its own and the API", "internal/server", "import \"net/http\"\n" + writer + `func (s *Server) relay(r *http.Request) int { x := &w{h: http.Header{}}; s.api().ServeHTTP(x, r); return x.code }`, true},
-		{"a writer of its own and the network listener", "internal/server", "import \"net/http\"\n" + writer + `func (s *Server) DispatchCall(r *http.Request) int { x := &w{h: http.Header{}}; s.DeviceHandler().ServeHTTP(x, r); return x.code }`, true},
+		{"a writer of its own and the API", "internal/infrastructure/httpserver/server", "import \"net/http\"\n" + writer + `func (s *Server) relay(r *http.Request) int { x := &w{h: http.Header{}}; s.api().ServeHTTP(x, r); return x.code }`, true},
+		{"a writer of its own and the network listener", "internal/infrastructure/httpserver/server", "import \"net/http\"\n" + writer + `func (s *Server) DispatchCall(r *http.Request) int { x := &w{h: http.Header{}}; s.DeviceHandler().ServeHTTP(x, r); return x.code }`, true},
 		{"a writer of its own and the dashboard, in cmd", "cmd/agentctl", "import \"net/http\"\n" + writer + `func relay(srv interface{ LocalHandler() http.Handler }, r *http.Request) int { x := &w{h: http.Header{}}; srv.LocalHandler().ServeHTTP(x, r); return x.code }`, true},
-		{"a route's handler with a writer of its own", "internal/server", "import \"net/http\"\n" + writer + `func (s *Server) relay(r *http.Request) int { x := &w{h: http.Header{}}; s.events(x, r); return x.code }`, true},
-		{"the API as a method value", "internal/server", `func (s *Server) relay() { routes := s.api; _ = routes }`, true},
-		{"the routes in a package-level func", "internal/server", `var relay = func(s *Server) any { return s.apiRoutes() }`, true},
-		{"the HTTP adapter's routes on a mux of its own", "internal/server", `import ("net/http"; "github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver")
+		{"a route's handler with a writer of its own", "internal/infrastructure/httpserver/server", "import \"net/http\"\n" + writer + `func (s *Server) relay(r *http.Request) int { x := &w{h: http.Header{}}; s.events(x, r); return x.code }`, true},
+		{"the API as a method value", "internal/infrastructure/httpserver/server", `func (s *Server) relay() { routes := s.api; _ = routes }`, true},
+		{"the routes in a package-level func", "internal/infrastructure/httpserver/server", `var relay = func(s *Server) any { return s.apiRoutes() }`, true},
+		{"the HTTP adapter's routes on a mux of its own", "internal/infrastructure/httpserver/server", `import ("net/http"; "github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver")
 func (s *Server) relay() { m := http.NewServeMux(); httpserver.Routes(m, httpserver.Deps{}) }`, true},
-		{"another machine's routes reused", "internal/server", `func (s *Server) relay() any { return s.runMux }`, true},
-		{"a call from another machine replayed again", "internal/server", `import ("bytes"; "net/http/httptest"; "github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node")
+		{"another machine's routes reused", "internal/infrastructure/httpserver/server", `func (s *Server) relay() any { return s.runMux }`, true},
+		{"a call from another machine replayed again", "internal/infrastructure/httpserver/server", `import ("bytes"; "net/http/httptest"; "github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node")
 func (s *Server) runFromMachine(from devices.Device, c node.Call) (int, []byte) { w := httptest.NewRecorder(); s.audited(deviceCaller(from), s.apiRoutes()).ServeHTTP(w, httptest.NewRequest(c.Method, c.Path, bytes.NewReader(c.Body))); return w.Code, w.Body.Bytes() }`, true},
-		{"a call from another machine on the routes built once", "internal/server", `func (s *Server) runFromMachine() { s.runOnce.Do(func() { s.runMux = s.apiRoutes() }) }`, true},
+		{"a call from another machine on the routes built once", "internal/infrastructure/httpserver/server", `func (s *Server) runFromMachine() { s.runOnce.Do(func() { s.runMux = s.apiRoutes() }) }`, true},
 		{"httptest in a package whose name ends in test", "internal/sneaktest", `import "net/http/httptest"
 var _ = httptest.NewRecorder`, true},
-		{"httptest inside a listener", "internal/server", `import "net/http/httptest"
+		{"httptest inside a listener", "internal/infrastructure/httpserver/server", `import "net/http/httptest"
 func (s *Server) UnixHandler(lc LocalController) any { _ = httptest.NewRecorder(); return s.api() }`, true},
 		{"a func called Dispatch in another package", "internal/infrastructure/decklink", `func Dispatch() {}`, true},
 		{"the network listener handed to its socket", "internal/app", `func (m *WebModule) listen() { _ = m.Handlers.DeviceHandler(); _ = m.Handlers.LocalHandler() }`, false},
 		{"the routes the API builds", "internal/app/listeners", `func (h *Handlers) api() any { return h.apiRoutes() }`, false},
-		{"the API built in the server again", "internal/server", `func (s *Server) api() any { return s.apiRoutes() }`, true},
+		{"the API built in the server again", "internal/infrastructure/httpserver/server", `func (s *Server) api() any { return s.apiRoutes() }`, true},
 		{"the updatetest helpers", "internal/infrastructure/update/updatetest", `import "net/http/httptest"
 var _ = httptest.NewServer`, false},
 	} {

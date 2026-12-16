@@ -11,7 +11,7 @@
 // in local), the dashboard on 127.0.0.1 behind its cookie session
 // (Dashboard, session.go) and the network listener, TLS 1.3 with a device
 // certificate checked in the handshake (Device, TLSConfig). Each serves the
-// routes as the caller it checked (checked.go). internal/server still
+// routes as the caller it checked (checked.go). internal/infrastructure/httpserver/server still
 // builds their Deps from the service's parts.
 package httpserver
 
