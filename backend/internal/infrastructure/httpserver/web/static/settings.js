@@ -1477,7 +1477,6 @@ const detailsProps = (a, wide) => ({
   telegram: wide ? agentView?.tg : null, fullHref: `#agent/${encodeURIComponent(a.id)}`,
 });
 
-
 // The deck in small, beside an agent: its page, the agent outlined.
 function miniDeck(page, cur, landing) {
   const at = new Map(agentsList().map((a) => [a.slot, a]));
@@ -1539,7 +1538,6 @@ function fillAgent() {
   if (agentView.details) agentView.details.update(props); else agentView.details = AgentDetails(props);
   tgHere(agentView.tg, a);
 }
-
 
 // ---- the sidebar: an agent beside the deck ----------------------------------------------------
 //
