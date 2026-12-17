@@ -8,17 +8,17 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 )
 
-// The comets' routes (map.js trafficPipes): a linked pair's comets take the
+// The comets' routes (rules/mapPipes.js trafficPipes): a linked pair's comets take the
 // link's line, so no route of its own; an unlinked pair gets a route of its
 // own between its two tiles, from the sender, never through a third agent;
 // an unknown sender gets a "?".
 func TestMapTraffic(t *testing.T) {
-	runJSCheck(t, trafficCheck, "map.js", "map-router.js", "rules/words.js", "rules/agent.js")
+	runJSCheck(t, trafficCheck, "rules/mapPipes.js", "rules/mapRouter.js")
 }
 
 const trafficCheck = `
-import { pipeRouter } from './map-router.js';
-import { trafficPipes } from './map.js';
+import { pipeRouter } from './rules/mapRouter.js';
+import { trafficPipes } from './rules/mapPipes.js';
 const fail = (m) => { console.error(m); process.exitCode = 1; };
 const T = 120, TAG = 24;
 const node = (id, x, y) => ({ id, x, y });
@@ -51,7 +51,7 @@ if (!out.some((p) => p.unknown && p.b === 'r1')) fail('no "?" for the unknown se
 console.log(process.exitCode ? 'FAIL' : 'ok');
 `
 
-// The line a link being drawn previews (map.js linkedLines, sideAt): laid with
+// The line a link being drawn previews (rules/mapLinks.js linkedLines, sideAt): laid with
 // the other lines in the order the server has them once the link is made, so
 // the preview is the line the link gets, and the dots lit are the ones that
 // line leaves and goes into. The server's order comes from the links book.
@@ -73,12 +73,12 @@ func TestMapLinkPreview(t *testing.T) {
 		c, _ := json.Marshal(map[string]any{"before": before, "add": add, "after": book.All()})
 		cases = append(cases, string(c))
 	}
-	runJSCheck(t, strings.Replace(previewCheck, "CASES", "["+strings.Join(cases, ",")+"]", 1), "map.js", "map-router.js", "rules/words.js", "rules/agent.js")
+	runJSCheck(t, strings.Replace(previewCheck, "CASES", "["+strings.Join(cases, ",")+"]", 1), "rules/mapLinks.js", "rules/mapRouter.js")
 }
 
 const previewCheck = `
-import { pipeRouter } from './map-router.js';
-import { linkedLines, sideAt } from './map.js';
+import { pipeRouter } from './rules/mapRouter.js';
+import { linkedLines, sideAt } from './rules/mapLinks.js';
 const fail = (m) => { console.error(m); process.exitCode = 1; };
 const T = 120;
 const node = (id, x, y) => ({ id, x, y });

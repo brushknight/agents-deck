@@ -1099,15 +1099,15 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .tile.uout .tm { color: var(--orange2); }
 .tile.uout .spr { opacity: 0.55; }
 
-/* ---- Map: every agent on one canvas (map.js) -------------------------------------------------
+/* ---- Map: every agent on one canvas (organisms/AgentMap.js) -------------------------------------
    The deck's own tiles on one layer that one transform pans and zooms, the pipes on a canvas
-   under them. Idle agents keep their colours at half chroma (map.js dim), never faded. */
+   under them. Idle agents keep their colours at half chroma (rules/halfChroma.js dim), never faded. */
 .page:has(> section.mappage:not([hidden])) { flex: 1; max-width: none; padding: 0; gap: 0; }
 .page > section.mappage { flex: 1; gap: 0; min-height: 0; }
 .mappage > .body, .mapwrap { flex: 1; display: flex; gap: 0; min-height: 0; }
 .mapwrap { position: relative; }
 /* The map's CSS motion, defined once and used by reference (from the design;
-   the error ring). Canvas motion (comets) is map.js MOTION. */
+   the error ring). Canvas motion (comets) is art/mapArt.js MOTION. */
 .mapcv { --map-err-ms: 1.6s; --map-err-ease: ease-out; --map-err-loops: infinite; }
 .mapcv { position: absolute; inset: 0; overflow: hidden; outline: none; cursor: default; touch-action: none; user-select: none;
   background-color: var(--term); background-image: radial-gradient(#26251F 1.2px, transparent 1.3px); background-size: 24px 24px; }
@@ -1232,7 +1232,7 @@ html:has(section.mappage:not([hidden])) .agentbar { border-left: 0; }
 .maphint b { color: var(--ink); font: 700 12px/16px var(--f-mono); letter-spacing: 0.1em; text-transform: uppercase; }
 .maphint .btn { align-self: flex-start; }
 .maphint[hidden] { display: none; }
-/* A half tile: the deck's oranges at half chroma (map.js sets the variables). */
+/* A half tile: the deck's oranges at half chroma (atoms/halfTint.js sets the variables). */
 .mnode.half .tile { --body: var(--half-orange); }
 .mnode.half .tile.wait { background: var(--half-orange); }
 .mnode.half .tile.hungry { background-image: repeating-linear-gradient(135deg, var(--half-stripe) 0 12px, transparent 12px 24px); }
@@ -1261,7 +1261,7 @@ html:has(section.mappage:not([hidden])) .agentbar { border-left: 0; }
 .mapcv.wall.light .maptb.f-stuck { color: #B08429; }
 .mapcv.wall.light .maptb.on { color: var(--term); }
 .mapcv.wall .maptools .maparr { display: none; }
-/* ---- map legend: what the tiles, lines and marks mean (map.js MapLegend), from the
+/* ---- map legend: what the tiles, lines and marks mean (organisms/MapLegend.js), from the
    design. It opens above the help
    button; on the wall, below the top right tools, from the button at their end. */
 .maplegend { position: absolute; z-index: 6; right: 20px; bottom: 78px; width: 372px; display: flex; flex-direction: column; gap: 16px; padding: 18px 18px 16px;
@@ -1287,7 +1287,7 @@ html:has(section.mappage:not([hidden])) .agentbar { border-left: 0; }
 .mapcv.wall .maptools .maplgd { display: flex; }
 .mapcv.wall .maplegend { top: 78px; bottom: auto; }
 .mapcv.wall .maplegend::after { top: -8px; bottom: auto; transform: rotate(225deg); }
-/* ---- map tooltip: who the hovered agent is and what it is on now (map.js MapTip), from the
+/* ---- map tooltip: who the hovered agent is and what it is on now (organisms/MapTip.js), from the
    design. Above the tile, below it near
    the map's top edge; nothing in it to press, so it never takes the pointer. */
 .maptip { position: absolute; z-index: 6; left: 0; top: 0; width: max-content; display: flex; flex-direction: column; gap: 7px; padding: 11px 14px 12px;
