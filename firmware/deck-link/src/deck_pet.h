@@ -53,7 +53,7 @@ typedef enum {
 	DECK_PET_ASLEEP, /* hibernating: drawn in an ice cube */
 } deck_pet_mood_t;
 
-/* An egg cracks once it has eaten this many tokens (pets.js CRACK_AT). */
+/* An egg cracks once it has eaten this many tokens (art/pets.js CRACK_AT). */
 #define DECK_PET_CRACK_AT 30000
 #define DECK_PET_NAME_SIZE 16 /* link.options: Pet.name max_size */
 #define DECK_PET_HEARTS 4
@@ -79,7 +79,7 @@ typedef struct {
 void deck_pet_from_proto(deck_pet_t *out, bool has_pet, const agentsdeck_link_v1_Pet *in);
 
 /* "egg" .. "legend" and "fed" .. "asleep" as the deck sends them. An unknown
- * stage is drawn as a grown-up (pets.js does the same), an unknown mood as fed. */
+ * stage is drawn as a grown-up (art/pets.js does the same), an unknown mood as fed. */
 deck_pet_stage_t deck_pet_stage_of(const char *stage);
 deck_pet_mood_t deck_pet_mood_of(const char *mood);
 /* For people: "Egg", "Baby", "Kid", "Grown-up", "Strong", "Mighty", "Legend". */

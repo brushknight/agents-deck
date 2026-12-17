@@ -1,5 +1,5 @@
 import { h } from './dom.js';
-import { HAT_COLORS } from '../deck-core.js';
+import { HAT_COLORS } from '../art/hats.js';
 
 // acctColor: an account's colour, one of the hat colours (ink when it has none).
 export const acctColor = (acc) => (HAT_COLORS[acc?.color] || HAT_COLORS.ink)[0];

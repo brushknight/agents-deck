@@ -12,11 +12,6 @@
 
 # Not yet layered: the page and what it draws itself (UB04 to UB14).
 settings.js has no layer
-# The art and the deck's words, imported by the layers as art until they
-# move into art/ and rules/ (UB02).
-deck-core.js has no layer
-pet-poses.js has no layer
-pets.js has no layer
 # The map (UB11).
 map-router.js has no layer
 map.js has no layer

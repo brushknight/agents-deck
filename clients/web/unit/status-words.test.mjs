@@ -1,6 +1,6 @@
 // The web dashboard's status words, for every agent in
-// testdata/ui/agents.json: the tile line and the pill (rules/words.js, as the
-// pages get them from deck-core.js) and the map tooltip (map.js). They must
+// testdata/ui/agents.json: the tile line and the pill (rules/words.js) and
+// the map tooltip (map.js). They must
 // match testdata/ui/words.json, which the Flutter deck's test reads too
 // (status_words_test.dart). See testdata/ui/README.md.
 //
@@ -17,12 +17,12 @@ const statics = new URL('backend/internal/infrastructure/httpserver/web/static/'
 const fixture = JSON.parse(readFileSync(new URL('testdata/ui/agents.json', root), 'utf8'));
 const wordsFile = new URL('testdata/ui/words.json', root);
 
-// The dashboard reads the clock through Date.now (deck-core.js now()); pin it
-// to the fixture's server time.
+// The dashboard reads the clock through Date.now (rules/clock.js now()); pin
+// it to the fixture's server time.
 const NOW = Date.parse(fixture.server.time);
 Date.now = () => NOW;
 
-const core = await import(new URL('deck-core.js', statics).href);
+const words = await import(new URL('rules/words.js', statics).href);
 
 // map.js keeps tipLook to itself. Load a copy of the file as a module with
 // one export added; its imports (map-router.js, rules/words.js) point at the
@@ -49,7 +49,7 @@ const mapTip = (a) => {
 function wordsNow() {
   const agents = {};
   for (const a of fixture.agents) {
-    agents[a.id] = { tile: core.tileMeta(a), pill: core.pillText(a), mapTip: mapTip(a) };
+    agents[a.id] = { tile: words.tileMeta(a, NOW), pill: words.pillText(a, NOW), mapTip: mapTip(a) };
   }
   return { now: fixture.server.time, agents };
 }

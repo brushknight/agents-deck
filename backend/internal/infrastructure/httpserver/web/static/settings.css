@@ -721,7 +721,7 @@ code { font-family: var(--f-mono); font-size: 0.92em; color: var(--ink); }
   .mrole { flex-direction: column; }
 }
 
-/* ---------- the deck's critters (deck-core.js spriteSVG): body and cut colours
+/* ---------- the deck's critters (art/critter.js spriteSVG): body and cut colours
    come from --body and --cut; working poses move. Reduced motion: still. ---------- */
 /* ---------- sprite ---------- */
 .dk .b { fill: var(--body); }
@@ -808,7 +808,7 @@ code { font-family: var(--f-mono); font-size: 0.92em; color: var(--ink); }
 .dk .squash { animation: squash 1.2s infinite; transform-box: fill-box; transform-origin: 50% 100%; }
 @media (prefers-reduced-motion: reduce) { .dk svg *, .dk svg { animation: none !important; } .dk .lb, .dk .hfo { opacity: 0; } }
 
-/* ---------- agent pets (pets.js): every colour layer is one path, and these
+/* ---------- agent pets (art/pets.js): every colour layer is one path, and these
    classes move them. Auras glow outside the box. Reduced motion: still. ---------- */
 .spr.pet svg { overflow: visible; shape-rendering: crispEdges; }
 /* Pets are drawn at whole multiples of their 20 x 17 viewBox (20, 40, 60,
@@ -832,7 +832,7 @@ code { font-family: var(--f-mono); font-size: 0.92em; color: var(--ink); }
 .qrow .face .spr.pet { width: 40px; margin-bottom: calc(var(--pb, 13) * 2px - 26px); }
 @media (max-width: 1100px) { .tile .spr.pet { width: 40px; } }
 /* On orange (a tile that needs you, the sidebar's corner) the pet is drawn
-   in ink, as the critter is there (pets.js, ink): no plate behind it. */
+   in ink, as the critter is there (art/pets.js, ink): no plate behind it. */
 .rrow > .vis .spr.pet { width: 40px; }
 .rrow > .vis:has(.spr.pet) { overflow: hidden; }
 /* Every pet animation moves whole pet pixels: transforms sit on groups
@@ -867,7 +867,7 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .pet .pfall { animation: pfall 2.6s steps(12) infinite, pfo 2.6s infinite; opacity: 0; }
 .pet .pgl { animation: pgl 4.8s steps(1) infinite; opacity: 0; }
 .pet .pbob { animation: pbob 1s infinite; }
-/* The critter's poses on a pet (pet-poses.js) take the critter's classes
+/* The critter's poses on a pet (art/petPoses.js) take the critter's classes
    above (la, lb, glance, blink, ...); the ones that move the critter by part
    of a pixel have whole-pixel versions here, scoped to pets, so the critter
    moves as it always did. pjog lifts the whole pet a pixel (feet too), at

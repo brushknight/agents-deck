@@ -12,26 +12,31 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/web"
 )
 
-// The pets' pixel art (pets.js, pet-poses.js), run in node when it is
-// installed: every stage, mood and pose draws, at one scale, with few shapes
-// and no inline styles.
+// The pets' pixel art (art/pets.js, art/petPoses.js) and their levels
+// (rules/levels.js), run in node when it is installed: every stage, mood and
+// pose draws, at one scale, with few shapes and no inline styles.
 func TestPetArt(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")
 	}
 	dir := t.TempDir()
-	// deck-core.js takes the status words from rules/.
-	if err := os.Mkdir(filepath.Join(dir, "rules"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"deck-core.js", "pets.js", "pet-poses.js", "rules/agent.js", "rules/words.js"} {
-		b, err := fs.ReadFile(web.Static(), name)
-		if err != nil {
+	for _, folder := range []string{"art", "rules"} {
+		if err := os.Mkdir(filepath.Join(dir, folder), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
-			t.Fatal(err)
+		files, err := fs.Glob(web.Static(), folder+"/*.js")
+		if err != nil || len(files) == 0 {
+			t.Fatalf("%s: %v", folder, err)
+		}
+		for _, name := range files {
+			b, err := fs.ReadFile(web.Static(), name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"type": "module"}`), 0o600); err != nil {
@@ -46,9 +51,11 @@ func TestPetArt(t *testing.T) {
 }
 
 const petCheck = `
-import { petSVG, STAGES, levelAt, petKind, heartSVG, AURA_COLORS } from './pets.js';
-import { POSES, RIG } from './pet-poses.js';
-import { HAT_ART, HAT_COLORS } from './deck-core.js';
+import { petSVG, AURA_COLORS } from './art/pets.js';
+import { heartSVG } from './art/hearts.js';
+import { POSES, RIG } from './art/petPoses.js';
+import { HAT_ART, HAT_COLORS } from './art/hats.js';
+import { STAGES, levelAt, petKind } from './rules/levels.js';
 const fail = (m) => { console.error(m); process.exitCode = 1; };
 // The same numbers as the service (internal/pets Threshold).
 if (levelAt(0) !== 0 || levelAt(1) !== 50000 || levelAt(5) !== 122070 || levelAt(40) !== 300926554) fail('levels differ from the service');

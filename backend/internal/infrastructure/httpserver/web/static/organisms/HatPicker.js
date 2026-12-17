@@ -7,7 +7,8 @@
 
 import { h, put } from '../atoms/dom.js';
 import { setSprite } from '../atoms/sprite.js';
-import { HAT_COLORS, HAT_SHAPES, HAT_COLOR_NAMES, tilde } from '../deck-core.js';
+import { HAT_COLORS, HAT_SHAPES, HAT_COLOR_NAMES } from '../art/hats.js';
+import { tilde } from '../rules/formats.js';
 
 export function HatPicker(props) {
   const el = h('div', { class: 'blk pad hatpick' });

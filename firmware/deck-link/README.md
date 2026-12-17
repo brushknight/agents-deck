@@ -123,7 +123,7 @@ title and options (key, label, primary). Helpers: `deck_tiles_find`, `deck_tiles
 
 While Agent pets is on (the deck's Settings, General), every agent has a pet (`Agent.pet`, in
 `FIELDS_TILE`) that the deck shows in place of its critter. `deck_pet.h` keeps one in 28 bytes and
-draws it as the web deck does (`pets.js`, `pet-poses.js`; [docs/pet-poses.md](../../docs/pet-poses.md)
+draws it as the web deck does (`art/pets.js`, `art/petPoses.js`; [docs/pet-poses.md](../../docs/pet-poses.md)
 is the spec): the egg (cracked once it has eaten 30k tokens, or ready to hatch), the baby, the kid and
 the grown-up, which strong, mighty and legend pets stay, with flames round them in pale yellow, blue
 or gold. A hungry pet has its mouth open; a weak grown-up lies down, brown; a hibernating pet sits in
@@ -156,7 +156,7 @@ see-through, so mix it with what's under it, or skip it on a screen that can't. 
 gives the wobble of an egg waiting to be seen. `deck_pet_look()` uses about 2.9 KB of its own scratch,
 so draw pets from one task.
 
-`test/host/pet_golden.h` holds every pose's cells over time as pets.js and pet-poses.js draw them
+`test/host/pet_golden.h` holds every pose's cells over time as art/pets.js and art/petPoses.js draw them
 (`tools/pet_golden.mjs` writes it); `test_pet` checks the kit against it, so a change to the art goes
 in both. `tools/pet_golden.mjs --json` writes the same frames for the Flutter deck
 (`testdata/ui/pet-golden.json`).

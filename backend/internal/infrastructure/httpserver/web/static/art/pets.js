@@ -6,8 +6,9 @@
 // inline styles (the page's CSP allows none). Draw it at a whole multiple of
 // its 20 x 17 viewBox (40, 60, 200 px wide) so every pixel stays crisp.
 
-import { HAT_ART, HAT_COLORS, WORKING_POSES } from './deck-core.js';
-import { posePet } from './pet-poses.js';
+import { HAT_ART, HAT_COLORS } from './hats.js';
+import { WORKING_POSES } from './critter.js';
+import { posePet } from './petPoses.js';
 
 // . empty · b body · d body shade · e eye · w shell / white · v shell shade
 // s spot (hat colour) · k crack / dark line · g ground · p prop (the pencil)
@@ -96,44 +97,8 @@ export const AURA_COLORS = Object.fromEntries(Object.entries(AURA).map(([k, v]) 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 const darker = (hex, f = 0.72) => `#${rgb(hex).map((v) => Math.round(v * f * 255).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
 
-export const STAGES = ['egg', 'baby', 'kid', 'grown', 'strong', 'mighty', 'legend'];
-export const STAGE_NAMES = { egg: 'Egg', baby: 'Baby', kid: 'Kid', grown: 'Grown-up', strong: 'Strong', mighty: 'Mighty', legend: 'Legend' };
-export const STAGE_LEVEL = { egg: 0, baby: 1, kid: 5, grown: 10, strong: 20, mighty: 30, legend: 40 };
+// An egg cracks once it has eaten this many tokens.
 const CRACK_AT = 30000;
-export const MAX_HEARTS = 4;
-export const MOOD_NAMES = { fed: 'fed', hungry: 'hungry', weak: 'weak', asleep: 'hibernating' };
-
-// The food that reaches level n, as the service counts it (internal/pets).
-// The levels can be changed in config.json, so they are worked out from the
-// pet's own numbers: a hatched pet's levelFrom and nextAt give the step, an
-// egg's nextAt the first level (its step is the default, 1.25).
-export function levelAt(n, pet) {
-  if (n < 1) return 0;
-  let first = 50000, step = 1.25;
-  const lv = pet?.level || 0;
-  if (lv >= 1 && pet.levelFrom > 0 && pet.nextAt > pet.levelFrom) {
-    step = pet.nextAt / pet.levelFrom;
-    first = pet.levelFrom / step ** (lv - 1);
-  } else if (pet?.nextAt > 0 && !lv) first = pet.nextAt;
-  return Math.round(first * step ** (n - 1));
-}
-// What it is: "Egg", "Kid", "Builder", "Strong Builder". Builder is the only
-// grown-up shape so far.
-export function petKind(pet) {
-  const s = pet?.stage || 'egg';
-  if (s === 'egg' || s === 'baby' || s === 'kid') return STAGE_NAMES[s];
-  return s === 'grown' ? 'Builder' : `${STAGE_NAMES[s]} Builder`;
-}
-
-// A pixel heart, full or empty.
-// onOrange: near-black hearts, the empty ones faint, as red won't read on
-// orange (the sidebar).
-export function heartSVG(full, onOrange = false) {
-  const d = ['.rr.rr.', 'rrrrrrr', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...']
-    .flatMap((row, y) => [...row].map((c, x) => (c === 'r' ? `M${x} ${y}h1v1h-1z` : ''))).join('');
-  const fill = onOrange ? `#0A0A0A"${full ? '' : ' opacity="0.25"'}` : `${full ? '#E8452B' : '#3B3A36'}"`;
-  return `<svg viewBox="0 0 7 6" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path d="${d}" fill="${fill}/></svg>`;
-}
 
 const key = (x, y) => `${x},${y}`;
 const at = (k) => k.split(',').map(Number);
@@ -342,7 +307,7 @@ function iceSVG(filled, waking) {
 }
 
 // petSVG: the pet as SVG markup. opts: pose (the critter's pose,
-// deck-core.js poseOf: the pet does it, pet-poses.js), bubble (false: the
+// rules/look.js poseOf: the pet does it, art/petPoses.js), bubble (false: the
 // pose without its bubble), hat (the agent's hat: only the egg's spots take
 // its colour; the pet wears its own pet.hat), idle (eyes shut, without a
 // pose), working (it bobs, without a pose), waking (the ice cracks off),

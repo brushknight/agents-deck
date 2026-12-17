@@ -1,9 +1,10 @@
 // The critter and the pet as SVG elements, drawn from the deck's own art
-// (deck-core.js, pets.js), cached by what they show.
+// (art/critter.js, art/pets.js), cached by what they show.
 
 import { NS } from './dom.js';
-import { spriteSVG, poseOf } from '../deck-core.js';
-import { petSVG } from '../pets.js';
+import { spriteSVG } from '../art/critter.js';
+import { petSVG } from '../art/pets.js';
+import { poseOf } from '../rules/look.js';
 
 // spriteNode: the deck's critter as an SVG element (parsed from the
 // deck's own drawing; the drawing holds no names or text from agents).
@@ -26,9 +27,9 @@ export function setSprite(el, pose, tool, hat, opts = {}) {
   el.replaceChildren(spriteNode(pose, tool, hat, opts));
 }
 
-// Agent pets (pets.js): an agent's pet in place of its critter, while
+// Agent pets (art/pets.js): an agent's pet in place of its critter, while
 // Agent pets is on (the service then sends each agent's "pet"). It does the
-// critter's poses (pet-poses.js), bubble and all.
+// critter's poses (art/petPoses.js), bubble and all.
 const petCache = new Map();
 export function petNode(pet, opts) {
   const k = JSON.stringify([pet.stage, pet.mood, pet.ate >= 30000, !!pet.ready, pet.hat?.shape, pet.hat?.color, opts.hat?.color, opts.pose || '', opts.bubble !== false, !!opts.glow,

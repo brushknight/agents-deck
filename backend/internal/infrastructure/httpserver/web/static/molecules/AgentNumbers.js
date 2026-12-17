@@ -10,7 +10,9 @@
 import { h, put } from '../atoms/dom.js';
 import { LimitRow } from './LimitRow.js';
 import { ago, whenText } from '../rules/time.js';
-import { fmtN, fmtCost, ctxPct, codexThread } from '../deck-core.js';
+import { fmtN, fmtCost } from '../rules/formats.js';
+import { ctxPct } from '../rules/words.js';
+import { codexThread } from '../rules/agent.js';
 
 const TICKS = 28;
 

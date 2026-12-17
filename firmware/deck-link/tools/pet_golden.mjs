@@ -1,8 +1,8 @@
 // Prints the expected looks for test/host/test_pet.c from the web deck's
-// pets.js and pet-poses.js, so the kit's pets (src/deck_pet.c) stay the
-// same pixels:
+// art/pets.js and art/petPoses.js, so the kit's pets (src/deck_pet.c) stay
+// the same pixels:
 //
-//   node tools/pet_golden.mjs [folder with pets.js] > test/host/pet_golden.h
+//   node tools/pet_golden.mjs [the web's static folder] > test/host/pet_golden.h
 //
 // Each line is one pet in one pose: its inputs and an FNV-1a hash of its
 // cells ("x,y,key;" in rows, top to bottom, left to right) at each of the
@@ -13,7 +13,9 @@
 //
 // writes the same pets in colour for the Flutter deck instead (its parity
 // test, clients/flutter/agents_ui/test/pet_parity_test.dart), and the hats
-// of deck-core.js. See testdata/ui/README.md.
+// of art/hats.js. See testdata/ui/README.md. (The two files' headers keep
+// the old file names, pets.js, pet-poses.js and deck-core.js, so they stay
+// byte for byte what the boards and the Flutter test read.)
 import { pathToFileURL } from 'node:url';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,9 +25,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const json = args.includes('--json');
 const dir = resolve(args.find((a) => !a.startsWith('--')) || resolve(here, '../../../backend/internal/infrastructure/httpserver/web/static'));
-const { petLook } = await import(pathToFileURL(`${dir}/pets.js`).href);
-const { posePet } = await import(pathToFileURL(`${dir}/pet-poses.js`).href);
-const { HAT_ART, WORKING_POSES } = await import(pathToFileURL(`${dir}/deck-core.js`).href);
+const { petLook } = await import(pathToFileURL(`${dir}/art/pets.js`).href);
+const { posePet } = await import(pathToFileURL(`${dir}/art/petPoses.js`).href);
+const { HAT_ART } = await import(pathToFileURL(`${dir}/art/hats.js`).href);
+const { WORKING_POSES } = await import(pathToFileURL(`${dir}/art/critter.js`).href);
 
 const STAGES = ['egg', 'baby', 'kid', 'grown', 'strong', 'mighty', 'legend'];
 const MOODS = ['fed', 'hungry', 'weak', 'asleep'];
@@ -70,7 +73,7 @@ function move(cls, ms, zz2) {
   return [vis, dx, dy];
 }
 
-// The hat's working frames on an art (pets.js hatFrames), as cell maps.
+// The hat's working frames on an art (art/pets.js hatFrames), as cell maps.
 const HAT_AT = { kid: [5, 7.5, true], builder: [3, 7.5, false], weak: [5, 8, false] };
 const HAT_KEY = { a: 'h', b: 'H', c: 'c', d: 'K' };
 function hatFrames(name, hat) {
@@ -150,15 +153,15 @@ const PETS = [
 // so a mismatch can be told apart without the grid.
 async function goldenJSON() {
   dimShows = true;
-  // pets.js keeps its colours to itself: load a copy with one export added,
-  // its imports pointed at the real files.
-  let src = readFileSync(`${dir}/pets.js`, 'utf8');
-  for (const f of ['deck-core.js', 'pet-poses.js']) {
-    if (!src.includes(`from './${f}'`)) throw new Error(`pets.js no longer imports ./${f}`);
-    src = src.replace(`from './${f}'`, `from '${pathToFileURL(`${dir}/${f}`).href}'`);
+  // art/pets.js keeps its colours to itself: load a copy with one export
+  // added, its imports pointed at the real files.
+  let src = readFileSync(`${dir}/art/pets.js`, 'utf8');
+  for (const f of ['hats.js', 'critter.js', 'petPoses.js']) {
+    if (!src.includes(`from './${f}'`)) throw new Error(`art/pets.js no longer imports ./${f}`);
+    src = src.replace(`from './${f}'`, `from '${pathToFileURL(`${dir}/art/${f}`).href}'`);
   }
   const pets = await import(`data:text/javascript;base64,${Buffer.from(`${src}\nexport { colours, darker };\n`).toString('base64')}`);
-  const { hatSVG, HAT_COLORS, HAT_SHAPES, HAT_COLOR_NAMES } = await import(pathToFileURL(`${dir}/deck-core.js`).href);
+  const { hatSVG, HAT_COLORS, HAT_SHAPES, HAT_COLOR_NAMES } = await import(pathToFileURL(`${dir}/art/hats.js`).href);
 
   const palette = new Map();
   const ix = (hex) => { if (!palette.has(hex)) palette.set(hex, palette.size); return palette.get(hex); };

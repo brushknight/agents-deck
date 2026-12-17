@@ -1,10 +1,10 @@
-// Agent pets do the critter's poses (deck-core.js spriteSVG): the same
+// Agent pets do the critter's poses (art/critter.js spriteSVG): the same
 // bubbles, props and motion classes (settings.css, the deck's critters), on
 // whole pixels of the pet's 16-pixel grid. RIG says where each pose anchors
 // on each art; docs/pet-poses.md is the spec the panel and board ports
 // follow. Pure functions, no DOM.
 
-import { GLYPH } from './deck-core.js';
+import { GLYPH } from './critter.js';
 
 // Per art, in grid cells (x to the right, y down; the art's rows are 0-13):
 // eyes [x, y, w, h] (left, right); mouth: the 2 x 2 hungry mouth's top-left;
