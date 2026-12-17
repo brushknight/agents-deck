@@ -16,3 +16,6 @@ export const tilde = (p) => (p || '').replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, 
 // say: a small count as a word (No, One... Ten), a number after that.
 const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 export const say = (n) => WORDS[n] || String(n);
+
+// pct: a share as a whole percent ("42%").
+export const pct = (n) => `${Math.round(n)}%`;

@@ -258,7 +258,32 @@ func TestLayers(t *testing.T) {
 			t.Errorf("settings.js still has %s: it is %s now", gone, owner)
 		}
 	}
-	for _, page := range []string{"general", "updates", "troubleshoot", "about"} {
+	// Agents, Start an agent, Telegram and Network are pages/ too, with
+	// what they share with the rest of settings.js in the layers below.
+	for gone, owner := range map[string]string{
+		"function drawAgents": "pages/AgentsPage.js", "function drawStart": "pages/StartPage.js",
+		"function drawTelegram": "pages/TelegramPage.js", "function drawNetwork": "pages/NetworkPage.js",
+		"function toolChip": "pages/AgentsPage.js", "function projectForm": "pages/AgentsPage.js", "function projectsSection": "pages/AgentsPage.js",
+		"function projectDay": "pages/AgentsPage.js", "function loadToday": "pages/AgentsPage.js", "S.projForm": "pages/AgentsPage.js",
+		"function mcpSection": "organisms/McpAccess.js", "const MCP_SCOPES": "organisms/McpAccess.js", "function cmdBlock": "organisms/McpAccess.js",
+		"function cpuSection": "organisms/CpuGuard.js", "function usingTheMost": "organisms/CpuGuard.js", "function scheduleRows": "organisms/CpuGuard.js",
+		"function weekPreview": "organisms/CpuGuard.js", "function cpuUserRow": "organisms/CpuGuard.js", "S.sched": "organisms/CpuGuard.js",
+		"function bluetoothNetwork": "pages/NetworkPage.js", "function phones": "pages/NetworkPage.js", "S.pairing": "pages/NetworkPage.js",
+		"function tgNewSec": "pages/TelegramPage.js", "function tgPickView": "pages/TelegramPage.js", "function tgChatRow": "pages/TelegramPage.js",
+		"function tgStates": "pages/TelegramPage.js", "function tgAsk": "pages/TelegramPage.js", "function tgChatsSec": "pages/TelegramPage.js",
+		"function tgUntil": "rules/telegram.js", "const tgChatName =": "rules/telegram.js", "const tgBot =": "rules/telegram.js",
+		"const tgDat =": "atoms/tgParts.js", "const tgActs =": "atoms/tgParts.js", "'tgmenu-list'": "molecules/MenuButton.js",
+		"function projectFace": "atoms/sprite.js", "const SCOPES": "rules/scopes.js", "const VIA =": "rules/links.js",
+		"function linkStates": "rules/links.js", "class: 'ldots', role: 'list'": "molecules/LinkDots.js", "const dot =": "atoms/icon.js",
+		"`pw-${d.id}`": "molecules/WifiForm.js", "'blk pad err'": "molecules/ErrorBox.js", "class: `note ": "atoms/Note.js",
+		"h('select'": "atoms/Select.js", "const hhmm": "rules/time.js", "const pct = (n)": "rules/formats.js", "const sameFolder": "rules/projects.js",
+		"icon('copy'": "atoms/CopyButton.js",
+	} {
+		if strings.Contains(string(js), gone) {
+			t.Errorf("settings.js still has %s: it is %s now", gone, owner)
+		}
+	}
+	for _, page := range []string{"general", "updates", "troubleshoot", "about", "agents", "start", "telegram", "network"} {
 		name := strings.ToUpper(page[:1]) + page[1:] + "Page"
 		if !regexp.MustCompile(`router\.add\('` + page + `', \{ body: '` + page + `-body', view: ` + page + `Page, props: ` + page + `Props,`).Match(js) {
 			t.Errorf("settings.js doesn't register %s with the router as pages/%s.js", page, name)

@@ -22,3 +22,16 @@ export function whenText(iso) {
   if (d - Date.now() < 6.5 * 86400000) return `${DAY3[d.getDay()]} ${hm}`;
   return `${d.getDate()} ${d.toLocaleString('en', { month: 'short' }).toLowerCase()}`;
 }
+
+// hhmm: a time of day, 24-hour ("18:00").
+export const hhmm = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+// whenAt: "18:00" today, "Tue 09:00" another day.
+export function whenAt(iso) {
+  const d = new Date(iso);
+  return d.toDateString() === new Date().toDateString() ? hhmm(d) : `${d.toLocaleDateString([], { weekday: 'short' })} ${hhmm(d)}`;
+}
+// whenShort: "18:00" today, "Tue" another day (the strip's CPU cell is narrow).
+export function whenShort(iso) {
+  const d = new Date(iso);
+  return d.toDateString() === new Date().toDateString() ? hhmm(d) : d.toLocaleDateString([], { weekday: 'short' });
+}

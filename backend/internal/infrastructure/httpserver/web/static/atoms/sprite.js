@@ -101,3 +101,10 @@ export function critter({ pose = 'hi', bot = false, hat = null, spin = false, bo
   }
   return h('span', { class: `spr${centre ? ' c' : ''}${spin ? ' spin' : ''}`, 'aria-hidden': 'true' }, g);
 }
+
+// projectFace: a project's critter, waving, in its hat (a bot for Codex).
+export function projectFace(p) {
+  const f = h('span', { class: 'face' });
+  f.append(critter({ pose: 'hi', bot: p.tool === 'codex', hat: p.hat || null, body: '#FF4D00', cut: '#141412', centre: true }));
+  return f;
+}
