@@ -26,8 +26,9 @@
 //   telegram    the Telegram here block (wide), drawn by the page
 //   fullHref    the agent's page (narrow)
 //   cmd         what it can do: focus, resume, interrupt, answer(promptId,
-//               key), prompt(body), cancelQueued(item), releaseQueue(button),
-//               handoff(account), dismiss(), hat(body), openPet(), close()
+//               key), prompt(body), cancelQueued(item), releaseQueue(),
+//               handoff(account), dismiss(), hat(body), openPet(), close();
+//               releaseQueue resolves once asked
 // Returns { el, update(props), answer(key), focus(), focusPet() }: answer
 // presses an answer by its key (1 to 9 on the keyboard) and says whether the
 // agent asks (so the key is taken); focus moves the focus to the agent's
