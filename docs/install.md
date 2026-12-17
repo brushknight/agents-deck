@@ -326,6 +326,10 @@ agentctl version
 agentctl update --check
 ```
 
+`log:` says where the running service's log goes: `agentd.log` in the data folder when it starts at
+login on macOS, the systemd journal on Linux (`journalctl --user -u agents-deck.service`), or the
+terminal when you run `agentctl serve` yourself.
+
 ## Upgrading from 0.1.1
 
 Install 0.2.0 over 0.1.1: you don't need to remove anything first. The new service uses the same data
