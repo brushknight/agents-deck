@@ -12,3 +12,4 @@ export const fmtN = (n) => {
 };
 export const fmtCost = (usd) => `$${(Number(usd) || 0).toFixed(2)}`;
 export const tilde = (p) => (p || '').replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, '~');
+export const pct = (n) => `${Math.round(n)}%`;

@@ -38,7 +38,7 @@ one of the concept's names. "(not built)" after an owner means it has no file ye
 | hat picker | `organisms/HatPicker.js` | `ui:organisms/hat_picker.dart` | `HatPicker, _hatPicker` | Pets-Hats, AD-01e |
 | pet view | `organisms/PetView.js` | `ui:organisms/pet_view.dart` | `PetView, _petView, _levelBox, _petTiles, _petNext, _petPath` | Pets-Page, Pets-Unlocks |
 | subagent rows | inside `organisms/AgentDetails.js` | `ui:molecules/subagent_rows.dart` | `SubagentRows, _SubagentLine, _Lead` | AppMapV4-deck-detail |
-| usage corner | `molecules/LimitRow.js` | `ui:organisms/usage_corner.dart` | `UsageCorner` | AppMapV4-home |
+| usage corner | `organisms/UsageCorner.js` | `ui:organisms/usage_corner.dart` | `UsageCorner` | AppMapV4-home |
 | usage rows | `molecules/LimitRow.js` | `ui:molecules/usage_row.dart` | `UsageRow, UsageContextRow, UsageOutLine, LimitRow` | AppMapV4-home |
 | back button | `atoms/LinkButton.js` | `ui:atoms/back_button.dart` | `BackButton, CardBackButton, _ChevronPainter, _back, _petBack` | Pets-Page |
 | eyebrow label | `atoms/Eyebrow.js` | `ui:atoms/eyebrow.dart` | `Eyebrow, _label, _pLabel` | AppMapNew-kit |
@@ -47,7 +47,7 @@ one of the concept's names. "(not built)" after an owner means it has no file ye
 | pairing card (desk panel setup) | none: the browser pairs on Network | `ui:organisms/pairing_card.dart` | `PairingCard, AgentsPairingCard` | AppMapV4-network |
 | deck grid | `organisms/DeckGrid.js` | `ui:organisms/deck_grid.dart` | `DeckGrid` | AppMapV4-deck |
 | free cell (an empty spot on the deck) | inside `organisms/DeckGrid.js` | `ui:atoms/empty_tile.dart` | `AgentsEmptyTile, EmptyTile` | AppMapV4-deck |
-| page bars (the deck's pages, the "Needs you" mark) | none: the browser shows one page | `ui:organisms/page_bars.dart` | `PageBars, _PageBars` | AppMapV4-home |
+| page bars (the deck's pages, the "Needs you" mark) | `organisms/PageBars.js` | `ui:organisms/page_bars.dart` | `PageBars, _PageBars` | AppMapV4-home |
 | deck frame (the pages, the bar row, the corner) | none | `ui:templates/deck_frame.dart` | `DeckFrame` | AppMapV4-home |
 | offline chip ("offline · retrying") | none yet | `ui:atoms/offline_chip.dart` | `OfflineChip` | |
 | command button | `atoms/Button.js` | `ui:atoms/agent_button.dart` | `AgentButton, ActionButton` | AppMapNew-kit |
@@ -74,23 +74,23 @@ UD01 to UD05). Line numbers are from that day; both columns are kept up to date 
 | agent details | `organisms/AgentDetails.js` `AgentDetails` (UD01: the sidebar and the page, narrow and wide) | `organisms/agent_details.dart` `AgentDetail` (UD02: the pets layout; with no pet the critter stands in) | once |
 | prompt panel | inside `organisms/AgentDetails.js`; the field is `molecules/PromptBox.js` | `organisms/prompt_panel.dart` `PromptPanel` | once |
 | answer options | inside `organisms/AgentDetails.js` | `molecules/answer_option.dart` `AnswerOption`, `AnswerList` | once |
-| agent tile | `tileIn` :1070 (deck, panel, map); `miniDeck` cells :1678; `freeSpot` :1121 | `organisms/agent_tile.dart` `AgentTile` | **twice** in web (`miniDeck`) |
-| agent face and mascot | `setFace` :973, `spriteNode` :920, `setSprite` :931, `petNode` :946, `setPet` :961, `critter()` :295, `tgFace` :4534, `cpuFace` :610, `projectFace` :2446, the face in `qrow` :1276 | `atoms/critter_sprite.dart` `CritterSprite` (its painter in `art/critter_art.dart`), `atoms/pet_sprite.dart` `PetSprite`, `molecules/agent_mascot.dart` `AgentMascot` and the usage corner's `CritterIcon` | **ten entry points** in web, **four** in Flutter |
+| agent tile | `organisms/AgentTile.js` `AgentTile` (deck, panel, map); `organisms/MiniDeck.js` cells; the free cell in `organisms/DeckGrid.js` | `organisms/agent_tile.dart` `AgentTile` | **twice** in web (`MiniDeck`) |
+| agent face and mascot | `atoms/AgentFace.js` `AgentFace`, `setFace`; `spriteNode` :920, `setSprite` :931, `petNode` :946, `setPet` :961, `critter()` :295, `tgFace` :4534, `cpuFace` :610, `projectFace` :2446, the face in `molecules/NeedsYouRow.js` | `atoms/critter_sprite.dart` `CritterSprite` (its painter in `art/critter_art.dart`), `atoms/pet_sprite.dart` `PetSprite`, `molecules/agent_mascot.dart` `AgentMascot` and the usage corner's `CritterIcon` | **ten entry points** in web, **four** in Flutter |
 | status words | `rules/words.js` `tileMeta`, `pillText`, `mapWord` (the map's `tipLook` takes its word from it) | `rules/status_words.dart` `agentMetaLine`, `agentPillLabel`, `toolVerb` | once per stack; `testdata/ui/words.json` checks both say the same |
 | needs you (the rule) | `rules/agent.js` `asksYou` (waiting or error: the orange count), `onNeedsYouScreen` (the grid); `testdata/ui/needs-you.json` checks both | `rules/needs_you.dart` `onNeedsYou`, `NeedsYou` (UF02) | once in web, a name for each rule |
-| needs you screen | `drawPanel` :1571 and the side column | `organisms/needs_you_grid.dart` `AttentionScreen` | once |
+| needs you screen | `pages/HomePage.js` (Panel view: `templates/PanelLayout.js`, `organisms/DeckGrid.js`, `PageBars.js`) and the side column (`organisms/NeedsYouList.js`) | `organisms/needs_you_grid.dart` `AttentionScreen` | once |
 | queue | `molecules/QueueList.js` `QueueList` | not built | once |
 | segmented bar | `meterEl` in `molecules/LimitRow.js`, the context ticks in `molecules/AgentNumbers.js`, `barFill` :2122 | `atoms/segment_bar.dart` `SegmentBar` (UD04: the context, a usage window, and `SegmentBar.ticks`; `TickBar` stays as its old name for the desk panel) | **three** in web |
 | level bar | `barFill` :2122 | `molecules/level_bar.dart` `LevelBar` | once |
 | hat picker | `organisms/HatPicker.js` `HatPicker` | `organisms/hat_picker.dart` `HatPicker` | once |
 | pet view | `fillPet` :2047 | `organisms/pet_view.dart` `PetView` | once ("What growing unlocks" is Flutter only) |
 | subagent rows | inside `organisms/AgentDetails.js` | `molecules/subagent_rows.dart` `SubagentRows` | once |
-| usage | `molecules/LimitRow.js` `LimitRow`, `usageSec` :1363 | `organisms/usage_corner.dart` `UsageCorner`, `molecules/usage_row.dart` `UsageContextRow`, `UsageOutLine` (which window each shows: `rules/usage.dart`) | once |
+| usage | `molecules/LimitRow.js` `LimitRow`, `organisms/UsageCorner.js` | `organisms/usage_corner.dart` `UsageCorner`, `molecules/usage_row.dart` `UsageContextRow`, `UsageOutLine` (which window each shows: `rules/usage.dart`) | once |
 | back button | links in each page | `atoms/back_button.dart` `CardBackButton` (the only one: Flutter has no other back button to merge) | once |
-| eyebrow label | `.eyebrow` in `head` :365, `rrow` :1288 and inline | `atoms/eyebrow.dart` `Eyebrow` | once |
+| eyebrow label | `.eyebrow` in `head` :365, `molecules/ReadyRow.js` and inline | `atoms/eyebrow.dart` `Eyebrow` | once |
 | card frame | `rcard`, and Telegram's own `tgCard` :4550 | `molecules/card_frame.dart` `CardFrame` (the rounded card); the card growing out of its tile is `templates/card_morph.dart` `CardMorph` | **twice** in web |
 | pairing card | Network `phones` :4179 and Telegram pairing :4616 (different things) | `organisms/pairing_card.dart` `AgentsPairingCard` (the setup address from `pages/deck_page.dart`); menu bar `NotRunningCard` (different things) | once each |
-| service status line | `drawTop` :564, `summaryStrip` :1373 | menu bar `organisms/status_line.dart` `StatusLine` (its words: `rules/status_parts.dart`; the pin and gear: `atoms/`) | once |
+| service status line | `drawTop` :564, `organisms/SummaryStrip.js` | menu bar `organisms/status_line.dart` `StatusLine` (its words: `rules/status_parts.dart`; the pin and gear: `atoms/`) | once |
 | service not running | none | menu bar `organisms/not_running_card.dart` `NotRunningCard` | once |
 | menu bar deck | none | menu bar `pages/menu_bar_page.dart` `MenuBarDeck` (hosts `AgentsApp(menuBar: true)`, the same deck as the desk panel) | once |
 | map | `map.js` `AgentMap` :975, `MapTip` :700 | none | once |

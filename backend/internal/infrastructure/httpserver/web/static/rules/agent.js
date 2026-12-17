@@ -61,3 +61,7 @@ export const inApp = (a) => !!a.app; // runs in another app (Orca, herdr): answe
 // The one label for raising an agent's terminal, the same on every deck (the
 // desk panel, the menu bar and the boards say it in lower case).
 export const openLabel = (a) => (codexThread(a) ? 'Open in Codex' : inApp(a) ? `Open in ${a.app}` : 'Open in terminal');
+
+// outUntil: when an agent whose account (or model) is out of usage can run
+// again; '' when it can run now.
+export const outUntil = (a) => (a.outUntil && new Date(a.outUntil) > Date.now() ? a.outUntil : '');

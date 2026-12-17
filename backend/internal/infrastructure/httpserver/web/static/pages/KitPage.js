@@ -16,6 +16,8 @@ import { AgentNumbers } from '../molecules/AgentNumbers.js';
 import { LimitRow } from '../molecules/LimitRow.js';
 import { PromptBox } from '../molecules/PromptBox.js';
 import { QueueList } from '../molecules/QueueList.js';
+import { NeedsYouRow } from '../molecules/NeedsYouRow.js';
+import { ReadyRow } from '../molecules/ReadyRow.js';
 import { HAT_SHAPES, HAT_COLOR_NAMES } from '../art/hats.js';
 import { STAGES } from '../rules/levels.js';
 
@@ -99,6 +101,12 @@ function molecules() {
     cell('QueueList: held', h('div', { class: 'kitorange' }, held.el)),
     cell('AgentNumbers', h('div', { class: 'kitorange' }, narrow.el)),
     cell('AgentNumbers: wide, out of usage', h('div', { class: 'kitorange' }, wide.el)),
+    cell('NeedsYouRow', h('div', { class: 'qlist' },
+      NeedsYouRow({ agent: { id: 'kit-a', title: 'checkout-api', tool: 'claude', status: 'waiting', waiting: { kind: 'permission', context: 'Bash · npm test' } }, href: '#kit', fx: {} }).el,
+      NeedsYouRow({ agent: { id: 'kit-b', title: 'docs-site', tool: 'codex', status: 'error', error: { message: 'exit 1' } }, href: '#kit', fx: {} }).el)),
+    cell('ReadyRow', h('div', { class: 'qlist' },
+      ReadyRow({ vis: icon('usb', 18, 1.8), eyebrow: 'New USB port', title: 'ESP32 board', href: '#kit' }).el,
+      ReadyRow({ vis: h('span', { class: 'mono p vv' }, '0.8.0'), eyebrow: 'Update', title: 'agents deck 0.8.0', href: '#kit' }).el)),
   );
 }
 
