@@ -1314,10 +1314,8 @@ static inline void pillLabel(const Agent& a, int64_t now, char* out, size_t cap)
 static inline void doingNow(const Agent& a, char* out, size_t cap) {
   switch (a.status) {
     case Status::Running: {
-      char verb[80];
-      metaLine(a, 0, verb, sizeof verb);           // "edit · 41% ctx": take the verb
-      char* dot = strstr(verb, DECK_DOT);
-      if (dot) *dot = '\0';
+      char buf[16];
+      const char* verb = toolVerb(a.actTool, buf, sizeof buf);   // "edit", the tile's word
       if (a.actDetail[0]) {
         const char* base = strrchr(a.actDetail, '/');
         snprintf(out, cap, "%s" DECK_DOT "%s", verb, base && base[1] ? base + 1 : a.actDetail);

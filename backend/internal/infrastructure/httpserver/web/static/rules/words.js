@@ -1,6 +1,6 @@
 // The status words: a tile's second line, the status pill and the map
 // tooltip's word. Pure functions, no DOM; the clock comes in as nowMs (the
-// page passes deck-core.js now(), the server's clock). The Flutter deck says
+// page passes rules/clock.js now(), the server's clock). The Flutter deck says
 // the same words (rules/status_words.dart), and so do the boards
 // (firmware/panel-core deck_ui.h); testdata/ui/words.json holds what each
 // fixture agent shows, and both stacks' tests check against it.

@@ -1,5 +1,5 @@
-// The pet goldens are up to date with the web's pixel art: pets.js,
-// pet-poses.js and the hats in deck-core.js. firmware/deck-link/tools/pet_golden.mjs
+// The pet goldens are up to date with the web's pixel art: art/pets.js,
+// art/petPoses.js and art/hats.js. firmware/deck-link/tools/pet_golden.mjs
 // writes both from them:
 //   testdata/ui/pet-golden.json         the Flutter deck's parity test reads it
 //   firmware/deck-link/test/host/pet_golden.h   the board kit's pet test reads it

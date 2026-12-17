@@ -1,5 +1,5 @@
-/* Host tests for deck_pet: the looks match the web deck's pets.js and
- * pet-poses.js cell for cell in every pose over time (pet_golden.h, from
+/* Host tests for deck_pet: the looks match the web deck's art/pets.js and
+ * art/petPoses.js cell for cell in every pose over time (pet_golden.h, from
  * tools/pet_golden.mjs), the state from Deck Link, the stroke, the flames,
  * the drawing (colours, layers, scale, the ice), the reach and the bounds.
  * Build with make. */

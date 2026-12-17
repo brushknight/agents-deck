@@ -21,7 +21,7 @@ From the bottom up:
 | layer | holds | may import | never |
 |---|---|---|---|
 | `tokens` | colours, type, spacing, radius, motion | nothing | |
-| `art` (web: `lib/deck`) | pixel art: critter, hats, pets, poses | `tokens` | widget state, the network |
+| `art` | pixel art: critter, hats, pets, poses | `tokens` | widget state, the network |
 | `data` | the model, queries, commands, the event stream, the fake | other `data` | widgets or the DOM, `tokens`, `rules` |
 | `rules` | pure functions on the model: status words, needs you, looks, levels as the API gives them | `tokens`, the model (`data/model`) | widgets or the DOM, the network |
 | `atoms` | one visual thing: props in, local UI state at most | `tokens`, `art`, `rules`, the model | molecules and up, the rest of `data` |
@@ -57,7 +57,7 @@ with a fake and no network.
 | folder | the layer: `lib/src/atoms/` | the layer: `static/atoms/` |
 | a component's file | `snake_case.dart`, after the widget: `segment_bar.dart` holds `SegmentBar` | `PascalCase.js`, after the component: `SegmentMeter.js` exports `SegmentMeter` |
 | a component | a widget class, `PascalCase` | a function `PascalCase(props)`; see "Web: plain ES modules" |
-| rules and data | `snake_case.dart`: `status_words.dart` | `camelCase.js`: `rules/status.js`, `data/queries.js` |
+| rules, art and data | `snake_case.dart`: `status_words.dart` | `camelCase.js`: `rules/words.js`, `art/petPoses.js`, `data/queries.js` |
 | a helper file in `atoms/` | | `camelCase.js` when it holds helpers, not one component: `dom.js` (`h`, `put`), `icon.js`, `sprite.js`, `swatch.js` |
 | a query | a method on `DeckQueries`: `snapshot`, `liveSessions` | a function in `data/queries.js`, named for what it reads: `agentQueue`, `job` |
 | a command | a method on `DeckCommands`: `answer`, `setHat` | a function in `data/commands.js`, a verb: `agentAnswer`, `queueCancel` |
@@ -203,10 +203,11 @@ file, and the port becomes a translation, not a redesign.
 ```
 backend/internal/infrastructure/httpserver/web/static/
   tokens/     tokens.css (generated), base.css (the fonts, the reset, the body, the type)
-  lib/deck/   deck-core.js, pets.js, pet-poses.js (the art layer)
+  art/        critter.js, hats.js, pets.js, petPoses.js, hearts.js (pixel art as SVG markup)
   lib/map/    map.js, map-router.js
   data/       client.js (the one fetch), events.js (the event streams), queries.js, commands.js
-  rules/      status.js, needsYou.js, look.js
+  rules/      words.js (status words), agent.js (needs you, an agent's words), look.js (its pose),
+              levels.js (a pet's stages and levels), clock.js (the server's clock), formats.js, time.js
   atoms/  molecules/  organisms/  templates/  pages/
 ```
 
@@ -214,13 +215,13 @@ What has moved so far: the agent details (`organisms/AgentDetails.js`, the first
 the sidebar and the agent's page) and what it needs: `atoms/` (`dom.js`, the DOM builders; `icon.js`;
 `sprite.js`, the critter and the pet; `swatch.js`, an account's colour; `TwoStepButton.js`),
 `molecules/` (`QueueList.js`, `PromptBox.js`, `AgentNumbers.js`, `LimitRow.js`),
-`organisms/HatPicker.js` and `rules/` (`agent.js`, `time.js`, `words.js`). Every request goes through
+`organisms/HatPicker.js`, `rules/` and `art/` (the tree above). Every request goes through
 `data/`: `client.js` sends them (and tells the page when the service stops answering or the session
 ends), `queries.js` holds the reads, `commands.js` the writes, and `events.js` the two event streams
 (`/v1/events`: state, traffic, map; `/admin/v1/events`: system, telegram, job), which the page
-subscribes to. `pages/KitPage.js` is the kit (see "Proof for UI pull requests"). The art is still at
-the top of `static/` (`deck-core.js`, `pets.js`, `pet-poses.js`), and so is the rest of the page in
-`settings.js`, which imports the moved files. They load as native ES modules
+subscribes to. `pages/KitPage.js` is the kit (see "Proof for UI pull requests"). The rest of the page
+is still at the top of `static/` in `settings.js` (and the map in `map.js`, `map-router.js`), which
+imports the moved files. They load as native ES modules
 (`<script type="module">`), served as `text/javascript` under the dashboard's CSP.
 
 `settings.html` links the stylesheets in this order, since the CSP allows no style element:
@@ -299,8 +300,7 @@ script in `static/`, comments left out, and checks:
 
 - every import, with names or without (`import './x.js'`), in either quote style and over several
   lines, is relative with its `.js`; a file in a layer folder imports only what its layer may (the
-  table above; the art at the top of `static/` counts as `art`, so `rules/` may not import it), never
-  `settings.js`; no script uses `import()`;
+  table above, so `rules/` may not import `art/`), never `settings.js`; no script uses `import()`;
 - only `data/` talks to the service, in any script: `fetch` only in `data/client.js`, `EventSource`
   only in `data/events.js`, no `XMLHttpRequest`, `WebSocket` or `sendBeacon` anywhere else;
 - no file in a layer folder touches `window`, `globalThis`, `location`, `localStorage`,
@@ -384,13 +384,16 @@ The web dashboard and the Flutter deck say the same status words: `rules/words.j
 `pillText`, and `mapWord` for the map's tooltip) and `rules/status_words.dart` (`agentMetaLine`,
 `agentPillLabel`). `testdata/ui/words.json` holds what each agent in `testdata/ui/agents.json` shows,
 and a Node test (`clients/web/unit`) and a Dart test (`status_words_test.dart`) check both stacks
-against it. A change to a status word changes both stacks, the boards' copy
-(`firmware/panel-core/src/deck_ui.h`) and `words.json` in one pull request (see
-`testdata/ui/README.md`).
+against it; `firmware/panel-core/tests/test_words.cpp` checks the boards' copy
+(`firmware/panel-core/src/deck_ui.h`, and the card pills in `layout_big.h` and `layout_square.h`)
+against it too, with a list of what the boards can't say. A change to a status word changes both
+stacks, the boards' copy and `words.json` in one pull request (see `testdata/ui/README.md`).
+`testdata/ui/needs-you.json` holds who asks you (`asksYou`) and who is on the "Needs you" screen
+(`onNeedsYouScreen`, both in `rules/agent.js`) for the same agents, checked by a Node test.
 
 ## Pixel art in both stacks
 
-The pets and hats are drawn twice: `pets.js`, `pet-poses.js` and the hats in `deck-core.js` for the
+The pets and hats are drawn twice: `art/pets.js`, `art/petPoses.js` and `art/hats.js` for the
 browser, `art/pet_art.dart`, `art/pet_poses.dart` and `art/hats.dart` for Flutter (and a third time in C for the
 boards). `firmware/deck-link/tools/pet_golden.mjs` hashes every frame the browser draws into
 `testdata/ui/pet-golden.json`: each stage, egg, mood and pose, bare-headed and in every hat, every hat

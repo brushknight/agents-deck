@@ -4,7 +4,7 @@
 
 /* Plain C that also builds as C++ (sim/render.cpp in panel-core includes it). */
 
-/* ---- the art (pets.js ART, row for row), in deck_pet_art_t order -----------
+/* ---- the art (art/pets.js ART, row for row), in deck_pet_art_t order -----------
  * . empty · b body · d body shade · e eye · w shell · v shell shade
  * s spot (hat colour) · k crack / dark line · g ground · p prop (the pencil) */
 #define ROWS 14
@@ -41,7 +41,7 @@ static const char *const art_rows[][ROWS] = {
 	},
 };
 
-/* Where the hat sits (pets.js HAT_AT): the body's top row, twice its centre
+/* Where the hat sits (art/pets.js HAT_AT): the body's top row, twice its centre
  * column, and whether it takes the small cut. */
 typedef struct { int8_t top, cx2; bool small; } hat_at_t;
 static const hat_at_t hat_at[] = {
@@ -51,7 +51,7 @@ static const hat_at_t hat_at[] = {
 	{5, 16, false},                              /* weak */
 };
 
-/* The deck's hats (deck-core.js HAT_ART: the critter's frames; sprites.h
+/* The deck's hats (art/hats.js HAT_ART: the critter's frames; sprites.h
  * kHats), the still one and the ones a working hat cycles through, ms each.
  * a = hat colour, b = shade, c = highlight, d = near-black. */
 typedef struct {
@@ -129,7 +129,7 @@ static const hat_frame_t hats_still[13] = {
 #define HAT_HEADPHONES 8
 #define HAT_HORNS 13 /* devil horns: pets only */
 
-/* Smaller cuts of the hats, for the kid (pets.js SMALL_HATS), same order. */
+/* Smaller cuts of the hats, for the kid (art/pets.js SMALL_HATS), same order. */
 static const char *const small_hats[13][4] = {
 	{".aaaa.", "aacaaa", "bbbbbbb"},          /* hard hat */
 	{"..aaaa.", ".aaaaca", "bbbbbbbb"},       /* cap */
@@ -146,7 +146,7 @@ static const char *const small_hats[13][4] = {
 	{".aaaaaa.", "acacacac"},                 /* bandana */
 };
 
-/* Devil horns on the head (pets.js HORNS): every third cell in the shade. */
+/* Devil horns on the head (art/pets.js HORNS): every third cell in the shade. */
 static const int8_t horns[][6][2] = {
 	{{3, 3}, {3, 4}, {4, 4}, {12, 3}, {12, 4}, {11, 4}},  /* kid */
 	{{2, 1}, {2, 2}, {3, 2}, {13, 1}, {13, 2}, {12, 2}},  /* builder */
@@ -155,13 +155,13 @@ static const int8_t horns[][6][2] = {
 
 static const char *const hat_shapes[] = DECK_PET_HAT_SHAPES;
 static const char *const hat_colors[] = DECK_PET_HAT_COLORS;
-/* {main, shade} per colour (deck-core.js HAT_COLORS). */
+/* {main, shade} per colour (art/hats.js HAT_COLORS). */
 static const uint32_t hat_rgb[DECK_PET_HAT_COLOR_COUNT][2] = {
 	{0x4FB3A6, 0x2F7F75}, {0x6F8FD8, 0x4A63A3}, {0xE8B94A, 0xB08429}, {0x6DBE6A, 0x468A44},
 	{0xA68BD8, 0x7660A6}, {0xE58BB0, 0xB05E80}, {0x5EC4D6, 0x3A8E9C}, {0xE8E4DC, 0xA8A39A},
 };
 
-/* The flames per stage (pets.js AURA): colour, and the tongues' heights. */
+/* The flames per stage (art/pets.js AURA): colour, and the tongues' heights. */
 typedef struct { uint32_t rgb; uint8_t n; int8_t h[7]; } aura_t;
 static const aura_t auras[] = {
 	{0, 0, {0}},
@@ -175,7 +175,7 @@ static const aura_t auras[] = {
 #define ICE 0x8FD0F2
 #define ICE_EDGE 0xDFF4FF
 
-/* ---- the rig (docs/pet-poses.md, pet-poses.js RIG) ------------------------- */
+/* ---- the rig (docs/pet-poses.md, art/petPoses.js RIG) ------------------------- */
 
 typedef struct {
 	bool eyes_on;
@@ -246,7 +246,7 @@ static bool motion(int m, uint32_t ms, int *dx, int *dy)
 	}
 }
 
-/* ---- the poses (pet-poses.js POSES) ----------------------------------------- */
+/* ---- the poses (art/petPoses.js POSES) ----------------------------------------- */
 
 enum { E_KEEP, E_UP, E_GLANCE, E_SCAN, E_SHUT, E_HAPPY, E_X, E_STRAIN, E_DOT };
 enum { A_NONE, A_DOWN, A_MID, A_UP, A_SWING };
@@ -283,7 +283,7 @@ static bool working(uint8_t pose)
 	return pose >= DECK_PET_POSE_THINK && pose <= DECK_PET_POSE_RUN;
 }
 
-/* The bubbles (pet-poses.js BUBBLES, deck-core.js GLYPH): rows, offset in the
+/* The bubbles (art/petPoses.js BUBBLES, art/critter.js GLYPH): rows, offset in the
  * bubble box, motion, key. */
 typedef struct { const char *const *rows; uint8_t n; int8_t x, y; uint8_t m; char key; } glyph_t;
 static const char *const G_DOT[] = {"#"};
@@ -518,7 +518,7 @@ bool deck_pet_flame_at(const deck_pet_look_t *look, int x, int y)
 	return bit_at(look->flame, x, y);
 }
 
-/* ---- the still look (pets.js petLook) ---------------------------------------- */
+/* ---- the still look (art/pets.js petLook) ---------------------------------------- */
 
 /* Python's round of n / 2 (halves to even), as the design was drawn with it. */
 static int round_half(int n)
@@ -529,7 +529,7 @@ static int round_half(int n)
 	return f % 2 ? f + 1 : f;
 }
 
-/* pets.js HAT_KEY: a/b/c/d become h (hat colour), H (shade), c, K. */
+/* art/pets.js HAT_KEY: a/b/c/d become h (hat colour), H (shade), c, K. */
 static char hat_key(char ch)
 {
 	switch (ch) {
@@ -673,7 +673,7 @@ static int arm_x(int y, int side)
 	return side ? r + 1 : l - 1;
 }
 
-/* Cells of one eye [x, y, w, h] drawn as kind (pet-poses.js eyeCells); side 0 is the left. */
+/* Cells of one eye [x, y, w, h] drawn as kind (art/petPoses.js eyeCells); side 0 is the left. */
 static int eye_cells(const int8_t *e, int kind, int side, int8_t out[][2])
 {
 	const int x = e[0], y = e[1], w = e[2], h = e[3], t = h >= 2 ? y : y - 1;
@@ -714,7 +714,7 @@ static int eye_cells(const int8_t *e, int kind, int side, int8_t out[][2])
 	return n;
 }
 
-/* The flames round a strong, mighty or legend pet (pets.js auraSVG), from
+/* The flames round a strong, mighty or legend pet (art/pets.js auraSVG), from
  * the still pet in base_g, moved with the pet's group (dx, dy) at ms: the
  * still layer, the second layer for the second half of 1.8 s, the sparks
  * rising a cell a step and the legend's stars twinkling. */
@@ -804,7 +804,7 @@ static void flames(deck_pet_look_t *l, uint32_t ms, int dx, int dy)
 	}
 }
 
-/* The darker shade of an exited pet's hat (pets.js darker, 0.72). */
+/* The darker shade of an exited pet's hat (art/pets.js darker, 0.72). */
 static uint32_t darker(uint32_t rgb)
 {
 	uint32_t out = 0;
@@ -884,7 +884,7 @@ void deck_pet_look(deck_pet_look_t *look, const deck_pet_t *pet, const deck_pet_
 	look->ice_x0 = (int8_t)(bx0 - 1), look->ice_x1 = (int8_t)(bx1 + 1);
 	look->ice_y0 = (int8_t)(by0 - 1), look->ice_y1 = (int8_t)(by1 + 1);
 
-	/* The pose (pet-poses.js posePet). */
+	/* The pose (art/petPoses.js posePet). */
 	const pose_t *sp = &poses[pose_id];
 	const rig_t *rig = &rigs[art];
 	const bool bubble_only = asleep && (pose_id == DECK_PET_POSE_WAIT || pose_id == DECK_PET_POSE_ERR);

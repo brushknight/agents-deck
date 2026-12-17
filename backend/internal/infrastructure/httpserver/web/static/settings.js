@@ -2,16 +2,21 @@
 // (/admin/v1, docs/protocol.md): the same calls the CLI makes. Plain DOM, no
 // innerHTML: names and messages from the service are always text.
 
-import { setSkew, now, rel, tilde, ctxPct, verb, poseOf, codexThread, hungry, tileMeta, HAT_ART, HAT_COLORS, HAT_COLOR_NAMES, BOT_BODY } from './deck-core.js';
+import { setSkew, now, rel } from './rules/clock.js';
+import { tilde } from './rules/formats.js';
+import { poseOf } from './rules/look.js';
+import { HAT_ART, HAT_COLORS, HAT_COLOR_NAMES } from './art/hats.js';
+import { BOT_BODY } from './art/critter.js';
 import { AgentMap, dim, dimDrawing } from './map.js';
-import { heartSVG, petKind, levelAt, STAGES, STAGE_NAMES, STAGE_LEVEL, MOOD_NAMES, MAX_HEARTS } from './pets.js';
+import { heartSVG } from './art/hearts.js';
+import { petKind, levelAt, STAGES, STAGE_NAMES, STAGE_LEVEL, MOOD_NAMES, MAX_HEARTS } from './rules/levels.js';
 import { h, sv, put, svgNode } from './atoms/dom.js';
 import { icon } from './atoms/icon.js';
 import { setSprite, petNode, setPet as drawPet } from './atoms/sprite.js';
 import { LimitRow } from './molecules/LimitRow.js';
-import { TOOL_NAMES, agentName, askOf, asksYou } from './rules/agent.js';
+import { TOOL_NAMES, agentName, askOf, asksYou, hungry, onNeedsYouScreen, codexThread } from './rules/agent.js';
 import { acctColor } from './atoms/swatch.js';
-import { plural, cap } from './rules/words.js';
+import { plural, cap, ctxPct, verb, tileMeta } from './rules/words.js';
 import { ago, whenText } from './rules/time.js';
 import { AgentDetails } from './organisms/AgentDetails.js';
 import { KitPage } from './pages/KitPage.js';
@@ -793,7 +798,7 @@ function setFolded(on) {
 // Home is the deck: the agents as tiles in pages of 16 (the wall panel's
 // 4 × 4), what needs you and what is ready for you. A tile opens the agent;
 // a free spot starts one. The tiles follow the service's live state
-// (/v1/events), drawn with the deck's own critters (deck-core.js).
+// (/v1/events), drawn with the deck's own critters (art/critter.js).
 
 const SPOTS = 16;
 const TOOL_COLORS = { claude: '#C98B6B', codex: '#4FB3A6' };
@@ -890,7 +895,7 @@ function tileIn(a, cache, deckDrag) {
   const cls = tileClass(a);
   const ready = !!a.pet?.ready && cls !== 'wait' && cls !== 'err';
   const out = outUntil(a) && cls !== 'wait' ? outUntil(a) : '';
-  const meta = ready ? 'ready to hatch' : out ? `out · ${whenText(out)}` : tileMeta(a);
+  const meta = ready ? 'ready to hatch' : out ? `out · ${whenText(out)}` : tileMeta(a, now());
   const pct = a.status === 'running' && !out ? ctxPct(a) : 0;
   const queued = a.queued || 0;
   const sig = `${cls}|${agentName(a)}|${meta}|${pct}|${chipColor(a)}|${queued}|${a.id === S.arg ? 'cur' : ''}|${out}`;
@@ -1262,7 +1267,6 @@ function pageArrows(btns, count, min = 0) {
 // hungry, each in the spot the service gave it (attentionSlot), or in deck
 // order from a service that gives none.
 const NEEDS = -1;
-const onNeedsYouScreen = (a) => ['starting', 'running', 'waiting'].includes(a.status) || hungry(a);
 function needsYouSpots() {
   const spots = Array(SPOTS).fill(null);
   let placed = 0;

@@ -30,7 +30,7 @@ one of the concept's names. "(not built)" after an owner means it has no file ye
 | agent face and mascot | `atoms/AgentFace.js` | `ui:molecules/agent_mascot.dart` | `AgentMascot, AgentFace, _petZone, _PetDesignBox, _CritterIcon` | AppMapV4-faces-spec, Pets-Page |
 | status words | `rules/words.js` | `ui:rules/status_words.dart` | `agentMetaLine, agentPillLabel, toolVerb` | the owner's pick per case (frontend audit 4.3) |
 | status pill | `atoms/StatusPill.js` | `ui:atoms/status_pill.dart` | `StatusPill` | AppMapV4-deck-detail |
-| needs you (the rule) | `rules/needsYou.js` | `ui:rules/needs_you.dart` | `NeedsYou, onNeedsYou, wantsAttention` | AppMap-11 |
+| needs you (the rule) | `rules/agent.js` | `ui:rules/needs_you.dart` | `NeedsYou, onNeedsYou, wantsAttention` | AppMap-11 |
 | needs you screen | `organisms/NeedsYouList.js`, `templates/PanelLayout.js` | `ui:organisms/needs_you_grid.dart` | `NeedsYouGrid, AttentionScreen` | AppMap-11, AppMap-17 |
 | queue | `molecules/QueueList.js` | `ui:molecules/queue_list.dart` (not built) | `QueueList, *Queue*, _queue*` | TG2-02-agent |
 | segmented bar | `atoms/SegmentMeter.js` | `ui:atoms/segment_bar.dart` | `SegmentBar, SegmentMeter, TickBar, _TicksPainter, _ContextSegments, _Segments` | Sidebar-Proposal |
@@ -77,7 +77,7 @@ UD01 to UD05). Line numbers are from that day; both columns are kept up to date 
 | agent tile | `tileIn` :1070 (deck, panel, map); `miniDeck` cells :1678; `freeSpot` :1121 | `organisms/agent_tile.dart` `AgentTile` | **twice** in web (`miniDeck`) |
 | agent face and mascot | `setFace` :973, `spriteNode` :920, `setSprite` :931, `petNode` :946, `setPet` :961, `critter()` :295, `tgFace` :4534, `cpuFace` :610, `projectFace` :2446, the face in `qrow` :1276 | `atoms/critter_sprite.dart` `CritterSprite` (its painter in `art/critter_art.dart`), `atoms/pet_sprite.dart` `PetSprite`, `molecules/agent_mascot.dart` `AgentMascot` and the usage corner's `CritterIcon` | **ten entry points** in web, **four** in Flutter |
 | status words | `rules/words.js` `tileMeta`, `pillText`, `mapWord` (the map's `tipLook` takes its word from it) | `rules/status_words.dart` `agentMetaLine`, `agentPillLabel`, `toolVerb` | once per stack; `testdata/ui/words.json` checks both say the same |
-| needs you (the rule) | `rules/agent.js` `asksYou` (waiting or error: the orange count); `settings.js` `onNeedsYouScreen` (the grid) | `rules/needs_you.dart` `onNeedsYou`, `NeedsYou` (UF02) | once in web, a name for each rule |
+| needs you (the rule) | `rules/agent.js` `asksYou` (waiting or error: the orange count), `onNeedsYouScreen` (the grid); `testdata/ui/needs-you.json` checks both | `rules/needs_you.dart` `onNeedsYou`, `NeedsYou` (UF02) | once in web, a name for each rule |
 | needs you screen | `drawPanel` :1571 and the side column | `organisms/needs_you_grid.dart` `AttentionScreen` | once |
 | queue | `molecules/QueueList.js` `QueueList` | not built | once |
 | segmented bar | `meterEl` in `molecules/LimitRow.js`, the context ticks in `molecules/AgentNumbers.js`, `barFill` :2122 | `atoms/segment_bar.dart` `SegmentBar` (UD04: the context, a usage window, and `SegmentBar.ticks`; `TickBar` stays as its old name for the desk panel) | **three** in web |

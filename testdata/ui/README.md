@@ -7,23 +7,32 @@ the status pill, and on the web map the tooltip's word. These files hold them fo
 |---|---|
 | `agents.json` | a `GET /v1/state` with one agent per case: every status, each kind of prompt (permission with and without context, question with and without options, free text), hungry, lost, resumable, subagents, idle and exited at several ages, error with and without a message, starting, and a status the deck doesn't know yet. `server.time` is the fixed "now". Names are made up. |
 | `words.json` | for each agent, its tile line (`tile`), its pill (`pill`) and the web map's tooltip (`mapTip`: its state, word and line; `null` where the map shows none) |
+| `needs-you.json` | for each agent, whether it asks you (`asksYou`: the orange count), whether it is on the "Needs you" screen (`onNeedsYouScreen`), and for one that asks, the short question its row shows (`ask`) |
 
-Two tests check that the code says exactly this:
+Three tests check that the code says exactly this:
 
 - web: `node --test clients/web/unit/*.test.mjs` (plain Node, no packages; runs in the `web` job in CI)
   checks `tileMeta`, `pillText` (`static/rules/words.js`) and the map's `tipLook`
 - Flutter: `flutter test test/status_words_test.dart` in `clients/flutter/agents_ui` checks
   `agentMetaLine` and `agentPillLabel` (`lib/src/rules/status_words.dart`) against the same `tile` and
   `pill`, so both stacks say the same thing word for word
+- boards: `firmware/panel-core/tests/run.sh` (`tests/test_words.cpp`) sends each agent through
+  `sim/fixture.h` as the deck would, and checks the tile line (`metaLine` in `src/deck_ui.h`) and the
+  card pills (`src/layout_big.h`, `src/layout_square.h`) against `tile` and `pill`. What a board can't
+  say (an unknown status: Deck Link sends an enum) or says in its own shorter way (the square card's
+  pill) is listed in `kGaps` there; that list only shrinks
 
-To change a word, change it in both stacks (and in `firmware/panel-core/src/deck_ui.h` for the boards),
+The web's needs-you rules (`static/rules/agent.js`) are checked against `needs-you.json` by the same
+`node --test` run.
+
+To change a word, change it in both stacks and in `firmware/panel-core/src/deck_ui.h` for the boards,
 write the file again with `UPDATE_WORDS=1 node --test clients/web/unit/*.test.mjs`, and check the Dart
-test passes against it.
+and board tests pass against it (`UPDATE_NEEDS_YOU=1` writes `needs-you.json` the same way).
 
 ## Pet and hat pixels
 
 `pet-golden.json` is written by `firmware/deck-link/tools/pet_golden.mjs --json` from the web's
-`pets.js`, `pet-poses.js` and `deck-core.js`: a hash of every frame the web draws, so the Flutter deck
+`art/pets.js`, `art/petPoses.js` and `art/hats.js`: a hash of every frame the web draws, so the Flutter deck
 can check its copy of the art cell for cell.
 
 - `pets`: each stage (the egg whole, cracked and ready), mood and pose, bare-headed; every hat (and the
@@ -33,7 +42,7 @@ can check its copy of the art cell for cell.
   with the black stroke round them (the aura and the ice are left out, and a cell the web only dims
   counts as shown).
 - `hats`: every hat on its own, in every colour, on the critter and on the onigiri: its still version
-  and each working frame (`hatSVG` in `deck-core.js`).
+  and each working frame (`hatSVG` in `art/hats.js`).
 - `box` and `pal` describe a case's first frame: where its cells sit (x, y, width, height) and which
   colours of `palette` it uses, so a mismatch can be told apart without the grid.
 

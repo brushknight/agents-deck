@@ -16,8 +16,8 @@ import { AgentNumbers } from '../molecules/AgentNumbers.js';
 import { LimitRow } from '../molecules/LimitRow.js';
 import { PromptBox } from '../molecules/PromptBox.js';
 import { QueueList } from '../molecules/QueueList.js';
-import { HAT_SHAPES, HAT_COLOR_NAMES } from '../deck-core.js';
-import { STAGES } from '../pets.js';
+import { HAT_SHAPES, HAT_COLOR_NAMES } from '../art/hats.js';
+import { STAGES } from '../rules/levels.js';
 
 const ICONS = ['usb', 'wifi', 'bluetooth', 'offline', 'plus', 'x', 'check', 'copy', 'key', 'magic', 'lock', 'phone', 'panel', 'board',
   'back', 'restart', 'out', 'eye', 'reply', 'auto', 'power', 'gauge', 'send', 'link', 'down', 'user', 'shield', 'ban', 'warn', 'users'];

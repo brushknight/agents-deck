@@ -42,10 +42,13 @@ import { PromptBox } from '../molecules/PromptBox.js';
 import { QueueList } from '../molecules/QueueList.js';
 import { AgentNumbers } from '../molecules/AgentNumbers.js';
 import { HatPicker } from './HatPicker.js';
-import { TOOL_NAMES, agentName, askOf, askLabel } from '../rules/agent.js';
-import { plural, cap } from '../rules/words.js';
-import { fmtN, rel, ageMin, lastShown, verb, poseOf, codexThread, watched, inApp, openLabel, subsOnly } from '../deck-core.js';
-import { heartSVG, STAGE_NAMES, MAX_HEARTS } from '../pets.js';
+import { TOOL_NAMES, agentName, askOf, askLabel, lastShown, codexThread, watched, inApp, openLabel } from '../rules/agent.js';
+import { plural, cap, verb, subsOnly } from '../rules/words.js';
+import { rel, ageMin } from '../rules/clock.js';
+import { fmtN } from '../rules/formats.js';
+import { poseOf } from '../rules/look.js';
+import { STAGE_NAMES, MAX_HEARTS } from '../rules/levels.js';
+import { heartSVG } from '../art/hearts.js';
 
 // note: one line under the actions that says what happened.
 function say(note, text, bad) { note.textContent = text; note.classList.toggle('err', !!bad); }

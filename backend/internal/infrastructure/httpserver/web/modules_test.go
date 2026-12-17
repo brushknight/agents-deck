@@ -100,8 +100,7 @@ func TestModulesServed(t *testing.T) {
 }
 
 // The layer folders and what each may import (docs/frontend.md, the layer
-// table). "art" is the pixel art: today deck-core.js, pets.js and
-// pet-poses.js at the top of static/, until they move into art/ (UB02).
+// table). "art" is the pixel art: the critter, hats, pets and their poses.
 var mayImport = map[string][]string{
 	"tokens":    {},
 	"art":       {"art", "tokens"},
@@ -114,19 +113,13 @@ var mayImport = map[string][]string{
 	"pages":     {"pages", "templates", "organisms", "molecules", "atoms", "rules", "art", "tokens", "data"},
 }
 
-// layerOf: a file's layer folder, or "" when it is in none. The art at the
-// top of static/ counts as art for what may import it.
+// layerOf: a file's layer folder, or "" when it is in none.
 func layerOf(p string) (layer string, folder bool) {
 	dir, _, ok := strings.Cut(p, "/")
 	if ok {
 		if _, known := mayImport[dir]; known {
 			return dir, true
 		}
-		return "", false
-	}
-	switch p {
-	case "deck-core.js", "pets.js", "pet-poses.js":
-		return "art", false
 	}
 	return "", false
 }
