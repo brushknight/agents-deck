@@ -66,7 +66,7 @@ func noteInServiceLog(what string) {
 	defer f.Close()
 	by := fmt.Sprintf("pid %d", os.Getppid())
 	if runtime.GOOS != "windows" {
-		if out, err := proc.Output(2*time.Second, "/bin/ps", "-o", "comm=", "-p", strconv.Itoa(os.Getppid())); err == nil {
+		if out, err := proc.Output(2*time.Second, proc.PS(), "-o", "comm=", "-p", strconv.Itoa(os.Getppid())); err == nil {
 			if name := strings.TrimSpace(string(out)); name != "" {
 				by = filepath.Base(name) + ", " + by
 			}
@@ -122,10 +122,11 @@ func status(args []string) error {
 	}
 	cfg := loadConfig()
 	st := serviceStatus{Version: version, Platform: runtime.GOOS + "/" + runtime.GOARCH, Agentctl: exe,
-		Login: m.Registration(), Data: paths.Data(), Socket: paths.Socket(), Log: paths.Log(),
+		Login: m.Registration(), Data: paths.Data(), Socket: paths.Socket(), Log: installedLog(),
 		Config: paths.Config(), Dashboard: "http://" + cfg.LocalAddr, ConfigProblem: cfg.problem()}
 	if s, err := quickState(); err == nil {
 		st.Running, st.Service = true, s.Server.Version
+		st.Log = runningLog(st.Log)
 	}
 	if *asJSON {
 		b, _ := json.MarshalIndent(st, "", "  ")
@@ -169,6 +170,18 @@ func printStatus(st serviceStatus) {
 	if st.ConfigProblem != "" {
 		fmt.Printf("             %s\n", st.ConfigProblem)
 	}
+}
+
+// runningLog is where the running service says its log goes (fallback when
+// it doesn't say: a service from before it did).
+func runningLog(fallback string) string {
+	var d struct {
+		LogFile string `json:"logFile"`
+	}
+	if err := adminCall("GET", "/admin/v1/diagnostics", nil, &d); err != nil || d.LogFile == "" {
+		return fallback
+	}
+	return d.LogFile
 }
 
 // serviceLog sends the service's log to file (serve --log FILE): on

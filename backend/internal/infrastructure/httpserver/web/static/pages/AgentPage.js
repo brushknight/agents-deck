@@ -16,6 +16,7 @@
 //   agents()         the agents in the deck's state
 //   order()          the agents by their spot on the deck
 //   fx(a)            an agent's egg bursting, its pet popping in
+//   see(a)           you see the agent on its page: a ready egg hatches
 //   machine()        "Mac" or "computer"
 //   limits(a)        its account's usage limits
 //   load(what)       read again
@@ -152,6 +153,7 @@ export function AgentPage(ctx) {
     const others = agentsList().filter((x) => asksYou(x) && x.id !== a.id);
     put(agentView.side, h('span', { class: 'kl' }, 'The deck'), MiniDeck({ agents: agentsList(), page, current: a.id, fx: ctx.fx }).el,
       others.length ? NeedsYouList({ title: a.status === 'waiting' ? 'Next waiting' : 'Needs you', agents: others, max: 4, href: (x) => `#${S.page === 'home' ? 'home' : 'agent'}/${encodeURIComponent(x.id)}`, fx: ctx.fx }).el : null);
+    ctx.see(a); // you see its page: a ready egg hatches
     const props = detailsProps(a, true);
     if (agentView.details) agentView.details.update(props); else agentView.details = AgentDetails(props);
     tgHere(agentView.tg, a);

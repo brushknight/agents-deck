@@ -130,3 +130,68 @@ func TestDeckStatusLineEdges(t *testing.T) {
 		t.Errorf("the user's new status line was removed: %s", b)
 	}
 }
+
+// B5: the backup is the user's own file, taken once: later writes (the app
+// moved, the setting turned off) never replace it with the deck's version,
+// and turning the setting off puts the file back byte for byte, even when
+// it wasn't laid out the way the deck writes JSON.
+func TestDeckStatusLineBackupIsTheOriginal(t *testing.T) {
+	acct, save := t.TempDir(), t.TempDir()
+	file := filepath.Join(acct, "settings.json")
+	orig := "{\"model\": \"opus\",\n\t\"statusLine\": {\"type\": \"command\", \"command\": \"~/bin/my-line.sh\"}}"
+	if err := os.WriteFile(file, []byte(orig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, ctl := range []string{deckCtl, "/other/agentctl"} {
+		if err := AddDeckStatusLine(acct, ctl, save); err != nil {
+			t.Fatal(err)
+		}
+		if bak, _ := os.ReadFile(file + ".agents-deck.bak"); string(bak) != orig {
+			t.Fatalf("after adding %s, the backup is not the original:\n%s", ctl, bak)
+		}
+	}
+	if err := RemoveDeckStatusLine(acct, save); err != nil {
+		t.Fatal(err)
+	}
+	if bak, _ := os.ReadFile(file + ".agents-deck.bak"); string(bak) != orig {
+		t.Errorf("after turning it off, the backup is not the original:\n%s", bak)
+	}
+	if back, _ := os.ReadFile(file); string(back) != orig {
+		t.Errorf("not put back byte for byte:\n%q\nwant:\n%q", back, orig)
+	}
+	// On again later: the backup is still the first original.
+	if err := AddDeckStatusLine(acct, deckCtl, save); err != nil {
+		t.Fatal(err)
+	}
+	if bak, _ := os.ReadFile(file + ".agents-deck.bak"); string(bak) != orig {
+		t.Errorf("on again: backup changed:\n%s", bak)
+	}
+}
+
+// L3: a backup an older version left holding the deck's own version isn't
+// kept as the original: the user's file takes its place the next time the
+// deck writes one that doesn't hold the deck's line.
+func TestDeckStatusLineReplacesAnOldDeckBackup(t *testing.T) {
+	acct, save := t.TempDir(), t.TempDir()
+	file := filepath.Join(acct, "settings.json")
+	stale := `{"statusLine": {"type": "command", "command": "\"/old/agentctl\" statusline"}}`
+	if err := os.WriteFile(file+".agents-deck.bak", []byte(stale), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	orig := `{"model": "opus"}`
+	if err := os.WriteFile(file, []byte(orig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := AddDeckStatusLine(acct, deckCtl, save); err != nil {
+		t.Fatal(err)
+	}
+	if bak, _ := os.ReadFile(file + ".agents-deck.bak"); string(bak) != orig {
+		t.Errorf("the old deck backup is still there:\n%s", bak)
+	}
+	if err := RemoveDeckStatusLine(acct, save); err != nil {
+		t.Fatal(err)
+	}
+	if back, _ := os.ReadFile(file); string(back) != orig {
+		t.Errorf("not put back byte for byte: %q", back)
+	}
+}

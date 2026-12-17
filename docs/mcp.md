@@ -87,7 +87,7 @@ interrupt to stop it first".
 |---|---|---|---|
 | `list_agents` | view | `project` (a project's name, any case, or its id: only its agents) | every agent, compact: `id`, `title`, `folder`, `tool`, `runsIn` (`deck`, `herdr`, `cmux`, `orca`, or read-only elsewhere), `status`, how long in it, what it is doing, its last prompt and last answer, the question it waits on (`promptId`, option keys and labels), `contextPct`, working `subagents`, `queued` (prompts waiting for its turn to end), `acceptsPrompts`, `project` (the name of its project: the one its folder is in, unless set with `set_project`; omitted for none), `rank` (0 to 100) and `links` (the agents it is linked with: `below`, `same` and `above`, by their rank against its own; omitted for none) |
 | `get_agent` | view | `agent_id` | one agent in full: the whole question, subagents, `queued`, model, branch, folder, tokens, cost, turns |
-| `send_prompt` | act | `agent_id`, `text`, `mode` (`queue`, `type`, `now` or `interrupt`; default `queue`), `queue_position` (`back` or `front`; default `back`), `interrupt` (the same as `mode: interrupt`, for older clients) | types the text into the agent's session and presses Enter (`POST /v1/agents/{id}/prompt`), now or once its turn ends: see [Queue a prompt](#queue-a-prompt-for-a-busy-agent). While the computer is busy and the CPU guard holds work that can wait, `mode: queue` queues it even for an idle agent. Answers `sent: …`, or, when queued, `{"status": "queued", "queue_id", "position", …}` |
+| `send_prompt` | act | `agent_id`, `text`, `mode` (`queue`, `type`, `now` or `interrupt`; default `queue`), `queue_position` (`back` or `front`; default `back`), `interrupt` (the same as `mode: interrupt`, for older clients) | types the text into the agent's session and presses Enter (`POST /v1/agents/{id}/prompt`), now or once its turn ends: see [Queue a prompt](#queue-a-prompt-for-a-busy-agent). While the computer is busy and the CPU guard holds work that can wait, `mode: queue` queues it even for an idle agent, and the answer says so (`"held": "the CPU guard: …"`, with a note on how it is let go). Answers `sent: …`, or, when queued, `{"status": "queued", "queue_id", "position", …}` |
 | `list_queue` | view | `agent_id` | the prompts queued for the agent, next first: `queue_id`, `position`, `text`, `by` (who queued it), `queuedAt` |
 | `cancel_queued` | act | `agent_id`, `queue_id` | takes a queued prompt back before it is typed in |
 | `answer` | act | `agent_id`, `prompt_id`, `key` | picks an option of the question the agent waits on |
@@ -227,7 +227,7 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
 - **Scopes.** A token may do what its scope allows and nothing more; `start_agent` needs `admin`.
   Queueing and cancelling need `act`, as sending does; `list_queue` needs `view`.
 - **Stored as a hash.** `mcp-tokens.json` in the data folder (0600) holds names, scopes and SHA-256
-  hashes, never tokens. A revoked token's hash is dropped.
+  hashes, never tokens. A revoked token's hash is dropped; only its first 16 hex digits stay, with when and how it was revoked, so whoever still sends it is told it was revoked and where to get a new one. That mark never lets it in.
 - **Audited.** Every call that changes something is in `audit.log` under `mcp:<name>` (with
   `/<agent id>` when the deck knows the sender; see above), for example
   `{"device": "mcp:claude-main", "action": "POST /v1/agents/k3f9a2/prompt", "status": 204}`, and

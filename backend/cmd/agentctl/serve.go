@@ -80,7 +80,7 @@ func runService(args []string, stop <-chan struct{}) error {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer signal.Stop(sig)
-	a, err := app.New(appConfig(cfg, *demoMode, *still, *fixture, *logFile, host, self))
+	a, err := app.New(appConfig(cfg, *demoMode, *still, *fixture, logPlace(*logFile), host, self))
 	if err != nil {
 		return err // New stopped what it had set up
 	}

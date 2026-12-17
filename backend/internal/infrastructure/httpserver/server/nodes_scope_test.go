@@ -57,6 +57,8 @@ func ranOnAttic(t *testing.T, b *deck) []devices.AuditEntry {
 // nothing.
 func TestForwardedCallHoldsTheCallersScope(t *testing.T) {
 	a, b, _, _, ctl := actPair(t)
+	// A machine older than 0.8.0 sends no scope: the refusal says why, and what to do.
+	const old07 = "mcp:planner@studio may act, this needs admin: studio runs agents deck older than 0.8.0, which doesn't say who asked there, so its calls may only act here. Update agents deck on studio to make this change from there, or make it on the machine the agent runs on"
 	for _, c := range []struct {
 		scope, method, path, body string
 		code                      int
@@ -71,8 +73,8 @@ func TestForwardedCallHoldsTheCallersScope(t *testing.T) {
 		{"view", "POST", "/v1/agents/k3f9a2/interrupt", "", 403, "mcp:planner@studio may view, this needs act"},
 		{"view", "POST", "/v1/agents/k3f9a2/answer", `{"promptId":"p1","key":"1"}`, 403, "mcp:planner@studio may view, this needs act"},
 		{"view", "POST", "/v1/agents/k3f9a2/dismiss", "", 403, "mcp:planner@studio may view, this needs admin"},
-		{"", "POST", "/v1/agents/k3f9a2/dismiss", "", 403, "mcp:planner@studio may act, this needs admin"},
-		{"", "PUT", "/v1/agents/k3f9a2/rank", `{"rank":10}`, 403, "mcp:planner@studio may act, this needs admin"},
+		{"", "POST", "/v1/agents/k3f9a2/dismiss", "", 403, old07},
+		{"", "PUT", "/v1/agents/k3f9a2/rank", `{"rank":10}`, 403, old07},
 		{"root", "POST", "/v1/agents/k3f9a2/interrupt", "", 400, "bad scope"},
 		{"Admin", "POST", "/v1/agents/k3f9a2/dismiss", "", 400, "bad scope"},
 	} {

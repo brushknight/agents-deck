@@ -170,13 +170,20 @@ type RefusedError struct {
 	// LocalOnly: the message works on this computer only and came in from
 	// the network.
 	LocalOnly bool
+	// Why says why the caller holds no more, and what to do, when the
+	// scope alone doesn't (a call from an older machine, say).
+	Why string
 }
 
 func (e *RefusedError) Error() string {
 	if e.LocalOnly {
 		return "this works on this computer only"
 	}
-	return fmt.Sprintf("%s may %s, this needs %s", e.By, scopeName(e.By.Scope), e.Need)
+	msg := fmt.Sprintf("%s may %s, this needs %s", e.By, scopeName(e.By.Scope), e.Need)
+	if e.Why != "" {
+		msg += ": " + e.Why
+	}
+	return msg
 }
 
 func scopeName(s access.Scope) string {

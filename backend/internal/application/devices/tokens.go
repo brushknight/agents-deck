@@ -25,7 +25,19 @@ type Token struct {
 	Created  time.Time    `json:"created"`
 	LastUsed time.Time    `json:"lastUsed,omitzero"`
 	Revoked  bool         `json:"revoked,omitempty"`
+	// When it was revoked and by whom (the caller: local is agentctl, web
+	// the dashboard), to tell whoever still sends it.
+	RevokedAt time.Time `json:"revokedAt,omitzero"`
+	RevokedBy string    `json:"revokedBy,omitempty"`
+	// Mark is the start of a revoked token's hash: enough to tell whoever
+	// still sends it that it was revoked, never to let it in (Check only
+	// takes Hash, which revoking drops).
+	Mark string `json:"mark,omitempty"`
 }
+
+// markLen is how many hex digits of a revoked token's hash are kept (64
+// bits): a mark, not a hash that could be checked against.
+const markLen = 16
 
 // TokenPrefix starts every token, so it is easy to recognise (and to find
 // in a file it shouldn't be in).
@@ -124,7 +136,7 @@ func (s *Tokens) List() []Token {
 	out := make([]Token, 0, len(s.list))
 	for _, t := range s.list {
 		c := *t
-		c.Hash = ""
+		c.Hash, c.Mark = "", ""
 		out = append(out, c)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -173,7 +185,12 @@ func (s *Tokens) Used(name string) {
 
 // Revoke stops a token working at once; it stays listed as revoked. Its
 // hash is dropped, so nothing can bring it back.
-func (s *Tokens) Revoke(name string) error {
+func (s *Tokens) Revoke(name string) error { return s.RevokeBy(name, "") }
+
+// RevokeBy is Revoke, noting who revoked it (a caller's name). Only a mark
+// of the hash stays, so whoever still sends the token can be told it was
+// revoked (see Revoked).
+func (s *Tokens) RevokeBy(name, by string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.load()
@@ -181,8 +198,35 @@ func (s *Tokens) Revoke(name string) error {
 	if t == nil {
 		return ErrUnknown
 	}
+	if !t.Revoked {
+		if len(t.Hash) >= markLen {
+			t.Mark = t.Hash[:markLen]
+		}
+		t.RevokedAt, t.RevokedBy = time.Now().UTC(), by
+	}
 	t.Revoked, t.Hash = true, ""
 	return s.save()
+}
+
+// Revoked finds the revoked token whose secret this is, to say so to whoever
+// still sends it. It never makes the token work.
+func (s *Tokens) Revoked(secret string) (Token, bool) {
+	secret = strings.TrimSpace(secret)
+	if !strings.HasPrefix(secret, TokenPrefix) {
+		return Token{}, false
+	}
+	mark := []byte(HashToken(secret)[:markLen])
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.load()
+	for _, t := range s.list {
+		if t.Revoked && t.Mark != "" && subtle.ConstantTimeCompare(mark, []byte(t.Mark)) == 1 {
+			c := *t
+			c.Hash, c.Mark = "", ""
+			return c, true
+		}
+	}
+	return Token{}, false
 }
 
 // Remove forgets a token entirely (revoking it if it wasn't).

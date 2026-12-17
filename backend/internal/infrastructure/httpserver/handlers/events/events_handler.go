@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
@@ -54,8 +55,17 @@ type pulse struct {
 	At   time.Time `json:"at"`
 }
 
-// writeWait is how long one frame may take to write.
-const writeWait = 10 * time.Second
+// writeWait is how long one frame may take to write, in nanoseconds (10 s;
+// SetWriteWait changes it for tests). The deadline is lifted once the frame
+// is out: on HTTP/2 a write deadline still set when it passes resets the
+// stream, so a quiet stream would end after writeWait.
+var writeWait atomic.Int64
+
+func init() { writeWait.Store(int64(10 * time.Second)) }
+
+// SetWriteWait sets how long one frame may take to write and returns what
+// it was (tests).
+func SetWriteWait(d time.Duration) time.Duration { return time.Duration(writeWait.Swap(int64(d))) }
 
 // serve streams full snapshots: one on connect, one per change (debounced),
 // pings every 15s, "traffic" for each call aimed at an agent, and "map" when
@@ -100,13 +110,18 @@ func serve(d Deps, w http.ResponseWriter, r *http.Request) {
 	}
 	by := httpapi.Caller(r)
 	rc := http.NewResponseController(w)
-	frame := func(event string, b []byte) bool {
-		_ = rc.SetWriteDeadline(time.Now().Add(writeWait))
-		if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, b); err != nil {
+	// write sends one frame within writeWait, then lifts the deadline.
+	write := func(text string) bool {
+		_ = rc.SetWriteDeadline(time.Now().Add(time.Duration(writeWait.Load())))
+		if _, err := io.WriteString(w, text); err != nil {
 			return false
 		}
 		fl.Flush()
+		_ = rc.SetWriteDeadline(time.Time{})
 		return true
+	}
+	frame := func(event string, b []byte) bool {
+		return write(fmt.Sprintf("event: %s\ndata: %s\n\n", event, b))
 	}
 	sendMap := func() bool {
 		m, err := bus.Ask[mapget.MapGetQuery, agentmap.Map](r.Context(), d.Bus(), mapget.MapGetQuery{Caller: by})
@@ -170,11 +185,9 @@ func serve(d Deps, w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-ping.C:
-			_ = rc.SetWriteDeadline(time.Now().Add(writeWait))
-			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+			if !write(": ping\n\n") {
 				return
 			}
-			fl.Flush()
 		}
 	}
 }

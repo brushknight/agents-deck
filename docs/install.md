@@ -236,7 +236,8 @@ zsh or `/bin/bash` works.
 in `environment.systemPackages`, and `networking.firewall.allowedTCPPorts = [ 7341 ];` when other
 machines or boards connect to this one. The service's unit puts NixOS's profiles
 (`/run/current-system/sw/bin`, `/etc/profiles/per-user/<you>/bin`, `~/.nix-profile/bin`) on its
-`PATH`.
+`PATH`. The deck finds `ps` and `lsof` on that `PATH` when the system has no copy of its own in
+`/bin` or `/usr/bin`, so the CPU guard can say which programs use the CPU.
 
 **A second deck on one computer** (a test instance, with `AGENTSTERM_HOME` pointing at its own data
 folder) needs its own tmux server, or it would take over the first deck's agents: set
@@ -324,6 +325,10 @@ agentctl status        # running, starts at login, where its files are
 agentctl version
 agentctl update --check
 ```
+
+`log:` says where the running service's log goes: `agentd.log` in the data folder when it starts at
+login on macOS, the systemd journal on Linux (`journalctl --user -u agents-deck.service`), or the
+terminal when you run `agentctl serve` yourself.
 
 ## Upgrading from 0.1.1
 

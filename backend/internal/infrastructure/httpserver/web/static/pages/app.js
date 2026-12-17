@@ -189,6 +189,7 @@ export function App(browser) {
     agents: agentsList,
     order: () => bySlot(),
     fx: (a) => hatchFx(a),
+    see: (a) => hatch.see(a),
     machine: () => machine(),
     limits: (a) => limitsOf(a),
     load: (what) => load(what),

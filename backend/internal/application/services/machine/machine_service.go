@@ -13,6 +13,7 @@ package machine
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
@@ -156,10 +157,32 @@ func (s *Service) Admit(from devices.Device, c machines.Call) (Admitted, error) 
 		return Admitted{From: from}, &bus.RefusedError{By: asker, Need: cmd.Need(), LocalOnly: true}
 	}
 	if !scope.Allows(cmd.Need()) {
-		return Admitted{From: from}, &bus.RefusedError{By: asker, Need: cmd.Need()}
+		return Admitted{From: from}, &bus.RefusedError{By: asker, Need: cmd.Need(), Why: whyRefused(from, c.Scope, cmd.Need())}
 	}
 	from.Scope = scope
 	return Admitted{From: from, Route: cmd.Name(), AgentID: id, QueueID: machine.QueueID(rest)}, nil
+}
+
+// whyRefused says why a call from machine from holds too little here, when
+// it isn't only who asked there: a machine older than 0.8.0 names no scope,
+// so its calls hold act and nothing more; and a caller's scope is cut to
+// the machine's own.
+func whyRefused(from devices.Device, asked string, need access.Scope) string {
+	if asked == "" {
+		return fmt.Sprintf("%s runs agents deck older than 0.8.0, which doesn't say who asked there, so its calls may only act here. "+
+			"Update agents deck on %s to make this change from there, or make it on the machine the agent runs on", from.Name, from.Name)
+	}
+	if s, err := access.ParseScope(asked); err == nil && s.Allows(need) && !from.Scope.Allows(need) {
+		return fmt.Sprintf("%s itself may only %s here: agentctl devices scope %s %s", from.Name, scopeWord(from.Scope), from.Name, need)
+	}
+	return ""
+}
+
+func scopeWord(s access.Scope) string {
+	if s == "" {
+		return "do nothing"
+	}
+	return string(s)
 }
 
 // command is the bus's command named method /v1/agents/{id}/<pattern>, or

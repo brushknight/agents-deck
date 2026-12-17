@@ -22,7 +22,7 @@ func processTTYs(pids []int) (ttys map[int]string, ok bool) {
 		list[i] = strconv.Itoa(p)
 	}
 	ttys = map[int]string{}
-	out, err := proc.Output(5*time.Second, "/bin/ps", "-o", "pid=,tty=", "-p", strings.Join(list, ","))
+	out, err := proc.Output(5*time.Second, proc.PS(), "-o", "pid=,tty=", "-p", strings.Join(list, ","))
 	var ee *exec.ExitError
 	if err != nil && !(errors.As(err, &ee) && ee.ExitCode() == 1) {
 		return ttys, false
@@ -42,7 +42,7 @@ func processTTYs(pids []int) (ttys map[int]string, ok bool) {
 // aren't on one of skipTTYs (agentctl's own tmux panes), each matched to its
 // session transcript. Processes whose transcript can't be found are left out.
 func LiveSessions(skipTTYs map[string]bool) []Live {
-	out, err := proc.Output(5*time.Second, "/bin/ps", "-axww", "-o", "pid=,lstart=,tty=,args=")
+	out, err := proc.Output(5*time.Second, proc.PS(), "-axww", "-o", "pid=,lstart=,tty=,args=")
 	if err != nil {
 		return nil
 	}
@@ -113,7 +113,7 @@ func processCwds(procs []Live) map[int]string {
 	for i, p := range procs {
 		pids[i] = strconv.Itoa(p.PID)
 	}
-	out, _ := proc.Output(10*time.Second, "/usr/sbin/lsof", "-a", "-d", "cwd", "-p", strings.Join(pids, ","), "-Fpn")
+	out, _ := proc.Output(10*time.Second, proc.LSOF(), "-a", "-d", "cwd", "-p", strings.Join(pids, ","), "-Fpn")
 	cwds := map[int]string{}
 	pid := 0
 	for _, l := range strings.Split(string(out), "\n") {

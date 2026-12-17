@@ -16,6 +16,7 @@ import (
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
@@ -526,6 +527,29 @@ func TestQueueHeldWhileBusy(t *testing.T) {
 	}
 	if _, out = rpc(s.LocalHandler(), "/mcp", tok["chief"], call("start_agent", map[string]any{"folder": "/work/app"})); len(ctl.started) != 2 {
 		t.Fatalf("start_agent after the hold: %v", out)
+	}
+}
+
+// B8: an MCP prompt held by the CPU guard for an idle agent says so, and how
+// it is let go, rather than that it waits for a turn that never comes.
+func TestMCPPromptHeldByTheCPUGuardSaysSo(t *testing.T) {
+	s, _, tok := newQueueServer(t, "")
+	s.Guard = &fakeHold{on: true}
+	s.Store.Add(&sessions.Entry{A: model.Agent{ID: "free", Title: "free", Status: model.Idle, Tool: "claude"}})
+	_, out := rpc(s.LocalHandler(), "/mcp", tok["doer"], call("send_prompt", map[string]any{"agent_id": "free", "text": "from a script"}))
+	text, isErr := toolText(t, out)
+	if isErr || s.Queue.Count("free") != 1 {
+		t.Fatalf("MCP prompt while busy: %s", text)
+	}
+	var r struct{ Status, Held, Note string }
+	if err := json.Unmarshal([]byte(text), &r); err != nil {
+		t.Fatalf("%v: %s", err, text)
+	}
+	m := cpuguard.Machine()
+	if r.Status != "queued" || r.Held != "the CPU guard: the "+m+" is busy" ||
+		!strings.Contains(r.Note, "held by the CPU guard") || !strings.Contains(r.Note, "Send them now") ||
+		!strings.Contains(r.Note, "calm again") || strings.Contains(r.Note, "turn ends") {
+		t.Errorf("answer: %s", text)
 	}
 }
 
