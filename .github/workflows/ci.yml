@@ -208,14 +208,7 @@ jobs:
         env:
           AGENTCTL: ${{ runner.temp }}/agentctl
           E2E_DIR: ${{ runner.temp }}
-        run: npx playwright test --update-snapshots=missing
-      - name: temporary, the new kit baselines
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: web-baselines
-          path: clients/web/e2e/baselines
-          retention-days: 3
+        run: npx playwright test
       - name: the report, with the differences
         if: failure()
         uses: actions/upload-artifact@v7
