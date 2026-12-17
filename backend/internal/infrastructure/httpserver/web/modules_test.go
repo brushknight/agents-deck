@@ -324,4 +324,34 @@ func TestLayers(t *testing.T) {
 			t.Errorf("settings.js doesn't register %s with the router as pages/%s.js", page, name)
 		}
 	}
+	// The Boards pages (the list and its tabs, a board's page, setting up a
+	// new board, a flash in progress) are pages/ too, drawn from their own
+	// components; settings.js keeps what their buttons do and the browser.
+	for gone, owner := range map[string]string{
+		"function drawBoards": "pages/BoardsPage.js", "function boardTabs": "pages/BoardsPage.js", "function waitingCard": "pages/BoardsPage.js",
+		"function newPortCard": "pages/BoardsPage.js", "function boardCard": "molecules/BoardCard.js", "function drawMagic": "organisms/MagicTrick.js",
+		"function drawBoard(": "pages/BoardPage.js", "function connectionTiles": "pages/BoardPage.js", "function lanes": "pages/BoardPage.js",
+		"function lane(": "pages/BoardPage.js", "function firmwareLine": "pages/BoardPage.js", "function renameLine": "pages/BoardPage.js",
+		"function magicLine": "pages/BoardPage.js", "function labelled": "pages/BoardPage.js", "const UPLINKS": "pages/BoardPage.js",
+		"function drawNewBoard": "pages/NewBoardPage.js", "function boardCards": "pages/NewBoardPage.js",
+		"function drawFlash": "pages/FlashPage.js", "function otaSteps": "pages/FlashPage.js", "function progressBlock": "pages/FlashPage.js",
+		"function timeLeft": "pages/FlashPage.js", "const FLASH_STEPS": "pages/FlashPage.js", "function stepsAt": "molecules/SetupSteps.js",
+		"function filePanel": "molecules/FirmwareFile.js", "function fileButton": "molecules/FileButton.js", "function bootHelp": "molecules/BootHelp.js",
+		"function addFlow": "molecules/BluetoothAddFlow.js", "const ADD_STEPS": "molecules/BluetoothAddFlow.js", "function nearbyRow": "molecules/NearbyBoard.js",
+		"function signal(": "molecules/NearbyBoard.js", "function rcard": "molecules/Card.js", "function errorBox": "molecules/ErrorBox.js",
+		"function connChip": "atoms/ConnChip.js", "const VIA =": "rules/links.js", "function linkStates": "rules/links.js", "const SCOPES = [": "rules/scopes.js",
+		"function portWords": "rules/boards.js", "const hasUpdate": "rules/boards.js", "function fwText": "rules/firmware.js",
+		"function nbOffers": "rules/firmware.js (firmwareOffers)", "function newerVersion": "rules/firmware.js", "function deviceFileTarget": "rules/firmware.js",
+		"function portFileTarget": "rules/firmware.js", "const CORNERS": "rules/magic.js", "function roleOf": "rules/magic.js", "function setRole": "rules/magic.js (withRole)",
+		"const mb =": "rules/formats.js",
+	} {
+		if strings.Contains(string(js), gone) {
+			t.Errorf("settings.js still has %s: it is %s now", gone, owner)
+		}
+	}
+	for page, view := range map[string]string{"boards": "boardsPage, props: boardsProps", "board": "boardPage, props: boardProps", "newboard": "newBoardPage, props: newBoardProps", "flash": "flashPage, props: flashProps"} {
+		if !regexp.MustCompile(`router\.add\('` + page + `', \{\s*body: '(` + page + `|newboard)-body', view: ` + view + `,`).Match(js) {
+			t.Errorf("settings.js doesn't register %s with the router as a page component (view: %s)", page, view)
+		}
+	}
 }
