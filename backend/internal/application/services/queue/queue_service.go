@@ -25,6 +25,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/queuecancel"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/queuelist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	queuefile "github.com/brushknight/agents-deck/backend/internal/application/queue"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
@@ -216,6 +217,16 @@ func (d *Marks) InFlight(id string) bool {
 	return sent || held
 }
 
+// typedIn: a prompt was typed in and its turn hasn't started yet (the
+// queue holding doesn't count).
+func (d *Marks) typedIn(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.init()
+	_, sent := d.sent[id]
+	return sent
+}
+
 func (d *Marks) init() {
 	if d.sent == nil {
 		d.sent = map[string]sentMark{}
@@ -338,10 +349,33 @@ func (s *Service) Prompt(ctx context.Context, c agentprompt.AgentPromptCommand) 
 		}
 		return Sent{}, p.Typer.Type(c.AgentID, c.Text)
 	}
-	if p.Locks == nil {
-		return Sent{}, p.Prompts.Prompt(c.AgentID, c.Text, c.Mode == prompt.Interrupt)
+	// now: the agent stays idle until the turn of a prompt typed in just
+	// before starts, so the status alone would let this one in on top of
+	// it. Only where the deck sees the agent's turns, and the queue follows
+	// them (Deliver lets the mark go).
+	var e sessions.Entry
+	ok := false
+	if p.Store != nil && p.Queue != nil {
+		e, ok = p.Store.Get(c.AgentID)
 	}
-	return Sent{}, promptHeld(p.Prompts, c.AgentID, c.Text, c.Mode == prompt.Interrupt)
+	watched := ok && c.Mode == prompt.Now && queuerule.Trusts(e.A)
+	if watched && s.m.typedIn(c.AgentID) {
+		return Sent{}, apperrors.ErrPromptInFlight
+	}
+	if p.Locks == nil {
+		err = p.Prompts.Prompt(c.AgentID, c.Text, c.Mode == prompt.Interrupt)
+	} else {
+		err = promptHeld(p.Prompts, c.AgentID, c.Text, c.Mode == prompt.Interrupt)
+	}
+	if err == nil && watched && e.A.Status == model.Idle {
+		// In flight until its turn starts, as a queue-mode prompt typed in
+		// at once: a now or queue prompt right after it doesn't go in too.
+		s.m.mu.Lock()
+		s.m.init()
+		s.m.sent[c.AgentID] = sentMark{since: e.A.StatusSince, at: p.now(), direct: true}
+		s.m.mu.Unlock()
+	}
+	return Sent{}, err
 }
 
 // enqueue is a prompt sent with "mode": "queue": typed in now when the

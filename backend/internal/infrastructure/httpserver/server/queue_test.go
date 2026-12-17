@@ -502,6 +502,7 @@ func TestQueueHeldWhileBusy(t *testing.T) {
 		t.Fatalf("queue mode to an idle agent: %d %v", code, out)
 	}
 	finish(s.Store, "free")
+	s.deliver(now.Add(time.Minute)) // the queue sees that turn ran, also while it holds
 	if w := do(h, "POST", "/v1/agents/free/prompt", `{"text": "right now", "mode": "now"}`, nil); w.Code != http.StatusNoContent {
 		t.Fatalf("mode now: %d %s", w.Code, w.Body)
 	}

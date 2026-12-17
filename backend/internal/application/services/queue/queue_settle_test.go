@@ -60,6 +60,7 @@ func TestPrompt_WaitsForAStartingAgentWithoutTheLock(t *testing.T) {
 			t.Fatalf("%s: %v", m, err)
 		}
 		turn(d.st, "a1")
+		d.step(time.Second) // the worker sees the turn ran
 	}
 	if got, want := st.settled(), []bool{true, true, true}; !reflect.DeepEqual(got, want) {
 		t.Errorf("waits (lock free in each) %v, want %v: now, type and queue wait without the lock, interrupt doesn't wait", got, want)

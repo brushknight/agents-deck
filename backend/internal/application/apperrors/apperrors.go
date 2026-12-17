@@ -91,6 +91,17 @@ var (
 	ErrBadKey        = agent.ErrBadKey
 )
 
+// ErrPromptInFlight: a now prompt while the prompt typed in just before
+// hasn't started its turn yet. It is a kind of ErrAgentBusy (409).
+var ErrPromptInFlight error = inFlight{}
+
+type inFlight struct{}
+
+func (inFlight) Error() string {
+	return "a prompt sent just before hasn't started its turn yet: send with queue to have this one go after it, or wait until that turn ends"
+}
+func (inFlight) Unwrap() error { return ErrAgentBusy }
+
 // ErrNoBootloader: the board never answered in its download mode (the
 // flasher port's; the admin page turns it into the "hold BOOT" help).
 var ErrNoBootloader = flasher.ErrNoBootloader

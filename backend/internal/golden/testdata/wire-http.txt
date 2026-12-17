@@ -439,11 +439,12 @@ local POST /v1/agents/k3f9a2/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   body: {"error":"body must be {\"text\": \"...\", \"mode\": \"now\"|\"interrupt\"|\"queue\"|\"type\"}"}
   audit   {"device":"local","action":"POST /v1/agents/k3f9a2/prompt","status":400}
 local POST /v1/agents/k3f9a2/prompt {"text": "hi"}… (12014 bytes)
-  -> 204
+  -> 409
   Agents-Deck-Version: 0.0.0-golden
-  body:
-  audit   {"device":"local","action":"POST /v1/agents/k3f9a2/prompt","status":204}
-  traffic local -> k3f9a2
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"a prompt sent just before hasn't started its turn yet: send with queue to have this one go after it, or wait until that turn ends"}
+  audit   {"device":"local","action":"POST /v1/agents/k3f9a2/prompt","status":409}
 local POST /v1/order {"ids": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (16413 bytes)
   -> 400
   Agents-Deck-Version: 0.0.0-golden
@@ -879,11 +880,12 @@ local POST /v1/agents/k3f9a2/pet/hatch
   body:
   audit   {"device":"local","action":"POST /v1/agents/k3f9a2/pet/hatch","status":204}
 local POST /v1/agents/k3f9a2/prompt {"text": "run the tests"}
-  -> 204
+  -> 409
   Agents-Deck-Version: 0.0.0-golden
-  body:
-  audit   {"device":"local","action":"POST /v1/agents/k3f9a2/prompt","status":204}
-  traffic local -> k3f9a2
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"a prompt sent just before hasn't started its turn yet: send with queue to have this one go after it, or wait until that turn ends"}
+  audit   {"device":"local","action":"POST /v1/agents/k3f9a2/prompt","status":409}
 local POST /v1/agents/k3f9a2/queue/q0none/cancel
   -> 404
   Agents-Deck-Version: 0.0.0-golden
@@ -998,7 +1000,7 @@ local GET /v1/map
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Content-Type: application/json
-  body: 584 bytes, sha256 69d63ccb06d8f77da5f3d71f8a5adddc1583c31dbf567c8ba9018b98928cac79
+  body: 584 bytes, sha256 e6d36e698a84e3c85c08414f925df2c5c3dac26535be864236c8fd85c5b34af0
 local POST /v1/agents/zz9zz9/prompt {"text":… (12000 bytes)
   -> 404
   Agents-Deck-Version: 0.0.0-golden
@@ -3378,15 +3380,16 @@ net:desk-panel POST /v1/agents/k3f9a2/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaa
   body: {"error":"body must be {\"text\": \"...\", \"mode\": \"now\"|\"interrupt\"|\"queue\"|\"type\"}"}
   audit   {"device":"desk-panel","action":"POST /v1/agents/k3f9a2/prompt","status":400}
 net:desk-panel POST /v1/agents/k3f9a2/prompt {"text": "hi"}… (12014 bytes)
-  -> 204
+  -> 409
   Cache-Control: no-store
+  Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body:
-  audit   {"device":"desk-panel","action":"POST /v1/agents/k3f9a2/prompt","status":204}
-  traffic desk-panel -> k3f9a2
+  body: {"error":"a prompt sent just before hasn't started its turn yet: send with queue to have this one go after it, or wait until that turn ends"}
+  audit   {"device":"desk-panel","action":"POST /v1/agents/k3f9a2/prompt","status":409}
 net:desk-panel POST /v1/order {"ids": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (16413 bytes)
   -> 400
   Cache-Control: no-store
@@ -4075,15 +4078,16 @@ net:desk-panel POST /v1/agents/k3f9a2/pet/hatch
   body:
   audit   {"device":"desk-panel","action":"POST /v1/agents/k3f9a2/pet/hatch","status":204}
 net:desk-panel POST /v1/agents/k3f9a2/prompt {"text": "run the tests"}
-  -> 204
+  -> 409
   Cache-Control: no-store
+  Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body:
-  audit   {"device":"desk-panel","action":"POST /v1/agents/k3f9a2/prompt","status":204}
-  traffic desk-panel -> k3f9a2
+  body: {"error":"a prompt sent just before hasn't started its turn yet: send with queue to have this one go after it, or wait until that turn ends"}
+  audit   {"device":"desk-panel","action":"POST /v1/agents/k3f9a2/prompt","status":409}
 net:desk-panel POST /v1/agents/k3f9a2/queue/q0none/cancel
   -> 404
   Cache-Control: no-store
@@ -4288,7 +4292,7 @@ net:desk-panel GET /v1/map
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: 580 bytes, sha256 2b9f742f95151a37aed60ac570f83f86e288a88c82be7bd9681142a38c3baed3
+  body: 580 bytes, sha256 08b4b7703a8fca4d0c67c6eaec2d961bec1af51c20d8f8e9e5b66e2da62107bd
 net:desk-panel POST /v1/agents/zz9zz9/prompt {"text":… (12000 bytes)
   -> 404
   Cache-Control: no-store
@@ -5033,15 +5037,16 @@ net:desk-boss POST /v1/agents/k3f9a2/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaa
   body: {"error":"body must be {\"text\": \"...\", \"mode\": \"now\"|\"interrupt\"|\"queue\"|\"type\"}"}
   audit   {"device":"desk-boss","action":"POST /v1/agents/k3f9a2/prompt","status":400}
 net:desk-boss POST /v1/agents/k3f9a2/prompt {"text": "hi"}… (12014 bytes)
-  -> 204
+  -> 409
   Cache-Control: no-store
+  Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body:
-  audit   {"device":"desk-boss","action":"POST /v1/agents/k3f9a2/prompt","status":204}
-  traffic desk-boss -> k3f9a2
+  body: {"error":"a prompt sent just before hasn't started its turn yet: send with queue to have this one go after it, or wait until that turn ends"}
+  audit   {"device":"desk-boss","action":"POST /v1/agents/k3f9a2/prompt","status":409}
 net:desk-boss POST /v1/order {"ids": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (16413 bytes)
   -> 400
   Cache-Control: no-store
@@ -5724,15 +5729,16 @@ net:desk-boss POST /v1/agents/k3f9a2/pet/hatch
   body:
   audit   {"device":"desk-boss","action":"POST /v1/agents/k3f9a2/pet/hatch","status":204}
 net:desk-boss POST /v1/agents/k3f9a2/prompt {"text": "run the tests"}
-  -> 204
+  -> 409
   Cache-Control: no-store
+  Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body:
-  audit   {"device":"desk-boss","action":"POST /v1/agents/k3f9a2/prompt","status":204}
-  traffic desk-boss -> k3f9a2
+  body: {"error":"a prompt sent just before hasn't started its turn yet: send with queue to have this one go after it, or wait until that turn ends"}
+  audit   {"device":"desk-boss","action":"POST /v1/agents/k3f9a2/prompt","status":409}
 net:desk-boss POST /v1/agents/k3f9a2/queue/q0none/cancel
   -> 404
   Cache-Control: no-store
@@ -5927,7 +5933,7 @@ net:desk-boss GET /v1/map
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: 596 bytes, sha256 c8f91947e3d6de0f733f2e3c951cf7d2cc3659ed53b3489ed31cc71521f0940d
+  body: 596 bytes, sha256 9a0d2f9e39936659340d8501447fb70e2adc5b42cce7d44de9d8f0c7866fd547
 net:desk-boss POST /v1/agents/zz9zz9/prompt {"text":… (12000 bytes)
   -> 404
   Cache-Control: no-store
@@ -6834,15 +6840,16 @@ web POST /v1/agents/k3f9a2/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   body: {"error":"body must be {\"text\": \"...\", \"mode\": \"now\"|\"interrupt\"|\"queue\"|\"type\"}"}
   audit   {"device":"web","action":"POST /v1/agents/k3f9a2/prompt","status":400}
 web POST /v1/agents/k3f9a2/prompt {"text": "hi"}… (12014 bytes)
-  -> 204
+  -> 409
   Cache-Control: no-store
+  Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body:
-  audit   {"device":"web","action":"POST /v1/agents/k3f9a2/prompt","status":204}
-  traffic web -> k3f9a2
+  body: {"error":"a prompt sent just before hasn't started its turn yet: send with queue to have this one go after it, or wait until that turn ends"}
+  audit   {"device":"web","action":"POST /v1/agents/k3f9a2/prompt","status":409}
 web POST /v1/order {"ids": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… (16413 bytes)
   -> 400
   Cache-Control: no-store
@@ -7523,15 +7530,16 @@ web POST /v1/agents/k3f9a2/pet/hatch
   body:
   audit   {"device":"web","action":"POST /v1/agents/k3f9a2/pet/hatch","status":204}
 web POST /v1/agents/k3f9a2/prompt {"text": "run the tests"}
-  -> 204
+  -> 409
   Cache-Control: no-store
+  Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body:
-  audit   {"device":"web","action":"POST /v1/agents/k3f9a2/prompt","status":204}
-  traffic web -> k3f9a2
+  body: {"error":"a prompt sent just before hasn't started its turn yet: send with queue to have this one go after it, or wait until that turn ends"}
+  audit   {"device":"web","action":"POST /v1/agents/k3f9a2/prompt","status":409}
 web POST /v1/agents/k3f9a2/queue/q0none/cancel
   -> 404
   Cache-Control: no-store
@@ -7726,7 +7734,7 @@ web GET /v1/map
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: 578 bytes, sha256 dbacb79b388ff46119197f6cd2fc0ddf54a5eb14da7ef665bc6eb7eff009b9f2
+  body: 578 bytes, sha256 017a68628db2af26db1a2fc6e340fc3d7b3a61b391b54e9af3617b3088d70de0
 web POST /v1/agents/zz9zz9/prompt {"text":… (12000 bytes)
   -> 404
   Cache-Control: no-store

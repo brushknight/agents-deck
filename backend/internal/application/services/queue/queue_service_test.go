@@ -267,3 +267,55 @@ func TestQueue_TypesUnderTheLock(t *testing.T) {
 		t.Errorf("typed %q", got)
 	}
 }
+
+// N2: the agent stays idle until the turn of a prompt typed in just before
+// starts, so a now prompt right after it is refused as busy, rather than
+// typed in on top of it; once that turn ran, now goes in again. A prompt
+// typed in by now counts the same for the next queue or now prompt.
+func TestPrompt_NowWaitsForThePromptTypedJustBefore(t *testing.T) {
+	d := newDeck(t)
+	if s, err := d.send(t, prompt.Queue, "A"); err != nil || !s.Now {
+		t.Fatalf("queue A: %+v, %v", s, err)
+	}
+	_, err := d.send(t, prompt.Now, "B")
+	if !errors.Is(err, apperrors.ErrAgentBusy) || !errors.Is(err, apperrors.ErrPromptInFlight) {
+		t.Fatalf("now right after a prompt typed in: %v, want busy (in flight)", err)
+	}
+	turn(d.st, "a1")
+	d.step(time.Second)
+	if _, err := d.send(t, prompt.Now, "C"); err != nil {
+		t.Fatalf("now after the turn ran: %v", err)
+	}
+	if _, err := d.send(t, prompt.Now, "D"); !errors.Is(err, apperrors.ErrPromptInFlight) {
+		t.Errorf("now right after a now: %v, want busy (in flight)", err)
+	}
+	if s, err := d.send(t, prompt.Queue, "E"); err != nil || !s.Queued {
+		t.Errorf("queue right after a now: %+v, %v, want queued", s, err)
+	}
+	if got, want := d.term.got(), []string{`a1 "A" false`, `a1 "C" false`}; !reflect.DeepEqual(got, want) {
+		t.Errorf("typed %q, want %q", got, want)
+	}
+
+	// A now prompt that starts no turn doesn't hold the next for good: after
+	// the turn wait, now goes in again.
+	d = newDeck(t)
+	if _, err := d.send(t, prompt.Now, "X"); err != nil {
+		t.Fatal(err)
+	}
+	d.step(2 * time.Minute)
+	if _, err := d.send(t, prompt.Now, "Y"); err != nil {
+		t.Errorf("now after a prompt that started no turn: %v", err)
+	}
+}
+
+// Agents whose turns the deck can't see take a now prompt at any time.
+func TestPrompt_NowIntoAnAgentWhoseTurnsTheDeckCantSee(t *testing.T) {
+	d := newDeck(t)
+	d.st.Update("a1", func(e *sessions.Entry) bool { e.A.Tool = "codex"; return true })
+	if _, err := d.send(t, prompt.Queue, "A"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.send(t, prompt.Now, "B"); err != nil {
+		t.Errorf("now into codex after a prompt: %v", err)
+	}
+}

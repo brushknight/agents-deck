@@ -32,8 +32,9 @@ var sentinels = map[string]error{
 	"ErrNoReleaseKey": apperrors.ErrNoReleaseKey, "ErrNoListener": apperrors.ErrNoListener,
 	"ErrBadPairingCode": apperrors.ErrBadPairingCode, "ErrUnknownDevice": apperrors.ErrUnknownDevice,
 	"ErrInvalid": apperrors.ErrInvalid, "ErrRefused": apperrors.ErrRefused,
-	"ErrTypedPartly":   apperrors.ErrTypedPartly,
-	"context.Canceled": context.Canceled, "context.DeadlineExceeded": context.DeadlineExceeded,
+	"ErrTypedPartly":    apperrors.ErrTypedPartly,
+	"ErrPromptInFlight": apperrors.ErrPromptInFlight,
+	"context.Canceled":  context.Canceled, "context.DeadlineExceeded": context.DeadlineExceeded,
 }
 
 // Deck Link's table answers every error as the web API's does: a board's
