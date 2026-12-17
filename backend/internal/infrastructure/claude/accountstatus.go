@@ -228,10 +228,12 @@ func backupPath(file string) string { return file + ".agents-deck.bak" }
 // settings.json.agents-deck.bak: that copy is the user's own file, so it is
 // never replaced later (by a file holding the deck's status line, say). When
 // d is that copy again (the deck's status line taken out and nothing else
-// changed since), the copy's bytes go back as they were.
+// changed since), the copy's bytes go back as they were. A copy an older
+// version left holding the deck's line isn't the user's file: it never goes
+// back, and the next file without the deck's line replaces it.
 func writeSettings(file string, d *settingsDoc) error {
 	bak := backupPath(file)
-	if b, err := os.ReadFile(bak); err == nil {
+	if b, err := os.ReadFile(bak); err == nil && !hasDeckLine(b) {
 		if orig, err := parseSettings(bak, b); err == nil && orig.same(d) {
 			mode := os.FileMode(0o600)
 			if fi, err := os.Stat(file); err == nil {
