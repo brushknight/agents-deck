@@ -2,16 +2,18 @@
 # Host tests for panel-core: the drawing, the view logic and the Deck Link
 # adapter, with AddressSanitizer and UBSan. Runs with clang or gcc
 # (CC / CXX). Needs only this repository: the Deck Link kit in
-# firmware/deck-link and the sample fleet in docs/fixtures/state.json.
+# firmware/deck-link, the sample fleet in docs/fixtures/state.json and the
+# status words in testdata/ui (agents.json, words.json).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 KIT=../deck-link/src
 FIXTURE=../../docs/fixtures/state.json
+UI=../../testdata/ui
 CC=${CC:-cc}
 CXX=${CXX:-c++}
 SAN="-g -fsanitize=address,undefined -fno-sanitize-recover=undefined"
-for f in "$KIT/deck_link.h" "$FIXTURE"; do
+for f in "$KIT/deck_link.h" "$FIXTURE" "$UI/agents.json" "$UI/words.json"; do
   [ -f "$f" ] || { echo "missing $f (run from the agents deck repository)" >&2; exit 2; }
 done
 
@@ -27,7 +29,7 @@ done
 for src in tests/test_*.cpp; do
   name=$(basename "$src" .cpp)
   "$CXX" -std=c++17 -Wall -Wextra -Werror $SAN \
-    -Isrc -I"$KIT" -I"$KIT/proto" -DFIXTURE="\"$FIXTURE\"" "$src" "${KIT_OBJS[@]}" -o "out/$name"
+    -Isrc -I"$KIT" -I"$KIT/proto" -DFIXTURE="\"$FIXTURE\"" -DUI_DIR="\"$UI\"" "$src" "${KIT_OBJS[@]}" -o "out/$name"
   "out/$name"
   echo "ok  $name"
 done
