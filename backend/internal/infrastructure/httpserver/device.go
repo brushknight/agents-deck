@@ -120,8 +120,9 @@ func watch(r *http.Request, d devices.Device, reg func() *devices.Registry) (*ht
 	ctx, cancel := context.WithCancel(r.Context())
 	done := make(chan struct{})
 	conn, _ := r.Context().Value(connKey{}).(net.Conn)
+	every := RecheckEvery // read once, here: a test may change it later
 	go func() {
-		t := time.NewTicker(RecheckEvery)
+		t := time.NewTicker(every)
 		defer t.Stop()
 		for {
 			select {
