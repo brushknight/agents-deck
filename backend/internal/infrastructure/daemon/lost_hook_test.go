@@ -72,4 +72,28 @@ func TestClaudeAgentsEndedByTheirHookAreLostWithTmux(t *testing.T) {
 	if e, _ := st2.Get("solo"); e.A.Lost {
 		t.Error("an agent that quit by itself is called lost")
 	}
+
+	// Two restarts at once: both agents' old sessions have ended and their
+	// new ones aren't there yet, so the server is gone for a moment. Agents
+	// started in the last seconds haven't vanished.
+	st3 := store.New(filestore.AgentFile{Path: filepath.Join(home, "agents3.json")}, "test", "0")
+	for _, id := range []string{"rs1", "rs2"} {
+		st3.Add(&sessions.Entry{Session: sessions.Tmux("a-" + id), A: model.Agent{ID: id, Title: id, Tool: "claude", Status: model.Idle}})
+		st3.Update(id, func(e *sessions.Entry) bool { e.A.StartedAt = long; return true })
+	}
+	d3 := &Daemon{Store: st3, Agentctl: "/bin/true"}
+	look = func() tmux.State {
+		return tmux.State{Running: true, PaneTTYs: map[string]bool{}, Activity: map[string]time.Time{"a-rs1": {}, "a-rs2": {}}}
+	}
+	d3.tick(1)
+	for _, id := range []string{"rs1", "rs2"} {
+		st3.Update(id, func(e *sessions.Entry) bool { e.Apply(agent.Launched); e.A.StartedAt = time.Now(); return true })
+	}
+	look = func() tmux.State { return noServer }
+	d3.tick(2)
+	for _, id := range []string{"rs1", "rs2"} {
+		if e, _ := st3.Get(id); e.A.Lost {
+			t.Errorf("%s: restarting, called lost", id)
+		}
+	}
 }

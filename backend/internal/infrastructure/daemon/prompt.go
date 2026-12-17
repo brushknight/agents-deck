@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -24,7 +25,8 @@ var (
 	// take typing yet: Claude Code runs its SessionStart hook (idle) before
 	// it has drawn its input box, most of all right after you trust a
 	// folder, and a paste then is lost. Such a prompt waits until the screen
-	// has stayed still for settleStill, settleMax at most.
+	// has stayed still for settleStill, settleMax at most (Settle), and the
+	// queue worker leaves it until settleAfter has passed (Settling).
 	settleAfter = 3 * time.Second
 	settleStill = time.Second
 	settleMax   = 8 * time.Second
@@ -36,6 +38,9 @@ var (
 // terminal can't be typed into. With interrupt, a working agent (or one
 // waiting on a question) gets Esc first.
 func (d *Daemon) Prompt(id, text string, interrupt bool) error {
+	if !interrupt {
+		d.Settle(id)
+	}
 	unlock := d.agents.Lock(id)
 	err := d.prompt(id, text, interrupt, false)
 	unlock()
@@ -48,6 +53,7 @@ func (d *Daemon) Prompt(id, text string, interrupt bool) error {
 // app whose terminal can't clear a line (herdr, cmux) gets the prompt as
 // Prompt types it.
 func (d *Daemon) PromptClean(id, text string, lines int) error {
+	d.Settle(id)
 	unlock := d.agents.Lock(id)
 	err := d.promptHow(id, text, false, false, max(lines, 1))
 	unlock()
@@ -64,6 +70,7 @@ func (d *Daemon) PromptCleanHeld(id, text string, lines int) error {
 // queue takes it, as when you type ahead in its chat. An agent asking a
 // question refuses it (the text would answer the question).
 func (d *Daemon) Type(id, text string) error {
+	d.Settle(id)
 	unlock := d.agents.Lock(id)
 	err := d.prompt(id, text, false, true)
 	unlock()
@@ -71,7 +78,8 @@ func (d *Daemon) Type(id, text string) error {
 }
 
 // PromptHeld is Prompt for a caller that holds the agent's lock already
-// (the bus, the queue worker: controller.HeldPrompter).
+// (the queue service: controller.HeldPrompter). It doesn't wait for a fresh
+// screen: the caller calls Settle before it takes the lock.
 func (d *Daemon) PromptHeld(id, text string, interrupt bool) error {
 	return d.stampActive(id, d.prompt(id, text, interrupt, false))
 }
@@ -128,9 +136,6 @@ func (d *Daemon) promptHow(id, text string, interrupt, ahead bool, clear int) er
 		return fmt.Errorf("%w: the deck has no terminal for this agent", apperrors.ErrReadOnly)
 	default:
 		t, h = d.tmuxTerm(), tmuxHandle(e)
-		if e.A.Tool == "claude" && !stop && !e.RunStart.IsZero() && time.Since(e.RunStart) < settleAfter {
-			settle(t, h)
-		}
 	}
 	if clear > 0 {
 		err = clearInput(t, h, clear)
@@ -185,6 +190,41 @@ func (d *Daemon) WaitReady(id string, timeout time.Duration) error {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
+}
+
+// Settling says whether the agent may not take typing yet: a Claude agent
+// the deck runs in tmux whose session started less than settleAfter ago
+// (controller.Settler). The queue worker leaves such an agent for a later
+// pass rather than wait for it.
+func (d *Daemon) Settling(id string) bool {
+	e, ok := d.Store.Get(id)
+	if !ok {
+		return false
+	}
+	_, _, inHarness := d.appOf(e)
+	return justStarted(e, inHarness)
+}
+
+// Settle waits until a Settling agent's screen has stayed still for
+// settleStill, settleMax at most. It holds no lock, so other callers and
+// other agents' prompts aren't kept waiting: the caller takes the agent's
+// lock after it, and the prompt checks the status again then (a hook may
+// have put the agent into waiting meanwhile).
+func (d *Daemon) Settle(id string) {
+	e, ok := d.Store.Get(id)
+	if !ok {
+		return
+	}
+	if _, _, inHarness := d.appOf(e); !justStarted(e, inHarness) {
+		return
+	}
+	settle(d.tmuxTerm(), tmuxHandle(e))
+}
+
+// justStarted: a Claude agent in tmux whose session started less than
+// settleAfter ago.
+func justStarted(e sessions.Entry, inHarness bool) bool {
+	return e.A.Tool == "claude" && !inHarness && e.TmuxName != "" && !e.RunStart.IsZero() && time.Since(e.RunStart) < settleAfter
 }
 
 // settle waits until the session's screen has stayed still for

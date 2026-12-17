@@ -47,8 +47,11 @@ sequenceDiagram
   Note over S: local.Socket: Audited(LocalCaller, admin)<br/>/local/mcp still needs an MCP token
   S->>Bus: AgentPromptCommand{AgentID, Text, Mode, Caller}
   Bus->>Bus: check: caller's scope allows act, surface
-  Bus->>Bus: take the agent's lock (not for queue mode)
   Bus->>Q: Prompt(ctx, cmd)
+  opt not interrupt: a Claude agent whose session started under 3 s ago
+    Q->>D: Settle(id): wait for a still screen, no lock held
+  end
+  Q->>Q: take the agent's lock (bounded as the bus bounds it; queue mode only to type now)
   alt mode queue
     Q->>Q: enqueue: typed now if nothing waits, else kept
   else now, interrupt

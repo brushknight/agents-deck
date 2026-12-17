@@ -24,7 +24,9 @@ func (AgentPromptCommand) Surface() access.Surface { return access.Network }
 func (c AgentPromptCommand) By() access.Caller     { return c.Caller }
 func (c AgentPromptCommand) Agent() string         { return c.AgentID }
 
-// Locked: every mode waits for the agent's lock but queue, which takes it
-// only to type a prompt in at once: a prompt that is only kept goes in the
-// queue straight away, whatever holds the agent.
-func (c AgentPromptCommand) Locked() bool { return c.Mode != prompt.Queue }
+// Locked: the bus takes no lock for a prompt; the handler takes the agent's
+// lock itself, as the bus would, for the typing only. An agent that has just
+// started may need a few seconds before it takes typing, and that wait
+// holds no lock; in queue mode a prompt that is only kept goes in the queue
+// straight away, whatever holds the agent.
+func (c AgentPromptCommand) Locked() bool { return false }
