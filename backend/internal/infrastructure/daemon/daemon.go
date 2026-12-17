@@ -210,7 +210,8 @@ func (d *Daemon) tick(n int) {
 	if !d.adoptLate() {
 		return // tmux hasn't answered since the start: nothing is known yet
 	}
-	st := look() // one call, not one per list
+	listed := time.Now() // what the listing says holds for agents started before it
+	st := look()         // one call, not one per list
 	if !d.trustLook(st) {
 		return // the listing failed: keep the last view, change nothing
 	}
@@ -243,7 +244,8 @@ func (d *Daemon) tick(n int) {
 	// vanished: agents whose session was in the last listing and isn't now,
 	// whatever their status. A Claude agent is usually exited already: on the
 	// hang-up Claude Code runs its SessionEnd hook before the deck sees the
-	// server gone.
+	// server gone. An agent started in the last seconds (a restart between
+	// its old session ending and its new one) hasn't vanished.
 	var vanished []string
 	var gone []sessions.Entry // copies: remember writes history.json after the lock
 	d.Store.Each(func(e *sessions.Entry) bool {
@@ -257,7 +259,7 @@ func (d *Daemon) tick(n int) {
 			changed = true
 		}
 		young := time.Since(e.A.StartedAt) < 3*time.Second // tmux session still being created
-		if !alive && d.wasLive[e.TmuxName] && !e.Sim {
+		if !alive && !young && d.wasLive[e.TmuxName] && !e.Sim {
 			vanished = append(vanished, e.A.ID)
 		}
 		switch {
@@ -340,7 +342,7 @@ func (d *Daemon) tick(n int) {
 	// every agent it held, those that ran their own end on the way out (a
 	// Claude agent's SessionEnd hook) too.
 	if crashed := union(died, vanished); len(crashed) >= 2 && !st.Running {
-		d.lifecycle().MarkLost(crashed, "tmux server stopped")
+		d.lifecycle().MarkLostAsOf(crashed, listed, "tmux server stopped")
 	}
 	d.wasLive = live
 	d.syncHeaders(live)
