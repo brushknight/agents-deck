@@ -12,10 +12,3 @@
 
 # Not yet layered: the pages' own draw functions (UB06 to UB14).
 settings.js has no layer
-# The map (UB11).
-map-router.js has no layer
-map.js has no layer
-
-# The map draws its own icons and legend from SVG strings (map.js, el's html
-# attribute into innerHTML; UB11).
-map.js uses innerHTML

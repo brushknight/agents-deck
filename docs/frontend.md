@@ -204,8 +204,8 @@ file, and the port becomes a translation, not a redesign.
 backend/internal/infrastructure/httpserver/web/static/
   tokens/     tokens.css (generated), base.css (the fonts, the reset, the body, the type)
   art/        critter.js, hats.js, pets.js, petPoses.js, hearts.js (pixel art as SVG markup),
-              colors.js (the colours a script sets: a tile's corner, a face's body)
-  lib/map/    map.js, map-router.js
+              colors.js (the colours a script sets: a tile's corner, a face's body),
+              mapArt.js (the map's colours, comet motion and icons as SVG parts)
   data/       client.js (the one fetch), events.js (the event streams), queries.js, commands.js
   rules/      words.js (status words), agent.js (needs you, an agent's words), look.js (its pose),
               levels.js (a pet's stages and levels), clock.js (the server's clock), formats.js, time.js,
@@ -214,14 +214,18 @@ backend/internal/infrastructure/httpserver/web/static/
               ready.js (updates and boards waiting), telegram.js (a bridge's and its chats' names and
               states), scopes.js (what a paired device may do), links.js (USB, Wi-Fi, Bluetooth),
               projects.js (a project's folders), firmware.js (a board's firmware: its words, what fits a
-              new board, where a file goes), magic.js (the magic trick's parts)
+              new board, where a file goes), magic.js (the magic trick's parts),
+              mapRouter.js (the map's lines), mapPipes.js (a line's path, traffic routes, comets,
+              dropping a tile on the grid), mapLinks.js (links being drawn, what both agents are
+              told), mapLook.js (an agent's look and tag on the map, its tooltip), halfChroma.js (an
+              idle agent's colours at half chroma)
   atoms/  molecules/  organisms/
   templates/  Sidebar.js (the menu), PageFrame.js (the bar on top, the notices, the sections),
               Toasts.js, SessionEnded.js ("Your session ended"), PanelLayout.js (Panel view)
   pages/      router.js (the addresses and the pages), HomePage.js (Home and Panel view), KitPage.js,
               GeneralPage.js, UpdatesPage.js, TroubleshootPage.js, AboutPage.js, AgentsPage.js,
               StartPage.js, TelegramPage.js, NetworkPage.js, BoardsPage.js, BoardPage.js,
-              NewBoardPage.js, FlashPage.js
+              NewBoardPage.js, FlashPage.js, MapPage.js
 ```
 
 What has moved so far: the agent details (`organisms/AgentDetails.js`, the first component, used by
@@ -272,7 +276,7 @@ pages may write through `data/commands.js` themselves; reads still go through `s
 `molecules/MenuButton.js` (Telegram's Linked menu; an agent's page uses it too), `WifiForm.js` (a
 board's Wi-Fi, also on a board's page), `LinkDots.js`, `ErrorBox.js`, `atoms/CopyButton.js` (every
 Copy button), `Select.js`, `Note.js`, `tgParts.js`, `dot` in `icon.js` and `projectFace` in
-`sprite.js`. The map is still in `settings.js` and `map.js`.
+`sprite.js`.
 
 The Boards pages have moved the same way: `pages/BoardsPage.js` (the list and its tabs: Your boards,
 Add a board with the boards Bluetooth hears, Magic trick, USB ports), `BoardPage.js` (a board's page,
@@ -304,12 +308,25 @@ address, what this browser remembers for Home (`localStorage`), and the pieces o
 sections and rows are the shared components (`Button`, `ChoiceGroup`, `Section`, `Block`,
 `SettingRow`).
 
+The map has moved: `pages/MapPage.js` reads the map (`deckMap`), writes through
+`data/commands.js` (`mapPositions`, `linkAdd`, `linkRemove`, `agentPrompt` for what both agents are
+told) and draws each agent's tile with `AgentTile`, at half chroma when it is idle. The map itself is
+`organisms/AgentMap.js` (the canvas, the tiles, dragging, zoom and pan, the wall, editing links), with
+`organisms/MapLegend.js` and `MapTip.js` (the hover tooltip), `molecules/MapLegendLine.js` (a sample
+line) and `MapTipCard.js` (what the tooltip says). How the lines are laid out, routed and drawn is
+pure functions in `rules/` (`mapRouter.js`, `mapPipes.js`, `mapLinks.js`, `mapLook.js`,
+`halfChroma.js`); the canvas painting is `atoms/mapPaint.js`, the icons `atoms/mapIcons.js` (built
+with `sv`, never from a string), half chroma on an element `atoms/halfTint.js`, and every colour the
+map paints is in `art/mapArt.js`. What needs the browser stays in `settings.js` and goes in as one
+argument: the address (`go`), the window's pixel ratio and reduced motion (`screen`), and the light
+wall this browser remembers (`prefs`).
+
 The guard keeps every layered file off the browser beyond the document, the router and the templates
 too: `settings.js` reads and writes the browser for them. It hands the router `location.hash`, listens
 for `hashchange`, and keeps the folded menu in `localStorage`; the templates get plain values.
 
-The rest of the page is still at the top of `static/` in `settings.js` (and the map in `map.js`,
-`map-router.js`), which imports the moved files. They load as native ES modules
+The rest of the page is still at the top of `static/` in `settings.js`, which imports the moved
+files. They load as native ES modules
 (`<script type="module">`), served as `text/javascript` under the dashboard's CSP.
 
 `settings.html` links the stylesheets in this order, since the CSP allows no style element:
@@ -398,7 +415,10 @@ script in `static/`, comments left out, and checks:
 
 A script outside the layer folders is listed in `web/layers_allowlist.txt` ("has no layer") until it
 moves, and so is a file that still builds HTML from a string ("uses innerHTML", checked by
-`TestNoInlineCode`). That list only shrinks, as the Flutter ones do: the tests fail on a line that is
+`TestNoInlineCode`: `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `createContextualFragment`,
+`document.write`). The map's files (any script named for the map, and the half chroma files) get no
+such line at all: no markup from a string, not even the deck's own drawings parsed (`DOMParser`,
+`svgNode`), and no tag written in a string. That list only shrinks, as the Flutter ones do: the tests fail on a line that is
 no longer needed, and `.github/scripts/ui-allowlist-shrinks.sh` fails a pull request that adds one.
 What `settings.js` does inside itself holds by review until it moves; after the React port, ESLint
 boundaries do it. `TestModulesServed` checks that every import names a file that is there, and that

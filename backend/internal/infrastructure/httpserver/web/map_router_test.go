@@ -10,13 +10,13 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/web"
 )
 
-// The map's lines (map-router.js pipeRouter), run in node when it is installed:
+// The map's lines (rules/mapRouter.js pipeRouter), run in node when it is installed:
 // one pipe per link, from the upper tile into the lower one's, square runs
 // only, none through another tile or its tag, and none closer than the grid's
 // margin (12) to one. The cases the links make: an agent linked with several
 // above it, one agent everyone links with (more ports than one side has),
 // and links between tiles side by side and a row apart.
-func TestMapLines(t *testing.T) { runJSCheck(t, linesCheck, "map-router.js") }
+func TestMapLines(t *testing.T) { runJSCheck(t, linesCheck, "rules/mapRouter.js") }
 
 // The lines on a whole fleet, as Tidy up lays out the demo deck: Boss on the
 // left with six links, a project block of a lead and seven reports, two more
@@ -30,7 +30,7 @@ func TestMapLines(t *testing.T) { runJSCheck(t, linesCheck, "map-router.js") }
 // two. Then Boss with six links in the clear, as on the design: one bundle out
 // of Boss's bottom, the left links on the left lanes, each line a drop, a run
 // and a drop, the two sides' runs at the same depths.
-func TestMapFleet(t *testing.T) { runJSCheck(t, fleetCheck, "map-router.js") }
+func TestMapFleet(t *testing.T) { runJSCheck(t, fleetCheck, "rules/mapRouter.js") }
 
 // runJSCheck runs check in node, beside the static files it imports, when
 // node is installed.
@@ -63,7 +63,7 @@ func runJSCheck(t *testing.T, check string, static ...string) {
 }
 
 const linesCheck = `
-import { pipeRouter } from './map-router.js';
+import { pipeRouter } from './rules/mapRouter.js';
 const fail = (m) => { console.error(m); process.exitCode = 1; };
 const T = 120, TAG = 24; // a tile, and its project tag over it (6 up, 18 high)
 const node = (id, x, y) => ({ id, x, y });
@@ -133,7 +133,7 @@ console.log(process.exitCode ? 'FAIL' : 'ok');
 `
 
 const fleetCheck = `
-import { pipeRouter, clustersOf } from './map-router.js';
+import { pipeRouter, clustersOf } from './rules/mapRouter.js';
 const fail = (m) => { console.error(m); process.exitCode = 1; };
 const T = 120, TAG = 23, GAP = 12; // a tile, its project tag as drawn (from 23 above it), the grid
 const lanes = (n) => Array.from({ length: n }, (_, i) => GAP * Math.floor(i - (n - 1) / 2 + 0.5));
@@ -211,7 +211,7 @@ function check(name, nodes, lines, groups, opt = {}) {
       // corner): every tile can turn stuck.
       if (e[0] === 1 && e[1] > T / 2 - 14 || e[0] === 2 && e[1] < 14 - T / 2) fail(name + ': ' + id + ' ends under the badge of ' + n.id + ': ' + JSON.stringify(q));
     }
-    // Corners as map.js draws them (cut to half a run between two corners, to a whole end run):
+    // Corners as the map draws them (rules/mapPipes.js pipePath) (cut to half a run between two corners, to a whole end run):
     // each at the radius the router gave it, R0 at least, so no run is shorter than its corners.
     for (let i = 1; i < p.pts.length - 1; i++) {
       const run = (u, v) => Math.abs(u.x - v.x) + Math.abs(u.y - v.y), r = p.radii[i - 1];

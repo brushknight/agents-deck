@@ -301,6 +301,25 @@ func TestLayers(t *testing.T) {
 			t.Errorf("settings.js still has %s: it is %s now", gone, owner)
 		}
 	}
+	// The map is pages/MapPage.js on its layers: the organism, its legend
+	// and tooltip, the router and the geometry as rules, the colours as art.
+	for gone, owner := range map[string]string{
+		"from './map.js'": "pages/MapPage.js", "function mapTile": "pages/MapPage.js", "function loadMap": "pages/MapPage.js",
+		"function drawMap": "pages/MapPage.js", "mapTileEls": "pages/MapPage.js", "dimDrawing": "atoms/halfTint.js",
+		"queries.deckMap": "pages/MapPage.js", "/v1/map/positions": "data/commands.js (mapPositions)", "/v1/links/": "data/commands.js (linkAdd, linkRemove)",
+	} {
+		if strings.Contains(string(js), gone) {
+			t.Errorf("settings.js still has %s: it is %s now", gone, owner)
+		}
+	}
+	if !strings.Contains(string(js), "router.add('map', mapPage.route);") {
+		t.Error("settings.js doesn't register the map with the router as pages/MapPage.js")
+	}
+	for _, gone := range []string{"map.js", "map-router.js"} {
+		if _, err := fs.Stat(web.Static(), gone); err == nil {
+			t.Errorf("%s is back: the map is pages/MapPage.js, organisms/AgentMap.js and its layers", gone)
+		}
+	}
 	for _, page := range []string{"general", "updates", "troubleshoot", "about", "agents", "start", "telegram", "network"} {
 		name := strings.ToUpper(page[:1]) + page[1:] + "Page"
 		if !regexp.MustCompile(`router\.add\('` + page + `', \{ body: '` + page + `-body', view: ` + page + `Page, props: ` + page + `Props,`).Match(js) {

@@ -105,13 +105,17 @@ func TestNoInlineCode(t *testing.T) {
 	if regexp.MustCompile(`<script(?:\s[^>]*)?>[^<]`).MatchString(html) || strings.Contains(html, "<style") || strings.Contains(html, " style=") {
 		t.Error("settings.html has inline script or style")
 	}
-	// map.js still draws its icons from SVG strings: it is on
-	// layers_allowlist.txt ("uses innerHTML") until UB11 takes them out.
+	// A script builds its elements with the DOM (atoms/dom.js h and sv),
+	// never from a string: a name or a message from the service would be
+	// read as markup. What still does is on layers_allowlist.txt ("uses
+	// innerHTML") until it moves.
 	allow := webAllowlist(t)
+	maps := 0
 	for _, name := range scripts(t) {
 		js, _ := fs.ReadFile(web.Static(), name)
-		inner := strings.Contains(string(js), ".innerHTML")
-		switch entry := name + " uses innerHTML"; {
+		inner := stringMarkupRe.MatchString(string(js))
+		entry := name + " uses innerHTML"
+		switch {
 		case inner && !allow[entry]:
 			t.Errorf("%s builds HTML from strings", name)
 		case !inner && allow[entry]:
@@ -120,7 +124,45 @@ func TestNoInlineCode(t *testing.T) {
 		if strings.Contains(string(js), "setAttribute('style'") {
 			t.Errorf("%s sets style attributes", name)
 		}
+		// The map, with no exception: no markup from a string at all, not
+		// even the deck's own drawings parsed (DOMParser, svgNode), and no
+		// markup written in a string. Agents' titles, folders and branches
+		// go on the map as text only.
+		if !mapScript(name) {
+			continue
+		}
+		maps++
+		src := source(t, name)
+		if allow[entry] {
+			t.Errorf("layers_allowlist.txt: %q: the map may not build HTML from strings", entry)
+		}
+		if m := parsedMarkupRe.FindString(src); m != "" {
+			t.Errorf("%s uses %s: the map builds its elements with the DOM", name, m)
+		}
+		if m := markupInStringRe.FindString(src); m != "" {
+			t.Errorf("%s writes markup in a string (%s): build it with h or sv", name, strings.TrimSpace(m))
+		}
 	}
+	if maps < 10 {
+		t.Errorf("only %d of the map's scripts found", maps)
+	}
+}
+
+var (
+	// stringMarkupRe: an element's markup set from a string.
+	stringMarkupRe = regexp.MustCompile(`\.(?:innerHTML|outerHTML)\b|\binsertAdjacentHTML\b|\bcreateContextualFragment\b|\bdocument\s*\.\s*write(?:ln)?\b`)
+	// parsedMarkupRe: markup parsed into elements.
+	parsedMarkupRe = regexp.MustCompile(`\bDOMParser\b|\bsvgNode\b|\bparseFromString\b|` + stringMarkupRe.String())
+	// markupInStringRe: a tag written in a string: '<svg ', "<path", `<span>`.
+	markupInStringRe = regexp.MustCompile("['\"`]\\s*<\\s*/?\\s*[A-Za-z][A-Za-z0-9-]*[\\s/>]")
+)
+
+// mapScript: one of the agent map's scripts (pages/MapPage.js, its
+// organisms, molecules, atoms, rules and art): any file named for the map,
+// and the half chroma it draws idle agents in.
+func mapScript(name string) bool {
+	base := strings.ToLower(path.Base(name))
+	return strings.Contains(base, "map") || base == "halftint.js" || base == "halfchroma.js"
 }
 
 // The scripts parse (node --check), when node is installed.

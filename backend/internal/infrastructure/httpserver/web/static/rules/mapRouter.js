@@ -1,4 +1,4 @@
-// The router for the agent map's lines (map.js draws them): one line per link between two tiles,
+// The router for the agent map's lines (organisms/AgentMap.js draws them): one line per link between two tiles,
 // laid out on a grid of 12 by A*, from the middle of a tile's edge to the middle of an edge of the
 // other, round tiles, tags and project blocks, never two lines on one run.
 
@@ -23,8 +23,8 @@
  * @property {string} a  one agent's id
  * @property {string} b  the other's
  * @property {boolean} [unknown]  from a "?" node: a sender the deck couldn't name
- * @property {boolean} [traffic]  a route two agents' messages took (map.js trafficPipes), not a link's line
- * @property {Object} [path]  how map.js draws it, built once
+ * @property {boolean} [traffic]  a route two agents' messages took (rules/mapPipes.js trafficPipes), not a link's line
+ * @property {Object} [path]  how it is drawn (rules/mapPipes.js pipePath), built once
  */
 
 export const T = 120; // a tile, in map units
@@ -99,7 +99,7 @@ export function mkPipe(a, b, pts, radii = []) {
 const STEP = GAP; // the grid
 const MARGIN = GAP; // a line's distance from any tile
 const TURN = 3 * STEP;
-// Two turns one step apart: map.js can't draw their corners at R0 (a corner takes half the run
+// Two turns one step apart: the map can't draw their corners at R0 (a corner takes half the run
 // between two turns), so a line lines up or jogs two steps at least, unless nothing else will do.
 const JOG = 24 * STEP;
 const HINT = STEP / 2; // off a step on the way a line took before, when its bundle slides a lane
@@ -865,7 +865,7 @@ function nest(pipes) {
       const t = turnAt(p, k + 1);
       let n = 0;
       while (n < LANES && corners.has(`${t.q.x + (n + 1) * GAP * t.cx},${t.q.y + (n + 1) * GAP * t.cy},${t.key}`)) n++;
-      // No more than its runs hold (map.js would cut it): half a run between two corners, a
+      // No more than its runs hold (pipePath would cut it): half a run between two corners, a
       // whole end run.
       const P = p.pts, i = k + 1, run = (u, v) => Math.abs(u.x - v.x) + Math.abs(u.y - v.y);
       const room = Math.min(run(P[i - 1], P[i]) / (i > 1 ? 2 : 1), run(P[i], P[i + 1]) / (i < P.length - 2 ? 2 : 1));

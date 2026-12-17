@@ -30,6 +30,13 @@ export const restoreAll = () => api('POST', '/v1/restore', {});
 export const liveAdd = (sessionId, slot) => api('POST', `/v1/live/${enc(sessionId)}/add`, slot != null ? { slot } : {});
 export const folderHat = (folder, hat) => api('POST', '/v1/hats', { folder, shape: hat.shape, color: hat.color });
 
+// ---- the agent map: positions and links
+
+// mapPositions: tiles moved (nodes), the view (zoom, center), or Tidy up (arrange, all).
+export const mapPositions = (body) => api('PUT', '/v1/map/positions', body);
+export const linkAdd = (a, b) => api('PUT', `/v1/links/${enc(a)}/${enc(b)}`);
+export const linkRemove = (a, b) => api('DELETE', `/v1/links/${enc(a)}/${enc(b)}`);
+
 // ---- the CPU guard
 
 export const cpuRelease = () => api('POST', '/admin/v1/cpu/release');
