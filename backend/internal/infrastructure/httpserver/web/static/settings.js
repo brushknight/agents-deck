@@ -20,12 +20,16 @@ import { plural, cap, ctxPct, verb, tileMeta } from './rules/words.js';
 import { ago, whenText } from './rules/time.js';
 import { AgentDetails } from './organisms/AgentDetails.js';
 import { KitPage } from './pages/KitPage.js';
+import { Router, parseHash } from './pages/router.js';
+import { Sidebar } from './templates/Sidebar.js';
+import { PageFrame } from './templates/PageFrame.js';
+import { Toasts } from './templates/Toasts.js';
+import { SessionEnded } from './templates/SessionEnded.js';
 import { onClient, api } from './data/client.js'; // api: the map's own writes (map.js) until it moves (UB11)
 import * as queries from './data/queries.js';
 import * as commands from './data/commands.js';
 import { deckEvents, adminEvents } from './data/events.js';
 
-const PAGES = ['home', 'agents', 'map', 'telegram', 'boards', 'network', 'general', 'updates', 'troubleshoot', 'about'];
 const SCOPES = [
   { value: 'view', text: 'Look only', icon: 'eye', title: 'Sees the deck, nothing more' },
   { value: 'act', text: 'Can answer', icon: 'reply', title: 'Sees the deck and answers agents' },
@@ -107,15 +111,25 @@ const S = {
 
 const $ = (sel, el = document) => el.querySelector(sel);
 
+// ---- the shell: the menu, the frame, toasts, "session ended" (templates/) ------------------------
+// Their markup is in settings.html; the templates keep it current. The page
+// reads and writes the browser for them (the address, the folded menu).
+
+const sidebar = Sidebar({
+  el: $('#side'),
+  logo: critter({ hat: { shape: 'propeller', color: 'blue' }, spin: true, cut: '#141412' }),
+  onFold: () => setFolded(!document.documentElement.classList.contains('folded')),
+});
+const frame = PageFrame({ el: $('#main') });
+const toasts = Toasts({ el: $('#toast') });
+const sessionEnded = SessionEnded({ el: $('#expired') });
+
 let connOK = true;
 function setConn(ok, why) {
   const changed = connOK !== ok;
   connOK = ok;
-  const b = $('#banner');
-  if (ok) { b.hidden = true; } else { b.hidden = false; b.textContent = why || "The service isn't answering. It may be restarting: this page tries again by itself."; }
-  const f = $('#foot');
-  f.textContent = ok ? (S.system ? `${S.system.version} · service running` : 'service running') : 'service not answering';
-  f.classList.toggle('bad', !ok);
+  frame.update({ notice: ok ? null : why || "The service isn't answering. It may be restarting: this page tries again by itself." });
+  sidebar.update({ foot: { text: ok ? (S.system ? `${S.system.version} · service running` : 'service running') : 'service not answering', bad: !ok } });
   if (changed) drawTop();
 }
 
@@ -124,18 +138,11 @@ function setConn(ok, why) {
 onClient({ connection: (ok) => setConn(ok), expired: () => showExpired() });
 
 function showExpired() {
-  if (APP) $('#expired p').textContent = 'Close this window and open Settings again from the agents deck icon.';
-  $('#expired').hidden = false;
+  sessionEnded.update({ open: true, inApp: !!APP });
 }
 
-let toastTimer = 0;
 function toast(msg, bad) {
-  const t = $('#toast');
-  t.textContent = msg;
-  t.classList.toggle('bad', !!bad);
-  t.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 7000 : 4000);
+  toasts.update({ message: msg, bad });
 }
 
 const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
@@ -399,29 +406,11 @@ const loadAll = (...names) => Promise.all(names.map(load));
 // runs closed. The line says what to fix; it stays until the service runs on
 // a good file.
 function showConfigProblem(text) {
-  const b = $('#config-banner');
-  if (!b) return;
-  b.hidden = !text;
-  b.textContent = text || '';
-}
-
-function needs(page) {
-  return {
-    home: ['update', 'devices', 'ports', 'state'], map: ['state'], agent: ['state'], telegram: ['state'], start: ['projects', 'agents', 'state', 'live'], general: ['settings'], agents: ['agents', 'live', 'settings'],
-    boards: ['devices', 'ports', 'settings'], board: ['devices', 'ports', 'settings'], network: ['settings', 'devices'],
-    updates: ['update', 'devices'], troubleshoot: ['diag', 'system'], about: ['system', 'update', 'state'],
-    newboard: ['ports', 'devices'], flash: ['devices', 'ports'],
-  }[page] || [];
-}
-
-// extras: what a page shows when it can, and does without (an older service
-// has no Bluetooth or MCP calls).
-function extras(page) {
-  return { telegram: ['telegram'], updates: ['jobList'], home: ['projects', 'live', 'telegram'], map: ['projects'], agent: ['accounts', 'telegram'], boards: ['bt', 'btBoards', 'jobList'], board: ['bt', 'btBoards', 'jobList'], network: ['bt'], agents: ['mcp', 'projects', 'state', 'cpu', 'system'] }[page] || [];
+  frame.update({ config: text });
 }
 
 function firstError(page) {
-  for (const n of needs(page)) if (S.errors[n]) return S.errors[n];
+  for (const n of router.needs(page)) if (S.errors[n]) return S.errors[n];
   return null;
 }
 
@@ -432,48 +421,40 @@ const boardsWaiting = (sys) => (sys?.boards?.pending || 0) + (sys?.ports?.new ||
 const appUpdate = (u) => !!u && ['ready', 'available'].includes(u.state);
 const updatesReady = (sys) => (appUpdate(sys?.update) ? 1 : 0) + (sys?.firmware_updates || 0);
 
-function badge(id, n, label) {
-  const el = $(id);
-  el.hidden = !n;
-  el.textContent = String(n);
-  el.setAttribute('aria-label', label);
-}
-
 function showSystem(sys) {
   if (!sys) return;
   S.system = sys;
   setConn(connOK);
   const tg = tgNeedCount(), agents = agentsList().filter(asksYou).length, need = agents + tg;
-  badge('#n-home', need, tg ? `${plural(need, 'thing')} need${need === 1 ? 's' : ''} you` : `${plural(need, 'agent')} need${need === 1 ? 's' : ''} you`);
   const w = boardsWaiting(sys);
-  badge('#n-boards', w, `${plural(w, 'board')} waiting`);
   const u = updatesReady(sys);
-  badge('#n-updates', u, plural(u, 'update'));
+  sidebar.update({
+    counts: {
+      home: { n: need, label: tg ? `${plural(need, 'thing')} need${need === 1 ? 's' : ''} you` : `${plural(need, 'agent')} need${need === 1 ? 's' : ''} you` },
+      boards: { n: w, label: `${plural(w, 'board')} waiting` },
+      updates: { n: u, label: plural(u, 'update') },
+    },
+  });
   drawTop();
 }
 
-// drawTop: the bar over every page but Home: who needs you, updates, boards
-// waiting, and the service.
+// drawTop: the bar over every page but Home and what opens from it: the
+// CPU, who needs you, updates, boards waiting, and the service.
 function drawTop() {
-  const bar = $('#topbar');
-  const show = !!S.page && !['home', 'agent', 'start', 'kit'].includes(S.page);
-  bar.hidden = !show;
-  if (!show) return;
+  const show = !!S.page && router.page(S.page)?.top !== false;
+  if (!show) { frame.update({ top: null }); return; }
   const sys = S.system || {};
-  const need = agentsList().filter(asksYou).length + tgNeedCount();
-  const cell = (n, words, href, hot, title) => h('a', { class: hot ? 'hotc' : '', href, title }, h('b', {}, String(n)), h('span', {}, words));
   const c = cpuOf();
-  // The CPU cell stays short ("92% CPU"), so the status fits at 1024 px;
-  // orange says busy.
-  put(bar,
-    c ? cell(pct(c.percent), 'CPU', c.busy ? '#home' : '#agents/cpu', c.busy, c.busy ? `The ${machine()} is busy` : null) : null,
-    cell(need, 'need you', '#home', need > 0),
-    cell(updatesReady(sys), updatesReady(sys) === 1 ? 'update' : 'updates', '#updates'),
-    cell(boardsWaiting(sys), 'boards waiting', '#boards'),
-    h('a', { class: 'st', href: '#troubleshoot', title: 'Troubleshoot' },
-      h('span', {}, h('span', { class: 'p' }, '$'), ' agentctl status'),
-      connOK ? h('span', { class: 'okc' }, 'running') : h('span', { class: 'badc' }, 'not answering'),
-      h('span', {}, sys.version || '')));
+  frame.update({
+    top: {
+      cpu: c ? { text: pct(c.percent), busy: c.busy, title: c.busy ? `The ${machine()} is busy` : null } : null,
+      need: agentsList().filter(asksYou).length + tgNeedCount(),
+      updates: updatesReady(sys),
+      boards: boardsWaiting(sys),
+      ok: connOK,
+      version: sys.version || '',
+    },
+  });
 }
 
 // ---- the CPU guard: when the computer is busy ------------------------------------------------
@@ -788,9 +769,7 @@ function cpuSection() {
 // The sidebar folds to an icon rail; the choice is remembered here only.
 function setFolded(on) {
   document.documentElement.classList.toggle('folded', on);
-  const f = $('#fold');
-  f.setAttribute('aria-expanded', on ? 'false' : 'true');
-  f.setAttribute('aria-label', on ? 'Expand the sidebar' : 'Collapse the sidebar');
+  sidebar.update({ folded: on });
   try { localStorage.setItem('settings.sidebar', on ? 'folded' : 'open'); } catch (e) { /* private window */ }
 }
 
@@ -4439,12 +4418,30 @@ function tgHeldCards() {
 
 // ---- pages and routing ------------------------------------------------------------------------
 
-const DRAW = {
-  home: ['home-body', drawHome], map: ['map-body', drawMap], agent: ['agent-body', drawAgent], start: ['start-body', drawStart], general: ['general-body', drawGeneral], agents: ['agents-body', drawAgents], telegram: ['telegram-body', drawTelegram], boards: ['boards-body', drawBoards],
-  board: ['board-body', drawBoard], newboard: ['newboard-body', drawNewBoard], flash: ['newboard-body', drawFlash], network: ['network-body', drawNetwork],
-  updates: ['updates-body', drawUpdates], troubleshoot: ['troubleshoot-body', drawTroubleshoot], about: ['about-body', drawAbout],
-  kit: ['kit-body', () => KitPage().el],
-};
+// Every page, registered with the router (pages/router.js): where it draws,
+// what it reads first (needs) and what it shows when it can (extras).
+const router = Router({ frame, sidebar });
+const BOARD_READS = { needs: ['devices', 'ports', 'settings'], extras: ['bt', 'btBoards', 'jobList'] };
+router.add('home', { body: 'home-body', draw: drawHome, needs: ['update', 'devices', 'ports', 'state'], extras: ['projects', 'live', 'telegram'], top: false });
+router.add('map', { body: 'map-body', draw: drawMap, needs: ['state'], extras: ['projects'] });
+router.add('agent', { body: 'agent-body', draw: drawAgent, needs: ['state'], extras: ['accounts', 'telegram'], nav: 'home', top: false, back: '#home' });
+router.add('start', { body: 'start-body', draw: drawStart, needs: ['projects', 'agents', 'state', 'live'], nav: 'home', top: false, back: '#home' });
+router.add('general', { body: 'general-body', draw: drawGeneral, needs: ['settings'], still: true });
+router.add('agents', { body: 'agents-body', draw: drawAgents, needs: ['agents', 'live', 'settings'], extras: ['mcp', 'projects', 'state', 'cpu', 'system'] });
+router.add('telegram', { body: 'telegram-body', draw: drawTelegram, needs: ['state'], extras: ['telegram'] });
+router.add('boards', { body: 'boards-body', draw: drawBoards, ...BOARD_READS });
+// A board on the network is under Network in the menu.
+router.add('board', {
+  body: 'board-body', draw: drawBoard, ...BOARD_READS,
+  nav: (arg) => ((S.devices?.devices || []).find((x) => x.id === arg)?.kind === 'network' ? 'network' : 'boards'),
+});
+router.add('newboard', { body: 'newboard-body', draw: drawNewBoard, needs: ['ports', 'devices'], nav: 'boards' });
+router.add('flash', { body: 'newboard-body', draw: drawFlash, needs: ['devices', 'ports'], section: 'newboard', nav: 'boards' });
+router.add('network', { body: 'network-body', draw: drawNetwork, needs: ['settings', 'devices'], extras: ['bt'] });
+router.add('updates', { body: 'updates-body', draw: drawUpdates, needs: ['update', 'devices'], extras: ['jobList'] });
+router.add('troubleshoot', { body: 'troubleshoot-body', draw: drawTroubleshoot, needs: ['diag', 'system'] });
+router.add('about', { body: 'about-body', draw: drawAbout, needs: ['system', 'update', 'state'], still: true });
+router.add('kit', { body: 'kit-body', draw: () => KitPage().el, top: false, still: true });
 
 // draw redraws the open page. The timer's redraw (force false) leaves a page
 // alone while you type in it; a redraw after your own action doesn't.
@@ -4452,14 +4449,14 @@ function draw(force = true) {
   const page = S.page;
   // Panel view has no menu on the left: the pet's view takes the full width
   document.documentElement.classList.toggle('panelmode', !!S.panel && page === 'home');
-  const [id, fn] = DRAW[page];
+  const { body: id, draw: fn } = router.page(page);
   const err = firstError(page);
   if (err) {
     if (err.status === 401) return;
     render(id, () => errorBox(err.status === 0 ? "The service isn't answering. It may be restarting: this page tries again by itself." : err.message, () => refresh(true)));
     return;
   }
-  if (needs(page).some((n) => !S[n])) return;
+  if (router.needs(page).some((n) => !S[n])) return;
   // The map is one live element: the page's timer must not take it out and put it back (that
   // drops its focus and a drag in progress). Its own events keep it current.
   if (page === 'map' && mapView && mapRoot.isConnected) {
@@ -4470,29 +4467,10 @@ function draw(force = true) {
   render(id, fn, force);
 }
 
-function parseHash() {
-  const raw = decodeURIComponent((location.hash || '').slice(1));
-  const [page, ...rest] = raw.split('/');
-  const arg = rest.join('/');
-  if (page === 'new-board') return ['newboard', arg];
-  if (page === 'flash') return ['flash', arg];
-  if (page === 'board' && arg) return ['board', arg];
-  if (page === 'agent' && arg) return ['agent', arg];
-  if (page === 'home' && arg) return ['home', arg];
-  if (page === 'map' && arg) return ['map', arg];
-  if (page === 'start') return ['start', arg];
-  if (page === 'agents') return ['agents', arg];
-  if (page === 'help') return ['troubleshoot', ''];
-  if (page === 'kit') return ['kit', '']; // every atom and molecule (pages/KitPage.js); not in the sidebar
-  if (page === 'boards') return ['boards', arg];
-  return [PAGES.includes(page) ? page : 'home', ''];
-}
-
-const SECTION = { flash: 'newboard' };
-const NAV = { newboard: 'boards', flash: 'boards', board: 'boards', agent: 'home', start: 'home' };
-
+// route opens the page the address names: the page's own state first, then
+// the frame (router.show), then its data, then it draws.
 async function route(initial) {
-  const [page, arg] = parseHash();
+  const [page, arg] = parseHash(location.hash);
   // On Home, a tile only opens or swaps the sidebar: the deck stays as it is.
   if (!initial && page === 'home' && S.page === 'home' && arg !== S.arg && (deck?.grid.isConnected || (S.panel && $('.pgrid')))) {
     const opening = !S.arg && arg;
@@ -4516,31 +4494,18 @@ async function route(initial) {
   if (changed) { S.open = { wifi: '', rename: '', project: '' }; S.confirmLoginOff = false; agentView = null; S.today = null; Object.assign(S.tg, { menu: '', confirm: null, here: null }); if (page !== 'telegram') S.tg.relink = ''; }
   if (page !== 'start') S.startForm = null;
   if (page !== 'home') S.panel = false; // Panel view is a way to see Home
-  const section = SECTION[page] || page;
-  document.querySelectorAll('.page > section').forEach((s) => { s.hidden = s.dataset.page !== section; });
-  let navPage = NAV[page] || page;
-  if (page === 'board') {
-    const d = (S.devices?.devices || []).find((x) => x.id === arg);
-    if (d && d.kind === 'network') navPage = 'network';
-  }
-  document.querySelectorAll('.nav a').forEach((a) => {
-    if (a.dataset.page === navPage) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
-  });
-  document.title = `agents deck · ${navPage}`;
+  const section = router.show(page, arg);
   drawTop();
-  if (changed) $('#main').scrollTop = 0;
+  if (changed) frame.toTop();
   if (page === 'flash' && arg && !S.jobs[arg]) {
     try { S.jobs[arg] = await queries.job(arg); } catch (e) { S.errors.job = e; }
   }
-  await loadAll(...needs(page), ...extras(page));
+  await loadAll(...router.needs(page), ...router.extras(page));
   if (page === 'agents') await loadToday();
   draw();
   syncBar();
   if (page === 'agents' && ['projects', 'cpu', 'cpu-top'].includes(arg)) document.getElementById(arg)?.scrollIntoView({ block: 'start' });
-  if (changed && !initial) {
-    const hd = document.querySelector(`.page > section[data-page="${section}"] h1`);
-    if (hd) { hd.tabIndex = -1; hd.focus({ preventScroll: true }); }
-  }
+  if (changed && !initial) frame.focusHeading(section);
 }
 
 // refresh reloads the open page's data now and then (boards come and go,
@@ -4551,14 +4516,13 @@ async function refresh(force) {
   if (!page) return;
   const [sys] = await Promise.all([load('system'), load('state')]);
   if (S.errors.system?.status === 404) {
-    $('#banner').hidden = false;
-    $('#banner').textContent = 'This service is too old for Settings: update agents deck.';
+    frame.update({ notice: 'This service is too old for Settings: update agents deck.' });
     return;
   }
   showSystem(sys);
   const busyUI = (page === 'telegram' && (S.tg.menu || S.tg.checking)) || S.open.wifi || S.open.rename || S.open.project || S.pairing || S.confirmLoginOff || (S.mcpNew && !S.mcpNew.token);
-  if (!force && (busyUI || ['general', 'about', 'kit'].includes(page))) return;
-  await loadAll(...needs(page), ...extras(page));
+  if (!force && (busyUI || router.page(page)?.still)) return;
+  await loadAll(...router.needs(page), ...router.extras(page));
   if (page === 'agents') await loadToday();
   if (page !== S.page) return;
   if ((page === 'home' && deck?.grid.isConnected) || (page === 'agent' && agentView)) updateDeck();
@@ -4609,7 +4573,8 @@ document.addEventListener('keydown', (e) => {
     if (S.page === 'home' && S.arg && petOpen()) { openPet(false); return; } // the pet: back to the chat
     if (S.page === 'home' && S.arg && (!typing || bar?.el.contains(document.activeElement))) { document.activeElement?.blur(); closeBar(); return; }
     if (S.page === 'home' && S.panel) { S.panel = false; draw(true); return; }
-    if ((S.page === 'agent' || S.page === 'start') && !typing) location.hash = '#home';
+    const back = router.page(S.page)?.back;
+    if (back && !typing) location.hash = back;
     return;
   }
   // A digit is taken only while the agent asks: answer says so.
@@ -4653,11 +4618,9 @@ adminEvents.on('job', (j) => {
 
 // ---- start ------------------------------------------------------------------------------------
 
-$('#logo').replaceWith(Object.assign(critter({ hat: { shape: 'propeller', color: 'blue' }, spin: true, cut: '#141412' }), { id: 'logo' }));
 let folded = false;
 try { folded = localStorage.getItem('settings.sidebar') === 'folded'; } catch (e) { folded = false; }
 setFolded(folded);
-$('#fold').addEventListener('click', () => setFolded(!document.documentElement.classList.contains('folded')));
 
 window.addEventListener('hashchange', () => route(false));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
@@ -4665,10 +4628,7 @@ setInterval(() => refresh(false), 4000);
 
 (async () => {
   const [sys] = await Promise.all([load('system'), load('state')]);
-  if (S.errors.system?.status === 404) {
-    $('#banner').hidden = false;
-    $('#banner').textContent = 'This service is too old for Settings: update agents deck.';
-  }
+  if (S.errors.system?.status === 404) frame.update({ notice: 'This service is too old for Settings: update agents deck.' });
   showSystem(sys);
   if (new URLSearchParams(location.search).has('panel')) S.panel = true;
   await route(true);
