@@ -78,3 +78,25 @@ func TestReadTailDroppedWhenTheReplyMoved(t *testing.T) {
 		t.Errorf("a read from before the hook was applied: reply so far %q", e.Answer)
 	}
 }
+
+// A catch-up keeps the replies of the last few finished turns: when the
+// latest ones are only Markdown rules or fences (no text left), the last
+// real answer still becomes the agent's answer. keepEnded (4) covers up to
+// three such turns in a row at the end of a read.
+func TestCatchUpAnswerSkipsRuleOnlyReplies(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	turn := func(n int, text string) string {
+		return `{"type":"user","timestamp":"2026-12-01T10:00:00Z","message":{"content":"step"}}` + "\n" +
+			`{"type":"assistant","timestamp":"2026-12-01T10:00:0` + string(rune('0'+n)) + `Z","message":{"id":"m` + string(rune('0'+n)) +
+			`","model":"claude-opus-5-5","stop_reason":"end_turn","content":[{"type":"text","text":` + text + `}]}}` + "\n"
+	}
+	data := turn(1, `"made-up real answer"`) + turn(2, `"---"`) + turn(3, `"`+"```"+`"`) + turn(4, `"***"`)
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := &sessions.Entry{Transcript: path}
+	tailOf(e)
+	if e.A.LastAnswer != "made-up real answer" {
+		t.Errorf("last answer %q, want the last real one", e.A.LastAnswer)
+	}
+}

@@ -111,12 +111,14 @@ func (e *Entry) ApplyAt(ev agent.Event, at time.Time) {
 // SetStatus sets the status, stamping statusSince only on a real change.
 func (e *Entry) SetStatus(s model.Status) { e.SetStatusAt(s, time.Time{}) }
 
-// SetStatusAt is SetStatus for a change that happened at at (ApplyAt). The
-// stamp never goes back before the current one: the queue waits for it to
-// move on.
+// SetStatusAt is SetStatus for a change that happened at at (ApplyAt). An
+// app's time never takes the stamp back before the current one: the queue
+// waits for it to move on. Now (a zero at) is taken as it is, so a stamp
+// left ahead of the clock (the clock stepped back) can't freeze it.
 func (e *Entry) SetStatusAt(s model.Status, at time.Time) {
 	if e.A.Status != s {
-		if at = SinceAt(at); at.Before(e.A.StatusSince) {
+		app := !at.IsZero()
+		if at = SinceAt(at); app && at.Before(e.A.StatusSince) {
 			at = e.A.StatusSince
 		}
 		e.endStretch(at)

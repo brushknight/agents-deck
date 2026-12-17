@@ -42,7 +42,11 @@ the queue reads that stamp (see [sequences.md](sequences.md#queue-delivery)). Th
 `ApplyAt` the time the change happened by the clock of the app or transcript that reports it (Orca's
 state time, cmux's hooks, a Codex log read from its start), never later than now. An agent another app
 runs is taken on again after a restart with that time too (`Store.AddSince`), so its "idle since"
-stays what it was.
+stays what it was. Right after a restart, an Orca or cmux agent that has been waiting or running for a
+long time shows as stuck at once. A running Codex or cmux agent shows "running since" its last write
+(Codex's last update, cmux's last hook report), not since its turn started. An app's time never takes
+the stamp back before the current one. The deck's own changes are stamped now, and a `statusSince` saved
+ahead of the clock is read back as now (`Store.Load`), so a clock that stepped back can't hold the queue.
 
 ## The first status
 

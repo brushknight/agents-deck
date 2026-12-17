@@ -90,7 +90,10 @@ func (s *Store) Load() {
 	for _, r := range recs {
 		e := fromRecord(r)
 		e.A.AttentionSlot = 0 // placed again below, at its old spot (AttnHome) when it still needs you
-		s.scrub(e)            // state saved before redaction came in
+		if e.A.StatusSince.After(time.Now()) {
+			e.A.StatusSince = time.Now().UTC() // saved ahead of the clock (it stepped back since)
+		}
+		s.scrub(e) // state saved before redaction came in
 		s.entries[e.A.ID] = e
 	}
 	s.arrange()
