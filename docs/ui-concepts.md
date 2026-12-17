@@ -41,7 +41,8 @@ its owner written here first.
 | usage rows | `molecules/LimitRow.js` | `ui:molecules/usage_row.dart` | `UsageRow, UsageContextRow, UsageOutLine, LimitRow` | AppMapV4-home |
 | back button | `atoms/LinkButton.js` | `ui:atoms/back_button.dart` | `BackButton, CardBackButton, _ChevronPainter, _back, _petBack` | Pets-Page |
 | eyebrow label | `atoms/Eyebrow.js` | `ui:atoms/eyebrow.dart` | `Eyebrow, _label, _pLabel` | AppMapNew-kit |
-| card frame | `molecules/Card.js` | `ui:templates/card_frame.dart` | `CardFrame, CardMorph, CardMorphState, _card, _petCard` | Pets-Page |
+| card frame | `molecules/Card.js` | `ui:molecules/card_frame.dart` | `CardFrame, _card, _petCard, _DesignSquare` | Pets-Page |
+| card morph (a card grows out of its tile) | none | `ui:templates/card_morph.dart` | `CardMorph, CardMorphState, AgentCardOpener` | |
 | pairing card (desk panel setup) | none: the browser pairs on Network | `ui:organisms/pairing_card.dart` | `PairingCard, AgentsPairingCard` | AppMapV4-network |
 | service status line | `templates/AppShell.js` | `menubar:organisms/status_line.dart` | `StatusLine` | AppMapV4-home |
 | service not running (menu bar) | none: the browser is served by the service | `menubar:organisms/not_running_card.dart` | `NotRunningCard` | |
@@ -74,8 +75,8 @@ UD01 to UD05). Line numbers are from that day; both columns are kept up to date 
 | usage | `molecules/LimitRow.js` `LimitRow`, `usageSec` :1363 | `organisms/usage_corner.dart` `UsageCorner`, `molecules/usage_row.dart` `UsageContextRow`, `UsageOutLine` (which window each shows: `rules/usage.dart`) | once |
 | back button | links in each page | `atoms/back_button.dart` `CardBackButton` (the only one: Flutter has no other back button to merge) | once |
 | eyebrow label | `.eyebrow` in `head` :365, `rrow` :1288 and inline | `atoms/eyebrow.dart` `Eyebrow` | once |
-| card frame | `rcard`, and Telegram's own `tgCard` :4550 | `widgets.dart` `CardMorph`; the rounded card inside `organisms/agent_details.dart` until the templates exist | **twice** in each |
-| pairing card | Network `phones` :4179 and Telegram pairing :4616 (different things) | `organisms/pairing_card.dart` `AgentsPairingCard`; menu bar `NotRunningCard` (different things) | once each |
+| card frame | `rcard`, and Telegram's own `tgCard` :4550 | `molecules/card_frame.dart` `CardFrame` (the rounded card); the card growing out of its tile is `templates/card_morph.dart` `CardMorph` | **twice** in web |
+| pairing card | Network `phones` :4179 and Telegram pairing :4616 (different things) | `organisms/pairing_card.dart` `AgentsPairingCard` (the setup address from `pages/deck_page.dart`); menu bar `NotRunningCard` (different things) | once each |
 | service status line | `drawTop` :564, `summaryStrip` :1373 | menu bar `status_line.dart` `StatusLine` | once |
 | service not running | none | menu bar `main.dart` `NotRunningCard` | once |
 | menu bar deck | none | menu bar `main.dart` `MenuBarDeck` (hosts `AgentsApp(menuBar: true)`, the same deck as the desk panel) | once |

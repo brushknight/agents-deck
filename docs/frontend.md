@@ -114,6 +114,7 @@ clients/flutter/agents_ui/lib/
       usage_row.dart      an agent's usage row, and the "out of usage" line
       level_bar.dart      a pet's level progress
       pet_hatcher.dart    hatches a ready egg: the shake, the burst, the new pet
+      card_frame.dart     the rounded card an agent's page sits in, designed on 720 x 720
     organisms/
       agent_tile.dart     one agent on the deck
       deck_grid.dart      the 4 x 4 grid
@@ -126,17 +127,33 @@ clients/flutter/agents_ui/lib/
       live_picker.dart    "add a session"
       usage_corner.dart   the usage readout in the deck's corner
       pairing_card.dart   the desk panel's pairing steps
+    templates/
+      deck_frame.dart     the deck's layout: the pages, the bar row, its corner; agentsOwnText
+      card_morph.dart     CardMorph: a card grows out of its tile over the deck, and back
     pages/
       deck_scope.dart     gives pages the queries and commands
+      agents_app.dart     AgentsApp, the public entry: puts the source in a DeckScope over the deck
+      deck_page.dart      DeckPage: the board, its pages, drag to rearrange, the pairing card
+      magic_flights.dart  MagicFlights: the tiles that fly off and back in the magic trick
+      agent_page.dart     AgentPage: an agent's page (AgentDetail)
+      attention_page.dart AttentionPage: the "Needs you" screen
+      picker_page.dart    PickerPage: "add a session" (LivePicker)
 ```
 
 The pets' own art (`art/pet_art.dart`) takes plain values (`PetTraits`: stage, mood, what it ate,
 its hat's shape and colour), as the critter's painter does; `PetSprite` and `PetLook` in
 `atoms/pet_sprite.dart` read the model into them.
 
-`LivePicker` and `AgentDetail` still take the whole `AgentsSource` (their public constructors keep it
-for the desk panel); the other organisms get callbacks. The pairing card still reads the host name for
-its setup address itself. Both move to the pages with the templates.
+Only pages read `DeckScope`. `AgentPage` and `PickerPage` read it and build `AgentDetail.parts` and
+`LivePicker.parts` with the live state, the commands and the reads they make, one by one; a card
+`DeckPage` opens gets the same scope, wherever the host draws it. The old constructors that take the whole
+`AgentsSource` still work (the desk panel's names): they read the same parts from the source. The
+pairing card gets its setup address from `DeckPage` (`agentsSetupUrl`, which reads the host name).
+The pet's page and the hat picker stay inside the agent's page: `AgentDetail` switches between them in
+place, with one note and one busy state.
+
+The new pages and templates are not in the public library (the desk panel has its own `DeckPage`);
+`AgentsApp`, `agentsOwnText`, `CardMorph` and the pairing names are, as before.
 
 The pet's level numbers come from the API (`levelFrom`, `nextAt`). `rules/levels.dart` still holds the
 service's defaults and stage levels for an older service that sends none, and names the backend
@@ -144,7 +161,7 @@ constant each one copies.
 
 `DeckScope` is a widget, so it sits with the pages: the data layer draws nothing. `AgentsSource` (the
 desk panel's name for a deck) is both `DeckQueries` and `DeckCommands`; it stays in
-`deck_commands.dart` while widgets still take the whole source.
+`deck_commands.dart` while the old constructors take the whole source.
 
 The menu bar app (`clients/macos/lib`) has the same folders directly under `lib/` (`pages/`,
 `organisms/`, `data/`...); `main.dart` stays where it is.

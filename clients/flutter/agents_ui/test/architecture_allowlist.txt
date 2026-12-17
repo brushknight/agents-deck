@@ -15,13 +15,9 @@
 # fails a pull request that adds a line.
 
 # Files in no layer folder.
-lib/src/agents_app.dart has no layer
-lib/src/widgets.dart has no layer
 
 # part files.
 
 # Colours written as numbers outside tokens and art: how many per file.
 
 # Concept names outside their owner file (docs/ui-concepts.md).
-card frame: CardMorph in lib/src/widgets.dart
-card frame: CardMorphState in lib/src/widgets.dart

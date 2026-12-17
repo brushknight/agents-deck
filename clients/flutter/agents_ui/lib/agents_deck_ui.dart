@@ -2,7 +2,6 @@
 /// and answering prompts. Shared by the desk panel and the macOS menu bar app.
 library;
 
-export 'src/agents_app.dart';
 export 'src/art/critter_art.dart' hide CritterPainter;
 export 'src/art/hats.dart';
 export 'src/art/pet_art.dart'
@@ -57,6 +56,8 @@ export 'src/organisms/live_picker.dart';
 export 'src/organisms/needs_you_grid.dart';
 export 'src/organisms/pairing_card.dart';
 export 'src/organisms/usage_corner.dart';
+export 'src/pages/agents_app.dart';
+export 'src/pages/deck_page.dart' show agentsSetupUrl, debugAgentsSetupHostname;
 export 'src/pages/deck_scope.dart';
 export 'src/rules/agent_look.dart';
 export 'src/rules/agent_words.dart' show openLabel, subagentCount;
@@ -66,5 +67,6 @@ export 'src/rules/needs_you.dart';
 export 'src/rules/status_words.dart';
 export 'src/rules/usage.dart';
 export 'src/tokens/deck_hud.dart';
+export 'src/templates/card_morph.dart';
+export 'src/templates/deck_frame.dart' show agentsOwnText;
 export 'src/tokens/deck_type.dart';
-export 'src/widgets.dart';
