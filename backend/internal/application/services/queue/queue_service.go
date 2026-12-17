@@ -97,6 +97,10 @@ type Sent struct {
 	ID       string
 	Position int
 	Front    bool
+	// CPUHeld: it was kept while the CPU guard holds queued prompts, so it
+	// waits for the computer to be calm (or Send them now) even if the
+	// agent is idle.
+	CPUHeld bool
 }
 
 // Queued is one prompt waiting for an agent, its text redacted.
@@ -372,7 +376,7 @@ func (s *Service) enqueue(ctx context.Context, p Parts, c agentprompt.AgentPromp
 	}
 	log.Printf("queue %s: %s queued %s (%d bytes, %s)", id, by, it.ID, len(c.Text), where)
 	p.Store.Touch()
-	return Sent{Queued: true, ID: it.ID, Position: pos, Front: c.Front}, nil
+	return Sent{Queued: true, ID: it.ID, Position: pos, Front: c.Front, CPUHeld: p.holding()}, nil
 }
 
 // Cancel takes a queued prompt back before it is typed in.

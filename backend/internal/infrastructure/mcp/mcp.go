@@ -35,6 +35,7 @@ import (
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 )
@@ -661,6 +662,13 @@ func toolSendPrompt(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	if queued {
 		res := map[string]any{"status": "queued", "agent_id": id, "queue_id": sent.ID, "position": sent.Position,
 			"note": "typed in when " + id + "'s turn ends (status idle); list_queue shows it, cancel_queued takes it back"}
+		if sent.CPUHeld {
+			m := cpuguard.Machine()
+			res["held"] = "the CPU guard: the " + m + " is busy"
+			res["note"] = "held by the CPU guard: while the " + m + " is busy, prompts from MCP clients wait in the queue, even for an idle agent. " +
+				"Once the " + m + " is calm again, or someone presses Send them now on the deck's Home (or Send now over " + id + "'s queue), it is typed in when " + id + " is idle. " +
+				"list_queue shows it, cancel_queued takes it back"
+		}
 		if why := s.QueueHeldWhy(id); why != "" {
 			res["held"] = why
 			res["note"] = id + "'s queue holds: " + why + ". Look at it with get_agent; list_queue shows what waits"
