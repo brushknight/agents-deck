@@ -18,7 +18,8 @@ The Flutter columns are read by `test/architecture_test.dart` in both Flutter pa
 enum, extension, typedef, function or method whose name is in **Flutter names** fails the test anywhere
 but in the file in **Flutter**, unless it is on that package's `test/architecture_allowlist.txt`. A name
 may end or start with `*` (any letters). When Flutter has none, the names still guard: a first one needs
-its owner written here first.
+its owner written here first. The same test checks each owner in its package: the file exists and declares
+one of the concept's names. "(not built)" after an owner means it has no file yet.
 
 | concept | web | Flutter | Flutter names | board |
 |---|---|---|---|---|
@@ -44,6 +45,18 @@ its owner written here first.
 | card frame | `molecules/Card.js` | `ui:molecules/card_frame.dart` | `CardFrame, _card, _petCard, _DesignSquare` | Pets-Page |
 | card morph (a card grows out of its tile) | none | `ui:templates/card_morph.dart` | `CardMorph, CardMorphState, AgentCardOpener` | |
 | pairing card (desk panel setup) | none: the browser pairs on Network | `ui:organisms/pairing_card.dart` | `PairingCard, AgentsPairingCard` | AppMapV4-network |
+| deck grid | `organisms/DeckGrid.js` | `ui:organisms/deck_grid.dart` | `DeckGrid` | AppMapV4-deck |
+| free cell (an empty spot on the deck) | inside `organisms/DeckGrid.js` | `ui:atoms/empty_tile.dart` | `AgentsEmptyTile, EmptyTile` | AppMapV4-deck |
+| page bars (the deck's pages, the "Needs you" mark) | none: the browser shows one page | `ui:organisms/page_bars.dart` | `PageBars, _PageBars` | AppMapV4-home |
+| deck frame (the pages, the bar row, the corner) | none | `ui:templates/deck_frame.dart` | `DeckFrame` | AppMapV4-home |
+| offline chip ("offline · retrying") | none yet | `ui:atoms/offline_chip.dart` | `OfflineChip` | |
+| command button | `atoms/Button.js` | `ui:atoms/agent_button.dart` | `AgentButton, ActionButton` | AppMapNew-kit |
+| critter sprite | `atoms/sprite.js` | `ui:atoms/critter_sprite.dart` | `CritterSprite` | Pets-Page |
+| pet sprite | `atoms/sprite.js` | `ui:atoms/pet_sprite.dart` | `PetSprite` | Pets-Page |
+| pet hearts | `atoms/Hearts.js` | `ui:atoms/pet_hearts.dart` | `PetHearts, Hearts` | Pets-Page |
+| hatching (a ready egg hatches) | none yet | `ui:molecules/pet_hatcher.dart` | `PetHatcher` | Pets-Page |
+| clock (HH:MM) | none | `ui:atoms/hud_clock.dart` | `HudClock` | AppMapV4-home |
+| add a session | none yet | `ui:organisms/live_picker.dart` | `LivePicker` | |
 | service status line | `templates/AppShell.js` | `menubar:organisms/status_line.dart` | `StatusLine` | AppMapV4-home |
 | service not running (menu bar) | none: the browser is served by the service | `menubar:organisms/not_running_card.dart` | `NotRunningCard` | |
 | menu bar deck | none | `menubar:pages/menu_bar_page.dart` | `MenuBarDeck` | |
@@ -77,8 +90,8 @@ UD01 to UD05). Line numbers are from that day; both columns are kept up to date 
 | eyebrow label | `.eyebrow` in `head` :365, `rrow` :1288 and inline | `atoms/eyebrow.dart` `Eyebrow` | once |
 | card frame | `rcard`, and Telegram's own `tgCard` :4550 | `molecules/card_frame.dart` `CardFrame` (the rounded card); the card growing out of its tile is `templates/card_morph.dart` `CardMorph` | **twice** in web |
 | pairing card | Network `phones` :4179 and Telegram pairing :4616 (different things) | `organisms/pairing_card.dart` `AgentsPairingCard` (the setup address from `pages/deck_page.dart`); menu bar `NotRunningCard` (different things) | once each |
-| service status line | `drawTop` :564, `summaryStrip` :1373 | menu bar `status_line.dart` `StatusLine` | once |
-| service not running | none | menu bar `main.dart` `NotRunningCard` | once |
-| menu bar deck | none | menu bar `main.dart` `MenuBarDeck` (hosts `AgentsApp(menuBar: true)`, the same deck as the desk panel) | once |
+| service status line | `drawTop` :564, `summaryStrip` :1373 | menu bar `organisms/status_line.dart` `StatusLine` (its words: `rules/status_parts.dart`; the pin and gear: `atoms/`) | once |
+| service not running | none | menu bar `organisms/not_running_card.dart` `NotRunningCard` | once |
+| menu bar deck | none | menu bar `pages/menu_bar_page.dart` `MenuBarDeck` (hosts `AgentsApp(menuBar: true)`, the same deck as the desk panel) | once |
 | map | `map.js` `AgentMap` :975, `MapTip` :700 | none | once |
 | settings | `settings.js`, shown in the menu bar's and tray's web view | none | once |

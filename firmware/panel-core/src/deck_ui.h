@@ -17,8 +17,8 @@ struct Theme {
   uint16_t emptyFill, emptyOutline, ringTrack, ringTrackOnAccent, focusedFill, focusedAccent;
 };
 
-// The deck's palette (clients/flutter/agents_ui/lib/src/theme.dart,
-// agents_style.dart). An AMOLED wants a true-black background.
+// The deck's palette (clients/flutter/agents_ui/lib/src/tokens/deck_tokens.dart
+// and tokens/deck_hud.dart). An AMOLED wants a true-black background.
 static inline Theme deckTheme(bool trueBlack) {
   Theme t;
   t.bg = trueBlack ? rgb565(0, 0, 0) : rgb565(0x0A, 0x0A, 0x0A);
@@ -45,7 +45,7 @@ static inline uint16_t toolColor(const Theme& t, ToolKind k) {
   }
 }
 
-// How a status paints its tile (AgentLook.of in agents_style.dart).
+// How a status paints its tile (AgentLook.of in rules/agent_look.dart).
 struct Look {
   uint16_t fill, body, label, meta, chip, ring, ringTrack;
   bool stripes;

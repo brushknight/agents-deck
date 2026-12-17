@@ -26,7 +26,10 @@ void main() {
     final allow = parseAllowlist(
       File('test/architecture_allowlist.txt').readAsStringSync(),
     );
-    final problems = check(deckUi, files, concepts, allow);
+    final problems = [
+      ...check(deckUi, files, concepts, allow),
+      ...checkOwners(deckUi, files, concepts),
+    ];
     expect(problems, isEmpty, reason: '\n${problems.join('\n')}\n');
   });
 
@@ -171,6 +174,39 @@ lib/src/atoms/chip.dart -> lib/src/molecules/row.dart
           'docs/ui-concepts.md: x: "ui:widgets/x.dart" is in no layer folder',
           'docs/ui-concepts.md: y: the Flutter owner "x.dart" is not ui:<layer>/<file>.dart or menubar:<layer>/<file>.dart',
         ],
+      );
+    });
+
+    test('each owner in the registry is there and owns its concept', () {
+      const rows = [
+        Concept('pill', 'ui:atoms/status_pill.dart', ['StatusPill']),
+        Concept('gone', 'ui:atoms/gone.dart', ['Gone']),
+        Concept('wrong', 'ui:atoms/wrong.dart', ['Wrong', '_wrong*']),
+        Concept('queue', 'ui:molecules/queue_list.dart', [
+          'QueueList',
+        ], built: false),
+        Concept('later', 'ui:molecules/later.dart', ['Later'], built: false),
+        Concept('menu', 'menubar:pages/menu.dart', ['Menu']),
+        Concept('map', '', ['AgentMap']),
+      ];
+      final files = {
+        'lib/src/atoms/status_pill.dart': 'class StatusPill {}',
+        'lib/src/atoms/wrong.dart': 'class Right {}',
+        'lib/src/molecules/queue_list.dart': 'class QueueList {}',
+      };
+      expect(checkOwners(pkg, files, rows), [
+        'docs/ui-concepts.md: gone: ui:atoms/gone.dart is not there: point the row at the file that draws it, or mark it "(not built)"',
+        'docs/ui-concepts.md: wrong: lib/src/atoms/wrong.dart declares none of Wrong, _wrong*',
+        'docs/ui-concepts.md: queue: ui:molecules/queue_list.dart is there now: drop "(not built)"',
+      ]);
+      expect(
+        parseConcepts('''
+| concept | web | Flutter | Flutter names | board |
+|---|---|---|---|---|
+| queue | x | `ui:molecules/queue_list.dart` (not built) | `QueueList` | |
+| pill | x | `ui:atoms/status_pill.dart` | `StatusPill` | |
+''').map((c) => c.built),
+        [false, true],
       );
     });
 
