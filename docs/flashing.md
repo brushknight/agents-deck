@@ -35,8 +35,9 @@ With agents deck installed ([install.md](install.md)):
    pick it from the pictures; the list only shows boards that match the chip and flash size the board
    reports.
 4. **Install.** Click **Install firmware**. agents deck downloads the image for that board from the
-   latest release, checks its signature, writes it and reads it back to verify it. About a minute,
-   with a progress bar.
+   latest release and checks it: the release's `SHA256SUMS` must carry a valid signature, and the
+   image's SHA-256 must match its line there. Then it writes the image and asks the board for the MD5
+   of what is now in flash, which must match the image's. About a minute, with a progress bar.
 5. **Done.** The board restarts, pairs with the deck by itself, and shows your agents. Settings then
    offers to give it Wi-Fi.
 
