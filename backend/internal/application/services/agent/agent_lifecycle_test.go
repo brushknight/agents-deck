@@ -264,6 +264,16 @@ func TestAdoptWaitsForAListing(t *testing.T) {
 	if e, _ := l.Store.Get("gone01"); e.A.Status != model.Exited || e.A.Lost {
 		t.Errorf("agent gone with the server up: %s, lost %v", e.A.Status, e.A.Lost)
 	}
+	// An agent started (or restarted) after the listing was taken isn't in
+	// it, and isn't ended for that.
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-late01"), A: model.Agent{ID: "late01", Tool: "claude", Status: model.Starting}})
+	l.Store.Update("late01", func(e *sessions.Entry) bool { e.A.StartedAt = l.Now().Add(time.Hour); return true })
+	if err := l.Adopt(); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := l.Store.Get("late01"); e.A.Status != model.Starting || e.A.Lost {
+		t.Errorf("agent started after the listing: %s, lost %v", e.A.Status, e.A.Lost)
+	}
 }
 
 // Hand over stops the agent's own session, copies the conversation into the
@@ -435,6 +445,26 @@ func TestMarkLostFollowsTheRestoreSetting(t *testing.T) {
 		if e, _ := l.Store.Get("w4tch2"); e.A.Lost {
 			t.Error("a session started by hand is lost")
 		}
+	}
+}
+
+// Two restarts at once can leave the server with no session for a moment,
+// and a tick then calls the agents lost. A restart that started its agent
+// after that listing has a new session the listing knows nothing about: it
+// isn't marked lost, so a running agent never stays lost.
+func TestMarkLostLeavesAgentsRestartedAfterTheListing(t *testing.T) {
+	l, _, _ := newLifecycle(t)
+	listed := time.Now()
+	for id, started := range map[string]time.Time{"old001": listed.Add(-time.Hour), "new002": listed.Add(time.Second)} {
+		l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: model.Idle}})
+		l.Store.Update(id, func(e *sessions.Entry) bool { e.A.StartedAt = started; return true })
+	}
+	l.MarkLostAsOf([]string{"old001", "new002"}, listed, "made-up: server stopped")
+	if e, _ := l.Store.Get("old001"); !e.A.Lost {
+		t.Error("the agent the listing saw gone isn't lost")
+	}
+	if e, _ := l.Store.Get("new002"); e.A.Lost {
+		t.Error("an agent restarted after the listing is lost")
 	}
 }
 
