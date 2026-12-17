@@ -3,6 +3,7 @@ package sessions
 import (
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/terminal"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -52,6 +53,12 @@ type TranscriptTail struct {
 	Offset  int64               `json:"-"`
 	Usage   map[string]msgUsage `json:"-"` // message id -> last usage seen
 	Pending string              `json:"-"` // partial trailing line
+
+	// The reply so far of the turn in progress: becomes the agent's
+	// LastAnswer when the turn ends (claude.CommitAnswer).
+	Answer   string    `json:"-"`
+	AnswerID string    `json:"-"` // …the API message it comes from
+	AnswerAt time.Time `json:"-"` // …and when it was written
 }
 
 type msgUsage struct {
@@ -62,6 +69,28 @@ type msgUsage struct {
 // Reset starts the tail over: the transcript is read again from its start
 // (a new transcript, or one cut or replaced).
 func (t *TranscriptTail) Reset() { *t = TranscriptTail{} }
+
+// Same reports whether t and o stand at the same place in the transcript:
+// the same offset, partial line and reply so far (the usage is not compared).
+// A read taken at o is folded in only while the agent's tail is still the same.
+func (t TranscriptTail) Same(o TranscriptTail) bool {
+	return t.Offset == o.Offset && t.Pending == o.Pending && t.Answer == o.Answer &&
+		t.AnswerID == o.AnswerID && t.AnswerAt.Equal(o.AnswerAt)
+}
+
+// Take moves the tail on to end, a read that started where t stands: end's
+// usage is what the read saw, added to t's, or all of it when whole (the
+// read started at the beginning of the transcript).
+func (t *TranscriptTail) Take(end TranscriptTail, whole bool) {
+	usage := t.Usage
+	if whole || usage == nil {
+		usage = end.Usage
+	} else {
+		maps.Copy(usage, end.Usage)
+	}
+	*t = end
+	t.Usage = usage
+}
 
 // SetUsage records the usage of one API message (re-sent for every content block).
 func (t *TranscriptTail) SetUsage(id, modelID string, tokens model.Tokens) {

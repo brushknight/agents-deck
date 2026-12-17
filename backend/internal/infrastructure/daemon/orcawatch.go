@@ -134,11 +134,11 @@ func (d *Daemon) syncOrca(snap orca.Snapshot) {
 			SessionID: session.SessionID, Transcript: session.Transcript, Screen: screen}
 		// The transcript too, as it will be once the session is set below.
 		if cur, ok := d.Store.Get(id); ok && cur.A.Tool == "claude" {
-			path, off := cur.Transcript, cur.Offset
+			path, tail := cur.Transcript, cur.TranscriptTail
 			if session.SessionID != "" && cur.SessionID != session.SessionID {
-				path, off = session.Transcript, 0
+				path, tail = session.Transcript, sessions.TranscriptTail{}
 			}
-			rep.Tail = d.source().Read(path, sessions.TranscriptTail{Offset: off})
+			rep.Tail = d.source().Read(path, tail)
 		}
 		d.Store.Update(id, rep.Apply)
 	}

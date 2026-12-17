@@ -45,14 +45,11 @@ type Entry struct {
 	AttnHome int       `json:"attnHome,omitempty"`
 	Attn     Attention `json:"-"` // its place in the grid's turn, kept by the store (store/attention.go)
 
-	// The reply so far of the turn in progress: becomes the agent's
-	// LastAnswer when the turn ends (claude.CommitAnswer).
-	Answer   string      `json:"-"`
-	AnswerID string      `json:"-"` // …the API message it comes from
-	AnswerAt time.Time   `json:"-"` // …and when it was written
-	PromptN  int         `json:"promptN"`
-	Menu     bool        `json:"-"`              // current prompt is an arrow-key menu, not numbered
-	Form     *agent.Form `json:"form,omitempty"` // the open question form, walked one step at a time
+	// The reply so far of the turn in progress (e.Answer, e.AnswerID,
+	// e.AnswerAt) is part of the transcript's tail (session.go).
+	PromptN int         `json:"promptN"`
+	Menu    bool        `json:"-"`              // current prompt is an arrow-key menu, not numbered
+	Form    *agent.Form `json:"form,omitempty"` // the open question form, walked one step at a time
 
 	// How long it ran on WorkDay (YYYY-MM-DD, this computer's clock), up to
 	// its last status change (worked.go).

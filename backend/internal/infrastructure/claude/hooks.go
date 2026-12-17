@@ -117,12 +117,12 @@ func ReadForHook(e sessions.Entry, ev Event) HookRead {
 	if ev.Name != "Stop" || ev.fromSubagent() {
 		return HookRead{}
 	}
-	path, off := e.Transcript, e.Offset
+	path, tail := e.Transcript, e.TranscriptTail
 	if ev.TranscriptPath != "" && path != ev.TranscriptPath && !strings.Contains(ev.TranscriptPath, "/subagents/") {
-		path, off = ev.TranscriptPath, 0 // as Apply will set it
+		path, tail = ev.TranscriptPath, sessions.TranscriptTail{} // as Apply will set it
 	}
 	since := e.RunSince()
-	return HookRead{ok: true, tail: ReadTail(path, off), since: since, subs: Subagents(path, since, Now())}
+	return HookRead{ok: true, tail: ReadTail(path, tail), since: since, subs: Subagents(path, since, Now())}
 }
 
 // ApplyRead is Apply with what the event needs from the transcript read
@@ -251,7 +251,7 @@ func ApplyRead(e *sessions.Entry, ev Event, r HookRead) (changed, scanPane bool)
 		e.A.Unseen = true // finished: hungry until you look at it (the daemon clears it if you are)
 		// Its reply is the last answer: read it now, so it shows with the idle
 		// status, and keep it even when the transcript marks no end of turn.
-		fits := r.ok && r.tail.path == e.Transcript && r.tail.from == e.Offset
+		fits := r.ok && r.tail.fits(e)
 		if fits {
 			ApplyTail(e, r.tail)
 		} else {

@@ -136,11 +136,11 @@ func (d *Daemon) syncCmux(list []cmux.Session) {
 			}
 		}
 		// The transcript too, as it will be once the session is set below.
-		path, off := cur.Transcript, cur.Offset
+		path, tail := cur.Transcript, cur.TranscriptTail
 		if cur.SessionID != s.ID {
-			path, off = s.Transcript, 0
+			path, tail = s.Transcript, sessions.TranscriptTail{}
 		}
-		r := cmux.Report{Session: s, Screen: screen, Tail: d.source().Read(path, sessions.TranscriptTail{Offset: off})}
+		r := cmux.Report{Session: s, Screen: screen, Tail: d.source().Read(path, tail)}
 		if path != "" {
 			r.Turn, r.Tool = claude.TranscriptTurn(path, 10*time.Minute)
 			r.Interrupted = claude.InterruptedAt(path)
