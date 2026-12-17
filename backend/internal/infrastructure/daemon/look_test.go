@@ -14,10 +14,10 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmuxtest"
 )
 
-// A tmux listing that failed (a timeout, a hiccup) exits no one: open
-// questions stay, nothing bounces to idle. tmux answering that no server
-// runs does exit them, lost with the server; a listing that keeps failing
-// exits them too, but doesn't call them lost.
+// A tmux listing that failed (a timeout, a hiccup, a hung server) exits no
+// one, however long it lasts: open questions stay, nothing bounces to idle
+// when tmux answers again. tmux answering that no server runs does exit
+// them, lost with the server.
 func TestFailedLookExitsNoOne(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("AGENTSTERM_HOME", home)
@@ -89,15 +89,33 @@ func TestFailedLookExitsNoOne(t *testing.T) {
 	if a, w := lost(); a || w {
 		t.Fatalf("back in tmux, still lost: ask %v, work %v", a, w)
 	}
+	// A listing that keeps failing, far past the grace: nothing changes.
+	st.Update("ask", func(e *sessions.Entry) bool {
+		e.SetStatus(model.Waiting)
+		e.A.Waiting = &model.Prompt{ID: "p1", Kind: "question", Title: "which one?"}
+		return true
+	})
+	st.Update("work", func(e *sessions.Entry) bool { e.SetStatus(model.Running); return true })
 	look = func() tmux.State { return failed }
-	for n := 14; n < 14+lookGrace; n++ {
+	for n := 14; n < 14+3*lookGrace; n++ {
 		d.tick(n)
 	}
-	if a, w := statuses(); a != model.Exited || w != model.Exited {
-		t.Fatalf("after %d failed listings in a row: ask %s, work %s", lookGrace, a, w)
+	if a, w := statuses(); a != model.Waiting || w != model.Running {
+		t.Fatalf("after %d failed listings in a row: ask %s, work %s", 3*lookGrace, a, w)
 	}
-	// but not lost with the server (nor restored): it never said it was gone.
+	if a, _ := st.Get("ask"); a.A.Waiting == nil || a.A.Waiting.ID != "p1" {
+		t.Fatal("the open question went away while tmux didn't answer")
+	}
+	// tmux answers again: they are as they were, question and all.
+	look = func() tmux.State { return alive }
+	d.tick(40)
+	if a, w := statuses(); a != model.Waiting || w != model.Running {
+		t.Fatalf("tmux back after an outage: ask %s, work %s", a, w)
+	}
+	if a, _ := st.Get("ask"); a.A.Waiting == nil || a.A.Waiting.ID != "p1" {
+		t.Fatal("the open question went away after the outage")
+	}
 	if a, w := lost(); a || w {
-		t.Fatalf("after %d failed listings in a row, called lost: ask %v, work %v", lookGrace, a, w)
+		t.Fatalf("called lost after an outage: ask %v, work %v", a, w)
 	}
 }
