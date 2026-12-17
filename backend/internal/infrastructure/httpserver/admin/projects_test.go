@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -10,9 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
+	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/domain/project"
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 )
 
 // fakeStarter records the agents it was asked to start and the prompts sent.
@@ -37,6 +42,16 @@ func (f *fakeStarter) Prompt(id, text string, interrupt bool) error {
 	}
 	f.prompted[id] = text
 	return nil
+}
+
+// prompts is the agent commands' bus as far as a first prompt goes: each
+// prompt sent on it reaches f.Prompt.
+func (f *fakeStarter) prompts() *bus.Bus {
+	b := bus.New(nil, nil, nil)
+	bus.Register(b, func(_ context.Context, c agentprompt.AgentPromptCommand) (queuesvc.Sent, error) {
+		return queuesvc.Sent{Now: true}, f.Prompt(c.AgentID, c.Text, c.Mode == prompt.Interrupt)
+	})
+	return b
 }
 
 func body(v any) string { b, _ := json.Marshal(v); return string(b) }
@@ -128,7 +143,7 @@ func TestProjectStart(t *testing.T) {
 		t.Errorf("canStart without a starter: %v", out["canStart"])
 	}
 	st := &fakeStarter{}
-	r.a.Starter = st
+	r.a.Starter, r.a.Prompts = st, st.prompts
 	code, out := r.do(t, "POST", "/admin/v1/projects/shop/start", body(map[string]any{"prompt": "fix the tests"}))
 	if code != 202 || out["id"] != "a1" || out["prompted"] != true {
 		t.Fatalf("start: %d %v", code, out)

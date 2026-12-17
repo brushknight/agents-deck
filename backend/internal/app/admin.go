@@ -211,6 +211,7 @@ func wireAdmin(a *admin.Admin, srv *server.Server, hub *decklink.Hub, links *dec
 	a.OTA, a.Local = hub, hub
 	if st, ok := srv.Ctl.(projectsvc.Starter); ok {
 		a.Starter = st // Home starts agents in a project
+		a.Prompts = srv.Commands
 	}
 
 	if demo {

@@ -20,6 +20,14 @@ var (
 	afterInterrupt = 700 * time.Millisecond
 	// beforeEnter: how long a paste takes to land before Enter submits it.
 	beforeEnter = 300 * time.Millisecond
+	// A Claude agent whose session started less than settleAfter ago may not
+	// take typing yet: Claude Code runs its SessionStart hook (idle) before
+	// it has drawn its input box, most of all right after you trust a
+	// folder, and a paste then is lost. Such a prompt waits until the screen
+	// has stayed still for settleStill, settleMax at most.
+	settleAfter = 3 * time.Second
+	settleStill = time.Second
+	settleMax   = 8 * time.Second
 )
 
 // Prompt types text into the agent's session and presses Enter, as if you
@@ -120,6 +128,9 @@ func (d *Daemon) promptHow(id, text string, interrupt, ahead bool, clear int) er
 		return fmt.Errorf("%w: the deck has no terminal for this agent", apperrors.ErrReadOnly)
 	default:
 		t, h = d.tmuxTerm(), tmuxHandle(e)
+		if e.A.Tool == "claude" && !stop && !e.RunStart.IsZero() && time.Since(e.RunStart) < settleAfter {
+			settle(t, h)
+		}
 	}
 	if clear > 0 {
 		err = clearInput(t, h, clear)
@@ -173,6 +184,23 @@ func (d *Daemon) WaitReady(id string, timeout time.Duration) error {
 			return fmt.Errorf("the agent wasn't ready for a prompt after %s: look at it with get_agent, then use send_prompt", timeout)
 		}
 		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+// settle waits until the session's screen has stayed still for
+// settleStill, or settleMax has passed.
+func settle(t terminal.Terminal, h terminal.Handle) {
+	deadline := time.Now().Add(settleMax)
+	last, still := "", time.Now()
+	for first := true; ; first = false {
+		screen, _ := t.Capture(h, 0)
+		if first || screen != last {
+			last, still = screen, time.Now()
+		}
+		if time.Since(still) >= settleStill || time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 

@@ -138,6 +138,10 @@ type Admin struct {
 	// Starter starts agents in a project's folder (the live daemon); nil:
 	// projects can be kept but not started (demo mode).
 	Starter projectsvc.Starter
+	// Prompts is the bus agents' prompts go in on (server.Commands): a
+	// project start's first prompt goes in there, as POST
+	// /v1/agents/{id}/prompt with "mode": "queue". nil: none is sent.
+	Prompts func() *bus.Bus
 
 	// Caller is who sent a request, as the listener that took it checked it
 	// (server.Checked). nil: nobody, so every query is refused.

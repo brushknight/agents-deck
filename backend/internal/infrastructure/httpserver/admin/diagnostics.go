@@ -69,7 +69,12 @@ func (a *Admin) queries() *bus.Bus {
 		boardsvc.Register(a.bus, a.boards())
 		device.RegisterBluetooth(a.bus, device.NewService(device.Deps{Devices: a.Devices, Radio: a.radio}))
 		settingssvc.Register(a.bus, a.settingsService())
-		projectsvc.RegisterPage(a.bus, a.projectBook())
+		projectsvc.RegisterPage(a.bus, a.projectBook(), func() *bus.Bus {
+			if a.Prompts == nil {
+				return nil
+			}
+			return a.Prompts()
+		})
 		agentsvc.RegisterRestartPage(a.bus, a.restarts)
 		device.RegisterPage(a.bus, a.devicePage)
 		diagsvc.RegisterStatus(a.bus, statusFacts{a})

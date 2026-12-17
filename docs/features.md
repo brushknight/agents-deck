@@ -451,7 +451,9 @@ each with, if you like, the tool it runs
 (Claude Code, Codex or a shell), the Claude account and a hat. Add, change and remove them in Agents,
 Projects; folders your agents already work in are offered there too (**Keep it** as a project of their own, or **Add to…** an existing one). Agents in a project
 wear its hat, since a hat belongs to the folder. Home starts an agent in a project from a free spot:
-pick the project, the tool and account (the project's by default) and a first prompt. They are kept in
+pick the project, the tool and account (the project's by default) and a first prompt. The prompt goes in once
+the agent is ready; if it first asks you to trust the folder, the prompt waits in its queue (the agent
+shows it as queued) and goes in once you answer. They are kept in
 `projects.json` in the data folder.
 
 Every agent knows its project: an agent working in a project folder, or in a folder inside one such as

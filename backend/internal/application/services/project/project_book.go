@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/project"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 )
@@ -25,11 +25,10 @@ type Book struct {
 	starter func() Starter
 }
 
-// Starter starts agents in a project's folder and types their first
-// prompt (the live daemon).
+// Starter starts agents in a project's folder and waits for them to get
+// ready for their first prompt (the live daemon).
 type Starter interface {
 	controller.Starter
-	controller.Prompter
 }
 
 // NewBook is the project list kept in repo, checked against machine.
@@ -142,7 +141,8 @@ type Start struct {
 }
 
 // Started is an agent Start started. Prompt is the first task, checked,
-// not sent yet: FirstPrompt sends it once the agent is ready.
+// not sent yet: FirstPrompt sends it once the agent is ready, or queues it
+// while the agent asks something first.
 type Started struct {
 	ID, Project, Folder, Tool, Prompt string
 }
@@ -213,22 +213,21 @@ func (b *Book) StartIn(name string, o Start) (Started, error) {
 	return Started{ID: id, Project: p.Name, Folder: dir, Tool: tool, Prompt: first}, nil
 }
 
-// startWait is how long a new agent has to get ready for its first prompt.
-var startWait = 60 * time.Second
-
-// FirstPrompt sends a started agent its first task once it is ready; what
-// stops it is logged ("first prompt not sent").
-func (b *Book) FirstPrompt(s Started) {
+// FirstPrompt sends a started agent its first task through send (see
+// agentsvc.SendFirst: typed in once the agent is ready, or kept in its
+// queue while it asks something first), and logs what became of it: "first
+// prompt queued" with why, or "first prompt not sent" with why.
+func (b *Book) FirstPrompt(s Started, send agentsvc.FirstSend) {
 	st := b.startWith()
 	if st == nil {
 		return
 	}
-	if err := st.WaitReady(s.ID, startWait); err != nil {
+	f, err := agentsvc.SendFirst(st, s.ID, send)
+	switch {
+	case err != nil:
 		log.Printf("project %s: agent %s: first prompt not sent: %v", s.Project, s.ID, err)
-		return
-	}
-	if err := st.Prompt(s.ID, s.Prompt, false); err != nil {
-		log.Printf("project %s: agent %s: first prompt not sent: %v", s.Project, s.ID, err)
+	case !f.Prompted:
+		log.Printf("project %s: agent %s: first prompt queued: %s", s.Project, s.ID, f.Note())
 	}
 }
 

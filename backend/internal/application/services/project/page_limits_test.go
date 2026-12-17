@@ -1,12 +1,18 @@
 package project
 
 import (
+	"bytes"
+	"log"
+	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	"github.com/brushknight/agents-deck/backend/internal/domain/project"
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 )
 
 // A project's body is read up to 4096 bytes, as the API has always read
@@ -56,10 +62,11 @@ func (f *slowStarter) WaitReady(id string, timeout time.Duration) error {
 }
 
 // A start answers before its first prompt is typed: the prompt waits for
-// the agent to be ready, after the answer, and is typed once, as it was.
+// the agent to be ready, after the answer, and goes in once, as the
+// caller's prompt.
 func TestPageStartAnswersBeforeThePrompt(t *testing.T) {
 	book, _, _ := newTestBook()
-	b := newPageBus(book)
+	b, sent := newPageBuses(book, "")
 	book.Add(project.Project{Name: "harbor", Folders: []string{app}})
 	st := &slowStarter{ready: make(chan struct{}), waiting: make(chan struct{})}
 	book.starter = func() Starter { return st }
@@ -78,23 +85,80 @@ func TestPageStartAnswersBeforeThePrompt(t *testing.T) {
 		close(st.ready)
 		t.Fatal("the start waited for the agent to be ready")
 	}
-	st.mu.Lock()
-	typed := len(st.prompted)
-	st.mu.Unlock()
-	if s.ID != "a1" || s.Prompt != "fix the tests" || typed != 0 {
-		t.Fatalf("answer %+v, %d prompts typed before it", s, typed)
+	if s.ID != "a1" || s.Prompt != "fix the tests" || len(sent.list()) != 0 {
+		t.Fatalf("answer %+v, %d prompts sent before it", s, len(sent.list()))
 	}
 	<-st.waiting // the prompt is waiting for the agent
 	close(st.ready)
+	want := agentprompt.AgentPromptCommand{AgentID: "a1", Text: "fix the tests", Mode: prompt.Now, Caller: here}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		st.mu.Lock()
-		got := st.prompted["a1"]
-		st.mu.Unlock()
-		if got == "fix the tests interrupt=false" {
+		if got := sent.list(); len(got) == 1 && got[0] == want {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("first prompt: %q", got)
+			t.Fatalf("first prompt: %+v", sent.list())
 		}
 	}
+}
+
+// askingStarter is a new agent that asks to trust its folder first.
+type askingStarter struct{ fakeStarter }
+
+func (f *askingStarter) WaitReady(id string, timeout time.Duration) error {
+	f.fakeStarter.WaitReady(id, timeout)
+	return apperrors.ErrAgentAsking
+}
+
+// A start whose agent asks to trust its folder first keeps its first prompt:
+// it goes in the agent's queue, typed in once the question is answered and
+// the agent is idle, and the log says so. It used to be dropped, with only
+// "first prompt not sent" in the log.
+func TestPageStartQueuesTheFirstPromptWhileTheAgentAsks(t *testing.T) {
+	var buf lockedBuf
+	log.SetOutput(&buf)
+	flags := log.Flags()
+	log.SetFlags(0)
+	t.Cleanup(func() { log.SetOutput(os.Stderr); log.SetFlags(flags) })
+	book, _, _ := newTestBook()
+	b, sent := newPageBuses(book, "q7ab2c")
+	book.Add(project.Project{Name: "harbor", Folders: []string{app}})
+	book.starter = func() Starter { return &askingStarter{} }
+	if _, err := pageStart(b, "harbor", `{"prompt":"fix the tests"}`); err != nil {
+		t.Fatal(err)
+	}
+	want := agentprompt.AgentPromptCommand{AgentID: "a1", Text: "fix the tests", Mode: prompt.Queue, Caller: here}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if got := sent.list(); len(got) == 1 && got[0] == want {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("first prompt: %+v", sent.list())
+		}
+	}
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(buf.String(), "first prompt queued"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("log: %s", buf.String())
+		}
+	}
+	if l := buf.String(); !strings.Contains(l, "project harbor: agent a1: first prompt queued: it asks something before it can work: answer it; the first prompt is queued (q7ab2c)") {
+		t.Errorf("log: %s", l)
+	}
+}
+
+// lockedBuf is a log written from another goroutine.
+type lockedBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuf) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuf) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
