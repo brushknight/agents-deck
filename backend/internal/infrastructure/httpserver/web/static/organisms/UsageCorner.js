@@ -11,7 +11,7 @@
 import { h, put } from '../atoms/dom.js';
 import { acctColor } from '../atoms/swatch.js';
 import { LimitRow } from '../molecules/LimitRow.js';
-import { say } from '../rules/words.js';
+import { say } from '../rules/formats.js';
 import { ago } from '../rules/time.js';
 import { staleLimits } from '../rules/limits.js';
 import { TOOL_COLORS, INK } from '../art/colors.js';

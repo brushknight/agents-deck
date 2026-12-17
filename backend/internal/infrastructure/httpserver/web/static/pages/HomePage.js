@@ -25,8 +25,6 @@
 //   prefs            { read(), write(v) }: what this browser remembers for Home
 //   viewport()       { width, height }: the window
 //   dropPanelAddress()   leaving Panel view takes ?panel off the address
-//   blocks           the building blocks every page shares, still in
-//                    settings.js: btn, link, seg, sec, blk, row, critter
 //   cpu              the CPU guard (the Agents page): now(), second(c), block()
 //   boardScreen(d, size)   a board's screen picture (Boards)
 //   telegram         needs(), needCard(n), heldCards() (Telegram)
@@ -36,7 +34,12 @@
 
 import { h, put } from '../atoms/dom.js';
 import { icon } from '../atoms/icon.js';
-import { petNode } from '../atoms/sprite.js';
+import { petNode, critter } from '../atoms/sprite.js';
+import { Button } from '../atoms/Button.js';
+import { ChoiceGroup } from '../molecules/ChoiceGroup.js';
+import { Section } from '../molecules/Section.js';
+import { Block } from '../molecules/Block.js';
+import { SettingRow } from '../molecules/SettingRow.js';
 import { ReadyRow } from '../molecules/ReadyRow.js';
 import { AgentTile } from '../organisms/AgentTile.js';
 import { DeckGrid } from '../organisms/DeckGrid.js';
@@ -49,10 +52,12 @@ import { SummaryStrip } from '../organisms/SummaryStrip.js';
 import { PanelHead } from '../organisms/PanelHead.js';
 import { PanelLayout } from '../templates/PanelLayout.js';
 import { TOOL_NAMES, agentName, asksYou } from '../rules/agent.js';
-import { plural, say } from '../rules/words.js';
+import { plural } from '../rules/words.js';
+import { say } from '../rules/formats.js';
 import { ago } from '../rules/time.js';
 import { visibleLimits } from '../rules/limits.js';
-import { appUpdate, boardsWaiting } from '../rules/ready.js';
+import { boardsWaiting } from '../rules/ready.js';
+import { appUpdate } from '../rules/updates.js';
 import { SPOTS, NEEDS, bySlot, pageCount, pageOf, needsYouSpots } from '../rules/deckPages.js';
 import { groupKey, hasProjects, projectGroups, homeFilter } from '../rules/projectGroups.js';
 import { ORANGE, BLACK, DIM, GROUND } from '../art/colors.js';
@@ -61,7 +66,13 @@ import * as commands from '../data/commands.js';
 export function HomePage(ctx) {
   const S = ctx.store;
   const agents = ctx.agents;
-  const { btn, link, seg, sec, blk, row, critter } = ctx.blocks;
+  // Home's short calls to the shared building blocks (atoms/, molecules/).
+  const btn = (text, onClick, cls = '', attrs = {}) => Button({ text, onClick, cls, attrs }).el;
+  const link = (text, href, cls = '', attrs = {}) => Button({ text, href, cls, attrs }).el;
+  const seg = (label, options, current, onChange, opts = {}) => ChoiceGroup({ label, options, current, onChange, ...opts }).el;
+  const sec = (title, meta, more, ...content) => Section({ title, meta, more, content }).el;
+  const blk = (...rows) => Block({ rows }).el;
+  const row = (title, meta, right, opts = {}) => SettingRow({ title, meta, right, ...opts }).el;
 
   // The page shown (S.deckPage once), and the side the tiles slide in from
   // after a turn (1, -1; 0 once they have).

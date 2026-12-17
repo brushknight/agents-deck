@@ -13,3 +13,7 @@ export const fmtN = (n) => {
 export const fmtCost = (usd) => `$${(Number(usd) || 0).toFixed(2)}`;
 export const tilde = (p) => (p || '').replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, '~');
 export const pct = (n) => `${Math.round(n)}%`;
+
+// say: a small count as a word (No, One... Ten), a number after that.
+const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+export const say = (n) => WORDS[n] || String(n);

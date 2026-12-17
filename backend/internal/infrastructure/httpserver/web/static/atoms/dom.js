@@ -35,3 +35,21 @@ export function svgNode(str) {
   const doc = new DOMParser().parseFromString(str.replace('<svg ', `<svg xmlns="${NS}" `), 'image/svg+xml');
   return document.importNode(doc.documentElement, true);
 }
+
+// swap: el's children become what build() returns, keeping the focus on the
+// same control (its data-k) when it is still there. While you type in el it
+// leaves el alone, unless force. A page's body redraws this way.
+export function swap(el, build, force) {
+  const active = document.activeElement;
+  if (active && el.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT') && !force) return;
+  const key = active && el.contains(active) ? active.getAttribute('data-k') : null;
+  const frag = document.createDocumentFragment();
+  const out = build();
+  frag.append(...[out].flat().filter(Boolean));
+  el.replaceChildren(frag);
+  el.removeAttribute('aria-busy');
+  if (key) {
+    const again = el.querySelector(`[data-k="${CSS.escape(key)}"]`);
+    if (again) again.focus();
+  }
+}

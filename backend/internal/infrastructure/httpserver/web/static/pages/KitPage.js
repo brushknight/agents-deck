@@ -8,7 +8,12 @@
 // molecule gets a place here.
 
 import { h } from '../atoms/dom.js';
-import { icon } from '../atoms/icon.js';
+import { icon, ico } from '../atoms/icon.js';
+import { Button } from '../atoms/Button.js';
+import { Chip } from '../atoms/Chip.js';
+import { Switch } from '../atoms/Switch.js';
+import { PageHead } from '../atoms/PageHead.js';
+import { BoardScreen, thumb } from '../atoms/BoardScreen.js';
 import { spriteNode, petNode } from '../atoms/sprite.js';
 import { acctSwatch } from '../atoms/swatch.js';
 import { TwoStepButton } from '../atoms/TwoStepButton.js';
@@ -16,6 +21,13 @@ import { AgentNumbers } from '../molecules/AgentNumbers.js';
 import { LimitRow } from '../molecules/LimitRow.js';
 import { PromptBox } from '../molecules/PromptBox.js';
 import { QueueList } from '../molecules/QueueList.js';
+import { ChoiceGroup } from '../molecules/ChoiceGroup.js';
+import { SettingRow } from '../molecules/SettingRow.js';
+import { Section } from '../molecules/Section.js';
+import { Block } from '../molecules/Block.js';
+import { Terminal, prompt } from '../molecules/Terminal.js';
+import { JobProgress } from '../molecules/JobProgress.js';
+import { LogView } from '../molecules/LogView.js';
 import { NeedsYouRow } from '../molecules/NeedsYouRow.js';
 import { ReadyRow } from '../molecules/ReadyRow.js';
 import { HAT_SHAPES, HAT_COLOR_NAMES } from '../art/hats.js';
@@ -73,6 +85,27 @@ function atoms() {
     cell('TwoStepButton', h('div', { class: 'kitrow' },
       TwoStepButton({ label: 'Continue on work', confirm: 'Again: stops it, resumes in work', run: async () => {} }).el,
       TwoStepButton({ label: 'Stop', confirm: 'Click again to stop', cls: 'd', run: async () => {} }).el)),
+    cell('Button: plain, main, dangerous, a link', h('div', { class: 'kitrow' },
+      Button({ text: 'Check now', onClick: () => {} }).el,
+      Button({ text: 'Install', onClick: () => {}, cls: 'p' }).el,
+      Button({ text: 'Turn off and stop', onClick: () => {}, cls: 'd' }).el,
+      Button({ text: 'Show progress', href: '#kit' }).el)),
+    cell('Chip: ok, off, busy, plain', h('div', { class: 'kitrow' },
+      Chip({ text: 'Up to date', cls: 'ok st', icon: 'dot' }).el,
+      Chip({ text: 'Offline', cls: 'off st', icon: 'offline' }).el,
+      Chip({ text: 'Installing', cls: 'acc', icon: 'dot' }).el,
+      Chip({ text: 'v9.9.9 is the latest', cls: 'acc' }).el)),
+    cell('Switch: on, off, disabled', h('div', { class: 'kitrow' },
+      Switch({ label: 'Kit on', on: true, onChange: () => {} }).el,
+      Switch({ label: 'Kit off', on: false, onChange: () => {} }).el,
+      Switch({ label: 'Kit disabled', on: false, onChange: () => {}, disabled: true }).el)),
+    cell('PageHead', PageHead({ eyebrow: 'General', title: 'How the deck', em: 'starts.' }).el),
+    cell('BoardScreen: xs, 64, none, network', h('div', { class: 'kitrow' },
+      thumb(BoardScreen({ board: 'waveshare-touch-lcd-28c', size: 'xs' }).el),
+      BoardScreen({ board: 'lilygo-t4-s3' }).el,
+      BoardScreen({ board: '', off: true }).el,
+      BoardScreen({ board: '', kind: 'network' }).el)),
+    cell('ico', h('div', { class: 'kitrow' }, ico('power'), ico('restart'), ico('wifi', 'ok'))),
   );
 }
 
@@ -101,6 +134,20 @@ function molecules() {
     cell('QueueList: held', h('div', { class: 'kitorange' }, held.el)),
     cell('AgentNumbers', h('div', { class: 'kitorange' }, narrow.el)),
     cell('AgentNumbers: wide, out of usage', h('div', { class: 'kitorange' }, wide.el)),
+    cell('ChoiceGroup', ChoiceGroup({ label: 'Kit mode', options: [{ value: 'notify', text: 'Tell me' }, { value: 'auto', text: 'Automatic' }, { value: 'off', text: 'Never check' }], current: 'auto', onChange: () => {} }).el),
+    cell('SettingRow in a Block', Block({ rows: [
+      SettingRow({ title: 'Start when I log in', meta: 'The service and the tray icon.', right: [Switch({ label: 'Kit login', on: true, onChange: () => {} }).el], name: true, pic: ico('power') }).el,
+      SettingRow({ title: 'Plain title', meta: 'A line under it.', right: [Button({ text: 'Show', onClick: () => {} }).el], pic: ico('board') }).el,
+    ] }).el),
+    cell('Section', Section({ title: 'Board firmware', meta: 'boards never update by themselves', more: ['Boards', '#kit'], content: [h('span', { class: 'sub' }, 'Every board is on 0.2.0.')] }).el),
+    cell('Block: pad', Block({ cls: 'pad', rows: [h('span', { class: 'eyebrow acc2' }, 'Installing'), h('span', { class: 'nm' }, 'agents deck v9.9.9'), h('p', { class: 'txt' }, 'Replacing the app. It restarts by itself.')] }).el),
+    cell('Terminal', Terminal({ bar: 'In a terminal', lines: [prompt('agentctl version'), h('div', { class: 'd' }, 'agentctl v0.8.0')] }).el),
+    cell('Terminal: hot, with controls', Terminal({ cls: 'hot', bar: 'update · out', lines: [prompt('agentctl update'), h('div', {}, h('span', { class: 'p' }, '+ '), 'one thing')],
+      foot: [Button({ text: 'Install and restart', onClick: () => {}, cls: 'p' }).el, h('span', { class: 'sub' }, 'A few seconds.')] }).el),
+    cell('JobProgress: running, not heard of yet', h('div', { class: 'kitrows' },
+      JobProgress({ device: { name: 'Kit board', job: 'j1' }, job: { id: 'j1', version: '0.2.0', stage: 'downloading', percent: 40 } }).el,
+      JobProgress({ device: { name: 'Kit board', job: 'j2' }, job: null }).el)),
+    cell('LogView', LogView({ lines: ['link: board connected over Wi-Fi', 'link: board stopped answering', 'new USB port'] }).el),
     cell('NeedsYouRow', h('div', { class: 'qlist' },
       NeedsYouRow({ agent: { id: 'kit-a', title: 'checkout-api', tool: 'claude', status: 'waiting', waiting: { kind: 'permission', context: 'Bash · npm test' } }, href: '#kit', fx: {} }).el,
       NeedsYouRow({ agent: { id: 'kit-b', title: 'docs-site', tool: 'codex', status: 'error', error: { message: 'exit 1' } }, href: '#kit', fx: {} }).el)),

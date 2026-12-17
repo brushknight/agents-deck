@@ -209,12 +209,14 @@ backend/internal/infrastructure/httpserver/web/static/
   data/       client.js (the one fetch), events.js (the event streams), queries.js, commands.js
   rules/      words.js (status words), agent.js (needs you, an agent's words), look.js (its pose),
               levels.js (a pet's stages and levels), clock.js (the server's clock), formats.js, time.js,
-              deckPages.js (pages of 16, the "Needs you" spots), projectGroups.js (Home by project),
-              limits.js (usage limits), ready.js (updates and boards waiting)
+              boards.js (a board's picture), updates.js (the app's update), deckPages.js (pages of 16,
+              the "Needs you" spots), projectGroups.js (Home by project), limits.js (usage limits),
+              ready.js (updates and boards waiting)
   atoms/  molecules/  organisms/
   templates/  Sidebar.js (the menu), PageFrame.js (the bar on top, the notices, the sections),
               Toasts.js, SessionEnded.js ("Your session ended"), PanelLayout.js (Panel view)
-  pages/      router.js (the addresses and the pages), HomePage.js (Home and Panel view), KitPage.js
+  pages/      router.js (the addresses and the pages), HomePage.js (Home and Panel view), KitPage.js,
+              GeneralPage.js, UpdatesPage.js, TroubleshootPage.js, AboutPage.js
 ```
 
 What has moved so far: the agent details (`organisms/AgentDetails.js`, the first component, used by
@@ -234,8 +236,24 @@ menu shows before the scripts run: each of these templates takes its element fro
 and returns `{ el, update(props) }`, where `update` changes only the props it is given. The router
 (`pages/router.js`) holds the addresses (`parseHash`: what `#board/x` opens) and the pages: each page
 registers with `router.add(name, { body, draw, needs, extras, ... })`, and `router.show` shows its
-section, lights its menu entry and names the window. The pages' own draw functions are still in
-`settings.js` and move out one or two per pull request.
+section, lights its menu entry and names the window.
+
+Pages move out of `settings.js` one or two per pull request. General, Updates, Troubleshoot and About
+have (`pages/GeneralPage.js`, `UpdatesPage.js`, `TroubleshootPage.js`, `AboutPage.js`): each takes its
+section's body from `settings.html` as `el` and returns `{ el, update(props) }`, and `update` redraws
+the body with `swap` (`atoms/dom.js`: the same control keeps the focus, and nothing redraws while you
+type). Such a page registers with `view` and `props` in place of `draw`:
+`router.add('general', { body, view: generalPage, props: generalProps, needs: ['settings'], still: true })`.
+`settings.js` still reads the data (`needs`, through `data/queries.js`; the admin stream's `system` and
+`job` through `data/events.js`) and keeps what the pages share in its state; `props` hands a page what
+it read and the commands it may run (`onPatch`, `onCheck`, `onRestart`...), each a function that
+writes through `data/commands.js`. What needs the browser stays in `settings.js` behind a command:
+the clipboard (`onCopyReport`), the app's bridge and the address (`onOpenBrowser`). The pages are
+built from components that the rest of `settings.js` uses too, through short calls (`btn`, `row`,
+`sec`, `seg`, `toggle`, `chip`, `head`): `atoms/Button.js`, `Chip.js`, `Switch.js`, `PageHead.js`,
+`BoardScreen.js`, `molecules/SettingRow.js`, `Block.js`, `Section.js`, `ChoiceGroup.js`,
+`Terminal.js`, `JobProgress.js`, `LogView.js` and `organisms/UpdateCard.js`. The other pages' draw
+functions are still in `settings.js`.
 
 Home has moved: `pages/HomePage.js` draws the deck, By project and Panel view, and holds Home's keys
 (Esc leaves Panel view, ← → turn the pages) and its drag to rearrange. It returns what
@@ -248,8 +266,9 @@ agent's page and in Start an agent); `molecules/NeedsYouRow.js`, `ReadyRow.js`; 
 window). The page still reads what `settings.js` has read (`load`, through `data/queries.js`) and gets
 it with the browser it may not touch as one argument: the window's size, taking `?panel` off the
 address, what this browser remembers for Home (`localStorage`), and the pieces other pages still own
-(the shared building blocks `btn`, `seg`, `row` and the like, the CPU guard, Telegram's cards, a
-board's screen). Those go as their pages move.
+(the CPU guard, Telegram's cards, a board's screen). Those go as their pages move. Its buttons, choices,
+sections and rows are the shared components (`Button`, `ChoiceGroup`, `Section`, `Block`,
+`SettingRow`).
 
 The guard keeps every layered file off the browser beyond the document, the router and the templates
 too: `settings.js` reads and writes the browser for them. It hands the router `location.hash`, listens

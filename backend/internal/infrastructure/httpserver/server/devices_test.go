@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 )
 
 // tlsServer serves DeviceHandler over real TLS 1.3 with the deck's
@@ -27,6 +29,7 @@ func tlsServer(t *testing.T, s *Server, device string) (*httptest.Server, *http.
 	}
 	srv := httptest.NewUnstartedServer(s.DeviceHandler())
 	srv.TLS = s.TLSConfig(cert)
+	srv.Config.ConnContext = httpserver.DeviceConnContext // as ServeDevice
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 	return srv, clientFor(s, device)

@@ -258,4 +258,26 @@ func TestLayers(t *testing.T) {
 			t.Errorf("settings.js still has %s: Home's part is %s", gone, owner)
 		}
 	}
+	// General, Updates, Troubleshoot and About are pages/, drawn from their
+	// building blocks; settings.js passes their props and registers them.
+	for gone, owner := range map[string]string{
+		"function drawGeneral": "pages/GeneralPage.js", "function drawUpdates": "pages/UpdatesPage.js",
+		"function drawTroubleshoot": "pages/TroubleshootPage.js", "function drawAbout": "pages/AboutPage.js",
+		"function notesLines": "rules/updates.js", "const appUpdate": "rules/updates.js", "function boardOf": "rules/boards.js",
+		"const WORDS": "rules/formats.js (say)", "function critter": "atoms/sprite.js", "function hatCells": "atoms/sprite.js",
+		"function toggle": "atoms/Switch.js", "function seg": "molecules/ChoiceGroup.js", "function radioKeys": "molecules/ChoiceGroup.js",
+		"function row(": "molecules/SettingRow.js", "function sec(": "molecules/Section.js", "function head(": "atoms/PageHead.js",
+		"function jobLine": "molecules/JobProgress.js", "OTA_WORDS": "molecules/JobProgress.js", "function screen(": "atoms/BoardScreen.js",
+		"const PETS_SWITCH": "pages/GeneralPage.js", "body.replaceChildren(frag)": "atoms/dom.js (swap)",
+	} {
+		if strings.Contains(string(js), gone) {
+			t.Errorf("settings.js still has %s: it is %s now", gone, owner)
+		}
+	}
+	for _, page := range []string{"general", "updates", "troubleshoot", "about"} {
+		name := strings.ToUpper(page[:1]) + page[1:] + "Page"
+		if !regexp.MustCompile(`router\.add\('` + page + `', \{ body: '` + page + `-body', view: ` + page + `Page, props: ` + page + `Props,`).Match(js) {
+			t.Errorf("settings.js doesn't register %s with the router as pages/%s.js", page, name)
+		}
+	}
 }

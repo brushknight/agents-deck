@@ -53,15 +53,21 @@ func ServeUnix(ctx context.Context, path string, h http.Handler) error {
 
 // ServeDevice runs the network listener until it fails or ctx ends.
 func ServeDevice(ctx context.Context, addr string, cfg *tls.Config, h http.Handler) error {
-	srv := &http.Server{
+	srv := deviceServer(addr, cfg, h)
+	return serveUntil(ctx, srv, func() error { return srv.ListenAndServeTLS("", "") })
+}
+
+// deviceServer is the network listener's server.
+func deviceServer(addr string, cfg *tls.Config, h http.Handler) *http.Server {
+	return &http.Server{
 		Addr:              addr,
 		Handler:           h,
 		TLSConfig:         cfg,
+		ConnContext:       DeviceConnContext, // a cut-off device's connections close (watch)
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		ErrorLog:          log.New(io.Discard, "", 0), // device reconnects produce TLS noise
 	}
-	return serveUntil(ctx, srv, func() error { return srv.ListenAndServeTLS("", "") })
 }
 
 // serveUntil runs serve until it fails or ctx ends. Then srv shuts down:

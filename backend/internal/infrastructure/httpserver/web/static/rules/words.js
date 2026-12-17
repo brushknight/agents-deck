@@ -90,7 +90,3 @@ export function mapWord(a) {
     default: return hungry(a) ? { state: 'check', word: 'hungry' } : { state: 'idle', word: 'idle' };
   }
 }
-
-// say: a small count as a word ("Three"), a larger one as digits.
-const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
-export const say = (n) => WORDS[n] || String(n);
