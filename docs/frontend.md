@@ -203,17 +203,20 @@ file, and the port becomes a translation, not a redesign.
 ```
 backend/internal/infrastructure/httpserver/web/static/
   tokens/     tokens.css (generated), base.css (the fonts, the reset, the body, the type)
-  art/        critter.js, hats.js, pets.js, petPoses.js, hearts.js (pixel art as SVG markup)
+  art/        critter.js, hats.js, pets.js, petPoses.js, hearts.js (pixel art as SVG markup),
+              colors.js (the colours a script sets: a tile's corner, a face's body)
   lib/map/    map.js, map-router.js
   data/       client.js (the one fetch), events.js (the event streams), queries.js, commands.js
   rules/      words.js (status words), agent.js (needs you, an agent's words), look.js (its pose),
               levels.js (a pet's stages and levels), clock.js (the server's clock), formats.js, time.js,
-              boards.js (a board's picture), updates.js (the app's update)
+              boards.js (a board's picture), updates.js (the app's update), deckPages.js (pages of 16,
+              the "Needs you" spots), projectGroups.js (Home by project), limits.js (usage limits),
+              ready.js (updates and boards waiting)
   atoms/  molecules/  organisms/
   templates/  Sidebar.js (the menu), PageFrame.js (the bar on top, the notices, the sections),
-              Toasts.js, SessionEnded.js ("Your session ended")
-  pages/      router.js (the addresses and the pages), KitPage.js, GeneralPage.js, UpdatesPage.js,
-              TroubleshootPage.js, AboutPage.js
+              Toasts.js, SessionEnded.js ("Your session ended"), PanelLayout.js (Panel view)
+  pages/      router.js (the addresses and the pages), HomePage.js (Home and Panel view), KitPage.js,
+              GeneralPage.js, UpdatesPage.js, TroubleshootPage.js, AboutPage.js
 ```
 
 What has moved so far: the agent details (`organisms/AgentDetails.js`, the first component, used by
@@ -251,6 +254,21 @@ built from components that the rest of `settings.js` uses too, through short cal
 `BoardScreen.js`, `molecules/SettingRow.js`, `Block.js`, `Section.js`, `ChoiceGroup.js`,
 `Terminal.js`, `JobProgress.js`, `LogView.js` and `organisms/UpdateCard.js`. The other pages' draw
 functions are still in `settings.js`.
+
+Home has moved: `pages/HomePage.js` draws the deck, By project and Panel view, and holds Home's keys
+(Esc leaves Panel view, ← → turn the pages) and its drag to rearrange. It returns what
+`router.add('home', ...)` takes. Its parts: `organisms/AgentTile.js` (one agent's tile; the map uses
+it too), `DeckGrid.js` (a page of 16, and the free cell), `ProjectGroups.js`, `PageBars.js`,
+`NeedsYouList.js` (Home's "Needs you", and "Next waiting" on an agent's page), `ReadyList.js`,
+`UsageCorner.js`, `SummaryStrip.js`, `PanelHead.js`, `MiniDeck.js` (the deck in small, on an
+agent's page and in Start an agent); `molecules/NeedsYouRow.js`, `ReadyRow.js`; `atoms/AgentFace.js`
+(an agent's small face); `templates/PanelLayout.js` (Panel view, and fitting its screen to the
+window). The page still reads what `settings.js` has read (`load`, through `data/queries.js`) and gets
+it with the browser it may not touch as one argument: the window's size, taking `?panel` off the
+address, what this browser remembers for Home (`localStorage`), and the pieces other pages still own
+(the CPU guard, Telegram's cards, a board's screen). Those go as their pages move. Its buttons, choices,
+sections and rows are the shared components (`Button`, `ChoiceGroup`, `Section`, `Block`,
+`SettingRow`).
 
 The guard keeps every layered file off the browser beyond the document, the router and the templates
 too: `settings.js` reads and writes the browser for them. It hands the router `location.hash`, listens

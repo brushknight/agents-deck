@@ -172,7 +172,7 @@ func TestInAppAndHome(t *testing.T) {
 // takes the agent only: a second parameter would get the index and break
 // Home's By project view and leaving Panel view.
 func TestTileForTakesTheAgentOnly(t *testing.T) {
-	js, _ := fs.ReadFile(web.Static(), "settings.js")
+	js, _ := fs.ReadFile(web.Static(), "pages/HomePage.js")
 	if !regexp.MustCompile(`const tileFor = \(a\) => `).Match(js) {
 		t.Error("tileFor must take the agent only")
 	}
