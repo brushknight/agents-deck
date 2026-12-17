@@ -17,6 +17,9 @@ In [architecture/](architecture/), as Mermaid that GitHub draws:
 | [c4-containers.md](architecture/c4-containers.md) | what runs where (`agentctl` and its three listeners, the web dashboard, the Flutter UI, the menu bar app, the firmware, the data folder) and the protocol on each arrow |
 | [c4-components.md](architecture/c4-components.md) | inside `agentctl`: transports, the bus, services, read models, ports, the domain, the adapters and the composition root; and the layers of the two UI stacks |
 | [layers.md](architecture/layers.md) | the layers and the imports between package groups, generated from the code (`cd backend && go run ./cmd/archdiagram`); a test fails when it is out of date |
+| [sequences.md](architecture/sequences.md) | the main flows step by step: a prompt from each surface, queue delivery, crash restore, pairing and certificates, a machine join, the Telegram batch, flashing a board, the clean stop |
+| [status-machine.md](architecture/status-machine.md) | the agent's statuses and the events that move them; a test fails when the code and the diagram differ |
+| [trust-boundaries.md](architecture/trust-boundaries.md) | the listeners, what crosses each one, who is trusted for what, and where secrets live |
 
 ## The four layers
 
