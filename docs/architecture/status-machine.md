@@ -59,7 +59,9 @@ An agent gets its first status when its entry is made, not from an event:
   cmux): `idle` (`infrastructure/daemon`: `live.go`, `codexwatch.go`, `orcawatch.go`, `herdrwatch.go`,
   `cmuxwatch.go`);
 - an agent read back from `agents.json` at start keeps the status it was saved with, until `Adopt`
-  checks its tmux session (below).
+  checks its tmux session (below). If tmux doesn't answer at start (it hangs, the listing fails),
+  `Adopt` changes nothing and the daemon's ticks try it again, doing nothing else, until a listing
+  answers.
 
 ## A usual life
 

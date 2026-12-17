@@ -93,10 +93,9 @@ func (tmuxServer) PanePID(name string) int { return tmux.PanePID(name) }
 func (tmuxServer) Send(name, literal string, keys ...string) error {
 	return tmux.SendKeys(name, literal, keys...)
 }
-func (tmuxServer) Kill(name string) error    { return tmux.Kill(name) }
-func (tmuxServer) Alive(pid int) bool        { return proc.Alive(pid) }
-func (tmuxServer) Sessions() map[string]bool { return tmux.Sessions() }
-func (tmuxServer) Running() bool             { return tmux.ServerRunning() }
+func (tmuxServer) Kill(name string) error               { return tmux.Kill(name) }
+func (tmuxServer) Alive(pid int) bool                   { return proc.Alive(pid) }
+func (tmuxServer) List() (map[string]bool, bool, error) { return tmux.List() }
 
 // commands is how the daemon starts each tool: in the login shell, Claude
 // with its hooks and account.

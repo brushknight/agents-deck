@@ -28,6 +28,8 @@ type fakeServer struct {
 	argv  map[string][]string // the last argv each session was started with
 	fail  bool                // Start fails: tmux couldn't start the session
 	busy  int                 // a stopped pane's process lives this many more checks
+	// listErr: the listing fails (tmux hangs or errors)
+	listErr error
 }
 
 func newFakeServer() *fakeServer {
@@ -82,16 +84,18 @@ func (f *fakeServer) Alive(int) bool {
 	}
 	return false
 }
-func (f *fakeServer) Sessions() map[string]bool {
+func (f *fakeServer) List() (map[string]bool, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.listErr != nil {
+		return nil, false, f.listErr
+	}
 	out := map[string]bool{}
 	for k, v := range f.alive {
 		out[k] = v
 	}
-	return out
+	return out, f.up, nil
 }
-func (f *fakeServer) Running() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.up }
 func (f *fakeServer) log() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -225,6 +229,40 @@ func TestAdoptMarksAgentsLostWithTheServer(t *testing.T) {
 	l2.Adopt()
 	if e, _ := l2.Store.Get("quit01"); e.A.Lost {
 		t.Error("an agent that quit with the server up is lost")
+	}
+}
+
+// A start while tmux doesn't answer (it hangs, the listing fails) changes
+// nothing: every agent keeps the status it was saved with, open questions
+// too, and none is ended or lost. Adopt says so; once a listing answers it
+// decides as usual.
+func TestAdoptWaitsForAListing(t *testing.T) {
+	l, srv, _ := newLifecycle(t)
+	srv.listErr = errors.New("tmux timed out")
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-ask001"), A: model.Agent{ID: "ask001", Tool: "claude", Status: model.Waiting,
+		Waiting: &model.Prompt{ID: "p1", Kind: "question", Title: "which one?"}}})
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-gone01"), A: model.Agent{ID: "gone01", Tool: "shell", Status: model.Idle}})
+	if err := l.Adopt(); err == nil {
+		t.Fatal("a failed listing adopted")
+	}
+	if e, _ := l.Store.Get("ask001"); e.A.Status != model.Waiting || e.A.Waiting == nil || e.A.Lost {
+		t.Errorf("asking agent after a failed listing: %s, question %v, lost %v", e.A.Status, e.A.Waiting, e.A.Lost)
+	}
+	if e, _ := l.Store.Get("gone01"); e.A.Status != model.Idle || e.A.Lost {
+		t.Errorf("idle agent after a failed listing: %s, lost %v", e.A.Status, e.A.Lost)
+	}
+	// tmux answers: ask001 still runs, gone01 is gone with the server up.
+	srv.mu.Lock()
+	srv.listErr, srv.up, srv.alive["a-ask001"] = nil, true, true
+	srv.mu.Unlock()
+	if err := l.Adopt(); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := l.Store.Get("ask001"); e.A.Status != model.Waiting || e.A.Waiting == nil {
+		t.Errorf("asking agent that runs: %s", e.A.Status)
+	}
+	if e, _ := l.Store.Get("gone01"); e.A.Status != model.Exited || e.A.Lost {
+		t.Errorf("agent gone with the server up: %s, lost %v", e.A.Status, e.A.Lost)
 	}
 }
 

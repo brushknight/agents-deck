@@ -221,6 +221,29 @@ func Sessions() map[string]bool {
 	return live
 }
 
+// List names the live sessions and says whether a server runs. err: the
+// listing failed (a timeout, an error other than "no server running"), so
+// nothing is known about the sessions.
+func List() (map[string]bool, bool, error) {
+	out, err := run("list-sessions", "-F", sessionFormat)
+	switch {
+	case err == nil:
+	case noServer(err):
+		return map[string]bool{}, false, nil
+	default:
+		return nil, false, err
+	}
+	act := map[string]time.Time{}
+	for _, l := range strings.Split(out, "\n") {
+		addSession(act, l)
+	}
+	live := make(map[string]bool, len(act))
+	for name := range act {
+		live[name] = true
+	}
+	return live, true, nil
+}
+
 // SessionActivity maps each live session to the last time its window
 // printed anything (tmux's window_activity; zero if tmux didn't say).
 func SessionActivity() map[string]time.Time {

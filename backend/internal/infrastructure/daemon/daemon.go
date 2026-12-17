@@ -105,6 +105,10 @@ type Daemon struct {
 	// wasLive: the tmux sessions the last listing that answered had (Run's
 	// goroutine only), to tell which ones a dead server took with it.
 	wasLive map[string]bool
+	// adoptPending: tmux didn't answer when Adopt ran at start; the ticks
+	// retry it, and do nothing else until it has run (Run's goroutine only,
+	// after Adopt).
+	adoptPending bool
 
 	live       liveWatch
 	limits     *limits.Book   // usage limits the tools report (limits.go)
@@ -203,6 +207,9 @@ func (d *Daemon) trustLook(st tmux.State) bool {
 
 // tick is one second of Run (n counts them).
 func (d *Daemon) tick(n int) {
+	if !d.adoptLate() {
+		return // tmux hasn't answered since the start: nothing is known yet
+	}
 	st := look() // one call, not one per list
 	if !d.trustLook(st) {
 		return // the listing failed: keep the last view, change nothing
@@ -835,8 +842,31 @@ func (d *Daemon) Dismiss(id string) error {
 	return nil
 }
 
-// Adopt marks restored agents whose tmux session is gone as exited.
-func (d *Daemon) Adopt() { d.lifecycle().Adopt() }
+// Adopt checks the agents read back from agents.json against their tmux
+// sessions: gone ones are exited (lost, with the whole server gone). If
+// tmux doesn't answer (it hangs, the listing fails), the agents keep the
+// status they were saved with, and Run's ticks try again until a listing
+// succeeds; until then they change nothing. Call it before Run.
+func (d *Daemon) Adopt() {
+	if err := d.lifecycle().Adopt(); err != nil {
+		d.adoptPending = true
+		log.Printf("tmux didn't answer at start (%v): agents keep their saved status until it does", err)
+	}
+}
+
+// adoptLate retries Adopt from a tick while it is pending (Run's goroutine
+// only): true once it ran.
+func (d *Daemon) adoptLate() bool {
+	if !d.adoptPending {
+		return true
+	}
+	if err := d.lifecycle().Adopt(); err != nil {
+		return false
+	}
+	d.adoptPending = false
+	log.Printf("tmux answers: agents checked against their sessions")
+	return true
+}
 
 func shellJoin(argv []string) string {
 	q := make([]string, len(argv))
