@@ -40,7 +40,7 @@ import { Section } from '../molecules/Section.js';
 import { Block } from '../molecules/Block.js';
 import { McpAccess } from '../organisms/McpAccess.js';
 import { CpuGuard } from '../organisms/CpuGuard.js';
-import { HAT_COLORS, HAT_COLOR_NAMES } from '../art/hats.js';
+import { HAT_COLORS, HAT_COLOR_NAMES, HAT_SHAPES } from '../art/hats.js';
 import { TOOL_NAMES } from '../rules/agent.js';
 import { plural } from '../rules/words.js';
 import { ago } from '../rules/time.js';
