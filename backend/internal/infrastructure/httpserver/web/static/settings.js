@@ -4,14 +4,14 @@
 
 import { setSkew, rel } from './rules/clock.js';
 import { tilde, say, pct } from './rules/formats.js';
-import { boardOf, devBoard } from './rules/boards.js';
+import { devBoard } from './rules/boards.js';
 import { poseOf, tileClass } from './rules/look.js';
 import { HAT_COLORS, HAT_COLOR_NAMES } from './art/hats.js';
 import { AgentMap, dim, dimDrawing } from './map.js';
 import { heartSVG } from './art/hearts.js';
 import { petKind, levelAt, STAGES, STAGE_NAMES, STAGE_LEVEL, MOOD_NAMES, MAX_HEARTS } from './rules/levels.js';
 import { h, sv, put, svgNode, swap } from './atoms/dom.js';
-import { icon, ico } from './atoms/icon.js';
+import { icon, ico, dot } from './atoms/icon.js';
 import { petNode, setPet as drawPet, critter } from './atoms/sprite.js';
 import { setFace as drawFace } from './atoms/AgentFace.js';
 import { Button } from './atoms/Button.js';
@@ -19,11 +19,17 @@ import { Chip } from './atoms/Chip.js';
 import { Switch } from './atoms/Switch.js';
 import { PageHead } from './atoms/PageHead.js';
 import { BoardScreen, thumb } from './atoms/BoardScreen.js';
+import { Note } from './atoms/Note.js';
+import { Select } from './atoms/Select.js';
 import { ChoiceGroup, radioKeys } from './molecules/ChoiceGroup.js';
 import { SettingRow } from './molecules/SettingRow.js';
 import { Section } from './molecules/Section.js';
 import { Block } from './molecules/Block.js';
-import { JobProgress } from './molecules/JobProgress.js';
+import { Card } from './molecules/Card.js';
+import { ErrorBox } from './molecules/ErrorBox.js';
+import { WifiForm } from './molecules/WifiForm.js';
+import { LinkDots } from './molecules/LinkDots.js';
+import { SetupSteps } from './molecules/SetupSteps.js';
 import { TOOL_NAMES, agentName, asksYou, codexThread, outUntil } from './rules/agent.js';
 import { chipColor } from './atoms/swatch.js';
 import { plural, cap, ctxPct, verb } from './rules/words.js';
@@ -33,6 +39,8 @@ import { SPOTS, bySlot as bySlotOf, pageOf } from './rules/deckPages.js';
 import { hasProjects as hasProjectsIn } from './rules/projectGroups.js';
 import { TERM } from './art/colors.js';
 import { ago } from './rules/time.js';
+import { SCOPES, scopeWords, scopeLower } from './rules/scopes.js';
+import { MAX_FILE, firmwareOffers } from './rules/firmware.js';
 import { AgentDetails } from './organisms/AgentDetails.js';
 import { AgentTile } from './organisms/AgentTile.js';
 import { MiniDeck } from './organisms/MiniDeck.js';
@@ -43,6 +51,10 @@ import { GeneralPage } from './pages/GeneralPage.js';
 import { UpdatesPage } from './pages/UpdatesPage.js';
 import { TroubleshootPage } from './pages/TroubleshootPage.js';
 import { AboutPage } from './pages/AboutPage.js';
+import { BoardsPage } from './pages/BoardsPage.js';
+import { BoardPage } from './pages/BoardPage.js';
+import { NewBoardPage } from './pages/NewBoardPage.js';
+import { FlashPage } from './pages/FlashPage.js';
 import { Router, parseHash } from './pages/router.js';
 import { Sidebar } from './templates/Sidebar.js';
 import { PageFrame } from './templates/PageFrame.js';
@@ -52,14 +64,6 @@ import { onClient, api } from './data/client.js'; // api: the map's own writes (
 import * as queries from './data/queries.js';
 import * as commands from './data/commands.js';
 import { deckEvents, adminEvents } from './data/events.js';
-
-const SCOPES = [
-  { value: 'view', text: 'Look only', icon: 'eye', title: 'Sees the deck, nothing more' },
-  { value: 'act', text: 'Can answer', icon: 'reply', title: 'Sees the deck and answers agents' },
-  { value: 'admin', text: 'Can manage', icon: 'key', title: 'Also starts and stops agents' },
-];
-const scopeWords = (s) => (SCOPES.find((x) => x.value === s) || { text: s }).text;
-const scopeLower = (s) => scopeWords(s).toLowerCase();
 
 // In the agents deck app the page sits in a native window: the shell
 // injects window.agentsDeckApp at document start (and marks <html> with
@@ -117,7 +121,6 @@ const S = {
   pairing: null,
   showReport: false,
   laterUpdate: '',
-  rates: {}, // job id -> {t, done} for time left
   errors: {},
   bt: null, btBoards: null, // Bluetooth on this computer, and the boards nearby
   btAdd: {}, // Bluetooth identifier -> the job adding that board
@@ -167,9 +170,6 @@ function showExpired() {
 function toast(msg, bad) {
   toasts.update({ message: msg, bad });
 }
-
-// mb: megabytes with one decimal; anything started shows as at least 0.1.
-const mb = (n) => (n > 0 && n < 104858 ? '0.1' : (n / 1048576).toFixed(1));
 
 // busy runs an action with its button marked busy; errors become a toast.
 async function busy(btn, fn, okMsg) {
@@ -224,22 +224,12 @@ const blk = (...rows) => Block({ rows }).el;
 // row: a line in a block (molecules/SettingRow.js).
 const row = (title, meta, right, opts = {}) => SettingRow({ title, meta, right, ...opts }).el;
 
-// labelled: a setting's line in a board's page: a label on the left.
-function labelled(label, content, right, opts = {}) {
-  return h('div', { class: 'row top', 'data-row': opts.id },
-    h('span', { class: 'lbl' }, label),
-    h('div', { class: 'grow' }, content),
-    right && [right].flat().filter(Boolean).length ? h('div', { class: 'r' }, right) : null,
-    opts.extra ? [opts.extra].flat().filter(Boolean).map((e) => (e.classList ? (e.classList.add('full'), e) : e)) : null);
-}
+const note = (text, cls = '') => Note({ text, cls }).el;
 
-const note = (text, cls = '') => h('p', { class: `note ${cls}`.trim() }, text);
-
-function errorBox(msg, retry) {
-  return h('div', { class: 'blk pad err', role: 'alert' },
-    h('p', { class: 'txt' }, msg),
-    retry ? h('div', { class: 'actions' }, btn('Try again', retry)) : null);
-}
+// errorBox: a page that couldn't load (molecules/ErrorBox.js).
+const errorBox = (msg, retry) => ErrorBox({ message: msg, onRetry: retry }).el;
+// pickSel: a choice in a list (atoms/Select.js).
+const pickSel = (label, options, current, onChange, key, opts = {}) => Select({ label, options, current, onChange, key, disabled: opts.disabled, empty: opts.empty }).el;
 
 // render swaps a page body, keeping focus on the same control when it is
 // still there, and leaves it alone while you type in it (atoms/dom.js swap).
@@ -259,23 +249,6 @@ function putJob(j) {
 // xs, (64), mid, lg or xl.
 const screen = (key, size = '', off = false, kind = '') => BoardScreen({ board: key, size, off, kind }).el;
 const devScreen = (d, size) => screen(devBoard(d), size, !d.online, d.kind);
-
-const VIA = { usb: 'USB', wifi: 'Wi-Fi', bluetooth: 'Bluetooth', network: 'Network' };
-const VIA_ICON = { usb: 'usb', wifi: 'wifi', bluetooth: 'bluetooth', network: 'wifi' };
-
-// connChip: how a device is connected, one fixed size.
-function connChip(d) {
-  if (d.state === 'revoked') return chip('Cut off', 'off st');
-  if (d.state === 'waiting') return chip('Waiting', 'fill st');
-  if (d.job) {
-    const j = S.jobs[d.job];
-    return chip(j ? `Updating ${j.percent}%` : 'Updating', 'acc st');
-  }
-  if (!d.online) return chip('Offline', 'off st', 'offline');
-  return chip(VIA[d.connection] || 'Connected', 'ok st', VIA_ICON[d.connection]);
-}
-
-const hasUpdate = (d) => d.status && (d.status.state === 'update' || d.status.state === 'local') && d.status.ready;
 
 // ---- data ------------------------------------------------------------------------------
 
@@ -1091,38 +1064,14 @@ function drawStart() {
   return [back, h('div', { class: 'deckrow' }, main, side)];
 }
 
-// ---- Ready for you: pieces Boards and Updates use too ---------------------------------------
+// ---- Ready for you: the card, and installing the app update ------------------------------------
 
-// rcard: the card for something ready for you.
-function rcard(vis, eyebrow, title, meta, acts, cls = '') {
-  return h('div', { class: `rcard ${cls}`.trim() },
-    vis ? h('div', { class: 'vis' }, vis) : null,
-    h('div', { class: 'bd' },
-      h('span', { class: 'eyebrow acc2' }, eyebrow),
-      title ? h('span', { class: 'ttl' }, title) : null,
-      meta ? h('span', { class: 'meta' }, meta) : null,
-      acts && acts.length ? h('div', { class: 'act' }, acts) : null));
-}
+// rcard: the card for something ready for you (molecules/Card.js).
+const rcard = (vis, eyebrow, title, meta, acts, cls = '') => Card({ vis, eyebrow, title, meta, actions: acts, cls }).el;
 
 async function installApp(el) {
   const j = await busy(el, () => commands.updateApply());
   if (j?.id) { putJob(j); S.appJob = j.id; await load('update'); draw(true); }
-}
-
-function waitingCard(d) {
-  const how = d.connection === 'bluetooth' ? 'Over Bluetooth.' : d.connection === 'usb' ? 'Plugged in over USB.' : d.kind === 'network' ? 'Over the network.' : '';
-  return rcard(devScreen(d, ''), 'Wants to join', d.name, [how, d.model ? `${d.model}.` : ''].filter(Boolean).join(' '), [
-    btn('Approve', (e) => deviceAction(d, 'approve', {}, e.currentTarget, `${d.name} approved`), 'p'),
-    btn('Not mine', (e) => deviceAction(d, 'remove', {}, e.currentTarget, `${d.name} removed`)),
-  ]);
-}
-
-function newPortCard(p) {
-  return rcard(h('span', { class: 'dash s72', 'aria-hidden': 'true' }, icon('usb', 26, 1.8)), 'New USB port', p.likely === 'esp32-usb' || p.likelyName ? 'ESP32 board' : 'USB serial port',
-    `${p.path || p.id}. ${cap(portWords(p))}. Not opened yet.`, [
-      btn('Set it up', () => { location.hash = `#new-board/${encodeURIComponent(p.id)}`; }, 'p'),
-      btn('Not mine', (e) => portAction(p, 'forget', {}, e.currentTarget, 'It won\'t be asked about again')),
-    ]);
 }
 
 // ---- General -----------------------------------------------------------------------------
@@ -1506,6 +1455,9 @@ function mcpSection() {
 }
 
 // ---- devices: actions --------------------------------------------------------------------
+// The Boards pages (pages/BoardsPage.js, BoardPage.js, NewBoardPage.js,
+// FlashPage.js) draw; these are what their buttons do, since they toast,
+// redraw and move to another address.
 
 async function deviceAction(d, action, body, btnEl, okMsg) {
   const r = await busy(btnEl, () => commands.deviceAction(d.id, action, body), okMsg);
@@ -1528,87 +1480,26 @@ async function updateDevice(d, btnEl) {
   }
 }
 
-function wifiForm(d, onDone) {
-  const ssidId = `ssid-${d.id}`, pwId = `pw-${d.id}`;
-  const err = h('p', { class: 'sub err', role: 'alert' });
-  return h('div', { class: 'blk pad' },
-    h('div', { class: 'fields' },
-      h('div', { class: 'field' }, h('label', { for: ssidId }, 'Network name'), h('input', { id: ssidId, type: 'text', autocomplete: 'off', value: S.settings?.wifi?.ssid || S.devices?.wifiDefault || '', 'data-k': ssidId })),
-      h('div', { class: 'field' }, h('label', { for: pwId }, 'Password'), h('input', { id: pwId, type: 'password', autocomplete: 'new-password', 'data-k': pwId }))),
-    err,
-    h('div', { class: 'actions' },
-      h('span', { class: 'sub' }, `Sent over ${d.connection === 'bluetooth' ? 'the Bluetooth link' : 'the USB cable'}. The password is never kept on this computer.`),
-      h('div', { class: 'r' },
-        btn('Cancel', () => { S.open.wifi = ''; draw(); }),
-        btn('Send', async (e) => {
-          err.textContent = '';
-          const b = e.currentTarget;
-          b.disabled = true;
-          try {
-            const r = await commands.deviceWifi(d.id, $(`#${CSS.escape(ssidId)}`).value.trim(), $(`#${CSS.escape(pwId)}`).value);
-            S.open.wifi = '';
-            toast(r?.message || 'Sent');
-            if (onDone) await onDone();
-            draw(true);
-          } catch (ex) {
-            err.textContent = ex.message;
-            if (b.isConnected) b.disabled = false;
-          }
-        }, 'p'))));
-}
+// wifiForm: another Wi-Fi for a board (molecules/WifiForm.js), on Network
+// and on a board's page.
+const wifiForm = (d, onDone) => WifiForm({
+  device: d, ssid: S.settings?.wifi?.ssid || S.devices?.wifiDefault || '',
+  onCancel: () => { S.open.wifi = ''; draw(); },
+  onSend: async (ssid, password) => {
+    const r = await commands.deviceWifi(d.id, ssid, password);
+    S.open.wifi = '';
+    toast(r?.message || 'Sent');
+    if (onDone) await onDone();
+    draw(true);
+  },
+}).el;
 
-// ---- a board's firmware: updates, progress, and a file of your own -------------
+// linkDots: how a board reaches this computer, small (molecules/LinkDots.js).
+const linkDots = (d) => LinkDots({ device: d }).el;
 
-// fwText: the status line in the page's words.
-function fwText(st) {
-  switch (st.state) {
-    case 'update':
-    case 'local': return st.ready ? `${st.text} · ${st.note}` : st.text;
-    case 'current': return `Up to date · ${st.latest} is the latest release`;
-    case 'nokey': return `Release ${st.latest} is out · this copy installs firmware you build: agentctl firmware add <folder>`;
-    case 'error': return 'Couldn\'t check for updates';
-    default: return st.text;
-  }
-}
-
-const jobLine = (d, j) => JobProgress({ device: d, job: j }).el;
-
-// A firmware file picked on this computer goes to a target: a board of
-// yours (the device calls, over USB or Wi-Fi), or in "Set up a new board"
-// the board on a USB port that has no agents deck firmware yet (the port
-// calls, a full image over USB). key names its state in S.file and its
-// elements; about is the board's line in the confirmation.
-function deviceFileTarget(d) {
-  return {
-    key: d.id, name: d.name, base: `/admin/v1/devices/${encodeURIComponent(d.id)}`,
-    about: `${d.name}${d.model ? ` · ${d.model}` : ''} · runs ${d.firmware || 'unknown firmware'}`,
-  };
-}
-
-function portFileTarget(p, id) {
-  const fs = id.flashSize ? ` · ${Math.round(id.flashSize / 1048576)} MB flash` : '';
-  return {
-    key: `port-${p.id}`, name: 'the board', base: `/admin/v1/ports/${encodeURIComponent(p.id)}`, port: true,
-    about: `${id.chip}${fs} on USB port ${p.id} · no agents deck firmware yet`,
-    onJob: (job) => { if (S.nb && S.nb.port === p.id) S.nb.job = job.id; },
-  };
-}
-
-// fileButton: the hidden file input and the button that opens it. note
-// says why it can't be used now.
-function fileButton(t, canFile, why, kind = '') {
-  const input = h('input', {
-    type: 'file', accept: '.bin,application/octet-stream', class: 'sr', id: `file-${t.key}`, tabindex: '-1', 'aria-hidden': 'true',
-    onchange: (e) => { const f = e.currentTarget.files[0]; if (f) uploadFile(t, f); },
-  });
-  return [input, btn('Choose file…', () => input.click(), kind, {
-    disabled: !canFile || !!S.file[t.key], 'data-k': `pick-${t.key}`, title: canFile ? 'Install a .bin you built or downloaded' : why,
-    'aria-label': 'Install a firmware file', 'aria-describedby': canFile ? null : `fwn-${t.key}`,
-  })];
-}
-
-const MAX_FILE = 32 * 1048576;
-
+// A firmware file picked on this computer (molecules/FileButton.js), read
+// by the service, then installed once you confirm (molecules/FirmwareFile.js).
+// t is its target (rules/firmware.js); its state is S.file[t.key].
 async function uploadFile(t, f) {
   const st = { stage: 'reading', name: f.name, size: f.size };
   S.file[t.key] = st;
@@ -1648,55 +1539,7 @@ async function installFile(t, st, btnEl) {
   }
 }
 
-// filePanel: picking a file, what was read from it, and the confirmation.
-function filePanel(t, st) {
-  const close = () => { delete S.file[t.key]; draw(true); };
-  const box = h('div', { class: `blk pad${st.stage === 'error' ? ' err' : ''}`, 'data-row': `file-${t.key}` });
-  if (st.stage === 'reading') {
-    box.append(h('p', { class: 'txt', role: 'status' }, `Reading ${st.name} (${mb(st.size)} MB)…`), note('Nothing is sent to the board until you confirm.'));
-    return box;
-  }
-  if (st.stage === 'error') {
-    box.append(h('span', { class: 'nm wrap' }, `${st.name} can't go on ${t.name}`), h('p', { class: 'txt', role: 'alert' }, st.error),
-      note('Nothing was sent to the board.'),
-      h('div', { class: 'actions' },
-        btn('Pick another file', () => { delete S.file[t.key]; draw(true); $(`#file-${CSS.escape(t.key)}`)?.click(); }, 'p', { 'data-k': `fa-${t.key}` }),
-        btn('Close', close, '', { 'data-k': `fx-${t.key}` })));
-    return box;
-  }
-  const up = st.up;
-  const wifi = up.via === 'wifi';
-  const vId = `fv-${t.key}`;
-  const facts = h('dl', { class: 'facts' },
-    h('dt', {}, 'board'), h('dd', {}, t.about),
-    h('dt', {}, 'file'), h('dd', {}, `${up.name} · ${mb(up.size)} MB · ${up.kind === 'app' ? 'app image' : 'full image'}`),
-    h('dt', {}, 'chip'), h('dd', {}, up.chipChecked ? `${up.chip}, the same as the board's` : `${up.chip} (the board's chip isn't known here, so it isn't compared)`),
-    h('dt', {}, 'version'), h('dd', {}, up.version ? `${up.version}, read from the file`
-      : wifi ? h('span', {}, h('label', { for: vId, class: 'sr' }, 'Version the firmware reports'),
-        h('input', { id: vId, type: 'text', value: st.version, placeholder: 'like 0.2.0-dev.5', maxlength: '23', autocomplete: 'off', spellcheck: 'false', 'data-k': vId,
-          oninput: (e) => { st.version = e.currentTarget.value; } }))
-        : 'not in the file'),
-    h('dt', {}, 'how'), h('dd', {}, wifi
-      ? 'Over Wi-Fi. The board downloads it over its encrypted connection, checks it and restarts into it. If it can\'t reach the deck afterwards, it goes back to the firmware it runs now.'
-      : t.port ? 'Over USB, written at 0x0 through the cable: bootloader, partition table and app. Keep it plugged in; the screen stays dark until it restarts, then it pairs.'
-        : 'Over USB, written at 0x0 through the cable. Keep it plugged in; the screen stays dark until it restarts.'));
-  box.append(h('span', { class: 'eyebrow acc2' }, 'Install a firmware file'), h('span', { class: 'nm wrap' }, `Install ${up.name} on ${t.name}?`), facts);
-  if (wifi && !up.version) {
-    box.append(note('The file doesn\'t say its version. Type the one the firmware reports (AGENTS_DECK_VERSION when it was built), so the deck can tell when the board is back on it.'));
-  }
-  box.append(note('This file isn\'t checked against a release. Install it only if you built it or trust where it came from. The board still checks that the firmware is for it and arrived whole.', 'warn'));
-  if (st.error) box.append(h('p', { class: 'note err', role: 'alert' }, st.error));
-  box.append(h('div', { class: 'actions' },
-    btn(wifi ? 'Install over Wi-Fi' : 'Install over USB', (e) => installFile(t, st, e.currentTarget), 'p', { 'data-k': `fi-${t.key}` }),
-    btn('Cancel', close, '', { 'data-k': `fc-${t.key}` })));
-  return box;
-}
-
-function portWords(p) {
-  if (p.likely === 'esp32-usb') return 'looks like an ESP32-S3';
-  if (p.likelyName) return `looks like an ESP32 board (${p.likelyName})`;
-  return p.product || 'a USB serial port';
-}
+const closeFile = (key) => { delete S.file[key]; draw(true); };
 
 async function portAction(p, action, body, btnEl, okMsg) {
   const r = await busy(btnEl, () => commands.portAction(p.id, action, body), okMsg);
@@ -1706,455 +1549,9 @@ async function portAction(p, action, body, btnEl, okMsg) {
   return r;
 }
 
-// ---- Boards: the tab bar, your boards, add a board, magic trick, USB ports ------------------
+const cancelJob = (id, el) => busy(el, () => commands.jobCancel(id));
 
-const TABS = [['', 'Your boards'], ['add', 'Add a board'], ['magic', 'Magic trick'], ['ports', 'USB ports']];
-
-function boardTabs(cur) {
-  const devs = S.devices?.devices || [];
-  const boards = devs.filter((d) => d.kind === 'serial' && d.state !== 'waiting');
-  const ports = (S.ports?.ports || []).filter((p) => p.state === 'new' || p.registered || p.state === 'ignored' || p.state === 'other');
-  const counts = { '': boards.length, ports: ports.length };
-  const nav = h('nav', { class: 'tabs', 'aria-label': 'Boards' });
-  for (const [k, text] of TABS) {
-    const c = counts[k];
-    const hot = k === '' && boardsWaiting(S.system) > 0;
-    nav.append(h('a', { href: k ? `#boards/${k}` : '#boards', class: k === 'magic' ? 'magic' : '', 'aria-current': k === cur ? 'page' : null },
-      k === 'magic' ? icon('magic', 14) : null, text,
-      c !== undefined ? h('span', { class: `c${hot ? ' hot' : ''}`, 'aria-label': hot ? `${boardsWaiting(S.system)} waiting` : `${c}` }, hot ? String(boardsWaiting(S.system)) : String(c)) : null));
-  }
-  return nav;
-}
-
-function boardCard(d) {
-  const off = !d.online || d.state === 'revoked';
-  const upd = hasUpdate(d) && !d.job;
-  return h('a', { class: 'board', href: `#board/${encodeURIComponent(d.id)}`, 'aria-label': `${d.name}${upd ? ', update ready' : ''}` },
-    h('span', { class: 'stage' }, h('span', {}, devScreen(d, 'lg'), upd ? h('span', { class: 'upd', 'aria-hidden': 'true' }, 'UPDATE') : null)),
-    h('b', { class: off ? 'off' : '', title: d.name }, d.name),
-    connChip(d));
-}
-
-function drawBoardsYours() {
-  const out = [];
-  const ports = S.ports.ports || [];
-  const devs = S.devices.devices || [];
-  const cards = [];
-  devs.filter((x) => x.state === 'waiting').forEach((d) => cards.push(waitingCard(d)));
-  ports.filter((x) => x.state === 'new').forEach((p) => cards.push(newPortCard(p)));
-  if (cards.length) out.push(sec('Waiting for you', 'nothing opens a board until you say so', null, h('div', { class: 'pair' }, cards)));
-  for (const j of S.jobList?.jobs || []) putJob(j);
-  const boards = devs.filter((d) => d.kind === 'serial' && d.state !== 'waiting');
-  const active = boards.some((d) => d.state === 'active');
-  if (active && S.devices.releaseKey === false && !devs.some((d) => d.status?.state === 'local')) {
-    out.push(h('div', { class: 'blk pad notice', 'data-k': 'nokey' },
-      h('p', { class: 'ttl' }, 'This copy installs firmware you build on this computer, not releases.'),
-      note('It was built from source, so it can\'t check that firmware from a release is genuine and never installs one. ' +
-        'Build the firmware, then run agentctl firmware add <folder> with the folder the release script wrote: a board that runs an older version gets an Install button. ' +
-        'A board\'s page also installs a single .bin.')));
-  }
-  if (active && S.devices.catalogError && !S.devices.latest) out.push(note(`Couldn't check for updates: ${S.devices.catalogError}`, 'err'));
-  const online = boards.filter((d) => d.online).length;
-  const grid = h('div', { class: 'boards' }, boards.map(boardCard),
-    h('a', { class: 'board', href: '#boards/add' }, h('span', { class: 'stage' }, h('span', { class: 'dash s92', 'aria-hidden': 'true' }, icon('plus', 26, 1.8))),
-      h('b', { class: 'off' }, 'ADD'), chip('USB · BT', 'off st')));
-  const yours = sec('Your boards', boards.length ? `${online} of ${boards.length} online` : null, null, grid);
-  if (!boards.length && !cards.length) {
-    yours.append(note('No boards yet. Plug one in with a USB cable that carries data (many charging cables don\'t). It shows up here within a few seconds; nothing opens it until you say it\'s yours.'
-      + (S.bt?.available ? ' A board with Bluetooth can be added without a cable: Add a board.' : '')));
-  }
-  out.push(yours);
-  return out;
-}
-
-function drawBoardsAdd() {
-  const bt = S.bt;
-  const usb = h('div', { class: 'blk pad' }, h('div', { class: 'line top' }, ico('usb'), h('div', { class: 'grow' }, h('span', { class: 'nm' }, 'Plug it in over USB'),
-    h('span', { class: 'txt' }, 'Use a cable that carries data. It shows up under Waiting for you, on Your boards, in a few seconds.'))));
-  let btBlock;
-  if (!bt) btBlock = h('div', { class: 'blk pad' }, h('span', { class: 'nm' }, 'Bluetooth'), note('This service has no Bluetooth.'));
-  else if (!bt.available) {
-    btBlock = h('div', { class: 'blk pad' }, h('div', { class: 'line' }, ico('bluetooth'), h('span', { class: 'nm wrap grow' }, 'Look for Bluetooth boards'), chip('Off', 'off st')),
-      note(bt.why || 'Bluetooth isn\'t available.'), link('Network: Bluetooth', '#network', 'link small'));
-  } else {
-    const list = (S.btBoards?.boards || []);
-    btBlock = h('div', { class: 'blk pad' },
-      h('div', { class: 'line' }, ico('bluetooth'), h('div', { class: 'grow' }, h('span', { class: 'nm wrap' }, 'Look for Bluetooth boards'),
-        h('span', { class: 'sub' }, bt.scanning ? 'Looking…' : 'A board in setup shows its name, deck- and six letters or digits, on its screen.')),
-      bt.scanning ? chip('Looking', 'acc', null, { role: 'status' }) : null,
-      toggle('Look for boards over Bluetooth', bt.scanning, (on, el) => btScan(on, el), { key: 'bt-scan' })));
-    const adding = Object.keys(S.btAdd).filter((id) => !list.some((b) => b.id === id));
-    for (const b of list) {
-      if (b.device && S.jobs[S.btAdd[b.id]] && (S.devices?.devices || []).some((d) => d.id === b.device)) continue; // its page shows the add
-      btBlock.append(nearbyRow(b));
-    }
-    for (const id of adding) { // a board being added that the list no longer shows
-      const j = S.jobs[S.btAdd[id]];
-      if (j) btBlock.append(addFlow({ id, name: 'the board' }, j));
-    }
-    if (bt.scanning && !list.length) btBlock.append(h('p', { class: 'note', role: 'status' }, 'Nothing yet. Put the board in setup from its screen and bring it closer.'));
-  }
-  return [sec('Add a board', null, null, h('div', { class: 'pair' }, usb, btBlock))];
-}
-
-function drawBoardsPorts() {
-  const ports = S.ports.ports || [];
-  const rows = [];
-  for (const p of ports.filter((x) => x.state === 'new')) {
-    rows.push(row(p.id, `New · ${portWords(p)} · not opened yet`, [
-      btn('Set it up', () => { location.hash = `#new-board/${encodeURIComponent(p.id)}`; }, 'p'),
-      btn('Not mine', (e) => portAction(p, 'forget', {}, e.currentTarget, 'It won\'t be asked about again')),
-    ], { name: true, pic: ico('usb', 'acc') }));
-  }
-  for (const p of ports.filter((x) => x.registered)) {
-    const meta = p.device ? `Registered · ${p.name || p.device}` : ({
-      registered: 'Registered · waiting for the board to say hello',
-      busy: `Registered · ${p.detail || 'in use by another program'}`,
-      flashing: 'The service is writing to the board',
-      unplugged: 'Registered · not plugged in',
-    }[p.state] || p.detail || p.state);
-    const right = [];
-    if (p.state === 'flashing' && p.job) right.push(link('Show progress', `#flash/${p.job}`));
-    if (!p.device && p.state !== 'flashing' && p.state !== 'unplugged') right.push(btn('Set it up', () => { location.hash = `#new-board/${encodeURIComponent(p.id)}`; }));
-    if (p.state !== 'flashing') right.push(btn('Forget', (e) => portAction(p, 'forget', {}, e.currentTarget, 'The deck no longer opens it')));
-    rows.push(row(p.id, meta, right, { name: true, off: p.state === 'unplugged', pic: ico('usb') }));
-  }
-  for (const p of ports.filter((x) => x.state === 'ignored' || x.state === 'other')) {
-    rows.push(row(p.id, p.state === 'ignored' ? `You said it isn't a board · ${portWords(p)}` : cap(portWords(p)), [
-      btn('It\'s a board', () => { location.hash = `#new-board/${encodeURIComponent(p.id)}`; }),
-    ], { name: true, off: true, pic: ico('usb') }));
-  }
-  if (!rows.length) rows.push(h('div', { class: 'row thin' }, h('span', { class: 'txt dim' }, 'No USB serial ports right now.')));
-  return [sec('USB ports', 'advanced', null, h('p', { class: 'txt' }, 'Forget a port, or tell the deck a port is a board.'), blk(...rows))];
-}
-
-function drawBoards() {
-  const tab = TABS.some(([k]) => k === S.arg) ? S.arg : '';
-  const body = { '': drawBoardsYours, add: drawBoardsAdd, magic: drawMagic, ports: drawBoardsPorts }[tab]();
-  return [h('h1', { class: 'sr' }, 'Boards'), boardTabs(tab), ...body];
-}
-
-// ---- a board's page ------------------------------------------------------------------------
-
-// The uplink preference: what the board uses when it isn't on USB.
-const UPLINKS = [{ value: 'auto', text: 'Auto', icon: 'auto', title: 'USB, else Wi-Fi, else Bluetooth' }, { value: 'wifi', text: 'Wi-Fi', icon: 'wifi' }, { value: 'ble', text: 'Bluetooth', icon: 'bluetooth' }];
-
-function upChip(u) {
-  const cls = u.state === 'in use' ? 'ok' : u.state === 'connecting' ? 'acc' : (u.state === 'off' || u.state === 'not used' || u.state === 'not connected') ? 'off' : '';
-  return chip(`${VIA[u.via] || u.via} ${u.state}`, cls, null, { title: u.detail || null, role: 'listitem' });
-}
-
-// A status dot: on (green), wait (orange), standby (hollow), off (grey).
-const dot = (kind, label) => h('i', { class: `dot ${kind}`, role: 'img', 'aria-label': label, title: label });
-const LANE_STATE = { 'in use': ['on', 'in use'], 'standing by': ['sb', 'standby'], connecting: ['wait', 'connecting'], 'not used': ['off', 'off'], off: ['off', 'off'], 'not connected': ['off', 'off'] };
-
-// lane: one way a board reaches this computer, as a tile: its icon, a dot
-// for its state, a short word, and what it is on (the Wi-Fi's name).
-function lane(ic, label, kind, word, sub, acts) {
-  return h('div', { class: `lane ${kind}`, role: 'listitem', 'aria-label': `${label}: ${word}${sub ? `, ${sub}` : ''}` },
-    h('div', { class: 'lhd' }, icon(ic, 18, 1.8), h('span', { class: 'ln' }, label)),
-    h('div', { class: 'lst' }, dot(kind, word), h('span', {}, word)),
-    sub ? h('span', { class: 'lsub', title: sub }, sub) : h('span', { class: 'lsub dim' }, '·'),
-    acts && acts.filter(Boolean).length ? h('div', { class: 'lact' }, acts) : null);
-}
-
-// linkStates: USB, Wi-Fi and Bluetooth for a board, each as [kind, word, sub].
-function linkStates(d) {
-  const ups = d.uplinks || [];
-  const up = (via) => ups.find((u) => u.via === via);
-  const state = (u) => LANE_STATE[u?.state] || ['off', 'off'];
-  const out = {};
-  const usb = up('usb');
-  out.usb = [...(usb ? state(usb) : d.connection === 'usb' ? ['on', 'in use'] : ['off', 'unplugged']), d.connection === 'usb' ? (d.port || '').replace(/^.*\//, '') : null];
-  if (d.canWifi !== false || d.wifi) {
-    const w = up('wifi');
-    out.wifi = [...(w ? state(w) : d.connection === 'wifi' ? ['on', 'in use'] : d.wifi?.ssid ? ['sb', 'standby'] : ['off', 'not set']), d.wifi?.ssid || (d.canWifi === false ? 'no Wi-Fi' : null)];
-  }
-  if (d.hasBluetooth) {
-    const b = up('bluetooth');
-    out.bluetooth = [...(b ? state(b) : d.bluetooth ? ['sb', 'standby'] : ['off', 'not linked']), d.bluetooth && d.bleState && d.bleState !== 'paired' ? d.bleState : null];
-  }
-  if (!d.online) for (const k of Object.keys(out)) out[k] = ['off', k === 'usb' ? 'unplugged' : 'off', out[k][2]];
-  return out;
-}
-
-// linkDots: the same, small, on one line: a glyph and a dot each, the Wi-Fi's name.
-function linkDots(d) {
-  const st = linkStates(d);
-  return h('span', { class: 'ldots', role: 'list', 'aria-label': 'Connections' }, Object.entries(st).map(([k, [kind, word, sub]]) =>
-    h('span', { class: `ld ${kind}`, role: 'listitem', title: `${VIA[k]}: ${word}${sub ? ` · ${sub}` : ''}` }, icon(VIA_ICON[k], 13, 1.8), dot(kind, `${VIA[k]} ${word}`), k === 'wifi' && sub ? h('span', { class: 'ssid' }, sub) : null)));
-}
-
-function lanes(d) {
-  const st = linkStates(d);
-  const s = S.settings || {};
-  const inHand = d.connection === 'usb' || d.connection === 'bluetooth';
-  const out = [];
-  out.push(lane('usb', 'USB', ...st.usb));
-  if (st.wifi) {
-    const [k, word] = st.wifi;
-    const acts = [];
-    if (d.online && inHand && d.canWifi !== false && S.open.wifi !== d.id) {
-      if (s.wifi?.ssid && (d.wifi?.own || !d.wifi?.ssid)) acts.push(btn('Send', (e) => deviceAction(d, 'wifi', { useDefault: true }, e.currentTarget, (r) => r?.message || 'Sent'), 'xs', { title: `Send ${s.wifi.ssid} to it` }));
-      acts.push(btn(d.wifi?.ssid ? 'Change' : 'Set up', () => { S.open.wifi = d.id; draw(); $(`#ssid-${CSS.escape(d.id)}`)?.focus(); }, 'xs', { title: 'Give it another Wi-Fi network' }));
-    }
-    out.push(lane('wifi', 'Wi-Fi', k, word, st.wifi[2], acts));
-  }
-  if (st.bluetooth) {
-    const nb = (S.btBoards?.boards || []).find((x) => x.device === d.id);
-    const acts = !d.bluetooth && !(nb && S.jobs[S.btAdd[nb.id]])
-      ? [btn(S.btFind[d.id] ? 'Looking…' : 'Link', (e) => btAddFor(d, e.currentTarget), 'xs', { 'data-k': `btfor-${d.id}`, disabled: !!S.btFind[d.id], title: 'Add it over Bluetooth' })] : [];
-    out.push(lane('bluetooth', 'Bluetooth', ...st.bluetooth, acts));
-  }
-  return h('div', { class: 'lanes', role: 'list', 'aria-label': `How ${d.name} reaches this computer` }, out);
-}
-
-// connectionTiles: the board page's Connection row: a tile per link, the
-// preference off USB under them, the Wi-Fi form or Bluetooth flow when open.
-function connectionTiles(d) {
-  const content = [lanes(d)];
-  if (d.hasBluetooth && d.state !== 'revoked') {
-    const opts = UPLINKS.map((o) => (o.value === 'ble' && !d.bluetooth
-      ? { ...o, disabled: true, title: 'Link it over Bluetooth first' } : o));
-    content.push(h('div', { class: 'pref' }, h('span', { class: 'kl' }, 'Off USB'),
-      seg(`When ${d.name} is off USB, use`, opts, d.uplinkPref || 'auto',
-        (v) => deviceAction(d, 'uplink', { uplink: v }, null, `${d.name} uses ${UPLINKS.find((o) => o.value === v).text} off USB`),
-        { key: `uplink-${d.id}` })));
-  }
-  for (const u of d.uplinks || []) {
-    if (u.via === 'bluetooth' && u.state === 'connecting' && u.detail && u.detail !== 'waiting for it to come in range') content.push(h('p', { class: 'sub err' }, `Bluetooth: ${u.detail}`));
-  }
-  if (d.wifi?.note) content.push(h('p', { class: 'sub' }, `Wi-Fi: ${d.wifi.note}`));
-  if (d.uplinkNote) content.push(h('p', { class: 'sub err' }, d.uplinkNote));
-  const nb = (S.btBoards?.boards || []).find((b) => b.device === d.id);
-  const job = nb && S.jobs[S.btAdd[nb.id]];
-  const extra = S.open.wifi === d.id ? wifiForm(d, () => load('devices')) : job ? addFlow(nb, job) : null;
-  return labelled('Connection', content, null, { extra });
-}
-
-function connectionLine(d) {
-  const ups = d.uplinks || [];
-  const content = [];
-  if (ups.length) content.push(h('div', { class: 'chips', role: 'list', 'aria-label': `How ${d.name} reaches this computer` }, ups.map(upChip)));
-  else content.push(h('span', { class: 'sub' }, d.online ? `Connected${VIA[d.connection] ? ` over ${VIA[d.connection]}` : ''}` : d.lastSeen ? `Last seen ${ago(d.lastSeen)}` : 'Never connected'));
-  if (d.hasBluetooth && d.state !== 'revoked') {
-    const opts = UPLINKS.map((o) => (o.value === 'ble' && !d.bluetooth
-      ? { ...o, disabled: true, title: 'Add the board over Bluetooth on this computer first' } : o));
-    content.push(h('div', { class: 'actions' }, h('span', { class: 'sub' }, 'Off USB, use'),
-      seg(`When ${d.name} is off USB, use`, opts, d.uplinkPref || 'auto',
-        (v) => deviceAction(d, 'uplink', { uplink: v }, null, `${d.name} uses ${UPLINKS.find((o) => o.value === v).text} off USB`),
-        { key: `uplink-${d.id}` }),
-      h('span', { class: 'sub' }, 'Auto: USB, else Wi-Fi, else Bluetooth.')));
-  }
-  // A Bluetooth link that keeps failing says why (the board forgot this
-  // computer, and so on): the person has something to do.
-  for (const u of ups) {
-    if (u.via === 'bluetooth' && u.state === 'connecting' && u.detail && u.detail !== 'waiting for it to come in range') {
-      content.push(h('p', { class: 'sub err' }, `Bluetooth: ${u.detail}`));
-    }
-  }
-  if (d.uplinkNote) content.push(h('p', { class: 'sub err' }, d.uplinkNote));
-  return labelled('Connection', content);
-}
-
-function wifiLine(d) {
-  const s = S.settings || {};
-  const inHand = d.connection === 'usb' || d.connection === 'bluetooth';
-  let meta;
-  if (d.wifi?.ssid) meta = `On ${d.wifi.ssid} · ${d.wifi.state || 'unknown'}.`;
-  else if (d.canWifi === false && d.board) meta = 'This board has no Wi-Fi.';
-  else meta = 'No Wi-Fi yet.';
-  if (d.wifi?.note) meta += ` ${cap(d.wifi.note)}.`;
-  const right = [];
-  if (d.online && inHand && d.canWifi !== false && S.open.wifi !== d.id) {
-    if (s.wifi?.ssid && (d.wifi?.own || !d.wifi?.ssid)) right.push(btn('Send Wi-Fi', (e) => deviceAction(d, 'wifi', { useDefault: true }, e.currentTarget, (r) => r?.message || 'Sent')));
-    right.push(btn(d.wifi?.ssid ? 'Use another network' : 'Give it Wi-Fi', () => { S.open.wifi = d.id; draw(); $(`#ssid-${CSS.escape(d.id)}`)?.focus(); }));
-  } else if (!inHand && d.canWifi !== false) meta += ' Change it while it is on USB or Bluetooth.';
-  return labelled('Wi-Fi', h('span', { class: 'sub' }, meta), right, { extra: S.open.wifi === d.id ? wifiForm(d, () => load('devices')) : null });
-}
-
-function bluetoothLine(d) {
-  const nb = (S.btBoards?.boards || []).find((b) => b.device === d.id);
-  const job = nb && S.jobs[S.btAdd[nb.id]];
-  if (job) return labelled('Bluetooth', h('span', { class: 'sub' }, 'Adding it over Bluetooth.'), null, { extra: addFlow(nb, job) });
-  if (d.bluetooth) return labelled('Bluetooth', h('span', { class: 'sub' }, `Linked${d.bleState ? ` · ${d.bleState}` : ''}. For when there is no cable or Wi-Fi.`));
-  return labelled('Bluetooth', h('span', { class: 'sub' }, S.btFind[d.id] ? 'Looking for it over Bluetooth…' : 'Not linked. For when there is no cable or Wi-Fi.'),
-    [btn('Add over Bluetooth', (e) => btAddFor(d, e.currentTarget), '', { 'data-k': `btfor-${d.id}`, disabled: !!S.btFind[d.id] })]);
-}
-
-function firmwareLine(d) {
-  const st = d.status;
-  const content = [];
-  if (d.job) content.push(jobLine(d, S.jobs[d.job]));
-  else if (st) content.push(h('span', { class: `sub${st.state === 'error' ? ' err' : ''}` }, fwText(st)));
-  else content.push(h('span', { class: 'sub' }, d.firmware ? `Runs ${d.firmware}.` : 'Its version isn\'t known.'));
-  const t = deviceFileTarget(d);
-  const canFile = (d.fileVia || []).length > 0;
-  const upNote = st && (st.state === 'update' || st.state === 'local') && !st.ready ? st.note : '';
-  if (upNote && upNote === d.fileNote) content.push(h('p', { class: 'sub', id: `fwn-${t.key}` }, `To update or install a file: ${upNote}.`));
-  else {
-    if (upNote) content.push(h('p', { class: 'sub' }, `${st.state === 'local' ? 'To install it' : 'To update'}: ${upNote}.`));
-    if (!canFile && d.fileNote) content.push(h('p', { class: d.online ? 'sub' : 'sr', id: `fwn-${t.key}` }, `A firmware file: ${d.fileNote}.`));
-  }
-  const right = [...fileButton(t, canFile, d.fileNote)];
-  if (d.connection === 'usb' && d.port) right.push(btn('Reinstall', () => { location.hash = `#new-board/${encodeURIComponent(d.port)}`; }, '', { title: 'Install the firmware again over the cable' }));
-  return labelled('Firmware', content, right, { extra: S.file[t.key] ? filePanel(t, S.file[t.key]) : null });
-}
-
-function renameLine(d) {
-  const nameId = `name-${d.id}`;
-  const save = (e) => deviceAction(d, 'rename', { name: $(`#${CSS.escape(nameId)}`).value }, e?.currentTarget, 'Renamed').then(() => { S.open.rename = ''; draw(true); });
-  return h('div', { class: 'rename' },
-    h('label', { for: nameId, class: 'sr' }, 'Name'),
-    h('input', { id: nameId, type: 'text', value: d.name, maxlength: '40', 'data-k': nameId, onkeydown: (e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { S.open.rename = ''; draw(true); } } }),
-    btn('Save', save, 'p'), btn('Cancel', () => { S.open.rename = ''; draw(true); }));
-}
-
-function drawBoard() {
-  const d = (S.devices.devices || []).find((x) => x.id === S.arg);
-  const backTo = d && d.kind === 'network' ? ['#network', 'Network'] : ['#boards', 'All boards'];
-  const back = h('a', { class: 'btn link', href: backTo[0] }, icon('back', 14), backTo[1]);
-  if (!d) return [back, head('Boards', 'Not here', 'any more.'), note('This board was removed, or the link is old.')];
-  for (const j of S.jobList?.jobs || []) putJob(j);
-  const st = d.status;
-  const chips = [connChip(d)];
-  if (d.online && VIA[d.connection]) chips[0] = chip(VIA[d.connection], 'ok', VIA_ICON[d.connection], { title: `Connected over ${VIA[d.connection]}` });
-  if (d.firmware) chips.push(chip(`Firmware ${d.firmware}`));
-  if (d.kind === 'network') chips.push(chip(scopeWords(d.scope), 'acc'));
-  let side = null;
-  if (d.state === 'waiting') {
-    side = rcard(null, 'Wants to join', null, 'Approve it to show your deck on it.', [
-      btn('Approve', (e) => deviceAction(d, 'approve', {}, e.currentTarget, `${d.name} approved`), 'p')], 'flat');
-  } else if (hasUpdate(d) && !d.job) {
-    side = rcard(null, 'Update ready', null, `${d.firmware || '?'} → ${st.latest}. ${cap(st.note || '')}.`, [
-      btn(st.state === 'local' ? `Install ${st.latest}` : `Update to ${st.latest}`, (e) => updateDevice(d, e.currentTarget), 'p', {
-        'data-k': `upd-${d.id}`, 'aria-label': st.state === 'local' ? `Install ${st.latest}, built on this computer, on ${d.name} ${st.note}` : null,
-      })], 'flat');
-  }
-  const title = S.open.rename === d.id ? renameLine(d)
-    : h('div', { class: 'nmrow' }, h('h1', { class: 'sm' }, d.name), d.state !== 'revoked' ? h('button', { type: 'button', class: 'btn link', 'data-k': `ren-${d.id}`, onclick: () => { S.open.rename = d.id; draw(); $(`#name-${CSS.escape(d.id)}`)?.select(); } }, 'Rename') : null);
-  const header = h('header', { class: 'bhead' },
-    h('span', { class: 'm6' }, devScreen(d, 'xl')),
-    h('div', { class: 'grow' }, h('span', { class: 'eyebrow acc' }, d.model || (d.kind === 'network' ? 'Phone or panel' : d.type || 'Board')), title, h('div', { class: 'chips' }, chips)),
-    side);
-  if (S.open.rename === d.id) header.querySelector('.grow').prepend(h('h1', { class: 'sr' }, d.name));
-
-  const rows = [];
-  if (d.kind === 'serial' && d.state !== 'revoked') {
-    rows.push(connectionTiles(d));
-  } else {
-    rows.push(labelled('Connection', h('div', { class: 'lanes', role: 'list' }, lane('wifi', 'Network', d.online ? 'on' : 'off', d.online ? 'connected' : d.lastSeen ? `seen ${ago(d.lastSeen)}` : 'never', null))));
-  }
-  if (d.state !== 'revoked') {
-    rows.push(labelled('Access', seg(`What ${d.name} may do`, SCOPES, d.scope, (v) => deviceAction(d, 'scope', { scope: v }, null, `${d.name} may now: ${scopeLower(v)}`), { key: `scope-${d.id}` })));
-  }
-  if (d.state === 'active' && S.settings?.magic) rows.push(magicLine(d));
-  if (d.kind === 'serial' && d.state === 'active') rows.push(firmwareLine(d));
-  const foot = h('div', { class: 'actions end' }, d.state === 'revoked' ? h('span', { class: 'sub grow' }, 'Cut off: it can\'t connect any more.') : null,
-    d.state !== 'revoked' ? btn('Cut it off', (e) => deviceAction(d, 'revoke', {}, e.currentTarget, `${d.name} can't connect any more`), 'd', { title: 'It stops connecting now, and stays in the list' }) : null,
-    btn('Remove', (e) => deviceAction(d, 'remove', {}, e.currentTarget, `${d.name} removed`), 'd', { title: 'Forget it; it pairs again over USB' }));
-  return [back, header, blk(...rows), foot];
-}
-
-// ---- Magic trick ---------------------------------------------------------------------------
-
-const CORNERS = [
-  { value: 'top-left', text: 'Top left' }, { value: 'top-right', text: 'Top right' },
-  { value: 'bottom-left', text: 'Bottom left' }, { value: 'bottom-right', text: 'Bottom right' },
-];
-
-// roleOf: this device's part in the magic trick: giver, receiver or ''.
-function roleOf(d) {
-  const m = S.settings?.magic;
-  if (!m) return '';
-  if (m.giver === d.id) return 'giver';
-  if (m.receiver === d.id) return 'receiver';
-  return '';
-}
-
-// setRole gives d a part (or none). One giver and one receiver: picking a
-// part for d takes it from the device that had it.
-function setRole(d, role) {
-  const m = S.settings?.magic;
-  if (!m) return;
-  const next = { ...m };
-  if (next.giver === d.id) next.giver = '';
-  if (next.receiver === d.id) next.receiver = '';
-  if (role === 'giver') next.giver = d.id;
-  if (role === 'receiver') next.receiver = d.id;
-  if (!next.giver || !next.receiver) next.on = false; // it needs both
-  patchSettings({ magic: next });
-}
-
-// pickSel: a choice in a list (a styled select).
-function pickSel(label, options, current, onChange, key, opts = {}) {
-  return h('select', { class: 'pick', 'aria-label': label, 'data-k': key, disabled: opts.disabled, onchange: (e) => onChange(e.target.value) },
-    opts.empty ? h('option', { value: '', selected: !current }, opts.empty) : null,
-    ...options.map((o) => h('option', { value: o.value, selected: o.value === current }, o.text)));
-}
-
-// magicLine: the part and its corners, on the device's own page.
-function magicLine(d) {
-  const m = S.settings.magic;
-  const role = roleOf(d);
-  const save = (patch) => patchSettings({ magic: { ...m, ...patch } });
-  const content = [seg(`${d.name}'s part in the magic trick`, [
-    { value: '', text: 'Not in it' },
-    { value: 'giver', text: 'Giver', title: 'Its agents fly to the receiver' },
-    { value: 'receiver', text: 'Receiver', disabled: !d.motion, title: d.motion ? 'Knock on it to take the agents' : 'Needs a motion sensor (the 1.8 inch AMOLED)' },
-  ], role, (v) => setRole(d, v), { key: `role-${d.id}` })];
-  const corner = (label, key) => h('div', { class: 'actions' }, h('span', { class: 'kl' }, label), pickSel(`${d.name}: ${label}`, CORNERS, m[key], (v) => save({ [key]: v }), `${key}-${d.id}`));
-  if (role === 'giver') content.push(corner('They leave to', 'giverLeave'), corner('They come back from', 'giverArrive'));
-  if (role === 'receiver') content.push(corner('They arrive from', 'receiverArrive'), corner('They leave to', 'receiverLeave'));
-  if (role && !m.on) content.push(h('span', { class: 'sub' }, 'The trick is off.'));
-  return labelled('Magic trick', content, [h('a', { class: 'btn xs', href: '#boards/magic', title: 'Set up the magic trick' }, icon('magic', 13), 'Set up')]);
-}
-
-// The magic trick: a knock on the receiver (a board with a motion sensor)
-// takes the agents the giver shows, the next knock gives them back. Off by
-// default; while off, nothing happens.
-function drawMagic() {
-  const m = S.settings?.magic;
-  if (!m) return [sec('Magic trick', null, null, note('This service has no magic trick: update agents deck.'))];
-  const devs = (S.devices?.devices || []).filter((d) => d.state === 'active');
-  const receivers = devs.filter((d) => d.motion);
-  const save = (patch, el) => patchSettings({ magic: { ...m, ...patch } }, el);
-  const ready = m.giver && m.receiver;
-  const devOpts = (list) => list.map((d) => ({ value: d.id, text: d.name }));
-  const giver = devs.find((d) => d.id === m.giver), receiver = devs.find((d) => d.id === m.receiver);
-  const side = (eyebrow, words, dev, picker, corners) => h('div', { class: 'blk pad' },
-    h('div', { class: 'grow' }, h('span', { class: 'eyebrow acc2' }, eyebrow), h('span', { class: 'sub' }, words)),
-    h('div', { class: 'mrole' }, h('span', { class: 'm6' }, dev ? devScreen(dev, 'mid') : screen('', 'mid')),
-      h('div', { class: 'pickcol' }, picker, ...corners)));
-  const cornerPick = (label, key) => [h('span', { class: 'kl' }, label), pickSel(label, CORNERS, m[key], (v) => save({ [key]: v }), `magic-${key}`)];
-  return [sec('Magic trick', 'knock to move agents', null,
-    blk(h('div', { class: 'row' }, ico('magic', 'acc'),
-      h('div', { class: 'grow' }, h('span', { class: 'ttl' }, 'Knock on the receiver to take the giver\'s agents'), h('span', { class: 'txt dim' }, ready ? 'Knock again to give them back. Off: nothing happens.' : 'Pick a giver and a receiver first.')),
-      toggle('Magic trick', m.on, (on, el) => save({ on }, el), { disabled: !ready && !m.on }))),
-    h('div', { class: 'pair' },
-      side('Giver', 'Any screen. Its agents fly off, and their places stay empty until they come back.', giver,
-        pickSel('Choose the giver', devOpts(devs.filter((d) => d.id !== m.receiver)), m.giver, (v) => save({ giver: v }), 'magic-giver', { empty: 'Choose a device' }),
-        [...cornerPick('On the giver, they leave to', 'giverLeave'), ...cornerPick('On the giver, they come back from', 'giverArrive')]),
-      side('Receiver', receivers.length ? 'A board with a motion sensor: you knock on it, the agents fly onto it.' : 'Needs a board with a motion sensor (the 1.8 inch AMOLED). Plug one in and it shows up here.', receiver,
-        pickSel('Choose the receiver', devOpts(receivers.filter((d) => d.id !== m.giver)), m.receiver, (v) => save({ receiver: v }), 'magic-receiver', { empty: 'Choose a device', disabled: !receivers.length }),
-        [...cornerPick('On the receiver, they arrive from', 'receiverArrive'), ...cornerPick('On the receiver, they leave to', 'receiverLeave')])),
-    blk(...[
-      'On the receiver, pull the menu down from the top edge and switch Magic trick on.',
-      'Knock once on the receiver to take the agents.',
-      'Knock again on its grid to give them back. Then switch it off in the same menu.',
-    ].map((t, i) => h('div', { class: 'row thin' }, h('span', { class: 'num' }, String(i + 1)), h('span', { class: 'txt' }, t)))))];
-}
-
-// ---- Bluetooth: boards nearby, and adding one -------------------------------------------------
-
-// signal: how well the computer hears a board, in words; the number in the tooltip.
-function signal(rssi) {
-  if (!rssi) return null;
-  const w = rssi >= -60 ? 'strong' : rssi >= -75 ? 'ok' : 'weak';
-  return h('span', { class: w === 'weak' ? 'err' : '', title: `${rssi} dBm` }, `signal ${w}`);
-}
-
-const labelOf = (id) => (S.devices?.devices || []).find((d) => d.id === id)?.name || id;
+// ---- Bluetooth: looking for boards, and adding one --------------------------------------------
 
 async function btScan(on, el) {
   await busy(el, () => commands.bluetoothScan(on)); // a refusal says why in a toast
@@ -2205,98 +1602,7 @@ async function btAddBoard(b, el) {
   if (job && job.id) { putJob(job); S.btAdd[b.id] = job.id; draw(true); }
 }
 
-const ADD_STEPS = [
-  ['connect', 'Connect to the board'],
-  ['passkey', 'Type the code from the board'],
-  ['connected', 'Paired: checking with the board'],
-  ['done', 'Added'],
-];
-
-// addFlow: adding a board, step by step, from the job's events.
-function addFlow(b, j) {
-  const close = () => { delete S.btAdd[b.id]; draw(true); };
-  const title = { running: `Adding ${b.name}`, done: `Added ${b.name}`, cancelled: `Stopped adding ${b.name}` }[j.state] || `Couldn't add ${b.name}`;
-  const box = h('div', { class: `blk pad${j.state === 'failed' ? ' err' : ''}`, 'data-row': `bt-${b.id}` }, h('span', { class: 'eyebrow acc2' }, title));
-  if (j.state === 'running') {
-    if (j.stage === 'passkey') {
-      box.append(h('p', { class: 'passkey', role: 'status' }, 'Type the code shown on the board into the window this computer opens.'),
-        note('The board shows a 6-digit code and its name. The window is the computer\'s own: this page never sees the code.'));
-    } else {
-      box.append(h('p', { class: 'txt', role: 'status' }, j.message || 'Connecting…'));
-    }
-    const at = ADD_STEPS.findIndex(([k]) => k === j.stage);
-    const list = h('ol', { class: 'list', 'aria-label': 'Steps' });
-    ADD_STEPS.forEach(([, text], i) => {
-      const st = i < at ? '' : i === at ? 'cur' : 'todo';
-      list.append(h('li', { class: st }, h('i', { 'aria-hidden': 'true' }), text, st === 'cur' ? h('span', { class: 'sr' }, '(now)') : null));
-    });
-    box.append(list, h('div', { class: 'actions' },
-      btn('Cancel', (e) => busy(e.currentTarget, () => commands.jobCancel(j.id)), '', { 'data-k': `btc-${b.id}` })));
-  } else if (j.state === 'done') {
-    box.append(h('p', { class: 'txt', role: 'status' }, j.message || `${b.name} is one of your boards now.`),
-      h('div', { class: 'actions' }, btn('Done', close, 'p', { 'data-k': `btd-${b.id}` })));
-  } else {
-    box.append(h('p', { class: 'txt', role: 'alert' }, j.state === 'cancelled' ? 'Stopped. Nothing was added.' : (j.error || j.message || 'It didn\'t work.')),
-      note('Bring the board close, check that it still shows its name in setup, and try again. If it was paired with this computer before, remove it in System Settings, Bluetooth first.'),
-      h('div', { class: 'actions' },
-        btn('Try again', (e) => btAddBoard(b, e.currentTarget), 'p', { 'data-k': `btr-${b.id}` }),
-        btn('Close', close, '', { 'data-k': `btx-${b.id}` })));
-  }
-  return box;
-}
-
-function nearbyRow(b) {
-  const j = S.jobs[S.btAdd[b.id]];
-  if (j) return addFlow(b, j);
-  const right = [];
-  let state;
-  if (b.added) state = `Yours: ${labelOf(b.device)}`;
-  else if (b.setup || b.boardId) {
-    // Paired but not added here: a bond this computer may still hold (an
-    // add that didn't finish). Adding it again needs no code then.
-    if (b.setup) state = b.device ? `In setup · was ${labelOf(b.device)}` : 'In setup';
-    else state = b.device ? `Paired, not added here · ${labelOf(b.device)}` : 'Paired with this computer or another';
-    right.push(seg(`What ${b.name} may do`, SCOPES.slice(0, 2), S.btScope[b.id] || 'act', (v) => { S.btScope[b.id] = v; draw(); }, { key: `bts-${b.id}` }),
-      btn('Add', (e) => btAddBoard(b, e.currentTarget), 'p', { 'data-k': `bta-${b.id}` }));
-  } else state = 'Couldn\'t read it: bring it closer';
-  const what = [b.model || b.board || 'a board', b.firmware ? `firmware ${b.firmware}` : ''].filter(Boolean).join(' · ');
-  const sig = signal(b.rssi);
-  const meta = h('span', {}, what, sig ? ' · ' : '', sig, ` · ${state}`);
-  return h('div', { class: 'found', 'data-row': `bt-${b.id}` }, thumb(screen(boardOf(b.board), 'xs', !b.setup && !b.added)),
-    h('div', { class: 'grow' }, h('span', { class: `nm${!b.setup && !b.added ? ' off' : ''}` }, b.name || b.id), h('span', { class: 'sub' }, meta)), ...right);
-}
-
 // ---- New board, and any flash in progress --------------------------------------------------
-
-function stepsAt(n, show) {
-  const ol = $('#nb-steps');
-  ol.hidden = !show;
-  ol.querySelectorAll('li').forEach((li) => {
-    const s = Number(li.dataset.step);
-    li.classList.toggle('past', s < n);
-    if (s === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
-  });
-}
-
-function bootHelp(extra) {
-  return blk(row('Board not answering?', 'Hold BOOT, press RST, let go of BOOT, then try again. On boards without buttons, unplug it, hold BOOT while plugging it back in.', extra || []));
-}
-
-function boardCards(list, chosen, onPick) {
-  const group = h('div', { class: 'cards', role: 'radiogroup', 'aria-label': 'Which board is it?' });
-  list.forEach((b, i) => {
-    const on = b.board === chosen;
-    const spec = [b.flash_size ? `${Math.round(b.flash_size / 1048576)} MB` : null, b.wifi ? 'Wi-Fi' : 'USB only',
-      b.source === 'local' ? `${b.version} built here` : null].filter(Boolean).join(' · ');
-    group.append(h('button', {
-      type: 'button', class: 'card', role: 'radio', 'aria-checked': on ? 'true' : 'false',
-      tabindex: on || (!chosen && i === 0) ? '0' : '-1', 'data-k': `card-${b.board}`,
-      onclick: () => onPick(b.board),
-      onkeydown: (e) => radioKeys(e, group, (v) => onPick(v), list.map((x) => ({ value: x.board }))),
-    }, h('span', { class: 'pic' }, screen(boardOf(`${b.board} ${b.name}`), '')), h('span', { class: 'nm' }, b.name), h('small', {}, spec)));
-  });
-  return group;
-}
 
 async function nbIdentify() {
   const nb = S.nb;
@@ -2305,7 +1611,7 @@ async function nbIdentify() {
   try {
     nb.identity = await commands.portIdentify(nb.port);
     const id = nb.identity;
-    const offers = nbOffers(id);
+    const offers = firmwareOffers(id);
     if (id.board) nb.choice = id.board.board;
     else if (id.source === 'session' && id.local?.length) nb.choice = id.local[0].board;
     else if (offers.length === 1) nb.choice = offers[0].board;
@@ -2316,38 +1622,11 @@ async function nbIdentify() {
   if (S.nb === nb) draw();
 }
 
-// nbOffers: what can go on the board in "Set up a new board", one card per
-// board: the latest release's (when this copy can install releases) or the
-// build made on this computer, whichever is newer.
-function nbOffers(id) {
-  const out = id.releaseKey ? id.candidates.map((b) => ({ ...b, source: 'release' })) : [];
-  for (const b of id.local || []) {
-    const i = out.findIndex((x) => x.board === b.board);
-    if (i < 0) out.push({ ...b, source: 'local' });
-    else if (newerVersion(b.version, out[i].version)) out[i] = { ...b, source: 'local' };
-  }
-  return out;
-}
-
-// newerVersion: a is newer than b by semver precedence (0.2.0-dev.10 > 0.2.0-dev.7 > 0.1.1).
-function newerVersion(a, b) {
-  const parse = (v) => {
-    const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/.exec(v || '');
-    return m ? { n: [+m[1], +m[2], +m[3]], pre: m[4] ? m[4].split('.') : [] } : null;
-  };
-  const x = parse(a), y = parse(b);
-  if (!x || !y) return false;
-  for (let i = 0; i < 3; i++) if (x.n[i] !== y.n[i]) return x.n[i] > y.n[i];
-  if (!x.pre.length || !y.pre.length) return !x.pre.length && y.pre.length > 0;
-  for (let i = 0; i < Math.min(x.pre.length, y.pre.length); i++) {
-    const p = x.pre[i], q = y.pre[i];
-    if (p === q) continue;
-    const pn = /^\d+$/.test(p), qn = /^\d+$/.test(q);
-    if (pn && qn) return +p > +q;
-    if (pn !== qn) return qn;
-    return p > q;
-  }
-  return x.pre.length > y.pre.length;
+async function nbRegister(p, el) {
+  const r = await busy(el, () => commands.portRegister(p.id));
+  if (!r) return;
+  await load('ports');
+  nbIdentify();
 }
 
 async function nbInstall(btnEl, offer) {
@@ -2361,223 +1640,51 @@ async function nbInstall(btnEl, offer) {
   }
 }
 
-function drawNewBoard() {
-  const nb = S.nb;
-  const p = (S.ports.ports || []).find((x) => x.id === nb.port);
-  $('#h-newboard').textContent = 'Set up a new board';
-  if (!p) {
-    stepsAt(1, true);
-    return [errorBox('This port isn\'t there any more. Is the board still plugged in?', () => load('ports').then(draw)), link('Back to Boards', '#boards')];
-  }
-  if (!p.registered) {
-    stepsAt(1, true);
-    return [
-      blk(row(`USB port ${p.id}`, `${cap(portWords(p))}${p.vid ? ` · ${p.vid}:${p.pid}` : ''} · not opened yet`, [], { name: true, pic: ico('usb', 'acc') })),
-      h('div', { class: 'blk pad' },
-        h('p', { class: 'ttl' }, 'Is this one of your boards?'),
-        note('Yes lets agents deck open this port and look at the board. It never opens a port you haven\'t said yes to.'),
-        h('div', { class: 'actions' },
-          btn('Yes, it\'s mine', async (e) => {
-            const r = await busy(e.currentTarget, () => commands.portRegister(p.id));
-            if (!r) return;
-            await load('ports');
-            nbIdentify();
-          }, 'p', { 'data-k': 'nb-yes' }),
-          btn('Not mine', async (e) => { await portAction(p, 'forget', {}, e.currentTarget, 'It won\'t be asked about again'); location.hash = '#boards'; }))),
-    ];
-  }
-  if (!nb.identity && !nb.error && !nb.looking) { nbIdentify(); }
-  stepsAt(2, true);
-  if (nb.looking) {
-    return [blk(row(`USB port ${p.id}`, 'Looking at the board. This takes a few seconds; its screen may flicker.', [], { name: true, pic: ico('usb', 'acc') })), h('p', { class: 'note', role: 'status' }, 'Asking the board…')];
-  }
-  if (nb.error) {
-    const out = [errorBox(nb.error.message)];
-    if (nb.error.data?.bootHelp) out.push(bootHelp([btn('Try again', () => nbIdentify(), 'p')]));
-    else out.push(h('div', { class: 'actions' }, btn('Try again', () => nbIdentify(), 'p'), link('Cancel', '#boards')));
-    return out;
-  }
-  const id = nb.identity;
-  const out = [];
-  if (id.source === 'session') {
-    const d = id.device || {};
-    out.push(blk(row(`${d.model || d.type || 'A board'} · firmware ${d.firmware || 'unknown'}`, `It already runs agents deck, as ${d.name || 'a board'}.${id.latest ? ` The latest firmware is ${id.latest}.` : ''}`, [], { name: true, pic: thumb(screen(boardOf(`${d.board || ''} ${d.type || ''}`), 'xs')) })));
-  } else {
-    const fs = id.flashSize ? ` · ${Math.round(id.flashSize / 1048576)} MB flash` : '';
-    const n = nbOffers(id).length;
-    const none = id.releaseKey ? 'No board in the latest release or built on this computer uses this chip.' : 'No firmware built on this computer is for this chip.';
-    out.push(blk(row(`${id.chip}${fs}`, `No agents deck firmware on it yet. ${n === 0 ? none : n === 1 ? 'One board matches this chip.' : `${n} boards match this chip.`}`, [], { name: true, pic: ico('board') })));
-  }
-  if (id.note) out.push(note(id.note));
-  // A file from this computer: through the board's own calls when it runs
-  // agents deck, else through the port's (a full image for a blank chip).
-  const dev = id.source === 'session' ? id.device : null;
-  const ft = dev ? { ...deviceFileTarget(dev), onJob: (job) => { if (S.nb === nb) nb.job = job.id; } }
-    : id.source === 'probe' ? portFileTarget(p, id) : null;
-  const canFile = dev ? (dev.fileVia || []).length > 0 : !!ft;
-  const fileNote = dev ? (dev.fileNote || 'approve the board first') : '';
-  const offers = nbOffers(id);
-  if (offers.length) out.push(sec('Which board is it?', offers.length === 1 ? 'one fits' : `${offers.length} fit this chip`, null, boardCards(offers, nb.choice, (v) => { nb.choice = v; draw(); })));
-  if (!id.releaseKey && !offers.length) {
-    out.push(note('This copy of agents deck was built from source, so it can\'t check firmware downloaded from a release and won\'t install it. ' +
-      'Firmware you build on this computer installs in one click: run agentctl firmware add <folder> with the folder the release script wrote, then look at the board again. ' +
-      'Or install a single .bin you built or downloaded with Choose file below.'));
-    if (!dev && id.candidates.length) {
-      out.push(note(`Pick the full image, the one written at 0x0: from a release, ${id.candidates.map((b) => `agents-deck-${b.board}-<version>.bin`).join(' or ')}.`));
-    }
-    out.push(note('By hand in a terminal, agentctl flash <port> <image.bin> does the same.'));
-  }
-  if (ft && !canFile && fileNote) out.push(h('p', { class: 'note', id: `fwn-${ft.key}` }, `To install a firmware file: ${fileNote}.`));
-  const chosen = offers.find((b) => b.board === nb.choice);
-  const label = !chosen ? 'Pick the board first'
-    : chosen.source === 'local' ? `Install ${chosen.version}, built on this computer` : `Install firmware ${chosen.version || id.latest}`;
-  if (chosen && chosen.source === 'local') {
-    out.push(note(`${chosen.name} ${chosen.version} was built on this computer (agentctl firmware add). ` +
-      'It isn\'t a release, so no signature is checked; its files are checked against the manifest that came with them. The full image is written at 0x0 over the cable.'));
-  }
-  const acts = [];
-  if (offers.length) acts.push(btn(label, (e) => nbInstall(e.currentTarget, chosen), 'p', { disabled: !chosen, 'data-k': 'nb-install' }));
-  if (ft) acts.push(...fileButton(ft, canFile, fileNote, offers.length ? '' : 'p'));
-  acts.push(link('Cancel', '#boards'));
-  out.push(h('div', { class: 'actions' }, ...acts,
-    offers.length ? h('span', { class: 'sub' }, 'Picked the wrong one? Nothing breaks: install again with the right board.') : null));
-  if (ft && S.file[ft.key]) out.push(filePanel(ft, S.file[ft.key]));
-  return out;
+// retryFlash: a USB install that failed, once more with the same firmware.
+async function retryFlash(j, el) {
+  const job = await busy(el, () => commands.portFlash(j.port,
+    j.source === 'local' ? { board: j.board, version: j.version, source: 'local' } : { board: j.board, version: j.version }));
+  if (job?.id) { putJob(job); if (S.nb) S.nb.job = job.id; location.hash = `#flash/${job.id}`; }
 }
 
-const FLASH_STEPS = [
-  { at: ['download'], todo: (j) => `Download firmware ${j.version || ''} from GitHub`, done: (j) => `Downloaded firmware ${j.version || ''}`, side: (j) => (j.steps?.[0]?.match(/\(([^)]+)\)/) || [])[1] || '' },
-  { at: ['download'], todo: () => 'Check its signature and checksum', done: () => 'Checked its signature and checksum', side: () => 'ok' },
-  { at: ['connect'], todo: () => 'Board answers in install mode', done: () => 'Board answered in install mode', side: (j) => j.chip || S.nb?.identity?.chip || '' },
-  { at: ['erase', 'write'], todo: () => 'Write', done: () => 'Written', side: () => '' },
-  { at: ['verify'], todo: () => 'Verify what was written', done: () => 'Verified what was written', side: () => '' },
-  { at: ['reset'], todo: () => 'Restart and pair', done: () => 'Restarted', side: () => '' },
-];
-const STAGE_ORDER = ['download', 'connect', 'erase', 'write', 'verify', 'reset'];
+// ---- the Boards pages: what they read and do --------------------------------------------------
 
-function timeLeft(j) {
-  if (j.stage !== 'write' || !j.total || !j.done) { delete S.rates[j.id]; return ''; }
-  const now = Date.now();
-  const r = S.rates[j.id];
-  if (!r) { S.rates[j.id] = { t: now, done: j.done }; return ''; }
-  const rate = (j.done - r.done) / ((now - r.t) / 1000);
-  if (!(rate > 0)) return '';
-  const s = Math.round((j.total - j.done) / rate);
-  return s < 60 ? ` · about ${Math.max(5, Math.round(s / 5) * 5)} seconds left` : ` · about ${Math.round(s / 60)} minutes left`;
-}
+const go = (hash) => { location.hash = hash; };
+const syncJobs = () => { for (const j of S.jobList?.jobs || []) putJob(j); };
+// What the Boards pages and a board's page share: the Bluetooth adds.
+const btProps = () => ({
+  bt: S.bt, btBoards: S.btBoards, btAdd: S.btAdd, btFind: S.btFind, btScope: S.btScope,
+  btScan, addBoard: btAddBoard, btAddFor,
+  setBtScope: (id, v) => { S.btScope[id] = v; draw(); },
+  closeAdd: (id) => { delete S.btAdd[id]; draw(true); },
+});
 
-// otaSteps: the stages a board reports while it updates over Wi-Fi.
-const OTA_STEPS = ['offered', 'downloading', 'verifying', 'restarting', 'done'];
-function otaSteps(j) {
-  const at = OTA_STEPS.indexOf(j.stage);
-  const text = {
-    offered: 'Offered to the board', downloading: 'The board downloads it', verifying: 'The board checks it',
-    restarting: 'The board restarts into it', done: `Back online with ${j.version}`,
-  };
-  const list = h('ol', { class: 'list', 'aria-label': 'Steps' });
-  OTA_STEPS.forEach((k, i) => {
-    let st = 'todo';
-    if (j.state === 'done' || i < at) st = 'done';
-    else if (i === at && j.state === 'running') st = 'cur';
-    else if (i === at) st = 'bad';
-    list.append(h('li', { class: st === 'done' ? '' : st }, h('i', { 'aria-hidden': 'true' }), text[k],
-      k === 'downloading' && (st === 'cur' || st === 'bad') && j.stage === 'downloading' ? h('span', {}, `${Math.max(0, Math.round((j.percent - 5) * 100 / 80))}%`) : null,
-      st === 'cur' ? h('span', { class: 'sr' }, '(now)') : null));
-  });
-  return list;
-}
+const boardsPage = BoardsPage({ el: document.getElementById('boards-body') });
+const boardsProps = () => ({
+  ...btProps(), tab: S.arg, devices: S.devices, ports: S.ports, system: S.system, settings: S.settings, jobs: S.jobs,
+  syncJobs, deviceAction, portAction, go, cancelJob, saveMagic: (magic, el) => patchSettings({ magic }, el),
+});
 
-function progressBlock(j, what, foot) {
-  const bar = h('div', {});
-  bar.style.width = `${j.percent}%`;
-  return h('div', { class: 'blk pad progress' },
-    h('div', { class: 'big' }, h('div', { class: 'pct' }, `${j.percent}%`), h('div', { class: 'what' }, what)),
-    h('div', { class: 'bar', role: 'progressbar', 'aria-label': j.message || 'Installing firmware', 'aria-valuenow': j.percent, 'aria-valuemin': '0', 'aria-valuemax': '100' }, bar),
-    foot);
-}
+const boardPage = BoardPage({ el: document.getElementById('board-body') });
+const boardProps = () => ({
+  ...btProps(), id: S.arg, devices: S.devices, settings: S.settings, jobs: S.jobs, files: S.file,
+  openWifi: S.open.wifi, openRename: S.open.rename,
+  setOpenWifi: (id) => { S.open.wifi = id; }, setOpenRename: (id) => { S.open.rename = id; },
+  syncJobs, deviceAction, updateDevice, cancelJob, wifiForm, reload: loadAll, saveMagic: (magic) => patchSettings({ magic }),
+  onFile: uploadFile, installFile, closeFile, go, redraw: draw,
+});
 
-function doneBlock(text, acts) {
-  return h('div', { class: 'rcard flat', role: 'status' }, h('div', { class: 'bd' }, h('span', { class: 'eyebrow acc2' }, 'Done'), h('span', { class: 'meta' }, text), h('div', { class: 'act' }, acts)));
-}
-
-function drawFlash() {
-  const j = S.jobs[S.arg];
-  if (!j) {
-    stepsAt(0, false);
-    return [h('p', { class: 'note' }, 'Loading…')];
-  }
-  const dev = (S.devices?.devices || []).find((d) => d.id === j.device);
-  const fromSetup = S.nb && S.nb.job === j.id;
-  const known = [...(S.nb?.identity?.candidates || []), ...(S.nb?.identity?.local || [])];
-  const boardName = known.find((b) => b.board === j.board)?.name || dev?.model || j.board || 'the board';
-  $('#h-newboard').textContent = j.file ? `${j.state === 'done' ? 'Installed' : 'Installing'} ${j.file} on ${dev?.name || j.device || boardName}`
-    : j.kind === 'board-update' ? `${j.state === 'done' ? 'Updated' : 'Updating'} ${dev?.name || j.device}` : `${j.state === 'done' ? 'Installed on' : 'Installing on'} ${boardName}`;
-  const ended = j.state !== 'running';
-  stepsAt(ended && j.state === 'done' ? 4 : 3, fromSetup);
-  const out = [];
-  const backBtn = (cls = '') => link(dev ? `Back to ${dev.name}` : 'Back to Boards', dev ? `#board/${encodeURIComponent(dev.id)}` : '#boards', cls);
-  if (!j.port && j.kind === 'board-update') { // over the air: the board downloads it itself
-    if (!ended) {
-      out.push(progressBlock(j, `over Wi-Fi · ${j.file ? `${j.file} as ` : ''}${j.version}`, [
-        h('div', { class: 'txt', role: 'status' }, j.message),
-        note('The board keeps showing your agents while it downloads. If the new firmware doesn\'t reach the deck, it goes back to the old one by itself.')]));
-      out.push(otaSteps(j));
-      out.push(h('div', { class: 'actions' }, btn('Stop following', (e) => busy(e.currentTarget, () => commands.jobCancel(j.id)))));
-    } else if (j.state === 'done') {
-      out.push(otaSteps(j));
-      out.push(doneBlock(j.message, [backBtn('p')]));
-    } else {
-      out.push(otaSteps(j));
-      out.push(errorBox(j.state === 'cancelled' ? 'Stopped following the board. It may still finish the update by itself.' : j.error));
-      out.push(backBtn());
-    }
-    return out;
-  }
-  const words = { download: 'downloading', connect: 'waiting for the board', erase: 'erasing', write: 'writing', verify: 'checking', reset: 'restarting' }[j.stage] || j.stage || '';
-  // "writing 0.4 of 1.8 MB": the stage, then how far into it (the big
-  // number is the whole job, download and checks included).
-  const size = j.total && j.done && (j.stage === 'write' || j.stage === 'verify') ? ` ${mb(j.done)} of ${mb(j.total)} MB` : '';
-  if (!ended) out.push(progressBlock(j, `${words}${size}${timeLeft(j)}`, h('div', { class: 'txt' }, 'Keep the cable plugged in. The board\'s screen stays dark until it restarts.')));
-  const cur = STAGE_ORDER.indexOf(j.stage);
-  const list = h('ol', { class: 'list', 'aria-label': 'Steps' });
-  // A file picked on this computer, or a build made on it: no download and
-  // no signature to check.
-  const pre = j.file || j.source === 'local' ? 1 : 2;
-  const steps = j.file ? [{ at: ['download'], todo: () => `Use ${j.file}`, done: () => `Used ${j.file}`, side: () => 'not checked against a release' }, ...FLASH_STEPS.slice(2)]
-    : j.source === 'local' ? [{ at: ['download'], todo: () => `Use ${j.version}, built on this computer`, done: () => `Used ${j.version}, built on this computer`, side: () => 'checked against its manifest' }, ...FLASH_STEPS.slice(2)]
-      : FLASH_STEPS;
-  steps.forEach((s, i) => {
-    const at = Math.min(...s.at.map((x) => STAGE_ORDER.indexOf(x)));
-    const last = Math.max(...s.at.map((x) => STAGE_ORDER.indexOf(x)));
-    let state = 'todo';
-    if (j.state === 'done' || cur > last || (i < pre && cur > 0)) state = 'done';
-    else if (cur >= at && cur <= last && !ended) state = 'cur';
-    const text = state === 'done' ? s.done(j) : s.todo(j);
-    list.append(h('li', { class: state === 'done' ? '' : state }, h('i', { 'aria-hidden': 'true' }), text,
-      state === 'done' ? h('span', {}, s.side(j)) : null,
-      state === 'cur' ? h('span', { class: 'sr' }, '(now)') : null));
-  });
-  out.push(list);
-  if (j.state === 'done') {
-    const b = known.find((x) => x.board === j.board);
-    out.push(doneBlock(j.file ? `${dev?.name || j.device || (j.board ? boardName : 'The board')} restarts into ${j.file}, pairs and shows your agents in a few seconds.` : `${boardName} runs agents deck ${j.version || ''}. It restarts, pairs and shows your agents in a few seconds.`, [
-      b && b.wifi ? link('Give it Wi-Fi', '#network') : null,
-      link('Back to Boards', '#boards', 'p')]));
-  } else if (ended) {
-    out.push(errorBox(j.state === 'cancelled' ? j.message : `It didn't work: ${j.error}`));
-    out.push(bootHelp([
-      link('Back to Boards', '#boards'),
-      j.port && j.kind === 'flash' && !j.file ? btn('Try again', async (e) => {
-        const job = await busy(e.currentTarget, () => commands.portFlash(j.port,
-          j.source === 'local' ? { board: j.board, version: j.version, source: 'local' } : { board: j.board, version: j.version }));
-        if (job?.id) { putJob(job); if (S.nb) S.nb.job = job.id; location.hash = `#flash/${job.id}`; }
-      }, 'p') : null,
-    ]));
-  } else {
-    out.push(bootHelp([btn('Stop', (e) => busy(e.currentTarget, () => commands.jobCancel(j.id)), '', { 'data-k': 'flash-stop' })]));
-  }
-  return out;
-}
+// "Set up a new board" and a flash in progress share a section: its title
+// and its steps (settings.html).
+const setupSteps = SetupSteps({ el: $('#nb-steps') });
+const newBoardPage = NewBoardPage({ el: document.getElementById('newboard-body'), heading: $('#h-newboard'), steps: setupSteps });
+const newBoardProps = () => ({
+  nb: S.nb, nbNow: () => S.nb, ports: S.ports, files: S.file,
+  identify: nbIdentify, register: nbRegister, install: nbInstall, portAction, reloadPorts: () => load('ports').then(draw),
+  onFile: uploadFile, installFile, closeFile, go, redraw: draw,
+});
+const flashPage = FlashPage({ el: document.getElementById('newboard-body'), heading: $('#h-newboard'), steps: setupSteps });
+const flashProps = () => ({ jobId: S.arg, jobs: S.jobs, devices: S.devices, nb: S.nb, cancelJob, retry: retryFlash });
 
 // ---- Network -------------------------------------------------------------------------------
 
@@ -3590,14 +2697,14 @@ router.add('start', { body: 'start-body', draw: drawStart, needs: ['projects', '
 router.add('general', { body: 'general-body', view: generalPage, props: generalProps, needs: ['settings'], still: true });
 router.add('agents', { body: 'agents-body', draw: drawAgents, needs: ['agents', 'live', 'settings'], extras: ['mcp', 'projects', 'state', 'cpu', 'system'] });
 router.add('telegram', { body: 'telegram-body', draw: drawTelegram, needs: ['state'], extras: ['telegram'] });
-router.add('boards', { body: 'boards-body', draw: drawBoards, ...BOARD_READS });
+router.add('boards', { body: 'boards-body', view: boardsPage, props: boardsProps, ...BOARD_READS });
 // A board on the network is under Network in the menu.
 router.add('board', {
-  body: 'board-body', draw: drawBoard, ...BOARD_READS,
+  body: 'board-body', view: boardPage, props: boardProps, ...BOARD_READS,
   nav: (arg) => ((S.devices?.devices || []).find((x) => x.id === arg)?.kind === 'network' ? 'network' : 'boards'),
 });
-router.add('newboard', { body: 'newboard-body', draw: drawNewBoard, needs: ['ports', 'devices'], nav: 'boards' });
-router.add('flash', { body: 'newboard-body', draw: drawFlash, needs: ['devices', 'ports'], section: 'newboard', nav: 'boards' });
+router.add('newboard', { body: 'newboard-body', view: newBoardPage, props: newBoardProps, needs: ['ports', 'devices'], nav: 'boards' });
+router.add('flash', { body: 'newboard-body', view: flashPage, props: flashProps, needs: ['devices', 'ports'], section: 'newboard', nav: 'boards' });
 router.add('network', { body: 'network-body', draw: drawNetwork, needs: ['settings', 'devices'], extras: ['bt'] });
 router.add('updates', { body: 'updates-body', view: updatesPage, props: updatesProps, needs: ['update', 'devices'], extras: ['jobList'] });
 router.add('troubleshoot', { body: 'troubleshoot-body', view: troubleshootPage, props: troubleshootProps, needs: ['diag', 'system'] });

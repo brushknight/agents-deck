@@ -211,12 +211,15 @@ backend/internal/infrastructure/httpserver/web/static/
               levels.js (a pet's stages and levels), clock.js (the server's clock), formats.js, time.js,
               boards.js (a board's picture), updates.js (the app's update), deckPages.js (pages of 16,
               the "Needs you" spots), projectGroups.js (Home by project), limits.js (usage limits),
-              ready.js (updates and boards waiting)
+              ready.js (updates and boards waiting), links.js (how a board reaches this computer),
+              scopes.js (what a paired device may do), firmware.js (a board's firmware: its words, what
+              fits a new board, where a file goes), magic.js (the magic trick's parts)
   atoms/  molecules/  organisms/
   templates/  Sidebar.js (the menu), PageFrame.js (the bar on top, the notices, the sections),
               Toasts.js, SessionEnded.js ("Your session ended"), PanelLayout.js (Panel view)
   pages/      router.js (the addresses and the pages), HomePage.js (Home and Panel view), KitPage.js,
-              GeneralPage.js, UpdatesPage.js, TroubleshootPage.js, AboutPage.js
+              GeneralPage.js, UpdatesPage.js, TroubleshootPage.js, AboutPage.js, BoardsPage.js,
+              BoardPage.js, NewBoardPage.js, FlashPage.js
 ```
 
 What has moved so far: the agent details (`organisms/AgentDetails.js`, the first component, used by
@@ -254,6 +257,21 @@ built from components that the rest of `settings.js` uses too, through short cal
 `BoardScreen.js`, `molecules/SettingRow.js`, `Block.js`, `Section.js`, `ChoiceGroup.js`,
 `Terminal.js`, `JobProgress.js`, `LogView.js` and `organisms/UpdateCard.js`. The other pages' draw
 functions are still in `settings.js`.
+
+The Boards pages have moved the same way: `pages/BoardsPage.js` (the list and its tabs: Your boards,
+Add a board with the boards Bluetooth hears, Magic trick, USB ports), `BoardPage.js` (a board's page,
+and a phone's or panel's), `NewBoardPage.js` (setting up a board on a USB port) and `FlashPage.js` (a
+firmware install or update as it runs). The last two share the new-board section: its title and its
+steps (`molecules/SetupSteps.js`) are in `settings.html`, and both pages get them as `heading` and
+`steps`. Their parts: `organisms/MagicTrick.js`; `molecules/Card.js` (the card for something ready or
+waiting; Telegram's held messages use it too), `BoardCard.js`, `NearbyBoard.js`,
+`BluetoothAddFlow.js`, `FileButton.js` and `FirmwareFile.js` (a firmware file of your own),
+`BootHelp.js`, `ErrorBox.js`, `WifiForm.js` and `LinkDots.js` (Network has them too);
+`atoms/ConnChip.js`, `Note.js`, `Select.js` and `dot` in `icon.js`. What their buttons do stays in
+`settings.js` and goes in as commands, since it toasts, redraws and moves to another address
+(`deviceAction`, `portAction`, `updateDevice`, `uploadFile`, `installFile`, the Bluetooth add, the
+new board's look and install, `go(address)`); so does the state other pages share: the open Wi-Fi
+form, a file on its way (`S.file`), the Bluetooth adds and the new-board flow (`S.nb`).
 
 Home has moved: `pages/HomePage.js` draws the deck, By project and Panel view, and holds Home's keys
 (Esc leaves Panel view, ← → turn the pages) and its drag to rearrange. It returns what

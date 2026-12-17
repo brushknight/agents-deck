@@ -17,3 +17,6 @@ export const pct = (n) => `${Math.round(n)}%`;
 // say: a small count as a word (No, One... Ten), a number after that.
 const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 export const say = (n) => WORDS[n] || String(n);
+
+// mb: megabytes with one decimal; anything started shows as at least 0.1.
+export const mb = (n) => (n > 0 && n < 104858 ? '0.1' : (n / 1048576).toFixed(1));

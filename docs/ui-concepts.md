@@ -73,6 +73,17 @@ one of the concept's names. "(not built)" after an owner means it has no file ye
 | board's screen picture | `atoms/BoardScreen.js` | none | | AppMapV4-network |
 | job progress (a board's update as it runs) | `molecules/JobProgress.js` | none | | AppMapV4-network |
 | log lines | `molecules/LogView.js` | none | | AppMapV4-general |
+| board card (a board in the Boards grid) | `molecules/BoardCard.js` | none | | AppMapV4-network |
+| connection chip (USB, Wi-Fi, Updating 40%, Offline) | `atoms/ConnChip.js` | none | | AppMapV4-network |
+| board nearby over Bluetooth | `molecules/NearbyBoard.js` | none | | AppMapV4-network |
+| adding a board over Bluetooth | `molecules/BluetoothAddFlow.js` | none | | AppMapV4-network |
+| firmware file (choose, check, confirm) | `molecules/FileButton.js`, `molecules/FirmwareFile.js` | none | | AppMapV4-network |
+| setup steps (a new board) | `molecules/SetupSteps.js` | none | | AppMapV4-network |
+| board not answering (BOOT and RST) | `molecules/BootHelp.js` | none | | AppMapV4-network |
+| magic trick | `organisms/MagicTrick.js` | none | | AppMapV4-network |
+| a page that couldn't load | `molecules/ErrorBox.js` | none | | AppMapV4-general |
+| note (a line that explains) | `atoms/Note.js` | none | | AppMapV4-general |
+| list choice (a styled select) | `atoms/Select.js` | none | | AppMapV4-general |
 
 ## Today
 
@@ -99,10 +110,10 @@ UD01 to UD05). Line numbers are from that day; both columns are kept up to date 
 | usage | `molecules/LimitRow.js` `LimitRow`, `organisms/UsageCorner.js` | `organisms/usage_corner.dart` `UsageCorner`, `molecules/usage_row.dart` `UsageContextRow`, `UsageOutLine` (which window each shows: `rules/usage.dart`) | once |
 | back button | links in each page | `atoms/back_button.dart` `CardBackButton` (the only one: Flutter has no other back button to merge) | once |
 | eyebrow label | `.eyebrow` in `head` :365, `molecules/ReadyRow.js` and inline | `atoms/eyebrow.dart` `Eyebrow` | once |
-| card frame | `rcard`, and Telegram's own `tgCard` :4550 | `molecules/card_frame.dart` `CardFrame` (the rounded card); the card growing out of its tile is `templates/card_morph.dart` `CardMorph` | **twice** in web |
+| card frame | `molecules/Card.js` (Boards, a board's page, Telegram's held messages through `rcard`); the flash page's Done card and Telegram's own `tgCard` :4550 | `molecules/card_frame.dart` `CardFrame` (the rounded card); the card growing out of its tile is `templates/card_morph.dart` `CardMorph` | **twice** in web |
 | pairing card | Network `phones` :4179 and Telegram pairing :4616 (different things) | `organisms/pairing_card.dart` `AgentsPairingCard` (the setup address from `pages/deck_page.dart`); menu bar `NotRunningCard` (different things) | once each |
 | service status line | `drawTop` :564, `organisms/SummaryStrip.js` | menu bar `organisms/status_line.dart` `StatusLine` (its words: `rules/status_parts.dart`; the pin and gear: `atoms/`) | once |
 | service not running | none | menu bar `organisms/not_running_card.dart` `NotRunningCard` | once |
 | menu bar deck | none | menu bar `pages/menu_bar_page.dart` `MenuBarDeck` (hosts `AgentsApp(menuBar: true)`, the same deck as the desk panel) | once |
 | map | `map.js` `AgentMap` :975, `MapTip` :700 | none | once |
-| settings | General, Updates, Troubleshoot and About in `pages/` (UB10), drawn from the rows above; the other pages still in `settings.js`, which keeps short calls (`btn`, `row`, `sec`, `seg`, `toggle`...) to those components. All shown in the menu bar's and tray's web view | none | once |
+| settings | General, Updates, Troubleshoot and About in `pages/` (UB10), Boards, a board's page, a new board and a flash in progress (UB09), drawn from the rows above; the other pages still in `settings.js`, which keeps short calls (`btn`, `row`, `sec`, `seg`, `toggle`...) to those components. All shown in the menu bar's and tray's web view | none | once |

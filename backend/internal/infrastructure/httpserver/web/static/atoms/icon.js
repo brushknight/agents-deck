@@ -41,3 +41,6 @@ export function icon(name, size = 14, width = 2) {
 
 // ico: an icon in its square, the picture at the start of a setting's row.
 export const ico = (name, cls = '') => h('span', { class: `ico ${cls}`.trim() }, icon(name, 16, 1.8));
+
+// dot: a status dot: on (green), wait (orange), standby (hollow), off (grey).
+export const dot = (kind, label) => h('i', { class: `dot ${kind}`, role: 'img', 'aria-label': label, title: label });
