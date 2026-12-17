@@ -159,7 +159,7 @@ func TestService_AdmitChecksWhoAskedNotTheMachine(t *testing.T) {
 		if scope == "" {
 			scope = "act"
 		}
-		if want := "mcp:planner@studio may " + scope + ", this needs " + string(c.need); err.Error() != want {
+		if want := "mcp:planner@studio may " + scope + ", this needs " + string(c.need); !strings.HasPrefix(err.Error(), want) {
 			t.Errorf("%s %s: %q, want %q", c.method, c.path, err, want)
 		}
 	}
@@ -241,5 +241,34 @@ func TestService_AdmitNamesTheCommand(t *testing.T) {
 	// A refused call names none.
 	if a, err := s.Admit(studio, received("view", "POST", "/v1/agents/k3f9a2/prompt")); err == nil || a.Route != "" || a.AgentID != "" {
 		t.Errorf("refused: %+v %v", a, err)
+	}
+}
+
+// B7: a refusal says why and what to do when the scope of who asked isn't
+// the whole story: a machine older than 0.8.0 names no scope, so its calls
+// only act; and a caller's admin is cut to the machine's own scope.
+func TestService_AdmitSaysWhyAMachineIsRefused(t *testing.T) {
+	old07 := devices.Device{Name: "old07", Kind: devices.Node, Scope: access.Admin}
+	s := service(nil)
+	call := received("", "PUT", "/v1/agents/k3f9a2/rank")
+	call.By = "local@old07"
+	_, err := s.Admit(old07, call)
+	want := "local@old07 may act, this needs admin: old07 runs agents deck older than 0.8.0, which doesn't say who asked there, " +
+		"so its calls may only act here. Update agents deck on old07 to make this change from there, or make it on the machine the agent runs on"
+	if err == nil || err.Error() != want || !errors.Is(err, apperrors.ErrForbidden) {
+		t.Errorf("a 0.7 machine's rank:\n got %v\nwant %s", err, want)
+	}
+
+	lowered := devices.Device{Name: "studio", Kind: devices.Node, Scope: access.Act}
+	_, err = s.Admit(lowered, received("admin", "POST", "/v1/agents/k3f9a2/dismiss"))
+	want = "mcp:planner@studio may act, this needs admin: studio itself may only act here: agentctl devices scope studio admin"
+	if err == nil || err.Error() != want {
+		t.Errorf("an act machine's admin caller:\n got %v\nwant %s", err, want)
+	}
+
+	// Only who asked: no reason to add.
+	_, err = s.Admit(old07, received("act", "POST", "/v1/agents/k3f9a2/dismiss"))
+	if want := "mcp:planner@studio may act, this needs admin"; err == nil || err.Error() != want {
+		t.Errorf("an act caller: %v, want %s", err, want)
 	}
 }

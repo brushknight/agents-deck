@@ -782,7 +782,9 @@ machine's connection (`POST /node/v1/act`), with who asked and the scope they ho
 with that machine's normal checks, against the caller's scope (at most the scope this machine has
 there; a machine older than 0.8.0 sends none, and its calls hold `act`): a token that may only act
 here may only act there, and a `403` there says who asked (`mcp:planner@studio may act, this needs
-admin`). The answer comes back as if the agent were here: the same status codes and errors (`409` for
+admin`). When the reason is the machine, not who asked, the `403` says so and what to do: a machine
+older than 0.8.0 is told to update agents deck there, and a machine whose own scope is too low is told
+`agentctl devices scope <machine> admin`. The answer comes back as if the agent were here: the same status codes and errors (`409` for
 an answer to a question that has moved on). A rank or project change runs the edit rule here, where
 the calling agent is known, before it is sent. When that machine is
 out of reach, the call waits in this machine's outbox and the caller gets `202 {"waiting": "<machine>",
