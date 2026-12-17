@@ -39,7 +39,7 @@ func TestTokenSecretStaysOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = f.svc.RevokeToken("robot")
+	_ = f.svc.RevokeToken("robot", "local")
 	_ = f.svc.RemoveToken("robot")
 	if strings.Contains(logged.String(), secret) {
 		t.Error("the secret is in the log")
@@ -61,7 +61,7 @@ func TestRevokedTokenStopsAtOnce(t *testing.T) {
 	if _, ok := f.svc.d.Tokens.Check(secret); !ok {
 		t.Fatal("the new token doesn't work")
 	}
-	if err := f.svc.RevokeToken("robot"); err != nil {
+	if err := f.svc.RevokeToken("robot", "local"); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := f.svc.d.Tokens.Check(secret); ok {

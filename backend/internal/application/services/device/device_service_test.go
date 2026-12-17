@@ -294,7 +294,7 @@ func TestTokens(t *testing.T) {
 	if _, _, err := f.svc.CreateToken("reviewer", access.View); !errors.Is(err, apperrors.ErrInvalid) {
 		t.Errorf("the same name again: %v", err)
 	}
-	if err := f.svc.RevokeToken("reviewer"); err != nil {
+	if err := f.svc.RevokeToken("reviewer", "local"); err != nil {
 		t.Error(err)
 	}
 	if err := f.svc.RemoveToken("ghost"); !errors.Is(err, apperrors.ErrUnknownDevice) {

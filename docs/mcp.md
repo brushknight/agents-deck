@@ -227,7 +227,7 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
 - **Scopes.** A token may do what its scope allows and nothing more; `start_agent` needs `admin`.
   Queueing and cancelling need `act`, as sending does; `list_queue` needs `view`.
 - **Stored as a hash.** `mcp-tokens.json` in the data folder (0600) holds names, scopes and SHA-256
-  hashes, never tokens. A revoked token's hash is dropped.
+  hashes, never tokens. A revoked token's hash is dropped; only its first 16 hex digits stay, with when and how it was revoked, so whoever still sends it is told it was revoked and where to get a new one. That mark never lets it in.
 - **Audited.** Every call that changes something is in `audit.log` under `mcp:<name>` (with
   `/<agent id>` when the deck knows the sender; see above), for example
   `{"device": "mcp:claude-main", "action": "POST /v1/agents/k3f9a2/prompt", "status": 204}`, and

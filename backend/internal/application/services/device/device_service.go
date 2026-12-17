@@ -210,8 +210,9 @@ func (s *Service) CreateToken(name string, sc access.Scope) (string, devices.Tok
 	return secret, t, nil
 }
 
-// RevokeToken stops a token at once; it stays listed.
-func (s *Service) RevokeToken(name string) error { return s.d.Tokens.Revoke(name) }
+// RevokeToken stops a token at once; it stays listed, with who revoked it
+// (a caller's name).
+func (s *Service) RevokeToken(name, by string) error { return s.d.Tokens.RevokeBy(name, by) }
 
 // RemoveToken forgets a token.
 func (s *Service) RemoveToken(name string) error { return s.d.Tokens.Remove(name) }

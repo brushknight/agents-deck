@@ -99,3 +99,47 @@ func TestTokenNames(t *testing.T) {
 		t.Errorf("revoke ignoring capitals: %v", err)
 	}
 }
+
+// A revoked token keeps only a mark of its hash, who revoked it and when:
+// enough to tell whoever still sends it, never to let it in.
+func TestRevokedTokenIsKnownNotLetIn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mcp-tokens.json")
+	s := &Tokens{Path: path, Files: filestore.JSON{}}
+	secret, _, err := s.Create("night-runner", access.Act)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.Revoked(secret); ok {
+		t.Fatal("an active token reads as revoked")
+	}
+	if err := s.RevokeBy("night-runner", "local"); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := &Tokens{Path: path, Files: filestore.JSON{}}
+	if _, ok := reloaded.Check(secret); ok {
+		t.Fatal("revoked token works")
+	}
+	r, ok := reloaded.Revoked(secret)
+	if !ok || r.Name != "night-runner" || r.RevokedBy != "local" || r.RevokedAt.IsZero() || r.Mark != "" || r.Hash != "" {
+		t.Fatalf("revoked: %+v %v", r, ok)
+	}
+	if _, ok := reloaded.Revoked(TokenPrefix + strings.Repeat("0", 64)); ok {
+		t.Error("a token nobody made reads as revoked")
+	}
+	b, _ := os.ReadFile(path)
+	if strings.Contains(string(b), HashToken(secret)) {
+		t.Errorf("the whole hash is still saved:\n%s", b)
+	}
+	for _, l := range reloaded.List() {
+		if l.Mark != "" {
+			t.Errorf("list shows the mark: %+v", l)
+		}
+	}
+	// Revoking again keeps the first time and who did it.
+	if err := reloaded.RevokeBy("night-runner", "web"); err != nil {
+		t.Fatal(err)
+	}
+	if r2, _ := reloaded.Revoked(secret); r2.RevokedBy != "local" || !r2.RevokedAt.Equal(r.RevokedAt) {
+		t.Errorf("revoked again: %+v", r2)
+	}
+}

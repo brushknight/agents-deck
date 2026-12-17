@@ -128,7 +128,7 @@ func (p page) changeToken(_ context.Context, c tokenchange.TokenChangeCommand) (
 	var err error
 	switch c.Do {
 	case "revoke":
-		err = s.RevokeToken(c.Token)
+		err = s.RevokeToken(c.Token, c.Caller.String())
 	case "remove":
 		err = s.RemoveToken(c.Token)
 	default:

@@ -108,7 +108,7 @@ func (s *Server) ServeMCP(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(300 * time.Millisecond) // slow down guessing
 		w.Header().Set("WWW-Authenticate", `Bearer realm="agents-deck"`)
 		writeRPC(w, http.StatusUnauthorized, rpcResponse{JSONRPC: "2.0", ID: firstID(body),
-			Error: &rpcError{rpcUnauthorized, NoTokenHelp}})
+			Error: &rpcError{rpcUnauthorized, s.noTokenHelp(r)}})
 		return
 	}
 	s.d().Tokens.Used(tok.Name)
@@ -160,6 +160,39 @@ func (s *Server) mcpToken(r *http.Request) (devices.Token, bool) {
 		return devices.Token{}, false
 	}
 	return s.d().Tokens.Check(h[len(bearerPrefix):])
+}
+
+// noTokenHelp is what a request without a working token is told: that its
+// token was revoked, when, how and what to do, or NoTokenHelp.
+func (s *Server) noTokenHelp(r *http.Request) string {
+	h := r.Header.Get("Authorization")
+	if s.d().Tokens == nil || len(h) <= len(bearerPrefix) || !strings.EqualFold(h[:len(bearerPrefix)], bearerPrefix) {
+		return NoTokenHelp
+	}
+	t, ok := s.d().Tokens.Revoked(h[len(bearerPrefix):])
+	if !ok {
+		return NoTokenHelp
+	}
+	return RevokedHelp(t)
+}
+
+// RevokedHelp tells whoever sends revoked token t that it was revoked, and
+// where to get a new one.
+func RevokedHelp(t devices.Token) string {
+	when := ""
+	if !t.RevokedAt.IsZero() {
+		when = " on " + t.RevokedAt.Local().Format("2 Jan 2006")
+	}
+	how := ""
+	switch t.RevokedBy {
+	case "web":
+		how = " in Settings, MCP"
+	case "local":
+		how = " with agentctl on the deck's computer"
+	}
+	return "agents deck MCP: this token (" + t.Name + ") was revoked" + when + how + ", so it no longer works. " +
+		"Ask whoever runs the deck for a new one: Settings, MCP (or `agentctl mcp token create <name>`) on the deck's computer, " +
+		"then send it as `Authorization: Bearer <token>` (HTTP) or in AGENTSDECK_MCP_TOKEN (agentctl mcp)"
 }
 
 // firstID is the id of a single request, for an error answered before it is

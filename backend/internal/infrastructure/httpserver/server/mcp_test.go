@@ -184,6 +184,36 @@ func TestMCPHandshake(t *testing.T) {
 	}
 }
 
+// B9: a revoked token is told it was revoked, when, how, and where to get a
+// new one, not to "create a token"; a token nobody made still is. Revoked
+// from the dashboard here, as a person would.
+func TestMCPRevokedTokenIsToldSo(t *testing.T) {
+	s, _, tok := newMCPServer(t)
+	init := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`
+	if err := s.Tokens.RevokeBy("looker", "web"); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		h    http.Handler
+		path string
+	}{{"loopback", s.LocalHandler(), "/mcp"}, {"socket", s.UnixHandler(nil), "/local/mcp"}} {
+		code, out := rpc(c.h, c.path, tok["looker"], init)
+		e, _ := out["error"].(map[string]any)
+		msg, _ := e["message"].(string)
+		if code != http.StatusUnauthorized || !strings.Contains(msg, "this token (looker) was revoked on ") ||
+			!strings.Contains(msg, " in Settings, MCP, so it no longer works") || !strings.Contains(msg, "Ask whoever runs the deck for a new one") ||
+			strings.Contains(msg, "needs a token") {
+			t.Errorf("%s: %d %s", c.name, code, msg)
+		}
+		code, out = rpc(c.h, c.path, "adk_"+strings.Repeat("0", 64), init)
+		e, _ = out["error"].(map[string]any)
+		if msg, _ := e["message"].(string); code != http.StatusUnauthorized || !strings.Contains(msg, "needs a token") {
+			t.Errorf("%s, a token nobody made: %d %s", c.name, code, msg)
+		}
+	}
+}
+
 // Without a valid token nothing happens, on the loopback listener and on
 // the unix socket (agentctl mcp) alike.
 func TestMCPNeedsToken(t *testing.T) {
