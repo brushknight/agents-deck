@@ -9,7 +9,7 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 |---|---|
 | `backend/` | `agentctl`, the Go daemon and CLI. Go standard library plus `google.golang.org/protobuf`; keep it that way. |
 | `backend/internal/{domain,application,infrastructure,app}` | the backend's four layers; every package is in one, and new code follows [docs/architecture.md](docs/architecture.md) |
-| `backend/internal/archtest` | the test that keeps the layers apart; a package's layer is its folder, and the rules have no exceptions |
+| `backend/internal/archtest` | the test that keeps the layers apart; a package's layer is its folder, and the rules have no exceptions. It also draws `docs/architecture/layers.md` (`cd backend && go run ./cmd/archdiagram`) and fails when that page is out of date |
 | `backend/internal/app` | the composition root: `agentctl serve` hands it the flags and `config.json`; one module per area, and the listeners' handlers (`listeners`) |
 | `backend/internal/infrastructure/httpserver` | the HTTP adapter: the three listeners, `/v1` (`handlers`), `/admin/v1` (`admin`), the dashboard (`web`), machine-to-machine calls (`node`), and `server`, the core they reach: the bus's wiring and audit, the scope each route needs (`Need`, from its command on the bus, `devices.go`) and the calls between machines |
 | `backend/internal/infrastructure/mcp` | the MCP server: the tools, over the HTTP server's core |
@@ -22,6 +22,7 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 | `clients/macos` | the menu bar app: `macos/` (Swift shell), and `linux/` (the Linux tray app, a GTK shell) |
 | `firmware/deck-link` | the C firmware kit for Deck Link boards, with examples |
 | `firmware/devices` | firmware for specific devices |
+| `docs/architecture/` | new here? start with these diagrams: the system and what it talks to, what runs where, the parts of `agentctl`, and the layers as the code has them |
 | `docs/` | `architecture.md` (the backend's layers and names), `frontend.md` (the UI layers, names and proof rules), `ui-concepts.md` (one component per UI concept), `protocol.md` (the API and security), `link/` (Deck Link), `features.md`, `harnesses.md` (adding a harness) |
 
 ## Before you open a PR

@@ -7,6 +7,17 @@ Telegram reaches the code that does the work, and how to add to it.
 The API, Deck Link, the files on disk and the security model are in [protocol.md](protocol.md). This
 page doesn't change any of them.
 
+## Diagrams
+
+In [architecture/](architecture/), as Mermaid that GitHub draws:
+
+| diagram | shows |
+|---|---|
+| [c4-context.md](architecture/c4-context.md) | the deck and what it talks to: you, the agents, the browser, the menu bar, the desk panel, the boards, Telegram, other machines |
+| [c4-containers.md](architecture/c4-containers.md) | what runs where (`agentctl` and its three listeners, the web dashboard, the Flutter UI, the menu bar app, the firmware, the data folder) and the protocol on each arrow |
+| [c4-components.md](architecture/c4-components.md) | inside `agentctl`: transports, the bus, services, read models, ports, the domain, the adapters and the composition root; and the layers of the two UI stacks |
+| [layers.md](architecture/layers.md) | the layers and the imports between package groups, generated from the code (`cd backend && go run ./cmd/archdiagram`); a test fails when it is out of date |
+
 ## The four layers
 
 ```
@@ -282,7 +293,7 @@ server's parts, in a package of its own so the server's tests can build the same
   `ports/repository`), write the adapter in `infrastructure/<name>` with a `var _` line, and wire it in
   `internal/app`. Give the demo an adapter too.
 - **A transport.** Put it in `infrastructure/<name>`, add it to `transports` in
-  `internal/archtest/layers_test.go`, build commands with the caller it checked, send them on the bus,
+  `internal/archtest/layers.go`, build commands with the caller it checked, send them on the bus,
   and keep one table from an `apperrors` error to its own answer, with a test that holds it to
   `httpapi.StatusOf`. Never weaken the security model in [protocol.md](protocol.md).
 - **A harness.** Follow [harnesses.md](harnesses.md): a client package under `infrastructure/<name>`, a
