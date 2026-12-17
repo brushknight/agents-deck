@@ -21,6 +21,7 @@ import { CopyButton } from '../atoms/CopyButton.js';
 import { Select } from '../atoms/Select.js';
 import { Note } from '../atoms/Note.js';
 import { tgDat } from '../atoms/tgParts.js';
+import { ConnChip } from '../atoms/ConnChip.js';
 import { AgentNumbers } from '../molecules/AgentNumbers.js';
 import { LimitRow } from '../molecules/LimitRow.js';
 import { PromptBox } from '../molecules/PromptBox.js';
@@ -38,6 +39,14 @@ import { WifiForm } from '../molecules/WifiForm.js';
 import { LinkDots } from '../molecules/LinkDots.js';
 import { NeedsYouRow } from '../molecules/NeedsYouRow.js';
 import { ReadyRow } from '../molecules/ReadyRow.js';
+import { Card } from '../molecules/Card.js';
+import { BootHelp } from '../molecules/BootHelp.js';
+import { BoardCard } from '../molecules/BoardCard.js';
+import { NearbyBoard } from '../molecules/NearbyBoard.js';
+import { BluetoothAddFlow } from '../molecules/BluetoothAddFlow.js';
+import { FileButton } from '../molecules/FileButton.js';
+import { FirmwareFile } from '../molecules/FirmwareFile.js';
+import { SetupSteps } from '../molecules/SetupSteps.js';
 import { HAT_SHAPES, HAT_COLOR_NAMES } from '../art/hats.js';
 import { STAGES } from '../rules/levels.js';
 
@@ -124,6 +133,13 @@ function atoms() {
     cell('Note', Note({ text: 'Turn on Paired devices over the network above to pair one.' }).el),
     cell('dot: on, wait, standby, off', h('div', { class: 'kitrow' }, dot('on', 'on'), dot('wait', 'wait'), dot('sb', 'standby'), dot('off', 'off'))),
     cell('projectFace, tgDat', h('div', { class: 'kitrow' }, projectFace({ tool: 'claude', hat: { shape: 'propeller', color: 'blue' } }), projectFace({ tool: 'codex' }), tgDat('Robin Vale'))),
+    cell('ConnChip: USB, Wi-Fi, updating, offline, waiting, cut off', h('div', { class: 'kitrow' },
+      ConnChip({ device: { online: true, connection: 'usb' } }).el,
+      ConnChip({ device: { online: true, connection: 'wifi' } }).el,
+      ConnChip({ device: { online: true, job: 'j1' }, job: { percent: 40 } }).el,
+      ConnChip({ device: { online: false } }).el,
+      ConnChip({ device: { state: 'waiting' } }).el,
+      ConnChip({ device: { state: 'revoked' } }).el)),
   );
 }
 
@@ -178,7 +194,39 @@ function molecules() {
     cell('LinkDots', h('div', { class: 'kitrows' },
       LinkDots({ device: { online: true, connection: 'wifi', wifi: { ssid: 'Home 2.4' }, hasBluetooth: true, bluetooth: true } }).el,
       LinkDots({ device: { online: false, canWifi: false } }).el)),
+    ...boardCells(),
   );
+}
+
+// The Boards pages' molecules, with a made-up board.
+function boardCells() {
+  const board = { id: 'kit-board', name: 'Kit board', kind: 'serial', state: 'active', online: true, connection: 'usb', board: 'waveshare-touch-lcd-28c', model: 'Touch LCD 2.8',
+    firmware: '0.7.0', canWifi: true, wifi: { ssid: 'kitnet' }, hasBluetooth: true, uplinks: [{ via: 'usb', state: 'in use' }, { via: 'wifi', state: 'standing by' }] };
+  const target = { key: 'kit-board', name: 'Kit board', base: '/admin/v1/devices/kit-board', about: 'Kit board · Touch LCD 2.8 · runs 0.7.0' };
+  const steps = SetupSteps({ el: h('ol', { class: 'steps', 'aria-label': 'Kit steps' }, ['1 confirm', '2 which board is it?', '3 install', '4 done'].map((t, i) => h('li', { 'data-step': String(i + 1) }, t))) });
+  steps.update({ at: 2, show: true });
+  return [
+    cell('Card', Card({ vis: BoardScreen({ board: 'waveshare-touch-lcd-28c' }).el, eyebrow: 'Wants to join', title: 'Kit board', meta: 'Plugged in over USB.',
+      actions: [Button({ text: 'Approve', onClick: () => {}, cls: 'p' }).el, Button({ text: 'Not mine', onClick: () => {} }).el] }).el),
+    cell('Card: flat', Card({ eyebrow: 'Update ready', meta: '0.7.0 → 0.8.0. Over USB · about a minute.', cls: 'flat', actions: [Button({ text: 'Update to 0.8.0', onClick: () => {}, cls: 'p' }).el] }).el),
+    cell('BoardCard: update ready, offline', h('div', { class: 'boards' },
+      BoardCard({ device: { ...board, status: { state: 'update', ready: true } } }).el,
+      BoardCard({ device: { ...board, id: 'kit-off', name: 'Kit strip', board: 'waveshare-lcd-147', online: false } }).el)),
+    cell('BootHelp', BootHelp({ actions: [Button({ text: 'Try again', onClick: () => {}, cls: 'p' }).el] }).el),
+    cell('NearbyBoard: in setup, yours', h('div', { class: 'blk pad' },
+      NearbyBoard({ board: { id: 'kit-bt1', name: 'deck-a1b2c3', board: 'waveshare-touch-amoled-18', model: 'Touch AMOLED 1.8', firmware: '0.8.0', rssi: -58, setup: true },
+        nameOf: (id) => id, scope: 'act', onScope: () => {}, onAdd: () => {} }).el,
+      NearbyBoard({ board: { id: 'kit-bt2', name: 'deck-d4e5f6', board: 'waveshare-touch-lcd-21', rssi: -80, added: true, device: 'Kit round' },
+        nameOf: (id) => id, onScope: () => {}, onAdd: () => {} }).el)),
+    cell('BluetoothAddFlow: the code, failed', h('div', { class: 'kitrows' },
+      BluetoothAddFlow({ board: { id: 'kit-bt1', name: 'deck-a1b2c3' }, job: { id: 'kj1', state: 'running', stage: 'passkey' }, onCancel: () => {}, onRetry: () => {}, onClose: () => {} }).el,
+      BluetoothAddFlow({ board: { id: 'kit-bt2', name: 'deck-d4e5f6' }, job: { id: 'kj2', state: 'failed', error: 'the board didn\'t answer' }, onCancel: () => {}, onRetry: () => {}, onClose: () => {} }).el)),
+    cell('FileButton, FirmwareFile: confirm', h('div', { class: 'kitrows' },
+      h('div', { class: 'kitrow' }, ...FileButton({ target: { ...target, key: 'kit-pick' }, canFile: true, onFile: () => {} }).nodes),
+      FirmwareFile({ target, state: { stage: 'confirm', name: 'deck.bin', size: 1572864, version: '', up: { name: 'deck.bin', size: 1572864, kind: 'app', chip: 'ESP32-S3', chipChecked: true, via: 'wifi' } },
+        onClose: () => {}, onInstall: () => {} }).el)),
+    cell('SetupSteps: at 2', steps.el),
+  ];
 }
 
 export function KitPage() {
