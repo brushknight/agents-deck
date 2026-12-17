@@ -222,8 +222,10 @@ func TestLayers(t *testing.T) {
 	}
 	// One agent details: the page and the sidebar draw it with the organism.
 	js, _ := fs.ReadFile(web.Static(), "settings.js")
-	if c := strings.Count(string(js), "AgentDetails("); c != 2 {
-		t.Errorf("settings.js calls AgentDetails %d times, want 2 (the page, the sidebar)", c)
+	for name, want := range map[string]int{"settings.js": 0, "pages/AgentPage.js": 1, "templates/AgentSidebar.js": 1} {
+		if c := strings.Count(source(t, name), "AgentDetails("); c != want {
+			t.Errorf("%s calls AgentDetails %d times, want %d (the page and the sidebar once each)", name, c, want)
+		}
 	}
 	for _, gone := range []string{"function buildAgent", "function buildBar", "function queueBlock", "function agentHead", "function barNumbers"} {
 		if strings.Contains(string(js), gone) {
@@ -348,6 +350,25 @@ func TestLayers(t *testing.T) {
 		if strings.Contains(string(js), gone) {
 			t.Errorf("settings.js still has %s: it is %s now", gone, owner)
 		}
+	}
+	// The agent's page, the agent sidebar and the pet view are pages/,
+	// templates/ and organisms/ too; settings.js keeps the address.
+	for gone, owner := range map[string]string{
+		"function drawAgent": "pages/AgentPage.js", "function fillAgent": "pages/AgentPage.js", "function updateAgent": "pages/AgentPage.js",
+		"function agentCmd": "pages/AgentPage.js", "const detailsProps": "pages/AgentPage.js", "function queueOf": "pages/AgentPage.js",
+		"const sending = new Map": "pages/AgentPage.js", "let agentView": "pages/AgentPage.js", "function tgHere": "pages/AgentPage.js",
+		"const tgPaired": "pages/AgentPage.js", "const tgMenuBtn": "pages/AgentPage.js", "agentView.details.answer": "pages/AgentPage.js (key)",
+		"function barEl": "templates/AgentSidebar.js", "let bar =": "templates/AgentSidebar.js", "let pendingPet": "templates/AgentSidebar.js",
+		"function openPet": "templates/AgentSidebar.js", "const petOpen": "templates/AgentSidebar.js", "b.details = AgentDetails": "templates/AgentSidebar.js",
+		"function fillPet": "organisms/PetView.js", "const barFill": "organisms/PetView.js", "'pvhearts'": "atoms/Hearts.js",
+		"function seeHatch": "pages/hatching.js", "const HATCH_MS": "pages/hatching.js", "const bornUntil": "pages/hatching.js",
+	} {
+		if strings.Contains(string(js), gone) {
+			t.Errorf("settings.js still has %s: it is %s now", gone, owner)
+		}
+	}
+	if !strings.Contains(string(js), "router.add('agent', agentPage.route);") {
+		t.Errorf("settings.js doesn't register the agent's page with the router as pages/AgentPage.js (agentPage.route)")
 	}
 	for page, view := range map[string]string{"boards": "boardsPage, props: boardsProps", "board": "boardPage, props: boardProps", "newboard": "newBoardPage, props: newBoardProps", "flash": "flashPage, props: flashProps"} {
 		if !regexp.MustCompile(`router\.add\('` + page + `', \{\s*body: '(` + page + `|newboard)-body', view: ` + view + `,`).Match(js) {

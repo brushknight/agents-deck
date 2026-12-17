@@ -5,40 +5,32 @@
 import { setSkew, rel } from './rules/clock.js';
 import { devBoard } from './rules/boards.js';
 import { say, pct } from './rules/formats.js';
-import { poseOf } from './rules/look.js';
-import { heartSVG } from './art/hearts.js';
-import { petKind, levelAt, STAGES, STAGE_NAMES, STAGE_LEVEL, MOOD_NAMES, MAX_HEARTS } from './rules/levels.js';
-import { h, sv, put, svgNode, swap } from './atoms/dom.js';
+import { h, swap } from './atoms/dom.js';
 import { icon } from './atoms/icon.js';
-import { petNode, setPet as drawPet, critter, projectFace } from './atoms/sprite.js';
+import { critter, projectFace } from './atoms/sprite.js';
 import { setFace as drawFace } from './atoms/AgentFace.js';
 import { Button } from './atoms/Button.js';
-import { PageHead } from './atoms/PageHead.js';
 import { BoardScreen } from './atoms/BoardScreen.js';
-import { Note } from './atoms/Note.js';
-import { tgDat, tgActs } from './atoms/tgParts.js';
-import { radioKeys } from './molecules/ChoiceGroup.js';
-import { SettingRow } from './molecules/SettingRow.js';
+import { tgDat } from './atoms/tgParts.js';
 import { WifiForm } from './molecules/WifiForm.js';
 import { ErrorBox } from './molecules/ErrorBox.js';
-import { MenuButton } from './molecules/MenuButton.js';
 import { Card } from './molecules/Card.js';
 import { SetupSteps } from './molecules/SetupSteps.js';
-import { agentName, asksYou, outUntil } from './rules/agent.js';
+import { asksYou } from './rules/agent.js';
 import { plural } from './rules/words.js';
 import { visibleLimits, limitsOf as limitsOfIn } from './rules/limits.js';
 import { boardsWaiting, updatesReady } from './rules/ready.js';
-import { SPOTS, bySlot as bySlotOf, pageOf } from './rules/deckPages.js';
+import { SPOTS, bySlot as bySlotOf } from './rules/deckPages.js';
 import { hasProjects as hasProjectsIn } from './rules/projectGroups.js';
 import { hhmm, whenAt, whenShort } from './rules/time.js';
 import {
-  tgBridgesOf, tgAgentIn, tgNameIn, tgNameCapIn, tgEndedIn, tgOpenIn, tgBot, tgUser, tgChatName, tgKind, tgChatKey, tgTries, tgWho,
+  tgBridgesOf, tgAgentIn, tgNameCapIn, tgEndedIn, tgBot, tgChatName, tgKind, tgChatKey, tgTries, tgWho,
 } from './rules/telegram.js';
 import { MAX_FILE, firmwareOffers } from './rules/firmware.js';
-import { AgentDetails } from './organisms/AgentDetails.js';
 import { MiniDeck } from './organisms/MiniDeck.js';
-import { NeedsYouList } from './organisms/NeedsYouList.js';
 import { HomePage } from './pages/HomePage.js';
+import { AgentPage } from './pages/AgentPage.js';
+import { Hatching } from './pages/hatching.js';
 import { KitPage } from './pages/KitPage.js';
 import { GeneralPage } from './pages/GeneralPage.js';
 import { UpdatesPage } from './pages/UpdatesPage.js';
@@ -55,6 +47,7 @@ import { FlashPage } from './pages/FlashPage.js';
 import { MapPage } from './pages/MapPage.js';
 import { Router, parseHash } from './pages/router.js';
 import { Sidebar } from './templates/Sidebar.js';
+import { AgentSidebar } from './templates/AgentSidebar.js';
 import { PageFrame } from './templates/PageFrame.js';
 import { Toasts } from './templates/Toasts.js';
 import { SessionEnded } from './templates/SessionEnded.js';
@@ -205,14 +198,6 @@ const copied = async (text, what = 'Copied') => toast(await copyText(text) ? wha
 // The page's building blocks are components now (atoms/, molecules/); these
 // keep the page's short calls to them.
 const btn = (text, onclick, cls = '', attrs = {}) => Button({ text, onClick: onclick, cls, attrs }).el;
-// head: the page's eyebrow and headline (the headline may end in an
-// orange italic word).
-const head = (eyebrow, title, em) => PageHead({ eyebrow, title, em }).el;
-// row: a line in a block (molecules/SettingRow.js).
-const row = (title, meta, right, opts = {}) => SettingRow({ title, meta, right, ...opts }).el;
-
-const note = (text, cls = '') => Note({ text, cls }).el;
-
 // errorBox: a page that couldn't load (molecules/ErrorBox.js).
 const errorBox = (msg, retry) => ErrorBox({ message: msg, onRetry: retry }).el;
 
@@ -371,32 +356,15 @@ function setFolded(on) {
 // has read and the browser it may not touch itself: the window's size, the
 // address, and what this browser remembers for Home.
 
-// setPet: the pet atom, with the burst of an egg you are watching hatch.
-// setFace: an agent's small face (atoms/AgentFace.js), with the same burst.
-const hatchFx = (a) => ({ hatching: Date.now() < (hatching.get(a.id) || 0), born: Date.now() < (bornUntil.get(a.id) || 0) });
-const setPet = (el, a, more = {}) => drawPet(el, a, { ...hatchFx(a), ...more });
+// setFace: an agent's small face (atoms/AgentFace.js), with the burst of
+// an egg you are watching hatch (pages/hatching.js).
+const hatch = Hatching({
+  visible: () => document.visibilityState === 'visible',
+  toast: (msg, bad) => toast(msg, bad),
+  after: async () => { await load('state'); updateDeck(); },
+});
+const hatchFx = (a) => hatch.fx(a);
 const setFace = (el, a, pose) => drawFace(el, a, pose, hatchFx(a));
-
-// Hatching you witness: an egg that has eaten enough waits, ready, until you
-// open its agent or its pet. Then it bursts (1.4 s) and the service hatches
-// it; every screen sees the new pet. hatching: id → when the burst ends (0
-// once asked, until the state shows it hatched); bornUntil: the pop-in.
-const hatching = new Map();
-const bornUntil = new Map();
-const HATCH_MS = 1400;
-function seeHatch(a) {
-  if (!a?.pet?.ready || hatching.has(a.id) || document.visibilityState !== 'visible') return;
-  hatching.set(a.id, Date.now() + HATCH_MS);
-  setTimeout(async () => {
-    hatching.set(a.id, 0);
-    try {
-      await commands.petHatch(a.id);
-      bornUntil.set(a.id, Date.now() + 1500);
-    } catch (ex) { if (ex.status !== 409 && ex.status !== 401) toast(ex.message, true); }
-    await load('state');
-    updateDeck();
-  }, HATCH_MS);
-}
 
 const HOME_PREF = 'settings.home';
 const bySlot = () => bySlotOf(agentsList());
@@ -435,274 +403,58 @@ function updateDeck() {
   home.update();
   return undefined;
 }
-// ---- an agent: its details, on its page and in the sidebar -----------------------------------
+// ---- an agent: its page, and the sidebar beside Home and the map ---------------------------
 //
-// One organism, AgentDetails (organisms/AgentDetails.js): narrow in the
-// sidebar beside Home and over the map, wide on the agent's page. The page
-// reads (the agent, its queue, its usage) and passes them down, with the
-// commands as functions.
+// One organism, AgentDetails: narrow in the sidebar (templates/AgentSidebar.js),
+// wide on the agent's page (pages/AgentPage.js), which hands both what they
+// draw an agent from. What stays here is the browser: the address.
 
-let agentView = null; // { id, details, side, crumbs, back, tg }
-// The answers on their way, kept here so a redraw and the other view of the
-// agent (the sidebar, its page) show them: prompt id -> { key, status }.
-const sending = new Map();
-
-// queueOf: an agent's queued prompts. They are read again when the count,
-// its status or the CPU guard changes; the details redraw when they come.
-const queues = new Map(); // id -> { sig, items, error }
-function queueOf(a) {
-  const sig = `${a.queued || 0}|${a.status}|${a.statusSince || ''}|${S.system?.cpu?.hold ? 'held' : ''}`;
-  let q = queues.get(a.id);
-  if (q && q.sig === sig) return q;
-  q = { sig, items: a.queued ? q?.items || [] : [], error: '' };
-  queues.set(a.id, q);
-  if (a.queued) {
-    queries.agentQueue(a.id).then((r) => { if (queues.get(a.id) === q) { q.items = r?.queue || []; redrawAgent(); } },
-      (ex) => { if (ex.status !== 401 && queues.get(a.id) === q) { q.error = `Queued prompts: ${ex.message}`; redrawAgent(); } });
-  }
-  return q;
-}
-const redrawAgent = () => { syncBar(); if (S.page === 'agent') updateAgent(); };
-
-// agentCmd: what the details may do with an agent.
-function agentCmd(a) {
-  const reload = async () => { await load('state'); updateDeck(); };
-  return {
-    focus: () => commands.agentFocus(a.id),
-    resume: () => commands.agentResume(a.id),
-    interrupt: () => commands.agentInterrupt(a.id),
-    answer: (promptId, key) => commands.agentAnswer(a.id, promptId, key),
-    prompt: async (body) => { const r = await commands.agentPrompt(a.id, body); if (r?.status === 'queued') await reload(); return r; },
-    cancelQueued: async (it) => {
-      let gone = false;
-      try {
-        await commands.queueCancel(a.id, it.id);
-      } catch (ex) {
-        if (ex.status !== 404) throw ex;
-        gone = true;
-      }
-      queues.delete(a.id);
-      await reload();
-      return gone;
-    },
-    releaseQueue: (el) => cpuRelease(el),
-    handoff: (account) => commands.agentHandoff(a.id, account),
-    dismiss: () => commands.agentDismiss(a.id),
-    hat: async (body) => { await commands.agentHat(a.id, body); await reload(); },
-    // From the page, its pet opens in the sidebar over Home.
-    openPet: () => { if (S.page === 'agent') { pendingPet = a.id; location.hash = `#home/${encodeURIComponent(a.id)}`; } else openPet(true); },
-    close: closeBar,
-  };
-}
-
-// detailsProps: what AgentDetails draws an agent from.
-const detailsProps = (a, wide) => ({
-  agent: a, wide, accounts: S.accounts || [], queue: queueOf(a), held: !!S.system?.cpu?.hold, machine: machine(),
-  limits: limitsOf(a), outUntil: outUntil(a), panel: !!S.panel, ...hatchFx(a),
-  sent: a.waiting ? sending.get(a.waiting.id) : null, onSending: (id, s) => { if (s) sending.set(id, s); else sending.delete(id); }, cmd: agentCmd(a),
-  telegram: wide ? agentView?.tg : null, fullHref: `#agent/${encodeURIComponent(a.id)}`,
+const agentPage = AgentPage({
+  store: S,
+  agents: agentsList,
+  order: () => bySlot(),
+  fx: (a) => hatchFx(a),
+  machine: () => machine(),
+  limits: (a) => limitsOf(a),
+  load: (what) => load(what),
+  reload: async () => { await load('state'); updateDeck(); },
+  redraw: () => draw(true),
+  syncBar: () => syncBar(),
+  releaseQueue: () => cpuRelease(null),
+  // From the page, its pet opens in the sidebar over Home.
+  openPet: (a) => { if (S.page === 'agent') { agentBar.askPet(a.id); location.hash = `#home/${encodeURIComponent(a.id)}`; } else agentBar.openPet(true); },
+  close: () => closeBar(),
+  busy: (el, fn, okMsg) => busy(el, fn, okMsg),
+  go: (hash) => { location.hash = hash; },
 });
-
-// miniDeck: the deck in small, beside an agent: its page, the agent
-// outlined (organisms/MiniDeck.js).
-const miniDeck = (page, cur, landing) => MiniDeck({ agents: agentsList(), page, current: cur, landing, fx: hatchFx }).el;
-
-// The agent's page: AgentDetails wide, and beside it the deck in small and
-// who else needs you. Over it: back to the deck, and the agents before and
-// after (among the waiting ones while this one waits).
-function drawAgent() {
-  const a = agentsList().find((x) => x.id === S.arg);
-  agentView = null;
-  const back = h('a', { class: 'btn link', href: '#home', 'data-k': 'deck-back' }, icon('back', 14), 'Deck');
-  if (!a) return [h('div', { class: 'crumbs' }, back), head('Deck', 'This agent isn\'t on the deck', 'any more.'), note('It ended or was removed.')];
-  const side = h('div', { class: 'agentside' });
-  const crumbs = h('div', { class: 'crumbs' });
-  const tg = h('div', { class: 'blk tgherewrap', hidden: true });
-  agentView = { id: a.id, details: null, side, crumbs, back, tg };
-  fillAgent();
-  return [crumbs, h('div', { class: 'deckrow agentrow' }, agentView.details.el, side)];
-}
-
-function updateAgent() {
-  if (!agentView || !agentView.details.el.isConnected) return;
-  if (!agentsList().some((x) => x.id === agentView.id)) { draw(true); return; }
-  fillAgent();
-}
-
-function fillAgent() {
-  const a = agentsList().find((x) => x.id === agentView.id);
-  const list = a.status === 'waiting' ? agentsList().filter((x) => x.status === 'waiting') : bySlot();
-  const i = list.findIndex((x) => x.id === a.id);
-  const step = (d) => list[(i + d + list.length) % list.length];
-  const nav = (d, label, path) => h('a', { class: 'ico', href: `#agent/${encodeURIComponent(step(d).id)}`, 'aria-label': label }, sv('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'aria-hidden': 'true' }, sv('path', { d: path })));
-  put(agentView.crumbs, agentView.back, h('span', { class: 'kl' }, `/ ${agentName(a)}`), h('span', { class: 'sp' }),
-    list.length > 1 ? nav(-1, 'Previous agent', 'M14.5 5.5L8 12l6.5 6.5') : null,
-    h('span', { class: 'sub' }, `${i + 1} of ${list.length}${a.status === 'waiting' ? ' waiting' : ''}`),
-    list.length > 1 ? nav(1, 'Next agent', 'M9.5 5.5L16 12l-6.5 6.5') : null);
-  const page = pageOf(a);
-  const others = agentsList().filter((x) => asksYou(x) && x.id !== a.id);
-  put(agentView.side, h('span', { class: 'kl' }, 'The deck'), miniDeck(page, a.id),
-    others.length ? NeedsYouList({ title: a.status === 'waiting' ? 'Next waiting' : 'Needs you', agents: others, max: 4, href: (x) => `#${S.page === 'home' ? 'home' : 'agent'}/${encodeURIComponent(x.id)}`, fx: hatchFx }).el : null);
-  const props = detailsProps(a, true);
-  if (agentView.details) agentView.details.update(props); else agentView.details = AgentDetails(props);
-  tgHere(agentView.tg, a);
-}
-
-// ---- the sidebar: an agent beside the deck ----------------------------------------------------
-//
-// A tile on Home opens its agent in an orange column on the right (#home/<id>);
-// the deck (or Panel view) gives it room. AgentDetails, narrow: the same
-// answers, prompt box and queue as the agent's page; Full page ↗ has the rest.
-
-let bar = null; // { el, body, pane, id, details, pet, petSig }
-let pendingPet = ''; // the agent's page asked for its pet: open it with the sidebar
-
-function barEl() {
-  if (bar) return bar;
-  const body = h('div', { class: 'abbody' });
-  const pane = h('section', { class: 'abpane', 'aria-label': 'Its pet' });
-  const el = h('aside', { class: 'agentbar', id: 'agentbar', 'aria-label': 'Agent', 'aria-hidden': 'true', inert: '' }, h('div', { class: 'abin' }, body, pane));
-  document.body.append(el);
-  bar = { el, body, pane, id: '', details: null, pet: '', petSig: '' };
-  return bar;
-}
+const updateAgent = () => agentPage.update();
 
 // barPage: the page the sidebar is open over (Home or the map), or '' when it is closed.
 const barPage = () => ((S.page === 'home' || S.page === 'map') && S.arg ? S.page : '');
 function closeBar() { const p = barPage(); if (p) location.hash = `#${p}`; }
 
-// openPet shows the agent's pet in the sidebar, widened over the deck, or
-// goes back to the chat. Nothing opens it but you.
-function openPet(on) {
-  const b = barEl();
-  b.pet = on ? b.id : '';
-  b.petSig = '';
-  syncBar();
-  if (on) b.pane.querySelector('[data-k="pet-back"]')?.focus({ preventScroll: true });
-  else b.details?.focusPet();
-}
-const petOpen = () => !!bar?.pet && bar.pet === bar.id && bar.el.classList.contains('petv');
-
-// fillPet draws the pet's view across the widened sidebar: the pet big on a
-// square stage, beside it its name, what it is and its level bar with the
-// numbers; then its numbers in a row, the stages it grows through and what
-// comes next.
-function fillPet(pane, a) {
-  const p = a.pet;
-  const hatch = Date.now() < (hatching.get(a.id) || 0), born = Date.now() < (bornUntil.get(a.id) || 0);
-  const sig = JSON.stringify([p, a.hat, poseOf(a), a.id, hatch, born, !!S.panel]);
-  if (bar.petSig === sig) return;
-  bar.petSig = sig;
-  const mystery = !p.hat && (p.level || 0) < 5;
-  const big = h('span', { class: 'spr pet' });
-  setPet(big, a, { mystery });
-  const lv = p.level || 0;
-  const egg = p.stage === 'egg';
-  const from = egg ? 0 : (p.levelFrom ?? levelAt(lv, p)), to = p.nextAt || levelAt(lv + 1, p);
-  const pct = Math.max(0, Math.min(100, Math.round(((p.ate - from) / Math.max(1, to - from)) * 100)));
-  const left = Math.max(0, to - p.ate);
-  const N = (n) => Math.round(n).toLocaleString();
-  const hatched = p.hatchedAt ? new Date(p.hatchedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
-  const stat = (name, cls, value, sub, extra) => h('div', { class: `pvstat ${cls}` }, h('span', { class: 'pvk' }, name), h('b', { class: 'pvv' }, value), extra || null, h('span', { class: 'pvs' }, sub));
-  const hearts = h('span', { class: 'pvhearts' });
-  for (let i = 0; i < MAX_HEARTS; i++) hearts.append(svgNode(heartSVG(i < (p.hearts || 0))));
-  // The level bar: where this level started, the tokens now, the next level.
-  const level = h('div', { class: 'pvlevel' },
-    h('div', { class: 'pvlh' },
-      h('span', { class: 'pvk' }, egg ? (p.ready ? 'Ready to hatch' : 'Until it hatches') : `Level ${lv} → ${lv + 1}`),
-      h('b', { class: 'pvpct' }, `${pct}%`)),
-    h('span', { class: 'petbar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct),
-      'aria-label': egg ? 'Food until it hatches' : `Food to level ${lv + 1}` }, barFill(pct)),
-    h('div', { class: 'pvnums' },
-      h('span', {}, h('b', {}, N(p.ate)), ' tokens now'),
-      h('span', { class: 'r' }, h('b', {}, N(to)), egg ? ' to hatch' : ` for level ${lv + 1}`)),
-    h('span', { class: 'pvleft' }, egg && p.ready ? (hatch ? 'Hatching…' : 'It hatches now that you are here.') : `${N(left)} tokens to go${egg ? '' : `, from ${N(from)} where level ${lv} began`}`));
-  const at = STAGES.indexOf(p.stage);
-  // Each stage as this pet looks there: its own hat from a kid on, its aura
-  // from strong on; the "?" of a hat not found yet only on the stage it is
-  // at. Stages not reached are dark shapes.
-  const small = (stage, sil, here) => {
-    const s2 = h('span', { class: 'spr pet' });
-    s2.append(petNode({ stage, mood: 'fed', ate: stage === 'egg' ? p.ate : 0, ready: stage === 'egg' && p.ready, hat: sil ? null : p.hat },
-      { hat: a.hat, still: true, glow: !sil, sil, mystery: here && !p.hat && lv < 5 }).node);
-    return s2;
-  };
-  const growth = h('ol', { class: 'pvgrow' }, STAGES.map((st, i) =>
-    h('li', { class: i === at ? 'on' : i > at ? 'off' : '', 'aria-current': i === at ? 'step' : null },
-      h('span', { class: 'pvst' }, small(st, i > at ? '#3B3A36' : '', i === at)),
-      h('span', { class: 'pvsn' }, STAGE_NAMES[st]), h('span', { class: 'pvsl' }, i > at ? `level ${STAGE_LEVEL[st]}` : i === at ? 'now' : 'done'))));
-  const next = STAGES[at + 1];
-  const nextAt = next ? levelAt(STAGE_LEVEL[next], p) : 0;
-  const nextEl = next
-    ? h('div', { class: 'pvnext' }, h('span', { class: 'pvst' }, small(next, '#55524B')), h('div', {},
-      h('span', { class: 'pvk' }, `Next · level ${STAGE_LEVEL[next]}`), h('b', {}, next === 'baby' ? 'It hatches' : `${STAGE_NAMES[next]}${next === 'kid' ? ': its hat shows' : STAGE_LEVEL[next] >= 20 ? ': a new glow' : ''}`),
-      h('span', { class: 'pvs' }, `at ${N(nextAt)} tokens eaten, ${N(Math.max(0, nextAt - p.ate))} to go`)))
-    : h('div', { class: 'pvnext' }, h('div', {}, h('span', { class: 'pvk' }, 'Next'), h('b', {}, 'Every stage reached'), h('span', { class: 'pvs' }, 'Levels go on: there is no top.')));
-  const hatName = p.hat ? `${p.hat.color} ${p.hat.shape}` : '?';
-  put(pane,
-    h('div', { class: 'pvhd' },
-      h('button', { type: 'button', class: 'pvback', 'data-k': 'pet-back', onclick: () => openPet(false) }, icon('back', 14, 2.2), 'Back to the chat'),
-      h('span', { class: 'pvt' }, `${agentName(a)} · its pet`),
-      h('button', { type: 'button', class: 'abx', 'aria-label': 'Close (Esc closes the pet)', title: 'Close', onclick: closeBar }, icon('x', 16, 2.2))),
-    h('div', { class: 'pvbd' },
-      S.panel ? h('div', { class: 'pvacts' }, h('button', { type: 'button', class: 'btn sm sq', 'data-k': 'pet-back-sq', 'aria-label': 'Back to the agent', title: 'Back to the agent', onclick: () => openPet(false) }, icon('back', 14, 2.2))) : null,
-      h('div', { class: 'pvtop' },
-        h('div', { class: 'pvbox' }, big),
-        h('div', { class: 'petid' },
-          h('div', { class: 'pvinfo' },
-            h('h2', { class: 'serif pvname' }, agentName(a)), // its agent's name: pets' own names aren't shown for now
-            h('span', { class: 'pvkind' }, `${petKind(p)} · level ${lv}`),
-            h('span', { class: 'pvline dim' }, hatched ? `Hatched ${hatched}` : p.ready ? 'Ready to hatch' : `Hatches at ${N(to)} tokens`)),
-          level)),
-      h('div', { class: 'pvstats' },
-        stat('Strength', 'hp', `${p.hearts || 0} of ${MAX_HEARTS}`, MOOD_NAMES[p.mood] || p.mood || '', hearts),
-        stat('Ate', 'ate', N(p.ate), 'tokens, input and output, all time'),
-        stat('Hat', 'hat', hatName, p.hat ? 'found when it hatched' : 'a surprise: it shows at level 5'),
-        stat('Hatched', 'age', hatched || 'not yet', hatched ? `on ${agentName(a)}` : p.ready ? 'open its agent to see it' : `at ${N(to)} tokens`)),
-      h('div', { class: 'pvsec' }, h('span', { class: 'pvk' }, 'Growth'), growth),
-      nextEl));
-}
-const barFill = (pct) => { const i = h('i', {}); i.style.width = `${pct}%`; return i; };
+const agentBar = AgentSidebar({
+  details: (a) => agentPage.detailsProps(a, false),
+  fx: (a) => hatchFx(a),
+  see: (a) => hatch.see(a),
+  panel: () => !!S.panel,
+  close: () => closeBar(),
+  resync: () => syncBar(),
+  fitDeck: (open) => fitDeck(open),
+  fitPanel: () => fitPanel(),
+});
 
 // syncBar opens, fills or closes the sidebar for the page and the state.
 function syncBar() {
-  const b = barEl();
   const want = barPage() ? S.arg : '';
   const a = want ? agentsList().find((x) => x.id === want) : null;
   if (want && !a && S.state) { history.replaceState(null, '', `#${S.page}`); S.arg = ''; } // it ended
-  const open = !!a;
-  document.documentElement.classList.toggle('barred', open);
-  b.el.setAttribute('aria-hidden', open ? 'false' : 'true');
-  b.el.inert = !open;
-  fitDeck(open);
-  if (!a) { b.id = ''; b.pet = ''; b.el.classList.remove('petv'); return; } // the last agent stays while it slides out
-  if (pendingPet) { if (pendingPet === a.id) b.pet = a.id; pendingPet = ''; }
-  if (b.pet && b.pet !== a.id) b.pet = ''; // another agent: its chat
-  if (!a.pet?.ready && hatching.get(a.id) === 0) hatching.delete(a.id); // it hatched
-  seeHatch(a); // you see its sidebar: a ready egg hatches
-  const props = detailsProps(a, false);
-  if (b.id !== a.id) {
-    // another agent, or opened again: drawn afresh, from the top
-    const hadFocus = b.body.contains(document.activeElement) && document.activeElement.tagName !== 'INPUT';
-    b.id = a.id;
-    b.details = AgentDetails(props);
-    b.body.replaceWith(b.details.el);
-    b.body = b.details.el;
-    b.el.querySelector('.abin').scrollTop = 0;
-    if (hadFocus) b.details.focus();
-  } else b.details.update(props);
-  const pet = !!b.pet && !!a.pet; // pets turned off: back to the chat
-  b.el.classList.toggle('petv', pet);
-  b.body.hidden = pet;
-  b.pane.hidden = !pet;
-  if (pet) fillPet(b.pane, a);
-  fitPanel();
-  fitDeck(open); // again, now that it is the chat or the pet: back to the chat scales the deck back at once
+  agentBar.sync(a);
 }
 
 // fitDeck: Home's deck keeps clear of the sidebar (pages/HomePage.js);
 // fitPanel: Panel view's screen fits the window.
-const fitDeck = (open) => home.fitDeck(open, () => barEl().el.classList.contains('petv'));
+const fitDeck = (open) => home.fitDeck(open, () => agentBar.el().classList.contains('petv'));
 const fitPanel = () => home.fitPanel();
 window.addEventListener('resize', () => { fitDeck(document.documentElement.classList.contains('barred')); fitPanel(); });
 
@@ -717,6 +469,8 @@ function barStep(d) {
 // ---- start an agent, in a project -------------------------------------------------------------
 
 // The page itself is pages/StartPage.js; this is what it reads and does.
+// miniDeck: the deck in small, where the new agent lands (organisms/MiniDeck.js).
+const miniDeck = (page, cur, landing) => MiniDeck({ agents: agentsList(), page, current: cur, landing, fx: hatchFx }).el;
 const startPage = StartPage({ el: document.getElementById('start-body') });
 const startProps = () => ({
   arg: S.arg, projects: S.projects, accounts: S.agents?.accounts || [], live: S.live, spots: SPOTS,
@@ -1116,14 +870,11 @@ const mapPage = MapPage({
 
 const tgBridges = () => tgBridgesOf(S.telegram);
 const tgAgent = (id) => tgAgentIn(agentsList(), id);
-const tgName = (id) => tgNameIn(agentsList(), S.telegram, id);
 const tgNameCap = (id) => tgNameCapIn(agentsList(), S.telegram, id);
 const tgEnded = (b) => tgEndedIn(agentsList(), b);
-const tgOpen = (b) => tgOpenIn(agentsList(), b);
 
-// tgMenuBtn: the Linked button and its menu (molecules/MenuButton.js);
-// S.tg.menu is the one open.
-const tgMenuBtn = (key, label, items) => MenuButton({ key, label, items, getOpen: () => S.tg.menu, setOpen: (k) => { S.tg.menu = k; } }).el;
+// The open Linked menu (molecules/MenuButton.js) is S.tg.menu: a click
+// elsewhere or Esc closes it.
 document.addEventListener('click', (e) => {
   if (!S.tg?.menu || e.target.closest?.('.tgmenu')) return;
   S.tg.menu = '';
@@ -1171,68 +922,8 @@ const telegramProps = () => ({
   drawFace: setFace, busy, reload: loadAll, redraw: draw, copy: copied, retry: () => refresh(true),
 });
 
-// ---- Telegram on an agent's page and on Home -------------------------------------------------
-
-// tgHere: the agent page's Telegram row, in TG-02's four states: linked
-// here; no bot sends here; picking the bridge; and the confirm that names
-// both agents when the bot moves.
-const tgPaired = () => tgBridges().filter((b) => b.on && b.userId);
-function tgHere(holder, a) {
-  const list = tgPaired();
-  const st = S.tg.here?.id === a.id ? S.tg.here : null;
-  const key = JSON.stringify([a.id, a.status, list.map((b) => [b.id, b.agent, b.bot, b.userName]), st, S.tg.menu.startsWith('tg-here:') ? S.tg.menu : '']);
-  if (holder.dataset.key === key) return;
-  holder.dataset.key = key;
-  const set = (v) => { S.tg.here = v ? { id: a.id, ...v } : null; tgHere(holder, agentsList().find((x) => x.id === a.id) || a); };
-  if (!list.length || a.status === 'exited') { holder.replaceChildren(); holder.hidden = true; return; }
-  holder.hidden = false;
-  const here = list.find((b) => b.agent === a.id);
-  const link = async (b, el) => {
-    const r = await busy(el, () => commands.telegram('link', { bridge: b.id, agent: a.id }), (x) => `${tgBot(b)} → ${agentName(a)}${x.delivered ? `: ${plural(x.delivered, 'held batch', 'held batches')} delivered` : ''}`);
-    if (r) { await load('telegram'); set(null); }
-  };
-  const pickBridge = (b, el) => (b.agent && tgOpen(b) ? set({ mode: 'confirm', bridge: b.id }) : link(b, el));
-  let kids;
-  if (st?.mode === 'confirm') {
-    const b = list.find((x) => x.id === st.bridge);
-    if (!b) { set(null); return; }
-    kids = h('div', { class: 'tgherebox' }, h('span', { class: 'eyebrow acc2' }, `Link ${tgBot(b)} here?`),
-      h('p', { class: 'txt' }, `${tgBot(b)} sends to `, h('b', { class: 'mono w' }, tgName(b.agent)), ` now. After this, what ${tgUser(b)} sends goes to ${agentName(a)} instead. Nothing already sent moves.`),
-      tgActs(btn(`Keep ${tgName(b.agent)}`, () => set(null), '', { 'data-k': 'tg-keep' }), btn('Link here', (e) => link(b, e.currentTarget), 'p', { 'data-k': 'tg-here-yes' })));
-  } else if (st?.mode === 'unlink' && here) {
-    kids = h('div', { class: 'tgherebox' }, h('span', { class: 'eyebrow acc2' }, 'Unlink'),
-      h('p', { class: 'txt' }, `Unlink ${tgBot(here)} from ${agentName(a)}? The bot stays paired. Until you link it again, what ${tgUser(here)} sends is held and the bot says so.`),
-      tgActs(btn('Keep it', () => set(null), '', { 'data-k': 'tg-keep' }), btn('Unlink', async (e) => {
-        if (await busy(e.currentTarget, () => commands.telegram('unlink', { bridge: here.id }), `${tgBot(here)} unlinked`)) { await load('telegram'); set(null); }
-      }, 'd', { 'data-k': 'tg-unlink-yes' })));
-  } else if (st?.mode === 'pick') {
-    const group = h('div', { class: 'opts', role: 'radiogroup', 'aria-label': 'Bridge' });
-    list.forEach((b, i) => group.append(h('button', {
-      type: 'button', class: 'opt p', role: 'radio', 'aria-checked': i ? 'false' : 'true', tabindex: i ? '-1' : '0', 'data-k': `tg-bridge:${b.id}`,
-      onclick: (e) => pickBridge(b, e.currentTarget), onkeydown: (e) => radioKeys(e, group, null),
-    }, h('span', { class: 'k' }, String(i + 1)), h('span', {}, tgBot(b)), h('span', { class: 'h' }, b.agent ? `now → ${tgName(b.agent)}` : 'not linked'))));
-    kids = h('div', { class: 'tgherebox tight' },
-      h('div', { class: 'tgline' }, h('span', { class: 'eyebrow mut' }, 'Link Telegram here · pick a bridge'),
-        h('button', { type: 'button', class: 'btn link mut small sp', 'data-k': 'tg-here-cancel', onclick: () => set(null) }, 'Cancel')),
-      group,
-      h('div', { class: 'tgslot sm', 'aria-disabled': 'true' }, h('span', {}, '+ another bot'), h('span', { class: 'sub' }, 'later')));
-  } else if (here) {
-    kids = row(`${tgBot(here)} sends here`, `What ${tgUser(here)} sends arrives as one prompt per burst.`,
-      tgMenuBtn(`tg-here:${here.id}`, `Linked · ${tgBot(here)}`, [
-        { text: 'Link to another agent…', run: () => { Object.assign(S.tg, { relink: here.id, all: false, step: 0 }); location.hash = '#telegram'; } },
-        { text: `Open ${tgBot(here)}`, href: '#telegram' },
-        { text: 'Unlink', bad: true, run: () => set({ mode: 'unlink' }) },
-      ]), { name: true, cls: 'tghere', pic: h('span', { class: 'ico acc' }, icon('send', 16, 1.8)) });
-  } else {
-    const b = list[0];
-    kids = row('No bot sends here', list.length > 1 ? `${plural(list.length, 'bot')} send to other agents.` : b.agent ? `${tgBot(b)} sends to ${tgName(b.agent)} now.` : `${tgBot(b)} isn't linked to an agent.`,
-      h('button', { type: 'button', class: 'btn sm', 'data-k': 'tg-here', onclick: () => set({ mode: 'pick' }) }, icon('link', 16, 1.8), 'Link Telegram here'),
-      { name: true, cls: 'tghere', pic: h('span', { class: 'ico' }, icon('send', 16, 1.8)) });
-  }
-  holder.replaceChildren(kids);
-  const focus = holder.querySelector('[data-k="tg-here-yes"], [data-k^="tg-bridge:"], [data-k="tg-unlink-yes"]');
-  if (st && focus) focus.focus({ preventScroll: true });
-}
+// ---- Telegram on Home ------------------------------------------------------------------------
+// (Telegram here, on an agent's page, is pages/AgentPage.js's.)
 
 // tgHeldCards: Home's Ready for you: a bridge holding messages. Home only
 // offers to link them; dropping is on the Telegram page.
@@ -1256,7 +947,7 @@ const router = Router({ frame, sidebar });
 const BOARD_READS = { needs: ['devices', 'ports', 'settings'], extras: ['bt', 'btBoards', 'jobList'] };
 router.add('home', home.route);
 router.add('map', mapPage.route);
-router.add('agent', { body: 'agent-body', draw: drawAgent, needs: ['state'], extras: ['accounts', 'telegram'], nav: 'home', top: false, back: '#home' });
+router.add('agent', agentPage.route);
 router.add('start', { body: 'start-body', view: startPage, props: startProps, needs: ['projects', 'agents', 'state', 'live'], nav: 'home', top: false, back: '#home' });
 router.add('general', { body: 'general-body', view: generalPage, props: generalProps, needs: ['settings'], still: true });
 router.add('agents', { body: 'agents-body', view: agentsPage, props: agentsProps, needs: ['agents', 'live', 'settings'], extras: ['mcp', 'projects', 'state', 'cpu', 'system'] });
@@ -1309,8 +1000,8 @@ async function route(initial) {
     const opening = !S.arg && arg;
     S.arg = arg;
     if (S.panel) home.updatePanel(); else updateDeck();
-    if (opening) bar?.details?.focus();
-    else if (!arg) document.querySelector(`.tile[data-id="${CSS.escape(bar?.id || '')}"]`)?.focus({ preventScroll: true });
+    if (opening) agentBar.details()?.focus();
+    else if (!arg) document.querySelector(`.tile[data-id="${CSS.escape(agentBar.id())}"]`)?.focus({ preventScroll: true });
     return;
   }
   // On the map the same: the sidebar opens, swaps or closes over it, and the map keeps its place.
@@ -1324,7 +1015,7 @@ async function route(initial) {
   const changed = page !== S.page || arg !== S.arg;
   S.page = page; S.arg = arg;
   if (page === 'newboard' && (!S.nb || S.nb.port !== arg)) S.nb = { port: arg, step: 1, choice: '' };
-  if (changed) { S.open = { wifi: '', rename: '' }; agentsPage.leave(); networkPage.leave(); S.confirmLoginOff = false; agentView = null; Object.assign(S.tg, { menu: '', confirm: null, here: null }); if (page !== 'telegram') S.tg.relink = ''; }
+  if (changed) { S.open = { wifi: '', rename: '' }; agentsPage.leave(); networkPage.leave(); S.confirmLoginOff = false; agentPage.leave(); Object.assign(S.tg, { menu: '', confirm: null, here: null }); if (page !== 'telegram') S.tg.relink = ''; }
   if (page !== 'start') startPage.leave();
   if (page !== 'home') S.panel = false; // Panel view is a way to see Home
   const section = router.show(page, arg);
@@ -1358,7 +1049,7 @@ async function refresh(force) {
   await loadAll(...router.needs(page), ...router.extras(page));
   if (page === 'agents') await agentsPage.loadToday();
   if (page !== S.page) return;
-  if ((page === 'home' && home.deckShown()) || (page === 'agent' && agentView)) updateDeck();
+  if ((page === 'home' && home.deckShown()) || (page === 'agent' && agentPage.shown())) updateDeck();
   else draw(false);
 }
 
@@ -1404,16 +1095,16 @@ document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
   if (e.key === 'Escape') {
-    if (S.page === 'home' && S.arg && petOpen()) { openPet(false); return; } // the pet: back to the chat
-    if (S.page === 'home' && S.arg && (!typing || bar?.el.contains(document.activeElement))) { document.activeElement?.blur(); closeBar(); return; }
+    if (S.page === 'home' && S.arg && agentBar.petOpen()) { agentBar.openPet(false); return; } // the pet: back to the chat
+    if (S.page === 'home' && S.arg && (!typing || agentBar.contains(document.activeElement))) { document.activeElement?.blur(); closeBar(); return; }
     if (home.key(e, typing)) return;
     const back = router.page(S.page)?.back;
     if (back && !typing) location.hash = back;
     return;
   }
   // A digit is taken only while the agent asks: answer says so.
-  if (!typing && S.page === 'agent' && agentView?.details && /^[1-9]$/.test(e.key) && agentView.details.answer(e.key)) e.preventDefault();
-  if (!typing && barPage() && bar?.id && bar.details && /^[1-9]$/.test(e.key) && bar.details.answer(e.key)) e.preventDefault();
+  if (!typing && S.page === 'agent') agentPage.key(e);
+  if (!typing && barPage() && agentBar.id() && agentBar.details() && /^[1-9]$/.test(e.key) && agentBar.details().answer(e.key)) e.preventDefault();
   if (!typing && barPage() && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); barStep(e.key === 'ArrowRight' ? 1 : -1); return; }
   home.key(e, typing);
 });
@@ -1423,10 +1114,10 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.metaKey || e.ctrlKey || e.altKey || barPage() !== 'map' || mapPage.wall()) return;
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
-  if (typing && !bar?.el.contains(document.activeElement)) return;
+  if (typing && !agentBar.contains(document.activeElement)) return;
   if (mapPage.menuOpen()) return; // the map's menu closes first
   e.stopPropagation();
-  if (petOpen()) { openPet(false); return; }
+  if (agentBar.petOpen()) { agentBar.openPet(false); return; }
   closeBar();
 }, true);
 

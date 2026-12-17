@@ -22,6 +22,7 @@ import { Select } from '../atoms/Select.js';
 import { Note } from '../atoms/Note.js';
 import { tgDat } from '../atoms/tgParts.js';
 import { ConnChip } from '../atoms/ConnChip.js';
+import { Hearts } from '../atoms/Hearts.js';
 import { AgentNumbers } from '../molecules/AgentNumbers.js';
 import { LimitRow } from '../molecules/LimitRow.js';
 import { PromptBox } from '../molecules/PromptBox.js';
@@ -140,6 +141,9 @@ function atoms() {
       ConnChip({ device: { online: false } }).el,
       ConnChip({ device: { state: 'waiting' } }).el,
       ConnChip({ device: { state: 'revoked' } }).el)),
+    cell('Hearts: 3 of 4, on orange', h('div', { class: 'kitrow' },
+      Hearts({ cls: 'pvhearts', hearts: 3 }).el,
+      h('span', { class: 'kitorange' }, Hearts({ cls: 'pvhearts', hearts: 1, onOrange: true }).el))),
   );
 }
 
