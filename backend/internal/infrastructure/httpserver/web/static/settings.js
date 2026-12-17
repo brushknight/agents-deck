@@ -5,8 +5,7 @@
 import { setSkew, rel } from './rules/clock.js';
 import { say, pct } from './rules/formats.js';
 import { boardOf, devBoard } from './rules/boards.js';
-import { poseOf, tileClass } from './rules/look.js';
-import { AgentMap, dim, dimDrawing } from './map.js';
+import { poseOf } from './rules/look.js';
 import { heartSVG } from './art/hearts.js';
 import { petKind, levelAt, STAGES, STAGE_NAMES, STAGE_LEVEL, MOOD_NAMES, MAX_HEARTS } from './rules/levels.js';
 import { h, sv, put, svgNode, swap } from './atoms/dom.js';
@@ -30,13 +29,11 @@ import { WifiForm } from './molecules/WifiForm.js';
 import { ErrorBox } from './molecules/ErrorBox.js';
 import { MenuButton } from './molecules/MenuButton.js';
 import { agentName, asksYou, outUntil } from './rules/agent.js';
-import { chipColor } from './atoms/swatch.js';
 import { plural, cap } from './rules/words.js';
 import { visibleLimits, limitsOf as limitsOfIn } from './rules/limits.js';
 import { boardsWaiting, updatesReady } from './rules/ready.js';
 import { SPOTS, bySlot as bySlotOf, pageOf } from './rules/deckPages.js';
 import { hasProjects as hasProjectsIn } from './rules/projectGroups.js';
-import { TERM } from './art/colors.js';
 import { ago, hhmm, whenAt, whenShort } from './rules/time.js';
 import { SCOPES, scopeWords, scopeLower } from './rules/scopes.js';
 import { VIA, VIA_ICON, linkStates } from './rules/links.js';
@@ -44,7 +41,6 @@ import {
   tgBridgesOf, tgAgentIn, tgNameIn, tgNameCapIn, tgEndedIn, tgOpenIn, tgBot, tgUser, tgChatName, tgKind, tgChatKey, tgTries, tgWho,
 } from './rules/telegram.js';
 import { AgentDetails } from './organisms/AgentDetails.js';
-import { AgentTile } from './organisms/AgentTile.js';
 import { MiniDeck } from './organisms/MiniDeck.js';
 import { NeedsYouList } from './organisms/NeedsYouList.js';
 import { HomePage } from './pages/HomePage.js';
@@ -57,12 +53,13 @@ import { AgentsPage } from './pages/AgentsPage.js';
 import { StartPage } from './pages/StartPage.js';
 import { TelegramPage } from './pages/TelegramPage.js';
 import { NetworkPage } from './pages/NetworkPage.js';
+import { MapPage } from './pages/MapPage.js';
 import { Router, parseHash } from './pages/router.js';
 import { Sidebar } from './templates/Sidebar.js';
 import { PageFrame } from './templates/PageFrame.js';
 import { Toasts } from './templates/Toasts.js';
 import { SessionEnded } from './templates/SessionEnded.js';
-import { onClient, api } from './data/client.js'; // api: the map's own writes (map.js) until it moves (UB11)
+import { onClient } from './data/client.js';
 import * as queries from './data/queries.js';
 import * as commands from './data/commands.js';
 import { deckEvents, adminEvents } from './data/events.js';
@@ -1947,75 +1944,27 @@ const troubleshootProps = () => ({
 const aboutPage = AboutPage({ el: document.getElementById('about-body') });
 const aboutProps = () => ({ system: S.system, update: S.update, agents: agentsList(), connected: connOK });
 
-// ---- Map: every agent on one canvas (map.js) ------------------------------------------------
+// ---- Map: every agent on one canvas -------------------------------------------------------------
 
-let mapView = null;
-const mapRoot = h('div', { class: 'mapwrap' });
-const mapTileEls = new Map();
-
-// mapTile: an agent's deck tile for the map, in its look (map.js lookOf). Idle: every colour at
-// half chroma (dim), the drawing's own through dimDrawing; it is drawn again at full colour when
-// the agent wakes.
-function mapTile(a, look) {
-  const props = { agent: a, selected: a.id === S.arg, current: a.id === S.arg && S.page === 'home', fx: hatchFx(a) };
-  let t = mapTileEls.get(a.id);
-  if (!t) { t = AgentTile(props); mapTileEls.set(a.id, t); } else t.update(props);
-  const el = t.el;
-  const half = look === 'half';
-  if ((t.spr.dataset.half || '') !== (half ? t.spr.dataset.pose : '')) {
-    if (!half) {
-      delete t.spr.dataset.pose;
-      t.update(props);
-    } else {
-      const svg = t.spr.querySelector('svg');
-      if (svg) dimDrawing(svg);
-    }
-    t.spr.dataset.half = half ? t.spr.dataset.pose : '';
-  }
-  const chip = tileClass(a) === 'wait' ? TERM : chipColor(a);
-  t.ch.style.background = half ? dim(chip) : chip;
-  return el;
-}
-
-// loadMap asks for the map (the deck gives an agent its spot when it joins; a read changes
-// nothing). A read asked for while another is on its way runs right after it.
-let mapLoading = false;
-let mapNext = false;
-async function loadMap() {
-  if (mapLoading) { mapNext = true; return; }
-  mapLoading = true;
-  try {
-    const m = await queries.deckMap();
-    if (S.page === 'map') mapView?.setData(m);
-  } catch (e) {
-    if (e.status !== 401) toast(`The map didn't load: ${e.message}`, true);
-  } finally {
-    mapLoading = false;
-    if (mapNext) { mapNext = false; loadMap(); }
-  }
-}
-
-// loadMapSoon: once a second at most, however many agents arrive at once.
-let mapSoon = 0;
-function loadMapSoon() {
-  if (mapSoon) return;
-  mapSoon = setTimeout(() => { mapSoon = 0; loadMap(); }, 1000);
-}
-
-function drawMap() {
-  if (!mapView) {
-    mapView = new AgentMap(mapRoot, {
-      tile: mapTile, agents: agentsList, api, toast, hasProjects, reload: loadMapSoon,
-      // An agent's sidebar opens over the map, on the right; the wall only watches.
-      open: (id) => { if (!mapView?.wall && S.page === 'map') location.hash = `#map/${encodeURIComponent(id)}`; },
-      wall: (on) => { if (on && barPage() === 'map') closeBar(); },
-    });
-  }
-  if (S.arg && !mapView.sel.has(S.arg)) mapView.select([S.arg], false); // #map/<id>: its tile selected, its sidebar open
-  loadMap();
-  mapView.render();
-  return mapRoot;
-}
+// The page itself is pages/MapPage.js (the map: organisms/AgentMap.js); this
+// is the browser it may not touch.
+const mapPage = MapPage({
+  store: S,
+  agents: agentsList,
+  hasProjects: () => hasProjects(),
+  fx: (a) => hatchFx(a),
+  toast: (msg, bad) => toast(msg, bad),
+  go: (hash) => { location.hash = hash; },
+  onWall: (on) => { if (on && barPage() === 'map') closeBar(); },
+  screen: {
+    dpr: () => window.devicePixelRatio || 1,
+    still: () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+  },
+  prefs: {
+    wallLight: () => { try { return localStorage.getItem('mapWallLight') === '1'; } catch (e) { return false; /* private mode */ } },
+    setWallLight: (on) => { try { localStorage.setItem('mapWallLight', on ? '1' : ''); } catch (e) { /* private mode */ } },
+  },
+});
 
 // ---- Telegram: a bot of yours, linked to one agent ---------------------------------------------
 // The page itself is pages/TelegramPage.js; the names and states are in
@@ -2164,7 +2113,7 @@ function tgHeldCards() {
 const router = Router({ frame, sidebar });
 const BOARD_READS = { needs: ['devices', 'ports', 'settings'], extras: ['bt', 'btBoards', 'jobList'] };
 router.add('home', home.route);
-router.add('map', { body: 'map-body', draw: drawMap, needs: ['state'], extras: ['projects'] });
+router.add('map', mapPage.route);
 router.add('agent', { body: 'agent-body', draw: drawAgent, needs: ['state'], extras: ['accounts', 'telegram'], nav: 'home', top: false, back: '#home' });
 router.add('start', { body: 'start-body', view: startPage, props: startProps, needs: ['projects', 'agents', 'state', 'live'], nav: 'home', top: false, back: '#home' });
 router.add('general', { body: 'general-body', view: generalPage, props: generalProps, needs: ['settings'], still: true });
@@ -2200,9 +2149,9 @@ function draw(force = true) {
   if (router.needs(page).some((n) => !S[n])) return;
   // The map is one live element: the page's timer must not take it out and put it back (that
   // drops its focus and a drag in progress). Its own events keep it current.
-  if (page === 'map' && mapView && mapRoot.isConnected) {
-    if (force) loadMap(); // opened again, or after your own action
-    mapView.render();
+  if (page === 'map' && mapPage.live()) {
+    if (force) mapPage.load(); // opened again, or after your own action
+    mapPage.render();
     return;
   }
   if (view) view.update({ ...props(), force });
@@ -2223,11 +2172,11 @@ async function route(initial) {
     return;
   }
   // On the map the same: the sidebar opens, swaps or closes over it, and the map keeps its place.
-  if (!initial && page === 'map' && S.page === 'map' && arg !== S.arg && mapView && mapRoot.isConnected) {
+  if (!initial && page === 'map' && S.page === 'map' && arg !== S.arg && mapPage.live()) {
     S.arg = arg;
-    if (arg && !(mapView.sel.size === 1 && mapView.sel.has(arg))) mapView.select([arg], false);
+    mapPage.follow(arg);
     syncBar();
-    if (!arg) mapView.cv.focus({ preventScroll: true });
+    if (!arg) mapPage.focus();
     return;
   }
   const changed = page !== S.page || arg !== S.arg;
@@ -2293,17 +2242,17 @@ deckEvents.on('state', (state) => {
     stateQueued = false;
     showSystem(S.system);
     if (['home', 'agent'].includes(S.page) && !S.panel) updateDeck();
-    else if (S.page === 'map') { mapView?.render(); syncBar(); }
+    else if (S.page === 'map') { mapPage.render(); syncBar(); }
     else if (S.page === 'home' && S.panel) home.updatePanel();
   });
 });
 deckEvents.on('traffic', (m) => { // one message between agents: a comet on its line
-  if (S.page !== 'map' || !mapView) return;
-  try { mapView.comet(m); } catch (x) { /* ignore */ }
+  if (S.page !== 'map') return;
+  try { mapPage.comet(m); } catch (x) { /* ignore */ }
 });
 deckEvents.on('map', (m) => { // the links or the positions changed
-  if (S.page !== 'map' || !mapView) return;
-  try { mapView.setData(m); } catch (x) { /* ignore */ }
+  if (S.page !== 'map') return;
+  try { mapPage.setData(m); } catch (x) { /* ignore */ }
 });
 
 // Keys on the deck: Esc goes back to the tiles, 1 to 9 answer the agent
@@ -2330,10 +2279,10 @@ document.addEventListener('keydown', (e) => {
 // Esc with the sidebar open over the map: the pet goes back to the chat, then the sidebar closes.
 // It runs before the map's own keys, so the map keeps its selection.
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || e.metaKey || e.ctrlKey || e.altKey || barPage() !== 'map' || mapView?.wall) return;
+  if (e.key !== 'Escape' || e.metaKey || e.ctrlKey || e.altKey || barPage() !== 'map' || mapPage.wall()) return;
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
   if (typing && !bar?.el.contains(document.activeElement)) return;
-  if (mapRoot.querySelector('.mapmenu:not([hidden]), .mappick:not([hidden])')) return; // the map's menu closes first
+  if (mapPage.menuOpen()) return; // the map's menu closes first
   e.stopPropagation();
   if (petOpen()) { openPet(false); return; }
   closeBar();

@@ -1,6 +1,6 @@
 // The web dashboard's status words, for every agent in
 // testdata/ui/agents.json: the tile line and the pill (rules/words.js) and
-// the map tooltip (map.js). They must
+// the map tooltip (rules/mapLook.js). They must
 // match testdata/ui/words.json, which the Flutter deck's test reads too
 // (status_words_test.dart). See testdata/ui/README.md.
 //
@@ -24,24 +24,11 @@ Date.now = () => NOW;
 
 const words = await import(new URL('rules/words.js', statics).href);
 
-// map.js keeps tipLook to itself. Load a copy of the file as a module with
-// one export added; its imports (map-router.js, rules/words.js) point at the
-// real files. Nothing in map.js touches the DOM until an AgentMap is made.
-async function loadTipLook() {
-  let src = readFileSync(new URL('map.js', statics), 'utf8');
-  assert.ok(src.includes("from './rules/words.js'"), 'map.js takes its words from rules/words.js');
-  assert.match(src, /^function tipLook\(a\) \{/m, 'map.js still has tipLook');
-  src = src.replace(/from '\.\/([^']+)'/g, (_, f) => `from '${new URL(f, statics).href}'`) + '\nexport { tipLook };\n';
-  const mod = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
-  return mod.tipLook;
-}
-const tipLook = await loadTipLook();
-
-// MapTip.refresh shows no tooltip for an exited agent (map.js); mirror that
-// rule here and check it is still there.
-const mapSrc = readFileSync(new URL('map.js', statics), 'utf8');
+// The map tooltip's words and whether it shows at all: rules/mapLook.js
+// (tipLook, tipShown), which the tooltip (organisms/MapTip.js) draws from.
+const { tipLook, tipShown } = await import(new URL('rules/mapLook.js', statics).href);
 const mapTip = (a) => {
-  if (a.status === 'exited') return null;
+  if (!tipShown(a)) return null;
   const t = tipLook(a);
   return { state: t.state, word: t.word, line: t.line };
 };
@@ -54,8 +41,12 @@ function wordsNow() {
   return { now: fixture.server.time, agents };
 }
 
-test('map.js still hides the tooltip of an exited agent', () => {
-  assert.ok(mapSrc.includes("if (!a || !tile || a.status === 'exited' || this.busy())"));
+test('the map tooltip hides for an exited agent, and organisms/MapTip.js asks', () => {
+  assert.equal(tipShown({ status: 'exited' }), false);
+  assert.equal(tipShown(undefined), false);
+  assert.equal(tipShown({ status: 'idle' }), true);
+  const tip = readFileSync(new URL('organisms/MapTip.js', statics), 'utf8');
+  assert.ok(tip.includes('if (!tipShown(a) || !tile || this.busy())'));
 });
 
 test('the web status words match testdata/ui/words.json', () => {

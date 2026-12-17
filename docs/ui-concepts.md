@@ -60,7 +60,7 @@ one of the concept's names. "(not built)" after an owner means it has no file ye
 | service status line | `templates/AppShell.js` | `menubar:organisms/status_line.dart` | `StatusLine` | AppMapV4-home |
 | service not running (menu bar) | none: the browser is served by the service | `menubar:organisms/not_running_card.dart` | `NotRunningCard` | |
 | menu bar deck | none | `menubar:pages/menu_bar_page.dart` | `MenuBarDeck` | |
-| map | `organisms/AgentMap.js` | none | `AgentMap, MapTip` | MAP-01 to MAP-07 |
+| map | `organisms/AgentMap.js` (its legend `organisms/MapLegend.js`, its tooltip `organisms/MapTip.js`), on `pages/MapPage.js` | none | `AgentMap, MapTip` | MAP-01 to MAP-07 |
 | settings | `pages/*` | none: the menu bar shows the web page | | AppMapV4-general and the other AppMapV4 settings boards |
 | setting row (a picture, a title and its line, controls on the right) | `molecules/SettingRow.js` in a `molecules/Block.js` | none | | AppMapV4-general |
 | page section (its rule, then its rows) | `molecules/Section.js` | none | | AppMapV4-general |
@@ -96,7 +96,7 @@ UD01 to UD05). Line numbers are from that day; both columns are kept up to date 
 | answer options | inside `organisms/AgentDetails.js` | `molecules/answer_option.dart` `AnswerOption`, `AnswerList` | once |
 | agent tile | `organisms/AgentTile.js` `AgentTile` (deck, panel, map); `organisms/MiniDeck.js` cells; the free cell in `organisms/DeckGrid.js` | `organisms/agent_tile.dart` `AgentTile` | **twice** in web (`MiniDeck`) |
 | agent face and mascot | `atoms/AgentFace.js` `AgentFace`, `setFace`; `spriteNode` :920, `setSprite` :931, `petNode` :946, `setPet` :961, `critter()` :295, `tgFace` :4534, `cpuFace` :610, `projectFace` :2446, the face in `molecules/NeedsYouRow.js` | `atoms/critter_sprite.dart` `CritterSprite` (its painter in `art/critter_art.dart`), `atoms/pet_sprite.dart` `PetSprite`, `molecules/agent_mascot.dart` `AgentMascot` and the usage corner's `CritterIcon` | **ten entry points** in web, **four** in Flutter |
-| status words | `rules/words.js` `tileMeta`, `pillText`, `mapWord` (the map's `tipLook` takes its word from it) | `rules/status_words.dart` `agentMetaLine`, `agentPillLabel`, `toolVerb` | once per stack; `testdata/ui/words.json` checks both say the same |
+| status words | `rules/words.js` `tileMeta`, `pillText`, `mapWord` (the map's `tipLook`, in `rules/mapLook.js`, takes its word from it) | `rules/status_words.dart` `agentMetaLine`, `agentPillLabel`, `toolVerb` | once per stack; `testdata/ui/words.json` checks both say the same |
 | needs you (the rule) | `rules/agent.js` `asksYou` (waiting or error: the orange count), `onNeedsYouScreen` (the grid); `testdata/ui/needs-you.json` checks both | `rules/needs_you.dart` `onNeedsYou`, `NeedsYou` (UF02) | once in web, a name for each rule |
 | needs you screen | `pages/HomePage.js` (Panel view: `templates/PanelLayout.js`, `organisms/DeckGrid.js`, `PageBars.js`) and the side column (`organisms/NeedsYouList.js`) | `organisms/needs_you_grid.dart` `AttentionScreen` | once |
 | queue | `molecules/QueueList.js` `QueueList` | not built | once |
@@ -113,5 +113,5 @@ UD01 to UD05). Line numbers are from that day; both columns are kept up to date 
 | service status line | `drawTop` :564, `organisms/SummaryStrip.js` | menu bar `organisms/status_line.dart` `StatusLine` (its words: `rules/status_parts.dart`; the pin and gear: `atoms/`) | once |
 | service not running | none | menu bar `organisms/not_running_card.dart` `NotRunningCard` | once |
 | menu bar deck | none | menu bar `pages/menu_bar_page.dart` `MenuBarDeck` (hosts `AgentsApp(menuBar: true)`, the same deck as the desk panel) | once |
-| map | `map.js` `AgentMap` :975, `MapTip` :700 | none | once |
+| map | `organisms/AgentMap.js` `AgentMap`, `organisms/MapTip.js` `MapTip`, `organisms/MapLegend.js` (UB11: `pages/MapPage.js`; the lines' layout and geometry in `rules/map*.js`) | none | once |
 | settings | General, Updates, Troubleshoot, About (UB10), Agents, Start an agent, Telegram and Network (UB06 to UB08) in `pages/`, drawn from the rows above; the other pages still in `settings.js`, which keeps short calls (`btn`, `row`, `sec`, `seg`, `toggle`...) to those components. All shown in the menu bar's and tray's web view | none | once |
