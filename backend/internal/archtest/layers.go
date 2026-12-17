@@ -62,5 +62,5 @@ var domainBanned = []string{"os", "net", "syscall"}
 // files go through filestore.
 var renamers = []string{"internal/infrastructure/filestore"}
 
-// skipped have no layer: this test itself.
+// skipped have no layer: this package, the test and what it shares with cmd/archdiagram.
 var skipped = []string{"internal/archtest"}
