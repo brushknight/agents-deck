@@ -31,6 +31,7 @@ type mcpCtl struct {
 	st       *store.Store
 	prompted []string
 	started  []controller.CreateOpts
+	asks     bool // a new agent asks to trust its folder first
 }
 
 func (c *mcpCtl) Prompt(id, text string, interrupt bool) error {
@@ -65,11 +66,21 @@ func (c *mcpCtl) Type(id, text string) error {
 
 func (c *mcpCtl) Create(o controller.CreateOpts) (string, error) {
 	c.started = append(c.started, o)
-	c.st.Add(&sessions.Entry{A: model.Agent{ID: "n1", Title: "new", Status: model.Idle, Tool: o.Tool}})
+	a := model.Agent{ID: "n1", Title: "new", Status: model.Idle, Tool: o.Tool}
+	if c.asks {
+		a.Status, a.Waiting = model.Waiting, &model.Prompt{ID: "t1", Kind: "menu", Title: "trust this folder?",
+			Options: []model.Option{{Key: "1", Label: "Yes, I trust this folder"}, {Key: "2", Label: "No, exit"}}}
+	}
+	c.st.Add(&sessions.Entry{A: a})
 	return "n1", nil
 }
 
-func (c *mcpCtl) WaitReady(string, time.Duration) error { return nil }
+func (c *mcpCtl) WaitReady(string, time.Duration) error {
+	if c.asks {
+		return apperrors.ErrAgentAsking
+	}
+	return nil
+}
 
 func newMCPServer(t *testing.T) (*Server, *mcpCtl, map[string]string) {
 	t.Helper()

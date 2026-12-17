@@ -198,8 +198,10 @@ it from the network listener even when it arrives through MCP or a board.
 ### Locks
 
 The bus shares the daemon's agent locks (`controller.Locker`), so a command, a prompt, a queued prompt
-and a restart on one agent take turns. Under the bus, the daemon types a prompt with `PromptHeld`, which
-leaves the lock to its caller; the queue types into an emptied input box with `PromptCleanHeld`. On the
+and a restart on one agent take turns. A prompt is the one command the bus leaves the lock to: the queue
+service first waits, with no lock held, for a Claude agent that has just started to draw its input box
+(`controller.Settler`), then takes the lock as the bus would and types with `PromptHeld`; the queue worker
+skips such an agent until a later pass, and types into an emptied input box with `PromptCleanHeld`. On the
 listeners the wait ends with the request. A command from a Deck Link board, another machine, MCP or
 Telegram has no request to end it, so it waits at most 10 s (`bus.WithLockWait`), then gets
 `apperrors.ErrAgentHeld` (409, audited) and never runs. Commands that type nothing (`focus`, move,

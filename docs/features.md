@@ -29,7 +29,7 @@ Tap a tile for its card (in the browser, the agent's own page, with a box to sen
 - **Overview.** What it's doing now, context used, tokens, estimated cost, turns and the last prompt; once it has finished, its last answer in place of the prompt. With **open in terminal**, **interrupt** and **stop** (or **resume** / **remove** once it has exited).
 - **Permission prompts** show the exact command with Claude's own options; **questions** show their choices; a question with several parts goes one question at a time (pick-any ones tick, then **next**), then **submit answers**. Your answer is typed into the agent's terminal, and a prompt that has already changed is refused.
 - **Your own answer.** In the browser, an agent's page also has **Type your own answer** under the choices: the deck presses Esc on the question and types your text in as the next prompt, so it reaches the agent as your reply. Agents in another app's terminal (a session started by hand) don't get it. On the other screens, free-text input sends you to the terminal.
-- **Queue the next task.** While an agent works, the prompt box on its page says **Queue**: the deck keeps your prompt and types it in the moment the turn ends (**Stop and send** stops the turn first instead). Queued prompts go in one per turn, in order; the tile shows how many wait (`+2` in its corner), and the agent's page lists them, each with **Cancel**. An agent waiting on a question keeps its queue until you answer and that turn ends: nothing is answered for you. The queue survives a restart of the service. Agents whose status the deck can't see (Codex or a shell started here) get the prompt at once.
+- **Queue the next task.** While an agent works, the prompt box on its page says **Queue**: the deck keeps your prompt and types it in the moment the turn ends (**Stop and send** stops the turn first instead). One thing Claude Code decides, not the deck: if you typed ahead into a working agent (`type` mode) and it hasn't read that text yet, Stop and send stops the turn, Claude Code then runs what you typed ahead as its next turn, and your new prompt comes after that turn. Queued prompts go in one per turn, in order; the tile shows how many wait (`+2` in its corner), and the agent's page lists them, each with **Cancel**. An agent waiting on a question keeps its queue until you answer and that turn ends: nothing is answered for you. The queue survives a restart of the service. Agents whose status the deck can't see (Codex or a shell started here) get the prompt at once.
 - **Last active** says when the agent last sent or got a message ("last active 3h ago"), also after a
   crash or a restart. `agentctl ls` shows it as ACTIVE, and `agentctl ls --sort active` puts the most
   recently active first.
@@ -277,7 +277,7 @@ schedule` goes back to the schedule.
 
 ## Restore after a tmux crash or reboot
 
-If the tmux server dies under live agents (a crash, a reboot), they are marked **lost with tmux** and stay on the board. `agentctl restore` (or **Restore all** on Home in the browser) brings them back: Claude agents resume their own conversation, other tools start fresh in their folder, each in its old spot. `agentctl set restore auto` does it as soon as the loss is noticed. `agentctl restore <name>` brings back just that one (any part of its name works), and asks before
+If the tmux server dies under live agents (a crash, a reboot), they are marked **lost with tmux** and stay on the board, Claude agents too (Claude Code ends its session on the hang-up, a moment before the deck sees the server gone). `agentctl restore` (or **Restore all** on Home in the browser) brings them back: Claude agents resume their own conversation, other tools start fresh in their folder, each in its old spot. `agentctl set restore auto` does it as soon as the loss is noticed. `agentctl restore <name>` brings back just that one (any part of its name works), and asks before
 restoring more than 5 at once. `resume` and `restore` are the same command: name an agent or a Claude
 session and it comes back (restored, resumed or started) and opens; one still running just opens.
 
@@ -451,7 +451,9 @@ each with, if you like, the tool it runs
 (Claude Code, Codex or a shell), the Claude account and a hat. Add, change and remove them in Agents,
 Projects; folders your agents already work in are offered there too (**Keep it** as a project of their own, or **Add to…** an existing one). Agents in a project
 wear its hat, since a hat belongs to the folder. Home starts an agent in a project from a free spot:
-pick the project, the tool and account (the project's by default) and a first prompt. They are kept in
+pick the project, the tool and account (the project's by default) and a first prompt. The prompt goes in once
+the agent is ready; if it first asks you to trust the folder, the prompt waits in its queue (the agent
+shows it as queued) and goes in once you answer. They are kept in
 `projects.json` in the data folder.
 
 Every agent knows its project: an agent working in a project folder, or in a folder inside one such as

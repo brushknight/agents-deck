@@ -7,20 +7,24 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 )
 
-// refusingStarter: the agent never gets ready, or refuses the prompt.
+// refusingStarter: the agent gets ready, or not, as ready says.
 type refusingStarter struct {
 	fakeStarter
-	ready, prompt error
+	ready error
 }
 
 func (f *refusingStarter) WaitReady(string, time.Duration) error { return f.ready }
-func (f *refusingStarter) Prompt(string, string, bool) error     { return f.prompt }
 
-// A first prompt that can't be sent after a project start says so in the
-// log, in the words docs/protocol.md gives: "first prompt not sent".
-func TestFirstPromptNotSentIsLogged(t *testing.T) {
+// What became of a first prompt after a project start is in the log, in the
+// words docs/protocol.md gives: "first prompt not sent" and why (the agent
+// quit, or the send failed), or "first prompt queued" and why. A prompt
+// typed in at once logs nothing here (the queue logs it).
+func TestFirstPromptIsLogged(t *testing.T) {
 	var buf bytes.Buffer
 	log.SetOutput(&buf)
 	flags := log.Flags()
@@ -28,10 +32,14 @@ func TestFirstPromptNotSentIsLogged(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(os.Stderr); log.SetFlags(flags) })
 	s := Started{ID: "a1", Project: "made-up-shop", Prompt: "Made-up task."}
 	starting := func(st Starter) *Book { return NewBook(newFakeRepo(), newFakeMachine(), func() Starter { return st }) }
-	starting(&refusingStarter{ready: errors.New("not ready in a minute")}).FirstPrompt(s)
-	starting(&refusingStarter{prompt: errors.New("busy")}).FirstPrompt(s)
-	want := "project made-up-shop: agent a1: first prompt not sent: not ready in a minute\n" +
-		"project made-up-shop: agent a1: first prompt not sent: busy\n"
+	now := func(prompt.SendMode) (string, error) { return "", nil }
+	starting(&refusingStarter{ready: apperrors.ErrAgentExited}).FirstPrompt(s, now)
+	starting(&refusingStarter{}).FirstPrompt(s, func(prompt.SendMode) (string, error) { return "", errors.New("no terminal") })
+	starting(&refusingStarter{ready: errors.New("not ready")}).FirstPrompt(s, func(prompt.SendMode) (string, error) { return "q1", nil })
+	starting(&refusingStarter{}).FirstPrompt(s, now)
+	want := "project made-up-shop: agent a1: first prompt not sent: " + apperrors.ErrAgentExited.Error() + "\n" +
+		"project made-up-shop: agent a1: first prompt not sent: no terminal\n" +
+		"project made-up-shop: agent a1: first prompt queued: it wasn't ready in 1m0s: the first prompt is queued (q1) and goes in once the agent is idle\n"
 	if buf.String() != want {
 		t.Fatalf("log:\n%s\nwant:\n%s", buf.String(), want)
 	}

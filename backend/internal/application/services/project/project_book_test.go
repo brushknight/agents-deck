@@ -13,6 +13,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/domain/project"
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 )
 
 // fakeRepo keeps the list in memory, as the repository would: each Edit
@@ -390,11 +391,11 @@ func TestBookStartIn(t *testing.T) {
 	if _, err := b.StartIn("harbor", Start{}); errCode(err) != 400 || err.Error() != "tmux is not installed" {
 		t.Errorf("a start that failed: %v", err)
 	}
-	// The first prompt: once the agent is ready (a minute at most), typed
-	// in without an interrupt.
-	b.FirstPrompt(s)
-	if !reflect.DeepEqual(st.waited, []string{"a1 1m0s"}) || st.prompted["a1"] != "  fix the tests interrupt=false" {
-		t.Errorf("first prompt: %v %v", st.waited, st.prompted)
+	// The first prompt: sent once the agent is ready (a minute at most).
+	sends := 0
+	b.FirstPrompt(s, func(prompt.SendMode) (string, error) { sends++; return "", nil })
+	if !reflect.DeepEqual(st.waited, []string{"a1 1m0s"}) || sends != 1 {
+		t.Errorf("first prompt: %v, sent %d times", st.waited, sends)
 	}
 }
 

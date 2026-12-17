@@ -7,27 +7,61 @@ import (
 	"errors"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectcreate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectremove"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectupdate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/projectget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/projectlist"
+	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/project"
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 )
 
 var here = access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
 
 func newPageBus(book *Book) *bus.Bus {
-	b := bus.New(nil, nil, nil)
-	RegisterPage(b, book)
+	b, _ := newPageBuses(book, "")
 	return b
+}
+
+// sentPrompts are the prompts the page sent on the agent commands' bus.
+type sentPrompts struct {
+	mu  sync.Mutex
+	got []agentprompt.AgentPromptCommand
+}
+
+func (s *sentPrompts) list() []agentprompt.AgentPromptCommand {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]agentprompt.AgentPromptCommand(nil), s.got...)
+}
+
+// newPageBuses is the page's bus, and what reaches the agent commands'
+// bus, whose queue keeps every prompt under queued ("": types it in now).
+func newPageBuses(book *Book, queued string) (*bus.Bus, *sentPrompts) {
+	sp := &sentPrompts{}
+	prompts := bus.New(nil, nil, nil)
+	bus.Register(prompts, func(_ context.Context, c agentprompt.AgentPromptCommand) (queuesvc.Sent, error) {
+		sp.mu.Lock()
+		sp.got = append(sp.got, c)
+		sp.mu.Unlock()
+		if queued != "" {
+			return queuesvc.Sent{Queued: true, ID: queued, Position: 1}, nil
+		}
+		return queuesvc.Sent{Now: true}, nil
+	})
+	b := bus.New(nil, nil, nil)
+	RegisterPage(b, book, func() *bus.Bus { return prompts })
+	return b, sp
 }
 
 // refusedWith is a refusal's status and reason ("" and 0: none).
@@ -223,7 +257,7 @@ func TestPageChanges(t *testing.T) {
 // ready; none when there is no prompt.
 func TestPageStart(t *testing.T) {
 	book, _, st := newTestBook()
-	b := newPageBus(book)
+	b, sent := newPageBuses(book, "")
 	book.Add(project.Project{Name: "harbor", Folders: []string{app, web}})
 	if _, err := pageStart(b, "harbor", `{"prompt":"hi"}`); func() int { c, _ := refusedWith(err); return c }() != 503 {
 		t.Errorf("no starter: %v", err)
@@ -253,23 +287,24 @@ func TestPageStart(t *testing.T) {
 	if err != nil || s.ID != "a2" || s.Folder != web || s.Prompt != "fix the tests" {
 		t.Fatalf("start: %+v %v", s, err)
 	}
-	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		st.mu.Lock()
-		done := st.prompted["a2"] != ""
-		st.mu.Unlock()
-		if done {
-			break
-		}
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline) && len(sent.list()) < 2; time.Sleep(10 * time.Millisecond) {
 	}
 	if _, err := pageStart(b, "harbor", ``); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(50 * time.Millisecond)
+	// Each first prompt goes in once, as the caller's, typed in now.
+	got := map[string]agentprompt.AgentPromptCommand{}
+	for _, c := range sent.list() {
+		got[c.AgentID] = c
+	}
+	if len(sent.list()) != 2 || !reflect.DeepEqual(got, map[string]agentprompt.AgentPromptCommand{
+		"a1": {AgentID: "a1", Text: "x", Mode: prompt.Now, Caller: here},
+		"a2": {AgentID: "a2", Text: "fix the tests", Mode: prompt.Now, Caller: here}}) {
+		t.Errorf("prompted: %+v", sent.list())
+	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if !reflect.DeepEqual(st.prompted, map[string]string{"a1": "x interrupt=false", "a2": "fix the tests interrupt=false"}) {
-		t.Errorf("prompted: %v", st.prompted)
-	}
 	if len(st.created) != 3 || !bytes.Equal([]byte(st.created[1].Dir), []byte(web)) {
 		t.Errorf("created: %+v", st.created)
 	}

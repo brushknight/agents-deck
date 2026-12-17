@@ -8,13 +8,16 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectcreate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectremove"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectupdate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/projectget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/projectlist"
+	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/domain/project"
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 )
 
 // The Settings page's and Home's project calls (the management API): the
@@ -23,9 +26,10 @@ import (
 // API has always answered.
 
 // RegisterPage puts the page's project commands and queries on b, over
-// the list book keeps.
-func RegisterPage(b *bus.Bus, book *Book) {
-	p := page{book}
+// the list book keeps. prompts gives the bus a started agent's first prompt
+// goes in on (the agent commands'); nil, or nil from it: none is sent.
+func RegisterPage(b *bus.Bus, book *Book, prompts func() *bus.Bus) {
+	p := page{book, prompts}
 	bus.Register(b, p.list)
 	bus.Register(b, p.get)
 	bus.Register(b, p.create)
@@ -34,7 +38,10 @@ func RegisterPage(b *bus.Bus, book *Book) {
 	bus.Register(b, p.start)
 }
 
-type page struct{ book *Book }
+type page struct {
+	book    *Book
+	prompts func() *bus.Bus
+}
 
 // Listed is the project list as the Settings page reads it.
 type Listed struct {
@@ -85,8 +92,11 @@ func (p page) remove(_ context.Context, c projectremove.ProjectRemovePageCommand
 	return struct{}{}, refusal(p.book.Remove(c.Project))
 }
 
-// start starts the agent, then types its first prompt once it is ready,
-// after the answer.
+// start starts the agent, then sends its first prompt after the answer, as
+// every start does (agentsvc.SendFirst): typed in once the agent is ready,
+// or kept in its queue while the agent asks something first (trusting its
+// folder), typed in once that is answered. It goes in as the caller's
+// prompt through the agent commands' bus: audited, under the agent's lock.
 func (p page) start(_ context.Context, c agentstart.ProjectStartPageCommand) (Started, error) {
 	var o Start
 	if err := readJSON(c.Body, maxStartBody, &o); err != nil {
@@ -97,7 +107,19 @@ func (p page) start(_ context.Context, c agentstart.ProjectStartPageCommand) (St
 		return s, refusal(err)
 	}
 	if s.Prompt != "" {
-		go p.book.FirstPrompt(s)
+		send := func(mode prompt.SendMode) (string, error) {
+			var b *bus.Bus
+			if p.prompts != nil {
+				b = p.prompts()
+			}
+			if b == nil {
+				return "", apperrors.ErrNoPrompts
+			}
+			sent, err := bus.Send[agentprompt.AgentPromptCommand, queuesvc.Sent](context.Background(), b,
+				agentprompt.AgentPromptCommand{AgentID: s.ID, Text: s.Prompt, Mode: mode, Caller: c.Caller})
+			return sent.ID, err
+		}
+		go p.book.FirstPrompt(s, send)
 	}
 	return s, nil
 }

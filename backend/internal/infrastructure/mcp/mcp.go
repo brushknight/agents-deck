@@ -49,9 +49,6 @@ var MCPProtocols = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 // mcpMaxBody caps one request (a prompt is at most 4000 bytes).
 const mcpMaxBody = 64 << 10
 
-// startWait is how long start_agent waits for a new agent to be ready.
-var startWait = 60 * time.Second
-
 // NoTokenHelp is what a request without a valid token is told.
 const NoTokenHelp = "agents deck MCP needs a token: create one in Settings, MCP (or run `agentctl mcp token create <name>`), then send it as `Authorization: Bearer <token>` (HTTP) or in AGENTSDECK_MCP_TOKEN (agentctl mcp)"
 
@@ -393,7 +390,7 @@ var mcpTools = []Tool{
 	{Name: "start_agent", Title: "Start an agent",
 		Description: "Starts a new agent on the deck, in a project (in its first folder, or the folder you pick, with the project's tool and account) " +
 			"or in any folder on this computer, and (with prompt) waits until it is ready and gives it " +
-			"that first task. If it asks something first (trust this folder?), the result says so: answer it, then send_prompt. Needs a token with scope admin.",
+			"that first task. If it asks something first (trust this folder?), the result shows the question and the prompt waits in the agent's queue (queued): answer it and the prompt goes in once the agent is idle. Needs a token with scope admin.",
 		InputSchema: schema(nil, map[string]any{
 			"project": prop("string", "A project from list_projects (its name or id) to start the agent in. Give project, folder, or both."),
 			"folder":  prop("string", "Absolute path of the folder to work in; with project, one of its folders."),
@@ -854,21 +851,30 @@ func toolStartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	if first == "" {
 		return asJSON(map[string]any{"agent_id": id, "started": true, "note": "started; send it a task with send_prompt once list_agents shows it idle"}), nil
 	}
-	switch err := st.WaitReady(id, startWait); {
-	case errors.Is(err, apperrors.ErrAgentAsking):
-		ag, _ := s.findAgent(who, id)
-		return asJSON(map[string]any{"agent_id": id, "started": true, "prompted": false,
-			"note":    "it asks something before it can work: answer it, then send the prompt with send_prompt",
-			"waiting": promptOf(ag.Waiting, true)}), nil
-	case err != nil:
-		return "", fmt.Errorf("started %s, but no prompt was sent: %v", id, err)
-	}
-	// As POST /v1/agents/{id}/prompt with only the text: mode now.
-	c := agentprompt.AgentPromptCommand{AgentID: id, Text: first, Mode: prompt.Now, Caller: deviceCaller(who)}
-	if _, _, err := s.sendPrompt(who, c, map[string]any{"text": first}); err != nil {
+	// As every start (agentsvc.SendFirst): typed in once it is ready, or
+	// queued while it asks something first, as POST /v1/agents/{id}/prompt.
+	f, err := agentsvc.SendFirst(st, id, func(mode prompt.SendMode) (string, error) {
+		c := agentprompt.AgentPromptCommand{AgentID: id, Text: first, Mode: mode, Caller: deviceCaller(who)}
+		body := map[string]any{"text": first}
+		if mode != prompt.Now {
+			body["mode"] = string(mode)
+		}
+		sent, _, err := s.sendPrompt(who, c, body)
+		return sent.ID, err
+	})
+	if err != nil {
 		return "", fmt.Errorf("started %s, but the prompt didn't go through: %v", id, err)
 	}
-	return asJSON(map[string]any{"agent_id": id, "started": true, "prompted": true}), nil
+	if f.Prompted {
+		return asJSON(map[string]any{"agent_id": id, "started": true, "prompted": true}), nil
+	}
+	res := map[string]any{"agent_id": id, "started": true, "prompted": false, "queued": f.Queued, "note": f.Note()}
+	if f.Asking {
+		if ag, err := s.findAgent(who, id); err == nil && ag.Waiting != nil {
+			res["waiting"] = promptOf(ag.Waiting, true)
+		}
+	}
+	return asJSON(res), nil
 }
 
 func toolListSessions(s *Server, who devices.Device, args mcpArgs) (string, error) {

@@ -10,6 +10,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -101,6 +102,9 @@ type Daemon struct {
 	screens     screenCache // Run's goroutine only
 	// lookFailed: tmux listings that failed in a row (Run's goroutine only).
 	lookFailed int
+	// wasLive: the tmux sessions the last listing that answered had (Run's
+	// goroutine only), to tell which ones a dead server took with it.
+	wasLive map[string]bool
 
 	live       liveWatch
 	limits     *limits.Book   // usage limits the tools report (limits.go)
@@ -165,21 +169,20 @@ func wait(ctx context.Context, d time.Duration) bool {
 // look reads tmux once per tick; a variable so tests can answer for it.
 var look = tmux.Look
 
-// lookGrace: how many tmux listings in a row may fail (time out, error)
-// before the deck stops waiting for a good one. A listing that failed says
-// nothing about the sessions, so until then a tick that got one changes
-// nothing: no agent is marked exited, open questions stay, and the queue
-// types nothing into an agent that only looked idle. tmux answering "no
-// server running" is a real answer (nothing is alive) and counts at once.
-// After lookGrace failures in a row (about 5 s, up to about 25 s when each
-// one times out) a server that can't be reached is treated as gone: its
-// agents are marked exited and come back to idle if it answers again. They
-// are not called lost with the server (nor restored) unless tmux says no
-// server runs: a server that is only slow may still hold them.
+// lookGrace: after this many tmux listings failed in a row (about 5 s, up
+// to about 25 s when each one times out) the log says tmux still doesn't
+// answer. A listing that failed (timed out, errored) says nothing about the
+// sessions, however long it lasts, so a tick that got one changes nothing:
+// no agent is marked exited, open questions stay, and the queue types
+// nothing into an agent that only looked idle. Hooks still come in and
+// change statuses as they always do; once tmux answers again, the ticks
+// read the transcripts and screens from where they left off. tmux
+// answering "no server running" is a real answer (nothing is alive) and
+// counts at once.
 const lookGrace = 5
 
-// trustLook reports whether tick may act on st, counting failed listings in
-// a row in d.lookFailed (Run's goroutine only).
+// trustLook reports whether tick may act on st (a listing that answered),
+// counting failed listings in a row in d.lookFailed (Run's goroutine only).
 func (d *Daemon) trustLook(st tmux.State) bool {
 	if !st.Failed {
 		if d.lookFailed > 0 {
@@ -193,14 +196,15 @@ func (d *Daemon) trustLook(st tmux.State) bool {
 	case d.lookFailed == 1:
 		log.Printf("tmux listing failed: agents keep their status")
 	case d.lookFailed == lookGrace:
-		log.Printf("tmux listing failed %d times in a row: its agents count as exited", lookGrace)
+		log.Printf("tmux listing failed %d times in a row: agents keep their status until it answers", lookGrace)
 	}
-	return d.lookFailed >= lookGrace
+	return false
 }
 
 // tick is one second of Run (n counts them).
 func (d *Daemon) tick(n int) {
-	st := look() // one call, not one per list
+	listed := time.Now() // what the listing says holds for agents started before it
+	st := look()         // one call, not one per list
 	if !d.trustLook(st) {
 		return // the listing failed: keep the last view, change nothing
 	}
@@ -230,6 +234,12 @@ func (d *Daemon) tick(n int) {
 	// lock; the lock is held only to fold them in.
 	pre := d.readAhead(n, live)
 	var died []string
+	// vanished: agents whose session was in the last listing and isn't now,
+	// whatever their status. A Claude agent is usually exited already: on the
+	// hang-up Claude Code runs its SessionEnd hook before the deck sees the
+	// server gone. An agent started in the last seconds (a restart between
+	// its old session ending and its new one) hasn't vanished.
+	var vanished []string
 	var gone []sessions.Entry // copies: remember writes history.json after the lock
 	d.Store.Each(func(e *sessions.Entry) bool {
 		if e.External {
@@ -242,6 +252,9 @@ func (d *Daemon) tick(n int) {
 			changed = true
 		}
 		young := time.Since(e.A.StartedAt) < 3*time.Second // tmux session still being created
+		if !alive && !young && d.wasLive[e.TmuxName] && !e.Sim {
+			vanished = append(vanished, e.A.ID)
+		}
 		switch {
 		case !alive && !young && e.A.Status != model.Exited:
 			e.Apply(agent.Ended)
@@ -317,13 +330,26 @@ func (d *Daemon) tick(n int) {
 	}
 	// Several agents gone at once and no tmux server left: it crashed or
 	// was killed, the agents didn't quit. (One agent quitting is normal,
-	// and the server exits by itself after its last session.) Only when
-	// tmux said so: a listing that kept failing may be a server that is
-	// slow, with its agents still in it.
-	if len(died) >= 2 && !st.Running && !st.Failed {
-		d.lifecycle().MarkLost(died, "tmux server stopped")
+	// and the server exits by itself after its last session.) Only tmux
+	// saying so gets here: a failed listing never does (trustLook). It took
+	// every agent it held, those that ran their own end on the way out (a
+	// Claude agent's SessionEnd hook) too.
+	if crashed := union(died, vanished); len(crashed) >= 2 && !st.Running {
+		d.lifecycle().MarkLostAsOf(crashed, listed, "tmux server stopped")
 	}
+	d.wasLive = live
 	d.syncHeaders(live)
+}
+
+// union is a's ids, then b's not in a.
+func union(a, b []string) []string {
+	out := append([]string(nil), a...)
+	for _, id := range b {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // ahead is what tick reads of one agent before it takes the store's lock.

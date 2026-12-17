@@ -400,6 +400,26 @@ func TestMarkLostFollowsTheRestoreSetting(t *testing.T) {
 	}
 }
 
+// Two restarts at once can leave the server with no session for a moment,
+// and a tick then calls the agents lost. A restart that started its agent
+// after that listing has a new session the listing knows nothing about: it
+// isn't marked lost, so a running agent never stays lost.
+func TestMarkLostLeavesAgentsRestartedAfterTheListing(t *testing.T) {
+	l, _, _ := newLifecycle(t)
+	listed := time.Now()
+	for id, started := range map[string]time.Time{"old001": listed.Add(-time.Hour), "new002": listed.Add(time.Second)} {
+		l.Store.Add(&sessions.Entry{Session: sessions.Tmux("a-" + id), A: model.Agent{ID: id, Tool: "claude", Status: model.Idle}})
+		l.Store.Update(id, func(e *sessions.Entry) bool { e.A.StartedAt = started; return true })
+	}
+	l.MarkLostAsOf([]string{"old001", "new002"}, listed, "made-up: server stopped")
+	if e, _ := l.Store.Get("old001"); !e.A.Lost {
+		t.Error("the agent the listing saw gone isn't lost")
+	}
+	if e, _ := l.Store.Get("new002"); e.A.Lost {
+		t.Error("an agent restarted after the listing is lost")
+	}
+}
+
 // A session started again from what was read off disk (history, a
 // transcript) shows its last prompt redacted from the first frame.
 func TestStartResumedShowsThePromptRedacted(t *testing.T) {

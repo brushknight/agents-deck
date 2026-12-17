@@ -61,6 +61,16 @@ type CleanHeldPrompter interface {
 	PromptCleanHeld(id, text string, lines int) error
 }
 
+// Settler is a Prompter whose agents may not take typing for a few seconds
+// after their session starts: Claude Code reports idle before it has drawn
+// its input box. Settle waits for that, holding no lock, and the caller
+// takes the agent's lock after it; Settling says whether Settle would wait,
+// for a caller that can come back later (the queue worker).
+type Settler interface {
+	Settle(id string)
+	Settling(id string) bool
+}
+
 // Typer types a prompt into a session even while the agent works ("mode":
 // "type"): the tool's own queue takes it, as when you type ahead in its
 // chat (Claude Code reads it at its next step). Refused while the agent

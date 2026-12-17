@@ -276,6 +276,20 @@ func (p Parts) promptLocked(id, text string, lines int) error {
 	return promptHeld(p.Prompts, id, text, false)
 }
 
+// settle waits, holding no lock, until an agent that has just started can
+// take typing, where the Prompter knows (controller.Settler).
+func (p Parts) settle(id string) {
+	if st, ok := p.Prompts.(controller.Settler); ok {
+		st.Settle(id)
+	}
+}
+
+// settling: the agent has just started and may not take typing yet.
+func (p Parts) settling(id string) bool {
+	st, ok := p.Prompts.(controller.Settler)
+	return ok && st.Settling(id)
+}
+
 // hold takes the agent's lock for the queue worker, with no deadline (nil
 // Locks: the Prompter locks by itself, and this holds nothing).
 func (p Parts) hold(id string) (unlock func()) {
@@ -306,10 +320,26 @@ func (s *Service) Prompt(ctx context.Context, c agentprompt.AgentPromptCommand) 
 		if p.Typer == nil {
 			return Sent{}, apperrors.ErrNoTypeAhead
 		}
-		if h, ok := p.Typer.(controller.HeldPrompter); ok {
+	}
+	// The bus leaves the agent's lock to this (Locked): an agent that has
+	// just started may need a few seconds before it takes typing, and that
+	// wait holds no lock. The prompt checks the agent again under the lock.
+	if c.Mode != prompt.Interrupt {
+		p.settle(c.AgentID)
+	}
+	unlock, err := p.lock(ctx, c.AgentID)
+	if err != nil {
+		return Sent{}, err
+	}
+	defer unlock()
+	if c.Mode == prompt.Type {
+		if h, ok := p.Typer.(controller.HeldPrompter); ok && p.Locks != nil {
 			return Sent{}, h.TypeHeld(c.AgentID, c.Text)
 		}
 		return Sent{}, p.Typer.Type(c.AgentID, c.Text)
+	}
+	if p.Locks == nil {
+		return Sent{}, p.Prompts.Prompt(c.AgentID, c.Text, c.Mode == prompt.Interrupt)
 	}
 	return Sent{}, promptHeld(p.Prompts, c.AgentID, c.Text, c.Mode == prompt.Interrupt)
 }
@@ -330,6 +360,7 @@ func (s *Service) enqueue(ctx context.Context, p Parts, c agentprompt.AgentPromp
 	first := func() bool { return p.Queue.Count(id) == 0 && !s.m.InFlight(id) && !mcpHeld }
 	tried := false
 	if first() {
+		p.settle(id) // before the lock: see Prompt
 		unlock, err := p.lock(ctx, id)
 		if err != nil {
 			return Sent{}, err
@@ -653,6 +684,11 @@ func (s *Service) deliverOne(p Parts, id string, now time.Time, typing bool) boo
 		return false
 	}
 	d.mu.Unlock()
+	if p.settling(id) {
+		// It has just started and may not take typing yet: a later pass
+		// types it in, so this one doesn't wait for it and hold up the others.
+		return false
+	}
 
 	it, ok := p.Queue.Next(id)
 	if !ok {

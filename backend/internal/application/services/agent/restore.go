@@ -29,19 +29,29 @@ type RestoreResult struct {
 // start, agents that were alive before and have no session now went down
 // with the machine or the server.
 func (d *Lifecycle) MarkLost(ids []string, why string) {
-	if len(ids) == 0 {
-		return
-	}
+	d.MarkLostAsOf(ids, time.Time{}, why)
+}
+
+// MarkLostAsOf is MarkLost for what a tmux listing taken at listed showed:
+// an agent started or restarted after that (a restart or a restore that ran
+// meanwhile) is left alone, since the listing says nothing about its new
+// session. A zero listed leaves nobody out.
+func (d *Lifecycle) MarkLostAsOf(ids []string, listed time.Time, why string) {
+	n := 0
 	for _, id := range ids {
 		d.Store.Update(id, func(e *sessions.Entry) bool {
-			if e.Sim || e.External {
+			if e.Sim || e.External || (!listed.IsZero() && e.A.StartedAt.After(listed)) {
 				return false
 			}
 			e.A.Lost = true
+			n++
 			return true
 		})
 	}
-	log.Printf("%d agent(s) lost with the tmux server (%s)", len(ids), why)
+	if n == 0 {
+		return
+	}
+	log.Printf("%d agent(s) lost with the tmux server (%s)", n, why)
 	if d.AutoRestore != nil && d.AutoRestore() {
 		select { // AutoRestores runs it, on serve's root context
 		case d.restoreSignal() <- struct{}{}:

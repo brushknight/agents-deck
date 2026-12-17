@@ -92,7 +92,7 @@ interrupt to stop it first".
 | `cancel_queued` | act | `agent_id`, `queue_id` | takes a queued prompt back before it is typed in |
 | `answer` | act | `agent_id`, `prompt_id`, `key` | picks an option of the question the agent waits on |
 | `interrupt` | act | `agent_id` | presses Esc: stops the current turn |
-| `start_agent` | admin | `project` (name or id) or `folder`, or both; `tool` (`claude`, `codex` or `shell`), `title`, `account`, `prompt` | starts an agent on the deck: in a project, in its first folder (or `folder`, one of its folders) with its tool and account unless you pick others; or in any folder; with `prompt`, waits (up to a minute) until it is ready and sends it. If the agent asks something first (trusting a new folder), the result shows the question: answer it, then `send_prompt` |
+| `start_agent` | admin | `project` (name or id) or `folder`, or both; `tool` (`claude`, `codex` or `shell`), `title`, `account`, `prompt` | starts an agent on the deck: in a project, in its first folder (or `folder`, one of its folders) with its tool and account unless you pick others; or in any folder; with `prompt`, waits (up to a minute) until it is ready and sends it (`"prompted": true`). If the agent asks something first (trusting a new folder), or isn't ready in a minute, the prompt waits in the agent's queue instead: the result has `"prompted": false`, `queued` (its queue id), a `note` and the question (`waiting`). Answer it, and the prompt goes in once the agent is idle; `cancel_queued` takes it back. A Home start sends its first prompt the same way |
 | `list_sessions` | admin | `project` (a project's name, any case, or its id: only sessions working in its folders) | Claude sessions started elsewhere on this computer (as `GET /v1/live`) |
 | `add_session` | admin | `session_id` | puts one of them on the deck, watched (read-only) |
 | `list_projects` | view | – | the projects: `id`, `name`, `folders` (full paths), `tool` and `account` their agents start with, and `agents` (how many on the deck work in them now) |
@@ -146,7 +146,10 @@ is what the call says, so the token's scope is what really limits a call.
 - **`now`**: refused (`409`) while the agent is working on a turn, waiting on a question
   (use `answer`), still starting, or exited.
 - **`interrupt`**: a working or asking agent gets Esc first, then the prompt. `interrupt: true` does
-  the same, for clients written before `mode`.
+  the same, for clients written before `mode`. Esc stops the turn, but text typed ahead with
+  `type` that Claude Code hasn't read yet goes first: Claude Code sends it as the next turn, and the
+  interrupt's prompt waits for that turn to end. That order is Claude Code's; the deck doesn't drop
+  what was typed ahead.
 
 Agents whose status the deck can't see (Codex or a shell started here) take a prompt at any time, in
 every mode. Text: up to 4000 bytes, newlines and tabs but no other control characters (an escape

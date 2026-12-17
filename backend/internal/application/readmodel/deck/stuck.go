@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	queuerule "github.com/brushknight/agents-deck/backend/internal/domain/queue"
 )
 
 // DefaultStuckAfter is how long an agent may stay working or waiting with no
@@ -19,9 +20,15 @@ const StuckEvery = 30 * time.Second
 var stuckEvery = StuckEvery // tests shorten it
 
 // Stuck says whether a has been working or waiting with no status change for
-// after or longer, at now. after <= 0 turns it off.
+// after or longer, at now. after <= 0 turns it off. Only an agent whose turns
+// the deck sees can be stuck: Claude, an agent in an app, a session mirrored
+// from its tool's own logs. A tool without hooks the deck started in tmux
+// (Codex, a shell) shows "running" until it exits, which says nothing.
 func Stuck(a model.Agent, now time.Time, after time.Duration) bool {
 	if after <= 0 || a.StatusSince.IsZero() {
+		return false
+	}
+	if !a.External && !queuerule.Trusts(a) {
 		return false
 	}
 	if a.Status != model.Running && a.Status != model.Waiting {
