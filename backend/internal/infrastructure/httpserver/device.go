@@ -1,8 +1,10 @@
 package httpserver
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -40,10 +42,20 @@ type DeviceDeps struct {
 // checked the certificate against the CA and the registry (TLSConfig);
 // here the device's scope gates each request. A connection without a
 // certificate may only pair (pair: POST /v1/pair with a one-time code).
+// A request under way follows the registry too (watch): revoked, removed
+// or given a lower scope, the device's stream ends and its connection
+// closes within RecheckEvery.
 func Device(routes, pair http.Handler, deps func() DeviceDeps) http.Handler {
 	return secureHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		dd := deps()
 		d, ok := DeviceOf(r, dd.Devices)
+		if ok && r.URL.Path != "/v1/link" {
+			// Deck Link over Wi-Fi follows the registry itself (a board's
+			// scope changes on the open session; revoked, it is cut).
+			var stop func()
+			r, stop = watch(r, d, func() *devices.Registry { return deps().Devices })
+			defer stop()
+		}
 		if strings.HasPrefix(r.URL.Path, "/node/v1/") {
 			dd.Node(w, r, d, ok)
 			return
@@ -82,6 +94,55 @@ func Device(routes, pair http.Handler, deps func() DeviceDeps) http.Handler {
 		dd.Devices.Seen(d.Name)
 		dd.Audited(d.Caller(), routes).ServeHTTP(w, r)
 	}))
+}
+
+// RecheckEvery is how often a request under way on the network listener
+// looks its device up again in the registry (watch).
+var RecheckEvery = time.Second
+
+type connKey struct{}
+
+// DeviceConnContext keeps each connection in its requests' context
+// (http.Server.ConnContext on the network listener), so watch can close
+// the connection of a device that was cut off.
+func DeviceConnContext(ctx context.Context, c net.Conn) context.Context {
+	return context.WithValue(ctx, connKey{}, c)
+}
+
+// watch follows a request of device d, under way, against the registry
+// every RecheckEvery: once the certificate no longer belongs to an active
+// device (revoked, removed, its certificate replaced), or the device now
+// holds less than the scope the request started with, the request's
+// context ends (a stream stops) and its connection closes (nothing more is
+// written to it, whatever the handler does). stop ends the watch when the
+// request is done.
+func watch(r *http.Request, d devices.Device, reg func() *devices.Registry) (*http.Request, func()) {
+	ctx, cancel := context.WithCancel(r.Context())
+	done := make(chan struct{})
+	conn, _ := r.Context().Value(connKey{}).(net.Conn)
+	every := RecheckEvery // read once, here: a test may change it later
+	go func() {
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			if now, ok := DeviceOf(r, reg()); ok && now.Name == d.Name && now.Scope.Allows(d.Scope) {
+				continue
+			}
+			cancel()
+			if conn != nil {
+				_ = conn.Close()
+			}
+			return
+		}
+	}()
+	return r.WithContext(ctx), func() { close(done); cancel() }
 }
 
 // DeviceOf is the active device whose verified certificate made this

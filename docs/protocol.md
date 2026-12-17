@@ -437,12 +437,30 @@ agent's spot in `attentionSlot`, so every screen shows the same agents in the sa
 
 **The CA.** On first start the daemon creates its own certificate authority: `ca.pem` in the data
 folder (public), its EC P-256 key in the macOS Keychain (`dev.agents-deck`, item `ca-key`; a 0600 file
-under `keys/` on Linux and Windows). It signs the network listener's certificate (`server-cert.pem`,
+under `keys/` on Linux and Windows). A deck whose data folder isn't the usual one (a test or demo deck)
+adds `@` and a hash of the folder's path to its Keychain item names (`ca-key@1a2b3c4d5e6f`), so it never
+reads or replaces the usual deck's keys. It signs the network listener's certificate (`server-cert.pem`,
 reissued when the Mac's names or addresses change) and every device's certificate.
 
 **The listener** (`:7341`) accepts TLS 1.3 only. A connection may come without a client certificate,
-but then the only thing it can do is pair. With one, the certificate must chain to the deck's CA and
-belong to an active device in `devices.json`; a revoked device fails the handshake.
+but then it can only pair (`POST /v1/pair`) or join a workspace with a join code (`GET /node/v1/ca`,
+`POST /node/v1/join`, see [Machines](#machines-multi-node)). With one, the certificate must chain to
+the deck's CA and belong to an active device in `devices.json`; a revoked device fails the handshake.
+
+**Revoking takes effect at once, on open connections too.** When you revoke or remove a device, or
+give it a lower scope:
+
+- a new connection with its certificate fails the handshake (revoked or removed);
+- on a connection it keeps open, its next request is refused: `401` (`403` on `/node/v1`), or `403`
+  beyond its new scope;
+- a response still under way, such as a `GET /v1/events` stream or a long `/node/v1` call, ends within
+  1 second, and its connection is closed, so no more of the deck's state goes out on it. The deck
+  checks each request under way against `devices.json` every second. A lower scope ends a request
+  that started with the higher one, even one the new scope would allow: the device connects again
+  with the scope it has now. A higher scope ends nothing;
+- a board's Deck Link session over Wi-Fi follows `devices.json` on its own, every 2 seconds: revoked,
+  removed or paired again, the session ends; a new scope takes effect on the open session (a new
+  `Welcome`).
 
 **A broken `config.json` never opens more.** When `config.json` is there but can't be read, doesn't
 parse, has a value of the wrong type or isn't a JSON object (an empty file and `null` too), or is a link
@@ -645,6 +663,9 @@ image file from the Mac (`POST /local/link/firmware` on the unix socket, audited
   EC P-256 or P-384 key and sends `POST /v1/pair {"code", "csr"}` (the CSR in PEM) without a client
   certificate; the answer is `{"name", "cert", "ca"}`. Its private key never leaves it.
 
+The scope: `agentctl pair` gives `act` unless you pass `--scope`; a code made in Settings (`POST
+/admin/v1/pair` without `scope`) gives `view`.
+
 A device's name is lowercase letters, digits and dashes, up to 32. `local`, `web` and `telegram` are
 kept for the deck itself (this computer, the dashboard and the Telegram bridges, as callers in the
 audit log), so pairing and joining refuse them, as they refuse any `mcp:` name. A board names itself
@@ -668,7 +689,9 @@ smaller token (`"action": "mcp start_agent"`), and a paired device that isn't a 
 caller's other lines: `mcp:<name>/<agent id>` for a token bound to an agent. Each of `device`, `action`
 and `detail` keeps at most 512 bytes; a longer one (a path a caller made up) is cut and ends with
 `[cut: <length> bytes]`, so a line stays a few KB at most, even after escaping. A request without a
-device certificate names no caller and writes no line.
+device certificate names no caller and writes no line, with one exception: a machine join with an
+expired, used or wrong code (`POST /node/v1/join`) writes `"action": "join"`, `"status": 401`, under the
+name the caller sent.
 
 ### Machines (multi-node)
 
@@ -705,7 +728,9 @@ more than the machine's own (see "Acting on another machine's agent").
 
 **Removing.** `agentctl machines remove <name>` forgets a machine and tells it (`POST
 /node/v1/leave`) when it can be reached, so it forgets this one too; `agentctl machines leave` does
-that for every machine. A removed machine's next request fails the TLS check. Joins and removals
+that for every machine. A removed machine's next connection fails the TLS check, a request on a
+connection it keeps open gets `403`, and a call under way ends within 1 second (see "Revoking takes
+effect at once" above). Joins and removals
 are in `audit.log` (`"action": "join"`, `"remove"`).
 
 | method | path | who | what |
@@ -717,7 +742,7 @@ are in `audit.log` (`"action": "join"`, `"remove"`).
 | POST | `/node/v1/leave` | nodes | the caller forgot this machine; it is forgotten here too |
 | POST | `/node/v1/index` | nodes | `{"epoch", "from", "seq", "full", "agents", "removed"}`: the sender's agents (see "Every agent, every machine"); answers `{"epoch", "seq"}`, the seq this machine has |
 | POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "scope", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs at most once however it came. `503` when this machine can't read or keep the keys now: the call didn't run, and the sender keeps it in its outbox; `403` when the sending machine was removed or revoked here |
-| POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch |
+| POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch (and a batch still under way when the machine is removed or revoked is cut within a second, see Revoking) |
 
 **The link.** Every machine keeps a connection to every other one: it dials the other's listener
 (the address in `machines.json`, the other's CA pinned, its own node certificate), sends a heartbeat
