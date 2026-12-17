@@ -1,4 +1,4 @@
-import { sv } from './dom.js';
+import { h, sv } from './dom.js';
 
 // The kit's line icons, drawn with the text colour.
 
@@ -38,3 +38,6 @@ export function icon(name, size = 14, width = 2) {
   return sv('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
     (ICONS[name] || []).map(([t, a]) => sv(t, a)));
 }
+
+// ico: an icon in its square, the picture at the start of a setting's row.
+export const ico = (name, cls = '') => h('span', { class: `ico ${cls}`.trim() }, icon(name, 16, 1.8));

@@ -5,6 +5,9 @@
 // Each page registers itself with add(name, page):
 //   body     the id of the element its draw fills
 //   draw     () => what goes in it
+//   view     or a page component ({ el, update }) that draws into body
+//            itself: the page calls view.update({ ...props(), force })
+//   props    () => the view's props (what it reads, the commands)
 //   needs    what it reads before it draws (queries.read names)
 //   extras   what it shows when it can, and does without (an older service
 //            has no Bluetooth or MCP calls)
@@ -45,8 +48,8 @@ export function parseHash(hash) {
 export function Router({ frame, sidebar }) {
   const pages = {};
 
-  function add(name, { body, draw, needs = [], extras = [], section = name, nav = name, top = true, still = false, back = '' }) {
-    pages[name] = { name, body, draw, needs, extras, section, nav, top, still, back };
+  function add(name, { body, draw, view = null, props = () => ({}), needs = [], extras = [], section = name, nav = name, top = true, still = false, back = '' }) {
+    pages[name] = { name, body, draw, view, props, needs, extras, section, nav, top, still, back };
   }
 
   const page = (name) => pages[name];
