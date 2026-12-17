@@ -77,6 +77,13 @@ test('opening a page shows its section, lights its menu entry and names the wind
     assert.equal(kit.still, true);
     assert.equal(router.page('boards').top, true);
     assert.equal(router.page('boards').back, '');
+    // A page component draws itself: the router keeps it and its props.
+    assert.equal(router.page('boards').view, null);
+    assert.deepEqual(router.page('boards').props(), {});
+    const view = { el: null, update: () => {} };
+    router.add('general', { body: 'general-body', view, props: () => ({ settings: 1 }), still: true });
+    assert.equal(router.page('general').view, view);
+    assert.deepEqual(router.page('general').props(), { settings: 1 });
   } finally {
     delete globalThis.document;
   }

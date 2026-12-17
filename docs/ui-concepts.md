@@ -62,6 +62,17 @@ one of the concept's names. "(not built)" after an owner means it has no file ye
 | menu bar deck | none | `menubar:pages/menu_bar_page.dart` | `MenuBarDeck` | |
 | map | `organisms/AgentMap.js` | none | `AgentMap, MapTip` | MAP-01 to MAP-07 |
 | settings | `pages/*` | none: the menu bar shows the web page | | AppMapV4-general and the other AppMapV4 settings boards |
+| setting row (a picture, a title and its line, controls on the right) | `molecules/SettingRow.js` in a `molecules/Block.js` | none | | AppMapV4-general |
+| page section (its rule, then its rows) | `molecules/Section.js` | none | | AppMapV4-general |
+| page headline (eyebrow and title) | `atoms/PageHead.js` | none | | AppMapV4-general |
+| switch | `atoms/Switch.js` | none | | AppMapV4-general |
+| choice group (one of a few, side by side) | `molecules/ChoiceGroup.js` | none | | AppMapV4-general |
+| status chip (Up to date, Offline) | `atoms/Chip.js` | none | | AppMapV4-general |
+| terminal block (what agentctl prints) | `molecules/Terminal.js` | none | | AppMapV4-general |
+| app update card | `organisms/UpdateCard.js` | none | | AppMapV4-general |
+| board's screen picture | `atoms/BoardScreen.js` | none | | AppMapV4-network |
+| job progress (a board's update as it runs) | `molecules/JobProgress.js` | none | | AppMapV4-network |
+| log lines | `molecules/LogView.js` | none | | AppMapV4-general |
 
 ## Today
 
@@ -94,4 +105,4 @@ UD01 to UD05). Line numbers are from that day; both columns are kept up to date 
 | service not running | none | menu bar `organisms/not_running_card.dart` `NotRunningCard` | once |
 | menu bar deck | none | menu bar `pages/menu_bar_page.dart` `MenuBarDeck` (hosts `AgentsApp(menuBar: true)`, the same deck as the desk panel) | once |
 | map | `map.js` `AgentMap` :975, `MapTip` :700 | none | once |
-| settings | `settings.js`, shown in the menu bar's and tray's web view | none | once |
+| settings | General, Updates, Troubleshoot and About in `pages/` (UB10), drawn from the rows above; the other pages still in `settings.js`, which keeps short calls (`btn`, `row`, `sec`, `seg`, `toggle`...) to those components. All shown in the menu bar's and tray's web view | none | once |

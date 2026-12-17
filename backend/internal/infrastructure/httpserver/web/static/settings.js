@@ -3,23 +3,38 @@
 // innerHTML: names and messages from the service are always text.
 
 import { setSkew, now, rel } from './rules/clock.js';
-import { tilde } from './rules/formats.js';
+import { tilde, say } from './rules/formats.js';
+import { boardOf, devBoard } from './rules/boards.js';
+import { appUpdate } from './rules/updates.js';
 import { poseOf } from './rules/look.js';
-import { HAT_ART, HAT_COLORS, HAT_COLOR_NAMES } from './art/hats.js';
-import { BOT_BODY } from './art/critter.js';
+import { HAT_COLORS, HAT_COLOR_NAMES } from './art/hats.js';
 import { AgentMap, dim, dimDrawing } from './map.js';
 import { heartSVG } from './art/hearts.js';
 import { petKind, levelAt, STAGES, STAGE_NAMES, STAGE_LEVEL, MOOD_NAMES, MAX_HEARTS } from './rules/levels.js';
-import { h, sv, put, svgNode } from './atoms/dom.js';
-import { icon } from './atoms/icon.js';
-import { setSprite, petNode, setPet as drawPet } from './atoms/sprite.js';
+import { h, sv, put, svgNode, swap } from './atoms/dom.js';
+import { icon, ico } from './atoms/icon.js';
+import { setSprite, petNode, setPet as drawPet, critter } from './atoms/sprite.js';
+import { Button } from './atoms/Button.js';
+import { Chip } from './atoms/Chip.js';
+import { Switch } from './atoms/Switch.js';
+import { PageHead } from './atoms/PageHead.js';
+import { BoardScreen, thumb } from './atoms/BoardScreen.js';
 import { LimitRow } from './molecules/LimitRow.js';
+import { ChoiceGroup, radioKeys } from './molecules/ChoiceGroup.js';
+import { SettingRow } from './molecules/SettingRow.js';
+import { Section } from './molecules/Section.js';
+import { Block } from './molecules/Block.js';
+import { JobProgress } from './molecules/JobProgress.js';
 import { TOOL_NAMES, agentName, askOf, asksYou, hungry, onNeedsYouScreen, codexThread } from './rules/agent.js';
 import { acctColor } from './atoms/swatch.js';
 import { plural, cap, ctxPct, verb, tileMeta } from './rules/words.js';
 import { ago, whenText } from './rules/time.js';
 import { AgentDetails } from './organisms/AgentDetails.js';
 import { KitPage } from './pages/KitPage.js';
+import { GeneralPage } from './pages/GeneralPage.js';
+import { UpdatesPage } from './pages/UpdatesPage.js';
+import { TroubleshootPage } from './pages/TroubleshootPage.js';
+import { AboutPage } from './pages/AboutPage.js';
 import { Router, parseHash } from './pages/router.js';
 import { Sidebar } from './templates/Sidebar.js';
 import { PageFrame } from './templates/PageFrame.js';
@@ -145,9 +160,6 @@ function toast(msg, bad) {
   toasts.update({ message: msg, bad });
 }
 
-const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
-const say = (n) => WORDS[n] || String(n);
-
 // mb: megabytes with one decimal; anything started shows as at least 0.1.
 const mb = (n) => (n > 0 && n < 104858 ? '0.1' : (n / 1048576).toFixed(1));
 
@@ -184,119 +196,25 @@ async function copyText(text) {
 }
 const copied = async (text, what = 'Copied') => toast(await copyText(text) ? what : 'Couldn\'t copy: select it by hand', false);
 
-// ---- the critter (from the deck) ----------------------------------------------------------
-
-
-function hatCells(f, fill, cls) {
-  const g = sv('g', { class: cls });
-  f.rows.forEach((row, r) => [...row].forEach((ch, c) => {
-    if (fill[ch]) g.append(sv('rect', { x: f.x + c, y: f.top + r, width: 1, height: 1.04, fill: fill[ch] }));
-  }));
-  for (const [ex, ey, ch] of f.extras || []) g.append(sv('rect', { x: ex, y: ey, width: 1, height: 1, fill: fill[ch] }));
-  return g;
-}
-
-// critter draws one: pose hi (eyes open), wait (a question mark beside it)
-// or idle (asleep); spin turns a propeller hat.
-function critter({ pose = 'hi', bot = false, hat = null, spin = false, body = '#FF4D00', cut = '#141412', centre = false } = {}) {
-  const r = (x, y, w, hh, f) => sv('rect', { x, y, width: w, height: hh, fill: f });
-  const g = sv('svg', { viewBox: '0 -4 18 13', 'shape-rendering': 'crispEdges', 'aria-hidden': 'true', focusable: 'false' });
-  const fy = bot ? 0 : -0.5;
-  if (bot) g.append(sv('path', { d: BOT_BODY, fill: body }), r(4, 5.4, 6, 1.6, cut), r(1, 1, 1, 2, body), r(12, 1, 1, 2, body));
-  else g.append(r(1, 0, 12, 6, body), r(0, 2, 1, 2, body), r(13, 2, 1, 2, body));
-  if (pose === 'idle') g.append(r(3.5, 3.2 + fy, 2, 0.55, cut), r(8.5, 3.2 + fy, 2, 0.55, cut));
-  else { const y = (pose === 'wait' ? 1 : 2) + fy; g.append(r(4, y, 1, 2, cut), r(9, y, 1, 2, cut)); }
-  if (bot) g.append(r(3.5, 7, 2, 1.4, body), r(8.5, 7, 2, 1.4, body));
-  else for (const x of [2, 4, 9, 11]) g.append(r(x, 6, 1, 1.6, body));
-  const pix = (rows, x0, w, hh, y0) => rows.forEach((row, ri) => [...row].forEach((ch, ci) => { if (ch === '#') g.append(r(x0 + ci * w, y0 + ri * hh, w, hh, body)); }));
-  if (pose === 'wait') pix(['###', '..#', '.#.', '...', '.#.'], 14.5, 1.1, 0.9, -4);
-  if (pose === 'idle') { pix(['###', '..#', '.#.', '#..', '###'], 14.6, 0.55, 0.55, -2.4); pix(['###', '.#.', '###'], 16.8, 0.45, 0.45, -3.8); }
-  const art = hat && HAT_ART[hat.shape];
-  if (art) {
-    const [a, b] = HAT_COLORS[hat.color] || HAT_COLORS.ink;
-    const fill = { a, b, c: '#F7F4EC', d: '#0A0A0A' };
-    const frames = bot ? art.onigiri : art.critter;
-    if (spin && frames.length === 4) frames.forEach((f, i) => g.append(hatCells(f, fill, `hp hp${i}${i ? ' hpo' : ''}`)));
-    else g.append(hatCells(bot ? art.onigiriStill : art.critterStill, fill, ''));
-  }
-  return h('span', { class: `spr${centre ? ' c' : ''}${spin ? ' spin' : ''}`, 'aria-hidden': 'true' }, g);
-}
-
 // ---- building blocks -----------------------------------------------------------------------
 
-const btn = (text, onclick, cls = '', attrs = {}) => h('button', { type: 'button', class: `btn sm ${cls}`.trim(), onclick, ...attrs }, text);
-const link = (text, href, cls = '', attrs = {}) => h('a', { class: `btn sm ${cls}`.trim(), href, ...attrs }, text);
+// The page's building blocks are components now (atoms/, molecules/); these
+// keep the page's short calls to them.
+const btn = (text, onclick, cls = '', attrs = {}) => Button({ text, onClick: onclick, cls, attrs }).el;
+const link = (text, href, cls = '', attrs = {}) => Button({ text, href, cls, attrs }).el;
 // chip: a status in a square; ic is an icon's name, or 'dot' for a square dot.
-const chip = (text, cls = '', ic = null, attrs = {}) => h('span', { class: `chip ${cls}`.trim(), ...attrs },
-  ic === 'dot' ? h('i', { 'aria-hidden': 'true' }) : ic ? icon(ic, 12) : null, text);
-
-function toggle(label, on, onChange, opts = {}) {
-  return h('button', {
-    class: 'sw', type: 'button', role: 'switch', 'aria-checked': on ? 'true' : 'false', 'aria-label': label,
-    disabled: opts.disabled, 'data-k': opts.key || label,
-    onclick: (e) => onChange(!on, e.currentTarget),
-  }, h('span', {}));
-}
-
+const chip = (text, cls = '', ic = null, attrs = {}) => Chip({ text, cls, icon: ic, attrs }).el;
+const toggle = (label, on, onChange, opts = {}) => Switch({ label, on, onChange, ...opts }).el;
 // seg: a group of choices, one picked (a radio group: arrow keys move).
-function seg(label, options, current, onChange, opts = {}) {
-  const group = h('div', { class: `seg ${opts.cls || ''}`.trim(), role: 'radiogroup', 'aria-label': label });
-  options.forEach((o) => {
-    const on = o.value === current;
-    group.append(h('button', {
-      type: 'button', role: 'radio', 'aria-checked': on ? 'true' : 'false', tabindex: on ? '0' : '-1',
-      disabled: opts.disabled || o.disabled, title: o.title, 'data-k': `${opts.key || label}:${o.value}`,
-      onclick: () => { if (!on) onChange(o.value); },
-      onkeydown: (e) => radioKeys(e, group, onChange, options),
-    }, o.icon ? icon(o.icon, 13) : null, o.iconOnly ? h('span', { class: 'sr' }, o.text) : o.text));
-  });
-  if (!options.some((o) => o.value === current) && group.firstChild) group.firstChild.tabIndex = 0;
-  return group;
-}
-
-function radioKeys(e, group, onChange, options) {
-  const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
-  if (!(e.key in keys)) return;
-  e.preventDefault();
-  const items = [...group.querySelectorAll('[role="radio"]')];
-  const i = items.indexOf(e.currentTarget);
-  const n = (i + keys[e.key] + items.length) % items.length;
-  items[n].focus();
-  if (options) onChange(options[n].value);
-  else items[n].click();
-}
-
+const seg = (label, options, current, onChange, opts = {}) => ChoiceGroup({ label, options, current, onChange, ...opts }).el;
 // head: the page's eyebrow and headline (the headline may end in an
 // orange italic word).
-function head(eyebrow, title, em) {
-  return h('header', { class: 'hd' }, h('span', { class: 'eyebrow acc' }, eyebrow),
-    h('h1', {}, title, em ? ' ' : null, em ? h('em', {}, em) : null));
-}
-
+const head = (eyebrow, title, em) => PageHead({ eyebrow, title, em }).el;
 // sec: a section with its rule (name, meta on the right, a link) and content.
-function sec(title, meta, more, ...content) {
-  return h('section', { class: 'sec', 'data-sec': title.toLowerCase() },
-    h('div', { class: 'rule' }, h('h2', {}, title), meta ? h('span', { class: 'm' }, meta) : null,
-      more ? h('a', { href: more[1] }, `${more[0]} →`) : null),
-    ...content);
-}
-
-const blk = (...rows) => h('div', { class: 'blk' }, ...rows);
-
-// row: a line in a block: a picture, a title with a line under it, and
-// controls on the right. opts.name marks the title as a name (a board's, a
-// token's): mono, one line, cut with … and whole in its tooltip.
-function row(title, meta, right, opts = {}) {
-  const t = opts.name
-    ? h('span', { class: `nm${opts.off ? ' off' : ''}`, title: typeof title === 'string' ? title : null }, title)
-    : h('span', { class: `ttl${opts.off ? ' txt dim' : ''}` }, title);
-  const m = meta ? h('span', { class: opts.name ? 'sub' : 'txt dim' }, meta) : null;
-  return h('div', { class: `row${opts.cls ? ` ${opts.cls}` : ''}`, 'data-row': opts.id },
-    opts.pic,
-    h('div', { class: 'grow' }, t, m, opts.below),
-    right && [right].flat().filter(Boolean).length ? h('div', { class: 'r' }, right) : null,
-    opts.extra ? [opts.extra].flat().filter(Boolean).map((e) => (e.classList ? (e.classList.add('full'), e) : e)) : null);
-}
+const sec = (title, meta, more, ...content) => Section({ title, meta, more, content }).el;
+const blk = (...rows) => Block({ rows }).el;
+// row: a line in a block (molecules/SettingRow.js).
+const row = (title, meta, right, opts = {}) => SettingRow({ title, meta, right, ...opts }).el;
 
 // labelled: a setting's line in a board's page: a label on the left.
 function labelled(label, content, right, opts = {}) {
@@ -308,7 +226,6 @@ function labelled(label, content, right, opts = {}) {
 }
 
 const note = (text, cls = '') => h('p', { class: `note ${cls}`.trim() }, text);
-const ico = (name, cls = '') => h('span', { class: `ico ${cls}`.trim() }, icon(name, 16, 1.8));
 
 function errorBox(msg, retry) {
   return h('div', { class: 'blk pad err', role: 'alert' },
@@ -317,22 +234,8 @@ function errorBox(msg, retry) {
 }
 
 // render swaps a page body, keeping focus on the same control when it is
-// still there, and leaves it alone while you type in it.
-function render(id, build, force) {
-  const body = document.getElementById(id);
-  const active = document.activeElement;
-  if (active && body.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT') && !force) return;
-  const key = active && body.contains(active) ? active.getAttribute('data-k') : null;
-  const frag = document.createDocumentFragment();
-  const out = build();
-  frag.append(...[out].flat().filter(Boolean));
-  body.replaceChildren(frag);
-  body.removeAttribute('aria-busy');
-  if (key) {
-    const again = body.querySelector(`[data-k="${CSS.escape(key)}"]`);
-    if (again) again.focus();
-  }
-}
+// still there, and leaves it alone while you type in it (atoms/dom.js swap).
+const render = (id, build, force) => swap(document.getElementById(id), build, force);
 
 // putJob keeps the newest news of a job: the event stream can tell that a
 // job ended before the answer that started it arrives.
@@ -344,29 +247,10 @@ function putJob(j) {
 
 // ---- boards: their real screens -------------------------------------------------------------
 
-// The boards the page has a real screen picture for (static/boards/<board>.png).
-function boardOf(s) {
-  s = (s || '').toLowerCase();
-  if (/t4s3|t4-s3/.test(s)) return 'lilygo-t4-s3';
-  if (/1\.47|lcd-147|strip/.test(s)) return 'waveshare-lcd-147';
-  if (/amoled|1\.8/.test(s)) return 'waveshare-touch-amoled-18';
-  if (/2\.1|lcd-21|round-21/.test(s)) return 'waveshare-touch-lcd-21';
-  if (/2\.8|lcd-28c|round/.test(s)) return 'waveshare-touch-lcd-28c';
-  if (/lcd-4\b|4[″"]|square/.test(s)) return 'waveshare-touch-lcd-4';
-  return '';
-}
-const devBoard = (d) => (d.kind === 'network' ? '' : boardOf(`${d.board || ''} ${d.type || ''} ${d.model || ''}`));
-
-// screen: the board's own screen in its frame; size xs, (64), mid, lg or xl.
-function screen(key, size = '', off = false, kind = '') {
-  const round = /lcd-21|lcd-28c/.test(key), strip = /lcd-147/.test(key);
-  const cls = ['scr', size, round ? 'round' : '', strip ? 'strip' : '', off ? 'off' : ''].filter(Boolean).join(' ');
-  if (!key) return h('span', { class: `${cls} none`, 'aria-hidden': 'true' }, icon(kind === 'network' ? 'phone' : 'board', size === 'xs' ? 16 : 26, 1.8));
-  return h('span', { class: cls, 'aria-hidden': 'true' }, h('img', { src: `./boards/${key}.png`, alt: '', decoding: 'async' }));
-}
+// screen: the board's own screen in its frame (atoms/BoardScreen.js); size
+// xs, (64), mid, lg or xl.
+const screen = (key, size = '', off = false, kind = '') => BoardScreen({ board: key, size, off, kind }).el;
 const devScreen = (d, size) => screen(devBoard(d), size, !d.online, d.kind);
-// thumb: a small screen in a fixed width, so names line up in a list.
-const thumb = (el) => h('span', { class: 'thumb' }, el);
 
 const VIA = { usb: 'USB', wifi: 'Wi-Fi', bluetooth: 'Bluetooth', network: 'Network' };
 const VIA_ICON = { usb: 'usb', wifi: 'wifi', bluetooth: 'bluetooth', network: 'wifi' };
@@ -418,7 +302,6 @@ function firstError(page) {
 
 const agentsList = () => S.state?.agents || [];
 const boardsWaiting = (sys) => (sys?.boards?.pending || 0) + (sys?.ports?.new || 0);
-const appUpdate = (u) => !!u && ['ready', 'available'].includes(u.state);
 const updatesReady = (sys) => (appUpdate(sys?.update) ? 1 : 0) + (sys?.firmware_updates || 0);
 
 function showSystem(sys) {
@@ -783,10 +666,6 @@ const SPOTS = 16;
 const TOOL_COLORS = { claude: '#C98B6B', codex: '#4FB3A6' };
 // The colour in a tile's corner: its Claude account's, else its tool's.
 const chipColor = (a) => (a.account ? acctColor(a.account) : TOOL_COLORS[a.tool] || '#E8E4DC');
-
-// Agent pets can't be turned off for now: Settings hides the switch (the
-// service treats them as on). true brings the switch back.
-const PETS_SWITCH = false;
 
 // setFace draws an agent where a small face of it goes (the Needs you list,
 // the mini deck, the CPU list): its pet while it has one, else its critter.
@@ -1808,78 +1687,19 @@ async function patchSettings(body, btnEl) {
   return r;
 }
 
-function drawGeneral() {
-  const s = S.settings;
-  const start = [];
-  const login = 'Start when I log in';
-  if (s.startAtLogin === null || s.startAtLogin === undefined) {
-    start.push(row(login, 'This computer can\'t start it at login. Start the service in a terminal:', [toggle(login, false, () => {}, { disabled: true })],
-      { name: true, pic: ico('power'), below: h('span', { class: 'term inl' }, h('span', { class: 'p' }, '$ '), h('span', { class: 'w' }, 'agentctl serve')) }));
-  } else if (S.confirmLoginOff) {
-    start.push(h('div', { class: 'row tint top' }, ico('power'), h('div', { class: 'grow' }, h('span', { class: 'eyebrow acc2' }, 'Turning off Start when I log in'),
-      h('p', { class: 'txt' }, 'This also stops the service now. Boards show ', h('span', { class: 'mono' }, 'waiting for the deck'), ' until it starts again.')),
-    h('div', { class: 'r' }, btn('Keep it on', () => { S.confirmLoginOff = false; draw(); }, '', { 'data-k': 'login-keep' }),
-      btn('Turn off and stop', (e) => { S.confirmLoginOff = false; patchSettings({ startAtLogin: false }, e.currentTarget); }, 'd'))));
-  } else {
-    let what = 'The service. Without it, boards show "waiting for the deck".';
-    if (s.trayAtLogin !== undefined) what = 'The service and the tray icon.';
-    else if ((S.system?.platform || '').startsWith('darwin')) what = 'The service. To open the app at login too, add agents deck in System Settings, General, Login Items.';
-    start.push(row(login, s.loginNote ? `${s.loginNote}.` : what, [toggle(login, s.startAtLogin, (on, el) => {
-      if (!on) { S.confirmLoginOff = true; draw(); $('[data-k="login-keep"]')?.focus(); return; }
-      patchSettings({ startAtLogin: true }, el);
-    })], { name: true, pic: ico('power') }));
-  }
-  start.push(row('After a restart, bring agents back', 'The ones the deck started, where they stopped.', [
-    seg('Bring agents back after a restart', [{ value: 'ask', text: 'Ask me' }, { value: 'auto', text: 'Automatically' }], s.restore, (v) => patchSettings({ restore: v })),
-  ], { name: true, pic: ico('restart') }));
-
-  const sample = agentsList().find((a) => a.status === 'waiting');
-  const face = h('span', { class: 'face dk' });
-  face.style.setProperty('--body', '#FF4D00');
-  face.style.setProperty('--cut', '#141412');
-  const spr = h('span', { class: 'spr c' });
-  if (sample) setFace(spr, sample, 'wait');
-  else setSprite(spr, 'wait', 'claude', { shape: 'top hat', color: 'yellow' }, { bubble: false });
-  face.append(spr);
-  const notify = blk(
-    h('div', { class: 'row notif' }, face, h('div', { class: 'grow' }, h('span', { class: 'nm' }, `${sample ? agentName(sample) : 'An agent'} needs you`), h('span', { class: 'sub' }, `${sample ? askOf(sample).q : 'Allow bash?'} · now`))),
-    h('div', { class: 'row' },
-      h('div', { class: 'field' }, h('span', { class: 'kl' }, 'Tell me'), seg('Notifications', [
-        { value: 'off', text: 'Never' }, { value: 'attention', text: 'When one needs me' }, { value: 'finished', text: 'Also when done' },
-      ], s.notifications, (v) => patchSettings({ notifications: v }))),
-      h('div', { class: 'field' }, h('span', { class: 'kl' }, 'Sound'), h('div', { class: 'actions' },
-        toggle('Play a sound', s.sound, (on, el) => patchSettings({ sound: on }, el), { disabled: s.notifications === 'off' }),
-        h('span', { class: 'sub' }, 'Off while notifications are off.')))));
-
-  const cli = s.cli || {};
-  const cliBtn = cli.canChange
-    ? btn(cli.installed ? 'Remove' : 'Install', (e) => busy(e.currentTarget, async () => {
-      S.settings.cli = await commands.cliInstall(!cli.installed);
-      draw();
-    }, cli.installed ? 'Removed the agentctl command' : 'Installed the agentctl command'), cli.installed ? '' : 'p')
-    : null;
-  const termChip = (...kids) => h('span', { class: 'term tchip', 'aria-hidden': 'true' }, ...kids);
-  const term = blk(
-    row('The agentctl command', cli.installed ? `Installed${cli.path ? ` at ${cli.path}` : ''}. Type agentctl in any terminal to start and list agents.` : 'Not installed. Install it to start and list agents from any terminal.', [cliBtn],
-      { name: true, pic: termChip(h('span', { class: 'p' }, '$ '), h('span', { class: 'w' }, 'agentctl')) }),
-    row('The deck in your browser', 'The same app, on this computer only.', [
-      APP ? btn('Open in browser', () => { if (!appPost('dashboard')) location.href = '/'; }) : h('a', { class: 'btn sm', href: '/', target: '_blank', rel: 'noreferrer' }, 'Open in a new tab'),
-    ], { name: true, pic: termChip('127.0.0.1') }));
-  const pets = [];
-  if (s.pets !== undefined && PETS_SWITCH) { // an older service has no pets
-    const sampleHat = agentsList().find((a) => a.hat)?.hat || { shape: 'top hat', color: 'yellow' };
-    const pic = h('span', { class: 'face petpic' }, h('span', { class: 'spr pet' }, petNode({ stage: 'grown', mood: 'fed', ate: 400000, hat: sampleHat }, { hat: sampleHat, still: true }).node));
-    pets.push(row('Agent pets', 'Every agent gets a pet in place of its critter. It hatches from an egg, eats the agent\'s tokens and grows a level at a time; left alone it gets hungry, and after a week it hibernates until the agent works again. Pets never use tokens of their own: it is all counted from the agent\'s numbers.',
-      [toggle('Agent pets', s.pets, (on, el) => patchSettings({ pets: on }, el))], { name: true, pic }));
-  }
-  return [
-    head('General', 'How the deck', 'starts.'),
-    sec('Starting', null, null, blk(...start)),
-    pets.length ? sec('Agent pets', 'on by default', null, blk(...pets)) : null,
-    sec('Notifications', 'a click opens the agent', null, notify),
-    sec('For the terminal and the browser', null, null, term),
-  ];
-}
+// The page itself is pages/GeneralPage.js; this is what it reads and does.
+const generalPage = GeneralPage({ el: document.getElementById('general-body') });
+const generalProps = () => ({
+  settings: S.settings, platform: S.system?.platform, agents: agentsList(), inApp: !!APP, confirmOff: S.confirmLoginOff,
+  drawFace: setFace,
+  onConfirmOff: (on, redraw = true) => { S.confirmLoginOff = on; if (redraw) draw(); },
+  onPatch: patchSettings,
+  onCli: (install, el) => busy(el, async () => {
+    S.settings.cli = await commands.cliInstall(install);
+    draw();
+  }, install ? 'Installed the agentctl command' : 'Removed the agentctl command'),
+  onOpenBrowser: () => { if (!appPost('dashboard')) location.href = '/'; },
+});
 
 // ---- Agents ------------------------------------------------------------------------------
 
@@ -2300,20 +2120,7 @@ function fwText(st) {
   }
 }
 
-// The stages an update over Wi-Fi reports, in words.
-const OTA_WORDS = { offered: 'offered, waiting for the board', downloading: 'downloading', verifying: 'checking the firmware', restarting: 'restarting into it' };
-
-function jobLine(d, j) {
-  if (!j) return h('div', { class: 'fwline' }, h('span', { class: 'fw-t', role: 'status' }, 'An update is running'), link('Show progress', `#flash/${d.job}`));
-  const what = j.port ? ({ download: 'downloading', connect: 'waiting for the board', erase: 'erasing', write: 'writing', verify: 'checking', reset: 'restarting' }[j.stage] || 'installing')
-    : (OTA_WORDS[j.stage] || 'updating');
-  const bar = h('div', {});
-  bar.style.width = `${j.percent}%`;
-  return h('div', { class: 'fwline' },
-    h('span', { class: 'fw-t', role: 'status' }, `${j.file ? `Installing ${j.file}` : `Updating to ${j.version}`} · ${what} · ${j.percent}%`),
-    h('div', { class: 'bar mini', role: 'progressbar', 'aria-label': `${d.name}: ${what}`, 'aria-valuenow': j.percent, 'aria-valuemin': '0', 'aria-valuemax': '100' }, bar),
-    link('Show progress', `#flash/${j.id}`));
-}
+const jobLine = (d, j) => JobProgress({ device: d, job: j }).el;
 
 // A firmware file picked on this computer goes to a target: a board of
 // yours (the device calls, over USB or Wi-Fi), or in "Set up a new board"
@@ -3466,148 +3273,49 @@ async function restartService(btnEl) {
 
 // ---- Updates -------------------------------------------------------------------------------
 
-function notesLines(notes) {
-  return (notes || '').split('\n').map((l) => l.replace(/^\s*(?:[-*]|#+)\s*/, '').trim()).filter(Boolean).slice(0, 6);
-}
-
-function drawUpdates() {
+// The page itself is pages/UpdatesPage.js; this is what it reads and does.
+const updatesPage = UpdatesPage({ el: document.getElementById('updates-body') });
+function updatesProps() {
   const u = S.update;
   const job = S.jobs[u.job || S.appJob] || null;
-  const showUpd = appUpdate(u) && S.laterUpdate !== u.version;
-  let title;
-  if (job && job.state === 'running') title = head('Updates', `Installing ${job.version || u.version}`, 'now.');
-  else if (showUpd) title = head('Updates', `${u.version} is`, u.state === 'ready' ? 'ready.' : 'out.');
-  else if (u.state === 'none') title = head('Updates', 'You have the', 'latest.');
-  else title = head('Updates', `You have ${u.current}.`, null);
-  const out = [title];
-  if (job && job.state === 'running') {
-    out.push(h('div', { class: 'blk pad' }, h('span', { class: 'eyebrow acc2' }, 'Installing'), h('span', { class: 'nm' }, `agents deck ${job.version || u.version}`),
-      h('p', { class: 'txt', role: 'status' }, job.message || 'Replacing the app. It restarts by itself.'), chip('Installing', 'acc', 'dot')));
-  } else if (showUpd) {
-    const notes = notesLines(u.notes);
-    const can = u.state === 'ready' || (u.state === 'available' && !u.message);
-    out.push(h('div', { class: 'term hot' }, h('div', { class: 'bar' }, h('i', {}), u.state === 'ready' ? 'update · downloaded and checked' : 'update · out'),
-      h('div', { class: 'body' },
-        h('div', {}, h('span', { class: 'p' }, '$ '), h('span', { class: 'w' }, 'agentctl update')),
-        h('div', {}, h('span', { class: 'd' }, u.current), ' → ', h('span', { class: 'w' }, u.version)),
-        ...(notes.length ? notes : ['A new version is out.']).map((l) => h('div', {}, h('span', { class: 'p' }, '+ '), l))),
-      h('div', { class: 'ln' },
-        can ? btn('Install and restart', (e) => installApp(e.currentTarget), 'p') : u.page ? h('a', { class: 'btn sm p', href: u.page, rel: 'noreferrer' }, 'Download page') : null,
-        btn('Later', () => { S.laterUpdate = u.version; draw(); }),
-        h('span', { class: 'sub' }, u.message || 'Agents keep running. A few seconds.'))));
-  } else if (u.state === 'disabled') {
-    out.push(blk(row('This copy doesn\'t update itself', u.message || 'Update it the way you installed it.', [u.page ? h('a', { class: 'btn sm', href: u.page, rel: 'noreferrer' }, 'Download page') : null], { name: true, pic: ico('board') })));
-  } else if (u.state === 'none' && u.version) {
-    out.push(blk(row(`${u.version} is the latest`, u.checked ? `Checked ${ago(u.checked)}.` : '', [chip('Up to date', 'ok st', 'dot')], { name: true, pic: ico('check') })));
-  }
-  if (job && job.state === 'failed') {
-    out.push(h('div', { class: 'blk pad err', role: 'alert' }, h('span', { class: 'eyebrow acc2' }, 'Didn\'t install'), h('span', { class: 'nm' }, 'The update didn\'t install'),
-      h('p', { class: 'txt' }, `${job.error}. Nothing changed.`), h('div', { class: 'actions' }, btn('Try again', (e) => installApp(e.currentTarget), 'p'))));
-  }
-  if (u.error) {
-    out.push(h('div', { class: 'term' }, h('div', { class: 'body' }, h('div', {}, h('span', { class: 'p' }, '$ '), h('span', { class: 'w' }, 'agentctl update')), h('div', { class: 'badc' }, `The last check didn't work: ${u.error}`))));
-  }
-  out.push(sec('How to update', 'from GitHub, checked before use', null, blk(row('The app and its service', u.checked ? `Last checked ${ago(u.checked)}.` : 'Not checked yet.', [
-    seg('Update mode', [{ value: 'notify', text: 'Tell me' }, { value: 'auto', text: 'Automatic' }, { value: 'off', text: 'Never check' }], u.mode, async (v) => {
+  for (const j of S.jobList?.jobs || []) putJob(j);
+  return {
+    update: u, job, later: S.laterUpdate, devices: S.devices, jobs: S.jobs,
+    onInstall: installApp,
+    onLater: () => { S.laterUpdate = u.version; draw(); },
+    onMode: async (v) => {
       const r = await patchSettings({ updates: v });
       if (r) { await load('update'); draw(); }
-    }),
-    btn('Check now', (e) => busy(e.currentTarget, async () => {
+    },
+    onCheck: (el) => busy(el, async () => {
       S.update = await commands.updateCheck();
       S.laterUpdate = '';
       draw();
-    }, () => (S.update.state === 'none' ? 'Up to date' : `Found ${S.update.version}`)), '', { 'data-k': 'check-now' }),
-  ], { name: true, pic: ico('restart') }))));
-
-  const devs = S.devices?.devices || [];
-  for (const j of S.jobList?.jobs || []) putJob(j);
-  const withUpd = devs.filter((d) => d.update || d.job);
-  const rows = withUpd.map((d) => {
-    if (d.job) return row(h('a', { href: `#board/${encodeURIComponent(d.id)}` }, d.name), null, [], { name: true, pic: thumb(devScreen(d, 'xs')), below: jobLine(d, S.jobs[d.job]) });
-    const how = { usb: 'over USB · about a minute', wifi: 'over Wi-Fi · about 2 minutes', unplugged: 'plug it in to update' }[d.update.how];
-    const from = d.update.source === 'local' ? ' built on this computer' : '';
-    const meta = `${d.firmware} → ${d.update.version}${from} · ${d.update.ready ? how : d.update.note || how}`;
-    return row(h('a', { href: `#board/${encodeURIComponent(d.id)}` }, d.name), meta,
-      d.update.ready ? [btn(from ? 'Install' : 'Update', (e) => updateDevice(d, e.currentTarget), 'p')] : [!d.online ? chip('Offline', 'off st', 'offline') : null],
-      { pic: thumb(devScreen(d, 'xs')), off: !d.online, name: true });
-  });
-  const latest = S.devices?.latest;
-  const current = latest ? devs.filter((d) => d.kind === 'serial' && d.firmware === latest).length : 0;
-  let foot = '';
-  if (!devs.some((d) => d.kind === 'serial')) foot = 'No boards yet.';
-  else if (!withUpd.length && latest) foot = `Every board is on ${latest}.`;
-  else if (current) foot = `${current === 1 ? 'One board is' : `${say(current)} boards are`} already on ${latest}.`;
-  if (!latest && S.devices?.catalogError) foot += ` Couldn't read the latest firmware list: ${S.devices.catalogError}`;
-  out.push(sec('Board firmware', 'boards never update by themselves', null, rows.length ? blk(...rows) : null, foot ? h('span', { class: 'sub' }, foot) : null));
-  return out;
+    }, () => (S.update.state === 'none' ? 'Up to date' : `Found ${S.update.version}`)),
+    onUpdateDevice: updateDevice,
+  };
 }
 
 // ---- Troubleshoot ----------------------------------------------------------------------------
 
-function drawTroubleshoot() {
-  const d = S.diag;
-  const sys = S.system || {};
-  const out = [connOK ? head('Troubleshoot', 'Running for', `${d.uptime}.`) : head('Troubleshoot', 'The service isn\'t', 'answering.')];
-  const stat = (k, v, cls) => h('div', { class: 'stat' }, h('span', { class: 'kl' }, k), h('span', { class: `v ${cls || ''}`.trim() }, v));
-  out.push(h('div', { class: 'blk stats4' },
-    stat('Service', connOK ? [h('span', { class: 'sq ok' }), 'running'] : [h('span', { class: 'sq' }), 'down']),
-    stat('Up for', d.uptime), stat('Agents', String(d.agents)), stat('Boards online', `${d.boardsOnline} of ${d.boards}`)));
-  out.push(blk(
-    row('Restart the service', `Running since ${new Date(d.started).toLocaleString()}. Agents keep running. Boards reconnect in seconds.`, [btn('Restart', (e) => restartService(e.currentTarget))], { name: true, pic: ico('restart') }),
-    row('Copy a report', 'Versions, system, board models. No names, folders or prompts.', [
-      btn(S.showReport ? 'Hide it' : 'Show', () => { S.showReport = !S.showReport; draw(); }, '', { 'aria-expanded': S.showReport ? 'true' : 'false', 'aria-controls': 'report', 'data-k': 'show-report' }),
-      btn('Copy report', async () => {
-        const ok = await copyText(d.report);
-        toast(ok ? 'Copied the report' : 'Couldn\'t copy: use Show and copy it by hand', !ok);
-      }, 'p'),
-    ], { name: true, pic: ico('copy') })));
-  if (S.showReport) out.push(h('pre', { class: 'report', id: 'report', tabindex: '0' }, d.report));
-  const openData = (e) => busy(e.currentTarget, () => commands.openDataFolder());
-  const logSec = sec('Latest from the log', 'problems in red', null);
-  logSec.querySelector('.rule').append(h('button', { type: 'button', class: 'btn link small', onclick: openData }, 'Open the log folder →'));
-  if (!d.log.length) {
-    logSec.append(h('div', { class: 'term' }, h('div', { class: 'body' }, h('div', {}, h('span', { class: 'p' }, '$ '), h('span', { class: 'w' }, 'tail agentctl.log')), h('div', { class: 'd' }, 'nothing yet'))),
-      h('p', { class: 'txt' }, 'Or the service writes it elsewhere: ', h('span', { class: 'mono' }, 'agentctl serve'), ' in a terminal prints it there.'));
-  } else {
-    const ul = h('ul', { class: 'log', 'aria-label': 'The last lines of the log' });
-    d.log.forEach((l) => ul.append(h('li', { class: /error|fail|stopped answering|refused/i.test(l) ? 'em' : '' }, l)));
-    logSec.append(ul);
-  }
-  out.push(logSec);
-  const inData = d.logFile && d.dataDir && d.logFile.startsWith(d.dataDir);
-  out.push(sec('Where its files are', null, null, blk(
-    row('Data folder', d.dataDir, [btn('Show', openData, '', { 'aria-label': 'Show the data folder' })], { name: true, pic: ico('board') }),
-    row('Log', d.logFile, inData ? [btn('Show', openData, '', { 'aria-label': 'Show the log' })] : [], { name: true, pic: ico('copy') })),
-  sys.platform ? h('span', { class: 'sub' }, `agents deck ${sys.version} · ${sys.platform} · installed as ${sys.install}`) : null));
-  return out;
-}
+// The page itself is pages/TroubleshootPage.js; this is what it reads and does.
+const troubleshootPage = TroubleshootPage({ el: document.getElementById('troubleshoot-body') });
+const troubleshootProps = () => ({
+  diag: S.diag, system: S.system, connected: connOK, showReport: S.showReport,
+  onToggleReport: () => { S.showReport = !S.showReport; draw(); },
+  onCopyReport: async (text) => {
+    const ok = await copyText(text);
+    toast(ok ? 'Copied the report' : 'Couldn\'t copy: use Show and copy it by hand', !ok);
+  },
+  onRestart: restartService,
+  onOpenData: (el) => busy(el, () => commands.openDataFolder()),
+});
 
 // ---- About ----------------------------------------------------------------------------------
 
-function drawAbout() {
-  const sys = S.system || {};
-  const u = S.update || {};
-  const kinds = { app: 'the app', windows: 'the Windows installer', deb: 'a .deb package', zip: 'agentctl.exe from the .zip', archive: 'install.sh', source: 'built from source' };
-  const os = { darwin: 'macOS', linux: 'Linux', windows: 'Windows' }[(sys.platform || '').split('/')[0]] || sys.platform || '';
-  const newer = u.version && u.version !== sys.version && appUpdate(u);
-  const lk = (href, title, sub) => h('a', { class: 'lk', href, rel: 'noreferrer', target: '_blank' }, h('span', { class: 'lki' }, icon('out', 16)), h('span', { class: 'serif' }, title), h('span', { class: 'sub' }, sub));
-  const agents = agentsList().filter((a) => a.status !== 'exited').length;
-  return [
-    h('header', { class: 'abouthd' }, h('span', { class: 'aboutspr' }, critter({ hat: { shape: 'propeller', color: 'blue' }, spin: true, cut: '#1A1A18', centre: true })),
-      h('div', { class: 'hd' }, h('span', { class: 'eyebrow acc' }, 'About'), h('h1', {}, 'Your agents, on a ', h('em', {}, 'deck.')),
-        h('div', { class: 'actions' }, h('span', { class: 'nm' }, `agents deck ${sys.version || ''}`), h('span', { class: 'sub' }, `${os} · installed with ${kinds[sys.install] || sys.install || 'unknown'}`),
-          newer ? chip(`${u.version} is the latest`, 'acc') : null, newer ? h('a', { class: 'btn link small', href: '#updates' }, 'See the update →') : null))),
-    h('div', { class: 'lks' },
-      lk('https://github.com/brushknight/agents-deck', 'Source and issues', 'github.com/brushknight/agents-deck · the licence'),
-      lk('https://github.com/brushknight/agents-deck/tree/main/docs', 'Documentation', 'How the deck, boards and API work.'),
-      lk('https://agents-deck.sh/#boards', 'The web flasher', 'Firmware on a board from Chrome or Edge.')),
-    h('div', { class: 'term' }, h('div', { class: 'bar' }, h('i', {}), 'In a terminal'), h('div', { class: 'body' },
-      h('div', {}, h('span', { class: 'p' }, '$ '), h('span', { class: 'w' }, 'agentctl version')),
-      h('div', { class: 'd' }, `agentctl ${sys.version || ''}`),
-      h('div', {}, h('span', { class: 'p' }, '$ '), h('span', { class: 'w' }, 'agentctl status')),
-      h('div', { class: 'd' }, connOK ? h('span', { class: 'okc' }, 'running') : h('span', { class: 'badc' }, 'not answering'), ` · ${plural(agents, 'agent')} · ${sys.boards?.online ?? 0} of ${sys.boards?.total ?? 0} boards`))),
-  ];
-}
+// The page itself is pages/AboutPage.js; this is what it reads.
+const aboutPage = AboutPage({ el: document.getElementById('about-body') });
+const aboutProps = () => ({ system: S.system, update: S.update, agents: agentsList(), connected: connOK });
 
 // ---- Map: every agent on one canvas (map.js) ------------------------------------------------
 
@@ -4426,7 +4134,7 @@ router.add('home', { body: 'home-body', draw: drawHome, needs: ['update', 'devic
 router.add('map', { body: 'map-body', draw: drawMap, needs: ['state'], extras: ['projects'] });
 router.add('agent', { body: 'agent-body', draw: drawAgent, needs: ['state'], extras: ['accounts', 'telegram'], nav: 'home', top: false, back: '#home' });
 router.add('start', { body: 'start-body', draw: drawStart, needs: ['projects', 'agents', 'state', 'live'], nav: 'home', top: false, back: '#home' });
-router.add('general', { body: 'general-body', draw: drawGeneral, needs: ['settings'], still: true });
+router.add('general', { body: 'general-body', view: generalPage, props: generalProps, needs: ['settings'], still: true });
 router.add('agents', { body: 'agents-body', draw: drawAgents, needs: ['agents', 'live', 'settings'], extras: ['mcp', 'projects', 'state', 'cpu', 'system'] });
 router.add('telegram', { body: 'telegram-body', draw: drawTelegram, needs: ['state'], extras: ['telegram'] });
 router.add('boards', { body: 'boards-body', draw: drawBoards, ...BOARD_READS });
@@ -4438,9 +4146,9 @@ router.add('board', {
 router.add('newboard', { body: 'newboard-body', draw: drawNewBoard, needs: ['ports', 'devices'], nav: 'boards' });
 router.add('flash', { body: 'newboard-body', draw: drawFlash, needs: ['devices', 'ports'], section: 'newboard', nav: 'boards' });
 router.add('network', { body: 'network-body', draw: drawNetwork, needs: ['settings', 'devices'], extras: ['bt'] });
-router.add('updates', { body: 'updates-body', draw: drawUpdates, needs: ['update', 'devices'], extras: ['jobList'] });
-router.add('troubleshoot', { body: 'troubleshoot-body', draw: drawTroubleshoot, needs: ['diag', 'system'] });
-router.add('about', { body: 'about-body', draw: drawAbout, needs: ['system', 'update', 'state'], still: true });
+router.add('updates', { body: 'updates-body', view: updatesPage, props: updatesProps, needs: ['update', 'devices'], extras: ['jobList'] });
+router.add('troubleshoot', { body: 'troubleshoot-body', view: troubleshootPage, props: troubleshootProps, needs: ['diag', 'system'] });
+router.add('about', { body: 'about-body', view: aboutPage, props: aboutProps, needs: ['system', 'update', 'state'], still: true });
 router.add('kit', { body: 'kit-body', draw: () => KitPage().el, top: false, still: true });
 
 // draw redraws the open page. The timer's redraw (force false) leaves a page
@@ -4449,7 +4157,7 @@ function draw(force = true) {
   const page = S.page;
   // Panel view has no menu on the left: the pet's view takes the full width
   document.documentElement.classList.toggle('panelmode', !!S.panel && page === 'home');
-  const { body: id, draw: fn } = router.page(page);
+  const { body: id, draw: fn, view, props } = router.page(page);
   const err = firstError(page);
   if (err) {
     if (err.status === 401) return;
@@ -4464,7 +4172,8 @@ function draw(force = true) {
     mapView.render();
     return;
   }
-  render(id, fn, force);
+  if (view) view.update({ ...props(), force });
+  else render(id, fn, force);
 }
 
 // route opens the page the address names: the page's own state first, then
