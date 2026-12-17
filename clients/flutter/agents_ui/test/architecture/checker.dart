@@ -125,7 +125,7 @@ const menuBar = Package(
 
 /// One row of the concept table in docs/ui-concepts.md.
 class Concept {
-  const Concept(this.name, this.owner, this.names);
+  const Concept(this.name, this.owner, this.names, {this.built = true});
 
   /// "agent details".
   final String name;
@@ -135,6 +135,10 @@ class Concept {
 
   /// Names that belong to the concept: exact, or with `*` for any letters.
   final List<String> names;
+
+  /// False when the Flutter cell says "(not built)": the owner is named but
+  /// its file does not exist yet.
+  final bool built;
 
   bool matches(String declared) =>
       names.any((n) => _glob(n).hasMatch(declared));
@@ -146,7 +150,8 @@ RegExp _glob(String pattern) =>
 /// Reads the concept table: the one whose header has the columns "concept",
 /// "Flutter" and "Flutter names". The Flutter cell holds one owner in
 /// backticks, or none when Flutter has no such thing; the names cell holds
-/// names in backticks, separated by commas.
+/// names in backticks, separated by commas. "(not built)" after the owner
+/// means its file does not exist yet.
 List<Concept> parseConcepts(String markdown) {
   final out = <Concept>[];
   List<String>? header;
@@ -177,7 +182,14 @@ List<Concept> parseConcepts(String markdown) {
         for (final n in m.group(1)!.split(','))
           if (n.trim().isNotEmpty) n.trim(),
     ];
-    out.add(Concept(cells[ci], owner, names));
+    out.add(
+      Concept(
+        cells[ci],
+        owner,
+        names,
+        built: !cells[fi].contains('(not built)'),
+      ),
+    );
   }
   return out;
 }
@@ -500,6 +512,45 @@ List<String> check(
       problems.add(
         '$path has $have Color(0x${may == null ? '' : ', the allowlist says $may'}: '
         'colours come from tokens (or art, for pixel art); docs/frontend.md',
+      );
+    }
+  }
+  return problems;
+}
+
+/// One message per row of docs/ui-concepts.md whose owner is in [p] and is
+/// wrong: its file is not in [files], or it declares none of the concept's
+/// names (so it does not own that concept), or it exists while the row still
+/// says "(not built)".
+List<String> checkOwners(
+  Package p,
+  Map<String, String> files,
+  List<Concept> concepts,
+) {
+  final problems = <String>[];
+  for (final c in concepts) {
+    final path = ownerIn(p, c);
+    if (path == null) continue;
+    final text = files[path];
+    if (!c.built) {
+      if (text != null) {
+        problems.add(
+          'docs/ui-concepts.md: ${c.name}: ${c.owner} is there now: drop "(not built)"',
+        );
+      }
+      continue;
+    }
+    if (text == null) {
+      problems.add(
+        'docs/ui-concepts.md: ${c.name}: ${c.owner} is not there: point the row at the file that draws it, or mark it "(not built)"',
+      );
+      continue;
+    }
+    if (c.names.isEmpty) continue;
+    final declared = declarations(text).map((d) => d.$1);
+    if (!declared.any(c.matches)) {
+      problems.add(
+        'docs/ui-concepts.md: ${c.name}: $path declares none of ${c.names.join(', ')}',
       );
     }
   }

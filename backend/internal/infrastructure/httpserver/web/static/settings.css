@@ -848,7 +848,7 @@ code { font-family: var(--f-mono); font-size: 0.92em; color: var(--ink); }
 .dk .blink { animation: blink 1s infinite; }
 .dk .dots { animation: dots 1.2s steps(3) infinite; }
 .dk .zz { animation: zz 2.4s steps(4) infinite; }
-/* working poses (mirrors critter.dart on the panel) */
+/* working poses (mirrors art/critter_art.dart on the panel) */
 .dk .fast { animation-duration: .2s !important; }
 .dk .slow { animation-duration: .8s !important; }
 @keyframes glance { 0%, 49% { transform: translateX(-1px) } 50%, 100% { transform: translateX(1px) } }

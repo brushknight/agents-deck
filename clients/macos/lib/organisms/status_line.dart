@@ -1,92 +1,14 @@
-import 'dart:math' as math;
-
 import 'package:agents_deck_ui/agents_deck_ui.dart';
 import 'package:flutter/widgets.dart';
 
-import 'service.dart';
+import '../atoms/gear_painter.dart';
+import '../atoms/pin_painter.dart';
+import '../data/model/service_status.dart';
+import '../rules/status_parts.dart';
 
 /// The status line's height under the deck, in window points. The native
 /// shells make the popover this much taller than it is wide.
 const statusLineHeight = 32.0;
-
-/// One part of the line: its words, the Settings page it opens, and whether
-/// it wants attention (accent).
-typedef StatusPart = ({String text, String page, bool attention});
-
-/// What the line says, in order: the service, the boards, then whatever
-/// wants attention.
-List<StatusPart> statusParts(ServiceStatus s) {
-  final parts = <StatusPart>[];
-  switch (s.state) {
-    case ServiceState.checking:
-      return [(text: 'checking', page: 'troubleshoot', attention: false)];
-    case ServiceState.notRunning:
-      return [
-        (
-          text: s.starting ? 'starting' : 'not running',
-          page: 'troubleshoot',
-          attention: !s.starting,
-        ),
-      ];
-    case ServiceState.running:
-      parts.add((text: 'running', page: 'troubleshoot', attention: false));
-  }
-  final sys = s.system;
-  if (sys == null) return parts; // an older service: nothing more to say
-  final online = sys.boardsOnline;
-  final total = sys.boardsTotal;
-  parts.add((
-    text: total == 0
-        ? 'no boards'
-        : online == total
-        ? '$online board${online == 1 ? '' : 's'}'
-        : '$online of $total boards',
-    page: 'boards',
-    attention: false,
-  ));
-  if (sys.cpuBusy) {
-    final machine = sys.platform.startsWith('darwin') ? 'Mac' : 'computer';
-    parts.add((
-      text: '$machine busy (${sys.cpuPercent}% CPU)',
-      page: 'agents',
-      attention: true,
-    ));
-  }
-  // The version is on the Updates page; the line stays short.
-  if (sys.updateState == 'ready') {
-    parts.add((text: 'update ready', page: 'updates', attention: true));
-  } else if (sys.updateState == 'available') {
-    parts.add((text: 'update available', page: 'updates', attention: true));
-  } else if (sys.updateState == 'installing') {
-    parts.add((text: 'updating', page: 'updates', attention: false));
-  }
-  if (sys.newPorts > 0) {
-    parts.add((
-      text: sys.newPorts == 1
-          ? 'new board on USB'
-          : '${sys.newPorts} new boards on USB',
-      page: 'boards',
-      attention: true,
-    ));
-  }
-  if (sys.boardsPending > 0) {
-    parts.add((
-      text: '${sys.boardsPending} to approve',
-      page: 'boards',
-      attention: true,
-    ));
-  }
-  if (sys.firmwareUpdates > 0) {
-    parts.add((
-      text:
-          '${sys.firmwareUpdates} firmware update'
-          '${sys.firmwareUpdates == 1 ? '' : 's'}',
-      page: 'updates',
-      attention: true,
-    ));
-  }
-  return parts;
-}
 
 /// The row under the deck: is the service running, how many boards are
 /// online, and what wants attention. Each part opens Settings on its page;
@@ -229,7 +151,7 @@ class _PinButton extends StatelessWidget {
                 children: [
                   CustomPaint(
                     size: const Size.square(11),
-                    painter: _PinPainter(ink),
+                    painter: PinPainter(ink),
                   ),
                   const SizedBox(width: 4),
                   Text(pinned ? 'Pinned' : 'Pin', style: _partStyle(ink)),
@@ -241,31 +163,6 @@ class _PinButton extends StatelessWidget {
       ),
     );
   }
-}
-
-/// A small pushpin: a head, a collar and a needle.
-class _PinPainter extends CustomPainter {
-  const _PinPainter(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final u = size.shortestSide / 11;
-    final paint = Paint()..color = color;
-    canvas.drawRect(Rect.fromLTWH(3 * u, 0, 5 * u, 5 * u), paint); // head
-    canvas.drawRect(
-      Rect.fromLTWH(1 * u, 5 * u, 9 * u, 1.5 * u),
-      paint,
-    ); // collar
-    canvas.drawRect(
-      Rect.fromLTWH(5 * u, 6.5 * u, 1 * u, 4.5 * u),
-      paint,
-    ); // needle
-  }
-
-  @override
-  bool shouldRepaint(_PinPainter old) => old.color != color;
 }
 
 const _partPadding = 4.0;
@@ -387,7 +284,7 @@ class _SettingsButton extends StatelessWidget {
               children: [
                 CustomPaint(
                   size: const Size.square(11),
-                  painter: _GearPainter(pressed ? DeckHud.bg : DeckHud.ink),
+                  painter: GearPainter(pressed ? DeckHud.bg : DeckHud.ink),
                 ),
                 const SizedBox(width: 5),
                 Text(
@@ -401,34 +298,4 @@ class _SettingsButton extends StatelessWidget {
       ),
     );
   }
-}
-
-/// A small gear: a ring with eight square teeth and a hole.
-class _GearPainter extends CustomPainter {
-  const _GearPainter(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    final r = size.shortestSide / 2;
-    final paint = Paint()..color = color;
-    final path = Path()
-      ..addOval(Rect.fromCircle(center: c, radius: r * 0.68))
-      ..fillType = PathFillType.evenOdd;
-    for (var i = 0; i < 8; i++) {
-      final a = i * math.pi / 4;
-      canvas.save();
-      canvas.translate(c.dx, c.dy);
-      canvas.rotate(a);
-      canvas.drawRect(Rect.fromLTWH(-r * 0.17, -r, r * 0.34, r * 0.4), paint);
-      canvas.restore();
-    }
-    path.addOval(Rect.fromCircle(center: c, radius: r * 0.28));
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(_GearPainter old) => old.color != color;
 }

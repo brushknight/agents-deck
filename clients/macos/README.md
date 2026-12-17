@@ -24,7 +24,7 @@ icon, the deck's window and the Settings window. The shells speak the same metho
 
 ## The status line
 
-One row under the deck (`lib/status_line.dart`), 32 points high, so the deck's window is 440 × 472.
+One row under the deck (`lib/organisms/status_line.dart`), 32 points high, so the deck's window is 440 × 472.
 It says, in this order: whether the service is running, how many boards are online, and what wants
 attention (a busy Mac, an update ready or available, a new board on USB, boards waiting for
 approval, firmware updates). Each part opens Settings on its page (Troubleshoot, Boards, Agents,
