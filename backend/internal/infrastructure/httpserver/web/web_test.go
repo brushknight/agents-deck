@@ -198,9 +198,9 @@ func TestInAppAndHome(t *testing.T) {
 	if strings.Contains(string(html), "Back to the deck") {
 		t.Error("a way back to the deck, which is Home now")
 	}
-	js, _ := fs.ReadFile(web.Static(), "settings.js")
+	js, _ := fs.ReadFile(web.Static(), "main.js")
 	if !strings.Contains(string(js), "window.agentsDeckApp") || !strings.Contains(string(js), "AgentsDeckApp") {
-		t.Error("settings.js doesn't know when it runs in the app")
+		t.Error("main.js doesn't know when it runs in the app")
 	}
 	// The critters keep still for reduced motion, the propeller too.
 	css, _ := fs.ReadFile(web.Static(), "settings.css")

@@ -335,7 +335,7 @@ func TestPetKeyframes(t *testing.T) {
 // transform would blur the pets' pixels.
 func TestDeckNotScaled(t *testing.T) {
 	css, _ := fs.ReadFile(web.Static(), "settings.css")
-	js, _ := fs.ReadFile(web.Static(), "settings.js")
+	js, _ := fs.ReadFile(web.Static(), "pages/app.js")
 	home, _ := fs.ReadFile(web.Static(), "pages/HomePage.js")
 	if regexp.MustCompile(`\.deckmain \{[^}]*scale\(`).Match(css) || strings.Contains(string(js), "--dz") || strings.Contains(string(home), "--dz") || !strings.Contains(string(home), "m.style.maxWidth") {
 		t.Error("the deck is scaled while the sidebar is open")

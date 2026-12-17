@@ -9,7 +9,7 @@ import (
 
 // While a job writes to a board, a call that would write to it too is
 // refused with 409 and the running job's id, which the page follows
-// (settings.js: a 409 with "job" opens that job's progress).
+// (pages/boardActions.js: a 409 with "job" opens that job's progress).
 func TestBusyAnswerNamesTheJob(t *testing.T) {
 	r := newRig(t)
 	r.fl.block = true

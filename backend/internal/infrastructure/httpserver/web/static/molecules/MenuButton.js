@@ -43,3 +43,25 @@ export function MenuButton({ key, label, items, getOpen, setOpen }) {
   const el = h('span', { class: 'tgmenu' }, b, menu);
   return { el, update: () => {} };
 }
+
+// menuClosers: the open menu closes on a click outside every menu, and on
+// Esc, which puts the focus back on its button. click(e) and key(e) are for
+// the page's own click and keydown listeners; getOpen and setOpen as above.
+export function menuClosers({ getOpen, setOpen }) {
+  const hideAll = () => document.querySelectorAll('.tgmenu .tgmenu-list').forEach((m) => { m.hidden = true; });
+  return {
+    click(e) {
+      if (!getOpen() || e.target.closest?.('.tgmenu')) return;
+      setOpen('');
+      hideAll();
+      document.querySelectorAll('.tgmenu > .linked').forEach((x) => x.setAttribute('aria-expanded', 'false'));
+    },
+    key(e) {
+      if (e.key !== 'Escape' || !getOpen()) return;
+      const b = document.querySelector(`.tgmenu > .linked[data-k="${CSS.escape(getOpen())}"]`);
+      setOpen('');
+      hideAll();
+      if (b) { b.setAttribute('aria-expanded', 'false'); b.focus(); }
+    },
+  };
+}

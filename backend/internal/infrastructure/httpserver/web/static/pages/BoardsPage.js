@@ -3,7 +3,7 @@
 // Magic trick, and USB ports.
 //
 // It draws into its section's body (el, in settings.html). The page
-// (settings.js) passes what it read and the commands:
+// (pages/app.js) passes what it read and the commands:
 //   tab         the address's argument: '', add, magic or ports
 //   devices     GET /admin/v1/devices
 //   ports       GET /admin/v1/ports

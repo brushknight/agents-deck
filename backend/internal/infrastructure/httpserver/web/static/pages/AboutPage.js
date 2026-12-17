@@ -3,7 +3,7 @@
 // terminal.
 //
 // It draws into its section's body (el, in settings.html). The page
-// (settings.js) passes what it read:
+// (pages/app.js) passes what it read:
 //   system      GET /admin/v1/system
 //   update      GET /admin/v1/update
 //   agents      the deck's agents

@@ -3,7 +3,7 @@
 // firmware (a release, a build made on this computer, or a file of your own).
 //
 // It draws into its section's body (el, in settings.html); heading is the
-// section's title and steps its SetupSteps. The page (settings.js) passes
+// section's title and steps its SetupSteps. The page (pages/app.js) passes
 // what it read and the commands:
 //   nb          the flow: { port, step, choice, identity, error, looking, job }
 //   nbNow()     the flow open now (another port may have started one)

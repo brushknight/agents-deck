@@ -2,7 +2,7 @@
 // how it checks, and the boards' firmware.
 //
 // It draws into its section's body (el, in settings.html). The page
-// (settings.js) passes what it read and the commands:
+// (pages/app.js) passes what it read and the commands:
 //   update      GET /admin/v1/update
 //   job         the app's update job, or null
 //   later       the version you put off with Later

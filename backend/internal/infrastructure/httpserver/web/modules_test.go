@@ -142,10 +142,18 @@ func webAllowlist(t *testing.T) map[string]bool {
 	return out
 }
 
+// browserAdapter is main.js, the one script outside the layer folders: the
+// page starts there, and it alone talks to the browser beyond the document
+// (docs/frontend.md). It imports pages/ only; pages/app.js wires the rest.
+const browserAdapter = "main.js"
+
 var (
-	// The browser beyond the document: its globals, storage and cookies.
-	// No layer touches them; the page passes down what a component needs.
-	browserRe = regexp.MustCompile(`(?m)(?:^|[^.\w$])(?:window\s*[.\[]|globalThis\b|localStorage\b|sessionStorage\b|indexedDB\b|location\s*[.\[=])|\bdocument\s*\.\s*cookie\b|\bnavigator\s*\.\s*sendBeacon\b`)
+	// The browser beyond the document: its globals, the address and its
+	// history, storage and cookies, the clipboard and the user agent, the
+	// window's size, pixel ratio and media queries, and the page-wide key and
+	// visibility listeners. No layer touches them; main.js passes down what a
+	// page needs.
+	browserRe = regexp.MustCompile(`(?m)(?:^|[^.\w$])(?:window\s*[.\[]|globalThis\b|localStorage\b|sessionStorage\b|indexedDB\b|location\s*[.\[=]|history\s*\.|navigator\s*\.|matchMedia\s*\(|devicePixelRatio\b|innerWidth\b|innerHeight\b)|\bdocument\s*\.\s*cookie\b|\bdocument\s*\.\s*visibilityState\b|\bdocument\s*\.\s*addEventListener\s*\(\s*['"](?:keydown|keyup|keypress|visibilitychange)['"]`)
 	// The network. Only data/ talks to the service: data/client.js holds
 	// the one fetch, data/events.js the event streams.
 	networkRe = regexp.MustCompile(`\bfetch\s*\(|\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b|\bsendBeacon\b`)
@@ -156,11 +164,12 @@ var (
 
 // The layers (docs/frontend.md): each layer folder imports only what the
 // layer table lets it, statically, with either quote style; nothing imports
-// the page (settings.js). No layered file touches the browser beyond the
-// document (window, globalThis, storage, cookies, location); only data/
-// talks to the network, anywhere in static/; rules/ and data/ draw nothing.
-// A file outside the layer folders is on layers_allowlist.txt until it
-// moves, and that list only shrinks.
+// main.js, the browser adapter, and main.js imports pages/ only. No layered
+// file touches the browser beyond the document (window, globalThis, storage,
+// cookies, location, history, navigator, the page-wide key listeners); only
+// data/ talks to the network, anywhere in static/; rules/ and data/ draw
+// nothing. Any other file outside the layer folders would need a line on
+// layers_allowlist.txt, which is empty and only shrinks.
 func TestLayers(t *testing.T) {
 	allow := webAllowlist(t)
 	used := map[string]bool{}
@@ -175,6 +184,14 @@ func TestLayers(t *testing.T) {
 			t.Errorf("%s opens an EventSource: data/events.js holds the event streams", name)
 		} else if m := networkRe.FindString(src); m != "" && from != "data" {
 			t.Errorf("%s uses %s: only data/ talks to the service", name, m)
+		}
+		if name == browserAdapter {
+			for _, dep := range deps {
+				if to, _ := layerOf(dep); to != "pages" {
+					t.Errorf("%s imports %s: the browser adapter imports pages/ only (pages/app.js wires the rest)", name, dep)
+				}
+			}
+			continue
 		}
 		if !folder {
 			if entry := name + " has no layer"; allow[entry] {
@@ -195,7 +212,7 @@ func TestLayers(t *testing.T) {
 			}
 		}
 		if m := browserRe.FindString(src); m != "" {
-			t.Errorf("%s uses %s: only the page talks to the browser", name, strings.TrimSpace(m))
+			t.Errorf("%s uses %s: only %s talks to the browser", name, strings.TrimSpace(m), browserAdapter)
 		}
 		if (from == "rules" || from == "data") && regexp.MustCompile(`\bdocument\b`).MatchString(src) {
 			t.Errorf("%s touches the document: %s draws nothing", name, from)
@@ -220,16 +237,32 @@ func TestLayers(t *testing.T) {
 	if n < 10 {
 		t.Errorf("only %d layered files found", n)
 	}
+	if len(allow) != 0 {
+		t.Errorf("layers_allowlist.txt has %d entries: every script is in a layer folder now, and the list stays empty", len(allow))
+	}
+	// settings.js is gone: the page starts at main.js, the browser adapter,
+	// and pages/app.js wires the pages.
+	if _, err := fs.Stat(web.Static(), "settings.js"); err == nil {
+		t.Error("settings.js is back: the page starts at main.js, and its parts are in the layers")
+	}
+	html, _ := fs.ReadFile(web.Static(), "settings.html")
+	if got := regexp.MustCompile(`<script[^>]*src="([^"]+)"`).FindAllStringSubmatch(string(html), -1); len(got) != 1 || got[0][1] != "./"+browserAdapter {
+		t.Errorf("settings.html loads %v: it loads ./%s alone", got, browserAdapter)
+	}
+	// What settings.js was: main.js and pages/app.js. The lists below keep
+	// what moved out of it from coming back there.
+	main, _ := fs.ReadFile(web.Static(), browserAdapter)
+	app, _ := fs.ReadFile(web.Static(), "pages/app.js")
+	js := append(append(append([]byte{}, main...), '\n'), app...)
 	// One agent details: the page and the sidebar draw it with the organism.
-	js, _ := fs.ReadFile(web.Static(), "settings.js")
-	for name, want := range map[string]int{"settings.js": 0, "pages/AgentPage.js": 1, "templates/AgentSidebar.js": 1} {
+	for name, want := range map[string]int{browserAdapter: 0, "pages/app.js": 0, "pages/AgentPage.js": 1, "templates/AgentSidebar.js": 1} {
 		if c := strings.Count(source(t, name), "AgentDetails("); c != want {
 			t.Errorf("%s calls AgentDetails %d times, want %d (the page and the sidebar once each)", name, c, want)
 		}
 	}
 	for _, gone := range []string{"function buildAgent", "function buildBar", "function queueBlock", "function agentHead", "function barNumbers"} {
 		if strings.Contains(string(js), gone) {
-			t.Errorf("settings.js still has %s: the agent details are organisms/AgentDetails.js", gone)
+			t.Errorf("main.js or pages/app.js has %s: the agent details are organisms/AgentDetails.js", gone)
 		}
 	}
 	// One shell: the menu, the frame, the toasts, "session ended" and the
@@ -241,7 +274,7 @@ func TestLayers(t *testing.T) {
 		"toastTimer": "templates/Toasts.js", "#expired p": "templates/SessionEnded.js",
 	} {
 		if strings.Contains(string(js), gone) {
-			t.Errorf("settings.js still has %s: the shell's part is %s", gone, owner)
+			t.Errorf("main.js or pages/app.js has %s: the shell's part is %s", gone, owner)
 		}
 	}
 	// One Home: the deck, its tiles, pages, side column and Panel view are
@@ -257,11 +290,11 @@ func TestLayers(t *testing.T) {
 		"function miniDeck": "organisms/MiniDeck.js", "function fitPanel": "templates/PanelLayout.js", "TOOL_COLORS": "art/colors.js",
 	} {
 		if strings.Contains(string(js), gone) {
-			t.Errorf("settings.js still has %s: Home's part is %s", gone, owner)
+			t.Errorf("main.js or pages/app.js has %s: Home's part is %s", gone, owner)
 		}
 	}
 	// General, Updates, Troubleshoot and About are pages/, drawn from their
-	// building blocks; settings.js passes their props and registers them.
+	// building blocks; pages/app.js passes their props and registers them.
 	for gone, owner := range map[string]string{
 		"function drawGeneral": "pages/GeneralPage.js", "function drawUpdates": "pages/UpdatesPage.js",
 		"function drawTroubleshoot": "pages/TroubleshootPage.js", "function drawAbout": "pages/AboutPage.js",
@@ -273,11 +306,11 @@ func TestLayers(t *testing.T) {
 		"const PETS_SWITCH": "pages/GeneralPage.js", "body.replaceChildren(frag)": "atoms/dom.js (swap)",
 	} {
 		if strings.Contains(string(js), gone) {
-			t.Errorf("settings.js still has %s: it is %s now", gone, owner)
+			t.Errorf("main.js or pages/app.js has %s: it is %s now", gone, owner)
 		}
 	}
 	// Agents, Start an agent, Telegram and Network are pages/ too, with
-	// what they share with the rest of settings.js in the layers below.
+	// what they share with the rest of the page in the layers below.
 	for gone, owner := range map[string]string{
 		"function drawAgents": "pages/AgentsPage.js", "function drawStart": "pages/StartPage.js",
 		"function drawTelegram": "pages/TelegramPage.js", "function drawNetwork": "pages/NetworkPage.js",
@@ -298,7 +331,7 @@ func TestLayers(t *testing.T) {
 		"icon('copy'": "atoms/CopyButton.js",
 	} {
 		if strings.Contains(string(js), gone) {
-			t.Errorf("settings.js still has %s: it is %s now", gone, owner)
+			t.Errorf("main.js or pages/app.js has %s: it is %s now", gone, owner)
 		}
 	}
 	// The map is pages/MapPage.js on its layers: the organism, its legend
@@ -309,11 +342,11 @@ func TestLayers(t *testing.T) {
 		"queries.deckMap": "pages/MapPage.js", "/v1/map/positions": "data/commands.js (mapPositions)", "/v1/links/": "data/commands.js (linkAdd, linkRemove)",
 	} {
 		if strings.Contains(string(js), gone) {
-			t.Errorf("settings.js still has %s: it is %s now", gone, owner)
+			t.Errorf("main.js or pages/app.js has %s: it is %s now", gone, owner)
 		}
 	}
 	if !strings.Contains(string(js), "router.add('map', mapPage.route);") {
-		t.Error("settings.js doesn't register the map with the router as pages/MapPage.js")
+		t.Error("pages/app.js doesn't register the map with the router as pages/MapPage.js")
 	}
 	for _, gone := range []string{"map.js", "map-router.js"} {
 		if _, err := fs.Stat(web.Static(), gone); err == nil {
@@ -323,12 +356,12 @@ func TestLayers(t *testing.T) {
 	for _, page := range []string{"general", "updates", "troubleshoot", "about", "agents", "start", "telegram", "network"} {
 		name := strings.ToUpper(page[:1]) + page[1:] + "Page"
 		if !regexp.MustCompile(`router\.add\('` + page + `', \{ body: '` + page + `-body', view: ` + page + `Page, props: ` + page + `Props,`).Match(js) {
-			t.Errorf("settings.js doesn't register %s with the router as pages/%s.js", page, name)
+			t.Errorf("pages/app.js doesn't register %s with the router as pages/%s.js", page, name)
 		}
 	}
 	// The Boards pages (the list and its tabs, a board's page, setting up a
 	// new board, a flash in progress) are pages/ too, drawn from their own
-	// components; settings.js keeps what their buttons do and the browser.
+	// components; pages/boardActions.js keeps what their buttons do.
 	for gone, owner := range map[string]string{
 		"function drawBoards": "pages/BoardsPage.js", "function boardTabs": "pages/BoardsPage.js", "function waitingCard": "pages/BoardsPage.js",
 		"function newPortCard": "pages/BoardsPage.js", "function boardCard": "molecules/BoardCard.js", "function drawMagic": "organisms/MagicTrick.js",
@@ -348,11 +381,11 @@ func TestLayers(t *testing.T) {
 		"const mb =": "rules/formats.js",
 	} {
 		if strings.Contains(string(js), gone) {
-			t.Errorf("settings.js still has %s: it is %s now", gone, owner)
+			t.Errorf("main.js or pages/app.js has %s: it is %s now", gone, owner)
 		}
 	}
 	// The agent's page, the agent sidebar and the pet view are pages/,
-	// templates/ and organisms/ too; settings.js keeps the address.
+	// templates/ and organisms/ too; main.js keeps the address.
 	for gone, owner := range map[string]string{
 		"function drawAgent": "pages/AgentPage.js", "function fillAgent": "pages/AgentPage.js", "function updateAgent": "pages/AgentPage.js",
 		"function agentCmd": "pages/AgentPage.js", "const detailsProps": "pages/AgentPage.js", "function queueOf": "pages/AgentPage.js",
@@ -364,15 +397,37 @@ func TestLayers(t *testing.T) {
 		"function seeHatch": "pages/hatching.js", "const HATCH_MS": "pages/hatching.js", "const bornUntil": "pages/hatching.js",
 	} {
 		if strings.Contains(string(js), gone) {
-			t.Errorf("settings.js still has %s: it is %s now", gone, owner)
+			t.Errorf("main.js or pages/app.js has %s: it is %s now", gone, owner)
 		}
 	}
 	if !strings.Contains(string(js), "router.add('agent', agentPage.route);") {
-		t.Errorf("settings.js doesn't register the agent's page with the router as pages/AgentPage.js (agentPage.route)")
+		t.Errorf("pages/app.js doesn't register the agent's page with the router as pages/AgentPage.js (agentPage.route)")
 	}
 	for page, view := range map[string]string{"boards": "boardsPage, props: boardsProps", "board": "boardPage, props: boardProps", "newboard": "newBoardPage, props: newBoardProps", "flash": "flashPage, props: flashProps"} {
 		if !regexp.MustCompile(`router\.add\('` + page + `', \{\s*body: '(` + page + `|newboard)-body', view: ` + view + `,`).Match(js) {
-			t.Errorf("settings.js doesn't register %s with the router as a page component (view: %s)", page, view)
+			t.Errorf("pages/app.js doesn't register %s with the router as a page component (view: %s)", page, view)
 		}
+	}
+	// The rest of settings.js went to its layer too: the shell's reads,
+	// counts and bar (pages/shell.js), the CPU banner, the Boards commands,
+	// Telegram's Home cards and menu closers, and opening and drawing a page
+	// (the router's Navigator). What talks to the browser is main.js alone.
+	for gone, owner := range map[string]string{
+		"async function load(": "pages/shell.js", "function showSystem": "pages/shell.js", "function drawTop": "pages/shell.js",
+		"function setConn": "pages/shell.js", "function showConfigProblem": "pages/shell.js", "toasts.update": "pages/shell.js",
+		"class: 'ask cpuask'": "organisms/CpuBanner.js", "function limitSays": "rules/cpu.js", "function cpuSecond": "rules/cpu.js",
+		"const minutesSince": "rules/cpu.js", "async function deviceAction": "pages/boardActions.js", "async function uploadFile": "pages/boardActions.js",
+		"async function btAddFor": "pages/boardActions.js", "async function nbIdentify": "pages/boardActions.js", "async function retryFlash": "pages/boardActions.js",
+		"const btProps": "pages/boardActions.js", "class: 'ask tgneed'": "organisms/TelegramNeedCard.js", "'Link to an agent'": "organisms/TelegramHeldCard.js",
+		"function tgNeeds(": "rules/telegram.js (tgNeedsOf)", "const tgNeedCount =": "rules/telegram.js (tgNeedCountOf)", "'.tgmenu .tgmenu-list'": "molecules/MenuButton.js (menuClosers)",
+		"function firstError": "pages/router.js (Navigator)", "router.needs(page).some(": "pages/router.js (Navigator draw)", "parseHash(": "pages/router.js (Navigator route)",
+		"busyUI": "pages/router.js (Navigator refresh)",
+	} {
+		if strings.Contains(string(js), gone) {
+			t.Errorf("main.js or pages/app.js has %s: it is %s now", gone, owner)
+		}
+	}
+	if regexp.MustCompile(`\brouter\.add\(|\bS\.\w`).Match(main) {
+		t.Error("main.js registers pages or reads the page's state: it hands pages/app.js the browser, and pages/app.js wires the pages")
 	}
 }

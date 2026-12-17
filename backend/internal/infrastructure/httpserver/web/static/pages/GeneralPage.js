@@ -2,7 +2,7 @@
 // notifications, and the agentctl command and the deck in a browser.
 //
 // It draws into its section's body (el, in settings.html). The page
-// (settings.js) reads the settings and passes them in; every change goes
+// (pages/app.js) reads the settings and passes them in; every change goes
 // back through the commands it passes:
 //   settings    GET /admin/v1/settings
 //   platform    the service's platform (darwin/arm64...)

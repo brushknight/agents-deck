@@ -3,7 +3,7 @@
 // accounts, MCP access and what the deck does when the computer is busy.
 //
 // It draws into its section's body (el, in settings.html). The page
-// (settings.js) passes what it read and the commands:
+// (pages/app.js) passes what it read and the commands:
 //   agents      GET /admin/v1/agents: tools, accounts, colours
 //   settings    GET /admin/v1/settings
 //   live, liveError         GET /v1/live, or why it couldn't be read

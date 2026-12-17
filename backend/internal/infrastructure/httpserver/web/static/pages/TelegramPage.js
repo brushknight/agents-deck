@@ -5,10 +5,10 @@
 // service once, in setup's body: the page never keeps or shows it.
 //
 // It draws into its section's body (el, in settings.html). The page
-// (settings.js) passes what it read and the commands:
+// (pages/app.js) passes what it read and the commands:
 //   telegram, error   GET /admin/v1/telegram, or why it couldn't be read
 //   agents      the deck's agents; ordered: the same in the deck's order
-//   flow        the Telegram flow, menu and confirms (settings.js keeps it:
+//   flow        the Telegram flow, menu and confirms (pages/app.js keeps it:
 //               an agent's page and Home open this page at a step or a row)
 //   machine     'Mac' or 'computer'
 //   drawFace(el, agent, pose)   an agent's face (its pet or its critter)

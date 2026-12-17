@@ -2,7 +2,7 @@
 // it, a report to copy, the latest from its log, and where its files are.
 //
 // It draws into its section's body (el, in settings.html). The page
-// (settings.js) passes what it read and the commands:
+// (pages/app.js) passes what it read and the commands:
 //   diag        GET /admin/v1/diagnostics
 //   system      GET /admin/v1/system
 //   connected   the service answers

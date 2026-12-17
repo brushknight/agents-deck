@@ -4,7 +4,7 @@
 //
 // It draws into the new-board section's body (el, in settings.html);
 // heading is the section's title and steps its SetupSteps (shown when the
-// flash started from setting up a board). The page (settings.js) passes
+// flash started from setting up a board). The page (pages/app.js) passes
 // what it read and the commands:
 //   jobId       the job (the address's argument)
 //   jobs        every job the page knows, by id

@@ -4,7 +4,7 @@
 // state, the map and the traffic events keep it current.
 //
 // MapPage(ctx): the page reads the map through data/queries.js and writes through
-// data/commands.js; settings.js hands it what it may not touch itself:
+// data/commands.js; pages/app.js hands it what it may not touch itself:
 //   store            what the pages have read (S): page, arg
 //   agents()         the agents in the deck's state
 //   hasProjects()    the deck has projects (a tile's tag is its project, else its folder)

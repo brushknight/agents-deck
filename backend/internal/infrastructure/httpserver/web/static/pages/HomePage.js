@@ -10,7 +10,7 @@
 // the wall panel draws it, for a spare screen, with the "Needs you" screen
 // one step left of the first page).
 //
-// HomePage(ctx): the page reads what settings.js has read through
+// HomePage(ctx): the page reads what pages/app.js has read through
 // data/queries.js, and keeps the browser to it:
 //   store            what the pages have read (S): state, system, update,
 //                    devices, ports, projects, live, accounts; page, arg, panel
@@ -18,7 +18,7 @@
 //   load, loadAll    read again
 //   redraw()         draw the open page again
 //   updateDeck()     the deck, the sidebar and an agent's page follow the state
-//   syncBar()        the agent sidebar (settings.js) follows the address
+//   syncBar()        the agent sidebar (pages/app.js) follows the address
 //   fx(a)            an agent's egg bursting, its pet popping in
 //   busy, toast      a button busy while it acts; a note at the bottom
 //   connected()      the service answers
@@ -224,7 +224,7 @@ export function HomePage(ctx) {
     return [h('h1', { class: 'sr' }, 'Home'), deck.strip, h('div', { class: 'deckrow' }, h('div', { class: 'deckmain' }, bar, grid.el, groups.el, pager.el), side)];
   }
 
-  // update: Home follows the state (settings.js updateDeck calls it).
+  // update: Home follows the state (pages/app.js updateDeck calls it).
   function update() {
     if (S.page !== 'home' || !deck || !deck.grid.el.isConnected) { if (S.page === 'home') ctx.redraw(); return; }
     if (!agents().length) { ctx.redraw(); return; }
