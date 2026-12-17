@@ -52,6 +52,9 @@ const MASKED = [
   '.tools .tool .dt',
   { in: '.ln', named: '.kl', is: 'Clients connect to', sel: '.w' },
   '#cpu .row.thin .sub',
+  // The kit: reset times and "out of usage until", as times of day.
+  '.kit .urow .t',
+  '.kit .uhint',
 ];
 
 // open signs in, stops the clock at the deck's time and opens path.
@@ -194,4 +197,10 @@ test('panel view', async ({ page, deck }) => {
 test('map with the sidebar', async ({ page, deck }) => {
   await open(page, deck, `/settings#map/${ASKS}`);
   await shot(page, 'map-sidebar', { whole: false });
+});
+
+// The kit: every atom and molecule once (pages/KitPage.js); only at #kit.
+test('kit', async ({ page, deck }) => {
+  await open(page, deck, '/settings#kit');
+  await shot(page, 'kit');
 });

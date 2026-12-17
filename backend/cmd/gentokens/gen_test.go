@@ -10,7 +10,7 @@ import (
 
 const repoRoot = "../../.."
 
-// The committed settings.css and deck_tokens.dart are what tokens.json
+// The committed tokens.css and deck_tokens.dart are what tokens.json
 // gives, byte for byte.
 func TestGeneratedFilesUpToDate(t *testing.T) {
 	out, err := generateAt(repoRoot)
@@ -56,17 +56,10 @@ func TestRenderCSS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	css := "a {}\n" + cssBegin + "\n:root { --old: 1; }\n" + cssEnd + "\nb {}\n"
-	got, err := spliceCSS([]byte(css), f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "a {}\n" + cssBegin + "\n:root {\n  --ink: #E8E4DC;\n  --f-mono: \"Roboto Mono\", monospace;\n  --side: 208px;\n  color-scheme: dark;\n}\n" + cssEnd + "\nb {}\n"
-	if string(got) != want {
+	got := string(renderCSS(f))
+	want := cssHeader + "\n:root {\n  --ink: #E8E4DC;\n  --f-mono: \"Roboto Mono\", monospace;\n  --side: 208px;\n  color-scheme: dark;\n}\n"
+	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
-	}
-	if _, err := spliceCSS([]byte("a {}\n"), f); err == nil {
-		t.Error("settings.css without markers: no error")
 	}
 }
 

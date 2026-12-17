@@ -50,35 +50,28 @@ abstract final class DeckTokens {
   static const emptyFill = Color(0xFF0B0B0B);
 
   /// The unfilled part of the context ring, unused context segments, resting
-  /// answer rows. The web writes it as a literal (settings.css .tile .ring,
-  /// .prog).
+  /// answer rows; on the web also your own Telegram message (.bub.me).
   static const ringTrack = Color(0xFF2A2925);
 
   /// The ring track and empty pet pips on an orange (waiting) tile.
   static const ringTrackOnOrange = Color(0x400A0A0A);
 
-  /// The pet's level bar. The web writes it as a literal (settings.css
-  /// .pvlevel).
+  /// The pet's level bar.
   static const level = Color(0xFFFF8A4C);
 
-  /// The level bar's empty part. The web writes it as a literal (settings.css
-  /// .petbar).
+  /// The level bar's empty part.
   static const levelTrack = Color(0xFF2E2D2A);
 
-  /// The pet's strength tile and full pips. The web writes it as a literal
-  /// (settings.css .pvstat.hp).
+  /// The pet's strength tile and full pips.
   static const petStrength = Color(0xFFE8452B);
 
-  /// The tile with what the pet ate. The web writes it as a literal
-  /// (settings.css .pvstat.ate).
+  /// The tile with what the pet ate.
   static const petAte = Color(0xFF5EC4D6);
 
-  /// The pet's hat tile. The web writes it as a literal (settings.css
-  /// .pvstat.hat).
+  /// The pet's hat tile.
   static const petHat = Color(0xFFB48CE0);
 
-  /// When the pet hatched. The web writes it as a literal (settings.css
-  /// .pvstat.age).
+  /// When the pet hatched.
   static const petHatched = Color(0xFF8FCB6B);
 
   /// Claude Code's corner chip. The web writes it in settings.js TOOL_COLORS.
