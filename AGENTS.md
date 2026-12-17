@@ -22,7 +22,7 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 | `clients/macos` | the menu bar app: `macos/` (Swift shell), and `linux/` (the Linux tray app, a GTK shell) |
 | `firmware/deck-link` | the C firmware kit for Deck Link boards, with examples |
 | `firmware/devices` | firmware for specific devices |
-| `docs/architecture/` | new here? start with these diagrams: the system and what it talks to, what runs where, the parts of `agentctl`, and the layers as the code has them |
+| `docs/architecture/` | new here? start with these diagrams: the system and what it talks to, what runs where, the parts of `agentctl`, the layers as the code has them, the main flows step by step, the agent status machine and the trust boundaries |
 | `docs/` | `architecture.md` (the backend's layers and names), `frontend.md` (the UI layers, names and proof rules), `ui-concepts.md` (one component per UI concept), `protocol.md` (the API and security), `link/` (Deck Link), `features.md`, `harnesses.md` (adding a harness) |
 
 ## Before you open a PR
