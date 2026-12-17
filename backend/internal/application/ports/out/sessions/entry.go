@@ -100,13 +100,28 @@ func (e *Entry) DisplayTitle() string {
 // fixtures in tests.
 func (e *Entry) Apply(ev agent.Event) { e.SetStatus(agent.Apply(e.A.Status, ev)) }
 
+// ApplyAt is Apply for a change that happened at at, by the clock of the
+// app or transcript that reports it: an agent the deck takes on again after
+// a restart keeps the time its status really started. A zero time, or one
+// still to come, is now.
+func (e *Entry) ApplyAt(ev agent.Event, at time.Time) {
+	e.SetStatusAt(agent.Apply(e.A.Status, ev), at)
+}
+
 // SetStatus sets the status, stamping statusSince only on a real change.
-func (e *Entry) SetStatus(s model.Status) {
+func (e *Entry) SetStatus(s model.Status) { e.SetStatusAt(s, time.Time{}) }
+
+// SetStatusAt is SetStatus for a change that happened at at (ApplyAt). The
+// stamp never goes back before the current one: the queue waits for it to
+// move on.
+func (e *Entry) SetStatusAt(s model.Status, at time.Time) {
 	if e.A.Status != s {
-		now := time.Now()
-		e.endStretch(now)
+		if at = SinceAt(at); at.Before(e.A.StatusSince) {
+			at = e.A.StatusSince
+		}
+		e.endStretch(at)
 		e.A.Status = s
-		e.A.StatusSince = now.UTC()
+		e.A.StatusSince = at
 	}
 	if s != model.Waiting {
 		e.A.Waiting = nil
@@ -122,6 +137,15 @@ func (e *Entry) SetStatus(s model.Status) {
 	if s != model.Waiting {
 		e.WaitBackground, e.WaitAgent = false, ""
 	}
+}
+
+// SinceAt is at as a status time: in UTC, and now when it is zero or still
+// to come (another clock may run a little ahead).
+func SinceAt(at time.Time) time.Time {
+	if now := time.Now(); at.IsZero() || at.After(now) {
+		return now.UTC()
+	}
+	return at.UTC()
 }
 
 // RunSince is when the agent's current Claude Code process started, as far

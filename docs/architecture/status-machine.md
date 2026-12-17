@@ -38,7 +38,11 @@ stateDiagram-v2
 
 `SetStatus` also clears what belongs to the old status: the open question and its form when the agent
 leaves `waiting`, the error when it leaves `error`. It stamps `statusSince` only on a real change, and
-the queue reads that stamp (see [sequences.md](sequences.md#queue-delivery)).
+the queue reads that stamp (see [sequences.md](sequences.md#queue-delivery)). The stamp is now, or with
+`ApplyAt` the time the change happened by the clock of the app or transcript that reports it (Orca's
+state time, cmux's hooks, a Codex log read from its start), never later than now. An agent another app
+runs is taken on again after a restart with that time too (`Store.AddSince`), so its "idle since"
+stays what it was.
 
 ## The first status
 

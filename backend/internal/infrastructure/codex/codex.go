@@ -281,6 +281,12 @@ func (r TailRead) Apply(e *sessions.Entry) bool {
 }
 
 func apply(e *sessions.Entry, kind string, p payload, at time.Time, replay bool) bool {
+	// Read from the start of the log, the lines are history: a status they
+	// set started when the line was written, not now.
+	var when time.Time
+	if replay {
+		when = at
+	}
 	switch kind {
 	case "turn_context":
 		if p.Model != "" {
@@ -290,20 +296,20 @@ func apply(e *sessions.Entry, kind string, p payload, at time.Time, replay bool)
 	case "event_msg":
 		switch p.Type {
 		case "task_started":
-			e.Apply(agent.Working)
+			e.ApplyAt(agent.Working, when)
 			e.A.Unseen = false
 			if p.Window > 0 {
 				e.A.Context.Window = p.Window
 			}
 			return true
 		case "task_complete":
-			e.Apply(agent.Done)
+			e.ApplyAt(agent.Done, when)
 			// A turn that finished before we started watching isn't news.
 			e.A.Unseen = !replay
 			finishAnswer(e, p.LastMessage, at)
 			return true
 		case "turn_aborted":
-			e.Apply(agent.Done)
+			e.ApplyAt(agent.Done, when)
 			e.Answer = "" // an interrupted turn leaves no answer: the one before stays
 			return true
 		case "token_count":
@@ -341,10 +347,10 @@ func apply(e *sessions.Entry, kind string, p payload, at time.Time, replay bool)
 				}
 			}
 		case "function_call", "custom_tool_call":
-			return toolCall(e, p)
+			return toolCall(e, p, when)
 		case "function_call_output", "custom_tool_call_output":
 			if e.A.Status == model.Waiting {
-				e.Apply(agent.Working) // the question was answered
+				e.ApplyAt(agent.Working, when) // the question was answered
 				return true
 			}
 		case "reasoning":
@@ -387,26 +393,26 @@ func replyText(p payload) string {
 }
 
 // toolCall maps Codex tools onto the board's activity vocabulary.
-func toolCall(e *sessions.Entry, p payload) bool {
+func toolCall(e *sessions.Entry, p payload, when time.Time) bool {
 	arg := p.Input
 	if arg == "" {
 		arg = p.Args
 	}
 	switch p.Name {
 	case "request_user_input_async", "request_user_input":
-		e.Apply(agent.Asked)
+		e.ApplyAt(agent.Asked, when)
 		e.A.Waiting = &model.Prompt{ID: e.NextPromptID(), Kind: "input", Title: question(arg), Context: "answer in the Codex app"}
 		return true
 	case "wait", "sleep":
 		return false
 	case "apply_patch":
-		e.Apply(agent.Working)
+		e.ApplyAt(agent.Working, when)
 		e.A.Activity = &model.Activity{Tool: "Edit", Detail: "apply patch"}
 	case "exec", "shell", "exec_command", "js":
-		e.Apply(agent.Working)
+		e.ApplyAt(agent.Working, when)
 		e.A.Activity = &model.Activity{Tool: "Bash", Detail: clip(firstLine(arg), 160)}
 	default:
-		e.Apply(agent.Working)
+		e.ApplyAt(agent.Working, when)
 		e.A.Activity = &model.Activity{Tool: p.Name}
 	}
 	return true

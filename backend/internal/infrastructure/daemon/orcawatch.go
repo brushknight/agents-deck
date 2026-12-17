@@ -121,7 +121,7 @@ func (d *Daemon) syncOrca(snap orca.Snapshot) {
 			e := &sessions.Entry{External: true, Session: sessions.Orca(r.t.Handle, r.a.PaneKey)}
 			e.A = model.Agent{ID: id, Tool: orcaTool(r.a.AgentType), External: true, App: "orca", Status: model.Idle,
 				Title: orcaTitle(r), Cwd: r.w.Path, Folder: filepath.Base(r.w.Path), Branch: orcaBranch(r.w.Branch)}
-			d.Store.Add(e)
+			d.Store.AddSince(e, orca.StateSince(r.a)) // idle since Orca says, not since the deck (re)started
 		}
 		// A new question: its options are on the agent's screen (Orca sends
 		// only a one-line summary of the tool call). Read it outside the lock.
