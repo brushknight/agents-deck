@@ -28,7 +28,7 @@ one of the concept's names. "(not built)" after an owner means it has no file ye
 | answer options | `molecules/AnswerList.js` | `ui:molecules/answer_option.dart` | `AnswerOption, AnswerList, _permissionButton, _questionRow, _options` | AppMap-09, AppMap-10 |
 | agent tile | `organisms/AgentTile.js` | `ui:organisms/agent_tile.dart` | `AgentTile, _AgentTileState` | AppMapV4-deck, Card-Compare |
 | agent face and mascot | `atoms/AgentFace.js` | `ui:molecules/agent_mascot.dart` | `AgentMascot, AgentFace, _petZone, _PetDesignBox, _CritterIcon` | AppMapV4-faces-spec, Pets-Page |
-| status words | `rules/status.js` | `ui:rules/status_words.dart` | `agentMetaLine, agentPillLabel` | the owner's pick per case (frontend audit 4.3) |
+| status words | `rules/words.js` | `ui:rules/status_words.dart` | `agentMetaLine, agentPillLabel, toolVerb` | the owner's pick per case (frontend audit 4.3) |
 | status pill | `atoms/StatusPill.js` | `ui:atoms/status_pill.dart` | `StatusPill` | AppMapV4-deck-detail |
 | needs you (the rule) | `rules/needsYou.js` | `ui:rules/needs_you.dart` | `NeedsYou, onNeedsYou, wantsAttention` | AppMap-11 |
 | needs you screen | `organisms/NeedsYouList.js`, `templates/PanelLayout.js` | `ui:organisms/needs_you_grid.dart` | `NeedsYouGrid, AttentionScreen` | AppMap-11, AppMap-17 |
@@ -76,8 +76,8 @@ UD01 to UD05). Line numbers are from that day; both columns are kept up to date 
 | answer options | inside `organisms/AgentDetails.js` | `molecules/answer_option.dart` `AnswerOption`, `AnswerList` | once |
 | agent tile | `tileIn` :1070 (deck, panel, map); `miniDeck` cells :1678; `freeSpot` :1121 | `organisms/agent_tile.dart` `AgentTile` | **twice** in web (`miniDeck`) |
 | agent face and mascot | `setFace` :973, `spriteNode` :920, `setSprite` :931, `petNode` :946, `setPet` :961, `critter()` :295, `tgFace` :4534, `cpuFace` :610, `projectFace` :2446, the face in `qrow` :1276 | `atoms/critter_sprite.dart` `CritterSprite` (its painter in `art/critter_art.dart`), `atoms/pet_sprite.dart` `PetSprite`, `molecules/agent_mascot.dart` `AgentMascot` and the usage corner's `CritterIcon` | **ten entry points** in web, **four** in Flutter |
-| status words | `deck-core.js` `tileMeta` :98, `pillText` :119; `map.js` `tipLook` :674 | `rules/status_words.dart` `agentMetaLine`, `agentPillLabel` | **twice** in web (the map); 8 cases differ across stacks |
-| needs you (the rule) | `deck-core.js` `needsYou` :85 and again `settings.js` :537; `onNeedsYou` :1488 means the grid | `rules/needs_you.dart` `onNeedsYou`, `NeedsYou` (UF02) | **twice** in web, and one word for two rules |
+| status words | `rules/words.js` `tileMeta`, `pillText`, `mapWord` (the map's `tipLook` takes its word from it) | `rules/status_words.dart` `agentMetaLine`, `agentPillLabel`, `toolVerb` | once per stack; `testdata/ui/words.json` checks both say the same |
+| needs you (the rule) | `rules/agent.js` `asksYou` (waiting or error: the orange count); `settings.js` `onNeedsYouScreen` (the grid) | `rules/needs_you.dart` `onNeedsYou`, `NeedsYou` (UF02) | once in web, a name for each rule |
 | needs you screen | `drawPanel` :1571 and the side column | `organisms/needs_you_grid.dart` `AttentionScreen` | once |
 | queue | `molecules/QueueList.js` `QueueList` | not built | once |
 | segmented bar | `meterEl` in `molecules/LimitRow.js`, the context ticks in `molecules/AgentNumbers.js`, `barFill` :2122 | `atoms/segment_bar.dart` `SegmentBar` (UD04: the context, a usage window, and `SegmentBar.ticks`; `TickBar` stays as its old name for the desk panel) | **three** in web |

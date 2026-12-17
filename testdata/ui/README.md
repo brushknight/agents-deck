@@ -1,24 +1,24 @@
-# Status words, as each stack says them today
+# Status words, one set for every screen
 
-The web dashboard and the Flutter deck each write their own status words, and they don't always agree.
-These files write down what each says today for the same agents, so the differences are plain to see.
+The web dashboard, the Flutter deck and the boards say the same status words: a tile's second line,
+the status pill, and on the web map the tooltip's word. These files hold them for one set of agents.
 
 | file | what |
 |---|---|
 | `agents.json` | a `GET /v1/state` with one agent per case: every status, each kind of prompt (permission with and without context, question with and without options, free text), hungry, lost, resumable, subagents, idle and exited at several ages, error with and without a message, starting, and a status the deck doesn't know yet. `server.time` is the fixed "now". Names are made up. |
-| `words-web.json` | for each agent, the web's tile line (`tileMeta`) and pill (`pillText`) from `deck-core.js`, and the map tooltip (`tipLook` in `map.js`: its state, word and line; `null` where the map shows none) |
-| `words-flutter.json` | for each agent, Flutter's tile line (`agentMetaLine`) and pill (`agentPillLabel`) from `rules/status_words.dart` |
+| `words.json` | for each agent, its tile line (`tile`), its pill (`pill`) and the web map's tooltip (`mapTip`: its state, word and line; `null` where the map shows none) |
 
-Two tests check that the code still says exactly this:
+Two tests check that the code says exactly this:
 
 - web: `node --test clients/web/unit/*.test.mjs` (plain Node, no packages; runs in the `web` job in CI)
-- Flutter: `flutter test test/status_words_test.dart` in `clients/flutter/agents_ui`
+  checks `tileMeta`, `pillText` (`static/rules/words.js`) and the map's `tipLook`
+- Flutter: `flutter test test/status_words_test.dart` in `clients/flutter/agents_ui` checks
+  `agentMetaLine` and `agentPillLabel` (`lib/src/rules/status_words.dart`) against the same `tile` and
+  `pill`, so both stacks say the same thing word for word
 
-They document today, not what the words should be. When a change to the words is meant, write the file
-again with `UPDATE_WORDS=1` before either command and commit it with the change.
-
-Next: once the words are picked case by case, one pull request makes both stacks say the same thing,
-and these two files become one `words.json` that both tests read.
+To change a word, change it in both stacks (and in `firmware/panel-core/src/deck_ui.h` for the boards),
+write the file again with `UPDATE_WORDS=1 node --test clients/web/unit/*.test.mjs`, and check the Dart
+test passes against it.
 
 ## Pet and hat pixels
 

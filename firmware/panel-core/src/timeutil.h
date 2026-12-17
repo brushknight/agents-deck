@@ -44,6 +44,6 @@ static inline void fmtAge(int64_t seconds, char* out, size_t cap) {
   const int64_t m = seconds / 60;
   if (m < 60) { snprintf(out, cap, "%dm", (int)m); return; }
   const int64_t h = m / 60;
-  if (h < 48) { snprintf(out, cap, "%dh", (int)h); return; }
+  if (h < 24) { snprintf(out, cap, "%dh", (int)h); return; }
   snprintf(out, cap, "%dd", (int)(h / 24));
 }

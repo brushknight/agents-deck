@@ -27,7 +27,9 @@ int main() {
   age(60, "1m");
   age(3599, "59m");
   age(3600, "1h");
-  age(172799, "47h");
+  age(86399, "23h");
+  age(86400, "1d");   // a day from 24h on, as the web and Flutter say it
+  age(172799, "1d");
   age(172800, "2d");
   return 0;
 }

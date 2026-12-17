@@ -150,14 +150,7 @@ static inline void roundActivity(const Agent& a, char* out, size_t cap) {
   if (a.status == Status::Running) {
     if (!a.actTool[0]) { snprintf(out, cap, "thinking"); return; }
     char verb[16];
-    size_t i = 0;
-    for (; a.actTool[i] && i < sizeof verb - 1; i++) verb[i] = (char)tolower((unsigned char)a.actTool[i]);
-    verb[i] = '\0';
-    const char* v = verb;
-    if (!strcmp(verb, "todowrite")) v = "plan";
-    else if (!strcmp(verb, "multiedit") || !strcmp(verb, "notebookedit")) v = "edit";
-    else if (!strcmp(verb, "webfetch")) v = "fetch";
-    else if (!strcmp(verb, "websearch")) v = "search";
+    const char* v = toolVerb(a.actTool, verb, sizeof verb);
     const char* d = a.actDetail;
     // A path shows its file name.
     if (d[0] && !strchr(d, ' ')) {

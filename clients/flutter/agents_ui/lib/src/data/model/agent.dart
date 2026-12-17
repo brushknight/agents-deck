@@ -100,19 +100,6 @@ class AgentActivity {
 
   final String tool;
   final String detail;
-
-  /// Short lowercase verb for the tile meta line ("edit", "bash", "plan").
-  String get verb {
-    final t = tool.toLowerCase();
-    return switch (t) {
-      'todowrite' => 'plan',
-      'multiedit' || 'notebookedit' => 'edit',
-      'webfetch' => 'fetch',
-      'websearch' => 'search',
-      'compact' => 'compacting',
-      _ => t,
-    };
-  }
 }
 
 /// One of an agent's subagents that is still working.
@@ -156,6 +143,7 @@ class Agent {
     this.aiTitle = '',
     this.tool = 'claude',
     required this.status,
+    this.statusWord = '',
     this.statusSince,
     this.cwd = '',
     this.folder = '',
@@ -207,6 +195,10 @@ class Agent {
   /// claude | codex | gemini | shell
   final String tool;
   final AgentStatus status;
+
+  /// The status as the service wrote it ("paused"): what the deck shows for
+  /// a status it doesn't know yet ([AgentStatus.unknown]).
+  final String statusWord;
   final DateTime? statusSince;
   final String cwd;
   final String folder;
@@ -321,6 +313,7 @@ class Agent {
       aiTitle: jsonStr(j['aiTitle']),
       tool: jsonStr(j['tool']),
       status: _status(j['status']),
+      statusWord: jsonStr(j['status']),
       statusSince: jsonTime(j['statusSince']),
       cwd: jsonStr(j['cwd']),
       folder: jsonStr(j['folder']),

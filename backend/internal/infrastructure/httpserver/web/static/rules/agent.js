@@ -4,6 +4,14 @@
 export const TOOL_NAMES = { claude: 'Claude Code', codex: 'Codex', shell: 'Shell', gemini: 'Gemini CLI', opencode: 'opencode', sim: 'Simulated' };
 export const agentName = (a) => a.title || a.folder || 'agent';
 
+// Asks you something: waiting on a prompt, or stopped with an error (the
+// orange count). The "Needs you" screen's own rule is onNeedsYouScreen
+// in settings.js.
+export const asksYou = (a) => a.status === 'waiting' || a.status === 'error';
+
+// Finished a turn nobody has reviewed yet: hungry until its terminal is focused.
+export const hungry = (a) => a.status === 'idle' && !!a.unseen;
+
 // The question an agent asks, short: "Allow bash?", "Pick 1 of 3".
 export function askOf(a) {
   if (a.status === 'error') return { q: 'Stopped with an error', dt: a.error?.message || '' };
