@@ -203,6 +203,18 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
+      - name: kit baselines (temporary, for the new kit cells)
+        working-directory: clients/web
+        env:
+          AGENTCTL: ${{ runner.temp }}/agentctl
+          E2E_DIR: ${{ runner.temp }}
+        run: npx playwright test -g kit --update-snapshots
+      - name: kit baselines (temporary upload)
+        uses: actions/upload-artifact@v7
+        with:
+          name: kit-baselines
+          path: clients/web/e2e/baselines
+          retention-days: 3
       - name: screenshots match the baselines
         working-directory: clients/web
         env:
