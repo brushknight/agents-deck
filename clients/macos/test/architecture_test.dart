@@ -27,7 +27,10 @@ void main() {
     final allow = parseAllowlist(
       File('test/architecture_allowlist.txt').readAsStringSync(),
     );
-    final problems = check(menuBar, files, concepts, allow);
+    final problems = [
+      ...check(menuBar, files, concepts, allow),
+      ...checkOwners(menuBar, files, concepts),
+    ];
     expect(problems, isEmpty, reason: '\n${problems.join('\n')}\n');
   });
 }

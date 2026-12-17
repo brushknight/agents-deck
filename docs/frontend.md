@@ -6,10 +6,10 @@ bar app (`clients/macos`). It names the layers, what may import what, how files 
 named, and what a UI pull request has to show. Which component draws which thing is in
 [ui-concepts.md](ui-concepts.md). The backend has its own page, [architecture.md](architecture.md).
 
-**This is the target, not today's code.** In 0.8.0 the frontend moves here PR by PR. Until a file has
-moved, it stays where it is. New code follows this page from now on. In Flutter a test keeps the rules
-from the first PR (see "The guards"); on the web the guard checks every file that has moved, and
-lists the rest.
+**Flutter is on the layers; the web is moving.** Both Flutter packages follow this page, and their
+allowlists are empty (see "The guards"). In 0.8.0 the web dashboard moves here PR by PR: until a file
+has moved, it stays where it is, and the guard checks every file that has moved and lists the rest. New
+code follows this page.
 
 Nothing a user sees changes because of a move: a PR that moves code proves it with unchanged goldens or
 screenshots.
@@ -94,6 +94,9 @@ clients/flutter/agents_ui/lib/
       needs_you.dart      who is on the "Needs you" screen, and in which spot
       levels.dart         a pet's level span and progress, from the API's numbers
       usage.dart          which usage windows the corner and an agent's row show, and their words
+      agent_words.dart    words every screen shares: "open in terminal", subagent counts, a prompt's text
+      formats.dart        counts, durations, paths and reset times, short
+      press_flash.dart    how a pressed control answers: inverted when sent, orange on an error
     atoms/
       pressable.dart      a tap target with the deck's press feedback
       hud_clock.dart      HH:MM
@@ -163,8 +166,31 @@ constant each one copies.
 desk panel's name for a deck) is both `DeckQueries` and `DeckCommands`; it stays in
 `deck_commands.dart` while the old constructors take the whole source.
 
-The menu bar app (`clients/macos/lib`) has the same folders directly under `lib/` (`pages/`,
-`organisms/`, `data/`...); `main.dart` stays where it is.
+The menu bar app (`clients/macos`) has the same folders directly under `lib/`, and builds on the deck
+UI package:
+
+```
+clients/macos/lib/
+  main.dart                 starts the app: the channel to the native shell, the deck, the service;
+                            exports the names below, as before the layers
+  data/
+    model/service_status.dart  what the service says about itself: ServiceStatus, DeckSystem
+    service.dart            the service on this computer: its socket, Start (agentctl install), the
+                            Settings login link (DeckService, LocalDeckService)
+  rules/
+    status_parts.dart       what the status line says, in order
+  atoms/
+    pin_painter.dart        the pushpin on the Pin button
+    gear_painter.dart       the gear on the Settings button
+  organisms/
+    status_line.dart        the row under the deck: the service, the boards, Pin, Settings
+    not_running_card.dart   "the service isn't running", with Start or the command to run
+  pages/
+    menu_bar_page.dart      MenuBarDeck: the desk panel's deck, scaled to the window, and the status line
+```
+
+`MenuBarDeck` (the page) reads the service and hands the status line and the "not running" card what
+they show; neither touches the service or `dart:io`.
 
 ## Web: plain ES modules, no build step (0.8.0)
 
@@ -258,7 +284,9 @@ the package's `lib/` and checks:
   widget library;
 - no `Color(0x` outside `tokens/` and `art/`;
 - no `part` files;
-- each name in [ui-concepts.md](ui-concepts.md) is declared only in its owner file.
+- each name in [ui-concepts.md](ui-concepts.md) is declared only in its owner file;
+- each owner in ui-concepts.md that is in this package exists and declares one of its concept's names
+  (a row marked "(not built)" has no file yet).
 
 What breaks a rule today is listed in that package's `test/architecture_allowlist.txt`, one line each.
 **That list only shrinks.** Never add a line: fix the code instead. The test fails on a line that is no

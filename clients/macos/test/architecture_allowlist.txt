@@ -15,10 +15,5 @@
 # fails a pull request that adds a line.
 
 # Files in no layer folder.
-lib/service.dart has no layer
-lib/status_line.dart has no layer
 
 # Concept names outside their owner file (docs/ui-concepts.md).
-menu bar deck: MenuBarDeck in lib/main.dart
-service not running (menu bar): NotRunningCard in lib/main.dart
-service status line: StatusLine in lib/status_line.dart

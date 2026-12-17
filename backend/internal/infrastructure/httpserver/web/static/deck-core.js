@@ -1,7 +1,7 @@
 // The deck's shared core: formatting, an agent's pose and line, and the
 // pixel critter with its hats. Pure functions and data, no DOM: Settings'
 // Home (settings.js) draws the deck with them. The critter mirrors
-// critter.dart (the panel), panel-core and the t4s3 panel's critter.c;
+// art/critter_art.dart (the panel), panel-core and the t4s3 panel's critter.c;
 // tools/gen_hats.mjs there reads HAT_ART from this file.
 
 // The server's clock minus this computer's (ms), so "2m ago" matches the deck.
@@ -129,7 +129,7 @@ export function pillText(a) {
 }
 
 // ---------------------------------------------------------------- sprite
-// Pixel critter (viewBox 0 -4 18 13; mirrors critter.dart on the panel): Claude's flat
+// Pixel critter (viewBox 0 -4 18 13; mirrors art/critter_art.dart on the panel): Claude's flat
 // 12×6 block with 1×2 arms, on short legs, wearing its working folder's hat. Colours
 // come from CSS: .b = var(--body), .c / .cx = var(--cut) (the background behind it).
 export const BODY = 'M1 0h12v6h-12z';
@@ -169,7 +169,7 @@ export const MINI = (x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})
 // c = highlight, d = near-black; extras are single cells (x, y, key). Every hat
 // has a still version and the frames it cycles through while its agent works,
 // for the critter and for the onigiri (narrower, sitting over its tip). The
-// bandana's knot and tails sit on the left. Mirrors critter.dart; generated
+// bandana's knot and tails sit on the left. Mirrors art/hats.dart; generated
 // from the approved design, so edit both together.
 export const HAT_ART = {
   "hard hat": {

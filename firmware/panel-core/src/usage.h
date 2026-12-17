@@ -1,5 +1,6 @@
 #pragma once
-// Usage limits on the panels (usage_limits.dart): the deck's corner readout
+// Usage limits on the panels (rules/usage.dart, organisms/usage_corner.dart
+// and molecules/usage_row.dart in the Flutter deck): the deck's corner readout
 // and an agent's usage row. Pure C++.
 #include <stdio.h>
 #include <string.h>
@@ -35,7 +36,7 @@ static inline uint16_t usageColor(const Theme& t, const Fleet& f, const LimitSet
 // The two sets the deck's corner shows: the Claude account in use (the one
 // most agents run in, busy ones first), then the other set closest to its
 // limit. Pending Grigorii's answer on which two to show: change it here (and
-// cornerSources in usage_limits.dart) only. Returns how many (0 to 2).
+// cornerSources in rules/usage.dart) only. Returns how many (0 to 2).
 static inline int usageCorner(const Fleet& f, int out[2]) {
   if (!f.limitCount) return 0;
   auto score = [&](const LimitSet& s) {
