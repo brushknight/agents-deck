@@ -66,7 +66,7 @@ func noteInServiceLog(what string) {
 	defer f.Close()
 	by := fmt.Sprintf("pid %d", os.Getppid())
 	if runtime.GOOS != "windows" {
-		if out, err := proc.Output(2*time.Second, "/bin/ps", "-o", "comm=", "-p", strconv.Itoa(os.Getppid())); err == nil {
+		if out, err := proc.Output(2*time.Second, proc.PS(), "-o", "comm=", "-p", strconv.Itoa(os.Getppid())); err == nil {
 			if name := strings.TrimSpace(string(out)); name != "" {
 				by = filepath.Base(name) + ", " + by
 			}

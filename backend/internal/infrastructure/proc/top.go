@@ -28,7 +28,7 @@ func TopUsers(agents []cpuguard.Terminal, n int) cpumeter.Top {
 	if runtime.GOOS == "linux" {
 		all = "-e"
 	}
-	out, err := Output(10*time.Second, "/bin/ps", all, "-o", "pid=,ppid=,tty=,%cpu=,comm=")
+	out, err := Output(10*time.Second, PS(), all, "-o", "pid=,ppid=,tty=,%cpu=,comm=")
 	if err != nil {
 		return cpumeter.Top{Why: "ps: " + err.Error(), Users: []cpumeter.User{}}
 	}
@@ -82,7 +82,7 @@ func Processes() ([]cpuguard.Process, error) {
 	if runtime.GOOS == "linux" {
 		all = "-e"
 	}
-	out, err := Output(10*time.Second, "/bin/ps", all, "-o", "pid=,ppid=,tty=,%cpu=,lstart=,comm=")
+	out, err := Output(10*time.Second, PS(), all, "-o", "pid=,ppid=,tty=,%cpu=,lstart=,comm=")
 	if err != nil {
 		return nil, err
 	}

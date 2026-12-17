@@ -61,7 +61,7 @@ func SessionName(socket string) string {
 // ClientTTYs are the terminals attached to a herdr session (`herdr`,
 // `herdr --session <name>`, `herdr session attach <name>`), newest first.
 func ClientTTYs(session string) []string {
-	out, err := proc.Output(5*time.Second, "/bin/ps", "-axww", "-o", "pid=,tty=,args=")
+	out, err := proc.Output(5*time.Second, proc.PS(), "-axww", "-o", "pid=,tty=,args=")
 	if err != nil {
 		return nil
 	}

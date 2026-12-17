@@ -236,7 +236,8 @@ zsh or `/bin/bash` works.
 in `environment.systemPackages`, and `networking.firewall.allowedTCPPorts = [ 7341 ];` when other
 machines or boards connect to this one. The service's unit puts NixOS's profiles
 (`/run/current-system/sw/bin`, `/etc/profiles/per-user/<you>/bin`, `~/.nix-profile/bin`) on its
-`PATH`.
+`PATH`. The deck finds `ps` and `lsof` on that `PATH` when the system has no copy of its own in
+`/bin` or `/usr/bin`, so the CPU guard can say which programs use the CPU.
 
 **A second deck on one computer** (a test instance, with `AGENTSTERM_HOME` pointing at its own data
 folder) needs its own tmux server, or it would take over the first deck's agents: set
