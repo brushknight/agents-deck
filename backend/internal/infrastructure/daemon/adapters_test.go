@@ -102,8 +102,8 @@ func TestTmuxServerAsksTmux(t *testing.T) {
 			t.Errorf("Has(%s) = %v, want %v", name, !want, want)
 		}
 	}
-	if got := s.Sessions(); len(got) != 2 || !got["a-k3f9a2"] || !got["a-m7q2xd"] {
-		t.Errorf("Sessions() = %v", got)
+	if got, running, err := s.List(); err != nil || !running || len(got) != 2 || !got["a-k3f9a2"] || !got["a-m7q2xd"] {
+		t.Errorf("List() = %v, %v, %v", got, running, err)
 	}
 	dir := t.TempDir()
 	if err := s.Start("a-n3w0n3", dir, []string{"AGENTSTERM_ID=n3w0n3"}, []string{"/bin/sh", "-lc", "exec claude"}); err != nil {

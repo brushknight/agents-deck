@@ -95,10 +95,9 @@ func (standInServer) PanePID(name string) int { return rsPanePID(name) }
 func (standInServer) Send(name, literal string, keys ...string) error {
 	return rsSend(name, literal, keys...)
 }
-func (standInServer) Kill(name string) error    { return rsKill(name) }
-func (standInServer) Alive(pid int) bool        { return rsAlive(pid) }
-func (standInServer) Sessions() map[string]bool { return map[string]bool{} }
-func (standInServer) Running() bool             { return false }
+func (standInServer) Kill(name string) error               { return rsKill(name) }
+func (standInServer) Alive(pid int) bool                   { return rsAlive(pid) }
+func (standInServer) List() (map[string]bool, bool, error) { return map[string]bool{}, false, nil }
 
 // standInCommands starts each tool as the daemon would, in a made-up login
 // shell: every argument quoted as the shell sees it.

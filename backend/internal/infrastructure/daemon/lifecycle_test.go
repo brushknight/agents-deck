@@ -22,8 +22,9 @@ import (
 // what d.lifecycle() is built with (the restore setting, the deck, the
 // audit, the answer for watched sessions, the commands) is the daemon's.
 type stubServer struct {
-	mu    sync.Mutex
-	alive map[string]bool
+	mu      sync.Mutex
+	alive   map[string]bool
+	listErr error // the listing fails (tmux hangs or errors)
 }
 
 func (s *stubServer) Start(name, dir string, env, argv []string) error {
@@ -44,16 +45,18 @@ func (s *stubServer) Kill(name string) error {
 	return nil
 }
 func (*stubServer) Alive(int) bool { return false }
-func (s *stubServer) Sessions() map[string]bool {
+func (s *stubServer) List() (map[string]bool, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.listErr != nil {
+		return nil, false, s.listErr
+	}
 	out := map[string]bool{}
 	for k, v := range s.alive {
 		out[k] = v
 	}
-	return out
+	return out, true, nil
 }
-func (*stubServer) Running() bool { return true }
 
 // wiredDaemon is a daemon whose lifecycle is wired as serve wires it, with
 // tmux swapped for a stand-in.

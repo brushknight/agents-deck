@@ -23,10 +23,11 @@ type Server interface {
 	Kill(name string) error
 	// Alive says whether process pid still runs.
 	Alive(pid int) bool
-	// Sessions names every session that runs now.
-	Sessions() map[string]bool
-	// Running says whether the server itself runs.
-	Running() bool
+	// List names every session that runs now, and says whether the server
+	// itself runs. err: the listing failed (timed out, errored), so nothing
+	// is known; a server that isn't running is not an error (running false,
+	// no sessions).
+	List() (live map[string]bool, running bool, err error)
 }
 
 // Account is a Claude account: a name and the folder Claude keeps its

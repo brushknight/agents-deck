@@ -86,14 +86,21 @@ func (d *Lifecycle) Resume(id string) error {
 	return nil
 }
 
-// Adopt marks restored agents whose tmux session is gone as exited.
-func (d *Lifecycle) Adopt() {
-	live := d.Server.Sessions()
-	server := d.Server.Running()
+// Adopt marks restored agents whose tmux session is gone as exited (and
+// lost, when the whole server is gone). A listing that failed says nothing
+// about the sessions: Adopt then changes nothing, every agent keeps the
+// status it was saved with, and it returns the error; call it again until
+// it returns nil.
+func (d *Lifecycle) Adopt() error {
+	listed := d.Now().UTC()
+	live, server, err := d.Server.List()
+	if err != nil {
+		return err
+	}
 	var lost []string
 	d.Store.Each(func(e *sessions.Entry) bool {
-		if e.External {
-			return false
+		if e.External || e.A.StartedAt.After(listed) {
+			return false // an agent started after the listing: it says nothing about its session
 		}
 		e.TranscriptTail.Reset() // rebuild totals from the transcript
 		if !live[e.TmuxName] {
@@ -106,7 +113,8 @@ func (d *Lifecycle) Adopt() {
 		}
 		return true
 	})
-	d.MarkLost(lost, "not running after the daemon started")
+	d.MarkLostAsOf(lost, listed, "not running after the daemon started")
+	return nil
 }
 
 // explicitTitle is the agent's title when the user chose it; "" lets
