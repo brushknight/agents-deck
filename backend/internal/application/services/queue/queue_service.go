@@ -125,6 +125,10 @@ type Marks struct {
 	// the next prompt is typed, whichever it is (CleanHeldPrompter). In
 	// memory only.
 	clean map[string]int
+	// own: the agent locks a prompt takes when the bus's aren't wired
+	// (Parts.Locks nil), so checking an agent, typing in and marking the
+	// prompt in flight still happen one prompt at a time.
+	own agentlock.Locks
 }
 
 type sentMark struct {
@@ -261,11 +265,13 @@ func promptHeld(p controller.Prompter, id, text string, interrupt bool) error {
 	return p.Prompt(id, text, interrupt)
 }
 
-// lock takes the agent's lock for typing, as the bus would (nil Locks: the
-// Prompter locks by itself, and this holds nothing).
-func (p Parts) lock(ctx context.Context, id string) (func(), error) {
+// lock takes the agent's lock for typing, as the bus would. With nil Locks
+// the Prompter locks by itself as it types, so this takes the service's own
+// lock for the agent: a prompt's check, typing and in-flight mark still go
+// one prompt at a time.
+func (s *Service) lock(ctx context.Context, p Parts, id string) (func(), error) {
 	if p.Locks == nil {
-		return func() {}, nil
+		return bus.Lock(ctx, &s.m.own, id)
 	}
 	return bus.Lock(ctx, p.Locks, id)
 }
@@ -344,7 +350,7 @@ func (s *Service) Prompt(ctx context.Context, c agentprompt.AgentPromptCommand) 
 	if c.Mode != prompt.Interrupt {
 		p.settle(c.AgentID)
 	}
-	unlock, err := p.lock(ctx, c.AgentID)
+	unlock, err := s.lock(ctx, p, c.AgentID)
 	if err != nil {
 		return Sent{}, err
 	}
@@ -401,7 +407,7 @@ func (s *Service) enqueue(ctx context.Context, p Parts, c agentprompt.AgentPromp
 	tried := false
 	if first() {
 		p.settle(id) // before the lock: see Prompt
-		unlock, err := p.lock(ctx, id)
+		unlock, err := s.lock(ctx, p, id)
 		if err != nil {
 			return Sent{}, err
 		}

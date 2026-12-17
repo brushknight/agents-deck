@@ -384,3 +384,49 @@ type exitedTerm struct{ *terminal }
 
 func (exitedTerm) Prompt(string, string, bool) error     { return apperrors.ErrAgentExited }
 func (exitedTerm) PromptHeld(string, string, bool) error { return apperrors.ErrAgentExited }
+
+// slowTerm types slowly, so two prompts sent together overlap.
+type slowTerm struct{ *terminal }
+
+func (f slowTerm) Prompt(id, text string, interrupt bool) error {
+	return f.PromptHeld(id, text, interrupt)
+}
+
+func (f slowTerm) PromptHeld(id, text string, interrupt bool) error {
+	time.Sleep(20 * time.Millisecond)
+	return f.terminal.PromptHeld(id, text, interrupt)
+}
+
+// Two now prompts sent together to an idle agent: one is typed in, the
+// other is refused as in flight, with the bus's agent locks and without
+// them (the Prompter locks by itself).
+func TestPrompt_TwoNowPromptsTogether(t *testing.T) {
+	for _, withLocks := range []bool{true, false} {
+		d := newDeck(t)
+		d.p.Prompts = slowTerm{d.term}
+		if !withLocks {
+			d.p.Locks = nil
+		}
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		for i := range errs {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, errs[i] = d.send(t, prompt.Now, fmt.Sprint("now ", i))
+			}()
+		}
+		wg.Wait()
+		inFlight := 0
+		for _, err := range errs {
+			if errors.Is(err, apperrors.ErrPromptInFlight) {
+				inFlight++
+			} else if err != nil {
+				t.Errorf("locks %v: %v", withLocks, err)
+			}
+		}
+		if got := d.term.got(); len(got) != 1 || inFlight != 1 {
+			t.Errorf("locks %v: typed %q, %d refused as in flight; want one typed, one refused", withLocks, got, inFlight)
+		}
+	}
+}
