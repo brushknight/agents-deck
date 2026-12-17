@@ -2,13 +2,11 @@ package queue
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 )
 
@@ -182,8 +180,8 @@ func TestQueue_WorkerReadsTheLinesUnderTheLock(t *testing.T) {
 	p.Locks = nil // this test holds the agent
 	d.s = New(d.s.m, func() Parts { return p })
 	c.fail = partly
-	if _, err := d.send(t, prompt.Queue, "pasted\nno Enter"); !errors.Is(err, apperrors.ErrTypedPartly) {
-		t.Fatalf("%v", err)
+	if sent, err := d.send(t, prompt.Queue, "pasted\nno Enter"); err != nil || !sent.Queued {
+		t.Fatalf("pasted, no Enter: %+v %v, want kept in the queue", sent, err)
 	}
 	release()
 	<-done

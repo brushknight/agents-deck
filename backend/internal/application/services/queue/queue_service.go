@@ -25,6 +25,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/queuecancel"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/queuelist"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	queuefile "github.com/brushknight/agents-deck/backend/internal/application/queue"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
@@ -124,6 +125,10 @@ type Marks struct {
 	// the next prompt is typed, whichever it is (CleanHeldPrompter). In
 	// memory only.
 	clean map[string]int
+	// own: the agent locks a prompt takes when the bus's aren't wired
+	// (Parts.Locks nil), so checking an agent, typing in and marking the
+	// prompt in flight still happen one prompt at a time.
+	own agentlock.Locks
 }
 
 type sentMark struct {
@@ -216,6 +221,16 @@ func (d *Marks) InFlight(id string) bool {
 	return sent || held
 }
 
+// typedIn: a prompt was typed in and its turn hasn't started yet (the
+// queue holding doesn't count).
+func (d *Marks) typedIn(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.init()
+	_, sent := d.sent[id]
+	return sent
+}
+
 func (d *Marks) init() {
 	if d.sent == nil {
 		d.sent = map[string]sentMark{}
@@ -250,11 +265,13 @@ func promptHeld(p controller.Prompter, id, text string, interrupt bool) error {
 	return p.Prompt(id, text, interrupt)
 }
 
-// lock takes the agent's lock for typing, as the bus would (nil Locks: the
-// Prompter locks by itself, and this holds nothing).
-func (p Parts) lock(ctx context.Context, id string) (func(), error) {
+// lock takes the agent's lock for typing, as the bus would. With nil Locks
+// the Prompter locks by itself as it types, so this takes the service's own
+// lock for the agent: a prompt's check, typing and in-flight mark still go
+// one prompt at a time.
+func (s *Service) lock(ctx context.Context, p Parts, id string) (func(), error) {
 	if p.Locks == nil {
-		return func() {}, nil
+		return bus.Lock(ctx, &s.m.own, id)
 	}
 	return bus.Lock(ctx, p.Locks, id)
 }
@@ -304,6 +321,12 @@ func waitable(err error) bool {
 	return errors.Is(err, apperrors.ErrAgentBusy) || errors.Is(err, apperrors.ErrAgentAsking) || errors.Is(err, apperrors.ErrAgentStarting)
 }
 
+// lasting: the prompt can never go in, so keeping it would help nothing
+// (the agent is gone or has exited, or the deck can't type into it).
+func lasting(err error) bool {
+	return errors.Is(err, apperrors.ErrAgentNotFound) || errors.Is(err, apperrors.ErrAgentExited) || errors.Is(err, apperrors.ErrReadOnly)
+}
+
 // ---- the commands ------------------------------------------------------------
 
 // Prompt sends the agent a prompt. The bus holds the agent's lock, except
@@ -327,7 +350,7 @@ func (s *Service) Prompt(ctx context.Context, c agentprompt.AgentPromptCommand) 
 	if c.Mode != prompt.Interrupt {
 		p.settle(c.AgentID)
 	}
-	unlock, err := p.lock(ctx, c.AgentID)
+	unlock, err := s.lock(ctx, p, c.AgentID)
 	if err != nil {
 		return Sent{}, err
 	}
@@ -338,10 +361,33 @@ func (s *Service) Prompt(ctx context.Context, c agentprompt.AgentPromptCommand) 
 		}
 		return Sent{}, p.Typer.Type(c.AgentID, c.Text)
 	}
-	if p.Locks == nil {
-		return Sent{}, p.Prompts.Prompt(c.AgentID, c.Text, c.Mode == prompt.Interrupt)
+	// now: the agent stays idle until the turn of a prompt typed in just
+	// before starts, so the status alone would let this one in on top of
+	// it. Only where the deck sees the agent's turns, and the queue follows
+	// them (Deliver lets the mark go).
+	var e sessions.Entry
+	ok := false
+	if p.Store != nil && p.Queue != nil {
+		e, ok = p.Store.Get(c.AgentID)
 	}
-	return Sent{}, promptHeld(p.Prompts, c.AgentID, c.Text, c.Mode == prompt.Interrupt)
+	watched := ok && c.Mode == prompt.Now && queuerule.Trusts(e.A)
+	if watched && s.m.typedIn(c.AgentID) {
+		return Sent{}, apperrors.ErrPromptInFlight
+	}
+	if p.Locks == nil {
+		err = p.Prompts.Prompt(c.AgentID, c.Text, c.Mode == prompt.Interrupt)
+	} else {
+		err = promptHeld(p.Prompts, c.AgentID, c.Text, c.Mode == prompt.Interrupt)
+	}
+	if err == nil && watched && e.A.Status == model.Idle {
+		// In flight until its turn starts, as a queue-mode prompt typed in
+		// at once: a now or queue prompt right after it doesn't go in too.
+		s.m.mu.Lock()
+		s.m.init()
+		s.m.sent[c.AgentID] = sentMark{since: e.A.StatusSince, at: p.now(), direct: true}
+		s.m.mu.Unlock()
+	}
+	return Sent{}, err
 }
 
 // enqueue is a prompt sent with "mode": "queue": typed in now when the
@@ -361,7 +407,7 @@ func (s *Service) enqueue(ctx context.Context, p Parts, c agentprompt.AgentPromp
 	tried := false
 	if first() {
 		p.settle(id) // before the lock: see Prompt
-		unlock, err := p.lock(ctx, id)
+		unlock, err := s.lock(ctx, p, id)
 		if err != nil {
 			return Sent{}, err
 		}
@@ -381,8 +427,18 @@ func (s *Service) enqueue(ctx context.Context, p Parts, c agentprompt.AgentPromp
 				return Sent{Now: true}, nil
 			}
 			unlock()
-			if !waitable(err) {
+			switch {
+			case waitable(err):
+			case lasting(err):
 				return Sent{}, err
+			default:
+				// Typing failed (tmux didn't answer, say): kept in the queue
+				// like any other, and the worker tries again after a while.
+				s.m.mu.Lock()
+				s.m.init()
+				s.m.retry[id] = p.now().Add(p.Timing.Retry)
+				s.m.mu.Unlock()
+				log.Printf("queue %s: typing it in at once failed, so it is queued and tried again in %s: %v", id, p.Timing.Retry, err)
 			}
 		} else {
 			unlock()

@@ -138,13 +138,15 @@ is what the call says, so the token's scope is what really limits a call.
 - **`queue`** (the default): at once when the agent is idle and no prompt sent just before is still
   waiting to start its turn, else when its turn ends, in order. Send five and they go in one after
   another, as if you typed five prompts into its chat. A prompt that starts no turn delays the next
-  one by 1 minute. See below.
+  one by 1 minute. One that can't be typed in at once (tmux doesn't answer, say) is queued too and
+  tried again after 30 s. See below.
 - **`type`**: typed into the agent's chat now, even while it works, so the tool's own queue holds
   it, as when you type ahead yourself. Claude Code reads it at its next step, during the current
   turn, rather than after it. The deck doesn't list it and it can't be cancelled; refused while the
   agent asks a question, since the text would answer it.
 - **`now`**: refused (`409`) while the agent is working on a turn, waiting on a question
-  (use `answer`), still starting, or exited.
+  (use `answer`), still starting, or exited, and while a prompt sent just before is still waiting
+  to start its turn (use `queue` to have yours go after it).
 - **`interrupt`**: a working or asking agent gets Esc first, then the prompt. `interrupt: true` does
   the same, for clients written before `mode`. Esc stops the turn, but text typed ahead with
   `type` that Claude Code hasn't read yet goes first: Claude Code sends it as the next turn, and the

@@ -195,3 +195,40 @@ func TestDeckStatusLineReplacesAnOldDeckBackup(t *testing.T) {
 		t.Errorf("not put back byte for byte: %q", back)
 	}
 }
+
+// N1: an old backup holding the deck's line with this very agentctl, so
+// the file the deck writes equals it. It still isn't the user's file: the
+// user's file replaces it, and off puts the user's file back.
+func TestDeckStatusLineReplacesAnOldDeckBackupWithTheSameLine(t *testing.T) {
+	acct, save := t.TempDir(), t.TempDir()
+	file := filepath.Join(acct, "settings.json")
+	stale := "{\"model\": \"opus\", \"statusLine\": {\"command\": \"\\\"" + deckCtl + "\\\" statusline\", \"type\": \"command\"}}"
+	if !hasDeckLine([]byte(stale)) {
+		t.Fatalf("test backup has no deck line: %s", stale)
+	}
+	if err := os.WriteFile(file+".agents-deck.bak", []byte(stale), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	orig := `{"model": "opus"}`
+	if err := os.WriteFile(file, []byte(orig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := AddDeckStatusLine(acct, deckCtl, save); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(file); !hasDeckLine(got) {
+		t.Fatalf("no deck status line:\n%s", got)
+	}
+	if bak, _ := os.ReadFile(file + ".agents-deck.bak"); string(bak) != orig {
+		t.Errorf("the old deck backup is still there:\n%s", bak)
+	}
+	if err := RemoveDeckStatusLine(acct, save); err != nil {
+		t.Fatal(err)
+	}
+	if back, _ := os.ReadFile(file); string(back) != orig {
+		t.Errorf("not put back byte for byte: %q", back)
+	}
+	if bak, _ := os.ReadFile(file + ".agents-deck.bak"); string(bak) != orig {
+		t.Errorf("after off, the backup is not the user's file:\n%s", bak)
+	}
+}
