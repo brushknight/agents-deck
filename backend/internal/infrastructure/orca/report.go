@@ -72,7 +72,7 @@ func ApplyState(e *sessions.Entry, a Agent, screen string) bool {
 	switch {
 	case a.State == "working" && !a.Interrupted:
 		if e.A.Status != model.Running {
-			e.Apply(agent.Working)
+			e.ApplyAt(agent.Working, StateSince(a))
 			e.A.Unseen = false
 			changed = true
 		}
@@ -86,7 +86,7 @@ func ApplyState(e *sessions.Entry, a Agent, screen string) bool {
 		}
 	case a.State == "blocked" || a.State == "waiting":
 		if e.A.Status != model.Waiting || e.OrcaTurn != a.StateStartedAt {
-			e.Apply(agent.Asked)
+			e.ApplyAt(agent.Asked, StateSince(a))
 			e.A.Waiting = prompt(e, a, screen)
 			e.OrcaTurn = a.StateStartedAt
 			changed = true
@@ -96,11 +96,24 @@ func ApplyState(e *sessions.Entry, a Agent, screen string) bool {
 			if e.A.Status == model.Running || e.A.Status == model.Waiting {
 				e.A.Unseen = true // a turn finished while we watched
 			}
-			e.Apply(agent.Done)
+			e.ApplyAt(agent.Done, StateSince(a))
 			changed = true
 		}
 	}
 	return changed
+}
+
+// StateSince is when the agent's state started, by Orca's clock (zero: not
+// known). A turn interrupted ends when Orca last heard of it.
+func StateSince(a Agent) time.Time {
+	ms := a.StateStartedAt
+	if a.Interrupted && a.UpdatedAt > 0 {
+		ms = a.UpdatedAt
+	}
+	if ms <= 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(ms)
 }
 
 // prompt builds what the agent is asking, with the options read off its

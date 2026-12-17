@@ -90,7 +90,10 @@ func (s *Store) Load() {
 	for _, r := range recs {
 		e := fromRecord(r)
 		e.A.AttentionSlot = 0 // placed again below, at its old spot (AttnHome) when it still needs you
-		s.scrub(e)            // state saved before redaction came in
+		if e.A.StatusSince.After(time.Now()) {
+			e.A.StatusSince = time.Now().UTC() // saved ahead of the clock (it stepped back since)
+		}
+		s.scrub(e) // state saved before redaction came in
 		s.entries[e.A.ID] = e
 	}
 	s.arrange()
@@ -185,8 +188,14 @@ func (s *Store) Subscribe() (<-chan struct{}, func()) {
 	return notifier.Subscribe(s.events, notifier.Deck)
 }
 
-// Add registers a new agent in the first free slot.
-func (s *Store) Add(e *sessions.Entry) {
+// Add registers a new agent in the first free slot. Its status starts now.
+func (s *Store) Add(e *sessions.Entry) { s.AddSince(e, time.Time{}) }
+
+// AddSince is Add for an agent whose status started at since, by the clock
+// of the app that runs it: an agent another app runs, taken on again after
+// a restart, keeps the time its status started there. A zero time, or one
+// still to come, is now.
+func (s *Store) AddSince(e *sessions.Entry, since time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	used := map[int]bool{}
@@ -200,7 +209,8 @@ func (s *Store) Add(e *sessions.Entry) {
 	e.A.Slot = slot
 	e.A.AttentionSlot, e.Attn.On = 0, false // arrange places it, at AttnHome when the caller kept one
 	now := time.Now().UTC()
-	e.A.StartedAt, e.A.UpdatedAt, e.A.StatusSince = now, now, now
+	e.A.StartedAt, e.A.UpdatedAt = now, now
+	e.A.StatusSince = sessions.SinceAt(since)
 	s.scrub(e)
 	s.entries[e.A.ID] = e
 	s.changed()

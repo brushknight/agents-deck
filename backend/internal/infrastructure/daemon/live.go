@@ -211,7 +211,11 @@ func (d *Daemon) syncLive() {
 			e := &sessions.Entry{External: true, SessionID: l.SessionID, Transcript: l.Transcript, LiveTTY: l.TTY, LiveAttach: l.ShortID}
 			e.A = model.Agent{ID: id, Tool: "claude", External: true, Status: model.Idle,
 				Title: filepath.Base(l.Cwd), Cwd: l.Cwd, Folder: filepath.Base(l.Cwd)}
-			d.Store.Add(e)
+			var since time.Time
+			if st, err := os.Stat(l.Transcript); err == nil { // idle since its transcript was last written, not since the deck (re)started
+				since = st.ModTime()
+			}
+			d.Store.AddSince(e, since)
 		}
 		// Read the transcript before the store's lock; fold it in under it.
 		cur, _ := d.Store.Get(id)

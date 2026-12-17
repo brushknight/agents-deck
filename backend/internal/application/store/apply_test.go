@@ -87,3 +87,35 @@ func TestStatusChangesGoThroughApply(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// ApplyAt stamps a real change with the time it happened by the reporting
+// app's clock (never a time still to come, never before the last stamp); no
+// change moves nothing. AddSince keeps the status time it is given; Add
+// stamps now.
+func TestApplyAtAndAddKeepSince(t *testing.T) {
+	then := time.Now().Add(-3 * time.Hour).UTC()
+	e := &sessions.Entry{A: model.Agent{ID: "s1nc3a", Status: model.Running, StatusSince: then.Add(-time.Hour)}}
+	e.ApplyAt(agent.Done, then)
+	if e.A.Status != model.Idle || !e.A.StatusSince.Equal(then) {
+		t.Fatalf("done at %v: %s since %v", then, e.A.Status, e.A.StatusSince)
+	}
+	e.ApplyAt(agent.Done, time.Now())
+	if !e.A.StatusSince.Equal(then) {
+		t.Errorf("the same status moved statusSince to %v", e.A.StatusSince)
+	}
+	e.ApplyAt(agent.Working, time.Now().Add(time.Hour))
+	if e.A.StatusSince.After(time.Now()) {
+		t.Errorf("a time still to come: since %v", e.A.StatusSince)
+	}
+
+	s := New(nil, "test", "0")
+	s.AddSince(&sessions.Entry{A: model.Agent{ID: "s1nc3b", Status: model.Idle}}, then)
+	before := time.Now()
+	s.Add(&sessions.Entry{A: model.Agent{ID: "s1nc3c", Status: model.Idle, StatusSince: then}})
+	if b, _ := s.Get("s1nc3b"); !b.A.StatusSince.Equal(then) {
+		t.Errorf("added with a status time: since %v, want %v", b.A.StatusSince, then)
+	}
+	if c, _ := s.Get("s1nc3c"); c.A.StatusSince.Before(before.Add(-time.Second)) || c.A.StatusSince.IsZero() {
+		t.Errorf("added without one: since %v, want now", c.A.StatusSince)
+	}
+}

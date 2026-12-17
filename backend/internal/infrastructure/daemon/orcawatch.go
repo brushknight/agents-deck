@@ -121,7 +121,7 @@ func (d *Daemon) syncOrca(snap orca.Snapshot) {
 			e := &sessions.Entry{External: true, Session: sessions.Orca(r.t.Handle, r.a.PaneKey)}
 			e.A = model.Agent{ID: id, Tool: orcaTool(r.a.AgentType), External: true, App: "orca", Status: model.Idle,
 				Title: orcaTitle(r), Cwd: r.w.Path, Folder: filepath.Base(r.w.Path), Branch: orcaBranch(r.w.Branch)}
-			d.Store.Add(e)
+			d.Store.AddSince(e, orca.StateSince(r.a)) // idle since Orca says, not since the deck (re)started
 		}
 		// A new question: its options are on the agent's screen (Orca sends
 		// only a one-line summary of the tool call). Read it outside the lock.
@@ -134,11 +134,11 @@ func (d *Daemon) syncOrca(snap orca.Snapshot) {
 			SessionID: session.SessionID, Transcript: session.Transcript, Screen: screen}
 		// The transcript too, as it will be once the session is set below.
 		if cur, ok := d.Store.Get(id); ok && cur.A.Tool == "claude" {
-			path, off := cur.Transcript, cur.Offset
+			path, tail := cur.Transcript, cur.TranscriptTail
 			if session.SessionID != "" && cur.SessionID != session.SessionID {
-				path, off = session.Transcript, 0
+				path, tail = session.Transcript, sessions.TranscriptTail{}
 			}
-			rep.Tail = d.source().Read(path, sessions.TranscriptTail{Offset: off})
+			rep.Tail = d.source().Read(path, tail)
 		}
 		d.Store.Update(id, rep.Apply)
 	}

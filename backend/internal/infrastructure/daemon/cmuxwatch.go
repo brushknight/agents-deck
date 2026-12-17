@@ -123,7 +123,7 @@ func (d *Daemon) syncCmux(list []cmux.Session) {
 			e := &sessions.Entry{External: true, Session: sessions.Cmux(s.Surface)}
 			e.A = model.Agent{ID: id, Tool: "claude", External: true, App: "cmux", Status: model.Idle,
 				Title: filepath.Base(s.Cwd), Cwd: s.Cwd, Folder: filepath.Base(s.Cwd)}
-			d.Store.Add(e)
+			d.Store.AddSince(e, cmux.Since(s)) // since cmux's hooks last spoke, not since the deck (re)started
 		}
 		cur, _ := d.Store.Get(id)
 		// A new question: its options are on the agent's screen. Read it
@@ -136,11 +136,11 @@ func (d *Daemon) syncCmux(list []cmux.Session) {
 			}
 		}
 		// The transcript too, as it will be once the session is set below.
-		path, off := cur.Transcript, cur.Offset
+		path, tail := cur.Transcript, cur.TranscriptTail
 		if cur.SessionID != s.ID {
-			path, off = s.Transcript, 0
+			path, tail = s.Transcript, sessions.TranscriptTail{}
 		}
-		r := cmux.Report{Session: s, Screen: screen, Tail: d.source().Read(path, sessions.TranscriptTail{Offset: off})}
+		r := cmux.Report{Session: s, Screen: screen, Tail: d.source().Read(path, tail)}
 		if path != "" {
 			r.Turn, r.Tool = claude.TranscriptTurn(path, 10*time.Minute)
 			r.Interrupted = claude.InterruptedAt(path)

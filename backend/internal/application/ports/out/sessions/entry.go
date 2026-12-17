@@ -45,14 +45,11 @@ type Entry struct {
 	AttnHome int       `json:"attnHome,omitempty"`
 	Attn     Attention `json:"-"` // its place in the grid's turn, kept by the store (store/attention.go)
 
-	// The reply so far of the turn in progress: becomes the agent's
-	// LastAnswer when the turn ends (claude.CommitAnswer).
-	Answer   string      `json:"-"`
-	AnswerID string      `json:"-"` // …the API message it comes from
-	AnswerAt time.Time   `json:"-"` // …and when it was written
-	PromptN  int         `json:"promptN"`
-	Menu     bool        `json:"-"`              // current prompt is an arrow-key menu, not numbered
-	Form     *agent.Form `json:"form,omitempty"` // the open question form, walked one step at a time
+	// The reply so far of the turn in progress (e.Answer, e.AnswerID,
+	// e.AnswerAt) is part of the transcript's tail (session.go).
+	PromptN int         `json:"promptN"`
+	Menu    bool        `json:"-"`              // current prompt is an arrow-key menu, not numbered
+	Form    *agent.Form `json:"form,omitempty"` // the open question form, walked one step at a time
 
 	// How long it ran on WorkDay (YYYY-MM-DD, this computer's clock), up to
 	// its last status change (worked.go).
@@ -103,13 +100,30 @@ func (e *Entry) DisplayTitle() string {
 // fixtures in tests.
 func (e *Entry) Apply(ev agent.Event) { e.SetStatus(agent.Apply(e.A.Status, ev)) }
 
+// ApplyAt is Apply for a change that happened at at, by the clock of the
+// app or transcript that reports it: an agent the deck takes on again after
+// a restart keeps the time its status really started. A zero time, or one
+// still to come, is now.
+func (e *Entry) ApplyAt(ev agent.Event, at time.Time) {
+	e.SetStatusAt(agent.Apply(e.A.Status, ev), at)
+}
+
 // SetStatus sets the status, stamping statusSince only on a real change.
-func (e *Entry) SetStatus(s model.Status) {
+func (e *Entry) SetStatus(s model.Status) { e.SetStatusAt(s, time.Time{}) }
+
+// SetStatusAt is SetStatus for a change that happened at at (ApplyAt). An
+// app's time never takes the stamp back before the current one: the queue
+// waits for it to move on. Now (a zero at) is taken as it is, so a stamp
+// left ahead of the clock (the clock stepped back) can't freeze it.
+func (e *Entry) SetStatusAt(s model.Status, at time.Time) {
 	if e.A.Status != s {
-		now := time.Now()
-		e.endStretch(now)
+		app := !at.IsZero()
+		if at = SinceAt(at); app && at.Before(e.A.StatusSince) {
+			at = e.A.StatusSince
+		}
+		e.endStretch(at)
 		e.A.Status = s
-		e.A.StatusSince = now.UTC()
+		e.A.StatusSince = at
 	}
 	if s != model.Waiting {
 		e.A.Waiting = nil
@@ -125,6 +139,15 @@ func (e *Entry) SetStatus(s model.Status) {
 	if s != model.Waiting {
 		e.WaitBackground, e.WaitAgent = false, ""
 	}
+}
+
+// SinceAt is at as a status time: in UTC, and now when it is zero or still
+// to come (another clock may run a little ahead).
+func SinceAt(at time.Time) time.Time {
+	if now := time.Now(); at.IsZero() || at.After(now) {
+		return now.UTC()
+	}
+	return at.UTC()
 }
 
 // RunSince is when the agent's current Claude Code process started, as far

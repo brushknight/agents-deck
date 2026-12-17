@@ -84,7 +84,8 @@ func TestRedactedBeforeTheCut(t *testing.T) {
 	noKey(t, "watched session prompt", e.A.LastPrompt)
 
 	// The reply that ended a turn: a Markdown answer, cut at its limit.
-	e = &sessions.Entry{Answer: "**Done.** " + cutInKey(model.LastAnswerMax-len("Done. "))}
+	e = &sessions.Entry{}
+	e.Answer = "**Done.** " + cutInKey(model.LastAnswerMax-len("Done. "))
 	if !CommitAnswer(e) {
 		t.Fatal("no answer committed")
 	}
