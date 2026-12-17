@@ -149,12 +149,14 @@ func (d *Daemon) UsageEverySession(on bool) error {
 
 // usageDirs are the Claude config folders "Report usage from every Claude
 // session" writes to: Claude Code's default folder (home, ~/.claude), the
-// service's own CLAUDE_CONFIG_DIR when it has one, and every account's. A deck with
-// a data folder of its own (a test deck, see paths.Separate) never touches
-// ~/.claude, the real deck's sessions: only the folders of its own accounts
-// and its own CLAUDE_CONFIG_DIR.
+// service's own CLAUDE_CONFIG_DIR when it has one, and every account's. A
+// deck with a data folder of its own (a test deck, see paths.Separate) writes
+// only the folders of the accounts in its own config.json: never ~/.claude
+// (also through a symlink), and never an inherited CLAUDE_CONFIG_DIR, which
+// is a real account's folder when the test deck was started from the pane of
+// an agent the real deck runs in another account.
 func usageDirs(separate bool, configDir, home string, list []accounts.Account) []string {
-	home = filepath.Clean(home)
+	home = resolved(home)
 	var dirs []string
 	seen := map[string]bool{}
 	add := func(dir string) {
@@ -162,16 +164,28 @@ func usageDirs(separate bool, configDir, home string, list []accounts.Account) [
 			return
 		}
 		dir = filepath.Clean(dir)
-		if seen[dir] || (separate && dir == home) {
+		real := resolved(dir)
+		if seen[real] || (separate && real == home) {
 			return
 		}
-		seen[dir] = true
+		seen[real] = true
 		dirs = append(dirs, dir)
 	}
 	add(home)
-	add(configDir)
+	if !separate {
+		add(configDir)
+	}
 	for _, a := range list {
 		add(a.Path())
 	}
 	return dirs
+}
+
+// resolved is dir clean, with its symlinks followed where it exists.
+func resolved(dir string) string {
+	dir = filepath.Clean(dir)
+	if r, err := filepath.EvalSymlinks(dir); err == nil {
+		return r
+	}
+	return dir
 }

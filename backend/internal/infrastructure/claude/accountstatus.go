@@ -210,6 +210,15 @@ func (d *settingsDoc) same(o *settingsDoc) bool {
 	return true
 }
 
+// keptOriginal: bak holds a copy of the user's own file. Versions before
+// 0.8.0 replaced it on every write, so on an upgraded install it may hold
+// the deck's own version: that one doesn't count, and the next file without
+// the deck's status line takes its place.
+func keptOriginal(bak string) bool {
+	b, err := os.ReadFile(bak)
+	return err == nil && !hasDeckLine(b)
+}
+
 // backupPath is the copy of an account's settings.json from before the deck
 // first changed it.
 func backupPath(file string) string { return file + ".agents-deck.bak" }
@@ -256,7 +265,7 @@ func writeSettings(file string, d *settingsDoc) error {
 		if fi, err := os.Stat(file); err == nil {
 			mode = fi.Mode().Perm()
 		}
-		if _, err := os.Stat(bak); os.IsNotExist(err) && !hasDeckLine(old) {
+		if !keptOriginal(bak) && !hasDeckLine(old) {
 			if err := writeAtomic(bak, old, mode); err != nil {
 				return err
 			}

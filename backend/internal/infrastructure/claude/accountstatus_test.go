@@ -167,3 +167,31 @@ func TestDeckStatusLineBackupIsTheOriginal(t *testing.T) {
 		t.Errorf("on again: backup changed:\n%s", bak)
 	}
 }
+
+// L3: a backup an older version left holding the deck's own version isn't
+// kept as the original: the user's file takes its place the next time the
+// deck writes one that doesn't hold the deck's line.
+func TestDeckStatusLineReplacesAnOldDeckBackup(t *testing.T) {
+	acct, save := t.TempDir(), t.TempDir()
+	file := filepath.Join(acct, "settings.json")
+	stale := `{"statusLine": {"type": "command", "command": "\"/old/agentctl\" statusline"}}`
+	if err := os.WriteFile(file+".agents-deck.bak", []byte(stale), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	orig := `{"model": "opus"}`
+	if err := os.WriteFile(file, []byte(orig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := AddDeckStatusLine(acct, deckCtl, save); err != nil {
+		t.Fatal(err)
+	}
+	if bak, _ := os.ReadFile(file + ".agents-deck.bak"); string(bak) != orig {
+		t.Errorf("the old deck backup is still there:\n%s", bak)
+	}
+	if err := RemoveDeckStatusLine(acct, save); err != nil {
+		t.Fatal(err)
+	}
+	if back, _ := os.ReadFile(file); string(back) != orig {
+		t.Errorf("not put back byte for byte: %q", back)
+	}
+}

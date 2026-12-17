@@ -116,11 +116,56 @@ func TestUsageDirs(t *testing.T) {
 		{"the real deck: home and every account", false, "", []string{home, "/home/robin/.claude-work"}},
 		{"the real deck with CLAUDE_CONFIG_DIR", false, "/srv/claude", []string{home, "/srv/claude", "/home/robin/.claude-work"}},
 		{"a test deck: never home, even as an account", true, "", []string{"/home/robin/.claude-work"}},
-		{"a test deck with its own CLAUDE_CONFIG_DIR", true, "/home/robin/deck-test/claude", []string{"/home/robin/deck-test/claude", "/home/robin/.claude-work"}},
+		{"a test deck never takes an inherited CLAUDE_CONFIG_DIR", true, "/home/robin/.claude-other", []string{"/home/robin/.claude-work"}},
 		{"a test deck whose CLAUDE_CONFIG_DIR is home", true, home + "/", []string{"/home/robin/.claude-work"}},
 	} {
 		if got := usageDirs(c.separate, c.configDir, home, list); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// L1: a test deck started from the pane of an agent the real deck runs in
+// another account inherits CLAUDE_CONFIG_DIR (that account's real folder):
+// it leaves it alone, and ~/.claude reached through a symlinked account too.
+func TestUsageEverySessionOnATestDeckIgnoresInheritedConfigDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("AGENTSTERM_HOME", filepath.Join(home, "deck-test", "data"))
+	work := filepath.Join(home, ".claude-work")
+	t.Setenv("CLAUDE_CONFIG_DIR", work)
+	real, own := filepath.Join(home, ".claude"), filepath.Join(home, "deck-test", "claude")
+	for _, d := range []string{real, own, work} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(home, "deck-test", "claude-link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	orig := []byte(`{"model": "opus"}`)
+	for _, d := range []string{real, work} {
+		if err := os.WriteFile(filepath.Join(d, "settings.json"), orig, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := accounts.Save([]accounts.Account{{Name: "e2e", Dir: own, Color: "sky"}, {Name: "linked", Dir: link, Color: "yellow"}}, "e2e"); err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{Agentctl: "/opt/deck-test/agentctl"}
+	if err := d.UsageEverySession(true); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(own, "settings.json")); !claude.IsDeckStatusLine(string(b)) {
+		t.Errorf("its own account: no deck status line:\n%s", b)
+	}
+	for _, d := range []string{real, work} {
+		if b, _ := os.ReadFile(filepath.Join(d, "settings.json")); string(b) != string(orig) {
+			t.Errorf("%s/settings.json changed:\n%s", d, b)
+		}
+		if _, err := os.Stat(filepath.Join(d, "settings.json.agents-deck.bak")); err == nil {
+			t.Errorf("a backup was made in %s", d)
 		}
 	}
 }

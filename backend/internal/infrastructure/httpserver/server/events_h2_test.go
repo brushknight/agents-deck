@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"crypto/tls"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +12,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/handlers/events"
 )
@@ -99,5 +102,76 @@ func TestHTTP2EventStreamStaysOpenWhileQuiet(t *testing.T) {
 	case <-failed:
 	case <-time.After(httpserver.RecheckEvery + 1500*time.Millisecond):
 		t.Fatal("the stream still runs after its device was revoked")
+	}
+}
+
+// L2: a client that stops reading doesn't hold its event stream forever:
+// a frame that can't be written within the write wait ends the stream, over
+// HTTP/1.1 and HTTP/2 alike.
+func TestStuckEventStreamIsCut(t *testing.T) {
+	const wait = 300 * time.Millisecond
+	saved := events.SetWriteWait(wait)
+	t.Cleanup(func() { events.SetWriteWait(saved) })
+	for _, h2 := range []bool{false, true} {
+		name := "HTTP/1.1"
+		if h2 {
+			name = "HTTP/2"
+		}
+		t.Run(name, func(t *testing.T) {
+			s, _ := newTestServer()
+			// Big states, so the frames fill every buffer between the
+			// handler and a client that doesn't read.
+			big := strings.Repeat("x", 4000)
+			for i := 0; i < 300; i++ {
+				s.Store.Add(&sessions.Entry{A: model.Agent{ID: fmt.Sprintf("b%05d", i), Title: big, Status: model.Idle, Tool: "claude"}})
+			}
+			dir := t.TempDir()
+			cert, err := s.CA.ServerCert(filepath.Join(dir, "srv.pem"), filepath.Join(dir, "srv.key"), []string{"127.0.0.1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ended := make(chan struct{}, 1)
+			dh := s.DeviceHandler()
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				dh.ServeHTTP(w, r)
+				if r.URL.Path == "/v1/events" {
+					ended <- struct{}{}
+				}
+			}))
+			srv.EnableHTTP2 = h2
+			srv.TLS = s.TLSConfig(cert)
+			srv.Config.ConnContext = httpserver.DeviceConnContext
+			srv.StartTLS()
+			t.Cleanup(srv.Close)
+			c := &http.Client{Transport: &http.Transport{ForceAttemptHTTP2: h2,
+				TLSClientConfig: &tls.Config{RootCAs: s.CA.Pool(), MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{testCerts["panel"]}}}}
+			t.Cleanup(c.CloseIdleConnections)
+			resp, err := c.Get(srv.URL + "/v1/events")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if (resp.ProtoMajor == 2) != h2 {
+				t.Fatalf("got %s", resp.Proto)
+			}
+			// Never read; keep changing the state until the handler gives up.
+			stop := make(chan struct{})
+			defer close(stop)
+			go func() {
+				for {
+					select {
+					case <-stop:
+						return
+					case <-time.After(50 * time.Millisecond):
+						s.Store.Touch()
+					}
+				}
+			}()
+			select {
+			case <-ended:
+			case <-time.After(60 * wait):
+				t.Fatalf("the stream to a client that doesn't read still runs after %v", 60*wait)
+			}
+		})
 	}
 }
