@@ -96,15 +96,20 @@ func (d *Daemon) syncCodex(threads []codex.Thread) {
 			e := &sessions.Entry{External: true, SessionID: t.ID, Transcript: t.RolloutPath}
 			e.A = model.Agent{ID: id, Tool: "codex", External: true, Status: model.Idle,
 				Title: t.DisplayTitle(), Cwd: t.Cwd, Folder: filepath.Base(t.Cwd), Branch: t.Branch, Model: t.Model}
-			d.Store.Add(e)
+			var since time.Time
+			if t.UpdatedAtMs > 0 { // idle since Codex last wrote to it, not since the deck (re)started
+				since = time.UnixMilli(t.UpdatedAtMs)
+			}
+			d.Store.AddSince(e, since)
 		}
 		// Read the rollout log before the store's lock; fold it in under it.
 		cur, _ := d.Store.Get(id)
 		tail := d.codexSource().Read(cur.Transcript, cur.TranscriptTail)
 		// The app was closed mid-turn: nothing written for a while means it isn't working.
 		quiet := false
+		var wrote time.Time
 		if st, err := os.Stat(cur.Transcript); err == nil && time.Since(st.ModTime()) > 10*time.Minute {
-			quiet = true
+			quiet, wrote = true, st.ModTime()
 		}
 		d.Store.Update(id, func(e *sessions.Entry) bool {
 			changed := applyReport(e, tail)
@@ -118,7 +123,7 @@ func (d *Daemon) syncCodex(threads []codex.Thread) {
 				e.A.Branch, changed = t.Branch, true
 			}
 			if quiet && (e.A.Status == model.Running || e.A.Status == model.Waiting) {
-				e.Apply(agent.Done)
+				e.ApplyAt(agent.Done, wrote) // idle since its log went quiet
 				changed = true
 			}
 			return changed

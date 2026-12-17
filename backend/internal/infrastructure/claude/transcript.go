@@ -62,54 +62,74 @@ type line struct {
 // was written. Set once, before transcripts are read.
 var LimitHit func(transcript, text string, at time.Time)
 
-// Tail is what the transcript gained since tail, read without touching any
-// agent: its Apply folds usage, model, branch, Claude's own title, a
-// watched session's last prompt and API errors into the agent it was read
-// for. It is ReadTail from the tail's offset.
+// Tail is what the transcript gained since tail, read and parsed without
+// touching any agent: its Apply folds usage, model, branch, Claude's own
+// title, a watched session's last prompt and API errors into the agent it
+// was read for. It is ReadTail.
 func Tail(transcript string, tail sessions.TranscriptTail) TailRead {
-	return ReadTail(transcript, tail.Offset)
+	return ReadTail(transcript, tail)
 }
 
-// catchUp reads the transcript lines appended since e's offset and folds
-// them into e, chunk by chunk, for a catch-up too long to read in one go.
+// catchUp reads the transcript lines appended since e's tail and folds them
+// into e, in one go: ReadTail, then ApplyTail.
 func catchUp(e *sessions.Entry) bool {
-	if e.Transcript == "" {
-		return false
-	}
-	f, err := os.Open(e.Transcript)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	if st, err := f.Stat(); err != nil || st.Size() < e.Offset {
-		e.TranscriptTail.Reset() // truncated or replaced
-		e.Answer, e.AnswerID = "", ""
-	} else if st.Size() == e.Offset {
-		return false
-	}
-	if _, err := f.Seek(e.Offset, io.SeekStart); err != nil {
-		return false
-	}
-	return fold(e, func() []byte {
-		buf, _ := io.ReadAll(io.LimitReader(f, maxRead))
-		return buf
-	})
+	return ApplyTail(e, ReadTail(e.Transcript, e.TranscriptTail))
 }
 
-// TailRead is what a transcript gained since an offset, read by ReadTail
-// before the store's lock is taken; ApplyTail folds it in under the lock.
+// TailRead is what a transcript gained since a tail: read and parsed by
+// ReadTail before the store's lock is taken, so that ApplyTail only folds
+// the outcome in under it, quickly. A whole transcript (after a restart, for
+// a new agent) is read the same way: the lock is never held while a
+// transcript is read or parsed.
 type TailRead struct {
 	path  string
-	from  int64  // the offset it was read from
-	reset bool   // the file is shorter than from (cut or replaced): read from 0
-	more  bool   // more than one chunk waits: ApplyTail catches up itself
-	data  []byte // nil: nothing new
+	start sessions.TranscriptTail // where the read began (its usage left out)
+	end   sessions.TranscriptTail // where it ended; its usage is what the read saw
+	whole bool                    // read from the start: end's usage is all of it
+	read  bool                    // something was read (or the file was cut): ApplyTail moves the tail on
+	got   readOut
 }
 
-// ReadTail reads what the transcript at path gained since offset from, up
-// to one chunk, without touching any agent.
-func ReadTail(path string, from int64) TailRead {
-	r := TailRead{path: path, from: from}
+// readOut is what the lines read mean for the agent, folded in by
+// ApplyTail. Only the latest of each counts, as a line-by-line fold would
+// leave it.
+type readOut struct {
+	active     time.Time       // the latest activity
+	ended      []turnAnswer    // the replies the last few finished turns left, as written
+	answer     *turnAnswer     // the latest of them that leaves text, finished (nil: none)
+	branch     string          // the latest git branch ("" = none seen)
+	aiTitle    string          // Claude's latest title ("" = none seen)
+	custom     *string         // the latest custom title (nil: none seen)
+	prompt     string          // the latest "last-prompt" ("" = none seen)
+	compacted  bool            // a compaction finished
+	usage      bool            // an API message with usage was read
+	lastErr    json.RawMessage // the latest API error, nil once a real reply follows it
+	replied    bool            // a real reply was read
+	over       bool            // the latest message of the main conversation ends a turn
+	lastCtx    int64
+	lastModel  string
+	lastEffort string
+	peers      []Peer    // messages from other sessions (only when PeerMessage is set)
+	limits     []limitAt // usage limit hits (only when LimitHit is set)
+	tokens     model.Tokens
+	cost       float64 // whole reads: the totals of end's usage
+}
+
+// keepEnded is how many of the last finished turns' replies a read keeps:
+// the latest that is more than Markdown rules and fences becomes the answer.
+const keepEnded = 4
+
+type limitAt struct {
+	text string
+	at   time.Time
+}
+
+// ReadTail reads what the transcript at path gained since tail, and parses
+// it, without touching any agent: up to maxChunks chunks, a chunk in memory
+// at a time.
+func ReadTail(path string, tail sessions.TranscriptTail) TailRead {
+	tail.Usage = nil
+	r := TailRead{path: path, start: tail}
 	if path == "" {
 		return r
 	}
@@ -118,82 +138,149 @@ func ReadTail(path string, from int64) TailRead {
 		return r
 	}
 	defer f.Close()
-	at := from
+	end := tail
 	st, err := f.Stat()
 	switch {
-	case err != nil || st.Size() < from:
-		r.reset, at = true, 0
-	case st.Size() == from:
+	case err != nil || st.Size() < tail.Offset:
+		end = sessions.TranscriptTail{} // cut or replaced: read it again from the start
+	case st.Size() == tail.Offset:
 		return r
 	}
-	if err == nil && st.Size()-at > maxRead {
-		r.more = true
+	if _, err := f.Seek(end.Offset, io.SeekStart); err != nil {
 		return r
 	}
-	if _, err := f.Seek(at, io.SeekStart); err != nil {
-		return TailRead{path: path, from: from}
+	r.read, r.whole = true, end.Offset == 0
+	r.got = scanLines(&end, func() []byte {
+		buf, _ := io.ReadAll(io.LimitReader(f, maxRead))
+		return buf
+	})
+	for i := len(r.got.ended) - 1; i >= 0; i-- { // the latest that leaves any text
+		if a, ok := r.got.ended[i].finish(); ok {
+			r.got.answer = &a
+			break
+		}
 	}
-	r.data, _ = io.ReadAll(io.LimitReader(f, maxRead))
-	if r.data == nil && r.reset {
-		r.data = []byte{}
+	r.got.ended = nil
+	if r.whole {
+		r.got.tokens, r.got.cost = end.Totals(pricing.Cost)
 	}
+	r.end = end
 	return r
 }
 
-// ApplyTail folds r into the agent it was read for. A read taken at
-// another offset or of another transcript than the agent's now (a hook read
-// it meanwhile, or the session changed) is dropped: the next read takes it.
-// A catch-up of more than one chunk is read here, chunk by chunk.
-func ApplyTail(e *sessions.Entry, r TailRead) bool {
-	if r.path == "" || e.Transcript != r.path || e.Offset != r.from {
-		return false
-	}
-	if r.more {
-		return catchUp(e)
-	}
-	if r.data == nil {
-		return false
-	}
-	if r.reset {
-		e.TranscriptTail.Reset()
-		e.Answer, e.AnswerID = "", ""
-	}
-	given := false
-	return fold(e, func() []byte {
-		if given {
-			return nil
-		}
-		given = true
-		return r.data
-	})
+// fits reports whether r was read for e as it is now: the same transcript,
+// from the same place in it.
+func (r TailRead) fits(e *sessions.Entry) bool {
+	return r.path != "" && e.Transcript == r.path && e.TranscriptTail.Same(r.start)
 }
 
-// fold reads chunks from next (until it returns none) into the agent, from
-// its offset on. Catch up in one call, chunk by chunk, so the board never
-// shows the numbers of half-read history (a restart re-reads from the start).
-func fold(e *sessions.Entry, next func() []byte) bool {
-	changed := false
-	var lastCtx int64
-	var lastModel, lastEffort string
+// ApplyTail folds r into the agent it was read for. A read taken at
+// another place or of another transcript than the agent's now (a hook read
+// it meanwhile, or the session changed) is dropped: the next read takes it.
+// Nothing is read or parsed here.
+func ApplyTail(e *sessions.Entry, r TailRead) bool {
+	if !r.read || !r.fits(e) {
+		return false
+	}
 	// API errors are judged on the whole read, not line by line: re-reading a
 	// transcript after a restart must not replay an old error and its recovery
 	// into a status ("recovered: running") for a turn that ended long ago.
 	wasErr := e.A.Status == model.Error
-	var lastErr json.RawMessage // the latest API error, nil once a real reply follows it
-	replied, over := false, false
+	e.TranscriptTail.Take(r.end, r.whole)
+	o := r.got
+	changed := o.usage
+	if e.MarkActive(o.active) {
+		changed = true
+	}
+	if o.answer != nil && o.answer.put(e) {
+		changed = true
+	}
+	if PeerMessage != nil {
+		for _, p := range o.peers {
+			PeerMessage(e, p)
+		}
+	}
+	if LimitHit != nil {
+		for _, h := range o.limits {
+			LimitHit(e.Transcript, h.text, h.at)
+		}
+	}
+	if o.branch != "" && o.branch != e.A.Branch {
+		e.A.Branch, changed = o.branch, true
+	}
+	// The compaction finished (also caught by SessionStart "compact").
+	if o.compacted && EndCompact(e) {
+		changed = true
+	}
+	if o.aiTitle != "" && o.aiTitle != e.A.AITitle {
+		e.A.AITitle, changed = o.aiTitle, true
+	}
+	// A watched session runs without the deck's hooks, so the
+	// UserPromptSubmit hook never sets its last prompt: take Claude's own
+	// record of it. Hooked agents keep the hook's.
+	if o.prompt != "" && (e.LiveTTY != "" || e.LiveAttach != "") {
+		if p := clip(oneLine(model.PromptFileNames(paths.Telegram(), o.prompt)), model.LastPromptMax); p != e.A.LastPrompt { // names, then redacted, then cut, as the store keeps it
+			e.A.LastPrompt, changed = p, true
+		}
+	}
+	if o.custom != nil && *o.custom != e.CustomTitle {
+		e.CustomTitle, changed = *o.custom, true
+	}
+	switch {
+	case o.lastErr != nil: // the read ends on an API error
+		e.Apply(agent.Failed)
+		e.A.Error = &model.ErrInfo{Message: apiErrorText(o.lastErr)}
+		changed = true
+	case wasErr && o.replied: // recovered: a real reply arrived after the error
+		if o.over {
+			e.Apply(agent.Done) // ...and the turn it belonged to is over
+		} else {
+			e.Apply(agent.Working)
+		}
+		changed = true
+	}
+	if o.lastEffort != "" && o.lastEffort != e.A.Effort {
+		e.A.Effort, changed = o.lastEffort, true
+	}
+	if o.lastModel != "" {
+		e.A.Model = o.lastModel
+		e.A.ModelLabel = pricing.Label(o.lastModel)
+		e.A.Context = model.Context{Used: o.lastCtx, Window: pricing.Window(o.lastModel)}
+		if o.lastCtx > e.A.Context.Window { // e.g. a 1M beta on a model we think is 200k
+			e.A.Context.Window = 1_000_000
+		}
+	}
+	if changed {
+		if r.whole {
+			e.A.Tokens, e.A.CostUSD = o.tokens, o.cost // summed by ReadTail, outside the lock
+		} else {
+			e.A.Tokens, e.A.CostUSD = e.TranscriptTail.Totals(pricing.Cost)
+		}
+		e.A.Title = e.DisplayTitle() // names follow Claude's titles live
+	}
+	return changed
+}
+
+// scanLines reads chunks from next (until it returns none) from t on,
+// moving t along (offset, partial line, usage, the reply so far), and says
+// what the lines mean for the agent. Catch up in one call, chunk by chunk,
+// so the board never shows the numbers of half-read history (a restart
+// re-reads from the start).
+func scanLines(t *sessions.TranscriptTail, next func() []byte) readOut {
+	var o readOut
 	for range maxChunks {
 		buf := next()
 		if len(buf) == 0 {
 			break
 		}
-		e.Offset += int64(len(buf))
-		data := append([]byte(e.Pending), buf...)
+		t.Offset += int64(len(buf))
+		data := append([]byte(t.Pending), buf...)
 		last := bytes.LastIndexByte(data, '\n')
 		if last < 0 {
-			e.Pending = string(data)
+			t.Pending = string(data)
 			continue
 		}
-		e.Pending = string(data[last+1:])
+		t.Pending = string(data[last+1:])
 
 		sc := bufio.NewScanner(bytes.NewReader(data[:last]))
 		sc.Buffer(make([]byte, 64<<10), 16<<20)
@@ -202,56 +289,51 @@ func fold(e *sessions.Entry, next func() []byte) bool {
 			if json.Unmarshal(sc.Bytes(), &l) != nil {
 				continue
 			}
-			if t, ok := l.activeAt(); ok && e.MarkActive(t) {
-				changed = true
+			if at, ok := l.activeAt(); ok && at.After(o.active) {
+				o.active = at
 			}
 			if decides, ends := l.turnState(); decides {
-				over = ends
-				if followAnswer(e, l, ends) {
-					changed = true
+				o.over = ends
+				if a, ok := followAnswer(t, l, ends); ok {
+					if len(o.ended) == keepEnded {
+						o.ended = append(o.ended[:0], o.ended[1:]...)
+					}
+					o.ended = append(o.ended, a)
 				}
 			}
 			if PeerMessage != nil {
 				if p, ok := l.peer(); ok {
-					PeerMessage(e, p)
+					o.peers = append(o.peers, p)
 				}
 			}
-			if l.GitBranch != "" && l.GitBranch != e.A.Branch {
-				e.A.Branch, changed = l.GitBranch, true
+			if l.GitBranch != "" {
+				o.branch = l.GitBranch
 			}
 			switch l.Type {
 			case "system":
-				// The compaction finished (also caught by SessionStart "compact").
-				if l.Subtype == "compact_boundary" && EndCompact(e) {
-					changed = true
+				if l.Subtype == "compact_boundary" {
+					o.compacted = true
 				}
 			case "ai-title":
-				if l.AITitle != "" && l.AITitle != e.A.AITitle {
-					e.A.AITitle, changed = l.AITitle, true
+				if l.AITitle != "" {
+					o.aiTitle = l.AITitle
 				}
 			case "last-prompt":
-				// A watched session runs without the deck's hooks, so the
-				// UserPromptSubmit hook never sets its last prompt: take
-				// Claude's own record of it. Hooked agents keep the hook's.
-				if e.LiveTTY == "" && e.LiveAttach == "" || l.Prompt == "" {
-					continue
-				}
-				if p := clip(oneLine(model.PromptFileNames(paths.Telegram(), l.Prompt)), model.LastPromptMax); p != e.A.LastPrompt { // names, then redacted, then cut, as the store keeps it
-					e.A.LastPrompt, changed = p, true
+				if l.Prompt != "" {
+					o.prompt = l.Prompt
 				}
 			case "custom-title":
-				if l.Custom != e.CustomTitle {
-					e.CustomTitle, changed = l.Custom, true
-				}
+				c := l.Custom
+				o.custom = &c
 			case "assistant":
 				if l.Message == nil {
 					continue
 				}
 				if l.IsAPIErr {
-					lastErr = l.Message.Content
+					o.lastErr = l.Message.Content
 					if l.ErrKind == "rate_limit" && LimitHit != nil {
 						if at, err := time.Parse(time.RFC3339Nano, l.Timestamp); err == nil {
-							LimitHit(e.Transcript, blockText(l.Message.Content), at)
+							o.limits = append(o.limits, limitAt{blockText(l.Message.Content), at})
 						}
 					}
 					continue
@@ -259,47 +341,18 @@ func fold(e *sessions.Entry, next func() []byte) bool {
 				if l.Message.Usage == nil || l.Message.ID == "" || l.Message.Model == "<synthetic>" {
 					continue
 				}
-				lastErr, replied = nil, true
+				o.lastErr, o.replied, o.usage = nil, true, true
 				u := l.Message.Usage
-				e.TranscriptTail.SetUsage(l.Message.ID, l.Message.Model, model.Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite})
-				lastCtx = u.Input + u.CacheRead + u.CacheWrite
-				lastModel = l.Message.Model
+				t.SetUsage(l.Message.ID, l.Message.Model, model.Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite})
+				o.lastCtx = u.Input + u.CacheRead + u.CacheWrite
+				o.lastModel = l.Message.Model
 				if l.Effort != "" {
-					lastEffort = l.Effort
+					o.lastEffort = l.Effort
 				}
-				changed = true
 			}
 		}
 	}
-	switch {
-	case lastErr != nil: // the read ends on an API error
-		e.Apply(agent.Failed)
-		e.A.Error = &model.ErrInfo{Message: apiErrorText(lastErr)}
-		changed = true
-	case wasErr && replied: // recovered: a real reply arrived after the error
-		if over {
-			e.Apply(agent.Done) // ...and the turn it belonged to is over
-		} else {
-			e.Apply(agent.Working)
-		}
-		changed = true
-	}
-	if lastEffort != "" && lastEffort != e.A.Effort {
-		e.A.Effort, changed = lastEffort, true
-	}
-	if lastModel != "" {
-		e.A.Model = lastModel
-		e.A.ModelLabel = pricing.Label(lastModel)
-		e.A.Context = model.Context{Used: lastCtx, Window: pricing.Window(lastModel)}
-		if lastCtx > e.A.Context.Window { // e.g. a 1M beta on a model we think is 200k
-			e.A.Context.Window = 1_000_000
-		}
-	}
-	if changed {
-		e.A.Tokens, e.A.CostUSD = e.TranscriptTail.Totals(pricing.Cost)
-		e.A.Title = e.DisplayTitle() // names follow Claude's titles live
-	}
-	return changed
+	return o
 }
 
 // followAnswer follows the reply of the turn in progress, for a line of the main
@@ -307,46 +360,80 @@ func fold(e *sessions.Entry, next func() []byte) bool {
 // agent's LastAnswer when the line ends the turn. A message that only calls
 // tools leaves no text, so what counts is the text after the last tool call.
 // Any message sent to it (your prompt, a tool's result, an interrupt) starts
-// over: an interrupted turn leaves no answer, and the one before it stays. It reports whether LastAnswer
-// changed.
-func followAnswer(e *sessions.Entry, l line, ends bool) bool {
+// over: an interrupted turn leaves no answer, and the one before it stays.
+// It returns the answer a turn that ended left, if any.
+func followAnswer(t *sessions.TranscriptTail, l line, ends bool) (turnAnswer, bool) {
 	if l.Type == "user" { // your prompt, a tool's result or an interrupt
-		e.Answer, e.AnswerID = "", ""
-		return false
+		t.Answer, t.AnswerID = "", ""
+		return turnAnswer{}, false
 	}
 	if l.IsAPIErr || l.Message.Model == "<synthetic>" {
-		return false
+		return turnAnswer{}, false
 	}
 	text := replyText(l.Message.Content)
 	switch {
-	case l.Message.ID == "" || l.Message.ID != e.AnswerID:
-		e.Answer, e.AnswerID = text, l.Message.ID
+	case l.Message.ID == "" || l.Message.ID != t.AnswerID:
+		t.Answer, t.AnswerID = text, l.Message.ID
 	case text != "":
-		e.Answer = strings.TrimSpace(e.Answer + "\n\n" + text) // one message, written a block per line
+		t.Answer = strings.TrimSpace(t.Answer + "\n\n" + text) // one message, written a block per line
 	}
-	if t, err := time.Parse(time.RFC3339Nano, l.Timestamp); err == nil && text != "" {
-		e.AnswerAt = t
+	if at, err := time.Parse(time.RFC3339Nano, l.Timestamp); err == nil && text != "" {
+		t.AnswerAt = at
 	}
 	if !ends {
+		return turnAnswer{}, false
+	}
+	return takeAnswer(t)
+}
+
+// turnAnswer is the reply a finished turn left: redacted and cut, and when it
+// was written (zero: not known).
+type turnAnswer struct {
+	text string
+	at   time.Time
+}
+
+// takeAnswer ends the reply so far: the answer it leaves, as written
+// (finish makes it what the store keeps), when it has any text.
+func takeAnswer(t *sessions.TranscriptTail) (turnAnswer, bool) {
+	a := turnAnswer{t.Answer, t.AnswerAt}
+	t.Answer, t.AnswerID = "", ""
+	return a, strings.TrimSpace(a.text) != ""
+}
+
+// finish makes a's text plain, then redacted, then cut, as the store keeps
+// it; false when no text is left. A catch-up does it once, for the last
+// answers only, not for every turn in the transcript.
+func (a turnAnswer) finish() (turnAnswer, bool) {
+	plain := model.AnswerPlain(a.text)
+	if plain == "" {
+		return a, false
+	}
+	a.text = redact.Clip(plain, model.LastAnswerMax) // redacted before the cut
+	return a, true
+}
+
+// put makes a (finished) the agent's LastAnswer. It reports whether that changed.
+func (a turnAnswer) put(e *sessions.Entry) bool {
+	// The store keeps the answer redacted, so compare it so.
+	if redact.String(a.text) == e.A.LastAnswer && a.at.Equal(e.A.LastAnswerAt) {
 		return false
 	}
-	return CommitAnswer(e)
+	e.A.LastAnswer, e.A.LastAnswerAt = a.text, a.at
+	if e.A.LastAnswerAt.IsZero() {
+		e.A.LastAnswerAt = Now()
+	}
+	return true
 }
 
 // CommitAnswer makes the reply of the turn that just ended the agent's
 // LastAnswer, when it has any text. It reports whether that changed.
 func CommitAnswer(e *sessions.Entry) bool {
-	text := redact.Clip(model.AnswerPlain(e.Answer), model.LastAnswerMax) // redacted before the cut
-	e.Answer, e.AnswerID = "", ""
-	// The store keeps the answer redacted, so compare it so.
-	if text == "" || redact.String(text) == e.A.LastAnswer && e.AnswerAt.Equal(e.A.LastAnswerAt) {
-		return false
+	a, ok := takeAnswer(&e.TranscriptTail)
+	if ok {
+		a, ok = a.finish()
 	}
-	e.A.LastAnswer, e.A.LastAnswerAt = text, e.AnswerAt
-	if e.A.LastAnswerAt.IsZero() {
-		e.A.LastAnswerAt = Now()
-	}
-	return true
+	return ok && a.put(e)
 }
 
 // replyText is the text of an assistant message's text blocks (thinking and

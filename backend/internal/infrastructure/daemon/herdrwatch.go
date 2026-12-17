@@ -144,14 +144,14 @@ func (d *Daemon) syncHerdr(snaps map[string]herdr.Snapshot) {
 			screen, _ = d.herdrClient(r.socket).Screen(r.a.PaneID)
 		}
 		// The transcript too, as it will be once the session is set below.
-		path, off := cur.Transcript, cur.Offset
+		path, tail := cur.Transcript, cur.TranscriptTail
 		if session.SessionID != "" && cur.SessionID != session.SessionID {
-			path, off = session.Transcript, 0
+			path, tail = session.Transcript, sessions.TranscriptTail{}
 		}
 		rep := herdr.Report{Agent: r.a, Title: herdrTitle(r), SessionID: session.SessionID,
 			Transcript: session.Transcript, Screen: screen}
 		if path != "" && cur.A.Tool == "claude" {
-			rep.Tail = d.source().Read(path, sessions.TranscriptTail{Offset: off})
+			rep.Tail = d.source().Read(path, tail)
 			_, rep.Tool = claude.TranscriptTurn(path, 10*time.Minute)
 		}
 		d.Store.Update(id, rep.Apply)

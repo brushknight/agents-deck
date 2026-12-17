@@ -66,8 +66,9 @@ func ApplyState(e *sessionport.Entry, s Session, tool, screen string, interrupte
 	// No hook runs when a turn is interrupted: an interrupt after the hooks'
 	// last report ends the turn they report.
 	stopped := !interrupted.IsZero() && interrupted.After(seconds(s.Updated))
+	at := Since(s) // when the state started, by the hooks' clock
 	if stopped {
-		state = "idle"
+		state, at = "idle", interrupted
 	}
 	switch state {
 	case "running":
@@ -81,7 +82,7 @@ func ApplyState(e *sessionport.Entry, s Session, tool, screen string, interrupte
 		}
 		if e.A.Status != model.Running || e.Background {
 			e.Background = false
-			e.Apply(agent.Working)
+			e.ApplyAt(agent.Working, at)
 			e.A.Unseen = false
 			changed = true
 		}
@@ -106,7 +107,7 @@ func ApplyState(e *sessionport.Entry, s Session, tool, screen string, interrupte
 			e.Form = held // so "next" on a pick-any tab is still typed as Tab
 			break         // the same question, reported again
 		}
-		e.Apply(agent.Asked)
+		e.ApplyAt(agent.Asked, at)
 		e.A.Waiting = p
 		changed = true
 	default: // idle
@@ -114,12 +115,21 @@ func ApplyState(e *sessionport.Entry, s Session, tool, screen string, interrupte
 			break // its subagents work on (FollowSubagents ends it)
 		}
 		if e.A.Status == model.Running || e.A.Status == model.Waiting {
-			e.Apply(agent.Done)   // also clears the activity
-			e.A.Unseen = !stopped // a turn finished while we watched (you stopped it yourself)
+			e.ApplyAt(agent.Done, at) // also clears the activity
+			e.A.Unseen = !stopped     // a turn finished while we watched (you stopped it yourself)
 			changed = true
 		}
 	}
 	return changed
+}
+
+// Since is when the session's state started, by the clock of cmux's hooks
+// (zero: not known).
+func Since(s Session) time.Time {
+	if s.Updated <= 0 {
+		return time.Time{}
+	}
+	return seconds(s.Updated)
 }
 
 // seconds turns cmux's timestamps (seconds since 1970) into a time.
