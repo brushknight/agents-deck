@@ -204,3 +204,18 @@ test('kit', async ({ page, deck }) => {
   await open(page, deck, '/settings#kit');
   await shot(page, 'kit');
 });
+
+// An agent whose egg is ready hatches when you open its full page, as it
+// does in the sidebar (features.md: "when you open that agent").
+const READY_EGG = 'k3f9a2';
+
+test('agent page hatches a ready egg', async ({ page, deck }) => {
+  const hatches = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === `/v1/agents/${READY_EGG}/pet/hatch`) hatches.push(r); });
+  await open(page, deck, `/settings#agent/${READY_EGG}`);
+  expect(hatches.length).toBe(1);
+  await expect.poll(async () => {
+    const st = await (await page.request.get(`${deck.url}/v1/state`)).json();
+    return st.agents.find((a) => a.id === READY_EGG)?.pet?.stage;
+  }).not.toBe('egg');
+});
