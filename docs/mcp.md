@@ -146,7 +146,10 @@ is what the call says, so the token's scope is what really limits a call.
 - **`now`**: refused (`409`) while the agent is working on a turn, waiting on a question
   (use `answer`), still starting, or exited.
 - **`interrupt`**: a working or asking agent gets Esc first, then the prompt. `interrupt: true` does
-  the same, for clients written before `mode`.
+  the same, for clients written before `mode`. Esc stops the turn, but text typed ahead with
+  `type` that Claude Code hasn't read yet goes first: Claude Code sends it as the next turn, and the
+  interrupt's prompt waits for that turn to end. That order is Claude Code's; the deck doesn't drop
+  what was typed ahead.
 
 Agents whose status the deck can't see (Codex or a shell started here) take a prompt at any time, in
 every mode. Text: up to 4000 bytes, newlines and tabs but no other control characters (an escape
