@@ -964,7 +964,7 @@ svg.pet.prdy { animation: pglow 1.6s ease-in-out infinite; }
 .pvhead .pvface .spr, .pvhead .pvface svg { width: 22px; }
 .pvhead .acc { color: var(--orange2); font-weight: 700; }
 .pgrid { flex: 1; min-height: 0; gap: 6px; }
-/* fitPanel (settings.js) sets whole-pixel tile sizes: --pc wide, --pr tall */
+/* fitPanel (templates/PanelLayout.js) sets whole-pixel tile sizes: --pc wide, --pr tall */
 .pgrid { flex: none; grid-template-columns: repeat(4, var(--pc, minmax(0, 1fr))); grid-template-rows: repeat(4, var(--pr, minmax(0, 1fr))); }
 .pgrid > .tile { aspect-ratio: auto; min-height: 0; }
 .pgrid { container-type: inline-size; }

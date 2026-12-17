@@ -2,7 +2,7 @@
 // boards on Wi-Fi, Bluetooth, and pairing a phone or a desk panel.
 //
 // It draws into its section's body (el, in settings.html). The page
-// (settings.js) passes what it read and the commands:
+// (pages/app.js) passes what it read and the commands:
 //   settings    GET /admin/v1/settings
 //   devices     GET /admin/v1/devices
 //   bt          GET /admin/v1/bluetooth (absent on an older service)

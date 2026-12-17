@@ -6,7 +6,7 @@
 // Reinstall); Cut it off and Remove.
 //
 // It draws into its section's body (el, in settings.html). The page
-// (settings.js) passes what it read and the commands:
+// (pages/app.js) passes what it read and the commands:
 //   id          the device's id (the address's argument)
 //   devices     GET /admin/v1/devices
 //   settings    GET /admin/v1/settings (the Wi-Fi boards get, the magic trick)

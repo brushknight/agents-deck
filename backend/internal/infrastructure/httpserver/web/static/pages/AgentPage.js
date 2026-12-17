@@ -9,7 +9,7 @@
 // queue, read here when it changes, the answers on their way, and the
 // commands.
 //
-// AgentPage(ctx): the page reads what settings.js has read, and keeps the
+// AgentPage(ctx): the page reads what pages/app.js has read, and keeps the
 // browser to it:
 //   store            what the pages have read (S): state, system, accounts,
 //                    telegram; page, arg, panel; tg (the Telegram flow)

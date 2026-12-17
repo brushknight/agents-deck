@@ -67,3 +67,18 @@ export function tgOffline(b) {
   const next = !at ? '' : mins < 1 ? ' Trying again in under a minute.' : ` Trying again in ${mins} min.`;
   return `No connection to Telegram${since ? ` since ${hhmm(new Date(since))}` : ''}.${next} Telegram keeps what you send for a day.`;
 }
+
+// tgNeedsOf: what needs you in Telegram, for Home's Needs you: each chat
+// waiting for approval ({b, c, at}) and each open alert ({b, x, at}), oldest
+// first, with names (this computer only).
+export function tgNeedsOf(telegram) {
+  const out = [];
+  for (const b of telegram?.bridges || []) {
+    for (const c of b.chats || []) if (c.approval !== 'approved') out.push({ b, c, at: c.requestedAt });
+    for (const x of b.alerts || []) out.push({ b, x, at: x.alertAt });
+  }
+  return out.sort((p, q) => Date.parse(p.at || 0) - Date.parse(q.at || 0));
+}
+// tgNeedCountOf: the same as a count, from the deck's state (its notices),
+// which every page has.
+export const tgNeedCountOf = (state) => (state?.notices || []).reduce((n, x) => n + (x.count || 0), 0);

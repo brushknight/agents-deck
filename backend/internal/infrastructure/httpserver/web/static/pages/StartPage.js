@@ -3,7 +3,7 @@
 // or put a Claude session running elsewhere on the deck.
 //
 // It draws into its section's body (el, in settings.html). The page
-// (settings.js) passes what it read and the commands:
+// (pages/app.js) passes what it read and the commands:
 //   arg         the address's argument: <slot>/<project>, both optional
 //   projects    GET /admin/v1/projects
 //   accounts    the Claude accounts (GET /admin/v1/agents)

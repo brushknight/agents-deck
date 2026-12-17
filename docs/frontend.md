@@ -6,10 +6,8 @@ bar app (`clients/macos`). It names the layers, what may import what, how files 
 named, and what a UI pull request has to show. Which component draws which thing is in
 [ui-concepts.md](ui-concepts.md). The backend has its own page, [architecture.md](architecture.md).
 
-**Flutter is on the layers; the web is moving.** Both Flutter packages follow this page, and their
-allowlists are empty (see "The guards"). In 0.8.0 the web dashboard moves here PR by PR: until a file
-has moved, it stays where it is, and the guard checks every file that has moved and lists the rest. New
-code follows this page.
+**Both stacks are on the layers.** Both Flutter packages and the web dashboard follow this page, and
+their allowlists are empty (see "The guards"). New code follows this page.
 
 Nothing a user sees changes because of a move: a PR that moves code proves it with unchanged goldens or
 screenshots.
@@ -202,6 +200,8 @@ file, and the port becomes a translation, not a redesign.
 
 ```
 backend/internal/infrastructure/httpserver/web/static/
+  settings.html  the page: the menu, the frame and each page's section, then main.js
+  main.js     the browser adapter: the one script outside the layers (below)
   tokens/     tokens.css (generated), base.css (the fonts, the reset, the body, the type)
   art/        critter.js, hats.js, pets.js, petPoses.js, hearts.js (pixel art as SVG markup),
               colors.js (the colours a script sets: a tile's corner, a face's body),
@@ -212,138 +212,103 @@ backend/internal/infrastructure/httpserver/web/static/
               boards.js (a board's picture), updates.js (the app's update), deckPages.js (pages of 16,
               the "Needs you" spots), projectGroups.js (Home by project), limits.js (usage limits),
               ready.js (updates and boards waiting), telegram.js (a bridge's and its chats' names and
-              states), scopes.js (what a paired device may do), links.js (USB, Wi-Fi, Bluetooth),
-              projects.js (a project's folders), firmware.js (a board's firmware: its words, what fits a
-              new board, where a file goes), magic.js (the magic trick's parts),
+              states, what needs you in Telegram), scopes.js (what a paired device may do), links.js
+              (USB, Wi-Fi, Bluetooth), projects.js (a project's folders), firmware.js (a board's
+              firmware: its words, what fits a new board, where a file goes), magic.js (the magic
+              trick's parts), cpu.js (the CPU guard's words: the computer's name, the limit in use),
               mapRouter.js (the map's lines), mapPipes.js (a line's path, traffic routes, comets,
               dropping a tile on the grid), mapLinks.js (links being drawn, what both agents are
               told), mapLook.js (an agent's look and tag on the map, its tooltip), halfChroma.js (an
               idle agent's colours at half chroma)
-  atoms/  molecules/  organisms/
+  atoms/      dom.js (the DOM builders h, sv, put, swap), icon.js, sprite.js (the critter and the
+              pet), AgentFace.js, Button.js, Chip.js, Switch.js, PageHead.js, BoardScreen.js,
+              ConnChip.js, CopyButton.js, Hearts.js, Note.js, Select.js, TwoStepButton.js, swatch.js,
+              tgParts.js, mapIcons.js, mapPaint.js, halfTint.js
+  molecules/  one component each: QueueList.js, PromptBox.js, AgentNumbers.js, LimitRow.js,
+              NeedsYouRow.js, ReadyRow.js, Card.js, SettingRow.js, Block.js, Section.js,
+              ChoiceGroup.js, Terminal.js, JobProgress.js, LogView.js, MenuButton.js (and its
+              closers), WifiForm.js, LinkDots.js, ErrorBox.js, BoardCard.js, NearbyBoard.js,
+              BluetoothAddFlow.js, FileButton.js, FirmwareFile.js, BootHelp.js, SetupSteps.js,
+              MapLegendLine.js, MapTipCard.js
+  organisms/  one component each: AgentDetails.js (+ .css), AgentTile.js, DeckGrid.js,
+              ProjectGroups.js, PageBars.js, NeedsYouList.js, ReadyList.js, UsageCorner.js,
+              SummaryStrip.js, PanelHead.js, MiniDeck.js, HatPicker.js, PetView.js, UpdateCard.js,
+              CpuGuard.js, CpuBanner.js, McpAccess.js, MagicTrick.js, TelegramNeedCard.js,
+              TelegramHeldCard.js, AgentMap.js, MapLegend.js, MapTip.js
   templates/  Sidebar.js (the menu), PageFrame.js (the bar on top, the notices, the sections),
               Toasts.js, SessionEnded.js ("Your session ended"), PanelLayout.js (Panel view),
               AgentSidebar.js (an agent beside Home and the map)
-  pages/      router.js (the addresses and the pages), HomePage.js (Home and Panel view), KitPage.js,
-              GeneralPage.js, UpdatesPage.js, TroubleshootPage.js, AboutPage.js, AgentsPage.js,
-              StartPage.js, TelegramPage.js, NetworkPage.js, BoardsPage.js, BoardPage.js,
-              NewBoardPage.js, FlashPage.js, MapPage.js, AgentPage.js (an agent's page),
+  pages/      app.js (the wiring: the shared state, each page's props, the routes, the event
+              streams), shell.js (the shell's part: the reads, the connection, the menu's counts,
+              the bar on top, the folded menu), router.js (the addresses, the pages, and the
+              Navigator: opening a page, drawing it, reading it again), boardActions.js (what the
+              Boards pages' buttons do), HomePage.js (Home and Panel view), AgentPage.js (an
+              agent's page), MapPage.js, AgentsPage.js, StartPage.js, TelegramPage.js,
+              NetworkPage.js, BoardsPage.js, BoardPage.js, NewBoardPage.js, FlashPage.js,
+              GeneralPage.js, UpdatesPage.js, TroubleshootPage.js, AboutPage.js, KitPage.js (+ .css),
               hatching.js (a ready egg hatching while you look)
 ```
 
-What has moved so far: the agent details (`organisms/AgentDetails.js`, the first component, used by
-the sidebar and the agent's page) and what it needs: `atoms/` (`dom.js`, the DOM builders; `icon.js`;
-`sprite.js`, the critter and the pet; `swatch.js`, an account's colour; `TwoStepButton.js`),
-`molecules/` (`QueueList.js`, `PromptBox.js`, `AgentNumbers.js`, `LimitRow.js`),
-`organisms/HatPicker.js`, `rules/` and `art/` (the tree above). Every request goes through
-`data/`: `client.js` sends them (and tells the page when the service stops answering or the session
-ends), `queries.js` holds the reads, `commands.js` the writes, and `events.js` the two event streams
-(`/v1/events`: state, traffic, map; `/admin/v1/events`: system, telegram, job), which the page
-subscribes to. `pages/KitPage.js` is the kit (see "Proof for UI pull requests").
+**Start-up.** `settings.html` holds the menu, the frame and one section per page, so the menu shows
+before the scripts run, and loads one script, `main.js`. `main.js` is the **browser adapter**: the only
+script that talks to the browser beyond the document. It works out whether the page runs in the app's
+own window (and tells the macOS app how wide the menu is), builds one `browser` object (the address and
+its history, what this browser remembers in `localStorage`, the clipboard, the window's size, pixel ratio
+and reduced motion, whether the tab is shown, and asking the app for something), and hands it to
+`App(browser)` in `pages/app.js`. Then it sets the page-wide listeners and timers on what `App` returns:
+the window's size, the address (`hashchange`), coming back to the tab, the keys, closing the Linked menu
+on a click elsewhere or Esc, reading again every 4 seconds (and every 2 while it looks for boards over
+Bluetooth); and starts. It imports `pages/` only.
 
-The shell has moved too: the menu (`templates/Sidebar.js`), the column beside it with the bar on top,
-the two notices and the pages' sections (`templates/PageFrame.js`), the toasts (`templates/Toasts.js`)
-and "Your session ended" (`templates/SessionEnded.js`). Their markup stays in `settings.html`, so the
-menu shows before the scripts run: each of these templates takes its element from the page as `el`
-and returns `{ el, update(props) }`, where `update` changes only the props it is given. The router
-(`pages/router.js`) holds the addresses (`parseHash`: what `#board/x` opens) and the pages: each page
-registers with `router.add(name, { body, draw, needs, extras, ... })`, and `router.show` shows its
-section, lights its menu entry and names the window.
+**The wiring.** `pages/app.js` keeps the state the pages share (what was read, the Telegram flow, the
+open Wi-Fi form, a file on its way, the new-board flow), builds each page with what it reads and the
+commands it may run, registers the pages with the router, and subscribes to the event streams through
+`data/events.js` (`/v1/events`: state, traffic, map; `/admin/v1/events`: system, telegram, job). What a
+page needs of the browser comes from `main.js` as a command: `go(address)`, `copy(text)`, `prefs`,
+`viewport()`, `screen` (pixel ratio, reduced motion), `inApp` and the app's bridge
+(`onOpenBrowser`). `pages/shell.js` is the shell's part: it builds the menu (`templates/Sidebar.js`),
+the column beside it with the bar on top, the two notices and the pages' sections
+(`templates/PageFrame.js`), the toasts (`templates/Toasts.js`) and "Your session ended"
+(`templates/SessionEnded.js`), and keeps them current: the reads (`load`, through `data/queries.js`),
+whether the service answers (`data/client.js` says so), the menu's counts and the bar on top
+(`showSystem`, `drawTop`), and the folded menu. Each template takes its element from the page as `el`
+and returns `{ el, update(props) }`, where `update` changes only the props it is given.
+`pages/boardActions.js` is what the Boards pages' buttons do (`deviceAction`, `portAction`,
+`updateDevice`, a firmware file, the Bluetooth adds, the new board's look and install), since they toast,
+redraw and move to another address, and each Boards page's props.
 
-Pages move out of `settings.js` one or two per pull request. General, Updates, Troubleshoot and About
-have (`pages/GeneralPage.js`, `UpdatesPage.js`, `TroubleshootPage.js`, `AboutPage.js`): each takes its
-section's body from `settings.html` as `el` and returns `{ el, update(props) }`, and `update` redraws
-the body with `swap` (`atoms/dom.js`: the same control keeps the focus, and nothing redraws while you
-type). Such a page registers with `view` and `props` in place of `draw`:
+**The router.** `pages/router.js` holds the addresses (`parseHash`: what `#board/x` opens) and the
+pages: each registers with `router.add(name, { body, view, props, needs, extras, ... })`, and
+`router.show` shows its section, lights its menu entry and names the window. Its `Navigator` opens the
+page an address names (`route`: the page's own state, the frame, its reads, then it draws), draws the
+open page (`draw`: an error box when a read failed, nothing until its reads are in, the map left alone
+while it is live) and reads it again now and then (`refresh`, which leaves a page alone while you type
+in it). The address itself comes from `main.js`.
+
+**The pages.** Each page takes its section's body from `settings.html` as `el` and returns
+`{ el, update(props) }`; `update` redraws the body with `swap` (`atoms/dom.js`: the same control keeps
+the focus, and nothing redraws while you type). It registers with `view` and `props`:
 `router.add('general', { body, view: generalPage, props: generalProps, needs: ['settings'], still: true })`.
-`settings.js` still reads the data (`needs`, through `data/queries.js`; the admin stream's `system` and
-`job` through `data/events.js`) and keeps what the pages share in its state; `props` hands a page what
-it read and the commands it may run (`onPatch`, `onCheck`, `onRestart`...), each a function that
-writes through `data/commands.js`. What needs the browser stays in `settings.js` behind a command:
-the clipboard (`onCopyReport`), the app's bridge and the address (`onOpenBrowser`). The pages are
-built from components (`settings.js` keeps short calls to some: `btn`, `row`, `head`):
-`atoms/Button.js`, `Chip.js`, `Switch.js`, `PageHead.js`,
-`BoardScreen.js`, `molecules/SettingRow.js`, `Block.js`, `Section.js`, `ChoiceGroup.js`,
-`Terminal.js`, `JobProgress.js`, `LogView.js` and `organisms/UpdateCard.js`.
+A page keeps the forms only it uses (a project being edited, a new MCP token, the CPU schedule being
+edited, the start form, pairing, the Wi-Fi being changed) and gives the wiring `leave()` (another page
+opened) and `editing()` (a form is open, so the timer leaves the page alone). Pages may write through
+`data/commands.js` themselves; reads go through the wiring (`reload`). Home (`pages/HomePage.js`) draws
+the deck, By project and Panel view, holds Home's keys (Esc leaves Panel view, ← → turn the pages) and
+its drag to rearrange, and returns what `router.add('home', ...)` takes; its CPU banner is
+`organisms/CpuBanner.js` and Telegram's cards are `organisms/TelegramNeedCard.js` and
+`TelegramHeldCard.js`. The agent's page (`pages/AgentPage.js`) draws `AgentDetails` wide, the deck in
+small, "Next waiting" or "Needs you" and Telegram here, and builds what `AgentDetails` draws an agent
+from, for the page and the sidebar alike. `templates/AgentSidebar.js` is the orange column beside Home
+and over the map: `AgentDetails` narrow, and its pet's view (`organisms/PetView.js`) widened over the
+deck. The map (`pages/MapPage.js`) reads the map, writes through `data/commands.js` (`mapPositions`,
+`linkAdd`, `linkRemove`, `agentPrompt`) and draws with `organisms/AgentMap.js`; how its lines are laid
+out, routed and drawn is pure functions in `rules/`, the canvas painting is `atoms/mapPaint.js`, and
+every colour it paints is in `art/mapArt.js`. Components hand the page no DOM nodes: Send now in the
+queue (`QueueList`) calls `onRelease()`, which resolves once asked, and marks its own button busy until
+then. `pages/KitPage.js` is the kit (see "Proof for UI pull requests").
 
-Agents, Start an agent, Telegram and Network have moved the same way (`pages/AgentsPage.js`,
-`StartPage.js`, `TelegramPage.js`, `NetworkPage.js`). A page keeps the forms only it uses (a project
-being edited and a project's day, a new MCP token, the CPU schedule being edited; the start form;
-pairing and the Wi-Fi being changed) and gives `settings.js` `leave()` (another page opened) and
-`editing()` (a form is open, so the timer leaves the page alone). What other pages share stays in
-`settings.js` and goes in as props: the Telegram flow (`S.tg`: an agent's page and Home open Telegram
-at a step or a row), the board whose Wi-Fi form is open. The clipboard (`copy`), the address (`go`)
-and the folders you said aren't projects (`localStorage`) stay in `settings.js` behind commands. These
-pages may write through `data/commands.js` themselves; reads still go through `settings.js`
-(`reload`). Their parts: `organisms/CpuGuard.js` (When the Mac is busy), `McpAccess.js` (MCP tokens),
-`molecules/MenuButton.js` (Telegram's Linked menu; an agent's page uses it too), `WifiForm.js` (a
-board's Wi-Fi, also on a board's page), `LinkDots.js`, `ErrorBox.js`, `atoms/CopyButton.js` (every
-Copy button), `Select.js`, `Note.js`, `tgParts.js`, `dot` in `icon.js` and `projectFace` in
-`sprite.js`.
-
-The Boards pages have moved the same way: `pages/BoardsPage.js` (the list and its tabs: Your boards,
-Add a board with the boards Bluetooth hears, Magic trick, USB ports), `BoardPage.js` (a board's page,
-and a phone's or panel's), `NewBoardPage.js` (setting up a board on a USB port) and `FlashPage.js` (a
-firmware install or update as it runs). The last two share the new-board section: its title and its
-steps (`molecules/SetupSteps.js`) are in `settings.html`, and both pages get them as `heading` and
-`steps`. Their parts: `organisms/MagicTrick.js`; `molecules/Card.js` (the card for something ready or
-waiting; Telegram's held messages use it too), `BoardCard.js`, `NearbyBoard.js`,
-`BluetoothAddFlow.js`, `FileButton.js` and `FirmwareFile.js` (a firmware file of your own),
-`BootHelp.js`, `ErrorBox.js`, `WifiForm.js` and `LinkDots.js` (Network has them too);
-`atoms/ConnChip.js`, `Note.js`, `Select.js` and `dot` in `icon.js`. What their buttons do stays in
-`settings.js` and goes in as commands, since it toasts, redraws and moves to another address
-(`deviceAction`, `portAction`, `updateDevice`, `uploadFile`, `installFile`, the Bluetooth add, the
-new board's look and install, `go(address)`); so does the state other pages share: the open Wi-Fi
-form, a file on its way (`S.file`), the Bluetooth adds and the new-board flow (`S.nb`).
-
-Home has moved: `pages/HomePage.js` draws the deck, By project and Panel view, and holds Home's keys
-(Esc leaves Panel view, ← → turn the pages) and its drag to rearrange. It returns what
-`router.add('home', ...)` takes. Its parts: `organisms/AgentTile.js` (one agent's tile; the map uses
-it too), `DeckGrid.js` (a page of 16, and the free cell), `ProjectGroups.js`, `PageBars.js`,
-`NeedsYouList.js` (Home's "Needs you", and "Next waiting" on an agent's page), `ReadyList.js`,
-`UsageCorner.js`, `SummaryStrip.js`, `PanelHead.js`, `MiniDeck.js` (the deck in small, on an
-agent's page and in Start an agent); `molecules/NeedsYouRow.js`, `ReadyRow.js`; `atoms/AgentFace.js`
-(an agent's small face); `templates/PanelLayout.js` (Panel view, and fitting its screen to the
-window). The page still reads what `settings.js` has read (`load`, through `data/queries.js`) and gets
-it with the browser it may not touch as one argument: the window's size, taking `?panel` off the
-address, what this browser remembers for Home (`localStorage`), and the pieces other pages still own
-(the CPU banner, Telegram's cards, a board's screen). Those go as their pages move. Its buttons, choices,
-sections and rows are the shared components (`Button`, `ChoiceGroup`, `Section`, `Block`,
-`SettingRow`).
-
-The map has moved: `pages/MapPage.js` reads the map (`deckMap`), writes through
-`data/commands.js` (`mapPositions`, `linkAdd`, `linkRemove`, `agentPrompt` for what both agents are
-told) and draws each agent's tile with `AgentTile`, at half chroma when it is idle. The map itself is
-`organisms/AgentMap.js` (the canvas, the tiles, dragging, zoom and pan, the wall, editing links), with
-`organisms/MapLegend.js` and `MapTip.js` (the hover tooltip), `molecules/MapLegendLine.js` (a sample
-line) and `MapTipCard.js` (what the tooltip says). How the lines are laid out, routed and drawn is
-pure functions in `rules/` (`mapRouter.js`, `mapPipes.js`, `mapLinks.js`, `mapLook.js`,
-`halfChroma.js`); the canvas painting is `atoms/mapPaint.js`, the icons `atoms/mapIcons.js` (built
-with `sv`, never from a string), half chroma on an element `atoms/halfTint.js`, and every colour the
-map paints is in `art/mapArt.js`. What needs the browser stays in `settings.js` and goes in as one
-argument: the address (`go`), the window's pixel ratio and reduced motion (`screen`), and the light
-wall this browser remembers (`prefs`).
-
-The agent's page and the agent sidebar have moved. `pages/AgentPage.js` draws an agent's page
-(`#agent/<id>`): `AgentDetails` wide, the deck in small (`MiniDeck`), "Next waiting" or "Needs you"
-(`NeedsYouList`), the agents before and after, and Telegram here. It also builds what
-`AgentDetails` draws an agent from, for the page and the sidebar alike: the queue (read again when it
-changes), the answers on their way, and the commands, which write through `data/commands.js`.
-`templates/AgentSidebar.js` is the orange column beside Home and over the map: `AgentDetails`
-narrow, and its pet's view (`organisms/PetView.js`, with `atoms/Hearts.js`) widened over the deck.
-`pages/hatching.js` keeps the eggs bursting while you look and asks the service to hatch them. What
-needs the browser stays in `settings.js`: the address (which agent the sidebar shows, opening the pet
-from the page, closing the sidebar, ← → to the agent before or after) and the keyboard listener,
-which hands a digit to the page (`agentPage.key`) or the sidebar. Components hand the page no DOM
-nodes: Send now in the queue (`QueueList`) calls `onRelease()`, which resolves once asked, and marks
-its own button busy until then.
-
-The guard keeps every layered file off the browser beyond the document, the router and the templates
-too: `settings.js` reads and writes the browser for them. It hands the router `location.hash`, listens
-for `hashchange`, and keeps the folded menu in `localStorage`; the templates get plain values.
-
-The rest of the page is still at the top of `static/` in `settings.js`, which imports the moved
-files. They load as native ES modules
-(`<script type="module">`), served as `text/javascript` under the dashboard's CSP.
+The scripts load as native ES modules (`<script type="module">`), served as `text/javascript` under
+the dashboard's CSP.
 
 `settings.html` links the stylesheets in this order, since the CSP allows no style element:
 `tokens/tokens.css` (the custom properties), `tokens/base.css` (the fonts, the reset, the body and
@@ -365,8 +330,8 @@ the type every page uses), `settings.css` (the rest of the page), then each comp
 | imports | relative, with the `.js` extension, down the layer table | the same paths, without the extension |
 
 A component never reaches into another's DOM, never calls `fetch`, and never reads the global state
-directly. That is the part that hurts today (one 5 400-line `settings.js`, one global `S`, `api()` calls
-in click handlers), and the part the React port needs to be mechanical.
+directly. That was the part that hurt before 0.8.0 (one 5 400-line `settings.js`, one global `S`,
+`api()` calls in click handlers), and it is the part the React port needs to be mechanical.
 
 ## Design tokens
 
@@ -419,26 +384,36 @@ it asks for the lower number. A file inside a layer folder never gets a line. In
 **Web.** `TestLayers` in `backend/internal/infrastructure/httpserver/web/modules_test.go` reads every
 script in `static/`, comments left out, and checks:
 
+- every script is in a layer folder but `main.js`, the browser adapter, which imports `pages/` only
+  and which nothing imports; `settings.html` loads `main.js` alone, and `settings.js` stays gone;
 - every import, with names or without (`import './x.js'`), in either quote style and over several
   lines, is relative with its `.js`; a file in a layer folder imports only what its layer may (the
-  table above, so `rules/` may not import `art/`), never `settings.js`; no script uses `import()`;
+  table above, so `rules/` may not import `art/`); no script uses `import()`;
 - only `data/` talks to the service, in any script: `fetch` only in `data/client.js`, `EventSource`
   only in `data/events.js`, no `XMLHttpRequest`, `WebSocket` or `sendBeacon` anywhere else;
-- no file in a layer folder touches `window`, `globalThis`, `location`, `localStorage`,
-  `sessionStorage`, `indexedDB` or `document.cookie`; `rules/` and `data/` never touch `document`;
+- no file in a layer folder touches the browser beyond the document: `window`, `globalThis`,
+  `location`, `history`, `navigator` (the clipboard, the user agent), `localStorage`,
+  `sessionStorage`, `indexedDB`, `document.cookie`, `matchMedia`, `devicePixelRatio`, the window's
+  size, `document.visibilityState`, or a page-wide `keydown`, `keyup` or `visibilitychange`
+  listener; `rules/` and `data/` never touch `document`;
 - a `PascalCase` file exports the function it is named after; files in `molecules/`, `organisms/`
-  and `templates/` are all components.
+  and `templates/` are all components;
+- what moved out of the old `settings.js` stays out of `main.js` and `pages/app.js` (a list per
+  move, with where each piece lives now).
 
-A script outside the layer folders is listed in `web/layers_allowlist.txt` ("has no layer") until it
-moves, and so is a file that still builds HTML from a string ("uses innerHTML", checked by
+`TestConceptOwners` (`concepts_test.go`) checks the web column of [ui-concepts.md](ui-concepts.md):
+each owner is there and exports its component, and a row marked "(not built)" has no file yet.
+
+`web/layers_allowlist.txt` is empty and stays so. It would list a script outside the layer folders
+("has no layer") or a file that builds HTML from a string ("uses innerHTML", checked by
 `TestNoInlineCode`: `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `createContextualFragment`,
-`document.write`). The map's files (any script named for the map, and the half chroma files) get no
-such line at all: no markup from a string, not even the deck's own drawings parsed (`DOMParser`,
-`svgNode`), and no tag written in a string. That list only shrinks, as the Flutter ones do: the tests fail on a line that is
-no longer needed, and `.github/scripts/ui-allowlist-shrinks.sh` fails a pull request that adds one.
-What `settings.js` does inside itself holds by review until it moves; after the React port, ESLint
-boundaries do it. `TestModulesServed` checks that every import names a file that is there, and that
-each script and stylesheet is served with its content type and the CSP.
+`document.write`). The map's files (any script named for the map, and the half chroma files) could get
+no such line at all: no markup from a string, not even the deck's own drawings parsed (`DOMParser`,
+`svgNode`), and no tag written in a string. The list only shrinks, as the Flutter ones do: the tests
+fail on a line it doesn't need, and `.github/scripts/ui-allowlist-shrinks.sh` fails a pull request
+that adds one. After the React port, ESLint boundaries do these checks. `TestModulesServed` checks that
+every import names a file that is there, and that each script and stylesheet is served with its
+content type and the CSP.
 
 ## Proof for UI pull requests
 

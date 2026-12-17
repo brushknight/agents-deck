@@ -10,5 +10,5 @@
 # folder never gets a "has no layer" line. In CI,
 # .github/scripts/ui-allowlist-shrinks.sh fails a pull request that adds one.
 
-# Not yet layered: the pages' own draw functions (UB06 to UB14).
-settings.js has no layer
+# Empty: every script is in a layer folder but main.js, the browser
+# adapter, which TestLayers names (docs/frontend.md). Keep it empty.
