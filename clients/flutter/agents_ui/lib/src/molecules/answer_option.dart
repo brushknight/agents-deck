@@ -1,11 +1,12 @@
 import 'package:flutter/widgets.dart';
 
 import '../data/model/agent.dart';
-import '../agents_style.dart';
+import '../rules/agent_look.dart';
+import '../atoms/agent_button.dart';
 import '../rules/press_flash.dart';
 import '../tokens/deck_hud.dart';
 import '../tokens/page_colors.dart';
-import '../widgets.dart';
+import '../atoms/pressable.dart';
 
 /// One answer to a prompt. A permission's answers are buttons on the orange
 /// card: a tap answers at once. A question's are rows: a tap picks one, and

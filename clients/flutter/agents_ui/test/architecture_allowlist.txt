@@ -16,32 +16,12 @@
 
 # Files in no layer folder.
 lib/src/agents_app.dart has no layer
-lib/src/agents_style.dart has no layer
-lib/src/attention_screen.dart has no layer
-lib/src/critter.dart has no layer
-lib/src/hats.dart has no layer
-lib/src/live_picker.dart has no layer
-lib/src/pet_art.dart has no layer
-lib/src/pet_card.dart has no layer
-lib/src/pet_hatch.dart has no layer
-lib/src/pet_poses.dart has no layer
-lib/src/usage_limits.dart has no layer
 lib/src/widgets.dart has no layer
 
 # part files.
 
 # Colours written as numbers outside tokens and art: how many per file.
-lib/src/critter.dart has 19 Color(0x
-lib/src/pet_art.dart has 30 Color(0x
 
 # Concept names outside their owner file (docs/ui-concepts.md).
-agent face and mascot: _CritterIcon in lib/src/usage_limits.dart
-agent tile: AgentTile in lib/src/agents_app.dart
-agent tile: _AgentTileState in lib/src/agents_app.dart
 card frame: CardMorph in lib/src/widgets.dart
 card frame: CardMorphState in lib/src/widgets.dart
-needs you screen: AttentionScreen in lib/src/attention_screen.dart
-pairing card (desk panel setup): AgentsPairingCard in lib/src/agents_app.dart
-usage corner: UsageCorner in lib/src/usage_limits.dart
-usage rows: UsageContextRow in lib/src/usage_limits.dart
-usage rows: UsageOutLine in lib/src/usage_limits.dart

@@ -4,25 +4,27 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'tokens/deck_hud.dart';
-import 'tokens/deck_tokens.dart';
-import 'widgets.dart';
-import 'organisms/agent_details.dart';
+import 'art/critter_art.dart';
+import 'atoms/critter_sprite.dart';
+import 'atoms/deck_pixels.dart';
+import 'atoms/empty_tile.dart';
+import 'atoms/offline_chip.dart';
 import 'data/deck_commands.dart';
 import 'data/model/agent.dart';
 import 'data/model/snapshot.dart';
 import 'data/model/state.dart';
-import 'rules/formats.dart';
-import 'rules/status_words.dart';
-import 'agents_style.dart';
-import 'rules/agent_look.dart';
-import 'rules/needs_you.dart';
-import 'attention_screen.dart';
-import 'critter.dart';
-import 'live_picker.dart';
+import 'organisms/agent_details.dart';
+import 'organisms/agent_tile.dart';
+import 'organisms/deck_grid.dart';
+import 'organisms/live_picker.dart';
+import 'organisms/needs_you_grid.dart';
+import 'organisms/page_bars.dart';
+import 'organisms/pairing_card.dart';
+import 'organisms/usage_corner.dart';
 import 'pages/deck_scope.dart';
-import 'pet_art.dart';
-import 'usage_limits.dart';
+import 'rules/needs_you.dart';
+import 'tokens/deck_hud.dart';
+import 'widgets.dart';
 
 /// Agents app: a Stream-Deck-style board of the Mac's coding agents
 /// (`agentctl serve`). Chrome-less 4×4 grid, one tile per agent by slot,
@@ -297,7 +299,7 @@ class _AgentsAppState extends State<AgentsApp> {
           left: 0,
           right: 0,
           bottom: 22,
-          child: Center(child: _OfflineChip(problem: snap.problem)),
+          child: Center(child: OfflineChip(problem: snap.problem)),
         ),
       ],
     );
@@ -418,7 +420,7 @@ class _AgentsAppState extends State<AgentsApp> {
               child: Stack(
                 children: [
                   Positioned.fill(
-                    child: _PageBars(
+                    child: PageBars(
                       pages: pages,
                       current: _view - 1,
                       hot: hot,
@@ -534,330 +536,6 @@ class _AgentsAppState extends State<AgentsApp> {
   }
 }
 
-/// One agent on the board: tool chip, critter, title, status line.
-class AgentTile extends StatefulWidget {
-  const AgentTile({
-    super.key,
-    required this.agent,
-    required this.state,
-    required this.onOpen,
-  });
-
-  final Agent agent;
-  final AgentsState state;
-  final void Function(BuildContext tileContext, GlobalKey tileKey, Agent a)
-  onOpen;
-
-  @override
-  State<AgentTile> createState() => _AgentTileState();
-}
-
-class _AgentTileState extends State<AgentTile> {
-  static const _tileDesign = 170.0;
-  final _tileKey = GlobalKey();
-
-  @override
-  Widget build(BuildContext context) {
-    final a = widget.agent;
-    final look = AgentLook.of(a);
-    // Out of usage: an orange edge, the pet dimmed, until when it is back.
-    final out = a.needsYou ? null : widget.state.outUntil(a);
-    return Pressable(
-      key: _tileKey,
-      onTap: () => widget.onOpen(context, _tileKey, a),
-      builder: (context, pressed) {
-        // Pressed = the deck's ink invert.
-        final fill = pressed ? DeckHud.ink : look.fill;
-        Color c(Color v) => pressed ? DeckHud.bg : v;
-        return RepaintBoundary(
-          child: CustomPaint(
-            // Over the content so the ring never shifts the layout.
-            foregroundPainter: pressed
-                ? null
-                : out != null
-                ? const _OutEdgePainter()
-                : ContextRingPainter(
-                    fraction: a.contextFraction,
-                    color: look.ring,
-                    track: look.ringTrack,
-                  ),
-            child: Container(
-              color: fill,
-              child: Stack(
-                children: [
-                  if (look.stripes && !pressed)
-                    const Positioned.fill(child: HungryStripes()),
-                  // The tool's colour, or (with more than one Claude account
-                  // set up) the colour of the account it runs in.
-                  if (!pressed)
-                    Positioned(
-                      top: 10,
-                      right: 10,
-                      child: Semantics(
-                        label: a.account == null
-                            ? null
-                            : '${a.account!.name} account',
-                        child: Container(
-                          key: a.account == null
-                              ? null
-                              : const Key('agent-tile-account'),
-                          width: 8,
-                          height: 8,
-                          color: a.account == null
-                              ? look.chip
-                              : hatColor(a.account!.color).$1,
-                        ),
-                      ),
-                    ),
-                  // Subagents at work, with pets on: only how many, in the
-                  // top-left corner (the pet shows a mini pet in tow when
-                  // its agent delegates).
-                  if (a.subagents.isNotEmpty && a.pet != null)
-                    Positioned(
-                      top: 9,
-                      left: 10,
-                      child: Text(
-                        '${a.subagents.length} SUB',
-                        key: const Key('agent-tile-subagents'),
-                        style: DeckHud.rm(
-                          11,
-                          c(look.meta),
-                          weight: 700,
-                          spacing: 1.3,
-                        ),
-                      ),
-                    )
-                  // Without pets: a small critter in the top-left corner
-                  // (body only), with a count when there are more.
-                  else if (a.subagents.isNotEmpty)
-                    Positioned(
-                      top: 8,
-                      left: 9,
-                      child: Row(
-                        key: const Key('agent-tile-subagents'),
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          ClipRect(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              widthFactor: 14 / 18,
-                              child: CritterSprite(
-                                pose: critterPoseForTool(
-                                  a.subagents.first.tool,
-                                ),
-                                width: 36,
-                                body: c(look.body),
-                                cut: fill,
-                              ),
-                            ),
-                          ),
-                          if (a.subagents.length > 1)
-                            Padding(
-                              padding: const EdgeInsets.only(left: 3),
-                              child: Text(
-                                '×${a.subagents.length}',
-                                style: DeckHud.mono(
-                                  size: 11,
-                                  color: c(look.meta),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  // Laid out on the deck's 170 px cell and scaled to the
-                  // real one, so any grid size keeps the same composition.
-                  Positioned.fill(
-                    child: FittedBox(
-                      child: SizedBox.square(
-                        dimension: _tileDesign,
-                        child: Column(
-                          children: [
-                            // With Agent pets on, its pet takes the
-                            // critter's place: on its baseline (no line
-                            // drawn), at the critter's scale, smaller when its glow, hat
-                            // or bubble would leave the tile (nothing
-                            // does). It does its agent's pose, in its own
-                            // colours with its black stroke (on orange
-                            // too).
-                            if (a.pet case final pet?) ...[
-                              const SizedBox(height: 8),
-                              Opacity(
-                                opacity: out == null ? 1 : 0.55,
-                                child: PetSprite(
-                                  fit: true,
-                                  cell: 92 / 18,
-                                  height: 96,
-                                  pet: pet,
-                                  hat: a.hat,
-                                  pose: critterPoseOf(
-                                    a,
-                                    inStatus: widget.state.inStatus(a),
-                                  ),
-                                  celebrateUntil: DateTime.now().add(
-                                    critterCelebration -
-                                        widget.state.inStatus(a),
-                                  ),
-                                  afterCelebrate: a.unseen
-                                      ? CritterPose.hungry
-                                      : CritterPose.idle,
-                                  width: _tileDesign - 12,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                            ] else ...[
-                              const SizedBox(height: 30),
-                              CritterSprite(
-                                pose: critterPoseOf(
-                                  a,
-                                  inStatus: widget.state.inStatus(a),
-                                ),
-                                celebrateUntil: DateTime.now().add(
-                                  critterCelebration - widget.state.inStatus(a),
-                                ),
-                                afterCelebrate: a.unseen
-                                    ? CritterPose.hungry
-                                    : CritterPose.idle,
-                                species: critterSpeciesFor(a.tool),
-                                hat: a.hat,
-                                centerBody: true,
-                                width: 92,
-                                body: c(look.body),
-                                bubble: look.bubble == null
-                                    ? null
-                                    : c(look.bubble!),
-                                cut: fill,
-                              ),
-                              const SizedBox(height: 14),
-                            ],
-                            _line(
-                              a.title,
-                              DeckHud.mono(size: 16, color: c(look.label)),
-                            ),
-                            const SizedBox(height: 5),
-                            _line(
-                              out != null
-                                  ? 'out · ${resetText(out)}'
-                                  : agentMetaLine(a, widget.state),
-                              DeckHud.mono(
-                                size: 12.5,
-                                color: c(
-                                  out != null ? DeckHud.accent : look.meta,
-                                ),
-                              ).copyWith(letterSpacing: 0.4),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  static Widget _line(String text, TextStyle style) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 10),
-    child: Text(
-      text,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      textAlign: TextAlign.center,
-      style: style,
-    ),
-  );
-}
-
-/// A tile out of usage: a solid orange edge, inside it.
-class _OutEdgePainter extends CustomPainter {
-  const _OutEdgePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-      (Offset.zero & size).deflate(1.5),
-      Paint()
-        ..color = DeckHud.accent
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_OutEdgePainter old) => false;
-}
-
-/// Diagonal accent stripes sliding across a hungry tile (a finished agent
-/// whose result nobody has looked at yet), driven by the shared critter clock.
-class HungryStripes extends StatefulWidget {
-  const HungryStripes({super.key});
-
-  @override
-  State<HungryStripes> createState() => _HungryStripesState();
-}
-
-class _HungryStripesState extends State<HungryStripes> {
-  final _step = ValueNotifier<int>(0);
-  CritterClock? _clock;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final c = CritterScope.of(context);
-    if (c != _clock) {
-      _clock?.removeListener(_tick);
-      _clock = c?..addListener(_tick);
-    }
-    _tick();
-  }
-
-  // One step every 100 ms: a calm, stepped slide.
-  void _tick() => _step.value = ((_clock?.value ?? 0) ~/ 2) % 6;
-
-  @override
-  void dispose() {
-    _clock?.removeListener(_tick);
-    _step.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      RepaintBoundary(child: CustomPaint(painter: _StripesPainter(_step)));
-}
-
-class _StripesPainter extends CustomPainter {
-  _StripesPainter(this.step) : super(repaint: step);
-  final ValueListenable<int> step;
-
-  static const period = 24.0; // stripe + gap, along x
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.clipRect(Offset.zero & size);
-    final p = Paint()..color = DeckHud.accent.withValues(alpha: 0.16);
-    final shift = step.value * period / 6;
-    for (var x = -size.height - period + shift; x < size.width; x += period) {
-      canvas.drawPath(
-        Path()
-          ..moveTo(x, size.height)
-          ..lineTo(x + period / 2, size.height)
-          ..lineTo(x + period / 2 + size.height, 0)
-          ..lineTo(x + size.height, 0)
-          ..close(),
-        p,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_StripesPainter old) => false;
-}
-
 /// What follows the finger while a tile is dragged.
 class _DragGhost extends StatelessWidget {
   const _DragGhost({required this.title});
@@ -884,54 +562,6 @@ class _DragGhost extends StatelessWidget {
   }
 }
 
-/// The tile's border as a context gauge: [fraction] of the perimeter, drawn
-/// clockwise from the top centre over a faint full-length track.
-class ContextRingPainter extends CustomPainter {
-  ContextRingPainter({
-    required this.fraction,
-    required this.color,
-    required this.track,
-  });
-
-  final double fraction;
-  final Color color;
-  final Color track;
-
-  static const stroke = DeckTokens.ringWidth;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const h = stroke / 2;
-    final w = size.width, ht = size.height;
-    final path = Path()
-      ..moveTo(w / 2, h)
-      ..lineTo(w - h, h)
-      ..lineTo(w - h, ht - h)
-      ..lineTo(h, ht - h)
-      ..lineTo(h, h)
-      ..close();
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeJoin = StrokeJoin.miter
-      ..isAntiAlias = false;
-    canvas.drawPath(path, paint..color = track);
-    final f = fraction.clamp(0.0, 1.0);
-    if (f > 0) {
-      final metric = path.computeMetrics().first;
-      canvas.drawPath(
-        metric.extractPath(0, metric.length * f),
-        paint..color = color,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(ContextRingPainter old) =>
-      old.fraction != fraction || old.color != color || old.track != track;
-}
-
-/// Unused slot: near-black block with a faint frame.
 /// A free cell: tap it to add a session there.
 /// A tile on its way: from its place to just past the bottom-left corner of
 /// the grid (leave), or from just past the top-left corner to its place,
@@ -1029,152 +659,6 @@ class _FreeCellState extends State<_FreeCell> {
   );
 }
 
-class AgentsEmptyTile extends StatelessWidget {
-  const AgentsEmptyTile({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: agentsEmptyFill,
-        border: Border.all(color: agentsEmptyOutline),
-      ),
-      child: const SizedBox.expand(),
-    );
-  }
-}
-
-/// One rounded bar per page under the deck: the current one wide and bright,
-/// another page's orange when an agent there needs you. Tap one to go there.
-/// At the far left, an outlined mark for the "Needs you" screen, with how
-/// many agents are on it while you are elsewhere.
-class _PageBars extends StatelessWidget {
-  const _PageBars({
-    required this.pages,
-    required this.current,
-    required this.hot,
-    required this.attention,
-    required this.onTap,
-    required this.onAttention,
-  });
-
-  final int pages;
-
-  /// The page shown; -1 = the "Needs you" screen.
-  final int current;
-  final Set<int> hot;
-
-  /// Agents on the "Needs you" screen.
-  final int attention;
-  final ValueChanged<int> onTap;
-  final VoidCallback onAttention;
-
-  @override
-  Widget build(BuildContext context) {
-    final here = current < 0;
-    final lit = here || attention > 0;
-    return Semantics(
-      label: here ? 'needs you' : 'page ${current + 1} of $pages',
-      child: Row(
-        key: const Key('agents-pager'),
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Semantics(
-            button: true,
-            label: attention == 0 ? 'needs you' : '$attention need you',
-            child: GestureDetector(
-              key: const Key('agents-page-attention'),
-              behavior: HitTestBehavior.opaque,
-              onTap: onAttention,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
-                child: Row(
-                  children: [
-                    if (!here && attention > 0) ...[
-                      Text(
-                        '$attention',
-                        key: const Key('agents-attention-count'),
-                        style: DeckHud.rm(15, DeckHud.accent, weight: 600),
-                      ),
-                      const SizedBox(width: 7),
-                    ],
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      width: here ? 56 : 30,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: here ? DeckHud.accent : null,
-                        border: Border.all(
-                          color: lit ? DeckHud.accent : DeckHud.dim,
-                          width: 2,
-                        ),
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          for (var p = 0; p < pages; p++)
-            GestureDetector(
-              key: Key('agents-page-$p'),
-              behavior: HitTestBehavior.opaque,
-              onTap: () => onTap(p),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 6,
-                  vertical: 12,
-                ),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: p == current ? 56 : 30,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    // Where you are is always bright; other pages turn
-                    // orange when an agent there needs you.
-                    color: p == current
-                        ? DeckHud.ink
-                        : (hot.contains(p)
-                              ? DeckHud.accent
-                              : DeckTokens.ringTrack),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _OfflineChip extends StatelessWidget {
-  const _OfflineChip({this.problem});
-
-  final String? problem;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      key: const Key('agents-offline'),
-      constraints: const BoxConstraints(maxWidth: 640),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-      decoration: BoxDecoration(
-        color: DeckHud.panel,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: DeckHud.accent, width: 1.5),
-      ),
-      child: Text(
-        'offline · retrying${problem == null ? '' : ' · $problem'}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: DeckHud.rm(14, DeckHud.accent),
-      ),
-    );
-  }
-}
-
 /// Centred critter + a few lines (connecting, empty fleet).
 class _Notice extends StatelessWidget {
   const _Notice({
@@ -1224,102 +708,6 @@ class _Notice extends StatelessWidget {
                     : DeckHud.mono(size: 16, color: DeckHud.dim),
               ),
             ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Not paired yet: how to get the three values onto the panel.
-class AgentsPairingCard extends StatelessWidget {
-  const AgentsPairingCard({super.key, this.problem});
-
-  /// Why saved values were not usable (e.g. a malformed agents.json).
-  final String? problem;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget step(String n, List<InlineSpan> text) => Padding(
-      padding: const EdgeInsets.only(bottom: 18),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 34,
-            child: Text(n, style: DeckHud.rm(20, DeckHud.accent, weight: 700)),
-          ),
-          Expanded(
-            child: Text.rich(
-              TextSpan(children: text),
-              style: DeckHud.mono(
-                size: 17,
-                color: DeckHud.ink,
-              ).copyWith(height: 1.4),
-            ),
-          ),
-        ],
-      ),
-    );
-    TextSpan code(String s) =>
-        TextSpan(text: s, style: DeckHud.rm(17, DeckHud.accent));
-    return Padding(
-      padding: const EdgeInsets.all(8),
-      child: Container(
-        key: const Key('agents-pairing'),
-        color: DeckHud.panel,
-        padding: const EdgeInsets.fromLTRB(40, 44, 40, 36),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const CritterSprite(
-              pose: CritterPose.wait,
-              width: 90,
-              body: DeckHud.ink,
-              cut: DeckHud.panel,
-            ),
-            const SizedBox(height: 26),
-            Text(
-              'pair with your mac',
-              style: DeckHud.rm(30, DeckHud.ink, weight: 700),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'the agents board needs a pairing bundle from your mac: '
-              'its address, its certificate and a key for this panel.',
-              style: DeckHud.mono(
-                size: 16,
-                color: DeckHud.dim,
-              ).copyWith(height: 1.4),
-            ),
-            const SizedBox(height: 34),
-            step('1', [
-              const TextSpan(text: 'on the mac, run '),
-              code('agentctl pair desk-panel --bundle -'),
-            ]),
-            step('2', [
-              const TextSpan(text: 'open the panel setup page '),
-              code(agentsSetupUrl()),
-            ]),
-            step('3', [
-              const TextSpan(text: 'paste the whole output into '),
-              const TextSpan(
-                text: 'agents',
-                style: TextStyle(color: DeckHud.accent),
-              ),
-              const TextSpan(text: ' and save'),
-            ]),
-            const Spacer(),
-            Text(
-              problem ??
-                  'the board connects by itself once the bundle is saved.',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: DeckHud.mono(
-                size: 14,
-                color: problem == null ? DeckHud.dim : DeckHud.accent,
-              ),
-            ),
           ],
         ),
       ),

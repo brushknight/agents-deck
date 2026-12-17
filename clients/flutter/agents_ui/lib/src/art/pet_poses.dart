@@ -4,7 +4,7 @@
 /// is the spec both follow: edit them together.
 library;
 
-import 'critter.dart';
+import 'critter_art.dart';
 
 typedef PetCell = (int, int);
 

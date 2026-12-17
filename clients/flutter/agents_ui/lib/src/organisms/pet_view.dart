@@ -9,16 +9,16 @@ import '../atoms/back_button.dart';
 import '../atoms/eyebrow.dart';
 import '../atoms/fit_name.dart';
 import '../atoms/text_arrow.dart';
-import '../critter.dart';
+import '../atoms/critter_sprite.dart';
 import '../molecules/level_bar.dart';
-import '../pet_art.dart';
-import '../pet_card.dart';
-import '../pet_hatch.dart';
+import '../atoms/pet_sprite.dart';
+import '../atoms/pet_hearts.dart';
+import '../molecules/pet_hatcher.dart';
 import '../rules/agent_words.dart';
 import '../rules/levels.dart';
 import '../tokens/deck_hud.dart';
 import '../tokens/page_colors.dart';
-import '../widgets.dart';
+import '../atoms/pressable.dart';
 
 /// The pet's own page, opened from the pet on its agent's page: the pet
 /// big, its name, kind and level, its tiles (strength, what it ate, its

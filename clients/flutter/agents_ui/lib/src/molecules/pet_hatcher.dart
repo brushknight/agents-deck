@@ -8,9 +8,10 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import 'data/model/command_result.dart';
-import 'data/model/pet.dart';
-import 'pet_art.dart';
+import '../art/pet_art.dart';
+import '../atoms/pet_sprite.dart';
+import '../data/model/command_result.dart';
+import '../data/model/pet.dart';
 
 /// Builds the pet that is shown: [pet] is the egg while it shakes, then the
 /// hatched pet; [hatch] is null unless [pet] is an egg ready to hatch.

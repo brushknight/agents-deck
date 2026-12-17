@@ -1,16 +1,12 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import 'data/model/agent.dart';
-import 'data/model/hat.dart';
 import 'hats.dart';
 
 /// The agents app's pixel critter: Claude's flat 12×6 block with 1×2 arms
 /// at its sides, on short legs, in an 18×13 cell box (the top 4 rows hold
 /// the "…", "?", "!" or "z z" bubble; a hat may poke up above them). It
-/// wears its working folder's hat ([AgentHat]). One sprite per agent, drawn
+/// wears its working folder's hat. One sprite per agent, drawn
 /// per status:
 ///
 /// * running — what it is doing shows: thinking (glancing eyes, rising
@@ -54,107 +50,6 @@ enum CritterSpecies { claude, codex }
 CritterSpecies critterSpeciesFor(String tool) => tool.toLowerCase() == 'codex'
     ? CritterSpecies.codex
     : CritterSpecies.claude;
-
-/// How long the "just finished" hop lasts after a turn ends.
-const critterCelebration = Duration(seconds: 6);
-
-/// The pose for [a]: by status, and for a running agent by the tool it is
-/// using. [inStatus] is how long it has been in its status (for the hop).
-CritterPose critterPoseOf(Agent a, {Duration inStatus = Duration.zero}) {
-  switch (a.status) {
-    case AgentStatus.running:
-      return critterPoseForTool(a.activity?.tool);
-    case AgentStatus.idle:
-      if (inStatus < critterCelebration) return CritterPose.celebrate;
-      return a.unseen ? CritterPose.hungry : CritterPose.idle;
-    default:
-      return critterPoseFor(a.status);
-  }
-}
-
-/// The working pose for a tool (thinking when there is none).
-CritterPose critterPoseForTool(String? tool) {
-  final t = tool?.toLowerCase();
-  if (t == null || t.isEmpty) return CritterPose.think;
-  return switch (t) {
-    'read' || 'grep' || 'glob' || 'ls' => CritterPose.read,
-    'edit' || 'write' || 'multiedit' || 'notebookedit' => CritterPose.write,
-    'bash' || 'bashoutput' || 'killshell' || 'killbash' => CritterPose.bash,
-    'webfetch' || 'websearch' => CritterPose.web,
-    'todowrite' => CritterPose.plan,
-    'task' || 'agent' => CritterPose.delegate,
-    'compact' => CritterPose.compact,
-    _ => CritterPose.run,
-  };
-}
-
-CritterPose critterPoseFor(AgentStatus s) => switch (s) {
-  AgentStatus.running => CritterPose.run,
-  AgentStatus.waiting => CritterPose.wait,
-  AgentStatus.error => CritterPose.error,
-  AgentStatus.starting => CritterPose.starting,
-  AgentStatus.exited => CritterPose.exited,
-  AgentStatus.idle || AgentStatus.unknown => CritterPose.idle,
-};
-
-/// One shared, stepped animation clock for every critter on screen: a
-/// 50 ms tick counter driven by a plain timer (no vsync ticker, so idle
-/// frames cost nothing on the CM4). Sprites derive their own frame from it
-/// and repaint only when that frame changes. A frozen clock (goldens,
-/// tests) stays at tick 0.
-class CritterClock extends ChangeNotifier implements ValueListenable<int> {
-  CritterClock({this.animate = true}) {
-    running = true;
-  }
-
-  static const step = Duration(milliseconds: 50);
-
-  /// False: a frozen clock that never ticks, whatever [running] says.
-  final bool animate;
-
-  Timer? _timer;
-  int _tick = 0;
-
-  bool get running => _timer != null;
-
-  /// Pause while nobody can see the sprites (e.g. the grid under an open
-  /// detail card); the tick count carries on where it stopped.
-  set running(bool on) {
-    if (!animate || on == running) return;
-    if (on) {
-      _timer = Timer.periodic(step, (_) {
-        _tick++;
-        notifyListeners();
-      });
-    } else {
-      _timer?.cancel();
-      _timer = null;
-    }
-  }
-
-  @override
-  int get value => _tick;
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _timer = null;
-    super.dispose();
-  }
-}
-
-/// Hands the shared [CritterClock] to every sprite below it.
-class CritterScope extends InheritedWidget {
-  const CritterScope({super.key, required this.clock, required super.child});
-
-  final CritterClock clock;
-
-  static CritterClock? of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<CritterScope>()?.clock;
-
-  @override
-  bool updateShouldNotify(CritterScope old) => clock != old.clock;
-}
 
 /// Animation frame for [pose] at clock [tick] — an int that changes only
 /// when the drawing does.
@@ -205,141 +100,10 @@ bool critterPoseWorking(CritterPose p) => switch (p) {
   _ => false,
 };
 
-/// The hat's frame at clock [tick] (-1 = its still version): while working
-/// it cycles through its frames at the hat's own pace.
-int critterHatFrame(String shape, CritterPose pose, int tick) {
-  final art = hatArt[shape];
-  if (art == null || !critterPoseWorking(pose)) return -1;
-  final ms = tick * CritterClock.step.inMilliseconds;
-  return (ms ~/ art.ms) % art.critter.length;
-}
-
-/// A critter sprite [width] wide (height = width × 13/18). Cells snap to
-/// whole pixels so the edges stay crisp. [cut] is the colour of the eyes
-/// (the surface behind the sprite). Animates when a [CritterScope] is
-/// above it.
-class CritterSprite extends StatefulWidget {
-  const CritterSprite({
-    super.key,
-    required this.pose,
-    required this.width,
-    required this.body,
-    required this.cut,
-    this.bubble,
-    this.celebrateUntil,
-    this.afterCelebrate = CritterPose.idle,
-    this.species = CritterSpecies.claude,
-    this.centerBody = false,
-    this.hat,
-    this.showBubble = true,
-  });
-
-  /// False: body and hat only, no "…/?/!/z" bubble (pickers, swatches).
-  final bool showBubble;
-
-  final CritterSpecies species;
-
-  /// The hat it wears (its working folder's); null = bare-headed.
-  final AgentHat? hat;
-
-  /// Centre the body itself (not body + bubble) in [width]; the bubble then
-  /// pokes out past the right edge. For sprites centred on a tile.
-  final bool centerBody;
-
-  final CritterPose pose;
-
-  /// For [CritterPose.celebrate]: when the hop ends and the critter dozes off
-  /// (checked on every clock tick, so it ends without a rebuild from above).
-  final DateTime? celebrateUntil;
-
-  /// What a finished critter turns into after the hop (idle, or hungry).
-  final CritterPose afterCelebrate;
-  final double width;
-  final Color body;
-  final Color cut;
-
-  /// Colour of the "…/?/!/z" bubble; defaults to [body].
-  final Color? bubble;
-
-  @override
-  State<CritterSprite> createState() => _CritterSpriteState();
-}
-
-class _CritterSpriteState extends State<CritterSprite> {
-  final _frame = ValueNotifier<int>(0);
-
-  /// The hat's frame (-1 = still), from the same shared clock.
-  final _hatFrame = ValueNotifier<int>(-1);
-  CritterClock? _clock;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final c = CritterScope.of(context);
-    if (c != _clock) {
-      _clock?.removeListener(_onTick);
-      _clock = c?..addListener(_onTick);
-    }
-    _onTick();
-  }
-
-  @override
-  void didUpdateWidget(CritterSprite old) {
-    super.didUpdateWidget(old);
-    _onTick();
-  }
-
-  late CritterPose _pose = widget.pose;
-
-  void _onTick() {
-    var pose = widget.pose;
-    final until = widget.celebrateUntil;
-    if (pose == CritterPose.celebrate &&
-        until != null &&
-        DateTime.now().isAfter(until)) {
-      pose = widget.afterCelebrate;
-    }
-    if (pose != _pose) {
-      if (mounted) setState(() => _pose = pose);
-    }
-    final tick = _clock?.value ?? 0;
-    _frame.value = critterFrame(pose, tick);
-    final hat = widget.hat;
-    _hatFrame.value = hat == null ? -1 : critterHatFrame(hat.shape, pose, tick);
-  }
-
-  @override
-  void dispose() {
-    _clock?.removeListener(_onTick);
-    _frame.dispose();
-    _hatFrame.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: CustomPaint(
-        size: Size(widget.width, widget.width * 13 / 18),
-        painter: _CritterPainter(
-          pose: _pose,
-          body: widget.body,
-          cut: widget.cut,
-          bubble: widget.bubble ?? widget.body,
-          species: widget.species,
-          centerBody: widget.centerBody,
-          hat: widget.hat,
-          showBubble: widget.showBubble,
-          frame: _frame,
-          hatFrame: _hatFrame,
-        ),
-      ),
-    );
-  }
-}
-
-class _CritterPainter extends CustomPainter {
-  _CritterPainter({
+/// Paints the critter for [CritterSprite] (in `atoms/critter_sprite.dart`):
+/// the body, the pose's bubble and props, and the hat.
+class CritterPainter extends CustomPainter {
+  CritterPainter({
     required CritterPose pose,
     required this.body,
     required this.cut,
@@ -358,7 +122,9 @@ class _CritterPainter extends CustomPainter {
 
   final CritterSpecies species;
   final bool centerBody;
-  final AgentHat? hat;
+
+  /// The hat's shape and colour name; null = bare-headed.
+  final ({String shape, String color})? hat;
   final bool showBubble;
 
   /// What is drawn ([CritterPose.write] looks like bash for now).
@@ -763,7 +529,7 @@ class _CritterPainter extends CustomPainter {
   /// hat's colour, "b" its shade, "c" a highlight, "d" near-black.
   static void _paintHat(
     Canvas canvas,
-    AgentHat hat,
+    ({String shape, String color}) hat,
     bool onigiri,
     double dy,
     double opacity,
@@ -874,7 +640,7 @@ class _CritterPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CritterPainter old) =>
+  bool shouldRepaint(CritterPainter old) =>
       old.pose != pose ||
       old.body != body ||
       old.cut != cut ||
