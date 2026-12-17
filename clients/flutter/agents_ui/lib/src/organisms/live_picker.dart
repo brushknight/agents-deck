@@ -5,6 +5,7 @@ import '../atoms/back_button.dart';
 import '../atoms/critter_sprite.dart';
 import '../atoms/pressable.dart';
 import '../data/deck_commands.dart';
+import '../data/model/command_result.dart';
 import '../data/model/live_session.dart';
 import '../tokens/deck_hud.dart';
 
@@ -13,15 +14,34 @@ import '../tokens/deck_hud.dart';
 /// ([slot]), watched: status, context and cost; you answer it in its own
 /// terminal.
 class LivePicker extends StatefulWidget {
-  const LivePicker({
+  /// The old constructor: takes the whole deck and reads the parts from it.
+  /// The picker's page (`PickerPage`) uses [LivePicker.parts].
+  LivePicker({
     super.key,
-    required this.source,
+    required AgentsSource source,
+    required this.slot,
+    required this.onClose,
+    this.showBack = false,
+  }) : sessions = source.liveSessions,
+       add = source.addLive;
+
+  /// The read that lists the sessions, and the command that adds one.
+  const LivePicker.parts({
+    super.key,
+    required this.sessions,
+    required this.add,
     required this.slot,
     required this.onClose,
     this.showBack = false,
   });
 
-  final AgentsSource source;
+  /// Lists the Claude sessions running in other terminals; asked again
+  /// after a failed add.
+  final Future<List<LiveSession>> Function() sessions;
+
+  /// Puts one session on the deck, at [slot].
+  final Future<AgentsResult> Function(String sessionId, {int? slot}) add;
+
   final int slot;
   final VoidCallback onClose;
 
@@ -33,7 +53,7 @@ class LivePicker extends StatefulWidget {
 }
 
 class _LivePickerState extends State<LivePicker> {
-  late Future<List<LiveSession>> _sessions = widget.source.liveSessions();
+  late Future<List<LiveSession>> _sessions = widget.sessions();
   String? _adding;
   String? _note;
 
@@ -42,7 +62,7 @@ class _LivePickerState extends State<LivePicker> {
       _adding = s.sessionId;
       _note = null;
     });
-    final r = await widget.source.addLive(s.sessionId, slot: widget.slot);
+    final r = await widget.add(s.sessionId, slot: widget.slot);
     if (!mounted) return;
     if (r.isOk) {
       widget.onClose();
@@ -50,7 +70,7 @@ class _LivePickerState extends State<LivePicker> {
       setState(() {
         _adding = null;
         _note = r.message ?? 'failed';
-        _sessions = widget.source.liveSessions();
+        _sessions = widget.sessions();
       });
     }
   }

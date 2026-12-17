@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import 'tokens/deck_hud.dart';
+import '../tokens/deck_hud.dart';
 
 /// Opens an agent's card from its tile. The desk panel passes its own
 /// tile-to-card morph (with the shell's back gesture); [CardMorph] is the

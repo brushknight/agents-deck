@@ -1,48 +1,61 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'art/critter_art.dart';
-import 'atoms/critter_sprite.dart';
-import 'atoms/deck_pixels.dart';
-import 'atoms/empty_tile.dart';
-import 'atoms/offline_chip.dart';
-import 'data/deck_commands.dart';
-import 'data/model/agent.dart';
-import 'data/model/snapshot.dart';
-import 'data/model/state.dart';
-import 'organisms/agent_details.dart';
-import 'organisms/agent_tile.dart';
-import 'organisms/deck_grid.dart';
-import 'organisms/live_picker.dart';
-import 'organisms/needs_you_grid.dart';
-import 'organisms/page_bars.dart';
-import 'organisms/pairing_card.dart';
-import 'organisms/usage_corner.dart';
-import 'pages/deck_scope.dart';
-import 'rules/needs_you.dart';
-import 'tokens/deck_hud.dart';
-import 'widgets.dart';
+import '../art/critter_art.dart';
+import '../atoms/critter_sprite.dart';
+import '../atoms/empty_tile.dart';
+import '../atoms/offline_chip.dart';
+import '../data/model/agent.dart';
+import '../data/model/snapshot.dart';
+import '../data/model/state.dart';
+import '../organisms/agent_tile.dart';
+import '../organisms/deck_grid.dart';
+import '../organisms/page_bars.dart';
+import '../organisms/pairing_card.dart';
+import '../organisms/usage_corner.dart';
+import '../rules/needs_you.dart';
+import '../templates/card_morph.dart';
+import '../templates/deck_frame.dart';
+import '../tokens/deck_hud.dart';
+import 'agent_page.dart';
+import 'attention_page.dart';
+import 'deck_scope.dart';
+import 'magic_flights.dart';
+import 'picker_page.dart';
 
-/// Agents app: a Stream-Deck-style board of the Mac's coding agents
-/// (`agentctl serve`). Chrome-less 4×4 grid, one tile per agent by slot,
-/// each tile morphing into that agent's card. The host decides how cards
-/// open ([openCard] + [cardHost]); by default the built-in [CardMorph].
+/// Hostname for the pairing card's setup address. Tests/goldens set it so
+/// screenshots never bake in the developer machine's name.
+@visibleForTesting
+String? debugAgentsSetupHostname;
+
+/// The panel's setup page address, as the settings card prints it.
+String agentsSetupUrl() {
+  final h = debugAgentsSetupHostname ?? Platform.localHostname;
+  final host = h.isEmpty ? 'panel' : (h.contains('.') ? h : '$h.local');
+  return 'https://$host:8443';
+}
+
+/// The deck: a Stream-Deck-style board of the Mac's coding agents, read
+/// from the [DeckScope] above it. Chrome-less 4×4 grid, one tile per agent
+/// by slot, each tile morphing into that agent's page ([AgentPage]); a free
+/// cell opens "add a session" ([PickerPage]). `AgentsApp` puts the scope
+/// above it; the options are the app's.
 ///
 /// Tiles sit at their slot, so the board can have gaps: arrange it freely.
 /// Pages hold 16 slots each (page = slot ~/ 16), with bars underneath.
 ///
 /// One step to the left of the first page is the "Needs you" screen
-/// ([AttentionScreen]): only the agents that need you, each in the spot the
+/// ([AttentionPage]): only the agents that need you, each in the spot the
 /// service gave it ([NeedsYou]). The deck always opens on its first
 /// page; swipe right, scroll, press the left arrow or tap the mark at the
 /// far left of the bars to get there.
-class AgentsApp extends StatefulWidget {
-  const AgentsApp({
+class DeckPage extends StatefulWidget {
+  const DeckPage({
     super.key,
-    required this.source,
     this.animate = true,
     this.openCard,
     this.cardHost,
@@ -55,39 +68,34 @@ class AgentsApp extends StatefulWidget {
          'openCard and cardHost come together',
        );
 
-  final AgentsSource source;
-
   /// Opens an agent's card from its tile; null = [CardMorph.open].
   final AgentCardOpener? openCard;
 
   /// Wraps the board so [openCard] can find its host; null = [CardMorph].
   final Widget Function(Widget board)? cardHost;
 
-  /// A back button on every screen that isn't the deck (an agent's page, a
-  /// prompt, the pet's page, the session picker), edge swipe or not: it shows
-  /// how to go back. Off only for a host that draws its own.
+  /// A back button on every screen that isn't the deck.
   final bool backButton;
 
   /// In the menu bar app: an agent's page has no clock and no text under
-  /// 16 design pixels (the deck is shown at 0.61 there).
+  /// 16 design pixels, and the deck has no usage corner.
   final bool menuBar;
 
-  /// Whether anyone can see the board (a menu bar window that hides): the
-  /// critters stop animating while false. Null = always visible.
+  /// Whether anyone can see the board: the critters stop animating while
+  /// false. Null = always visible.
   final ValueListenable<bool>? visible;
 
-  /// Shown while there are no pairing values (with why saved ones failed);
-  /// null = [AgentsPairingCard], the desk panel's setup steps.
+  /// Shown while there are no pairing values; null = [AgentsPairingCard].
   final Widget Function(String? problem)? pairingCard;
 
   /// False freezes every critter on its first frame (goldens, tests).
   final bool animate;
 
   @override
-  State<AgentsApp> createState() => _AgentsAppState();
+  State<DeckPage> createState() => _DeckPageState();
 }
 
-class _AgentsAppState extends State<AgentsApp> {
+class _DeckPageState extends State<DeckPage> {
   late final _gridClock = CritterClock(animate: widget.animate);
   late final _cardClock = CritterClock(animate: widget.animate)
     ..running = false;
@@ -97,6 +105,12 @@ class _AgentsAppState extends State<AgentsApp> {
   final _pager = PageController(initialPage: 1);
 
   static const _cells = DeckGrid.columns * DeckGrid.rows;
+
+  /// The scope this page read in its last build: the cards it opens get the
+  /// same one, wherever the host draws them.
+  late DeckScope _deckScope;
+
+  final _flights = MagicFlights();
 
   @override
   void dispose() {
@@ -109,68 +123,6 @@ class _AgentsAppState extends State<AgentsApp> {
 
   bool _cardShown = false;
 
-  // The magic trick (docs/features.md), when the deck made this screen its
-  // giver: when the receiver takes the agents this screen shows, their tiles
-  // fly off to its leave corner together; given back, they fly in from its
-  // arrive corner. It tells the deck which agents it shows (the open page).
-  Map<String, Agent> _seen = const {};
-  List<Agent> _leaving = const [];
-  Set<String> _arriving = const {};
-  int _flight = 0; // a new number per flight, so the tiles start again
-  bool _wasTaken = false;
-  String _leaveCorner = 'bottom-left', _arriveCorner = 'top-left';
-
-  void _watchFlights(AgentsState state) {
-    final now = {for (final a in state.agents) a.id: a};
-    final m = state.magic;
-    final taken = m != null && m.giver && m.taken;
-    if (m != null && m.giver) {
-      _leaveCorner = m.leave;
-      _arriveCorner = m.arrive;
-    }
-    if (taken && !_wasTaken) {
-      _leaving = [
-        for (final e in _seen.entries)
-          if (!now.containsKey(e.key)) e.value,
-      ];
-      _arriving = const {};
-      _flight++;
-    } else if (!taken && _wasTaken) {
-      _arriving = {
-        for (final id in now.keys)
-          if (!_seen.containsKey(id)) id,
-      };
-      _leaving = const [];
-      _flight++;
-    }
-    _wasTaken = taken;
-    _seen = now;
-  }
-
-  // What this screen shows, for the deck (the giver only): on a change and
-  // every 5 s.
-  String _viewSent = '';
-  DateTime _viewAt = DateTime.fromMillisecondsSinceEpoch(0);
-
-  void _reportView(AgentsState state) {
-    final m = state.magic;
-    if (m == null || !m.giver || m.taken || _view < 1) return;
-    final start = (_view - 1) * _cells;
-    final ids = [
-      for (final a in state.agents)
-        if (a.slot >= start && a.slot < start + _cells) a.id,
-    ];
-    final key = ids.join(',');
-    final now = DateTime.now();
-    if (ids.isEmpty ||
-        (key == _viewSent && now.difference(_viewAt).inSeconds < 5)) {
-      return;
-    }
-    _viewSent = key;
-    _viewAt = now;
-    widget.source.magicView(ids);
-  }
-
   @override
   void initState() {
     super.initState();
@@ -179,7 +131,7 @@ class _AgentsAppState extends State<AgentsApp> {
   }
 
   @override
-  void didUpdateWidget(AgentsApp old) {
+  void didUpdateWidget(DeckPage old) {
     super.didUpdateWidget(old);
     if (old.visible != widget.visible) {
       old.visible?.removeListener(_syncClocks);
@@ -201,6 +153,13 @@ class _AgentsAppState extends State<AgentsApp> {
     _cardClock.running = seen && _cardShown;
   }
 
+  /// A card over the deck, with the deck's scope and text.
+  Widget _overDeck(Widget page) => DeckScope(
+    queries: _deckScope.queries,
+    commands: _deckScope.commands,
+    child: agentsOwnText(page),
+  );
+
   void _open(BuildContext tileContext, GlobalKey tileKey, Agent a) {
     final p = a.status == AgentStatus.waiting ? a.waiting : null;
     (widget.openCard ?? CardMorph.open)(
@@ -209,11 +168,10 @@ class _AgentsAppState extends State<AgentsApp> {
       id: 'agent/${a.id}',
       // The flight's colour = the card it lands as.
       fill: p?.kind == PromptKind.permission ? DeckHud.accent : DeckHud.bg,
-      builder: (close) => agentsOwnText(
+      builder: (close) => _overDeck(
         CritterScope(
           clock: _cardClock,
-          child: AgentDetail(
-            source: widget.source,
+          child: AgentPage(
             agentId: a.id,
             onClose: close,
             onVisible: _cardVisible,
@@ -233,30 +191,22 @@ class _AgentsAppState extends State<AgentsApp> {
       cellKey,
       id: 'add/$slot',
       fill: DeckHud.bg,
-      builder: (close) => agentsOwnText(
-        LivePicker(
-          source: widget.source,
-          slot: slot,
-          onClose: close,
-          showBack: widget.backButton,
-        ),
+      builder: (close) => _overDeck(
+        PickerPage(slot: slot, onClose: close, showBack: widget.backButton),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return DeckScope(
-      queries: widget.source,
-      commands: widget.source,
-      child: CritterScope(
-        clock: _gridClock,
-        child: (widget.cardHost ?? (board) => CardMorph(child: board))(
-          agentsOwnText(
-            ValueListenableBuilder<AgentsSnapshot>(
-              valueListenable: widget.source.snapshot,
-              builder: (context, snap, _) => _body(snap),
-            ),
+    _deckScope = DeckScope.of(context);
+    return CritterScope(
+      clock: _gridClock,
+      child: (widget.cardHost ?? (board) => CardMorph(child: board))(
+        agentsOwnText(
+          ValueListenableBuilder<AgentsSnapshot>(
+            valueListenable: _deckScope.queries.snapshot,
+            builder: (context, snap, _) => _body(snap),
           ),
         ),
       ),
@@ -267,7 +217,7 @@ class _AgentsAppState extends State<AgentsApp> {
     final state = snap.state;
     if (snap.link == AgentsLink.unconfigured) {
       return widget.pairingCard?.call(snap.problem) ??
-          AgentsPairingCard(problem: snap.problem);
+          AgentsPairingCard(problem: snap.problem, setupUrl: agentsSetupUrl());
     }
     if (state == null) {
       return _Notice(
@@ -319,7 +269,7 @@ class _AgentsAppState extends State<AgentsApp> {
       builder: (context, box) {
         final target = DragTarget<String>(
           onWillAcceptWithDetails: (d) => d.data != id,
-          onAcceptWithDetails: (d) => widget.source.move(d.data, slot),
+          onAcceptWithDetails: (d) => _deckScope.commands.move(d.data, slot),
           builder: (context, candidates, _) => Stack(
             fit: StackFit.expand,
             children: [
@@ -354,11 +304,17 @@ class _AgentsAppState extends State<AgentsApp> {
 
   /// Pages of 16 slots (page = slot ~/ 16), side by side, with the "Needs
   /// you" screen before the first: swipe between them, scroll, use the arrow
-  /// keys or click a bar. The tiles keep their width and get a little shorter
-  /// so the bar row fits in the same square.
+  /// keys or click a bar.
   Widget _deck(AgentsState state) {
-    _watchFlights(state);
-    _reportView(state);
+    _flights.watch(state);
+    if (_view >= 1) {
+      _flights.reportView(
+        state,
+        start: (_view - 1) * _cells,
+        cells: _cells,
+        send: _deckScope.commands.magicView,
+      );
+    }
     final last = state.agents.map((a) => a.slot).fold(0, math.max);
     final pages = last ~/ _cells + 1;
     if (_view > pages) _view = pages;
@@ -380,75 +336,32 @@ class _AgentsAppState extends State<AgentsApp> {
         _goTo((_view + step).clamp(0, pages));
         return KeyEventResult.handled;
       },
-      child: Padding(
-        // On whole device pixels when the host scales the deck.
-        // With the usage readout in the corner the grid sits 13 px from
-        // the top (where the usage row was: up 21 px), its tiles a little
-        // taller.
-        padding: EdgeInsets.fromLTRB(
-          DeckPixels.snap(context, 8),
-          DeckPixels.snap(
-            context,
-            !widget.menuBar && state.limits.isNotEmpty ? 13 : 8,
-          ),
-          DeckPixels.snap(context, 8),
-          0,
+      child: DeckFrame(
+        pages: PageView.builder(
+          key: const Key('agents-pages'),
+          controller: _pager,
+          itemCount: pages + 1,
+          onPageChanged: (v) => setState(() => _view = v),
+          itemBuilder: (context, v) => v == 0
+              ? AttentionPage(state: state, needsYou: needsYou, onOpen: _open)
+              : DeckGrid(cells: _cellsFor(state, v - 1), square: false),
         ),
-        child: Column(
-          children: [
-            Expanded(
-              child: PageView.builder(
-                key: const Key('agents-pages'),
-                controller: _pager,
-                itemCount: pages + 1,
-                onPageChanged: (v) => setState(() => _view = v),
-                itemBuilder: (context, v) => v == 0
-                    ? AttentionScreen(
-                        needsYou: needsYou,
-                        tile: (a) => AgentTile(
-                          key: ValueKey('attention-tile-${a.id}'),
-                          agent: a,
-                          state: state,
-                          onOpen: _open,
-                        ),
-                      )
-                    : DeckGrid(cells: _cellsFor(state, v - 1), square: false),
-              ),
-            ),
-            SizedBox(
-              height: _barsHeight,
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: PageBars(
-                      pages: pages,
-                      current: _view - 1,
-                      hot: hot,
-                      attention: needsYou.count,
-                      onTap: (p) => _goTo(p + 1),
-                      onAttention: () => _goTo(0),
-                    ),
-                  ),
-                  // The usage readout, bottom left beside the page dots, on
-                  // the panel (the menu bar says it in its status line):
-                  // 14 px from the screen's edge.
-                  if (!widget.menuBar && state.limits.isNotEmpty)
-                    Positioned(
-                      left: 14 - DeckPixels.snap(context, 8),
-                      top: 0,
-                      bottom: 0,
-                      child: Center(child: UsageCorner(state: state)),
-                    ),
-                ],
-              ),
-            ),
-          ],
+        bars: PageBars(
+          pages: pages,
+          current: _view - 1,
+          hot: hot,
+          attention: needsYou.count,
+          onTap: (p) => _goTo(p + 1),
+          onAttention: () => _goTo(0),
         ),
+        // The usage readout, on the panel (the menu bar says it in its
+        // status line).
+        corner: !widget.menuBar && state.limits.isNotEmpty
+            ? UsageCorner(state: state)
+            : null,
       ),
     );
   }
-
-  static const _barsHeight = 34.0;
 
   void _goTo(int view) {
     if (!_pager.hasClients || view == _view) return;
@@ -461,25 +374,24 @@ class _AgentsAppState extends State<AgentsApp> {
 
   List<Widget> _cellsFor(AgentsState state, int page) {
     final bySlot = {for (final a in state.agents) a.slot: a};
-    final leftFrom = {for (final a in _leaving) a.slot: a};
+    final leftFrom = {for (final a in _flights.leaving) a.slot: a};
     final start = page * _cells;
     // The order the tiles fly in: by place, as on the board.
     final order = <String, int>{};
     for (final a in [
-      ..._leaving,
-      ...state.agents.where((a) => _arriving.contains(a.id)),
+      ..._flights.leaving,
+      ...state.agents.where((a) => _flights.arriving.contains(a.id)),
     ]..sort((a, b) => a.slot.compareTo(b.slot))) {
       order[a.id] = order.length;
     }
-    Widget fly(Agent a, int slot, Widget tile, {required bool leave}) => _Fly(
-      key: ValueKey('fly-$_flight-${a.id}'),
-      col: (slot - start) % DeckGrid.columns,
-      row: (slot - start) ~/ DeckGrid.columns,
-      leave: leave,
-      corner: leave ? _leaveCorner : _arriveCorner,
-      delay: Duration.zero, // all at once: a swarm
-      child: tile,
-    );
+    Widget fly(Agent a, int slot, Widget tile, {required bool leave}) =>
+        _flights.fly(
+          a,
+          col: (slot - start) % DeckGrid.columns,
+          row: (slot - start) ~/ DeckGrid.columns,
+          leave: leave,
+          tile: tile,
+        );
     return [
       for (var slot = start; slot < start + _cells; slot++)
         if (bySlot[slot] case final a?)
@@ -488,7 +400,7 @@ class _AgentsAppState extends State<AgentsApp> {
             slot: slot,
             id: a.id,
             title: a.title,
-            child: _arriving.contains(a.id)
+            child: _flights.arriving.contains(a.id)
                 ? fly(
                     a,
                     slot,
@@ -563,81 +475,6 @@ class _DragGhost extends StatelessWidget {
 }
 
 /// A free cell: tap it to add a session there.
-/// A tile on its way: from its place to just past the bottom-left corner of
-/// the grid (leave), or from just past the top-left corner to its place,
-/// shrinking toward the corner and fading there.
-class _Fly extends StatefulWidget {
-  const _Fly({
-    super.key,
-    required this.col,
-    required this.row,
-    required this.leave,
-    required this.corner,
-    required this.delay,
-    required this.child,
-  });
-
-  final int col, row;
-  final bool leave;
-  final String corner; // top-left | top-right | bottom-left | bottom-right
-  final Duration delay;
-  final Widget child;
-
-  @override
-  State<_Fly> createState() => _FlyState();
-}
-
-class _FlyState extends State<_Fly> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 350),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    if (!widget.leave) _c.value = 0;
-    Future.delayed(widget.delay, () {
-      if (mounted) _c.forward();
-    });
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // In cells: the corner one cell past the grid's edge.
-    final left = widget.corner.endsWith('left');
-    final top = widget.corner.startsWith('top');
-    final corner = Offset(
-      left ? -1.0 - widget.col : DeckGrid.columns - widget.col.toDouble(),
-      top ? -1.0 - widget.row : DeckGrid.rows - widget.row.toDouble(),
-    );
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, child) {
-        // Leaving: place -> corner, speeding up. Coming: corner -> place, slowing down.
-        final t = widget.leave
-            ? Curves.easeInCubic.transform(_c.value)
-            : 1 - Curves.easeOutCubic.transform(_c.value);
-        return FractionalTranslation(
-          translation: corner * t,
-          child: Transform.scale(
-            scale: 1 - 0.6 * t,
-            alignment: Alignment.center,
-            child: Opacity(opacity: (1 - t * t).clamp(0.0, 1.0), child: child),
-          ),
-        );
-      },
-      child: widget.child,
-    );
-  }
-}
-
 class _FreeCell extends StatefulWidget {
   const _FreeCell({required this.onOpen});
 
@@ -714,23 +551,3 @@ class _Notice extends StatelessWidget {
     );
   }
 }
-
-/// The deck's text, whatever the host app's theme: every style here names
-/// its own font and size, and this keeps the rest from inheriting the host's
-/// (a Material theme's font, underlines outside a Material, a system text
-/// scale). The deck is laid out in design pixels; hosts scale it as a
-/// whole.
-Widget agentsOwnText(Widget child) => Builder(
-  builder: (context) => MediaQuery(
-    data: (MediaQuery.maybeOf(context) ?? const MediaQueryData()).copyWith(
-      textScaler: TextScaler.noScaling,
-    ),
-    child: DefaultTextStyle(
-      style: DeckHud.rm(
-        16,
-        DeckHud.ink,
-      ).copyWith(decoration: TextDecoration.none),
-      child: child,
-    ),
-  ),
-);

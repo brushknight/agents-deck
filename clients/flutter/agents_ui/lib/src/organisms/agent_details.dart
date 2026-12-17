@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../data/deck_commands.dart';
@@ -19,6 +20,7 @@ import '../atoms/status_pill.dart';
 import '../art/critter_art.dart';
 import '../atoms/critter_sprite.dart';
 import '../molecules/agent_mascot.dart';
+import '../molecules/card_frame.dart';
 import '../molecules/level_bar.dart';
 import '../molecules/subagent_rows.dart';
 import '../molecules/usage_row.dart';
@@ -31,9 +33,6 @@ import '../tokens/page_colors.dart';
 import 'hat_picker.dart';
 import 'pet_view.dart';
 import 'prompt_panel.dart';
-
-/// Matches the morph card's landed corner radius (the morph lerps to 26).
-const _cardRadius = 26.0;
 
 /// How long the "sent" invert holds before the card closes itself.
 const _sentHold = Duration(milliseconds: 600);
@@ -55,9 +54,30 @@ const _sentHold = Duration(milliseconds: 600);
 ///
 /// Only the card is rounded; buttons, chips and boxes are square.
 class AgentDetail extends StatefulWidget {
-  const AgentDetail({
+  /// The old constructor: takes the whole deck and reads the parts from it.
+  /// The agent's page (`AgentPage`) uses [AgentDetail.parts].
+  AgentDetail({
     super.key,
-    required this.source,
+    required AgentsSource source,
+    required this.agentId,
+    required this.onClose,
+    this.onVisible,
+    this.showBack = false,
+    this.menuBar = false,
+  }) : snapshot = source.snapshot,
+       commands = source,
+       accounts = source.accounts,
+       refresh = source.refresh;
+
+  /// The live state, the commands, and the two reads it makes: the
+  /// accounts (when the agent has one) and a fresh state after a prompt
+  /// changed under it.
+  const AgentDetail.parts({
+    super.key,
+    required this.snapshot,
+    required this.commands,
+    required this.accounts,
+    required this.refresh,
     required this.agentId,
     required this.onClose,
     this.onVisible,
@@ -65,7 +85,19 @@ class AgentDetail extends StatefulWidget {
     this.menuBar = false,
   });
 
-  final AgentsSource source;
+  /// The live fleet state; the page follows it.
+  final ValueListenable<AgentsSnapshot> snapshot;
+
+  /// What the page's buttons do.
+  final DeckCommands commands;
+
+  /// The Claude accounts set up on the Mac (for "continue on …").
+  final Future<List<AgentAccount>> Function() accounts;
+
+  /// Asks for the state again at once (after a 409, so the new prompt
+  /// shows).
+  final Future<void> Function() refresh;
+
   final String agentId;
   final VoidCallback onClose;
 
@@ -133,10 +165,10 @@ class _AgentDetailState extends State<AgentDetail> {
   void initState() {
     super.initState();
     widget.onVisible?.call(true);
-    final a = widget.source.snapshot.value.state?.byId(widget.agentId);
+    final a = widget.snapshot.value.state?.byId(widget.agentId);
     if (a?.account != null) {
       unawaited(
-        widget.source.accounts().then((list) {
+        widget.accounts().then((list) {
           if (mounted) setState(() => _accounts = list);
         }),
       );
@@ -210,7 +242,7 @@ class _AgentDetailState extends State<AgentDetail> {
           _flash = FlashState(key: key);
           _note = 'prompt changed';
         });
-        unawaited(widget.source.refresh());
+        unawaited(widget.refresh());
       case AgentsResultKind.rejected:
       case AgentsResultKind.failed:
         setState(() {
@@ -226,14 +258,14 @@ class _AgentDetailState extends State<AgentDetail> {
   }
 
   void _answer(Agent a, AgentPrompt p, String key) =>
-      _run(key, () => widget.source.answer(a.id, p.id, key), closeOnOk: true);
+      _run(key, () => widget.commands.answer(a.id, p.id, key), closeOnOk: true);
 
-  void _focus(Agent a) => _run('focus', () => widget.source.focus(a.id));
+  void _focus(Agent a) => _run('focus', () => widget.commands.focus(a.id));
 
   void _interrupt(Agent a) =>
-      _run('interrupt', () => widget.source.interrupt(a.id));
+      _run('interrupt', () => widget.commands.interrupt(a.id));
 
-  void _resume(Agent a) => _run('resume', () => widget.source.resume(a.id));
+  void _resume(Agent a) => _run('resume', () => widget.commands.resume(a.id));
 
   /// Accounts the agent's conversation could move to (every one but its own).
   List<AgentAccount> _otherAccounts(Agent a) => [
@@ -259,7 +291,7 @@ class _AgentDetailState extends State<AgentDetail> {
     _confirmTimer?.cancel();
     _confirmHandoff = null;
     final r = await _run('handoff:${to.name}', () async {
-      final r = await widget.source.handoff(a.id, to.name);
+      final r = await widget.commands.handoff(a.id, to.name);
       // Not a prompt answer: a 409/400 here is a plain refusal.
       return r.isOk ? r : AgentsResult(AgentsResultKind.failed, r.message);
     });
@@ -283,7 +315,7 @@ class _AgentDetailState extends State<AgentDetail> {
     }
     _confirmTimer?.cancel();
     _confirmStop = false;
-    _run('dismiss', () => widget.source.dismiss(a.id), closeOnOk: true);
+    _run('dismiss', () => widget.commands.dismiss(a.id), closeOnOk: true);
   }
 
   Future<void> _setHat(
@@ -292,7 +324,7 @@ class _AgentDetailState extends State<AgentDetail> {
     String? color,
     bool auto = false,
   }) async {
-    final r = await widget.source.setHat(
+    final r = await widget.commands.setHat(
       a.id,
       shape: shape,
       color: color,
@@ -306,9 +338,7 @@ class _AgentDetailState extends State<AgentDetail> {
   /// form (several questions, or ticking the answers of a pick-any one) comes
   /// one step at a time, each step a new prompt.
   String? _liveQuestion([AgentsSnapshot? snap]) {
-    final a = (snap ?? widget.source.snapshot.value).state?.byId(
-      widget.agentId,
-    );
+    final a = (snap ?? widget.snapshot.value).state?.byId(widget.agentId);
     final p = a?.status == AgentStatus.waiting ? a?.waiting : null;
     return p?.kind == PromptKind.question ? p!.id : null;
   }
@@ -316,7 +346,7 @@ class _AgentDetailState extends State<AgentDetail> {
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<AgentsSnapshot>(
-      valueListenable: widget.source.snapshot,
+      valueListenable: widget.snapshot,
       builder: (context, snap, _) {
         final next = _closing ? _liveQuestion(snap) : null;
         if (next != null && next != _promptId) {
@@ -332,7 +362,7 @@ class _AgentDetailState extends State<AgentDetail> {
         final a = frozen?.$2 ?? state?.byId(widget.agentId);
         if (state == null || a == null) return _gone();
         if (_hats && a.pet == null) {
-          return _frame(
+          return CardFrame(
             fill: DeckHud.bg,
             child: HatPicker(
               agent: a,
@@ -357,7 +387,7 @@ class _AgentDetailState extends State<AgentDetail> {
           _shown = (state, a, p);
         }
         if (_petPage && a.pet != null) {
-          return _frame(
+          return CardFrame(
             fill: DeckHud.bg,
             child: PetView(
               agent: a,
@@ -368,16 +398,16 @@ class _AgentDetailState extends State<AgentDetail> {
                 _petPage = false;
                 _note = null;
               }),
-              onHatch: () => widget.source.hatch(a.id),
+              onHatch: () => widget.commands.hatch(a.id),
               onProblem: (m) => setState(() => _note = m),
             ),
           );
         }
         if (p == null) {
-          return _frame(fill: DeckHud.bg, child: _overview(state, a));
+          return CardFrame(fill: DeckHud.bg, child: _overview(state, a));
         }
         final (fill, border) = PromptPanel.frameOf(p.kind);
-        return _frame(
+        return CardFrame(
           fill: fill,
           border: border,
           child: PromptPanel(
@@ -402,7 +432,7 @@ class _AgentDetailState extends State<AgentDetail> {
             }),
             onSend: (key) => _run(
               'send',
-              () => widget.source.answer(a.id, p.id, key),
+              () => widget.commands.answer(a.id, p.id, key),
               closeOnOk: true,
             ),
             onFocus: () => _focus(a),
@@ -411,25 +441,6 @@ class _AgentDetailState extends State<AgentDetail> {
       },
     );
   }
-
-  /// The card: rounded, orange for a permission, dark otherwise. It is
-  /// designed on a 720 x 720 square; a host that gives it less room gets
-  /// the same page scaled down evenly, never reflowed into cut text.
-  Widget _frame({required Color fill, Color? border, required Widget child}) =>
-      _DesignSquare(
-        child: DecoratedBox(
-          key: const Key('agent-card'),
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: BorderRadius.circular(_cardRadius),
-            border: border == null ? null : Border.all(color: border, width: 3),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(36, 32, 36, 30),
-            child: child,
-          ),
-        ),
-      );
 
   // ---- the head ---------------------------------------------------------------
 
@@ -525,7 +536,7 @@ class _AgentDetailState extends State<AgentDetail> {
                     _hats = true;
                     _note = null;
                   }),
-            onHatch: () => widget.source.hatch(a.id),
+            onHatch: () => widget.commands.hatch(a.id),
             onProblem: (m) => setState(() => _note = m),
           ),
           const SizedBox(width: 22),
@@ -1122,7 +1133,7 @@ class _AgentDetailState extends State<AgentDetail> {
         if (mounted) widget.onClose();
       });
     }
-    return _frame(
+    return CardFrame(
       fill: DeckHud.bg,
       child: Center(
         child: Column(
@@ -1143,27 +1154,4 @@ class _AgentDetailState extends State<AgentDetail> {
       ),
     );
   }
-}
-
-/// The page is designed on a 720 x 720 card. A host that gives it less room
-/// gets the same page scaled down evenly, never reflowed into cut text.
-class _DesignSquare extends StatelessWidget {
-  const _DesignSquare({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      const design = 720.0;
-      if (!box.hasBoundedWidth ||
-          !box.hasBoundedHeight ||
-          (box.maxWidth >= design && box.maxHeight >= design)) {
-        return child;
-      }
-      return FittedBox(
-        child: SizedBox.square(dimension: design, child: child),
-      );
-    },
-  );
 }

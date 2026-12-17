@@ -1,29 +1,24 @@
-import 'dart:io';
-
 import 'package:flutter/widgets.dart';
 
 import '../art/critter_art.dart';
 import '../atoms/critter_sprite.dart';
 import '../tokens/deck_hud.dart';
 
-/// Hostname for the pairing card's setup address. Tests/goldens set it so
-/// screenshots never bake in the developer machine's name.
-@visibleForTesting
-String? debugAgentsSetupHostname;
-
-/// The panel's setup page address, as the settings card prints it.
-String agentsSetupUrl() {
-  final h = debugAgentsSetupHostname ?? Platform.localHostname;
-  final host = h.isEmpty ? 'panel' : (h.contains('.') ? h : '$h.local');
-  return 'https://$host:8443';
-}
-
 /// Not paired yet: how to get the three values onto the panel.
 class AgentsPairingCard extends StatelessWidget {
-  const AgentsPairingCard({super.key, this.problem});
+  const AgentsPairingCard({
+    super.key,
+    this.problem,
+    this.setupUrl = 'https://panel.local:8443',
+  });
 
   /// Why saved values were not usable (e.g. a malformed agents.json).
   final String? problem;
+
+  /// The panel's setup page, step 2. The deck's page passes this machine's
+  /// own address (`agentsSetupUrl`); the default is what a panel named
+  /// "panel" shows, for drawing the card on its own.
+  final String setupUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -86,7 +81,7 @@ class AgentsPairingCard extends StatelessWidget {
             ]),
             step('2', [
               const TextSpan(text: 'open the panel setup page '),
-              code(agentsSetupUrl()),
+              code(setupUrl),
             ]),
             step('3', [
               const TextSpan(text: 'paste the whole output into '),
