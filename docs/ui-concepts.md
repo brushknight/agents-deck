@@ -73,6 +73,15 @@ one of the concept's names. "(not built)" after an owner means it has no file ye
 | board's screen picture | `atoms/BoardScreen.js` | none | | AppMapV4-network |
 | job progress (a board's update as it runs) | `molecules/JobProgress.js` | none | | AppMapV4-network |
 | log lines | `molecules/LogView.js` | none | | AppMapV4-general |
+| copy button | `atoms/CopyButton.js` | none | | AppMapV4-agents |
+| list choice (a styled select) | `atoms/Select.js` | none | | AppMapV4-agents |
+| note (a line that explains) | `atoms/Note.js` | none | | AppMapV4-network |
+| error box (a page that couldn't load) | `molecules/ErrorBox.js` | none | | AppMapV4-general |
+| menu button (Linked and its menu) | `molecules/MenuButton.js` | none | | TG2-01 |
+| board's Wi-Fi form | `molecules/WifiForm.js` | none | | AppMapV4-network |
+| connection dots (USB, Wi-Fi, Bluetooth) | `molecules/LinkDots.js` | none | | AppMapV4-network |
+| CPU guard (when the computer is busy) | `organisms/CpuGuard.js` | none | | AppMapV4-agents |
+| MCP access (tokens) | `organisms/McpAccess.js` | none | | AppMapV4-agents |
 
 ## Today
 
@@ -105,4 +114,4 @@ UD01 to UD05). Line numbers are from that day; both columns are kept up to date 
 | service not running | none | menu bar `organisms/not_running_card.dart` `NotRunningCard` | once |
 | menu bar deck | none | menu bar `pages/menu_bar_page.dart` `MenuBarDeck` (hosts `AgentsApp(menuBar: true)`, the same deck as the desk panel) | once |
 | map | `map.js` `AgentMap` :975, `MapTip` :700 | none | once |
-| settings | General, Updates, Troubleshoot and About in `pages/` (UB10), drawn from the rows above; the other pages still in `settings.js`, which keeps short calls (`btn`, `row`, `sec`, `seg`, `toggle`...) to those components. All shown in the menu bar's and tray's web view | none | once |
+| settings | General, Updates, Troubleshoot, About (UB10), Agents, Start an agent, Telegram and Network (UB06 to UB08) in `pages/`, drawn from the rows above; the other pages still in `settings.js`, which keeps short calls (`btn`, `row`, `sec`, `seg`, `toggle`...) to those components. All shown in the menu bar's and tray's web view | none | once |
