@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -127,15 +128,10 @@ func (d *Daemon) WatchLimits(ctx context.Context) {
 
 // UsageEverySession is "Report usage from every Claude session": with on,
 // the deck's status line goes into every Claude account's own settings.json
-// (the default ~/.claude too), so sessions started outside the deck report
-// their usage as well; with off, the status lines they had come back.
+// (Claude Code's default folder too), so sessions started outside the deck
+// report their usage as well; with off, the status lines they had come back.
 func (d *Daemon) UsageEverySession(on bool) error {
-	dirs := []string{accounts.Home()}
-	for _, a := range accounts.List() {
-		if p := a.Path(); p != "" && filepath.Clean(p) != filepath.Clean(accounts.Home()) {
-			dirs = append(dirs, p)
-		}
-	}
+	dirs := usageDirs(paths.Separate(), os.Getenv("CLAUDE_CONFIG_DIR"), accounts.Home(), accounts.List())
 	var errs []error
 	for _, dir := range dirs {
 		var err error
@@ -149,4 +145,33 @@ func (d *Daemon) UsageEverySession(on bool) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// usageDirs are the Claude config folders "Report usage from every Claude
+// session" writes to: Claude Code's default folder (home, ~/.claude), the
+// service's own CLAUDE_CONFIG_DIR when it has one, and every account's. A deck with
+// a data folder of its own (a test deck, see paths.Separate) never touches
+// ~/.claude, the real deck's sessions: only the folders of its own accounts
+// and its own CLAUDE_CONFIG_DIR.
+func usageDirs(separate bool, configDir, home string, list []accounts.Account) []string {
+	home = filepath.Clean(home)
+	var dirs []string
+	seen := map[string]bool{}
+	add := func(dir string) {
+		if dir == "" {
+			return
+		}
+		dir = filepath.Clean(dir)
+		if seen[dir] || (separate && dir == home) {
+			return
+		}
+		seen[dir] = true
+		dirs = append(dirs, dir)
+	}
+	add(home)
+	add(configDir)
+	for _, a := range list {
+		add(a.Path())
+	}
+	return dirs
 }

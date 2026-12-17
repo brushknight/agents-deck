@@ -149,14 +149,18 @@ func (d *settingsDoc) del(k string) {
 }
 
 func readSettings(file string) (*settingsDoc, error) {
-	d := &settingsDoc{vals: map[string]json.RawMessage{}}
 	b, err := os.ReadFile(file)
 	if os.IsNotExist(err) {
-		return d, nil
+		return &settingsDoc{vals: map[string]json.RawMessage{}}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	return parseSettings(file, b)
+}
+
+func parseSettings(file string, b []byte) (*settingsDoc, error) {
+	d := &settingsDoc{vals: map[string]json.RawMessage{}}
 	if len(bytes.TrimSpace(b)) == 0 {
 		return d, nil
 	}
@@ -182,9 +186,51 @@ func readSettings(file string) (*settingsDoc, error) {
 	return d, nil
 }
 
-// writeSettings backs the file up (settings.json.agents-deck.bak), then
-// writes the new one in its place in one step, with the old file's mode.
+// hasDeckLine: the settings file b holds the deck's status line.
+func hasDeckLine(b []byte) bool {
+	d, err := parseSettings("", b)
+	if err != nil {
+		return false
+	}
+	cur, ok := d.get("statusLine")
+	return ok && IsDeckStatusLine(commandOf(cur))
+}
+
+// same: two documents have the same keys, in the same order, with the same
+// values.
+func (d *settingsDoc) same(o *settingsDoc) bool {
+	if len(d.keys) != len(o.keys) {
+		return false
+	}
+	for i, k := range d.keys {
+		if o.keys[i] != k || !bytes.Equal(compact(d.vals[k]), compact(o.vals[k])) {
+			return false
+		}
+	}
+	return true
+}
+
+// backupPath is the copy of an account's settings.json from before the deck
+// first changed it.
+func backupPath(file string) string { return file + ".agents-deck.bak" }
+
+// writeSettings writes the new file in place of the old one in one step,
+// with the old file's mode. The first time, the old file is kept as
+// settings.json.agents-deck.bak: that copy is the user's own file, so it is
+// never replaced later (by a file holding the deck's status line, say). When
+// d is that copy again (the deck's status line taken out and nothing else
+// changed since), the copy's bytes go back as they were.
 func writeSettings(file string, d *settingsDoc) error {
+	bak := backupPath(file)
+	if b, err := os.ReadFile(bak); err == nil {
+		if orig, err := parseSettings(bak, b); err == nil && orig.same(d) {
+			mode := os.FileMode(0o600)
+			if fi, err := os.Stat(file); err == nil {
+				mode = fi.Mode().Perm()
+			}
+			return writeAtomic(file, b, mode)
+		}
+	}
 	var buf bytes.Buffer
 	buf.WriteString("{")
 	for i, k := range d.keys {
@@ -210,8 +256,10 @@ func writeSettings(file string, d *settingsDoc) error {
 		if fi, err := os.Stat(file); err == nil {
 			mode = fi.Mode().Perm()
 		}
-		if err := writeAtomic(file+".agents-deck.bak", old, mode); err != nil {
-			return err
+		if _, err := os.Stat(bak); os.IsNotExist(err) && !hasDeckLine(old) {
+			if err := writeAtomic(bak, old, mode); err != nil {
+				return err
+			}
 		}
 	}
 	return writeAtomic(file, buf.Bytes(), mode)

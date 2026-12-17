@@ -1,7 +1,9 @@
 package daemon
 
 import (
+	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
@@ -58,5 +60,67 @@ func TestLimitsOnState(t *testing.T) {
 	}
 	if got := snap.Agents[0].OutUntil; got.Unix() != resets {
 		t.Errorf("the work agent is out until %d, got %v", resets, got)
+	}
+}
+
+// B5: a test deck (its own data folder) turning on "Report usage from every
+// Claude session" writes only its own accounts' folders, never ~/.claude.
+func TestUsageEverySessionOnATestDeckLeavesHomeAlone(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("AGENTSTERM_HOME", filepath.Join(home, "deck-test", "data"))
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	real := filepath.Join(home, ".claude")
+	one, two := filepath.Join(home, "deck-test", "claude"), filepath.Join(home, "deck-test", "claude2")
+	for _, d := range []string{real, one, two} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	orig := []byte(`{"model": "opus"}`)
+	if err := os.WriteFile(filepath.Join(real, "settings.json"), orig, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.Save([]accounts.Account{{Name: "e2e", Dir: one, Color: "sky"}, {Name: "e2e2", Dir: two, Color: "yellow"}}, "e2e"); err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{Agentctl: "/opt/deck-test/agentctl"}
+	if err := d.UsageEverySession(true); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{one, two} {
+		if b, _ := os.ReadFile(filepath.Join(dir, "settings.json")); !claude.IsDeckStatusLine(string(b)) {
+			t.Errorf("%s: no deck status line:\n%s", dir, b)
+		}
+	}
+	if err := d.UsageEverySession(false); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(real, "settings.json")); string(b) != string(orig) {
+		t.Errorf("~/.claude/settings.json changed:\n%s", b)
+	}
+	if _, err := os.Stat(filepath.Join(real, "settings.json.agents-deck.bak")); err == nil {
+		t.Error("a backup was made in ~/.claude")
+	}
+}
+
+func TestUsageDirs(t *testing.T) {
+	home := "/home/robin/.claude"
+	list := []accounts.Account{{Name: "home", Dir: home}, {Name: "work", Dir: "/home/robin/.claude-work"}}
+	for _, c := range []struct {
+		name      string
+		separate  bool
+		configDir string
+		want      []string
+	}{
+		{"the real deck: home and every account", false, "", []string{home, "/home/robin/.claude-work"}},
+		{"the real deck with CLAUDE_CONFIG_DIR", false, "/srv/claude", []string{home, "/srv/claude", "/home/robin/.claude-work"}},
+		{"a test deck: never home, even as an account", true, "", []string{"/home/robin/.claude-work"}},
+		{"a test deck with its own CLAUDE_CONFIG_DIR", true, "/home/robin/deck-test/claude", []string{"/home/robin/deck-test/claude", "/home/robin/.claude-work"}},
+		{"a test deck whose CLAUDE_CONFIG_DIR is home", true, home + "/", []string{"/home/robin/.claude-work"}},
+	} {
+		if got := usageDirs(c.separate, c.configDir, home, list); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
 	}
 }
