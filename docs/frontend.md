@@ -202,7 +202,7 @@ file, and the port becomes a translation, not a redesign.
 
 ```
 backend/internal/infrastructure/httpserver/web/static/
-  tokens/     tokens.css
+  tokens/     tokens.css (generated), base.css (the fonts, the reset, the body, the type)
   lib/deck/   deck-core.js, pets.js, pet-poses.js (the art layer)
   lib/map/    map.js, map-router.js
   data/       client.js (the one fetch), events.js (the event streams), queries.js, commands.js
@@ -218,11 +218,15 @@ the sidebar and the agent's page) and what it needs: `atoms/` (`dom.js`, the DOM
 `data/`: `client.js` sends them (and tells the page when the service stops answering or the session
 ends), `queries.js` holds the reads, `commands.js` the writes, and `events.js` the two event streams
 (`/v1/events`: state, traffic, map; `/admin/v1/events`: system, telegram, job), which the page
-subscribes to. The art is still at the top of `static/` (`deck-core.js`, `pets.js`, `pet-poses.js`),
-and so is the rest of the page in `settings.js`, which imports the moved files. They
-load as native ES modules (`<script type="module">`), served as `text/javascript` under the
-dashboard's CSP; a component's stylesheet (`organisms/AgentDetails.css`) is linked from
-`settings.html` after `settings.css`, since the CSP allows no style element.
+subscribes to. `pages/KitPage.js` is the kit (see "Proof for UI pull requests"). The art is still at
+the top of `static/` (`deck-core.js`, `pets.js`, `pet-poses.js`), and so is the rest of the page in
+`settings.js`, which imports the moved files. They load as native ES modules
+(`<script type="module">`), served as `text/javascript` under the dashboard's CSP.
+
+`settings.html` links the stylesheets in this order, since the CSP allows no style element:
+`tokens/tokens.css` (the custom properties), `tokens/base.css` (the fonts, the reset, the body and
+the type every page uses), `settings.css` (the rest of the page), then each component's own
+(`organisms/AgentDetails.css`, `pages/KitPage.css`).
 
 | rule | plain JS now | React later |
 |---|---|---|
@@ -247,8 +251,8 @@ in click handlers), and the part the React port needs to be mechanical.
 `clients/tokens/tokens.json` is the one place a token's value is written: colours, font faces, and the
 sizes and spacing the stacks name today. `gentokens` writes it into both stacks:
 
-- the `:root` block of the dashboard's `settings.css`, between the `gentokens: begin` and
-  `gentokens: end` comments (a token with `css`);
+- the dashboard's `static/tokens/tokens.css`, a `:root` block with one custom property per token
+  with `css`;
 - `clients/flutter/agents_ui/lib/src/tokens/deck_tokens.dart`, the `DeckTokens` class (a token with
   `dart`). `DeckType` (the type styles, `tokens/deck_type.dart`), `DeckHud` and `PageColors` point at
   it, and so does every colour outside `tokens/` and the art.
@@ -259,13 +263,16 @@ To change a token, edit `tokens.json`, then run:
 cd backend && go run ./cmd/gentokens
 ```
 
-Never edit the generated parts by hand: a Go test (`backend/cmd/gentokens`) runs the generator in memory
+Never edit the generated files by hand: a Go test (`backend/cmd/gentokens`) runs the generator in memory
 and fails when the committed files differ from what it gives. Where the web and Flutter differ today,
 each stack keeps its value under its own name (`face-label-web` and `face-label-flutter`, for example),
 and the `mismatches` list in `tokens.json` says what differs. A design board settles them, and one
 `look: tokens` pull request applies its values before the first release candidate.
 
-Component CSS files use the custom properties (`var(--ink)`), never a new colour written as a number.
+CSS files use the custom properties (`var(--ink)`), never a new colour written as a number. A colour
+that equals a token exactly is always written as the token: `TestColoursUseTokens` fails otherwise.
+The colours no token has yet (a token at another opacity, the map's light wall, a few greys) stay as
+numbers until the `look: tokens` pull request gives them tokens.
 
 ## The guards
 
@@ -334,7 +341,9 @@ each script and stylesheet is served with its content type and the CSP.
   `test/failures/` (not committed).
 - **The kit golden** (`test/goldens/kit.png`) draws every reusable widget of the deck UI package once,
   outside any screen. A move that changes one widget shows there even when no screen golden covers it.
-  A new reusable widget gets a place in the kit.
+  A new reusable widget gets a place in the kit. The web has the same: `#kit` (`pages/KitPage.js`,
+  not in the sidebar) draws every atom and molecule once with fixed values, and the screenshot tests
+  shoot it at the three sizes. A new atom or molecule gets a place there.
 - **Screenshots come from the demo deck only**: `agentctl serve --demo` in a fresh data folder, never a
   real deck or real sessions.
 - Run `flutter analyze && flutter test` in both Flutter packages, and `go vet ./... && go test ./...` in
@@ -344,7 +353,7 @@ each script and stylesheet is served with its content type and the CSP.
 
 `clients/web/e2e/dashboard.spec.mjs` shoots every view of the dashboard: each page in the sidebar, Start
 an agent, a board's page, setting up a new board, the agent sidebar, the agent's page, the pet view, the
-panel view, and the map with and without the sidebar. Each at three sizes: 1440 and 1024 wide, and the
+panel view, the map with and without the sidebar, and the kit (`#kit`). Each at three sizes: 1440 and 1024 wide, and the
 menu bar app's Settings window (960 by 660, the page as it shows in the app). The `web` job in CI
 compares them with `clients/web/e2e/baselines`, and not one pixel may differ.
 

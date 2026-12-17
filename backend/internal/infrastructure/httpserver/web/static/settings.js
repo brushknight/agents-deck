@@ -14,6 +14,7 @@ import { acctColor } from './atoms/swatch.js';
 import { plural, cap } from './rules/words.js';
 import { ago, whenText } from './rules/time.js';
 import { AgentDetails } from './organisms/AgentDetails.js';
+import { KitPage } from './pages/KitPage.js';
 import { onClient, api } from './data/client.js'; // api: the map's own writes (map.js) until it moves (UB11)
 import * as queries from './data/queries.js';
 import * as commands from './data/commands.js';
@@ -450,7 +451,7 @@ function showSystem(sys) {
 // waiting, and the service.
 function drawTop() {
   const bar = $('#topbar');
-  const show = !!S.page && !['home', 'agent', 'start'].includes(S.page);
+  const show = !!S.page && !['home', 'agent', 'start', 'kit'].includes(S.page);
   bar.hidden = !show;
   if (!show) return;
   const sys = S.system || {};
@@ -4438,6 +4439,7 @@ const DRAW = {
   home: ['home-body', drawHome], map: ['map-body', drawMap], agent: ['agent-body', drawAgent], start: ['start-body', drawStart], general: ['general-body', drawGeneral], agents: ['agents-body', drawAgents], telegram: ['telegram-body', drawTelegram], boards: ['boards-body', drawBoards],
   board: ['board-body', drawBoard], newboard: ['newboard-body', drawNewBoard], flash: ['newboard-body', drawFlash], network: ['network-body', drawNetwork],
   updates: ['updates-body', drawUpdates], troubleshoot: ['troubleshoot-body', drawTroubleshoot], about: ['about-body', drawAbout],
+  kit: ['kit-body', () => KitPage().el],
 };
 
 // draw redraws the open page. The timer's redraw (force false) leaves a page
@@ -4477,6 +4479,7 @@ function parseHash() {
   if (page === 'start') return ['start', arg];
   if (page === 'agents') return ['agents', arg];
   if (page === 'help') return ['troubleshoot', ''];
+  if (page === 'kit') return ['kit', '']; // every atom and molecule (pages/KitPage.js); not in the sidebar
   if (page === 'boards') return ['boards', arg];
   return [PAGES.includes(page) ? page : 'home', ''];
 }
@@ -4550,7 +4553,7 @@ async function refresh(force) {
   }
   showSystem(sys);
   const busyUI = (page === 'telegram' && (S.tg.menu || S.tg.checking)) || S.open.wifi || S.open.rename || S.open.project || S.pairing || S.confirmLoginOff || (S.mcpNew && !S.mcpNew.token);
-  if (!force && (busyUI || ['general', 'about'].includes(page))) return;
+  if (!force && (busyUI || ['general', 'about', 'kit'].includes(page))) return;
   await loadAll(...needs(page), ...extras(page));
   if (page === 'agents') await loadToday();
   if (page !== S.page) return;

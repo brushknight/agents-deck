@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -63,12 +64,19 @@ func TestPagesAndFilesServed(t *testing.T) {
 		}
 		return nil
 	})
-	css, _ := fs.ReadFile(web.Static(), "settings.css")
-	for _, m := range regexp.MustCompile(`url\("\./([^"]+)"\)`).FindAllStringSubmatch(string(css), -1) {
-		if _, err := fs.Stat(web.Static(), m[1]); err != nil {
-			t.Errorf("settings.css names %s: %v", m[1], err)
+	// Each stylesheet names its fonts relative to its own folder.
+	_ = fs.WalkDir(web.Static(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".css") {
+			return err
 		}
-	}
+		css, _ := fs.ReadFile(web.Static(), p)
+		for _, m := range regexp.MustCompile(`url\("([^"]+)"\)`).FindAllStringSubmatch(string(css), -1) {
+			if _, err := fs.Stat(web.Static(), path.Join(path.Dir(p), m[1])); err != nil {
+				t.Errorf("%s names %s: %v", p, m[1], err)
+			}
+		}
+		return nil
+	})
 	if c := get(t, h, "/fixture.json").Code; c != 404 {
 		t.Errorf("fixture.json: %d", c)
 	}
@@ -186,4 +194,45 @@ func TestNoInlineStyleAttributes(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The tokens come first: settings.html links tokens.css, then the base
+// rules and fonts, then the page's own stylesheet. A colour that equals a
+// token exactly is written as the token's custom property, in every
+// stylesheet but tokens.css itself (docs/frontend.md, "Design tokens").
+func TestColoursUseTokens(t *testing.T) {
+	html, _ := fs.ReadFile(web.Static(), "settings.html")
+	sheets := regexp.MustCompile(`<link rel="stylesheet" href="\./([^"]+)">`).FindAllStringSubmatch(string(html), -1)
+	want := []string{"tokens/tokens.css", "tokens/base.css", "settings.css"}
+	for i, w := range want {
+		if i >= len(sheets) || sheets[i][1] != w {
+			t.Fatalf("settings.html: stylesheet %d is not %s (the order: %v, then the components')", i+1, w, want)
+		}
+	}
+	tokens, err := fs.ReadFile(web.Static(), "tokens/tokens.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byValue := map[string]string{}
+	for _, m := range regexp.MustCompile(`(?m)^\s*(--[a-z0-9-]+):\s*(#[0-9A-Fa-f]{6})\s*;`).FindAllStringSubmatch(string(tokens), -1) {
+		byValue[strings.ToUpper(m[2])] = m[1]
+	}
+	if len(byValue) < 20 {
+		t.Fatalf("tokens.css has %d colours", len(byValue))
+	}
+	hex := regexp.MustCompile(`#[0-9A-Fa-f]{6}\b`)
+	_ = fs.WalkDir(web.Static(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".css") || p == "tokens/tokens.css" {
+			return err
+		}
+		css, _ := fs.ReadFile(web.Static(), p)
+		for i, line := range strings.Split(string(css), "\n") {
+			for _, c := range hex.FindAllString(line, -1) {
+				if name, ok := byValue[strings.ToUpper(c)]; ok {
+					t.Errorf("%s:%d writes %s: use var(%s)", p, i+1, c, name)
+				}
+			}
+		}
+		return nil
+	})
 }

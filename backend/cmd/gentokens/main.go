@@ -1,7 +1,7 @@
 // Command gentokens writes the deck's design tokens from
-// clients/tokens/tokens.json into the two places that use them: the :root
-// block of the web dashboard's settings.css (between its marker comments)
-// and clients/flutter/agents_ui/lib/src/tokens/deck_tokens.dart.
+// clients/tokens/tokens.json into the two places that use them: the web
+// dashboard's tokens/tokens.css (its :root block of custom properties) and
+// clients/flutter/agents_ui/lib/src/tokens/deck_tokens.dart.
 //
 // Run it from backend/ after editing tokens.json:
 //
@@ -78,11 +78,7 @@ func generateAt(root string) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	css, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(cssPath)))
-	if err != nil {
-		return nil, err
-	}
-	return generate(tokens, css)
+	return generate(tokens)
 }
 
 // findRoot walks up from the working directory to the folder that holds
