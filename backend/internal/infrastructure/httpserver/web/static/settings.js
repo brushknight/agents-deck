@@ -9,7 +9,7 @@ import { h, sv, put, svgNode } from './atoms/dom.js';
 import { icon } from './atoms/icon.js';
 import { setSprite, petNode, setPet as drawPet } from './atoms/sprite.js';
 import { LimitRow } from './molecules/LimitRow.js';
-import { TOOL_NAMES, agentName, askOf } from './rules/agent.js';
+import { TOOL_NAMES, agentName, askOf, asksYou } from './rules/agent.js';
 import { acctColor } from './atoms/swatch.js';
 import { plural, cap } from './rules/words.js';
 import { ago, whenText } from './rules/time.js';
@@ -423,7 +423,6 @@ function firstError(page) {
 // ---- the chrome: counts in the sidebar and the bar on top ------------------------------------
 
 const agentsList = () => S.state?.agents || [];
-const needsYou = (a) => a.status === 'waiting' || a.status === 'error';
 const boardsWaiting = (sys) => (sys?.boards?.pending || 0) + (sys?.ports?.new || 0);
 const appUpdate = (u) => !!u && ['ready', 'available'].includes(u.state);
 const updatesReady = (sys) => (appUpdate(sys?.update) ? 1 : 0) + (sys?.firmware_updates || 0);
@@ -439,7 +438,7 @@ function showSystem(sys) {
   if (!sys) return;
   S.system = sys;
   setConn(connOK);
-  const tg = tgNeedCount(), agents = agentsList().filter(needsYou).length, need = agents + tg;
+  const tg = tgNeedCount(), agents = agentsList().filter(asksYou).length, need = agents + tg;
   badge('#n-home', need, tg ? `${plural(need, 'thing')} need${need === 1 ? 's' : ''} you` : `${plural(need, 'agent')} need${need === 1 ? 's' : ''} you`);
   const w = boardsWaiting(sys);
   badge('#n-boards', w, `${plural(w, 'board')} waiting`);
@@ -456,7 +455,7 @@ function drawTop() {
   bar.hidden = !show;
   if (!show) return;
   const sys = S.system || {};
-  const need = agentsList().filter(needsYou).length + tgNeedCount();
+  const need = agentsList().filter(asksYou).length + tgNeedCount();
   const cell = (n, words, href, hot, title) => h('a', { class: hot ? 'hotc' : '', href, title }, h('b', {}, String(n)), h('span', {}, words));
   const c = cpuOf();
   // The CPU cell stays short ("92% CPU"), so the status fits at 1024 px;
@@ -1150,7 +1149,7 @@ function usageSec() {
 
 function summaryStrip() {
   const sys = S.system || {};
-  const need = agentsList().filter(needsYou).length;
+  const need = agentsList().filter(asksYou).length;
   const u = S.update || {};
   const nUpd = (appUpdate(u) && S.laterUpdate !== u.version ? 1 : 0) + (sys.firmware_updates || 0);
   const nBoards = boardsWaiting(sys);
@@ -1158,7 +1157,7 @@ function summaryStrip() {
   const c = cpuOf();
   return h('nav', { class: `strip${c ? ' cpu' : ''}`, 'aria-label': 'Summary' },
     c ? h('a', { href: '#agents/cpu', class: c.busy ? 'hotc' : '' }, h('span', { class: 'n' }, pct(c.percent)), h('span', { class: 'l' }, 'CPU', h('br'), cpuSecond(c))) : null,
-    h('a', { href: need ? `#home/${encodeURIComponent(agentsList().find(needsYou).id)}` : '#home', class: need ? 'hotc' : '' }, h('span', { class: 'n' }, String(need)), h('span', { class: 'l' }, need === 1 ? 'agent' : 'agents', h('br'), need === 1 ? 'needs you' : 'need you')),
+    h('a', { href: need ? `#home/${encodeURIComponent(agentsList().find(asksYou).id)}` : '#home', class: need ? 'hotc' : '' }, h('span', { class: 'n' }, String(need)), h('span', { class: 'l' }, need === 1 ? 'agent' : 'agents', h('br'), need === 1 ? 'needs you' : 'need you')),
     h('a', { href: '#updates', onclick: nUpd && S.page === 'home' ? jump('ready') : null }, h('span', { class: 'n' }, String(nUpd)), h('span', { class: 'l' }, nUpd === 1 ? 'update' : 'updates', h('br'), 'ready')),
     h('a', { href: '#boards' }, h('span', { class: 'n' }, String(nBoards)), h('span', { class: 'l' }, nBoards === 1 ? 'board' : 'boards', h('br'), 'waiting')),
     h('a', { class: 'st', href: '#troubleshoot' },
@@ -1213,7 +1212,7 @@ function fillDeck() {
     const onPage = agentsList().filter((a) => Math.floor((a.slot ?? 0) / SPOTS) === S.deckPage).length;
     const pageBtns = [];
     for (let p = 0; p < pages + (onPage === SPOTS && S.deckPage === pages - 1 ? 1 : 0); p++) {
-      const hot = agentsList().some((a) => needsYou(a) && Math.floor((a.slot ?? 0) / SPOTS) === p);
+      const hot = agentsList().some((a) => asksYou(a) && Math.floor((a.slot ?? 0) / SPOTS) === p);
       pageBtns.push(h('button', { type: 'button', class: `pg${hot ? ' hot' : ''}`, 'aria-current': p === S.deckPage ? 'page' : null, 'aria-label': `Page ${p + 1}${hot ? ', an agent there needs you' : ''}`,
         onclick: () => goPage(p) }, String(p + 1)));
     }
@@ -1224,7 +1223,7 @@ function fillDeck() {
   put(deck.strip, summaryStrip(), cpuBlock(), lost.length ? h('div', { class: 'blk lostbar' }, h('div', { class: 'row thin' },
     h('span', { class: 'txt grow' }, `${lost.length === 1 ? 'One agent was' : `${say(lost.length)} agents were`} lost with tmux. Restore brings ${lost.length === 1 ? 'it' : 'them'} back where ${lost.length === 1 ? 'it' : 'they'} stopped.`),
     btn('Restore all', (e) => busy(e.currentTarget, async () => { await commands.restoreAll(); await load('state'); updateDeck(); }, 'Restoring'), 'p', { 'data-k': 'restore-all' }))) : null);
-  const need = agentsList().filter(needsYou);
+  const need = agentsList().filter(asksYou);
   const tgn = tgNeeds();
   const ready = readyRows();
   const needsSec = h('section', { class: 'sec', id: 'needs' }, h('div', { class: 'rule' }, h('h2', {}, 'Needs you')),
@@ -1263,7 +1262,7 @@ function pageArrows(btns, count, min = 0) {
 // hungry, each in the spot the service gave it (attentionSlot), or in deck
 // order from a service that gives none.
 const NEEDS = -1;
-const onNeedsYou = (a) => ['starting', 'running', 'waiting'].includes(a.status) || hungry(a);
+const onNeedsYouScreen = (a) => ['starting', 'running', 'waiting'].includes(a.status) || hungry(a);
 function needsYouSpots() {
   const spots = Array(SPOTS).fill(null);
   let placed = 0;
@@ -1271,7 +1270,7 @@ function needsYouSpots() {
     const s = a.attentionSlot || 0;
     if (s >= 1 && s <= SPOTS && !spots[s - 1]) { spots[s - 1] = a; placed++; }
   }
-  const wanting = bySlot().filter(onNeedsYou);
+  const wanting = bySlot().filter(onNeedsYouScreen);
   if (!placed && wanting.length) {
     wanting.slice(0, SPOTS).forEach((a, i) => { spots[i] = a; });
     return { spots, count: wanting.length };
@@ -1291,7 +1290,7 @@ function panelPager() {
   const btns = [h('button', { type: 'button', class: 'pg ny', 'aria-current': cur === NEEDS ? 'page' : null, 'aria-label': `Needs you: ${count} ${count === 1 ? 'agent' : 'agents'} (←)`,
     title: 'Needs you: the agents at work, asking you or hungry', onclick: () => goPage(NEEDS) }, cur === NEEDS ? '' : String(count))];
   for (let p = 0; p < pages; p++) {
-    const hot = agentsList().some((a) => needsYou(a) && Math.floor((a.slot ?? 0) / SPOTS) === p);
+    const hot = agentsList().some((a) => asksYou(a) && Math.floor((a.slot ?? 0) / SPOTS) === p);
     btns.push(h('button', { type: 'button', class: `pg${hot ? ' hot' : ''}`, 'aria-current': p === cur ? 'page' : null, 'aria-label': `Page ${p + 1}`, onclick: () => goPage(p) }, String(p + 1)));
   }
   return pageArrows(btns, pages, NEEDS);
@@ -1300,7 +1299,7 @@ function panelPager() {
 // many agents, how many wait for you and how many run.
 function panelHead() {
   const all = agentsList();
-  const wait = all.filter(needsYou).length, run = all.filter((a) => a.status === 'running').length;
+  const wait = all.filter(asksYou).length, run = all.filter((a) => a.status === 'running').length;
   return h('div', { class: 'pvhead mono' }, h('span', { class: 'pvface' }, critter({ pose: 'hi', body: '#FF4D00', cut: '#000' })), h('span', {}, `×${all.length}`),
     (S.deckPage || 0) === NEEDS ? h('span', { class: 'acc' }, ' · needs you') : null, h('span', { class: 'sp' }),
     wait ? h('span', { class: 'acc' }, `${wait} wait`) : null, wait && run ? ' · ' : null, run ? h('span', { class: 'acc' }, `${run} run`) : null);
@@ -1509,7 +1508,7 @@ function fillAgent() {
     h('span', { class: 'sub' }, `${i + 1} of ${list.length}${a.status === 'waiting' ? ' waiting' : ''}`),
     list.length > 1 ? nav(1, 'Next agent', 'M9.5 5.5L16 12l-6.5 6.5') : null);
   const page = Math.floor((a.slot ?? 0) / SPOTS);
-  const others = agentsList().filter((x) => needsYou(x) && x.id !== a.id);
+  const others = agentsList().filter((x) => asksYou(x) && x.id !== a.id);
   put(agentView.side, h('span', { class: 'kl' }, 'The deck'), miniDeck(page, a.id),
     others.length ? h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, a.status === 'waiting' ? 'Next waiting' : 'Needs you')), h('div', { class: 'qlist' }, others.slice(0, 4).map(qrow))) : null);
   const props = detailsProps(a, true);

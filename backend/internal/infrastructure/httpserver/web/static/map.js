@@ -6,6 +6,7 @@
 // Nothing is drawn while nothing changes.
 
 import { T, GRID, R0, TAG_H, mkPipe, Grid, gapOf, route, mark, pipeRouter } from './map-router.js';
+import { mapWord } from './rules/words.js';
 
 /**
  * A spot on the map, in map units.
@@ -673,20 +674,21 @@ const TIP = {
 /** tipLook: the design's state and line for an agent, from GET /v1/state. @param {DeckAgent} a @returns {TipLook} */
 function tipLook(a) {
   const first = (s) => String(s || '').split('\n')[0].trim();
+  const { state, word } = mapWord(a);
   if (a.status === 'running') {
     const act = a.activity || {};
-    return { state: 'working', word: 'working', icon: 'term', line: first(act.detail) || String(act.tool || 'thinking').toLowerCase(), cls: 'tp-cmd' };
+    return { state, word, icon: 'term', line: first(act.detail) || String(act.tool || 'thinking').toLowerCase(), cls: 'tp-cmd' };
   }
   if (a.status === 'waiting') {
     const w = a.waiting || {};
     // A permission: its question, then what it asks about ("Run this command? make deploy").
     const q = w.kind === 'permission' ? [first(w.title), first(w.detail)].filter(Boolean).join(' ')
       : w.kind === 'question' ? first(w.detail) || first(w.title) : first(w.title) || first(w.detail);
-    return { state: 'waiting', word: 'waiting', icon: 'ask', line: q.charAt(0).toUpperCase() + q.slice(1), cls: 'tp-ask' };
+    return { state, word, icon: 'ask', line: q.charAt(0).toUpperCase() + q.slice(1), cls: 'tp-ask' };
   }
-  if (a.status === 'error') return { state: 'error', word: 'error', icon: 'term', line: first(a.error?.message), cls: 'tp-bad' };
-  if (a.status === 'idle' && a.unseen) return { state: 'check', word: 'check', icon: 'answer', line: first(a.lastAnswer), cls: '' };
-  return { state: 'idle', word: a.status === 'starting' ? 'starting' : 'idle', icon: 'prompt', line: first(a.lastPrompt), cls: '' };
+  if (a.status === 'error') return { state, word, icon: 'term', line: first(a.error?.message), cls: 'tp-bad' };
+  if (state === 'check') return { state, word, icon: 'answer', line: first(a.lastAnswer), cls: '' };
+  return { state, word, icon: 'prompt', line: first(a.lastPrompt), cls: '' };
 }
 
 /** @param {string} paths @param {number} s @param {string} [attrs] */
