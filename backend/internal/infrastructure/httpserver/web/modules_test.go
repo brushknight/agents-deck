@@ -230,4 +230,16 @@ func TestLayers(t *testing.T) {
 			t.Errorf("settings.js still has %s: the agent details are organisms/AgentDetails.js", gone)
 		}
 	}
+	// One shell: the menu, the frame, the toasts, "session ended" and the
+	// routes are in templates/ and pages/router.js; the page drives them.
+	for gone, owner := range map[string]string{
+		"function parseHash": "pages/router.js", "const DRAW": "pages/router.js (router.add)", "const NAV": "pages/router.js (router.add)",
+		"function badge": "templates/Sidebar.js", ".nav a": "templates/Sidebar.js", "#fold": "templates/Sidebar.js", "#foot": "templates/Sidebar.js",
+		"#topbar": "templates/PageFrame.js", "#banner": "templates/PageFrame.js", "#config-banner": "templates/PageFrame.js", ".page > section": "templates/PageFrame.js",
+		"toastTimer": "templates/Toasts.js", "#expired p": "templates/SessionEnded.js",
+	} {
+		if strings.Contains(string(js), gone) {
+			t.Errorf("settings.js still has %s: the shell's part is %s", gone, owner)
+		}
+	}
 }

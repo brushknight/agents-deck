@@ -10,7 +10,7 @@
 # folder never gets a "has no layer" line. In CI,
 # .github/scripts/ui-allowlist-shrinks.sh fails a pull request that adds one.
 
-# Not yet layered: the page and what it draws itself (UB04 to UB14).
+# Not yet layered: the pages' own draw functions (UB05 to UB14).
 settings.js has no layer
 # The map (UB11).
 map-router.js has no layer

@@ -208,7 +208,10 @@ backend/internal/infrastructure/httpserver/web/static/
   data/       client.js (the one fetch), events.js (the event streams), queries.js, commands.js
   rules/      words.js (status words), agent.js (needs you, an agent's words), look.js (its pose),
               levels.js (a pet's stages and levels), clock.js (the server's clock), formats.js, time.js
-  atoms/  molecules/  organisms/  templates/  pages/
+  atoms/  molecules/  organisms/
+  templates/  Sidebar.js (the menu), PageFrame.js (the bar on top, the notices, the sections),
+              Toasts.js, SessionEnded.js ("Your session ended")
+  pages/      router.js (the addresses and the pages), KitPage.js
 ```
 
 What has moved so far: the agent details (`organisms/AgentDetails.js`, the first component, used by
@@ -219,9 +222,24 @@ the sidebar and the agent's page) and what it needs: `atoms/` (`dom.js`, the DOM
 `data/`: `client.js` sends them (and tells the page when the service stops answering or the session
 ends), `queries.js` holds the reads, `commands.js` the writes, and `events.js` the two event streams
 (`/v1/events`: state, traffic, map; `/admin/v1/events`: system, telegram, job), which the page
-subscribes to. `pages/KitPage.js` is the kit (see "Proof for UI pull requests"). The rest of the page
-is still at the top of `static/` in `settings.js` (and the map in `map.js`, `map-router.js`), which
-imports the moved files. They load as native ES modules
+subscribes to. `pages/KitPage.js` is the kit (see "Proof for UI pull requests").
+
+The shell has moved too: the menu (`templates/Sidebar.js`), the column beside it with the bar on top,
+the two notices and the pages' sections (`templates/PageFrame.js`), the toasts (`templates/Toasts.js`)
+and "Your session ended" (`templates/SessionEnded.js`). Their markup stays in `settings.html`, so the
+menu shows before the scripts run: each of these templates takes its element from the page as `el`
+and returns `{ el, update(props) }`, where `update` changes only the props it is given. The router
+(`pages/router.js`) holds the addresses (`parseHash`: what `#board/x` opens) and the pages: each page
+registers with `router.add(name, { body, draw, needs, extras, ... })`, and `router.show` shows its
+section, lights its menu entry and names the window. The pages' own draw functions are still in
+`settings.js` and move out one or two per pull request.
+
+The guard keeps every layered file off the browser beyond the document, the router and the templates
+too: `settings.js` reads and writes the browser for them. It hands the router `location.hash`, listens
+for `hashchange`, and keeps the folded menu in `localStorage`; the templates get plain values.
+
+The rest of the page is still at the top of `static/` in `settings.js` (and the map in `map.js`,
+`map-router.js`), which imports the moved files. They load as native ES modules
 (`<script type="module">`), served as `text/javascript` under the dashboard's CSP.
 
 `settings.html` links the stylesheets in this order, since the CSP allows no style element:
