@@ -54,7 +54,7 @@ one of the concept's names. "(not built)" after an owner means it has no file ye
 | critter sprite | `atoms/sprite.js` | `ui:atoms/critter_sprite.dart` | `CritterSprite` | Pets-Page |
 | pet sprite | `atoms/sprite.js` | `ui:atoms/pet_sprite.dart` | `PetSprite` | Pets-Page |
 | pet hearts | `atoms/Hearts.js` | `ui:atoms/pet_hearts.dart` | `PetHearts, Hearts` | Pets-Page |
-| hatching (a ready egg hatches) | none yet | `ui:molecules/pet_hatcher.dart` | `PetHatcher` | Pets-Page |
+| hatching (a ready egg hatches) | `pages/hatching.js` `Hatching` | `ui:molecules/pet_hatcher.dart` | `PetHatcher` | Pets-Page |
 | clock (HH:MM) | none | `ui:atoms/hud_clock.dart` | `HudClock` | AppMapV4-home |
 | add a session | none yet | `ui:organisms/live_picker.dart` | `LivePicker` | |
 | service status line | `templates/AppShell.js` | `menubar:organisms/status_line.dart` | `StatusLine` | AppMapV4-home |
@@ -99,7 +99,7 @@ UD01 to UD05). Line numbers are from that day; both columns are kept up to date 
 
 | concept | web today (`settings.js` unless named) | Flutter today (`lib/src/`) | same stack |
 |---|---|---|---|
-| agent details | `organisms/AgentDetails.js` `AgentDetails` (UD01: the sidebar and the page, narrow and wide) | `organisms/agent_details.dart` `AgentDetail` (UD02: the pets layout; with no pet the critter stands in) | once |
+| agent details | `organisms/AgentDetails.js` `AgentDetails` (UD01: the sidebar and the page, narrow and wide; UB12: `templates/AgentSidebar.js` and `pages/AgentPage.js` draw it) | `organisms/agent_details.dart` `AgentDetail` (UD02: the pets layout; with no pet the critter stands in) | once |
 | prompt panel | inside `organisms/AgentDetails.js`; the field is `molecules/PromptBox.js` | `organisms/prompt_panel.dart` `PromptPanel` | once |
 | answer options | inside `organisms/AgentDetails.js` | `molecules/answer_option.dart` `AnswerOption`, `AnswerList` | once |
 | agent tile | `organisms/AgentTile.js` `AgentTile` (deck, panel, map); `organisms/MiniDeck.js` cells; the free cell in `organisms/DeckGrid.js` | `organisms/agent_tile.dart` `AgentTile` | **twice** in web (`MiniDeck`) |
@@ -108,10 +108,10 @@ UD01 to UD05). Line numbers are from that day; both columns are kept up to date 
 | needs you (the rule) | `rules/agent.js` `asksYou` (waiting or error: the orange count), `onNeedsYouScreen` (the grid); `testdata/ui/needs-you.json` checks both | `rules/needs_you.dart` `onNeedsYou`, `NeedsYou` (UF02) | once in web, a name for each rule |
 | needs you screen | `pages/HomePage.js` (Panel view: `templates/PanelLayout.js`, `organisms/DeckGrid.js`, `PageBars.js`) and the side column (`organisms/NeedsYouList.js`) | `organisms/needs_you_grid.dart` `AttentionScreen` | once |
 | queue | `molecules/QueueList.js` `QueueList` | not built | once |
-| segmented bar | `meterEl` in `molecules/LimitRow.js`, the context ticks in `molecules/AgentNumbers.js`, `barFill` :2122 | `atoms/segment_bar.dart` `SegmentBar` (UD04: the context, a usage window, and `SegmentBar.ticks`; `TickBar` stays as its old name for the desk panel) | **three** in web |
-| level bar | `barFill` :2122 | `molecules/level_bar.dart` `LevelBar` | once |
+| segmented bar | `meterEl` in `molecules/LimitRow.js`, the context ticks in `molecules/AgentNumbers.js`, `barFill` in `organisms/PetView.js` | `atoms/segment_bar.dart` `SegmentBar` (UD04: the context, a usage window, and `SegmentBar.ticks`; `TickBar` stays as its old name for the desk panel) | **three** in web |
+| level bar | `barFill` in `organisms/PetView.js` | `molecules/level_bar.dart` `LevelBar` | once |
 | hat picker | `organisms/HatPicker.js` `HatPicker` | `organisms/hat_picker.dart` `HatPicker` | once |
-| pet view | `fillPet` :2047 | `organisms/pet_view.dart` `PetView` | once ("What growing unlocks" is Flutter only) |
+| pet view | `organisms/PetView.js` `PetView` (UB12: in `templates/AgentSidebar.js`), its hearts `atoms/Hearts.js` | `organisms/pet_view.dart` `PetView` | once ("What growing unlocks" is Flutter only) |
 | subagent rows | inside `organisms/AgentDetails.js` | `molecules/subagent_rows.dart` `SubagentRows` | once |
 | usage | `molecules/LimitRow.js` `LimitRow`, `organisms/UsageCorner.js` | `organisms/usage_corner.dart` `UsageCorner`, `molecules/usage_row.dart` `UsageContextRow`, `UsageOutLine` (which window each shows: `rules/usage.dart`) | once |
 | back button | links in each page | `atoms/back_button.dart` `CardBackButton` (the only one: Flutter has no other back button to merge) | once |

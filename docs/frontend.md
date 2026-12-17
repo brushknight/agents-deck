@@ -221,11 +221,13 @@ backend/internal/infrastructure/httpserver/web/static/
               idle agent's colours at half chroma)
   atoms/  molecules/  organisms/
   templates/  Sidebar.js (the menu), PageFrame.js (the bar on top, the notices, the sections),
-              Toasts.js, SessionEnded.js ("Your session ended"), PanelLayout.js (Panel view)
+              Toasts.js, SessionEnded.js ("Your session ended"), PanelLayout.js (Panel view),
+              AgentSidebar.js (an agent beside Home and the map)
   pages/      router.js (the addresses and the pages), HomePage.js (Home and Panel view), KitPage.js,
               GeneralPage.js, UpdatesPage.js, TroubleshootPage.js, AboutPage.js, AgentsPage.js,
               StartPage.js, TelegramPage.js, NetworkPage.js, BoardsPage.js, BoardPage.js,
-              NewBoardPage.js, FlashPage.js, MapPage.js
+              NewBoardPage.js, FlashPage.js, MapPage.js, AgentPage.js (an agent's page),
+              hatching.js (a ready egg hatching while you look)
 ```
 
 What has moved so far: the agent details (`organisms/AgentDetails.js`, the first component, used by
@@ -320,6 +322,20 @@ with `sv`, never from a string), half chroma on an element `atoms/halfTint.js`, 
 map paints is in `art/mapArt.js`. What needs the browser stays in `settings.js` and goes in as one
 argument: the address (`go`), the window's pixel ratio and reduced motion (`screen`), and the light
 wall this browser remembers (`prefs`).
+
+The agent's page and the agent sidebar have moved. `pages/AgentPage.js` draws an agent's page
+(`#agent/<id>`): `AgentDetails` wide, the deck in small (`MiniDeck`), "Next waiting" or "Needs you"
+(`NeedsYouList`), the agents before and after, and Telegram here. It also builds what
+`AgentDetails` draws an agent from, for the page and the sidebar alike: the queue (read again when it
+changes), the answers on their way, and the commands, which write through `data/commands.js`.
+`templates/AgentSidebar.js` is the orange column beside Home and over the map: `AgentDetails`
+narrow, and its pet's view (`organisms/PetView.js`, with `atoms/Hearts.js`) widened over the deck.
+`pages/hatching.js` keeps the eggs bursting while you look and asks the service to hatch them. What
+needs the browser stays in `settings.js`: the address (which agent the sidebar shows, opening the pet
+from the page, closing the sidebar, ← → to the agent before or after) and the keyboard listener,
+which hands a digit to the page (`agentPage.key`) or the sidebar. Components hand the page no DOM
+nodes: Send now in the queue (`QueueList`) calls `onRelease()`, which resolves once asked, and marks
+its own button busy until then.
 
 The guard keeps every layered file off the browser beyond the document, the router and the templates
 too: `settings.js` reads and writes the browser for them. It hands the router `location.hash`, listens
