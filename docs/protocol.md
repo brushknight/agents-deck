@@ -230,8 +230,9 @@ each message between two agents. The server keeps where the tiles sit; the page 
   "reachable": true,              // false: its machine is out of reach, this is its last known state (show it grey);
                                   // always true for this machine's own agents
   "stuck": false,                 // working or waiting with no status change for "stuck after" (30 min by
-                                  // default; stuckAfterMinutes in /admin/v1/settings). Another machine's agent
-                                  // comes with its own machine's answer
+                                  // default; stuckAfterMinutes in /admin/v1/settings). Never for a tool whose
+                                  // turns the deck can't see (Codex or a shell it started in tmux: "running"
+                                  // until it exits). Another machine's agent comes with its own machine's answer
   "rank": 50,                     // 0 to 100, 50 until it is set (PUT /v1/agents/{id}/rank): the hierarchy
                                   // and who may change what; see Links between agents
   "waiting": null,                // Prompt, only when status == "waiting"
