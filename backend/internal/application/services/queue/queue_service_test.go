@@ -319,3 +319,68 @@ func TestPrompt_NowIntoAnAgentWhoseTurnsTheDeckCantSee(t *testing.T) {
 		t.Errorf("now into codex after a prompt: %v", err)
 	}
 }
+
+// hangingTerm is the fake terminal while tmux doesn't answer: typing hangs
+// until the deck's time limit kills the helper, and fails.
+type hangingTerm struct {
+	*terminal
+	mu      sync.Mutex
+	hanging bool
+}
+
+func (f *hangingTerm) hang(on bool) { f.mu.Lock(); f.hanging = on; f.mu.Unlock() }
+
+func (f *hangingTerm) PromptHeld(id, text string, interrupt bool) error {
+	f.mu.Lock()
+	h := f.hanging
+	f.mu.Unlock()
+	if h {
+		time.Sleep(20 * time.Millisecond) // the time limit
+		return errors.New("signal: killed")
+	}
+	return f.terminal.PromptHeld(id, text, interrupt)
+}
+
+func (f *hangingTerm) Prompt(id, text string, interrupt bool) error {
+	return f.PromptHeld(id, text, interrupt)
+}
+
+// N3: a queue-mode prompt to an idle agent that can't be typed in at once
+// because tmux doesn't answer is kept in the queue, and the caller hears it
+// was queued; the queue tries again after a while and types it in once tmux
+// answers. Typing into an agent that has exited still fails.
+func TestEnqueue_KeepsAPromptTmuxDidNotTake(t *testing.T) {
+	d := newDeck(t)
+	ht := &hangingTerm{terminal: d.term, hanging: true}
+	d.p.Prompts = ht
+	s, err := d.send(t, prompt.Queue, "while tmux hangs")
+	if err != nil || !s.Queued || s.ID == "" || s.Position != 1 {
+		t.Fatalf("queue while tmux hangs: %+v, %v, want queued", s, err)
+	}
+	if d.q.Count("a1") != 1 {
+		t.Fatalf("queued %d, want 1", d.q.Count("a1"))
+	}
+	d.step(time.Second) // too soon: no new try yet
+	ht.hang(false)
+	d.step(time.Second)
+	if got := d.term.got(); len(got) != 0 {
+		t.Fatalf("tried again at once: %q", got)
+	}
+	d.step(turns.Retry)
+	if got := d.term.got(); len(got) != 1 || got[0] != `a1 "while tmux hangs" false` || d.q.Count("a1") != 0 {
+		t.Fatalf("after tmux answers: typed %q, %d queued", got, d.q.Count("a1"))
+	}
+
+	d.p.Prompts = exitedTerm{d.term}
+	turn(d.st, "a1")
+	d.step(time.Second)
+	if _, err := d.send(t, prompt.Queue, "x"); !errors.Is(err, apperrors.ErrAgentExited) {
+		t.Errorf("into an agent that exited: %v", err)
+	}
+}
+
+// exitedTerm refuses every prompt: the agent has exited.
+type exitedTerm struct{ *terminal }
+
+func (exitedTerm) Prompt(string, string, bool) error     { return apperrors.ErrAgentExited }
+func (exitedTerm) PromptHeld(string, string, bool) error { return apperrors.ErrAgentExited }

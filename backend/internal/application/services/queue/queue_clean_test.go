@@ -223,7 +223,8 @@ func TestClean_CancelPutBack(t *testing.T) {
 }
 
 // A queue-mode prompt typed in at once into a box the queue left text in
-// is typed clean too; one whose Enter failed leaves the box for the next.
+// is typed clean too; one whose Enter failed is kept in the queue, and the
+// next try empties the box first.
 func TestClean_SentAtOnce(t *testing.T) {
 	d, c := cleanDeck(t)
 	d.q.Add("a1", "first\nline two", "web", false)
@@ -239,12 +240,12 @@ func TestClean_SentAtOnce(t *testing.T) {
 	turn(d.st, "a1")
 	d.step(time.Second)
 	c.fail = partly
-	if _, err := d.send(t, prompt.Queue, "one\ntwo\nthree"); !errors.Is(err, apperrors.ErrTypedPartly) {
-		t.Fatalf("%v", err)
-	}
-	if sent, err := d.send(t, prompt.Queue, "after"); err != nil || !sent.Now {
+	// Pasted, no Enter: kept in the queue, and the next try empties the box
+	// first.
+	if sent, err := d.send(t, prompt.Queue, "one\ntwo\nthree"); err != nil || !sent.Queued {
 		t.Fatalf("%+v %v", sent, err)
 	}
+	d.step(turns.Retry)
 	// Enter went: the box is empty, so the next one is typed plain.
 	turn(d.st, "a1")
 	d.step(time.Second)

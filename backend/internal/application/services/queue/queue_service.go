@@ -315,6 +315,12 @@ func waitable(err error) bool {
 	return errors.Is(err, apperrors.ErrAgentBusy) || errors.Is(err, apperrors.ErrAgentAsking) || errors.Is(err, apperrors.ErrAgentStarting)
 }
 
+// lasting: the prompt can never go in, so keeping it would help nothing
+// (the agent is gone or has exited, or the deck can't type into it).
+func lasting(err error) bool {
+	return errors.Is(err, apperrors.ErrAgentNotFound) || errors.Is(err, apperrors.ErrAgentExited) || errors.Is(err, apperrors.ErrReadOnly)
+}
+
 // ---- the commands ------------------------------------------------------------
 
 // Prompt sends the agent a prompt. The bus holds the agent's lock, except
@@ -415,8 +421,18 @@ func (s *Service) enqueue(ctx context.Context, p Parts, c agentprompt.AgentPromp
 				return Sent{Now: true}, nil
 			}
 			unlock()
-			if !waitable(err) {
+			switch {
+			case waitable(err):
+			case lasting(err):
 				return Sent{}, err
+			default:
+				// Typing failed (tmux didn't answer, say): kept in the queue
+				// like any other, and the worker tries again after a while.
+				s.m.mu.Lock()
+				s.m.init()
+				s.m.retry[id] = p.now().Add(p.Timing.Retry)
+				s.m.mu.Unlock()
+				log.Printf("queue %s: typing it in at once failed, so it is queued and tried again in %s: %v", id, p.Timing.Retry, err)
 			}
 		} else {
 			unlock()
