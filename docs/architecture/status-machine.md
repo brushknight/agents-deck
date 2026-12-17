@@ -84,7 +84,7 @@ stateDiagram-v2
 | `asked` | Claude hooks (a question, a permission), its live report and forms, Codex, Orca, herdr and cmux reports; `daemon/daemon.go` (an arrow-key menu on the screen, `scanMenu`) |
 | `done` | Claude hooks (Stop), the transcript, the live report, forms, subagents; Codex and its watcher (`daemon/codexwatch.go`); Orca, herdr and cmux reports; an answer that declines (`agent.AfterAnswer`) and Esc on a working or asking agent (`agent.EscapeStops`, `daemon/daemon.go`); `daemon/daemon.go` when tmux is back after a short outage; a restore of a shell (`services/agent/restore.go`) |
 | `failed` | the transcript: a turn that stopped on an API error (`claude/transcript.go`) |
-| `ended` | Claude's SessionEnd hook (`claude/hooks.go`); `daemon/daemon.go` when an agent's tmux session is gone; `Lifecycle.Adopt` at start for every agent whose tmux session is gone (`agent_lifecycle.go`; with the whole tmux server gone it is also marked lost, `MarkLost` in `restore.go`); a resume that failed (`resumeFailed` in `restart.go`) |
+| `ended` | Claude's SessionEnd hook (`claude/hooks.go`); `daemon/daemon.go` when an agent's tmux session is gone (when the tmux server is gone with two or more of them, they are marked lost too, also the Claude agents whose SessionEnd hook came first, `MarkLost` in `restore.go`); `Lifecycle.Adopt` at start for every agent whose tmux session is gone (`agent_lifecycle.go`; with the whole tmux server gone it is also marked lost, `MarkLost` in `restore.go`); a resume that failed (`resumeFailed` in `restart.go`) |
 
 The demo deck (`infrastructure/demo`, `infrastructure/scripted`) raises the same events from its script;
 it has no rules of its own.

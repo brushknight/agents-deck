@@ -10,6 +10,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -101,6 +102,9 @@ type Daemon struct {
 	screens     screenCache // Run's goroutine only
 	// lookFailed: tmux listings that failed in a row (Run's goroutine only).
 	lookFailed int
+	// wasLive: the tmux sessions the last listing that answered had (Run's
+	// goroutine only), to tell which ones a dead server took with it.
+	wasLive map[string]bool
 
 	live       liveWatch
 	limits     *limits.Book   // usage limits the tools report (limits.go)
@@ -230,6 +234,11 @@ func (d *Daemon) tick(n int) {
 	// lock; the lock is held only to fold them in.
 	pre := d.readAhead(n, live)
 	var died []string
+	// vanished: agents whose session was in the last listing and isn't now,
+	// whatever their status. A Claude agent is usually exited already: on the
+	// hang-up Claude Code runs its SessionEnd hook before the deck sees the
+	// server gone.
+	var vanished []string
 	var gone []sessions.Entry // copies: remember writes history.json after the lock
 	d.Store.Each(func(e *sessions.Entry) bool {
 		if e.External {
@@ -242,6 +251,9 @@ func (d *Daemon) tick(n int) {
 			changed = true
 		}
 		young := time.Since(e.A.StartedAt) < 3*time.Second // tmux session still being created
+		if !alive && d.wasLive[e.TmuxName] && !e.Sim {
+			vanished = append(vanished, e.A.ID)
+		}
 		switch {
 		case !alive && !young && e.A.Status != model.Exited:
 			e.Apply(agent.Ended)
@@ -320,10 +332,26 @@ func (d *Daemon) tick(n int) {
 	// and the server exits by itself after its last session.) Only when
 	// tmux said so: a listing that kept failing may be a server that is
 	// slow, with its agents still in it.
-	if len(died) >= 2 && !st.Running && !st.Failed {
-		d.lifecycle().MarkLost(died, "tmux server stopped")
+	// It took every agent it held, those that ran their own end on the way
+	// out (a Claude agent's SessionEnd hook) too.
+	if !st.Failed {
+		if crashed := union(died, vanished); len(crashed) >= 2 && !st.Running {
+			d.lifecycle().MarkLost(crashed, "tmux server stopped")
+		}
+		d.wasLive = live
 	}
 	d.syncHeaders(live)
+}
+
+// union is a's ids, then b's not in a.
+func union(a, b []string) []string {
+	out := append([]string(nil), a...)
+	for _, id := range b {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // ahead is what tick reads of one agent before it takes the store's lock.

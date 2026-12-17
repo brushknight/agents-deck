@@ -277,7 +277,7 @@ schedule` goes back to the schedule.
 
 ## Restore after a tmux crash or reboot
 
-If the tmux server dies under live agents (a crash, a reboot), they are marked **lost with tmux** and stay on the board. `agentctl restore` (or **Restore all** on Home in the browser) brings them back: Claude agents resume their own conversation, other tools start fresh in their folder, each in its old spot. `agentctl set restore auto` does it as soon as the loss is noticed. `agentctl restore <name>` brings back just that one (any part of its name works), and asks before
+If the tmux server dies under live agents (a crash, a reboot), they are marked **lost with tmux** and stay on the board, Claude agents too (Claude Code ends its session on the hang-up, a moment before the deck sees the server gone). `agentctl restore` (or **Restore all** on Home in the browser) brings them back: Claude agents resume their own conversation, other tools start fresh in their folder, each in its old spot. `agentctl set restore auto` does it as soon as the loss is noticed. `agentctl restore <name>` brings back just that one (any part of its name works), and asks before
 restoring more than 5 at once. `resume` and `restore` are the same command: name an agent or a Claude
 session and it comes back (restored, resumed or started) and opens; one still running just opens.
 
