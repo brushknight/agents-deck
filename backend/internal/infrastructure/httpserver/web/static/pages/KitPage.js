@@ -206,8 +206,8 @@ function boardCells() {
   const steps = SetupSteps({ el: h('ol', { class: 'steps', 'aria-label': 'Kit steps' }, ['1 confirm', '2 which board is it?', '3 install', '4 done'].map((t, i) => h('li', { 'data-step': String(i + 1) }, t))) });
   steps.update({ at: 2, show: true });
   return [
-    cell('Card', h('div', { class: 'pair' }, Card({ vis: BoardScreen({ board: 'waveshare-touch-lcd-28c' }).el, eyebrow: 'Wants to join', title: 'Kit board', meta: 'Plugged in over USB.',
-      actions: [Button({ text: 'Approve', onClick: () => {}, cls: 'p' }).el, Button({ text: 'Not mine', onClick: () => {} }).el] }).el)),
+    cell('Card', Card({ vis: BoardScreen({ board: 'waveshare-touch-lcd-28c' }).el, eyebrow: 'Wants to join', title: 'Kit board', meta: 'Plugged in over USB.',
+      actions: [Button({ text: 'Approve', onClick: () => {}, cls: 'p' }).el, Button({ text: 'Not mine', onClick: () => {} }).el] }).el),
     cell('Card: flat', Card({ eyebrow: 'Update ready', meta: '0.7.0 → 0.8.0. Over USB · about a minute.', cls: 'flat', actions: [Button({ text: 'Update to 0.8.0', onClick: () => {}, cls: 'p' }).el] }).el),
     cell('BoardCard: update ready, offline', h('div', { class: 'boards' },
       BoardCard({ device: { ...board, status: { state: 'update', ready: true } } }).el,
