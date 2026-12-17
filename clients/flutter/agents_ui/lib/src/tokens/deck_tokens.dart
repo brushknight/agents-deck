@@ -74,10 +74,10 @@ abstract final class DeckTokens {
   /// When the pet hatched.
   static const petHatched = Color(0xFF8FCB6B);
 
-  /// Claude Code's corner chip. The web writes it in settings.js TOOL_COLORS.
+  /// Claude Code's corner chip. The web writes it in art/colors.js TOOL_COLORS.
   static const toolClaude = Color(0xFFC98B6B);
 
-  /// Codex's corner chip. The web writes it in settings.js TOOL_COLORS.
+  /// Codex's corner chip. The web writes it in art/colors.js TOOL_COLORS.
   static const toolCodex = Color(0xFF4FB3A6);
 
   /// Gemini's corner chip (Flutter only: the web has no Gemini colour).
