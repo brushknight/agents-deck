@@ -22,3 +22,13 @@ export const poseOf = (a) => {
   if (hungry(a)) return 'hungry';
   return POSE[a.status] || 'idle';
 };
+
+// tileClass: the look of an agent's tile on the deck (and the map): wait,
+// err, hungry, idle or run.
+export function tileClass(a) {
+  if (a.status === 'waiting') return 'wait';
+  if (a.status === 'error') return 'err';
+  if (hungry(a)) return 'hungry';
+  if (['idle', 'starting', 'exited'].includes(a.status)) return 'idle';
+  return 'run';
+}

@@ -28,6 +28,8 @@ import { Block } from '../molecules/Block.js';
 import { Terminal, prompt } from '../molecules/Terminal.js';
 import { JobProgress } from '../molecules/JobProgress.js';
 import { LogView } from '../molecules/LogView.js';
+import { NeedsYouRow } from '../molecules/NeedsYouRow.js';
+import { ReadyRow } from '../molecules/ReadyRow.js';
 import { HAT_SHAPES, HAT_COLOR_NAMES } from '../art/hats.js';
 import { STAGES } from '../rules/levels.js';
 
@@ -146,6 +148,12 @@ function molecules() {
       JobProgress({ device: { name: 'Kit board', job: 'j1' }, job: { id: 'j1', version: '0.2.0', stage: 'downloading', percent: 40 } }).el,
       JobProgress({ device: { name: 'Kit board', job: 'j2' }, job: null }).el)),
     cell('LogView', LogView({ lines: ['link: board connected over Wi-Fi', 'link: board stopped answering', 'new USB port'] }).el),
+    cell('NeedsYouRow', h('div', { class: 'qlist' },
+      NeedsYouRow({ agent: { id: 'kit-a', title: 'checkout-api', tool: 'claude', status: 'waiting', waiting: { kind: 'permission', context: 'Bash · npm test' } }, href: '#kit', fx: {} }).el,
+      NeedsYouRow({ agent: { id: 'kit-b', title: 'docs-site', tool: 'codex', status: 'error', error: { message: 'exit 1' } }, href: '#kit', fx: {} }).el)),
+    cell('ReadyRow', h('div', { class: 'qlist' },
+      ReadyRow({ vis: icon('usb', 18, 1.8), eyebrow: 'New USB port', title: 'ESP32 board', href: '#kit' }).el,
+      ReadyRow({ vis: h('span', { class: 'mono p vv' }, '0.8.0'), eyebrow: 'Update', title: 'agents deck 0.8.0', href: '#kit' }).el)),
   );
 }
 

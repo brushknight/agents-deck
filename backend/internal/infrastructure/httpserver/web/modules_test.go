@@ -242,6 +242,22 @@ func TestLayers(t *testing.T) {
 			t.Errorf("settings.js still has %s: the shell's part is %s", gone, owner)
 		}
 	}
+	// One Home: the deck, its tiles, pages, side column and Panel view are
+	// pages/HomePage.js and its organisms; the page hands it the browser.
+	for gone, owner := range map[string]string{
+		"function drawHome": "pages/HomePage.js", "function fillDeck": "pages/HomePage.js", "function drawPanel": "pages/HomePage.js",
+		"function drawEmptyDeck": "pages/HomePage.js", "function goPage": "pages/HomePage.js", "homePref": "pages/HomePage.js",
+		"function tileIn": "organisms/AgentTile.js", "function cells": "organisms/DeckGrid.js", "function freeSpot": "organisms/DeckGrid.js",
+		"function reconcile": "organisms/DeckGrid.js", "function fillGroups": "organisms/ProjectGroups.js", "function pageArrows": "organisms/PageBars.js",
+		"function qrow": "molecules/NeedsYouRow.js", "function rrow": "molecules/ReadyRow.js", "function readyRows": "pages/HomePage.js",
+		"function usageSec": "organisms/UsageCorner.js", "function summaryStrip": "organisms/SummaryStrip.js", "function panelHead": "organisms/PanelHead.js",
+		"function needsYouSpots": "rules/deckPages.js", "function projectGroups": "rules/projectGroups.js", "function petFloor": "atoms/AgentFace.js",
+		"function miniDeck": "organisms/MiniDeck.js", "function fitPanel": "templates/PanelLayout.js", "TOOL_COLORS": "art/colors.js",
+	} {
+		if strings.Contains(string(js), gone) {
+			t.Errorf("settings.js still has %s: Home's part is %s", gone, owner)
+		}
+	}
 	// General, Updates, Troubleshoot and About are pages/, drawn from their
 	// building blocks; settings.js passes their props and registers them.
 	for gone, owner := range map[string]string{

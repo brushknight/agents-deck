@@ -2,34 +2,42 @@
 // (/admin/v1, docs/protocol.md): the same calls the CLI makes. Plain DOM, no
 // innerHTML: names and messages from the service are always text.
 
-import { setSkew, now, rel } from './rules/clock.js';
-import { tilde, say } from './rules/formats.js';
+import { setSkew, rel } from './rules/clock.js';
+import { tilde, say, pct } from './rules/formats.js';
 import { boardOf, devBoard } from './rules/boards.js';
-import { appUpdate } from './rules/updates.js';
-import { poseOf } from './rules/look.js';
+import { poseOf, tileClass } from './rules/look.js';
 import { HAT_COLORS, HAT_COLOR_NAMES } from './art/hats.js';
 import { AgentMap, dim, dimDrawing } from './map.js';
 import { heartSVG } from './art/hearts.js';
 import { petKind, levelAt, STAGES, STAGE_NAMES, STAGE_LEVEL, MOOD_NAMES, MAX_HEARTS } from './rules/levels.js';
 import { h, sv, put, svgNode, swap } from './atoms/dom.js';
 import { icon, ico } from './atoms/icon.js';
-import { setSprite, petNode, setPet as drawPet, critter } from './atoms/sprite.js';
+import { petNode, setPet as drawPet, critter } from './atoms/sprite.js';
+import { setFace as drawFace } from './atoms/AgentFace.js';
 import { Button } from './atoms/Button.js';
 import { Chip } from './atoms/Chip.js';
 import { Switch } from './atoms/Switch.js';
 import { PageHead } from './atoms/PageHead.js';
 import { BoardScreen, thumb } from './atoms/BoardScreen.js';
-import { LimitRow } from './molecules/LimitRow.js';
 import { ChoiceGroup, radioKeys } from './molecules/ChoiceGroup.js';
 import { SettingRow } from './molecules/SettingRow.js';
 import { Section } from './molecules/Section.js';
 import { Block } from './molecules/Block.js';
 import { JobProgress } from './molecules/JobProgress.js';
-import { TOOL_NAMES, agentName, askOf, asksYou, hungry, onNeedsYouScreen, codexThread } from './rules/agent.js';
-import { acctColor } from './atoms/swatch.js';
-import { plural, cap, ctxPct, verb, tileMeta } from './rules/words.js';
-import { ago, whenText } from './rules/time.js';
+import { TOOL_NAMES, agentName, asksYou, codexThread, outUntil } from './rules/agent.js';
+import { chipColor } from './atoms/swatch.js';
+import { plural, cap, ctxPct, verb } from './rules/words.js';
+import { visibleLimits, limitsOf as limitsOfIn } from './rules/limits.js';
+import { boardsWaiting, updatesReady } from './rules/ready.js';
+import { SPOTS, bySlot as bySlotOf, pageOf } from './rules/deckPages.js';
+import { hasProjects as hasProjectsIn } from './rules/projectGroups.js';
+import { TERM } from './art/colors.js';
+import { ago } from './rules/time.js';
 import { AgentDetails } from './organisms/AgentDetails.js';
+import { AgentTile } from './organisms/AgentTile.js';
+import { MiniDeck } from './organisms/MiniDeck.js';
+import { NeedsYouList } from './organisms/NeedsYouList.js';
+import { HomePage } from './pages/HomePage.js';
 import { KitPage } from './pages/KitPage.js';
 import { GeneralPage } from './pages/GeneralPage.js';
 import { UpdatesPage } from './pages/UpdatesPage.js';
@@ -301,8 +309,6 @@ function firstError(page) {
 // ---- the chrome: counts in the sidebar and the bar on top ------------------------------------
 
 const agentsList = () => S.state?.agents || [];
-const boardsWaiting = (sys) => (sys?.boards?.pending || 0) + (sys?.ports?.new || 0);
-const updatesReady = (sys) => (appUpdate(sys?.update) ? 1 : 0) + (sys?.firmware_updates || 0);
 
 function showSystem(sys) {
   if (!sys) return;
@@ -346,7 +352,6 @@ function drawTop() {
 
 const machine = () => ((S.system?.platform || '').startsWith('darwin') ? 'Mac' : 'computer');
 const cpuOf = () => (S.system?.cpu?.available ? S.system.cpu : null);
-const pct = (n) => `${Math.round(n)}%`;
 const minutesSince = (iso) => plural(Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60000)), 'minute');
 // What Using the most measures over: it comes from ps, whose %cpu is a
 // decaying average of about the last minute on macOS, and each process's
@@ -656,43 +661,16 @@ function setFolded(on) {
   try { localStorage.setItem('settings.sidebar', on ? 'folded' : 'open'); } catch (e) { /* private window */ }
 }
 
-// ---- Home: the deck ------------------------------------------------------------------------
-// Home is the deck: the agents as tiles in pages of 16 (the wall panel's
-// 4 × 4), what needs you and what is ready for you. A tile opens the agent;
-// a free spot starts one. The tiles follow the service's live state
-// (/v1/events), drawn with the deck's own critters (art/critter.js).
+// ---- Home: the deck (pages/HomePage.js) ------------------------------------------------------
+// Home and Panel view are pages/HomePage.js. The page here hands it what it
+// has read and the browser it may not touch itself: the window's size, the
+// address, and what this browser remembers for Home.
 
-const SPOTS = 16;
-const TOOL_COLORS = { claude: '#C98B6B', codex: '#4FB3A6' };
-// The colour in a tile's corner: its Claude account's, else its tool's.
-const chipColor = (a) => (a.account ? acctColor(a.account) : TOOL_COLORS[a.tool] || '#E8E4DC');
-
-// setFace draws an agent where a small face of it goes (the Needs you list,
-// the mini deck, the CPU list): its pet while it has one, else its critter.
-// Pets everywhere: never a critter for an agent with a pet.
 // setPet: the pet atom, with the burst of an egg you are watching hatch.
+// setFace: an agent's small face (atoms/AgentFace.js), with the same burst.
 const hatchFx = (a) => ({ hatching: Date.now() < (hatching.get(a.id) || 0), born: Date.now() < (bornUntil.get(a.id) || 0) });
 const setPet = (el, a, more = {}) => drawPet(el, a, { ...hatchFx(a), ...more });
-function setFace(el, a, pose) {
-  if (a?.pet) {
-    setPet(el, a, { pose, bubble: false });
-    el.style.setProperty('--pb', petFloor(el));
-  } else setSprite(el, pose, a?.tool || 'claude', a?.hat || null, { bubble: false });
-}
-// petFloor: the lowest row the pet's art reaches, in pet pixels (13 for a
-// grown-up, 14 for a baby, 15 for a cracked egg), so a face can stand every
-// pet on the same floor. Measured once per drawing.
-const petFloors = new Map();
-function petFloor(el) {
-  const k = el.dataset.pose;
-  if (!petFloors.has(k)) {
-    let b = 13;
-    for (const p of el.querySelectorAll('path'))
-      for (const m of (p.getAttribute('d') || '').matchAll(/M(-?[\d.]+) (-?[\d.]+)h(-?[\d.]+)v(-?[\d.]+)/g)) b = Math.max(b, +m[2] + +m[4]);
-    petFloors.set(k, b);
-  }
-  return petFloors.get(k);
-}
+const setFace = (el, a, pose) => drawFace(el, a, pose, hatchFx(a));
 
 // Hatching you witness: an egg that has eaten enough waits, ready, until you
 // open its agent or its pet. Then it bursts (1.4 s) and the service hatches
@@ -715,539 +693,43 @@ function seeHatch(a) {
   }, HATCH_MS);
 }
 
-const bySlot = () => [...agentsList()].sort((x, y) => (x.slot ?? 999) - (y.slot ?? 999));
-const pageCount = () => {
-  const list = agentsList();
-  const last = list.length ? Math.max(...list.map((a) => a.slot ?? 0)) : 0;
-  return Math.floor(last / SPOTS) + 1;
-};
-function tileClass(a) {
-  if (a.status === 'waiting') return 'wait';
-  if (a.status === 'error') return 'err';
-  if (hungry(a)) return 'hungry';
-  if (['idle', 'starting', 'exited'].includes(a.status)) return 'idle';
-  return 'run';
-}
-
-// A tile, kept per agent and updated in place, so its critter keeps moving.
-const tileEls = new Map();
-// tileFor: Home's tile for a. It takes the agent only, so it is safe as a
-// callback (agents.map(tileFor)): map passes an index and the array too.
-const tileFor = (a) => tileIn(a, tileEls, true);
-// tileIn: a's tile in cache, Home's or the map's (one element sits in one
-// place); deckDrag: Home's drag to reorder.
-function tileIn(a, cache, deckDrag) {
-  let t = cache.get(a.id);
-  if (!t) {
-    const ring = h('i', { class: 'ring', 'aria-hidden': 'true' });
-    const ch = h('i', { class: 'ch', 'aria-hidden': 'true' });
-    const spr = h('span', { class: 'spr c dk', 'aria-hidden': 'true' });
-    const tn = h('span', { class: 'tn' });
-    const tm = h('span', { class: 'tm' });
-    const qb = h('span', { class: 'qb', hidden: true });
-    const el = h('a', { class: 'tile', href: `#home/${encodeURIComponent(a.id)}`, draggable: 'true', 'data-id': a.id }, ring, ch, qb, spr, tn, tm);
-    if (deckDrag) wireDrag(el, a.id);
-    t = { el, ring, ch, qb, spr, tn, tm, sig: '' };
-    cache.set(a.id, t);
-  }
-  const cls = tileClass(a);
-  const ready = !!a.pet?.ready && cls !== 'wait' && cls !== 'err';
-  const out = outUntil(a) && cls !== 'wait' ? outUntil(a) : '';
-  const meta = ready ? 'ready to hatch' : out ? `out · ${whenText(out)}` : tileMeta(a, now());
-  const pct = a.status === 'running' && !out ? ctxPct(a) : 0;
-  const queued = a.queued || 0;
-  const sig = `${cls}|${agentName(a)}|${meta}|${pct}|${chipColor(a)}|${queued}|${a.id === S.arg ? 'cur' : ''}|${out}`;
-  if (t.sig !== sig) {
-    t.sig = sig;
-    const cur = a.id === S.arg && S.page === 'home';
-    t.el.className = `tile ${cls}${ready ? ' hatchy' : ''}${out ? ' uout' : ''}${cur ? ' cur' : ''}`;
-    t.el.setAttribute('href', cur ? '#home' : `#home/${encodeURIComponent(a.id)}`);
-    if (cur) t.el.setAttribute('aria-current', 'true'); else t.el.removeAttribute('aria-current');
-    t.tn.textContent = agentName(a);
-    t.tm.textContent = meta;
-    t.ring.hidden = !pct;
-    t.ring.style.setProperty('--p', `${pct}%`);
-    t.ch.style.background = cls === 'wait' ? '#0A0A0A' : chipColor(a);
-    // Prompts waiting for its turn to end: "+2" in the corner.
-    t.qb.hidden = !queued;
-    t.qb.textContent = `+${queued}`;
-    t.qb.title = queued ? `${plural(queued, 'prompt')} queued: ${queued === 1 ? 'it goes' : 'they go'} in when this turn ends` : '';
-    t.el.setAttribute('aria-label', `${agentName(a)}, ${a.status === 'waiting' ? 'needs you' : meta}${queued ? `, ${queued} queued` : ''}`);
-  }
-  if (a.pet) {
-    // Woken from hibernation (it ate): the ice cracks off, once.
-    if (t.mood === 'asleep' && a.pet.mood !== 'asleep') t.wakeUntil = Date.now() + 2000;
-    t.mood = a.pet.mood;
-    setPet(t.spr, a, { waking: Date.now() < (t.wakeUntil || 0) });
-  } else {
-    t.spr.className = 'spr c dk';
-    setSprite(t.spr, poseOf(a), a.tool, a.hat);
-  }
-  return t.el;
-}
-
-// A free spot: it starts an agent there. The first one on a page says so.
-function freeSpot(slot, label) {
-  const el = h('a', { class: 'tile free', href: `#start/${slot}`, 'aria-label': `A free spot: start an agent in spot ${slot % SPOTS + 1} of page ${Math.floor(slot / SPOTS) + 1}` },
-    label ? h('span', { class: 'fs' }, icon('plus', 20, 1.8), h('span', { class: 'tm' }, 'Start an agent')) : null);
-  wireDrop(el, slot);
-  return el;
-}
-
-// Drag a tile onto another (they swap) or onto a free spot: the service
-// keeps the order, so the boards follow. By project, a tile swaps only with
-// another in its project (there are no free spots there).
-let dragId = null;
-const canDrop = (id) => {
-  if (!dragId || dragId === id) return false;
-  if (!byProject()) return true;
-  const of = (x) => agentsList().find((a) => a.id === x);
-  return !!id && groupKey(of(dragId) || {}) === groupKey(of(id) || {});
-};
-function wireDrag(el, id) {
-  el.addEventListener('dragstart', (e) => { dragId = id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); });
-  el.addEventListener('dragend', () => { dragId = null; document.querySelectorAll('.tile.drop').forEach((x) => x.classList.remove('drop')); });
-  wireDrop(el, null, id);
-}
-function wireDrop(el, slot, id) {
-  el.addEventListener('dragover', (e) => { if (canDrop(id)) { e.preventDefault(); el.classList.add('drop'); } });
-  el.addEventListener('dragleave', () => el.classList.remove('drop'));
-  el.addEventListener('drop', async (e) => {
-    e.preventDefault();
-    el.classList.remove('drop');
-    const target = slot ?? agentsList().find((a) => a.id === id)?.slot;
-    if (!canDrop(id) || target == null) return;
-    try { await commands.agentMove(dragId, target); } catch (ex) { if (ex.status !== 401) toast(ex.message, true); }
-    await load('state');
-    updateDeck();
-  });
-}
-
-// cells: the page's 16 spots, tiles and free ones, in order.
-function cells(page) {
-  const at = new Map(agentsList().map((a) => [a.slot, a]));
-  const out = [];
-  let labelled = false;
-  for (let i = 0; i < SPOTS; i++) {
-    const slot = page * SPOTS + i;
-    const a = at.get(slot);
-    if (a) out.push(tileFor(a));
-    else { out.push(freeSpot(slot, !labelled)); labelled = true; }
-  }
-  return out;
-}
-
-// reconcile puts want into parent in order, moving only what moved.
-function reconcile(parent, want) {
-  want.forEach((el, i) => { if (parent.children[i] !== el) parent.insertBefore(el, parent.children[i] || null); });
-  while (parent.children.length > want.length) parent.lastChild.remove();
-}
-
-// ---- Home by project ------------------------------------------------------------------------------
-// Home shows the tiles as the deck has them (All: pages of 16, the default)
-// or under their project (By project: a header per project, No project last,
-// and a chip per project to show only that one). This browser remembers both.
-
 const HOME_PREF = 'settings.home';
-let homePref = { view: 'all', filter: 'all' };
-try {
-  const v = JSON.parse(localStorage.getItem(HOME_PREF) || 'null');
-  if (v && ['all', 'project'].includes(v.view)) homePref = { view: v.view, filter: typeof v.filter === 'string' ? v.filter : 'all' };
-} catch (e) { /* private window */ }
-function setHomePref(patch) {
-  homePref = { ...homePref, ...patch };
-  try { localStorage.setItem(HOME_PREF, JSON.stringify(homePref)); } catch (e) { /* private window */ }
-}
-// byProject: Home's grid is grouped now (the panel view and the agent
-// page's small deck keep their pages).
-const byProject = () => homePref.view === 'project' && S.page === 'home' && !S.panel && hasProjects();
-const NO_PROJECT = 'none';
-const groupKey = (a) => a.project?.id || NO_PROJECT;
-const lastSegment = (p) => p.replace(/[/\\]+$/, '').split(/[/\\]/).pop() || p;
-// The switch shows once there are projects, or agents in one.
-const hasProjects = () => (S.projects?.projects || []).length > 0 || agentsList().some((a) => a.project);
+const bySlot = () => bySlotOf(agentsList());
+const hasProjects = () => hasProjectsIn(S.projects?.projects, agentsList());
+const limitsList = () => visibleLimits(S.state?.limits);
+const limitsOf = (a) => limitsOfIn(limitsList(), a);
 
-// projectGroups: the agents by project, in the Projects list's order (any it
-// doesn't list yet by name), No project last; each in the deck's order.
-function projectGroups() {
-  const list = S.projects?.projects || [];
-  const order = new Map(list.map((p, i) => [p.id, i]));
-  const groups = new Map();
-  for (const a of bySlot()) {
-    const k = groupKey(a);
-    if (!groups.has(k)) groups.set(k, { key: k, name: a.project?.name || 'No project', agents: [], project: list.find((p) => p.id === k) });
-    groups.get(k).agents.push(a);
-  }
-  const rank = (g) => (g.key === NO_PROJECT ? 2e6 : order.get(g.key) ?? 1e6);
-  return [...groups.values()].sort((x, y) => rank(x) - rank(y) || x.name.localeCompare(y.name));
-}
+const home = HomePage({
+  store: S,
+  agents: agentsList,
+  load: (what) => load(what),
+  loadAll: (...names) => loadAll(...names),
+  redraw: () => draw(true),
+  updateDeck: () => updateDeck(),
+  syncBar: () => syncBar(),
+  fx: (a) => hatchFx(a),
+  busy: (el, fn, okMsg) => busy(el, fn, okMsg),
+  toast: (msg, bad) => toast(msg, bad),
+  connected: () => connOK,
+  prefs: {
+    read: () => { try { return JSON.parse(localStorage.getItem(HOME_PREF) || 'null'); } catch (e) { return null; /* private window */ } },
+    write: (v) => { try { localStorage.setItem(HOME_PREF, JSON.stringify(v)); } catch (e) { /* private window */ } },
+  },
+  viewport: () => ({ width: window.innerWidth, height: window.innerHeight }),
+  dropPanelAddress: () => history.replaceState(null, '', location.pathname + location.hash),
+  cpu: { now: () => cpuOf(), second: (c) => cpuSecond(c), block: () => cpuBlock() },
+  boardScreen: (d, size) => devScreen(d, size),
+  telegram: { needs: () => tgNeeds(), needCard: (n) => tgNeedCard(n), heldCards: () => tgHeldCards() },
+  projectFace: (p) => projectFace(p),
+});
 
-// groupFolders: which of the project's folders its agents are in, with
-// counts, in the project's own order: [{path, n}]. Only when it has more
-// than one folder, or its agents are in more than one.
-function groupFolders(g) {
-  const n = new Map();
-  for (const a of g.agents) if (a.projectFolder) n.set(a.projectFolder, (n.get(a.projectFolder) || 0) + 1);
-  const known = g.project?.paths || g.project?.folders || [];
-  if (known.length < 2 && n.size < 2) return [];
-  const at = (p) => { const i = known.indexOf(p); return i < 0 ? known.length : i; };
-  return [...n].map(([path, c]) => ({ path, n: c })).sort((x, y) => at(x.path) - at(y.path) || y.n - x.n || x.path.localeCompare(y.path));
-}
-
-// The shown filter: a group that is gone shows them all.
-const homeFilter = (groups) => (groups.some((g) => g.key === homePref.filter) ? homePref.filter : 'all');
-
-// homeBar: over the tiles: All or By project, and in By project a chip per
-// project (and No project) with its count.
-function homeBar() {
-  if (!hasProjects()) return null;
-  const view = seg('Show', [{ value: 'all', text: 'All' }, { value: 'project', text: 'By project' }], homePref.view,
-    (v) => { setHomePref({ view: v }); updateDeck(); deck?.bar.querySelector('[aria-checked="true"]')?.focus(); }, { key: 'home-view' });
-  if (homePref.view !== 'project') return [view];
-  const groups = projectGroups();
-  const cur = homeFilter(groups);
-  const chipBtn = (key, text, n) => h('button', {
-    type: 'button', class: `chip fchip${cur === key ? ' fill' : ''}`, 'aria-pressed': cur === key ? 'true' : 'false', 'data-k': `home-filter:${key}`,
-    onclick: () => { setHomePref({ filter: key }); updateDeck(); },
-  }, `${text} ${n}`);
-  return [view, h('div', { class: 'chips', role: 'group', 'aria-label': 'Show the agents of' },
-    chipBtn('all', 'All', agentsList().length), ...groups.map((g) => chipBtn(g.key, g.name, g.agents.length)))];
-}
-
-// fillGroups: a section per project (or only the chosen one), kept per
-// project so the tiles in it move only when they have to.
-const groupEls = new Map();
-function fillGroups() {
-  const groups = projectGroups();
-  const cur = homeFilter(groups);
-  const els = groups.filter((g) => cur === 'all' || g.key === cur).map((g) => {
-    let el = groupEls.get(g.key);
-    if (!el) {
-      el = { head: h('div', { class: 'rule' }), folders: h('p', { class: 'sub pgf' }), grid: h('div', { class: 'grid4' }) };
-      el.sec = h('section', { class: 'pgroup', 'data-group': g.key }, el.head, el.folders, el.grid);
-      groupEls.set(g.key, el);
-    }
-    el.head.replaceChildren(h('h2', {}, g.name), h('span', { class: 'm' }, plural(g.agents.length, 'agent')));
-    const fs = groupFolders(g);
-    el.folders.hidden = !fs.length;
-    put(el.folders, ...fs.flatMap((f, i) => [i ? ' · ' : null, h('span', { title: f.path }, `${lastSegment(f.path)} ${f.n}`)]));
-    el.grid.setAttribute('aria-label', `Agents in ${g.name}`);
-    reconcile(el.grid, g.agents.map(tileFor));
-    return el.sec;
-  });
-  reconcile(deck.groups, els);
-}
-
-// Home's order of agents, for stepping through them with ← →.
-const homeOrder = () => (byProject() ? projectGroups().flatMap((g) => g.agents) : bySlot());
-
-// qrow: an agent that needs you, in the deck's side column.
-function qrow(a) {
-  const face = h('span', { class: 'face dk' });
-  face.style.setProperty('--body', '#FF4D00');
-  face.style.setProperty('--cut', '#0A0A0A');
-  const spr = h('span', { class: 'spr c' });
-  setFace(spr, a, 'wait');
-  face.append(spr);
-  return h('a', { class: 'qrow', href: `#${S.page === 'home' ? 'home' : 'agent'}/${encodeURIComponent(a.id)}` }, face,
-    h('span', { class: 'grow' }, h('span', { class: 'eyebrow', title: agentName(a) }, agentName(a)), h('span', { class: 'mono q' }, askOf(a).q)));
-}
-
-// rrow: something ready for you, in the deck's side column.
-function rrow(vis, eyebrow, title, href, onclick) {
-  return h('a', { class: 'rrow', href, onclick }, h('span', { class: 'vis' }, vis), h('span', { class: 'grow' }, h('span', { class: 'eyebrow acc2' }, eyebrow), h('span', { class: 'nm' }, title)));
-}
-
-function readyRows() {
-  const sys = S.system || {};
-  const u = S.update || {};
-  const rows = [];
-  if (appUpdate(u) && S.laterUpdate !== u.version) rows.push(rrow(h('span', { class: 'mono p vv' }, u.version), u.state === 'ready' ? 'Update' : 'Update out', `agents deck ${u.version}`, '#updates'));
-  for (const d of (S.devices?.devices || []).filter((x) => x.state === 'waiting')) rows.push(rrow(devScreen(d, 'xs'), 'Wants to join', d.name, `#board/${encodeURIComponent(d.id)}`));
-  for (const p of (S.ports?.ports || []).filter((x) => x.state === 'new')) rows.push(rrow(icon('usb', 18, 1.8), 'New USB port', p.likely === 'esp32-usb' || p.likelyName ? 'ESP32 board' : p.id, `#new-board/${encodeURIComponent(p.id)}`));
-  if (sys.firmware_updates) rows.push(rrow(icon('board', 18, 1.8), 'Board firmware', sys.firmware_updates === 1 ? 'One board can update' : `${say(sys.firmware_updates)} boards can update`, '#updates'));
-  // An egg ready to hatch: opening its agent hatches it.
-  for (const a of agentsList().filter((x) => x.pet?.ready)) {
-    const egg = h('span', { class: 'spr pet' });
-    egg.append(petNode(a.pet, { hat: a.hat, still: true }).node);
-    rows.push(rrow(egg, 'An egg is ready', `${agentName(a)}: open it to see it hatch`, `#home/${encodeURIComponent(a.id)}`));
-  }
-  rows.push(...tgHeldCards());
-  return rows;
-}
-
-// ---- Usage limits -----------------------------------------------------------------------------
-// How much of each account's usage is gone, as Claude Code and Codex report
-// it themselves (state.limits; docs/protocol.md, "Usage limits"): the week,
-// a model's week once it is hit, Codex's buckets. Direct use only, and only
-// as fresh as the last agent that ran in that account.
-
-const limitsList = () => (S.state?.limits || []).filter((l) => (l.windows || []).some((w) => !w.hidden));
-// outUntil: when an agent whose account (or model) is out can run again.
-const outUntil = (a) => (a.outUntil && new Date(a.outUntil) > Date.now() ? a.outUntil : '');
-// limitsOf: the limits of an agent's account in its tool.
-const limitsOf = (a) => limitsList().find((l) => l.tool === a.tool && (l.account || '') === (a.account?.name || ''));
-function limitColor(l) {
-  if (l.tool !== 'claude' || !l.account) return TOOL_COLORS[l.tool] || '#E8E4DC';
-  const acc = (S.accounts || []).find((x) => x.name === l.account) || agentsList().find((a) => a.account?.name === l.account)?.account;
-  return acc ? acctColor(acc) : TOOL_COLORS.claude;
-}
-const staleLimits = (l) => Date.now() - new Date(l.asOf).getTime() > 30 * 60000;
-function limitHead(l) {
-  const sq = h('span', { class: 'sq', 'aria-hidden': 'true' });
-  sq.style.background = limitColor(l);
-  const name = l.tool === 'codex' ? 'Codex' : `${l.account ? `${l.account} · ` : ''}Claude`;
-  return h('div', { class: 'uh' }, sq, h('span', { class: 'nm' }, name), h('span', { class: 'm' }, staleLimits(l) ? `as of ${ago(l.asOf)}` : (l.plan || '')));
-}
-// usageSec: every account's limits, in the deck's side column.
-function usageSec() {
-  const ls = limitsList();
-  if (!ls.length) return null;
-  const hot = ls.filter((l) => l.level !== 'ok').length;
-  return h('section', { class: 'sec usage', id: 'usage' },
-    h('div', { class: 'rule' }, h('h2', {}, 'Usage'), h('span', { class: `m${hot ? ' hot' : ''}` }, hot ? `${say(hot).toLowerCase()} running low` : 'plenty left')),
-    ls.map((l) => h('div', { class: `uacct ${l.level}` }, limitHead(l), (l.windows || []).filter((w) => !w.hidden).map((w) => LimitRow({ limits: l, window: w }).el))),
-    h('p', { class: 'unote' }, 'As Claude Code and Codex report it, for direct use only. It moves while an agent in that account works.'));
-}
-
-function summaryStrip() {
-  const sys = S.system || {};
-  const need = agentsList().filter(asksYou).length;
-  const u = S.update || {};
-  const nUpd = (appUpdate(u) && S.laterUpdate !== u.version ? 1 : 0) + (sys.firmware_updates || 0);
-  const nBoards = boardsWaiting(sys);
-  const jump = (id) => (e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
-  const c = cpuOf();
-  return h('nav', { class: `strip${c ? ' cpu' : ''}`, 'aria-label': 'Summary' },
-    c ? h('a', { href: '#agents/cpu', class: c.busy ? 'hotc' : '' }, h('span', { class: 'n' }, pct(c.percent)), h('span', { class: 'l' }, 'CPU', h('br'), cpuSecond(c))) : null,
-    h('a', { href: need ? `#home/${encodeURIComponent(agentsList().find(asksYou).id)}` : '#home', class: need ? 'hotc' : '' }, h('span', { class: 'n' }, String(need)), h('span', { class: 'l' }, need === 1 ? 'agent' : 'agents', h('br'), need === 1 ? 'needs you' : 'need you')),
-    h('a', { href: '#updates', onclick: nUpd && S.page === 'home' ? jump('ready') : null }, h('span', { class: 'n' }, String(nUpd)), h('span', { class: 'l' }, nUpd === 1 ? 'update' : 'updates', h('br'), 'ready')),
-    h('a', { href: '#boards' }, h('span', { class: 'n' }, String(nBoards)), h('span', { class: 'l' }, nBoards === 1 ? 'board' : 'boards', h('br'), 'waiting')),
-    h('a', { class: 'st', href: '#troubleshoot' },
-      h('span', {}, h('span', { class: 'p' }, '$'), ' ', h('span', { class: 'w' }, 'agentctl status')),
-      h('span', {}, connOK ? h('span', { class: 'okc' }, 'running') : h('span', { class: 'badc' }, 'not answering'), ` ${sys.version || ''}`)));
-}
-
-// The deck's refs while Home is open; updateDeck fills them from the state.
-let deck = null;
-
-function drawHome() {
-  if (S.panel) return drawPanel();
-  const list = agentsList();
-  if (!list.length && S.state) return drawEmptyDeck();
-  const grid = h('div', { class: 'grid4', 'aria-label': 'Agents' });
-  const groups = h('div', { class: 'pgroups' });
-  const bar = h('div', { class: 'homebar' });
-  const pager = h('div', { class: 'pager' });
-  const side = h('div', { class: 'deckside' });
-  deck = { grid, groups, bar, pager, side, strip: h('div', { class: 'stripwrap' }) };
-  fillDeck();
-  return [h('h1', { class: 'sr' }, 'Home'), deck.strip, h('div', { class: 'deckrow' }, h('div', { class: 'deckmain' }, bar, grid, groups, pager), side)];
-}
-
+// updateDeck: the sidebar, an agent's page and Home follow the state.
 function updateDeck() {
   syncBar();
   if (S.page === 'agent') return updateAgent();
-  if (S.page !== 'home' || !deck || !deck.grid.isConnected) { if (S.page === 'home') draw(true); return; }
-  if (!agentsList().length) { draw(true); return; }
-  fillDeck();
+  home.update();
+  return undefined;
 }
-
-function fillDeck() {
-  const pages = pageCount();
-  S.deckPage = Math.max(0, Math.min(S.deckPage || 0, pages - 1)); // the Needs you screen is Panel view's
-  const grouped = byProject();
-  const bar = homeBar();
-  deck.bar.hidden = !bar;
-  if (bar) put(deck.bar, ...bar);
-  deck.grid.hidden = grouped;
-  deck.groups.hidden = !grouped;
-  const viewSeg = seg('View', [{ value: 'grid', text: 'Grid' }, { value: 'panel', text: 'Panel' }], 'grid', (v) => { if (v === 'panel') { S.panel = true; draw(true); document.activeElement?.blur(); } }, { key: 'view' });
-  if (grouped) {
-    reconcile(deck.grid, []);
-    fillGroups();
-    const n = deck.groups.querySelectorAll('.tile').length;
-    deck.pager.replaceChildren(h('span', { class: 'sub' }, `${plural(n, 'agent')}${n < agentsList().length ? ` of ${agentsList().length}` : ''}`), h('span', { class: 'sp' }), viewSeg);
-  } else {
-    reconcile(deck.groups, []);
-    reconcile(deck.grid, cells(S.deckPage));
-    slideIn(deck.grid);
-    const onPage = agentsList().filter((a) => Math.floor((a.slot ?? 0) / SPOTS) === S.deckPage).length;
-    const pageBtns = [];
-    for (let p = 0; p < pages + (onPage === SPOTS && S.deckPage === pages - 1 ? 1 : 0); p++) {
-      const hot = agentsList().some((a) => asksYou(a) && Math.floor((a.slot ?? 0) / SPOTS) === p);
-      pageBtns.push(h('button', { type: 'button', class: `pg${hot ? ' hot' : ''}`, 'aria-current': p === S.deckPage ? 'page' : null, 'aria-label': `Page ${p + 1}${hot ? ', an agent there needs you' : ''}`,
-        onclick: () => goPage(p) }, String(p + 1)));
-    }
-    deck.pager.replaceChildren(h('span', { class: 'kl' }, 'Page'), ...pageArrows(pageBtns, pageBtns.length),
-      h('span', { class: 'sub' }, `${plural(onPage, 'agent')}${onPage < SPOTS ? ` · ${SPOTS - onPage} free` : ''}`), h('span', { class: 'sp' }), viewSeg);
-  }
-  const lost = agentsList().filter((a) => a.lost);
-  put(deck.strip, summaryStrip(), cpuBlock(), lost.length ? h('div', { class: 'blk lostbar' }, h('div', { class: 'row thin' },
-    h('span', { class: 'txt grow' }, `${lost.length === 1 ? 'One agent was' : `${say(lost.length)} agents were`} lost with tmux. Restore brings ${lost.length === 1 ? 'it' : 'them'} back where ${lost.length === 1 ? 'it' : 'they'} stopped.`),
-    btn('Restore all', (e) => busy(e.currentTarget, async () => { await commands.restoreAll(); await load('state'); updateDeck(); }, 'Restoring'), 'p', { 'data-k': 'restore-all' }))) : null);
-  const need = agentsList().filter(asksYou);
-  const tgn = tgNeeds();
-  const ready = readyRows();
-  const needsSec = h('section', { class: 'sec', id: 'needs' }, h('div', { class: 'rule' }, h('h2', {}, 'Needs you')),
-    need.length || tgn.length ? h('div', { class: 'qlist' }, tgn.map(tgNeedCard), need.map(qrow)) : h('p', { class: 'sub' }, 'When an agent asks for a yes or a pick, it shows up here.'));
-  const count = need.length + tgn.length;
-  const readySec = h('section', { class: 'sec', id: 'ready' }, h('div', { class: 'rule' }, h('h2', {}, 'Ready for you'), h('span', { class: 'm' }, ready.length ? String(ready.length) : 'all up to date')),
-    ready.length ? h('div', { class: 'qlist' }, ready) : null);
-  const title = count ? h('p', { class: 'serif big' }, `${say(count)} need`, count === 1 ? 's ' : ' ', h('em', {}, 'you.'))
-    : h('p', { class: 'serif big' }, 'Nothing needs ', h('em', {}, 'you.'));
-  put(deck.side, title, needsSec, readySec, usageSec());
-}
-
-// Turning the deck's pages: the numbers, ‹ ›, and ← → all come here; the
-// tiles slide in from the side you turned to.
-function goPage(p) {
-  const cur = S.deckPage || 0;
-  if (p === cur || p < (S.panel ? NEEDS : 0) || p >= Math.max(pageCount(), 1) + 1) return;
-  S.slide = p > cur ? 1 : -1;
-  S.deckPage = p;
-  if (S.panel) updatePanel(); else updateDeck();
-}
-function slideIn(el) {
-  if (!S.slide || !el) return;
-  el.classList.remove('slide-next', 'slide-prev');
-  void el.offsetWidth; // restart the animation
-  el.classList.add(S.slide > 0 ? 'slide-next' : 'slide-prev');
-  S.slide = 0;
-}
-function pageArrows(btns, count, min = 0) {
-  const cur = S.deckPage || 0;
-  const arr = (dir, label, glyph) => h('button', { type: 'button', class: 'pg arr', 'aria-label': label, disabled: cur + dir < min || cur + dir >= count, onclick: () => goPage(cur + dir) }, glyph);
-  return [arr(-1, 'Previous page (←)', '‹'), ...btns, arr(1, 'Next page (→)', '›')];
-}
-// The "Needs you" screen, one step left of the first page in Panel view, as
-// on the wall panel and in the menu bar app: the agents at work, asking or
-// hungry, each in the spot the service gave it (attentionSlot), or in deck
-// order from a service that gives none.
-const NEEDS = -1;
-function needsYouSpots() {
-  const spots = Array(SPOTS).fill(null);
-  let placed = 0;
-  for (const a of agentsList()) {
-    const s = a.attentionSlot || 0;
-    if (s >= 1 && s <= SPOTS && !spots[s - 1]) { spots[s - 1] = a; placed++; }
-  }
-  const wanting = bySlot().filter(onNeedsYouScreen);
-  if (!placed && wanting.length) {
-    wanting.slice(0, SPOTS).forEach((a, i) => { spots[i] = a; });
-    return { spots, count: wanting.length };
-  }
-  return { spots, count: placed + wanting.filter((a) => !a.attentionSlot).length };
-}
-function panelCells(page) {
-  if (page !== NEEDS) return cells(page);
-  return needsYouSpots().spots.map((a) => (a ? tileFor(a) : h('div', { class: 'tile free nyfree', 'aria-hidden': 'true' })));
-}
-function panelPager() {
-  const pages = pageCount();
-  const cur = S.deckPage || 0;
-  const { count } = needsYouSpots();
-  // its mark, at the left of the page buttons: how many are there, solid
-  // orange while you are on it
-  const btns = [h('button', { type: 'button', class: 'pg ny', 'aria-current': cur === NEEDS ? 'page' : null, 'aria-label': `Needs you: ${count} ${count === 1 ? 'agent' : 'agents'} (←)`,
-    title: 'Needs you: the agents at work, asking you or hungry', onclick: () => goPage(NEEDS) }, cur === NEEDS ? '' : String(count))];
-  for (let p = 0; p < pages; p++) {
-    const hot = agentsList().some((a) => asksYou(a) && Math.floor((a.slot ?? 0) / SPOTS) === p);
-    btns.push(h('button', { type: 'button', class: `pg${hot ? ' hot' : ''}`, 'aria-current': p === cur ? 'page' : null, 'aria-label': `Page ${p + 1}`, onclick: () => goPage(p) }, String(p + 1)));
-  }
-  return pageArrows(btns, pages, NEEDS);
-}
-// panelHead: the line over the panel's grid, as the panel draws it: how
-// many agents, how many wait for you and how many run.
-function panelHead() {
-  const all = agentsList();
-  const wait = all.filter(asksYou).length, run = all.filter((a) => a.status === 'running').length;
-  return h('div', { class: 'pvhead mono' }, h('span', { class: 'pvface' }, critter({ pose: 'hi', body: '#FF4D00', cut: '#000' })), h('span', {}, `×${all.length}`),
-    (S.deckPage || 0) === NEEDS ? h('span', { class: 'acc' }, ' · needs you') : null, h('span', { class: 'sp' }),
-    wait ? h('span', { class: 'acc' }, `${wait} wait`) : null, wait && run ? ' · ' : null, run ? h('span', { class: 'acc' }, `${run} run`) : null);
-}
-function updatePanel() {
-  syncBar();
-  const g = $('.pgrid');
-  if (!g) return draw(true);
-  reconcile(g, panelCells(S.deckPage || 0));
-  slideIn(g);
-  $('.pvhead')?.replaceWith(panelHead());
-  $('.pvpager')?.replaceChildren(...panelPager());
-  fitPanel();
-}
-
-// fitPanel sizes Panel view's screen in whole pixels: 4 x 4 tiles of a
-// whole, even width (so a pet centres on whole pixels), rows a little
-// shorter than wide so the head line fits the square (as the wall panel
-// does), even 6 px gaps; the screen lands on whole pixels, and so does
-// every pet. Tiles never overlap or touch.
-const PANEL = { max: 636, pad: 14, gap: 6, head: 26 };
-function fitPanel() {
-  const scr = $('.pvscreen'), g = $('.pgrid');
-  if (!scr || !g) return;
-  const barred = document.documentElement.classList.contains('barred');
-  const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bar')) || 480;
-  const side = window.innerWidth <= 900 ? 28 : barred ? bar + 60 : 380;
-  const avail = Math.floor(Math.min(PANEL.max, window.innerHeight - 150, window.innerWidth - side));
-  const inner = avail - 2 * PANEL.pad - 3 * PANEL.gap;
-  const cell = Math.max(48, Math.floor(inner / 4) & ~1);
-  const row = Math.max(48, Math.floor((inner - PANEL.head) / 4));
-  scr.style.setProperty('--pc', `${cell}px`);
-  scr.style.setProperty('--pr', `${row}px`);
-  scr.style.width = `${4 * cell + 3 * PANEL.gap + 2 * PANEL.pad}px`;
-  scr.style.height = `${PANEL.head + 4 * row + 3 * PANEL.gap + 2 * PANEL.pad}px`;
-  // centred in its column: move it back onto whole pixels
-  scr.style.transform = '';
-  const r = scr.getBoundingClientRect();
-  const dx = Math.round(r.left) - r.left, dy = Math.round(r.top) - r.top;
-  if (dx || dy) scr.style.transform = `translate(${dx}px, ${dy}px)`;
-  for (const el of g.querySelectorAll('.spr.pet')) {
-    el.style.transform = '';
-    // against its tile: the page may be sliding in (a transform on the grid)
-    const p = el.getBoundingClientRect(), t = el.closest('.tile')?.getBoundingClientRect() || { left: 0, top: 0 };
-    const ox = p.left - t.left, oy = p.top - t.top;
-    const px = Math.round(ox) - ox, py = Math.round(oy) - oy;
-    if (px || py) el.style.transform = `translate(${px}px, ${py}px)`;
-  }
-}
-
-// Nothing on the deck yet: start one in a project, or add a session.
-function drawEmptyDeck() {
-  const free = h('div', { class: 'grid4 small' });
-  for (let i = 0; i < SPOTS; i++) free.append(freeSpot(i, false));
-  const projects = S.projects?.projects || [];
-  const live = (S.live?.sessions || []).filter((s) => !s.onBoard);
-  const start = sec('Start an agent', 'in a project', ['Projects', '#agents/projects'],
-    projects.length ? h('div', { class: 'qlist' }, projects.slice(0, 4).map((p) => rrow(projectFace(p), p.tool ? TOOL_NAMES[p.tool] : 'Claude Code', p.name, `#start/0/${encodeURIComponent(p.name)}`)))
-      : h('p', { class: 'txt' }, 'Projects are the folders your agents work in. Add one, then start agents in it from here.'),
-    h('div', { class: 'actions' }, projects.length ? link(`Start in ${projects[0].name}`, `#start/0/${encodeURIComponent(projects[0].name)}`, 'p') : null, link('Add a project', '#agents/projects', projects.length ? '' : 'p')));
-  const add = live.length ? sec('Or add a Claude session', `${live.length} running elsewhere`, null, blk(...live.map((s) => row(s.title || s.folder || 'Claude session', `${s.background ? 'in the background' : 'in a terminal'} · ${ago(s.started)}`, [
-    btn('Add', (e) => busy(e.currentTarget, async () => { await commands.liveAdd(s.sessionId); await loadAll('state', 'live'); draw(true); }, 'Added to the deck'), '', { 'aria-label': `Add ${s.title || s.folder || 'this session'} to the deck` }),
-  ], { name: true })))) : null;
-  deck = null;
-  return [h('header', { class: 'hd row2 lead-row' }, critter({ pose: 'idle', hat: { shape: 'propeller', color: 'blue' }, body: '#7A776F', cut: '#1A1A18', centre: true }),
-    h('div', { class: 'hd' }, h('span', { class: 'eyebrow acc' }, 'Home'), h('h1', {}, 'Nothing on the deck ', h('em', {}, 'yet.')))),
-  h('div', { class: 'deckrow' }, h('div', { class: 'deckmain narrow' }, free), h('div', { class: 'deckside wide' }, start, add))];
-}
-
-// Panel view: the page as the wall panel draws it, for a spare screen.
-function drawPanel() {
-  deck = null;
-  const grid = h('div', { class: 'grid4 pgrid' }, panelCells(S.deckPage || 0));
-  requestAnimationFrame(fitPanel);
-  const leave = () => { S.panel = false; S.deckPage = Math.max(0, S.deckPage || 0); history.replaceState(null, '', location.pathname + location.hash); draw(true); };
-  const legend = (cls, text) => h('div', { class: 'lg' }, h('span', { class: `sw4 ${cls}`, 'aria-hidden': 'true' }), h('span', { class: 'kl' }, text));
-  return h('div', { class: 'panelview', role: 'dialog', 'aria-label': 'Panel view' },
-    h('div', { class: 'pvbar' }, h('h1', { class: 'eyebrow acc' }, 'Panel view'), h('span', { class: 'sub' }, 'as the wall panel shows it'), h('span', { class: 'sp' }),
-      seg('View', [{ value: 'grid', text: 'Grid' }, { value: 'panel', text: 'Panel' }], 'panel', (v) => { if (v === 'grid') { leave(); document.activeElement?.blur(); } }, { key: 'pview' }),
-      h('button', { type: 'button', class: 'btn sm', 'data-k': 'pv-leave', onclick: leave }, icon('back', 14), 'Leave · Esc')),
-    h('div', { class: 'pvbody' }, h('div', { class: 'pvside' }),
-      h('div', { class: 'pvscreen' }, panelHead(), grid),
-      h('div', { class: 'pvid' }, legend('w', 'needs you'), legend('r', 'context used'), legend('hg', 'hungry'), legend('i', 'idle'))),
-    h('div', { class: 'pager pvpager' }, ...panelPager()));
-}
-
 // ---- an agent: its details, on its page and in the sidebar -----------------------------------
 //
 // One organism, AgentDetails (organisms/AgentDetails.js): narrow in the
@@ -1316,26 +798,9 @@ const detailsProps = (a, wide) => ({
   telegram: wide ? agentView?.tg : null, fullHref: `#agent/${encodeURIComponent(a.id)}`,
 });
 
-// The deck in small, beside an agent: its page, the agent outlined.
-function miniDeck(page, cur, landing) {
-  const at = new Map(agentsList().map((a) => [a.slot, a]));
-  const g = h('div', { class: 'mini', 'aria-label': `The deck, page ${page + 1}` });
-  for (let i = 0; i < SPOTS; i++) {
-    const slot = page * SPOTS + i;
-    const a = at.get(slot);
-    const isCur = (a && a.id === cur) || slot === landing;
-    if (a) {
-      const el = h('a', { href: `#agent/${encodeURIComponent(a.id)}`, class: `${a.status === 'waiting' ? 'w' : ''}${isCur ? ' cur' : ''}`.trim() || null, 'aria-label': agentName(a), title: agentName(a) });
-      const spr = h('span', { class: 'spr c dk' });
-      el.style.setProperty('--body', a.status === 'waiting' ? '#0A0A0A' : ['idle', 'exited', 'starting'].includes(a.status) ? '#7A776F' : '#FF4D00');
-      el.style.setProperty('--cut', a.status === 'waiting' ? '#FF4D00' : '#141412');
-      setFace(spr, a, a.status === 'waiting' ? 'wait' : 'idle');
-      el.append(spr);
-      g.append(el);
-    } else g.append(h('a', { href: `#start/${slot}`, class: `f${isCur ? ' cur' : ''}`, 'aria-label': `Free spot ${i + 1}` }));
-  }
-  return g;
-}
+// miniDeck: the deck in small, beside an agent: its page, the agent
+// outlined (organisms/MiniDeck.js).
+const miniDeck = (page, cur, landing) => MiniDeck({ agents: agentsList(), page, current: cur, landing, fx: hatchFx }).el;
 
 // The agent's page: AgentDetails wide, and beside it the deck in small and
 // who else needs you. Over it: back to the deck, and the agents before and
@@ -1369,10 +834,10 @@ function fillAgent() {
     list.length > 1 ? nav(-1, 'Previous agent', 'M14.5 5.5L8 12l6.5 6.5') : null,
     h('span', { class: 'sub' }, `${i + 1} of ${list.length}${a.status === 'waiting' ? ' waiting' : ''}`),
     list.length > 1 ? nav(1, 'Next agent', 'M9.5 5.5L16 12l-6.5 6.5') : null);
-  const page = Math.floor((a.slot ?? 0) / SPOTS);
+  const page = pageOf(a);
   const others = agentsList().filter((x) => asksYou(x) && x.id !== a.id);
   put(agentView.side, h('span', { class: 'kl' }, 'The deck'), miniDeck(page, a.id),
-    others.length ? h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, a.status === 'waiting' ? 'Next waiting' : 'Needs you')), h('div', { class: 'qlist' }, others.slice(0, 4).map(qrow))) : null);
+    others.length ? NeedsYouList({ title: a.status === 'waiting' ? 'Next waiting' : 'Needs you', agents: others, max: 4, href: (x) => `#${S.page === 'home' ? 'home' : 'agent'}/${encodeURIComponent(x.id)}`, fx: hatchFx }).el : null);
   const props = detailsProps(a, true);
   if (agentView.details) agentView.details.update(props); else agentView.details = AgentDetails(props);
   tgHere(agentView.tg, a);
@@ -1530,29 +995,15 @@ function syncBar() {
   fitDeck(open); // again, now that it is the chat or the pet: back to the chat scales the deck back at once
 }
 
-// fitDeck narrows the deck (never widens it) so it keeps clear of the
-// sidebar: the tiles get narrower and pets switch to their smaller whole-
-// pixel size, never a fractional scale (that blurs the pixels).
-function fitDeck(open) {
-  const m = deck?.grid.isConnected ? deck.grid.parentElement : null;
-  if (!m) return;
-  const b = barEl();
-  if (open && b.el.classList.contains('petv')) return; // the pet covers the deck: it keeps its size for the way back
-  let max = '';
-  if (open && window.innerWidth > 900) {
-    // The sidebar's width as it will be, not as it is mid-slide: reading
-    // offsetWidth while the pet view shrinks back gave the old, wide one.
-    const w = Math.min(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bar')) || 480, window.innerWidth);
-    const room = window.innerWidth - w - m.getBoundingClientRect().left - 24;
-    max = `${Math.max(280, Math.floor(room))}px`;
-  }
-  m.style.maxWidth = max;
-}
+// fitDeck: Home's deck keeps clear of the sidebar (pages/HomePage.js);
+// fitPanel: Panel view's screen fits the window.
+const fitDeck = (open) => home.fitDeck(open, () => barEl().el.classList.contains('petv'));
+const fitPanel = () => home.fitPanel();
 window.addEventListener('resize', () => { fitDeck(document.documentElement.classList.contains('barred')); fitPanel(); });
 
 // barStep: ← and → while the sidebar is open go to the agent before or after.
 function barStep(d) {
-  const list = homeOrder();
+  const list = home.order();
   const i = list.findIndex((x) => x.id === S.arg);
   if (i < 0 || list.length < 2) return;
   location.hash = `#${barPage()}/${encodeURIComponent(list[(i + d + list.length) % list.length].id)}`;
@@ -3327,20 +2778,22 @@ const mapTileEls = new Map();
 // half chroma (dim), the drawing's own through dimDrawing; it is drawn again at full colour when
 // the agent wakes.
 function mapTile(a, look) {
-  const el = tileIn(a, mapTileEls, false);
-  const t = mapTileEls.get(a.id);
+  const props = { agent: a, selected: a.id === S.arg, current: a.id === S.arg && S.page === 'home', fx: hatchFx(a) };
+  let t = mapTileEls.get(a.id);
+  if (!t) { t = AgentTile(props); mapTileEls.set(a.id, t); } else t.update(props);
+  const el = t.el;
   const half = look === 'half';
   if ((t.spr.dataset.half || '') !== (half ? t.spr.dataset.pose : '')) {
     if (!half) {
       delete t.spr.dataset.pose;
-      tileIn(a, mapTileEls, false);
+      t.update(props);
     } else {
       const svg = t.spr.querySelector('svg');
       if (svg) dimDrawing(svg);
     }
     t.spr.dataset.half = half ? t.spr.dataset.pose : '';
   }
-  const chip = tileClass(a) === 'wait' ? '#0A0A0A' : chipColor(a);
+  const chip = tileClass(a) === 'wait' ? TERM : chipColor(a);
   t.ch.style.background = half ? dim(chip) : chip;
   return el;
 }
@@ -4130,7 +3583,7 @@ function tgHeldCards() {
 // what it reads first (needs) and what it shows when it can (extras).
 const router = Router({ frame, sidebar });
 const BOARD_READS = { needs: ['devices', 'ports', 'settings'], extras: ['bt', 'btBoards', 'jobList'] };
-router.add('home', { body: 'home-body', draw: drawHome, needs: ['update', 'devices', 'ports', 'state'], extras: ['projects', 'live', 'telegram'], top: false });
+router.add('home', home.route);
 router.add('map', { body: 'map-body', draw: drawMap, needs: ['state'], extras: ['projects'] });
 router.add('agent', { body: 'agent-body', draw: drawAgent, needs: ['state'], extras: ['accounts', 'telegram'], nav: 'home', top: false, back: '#home' });
 router.add('start', { body: 'start-body', draw: drawStart, needs: ['projects', 'agents', 'state', 'live'], nav: 'home', top: false, back: '#home' });
@@ -4181,10 +3634,10 @@ function draw(force = true) {
 async function route(initial) {
   const [page, arg] = parseHash(location.hash);
   // On Home, a tile only opens or swaps the sidebar: the deck stays as it is.
-  if (!initial && page === 'home' && S.page === 'home' && arg !== S.arg && (deck?.grid.isConnected || (S.panel && $('.pgrid')))) {
+  if (!initial && page === 'home' && S.page === 'home' && arg !== S.arg && home.shown()) {
     const opening = !S.arg && arg;
     S.arg = arg;
-    if (S.panel) updatePanel(); else updateDeck();
+    if (S.panel) home.updatePanel(); else updateDeck();
     if (opening) bar?.details?.focus();
     else if (!arg) document.querySelector(`.tile[data-id="${CSS.escape(bar?.id || '')}"]`)?.focus({ preventScroll: true });
     return;
@@ -4234,7 +3687,7 @@ async function refresh(force) {
   await loadAll(...router.needs(page), ...router.extras(page));
   if (page === 'agents') await loadToday();
   if (page !== S.page) return;
-  if ((page === 'home' && deck?.grid.isConnected) || (page === 'agent' && agentView)) updateDeck();
+  if ((page === 'home' && home.deckShown()) || (page === 'agent' && agentView)) updateDeck();
   else draw(false);
 }
 
@@ -4261,7 +3714,7 @@ deckEvents.on('state', (state) => {
     showSystem(S.system);
     if (['home', 'agent'].includes(S.page) && !S.panel) updateDeck();
     else if (S.page === 'map') { mapView?.render(); syncBar(); }
-    else if (S.page === 'home' && S.panel) updatePanel();
+    else if (S.page === 'home' && S.panel) home.updatePanel();
   });
 });
 deckEvents.on('traffic', (m) => { // one message between agents: a comet on its line
@@ -4274,14 +3727,15 @@ deckEvents.on('map', (m) => { // the links or the positions changed
 });
 
 // Keys on the deck: Esc goes back to the tiles, 1 to 9 answer the agent
-// that asks, ← and → turn the deck's pages.
+// that asks; Home's own (Esc leaves Panel view, ← and → turn the deck's
+// pages) are pages/HomePage.js's.
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
   if (e.key === 'Escape') {
     if (S.page === 'home' && S.arg && petOpen()) { openPet(false); return; } // the pet: back to the chat
     if (S.page === 'home' && S.arg && (!typing || bar?.el.contains(document.activeElement))) { document.activeElement?.blur(); closeBar(); return; }
-    if (S.page === 'home' && S.panel) { S.panel = false; draw(true); return; }
+    if (home.key(e, typing)) return;
     const back = router.page(S.page)?.back;
     if (back && !typing) location.hash = back;
     return;
@@ -4290,12 +3744,7 @@ document.addEventListener('keydown', (e) => {
   if (!typing && S.page === 'agent' && agentView?.details && /^[1-9]$/.test(e.key) && agentView.details.answer(e.key)) e.preventDefault();
   if (!typing && barPage() && bar?.id && bar.details && /^[1-9]$/.test(e.key) && bar.details.answer(e.key)) e.preventDefault();
   if (!typing && barPage() && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); barStep(e.key === 'ArrowRight' ? 1 : -1); return; }
-  const inSwitch = document.activeElement?.getAttribute('role') === 'radio' && !document.activeElement.closest('.pager, .pvbar');
-  if (!typing && S.page === 'home' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !inSwitch && !byProject()) {
-    e.preventDefault();
-    const next = (S.deckPage || 0) + (e.key === 'ArrowRight' ? 1 : -1);
-    if (next >= (S.panel ? NEEDS : 0) && next < pageCount()) goPage(next);
-  }
+  home.key(e, typing);
 });
 
 // Esc with the sidebar open over the map: the pet goes back to the chat, then the sidebar closes.
