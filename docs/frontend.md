@@ -211,12 +211,15 @@ backend/internal/infrastructure/httpserver/web/static/
               levels.js (a pet's stages and levels), clock.js (the server's clock), formats.js, time.js,
               boards.js (a board's picture), updates.js (the app's update), deckPages.js (pages of 16,
               the "Needs you" spots), projectGroups.js (Home by project), limits.js (usage limits),
-              ready.js (updates and boards waiting)
+              ready.js (updates and boards waiting), telegram.js (a bridge's and its chats' names and
+              states), scopes.js (what a paired device may do), links.js (USB, Wi-Fi, Bluetooth),
+              projects.js (a project's folders)
   atoms/  molecules/  organisms/
   templates/  Sidebar.js (the menu), PageFrame.js (the bar on top, the notices, the sections),
               Toasts.js, SessionEnded.js ("Your session ended"), PanelLayout.js (Panel view)
   pages/      router.js (the addresses and the pages), HomePage.js (Home and Panel view), KitPage.js,
-              GeneralPage.js, UpdatesPage.js, TroubleshootPage.js, AboutPage.js
+              GeneralPage.js, UpdatesPage.js, TroubleshootPage.js, AboutPage.js, AgentsPage.js,
+              StartPage.js, TelegramPage.js, NetworkPage.js
 ```
 
 What has moved so far: the agent details (`organisms/AgentDetails.js`, the first component, used by
@@ -252,8 +255,22 @@ the clipboard (`onCopyReport`), the app's bridge and the address (`onOpenBrowser
 built from components that the rest of `settings.js` uses too, through short calls (`btn`, `row`,
 `sec`, `seg`, `toggle`, `chip`, `head`): `atoms/Button.js`, `Chip.js`, `Switch.js`, `PageHead.js`,
 `BoardScreen.js`, `molecules/SettingRow.js`, `Block.js`, `Section.js`, `ChoiceGroup.js`,
-`Terminal.js`, `JobProgress.js`, `LogView.js` and `organisms/UpdateCard.js`. The other pages' draw
-functions are still in `settings.js`.
+`Terminal.js`, `JobProgress.js`, `LogView.js` and `organisms/UpdateCard.js`.
+
+Agents, Start an agent, Telegram and Network have moved the same way (`pages/AgentsPage.js`,
+`StartPage.js`, `TelegramPage.js`, `NetworkPage.js`). A page keeps the forms only it uses (a project
+being edited and a project's day, a new MCP token, the CPU schedule being edited; the start form;
+pairing and the Wi-Fi being changed) and gives `settings.js` `leave()` (another page opened) and
+`editing()` (a form is open, so the timer leaves the page alone). What other pages share stays in
+`settings.js` and goes in as props: the Telegram flow (`S.tg`: an agent's page and Home open Telegram
+at a step or a row), the board whose Wi-Fi form is open. The clipboard (`copy`), the address (`go`)
+and the folders you said aren't projects (`localStorage`) stay in `settings.js` behind commands. These
+pages may write through `data/commands.js` themselves; reads still go through `settings.js`
+(`reload`). Their parts: `organisms/CpuGuard.js` (When the Mac is busy), `McpAccess.js` (MCP tokens),
+`molecules/MenuButton.js` (Telegram's Linked menu; an agent's page uses it too), `WifiForm.js` (a
+board's Wi-Fi, also on a board's page), `LinkDots.js`, `ErrorBox.js`, `atoms/CopyButton.js` (every
+Copy button), `Select.js`, `Note.js`, `tgParts.js`, `dot` in `icon.js` and `projectFace` in
+`sprite.js`. Boards, a board's page, new board and the map are still in `settings.js` and `map.js`.
 
 Home has moved: `pages/HomePage.js` draws the deck, By project and Panel view, and holds Home's keys
 (Esc leaves Panel view, ← → turn the pages) and its drag to rearrange. It returns what
@@ -266,7 +283,7 @@ agent's page and in Start an agent); `molecules/NeedsYouRow.js`, `ReadyRow.js`; 
 window). The page still reads what `settings.js` has read (`load`, through `data/queries.js`) and gets
 it with the browser it may not touch as one argument: the window's size, taking `?panel` off the
 address, what this browser remembers for Home (`localStorage`), and the pieces other pages still own
-(the CPU guard, Telegram's cards, a board's screen). Those go as their pages move. Its buttons, choices,
+(the CPU banner, Telegram's cards, a board's screen). Those go as their pages move. Its buttons, choices,
 sections and rows are the shared components (`Button`, `ChoiceGroup`, `Section`, `Block`,
 `SettingRow`).
 

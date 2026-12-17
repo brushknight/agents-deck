@@ -8,15 +8,19 @@
 // molecule gets a place here.
 
 import { h } from '../atoms/dom.js';
-import { icon, ico } from '../atoms/icon.js';
+import { icon, ico, dot } from '../atoms/icon.js';
 import { Button } from '../atoms/Button.js';
 import { Chip } from '../atoms/Chip.js';
 import { Switch } from '../atoms/Switch.js';
 import { PageHead } from '../atoms/PageHead.js';
 import { BoardScreen, thumb } from '../atoms/BoardScreen.js';
-import { spriteNode, petNode } from '../atoms/sprite.js';
+import { spriteNode, petNode, projectFace } from '../atoms/sprite.js';
 import { acctSwatch } from '../atoms/swatch.js';
 import { TwoStepButton } from '../atoms/TwoStepButton.js';
+import { CopyButton } from '../atoms/CopyButton.js';
+import { Select } from '../atoms/Select.js';
+import { Note } from '../atoms/Note.js';
+import { tgDat } from '../atoms/tgParts.js';
 import { AgentNumbers } from '../molecules/AgentNumbers.js';
 import { LimitRow } from '../molecules/LimitRow.js';
 import { PromptBox } from '../molecules/PromptBox.js';
@@ -28,6 +32,10 @@ import { Block } from '../molecules/Block.js';
 import { Terminal, prompt } from '../molecules/Terminal.js';
 import { JobProgress } from '../molecules/JobProgress.js';
 import { LogView } from '../molecules/LogView.js';
+import { ErrorBox } from '../molecules/ErrorBox.js';
+import { MenuButton } from '../molecules/MenuButton.js';
+import { WifiForm } from '../molecules/WifiForm.js';
+import { LinkDots } from '../molecules/LinkDots.js';
 import { NeedsYouRow } from '../molecules/NeedsYouRow.js';
 import { ReadyRow } from '../molecules/ReadyRow.js';
 import { HAT_SHAPES, HAT_COLOR_NAMES } from '../art/hats.js';
@@ -106,6 +114,16 @@ function atoms() {
       BoardScreen({ board: '', off: true }).el,
       BoardScreen({ board: '', kind: 'network' }).el)),
     cell('ico', h('div', { class: 'kitrow' }, ico('power'), ico('restart'), ico('wifi', 'ok'))),
+    cell('CopyButton: xs, main, normal', h('div', { class: 'kitrow' },
+      CopyButton({ label: 'Copy the kit address', onCopy: () => {} }).el,
+      CopyButton({ cls: 'xs p', text: 'Copy token', onCopy: () => {} }).el,
+      CopyButton({ cls: '', size: 14, stroke: 1.8, onCopy: () => {} }).el)),
+    cell('Select: with a first option, small', h('div', { class: 'kitrow' },
+      Select({ label: 'Kit project', options: [{ value: 'a', text: 'shop' }, { value: 'b', text: 'docs' }], current: '', onChange: () => {}, empty: 'Add to…' }).el,
+      Select({ label: 'Kit time', options: [{ value: '09:00', text: '09:00' }, { value: '09:30', text: '09:30' }], current: '09:30', onChange: () => {}, size: 'sm' }).el)),
+    cell('Note', Note({ text: 'Turn on Paired devices over the network above to pair one.' }).el),
+    cell('dot: on, wait, standby, off', h('div', { class: 'kitrow' }, dot('on', 'on'), dot('wait', 'wait'), dot('sb', 'standby'), dot('off', 'off'))),
+    cell('projectFace, tgDat', h('div', { class: 'kitrow' }, projectFace({ tool: 'claude', hat: { shape: 'propeller', color: 'blue' } }), projectFace({ tool: 'codex' }), tgDat('Robin Vale'))),
   );
 }
 
@@ -154,6 +172,12 @@ function molecules() {
     cell('ReadyRow', h('div', { class: 'qlist' },
       ReadyRow({ vis: icon('usb', 18, 1.8), eyebrow: 'New USB port', title: 'ESP32 board', href: '#kit' }).el,
       ReadyRow({ vis: h('span', { class: 'mono p vv' }, '0.8.0'), eyebrow: 'Update', title: 'agents deck 0.8.0', href: '#kit' }).el)),
+    cell('ErrorBox', ErrorBox({ message: 'The service isn\'t answering.', onRetry: () => {} }).el),
+    cell('MenuButton', MenuButton({ key: 'kit-menu', label: 'Linked · checkout-api', items: [{ text: 'Unlink', bad: true, run: () => {} }], getOpen: () => '', setOpen: () => {} }).el),
+    cell('WifiForm', WifiForm({ device: { id: 'kit', connection: 'usb' }, ssid: 'Home 2.4', onCancel: () => {}, onSend: async () => {} }).el),
+    cell('LinkDots', h('div', { class: 'kitrows' },
+      LinkDots({ device: { online: true, connection: 'wifi', wifi: { ssid: 'Home 2.4' }, hasBluetooth: true, bluetooth: true } }).el,
+      LinkDots({ device: { online: false, canWifi: false } }).el)),
   );
 }
 
