@@ -3,43 +3,40 @@
 // innerHTML: names and messages from the service are always text.
 
 import { setSkew, rel } from './rules/clock.js';
-import { tilde, say, pct } from './rules/formats.js';
 import { devBoard } from './rules/boards.js';
+import { say, pct } from './rules/formats.js';
 import { poseOf, tileClass } from './rules/look.js';
-import { HAT_COLORS, HAT_COLOR_NAMES } from './art/hats.js';
 import { AgentMap, dim, dimDrawing } from './map.js';
 import { heartSVG } from './art/hearts.js';
 import { petKind, levelAt, STAGES, STAGE_NAMES, STAGE_LEVEL, MOOD_NAMES, MAX_HEARTS } from './rules/levels.js';
 import { h, sv, put, svgNode, swap } from './atoms/dom.js';
-import { icon, ico, dot } from './atoms/icon.js';
-import { petNode, setPet as drawPet, critter } from './atoms/sprite.js';
+import { icon } from './atoms/icon.js';
+import { petNode, setPet as drawPet, critter, projectFace } from './atoms/sprite.js';
 import { setFace as drawFace } from './atoms/AgentFace.js';
 import { Button } from './atoms/Button.js';
-import { Chip } from './atoms/Chip.js';
-import { Switch } from './atoms/Switch.js';
 import { PageHead } from './atoms/PageHead.js';
-import { BoardScreen, thumb } from './atoms/BoardScreen.js';
+import { BoardScreen } from './atoms/BoardScreen.js';
 import { Note } from './atoms/Note.js';
-import { Select } from './atoms/Select.js';
-import { ChoiceGroup, radioKeys } from './molecules/ChoiceGroup.js';
+import { tgDat, tgActs } from './atoms/tgParts.js';
+import { radioKeys } from './molecules/ChoiceGroup.js';
 import { SettingRow } from './molecules/SettingRow.js';
-import { Section } from './molecules/Section.js';
-import { Block } from './molecules/Block.js';
-import { Card } from './molecules/Card.js';
-import { ErrorBox } from './molecules/ErrorBox.js';
 import { WifiForm } from './molecules/WifiForm.js';
-import { LinkDots } from './molecules/LinkDots.js';
+import { ErrorBox } from './molecules/ErrorBox.js';
+import { MenuButton } from './molecules/MenuButton.js';
+import { Card } from './molecules/Card.js';
 import { SetupSteps } from './molecules/SetupSteps.js';
-import { TOOL_NAMES, agentName, asksYou, codexThread, outUntil } from './rules/agent.js';
+import { agentName, asksYou, outUntil } from './rules/agent.js';
 import { chipColor } from './atoms/swatch.js';
-import { plural, cap, ctxPct, verb } from './rules/words.js';
+import { plural } from './rules/words.js';
 import { visibleLimits, limitsOf as limitsOfIn } from './rules/limits.js';
 import { boardsWaiting, updatesReady } from './rules/ready.js';
 import { SPOTS, bySlot as bySlotOf, pageOf } from './rules/deckPages.js';
 import { hasProjects as hasProjectsIn } from './rules/projectGroups.js';
 import { TERM } from './art/colors.js';
-import { ago } from './rules/time.js';
-import { SCOPES, scopeWords, scopeLower } from './rules/scopes.js';
+import { hhmm, whenAt, whenShort } from './rules/time.js';
+import {
+  tgBridgesOf, tgAgentIn, tgNameIn, tgNameCapIn, tgEndedIn, tgOpenIn, tgBot, tgUser, tgChatName, tgKind, tgChatKey, tgTries, tgWho,
+} from './rules/telegram.js';
 import { MAX_FILE, firmwareOffers } from './rules/firmware.js';
 import { AgentDetails } from './organisms/AgentDetails.js';
 import { AgentTile } from './organisms/AgentTile.js';
@@ -51,6 +48,10 @@ import { GeneralPage } from './pages/GeneralPage.js';
 import { UpdatesPage } from './pages/UpdatesPage.js';
 import { TroubleshootPage } from './pages/TroubleshootPage.js';
 import { AboutPage } from './pages/AboutPage.js';
+import { AgentsPage } from './pages/AgentsPage.js';
+import { StartPage } from './pages/StartPage.js';
+import { TelegramPage } from './pages/TelegramPage.js';
+import { NetworkPage } from './pages/NetworkPage.js';
 import { BoardsPage } from './pages/BoardsPage.js';
 import { BoardPage } from './pages/BoardPage.js';
 import { NewBoardPage } from './pages/NewBoardPage.js';
@@ -118,7 +119,6 @@ const S = {
   open: { wifi: '', rename: '' },
   nb: null, // the new-board flow
   confirmLoginOff: false,
-  pairing: null,
   showReport: false,
   laterUpdate: '',
   errors: {},
@@ -128,7 +128,6 @@ const S = {
   btScope: {}, // Bluetooth identifier -> the scope picked before Add
   btFind: {}, // device id -> looking for that board over Bluetooth, to add it from its page
   mcp: null, // MCP tokens and where clients connect
-  mcpNew: null, // the new-token form, then the token made (shown once)
   telegram: null, // the Telegram bridges (GET /admin/v1/telegram)
   tg: { step: 0, menu: '', confirm: null, relink: '', relinkChat: null, move: false, warn: '', addGroup: '', ask: null, focus: '', pick: '', all: false, here: null }, // Telegram: the page's flow, menu and confirms (relinkChat: the chat being linked; warn: the chat whose can't-see warning is open; addGroup: the bridge whose four steps show; ask: the open approve or deny; focus: the row Home's Review opens); here: the agent page's row
 };
@@ -209,18 +208,9 @@ const copied = async (text, what = 'Copied') => toast(await copyText(text) ? wha
 // The page's building blocks are components now (atoms/, molecules/); these
 // keep the page's short calls to them.
 const btn = (text, onclick, cls = '', attrs = {}) => Button({ text, onClick: onclick, cls, attrs }).el;
-const link = (text, href, cls = '', attrs = {}) => Button({ text, href, cls, attrs }).el;
-// chip: a status in a square; ic is an icon's name, or 'dot' for a square dot.
-const chip = (text, cls = '', ic = null, attrs = {}) => Chip({ text, cls, icon: ic, attrs }).el;
-const toggle = (label, on, onChange, opts = {}) => Switch({ label, on, onChange, ...opts }).el;
-// seg: a group of choices, one picked (a radio group: arrow keys move).
-const seg = (label, options, current, onChange, opts = {}) => ChoiceGroup({ label, options, current, onChange, ...opts }).el;
 // head: the page's eyebrow and headline (the headline may end in an
 // orange italic word).
 const head = (eyebrow, title, em) => PageHead({ eyebrow, title, em }).el;
-// sec: a section with its rule (name, meta on the right, a link) and content.
-const sec = (title, meta, more, ...content) => Section({ title, meta, more, content }).el;
-const blk = (...rows) => Block({ rows }).el;
 // row: a line in a block (molecules/SettingRow.js).
 const row = (title, meta, right, opts = {}) => SettingRow({ title, meta, right, ...opts }).el;
 
@@ -228,8 +218,6 @@ const note = (text, cls = '') => Note({ text, cls }).el;
 
 // errorBox: a page that couldn't load (molecules/ErrorBox.js).
 const errorBox = (msg, retry) => ErrorBox({ message: msg, onRetry: retry }).el;
-// pickSel: a choice in a list (atoms/Select.js).
-const pickSel = (label, options, current, onChange, key, opts = {}) => Select({ label, options, current, onChange, key, disabled: opts.disabled, empty: opts.empty }).el;
 
 // render swaps a page body, keeping focus on the same control when it is
 // still there, and leaves it alone while you type in it (atoms/dom.js swap).
@@ -326,10 +314,6 @@ function drawTop() {
 const machine = () => ((S.system?.platform || '').startsWith('darwin') ? 'Mac' : 'computer');
 const cpuOf = () => (S.system?.cpu?.available ? S.system.cpu : null);
 const minutesSince = (iso) => plural(Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60000)), 'minute');
-// What Using the most measures over: it comes from ps, whose %cpu is a
-// decaying average of about the last minute on macOS, and each process's
-// average since it started on Linux.
-const topWindow = () => ((S.system?.platform || '').startsWith('darwin') ? 'about the last minute' : 'since each program started');
 
 // cpuRelease is Send them now: queued prompts go in although the computer
 // is busy, until it is calm again.
@@ -339,52 +323,7 @@ const cpuRelease = (el) => busy(el, async () => {
   updateDeck();
 }, 'Sending the queued prompts');
 
-// cpuFace: who uses the CPU, in a 40 px box: an agent's critter with its
-// hat (as its tile draws it), the deck's own critter, or a program's first
-// letter.
-function cpuFace(u, a) {
-  if (u.kind === 'deck') return h('span', { class: 'face' }, critter({ hat: { shape: 'propeller', color: 'blue' }, cut: '#141412', centre: true }));
-  if (u.kind !== 'agent') return h('span', { class: 'face lt', 'aria-hidden': 'true' }, [...(u.name || '?').trim()][0]?.toUpperCase() || '?');
-  const face = h('span', { class: 'face dk' });
-  face.style.setProperty('--body', '#FF4D00');
-  face.style.setProperty('--cut', '#141412');
-  const spr = h('span', { class: 'spr c' });
-  setFace(spr, a, a ? poseOf(a) : 'idle');
-  face.append(spr);
-  return face;
-}
-
-// cpuUserRow: one user of the CPU, a whole line: face, name (an agent's
-// biggest programs under it), a bar and its share of every core. more: what goes at the end of the line.
-function cpuUserRow(u, more = []) {
-  const a = u.kind === 'agent' ? agentsList().find((x) => x.id === u.agent) : null;
-  const name = u.kind === 'deck' ? 'agents deck' : u.name;
-  const kind = u.kind === 'deck' ? 'agentctl and its helpers'
-    : u.kind === 'agent' ? (a && TOOL_NAMES[a.tool]) || 'agent'
-      : 'not an agent · the deck only shows it';
-  const cmds = (u.commands || []).map((x) => `${x.name} ${x.percent < 1 ? x.percent.toFixed(1) : Math.round(x.percent)}%`).join(' · ');
-  const fill = h('div');
-  fill.style.width = `${Math.max(0, Math.min(100, u.percent))}%`;
-  return h('div', { class: 'cpuu' }, cpuFace(u, a),
-    h('span', { class: 'grow' }, h('span', { class: 'nm', title: name }, name), h('span', { class: 'sub' }, kind),
-      cmds ? h('span', { class: 'sub cmds', title: 'What uses the most on its terminal' }, cmds) : null),
-    h('span', { class: 'bar', 'aria-hidden': 'true' }, fill),
-    h('b', { class: 'mono pc' }, u.percent < 1 ? `${u.percent.toFixed(1)}%` : pct(u.percent)),
-    ...more);
-}
-
 // The limit in use (S.system.cpu): where it comes from and until when.
-const hhmm = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-// whenAt: "18:00" today, "Tue 09:00" another day.
-function whenAt(iso) {
-  const d = new Date(iso);
-  return d.toDateString() === new Date().toDateString() ? hhmm(d) : `${d.toLocaleDateString([], { weekday: 'short' })} ${hhmm(d)}`;
-}
-// whenShort: "18:00" today, "Tue" another day (the strip's CPU cell is narrow).
-function whenShort(iso) {
-  const d = new Date(iso);
-  return d.toDateString() === new Date().toDateString() ? hhmm(d) : d.toLocaleDateString([], { weekday: 'short' });
-}
 // limitSays: the banner's words for the limit.
 function limitSays(c) {
   const until = c.until ? ` until ${whenAt(c.until)}` : '';
@@ -421,210 +360,6 @@ function cpuBlock() {
       h('b', {}, h('span', { class: 'sr' }, `${machine() === 'Mac' ? 'The Mac' : 'This computer'} is busy. `), `${pct(c.percent)} of the CPU for ${minutesSince(c.since)}. ${limitSays(c)}`),
       h('span', {}, what, ' ', h('a', { href: '#agents/cpu-top', 'data-k': 'cpu-who' }, 'Who uses it'))),
     c.hold && c.held ? btn('Send them now', (e) => cpuRelease(e.currentTarget), 'dark fix', { 'data-k': 'cpu-release' }) : null);
-}
-
-// usingTheMost: in Settings, under When the Mac is busy: who uses the CPU,
-// each agent with its biggest programs; while busy, Slow it and Full speed.
-// One ps every 30 s while the page is open.
-function usingTheMost() {
-  const c = cpuOf();
-  if (!c) return null;
-  if (!S.cpuTopAt || Date.now() - S.cpuTopAt > 30000) {
-    S.cpuTopAt = Date.now();
-    queries.cpuTop().then((r) => { S.cpuTop = r?.top; if (S.page === 'agents') draw(false); }).catch(() => {});
-  }
-  const top = S.cpuTop;
-  const rule = h('div', { class: 'rule' }, h('h2', {}, 'Using the most'), h('span', { class: 'm' }, `${topWindow()} · 100% = every core`));
-  if (top && !top.available) return [rule, blk(h('div', { class: 'row thin' }, h('span', { class: 'sub' }, `Not listed here: ${top.why}.`)))];
-  const users = (top?.users || []).filter((u) => u.percent >= 0.5 || u.kind === 'deck');
-  const slowed = c.slowed || [];
-  for (const id of slowed) { // a slowed agent stays listed, so Full speed is at hand
-    const a = agentsList().find((x) => x.id === id);
-    if (a && !users.some((u) => u.agent === id)) users.push({ kind: 'agent', agent: id, name: a.title || a.aiTitle || id, percent: a.cpu || 0 });
-  }
-  if (!users.length) return [rule, blk(h('div', { class: 'row thin' }, h('span', { class: 'sub' }, top ? 'Nothing uses the CPU right now.' : 'Looking…')))];
-  const byYou = (id) => (c.slowedByYou ? c.slowedByYou.includes(id) : !!agentsList().find((x) => x.id === id)?.slowedByYou);
-  const act = (path, id, text, done) => btn(text, (e) => busy(e.currentTarget, async () => {
-    S.system.cpu = await commands.cpuAgent(path, id);
-    showSystem(S.system);
-    draw(true);
-  }, done), '', { 'data-k': `cpu-${path}:${id}` });
-  // The last two slots of a line: Slowed (by the guard) or Slowed by you,
-  // then Full speed; or, while busy, Slow it (macOS only). Programs and the
-  // deck leave them empty.
-  const slots = (u) => {
-    let c1 = null, c2 = null;
-    if (u.kind === 'agent' && slowed.includes(u.agent)) {
-      c1 = byYou(u.agent)
-        ? chip('Slowed by you', 'acc', null, { title: `You slowed this agent. It goes back to full speed when the ${machine()} is calm, or with Full speed` })
-        : chip('Slowed', 'acc', null, { title: 'Slowed by the CPU guard: it was using the most CPU' });
-      c2 = act('full-speed', u.agent, 'Full speed', 'Back to full speed');
-    } else if (c.busy && u.kind === 'agent' && machine() === 'Mac') c2 = act('slow', u.agent, 'Slow it', 'Running it in the background until the Mac is calm');
-    return [h('span', { class: 'act' }, h('span', { class: 'cs' }, c1), h('span', { class: 'bs' }, c2))];
-  };
-  return [rule, h('div', { class: 'blk cputop' }, users.map((u) => cpuUserRow(u, slots(u))))];
-}
-
-// ---- the schedule for the limit ------------------------------------------------------------
-
-const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
-const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const LIMITS = [60, 65, 70, 75, 80, 85, 90, 95];
-const HALF_HOURS = Array.from({ length: 49 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`); // 00:00 to 24:00
-const minsOf = (t) => { const m = /^(\d\d):(\d\d)$/.exec(t || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
-
-// schedDraft: the blocks being edited, from the saved ones until you change one.
-function schedDraft(g) {
-  if (!S.sched?.dirty) S.sched = { blocks: (g.schedule?.blocks || []).map((b) => ({ ...b, days: [...b.days] })), dirty: false, err: '' };
-  return S.sched;
-}
-const editSched = (fn) => { fn(S.sched.blocks); S.sched.dirty = true; S.sched.err = ''; draw(true); };
-
-// timeSel, limitSel: a block's pickers (styled selects).
-function smallSel(label, options, current, onChange, key) {
-  return h('select', { class: 'pick sm', 'aria-label': label, 'data-k': key, onchange: (e) => onChange(e.target.value) },
-    ...options.map((o) => h('option', { value: o.value, selected: o.value === current }, o.text)));
-}
-
-// blockRow: one block, edited in place: days, from, to, limit, remove.
-function blockRow(b, i) {
-  const n = `Block ${i + 1}`;
-  const days = h('div', { class: 'days', role: 'group', 'aria-label': `${n}: days` }, DAYS.map((d, j) => h('button', {
-    type: 'button', class: 'day', 'aria-pressed': b.days.includes(d) ? 'true' : 'false', 'aria-label': DAY_NAMES[j], title: DAY_NAMES[j], 'data-k': `sched-day:${i}:${d}`,
-    onclick: () => editSched((bl) => { const on = new Set(bl[i].days); if (on.has(d)) on.delete(d); else on.add(d); bl[i].days = DAYS.filter((x) => on.has(x)); }),
-  }, 'MTWTFSS'[j])));
-  const f = minsOf(b.from), t = minsOf(b.to);
-  const field = (label, el) => h('div', { class: 'field' }, h('span', { class: 'kl' }, label), el);
-  return h('div', { class: 'sblk', 'data-row': `block-${i}` },
-    field('Days', days),
-    field('From', smallSel(`${n}: from`, HALF_HOURS.slice(0, 48).map((v) => ({ value: v, text: v })), b.from, (v) => editSched((bl) => { bl[i].from = v; }), `sched-from:${i}`)),
-    field('To', smallSel(`${n}: to`, HALF_HOURS.slice(1).map((v) => ({ value: v, text: v })), b.to, (v) => editSched((bl) => { bl[i].to = v; }), `sched-to:${i}`)),
-    field('Limit', smallSel(`${n}: limit`, LIMITS.map((v) => ({ value: String(v), text: `${v}%` })), String(b.limit), (v) => editSched((bl) => { bl[i].limit = Number(v); }), `sched-limit:${i}`)),
-    h('button', { type: 'button', class: 'btn sm rm', 'aria-label': `Remove ${n.toLowerCase()}`, title: 'Remove', 'data-k': `sched-rm:${i}`, onclick: () => editSched((bl) => { bl.splice(i, 1); }) }, icon('x', 14)),
-    h('span', { class: 'sub nx' }, f !== null && t !== null && t < f ? 'ends the next day' : ''));
-}
-
-// weekPreview: the week as seven tracks, the blocks on them (an unsaved
-// edit too), today marked and a line for now. Read only.
-function weekPreview(blocks, base) {
-  const now = new Date();
-  const today = (now.getDay() + 6) % 7;
-  const segs = DAYS.map(() => []);
-  for (const b of blocks) {
-    const f = minsOf(b.from), t = minsOf(b.to);
-    if (f === null || t === null || f === t) continue;
-    for (const d of b.days) {
-      const j = DAYS.indexOf(d);
-      if (j < 0) continue;
-      if (t > f) segs[j].push([f, t, b]);
-      else { segs[j].push([f, 1440, b]); if (t > 0) segs[(j + 1) % 7].push([0, t, b]); }
-    }
-  }
-  const at = (el, from, to) => { el.style.left = `${(from / 1440) * 100}%`; el.style.width = `${((to - from) / 1440) * 100}%`; return el; };
-  const tracks = DAYS.map((d, j) => {
-    const trk = h('div', { class: 'trk' }, segs[j].map(([f, t, b]) => {
-      const el = at(h('span', { class: 'wb', title: `${b.from}-${b.to} · ${b.limit}%` }, t - f >= 150 ? `${b.limit}%` : ''), f, t);
-      el.style.setProperty('--a', String(Math.max(0.15, (100 - b.limit) / 40)));
-      return el;
-    }));
-    if (j === today) {
-      const line = h('i', { class: 'now' });
-      line.style.left = `${((now.getHours() * 60 + now.getMinutes()) / 1440) * 100}%`;
-      trk.append(line);
-    }
-    return h('div', { class: `wk${j === today ? ' today' : ''}` }, h('span', { class: 'wd' }, DAY_NAMES[j].slice(0, 3)), trk);
-  });
-  const scale = h('div', { class: 'wk scale' }, h('span', { class: 'wd' }),
-    h('div', { class: 'trk' }, ['00', '06', '12', '18', '24'].map((x, k) => { const el = h('span', {}, x); el.style.left = `${k * 25}%`; return el; })));
-  return h('div', { class: 'week', role: 'img', 'aria-label': `The week: ${blocks.length ? plural(blocks.length, 'block') : 'no blocks'}, ${base}% the rest of the time` },
-    scale, ...tracks, h('span', { class: 'sub' }, `The rest of the week: ${base}%.`));
-}
-
-// limitNow: the limit in use, in one line, with Back to schedule while a
-// limit picked by hand is on.
-function limitNow(c) {
-  if (!c) return null;
-  if (c.limitFrom === 'override') {
-    const back = btn('Back to schedule', async (e) => { await patchSettings({ cpuGuard: { override: null } }, e.currentTarget); await load('system'); draw(true); }, '', { 'data-k': 'cpu-back' });
-    return h('div', { class: 'row thin' }, h('span', { class: 'ttl' }, `Now ${c.limit}%, set by ${c.by || 'hand'}${c.setAt ? ` at ${whenAt(c.setAt)}` : ''}${c.until ? ` · until ${whenAt(c.until)}` : ''}`), h('div', { class: 'r' }, back));
-  }
-  return h('div', { class: 'row thin' }, h('span', { class: 'ttl' }, `Now ${c.limit}%${c.until ? `, until ${whenAt(c.until)} · then ${c.next}%` : ''}`));
-}
-
-async function saveSched(el) {
-  const s = S.sched;
-  el.disabled = true;
-  el.setAttribute('aria-busy', 'true');
-  try {
-    const r = await commands.settingsPatch({ cpuGuard: { schedule: { on: true, blocks: s.blocks } } });
-    S.settings = r.settings;
-    S.sched = null;
-    toast('Saved');
-    await load('system');
-  } catch (e) {
-    if (e.status === 401) return;
-    s.err = e.message;
-  }
-  draw(true);
-}
-
-// scheduleRows: the blocks, one row each, Add a block, Save, the week, and
-// the limit now.
-function scheduleRows(g) {
-  const s = schedDraft(g);
-  const out = [];
-  const list = h('div', { class: 'sblks' }, s.blocks.length ? s.blocks.map(blockRow)
-    : h('span', { class: 'sub' }, `No blocks yet: the limit is ${g.limit}% all week.`));
-  const add = btn([icon('plus', 13), 'Add a block'], () => editSched((bl) => { bl.push({ days: DAYS.slice(0, 5), from: '09:00', to: '18:00', limit: 60 }); }), '', { 'data-k': 'sched-add', disabled: s.blocks.length >= 50 });
-  const save = btn('Save', (e) => saveSched(e.currentTarget), 'p', { 'data-k': 'sched-save', disabled: !s.dirty });
-  const discard = s.dirty ? btn('Discard changes', () => { S.sched = null; draw(true); }, 'link small', { 'data-k': 'sched-discard' }) : null;
-  out.push(h('div', { class: 'row top sched' }, h('div', { class: 'grow' },
-    list,
-    s.err ? h('p', { class: 'note err', role: 'alert' }, s.err) : null,
-    h('div', { class: 'actions' }, add, h('div', { class: 'r' }, discard, save)),
-    weekPreview(s.blocks, g.limit))));
-  return out;
-}
-
-// cpuSection: Settings, Agents: what the deck does when the computer is
-// busy, the schedule for the limit, and who uses the CPU.
-function cpuSection() {
-  const g = S.settings?.cpuGuard;
-  if (!g) return null; // an older service
-  const set = (patch, el) => patchSettings({ cpuGuard: patch }, el);
-  const m = machine();
-  const sched = !!g.schedule?.on;
-  const c = S.system?.cpu;
-  const rows = [row('Watch the CPU', `How busy the whole ${m} is, every 5 seconds.`, [toggle('Watch the CPU', g.on, (on, el) => set({ on }, el), { key: 'cpu-on' })])];
-  if (g.on) {
-    // With the schedule on, the Limit row is the limit for the rest of the
-    // week ("schedule" in the same patch says so).
-    rows.push(h('div', { class: 'row top' }, h('div', { class: 'grow' },
-      h('div', { class: 'actions' },
-        h('div', { class: 'field' }, h('span', { class: 'kl' }, 'Limit'), seg('Limit', LIMITS.map((v) => ({ value: v, text: `${v}%` })), g.limit, (v) => set(sched ? { limit: v, schedule: { on: true } } : { limit: v }), { key: 'cpu-limit', cls: 'even' })),
-        h('div', { class: 'field' }, h('span', { class: 'kl' }, 'For'), seg('For', [{ value: '1m', text: '1 min' }, { value: '2m', text: '2 min' }, { value: '5m', text: '5 min' }], g.for, (v) => set({ for: v }), { key: 'cpu-for', cls: 'even' }))),
-      h('span', { class: 'sub' }, `${sched ? 'Your limit for the rest of the week, outside the blocks below. ' : ''}Over it, then under ${g.limit - 10}% for a minute to clear. 100% is every core.`))));
-    rows.push(row('Follow a schedule', `Other limits for parts of the week, on this ${m}'s clock. It repeats every week.`,
-      [toggle('Follow a schedule', sched, (on, el) => { S.sched = null; return set({ schedule: { on } }, el); }, { key: 'cpu-sched' })]));
-    if (sched) rows.push(...scheduleRows(g));
-    if (sched && c?.available) rows.push(limitNow(c));
-    rows.push(row('Show a warning', `In the log, the bar on top and Home, with who uses the CPU.`, [chip('Always')]));
-    rows.push(row('Hold queued prompts', 'And agents started over MCP. What you type or press still goes at once.', [toggle('Hold queued prompts', g.hold, (on, el) => set({ hold: on }, el), { key: 'cpu-hold' })]));
-    const mac = m === 'Mac';
-    rows.push(row('Slow down the heaviest agent', mac ? 'Runs it in the background (efficiency cores, slower disk) until the Mac is calm. macOS only.' : 'macOS only.',
-      [toggle('Slow down the heaviest agent', mac && g.slow, (on, el) => set({ slow: on }, el), { key: 'cpu-slow', disabled: !mac })]));
-  }
-  const mc = S.cpu?.machine;
-  const parts = [];
-  if (c && !c.available) parts.push(`The CPU can't be read here (${c.why}), so nothing is held.`);
-  else if (c || mc?.available) parts.push(`Now ${pct(c ? c.percent : (mc.last1 ?? mc.now))}`);
-  if (c?.peak) parts.push(`busiest today ${pct(c.peak.percent)} at ${hhmm(new Date(c.peak.at))}`);
-  const self = S.cpu?.last1 || S.cpu?.sinceStart;
-  if (self && mc?.cores) parts.push(`agents deck ${(self.percent / mc.cores).toFixed(1)}%`);
-  if (parts.length) rows.push(h('div', { class: 'row thin' }, h('span', { class: 'sub' }, parts.join(' · '))));
-  const top = g.on ? usingTheMost() : null;
-  return h('section', { class: 'sec', id: 'cpu', 'data-sec': 'cpu' }, h('div', { class: 'rule' }, h('h2', {}, `When the ${m} is busy`)), blk(...rows),
-    top ? h('div', { class: 'sec', id: 'cpu-top', 'data-sec': 'cpu-top' }, ...top) : null);
 }
 
 // The sidebar folds to an icon rail; the choice is remembered here only.
@@ -984,85 +719,13 @@ function barStep(d) {
 
 // ---- start an agent, in a project -------------------------------------------------------------
 
-function projectFace(p) {
-  const f = h('span', { class: 'face' });
-  f.append(critter({ pose: 'hi', bot: p.tool === 'codex', hat: p.hat || null, body: '#FF4D00', cut: '#141412', centre: true }));
-  return f;
-}
-
-function drawStart() {
-  const [slotStr, nameArg] = S.arg.split('/');
-  const slot = slotStr === '' || slotStr === undefined ? null : Number(slotStr);
-  const projects = S.projects?.projects || [];
-  const accs = S.agents?.accounts || [];
-  const st = S.startForm && S.startForm.slot === slot ? S.startForm : (S.startForm = { slot, project: decodeURIComponent(nameArg || '') || projects[0]?.name || '', tool: '', account: '', prompt: '', folder: '' });
-  const p = projects.find((x) => x.name === st.project) || null;
-  const pfs = p ? (p.folders?.length ? p.folders : [p.folder]) : [];
-  const folder = pfs.includes(st.folder) ? st.folder : pfs[0] || '';
-  const tool = st.tool || p?.tool || 'claude';
-  const account = st.account || p?.account || (accs.find((x) => x.default) || {}).name || '';
-  const back = h('div', { class: 'crumbs' }, h('a', { class: 'btn link', href: '#home' }, icon('back', 14), 'Deck'), h('span', { class: 'kl' }, '/ Start an agent'));
-  const main = h('div', { class: 'agentmain' }, h('h1', { class: 'sm' }, 'Start an ', h('em', {}, 'agent.')));
-  if (!projects.length) {
-    main.append(h('p', { class: 'txt' }, 'Agents start in a project: a folder of yours, with the tool and account they use. Add one in Agents first.'),
-      h('div', { class: 'actions' }, link('Add a project', '#agents/projects', 'p'), link('Cancel', '#home')));
-  } else {
-    const radios = h('div', { class: 'qlist', role: 'radiogroup', 'aria-label': 'Project' }, projects.map((x) => {
-      const on = x.name === st.project;
-      return h('button', { type: 'button', class: `rrow pick2${on ? ' on' : ''}`, role: 'radio', 'aria-checked': on ? 'true' : 'false', 'data-k': `sp-${x.name}`,
-        onclick: () => { st.project = x.name; st.tool = ''; st.account = ''; st.folder = ''; st.prompt = $('#fp')?.value || st.prompt; draw(true); } },
-      projectFace(x), h('span', { class: 'grow' }, h('span', { class: 'nm' }, x.name), h('span', { class: 'sub' }, `${x.folders?.length > 1 ? plural(x.folders.length, 'folder') : x.folder}${x.tool ? ` · ${TOOL_NAMES[x.tool]}` : ''}`)));
-    }));
-    const err = h('p', { class: 'sub err', role: 'alert' });
-    const keep = () => { st.prompt = $('#fp')?.value ?? st.prompt; };
-    main.append(sec('Project', null, ['Manage projects', '#agents/projects'], radios),
-      pfs.length > 1 ? h('div', { class: 'field' }, h('span', { class: 'kl' }, 'Folder'),
-        seg('Folder', pfs.map((x) => ({ value: x, text: lastPart(x) })), folder, (v) => { keep(); st.folder = v; draw(true); }, { key: 'st-folder' })) :'',
-      h('div', { class: 'fields' },
-        h('div', { class: 'field' }, h('span', { class: 'kl' }, 'Runs'), seg('Runs', [{ value: 'claude', text: 'Claude Code' }, { value: 'codex', text: 'Codex' }, { value: 'shell', text: 'Shell' }], tool, (v) => { keep(); st.tool = v; draw(true); }, { key: 'st-tool' })),
-        tool === 'claude' && accs.length ? h('div', { class: 'field' }, h('span', { class: 'kl' }, 'Claude account'), seg('Claude account', accs.map((x) => ({ value: x.name, text: x.name })), account, (v) => { keep(); st.account = v; draw(true); }, { key: 'st-acc' })) : null),
-      h('div', { class: 'field' }, h('label', { for: 'fp' }, 'First prompt, if you like'), h('textarea', { id: 'fp', class: 'ta', maxlength: '4000', 'data-k': 'fp', oninput: (e) => { st.prompt = e.currentTarget.value; } }, st.prompt)),
-      err,
-      h('div', { class: 'actions' },
-        btn('Start', async (e) => {
-          err.textContent = '';
-          keep();
-          const b = e.currentTarget;
-          b.disabled = true;
-          try {
-            const r = await commands.projectStart(p.name, { prompt: st.prompt, tool, account: tool === 'claude' ? account : '', folder });
-            S.startForm = null;
-            if (slot != null && r?.id) {
-              for (let i = 0; i < 20 && !agentsList().some((x) => x.id === r.id); i++) { await new Promise((res) => setTimeout(res, 250)); await load('state'); }
-              await commands.agentMove(r.id, slot).catch(() => null);
-            }
-            toast(`Started in ${p.name}`);
-            location.hash = r?.id ? `#agent/${encodeURIComponent(r.id)}` : '#home';
-          } catch (ex) {
-            err.textContent = ex.message;
-          } finally {
-            if (b.isConnected) b.disabled = false;
-          }
-        }, 'p', { disabled: !p || S.projects?.canStart === false, 'data-k': 'st-go' }),
-        link('Cancel', '#home'),
-        p ? h('span', { class: 'term cmd' }, h('span', { class: 'p' }, '$ '), `agentctl new ${folder}`) : null),
-      S.projects?.canStart === false ? note('This service can\'t start agents (demo mode).') :'');
-  }
-  const live = (S.live?.sessions || []).filter((x) => !x.onBoard);
-  if (live.length) {
-    main.append(sec('Or add a Claude session', `${live.length} running elsewhere`, null, blk(...live.map((x) => row(x.title || x.folder || 'Claude session', `${x.background ? 'in the background' : 'in a terminal'} · started ${ago(x.started)}`, [
-      btn('Add', (e) => busy(e.currentTarget, async () => {
-        await commands.liveAdd(x.sessionId, slot);
-        await load('state');
-        location.hash = '#home';
-      }, 'Added to the deck'), '', { 'aria-label': `Add ${x.title || x.folder || 'this session'} to the deck` }),
-    ], { name: true })))));
-  }
-  const page = slot != null ? Math.floor(slot / SPOTS) : 0;
-  const side = h('div', { class: 'agentside' }, h('span', { class: 'kl' }, 'It lands here'), miniDeck(page, null, slot ?? -1),
-    h('span', { class: 'sub' }, slot != null ? `Page ${page + 1}, spot ${slot % SPOTS + 1}. The free spot you clicked.` : 'The first free spot.'));
-  return [back, h('div', { class: 'deckrow' }, main, side)];
-}
+// The page itself is pages/StartPage.js; this is what it reads and does.
+const startPage = StartPage({ el: document.getElementById('start-body') });
+const startProps = () => ({
+  arg: S.arg, projects: S.projects, accounts: S.agents?.accounts || [], live: S.live, spots: SPOTS,
+  deckNow: agentsList, miniDeck, busy, toast, reload: loadAll, redraw: draw,
+  go: (hash) => { location.hash = hash; },
+});
 
 // ---- Ready for you: the card, and installing the app update ------------------------------------
 
@@ -1103,356 +766,35 @@ const generalProps = () => ({
 
 // ---- Agents ------------------------------------------------------------------------------
 
-// toolChip: is it connected, found, missing or off.
-function toolChip(t) {
-  const st = t.state || (t.on ? (t.agents ? 'connected' : t.found ? 'found' : 'missing') : 'off');
-  const n = t.id === 'codex' ? plural(t.agents, 'session') : plural(t.agents, 'agent');
-  switch (st) {
-    case 'connected': return chip(n, 'ok st', 'check');
-    case 'found': return chip('Found', 'ok st', 'check');
-    case 'off': return chip('Turned off', 'off st');
-    default: return chip('Not found', 'off st');
-  }
-}
-
-function toolLine(t) {
-  const st = t.state || '';
-  if (st === 'found') return t.id === 'tmux' ? 'for agents you start here' : 'none on the deck';
-  if (st === 'missing' || (!st && !t.found)) return 'install it to add it';
-  if (st === 'off') return 'turned off in config.json';
-  return t.detail || '';
-}
-
-function drawAgents() {
-  const a = S.agents;
-  const out = [head('Agents', 'Where agents come', 'from.')];
-  const grid = h('div', { class: 'blk tools' });
-  for (const t of a.tools) {
-    const off = t.state === 'off' || t.state === 'missing' || (!t.state && (!t.found || !t.on));
-    grid.append(h('div', { class: 'tool' },
-      h('span', { class: `nm${off ? ' off' : ''}` }, t.name),
-      h('span', { class: 'sub dt', title: t.detail || null }, toolLine(t)),
-      h('span', {}, toolChip(t)),
-      t.note ? h('span', { class: 'sub' }, t.note) : null));
-  }
-  out.push(sec('Tools on this computer', 'found by themselves', null, grid));
-  out.push(projectsSection(a.accounts));
-
-  const live = (S.live?.sessions || []).filter((s) => !s.onBoard);
-  const rows = [];
-  if (S.settings?.sessions) { // an older service has no such setting
-    rows.push(row('Put them on the deck', 'From a terminal or the Claude app. Automatically: each one joins by itself. One you take off stays off.', [
-      seg('Put sessions on the deck', [{ value: 'auto', text: 'Automatically' }, { value: 'pick', text: 'I choose' }], S.settings.sessions, (v) => patchSettings({ sessions: v })),
-    ], { cls: 'tint' }));
-  }
-  if (S.settings?.usageEverySession !== undefined) { // an older service has no such setting
-    rows.push(row('Report usage from every Claude session', 'Adds the deck\'s status line to each Claude account\'s settings, so sessions you start yourself show the weekly usage too. Your own status line still shows. Turning it off puts your settings back.', [
-      toggle('Report usage from every Claude session', S.settings.usageEverySession, (on, el) => patchSettings({ usageEverySession: on }, el)),
-    ], { cls: 'tint' }));
-  }
-  if (S.errors.live) rows.push(row(`Couldn't list them: ${S.errors.live.message}`, null, [], { cls: 'thin' }));
-  else if (!live.length) rows.push(h('div', { class: 'row thin' }, h('span', { class: 'txt dim' }, 'Nothing: every Claude session on this computer is on the deck.')));
-  for (const s of live) {
-    const where = s.background ? 'in the background' : 'in a terminal';
-    rows.push(row(s.title || s.folder || 'Claude session', `Claude Code · started ${ago(s.started)} · ${where}`, [
-      btn('Add to deck', (e) => busy(e.currentTarget, async () => {
-        await commands.liveAdd(s.sessionId);
-        await load('live'); draw();
-      }, 'Added to the deck'), '', { 'aria-label': `Add ${s.title || s.folder || 'this session'} to the deck` }),
-    ], { name: true, pic: h('span', { class: 'face' }, critter({ pose: 'idle', body: '#7A776F', cut: '#141412', centre: true })) }));
-  }
-  out.push(sec('Claude sessions started elsewhere', live.length ? `${live.length} not on the deck` : null, null, blk(...rows)));
-
-  const acc = [];
-  for (const ac of a.accounts) {
-    const next = a.colors[(a.colors.indexOf(ac.color) + 1) % a.colors.length];
-    const sw = h('span', { class: 'swatch', 'aria-hidden': 'true' });
-    sw.style.background = (HAT_COLORS[ac.color] || HAT_COLORS.ink)[0];
-    acc.push(row(ac.name, `${plural(ac.agents, 'agent')} · $${ac.costUsd.toFixed(2)} on the deck`, [
-      ac.default ? chip('New agents start here') : btn('Start here', (e) => busy(e.currentTarget, async () => {
-        await commands.accountDefault(ac.name);
-        await load('agents'); draw();
-      }, `New agents start in ${ac.name}`), '', { 'aria-label': `Start new agents in ${ac.name}` }),
-      btn('Colour', (e) => busy(e.currentTarget, async () => {
-        await commands.accountColor(ac.name, next);
-        await load('agents'); draw();
-      }), '', { 'aria-label': `Colour of ${ac.name}: ${ac.color}. Change to ${next}` }),
-    ], { name: true, pic: sw }));
-  }
-  acc.push(h('div', { class: 'row thin' }, h('span', { class: 'sub' }, a.accounts.length ? 'Add another account in a terminal:' : 'One Claude account. To run agents in another, add it in a terminal:'),
-    h('span', { class: 'mono w' }, h('span', { class: 'p' }, '$'), ' agentctl accounts add')));
-  out.push(sec('Accounts', a.accounts.length ? plural(a.accounts.length, 'Claude account') : null, null, blk(...acc)));
-  out.push(...mcpSection());
-  out.push(cpuSection());
-  return out;
-}
-
-
-// ---- Projects: the folders agents start in ----------------------------------------------------
-
+// Folders you said aren't projects: this browser remembers them.
 let notProjects = [];
 try { notProjects = JSON.parse(localStorage.getItem('settings.notProjects') || '[]'); } catch (e) { notProjects = []; }
-const sameFolder = (cwd, folder) => !!cwd && (cwd === folder || tilde(cwd) === folder || tilde(cwd) === tilde(folder));
-// A project's folders, in full where the service says (older ones have one).
-const projFolders = (p) => (p.paths?.length ? p.paths : p.folders?.length ? p.folders : [p.path || p.folder]).filter(Boolean);
-// The service says which project each agent works in (agent.project): the one whose folder holds its
-// folder, the deepest winning. Until the deck's state catches up with a project just saved, an agent
-// right in one of its folders counts.
-const inProject = (a, p) => (a.project ? a.project.id === p.id : projFolders(p).some((f) => sameFolder(a.cwd, f)));
-const lastPart = (f) => tilde(f).split('/').filter(Boolean).pop() || f;
 
-function projectForm(accs) {
-  const f = S.projForm;
-  const editing = f.orig;
-  const err = h('p', { class: 'sub err', role: 'alert' });
-  if (!f.folders?.length) f.folders = [f.folder || ''];
-  const keep = () => { f.name = $('#pj-name')?.value ?? f.name; f.folders = f.folders.map((x, i) => $(`#pj-folder-${i}`)?.value ?? x); };
-  const hat = f.hat || null;
-  const shapeOpts = [{ value: '', text: 'The folder\'s own' }, ...HAT_SHAPES.map((x) => ({ value: x, text: x }))];
-  const colors = HAT_COLOR_NAMES.map((color) => {
-    const b = h('button', { type: 'button', class: 'colsw', role: 'radio', 'aria-checked': hat && hat.color === color ? 'true' : 'false', 'aria-label': `Colour: ${color}`, title: color, disabled: !hat,
-      onclick: () => { keep(); f.hat = { shape: hat.shape, color }; draw(true); } });
-    b.style.background = HAT_COLORS[color][0];
-    return b;
-  });
-  const save = async (e) => {
-    keep();
-    err.textContent = '';
-    const b = e.currentTarget;
-    b.disabled = true;
-    const body = { name: f.name, folders: f.folders.map((x) => x.trim()).filter(Boolean), tool: f.tool || '', account: f.tool && f.tool !== 'claude' ? '' : (f.account || ''), hat: f.hat || null };
-    try {
-      const r = editing ? await commands.projectUpdate(editing, body) : await commands.projectCreate(body);
-      // Agents in a project wear its hat: it is each of its folders' hat.
-      if (r?.hat) for (const folder of projFolders(r)) await commands.folderHat(folder, r.hat).catch(() => null);
-      S.projForm = null; S.open.project = '';
-      await load('projects');
-      toast(editing ? 'Saved' : `Added ${r.name}`);
-      draw(true);
-    } catch (ex) { err.textContent = ex.message; } finally { if (b.isConnected) b.disabled = false; }
-  };
-  return h('div', { class: 'blk pad' },
-    h('span', { class: 'eyebrow acc2' }, editing ? `Edit ${editing}` : 'New project'),
-    h('div', { class: 'fields' },
-      h('div', { class: 'field' }, h('label', { for: 'pj-name' }, 'Name'), h('input', { id: 'pj-name', type: 'text', value: f.name || '', maxlength: '40', autocomplete: 'off', 'data-k': 'pj-name' }))),
-    h('div', { class: 'field' }, h('span', { class: 'kl' }, f.folders.length > 1 ? 'Folders · new agents start in the first' : 'Folder'),
-      h('div', { class: 'folders' }, ...f.folders.map((x, i) => h('div', { class: 'folderrow' },
-        h('label', { for: `pj-folder-${i}`, class: 'sr' }, `Folder ${i + 1}`),
-        h('input', { id: `pj-folder-${i}`, type: 'text', value: x || '', placeholder: i ? '~/dev/my-app-server' : '~/dev/my-app', autocomplete: 'off', spellcheck: 'false', 'data-k': `pj-folder-${i}` }),
-        f.folders.length > 1 ? h('button', { type: 'button', class: 'btn sm icon', title: 'Remove this folder', 'aria-label': `Remove folder ${i + 1}`, onclick: () => { keep(); f.folders.splice(i, 1); draw(true); } }, icon('x', 14)) : null)),
-      f.folders.length < 20 ? h('button', { type: 'button', class: 'btn sm link', 'data-k': 'pj-folder-add', onclick: () => { keep(); f.folders.push(''); draw(true); $(`#pj-folder-${f.folders.length - 1}`)?.focus(); } }, icon('plus', 12, 2.2), 'Add a folder') : null)),
-    h('div', { class: 'fields' },
-      h('div', { class: 'field' }, h('span', { class: 'kl' }, 'Runs'), seg('Runs', [{ value: '', text: 'Claude Code' }, { value: 'codex', text: 'Codex' }, { value: 'shell', text: 'Shell' }], f.tool === 'claude' ? '' : (f.tool || ''), (v) => { keep(); f.tool = v; draw(true); }, { key: 'pj-tool' })),
-      (!f.tool || f.tool === 'claude') && accs.length ? h('div', { class: 'field' }, h('span', { class: 'kl' }, 'Claude account'),
-        seg('Claude account', [{ value: '', text: 'Default' }, ...accs.map((x) => ({ value: x.name, text: x.name }))], f.account || '', (v) => { keep(); f.account = v; draw(true); }, { key: 'pj-acc' })) : null),
-    h('div', { class: 'fields' },
-      h('div', { class: 'field' }, h('span', { class: 'kl' }, 'Hat'), h('div', { class: 'actions' },
-        pickSel('Hat', shapeOpts, hat ? hat.shape : '', (v) => { keep(); f.hat = v ? { shape: v, color: (hat && hat.color) || 'blue' } : null; draw(true); }, 'pj-hat'),
-        h('span', { class: 'hatprev dk' }, critter({ pose: 'hi', bot: f.tool === 'codex', hat, body: '#FF4D00', cut: '#222220', centre: true })))),
-      h('div', { class: 'field' }, h('span', { class: 'kl' }, 'Colour'), h('div', { class: 'hatrow', role: 'radiogroup', 'aria-label': 'Hat colour' }, colors))),
-    err,
-    h('div', { class: 'actions' }, btn(editing ? 'Save' : 'Add the project', save, 'p', { 'data-k': 'pj-save' }),
-      btn('Cancel', () => { S.projForm = null; S.open.project = ''; draw(true); }),
-      editing ? h('span', { class: 'sp' }) : null,
-      editing ? btn('Remove', (e) => busy(e.currentTarget, async () => {
-        await commands.projectRemove(editing);
-        S.projForm = null; S.open.project = '';
-        await load('projects'); draw(true);
-      }, `Removed ${editing}`), 'd') : null));
-}
-
-// ---- a project's day: its folders, the agents in each now, and the time they worked today --------
-
-async function loadToday() {
-  const id = S.today?.id;
-  if (!id) return;
-  try {
-    const day = await queries.projectToday(id);
-    if (S.today?.id === id) S.today = { id, day };
-  } catch (e) {
-    if (S.today?.id === id) S.today = { id, day: S.today.day, err: e.message };
-  }
-}
-
-// mins: "45 min", "2 h 5 min".
-const mins = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
-const DAY_ST = { running: ['working', 'acc'], waiting: ['needs you', 'fill'], error: ['error', 'bad'], idle: ['idle', 'off'], starting: ['starting', 'off'], exited: ['ended', 'off'] };
-
-function projectDay(p) {
-  const t = S.today;
-  if (!t.day) return t.err ? h('p', { class: 'pday sub err', role: 'alert' }, t.err) : h('p', { class: 'pday sub' }, 'Loading today…');
-  const fs = t.day.folders || [];
-  const top = Math.max(...fs.map((f) => f.activeMin), 1);
-  const total = fs.reduce((n, f) => n + f.activeMin, 0);
-  return h('div', { class: 'pday', role: 'region', 'aria-label': `${p.name} today` },
-    h('p', { class: 'sub' }, `Today since midnight: ${mins(total)} at work. Time counts while an agent is working; waiting for you and idle don't.`),
-    ...fs.map((f) => {
-      const bar = h('div', { class: 'bar', role: 'img', 'aria-label': `${mins(f.activeMin)} today` }, h('div', {}));
-      bar.firstChild.style.width = `${Math.round((f.activeMin / top) * 100)}%`;
-      return h('div', { class: 'pdrow' },
-        h('span', { class: 'pdf', title: f.path }, lastPart(f.folder)),
-        h('div', { class: 'pda' }, f.agents.length ? f.agents.map((a) => {
-          const [word, cls] = DAY_ST[a.status] || [a.status, 'off'];
-          return h('a', { class: 'pdag', href: `#agent/${encodeURIComponent(a.id)}` },
-            h('span', { class: 'pdn' }, h('span', { class: 'nm', title: a.name }, a.name),
-              a.worktree ? h('span', { class: 'sub', title: a.worktree }, `worktree ${a.worktree.split('/').pop()}`) : null),
-            chip(word, cls, 'dot'));
-        }) : h('span', { class: 'sub' }, f.activeMin ? 'no agents now' : 'no agents today')),
-        h('div', { class: 'pdt' }, bar, h('span', { class: 'sub' }, mins(f.activeMin))));
-    }));
-}
-
-function projectsSection(accs) {
-  if (S.errors.projects || !S.projects) return null; // an older service has no projects
-  const list = S.projects.projects || [];
-  const agents = agentsList();
-  const content = [h('div', { class: 'intro' }, h('p', { class: 'txt' }, 'What your agents work on: one or more folders each (an app, its website, its server). Start agents in one from Home; agents in a project share its hat.'),
-    S.projForm ? null : h('button', { type: 'button', class: 'btn p', 'data-k': 'pj-add', onclick: () => { S.projForm = { tool: '', account: '' }; S.open.project = 'new'; draw(true); $('#pj-name')?.focus(); } }, icon('plus', 14, 2.2), 'Add a project'))];
-  if (S.projForm) content.push(projectForm(accs));
-  const rows = list.map((p) => {
-    const n = agents.filter((a) => inProject(a, p)).length;
-    const fs = p.folders?.length ? p.folders : [p.folder];
-    const acc = accs.find((x) => x.name === p.account);
-    const accChip = p.account ? h('span', { class: 'chip st' }, h('i', { 'aria-hidden': 'true' }), p.account) : h('span', { class: 'chip st off' }, 'Default account');
-    if (acc) accChip.firstChild.style.background = (HAT_COLORS[acc.color] || HAT_COLORS.ink)[0];
-    const open = S.today?.id === p.id;
-    return row(p.name, `${fs.length > 1 ? fs.map(lastPart).join(', ') : p.folder} · ${n ? plural(n, 'agent') : 'no agents'}`, [
-      chip(TOOL_NAMES[p.tool || 'claude'], 'st'), !p.tool || p.tool === 'claude' ? accChip : null,
-      btn('Today', async () => { S.today = open ? null : { id: p.id }; draw(true); if (!open) { await loadToday(); draw(true); } }, `pjb${open ? ' on' : ''}`,
-        { 'aria-expanded': open ? 'true' : 'false', 'aria-label': `${p.name} today`, 'data-k': `pj-today-${p.id}` }),
-      link('Start agent', `#start//${encodeURIComponent(p.name)}`, 'pjb', { 'aria-label': `Start an agent in ${p.name}` }),
-      btn('Edit', () => { S.projForm = { ...p, folders: [...fs], orig: p.name, hat: p.hat ? { ...p.hat } : null }; S.open.project = p.name; draw(true); $('#pj-name')?.focus(); }, 'pjb', { 'aria-label': `Edit ${p.name}` }),
-    ], { name: true, cls: 'proj', pic: projectFace(p), extra: open ? projectDay(p) : null });
-  });
-  // Folders agents work in that aren't projects yet.
-  const seen = [...new Set(agents.filter((a) => !list.some((p) => inProject(a, p))).map((a) => a.cwd).filter(Boolean))]
-    .filter((cwd) => !notProjects.includes(cwd)).slice(0, 3);
-  for (const cwd of seen) {
-    const name = cwd.split('/').filter(Boolean).pop() || cwd;
-    rows.push(row(name, `${tilde(cwd)} · seen on the deck`, [
-      btn('Keep it', (e) => busy(e.currentTarget, async () => {
-        await commands.projectCreate({ name: name.slice(0, 40), folder: cwd });
-        await load('projects'); draw(true);
-      }, `Added ${name}`), '', { 'aria-label': `Keep ${name} as a project` }),
-      list.length ? pickSel(`Add ${name} to a project`, list.map((p) => ({ value: p.name, text: p.name })), '', async (v) => {
-        const p = list.find((x) => x.name === v);
-        if (!p) return;
-        try {
-          await commands.projectUpdate(p.name, { ...p, folders: [...(p.folders?.length ? p.folders : [p.folder]), cwd], path: undefined, paths: undefined });
-          if (p.hat) await commands.folderHat(cwd, p.hat).catch(() => null);
-          toast(`Added to ${p.name}`);
-        } catch (ex) { toast(ex.message); }
-        await load('projects'); draw(true);
-      }, `pj-to-${name}`, { empty: 'Add to…' }) : null,
-      btn('Not a project', () => {
-        notProjects = [...notProjects, cwd].slice(-100);
-        try { localStorage.setItem('settings.notProjects', JSON.stringify(notProjects)); } catch (e) { /* private window */ }
-        draw(true);
-      }),
-    ], { name: true, off: true, cls: 'tint proj', pic: h('span', { class: 'face' }, critter({ pose: 'idle', body: '#7A776F', cut: '#141412', centre: true })) }));
-  }
-  if (rows.length) content.push(blk(...rows));
-  const s = sec('Projects', list.length ? plural(list.length, 'project') : null, null, ...content);
-  s.id = 'projects';
-  return s;
-}
-
-// ---- MCP: tokens that let an agent run the deck's agents ------------------------------
-
-const MCP_SCOPES = [
-  { value: 'view', text: 'Look only', title: 'See the agents and what they ask' },
-  { value: 'act', text: 'Can answer', title: 'Also send prompts, answer questions and interrupt' },
-  { value: 'admin', text: 'Can manage', title: 'Also start new agents and watch other sessions' },
-];
-
-// A command with the token cut short on screen; Copy copies it whole.
-const shortToken = (cmd, token) => (token ? cmd.split(token).join(`${token.slice(0, 4)}…`) : cmd);
-
-function cmdBlock(title, cmd, token, label) {
-  return h('div', { class: 'term' }, h('div', { class: 'bar' }, h('i', {}), title),
-    h('div', { class: 'ln' }, h('div', { class: 'code' }, h('span', { class: 'p' }, '$ '), shortToken(cmd, token)),
-      h('button', { type: 'button', class: 'btn xs', 'aria-label': label, onclick: () => copied(cmd) }, icon('copy', 13), 'Copy')));
-}
-
-function mcpSection() {
-  if (S.errors.mcp || !S.mcp) return []; // an older service has no MCP
-  const n = S.mcpNew;
-  const tokens = S.mcp.tokens || [];
-  const content = [];
-  content.push(h('div', { class: 'intro' },
-    h('p', { class: 'txt' }, 'Let one agent see the others, give them tasks and answer their questions. A token works on this computer only, and what it does is logged under its name.'),
-    n ? null : h('button', { type: 'button', class: 'btn p', 'data-k': 'mcp-new', onclick: () => { S.mcpNew = { name: 'claude', scope: 'act' }; draw(); $('#mcp-name')?.focus(); } }, icon('plus', 14, 2.2), 'New token')));
-  content.push(h('div', { class: 'term' }, h('div', { class: 'ln' }, h('span', { class: 'kl' }, 'Clients connect to'), h('span', { class: 'w' }, S.mcp.url),
-    h('button', { type: 'button', class: 'btn xs', 'aria-label': 'Copy the address', onclick: () => copied(S.mcp.url) }, icon('copy', 13), 'Copy'))));
-  if (n && n.token) {
-    const stdio = n.commands?.stdio || '';
-    const user = stdio.replace(/^claude mcp add /, 'claude mcp add -s user ');
-    content.push(h('div', { class: 'blk pad' },
-      h('span', { class: 'eyebrow acc2' }, 'Token made · shown only once'),
-      h('p', { class: 'txt' }, `This token lets ${n.name} see and steer your agents (${scopeLower(n.scope)}). Copy it now: it is shown only once.`),
-      h('div', { class: 'term hot' }, h('div', { class: 'bar' }, h('i', {}), `token · ${n.name} · ${scopeLower(n.scope)}`),
-        h('div', { class: 'ln' }, h('span', { class: 'w', 'aria-label': 'The new token' }, n.token),
-          h('button', { type: 'button', class: 'btn xs p', onclick: () => copied(n.token, 'Copied the token') }, icon('copy', 13), 'Copy token'))),
-      h('span', { class: 'kl' }, 'Add it to Claude Code'),
-      user ? cmdBlock('For all your projects', user, n.token, 'Copy the command for all your projects') : null,
-      stdio ? cmdBlock('For one folder · run it inside that folder', stdio, n.token, 'Copy the command for one folder') : null,
-      h('span', { class: 'kl' }, 'Other clients, over HTTP'),
-      h('div', { class: 'term' },
-        h('div', { class: 'ln' }, h('span', { class: 'k' }, 'address'), h('span', { class: 'w' }, n.url || S.mcp.url),
-          h('button', { type: 'button', class: 'btn xs', 'aria-label': 'Copy the address', onclick: () => copied(n.url || S.mcp.url) }, icon('copy', 13), 'Copy')),
-        h('div', { class: 'ln' }, h('span', { class: 'k' }, 'header'), h('span', { class: 'w' }, `Authorization: Bearer ${n.token.slice(0, 4)}…`),
-          h('button', { type: 'button', class: 'btn xs', 'aria-label': 'Copy the header', onclick: () => copied(`Authorization: Bearer ${n.token}`) }, icon('copy', 13), 'Copy')),
-        n.commands?.http ? h('div', { class: 'ln' }, h('span', { class: 'k' }, 'claude'), h('span', { class: 'code' }, shortToken(n.commands.http, n.token)),
-          h('button', { type: 'button', class: 'btn xs', 'aria-label': 'Copy the command for HTTP', onclick: () => copied(n.commands.http) }, icon('copy', 13), 'Copy')) : null),
-      h('div', { class: 'actions' }, btn('Done', () => { S.mcpNew = null; draw(); }, 'p', { 'data-k': 'mcp-done' }))));
-  } else if (n) {
-    const err = h('p', { class: 'sub err', role: 'alert' });
-    content.push(h('div', { class: 'blk pad' },
-      h('span', { class: 'eyebrow acc2' }, 'New token'),
-      h('div', { class: 'fields' },
-        h('div', { class: 'field' }, h('label', { for: 'mcp-name' }, 'A name for it'), h('input', { id: 'mcp-name', type: 'text', autocomplete: 'off', value: n.name || 'claude', 'data-k': 'mcp-name', maxlength: '64' })),
-        h('div', { class: 'field' }, h('span', { class: 'kl' }, 'It may'),
-          seg('What the token may do', MCP_SCOPES, n.scope, (v) => { n.scope = v; n.name = $('#mcp-name').value; draw(true); }, { key: 'mcp-scope' }),
-          h('span', { class: 'sub' }, n.scope === 'admin' ? 'Also starts new agents and watches other sessions.' : n.scope === 'act' ? 'Answers, prompts and interrupts. Starting agents needs Can manage.' : 'Reads only.'))),
-      err,
-      h('div', { class: 'actions' },
-        btn('Make the token', async (e) => {
-          err.textContent = '';
-          const b = e.currentTarget;
-          b.disabled = true;
-          try {
-            const r = await commands.mcpTokenCreate($('#mcp-name').value.trim(), n.scope);
-            S.mcpNew = r;
-            await load('mcp');
-            draw(true);
-          } catch (ex) {
-            err.textContent = ex.message;
-          } finally {
-            if (b.isConnected) b.disabled = false;
-          }
-        }, 'p'),
-        btn('Cancel', () => { S.mcpNew = null; draw(true); }))));
-  }
-  if (tokens.length) {
-    content.push(blk(...tokens.map((t) => {
-      const used = t.lastUsed ? `used ${ago(t.lastUsed)}` : 'never used';
-      const meta = t.revoked ? `last ${used}` : `made ${ago(t.created)} · ${used}`;
-      return row(t.name, meta, [
-        t.revoked ? chip('Revoked', 'off st') : chip(scopeWords(t.scope), 'acc st'),
-        t.revoked
-          ? btn('Remove', (e) => busy(e.currentTarget, async () => {
-            await commands.mcpTokenRemove(t.name);
-            await load('mcp'); draw();
-          }, 'Removed'), '', { 'aria-label': `Remove ${t.name}` })
-          : btn('Revoke', (e) => busy(e.currentTarget, async () => {
-            await commands.mcpTokenRevoke(t.name);
-            await load('mcp'); draw();
-          }, 'Revoked: it stops working now'), 'd', { 'aria-label': `Revoke ${t.name}` }),
-      ], { name: true, off: t.revoked, pic: ico('key') });
-    })));
-  }
-  return [sec('MCP access', tokens.length ? plural(tokens.length, 'token') : null, null, ...content)];
-}
+// The page itself is pages/AgentsPage.js, with organisms/McpAccess.js and
+// CpuGuard.js; this is what it reads and does.
+const agentsPage = AgentsPage({ el: document.getElementById('agents-body') });
+const agentsProps = () => ({
+  agents: S.agents, settings: S.settings, live: S.live, liveError: S.errors.live,
+  projects: S.projects, projectsError: S.errors.projects, mcp: S.mcp, mcpError: S.errors.mcp,
+  deck: agentsList(), cpu: S.system?.cpu, self: S.cpu, machine: machine(), platform: S.system?.platform,
+  // Who uses the CPU the most: one ps every 30 s while the page shows it.
+  readTop: () => {
+    if (!S.cpuTopAt || Date.now() - S.cpuTopAt > 30000) {
+      S.cpuTopAt = Date.now();
+      queries.cpuTop().then((r) => { S.cpuTop = r?.top; if (S.page === 'agents') draw(false); }).catch(() => {});
+    }
+    return S.cpuTop;
+  },
+  notProjects,
+  onNotProject: (cwd) => {
+    notProjects = [...notProjects, cwd].slice(-100);
+    try { localStorage.setItem('settings.notProjects', JSON.stringify(notProjects)); } catch (e) { /* private window */ }
+    draw(true);
+  },
+  drawFace: setFace, busy, toast, reload: loadAll, redraw: draw, copy: copied, patch: patchSettings,
+  setSettings: (s) => { S.settings = s; },
+  setCpu: (c) => { S.system.cpu = c; showSystem(S.system); },
+});
 
 // ---- devices: actions --------------------------------------------------------------------
 // The Boards pages (pages/BoardsPage.js, BoardPage.js, NewBoardPage.js,
@@ -1493,9 +835,6 @@ const wifiForm = (d, onDone) => WifiForm({
     draw(true);
   },
 }).el;
-
-// linkDots: how a board reaches this computer, small (molecules/LinkDots.js).
-const linkDots = (d) => LinkDots({ device: d }).el;
 
 // A firmware file picked on this computer (molecules/FileButton.js), read
 // by the service, then installed once you confirm (molecules/FirmwareFile.js).
@@ -1688,138 +1027,13 @@ const flashProps = () => ({ jobId: S.arg, jobs: S.jobs, devices: S.devices, nb: 
 
 // ---- Network -------------------------------------------------------------------------------
 
-function drawNetwork() {
-  const s = S.settings;
-  const out = [head('Network', 'No cable', 'needed.')];
-  const pending = s.network !== s.networkRunning;
-  out.push(h('div', { class: 'cards' }, h('div', { class: 'blk fit' },
-    row('Paired devices over the network',
-      pending ? `${s.network ? 'On' : 'Off'} after the service restarts.` : 'Encrypted · only devices you paired',
-      [pending ? btn('Restart now', (e) => restartService(e.currentTarget), 'sm') : null,
-        toggle('Let paired devices connect over the network', s.network, (on, el) => patchSettings({ network: on }, el))],
-      { pic: ico('lock') }))));
-
-  const err = h('p', { class: 'sub err', role: 'alert' });
-  const editing = !s.wifi?.ssid || S.open.wifiMain;
-  const wifiCard = h('div', { class: 'cards' }, h('div', { class: 'blk fit' }, row(h('span', { class: 'ssidbig' }, s.wifi?.ssid), null, [
-    chip('2.4 GHz', '', null, { title: 'Boards use 2.4 GHz Wi-Fi only' }),
-    btn('Change', () => { S.open.wifiMain = true; draw(); $('#ssid')?.focus(); }, 'sm'),
-    btn('Forget', (e) => patchSettings({ wifi: { forget: true } }, e.currentTarget), 'sm')], { pic: ico('wifi', 'ok') })));
-  if (!editing) out.push(sec('Wi-Fi for boards', 'sent to boards on USB or Bluetooth', null, wifiCard));
-  else out.push(sec('Wi-Fi for boards', 'sent to boards on USB or Bluetooth', null, h('div', { class: 'blk pad' },
-    h('div', { class: 'fields' },
-      h('div', { class: 'field' }, h('label', { for: 'ssid' }, 'Network name'), h('input', { id: 'ssid', type: 'text', autocomplete: 'off', value: s.wifi?.ssid || '', 'data-k': 'ssid' })),
-      h('div', { class: 'field' }, h('label', { for: 'pw' }, 'Password'), h('input', { id: 'pw', type: 'password', autocomplete: 'new-password', placeholder: s.wifi?.ssid ? 'type it again to change it' : '', 'data-k': 'pw' }))),
-    err,
-    h('div', { class: 'actions' },
-      h('span', { class: 'sub grow' }, '2.4 GHz only.'),
-      s.wifi?.ssid ? btn('Cancel', () => { S.open.wifiMain = false; draw(true); }) : null,
-      btn('Save and send to boards', async (e) => {
-        err.textContent = '';
-        const b = e.currentTarget;
-        b.disabled = true;
-        try {
-          const r = await commands.settingsPatch({ wifi: { ssid: $('#ssid').value.trim(), password: $('#pw').value, send: true } });
-          S.settings = r.settings;
-          const n = (r.sent || []).length;
-          toast(n ? `Saved and sent to ${plural(n, 'board')} on USB or Bluetooth` : 'Saved. Boards get it when they\'re plugged in or on Bluetooth.');
-          $('#pw').value = '';
-          S.open.wifiMain = false;
-          draw(true);
-        } catch (ex) {
-          err.textContent = ex.message;
-        } finally {
-          if (b.isConnected) b.disabled = false;
-        }
-      }, 'p')))));
-
-  const boards = (S.devices?.devices || []).filter((d) => d.kind === 'serial' && d.state === 'active');
-  const onWifi = boards.filter((d) => d.wifi?.state === 'connected' || d.connection === 'wifi').length;
-  const rows = boards.map((d) => {
-    const right = [];
-    const inHand = d.connection === 'usb' || d.connection === 'bluetooth';
-    if (inHand && d.canWifi !== false && S.open.wifi !== d.id) {
-      if (s.wifi?.ssid && (d.wifi?.own || !d.wifi?.ssid)) {
-        right.push(btn('Send Wi-Fi', (e) => deviceAction(d, 'wifi', { useDefault: true }, e.currentTarget, (r) => r?.message || 'Sent'), 'sm', { title: `Send ${s.wifi.ssid} to it` }));
-      }
-      right.push(btn('Change Wi-Fi', () => { S.open.wifi = d.id; draw(); $(`#ssid-${CSS.escape(d.id)}`)?.focus(); }, 'sm', { title: 'Give it another network' }));
-    } else if (!d.online) right.push(chip('Offline', 'off st', 'offline', { title: d.canWifi !== false ? 'Plug it in to change its Wi-Fi' : null }));
-    return row(h('a', { href: `#board/${encodeURIComponent(d.id)}` }, d.name), null, right, { cls: 'fixr', name: true, off: !d.online, below: linkDots(d), pic: thumb(devScreen(d, 'xs')), extra: S.open.wifi === d.id ? wifiForm(d, () => load('devices')) : null });
-  });
-  if (!rows.length) rows.push(h('div', { class: 'row thin' }, h('span', { class: 'txt dim' }, 'No boards yet.')));
-  out.push(sec('Boards on Wi-Fi', boards.length ? `${onWifi} of ${boards.length}` : null, ['Boards', '#boards'], blk(...rows)));
-
-  out.push(...bluetoothNetwork());
-  out.push(phones(s));
-  return out;
-}
-
-// bluetoothNetwork: whether Bluetooth is on, and what to do when it isn't.
-function bluetoothNetwork() {
-  const bt = S.bt;
-  if (!bt) return [];
-  let title = 'Bluetooth is on';
-  let meta = 'Boards use it when there is no cable and no Wi-Fi. New boards can be set up through it.';
-  if (!bt.available) {
-    title = { none: 'Bluetooth isn\'t available here', unauthorized: 'Bluetooth needs your permission', off: 'Bluetooth is off' }[bt.helper === 'none' ? 'none' : bt.radio] || 'Bluetooth is starting';
-    meta = bt.why || '';
-  }
-  const content = [h('div', { class: 'cards' }, h('div', { class: 'blk fit' }, row(bt.available ? h('span', { class: 'ttl' }, 'Bluetooth ', dot('on', 'on')) : title, bt.available ? null : meta,
-    bt.available ? [link('Add a board', '#boards/add', '', { title: 'New boards can be set up over Bluetooth' })] : [chip(bt.radio === 'unauthorized' ? 'Blocked' : 'Off', 'off st')], { pic: ico('bluetooth', bt.available ? 'ok' : '') })))];
-  if (bt.radio === 'unauthorized' || (bt.available === false && bt.helper !== 'none' && bt.radio !== 'off')) {
-    content.push(note('macOS asks once whether "agents deck Bluetooth" may use Bluetooth. If the answer was no, turn it on in System Settings, Privacy & Security, Bluetooth.'));
-  }
-  if (bt.lastError) content.push(h('p', { class: 'sub' }, `Last problem: ${bt.lastError}`));
-  return [sec('Bluetooth', null, null, ...content)];
-}
-
-// phones: pairing a phone or a desk panel, and the ones paired.
-function phones(s) {
-  const devs = (S.devices?.devices || []).filter((d) => d.kind === 'network');
-  const content = [];
-  const pairBtn = h('button', { type: 'button', class: 'btn p sm', disabled: !s.networkRunning, 'data-k': 'pair', onclick: () => { S.pairing = { form: true }; draw(); $('#pair-name')?.focus(); } }, icon('plus', 14, 2.2), 'Pair a phone or panel');
-  pairBtn.title = 'With a one-time code; it sees the deck while it is on your network';
-  if (!S.pairing) content.push(blk(row('Pair a phone or panel', 'With a one-time code', [pairBtn], { pic: ico('phone') })));
-  if (!s.networkRunning && !S.pairing) content.push(note('Turn on Paired devices over the network above to pair one.'));
-  if (S.pairing?.form) {
-    const scope = S.pairing.scope || 'view';
-    content.push(h('div', { class: 'blk pad' },
-      h('span', { class: 'eyebrow acc2' }, 'Pair a phone or panel'),
-      h('div', { class: 'fields' },
-        h('div', { class: 'field' }, h('label', { for: 'pair-name' }, 'A name for it'), h('input', { id: 'pair-name', type: 'text', value: S.pairing.name || 'phone', 'data-k': 'pair-name' })),
-        h('div', { class: 'field' }, h('span', { class: 'kl' }, 'It may'), seg('What it may do', SCOPES.slice(0, 2), scope, (v) => { S.pairing.scope = v; S.pairing.name = $('#pair-name').value; draw(); }, { key: 'pair-scope' }))),
-      h('div', { class: 'actions' },
-        btn('Make a code', async (e) => {
-          const r = await busy(e.currentTarget, () => commands.pair($('#pair-name').value.trim(), scope));
-          if (r) { S.pairing = { code: r }; draw(); }
-        }, 'p'),
-        btn('Cancel', () => { S.pairing = null; draw(); }))));
-  } else if (S.pairing?.code) {
-    const c = S.pairing.code;
-    const code = String(c.code || '');
-    const half = code.length === 6 ? [code.slice(0, 3), code.slice(3)] : [code, ''];
-    content.push(h('div', { class: 'blk pad' },
-      h('span', { class: 'eyebrow acc2' }, 'Pair a phone or panel · the code'),
-      h('div', { class: 'term hot', 'aria-label': 'Pairing details' }, h('div', { class: 'bar' }, h('i', {}), 'pairing · works once, for 2 min'),
-        h('div', { class: 'body' },
-          h('div', {}, h('span', { class: 'd' }, 'address  '), h('span', { class: 'w' }, c.url)),
-          h('div', { class: 'big' }, half[0], half[1] ? ' ' : '', h('span', { class: 'p' }, half[1])),
-          h('div', {}, h('span', { class: 'd' }, 'deck  '), c.ca))),
-      h('span', { class: 'sub' }, 'Type these in the app on the phone or panel.'),
-      h('div', { class: 'actions' }, btn('Done', () => { S.pairing = null; draw(); }, 'p'))));
-  }
-  if (devs.length) {
-    content.push(blk(...devs.map((d) => {
-      const seen = d.online ? 'seen now' : d.lastSeen ? `seen ${ago(d.lastSeen)}` : 'never connected';
-      const right = [d.state === 'revoked' ? chip('Cut off', 'off st') : d.state === 'waiting' ? chip('Waiting', 'fill st') : chip(scopeWords(d.scope), 'acc st')];
-      if (d.state === 'waiting') right.push(btn('Approve', (e) => deviceAction(d, 'approve', {}, e.currentTarget, `${d.name} approved`), 'p'));
-      if (d.state === 'revoked') right.push(btn('Remove', (e) => deviceAction(d, 'remove', {}, e.currentTarget, `${d.name} removed`)));
-      else right.push(btn('Cut off', (e) => deviceAction(d, 'revoke', {}, e.currentTarget, `${d.name} can't connect any more`), 'd', { 'aria-label': `Cut off ${d.name}` }));
-      return row(h('a', { href: `#board/${encodeURIComponent(d.id)}` }, d.name), null, right, { below: h('span', { class: 'ldots' }, h('span', { class: `ld ${d.online ? 'on' : 'off'}` }, dot(d.online ? 'on' : 'off', d.online ? 'connected' : 'not connected'), h('span', { class: 'ssid' }, d.online ? 'connected' : seen))), name: true, off: d.state === 'revoked', pic: ico(/panel/i.test(d.model || d.type || '') ? 'panel' : 'phone') });
-    })));
-  }
-  return sec('Phones and panels', devs.length ? `${devs.length} paired` : null, null, ...content);
-}
+// The page itself is pages/NetworkPage.js; this is what it reads and does.
+const networkPage = NetworkPage({ el: document.getElementById('network-body') });
+const networkProps = () => ({
+  settings: S.settings, devices: S.devices, bt: S.bt, openWifi: S.open.wifi, setOpenWifi: (id) => { S.open.wifi = id; },
+  wifiForm, deviceAction, patch: patchSettings, setSettings: (s) => { S.settings = s; }, restart: restartService,
+  busy, toast, reload: loadAll, redraw: draw,
+});
 
 async function restartService(btnEl) {
   const r = await busy(btnEl, () => commands.restart());
@@ -1946,77 +1160,21 @@ function drawMap() {
 }
 
 // ---- Telegram: a bot of yours, linked to one agent ---------------------------------------------
-// GET and POST /admin/v1/telegram (docs/protocol.md). A bridge is one bot,
-// paired with one Telegram account and linked to one agent. The token goes
-// to the service once, in setup's body: the page never keeps or shows it.
+// The page itself is pages/TelegramPage.js; the names and states are in
+// rules/telegram.js. What stays here: S.tg (the flow, menus and confirms:
+// an agent's page and Home open the page at a step or a row), closing a
+// menu on a click elsewhere or Esc, and what Home and an agent's page show.
 
-const TG_PAIR_MIN = 10; // the pairing code's life (telegram.PairTTL)
-const tgBridges = () => (S.telegram?.bridges || []).filter((b) => b.on || b.held);
-const tgAgent = (id) => agentsList().find((a) => a.id === id);
-// tgName: an agent by its title on the deck; once it has ended or gone,
-// by the title its bridge last knew; "the linked agent" if none was known.
-const tgName = (id) => {
-  const a = tgAgent(id);
-  if (a) return agentName(a);
-  return (S.telegram?.bridges || []).find((b) => b.agent === id && b.agentTitle)?.agentTitle || 'the linked agent';
-};
-// tgNameCap: the same at the start of a sentence (an agent's own title is kept as it is).
-const tgNameCap = (id) => { const n = tgName(id); return n === 'the linked agent' ? 'The linked agent' : n; };
-const tgEnded = (b) => !!b.agent && (!tgAgent(b.agent) || tgAgent(b.agent).status === 'exited');
-// tgShowCode: the pairing code in two halves ("8DHV-9PBT"); /start takes it either way.
-const tgShowCode = (c) => (c && c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : c);
-// tgWaiting: "1 message is waiting; …deliver it." / "3 messages are waiting; …deliver them."
-const tgWaiting = (n) => `${plural(n, 'message')} ${n === 1 ? 'is' : 'are'} waiting; link the bot to an agent to deliver ${n === 1 ? 'it' : 'them'}.`;
-// tgUser: who the bot is paired with, by name; never a number.
-// tgBot: the bridge's bot by its @name, or by the bridge's name when the deck
-// doesn't know the bot (its token was removed: the held messages stay).
-const tgBot = (b) => b.bot || b.id;
-const tgUser = (b) => (b.userName && b.userName !== 'someone' && !/^\d+$/.test(b.userName) ? b.userName : 'your Telegram account');
-const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')}`;
-const tgOpen = (b) => !!b.agent && !!tgAgent(b.agent) && tgAgent(b.agent).status !== 'exited';
+const tgBridges = () => tgBridgesOf(S.telegram);
+const tgAgent = (id) => tgAgentIn(agentsList(), id);
+const tgName = (id) => tgNameIn(agentsList(), S.telegram, id);
+const tgNameCap = (id) => tgNameCapIn(agentsList(), S.telegram, id);
+const tgEnded = (b) => tgEndedIn(agentsList(), b);
+const tgOpen = (b) => tgOpenIn(agentsList(), b);
 
-// tgPost runs one op; the answer's bridge replaces the one on the page.
-async function tgPost(op, body = {}, btnEl = null, okMsg = null) {
-  const r = await busy(btnEl, () => commands.telegram(op, body), okMsg);
-  if (r !== undefined) { await load('telegram'); draw(true); }
-  return r;
-}
-
-// tgMenuBtn: the Linked button (the linked green, an outline) and its menu.
-// An item is {text, run | href, bad}, {head} (a label over options) or
-// {opt, on, text, sub} (one of a few choices, numbered; the picked one filled).
-function tgMenuBtn(key, label, items) {
-  const open = S.tg.menu === key;
-  let n = 0;
-  const menu = h('div', { class: 'tgmenu-list', role: 'menu', hidden: !open },
-    items.map((it) => {
-      if (it.head) return h('div', { class: 'tgmenu-h', role: 'presentation' }, it.head);
-      const run = () => { S.tg.menu = ''; it.run?.(); };
-      if (it.opt) {
-        n += 1;
-        return h('div', { class: 'tgmenu-o', role: 'presentation' }, h('button', {
-          type: 'button', role: 'menuitemradio', 'aria-checked': it.on ? 'true' : 'false', class: `opt${it.on ? ' p' : ''}`, 'data-k': `${key}:${it.text}`, onclick: run,
-        }, h('span', { class: 'k' }, String(n)), h('span', { class: 'tgopt' }, h('span', {}, it.text), h('span', { class: 'sub' }, it.sub))));
-      }
-      return h(it.href ? 'a' : 'button', {
-        role: 'menuitem', class: `nm${it.bad ? ' bad' : ''}`, href: it.href, type: it.href ? null : 'button', 'data-k': `${key}:${it.text}`, onclick: run,
-      }, it.text);
-    }));
-  const b = h('button', {
-    type: 'button', class: 'btn sm linked', 'aria-haspopup': 'menu', 'aria-expanded': open ? 'true' : 'false', 'data-k': key,
-    onclick: (e) => {
-      e.stopPropagation();
-      const now = S.tg.menu !== key;
-      document.querySelectorAll('.tgmenu .tgmenu-list').forEach((m) => { m.hidden = true; });
-      document.querySelectorAll('.tgmenu > .linked').forEach((x) => x.setAttribute('aria-expanded', 'false'));
-      S.tg.menu = now ? key : '';
-      menu.hidden = !now;
-      b.setAttribute('aria-expanded', now ? 'true' : 'false');
-      if (now) menu.querySelector('[role^="menuitem"]')?.focus();
-    },
-  }, label, icon('down', 12, 2));
-  return h('span', { class: 'tgmenu' }, b, menu);
-}
+// tgMenuBtn: the Linked button and its menu (molecules/MenuButton.js);
+// S.tg.menu is the one open.
+const tgMenuBtn = (key, label, items) => MenuButton({ key, label, items, getOpen: () => S.tg.menu, setOpen: (k) => { S.tg.menu = k; } }).el;
 document.addEventListener('click', (e) => {
   if (!S.tg?.menu || e.target.closest?.('.tgmenu')) return;
   S.tg.menu = '';
@@ -2030,357 +1188,6 @@ document.addEventListener('keydown', (e) => {
   document.querySelectorAll('.tgmenu .tgmenu-list').forEach((m) => { m.hidden = true; });
   if (b) { b.setAttribute('aria-expanded', 'false'); b.focus(); }
 });
-
-// tgFace: the linked agent's critter, or the paper plane.
-function tgFace(a, cls = '') {
-  if (!a) return h('span', { class: 'ico' }, icon('send', 16, 1.8));
-  const face = h('span', { class: `face dk tgface ${cls}`.trim() });
-  face.style.setProperty('--body', '#FF4D00');
-  face.style.setProperty('--cut', '#0A0A0A');
-  const spr = h('span', { class: a.pet ? 'spr pet' : 'spr c' });
-  setFace(spr, a, poseOf(a)); // its pet, as on its tile; the critter without one
-  face.append(spr);
-  return face;
-}
-
-const tgSteps = (n) => h('ol', { class: 'tgsteps', 'aria-label': 'Steps' }, ['Bot token', 'Pair', 'Pick an agent'].map((s, i) =>
-  h('li', { class: i + 1 < n ? 'done' : i + 1 === n ? 'on' : '', 'aria-current': i + 1 === n ? 'step' : null },
-    h('b', { 'aria-hidden': 'true' }, i + 1 < n ? '✓' : String(i + 1)), s)));
-
-// tgCard: a state where it happens (TG-03): an eyebrow in its colour, then the rest.
-const tgCard = (eyebrow, cls, ...kids) => h('div', { class: 'tgcard', role: cls === 'bad' ? 'alert' : null }, h('span', { class: `eyebrow ${cls}` }, eyebrow), ...kids);
-const tgLine = (name, ch) => h('div', { class: 'tgline' }, h('span', { class: 'nm' }, name), ch);
-const tgActs = (...b) => h('div', { class: 'actions tgacts' }, ...b);
-
-// The token field stays one element, so what you typed survives a redraw.
-function tgInput() {
-  if (!S.tg.input) {
-    S.tg.input = h('input', { type: 'password', id: 'tg-token', autocomplete: 'off', spellcheck: 'false', 'data-k': 'tg-token', 'aria-describedby': 'tg-token-h' });
-    S.tg.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') tgCheck(); });
-  }
-  return S.tg.input;
-}
-
-async function tgCheck(btnEl) {
-  const t = S.tg, input = tgInput();
-  const token = input.value.trim();
-  if (!token || t.checking) { input.focus(); return; }
-  t.checking = true; t.err = '';
-  draw(true);
-  try {
-    const r = await commands.telegram('setup', { token });
-    input.value = '•'.repeat(Math.min(token.length, 46)); // dots only: the token is gone from the page
-    t.bot = r; t.code = r.pairCode || ''; t.until = Date.parse(r.pairUntil) || Date.now() + TG_PAIR_MIN * 60000;
-    await load('telegram');
-  } catch (e) {
-    if (e.status === 401) return;
-    t.err = e.status === 400 && /token was refused/.test(e.message) ? 'Telegram doesn\'t know this token. Copy it again from BotFather; it looks like 123456789:AA…'
-      : e.status === 400 && e.message !== 'no token' ? `Telegram can't be reached from this ${machine()}. Check its network, then check again.` : cap(e.message);
-  } finally {
-    t.checking = false;
-    draw(true);
-    if (t.err) tgInput().focus();
-  }
-}
-
-function tgNewToken(clear = true) {
-  Object.assign(S.tg, { step: 1, bot: null, code: '', err: '', relink: '', confirm: null });
-  if (clear) tgInput().value = '';
-}
-
-function tgNewSec() {
-  const t = S.tg, input = tgInput();
-  input.disabled = !!t.bot || t.checking;
-  input.classList.toggle('bad', !!t.err);
-  if (t.err) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
-  const field = h('div', { class: 'field' }, h('label', { for: 'tg-token' }, 'Bot token'), input);
-  let rest;
-  if (t.bot) {
-    rest = [
-      h('div', { class: 'blk tgbot' }, row(t.bot.bot, `${t.bot.botName || 'Your bot'} · a bot you made`, chip('token works', 'ok', 'dot'), { name: true, pic: h('span', { class: 'ico acc' }, icon('send', 16, 1.8)) })),
-      tgActs(btn('Next: pair', () => { t.step = 2; draw(true); }, 'p', { 'data-k': 'tg-next' }), btn('Use another token', () => { tgNewToken(); draw(true); setTimeout(() => tgInput().focus()); }, '', { 'data-k': 'tg-another' })),
-    ];
-  } else {
-    rest = [
-      t.checking ? h('div', { class: 'tgwait', role: 'status' }, h('span', { class: 'sq' }), h('span', { class: 'nm' }, 'Checking the token with Telegram…'), h('span', { class: 'sub' }, 'a second or two'))
-        : t.err ? h('span', { class: 'sub err', id: 'tg-token-h' }, t.err)
-          : h('span', { class: 'sub', id: 'tg-token-h' }, 'Make a bot with BotFather in Telegram (/newbot) and paste the token it gives you. It stays on this computer and is not shown again.'),
-      tgActs(btn(t.err ? 'Check again' : 'Check token', (e) => tgCheck(e.currentTarget), 'p', { 'data-k': 'tg-check', disabled: t.checking }),
-        btn('Cancel', () => { tgNewToken(); if (tgBridges().length) t.step = 0; draw(true); }, '', { 'data-k': 'tg-cancel', disabled: t.checking })),
-    ];
-  }
-  return h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, 'New bridge')), tgSteps(1),
-    h('div', { class: 'blk tgflow' }, field, rest));
-}
-
-// Step 2: send /start and the code from the account that will use the bot.
-function tgPairView(b) {
-  const t = S.tg;
-  const out = Date.now() > t.until;
-  const code = h('div', { class: `term tgcode${out ? ' old' : ''}` }, h('span', { class: 'bigcode' }, h('span', { class: 'p' }, '/start'), ` ${tgShowCode(t.code)}`));
-  const fresh = async (e) => {
-    const r = await busy(e.currentTarget, () => commands.telegram('pair', { bridge: b.id }));
-    if (r) { t.code = r.pairCode || ''; t.until = Date.parse(r.pairUntil) || Date.now() + TG_PAIR_MIN * 60000; await load('telegram'); draw(true); }
-  };
-  const body = out ? [
-    h('span', { class: 'eyebrow mut' }, 'Pairing code ran out'), code,
-    h('p', { class: 'txt' }, `This code is older than ${TG_PAIR_MIN} minutes. Get a new one and send that instead.`),
-    tgActs(btn('New code', fresh, 'p', { 'data-k': 'tg-newcode' })),
-  ] : [
-    h('p', { class: 'txt' }, 'In Telegram, open ', h('span', { class: 'mono w' }, tgBot(b)), ' and send it this. Only the account that sends it can use the bot.'),
-    h('div', { class: 'tgcoderow' }, code,
-      h('button', { type: 'button', class: 'btn', 'data-k': 'tg-copy', onclick: () => copied(`/start ${tgShowCode(t.code)}`, 'Copied: paste it to the bot') }, icon('copy', 14, 1.8), 'Copy'),
-      h('a', { class: 'btn p', href: `https://t.me/${encodeURIComponent(b.bot.replace(/^@/, ''))}?start=${encodeURIComponent(t.code)}`, target: '_blank', rel: 'noreferrer' }, 'Open in Telegram')),
-    h('div', { class: 'tgwait', role: 'status' }, h('span', { class: 'sq' }), h('span', { class: 'nm' }, 'Waiting for your message…'),
-      h('span', { class: 'sub' }, `the code works for ${TG_PAIR_MIN} minutes · `, h('button', { type: 'button', class: 'btn link', 'data-k': 'tg-newcode', onclick: fresh }, 'new code'))),
-  ];
-  return [head('Telegram', 'Pair', 'your account.'),
-    h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, tgBot(b)), h('span', { class: 'm' }, b.botName || '')), tgSteps(2),
-      h('div', { class: 'blk tgflow' }, body))];
-}
-
-// Step 3, or linking again (the bot's direct chat, or one chat of it with
-// t.relinkChat): one agent, picked like an option.
-function tgPickView(b) {
-  const t = S.tg;
-  const c = t.relink && t.relinkChat != null ? (b.chats || []).find((x) => x.chatId === t.relinkChat) : null;
-  const now = c ? c.agent : b.agent;
-  const what = c ? tgChatName(c) : tgBot(b);
-  const live = bySlot().filter((a) => a.status !== 'exited' && !codexThread(a)); // prompts can't go to the Codex app
-  // The first pick is an agent the deck started: one in another app's window is only ever picked by hand.
-  if (!live.some((a) => a.id === t.pick)) t.pick = (live.find((a) => a.id !== now && !a.external) || live.find((a) => !a.external))?.id || '';
-  const lately = [...live].sort((x, y) => (x.external ? 1 : 0) - (y.external ? 1 : 0) || Date.parse(y.statusSince || 0) - Date.parse(x.statusSince || 0));
-  let shown = t.all ? live : lately.slice(0, 2);
-  if (!t.all && t.pick && !shown.some((a) => a.id === t.pick)) shown = [live.find((a) => a.id === t.pick), ...shown.slice(0, 1)];
-  const group = h('div', { class: 'opts tgopts', role: 'radiogroup', 'aria-label': 'Agent' });
-  shown.forEach((a) => {
-    const on = a.id === t.pick;
-    group.append(h('button', {
-      type: 'button', class: `opt${on ? ' p' : ''}`, role: 'radio', 'aria-checked': on ? 'true' : 'false', tabindex: on ? '0' : '-1', 'data-k': `tg-pick:${a.id}`,
-      onclick: () => { t.pick = a.id; draw(true); },
-      onkeydown: (e) => radioKeys(e, group, null),
-    }, tgFace(a, 'sm'), h('span', { class: 'tgopt' }, h('span', {}, agentName(a)),
-      h('span', { class: 'sub' }, `${a.status === 'running' ? verb(a.activity?.tool) : a.status} · ${ctxPct(a)}% ctx`)),
-    h('span', { class: 'h' }, on ? 'picked' : a.id === now ? 'linked now' : '')));
-  });
-  const pick = live.find((a) => a.id === t.pick);
-  const done = () => { Object.assign(t, { step: 0, relink: '', relinkChat: null, move: false, all: false, bot: null, code: '' }); tgInput().value = ''; draw(true); };
-  const link = async (e) => {
-    // Moving a chat from a running agent to another asks first, naming both.
-    if (c && c.agent && !tgChatEnded(c) && t.pick !== c.agent && !t.move) { t.move = true; draw(true); return; }
-    const r = c
-      ? await tgPost('link', { bridge: b.id, chat: String(c.chatId), agent: t.pick }, e.currentTarget, (x) => `${what} → ${agentName(pick)}${x.deliveredMessages ? `: ${plural(x.deliveredMessages, 'held message')} delivered` : ''}`)
-      : await tgPost('link', { bridge: b.id, agent: t.pick }, e.currentTarget, (x) => `${tgBot(b)} → ${agentName(pick)}${x.delivered ? `: ${plural(x.delivered, 'held batch', 'held batches')} delivered` : ''}`);
-    if (r) done();
-  };
-  const move = t.move && c && pick ? tgCard('Move a chat', 'acc2', h('p', { class: 'txt' }, `Move ${what} from ${tgChatAgent(c)} to ${agentName(pick)}? What it sends from now on goes to ${agentName(pick)}; nothing already delivered moves.`),
-    tgActs(btn('Keep it', () => { t.move = false; draw(true); }, '', { 'data-k': 'tg-keep' }), btn('Move', link, 'p', { 'data-k': 'tg-move-yes' }))) : null;
-  return [head('Telegram', 'Pick', 'one agent.'),
-    h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, what), h('span', { class: 'chip ok sp' }, h('i', { 'aria-hidden': 'true' }), `paired with ${tgUser(b)}`)),
-      t.relink ? null : tgSteps(3),
-      h('div', { class: 'blk tgflow tight' },
-        h('p', { class: 'txt' }, c && c.kind !== 'dm' ? `What ${tgUser(b)} sends in ${what} goes to this agent. To send it to another agent later, link it again here.`
-          : `Everything ${tgUser(b)} sends or forwards to ${tgBot(b)} goes to this agent. To send to another agent later, link it again here or from that agent's page.`),
-        live.length ? group : h('p', { class: 'sub' }, 'No agent is running. Start one, then link the bot to it.'),
-        !t.all && live.length > shown.length ? h('button', { type: 'button', class: 'btn link tgall', 'data-k': 'tg-all', onclick: () => { t.all = true; draw(true); } }, `all ${live.length} agents`) : null,
-        move || tgActs(pick ? h('button', { type: 'button', class: 'btn p', 'data-k': 'tg-link', onclick: link }, icon('link', 16, 1.8), `Link ${what} → ${agentName(pick)}`) : null,
-          t.relink ? btn('Cancel', () => { Object.assign(t, { relink: '', relinkChat: null, move: false, all: false }); draw(true); }, '', { 'data-k': 'tg-cancel' }) : null)))];
-}
-
-// ---- the bot and its chats ----------------------------------------------------------------
-// One BOT block, then one row per chat: the direct chat with the paired
-// account, and each group linked with /link. Each chat goes to its own agent.
-
-const tgChatName = (c) => c.title || (c.kind === 'dm' ? 'Direct chat' : String(c.chatId));
-const tgKind = (c) => (c.kind === 'dm' ? 'direct' : 'group');
-const tgCantSee = (c) => c.kind !== 'dm' && c.readState !== 'all';
-const tgChatEnded = (c) => !!c.agent && (c.agentEnded || !tgAgent(c.agent) || tgAgent(c.agent).status === 'exited');
-const tgChatHeld = (c) => c.heldMessages || c.held || 0;
-const tgBotName = (b) => b.botName || 'The bot';
-const tgChatKey = (b, c) => `${b.id}:${c.chatId}`;
-// tgChatAgent: a chat's agent by its title on the deck, else the title the chat last knew.
-const tgChatAgent = (c) => { const a = tgAgent(c.agent); return a ? agentName(a) : c.agentTitle || 'the linked agent'; };
-
-// tgChatMeta: the line under a chat's name.
-function tgChatMeta(b, c) {
-  const kind = tgKind(c), people = c.kind !== 'dm' && c.members ? plural(c.members, 'person', 'people') : '';
-  if (tgCantSee(c)) return [kind, people, c.linkedAt ? `added ${ago(c.linkedAt)}` : '', `${tgBotName(b)} isn't an admin yet`].filter(Boolean).join(' · ');
-  if (c.left) return [kind, people, `${tgBotName(b)} was removed from it`].filter(Boolean).join(' · ');
-  if (tgChatEnded(c)) {
-    const a = tgAgent(c.agent);
-    return [kind, people, `${tgChatAgent(c)} ended${a?.statusSince ? ` at ${hhmm(new Date(a.statusSince))}` : ''}`, 'nothing delivered since'].filter(Boolean).join(' · ');
-  }
-  if (!c.agent) return [kind, people, tgChatHeld(c) ? 'not linked, held' : 'no agent yet'].filter(Boolean).join(' · ');
-  const answers = c.answers === 'mirror' ? 'mirrors everything' : 'Telegram replies only';
-  const last = c.last ? `last delivery ${hhmm(new Date(c.last.at))} · ${c.last.summary}` : 'nothing delivered yet';
-  return [kind, answers, last].join(' · ');
-}
-
-// tgChatRow: a chat, its state and what to do: Linked (with its menu),
-// held after its agent ended, or a group the bot can't fully read yet.
-function tgChatRow(b, c) {
-  const t = S.tg, key = tgChatKey(b, c), name = tgChatName(c);
-  const relink = () => { Object.assign(t, { relink: b.id, relinkChat: c.chatId, all: false, confirm: null }); draw(true); };
-  const unlink = () => { t.confirm = { kind: 'unlink', id: b.id, chat: c.chatId }; draw(true); };
-  const right = [];
-  let cls = 'tgchat';
-  if (c.approval !== 'approved') {
-    // Waiting for approval: Approve and Deny each ask first (tgAsk).
-    const ask = (kind) => () => { t.ask = { kind, id: b.id, chat: c.chatId }; draw(true); };
-    // A status, not a button: text and a dot, at the buttons' height.
-    right.push(h('span', { class: 'tgstatus', role: 'status' }, h('i', { 'aria-hidden': 'true' }), 'Waiting for approval'),
-      btn('Approve', ask('approve'), 'p', { 'data-k': `tg-approve:${key}` }),
-      btn('Deny', ask('deny'), '', { 'data-k': `tg-deny:${key}` }));
-    const pic = h('span', { class: `ico tgkind${c.kind === 'dm' ? ' acc' : ''}` }, icon(c.kind === 'dm' ? 'user' : 'users', 18, 1.8));
-    // A waiting direct chat's name comes from the account that sent the code:
-    // boxed. A waiting group was linked by the paired account itself.
-    return row(c.kind === 'dm' ? tgDat(name) : name, tgAskedMeta(c), right, { name: true, cls: 'tgchat waiting', pic, id: key });
-  }
-  if (!c.agent && c.approvedAt && Date.now() - Date.parse(c.approvedAt) < 10 * 60000 && !tgCantSee(c)) {
-    // Just approved, no agent yet: Link picks one.
-    right.push(h('span', { class: 'btn sm tgpill ok', role: 'status' }, 'Approved'), btn('Link', relink, 'p', { 'data-k': `tg-link:${key}` }));
-    const pic = h('span', { class: `ico tgkind${c.kind === 'dm' ? ' acc' : ''}` }, icon(c.kind === 'dm' ? 'user' : 'users', 18, 1.8));
-    return row(tgDat(name), [tgKind(c), ' · ', tgId(c), ` · approved ${hhmm(new Date(c.approvedAt))}`], right, { name: true, cls, pic, id: key });
-  }
-  if (tgCantSee(c)) {
-    right.push(chip('Can\'t see all messages', 'bad', 'dot'),
-      btn('Link', () => { t.warn = t.warn === key ? '' : key; draw(true); }, '', { 'data-k': `tg-link:${key}`, 'aria-expanded': t.warn === key ? 'true' : 'false' }));
-  } else if (c.left) {
-    right.push(chip('bot removed', 'off', 'dot'));
-  } else if (tgChatEnded(c) || (!c.agent && tgChatHeld(c))) {
-    cls += ' held';
-    if (tgChatHeld(c)) right.push(chip(`${tgChatHeld(c)} held`, 'wait', 'dot'));
-    right.push(btn(c.agent ? 'Link elsewhere' : 'Link', relink, 'p', { 'data-k': `tg-else:${key}` }));
-    if (c.agent) right.push(h('button', { type: 'button', class: 'btn link mut', 'data-k': `tg-unlink:${key}`, onclick: unlink }, 'Unlink'));
-  } else if (c.agent) {
-    const a = tgAgent(c.agent);
-    const answers = (mode) => () => tgPost('answers', { bridge: b.id, chat: String(c.chatId), answers: mode }, null,
-      mode === 'mirror' ? `${name}: mirror everything` : `${name}: Telegram replies only`);
-    right.push(tgMenuBtn(`tg-linked:${key}`, `Linked · ${tgChatAgent(c)}`, [
-      { text: 'Link to another agent…', run: relink },
-      a ? { text: `Open ${agentName(a)}`, href: `#agent/${encodeURIComponent(a.id)}` } : null,
-      { head: 'Answers back' },
-      { opt: true, on: c.answers !== 'mirror', text: 'Telegram replies only', sub: 'answers to what was sent from here', run: answers('telegram') },
-      { opt: true, on: c.answers === 'mirror', text: 'Mirror everything', sub: 'deck turns too, as You: and Agent:', run: answers('mirror') },
-      { text: `Unlink ${name}`, bad: true, run: unlink },
-    ].filter(Boolean)),
-    h('button', { type: 'button', class: 'btn link mut', 'data-k': `tg-else:${key}`, onclick: relink }, 'Link elsewhere'),
-    h('button', { type: 'button', class: 'btn link mut', 'data-k': `tg-unlink:${key}`, onclick: unlink }, 'Unlink'));
-  } else {
-    right.push(btn('Link', relink, '', { 'data-k': `tg-link:${key}` }));
-  }
-  const pic = h('span', { class: `ico tgkind${c.kind === 'dm' ? ' acc' : ''}${tgCantSee(c) ? ' bad' : ''}` }, icon(c.kind === 'dm' ? 'user' : 'users', 18, 1.8));
-  const r = row(name, tgChatMeta(b, c), right, { name: true, cls, pic, id: key });
-  if (t.warn !== key || !tgCantSee(c)) return r;
-  // The warning: a group can't be linked until the bot is one of its admins.
-  const bot = tgBotName(b);
-  return h('div', { class: 'tgwarn', role: 'alert' }, r,
-    h('div', { class: 'tgwarn-b' },
-      h('p', { class: 'txt' }, h('b', {}, `${bot} isn't an admin in ${name}, so it can't see every message.`), ' Telegram only shows a bot that isn\'t an admin messages that start with / or mention it, so most of the conversation would never reach the agent.'),
-      h('p', { class: 'txt' }, `Make ${bot} an admin: the group's name › Edit › Administrators › Add administrator › ${bot}. It needs no special rights. Then check again, or send /link in the group.`),
-      tgActs(btn('Check again', async (e) => {
-        const res = await tgPost('check', { bridge: b.id, chat: String(c.chatId) }, e.currentTarget);
-        if (res?.chat?.readState === 'all') { t.warn = ''; relink(); }
-      }, 'p', { 'data-k': `tg-check:${key}` }))));
-}
-
-// Names from Telegram are anyone's text: shown in a box, so they can't pass
-// for the page's own words.
-const tgDat = (text) => h('span', { class: 'dat' }, text);
-const tgId = (c) => h('span', { class: 'mono tgid' }, `id ${c.kind === 'dm' ? c.fromId || c.chatId : c.chatId}`);
-// tgAskedMeta: "direct · id 5550142 · asked 14:02", "group · /link from Robin Vale · asked 14:09".
-function tgAskedMeta(c) {
-  const at = c.requestedAt ? ` · asked ${hhmm(new Date(c.requestedAt))}` : '';
-  return c.kind === 'dm' ? ['direct · ', tgId(c), at] : [`group · /link from ${c.fromName || 'you'}`, at];
-}
-
-// tgAsk: Approve and Deny ask first. Approve warns what it lets in, with
-// Cancel focused (the default); then the agent picker opens for a chat with
-// no agent. Deny says the chat goes and can't ask again for 24 hours.
-function tgAsk() {
-  const t = S.tg, b = t.ask && (S.telegram?.bridges || []).find((x) => x.id === t.ask.id);
-  const c = b && (b.chats || []).find((x) => x.chatId === t.ask.chat && x.approval !== 'approved');
-  if (!c) { t.ask = null; return null; }
-  const name = tgChatName(c), close = () => { t.ask = null; draw(true); };
-  // Cancel is the default, and looks it by its own style; it's focused, so
-  // Enter cancels. The focus ring shows only for the keyboard.
-  const cancel = h('button', { type: 'button', class: `btn sm${t.ask.kind === 'approve' ? ' def' : ''}`, 'data-k': 'tg-ask-cancel', onclick: close }, t.ask.kind === 'approve' ? 'Cancel' : 'Keep it');
-  let box;
-  if (t.ask.kind === 'approve') {
-    const yes = async (e) => {
-      const r = await busy(e.currentTarget, () => commands.telegram('approve', { bridge: b.id, chat: String(c.chatId) }), `${name} approved`);
-      if (r === undefined) return;
-      t.ask = null;
-      await load('telegram');
-      const now = (S.telegram?.bridges || []).find((x) => x.id === b.id)?.chats?.find((x) => x.chatId === c.chatId);
-      if (now && !now.agent && !tgCantSee(now)) Object.assign(t, { relink: b.id, relinkChat: c.chatId, all: false });
-      draw(true);
-    };
-    box = h('div', { class: 'tgask', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'tg-ask-h', 'aria-describedby': 'tg-ask-d' },
-      h('div', { class: 'tgask-h', id: 'tg-ask-h' }, icon('warn', 22, 1.9), h('b', {}, 'Approve ', c.kind === 'dm' ? tgDat(name) : name, '? Are you sure?')),
-      h('p', { class: 'txt w', id: 'tg-ask-d' }, c.kind === 'dm'
-        ? 'This person will get full access to Claude through the linked agent. What they send runs as if you typed it on this computer: it can read and change files and run commands.'
-        : `Your messages in this group will get full access to Claude through the linked agent: what you write there runs as if you typed it on this computer, and it can read and change files and run commands. Everyone in ${name} sees the agent's answers there.`),
-      h('p', { class: 'txt' }, ...tgAskedMeta(c)),
-      h('div', { class: 'tgask-a' }, cancel, btn('Approve', yes, 'd', { 'data-k': 'tg-ask-approve' })));
-  } else {
-    const yes = async (e) => { if (await tgPost('deny', { bridge: b.id, chat: String(c.chatId) }, e.currentTarget, `${name} denied`) !== undefined) close(); };
-    box = h('div', { class: 'tgask deny', role: 'alertdialog', 'aria-modal': 'true', 'aria-describedby': 'tg-ask-d' },
-      h('p', { class: 'txt w', id: 'tg-ask-d' }, 'Deny ', tgDat(name), '? It is removed and ', tgDat(name), ' can\'t try again for 24 hours.'),
-      h('div', { class: 'tgask-a' }, cancel, btn('Deny', yes, 'd', { 'data-k': 'tg-ask-deny' })));
-  }
-  const wrap = h('div', { class: 'tgask-bg', onclick: (e) => { if (e.target === wrap) close(); },
-    onkeydown: (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } } }, box);
-  setTimeout(() => { if (!box.contains(document.activeElement)) cancel.focus(); });
-  return wrap;
-}
-
-// When the alert says until when a sender is ignored: "03:19 tomorrow".
-function tgUntil(iso) {
-  const d = new Date(iso), now = new Date();
-  const days = Math.round((new Date(d.toDateString()) - new Date(now.toDateString())) / 86400000);
-  return `${hhmm(d)}${days === 0 ? '' : days === 1 ? ' tomorrow' : ` ${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}`}`;
-}
-const tgTries = (n) => (n >= 500 ? '500+ tries' : plural(n, 'try', 'tries'));
-const tgWho = (x) => { const [kind, id] = x.key.split(':'); return { kind: kind === 'chat' ? 'group' : 'user', id, name: x.name || '' }; };
-
-// tgAlerts: an open alert, on top of the page, until it's acknowledged.
-function tgAlerts(b) {
-  const list = b.alerts || [];
-  if (!list.length) return null;
-  const ack = (x) => (e) => tgPost('ack', { bridge: b.id, sender: x.key }, e.currentTarget, 'Acknowledged');
-  return h('section', { class: 'sec' }, ...list.map((x) => {
-    const rows = [];
-    if (x.key === 'bot') {
-      rows.push(h('span', { class: 'nm tgalert-t' }, 'Many senders are trying to get into your bot'),
-        h('span', { class: 'sub' }, h('b', {}, tgTries(x.fails)), ' in the last hour · the pairing code was cancelled, make a new one to pair'));
-    } else {
-      const w = tgWho(x), first = (x.tries || [])[0];
-      rows.push(h('span', { class: 'nm tgalert-t' }, 'Someone is trying to get into your bot'),
-        h('span', { class: 'sub' }, w.name ? tgDat(w.name) : null, w.name ? ' ' : null, h('span', { class: 'mono tgid' }, `id ${w.id}`), ' · ', h('b', {}, tgTries(x.fails))),
-        h('span', { class: 'sub' }, `${first ? `${hhmm(new Date(first))} to ` : ''}${hhmm(new Date(x.last))}${x.ignoredUntil ? ` · ignored until ${tgUntil(x.ignoredUntil)}` : ''}`));
-    }
-    const acts = x.key === 'bot' ? [btn('New code', async (e) => {
-      const r = await busy(e.currentTarget, () => commands.telegram('pair', { bridge: b.id }));
-      if (r) { Object.assign(S.tg, { step: 2, bot: r, code: r.pairCode || '', until: Date.parse(r.pairUntil) || Date.now() + TG_PAIR_MIN * 60000 }); await load('telegram'); draw(true); }
-    }, '', { 'data-k': `tg-alert-code:${b.id}` })] : [];
-    acts.push(btn('Acknowledge', ack(x), 'p', { 'data-k': `tg-ack:${x.key}` }));
-    return h('div', { class: 'blk tgalert', role: 'alert' }, h('div', { class: 'row' }, h('span', { class: 'tgalert-i' }, icon('shield', 30, 1.8)), h('div', { class: 'grow' }, rows), h('div', { class: 'r' }, acts)));
-  }));
-}
-
-// tgIgnored: senders still ignored after their alert was acknowledged (or
-// after a deny), until their time runs out.
-function tgIgnored(b) {
-  const list = b.blocked || [];
-  if (!list.length) return null;
-  return h('section', { class: 'sec' }, h('div', { class: 'rule' }, h('h2', {}, 'Ignored')),
-    h('div', { class: 'blk' }, list.map((x) => {
-      const w = tgWho(x);
-      return row(h('span', { class: 'mut' }, tgDat(w.name || w.id)), [w.kind, ' · ', h('span', { class: 'mono tgid' }, `id ${w.id}`), ` · ${tgTries(x.total)} · ignored until ${tgUntil(x.ignoredUntil)}`],
-        chip('ignored', 'off', 'dot'), { name: true, cls: 'tgchat dim', pic: h('span', { class: 'ico tgkind mut' }, icon('ban', 18, 1.8)) });
-    })));
-}
 
 // tgNeeds: what needs you in Telegram, for Home's Needs you: each chat
 // waiting for approval and each open alert, with names (this computer only).
@@ -2408,204 +1215,12 @@ function tgNeedCard(n) {
     h('button', { type: 'button', class: 'btn sm tgreview', 'data-k': `tg-review:${n.c ? tgChatKey(n.b, n.c) : n.x.key}`, onclick: review }, 'Review'));
 }
 
-// tgChatCards: each chat's state where it happens, under the list: its
-// agent ended (what it holds), a delivery that didn't go in, the bot
-// removed from a group; and dropping a chat's held messages asks first.
-function tgChatCards(b) {
-  const t = S.tg, bot = tgBotName(b), out = [];
-  const keep = (text) => btn(text, () => { t.confirm = null; draw(true); }, '', { 'data-k': 'tg-keep' });
-  const dropAsk = (c) => () => { t.confirm = { kind: 'drop', id: b.id, chat: c.chatId }; draw(true); };
-  for (const c of tgChats(b)) {
-    if (c.approval !== 'approved') continue;
-    const name = tgChatName(c), key = tgChatKey(b, c), n = tgChatHeld(c);
-    const relink = () => { Object.assign(t, { relink: b.id, relinkChat: c.chatId, all: false, confirm: null }); draw(true); };
-    if (t.confirm?.id === b.id && t.confirm.chat === c.chatId && t.confirm.kind === 'drop') {
-      const where = c.kind === 'dm' ? 'your Telegram chat' : 'the Telegram group';
-      out.push(tgCard('Drop held messages', 'bad', h('p', { class: 'txt' }, `Drop ${plural(n, 'held message')} from ${name}? ${n === 1 ? 'It is' : 'They are'} deleted from this ${machine()}; ${n === 1 ? 'it stays' : 'they stay'} in ${where}.`),
-        tgActs(keep(n === 1 ? 'Keep it' : 'Keep them'), btn(`Drop ${plural(n, 'message')}`, async (e) => {
-          if (await tgPost('drop', { bridge: b.id, chat: String(c.chatId) }, e.currentTarget, (r) => `Dropped ${plural(r.dropped || 0, 'message')}`) !== undefined) { t.confirm = null; draw(true); }
-        }, 'd', { 'data-k': `tg-drop-yes:${key}` }))));
-      continue;
-    }
-    const forget = (e) => tgPost('forget', { bridge: b.id, chat: String(c.chatId) }, e.currentTarget, `${name} is off the list`).then((r) => { if (r !== undefined) { t.confirm = null; draw(true); } });
-    if (c.left && t.confirm?.id === b.id && t.confirm.chat === c.chatId && t.confirm.kind === 'forget') {
-      // What it holds would go too: asks first, Keep it the default.
-      const keepIt = btn('Keep it', () => { t.confirm = null; draw(true); }, 'def', { 'data-k': 'tg-keep' });
-      setTimeout(() => keepIt.isConnected && keepIt.focus());
-      out.push(tgCard('Remove, with messages held', 'bad', h('p', { class: 'txt' }, `Remove ${name} from the list? Its ${plural(n, 'held message')} ${n === 1 ? 'is' : 'are'} deleted from this ${machine()}; ${n === 1 ? 'it stays' : 'they stay'} in Telegram.`),
-        tgActs(keepIt, btn('Remove', forget, 'd', { 'data-k': `tg-forget-yes:${key}` }))));
-      continue;
-    }
-    if (c.left) {
-      out.push(tgCard(`${bot} removed from a group`, 'mut', tgLine(name, chip('bot removed', 'off', 'dot')),
-        h('p', { class: 'txt' }, `Someone removed ${bot} from ${name}. The chat stays in the list, unlinked, so you can see what went where. Add ${bot} back and send /link to use it again.`),
-        tgActs(btn('Remove from the list', n ? () => { t.confirm = { kind: 'forget', id: b.id, chat: c.chatId }; draw(true); } : forget, '', { 'data-k': `tg-forget:${key}` }))));
-      continue;
-    }
-    if (tgChatEnded(c) && n) {
-      const a = tgAgent(c.agent);
-      const at = a?.statusSince ? ` at ${hhmm(new Date(a.statusSince))}` : '';
-      out.push(tgCard('A chat\'s agent ended', 'wait', tgLine(`${name} → ${tgChatAgent(c)}`, chip(`held ${n}`, 'wait', 'dot')),
-        h('p', { class: 'txt' }, `${tgChatAgent(c)} ended${at}. ${plural(n, 'message')} from ${name} ${n === 1 ? 'is' : 'are'} waiting; link the chat to an agent to deliver ${n === 1 ? 'it' : 'them'}. Other chats are not affected.`),
-        tgActs(btn('Link elsewhere', relink, 'p', { 'data-k': `tg-ended-link:${key}` }), btn(n === 1 ? 'Drop it' : 'Drop them', dropAsk(c), '', { 'data-k': `tg-ended-drop:${key}` }))));
-    }
-    if (c.failed) {
-      const since = c.failedSince ? `${hhmm(new Date(c.failedSince))}: ` : '';
-      out.push(tgCard('Couldn\'t deliver', 'bad', tgLine(`${name} → ${tgChatAgent(c)}`, null), h('div', {}, chip(`${c.failed} failed`, 'bad', 'dot')),
-        h('p', { class: 'txt' }, `${since}it didn't go in. It is kept and tried again every minute; the chat's line then becomes "Delivered to ${tgChatAgent(c)}".`),
-        tgActs(btn('Try now', (e) => tgPost('retry', { bridge: b.id }, e.currentTarget), '', { 'data-k': `tg-retry:${key}` }), btn(c.failed === 1 ? 'Drop it' : 'Drop them', dropAsk(c), '', { 'data-k': `tg-failed-drop:${key}` }))));
-    }
-  }
-  return out.length ? h('div', { class: 'tgstates' }, out) : null;
-}
-
-// tgChatConfirm: unlinking one chat asks first.
-function tgChatConfirm(b) {
-  const t = S.tg, c = (b.chats || []).find((x) => t.confirm?.id === b.id && x.chatId === t.confirm.chat);
-  if (!c || t.confirm.kind !== 'unlink') return null;
-  const name = tgChatName(c);
-  const rest = c.kind === 'dm' ? `${tgBotName(b)} stays paired. Until you link it again, your messages are held and the bot says so.`
-    : `${tgBotName(b)} stays in the group. Until you link it again, your messages from the group are held and the bot says so there.`;
-  return tgCard('Unlink a chat', 'acc2', h('p', { class: 'txt' }, `Unlink ${name} from ${tgChatAgent(c)}? ${rest}`),
-    tgActs(btn('Keep it', () => { t.confirm = null; draw(true); }, '', { 'data-k': 'tg-keep' }),
-      btn('Unlink', async (e) => { if (await tgPost('unlink', { bridge: b.id, chat: String(c.chatId) }, e.currentTarget, `${name} unlinked`)) { t.confirm = null; draw(true); } }, 'd', { 'data-k': 'tg-unlink-yes' })));
-}
-
-// tgAddGroup: the four steps to add a group: three in Telegram,
-// the last here. The pictures under each step are examples, not controls.
-function tgAddGroup(b) {
-  const bot = tgBotName(b), who = b.userId ? tgUser(b) : 'You';
-  const step = (n, title, text, pic) => h('li', { class: 'blk tgstep' }, h('span', { class: 'eyebrow acc' }, `Step ${n}`),
-    h('span', { class: 'nm wrap' }, title), h('span', { class: 'sub' }, text), h('div', { class: 'tgstep-pic', 'aria-hidden': 'true' }, pic));
-  return h('ol', { class: 'tgsteps4', 'aria-label': 'Add a group' },
-    step(1, 'Add the bot to the group', `In Telegram: the group's name › Add members › ${tgBot(b)}.`,
-      h('div', { class: 'bub note' }, h('b', {}, who), ' added ', h('b', {}, bot))),
-    step(2, 'Make it an admin', `The group's name › Edit › Administrators › Add administrator › ${bot}. It needs no special rights; being an admin lets it see your messages there, not only commands.`,
-      h('div', { class: 'row tgmini' }, h('span', { class: 'nm' }, bot), chip('admin', 'ok', 'dot'))),
-    step(3, 'Send /link in the group', 'The bot answers that the group waits for approval; the deck shows it as waiting, with Approve and Deny.',
-      h('div', { class: 'tgbubs' }, h('div', { class: 'bub me' }, '/link'), h('div', { class: 'bub bot' }, 'This group is waiting for approval in agents deck.'))),
-    // Step 4's picture is one quiet example row with made-up names, like steps 1 to 3.
-    step(4, 'Approve it in the deck', 'In Settings › Telegram: Approve, then pick the agent.',
-      h('div', { class: 'row tgmini' }, h('span', { class: 'nm wrap' }, 'design-crit ', h('span', { class: 'tgmini-to' }, '› api-tests')), chip('linked', 'ok', 'dot'))));
-}
-
-// tgBotSec: the bot, its token, who it's paired with, and its states.
-function tgBotSec(b) {
-  const letter = (b.botName || tgBot(b).replace(/^@/, '') || '?').slice(0, 1).toUpperCase();
-  const refused = b.error && /token was refused/.test(b.error);
-  const tok = !b.on ? chip('No token', 'off', 'dot') : refused ? chip('Token refused', 'bad', 'dot') : chip('Token works', 'ok', 'dot');
-  return h('section', { class: 'sec' },
-    h('div', { class: 'rule' }, h('h2', {}, 'Bot'), h('span', { class: 'm' }, b.userId ? `paired with ${tgUser(b)}` : 'not paired yet')),
-    h('div', { class: 'blk' }, row(tgBot(b), `${b.botName || 'Your bot'} · ${!b.userId && (b.pairUntil || tgChats(b).some((c) => c.kind === 'dm')) ? 'a new code is out: the direct chat that sends it waits below' : 'one bot for every chat below'}`,
-      [tok, h('button', { type: 'button', class: 'btn link mut', 'data-k': `tg-token:${b.id}`, onclick: () => { tgNewToken(); draw(true); setTimeout(() => tgInput().focus()); } }, 'Change token')],
-      { name: true, cls: 'tgbotrow', pic: h('span', { class: 'tgletter', 'aria-hidden': 'true' }, letter) })),
-    tgStates(b));
-}
-
-// tgChatsSec: every chat of the bot, then how to add a group.
-// tgChats: the bot's chats; a direct chat from an earlier pairing (a new
-// code unpaired it) no longer gets anything, so it isn't shown.
-// Chats waiting for approval come first.
-const tgChats = (b) => (b.chats || []).filter((c) => c.kind !== 'dm' || c.approval !== 'approved' || c.chatId === b.userId)
-  .sort((x, y) => (x.approval === 'approved') - (y.approval === 'approved'));
-
-function tgChatsSec(b) {
-  const chats = tgChats(b);
-  const linked = chats.filter((c) => c.agent && !c.left).length; // an ended agent is still linked: its chat holds
-  const approved = chats.filter((c) => c.approval === 'approved').length; // a waiting chat isn't one of the bot's chats yet
-  const waiting = chats.length - approved;
-  const who = tgUser(b);
-  return h('section', { class: 'sec' },
-    h('div', { class: 'rule' }, h('h2', {}, 'Chats'), b.userId ? h('span', { class: 'm' }, `${plural(approved, 'chat')} · ${linked} linked`, waiting ? [' · ', h('span', { class: 'acc' }, `${waiting} waiting`)] : null) : null),
-    h('div', { class: 'blk' }, chats.length ? chats.map((c) => tgChatRow(b, c))
-      : row('No chats yet', b.userId ? 'Add the bot to a group as an admin and send /link there.' : 'Pair the bot first: the direct chat with you comes first.', null, { name: true, pic: h('span', { class: 'ico' }, icon('send', 16, 1.8)) })),
-    tgChatConfirm(b),
-    tgChatCards(b),
-    // Groups need the paired account: before pairing, only the direct chat shows.
-    b.userId ? h('button', { type: 'button', class: 'tgslot', 'aria-expanded': S.tg.addGroup === b.id ? 'true' : 'false', 'data-k': `tg-addgroup:${b.id}`,
-      onclick: () => { S.tg.addGroup = S.tg.addGroup === b.id ? '' : b.id; draw(true); } },
-    h('span', { class: 'pl', 'aria-hidden': 'true' }, S.tg.addGroup === b.id ? '–' : '+'), h('span', {}, 'Add a group'), h('span', { class: 'sub' }, '4 steps · the bot and you in the same group')) : null,
-    b.userId && S.tg.addGroup === b.id ? tgAddGroup(b) : null,
-    h('div', { class: 'actions' }, h('span', { class: 'sub grow' }, b.userId ? `Only ${who}'s messages reach agents, in the direct chat and in linked groups. Each chat goes to one agent; one agent can have several chats.` : null),
-      h('button', { type: 'button', class: 'btn link mut small', 'data-k': `tg-remove:${b.id}`, onclick: () => { S.tg.confirm = { kind: 'remove', id: b.id }; draw(true); } }, 'Remove the bridge')));
-}
-
-// tgOffline: since when Telegram can't be reached, and when the next try is.
-function tgOffline(b) {
-  const since = Date.parse(b.errorSince || '');
-  const at = Date.parse(b.retryAt || '');
-  const mins = Math.round((at - Date.now()) / 60000);
-  const next = !at ? '' : mins < 1 ? ' Trying again in under a minute.' : ` Trying again in ${mins} min.`;
-  return `No connection to Telegram${since ? ` since ${hhmm(new Date(since))}` : ''}.${next} Telegram keeps what you send for a day.`;
-}
-
-// tgStates: what needs a word under the bridge's row (TG-03).
-function tgStates(b) {
-  const t = S.tg, out = [];
-  const keep = (text) => btn(text, () => { t.confirm = null; draw(true); }, '', { 'data-k': 'tg-keep' });
-  const c = t.confirm?.id === b.id && t.confirm.chat == null ? t.confirm.kind : ''; // a chat's own confirm shows under the chats
-  const n = b.heldMessages || b.held;
-  if (c === 'drop') {
-    out.push(tgCard('Drop held messages', 'bad', h('p', { class: 'txt' }, `Drop ${plural(n, 'held message')} from ${tgBot(b)}? ${n === 1 ? 'It is' : 'They are'} deleted from this ${machine()}; ${n === 1 ? 'it stays' : 'they stay'} in your Telegram chat.`),
-      tgActs(keep(n === 1 ? 'Keep it' : 'Keep them'), btn(`Drop ${plural(n, 'message')}`, async (e) => { if (await tgPost('drop', { bridge: b.id }, e.currentTarget, (r) => `Dropped ${plural(r.dropped || 0, 'message')}`)) { t.confirm = null; draw(true); } }, 'd', { 'data-k': 'tg-drop-yes' }))));
-  } else if (c === 'unlink') {
-    out.push(tgCard('Unlink', 'acc2', h('p', { class: 'txt' }, `Unlink ${tgBot(b)} from ${tgName(b.agent)}? The bot stays paired. Until you link it again, what ${tgUser(b)} sends is held and the bot says so.`),
-      tgActs(keep('Keep it'), btn('Unlink', async (e) => { if (await tgPost('unlink', { bridge: b.id }, e.currentTarget, `${tgBot(b)} unlinked`)) { t.confirm = null; draw(true); } }, 'd', { 'data-k': 'tg-unlink-yes' }))));
-  } else if (c === 'remove') {
-    out.push(tgCard('Remove the bridge', 'bad', h('div', { class: 'tgline' }, h('span', { class: 'ico' }, icon('key', 16, 1.8)), h('span', { class: 'nm' }, `Remove ${tgBot(b)}?`)),
-      h('p', { class: 'txt' }, 'Forgets the token and the pairing on this computer. The bot itself stays in Telegram; held messages are dropped.'),
-      tgActs(keep('Keep it'), btn('Remove', async (e) => { if (await tgPost('remove', { bridge: b.id }, e.currentTarget, `${tgBot(b)} removed`)) { t.confirm = null; draw(true); } }, 'd', { 'data-k': 'tg-remove-yes' }))));
-  }
-  if (b.on && b.error) {
-    const e = b.error;
-    if (/token was refused/.test(e)) {
-      out.push(tgCard('Token refused', 'bad', h('p', { class: 'txt' }, `Telegram refused ${b.bot || 'the bot'}'s token: it was revoked, or the bot was deleted. Paste a new token from BotFather.`),
-        tgActs(btn('Use another token', () => { tgNewToken(); draw(true); }, 'p', { 'data-k': 'tg-retoken' }))));
-    } else if (/already uses|another program/.test(e)) {
-      out.push(tgCard(/already uses/.test(e) ? 'Bot used by another bridge' : 'Someone else reads this bot', 'bad', h('p', { class: 'txt' }, `${cap(e)}.`),
-        tgActs(btn('Try now', (ev) => tgPost('retry', { bridge: b.id }, ev.currentTarget), '', { 'data-k': 'tg-retry' }))));
-    } else {
-      out.push(tgCard('Telegram can\'t be reached', 'wait', tgLine(tgBot(b), chip('offline', 'wait', 'dot')),
-        h('p', { class: 'txt' }, tgOffline(b)),
-        tgActs(btn('Try now', (ev) => tgPost('retry', { bridge: b.id }, ev.currentTarget), '', { 'data-k': 'tg-retry' }))));
-    }
-  }
-  if (b.on && !b.userId && !b.error && !tgChats(b).some((x) => x.kind === 'dm')) {
-    out.push(tgCard('Not paired yet', 'mut', tgLine(tgBot(b), chip('not paired', 'off', 'dot')),
-      h('p', { class: 'txt' }, 'The token works, but no one has sent the pairing code. Until then the bot answers no one.'),
-      tgActs(btn('Pair', async (e) => {
-        const r = await busy(e.currentTarget, () => commands.telegram('pair', { bridge: b.id }));
-        if (r) { Object.assign(t, { step: 2, bot: r, code: r.pairCode || '', until: Date.parse(r.pairUntil) || Date.now() + TG_PAIR_MIN * 60000 }); await load('telegram'); draw(true); }
-      }, 'p', { 'data-k': 'tg-pair' }))));
-  }
-  return out.length ? h('div', { class: 'tgstates' }, out) : null;
-}
-
-function drawTelegram() {
-  const t = S.tg;
-  const err = S.errors.telegram;
-  if (err && !S.telegram) {
-    if (err.status === 404) return [head('Telegram', 'Prompts from', 'your chats.'), note('This service runs no Telegram bridges: it is a demo, or older than this page.')];
-    return [head('Telegram', 'Prompts from', 'your chats.'), errorBox(err.message, () => refresh(true))];
-  }
-  if (!S.telegram) return [];
-  const list = tgBridges();
-  const cur = (id) => (S.telegram.bridges || []).find((x) => x.id === id);
-  if (t.step === 2 && t.bot) {
-    const b = cur(t.bot.id) || t.bot;
-    if (b.userId) { t.step = 3; t.bot = b; } else return tgPairView(b);
-  }
-  if (t.step === 3 && t.bot) return tgPickView(cur(t.bot.id) || t.bot);
-  if (t.relink && cur(t.relink)) return tgPickView(cur(t.relink));
-  t.relink = '';
-  if (!list.length || t.step === 1) {
-    t.step = 1;
-    if (t.bot) return [head('Telegram', 'Prompts from', 'your chats.'), tgNewSec()];
-  }
-  if (t.step === 1) return [head('Telegram', 'Prompts from', 'your chats.'), tgNewSec()];
-  if (t.focus) setTimeout(() => { document.querySelector(`[data-row="${CSS.escape(t.focus)}"], [data-k="tg-ack:${CSS.escape(t.focus.replace(/^alert:/, ''))}"]`)?.scrollIntoView({ block: 'center' }); t.focus = ''; }, 50);
-  return [head('Telegram', 'Prompts from', 'your chats.'), ...list.flatMap((b) => [tgAlerts(b), tgBotSec(b), tgChatsSec(b), tgIgnored(b)]), tgAsk()];
-}
+// The page itself; this is what it reads and does.
+const telegramPage = TelegramPage({ el: document.getElementById('telegram-body') });
+const telegramProps = () => ({
+  telegram: S.telegram, error: S.errors.telegram, agents: agentsList(), ordered: bySlot(), flow: S.tg, machine: machine(),
+  drawFace: setFace, busy, reload: loadAll, redraw: draw, copy: copied, retry: () => refresh(true),
+});
 
 // ---- Telegram on an agent's page and on Home -------------------------------------------------
 
@@ -2693,10 +1308,10 @@ const BOARD_READS = { needs: ['devices', 'ports', 'settings'], extras: ['bt', 'b
 router.add('home', home.route);
 router.add('map', { body: 'map-body', draw: drawMap, needs: ['state'], extras: ['projects'] });
 router.add('agent', { body: 'agent-body', draw: drawAgent, needs: ['state'], extras: ['accounts', 'telegram'], nav: 'home', top: false, back: '#home' });
-router.add('start', { body: 'start-body', draw: drawStart, needs: ['projects', 'agents', 'state', 'live'], nav: 'home', top: false, back: '#home' });
+router.add('start', { body: 'start-body', view: startPage, props: startProps, needs: ['projects', 'agents', 'state', 'live'], nav: 'home', top: false, back: '#home' });
 router.add('general', { body: 'general-body', view: generalPage, props: generalProps, needs: ['settings'], still: true });
-router.add('agents', { body: 'agents-body', draw: drawAgents, needs: ['agents', 'live', 'settings'], extras: ['mcp', 'projects', 'state', 'cpu', 'system'] });
-router.add('telegram', { body: 'telegram-body', draw: drawTelegram, needs: ['state'], extras: ['telegram'] });
+router.add('agents', { body: 'agents-body', view: agentsPage, props: agentsProps, needs: ['agents', 'live', 'settings'], extras: ['mcp', 'projects', 'state', 'cpu', 'system'] });
+router.add('telegram', { body: 'telegram-body', view: telegramPage, props: telegramProps, needs: ['state'], extras: ['telegram'] });
 router.add('boards', { body: 'boards-body', view: boardsPage, props: boardsProps, ...BOARD_READS });
 // A board on the network is under Network in the menu.
 router.add('board', {
@@ -2705,7 +1320,7 @@ router.add('board', {
 });
 router.add('newboard', { body: 'newboard-body', view: newBoardPage, props: newBoardProps, needs: ['ports', 'devices'], nav: 'boards' });
 router.add('flash', { body: 'newboard-body', view: flashPage, props: flashProps, needs: ['devices', 'ports'], section: 'newboard', nav: 'boards' });
-router.add('network', { body: 'network-body', draw: drawNetwork, needs: ['settings', 'devices'], extras: ['bt'] });
+router.add('network', { body: 'network-body', view: networkPage, props: networkProps, needs: ['settings', 'devices'], extras: ['bt'] });
 router.add('updates', { body: 'updates-body', view: updatesPage, props: updatesProps, needs: ['update', 'devices'], extras: ['jobList'] });
 router.add('troubleshoot', { body: 'troubleshoot-body', view: troubleshootPage, props: troubleshootProps, needs: ['diag', 'system'] });
 router.add('about', { body: 'about-body', view: aboutPage, props: aboutProps, needs: ['system', 'update', 'state'], still: true });
@@ -2760,8 +1375,8 @@ async function route(initial) {
   const changed = page !== S.page || arg !== S.arg;
   S.page = page; S.arg = arg;
   if (page === 'newboard' && (!S.nb || S.nb.port !== arg)) S.nb = { port: arg, step: 1, choice: '' };
-  if (changed) { S.open = { wifi: '', rename: '', project: '' }; S.confirmLoginOff = false; agentView = null; S.today = null; Object.assign(S.tg, { menu: '', confirm: null, here: null }); if (page !== 'telegram') S.tg.relink = ''; }
-  if (page !== 'start') S.startForm = null;
+  if (changed) { S.open = { wifi: '', rename: '' }; agentsPage.leave(); networkPage.leave(); S.confirmLoginOff = false; agentView = null; Object.assign(S.tg, { menu: '', confirm: null, here: null }); if (page !== 'telegram') S.tg.relink = ''; }
+  if (page !== 'start') startPage.leave();
   if (page !== 'home') S.panel = false; // Panel view is a way to see Home
   const section = router.show(page, arg);
   drawTop();
@@ -2770,7 +1385,7 @@ async function route(initial) {
     try { S.jobs[arg] = await queries.job(arg); } catch (e) { S.errors.job = e; }
   }
   await loadAll(...router.needs(page), ...router.extras(page));
-  if (page === 'agents') await loadToday();
+  if (page === 'agents') await agentsPage.loadToday();
   draw();
   syncBar();
   if (page === 'agents' && ['projects', 'cpu', 'cpu-top'].includes(arg)) document.getElementById(arg)?.scrollIntoView({ block: 'start' });
@@ -2789,10 +1404,10 @@ async function refresh(force) {
     return;
   }
   showSystem(sys);
-  const busyUI = (page === 'telegram' && (S.tg.menu || S.tg.checking)) || S.open.wifi || S.open.rename || S.open.project || S.pairing || S.confirmLoginOff || (S.mcpNew && !S.mcpNew.token);
+  const busyUI = (page === 'telegram' && (S.tg.menu || S.tg.checking)) || S.open.wifi || S.open.rename || agentsPage.editing() || networkPage.editing() || S.confirmLoginOff;
   if (!force && (busyUI || router.page(page)?.still)) return;
   await loadAll(...router.needs(page), ...router.extras(page));
-  if (page === 'agents') await loadToday();
+  if (page === 'agents') await agentsPage.loadToday();
   if (page !== S.page) return;
   if ((page === 'home' && home.deckShown()) || (page === 'agent' && agentView)) updateDeck();
   else draw(false);
