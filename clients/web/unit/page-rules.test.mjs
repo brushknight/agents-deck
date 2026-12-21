@@ -12,6 +12,7 @@ const { projFolders, inProject, lastPart } = await import(new URL('rules/project
 const { scopeWords, scopeLower } = await import(new URL('rules/scopes.js', statics).href);
 const { linkStates } = await import(new URL('rules/links.js', statics).href);
 const tg = await import(new URL('rules/telegram.js', statics).href);
+const { restartOf, restartSaid } = await import(new URL('rules/agent.js', statics).href);
 
 test('a project has its folders, and an agent is in it by the service or by its folder', () => {
   assert.deepEqual(projFolders({ paths: ['/a', '/b'], folders: ['~/a'] }), ['/a', '/b']);
@@ -68,4 +69,24 @@ test('Telegram names bridges, chats and senders', () => {
     { chatId: 1, kind: 'dm', approval: 'approved' }, { chatId: 2, kind: 'dm', approval: 'approved' }, { chatId: -3, kind: 'group', approval: 'pending' },
   ] });
   assert.deepEqual(chats.map((c) => c.chatId), [-3, 1]);
+});
+
+test('Restart shows for a Claude agent the deck started, and asks twice while it works or asks', () => {
+  assert.equal(restartOf({ tool: 'claude', status: 'idle' }), 'idle');
+  assert.equal(restartOf({ tool: 'claude', status: 'error' }), 'idle');
+  assert.equal(restartOf({ tool: 'claude', status: 'running' }), 'busy');
+  assert.equal(restartOf({ tool: 'claude', status: 'waiting' }), 'busy');
+  assert.equal(restartOf({ tool: 'claude', status: 'starting' }), 'wait');
+  assert.equal(restartOf({ tool: 'claude', status: 'exited' }), '');
+  assert.equal(restartOf({ tool: 'claude', status: 'idle', external: true }), '');
+  assert.equal(restartOf({ tool: 'claude', status: 'idle', app: 'Orca' }), '');
+  assert.equal(restartOf({ tool: 'codex', status: 'idle' }), '');
+  assert.equal(restartOf({ tool: 'shell', status: 'idle' }), '');
+});
+
+test('a restart result reads as what happened', () => {
+  assert.equal(restartSaid({ result: 'restarted' }).bad, false);
+  assert.equal(restartSaid({ result: 'restarting' }).bad, false);
+  assert.deepEqual(restartSaid({ result: 'skipped', reason: 'busy: starting' }), { text: 'Not restarted: busy: starting', bad: true });
+  assert.deepEqual(restartSaid({ result: 'failed', reason: 'no session to resume' }), { text: "Restart didn't work: no session to resume", bad: true });
 });

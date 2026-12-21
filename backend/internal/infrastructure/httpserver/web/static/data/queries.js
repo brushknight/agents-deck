@@ -19,6 +19,8 @@ export const read = (what) => api('GET', PATHS[what]);
 export const cpuTop = () => api('GET', '/admin/v1/cpu?top=6');
 // An agent's queued prompts.
 export const agentQueue = (id) => api('GET', `/v1/agents/${enc(id)}/queue`);
+// An agent's latest restart: restarting, restarted, skipped or failed.
+export const agentRestart = (id) => api('GET', `/admin/v1/agents/${enc(id)}/restart`);
 // A project's day: what its agents did today.
 export const projectToday = (name) => api('GET', `/admin/v1/projects/${enc(name)}/today`);
 // One job (a flash, an update, adding a board) and how far it got.

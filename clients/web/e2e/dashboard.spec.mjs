@@ -182,6 +182,35 @@ test('agent page', async ({ page, deck }) => {
   await shot(page, 'agent-page');
 });
 
+// Restart on the agent page: an idle Claude agent restarts at one click on
+// its own conversation, and the note says how it goes; one that asks needs
+// a second click (the CLI's --force).
+const IDLE = 'scr4tc';
+
+test('agent page restarts an idle agent', async ({ page, deck }) => {
+  const asked = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === `/admin/v1/agents/${IDLE}/restart`) asked.push(r.postDataJSON()); });
+  await open(page, deck, `/settings#agent/${IDLE}`);
+  await page.locator('[data-k="restart"]').click();
+  await expect(page.locator('.abnote')).toHaveText(/Restarting on its own conversation/);
+  expect(asked).toEqual([{ force: false }]);
+  // The page reads the restart every half second of its (stopped) clock.
+  await expect.poll(async () => {
+    await page.clock.runFor(500);
+    return page.locator('.abnote').textContent();
+  }, { timeout: 20_000 }).toMatch(/^Restarted on its own conversation/);
+});
+
+test('agent page asks twice to restart an agent that asks', async ({ page, deck }) => {
+  const asked = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/restart$/.test(new URL(r.url()).pathname)) asked.push(r); });
+  await open(page, deck, `/settings#agent/${ASKS}`);
+  const b = page.locator('[data-k="restart"]');
+  await b.click();
+  await expect(b).toHaveText('Again: restart anyway');
+  expect(asked.length).toBe(0);
+});
+
 test('pet view', async ({ page, deck }) => {
   await open(page, deck, `/settings#home/${ASKS}`);
   await page.locator('[data-k="bar-pet"]').click();
