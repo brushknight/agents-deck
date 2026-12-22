@@ -1,7 +1,8 @@
 // AgentDetails: one agent, everything you see of it and can do with it.
 // Narrow in the sidebar beside Home and over the map; wide on its own page
 // (#agent/<id>): the same blocks in two columns, with a More group for what
-// only the page has (Continue on another account, Telegram here, Stop).
+// only the page has (Restart, Continue on another account, Telegram here,
+// Stop).
 //
 // The head: its critter or pet, tool · account · branch, the pet's level;
 // the name in serif with its state; what it is on. Then the question and
@@ -24,10 +25,14 @@
 //   onSending(promptId, sent)   tells the page an answer is on its way
 //               (sent), or that it failed (null)
 //   telegram    the Telegram here block (wide), drawn by the page
+//   restart     the restart asked on the page ({ state: 'restarting' or
+//               'done', text, bad }, or none): the page keeps it, since the
+//               details draw anew as the agent ends and starts again
 //   fullHref    the agent's page (narrow)
 //   cmd         what it can do: focus, resume, interrupt, answer(promptId,
 //               key), prompt(body), cancelQueued(item), releaseQueue(),
-//               handoff(account), dismiss(), hat(body), openPet(), close();
+//               handoff(account), dismiss(), restart(force), hat(body),
+//               openPet(), close();
 //               releaseQueue resolves once asked
 // Returns { el, update(props), answer(key), focus(), focusPet() }: answer
 // presses an answer by its key (1 to 9 on the keyboard) and says whether the
@@ -43,7 +48,7 @@ import { PromptBox } from '../molecules/PromptBox.js';
 import { QueueList } from '../molecules/QueueList.js';
 import { AgentNumbers } from '../molecules/AgentNumbers.js';
 import { HatPicker } from './HatPicker.js';
-import { TOOL_NAMES, agentName, askOf, askLabel, lastShown, codexThread, watched, inApp, openLabel } from '../rules/agent.js';
+import { TOOL_NAMES, agentName, askOf, askLabel, lastShown, codexThread, watched, inApp, openLabel, restartOf } from '../rules/agent.js';
 import { plural, cap, verb, subsOnly } from '../rules/words.js';
 import { rel, ageMin } from '../rules/clock.js';
 import { fmtN } from '../rules/formats.js';
@@ -88,6 +93,7 @@ function build(p, body, self) {
   let sent = p.sent || null;
   const label = (text, more) => h('span', { class: 'ablbl' }, text, more ? h('span', { class: 'dimx' }, ` · ${more}`) : null);
   const note = h('p', { class: 'abnote', role: 'status', 'aria-live': 'polite' });
+  let restartBtn = null, restartSaid = ''; // Restart (wide), and what its note said last
   const external = codexThread(a);
   const typable = !external && (!a.external || inApp(a));
   // a button that runs a command and says how it went
@@ -249,17 +255,27 @@ function build(p, body, self) {
   if (a.status !== 'exited') acts.append(act(openLabel(a), cmd.focus));
   else if (a.resumable) acts.append(act('Resume', cmd.resume));
   if (a.status === 'running' && (!a.external || inApp(a))) acts.append(act('Interrupt', cmd.interrupt));
-  if (!wide) acts.append(h('span', { class: 'sp' }), h('a', { class: 'abfull', href: p.fullHref, 'data-k': 'bar-full', title: 'The agent\'s whole page: handoff, Stop and more' }, 'Full page ↗'));
+  if (!wide) acts.append(h('span', { class: 'sp' }), h('a', { class: 'abfull', href: p.fullHref, 'data-k': 'bar-full', title: 'The agent\'s whole page: Restart, handoff, Stop and more' }, 'Full page ↗'));
   const n = (a.waiting?.options || []).length;
   const answers = a.status === 'waiting' && n ? `1–${n} answers` : '';
   const hint = h('span', { class: 'abhint' }, (wide ? [answers, 'Esc goes back to the deck'] : [answers, 'Esc closes', '← → next agent']).filter(Boolean).join(' · '));
 
   if (wide) {
-    // More: what only the page has. Continue on another account (a Claude
-    // agent with an account, when there is another), Telegram here, and
-    // Stop / Remove / Hide.
+    // More: what only the page has. Restart (a Claude agent the deck
+    // started), Continue on another account (a Claude agent with an account,
+    // when there is another), Telegram here, and Stop / Remove / Hide.
     const row = (b, text) => h('div', { class: 'mrow' }, b, text ? h('span', { class: 'mt' }, text) : null);
     const moreRows = [];
+    // Restart: one click while it is idle; while it works or asks, a second
+    // click, and it restarts anyway (agentctl restart --force).
+    const rs = restartOf(a);
+    if (rs || p.restart?.state === 'restarting') {
+      const busy = rs === 'busy';
+      restartBtn = TwoStepButton({ label: 'Restart', confirm: busy ? 'Again: restart anyway' : '', run: () => cmd.restart(busy) });
+      restartBtn.el.dataset.k = 'restart';
+      moreRows.push(row(restartBtn.el, busy ? `${a.status === 'waiting' ? 'it asks you something' : 'it is working'}: click twice to restart it anyway, on the same conversation`
+        : 'starts it again on the same conversation, so its connectors and tools load again'));
+    }
     if (a.tool === 'claude' && a.account) {
       for (const acc of p.accounts || []) {
         if (acc.name === a.account.name) continue;
@@ -322,6 +338,8 @@ function build(p, body, self) {
     sum.hidden = !s2;
     liveUpd(x);
     queue.update({ items: q.queue?.items || [], held: q.held, machine: q.machine });
+    if (restartBtn) restartBtn.el.disabled = q.restart?.state === 'restarting' || restartOf(x) === 'wait' || !restartOf(x);
+    if (q.restart && q.restart.text !== restartSaid) { restartSaid = q.restart.text; say(note, q.restart.text, q.restart.bad); }
     if ((q.queue?.error || '') !== queueErr) { queueErr = q.queue?.error || ''; if (queueErr) say(note, queueErr, true); }
     nums.update({ agent: x, limits: q.limits, outUntil: q.outUntil, canMove: x.tool === 'claude' && (q.accounts || []).length > 1 });
   };

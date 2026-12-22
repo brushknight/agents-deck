@@ -6,8 +6,8 @@
 //
 // It also hands AgentDetails what it draws an agent from, on this page and
 // in the sidebar beside Home and the map (templates/AgentSidebar.js): the
-// queue, read here when it changes, the answers on their way, and the
-// commands.
+// queue, read here when it changes, the answers on their way, the restarts
+// asked here and how they go, and the commands.
 //
 // AgentPage(ctx): the page reads what pages/app.js has read, and keeps the
 // browser to it:
@@ -45,7 +45,7 @@ import { MenuButton } from '../molecules/MenuButton.js';
 import { AgentDetails } from '../organisms/AgentDetails.js';
 import { MiniDeck } from '../organisms/MiniDeck.js';
 import { NeedsYouList } from '../organisms/NeedsYouList.js';
-import { agentName, asksYou, outUntil } from '../rules/agent.js';
+import { agentName, asksYou, outUntil, restartSaid } from '../rules/agent.js';
 import { plural } from '../rules/words.js';
 import { pageOf } from '../rules/deckPages.js';
 import { tgBridgesOf, tgNameIn, tgOpenIn, tgBot, tgUser } from '../rules/telegram.js';
@@ -63,6 +63,10 @@ export function AgentPage(ctx) {
   // The answers on their way, kept here so a redraw and the other view of the
   // agent (the sidebar, its page) show them: prompt id -> { key, status }.
   const sending = new Map();
+  // The restarts asked here, kept so the note says how one goes while the
+  // agent ends and starts again (its details draw anew at each step):
+  // id -> { state, text, bad }, state being restarting or done.
+  const restarts = new Map();
 
   // queueOf: an agent's queued prompts. They are read again when the count,
   // its status or the CPU guard changes; the details redraw when they come.
@@ -80,6 +84,27 @@ export function AgentPage(ctx) {
     return q;
   }
   const redrawAgent = () => { ctx.syncBar(); if (S.page === 'agent') updateAgent(); };
+
+  // restart: the agent starts again on its own conversation, as agentctl
+  // restart does (force: also while it works or asks). It reads how the
+  // restart goes every half second, for up to 90 seconds.
+  async function restart(a, force) {
+    const set = (r, state = 'done') => { restarts.set(a.id, { state, ...restartSaid(r) }); redrawAgent(); };
+    set({ result: 'restarting' }, 'restarting');
+    let r;
+    try {
+      r = await commands.agentRestart(a.id, { force });
+    } catch (ex) {
+      if (ex.status === 401) { restarts.delete(a.id); return; }
+      set(ex.data?.result ? ex.data : { result: 'failed', reason: ex.message });
+      return;
+    }
+    for (let tries = 180; r?.result === 'restarting' && tries > 0; tries--) {
+      await new Promise((ok) => { setTimeout(ok, 500); });
+      try { r = await queries.agentRestart(a.id); } catch (ex) { if (ex.status === 401) { restarts.delete(a.id); return; } }
+    }
+    set(r?.result === 'restarting' ? { result: 'failed', reason: 'no answer within 90 seconds (the deck shows where it is)' } : r);
+  }
 
   // agentCmd: what the details may do with an agent.
   function agentCmd(a) {
@@ -105,6 +130,7 @@ export function AgentPage(ctx) {
       releaseQueue: () => ctx.releaseQueue(),
       handoff: (account) => commands.agentHandoff(a.id, account),
       dismiss: () => commands.agentDismiss(a.id),
+      restart: (force) => restart(a, force),
       hat: async (body) => { await commands.agentHat(a.id, body); await reload(); },
       // From the page, its pet opens in the sidebar over Home.
       openPet: () => ctx.openPet(a),
@@ -117,7 +143,7 @@ export function AgentPage(ctx) {
     agent: a, wide, accounts: S.accounts || [], queue: queueOf(a), held: !!S.system?.cpu?.hold, machine: ctx.machine(),
     limits: ctx.limits(a), outUntil: outUntil(a), panel: !!S.panel, ...ctx.fx(a),
     sent: a.waiting ? sending.get(a.waiting.id) : null, onSending: (id, s) => { if (s) sending.set(id, s); else sending.delete(id); }, cmd: agentCmd(a),
-    telegram: wide ? agentView?.tg : null, fullHref: `#agent/${encodeURIComponent(a.id)}`,
+    telegram: wide ? agentView?.tg : null, restart: restarts.get(a.id) || null, fullHref: `#agent/${encodeURIComponent(a.id)}`,
   });
 
   function drawAgent() {
@@ -238,7 +264,7 @@ export function AgentPage(ctx) {
     route: { body: 'agent-body', draw: drawAgent, needs: ['state'], extras: ['accounts', 'telegram'], nav: 'home', top: false, back: '#home' },
     update: updateAgent,
     shown: () => !!agentView,
-    leave: () => { agentView = null; },
+    leave: () => { agentView = null; for (const [id, r] of restarts) if (r.state === 'done') restarts.delete(id); },
     key,
     detailsProps,
   };

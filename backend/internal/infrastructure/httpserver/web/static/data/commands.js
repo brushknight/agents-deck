@@ -20,6 +20,11 @@ export const agentDismiss = (id) => agentPost(id, 'dismiss', {});
 // body: { shape, color } or { auto: true }
 export const agentHat = (id, body) => agentPost(id, 'hat', body);
 export const agentMove = (id, slot) => agentPost(id, 'move', { slot });
+// agentRestart: the agent starts again on its own conversation (agentctl
+// restart). body: { force } restarts it while it works or asks. The answer
+// is its result: restarting, or skipped or failed (an ApiError whose data
+// has it).
+export const agentRestart = (id, body) => api('POST', `/admin/v1/agents/${enc(id)}/restart`, body);
 export const petHatch = (id) => agentPost(id, 'pet/hatch');
 export const queueCancel = (id, itemId) => api('POST', `/v1/agents/${enc(id)}/queue/${enc(itemId)}/cancel`);
 

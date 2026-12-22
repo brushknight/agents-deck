@@ -45,16 +45,14 @@ var version = "dev"
 
 const usage = `agentctl: runs and controls agents deck
 
+Agents
+
   agentctl new [dir] [-t title] [-c claude|codex|gemini|shell] [-a account] [-d]
                                  start an agent (dir defaults to .) and attach (-d: don't)
-  agentctl hats                  the hats agents wear (one per working folder)
-  agentctl accounts              the Claude accounts agents run in (account add|default|rm)
-  agentctl handoff <agent> <account>
-                                 continue a Claude session in another account (out of usage)
-  agentctl set hat <agent|folder> <shape> [colour] | auto
-  agentctl live                  Claude sessions started by hand in other terminals
-  agentctl add <session>         put one of them on the deck (watched)
-  agentctl reopen                iTerm tabs for every agent no terminal shows (after a crash)
+  agentctl restart <agent>... [--force] [--dry-run] | --all-idle [--dry-run]
+                                 restart agents on their own conversation (claude --resume), so their
+                                 connectors and tools load again; idle ones only unless --force. It
+                                 never starts a new conversation
   agentctl resume <agent or session>... [-d] [--force]
                                  bring an agent back and open it: lost with the tmux server
                                  (restored), ended (resumed), a Claude session not on the deck
@@ -63,6 +61,17 @@ const usage = `agentctl: runs and controls agents deck
   agentctl restore <agent>...    the same as resume
   agentctl restore [--all|-y]    bring back everything lost with the tmux server (crash, reboot);
                                  lists it first, asks before more than 5
+  agentctl handoff <agent> <account>
+                                 continue a Claude session in another account (out of usage)
+
+Everything else
+
+  agentctl hats                  the hats agents wear (one per working folder)
+  agentctl accounts              the Claude accounts agents run in (account add|default|rm)
+  agentctl set hat <agent|folder> <shape> [colour] | auto
+  agentctl live                  Claude sessions started by hand in other terminals
+  agentctl add <session>         put one of them on the deck (watched)
+  agentctl reopen                iTerm tabs for every agent no terminal shows (after a crash)
   agentctl attach <agent>        show an agent in this terminal (detach: ctrl-q); one that isn't
                                  running is brought back first (it asks)
   agentctl ls [--sort active] [--on <machine>]
@@ -145,10 +154,6 @@ const usage = `agentctl: runs and controls agents deck
   agentctl status [--json]       is the service running, does it start at login, where are its files
   agentctl doctor                is this computer ready to run agents: shell, tmux, tools, service,
                                  linger (Linux), network; says how to fix what's missing
-  agentctl restart <agent>... [--force] [--dry-run] | --all-idle [--dry-run]
-                                 restart agents on their own conversation (claude --resume), so their
-                                 connectors and tools load again; idle ones only unless --force. It
-                                 never starts a new conversation
   agentctl machines [invite | join <address> <code> | remove <name> | leave]
                                  the machines of a multi-node workspace: list them, make a one-time
                                  join code, join another machine's workspace, take one out

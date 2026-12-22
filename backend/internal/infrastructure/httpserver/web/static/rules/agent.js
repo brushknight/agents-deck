@@ -65,3 +65,24 @@ export const openLabel = (a) => (codexThread(a) ? 'Open in Codex' : inApp(a) ? `
 // outUntil: when an agent whose account (or model) is out of usage can run
 // again; '' when it can run now.
 export const outUntil = (a) => (a.outUntil && new Date(a.outUntil) > Date.now() ? a.outUntil : '');
+
+// restartOf: whether Restart shows for an agent, and how (the same rule as
+// agentctl restart, domain/agent CanRestart): a Claude agent the deck
+// started, not ended. 'idle': one click; 'busy': it works or asks, so it
+// needs a second click (force); 'wait': it is starting; '' no Restart.
+export function restartOf(a) {
+  if (a.tool !== 'claude' || a.external || a.app || a.status === 'exited') return '';
+  if (a.status === 'running' || a.status === 'waiting') return 'busy';
+  return a.status === 'starting' ? 'wait' : 'idle';
+}
+
+// restartSaid: a restart's result (/admin/v1/agents/<id>/restart) in words,
+// and whether it went wrong.
+export function restartSaid(r) {
+  switch (r?.result) {
+    case 'restarting': return { text: 'Restarting on its own conversation…', bad: false };
+    case 'restarted': return { text: 'Restarted on its own conversation: its connectors and tools loaded again.', bad: false };
+    case 'skipped': return { text: `Not restarted: ${r.reason || 'it is busy'}`, bad: true };
+    default: return { text: `Restart didn't work${r?.reason ? `: ${r.reason}` : ''}`, bad: true };
+  }
+}
