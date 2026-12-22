@@ -305,7 +305,7 @@ go over Bluetooth: a board updates over Wi-Fi or the cable. More in
 | boards on USB and Wi-Fi, flashing, board updates | yes | yes | yes |
 | boards over Bluetooth | yes (the app) | not yet | not yet |
 | start agents with `agentctl new`, restore after a restart | yes (needs tmux) | yes (needs tmux) | not yet: needs tmux |
-| jump to the agent's terminal | iTerm2, Orca, cmux, Codex app | where the harness supports it | not yet |
+| jump to the agent's terminal | iTerm2, Orca, cmux, Codex app | on Hyprland (its window), or where the harness supports it | not yet |
 | updates itself | yes | yes (the `.deb` tells you; your package manager installs) | yes, when installed with the installer (the `.zip` tells you) |
 | signed by the platform | notarized by Apple, once the project's certificate is set up | no platform signing | not yet: SmartScreen warns |
 
