@@ -4,6 +4,10 @@
 
 #include <stdio.h>
 
+#if defined(ARDUINO_ARCH_RP2040)
+#include <pico/unique_id.h>
+#endif
+
 void DeckLink::begin(Stream &port, const DeckLinkConfig &cfg)
 {
 	port_ = &port;
@@ -47,12 +51,19 @@ uint32_t DeckLink::millisCb(void *)
 
 const char *DeckLink::chipId()
 {
-	static char id[18];
+	static char id[24];
 #if defined(ARDUINO_ARCH_ESP32)
 	uint64_t mac = ESP.getEfuseMac(); // bytes in transmission order, lowest first
 	snprintf(id, sizeof id, "%02X:%02X:%02X:%02X:%02X:%02X", (unsigned)(mac & 0xFF), (unsigned)((mac >> 8) & 0xFF),
 		 (unsigned)((mac >> 16) & 0xFF), (unsigned)((mac >> 24) & 0xFF), (unsigned)((mac >> 32) & 0xFF),
 		 (unsigned)((mac >> 40) & 0xFF));
+#elif defined(ARDUINO_ARCH_RP2040)
+	// RP2040 and RP2350 (arduino-pico): no MAC, but the flash's 64-bit unique id.
+	pico_unique_board_id_t u;
+	pico_get_unique_board_id(&u);
+	int n = 0;
+	for (int i = 0; i < PICO_UNIQUE_BOARD_ID_SIZE_BYTES && n < (int)sizeof id - 3; i++)
+		n += snprintf(id + n, sizeof id - n, i ? ":%02X" : "%02X", (unsigned)u.id[i]);
 #else
 	snprintf(id, sizeof id, "unknown");
 #endif

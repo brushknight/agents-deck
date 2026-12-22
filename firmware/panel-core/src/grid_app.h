@@ -8,12 +8,12 @@
 #if defined(ARDUINO)
 #include <Arduino.h>
 #include <DeckLink.h>
-#include <esp_heap_caps.h>
 
 #include <new>
 
 #include "deck_model.h"
 #include "panel_layout.h"
+#include "panel_port.h"
 
 // Bring-up builds (-DPANEL_DEBUG) print one-line notes on the USB port, between
 // Deck Link frames (the deck ignores text). Release builds print nothing.
@@ -38,6 +38,9 @@ struct GridBoard {
   bool (*touch)(int& x, int& y);           // true while a finger is down, at (x, y) in frame pixels
   void (*brightness)(uint8_t level);       // 0..255
   int bootPin;                             // the BOOT button (active low), -1 for none
+  // A BOOT button that isn't a plain GPIO (the RP2350's BOOTSEL): true while
+  // it is down. Set, it takes the place of bootPin.
+  bool (*bootDown)();
   uint8_t brightActive, brightIdle;
   const char* boardId;                     // Hello.board_id; nullptr: DeckLink::chipId() (the MAC, "AA:BB:...")
   // A board that keeps the frames itself (nullptr: grid_app draws into one
@@ -62,8 +65,8 @@ constexpr size_t kRxBuffer = 32768;
 
 static GridBoard board;
 static DeckLink deck;
-static DeckFleet* fleet = nullptr;         // in PSRAM: up to PANEL_MAX_AGENTS agents, twice
-static uint16_t* frame = nullptr;          // in PSRAM
+static DeckFleet* fleet = nullptr;         // in PSRAM (the heap without it): up to PANEL_MAX_AGENTS agents, twice
+static uint16_t* frame = nullptr;          // in PSRAM (the heap without it)
 static uint16_t* strip = nullptr;          // in internal RAM: board.stripRows rows (nullptr: whole frames)
 static Canvas canvas{nullptr, 0, 0};
 static PanelUi ui;
@@ -124,7 +127,7 @@ static void onMagic(const agentsdeck_link_v1_Magic& m) {
     int idx[16];
     f.picN = board.layout->shownTiles(ui, fleet->fleet, idx, f.picX, f.picY, 16);
     const size_t n = (size_t)canvas.w * canvas.h;
-    if (!giverPic) giverPic = (uint16_t*)heap_caps_malloc(n * 2, MALLOC_CAP_SPIRAM);
+    if (!giverPic) giverPic = (uint16_t*)panel_port::bigMalloc(n * 2);
     if (giverPic && canvas.px) memcpy(giverPic, canvas.px, n * 2);
     f.pic = giverPic;
     f.given = true;
@@ -160,6 +163,7 @@ static void onCertIssued(deck_link_t*, uint32_t seq, const agentsdeck_link_v1_Ce
 // The screen's link changed (USB, Wi-Fi, Bluetooth): start the fleet and the screen
 // over (home); the new link sends a snapshot. A toast stays.
 static void onSwitched(NetVia via) {
+  (void)via;                               // only in the log
   fleet->~DeckFleet();
   new (fleet) DeckFleet();
   PanelUi fresh;
@@ -341,10 +345,10 @@ static void touchPump() {
 }
 
 static void buttonPump() {
-  if (board.bootPin < 0) return;
+  if (board.bootPin < 0 && !board.bootDown) return;
   static bool down = false;
   static uint32_t changedAt = 0;
-  const bool level = digitalRead(board.bootPin) == LOW;
+  const bool level = board.bootDown ? board.bootDown() : digitalRead(board.bootPin) == LOW;
   const uint32_t now = millis();
   net_link::bootPressed(down);                            // held 5 s: "forget Bluetooth?" (ble_model.h)
   if (level == down || now - changedAt < 30) return;      // debounce
@@ -369,22 +373,25 @@ static inline void gridAppSetup(const GridBoard& b, const char* firmware) {
   firmwareVersion = firmware;
   ota::begin();                             // an update waiting for its confirm? (before anything that could crash)
   const int W = b.layout->width(), H = b.layout->height();
-  // The USB serial driver drops what doesn't fit in its RX queue (256 bytes
-  // by default), and a frame takes ~50 ms to draw: a snapshot or a busy deck
-  // would lose bytes. Room for well over a frame time of traffic.
+  // The ESP32's USB serial driver drops what doesn't fit in its RX queue (256
+  // bytes by default), and a frame takes ~50 ms to draw: a snapshot or a busy
+  // deck would lose bytes. Room for well over a frame time of traffic. (The
+  // RP2350's TinyUSB holds the host off instead: nothing is lost.)
+#if defined(ARDUINO_ARCH_ESP32)
   Serial.setRxBufferSize(kRxBuffer);
+#endif
   Serial.begin(115200);                                     // native USB: the rate is ignored
-  if (board.bootPin >= 0) pinMode(board.bootPin, INPUT_PULLUP);
+  if (board.bootPin >= 0 && !board.bootDown) pinMode(board.bootPin, INPUT_PULLUP);
 
-  void* fm = heap_caps_calloc(1, sizeof(DeckFleet), MALLOC_CAP_SPIRAM);
+  void* fm = panel_port::bigCalloc(1, sizeof(DeckFleet));
   if (!fm) fm = calloc(1, sizeof(DeckFleet));
   fleet = new (fm) DeckFleet();
   // A board that keeps its frames has none here until begin().
-  if (!b.frameBegin) frame = (uint16_t*)heap_caps_calloc((size_t)W * H, 2, MALLOC_CAP_SPIRAM);
+  if (!b.frameBegin) frame = (uint16_t*)panel_port::bigCalloc((size_t)W * H, 2);
   if (b.stripRows > 0 && b.pushStrip && b.frameBegin)
-    strip = (uint16_t*)heap_caps_malloc((size_t)W * b.stripRows * 2, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    strip = (uint16_t*)panel_port::fastMalloc((size_t)W * b.stripRows * 2);
   // The "Needs you" screen (attention.h): the deck's spots as this board draws them, in PSRAM.
-  void* am = heap_caps_calloc(1, sizeof(Attention), MALLOC_CAP_SPIRAM);
+  void* am = panel_port::bigCalloc(1, sizeof(Attention));
   if (!am) am = calloc(1, sizeof(Attention));
   if (am) {
     ui.att = new (am) Attention();
@@ -395,7 +402,7 @@ static inline void gridAppSetup(const GridBoard& b, const char* firmware) {
   if (shown && b.frameBegin) canvas.px = frame = board.frameBegin();
   canvas.be = shown && board.frameSwapped && board.frameSwapped();
   PANEL_LOG("panel: %s, display %s, fleet %u B, frame %s, strips %s, psram free %u", b.type, shown ? "up" : "FAILED",
-            (unsigned)sizeof(DeckFleet), frame ? "ok" : "none", strip ? "yes" : "no", (unsigned)ESP.getFreePsram());
+            (unsigned)sizeof(DeckFleet), frame ? "ok" : "none", strip ? "yes" : "no", panel_port::psramFree());
   if (board.brightness) board.brightness(board.brightActive);
 
   DeckLinkConfig cfg = {};
@@ -427,7 +434,7 @@ static inline void gridAppLoop() {
     if (Serial.available() <= 0) break;
   }
   net_link::loop();                        // Wi-Fi: the plan, the TLS link and its frames
-  if (restartAt && (int32_t)(millis() - restartAt) >= 0) ESP.restart();   // the board's panel asked
+  if (restartAt && (int32_t)(millis() - restartAt) >= 0) panel_port::restart();   // the board's panel asked
   touchPump();
   buttonPump();
   // The motion sensor: every sample since the last loop (the board reads it
@@ -501,9 +508,8 @@ static inline void gridAppLoop() {
               nv.via == NetVia::Wifi ? "wifi" : nv.via == NetVia::Ble ? "ble" : "usb", (int)nv.phase, (int)deck_link_state(link()),
               (int)deck_link_approved(link()), fleet->have ? (unsigned)fleet->fleet.count : 0u, (unsigned)frames,
               frames ? (unsigned)(drawMs / frames) : 0u, (unsigned)st->rx_frames, (unsigned)st->rx_bad,
-              (unsigned)st->rx_overflow, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-              (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
-              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (unsigned)ESP.getFreePsram());
+              (unsigned)st->rx_overflow, panel_port::heapFree(), panel_port::heapMinFree(), panel_port::heapLargest(),
+              panel_port::psramFree());
     if (dbgFrames) PANEL_LOG("frame: %u frames in 5 s (%u with the panel shown), draw %u ms, send %u ms on average", (unsigned)dbgFrames,
                              (unsigned)dbgPanelFrames, (unsigned)(dbgDrawUs / dbgFrames / 1000), (unsigned)(dbgPushUs / dbgFrames / 1000));
 #ifdef QSPI_FAST_REPORT
