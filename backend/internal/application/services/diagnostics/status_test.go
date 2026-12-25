@@ -2,6 +2,7 @@ package diagnostics
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,5 +39,28 @@ func TestStatusOf(t *testing.T) {
 	s := StatusOf(st)
 	if s.CPU == nil || !s.CPU.Busy || s.ConfigProblem != "config.json: made-up problem" {
 		t.Errorf("cpu and config: %+v", s)
+	}
+}
+
+// tmux silent for a second or two is the computer being busy; for 30
+// seconds or more the status line says so, in your words.
+func TestStatusOfTmuxNotAnswering(t *testing.T) {
+	for _, c := range []struct {
+		quiet time.Duration
+		want  string
+	}{
+		{0, ""},
+		{29 * time.Second, ""},
+		{30 * time.Second, "tmux not answering for 1 minute: "},
+		{3 * time.Minute, "tmux not answering for 3 minutes: "},
+	} {
+		got := StatusOf(deckfacts.Status{TmuxQuiet: c.quiet}).TmuxProblem
+		if c.want == "" && got != "" || c.want != "" && !strings.HasPrefix(got, c.want) {
+			t.Errorf("%s: %q, want %q...", c.quiet, got, c.want)
+		}
+	}
+	b, _ := json.Marshal(StatusOf(deckfacts.Status{TmuxQuiet: time.Minute}))
+	if !strings.Contains(string(b), `"tmuxProblem":"tmux not answering for 1 minute: `) {
+		t.Errorf("json: %s", b)
 	}
 }

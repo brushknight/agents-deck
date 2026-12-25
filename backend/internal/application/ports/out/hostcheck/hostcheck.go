@@ -7,20 +7,23 @@ package hostcheck
 // Host is the computer the checks run on. A nil func is a part this
 // computer doesn't have (Machines: no other machines; Linger: not systemd).
 type Host struct {
-	OS         string                  // GOOS
-	Shell      string                  // the login shell
-	LookPath   func(string) string     // a tool on the login PATH, "" for none
-	Run        func(...string) string  // a command's output, "" on failure
-	DataDir    string                  // the data folder
-	Writable   func(dir string) error  // can the data folder be written
-	TmuxSocket string                  // the tmux server agents run on
-	Running    func() (string, bool)   // the service's version, and whether it answers
-	PortFree   func(addr string) bool  // nothing listens on addr now
-	Machines   func() []Machine        // multi-node: the service's view of the other machines
-	Login      Registration            // what starts the service at login
-	Linger     func() (on, known bool) // Linux: systemd keeps the user's services after logout
-	LingerFix  string                  // how to turn linger on
-	Config     Config
+	OS         string                 // GOOS
+	Shell      string                 // the login shell
+	LookPath   func(string) string    // a tool on the login PATH, "" for none
+	Run        func(...string) string // a command's output, "" on failure
+	DataDir    string                 // the data folder
+	Writable   func(dir string) error // can the data folder be written
+	TmuxSocket string                 // the tmux server agents run on
+	Running    func() (string, bool)  // the service's version, and whether it answers
+	// TmuxProblem: the service says tmux hasn't answered it for a while
+	// ("": it answers, or the service couldn't be asked). nil: not asked.
+	TmuxProblem func() string
+	PortFree    func(addr string) bool  // nothing listens on addr now
+	Machines    func() []Machine        // multi-node: the service's view of the other machines
+	Login       Registration            // what starts the service at login
+	Linger      func() (on, known bool) // Linux: systemd keeps the user's services after logout
+	LingerFix   string                  // how to turn linger on
+	Config      Config
 	// Separate: AGENTSTERM_HOME points at a data folder of its own (a test
 	// instance). The login item is the main deck's, so it is left alone.
 	Separate bool

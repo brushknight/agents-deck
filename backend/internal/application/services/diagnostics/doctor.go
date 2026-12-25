@@ -87,6 +87,13 @@ func (d *Doctor) Checks(_ context.Context, _ doctorcheck.DoctorCheckQuery) ([]Ch
 	// The service, now and at login.
 	if v, ok := e.Running(); ok {
 		add(Check{Name: "service", Detail: "running, version " + v})
+		// tmux stopped answering the service: agents look frozen.
+		if e.TmuxProblem != nil {
+			if p := e.TmuxProblem(); p != "" {
+				add(Check{Name: "tmux", Level: Warn, Detail: p,
+					Fix: "it often comes back by itself; if not, see whether tmux answers you: tmux -L " + e.TmuxSocket + " ls, and look at the service log"})
+			}
+		}
 	} else if e.Separate {
 		add(Check{Name: "service", Level: Fail, Detail: "not running", Fix: "agentctl serve (with this AGENTSTERM_HOME)"})
 	} else {

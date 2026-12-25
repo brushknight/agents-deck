@@ -118,6 +118,9 @@ type Admin struct {
 	// ConfigProblem: config.json was broken when the service started, so it
 	// runs closed; what to fix ("" when it wasn't).
 	ConfigProblem string
+	// TmuxQuiet: how long tmux hasn't answered the deck (the daemon's
+	// TmuxQuiet), in GET /admin/v1/system. nil: not watched (a demo).
+	TmuxQuiet func() time.Duration
 	// Open shows a folder in the file manager (proc.Open).
 	Open func(path string) error
 	// Restarter restarts agents on their own conversation (restart.go); nil:

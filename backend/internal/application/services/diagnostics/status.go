@@ -36,6 +36,23 @@ type System struct {
 	// ConfigProblem: config.json was broken when the service started, and
 	// it runs closed until the file is fixed and it restarts.
 	ConfigProblem string `json:"configProblem,omitempty"`
+	// TmuxProblem: tmux, which runs the agents, hasn't answered the deck
+	// for TmuxQuietShown or longer ("": it answers).
+	TmuxProblem string `json:"tmuxProblem,omitempty"`
+}
+
+// TmuxQuietShown is how long tmux has to stay silent before the status line
+// says so: a second or two happens when the computer is busy.
+const TmuxQuietShown = 30 * time.Second
+
+// TmuxProblemOf words how long tmux hasn't answered, from your side; "" while
+// that is shorter than TmuxQuietShown.
+func TmuxProblemOf(quiet time.Duration) string {
+	if quiet < TmuxQuietShown {
+		return ""
+	}
+	return "tmux not answering for " + cpuguard.Minutes(quiet) +
+		": your agents may still be working, but the deck shows the status they last had and types nothing into them until tmux answers again"
 }
 
 // What the status line counts, in the words the boards and ports pages
@@ -85,5 +102,6 @@ func StatusOf(st deckfacts.Status) System {
 	}
 	s.Update.State, s.Update.Version = st.Update.State, st.Update.Version
 	s.CPU = st.CPU
+	s.TmuxProblem = TmuxProblemOf(st.TmuxQuiet)
 	return s
 }
