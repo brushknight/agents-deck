@@ -14,8 +14,12 @@ type AgentPromptCommand struct {
 	AgentID string
 	Text    string
 	Mode    prompt.SendMode
-	Front   bool          // queue only: before the prompts queued earlier
-	Caller  access.Caller // set by the transport
+	Front   bool // queue only: before the prompts queued earlier
+	// Keep, queue only: kept in the queue even when the agent could take it
+	// now (a new agent's first prompt, while the agent gets ready). Not
+	// part of the API: only a start sets it.
+	Keep   bool
+	Caller access.Caller // set by the transport
 }
 
 func (AgentPromptCommand) Name() string            { return "POST /v1/agents/{id}/prompt" }

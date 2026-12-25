@@ -853,15 +853,30 @@ func toolStartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	}
 	// As every start (agentsvc.SendFirst): typed in once it is ready, or
 	// queued while it asks something first, as POST /v1/agents/{id}/prompt.
-	f, err := agentsvc.SendFirst(st, id, func(mode prompt.SendMode) (string, error) {
-		c := agentprompt.AgentPromptCommand{AgentID: id, Text: first, Mode: mode, Caller: deviceCaller(who)}
+	send := func(mode prompt.SendMode, keep bool) (string, error) {
+		c := agentprompt.AgentPromptCommand{AgentID: id, Text: first, Mode: mode, Keep: keep, Caller: deviceCaller(who)}
 		body := map[string]any{"text": first}
 		if mode != prompt.Now {
 			body["mode"] = string(mode)
 		}
 		sent, _, err := s.sendPrompt(who, c, body)
 		return sent.ID, err
-	})
+	}
+	// Kept in the queue file while the agent gets ready: a deck restart in
+	// that time doesn't lose it.
+	q := agentsvc.FirstQueue{
+		Keep: func() (string, error) { return send(prompt.Queue, true) },
+		TakeBack: func(qid string) (bool, error) {
+			route := mcpRoute{method: http.MethodPost, path: "/v1/agents/" + id + "/queue/" + qid + "/cancel"}
+			_, _, err := mcpDo(s, who, route, queuecancel.QueueCancelCommand{AgentID: id, QueueID: qid, Caller: deviceCaller(who)}, nil,
+				func(struct{}) (int, string) { return http.StatusNoContent, "took back " + qid + " to type it in now" })
+			if errors.Is(err, apperrors.ErrNoQueued) {
+				return false, nil
+			}
+			return err == nil, err
+		},
+	}
+	f, err := agentsvc.SendFirst(st, id, func(mode prompt.SendMode) (string, error) { return send(mode, false) }, q)
 	if err != nil {
 		return "", fmt.Errorf("started %s, but the prompt didn't go through: %v", id, err)
 	}

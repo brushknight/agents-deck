@@ -45,18 +45,19 @@ const (
 
 // doctorEnv is what the checks look at; tests fill it with made-up answers.
 type doctorEnv struct {
-	goos      string
-	shell     string                  // proc.LoginShell
-	lookPath  func(string) string     // daemon.LookPathLogin
-	run       func(...string) string  // a command's output, "" on failure
-	writable  func(dir string) error  // can the data folder be written
-	running   func() (string, bool)   // the service's version, and whether it answers
-	portFree  func(addr string) bool  // nothing listens on addr now
-	machines  func() []machines.State // multi-node: the service's view of the other machines (nil: none)
-	login     service.Registration    // what starts the service at login
-	linger    func() (on, known bool) // Linux: systemd keeps the user's services after logout
-	lingerFix string                  // how to turn linger on
-	cfg       fileConfig
+	goos        string
+	shell       string                  // proc.LoginShell
+	lookPath    func(string) string     // daemon.LookPathLogin
+	run         func(...string) string  // a command's output, "" on failure
+	writable    func(dir string) error  // can the data folder be written
+	running     func() (string, bool)   // the service's version, and whether it answers
+	portFree    func(addr string) bool  // nothing listens on addr now
+	machines    func() []machines.State // multi-node: the service's view of the other machines (nil: none)
+	tmuxProblem func() string           // the service's tmuxProblem (GET /admin/v1/system); nil: not asked
+	login       service.Registration    // what starts the service at login
+	linger      func() (on, known bool) // Linux: systemd keeps the user's services after logout
+	lingerFix   string                  // how to turn linger on
+	cfg         fileConfig
 	// separate: AGENTSTERM_HOME points at a data folder of its own (a test
 	// instance). The login item is the main deck's, so it is left alone.
 	separate bool
@@ -102,6 +103,15 @@ func doctor(args []string) error {
 			}
 			return r.Machines
 		},
+		tmuxProblem: func() string {
+			var r struct {
+				TmuxProblem string `json:"tmuxProblem"`
+			}
+			if callTimeout("GET", "/admin/v1/system", nil, &r, 3*time.Second) != nil {
+				return ""
+			}
+			return r.TmuxProblem
+		},
 		login: m.Registration(), cfg: loadConfig(), separate: paths.Separate(),
 	}
 	if sd, ok := m.(*service.Systemd); ok {
@@ -124,7 +134,7 @@ func doctorChecks(e doctorEnv) []check {
 		Login: hostcheck.Registration{Kind: e.login.Kind, Registered: e.login.Registered, Where: e.login.Where, Note: e.login.Note},
 		Config: hostcheck.Config{LocalAddr: e.cfg.LocalAddr, DeviceAddr: e.cfg.DeviceAddr, Broken: e.cfg.Broken != nil,
 			Problem: e.cfg.problem()},
-		Separate: e.separate, AwayWord: node.AwayWord,
+		Separate: e.separate, AwayWord: node.AwayWord, TmuxProblem: e.tmuxProblem,
 	}
 	if e.machines != nil {
 		host.Machines = func() []hostcheck.Machine {

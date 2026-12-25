@@ -458,7 +458,8 @@ Projects; folders your agents already work in are offered there too (**Keep it**
 wear its hat, since a hat belongs to the folder. Home starts an agent in a project from a free spot:
 pick the project, the tool and account (the project's by default) and a first prompt. The prompt goes in once
 the agent is ready; if it first asks you to trust the folder, the prompt waits in its queue (the agent
-shows it as queued) and goes in once you answer. They are kept in
+shows it as queued) and goes in once you answer. The prompt sits in the agent's queue while the agent
+starts, so restarting the deck in that minute doesn't lose it. They are kept in
 `projects.json` in the data folder.
 
 Every agent knows its project: an agent working in a project folder, or in a folder inside one such as

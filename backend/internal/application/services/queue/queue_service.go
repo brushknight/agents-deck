@@ -391,7 +391,7 @@ func (s *Service) Prompt(ctx context.Context, c agentprompt.AgentPromptCommand) 
 }
 
 // enqueue is a prompt sent with "mode": "queue": typed in now when the
-// agent is idle and nothing waits before it, else kept. Only the typing
+// agent is idle and nothing waits before it, else kept (always, with Keep). Only the typing
 // takes the agent's lock (bounded as the bus bounds it); a prompt that is
 // only kept goes in the queue at once, whatever holds the agent.
 func (s *Service) enqueue(ctx context.Context, p Parts, c agentprompt.AgentPromptCommand) (Sent, error) {
@@ -403,7 +403,7 @@ func (s *Service) enqueue(ctx context.Context, p Parts, c agentprompt.AgentPromp
 	// even for an idle agent; what a person sends goes in at once.
 	mcpHeld := p.holding() && c.Caller.Kind == access.KindToken
 	s.Settle(true)
-	first := func() bool { return p.Queue.Count(id) == 0 && !s.m.InFlight(id) && !mcpHeld }
+	first := func() bool { return p.Queue.Count(id) == 0 && !s.m.InFlight(id) && !mcpHeld && !c.Keep }
 	tried := false
 	if first() {
 		p.settle(id) // before the lock: see Prompt

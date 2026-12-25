@@ -13,8 +13,10 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectcreate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectremove"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectupdate"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/queuecancel"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/projectget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/projectlist"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
 	"github.com/brushknight/agents-deck/backend/internal/domain/project"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
@@ -107,19 +109,40 @@ func (p page) start(_ context.Context, c agentstart.ProjectStartPageCommand) (St
 		return s, refusal(err)
 	}
 	if s.Prompt != "" {
-		send := func(mode prompt.SendMode) (string, error) {
-			var b *bus.Bus
-			if p.prompts != nil {
-				b = p.prompts()
+		commands := func() *bus.Bus {
+			if p.prompts == nil {
+				return nil
 			}
+			return p.prompts()
+		}
+		prompt1 := func(mode prompt.SendMode, keep bool) (string, error) {
+			b := commands()
 			if b == nil {
 				return "", apperrors.ErrNoPrompts
 			}
 			sent, err := bus.Send[agentprompt.AgentPromptCommand, queuesvc.Sent](context.Background(), b,
-				agentprompt.AgentPromptCommand{AgentID: s.ID, Text: s.Prompt, Mode: mode, Caller: c.Caller})
+				agentprompt.AgentPromptCommand{AgentID: s.ID, Text: s.Prompt, Mode: mode, Keep: keep, Caller: c.Caller})
 			return sent.ID, err
 		}
-		go p.book.FirstPrompt(s, send)
+		send := func(mode prompt.SendMode) (string, error) { return prompt1(mode, false) }
+		// Kept in the queue file while the agent gets ready: a deck restart
+		// in that time doesn't lose it.
+		q := agentsvc.FirstQueue{
+			Keep: func() (string, error) { return prompt1(prompt.Queue, true) },
+			TakeBack: func(qid string) (bool, error) {
+				b := commands()
+				if b == nil {
+					return false, apperrors.ErrNoPrompts
+				}
+				_, err := bus.Send[queuecancel.QueueCancelCommand, struct{}](context.Background(), b,
+					queuecancel.QueueCancelCommand{AgentID: s.ID, QueueID: qid, Caller: c.Caller})
+				if errors.Is(err, apperrors.ErrNoQueued) {
+					return false, nil
+				}
+				return err == nil, err
+			},
+		}
+		go p.book.FirstPrompt(s, send, q)
 	}
 	return s, nil
 }

@@ -57,6 +57,9 @@ func NewAdminModule(d AdminDeps) *AdminModule {
 	adm := newAdmin(d.Store, d.Server, d.Self, d.LogFile, d.Version, d.ServiceManager)
 	adm.Deck = d.Deck
 	adm.ConfigProblem = d.ConfigProblem
+	if dm, ok := d.Ctl.(*daemon.Daemon); ok {
+		adm.TmuxQuiet = dm.TmuxQuiet // how long tmux hasn't answered, for the status line
+	}
 	wireRestart(adm, d.Ctl, d.Server)
 	return &AdminModule{Admin: adm}
 }

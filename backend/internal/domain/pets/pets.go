@@ -117,6 +117,24 @@ func Stored(v any) Config {
 	return c
 }
 
+// Ignored says which level settings in config.json's "pets" Stored leaves
+// out because they are outside the limits, one line each, in the words
+// the API refuses them with (none: nil).
+func Ignored(v any) []string {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	var out []string
+	if n, ok := m["firstLevel"].(float64); ok && (n < MinFirstLevel || n > MaxFirstLevel) {
+		out = append(out, fmt.Sprintf("pets.firstLevel %g is ignored: it must be %d to %d tokens, so the default %d is used", n, MinFirstLevel, MaxFirstLevel, FirstLevel))
+	}
+	if n, ok := m["step"].(float64); ok && (n < MinStep || n > MaxStep) {
+		out = append(out, fmt.Sprintf("pets.step %g is ignored: it must be %g to %g, so the default %g is used", n, MinStep, MaxStep, Growth))
+	}
+	return out
+}
+
 // Check says what is wrong with the level settings, if anything.
 func (c Config) Check() error {
 	if c.FirstLevel < MinFirstLevel || c.FirstLevel > MaxFirstLevel {

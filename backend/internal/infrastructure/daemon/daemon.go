@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/agentlock"
@@ -102,6 +103,10 @@ type Daemon struct {
 	screens     screenCache // Run's goroutine only
 	// lookFailed: tmux listings that failed in a row (Run's goroutine only).
 	lookFailed int
+	// tmuxQuiet: since when tmux hasn't answered (a failed listing, or Adopt
+	// at start), as Unix nanoseconds; 0 while it answers. Run's goroutine
+	// writes it; TmuxQuiet reads it from anywhere.
+	tmuxQuiet atomic.Int64
 	// wasLive: the tmux sessions the last listing that answered had (Run's
 	// goroutine only), to tell which ones a dead server took with it.
 	wasLive map[string]bool
@@ -193,8 +198,10 @@ func (d *Daemon) trustLook(st tmux.State) bool {
 			log.Printf("tmux answers again after %d failed listing(s)", d.lookFailed)
 		}
 		d.lookFailed = 0
+		d.tmuxAnswered(true)
 		return true
 	}
+	d.tmuxAnswered(false)
 	d.lookFailed++
 	switch {
 	case d.lookFailed == 1:
@@ -203,6 +210,28 @@ func (d *Daemon) trustLook(st tmux.State) bool {
 		log.Printf("tmux listing failed %d times in a row: agents keep their status until it answers", lookGrace)
 	}
 	return false
+}
+
+// tmuxAnswered notes whether tmux answered the deck just now: the first
+// try it didn't starts the time TmuxQuiet counts, the first that it did
+// ends it.
+func (d *Daemon) tmuxAnswered(ok bool) {
+	if ok {
+		d.tmuxQuiet.Store(0)
+		return
+	}
+	d.tmuxQuiet.CompareAndSwap(0, time.Now().UnixNano())
+}
+
+// TmuxQuiet is how long tmux hasn't answered the deck (0 while it answers).
+// Meanwhile agents keep the status they had and nothing is typed into them;
+// GET /admin/v1/system and agentctl doctor say so once it lasts.
+func (d *Daemon) TmuxQuiet() time.Duration {
+	since := d.tmuxQuiet.Load()
+	if since == 0 {
+		return 0
+	}
+	return time.Since(time.Unix(0, since))
 }
 
 // tick is one second of Run (n counts them).
@@ -852,6 +881,7 @@ func (d *Daemon) Dismiss(id string) error {
 func (d *Daemon) Adopt() {
 	if err := d.lifecycle().Adopt(); err != nil {
 		d.adoptPending = true
+		d.tmuxAnswered(false)
 		log.Printf("tmux didn't answer at start (%v): agents keep their saved status until it does", err)
 	}
 }
@@ -863,9 +893,11 @@ func (d *Daemon) adoptLate() bool {
 		return true
 	}
 	if err := d.lifecycle().Adopt(); err != nil {
+		d.tmuxAnswered(false)
 		return false
 	}
 	d.adoptPending = false
+	d.tmuxAnswered(true)
 	log.Printf("tmux answers: agents checked against their sessions")
 	return true
 }

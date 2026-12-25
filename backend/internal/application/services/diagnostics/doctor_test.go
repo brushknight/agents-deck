@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
@@ -216,5 +217,28 @@ func TestReadsOnlyThroughPorts(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// tmux not answering the running service shows as a warning; a service
+// that doesn't run isn't asked.
+func TestDoctorTmuxNotAnswering(t *testing.T) {
+	h := host()
+	asked := 0
+	h.TmuxProblem = func() string { asked++; return TmuxProblemOf(3 * time.Minute) }
+	got := check(t, h)
+	want := "1 tmux: tmux not answering for 3 minutes: your agents may still be working, but the deck shows the status they last had and types nothing into them until tmux answers again / fix: it often comes back by itself; if not, see whether tmux answers you: tmux -L agentsdeck-made-up ls, and look at the service log\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("got:\n%s\nwant a line:\n%s", got, want)
+	}
+	h.TmuxProblem = func() string { asked++; return "" }
+	if got := check(t, h); strings.Count(got, " tmux: ") != 1 {
+		t.Errorf("tmux answers, yet:\n%s", got)
+	}
+	h.Running = func() (string, bool) { return "", false }
+	asked = 0
+	check(t, h)
+	if asked != 0 {
+		t.Errorf("asked a service that doesn't run %d times", asked)
 	}
 }

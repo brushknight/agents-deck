@@ -85,6 +85,9 @@ type Status struct {
 	Update Update        // the updater's state and latest version
 	// CPU is the CPU guard's state; nil while the guard is off or absent.
 	CPU *cpuguard.State
+	// TmuxQuiet is how long tmux hasn't answered the deck (0 while it
+	// answers).
+	TmuxQuiet time.Duration
 }
 
 // StatusBoard is one device, as the status line counts it.

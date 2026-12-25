@@ -99,6 +99,13 @@ func TestPageStartAnswersBeforeThePrompt(t *testing.T) {
 			t.Fatalf("first prompt: %+v", sent.list())
 		}
 	}
+	// While the agent got ready it waited in the queue file, and was taken
+	// back out before it was typed in.
+	kept, back := sent.keeps()
+	keep := agentprompt.AgentPromptCommand{AgentID: "a1", Text: "fix the tests", Mode: prompt.Queue, Keep: true, Caller: here}
+	if len(kept) != 1 || kept[0] != keep || len(back) != 1 || back[0] != "qkept1" {
+		t.Errorf("kept %+v, taken back %v", kept, back)
+	}
 }
 
 // askingStarter is a new agent that asks to trust its folder first.
@@ -126,13 +133,15 @@ func TestPageStartQueuesTheFirstPromptWhileTheAgentAsks(t *testing.T) {
 	if _, err := pageStart(b, "harbor", `{"prompt":"fix the tests"}`); err != nil {
 		t.Fatal(err)
 	}
-	want := agentprompt.AgentPromptCommand{AgentID: "a1", Text: "fix the tests", Mode: prompt.Queue, Caller: here}
+	// It went in the queue as the agent started, and stays there.
+	want := agentprompt.AgentPromptCommand{AgentID: "a1", Text: "fix the tests", Mode: prompt.Queue, Keep: true, Caller: here}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if got := sent.list(); len(got) == 1 && got[0] == want {
+		if kept, _ := sent.keeps(); len(kept) == 1 && kept[0] == want {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("first prompt: %+v", sent.list())
+			kept, _ := sent.keeps()
+			t.Fatalf("first prompt: %+v", kept)
 		}
 	}
 	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(buf.String(), "first prompt queued"); time.Sleep(10 * time.Millisecond) {
@@ -142,6 +151,9 @@ func TestPageStartQueuesTheFirstPromptWhileTheAgentAsks(t *testing.T) {
 	}
 	if l := buf.String(); !strings.Contains(l, "project harbor: agent a1: first prompt queued: it asks something before it can work: answer it; the first prompt is queued (q7ab2c)") {
 		t.Errorf("log: %s", l)
+	}
+	if _, back := sent.keeps(); len(sent.list()) != 0 || len(back) != 0 {
+		t.Errorf("sent %+v, taken back %v: it should wait in the queue", sent.list(), back)
 	}
 }
 
