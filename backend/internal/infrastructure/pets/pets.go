@@ -8,6 +8,7 @@ package pets
 
 import (
 	"encoding/json"
+	"log"
 	"os"
 	"sync"
 	"time"
@@ -184,6 +185,9 @@ func Settings(config string) func() Config {
 		data, _ := os.ReadFile(config)
 		_ = json.Unmarshal(data, &f)
 		c = ConfigOf(f["pets"])
+		for _, w := range pets.Ignored(f["pets"]) { // once per change of the file
+			log.Printf("config.json: %s", w)
+		}
 		return c
 	}
 }
