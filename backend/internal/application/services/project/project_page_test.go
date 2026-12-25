@@ -18,6 +18,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectcreate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectremove"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/projectupdate"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/queuecancel"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/projectget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/projectlist"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
@@ -33,10 +34,20 @@ func newPageBus(book *Book) *bus.Bus {
 	return b
 }
 
-// sentPrompts are the prompts the page sent on the agent commands' bus.
+// sentPrompts are the prompts the page sent on the agent commands' bus:
+// got typed in or queued, kept only held while the agent starts (Keep),
+// back the kept ones taken back out of the queue.
 type sentPrompts struct {
-	mu  sync.Mutex
-	got []agentprompt.AgentPromptCommand
+	mu   sync.Mutex
+	got  []agentprompt.AgentPromptCommand
+	kept []agentprompt.AgentPromptCommand
+	back []string
+}
+
+func (s *sentPrompts) keeps() ([]agentprompt.AgentPromptCommand, []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]agentprompt.AgentPromptCommand(nil), s.kept...), append([]string(nil), s.back...)
 }
 
 func (s *sentPrompts) list() []agentprompt.AgentPromptCommand {
@@ -52,12 +63,26 @@ func newPageBuses(book *Book, queued string) (*bus.Bus, *sentPrompts) {
 	prompts := bus.New(nil, nil, nil)
 	bus.Register(prompts, func(_ context.Context, c agentprompt.AgentPromptCommand) (queuesvc.Sent, error) {
 		sp.mu.Lock()
+		defer sp.mu.Unlock()
+		if c.Keep {
+			sp.kept = append(sp.kept, c)
+			id := queued
+			if id == "" {
+				id = "qkept1"
+			}
+			return queuesvc.Sent{Queued: true, ID: id, Position: 1}, nil
+		}
 		sp.got = append(sp.got, c)
-		sp.mu.Unlock()
 		if queued != "" {
 			return queuesvc.Sent{Queued: true, ID: queued, Position: 1}, nil
 		}
 		return queuesvc.Sent{Now: true}, nil
+	})
+	bus.Register(prompts, func(_ context.Context, c queuecancel.QueueCancelCommand) (struct{}, error) {
+		sp.mu.Lock()
+		defer sp.mu.Unlock()
+		sp.back = append(sp.back, c.QueueID)
+		return struct{}{}, nil
 	})
 	b := bus.New(nil, nil, nil)
 	RegisterPage(b, book, func() *bus.Bus { return prompts })

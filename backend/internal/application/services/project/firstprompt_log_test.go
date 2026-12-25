@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 )
 
@@ -33,10 +34,10 @@ func TestFirstPromptIsLogged(t *testing.T) {
 	s := Started{ID: "a1", Project: "made-up-shop", Prompt: "Made-up task."}
 	starting := func(st Starter) *Book { return NewBook(newFakeRepo(), newFakeMachine(), func() Starter { return st }) }
 	now := func(prompt.SendMode) (string, error) { return "", nil }
-	starting(&refusingStarter{ready: apperrors.ErrAgentExited}).FirstPrompt(s, now)
-	starting(&refusingStarter{}).FirstPrompt(s, func(prompt.SendMode) (string, error) { return "", errors.New("no terminal") })
-	starting(&refusingStarter{ready: errors.New("not ready")}).FirstPrompt(s, func(prompt.SendMode) (string, error) { return "q1", nil })
-	starting(&refusingStarter{}).FirstPrompt(s, now)
+	starting(&refusingStarter{ready: apperrors.ErrAgentExited}).FirstPrompt(s, now, agentsvc.FirstQueue{})
+	starting(&refusingStarter{}).FirstPrompt(s, func(prompt.SendMode) (string, error) { return "", errors.New("no terminal") }, agentsvc.FirstQueue{})
+	starting(&refusingStarter{ready: errors.New("not ready")}).FirstPrompt(s, func(prompt.SendMode) (string, error) { return "q1", nil }, agentsvc.FirstQueue{})
+	starting(&refusingStarter{}).FirstPrompt(s, now, agentsvc.FirstQueue{})
 	want := "project made-up-shop: agent a1: first prompt not sent: " + apperrors.ErrAgentExited.Error() + "\n" +
 		"project made-up-shop: agent a1: first prompt not sent: no terminal\n" +
 		"project made-up-shop: agent a1: first prompt queued: it wasn't ready in 1m0s: the first prompt is queued (q1) and goes in once the agent is idle\n"

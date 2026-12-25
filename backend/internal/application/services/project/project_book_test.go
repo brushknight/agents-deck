@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/project"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 )
@@ -393,7 +394,7 @@ func TestBookStartIn(t *testing.T) {
 	}
 	// The first prompt: sent once the agent is ready (a minute at most).
 	sends := 0
-	b.FirstPrompt(s, func(prompt.SendMode) (string, error) { sends++; return "", nil })
+	b.FirstPrompt(s, func(prompt.SendMode) (string, error) { sends++; return "", nil }, agentsvc.FirstQueue{})
 	if !reflect.DeepEqual(st.waited, []string{"a1 1m0s"}) || sends != 1 {
 		t.Errorf("first prompt: %v, sent %d times", st.waited, sends)
 	}

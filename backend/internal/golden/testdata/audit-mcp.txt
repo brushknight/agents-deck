@@ -31,7 +31,11 @@
   traffic <sender> -> n3w0n3
 == start_agent folder=/work/new prompt=write the readme -> ok: {"agent_id":"n3w0n3","prompted":true,"started":true}
   audit   {"device":"<caller>","action":"start agent","status":200,"detail":"claude n3w0n3"}
+  audit   {"device":"<caller>","action":"POST /v1/agents/n3w0n3/prompt","status":202,"detail":"queued <queued-1> at the back"}
+  audit   {"device":"<caller>","action":"POST /v1/agents/n3w0n3/queue/<queued-1>/cancel","status":204,"detail":"took back <queued-1> to type it in now"}
   audit   {"device":"<caller>","action":"POST /v1/agents/n3w0n3/prompt","status":204}
+  traffic <sender> -> n3w0n3
+  traffic <sender> -> n3w0n3
   traffic <sender> -> n3w0n3
   traffic <sender> -> n3w0n3
 == start_agent project=nowhere -> error: no project called nowhere

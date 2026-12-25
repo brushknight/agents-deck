@@ -214,15 +214,15 @@ func (b *Book) StartIn(name string, o Start) (Started, error) {
 }
 
 // FirstPrompt sends a started agent its first task through send (see
-// agentsvc.SendFirst: typed in once the agent is ready, or kept in its
-// queue while it asks something first), and logs what became of it: "first
+// agentsvc.SendFirst: kept in its queue file at once, typed in once the
+// agent is ready, or left in the queue while it asks something first), and logs what became of it: "first
 // prompt queued" with why, or "first prompt not sent" with why.
-func (b *Book) FirstPrompt(s Started, send agentsvc.FirstSend) {
+func (b *Book) FirstPrompt(s Started, send agentsvc.FirstSend, q agentsvc.FirstQueue) {
 	st := b.startWith()
 	if st == nil {
 		return
 	}
-	f, err := agentsvc.SendFirst(st, s.ID, send)
+	f, err := agentsvc.SendFirst(st, s.ID, send, q)
 	switch {
 	case err != nil:
 		log.Printf("project %s: agent %s: first prompt not sent: %v", s.Project, s.ID, err)
