@@ -60,10 +60,11 @@ type Manager struct {
 	Path       string // machines.json
 	DevicePort string // the port other machines reach this one on, e.g. "7341"
 
-	linkState  // link.go
-	outboxes   // outbox.go
-	indexState // index.go
-	feedState  // feed.go
+	linkState   // link.go
+	outboxes    // outbox.go
+	indexState  // index.go
+	feedState   // feed.go
+	attachState // attach.go
 
 	mu      sync.Mutex
 	codes   map[string]time.Time  // join code secret → expiry

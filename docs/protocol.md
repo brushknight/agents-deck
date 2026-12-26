@@ -461,7 +461,8 @@ give it a lower scope:
 - a new connection with its certificate fails the handshake (revoked or removed);
 - on a connection it keeps open, its next request is refused: `401` (`403` on `/node/v1`), or `403`
   beyond its new scope;
-- a response still under way, such as a `GET /v1/events` stream or a long `/node/v1` call, ends within
+- a response still under way, such as a `GET /v1/events` stream, a long `/node/v1` call or an attach
+  stream (`POST /node/v1/attach`), ends within
   1 second, and its connection is closed, so no more of the deck's state goes out on it. The deck
   checks each request under way against `devices.json` every second. A lower scope ends a request
   that started with the higher one, even one the new scope would allow: the device connects again
@@ -756,6 +757,7 @@ are in `audit.log` (`"action": "join"`, `"remove"`).
 | POST | `/node/v1/feed` | nodes | `{"epoch", "from", "seq", "haveEpoch", "have", "entries": [{"kind", "coll", "key", "elem", "ts", "value", "deleted", "removed"}]}`: a batch of the sender's shared feed, at most 200 entries and about 8 MiB, sent without HTML escapes (see "The shared feed"); a value's 64 KiB counts `\u003c` and the like as the one character they stand for; `haveEpoch` and `have` say what the sender has of this machine's feed. Answers `{"epoch", "seq"}`, the seq of the sender's copy this machine has everything up to. `409` while the sender's clock readings are more than 5 minutes ahead of this machine's clock; `410` for a copy from before the sender left this workspace (the sender then starts its feed empty); `400` for a batch this version can't read; nothing is kept on any of them. `404` from a machine that keeps no feed |
 | POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "scope", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs at most once however it came. `503` when this machine can't read or keep the keys now: the call didn't run, and the sender keeps it in its outbox; `403` when the sending machine was removed or revoked here |
 | POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch (and a batch still under way when the machine is removed or revoked is cut within a second, see Revoking) |
+| POST | `/node/v1/attach` | nodes, on HTTP/2 | `?agent=<id here>&mode=view\|type&cols=&rows=&by=<who asked>&scope=<their scope>`: a stream showing one of this machine's own agents (see "Attaching to another machine's agent"). The request's body carries the viewer's frames, the answer's body the screens. `400` for an agent with a tag (a stream never goes on to a third machine) or a bad mode or scope; `403` when the scope of who asked (at most this machine's own for the caller) doesn't cover the mode (`view` to watch, `act` to type); `404` no such agent; `409` not running, run by another app, or in a terminal that is not the deck's (a session added by hand); `429` too many streams (4 per machine, 16 in all); `505` not HTTP/2 |
 
 **The link.** Every machine keeps a connection to every other one: it dials the other's listener
 (the address in `machines.json`, the other's CA pinned, its own node certificate), sends a heartbeat
@@ -921,6 +923,45 @@ call: here a `forward POST /v1/agents to attic` line with who asked, there the c
 name and `asked by <caller>@<machine>`. Nothing else for a whole machine goes between machines: any
 other route is `400 {"error": "bad path"}` as above. Resuming an ended agent (`POST
 /v1/agents/<id>@<tag>/resume`) is a call for that agent, as above.
+
+**Attaching to another machine's agent.** `agentctl attach <id>@<tag>` shows an agent that runs on
+another machine in this terminal; `agentctl attach --view <id>@<tag>` only watches it. agentctl asks
+its own service on the unix socket (`POST /local/attach?agent=&mode=&cols=&rows=` with `Upgrade:
+deck-attach`; only the socket serves it, never the network listener), and the service opens one
+HTTP/2 stream to the agent's machine on the connection the link already keeps (`POST
+/node/v1/attach`): the same TLS 1.3 connection, both node certificates, the other machine's CA pinned.
+No other port and no SSH: the deck holds no SSH keys. The agent's machine checks the stream as it
+checks a call: with the scope of who asked here, at most the scope this machine has there. Watching
+needs `view`. Typing needs `act`, as a prompt, an answer or an interrupt do: the terminal runs the
+agent itself, not a shell, and when the agent exits, its terminal and the stream end, so keys reach
+nothing an `act` caller can't already reach. Without `act`, typing is refused with `403` and agentctl
+shows the agent read only. While watching, the screen is cut to the viewer's size and the agent's
+window stays as it is; while typing, the viewer's size is the window's, as for any tmux client, and the
+window goes back to tmux's own sizing when the viewer leaves. Ctrl-Q detaches (and Ctrl-C while
+watching).
+
+The stream is frames both ways: a type byte, the payload's length (4 bytes, big-endian) and the
+payload. From the agent's machine: `H` (JSON `{"machine", "agent", "title", "typing"}`, first), `S` (a
+screen: cols, rows, cursor x and y, 2 bytes each, then the lines with their colours, joined by `\n`),
+`P` (a ping, at least every 5 seconds) and `E` (the end, saying why). From the viewer: `K` (keys), `R`
+(its size: cols and rows, 2 bytes each, at most 500 by 200), `Q` (detach) and `P`. Each side checks
+what it receives, and the viewer's machine checks both directions before passing a frame on: a screen
+is at most 512 KiB (one past it goes without its colours), a frame from the viewer at most 4 KiB, at
+most 200 frames a second (400 at once) either way, and at most 32 KiB typed a second (64 KiB at once;
+agentctl slows a long paste down to that). Past a limit, the stream ends and both sides say why. A
+screen goes out only when it changed, at most every 100 ms. agentctl draws it on the terminal's other
+screen and keeps only colours and links from it: any other escape sequence from the other machine is
+dropped, so it can't retitle or reprogram this terminal. The stream ends, with a line saying why, when
+the agent ends, when the viewer detaches or goes away, when nothing comes from the agent's machine for
+15 seconds or the connection drops ("the link to attic dropped"), and when either machine removes or
+narrows the other (as any call under way, within a second). A machine out of reach is refused at once
+(`503`): a stream never waits in the outbox. The agent's machine serves only its own agents: a request
+for an id with a tag is refused with `400`, and the route that opens a stream to another machine is on
+the unix socket only, so a stream never goes on to a third machine. Both audit logs have it: the
+agent's machine logs `"action": "attach <id>"` when it starts (`asked by local@studio: typing started`)
+and when it ends, with why and, for typing, how much was typed (`typed 120 bytes in 14 frames`), and
+every refusal (`refused: view, needs act`); the viewer's machine logs `"action": "forward attach
+<id>@<tag>"` when it opens and ends.
 
 **State and events.** `GET /v1/machines` says, per machine, whether it is `reachable` (with `rttMs`),
 since when it isn't (`awaySince`), its version and how many calls wait for it; `/v1/events` sends

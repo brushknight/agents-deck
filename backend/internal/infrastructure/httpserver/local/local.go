@@ -83,6 +83,7 @@ func Mount(mux *http.ServeMux, deps func() Deps) {
 	now := deps()
 	devicesRoutes(mux, deps)
 	machinesRoutes(mux, deps)
+	attachRoutes(mux, deps)
 	if now.LinkUpgrade != nil {
 		mux.HandleFunc("POST /local/link", now.LinkUpgrade)
 	}

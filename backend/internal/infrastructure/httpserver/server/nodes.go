@@ -64,6 +64,8 @@ func (s *Server) ServeNode(w http.ResponseWriter, r *http.Request, d devices.Dev
 		s.Node.ServeFeed(w, r, d)
 	case "POST /act":
 		s.Node.ServeAct(w, r, d)
+	case "POST /attach":
+		s.Node.ServeAttach(w, r, d)
 	case "GET /hello":
 		s.Node.ServeHello(w, r, d)
 	case "POST /join/finish":

@@ -376,9 +376,11 @@ func (m *Manager) Client(x Machine) (*http.Client, error) {
 	return Pinned(theirCA, certs), nil
 }
 
-// Pinned is an HTTPS client that trusts only servers signed by ca.
+// Pinned is an HTTPS client that trusts only servers signed by ca. It
+// speaks HTTP/2 where the server does (every deck's listener does), so the
+// link's calls and an attach stream share one connection.
 func Pinned(ca *x509.Certificate, certs []tls.Certificate) *http.Client {
-	return &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{
+	return &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{ForceAttemptHTTP2: true, TLSClientConfig: &tls.Config{
 		MinVersion: tls.VersionTLS13, Certificates: certs,
 		InsecureSkipVerify: true, // replaced by the check against ca, below
 		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {

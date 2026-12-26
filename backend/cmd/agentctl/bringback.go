@@ -161,8 +161,8 @@ func bringBackTargets(ts []target, opts bringOpts) error {
 		return firstErr
 	}
 	if t := ts[0]; t.Agent != nil && t.Agent.Machine != "" {
-		// It came back on its own machine: this terminal can't show it.
-		fmt.Printf("it runs on %s: open it there with agentctl attach\n", t.Agent.Machine)
+		// It came back on its own machine: attach shows it here, once it is up.
+		fmt.Printf("it runs on %s: show it here with agentctl attach %s\n", t.Agent.Machine, t.Agent.ID)
 		return nil
 	}
 	a, err := resolve(opened[0], "attach")
