@@ -260,7 +260,7 @@ func (m *Manager) beat(ctx context.Context, name string) error {
 		a, err = m.helloAt(ctx, c, x.Address, away/2)
 	}
 	if !reach || err != nil {
-		if a, err = m.dialAll(ctx, c, x.dialable(), away/2); err != nil {
+		if a, err = m.dialAll(ctx, c, x.dialable(m.lanFor(name)...), away/2); err != nil {
 			return err
 		}
 	}

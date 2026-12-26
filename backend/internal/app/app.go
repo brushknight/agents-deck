@@ -33,6 +33,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mdns"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
@@ -56,6 +57,7 @@ type Config struct {
 	DeviceAddr    string          // the network listener ("": none)
 	CPUGuard      json.RawMessage // cpuguard.Setting
 	MachineName   string          // this machine's name in a workspace ("": from Host)
+	LANAnnounce   *bool           // "lanAnnounce": announce this deck on the LAN (nil: on; lan.go)
 	ConfigProblem string          // what's wrong with config.json ("": nothing)
 
 	// config.json as it is now, read again while the deck runs: the serial
@@ -73,6 +75,9 @@ type Config struct {
 	Keystore pki.Keystore
 	// LANIPs are this computer's non-loopback IPv4 addresses.
 	LANIPs func() []string
+	// LANTransport opens LAN discovery's sockets (nil: UDP multicast on
+	// port 5353; lan.go).
+	LANTransport func() (mdns.Transport, error)
 	// ServiceManager starts the service at login (the admin page's switch).
 	ServiceManager func() (service.Manager, error)
 	// Stopping is called as a stop begins (nil: nothing; tests hold the
