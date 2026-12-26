@@ -395,3 +395,33 @@ func TestPositionsReload(t *testing.T) {
 		t.Fatalf("another version: %v", err)
 	}
 }
+
+// A tile placed by hand in a project stays where it is while its agent
+// shows no project: at start the project list may not be read yet, and a
+// project that is gone leaves the tile where it was put. A real change of
+// project (to another one) still moves it beside its new project.
+func TestHandTileStaysWhileTheProjectIsUnknown(t *testing.T) {
+	p := mem(t)
+	agents := deck("g1:Garden", "g2:Garden", "r1:Recipes")
+	placed(t, p, agents, nil)
+	if err := p.Apply(Move{Nodes: map[string]Point{"g1": {-600, 300}}}, agents); err != nil {
+		t.Fatal(err)
+	}
+	want := p.Spots()["g1"]
+	unknown := deck("g1:", "g2:", "r1:")
+	if m := p.Map(unknown, nil); m.Nodes[0].X != want.X || m.Nodes[0].Y != want.Y {
+		t.Errorf("shown at %+v while the project is unknown, want %+v", m.Nodes[0], want)
+	}
+	if err := p.Place(unknown); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Spots()["g1"]; got != want {
+		t.Fatalf("g1 moved while its project was unknown: %+v, want %+v", got, want)
+	}
+	if err := p.Place(deck("g1:Recipes", "g2:Garden", "r1:Recipes")); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Spots()["g1"]; got.Project != "recipes" || got == want {
+		t.Fatalf("g1 moved to Recipes: %+v", got)
+	}
+}
