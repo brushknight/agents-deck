@@ -125,7 +125,7 @@ type Admin struct {
 	// Clocks: the other machines' clocks against this one's (the node
 	// manager's ClockSkews), for clockProblem in GET /admin/v1/system.
 	// nil: no workspace (a demo).
-	Clocks func() []deckfacts.PeerClock
+	Clocks func() deckfacts.ClockFacts
 	// Open shows a folder in the file manager (proc.Open).
 	Open func(path string) error
 	// Restarter restarts agents on their own conversation (restart.go); nil:

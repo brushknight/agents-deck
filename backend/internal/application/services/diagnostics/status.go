@@ -46,21 +46,36 @@ type System struct {
 	ClockProblem string `json:"clockProblem,omitempty"`
 }
 
-// ClockProblemOf words the machines whose clocks are too far from this
-// one's, from your side; "" when none is. Neither clock is taken as the
-// right one: the fix is the same on both.
-func ClockProblemOf(clocks []deckfacts.PeerClock) string {
+// ClockProblemOf words what is wrong with the clocks between machines,
+// from your side; "" when nothing is. Neither clock is taken as the right
+// one: the fix is the same on both.
+//
+//   - A machine whose wall clock is too far from this one's (Skewed).
+//   - A machine whose clock readings this machine refuses (Refused): they
+//     are more than clock.MaxAhead ahead. Its wall clock may well be right
+//     by now (a date that was wrong at start and was fixed since), so the
+//     skew alone shows nothing.
+//   - This machine's own readings ahead of its wall clock by more than
+//     clock.MaxAhead (Ahead): the other machines refuse them.
+func ClockProblemOf(f deckfacts.ClockFacts) string {
 	var off []string
-	for _, c := range clocks {
-		if clock.Skewed(c.Skew, c.RTT) {
-			off = append(off, c.Machine+"'s clock is "+clock.Words(c.Skew))
+	if f.Ahead > clock.MaxAhead {
+		off = append(off, "this machine's clock readings are "+clock.Span(f.Ahead)+
+			" ahead of its own clock (its date was wrong at some point): other machines don't take them in until real time catches up, in "+clock.Span(f.Ahead))
+	}
+	for _, c := range f.Peers {
+		switch {
+		case c.Refused > 0:
+			off = append(off, c.Machine+"'s clock readings are "+clock.Span(c.Refused)+
+				" ahead of this machine's clock (its date was wrong at some point): this machine doesn't take them in until real time catches up, in "+clock.Span(c.Refused))
+		case c.Skewed:
+			off = append(off, c.Machine+"'s clock is "+clock.Words(c.Skew)+": turn on automatic date and time on each machine")
 		}
 	}
 	if len(off) == 0 {
 		return ""
 	}
-	return strings.Join(off, "; ") +
-		": changes shared between machines may be put in the wrong order; turn on automatic date and time on each machine"
+	return strings.Join(off, "; ") + ". Until then, changes shared between machines may be put in the wrong order"
 }
 
 // TmuxQuietShown is how long tmux has to stay silent before the status line

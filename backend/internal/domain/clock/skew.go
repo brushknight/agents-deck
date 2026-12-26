@@ -24,10 +24,21 @@ func Skew(sent, received, remote time.Time) time.Duration {
 	return remote.Sub(mid)
 }
 
-// Skewed: a skew this large is worth a warning. Half the round trip is
-// taken off first, so a slow link alone never raises one.
-func Skewed(skew, rtt time.Duration) bool {
-	return abs(skew)-rtt/2 > WarnSkew
+// ClearSkew is where a warning raised over WarnSkew goes again. The gap
+// between them keeps a skew near 30 seconds, measured a little differently
+// on each heartbeat, from turning the warning on and off every 10 seconds.
+const ClearSkew = 20 * time.Second
+
+// Skewed says whether a skew is worth a warning, given whether it was at
+// the last measure (was): over WarnSkew it starts, under ClearSkew it ends,
+// in between it stays as it was. Half the round trip is taken off first, so
+// a slow link alone never raises one.
+func Skewed(skew, rtt time.Duration, was bool) bool {
+	d := abs(skew) - rtt/2
+	if was {
+		return d > ClearSkew
+	}
+	return d > WarnSkew
 }
 
 // Words says a skew from the user's side: "2 minutes ahead of this
@@ -37,17 +48,21 @@ func Words(skew time.Duration) string {
 	if skew < 0 {
 		way = "behind"
 	}
-	d := abs(skew)
-	var n string
+	return Span(skew) + " " + way + " this machine's"
+}
+
+// Span says a length of time, rounded, without its sign: "45 seconds",
+// "2 minutes", "26 hours".
+func Span(d time.Duration) string {
+	d = abs(d)
 	switch {
 	case d < 90*time.Second:
-		n = plural(int(d.Round(time.Second)/time.Second), "second")
+		return plural(int(d.Round(time.Second)/time.Second), "second")
 	case d < 90*time.Minute:
-		n = plural(int(d.Round(time.Minute)/time.Minute), "minute")
+		return plural(int(d.Round(time.Minute)/time.Minute), "minute")
 	default:
-		n = plural(int(d.Round(time.Hour)/time.Hour), "hour")
+		return plural(int(d.Round(time.Hour)/time.Hour), "hour")
 	}
-	return n + " " + way + " this machine's"
 }
 
 func plural(n int, unit string) string {

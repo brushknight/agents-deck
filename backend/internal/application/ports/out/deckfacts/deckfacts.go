@@ -88,9 +88,19 @@ type Status struct {
 	// TmuxQuiet is how long tmux hasn't answered the deck (0 while it
 	// answers).
 	TmuxQuiet time.Duration
-	// Clocks: the other machines' wall clocks against this one's, for each
-	// whose last heartbeat carried a clock (multi-node).
-	Clocks []PeerClock
+	// Clocks: this machine's clock against the other machines' (multi-node).
+	Clocks ClockFacts
+}
+
+// ClockFacts is this machine's clock against the other machines', for the
+// status line's clockProblem.
+type ClockFacts struct {
+	// Peers: each machine whose last heartbeat carried a clock.
+	Peers []PeerClock
+	// Ahead: how far this machine's own HLC readings are ahead of its wall
+	// clock (0 while it follows real time). Past clock.MaxAhead, the other
+	// machines don't take them in.
+	Ahead time.Duration
 }
 
 // PeerClock is another machine's wall clock against this one's, from its
@@ -99,6 +109,10 @@ type PeerClock struct {
 	Machine string
 	Skew    time.Duration // how far ahead it is; negative: behind
 	RTT     time.Duration // that heartbeat's round trip: the estimate is off by up to half of it
+	Skewed  bool          // the skew is worth a warning (clock.Skewed, with its memory of the last measure)
+	// Refused: its HLC reading was this far ahead of this machine's wall
+	// clock, past clock.MaxAhead, so it wasn't taken in (0: it was).
+	Refused time.Duration
 }
 
 // StatusBoard is one device, as the status line counts it.

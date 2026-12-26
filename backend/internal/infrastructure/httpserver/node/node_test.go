@@ -1,9 +1,13 @@
 package node
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 )
 
 func TestMachineName(t *testing.T) {
@@ -30,5 +34,30 @@ func TestParseCode(t *testing.T) {
 		if _, _, err := parseCode(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+// The clock is kept in the data folder: a manager started again on it
+// makes later readings than the run before, though the wall clock stepped
+// back an hour meanwhile.
+func TestClockKeptAcrossARestart(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 26, 20, 0, 0, 0, time.UTC)
+	m := &Manager{Name: "studio"}
+	m.Dir = dir
+	m.SetClock(func() time.Time { return now })
+	var last clock.Timestamp
+	for range 10 {
+		last = m.HLC().Now()
+	}
+	if _, err := os.Stat(filepath.Join(dir, clockFile)); err != nil {
+		t.Fatalf("not saved: %v", err)
+	}
+	m2 := &Manager{Name: "studio"}
+	m2.Dir = dir
+	back := now.Add(-time.Hour)
+	m2.SetClock(func() time.Time { return back })
+	if got := m2.HLC().Now(); !last.Before(got) {
+		t.Fatalf("after the restart %v isn't after %v", got, last)
 	}
 }

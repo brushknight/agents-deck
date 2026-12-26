@@ -68,9 +68,10 @@ type peer struct {
 	client                   *http.Client
 	// Its wall clock against this machine's, from its last hello (clock.go):
 	// skew is how far ahead it is (negative: behind), known once a hello
-	// carried a clock, skewed while that is over clock.WarnSkew.
+	// carried a clock, skewed while that is worth a warning (clock.Skewed).
 	skew              time.Duration
 	skewKnown, skewed bool
+	refused           time.Duration // its last reading was this far ahead and not taken in (0: it was)
 }
 
 // timings is a copy of the settings above, taken when Run starts, so the
