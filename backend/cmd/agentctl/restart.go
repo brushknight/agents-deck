@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
@@ -58,7 +59,12 @@ func restartCmd(args []string) error {
 	}
 	failed := false
 	for _, res := range results {
-		if res.Result == model.RestartStarted {
+		switch {
+		case res.Result == model.RestartStarted && strings.Contains(res.ID, "@"):
+			// Another machine's agent: it restarts there; its progress isn't
+			// asked across machines.
+			res.Reason = "on its machine; agentctl ls shows when it is back"
+		case res.Result == model.RestartStarted:
 			res = waitRestart(res)
 		}
 		fmt.Println(restartLine(res))
@@ -89,10 +95,11 @@ func waitRestart(res model.RestartResult) model.RestartResult {
 }
 
 func restartLine(res model.RestartResult) string {
-	name := res.ID
+	name := shown(res.ID)
 	if res.Title != "" {
-		name = res.ID + " " + res.Title
+		name = name + " " + shown(res.Title)
 	}
+	res.Reason = shown(res.Reason)
 	if res.Reason != "" {
 		return fmt.Sprintf("%-28s %s: %s", name, res.Result, res.Reason)
 	}

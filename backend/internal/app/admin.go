@@ -70,6 +70,9 @@ func NewAdminModule(d AdminDeps) *AdminModule {
 		}
 	}
 	wireRestart(adm, d.Ctl, d.Server)
+	if d.Server != nil {
+		adm.Moves = d.Server.Moves // handing agents over from other machines
+	}
 	return &AdminModule{Admin: adm}
 }
 
@@ -125,7 +128,6 @@ func wireRestart(adm *admin.Admin, ctl controller.Controller, srv *server.Server
 	}
 	adm.Restarter = r
 	adm.RestartOn = srv.RestartOn
-	adm.Moves = srv.Moves
 	if d, ok := ctl.(*daemon.Daemon); ok {
 		d.Audit = func(res model.RestartResult) {
 			code := http.StatusOK
