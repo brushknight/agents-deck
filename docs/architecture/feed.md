@@ -44,14 +44,21 @@ machines adding a folder each keep both.
 ## Leaving and joining
 
 A machine that joins a workspace keeps its feed, and it merges into the workspace's: any machine may
-be the one that joins, so its state is wanted. Joining is not a reset. When the workspace has
-collected tombstones, the joiner's first batch may come before it has the workspace's copy: it is
-answered `425` (`feed.ErrBehind`), nothing of it is kept or counted as had, and it goes again once
-the member's own push has brought the joiner its copy; last writer wins settles the rest.
+be the one that joins, so its state is wanted. Joining is not a reset, and every batch is taken in
+as it comes, whatever tombstones either side has collected: two machines that both collected some
+just merge, and last writer wins settles the rest. There is no gate on "the sender doesn't have my
+copy yet": two such machines would each wait for the other's push for ever.
 
-A machine removed while out of reach still lists its old members. Joining a different workspace with
-that list is refused by the code join itself ("run agentctl machines leave first", in the membership PR, #353),
-so this branch doesn't check for it.
+A value deleted in a workspace doesn't come back after its tombstone is dropped, for three reasons:
+
+- a machine's feed starts empty when it leaves the workspace or is removed from it (below);
+- a copy from before a machine left is refused with `410` (`feed.ErrRetired`), and the machine that
+  gets it starts its feed empty;
+- members hold every tombstone back while any of them hasn't confirmed it (`Collect`).
+
+The one case left is a machine removed while out of reach that then joins a different workspace
+with its old feed. It still lists its old members, and the code join refuses it ("run agentctl
+machines leave first", in the membership PR, #353), so this branch doesn't check for it.
 
 A machine's feed starts empty when the machine itself leaves a workspace:
 `node.Manager.ResetFeed(why, detail)` calls `Reset(why)`, and every `OnReset` hook gets the reason:
@@ -70,12 +77,18 @@ values the workspace deleted since.
 
 1. every `OnBeforeReset` hook, while writes to the feed wait (a write here, or a batch from another
    machine). It reads (`Get`, `List`, `Members`) the feed exactly as it is emptied, and keeps what it
-   will carry. It must not write.
+   will carry. It must not change the feed: a write, a batch, `Collect` or `Forget` from it returns
+   `feed.ErrInResetHook`.
 2. the feed is emptied, with readers waiting too.
 3. writes go on again; every `OnReset` hook runs, readers still waiting, and writes back what it
-   carries (`Put`, `Add`). It must not read the feed (a read would wait for itself).
-4. readers go on: none ever sees the feed empty between steps 2 and 3. `OnChange` is told with no
-   collections.
+   carries (`Put`, `Add`). It must not read the feed: `Get`, `List` and `Members` from it return
+   `feed.ErrInResetHook` (they would wait for themselves). Its writes don't tell `OnChange`, so a
+   listener that reads doesn't wait on the readers held here.
+4. readers go on: none ever sees the feed empty between steps 2 and 3. `OnChange` is told once with
+   no collections, which covers the hooks' writes.
+
+Neither hook may call `Reset` (`feed.ErrInResetHook`). The checks only refuse calls made from the
+goroutine running `Reset`; other goroutines wait as usual.
 
 A `410` from any one member resets this machine's whole feed. The other members then send it their
 copies again, but its writes not yet delivered to any machine are lost. A later change can ask each
@@ -141,8 +154,10 @@ the project index), so a change made on another machine redraws the screens here
   `config.json` renames it on purpose: at the next start, before anything else writes, `Rename`
   moves this machine's own records to the new name in one `Do` (each folder it added as
   `<old>:<folder>` is added again as `<new>:<folder>` and the old one removed; links and tiles of
-  `<id>@<old>` become `<id>@<new>`), and only then is the new name kept. If that fails, the next
-  start tries again. Records other machines added under the old name stay as they are. The other
+  `<id>@<old>` become `<id>@<new>`), and only then is the new name kept. `machine.json` says the
+  rename began before the move (`renaming`) and keeps every earlier name (`earlier`), so if the move
+  worked but the new name wasn't kept, the next start moves from all of them, whatever name it asks
+  for. If the move fails, the next start tries again. Records other machines added under the old name stay as they are. The other
   machines see the move as soon as the feed reaches them; until they know the machine by its new
   name, its links and tiles wait on the feed, as for any machine not met yet.
 - **Agent ids.** A machine shows its own agents as `k3f9a2` and another machine's as `k3f9a2@s`,
@@ -164,7 +179,10 @@ the project index), so a change made on another machine redraws the screens here
   folder on this machine, with those folders, name, tool, account, hat, tags and aliases, and the
   links and spots between this machine's own agents are read from the feed before it is emptied
   (`Watch.keep`, an `OnBeforeReset` hook) and written back once it is (`Watch.putBack`, `OnReset`),
-  as they were: the same ids and the same place in the list. In a workspace joined later, a project with the name of one there joins
+  as they were: the same ids and the same place in the list. A project edit that read the feed
+  before the reset and writes during it would be undone by what is put back, so `Projects.Edit`
+  notices a reset begun or ended since its read and does the edit again on the list as it is then,
+  for the projects it changed only. In a workspace joined later, a project with the name of one there joins
   it. Other machines' folders, links and tiles of other machines' agents, the view and workspace
   settings stay with the workspace left. Nothing is carried across a stale copy (`ResetStale`: a
   `410`): it may hold what the others deleted since; the

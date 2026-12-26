@@ -117,21 +117,24 @@ func TestDemoHasNoFeed(t *testing.T) {
 // name set in config.json does, once its records moved (keepName).
 func TestMachineNameIsPinned(t *testing.T) {
 	pin := t.TempDir() + "/machine.json"
-	if got, was := pinName("", "studio.local", pin); got != "studio" || was != "" {
-		t.Fatalf("first start: %q %q", got, was)
+	if got, from, _ := pinName("", "studio.local", pin); got != "studio" || from != nil {
+		t.Fatalf("first start: %q %v", got, from)
 	}
-	if got, _ := pinName("", "studio-2.local", pin); got != "studio" {
-		t.Fatalf("after the host name changed: %q, want studio", got)
+	if got, from, _ := pinName("", "studio-2.local", pin); got != "studio" || from != nil {
+		t.Fatalf("after the host name changed: %q %v, want studio", got, from)
 	}
-	if got, was := pinName("attic", "studio-2.local", pin); got != "attic" || was != "studio" {
-		t.Fatalf("set in config.json: %q, was %q", got, was)
+	if got, from, _ := pinName("attic", "studio-2.local", pin); got != "attic" || !slices.Equal(from, []string{"studio"}) {
+		t.Fatalf("set in config.json: %q, from %v", got, from)
 	}
-	if _, was := pinName("attic", "studio-2.local", pin); was != "studio" {
-		t.Fatal("a rename not done yet isn't tried again")
+	keepName(pin, pinFile{Name: "attic", Earlier: []string{"studio"}})
+	if got, from, _ := pinName("", "studio-2.local", pin); got != "attic" || from != nil {
+		t.Fatalf("after config.json's name went: %q %v, want attic", got, from)
 	}
-	keepName(pin, "attic")
-	if got, was := pinName("", "studio-2.local", pin); got != "attic" || was != "" {
-		t.Fatalf("after config.json's name went: %q %q, want attic", got, was)
+	// A rename begun (the records moved) whose name wasn't kept, then
+	// another name asked for: the records may be under both.
+	keepName(pin, pinFile{Name: "attic", Renaming: "loft", Earlier: []string{"studio"}})
+	if got, from, _ := pinName("cellar", "", pin); got != "cellar" || !slices.Equal(from, []string{"attic", "loft", "studio"}) {
+		t.Fatalf("after a rename not finished: %q, from %v", got, from)
 	}
 }
 
@@ -163,8 +166,24 @@ func TestRenameMovesOwnRecords(t *testing.T) {
 	if ps, _ := m.Feed.Members("link", "pairs"); !slices.Equal(ps, []string{"k3f9a2@studio-mini m7q2xd@studio-mini"}) {
 		t.Fatalf("links: %v", ps)
 	}
-	if got, was := pinName("studio-mini", "", paths.MachineName()); got != "studio-mini" || was != "" {
-		t.Fatalf("name kept: %q, was %q", got, was)
+	if got, from, _ := pinName("studio-mini", "", paths.MachineName()); got != "studio-mini" || from != nil {
+		t.Fatalf("name kept: %q, from %v", got, from)
+	}
+	m.close()
+
+	// studio-mini to loft moves the records, then machine.json isn't
+	// written (put back as it was while the move was under way); the next
+	// start asks for cellar.
+	m = NewRecordsModule(RecordsDeps{MachineName: "loft"})
+	m.close()
+	keepName(paths.MachineName(), pinFile{Name: "studio-mini", Renaming: "loft", Earlier: []string{"studio"}})
+	m = NewRecordsModule(RecordsDeps{MachineName: "cellar"})
+	t.Cleanup(m.close)
+	if l := m.Projects.List(); len(l) != 1 || !slices.Equal(l[0].Folders, []string{shop}) {
+		t.Fatalf("after loft (name not kept), then cellar: %+v", l)
+	}
+	if ps, _ := m.Feed.Members("link", "pairs"); !slices.Equal(ps, []string{"k3f9a2@cellar m7q2xd@cellar"}) {
+		t.Fatalf("links: %v", ps)
 	}
 }
 

@@ -14,16 +14,24 @@ type Renamed struct {
 	Spots   int
 }
 
-// Rename moves this machine's own records from its old name to its new
-// one, in one go: every project folder it added under old (old:<folder>)
-// is added again as new:<folder> and the old one removed, every link with
-// an end <id>@old gets <id>@new instead, and every map tile spot/<id>@old
-// becomes spot/<id>@new. Call it with the feed on the machine's new clock
-// (stamps name the new name), before anything else writes. Records other
-// machines added under old are left: they aren't this machine's.
-func Rename(f Feed, old, new string) (Renamed, error) {
+// Rename moves this machine's own records from the names it had (from)
+// to its new one, in one go: every project folder it added under an old
+// name (old:<folder>) is added again as new:<folder> and the old one
+// removed, every link with an end <id>@old gets <id>@new instead, and
+// every map tile spot/<id>@old becomes spot/<id>@new. Call it with the
+// feed on the machine's new clock (stamps name the new name), before
+// anything else writes. Records other machines added under an old name
+// are left: they aren't this machine's. A name with nothing under it is
+// no error, so every name the machine may have had can be given.
+func Rename(f Feed, from []string, new string) (Renamed, error) {
 	var out Renamed
-	if old == "" || new == "" || old == new {
+	olds := map[string]bool{}
+	for _, o := range from {
+		if o != "" && o != new {
+			olds[o] = true
+		}
+	}
+	if new == "" || len(olds) == 0 {
 		return out, nil
 	}
 	var ops []feed.Op
@@ -51,8 +59,13 @@ func Rename(f Feed, old, new string) (Renamed, error) {
 			return out, err
 		}
 		for _, m := range ms {
-			folder, ok := strings.CutPrefix(m.Elem, old+":")
-			if !ok || folder == "" || !slices.Contains(m.By, old) {
+			old, folder, ok := strings.Cut(m.Elem, ":")
+			if !ok || !olds[old] || folder == "" || !slices.Contains(m.By, old) {
+				continue
+			}
+			if has(ms, folderElem(new, folder)) {
+				ops = append(ops, feed.RemoveOp(CollProjects, key, m.Elem))
+				out.Folders++
 				continue
 			}
 			ops = append(ops,
@@ -64,7 +77,7 @@ func Rename(f Feed, old, new string) (Renamed, error) {
 
 	// Links.
 	move := func(id string) (string, bool) {
-		if a, ok := strings.CutSuffix(id, "@"+old); ok {
+		if a, m, ok := strings.Cut(id, "@"); ok && olds[m] {
 			return a + "@" + new, true
 		}
 		return id, false

@@ -2,7 +2,6 @@ package feeddb_test
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"strings"
@@ -60,11 +59,10 @@ func TestRolledBackCopyStillDelivers(t *testing.T) {
 	}
 }
 
-// attic leaves (both forget each other) and joins again later with its
-// old feed.db, after studio collected a tombstone. Its old copy, pushed
-// before it has studio's, is refused whole (ErrBehind): nothing kept,
-// nothing dropped. Leaving empties attic's feed (Leave resets it), so once
-// it has rejoined the deleted key doesn't come back.
+// attic leaves (both forget each other) and joins again later, after
+// studio deleted a key and collected the tombstone. Leaving empties
+// attic's feed (Leave resets it), so its old value of the key isn't there
+// to come back when it rejoins.
 func TestRejoinWithOldCopyDoesNotResurrect(t *testing.T) {
 	a, b := newMachine(t, "studio"), newMachine(t, "attic")
 	must(t, a.f.Put("link", "x", true))
@@ -77,16 +75,9 @@ func TestRejoinWithOldCopyDoesNotResurrect(t *testing.T) {
 	if n, err := a.f.Collect(nil); err != nil || n != 1 {
 		t.Fatalf("collect %d %v", n, err)
 	}
-	old, _ := b.f.Next("studio")
-	if _, err := a.f.Apply("attic", old); !errors.Is(err, feed.ErrBehind) {
-		t.Fatalf("attic's old copy, before it has studio's: %v, want ErrBehind", err)
-	}
-	if got := list(t, a, "link"); len(got) != 0 {
-		t.Fatalf("studio kept part of a refused batch: %v", got)
-	}
 	must(t, b.f.Reset(feed.ResetLeft)) // attic left: Leave empties its feed
+	send(t, b, a)                      // rejoined: attic pushes first
 	send(t, a, b)
-	send(t, b, a)
 	for _, m := range []*machine{a, b} {
 		if got := list(t, m, "link"); len(got) != 0 {
 			t.Fatalf("%s: a key deleted and collected came back: %v", m.name, got)
@@ -191,10 +182,9 @@ func TestEntryFromAPeerThatHasTheTombstonesIsKept(t *testing.T) {
 }
 
 // Two machines, each used alone for months; studio collected a tombstone.
-// attic joins studio and pushes first, before it has studio's copy: the
-// batch is refused whole (ErrBehind) and nothing of it is kept or marked
-// as had. studio's push brings attic studio's copy; attic's next push goes
-// through, and attic's own older project is on both.
+// attic joins studio and pushes first, before it has studio's copy: it is
+// taken in, nothing waits on anything, and attic's own older project ends
+// up on both.
 func TestJoinersOlderDataIsKept(t *testing.T) {
 	a, b := newMachine(t, "studio"), newMachine(t, "attic")
 	must(t, b.f.Put("project", "old", "attic's"))
@@ -206,12 +196,8 @@ func TestJoinersOlderDataIsKept(t *testing.T) {
 	if n, _ := a.f.Collect(nil); n != 1 {
 		t.Fatalf("collected %d", n)
 	}
-	first, _ := b.f.Next("studio") // attic joined; its push goes first
-	if _, err := a.f.Apply("attic", first); !errors.Is(err, feed.ErrBehind) {
-		t.Fatalf("attic's first push, before it has studio's copy: %v, want ErrBehind", err)
-	}
+	send(t, b, a) // attic joined; its push goes first
 	send(t, a, b)
-	send(t, b, a)
 	for _, m := range []*machine{a, b} {
 		if _, ok := list(t, m, "project")["old"]; !ok {
 			t.Fatalf("%s: %v: the joiner's own older project was lost", m.name, list(t, m, "project"))

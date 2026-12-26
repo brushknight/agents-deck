@@ -64,13 +64,6 @@ var (
 	// drag this machine's clock along for good, so the feed pauses for
 	// the sender until real time catches up.
 	ErrClockAhead = errors.New("feed: a batch with timestamps too far ahead of this machine's clock")
-	// ErrBehind: the sender doesn't yet have every tombstone collected
-	// here (Batch.Have is short of HorizonSeq). Its entries may include
-	// values deleted and collected here, so nothing is kept; but they may
-	// as well be its own writes, so nothing is dropped either: it sends
-	// the batch again once it has this machine's copy (this machine's own
-	// push brings it), and last writer wins settles the rest. Retry soon.
-	ErrBehind = errors.New("feed: the sender doesn't have this machine's copy yet: send again once it does")
 	// ErrRetired: the batch is from a copy of the feed of a machine that
 	// was forgotten here (it left, or was removed). Its entries may bring
 	// back what was deleted since, so they are never taken in; it resets
@@ -113,6 +106,13 @@ type Service struct {
 	// gate keeps readers out while Reset empties the feed and its OnReset
 	// hooks write back what they carry. Lock order: mu, then gate.
 	gate sync.RWMutex
+
+	// phaseMu guards phase and resetter: where a Reset is, and the
+	// goroutine running it (and its hooks). Taken alone, never held while
+	// taking another lock.
+	phaseMu  sync.Mutex
+	phase    resetPhase
+	resetter uint64
 }
 
 // New opens the feed kept in repo, on this machine's clock clk, reading
@@ -185,7 +185,8 @@ const (
 // is about to. It runs while writes to the feed wait (a write here, or a
 // batch from another machine), so what it reads (Get, List, Members) is
 // the feed as it is emptied: the place to take what an OnReset hook
-// carries into the new copy. It must not write to the feed. Every hook
+// carries into the new copy. It must not change the feed: a write, a
+// batch, Collect or Forget from it returns ErrInResetHook. Every hook
 // added is told, in the order added. Add them before the feed is used.
 func (s *Service) OnBeforeReset(fn func(why ResetReason)) {
 	s.mu.Lock()
@@ -196,8 +197,10 @@ func (s *Service) OnBeforeReset(fn func(why ResetReason)) {
 // OnReset adds a hook told, after Reset emptied the feed, why. It runs
 // while readers (Get, List, Members) wait, so none sees the empty feed
 // before every OnReset hook has written back what it carries (Put, Add);
-// writes don't wait. It must not read the feed: what it needs comes from
-// an OnBeforeReset hook. Every hook added is told, in the order added.
+// writes don't wait, and don't tell OnChange (Reset does, once, after).
+// It must not read the feed: Get, List and Members from it return
+// ErrInResetHook; what it needs comes from an OnBeforeReset hook. Neither
+// hook may call Reset. Every hook added is told, in the order added.
 // Add them before the feed is used.
 func (s *Service) OnReset(fn func(why ResetReason)) {
 	s.mu.Lock()
@@ -212,13 +215,18 @@ func (s *Service) OnReset(fn func(why ResetReason)) {
 //
 // In order: the OnBeforeReset hooks, with writes waiting; then, with
 // readers waiting too, the feed is emptied; writes go on again and the
-// OnReset hooks run, readers still waiting; then readers go on, and
-// OnChange is told with no collections: everything may have changed.
+// OnReset hooks run, readers still waiting and OnChange not told; then
+// readers go on, and OnChange is told once with no collections:
+// everything may have changed.
 func (s *Service) Reset(why ResetReason) error {
+	if err := s.inHook(notResetting, resetInReset); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	before := append([]func(ResetReason){}, s.beforeResets...)
 	after := append([]func(ResetReason){}, s.resets...)
 	fns := s.changed
+	s.setPhase(beforeReset)
 	for _, h := range before {
 		h(why)
 	}
@@ -227,6 +235,7 @@ func (s *Service) Reset(why ResetReason) error {
 	if err == nil {
 		s.reported = nil
 	}
+	s.setPhase(afterReset)
 	s.mu.Unlock()
 	if err == nil {
 		for _, h := range after {
@@ -234,9 +243,12 @@ func (s *Service) Reset(why ResetReason) error {
 		}
 	}
 	s.gate.Unlock()
+	s.setPhase(notResetting)
 	if err != nil {
 		return err
 	}
+	// The hooks' writes didn't tell OnChange (a listener that reads would
+	// have waited on the gate held for them): this covers them.
 	for _, fn := range fns {
 		fn(nil)
 	}
@@ -284,6 +296,9 @@ func (s *Service) Delete(collection, key string) error {
 // Get reads the register (collection, key) into out. found is false when
 // there is none, or it was deleted.
 func (s *Service) Get(collection, key string, out any) (found bool, err error) {
+	if err := s.inHook(afterReset, readInOnReset); err != nil {
+		return false, err
+	}
 	s.gate.RLock()
 	defer s.gate.RUnlock()
 	e, ok, err := s.repo.Register(collection, key)
@@ -295,6 +310,9 @@ func (s *Service) Get(collection, key string, out any) (found bool, err error) {
 
 // List is every live register of a collection: key to value (JSON).
 func (s *Service) List(collection string) (map[string]json.RawMessage, error) {
+	if err := s.inHook(afterReset, readInOnReset); err != nil {
+		return nil, err
+	}
 	s.gate.RLock()
 	defer s.gate.RUnlock()
 	es, err := s.repo.Registers(collection)
@@ -340,6 +358,9 @@ func (s *Service) Remove(collection, key, elem string) error {
 
 // Members is the elements of the set (collection, key).
 func (s *Service) Members(collection, key string) ([]string, error) {
+	if err := s.inHook(afterReset, readInOnReset); err != nil {
+		return nil, err
+	}
 	s.gate.RLock()
 	defer s.gate.RUnlock()
 	adds, err := s.repo.Adds(collection, key)
@@ -360,6 +381,9 @@ type Member struct {
 // record that only one machine may write (a machine's own folder in a
 // project) counts an element only when that machine added it.
 func (s *Service) MembersBy(collection, key string) ([]Member, error) {
+	if err := s.inHook(afterReset, readInOnReset); err != nil {
+		return nil, err
+	}
 	s.gate.RLock()
 	defer s.gate.RUnlock()
 	adds, err := s.repo.Adds(collection, key)
@@ -468,9 +492,21 @@ func (s *Service) Do(ops ...Op) error {
 	})
 }
 
+// notify is OnChange, or nil while a Reset's OnReset hooks run: Reset
+// tells it once they are done. Call with mu held.
+func (s *Service) notify() []func([]string) {
+	if p, _ := s.resetting(); p == afterReset {
+		return nil
+	}
+	return s.changed
+}
+
 // write keeps the entries build returns, under the lock, and tells
 // OnChange.
 func (s *Service) write(build func() ([]replica.Entry, error)) error {
+	if err := s.inHook(beforeReset, writeInBefore); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	es, err := build()
 	if err == nil {
@@ -484,7 +520,7 @@ func (s *Service) write(build func() ([]replica.Entry, error)) error {
 	if err == nil && len(es) > 0 {
 		n, err = s.repo.Merge(es, nil)
 	}
-	fns := s.changed
+	fns := s.notify()
 	s.mu.Unlock()
 	if err == nil && n > 0 {
 		tell(fns, es)
@@ -589,6 +625,9 @@ func (s *Service) Apply(peer string, b Batch) (have int64, err error) {
 	if b.Upto < b.From {
 		return 0, fmt.Errorf("%w: up to %d, from %d", ErrBadBatch, b.Upto, b.From)
 	}
+	if err := s.inHook(beforeReset, writeInBefore); err != nil {
+		return 0, err
+	}
 	s.mu.Lock()
 	if retired, err := s.repo.Retired(b.Epoch); err != nil || retired {
 		s.mu.Unlock()
@@ -635,25 +674,12 @@ func (s *Service) Apply(peer string, b Batch) (have int64, err error) {
 		s.reported = map[string]int64{}
 	}
 	s.reported[peer] = has
-	// Entries from a sender that doesn't have every tombstone collected
-	// here may be values deleted since: the batch waits (ErrBehind) until
-	// it has this machine's copy past the newest collected tombstone.
-	horizonSeq, err := s.repo.HorizonSeq()
-	if err != nil {
-		s.mu.Unlock()
-		return 0, err
-	}
-	behind := len(b.Entries) > 0 && horizonSeq > 0 && (b.HaveEpoch != own || b.Have < horizonSeq)
 	if epoch != b.Epoch {
 		seq = 0
 	}
 	if b.From != 0 && b.From != seq {
 		s.mu.Unlock()
 		return seq, nil
-	}
-	if behind {
-		s.mu.Unlock()
-		return seq, ErrBehind
 	}
 	var latest clock.Timestamp
 	for _, e := range b.Entries {
@@ -672,7 +698,7 @@ func (s *Service) Apply(peer string, b Batch) (have int64, err error) {
 		}
 	}
 	n, err := s.repo.Merge(b.Entries, &repository.FeedSource{Peer: peer, Epoch: b.Epoch, Seq: b.Upto})
-	fns := s.changed
+	fns := s.notify()
 	s.mu.Unlock()
 	if err != nil {
 		return seq, err
@@ -688,6 +714,9 @@ func (s *Service) Apply(peer string, b Batch) (have int64, err error) {
 // that never confirmed anything holds every tombstone back. It returns how
 // many went.
 func (s *Service) Collect(members []string) (int, error) {
+	if err := s.inHook(beforeReset, writeInBefore); err != nil {
+		return 0, err
+	}
 	acked, err := s.repo.Acked()
 	if err != nil {
 		return 0, err
@@ -711,6 +740,9 @@ func (s *Service) Collect(members []string) (int, error) {
 // Forget drops what is known of a machine that left the workspace, so it
 // no longer holds tombstones back.
 func (s *Service) Forget(peer string) error {
+	if err := s.inHook(beforeReset, writeInBefore); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	delete(s.reported, peer)
 	s.mu.Unlock()

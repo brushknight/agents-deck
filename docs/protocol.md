@@ -749,7 +749,7 @@ are in `audit.log` (`"action": "join"`, `"remove"`).
 | GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint", "clock": {"wall", "logical", "node"}, "wall"}`: `clock` is the machine's hybrid logical clock, `wall` its wall clock (Unix milliseconds); both absent from a machine on 0.8.0 or older (see "Clocks") |
 | POST | `/node/v1/leave` | nodes | `{"why"}`: the caller forgot this machine, because it `"removed"` it or `"left"` (none from 0.8.0 or older); it is forgotten here too, and when removed, this machine's shared feed starts empty |
 | POST | `/node/v1/index` | nodes | `{"epoch", "from", "seq", "full", "agents", "removed"}`: the sender's agents (see "Every agent, every machine"); answers `{"epoch", "seq"}`, the seq this machine has |
-| POST | `/node/v1/feed` | nodes | `{"epoch", "from", "seq", "haveEpoch", "have", "entries": [{"kind", "coll", "key", "elem", "ts", "value", "deleted", "removed"}]}`: a batch of the sender's shared feed, at most 200 entries and about 8 MiB, sent without HTML escapes (see "The shared feed"); a value's 64 KiB counts `\u003c` and the like as the one character they stand for; `haveEpoch` and `have` say what the sender has of this machine's feed. Answers `{"epoch", "seq"}`, the seq of the sender's copy this machine has everything up to. `409` while the sender's clock readings are more than 5 minutes ahead of this machine's clock; `425` while the sender doesn't yet have this machine's copy past the newest tombstone dropped here (send again soon: this machine's own push brings it); `410` for a copy from before the sender left this workspace (the sender then starts its feed empty); `400` for a batch this version can't read; nothing is kept on any of them. `404` from a machine that keeps no feed |
+| POST | `/node/v1/feed` | nodes | `{"epoch", "from", "seq", "haveEpoch", "have", "entries": [{"kind", "coll", "key", "elem", "ts", "value", "deleted", "removed"}]}`: a batch of the sender's shared feed, at most 200 entries and about 8 MiB, sent without HTML escapes (see "The shared feed"); a value's 64 KiB counts `\u003c` and the like as the one character they stand for; `haveEpoch` and `have` say what the sender has of this machine's feed. Answers `{"epoch", "seq"}`, the seq of the sender's copy this machine has everything up to. `409` while the sender's clock readings are more than 5 minutes ahead of this machine's clock; `410` for a copy from before the sender left this workspace (the sender then starts its feed empty); `400` for a batch this version can't read; nothing is kept on any of them. `404` from a machine that keeps no feed |
 | POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "scope", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs at most once however it came. `503` when this machine can't read or keep the keys now: the call didn't run, and the sender keeps it in its outbox; `403` when the sending machine was removed or revoked here |
 | POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch (and a batch still under way when the machine is removed or revoked is cut within a second, see Revoking) |
 
@@ -823,18 +823,18 @@ again. Entries go as they are, and merging them is order-free
 and idempotent, so a machine passes on what it took in from a third one: two machines that can't
 reach each other still end up the same through a third. A tombstone is dropped once every machine of
 the workspace has confirmed it and it is at least 30 days old; a machine out of reach holds
-tombstones back until it returns or is removed. After that, a batch from a machine that doesn't yet
-have every tombstone dropped here is answered `425` and nothing of it is kept (it may hold values
-deleted since, or its own writes): it sends it again once this machine's push has brought it this
-copy, and the later write wins. A machine that joins a workspace keeps its feed, and it merges into
-the workspace's: any machine may be the one that joins. A machine's feed starts empty when it leaves
-a workspace or is removed from one, so nothing deleted meanwhile comes back when it joins again. A
-copy from before a machine left is refused (`410`), and a machine that gets `410` (removed while out
-of reach) starts its feed empty and is sent everything again; its writes not yet delivered to any
-machine are lost. While a machine's clock
+tombstones back until it returns or is removed. A machine that joins a workspace keeps its feed, and
+it merges into the workspace's: any machine may be the one that joins, and every batch is taken in as
+it comes. Three things keep a deleted value from coming back after its tombstone is dropped: a
+machine's feed starts empty when it leaves a workspace or is removed from one; a copy from before a
+machine left is refused (`410`), and a machine that gets `410` (removed while out of reach) starts
+its feed empty and is sent everything again, losing its writes not yet delivered to any machine; and
+members hold tombstones back while any of them hasn't confirmed them. The one case left, a machine
+removed while out of reach that then joins another workspace with its old feed, is refused by the
+join itself: it still lists its old members and is told to leave first. While a machine's clock
 readings are more than 5 minutes ahead of this machine's clock, the feed pauses both ways for it
 (`409`, a line in the log once), so its clock can't drag this one along. A machine that answers
-`404` keeps no feed and is skipped until it reconnects; a `425` is tried again soon; any other
+`404` keeps no feed and is skipped until it reconnects; any other
 refusal holds the feed for that machine for a minute. The feed is only on `/node/v1`, so it needs a node certificate like every other
 call between machines. Every deck keeps
 one, in a workspace or not (a demo deck doesn't). When its feed starts empty because it left a
@@ -856,7 +856,8 @@ name is in every record (its folders, agents and tiles), so it is kept in `machi
 folder from the first start with a feed; a host name that changes by itself doesn't rename the
 machine, `machineName` in `config.json` does: at the next start, this machine's project folders,
 its links and its map tiles move to the new name on the feed, in one change, before anything else
-is written (if that fails, the next start tries again). What other machines wrote under the old
+is written (if that fails, the next start tries again; `machine.json` keeps the rename begun and
+every earlier name, so a move whose new name wasn't kept is finished at the next start). What other machines wrote under the old
 name stays theirs. A
 project's folders are kept per machine (`elsewhere` in `/admin/v1/projects`); its name, tool,
 account, hat and tags are the same everywhere. A folder counts only when the machine it is on wrote
