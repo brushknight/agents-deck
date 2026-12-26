@@ -27,6 +27,9 @@ type Host struct {
 	// Separate: AGENTSTERM_HOME points at a data folder of its own (a test
 	// instance). The login item is the main deck's, so it is left alone.
 	Separate bool
+	// TestKeys is the folder a test deck keeps its keys in, in files
+	// instead of the login Keychain ("" for every other deck).
+	TestKeys string
 	AwayWord string // what screens call a machine that can't be reached
 }
 

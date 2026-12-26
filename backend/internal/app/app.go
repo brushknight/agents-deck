@@ -28,7 +28,6 @@ import (
 	"encoding/json"
 	"log"
 	"os"
-	"path/filepath"
 	"syscall"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
@@ -37,7 +36,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testguard"
 )
 
 // Config is what `agentctl serve` hands the app: its flags, config.json as
@@ -87,12 +85,12 @@ func (c Config) keystore() pki.Keystore {
 	if c.Keystore != nil {
 		return c.Keystore
 	}
-	if testguard.On() && paths.Separate() {
-		// A deck a test started, in a data folder of its own (the
-		// two-machine harness, backend/test/e2e): its keys stay in that
+	if dir := paths.TestDeckKeys(); dir != "" {
+		// A deck a test made, in a data folder of its own (the
+		// end-to-end tests, backend/test/e2e): its keys stay in that
 		// folder. The guard keeps tests off the login Keychain, and a
 		// device listener needs the CA's key.
-		return pki.FileKeystore{Dir: filepath.Join(paths.Data(), "keys")}
+		return pki.FileKeystore{Dir: dir}
 	}
 	return pki.DefaultKeystore(paths.Data())
 }
@@ -119,6 +117,9 @@ type App struct {
 // saved, as on a stop.
 func New(cfg Config) (*App, error) {
 	a := &App{cfg: cfg}
+	if dir := paths.TestDeckKeys(); dir != "" && cfg.Keystore == nil {
+		log.Printf("keys: files in %s (test deck)", dir)
+	}
 	a.begin()
 	wired := false
 	defer func() { // a wiring error or panic stops what was built so far
