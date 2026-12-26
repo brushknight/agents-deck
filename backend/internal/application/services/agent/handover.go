@@ -114,7 +114,7 @@ func (m *Moves) now() time.Time {
 	if p := m.parts(); p.Now != nil {
 		return p.Now()
 	}
-	return time.Now()
+	return time.Time{} // no clock: an export is readable until it is done
 }
 
 // Export: the agent leaves this machine (move/export).
@@ -175,7 +175,7 @@ func (m *Moves) Read(_ context.Context, c agenthandover.ReadCommand) (Chunk, err
 	m.mu.Lock()
 	x, ok := m.exported[c.AgentID]
 	m.mu.Unlock()
-	if !ok || m.now().After(x.until) {
+	if now := m.now(); !ok || !now.IsZero() && now.After(x.until) {
 		return Chunk{}, apperrors.Refuse(409, "this agent isn't being moved now")
 	}
 	if c.File < 0 || c.File >= len(x.files) {
