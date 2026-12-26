@@ -825,23 +825,28 @@ record:
    did: tells X, then forgets it. A member out of reach gets it with the list when it is back.
 3. The removal wins over every older record for X, so a member that hasn't heard yet can't bring X
    back with its copy, and X's own record never undoes it. Tokens to join X, or for X to join a
-   member, are dropped; a join with one is refused.
+   member, are dropped; a join with one is refused, and so is an introduction of X. A join of X that
+   was under way when the removal came is refused at its last step (`/node/v1/join/finish` answers
+   `409`) and X is forgotten there.
 4. X takes its own removal like any record, then leaves: it tells every machine it is still linked
    with, forgets them all, and keeps only its own removal in `members.json`.
 5. When X was out of reach, every member refuses its certificate when it is back. X then asks them,
    without a certificate: `POST /node/v1/removed {"name", "ca", "at", "proof"}`, where `proof` is X's
    CA key's signature over its name, the asked machine's name and `at` (Unix milliseconds, within 5
    minutes of the asked machine's clock). A member answers `{"removal"}` with the removal of that name
-   and CA, or, when it left itself, its own removal; else `404`. X checks the record as in step 2
+   and CA, or, when it left itself, its own removal, but only to a machine it was linked with when it
+   left (it keeps their CA fingerprints in `left.json` until it joins again); else `404`. X checks the record as in step 2
    before it acts, and asks each member at most once every 5 minutes.
 
 `agentctl machines leave` writes this machine's own removal, sends it to every machine it is linked
 with, and forgets them; the members pass it on with the list, so one out of reach hears it from the
 others. A machine that left answers members that still try to reach it with its own removal (step 5).
 
-A removed name comes back only with a fresh join: a join with a code writes a new record, newer than
-the removal, so it wins on every member. Each member keeps a removal for 90 days and at most 64 of
-them, the oldest going first; a member out of reach for longer misses it. Removals are in the audit
+A removed name comes back only with a fresh join: a join with a code writes a new record marked
+`"fresh": true`, newer than the removal, so it wins on every member. A newer record without the mark
+(say, one a member wrote when it introduced X after a token join) loses to the removal. Each member
+keeps a removal for 90 days and at most 64 of them, the oldest going first (a removal older than all
+64 kept is the one dropped); a member out of reach for longer misses it. Removals are in the audit
 log (`"action": "remove"`, and `"removed"` on the removed machine).
 
 The statements a CA key signs (a member record or removal, a token's proof, a removed machine's
@@ -857,7 +862,7 @@ kind.
 | GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint", "clock": {"wall", "logical", "node"}, "wall", "addresses"}`: `clock` is the machine's hybrid logical clock, `wall` its wall clock (Unix milliseconds) (see "Clocks"); `addresses` where it listens for other machines, `"host:port"` each (see "Addresses"); all three absent from a machine on 0.8.0 or older |
 | POST | `/node/v1/leave` | nodes | `{"why": "removed" \| "left"}`: the caller forgot this machine; it is forgotten here too (a removal of this machine comes on `/node/v1/members` first, see "Removal and leaving") |
 | POST | `/node/v1/removed` | anyone, with its CA's signature | `{"name", "ca", "at", "proof"}`: a machine this one no longer lets in asks whether it was removed; answers `{"removal"}` or `404`, `401` for a proof that doesn't check (see "Removal and leaving") |
-| POST | `/node/v1/members` | nodes | `{"members": [{"name", "caFingerprint", "ca", "addresses", "removed", "addedBy", "added", "sig"}], "digest"}`: the sender's member list; every record this machine can check is merged; answers `{"digest"}`, this machine's after the merge (see "Members and introductions") |
+| POST | `/node/v1/members` | nodes | `{"members": [{"name", "caFingerprint", "ca", "addresses", "removed", "fresh", "addedBy", "added", "sig"}], "digest"}`: the sender's member list; every record this machine can check is merged; answers `{"digest"}`, this machine's after the merge (see "Members and introductions") |
 | POST | `/node/v1/index` | nodes | `{"epoch", "from", "seq", "full", "agents", "removed"}`: the sender's agents (see "Every agent, every machine"); answers `{"epoch", "seq"}`, the seq this machine has |
 | POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "scope", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs at most once however it came. `503` when this machine can't read or keep the keys now: the call didn't run, and the sender keeps it in its outbox; `403` when the sending machine was removed or revoked here |
 | POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch (and a batch still under way when the machine is removed or revoked is cut within a second, see Revoking). A call with the path `/node/v1/introduce` or `/node/v1/introduced` is an introduction, run by the receiving machine itself for a sender with `admin` scope (see "Members and introductions"), never by its `/v1` API; it runs again when sent again, and its answer isn't kept |
