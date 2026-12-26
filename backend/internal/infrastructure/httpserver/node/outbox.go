@@ -4,8 +4,9 @@ package node
 // then go out in order, one key each. Grigorii (decided): everything is sent,
 // no review step. The receiving machine remembers each key it ran, so a call
 // sent twice (the connection dropped before the answer came back) runs once,
-// and the second time gets the first answer. Which calls use it comes later
-// (PR 5); this moves opaque calls.
+// and the second time gets the first answer. Which calls may wait here is
+// the away rule's to say (domain/machine.MayWait); a call waits 24 h at most
+// (dropExpired). This moves opaque calls.
 //
 // On disk, under the data folder:
 //
@@ -33,6 +34,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+	machinerule "github.com/brushknight/agents-deck/backend/internal/domain/machine"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
@@ -133,7 +135,30 @@ func (m *Manager) waiting(dir string) []machines.Call {
 func (m *Manager) Waiting(machine string) []machines.Call {
 	m.omu.Lock()
 	defer m.omu.Unlock()
+	m.dropExpired(machine)
 	return m.waiting(m.outboxDir(machine))
+}
+
+// dropExpired takes out the calls that waited longer than the away rule's
+// limit (domain/machine.WaitLimit, 24 h), unsent. Each gets an answer under
+// its key, as if the other machine had said 504, so the caller can still
+// read what became of it (agentctl machines waiting). It runs whenever the
+// outbox is read or delivered, so a call never goes out late, even after a
+// restart. omu held.
+func (m *Manager) dropExpired(machine string) {
+	dir := m.outboxDir(machine)
+	now := m.clock()
+	for _, c := range m.waiting(dir) {
+		if now.Sub(c.At) <= machinerule.WaitLimit || m.inflight[machine][c.Key] {
+			continue
+		}
+		b, _ := json.Marshal(map[string]string{"error": machine + " was out of reach for 24 h, so this call was not sent"})
+		_ = os.MkdirAll(filepath.Join(dir, "results"), 0o700)
+		_ = writeJSONFile(filepath.Join(dir, "results", c.Key+".json"), machines.Answer{Key: c.Key, Code: http.StatusGatewayTimeout, Body: b, At: now.UTC()})
+		if os.Remove(filepath.Join(dir, fmt.Sprintf("%012d.json", c.Seq))) == nil {
+			log.Printf("node: a call for %s waited 24 h and was dropped, unsent: %s %s, key %s", machine, c.Method, c.Path, c.Key)
+		}
+	}
 }
 
 // Pending is how many calls wait for a machine.
@@ -186,6 +211,7 @@ func (m *Manager) Result(machine, key string) (machines.Answer, bool) {
 func (m *Manager) deliver(ctx context.Context, name string) {
 	for ctx.Err() == nil {
 		m.omu.Lock()
+		m.dropExpired(name)
 		calls := m.waiting(m.outboxDir(name))
 		if len(calls) > DeliverBatch {
 			calls = calls[:DeliverBatch]
@@ -347,15 +373,18 @@ func (m *Manager) unsure(key string) machines.Answer {
 }
 
 // Forward runs a call on another machine: now, over this machine's dial,
-// when it is reachable; else (or when the live call doesn't get through) it
-// waits in the outbox, with the same key so it can't run twice. queued is
-// the waiting call (and its place in line) when it didn't run now.
-func (m *Manager) Forward(ctx context.Context, machine string, call machines.Call) (a machines.Answer, queued *machines.Call, position int, err error) {
+// when it is reachable. When it isn't (or the live call doesn't get
+// through), a call that may wait (the away rule, domain/machine.MayWait)
+// waits in the outbox, with the same key so it can't run twice; queued is
+// the waiting call and its place in line. One that may not wait is not
+// kept: *machines.OutOfReach, with since when.
+func (m *Manager) Forward(ctx context.Context, machine string, call machines.Call, wait bool) (a machines.Answer, queued *machines.Call, position int, err error) {
 	k := make([]byte, 8)
 	if _, err := rand.Read(k); err != nil {
 		return machines.Answer{}, nil, 0, err
 	}
 	call.Key = hex.EncodeToString(k)
+	tried := false // the call went out live: it may have run there
 	if m.reachable(machine) {
 		c, x, err := m.linkClient(machine)
 		if err == nil {
@@ -366,16 +395,28 @@ func (m *Manager) Forward(ctx context.Context, machine string, call machines.Cal
 			if err == nil {
 				return a, nil, 0, nil
 			}
+			tried = true
 		}
 	}
-	if call.Method == http.MethodGet { // reading waits for nobody
-		return machines.Answer{}, nil, 0, fmt.Errorf("%s is %s", machine, AwayWord)
+	if !wait {
+		return machines.Answer{}, nil, 0, &machines.OutOfReach{Machine: machine, Since: m.awaySince(machine), NoAnswer: tried}
 	}
 	c, err := m.enqueue(machine, call)
 	if err != nil {
 		return machines.Answer{}, nil, 0, err
 	}
 	return machines.Answer{}, &c, m.Pending(machine), nil
+}
+
+// awaySince is when this machine last reached name, while it can't; zero
+// while it can.
+func (m *Manager) awaySince(name string) time.Time {
+	m.lmu.Lock()
+	defer m.lmu.Unlock()
+	if p := m.peer(name); !p.reachable {
+		return p.awaySince
+	}
+	return time.Time{}
 }
 
 func (m *Manager) seenPath(from string) string {

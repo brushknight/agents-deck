@@ -121,13 +121,19 @@ func TestIndexSingleMachineUnchanged(t *testing.T) {
 }
 
 // Acting on another machine's agent goes to that machine: with no link up
-// (nothing running here), it waits in the outbox.
+// (nothing running here), a call that may wait waits in the outbox, and one
+// that may not is refused, with no time it went away (none is known yet).
 func TestRemoteAgentActionWaits(t *testing.T) {
 	_, b, _, _, _ := pair(t)
 	w := httptest.NewRecorder()
-	b.s.UnixHandler(nil).ServeHTTP(w, httptest.NewRequest("POST", "/v1/agents/k3f9a2@s/interrupt", nil))
+	b.s.UnixHandler(nil).ServeHTTP(w, httptest.NewRequest("POST", "/v1/agents/k3f9a2@s/dismiss", nil))
 	if w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"waiting":"studio"`) {
-		t.Fatalf("%d %s", w.Code, w.Body)
+		t.Fatalf("dismiss: %d %s", w.Code, w.Body)
+	}
+	w = httptest.NewRecorder()
+	b.s.UnixHandler(nil).ServeHTTP(w, httptest.NewRequest("POST", "/v1/agents/k3f9a2@s/interrupt", nil))
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), `studio is out of reach, so the interrupt was not sent`) {
+		t.Fatalf("interrupt: %d %s", w.Code, w.Body)
 	}
 }
 

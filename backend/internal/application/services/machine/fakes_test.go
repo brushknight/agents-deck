@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentdismiss"
@@ -20,8 +21,9 @@ import (
 // fakeMachines is a workspace of one other machine, attic (tag a), that
 // answers or keeps what it is sent.
 type fakeMachines struct {
-	away  bool  // attic can't be reached: a change waits, a read fails
-	fail  error // the outbox can't keep the call either
+	away  bool      // attic can't be reached: a call that may wait waits, the rest fail
+	since time.Time // since when, while away
+	fail  error     // the outbox can't keep the call either
 	sent  []machines.Call
 	reply machines.Answer
 }
@@ -40,7 +42,7 @@ func (f *fakeMachines) RemoteOwner(id string) (string, string, bool) {
 	return "attic", local, true
 }
 
-func (f *fakeMachines) Forward(_ context.Context, machine string, c machines.Call) (machines.Answer, *machines.Call, int, error) {
+func (f *fakeMachines) Forward(_ context.Context, machine string, c machines.Call, wait bool) (machines.Answer, *machines.Call, int, error) {
 	if machine != "attic" {
 		return machines.Answer{}, nil, 0, errors.New("no such machine")
 	}
@@ -53,8 +55,8 @@ func (f *fakeMachines) Forward(_ context.Context, machine string, c machines.Cal
 		a := f.reply
 		a.Key = c.Key
 		return a, nil, 0, nil
-	case c.Method == "GET":
-		return machines.Answer{}, nil, 0, errors.New("attic is out of reach")
+	case !wait:
+		return machines.Answer{}, nil, 0, &machines.OutOfReach{Machine: "attic", Since: f.since}
 	}
 	return machines.Answer{}, &c, len(f.sent), nil
 }

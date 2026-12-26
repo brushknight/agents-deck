@@ -756,7 +756,8 @@ closed. Reconnecting waits 1 second, doubling up to 60. Nothing on
 a machine waits for the link: its own agents, screens and API go on as before.
 
 **The outbox.** A call for another machine waits on disk (`outbox/<machine>/` in the data folder, in
-order, a key each) until that machine is reachable, then goes out, oldest first, in batches of 50 over
+order, a key each) until that machine is reachable (24 hours at most, see "When that machine is out of
+reach"), then goes out, oldest first, in batches of 50 over
 `POST /node/v1/outbox`. Calls survive a restart; a call can be taken back until it goes. The other
 machine runs each call at most once: it keeps a call's key on disk before the call runs and its
 answer after (for 7 days), so a call sent again after a dropped connection gets its first answer. A
@@ -787,13 +788,25 @@ admin`). When the reason is the machine, not who asked, the `403` says so and wh
 older than 0.8.0 is told to update agents deck there, and a machine whose own scope is too low is told
 `agentctl devices scope <machine> admin`. The answer comes back as if the agent were here: the same status codes and errors (`409` for
 an answer to a question that has moved on). A rank or project change runs the edit rule here, where
-the calling agent is known, before it is sent. When that machine is
-out of reach, the call waits in this machine's outbox and the caller gets `202 {"waiting": "<machine>",
-"position": 2, "key": "…"}` (an MCP tool says `waiting: <machine> is out of reach, …`, never that it
-was done); it goes out in order when the machine is back, and its answer is kept
-under its key (`agentctl machines waiting` lists waiting calls and recent answers; `agentctl machines
-cancel <key>` takes one back before it goes). Reading (`GET`) never waits: `503` while the machine is
-out of reach. Both machines' audit logs record the call and who asked (`<caller>@<machine>`).
+the calling agent is known, before it is sent.
+
+**When that machine is out of reach.** A call that only makes sense now is refused at once: an
+answer (the question may be gone by the time the machine is back), an interrupt, and a prompt in any
+mode but `queue`. The caller gets `503` and words that name the machine and since when, the same on
+the web, `agentctl`, MCP and Deck Link: `{"error": "attic is out of reach since 14:02, so the prompt
+was not sent. Queue it instead (mode queue): it waits up to 24 h and goes in when attic is back"}`
+(the time is the deck's own clock time, with the date when it wasn't today; no time while the
+link hasn't decided yet). When the machine looked
+reachable but didn't answer in time, the words say that it may or may not have gone in, to check the
+agent first. Every other call (a queued prompt, a queue cancel, rank, project, focus, stop) waits in
+this machine's outbox and the caller gets `202 {"waiting": "<machine>", "position": 2, "key": "…"}`
+(an MCP tool says `waiting: <machine> is out of reach, …`, never that it was done); it goes out in
+order when the machine is back, and its answer is kept under its key (`agentctl machines waiting`
+lists waiting calls and recent answers; `agentctl machines cancel <key>` takes one back before it
+goes). A call waits 24 hours at most: after that it is taken out unsent, and its answer is `504`
+`"<machine> was out of reach for 24 h, so this call was not sent"`. Reading (`GET`) never waits:
+`503` while the machine is out of reach. Both machines' audit logs record the call and who asked (`<caller>@<machine>`); a refused
+call is recorded here only (`"status": 503`).
 Only an id the deck makes and one of the API's calls for an agent are sent, without a query (no call
 for an agent reads one): a path with a `?`, `#`, `%`, `..` or an empty part in it, or any other route,
 gets `400 {"error": "bad path"}` and a forward line here (`"detail": "not sent: not a call for an

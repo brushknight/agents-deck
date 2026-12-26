@@ -62,8 +62,21 @@ type Machines interface {
 	// RemoteOwner is the machine an <id>@<tag> agent lives on, and its id
 	// there.
 	RemoteOwner(id string) (machine, localID string, ok bool)
-	// Forward sends c to machine: now when it can be reached (its answer),
-	// else into its outbox (the call waiting, and its place in line). A read
-	// never waits: it fails instead.
-	Forward(ctx context.Context, machine string, c Call) (a Answer, waiting *Call, position int, err error)
+	// Forward sends c to machine: now when it can be reached (its answer).
+	// Else, when wait, into its outbox (the call waiting, and its place in
+	// line); when not, it fails with *OutOfReach and nothing is kept. The
+	// away rule (domain/machine.MayWait) decides wait.
+	Forward(ctx context.Context, machine string, c Call, wait bool) (a Answer, waiting *Call, position int, err error)
 }
+
+// OutOfReach: a call that may not wait was not sent, because Machine can't
+// be reached. Since is when it went out of reach (zero: not known yet).
+// NoAnswer: the link looked up and the call went, but no answer came back
+// in time, so it may have run there.
+type OutOfReach struct {
+	Machine  string
+	Since    time.Time
+	NoAnswer bool
+}
+
+func (e *OutOfReach) Error() string { return e.Machine + " is out of reach" }
