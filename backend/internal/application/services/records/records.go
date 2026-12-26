@@ -157,6 +157,9 @@ func NewWatch(f Feed, p *Projects, l *Links, pos *Positions) *Watch {
 // more (feed.Service.OnChange). No collections (after a reset) is all of
 // them.
 func (w *Watch) changed(collections []string) {
+	if collections == nil && w.projects != nil {
+		w.projects.resetDone() // told after every reset, one that failed too
+	}
 	if collections == nil {
 		collections = []string{CollProjects, CollLinks, CollMap, CollSettings}
 	}

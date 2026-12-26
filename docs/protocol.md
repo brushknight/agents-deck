@@ -855,8 +855,9 @@ name is in every record (its folders, agents and tiles), so it is kept in `machi
 folder from the first start with a feed; a host name that changes by itself doesn't rename the
 machine, `machineName` in `config.json` does: at the next start, this machine's project folders,
 its links and its map tiles move to the new name on the feed, in one change, before anything else
-is written (if that fails, the next start tries again; `machine.json` keeps the rename begun and
-every earlier name, so a move whose new name wasn't kept is finished at the next start). What other machines wrote under the old
+is written (if that fails, the next start tries again; `machine.json` keeps a rename begun and
+the names it moves from until it finished, so a move whose new name wasn't kept is finished at the
+next start; after that only the new name is kept). What other machines wrote under the old
 name stays theirs. A
 project's folders are kept per machine (`elsewhere` in `/admin/v1/projects`); its name, tool,
 account, hat and tags are the same everywhere. A folder counts only when the machine it is on wrote
