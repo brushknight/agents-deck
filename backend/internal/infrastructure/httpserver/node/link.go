@@ -20,6 +20,7 @@ package node
 import (
 	"context"
 	"log"
+	"net"
 	"net/http"
 	"sort"
 	"sync"
@@ -67,6 +68,9 @@ type peer struct {
 	wake                     chan struct{}
 	client                   *http.Client
 	clientCert               string // the certificate client shows (Machine.Cert)
+	// direct is client's dial before dialFallback wrapped it (nil: the
+	// default): the heartbeat's dialAll dials each address with it as it is.
+	direct func(ctx context.Context, network, addr string) (net.Conn, error)
 	// Its wall clock against this machine's, from its last hello (clock.go):
 	// skew is how far ahead it is (negative: behind), known once a hello
 	// carried a clock, skewed while that is worth a warning (clock.Skewed).
@@ -262,7 +266,7 @@ func (m *Manager) beat(ctx context.Context, name string) error {
 		return err
 	}
 	m.lmu.Lock()
-	away := m.tm.away
+	away, direct := m.tm.away, m.peer(name).direct
 	m.lmu.Unlock()
 	var a helloAnswer
 	reach := m.reachable(name)
@@ -270,7 +274,7 @@ func (m *Manager) beat(ctx context.Context, name string) error {
 		a, err = m.helloAt(ctx, c, x.Address, away/2)
 	}
 	if !reach || err != nil {
-		if a, err = m.dialAll(ctx, c, x.dialable(), away/2); err != nil {
+		if a, err = m.dialAll(ctx, c, direct, x.dialable(), away/2); err != nil {
 			return err
 		}
 	}
@@ -311,6 +315,7 @@ func (m *Manager) linkClient(name string) (*http.Client, Machine, error) {
 		}
 		c.Timeout = 0 // each call sets its own deadline
 		if t, ok := c.Transport.(*http.Transport); ok {
+			p.direct = t.DialContext
 			t.DialContext = m.dialFallback(name, t.DialContext) // addresses.go
 		}
 		p.client, p.clientCert = c, x.Cert
