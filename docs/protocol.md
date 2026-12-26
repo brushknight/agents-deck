@@ -756,7 +756,7 @@ are in `audit.log` (`"action": "join"`, `"remove"`).
 | GET | `/node/v1/ca` | anyone | `{"name", "version", "ca"}`: the CA a join is checked against |
 | POST | `/node/v1/join` | anyone with a join code | see above; `401` for an expired, used or wrong code |
 | POST | `/node/v1/join/finish` | the machine that just joined | `{"cert"}`: this machine's certificate there |
-| GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint", "clock": {"wall", "logical", "node"}, "wall"}`: `clock` is the machine's hybrid logical clock, `wall` its wall clock (Unix milliseconds); both absent from a machine on 0.8.0 or older (see "Clocks") |
+| GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint", "clock": {"wall", "logical", "node"}, "wall", "started"}`: `clock` is the machine's hybrid logical clock, `wall` its wall clock (Unix milliseconds); both absent from a machine on 0.8.0 or older (see "Clocks"). `started`: when its service started (Unix milliseconds), so a restart shows; absent from older versions |
 | POST | `/node/v1/leave` | nodes | `{"why"}`: the caller forgot this machine, because it `"removed"` it or `"left"` (none from 0.8.0 or older); it is forgotten here too, and when removed, this machine's shared feed starts empty |
 | POST | `/node/v1/index` | nodes | `{"epoch", "from", "seq", "full", "agents", "removed"}`: the sender's agents (see "Every agent, every machine"); answers `{"epoch", "seq"}`, the seq this machine has |
 | POST | `/node/v1/feed` | nodes | `{"epoch", "from", "seq", "haveEpoch", "have", "entries": [{"kind", "coll", "key", "elem", "ts", "value", "deleted", "removed"}]}`: a batch of the sender's shared feed, at most 200 entries and about 8 MiB, sent without HTML escapes (see "The shared feed"); a value's 64 KiB counts `\u003c` and the like as the one character they stand for; `haveEpoch` and `have` say what the sender has of this machine's feed. Answers `{"epoch", "seq"}`, the seq of the sender's copy this machine has everything up to. `409` while the sender's clock readings are more than 5 minutes ahead of this machine's clock; `410` for a copy from before the sender left this workspace (the sender then starts its feed empty); `400` for a batch this version can't read; nothing is kept on any of them. `404` from a machine that keeps no feed |
@@ -844,8 +844,10 @@ removed while out of reach that then joins another workspace with its old feed, 
 join itself: it still lists its old members and is told to leave first. While a machine's clock
 readings are more than 5 minutes ahead of this machine's clock, the feed pauses both ways for it
 (`409`, a line in the log once), so its clock can't drag this one along. A machine that answers
-`404` keeps no feed and is skipped until it reconnects; any other
-refusal holds the feed for that machine for a minute. The feed is only on `/node/v1`, so it needs a node certificate like every other
+`404` keeps no feed (an older version, or one still starting): it is asked again after 30 seconds,
+the wait doubling up to 5 minutes; any other refusal holds the feed for that machine for a minute.
+Either hold ends at once when the machine's hello says it restarted or changed version (`started`,
+`version`), or when it comes back from out of reach. The feed is only on `/node/v1`, so it needs a node certificate like every other
 call between machines. Every deck keeps
 one, in a workspace or not (a demo deck doesn't). When its feed starts empty because it left a
 workspace or was removed, a machine keeps its own part: its projects with a folder on it (with those

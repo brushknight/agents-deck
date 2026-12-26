@@ -25,10 +25,13 @@ package node
 // batches are answered 409 until real time catches up. Taking its
 // timestamps in would drag this machine's clock along for good.
 //
-// A machine that answers 404 keeps no feed (an older version): it is
-// skipped until it comes back from out of reach. Any other refusal (4xx)
-// holds the feed for that machine for BackoffMax, so a batch it can't take
-// doesn't turn the link loop into a 1-second retry. Each is logged once.
+// A machine that answers 404 keeps no feed (an older version, or one still
+// starting): it is asked again after FeedRetryMin, doubling up to
+// FeedRetryMax. Any other refusal (4xx) holds the feed for that machine for
+// BackoffMax, so a batch it can't take doesn't turn the link loop into a
+// 1-second retry. Either hold ends at once when the machine's hello says it
+// restarted or changed version (Hello.Started, Version), or when it comes
+// back from out of reach. Each is logged once.
 //
 // Leaving a workspace resets the feed (ResetFeed): on Leave, when another
 // machine says it removed this one, and when a machine answers 410 (it
@@ -82,7 +85,7 @@ func (m *Manager) pushFeed(ctx context.Context, name string) (int, error) {
 	m.lmu.Lock()
 	p := m.peer(name)
 	paused, checked := p.refused > 0, p.feedChecked
-	held := p.feedNone || m.clock().Before(p.feedHoldUntil)
+	held := m.clock().Before(p.feedHoldUntil)
 	m.lmu.Unlock()
 	if paused || held {
 		return 0, nil
@@ -131,7 +134,7 @@ func (m *Manager) pushFeed(ctx context.Context, name string) (int, error) {
 			checked = true
 			m.lmu.Lock()
 			p := m.peer(name)
-			p.feedChecked = true
+			p.feedChecked, p.feedNoneWait = true, 0
 			if !p.feedPausedAt.IsZero() || !p.feedRefusedAt.IsZero() {
 				p.feedPausedAt, p.feedRefusedAt = time.Time{}, time.Time{}
 				log.Printf("node: the shared feed goes to %s again", name)
@@ -142,9 +145,10 @@ func (m *Manager) pushFeed(ctx context.Context, name string) (int, error) {
 	return sent, nil
 }
 
-// feedRefused notes a 4xx answer other than 409: 404 (no feed there) skips
-// the machine until it is reachable again; the rest hold it for
-// BackoffMax. Logged once until a push goes through again.
+// feedRefused notes a 4xx answer other than 409: 404 (no feed there) holds
+// the machine for a wait that doubles from FeedRetryMin to FeedRetryMax;
+// the rest hold it for BackoffMax. A restart there ends the hold (beat).
+// Logged once until a push goes through again.
 func (m *Manager) feedRefused(name string, code int, err error) {
 	m.lmu.Lock()
 	p := m.peer(name)
@@ -153,7 +157,8 @@ func (m *Manager) feedRefused(name string, code int, err error) {
 		p.feedRefusedAt = m.clock()
 	}
 	if code == http.StatusNotFound {
-		p.feedNone = true
+		p.feedNoneWait = min(max(2*p.feedNoneWait, m.tm.feedRetryMin), m.tm.feedRetryMax)
+		p.feedHoldUntil = m.clock().Add(p.feedNoneWait)
 	} else {
 		p.feedHoldUntil = m.clock().Add(m.tm.backoffMax)
 	}
@@ -162,7 +167,7 @@ func (m *Manager) feedRefused(name string, code int, err error) {
 	switch {
 	case !first:
 	case code == http.StatusNotFound:
-		log.Printf("node: %s keeps no shared feed (an older version?): not sent until it reconnects", name)
+		log.Printf("node: %s keeps no shared feed (an older version?): asked again from time to time, and when it restarts", name)
 	default:
 		log.Printf("node: %s refused this machine's shared feed (%d: %v): tried again every %s", name, code, err, m.tm.backoffMax)
 	}
