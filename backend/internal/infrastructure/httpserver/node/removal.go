@@ -216,9 +216,11 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 	}
 	var mine *workspace.Member
 	var others []workspace.Member
+	members := false // records of members still kept
 	for _, r := range list {
 		switch {
 		case !r.Removed:
+			members = true
 		case r.Name == m.Name:
 			r := r
 			mine = &r
@@ -228,7 +230,9 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 	}
 	m.wmu.Unlock()
 	if mine != nil {
-		m.removedHere(ctx, *mine)
+		if members || len(m.List()) > 0 { // else it left already: only its removal is kept
+			m.removedHere(ctx, *mine)
+		}
 		return
 	}
 	for _, r := range others {
@@ -248,13 +252,11 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 }
 
 // removedHere: this machine's own removal is in its list. It tells every
-// machine it is linked with and forgets them all; the list keeps only the
-// removal (to answer machines that ask, ServeRemoved).
+// machine it is still linked with and forgets them all (the one that told
+// it may be forgotten already); the list keeps only the removal (to answer
+// machines that ask, ServeRemoved).
 func (m *Manager) removedHere(ctx context.Context, r workspace.Member) {
 	list := m.List()
-	if len(list) == 0 {
-		return // left already
-	}
 	why := "removed from the workspace by " + r.AddedBy
 	if r.AddedBy == m.Name {
 		why = "left the workspace"
