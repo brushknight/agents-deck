@@ -32,9 +32,7 @@ type FeedRepository interface {
 	// (replica.Merge), in one transaction: each one that changed gets the
 	// next Seq. With from (entries from another machine), what this machine
 	// has of that machine's feed is set (Received) in the same
-	// transaction; with from.CheckStale, entries that are replica.Stale
-	// against the horizon of collected tombstones are skipped (counted in
-	// from.Skipped). It returns how many changed.
+	// transaction. It returns how many changed.
 	Merge(entries []replica.Entry, from *FeedSource) (changed int, err error)
 	// Since is the entries changed after seq after, in the order they
 	// changed, at most limit, with the Seq of each; upto is the Seq of the
@@ -49,9 +47,8 @@ type FeedRepository interface {
 	// SetAcked records what peer confirmed.
 	SetAcked(peer string, seq int64) error
 	// Collect drops the tombstones for which drop returns true, among
-	// those with a Seq up to seen (every member has them), and moves the
-	// horizon (the latest removal collected, and the Seq it had here) past
-	// them. It returns how many went.
+	// those with a Seq up to seen (every member has them), and moves
+	// HorizonSeq past them. It returns how many went.
 	Collect(seen int64, drop func(e replica.Entry) bool) (int, error)
 	// Forget drops what is known of a machine that left: its Received and
 	// Acked. The epoch of its copy this machine had is kept as retired: a
@@ -72,9 +69,6 @@ type FeedRepository interface {
 	// none collected). A machine that has this copy up to it has every
 	// collected tombstone.
 	HorizonSeq() (int64, error)
-	// Orphaned says whether this copy was shared with machines once: it
-	// knows of other machines' copies (peers), or of retired ones.
-	Orphaned() (bool, error)
 	// Close closes the file.
 	Close() error
 }
@@ -85,9 +79,4 @@ type FeedSource struct {
 	Peer  string
 	Epoch string
 	Seq   int64
-	// CheckStale has Merge skip stale entries: the sender may not have
-	// every tombstone collected here.
-	CheckStale bool
-	// Skipped is set by Merge: how many entries were stale.
-	Skipped int
 }

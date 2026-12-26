@@ -64,6 +64,13 @@ var (
 	// drag this machine's clock along for good, so the feed pauses for
 	// the sender until real time catches up.
 	ErrClockAhead = errors.New("feed: a batch with timestamps too far ahead of this machine's clock")
+	// ErrBehind: the sender doesn't yet have every tombstone collected
+	// here (Batch.Have is short of HorizonSeq). Its entries may include
+	// values deleted and collected here, so nothing is kept; but they may
+	// as well be its own writes, so nothing is dropped either: it sends
+	// the batch again once it has this machine's copy (this machine's own
+	// push brings it), and last writer wins settles the rest. Retry soon.
+	ErrBehind = errors.New("feed: the sender doesn't have this machine's copy yet: send again once it does")
 	// ErrRetired: the batch is from a copy of the feed of a machine that
 	// was forgotten here (it left, or was removed). Its entries may bring
 	// back what was deleted since, so they are never taken in; it resets
@@ -166,8 +173,7 @@ const (
 	// ResetRemoved: another machine removed this one from the workspace.
 	ResetRemoved ResetReason = "removed"
 	// ResetStale: the copy is one the workspace no longer takes: a machine
-	// refused it (410, removed while out of reach), or it is left from a
-	// workspace this machine left before joining another.
+	// refused it (410: this machine was removed while out of reach).
 	ResetStale ResetReason = "stale"
 )
 
@@ -588,22 +594,25 @@ func (s *Service) Apply(peer string, b Batch) (have int64, err error) {
 		s.reported = map[string]int64{}
 	}
 	s.reported[peer] = has
-	// Entries a sender sends before it has every tombstone collected here
-	// may be values deleted since: those this machine has nothing of are
-	// skipped (replica.Stale). A sender that has this copy past the
-	// newest collected tombstone had them all, so its entries are new.
+	// Entries from a sender that doesn't have every tombstone collected
+	// here may be values deleted since: the batch waits (ErrBehind) until
+	// it has this machine's copy past the newest collected tombstone.
 	horizonSeq, err := s.repo.HorizonSeq()
 	if err != nil {
 		s.mu.Unlock()
 		return 0, err
 	}
-	checkStale := horizonSeq > 0 && (b.HaveEpoch != own || b.Have < horizonSeq)
+	behind := len(b.Entries) > 0 && horizonSeq > 0 && (b.HaveEpoch != own || b.Have < horizonSeq)
 	if epoch != b.Epoch {
 		seq = 0
 	}
 	if b.From != 0 && b.From != seq {
 		s.mu.Unlock()
 		return seq, nil
+	}
+	if behind {
+		s.mu.Unlock()
+		return seq, ErrBehind
 	}
 	var latest clock.Timestamp
 	for _, e := range b.Entries {
@@ -621,15 +630,11 @@ func (s *Service) Apply(peer string, b Batch) (have int64, err error) {
 			return seq, ErrClockAhead
 		}
 	}
-	src := &repository.FeedSource{Peer: peer, Epoch: b.Epoch, Seq: b.Upto, CheckStale: checkStale}
-	n, err := s.repo.Merge(b.Entries, src)
+	n, err := s.repo.Merge(b.Entries, &repository.FeedSource{Peer: peer, Epoch: b.Epoch, Seq: b.Upto})
 	fns := s.changed
 	s.mu.Unlock()
 	if err != nil {
 		return seq, err
-	}
-	if src.Skipped > 0 {
-		log.Printf("feed: %d entries from %s not taken in: older than tombstones collected here, they may be values deleted since (its copy should start over)", src.Skipped, peer)
 	}
 	if n > 0 {
 		tell(fns, b.Entries)
@@ -661,11 +666,6 @@ func (s *Service) Collect(members []string) (int, error) {
 	defer s.mu.Unlock()
 	return s.repo.Collect(seen, func(e replica.Entry) bool { return replica.Collectable(e, true, now, ttl) })
 }
-
-// Orphaned says whether this feed was shared with machines once: it knows
-// of other machines' copies, current or forgotten. With no machine in the
-// workspace now, it is a copy left from a workspace this machine left.
-func (s *Service) Orphaned() (bool, error) { return s.repo.Orphaned() }
 
 // Forget drops what is known of a machine that left the workspace, so it
 // no longer holds tombstones back.

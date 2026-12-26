@@ -185,45 +185,41 @@ func TestFeedOnJoinRemoveLeave(t *testing.T) {
 	}
 }
 
-// A machine whose feed is a copy left from a workspace it has left (it
-// knows of other machines' copies, and no machine is in its workspace now)
-// starts empty when it joins another; studio, joined by it, keeps its own.
-func TestFeedLeftFromAnOldWorkspaceIsDroppedOnJoin(t *testing.T) {
+// studio's only partner, attic, leaves; studio then joins laptop. studio
+// never left anything, so its feed is kept, to be merged into laptop's
+// workspace; no reset is told.
+func TestFeedKeptOnJoinAfterAPartnerLeft(t *testing.T) {
 	a, b, c := newDeck(t, "studio"), newDeck(t, "attic"), newDeck(t, "laptop")
 	for _, d := range []*deck{a, b, c} {
 		d.s.Node.Dir = d.dir
 	}
-	fa, fb, fc := withFeed(t, a), withFeed(t, b), withFeed(t, c)
-	why := resets(fb)
-	_ = fc.Put("project", "old/name", "laptop's workspace")
-	// attic was in laptop's workspace and took its feed in, then removed it.
-	code, _, _ := c.s.Node.Invite()
-	if _, err := b.s.Node.Join(context.Background(), c.addr, code); err != nil {
-		t.Fatal(err)
-	}
-	batch, _ := fc.Next("attic")
-	if _, err := fb.Apply("laptop", batch); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := b.s.Node.Remove(context.Background(), "laptop"); err != nil {
-		t.Fatal(err)
-	}
-	if l, _ := fb.List("project"); len(l) != 1 {
-		t.Fatalf("attic, having removed laptop, keeps its feed: %v", l)
-	}
-	_ = fa.Put("project", "p1/name", "web")
-	code, _, _ = a.s.Node.Invite()
+	fa, fb, _ := withFeed(t, a), withFeed(t, b), withFeed(t, c)
+	why := resets(fa)
+	_ = fa.Put("project", "p", "studio's")
+	code, _, _ := a.s.Node.Invite()
 	if _, err := b.s.Node.Join(context.Background(), a.addr, code); err != nil {
 		t.Fatal(err)
 	}
-	if l, _ := fb.List("project"); len(l) != 0 {
-		t.Fatalf("attic brought an old workspace's feed into studio's: %v", l)
+	batch, _ := fa.Next("attic") // they exchanged: each knows the other's copy
+	if _, err := fb.Apply("studio", batch); err != nil {
+		t.Fatal(err)
 	}
-	if got := why(); !reflect.DeepEqual(got, []feed.ResetReason{feed.ResetStale}) {
-		t.Fatalf("attic's resets: %v, want stale", got)
+	batch, _ = fb.Next("studio")
+	if _, err := fa.Apply("attic", batch); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.s.Node.Leave(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	code, _, _ = c.s.Node.Invite()
+	if _, err := a.s.Node.Join(context.Background(), c.addr, code); err != nil {
+		t.Fatal(err)
 	}
 	if l, _ := fa.List("project"); len(l) != 1 {
-		t.Fatalf("studio's feed: %v", l)
+		t.Fatalf("studio's feed after its partner left and it joined laptop: %v", l)
+	}
+	if got := why(); len(got) != 0 {
+		t.Fatalf("studio's feed was reset: %v", got)
 	}
 }
 
@@ -252,4 +248,27 @@ func TestFeedResetOn410(t *testing.T) {
 	}
 	_ = fb.Put("project", "p3/name", "site")
 	waitFor(t, "attic's new copy taken in", 3*time.Second, func() bool { return value(fa, "project", "p3/name") == `"site"` })
+}
+
+// Each machine used alone; studio collected a tombstone. attic joins and
+// both links run: attic's first push is answered 425 until studio's copy
+// reaches it, then goes through. attic's own older project ends on both.
+func TestFeedJoinerWithOlderDataOverTheLink(t *testing.T) {
+	fast(t)
+	a, b := newDeck(t, "studio"), newDeck(t, "attic")
+	a.s.Node.Dir, b.s.Node.Dir = a.dir, b.dir
+	fa, fb := withFeed(t, a), withFeed(t, b)
+	_ = fb.Put("project", "old", "attic's")
+	_ = fa.Delete("setting", "tmp")
+	fa.TTL = 0
+	if n, _ := fa.Collect(nil); n != 1 {
+		t.Fatalf("collected %d", n)
+	}
+	code, _, _ := a.s.Node.Invite()
+	if _, err := b.s.Node.Join(context.Background(), a.addr, code); err != nil {
+		t.Fatal(err)
+	}
+	run(t, a)
+	run(t, b)
+	waitFor(t, "attic's older project on studio", 5*time.Second, func() bool { return value(fa, "project", "old") == `"attic's"` })
 }

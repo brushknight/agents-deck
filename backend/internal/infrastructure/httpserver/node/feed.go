@@ -36,14 +36,14 @@ package node
 // across a leave would bring back, on rejoining, what the others deleted
 // and collected meanwhile, and carry one workspace's state into another.
 // Joining keeps the feed and merges it into the workspace (any machine may
-// be the one that joins), unless it is a copy left from a workspace this
-// machine has left (feedForJoin).
+// be the one that joins). A batch from a machine that doesn't yet have this
+// machine's copy past the newest collected tombstone is answered 425 and
+// sent again soon: this machine's own push brings it the copy first.
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -56,6 +56,9 @@ import (
 // CollectEvery is how often the feed's tombstones are looked at for
 // collection (feed.Service.Collect). Tunable: tests shorten it.
 var CollectEvery = time.Hour
+
+// errBehind: the other machine answered 425; the link tries again soon.
+var errBehind = errors.New("the other machine wants this machine's copy of the feed first")
 
 // maxFeedBody is the most a machine reads of one batch.
 const maxFeedBody = 16 << 20
@@ -111,6 +114,10 @@ func (m *Manager) pushFeed(ctx context.Context, name string) (int, error) {
 			case code == http.StatusConflict:
 				m.feedPaused(name, err)
 				return sent, nil
+			case code == http.StatusTooEarly:
+				// It wants this machine's copy first: its own push brings
+				// it. Soon again, not held, not reset.
+				return sent, errBehind
 			case code == http.StatusGone:
 				// It forgot this machine's copy: this machine was removed
 				// while out of reach, and joined again. Start over; the
@@ -172,8 +179,7 @@ func (m *Manager) feedRefused(name string, code int, err error) {
 // (feed.Service.Reset), for why (feed.ResetLeft, ResetRemoved or
 // ResetStale), with detail for the log. The hook for every way this
 // machine itself leaves a workspace: Leave, being removed (POST
-// /node/v1/leave with "why": "removed"), a 410 to a push, and a join with
-// a copy left from an earlier workspace (feedForJoin) call it; the
+// /node/v1/leave with "why": "removed") and a 410 to a push call it; the
 // membership PRs (introductions, removal reaching every member) call it
 // from their own paths when this machine leaves or is removed. Never for
 // another machine leaving: that is Feed.Forget, through forget.
@@ -186,29 +192,6 @@ func (m *Manager) ResetFeed(why feed.ResetReason, detail string) error {
 		return err
 	}
 	log.Printf("node: the shared feed starts empty (%s): %s", why, detail)
-	return nil
-}
-
-// feedForJoin decides about the feed before this machine joins a
-// workspace. It is kept, and merged into the workspace, unless it is left
-// from a workspace this machine has since left: no machine is in this
-// one's workspace now, yet the feed knows of other machines' copies. That
-// copy is emptied first; if it can't be, the join is refused, rather than
-// bring the old workspace's state, deletions undone, into this one.
-func (m *Manager) feedForJoin() error {
-	if m.Feed == nil || len(m.List()) > 0 {
-		return nil
-	}
-	old, err := m.Feed.Orphaned()
-	if err != nil {
-		return fmt.Errorf("the shared feed can't be read, so this machine doesn't join: %w", err)
-	}
-	if !old {
-		return nil
-	}
-	if err := m.ResetFeed(feed.ResetStale, "joining a workspace with a copy left from one this machine left"); err != nil {
-		return fmt.Errorf("the shared feed left from an earlier workspace couldn't be emptied, so this machine doesn't join: %w", err)
-	}
 	return nil
 }
 
@@ -251,6 +234,9 @@ func (m *Manager) ServeFeed(w http.ResponseWriter, r *http.Request, from devices
 	switch {
 	case errors.Is(err, feed.ErrClockAhead):
 		writeErr(w, http.StatusConflict, "the batch has timestamps more than 5 minutes ahead of this machine's clock: the shared feed waits until real time catches up")
+		return
+	case errors.Is(err, feed.ErrBehind):
+		writeErr(w, http.StatusTooEarly, "this machine has collected tombstones your copy hasn't seen: send again once you have this machine's copy")
 		return
 	case errors.Is(err, feed.ErrRetired):
 		writeErr(w, http.StatusGone, "this copy of your shared feed is from before you left this workspace: it is not taken in")

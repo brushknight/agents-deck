@@ -43,9 +43,14 @@ machines adding a folder each keep both.
 ## Leaving and joining
 
 A machine that joins a workspace keeps its feed, and it merges into the workspace's: any machine may
-be the one that joins, so its state is wanted. The exception is a copy left from a workspace this
-machine has since left (`Feed.Orphaned()` is true and no machine is in its workspace now): `Join`
-empties it before the other machine is known, and refuses to join if it can't.
+be the one that joins, so its state is wanted. Joining is not a reset. When the workspace has
+collected tombstones, the joiner's first batch may come before it has the workspace's copy: it is
+answered `425` (`feed.ErrBehind`), nothing of it is kept or counted as had, and it goes again once
+the member's own push has brought the joiner its copy; last writer wins settles the rest.
+
+A machine removed while out of reach still lists its old members. Joining a different workspace with
+that list is refused by the code join itself ("run agentctl machines leave first", in the membership PR, #353),
+so this branch doesn't check for it.
 
 A machine's feed starts empty when the machine itself leaves a workspace:
 `node.Manager.ResetFeed(why, detail)` calls `Reset(why)`, and every `OnReset` hook gets the reason:
@@ -54,12 +59,15 @@ A machine's feed starts empty when the machine itself leaves a workspace:
 |---|---|
 | `feed.ResetLeft` | `Leave`: this machine left the workspace |
 | `feed.ResetRemoved` | another machine removed this one (`POST /node/v1/leave` with `"why": "removed"`) |
-| `feed.ResetStale` | the workspace no longer takes this copy: a push answered `410` (removed while out of reach), or `Join` with a copy left from a workspace this machine left |
+| `feed.ResetStale` | a push answered `410`: a member forgot this copy (this machine was removed while out of reach, and came back) |
 
 A hook that wants to keep this machine's own records (state only this machine wrote) may carry them
 into the new copy after `ResetLeft` or `ResetRemoved`, never after `ResetStale`: a stale copy may hold
-values the workspace deleted since. Joining is not a reset: the joining machine's feed merges into
-the workspace's.
+values the workspace deleted since.
+
+A `410` from any one member resets this machine's whole feed. The other members then send it their
+copies again, but its writes not yet delivered to any machine are lost. A later change can ask each
+member, in the hello, whether it retired this copy, and act only when all of them have.
 
 Code that adds another way for this machine to leave (the membership work) calls `ResetFeed` from
 that path too, with one of these reasons. Another machine leaving is different: that is
@@ -141,7 +149,7 @@ the project index), so a change made on another machine redraws the screens here
   and map books, which reload only after the hook. In a workspace joined later, a project with the name of one there joins
   it. Other machines' folders, links and tiles of other machines' agents, the view and workspace
   settings stay with the workspace left. Nothing is carried across a stale copy (`ResetStale`: a
-  `410`, or a copy left from a workspace left): it may hold what the others deleted since; the
+  `410`): it may hold what the others deleted since; the
   workspace's records come back from them instead.
 - **Where the feed isn't.** A demo deck, or one whose `feed.db` can't be opened before the records
   ever went onto it, keeps these in its own files as before. Once they went onto it

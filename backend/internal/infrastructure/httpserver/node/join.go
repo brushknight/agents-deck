@@ -279,13 +279,6 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 		return Machine{}, errorf("%s has this machine's name, %q: give one of them another name (machineName in config.json)", addr, m.Name)
 	}
 
-	// The shared feed: kept and merged into the workspace, unless it is a
-	// copy left from a workspace this machine has left (decided before the
-	// machine is known here, so the link can't push the old copy first).
-	if err := m.feedForJoin(); err != nil {
-		return Machine{}, err
-	}
-
 	// 2. Join with the code.
 	keyPEM, csrPEM, err := newKeyAndCSR(m.Name)
 	if err != nil {
