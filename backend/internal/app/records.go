@@ -262,7 +262,7 @@ func (m *RecordsModule) openPositions() *agentmap.Positions {
 	if m == nil || m.Feed == nil {
 		return nil
 	}
-	p, pos, err := records.OpenPositions(m.Feed, m.IDs)
+	p, pos, err := records.OpenPositions(m.Feed, m.IDs, viewFile{})
 	if err != nil {
 		log.Printf("map positions: reading the shared feed: %v", err)
 	}
@@ -426,16 +426,17 @@ func (m *RecordsModule) migrate(configOnAway func() string) {
 	log.Printf("the shared feed: brought in %d projects (%d joined one of the same name), %d links, %d map spots; the old files stay as they were",
 		out.Projects, out.Merged, out.Links, out.Spots)
 	if out.Skipped > 0 {
-		log.Printf("the shared feed: %d links or map spots of agents on machines this one doesn't know now were left in the old files", out.Skipped)
+		log.Printf("the shared feed: %d links or map spots of other machines' agents were left in the old files (each machine brings in its own map tiles)", out.Skipped)
 	}
 }
 
 // restoreSpots puts back, once, the hand-placed tiles an earlier build
 // moved: it placed the map before it had read the project list, so every
 // tile placed by hand in a project went to the place for agents with none,
-// and was saved to the feed there. They come back from positions.json (or
-// map-views.json), which stays as it was; a tile moved by hand since the
-// import stays (records.Positions.RestoreHand). feed-import.json says it
+// and was saved to the feed there with no project and not by hand. Only
+// that shape comes back, from positions.json (or map-views.json), which
+// stays as it was: a tile removed, dragged or laid out since the import
+// stays as it is (records.Positions.RestoreHand). feed-import.json says it
 // was done.
 func (m *RecordsModule) restoreSpots() {
 	var mk feedImport
@@ -526,3 +527,33 @@ func oldViews() []byte {
 	}
 	return doc
 }
+
+// viewFile is where this machine's map opens (map-view.json): each screen
+// keeps its own zoom and centre. With none yet, positions.json's (or
+// map-views.json's) view, the one this machine kept before the shared feed.
+type viewFile struct{}
+
+func (viewFile) Load() (records.View, bool, error) {
+	var v records.View
+	raw, err := os.ReadFile(paths.MapView())
+	switch {
+	case err == nil:
+		if json.Unmarshal(raw, &v) == nil && v.Zoom > 0 {
+			return v, true, nil
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		return v, false, err
+	}
+	old, err := os.ReadFile(paths.Positions())
+	if errors.Is(err, fs.ErrNotExist) {
+		old = oldViews()
+	} else if err != nil {
+		return v, false, err
+	}
+	if json.Unmarshal(old, &v) == nil && v.Zoom > 0 {
+		return v, true, nil
+	}
+	return records.View{}, false, nil
+}
+
+func (viewFile) Save(v records.View) error { return filestore.WriteJSON(paths.MapView(), v) }

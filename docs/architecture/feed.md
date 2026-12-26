@@ -139,10 +139,18 @@ the project index), so a change made on another machine redraws the screens here
 | `project` | `<id>/tags` | set of tags | add wins |
 | `project` | `alias/<old id>` | the id it became | register |
 | `link` | `pairs` | set of `<id>@<machine> <id>@<machine>`, the smaller first | add wins |
-| `map` | `spot/<id>@<machine>` | `{"x", "y", "hand", "project"}` | register per tile |
-| `map` | `view` | `{"zoom", "center"}` | register |
+| `map` | `spot/<id>@<machine>` | `{"x", "y", "hand", "laid", "project"}` | register per tile, ranked (below) |
 | `setting` | `onAway` | `"ask"` or `"nothing"` | register |
 
+- **Map tiles rank before they are timed.** A spot placed by hand (`hand`) or laid out by Tidy up
+  (`laid`), and a removed one, rank 2; a spot the map placed by itself ranks 1 when the agent's own
+  machine wrote it, 0 when another machine did (or an earlier build brought it in from that
+  machine's `positions.json`). The higher rank wins, then the later write (`replica.RankBy`,
+  `records.spotRank`). So a placement the map made by itself never replaces one you made, from any
+  machine and whenever it was made, and a drag anywhere replaces any tile. The rank comes from the
+  write alone, so every machine ranks it the same and the copies still end up the same. Where the map
+  opens (zoom and centre) is each machine's own, in `map-view.json`; an earlier build kept it on the
+  feed as `view`, which a start takes as this machine's when it has none and removes.
 - **Projects.** A project is there while its name is. Its folders are kept with the machine they
   are on: the list here shows this machine's as `folders` and the others' as `elsewhere`, and an
   edit here changes only this machine's. A folder belongs to one project on its machine. Two
@@ -192,7 +200,7 @@ the project index), so a change made on another machine redraws the screens here
   before the reset and writes during it would be undone by what is put back, so `Projects.Edit`
   notices a reset begun or ended since its read and does the edit again on the list as it is then,
   for the projects it changed only. In a workspace joined later, a project with the name of one there joins
-  it. Other machines' folders, links and tiles of other machines' agents, the view and workspace
+  it. Other machines' folders, links and tiles of other machines' agents and workspace
   settings stay with the workspace left. Nothing is carried across a stale copy (`ResetStale`: a
   `410`): it may hold what the others deleted since; the
   workspace's records come back from them instead.

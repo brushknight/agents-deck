@@ -7,22 +7,67 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
+	"github.com/brushknight/agents-deck/backend/internal/domain/replica"
 )
 
 // The map on the feed (collection "map"): a register per tile,
-// "spot/<workspace id>" ({"x", "y", "hand", "project"}), and "view" for
-// where the map opens ({"zoom", "center"}). Each tile is its own register,
-// so tiles dragged on two machines both stay; the same tile dragged on
-// both ends where the later drag put it.
+// "spot/<workspace id>" ({"x", "y", "hand", "laid", "project"}). Each tile
+// is its own register, so tiles dragged on two machines both stay.
+//
+// Where the map opens (zoom and centre) is each machine's own (View): each
+// screen keeps its own. An earlier build kept it on the feed as "view";
+// OpenPositions takes it from there once and removes it.
 const (
 	spotPrefix = "spot/"
 	viewKey    = "view"
 )
 
-// view is where the map opens.
-type view struct {
+// How the writes of one tile rank (replica.RankBy), before the later one
+// wins:
+//
+//   - 2: a tile placed by hand or laid out by Tidy up (what you asked for),
+//     and a removed one;
+//   - 1: a tile the map placed by itself, written by the machine whose
+//     agent it is;
+//   - 0: a tile the map placed by itself on another machine, or one an
+//     earlier build brought in from another machine's positions.json.
+//
+// So a placement the map made by itself never replaces one you made,
+// whenever and wherever it was made; for the map's own placements, the
+// agent's machine wins. A drag on any machine replaces any tile, since it
+// ranks 2 and is the latest. Every machine ranks a write the same, from the
+// write alone, so the copies still end up the same.
+func spotRank(e replica.Entry) int {
+	g, ok := strings.CutPrefix(e.Key, spotPrefix)
+	if !ok || e.Kind != replica.Register {
+		return 0
+	}
+	if e.Deleted {
+		return 2
+	}
+	var s agentmap.Spot
+	if json.Unmarshal(e.Value, &s) == nil && (s.Hand || s.Laid) {
+		return 2
+	}
+	if _, owner, ok := strings.Cut(g, "@"); ok && owner == e.Stamp.Node {
+		return 1
+	}
+	return 0
+}
+
+func init() { replica.RankBy(CollMap, spotRank) }
+
+// View is where this machine's map opens.
+type View struct {
 	Zoom   float64        `json:"zoom"`
 	Center agentmap.Point `json:"center"`
+}
+
+// ViewStore keeps this machine's View (a file in its data folder). Load's
+// found is false when there is none yet.
+type ViewStore interface {
+	Load() (v View, found bool, err error)
+	Save(View) error
 }
 
 // positionsDoc is positions.json's shape, which agentmap.Positions reads.
@@ -36,25 +81,64 @@ type positionsDoc struct {
 // Positions keeps an agentmap.Positions on the feed: its saves go to the
 // registers, and Reload brings what other machines changed into it.
 type Positions struct {
-	feed Feed
-	ids  IDs
-	pos  *agentmap.Positions
-	// base is the map as Positions last read or wrote it: the spots by
-	// workspace id, and the view (nil: none on the feed). Read and written
-	// under the map's lock (its save and Reload).
-	base     map[string]agentmap.Spot
-	baseView *view
+	feed  Feed
+	ids   IDs
+	views ViewStore // nil: the view is kept in memory only
+	view  View
+	pos   *agentmap.Positions
+	// base is the map's spots as Positions last read or wrote them, by
+	// workspace id. Read and written under the map's lock (its save and
+	// Reload).
+	base map[string]agentmap.Spot
 	// shown is the ids the map was last loaded with (see Links.shown).
 	shown IDs
 }
 
-// OpenPositions is the map on f, its ids turned by ids. The map saves
-// every change to the feed.
-func OpenPositions(f Feed, ids IDs) (*agentmap.Positions, *Positions, error) {
-	p := &Positions{feed: f, ids: ids}
+// OpenPositions is the map on f, its ids turned by ids, and where it opens
+// kept in views (nil: in memory). The map saves every change of a tile to
+// the feed, and of the view to views. A view an earlier build kept on the
+// feed is this machine's when views has none yet, and is taken off the
+// feed.
+func OpenPositions(f Feed, ids IDs, views ViewStore) (*agentmap.Positions, *Positions, error) {
+	p := &Positions{feed: f, ids: ids, views: views, view: View{Zoom: 1}}
 	p.pos = agentmap.New(p.save)
+	if err := p.openView(); err != nil {
+		return p.pos, p, err
+	}
 	err := p.Reload()
 	return p.pos, p, err
+}
+
+// openView reads this machine's view, else the one on the feed (an earlier
+// build's), and takes that off the feed.
+func (p *Positions) openView() error {
+	var shared View
+	onFeed, err := p.feed.Get(CollMap, viewKey, &shared)
+	if err != nil {
+		return err
+	}
+	have := false
+	if p.views != nil {
+		v, found, err := p.views.Load()
+		if err != nil {
+			return err
+		}
+		if found && v.Zoom > 0 {
+			p.view, have = v, true
+		}
+	}
+	if !have && onFeed && shared.Zoom > 0 {
+		p.view = shared
+		if p.views != nil {
+			if err := p.views.Save(shared); err != nil {
+				return err
+			}
+		}
+	}
+	if onFeed {
+		return p.feed.Do(feed.DeleteOp(CollMap, viewKey))
+	}
+	return nil
 }
 
 // load reads the registers: base, and the map as this machine shows it,
@@ -64,19 +148,11 @@ func (p *Positions) load() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := positionsDoc{Version: agentmap.Version, Zoom: 1, Agents: map[string]agentmap.Spot{}}
-	p.base, p.baseView = map[string]agentmap.Spot{}, nil
+	d := positionsDoc{Version: agentmap.Version, Zoom: p.view.Zoom, Center: p.view.Center, Agents: map[string]agentmap.Spot{}}
+	p.base = map[string]agentmap.Spot{}
 	ids := fixed(p.ids)
 	p.shown = ids
 	for key, raw := range regs {
-		if key == viewKey {
-			var v view
-			if json.Unmarshal(raw, &v) == nil {
-				p.baseView = &v
-				d.Zoom, d.Center = v.Zoom, v.Center
-			}
-			continue
-		}
 		g, ok := strings.CutPrefix(key, spotPrefix)
 		if !ok {
 			continue
@@ -94,9 +170,9 @@ func (p *Positions) load() ([]byte, error) {
 }
 
 // save is the map's saver: what it holds now (positions.json's bytes)
-// against base, each changed spot and the view written to the feed, each
-// spot gone deleted. Spots of agents of a machine this one doesn't know
-// are left as they are.
+// against base, each changed spot written to the feed, each spot gone
+// deleted, and the view kept on this machine. Spots of agents of a machine
+// this one doesn't know are left as they are.
 func (p *Positions) save(raw []byte) error {
 	var d positionsDoc
 	if err := json.Unmarshal(raw, &d); err != nil {
@@ -128,16 +204,17 @@ func (p *Positions) save(raw []byte) error {
 		}
 		ops = append(ops, feed.DeleteOp(CollMap, spotPrefix+g))
 	}
-	v := view{Zoom: d.Zoom, Center: d.Center}
-	if p.baseView == nil && (v.Zoom != 1 || v.Center != agentmap.Point{}) || p.baseView != nil && *p.baseView != v {
-		ops = append(ops, feed.PutOp(CollMap, viewKey, v))
-	}
 	if err := p.feed.Do(ops...); err != nil {
 		return err
 	}
 	p.base = next
-	if p.baseView != nil || v.Zoom != 1 || v.Center != (agentmap.Point{}) {
-		p.baseView = &v
+	if v := (View{Zoom: d.Zoom, Center: d.Center}); v != p.view && v.Zoom > 0 {
+		if p.views != nil {
+			if err := p.views.Save(v); err != nil {
+				return err
+			}
+		}
+		p.view = v
 	}
 	return nil
 }
@@ -146,11 +223,14 @@ func (p *Positions) save(raw []byte) error {
 func (p *Positions) Reload() error { return p.pos.Reload(p.load) }
 
 // Import brings in a positions.json kept before the feed (raw, in this
-// machine's ids): each spot whose agent has none on the feed yet, or one
-// placed by the map rather than by hand (an import tried again after the
-// map placed the agents keeps the old layout), and the view when the feed
-// has none. Importing twice adds nothing. It says how many spots it added
-// and how many it couldn't turn into workspace ids.
+// machine's ids): the spots of this machine's own agents, each whose agent
+// has none on the feed yet, or one placed by the map rather than by hand
+// (an import tried again after the map placed the agents keeps the old
+// layout). Spots there for other machines' agents are left out: that map
+// placed them for its own screen, and each machine brings in its own
+// agents' tiles. Where the map opens stays this machine's (OpenPositions).
+// Importing twice adds nothing. It says how many spots it added and how
+// many it left out.
 func (p *Positions) Import(raw []byte) (added, skipped int, err error) {
 	var d positionsDoc
 	if err := json.Unmarshal(raw, &d); err != nil || d.Version != agentmap.Version {
@@ -164,7 +244,7 @@ func (p *Positions) Import(raw []byte) (added, skipped int, err error) {
 	var ops []feed.Op
 	for id, s := range d.Agents {
 		g, ok := ids.Global(id)
-		if !ok {
+		if !ok || strings.Contains(id, "@") { // another machine's agent
 			skipped++
 			continue
 		}
@@ -173,9 +253,6 @@ func (p *Positions) Import(raw []byte) (added, skipped int, err error) {
 			added++
 		}
 	}
-	if _, there := regs[viewKey]; !there && d.Zoom > 0 {
-		ops = append(ops, feed.PutOp(CollMap, viewKey, view{Zoom: d.Zoom, Center: d.Center}))
-	}
 	return added, skipped, p.feed.Do(ops...)
 }
 
@@ -183,11 +260,14 @@ func (p *Positions) Import(raw []byte) (added, skipped int, err error) {
 // ids) placed by hand that the map moved after the import at since: an
 // earlier build placed the map before it had read the project list, so
 // every hand-placed tile in a project went to the place for agents with
-// none, and was saved there (without hand). A spot is put back when the
-// feed has none for its agent, or has one the map placed (not by hand)
-// that was written at or after since. A tile moved by hand since the
-// import (hand on the feed) is never touched, nor is one written before
-// it. It says how many spots it put back.
+// none, and was saved there, without hand and without a project. Only
+// that shape is put back: a spot on the feed for one of this machine's
+// agents, written at or after since, not placed by hand or laid out by
+// Tidy up, with no project, where positions.json has it by hand in a
+// project. A spot gone from the feed (its agent removed), a tile moved by
+// hand or laid out since, and one written before the import stay as they
+// are. The spot goes back by hand, so it ranks above any placement the map
+// made by itself (spotRank). It says how many spots it put back.
 func (p *Positions) RestoreHand(raw []byte, since time.Time) (int, error) {
 	var d positionsDoc
 	if err := json.Unmarshal(raw, &d); err != nil || d.Version != agentmap.Version {
@@ -200,7 +280,7 @@ func (p *Positions) RestoreHand(raw []byte, since time.Time) (int, error) {
 	ids := fixed(p.ids)
 	var ops []feed.Op
 	for id, s := range d.Agents {
-		if !s.Hand {
+		if !s.Hand || s.Project == "" || strings.Contains(id, "@") {
 			continue
 		}
 		g, ok := ids.Global(id)
@@ -208,11 +288,12 @@ func (p *Positions) RestoreHand(raw []byte, since time.Time) (int, error) {
 			continue
 		}
 		r, there := regs[spotPrefix+g]
-		if there {
-			var now agentmap.Spot
-			if json.Unmarshal(r.Value, &now) == nil && (now == s || now.Hand || r.Stamp.Wall < since.UnixMilli()) {
-				continue
-			}
+		if !there {
+			continue
+		}
+		var now agentmap.Spot
+		if json.Unmarshal(r.Value, &now) != nil || now == s || now.Hand || now.Laid || now.Project != "" || r.Stamp.Wall < since.UnixMilli() {
+			continue
 		}
 		ops = append(ops, feed.PutOp(CollMap, spotPrefix+g, s))
 	}

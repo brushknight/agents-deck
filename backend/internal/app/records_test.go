@@ -499,7 +499,7 @@ func TestRestoreSpotsPutsBackMovedHandTiles(t *testing.T) {
 	pos := m.openPositions()
 	m.migrate(nil) // the earlier build: imported, then the map moved tiles
 	if err := m.Feed.Do(
-		feed.PutOp("map", "spot/k3f9a2@studio", agentmap.Spot{X: 3948, Y: -708}),                              // moved by the map
+		feed.PutOp("map", "spot/k3f9a2@studio", agentmap.Spot{X: 3948, Y: -708}),                            // moved by the map
 		feed.PutOp("map", "spot/m7q2xd@studio", agentmap.Spot{X: 500, Y: 500, Hand: true, Project: "mono"}), // moved by hand since
 	); err != nil {
 		t.Fatal(err)
@@ -520,8 +520,17 @@ func TestRestoreSpotsPutsBackMovedHandTiles(t *testing.T) {
 	if json.Unmarshal(raw, &mk) != nil || mk.HandRestored == nil {
 		t.Fatalf("feed-import.json doesn't say the tiles were checked: %s", raw)
 	}
-	// Once only: a tile the map moves later (a real change) stays moved.
-	if err := m.Feed.Do(feed.PutOp("map", "spot/k3f9a2@studio", agentmap.Spot{X: 1, Y: 1, Project: "other"})); err != nil {
+	// The map can't move it by itself now: a spot placed by hand ranks
+	// above one the map placed (records.spotRank).
+	if err := m.Feed.Do(feed.PutOp("map", "spot/k3f9a2@studio", agentmap.Spot{X: 7, Y: 7})); err != nil {
+		t.Fatal(err)
+	}
+	_ = m.positions.Reload()
+	if got := pos.Spots()["k3f9a2"]; got.X != 120 {
+		t.Errorf("the map moved a restored hand tile by itself: %+v", got)
+	}
+	// Once only: a tile moved later stays moved.
+	if err := m.Feed.Do(feed.PutOp("map", "spot/k3f9a2@studio", agentmap.Spot{X: 1, Y: 1, Hand: true, Project: "other"})); err != nil {
 		t.Fatal(err)
 	}
 	_ = m.positions.Reload()
