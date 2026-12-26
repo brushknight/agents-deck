@@ -172,10 +172,13 @@ tiles), whatever the ranks. Rank orders the hierarchy (`get_hierarchy`) and who 
 The map tab shows every agent as a tile on one canvas, with a line for each link and a comet for
 each message between two agents. The server keeps where the tiles sit; the page draws the lines.
 
-- **Stored** on the workspace's shared feed, a spot per tile (`{"x", "y", "hand", "project"}`) and
-  where the map opens (`{"zoom", "center"}`), so every machine of a workspace draws the same map; the
-  same tile dragged on two machines ends where the later drag put it. `hand`: you dragged it there.
-  `project`: the agent's project (lower case) when its tile was placed. Demo mode keeps them in
+- **Stored** on the workspace's shared feed, a spot per tile (`{"x", "y", "hand", "laid", "project"}`),
+  so every machine of a workspace draws the same tiles; the same tile dragged on two machines ends
+  where the later drag put it. `hand`: you dragged it there. `laid`: Tidy up laid it out. `project`:
+  the agent's project (lower case) when its tile was placed. A spot the map placed by itself never
+  replaces one dragged or laid out, on any machine and whenever it was placed; between two the map
+  placed, the agent's own machine wins. Where the map opens (`{"zoom", "center"}`) is each
+  machine's own, in `map-view.json` in its data folder. Demo mode keeps them in
   memory; a deck whose feed can't be opened keeps them in `positions.json` in the data folder (mode
   0600, `{"version": 1, "zoom", "center", "agents": {"k3f9a2": {…}}}`; a broken file is kept as
   `positions.json.bad-<unix time>` and the map starts again).
@@ -183,12 +186,16 @@ each message between two agents. The server keeps where the tiles sit; the page 
   columns, in project name order, then the agents with no project.
 - **After that, the deck only adds**: an agent that joins the deck gets the free cell nearest its
   project's tiles (past the right end of the map for the first of its project), saved then, and
-  open maps get `event: map`. A tile moves by itself only when its agent's project changes, dragged
-  or not: it goes next to its new project. A tile you dragged into a project stays where it is
-  while its agent shows no project (at start, before the project list is read, or after its
-  project was removed); only a move to another project moves it. The map starts placing once the
-  shared feed's projects are read. A start after a build that moved dragged tiles puts them back
-  from `positions.json` once, leaving any tile dragged since (`handRestored` in `feed-import.json`). Reading the map (`GET /v1/map`) never writes
+  open maps get `event: map`. A tile moves by itself only when its agent's project changes: it goes
+  next to its new project. A tile you dragged never moves by itself: only another drag (or Re-arrange
+  all) moves it. One laid out by Tidy up stays where it is while its agent shows no project (at
+  start, before the project list is read, or after its project was removed). The map starts placing
+  once the shared feed's projects are read. When a deck brings its old `positions.json` onto the feed,
+  it brings only its own agents' tiles: each machine brings in its own. A start after a build that
+  moved dragged tiles puts them back from `positions.json` once: only a tile of this machine's that
+  the feed has with no project and not by hand, written after the import, where the file has it
+  dragged into a project; a tile removed, dragged or laid out since stays as it is (`handRestored` in
+  `feed-import.json`). Reading the map (`GET /v1/map`) never writes
   anything. An agent's spot goes when the agent is removed from the deck. Links and ranks
   never move a tile.
 - **Tidy up** puts every tile you didn't drag back in order; **Re-arrange all** moves every tile.

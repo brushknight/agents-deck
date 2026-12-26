@@ -4,7 +4,8 @@
 //   - projects (projects.go): name, tool, account, hat and tags shared,
 //     folders kept per machine;
 //   - the links between agents (links.go);
-//   - the agent map's spots, zoom and centre (positions.go);
+//   - the agent map's spots (positions.go; where it opens is each
+//     machine's own);
 //   - workspace settings (settings.go).
 //
 // The services that use them keep their own types and rules: the project
