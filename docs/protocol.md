@@ -977,7 +977,7 @@ stream (why it ended, the agent's title, a refusal) have their control character
 why it ended is at most 256 bytes. The stream ends, with a line saying why, when the agent ends, when
 the viewer detaches or goes away, when nothing comes from the other side for 15 seconds or the
 connection drops ("the link to attic dropped"), when either machine goes out of reach of the other,
-and when either machine removes or narrows the other (within a second). A machine out of reach is refused at once
+and when either machine removes the other, or the owner narrows the viewer (within a second). A machine out of reach is refused at once
 (`503`): a stream never waits in the outbox. The agent's machine serves only its own agents: a request
 for an id with a tag is refused with `400`, and the route that opens a stream to another machine is on
 the unix socket only, so a stream never goes on to a third machine. Both audit logs have it: the
