@@ -946,6 +946,54 @@ name and `asked by <caller>@<machine>`. Nothing else for a whole machine goes be
 other route is `400 {"error": "bad path"}` as above. Resuming an ended agent (`POST
 /v1/agents/<id>@<tag>/resume`) is a call for that agent, as above.
 
+**Restarting another machine's agent.** `agentctl restart <id>@<tag>` (`POST
+/admin/v1/agents/<id>@<tag>/restart`) and MCP `restart_agent` with such an id restart it on its
+machine: the restart goes there as `POST /v1/agents/<id>/restart` over `POST /node/v1/act`, with who
+asked and their scope (admin, at most the machine's own there), and never waits in the outbox (`503`
+while the machine is out of reach, as for a start). No listener takes that path: only another machine
+of the workspace sends it, so boards, phones and the web can't, as with the rest of the management
+API. The answer is the restart's result as that machine gives it (`restarting`, `skipped`, `failed`
+and why, with `(on attic)` added), its words cleaned of control characters; `agentctl restart` doesn't
+wait for it to finish there (`agentctl ls` shows when it is back). A restart that another machine sent
+runs only on the agent it names here: one for an `<id>@<tag>` is refused (never goes on). Both audit
+logs have it.
+
+**Handing an agent over to another machine.** `agentctl handover <id>@<tag> [--folder <path>]
+[--account <name>] [--force]` (`POST /admin/v1/agents/<id>@<tag>/handover`, on this computer only,
+admin) moves another machine's Claude agent here: its conversation comes over the link and Claude
+resumes it here; its work comes through git. It is asked on the machine the agent moves to, and every
+call is between the two machines, direct, with who asked and their scope (admin on both: at most the
+machine's own scope there), so it never goes on to a third machine and never waits for one out of
+reach:
+
+1. `POST /v1/agents/<id>/handover/export`: the machine the agent leaves checks it is a Claude agent
+   it started (not a session started by hand, Codex or a shell), with a conversation; asks git where
+   its folder's work stands, and refuses (`409`) while it has changes not committed or commits not
+   pushed (`--force` moves it anyway, and that work stays behind); stops its Claude, waiting for it
+   to finish writing; and answers with the conversation's list of files: the transcript
+   (`<session>.jsonl`) and the regular files in the folder beside it, each with its size and
+   SHA-256, and the branch, commit and upstream it was on. Never the Claude account's own files
+   (credentials, settings) and never anything outside that session's files: every read goes through
+   the account's projects folder with no way out of it, and a symbolic link anywhere in the
+   conversation refuses the handover (`422`). At most 500 files and 64 MB.
+2. `POST /v1/agents/<id>/handover/read` `{"file", "offset"}`: the files, 512 KB at a time, named by
+   their place in that list, never by a path; only for an agent exported in the last 10 minutes.
+3. This machine checks the list (paths only under the session's folder, the caps, a branch and
+   commit git takes only as names), writes the files into its Claude account for the folder here
+   (its project's folder here unless `--folder` names one), each checked against its size and hash
+   as it lands (one that doesn't match takes out what was written), puts that folder on the agent's
+   branch and commit (`git fetch` if the commit isn't here; never when the folder has changes of its
+   own, and a branch only fast-forwards; otherwise the folder is left as it is and the answer says
+   where the work is), and resumes the conversation here as a new agent.
+4. `POST /v1/agents/<id>/handover/done`: the machine it left takes it off its deck.
+
+The answer is `{"id", "from", "work", "left"}`: the agent's id here, the machine it left, what
+happened to the folder, and (when step 4 failed) that it still shows there, ended. Until step 4 the
+agent stays on the machine it left, ended and resumable, so a handover that fails part way loses
+nothing: `agentctl resume` there brings it back. Words from the other machine are cleaned of control
+characters before they are shown. No listener takes these paths; both audit logs have each step but
+the reads. Only Claude agents move for now.
+
 **State and events.** `GET /v1/machines` says, per machine, whether it is `reachable` (with `rttMs`),
 since when it isn't (`awaySince`), its version and how many calls wait for it; `/v1/events` sends
 `event: machines` with the same body when that changes. With `onAway` `"ask"` (the default; a
@@ -981,8 +1029,9 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | POST | `/admin/v1/cli` | `{"installed": true\|false}` | adds or removes `~/.local/bin/agentctl` (a link to this agentctl; never a file it didn't make) |
 | POST | `/admin/v1/open-data-folder` | – | `204`: shows the data folder in the file manager on this computer |
 | GET | `/admin/v1/agents` | – | `{"tools": [{"id", "name", "found", "on", "agents", "state", "detail", "note"}], "accounts": [{"name", "color", "default", "agents", "costUsd"}], "colors"}` |
-| POST | `/admin/v1/agents/{id}/restart` | `{"force", "dry"}` (both optional) | `202` `{"id", "title", "result": "restarting"}`: the agent's Claude quits (a clean `/exit`; killed after 10 s, or at once with `force`) and **resumes the same conversation** (`claude --resume <its session id>`) in the same tmux session and slot, with the same id, title, folder, account and hat, so its connectors and tools load again. It runs detached, a second after the answer, so an agent can restart itself. **It never starts a new conversation**: `422` `"failed", "reason": "no session to resume"` (no session id or transcript) before anything is touched; a resume that fails (Claude quits on `--resume`, or comes up on another session) leaves the agent ended on its session, resumable, and its result is `failed`. `409` `"skipped"` for a working agent or one waiting on a question (unless `force`), an ended or lost one (`/resume` and `/v1/restore` bring those back), a shell, Codex (not yet), a simulated agent or a session the deck didn't start; `404` no such agent; `200` `"would restart"` with `dry`. Each outcome is in the audit log |
+| POST | `/admin/v1/agents/{id}/restart` | `{"force", "dry"}` (both optional) | `202` `{"id", "title", "result": "restarting"}`: the agent's Claude quits (a clean `/exit`; killed after 10 s, or at once with `force`) and **resumes the same conversation** (`claude --resume <its session id>`) in the same tmux session and slot, with the same id, title, folder, account and hat, so its connectors and tools load again. It runs detached, a second after the answer, so an agent can restart itself. **It never starts a new conversation**: `422` `"failed", "reason": "no session to resume"` (no session id or transcript) before anything is touched; a resume that fails (Claude quits on `--resume`, or comes up on another session) leaves the agent ended on its session, resumable, and its result is `failed`. `409` `"skipped"` for a working agent or one waiting on a question (unless `force`), an ended or lost one (`/resume` and `/v1/restore` bring those back), a shell, Codex (not yet), a simulated agent or a session the deck didn't start; `404` no such agent; `200` `"would restart"` with `dry`. Each outcome is in the audit log. Another machine's agent (`<id>@<tag>`) restarts on its machine, over the link (see "Restarting another machine's agent"); `503` while it is out of reach |
 | GET | `/admin/v1/agents/{id}/restart` | – | the agent's latest restart: `{"id", "title", "result", "reason"}`, `result` `restarting` while it runs, then `restarted` or `failed`; `""` if it never restarted (`agentctl restart` waits on this) |
+| POST | `/admin/v1/agents/{id}/handover` | `{"folder", "account", "force"}` (all optional) | `200` `{"id", "from", "work", "left"}`: another machine's Claude agent (`{id}` is `<id>@<tag>`) moves here: its conversation over the link, its work through git (see "Handing an agent over to another machine"). `400` for an agent of this machine, no folder of its project here and none given, or a folder that isn't a full path; `409` while its work isn't pushed (unless `force`), or it is being handed over already; `422` for an agent that can't move (not a Claude agent the deck started, no conversation yet, a symbolic link in it); `503` while that machine is out of reach; `501` in no workspace. Admin, this computer only |
 | POST | `/admin/v1/agents/restart-idle` | `{"dry"}` (optional) | `{"results": [{"id", "title", "result", "reason"}]}`: every idle agent that can restart is `restarting`, one at a time 3 s apart; the rest `skipped` or `failed` with why. One failing doesn't stop the others |
 | POST | `/admin/v1/accounts/{name}/color` | `{"color"}` | `204`; `409` on a demo deck, which never changes your accounts |
 | POST | `/admin/v1/accounts/{name}/default` | – | `204`: new agents start in this account, as `agentctl accounts default <name>` does; `404` for an account that isn't set up; `409` on a demo deck |
