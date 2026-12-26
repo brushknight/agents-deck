@@ -363,6 +363,30 @@ sequenceDiagram
   A->>A: the token is spent; A introduces N to its<br/>other machines (not B)
 ```
 
+Removing a machine on any member reaches every member: the removal is a signed record in the member
+list, and each member acts on it itself (`Remove`, `Leave`, `applyRemovals`, `removedHere`,
+`ServeRemoved` in `infrastructure/httpserver/node/removal.go`):
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant W as Machine W (admin, removes X)
+  participant C as Machine C (member)
+  participant X as Machine X (removed)
+
+  W->>W: Remove: X's removal, signed by W's CA,<br/>into members.json
+  W->>X: POST /node/v1/members {X's removal}, POST /node/v1/leave
+  W->>W: forget X: its device, machines.json, agents
+  Note over W,C: C may be out of reach: it gets the list when it is back
+  W->>C: POST /node/v1/members (the list, with the removal)
+  C->>C: W has admin here, the removal is W's: it wins<br/>over every older record for X
+  C->>X: applyRemovals: tell X, then forget X
+  X->>X: its own removal: tell every machine, forget them all,<br/>keep only the removal (onLeft)
+  Note over X,C: X out of reach when removed: back, every member refuses its certificate
+  X->>C: POST /node/v1/removed {name, CA, time, proof} (no certificate)
+  C-->>X: {removal}: X checks it, then leaves as above
+```
+
 A call for another machine's agent (`<id>@<tag>`) runs there **at most once** and holds the
 **asker's** scope:
 

@@ -72,6 +72,7 @@ type peer struct {
 	skew              time.Duration
 	skewKnown, skewed bool
 	refused           time.Duration // its last reading was this far ahead and not taken in (0: it was)
+	askedRemoved      time.Time     // when this machine last asked it whether it was removed (removal.go)
 }
 
 // timings is a copy of the settings above, taken when Run starts, so the
@@ -184,6 +185,7 @@ func (m *Manager) Run(ctx context.Context) {
 				m.lmu.Unlock()
 			}
 		}
+		m.applyRemovals(ctx) // removal.go
 		m.watch()
 		select {
 		case <-ctx.Done():
@@ -208,6 +210,9 @@ func (m *Manager) dial(ctx context.Context, name string) {
 		if err := m.beat(ctx, name); err != nil {
 			backoff = min(max(backoff*2, tm.backoffMin), tm.backoffMax)
 			wait = backoff
+			if certRefused(err) {
+				m.askRemoved(ctx, name) // removal.go
+			}
 		} else {
 			backoff = 0
 			m.deliver(ctx, name)

@@ -20,8 +20,8 @@ import (
 const machinesUsage = `usage: agentctl machines                      the machines of this workspace
        agentctl machines invite               a one-time code for a new machine (5 minutes)
        agentctl machines join <address> <code>  join the workspace of the machine at address
-       agentctl machines remove <name>        take a machine out (it is told when it can be reached)
-       agentctl machines leave                take this machine out of the workspace
+       agentctl machines remove <name>        take a machine out of the workspace, on every member
+       agentctl machines leave                take this machine out of the workspace (every member is told)
        agentctl machines waiting              calls waiting for a machine out of reach, and recent answers
        agentctl machines cancel <key>         take a waiting call back before it goes`
 
@@ -64,10 +64,11 @@ func machinesCmd(args []string) error {
 		if err := callTimeout("POST", "/local/machines/remove", map[string]string{"name": args[1]}, &r, 20*time.Second); err != nil {
 			return err
 		}
+		fmt.Printf("removed %s from the workspace: every member is told and stops letting it in, those out of reach when they are back\n", r.Name)
 		if r.Told {
-			fmt.Printf("removed %s; it forgot this machine too\n", r.Name)
+			fmt.Printf("%s was told and leaves the workspace\n", r.Name)
 		} else {
-			fmt.Printf("removed %s here; it couldn't be reached, so run agentctl machines remove on it too, or leave there\n", r.Name)
+			fmt.Printf("%s couldn't be reached: it learns it was removed when it next tries to reach a member\n", r.Name)
 		}
 		return nil
 	case "waiting":

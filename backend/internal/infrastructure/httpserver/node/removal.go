@@ -1,0 +1,401 @@
+package node
+
+// Removal and leaving reach every member.
+//
+// `agentctl machines remove X` on any member W writes a removal: a record
+// in the member list (domain/workspace, Removed set) naming X and the CA it
+// had, signed by W. It travels with the list like any record, and wins over
+// every older record for X, so a member that hasn't heard yet can't bring X
+// back with its copy.
+//
+// Protocol decisions:
+//
+//   - A member takes a removal only from a writer it can check (linked
+//     here, CA pinned) that holds admin scope on it, or from X itself (X
+//     left). A machine whose scope here was narrowed to act may remove a
+//     machine from its own side of the pair, never from this one.
+//   - Each member applies a removal it holds itself (applyRemovals, every
+//     WatchEvery from Run, so also after a restart): it tells X (the
+//     removal, then POST /node/v1/leave) when it can reach it, then drops
+//     X's device (its certificate for X stops working at once), its entry
+//     in machines.json, its agents, its outbox keys and its introductions.
+//     A member out of reach gets the removal with the list when it is back.
+//   - The removed machine takes its own removal like any record and then
+//     leaves cleanly: it tells every machine it is still linked with,
+//     forgets them all, and keeps only its own removal in members.json.
+//   - A removed machine that was out of reach finds every member refusing
+//     its certificate when it comes back. It then asks them, without a
+//     certificate, whether it was removed: POST /node/v1/removed with its
+//     name, its CA, the time and its CA's signature over them (pki.Sign,
+//     purpose removed-ask/v1, good for RemovedAskSkew). A member that holds
+//     a removal for that name and CA answers with it; so does a machine
+//     that left (its own removal), for the members that hadn't heard. The
+//     asker checks the record like any other before it acts.
+//   - `agentctl machines leave` writes this machine's own removal, sends it
+//     to every machine it is linked with, and forgets them. The members
+//     pass it on with the list, so a member that was out of reach hears it
+//     from the others.
+//   - A removed name comes back only with a fresh join: a join with a code
+//     (ServeJoin, Join) writes a new record, newer than the removal. A
+//     machine's own record never undoes its removal, introduction tokens
+//     for a removed machine are dropped, and a join with one is refused.
+//   - Removals are kept for RemovedTTL (and at most workspace.MaxRemoved):
+//     a member away longer than that misses it, and is told when it tries
+//     to reach the removed machine only while that one still answers.
+//   - Leaving or being removed runs onLeft (the shared feed starts over
+//     there, once that code is on this line).
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
+	"github.com/brushknight/agents-deck/backend/internal/domain/workspace"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
+)
+
+// Tunable.
+var (
+	// RemovedTTL is how long a removal stays in the member list.
+	RemovedTTL = 90 * 24 * time.Hour
+	// AskRemovedEvery is how often a machine whose certificate a member
+	// refuses asks that member whether it was removed.
+	AskRemovedEvery = 5 * time.Minute
+	// RemovedAskSkew is how far the time in a POST /node/v1/removed may be
+	// from this machine's clock.
+	RemovedAskSkew = 5 * time.Minute
+	// tellTimeout bounds each call that tells a machine it was removed.
+	tellTimeout = 3 * time.Second
+)
+
+const removedPath = "/node/v1/removed"
+
+// onLeft runs when this machine leaves the workspace or is removed from it.
+//
+// Call point for the shared feed (mm-p5-feed): once both lines meet, this
+// calls m.ResetFeed(why) here.
+func (m *Manager) onLeft(why string) {
+	if m.OnLeft != nil {
+		m.OnLeft(why)
+	}
+}
+
+// removal writes and signs a removal of a machine, by this machine.
+func (m *Manager) removal(name, fp string) (workspace.Member, error) {
+	r := workspace.Member{Name: name, CAFingerprint: fp, Removed: true, AddedBy: m.Name, Added: m.HLC().Now()}
+	var err error
+	r.Sig, err = m.CA.Sign(pki.PurposeMember, r.Signed())
+	return r, err
+}
+
+// listed is the record kept for name, if any.
+func (m *Manager) listed(name string) (workspace.Member, bool) {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	r, ok := m.loadMembers()[name]
+	return r, ok
+}
+
+// removedHorizon is the oldest removal still kept.
+func (m *Manager) removedHorizon() clock.Timestamp {
+	return clock.Timestamp{Wall: m.clock().Add(-RemovedTTL).UnixMilli()}
+}
+
+// Remove takes a machine out of the workspace: a removal goes into the
+// member list and on to every member, the machine is told when it can be
+// reached, and it is forgotten here. told: the machine itself heard.
+func (m *Manager) Remove(ctx context.Context, name string) (told bool, err error) {
+	if name == m.Name {
+		return false, errorf("%q is this machine: agentctl machines leave takes it out", name)
+	}
+	x, linked := m.Get(name)
+	fp := x.CAFingerprint
+	if !linked {
+		r, ok := m.listed(name)
+		if !ok || r.Removed {
+			return false, errorf("no machine called %q: agentctl machines lists them", name)
+		}
+		fp = r.CAFingerprint
+	}
+	r, err := m.removal(name, fp)
+	if err != nil {
+		return false, err
+	}
+	if _, err := m.takeMember(r); err != nil {
+		return false, err
+	}
+	m.audit(name, "remove", http.StatusOK, "removed from the workspace here; every member is told")
+	if linked {
+		told = m.tell(ctx, x, []workspace.Member{r}, leaveRemoved)
+		if err := m.forget(name, "removed here"); err != nil {
+			return told, err
+		}
+	}
+	return told, nil
+}
+
+// Leave takes this machine out of the workspace: its own removal goes to
+// every machine it is linked with, and each one is forgotten here. names:
+// the machines it was linked with.
+func (m *Manager) Leave(ctx context.Context) (names []string, err error) {
+	list := m.List()
+	if len(list) == 0 {
+		m.clearMembers()
+		m.clearIntros()
+		return nil, nil
+	}
+	r, err := m.removal(m.Name, m.CA.Fingerprint())
+	if err != nil {
+		return nil, err
+	}
+	if _, err := m.takeMember(r); err != nil {
+		return nil, err
+	}
+	for _, x := range list {
+		m.tell(ctx, x, []workspace.Member{r}, leaveLeft)
+		if err := m.forget(x.Name, "left the workspace here"); err != nil {
+			return names, err
+		}
+		names = append(names, x.Name)
+	}
+	m.clearMembers()
+	m.clearIntros()
+	m.onLeft("left the workspace")
+	return names, nil
+}
+
+// The reasons POST /node/v1/leave carries (a machine from before sends {}).
+const (
+	leaveRemoved = "removed" // the caller removed this machine
+	leaveLeft    = "left"    // the caller left the workspace
+)
+
+// tell sends a machine records (a removal) and then POST /node/v1/leave,
+// for a machine from before removals. told: either got through.
+func (m *Manager) tell(ctx context.Context, x Machine, recs []workspace.Member, why string) (told bool) {
+	c, err := m.Client(x)
+	if err != nil {
+		return false
+	}
+	c.Timeout = tellTimeout
+	defer c.CloseIdleConnections()
+	base := "https://" + x.Address + "/node/v1"
+	if _, err := post(ctx, c, base+"/members", membersPush{Members: recs}, nil); err == nil {
+		told = true
+	}
+	if _, err := post(ctx, c, base+"/leave", map[string]string{"why": why}, nil); err == nil {
+		told = true
+	}
+	return told
+}
+
+// applyRemovals acts on the removals in the list: one of this machine
+// means it was removed, and it leaves; one of a machine it is still linked
+// with means that machine is told and forgotten. Old removals are pruned.
+// Run calls it every WatchEvery; it does nothing while it runs already.
+func (m *Manager) applyRemovals(ctx context.Context) {
+	if !m.removing.TryLock() {
+		return
+	}
+	defer m.removing.Unlock()
+	m.wmu.Lock()
+	list := m.loadMembers()
+	if workspace.Prune(list, m.removedHorizon()) {
+		_ = m.saveMembers()
+	}
+	var mine *workspace.Member
+	var others []workspace.Member
+	for _, r := range list {
+		switch {
+		case !r.Removed:
+		case r.Name == m.Name:
+			r := r
+			mine = &r
+		default:
+			others = append(others, r)
+		}
+	}
+	m.wmu.Unlock()
+	if mine != nil {
+		m.removedHere(ctx, *mine)
+		return
+	}
+	for _, r := range others {
+		x, ok := m.Get(r.Name)
+		if !ok {
+			continue
+		}
+		why := "removed from the workspace by " + r.AddedBy
+		if r.AddedBy == r.Name {
+			why = "left the workspace"
+		}
+		m.tell(ctx, x, []workspace.Member{r}, leaveRemoved)
+		_ = m.forget(r.Name, why)
+		m.wakeAll() // the members hear sooner
+	}
+}
+
+// removedHere: this machine's own removal is in its list. It tells every
+// machine it is linked with and forgets them all; the list keeps only the
+// removal (to answer machines that ask, ServeRemoved).
+func (m *Manager) removedHere(ctx context.Context, r workspace.Member) {
+	list := m.List()
+	if len(list) == 0 {
+		return // left already
+	}
+	why := "removed from the workspace by " + r.AddedBy
+	if r.AddedBy == m.Name {
+		why = "left the workspace"
+	}
+	for _, x := range list {
+		m.tell(ctx, x, []workspace.Member{r}, leaveLeft)
+		_ = m.forget(x.Name, "forgotten: this machine was "+why)
+	}
+	m.clearMembers()
+	m.clearIntros()
+	m.audit(r.AddedBy, "removed", http.StatusOK, "this machine was "+why)
+	log.Printf("node: this machine was %s; it left", why)
+	m.onLeft(why)
+}
+
+// wakeAll makes every machine's loop go now (the list changed).
+func (m *Manager) wakeAll() {
+	for _, x := range m.List() {
+		m.Wake(x.Name)
+	}
+}
+
+// revive writes a fresh record for a machine that joined with a code while
+// the list holds its removal: newer, so it wins everywhere.
+func (m *Manager) revive(name, caPEM string, addresses []string) {
+	if r, ok := m.listed(name); !ok || !r.Removed {
+		return
+	}
+	if _, err := m.addMember(name, caPEM, addresses); err != nil {
+		log.Printf("node: %s joined again, but its new member record isn't kept: %v", name, briefErr(err))
+		return
+	}
+	log.Printf("node: %s joined again after it was removed", name)
+}
+
+// isRemoved: the list holds a removal of name.
+func (m *Manager) isRemoved(name string) bool {
+	r, ok := m.listed(name)
+	return ok && r.Removed
+}
+
+// ---- asking whether this machine was removed ---------------------------------------------------
+
+// removedAsk is POST /node/v1/removed: a machine asks whether it was
+// removed, proving it holds its CA's key.
+type removedAsk struct {
+	Name  string `json:"name"`
+	CA    string `json:"ca"`
+	At    int64  `json:"at"` // Unix milliseconds
+	Proof []byte `json:"proof"`
+}
+
+func removedStatement(name, to string, at int64) []byte {
+	b, _ := json.Marshal([]any{name, to, at})
+	return b
+}
+
+// certRefused: a pinned machine refused this machine's certificate at the
+// handshake (its device there is gone).
+func certRefused(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "remote error: tls:")
+}
+
+// askRemoved asks a machine that refuses this one's certificate whether
+// this machine was removed (at most once per AskRemovedEvery). A removal
+// it answers with is taken like any record; applyRemovals acts on it.
+func (m *Manager) askRemoved(ctx context.Context, name string) {
+	now := m.clock()
+	m.lmu.Lock()
+	p := m.peer(name)
+	if !p.askedRemoved.IsZero() && now.Sub(p.askedRemoved) < AskRemovedEvery {
+		m.lmu.Unlock()
+		return
+	}
+	p.askedRemoved = now
+	m.lmu.Unlock()
+	x, ok := m.Get(name)
+	if !ok {
+		return
+	}
+	theirCA, err := parseCert([]byte(x.CA))
+	if err != nil {
+		return
+	}
+	at := now.UnixMilli()
+	proof, err := m.CA.Sign(pki.PurposeRemovedAsk, removedStatement(m.Name, x.Name, at))
+	if err != nil {
+		return
+	}
+	probe := Pinned(theirCA, nil)
+	probe.Timeout = tellTimeout
+	for _, addr := range x.dialable() {
+		if _, _, err := net.SplitHostPort(addr); err != nil {
+			continue
+		}
+		var ans struct {
+			Removal *workspace.Member `json:"removal"`
+		}
+		if _, err := post(ctx, probe, "https://"+addr+removedPath, removedAsk{Name: m.Name, CA: string(m.CA.PEM), At: at, Proof: proof}, &ans); err != nil || ans.Removal == nil {
+			continue
+		}
+		changed, err := m.takeMember(*ans.Removal)
+		if err != nil {
+			log.Printf("node: %s says %s was removed, but its record isn't taken: %v", name, ans.Removal.Name, briefErr(err))
+		} else if changed {
+			log.Printf("node: %s says %s was removed (by %s)", name, ans.Removal.Name, ans.Removal.AddedBy)
+		}
+		return
+	}
+}
+
+// ServeRemoved: POST /node/v1/removed, without a certificate: a machine
+// this one no longer lets in asks whether it was removed. The answer is the
+// removal of that name and CA, or this machine's own (it left); else 404.
+func (m *Manager) ServeRemoved(w http.ResponseWriter, r *http.Request) {
+	var in removedAsk
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad json")
+		return
+	}
+	ca, err := parseCert([]byte(in.CA))
+	now := m.clock()
+	at := time.UnixMilli(in.At)
+	if err != nil || !ca.IsCA || at.Before(now.Add(-RemovedAskSkew)) || at.After(now.Add(RemovedAskSkew)) ||
+		pki.Verify(ca, pki.PurposeRemovedAsk, removedStatement(in.Name, m.Name, in.At), in.Proof) != nil {
+		time.Sleep(300 * time.Millisecond)
+		writeErr(w, http.StatusUnauthorized, "the question isn't signed by that machine's CA, or its time is off")
+		return
+	}
+	fp := pki.Fingerprint(ca.Raw)
+	m.wmu.Lock()
+	list := m.loadMembers()
+	rec, ok := list[in.Name]
+	if !ok || !rec.Removed || rec.CAFingerprint != fp {
+		rec, ok = list[m.Name]
+		ok = ok && rec.Removed
+	}
+	m.wmu.Unlock()
+	if !ok {
+		time.Sleep(300 * time.Millisecond)
+		writeErr(w, http.StatusNotFound, "no removal here for "+in.Name)
+		return
+	}
+	m.audit(in.Name, "removed", http.StatusOK, "told it of the removal of "+rec.Name+" by "+rec.AddedBy)
+	writeJSON(w, http.StatusOK, map[string]any{"removal": rec})
+}
+
+// errNotAdmin: a removal written by a machine without admin scope here.
+var errNotAdmin = errors.New("written by a machine without admin scope here")

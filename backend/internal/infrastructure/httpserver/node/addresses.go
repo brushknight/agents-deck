@@ -161,7 +161,7 @@ func (m *Manager) helloAt(ctx context.Context, c *http.Client, addr string, time
 // can still finish its TLS handshake after the winner is picked, and in c's
 // pool that connection would stay open to an address nobody uses. The calls
 // after it open one connection on c, to the winner. All failing: the first
-// address's error.
+// address's error, unless one refused this machine's certificate.
 func (m *Manager) dialAll(ctx context.Context, c *http.Client, addrs []string, timeout time.Duration) (helloAnswer, error) {
 	if len(addrs) == 0 {
 		return helloAnswer{}, errors.New("no address to dial")
@@ -189,6 +189,11 @@ func (m *Manager) dialAll(ctx context.Context, c *http.Client, addrs []string, t
 			return r.a, nil
 		}
 		errs[r.i] = r.err
+	}
+	for _, err := range errs {
+		if certRefused(err) { // the machine answered and refused this one's certificate (removal.go)
+			return helloAnswer{}, err
+		}
 	}
 	return helloAnswer{}, errs[0]
 }

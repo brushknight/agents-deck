@@ -10,7 +10,8 @@ import (
 )
 
 // Signing statements with the CA key (multi-node: member records and the
-// proof that comes with an introduction token).
+// proof that comes with an introduction token, and a machine's question
+// whether it was removed).
 //
 // The CA key signs certificates; a statement signed with it must never read
 // as one. So what is signed is SHA-256 over "agents-deck/<purpose>", a zero
@@ -19,8 +20,9 @@ import (
 
 // Purposes a statement is signed for.
 const (
-	PurposeMember    = "member/v1"     // a member record (domain/workspace)
-	PurposeJoinToken = "join-token/v1" // a join with an introduction token
+	PurposeMember     = "member/v1"      // a member record (domain/workspace)
+	PurposeJoinToken  = "join-token/v1"  // a join with an introduction token
+	PurposeRemovedAsk = "removed-ask/v1" // a removed machine asking whether it was removed
 )
 
 func statementDigest(purpose string, msg []byte) []byte {

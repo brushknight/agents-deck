@@ -121,6 +121,12 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "the joining machine's CA isn't a CA certificate")
 		return
 	}
+	if by == "" {
+		// A fresh join with a code: a record newer than the machine's
+		// removal, before it is linked, so the removal isn't applied to it
+		// (removal.go).
+		m.revive(req.Name, req.CA, nil)
+	}
 	cert, certPEM, err := m.CA.SignCSR(req.Name, []byte(req.CSR))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -216,7 +222,8 @@ func (m *Manager) ServeHello(w http.ResponseWriter, r *http.Request, d devices.D
 }
 
 // ServeLeave: POST /node/v1/leave: the calling machine removed this one, or
-// left; it is forgotten here too.
+// left; it is forgotten here too. A removal of this machine comes as a
+// record first (removal.go): that one makes it leave every member.
 func (m *Manager) ServeLeave(w http.ResponseWriter, r *http.Request, d devices.Device) {
 	if err := m.forget(d.Name, "left the workspace (told by "+d.Name+")"); err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
@@ -270,6 +277,10 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 		}
 		return Machine{}, errorf("this machine is in a workspace already (with %s): run `agentctl machines leave` first; a member's code joins this machine to every member", strings.Join(names, ", "))
 	}
+	// Linked with nobody: what is left of an earlier workspace (its own
+	// removal, introductions) goes; the new one's list comes with the link.
+	m.wipeMembers()
+	m.clearIntros()
 
 	// 1. Its CA, checked against the code; its listener must be signed by it.
 	var ca caAnswer
@@ -355,36 +366,6 @@ func (m *Manager) joinWith(ctx context.Context, addr, name string, theirCA *x509
 	}
 	m.ensureSelf()
 	return x, nil
-}
-
-// Remove takes a machine out of the workspace here and tells it, when it can
-// be reached, so it forgets this one too.
-func (m *Manager) Remove(ctx context.Context, name string) (told bool, err error) {
-	x, ok := m.Get(name)
-	if !ok {
-		return false, fmt.Errorf("no machine called %q: agentctl machines lists them", name)
-	}
-	if c, err := m.Client(x); err == nil {
-		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		_, err = post(cctx, c, "https://"+x.Address+"/node/v1/leave", struct{}{}, nil)
-		cancel()
-		told = err == nil
-	}
-	return told, m.forget(name, "removed here")
-}
-
-// Leave takes this machine out of the workspace: every machine is told,
-// when it can be reached, and forgotten here.
-func (m *Manager) Leave(ctx context.Context) (names []string, err error) {
-	for _, x := range m.List() {
-		if _, err := m.Remove(ctx, x.Name); err != nil {
-			return names, err
-		}
-		names = append(names, x.Name)
-	}
-	m.clearMembers()
-	m.clearIntros()
-	return names, nil
 }
 
 // Client calls a machine: its listener is checked against its CA (pinned,

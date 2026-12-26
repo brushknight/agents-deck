@@ -732,12 +732,12 @@ agents), and is checked against it on `/v1` like any device. It comes from one s
 (`devices.NodeJoinScope`). A call a machine sends for someone else holds that caller's scope, never
 more than the machine's own (see "Acting on another machine's agent").
 
-**Removing.** `agentctl machines remove <name>` forgets a machine and tells it (`POST
-/node/v1/leave`) when it can be reached, so it forgets this one too; `agentctl machines leave` does
-that for every machine. A removed machine's next connection fails the TLS check, a request on a
-connection it keeps open gets `403`, and a call under way ends within 1 second (see "Revoking takes
-effect at once" above). Joins and removals
-are in `audit.log` (`"action": "join"`, `"remove"`).
+**Removing.** `agentctl machines remove <name>` on any member with `admin` scope takes a machine out
+of the whole workspace, not only this pair: see "Removal and leaving" below. `agentctl machines
+leave` takes this machine out and tells every member. A removed machine's next connection fails the
+TLS check on every member, a request on a connection it keeps open gets `403`, and a call under way
+ends within 1 second (see "Revoking takes effect at once" above). Joins and removals are in
+`audit.log` (`"action": "join"`, `"remove"`).
 
 **Members and introductions.** A workspace is every machine linked with every other one. Joining with a
 code from any member joins every member: the member that took the new machine in introduces it to
@@ -786,17 +786,50 @@ the other (`POST /node/v1/members`) when it changed since it last went there, or
 the other's copy differs. The receiver takes a record only when it can check the signature: written by
 itself or by a machine it is linked with, with that machine's pinned CA. A record from a machine it
 isn't linked with yet is skipped, and comes again. A record that names another CA for a machine it is
-linked with is refused, whoever signed it. For one name, the later record wins. The list says who is a
-member; it gives no access: only a node certificate does, from a join with a code or a token. A machine
-removed here is dropped from the list here; until removal reaches every member (a later version),
-another member may still list it. `agentctl machines` shows members this machine isn't linked with yet:
+linked with is refused, whoever signed it. For one name, the later record wins, except that a removal
+wins over every older record (see below). The list says who is a member; it gives no access: only a
+node certificate does, from a join with a code or a token. `agentctl machines` shows members this machine isn't linked with yet:
 `joining (introduced by attic)` while it holds a token for one, `introduced by attic, joins when it can
 reach this machine` while one holds a token for it, and `member, not linked here yet` otherwise
 (`GET /local/machines` `"members"`).
 
-The statements a CA key signs (a member record, a token's proof) are hashed with a purpose first
-(`agents-deck/member/v1`, `agents-deck/join-token/v1`) and a zero byte, so none can be read as a
-certificate or as the other kind.
+**Removal and leaving.** Removing a machine X on member W writes a removal into W's member list: a
+record `{"name", "caFingerprint", "removed": true, "addedBy", "added", "sig"}` naming X and the CA it
+had, signed by W's CA, with no CA certificate and no addresses. It travels with the list like any
+record:
+
+1. W tells X when it can reach it (the removal on `POST /node/v1/members`, then `POST /node/v1/leave`)
+   and forgets X: X's device goes (W's certificate for X stops working at once), then its entry in
+   `machines.json`, its agents and its introductions.
+2. Every member takes the removal only when it is signed by a machine it is linked with that holds
+   `admin` scope on it, or by X itself (X left). A machine narrowed to `act` can forget a machine on
+   its own side only; the others don't take its removal. A member that takes the removal does what W
+   did: tells X, then forgets it. A member out of reach gets it with the list when it is back.
+3. The removal wins over every older record for X, so a member that hasn't heard yet can't bring X
+   back with its copy, and X's own record never undoes it. Tokens to join X, or for X to join a
+   member, are dropped; a join with one is refused.
+4. X takes its own removal like any record, then leaves: it tells every machine it is still linked
+   with, forgets them all, and keeps only its own removal in `members.json`.
+5. When X was out of reach, every member refuses its certificate when it is back. X then asks them,
+   without a certificate: `POST /node/v1/removed {"name", "ca", "at", "proof"}`, where `proof` is X's
+   CA key's signature over its name, the asked machine's name and `at` (Unix milliseconds, within 5
+   minutes of the asked machine's clock). A member answers `{"removal"}` with the removal of that name
+   and CA, or, when it left itself, its own removal; else `404`. X checks the record as in step 2
+   before it acts, and asks each member at most once every 5 minutes.
+
+`agentctl machines leave` writes this machine's own removal, sends it to every machine it is linked
+with, and forgets them; the members pass it on with the list, so one out of reach hears it from the
+others. A machine that left answers members that still try to reach it with its own removal (step 5).
+
+A removed name comes back only with a fresh join: a join with a code writes a new record, newer than
+the removal, so it wins on every member. Each member keeps a removal for 90 days and at most 64 of
+them, the oldest going first; a member out of reach for longer misses it. Removals are in the audit
+log (`"action": "remove"`, and `"removed"` on the removed machine).
+
+The statements a CA key signs (a member record or removal, a token's proof, a removed machine's
+question) are hashed with a purpose first (`agents-deck/member/v1`, `agents-deck/join-token/v1`,
+`agents-deck/removed-ask/v1`) and a zero byte, so none can be read as a certificate or as another
+kind.
 
 | method | path | who | what |
 |---|---|---|---|
@@ -804,8 +837,9 @@ certificate or as the other kind.
 | POST | `/node/v1/join` | anyone with a join code or an introduction token | see above; `401` for an expired, used or wrong code or token, or a token's proof that doesn't check |
 | POST | `/node/v1/join/finish` | the machine that just joined | `{"cert"}`: this machine's certificate there |
 | GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint", "clock": {"wall", "logical", "node"}, "wall", "addresses"}`: `clock` is the machine's hybrid logical clock, `wall` its wall clock (Unix milliseconds) (see "Clocks"); `addresses` where it listens for other machines, `"host:port"` each (see "Addresses"); all three absent from a machine on 0.8.0 or older |
-| POST | `/node/v1/leave` | nodes | the caller forgot this machine; it is forgotten here too |
-| POST | `/node/v1/members` | nodes | `{"members": [{"name", "caFingerprint", "ca", "addresses", "addedBy", "added", "sig"}], "digest"}`: the sender's member list; every record this machine can check is merged; answers `{"digest"}`, this machine's after the merge (see "Members and introductions") |
+| POST | `/node/v1/leave` | nodes | `{"why": "removed" \| "left"}`: the caller forgot this machine; it is forgotten here too (a removal of this machine comes on `/node/v1/members` first, see "Removal and leaving") |
+| POST | `/node/v1/removed` | anyone, with its CA's signature | `{"name", "ca", "at", "proof"}`: a machine this one no longer lets in asks whether it was removed; answers `{"removal"}` or `404`, `401` for a proof that doesn't check (see "Removal and leaving") |
+| POST | `/node/v1/members` | nodes | `{"members": [{"name", "caFingerprint", "ca", "addresses", "removed", "addedBy", "added", "sig"}], "digest"}`: the sender's member list; every record this machine can check is merged; answers `{"digest"}`, this machine's after the merge (see "Members and introductions") |
 | POST | `/node/v1/index` | nodes | `{"epoch", "from", "seq", "full", "agents", "removed"}`: the sender's agents (see "Every agent, every machine"); answers `{"epoch", "seq"}`, the seq this machine has |
 | POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "scope", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs at most once however it came. `503` when this machine can't read or keep the keys now: the call didn't run, and the sender keeps it in its outbox; `403` when the sending machine was removed or revoked here |
 | POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch (and a batch still under way when the machine is removed or revoked is cut within a second, see Revoking). A call with the path `/node/v1/introduce` or `/node/v1/introduced` is an introduction, run by the receiving machine itself for a sender with `admin` scope (see "Members and introductions"), never by its `/v1` API |

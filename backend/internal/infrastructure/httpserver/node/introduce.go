@@ -46,7 +46,8 @@ package node
 //     backoff (1 s doubling to 60 s) while M is out of reach, until the
 //     token expires. A refusal (401, 400, 409) ends it, with a line in the
 //     audit log.
-//   - A token given by a machine that is removed afterwards stops working.
+//   - A token given by a machine that is removed afterwards stops working,
+//     and so does a token for a machine that is removed (removal.go).
 
 import (
 	"context"
@@ -364,6 +365,10 @@ func (m *Manager) serveIntroduce(from devices.Device, body []byte) (int, any) {
 		m.audit(from.Name, "introduce", http.StatusBadRequest, "introducing "+r.Name+": "+err.Error())
 		return http.StatusBadRequest, fmt.Errorf("%s's record: %w", r.Name, err)
 	}
+	if m.isRemoved(r.Name) { // removed after the introducer took it in (removal.go)
+		m.audit(from.Name, "introduce", http.StatusConflict, "introducing "+r.Name+": it was removed from the workspace")
+		return http.StatusConflict, fmt.Errorf("%s was removed from the workspace", r.Name)
+	}
 	if linked, err := m.linkedAs(r.Name, r.CAFingerprint); err != nil {
 		return http.StatusConflict, err
 	} else if linked {
@@ -515,6 +520,9 @@ func (e *refusedError) Error() string { return e.msg }
 // useToken joins the member a token is for: the first address that answers
 // with that member's CA gets the join.
 func (m *Manager) useToken(ctx context.Context, p introToken) error {
+	if m.isRemoved(p.Name) {
+		return &refusedError{p.Name + " was removed from the workspace"}
+	}
 	if x, ok := m.Get(p.Name); ok {
 		if x.CA == p.CA && x.Cert != "" {
 			return nil // joined meanwhile
