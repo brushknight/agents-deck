@@ -19,8 +19,9 @@
 //
 // In a workspace of more than one machine (rules/machines.js), every tile
 // and Needs you row has its machine's letter, a machine out of reach greys
-// its agents' tiles (they leave Needs you until it is back), and a banner
-// over Home says so; another when it is back.
+// its agents' tiles (one that asks stays in Needs you, its letter grey and
+// the row saying so), and a banner over Home says so; another when it is
+// back.
 //   agents()         the agents in the deck's state
 //   load, loadAll    read again
 //   redraw()         draw the open page again
@@ -107,7 +108,7 @@ export function HomePage(ctx) {
   const away = () => awayWord(S.machines);
   // machineFor: the machine an agent runs on, for its letter; null on a
   // deck of one machine. Its colour comes with the agent, from the service.
-  const machineFor = (a) => (multi() ? { name: machineOf(a, S.machines), color: a.machineColor || 0 } : null);
+  const machineFor = (a) => (multi() ? { name: machineOf(a, S.machines), color: a.machineColor || 0, away: a.reachable === false ? away() : '' } : null);
 
   // homeView: what Home groups by now: 'project', 'machine' or 'all'.
   const homeView = () => (homePref.view === 'project' && someProjects() ? 'project' : homePref.view === 'machine' && multi() ? 'machine' : 'all');

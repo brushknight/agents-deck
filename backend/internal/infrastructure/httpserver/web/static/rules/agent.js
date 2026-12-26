@@ -6,17 +6,14 @@ export const agentName = (a) => a.title || a.folder || 'agent';
 
 // Asks you something: waiting on a prompt, or stopped with an error (the
 // orange count). The "Needs you" screen's own rule is onNeedsYouScreen.
-// An agent whose machine is out of reach (reachable false) asks nothing:
-// nothing can reach it until its machine is back, and its tile stays grey
-// with what it last showed.
-export const asksYou = (a) => (a.status === 'waiting' || a.status === 'error') && a.reachable !== false;
+export const asksYou = (a) => a.status === 'waiting' || a.status === 'error';
 
 // Finished a turn nobody has reviewed yet: hungry until its terminal is focused.
 export const hungry = (a) => a.status === 'idle' && !!a.unseen;
 
 // On the "Needs you" screen (Panel view): the agents at work, asking or
 // hungry.
-export const onNeedsYouScreen = (a) => a.reachable !== false && (['starting', 'running', 'waiting'].includes(a.status) || hungry(a));
+export const onNeedsYouScreen = (a) => ['starting', 'running', 'waiting'].includes(a.status) || hungry(a);
 
 // The question an agent asks, short: "Allow bash?", "Pick 1 of 3"; with no
 // options to pick from, "Question".

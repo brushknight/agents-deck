@@ -27,20 +27,20 @@ export function MachineBanner({ kind, machine: m, word, now, asking = 0, at, wai
   let title, line, btn = null;
   if (kind === 'back') {
     title = `${m.name} is back · ${whenAt(at)}`;
-    line = `${waited ? `${plural(waited, 'waiting call')} went out.` : 'Nothing was waiting.'} Nothing was restarted.`;
+    line = ['', waited ? `${plural(waited, 'waiting call')} went out` : 'nothing was waiting', 'nothing was restarted'].join(' · ');
     btn = Button({ text: 'OK', onClick: () => onDismiss(), attrs: { 'data-k': `mn-back-${m.name}` } }).el;
   } else {
     const since = m.awaySince ? ` since ${whenAt(m.awaySince)} · ${awayFor(m.awaySince, now)}` : '';
     title = `${m.name} is ${word}${since}`;
-    const bits = ['Its agents keep running there, and nothing restarts by itself.'];
-    if (asking) bits.push(`${asking === 1 ? 'One was' : `${asking} were`} waiting on you.`);
-    if (m.waiting) bits.push(`${plural(m.waiting, 'call')} ${m.waiting === 1 ? 'waits' : 'wait'} and ${m.waiting === 1 ? 'goes' : 'go'} out once it is back.`);
-    line = bits.join(' ');
+    const bits = ['', 'its agents keep running there, nothing restarts by itself'];
+    if (asking) bits.push(`${asking === 1 ? 'one is' : `${asking} are`} waiting on you`);
+    if (m.waiting) bits.push(`${plural(m.waiting, 'call')} ${m.waiting === 1 ? 'waits' : 'wait'} and ${m.waiting === 1 ? 'goes' : 'go'} out once it is back`);
+    line = bits.join(' · ');
     if (onDismiss) btn = Button({ text: 'Do nothing', onClick: () => onDismiss(), attrs: { 'data-k': `mn-away-${m.name}`, title: 'Hide this until the next time it is out of reach' } }).el;
   }
   const el = h('div', { class: `blk mnban ${kind}`, role: 'status', 'data-machine': m.name },
     h('div', { class: 'row thin' }, letter,
-      h('span', { class: 'grow' }, h('b', {}, title), h('span', { class: 'txt' }, line)),
+      h('span', { class: 'grow' }, h('b', {}, title), h('span', { class: 'mono sub' }, line)),
       btn ? h('span', { class: 'r' }, btn) : null));
   return { el };
 }

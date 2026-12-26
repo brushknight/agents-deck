@@ -527,8 +527,9 @@ In a workspace of more than one machine, the dashboard shows which machine each 
 - Every tile and Needs you row has the machine's letter, in its colour. The colours come from the
   service, so every machine, the browser and boards show the same one.
 - Home has **By machine** next to All and By project: a section per machine.
-- When a machine is out of reach, its agents' tiles turn grey and dashed and say so, and they leave
-  Needs you until it is back. A banner over Home says since when, how many were waiting on you and how
+- When a machine is out of reach, its agents' tiles turn grey and dashed and say so. One that asks you
+  something stays in Needs you, with its machine's letter grey and "out of reach" after its question, so
+  you never lose sight of it; an answer waits and goes out once the machine is back. A banner over Home says since when, how many were waiting on you and how
   many calls wait to go out. **Do nothing** hides it until the next time (Machines, When a machine is
   out of reach, Ask me). When the machine is back, a note says so and how many waiting calls went out.
 - An agent on another machine says where it runs in its details. Its terminal is on that machine, so

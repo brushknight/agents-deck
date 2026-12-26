@@ -114,6 +114,11 @@
       "asksYou": false,
       "onNeedsYouScreen": false,
       "ask": null
+    },
+    "waiting-machine-away": {
+      "asksYou": true,
+      "onNeedsYouScreen": true,
+      "ask": "Allow run command?"
     }
   }
 }

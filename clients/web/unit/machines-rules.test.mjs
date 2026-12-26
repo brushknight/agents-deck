@@ -1,6 +1,6 @@
 // The rules Home, an agent's page and Machines use for the workspace's
 // machines (rules/machines.js), and the needs-you rule for an agent whose
-// machine is out of reach (rules/agent.js). Made-up machines and agents.
+// machine is out of reach (rules/agent.js: it still needs you). Made-up machines and agents.
 //
 // Plain Node, no packages and no build step: node --test clients/web/unit/*.test.mjs
 import { test } from 'node:test';
@@ -73,9 +73,10 @@ test('a fingerprint in fours, and how long a machine has been away', () => {
   assert.equal(m.awayFor('2026-12-26T10:31:00Z', at + 125 * 60e3), '2 h 5 min');
 });
 
-test('an agent whose machine is out of reach needs nothing of you', () => {
-  assert.equal(asksYou(agents[1]), false);
-  assert.equal(onNeedsYouScreen(agents[1]), false);
-  assert.equal(asksYou({ ...agents[1], reachable: true }), true);
+test('an agent whose machine is out of reach still needs you', () => {
+  // It stays in Needs you and the count, with its machine's letter grey,
+  // so a waiting question is never out of sight (testdata/ui covers it too).
+  assert.equal(asksYou(agents[1]), true);
+  assert.equal(onNeedsYouScreen(agents[1]), true);
   assert.equal(asksYou({ status: 'waiting' }), true); // older services send no reachable
 });

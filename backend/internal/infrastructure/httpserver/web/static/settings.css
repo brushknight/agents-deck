@@ -1501,7 +1501,7 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 .mnban .row { gap: 12px; }
 .mnban .grow { display: flex; flex-direction: column; gap: 2px; }
 .mnban b { font: 700 13px/18px var(--f-mono); color: var(--ink); }
-.mnban .txt { font-size: 13px; line-height: 18px; }
+.mnban .mono.sub { font-size: 12px; line-height: 17px; color: var(--soft); }
 .mnico { background: var(--ground); }
 .mncode { display: block; font-size: 20px; line-height: 28px; letter-spacing: 0.08em; color: var(--ink); margin: 6px 0 2px; overflow-wrap: anywhere; }
 .mnwarn { color: var(--wait); }

@@ -30,8 +30,9 @@
 //               details draw anew as the agent ends and starts again
 //   fullHref    the agent's page (narrow)
 //   away        the service's word for a machine out of reach: another
-//               machine's agent (agent.machineTag) says where it runs, and
-//               so while its machine can't be reached; its terminal is there
+//               machine's agent (agent.machineTag) says where it runs on its
+//               top line, and its tag says so while its machine can't be
+//               reached; its terminal is there
 //   cmd         what it can do: focus, resume, interrupt, answer(promptId,
 //               key), prompt(body), cancelQueued(item), releaseQueue(),
 //               handoff(account), dismiss(), restart(force), hat(body),
@@ -341,7 +342,9 @@ function build(p, body, self) {
       x.branch ? h('span', { class: 'dimx' }, ` · ${x.branch}`) : null);
     const since = rel(x.statusSince);
     const st = { running: 'working', waiting: 'needs you', error: 'error', idle: x.unseen ? 'hungry' : 'idle', starting: 'starting', exited: 'ended' }[x.status] || x.status;
-    tag.textContent = `${remote ? `On ${x.machine} · ` : ''}${gone ? `${q.away} · last ` : ''}${st}${since ? ` · ${since}` : ''}`;
+    // Its machine out of reach: the away word stands for the status (what it
+    // asks is still below); the machine's name is on the line above.
+    tag.textContent = `${gone ? q.away : st}${since ? ` · ${since}` : ''}`;
     tag.className = `abtag${!gone && (['running', 'waiting', 'error'].includes(x.status) || x.unseen) ? '' : ' off'}`;
     const s2 = x.aiTitle && x.aiTitle !== agentName(x) ? x.aiTitle : '';
     sum.textContent = s2;

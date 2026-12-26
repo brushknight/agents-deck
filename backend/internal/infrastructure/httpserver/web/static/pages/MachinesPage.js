@@ -49,6 +49,9 @@ export function MachinesPage({ el }) {
   let p = {};
   let invite = null; // the code made for Invite a machine: { code, expires, port, fingerprint }
   let inviting = false;
+  // inviteError: why the last code couldn't be made. The page makes one by
+  // itself only the first time; after a failure it waits for New code.
+  let inviteError = '';
   let tick = 0; // the code's countdown
   // Join a workspace: what is typed, and the check of it.
   let join = { address: '', code: '', check: null, error: '', joined: null };
@@ -113,12 +116,12 @@ export function MachinesPage({ el }) {
       sec('In this workspace', n > 1 ? `${plural(n, 'machine')}, equal` : 'just this one', ['Invite a machine', '#machines/invite'], rows(false)),
       ...others(),
       sec(`When a machine is ${w}`, 'nothing restarts by itself', null, blk([row('On Home',
-        onAway === 'ask' ? 'A banner says it is out of reach, with Do nothing to hide it until the next time.' : 'Its tiles stay grey until it is back, and the banner has no buttons.',
+        onAway === 'ask' ? 'Ask me: one card over Home while it is away: wait, or Do nothing to hide it until the next time' : 'Do nothing: its tiles stay grey until it is back',
         ChoiceGroup({ label: `When a machine is ${w}`, key: 'mn-onaway', current: onAway,
           options: [{ value: 'ask', text: 'Ask me' }, { value: 'nothing', text: 'Do nothing' }],
           onChange: (v) => p.patch({ onAway: v }) }).el)])),
       sec('Trust', null, null, h('p', { class: 'txt dim' },
-        'Every machine in this workspace sees every agent, its prompts and answers, and can act on it: start, stop and answer its agents. Invite only machines you trust.')),
+        'Every machine in this workspace sees every agent, its prompts and answers, and can act on it. Invite only machines you trust.')),
     ];
   }
 
@@ -127,11 +130,17 @@ export function MachinesPage({ el }) {
   async function newCode(b) {
     if (inviting) return;
     inviting = true;
-    const r = await p.busy(b, () => commands.machinesInvite());
+    if (b) b.disabled = true;
+    try {
+      invite = await commands.machinesInvite();
+      inviteError = '';
+    } catch (e) {
+      invite = null;
+      inviteError = e.message || 'The code couldn\'t be made.';
+    }
     inviting = false;
-    if (r) invite = r;
     p.redraw(true);
-    countdown();
+    if (invite) countdown();
   }
 
   const left = () => (invite ? Math.round((Date.parse(invite.expires) - Date.now()) / 1000) : 0);
@@ -147,16 +156,18 @@ export function MachinesPage({ el }) {
   }
 
   function invitePart() {
-    if (!invite && !inviting) newCode(null);
+    if (!invite && !inviting && !inviteError) newCode(null);
     const parts = [];
-    if (!invite) parts.push(blk([row('One-time code', 'Making one…', null)]));
+    if (!invite && inviteError && !inviting) {
+      parts.push(blk([row('No code made', inviteError, btn('New code', (e) => newCode(e.currentTarget), 'p', { 'data-k': 'mn-new' }), { cls: 'err' })]));
+    } else if (!invite) parts.push(blk([row('One-time code', 'Making one…', null)]));
     else if (left() <= 0) {
       parts.push(blk([row('This code has run out', 'A code works for 5 minutes, once. Make a new one.', btn('New code', (e) => newCode(e.currentTarget), 'p', { 'data-k': 'mn-new' }))]));
     } else {
       parts.push(blk([row('One-time code', null,
         [CopyButton({ onCopy: () => p.copy(invite.code), cls: '', attrs: { 'data-k': 'mn-copy' }, label: 'Copy the code' }).el, btn('New code', (e) => newCode(e.currentTarget), '', { 'data-k': 'mn-new' })],
         { below: [h('span', { class: 'mncode mono' }, invite.code),
-          h('span', { class: 'txt dim' }, 'works once · carries this machine\'s fingerprint, so the new machine can check it joins this one · ',
+          h('span', { class: 'txt dim' }, 'works once · a new code cancels this one · carries this machine\'s fingerprint, so the new machine can check it joins this one · ',
             h('b', { class: 'mnwarn', 'data-mn-left': '' }, mmss(left())), ' left')] })]));
       const line = `agentctl machines join <this machine's address>:${invite.port || '7341'} ${invite.code}`;
       parts.push(Terminal({ bar: 'On the new machine', lines: [prompt(line)], foot: [CopyButton({ onCopy: () => p.copy(line), label: 'Copy the line' }).el] }).el);
@@ -260,7 +271,7 @@ export function MachinesPage({ el }) {
 
   function update(props) {
     p = props;
-    if (p.arg !== 'invite' && invite) { invite = null; clearInterval(tick); } // a new code each time
+    if (p.arg !== 'invite' && (invite || inviteError)) { invite = null; inviteError = ''; clearInterval(tick); } // a new code each time
     swap(el, build, props.force);
   }
 
@@ -269,6 +280,7 @@ export function MachinesPage({ el }) {
     clearInterval(tick);
     clearTimeout(checkTimer);
     invite = null;
+    inviteError = '';
     join = { address: join.joined ? '' : join.address, code: '', check: null, error: '', joined: null };
     checkRow = null; joinBtn = null;
   }

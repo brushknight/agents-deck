@@ -1,0 +1,58 @@
+// Machines, Invite a machine (pages/MachinesPage.js): when the service can't
+// make a code (a 500, a name kept for the deck), the page says why and
+// waits for New code; it asks once, not again on every redraw.
+//
+// A small stand-in for the DOM, and fetch answering every invite with an
+// error. Plain Node, no packages: node --test clients/web/unit/*.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+class El {
+  constructor(tag, text = '') {
+    this.tagName = tag.toUpperCase(); this.children = []; this.attrs = {}; this.on = {}; this.textContent = text; this.className = '';
+    this.style = { setProperty() {} }; this.classList = { toggle() {}, add() {}, remove() {}, contains() { return false; } }; this.isConnected = true;
+  }
+  setAttribute(k, v) { this.attrs[k] = v; } getAttribute(k) { return this.attrs[k] ?? null; } removeAttribute(k) { delete this.attrs[k]; }
+  addEventListener(k, fn) { this.on[k] = fn; } append(...c) { this.children.push(...c); } prepend(...c) { this.children.unshift(...c); }
+  replaceChildren(...c) { this.children = c; } replaceWith() {} remove() {} contains() { return false; }
+  querySelector() { return null; } querySelectorAll() { return []; } focus() {} get firstChild() { return this.children[0]; }
+}
+globalThis.Node = El;
+globalThis.document = { createElement: (t) => new El(t), createElementNS: (_, t) => new El(t), createTextNode: (s) => new El('#text', s), createDocumentFragment: () => new El('frag'), activeElement: null };
+globalThis.CSS = { escape: (s) => s };
+
+let posts = 0;
+globalThis.fetch = async (url, o) => {
+  if (String(url).includes('/machines/invite') && o?.method === 'POST') posts++;
+  return new Response(JSON.stringify({ error: 'this machine is called "web", a name kept for the deck itself' }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+};
+
+const statics = new URL('../../../backend/internal/infrastructure/httpserver/web/static/', import.meta.url);
+const { MachinesPage } = await import(new URL('pages/MachinesPage.js', statics).href);
+
+const texts = (el) => [el.textContent, ...el.children.flatMap((c) => texts(c))].join(' ');
+const find = (el, fn) => (fn(el) ? el : el.children.map((c) => find(c, fn)).find(Boolean));
+const tick = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('Invite a machine: a code that can\'t be made is asked for once, then on New code', async () => {
+  const el = new El('div');
+  const page = MachinesPage({ el });
+  const props = {
+    arg: 'invite', machines: { enabled: true, name: 'studio', color: 1, machines: [], words: { away: 'out of reach' } }, settings: {}, system: {}, agents: [],
+    busy: async (b, fn) => fn(), toast: () => {}, copy: () => {}, patch: () => {}, reload: async () => {}, go: () => {},
+    redraw: (force) => page.update({ ...props, force }),
+  };
+  page.update(props);
+  await tick(200);
+  assert.equal(posts, 1);
+  assert.match(texts(el), /No code made/);
+  assert.match(texts(el), /kept for the deck itself/);
+  page.update({ ...props, force: true });
+  await tick(50);
+  assert.equal(posts, 1, 'a redraw asks again');
+  const again = find(el, (x) => x.tagName === 'BUTTON' && x.attrs['data-k'] === 'mn-new');
+  assert.ok(again, 'no New code button');
+  again.on.click({ currentTarget: again });
+  await tick(50);
+  assert.equal(posts, 2);
+});
