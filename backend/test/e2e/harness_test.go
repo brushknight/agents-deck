@@ -22,6 +22,8 @@
 package e2e
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"os"
@@ -44,6 +46,8 @@ var run struct {
 	root     string // the run's folder: decks, tmux servers, the stub
 	bin      string // agentctl
 	stubPath string // PATH with the tmux stub first
+	stub     string // the tmux stub (AGENTSTERM_TMUX_BIN)
+	guard    string // AGENTSTERM_TEST_GUARD, and the decks' .e2e-test-deck
 	tmux     string // the real tmux; "" when there is none
 	src      string // backend/, for helpers built from this tree
 }
@@ -56,13 +60,16 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	if code == 0 {
+		stopBeforeTimeout()
 		code = m.Run()
 	}
-	if !*flagKeep && *flagDir == "" {
-		_ = os.RemoveAll(run.root)
-	} else {
+	cleanupAll()
+	switch {
+	case *flagKeep:
 		fmt.Fprintln(os.Stderr, "e2e: decks kept in", run.root)
-	}
+	case *flagDir == "":
+		_ = os.RemoveAll(run.root)
+	} // else: the folder is the caller's (run.sh removes it)
 	os.Exit(code)
 }
 
@@ -109,6 +116,9 @@ func setup() (int, error) {
 		return 1, fmt.Errorf("the e2e harness runs on macOS and Linux")
 	}
 	run.tmux, _ = exec.LookPath("tmux")
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	run.guard = "e2e-" + hex.EncodeToString(b[:])
 	if err := writeStub(); err != nil {
 		return 1, err
 	}
@@ -129,26 +139,42 @@ func writeStub() error {
 		real = "/nonexistent/tmux"
 	}
 	stub := `#!/bin/sh
-# e2e tmux stub: only servers under the run's folder.
+# e2e tmux stub: only servers under the run's folder, named the one way the
+# deck names them (-L name or -S path, each a word of its own).
+root="` + run.root + `"
+refuse() { echo "e2e tmux stub: $*" >&2; exit 97; }
 case "$TMUX_TMPDIR" in
-  "` + run.root + `"/*) ;;
-  *) echo "e2e tmux stub: TMUX_TMPDIR ($TMUX_TMPDIR) is outside the run's folder" >&2; exit 97 ;;
+  "$root"/*) ;;
+  *) refuse "TMUX_TMPDIR ($TMUX_TMPDIR) is outside the run's folder" ;;
 esac
-if [ -n "$TMUX" ]; then echo "e2e tmux stub: TMUX is set" >&2; exit 97; fi
-named=
-prev=
+[ -n "$TMUX" ] && refuse "TMUX is set"
+named= expect=
 for a in "$@"; do
-  case "$prev" in
-    -L) named=1 ;;
-    -S) case "$a" in "` + run.root + `"/*) named=1 ;; *) echo "e2e tmux stub: -S $a is outside the run's folder" >&2; exit 97 ;; esac ;;
+  if [ -n "$expect" ]; then
+    case "$expect" in
+      L) named=1 ;;
+      S) case "$a" in "$root"/*) named=1 ;; *) refuse "-S $a is outside the run's folder" ;; esac ;;
+    esac
+    expect=
+    continue
+  fi
+  case "$a" in
+    -L) expect=L ;;
+    -S) expect=S ;;
+    -V) named=1; break ;;
+    --) break ;;
+    -?) ;;
+    -*) refuse "joined or bundled flags ($a): give -L or -S and its value as two words" ;;
+    *) break ;;
   esac
-  prev="$a"
 done
-[ "$1" = "-V" ] && named=1
-if [ -z "$named" ]; then echo "e2e tmux stub: no -L or -S: $*" >&2; exit 97; fi
+[ -n "$expect" ] && refuse "-$expect without a value"
+[ -z "$named" ] && refuse "no -L or -S: $*"
+echo "$TMUX_TMPDIR" >> "$root/stub-calls"
 exec "` + real + `" "$@"
 `
-	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(stub), 0o755); err != nil {
+	run.stub = filepath.Join(bin, "tmux")
+	if err := os.WriteFile(run.stub, []byte(stub), 0o755); err != nil {
 		return err
 	}
 	run.stubPath = bin + string(os.PathListSeparator) + os.Getenv("PATH")

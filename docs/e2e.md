@@ -31,13 +31,20 @@ Flags (after `-args`), each also an environment variable:
 
 ## What keeps it off your own deck
 
-- Every deck runs with `AGENTSTERM_TEST_GUARD` set: it stops rather than touch the default tmux
-  server or the macOS Keychain. A guarded deck in its own data folder keeps its keys in files there.
+- Every deck runs with `AGENTSTERM_TEST_GUARD` set to a value of the run: it stops rather than touch
+  the default tmux server or the macOS Keychain. Its data folder holds `.e2e-test-deck` with that
+  value, and only then does it keep its keys (the CA's key, the Wi-Fi password, bot tokens) in files
+  there ([install.md](install.md)); it logs `keys: files in <folder> (test deck)`.
 - Each deck has its own tmux server (`tmux -L e2e-<n>`) under its own `TMUX_TMPDIR` in the run's
-  folder. The `tmux` first in the decks' `PATH` is a stub that refuses any call whose server isn't
-  under the run's folder.
-- `HOME` is the deck's own folder, `TMUX` is unset, and agents are shell agents only (no Claude
-  login needed). The run stops only the decks and tmux servers it started.
+  folder. Its tmux is a stub (`AGENTSTERM_TMUX_BIN`, honoured under the test guard only) that refuses
+  any server outside the run's folder, `-S/path` and bundled flags, and notes each call it lets
+  through; a deck that starts an agent without going through it fails the run. An `-before` binary
+  from before the stub existed runs the real tmux, still inside its own `TMUX_TMPDIR`.
+- `HOME` is the deck's own folder, `TMUX` is unset, `updates` is off, and agents are shell agents
+  only (no Claude login needed).
+- Each deck runs in a process group of its own. The run writes down every deck's pid and tmux server
+  under its folder; the tests stop them, a timer stops them a minute before `-timeout` would panic,
+  and `run.sh`'s exit trap stops whatever is still written down. Nothing else is ever stopped.
 
 ## The scenarios
 
@@ -59,7 +66,9 @@ Flags (after `-args`), each also an environment variable:
 | `clock-offset` | clock-offset | waits for a way to run a deck with its clock off (no build has one yet) |
 
 "needs" names what the build must do (`Feature` in `cluster_test.go`). The run finds it out once with
-a deck of its own and skips a scenario whose build can't do it yet, saying why.
+a deck of its own and skips a scenario whose build can't do it yet, saying why. `E2E_REQUIRE`
+(comma-separated, such as `tmux,feed`) makes a missing feature fail the run instead: CI sets it to
+what the branch must do, and a PR that adds a feature adds its name there.
 
 ## Adding a scenario
 

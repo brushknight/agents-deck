@@ -64,6 +64,10 @@ jobs:
           cache: false
       - run: sudo apt-get update && sudo apt-get install -y tmux
       - name: end-to-end scenarios
+        # What this branch's build must do: a scenario that needs it fails
+        # instead of skipping. Each feature PR adds its own names.
+        env:
+          E2E_REQUIRE: tmux
         run: backend/test/e2e/run.sh
 
   # The service on Windows: build, vet, test, and the per-user installer

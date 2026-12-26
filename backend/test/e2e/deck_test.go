@@ -82,10 +82,18 @@ func NewDeck(t *testing.T, name string, cfg Config) *Deck {
 		c["deviceAddr"] = d.Device
 	}
 	c["tmuxSocket"] = d.socket
+	c["updates"] = "off" // never asks the network for a newer build
 	if _, ok := c["pets"]; !ok {
 		c["pets"] = map[string]any{"on": false}
 	}
 	d.writeConfig(c)
+	// The mark that lets this deck keep its keys in files (paths.TestDeckKeys).
+	if err := os.WriteFile(filepath.Join(d.Dir, ".e2e-test-deck"), []byte(run.guard), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Its tmux server, for the cleanups that run when a test can't
+	// (run.sh's trap, the timer before -timeout): "TMUX_TMPDIR socket".
+	record(filepath.Join("tmux", d.socket), d.tmuxD+" "+d.socket)
 	t.Cleanup(d.cleanup)
 	return d
 }
@@ -152,7 +160,8 @@ func (d *Deck) env() []string {
 		"SHELL=/bin/sh",
 		"TMUX_TMPDIR="+d.tmuxD,
 		"AGENTSTERM_HOME="+d.Dir,
-		"AGENTSTERM_TEST_GUARD=1",
+		"AGENTSTERM_TEST_GUARD="+run.guard,
+		"AGENTSTERM_TMUX_BIN="+run.stub,
 		"AGENTSTERM_TMUX_SOCKET="+d.socket,
 		"AGENTSTERM_LOCAL_ADDR="+d.Local,
 		"AGENTS_DECK_BLE_HELPER=none",
@@ -171,11 +180,19 @@ func (d *Deck) Start() {
 	}
 	cmd := exec.Command(d.bin(), "serve")
 	cmd.Env, cmd.Dir, cmd.Stdout, cmd.Stderr = d.env(), d.Home, logf, logf
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // its own process group: killed whole
 	if err := cmd.Start(); err != nil {
 		d.t.Fatal(err)
 	}
+	pid := cmd.Process.Pid
+	record(filepath.Join("pids", fmt.Sprint(pid)), d.Name)
 	d.cmd, d.exited = cmd, make(chan struct{})
-	go func() { _ = cmd.Wait(); logf.Close(); close(d.exited) }()
+	go func() {
+		_ = cmd.Wait()
+		logf.Close()
+		unrecord(filepath.Join("pids", fmt.Sprint(pid)))
+		close(d.exited)
+	}()
 	Eventually(d.t, 30*time.Second, d.Name+" answers on its socket", func() (bool, string) {
 		select {
 		case <-d.exited:
@@ -208,11 +225,12 @@ func (d *Deck) stop(sig syscall.Signal, wait time.Duration) {
 	if d.cmd == nil {
 		return
 	}
-	_ = d.cmd.Process.Signal(sig)
+	pid := d.cmd.Process.Pid
+	_ = syscall.Kill(-pid, sig) // the deck and anything it started in its group
 	select {
 	case <-d.exited:
 	case <-time.After(wait):
-		_ = d.cmd.Process.Kill()
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
 		<-d.exited
 	}
 	d.cmd = nil
@@ -249,11 +267,8 @@ func (d *Deck) cleanup() {
 		_ = d.cmd.Process.Signal(syscall.SIGCONT) // a paused deck can't stop
 	}
 	d.Kill()
-	if run.tmux != "" {
-		kill := exec.Command(filepath.Join(run.root, "bin", "tmux"), "-L", d.socket, "kill-server")
-		kill.Env = d.env()
-		_ = kill.Run()
-	}
+	killTmux(d.tmuxD, d.socket)
+	unrecord(filepath.Join("tmux", d.socket))
 	if d.t.Failed() {
 		d.t.Logf("%s's log:\n%s", d.Name, d.Log())
 	}

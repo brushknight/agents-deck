@@ -5,7 +5,33 @@
 #   backend/test/e2e/run.sh -args -before /path/to/older/agentctl
 set -eu
 cd "$(dirname "$0")/../.."
-# The decks never see this terminal's tmux, and keep their temporary
-# folders short (a deck's socket path must stay under 100 bytes).
+# The decks never see this terminal's tmux.
 unset TMUX TMUX_PANE
-exec go test -tags e2e -count=1 -timeout 20m -v ./test/e2e "$@"
+
+# The run's folder is made here, so whatever happens to go test (a
+# -timeout panic, Ctrl-C), the trap stops what the run wrote down there:
+# each deck's process group (pids/<pid>) and each tmux server
+# (tmux/<socket>). Nothing else is touched.
+root=$(mktemp -d "${TMPDIR:-/tmp}/e2e.XXXXXX")
+root=$(cd "$root" && pwd -P)
+cleanup() {
+	for f in "$root"/pids/*; do
+		[ -f "$f" ] || continue
+		pid=$(basename "$f")
+		case "$pid" in '' | *[!0-9]* | 0 | 1) continue ;; esac
+		# Only if that process is still one of ours: an agentctl (any build) serve.
+		if ps -o command= -p "$pid" 2>/dev/null | grep -q "agentctl[^ ]* serve"; then
+			kill -KILL -- "-$pid" 2>/dev/null || true
+		fi
+	done
+	for f in "$root"/tmux/*; do
+		[ -f "$f" ] || continue
+		read -r dir sock < "$f" || true
+		[ -n "${sock:-}" ] && TMUX_TMPDIR="$dir" "$root/bin/tmux" -L "$sock" kill-server 2>/dev/null || true
+	done
+	if [ -z "${E2E_KEEP:-}" ]; then rm -rf "$root"; else echo "e2e: decks kept in $root"; fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+E2E_DIR="$root" go test -tags e2e -count=1 -timeout 20m -v ./test/e2e "$@"

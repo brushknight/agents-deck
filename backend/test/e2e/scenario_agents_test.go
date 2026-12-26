@@ -38,17 +38,28 @@ func scenarioPoke(t *testing.T) {
 		}
 		WaitFile(t, filepath.Join(p.to.Work, marker), 20e9)
 		// A shell has no question open: the answer reaches the other
-		// machine and comes back refused by it.
-		if code, body := p.from.API("POST", "/v1/agents/"+r.ID+"/answer", map[string]string{"promptId": "p999", "key": "1"}, nil); code != http.StatusConflict && code != http.StatusNotFound {
-			t.Errorf("%s answers %s: %d %s", p.from.Name, r.ID, code, body)
+		// machine, which refuses it (409: not its current prompt).
+		if code, body := p.from.API("POST", "/v1/agents/"+r.ID+"/answer", map[string]string{"promptId": "p999", "key": "1"}, nil); code != http.StatusConflict {
+			t.Errorf("%s answers %s: %d %s, want the other machine's 409", p.from.Name, r.ID, code, body)
 		}
 		if code, body := p.from.API("POST", "/v1/agents/"+r.ID+"/interrupt", nil, nil); code != http.StatusNoContent {
 			t.Errorf("%s interrupts %s: %d %s", p.from.Name, r.ID, code, body)
 		}
-		Eventually(t, 10e9, p.to.Name+"'s audit log has the calls", func() (bool, string) {
-			log := p.to.Audit()
-			return strings.Contains(log, "/interrupt") && strings.Contains(log, "/prompt") && strings.Contains(log, p.from.Name), lastLines(log, 6)
-		})
+		// Each call is a line of the other machine's audit log, naming
+		// who asked and the agent's own id there.
+		local, _, _ := strings.Cut(r.ID, "@")
+		for _, call := range []string{"prompt", "answer", "interrupt"} {
+			path := "/v1/agents/" + local + "/" + call
+			Eventually(t, 10e9, p.to.Name+"'s audit log has "+p.from.Name+"'s "+call, func() (bool, string) {
+				log := p.to.Audit()
+				for _, line := range strings.Split(log, "\n") {
+					if strings.Contains(line, path) && strings.Contains(line, p.from.Name) {
+						return true, ""
+					}
+				}
+				return false, lastLines(log, 8)
+			})
+		}
 		if ls := p.from.MustCLI("ls"); !strings.Contains(ls, p.title) || !strings.Contains(ls, p.to.Name) {
 			t.Errorf("%s: agentctl ls:\n%s", p.from.Name, ls)
 		}

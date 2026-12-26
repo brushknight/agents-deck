@@ -94,6 +94,14 @@ func probe(t *testing.T) map[Feature]bool {
 
 func TestScenarios(t *testing.T) {
 	has(t, Tmux) // probe before the scenarios go parallel
+	// E2E_REQUIRE (comma-separated features) turns a skip into a failure:
+	// CI names what the branch must do, so a scenario can't pass by
+	// skipping.
+	for _, f := range strings.Split(os.Getenv("E2E_REQUIRE"), ",") {
+		if f = strings.TrimSpace(f); f != "" && !has(t, Feature(f)) {
+			t.Fatalf("E2E_REQUIRE names %s, and this build or computer doesn't do it", f)
+		}
+	}
 	for _, s := range scenarios {
 		t.Run(s.Name, func(t *testing.T) {
 			for _, f := range s.Needs {
@@ -226,6 +234,10 @@ func (d *Deck) StartShell(title string) string {
 		}
 		return false, fmt.Sprint(d.Agents())
 	})
+	// The agent runs in tmux: the deck must have gone through the stub.
+	if !strings.Contains(readFile(filepath.Join(run.root, "stub-calls")), d.tmuxD+"\n") {
+		d.t.Fatalf("%s started a shell without calling the tmux stub: it ran another tmux, outside the second fence", d.Name)
+	}
 	return id
 }
 
