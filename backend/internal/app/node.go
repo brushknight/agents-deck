@@ -16,6 +16,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mdns"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
 )
 
 // NodeDeps is what other machines need, besides the server, the
@@ -57,6 +58,7 @@ func newNode(r *runner, srv *server.Server, d NodeDeps, ca *pki.CA, port string)
 		srv.Node.Dir = paths.Data()
 		srv.Node.OnAway = d.OnAway
 		srv.Node.Announce = d.Announce
+		srv.Node.Panes = tmux.Panes{} // agentctl attach from another machine
 		if d.HLC != nil {
 			srv.Node.SetHLC(d.HLC) // the feed's: one clock per machine
 		}

@@ -80,6 +80,7 @@ type Manager struct {
 	workspaceState // members.go, introduce.go
 	feedState      // feed.go
 	lanState       // lan.go
+	attachState    // attach.go
 
 	mu      sync.Mutex
 	codes   map[string]time.Time  // join code secret → expiry

@@ -326,6 +326,7 @@ func (m *Manager) forgetWith(name, why string, keepIntros bool) error {
 	if !keepIntros {
 		m.forgetIntros(name)
 	}
+	m.cutStreams(name, name+" is no longer in the workspace")
 	m.audit(name, "remove", http.StatusOK, why)
 	log.Printf("node: %s %s", name, why)
 	return nil
@@ -481,12 +482,51 @@ func (m *Manager) Client(x Machine) (*http.Client, error) {
 	return Pinned(theirCA, certs), nil
 }
 
-// Pinned is an HTTPS client that trusts only servers signed by ca.
+// StreamClient is the client for attach streams to x: as Client, on
+// HTTP/2, with pings.
+func (m *Manager) StreamClient(x Machine) (*http.Client, error) {
+	theirCA, err := parseCert([]byte(x.CA))
+	if err != nil {
+		return nil, err
+	}
+	var certs []tls.Certificate
+	if x.Cert != "" {
+		c, err := tls.X509KeyPair([]byte(x.Cert), []byte(x.Key))
+		if err != nil {
+			return nil, fmt.Errorf("the certificate for %s: %w", x.Name, err)
+		}
+		certs = append(certs, c)
+	}
+	return pinnedStreams(theirCA, certs), nil
+}
+
+// Pinned is an HTTPS client that trusts only servers signed by ca. It
+// speaks HTTP/1.1: a connection that went dead without closing is given up
+// with the call that waited on it, and the next call dials afresh.
 func Pinned(ca *x509.Certificate, certs []tls.Certificate) *http.Client {
 	// A connection nobody used for a minute is closed (IdleConnTimeout). The
 	// link's heartbeat, every 10 s, keeps its own one open; this ends the
 	// rest (a machine forgotten, an address given up).
-	return &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{IdleConnTimeout: time.Minute, TLSClientConfig: &tls.Config{
+	return &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{IdleConnTimeout: time.Minute, TLSClientConfig: pinnedTLS(ca, certs)}}
+}
+
+// StreamPing is how long an attach stream's connection may stay silent
+// before it is pinged, and how long the ping may go unanswered before the
+// connection is closed.
+var StreamPing = 5 * time.Second
+
+// pinnedStreams is the client for attach streams (HTTP/2, which carries a
+// stream both ways at once): checked as Pinned, and a connection that stops
+// answering its pings is closed, with every stream on it.
+func pinnedStreams(ca *x509.Certificate, certs []tls.Certificate) *http.Client {
+	return &http.Client{Transport: &http.Transport{ForceAttemptHTTP2: true, TLSClientConfig: pinnedTLS(ca, certs),
+		HTTP2: &http.HTTP2Config{SendPingTimeout: StreamPing, PingTimeout: StreamPing}}}
+}
+
+// pinnedTLS: TLS 1.3, certs shown, and the server's certificate checked
+// against ca (not its host name, which may differ from the address used).
+func pinnedTLS(ca *x509.Certificate, certs []tls.Certificate) *tls.Config {
+	return &tls.Config{
 		MinVersion: tls.VersionTLS13, Certificates: certs,
 		InsecureSkipVerify: true, // replaced by the check against ca, below
 		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
@@ -499,7 +539,7 @@ func Pinned(ca *x509.Certificate, certs []tls.Certificate) *http.Client {
 			}
 			return checkServer(leaf, ca)
 		},
-	}}}
+	}
 }
 
 // checkServer: leaf may answer as the machine whose CA is ca. Signed by

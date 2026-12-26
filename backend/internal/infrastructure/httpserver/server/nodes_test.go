@@ -48,7 +48,9 @@ func newDeck(t *testing.T, name string) *deck {
 		Audit:      &devices.Audit{Path: filepath.Join(dir, "audit.log")},
 		AgentCalls: httpserver.AgentCalls}
 	ts := httptest.NewUnstartedServer(s.DeviceHandler())
+	ts.EnableHTTP2 = true // as the real listener: HTTP/2 and HTTP/1.1
 	ts.TLS = s.TLSConfig(cert)
+	ts.TLS.NextProtos = []string{"h2", "http/1.1"}
 	ts.StartTLS()
 	t.Cleanup(ts.Close)
 	_, port, _ := net.SplitHostPort(ts.Listener.Addr().String())
