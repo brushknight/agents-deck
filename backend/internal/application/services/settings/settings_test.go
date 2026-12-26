@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
+	"github.com/brushknight/agents-deck/backend/internal/domain/placement"
 	"io"
 	"maps"
 	"strings"
@@ -387,5 +389,115 @@ func TestOnAway(t *testing.T) {
 	s.Workspace, s.WorkspaceOff = nil, "the shared feed (feed.db) can't be opened"
 	if _, err := patch(s, `{"onAway":"ask"}`); err == nil || cfg.cfg["onAway"] != "nothing" {
 		t.Fatalf("while the feed is off: %v, config %v", err, cfg.cfg["onAway"])
+	}
+}
+
+type placementFake struct {
+	r         placement.Rules
+	confirmed int
+}
+
+func (p *placementFake) ConfirmRules(want []placement.Confirm) ([]string, []placement.Skipped, error) {
+	var got []string
+	var skipped []placement.Skipped
+	for _, c := range want {
+		found := false
+		for k, w := range p.r.Writers {
+			if w.Key == c.Rule && w.Stamp == c.Stamp {
+				w.Trusted, found = true, true
+				p.r.Writers[k] = w
+				got = append(got, c.Rule)
+			}
+		}
+		if !found {
+			skipped = append(skipped, placement.Skipped{Rule: c.Rule, Why: "written again"})
+		}
+	}
+	p.confirmed += len(got)
+	return got, skipped, nil
+}
+
+func (p *placementFake) Placement() placement.Rules { return p.r }
+func (p *placementFake) SetStartOn(m string) error  { p.r.Default = m; return nil }
+func (p *placementFake) SetStartTag(t, m string) error {
+	if p.r.Tags == nil {
+		p.r.Tags = map[string]string{}
+	}
+	if m == "" {
+		delete(p.r.Tags, t)
+	} else {
+		p.r.Tags[t] = m
+	}
+	return nil
+}
+
+// Where new agents start: a workspace setting naming one of its machines.
+func TestPlacementSettings(t *testing.T) {
+	s, _, _, _ := rig()
+	if _, err := patch(s, `{"startOn":"attic"}`); err == nil {
+		t.Fatal("set with no workspace")
+	}
+	p := &placementFake{}
+	s.Placement, s.Machines = p, func() []string { return []string{"studio", "attic"} }
+	if _, err := patch(s, `{"startOn":"attic","startByTag":{"ios":"studio","web":"attic"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Now(); st.StartOn != "attic" || st.StartByTag["ios"] != "studio" || len(st.StartByTag) != 2 {
+		t.Fatalf("%+v %+v", st.StartOn, st.StartByTag)
+	}
+	if _, err := patch(s, `{"startByTag":{"web":null},"startOn":""}`); err != nil || len(p.r.Tags) != 1 || p.r.Default != "" {
+		t.Fatalf("%v %+v", err, p.r)
+	}
+	for _, bad := range []string{`{"startOn":"cellar"}`, `{"startByTag":{"ios":"cellar"}}`, `{"startByTag":{"a tag":"attic"}}`} {
+		if _, err := patch(s, bad); err == nil {
+			t.Errorf("%s passed", bad)
+		}
+	}
+	if s.Now().StartByTag == nil {
+		t.Error("startByTag is null, want {}")
+	}
+}
+
+// A PATCH that would leave more than 50 tag rules changes nothing; the
+// rules show who set them; confirm trusts another machine's.
+func TestPlacementSettingsWholeAndWriters(t *testing.T) {
+	s, _, _, _ := rig()
+	p := &placementFake{r: placement.Rules{Default: "attic", Tags: map[string]string{}, Writers: map[string]placement.Writer{
+		"": {Machine: "attic", At: time.UnixMilli(1_700_000_000_000), Key: "startOn", Stamp: clock.Timestamp{Wall: 1_700_000_000_000, Node: "attic"}},
+	}}}
+	for i := 0; i < 49; i++ {
+		p.r.Tags[fmt.Sprintf("t%02d", i)] = "studio"
+	}
+	p.r.Tags["gone"] = "cellar" // a machine the workspace no longer has
+	s.Placement, s.Machines = p, func() []string { return []string{"studio", "attic"} }
+	if _, err := patch(s, `{"startOn":"studio","startByTag":{"x1":"attic"}}`); err == nil {
+		t.Fatal("51 tag rules passed")
+	}
+	if p.r.Default != "attic" || len(p.r.Tags) != 50 {
+		t.Fatalf("a refused PATCH changed something: %q, %d tags", p.r.Default, len(p.r.Tags))
+	}
+	if _, err := patch(s, `{"startByTag":{"x1":"attic","gone":null}}`); err != nil {
+		t.Fatalf("swapping one rule for another: %v", err)
+	}
+	rules := s.Now().StartRules
+	if len(rules) == 0 || rules[0].Tag != "" || rules[0].By != "attic" || rules[0].Confirmed || rules[0].At != 1_700_000_000_000 {
+		t.Fatalf("startOn rule %+v", rules)
+	}
+	if rules[0].Rule != "startOn" || rules[0].Stamp.Node != "attic" {
+		t.Fatalf("startOn rule has no key or stamp: %+v", rules[0])
+	}
+	res, err := patch(s, `{"confirmStartRules":[{"rule":"startOn","stamp":{"wall":1700000000000,"logical":0,"node":"attic"}},`+
+		`{"rule":"startByTag/t01","stamp":{"wall":1,"logical":0,"node":"x"}}]}`)
+	if err != nil || fmt.Sprint(res["confirmed"]) != "[startOn]" || !s.Now().StartRules[0].Confirmed {
+		t.Fatalf("confirm: %v %v %+v", err, res, s.Now().StartRules[0])
+	}
+	if sk, _ := res["skipped"].([]placement.Skipped); len(sk) != 1 || sk[0].Rule != "startByTag/t01" {
+		t.Fatalf("a rule written again since it was shown wasn't skipped: %v", res["skipped"])
+	}
+	p.r.Tags["old"] = "cellar"
+	for _, r := range s.Now().StartRules {
+		if r.Tag == "old" && !r.Unknown {
+			t.Errorf("a rule for a machine the workspace lacks isn't flagged: %+v", r)
+		}
 	}
 }

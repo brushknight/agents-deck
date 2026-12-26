@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/application/services/records"
 	"log"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
@@ -49,6 +50,14 @@ func newNode(r *runner, srv *server.Server, d NodeDeps, ca *pki.CA, port string)
 		}
 		if d.Feed != nil {
 			srv.Node.Feed = d.Feed
+			f := d.Feed
+			srv.Node.OnForget = func(name string) {
+				if n, err := records.ForgetMachineRules(f, name); err != nil {
+					log.Printf("node: the placement rules for %s are still on the shared feed: %v", name, err)
+				} else if n > 0 {
+					log.Printf("node: %d placement rules sent agents to %s; they are gone with it", n, name)
+				}
+			}
 		}
 		srv.Node.WireFeed()
 		srv.WireNode()

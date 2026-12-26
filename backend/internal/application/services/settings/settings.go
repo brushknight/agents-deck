@@ -1,7 +1,10 @@
 package settings
 
 import (
+	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
+	"github.com/brushknight/agents-deck/backend/internal/domain/placement"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
@@ -117,6 +120,36 @@ type Settings struct {
 	// is out of reach for a while, "ask" or "nothing". A workspace
 	// setting: the same on every machine.
 	OnAway string `json:"onAway"`
+
+	// StartOn is the machine new agents of a project start on when it
+	// has a folder there; "" for the machine they are started from. A
+	// workspace setting (placement.Rules).
+	StartOn string `json:"startOn"`
+	// StartByTag sends the agents of projects with a tag to a machine.
+	StartByTag map[string]string `json:"startByTag"`
+	// StartRules is each of those rules with who set it and when, and
+	// whether this machine trusts it (StartRule).
+	StartRules []StartRule `json:"startRules"`
+}
+
+// StartRule is one placement rule as GET /admin/v1/settings shows it.
+type StartRule struct {
+	Rule    string `json:"rule"`          // its register: "startOn" or "startByTag/<tag>"
+	Tag     string `json:"tag,omitempty"` // "" for startOn
+	Machine string `json:"machine"`
+	// By is the machine its stamp names: what the shared feed says, which
+	// another machine can write until entries are signed, so never proof.
+	By    string          `json:"by,omitempty"`
+	At    int64           `json:"at,omitempty"` // when, by that stamp, Unix milliseconds
+	Stamp clock.Timestamp `json:"stamp"`        // to confirm it as shown (confirmStartRules)
+	// Confirmed: this machine set the rule or the person here confirmed it
+	// (kept on this machine), so it may move a start of a project that has
+	// a folder here. Any other rule only moves starts of projects with no
+	// folder here.
+	Confirmed bool `json:"confirmed"`
+	// Unknown: the machine it names isn't in the workspace now, so it
+	// never matches.
+	Unknown bool `json:"unknown,omitempty"`
 }
 
 // Now is every setting as config.json and this computer have it now.
@@ -155,6 +188,16 @@ func (s *Service) Now() Settings {
 	st.Wifi.SSID = s.host.WifiSSID()
 	st.CLI = s.machine.CLI.State()
 	st.OnAway = OnAwayOf(cfg, s.Workspace)
+	st.StartByTag = map[string]string{}
+	st.StartRules = []StartRule{}
+	if s.Placement != nil {
+		r := s.Placement.Placement()
+		st.StartOn = r.Default
+		for t, m := range r.Tags {
+			st.StartByTag[t] = m
+		}
+		st.StartRules = s.startRules(r)
+	}
 	if s.host.HasRegistry() {
 		st.Magic = s.host.Magic().WithDefaults()
 	}
@@ -188,4 +231,41 @@ func boolean(cfg map[string]any, key string, def bool) bool {
 		return v
 	}
 	return def
+}
+
+// startRules lists r's rules, startOn first then by tag, with who set each.
+func (s *Service) startRules(r placement.Rules) []StartRule {
+	var machines []string
+	if s.Machines != nil {
+		machines = s.Machines()
+	}
+	rule := func(tag, m string) StartRule {
+		out := StartRule{Rule: "startOn", Tag: tag, Machine: m, Confirmed: true, Unknown: !slices.Contains(machines, m)}
+		if tag != "" {
+			out.Rule = "startByTag/" + tag
+		}
+		if w, ok := r.Writers[tag]; ok && w.Machine != "" {
+			out.By, out.Confirmed, out.Stamp = w.Machine, w.Trusted, w.Stamp
+			if w.Key != "" {
+				out.Rule = w.Key
+			}
+			if !w.At.IsZero() {
+				out.At = w.At.UnixMilli()
+			}
+		}
+		return out
+	}
+	out := []StartRule{}
+	if r.Default != "" {
+		out = append(out, rule("", r.Default))
+	}
+	tags := make([]string, 0, len(r.Tags))
+	for t := range r.Tags {
+		tags = append(tags, t)
+	}
+	slices.Sort(tags)
+	for _, t := range tags {
+		out = append(out, rule(t, r.Tags[t]))
+	}
+	return out
 }

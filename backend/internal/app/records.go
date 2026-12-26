@@ -92,6 +92,8 @@ func NewRecordsModule(d RecordsDeps) *RecordsModule {
 	}
 	srv := d.Server
 	m.Feed = f
+	m.Settings = records.NewSettings(f)
+	m.Settings.KeepTrust(trustFile(paths.PlacementTrust()))
 	if len(from) > 0 { // on the new name's clock, before anything else writes
 		m.rename(from, kept)
 	}
@@ -111,9 +113,26 @@ func NewRecordsModule(d RecordsDeps) *RecordsModule {
 	if home, err := os.UserHomeDir(); err == nil {
 		m.Projects.Home = home // folders written here are kept in full
 	}
-	m.Settings = records.NewSettings(f)
 	return m
 }
+
+// trustFile keeps the placement rules this machine trusts (records.TrustFile),
+// owner-only, in the data folder: never on the shared feed.
+type trustFile string
+
+func (f trustFile) Load() (map[string]records.Trusted, error) {
+	b, err := os.ReadFile(string(f))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]records.Trusted
+	return m, json.Unmarshal(b, &m)
+}
+
+func (f trustFile) Save(m map[string]records.Trusted) error { return filestore.WriteJSON(string(f), m) }
 
 // isDir: path is a folder on this computer.
 func isDir(path string) bool {
@@ -186,7 +205,7 @@ func keepName(pin string, f pinFile) {
 func (m *RecordsModule) rename(from []string, kept pinFile) {
 	pin := paths.MachineName()
 	keepName(pin, pinFile{Name: kept.Name, Renaming: m.Name, From: from})
-	out, err := records.Rename(m.Feed, from, m.Name)
+	out, err := m.Settings.Rename(from, m.Name) // its trusted placement rules stay trusted
 	if err != nil {
 		log.Printf("this machine is %s now (machineName in config.json), but its records on the shared feed are still under %s; the next start tries again: %v", m.Name, strings.Join(from, ", "), err)
 		return
@@ -216,6 +235,7 @@ func (m *RecordsModule) admin(adm *admin.Admin) {
 	}
 	adm.ProjectStore = m.Projects
 	adm.Workspace = m.Settings
+	adm.Placement = m.Settings
 	adm.FolderProblem = m.Projects.Unusable
 }
 
@@ -295,6 +315,7 @@ func (m *RecordsModule) watch(r *runner, srv *server.Server, adm *admin.Admin, c
 		return
 	}
 	w := m.settle(adm, configOnAway)
+	srv.Placement = m.Settings.Placement // where new agents of a project start
 	events := srv.Notifier()
 	r.run("shared records", w.Run)
 	r.run("shared records: machines", func(ctx context.Context) {

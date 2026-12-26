@@ -4,32 +4,43 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/settingspatch"
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 	"github.com/brushknight/agents-deck/backend/internal/domain/device"
 	"github.com/brushknight/agents-deck/backend/internal/domain/pets"
+	"github.com/brushknight/agents-deck/backend/internal/domain/placement"
+	"github.com/brushknight/agents-deck/backend/internal/domain/project"
 	"github.com/brushknight/agents-deck/backend/internal/domain/update"
 )
 
 // Patch is PATCH /admin/v1/settings: only the keys given change.
 type Patch struct {
-	StartAtLogin      *bool          `json:"startAtLogin"`
-	Notifications     *string        `json:"notifications"`
-	Sound             *bool          `json:"sound"`
-	Restore           *string        `json:"restore"`
-	Sessions          *string        `json:"sessions"`
-	UsageEverySession *bool          `json:"usageEverySession"`
-	Updates           *string        `json:"updates"`
-	Pets              *bool          `json:"pets"`
-	PetFirstLevel     *int64         `json:"petFirstLevel"`
-	PetStep           *float64       `json:"petStep"`
-	StuckAfterMinutes *int           `json:"stuckAfterMinutes"`
-	CountMessages     *bool          `json:"countMessages"`
-	Network           *bool          `json:"network"`
-	OnAway            *string        `json:"onAway"`
-	Magic             *devices.Magic `json:"magic"` // the whole setting
+	StartAtLogin      *bool    `json:"startAtLogin"`
+	Notifications     *string  `json:"notifications"`
+	Sound             *bool    `json:"sound"`
+	Restore           *string  `json:"restore"`
+	Sessions          *string  `json:"sessions"`
+	UsageEverySession *bool    `json:"usageEverySession"`
+	Updates           *string  `json:"updates"`
+	Pets              *bool    `json:"pets"`
+	PetFirstLevel     *int64   `json:"petFirstLevel"`
+	PetStep           *float64 `json:"petStep"`
+	StuckAfterMinutes *int     `json:"stuckAfterMinutes"`
+	CountMessages     *bool    `json:"countMessages"`
+	Network           *bool    `json:"network"`
+	OnAway            *string  `json:"onAway"`
+	StartOn           *string  `json:"startOn"`
+	// StartByTag: the tags given change; a tag set to "" or null goes.
+	StartByTag map[string]*string `json:"startByTag"`
+	// ConfirmStartRules: trust these rules here, each as it was shown (its
+	// stamp from startRules); one written again since is skipped
+	// (agentctl machines start-on --confirm).
+	ConfirmStartRules []placement.Confirm `json:"confirmStartRules"`
+	Magic             *devices.Magic      `json:"magic"` // the whole setting
 	// CPUGuard: the keys given change ({"hold": false}), the others stay.
 	CPUGuard json.RawMessage `json:"cpuGuard"`
 	Wifi     *struct {
@@ -71,6 +82,14 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 		return nil, refuse(400, `onAway must be "ask" or "nothing"`)
 	case p.OnAway != nil && s.Workspace == nil && s.WorkspaceOff != "":
 		return nil, refuse(503, "onAway can't be changed now: "+s.WorkspaceOff)
+	}
+	if len(p.ConfirmStartRules) > placement.MaxTags+1 {
+		return nil, refuse(400, "more rules to confirm than a workspace has")
+	}
+	if p.StartOn != nil || len(p.StartByTag) > 0 || len(p.ConfirmStartRules) > 0 {
+		if err := s.checkPlacement(p); err != nil {
+			return nil, err
+		}
 	}
 	petLevels := p.PetFirstLevel != nil || p.PetStep != nil
 	if petLevels {
@@ -183,7 +202,35 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 			return nil, refuse(500, err.Error())
 		}
 	}
+	if p.StartOn != nil {
+		if err := s.Placement.SetStartOn(*p.StartOn); err != nil {
+			return nil, refuse(500, err.Error())
+		}
+	}
+	for _, t := range sortedKeys(p.StartByTag) {
+		m := ""
+		if v := p.StartByTag[t]; v != nil {
+			m = *v
+		}
+		if err := s.Placement.SetStartTag(t, m); err != nil {
+			return nil, refuse(400, err.Error())
+		}
+	}
 	res := map[string]any{}
+	if len(p.ConfirmStartRules) > 0 {
+		got, skipped, err := s.Placement.ConfirmRules(p.ConfirmStartRules)
+		if err != nil {
+			return nil, refuse(500, err.Error())
+		}
+		if got == nil {
+			got = []string{}
+		}
+		if skipped == nil {
+			skipped = []placement.Skipped{}
+		}
+		res["confirmed"], res["skipped"] = got, skipped
+	}
+
 	if p.UsageEverySession != nil {
 		if err := s.host.ReportUsage(*p.UsageEverySession); err != nil {
 			res["message"] = "Some Claude settings couldn't be changed: " + err.Error()
@@ -225,4 +272,62 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 		res["restartNeeded"] = true
 	}
 	return res, nil
+}
+
+// checkPlacement: where new agents start is a workspace setting, and a rule
+// names one of the workspace's machines and a valid tag.
+func (s *Service) checkPlacement(p Patch) error {
+	if s.Placement == nil {
+		why := "this machine is in no workspace: new agents start here"
+		if s.WorkspaceOff != "" {
+			why = s.WorkspaceOff
+		}
+		return refuse(409, "where new agents start can't be set: "+why)
+	}
+	known := func(m string) bool {
+		if s.Machines == nil {
+			return false
+		}
+		return slices.Contains(s.Machines(), m)
+	}
+	if p.StartOn != nil && *p.StartOn != "" && !known(*p.StartOn) {
+		return refuse(400, "no machine called "+*p.StartOn+" in this workspace: agentctl machines lists them")
+	}
+	// The whole PATCH or nothing: the tag rules it would leave, counted
+	// before anything is written.
+	tags := map[string]bool{}
+	for t := range s.Placement.Placement().Tags {
+		tags[t] = true
+	}
+	for t, m := range p.StartByTag {
+		t = strings.ToLower(strings.TrimSpace(t))
+		tags[t] = m != nil && *m != ""
+	}
+	n := 0
+	for _, on := range tags {
+		if on {
+			n++
+		}
+	}
+	if n > placement.MaxTags {
+		return refuse(400, fmt.Sprintf("a workspace keeps at most %d tag rules, and this would leave %d: nothing was changed", placement.MaxTags, n))
+	}
+	for t, m := range p.StartByTag {
+		if !project.ValidTag(strings.ToLower(strings.TrimSpace(t))) {
+			return refuse(400, fmt.Sprintf("a tag is 1 to 32 letters, digits, dashes, dots or underscores: %q", t))
+		}
+		if m != nil && *m != "" && !known(*m) {
+			return refuse(400, "no machine called "+*m+" in this workspace: agentctl machines lists them")
+		}
+	}
+	return nil
+}
+
+func sortedKeys(m map[string]*string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
 }

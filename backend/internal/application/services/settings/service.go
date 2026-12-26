@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/brushknight/agents-deck/backend/internal/domain/placement"
 	"io"
 	"time"
 
@@ -92,8 +93,26 @@ type Workspace interface {
 	SetOnAway(v string) error
 }
 
+// Placement is the workspace's rules for where new agents of a project
+// start (the shared feed, services/records).
+type Placement interface {
+	Placement() placement.Rules
+	SetStartOn(machine string) error
+	SetStartTag(tag, machine string) error
+	// ConfirmRules trusts each rule given that still has the stamp it was
+	// shown with, here only; it names the ones it skipped.
+	ConfirmRules(want []placement.Confirm) (confirmed []string, skipped []placement.Skipped, err error)
+}
+
 // Service runs the settings and accounts commands and the settings query.
 type Service struct {
+	// Placement keeps where new agents start; nil: this machine is in no
+	// workspace, so they start here.
+	Placement Placement
+	// Machines names the workspace's machines, this one first; a rule may
+	// name only them. nil: no workspace.
+	Machines func() []string
+
 	// Workspace keeps the workspace settings (onAway); nil: config.json
 	// keeps them, for this machine only. Set before the service is used.
 	Workspace Workspace

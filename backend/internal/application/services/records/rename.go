@@ -12,19 +12,28 @@ type Renamed struct {
 	Folders int
 	Links   int
 	Spots   int
+	Rules   int // placement rules (startOn, startByTag/*) that named an old name
 }
 
 // Rename moves this machine's own records from the names it had (from)
 // to its new one, in one go: every project folder it added under an old
 // name (old:<folder>) is added again as new:<folder> and the old one
 // removed, every link with an end <id>@old gets <id>@new instead, and
-// every map tile spot/<id>@old becomes spot/<id>@new. Call it with the
+// every map tile spot/<id>@old becomes spot/<id>@new; a placement rule
+// that sends agents to an old name sends them to the new one. Call it with the
 // feed on the machine's new clock (stamps name the new name), before
 // anything else writes. Records other machines added under an old name
 // are left: they aren't this machine's. A name with nothing under it is
 // no error, so every name the machine may have had can be given.
 func Rename(f Feed, from []string, new string) (Renamed, error) {
+	out, _, err := rename(f, from, new)
+	return out, err
+}
+
+// rename is Rename, and the keys of the placement rules it moved.
+func rename(f Feed, from []string, new string) (Renamed, []string, error) {
 	var out Renamed
+	var ruleKeys []string
 	olds := map[string]bool{}
 	for _, o := range from {
 		if o != "" && o != new {
@@ -32,7 +41,7 @@ func Rename(f Feed, from []string, new string) (Renamed, error) {
 		}
 	}
 	if new == "" || len(olds) == 0 {
-		return out, nil
+		return out, ruleKeys, nil
 	}
 	var ops []feed.Op
 
@@ -40,7 +49,7 @@ func Rename(f Feed, from []string, new string) (Renamed, error) {
 	// aliases alike.
 	regs, err := f.List(CollProjects)
 	if err != nil {
-		return out, err
+		return out, ruleKeys, err
 	}
 	ids := map[string]bool{}
 	for key := range regs {
@@ -56,7 +65,7 @@ func Rename(f Feed, from []string, new string) (Renamed, error) {
 		key := projectKey(id, "folders")
 		ms, err := f.MembersBy(CollProjects, key)
 		if err != nil {
-			return out, err
+			return out, ruleKeys, err
 		}
 		for _, m := range ms {
 			old, folder, ok := strings.Cut(m.Elem, ":")
@@ -84,7 +93,7 @@ func Rename(f Feed, from []string, new string) (Renamed, error) {
 	}
 	pairs, err := f.Members(CollLinks, linksKey)
 	if err != nil {
-		return out, err
+		return out, ruleKeys, err
 	}
 	for _, e := range pairs {
 		a, b, ok := strings.Cut(e, " ")
@@ -108,7 +117,7 @@ func Rename(f Feed, from []string, new string) (Renamed, error) {
 	// Map tiles.
 	spots, err := f.List(CollMap)
 	if err != nil {
-		return out, err
+		return out, ruleKeys, err
 	}
 	for key, raw := range spots {
 		g, ok := strings.CutPrefix(key, spotPrefix)
@@ -122,8 +131,16 @@ func Rename(f Feed, from []string, new string) (Renamed, error) {
 			out.Spots++
 		}
 	}
-	if len(ops) == 0 {
-		return out, nil
+
+	// Placement rules that send agents to an old name.
+	rules, keys, err := placementRuleOps(f, olds, new)
+	if err != nil {
+		return out, ruleKeys, err
 	}
-	return out, f.Do(ops...)
+	ops = append(ops, rules...)
+	out.Rules, ruleKeys = len(keys), keys
+	if len(ops) == 0 {
+		return out, ruleKeys, nil
+	}
+	return out, ruleKeys, f.Do(ops...)
 }
