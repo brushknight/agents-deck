@@ -23,6 +23,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bridges"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/cpumeter"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
@@ -121,6 +122,10 @@ type Admin struct {
 	// TmuxQuiet: how long tmux hasn't answered the deck (the daemon's
 	// TmuxQuiet), in GET /admin/v1/system. nil: not watched (a demo).
 	TmuxQuiet func() time.Duration
+	// Clocks: the other machines' clocks against this one's (the node
+	// manager's ClockSkews), for clockProblem in GET /admin/v1/system.
+	// nil: no workspace (a demo).
+	Clocks func() []deckfacts.PeerClock
 	// Open shows a folder in the file manager (proc.Open).
 	Open func(path string) error
 	// Restarter restarts agents on their own conversation (restart.go); nil:

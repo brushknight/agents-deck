@@ -64,3 +64,14 @@ func TestStatusOfTmuxNotAnswering(t *testing.T) {
 		t.Errorf("json: %s", b)
 	}
 }
+
+func TestStatusClockProblem(t *testing.T) {
+	st := deckfacts.Status{Clocks: []deckfacts.PeerClock{{Machine: "attic", Skew: -3 * time.Minute}}}
+	if got := StatusOf(st).ClockProblem; !strings.HasPrefix(got, "attic's clock is 3 minutes behind this machine's: ") {
+		t.Errorf("clockProblem = %q", got)
+	}
+	st.Clocks[0].Skew = 10 * time.Second
+	if got := StatusOf(st).ClockProblem; got != "" {
+		t.Errorf("10 seconds apart, yet clockProblem = %q", got)
+	}
+}

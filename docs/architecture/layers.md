@@ -179,7 +179,7 @@ flowchart LR
 |---|---|---|---|---|
 | domain/access | domain | who may do what: scope, surface, caller | `access` |  |
 | domain/model | domain | the wire shapes | `model` |  |
-| domain rules | domain | agents, prompts, the queue, links, the map, devices, chats and the rest | `agent`, `agentmap`, `chat`, `cpuguard`, `device`, `diagnostics`, `firmware`, `hats`, `header`, `limits`, `link`, `links`, `machine`, `pets`, `pricing`, `project`, `prompt`, `queue`, `redact`, `traffic`, `update` | domain/access, domain/model |
+| domain rules | domain | agents, prompts, the queue, links, the map, devices, chats and the rest | `agent`, `agentmap`, `chat`, `clock`, `cpuguard`, `device`, `diagnostics`, `firmware`, `hats`, `header`, `limits`, `link`, `links`, `machine`, `pets`, `pricing`, `project`, `prompt`, `queue`, `redact`, `traffic`, `update` | domain/access, domain/model |
 | bus | application | the one dispatcher: scope, lock, audit | `bus` | domain/access, apperrors, agentlock |
 | apperrors | application | the errors a transport can see | `apperrors` | domain rules, ports/out, state |
 | agentlock | application | one action at a time per agent | `agentlock` |  |

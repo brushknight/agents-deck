@@ -2,11 +2,13 @@ package diagnostics
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/systemget"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
+	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
 )
 
@@ -39,6 +41,26 @@ type System struct {
 	// TmuxProblem: tmux, which runs the agents, hasn't answered the deck
 	// for TmuxQuietShown or longer ("": it answers).
 	TmuxProblem string `json:"tmuxProblem,omitempty"`
+	// ClockProblem: another machine's clock is more than clock.WarnSkew
+	// from this one's (multi-node; "": none is).
+	ClockProblem string `json:"clockProblem,omitempty"`
+}
+
+// ClockProblemOf words the machines whose clocks are too far from this
+// one's, from your side; "" when none is. Neither clock is taken as the
+// right one: the fix is the same on both.
+func ClockProblemOf(clocks []deckfacts.PeerClock) string {
+	var off []string
+	for _, c := range clocks {
+		if clock.Skewed(c.Skew, c.RTT) {
+			off = append(off, c.Machine+"'s clock is "+clock.Words(c.Skew))
+		}
+	}
+	if len(off) == 0 {
+		return ""
+	}
+	return strings.Join(off, "; ") +
+		": changes shared between machines may be put in the wrong order; turn on automatic date and time on each machine"
 }
 
 // TmuxQuietShown is how long tmux has to stay silent before the status line
@@ -103,5 +125,6 @@ func StatusOf(st deckfacts.Status) System {
 	s.Update.State, s.Update.Version = st.Update.State, st.Update.Version
 	s.CPU = st.CPU
 	s.TmuxProblem = TmuxProblemOf(st.TmuxQuiet)
+	s.ClockProblem = ClockProblemOf(st.Clocks)
 	return s
 }

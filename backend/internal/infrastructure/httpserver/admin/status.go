@@ -38,6 +38,9 @@ func (x statusFacts) Status() deckfacts.Status {
 	if a.TmuxQuiet != nil {
 		st.TmuxQuiet = a.TmuxQuiet()
 	}
+	if a.Clocks != nil {
+		st.Clocks = a.Clocks()
+	}
 	if a.Guard != nil {
 		if g, ok := a.Guard.State(); ok {
 			st.CPU = &g

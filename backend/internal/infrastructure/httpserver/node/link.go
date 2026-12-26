@@ -27,6 +27,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
+	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 )
 
 // Timing, all tunable (tests shorten them).
@@ -65,6 +66,11 @@ type peer struct {
 	reachable, asked         bool
 	wake                     chan struct{}
 	client                   *http.Client
+	// Its wall clock against this machine's, from its last hello (clock.go):
+	// skew is how far ahead it is (negative: behind), known once a hello
+	// carried a clock, skewed while that is over clock.WarnSkew.
+	skew              time.Duration
+	skewKnown, skewed bool
 }
 
 // timings is a copy of the settings above, taken when Run starts, so the
@@ -84,6 +90,7 @@ type linkState struct {
 	peers  map[string]*peer
 	events notifier.Notifier // the deck's (SetNotifier); nil: nobody hears
 	OnAway func() string     // config.json "onAway"; nil: DefaultOnAway
+	hlc    *clock.HLC        // this machine's clock (clock.go); lmu guards the pointer, not the clock
 }
 
 func (m *Manager) peer(name string) *peer {
@@ -244,15 +251,17 @@ func (m *Manager) beat(ctx context.Context, name string) error {
 	m.lmu.Unlock()
 	cctx, cancel := context.WithTimeout(ctx, away/2)
 	defer cancel()
-	start := time.Now()
+	start, sent := time.Now(), m.clock()
 	var h Hello
 	if _, err := get(cctx, c, "https://"+x.Address+"/node/v1/hello", &h); err != nil {
 		return err
 	}
+	received, rtt := m.clock(), time.Since(start)
 	m.lmu.Lock()
 	p := m.peer(name)
-	p.lastOK, p.rtt, p.version = m.clock(), time.Since(start), h.Version
+	p.lastOK, p.rtt, p.version = received, rtt, h.Version
 	m.lmu.Unlock()
+	m.noteClock(name, h, sent, received, rtt)
 	m.watch()
 	return nil
 }

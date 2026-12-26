@@ -15,6 +15,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
@@ -59,6 +60,14 @@ func NewAdminModule(d AdminDeps) *AdminModule {
 	adm.ConfigProblem = d.ConfigProblem
 	if dm, ok := d.Ctl.(*daemon.Daemon); ok {
 		adm.TmuxQuiet = dm.TmuxQuiet // how long tmux hasn't answered, for the status line
+	}
+	if srv := d.Server; srv != nil {
+		adm.Clocks = func() []deckfacts.PeerClock { // the node manager comes later, with the CA
+			if srv.Node == nil {
+				return nil
+			}
+			return srv.Node.ClockSkews()
+		}
 	}
 	wireRestart(adm, d.Ctl, d.Server)
 	return &AdminModule{Admin: adm}

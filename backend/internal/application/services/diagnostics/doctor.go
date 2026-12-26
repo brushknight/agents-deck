@@ -154,6 +154,14 @@ func (d *Doctor) Checks(_ context.Context, _ doctorcheck.DoctorCheckQuery) ([]Ch
 		}
 	}
 
+	// Multi-node: clocks too far apart put shared changes in the wrong order.
+	if up && e.ClockProblem != nil {
+		if p := e.ClockProblem(); p != "" {
+			add(Check{Name: "clock", Level: Warn, Detail: p,
+				Fix: "macOS: System Settings, General, Date & Time, Set time and date automatically; Linux: timedatectl set-ntp true"})
+		}
+	}
+
 	// config.json: the problem line, as status and the dashboard say it.
 	if p := e.Config.Problem; p != "" {
 		add(Check{Name: "config", Level: Warn, Detail: p})

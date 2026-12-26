@@ -88,6 +88,17 @@ type Status struct {
 	// TmuxQuiet is how long tmux hasn't answered the deck (0 while it
 	// answers).
 	TmuxQuiet time.Duration
+	// Clocks: the other machines' wall clocks against this one's, for each
+	// whose last heartbeat carried a clock (multi-node).
+	Clocks []PeerClock
+}
+
+// PeerClock is another machine's wall clock against this one's, from its
+// last heartbeat.
+type PeerClock struct {
+	Machine string
+	Skew    time.Duration // how far ahead it is; negative: behind
+	RTT     time.Duration // that heartbeat's round trip: the estimate is off by up to half of it
 }
 
 // StatusBoard is one device, as the status line counts it.
