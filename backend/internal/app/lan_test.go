@@ -51,8 +51,9 @@ func TestLANModes(t *testing.T) {
 }
 
 // startLAN on a LAN in memory: a deck announcing by default is found by
-// another; one with "lanAnnounce": false still asks but is never found; a
-// demo deck or a local-only one starts nothing.
+// another; one with "lanAnnounce": false, or not in a workspace and with no
+// invite out, still asks but is never found; a demo deck or a local-only one
+// starts nothing.
 func TestStartLANAnnouncesOnlyWhenItShould(t *testing.T) {
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
@@ -62,11 +63,13 @@ func TestStartLANAnnouncesOnlyWhenItShould(t *testing.T) {
 		deps     NodeDeps
 		jobs     int
 		announce bool
+		alone    bool // no member, no invite out
 	}{
-		{"default", NodeDeps{DeviceAddr: ":7341"}, 1, true},
-		{"switched off", NodeDeps{DeviceAddr: ":7341", LANAnnounce: &off}, 1, false},
-		{"demo", NodeDeps{Demo: true, DeviceAddr: ":7341"}, 0, false},
-		{"local only", NodeDeps{DeviceAddr: "127.0.0.1:7341"}, 0, false},
+		{"default", NodeDeps{DeviceAddr: ":7341"}, 1, true, false},
+		{"switched off", NodeDeps{DeviceAddr: ":7341", LANAnnounce: &off}, 1, false, false},
+		{"not in a workspace", NodeDeps{DeviceAddr: ":7341"}, 1, false, true},
+		{"demo", NodeDeps{Demo: true, DeviceAddr: ":7341"}, 0, false, false},
+		{"local only", NodeDeps{DeviceAddr: "127.0.0.1:7341"}, 0, false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -75,6 +78,11 @@ func TestStartLANAnnouncesOnlyWhenItShould(t *testing.T) {
 				t.Fatal(err)
 			}
 			n := &node.Manager{Name: "attic", CA: ca, Path: filepath.Join(dir, "machines.json")}
+			if !c.alone {
+				if _, _, err := n.Invite(); err != nil { // announcing needs a workspace or an invite out
+					t.Fatal(err)
+				}
+			}
 			lan := mdns.NewMemNet()
 			deck := lan.Join(netip.MustParseAddr("192.0.2.5"))
 			opened := false

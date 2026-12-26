@@ -6,33 +6,45 @@ package node
 //   - A member that announces itself with the CA this machine pinned for it
 //     at the join: its addresses join the ones the next dial tries
 //     (dialable, after Address and Known), for lanKeep, and its loop wakes
-//     when it is out of reach. So a machine that came back with another
-//     address from DHCP is found within seconds. Once a dial to one of them
-//     answers, it is the machine's Address and first known address, and
-//     machines.json keeps it (addresses.go).
+//     when it is out of reach (at most once per lanWakeEvery). So a machine
+//     that came back with another address from DHCP is found within
+//     seconds. Once a dial to one of them answers, it is the machine's
+//     Address and first known address, and machines.json keeps it
+//     (addresses.go).
 //   - A deck that announces a member's name with another CA is not that
-//     machine: it is ignored, and the log says so (once an hour per name
-//     and CA).
+//     machine: it is ignored, and the log says so (once an hour per name).
 //   - Any other deck is only "seen": `agentctl machines` lists it, to make
 //     a join easier to start. Nothing joins by itself.
 //
-// Finding never grants anything: every dial still pins the machine's CA and
-// wants a server certificate (Pinned), so a wrong address is a dial that
-// fails. Nothing here is written to disk.
+// The CA fingerprint is public (every announcement carries it), so anyone
+// on the link can copy a member's. Such a copycat can add addresses to the
+// member's dial set (only addresses on the link: mdns.Run drops the rest)
+// and make it dial now rather than after the backoff, within the limits
+// here: a handful of addresses, one wake per lanWakeEvery, never pushing
+// out the address the member last answered at. It never gets trust: every
+// dial still pins the machine's CA and wants a server certificate
+// (Pinned), so a wrong address is a dial that fails. Nothing here is
+// written to disk.
 
 import (
 	"log"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
 
 const (
-	lanKeep     = 10 * time.Minute // a found address or seen deck is kept this long after it was last heard
-	maxLANAddrs = 4                // found addresses kept per member
-	maxSeen     = 32               // seen decks kept
-	strangerLog = time.Hour        // a stranger with a member's name is logged once per this
+	lanKeep      = 10 * time.Minute // a found address or seen deck is kept this long after it was last heard
+	maxLANAddrs  = 4                // found addresses kept per member
+	maxSeen      = 32               // seen decks kept
+	maxStrangers = 32               // names whose impostors were logged lately
+	strangerLog  = time.Hour        // an impostor of a member is logged once per this, per name
+	lanFoundLog  = 10 * time.Minute // "is on the LAN" is logged once per this, per member
+	lanWakeEvery = 30 * time.Second // a LAN announcement wakes a member's loop at most this often
+	lanRepeat    = 5 * time.Second  // the same announcement again within this is ignored
+	lanIndexAge  = 5 * time.Second  // the members' names and CAs are read again after this
 )
 
 // SeenDeck is a deck on the LAN that isn't a member of this workspace.
@@ -43,11 +55,60 @@ type SeenDeck struct {
 	At        time.Time `json:"at"` // last heard
 }
 
+type lanMember struct{ ca, address string }
+
 type lanState struct {
 	lanMu     sync.Mutex
 	lanAddrs  map[string]map[string]time.Time // member → found address → last heard
 	seen      map[string]SeenDeck             // name + " " + CA → that deck
-	strangers map[string]time.Time            // name + " " + CA → last logged
+	strangers map[string]time.Time            // member name → impostor last logged
+	lanLogged map[string]time.Time            // member → "is on the LAN" last logged
+	lanWoke   map[string]time.Time            // member → last woken by the LAN
+	lanRecent map[string]time.Time            // announcement (name, CA, addresses) → last taken
+	lanIndex  map[string]lanMember            // the members as last read, by name
+	lanRead   time.Time                       // when lanIndex was read (zero: read again)
+}
+
+// lanStale has the next announcement read the members again (machines.json
+// changed). m.mu may be held: lanMu is never held while taking m.mu.
+func (m *Manager) lanStale() {
+	m.lanMu.Lock()
+	m.lanRead = time.Time{}
+	m.lanMu.Unlock()
+}
+
+// lanMembers is every member's CA and address, from memory, read again
+// from machines.json after lanIndexAge or a change.
+func (m *Manager) lanMembers(now time.Time) map[string]lanMember {
+	m.lanMu.Lock()
+	idx, read := m.lanIndex, m.lanRead
+	m.lanMu.Unlock()
+	if idx != nil && !read.IsZero() && now.Sub(read) < lanIndexAge && now.Sub(read) >= 0 {
+		return idx
+	}
+	idx = map[string]lanMember{}
+	for _, x := range m.List() {
+		idx[x.Name] = lanMember{x.CAFingerprint, x.Address}
+	}
+	m.lanMu.Lock()
+	m.lanIndex, m.lanRead = idx, now
+	m.lanMu.Unlock()
+	return idx
+}
+
+// InWorkspace: this machine has other members, or a join code that still
+// works. Only then does it announce itself on the LAN.
+func (m *Manager) InWorkspace() bool {
+	now := m.clock()
+	m.mu.Lock()
+	for _, exp := range m.codes {
+		if now.Before(exp) {
+			m.mu.Unlock()
+			return true
+		}
+	}
+	m.mu.Unlock()
+	return len(m.lanMembers(now)) > 0
 }
 
 // LANFound is what a deck on the LAN announced: its name, CA fingerprint
@@ -57,61 +118,44 @@ func (m *Manager) LANFound(name, ca string, addrs []string, gone bool) {
 		return // this machine
 	}
 	addrs = cleanAddresses(addrs)
-	x, member := m.Get(name)
 	now := m.clock()
-	key := name + " " + ca
+	if m.lanRepeated(name, ca, addrs, gone, now) {
+		return
+	}
+	x, member := m.lanMembers(now)[name]
 	m.lanMu.Lock()
 	switch {
-	case member && x.CAFingerprint == ca:
-		if m.lanAddrs == nil {
-			m.lanAddrs = map[string]map[string]time.Time{}
-		}
-		found := m.lanAddrs[name]
-		if found == nil {
-			found = map[string]time.Time{}
-			m.lanAddrs[name] = found
-		}
-		var added []string
-		for _, a := range addrs {
-			if gone {
-				delete(found, a)
-				continue
-			}
-			if _, ok := found[a]; !ok {
-				added = append(added, a)
-			}
-			found[a] = now
-		}
-		for len(found) > maxLANAddrs { // the least recently heard go
-			oldest := ""
-			for a, at := range found {
-				if oldest == "" || at.Before(found[oldest]) {
-					oldest = a
-				}
-			}
-			delete(found, oldest)
-		}
+	case member && x.ca == ca:
+		added := m.lanAdd(name, x.address, addrs, gone, now)
+		logIt := len(added) > 0 && m.lanEvery(&m.lanLogged, name, lanFoundLog, now)
+		wake := len(added) > 0 && m.lanEvery(&m.lanWoke, name, lanWakeEvery, now)
 		m.lanMu.Unlock()
-		if len(added) > 0 && !slices.Contains(x.dialable(), added[0]) {
+		if logIt {
 			log.Printf("node: %s is on the LAN at %v", name, added)
 		}
-		if len(added) > 0 && !m.reachable(name) {
+		if wake && !m.reachable(name) {
 			m.Wake(name) // dial now, not after the backoff
 		}
 		return
 	case member:
-		if last, ok := m.strangers[key]; !ok || now.Sub(last) >= strangerLog {
+		for n, at := range m.strangers {
+			if now.Sub(at) >= strangerLog {
+				delete(m.strangers, n)
+			}
+		}
+		if _, logged := m.strangers[name]; !logged && len(m.strangers) < maxStrangers {
 			if m.strangers == nil {
 				m.strangers = map[string]time.Time{}
 			}
-			m.strangers[key] = now
+			m.strangers[name] = now
 			log.Printf("node: a deck on the LAN calls itself %s, but its CA is %s, not the one %s joined with (%s): ignored",
-				name, ca, name, x.CAFingerprint)
+				name, ca, name, x.ca)
 		}
 	default:
 		if m.seen == nil {
 			m.seen = map[string]SeenDeck{}
 		}
+		key := name + " " + ca
 		if gone {
 			delete(m.seen, key)
 			break
@@ -128,6 +172,83 @@ func (m *Manager) LANFound(name, ca string, addrs []string, gone bool) {
 		}
 	}
 	m.lanMu.Unlock()
+}
+
+// lanRepeated: the same announcement was taken within lanRepeat (decks
+// answer every question, and each interface hears its own copy).
+func (m *Manager) lanRepeated(name, ca string, addrs []string, gone bool, now time.Time) bool {
+	key := name + " " + ca + " " + strings.Join(addrs, ",")
+	if gone {
+		key += " gone"
+	}
+	m.lanMu.Lock()
+	defer m.lanMu.Unlock()
+	if at, ok := m.lanRecent[key]; ok && now.Sub(at) < lanRepeat && now.Sub(at) >= 0 {
+		return true
+	}
+	if m.lanRecent == nil || len(m.lanRecent) >= 256 {
+		old := m.lanRecent
+		m.lanRecent = map[string]time.Time{}
+		for k, at := range old {
+			if now.Sub(at) < lanRepeat && len(m.lanRecent) < 128 {
+				m.lanRecent[k] = at
+			}
+		}
+	}
+	m.lanRecent[key] = now
+	return false
+}
+
+// lanAdd keeps addrs as where name was found (or drops them, gone), and
+// returns the new ones. When more than maxLANAddrs are kept, the least
+// recently heard go, but never answered, the address the member last
+// answered a pinned dial at. lanMu held.
+func (m *Manager) lanAdd(name, answered string, addrs []string, gone bool, now time.Time) []string {
+	if m.lanAddrs == nil {
+		m.lanAddrs = map[string]map[string]time.Time{}
+	}
+	found := m.lanAddrs[name]
+	if found == nil {
+		found = map[string]time.Time{}
+		m.lanAddrs[name] = found
+	}
+	var added []string
+	for _, a := range addrs {
+		if gone {
+			delete(found, a)
+			continue
+		}
+		if _, ok := found[a]; !ok {
+			added = append(added, a)
+		}
+		found[a] = now
+	}
+	for len(found) > maxLANAddrs {
+		oldest := ""
+		for a, at := range found {
+			if a != answered && (oldest == "" || at.Before(found[oldest])) {
+				oldest = a
+			}
+		}
+		if oldest == "" {
+			break
+		}
+		delete(found, oldest)
+	}
+	return slices.DeleteFunc(added, func(a string) bool { _, ok := found[a]; return !ok })
+}
+
+// lanEvery: true at most once per every for key, noting it in *seen (whose
+// keys are members, so it stays small). lanMu held.
+func (m *Manager) lanEvery(seen *map[string]time.Time, key string, every time.Duration, now time.Time) bool {
+	if *seen == nil {
+		*seen = map[string]time.Time{}
+	}
+	if at, ok := (*seen)[key]; ok && now.Sub(at) < every && now.Sub(at) >= 0 {
+		return false
+	}
+	(*seen)[key] = now
+	return true
 }
 
 // lanFor is where name was found on the LAN lately, the latest first.

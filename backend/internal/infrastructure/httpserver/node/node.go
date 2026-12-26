@@ -259,6 +259,7 @@ func (m *Manager) save(ms map[string]Machine) error {
 		return err
 	}
 	m.last, m.migratedOnLoad = copyMachines(ms), false
+	m.lanStale() // lan.go: the members' index is read again
 	return nil
 }
 
