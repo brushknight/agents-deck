@@ -11,17 +11,28 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testguard"
 )
 
 // Bin is the tmux binary; launchd's PATH is minimal, so look in the usual places.
-var Bin = func() string {
+// A process under the test guard may name another one in AGENTSTERM_TMUX_BIN
+// (the end-to-end tests' stub, which refuses any server but the test's own);
+// anywhere else the variable is ignored.
+var Bin = binFor(os.Getenv(BinEnv), testguard.On())
+
+// binFor is Bin: named, the binary AGENTSTERM_TMUX_BIN names, used only
+// when guarded (under the test guard).
+func binFor(named string, guarded bool) string {
+	if named != "" && guarded {
+		return named
+	}
 	for _, p := range []string{"/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/bin/tmux"} {
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}
 	}
 	return "tmux"
-}()
+}
 
 func run(args ...string) (string, error) {
 	guard()
