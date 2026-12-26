@@ -228,6 +228,10 @@ func (d *Deck) RestoreSessions(ctx context.Context, c sessionsrestore.SessionsRe
 		}
 		there[tag] = append(there[tag], local)
 	}
+	if len(tags) > 0 && c.Caller.FromMachine {
+		// Sent by another machine: only this machine's own agents.
+		return nil, errGoesOn
+	}
 	if len(tags) == 0 {
 		if p.Restore == nil {
 			return nil, apperrors.With(apperrors.ErrUnavailable, "restore is not available")
@@ -268,6 +272,9 @@ func restoreOn(ctx context.Context, ms Machines, by access.Caller, tag string, i
 		return failed("no machine of this workspace has the tag " + tag)
 	}
 	m, ok := ms.Where(tag)
+	if ok && m.Name == ms.Self() {
+		return failed("that is this machine's own tag: give the id without @" + tag)
+	}
 	if !ok || m.Tag != tag {
 		return failed("no machine of this workspace has the tag " + tag)
 	}

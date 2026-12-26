@@ -11,8 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionsrestore"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
@@ -326,5 +329,79 @@ func TestMCPStartAgentOnAMachine(t *testing.T) {
 	}
 	if _, err := toolStartAgent(a.s, chief, mcpArgs{"folder": "/work/shop", "machine": "garage"}); err == nil || !strings.Contains(err.Error(), "no machine called garage") {
 		t.Fatalf("unknown machine: %v", err)
+	}
+}
+
+// A received restore whose body the forward rule can't read (a field of
+// the wrong type) is refused: what one reader can't take, another might,
+// and read the tagged id. Nothing goes on to a third machine. The line
+// says why.
+func TestReceivedRestoreWithAnOddBodyIsRefused(t *testing.T) {
+	a, b, _, _, ctl := startPair(t)
+	tag := b.s.Node.Tag("studio")
+	if tag == "" {
+		t.Fatal("attic has no tag for studio")
+	}
+	for _, body := range []string{`{"ids": ["k3f9a2@` + tag + `"], "machine": 1}`, `{"ids": "k3f9a2@` + tag + `"}`} {
+		ans := sendRaw(t, a, machines.Call{By: "local@studio", Scope: "admin", Method: "POST", Path: "/v1/restore", Body: []byte(body)})
+		if ans.Code != http.StatusBadRequest || !strings.Contains(string(ans.Body), "never goes on to a third machine") {
+			t.Errorf("%s: %d %s", body, ans.Code, ans.Body)
+		}
+	}
+	log, _ := os.ReadFile(b.s.Audit.Path)
+	if strings.Contains(string(log), "forward POST /v1/restore") {
+		t.Errorf("attic sent a received restore on:\n%s", log)
+	}
+	if !strings.Contains(string(log), `"device":"studio","action":"POST /v1/restore","status":400,"detail":"refused: never goes on to a third machine"`) {
+		t.Errorf("attic's line:\n%s", log)
+	}
+	if _, _, restored := ctl.seenStarts(); len(restored) != 0 {
+		t.Errorf("restored: %v", restored)
+	}
+}
+
+// The services hold the rule themselves, whatever the forward rule read:
+// a call from another machine restores none of a third machine's agents
+// and starts nothing anywhere but here.
+func TestCallsFromAMachineStayHere(t *testing.T) {
+	_, b, _, _, ctl := startPair(t)
+	tag := b.s.Node.Tag("studio")
+	by := devices.Device{Name: "studio", Kind: devices.Node, Scope: access.Admin}.Caller()
+	by.FromMachine = true
+	_, err := bus.Send[sessionsrestore.SessionsRestoreCommand, any](bus.WithAudited(t.Context()), b.s.Commands(),
+		sessionsrestore.SessionsRestoreCommand{IDs: []string{"k3f9a2", "h0m3l4@" + tag}, Caller: by})
+	if err == nil || !strings.Contains(err.Error(), "never goes on to a third machine") {
+		t.Fatalf("restore: %v", err)
+	}
+	for _, c := range []agentstart.AgentStartCommand{
+		{Folder: "/work/shop", Machine: "studio", Caller: by},
+		{Folder: "/work/shop", Machine: tag, Caller: by},
+	} {
+		_, err := bus.Send[agentstart.AgentStartCommand, agentsvc.Started](bus.WithAudited(t.Context()), b.s.Commands(), c)
+		if err == nil || !strings.Contains(err.Error(), "never goes on to a third machine") {
+			t.Errorf("start on %s: %v", c.Machine, err)
+		}
+	}
+	// A project whose folder only studio has: refused here, never sent there.
+	b.s.Projects = &fakeBook{list: []controller.ProjectInfo{{ID: "p0a1b2c3d", Name: "harbor",
+		Elsewhere: []controller.MachineFolder{{Machine: "studio", Folder: "/work/harbor"}}}}}
+	if _, err := bus.Send[agentstart.AgentStartCommand, agentsvc.Started](bus.WithAudited(t.Context()), b.s.Commands(),
+		agentstart.AgentStartCommand{Project: "harbor", Caller: by}); err == nil || !strings.Contains(err.Error(), "never goes on to a third machine") {
+		t.Errorf("project elsewhere: %v", err)
+	}
+	if log, _ := os.ReadFile(b.s.Audit.Path); strings.Contains(string(log), "forward POST") {
+		t.Errorf("attic sent a call on:\n%s", log)
+	}
+	if started, _, restored := ctl.seenStarts(); len(started)+len(restored) != 0 {
+		t.Errorf("ran: %+v %v", started, restored)
+	}
+}
+
+// This machine by a tag the others give it starts here, as its name does.
+func TestStartOnThisMachinesOwnTag(t *testing.T) {
+	a, b, _, _, _ := startPair(t)
+	tag := b.s.Node.Tag("studio")
+	if code, r := startOn(t, a, `{"folder": "/work/here", "machine": "`+strings.ToUpper(tag)+`"}`); code != http.StatusNotImplemented {
+		t.Errorf("own tag: %d %+v", code, r) // studio's test server can't start agents: it tried here
 	}
 }

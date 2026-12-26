@@ -27,7 +27,10 @@ func TestGoesOn(t *testing.T) {
 		{"/v1/agents", `{"folder":"/work/shop","machine":"attic"}`, false},
 		{"/v1/agents", `{"folder":"/work/shop","machine":"Attic"}`, false},
 		{"/v1/agents", `{"folder":"/work/shop","machine":"garage"}`, true},
-		{"/v1/agents", `not json`, false},
+		{"/v1/agents", `not json`, true}, // what this can't read counts as going on
+		{"/v1/restore", `{"ids":["k3f9a2@c"],"machine":1}`, true},
+		{"/v1/restore", `{"ids":"k3f9a2@c"}`, true},
+		{"/v1/agents", `{"folder":"/work/shop","machine":["garage"]}`, true},
 		{"/v1/agents", ``, false},
 		{"/v1/restore", `{"ids":["k3f9a2"]}`, false},
 		{"/v1/restore", `{"ids":["k3f9a2","h0m3l4@g"]}`, true},

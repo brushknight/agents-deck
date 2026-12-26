@@ -155,6 +155,24 @@ func (s *Service) Lookup(name string) (Target, bool) {
 	return Target{}, false
 }
 
+// IsSelf says whether name is this machine's: its name or a tag the other
+// machines give it, in any case.
+func (s *Service) IsSelf(name string) bool {
+	self := s.Self()
+	if self == "" || name == "" {
+		return false
+	}
+	if strings.EqualFold(name, self) {
+		return true
+	}
+	for _, t := range s.parts().Machines.SelfTags() {
+		if strings.EqualFold(name, t) {
+			return true
+		}
+	}
+	return false
+}
+
 // Self is this machine's name in the workspace; "" when it is in none.
 func (s *Service) Self() string {
 	p := s.parts()
@@ -199,8 +217,32 @@ func (s *Service) Send(ctx context.Context, by access.Caller, name, method, path
 		return machines.Answer{}, apperrors.Refuse(503, t.Name+" didn't answer in time, so it may or may not have run there: "+
 			"check agentctl ls before you try again")
 	}
+	if a.Code == statusBadRequest && strings.TrimSpace(string(a.Body)) == `{"error":"bad path"}` {
+		// A machine older than this call: its forward rule has no such path.
+		return machines.Answer{}, apperrors.Refuse(statusBadGateway, OldPeer(t.Name))
+	}
+	if !PeerCode(a.Code) {
+		a.Code = statusBadGateway
+	}
 	return a, nil
 }
+
+// The statuses Send reads and gives (HTTP's, as the audit log keeps them).
+const (
+	statusBadRequest = 400
+	statusBadGateway = 502
+)
+
+// OldPeer says that machine runs an agents deck too old to start or bring
+// back agents for another machine.
+func OldPeer(name string) string {
+	return name + " runs an older agents deck that can't start or bring back agents for another machine: update it"
+}
+
+// PeerCode says whether a status another machine answered can be passed on
+// as it is: a success, or an error status (400 to 599). Anything else is a
+// machine with a bug, or a hostile one, and answers 502.
+func PeerCode(code int) bool { return (code >= 200 && code < 300) || (code >= 400 && code < 600) }
 
 // NoMachine is the error for a machine name no machine of the workspace
 // has.

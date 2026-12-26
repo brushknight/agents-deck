@@ -272,3 +272,28 @@ func TestService_AdmitSaysWhyAMachineIsRefused(t *testing.T) {
 		t.Errorf("an act caller: %v, want %s", err, want)
 	}
 }
+
+// A machine older than this call answers "bad path": the error says to
+// update it. A status that isn't a success or an error status answers 502.
+func TestService_SendOldOrOddPeer(t *testing.T) {
+	by := access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
+	f := &fakeMachines{reply: machines.Answer{Code: 400, Body: []byte(`{"error":"bad path"}` + "\n")}}
+	_, err := service(f).Send(context.Background(), by, "attic", "POST", "/v1/agents", []byte(`{"folder":"/work/shop"}`))
+	var r *apperrors.Refusal
+	if !errors.As(err, &r) || r.Status != 502 || r.Reason != "attic runs an older agents deck that can't start or bring back agents for another machine: update it" {
+		t.Fatalf("old peer: %v", err)
+	}
+	for _, code := range []int{1000, 0, -1, 100, 302, 600} {
+		f := &fakeMachines{reply: machines.Answer{Code: code, Body: []byte(`{}`)}}
+		a, err := service(f).Send(context.Background(), by, "attic", "POST", "/v1/restore", []byte(`{}`))
+		if err != nil || a.Code != 502 {
+			t.Errorf("code %d: %d %v", code, a.Code, err)
+		}
+	}
+	for _, code := range []int{200, 202, 403, 503} {
+		f := &fakeMachines{reply: machines.Answer{Code: code, Body: []byte(`{}`)}}
+		if a, err := service(f).Send(context.Background(), by, "attic", "POST", "/v1/restore", []byte(`{}`)); err != nil || a.Code != code {
+			t.Errorf("code %d: %d %v", code, a.Code, err)
+		}
+	}
+}

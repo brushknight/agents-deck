@@ -73,6 +73,8 @@ func (f *fakeMachines) Act(_ context.Context, machine string, c machines.Call) (
 	return a, nil
 }
 
+func (f *fakeMachines) SelfTags() []string { return nil }
+
 func (f *fakeMachines) Tag(machine string) string {
 	if machine == "attic" {
 		return "a"

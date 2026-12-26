@@ -24,16 +24,20 @@ func DeckCall(method, path string) bool { return deckCalls[method+" "+path] }
 // than self in its body: a start with "machine" set to another one, or a
 // restore of an agent with a machine tag (<id>@<tag>). A machine runs a
 // call another machine sent only for itself, so such a call is refused:
-// a call never goes on to a third machine. A body that isn't JSON doesn't
-// go on (the route refuses it); a path that isn't a call for a whole
-// machine never does.
+// a call never goes on to a third machine. A body this can't read counts
+// as going on (another reader might take what this one can't); no body
+// doesn't (a restore of this machine's own); a path that isn't a call for
+// a whole machine never does.
 func GoesOn(path string, body []byte, self string) bool {
 	var in struct {
 		Machine string   `json:"machine"`
 		IDs     []string `json:"ids"`
 	}
-	if len(body) == 0 || json.Unmarshal(body, &in) != nil {
+	if len(body) == 0 {
 		return false
+	}
+	if json.Unmarshal(body, &in) != nil {
+		return DeckCall("POST", path)
 	}
 	switch path {
 	case "/v1/agents":

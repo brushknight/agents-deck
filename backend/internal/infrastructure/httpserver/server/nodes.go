@@ -174,12 +174,15 @@ func (s *Server) runFromMachine(from devices.Device, c machines.Call) (int, []by
 			detail = "refused: " + string(refused.By.Scope) + ", needs " + string(refused.Need)
 		case errors.Is(err, machinesvc.ErrBadScope):
 			detail = "not run: no such scope"
+		case errors.Is(err, machinesvc.ErrGoesOn):
+			detail = "refused: never goes on to a third machine"
 		}
 		s.Audit.Log(devices.AuditEntry{Device: from.Name, Action: action, Status: httpapi.StatusOf(err), Detail: detail})
 		return httpapi.ErrorBody(httpapi.StatusOf(err), err.Error())
 	}
 	defer s.Devices.Seen(a.From.Name)
 	by := deviceCaller(a.From)
+	by.FromMachine = true // the services keep it here (never sent on)
 	// The call has no client to end it, so a command waits for a held agent
 	// no longer than dispatchWait.
 	ctx := bus.WithLockWait(context.Background(), dispatchWait)

@@ -28,7 +28,12 @@ type startMachines struct{ s *Server }
 func (m startMachines) Self() string { return m.s.machineService().Self() }
 
 func (m startMachines) Where(name string) (agentsvc.Machine, bool) {
-	t, ok := m.s.machineService().Lookup(name)
+	ms := m.s.machineService()
+	t, ok := ms.Lookup(name)
+	if !ok && ms.IsSelf(name) {
+		// This machine, by its name or a tag the others give it.
+		return agentsvc.Machine{Name: ms.Self(), Reachable: true}, true
+	}
 	return agentsvc.Machine{Name: t.Name, Tag: t.Tag, Reachable: t.Reachable, AwaySince: t.AwaySince}, ok
 }
 

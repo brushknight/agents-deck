@@ -33,6 +33,9 @@ type Caller struct {
 	// and where the call came in. Neither is part of the name.
 	Scope Scope
 	Via   Surface
+	// FromMachine: another machine of the workspace sent the call, which
+	// runs on this machine only and never goes on to a third one.
+	FromMachine bool
 }
 
 // Token is an MCP client's caller.

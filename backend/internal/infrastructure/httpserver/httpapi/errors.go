@@ -66,10 +66,14 @@ type status struct {
 
 // StatusOf is the HTTP status for an action's error (204: none).
 // A refusal with its own status (another machine's answer, or a machine
-// out of reach) answers with that status.
+// out of reach) answers with that status when it is an error status (400
+// to 599), else 502: what another machine says is never trusted to be one.
 func StatusOf(err error) int {
 	var r *apperrors.Refusal
 	if errors.As(err, &r) {
+		if r.Status < 400 || r.Status >= 600 {
+			return http.StatusBadGateway
+		}
 		return r.Status
 	}
 	return lookup(statuses, err)

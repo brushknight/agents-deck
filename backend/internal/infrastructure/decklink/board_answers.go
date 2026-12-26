@@ -62,6 +62,9 @@ func statusOf(err error) int {
 	}
 	var r *apperrors.Refusal
 	if errors.As(err, &r) { // a refusal with its own status: another machine's, or one away
+		if r.Status < 400 || r.Status >= 600 {
+			return http.StatusBadGateway // never trusted to be an error status
+		}
 		return r.Status
 	}
 	for _, s := range errStatuses {

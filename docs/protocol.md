@@ -525,6 +525,10 @@ scope gets `403` with the command that would raise it. The refusal is also writt
 reads included, with the caller's name: on the network listener and for a request that comes through
 Deck Link, MCP, Telegram or another machine alike (`"status": 403, "detail": "refused: view, needs act"`).
 
+An `admin` board or device can start agents: `POST /v1/agents` on the network listener, `StartAgent`
+(Frame field 73) over Deck Link, in any folder and on any machine of the workspace that trusts this
+one with `admin`. Give `admin` only to a device you would let do that.
+
 **Boards on USB.** The daemon opens only the serial ports you registered (`agentctl link add`). A new
 board that says `Hello` on one of them is approved at once with scope `act`: plugging a board into
 this Mac, on a port you registered, is treated as your consent. It is audited (`"action": "approve",
@@ -908,7 +912,10 @@ there (a machine whose own scope is `act` gets `403` and is told `agentctl devic
 admin`). A start runs on that machine only: it is pinned there (`"machine"` set to that machine's
 name), so a project with no folder there is refused, naming the machines that have one, and never
 sent on; a start or restore that names a third machine (a `"machine"` other than the receiver, or an
-id with a tag) is refused with `400`. The first prompt goes with the start, and that machine types it
+id with a tag) is refused with `400`, and so is a body there that can't be read: the services there hold the same rule
+themselves. A machine with an agents deck too old to take these calls answers `bad path`, and the
+caller gets `502` saying to update it; a status from another machine that isn't a success or an error
+status (400 to 599) is passed on as `502`. The first prompt goes with the start, and that machine types it
 in once the agent is ready. The answer's id comes back as `<id>@<tag>`. Both audit logs have the
 call: here a `forward POST /v1/agents to attic` line with who asked, there the call under the machine's
 name and `asked by <caller>@<machine>`. Nothing else for a whole machine goes between machines: any

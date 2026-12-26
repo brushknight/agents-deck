@@ -74,4 +74,6 @@ type Machines interface {
 	// Tag is the tag machine's agents have here (their ids are
 	// <id>@<tag>); "" for a machine this one doesn't know.
 	Tag(machine string) string
+	// SelfTags are the tags the other machines give this one's agents.
+	SelfTags() []string
 }

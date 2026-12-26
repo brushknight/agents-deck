@@ -247,7 +247,7 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
   /v1/agents"`.
 - **What an orchestrator can do.** An `act` token can type anything into your agents, and they act on
   it with the permissions you gave them. Give `admin` only to an agent you would let start new
-  agents in any folder.
+  agents in any folder, on any machine of the workspace that trusts this one with `admin`.
 
 ## Protocol
 

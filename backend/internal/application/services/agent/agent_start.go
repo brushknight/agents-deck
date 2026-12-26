@@ -143,6 +143,10 @@ func (s *Starts) Start(ctx context.Context, c agentstart.AgentStartCommand) (Sta
 	if err != nil {
 		return Started{}, err
 	}
+	if on.Name != "" && c.Caller.FromMachine {
+		// Sent by another machine: it runs here or not at all.
+		return Started{}, errGoesOn
+	}
 	if on.Name != "" {
 		return startOn(ctx, p, on, c, first)
 	}
@@ -194,6 +198,9 @@ func where(p StartParts, c agentstart.AgentStartCommand) (Machine, error) {
 		m, ok := p.Machines.Where(c.Machine)
 		if !ok {
 			return Machine{}, apperrors.With(apperrors.ErrMissing, "no machine called "+c.Machine+" in this workspace: agentctl machines lists them")
+		}
+		if m.Name == p.Machines.Self() {
+			return Machine{}, nil // this machine, by a tag the others give it
 		}
 		return m, nil
 	}
@@ -294,6 +301,10 @@ func statusOf(err error) int {
 	}
 	return statusBadRequest
 }
+
+// errGoesOn: a call another machine sent runs on this machine only, never
+// on a third one (the machine service's ErrGoesOn, in the same words).
+var errGoesOn = apperrors.With(apperrors.ErrInvalid, "a call from another machine runs only here: it never goes on to a third machine")
 
 var errNoProjects = apperrors.With(apperrors.ErrUnavailable, "projects are not available on this service")
 
