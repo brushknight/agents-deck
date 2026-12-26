@@ -261,6 +261,11 @@ func (p *Positions) Import(raw []byte) (added, skipped int, err error) {
 	return added, skipped, p.feed.Do(ops...)
 }
 
+// StartWindow is how long after the import a write of this machine's own,
+// not by hand and not laid out, is taken for the earlier build's placement
+// at start (RestoreHand).
+const StartWindow = 10 * time.Minute
+
 // RestoreHand puts back the tiles positions.json (raw, in this machine's
 // ids) placed by hand that earlier builds replaced, as placed by hand, so
 // they rank above any placement the map made by itself (spotRank). Two
@@ -269,7 +274,10 @@ func (p *Positions) Import(raw []byte) (added, skipped int, err error) {
 //   - one an earlier build wrote at or after the import at since: it placed
 //     the map before it had read the project list, so a tile placed by
 //     hand in a project went to the place for agents with none, saved
-//     without hand and without a project;
+//     without hand and without a project; or, within StartWindow of the
+//     import, whatever its project (that build's placement at start, for
+//     an agent whose project's folders it could read). A later one with a
+//     project is a Re-arrange all, and stays;
 //   - one another machine wrote, not by hand and not laid out by Tidy up,
 //     whatever its project and whenever: that machine's map placed this
 //     machine's agent by itself, and before tiles were ranked its later
@@ -306,7 +314,9 @@ func (p *Positions) RestoreHand(raw []byte, since time.Time) (int, error) {
 			continue
 		}
 		_, owner, _ := strings.Cut(g, "@")
-		movedHere := now.Project == "" && s.Project != "" && r.Stamp.Wall >= since.UnixMilli()
+		after := r.Stamp.Wall >= since.UnixMilli()
+		atStart := after && r.Stamp.Wall < since.Add(StartWindow).UnixMilli()
+		movedHere := atStart || (after && now.Project == "" && s.Project != "")
 		if !movedHere && r.Stamp.Node == owner {
 			continue
 		}
