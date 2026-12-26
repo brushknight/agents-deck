@@ -902,13 +902,18 @@ closed. Reconnecting waits 1 second, doubling up to 60. Nothing on
 a machine waits for the link: its own agents, screens and API go on as before.
 
 **Addresses.** A machine's address changes (a laptop moves between networks, DHCP hands out another
-one), so each machine keeps three things about each other one in `machines.json`: `address`, where it
-answered last; `known`, where it answered before, the latest first (at most 4); and `announced`, where
+one), so each machine keeps three things about each other one in `machines.json`: `address`, its host
+name when it has one (the address given when joining, such as `attic.lan:7341`, or a name it answered
+at), else where it answered last; `known`, where it answered before, the latest first (at most 4, the
+name always among them); and `announced`, where
 it says it listens, from its last hello (at most 8). Each machine announces its own listener: the
 address it listens on, or, when it listens on every address (`"deviceAddr": ":7341"`), each of its LAN
 addresses and its `.local` name. While a machine is reachable, the heartbeat goes to `address` on the
 connection kept open; when it isn't, or that heartbeat fails, every address it may be at is dialled at
-once, and the first that answers becomes `address`. Every dial pins the machine's CA as before, and
+once, and the first that answers becomes the first of `known`, and `address` too unless the machine
+has a name: a machine found at an IP address keeps its name as `address`, with the IP beside it, since
+DHCP may give that IP to another computer while the name follows the machine (and 0.8.0 reads
+`address` only). Every dial pins the machine's CA as before, and
 the certificate that answers must be a server certificate (the CA also signs boards', phones' and other
 machines' client certificates, and none of those passes), so an address that leads elsewhere only
 fails: no address, announced or not, can make another host pass for the machine. Dials that lose are
