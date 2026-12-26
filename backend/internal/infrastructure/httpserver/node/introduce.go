@@ -71,6 +71,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -481,6 +483,7 @@ func (m *Manager) introWake() chan struct{} {
 func (m *Manager) introLoop(ctx context.Context, tm timings) {
 	next := map[string]time.Time{}     // token → not before
 	wait := map[string]time.Duration{} // token → the last backoff
+	fails := map[string]int{}          // token → finishes failed in a row
 	m.wmu.Lock()
 	wake := m.introWake()
 	m.wmu.Unlock()
@@ -490,6 +493,7 @@ func (m *Manager) introLoop(ctx context.Context, tm timings) {
 		m.wmu.Lock()
 		pending := append([]introToken(nil), m.loadIntros().Pending...)
 		m.wmu.Unlock()
+		pending = newestFirst(pending) // an older token may be spent already
 		for _, p := range pending {
 			if ctx.Err() != nil {
 				return
@@ -499,6 +503,15 @@ func (m *Manager) introLoop(ctx context.Context, tm timings) {
 			}
 			err := m.useToken(ctx, p)
 			var refused *refusedError
+			var finish *finishError
+			if errors.As(err, &finish) {
+				fails[p.Token]++
+			} else {
+				delete(fails, p.Token)
+			}
+			if finishRefused(err, fails[p.Token]) {
+				err = &refusedError{err.Error() + " (" + strconv.Itoa(fails[p.Token]) + " times in a row)"}
+			}
 			switch {
 			case err == nil:
 				m.dropPending(p.Token)
@@ -506,6 +519,7 @@ func (m *Manager) introLoop(ctx context.Context, tm timings) {
 				delete(wait, p.Token)
 			case errors.As(err, &refused) || !m.clock().Before(p.Expires):
 				m.dropPending(p.Token)
+				delete(fails, p.Token)
 				m.audit(p.Name, "join", http.StatusUnauthorized, "introduced by "+p.By+": "+err.Error())
 				log.Printf("node: joining %s (introduced by %s) failed: %v", p.Name, p.By, err)
 			default:
@@ -538,6 +552,29 @@ func (m *Manager) dropPending(token string) {
 	}
 	f.Pending = keep
 	_ = m.saveIntros()
+}
+
+// newestFirst orders held tokens by when they expire, the latest first
+// (the newest introduction).
+func newestFirst(ps []introToken) []introToken {
+	out := slices.Clone(ps)
+	slices.SortStableFunc(out, func(a, b introToken) int { return b.Expires.Compare(a.Expires) })
+	return out
+}
+
+// maxFinishFails is how many joins in a row may fail at their last step
+// (join/finish) with a refusal (4xx) before the token is given up: a finish
+// the other machine keeps refusing would otherwise start a whole join about
+// once a minute until the token expires.
+const maxFinishFails = 3
+
+// finishRefused: a join failed at join/finish with a 4xx, the fails-th time
+// in a row, and that is enough to stop.
+func finishRefused(err error, fails int) bool {
+	var finish *finishError
+	var status *statusError
+	return fails >= maxFinishFails && errors.As(err, &finish) && errors.As(err, &status) &&
+		status.code >= 400 && status.code < 500
 }
 
 // refusedError: the other machine refused the join (the token or the
@@ -670,9 +707,21 @@ func (r joinRequest) hasToken() bool { return strings.TrimSpace(r.Token) != "" }
 // at a time, on either side: introductions sent again make new ones.
 const maxTokensPerName = 4
 
+// maxIssued is how many introduction tokens a machine keeps out at once,
+// for every name together.
+const maxIssued = maxTokensPerName * workspace.MaxMembers
+
 // keepNewest keeps the newest n tokens issued for name (and every other
-// name's).
+// name's), and no more than maxIssued in all: the oldest go first.
 func keepNewest(ts []issued, name string, n int) []issued {
+	ts = keepNewestFor(ts, name, n)
+	if extra := len(ts) - maxIssued; extra > 0 {
+		ts = append(ts[:0], ts[extra:]...)
+	}
+	return ts
+}
+
+func keepNewestFor(ts []issued, name string, n int) []issued {
 	count := 0
 	for i := len(ts) - 1; i >= 0; i-- {
 		if ts[i].Name != name {

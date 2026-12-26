@@ -753,7 +753,7 @@ joins with a code from B, and A is another member:
 3. A checks it: B holds `admin` scope on A (an introduction from a machine narrowed to `act` gets
    `403`), the record is signed by B's CA as A pins it, and N's name is free on A. Then A keeps the
    record and answers `{"token", "expires"}`: a one-time introduction token for N, good for 7 days (at
-   most 4 kept per machine). When A is linked with N already it answers `{"already": true}`; a name A
+   most 4 kept per machine, and 128 in all, the oldest going first). When A is linked with N already it answers `{"already": true}`; a name A
    has with another CA, or for another kind of device, gets `409` and nothing is kept.
 4. B passes the token to N: a call in B's outbox for N, `{"path": "/node/v1/introduced", "body":
    {"name", "ca", "addresses", "token", "expires"}}`, with A's CA as B pins it and every address B knows
@@ -767,8 +767,9 @@ joins with a code from B, and A is another member:
    that name and CA, and the proof, then A and N cross-sign as in a join with a code
    (`/node/v1/join/finish`). N tries every address it was given, again with backoff (1 second doubling
    to 60) while A is out of reach, until the token expires. A join whose last step fails keeps its
-   token, and the next try sends the same request again. A refusal of the join itself ends it, with a
-   line in N's audit log.
+   token, and the next try sends the same request again, until that step is refused (a 4xx) 3 times in
+   a row. A refusal of the join itself ends it, with a line in N's audit log. With several tokens, N
+   tries the newest first.
 6. A, now linked with N, introduces N to the machines it is linked with, except B. One linked with N
    already answers `{"already": true}`. So two members that each took a machine in while they couldn't
    reach each other still end up linked with both.

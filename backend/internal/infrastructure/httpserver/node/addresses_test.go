@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -16,6 +17,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 func TestDialableOrder(t *testing.T) {
@@ -202,5 +207,26 @@ func TestPinnedClosesIdleConnections(t *testing.T) {
 	tr := Pinned(nil, nil).Transport.(*http.Transport)
 	if tr.IdleConnTimeout <= HeartbeatEvery {
 		t.Fatalf("IdleConnTimeout %s, want more than the heartbeat %s", tr.IdleConnTimeout, HeartbeatEvery)
+	}
+}
+
+// At start, a node device written before CAs were kept gets the CA this
+// machine pins for it, so another machine of that name can't take its place.
+func TestStartBackfillsNodeCAs(t *testing.T) {
+	dir := t.TempDir()
+	reg := &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
+	if err := reg.AddNode("attic", access.Act, "01", "aa", ""); err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{Name: "studio", Path: filepath.Join(dir, "machines.json"), Devices: reg}
+	if err := m.put(Machine{Name: "attic", Address: "192.0.2.5:7341", CAFingerprint: "ca-attic"}); err != nil {
+		t.Fatal(err)
+	}
+	m.migrateFile()
+	if d, _ := reg.Get("attic"); d.NodeCA != "ca-attic" || d.Scope != access.Act {
+		t.Fatalf("after start: %+v", d)
+	}
+	if err := reg.AddNode("attic", access.Admin, "02", "bb", "ca-other"); !errors.Is(err, devices.ErrOtherNode) {
+		t.Fatalf("another machine called attic: %v", err)
 	}
 }

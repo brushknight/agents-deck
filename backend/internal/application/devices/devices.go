@@ -385,7 +385,8 @@ func (r *Registry) AddNetwork(name string, scope access.Scope, certSerial, certF
 // so is a node of that name with another CA (ErrOtherNode): another machine
 // can't take a linked machine's place. The same machine joining again (the
 // same CA: a retry of its join) replaces the certificate and keeps the scope
-// it had. A node from before CAs were kept has none, and is replaced.
+// it had. A node from before CAs were kept has none (BackfillNodeCA fills it
+// in at start): it is replaced, and keeps its scope too.
 func (r *Registry) AddNode(name string, scope access.Scope, certSerial, certFingerprint, nodeCA string) error {
 	if err := ValidName(name); err != nil {
 		return err
@@ -399,12 +400,31 @@ func (r *Registry) AddNode(name string, scope access.Scope, certSerial, certFing
 		return fmt.Errorf("a %s device is already called %q here: rename one of them", d.Kind, name)
 	case ok && d.NodeCA != "" && d.NodeCA != nodeCA:
 		return fmt.Errorf("%w: %q is linked here already, with another CA; remove it first (agentctl machines remove %s)", ErrOtherNode, name, name)
-	case ok && d.NodeCA != "":
-		scope = d.Scope
+	case ok:
+		scope = d.Scope // narrowed by hand: a join again doesn't widen it
 	}
 	r.devices[name] = &Device{Name: name, Kind: Node, Scope: scope, Created: time.Now().UTC(),
 		CertSerial: certSerial, CertFingerprint: certFingerprint, NodeCA: nodeCA}
 	return r.save()
+}
+
+// BackfillNodeCA records a node's CA (its SHA-256) when its entry has none
+// (written before CAs were kept). An entry with a CA keeps it. changed: it
+// was filled in.
+func (r *Registry) BackfillNodeCA(name, nodeCA string) (changed bool, err error) {
+	if nodeCA == "" {
+		return false, nil
+	}
+	err = r.update(name, func(d *Device) error {
+		if d.Kind == Node && d.NodeCA == "" {
+			d.NodeCA, changed = nodeCA, true
+		}
+		return nil
+	})
+	if errors.Is(err, ErrUnknown) {
+		return false, nil
+	}
+	return changed, err
 }
 
 // ErrOtherNode: a machine of that name is linked already, with another CA.

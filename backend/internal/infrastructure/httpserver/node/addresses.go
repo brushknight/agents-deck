@@ -229,9 +229,26 @@ func (m *Manager) noteAddresses(name, addr string, announced []string) {
 	}
 }
 
+// backfillNodeCAs gives each node device written before CAs were kept the
+// CA this machine pins for it in machines.json, so another machine of the
+// same name can't replace it (devices.AddNode).
+func (m *Manager) backfillNodeCAs() {
+	if m.Devices == nil {
+		return
+	}
+	for _, x := range m.List() {
+		if ch, err := m.Devices.BackfillNodeCA(x.Name, x.CAFingerprint); err != nil {
+			log.Printf("node: %s's CA not kept with its device: %v", x.Name, briefErr(err))
+		} else if ch {
+			log.Printf("node: %s's CA kept with its device", x.Name)
+		}
+	}
+}
+
 // migrateFile saves machines.json once in this version's shape (migrated),
 // when an entry needed it.
 func (m *Manager) migrateFile() {
+	m.backfillNodeCAs()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	ms, err := m.load() // load migrates every entry in memory
