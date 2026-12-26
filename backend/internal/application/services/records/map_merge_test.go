@@ -152,8 +152,9 @@ func TestOldMapsJoinWithoutMovingHandTiles(t *testing.T) {
 		t.Errorf("studio's drag of attic's tile: attic %+v, want %+v", got, dragged)
 	}
 	// And Re-arrange all, which you ask for, lays out the listed tiles on
-	// both. The ones studio's deck doesn't list (it was given only two
-	// agents) stay as they were, on the feed and on both maps.
+	// both. Of the ones studio's deck doesn't list (it was given only two
+	// agents), attic's agent's stays as it was: only attic removes it.
+	// Studio's own are gone (agents that left), on both.
 	a.w.step(time.Minute)
 	before := a.pos.Spots()
 	must(t, a.pos.Apply(agentmap.Move{Arrange: true, All: true}, []agentmap.Agent{{ID: "k3f9a2", Project: "warden"}, {ID: "r2d2aa@a", Project: "garden"}}))
@@ -168,13 +169,15 @@ func TestOldMapsJoinWithoutMovingHandTiles(t *testing.T) {
 			t.Errorf("Re-arrange all on studio, %s: studio %+v, attic %+v", id, got, sb[bid])
 		}
 	}
-	for _, id := range []string{"m7q2xd", "p4w8zz", "c3po00@a"} {
-		bid := strings.TrimSuffix(id, "@a")
-		if id == bid {
-			bid = id + "@s"
+	if got := sa["c3po00@a"]; got != before["c3po00@a"] || sb["c3po00"] != got {
+		t.Errorf("Re-arrange all on studio moved or removed attic's agent's tile: studio %+v, attic %+v, was %+v", got, sb["c3po00"], before["c3po00@a"])
+	}
+	for _, id := range []string{"m7q2xd", "p4w8zz"} {
+		if _, ok := sa[id]; ok {
+			t.Errorf("studio kept its own unlisted %s", id)
 		}
-		if got := sa[id]; got != before[id] || sb[bid] != got {
-			t.Errorf("Re-arrange all on studio moved or removed %s, which it wasn't given: studio %+v, attic %+v, was %+v", id, got, sb[bid], before[id])
+		if _, ok := sb[id+"@s"]; ok {
+			t.Errorf("attic kept studio's removed %s", id)
 		}
 	}
 }
