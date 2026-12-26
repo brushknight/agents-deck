@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
@@ -18,20 +19,32 @@ import (
 
 // RegisterRestartPage puts the page's restarts on b, over the restarts
 // log gives when a command runs (nil: this service can't restart agents).
-func RegisterRestartPage(b *bus.Bus, log func() controller.RestartLog) {
-	p := restartPage{log}
+//
+// on restarts another machine's agent (<id>@<tag>) there; nil: none.
+func RegisterRestartPage(b *bus.Bus, log func() controller.RestartLog, on func() RestartOn) {
+	p := restartPage{log, on}
 	bus.Register(b, p.restart)
 	bus.Register(b, p.idle)
 	bus.Register(b, p.status)
 }
 
-type restartPage struct{ log func() controller.RestartLog }
+type restartPage struct {
+	log func() controller.RestartLog
+	on  func() RestartOn
+}
 
 var errNoPageRestarts = apperrors.Refuse(501, "restarting agents isn't available here")
 
 // restart schedules one agent's restart, or with Dry says what would
 // happen. It answers at once.
-func (p restartPage) restart(_ context.Context, c agentrestart.AgentRestartPageCommand) (model.RestartResult, error) {
+func (p restartPage) restart(ctx context.Context, c agentrestart.AgentRestartPageCommand) (model.RestartResult, error) {
+	if strings.Contains(c.AgentID, "@") {
+		var on RestartOn
+		if p.on != nil {
+			on = p.on()
+		}
+		return restartElsewhere(ctx, on, c.Caller, c.AgentID, c.Force, c.Dry)
+	}
 	r := p.log()
 	if r == nil {
 		return model.RestartResult{}, errNoPageRestarts

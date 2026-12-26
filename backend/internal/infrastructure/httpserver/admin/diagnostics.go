@@ -75,7 +75,7 @@ func (a *Admin) queries() *bus.Bus {
 			}
 			return a.Prompts()
 		})
-		agentsvc.RegisterRestartPage(a.bus, a.restarts)
+		agentsvc.RegisterRestartPage(a.bus, a.restarts, a.RestartOn)
 		device.RegisterPage(a.bus, a.devicePage)
 		diagsvc.RegisterStatus(a.bus, statusFacts{a})
 		fwsvc.RegisterJobs(a.bus, a.firmware())

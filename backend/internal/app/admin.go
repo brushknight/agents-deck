@@ -124,6 +124,7 @@ func wireRestart(adm *admin.Admin, ctl controller.Controller, srv *server.Server
 		return
 	}
 	adm.Restarter = r
+	adm.RestartOn = srv.RestartOn
 	if d, ok := ctl.(*daemon.Daemon); ok {
 		d.Audit = func(res model.RestartResult) {
 			code := http.StatusOK

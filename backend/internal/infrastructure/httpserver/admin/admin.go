@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"io"
 	"net/http"
 	"sync"
@@ -133,6 +134,9 @@ type Admin struct {
 	// Restarter restarts agents on their own conversation (restart.go); nil:
 	// not available.
 	Restarter controller.RestartLog
+	// RestartOn restarts another machine's agent (<id>@<tag>) there, over
+	// the node link (server.RestartOn); nil: none.
+	RestartOn func() agentsvc.RestartOn
 
 	// Telegram is the Telegram bridges behind /admin/v1/telegram (the same
 	// calls as /local/telegram on the unix socket; telegram.Service). nil:

@@ -81,6 +81,7 @@ func (s *Server) startParts() agentsvc.StartParts {
 		p.First = s.firstLater
 	}
 	p.Restarter, _ = s.Ctl.(controller.Restarter)
+	p.RestartOn = s.RestartOn()
 	return p
 }
 

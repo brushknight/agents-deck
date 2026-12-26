@@ -34,6 +34,27 @@ type StartParts struct {
 	// ready, after the start answered (a start with SendFirst); nil: no
 	// prompts here, so such a start keeps none.
 	First func(id, text string, by access.Caller)
+	// RestartOn restarts another machine's agent (<id>@<tag>) there, over
+	// the node link (multi-node); nil: this machine is in no workspace.
+	RestartOn RestartOn
+}
+
+// RestartOn restarts another machine's agent (id is <id>@<tag>) there for
+// by, now or not at all, and gives that machine's result, cleaned. Its
+// error carries the status: 503 out of reach, 404 no such machine.
+type RestartOn func(ctx context.Context, by access.Caller, id string, force, dry bool) (model.RestartResult, error)
+
+// restartElsewhere restarts an agent another machine runs (an id with a
+// machine tag), with on: never for a call another machine sent (it never
+// goes on to a third machine), and only in a workspace.
+func restartElsewhere(ctx context.Context, on RestartOn, by access.Caller, id string, force, dry bool) (model.RestartResult, error) {
+	if by.FromMachine {
+		return model.RestartResult{}, errGoesOn
+	}
+	if on == nil {
+		return model.RestartResult{ID: id, Result: model.RestartFailed, Reason: "no such agent"}, nil
+	}
+	return on(ctx, by, id, force, dry)
 }
 
 // Machines is what a start or a restore on another machine of the
@@ -319,15 +340,27 @@ func (r Restarted) Lines() []bus.Line { return r.lines }
 
 // Restart restarts one agent on its own conversation. It answers at once:
 // restarting, skipped or failed, and why.
-func (s *Starts) Restart(_ context.Context, c agentrestart.AgentRestartCommand) (Restarted, error) {
-	r := s.parts().Restarter
-	if r == nil {
-		return Restarted{}, errNoRestarts
-	}
+//
+// An agent of another machine (<id>@<tag>) restarts there: the machine
+// service sends it over the node link and writes the forward's line, so
+// none is written here.
+func (s *Starts) Restart(ctx context.Context, c agentrestart.AgentRestartCommand) (Restarted, error) {
+	p := s.parts()
 	if c.AgentID == "" {
 		return Restarted{}, apperrors.With(apperrors.ErrInvalid, "agent_id is required (list_agents shows them)")
 	}
-	res := r.Restart(c.AgentID, c.Force, false)
+	if strings.Contains(c.AgentID, "@") {
+		res, err := restartElsewhere(ctx, p.RestartOn, c.Caller, c.AgentID, c.Force, c.Dry)
+		return Restarted{Result: res}, err
+	}
+	r := p.Restarter
+	if r == nil {
+		return Restarted{}, errNoRestarts
+	}
+	res := r.Restart(c.AgentID, c.Force, c.Dry)
+	if c.Dry {
+		return Restarted{Result: res}, nil
+	}
 	return Restarted{Result: res, lines: []bus.Line{restartLine(res, c.AgentID)}}, nil
 }
 
