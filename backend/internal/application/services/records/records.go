@@ -40,6 +40,7 @@ type Feed interface {
 	Do(ops ...feed.Op) error
 	Get(collection, key string, out any) (bool, error)
 	List(collection string) (map[string]json.RawMessage, error)
+	ListStamped(collection string) (map[string]feed.Stamped, error)
 	Members(collection, key string) ([]string, error)
 	MembersBy(collection, key string) ([]feed.Member, error)
 	OnChange(fn func(collections []string))

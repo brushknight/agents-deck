@@ -451,3 +451,82 @@ func TestStartRepairsHomeFoldersOnTheFeed(t *testing.T) {
 		t.Errorf("a second repair: %d, %v", n, err)
 	}
 }
+
+// The map module reads the project list while the app is wired, before the
+// records come in (an empty feed, or folders not yet repaired), and the
+// map places tiles as soon as the app runs. So the records settle first:
+// once settle returns, the project index already has the projects, and
+// placing the deck moves no hand-placed tile.
+func TestSettleReadsProjectsBeforeTheMapPlaces(t *testing.T) {
+	home, _ := homeFixture(t)
+	m := NewRecordsModule(RecordsDeps{MachineName: "studio"})
+	t.Cleanup(m.close)
+	adm := &admin.Admin{DataDir: paths.Data()}
+	m.admin(adm)
+	m.openLinks()
+	pos := m.openPositions()
+	adm.Projects() // as NewMapModule does, before the records are in
+	m.settle(adm, nil)
+
+	var agents []agentmap.Agent
+	for id, cwd := range map[string]string{"k3f9a2": filepath.Join(home, "dev/warden"), "m7q2xd": filepath.Join(home, "dev/mono/app")} {
+		p, _ := adm.ProjectOf(cwd)
+		if p == nil {
+			t.Fatalf("%s in %s: no project once the records settled", id, cwd)
+		}
+		agents = append(agents, agentmap.Agent{ID: id, Project: p.Name})
+	}
+	before := pos.Spots()
+	if err := pos.Place(agents); err != nil {
+		t.Fatal(err)
+	}
+	for id, s := range pos.Spots() {
+		if s != before[id] {
+			t.Errorf("%s moved from %+v to %+v", id, before[id], s)
+		}
+	}
+}
+
+// A feed an earlier build damaged: it placed the map before it had the
+// projects, so a hand-placed tile went to the place for agents with none,
+// saved without hand. The next start puts it back from positions.json,
+// once; a tile moved by hand since the import stays where it was put.
+func TestRestoreSpotsPutsBackMovedHandTiles(t *testing.T) {
+	_, _ = homeFixture(t)
+	m := NewRecordsModule(RecordsDeps{MachineName: "studio"})
+	t.Cleanup(m.close)
+	m.openLinks()
+	pos := m.openPositions()
+	m.migrate(nil) // the earlier build: imported, then the map moved tiles
+	if err := m.Feed.Do(
+		feed.PutOp("map", "spot/k3f9a2@studio", agentmap.Spot{X: 3948, Y: -708}),                              // moved by the map
+		feed.PutOp("map", "spot/m7q2xd@studio", agentmap.Spot{X: 500, Y: 500, Hand: true, Project: "mono"}), // moved by hand since
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.positions.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	m.restoreSpots()
+	s := pos.Spots()
+	if got := s["k3f9a2"]; got != (agentmap.Spot{X: 120, Y: 40, Hand: true, Project: "warden"}) {
+		t.Errorf("k3f9a2 not put back: %+v", got)
+	}
+	if got := s["m7q2xd"]; got.X != 500 || got.Y != 500 || !got.Hand {
+		t.Errorf("m7q2xd, moved by hand since the import, was changed: %+v", got)
+	}
+	var mk feedImport
+	raw, _ := os.ReadFile(paths.FeedImport())
+	if json.Unmarshal(raw, &mk) != nil || mk.HandRestored == nil {
+		t.Fatalf("feed-import.json doesn't say the tiles were checked: %s", raw)
+	}
+	// Once only: a tile the map moves later (a real change) stays moved.
+	if err := m.Feed.Do(feed.PutOp("map", "spot/k3f9a2@studio", agentmap.Spot{X: 1, Y: 1, Project: "other"})); err != nil {
+		t.Fatal(err)
+	}
+	_ = m.positions.Reload()
+	m.restoreSpots()
+	if got := pos.Spots()["k3f9a2"]; got.X != 1 {
+		t.Errorf("restored a second time: %+v", got)
+	}
+}

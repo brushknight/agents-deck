@@ -3,6 +3,7 @@ package records
 import (
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
@@ -176,6 +177,52 @@ func (p *Positions) Import(raw []byte) (added, skipped int, err error) {
 		ops = append(ops, feed.PutOp(CollMap, viewKey, view{Zoom: d.Zoom, Center: d.Center}))
 	}
 	return added, skipped, p.feed.Do(ops...)
+}
+
+// RestoreHand puts back the tiles positions.json (raw, in this machine's
+// ids) placed by hand that the map moved after the import at since: an
+// earlier build placed the map before it had read the project list, so
+// every hand-placed tile in a project went to the place for agents with
+// none, and was saved there (without hand). A spot is put back when the
+// feed has none for its agent, or has one the map placed (not by hand)
+// that was written at or after since. A tile moved by hand since the
+// import (hand on the feed) is never touched, nor is one written before
+// it. It says how many spots it put back.
+func (p *Positions) RestoreHand(raw []byte, since time.Time) (int, error) {
+	var d positionsDoc
+	if err := json.Unmarshal(raw, &d); err != nil || d.Version != agentmap.Version {
+		return 0, agentmap.ErrNotPositions
+	}
+	regs, err := p.feed.ListStamped(CollMap)
+	if err != nil {
+		return 0, err
+	}
+	ids := fixed(p.ids)
+	var ops []feed.Op
+	for id, s := range d.Agents {
+		if !s.Hand {
+			continue
+		}
+		g, ok := ids.Global(id)
+		if !ok {
+			continue
+		}
+		r, there := regs[spotPrefix+g]
+		if there {
+			var now agentmap.Spot
+			if json.Unmarshal(r.Value, &now) == nil && (now == s || now.Hand || r.Stamp.Wall < since.UnixMilli()) {
+				continue
+			}
+		}
+		ops = append(ops, feed.PutOp(CollMap, spotPrefix+g, s))
+	}
+	if len(ops) == 0 {
+		return 0, nil
+	}
+	if err := p.feed.Do(ops...); err != nil {
+		return 0, err
+	}
+	return len(ops), p.Reload()
 }
 
 // replaceable: the spot on the feed (raw) was placed by the map, not by

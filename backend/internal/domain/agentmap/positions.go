@@ -247,12 +247,20 @@ func wouldPlace(spots map[string]Spot, agents []Agent) bool {
 	}
 	for _, a := range agents {
 		s, ok := spots[a.ID]
-		if ok && s.Project != strings.ToLower(a.Project) || !ok && len(spots) < MaxSpots {
+		if ok && s.Project != strings.ToLower(a.Project) && !keepHand(s, a) || !ok && len(spots) < MaxSpots {
 			return true
 		}
 	}
 	return false
 }
+
+// keepHand: a tile placed by hand in a project stays where it is while its
+// agent shows no project. At start the agents may be read before the
+// project list is (the deck's index, the shared feed), and moving the tile
+// then would undo where it was put for nothing; a project that went away
+// leaves the tile where it was put too. Only a move to another project
+// re-places it.
+func keepHand(s Spot, a Agent) bool { return s.Hand && s.Project != "" && a.Project == "" }
 
 // Spots is a copy of every saved spot.
 func (p *Positions) Spots() map[string]Spot {
@@ -267,8 +275,10 @@ func (p *Positions) Spots() map[string]Spot {
 //   - With no spots at all, every agent is laid out by project (arrange).
 //   - Otherwise it only adds a spot for an agent that has none: the free
 //     cell nearest its project's tiles (nearProject). It changes a saved
-//     spot only when that agent's project changed, dragged or not. It never
-//     removes one: an agent's spot goes when the agent is removed (Remove).
+//     spot only when that agent's project changed, dragged or not, except
+//     a tile placed by hand whose agent now shows no project (keepHand). It
+//     never removes one: an agent's spot goes when the agent is removed
+//     (Remove).
 func (p *Positions) place(agents []Agent) bool {
 	if len(agents) == 0 {
 		return false
@@ -287,7 +297,7 @@ func (p *Positions) place(agents []Agent) bool {
 			p.doc.Agents[a.ID] = s
 			changed = true
 		}
-		if (ok && s.Project == own) || (!ok && len(p.doc.Agents) >= MaxSpots) {
+		if (ok && (s.Project == own || keepHand(s, a))) || (!ok && len(p.doc.Agents) >= MaxSpots) {
 			continue
 		}
 		delete(p.doc.Agents, a.ID)

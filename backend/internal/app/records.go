@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -293,10 +294,7 @@ func (m *RecordsModule) watch(r *runner, srv *server.Server, adm *admin.Admin, c
 	if m == nil || m.Feed == nil {
 		return
 	}
-	w := records.NewWatch(m.Feed, m.Projects, m.links, m.positions)
-	w.OnProjects = adm.ProjectsChanged
-	m.migrate(configOnAway)
-	m.repairFolders()
+	w := m.settle(adm, configOnAway)
 	events := srv.Notifier()
 	r.run("shared records", w.Run)
 	r.run("shared records: machines", func(ctx context.Context) {
@@ -313,6 +311,23 @@ func (m *RecordsModule) watch(r *runner, srv *server.Server, adm *admin.Admin, c
 			}
 		}
 	})
+}
+
+// settle brings the old files in (migrate), repairs what an earlier build
+// wrote (repairFolders, restoreSpots), and has the project index and the
+// map read the feed, all before anything else runs: the map places tiles
+// by the agents' projects, so it must not start on a project index built
+// before the projects were in (the map module reads the list while the
+// app is wired, before this).
+func (m *RecordsModule) settle(adm *admin.Admin, configOnAway func() string) *records.Watch {
+	w := records.NewWatch(m.Feed, m.Projects, m.links, m.positions)
+	w.OnProjects = adm.ProjectsChanged
+	m.migrate(configOnAway)
+	m.repairFolders()
+	m.restoreSpots()
+	w.Once()
+	adm.ProjectsChanged()
+	return w
 }
 
 func (a *App) wireRecords() {
@@ -336,6 +351,9 @@ type feedImport struct {
 	Imported records.Imported `json:"imported"`
 	// SetAside: a broken projects.json, moved here and not brought in.
 	SetAside string `json:"setAside,omitempty"`
+	// HandRestored: when the hand-placed tiles an earlier build moved
+	// were put back from positions.json (restoreSpots); once only.
+	HandRestored *time.Time `json:"handRestored,omitempty"`
 }
 
 // migrate brings projects.json, links.json, positions.json (or the older
@@ -409,6 +427,45 @@ func (m *RecordsModule) migrate(configOnAway func() string) {
 		out.Projects, out.Merged, out.Links, out.Spots)
 	if out.Skipped > 0 {
 		log.Printf("the shared feed: %d links or map spots of agents on machines this one doesn't know now were left in the old files", out.Skipped)
+	}
+}
+
+// restoreSpots puts back, once, the hand-placed tiles an earlier build
+// moved: it placed the map before it had read the project list, so every
+// tile placed by hand in a project went to the place for agents with none,
+// and was saved to the feed there. They come back from positions.json (or
+// map-views.json), which stays as it was; a tile moved by hand since the
+// import stays (records.Positions.RestoreHand). feed-import.json says it
+// was done.
+func (m *RecordsModule) restoreSpots() {
+	var mk feedImport
+	raw, err := os.ReadFile(paths.FeedImport())
+	if err != nil || json.Unmarshal(raw, &mk) != nil || mk.HandRestored != nil || m.positions == nil {
+		return
+	}
+	old, err := os.ReadFile(paths.Positions())
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		old = oldViews()
+	case err != nil:
+		log.Printf("the shared feed: hand-placed map tiles not checked yet (the next start tries again): %v", err)
+		return
+	}
+	if len(old) > 0 {
+		n, err := m.positions.RestoreHand(old, mk.At)
+		switch {
+		case errors.Is(err, agentmap.ErrNotPositions):
+		case err != nil:
+			log.Printf("the shared feed: hand-placed map tiles not checked yet (the next start tries again): %v", err)
+			return
+		case n > 0:
+			log.Printf("the shared feed: %d hand-placed map tiles put back where they were", n)
+		}
+	}
+	now := time.Now().UTC()
+	mk.HandRestored = &now
+	if err := filestore.WriteJSON(paths.FeedImport(), mk); err != nil {
+		log.Printf("the shared feed: %s not written, the map tiles are checked again next start: %v", filepath.Base(paths.FeedImport()), err)
 	}
 }
 

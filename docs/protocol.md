@@ -184,7 +184,11 @@ each message between two agents. The server keeps where the tiles sit; the page 
 - **After that, the deck only adds**: an agent that joins the deck gets the free cell nearest its
   project's tiles (past the right end of the map for the first of its project), saved then, and
   open maps get `event: map`. A tile moves by itself only when its agent's project changes, dragged
-  or not: it goes next to its new project. Reading the map (`GET /v1/map`) never writes
+  or not: it goes next to its new project. A tile you dragged into a project stays where it is
+  while its agent shows no project (at start, before the project list is read, or after its
+  project was removed); only a move to another project moves it. The map starts placing once the
+  shared feed's projects are read. A start after a build that moved dragged tiles puts them back
+  from `positions.json` once, leaving any tile dragged since (`handRestored` in `feed-import.json`). Reading the map (`GET /v1/map`) never writes
   anything. An agent's spot goes when the agent is removed from the deck. Links and ranks
   never move a tile.
 - **Tidy up** puts every tile you didn't drag back in order; **Re-arrange all** moves every tile.
