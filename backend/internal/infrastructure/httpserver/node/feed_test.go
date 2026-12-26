@@ -2,7 +2,6 @@ package node
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -90,23 +89,5 @@ func TestFeedBacksOffOnARefusal(t *testing.T) {
 	_, _ = m.pushFeed(context.Background(), "attic")
 	if got.Load() != 2 {
 		t.Fatalf("after the hold attic was sent %d batches in all, want 2", got.Load())
-	}
-}
-
-// A 425 (the other machine wants this machine's copy first) is retried
-// soon: an error for the loop's short wait, no hold, no reset.
-func TestFeedRetriesSoonOn425(t *testing.T) {
-	m, got := feedSender(t, http.StatusTooEarly)
-	epoch := m.Feed.Epoch()
-	for range 3 {
-		if _, err := m.pushFeed(context.Background(), "attic"); !errors.Is(err, errBehind) {
-			t.Fatalf("a 425: %v, want errBehind (try again soon)", err)
-		}
-	}
-	if got.Load() != 3 {
-		t.Fatalf("attic was sent %d batches, want 3: a 425 holds nothing", got.Load())
-	}
-	if m.Feed.Epoch() != epoch {
-		t.Fatal("a 425 reset the feed")
 	}
 }

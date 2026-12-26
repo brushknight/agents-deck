@@ -435,8 +435,8 @@ func TestOnChangeTellsCollections(t *testing.T) {
 	}
 }
 
-// Reset empties the feed: entries, what is known of other machines and the
-// collected horizon go, and the copy has a new epoch.
+// Reset empties the feed: entries and what is known of other machines go,
+// and the copy has a new epoch.
 func TestResetStartsEmpty(t *testing.T) {
 	a, b := newMachine(t, "studio"), newMachine(t, "attic")
 	must(t, a.f.Put("project", "p1/name", "web"))

@@ -251,8 +251,8 @@ func TestFeedResetOn410(t *testing.T) {
 }
 
 // Each machine used alone; studio collected a tombstone. attic joins and
-// both links run: attic's first push is answered 425 until studio's copy
-// reaches it, then goes through. attic's own older project ends on both.
+// both links run: attic's push is taken in as it comes, and attic's own
+// older project ends up on studio.
 func TestFeedJoinerWithOlderDataOverTheLink(t *testing.T) {
 	fast(t)
 	a, b := newDeck(t, "studio"), newDeck(t, "attic")
