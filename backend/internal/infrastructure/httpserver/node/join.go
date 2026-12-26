@@ -17,6 +17,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -251,7 +252,7 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 	if caShort(theirCA.Raw) != fp {
 		return Machine{}, errorf("%s isn't the machine that made this code (its CA fingerprint differs): check the address", addr)
 	}
-	if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 || resp.TLS.PeerCertificates[0].CheckSignatureFrom(theirCA) != nil {
+	if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 || checkServer(resp.TLS.PeerCertificates[0], theirCA) != nil {
 		return Machine{}, errorf("%s answers with a certificate its CA didn't sign: not joining", addr)
 	}
 	if devices.Reserved(ca.Name) { // before the code is sent: it stays good, and nothing is added on either side
@@ -365,15 +366,29 @@ func Pinned(ca *x509.Certificate, certs []tls.Certificate) *http.Client {
 			if err != nil {
 				return err
 			}
-			if err := leaf.CheckSignatureFrom(ca); err != nil {
-				return errors.New("the server's certificate isn't from the machine's CA")
-			}
-			if now := time.Now(); now.Before(leaf.NotBefore) || now.After(leaf.NotAfter) {
-				return errors.New("the server's certificate has expired")
-			}
-			return nil
+			return checkServer(leaf, ca)
 		},
 	}}}
+}
+
+// checkServer: leaf may answer as the machine whose CA is ca. Signed by
+// that CA, in date, and a server certificate: the CA also signs client
+// certificates (boards, phones, other machines' node certificates), and
+// none of those may pass for the machine's listener. The deck's own
+// listener certificate has always carried ExtKeyUsageServerAuth
+// (pki.CA.ServerCert), device and node certificates only ClientAuth
+// (pki.CA.SignDevice).
+func checkServer(leaf, ca *x509.Certificate) error {
+	if err := leaf.CheckSignatureFrom(ca); err != nil {
+		return errors.New("the server's certificate isn't from the machine's CA")
+	}
+	if now := time.Now(); now.Before(leaf.NotBefore) || now.After(leaf.NotAfter) {
+		return errors.New("the server's certificate has expired")
+	}
+	if !slices.Contains(leaf.ExtKeyUsage, x509.ExtKeyUsageServerAuth) {
+		return errors.New("the server's certificate isn't a server certificate (a device's?)")
+	}
+	return nil
 }
 
 // ---- helpers ------------------------------------------------------------------------------------
