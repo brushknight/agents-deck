@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 )
@@ -72,13 +73,24 @@ func Check(m Member) error {
 	return nil
 }
 
+// Self is whether a record was written by the member itself.
+func (m Member) Self() bool { return m.AddedBy == m.Name }
+
+// TooNew: the record says it was written further ahead of now than any
+// clock may be (clock.MaxAhead). Refused: a record from the future would
+// win every merge until real time caught up.
+func TooNew(m Member, now time.Time) bool {
+	return m.Added.Time().After(now.Add(clock.MaxAhead))
+}
+
 // Merge takes one record into the list. pinned is the CA fingerprint this
 // machine pins for that name, when it is linked with it ("" when not): a
 // record that names another CA for a machine this one is linked with is
-// refused, whoever wrote it. Otherwise a new name is added, and a record for
-// a name already listed replaces the kept one when it was written later (by
-// its Added timestamp; the HLC orders them the same way on every machine).
-// changed: the list is different now.
+// refused, whoever wrote it. Otherwise a new name is added. For a name
+// already listed, the member's own record wins over anyone else's (so every
+// machine linked with it ends up with the same one); between two records of
+// the same kind, the later one wins (by its Added timestamp; the HLC orders
+// them the same way on every machine). changed: the list is different now.
 func Merge(list map[string]Member, in Member, pinned string) (changed bool, err error) {
 	if err := Check(in); err != nil {
 		return false, err
@@ -93,6 +105,11 @@ func Merge(list map[string]Member, in Member, pinned string) (changed bool, err 
 	case !ok:
 		list[in.Name] = in
 		return true, nil
+	case have.Self() && !in.Self() && have.CAFingerprint == in.CAFingerprint:
+		return false, nil
+	case in.Self() && !have.Self() && have.CAFingerprint == in.CAFingerprint:
+		list[in.Name] = in
+		return true, nil
 	case have.CAFingerprint != in.CAFingerprint && pinned == "" && have.Added.Before(in.Added):
 		// Not linked here: the later record wins (the machine was set up
 		// again with a new CA and added again).
@@ -105,6 +122,26 @@ func Merge(list map[string]Member, in Member, pinned string) (changed bool, err 
 		return true, nil
 	}
 	return false, nil
+}
+
+// Evict makes room for one record: it drops the oldest record whose name
+// keep doesn't hold (machines this one is linked with, and itself, are
+// kept). false: nothing could go.
+func Evict(list map[string]Member, keep func(name string) bool) bool {
+	victim := ""
+	for n, m := range list {
+		if keep(n) {
+			continue
+		}
+		if victim == "" || m.Added.Before(list[victim].Added) {
+			victim = n
+		}
+	}
+	if victim == "" {
+		return false
+	}
+	delete(list, victim)
+	return true
 }
 
 // Digest is a short fingerprint of the whole list, the same on every

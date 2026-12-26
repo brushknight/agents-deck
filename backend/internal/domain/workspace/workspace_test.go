@@ -3,6 +3,7 @@ package workspace
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 )
@@ -68,5 +69,35 @@ func TestDigestFollowsTheRecords(t *testing.T) {
 	b["attic"] = rec("attic", "aa", "studio", 11)
 	if Digest(a) == Digest(b) {
 		t.Fatal("different records, same digest")
+	}
+}
+
+func TestTheMembersOwnRecordWins(t *testing.T) {
+	list := map[string]Member{}
+	_, _ = Merge(list, rec("attic", "aa", "attic", 5), "")
+	if ch, _ := Merge(list, rec("attic", "aa", "studio", 50), ""); ch {
+		t.Fatal("a later record by another machine replaced the member's own")
+	}
+	list = map[string]Member{}
+	_, _ = Merge(list, rec("attic", "aa", "studio", 50), "")
+	if ch, _ := Merge(list, rec("attic", "aa", "attic", 5), ""); !ch || !list["attic"].Self() {
+		t.Fatal("the member's own record didn't replace another machine's")
+	}
+}
+
+func TestTooNewAndEvict(t *testing.T) {
+	now := time.UnixMilli(1_000_000_000)
+	if TooNew(rec("attic", "aa", "attic", now.Add(time.Minute).UnixMilli()), now) {
+		t.Fatal("a minute ahead refused")
+	}
+	if !TooNew(rec("attic", "aa", "attic", now.Add(time.Hour).UnixMilli()), now) {
+		t.Fatal("an hour ahead taken")
+	}
+	list := map[string]Member{"a": rec("a", "aa", "x", 1), "b": rec("b", "bb", "x", 2), "c": rec("c", "cc", "x", 3)}
+	if !Evict(list, func(n string) bool { return n == "a" }) || len(list) != 2 || list["b"].Name != "" {
+		t.Fatalf("evicted the wrong one: %v", list)
+	}
+	if Evict(map[string]Member{"a": rec("a", "aa", "x", 1)}, func(string) bool { return true }) {
+		t.Fatal("evicted a kept record")
 	}
 }

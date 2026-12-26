@@ -55,6 +55,10 @@ type Machine struct {
 	// latest first, and where it says it listens.
 	Known     []string `json:"known,omitempty"`
 	Announced []string `json:"announced,omitempty"`
+	// IntroducedBy is the member that introduced it, when it was linked
+	// with an introduction token (introduce.go): that member's records
+	// about it are taken (members.go).
+	IntroducedBy string `json:"introducedBy,omitempty"`
 }
 
 // Manager is this machine's side of the workspace.
