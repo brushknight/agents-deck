@@ -54,6 +54,7 @@ Flags (after `-args`), each also an environment variable:
 | `migrate-old-folder` | | a data folder from before (projects under `~`, links, dragged tiles, zoom and centre, `onAway`) comes through whole; a second start changes nothing |
 | `migrate-dirty-feed` | feed, `-before` | an earlier build's feed is put right, once |
 | `migrate-then-join` | feed | two decks upgrade their own old folders (overlapping projects, each other's agents placed by the deck), join and pull: dragged tiles stay, a drag after the join wins on both |
+| `feed-flows` | feed | two decks with the feed join; one's project reaches the other |
 | `gain-the-feed` | feed, `-nofeed` | a deck without the feed joins, then upgrades: the other's records reach it within a minute |
 | `clock-offset` | clock-offset | waits for a way to run a deck with its clock off (no build has one yet) |
 

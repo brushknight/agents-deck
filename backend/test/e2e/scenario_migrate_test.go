@@ -18,6 +18,7 @@ func init() {
 	Add(Scenario{Name: "migrate-old-folder", Run: scenarioMigrate})
 	Add(Scenario{Name: "migrate-dirty-feed", Needs: []Feature{Feed, Before}, Run: scenarioDirtyFeed})
 	Add(Scenario{Name: "migrate-then-join", Needs: []Feature{Feed}, Run: scenarioMigrateThenJoin})
+	Add(Scenario{Name: "feed-flows", Needs: []Feature{Feed}, Run: scenarioFeedFlows})
 	Add(Scenario{Name: "gain-the-feed", Needs: []Feature{Feed, NoFeed}, Run: scenarioGainFeed})
 }
 
@@ -63,6 +64,9 @@ func checkKept(t *testing.T, d *Deck, o OldFolder) {
 	}
 	m := d.Map()
 	for id, s := range o.Spots {
+		if strings.Contains(id, "@") {
+			continue // another machine's agent: shown once the machines have joined
+		}
 		at, ok := m.Nodes[id]
 		if !ok {
 			t.Errorf("%s: %s has no tile", d.Name, id)
@@ -137,6 +141,14 @@ func scenarioDirtyFeed(t *testing.T) {
 	d.Bin = *flagBefore
 	d.Start()
 	settle(t, d)
+	_, raw := d.API("GET", "/admin/v1/projects", nil, nil)
+	moved, m := 0, d.Map()
+	for id, s := range oneMachine.Spots {
+		if s.Hand && m.Nodes[id] != [2]float64{s.X, s.Y} {
+			moved++
+		}
+	}
+	t.Logf("the earlier build left folders under ~: %v; dragged tiles it moved: %d", strings.Contains(string(raw), `"~`), moved)
 	d.Stop()
 	d.Bin = ""
 	d.Start()
@@ -250,6 +262,20 @@ func scenarioMigrateThenJoin(t *testing.T) {
 	for _, d := range []*Deck{a, b} {
 		Eventually(t, 30*time.Second, d.Name+" shows the drag made after the join", func() (bool, string) { return tiles(d) })
 	}
+}
+
+// Two decks with the feed join: one's project reaches the other.
+func scenarioFeedFlows(t *testing.T) {
+	a := NewDeck(t, "attic", Config{"onAway": "nothing"})
+	b := NewDeck(t, "basement", nil)
+	OldFolder{Projects: []OldProject{{ID: "pharbor1", Name: "Harbor", Folders: []string{"~/dev/harbor"}}}, Zoom: 1}.Write(t, a)
+	a.Start()
+	b.Start()
+	Join(t, a, b)
+	Eventually(t, 60*time.Second, "basement has attic's project", func() (bool, string) {
+		_, ok := b.ProjectFolders()["Harbor"]
+		return ok, fmt.Sprint(b.ProjectFolders())
+	})
 }
 
 // One machine runs a build without the shared feed (-nofeed), joined with
