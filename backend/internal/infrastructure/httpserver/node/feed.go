@@ -112,8 +112,10 @@ func (m *Manager) pushFeed(ctx context.Context, name string) (int, error) {
 			case code == http.StatusGone:
 				// It forgot this machine's copy: this machine was removed
 				// while out of reach, and joined again. Start over; the
-				// others send everything back.
-				_ = m.ResetFeed(feed.ResetStale, name+" no longer takes this machine's copy (removed while out of reach)")
+				// others send everything back. Only if this copy is still
+				// the one refused: a second 410 for it (from another
+				// machine, or after Leave) must not empty the new copy.
+				m.resetStale(b.Epoch, name+" no longer takes this machine's copy (removed while out of reach)")
 				return sent, nil
 			case code >= 400 && code < 500:
 				m.feedRefused(name, code, err)
@@ -184,6 +186,18 @@ func (m *Manager) ResetFeed(why feed.ResetReason, detail string) error {
 	}
 	log.Printf("node: the shared feed starts empty (%s): %s", why, detail)
 	return nil
+}
+
+// resetStale is ResetFeed(feed.ResetStale) for a 410 to a batch of copy
+// epoch, if the feed is still that copy.
+func (m *Manager) resetStale(epoch, detail string) {
+	why := feed.ResetStale
+	switch did, err := m.Feed.ResetEpoch(epoch, why); {
+	case err != nil:
+		log.Printf("node: the shared feed was not emptied (%s: %s): %v", why, detail, err)
+	case did:
+		log.Printf("node: the shared feed starts empty (%s): %s", why, detail)
+	}
 }
 
 // feedPaused logs, once per pause, that a machine refused this machine's

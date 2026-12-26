@@ -104,6 +104,10 @@ type Service struct {
 	// gate keeps readers out while Reset empties the feed and its OnReset
 	// hooks write back what they carry. Lock order: mu, then gate.
 	gate sync.RWMutex
+	// resetMu lets one Reset run at a time: taken first, held until it
+	// returns. Lock order: resetMu, mu, gate. Writers and readers never
+	// take it.
+	resetMu sync.Mutex
 
 	// phaseMu guards phase and resetter: where a Reset is, and the
 	// goroutine running it (and its hooks). Taken alone, never held while
@@ -201,10 +205,29 @@ func (s *Service) OnReset(fn func(why ResetReason)) {
 // readers waiting too, the feed is emptied; writes go on again and the
 // OnReset hooks run, readers still waiting and OnChange not told; then
 // readers go on, and OnChange is told once with no collections:
-// everything may have changed.
+// everything may have changed (also when emptying failed). One Reset runs
+// at a time; another waits for it.
 func (s *Service) Reset(why ResetReason) error {
+	_, err := s.reset("", why)
+	return err
+}
+
+// ResetEpoch is Reset, only if the feed's copy is still epoch: a refusal
+// of a copy that was already replaced (a second 410 for it) doesn't empty
+// the feed again, which would drop what was written since. reset says
+// whether it did.
+func (s *Service) ResetEpoch(epoch string, why ResetReason) (reset bool, err error) {
+	return s.reset(epoch, why)
+}
+
+func (s *Service) reset(epoch string, why ResetReason) (bool, error) {
 	if err := s.inHook(notResetting, resetInReset); err != nil {
-		return err
+		return false, err
+	}
+	s.resetMu.Lock()
+	defer s.resetMu.Unlock()
+	if epoch != "" && s.repo.Epoch() != epoch {
+		return false, nil
 	}
 	s.mu.Lock()
 	before := append([]func(ResetReason){}, s.beforeResets...)
@@ -228,15 +251,13 @@ func (s *Service) Reset(why ResetReason) error {
 	}
 	s.gate.Unlock()
 	s.setPhase(notResetting)
-	if err != nil {
-		return err
-	}
 	// The hooks' writes didn't tell OnChange (a listener that reads would
-	// have waited on the gate held for them): this covers them.
+	// have waited on the gate held for them): this covers them, and
+	// whatever a failed reset may have left half done.
 	if fn != nil {
 		fn(nil)
 	}
-	return nil
+	return err == nil, err
 }
 
 // Close closes the feed's file.

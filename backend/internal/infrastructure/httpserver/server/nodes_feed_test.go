@@ -242,9 +242,12 @@ func TestFeedResetOn410(t *testing.T) {
 	run(t, a)
 	run(t, b)
 	// Emptied: a new copy (studio then sends back what it has, p1).
-	waitFor(t, "attic starts over", 3*time.Second, func() bool { return fb.Epoch() != old })
+	waitFor(t, "attic starts over", 3*time.Second, func() bool { return len(why()) == 1 })
 	if got := why(); !reflect.DeepEqual(got, []feed.ResetReason{feed.ResetStale}) {
 		t.Fatalf("attic's resets: %v, want stale", got)
+	}
+	if fb.Epoch() == old {
+		t.Fatal("attic's copy kept its epoch through the reset")
 	}
 	_ = fb.Put("project", "p3/name", "site")
 	waitFor(t, "attic's new copy taken in", 3*time.Second, func() bool { return value(fa, "project", "p3/name") == `"site"` })
