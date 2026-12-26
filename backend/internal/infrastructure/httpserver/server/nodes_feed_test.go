@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,6 +34,14 @@ func withFeed(t *testing.T, d *deck) *feed.Service {
 	d.s.Node.Feed = f
 	d.s.Node.WireFeed()
 	return f
+}
+
+// resets records why f was emptied, each time.
+func resets(f *feed.Service) func() []feed.ResetReason {
+	var mu sync.Mutex
+	var got []feed.ResetReason
+	f.OnReset(func(r feed.ResetReason) { mu.Lock(); got = append(got, r); mu.Unlock() })
+	return func() []feed.ResetReason { mu.Lock(); defer mu.Unlock(); return append([]feed.ResetReason{}, got...) }
 }
 
 func value(f *feed.Service, coll, key string) string {
@@ -133,6 +143,7 @@ func TestFeedOnJoinRemoveLeave(t *testing.T) {
 	b.s.Node.Dir = b.dir
 	a.s.Node.Dir = a.dir
 	fa, fb := withFeed(t, a), withFeed(t, b)
+	why := resets(fb)
 	_ = fa.Put("project", "p1/name", "web")
 	_ = fb.Put("project", "p2/name", "attic's own, before joining")
 	code, _, _ := a.s.Node.Invite()
@@ -166,6 +177,9 @@ func TestFeedOnJoinRemoveLeave(t *testing.T) {
 	if l, _ := fb.List("project"); len(l) != 0 {
 		t.Fatalf("attic kept its feed after leaving: %v", l)
 	}
+	if got := why(); !reflect.DeepEqual(got, []feed.ResetReason{feed.ResetRemoved, feed.ResetLeft}) {
+		t.Fatalf("attic's resets: %v, want removed then left (none for joining)", got)
+	}
 	if l, _ := fa.List("project"); len(l) != 1 {
 		t.Fatalf("studio's feed after attic left: %v", l)
 	}
@@ -180,6 +194,7 @@ func TestFeedLeftFromAnOldWorkspaceIsDroppedOnJoin(t *testing.T) {
 		d.s.Node.Dir = d.dir
 	}
 	fa, fb, fc := withFeed(t, a), withFeed(t, b), withFeed(t, c)
+	why := resets(fb)
 	_ = fc.Put("project", "old/name", "laptop's workspace")
 	// attic was in laptop's workspace and took its feed in, then removed it.
 	code, _, _ := c.s.Node.Invite()
@@ -204,6 +219,9 @@ func TestFeedLeftFromAnOldWorkspaceIsDroppedOnJoin(t *testing.T) {
 	if l, _ := fb.List("project"); len(l) != 0 {
 		t.Fatalf("attic brought an old workspace's feed into studio's: %v", l)
 	}
+	if got := why(); !reflect.DeepEqual(got, []feed.ResetReason{feed.ResetStale}) {
+		t.Fatalf("attic's resets: %v, want stale", got)
+	}
 	if l, _ := fa.List("project"); len(l) != 1 {
 		t.Fatalf("studio's feed: %v", l)
 	}
@@ -216,6 +234,7 @@ func TestFeedResetOn410(t *testing.T) {
 	fast(t)
 	a, b, _, _, _ := pair(t)
 	fa, fb := withFeed(t, a), withFeed(t, b)
+	why := resets(fb)
 	_ = fb.Put("project", "p1/name", "web")
 	batch, _ := fb.Next("studio")
 	if _, err := fa.Apply("attic", batch); err != nil {
@@ -228,6 +247,9 @@ func TestFeedResetOn410(t *testing.T) {
 	run(t, b)
 	// Emptied: a new copy (studio then sends back what it has, p1).
 	waitFor(t, "attic starts over", 3*time.Second, func() bool { return fb.Epoch() != old })
+	if got := why(); !reflect.DeepEqual(got, []feed.ResetReason{feed.ResetStale}) {
+		t.Fatalf("attic's resets: %v, want stale", got)
+	}
 	_ = fb.Put("project", "p3/name", "site")
 	waitFor(t, "attic's new copy taken in", 3*time.Second, func() bool { return value(fa, "project", "p3/name") == `"site"` })
 }

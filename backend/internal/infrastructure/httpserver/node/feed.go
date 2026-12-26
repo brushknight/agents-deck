@@ -115,7 +115,7 @@ func (m *Manager) pushFeed(ctx context.Context, name string) (int, error) {
 				// It forgot this machine's copy: this machine was removed
 				// while out of reach, and joined again. Start over; the
 				// others send everything back.
-				_ = m.ResetFeed(name + " no longer takes this machine's copy of the feed (removed while out of reach)")
+				_ = m.ResetFeed(feed.ResetStale, name+" no longer takes this machine's copy (removed while out of reach)")
 				return sent, nil
 			case code >= 400 && code < 500:
 				m.feedRefused(name, code, err)
@@ -169,22 +169,23 @@ func (m *Manager) feedRefused(name string, code int, err error) {
 }
 
 // ResetFeed empties this machine's shared feed and starts a new copy
-// (feed.Service.Reset), saying why in the log. The hook for every way this
+// (feed.Service.Reset), for why (feed.ResetLeft, ResetRemoved or
+// ResetStale), with detail for the log. The hook for every way this
 // machine itself leaves a workspace: Leave, being removed (POST
 // /node/v1/leave with "why": "removed"), a 410 to a push, and a join with
 // a copy left from an earlier workspace (feedForJoin) call it; the
 // membership PRs (introductions, removal reaching every member) call it
 // from their own paths when this machine leaves or is removed. Never for
 // another machine leaving: that is Feed.Forget, through forget.
-func (m *Manager) ResetFeed(why string) error {
+func (m *Manager) ResetFeed(why feed.ResetReason, detail string) error {
 	if m.Feed == nil {
 		return nil
 	}
-	if err := m.Feed.Reset(); err != nil {
-		log.Printf("node: the shared feed was not emptied (%s): %v", why, err)
+	if err := m.Feed.Reset(why); err != nil {
+		log.Printf("node: the shared feed was not emptied (%s: %s): %v", why, detail, err)
 		return err
 	}
-	log.Printf("node: the shared feed starts empty: %s", why)
+	log.Printf("node: the shared feed starts empty (%s): %s", why, detail)
 	return nil
 }
 
@@ -205,7 +206,7 @@ func (m *Manager) feedForJoin() error {
 	if !old {
 		return nil
 	}
-	if err := m.ResetFeed("joining a workspace with a copy left from one this machine left"); err != nil {
+	if err := m.ResetFeed(feed.ResetStale, "joining a workspace with a copy left from one this machine left"); err != nil {
 		return fmt.Errorf("the shared feed left from an earlier workspace couldn't be emptied, so this machine doesn't join: %w", err)
 	}
 	return nil

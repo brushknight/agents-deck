@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
@@ -212,7 +213,7 @@ func (m *Manager) ServeLeave(w http.ResponseWriter, r *http.Request, d devices.D
 		return
 	}
 	if b.Why == leaveRemoved {
-		_ = m.ResetFeed(d.Name + " removed this machine from its workspace")
+		_ = m.ResetFeed(feed.ResetRemoved, d.Name+" removed this machine from its workspace")
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -359,7 +360,7 @@ func (m *Manager) Leave(ctx context.Context) (names []string, err error) {
 		}
 		names = append(names, x.Name)
 	}
-	_ = m.ResetFeed("left the workspace")
+	_ = m.ResetFeed(feed.ResetLeft, "left the workspace")
 	return names, nil
 }
 

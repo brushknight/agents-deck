@@ -29,7 +29,8 @@ key. Names are at most 256 bytes; a value is any JSON up to 64 KiB.
 | `Remove(coll, key, elem)` | takes an element out of a set, as far as this machine has seen it |
 | `Members(coll, key)` | the elements of a set, each once, in the order they were first added |
 | `OnChange(fn)` | told which collections changed, here or from another machine (none after `Reset`: everything) |
-| `Reset()` | empties the feed and starts a new copy; see below |
+| `Reset(why)` | empties the feed and starts a new copy; see below |
+| `OnReset(fn)` | adds a hook told why the feed was emptied (`func(why feed.ResetReason)`); every hook is told |
 
 Pick the shape per field, not per record. A project's name and colour are two registers
 (`project`, `<id>/name` and `<id>/colour`), so renaming on one machine and recolouring on another both
@@ -44,11 +45,23 @@ machine has since left (`Feed.Orphaned()` is true and no machine is in its works
 empties it before the other machine is known, and refuses to join if it can't.
 
 A machine's feed starts empty when the machine itself leaves a workspace:
-`node.Manager.ResetFeed(why)` calls `Reset`. Today `Leave`, being told "removed" over
-`POST /node/v1/leave`, and a push answered `410` (removed while out of reach) call it. Code that adds
-another way for this machine to leave (the membership work) calls `ResetFeed` from that path too.
-Another machine leaving is different: that is `Feed.Forget(name)` (through `node`'s `forget`), which
-stops it holding tombstones back and refuses its old copy if it ever sends it again.
+`node.Manager.ResetFeed(why, detail)` calls `Reset(why)`, and every `OnReset` hook gets the reason:
+
+| reason | when |
+|---|---|
+| `feed.ResetLeft` | `Leave`: this machine left the workspace |
+| `feed.ResetRemoved` | another machine removed this one (`POST /node/v1/leave` with `"why": "removed"`) |
+| `feed.ResetStale` | the workspace no longer takes this copy: a push answered `410` (removed while out of reach), or `Join` with a copy left from a workspace this machine left |
+
+A hook that wants to keep this machine's own records (state only this machine wrote) may carry them
+into the new copy after `ResetLeft` or `ResetRemoved`, never after `ResetStale`: a stale copy may hold
+values the workspace deleted since. Joining is not a reset: the joining machine's feed merges into
+the workspace's.
+
+Code that adds another way for this machine to leave (the membership work) calls `ResetFeed` from
+that path too, with one of these reasons. Another machine leaving is different: that is
+`Feed.Forget(name)` (through `node`'s `forget`), which stops it holding tombstones back and refuses
+its old copy if it ever sends it again.
 
 ## What to keep in mind
 
