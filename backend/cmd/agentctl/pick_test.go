@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/claude"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/paths"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/claude"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 )
 
 func agentT(id, title string, st model.Status) target {

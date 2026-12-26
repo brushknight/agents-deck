@@ -17,8 +17,8 @@ struct Theme {
   uint16_t emptyFill, emptyOutline, ringTrack, ringTrackOnAccent, focusedFill, focusedAccent;
 };
 
-// The deck's palette (clients/flutter/agents_ui/lib/src/theme.dart,
-// agents_style.dart). An AMOLED wants a true-black background.
+// The deck's palette (clients/flutter/agents_ui/lib/src/tokens/deck_tokens.dart
+// and tokens/deck_hud.dart). An AMOLED wants a true-black background.
 static inline Theme deckTheme(bool trueBlack) {
   Theme t;
   t.bg = trueBlack ? rgb565(0, 0, 0) : rgb565(0x0A, 0x0A, 0x0A);
@@ -45,7 +45,7 @@ static inline uint16_t toolColor(const Theme& t, ToolKind k) {
   }
 }
 
-// How a status paints its tile (AgentLook.of in agents_style.dart).
+// How a status paints its tile (AgentLook.of in rules/agent_look.dart).
 struct Look {
   uint16_t fill, body, label, meta, chip, ring, ringTrack;
   bool stripes;
@@ -74,34 +74,65 @@ static inline Look lookOf(const Theme& t, const Agent& a) {
 
 // ---------------------------------------------------------------- text
 
-// The tile's second line (agentMetaLine in agents_model.dart).
+// A tool's short verb, lower case: "edit", "web", "agent"; "thinking" with
+// no tool (toolVerb in rules/status_words.dart, verb in rules/words.js).
+// buf holds the lower-cased tool when no other word stands for it.
+static inline const char* toolVerb(const char* tool, char* buf, size_t cap) {
+  size_t i = 0;
+  for (; tool[i] && i < cap - 1; i++) buf[i] = (char)tolower((unsigned char)tool[i]);
+  buf[i] = '\0';
+  if (!buf[0]) return "thinking";
+  if (!strcmp(buf, "todowrite")) return "plan";
+  if (!strcmp(buf, "multiedit") || !strcmp(buf, "notebookedit")) return "edit";
+  if (!strcmp(buf, "webfetch")) return "web";
+  if (!strcmp(buf, "websearch")) return "search";
+  if (!strcmp(buf, "task")) return "agent";
+  if (!strcmp(buf, "compact")) return "compacting";
+  return buf;
+}
+
+// Claude's turn is over and only its subagents work: the service says so in
+// the activity line ("3 subagents working"; subsOnly in rules/words.js).
+static inline bool subagentsOnly(const Agent& a) {
+  if (!a.subagents) return false;
+  const char* p = a.actDetail;
+  if (!isdigit((unsigned char)*p)) return false;
+  while (isdigit((unsigned char)*p)) p++;
+  return !strcmp(p, " subagents working") || !strcmp(p, " subagent working");
+}
+
+// The tile's second line (agentMetaLine in rules/status_words.dart, tileMeta
+// in rules/words.js; testdata/ui/words.json, checked by tests/test_words.cpp).
 static inline void metaLine(const Agent& a, int64_t nowEpoch, char* out, size_t cap) {
   char age[8];
   fmtAge(a.statusSince ? nowEpoch - a.statusSince : 0, age, sizeof age);
   switch (a.status) {
     case Status::Running: {
       char verb[16];
-      size_t i = 0;
-      for (; a.actTool[i] && i < sizeof verb - 1; i++) verb[i] = (char)tolower((unsigned char)a.actTool[i]);
-      verb[i] = '\0';
-      const char* v = verb[0] ? verb : "working";
-      if (!strcmp(verb, "todowrite")) v = "plan";
-      else if (!strcmp(verb, "multiedit") || !strcmp(verb, "notebookedit")) v = "edit";
-      else if (!strcmp(verb, "webfetch")) v = "fetch";
-      else if (!strcmp(verb, "websearch")) v = "search";
-      else if (!strcmp(verb, "compact")) v = "compacting";
-      snprintf(out, cap, "%s" DECK_DOT "%d%% ctx", v, ctxPct(a));
+      if (subagentsOnly(a)) {   // only its subagents work: "3 subagents"
+        snprintf(out, cap, "%u subagent%s" DECK_DOT "%d%% ctx", (unsigned)a.subagents, a.subagents == 1 ? "" : "s",
+                 ctxPct(a));
+        return;
+      }
+      snprintf(out, cap, "%s" DECK_DOT "%d%% ctx", toolVerb(a.actTool, verb, sizeof verb), ctxPct(a));
       return;
     }
     case Status::Waiting:
       if (!a.waitKind[0]) { snprintf(out, cap, "needs you"); return; }
       if (!strcmp(a.waitKind, "permission")) {
-        char word[16];
-        size_t n = 0;
+        // "Run command · make": what comes before the first "·", lower case,
+        // at most 31 bytes, cut where a character starts.
+        char word[32];
         const char* p = a.promptCtx;
         while (*p == ' ') p++;
-        while (*p && *p != ' ' && (unsigned char)*p != 0xC2 && n < sizeof word - 1)
-          word[n++] = (char)tolower((unsigned char)*p++);
+        const char* dot = strstr(p, "\xC2\xB7");
+        size_t n = dot ? (size_t)(dot - p) : strlen(p);
+        if (n > sizeof word - 1) {
+          n = sizeof word - 1;
+          while (n && ((unsigned char)p[n] & 0xC0) == 0x80) n--;
+        }
+        for (size_t i = 0; i < n; i++) word[i] = (char)tolower((unsigned char)p[i]);
+        while (n && word[n - 1] == ' ') n--;
         word[n] = '\0';
         if (n) snprintf(out, cap, "allow %s?", word); else snprintf(out, cap, "allow?");
       } else if (!strcmp(a.waitKind, "question")) {
@@ -118,7 +149,9 @@ static inline void metaLine(const Agent& a, int64_t nowEpoch, char* out, size_t 
     case Status::Error:    snprintf(out, cap, "%s", a.errMsg[0] ? a.errMsg : "error"); return;
     case Status::Starting: snprintf(out, cap, "starting"); return;
     case Status::Exited:
-      snprintf(out, cap, "%s", a.lost ? "lost with tmux" : a.resumable ? "ended" DECK_DOT "resumable" : "exited");
+      if (a.lost) snprintf(out, cap, "lost with tmux");
+      else if (a.resumable) snprintf(out, cap, "ended" DECK_DOT "resumable");
+      else snprintf(out, cap, "exited" DECK_DOT "%s ago", age);
       return;
   }
   out[0] = '\0';

@@ -1,8 +1,5 @@
-import 'dart:io';
-
 import 'package:agents_deck_ui/agents_deck_ui.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A clock parked at a chosen tick, to render a moment of the motion.
@@ -22,14 +19,6 @@ const _crown = AgentHat(shape: 'crown', color: 'yellow');
 /// sleeping pet and a ready egg at successive moments:
 ///   flutter test --update-goldens test/pets_golden_test.dart
 void main() {
-  setUpAll(() async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    final data = File('fonts/ShareTechMono-Regular.ttf').readAsBytesSync();
-    final loader = FontLoader('packages/agents_deck_ui/ShareTechMono')
-      ..addFont(Future.value(ByteData.view(data.buffer)));
-    await loader.load();
-  });
-
   Widget label(String s) => SizedBox(
     width: 110,
     child: Text(s, style: DeckHud.mono(size: 13, color: DeckHud.dim)),

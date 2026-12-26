@@ -1,9 +1,5 @@
-import 'dart:io';
-
 import 'package:agents_deck_menubar/main.dart';
 import 'package:agents_deck_ui/agents_deck_ui.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -13,19 +9,6 @@ import 'status_line_test.dart' show FakeDeckService;
 /// status line, and the usage row on an agent's page. Goldens:
 ///   flutter test --update-goldens test/usage_menubar_test.dart
 void main() {
-  setUpAll(() async {
-    for (final (family, file) in [
-      ('RobotoMono', 'RobotoMono.ttf'),
-      ('ShareTechMono', 'ShareTechMono-Regular.ttf'),
-      ('InstrumentSerif', 'InstrumentSerif-Regular.ttf'),
-    ]) {
-      final data = File('../flutter/agents_ui/fonts/$file').readAsBytesSync();
-      await (FontLoader(
-        'packages/agents_deck_ui/$family',
-      )..addFont(Future.value(ByteData.view(data.buffer)))).load();
-    }
-  });
-
   Future<void> pump(WidgetTester tester, String scenario) async {
     tester.view.physicalSize = const Size(880, 880 + 2 * 32);
     tester.view.devicePixelRatio = 2;
@@ -57,7 +40,6 @@ void main() {
   }
 
   Future<void> golden(WidgetTester tester, String name) async {
-    if (!autoUpdateGoldenFiles) return;
     await expectLater(
       find.byType(MenuBarDeck),
       matchesGoldenFile('goldens/menubar-usage-$name.png'),

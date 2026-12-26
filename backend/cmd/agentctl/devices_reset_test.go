@@ -8,8 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/pki"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testguard"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
 // noKeystore fails every call: a test that reaches for the platform's
@@ -27,6 +32,9 @@ func TestMain(m *testing.M) {
 	// Nothing here may use the real data folder or the real Keychain.
 	dir, _ := os.MkdirTemp("", "agentctl-test-home")
 	os.Setenv("AGENTSTERM_HOME", dir)
+	// The agentctl binaries tests build and run are guarded too: they panic
+	// rather than reach the deck's tmux server or the Keychain.
+	os.Setenv(testguard.Env, "1")
 	resetKeystore = func(string) pki.Keystore { return noKeystore{} }
 	code := m.Run()
 	os.RemoveAll(dir)
@@ -49,8 +57,8 @@ func TestDevicesResetStartsOver(t *testing.T) {
 	if _, err := ca.ServerCert(f.ServerCert, f.ServerKey, []string{"localhost", "192.0.2.10"}); err != nil {
 		t.Fatal(err)
 	}
-	reg := &devices.Registry{Path: f.Devices}
-	if err := reg.AddNetwork("phone", devices.View, "aa01", "fp1"); err != nil {
+	reg := &devices.Registry{Path: f.Devices, Files: filestore.JSON{}}
+	if err := reg.AddNetwork("phone", access.View, "aa01", "fp1"); err != nil {
 		t.Fatal(err)
 	}
 	board, err := reg.Board("b0001", "t4s3-panel", "0.2.0")
@@ -108,7 +116,7 @@ func TestDevicesResetStartsOver(t *testing.T) {
 	if strings.Join(rep.Network, ",") != "phone" || strings.Join(rep.Boards, ",") != board.Name {
 		t.Errorf("report %+v", rep)
 	}
-	reg = &devices.Registry{Path: f.Devices}
+	reg = &devices.Registry{Path: f.Devices, Files: filestore.JSON{}}
 	if _, ok := reg.Get("phone"); ok {
 		t.Error("the phone is still paired")
 	}

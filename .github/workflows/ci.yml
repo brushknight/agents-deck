@@ -1,6 +1,7 @@
 # Tests on every push and pull request: the Go daemon/CLI (on macOS and
-# Windows), the deck UI, the Linux tray app, the packages (built unsigned and
-# installed on a clean runner) and the firmware.
+# Windows), the deck UI, the web dashboard's screenshots, the Linux tray app,
+# the packages (built unsigned and installed on a clean runner) and the
+# firmware.
 name: ci
 
 on:
@@ -27,18 +28,19 @@ jobs:
         run: |
           go vet ./...
           go test -race ./...
+          go test ./internal/domain/redact # the full Clip sweeps: under -race they run a sample
       - name: Deck Link code matches link.proto
         working-directory: backend
         run: |
           go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.10
-          PATH="$(go env GOPATH)/bin:$PATH" go generate ./internal/link
-          git diff --exit-code -I '^// .protoc  ' -- internal/link/linkpb # the protoc version line may differ
+          PATH="$(go env GOPATH)/bin:$PATH" go generate ./internal/infrastructure/decklink
+          git diff --exit-code -I '^// .protoc  ' -- internal/infrastructure/decklink/linkpb # the protoc version line may differ
       - name: cross-compile (every target the release builds)
         working-directory: backend
         run: |
           for t in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
-            # Windows joins once the backend has its service package (internal/service).
-            if [ "${t%/*}" = windows ] && [ ! -d internal/service ]; then
+            # Windows joins once the backend has its service package (internal/infrastructure/service).
+            if [ "${t%/*}" = windows ] && [ ! -d internal/infrastructure/service ]; then
               echo "::warning::$t skipped: the backend doesn't build for Windows yet"
               continue
             fi
@@ -65,8 +67,8 @@ jobs:
       - name: does the backend build for Windows yet?
         id: ready
         run: |
-          if [ -d backend/internal/service ]; then echo "ok=true" >> "$GITHUB_OUTPUT"
-          else echo "::warning::no backend/internal/service yet: Windows checks skipped"; fi
+          if [ -d backend/internal/infrastructure/service ]; then echo "ok=true" >> "$GITHUB_OUTPUT"
+          else echo "::warning::no backend/internal/infrastructure/service yet: Windows checks skipped"; fi
       - name: build and vet
         if: steps.ready.outputs.ok == 'true'
         working-directory: backend
@@ -76,6 +78,14 @@ jobs:
           mkdir -p ../build/windows
           CGO_ENABLED=0 go build -ldflags "-X main.version=0.0.0-ci" -o ../build/windows/agentctl.exe ./cmd/agentctl
           ../build/windows/agentctl.exe version
+      # These pass on Windows already, so they must keep passing: the layer
+      # rules, the golden tests and the web API / Deck Link parity tests.
+      - name: test (required)
+        if: steps.ready.outputs.ok == 'true'
+        working-directory: backend
+        run: |
+          go test ./internal/archtest ./internal/golden
+          go test ./internal/infrastructure/decklink -run 'Parity|TestPairingAndWifiDocumented|TestLimitsMatchOptions'
       - name: test
         if: steps.ready.outputs.ok == 'true'
         continue-on-error: true
@@ -110,6 +120,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the merge base, for the allowlist check below
+      - name: the UI allowlists only shrink (architecture, pet art parity, web layers)
+        if: github.event_name == 'pull_request'
+        run: .github/scripts/ui-allowlist-shrinks.sh "origin/${{ github.base_ref }}"
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.44.6
@@ -161,6 +176,46 @@ jobs:
           packaging/linux/package.sh --bundle clients/macos/build/linux/x64/release/bundle \
             --agentctl build/agentctl --version 0.0.0-ci --arch amd64 --out dist
           packaging/linux/check-deb.sh dist/agents-deck_0.0.0-ci_linux_amd64.deb 0.0.0-ci
+
+  # Screenshots of the web dashboard against the demo deck (clients/web):
+  # every page at three sizes, compared with e2e/baselines pixel for pixel.
+  # The baselines are made on this image, so the image, Node and Playwright
+  # (package-lock.json) stay pinned; Playwright installs its own browser.
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.15.0
+      - name: status words and pet goldens match testdata/ui (plain Node, no packages)
+        run: node --test clients/web/unit/*.test.mjs
+      - name: agentctl
+        working-directory: backend
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/agentctl" ./cmd/agentctl
+      - name: Playwright and its browser
+        working-directory: clients/web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: screenshots match the baselines
+        working-directory: clients/web
+        env:
+          AGENTCTL: ${{ runner.temp }}/agentctl
+          E2E_DIR: ${{ runner.temp }}
+        run: npx playwright test
+      - name: the report, with the differences
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-screenshots-report
+          path: clients/web/playwright-report
+          retention-days: 14
 
   # The macOS app packaged as the release does it, ad hoc signed: .dmg and .zip.
   package-macos:

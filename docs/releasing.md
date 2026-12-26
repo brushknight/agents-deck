@@ -162,7 +162,7 @@ variables, then Actions), and the run says in a warning which ones were missing.
 ### The release signature
 
 `SHA256SUMS.sig` is our Ed25519 signature on `SHA256SUMS`. agentctl has the public key built in
-(`backend/internal/update/release.pub`) and installs updates and flashes firmware only from a release
+(`backend/internal/infrastructure/update/release.pub`) and installs updates and flashes firmware only from a release
 whose signature matches. Without it, agentctl still says when there's a new version but installs
 nothing from the network. Firmware from this computer still installs: a file picked with **Install a
 firmware file...**, and builds added with `agentctl firmware add`
@@ -191,7 +191,7 @@ or after the private key was lost or seen by someone else):
    `gh secret set AGENTS_DECK_RELEASE_KEY < ~/.ssh/agents-deck-release-key`. Keep the file as your copy
    outside GitHub, and back it up: without it no later release can be signed for the copies already
    installed.
-3. Put the public key in `backend/internal/update/release.pub` and in `release_pub=` at the top of
+3. Put the public key in `backend/internal/infrastructure/update/release.pub` and in `release_pub=` at the top of
    `install.sh`, and merge that before the next release.
 
 Changing the key cuts off updates for every copy built with the old one: those have to be updated by

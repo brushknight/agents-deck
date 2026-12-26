@@ -11,7 +11,7 @@
 #include "link.h"
 #include "lvgl.h"
 
-// The deck's palette (backend/internal/web/static/settings.css).
+// The deck's palette (backend/internal/infrastructure/httpserver/web/static/tokens/tokens.css).
 #define C_BG 0x0A0A0A
 #define C_PANEL 0x141412
 #define C_INK 0xE8E4DC
@@ -131,7 +131,7 @@ static bool hungry(const agentsdeck_link_v1_Agent *a)
 	return a->unseen && a->status == agentsdeck_link_v1_Status_STATUS_IDLE;
 }
 
-// The tile's status line, as the web board words it.
+// The tile's status line: the words of testdata/ui/words.json (tileMeta on the web).
 static void meta(char *b, size_t size, const agentsdeck_link_v1_Agent *a)
 {
 	char t[16];
@@ -158,9 +158,14 @@ static void meta(char *b, size_t size, const agentsdeck_link_v1_Agent *a)
 				what[--n] = '\0';
 			snprintf(b, size, n ? "allow %s?" : "allow?", what);
 		} else if (a->has_waiting && a->waiting.kind == agentsdeck_link_v1_PromptKind_PROMPT_QUESTION) {
-			snprintf(b, size, "pick 1 of %d", (int)a->waiting.options_count);
-		} else {
+			if (a->waiting.options_count)
+				snprintf(b, size, "pick 1 of %d", (int)a->waiting.options_count);
+			else
+				snprintf(b, size, "question");
+		} else if (a->has_waiting) {
 			snprintf(b, size, "needs input");
+		} else {
+			snprintf(b, size, "needs you");
 		}
 		return;
 	case agentsdeck_link_v1_Status_STATUS_IDLE:
@@ -169,11 +174,20 @@ static void meta(char *b, size_t size, const agentsdeck_link_v1_Agent *a)
 			return;
 		}
 		ago(t, sizeof t, a->status_since_ms);
-		snprintf(b, size, "idle \xE2\x80\xA2 %s", t);
+		snprintf(b, size, "done \xE2\x80\xA2 %s ago", t);
 		return;
 	case agentsdeck_link_v1_Status_STATUS_ERROR: snprintf(b, size, "%s", a->error[0] ? a->error : "error"); return;
-	case agentsdeck_link_v1_Status_STATUS_STARTING: snprintf(b, size, "starting..."); return;
-	case agentsdeck_link_v1_Status_STATUS_EXITED: snprintf(b, size, "exited"); return;
+	case agentsdeck_link_v1_Status_STATUS_STARTING: snprintf(b, size, "starting"); return;
+	case agentsdeck_link_v1_Status_STATUS_EXITED:
+		if (a->lost) {
+			snprintf(b, size, "lost with tmux");
+		} else if (a->resumable) {
+			snprintf(b, size, "ended \xE2\x80\xA2 resumable");
+		} else {
+			ago(t, sizeof t, a->status_since_ms);
+			snprintf(b, size, "exited \xE2\x80\xA2 %s ago", t);
+		}
+		return;
 	default: snprintf(b, size, " ");
 	}
 }

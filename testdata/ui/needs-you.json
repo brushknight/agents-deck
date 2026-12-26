@@ -1,0 +1,119 @@
+{
+  "agents": {
+    "starting": {
+      "asksYou": false,
+      "onNeedsYouScreen": true,
+      "ask": null
+    },
+    "running-edit": {
+      "asksYou": false,
+      "onNeedsYouScreen": true,
+      "ask": null
+    },
+    "running-thinking": {
+      "asksYou": false,
+      "onNeedsYouScreen": true,
+      "ask": null
+    },
+    "running-webfetch": {
+      "asksYou": false,
+      "onNeedsYouScreen": true,
+      "ask": null
+    },
+    "running-task": {
+      "asksYou": false,
+      "onNeedsYouScreen": true,
+      "ask": null
+    },
+    "running-subagents": {
+      "asksYou": false,
+      "onNeedsYouScreen": true,
+      "ask": null
+    },
+    "waiting-no-prompt": {
+      "asksYou": true,
+      "onNeedsYouScreen": true,
+      "ask": "Needs input"
+    },
+    "waiting-permission": {
+      "asksYou": true,
+      "onNeedsYouScreen": true,
+      "ask": "Allow run command?"
+    },
+    "waiting-permission-bare": {
+      "asksYou": true,
+      "onNeedsYouScreen": true,
+      "ask": "Allow this?"
+    },
+    "waiting-question-options": {
+      "asksYou": true,
+      "onNeedsYouScreen": true,
+      "ask": "Pick 1 of 3"
+    },
+    "waiting-question-no-options": {
+      "asksYou": true,
+      "onNeedsYouScreen": true,
+      "ask": "Question"
+    },
+    "waiting-free-text": {
+      "asksYou": true,
+      "onNeedsYouScreen": true,
+      "ask": "Needs input"
+    },
+    "idle-5m": {
+      "asksYou": false,
+      "onNeedsYouScreen": false,
+      "ask": null
+    },
+    "idle-3h": {
+      "asksYou": false,
+      "onNeedsYouScreen": false,
+      "ask": null
+    },
+    "idle-30h": {
+      "asksYou": false,
+      "onNeedsYouScreen": false,
+      "ask": null
+    },
+    "hungry": {
+      "asksYou": false,
+      "onNeedsYouScreen": true,
+      "ask": null
+    },
+    "exited-3h": {
+      "asksYou": false,
+      "onNeedsYouScreen": false,
+      "ask": null
+    },
+    "exited-30h": {
+      "asksYou": false,
+      "onNeedsYouScreen": false,
+      "ask": null
+    },
+    "exited-resumable": {
+      "asksYou": false,
+      "onNeedsYouScreen": false,
+      "ask": null
+    },
+    "exited-lost": {
+      "asksYou": false,
+      "onNeedsYouScreen": false,
+      "ask": null
+    },
+    "error": {
+      "asksYou": true,
+      "onNeedsYouScreen": false,
+      "ask": "Stopped with an error"
+    },
+    "error-no-message": {
+      "asksYou": true,
+      "onNeedsYouScreen": false,
+      "ask": "Stopped with an error"
+    },
+    "status-unknown": {
+      "asksYou": false,
+      "onNeedsYouScreen": false,
+      "ask": null
+    }
+  }
+}

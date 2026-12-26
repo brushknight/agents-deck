@@ -26,8 +26,9 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/admin"
-	"github.com/brushknight/agents-deck/backend/internal/firmware"
+	rule "github.com/brushknight/agents-deck/backend/internal/domain/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/firmware"
 )
 
 // buildFiles is one build to send: its manifest and its images on disk.
@@ -71,7 +72,7 @@ func findBuilds(args []string) ([]buildFiles, error) {
 	}
 	// fromIndex reads the boards of a firmware-manifest.json, keeping those
 	// that want(file) says are asked for.
-	fromIndex := func(dir string, want func(bd firmware.Board) bool) (int, error) {
+	fromIndex := func(dir string, want func(bd rule.Board) bool) (int, error) {
 		data, err := os.ReadFile(filepath.Join(dir, firmware.ManifestFile))
 		if err != nil {
 			return 0, err
@@ -115,7 +116,7 @@ func findBuilds(args []string) ([]buildFiles, error) {
 				}
 			}
 			if len(ms) == 0 {
-				n, err := fromIndex(arg, func(firmware.Board) bool { return true })
+				n, err := fromIndex(arg, func(rule.Board) bool { return true })
 				if errors.Is(err, os.ErrNotExist) || (err == nil && n == 0) {
 					return nil, fmt.Errorf("%s holds no build: no agents-deck-<board>-<version>.manifest.json and no %s", arg, firmware.ManifestFile)
 				}
@@ -143,7 +144,7 @@ func findBuilds(args []string) ([]buildFiles, error) {
 			}
 			continue
 		}
-		n, err := fromIndex(dir, func(bd firmware.Board) bool {
+		n, err := fromIndex(dir, func(bd rule.Board) bool {
 			return bd.File == name || (bd.OTA != nil && bd.OTA.File == name)
 		})
 		if err != nil || n == 0 {
@@ -263,7 +264,7 @@ func firmwareRm(args []string) error {
 // printLocalBuilds lists the builds made on this computer, as the running
 // service has them. It says nothing when the service doesn't run.
 func printLocalBuilds() {
-	var res admin.BuildList
+	var res boarddesk.BuildList
 	if err := adminCall("GET", "/admin/v1/firmware/builds", nil, &res); err != nil {
 		return
 	}
@@ -288,7 +289,7 @@ func printLocalBuilds() {
 func localBody(local bool, version string) map[string]string {
 	body := map[string]string{"version": version}
 	if local {
-		body["source"] = admin.SourceLocal
+		body["source"] = boarddesk.SourceLocal
 	}
 	return body
 }

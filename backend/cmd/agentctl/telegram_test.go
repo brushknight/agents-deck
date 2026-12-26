@@ -7,9 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/queue"
-	"github.com/brushknight/agents-deck/backend/internal/server"
-	"github.com/brushknight/agents-deck/backend/internal/telegram"
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
+	"github.com/brushknight/agents-deck/backend/internal/application/queue"
+	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/telegram"
 )
 
 // The deck's answers to a prompt, as the bot words them.
@@ -19,10 +20,10 @@ func TestDeliverErr(t *testing.T) {
 		msg  string
 		want error
 	}{
-		{http.StatusNotFound, server.ErrNotFound.Error(), telegram.ErrAgentGone},
-		{http.StatusConflict, server.ErrExited.Error(), telegram.ErrAgentStopped},
-		{http.StatusConflict, queue.ErrFull.Error(), telegram.ErrQueueFull},
-		{http.StatusUnprocessableEntity, server.ErrReadOnly.Error(), telegram.ErrNoTyping},
+		{http.StatusNotFound, apperrors.ErrAgentNotFound.Error(), chatrule.ErrAgentGone},
+		{http.StatusConflict, apperrors.ErrAgentExited.Error(), chatrule.ErrAgentStopped},
+		{http.StatusConflict, queue.ErrFull.Error(), chatrule.ErrQueueFull},
+		{http.StatusUnprocessableEntity, apperrors.ErrReadOnly.Error(), chatrule.ErrNoTyping},
 	} {
 		if got := deliverErr(c.code, c.msg); !errors.Is(got, c.want) {
 			t.Errorf("%d %q: %v", c.code, c.msg, got)
@@ -33,35 +34,21 @@ func TestDeliverErr(t *testing.T) {
 	}
 }
 
-// A real deck never takes the stand-in Bot API (it would hand a real token
-// to whatever listens there); a demo does, on this computer only.
-func TestStandInOnlyInADemo(t *testing.T) {
-	t.Setenv("AGENTS_DECK_TELEGRAM_API", "http://127.0.0.1:28197")
-	if base := liveAPI(); base != "" {
-		t.Fatalf("a real deck took the stand-in %q", base)
-	}
-	if base, set := standInAPI(); !set || base == "" {
-		t.Fatalf("the demo didn't take a stand-in on this computer: %q %v", base, set)
-	}
-	t.Setenv("AGENTS_DECK_TELEGRAM_API", "https://api.telegram.org")
-	if base, set := standInAPI(); set || base != "" {
-		t.Fatalf("the demo took a host that isn't this computer: %q", base)
-	}
-}
-
 // agentctl telegram chats, link, unlink, answers and status print what the
 // TG2-04 board shows.
 func TestTelegramChatsOutput(t *testing.T) {
 	at := time.Date(2026, 12, 3, 12, 41, 0, 0, time.Local)
 	b := telegram.BridgeStatus{ID: "default", On: true, Bot: "@made_up_deck_bot", BotName: "Kettle", UserID: 41207719, UserName: "Robin Vale", IgnoredToday: 2,
 		Chats: []telegram.ChatStatus{
-			{ChatLink: telegram.ChatLink{ChatID: 41207719, Kind: telegram.KindDM, Title: "Robin Vale", Agent: "checkout-api", ReadState: telegram.ReadAll, Answers: telegram.AnswersMirror, Approval: telegram.Approved},
+			{Link: chatrule.Link{ChatID: 41207719, Kind: chatrule.KindDM, Title: "Robin Vale", Agent: "checkout-api", ReadState: chatrule.ReadAll, Answers: chatrule.AnswersMirror, Approval: chatrule.Approved},
 				Last: &telegram.Delivery{At: at, Summary: "4 messages, 3 images"}},
-			{ChatLink: telegram.ChatLink{ChatID: -1001, Kind: telegram.KindGroup, Title: "release-crew", Agent: "release-lead", ReadState: telegram.ReadAll, Approval: telegram.Approved},
+			{Link: chatrule.Link{ChatID: -1001, Kind: chatrule.KindGroup, Title: "release-crew", Agent: "release-lead", ReadState: chatrule.ReadAll, Approval: chatrule.Approved},
 				Last: &telegram.Delivery{At: at.Add(-43 * time.Minute), Summary: "1 message"}},
-			{ChatLink: telegram.ChatLink{ChatID: -1002, Kind: telegram.KindGroup, Title: "docs-night", Agent: "docs-old", ReadState: telegram.ReadAll, Approval: telegram.Approved},
+			{Link: chatrule.Link{ChatID: -1002, Kind: chatrule.KindGroup, Title: "docs-night", Agent: "docs-old", ReadState: chatrule.ReadAll, Approval: chatrule.Approved},
 				AgentEnded: true, Held: 1, HeldMessages: 2, Last: &telegram.Delivery{At: at.Add(-129 * time.Minute), Summary: "2 messages"}},
-			{ChatLink: telegram.ChatLink{ChatID: -1003, Kind: telegram.KindGroup, Title: "design-crit", ReadState: telegram.ReadCommands, Approval: telegram.Approved}},
+			{Link: chatrule.Link{ChatID: -1004, Kind: chatrule.KindGroup, Title: "night-shift", Agent: "night-desk", ReadState: chatrule.ReadAll, Approval: chatrule.Approved},
+				Last: &telegram.Delivery{At: at.Add(-7 * time.Minute), Summary: "1 message", Unsure: true}},
+			{Link: chatrule.Link{ChatID: -1003, Kind: chatrule.KindGroup, Title: "design-crit", ReadState: chatrule.ReadCommands, Approval: chatrule.Approved}},
 		}}
 	var out strings.Builder
 	printChats(&out, b)
@@ -69,6 +56,7 @@ func TestTelegramChatsOutput(t *testing.T) {
 Robin Vale     direct   checkout-api   mirror all       12:41 · 4 msgs, 3 images   0
 release-crew   group    release-lead   telegram only    11:58 · 1 msg              0
 docs-night     group    (ended)        telegram only    10:32 · 2 msgs             2
+night-shift    group    night-desk     telegram only    may not have arrived 12:34 0
 design-crit    group    –              –                not an admin yet           –
 `
 	if got := out.String(); got != want {
@@ -77,7 +65,7 @@ design-crit    group    –              –                not an admin yet    
 
 	// A chat waiting for approval: no agent, nothing kept.
 	var waiting strings.Builder
-	wb := telegram.BridgeStatus{Bot: "@made_up_deck_bot", Chats: []telegram.ChatStatus{{ChatLink: telegram.ChatLink{ChatID: 52710044, Kind: telegram.KindDM, Title: "Sam Example", Approval: telegram.Pending}}}}
+	wb := telegram.BridgeStatus{Bot: "@made_up_deck_bot", Chats: []telegram.ChatStatus{{Link: chatrule.Link{ChatID: 52710044, Kind: chatrule.KindDM, Title: "Sam Example", Approval: chatrule.Pending}}}}
 	printChats(&waiting, wb)
 	if got := strings.Split(waiting.String(), "\n")[1]; got != "Sam Example    direct   –              –                waiting for approval       –" {
 		t.Errorf("waiting row %q", got)
@@ -88,18 +76,18 @@ design-crit    group    –              –                not an admin yet    
 	}
 
 	if got := summaryLines(b); got[0] != "@made_up_deck_bot (Kettle) · paired with Robin Vale · connected" ||
-		got[1] != "4 chats: 3 linked · 1 held (2 messages) · 0 failed · ignored today: 2 from other accounts" {
+		got[1] != "5 chats: 4 linked · 1 held (2 messages) · 0 failed · ignored today: 2 from other accounts" {
 		t.Errorf("status:\n%s", strings.Join(got, "\n"))
 	}
 
 	chat := func(c telegram.ChatStatus, delivered int, unlinked string) telegram.BridgeStatus {
 		return telegram.BridgeStatus{Chat: &c, DeliveredMessages: delivered, Unlinked: unlinked}
 	}
-	crit := telegram.ChatStatus{ChatLink: telegram.ChatLink{Kind: telegram.KindGroup, Title: "design-crit", Agent: "api-tests"}}
-	night := telegram.ChatStatus{ChatLink: telegram.ChatLink{Title: "docs-night", Agent: "docs-site"}}
-	robin := telegram.ChatStatus{ChatLink: telegram.ChatLink{Title: "Robin Vale", Answers: telegram.AnswersMirror}}
-	crew := telegram.ChatStatus{ChatLink: telegram.ChatLink{ChatID: -1001, Kind: telegram.KindGroup, Title: "release-crew"}}
-	sam := telegram.ChatStatus{ChatLink: telegram.ChatLink{ChatID: 52710044, Kind: telegram.KindDM, Title: "Sam Example", Agent: "night-shift"}}
+	crit := telegram.ChatStatus{Link: chatrule.Link{Kind: chatrule.KindGroup, Title: "design-crit", Agent: "api-tests"}}
+	night := telegram.ChatStatus{Link: chatrule.Link{Title: "docs-night", Agent: "docs-site"}}
+	robin := telegram.ChatStatus{Link: chatrule.Link{Title: "Robin Vale", Answers: chatrule.AnswersMirror}}
+	crew := telegram.ChatStatus{Link: chatrule.Link{ChatID: -1001, Kind: chatrule.KindGroup, Title: "release-crew"}}
+	sam := telegram.ChatStatus{Link: chatrule.Link{ChatID: 52710044, Kind: chatrule.KindDM, Title: "Sam Example", Agent: "night-shift"}}
 	for _, c := range []struct {
 		req  telegram.Request
 		st   telegram.BridgeStatus
@@ -148,13 +136,13 @@ func TestApproveAsksFirst(t *testing.T) {
 		t.Errorf("group question:\n%s", gout.String())
 	}
 	b := telegram.BridgeStatus{Chats: []telegram.ChatStatus{
-		{ChatLink: telegram.ChatLink{ChatID: 41207719, Kind: telegram.KindDM, Title: "Robin Vale", Approval: telegram.Approved}},
-		{ChatLink: telegram.ChatLink{ChatID: 52710044, Kind: telegram.KindDM, Title: "Sam Example", FromName: "Sam Example", Approval: telegram.Pending}},
+		{Link: chatrule.Link{ChatID: 41207719, Kind: chatrule.KindDM, Title: "Robin Vale", Approval: chatrule.Approved}},
+		{Link: chatrule.Link{ChatID: 52710044, Kind: chatrule.KindDM, Title: "Sam Example", FromName: "Sam Example", Approval: chatrule.Pending}},
 	}}
 	if name, group, err := waitingChat(b, ""); err != nil || name != "Sam Example" || group {
 		t.Errorf("one waiting: %q %v", name, err)
 	}
-	b.Chats = append(b.Chats, telegram.ChatStatus{ChatLink: telegram.ChatLink{ChatID: -1004, Kind: telegram.KindGroup, Title: "night-crew", FromName: "Robin Vale"}})
+	b.Chats = append(b.Chats, telegram.ChatStatus{Link: chatrule.Link{ChatID: -1004, Kind: chatrule.KindGroup, Title: "night-crew", FromName: "Robin Vale"}})
 	if _, _, err := waitingChat(b, ""); err == nil || !strings.Contains(err.Error(), "2 chats are waiting") {
 		t.Errorf("two waiting: %v", err)
 	}
@@ -171,15 +159,15 @@ func TestApproveAsksFirst(t *testing.T) {
 func TestAlertLine(t *testing.T) {
 	at := time.Date(2026, 12, 4, 9, 12, 0, 0, time.Local)
 	until := time.Now().Add(20 * time.Hour).Truncate(time.Minute)
-	if got := alertLine(telegram.Sender{Key: "user:52710044", Name: "Sam Example", Fails: 6, AlertAt: at, IgnoredUntil: until}); got !=
+	if got := alertLine(chatrule.Sender{Key: "user:52710044", Name: "Sam Example", Fails: 6, AlertAt: at, IgnoredUntil: until}); got !=
 		"Alert 09:12: 6 failed tries from the account Sam Example, ignored until "+until.Local().Format("Jan 2 15:04")+". The pairing code was cancelled. (agentctl telegram ack user:52710044)" {
 		t.Errorf("%q", got)
 	}
-	if got := alertLine(telegram.Sender{Key: "chat:-1004", Fails: 7, AlertAt: at}); got !=
+	if got := alertLine(chatrule.Sender{Key: "chat:-1004", Fails: 7, AlertAt: at}); got !=
 		"Alert 09:12: 7 failed tries from the group -1004. The pairing code was cancelled. (agentctl telegram ack chat:-1004)" {
 		t.Errorf("%q", got)
 	}
-	if got := alertLine(telegram.Sender{Key: "bot", Fails: 21, AlertAt: at}); !strings.HasPrefix(got, "Alert 09:12: more than 20 failed tries in an hour, from anyone.") {
+	if got := alertLine(chatrule.Sender{Key: "bot", Fails: 21, AlertAt: at}); !strings.HasPrefix(got, "Alert 09:12: more than 20 failed tries in an hour, from anyone.") {
 		t.Errorf("%q", got)
 	}
 }

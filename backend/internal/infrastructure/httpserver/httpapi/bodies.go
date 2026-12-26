@@ -1,0 +1,112 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
+)
+
+// MaxPositionsBytes caps a PUT /v1/map/positions body. The words a route
+// answers a body it can't take with, and the other body limits, are
+// apperrors' (the API, Deck Link and MCP read the same bodies).
+const MaxPositionsBytes = 256 << 10
+
+// CleanPrompt checks a prompt's text before it is typed into a terminal
+// (prompt.NewText).
+func CleanPrompt(text string) (string, error) {
+	t, err := prompt.NewText(text)
+	return string(t), err
+}
+
+// PromptAnswer is how POST /v1/agents/{id}/prompt answers a prompt that went
+// in, and the detail of its audit line: queue mode says whether it was typed
+// in now or kept, and where; the other modes answer 204 with no detail.
+func PromptAnswer(c agentprompt.AgentPromptCommand, sent queuesvc.Sent) (status int, note string) {
+	switch {
+	case c.Mode != prompt.Queue:
+		return http.StatusNoContent, ""
+	case sent.Now:
+		return http.StatusOK, "sent now"
+	}
+	where := "back"
+	if sent.Front {
+		where = "front"
+	}
+	return http.StatusAccepted, "queued " + sent.ID + " at the " + where
+}
+
+// ReadRank reads a rank change's body, {"rank": n}.
+func ReadRank(body io.Reader) (int, error) {
+	var b struct {
+		Rank *int `json:"rank"`
+	}
+	if err := json.NewDecoder(io.LimitReader(body, 1024)).Decode(&b); err != nil || b.Rank == nil {
+		return 0, errors.New(`body must be {"rank": <0 to 100>}`)
+	}
+	if err := store.CheckRank(*b.Rank); err != nil {
+		return 0, err
+	}
+	return *b.Rank, nil
+}
+
+// QueuedPrompt is one row of GET /v1/agents/{id}/queue.
+type QueuedPrompt struct {
+	ID       string    `json:"id"`
+	Text     string    `json:"text"`
+	By       string    `json:"by"`
+	QueuedAt time.Time `json:"queuedAt"`
+}
+
+// QueueBody is GET /v1/agents/{id}/queue's answer: the prompts queued for
+// the agent, next first.
+func QueueBody(l []queuesvc.Queued) any {
+	out := make([]QueuedPrompt, 0, len(l))
+	for _, it := range l {
+		out = append(out, QueuedPrompt{ID: it.ID, Text: it.Text, By: it.By, QueuedAt: it.QueuedAt})
+	}
+	return map[string]any{"queue": out}
+}
+
+// HatsBody is GET /v1/hats's answer.
+func HatsBody(l agentsvc.HatList) any {
+	return map[string]any{"shapes": l.Shapes, "colors": l.Colors, "overrides": l.Overrides}
+}
+
+// HatBody picks a hat ({"shape", "color"}; "color" optional) or goes back to
+// the automatic one ({"auto": true}).
+type HatBody struct {
+	Folder string `json:"folder"`
+	Shape  string `json:"shape"`
+	Color  string `json:"color"`
+	Auto   bool   `json:"auto"`
+}
+
+// AccountInfo is one row of GET /v1/accounts.
+type AccountInfo struct {
+	Name    string `json:"name"`
+	Color   string `json:"color"`
+	Default bool   `json:"default"` // new agents start in it
+}
+
+// AccountList is the configured Claude accounts; empty while there is only
+// one (nothing to choose between).
+func AccountList() []AccountInfo {
+	out := []AccountInfo{}
+	if !accounts.InUse() {
+		return out
+	}
+	def := accounts.Default().Name
+	for _, a := range accounts.List() {
+		out = append(out, AccountInfo{Name: a.Name, Color: a.Color, Default: a.Name == def})
+	}
+	return out
+}

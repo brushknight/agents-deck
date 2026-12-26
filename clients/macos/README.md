@@ -24,7 +24,7 @@ icon, the deck's window and the Settings window. The shells speak the same metho
 
 ## The status line
 
-One row under the deck (`lib/status_line.dart`), 32 points high, so the deck's window is 440 × 472.
+One row under the deck (`lib/organisms/status_line.dart`), 32 points high, so the deck's window is 440 × 472.
 It says, in this order: whether the service is running, how many boards are online, and what wants
 attention (a busy Mac, an update ready or available, a new board on USB, boards waiting for
 approval, firmware updates). Each part opens Settings on its page (Troubleshoot, Boards, Agents,
@@ -159,5 +159,5 @@ or a loopback port with a token only your user can read) on both sides.
 
 ```bash
 flutter analyze && flutter test
-flutter test --update-goldens   # redraws test/goldens/ (the golden tests only run then)
+flutter test --update-goldens   # redraws test/goldens/ after a change you meant (plain flutter test checks them)
 ```

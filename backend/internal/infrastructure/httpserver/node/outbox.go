@@ -1,0 +1,470 @@
+package node
+
+// The outbox: calls for another machine wait on disk until it is reachable,
+// then go out in order, one key each. Grigorii (decided): everything is sent,
+// no review step. The receiving machine remembers each key it ran, so a call
+// sent twice (the connection dropped before the answer came back) runs once,
+// and the second time gets the first answer. Which calls use it comes later
+// (PR 5); this moves opaque calls.
+//
+// On disk, under the data folder:
+//
+//	outbox/<machine>/<seq>.json          a call waiting, oldest first
+//	outbox/<machine>/results/<key>.json  its answer, kept for the caller (ResultTTL)
+//	outbox-seen/<machine>.json           keys this machine ran for <machine>, with the answers
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+)
+
+// Tunable.
+var (
+	DeliverBatch = 50                 // calls per delivery request
+	ResultTTL    = 24 * time.Hour     // answers are kept this long for their callers
+	SeenTTL      = 7 * 24 * time.Hour // a receiver remembers keys this long,
+	SeenMax      = 10000              // and at most this many per sender
+)
+
+type outboxes struct {
+	omu      sync.Mutex                 // this machine's outboxes
+	rmu      sync.Mutex                 // calls coming in: one batch at a time
+	inflight map[string]map[string]bool // machine → keys being sent now
+	// seenFailed: the last save of which calls from a machine ran failed
+	// (said once, until one works). Under rmu.
+	seenFailed map[string]bool
+	// writeSeen writes the seen file; nil is writeJSONFile (tests: a save
+	// that fails once).
+	writeSeen func(path string, v any) error
+	// Dir is the data folder (outbox/ and outbox-seen/ go in it).
+	Dir string
+	// Exec runs a call that came from another machine (from: its device):
+	// the machine service checks it with the scope of who asked there, and
+	// the API's route for it runs it. nil refuses.
+	Exec func(from devices.Device, c machines.Call) (int, []byte)
+}
+
+func (m *Manager) outboxDir(name string) string { return filepath.Join(m.Dir, "outbox", name) }
+
+// Enqueue keeps a call for a machine and wakes its link. It returns the call
+// with its key and place.
+func (m *Manager) Enqueue(machine, by, method, path string, body []byte) (machines.Call, error) {
+	k := make([]byte, 8)
+	if _, err := rand.Read(k); err != nil {
+		return machines.Call{}, err
+	}
+	return m.enqueue(machine, machines.Call{Key: hex.EncodeToString(k), By: by, Method: method, Path: path, Body: body})
+}
+
+// enqueue keeps c (its key, who asked and their scope, the call) for a
+// machine, numbered after the calls waiting.
+func (m *Manager) enqueue(machine string, c machines.Call) (machines.Call, error) {
+	if _, ok := m.Get(machine); !ok {
+		return machines.Call{}, fmt.Errorf("no machine called %q", machine)
+	}
+	m.omu.Lock()
+	dir := m.outboxDir(machine)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		m.omu.Unlock()
+		return machines.Call{}, err
+	}
+	c.Seq, c.At = m.nextSeq(dir), m.clock().UTC()
+	err := writeJSONFile(filepath.Join(dir, fmt.Sprintf("%012d.json", c.Seq)), c)
+	m.omu.Unlock()
+	if err != nil {
+		return machines.Call{}, err
+	}
+	m.Wake(machine)
+	return c, nil
+}
+
+// nextSeq is one after the newest call waiting (or answered: seq numbers
+// never go back while calls wait). omu held.
+func (m *Manager) nextSeq(dir string) int64 {
+	var hi int64
+	for _, c := range m.waiting(dir) {
+		hi = max(hi, c.Seq)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "seq")); err == nil {
+		var n int64
+		_, _ = fmt.Sscan(string(b), &n)
+		hi = max(hi, n)
+	}
+	_ = filestore.Write(filepath.Join(dir, "seq"), []byte(fmt.Sprint(hi+1)))
+	return hi + 1
+}
+
+// waiting reads a machine's waiting calls, oldest first. omu held.
+func (m *Manager) waiting(dir string) []machines.Call {
+	ents, _ := os.ReadDir(dir)
+	var out []machines.Call
+	for _, e := range ents {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		var c machines.Call
+		if b, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil && json.Unmarshal(b, &c) == nil {
+			out = append(out, c)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
+	return out
+}
+
+// Waiting is the calls waiting for a machine, oldest first.
+func (m *Manager) Waiting(machine string) []machines.Call {
+	m.omu.Lock()
+	defer m.omu.Unlock()
+	return m.waiting(m.outboxDir(machine))
+}
+
+// Pending is how many calls wait for a machine.
+func (m *Manager) Pending(machine string) int { return len(m.Waiting(machine)) }
+
+// Cancel takes a call back before it goes. false: it went already (or is
+// going now), or there's no such call.
+func (m *Manager) Cancel(machine, key string) bool {
+	m.omu.Lock()
+	defer m.omu.Unlock()
+	if m.inflight[machine][key] {
+		return false
+	}
+	dir := m.outboxDir(machine)
+	for _, c := range m.waiting(dir) {
+		if c.Key == key {
+			return os.Remove(filepath.Join(dir, fmt.Sprintf("%012d.json", c.Seq))) == nil
+		}
+	}
+	return false
+}
+
+// Answers is a machine's recent answers to this machine's calls, newest first.
+func (m *Manager) Answers(machine string) []machines.Answer {
+	dir := filepath.Join(m.outboxDir(machine), "results")
+	ents, _ := os.ReadDir(dir)
+	var out []machines.Answer
+	for _, e := range ents {
+		var a machines.Answer
+		if b, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil && json.Unmarshal(b, &a) == nil {
+			out = append(out, a)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
+	return out
+}
+
+// Result is the other machine's answer to a call, once it came.
+func (m *Manager) Result(machine, key string) (machines.Answer, bool) {
+	var a machines.Answer
+	b, err := os.ReadFile(filepath.Join(m.outboxDir(machine), "results", key+".json"))
+	if err != nil || json.Unmarshal(b, &a) != nil {
+		return machines.Answer{}, false
+	}
+	return a, true
+}
+
+// deliver sends a machine's waiting calls, in order, in batches, until none
+// wait or a request fails (they stay, and go on the next try).
+func (m *Manager) deliver(ctx context.Context, name string) {
+	for ctx.Err() == nil {
+		m.omu.Lock()
+		calls := m.waiting(m.outboxDir(name))
+		if len(calls) > DeliverBatch {
+			calls = calls[:DeliverBatch]
+		}
+		if m.inflight == nil {
+			m.inflight = map[string]map[string]bool{}
+		}
+		m.inflight[name] = map[string]bool{}
+		for _, c := range calls {
+			m.inflight[name][c.Key] = true
+		}
+		m.omu.Unlock()
+		if len(calls) == 0 {
+			return
+		}
+		answers, err := m.send(ctx, name, calls)
+		m.omu.Lock()
+		dir := m.outboxDir(name)
+		_ = os.MkdirAll(filepath.Join(dir, "results"), 0o700)
+		for _, a := range answers {
+			_ = writeJSONFile(filepath.Join(dir, "results", a.Key+".json"), a)
+			for _, c := range calls {
+				if c.Key == a.Key {
+					_ = os.Remove(filepath.Join(dir, fmt.Sprintf("%012d.json", c.Seq)))
+				}
+			}
+		}
+		m.inflight[name] = nil
+		pruneResults(filepath.Join(dir, "results"), m.clock())
+		m.omu.Unlock()
+		if err != nil || len(answers) < len(calls) {
+			return
+		}
+	}
+}
+
+func (m *Manager) send(ctx context.Context, name string, calls []machines.Call) ([]machines.Answer, error) {
+	c, x, err := m.linkClient(name)
+	if err != nil {
+		return nil, err
+	}
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	var out struct{ Answers []machines.Answer }
+	_, err = post(cctx, c, "https://"+x.Address+"/node/v1/outbox", map[string]any{"calls": calls}, &out)
+	return out.Answers, err
+}
+
+// ServeOutbox: POST /node/v1/outbox from a node: its calls for this
+// machine, run in order; a key seen before gets its first answer again.
+func (m *Manager) ServeOutbox(w http.ResponseWriter, r *http.Request, from devices.Device) {
+	var in struct{ Calls []machines.Call }
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad json")
+		return
+	}
+	m.rmu.Lock() // one batch at a time keeps the order
+	defer m.rmu.Unlock()
+	var out []machines.Answer
+	if seen, err := m.loadSeen(from.Name); err == nil {
+		for _, c := range in.Calls {
+			a, err := m.runOnce(from, seen, c)
+			if err != nil {
+				break // it and the rest stay in the sender's outbox, for the next try
+			}
+			out = append(out, a)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"answers": out})
+}
+
+// ServeAct: POST /node/v1/act from a node: one call, now (the owner was
+// reachable). The same keys as the outbox, so a call that was sent live,
+// timed out, and then went through the outbox runs once.
+func (m *Manager) ServeAct(w http.ResponseWriter, r *http.Request, from devices.Device) {
+	var c machines.Call
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&c); err != nil || c.Key == "" {
+		writeErr(w, http.StatusBadRequest, "bad json")
+		return
+	}
+	m.rmu.Lock()
+	seen, err := m.loadSeen(from.Name)
+	var a machines.Answer
+	if err == nil {
+		a, err = m.runOnce(from, seen, c)
+	}
+	m.rmu.Unlock()
+	switch {
+	case errors.Is(err, errNotTrusted):
+		writeErr(w, http.StatusForbidden, m.Name+" no longer has "+from.Name+" in its workspace, or not with this certificate")
+	case err != nil:
+		// Not run: the sender keeps it in its outbox, with the same key.
+		writeErr(w, http.StatusServiceUnavailable, "this machine can't keep which calls ran now: try again later")
+	default:
+		writeJSON(w, http.StatusOK, a)
+	}
+}
+
+// runOnce runs a call from a machine at most once (Risk 12). Its key is
+// kept on disk as started before it runs, and with its answer after it ran;
+// a key seen before gets its answer again. A key kept as started but never
+// answered is a call this machine was running when it stopped: it may have
+// run, so it is not run again, and its answer says so (unsure).
+//
+// Before each call, the machine is looked up again by its certificate: one
+// removed or revoked while a batch runs gets no more calls run
+// (errNotTrusted), and one whose scope was narrowed runs the rest with the
+// narrower scope. errNotKept: the key couldn't be kept, so the call didn't
+// run, and the sender keeps it for another try. rmu held.
+func (m *Manager) runOnce(from devices.Device, seen map[string]machines.Answer, c machines.Call) (machines.Answer, error) {
+	if m.Devices != nil {
+		d, ok := m.Devices.ByCertSerial(from.CertSerial)
+		if !ok || d.Kind != devices.Node || d.Name != from.Name {
+			return machines.Answer{}, errNotTrusted
+		}
+		from = d
+	}
+	if a, ok := seen[c.Key]; ok {
+		if a.Code == 0 {
+			a = m.unsure(c.Key)
+			seen[c.Key] = a
+			_ = m.saveSeen(from.Name, seen)
+		}
+		return a, nil
+	}
+	seen[c.Key] = machines.Answer{Key: c.Key, At: m.clock().UTC()} // started: no code yet
+	if m.saveSeen(from.Name, seen) != nil {
+		delete(seen, c.Key)
+		return machines.Answer{}, errNotKept
+	}
+	code, body := http.StatusNotImplemented, []byte(`{"error":"this machine runs no calls from others"}`)
+	if m.Exec != nil {
+		code, body = m.Exec(from, c)
+	}
+	a := machines.Answer{Key: c.Key, Code: code, At: m.clock().UTC()}
+	if json.Valid(body) {
+		a.Body = body
+	}
+	seen[c.Key] = a
+	// A failed save leaves the key as started: after a restart the call
+	// gets unsure, never a second run.
+	_ = m.saveSeen(from.Name, seen)
+	return a, nil
+}
+
+var (
+	// errNotKept: which calls ran couldn't be read or kept, so the call
+	// didn't run.
+	errNotKept = errors.New("which calls ran can't be kept now")
+	// errNotTrusted: the machine is no longer a machine of this workspace
+	// (removed, revoked, or joined again with another certificate).
+	errNotTrusted = errors.New("not a machine of this workspace")
+)
+
+// unsure is the answer to a call this machine was running when it stopped.
+func (m *Manager) unsure(key string) machines.Answer {
+	b, _ := json.Marshal(map[string]string{"error": m.Name + " stopped while it ran this call, so it may have run: it was not run again"})
+	return machines.Answer{Key: key, Code: http.StatusConflict, Body: b, At: m.clock().UTC()}
+}
+
+// Forward runs a call on another machine: now, over this machine's dial,
+// when it is reachable; else (or when the live call doesn't get through) it
+// waits in the outbox, with the same key so it can't run twice. queued is
+// the waiting call (and its place in line) when it didn't run now.
+func (m *Manager) Forward(ctx context.Context, machine string, call machines.Call) (a machines.Answer, queued *machines.Call, position int, err error) {
+	k := make([]byte, 8)
+	if _, err := rand.Read(k); err != nil {
+		return machines.Answer{}, nil, 0, err
+	}
+	call.Key = hex.EncodeToString(k)
+	if m.reachable(machine) {
+		c, x, err := m.linkClient(machine)
+		if err == nil {
+			cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			call.At = m.clock().UTC()
+			_, err = post(cctx, c, "https://"+x.Address+"/node/v1/act", call, &a)
+			cancel()
+			if err == nil {
+				return a, nil, 0, nil
+			}
+		}
+	}
+	if call.Method == http.MethodGet { // reading waits for nobody
+		return machines.Answer{}, nil, 0, fmt.Errorf("%s is %s", machine, AwayWord)
+	}
+	c, err := m.enqueue(machine, call)
+	if err != nil {
+		return machines.Answer{}, nil, 0, err
+	}
+	return machines.Answer{}, &c, m.Pending(machine), nil
+}
+
+func (m *Manager) seenPath(from string) string {
+	return filepath.Join(m.Dir, "outbox-seen", from+".json")
+}
+
+// loadSeen reads which calls from a machine ran. A file that doesn't parse
+// is set aside and the machine starts over (filestore.ReadJSONKeep). One that
+// can't be read now stays as it is, and the error is errNotKept: no call
+// runs until it reads again, since a call that ran must not run twice.
+func (m *Manager) loadSeen(from string) (map[string]machines.Answer, error) {
+	seen := map[string]machines.Answer{}
+	err := filestore.ReadJSONKeep(m.seenPath(from), &seen)
+	var bad *filestore.BadError
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.As(err, &bad) {
+		log.Printf("node: calls from %s: which ran can't be read now: %v", from, briefErr(err))
+		return nil, errNotKept
+	}
+	if seen == nil {
+		seen = map[string]machines.Answer{}
+	}
+	return seen, nil
+}
+
+// saveSeen keeps the keys of SeenTTL, at most SeenMax (the newest). A
+// failure is logged once until a save works again.
+func (m *Manager) saveSeen(from string, seen map[string]machines.Answer) error {
+	now := m.clock()
+	var keys []string
+	for k, a := range seen {
+		if now.Sub(a.At) > SeenTTL {
+			delete(seen, k)
+			continue
+		}
+		keys = append(keys, k)
+	}
+	if len(keys) > SeenMax {
+		sort.Slice(keys, func(i, j int) bool { return seen[keys[i]].At.Before(seen[keys[j]].At) })
+		for _, k := range keys[:len(keys)-SeenMax] {
+			delete(seen, k)
+		}
+	}
+	_ = os.MkdirAll(filepath.Dir(m.seenPath(from)), 0o700)
+	write := m.writeSeen
+	if write == nil {
+		write = writeJSONFile
+	}
+	err := write(m.seenPath(from), seen)
+	switch {
+	case err != nil && !m.seenFailed[from]:
+		// Before a call: it doesn't run. After it: it stays started, and
+		// after a restart it gets unsure, not a second run.
+		if m.seenFailed == nil {
+			m.seenFailed = map[string]bool{}
+		}
+		m.seenFailed[from] = true
+		log.Printf("node: calls from %s: keeping which ran failed: %v", from, briefErr(err))
+	case err == nil && m.seenFailed[from]:
+		delete(m.seenFailed, from)
+		log.Printf("node: calls from %s: kept again", from)
+	}
+	return err
+}
+
+// briefErr is err with a file's base name for its full path: the service
+// log names no folders.
+func briefErr(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return &fs.PathError{Op: pe.Op, Path: filepath.Base(pe.Path), Err: pe.Err}
+	}
+	return err
+}
+
+func pruneResults(dir string, now time.Time) {
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		if fi, err := e.Info(); err == nil && now.Sub(fi.ModTime()) > ResultTTL {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
+// writeJSONFile writes v as compact JSON, whole and owner-only, through
+// filestore: a crash leaves the old file or the new one.
+func writeJSONFile(path string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return filestore.Write(path, b)
+}

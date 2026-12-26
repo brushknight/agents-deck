@@ -1,0 +1,208 @@
+package archtest
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// pkg is one package of the module: its path inside the module
+// ("internal/infrastructure/daemon"), what its non-test files import (module packages by
+// their path inside the module, the rest as written), whether they read
+// the clock (time.Now, time.Since, time.Until, or a dot import of "time") and
+// whether they use os.Rename.
+type pkg struct {
+	path    string
+	imports []string
+	timeNow bool
+	renames bool
+	// mod marks the imports that had the module prefix, so an import of a
+	// module package the test does not read is not taken for the standard library.
+	mod map[string]bool
+}
+
+// load parses the non-test Go files of the module at root. Build tags are
+// ignored, so a package's imports are those of all its files together.
+func load(root string) ([]pkg, error) {
+	mod, err := modulePath(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return nil, err
+	}
+	byDir := map[string]*pkg{}
+	fset := token.NewFileSet()
+	err = filepath.WalkDir(root, func(file string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if file != root && (name == "testdata" || name == "vendor" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			return nil
+		}
+		f, err := parser.ParseFile(fset, file, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, filepath.Dir(file))
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		p := byDir[rel]
+		if p == nil {
+			p = &pkg{path: rel, mod: map[string]bool{}}
+			byDir[rel] = p
+		}
+		timeName, osName := "", ""
+		for _, imp := range f.Imports {
+			path, _ := strconv.Unquote(imp.Path.Value)
+			switch path {
+			case "time":
+				timeName = "time"
+				if imp.Name != nil {
+					timeName = imp.Name.Name
+				}
+			case "os":
+				osName = "os"
+				if imp.Name != nil {
+					osName = imp.Name.Name
+				}
+			}
+			if rest, ok := strings.CutPrefix(path, mod+"/"); ok {
+				path = rest
+				p.mod[path] = true
+			}
+			if !slices.Contains(p.imports, path) {
+				p.imports = append(p.imports, path)
+			}
+		}
+		if timeName == "." || timeName != "" && timeName != "_" && uses(f, timeName, "Now", "Since", "Until") {
+			p.timeNow = true
+		}
+		if osName == "." || osName != "" && osName != "_" && uses(f, osName, "Rename") {
+			p.renames = true
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	var pkgs []pkg
+	for _, p := range byDir {
+		sort.Strings(p.imports)
+		pkgs = append(pkgs, *p)
+	}
+	sort.Slice(pkgs, func(i, j int) bool { return pkgs[i].path < pkgs[j].path })
+	return pkgs, nil
+}
+
+// uses says whether the file uses one of names from the package imported as
+// pkgName, called or as a value (now: time.Now, rename = os.Rename).
+func uses(f *ast.File, pkgName string, names ...string) bool {
+	found := false
+	ast.Inspect(f, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if id, ok := sel.X.(*ast.Ident); ok && id.Name == pkgName && slices.Contains(names, sel.Sel.Name) {
+			found = true
+		}
+		return true
+	})
+	return found
+}
+
+func modulePath(gomod string) (string, error) {
+	b, err := os.ReadFile(gomod)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+			return strings.TrimSpace(rest), nil
+		}
+	}
+	return "", fmt.Errorf("%s: no module line", gomod)
+}
+
+// within says whether p is dir or a package below it.
+func within(p, dir string) bool { return p == dir || strings.HasPrefix(p, dir+"/") }
+
+func withinAny(p string, dirs []string) bool {
+	return slices.ContainsFunc(dirs, func(d string) bool { return within(p, d) })
+}
+
+// layerOf gives a package's layer, from its folder (0: none).
+func layerOf(p string) layer {
+	for _, f := range folders {
+		if within(p, f.prefix) {
+			return f.layer
+		}
+	}
+	return 0
+}
+
+func isStd(imp string) bool {
+	first, _, _ := strings.Cut(imp, "/")
+	return !strings.Contains(first, ".")
+}
+
+// rule says which rule the import from -> to breaks, or "" if none.
+// to is a module package (path inside the module) when local is true.
+func rule(from, to string, local bool) string {
+	fl := layerOf(from)
+	if local && withinAny(to, linkpb) && !withinAny(from, linkpbUsers) {
+		return "only the Deck Link adapter imports linkpb"
+	}
+	if !local {
+		switch {
+		case fl != domain && fl != application:
+			return ""
+		case !isStd(to):
+			return fmt.Sprintf("%s imports the standard library only, not other modules", fl)
+		case withinAny(to, banned):
+			return fmt.Sprintf("%s never imports %s", fl, to)
+		case fl == domain && withinAny(to, domainBanned):
+			return fmt.Sprintf("domain never imports %s: files, the network and the system sit behind ports", to)
+		}
+		return ""
+	}
+	tl := layerOf(to)
+	switch fl {
+	case domain:
+		if tl != domain {
+			return fmt.Sprintf("domain imports only domain, not %s", tl)
+		}
+	case application:
+		if tl != domain && tl != application {
+			return fmt.Sprintf("application imports only domain and application, not %s", tl)
+		}
+	case infrastructure:
+		if tl == app {
+			return "only cmd imports app"
+		}
+		for _, tr := range transports {
+			if within(to, tr) && !within(from, tr) {
+				return fmt.Sprintf("a transport (%s) is imported only by app", tr)
+			}
+		}
+	}
+	return ""
+}

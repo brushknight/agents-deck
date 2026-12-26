@@ -28,19 +28,34 @@ Every answer on the unix socket carries the service's version in an `Agents-Deck
 `agentctl` compares it with its own and, once per command, says on stderr when they differ and which
 side to update (not for `hook`, `statusline`, `mcp` and completion, which other programs run).
 
+**`config.json` has one writer.** While the service runs, it alone writes `config.json`: the settings
+page, hats, accounts, ports and the CPU guard edit it under one lock, each on the file as it is at that
+moment. Top-level keys it doesn't know are kept (by value: the keys come back sorted, and numbers
+above 2^53 lose precision); an unknown field inside a section it knows, such as an account or a port,
+is dropped when that section is edited. `agentctl set`, `agentctl link add` and `rm`, and
+`agentctl account add`, `default` and `rm` send their edit to the service on the unix socket
+(`POST /local/config` with `{"op", …}`, answered `{"message"}` or `400`). Each edit, made or refused,
+gets a line in the audit log as `config <op>` (`config set`, `config link-add`, `config account-rm`
+and so on), with the port, the account name, or the setting (and its value, once the edit is made);
+never an account's folder. A body that isn't JSON is refused (`400`) without a line. Only while the
+service is stopped, or older than this route, does the CLI write the file itself. A demo deck
+(`agentctl serve --demo`) refuses these edits (`400`): it never writes the data folder's
+`config.json`. A broken `config.json` (see "A broken `config.json` never opens more" below) is never
+written over: every edit is refused until you fix the file and restart.
+
 ## Endpoints
 
 | method | path | body | result |
 |---|---|---|---|
 | GET | `/v1/state` | – | `State` |
 | GET | `/v1/events` | – | Server-Sent Events, see below |
-| POST | `/v1/agents/{id}/answer` | `{"promptId": "...", "key": "1"}` | `204`; `409` if `promptId` is no longer the agent's current prompt; `400` if `key` is not one of its options |
-| POST | `/v1/agents/{id}/prompt` | `{"text": "fix the failing test", "mode": "now"}`; `mode` `now` (default), `interrupt`, `queue` or `type`; with `queue`, `"position": "back"` (default) or `"front"` | `204`: types the text into the agent's session and presses Enter, as if you typed it there. Text: 1 to 4000 bytes of UTF-8, newlines and tabs but no other control characters; it goes in as one paste (bracketed, when the program asks for that), so its newlines don't submit it early. Works for agents the deck started (tmux) and agents in herdr, cmux or Orca. `now`: `409` while the agent works on a turn, waits on a question (answer it instead), is still starting or has exited. `interrupt` (or the older `"interrupt": true`): a working or asking agent gets Esc first. `queue`: `200` `{"status": "sent"}` when the agent is idle and nothing is queued for it (typed in at once), else `202` `{"status": "queued", "id": "q3k9x2a", "position": 2}`: kept, and typed in once the agent's turn ends (status `idle`), one queued prompt per turn, next first; `front` puts it before the prompts queued earlier. An agent waiting on a question or permission holds its queue: nothing is answered for you, and the queue goes on after the turn your answer finishes. While the computer is busy, the CPU guard holds every queue (`cpu` in `GET /admin/v1/system`); a prompt to an idle agent with nothing queued still goes in at once, unless it comes from an MCP client (`mcp:<token>`): that one waits in the queue too. At most 20 queued per agent (`409` beyond); kept across restarts (`prompt-queue.json`); `409` for an agent that has exited. `type`: `204`, typed in now even while the agent works, so the tool's own queue holds it, as when you type ahead in its chat (Claude Code reads it at its next step, during the current turn); the deck's queue doesn't list it. `409` while the agent waits on a question (the text would answer it), is starting or has exited. Agents the deck can't see the status of (Codex, Gemini or a shell started here) take it at any time, in every mode. `422` for a session started by hand in another terminal or in the Codex app: nothing can type into another app's terminal. `404` unknown agent |
+| POST | `/v1/agents/{id}/answer` | `{"promptId": "...", "key": "1"}` | `204`; `409` if `promptId` is no longer the agent's current prompt, or another action (a prompt being typed, a restart) held the agent until the wait gave up (10 s from a board, Telegram, another machine or MCP); `400` if `key` is not one of its options |
+| POST | `/v1/agents/{id}/prompt` | `{"text": "fix the failing test", "mode": "now"}`; `mode` `now` (default), `interrupt`, `queue` or `type`; with `queue`, `"position": "back"` (default) or `"front"` | `204`: types the text into the agent's session and presses Enter, as if you typed it there. Text: 1 to 4000 bytes of UTF-8, newlines and tabs but no other control characters; it goes in as one paste (bracketed, when the program asks for that), so its newlines don't submit it early. Works for agents the deck started (tmux) and agents in herdr, cmux or Orca. `now`: `409` while the agent works on a turn, waits on a question (answer it instead), is still starting or has exited, and while a prompt sent to it just before (`now` or `queue`) is still waiting to start its turn (send with `queue` to have yours go after it). `interrupt` (or the older `"interrupt": true`): a working or asking agent gets Esc first; text typed ahead with `type` that Claude Code hasn't read yet still goes first (Claude Code sends it as the next turn, and this prompt waits for that turn). `queue`: `200` `{"status": "sent"}` when the agent is idle, nothing is queued for it and no prompt sent to it just before is still waiting to start its turn (typed in at once), else `202` `{"status": "queued", "id": "q3k9x2a", "position": 2}`: kept (also when typing it in at once fails, because tmux doesn't answer, say: the queue tries again after 30 s), and typed in once the agent's turn ends (status `idle`), one queued prompt per turn, next first (after a prompt that started no turn in a Claude agent, or in a tool whose turns the deck can't see, the next one goes after 1 minute); `front` puts it before the prompts queued earlier. An agent waiting on a question or permission holds its queue: nothing is answered for you, and the queue goes on after the turn your answer finishes. While the computer is busy, the CPU guard holds every queue (`cpu` in `GET /admin/v1/system`); a prompt to an idle agent with nothing queued still goes in at once, unless it comes from an MCP client (`mcp:<token>`): that one waits in the queue too. At most 20 queued per agent (`409` beyond); kept across restarts (`prompt-queue.json`); `409` for an agent that has exited. `type`: `204`, typed in now even while the agent works, so the tool's own queue holds it, as when you type ahead in its chat (Claude Code reads it at its next step, during the current turn); the deck's queue doesn't list it. `409` while the agent waits on a question (the text would answer it), is starting or has exited. Agents the deck can't see the status of (Codex, Gemini or a shell started here) take it at any time, in every mode. `422` for a session started by hand in another terminal or in the Codex app: nothing can type into another app's terminal. `409` when another action held the agent past the wait (10 s from a board, Telegram, another machine or MCP), in every mode but `queue`, where only a prompt that would go in at once waits for the agent: one that is kept is queued at once, whatever holds the agent. `404` unknown agent |
 | GET | `/v1/agents/{id}/queue` | – | `200` `{"queue": [{"id", "text", "by", "queuedAt"}]}`: the prompts queued for the agent, next first; `by` is who queued it (`mcp:<token>`, or `mcp:<token>/<agent id>` when the deck could tell which agent sent it over `agentctl mcp` ([mcp.md](mcp.md#which-agent-sent-a-call)), a device's name, `web` or `local`). `404` unknown agent |
 | POST | `/v1/agents/{id}/queue/{qid}/cancel` | – | `204`: takes a queued prompt back before it is typed in. `404` when it was sent or cancelled already |
 | POST | `/v1/agents/{id}/focus` | – | `204` — brings the agent's terminal to the front on the Mac (iTerm tab / overlay) |
-| POST | `/v1/agents/{id}/interrupt` | – | `204` — sends Esc to the agent (stops the current turn) |
-| POST | `/v1/agents/{id}/dismiss` | – | `204` — stops the agent if still running and removes it from the fleet |
+| POST | `/v1/agents/{id}/interrupt` | – | `204` — sends Esc to the agent (stops the current turn); `409` when another action (a prompt being typed, a restart) held the agent until the wait gave up (10 s from a board, Telegram, another machine or MCP) |
+| POST | `/v1/agents/{id}/dismiss` | – | `204` — stops the agent if still running and removes it from the fleet; `409` when another action held the agent past the wait (10 s from a board, Telegram, another machine or MCP) |
 | POST | `/v1/agents/{id}/move` | `{"slot": 9}` | `204` — puts the agent at board position 0..255; free positions are fine (the board can have gaps), and an agent already there swaps into the mover's old position. Used by drag-and-drop on the web and the panel |
 | POST | `/v1/agents/{id}/attention` | `{"slot": 3}` | `204`: moves the agent to spot 1..16 of the ["Needs you" grid](#the-needs-you-grid); an agent already there swaps into the mover's old spot (or waits for a spot, when the mover had none). The new spot is also the one it gets back when it returns. `409` when the agent isn't on the grid. Used by drag-and-drop on the web's "Needs you" screen |
 | GET | `/v1/live` | – | `200` `{"sessions": [{"sessionId", "title", "cwd", "folder", "started", "onBoard", "background"}]}` — active Claude sessions on this machine that agentctl didn't start: in terminals, or in the background (`claude --bg`, the Claude desktop app) |
@@ -48,23 +63,29 @@ side to update (not for `hook`, `statusline`, `mcp` and completion, which other 
 | GET | `/v1/hats` | – | `200` `{"shapes": […], "colors": […], "overrides": {"<folder>": {"shape", "color"}}}` |
 | POST | `/v1/hats` | `{"folder": "/Users/sam/dev/app", "shape", "color"}` or `{"folder", "auto": true}` | `204` — the same, by folder |
 | POST | `/v1/live/{session}/add` | `{"slot": 9}` (optional) | `204` — puts that session on the deck, watched (`external: true`, `tool: "claude"`): status, context, cost and subagents from its transcript; answer, interrupt and resume return an error; dismiss takes it off the deck. It stays added: it comes back whenever it runs |
-| POST | `/v1/restore` | `{"ids": ["k3f9a2"]}` (optional) | `200` `{"results": [{"id", "title", "action": "resumed\|relaunched\|removed\|failed", "error"}]}`: brings back the listed agents with `lost: true`, or every one when `ids` is missing or empty: Claude agents on their own conversation, other tools fresh in their folder, each in its old slot. A listed id that isn't lost comes back `failed` with the reason |
-| POST | `/v1/stash` | `{"all": true}`, `{"ids": ["k3f9a2", …]}` or `{"ids": []}` | `204`: the magic trick ([features](features.md#magic-trick)), from its receiver: take the agents the giver shows (`all`, at most 16) or these, or give them back (`[]`; this computer may give them back too). While taken, the giver leaves them out of its state; every other screen is unchanged. Given back by itself 30 s after the receiver goes quiet (it repeats itself every 5 s). `409` when the trick is off, `403` from a device that isn't its receiver |
+| POST | `/v1/restore` | `{"ids": ["k3f9a2"]}` (optional) | `200` `{"results": [{"id", "title", "action": "resumed\|relaunched\|removed\|failed", "error"}]}`: brings back the listed agents with `lost: true`, or every one when `ids` is missing or empty: Claude agents on their own conversation, other tools fresh in their folder, each in its old slot. A listed id that isn't lost comes back `failed` with the reason. A body over 16 KB is refused with `400` and restores nothing, from a board too |
+| POST | `/v1/stash` | `{"all": true}`, `{"ids": ["k3f9a2", …]}` or `{"ids": []}` | `204`: the magic trick ([features](features.md#magic-trick)), from its receiver: take the agents the giver shows (`all`, at most 16) or these, or give them back (`[]`; this computer, on the unix socket, may give them back too, whatever a device is called). While taken, the giver leaves them out of its state; every other screen is unchanged. Given back by itself 30 s after the receiver goes quiet (it repeats itself every 5 s). `409` when the trick is off, `403` from a device that isn't its receiver |
 | POST | `/v1/magic/view` | `{"ids": ["k3f9a2", …]}` | `204`: from the magic trick's giver, the agents it shows now, in order (at most 16): what the next take takes. From anyone else it is ignored |
 | POST | `/v1/order` | `{"ids": ["k3f9a2", "h0m3l4", …]}` | `204` — compacts: puts those agents in slots 0..n-1 in that order (others keep their order after them) |
-| POST | `/v1/agents/{id}/resume` | – | `204` — restarts an exited Claude agent (`resumable: true`) on its previous conversation, same slot |
+| POST | `/v1/agents/{id}/resume` | – | `204` — restarts an exited Claude agent (`resumable: true`) on its previous conversation, same slot; `409` when another action held the agent past the wait (10 s from a board, Telegram, another machine or MCP) |
 | POST | `/v1/agents/{id}/pet/hatch` | – | `204`: hatches the agent's pet egg that is ready (`pet.ready`), once someone has seen it: the web does this when you open the agent or its pet. It gets its name, level and mystery hat, and every screen sees it. `409` when the egg isn't ready, has hatched already, or Agent pets is off; `404` unknown agent |
 | GET | `/v1/accounts` | – | `200` `{"accounts": [{"name": "work", "color": "yellow", "default": true}]}` — the Claude accounts agents can run in (`config.json` `"accounts"`); empty while only one is set up |
 | GET | `/v1/machines` | – | `200` `{"machines": [{"name": "attic", "reachable": true, "rttMs": 38, "version": "0.6.0", "waiting": 0}]}`: the other machines of a multi-node workspace ([Machines](#machines-multi-node)); one that can't be reached has `"reachable": false` and `"awaySince"` (and `"oneWay": true` when it reaches this machine but this machine can't reach it), and screens call it "out of reach". `waiting` is how many calls wait in this machine's outbox for it. Empty without a workspace. `/v1/events` sends `event: machines` with the same body when one changes |
 | GET | `/v1/links` | – | `200` `{"links": [["k3f9a2", "m7q2xd"]]}`: the links between agents, the agent map's lines ([Links between agents](#links-between-agents)). A link is a pair of ids, the smaller first, with no direction: the map draws it from the tile higher on the map. Empty when there are none |
-| PUT | `/v1/links/{a}/{b}` | – | `204`: links agents `a` and `b` (either order; `204` too when they were linked already). `400` for the same id twice or an id that isn't shaped like one, `404` when either isn't on the deck, `403` when the caller may not ([who may change what](#links-between-agents)), `409` at 2000 links. Admin scope |
-| DELETE | `/v1/links/{a}/{b}` | – | `204`: removes the link. `404` when they aren't linked, `403` when the caller may not. Admin scope |
-| GET | `/v1/map` | – | `200` `{"zoom": 1, "center": {"x", "y"}, "nodes": [{"id", "x", "y"}], "lines": [["k3f9a2", "m7q2xd"]], "traffic": [{"from", "to", "count1h", "last"}]}`: the [agent map](#the-agent-map) of the agents the caller sees: each tile's top-left corner in map units (a tile is 120 square), a line per link between two of them, and the traffic pairs. Agents new to the map get their spots in this read (saved). Web only: boards don't draw the map |
+| PUT | `/v1/links/{a}/{b}` | – | `204`: links agents `a` and `b` (either order; `204` too when they were linked already). `400` for the same id twice or an id that isn't shaped like one, `404` when either isn't on the deck, `403` when the caller may not ([who may change what](#links-between-agents)), `409` at 2000 links. Admin scope. Web only: boards read the links (`GetLinks`) and don't change them |
+| DELETE | `/v1/links/{a}/{b}` | – | `204`: removes the link. `404` when they aren't linked, `403` when the caller may not. Admin scope. Web only |
+| GET | `/v1/map` | – | `200` `{"zoom": 1, "center": {"x", "y"}, "nodes": [{"id", "x", "y"}], "lines": [["k3f9a2", "m7q2xd"]], "traffic": [{"from", "to", "count1h", "last"}]}`: the [agent map](#the-agent-map) of the agents the caller sees: each tile's top-left corner in map units (a tile is 120 square), a line per link between two of them, and the traffic pairs. A read never changes anything: an agent gets its spot when it joins the deck, and one that just joined shows where it will go. Web only: boards don't draw the map |
 | PUT | `/v1/map/positions` | `{"nodes": {"k3f9a2": {"x": 228, "y": -36}}}`, `{"zoom": 0.8, "center": {"x", "y"}}`, `{"arrange": true}` or `{"arrange": true, "all": true}`, any of them together | `204`: tiles dragged to new spots (on the grid, kept where you put them), where the map opens, or Tidy up (`arrange`: every tile nobody dragged goes back in order by project; with `all`, every tile). `400` for a spot more than 1,000,000 from the centre, a zoom outside 0.125 to 8 or more than 1000 tiles at once. Act scope. Web only |
-| PUT | `/v1/agents/{id}/rank` | `{"rank": 70}` | `204`: sets the agent's rank, 0 to 100. It stays while the agent is stopped and goes when it is removed. `400` out of range, `403` when the caller may not, `404` unknown agent. Admin scope |
-| PUT | `/v1/agents/{id}/project` | `{"project": "checkout"}` | `204`: sets the agent's project (its id or name, any case), whatever its folder; `""` is no project, `null` goes back to the project of its folder. `400` for an unknown project, `403` when the caller may not, `404` unknown agent. Admin scope |
+| PUT | `/v1/agents/{id}/rank` | `{"rank": 70}` | `204`: sets the agent's rank, 0 to 100. It stays while the agent is stopped and goes when it is removed. `400` out of range, `403` when the caller may not, `404` unknown agent. Admin scope. Web only: boards show each agent's rank and don't change it |
+| PUT | `/v1/agents/{id}/project` | `{"project": "checkout"}` | `204`: sets the agent's project (its id or name, any case), whatever its folder; `""` is no project, `null` goes back to the project of its folder. `400` for an unknown project, `403` when the caller may not, `404` unknown agent. Admin scope. Web only: boards show each agent's project and don't change it |
 | POST | `/v1/agents/{id}/handoff` | `{"account": "personal"}` | `200` `{"id": "k3f9a2"}` — continues a Claude session in another account, for when one runs out of usage: its transcript is copied into that account's folder and Claude resumes it there. An agent the deck started stops and comes back in the same slot (same `id`); a watched session keeps running in its own terminal and the copy starts as a new agent (its `id`) |
 | GET | `/v1/firmware/{board}/{version}` | – | `200` the app image (`application/octet-stream`, `ETag` and `X-Firmware-SHA256` its SHA-256); `206` for a `Range` request. **Network listener only, Deck Link boards only**: the board's certificate must belong to a board whose type runs that board's firmware (`403` otherwise), `503` while the service has no firmware catalog, `404` for a version it doesn't have. Every request is audited. A board fetches it after the deck's `FirmwareOffer` ([link/protocol.md](link/protocol.md#firmware-updates-over-wi-fi)); it is board management, not a command, so it has no Deck Link command of its own |
+
+Every row has a Deck Link command ([link/protocol.md](link/protocol.md)), except the rows marked
+**Web only**: links, ranks, projects and the agent map are changed on the web API (and the MCP
+tools, which call it) only. Boards read the links and each agent's rank and project, and don't draw
+the map. `GET /v1/events` is Deck Link's `Subscribe`, and a board gets its firmware file after the
+deck's `FirmwareOffer`. A test checks this table against Deck Link, for every method.
 
 Errors are `{"error": "message"}` with a 4xx/5xx status.
 
@@ -74,7 +95,8 @@ Errors are `{"error": "message"}` with a 4xx/5xx status.
 event after every change (debounced ~150 ms), and a `: ping` comment every 15 s.
 It also sends `event: machines` when a machine's state changes (multi-node),
 `event: traffic` for each call aimed at an agent (see [Traffic](#traffic)), and `event: map` with
-the body of `GET /v1/map` when the links or the map's positions change.
+the body of `GET /v1/map` when the links or the map's positions change (an agent that joins the
+deck gets its spot then).
 
 ```
 event: traffic
@@ -153,10 +175,11 @@ each message between two agents. The server keeps where the tiles sit; the page 
   broken file is kept as `positions.json.bad-<unix time>` and the map starts again.
 - **The first time**, every agent is laid out by project: a cluster per project, up to four
   columns, in project name order, then the agents with no project.
-- **After that, a read only adds**: an agent with no spot gets the free cell nearest its project's
-  tiles (past the right end of the map for the first of its project). A tile moves by itself only
-  when its agent's project changes, dragged or not: it goes next to its new project. A read never
-  removes a spot; an agent's spot goes when the agent is removed from the deck. Links and ranks
+- **After that, the deck only adds**: an agent that joins the deck gets the free cell nearest its
+  project's tiles (past the right end of the map for the first of its project), saved then, and
+  open maps get `event: map`. A tile moves by itself only when its agent's project changes, dragged
+  or not: it goes next to its new project. Reading the map (`GET /v1/map`) never writes
+  `positions.json`. An agent's spot goes when the agent is removed from the deck. Links and ranks
   never move a tile.
 - **Tidy up** puts every tile you didn't drag back in order; **Re-arrange all** moves every tile.
 - **From the older map:** when `positions.json` doesn't exist yet, the `Desk` view of
@@ -207,8 +230,9 @@ each message between two agents. The server keeps where the tiles sit; the page 
   "reachable": true,              // false: its machine is out of reach, this is its last known state (show it grey);
                                   // always true for this machine's own agents
   "stuck": false,                 // working or waiting with no status change for "stuck after" (30 min by
-                                  // default; stuckAfterMinutes in /admin/v1/settings). Another machine's agent
-                                  // comes with its own machine's answer
+                                  // default; stuckAfterMinutes in /admin/v1/settings). Never for a tool whose
+                                  // turns the deck can't see (Codex or a shell it started in tmux: "running"
+                                  // until it exits). Another machine's agent comes with its own machine's answer
   "rank": 50,                     // 0 to 100, 50 until it is set (PUT /v1/agents/{id}/rank): the hierarchy
                                   // and who may change what; see Links between agents
   "waiting": null,                // Prompt, only when status == "waiting"
@@ -414,19 +438,67 @@ agent's spot in `attentionSlot`, so every screen shows the same agents in the sa
 
 **The CA.** On first start the daemon creates its own certificate authority: `ca.pem` in the data
 folder (public), its EC P-256 key in the macOS Keychain (`dev.agents-deck`, item `ca-key`; a 0600 file
-under `keys/` on Linux and Windows). It signs the network listener's certificate (`server-cert.pem`,
+under `keys/` on Linux and Windows). A deck whose data folder isn't the usual one (a test or demo deck)
+adds `@` and a hash of the folder's path to its Keychain item names (`ca-key@1a2b3c4d5e6f`), so it never
+reads or replaces the usual deck's keys. It signs the network listener's certificate (`server-cert.pem`,
 reissued when the Mac's names or addresses change) and every device's certificate.
 
 **The listener** (`:7341`) accepts TLS 1.3 only. A connection may come without a client certificate,
-but then the only thing it can do is pair. With one, the certificate must chain to the deck's CA and
-belong to an active device in `devices.json`; a revoked device fails the handshake.
+but then it can only pair (`POST /v1/pair`) or join a workspace with a join code (`GET /node/v1/ca`,
+`POST /node/v1/join`, see [Machines](#machines-multi-node)). With one, the certificate must chain to
+the deck's CA and belong to an active device in `devices.json`; a revoked device fails the handshake.
+
+**Revoking takes effect at once, on open connections too.** When you revoke or remove a device, or
+give it a lower scope:
+
+- a new connection with its certificate fails the handshake (revoked or removed);
+- on a connection it keeps open, its next request is refused: `401` (`403` on `/node/v1`), or `403`
+  beyond its new scope;
+- a response still under way, such as a `GET /v1/events` stream or a long `/node/v1` call, ends within
+  1 second, and its connection is closed, so no more of the deck's state goes out on it. The deck
+  checks each request under way against `devices.json` every second. A lower scope ends a request
+  that started with the higher one, even one the new scope would allow: the device connects again
+  with the scope it has now. A higher scope ends nothing;
+- a board's Deck Link session over Wi-Fi follows `devices.json` on its own, every 2 seconds: revoked,
+  removed or paired again, the session ends; a new scope takes effect on the open session (a new
+  `Welcome`).
+
+**A broken `config.json` never opens more.** When `config.json` is there but can't be read, doesn't
+parse, has a value of the wrong type or isn't a JSON object (an empty file and `null` too), or is a link
+to a file that isn't there, the deck doesn't fall back to its defaults, some of which are wider than what
+the owner set. It starts closed: the dashboard on `127.0.0.1` and the unix socket only, with no network
+listener (no paired devices or other machines over the network) and no Codex, Orca, herdr or cmux
+watchers. Nothing is half read: every other setting (restore, sessions, accounts, hats, pets, serial
+ports) is at its default, so lost agents are not started again by themselves and no session joins by
+itself. Nothing writes over the file: Settings, `agentctl set` and the other edits are refused, and so
+are they when the file breaks while the deck runs, though the deck stays open until it restarts. The
+log, the dashboard (`configProblem` in `/admin/v1/system` and `/admin/v1/settings`, and the Agents page),
+`agentctl status` and `agentctl doctor` say what to fix. Fix the file, then restart the service: the
+deck stays closed until it restarts, even if the file is fixed while it runs. While it is closed, agents
+on a tmux server the file names (`tmuxSocket`) show as gone, and agents start without the file's
+`claudeArgs`.
+
+The Telegram bridge and Bluetooth boards have their own files (`telegram.json` and its tokens, and
+`devices.json`) and aren't governed by `config.json`: a bot set up there keeps taking prompts, and a
+board added over Bluetooth stays linked with its scope, while the deck is closed, as with a good file.
+
+A test deck (its own `AGENTSTERM_HOME`) with a broken `config.json` doesn't start, and no `agentctl`
+command but `status` and `doctor` runs on it: it can't tell which tmux server and dashboard port are its
+own, and the defaults belong to the real deck. `AGENTSTERM_TMUX_SOCKET` and
+`AGENTSTERM_LOCAL_ADDR=127.0.0.1:<port>` name both and let it start, closed. The port is a number from
+1024 to 65535 and not 7340, the real deck's. A missing `config.json` is
+the first run, with the defaults.
 
 **Secrets in prompts.** A key pasted into a prompt stays out of everything the deck sends. Where the
 deck stores an agent's text (`lastPrompt`, `lastAnswer`, `aiTitle`, `activity.detail`, the `waiting`
 prompt, subagent tasks) it replaces each secret it recognises with `[redacted:<kind>]`: keys with a
 known shape (Anthropic, OpenAI, GitHub, Slack, AWS, Google, Stripe, Paddle, `adk_` tokens, JSON Web
-Tokens, private key blocks), the value after `Bearer`, after a password, token, secret or API key name
-(`API_KEY=…`), a password in a URL, and any other long run of letters and digits that looks random.
+Tokens, private key blocks: PEM and PGP, in any case, up to their END line or to the end of the text
+when it has none), the value after `Bearer`, the value after `Authorization: Basic` (unless it is a
+plain word), any `Basic` or `Basic:` followed by a base64 `user:password` (printable text, with a user
+of 2 characters or more, or no user and a password of 8 or more), the value after a password, token,
+secret or API key name (`API_KEY=…`, `"password" => "…"`), a password in a URL, and any other long run
+of letters and digits that looks random.
 So `/v1`, the dashboard, MCP, Deck Link and the saved state only hold the redacted text. A queued
 prompt is listed redacted and typed into the agent as it was sent. Sessions the deck didn't start are
 read the same way: their titles in `/v1/live` and MCP `list_sessions`, and the titles and last prompts
@@ -437,10 +509,14 @@ in `agentctl sessions`.
 | scope | may |
 |---|---|
 | `view` | `GET /v1/state`, `/v1/events`, `/v1/hats`, `/v1/accounts`, `/v1/agents/{id}/queue` |
-| `act` | also answer, send and queue prompts (and cancel queued ones), focus, interrupt, move, order, hats |
+| `act` | also answer, send and queue prompts (and cancel queued ones), focus, interrupt, move (on the deck and on the Needs you screen), order, map positions, hats, hatch a pet, the magic trick (take, view) |
 | `admin` | also dismiss, resume, hand over to another account, restore, `GET /v1/live`, add a live session, change links, ranks and projects |
 
-A request beyond the device's scope gets `403` with the command that would raise it.
+A change that isn't listed here (a new or unknown path) needs `admin`. Only `GET` is a read: `HEAD`,
+`OPTIONS` and any other method need `admin` too. A request beyond the device's
+scope gets `403` with the command that would raise it. The refusal is also written to the audit log,
+reads included, with the caller's name: on the network listener and for a request that comes through
+Deck Link, MCP, Telegram or another machine alike (`"status": 403, "detail": "refused: view, needs act"`).
 
 **Boards on USB.** The daemon opens only the serial ports you registered (`agentctl link add`). A new
 board that says `Hello` on one of them is approved at once with scope `act`: plugging a board into
@@ -451,6 +527,18 @@ given by hand (`agentctl devices scope`). It never happens over Wi-Fi, on the ne
 with `agentctl devices auto-approve usb off` (new boards then wait for `agentctl devices approve`), or
 give new boards `view` with `--scope view`; the setting lives next to `devices.json`
 (`devices-settings.json`) and `agentctl devices` shows it.
+
+**A device file the deck can't read.** When `devices.json`, `devices-settings.json` or
+`mcp-tokens.json` can't be read, is cut short, or has even one field of the wrong type, the whole file
+is set aside as `<name>.bad-<unix time>` (0600) and the deck starts without it. It is never read as
+empty and then overwritten. Until you repair the file and put it back, or remove it:
+
+- with `devices.json` set aside, every device is unpaired: their certificates are refused, and a
+  revoked board looks new;
+- with `mcp-tokens.json` set aside, every MCP token stops working.
+
+A broken file never widens access. When either device file is set aside, USB auto-approve is turned
+off and saved off, until you turn it on again with `agentctl devices auto-approve usb on`.
 
 **Boards on Wi-Fi.** A Deck Link board is paired over USB serial (or over Bluetooth, below): once it is approved, it sends a
 certificate request for a key it made on the chip, and the deck signs it and records it on the board's
@@ -576,6 +664,17 @@ image file from the Mac (`POST /local/link/firmware` on the unix socket, audited
   EC P-256 or P-384 key and sends `POST /v1/pair {"code", "csr"}` (the CSR in PEM) without a client
   certificate; the answer is `{"name", "cert", "ca"}`. Its private key never leaves it.
 
+The scope: `agentctl pair` gives `act` unless you pass `--scope`; a code made in Settings (`POST
+/admin/v1/pair` without `scope`) gives `view`.
+
+A device's name is lowercase letters, digits and dashes, up to 32. `local`, `web` and `telegram` are
+kept for the deck itself (this computer, the dashboard and the Telegram bridges, as callers in the
+audit log), so pairing and joining refuse them, as they refuse any `mcp:` name. A board names itself
+from its type and id in Deck Link `Hello`; one that would get a kept name gets `board-` in front
+(`board-local`). A device or machine saved under one of them before keeps working, with no more than
+its scope: `agentctl devices` and the log say to pair or join it again under another name. A machine
+called one of them can't invite or join.
+
 Pairing a name again replaces its certificate. `agentctl devices` lists everything paired, and how
 each board is connected right now (USB, Wi-Fi or Bluetooth);
 `agentctl devices revoke|approve|remove <name>` and `agentctl devices scope <name> <scope>` manage them.
@@ -584,7 +683,16 @@ each board is connected right now (USB, Wi-Fi or Bluetooth);
 `{"time", "device", "action": "POST /v1/agents/k3f9a2/answer", "status": 204}`; firmware downloads
 (`GET /v1/firmware/…`) are recorded too, with the byte range in `detail`; the web dashboard is
 `web`, the unix socket `local`, an MCP token `mcp:<name>` (and `"action": "start agent"` for MCP's
-`start_agent`).
+`start_agent`). Every refusal from a known caller is recorded too, reads included: a request beyond the caller's scope
+(`"status": 403, "detail": "refused: view, needs act"`), an MCP tool that needs admin called with a
+smaller token (`"action": "mcp start_agent"`), and a paired device that isn't a machine calling
+`/node/v1` (`"detail": "refused: only machines may call /node/v1"`). The device is named as in the
+caller's other lines: `mcp:<name>/<agent id>` for a token bound to an agent. Each of `device`, `action`
+and `detail` keeps at most 512 bytes; a longer one (a path a caller made up) is cut and ends with
+`[cut: <length> bytes]`, so a line stays a few KB at most, even after escaping. A request without a
+device certificate names no caller and writes no line, with one exception: a machine join with an
+expired, used or wrong code (`POST /node/v1/join`) writes `"action": "join"`, `"status": 401`, under the
+name the caller sent.
 
 ### Machines (multi-node)
 
@@ -607,15 +715,23 @@ on `127.0.0.1`, and `/admin/v1` and MCP are never on the network.
 
 Each machine keeps the other in `machines.json` (0600): its address, its CA (the listener is checked
 against it, not against its host name) and the certificate and key this machine holds there. Machine
-names are the host name, or `machineName` in `config.json` (lowercase letters, digits and dashes).
+names are the host name, or `machineName` in `config.json` (lowercase letters, digits and dashes;
+not `local`, `web` or `telegram`, which a join refuses). A `machines.json`, `outbox-seen/` or
+`remote-agents/` file that doesn't parse is set aside (`.bad-<time>`) and the machine starts without
+it; one that can't be read for a moment (too many open files, say) stays as it is: the workspace keeps
+the machines it last read, nothing is saved over the file, and no call from another machine runs until
+the keys of the calls that ran can be read again.
 
 **Scope.** A machine that joins gets one scope on the other, `admin` for now (start, stop and move
 agents), and is checked against it on `/v1` like any device. It comes from one setting in the code
-(`devices.NodeJoinScope`).
+(`devices.NodeJoinScope`). A call a machine sends for someone else holds that caller's scope, never
+more than the machine's own (see "Acting on another machine's agent").
 
 **Removing.** `agentctl machines remove <name>` forgets a machine and tells it (`POST
 /node/v1/leave`) when it can be reached, so it forgets this one too; `agentctl machines leave` does
-that for every machine. A removed machine's next request fails the TLS check. Joins and removals
+that for every machine. A removed machine's next connection fails the TLS check, a request on a
+connection it keeps open gets `403`, and a call under way ends within 1 second (see "Revoking takes
+effect at once" above). Joins and removals
 are in `audit.log` (`"action": "join"`, `"remove"`).
 
 | method | path | who | what |
@@ -626,8 +742,8 @@ are in `audit.log` (`"action": "join"`, `"remove"`).
 | GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint"}` |
 | POST | `/node/v1/leave` | nodes | the caller forgot this machine; it is forgotten here too |
 | POST | `/node/v1/index` | nodes | `{"epoch", "from", "seq", "full", "agents", "removed"}`: the sender's agents (see "Every agent, every machine"); answers `{"epoch", "seq"}`, the seq this machine has |
-| POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs once however it came |
-| POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (its scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}` |
+| POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "scope", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs at most once however it came. `503` when this machine can't read or keep the keys now: the call didn't run, and the sender keeps it in its outbox; `403` when the sending machine was removed or revoked here |
+| POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch (and a batch still under way when the machine is removed or revoked is cut within a second, see Revoking) |
 
 **The link.** Every machine keeps a connection to every other one: it dials the other's listener
 (the address in `machines.json`, the other's CA pinned, its own node certificate), sends a heartbeat
@@ -642,8 +758,11 @@ a machine waits for the link: its own agents, screens and API go on as before.
 **The outbox.** A call for another machine waits on disk (`outbox/<machine>/` in the data folder, in
 order, a key each) until that machine is reachable, then goes out, oldest first, in batches of 50 over
 `POST /node/v1/outbox`. Calls survive a restart; a call can be taken back until it goes. The other
-machine runs each call once: it keeps the keys it ran (and their answers) for 7 days, so a call sent
-again after a dropped connection gets its first answer. Answers are kept for their caller for a day.
+machine runs each call at most once: it keeps a call's key on disk before the call runs and its
+answer after (for 7 days), so a call sent again after a dropped connection gets its first answer. A
+call that machine was running when it stopped is not run again: its answer is `409` "<machine>
+stopped while it ran this call, so it may have run: it was not run again". Answers are kept for their
+caller for a day.
 
 **Every agent, every machine.** Each machine is the only writer of its own agents' records and sends
 them to the others over its own connection (`POST /node/v1/index`): the full set first, then what
@@ -660,14 +779,28 @@ last known state. `agentctl ls` gets a MACHINE column once another machine has j
 **Acting on another machine's agent.** Every `/v1/agents/<id>@<tag>/…` call (answer, prompt and the
 queue, interrupt, stop, rename; reading its queue too) is checked against the caller's scope on this
 machine, then sent to the machine that runs the agent as the same call on its own id, over this
-machine's connection (`POST /node/v1/act`). There it runs with that machine's normal checks, against
-the scope this machine has there, and the answer comes back as if the agent were here: the same
-status codes and errors (`409` for an answer to a question that has moved on). When that machine is
+machine's connection (`POST /node/v1/act`), with who asked and the scope they hold here. There it runs
+with that machine's normal checks, against the caller's scope (at most the scope this machine has
+there; a machine older than 0.8.0 sends none, and its calls hold `act`): a token that may only act
+here may only act there, and a `403` there says who asked (`mcp:planner@studio may act, this needs
+admin`). When the reason is the machine, not who asked, the `403` says so and what to do: a machine
+older than 0.8.0 is told to update agents deck there, and a machine whose own scope is too low is told
+`agentctl devices scope <machine> admin`. The answer comes back as if the agent were here: the same status codes and errors (`409` for
+an answer to a question that has moved on). A rank or project change runs the edit rule here, where
+the calling agent is known, before it is sent. When that machine is
 out of reach, the call waits in this machine's outbox and the caller gets `202 {"waiting": "<machine>",
-"position": 2, "key": "…"}`; it goes out in order when the machine is back, and its answer is kept
+"position": 2, "key": "…"}` (an MCP tool says `waiting: <machine> is out of reach, …`, never that it
+was done); it goes out in order when the machine is back, and its answer is kept
 under its key (`agentctl machines waiting` lists waiting calls and recent answers; `agentctl machines
 cancel <key>` takes one back before it goes). Reading (`GET`) never waits: `503` while the machine is
 out of reach. Both machines' audit logs record the call and who asked (`<caller>@<machine>`).
+Only an id the deck makes and one of the API's calls for an agent are sent, without a query (no call
+for an agent reads one): a path with a `?`, `#`, `%`, `..` or an empty part in it, or any other route,
+gets `400 {"error": "bad path"}` and a forward line here (`"detail": "not sent: not a call for an
+agent"`), and nothing goes to the other machine. The other machine reads what it gets with the same
+rule, for one of its own agents (no tag: a call never goes on to a third machine): anything else gets
+`400 {"error": "bad path"}` there, with a line (`"detail": "not run: not a call for an agent"`), and
+does not run.
 
 **State and events.** `GET /v1/machines` says, per machine, whether it is `reachable` (with `rttMs`),
 since when it isn't (`awaySince`), its version and how many calls wait for it; `/v1/events` sends
@@ -696,7 +829,7 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 
 | method | admin path | body | result |
 |---|---|---|---|
-| GET | `/admin/v1/system` | – | `{"version", "platform", "install", "started", "boards": {"online", "total", "pending"}, "ports": {"new"}, "update": {"state", "version"}, "firmware_updates", "cpu"}`: the tray app's status line. `cpu` is the CPU guard, absent while it is off: `{"available", "why", "percent", "busy", "since", "limit", "limitFrom", "block", "until", "next", "by", "setAt", "scheduled", "for", "hold", "held", "released", "peak": {"percent", "at"}, "slowed", "slowedByYou"}`. `limit` is the limit in use now and `limitFrom` where it comes from: `limit` (the plain limit), `schedule` (a block of the schedule, named in `block`, `"Mon 09:00-18:00"`) or `override` (a limit picked by hand, by `by` at `setAt`); `until` is when it next changes by itself and `next` the limit then (both absent when it doesn't); `scheduled` while the schedule is on. `percent` is the whole computer's CPU over the last minute (100: every core busy); `busy` once the average over `for` is over `limit`, until the last minute's average is 10 points under it; `since` is when the CPU went over; `hold` while queued prompts are held (starting agents never is) (busy, Hold on, not released); `held` the queued prompts waiting for it; `released` after Send them now, until the computer is calm; `peak` the busiest minute today; `slowed` the ids of the agents in background mode (`[]` for none), `slowedByYou` those of them slowed with Slow it rather than by the guard. `available` is false, with `why`, where the CPU can't be read: the guard then never holds anything |
+| GET | `/admin/v1/system` | – | `{"version", "platform", "install", "started", "boards": {"online", "total", "pending"}, "ports": {"new"}, "update": {"state", "version"}, "firmware_updates", "cpu", "configProblem", "tmuxProblem"}`: the tray app's status line. `tmuxProblem` is there once tmux, which runs the agents, hasn't answered the deck for 30 seconds or more (`"tmux not answering for 3 minutes: ..."`): meanwhile agents keep the status they last had and nothing is typed into them; `agentctl doctor` warns about it too. It goes away when tmux answers. `cpu` is the CPU guard, absent while it is off: `{"available", "why", "percent", "busy", "since", "limit", "limitFrom", "block", "until", "next", "by", "setAt", "scheduled", "for", "hold", "held", "released", "peak": {"percent", "at"}, "slowed", "slowedByYou"}`. `limit` is the limit in use now and `limitFrom` where it comes from: `limit` (the plain limit), `schedule` (a block of the schedule, named in `block`, `"Mon 09:00-18:00"`) or `override` (a limit picked by hand, by `by` at `setAt`); `until` is when it next changes by itself and `next` the limit then (both absent when it doesn't); `scheduled` while the schedule is on. `percent` is the whole computer's CPU over the last minute (100: every core busy); `busy` once the average over `for` is over `limit`, until the last minute's average is 10 points under it; `since` is when the CPU went over; `hold` while queued prompts are held (starting agents never is) (busy, Hold on, not released); `held` the queued prompts waiting for it; `released` after Send them now, until the computer is calm; `peak` the busiest minute today; `slowed` the ids of the agents in background mode (`[]` for none), `slowedByYou` those of them slowed with Slow it rather than by the guard. `available` is false, with `why`, where the CPU can't be read: the guard then never holds anything |
 | GET | `/admin/v1/settings` | – | every setting as one document: `startAtLogin` (`null` where there is none), `trayAtLogin` (Linux, when the tray app is installed), `notifications` (`off`, `attention`, `finished`), `sound`, `restore` (`ask`, `auto`), `updates` (`notify`, `auto`, `off`), `usageEverySession` (off by default: with it on, the deck's status line is in every Claude account's own `settings.json`, so sessions started outside the deck report their usage limits too; the status line it replaced is kept and still runs, and turning it off puts it back; a `settings.json` that changed can't be read is left alone and named in `message`), `pets` (Agent pets, on unless turned off), `stuckAfterMinutes` (an agent working or waiting with no status change for this long is `stuck`; default 30, 5 to 1440, or 0 for never), `countMessages` (count messages between Claude sessions as traffic; default true), `network`, `networkRunning`, `wifi.ssid`, `cli`, `cpuGuard` (`{"on", "limit", "for", "hold", "slow", "schedule", "override"}`, default `{"on": true, "limit": 80, "for": "2m", "hold": true, "slow": true, "schedule": {"on": false, "blocks": []}}`; `limit` 60 to 95, `for` `1m`, `2m` or `5m`; `slow`: while busy, the heaviest agent goes in background mode, macOS only; see `/admin/v1/cpu/slow/{id}`. `schedule.blocks` (at most 50) are `{"days": ["mon", …, "sun"], "from": "09:00", "to": "18:00", "limit": 60}`: other limits for parts of the week, on the computer's local clock, repeating every week; times on the half hour (`to` may be `"24:00"`), a `to` before `from` runs past midnight, limits 60 to 95 in fives, no two blocks covering the same time; `limit` is the limit for the rest of the week. `override` is `{"limit", "until", "by", "at"}`: a limit picked by hand, in use until `until`, then the schedule again; absent when there is none. The limit in use: an override not over yet, else the block covering now, else `limit`; looked at every minute) |
 | PATCH | `/admin/v1/settings` | any of those keys; `"wifi": {"ssid", "password", "send"}` or `{"forget": true}`; `cpuGuard` with only the keys that change | `{"settings", "message", "restartNeeded", "sent"}`. A new `cpuGuard` applies at once. With the schedule on, `cpuGuard.limit` alone is a limit picked by hand (an override by `Settings` until the schedule's next change); with `schedule` in the same patch it is the limit for the rest of the week. `"override": {"limit", "until", "by"}` picks one directly (`until` at most a week ahead; without it, the schedule's next change, or the plain limit while the schedule is off); `"override": null` is Back to schedule; turning the schedule off ends an override. A refused schedule answers `400` with what is wrong, naming the blocks that overlap. The Wi-Fi password goes to the OS secret store and to boards on USB or Bluetooth; it is never returned, logged or audited. Start at login registers or removes the service (and the Linux tray app's autostart entry) after answering, since that restarts or stops the service |
 | POST | `/admin/v1/restart` | – | `202`: restarts the service through what starts it at login |
@@ -706,12 +839,12 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | POST | `/admin/v1/agents/{id}/restart` | `{"force", "dry"}` (both optional) | `202` `{"id", "title", "result": "restarting"}`: the agent's Claude quits (a clean `/exit`; killed after 10 s, or at once with `force`) and **resumes the same conversation** (`claude --resume <its session id>`) in the same tmux session and slot, with the same id, title, folder, account and hat, so its connectors and tools load again. It runs detached, a second after the answer, so an agent can restart itself. **It never starts a new conversation**: `422` `"failed", "reason": "no session to resume"` (no session id or transcript) before anything is touched; a resume that fails (Claude quits on `--resume`, or comes up on another session) leaves the agent ended on its session, resumable, and its result is `failed`. `409` `"skipped"` for a working agent or one waiting on a question (unless `force`), an ended or lost one (`/resume` and `/v1/restore` bring those back), a shell, Codex (not yet), a simulated agent or a session the deck didn't start; `404` no such agent; `200` `"would restart"` with `dry`. Each outcome is in the audit log |
 | GET | `/admin/v1/agents/{id}/restart` | – | the agent's latest restart: `{"id", "title", "result", "reason"}`, `result` `restarting` while it runs, then `restarted` or `failed`; `""` if it never restarted (`agentctl restart` waits on this) |
 | POST | `/admin/v1/agents/restart-idle` | `{"dry"}` (optional) | `{"results": [{"id", "title", "result", "reason"}]}`: every idle agent that can restart is `restarting`, one at a time 3 s apart; the rest `skipped` or `failed` with why. One failing doesn't stop the others |
-| POST | `/admin/v1/accounts/{name}/color` | `{"color"}` | `204` |
-| POST | `/admin/v1/accounts/{name}/default` | – | `204`: new agents start in this account, as `agentctl accounts default <name>` does; `404` for an account that isn't set up |
+| POST | `/admin/v1/accounts/{name}/color` | `{"color"}` | `204`; `409` on a demo deck, which never changes your accounts |
+| POST | `/admin/v1/accounts/{name}/default` | – | `204`: new agents start in this account, as `agentctl accounts default <name>` does; `404` for an account that isn't set up; `409` on a demo deck |
 | GET | `/admin/v1/projects` | – | `{"projects": [{"id", "name", "folders", "folder", "paths", "path", "tool", "account", "hat": {"shape", "color"}}], "tools", "canStart"}`: what you start agents in (`projects.json` in the data folder), each one or more folders (at most 20). `id` stays the same through renames. `folders` are as written (`~/` allowed), `paths` the same in full; `folder` and `path` are the first, where agents start by default. `tool` is `claude`, `codex` or `shell` (empty: claude), `account` a Claude account (empty: the default), `hat` empty for the folder's own; `canStart` is false where this service can't start agents (demo mode). Each agent on `/v1` carries the project it works in (`project`, `projectFolder`): the deepest project folder that holds its working folder. A folder belongs to one project; a `projects.json` from an older version where two projects list the same folder still loads, and the first in the list gets that folder's agents |
 | POST | `/admin/v1/projects` | `{"name", "folders", "tool", "account", "hat"}` (`"folder"` alone: one folder) | the project as kept. Repeated folders are dropped. `400` for an empty or long name (40 characters), no folder or more than 20, a folder that isn't a full path to a folder on this computer (`~/` is allowed), an unknown tool, account or hat; `409` for a name that is taken (names compare without case), or a folder another project has already (the error names it; `~/` and the full path are the same folder). A folder inside another project's folder is fine: its agents are the deeper project's |
 | GET | `/admin/v1/projects/{name}/today` | `{name}` is the project's name (any case) or id | `{"project": {"id", "name"}, "since", "folders": [{"folder", "path", "agents": [{"id", "name", "status", "worktree"}], "activeMin"}]}`: the project's day so far. `since` is midnight on this computer's clock. A folder per project folder, in the project's order (`folder` as written, `path` in full), with the agents working in it now, in the deck's order: the agents whose project folder it is (the deepest wins, as on `/v1`). `worktree` is the git worktree inside the folder an agent works in, relative to it (omitted for the folder's own checkout). `activeMin` is the minutes the folder's agents spent `running` today, agents removed today included, from the status changes the service saw (it reads no transcripts). `404` for an unknown project |
-| POST | `/admin/v1/projects/{name}/{action}` | `{name}` is the project's name or id. `update` the whole project (it may change its name, not its id; refused like adding it, `409` for a folder another project has); `remove`; `start` `{"prompt", "tool", "account", "folder"}` | `update`: the project; `remove`: `204`; `start`: `202` `{"id", "project", "folder", "tool", "prompted"}`: starts an agent in the project's first folder (`folder` picks another of its folders; `400` for one that isn't) with the project's tool and account (`tool` and `account` pick others for this agent), titled with the project's name, and sends `prompt` once it is ready. `503` where agents can't be started |
+| POST | `/admin/v1/projects/{name}/{action}` | `{name}` is the project's name or id. `update` the whole project (it may change its name, not its id; refused like adding it, `409` for a folder another project has); `remove`; `start` `{"prompt", "tool", "account", "folder"}` | `update`: the project; `remove`: `204`; `start`: `202` `{"id", "project", "folder", "tool", "prompted"}`: starts an agent in the project's first folder (`folder` picks another of its folders; `400` for one that isn't) with the project's tool and account (`tool` and `account` pick others for this agent), titled with the project's name, and sends `prompt` once it is ready. `prompted` says a first prompt will be sent; it is sent after the answer, as MCP `start_agent` sends one, as the caller's `POST /v1/agents/{id}/prompt`: typed in once the agent is ready. While the agent starts, the prompt waits in its queue (the queue file), so a deck restart in that time doesn't lose it: the next deck types it in once the agent is idle. If the agent asks something first (trusting the folder) or isn't ready in a minute, the prompt goes in its queue instead and is typed in once the question is answered and the agent is idle; the service log says `first prompt queued` and why. Only an agent that quit, or a send that fails, gets none, and the log says `first prompt not sent` and why. `503` where agents can't be started |
 | GET | `/admin/v1/devices` | – | `{"devices": [{"id", "name", "kind", "scope", "state", "online", "connection", "port", "type", "board", "model", "firmware", "wifi", "update": {"version", "how", "ready", "note", "source"}, "job", "uplinkPref", "uplinks": [{"via", "state", "detail"}], "bluetooth", "hasBluetooth", "bleState", "boardUplink", "uplinkNote", "chip", "status": {"state", "text", "latest", "how", "ready", "note", "source"}, "fileVia", "fileNote"}], "latest", "releaseKey", "ota", "catalogError"}`. `status` is a board's one line about updates: `state` `update` (a newer release this build can install; `how` `usb`, `wifi`, `bluetooth` or `unplugged`, `ready` when it can be installed now, else `note` says why), `local` (a build made on this computer, in `firmware-builds`, newer than what the board runs and than a release this build can install, with or without a release key; `how`, `ready` and `note` as for `update`: `usb` writes its full image, `wifi` sends its app image, so a build without one is not `ready` on Wi-Fi), `current`, `newer` (it runs something newer than the latest release, such as a development build), `own` (a version that isn't a release's), `nokey` (a newer release, but this build has no release key), `error` (the release list couldn't be read; `text` says why), `unlisted`, `unknown` or `checking`; versions compare by semver precedence (`0.2.0-dev.4` < `0.2.0-dev.10` < `0.2.0`); `source` says where `latest` comes from, `release` or `local`. `fileVia` lists how a firmware file picked on this computer would reach the board now (`usb`, `wifi`), `fileNote` why it can't. `connection` is the uplink in use (`usb`, `wifi`, `bluetooth`, `network`); `uplinks` lists every way a board reaches the computer now (`via` `usb`, `wifi`, `bluetooth`; `state` `in use`, `standing by` (another uplink is in use), `connecting` (waiting for it to come in range; `detail` says why the last try failed), `not used` (its preference), `not connected` (Wi-Fi, for a board paired for it), `off`); `bluetooth` is true for a board added over Bluetooth here; `hasBluetooth` for a board whose firmware has it. `bleState` (`not supported`, `in setup`, `paired`, `connected`) and `boardUplink` (`auto`, `wifi`, `ble`) are what the board says in `NetStatus`; `uplinkNote` says what went wrong sending it its preference |
 | POST | `/admin/v1/devices/{id}/{action}` | `approve`, `revoke`, `remove`; `scope` `{"scope"}`; `rename` `{"name"}`; `wifi` `{"ssid", "password"}`, `{"forget": true}` or `{"useDefault": true}`; `update` `{"version", "source"}`; `uplink` `{"uplink": "auto"\|"wifi"\|"ble"}` | `204`, or for `wifi` `{"sent", "message"}`, for `update` `202` and a job. `rename` changes the name Settings and `agentctl` show; the id stays. `update` flashes a board on USB through its registered port and offers a board on Wi-Fi the update over the air; a board only on Bluetooth gets `409`. `source` `local` installs a build made on this computer (`version` empty: the newest for the board), checked again first (`409` when its files no longer match its manifest, or on Wi-Fi without an app image); `release` a release's; empty, whichever the board's `status` offers. `uplink` `ble` needs the board added over Bluetooth first |
 | POST | `/admin/v1/devices/{id}/firmware-file` | the file itself (`application/octet-stream`, at most 32 MB); `X-File-Name` names it | a firmware file picked on this computer, read before anything goes to the board: `{"file", "name", "size", "sha256", "kind", "chip", "version", "project", "via", "board", "chipChecked", "device"}`. `kind` `app` (an app image, sent over Wi-Fi) or `full` (bootloader, partition table and app, written at `0x0` over USB); `via` is how it would be installed; `version` is the app's own when it reads as one. `400` for a file that isn't an ESP32 image, is for another chip than the board's, is the wrong kind for how the board is connected, or an app image bigger than an app slot; `413` over 32 MB; `409` when the board isn't on USB or Wi-Fi. Kept an hour for the install |
@@ -738,9 +871,9 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | POST | `/admin/v1/update/apply` | – | `202` and a job: download if needed, then install; the service and the app restart |
 | GET | `/admin/v1/mcp` | – | `{"tokens": [{"name", "scope", "created", "lastUsed", "revoked"}], "url", "agentctl"}`: the MCP tokens (never their secrets or hashes), the HTTP endpoint (`http://127.0.0.1:7340/mcp`) and the agentctl the stdio transport runs |
 | POST | `/admin/v1/mcp/tokens` | `{"name", "scope"}` (`scope` `act` when left out) | `{"token", "name", "scope", "url", "commands": {"http", "stdio"}}`: a new token, `adk_` and 64 hex digits, returned this once (only its SHA-256 is kept), with the `claude mcp add` commands for both transports. `400` for a bad name or scope, or an active token of the same name |
-| POST | `/admin/v1/mcp/tokens/{name}/{action}` | `revoke` or `remove` | `204`: `revoke` stops the token at once (it stays listed, revoked; its hash is dropped); `remove` forgets it. `404` for no such token |
-| GET | `/admin/v1/diagnostics` | – | `{"report", "log", "uptime", "agents", "boardsOnline", "boards", "dataDir", "logFile"}`: the report holds versions, the platform, counts and board models; the log's last lines have home paths, folders, quoted text, agent, device, account, user, host and network names and addresses left out. `dataDir` and `logFile` are for this computer's page, not the report |
-| GET | `/admin/v1/telegram` | `?bridge=<id>` and `?recent=1` (both optional) | `{"bridges": [{"id", "on", "bot", "botName", "userId", "userName", "agent", "agentTitle", "pending", "held", "heldMessages", "heldSince", "waiting", "ignored", "error", "errorSince", "retryAt", "inbox", "pairUntil", "recent"}]}`: the Telegram bridges (`on`: a token is stored and its poller runs; `botName`: the bot's display name; `agentTitle`: the linked agent's title, last known, kept after it ends or leaves the deck; `held`: batches held while no running agent is linked; `pairUntil`: while a pairing code waits, when it runs out; `errorSince` and `retryAt`: with `error`, when it started and when the bridge tries again; `ignored`: messages from accounts that aren't paired, since the service started). With `recent`, each bridge's 10 newest deliveries, `[{"at", "agent", "summary", "snippet", "from", "files", "problems", "queued", "position", "wasHeld", "dropped"}]` (`dropped`: not a delivery, held messages dropped then). Each of a bridge's `chats` has `members` (a group's member count as Telegram last said, on `/link` or `check`; never asked on a page load), `approval` (`approved`; anything else, or none, waits for approval and keeps nothing), `requestedAt`, `approvedAt`, and `fromId` and `fromName`: the account that asked. `blocked`: each sender ignored now with no open alert (acknowledged, or denied), in the same shape, soonest to lift first; only here, never on `/v1`. `alerts`: each open alert, oldest first, `{"key", "name", "fails", "total", "tries", "last", "ignoredSince", "ignoredUntil", "alertAt"}` (`fails`: tries in the last hour; `tries`: the last 6 try times, for `bot` those in the last hour, at most 500); `key` is `user:<id>` (an account), `chat:<id>` (a group) or `bot` (more than 20 failed tries in an hour from anyone). Never a token. The same as `GET /local/telegram` on the unix socket (`agentctl telegram`) |
+| POST | `/admin/v1/mcp/tokens/{name}/{action}` | `revoke` or `remove` | `204`: `revoke` stops the token at once (it stays listed, revoked, with `revokedAt` and `revokedBy`; its hash is dropped, and a call with it is told it was revoked); `remove` forgets it. `404` for no such token |
+| GET | `/admin/v1/diagnostics` | – | `{"report", "log", "uptime", "agents", "boardsOnline", "boards", "dataDir", "logFile"}`: the report holds versions, the platform, counts and board models; the log's last lines, and an update check's error, have keys and tokens (the same ones the deck leaves out of prompts and answers; a PEM or PGP private key block goes whole), home paths, folders, quoted text, agent, device, account, user, host and network names and addresses left out. `dataDir` and `logFile` are for this computer's page, not the report |
+| GET | `/admin/v1/telegram` | `?bridge=<id>` and `?recent=1` (both optional) | `{"bridges": [{"id", "on", "bot", "botName", "userId", "userName", "agent", "agentTitle", "pending", "held", "heldMessages", "heldSince", "waiting", "ignored", "error", "errorSince", "retryAt", "inbox", "pairUntil", "recent"}]}`: the Telegram bridges (`on`: a token is stored and its poller runs; `botName`: the bot's display name; `agentTitle`: the linked agent's title, last known, kept after it ends or leaves the deck; `held`: batches held while no running agent is linked; `pairUntil`: while a pairing code waits, when it runs out; `errorSince` and `retryAt`: with `error`, when it started and when the bridge tries again; `ignored`: messages from accounts that aren't paired, since the service started). With `recent`, each bridge's 10 newest deliveries, `[{"at", "agent", "summary", "snippet", "from", "files", "problems", "queued", "position", "wasHeld", "unsure", "dropped"}]` (`unsure`: the service stopped while sending it, so it may not have arrived, and the chat was told so; `dropped`: not a delivery, held messages dropped then). Each of a bridge's `chats` has `members` (a group's member count as Telegram last said, on `/link` or `check`; never asked on a page load), `approval` (`approved`; anything else, or none, waits for approval and keeps nothing), `requestedAt`, `approvedAt`, and `fromId` and `fromName`: the account that asked. `blocked`: each sender ignored now with no open alert (acknowledged, or denied), in the same shape, soonest to lift first; only here, never on `/v1`. `alerts`: each open alert, oldest first, `{"key", "name", "fails", "total", "tries", "last", "ignoredSince", "ignoredUntil", "alertAt"}` (`fails`: tries in the last hour; `tries`: the last 6 try times, for `bot` those in the last hour, at most 500); `key` is `user:<id>` (an account), `chat:<id>` (a group) or `bot` (more than 20 failed tries in an hour from anyone). Never a token. The same as `GET /local/telegram` on the unix socket (`agentctl telegram`) |
 | POST | `/admin/v1/telegram` | `{"op", "bridge", "token", "agent", "userId", "chat", "sender"}`: `op` is `setup` (with `token`), `pair`, `link` (with `agent`), `unlink`, `check` (a group, with `chat`), `approve`, `deny`, `ack` (with `sender`, optional), `drop` (with `chat`: only that chat's), `forget` (with `chat`), `user` (with `userId`), `retry`, `off` or `remove`; `bridge` may be left out while there is one; `chat` (a chat's title or Telegram id) names the chat for `approve` and `deny`, and may be left out while one chat waits | the bridge, as in the GET, plus `pairCode` after `setup` or `pair`, `delivered` (held batches that went) after `link`, `dropped` (messages) after `drop`. `setup` checks the token with Telegram first; `400` for a refused token, `409` for a bot another bridge uses; `link` gives `404` for no such agent and `409` for an ended one or a chat that waits for approval. `approve` lets a waiting chat in (a private chat pairs the account that sent the right code) and `deny` removes it, each answered with `chat`, and the chat is told while the bridge runs; `409` when no chat waits or the named one is already approved, `400` when several wait and `chat` is left out. `drop` with `chat` drops only that chat's held messages (`dropped`, and that `chat`). `forget` takes a group the bot was removed from off the list, with what it held (`409` for a chat that is still the bot's: unlink it instead); what it delivered stays in the inbox. `check` asks Telegram again whether the bot is an admin of a group and how many members it has (`503` when Telegram can't be asked, `409` while the bridge is off). `ack` closes the open alert of `sender` (a key from `alerts`), or every open alert without it; `409` when there's none. The three exist only here and on the unix socket, never on the network listener, and no MCP tool calls them. `unlink` holds what comes next until a link; `drop` deletes the held batches from this computer (text and files; they stay in the Telegram chat) and leaves a `{"at", "dropped", "summary"}` entry in `recent`; `retry` tries Telegram again now; `off` removes the token and keeps the bridge; `remove` deletes the held batches and forgets the bridge, its token and its pairing (what was delivered stays in the inbox) |
 | GET | `/admin/v1/cpu` | `?top=N` (optional) | `{"budget", "last1", "last10", "last60", "sinceStart", "machine", "top"}`: the service's CPU use, each span `{"minutes", "percent", "service", "children", "helpers": [{"program", "runs", "percent"}]}` in percent of one core (the helpers: the programs it runs with a time limit, biggest first). A span shows once the service has run that long. Over the budget (2%) for 10 minutes, the log says so, at most every 10 minutes. `machine` is how busy the whole computer is, in percent of all its cores (100: every core busy): `{"available", "why", "cores", "now", "last1", "last2", "last10"}`, `now` the last 5 s, each average once there are readings that far back; `available` is false, with `why`, where nothing reads it (only macOS, Linux and Windows do) or there is no reading from the last 15 s. With `top`, `top` is `{"available", "why", "users": [{"kind", "name", "agent", "percent", "processes", "commands"}]}`: the N biggest users (at most 50), in percent of the whole computer, from one `ps` run for this request. `kind` is `agent` (every process on the agent's terminal; only agents the deck started and Claude sessions started by hand in a terminal), `deck` (the service, its helpers and any other `agentctl`, always listed) or `program` (by name; an app counts with its helpers). An agent also has `commands`, `[{"name", "percent"}]`: its 3 biggest programs on its terminal (the build or test it runs, say `xcodebuild`), from the same `ps` run; omitted when none uses any CPU. Not on Windows. `400` for an N that isn't 1 or more. `agentctl cpu [--top]` prints it, with the CPU guard's limit |
 | POST | `/admin/v1/cpu/release` | – | Send them now: while the computer is busy, the CPU guard stops holding queued prompts until it is calm again; the next busy spell holds them again. Answers the guard as `cpu` in `GET /admin/v1/system`. `404` where there is no guard |
@@ -771,7 +904,14 @@ release.
 
 `agentctl serve --demo` serves a fixed, animated fleet (the agents in `fixtures/state.json`
 with statuses cycling) on both listeners, so the panel and web UI can be developed without
-running real agents. `answer` / `focus` / `interrupt` are accepted and change the demo state.
+running real agents. `answer` / `focus` / `interrupt` are accepted and change the demo state, by the
+same rules as a real deck. Its agents, and the conversations a restart carries over, stay in memory: a
+demo writes no `agents.json` and starts no tmux session.
+`--fixture FILE` serves the agents in FILE instead. Answers to them follow the same rule: an option
+whose label is the word "no", alone or followed by a space, comma, period or parenthesis, in any
+case ("No", "no, and tell Claude what to do differently"), stops the agent; any other ("Now",
+"None of these") sends it back to work. So every option in FILE needs a key and a label; the demo
+refuses a file that has one without.
 The management API pretends too: made-up boards, USB ports, a release and a flasher in a folder of
 its own, so Settings can be tried without touching a serial port, `config.json` or the network.
 Bluetooth pretends as well: boards appear one by one while it looks, adding one walks through the

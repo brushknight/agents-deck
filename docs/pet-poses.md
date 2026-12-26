@@ -1,9 +1,9 @@
 # Pet poses
 
 An agent's pet is the critter's new shape: it does every pose the critter does (see the header of
-`clients/flutter/agents_ui/lib/src/critter.dart`), with the critter's bubbles, props and timings, drawn on
-the pet's own pixel grid. This page is the spec for the browser (`backend/internal/web/static/pet-poses.js`
-and `pets.js`), so the panel (Flutter) and the boards (firmware) can draw the same thing.
+`clients/flutter/agents_ui/lib/src/art/critter_art.dart`), with the critter's bubbles, props and timings, drawn on
+the pet's own pixel grid. This page is the spec for the browser (`backend/internal/infrastructure/httpserver/web/static/art/petPoses.js`
+and `art/pets.js`), so the panel (Flutter) and the boards (firmware) can draw the same thing.
 
 ## The grid
 

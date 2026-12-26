@@ -1,0 +1,14 @@
+# What breaks the web dashboard's layer rules today (docs/frontend.md).
+# TestLayers and TestNoInlineCode (modules_test.go, web_test.go) read this list.
+#
+# One entry per line, a path in static/:
+#   <file> has no layer     the file is in no layer folder yet
+#   <file> uses innerHTML   the file builds HTML from a string
+#
+# This list only shrinks. Never add a line: move or fix the code instead.
+# The tests fail on a line that is no longer needed. A file inside a layer
+# folder never gets a "has no layer" line. In CI,
+# .github/scripts/ui-allowlist-shrinks.sh fails a pull request that adds one.
+
+# Empty: every script is in a layer folder but main.js, the browser
+# adapter, which TestLayers names (docs/frontend.md). Keep it empty.

@@ -15,7 +15,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/brushknight/agents-deck/backend/internal/update"
+	updaterule "github.com/brushknight/agents-deck/backend/internal/domain/update"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/update"
 )
 
 // quietVersion: commands that other programs run (hooks, the status line,
@@ -59,12 +60,12 @@ func versionNote(cli, service, exe, app string) string {
 	msg := fmt.Sprintf("note: this agentctl is %s, the service runs %s.", cli, service)
 	inApp := strings.Contains(exe, ".app/Contents/MacOS/")
 	switch {
-	case update.IsDevBuild(cli) || update.IsDevBuild(service):
+	case updaterule.IsDevBuild(cli) || updaterule.IsDevBuild(service):
 		return msg + " One of them is a build from source."
-	case update.Newer(service, cli) && app != "" && !inApp:
+	case updaterule.Newer(service, cli) && app != "" && !inApp:
 		return msg + " The app at " + app + " is newer than this copy (" + exe + "): delete it and turn on " +
 			"Settings › General › The agentctl command, so the command is always the app's."
-	case update.Newer(service, cli):
+	case updaterule.Newer(service, cli):
 		return msg + " Update this agentctl: run install.sh again (or install it the way you did before)."
 	default:
 		return msg + " agentctl install restarts the service with this version."

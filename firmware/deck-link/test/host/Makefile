@@ -38,7 +38,7 @@ $(OUT)/board_sim: board_sim.c $(CORE) $(HDRS) | $(OUT)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ board_sim.c $(CORE)
 
 # With mbedTLS 3 (TLS 1.3): the pairing tests and board_wifi, a board that
-# pairs and then connects over TLS (backend/internal/link's Go tests run it).
+# pairs and then connects over TLS (backend/internal/infrastructure/decklink's Go tests run it).
 MBEDTLS ?= $(shell brew --prefix mbedtls 2>/dev/null || echo /usr/local)
 TLS_FLAGS := -I$(MBEDTLS)/include
 TLS_LIBS := -L$(MBEDTLS)/lib -lmbedtls -lmbedx509 -lmbedcrypto

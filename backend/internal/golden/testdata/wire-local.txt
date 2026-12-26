@@ -1,0 +1,1953 @@
+# local
+local GET /local/devices
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: 479 bytes, sha256 d77c067ff2b26d3409e5b88126fb8f810c1d5fb91a870868613fe3d12a89e8d4
+local POST /local/devices
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local POST /local/devices/auto-approve
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"usb\": true|false, \"scope\": \"view\"|\"act\"}"}
+local POST /local/devices/auto-approve {"scope": "view"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"usb\": true|false, \"scope\": \"view\"|\"act\"}"}
+local POST /local/devices/auto-approve {"usb": true, "scope": "admin"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"boards approved automatically get view or act; admin is given by hand (agentctl devices scope)"}
+local POST /local/devices/auto-approve {"usb": true,… (1025 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"usb\": true|false, \"scope\": \"view\"|\"act\"}"}
+local POST /local/devices/auto-approve {"usb": true, "scope": "view"}
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"usb":true,"scope":"view"}
+  audit   {"device":"local","action":"auto-approve usb","status":200,"detail":"on, scope view"}
+local GET /local/devices/auto-approve
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local POST /local/devices/code
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad json"}
+local POST /local/devices/code {"name": "desk-new", "scope": "boss"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"scope must be view, act or admin"}
+local POST /local/devices/code {"name": "Desk New!", "scope": "view"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"device names are lowercase letters, digits and dashes (up to 32), e.g. desk-panel"}
+local POST /local/devices/code {"name": "desk-new",… (4097 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad json"}
+local POST /local/devices/code {"name": "desk-new", "scope": "view"}
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"ca":"sha256:<print>","code":"<code>","expires":"<now>","url":""}
+local POST /local/devices/code {"name": "desk-viewer"}
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"ca":"sha256:<print>","code":"<code>","expires":"<now>","url":""}
+local POST /local/devices/provision not json
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad json"}
+local POST /local/devices/provision {"name": "desk-ssh"}
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"name":"desk-ssh","url":"","ca":"<pem CERTIFICATE>","fingerprint":"","cert":"<pem CERTIFICATE>","key":"<pem PRIVATE KEY>"}
+  audit   {"device":"local","action":"provision desk-ssh","status":200,"detail":"scope act"}
+local POST /local/devices/desk-viewer/scope {"scope": "act"}
+  -> 204
+  Agents-Deck-Version: 0.0.0-golden
+  body:
+  audit   {"device":"local","action":"scope desk-viewer","status":204}
+local POST /local/devices/desk-viewer/scope {"scope": "boss"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"scope must be view, act or admin"}
+local POST /local/devices/desk-viewer/scope
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"scope must be view, act or admin"}
+local POST /local/devices/desk-viewer/approve
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"desk-viewer is a network device: only serial boards need approval"}
+local POST /local/devices/desk-viewer/repair
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"desk-viewer is a network device: pair it again with agentctl pair"}
+local POST /local/devices/desk-viewer/fly
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"unknown action"}
+local POST /local/devices/zz9zz9/revoke
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"no such device"}
+local GET /local/devices/desk-viewer/revoke
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local POST /local/devices/desk-viewer
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local POST /local/devices/desk-viewer/revoke/now
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local POST /local/devices/desk-viewer/revoke
+  -> 204
+  Agents-Deck-Version: 0.0.0-golden
+  body:
+  audit   {"device":"local","action":"revoke desk-viewer","status":204}
+local POST /local/devices/desk-viewer/remove
+  -> 204
+  Agents-Deck-Version: 0.0.0-golden
+  body:
+  audit   {"device":"local","action":"remove desk-viewer","status":204}
+local POST /local/devices/desk-viewer/remove
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"no such device"}
+local GET /local/machines
+  -> 501
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"this machine isn't set up for a workspace (no network listener: deviceAddr is empty)"}
+local POST /local/machines
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local POST /local/machines/invite
+  -> 501
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"this machine isn't set up for a workspace (no network listener: deviceAddr is empty)"}
+local GET /local/machines/invite
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local POST /local/machines/join
+  -> 501
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"this machine isn't set up for a workspace (no network listener: deviceAddr is empty)"}
+local POST /local/machines/join {"address": "192.0.2.10:7341"}
+  -> 501
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"this machine isn't set up for a workspace (no network listener: deviceAddr is empty)"}
+local POST /local/machines/join {"address": "192.0.2.10:7341",… (4097 bytes)
+  -> 501
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"this machine isn't set up for a workspace (no network listener: deviceAddr is empty)"}
+local POST /local/machines/remove
+  -> 501
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"this machine isn't set up for a workspace (no network listener: deviceAddr is empty)"}
+local POST /local/machines/remove {"name": "attic"}
+  -> 501
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"this machine isn't set up for a workspace (no network listener: deviceAddr is empty)"}
+local GET /local/outbox
+  -> 501
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"this machine isn't set up for a workspace (no network listener: deviceAddr is empty)"}
+local POST /local/outbox
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local POST /local/outbox/cancel
+  -> 501
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"this machine isn't set up for a workspace (no network listener: deviceAddr is empty)"}
+local POST /local/outbox/cancel {"key": "k0none"}
+  -> 501
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"this machine isn't set up for a workspace (no network listener: deviceAddr is empty)"}
+local POST /local/machines/leave
+  -> 501
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"this machine isn't set up for a workspace (no network listener: deviceAddr is empty)"}
+local GET /local/link
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"boards":[],"ports":[]}
+local POST /local/link
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local PUT /local/link
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local POST /local/link/wifi
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"device\", \"ssid\", \"password\"}, {\"device\", \"forget\": true} or {\"device\", \"useDefault\": true}"}
+local POST /local/link/wifi {"ssid": "home"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"device\", \"ssid\", \"password\"}, {\"device\", \"forget\": true} or {\"device\", \"useDefault\": true}"}
+local POST /local/link/wifi {"device": "oled-tile-001122", "ssid": "", "password": "secr… (69 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"the network name (SSID) must be 1 to 32 bytes"}
+local POST /local/link/wifi {"device": "oled-tile-001122", "ssid": "home", "password": "… (67 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"a Wi-Fi password has 8 to 63 characters (or 64 hex digits); leave it empty for an open network"}
+local POST /local/link/wifi {"device": "oled-tile-001122", "ssid": "home", "password": "… (73 bytes)
+  -> 503
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"Deck Link is off"}
+local POST /local/link/wifi {"device": "offline-board", "ssid": "home", "password": "sec… (70 bytes)
+  -> 503
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"Deck Link is off"}
+local POST /local/link/wifi {"device": "oled-tile-001122", "forget": true}
+  -> 503
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"Deck Link is off"}
+local POST /local/link/wifi {"device": "desk-panel", "useDefault": true}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"desk-panel is a network device: only serial boards take Wi-Fi credentials"}
+local POST /local/link/wifi {"device": "zz9zz9", "useDefault": true}
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"no such device"}
+local POST /local/link/wifi {"device": "oled-tile-001122",… (4097 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"device\", \"ssid\", \"password\"}, {\"device\", \"forget\": true} or {\"device\", \"useDefault\": true}"}
+local GET /local/link/wifi
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local POST /local/link/wifi-default
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"ssid\", \"password\"} or {\"forget\": true}"}
+local POST /local/link/wifi-default {"ssid": "home", "password": "short"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"a Wi-Fi password has 8 to 63 characters (or 64 hex digits); leave it empty for an open network"}
+local POST /local/link/wifi-default {"ssid": "home", "password": "secret-pass"}
+  -> 503
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"Deck Link is off"}
+local POST /local/link/wifi-default {"forget": true}
+  -> 503
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"Deck Link is off"}
+local GET /local/link/wifi-default
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local GET /local/link/firmware
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: []
+local POST /local/link/firmware
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"device\", \"board\", \"version\", \"file\"}"}
+local POST /local/link/firmware {"device": "oled-tile-001122", "board": "oled-tile"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"device\", \"board\", \"version\", \"file\"}"}
+local POST /local/link/firmware {"device": "oled-tile-001122", "board": "oled-tile", "versio… (100 bytes)
+  -> 503
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"Deck Link is off"}
+local PUT /local/link/firmware {"device": "offline-board", "board": "oled-tile", "version":… (97 bytes)
+  -> 503
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"Deck Link is off"}
+local DELETE /local/link/firmware
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"device\", \"board\", \"version\", \"file\"}"}
+local POST /local/config
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local POST /local/config {"op": "set", "key": "deviceAddr", "value": ":7341"}
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local POST /local/config {"op": "set", "key": "nope", "value": "1"}
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local POST /local/config {"op": "link-add", "port": "/dev/cu.usbmodem-test", "baud":… (67 bytes)
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local POST /local/config {"op": "account-rm", "name": "personal"}
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local POST /local/config {"op": "set",… (8193 bytes)
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local GET /local/config
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local POST /local/agents
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad json"}
+local POST /local/agents {"title": "no folder"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"dir required"}
+local POST /local/agents {"dir": "/work/new", "title": "new",… (8193 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad json"}
+local POST /local/agents {"dir": "/work/new", "title": "new", "tool": "sim"}
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"id":"n3w0n3"}
+  traffic local -> n3w0n3
+local GET /local/agents
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Type: application/json
+  body: 8449 bytes, sha256 97fd6e5ee0103fb20fcc195286e97592ddca12ec5c4564ca7d092f219ec79e77
+local PUT /local/agents
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD, POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local GET /local/history
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: []
+local POST /local/history
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local POST /local/resume
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad json"}
+local POST /local/resume {"sessionId": "5e551011-aaaa-4bbb-8ccc-dddddddddddd", "cwd":… (93 bytes)
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"id":"n3w0n3"}
+local POST /local/resume {"sessionId": "5e551011",… (8193 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad json"}
+local GET /local/resume
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local POST /local/login-code
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"code":"<code>"}
+local GET /local/login-code
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local GET /local/telegram
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local POST /local/telegram {"op": "status"}
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local GET /local/telegram/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local GET /local/mcp
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"the MCP endpoint takes POST only (no server-sent stream)"}
+local POST /local/mcp {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+  -> 401
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  Www-Authenticate: Bearer realm="agents-deck"
+  body: {"jsonrpc":"2.0","id":1,"error":{"code":-32001,"message":"agents deck MCP needs a token: create one in Settings, MCP (or run `agentctl mcp token create \u003cname\u003e`), then send it as `Authorization: Bearer \u003ctoken\u003e` (HTTP) or in AGENTSDECK_MCP_TOKEN (agentctl mcp)"}}
+local GET /local
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local GET /local/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local GET /local/nothing
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local GET /local//devices
+  -> 301
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/html; charset=utf-8
+  Location: /local/devices
+  body: <a href="/local/devices">Moved Permanently</a>.
+local GET /local/devices/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local GET /LOCAL/devices
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local GET /local/devices?x=1
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: 476 bytes, sha256 3360f6d8931a7f8bdbce5e7a148b674e45be3fad6760219fd8832365818a82cd
+local GET /local/../v1/state
+  -> 301
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/html; charset=utf-8
+  Location: /v1/state
+  body: <a href="/v1/state">Moved Permanently</a>.
+local GET /local/%64evices
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: 476 bytes, sha256 3360f6d8931a7f8bdbce5e7a148b674e45be3fad6760219fd8832365818a82cd
+local GET /local/./devices
+  -> 301
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/html; charset=utf-8
+  Location: /local/devices
+  body: <a href="/local/devices">Moved Permanently</a>.
+local GET /local/machines/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local GET /local/link/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local POST /local/devices//revoke
+  -> 301
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Location: /local/devices/revoke
+  body:
+local POST /local/devices/desk-panel/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local POST /local/link/wifi/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local POST /local/agents/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local POST /local/login-code?x=1
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"code":"<code>"}
+local POST /local/machines/invite/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local BREW /local/devices
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local OPTIONS /local/devices
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local HEAD /local/devices
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: <set>
+  Content-Type: application/json
+  body:
+local HEAD /local/link
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: 25
+  Content-Type: application/json
+  body:
+
+# local+
+local+ GET /local/devices
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: 508 bytes, sha256 4cec967264c0f6991ed26979efcdb802c441984f2bc04080af815acf977ed4c7
+local+ POST /local/devices
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local+ POST /local/devices/auto-approve
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"usb\": true|false, \"scope\": \"view\"|\"act\"}"}
+local+ POST /local/devices/auto-approve {"scope": "view"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"usb\": true|false, \"scope\": \"view\"|\"act\"}"}
+local+ POST /local/devices/auto-approve {"usb": true, "scope": "admin"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"boards approved automatically get view or act; admin is given by hand (agentctl devices scope)"}
+local+ POST /local/devices/auto-approve {"usb": true,… (1025 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"usb\": true|false, \"scope\": \"view\"|\"act\"}"}
+local+ POST /local/devices/auto-approve {"usb": true, "scope": "view"}
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"usb":true,"scope":"view"}
+  audit   {"device":"local","action":"auto-approve usb","status":200,"detail":"on, scope view"}
+local+ GET /local/devices/auto-approve
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local+ POST /local/devices/code
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad json"}
+local+ POST /local/devices/code {"name": "desk-new", "scope": "boss"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"scope must be view, act or admin"}
+local+ POST /local/devices/code {"name": "Desk New!", "scope": "view"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"device names are lowercase letters, digits and dashes (up to 32), e.g. desk-panel"}
+local+ POST /local/devices/code {"name": "desk-new",… (4097 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad json"}
+local+ POST /local/devices/code {"name": "desk-new", "scope": "view"}
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"ca":"sha256:<print>","code":"<code>","expires":"<now>","url":"https://golden-mac.local:7341"}
+local+ POST /local/devices/code {"name": "desk-viewer"}
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"ca":"sha256:<print>","code":"<code>","expires":"<now>","url":"https://golden-mac.local:7341"}
+local+ POST /local/devices/provision not json
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad json"}
+local+ POST /local/devices/provision {"name": "desk-ssh"}
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"name":"desk-ssh","url":"https://golden-mac.local:7341","ca":"<pem CERTIFICATE>","fingerprint":"abababababababababababababababababababababababababababababababab","cert":"<pem CERTIFICATE>","key":"<pem PRIVATE KEY>"}
+  audit   {"device":"local","action":"provision desk-ssh","status":200,"detail":"scope act"}
+local+ POST /local/devices/desk-viewer/scope {"scope": "act"}
+  -> 204
+  Agents-Deck-Version: 0.0.0-golden
+  body:
+  audit   {"device":"local","action":"scope desk-viewer","status":204}
+local+ POST /local/devices/desk-viewer/scope {"scope": "boss"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"scope must be view, act or admin"}
+local+ POST /local/devices/desk-viewer/scope
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"scope must be view, act or admin"}
+local+ POST /local/devices/desk-viewer/approve
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"desk-viewer is a network device: only serial boards need approval"}
+local+ POST /local/devices/desk-viewer/repair
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"desk-viewer is a network device: pair it again with agentctl pair"}
+local+ POST /local/devices/desk-viewer/fly
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"unknown action"}
+local+ POST /local/devices/zz9zz9/revoke
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"no such device"}
+local+ GET /local/devices/desk-viewer/revoke
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local+ POST /local/devices/desk-viewer
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local+ POST /local/devices/desk-viewer/revoke/now
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local+ POST /local/devices/desk-viewer/revoke
+  -> 204
+  Agents-Deck-Version: 0.0.0-golden
+  body:
+  audit   {"device":"local","action":"revoke desk-viewer","status":204}
+local+ POST /local/devices/desk-viewer/remove
+  -> 204
+  Agents-Deck-Version: 0.0.0-golden
+  body:
+  audit   {"device":"local","action":"remove desk-viewer","status":204}
+local+ POST /local/devices/desk-viewer/remove
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"no such device"}
+local+ GET /local/machines
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"machines":[],"name":"golden-mac"}
+local+ POST /local/machines
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local+ POST /local/machines/invite
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"code":"<code>","expires":"<now>","fingerprint":"sha256:<print>","name":"golden-mac","port":"7341"}
+local+ GET /local/machines/invite
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local+ POST /local/machines/join
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"address\": \"host[:port]\", \"code\": \"…\"}"}
+local+ POST /local/machines/join {"address": "192.0.2.10:7341"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"address\": \"host[:port]\", \"code\": \"…\"}"}
+local+ POST /local/machines/join {"address": "192.0.2.10:7341",… (4097 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"address\": \"host[:port]\", \"code\": \"…\"}"}
+local+ POST /local/machines/remove
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"name\": \"…\"}"}
+local+ POST /local/machines/remove {"name": "attic"}
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"no machine called \"attic\": agentctl machines lists them"}
+local+ GET /local/outbox
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"outbox":[]}
+local+ POST /local/outbox
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local+ POST /local/outbox/cancel
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"key\": \"…\"}"}
+local+ POST /local/outbox/cancel {"key": "k0none"}
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"no waiting call with that key (it went already, or was cancelled)"}
+local+ POST /local/machines/leave
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"left":null}
+local+ GET /local/link
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"boards":[{"name":"oled-tile-001122","via":"usb"}],"ports":["/dev/cu.usbmodem-test"]}
+local+ POST /local/link
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain
+  body: a Deck Link stream would start here
+local+ PUT /local/link
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD, POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local+ POST /local/link/wifi
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"device\", \"ssid\", \"password\"}, {\"device\", \"forget\": true} or {\"device\", \"useDefault\": true}"}
+local+ POST /local/link/wifi {"ssid": "home"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"device\", \"ssid\", \"password\"}, {\"device\", \"forget\": true} or {\"device\", \"useDefault\": true}"}
+local+ POST /local/link/wifi {"device": "oled-tile-001122", "ssid": "", "password": "secr… (69 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"the network name (SSID) must be 1 to 32 bytes"}
+local+ POST /local/link/wifi {"device": "oled-tile-001122", "ssid": "home", "password": "… (67 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"a Wi-Fi password has 8 to 63 characters (or 64 hex digits); leave it empty for an open network"}
+local+ POST /local/link/wifi {"device": "oled-tile-001122", "ssid": "home", "password": "… (73 bytes)
+  -> 204
+  Agents-Deck-Version: 0.0.0-golden
+  body:
+  audit   {"device":"local","action":"wifi oled-tile-001122","status":200,"detail":"set"}
+local+ POST /local/link/wifi {"device": "offline-board", "ssid": "home", "password": "sec… (70 bytes)
+  -> 409
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"offline-board isn't connected over USB"}
+  audit   {"device":"local","action":"wifi offline-board","status":409,"detail":"set"}
+local+ POST /local/link/wifi {"device": "oled-tile-001122", "forget": true}
+  -> 204
+  Agents-Deck-Version: 0.0.0-golden
+  body:
+  audit   {"device":"local","action":"wifi oled-tile-001122","status":200,"detail":"forget"}
+local+ POST /local/link/wifi {"device": "desk-panel", "useDefault": true}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"desk-panel is a network device: only serial boards take Wi-Fi credentials"}
+local+ POST /local/link/wifi {"device": "zz9zz9", "useDefault": true}
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"no such device"}
+local+ POST /local/link/wifi {"device": "oled-tile-001122",… (4097 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"device\", \"ssid\", \"password\"}, {\"device\", \"forget\": true} or {\"device\", \"useDefault\": true}"}
+local+ GET /local/link/wifi
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local+ POST /local/link/wifi-default
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"ssid\", \"password\"} or {\"forget\": true}"}
+local+ POST /local/link/wifi-default {"ssid": "home", "password": "short"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"a Wi-Fi password has 8 to 63 characters (or 64 hex digits); leave it empty for an open network"}
+local+ POST /local/link/wifi-default {"ssid": "home", "password": "secret-pass"}
+  -> 204
+  Agents-Deck-Version: 0.0.0-golden
+  body:
+  audit   {"device":"local","action":"wifi default set","status":204}
+local+ POST /local/link/wifi-default {"forget": true}
+  -> 204
+  Agents-Deck-Version: 0.0.0-golden
+  body:
+  audit   {"device":"local","action":"wifi default cleared","status":204}
+local+ GET /local/link/wifi-default
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local+ GET /local/link/firmware
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: [{"board":"oled-tile","device":"oled-tile-001122","version":"1.1.0"}]
+local+ POST /local/link/firmware
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"device\", \"board\", \"version\", \"file\"}"}
+local+ POST /local/link/firmware {"device": "oled-tile-001122", "board": "oled-tile"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"device\", \"board\", \"version\", \"file\"}"}
+local+ POST /local/link/firmware {"device": "oled-tile-001122", "board": "oled-tile", "versio… (100 bytes)
+  -> 202
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"message":"offered oled-tile 1.2.0"}
+  audit   {"device":"local","action":"firmware oled-tile-001122","status":202,"detail":"oled-tile 1.2.0"}
+local+ PUT /local/link/firmware {"device": "offline-board", "board": "oled-tile", "version":… (97 bytes)
+  -> 409
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"offline-board isn't on Wi-Fi"}
+  audit   {"device":"local","action":"firmware offline-board","status":409,"detail":"oled-tile 1.2.0"}
+local+ DELETE /local/link/firmware
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be {\"device\", \"board\", \"version\", \"file\"}"}
+local+ POST /local/config
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be a config edit"}
+local+ POST /local/config {"op": "set", "key": "deviceAddr", "value": ":7341"}
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"message":"made: set"}
+  audit   {"device":"local","action":"config set","status":200,"detail":"deviceAddr = :7341"}
+local+ POST /local/config {"op": "set", "key": "nope", "value": "1"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"no setting called nope"}
+  audit   {"device":"local","action":"config set","status":400,"detail":"nope"}
+local+ POST /local/config {"op": "link-add", "port": "/dev/cu.usbmodem-test", "baud":… (67 bytes)
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"message":"made: link-add"}
+  audit   {"device":"local","action":"config link-add","status":200,"detail":"/dev/cu.usbmodem-test"}
+local+ POST /local/config {"op": "account-rm", "name": "personal"}
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"message":"made: account-rm"}
+  audit   {"device":"local","action":"config account-rm","status":200,"detail":"personal"}
+local+ POST /local/config {"op": "set",… (8193 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"body must be a config edit"}
+local+ GET /local/config
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local+ POST /local/agents
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad json"}
+local+ POST /local/agents {"title": "no folder"}
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"dir required"}
+local+ POST /local/agents {"dir": "/work/new", "title": "new",… (8193 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad json"}
+local+ POST /local/agents {"dir": "/work/new", "title": "new", "tool": "sim"}
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"id":"n3w0n3"}
+  traffic local -> n3w0n3
+local+ GET /local/agents
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Type: application/json
+  body: 8449 bytes, sha256 97fd6e5ee0103fb20fcc195286e97592ddca12ec5c4564ca7d092f219ec79e77
+local+ PUT /local/agents
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD, POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local+ GET /local/history
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: []
+local+ POST /local/history
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local+ POST /local/resume
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad json"}
+local+ POST /local/resume {"sessionId": "5e551011-aaaa-4bbb-8ccc-dddddddddddd", "cwd":… (93 bytes)
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"id":"n3w0n3"}
+local+ POST /local/resume {"sessionId": "5e551011",… (8193 bytes)
+  -> 400
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"bad json"}
+local+ GET /local/resume
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local+ POST /local/login-code
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"code":"<code>"}
+local+ GET /local/login-code
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local+ GET /local/telegram
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"telegram": "GET /local/telegram"}
+local+ POST /local/telegram {"op": "status"}
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"telegram": "POST /local/telegram"}
+local+ GET /local/telegram/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local+ GET /local/mcp
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"the MCP endpoint takes POST only (no server-sent stream)"}
+local+ POST /local/mcp {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+  -> 401
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  Www-Authenticate: Bearer realm="agents-deck"
+  body: {"jsonrpc":"2.0","id":1,"error":{"code":-32001,"message":"agents deck MCP needs a token: create one in Settings, MCP (or run `agentctl mcp token create \u003cname\u003e`), then send it as `Authorization: Bearer \u003ctoken\u003e` (HTTP) or in AGENTSDECK_MCP_TOKEN (agentctl mcp)"}}
+local+ GET /local
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local+ GET /local/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local+ GET /local/nothing
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local+ GET /local//devices
+  -> 301
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/html; charset=utf-8
+  Location: /local/devices
+  body: <a href="/local/devices">Moved Permanently</a>.
+local+ GET /local/devices/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local+ GET /LOCAL/devices
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local+ GET /local/devices?x=1
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: 505 bytes, sha256 05f2738ed8c5ca189597d732ccdba73104a0dd22091fb9d69f2fe11e28d256d5
+local+ GET /local/../v1/state
+  -> 301
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/html; charset=utf-8
+  Location: /v1/state
+  body: <a href="/v1/state">Moved Permanently</a>.
+local+ GET /local/%64evices
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: 505 bytes, sha256 05f2738ed8c5ca189597d732ccdba73104a0dd22091fb9d69f2fe11e28d256d5
+local+ GET /local/./devices
+  -> 301
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/html; charset=utf-8
+  Location: /local/devices
+  body: <a href="/local/devices">Moved Permanently</a>.
+local+ GET /local/machines/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local+ GET /local/link/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local+ POST /local/devices//revoke
+  -> 301
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Location: /local/devices/revoke
+  body:
+local+ POST /local/devices/desk-panel/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local+ POST /local/link/wifi/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local+ POST /local/agents/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local+ POST /local/login-code?x=1
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"code":"<code>"}
+local+ POST /local/machines/invite/
+  -> 404
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: 404 page not found
+local+ BREW /local/devices
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local+ OPTIONS /local/devices
+  -> 405
+  Agents-Deck-Version: 0.0.0-golden
+  Allow: GET, HEAD
+  Content-Length: the body's
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  body: Method Not Allowed
+local+ HEAD /local/devices
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: <set>
+  Content-Type: application/json
+  body:
+local+ HEAD /local/link
+  -> 200
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: 87
+  Content-Type: application/json
+  body:
+
+# net:desk-boss
+net:desk-boss GET /local/devices
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"not found"}
+net:desk-boss POST /local/devices/code {"name": "desk-new", "scope": "view"}
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"not found"}
+net:desk-boss POST /local/devices/desk-panel/revoke
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"not found"}
+net:desk-boss GET /local/machines
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"not found"}
+net:desk-boss POST /local/machines/invite
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"not found"}
+net:desk-boss GET /local/link
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"not found"}
+net:desk-boss POST /local/link/wifi {"device": "oled-tile-001122", "forget": true}
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"not found"}
+net:desk-boss POST /local/config {"op": "set", "key": "deviceAddr", "value": ":7341"}
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"not found"}
+net:desk-boss POST /local/agents {"dir": "/work/new", "title": "new", "tool": "sim"}
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"not found"}
+net:desk-boss GET /local/agents
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"not found"}
+net:desk-boss POST /local/login-code
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"not found"}
+net:desk-boss GET /local/telegram
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"not found"}
+net:desk-boss GET /local/mcp
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"not found"}
+net:desk-boss POST /v1/pair {"code": "wrong", "csr": ""}
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+  audit   {"device":"desk-boss","action":"POST /v1/pair","status":404}
+net:desk-boss GET /v1/pair
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+
+# net:
+net: GET /local/devices
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: POST /local/devices/code {"name": "desk-new", "scope": "view"}
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: POST /local/devices/desk-panel/revoke
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: GET /local/machines
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: POST /local/machines/invite
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: GET /local/link
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: POST /local/link/wifi {"device": "oled-tile-001122", "forget": true}
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: POST /local/config {"op": "set", "key": "deviceAddr", "value": ":7341"}
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: POST /local/agents {"dir": "/work/new", "title": "new", "tool": "sim"}
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: GET /local/agents
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: POST /local/login-code
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: GET /local/telegram
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: GET /local/mcp
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net: POST /v1/pair {"code": "wrong", "csr": ""}
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"pairing code expired or wrong: run `agentctl pair` again"}
+net: GET /v1/pair
+  -> 401
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+
+# web
+web GET /local/devices
+  -> 404
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+web POST /local/devices/code {"name": "desk-new", "scope": "view"}
+  -> 404
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+web POST /local/devices/desk-panel/revoke
+  -> 404
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+web GET /local/machines
+  -> 404
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+web POST /local/machines/invite
+  -> 404
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+web GET /local/link
+  -> 404
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+web POST /local/link/wifi {"device": "oled-tile-001122", "forget": true}
+  -> 404
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+web POST /local/config {"op": "set", "key": "deviceAddr", "value": ":7341"}
+  -> 404
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+web POST /local/agents {"dir": "/work/new", "title": "new", "tool": "sim"}
+  -> 404
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+web GET /local/agents
+  -> 404
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+web POST /local/login-code
+  -> 404
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+web GET /local/telegram
+  -> 404
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+web GET /local/mcp
+  -> 404
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+web POST /v1/pair {"code": "wrong", "csr": ""}
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+  audit   {"device":"web","action":"POST /v1/pair","status":404}
+web GET /v1/pair
+  -> 404
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: text/plain; charset=utf-8
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: 404 page not found
+

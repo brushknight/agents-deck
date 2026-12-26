@@ -1,0 +1,80 @@
+net:            GET /v1/state  -> 401 {"error":"this device isn't paired: run `agentctl pair` on the Mac"}
+net:            POST /v1/pair not json -> 400 {"error":"bad json"}
+net:            POST /v1/pair {"code": "wrong", "csr": ""} -> 401 {"error":"pairing code expired or wrong: run `agentctl pair` again"}
+net:desk-panel  GET /settings.html  -> 404 {"error":"not found"}
+net:desk-viewer POST /v1/agents/k3f9a2/focus  -> 403 {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+net:desk-panel  POST /v1/agents/k3f9a2/dismiss  -> 403 {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
+net:desk-panel  GET /v1/live  -> 403 {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
+web-raw         GET /v1/state [Host: 192.0.2.10:7340] -> 421 {"error":"bad host"}
+web-raw         GET /v1/state  -> 401 {"error":"unauthorized"}
+web-raw         POST /v1/agents/k3f9a2/focus [Cookie: agentsterm_session=golden-session] -> 403 {"error":"bad origin"}
+web-raw         GET /login?code=wrong  -> 401 {"error":"login link expired — run `agentctl web` again"}
+web             GET /admin/v1/settings  -> 404 {"error":"this service has no management API"}
+web-raw         GET /mcp  -> 405 {"error":"the MCP endpoint takes POST only (no server-sent stream)"}
+web-raw         POST /mcp {"jsonrpc": "2.0", "id": 1, "method": "ping"} [Origin: http://192.0.2.10] -> 403 {"error":"bad origin"}
+web-raw         POST /mcp {"jsonrpc": "2.0", "id": 1, "method": "ping"} -> 401 {"jsonrpc":"2.0","id":1,"error":{"code":-32001,"message":"agents deck MCP needs a token: create one in Settings, MCP (or run `agentctl mcp token create \u003cname\u003e`), then send it as `Authorization: Bearer \u003ctoken\u003e` (HTTP) or in AGENTSDECK_MCP_TOKEN (agentctl mcp)"}}
+local           POST /v1/nothing  -> 404 404 page not found
+local           GET /v1/order  -> 405 Method Not Allowed
+local           POST /v1/agents/p4w8ze/answer not json -> 400 {"error":"bad json"}
+local           POST /v1/agents/zz9zz9/answer {"promptId": "p1", "key": "1"} -> 404 {"error":"no such agent"}
+local           POST /v1/agents/p4w8ze/answer {"promptId": "p0", "key": "1"} -> 409 {"error":"prompt changed"}
+local           POST /v1/agents/p4w8ze/answer {"promptId": "p1", "key": "9"} -> 400 {"error":"not an option of the current prompt"}
+local           POST /v1/agents/k3f9a2/prompt not json -> 400 {"error":"body must be {\"text\": \"...\", \"mode\": \"now\"|\"interrupt\"|\"queue\"|\"type\"}"}
+local           POST /v1/agents/k3f9a2/prompt {"text": "hi", "mode": "later"} -> 400 {"error":"\"mode\" is now, interrupt, queue or type"}
+local           POST /v1/agents/k3f9a2/prompt {"text": "hi", "mode": "queue", "interrupt": true} -> 400 {"error":"\"interrupt\": true goes with \"mode\": \"interrupt\" only"}
+local           POST /v1/agents/k3f9a2/prompt {"text": "hi", "mode": "queue", "position": "middle"} -> 400 {"error":"\"position\" is back or front"}
+local           POST /v1/agents/k3f9a2/prompt {"text": "  "} -> 400 {"error":"the prompt is empty"}
+local           POST /v1/agents/k3f9a2/prompt {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… -> 400 {"error":"the prompt is longer than 4000 bytes"}
+local           POST /v1/agents/k3f9a2/prompt {"text": "bell\u0007"} -> 400 {"error":"the prompt has control characters: only text, newlines and tabs can be typed"}
+local           POST /v1/agents/zz9zz9/prompt {"text": "hi"} -> 404 {"error":"no such agent"}
+local           POST /v1/agents/m7q2xd/prompt {"text": "hi"} -> 409 {"error":"the agent is working on a turn: wait until it is idle, or send with interrupt to stop it first"}
+local           POST /v1/agents/p4w8ze/prompt {"text": "hi"} -> 409 {"error":"the agent is waiting on a question: answer it instead (or send with interrupt to dismiss the question first)"}
+local           POST /v1/agents/h0m3l4/prompt {"text": "hi"} -> 409 {"error":"the agent has exited: resume it first"}
+local           POST /v1/agents/e1x2t3/prompt {"text": "hi"} -> 422 {"error":"the deck can't type into this session: this session runs in another terminal, and nothing can type into another app's terminal; start agents from the deck (agentctl new, or start_agent over MCP) to give them tasks"}
+local           POST /v1/agents/h0m3l4/prompt {"text": "hi", "mode": "queue"} -> 409 {"error":"the agent has exited: resume it first"}
+local           POST /v1/agents/zz9zz9/prompt {"text": "hi", "mode": "queue"} -> 404 {"error":"no such agent"}
+local           POST /v1/agents/p4w8ze/prompt {"text": "hi", "mode": "type"} -> 409 {"error":"the agent is waiting on a question: answer it instead (or send with interrupt to dismiss the question first)"}
+local           GET /v1/agents/zz9zz9/queue  -> 404 {"error":"no such agent"}
+local           POST /v1/agents/m7q2xd/queue/q0none/cancel  -> 404 {"error":"no such queued prompt: it was sent or cancelled already"}
+local           POST /v1/order {"ids": []} -> 400 {"error":"body must be {\"ids\": [...]}"}
+local           POST /v1/agents/k3f9a2/move {"slot": 256} -> 400 {"error":"body must be {\"slot\": 0..255}"}
+local           POST /v1/agents/zz9zz9/move {"slot": 3} -> 404 {"error":"no such agent"}
+local           POST /v1/agents/p4w8ze/attention {"slot": 17} -> 400 {"error":"body must be {\"slot\": 1..16}"}
+local           POST /v1/agents/zz9zz9/attention {"slot": 2} -> 404 {"error":"no such agent"}
+local           POST /v1/agents/h0m3l4/attention {"slot": 2} -> 409 {"error":"the agent isn't on the Needs you screen"}
+local           POST /v1/hats {"shape": "cap"} -> 400 {"error":"body must be {\"folder\", \"shape\", \"color\"} or {\"folder\", \"auto\": true}"}
+local           POST /v1/hats {"folder": "/work/docs"} -> 400 {"error":"give a \"shape\" (or \"auto\": true)"}
+local           POST /v1/hats {"folder": "/work/docs", "shape": "sombrero"} -> 400 {"error":"unknown hat \"sombrero\" (one of: hard hat, cap, beanie, helmet, wizard, beret, chef, crown, headphones, propeller, top hat, cowboy, bandana, none)"}
+local           POST /v1/agents/zz9zz9/hat {"shape": "cap"} -> 404 {"error":"no such agent"}
+local           POST /v1/live/unknown-session/add  -> 404 {"error":"no such agent"}
+local           POST /v1/agents/k3f9a2/resume  -> 500 {"error":"agent is still running"}
+local           POST /v1/agents/zz9zz9/pet/hatch  -> 404 {"error":"no such agent"}
+local           POST /v1/agents/m7q2xd/pet/hatch  -> 409 {"error":"this pet isn't an egg ready to hatch"}
+local           POST /v1/agents/k3f9a2/handoff {} -> 400 {"error":"body must be {\"account\": \"\u003cname\u003e\"}"}
+local           POST /v1/agents/zz9zz9/handoff {"account": "personal"} -> 404 {"error":"no such agent"}
+local           POST /v1/agents/k3f9a2/handoff {"account": "elsewhere"} -> 500 {"error":"no account named \"elsewhere\""}
+local           POST /v1/stash {} -> 400 {"error":"body must be {\"ids\": [...]} or {\"all\": true} ({\"ids\": []} gives them back)"}
+local           POST /v1/stash {"all": true} -> 409 {"error":"the magic trick is off (Settings, Magic trick)"}
+local           POST /v1/stash {"ids": ["a","b","c","d","e","f","g","h","i","j","k","l","m"… -> 400 {"error":"at most 16 agents at once"}
+local           PUT /v1/links/k3f9a2/k3f9a2  -> 400 {"error":"an agent can't be linked with itself"}
+local           PUT /v1/links/k3f9a2/Not-An-Id  -> 400 {"error":"\"Not-An-Id\" isn't an agent id"}
+local           PUT /v1/links/k3f9a2/zz9zz9  -> 404 {"error":"no agent zz9zz9"}
+local           DELETE /v1/links/k3f9a2/m7q2xd  -> 404 {"error":"k3f9a2 and m7q2xd aren't linked"}
+local           PUT /v1/agents/k3f9a2/rank {"rank": 101} -> 400 {"error":"a rank is 0 to 100"}
+local           PUT /v1/agents/zz9zz9/rank {"rank": 10} -> 404 {"error":"no agent zz9zz9"}
+local           PUT /v1/agents/k3f9a2/project {} -> 400 {"error":"body must be {\"project\": \"\u003cproject id or name\u003e\"}, {\"project\": \"\"} for none, or {\"project\": null} for the project of its folder"}
+local           PUT /v1/agents/k3f9a2/project {"project": "nowhere"} -> 400 {"error":"no project nowhere"}
+local           PUT /v1/agents/zz9zz9/project {"project": "docs"} -> 404 {"error":"no agent zz9zz9"}
+local           PUT /v1/map/positions not json -> 400 {"error":"bad body: invalid character 'o' in literal null (expecting 'u')"}
+local           PUT /v1/map/positions {"zoom": 9} -> 400 {"error":"zoom is 0.125 to 8"}
+
+# a deck with only the core controller
+local           POST /v1/agents/k3f9a2/prompt {"text": "hi"} -> 501 {"error":"sending prompts is not available here"}
+local           POST /v1/restore {} -> 501 {"error":"restore is not available"}
+local           POST /v1/agents/k3f9a2/handoff {"account": "personal"} -> 501 {"error":"handing over is not available"}
+local           POST /v1/live/5e551011-aaaa-4bbb-8ccc-dddddddddddd/add  -> 501 {"error":"not available"}
+local           POST /v1/hats {"folder": "/work/docs", "shape": "cap"} -> 501 {"error":"hats can't be changed here"}
+local           POST /v1/agents/k3f9a2/pet/hatch  -> 409 {"error":"Agent pets is off"}
+local           PUT /v1/links/k3f9a2/m7q2xd  -> 404 {"error":"this deck keeps no links"}
+local           PUT /v1/map/positions {"zoom": 1} -> 501 {"error":"this deck keeps no map positions"}
+local           GET /v1/live  -> 200 {"sessions":[]}

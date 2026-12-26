@@ -5,7 +5,7 @@ import FlutterMacOS
 /// on every Space. AppDelegate positions it under the menu bar icon.
 class MainFlutterWindow: NSWindow {
   static let side: CGFloat = 440
-  /// The status line under the deck (statusLineHeight in lib/status_line.dart).
+  /// The status line under the deck (statusLineHeight in lib/organisms/status_line.dart).
   static let statusLine: CGFloat = 32
 
   override func awakeFromNib() {

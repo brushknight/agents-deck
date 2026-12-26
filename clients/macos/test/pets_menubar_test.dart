@@ -1,9 +1,5 @@
-import 'dart:io';
-
 import 'package:agents_deck_menubar/main.dart';
 import 'package:agents_deck_ui/agents_deck_ui.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -32,26 +28,13 @@ Rect _corners(RenderBox b) {
 }
 
 void main() {
-  setUpAll(() async {
-    for (final (family, file) in [
-      ('RobotoMono', 'RobotoMono.ttf'),
-      ('ShareTechMono', 'ShareTechMono-Regular.ttf'),
-      ('InstrumentSerif', 'InstrumentSerif-Regular.ttf'),
-    ]) {
-      final data = File('../flutter/agents_ui/fonts/$file').readAsBytesSync();
-      await (FontLoader(
-        'packages/agents_deck_ui/$family',
-      )..addFont(Future.value(ByteData.view(data.buffer)))).load();
-    }
-  });
-
-  Future<void> pumpDeck(WidgetTester tester) async {
+  Future<void> pumpDeck(WidgetTester tester, {bool pets = true}) async {
     tester.view.physicalSize = const Size(880, 880); // 440 pt, Retina
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MenuBarDeck(
-        source: FakeAgentsSource.demo(pets: true),
+        source: FakeAgentsSource.demo(pets: pets),
         visible: ValueNotifier(true),
       ),
     );
@@ -64,7 +47,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  final card = find.byKey(const Key('agent-pets-card'));
+  final card = find.byKey(const Key('agent-card'));
 
   void checkMenuBarRules(WidgetTester tester, String what) {
     expect(card, findsOneWidget, reason: what);
@@ -102,12 +85,10 @@ void main() {
       checkMenuBarRules(tester, name);
       expect(find.byKey(const Key('agent-back')), findsOneWidget);
       expect(tester.takeException(), isNull);
-      if (autoUpdateGoldenFiles) {
-        await expectLater(
-          find.byType(MenuBarDeck),
-          matchesGoldenFile('goldens/menubar-pets-$name.png'),
-        );
-      }
+      await expectLater(
+        find.byType(MenuBarDeck),
+        matchesGoldenFile('goldens/menubar-pets-$name.png'),
+      );
     });
   }
 
@@ -145,11 +126,20 @@ void main() {
     expect(find.byKey(const Key('pet-path')), findsOneWidget);
     checkMenuBarRules(tester, 'pet');
     expect(tester.takeException(), isNull);
-    if (autoUpdateGoldenFiles) {
-      await expectLater(
-        find.byType(MenuBarDeck),
-        matchesGoldenFile('goldens/menubar-pets-pet.png'),
-      );
-    }
+    await expectLater(
+      find.byType(MenuBarDeck),
+      matchesGoldenFile('goldens/menubar-pets-pet.png'),
+    );
+  });
+
+  testWidgets('no pet: the hat picker at menu bar size', (tester) async {
+    await pumpDeck(tester, pets: false);
+    await open(tester, 'checkout-api');
+    await tester.tap(find.byKey(const Key('agent-hat')));
+    await tester.pump();
+    final picker = find.byKey(const Key('hat-picker'));
+    expect(picker, findsOneWidget);
+    checkMenuBarRules(tester, 'hat picker');
+    expect(tester.takeException(), isNull);
   });
 }

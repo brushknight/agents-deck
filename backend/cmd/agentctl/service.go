@@ -2,7 +2,7 @@ package main
 
 // agentctl install, uninstall and status: the service that runs at login
 // (launchd on macOS, systemd on Linux, a startup entry on Windows). The
-// platform code is in internal/service.
+// platform code is in internal/infrastructure/service.
 
 import (
 	"encoding/json"
@@ -18,10 +18,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/paths"
-	"github.com/brushknight/agents-deck/backend/internal/proc"
-	"github.com/brushknight/agents-deck/backend/internal/service"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
 )
 
 func serviceManager() (service.Manager, string, error) {
@@ -66,7 +66,7 @@ func noteInServiceLog(what string) {
 	defer f.Close()
 	by := fmt.Sprintf("pid %d", os.Getppid())
 	if runtime.GOOS != "windows" {
-		if out, err := proc.Output(2*time.Second, "/bin/ps", "-o", "comm=", "-p", strconv.Itoa(os.Getppid())); err == nil {
+		if out, err := proc.Output(2*time.Second, proc.PS(), "-o", "comm=", "-p", strconv.Itoa(os.Getppid())); err == nil {
 			if name := strings.TrimSpace(string(out)); name != "" {
 				by = filepath.Base(name) + ", " + by
 			}
@@ -103,6 +103,9 @@ type serviceStatus struct {
 	Log       string               `json:"log"`
 	Config    string               `json:"config"`
 	Dashboard string               `json:"dashboard"`
+	// ConfigProblem: config.json doesn't parse now, so the service starts
+	// closed (and a test deck doesn't start).
+	ConfigProblem string `json:"configProblem,omitempty"`
 }
 
 var errNotRunning = errors.New("the service is not running: start it with agentctl install (or agentctl serve)")
@@ -117,11 +120,13 @@ func status(args []string) error {
 	if err != nil {
 		return err
 	}
+	cfg := loadConfig()
 	st := serviceStatus{Version: version, Platform: runtime.GOOS + "/" + runtime.GOARCH, Agentctl: exe,
-		Login: m.Registration(), Data: paths.Data(), Socket: paths.Socket(), Log: paths.Log(),
-		Config: paths.Config(), Dashboard: "http://" + loadConfig().LocalAddr}
+		Login: m.Registration(), Data: paths.Data(), Socket: paths.Socket(), Log: installedLog(),
+		Config: paths.Config(), Dashboard: "http://" + cfg.LocalAddr, ConfigProblem: cfg.problem()}
 	if s, err := quickState(); err == nil {
 		st.Running, st.Service = true, s.Server.Version
+		st.Log = runningLog(st.Log)
 	}
 	if *asJSON {
 		b, _ := json.MarshalIndent(st, "", "  ")
@@ -162,6 +167,21 @@ func printStatus(st serviceStatus) {
 	fmt.Printf("socket:      %s\n", st.Socket)
 	fmt.Printf("log:         %s\n", st.Log)
 	fmt.Printf("config:      %s\n", st.Config)
+	if st.ConfigProblem != "" {
+		fmt.Printf("             %s\n", st.ConfigProblem)
+	}
+}
+
+// runningLog is where the running service says its log goes (fallback when
+// it doesn't say: a service from before it did).
+func runningLog(fallback string) string {
+	var d struct {
+		LogFile string `json:"logFile"`
+	}
+	if err := adminCall("GET", "/admin/v1/diagnostics", nil, &d); err != nil || d.LogFile == "" {
+		return fallback
+	}
+	return d.LogFile
 }
 
 // serviceLog sends the service's log to file (serve --log FILE): on

@@ -1,0 +1,55 @@
+// Package hostcheck is the port for what agentctl doctor looks at on this
+// computer: the login shell, the tools on the login PATH, the data folder,
+// the service, the ports, the other machines and config.json. agentctl
+// fills it from the machine; tests fill it with made-up answers.
+package hostcheck
+
+// Host is the computer the checks run on. A nil func is a part this
+// computer doesn't have (Machines: no other machines; Linger: not systemd).
+type Host struct {
+	OS         string                 // GOOS
+	Shell      string                 // the login shell
+	LookPath   func(string) string    // a tool on the login PATH, "" for none
+	Run        func(...string) string // a command's output, "" on failure
+	DataDir    string                 // the data folder
+	Writable   func(dir string) error // can the data folder be written
+	TmuxSocket string                 // the tmux server agents run on
+	Running    func() (string, bool)  // the service's version, and whether it answers
+	// TmuxProblem: the service says tmux hasn't answered it for a while
+	// ("": it answers, or the service couldn't be asked). nil: not asked.
+	TmuxProblem func() string
+	PortFree    func(addr string) bool  // nothing listens on addr now
+	Machines    func() []Machine        // multi-node: the service's view of the other machines
+	Login       Registration            // what starts the service at login
+	Linger      func() (on, known bool) // Linux: systemd keeps the user's services after logout
+	LingerFix   string                  // how to turn linger on
+	Config      Config
+	// Separate: AGENTSTERM_HOME points at a data folder of its own (a test
+	// instance). The login item is the main deck's, so it is left alone.
+	Separate bool
+	AwayWord string // what screens call a machine that can't be reached
+}
+
+// Machine is another machine, as the service sees it.
+type Machine struct {
+	Name      string
+	Reachable bool
+	OneWay    bool // it reaches this machine, this machine can't reach it
+	RTTMs     int
+}
+
+// Registration is what starts the service at login.
+type Registration struct {
+	Kind       string // "launchd", "systemd", "startup entry"
+	Registered bool
+	Where      string
+	Note       string // e.g. registered for another agentctl
+}
+
+// Config is what config.json says.
+type Config struct {
+	LocalAddr  string // the dashboard
+	DeviceAddr string // the network listener, "" for off
+	Broken     bool   // config.json can't be read
+	Problem    string // the problem line status and the dashboard show, "" for none
+}

@@ -1,4 +1,4 @@
-// A port of spriteSVG() (backend/internal/web/static/deck-core.js). Shapes are in
+// A port of spriteSVG() (backend/internal/infrastructure/httpserver/web/static/art/critter.js). Shapes are in
 // sprite cells; a pen maps them to pixels through the group transforms the
 // SVG uses (the bob, the hop, the squash, the mini critter). The CSS
 // animations (settings.css) become functions of the time.
@@ -187,7 +187,7 @@ static void dots(pen_t *p, const ctx_t *x)
 	rect(&q, x, 17.2f, -2.6f, 0.8f, 0.9f, K_BODY);
 }
 
-// The little critter a delegating agent shows (MINI in deck-core.js).
+// The little critter a delegating agent shows (MINI in art/critter.js).
 static void mini(pen_t *p, const ctx_t *x, float ox, float oy, float s)
 {
 	pen_t q = *p;

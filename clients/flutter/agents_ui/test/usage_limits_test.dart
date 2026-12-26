@@ -2,7 +2,7 @@ import 'package:agents_deck_ui/agents_deck_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'pets_page_test.dart' show loadPageFonts, petsPageState;
+import 'pets_page_test.dart' show petsPageState;
 
 /// Usage limits on the wall panel: the header line, out tiles, the agent
 /// page's usage row. Goldens:
@@ -11,7 +11,6 @@ void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     debugAgentsSetupHostname = 'panel';
-    await loadPageFonts();
   });
 
   AgentsState state(String scenario) => AgentsState.fromJson(
@@ -38,6 +37,10 @@ void main() {
       expect(s.outUntil(byTitle['mobile-app']!), isNull);
       expect(s.limitsOf(byTitle['checkout-api']!)?.name, 'work');
       expect(s.limitsOf(byTitle['docs-site']!)?.name, 'codex');
+      // Only the week or 5 hours make an account out, not one model's week.
+      expect(s.accountOut('claude', 'work'), isTrue);
+      expect(s.accountOut('claude', 'personal'), isFalse);
+      expect(s.accountOut('codex', 'work'), isFalse);
     });
 
     test('an older service: no limits, nothing out', () {
@@ -112,7 +115,6 @@ void main() {
   }
 
   Future<void> golden(WidgetTester tester, String name) async {
-    if (!autoUpdateGoldenFiles) return;
     await expectLater(
       find.byType(AgentsApp),
       matchesGoldenFile('goldens/usage-$name.png'),
@@ -159,12 +161,13 @@ void main() {
         tester.getRect(find.byKey(const Key('agent-usage'))).height,
         lessThan(24),
       );
+      // Two accounts: one line over the buttons continues in the other.
+      expect(find.text('CONTINUE ON PERSONAL'), findsOneWidget);
       if (scenario == 'out') {
         // The chip says until when, and the line under the rows says the
-        // agent waits (the page has no "continue on" row any more).
+        // agent waits.
         expect(find.textContaining('OUT · BACK'), findsOneWidget);
         expect(find.byKey(const Key('agent-usage-out')), findsOneWidget);
-        expect(find.byKey(const Key('agent-handoff-note')), findsNothing);
       } else {
         expect(find.textContaining('OUT · BACK'), findsNothing);
       }

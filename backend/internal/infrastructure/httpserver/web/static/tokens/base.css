@@ -1,0 +1,81 @@
+/* agents deck Settings, the base: the fonts, the reset, the page's body and
+   the type every page uses. Linked after tokens.css and before settings.css
+   and the components' stylesheets. Fonts are local (OFL, licences next to
+   them in fonts/). */
+
+@font-face {
+  font-family: "Roboto Mono";
+  src: url("../fonts/RobotoMono.ttf") format("truetype");
+  font-weight: 100 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/Inter.woff2") format("woff2");
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("../fonts/InstrumentSerif-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("../fonts/InstrumentSerif-Italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  overflow: hidden;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--f-text);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+[hidden] { display: none !important; }
+a { color: inherit; text-decoration: none; }
+p { margin: 0; }
+h1, h2, h3 { margin: 0; font-weight: 400; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; }
+/* Headings and the page take focus after navigation, for screen readers;
+   that never draws a ring. Only keyboard focus on controls does. */
+[tabindex="-1"]:focus, [tabindex="-1"]:focus-visible, h1:focus-visible { outline: none; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--ink); color: var(--term); padding: 6px 10px; z-index: 50; font-family: var(--f-mono); }
+.skip:focus { left: 8px; }
+.noscript { padding: 16px; color: var(--muted); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.mono { font-family: var(--f-mono); }
+.serif { font-family: var(--f-serif); font-weight: 400; letter-spacing: -0.015em; }
+.serif em, h1 em { font-style: italic; color: var(--orange); }
+.eyebrow { font-family: var(--f-mono); font-size: 12px; line-height: 16px; letter-spacing: 0.14em; text-transform: uppercase; }
+.eyebrow.acc { color: var(--orange); }
+.eyebrow.acc2 { color: var(--orange2); }
+.kl { font-family: var(--f-mono); font-size: 11px; line-height: 14px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.txt { font-size: 13px; line-height: 19px; color: var(--text); }
+.txt.dim { color: var(--muted); }
+.nm { font-family: var(--f-mono); font-size: 13px; line-height: 18px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nm.off { color: var(--muted); }
+.nm.wrap { white-space: normal; overflow-wrap: anywhere; }
+.sub { font-family: var(--f-mono); font-size: 12px; line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
+.ttl { font-size: 14px; line-height: 20px; font-weight: 600; }
+.err, .sub.err, .note.err { color: var(--bad); }
+.note { font-size: 13px; line-height: 19px; color: var(--muted); }
+.note.warn { color: var(--text); }
+.grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

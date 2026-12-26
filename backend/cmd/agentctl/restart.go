@@ -10,38 +10,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/admin"
-	"github.com/brushknight/agents-deck/backend/internal/daemon"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/server"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
-
-// wireRestart gives the management API the deck's restarts (the daemon's,
-// or the demo's simulated ones) and puts each outcome in the audit log.
-func wireRestart(adm *admin.Admin, ctl server.Controller, srv *server.Server) {
-	r, ok := ctl.(admin.Restarter)
-	if !ok {
-		return
-	}
-	adm.Restarter = r
-	if d, ok := ctl.(*daemon.Daemon); ok {
-		d.Audit = func(res model.RestartResult) {
-			code := http.StatusOK
-			switch res.Result {
-			case model.RestartFailed:
-				code = http.StatusUnprocessableEntity
-			case model.RestartSkipped:
-				code = http.StatusConflict
-			}
-			detail := res.Result
-			if res.Reason != "" {
-				detail += ": " + res.Reason
-			}
-			srv.Audit.Log(devices.AuditEntry{Device: "restart", Action: "restart " + res.ID, Status: code, Detail: detail})
-		}
-	}
-}
 
 // restartWait is how long agentctl restart waits for each agent to be back.
 const restartWait = 90 * time.Second

@@ -1,0 +1,101 @@
+// Package deckfacts is the port for what a diagnostics report says about
+// this deck: versions, counts, board models and states, and the names the
+// report must leave out. The management API is its adapter today
+// (internal/infrastructure/httpserver/admin).
+package deckfacts
+
+import (
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
+)
+
+// Source gives the facts and the names.
+type Source interface {
+	// Names are the words a report leaves out: the user and the host,
+	// every agent's title, folder, branch and prompt, every device's name,
+	// accounts and Wi-Fi networks.
+	Names() []string
+	// Facts is the deck as it is now.
+	Facts() Facts
+}
+
+// Facts is what the report counts and names.
+type Facts struct {
+	Version   string    // this service's version
+	Install   string    // how it was installed
+	Platform  string    // GOOS/GOARCH
+	GoVersion string    // the Go it was built with
+	Started   time.Time // when the service started
+	DataDir   string    // the data folder: shown on this computer only
+	LogFile   string    // the log: shown on this computer only
+
+	Tools  []string // one per agent: the app it runs in, else its tool
+	Boards []Board  // every device in the registry
+	Ports  []string // each serial port's state
+
+	Update     Update
+	UpdateMode string // notify, auto or off
+	ReleaseKey bool   // the release signing key is known
+	NetworkOn  bool   // the network listener is on
+	Firmware   *Firmware
+}
+
+// Board is one device, as the report counts it.
+type Board struct {
+	State      string // "revoked", "waiting", ...
+	Online     bool
+	Kind       string // "serial" for a board on a cable or Wi-Fi link
+	Model      string
+	Type       string
+	Firmware   string
+	Connection string
+}
+
+// Update is the updater's state.
+type Update struct {
+	State   string
+	Version string // the latest version, "" for none
+	Error   string // the last check's error, "" for none
+}
+
+// Firmware is the firmware catalog in hand.
+type Firmware struct {
+	Version string
+	Boards  int
+}
+
+// StatusSource gives what the status line counts (GET /admin/v1/system).
+type StatusSource interface {
+	Status() Status
+}
+
+// Status is the deck as the status line reads it.
+type Status struct {
+	Version  string    // this service's version
+	Platform string    // GOOS/GOARCH
+	Install  string    // how it was installed
+	Started  time.Time // when the service started
+	// ConfigProblem: config.json was broken when the service started ("":
+	// it wasn't).
+	ConfigProblem string
+
+	Boards []StatusBoard // every device in the registry
+	Ports  []string      // each serial port's state
+	Update Update        // the updater's state and latest version
+	// CPU is the CPU guard's state; nil while the guard is off or absent.
+	CPU *cpuguard.State
+	// TmuxQuiet is how long tmux hasn't answered the deck (0 while it
+	// answers).
+	TmuxQuiet time.Duration
+}
+
+// StatusBoard is one device, as the status line counts it.
+type StatusBoard struct {
+	State  string // "revoked", "waiting", ...
+	Online bool
+	// Offered: a firmware update is offered for it; Firmware is its
+	// firmware status ("update", "local", ...; "" when unknown).
+	Offered  bool
+	Firmware string
+}

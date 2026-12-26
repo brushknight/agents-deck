@@ -1,6 +1,6 @@
 # nanopb limits for Deck Link v1: the firmware's fixed buffers. The deck
 # clips text to these (UTF-8 safe, with "…") and caps lists, so a board never
-# receives more than it can hold. Keep in step with internal/link/limits.go
+# receives more than it can hold. Keep in step with internal/infrastructure/decklink/limits.go
 # (a Go test checks).
 agentsdeck.link.v1.Hello.board_id        max_size:40
 agentsdeck.link.v1.Hello.type            max_size:32

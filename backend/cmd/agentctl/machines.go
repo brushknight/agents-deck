@@ -11,8 +11,10 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/node"
-	"github.com/brushknight/agents-deck/backend/internal/server"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
 
 const machinesUsage = `usage: agentctl machines                      the machines of this workspace
@@ -68,7 +70,7 @@ func machinesCmd(args []string) error {
 		}
 		return nil
 	case "waiting":
-		var r struct{ Outbox []server.OutboxRow }
+		var r struct{ Outbox []local.OutboxRow }
 		if err := call("GET", "/local/outbox", nil, &r); err != nil {
 			return err
 		}
@@ -116,7 +118,7 @@ func machinesCmd(args []string) error {
 func machinesList() error {
 	var r struct {
 		Name     string
-		Machines []server.MachineRow
+		Machines []local.MachineRow
 	}
 	if err := call("GET", "/local/machines", nil, &r); err != nil {
 		return err
@@ -140,7 +142,7 @@ func machinesList() error {
 
 // machineStatus is the STATUS column: "online · 38 ms", or the away word
 // with since when ("out of reach since 10:31", or a day for older ones).
-func machineStatus(st node.State, now time.Time) string {
+func machineStatus(st machines.State, now time.Time) string {
 	if st.Reachable {
 		return fmt.Sprintf("online · %d ms", st.RTTMs)
 	}

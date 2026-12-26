@@ -97,7 +97,7 @@ Without hardware, the host tests run the kit against the real deck code:
 
 ```sh
 make -C firmware/deck-link/test/host test
-cd backend && go test ./internal/link/...
+cd backend && go test ./internal/infrastructure/decklink/...
 ```
 
 With the board plugged in (and not registered with the daemon):

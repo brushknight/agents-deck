@@ -3,148 +3,30 @@ package main
 import (
 	"bufio"
 	"cmp"
-	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/paths"
-	"github.com/brushknight/agents-deck/backend/internal/pki"
-	"github.com/brushknight/agents-deck/backend/internal/queue"
-	"github.com/brushknight/agents-deck/backend/internal/server"
-	"github.com/brushknight/agents-deck/backend/internal/store"
-	"github.com/brushknight/agents-deck/backend/internal/telegram"
+	chatsvc "github.com/brushknight/agents-deck/backend/internal/application/services/chat"
+	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/telegram"
 )
 
-// startTelegram runs the Telegram bridges in the service. Their prompts go
-// in like any other: POST /v1/agents/{id}/prompt with "mode": "queue", as
-// the device "telegram" (scope act), so they wait for a busy agent and show
-// in the audit log.
-func startTelegram(srv *server.Server, st *store.Store, keys pki.Keystore, demo bool, changed func()) *telegram.Service {
-	who := devices.Device{Name: "telegram", Scope: devices.Act}
-	var base string
-	if demo {
-		base, _ = standInAPI()
-	} else {
-		base = liveAPI()
-	}
-	s := &telegram.Service{
-		Keys:    keys,
-		Path:    filepath.Join(paths.Data(), "telegram.json"),
-		Dir:     filepath.Join(paths.Data(), "telegram"),
-		Base:    base, // tests: a stand-in for the Bot API on this computer ("": Telegram's)
-		Limit:   server.MaxPromptBytes,
-		Logf:    log.Printf,
-		Changed: changed, // the dashboard's "telegram" event
-		Deliver: func(agent, text string) (telegram.Result, error) {
-			body, _ := json.Marshal(map[string]string{"text": text, "mode": "queue"})
-			code, out := srv.Dispatch(who, http.MethodPost, "/v1/agents/"+url.PathEscape(agent)+"/prompt", body)
-			var r struct {
-				Status   string `json:"status"`
-				Position int    `json:"position"`
-				ID       string `json:"id"`
-				Error    string `json:"error"`
-			}
-			_ = json.Unmarshal(out, &r)
-			if code >= 300 {
-				return telegram.Result{}, deliverErr(code, r.Error)
-			}
-			return telegram.Result{Queued: r.Status == "queued", Position: r.Position, ID: r.ID}, nil
-		},
-		InQueue: func(agent, id string) (int, bool) {
-			if srv.Queue == nil {
-				return 0, false
-			}
-			for i, it := range srv.Queue.List(agent) {
-				if it.ID == id {
-					return i + 1, true
-				}
-			}
-			return 0, false
-		},
-		Agent: func(id string) (telegram.AgentInfo, bool) {
-			e, ok := st.Get(id)
-			if !ok {
-				return telegram.AgentInfo{}, false
-			}
-			title := e.A.Title
-			if title == "" {
-				title = e.A.AITitle
-			}
-			if title == "" {
-				title = e.A.Folder
-			}
-			n := 0
-			if srv.Queue != nil {
-				n = srv.Queue.Count(id)
-			}
-			return telegram.AgentInfo{Title: title, Status: string(e.A.Status), Queued: n, Ended: e.A.Status == model.Exited}, true
-		},
-	}
-	if err := s.Start(context.Background()); err != nil {
-		log.Printf("telegram: %v", err)
-	}
-	return s
-}
-
-// deliverErr is the deck's answer to a prompt as the bridge words it.
+// deliverErr is the deck's answer to a prompt as the bridge words it
+// (chatsvc.Refusal), from the answer's status and its error text.
 func deliverErr(code int, msg string) error {
-	switch {
-	case code == http.StatusNotFound:
-		return telegram.ErrAgentGone
-	case msg == server.ErrExited.Error():
-		return telegram.ErrAgentStopped
-	case msg == queue.ErrFull.Error():
-		return telegram.ErrQueueFull
-	case code == http.StatusUnprocessableEntity:
-		return telegram.ErrNoTyping
-	case msg == "":
+	if msg == "" {
 		msg = http.StatusText(code)
 	}
-	return errors.New(msg)
-}
-
-// standInAPI reads AGENTS_DECK_TELEGRAM_API, a stand-in for the Bot API in
-// tests. Only an address on this computer counts (telegram.StandIn); any
-// other value is ignored, and the log says so. set: a stand-in is in use.
-func standInAPI() (base string, set bool) {
-	v := os.Getenv("AGENTS_DECK_TELEGRAM_API")
-	base, ok := telegram.StandIn(v)
-	if !ok {
-		log.Printf("telegram: AGENTS_DECK_TELEGRAM_API ignored: a stand-in Bot API must be on this computer (http://127.0.0.1:<port>)")
-	}
-	return base, base != ""
-}
-
-// liveAPI is the Bot API a real deck uses: always Telegram's. A real deck
-// never takes AGENTS_DECK_TELEGRAM_API (it would hand a real bot token to
-// whatever listens on that port); only a demo does. Set, it's ignored here
-// with a warning.
-func liveAPI() string {
-	if os.Getenv("AGENTS_DECK_TELEGRAM_API") != "" {
-		log.Printf("telegram: AGENTS_DECK_TELEGRAM_API ignored: only a demo (agentctl serve --demo) uses a stand-in Bot API")
-	}
-	return ""
-}
-
-// telegramInDemo: a demo runs the Telegram bridges only against a stand-in
-// Bot API on this computer, for tests; without one it runs none.
-func telegramInDemo() bool {
-	_, set := standInAPI()
-	return set
+	return chatsvc.Refusal(code, msg)
 }
 
 // telegramCmd: agentctl telegram [--bridge <id>] [setup | chats | link <agent> [--chat <c>] | unlink [--chat <c>] |
@@ -311,19 +193,22 @@ func printChats(w io.Writer, b telegram.BridgeStatus) {
 		case c.Agent != "":
 			agent = c.Agent
 		}
-		if c.Answers == telegram.AnswersMirror {
+		if c.Answers == chatrule.AnswersMirror {
 			answers = "mirror all"
 		}
 		last := ""
 		if c.Last != nil {
 			last = c.Last.At.Local().Format("15:04") + " · " + shortCount(c.Last.Summary)
+			if c.Last.Unsure { // the service stopped while sending it
+				last = "may not have arrived " + c.Last.At.Local().Format("15:04")
+			}
 		}
 		switch {
-		case c.Approval != telegram.Approved:
+		case c.Approval != chatrule.Approved:
 			agent, answers, last, held = "–", "–", "waiting for approval", "–"
 		case c.Left:
 			last, answers, held = "the bot was removed", "–", strconv.Itoa(c.HeldMessages)
-		case c.Kind != telegram.KindDM && c.ReadState != telegram.ReadAll:
+		case c.Kind != chatrule.KindDM && c.ReadState != chatrule.ReadAll:
 			agent, answers, last, held = "–", "–", "not an admin yet", "–"
 		case c.Failed > 0:
 			last = "couldn't deliver " + c.FailedSince.Local().Format("15:04")
@@ -344,7 +229,7 @@ func shortCount(s string) string {
 func chatDone(req telegram.Request, st telegram.BridgeStatus) string {
 	c := st.Chat
 	answers := "telegram only"
-	if c.Answers == telegram.AnswersMirror {
+	if c.Answers == chatrule.AnswersMirror {
 		answers = "mirror everything"
 	}
 	switch req.Op {
@@ -356,17 +241,17 @@ func chatDone(req telegram.Request, st telegram.BridgeStatus) string {
 		}
 		return c.Title + " is off the list. What it delivered stays in the inbox."
 	case "approve":
-		if c.Kind == telegram.KindDM {
+		if c.Kind == chatrule.KindDM {
 			return c.Title + " approved: paired. Messages there go to " + cmp.Or(c.Agent, "no agent yet (agentctl telegram link <agent id>)") + "."
 		}
 		return c.Title + " approved. Messages there go to " + cmp.Or(c.Agent, "no agent yet (agentctl telegram link <agent id> --chat "+strconv.FormatInt(c.ChatID, 10)+")") + "."
 	case "deny":
-		if c.Kind == telegram.KindDM {
+		if c.Kind == chatrule.KindDM {
 			return c.Title + " denied and removed. It needs a new code to ask again (agentctl telegram pair)."
 		}
 		return c.Title + " denied and removed."
 	case "answers":
-		if c.Answers == telegram.AnswersMirror {
+		if c.Answers == chatrule.AnswersMirror {
 			return c.Title + ": mirror everything  · deck turns go there too, as You: and Agent:"
 		}
 		return c.Title + ": telegram replies only  · the chat gets answers to what it sent"
@@ -446,9 +331,9 @@ func summaryLines(b telegram.BridgeStatus) []string {
 	}
 	linked, held, heldMsgs, failed, waiting := 0, 0, 0, 0, 0
 	for _, c := range b.Chats {
-		if c.Approval != telegram.Approved {
+		if c.Approval != chatrule.Approved {
 			waiting++
-			if c.Kind == telegram.KindDM && b.UserID == 0 {
+			if c.Kind == chatrule.KindDM && b.UserID == 0 {
 				paired = c.Title + " asked to pair: approve it (agentctl telegram approve)"
 			}
 			continue
@@ -476,7 +361,7 @@ func summaryLines(b telegram.BridgeStatus) []string {
 
 // alertLine is one open alert: who, how many tries, until when it's
 // ignored, and how to close it.
-func alertLine(a telegram.Sender) string {
+func alertLine(a chatrule.Sender) string {
 	kind, id, _ := strings.Cut(a.Key, ":")
 	who := map[string]string{"user": "the account ", "chat": "the group "}[kind] + cmp.Or(a.Name, id)
 	if a.Key == "bot" {
@@ -579,7 +464,7 @@ func confirmApprove(bridge, chat string, in io.Reader, out io.Writer, terminal b
 func waitingChat(b telegram.BridgeStatus, chat string) (string, bool, error) {
 	var waiting []telegram.ChatStatus
 	for _, c := range b.Chats {
-		if c.Approval == telegram.Approved {
+		if c.Approval == chatrule.Approved {
 			continue
 		}
 		if chat == "" || strings.EqualFold(c.Title, chat) || strconv.FormatInt(c.ChatID, 10) == chat {
@@ -588,7 +473,7 @@ func waitingChat(b telegram.BridgeStatus, chat string) (string, bool, error) {
 	}
 	switch {
 	case len(waiting) == 1:
-		if c := waiting[0]; c.Kind == telegram.KindDM {
+		if c := waiting[0]; c.Kind == chatrule.KindDM {
 			return cmp.Or(c.FromName, c.Title), false, nil
 		}
 		return cmp.Or(waiting[0].Title, strconv.FormatInt(waiting[0].ChatID, 10)), true, nil

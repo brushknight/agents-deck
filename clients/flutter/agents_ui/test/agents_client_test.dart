@@ -248,7 +248,7 @@ void main() {
           daemonSocketPath('/home/someone/.local/share/agents-terminal'),
           '/home/someone/.local/share/agents-terminal/agentd.sock',
         );
-        // The same name backend/internal/paths.Socket picks: the first 4 bytes
+        // The same name backend/internal/infrastructure/paths.Socket picks: the first 4 bytes
         // of sha256(dataDir), in the temp dir without its trailing slash.
         final deep = '/x/${'d' * 100}';
         expect(
@@ -411,10 +411,10 @@ void main() {
       final s = AgentsState.fromJson(j, receivedAt: DateTime.utc(2030));
       final at = DateTime.utc(2030);
       expect(s.agents[0].lastActive, isNotNull);
-      expect(s.lastActiveText(s.agents[0], at), 'last active 2d ago');
-      expect(s.lastActiveText(s.agents[1], at), 'last active just now');
+      expect(s.agoText(s.agents[0].lastActive, at), '2d ago');
+      expect(s.agoText(s.agents[1].lastActive, at), 'just now');
       expect(s.agents[2].lastActive, isNull);
-      expect(s.lastActiveText(s.agents[2], at), '');
+      expect(s.agoText(s.agents[2].lastActive, at), '');
     });
 
     test('compact counts and paths', () {

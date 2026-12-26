@@ -4,7 +4,8 @@ agents deck's service (`agentctl`) is Go with no cgo, so it has no Bluetooth of 
 platform a small native helper does the radio work and talks to the service with JSON lines on its
 stdin and stdout. The service starts it (`deck-ble` next to `agentctl`, or the program named in
 `AGENTS_DECK_BLE_HELPER`), starts it again with a back-off when it stops, and runs a Deck Link session
-on each connected board as it would on a serial port (`backend/internal/ble`).
+on each connected board as it would on a serial port (the carrier is
+`backend/internal/infrastructure/ble`; the sessions are Deck Link's, `backend/internal/infrastructure/decklink/bluetooth.go`).
 
 | platform | helper | state |
 |---|---|---|
@@ -99,7 +100,7 @@ authenticated (MITM), and on the board advertising Info's `paired` honestly. A b
 **Adding a board that is on USB or Wi-Fi.** Such a board doesn't say `Hello` over Bluetooth (its
 other link carries the session); it keeps the new link for 20 s and reports it on that other link. The
 service binds the board by the Info read over the encrypted link plus that report
-(`backend/internal/ble`, `Uplinks.Add`), then disconnects. Nothing changes in the line protocol.
+(`backend/internal/infrastructure/decklink/bluetooth.go`, `Uplinks.Add`), then disconnects. Nothing changes in the line protocol.
 
 **Bonds.** macOS keeps the bond in its own Bluetooth settings, for the whole computer, not in the
 helper or the deck's data folder. The helper can't list, check or remove bonds: `forget` only drops
@@ -151,4 +152,4 @@ swift build -c release --arch arm64 --arch x86_64 --show-bin-path   # universal,
 
 `packaging/macos/package.sh --deck-ble <that dir>/deck-ble` puts it next to `agentctl` in the app and
 signs it. The Go side is tested with a fake helper that speaks these lines
-(`backend/internal/ble/fakehelper_test.go`): no test touches a real radio.
+(`backend/internal/infrastructure/ble/bletest`): no test touches a real radio.

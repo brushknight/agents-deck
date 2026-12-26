@@ -10,10 +10,18 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/server"
-	"github.com/brushknight/agents-deck/backend/internal/store"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mcp"
+
+	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 )
 
 type nopCtl struct{}
@@ -27,15 +35,15 @@ func (nopCtl) Resume(string) error                 { return nil }
 // The stdio transport needs a token like HTTP does: the service checks it on
 // the unix socket (POST /local/mcp) with the same lookup and scopes.
 func TestMCPStdioNeedsToken(t *testing.T) {
-	st := store.New("", "test", "0")
-	st.Add(&store.Entry{A: model.Agent{ID: "a1", Title: "one", Status: model.Idle}})
+	st := store.New(nil, "test", "0")
+	st.Add(&sessions.Entry{A: model.Agent{ID: "a1", Title: "one", Status: model.Idle}})
 	dir := t.TempDir()
-	srv := &server.Server{Store: st, Ctl: nopCtl{}, Tokens: &devices.Tokens{Path: filepath.Join(dir, "mcp-tokens.json")},
+	srv := &server.Server{Store: st, Ctl: nopCtl{}, Tokens: &devices.Tokens{Path: filepath.Join(dir, "mcp-tokens.json"), Files: filestore.JSON{}},
 		Audit: &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
-	good, _, _ := srv.Tokens.Create("main", devices.Act)
-	old, _, _ := srv.Tokens.Create("old", devices.Act)
+	good, _, _ := srv.Tokens.Create("main", access.Act)
+	old, _, _ := srv.Tokens.Create("old", access.Act)
 	_ = srv.Tokens.Revoke("old")
-	h := srv.UnixHandler(nil)
+	h := (&listeners.Handlers{Server: srv}).UnixHandler(nil)
 	post := func(body []byte, token string) (int, []byte, error) {
 		r := httptest.NewRequest(http.MethodPost, "/local/mcp", bytes.NewReader(body))
 		if token != "" {
@@ -102,19 +110,19 @@ func asText(m map[string]any) string {
 // (AGENTSDECK_AGENT_ID) and its Claude session; outside one it sends no label.
 func TestMCPRequestSender(t *testing.T) {
 	r := mcpRequest([]byte(`{}`), "tok", "k3f9a2", "5e55a000-0000-4000-8000-00000000000c")
-	if got := r.Header.Get(server.AgentHeader); got != "k3f9a2" {
+	if got := r.Header.Get(mcp.AgentHeader); got != "k3f9a2" {
 		t.Errorf("sender header %q", got)
 	}
-	if got := r.Header.Get(server.SessionHeader); got != "5e55a000-0000-4000-8000-00000000000c" {
+	if got := r.Header.Get(mcp.SessionHeader); got != "5e55a000-0000-4000-8000-00000000000c" {
 		t.Errorf("session header %q", got)
 	}
 	if r.Header.Get("Authorization") != "Bearer tok" || r.URL.Path != "/local/mcp" {
 		t.Errorf("request: %v %v", r.URL, r.Header)
 	}
-	if r := mcpRequest([]byte(`{}`), "tok", "", "a\nb"); r.Header.Get(server.SessionHeader) != "" {
-		t.Errorf("a session id a header can't carry went in: %q", r.Header.Get(server.SessionHeader))
+	if r := mcpRequest([]byte(`{}`), "tok", "", "a\nb"); r.Header.Get(mcp.SessionHeader) != "" {
+		t.Errorf("a session id a header can't carry went in: %q", r.Header.Get(mcp.SessionHeader))
 	}
-	if r := mcpRequest([]byte(`{}`), "tok", "", ""); r.Header.Get(server.AgentHeader) != "" {
-		t.Errorf("no agent, but a sender header: %q", r.Header.Get(server.AgentHeader))
+	if r := mcpRequest([]byte(`{}`), "tok", "", ""); r.Header.Get(mcp.AgentHeader) != "" {
+		t.Errorf("no agent, but a sender header: %q", r.Header.Get(mcp.AgentHeader))
 	}
 }

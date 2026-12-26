@@ -1,0 +1,303 @@
+// Package cpuguard watches how busy the whole computer is. When the CPU
+// stays over a limit for a while, the guard is busy: it warns, and holds
+// what can wait (queued prompts, agents started over MCP) until the CPU is
+// calm again. What you type or press always goes in at once.
+package cpuguard
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/cpumeter"
+	"github.com/brushknight/agents-deck/backend/internal/domain/cpuguard"
+)
+
+// every is how often the guard looks at the meter.
+const every = cpuguard.Every
+
+// Meter is the machine's CPU use (proc.MachineMeter).
+type Meter interface {
+	Report() cpumeter.Machine
+	Average(span time.Duration) (float64, bool)
+}
+
+// Guard decides busy or calm from the meter's averages.
+type Guard struct {
+	Meter Meter
+	// Queued counts the prompts in the queue, for State.Held. nil: none.
+	Queued func() int
+	// Top names the biggest users of the CPU for the log line on entering
+	// and leaving busy. nil: the line names none.
+	Top func() []cpumeter.User
+	// Changed is called when busy, or what is held, changes: the queue
+	// looks again. nil: nothing is told.
+	Changed func()
+	// Slowed names the agents in background mode, for State. nil: none.
+	Slowed func() []string
+	// SlowedByYou names those slowed with Slow it, for State. nil: none.
+	SlowedByYou func() []string
+	// Ended is called when an override is over, to drop it from
+	// config.json. nil: it stays there (and is ignored).
+	Ended func(cpuguard.Override)
+	Logf  func(format string, args ...any)
+	Now   func() time.Time // the clock, local time; nil: time.Now
+
+	mu       sync.Mutex
+	set      cpuguard.Setting
+	eff      cpuguard.Effective // the limit in use
+	effAt    time.Time          // the minute it was worked out
+	effSet   bool               // it has been
+	recheck  bool               // the limit changed: decide busy again at the next reading
+	busy     bool
+	since    time.Time
+	released bool
+	read     cpumeter.Machine
+	percent  float64
+	peak     cpuguard.Peak
+}
+
+// New is a guard with the default setting.
+func New(m Meter) *Guard { return &Guard{Meter: m, set: cpuguard.Default()} }
+
+// Set changes the setting; the limit applies at once, busy is decided again
+// at the next look.
+func (g *Guard) Set(s cpuguard.Setting) {
+	g.mu.Lock()
+	g.set = s.Normal()
+	g.mu.Unlock()
+	g.tick(true)
+}
+
+// tick works out the limit in use, every minute (or now, with force): an
+// override not over yet, else the schedule's block, else the plain limit.
+// One log line when it changes.
+func (g *Guard) tick(force bool) {
+	now := g.now()
+	g.mu.Lock()
+	line, ended := g.settle(now, force)
+	g.mu.Unlock()
+	if ended != nil {
+		g.logf("cpu guard: your limit of %d%% is over (it was until %s)", ended.Limit, ended.Until.In(now.Location()).Format("Mon 15:04"))
+		if g.Ended != nil {
+			g.Ended(*ended)
+		}
+	}
+	if line != "" {
+		g.logf("cpu guard: limit %s", line)
+		if g.Changed != nil {
+			g.Changed()
+		}
+	}
+}
+
+// settle is tick under the lock: the log line, and the override that ended.
+func (g *Guard) settle(now time.Time, force bool) (string, *cpuguard.Override) {
+	minute := now.Truncate(time.Minute)
+	if !force && g.effSet && minute.Equal(g.effAt) {
+		return "", nil
+	}
+	g.effAt = minute
+	var ended *cpuguard.Override
+	if o := g.set.Override; o != nil && !now.Before(o.Until) {
+		ended, g.set.Override = o, nil
+	}
+	e := g.set.EffectiveAt(now)
+	old, first := g.eff, !g.effSet
+	g.eff, g.effSet = e, true
+	if !first && e.Limit == old.Limit && e.From == old.From && e.Block == old.Block && e.By == old.By && e.Until.Equal(old.Until) {
+		return "", ended
+	}
+	if !first && e.Limit != old.Limit {
+		g.recheck = true
+	}
+	if first && e.From == cpuguard.FromLimit {
+		return "", ended
+	}
+	return e.Line(), ended
+}
+
+// Limit is the limit in use now and where it comes from.
+func (g *Guard) Limit() cpuguard.Effective {
+	g.tick(false)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.eff
+}
+
+// Setting is the setting in use.
+func (g *Guard) Setting() cpuguard.Setting {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.set
+}
+
+func (g *Guard) now() time.Time {
+	if g.Now != nil {
+		return g.Now()
+	}
+	return time.Now()
+}
+
+func (g *Guard) logf(format string, args ...any) {
+	if g.Logf != nil {
+		g.Logf(format, args...)
+	}
+}
+
+// Run looks at the meter every 5 s until ctx ends.
+func (g *Guard) Run(ctx context.Context) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			g.Step()
+		}
+	}
+}
+
+// Step looks at the meter once and enters or leaves busy (cpuguard.Decide).
+func (g *Guard) Step() {
+	g.tick(false)
+	now := g.now()
+	r := g.Meter.Report()
+	last1, ok1 := g.Meter.Average(cpuguard.ClearFor)
+	g.mu.Lock()
+	set := g.set
+	l := cpuguard.Look{Now: now, Setting: set, Limit: g.eff.Limit, Recheck: g.recheck, Available: r.Available, Why: r.Why, Minute: last1, MinuteOK: ok1}
+	g.recheck = false
+	g.read = r
+	g.percent = r.Now
+	if ok1 {
+		g.percent = last1
+	}
+	if r.Available && ok1 {
+		g.peak = cpuguard.Busiest(g.peak, last1, now)
+	}
+	if set.On && r.Available {
+		l.Window, l.WindowOK = g.Meter.Average(set.Window())
+	}
+	spell, change := cpuguard.Decide(cpuguard.Spell{Busy: g.busy, Released: g.released, Since: g.since}, l)
+	g.busy, g.released, g.since = spell.Busy, spell.Released, spell.Since
+	g.mu.Unlock()
+	if change == "" {
+		return
+	}
+	if g.Top != nil {
+		var top []string
+		for _, u := range g.Top() {
+			line := fmt.Sprintf("%s %.0f%%", u.Name, u.Percent)
+			var cmds []string
+			for _, c := range u.Commands {
+				cmds = append(cmds, fmt.Sprintf("%s %.0f%%", c.Name, c.Percent))
+			}
+			if len(cmds) > 0 {
+				line += " (" + strings.Join(cmds, ", ") + ")"
+			}
+			top = append(top, line)
+		}
+		if len(top) > 0 {
+			change += "; using it: " + strings.Join(top, ", ")
+		}
+	}
+	g.logf("cpu guard: %s", change)
+	if g.Changed != nil {
+		g.Changed()
+	}
+}
+
+// Holding says whether work that can wait is held now, and why, in words
+// for whoever asked.
+func (g *Guard) Holding() (bool, string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.holding() {
+		return false, ""
+	}
+	return true, fmt.Sprintf("The %s is busy (%.0f%% CPU for %s); try again in a few minutes", cpuguard.Machine(), g.percent, minutes(g.now().Sub(g.since)))
+}
+
+func (g *Guard) holding() bool { return g.busy && g.set.On && g.set.Hold && !g.released }
+
+// Release is Send them now: nothing is held until the CPU is calm again.
+// It reports whether anything was held.
+func (g *Guard) Release() bool {
+	g.mu.Lock()
+	was := g.holding()
+	if was {
+		g.released = true
+	}
+	g.mu.Unlock()
+	if was {
+		g.logf("cpu guard: Send them now: queued prompts go in while the %s is busy, until it is calm again", cpuguard.Machine())
+		if g.Changed != nil {
+			g.Changed()
+		}
+	}
+	return was
+}
+
+// State is the guard now; ok is false when it is turned off.
+func (g *Guard) State() (cpuguard.State, bool) {
+	g.tick(false)
+	s, ok := g.state()
+	if ok && s.Hold && g.Queued != nil {
+		s.Held = g.Queued() // outside the lock: it asks the queue
+	}
+	s.Slowed, s.ByYou = []string{}, []string{}
+	if ok && g.Slowed != nil {
+		s.Slowed = g.Slowed()
+	}
+	if ok && g.SlowedByYou != nil {
+		s.ByYou = g.SlowedByYou()
+	}
+	return s, ok
+}
+
+// Busy says whether the computer is busy now (the guard on, over the
+// limit for the window and not calm since).
+func (g *Guard) Busy() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.busy && g.set.On
+}
+
+func (g *Guard) state() (cpuguard.State, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.set.On {
+		return cpuguard.State{}, false
+	}
+	s := cpuguard.State{Available: g.read.Available, Why: g.read.Why, Percent: math.Round(g.percent*10) / 10, Busy: g.busy,
+		Limit: g.eff.Limit, LimitFrom: g.eff.From, Block: g.eff.Block, By: g.eff.By, Scheduled: g.set.Schedule.On,
+		For: g.set.For, Hold: g.holding(), Released: g.busy && g.released}
+	if !g.eff.Until.IsZero() {
+		u := g.eff.Until.UTC()
+		s.Until, s.Next = &u, g.eff.Next
+	}
+	if !g.eff.At.IsZero() {
+		at := g.eff.At.UTC()
+		s.SetAt = &at
+	}
+	if s.Why == "" && !s.Available {
+		s.Why = "no reading yet"
+	}
+	if g.busy {
+		since := g.since.UTC()
+		s.Since = &since
+	}
+	if !g.peak.At.IsZero() {
+		p := g.peak
+		p.Percent = math.Round(p.Percent*10) / 10
+		s.Peak = &p
+	}
+	return s, true
+}
+
+func minutes(d time.Duration) string { return cpuguard.Minutes(d) }

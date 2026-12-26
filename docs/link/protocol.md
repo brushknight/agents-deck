@@ -136,6 +136,10 @@ board                                   deck
   `time_ms`. A board may ping the deck too. A board should show "deck offline" after 15 s without any
   frame and keep listening: when the deck comes back it sends `Welcome` again on the board's next
   `Hello`, so resending `Hello` after a long silence is a good idea.
+- **Keep reading.** A frame the deck sends must get through within 10 s, over USB, Wi-Fi and
+  Bluetooth alike. A board that stops reading for longer has its session closed, as after any lost
+  link: it starts again with `Hello`. Over USB the deck opens the port again only once the board
+  has taken the bytes it still holds.
 
 ## Commands
 
@@ -147,11 +151,11 @@ the request's `seq`: `Result` (the web API's status code and error text) or a ty
 | `GetState` | `GET /v1/state` | view | the snapshot again, then `Result 204` |
 | `ListHats` | `GET /v1/hats` | view | `HatList` |
 | `ListAccounts` | `GET /v1/accounts` | view | `AccountList` |
-| `Answer {agent_id, prompt_id, key}` | `POST /v1/agents/{id}/answer` | act | `Result`: 204; 409 if the prompt changed; 400 if `key` isn't an option. A question with several parts comes one step at a time, each a new prompt; `Option.selected` marks ticked answers of a pick-any question (see the web API's Prompt) |
-| `SendPrompt {agent_id, text, interrupt, mode, front}` | `POST /v1/agents/{id}/prompt` | act | `Result`: 204; with `mode` `SEND_NOW` (the default), 409 while the agent works (unless `interrupt`), asks a question, starts or has exited; `SEND_INTERRUPT` is `interrupt`; `SEND_QUEUE` answers 200 when the prompt went in at once, 202 when it was queued to go in once the agent's turn ends (`front`: before the prompts queued earlier; `Agent.queued` counts them); `SEND_TYPE` types it in now even while the agent works (the tool's own queue holds it), 204, and 409 while it asks a question, starts or has exited. 422 for a session the deck can't type into. `text` is at most 383 bytes (384 with its NUL in `link.options`), so the whole frame fits the smallest frame a board may ask for (512 bytes); the web API takes up to 4000 |
+| `Answer {agent_id, prompt_id, key}` | `POST /v1/agents/{id}/answer` | act | `Result`: 204; 409 if the prompt changed, or when another action held the agent past the wait (10 s); 400 if `key` isn't an option. A question with several parts comes one step at a time, each a new prompt; `Option.selected` marks ticked answers of a pick-any question (see the web API's Prompt) |
+| `SendPrompt {agent_id, text, interrupt, mode, front}` | `POST /v1/agents/{id}/prompt` | act | `Result`: 204; with `mode` `SEND_NOW` (the default), 409 while the agent works (unless `interrupt`), asks a question, starts or has exited; `SEND_INTERRUPT` is `interrupt`; `SEND_QUEUE` answers 200 when the prompt went in at once, 202 when it was queued to go in once the agent's turn ends (`front`: before the prompts queued earlier; `Agent.queued` counts them); `SEND_TYPE` types it in now even while the agent works (the tool's own queue holds it), 204, and 409 while it asks a question, starts or has exited. 422 for a session the deck can't type into. 409 when another action held the agent past the wait (10 s), in every mode; with `SEND_QUEUE` only when the prompt would go in at once: one that is kept is queued at once, whatever holds the agent. `text` is at most 383 bytes (384 with its NUL in `link.options`), so the whole frame fits the smallest frame a board may ask for (512 bytes); the web API takes up to 4000 |
 | `Queue {agent_id}` | `GET /v1/agents/{id}/queue` | view | `QueueList`: the first 4 queued prompts, next first, text clipped to 63 bytes; `total` says how many there are |
 | `Queue {agent_id, cancel_id}` | `POST /v1/agents/{id}/queue/{qid}/cancel` | act | `Result`: 204; 404 when it was sent or cancelled already |
-| `Focus`, `Interrupt` `{agent_id}` | `POST /v1/agents/{id}/focus`, `…/interrupt` | act | `Result` |
+| `Focus`, `Interrupt` `{agent_id}` | `POST /v1/agents/{id}/focus`, `…/interrupt` | act | `Result`; for `Interrupt`, 409 when another action held the agent past the wait (10 s) |
 | `Move {agent_id, slot}` | `POST /v1/agents/{id}/move` | act | `Result` |
 | `MoveAttention {agent_id, slot}` | `POST /v1/agents/{id}/attention` | act | `Result`: 204; 409 if the agent isn't on the "Needs you" grid; 400 if `slot` isn't 1 to 16 |
 | `Order {agent_ids}` | `POST /v1/order` | act | `Result` |
@@ -159,7 +163,7 @@ the request's `seq`: `Result` (the web API's status code and error text) or a ty
 | `MagicView {agent_ids}` | `POST /v1/magic/view` | act | `Result` |
 | `SetHat {agent_id or folder, shape, color, automatic}` | `POST /v1/agents/{id}/hat`, `POST /v1/hats` | act | `Result` |
 | `HatchPet {agent_id}` | `POST /v1/agents/{id}/pet/hatch` | act | `Result`: 204 when the agent's egg hatched; 409 if it isn't ready (`Pet.ready`). Frame field 70 |
-| `Dismiss`, `Resume` `{agent_id}` | `POST /v1/agents/{id}/dismiss`, `…/resume` | admin | `Result` |
+| `Dismiss`, `Resume` `{agent_id}` | `POST /v1/agents/{id}/dismiss`, `…/resume` | admin | `Result`; 409 when another action held the agent past the wait (10 s) |
 | `Handoff {agent_id, account}` | `POST /v1/agents/{id}/handoff` | admin | `Result` (200 when it started) |
 | `Restore {agent_ids}` | `POST /v1/restore` | admin | `RestoreResult`: the listed lost agents, or every lost agent when `agent_ids` is empty |
 | `ListLive` | `GET /v1/live` | admin | `LiveSessions` |
@@ -167,8 +171,9 @@ the request's `seq`: `Result` (the web API's status code and error text) or a ty
 
 `Result.code` is the HTTP status the web API would give: 204 done, 400 bad request, 403 beyond the
 board's scope (or not approved yet), 404 no such agent, 409 the prompt changed, 501 not available,
-500 failed. Commands run through the same code as the web API and are logged in the deck's audit log
-under the board's name.
+500 failed. Each command goes on the deck's command bus with the board as the caller, with the scope the
+deck gave it, as the web API's command for that endpoint does: the same rules, body limits and answers,
+and one line in the deck's audit log under the board's name.
 
 ## Pairing and Wi-Fi
 

@@ -4,20 +4,18 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"log"
+	"io/fs"
 	"math/rand"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -26,29 +24,20 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/accounts"
-	"github.com/brushknight/agents-deck/backend/internal/agentmap"
-	"github.com/brushknight/agents-deck/backend/internal/cpuguard"
-	"github.com/brushknight/agents-deck/backend/internal/daemon"
-	"github.com/brushknight/agents-deck/backend/internal/demo"
-	"github.com/brushknight/agents-deck/backend/internal/devices"
-	"github.com/brushknight/agents-deck/backend/internal/hats"
-	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/links"
-	"github.com/brushknight/agents-deck/backend/internal/model"
-	"github.com/brushknight/agents-deck/backend/internal/node"
-	"github.com/brushknight/agents-deck/backend/internal/paths"
-	"github.com/brushknight/agents-deck/backend/internal/pets"
-	"github.com/brushknight/agents-deck/backend/internal/pki"
-	"github.com/brushknight/agents-deck/backend/internal/proc"
-	"github.com/brushknight/agents-deck/backend/internal/queue"
-	"github.com/brushknight/agents-deck/backend/internal/server"
-	"github.com/brushknight/agents-deck/backend/internal/service"
-	"github.com/brushknight/agents-deck/backend/internal/sim"
-	"github.com/brushknight/agents-deck/backend/internal/store"
-	"github.com/brushknight/agents-deck/backend/internal/tmux"
-	"github.com/brushknight/agents-deck/backend/internal/traffic"
-	"github.com/brushknight/agents-deck/backend/internal/web"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/daemon"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/sim"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
 )
 
 // version is stamped by release builds: -ldflags "-X main.version=<tag>".
@@ -56,16 +45,14 @@ var version = "dev"
 
 const usage = `agentctl: runs and controls agents deck
 
+Agents
+
   agentctl new [dir] [-t title] [-c claude|codex|gemini|shell] [-a account] [-d]
                                  start an agent (dir defaults to .) and attach (-d: don't)
-  agentctl hats                  the hats agents wear (one per working folder)
-  agentctl accounts              the Claude accounts agents run in (account add|default|rm)
-  agentctl handoff <agent> <account>
-                                 continue a Claude session in another account (out of usage)
-  agentctl set hat <agent|folder> <shape> [colour] | auto
-  agentctl live                  Claude sessions started by hand in other terminals
-  agentctl add <session>         put one of them on the deck (watched)
-  agentctl reopen                iTerm tabs for every agent no terminal shows (after a crash)
+  agentctl restart <agent>... [--force] [--dry-run] | --all-idle [--dry-run]
+                                 restart agents on their own conversation (claude --resume), so their
+                                 connectors and tools load again; idle ones only unless --force. It
+                                 never starts a new conversation
   agentctl resume <agent or session>... [-d] [--force]
                                  bring an agent back and open it: lost with the tmux server
                                  (restored), ended (resumed), a Claude session not on the deck
@@ -74,6 +61,17 @@ const usage = `agentctl: runs and controls agents deck
   agentctl restore <agent>...    the same as resume
   agentctl restore [--all|-y]    bring back everything lost with the tmux server (crash, reboot);
                                  lists it first, asks before more than 5
+  agentctl handoff <agent> <account>
+                                 continue a Claude session in another account (out of usage)
+
+Everything else
+
+  agentctl hats                  the hats agents wear (one per working folder)
+  agentctl accounts              the Claude accounts agents run in (account add|default|rm)
+  agentctl set hat <agent|folder> <shape> [colour] | auto
+  agentctl live                  Claude sessions started by hand in other terminals
+  agentctl add <session>         put one of them on the deck (watched)
+  agentctl reopen                iTerm tabs for every agent no terminal shows (after a crash)
   agentctl attach <agent>        show an agent in this terminal (detach: ctrl-q); one that isn't
                                  running is brought back first (it asks)
   agentctl ls [--sort active] [--on <machine>]
@@ -156,10 +154,6 @@ const usage = `agentctl: runs and controls agents deck
   agentctl status [--json]       is the service running, does it start at login, where are its files
   agentctl doctor                is this computer ready to run agents: shell, tmux, tools, service,
                                  linger (Linux), network; says how to fix what's missing
-  agentctl restart <agent>... [--force] [--dry-run] | --all-idle [--dry-run]
-                                 restart agents on their own conversation (claude --resume), so their
-                                 connectors and tools load again; idle ones only unless --force. It
-                                 never starts a new conversation
   agentctl machines [invite | join <address> <code> | remove <name> | leave]
                                  the machines of a multi-node workspace: list them, make a one-time
                                  join code, join another machine's workspace, take one out
@@ -186,7 +180,14 @@ func main() {
 	cmd, args := os.Args[1], os.Args[2:]
 	versionQuiet = quietVersion[cmd]
 	if cmd != "hook" && cmd != "statusline" { // they never touch tmux, and run on every Claude event
-		name := loadConfig().TmuxSocket
+		cfg := startConfig()
+		if err := brokenConfigStop(cfg); err != nil && !reportsOnly[cmd] {
+			if cmd != "__complete" && cmd != "open-link" { // silent ones stay silent
+				fmt.Fprintln(os.Stderr, "agentctl:", err)
+			}
+			os.Exit(1)
+		}
+		name := cfg.TmuxSocket
 		if v := os.Getenv("AGENTSTERM_TMUX_SOCKET"); v != "" {
 			name = v // a test instance can set it without a config.json
 		}
@@ -360,17 +361,26 @@ func callTimeout(method, path string, in, out any, timeout time.Duration) error 
 		return callErr(err, timeout)
 	}
 	defer resp.Body.Close()
-	noteVersion(resp.Header.Get(server.VersionHeader))
+	noteVersion(resp.Header.Get(local.VersionHeader))
 	if resp.StatusCode >= 300 {
 		var e struct{ Error string }
 		_ = json.NewDecoder(resp.Body).Decode(&e)
-		return errors.New(e.Error)
+		return &statusError{code: resp.StatusCode, msg: e.Error}
 	}
 	if out != nil {
 		return json.NewDecoder(resp.Body).Decode(out)
 	}
 	return nil
 }
+
+// statusError is the service's answer to a request it refused: its message,
+// and the HTTP status for callers that tell refusals apart.
+type statusError struct {
+	code int
+	msg  string
+}
+
+func (e *statusError) Error() string { return e.msg }
 
 // errUnreachable: the service's socket is there but the request failed on
 // the way (it closed the connection, e.g. while restarting).
@@ -480,7 +490,12 @@ func attachTmux(a model.Agent) error {
 	argv := tmux.AttachArgv("a-" + a.ID)
 	if os.Getenv("TMUX") != "" {
 		// Inside tmux already: open in a new window of the outer tmux instead of nesting.
-		return exec.Command("tmux", "new-window", "-n", a.Title, strings.Join(argv, " ")).Run()
+		// The outer tmux runs it through a shell: quote each word.
+		q := make([]string, len(argv))
+		for i, w := range argv {
+			q[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+		}
+		return exec.Command("tmux", "new-window", "-n", a.Title, strings.Join(q, " ")).Run()
 	}
 	return syscall.Exec(argv[0], argv, os.Environ())
 }
@@ -963,7 +978,7 @@ func pair(args []string) error {
 	}
 	body := map[string]string{"name": name, "scope": *scope}
 	if *bundle != "" {
-		var b server.Bundle
+		var b local.Bundle
 		if err := call("POST", "/local/devices/provision", body, &b); err != nil {
 			return err
 		}
@@ -1038,8 +1053,8 @@ func devicesCmd(args []string) error {
 		if b.DefaultWifi != "" {
 			defWifi[b.Board] = b.DefaultWifi
 		}
-		v := map[string]string{link.OverSerial: "usb", link.OverWifi: "wifi", link.OverBLE: "bluetooth"}[b.Transport]
-		if b.Transport == link.OverWifi && b.Net != nil && b.Net.IP != "" {
+		v := map[string]string{boardlink.OverSerial: "usb", boardlink.OverWifi: "wifi", boardlink.OverBLE: "bluetooth"}[b.Transport]
+		if b.Transport == boardlink.OverWifi && b.Net != nil && b.Net.IP != "" {
 			v += " " + b.Net.IP
 			if b.Net.RSSI != 0 {
 				v += fmt.Sprintf(" %d dBm", b.Net.RSSI)
@@ -1054,9 +1069,16 @@ func devicesCmd(args []string) error {
 		}
 		via[b.Board] = append(via[b.Board], v)
 	}
-	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+	return printDevices(os.Stdout, res.Devices, via, defWifi)
+}
+
+// printDevices writes the devices table, and a warning under it for each
+// device saved under a name the deck keeps for itself. via and defWifi:
+// how each board is connected now, and its default network.
+func printDevices(w io.Writer, list []devices.Device, via map[string][]string, defWifi map[string]string) error {
+	tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tKIND\tSCOPE\tSTATE\tVIA\tLAST SEEN\tDETAIL")
-	for _, d := range res.Devices {
+	for _, d := range list {
 		state := "active"
 		switch {
 		case d.Revoked:
@@ -1087,7 +1109,25 @@ func devicesCmd(args []string) error {
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", d.Name, d.Kind, d.Scope, state, on, seen, detail)
 	}
-	return tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	for _, line := range reservedWarnings(list) {
+		fmt.Fprintln(w, line)
+	}
+	return nil
+}
+
+// reservedWarnings: a line for each device saved under a name the deck
+// now keeps for itself.
+func reservedWarnings(list []devices.Device) []string {
+	var out []string
+	for _, d := range list {
+		if devices.Reserved(d.Name) {
+			out = append(out, "warning: "+devices.ReservedWarning(d.Name))
+		}
+	}
+	return out
 }
 
 func autoApproveLine(a devices.AutoApprove) string {
@@ -1147,7 +1187,7 @@ type fileConfig struct {
 	LocalAddr  string `json:"localAddr"`
 	DeviceAddr string `json:"deviceAddr"` // "" disables the network listener (paired devices)
 	Link       struct {
-		Ports []link.PortConfig `json:"ports"` // serial ports with Deck Link boards (agentctl link add)
+		Ports []boardlink.PortConfig `json:"ports"` // serial ports with Deck Link boards (agentctl link add)
 	} `json:"link"`
 	CPUGuard json.RawMessage `json:"cpuGuard"` // cpuguard.Setting, read with cpuguard.FromConfig
 	// MachineName is this machine's name in a multi-node workspace (lowercase
@@ -1156,6 +1196,10 @@ type fileConfig struct {
 	// OnAway: when a machine is out of reach, "ask" (default: one machine.ask
 	// event after node.AskAfter) or "nothing".
 	OnAway string `json:"onAway,omitempty"`
+
+	// Broken: config.json is there but can't be read or doesn't parse. The
+	// rest is then closedConfig, never what was half read from the file.
+	Broken error `json:"-"`
 }
 
 // lanIPs are this computer's non-loopback IPv4 addresses.
@@ -1170,392 +1214,117 @@ func lanIPs() []string {
 	return ips
 }
 
+// startConfig reads config.json as this process starts. A broken file is
+// broken for the life of the process: config.json's owner keeps the flag,
+// so nothing reads half of it (the daemon's settings, accounts, hats, pets,
+// the admin page) and nothing writes over it.
+func startConfig() fileConfig {
+	cfg := loadConfig()
+	file := configfile.At(paths.Config())
+	file.MarkBroken(cfg.Broken)
+	file.SetCheck(func(b []byte) error { var c fileConfig; return json.Unmarshal(b, &c) }) // a file that breaks later
+	daemon.ConfigBroken = func() bool { return configfile.At(paths.Config()).Broken() != nil }
+	return cfg
+}
+
+// reportsOnly are the commands a test deck with a broken config.json still
+// runs: they only say how things are (status and doctor print the problem
+// line), or never touch tmux. serve refuses by itself, and logs why.
+var reportsOnly = map[string]bool{"status": true, "doctor": true, "serve": true,
+	"version": true, "--version": true, "help": true, "-h": true, "--help": true}
+
+// loadConfig reads config.json. A missing file is the first run: the
+// defaults. A file that is there but can't be read, doesn't parse or isn't
+// a JSON object (empty and null too), and a link to a file that isn't
+// there, never open more than the owner set: the deck starts closed
+// (closedConfig), and the file stays as it is for the owner to fix. Once
+// this process found it broken, it stays closed until it restarts, even if
+// the file is fixed meanwhile.
 func loadConfig() fileConfig {
+	if why := configfile.At(paths.Config()).Broken(); why != nil {
+		return closedConfig(why)
+	}
 	cfg := fileConfig{LocalAddr: "127.0.0.1:7340", DeviceAddr: ":7341"}
-	if b, err := os.ReadFile(paths.Config()); err == nil {
-		if err := json.Unmarshal(b, &cfg); err != nil {
-			log.Printf("config.json: %v (using defaults)", err)
+	b, err := os.ReadFile(paths.Config())
+	if errors.Is(err, fs.ErrNotExist) {
+		if _, lerr := os.Lstat(paths.Config()); lerr != nil {
+			return cfg // no file at all: the first run
 		}
+		err = fmt.Errorf("it links to a file that isn't there")
+	}
+	if err == nil {
+		if t := bytes.TrimSpace(b); len(t) == 0 || t[0] != '{' {
+			err = errors.New("it isn't a JSON object")
+		} else {
+			err = json.Unmarshal(b, &cfg)
+		}
+	}
+	if err != nil {
+		return closedConfig(err)
 	}
 	return cfg
 }
 
-func serve(args []string) error {
-	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	demoMode := fs.Bool("demo", false, "serve a simulated fleet instead of real agents")
-	still := fs.Bool("still", false, "with --demo: a fleet that doesn't change (for tests)")
-	fixture := fs.String("fixture", "", "with --demo: the fleet from the dataset `FILE` instead of the built-in one")
-	logFile := fs.String("log", "", "append the log to `FILE` instead of printing it")
-	after := fs.Int(strings.TrimPrefix(service.AfterFlag, "--"), 0, "wait until process `PID` (the service this one replaces) has exited")
-	_ = fs.Parse(args)
-	if *fixture != "" && !*demoMode {
-		return errors.New("--fixture goes with --demo")
+// closedConfig is what the deck runs on while config.json is broken: the
+// dashboard on 127.0.0.1 and the unix socket only. No device listener (so
+// no boards or phones over the network, and no other machines), and no
+// watchers of other apps (Codex, Orca, herdr, cmux).
+func closedConfig(err error) fileConfig {
+	off := false
+	cfg := fileConfig{LocalAddr: "127.0.0.1:7340", Broken: err}
+	if a := testLocalAddr(); a != "" && paths.Separate() {
+		cfg.LocalAddr = a // a test deck's own port, never the real deck's
 	}
-	if err := paths.Ensure(); err != nil {
-		return err
-	}
-	if err := serviceLog(*logFile); err != nil {
-		return err
-	}
-	if *after > 0 && !service.WaitGone(*after, 30*time.Second, 100*time.Millisecond, proc.Alive) {
-		log.Printf("the service this one replaces (process %d) is still running after 30s", *after)
-	}
-	// A service that answers on the socket is already running. A second one
-	// would take its socket away (ServeUnix replaces the file) and then stop
-	// on the busy web port, leaving the first one unreachable.
-	if c, err := net.DialTimeout("unix", paths.Socket(), time.Second); err == nil {
-		c.Close()
-		return errors.New("the service is already running (agentctl status)")
-	}
-	defer servicePID()()
-	cfg := loadConfig()
-	if cfg.LocalAddr == "" || !strings.HasPrefix(cfg.LocalAddr, "127.0.0.1:") {
-		return errors.New("localAddr must be 127.0.0.1:<port> (the web UI is loopback-only)")
-	}
-	host := localHostName()
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	self, _ = filepath.EvalSymlinks(self)
+	cfg.Codex, cfg.Orca, cfg.Herdr, cfg.Cmux = &off, &off, &off, &off
+	return cfg
+}
 
-	var st *store.Store
-	var ctl server.Controller
-	var countMessages func(*traffic.Log, func() bool) // the real deck only (not a demo)
-	var lc server.LocalController
-	var fleet *demo.Demo
-	var usageEverySession func(bool) error // nil in a demo
-	if *demoMode {
-		st = store.New("", strings.TrimSuffix(host, ".local")+" (demo)", version)
-		var d *demo.Demo
-		var err error
-		if *fixture != "" {
-			d, err = demo.LoadFile(st, *fixture) // only the dataset's fleet
-		} else {
-			d, err = demo.Load(st)
-		}
-		if err != nil {
-			return err
-		}
-		if d.Name != "" {
-			st.Name = d.Name // the dataset names the deck
-		}
-		d.Still = *still
-		fleet = d
-		go d.Run()
-		ctl = d
-	} else {
-		st = store.New(paths.Agents(), strings.TrimSuffix(host, ".local"), version)
-		st.Load()
-		d, err := daemon.New(st, cfg.Config, self)
-		if err != nil {
-			return err
-		}
-		d.Isolated = paths.Separate()
-		if d.Isolated {
-			log.Printf("test deck (%s): not watching other apps (Orca, cmux, herdr, Codex, Claude sessions started elsewhere)", paths.Data())
-		}
-		d.Adopt()
-		go d.Run()
-		go d.WatchCodex()
-		go d.WatchLimits()
-		if d.Cfg.UsageEverySession {
-			// Accounts added since, and an app that moved, get it too.
-			go func() {
-				if err := d.UsageEverySession(true); err != nil {
-					log.Printf("usage from every session: %v", err)
-				}
-			}()
-		}
-		usageEverySession = d.UsageEverySession
-		countMessages = d.CountMessages
-		go d.WatchOrca()
-		go d.WatchHerdr()
-		go d.WatchCmux()
-		go d.WatchLive()
-		ctl, lc = d, d
+// problem is the line that says what's wrong with config.json and what to
+// do ("" when nothing is).
+func (c fileConfig) problem() string {
+	if c.Broken == nil {
+		return ""
 	}
+	return fmt.Sprintf("config.json is broken (%v). Until it's fixed the deck starts closed: "+
+		"no network listener for devices, no Codex, Orca, herdr or cmux watchers, every other setting at its default "+
+		"and no changes to settings; agents on a tmux server the file names show as gone. "+
+		"Telegram and boards linked over Bluetooth have their own files and keep running. "+
+		"Fix %s, then restart the service.", c.Broken, paths.Config())
+}
 
-	webSession, err := server.LoadOrCreateSecret(paths.WebToken())
-	if err != nil {
-		return err
-	}
-	book := &hats.Book{Path: paths.Config()}
-	st.Hat = book.For
-	if fleet != nil {
-		st.Hat = demoHats(fleet, book)
-	}
-	st.Account = accounts.Of
-	// Agent pets (off by default): they eat the agents' tokens.
-	petsPath := paths.Pets()
-	if *demoMode {
-		petsPath = ""
-	}
-	petBook := pets.Open(petsPath, pets.Settings(paths.Config()))
-	st.Pet = petBook.View
-	go petBook.Follow(st.Subscribe, func() []pets.Sight {
-		var out []pets.Sight
-		for _, e := range st.Entries() {
-			out = append(out, pets.Sight{ID: e.A.ID, Session: e.SessionID, Tokens: e.A.Tokens, Status: e.A.Status})
-		}
-		return out
-	}, st.Touch, nil)
-	srv := &server.Server{Store: st, Ctl: ctl, Static: web.Static(),
-		WebSession: webSession, LocalAddr: cfg.LocalAddr, Hats: book, Pets: petBook,
-		Devices: &devices.Registry{Path: paths.Devices()}, Audit: &devices.Audit{Path: paths.Audit()},
-		Tokens: &devices.Tokens{Path: paths.MCPTokens()}}
-	// Prompts queued for busy agents survive a restart (a demo keeps them in memory).
-	queuePath := paths.PromptQueue()
-	if *demoMode {
-		queuePath = ""
-	}
-	srv.Queue = queue.Open(queuePath)
-	st.Queued = srv.Queue.Agents
-	go srv.RunQueue(context.Background())
-	errc := make(chan error, 4)
-	// The default Wi-Fi network for boards plugged in over USB: its password in
-	// the OS secret store (the login Keychain on macOS), never in a file here.
-	var wifiStore pki.Keystore = pki.DefaultKeystore(paths.Data())
-	if *demoMode { // a demo never touches the real secret store
-		wifiStore = pki.FileKeystore{Dir: filepath.Join(paths.Data(), "keys")}
-	}
-	wifiDefault := &link.WifiDefault{Store: wifiStore}
-	// A demo never reads real messages: it runs the Telegram bridges only
-	// against a stand-in Bot API on this computer (AGENTS_DECK_TELEGRAM_API,
-	// for tests), with the bot tokens in wifiStore, the file keystore in the
-	// demo's data folder, never the Keychain. Their prompts go to the demo's
-	// simulated agents through the same Dispatch path as a real deck's.
-	adm := newAdmin(st, srv, self, *logFile)
-	wireRestart(adm, ctl, srv) // restart.go
-	if !*demoMode || telegramInDemo() {
-		// A change reaches the dashboard (the "telegram" event) and, as
-		// counts in State.notices, every screen and board.
-		tg := startTelegram(srv, st, wifiStore, *demoMode, func() { adm.TelegramChanged(); st.Touch() }) // telegram.go
-		srv.Telegram, adm.Telegram, st.Notices = tg, tg, tg
-	}
-	adm.UsageEverySession = usageEverySession
-	// Each agent's project, by its folder.
-	st.Project = adm.ProjectOf
-	// Links between agents (a demo keeps them in memory); removing an agent
-	// removes its links. An agent's project can be set by hand, by id.
-	linksPath := paths.Links()
-	if *demoMode {
-		linksPath = ""
-	}
-	linkBook, err := links.Open(linksPath)
-	if err != nil {
-		log.Printf("links: %v", err)
-	}
-	// The agent map's positions; a demo's live in memory.
-	positionsPath, viewsPath := paths.Positions(), paths.MapViews()
-	if *demoMode {
-		positionsPath, viewsPath = "", ""
-	}
-	positions, err := agentmap.Open(positionsPath, viewsPath)
-	if err != nil {
-		log.Printf("map positions: %v", err)
-	}
-	st.Removed = func(id string) {
-		if _, err := linkBook.Drop(id); err != nil {
-			log.Printf("links: removing %s's: %v", id, err)
-		}
-		positions.Remove(id)
-	}
-	st.ProjectByID = adm.ProjectByID
-	adm.Projects() // load the project index now, not inside the first snapshot
-	// Stuck agents: the setting, and a watcher for the time passing.
-	st.StuckAfter = adm.StuckAfter
-	go st.WatchStuck(context.Background())
-	// Traffic: who sent which call to which agent, never the text; in
-	// memory only (the last day, bounded), never on disk.
-	srv.Traffic = traffic.New()
-	srv.Links = linkBook
-	srv.Positions = positions
-	if countMessages != nil {
-		countMessages(srv.Traffic, adm.CountMessages) // messages between Claude sessions, from transcripts
-	}
-	// MCP's project tools change the same list, through the same checks.
-	srv.Projects = adm.MCPProjects()
-	meter := proc.NewCPUMeter()
-	go meter.Run()
-	// The whole machine's CPU: one reader for the service's life, stopped
-	// (its iostat killed) before serve returns.
-	machine := proc.NewMachineMeter()
-	machineCtx, stopMachine := context.WithCancel(context.Background())
-	machineDone := make(chan struct{})
-	go func() { machine.Run(machineCtx); close(machineDone) }()
-	defer func() { stopMachine(); <-machineDone }()
-	adm.CPU = func() proc.CPUReport {
-		r := meter.Report()
-		m := machine.Report()
-		r.Machine = &m
-		return r
-	}
-	adm.CPUTop = func(n int) proc.CPUTop {
-		var panes map[string]string
-		if fleet == nil { // a demo's agents have no terminals
-			panes = tmux.SessionTTYs()
-		}
-		return proc.TopUsers(daemon.AgentTerminals(st.Entries(), panes), n)
-	}
-	// The CPU guard: while the computer is busy it warns, and holds queued
-	// prompts and start_agent over MCP.
-	guard := cpuguard.New(machine)
-	guard.Queued = func() (n int) {
-		for _, c := range srv.Queue.Agents() {
-			n += c
-		}
-		return n
-	}
-	guard.Top = func() []proc.CPUUser { return adm.CPUTop(5).Users }
-	guard.Changed, guard.Logf = st.Touch, log.Printf
-	guard.Ended = adm.DropCPUOverride // a limit picked by hand is over: out of config.json
-	guard.Set(cpuguard.FromConfig(cfg.CPUGuard))
-	srv.Guard, adm.Guard = guard, guard
-	go guard.Run(machineCtx)
-	// While busy, the heaviest agent runs in background mode (macOS). Undone
-	// when calm and on a clean stop; after a crash, here on the next start.
-	// A demo's agents have no processes: nothing to slow.
-	if !*demoMode {
-		slower := &cpuguard.Slower{Guard: guard, List: proc.Processes, File: paths.Slowed(), Self: os.Getpid(),
-			Logf: log.Printf, Changed: st.Touch}
-		slower.Agents = func() []proc.AgentTerminal {
-			var live []store.Entry
-			for _, e := range st.Entries() {
-				if e.A.Status != model.Exited {
-					live = append(live, e)
-				}
-			}
-			return daemon.AgentTerminals(live, tmux.SessionTTYs())
-		}
-		slower.Recover()
-		defer slower.Stop()
-		go slower.Run(machineCtx)
-		guard.Slowed, guard.SlowedByYou, st.Slow, adm.Slower = slower.Slowed, slower.SlowedByYou, slower.Use, slower
-	}
-	hub := &link.Hub{Wifi: wifiDefault, OnFirmware: adm.FirmwareChanged} // updates over Wi-Fi feed admin jobs
-	links := &link.Manager{Deck: link.ServerDeck{S: srv}, Hub: hub, Wifi: wifiDefault,
-		Ports: func() []link.PortConfig { return adm.LinkPorts(loadConfig().Link.Ports) }}
-	go links.Run(context.Background())
-	srv.LinkUpgrade = link.UpgradeHandler(link.ServerDeck{S: srv}, hub)
-	srv.LinkStatus = func() any {
-		return map[string]any{"ports": links.Status(), "boards": hub.Links(), "wifiDefault": wifiDefault.SSID()}
-	}
-	srv.LinkWifi = hub.SendWifi
-	srv.LinkWifiDefault = func(ssid, password string, forget bool) error {
-		if forget {
-			return wifiDefault.Clear()
-		}
-		return wifiDefault.Set(ssid, password)
-	}
-	srv.LinkWifiUseDefault = hub.SendDefault
-	srv.LinkFirmware, srv.LinkFirmwareStatus = hub.UpdateFromFile, func() any { return hub.Firmware() }
-	var deviceTLS *tls.Config
-	if cfg.DeviceAddr != "" {
-		ca, err := pki.LoadOrCreateCA(paths.CACert(), pki.DefaultKeystore(paths.Data()), strings.TrimSuffix(host, ".local"))
-		if err != nil {
-			return fmt.Errorf("certificate authority: %w", err)
-		}
-		hosts := append([]string{host, "localhost", "127.0.0.1"}, lanIPs()...)
-		cert, err := ca.ServerCert(paths.ServerCert(), paths.ServerKey(), hosts)
-		if err != nil {
-			return fmt.Errorf("server certificate: %w", err)
-		}
-		_, port, _ := net.SplitHostPort(cfg.DeviceAddr)
-		srv.CA, srv.DeviceURL = ca, "https://"+host+":"+port
-		// Where a board on Wi-Fi finds the deck: the .local name, then the addresses.
-		srv.DeviceHosts = append([]string{host}, lanIPs()...)
-		srv.DevicePort, _ = strconv.Atoi(port)
-		srv.DeviceLink = link.DeviceUpgradeHandler(link.ServerDeck{S: srv}, hub)
-		srv.DeviceFirmware = link.FirmwareHandler(link.ServerDeck{S: srv}, hub) // images from the release catalog (wireAdmin)
-		srv.ServerFingerprint = pki.Fingerprint(cert.Certificate[0])
-		deviceTLS = srv.TLSConfig(cert)
-		// Multi-node: other machines join this one's workspace over the
-		// same listener (/node/v1). Demo decks never join one.
-		if !*demoMode {
-			name := cfg.MachineName
-			if name == "" {
-				name = node.MachineName(host)
-			}
-			if err := devices.ValidName(name); err != nil {
-				return fmt.Errorf("config.json machineName %q: %w", name, err)
-			}
-			srv.Node = &node.Manager{Name: name, Version: version, CA: ca, Devices: srv.Devices, Audit: srv.Audit,
-				Path: paths.Machines(), DevicePort: port}
-			srv.Node.Dir = paths.Data()
-			srv.Node.OnAway = func() string { return loadConfig().OnAway }
-			srv.RunNode(machineCtx)
-		}
-		for _, old := range []string{"device-token", "tls-cert.pem", "tls-key.pem"} { // before per-device certificates
-			_ = os.Remove(filepath.Join(paths.Data(), old))
-		}
-	}
-
-	adm.Bluetooth = startBluetooth(srv, hub, *demoMode) // bluetooth.go
-	wireAdmin(adm, srv, hub, links, wifiDefault, deviceTLS != nil, *demoMode)
-
-	if lc != nil {
-		go func() { errc <- fmt.Errorf("unix socket: %w", server.ServeUnix(paths.Socket(), srv.UnixHandler(lc))) }()
-	} else {
-		go func() {
-			errc <- fmt.Errorf("unix socket: %w", server.ServeUnix(paths.Socket(), srv.UnixHandler(demoLocal{ctl})))
-		}()
-	}
-	go func() {
-		errc <- fmt.Errorf("web %s: %w", cfg.LocalAddr, server.ServeLocal(cfg.LocalAddr, srv.LocalHandler()))
-	}()
-	if deviceTLS != nil {
-		log.Printf("device listener %s: TLS 1.3, client certificates from CA %s", cfg.DeviceAddr, srv.CA.Fingerprint())
-		go func() {
-			errc <- fmt.Errorf("devices %s: %w", cfg.DeviceAddr, server.ServeDevice(cfg.DeviceAddr, deviceTLS, srv.DeviceHandler()))
-		}()
-	}
-	log.Printf("agentctl %s serving web on http://%s", version, cfg.LocalAddr)
-	go watchStalls(paths.Socket()) // watchdog.go
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
-	select {
-	case err := <-errc:
-		st.Flush()
-		_ = petBook.Save()
-		return err
-	case s := <-sig:
-		st.Flush()
-		_ = petBook.Save()
-		log.Printf("stopping (%s)", sigName(s))
-		return nil
-	case <-serveStop:
-		st.Flush()
-		_ = petBook.Save()
-		log.Printf("stopping (asked from Settings)")
+// brokenConfigStop refuses a test deck (its own data folder) whose
+// config.json is broken: the file may have named a tmux server and a
+// dashboard port of its own, and the defaults are the real deck's. It goes
+// on only when AGENTSTERM_TMUX_SOCKET and AGENTSTERM_LOCAL_ADDR (on
+// 127.0.0.1) name both. The deck in the default data folder goes on,
+// closed: the defaults are its own anyway.
+func brokenConfigStop(cfg fileConfig) error {
+	if cfg.Broken == nil || !paths.Separate() {
 		return nil
 	}
-}
-
-// demoHats gives a demo agent its hat: one picked by hand on a screen, else
-// the one its dataset names, else the usual one for its folder.
-func demoHats(d *demo.Demo, book *hats.Book) func(cwd string) *model.Hat {
-	return func(cwd string) *model.Hat {
-		if _, byHand := book.Overrides()[hats.Clean(cwd)]; !byHand {
-			if h := d.Hat(cwd); h != nil {
-				return h
-			}
-		}
-		return book.For(cwd)
+	if os.Getenv("AGENTSTERM_TMUX_SOCKET") != "" && testLocalAddr() != "" {
+		return nil
 	}
+	return fmt.Errorf("%s This deck has its own data folder, so it won't start on the default tmux server "+
+		"and dashboard port, which are another deck's (set AGENTSTERM_TMUX_SOCKET and "+
+		"AGENTSTERM_LOCAL_ADDR=127.0.0.1:<port> to start it anyway)", cfg.problem())
 }
 
-// demoLocal lets the CLI talk to a demo daemon (no hooks, no create).
-type demoLocal struct{ server.Controller }
-
-func (demoLocal) Hook(string, []byte) error { return nil }
-func (demoLocal) Create(server.CreateOpts) (string, error) {
-	return "", errors.New("demo mode: agents can't be created")
+// testLocalAddr is AGENTSTERM_LOCAL_ADDR when it is an address on
+// 127.0.0.1 (the dashboard never listens anywhere else) and on a port of
+// its own: a number from 1024 to 65535, and not the real deck's 7340. Else "".
+func testLocalAddr() string {
+	v := os.Getenv("AGENTSTERM_LOCAL_ADDR")
+	host, port, err := net.SplitHostPort(v)
+	if err != nil || host != "127.0.0.1" {
+		return ""
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || strconv.Itoa(n) != port || n < 1024 || n > 65535 || n == 7340 {
+		return ""
+	}
+	return v
 }
-func (demoLocal) ResumeSession(string, string, string) (string, error) {
-	return "", errors.New("demo mode: no history")
-}
-func (demoLocal) HistoryJSON() any { return []any{} }
 
 // ---- settings ----------------------------------------------------------------------
 
@@ -1566,10 +1335,9 @@ func setCmd(args []string) error {
 	if len(args) != 2 {
 		return errors.New("usage: agentctl set <key> <value>   e.g. agentctl set term tmux")
 	}
-	if err := daemon.Set(args[0], args[1]); err != nil {
+	if err := printEdit(editConfig(local.ConfigEdit{Op: "set", Key: args[0], Value: args[1]})); err != nil {
 		return err
 	}
-	fmt.Printf("%s = %s\n", args[0], args[1])
 	if args[0] == "mouse" { // applies to running agents now; reattach for links and scrollback
 		tmux.NativeMouse = func() bool { return daemon.CurrentMouse() == daemon.MouseNative }
 		tmux.ServerDefaults()
@@ -1672,7 +1440,7 @@ func simCmd(args []string) error {
 		for i := 0; i < *slots; i++ {
 			p := projects[i%len(projects)]
 			var res struct{ ID string }
-			if err := call("POST", "/local/agents", server.CreateOpts{Dir: p, Tool: "sim", Speed: *speed, Patience: *patience}, &res); err != nil {
+			if err := call("POST", "/local/agents", controller.CreateOpts{Dir: p, Tool: "sim", Speed: *speed, Patience: *patience}, &res); err != nil {
 				return err
 			}
 			fmt.Printf("%s  %s\n", res.ID, filepath.Base(p))
@@ -1723,17 +1491,4 @@ func simAgent(args []string) error {
 	}
 	return sim.Run(sim.Config{ID: id, Socket: sock, Dir: *dir, Transcript: *transcript,
 		Seed: time.Now().UnixNano() ^ int64(len(id))<<20, Speed: *speed, Patience: pat})
-}
-
-// sigName says which signal stopped the service, for the log: SIGTERM is
-// launchd or systemd (agentctl install, a restart, logging out), SIGINT is
-// Ctrl-C.
-func sigName(s os.Signal) string {
-	switch s {
-	case syscall.SIGTERM:
-		return "SIGTERM"
-	case syscall.SIGINT:
-		return "SIGINT"
-	}
-	return s.String()
 }

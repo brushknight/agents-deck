@@ -1,0 +1,66 @@
+package admin
+
+import (
+	"sync"
+	"time"
+
+	settingssvc "github.com/brushknight/agents-deck/backend/internal/application/services/settings"
+)
+
+// cachedSetting is one setting from config.json, read once and then kept in
+// memory: every snapshot asks for "stuck after".
+type cachedSetting[T any] struct {
+	from func(cfg map[string]any) T // its value in config.json, or the default
+
+	once sync.Once
+	mu   sync.Mutex
+	v    T
+}
+
+// get is the setting now, read from cfg the first time.
+func (s *cachedSetting[T]) get(cfg func() map[string]any) T {
+	s.once.Do(func() {
+		v := s.from(cfg())
+		s.mu.Lock()
+		s.v = v
+		s.mu.Unlock()
+	})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.v
+}
+
+// set keeps v after config.json changed.
+func (s *cachedSetting[T]) set(v T) {
+	s.once.Do(func() {})
+	s.mu.Lock()
+	s.v = v
+	s.mu.Unlock()
+}
+
+// cachedSettings holds the settings kept in memory.
+type cachedSettings struct {
+	stuck    *cachedSetting[int]
+	messages *cachedSetting[bool]
+}
+
+func newCachedSettings() *cachedSettings {
+	return &cachedSettings{
+		stuck:    &cachedSetting[int]{from: settingssvc.StuckAfterOf},
+		messages: &cachedSetting[bool]{from: settingssvc.CountMessagesOf},
+	}
+}
+
+// settings is the admin's cached settings, made on first use.
+func (a *Admin) settings() *cachedSettings {
+	a.cacheOnce.Do(func() { a.cache = newCachedSettings() })
+	return a.cache
+}
+
+// StuckAfter is the "stuck after" setting as a duration (0: off).
+func (a *Admin) StuckAfter() time.Duration {
+	return time.Duration(a.settings().stuck.get(a.readConfig)) * time.Minute
+}
+
+// CountMessages is the setting "Count messages between sessions".
+func (a *Admin) CountMessages() bool { return a.settings().messages.get(a.readConfig) }

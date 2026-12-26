@@ -1,0 +1,2 @@
+backend/internal/golden/testdata/* text eol=lf
+docs/architecture/layers.md text eol=lf

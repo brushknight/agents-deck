@@ -1,0 +1,196 @@
+{
+  "now": "2026-11-24T14:12:00Z",
+  "agents": {
+    "starting": {
+      "tile": "starting",
+      "pill": "starting · 3m",
+      "mapTip": {
+        "state": "idle",
+        "word": "starting",
+        "line": ""
+      }
+    },
+    "running-edit": {
+      "tile": "edit · 41% ctx",
+      "pill": "running · 38m",
+      "mapTip": {
+        "state": "working",
+        "word": "working",
+        "line": "parser/tabs.go"
+      }
+    },
+    "running-thinking": {
+      "tile": "thinking · 10% ctx",
+      "pill": "running · 5m",
+      "mapTip": {
+        "state": "working",
+        "word": "working",
+        "line": "thinking"
+      }
+    },
+    "running-webfetch": {
+      "tile": "web · 25% ctx",
+      "pill": "running · 2m",
+      "mapTip": {
+        "state": "working",
+        "word": "working",
+        "line": "https://example.com/spec"
+      }
+    },
+    "running-task": {
+      "tile": "agent · 60% ctx",
+      "pill": "running · 12m",
+      "mapTip": {
+        "state": "working",
+        "word": "working",
+        "line": "Review the cache layer"
+      }
+    },
+    "running-subagents": {
+      "tile": "3 subagents · 70% ctx",
+      "pill": "running · 20m",
+      "mapTip": {
+        "state": "working",
+        "word": "working",
+        "line": "3 subagents working"
+      }
+    },
+    "waiting-no-prompt": {
+      "tile": "needs you",
+      "pill": "needs you · 3m",
+      "mapTip": {
+        "state": "waiting",
+        "word": "waiting",
+        "line": ""
+      }
+    },
+    "waiting-permission": {
+      "tile": "allow run command?",
+      "pill": "needs you · 3m",
+      "mapTip": {
+        "state": "waiting",
+        "word": "waiting",
+        "line": "Run this command? make deploy"
+      }
+    },
+    "waiting-permission-bare": {
+      "tile": "allow?",
+      "pill": "needs you · 1m",
+      "mapTip": {
+        "state": "waiting",
+        "word": "waiting",
+        "line": "Allow this edit?"
+      }
+    },
+    "waiting-question-options": {
+      "tile": "pick 1 of 3",
+      "pill": "store · question 1 of 2",
+      "mapTip": {
+        "state": "waiting",
+        "word": "waiting",
+        "line": "Pick the store for sessions"
+      }
+    },
+    "waiting-question-no-options": {
+      "tile": "question",
+      "pill": "needs you · 2m",
+      "mapTip": {
+        "state": "waiting",
+        "word": "waiting",
+        "line": "What should the flag be called?"
+      }
+    },
+    "waiting-free-text": {
+      "tile": "needs input",
+      "pill": "needs you · 7m",
+      "mapTip": {
+        "state": "waiting",
+        "word": "waiting",
+        "line": "Tell me more about the audience"
+      }
+    },
+    "idle-5m": {
+      "tile": "done · 5m ago",
+      "pill": "idle · 5m",
+      "mapTip": {
+        "state": "idle",
+        "word": "idle",
+        "line": "Run the tests"
+      }
+    },
+    "idle-3h": {
+      "tile": "done · 3h ago",
+      "pill": "idle · 3h",
+      "mapTip": {
+        "state": "idle",
+        "word": "idle",
+        "line": "Update the README"
+      }
+    },
+    "idle-30h": {
+      "tile": "done · 1d ago",
+      "pill": "idle · 1d",
+      "mapTip": {
+        "state": "idle",
+        "word": "idle",
+        "line": "Try the new layout"
+      }
+    },
+    "hungry": {
+      "tile": "hungry · feed me",
+      "pill": "hungry · 3m",
+      "mapTip": {
+        "state": "check",
+        "word": "hungry",
+        "line": "Fixed: empty input now returns early."
+      }
+    },
+    "exited-3h": {
+      "tile": "exited · 3h ago",
+      "pill": "exited · 3h",
+      "mapTip": null
+    },
+    "exited-30h": {
+      "tile": "exited · 1d ago",
+      "pill": "exited · 1d",
+      "mapTip": null
+    },
+    "exited-resumable": {
+      "tile": "ended · resumable",
+      "pill": "exited · 2d",
+      "mapTip": null
+    },
+    "exited-lost": {
+      "tile": "lost with tmux",
+      "pill": "lost with tmux · 1h",
+      "mapTip": null
+    },
+    "error": {
+      "tile": "api 529 overloaded · retrying",
+      "pill": "error · 3m",
+      "mapTip": {
+        "state": "error",
+        "word": "error",
+        "line": "api 529 overloaded · retrying"
+      }
+    },
+    "error-no-message": {
+      "tile": "error",
+      "pill": "error · 3m",
+      "mapTip": {
+        "state": "error",
+        "word": "error",
+        "line": ""
+      }
+    },
+    "status-unknown": {
+      "tile": "paused",
+      "pill": "paused",
+      "mapTip": {
+        "state": "idle",
+        "word": "idle",
+        "line": ""
+      }
+    }
+  }
+}

@@ -9,7 +9,6 @@ package main
 //	agentctl devices uplink <name> auto|wifi|ble
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,25 +18,12 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/brushknight/agents-deck/backend/internal/admin"
-	"github.com/brushknight/agents-deck/backend/internal/ble"
-	"github.com/brushknight/agents-deck/backend/internal/link"
-	"github.com/brushknight/agents-deck/backend/internal/server"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/bluetooth"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
+	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/boarddesk"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/admin"
 )
-
-// startBluetooth runs the Bluetooth helper (deck-ble next to agentctl, or
-// $AGENTS_DECK_BLE_HELPER) and the links to the boards added over Bluetooth.
-// Without a helper (or in demo mode) it does nothing and says so when asked.
-func startBluetooth(srv *server.Server, hub *link.Hub, demo bool) *ble.Uplinks {
-	c := &ble.Central{Path: ble.Find()}
-	if demo {
-		c.Path = ""
-	}
-	u := &ble.Uplinks{Central: c, Deck: link.ServerDeck{S: srv}, Hub: hub, Devices: srv.Devices, Audit: srv.Audit.Log}
-	go c.Run(context.Background())
-	go u.Run(context.Background())
-	return u
-}
 
 const bluetoothUsage = "usage: agentctl bluetooth [scan [--for 8s] | ls | add <name> [--scope view|act]]"
 
@@ -82,7 +68,7 @@ func bluetoothCmd(args []string) error {
 		if err != nil {
 			return err
 		}
-		var job admin.Job
+		var job fwsvc.Job
 		body := map[string]string{}
 		if *scope != "" {
 			body["scope"] = *scope
@@ -100,7 +86,7 @@ func bluetoothCmd(args []string) error {
 }
 
 func bluetoothStatus() error {
-	var st ble.Status
+	var st bluetooth.Status
 	if err := adminCall("GET", "/admin/v1/bluetooth", nil, &st); err != nil {
 		return err
 	}
@@ -116,7 +102,7 @@ func bluetoothStatus() error {
 	if st.LastError != "" {
 		fmt.Println("last problem: " + st.LastError)
 	}
-	var res struct{ Devices []admin.DeviceRow }
+	var res struct{ Devices []boarddesk.DeviceRow }
 	if err := adminCall("GET", "/admin/v1/devices", nil, &res); err != nil {
 		return err
 	}
@@ -140,7 +126,7 @@ func bluetoothStatus() error {
 	return nil
 }
 
-func uplinkWords(us []admin.UplinkRow) string {
+func uplinkWords(us []boarddesk.UplinkRow) string {
 	var out []string
 	for _, u := range us {
 		s := u.Via + " " + u.State
@@ -228,7 +214,7 @@ func pickBluetoothBoard(rows []admin.BluetoothBoard, ref string) (admin.Bluetoot
 
 // devicesUplink: agentctl devices uplink <name> auto|wifi|ble.
 func devicesUplink(args []string) error {
-	if len(args) != 3 || !link.ValidUplink(args[2]) || args[2] == "" {
+	if len(args) != 3 || !boardlink.ValidUplink(args[2]) || args[2] == "" {
 		return errors.New("usage: agentctl devices uplink <name> auto|wifi|ble\n" +
 			"  auto: USB when plugged in, else Wi-Fi, else Bluetooth\n" +
 			"  wifi: USB, else Wi-Fi; Bluetooth only to set it up\n" +

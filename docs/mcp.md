@@ -77,8 +77,9 @@ Neither fits: the sender is `unknown` on the map, and the call goes on as the to
 
 ## Tools
 
-Every tool call runs the deck's `/v1` API as the token (`mcp:<name>`), through the same scope check
-and audit log as a paired device. A refused or failed call comes back as a tool result with `isError`
+Every tool call runs as the token (`mcp:<name>`), through the same scope check and audit log as a
+paired device: most call the deck's `/v1` API, and `get_hierarchy` asks the deck directly for the
+links and the agents the token sees. A refused or failed call comes back as a tool result with `isError`
 and a plain reason, for example "the agent is working on a turn: wait until it is idle, or send with
 interrupt to stop it first".
 
@@ -86,12 +87,12 @@ interrupt to stop it first".
 |---|---|---|---|
 | `list_agents` | view | `project` (a project's name, any case, or its id: only its agents) | every agent, compact: `id`, `title`, `folder`, `tool`, `runsIn` (`deck`, `herdr`, `cmux`, `orca`, or read-only elsewhere), `status`, how long in it, what it is doing, its last prompt and last answer, the question it waits on (`promptId`, option keys and labels), `contextPct`, working `subagents`, `queued` (prompts waiting for its turn to end), `acceptsPrompts`, `project` (the name of its project: the one its folder is in, unless set with `set_project`; omitted for none), `rank` (0 to 100) and `links` (the agents it is linked with: `below`, `same` and `above`, by their rank against its own; omitted for none) |
 | `get_agent` | view | `agent_id` | one agent in full: the whole question, subagents, `queued`, model, branch, folder, tokens, cost, turns |
-| `send_prompt` | act | `agent_id`, `text`, `mode` (`queue`, `type`, `now` or `interrupt`; default `queue`), `queue_position` (`back` or `front`; default `back`), `interrupt` (the same as `mode: interrupt`, for older clients) | types the text into the agent's session and presses Enter (`POST /v1/agents/{id}/prompt`), now or once its turn ends: see [Queue a prompt](#queue-a-prompt-for-a-busy-agent). While the computer is busy and the CPU guard holds work that can wait, `mode: queue` queues it even for an idle agent. Answers `sent: …`, or, when queued, `{"status": "queued", "queue_id", "position", …}` |
+| `send_prompt` | act | `agent_id`, `text`, `mode` (`queue`, `type`, `now` or `interrupt`; default `queue`), `queue_position` (`back` or `front`; default `back`), `interrupt` (the same as `mode: interrupt`, for older clients) | types the text into the agent's session and presses Enter (`POST /v1/agents/{id}/prompt`), now or once its turn ends: see [Queue a prompt](#queue-a-prompt-for-a-busy-agent). While the computer is busy and the CPU guard holds work that can wait, `mode: queue` queues it even for an idle agent, and the answer says so (`"held": "the CPU guard: …"`, with a note on how it is let go). Answers `sent: …`, or, when queued, `{"status": "queued", "queue_id", "position", …}` |
 | `list_queue` | view | `agent_id` | the prompts queued for the agent, next first: `queue_id`, `position`, `text`, `by` (who queued it), `queuedAt` |
 | `cancel_queued` | act | `agent_id`, `queue_id` | takes a queued prompt back before it is typed in |
 | `answer` | act | `agent_id`, `prompt_id`, `key` | picks an option of the question the agent waits on |
 | `interrupt` | act | `agent_id` | presses Esc: stops the current turn |
-| `start_agent` | admin | `project` (name or id) or `folder`, or both; `tool` (`claude`, `codex` or `shell`), `title`, `account`, `prompt` | starts an agent on the deck: in a project, in its first folder (or `folder`, one of its folders) with its tool and account unless you pick others; or in any folder; with `prompt`, waits (up to a minute) until it is ready and sends it. If the agent asks something first (trusting a new folder), the result shows the question: answer it, then `send_prompt` |
+| `start_agent` | admin | `project` (name or id) or `folder`, or both; `tool` (`claude`, `codex` or `shell`), `title`, `account`, `prompt` | starts an agent on the deck: in a project, in its first folder (or `folder`, one of its folders) with its tool and account unless you pick others; or in any folder; with `prompt`, waits (up to a minute) until it is ready and sends it (`"prompted": true`). If the agent asks something first (trusting a new folder), or isn't ready in a minute, the prompt waits in the agent's queue instead: the result has `"prompted": false`, `queued` (its queue id), a `note` and the question (`waiting`). Answer it, and the prompt goes in once the agent is idle; `cancel_queued` takes it back. While the agent starts, the prompt already waits in its queue, so a deck restart then doesn't lose it. A Home start sends its first prompt the same way |
 | `list_sessions` | admin | `project` (a project's name, any case, or its id: only sessions working in its folders) | Claude sessions started elsewhere on this computer (as `GET /v1/live`) |
 | `add_session` | admin | `session_id` | puts one of them on the deck, watched (read-only) |
 | `list_projects` | view | – | the projects: `id`, `name`, `folders` (full paths), `tool` and `account` their agents start with, and `agents` (how many on the deck work in them now) |
@@ -134,16 +135,23 @@ is what the call says, so the token's scope is what really limits a call.
 
 `send_prompt` has four modes:
 
-- **`queue`** (the default): at once when the agent is idle, else when its turn ends, in order. Send
-  five and they go in one after another, as if you typed five prompts into its chat. See below.
+- **`queue`** (the default): at once when the agent is idle and no prompt sent just before is still
+  waiting to start its turn, else when its turn ends, in order. Send five and they go in one after
+  another, as if you typed five prompts into its chat. A prompt that starts no turn delays the next
+  one by 1 minute. One that can't be typed in at once (tmux doesn't answer, say) is queued too and
+  tried again after 30 s. See below.
 - **`type`**: typed into the agent's chat now, even while it works, so the tool's own queue holds
   it, as when you type ahead yourself. Claude Code reads it at its next step, during the current
   turn, rather than after it. The deck doesn't list it and it can't be cancelled; refused while the
   agent asks a question, since the text would answer it.
 - **`now`**: refused (`409`) while the agent is working on a turn, waiting on a question
-  (use `answer`), still starting, or exited.
+  (use `answer`), still starting, or exited, and while a prompt sent just before is still waiting
+  to start its turn (use `queue` to have yours go after it).
 - **`interrupt`**: a working or asking agent gets Esc first, then the prompt. `interrupt: true` does
-  the same, for clients written before `mode`.
+  the same, for clients written before `mode`. Esc stops the turn, but text typed ahead with
+  `type` that Claude Code hasn't read yet goes first: Claude Code sends it as the next turn, and the
+  interrupt's prompt waits for that turn to end. That order is Claude Code's; the deck doesn't drop
+  what was typed ahead.
 
 Agents whose status the deck can't see (Codex or a shell started here) take a prompt at any time, in
 every mode. Text: up to 4000 bytes, newlines and tabs but no other control characters (an escape
@@ -179,9 +187,31 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
 - **See and cancel.** `list_agents` and `get_agent` show `queued: n`; `list_queue` lists the prompts
   with their `queue_id`; `cancel_queued` takes one back. The deck shows the count on the agent's tile
   and lists the prompts, each with **Cancel**, on its page.
-- **Kept across restarts.** The queue is `prompt-queue.json` in the data folder (0600). At most 20
+- **Kept across restarts.** The queue is `prompt-queue.json` in the data folder (0600). A file that
+  can't be read is kept as `prompt-queue.json.bad-<unix time>` and the queue starts empty. At most 20
   prompts per agent. An agent that has exited takes no new prompts; one that leaves the deck has its
   queue dropped after 10 minutes.
+- **If the deck stops while it types a prompt in.** The file marks a prompt as sent before the first
+  key, and as typed once Enter is pressed. After the restart:
+  - A prompt marked typed is done. It is not typed again, even if the agent never started on it.
+  - A prompt not marked typed is first in the queue again, and the queue holds until the agent's next
+    status change, then types it in once. That change is often the deck's own: after a restart its saved
+    status may be behind, and the deck corrects it within about 30 s, with nobody touching the agent. If
+    the deck stopped after pasting the prompt and before Enter, its text is still in the agent's input
+    box: before the next prompt the queue types, whichever it is (this one, one you put in front of it,
+    the one after it if you cancel it, or a queue-mode prompt that goes in at once), the deck empties
+    the box (Ctrl-E and Ctrl-U on each of the left text's lines), so the agent gets the prompt once. The
+    same goes for a prompt whose typing failed after the paste; a send refused before any key leaves the
+    box alone. This works for agents the deck runs in tmux and for Orca; herdr and cmux get the prompt
+    without it (the deck hasn't checked their names for those keys), so there you may still see the text
+    twice: clear the box before the queue goes on.
+  - The hold is kept in memory only: if the deck restarts again before it lifts, the prompt is
+    typed in as soon as the agent looks idle, without waiting for a status change.
+  - Emptying the box is noted in memory only too: if the deck restarts after a failed send, or again
+    before the next prompt goes in, that prompt is typed without emptying the box first.
+  - One short gap is left: Enter pressed, and the deck stopped before it saved the typed mark (the
+    time to write the file, tens of milliseconds). That prompt is typed in a second time, after the
+    next status change.
 - **Every tool.** The deck keeps the queue itself, so Claude Code, Codex and shells behave the same:
   each queued prompt goes in through the same path as `now`. An agent whose status the deck can't
   see gets it at once.
@@ -202,7 +232,7 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
 - **Scopes.** A token may do what its scope allows and nothing more; `start_agent` needs `admin`.
   Queueing and cancelling need `act`, as sending does; `list_queue` needs `view`.
 - **Stored as a hash.** `mcp-tokens.json` in the data folder (0600) holds names, scopes and SHA-256
-  hashes, never tokens. A revoked token's hash is dropped.
+  hashes, never tokens. A revoked token's hash is dropped; only its first 16 hex digits stay, with when and how it was revoked, so whoever still sends it is told it was revoked and where to get a new one. That mark never lets it in.
 - **Audited.** Every call that changes something is in `audit.log` under `mcp:<name>` (with
   `/<agent id>` when the deck knows the sender; see above), for example
   `{"device": "mcp:claude-main", "action": "POST /v1/agents/k3f9a2/prompt", "status": 204}`, and
@@ -210,6 +240,10 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
   (`"status": 202, "detail": "queued q7m2x0d at the back"`; a cancel `"cancelled q7m2x0d"`), and the
   deck logs typing it in under the same name: `{"device": "mcp:claude-main", "action": "deliver queued
   prompt", "status": 204, "detail": "q7m2x0d to k3f9a2"}`. The prompt's text is not logged.
+  A refusal is logged too: a call beyond the token's scope as its request
+  (`"action": "GET /v1/live", "status": 403, "detail": "refused: act, needs admin"`), and a tool that
+  needs admin as `"action": "mcp start_agent"` (or `restart_agent`, `restart_idle_agents`,
+  `create_project`, `update_project`, `remove_project`).
 - **What an orchestrator can do.** An `act` token can type anything into your agents, and they act on
   it with the permissions you gave them. Give `admin` only to an agent you would let start new
   agents in any folder.

@@ -31,6 +31,14 @@ func demoDeck(t *testing.T) []string {
 // waits until `agentctl ls` shows the agent upID.
 func demoDeckWith(t *testing.T, upID string, flags ...string) []string {
 	t.Helper()
+	env, _ := startDemoDeck(t, upID, flags...)
+	return env
+}
+
+// startDemoDeck is demoDeckWith that also returns the running service, for
+// a test that signals it.
+func startDemoDeck(t *testing.T, upID string, flags ...string) ([]string, *exec.Cmd) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("unix sockets and zsh")
 	}
@@ -42,6 +50,13 @@ func demoDeckWith(t *testing.T, upID string, flags ...string) []string {
 	build := exec.Command(gobin, "build", "-o", filepath.Join(bin, "agentctl"), ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
+	}
+	// A tmux that always fails, first in PATH. tmux.Bin is a full path where
+	// tmux is installed (Homebrew, /usr/local, /usr/bin), so this only fences
+	// where it isn't (CI); there the deck's own tmux server name, set below,
+	// keeps it off the live deck's server.
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\necho 'test deck: no tmux here' >&2\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
 	}
 	data, home := t.TempDir(), t.TempDir()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -71,11 +86,13 @@ func demoDeckWith(t *testing.T, upID string, flags ...string) []string {
 		when := time.Now().Add(-time.Duration(3+2*i) * time.Hour)
 		_ = os.Chtimes(p, when, when)
 	}
-	env := []string{"AGENTSTERM_HOME=" + data, "HOME=" + home, "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")}
+	env := []string{"AGENTSTERM_HOME=" + data, "HOME=" + home, "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+		fmt.Sprintf("AGENTSTERM_TMUX_SOCKET=agentsdeck-test-%d-%d", os.Getpid(), time.Now().UnixNano()%1e9)}
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
-		case "AGENTSTERM_HOME", "HOME", "PATH", "AGENTSTERM_SOCK", "CLAUDE_CONFIG_DIR", "TMUX", "ZDOTDIR":
+		case "AGENTSTERM_HOME", "HOME", "PATH", "AGENTSTERM_SOCK", "AGENTSTERM_TMUX_SOCKET", "AGENTSTERM_ID",
+			"CLAUDE_CONFIG_DIR", "TMUX", "TMUX_PANE", "ZDOTDIR":
 			continue
 		}
 		env = append(env, kv)
@@ -97,7 +114,7 @@ func demoDeckWith(t *testing.T, upID string, flags ...string) []string {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return env
+	return env, srv
 }
 
 func run(t *testing.T, env []string, args ...string) (string, error) {

@@ -2,7 +2,7 @@
 // Host only: reads a State JSON file of the web API (docs/fixtures/state.json)
 // and turns it into the Deck Link frames the deck would send for it
 // (SnapshotBegin, one AgentChanged per agent, SnapshotEnd), the way
-// backend/internal/link/convert.go does with TILE | CARD | PROMPT | NUMBERS.
+// backend/internal/infrastructure/decklink/convert.go does with TILE | CARD | PROMPT | NUMBERS.
 // The tests and sim/render.cpp feed those frames through deck_model.h, so the
 // screen is drawn from exactly what the board would receive.
 //
