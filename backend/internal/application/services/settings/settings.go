@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/domain/placement"
 	"math"
 	"slices"
@@ -133,13 +134,18 @@ type Settings struct {
 
 // StartRule is one placement rule as GET /admin/v1/settings shows it.
 type StartRule struct {
+	Rule    string `json:"rule"`          // its register: "startOn" or "startByTag/<tag>"
 	Tag     string `json:"tag,omitempty"` // "" for startOn
 	Machine string `json:"machine"`
-	By      string `json:"by,omitempty"` // the machine that set it
-	At      int64  `json:"at,omitempty"` // when, Unix milliseconds
-	// Confirmed: this machine set the rule or confirmed it, so it may move
-	// a start of a project that has a folder here. Another machine's rule
-	// that isn't confirmed only moves starts of projects with no folder here.
+	// By is the machine its stamp names: what the shared feed says, which
+	// another machine can write until entries are signed, so never proof.
+	By    string          `json:"by,omitempty"`
+	At    int64           `json:"at,omitempty"` // when, by that stamp, Unix milliseconds
+	Stamp clock.Timestamp `json:"stamp"`        // to confirm it as shown (confirmStartRules)
+	// Confirmed: this machine set the rule or the person here confirmed it
+	// (kept on this machine), so it may move a start of a project that has
+	// a folder here. Any other rule only moves starts of projects with no
+	// folder here.
 	Confirmed bool `json:"confirmed"`
 	// Unknown: the machine it names isn't in the workspace now, so it
 	// never matches.
@@ -234,10 +240,15 @@ func (s *Service) startRules(r placement.Rules) []StartRule {
 		machines = s.Machines()
 	}
 	rule := func(tag, m string) StartRule {
-		out := StartRule{Tag: tag, Machine: m, Confirmed: true, Unknown: !slices.Contains(machines, m)}
-		key := tag
-		if w, ok := r.Writers[key]; ok && w.Machine != "" {
-			out.By, out.Confirmed = w.Machine, w.Trusted
+		out := StartRule{Rule: "startOn", Tag: tag, Machine: m, Confirmed: true, Unknown: !slices.Contains(machines, m)}
+		if tag != "" {
+			out.Rule = "startByTag/" + tag
+		}
+		if w, ok := r.Writers[tag]; ok && w.Machine != "" {
+			out.By, out.Confirmed, out.Stamp = w.Machine, w.Trusted, w.Stamp
+			if w.Key != "" {
+				out.Rule = w.Key
+			}
 			if !w.At.IsZero() {
 				out.At = w.At.UnixMilli()
 			}

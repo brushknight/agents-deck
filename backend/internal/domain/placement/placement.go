@@ -26,6 +26,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 )
 
 // Rules are the workspace's placement settings, the same on every machine.
@@ -40,32 +42,52 @@ type Rules struct {
 	Writers map[string]Writer `json:"-"`
 }
 
-// Writer is who set a rule, as the shared feed has it (the machine of its
-// stamp), when, and whether this machine trusts it: it set the rule
-// itself, or confirmed it (agentctl machines start-on --confirm). Any
-// machine of the workspace can write a rule, and can claim a folder of
-// any project under its own name, so a rule only this machine trusts may
-// move a start of a project that has a folder here.
+// Writer is who wrote a rule as the shared feed has it (the machine its
+// stamp names), when, and whether this machine trusts it: it set the rule
+// itself, or the person here confirmed it as shown (agentctl machines
+// start-on --confirm); that trust is kept on this machine, never on the
+// feed. Any machine of the workspace can write a rule, and can claim a
+// folder of any project under its own name, so only a rule this machine
+// trusts may move a start of a project that has a folder here.
 type Writer struct {
-	Machine string
-	At      time.Time
+	Machine string          // the machine its stamp names: what the feed says, not proven
+	At      time.Time       // when, by that stamp
+	Stamp   clock.Timestamp // the stamp itself, to confirm the rule as shown
+	Key     string          // the rule's register ("startOn", "startByTag/<tag>")
 	Trusted bool
 }
 
-// Words says who set the rule and when: "set by attic at 14:02", and
-// ", not confirmed here" for one this machine doesn't trust.
+// Words says whose rule it is as far as the feed says, when, and whether
+// this machine trusts it: "written as attic at 14:02, trusted here". The
+// name comes from the rule's stamp, which any machine of the workspace
+// can write until the feed's entries are signed: it is never proof.
 func (w Writer) Words() string {
 	if w.Machine == "" {
 		return ""
 	}
-	s := "set by " + w.Machine
+	s := "written as " + w.Machine
 	if !w.At.IsZero() {
 		s += " at " + w.At.Local().Format("15:04")
 	}
-	if !w.Trusted {
+	if w.Trusted {
+		s += ", trusted here"
+	} else {
 		s += ", not confirmed here"
 	}
 	return s
+}
+
+// Confirm is a rule to confirm as it was shown: its register ("startOn",
+// "startByTag/<tag>") and the stamp it had then.
+type Confirm struct {
+	Rule  string          `json:"rule"`
+	Stamp clock.Timestamp `json:"stamp"`
+}
+
+// Skipped is a rule a confirmation left out, and why.
+type Skipped struct {
+	Rule string `json:"rule"`
+	Why  string `json:"why"`
 }
 
 // writer is the rule's writer; ok false when it has none (set here).
@@ -225,7 +247,7 @@ func Choose(project string, tags []string, r Rules, ms []Machine) (Choice, error
 	if self.Folder {
 		why := project + " has a folder on this machine"
 		if len(ignored) > 0 {
-			why += "; not moved by a rule another machine set, which this machine didn't confirm: " + strings.Join(ignored, "; ")
+			why += "; not moved by a rule this machine doesn't trust: " + strings.Join(ignored, "; ")
 		}
 		return pick(self, why)
 	}

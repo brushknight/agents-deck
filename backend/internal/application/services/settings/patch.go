@@ -36,10 +36,11 @@ type Patch struct {
 	StartOn           *string  `json:"startOn"`
 	// StartByTag: the tags given change; a tag set to "" or null goes.
 	StartByTag map[string]*string `json:"startByTag"`
-	// ConfirmStartRules: confirm the rules other machines set, as they are
-	// now (agentctl machines start-on --confirm).
-	ConfirmStartRules bool           `json:"confirmStartRules"`
-	Magic             *devices.Magic `json:"magic"` // the whole setting
+	// ConfirmStartRules: trust these rules here, each as it was shown (its
+	// stamp from startRules); one written again since is skipped
+	// (agentctl machines start-on --confirm).
+	ConfirmStartRules []placement.Confirm `json:"confirmStartRules"`
+	Magic             *devices.Magic      `json:"magic"` // the whole setting
 	// CPUGuard: the keys given change ({"hold": false}), the others stay.
 	CPUGuard json.RawMessage `json:"cpuGuard"`
 	Wifi     *struct {
@@ -82,7 +83,10 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 	case p.OnAway != nil && s.Workspace == nil && s.WorkspaceOff != "":
 		return nil, refuse(503, "onAway can't be changed now: "+s.WorkspaceOff)
 	}
-	if p.StartOn != nil || len(p.StartByTag) > 0 || p.ConfirmStartRules {
+	if len(p.ConfirmStartRules) > placement.MaxTags+1 {
+		return nil, refuse(400, "more rules to confirm than a workspace has")
+	}
+	if p.StartOn != nil || len(p.StartByTag) > 0 || len(p.ConfirmStartRules) > 0 {
 		if err := s.checkPlacement(p); err != nil {
 			return nil, err
 		}
@@ -213,13 +217,20 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 		}
 	}
 	res := map[string]any{}
-	if p.ConfirmStartRules {
-		n, err := s.Placement.ConfirmPlacement()
+	if len(p.ConfirmStartRules) > 0 {
+		got, skipped, err := s.Placement.ConfirmRules(p.ConfirmStartRules)
 		if err != nil {
 			return nil, refuse(500, err.Error())
 		}
-		res["confirmed"] = n
+		if got == nil {
+			got = []string{}
+		}
+		if skipped == nil {
+			skipped = []placement.Skipped{}
+		}
+		res["confirmed"], res["skipped"] = got, skipped
 	}
+
 	if p.UsageEverySession != nil {
 		if err := s.host.ReportUsage(*p.UsageEverySession); err != nil {
 			res["message"] = "Some Claude settings couldn't be changed: " + err.Error()

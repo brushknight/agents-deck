@@ -5,10 +5,8 @@ import (
 	"errors"
 	"log"
 	"strings"
-	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
-	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/domain/placement"
 	"github.com/brushknight/agents-deck/backend/internal/domain/project"
 )
@@ -40,9 +38,13 @@ const (
 var ErrOnAway = errors.New(`onAway must be "ask" or "nothing"`)
 
 // Settings are the workspace settings on the feed.
-type Settings struct{ feed Feed }
+type Settings struct {
+	feed  Feed
+	trust trust // the placement rules this machine trusts (placement_trust.go)
+}
 
-// NewSettings is the workspace settings on f.
+// NewSettings is the workspace settings on f. The placement rules it
+// trusts are kept in memory only, until KeepTrust.
 func NewSettings(f Feed) *Settings { return &Settings{feed: f} }
 
 // OnAway is the workspace's onAway; "" when none was set on the feed.
@@ -63,140 +65,20 @@ func (s *Settings) SetOnAway(v string) error {
 	return s.feed.Do(feed.PutOp(CollSettings, SettingOnAway, v))
 }
 
-// Placement is the workspace's placement rules, checked: what is on the
-// feed was written by any machine of the workspace, so a value that isn't
-// a machine's name or a valid tag is left out (placement.Rules.Clean).
-// Each rule says who wrote it and when (the stamp of its register), and
-// whether this machine trusts it: it wrote the rule itself, or confirmed
-// that very write (ConfirmPlacement).
-func (s *Settings) Placement() placement.Rules {
-	var r placement.Rules
-	all, err := s.feed.ListStamped(CollSettings)
-	if err != nil {
-		log.Printf("settings: reading the shared feed: %v", err)
-	}
-	self := s.self()
-	confirmed := s.confirmed(all, self)
-	writer := func(key string, st feed.Stamped) placement.Writer {
-		w := placement.Writer{Machine: st.Stamp.Node, Trusted: self != "" && st.Stamp.Node == self}
-		if st.Stamp.Wall > 0 {
-			w.At = time.UnixMilli(st.Stamp.Wall)
-		}
-		if c, ok := confirmed[key]; ok && c == st.Stamp {
-			w.Trusted = true
-		}
-		return w
-	}
-	put := func(rule string, w placement.Writer) {
-		if r.Writers == nil {
-			r.Writers = map[string]placement.Writer{}
-		}
-		r.Writers[rule] = w
-	}
-	for k, st := range all {
-		var m string
-		if json.Unmarshal(st.Value, &m) != nil || m == "" {
-			continue
-		}
-		if k == SettingStartOn {
-			r.Default = m
-			put("", writer(k, st))
-			continue
-		}
-		tag, ok := strings.CutPrefix(k, settingStartTag)
-		if !ok {
-			continue
-		}
-		if r.Tags == nil {
-			r.Tags = map[string]string{}
-		}
-		r.Tags[tag] = m
-		put(tag, writer(k, st))
-	}
-	return r.Clean(project.ValidTag)
-}
-
-// settingConfirm + a machine + "/" + a rule's key: that machine confirmed
-// the rule as it was written then (the value is the rule's stamp). Only
-// the machine itself counts as confirming: the register's own stamp must
-// be its.
-const settingConfirm = "startConfirm/"
-
-// self is the machine this feed writes as; "" when it can't say (then no
-// rule counts as this machine's own).
-func (s *Settings) self() string {
-	if n, ok := s.feed.(interface{ Node() string }); ok {
-		return n.Node()
-	}
-	return ""
-}
-
-// confirmed is the rules self confirmed: each rule's key and the stamp it
-// had when confirmed.
-func (s *Settings) confirmed(all map[string]feed.Stamped, self string) map[string]clock.Timestamp {
-	out := map[string]clock.Timestamp{}
-	if self == "" {
-		return out
-	}
-	prefix := settingConfirm + self + "/"
-	for k, st := range all {
-		key, ok := strings.CutPrefix(k, prefix)
-		if !ok || st.Stamp.Node != self {
-			continue
-		}
-		var t clock.Timestamp
-		if json.Unmarshal(st.Value, &t) == nil {
-			out[key] = t
-		}
-	}
-	return out
-}
-
-// ConfirmPlacement confirms every rule another machine set, as it is now,
-// so it may move starts of projects that have a folder here too. A rule
-// written again later needs confirming again. It gives how many it
-// confirmed.
-func (s *Settings) ConfirmPlacement() (int, error) {
-	self := s.self()
-	if self == "" {
-		return 0, errors.New("this machine can't say its name on the shared feed, so it can't confirm rules")
-	}
-	all, err := s.feed.ListStamped(CollSettings)
-	if err != nil {
-		return 0, err
-	}
-	have := s.confirmed(all, self)
-	var ops []feed.Op
-	for k, st := range all {
-		if k != SettingStartOn && !strings.HasPrefix(k, settingStartTag) {
-			continue
-		}
-		if st.Stamp.Node == self || have[k] == st.Stamp {
-			continue
-		}
-		ops = append(ops, feed.PutOp(CollSettings, settingConfirm+self+"/"+k, st.Stamp))
-	}
-	if len(ops) == 0 {
-		return 0, nil
-	}
-	return len(ops), s.feed.Do(ops...)
-}
-
-// PlacementRuleOps are the writes that take machine out of the placement
-// rules (to "": the rule goes) or move them to another name: for a
-// rename (Rename) and a machine removed from the workspace.
-func placementRuleOps(f Feed, olds map[string]bool, to string) ([]feed.Op, int, error) {
+// placementRuleOps are the writes that take the machines olds out of the
+// placement rules (to "": the rule goes) or move them to another name:
+// for a rename (Rename) and a machine removed from the workspace. It
+// gives the rules' keys too.
+func placementRuleOps(f Feed, olds map[string]bool, to string) ([]feed.Op, []string, error) {
 	all, err := f.List(CollSettings)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
 	var ops []feed.Op
+	var keys []string
 	for k, raw := range all {
-		if k != SettingStartOn && !strings.HasPrefix(k, settingStartTag) {
-			continue
-		}
 		var m string
-		if json.Unmarshal(raw, &m) != nil || !olds[m] {
+		if !isRule(k) || json.Unmarshal(raw, &m) != nil || !olds[m] {
 			continue
 		}
 		if to == "" {
@@ -204,18 +86,19 @@ func placementRuleOps(f Feed, olds map[string]bool, to string) ([]feed.Op, int, 
 		} else {
 			ops = append(ops, feed.PutOp(CollSettings, k, to))
 		}
+		keys = append(keys, k)
 	}
-	return ops, len(ops), nil
+	return ops, keys, nil
 }
 
 // ForgetMachineRules drops the placement rules that send agents to name,
 // a machine removed from the workspace. It gives how many it dropped.
 func ForgetMachineRules(f Feed, name string) (int, error) {
-	ops, n, err := placementRuleOps(f, map[string]bool{name: true}, "")
-	if err != nil || n == 0 {
+	ops, keys, err := placementRuleOps(f, map[string]bool{name: true}, "")
+	if err != nil || len(keys) == 0 {
 		return 0, err
 	}
-	return n, f.Do(ops...)
+	return len(keys), f.Do(ops...)
 }
 
 // ErrPlacement: a placement setting that isn't a machine's name or a tag.
@@ -233,7 +116,10 @@ func (s *Settings) SetStartOn(machine string) error {
 	if !placement.ValidMachine(machine) {
 		return ErrPlacement
 	}
-	return s.feed.Do(feed.PutOp(CollSettings, SettingStartOn, machine))
+	if err := s.feed.Do(feed.PutOp(CollSettings, SettingStartOn, machine)); err != nil {
+		return err
+	}
+	return s.trustNow(SettingStartOn, machine)
 }
 
 // SetStartTag sends the agents of projects with tag to machine; ""
@@ -252,5 +138,8 @@ func (s *Settings) SetStartTag(tag, machine string) error {
 	if r := s.Placement(); len(r.Tags) >= placement.MaxTags && r.Tags[tag] == "" {
 		return ErrTooManyRules
 	}
-	return s.feed.Do(feed.PutOp(CollSettings, settingStartTag+tag, machine))
+	if err := s.feed.Do(feed.PutOp(CollSettings, settingStartTag+tag, machine)); err != nil {
+		return err
+	}
+	return s.trustNow(settingStartTag+tag, machine)
 }

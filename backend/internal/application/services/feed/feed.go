@@ -379,15 +379,6 @@ type Stamped struct {
 	Stamp clock.Timestamp
 }
 
-// Node is the machine this feed writes as (the Node of its stamps); ""
-// when its clock doesn't say.
-func (s *Service) Node() string {
-	if n, ok := s.clk.(interface{ Node() string }); ok {
-		return n.Node()
-	}
-	return ""
-}
-
 // ListStamped is List with when each register was written.
 func (s *Service) ListStamped(collection string) (map[string]Stamped, error) {
 	if err := s.inHook(afterReset, readInOnReset); err != nil {

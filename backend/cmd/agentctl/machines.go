@@ -30,9 +30,9 @@ const machinesUsage = `usage: agentctl machines                      the machine
                                               there); here: the machine you start them from
        agentctl machines start-on --tag <tag> <machine> | none
                                               agents of projects with the tag start on the machine
-       agentctl machines start-on --confirm   trust the rules other machines set, as they are now:
-                                              until then they never move a start of a project
-                                              that has a folder on this machine`
+       agentctl machines start-on --confirm   show the rules and trust them on this machine as
+                                              shown: until then a rule this machine didn't set
+                                              never moves a start of a project with a folder here`
 
 func machinesCmd(args []string) error {
 	if len(args) == 0 {
@@ -200,7 +200,7 @@ func startOnCmd(args []string) error {
 	switch {
 	case len(args) == 0:
 	case len(args) == 1 && (args[0] == "--confirm" || args[0] == "-confirm"):
-		set = map[string]any{"confirmStartRules": true}
+		return confirmStartRules()
 	case len(args) == 1 && !strings.HasPrefix(args[0], "-"):
 		m := args[0]
 		if m == "here" {
@@ -218,15 +218,9 @@ func startOnCmd(args []string) error {
 	}
 	var st startRules
 	if set != nil {
-		var res struct {
-			Settings  json.RawMessage
-			Confirmed *int
-		}
+		var res struct{ Settings json.RawMessage }
 		if err := adminCall("PATCH", "/admin/v1/settings", set, &res); err != nil {
 			return err
-		}
-		if res.Confirmed != nil {
-			fmt.Printf("confirmed %d rules other machines set\n", *res.Confirmed)
 		}
 		if json.Unmarshal(res.Settings, &st) != nil {
 			if err := adminCall("GET", "/admin/v1/settings", nil, &st); err != nil {
@@ -245,11 +239,48 @@ type startRules struct {
 	StartOn    string
 	StartByTag map[string]string
 	StartRules []struct {
-		Tag, Machine, By string
-		At               int64
-		Confirmed        bool
-		Unknown          bool
+		Rule, Tag, Machine, By string
+		At                     int64
+		Stamp                  json.RawMessage
+		Confirmed              bool
+		Unknown                bool
 	}
+}
+
+// confirmStartRules is agentctl machines start-on --confirm: it shows the
+// rules, then trusts on this machine exactly the ones it showed that
+// weren't trusted yet, each as shown (its stamp); one written again in
+// between is skipped, and said so.
+func confirmStartRules() error {
+	var st startRules
+	if err := adminCall("GET", "/admin/v1/settings", nil, &st); err != nil {
+		return err
+	}
+	st.print(time.Now())
+	var want []map[string]any
+	for _, r := range st.StartRules {
+		if !r.Confirmed && r.Rule != "" && len(r.Stamp) > 0 {
+			want = append(want, map[string]any{"rule": r.Rule, "stamp": r.Stamp})
+		}
+	}
+	if len(want) == 0 {
+		fmt.Println("nothing to confirm: this machine trusts every rule above")
+		return nil
+	}
+	var res struct {
+		Confirmed []string
+		Skipped   []struct{ Rule, Why string }
+	}
+	if err := adminCall("PATCH", "/admin/v1/settings", map[string]any{"confirmStartRules": want}, &res); err != nil {
+		return err
+	}
+	for _, r := range res.Confirmed {
+		fmt.Printf("confirmed %s: it may now move starts of projects with a folder here\n", printable(r))
+	}
+	for _, r := range res.Skipped {
+		fmt.Printf("skipped %s: %s\n", printable(r.Rule), printable(r.Why))
+	}
+	return nil
 }
 
 // print shows the rules, each with who set it and when, and the ones
@@ -261,7 +292,7 @@ func (st startRules) print(now time.Time) {
 	note := func(by string, at int64, confirmed, unknown bool) string {
 		var parts []string
 		if by != "" {
-			w := "set by " + printable(by)
+			w := "written as " + printable(by) // what the shared feed says; not proof
 			if at > 0 {
 				t := time.UnixMilli(at).Local()
 				layout := "15:04"
@@ -272,7 +303,9 @@ func (st startRules) print(now time.Time) {
 			}
 			parts = append(parts, w)
 		}
-		if !confirmed {
+		if confirmed {
+			parts = append(parts, "trusted here")
+		} else {
 			unconfirmed++
 			parts = append(parts, "not confirmed here: never moves a start of a project with a folder on this machine")
 		}
@@ -316,6 +349,6 @@ func (st startRules) print(now time.Time) {
 	}
 	fmt.Println("otherwise: the machine with a folder of the project and the fewest agents running")
 	if unconfirmed > 0 {
-		fmt.Println("agentctl machines start-on --confirm trusts the rules other machines set, as they are now")
+		fmt.Println("agentctl machines start-on --confirm trusts these rules on this machine, as shown above")
 	}
 }

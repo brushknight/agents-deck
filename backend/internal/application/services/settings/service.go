@@ -99,9 +99,9 @@ type Placement interface {
 	Placement() placement.Rules
 	SetStartOn(machine string) error
 	SetStartTag(tag, machine string) error
-	// ConfirmPlacement confirms the rules other machines set, as they are
-	// now, and gives how many.
-	ConfirmPlacement() (int, error)
+	// ConfirmRules trusts each rule given that still has the stamp it was
+	// shown with, here only; it names the ones it skipped.
+	ConfirmRules(want []placement.Confirm) (confirmed []string, skipped []placement.Skipped, err error)
 }
 
 // Service runs the settings and accounts commands and the settings query.

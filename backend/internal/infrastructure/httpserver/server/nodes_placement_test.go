@@ -172,7 +172,7 @@ func TestPlacementPeerRuleNeedsConfirming(t *testing.T) {
 	}
 	rules(a, placement.Rules{Default: "attic", Writers: map[string]placement.Writer{"": {Machine: "attic", At: at, Trusted: true}}})
 	w := post(t, a.s.UnixHandler(nil), "/v1/agents", `{"project": "harbor"}`)
-	want := "the workspace's new agents start on attic (set by attic at " + at.Local().Format("15:04") + ")"
+	want := "the workspace's new agents start on attic (written as attic at " + at.Local().Format("15:04") + ", trusted here)"
 	if w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), want) {
 		t.Fatalf("confirmed: %d %s", w.Code, w.Body)
 	}

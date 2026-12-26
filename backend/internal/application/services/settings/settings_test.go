@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/domain/placement"
 	"io"
 	"maps"
@@ -396,17 +397,24 @@ type placementFake struct {
 	confirmed int
 }
 
-func (p *placementFake) ConfirmPlacement() (int, error) {
-	n := 0
-	for k, w := range p.r.Writers {
-		if !w.Trusted {
-			w.Trusted = true
-			p.r.Writers[k] = w
-			n++
+func (p *placementFake) ConfirmRules(want []placement.Confirm) ([]string, []placement.Skipped, error) {
+	var got []string
+	var skipped []placement.Skipped
+	for _, c := range want {
+		found := false
+		for k, w := range p.r.Writers {
+			if w.Key == c.Rule && w.Stamp == c.Stamp {
+				w.Trusted, found = true, true
+				p.r.Writers[k] = w
+				got = append(got, c.Rule)
+			}
+		}
+		if !found {
+			skipped = append(skipped, placement.Skipped{Rule: c.Rule, Why: "written again"})
 		}
 	}
-	p.confirmed += n
-	return n, nil
+	p.confirmed += len(got)
+	return got, skipped, nil
 }
 
 func (p *placementFake) Placement() placement.Rules { return p.r }
@@ -455,7 +463,7 @@ func TestPlacementSettings(t *testing.T) {
 func TestPlacementSettingsWholeAndWriters(t *testing.T) {
 	s, _, _, _ := rig()
 	p := &placementFake{r: placement.Rules{Default: "attic", Tags: map[string]string{}, Writers: map[string]placement.Writer{
-		"": {Machine: "attic", At: time.UnixMilli(1_700_000_000_000)},
+		"": {Machine: "attic", At: time.UnixMilli(1_700_000_000_000), Key: "startOn", Stamp: clock.Timestamp{Wall: 1_700_000_000_000, Node: "attic"}},
 	}}}
 	for i := 0; i < 49; i++ {
 		p.r.Tags[fmt.Sprintf("t%02d", i)] = "studio"
@@ -475,9 +483,16 @@ func TestPlacementSettingsWholeAndWriters(t *testing.T) {
 	if len(rules) == 0 || rules[0].Tag != "" || rules[0].By != "attic" || rules[0].Confirmed || rules[0].At != 1_700_000_000_000 {
 		t.Fatalf("startOn rule %+v", rules)
 	}
-	res, err := patch(s, `{"confirmStartRules":true}`)
-	if err != nil || res["confirmed"] != 1 || !s.Now().StartRules[0].Confirmed {
+	if rules[0].Rule != "startOn" || rules[0].Stamp.Node != "attic" {
+		t.Fatalf("startOn rule has no key or stamp: %+v", rules[0])
+	}
+	res, err := patch(s, `{"confirmStartRules":[{"rule":"startOn","stamp":{"wall":1700000000000,"logical":0,"node":"attic"}},`+
+		`{"rule":"startByTag/t01","stamp":{"wall":1,"logical":0,"node":"x"}}]}`)
+	if err != nil || fmt.Sprint(res["confirmed"]) != "[startOn]" || !s.Now().StartRules[0].Confirmed {
 		t.Fatalf("confirm: %v %v %+v", err, res, s.Now().StartRules[0])
+	}
+	if sk, _ := res["skipped"].([]placement.Skipped); len(sk) != 1 || sk[0].Rule != "startByTag/t01" {
+		t.Fatalf("a rule written again since it was shown wasn't skipped: %v", res["skipped"])
 	}
 	p.r.Tags["old"] = "cellar"
 	for _, r := range s.Now().StartRules {

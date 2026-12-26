@@ -99,17 +99,17 @@ func TestUntrustedRuleKeepsAFolderHere(t *testing.T) {
 	r := Rules{Default: "evil", Writers: map[string]Writer{"": {Machine: "evil", At: at}}}
 	ms := []Machine{{Name: "studio", Self: true, Reachable: true, Folder: true}, {Name: "evil", Reachable: true, Folder: true}}
 	c, err := Choose("harbor", nil, r, ms)
-	if err != nil || c.Machine != "studio" || !strings.Contains(c.Why, "set by evil at 14:02, not confirmed here") {
+	if err != nil || c.Machine != "studio" || !strings.Contains(c.Why, "written as evil at 14:02, not confirmed here") {
 		t.Fatalf("%+v %v", c, err)
 	}
 	ms[0].Folder = false
 	ms = append(ms, Machine{Name: "attic", Reachable: true, Folder: true})
-	if c, _ := Choose("harbor", nil, r, ms); c.Machine != "evil" || !strings.Contains(c.Why, "set by evil at 14:02, not confirmed here") {
+	if c, _ := Choose("harbor", nil, r, ms); c.Machine != "evil" || !strings.Contains(c.Why, "written as evil at 14:02, not confirmed here") {
 		t.Fatalf("no folder here: %+v", c)
 	}
 	ms[0].Folder = true
 	r.Writers[""] = Writer{Machine: "evil", At: at, Trusted: true}
-	if c, _ := Choose("harbor", nil, r, ms); c.Machine != "evil" || !strings.Contains(c.Why, "the workspace's new agents start on evil (set by evil at 14:02)") {
+	if c, _ := Choose("harbor", nil, r, ms); c.Machine != "evil" || !strings.Contains(c.Why, "the workspace's new agents start on evil (written as evil at 14:02, trusted here)") {
 		t.Fatalf("confirmed: %+v", c)
 	}
 }

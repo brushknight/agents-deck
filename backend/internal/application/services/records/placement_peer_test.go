@@ -53,48 +53,87 @@ func TestReviewPeerSteersAProjectWithAFolderHere(t *testing.T) {
 	}
 }
 
-// A rule another machine set is trusted here once confirmed, until it is
-// written again; a confirmation another machine writes in this machine's
-// name counts for nothing; a rule this machine set is its own.
+// A rule another machine wrote is trusted here once confirmed as shown,
+// until it is written again; a rule this machine wrote is trusted; the
+// trust is kept in this machine's own file, never on the feed.
 func TestPlacementConfirm(t *testing.T) {
 	studio, evil := newMachine(t, "studio", "evil"), newMachine(t, "evil", "studio")
+	kept := &memTrust{}
+	studio.settings.KeepTrust(kept)
 	must(t, evil.settings.SetStartOn("evil"))
 	must(t, evil.settings.SetStartTag("ios", "evil"))
 	sync2(t, studio, evil)
 	r := studio.settings.Placement()
-	if w := r.Writers[""]; w.Machine != "evil" || w.Trusted || w.At.IsZero() {
-		t.Fatalf("evil's startOn as studio sees it: %+v", w)
+	shown := r.Writers[""]
+	if shown.Machine != "evil" || shown.Trusted || shown.At.IsZero() || shown.Key != "startOn" {
+		t.Fatalf("evil's startOn as studio sees it: %+v", shown)
 	}
-	// evil forges studio's confirmation of both.
-	all, err := evil.f.ListStamped(records.CollSettings)
-	must(t, err)
-	must(t, evil.f.Do(feed.PutOp(records.CollSettings, "startConfirm/studio/startOn", all["startOn"].Stamp)))
-	sync2(t, studio, evil)
-	if studio.settings.Placement().Writers[""].Trusted {
-		t.Fatal("a confirmation evil wrote in studio's name counted")
-	}
-	n, err := studio.settings.ConfirmPlacement()
-	if err != nil || n != 2 {
-		t.Fatalf("confirmed %d, %v; want 2", n, err)
-	}
-	r = studio.settings.Placement()
-	if !r.Writers[""].Trusted || !r.Writers["ios"].Trusted {
-		t.Fatalf("confirmed rules not trusted: %+v", r.Writers)
-	}
-	if n, _ := studio.settings.ConfirmPlacement(); n != 0 {
-		t.Errorf("confirmed again: %d", n)
-	}
-	// evil writes startOn again: it needs confirming again.
+	// evil writes startOn again before studio confirms what it was shown.
 	evil.w.step(time.Minute)
 	must(t, evil.settings.SetStartOn("evil"))
 	sync2(t, studio, evil)
-	if studio.settings.Placement().Writers[""].Trusted {
-		t.Error("a rule written again after the confirmation is still trusted")
+	got, skipped, err := studio.settings.ConfirmRules([]placement.Confirm{
+		{Rule: "startOn", Stamp: shown.Stamp},
+		{Rule: "startByTag/ios", Stamp: r.Writers["ios"].Stamp},
+	})
+	must(t, err)
+	if len(got) != 1 || got[0] != "startByTag/ios" || len(skipped) != 1 || skipped[0].Rule != "startOn" {
+		t.Fatalf("confirmed %v, skipped %+v", got, skipped)
 	}
+	if r := studio.settings.Placement(); r.Writers[""].Trusted || !r.Writers["ios"].Trusted {
+		t.Fatalf("after confirming: %+v", r.Writers)
+	}
+	if len(kept.m) != 1 {
+		t.Errorf("trust file has %+v", kept.m)
+	}
+	all, err := studio.f.List(records.CollSettings)
+	must(t, err)
+	for k := range all {
+		if k != "startOn" && k != "startByTag/ios" {
+			t.Errorf("confirming wrote %q to the feed", k)
+		}
+	}
+	// A new Settings on the same files reads the trust back.
+	again := records.NewSettings(studio.f)
+	again.KeepTrust(kept)
+	if !again.Placement().Writers["ios"].Trusted {
+		t.Error("trust not read back from its file")
+	}
+	// A rule studio writes is its own.
 	must(t, studio.settings.SetStartTag("web", "studio"))
 	if w := studio.settings.Placement().Writers["web"]; !w.Trusted || w.Machine != "studio" {
 		t.Errorf("studio's own rule: %+v", w)
 	}
+}
+
+// A rule trusted before this machine is renamed stays trusted after the
+// rename moves it to the new name; one that wasn't stays untrusted.
+func TestPlacementRenameKeepsTrust(t *testing.T) {
+	a := newMachine(t, "attic", "studio")
+	must(t, a.settings.SetStartOn("attic"))
+	must(t, a.settings.SetStartTag("ios", "attic"))
+	must(t, a.f.Do(feed.PutOp(records.CollSettings, "startByTag/web", "attic"))) // not through Settings: not trusted
+	if _, err := a.settings.Rename([]string{"attic"}, "loft"); err != nil {
+		t.Fatal(err)
+	}
+	r := a.settings.Placement()
+	if r.Default != "loft" || r.Tags["ios"] != "loft" || r.Tags["web"] != "loft" {
+		t.Fatalf("rules after rename: %+v", r)
+	}
+	if !r.Writers[""].Trusted || !r.Writers["ios"].Trusted || r.Writers["web"].Trusted {
+		t.Errorf("trust after rename: %+v", r.Writers)
+	}
+}
+
+type memTrust struct{ m map[string]records.Trusted }
+
+func (k *memTrust) Load() (map[string]records.Trusted, error) { return k.m, nil }
+func (k *memTrust) Save(m map[string]records.Trusted) error {
+	k.m = map[string]records.Trusted{}
+	for x, v := range m {
+		k.m[x] = v
+	}
+	return nil
 }
 
 // A machine removed from the workspace takes its rules with it.
