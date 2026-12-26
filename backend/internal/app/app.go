@@ -14,6 +14,7 @@
 //	link.go      Deck Link: the Wi-Fi default, the hub and the port manager
 //	admin.go     the admin API, restarts, Bluetooth
 //	telegram.go  the Telegram bridges
+//	records.go   the shared feed: projects, links, the map, workspace settings
 //	maps.go      links, map positions, projects, traffic
 //	cpu.go       the CPU meters, the CPU guard and the slower
 //	devices.go   the certificate authority and the device listener
@@ -96,6 +97,7 @@ type App struct {
 	agents   *AgentsModule
 	hats     *HatsModule
 	web      *WebModule
+	records  *RecordsModule
 	queue    *QueueModule
 	link     *LinkModule
 	admin    *AdminModule
@@ -137,6 +139,7 @@ func (a *App) wire() error {
 	}
 	a.wireHats()
 	a.wireWeb(session)
+	a.wireFeed()
 	a.wireQueue()
 	a.wireWifi()
 	a.wireAdmin()
@@ -153,6 +156,7 @@ func (a *App) wire() error {
 	if err := a.wireDevices(); err != nil {
 		return err
 	}
+	a.wireRecords()
 	a.wireAdminRoutes()
 	a.wireListeners()
 	a.run("stall watch", func(ctx context.Context) { watchStalls(ctx, paths.Socket()) }) // watchdog.go
@@ -190,6 +194,7 @@ func (a *App) shutdown() {
 		if a.hats != nil && a.hats.Pets != nil {
 			_ = a.hats.Pets.Save()
 		}
+		a.records.close()
 	})
 }
 

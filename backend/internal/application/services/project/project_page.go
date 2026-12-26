@@ -82,11 +82,22 @@ func (p page) create(_ context.Context, c projectcreate.ProjectCreatePageCommand
 }
 
 func (p page) update(_ context.Context, c projectupdate.ProjectUpdatePageCommand) (project.Project, error) {
-	var in project.Project
-	if err := readJSON(c.Body, maxProjectBody, &in); err != nil {
-		return in, err
+	var in struct {
+		project.Project
+		Tags *[]string `json:"tags"` // missing (a page from before tags): the tags stay
 	}
-	out, err := p.book.Edit(c.Project, func(p *project.Project) error { *p = in; return nil })
+	if err := readJSON(c.Body, maxProjectBody, &in); err != nil {
+		return in.Project, err
+	}
+	out, err := p.book.Edit(c.Project, func(p *project.Project) error {
+		tags := p.Tags
+		*p = in.Project
+		p.Tags = tags
+		if in.Tags != nil {
+			p.Tags = *in.Tags
+		}
+		return nil
+	})
 	return out, refusal(err)
 }
 

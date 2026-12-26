@@ -18,10 +18,11 @@ import (
 
 // MapDeps is what the links and the map need.
 type MapDeps struct {
-	Demo  bool
-	Store *store.Store
-	Deck  *deck.Model
-	Admin *admin.Admin
+	Demo    bool
+	Store   *store.Store
+	Deck    *deck.Model
+	Admin   *admin.Admin
+	Records *RecordsModule // the shared feed keeps the links and the map, when there is one
 }
 
 // MapModule is the links between agents and the map's positions. It sets
@@ -36,20 +37,28 @@ type MapModule struct {
 func NewMapModule(d MapDeps) *MapModule {
 	st, dm, adm := d.Store, d.Deck, d.Admin
 
-	// Links between agents (a demo keeps them in memory); removing an agent
+	// Links between agents, on the shared feed (a demo keeps them in
+	// memory, a deck whose feed is off in links.json); removing an agent
 	// removes its links. An agent's project can be set by hand, by id.
-	linkBook, err := openLinks(d.Demo)
-	if err != nil {
-		log.Printf("links: %v", err)
+	linkBook := d.Records.openLinks()
+	if linkBook == nil {
+		var err error
+		if linkBook, err = openLinks(d.Demo); err != nil {
+			log.Printf("links: %v", err)
+		}
 	}
-	// The agent map's positions; a demo's live in memory.
-	positionsPath, viewsPath := paths.Positions(), paths.MapViews()
-	if d.Demo {
-		positionsPath, viewsPath = "", ""
-	}
-	positions, err := filestore.OpenPositions(positionsPath, viewsPath)
-	if err != nil {
-		log.Printf("map positions: %v", err)
+	// The agent map's positions, on the shared feed too; a demo's live in
+	// memory, those of a deck whose feed is off in positions.json.
+	positions := d.Records.openPositions()
+	if positions == nil {
+		positionsPath, viewsPath := paths.Positions(), paths.MapViews()
+		if d.Demo {
+			positionsPath, viewsPath = "", ""
+		}
+		var err error
+		if positions, err = filestore.OpenPositions(positionsPath, viewsPath); err != nil {
+			log.Printf("map positions: %v", err)
+		}
 	}
 	st.Removed = func(id string) {
 		if _, err := linkBook.Drop(id); err != nil {
@@ -64,7 +73,7 @@ func NewMapModule(d MapDeps) *MapModule {
 }
 
 func (a *App) wireMap() {
-	a.maps = NewMapModule(MapDeps{Demo: a.cfg.Demo, Store: a.agents.Store, Deck: a.agents.Deck, Admin: a.admin.Admin})
+	a.maps = NewMapModule(MapDeps{Demo: a.cfg.Demo, Store: a.agents.Store, Deck: a.agents.Deck, Admin: a.admin.Admin, Records: a.records})
 }
 
 // traffic keeps who sent which call to which agent, and hands the server

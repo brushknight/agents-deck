@@ -76,7 +76,8 @@ func (a *App) wireDevices() error {
 	c := a.cfg
 	m, err := NewDevicesModule(&a.runner, DevicesDeps{Server: a.web.Server, Handlers: a.web.Handlers, Hub: a.link.Hub,
 		DeviceAddr: c.DeviceAddr, Keystore: c.keystore(), Host: c.Host, LANIPs: c.LANIPs,
-		Node: NodeDeps{Demo: c.Demo, MachineName: c.MachineName, Host: c.Host, Version: c.Version, OnAway: c.OnAway}})
+		Node: NodeDeps{Demo: c.Demo, MachineName: c.MachineName, Host: c.Host, Version: c.Version,
+			OnAway: a.records.onAway(c.OnAway), Feed: a.records.Feed, HLC: a.records.HLC}})
 	a.devices = m
 	return err
 }

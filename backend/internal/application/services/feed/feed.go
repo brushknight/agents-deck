@@ -1,11 +1,12 @@
 // Package feed is the workspace's shared feed: state that any machine of
 // the workspace may change, replicated to all of them, merged by HLC
 // timestamps (domain/clock) with the rules in domain/replica. Projects,
-// links between agents, the map and workspace settings move onto it in a
-// later PR; this one is the feed itself, with a generic API:
+// links between agents, the map and workspace settings live on it
+// (services/records); this package is the feed itself, with a generic API:
 //
 //   - registers, last writer wins: Put, Delete, Get, List;
-//   - add-wins sets: Add, Remove, Members.
+//   - add-wins sets: Add, Remove, Members;
+//   - several changes at once: Do.
 //
 // Every change, made here or taken in from another machine, gets the next
 // number (Seq) of this machine's copy. Each other machine is sent what it
@@ -25,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -96,7 +98,7 @@ type Service struct {
 	TTL time.Duration
 
 	mu           sync.Mutex // one change at a time: a write here, or a batch in
-	changed      func(collections []string)
+	changed      []func(collections []string)
 	peerReset    func(peer string)
 	reported     map[string]int64 // what each machine last said it has of this copy (Batch.Have)
 	resets       []func(why ResetReason)
@@ -129,18 +131,56 @@ func New(repo repository.FeedRepository, clk Clock, now func() time.Time) (*Serv
 	if !latest.IsZero() {
 		clk.Restore(latest)
 	}
+	// Kept under older merge rules: two copies may each hold another
+	// winner and never send it again. Every machine is sent everything
+	// again and sends everything again, once.
+	rules, err := repo.Rules()
+	if err != nil {
+		return nil, err
+	}
+	if rules < replica.Rules {
+		if err := repo.Resend(); err != nil {
+			return nil, err
+		}
+		if err := repo.SetRules(replica.Rules); err != nil {
+			return nil, err
+		}
+	}
 	return &Service{repo: repo, clk: clk, now: now, TTL: replica.TombstoneTTL}, nil
 }
 
-// OnChange sets what is told, after a change was kept, which collections
-// it touched: a write here or entries taken in from another machine (none
-// after Reset: everything). The
-// link wakes on it to send the change on; screens will redraw on it. Set
-// it before the feed is used.
+// Resend has peer sent everything of this machine's feed again: for a
+// machine that now runs another version, whose merge rules may differ
+// (replica.Rules), so it hears every winner here again once.
+func (s *Service) Resend(peer string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.repo.SetAcked(peer, 0)
+}
+
+// OnChange adds fn to what is told, after a change was kept, which
+// collections it touched: a write here or entries taken in from another
+// machine (none after Reset: everything). The link wakes on it to send the
+// change on; the shared records (services/records) reload on it, and the
+// screens redraw. fn is called on the writer's goroutine, after the feed's
+// lock is let go, but maybe while the writer holds locks of its own: it
+// must not wait, and must not write to the feed. Add listeners before the
+// feed is used.
 func (s *Service) OnChange(fn func(collections []string)) {
 	s.mu.Lock()
-	s.changed = fn
+	s.changed = append(s.changed, fn)
 	s.mu.Unlock()
+}
+
+// tell calls every listener with the collections es touched.
+func tell(fns []func([]string), es []replica.Entry) {
+	if len(fns) == 0 {
+		return
+	}
+	c := collections(es)
+	for _, fn := range fns {
+		fn(c)
+	}
 }
 
 // OnPeerReset sets what is told when a machine turns out to have a new
@@ -232,7 +272,7 @@ func (s *Service) reset(epoch string, why ResetReason) (bool, error) {
 	s.mu.Lock()
 	before := append([]func(ResetReason){}, s.beforeResets...)
 	after := append([]func(ResetReason){}, s.resets...)
-	fn := s.changed
+	fns := s.changed
 	s.setPhase(beforeReset)
 	for _, h := range before {
 		h(why)
@@ -254,7 +294,7 @@ func (s *Service) reset(epoch string, why ResetReason) (bool, error) {
 	// The hooks' writes didn't tell OnChange (a listener that reads would
 	// have waited on the gate held for them): this covers them, and
 	// whatever a failed reset may have left half done.
-	if fn != nil {
+	for _, fn := range fns {
 		fn(nil)
 	}
 	return err == nil, err
@@ -333,6 +373,32 @@ func (s *Service) List(collection string) (map[string]json.RawMessage, error) {
 	return out, nil
 }
 
+// Stamped is a register's value and when it was written.
+type Stamped struct {
+	Value json.RawMessage
+	Stamp clock.Timestamp
+}
+
+// ListStamped is List with when each register was written.
+func (s *Service) ListStamped(collection string) (map[string]Stamped, error) {
+	if err := s.inHook(afterReset, readInOnReset); err != nil {
+		return nil, err
+	}
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	es, err := s.repo.Registers(collection)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]Stamped{}
+	for _, e := range es {
+		if !e.Deleted {
+			out[e.Key] = Stamped{Value: e.Value, Stamp: e.Stamp}
+		}
+	}
+	return out, nil
+}
+
 // ---- sets --------------------------------------------------------------------------------------
 
 // Add puts elem in the set (collection, key). Every add is its own entry
@@ -375,9 +441,131 @@ func (s *Service) Members(collection, key string) ([]string, error) {
 	return replica.Members(adds), nil
 }
 
+// Member is an element of a set with who added it: the machines (Node of
+// each live add's stamp) whose adds keep it in.
+type Member struct {
+	Elem string
+	By   []string
+}
+
+// MembersBy is Members with who added each element, in the same order. A
+// record that only one machine may write (a machine's own folder in a
+// project) counts an element only when that machine added it.
+func (s *Service) MembersBy(collection, key string) ([]Member, error) {
+	if err := s.inHook(afterReset, readInOnReset); err != nil {
+		return nil, err
+	}
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	adds, err := s.repo.Adds(collection, key)
+	if err != nil {
+		return nil, err
+	}
+	by := map[string][]string{}
+	for _, a := range adds {
+		if a.Kind == replica.SetAdd && !a.Deleted && !slices.Contains(by[a.Elem], a.Stamp.Node) {
+			by[a.Elem] = append(by[a.Elem], a.Stamp.Node)
+		}
+	}
+	elems := replica.Members(adds)
+	out := make([]Member, len(elems))
+	for i, e := range elems {
+		out[i] = Member{Elem: e, By: by[e]}
+	}
+	return out, nil
+}
+
+// ---- several changes at once -------------------------------------------------------------------
+
+// Op is one change for Do: PutOp, DeleteOp, AddOp or RemoveOp.
+type Op struct {
+	kind       opKind
+	collection string
+	key        string
+	elem       string
+	value      any
+}
+
+type opKind int
+
+const (
+	opPut opKind = iota + 1
+	opDelete
+	opAdd
+	opRemove
+)
+
+// PutOp is Put as one change of a Do.
+func PutOp(collection, key string, value any) Op {
+	return Op{kind: opPut, collection: collection, key: key, value: value}
+}
+
+// DeleteOp is Delete as one change of a Do.
+func DeleteOp(collection, key string) Op { return Op{kind: opDelete, collection: collection, key: key} }
+
+// AddOp is Add as one change of a Do.
+func AddOp(collection, key, elem string) Op {
+	return Op{kind: opAdd, collection: collection, key: key, elem: elem}
+}
+
+// RemoveOp is Remove as one change of a Do. It marks the adds kept before
+// the Do, not one made earlier in the same Do.
+func RemoveOp(collection, key, elem string) Op {
+	return Op{kind: opRemove, collection: collection, key: key, elem: elem}
+}
+
+// Do makes the changes ops at once: kept in one transaction, each with a
+// later timestamp than the one before it (so elements added in one Do keep
+// their order in Members), and told to OnChange once. Another machine may
+// still take them in over two batches. Nothing is kept when one of them
+// can't be.
+func (s *Service) Do(ops ...Op) error {
+	if len(ops) == 0 {
+		return nil
+	}
+	values := make([][]byte, len(ops))
+	for i, op := range ops {
+		if op.kind == opPut {
+			b, err := marshal(op.value)
+			if err != nil {
+				return err
+			}
+			values[i] = b
+		}
+	}
+	return s.write(func() ([]replica.Entry, error) {
+		var es []replica.Entry
+		for i, op := range ops {
+			switch op.kind {
+			case opPut:
+				es = append(es, replica.Entry{Kind: replica.Register, Collection: op.collection, Key: op.key, Stamp: s.clk.Now(), Value: values[i]})
+			case opDelete:
+				es = append(es, replica.Entry{Kind: replica.Register, Collection: op.collection, Key: op.key, Stamp: s.clk.Now(), Deleted: true})
+			case opAdd:
+				es = append(es, replica.Entry{Kind: replica.SetAdd, Collection: op.collection, Key: op.key, Elem: op.elem, Stamp: s.clk.Now()})
+			case opRemove:
+				adds, err := s.repo.Adds(op.collection, op.key)
+				if err != nil {
+					return nil, err
+				}
+				live := false
+				for _, a := range adds {
+					live = live || a.Elem == op.elem && !a.Deleted
+				}
+				if live {
+					es = append(es, replica.Remove(adds, op.elem, s.clk.Now())...)
+				}
+			default:
+				return nil, errors.New("feed: an empty Op")
+			}
+		}
+		return es, nil
+	})
+}
+
 // notify is OnChange, or nil while a Reset's OnReset hooks run: Reset
 // tells it once they are done. Call with mu held.
-func (s *Service) notify() func([]string) {
+func (s *Service) notify() []func([]string) {
 	if p, _ := s.resetting(); p == afterReset {
 		return nil
 	}
@@ -403,10 +591,10 @@ func (s *Service) write(build func() ([]replica.Entry, error)) error {
 	if err == nil && len(es) > 0 {
 		n, err = s.repo.Merge(es, nil)
 	}
-	fn := s.notify()
+	fns := s.notify()
 	s.mu.Unlock()
-	if err == nil && n > 0 && fn != nil {
-		fn(collections(es))
+	if err == nil && n > 0 {
+		tell(fns, es)
 	}
 	return err
 }
@@ -581,13 +769,13 @@ func (s *Service) Apply(peer string, b Batch) (have int64, err error) {
 		}
 	}
 	n, err := s.repo.Merge(b.Entries, &repository.FeedSource{Peer: peer, Epoch: b.Epoch, Seq: b.Upto})
-	fn := s.notify()
+	fns := s.notify()
 	s.mu.Unlock()
 	if err != nil {
 		return seq, err
 	}
-	if n > 0 && fn != nil {
-		fn(collections(b.Entries))
+	if n > 0 {
+		tell(fns, b.Entries)
 	}
 	return b.Upto, nil
 }
