@@ -207,3 +207,34 @@ type ProjectChange struct {
 // AgentIDEnv is in the environment of every agent the deck starts, restarts
 // or resumes: its deck id. agentctl mcp sends it with each call (AgentHeader).
 const AgentIDEnv = "AGENTSDECK_AGENT_ID"
+
+// Mover moves a Claude agent's conversation between the machines of a
+// workspace (multi-node, domain/move): the machine it leaves describes
+// and stops it, the machine it moves to resumes it (daemon.Daemon).
+type Mover interface {
+	// Leaving describes agent id for a move, changing nothing: only a
+	// Claude agent the deck started, with a session and a transcript.
+	Leaving(id string) (Leaving, error)
+	// StopForMove stops agent id's Claude and waits for it to finish
+	// writing; the agent stays on the deck, ended and resumable, until
+	// the move is done (then Dismiss) or for good if it fails.
+	StopForMove(id string) error
+	// ArriveIn is the projects folder of the Claude account a moved
+	// conversation goes in (account by name; "" the default) and the
+	// account's name.
+	ArriveIn(account string) (dir, name string, err error)
+	// Arrive resumes a moved conversation here as a new agent.
+	Arrive(a Arriving) (string, error)
+}
+
+// Leaving is an agent as it leaves this machine.
+type Leaving struct {
+	SessionID, Transcript, ProjectsDir string
+	Cwd, Title, AITitle, LastPrompt    string
+}
+
+// Arriving is a moved conversation to resume here.
+type Arriving struct {
+	SessionID, Transcript, Account  string
+	Cwd, Title, AITitle, LastPrompt string
+}

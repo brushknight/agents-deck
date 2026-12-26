@@ -8,6 +8,7 @@ package machine
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
@@ -19,6 +20,22 @@ var agentCalls = map[string]bool{
 	"move": true, "attention": true, "hat": true, "resume": true, "pet/hatch": true, "handoff": true,
 	"rank": true, "project": true,
 }
+
+// nodeCalls are calls for an agent that go between machines only, never
+// through a listener: restarting an agent is on the management API
+// (/admin/v1, this computer only), so no board or phone can ask for it,
+// but the machine that runs the agent takes it from another machine of
+// the workspace, for a caller with admin on both; and handing an agent
+// over to the machine that asks for it. Such a call never waits for a
+// machine out of reach.
+var nodeCalls = map[string]bool{
+	"restart":         true,
+	"handover/export": true, "handover/read": true, "handover/done": true, // handing an agent over (domain/handover)
+}
+
+// NodeCall says whether rest is a call for an agent that only another
+// machine sends (nodeCalls).
+func NodeCall(rest string) bool { return nodeCalls[rest] }
 
 // AgentCall says whether rest is one of the API's calls for an agent,
 // written as the deck writes it: no "?", "#", "%", "..", empty part or
@@ -63,15 +80,15 @@ var localRe = regexp.MustCompile(`^[a-z0-9]{1,40}$`)
 
 // Received reads a call another machine sent: the path must be
 // /v1/agents/<id>/<call> for one of this machine's own agents (no tag) and
-// one of the API's calls for an agent, with nothing after it. It gives the
-// agent's id and the call.
+// one of the API's calls for an agent (or a NodeCall), with nothing after
+// it. It gives the agent's id and the call.
 func Received(path string) (id, rest string, ok bool) {
 	p, cut := strings.CutPrefix(path, "/v1/agents/")
 	if !cut {
 		return "", "", false
 	}
 	id, rest, _ = strings.Cut(p, "/")
-	if !localRe.MatchString(id) || !AgentCall(rest) {
+	if !localRe.MatchString(id) || !AgentCall(rest) && !NodeCall(rest) {
 		return "", "", false
 	}
 	return id, rest, true
@@ -94,4 +111,24 @@ func Scope(asked string, machine access.Scope) (s access.Scope, ok bool) {
 		s = machine
 	}
 	return s, true
+}
+
+// CleanWords is words from another machine made safe to print or show: no
+// control characters (C0, DEL, C1 U+0080 to U+009F, so no escape
+// sequence) and no invalid UTF-8; at most max bytes (0: no limit), cut at
+// a whole character.
+func CleanWords(s string, max int) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		i += size
+		if r == utf8.RuneError && size <= 1 || r < 0x20 || r == 0x7f || r >= 0x80 && r <= 0x9f {
+			continue
+		}
+		if max > 0 && b.Len()+utf8.RuneLen(r) > max {
+			break
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }

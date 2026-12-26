@@ -13,7 +13,10 @@ package machine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agenthandover"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentrestart"
 	"strings"
 	"time"
 
@@ -227,6 +230,63 @@ func (s *Service) Send(ctx context.Context, by access.Caller, name, method, path
 	return a, nil
 }
 
+// Restart restarts another machine's agent (id is <id>@<tag>) on its own
+// conversation, there, for by (ActOn "restart"). It gives the machine's
+// name and its answer: its status and the restart's result.
+func (s *Service) Restart(ctx context.Context, by access.Caller, id string, force, dry bool) (string, machines.Answer, error) {
+	body, _ := json.Marshal(map[string]bool{"force": force, "dry": dry})
+	return s.ActOn(ctx, by, id, "restart", body)
+}
+
+// ActOn sends a NodeCall for another machine's agent (id is <id>@<tag>;
+// rest the call, as "restart" or "handover/export") to that machine, for
+// by: now over the link, never into the outbox (a restart or a handover
+// hours later would surprise). It gives the machine's name and its
+// answer. 503 while the machine is out of reach, or when no answer came
+// in time (it may have run); 502 from a machine too old to take it.
+func (s *Service) ActOn(ctx context.Context, by access.Caller, id, rest string, body []byte) (string, machines.Answer, error) {
+	p := s.parts()
+	if !machine.NodeCall(rest) {
+		return "", machines.Answer{}, ErrBadPath
+	}
+	name, localID, ok := "", "", false
+	if p.Machines != nil {
+		name, localID, ok = p.Machines.RemoteOwner(id)
+	}
+	if !ok || !model.ValidID(localID) {
+		return "", machines.Answer{}, apperrors.With(apperrors.ErrMissing, "no machine of this workspace has the tag in "+id)
+	}
+	t, ok := s.Lookup(name)
+	if !ok {
+		return name, machines.Answer{}, NoMachine(name)
+	}
+	if !t.Reachable {
+		return name, machines.Answer{}, apperrors.Refuse(503, OutOfReach(t, "it was not sent"))
+	}
+	c := machines.Call{
+		By:     by.String() + "@" + p.Machines.Self(),
+		Scope:  string(by.Scope),
+		Method: "POST",
+		Path:   "/v1/agents/" + localID + "/" + rest,
+		Body:   body,
+	}
+	a, err := p.Machines.Act(ctx, t.Name, c)
+	if err != nil {
+		if again, ok := s.Lookup(t.Name); ok && !again.Reachable {
+			return name, machines.Answer{}, apperrors.Refuse(503, OutOfReach(again, "it was not sent"))
+		}
+		return name, machines.Answer{}, apperrors.Refuse(503, t.Name+" didn't answer in time, so it may or may not have run there: "+
+			"check agentctl ls before you try again")
+	}
+	if a.Code == statusBadRequest && strings.TrimSpace(string(a.Body)) == `{"error":"bad path"}` {
+		return name, machines.Answer{}, apperrors.Refuse(statusBadGateway, t.Name+" runs an older agents deck that can't do this for another machine: update it")
+	}
+	if !PeerCode(a.Code) {
+		a.Code = statusBadGateway
+	}
+	return name, a, nil
+}
+
 // The statuses Send reads and gives (HTTP's, as the audit log keeps them).
 const (
 	statusBadRequest = 400
@@ -284,6 +344,10 @@ func (s *Service) Admit(from devices.Device, c machines.Call) (Admitted, error) 
 	id, rest, ok := machine.Received(c.Path)
 	var cmd bus.Message
 	switch {
+	case ok && machine.NodeCall(rest):
+		if c.Method == "POST" { // the bus's command, never the management API's route
+			cmd = named(p, nodeCommand(rest))
+		}
 	case ok:
 		cmd = command(p, c.Method, machine.Pattern(rest))
 	case machine.DeckCall(c.Method, c.Path):
@@ -349,6 +413,21 @@ func command(p Parts, method, pattern string) bus.Message {
 	// The prefix and the pattern stay two strings: the golden route scan
 	// takes a whole "/v1/..." string for a route of its own.
 	return named(p, method+" "+"/v1/agents/"+"{id}/"+pattern)
+}
+
+// nodeCommand is the bus command a NodeCall stands for.
+func nodeCommand(rest string) string {
+	switch rest {
+	case "restart":
+		return agentrestart.AgentRestartCommand{}.Name()
+	case "handover/export":
+		return agenthandover.ExportCommand{}.Name()
+	case "handover/read":
+		return agenthandover.ReadCommand{}.Name()
+	case "handover/done":
+		return agenthandover.DoneCommand{}.Name()
+	}
+	return ""
 }
 
 // named is the bus's command named name, or nil.

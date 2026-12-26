@@ -194,6 +194,8 @@ func (s *Server) runFromMachine(from devices.Device, c machines.Call) (int, []by
 	ans := httpapi.Answer{Code: http.StatusNotFound, Body: map[string]string{"error": "not found"}}
 	if call, ok := s.AgentCalls[a.Route]; ok {
 		ans = call(ctx, s.Commands(), by, a.AgentID, a.QueueID, bytes.NewReader(a.Body))
+	} else if call, ok := nodeCall(a.Route); ok {
+		ans = call(ctx, s.Commands(), by, a.AgentID, a.QueueID, bytes.NewReader(a.Body))
 	}
 	if logged {
 		s.LogCall(by.String(), c.Method, c.Path, ans.Code, ans.Note)
