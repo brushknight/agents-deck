@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
@@ -62,7 +63,7 @@ func TestService_ForwardSendsWhoAskedAndTheirScope(t *testing.T) {
 func TestService_ForwardWhileApart(t *testing.T) {
 	f := &fakeMachines{away: true}
 	by := access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
-	sent, err := service(f).Forward(context.Background(), by, "POST", "/v1/agents/b7c1d0@a/interrupt", "b7c1d0@a", body(""))
+	sent, err := service(f).Forward(context.Background(), by, "POST", "/v1/agents/b7c1d0@a/move", "b7c1d0@a", body(`{"slot":3}`))
 	if err != nil || sent.Waiting == nil || sent.Position != 1 || sent.Machine != "attic" {
 		t.Fatalf("change: %+v %v", sent, err)
 	}
@@ -72,8 +73,40 @@ func TestService_ForwardWhileApart(t *testing.T) {
 		t.Fatalf("read: %v", err)
 	}
 	f.fail = errors.New("disk full")
-	if _, err := service(f).Forward(context.Background(), by, "POST", "/v1/agents/b7c1d0@a/interrupt", "b7c1d0@a", body("")); !errors.As(err, &away) {
+	if _, err := service(f).Forward(context.Background(), by, "POST", "/v1/agents/b7c1d0@a/move", "b7c1d0@a", body(`{"slot":3}`)); !errors.As(err, &away) {
 		t.Fatalf("outbox failed: %v", err)
+	}
+}
+
+// Apart: the away rule. A queued prompt waits; an answer, a prompt for now
+// and an interrupt are refused, with the machine and since when in the
+// words, in the deck's time zone. The service asks the port not to keep
+// them (wait false), so nothing is left in the outbox.
+func TestService_ForwardAwayRule(t *testing.T) {
+	zone := time.FixedZone("deck", 2*3600)
+	since := time.Date(2026, 12, 26, 12, 2, 0, 0, time.UTC) // 14:02 in the deck's zone
+	f := &fakeMachines{away: true, since: since}
+	svc := NewService(func() Parts {
+		return Parts{Machines: f, Commands: commands, Now: func() time.Time { return since.Add(time.Hour) }, Zone: zone}
+	})
+	by := access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
+	send := func(call, raw string) (Sent, error) {
+		return svc.Forward(context.Background(), by, "POST", "/v1/agents/b7c1d0@a/"+call, "b7c1d0@a", body(raw))
+	}
+	if sent, err := send("prompt", `{"text":"later","mode":"queue"}`); err != nil || sent.Waiting == nil {
+		t.Fatalf("queued prompt: %+v %v", sent, err)
+	}
+	for _, c := range []struct{ call, raw, want string }{
+		{"answer", `{"promptId":"p1","key":"1"}`, "attic is out of reach since 14:02, so the answer was not sent. Answer again once attic is back"},
+		{"prompt", `{"text":"now"}`, "attic is out of reach since 14:02, so the prompt was not sent. Queue it instead (mode queue): it waits up to 24 h and goes in when attic is back"},
+		{"prompt", `{"text":"stop","mode":"interrupt"}`, "attic is out of reach since 14:02, so the prompt was not sent. Queue it instead (mode queue): it waits up to 24 h and goes in when attic is back"},
+		{"interrupt", ``, "attic is out of reach since 14:02, so the interrupt was not sent. Try again once attic is back"},
+	} {
+		_, err := send(c.call, c.raw)
+		var away *AwayError
+		if !errors.As(err, &away) || away.Machine != "attic" || err.Error() != c.want {
+			t.Errorf("%s %s: %v\nwant: %s", c.call, c.raw, err, c.want)
+		}
 	}
 }
 
