@@ -1,0 +1,305 @@
+// Package sessionfiles reads a Claude conversation's files for another
+// machine of the workspace, and writes one another machine sent
+// (domain/handover). Every read and write goes through an os.Root on the
+// account's projects folder, so no path, and no symbolic link, reaches
+// out of it; a symbolic link in the conversation refuses the move.
+package sessionfiles
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/brushknight/agents-deck/backend/internal/domain/handover"
+)
+
+// Source is a conversation on this machine: the account's projects
+// folder, and the transcript's path under it ("<project dir>/<session>.jsonl").
+type Source struct {
+	Dir string // the projects folder
+	Rel string // the transcript under it, with the OS's separators
+}
+
+// Locate is the transcript at transcript, under the projects folder dir,
+// for session; an error when it isn't directly in a project folder there.
+func Locate(dir, transcript, session string) (Source, error) {
+	if !handover.ValidSession(session) {
+		return Source{}, errors.New("not a session id")
+	}
+	rel, err := filepath.Rel(dir, transcript)
+	if err != nil || !filepath.IsLocal(rel) {
+		return Source{}, errors.New("the transcript isn't in the account's projects folder")
+	}
+	proj, name := filepath.Split(rel)
+	proj = filepath.Clean(proj)
+	if name != session+".jsonl" || proj == "." || strings.ContainsRune(proj, filepath.Separator) {
+		return Source{}, errors.New("the transcript isn't a session file of a project folder")
+	}
+	return Source{Dir: dir, Rel: rel}, nil
+}
+
+func (s Source) project() string { return filepath.Dir(s.Rel) }
+
+// disk is where a manifest path is under the projects folder.
+func (s Source) disk(p string) string {
+	if p == "" {
+		return s.Rel
+	}
+	return filepath.Join(s.project(), filepath.FromSlash(p))
+}
+
+// Files lists the conversation for session: the transcript, then the
+// regular files of the folder beside it, each with its size and hash.
+// A symbolic link anywhere, or more than the caps, refuses it.
+func (s Source) Files(session string) ([]handover.File, error) {
+	root, err := os.OpenRoot(s.Dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	var out []handover.File
+	var total int64
+	add := func(p string) error {
+		f, err := file(root, s.disk(p), p)
+		if err != nil {
+			return err
+		}
+		total += f.Size
+		if len(out) >= handover.MaxFiles || total > handover.MaxBytes {
+			return fmt.Errorf("the conversation is over %d files or %d MB, more than one move carries", handover.MaxFiles, handover.MaxBytes>>20)
+		}
+		out = append(out, f)
+		return nil
+	}
+	if err := add(""); err != nil {
+		return nil, err
+	}
+	side := filepath.Join(s.project(), session)
+	fi, err := root.Lstat(side)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return out, nil
+	case err != nil:
+		return nil, err
+	case fi.Mode()&fs.ModeSymlink != 0:
+		return nil, errSymlink
+	case !fi.IsDir():
+		return out, nil
+	}
+	err = walk(root, side, session, add)
+	return out, err
+}
+
+var errSymlink = errors.New("the conversation has a symbolic link in it, so it doesn't move")
+
+// walk calls add for each regular file under dir (on disk, under root),
+// as "<session>/<rel>".
+func walk(root *os.Root, dir, rel string, add func(string) error) error {
+	d, err := root.Open(dir)
+	if err != nil {
+		return err
+	}
+	ents, err := d.ReadDir(-1)
+	d.Close()
+	if err != nil {
+		return err
+	}
+	for _, e := range ents {
+		p := path.Join(rel, e.Name())
+		switch {
+		case e.Type()&fs.ModeSymlink != 0:
+			return errSymlink
+		case e.IsDir():
+			if err := walk(root, filepath.Join(dir, e.Name()), p, add); err != nil {
+				return err
+			}
+		case e.Type().IsRegular():
+			if err := add(p); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// file is the manifest entry for the regular file at name under root.
+func file(root *os.Root, name, p string) (handover.File, error) {
+	fi, err := root.Lstat(name)
+	if err != nil {
+		return handover.File{}, err
+	}
+	if !fi.Mode().IsRegular() {
+		return handover.File{}, errSymlink
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return handover.File{}, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(f, handover.MaxBytes+1))
+	if err != nil {
+		return handover.File{}, err
+	}
+	return handover.File{Path: p, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}, nil
+}
+
+// Read is up to handover.Chunk bytes of the file f of the conversation,
+// from off. The file is listed again first, so only a file of this
+// conversation, as it is now, is read.
+func (s Source) Read(f handover.File, off int64) ([]byte, error) {
+	if off < 0 || off > f.Size {
+		return nil, errors.New("no such part of the file")
+	}
+	root, err := os.OpenRoot(s.Dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	name := s.disk(f.Path)
+	if fi, err := root.Lstat(name); err != nil || !fi.Mode().IsRegular() {
+		return nil, errSymlink
+	}
+	r, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	buf := make([]byte, handover.Chunk)
+	n, err := r.ReadAt(buf, off)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	return buf[:n], nil
+}
+
+// Write puts the conversation m another machine sent into the projects
+// folder dir, for the working folder cwd: under dir/<ProjectDir(cwd)>,
+// the transcript last. fetch gives each file's bytes from an offset. Each
+// file is checked against its size and hash as it lands; on any error
+// what was written is taken out again. It gives the transcript's path.
+func Write(dir, cwd string, m handover.Manifest, fetch func(i int, off int64) ([]byte, error)) (string, error) {
+	if err := handover.Check(m); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	proj := handover.ProjectDir(cwd)
+	if err := mkdir(root, proj); err != nil {
+		return "", err
+	}
+	src := Source{Dir: dir, Rel: filepath.Join(proj, m.SessionID+".jsonl")}
+	var written []string
+	undo := func() {
+		for i := len(written) - 1; i >= 0; i-- {
+			_ = root.Remove(written[i])
+		}
+	}
+	order := append(append([]int{}, seq(1, len(m.Files))...), 0) // the transcript last
+	for _, i := range order {
+		f := m.Files[i]
+		name := src.disk(f.Path)
+		if err := mkdirs(root, filepath.Dir(name), proj); err != nil {
+			undo()
+			return "", err
+		}
+		if fi, err := root.Lstat(name); err == nil && !fi.Mode().IsRegular() {
+			undo()
+			return "", errSymlink
+		}
+		out, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+		if err != nil {
+			undo()
+			return "", err
+		}
+		written = append(written, name)
+		h := sha256.New()
+		var got int64
+		for got < f.Size {
+			b, err := fetch(i, got)
+			if err == nil && len(b) == 0 {
+				err = errors.New("the other machine sent less than it listed")
+			}
+			if err == nil && got+int64(len(b)) > f.Size {
+				err = errors.New("the other machine sent more than it listed")
+			}
+			if err == nil {
+				_, err = out.Write(b)
+			}
+			if err != nil {
+				out.Close()
+				undo()
+				return "", err
+			}
+			h.Write(b)
+			got += int64(len(b))
+		}
+		if err := out.Close(); err != nil {
+			undo()
+			return "", err
+		}
+		if hex.EncodeToString(h.Sum(nil)) != f.SHA256 {
+			undo()
+			return "", errors.New("a file of the conversation didn't arrive whole (its hash differs)")
+		}
+	}
+	return filepath.Join(dir, src.Rel), nil
+}
+
+func seq(from, to int) []int {
+	var out []int
+	for i := from; i < to; i++ {
+		out = append(out, i)
+	}
+	return out
+}
+
+// mkdir makes the folder name under root, unless it is one already; a
+// symbolic link there refuses.
+func mkdir(root *os.Root, name string) error {
+	fi, err := root.Lstat(name)
+	switch {
+	case err == nil && fi.IsDir():
+		return nil
+	case err == nil:
+		return errSymlink
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	return root.Mkdir(name, 0o700)
+}
+
+// mkdirs makes every folder from base down to name (base included).
+func mkdirs(root *os.Root, name, base string) error {
+	rel, err := filepath.Rel(base, name)
+	if err != nil || !filepath.IsLocal(rel) && rel != "." {
+		return errors.New("a file outside the session's folder")
+	}
+	cur := base
+	if err := mkdir(root, cur); err != nil {
+		return err
+	}
+	if rel == "." {
+		return nil
+	}
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		cur = filepath.Join(cur, part)
+		if err := mkdir(root, cur); err != nil {
+			return err
+		}
+	}
+	return nil
+}
