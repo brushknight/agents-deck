@@ -25,10 +25,11 @@ package node
 //   - While the machine is reachable, the heartbeat goes to Address alone,
 //     on the connection kept open. When it isn't, or that heartbeat fails,
 //     every address is dialled at once (dialAll): Address, then Known, then
-//     Announced, each with the same timeout. The first hello that answers
-//     wins, the others are cancelled, and the winner becomes the first of
-//     Known (and Address, unless the machine has a name). So a machine that moved is found in one round,
-//     not one timeout per old address.
+//     where it was found on the LAN lately (lan.go), then Announced, each
+//     with the same timeout. The first hello that answers wins, the others
+//     are cancelled, and the winner becomes the first of Known (and
+//     Address, unless the machine has a name). So a machine that moved is
+//     found in one round, not one timeout per old address.
 //   - Every dial is pinned to the machine's CA, as before (Pinned): a host
 //     that isn't that machine fails the TLS handshake, whatever address led
 //     there. In TLS 1.3 the client checks the server's certificate before it
@@ -66,11 +67,12 @@ const (
 	maxDial      = 12 // addresses dialled at once
 )
 
-// dialable is every address to try for x, in order: Address, Known,
-// Announced; no repeats, at most maxDial.
-func (x Machine) dialable() []string {
+// dialable is every address to try for x, in order: Address, Known, the
+// addresses it was found at on the LAN lately (lan.go), Announced; no
+// repeats, at most maxDial.
+func (x Machine) dialable(found ...string) []string {
 	var out []string
-	for _, a := range slices.Concat([]string{x.Address}, x.Known, x.Announced) {
+	for _, a := range slices.Concat([]string{x.Address}, x.Known, found, x.Announced) {
 		if a != "" && !slices.Contains(out, a) && len(out) < maxDial {
 			out = append(out, a)
 		}

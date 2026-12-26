@@ -74,6 +74,7 @@ flowchart LR
     g_linkpb["linkpb"]
     g_decklink["decklink"]
     g_telegram["telegram"]
+    g_mdns["mdns"]
     g_harnesses["harnesses"]
     g_boards_and_releases["boards and releases"]
     g_files["files"]
@@ -193,12 +194,13 @@ flowchart LR
 | linkpb | infrastructure | the generated Deck Link protobuf code | `decklink/linkpb` |  |
 | decklink | infrastructure | boards over USB serial, Bluetooth and Wi-Fi | `decklink` | domain/access, domain/model, domain rules, bus, apperrors, ports/in, ports/out, services, read models, state, linkpb, boards and releases, files, this computer |
 | telegram | infrastructure | the Telegram bridge | `telegram` | domain/model, domain rules, apperrors, ports/out, files |
+| mdns | infrastructure | LAN discovery: decks announce and find each other over multicast DNS | `mdns` |  |
 | harnesses | infrastructure | tmux, the terminal, Claude Code, Codex, Orca, herdr, cmux, iTerm2, the watchers | `claude`, `cmux`, `codex`, `daemon`, `herdr`, `iterm2`, `orca`, `term`, `tmux`, `tmuxtest` | domain/model, domain rules, apperrors, agentlock, ports/out, services, read models, state, files, this computer |
 | boards and releases | infrastructure | serial ports, flashing, Bluetooth, firmware, updates | `ble`, `ble/bletest`, `boarddesk`, `firmware`, `flash`, `serial`, `update`, `update/updatetest` | domain rules, apperrors, ports/in, ports/out, services, state, files, this computer |
 | files | infrastructure | state files, config.json, paths, the log, the books on disk | `accounts`, `configfile`, `cpuguard`, `filestore`, `hats`, `limits`, `logfile`, `paths`, `pets` | domain/model, domain rules, ports/out, this computer |
 | this computer | infrastructure | certificates, processes, the service, autostart, the terminal command | `autostart`, `clilink`, `pki`, `proc`, `service`, `testguard` | domain rules, ports/out, files |
 | demo | infrastructure | the demo deck's adapters | `demo`, `memory`, `scripted`, `sim` | domain/model, domain rules, apperrors, ports/out, services, state |
 | app/listeners | app | builds the three listeners' handlers | `listeners` | domain/access, domain/model, ports/out, services, state, httpserver, mcp |
-| app | app | the composition root: builds every adapter and service, runs them | `app` | domain/model, domain rules, ports/out, services, read models, state, httpserver, decklink, telegram, harnesses, boards and releases, files, this computer, demo, app/listeners |
+| app | app | the composition root: builds every adapter and service, runs them | `app` | domain/model, domain rules, ports/out, services, read models, state, httpserver, decklink, telegram, mdns, harnesses, boards and releases, files, this computer, demo, app/listeners |
 | cmd/agentctl | app | the CLI and serve, which hands the flags to app | `cmd/agentctl` | domain/access, domain/model, domain rules, bus, ports/in, ports/out, services, state, httpserver, mcp, decklink, telegram, harnesses, boards and releases, files, this computer, demo, app |
 | cmd tools | app | generators run by hand: gentokens, archdiagram | `cmd/archdiagram`, `cmd/gentokens` |  |

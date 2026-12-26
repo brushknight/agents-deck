@@ -58,7 +58,8 @@ func machinesRoutes(mux *http.ServeMux, deps func() Deps) {
 			}
 			rows = append(rows, row)
 		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": d.Node.Name, "machines": rows})
+		// seen: decks on the LAN that aren't members (node/lan.go), to show only.
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": d.Node.Name, "machines": rows, "seen": d.Node.SeenOnLAN()})
 	})
 	mux.HandleFunc("POST /local/machines/invite", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := need(w)

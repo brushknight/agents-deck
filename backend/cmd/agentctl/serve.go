@@ -94,7 +94,7 @@ func appConfig(cfg fileConfig, demo, still bool, fixture, logFile, host, self st
 		Demo: demo, Still: still, Fixture: fixture, LogFile: logFile,
 		Version: version, Host: host, Self: self,
 		Daemon: cfg.Config, LocalAddr: cfg.LocalAddr, DeviceAddr: cfg.DeviceAddr, CPUGuard: cfg.CPUGuard,
-		MachineName: cfg.MachineName, ConfigProblem: cfg.problem(),
+		MachineName: cfg.MachineName, LANAnnounce: cfg.LANAnnounce, ConfigProblem: cfg.problem(),
 		LinkPorts:  func() []boardlink.PortConfig { return loadConfig().Link.Ports },
 		OnAway:     func() string { return loadConfig().OnAway },
 		EditConfig: applyConfigEdit,
