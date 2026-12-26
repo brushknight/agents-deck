@@ -2090,7 +2090,7 @@ local GET /local/machines
   Agents-Deck-Version: 0.6.0
   Content-Length: the body's
   Content-Type: application/json
-  body: {"machines":[{"name":"attic","reachable":false,"awaySince":"<now>","version":"0.6.0","waiting":9,"address":"127.0.0.1:<port>","joined":"<now>","lastSeen":"<now>","scope":"admin"}],"members":[],"name":"studio"}
+  body: {"machines":[{"name":"attic","reachable":false,"awaySince":"<now>","version":"0.6.0","waiting":9,"address":"127.0.0.1:<port>","joined":"<now>","lastSeen":"<now>","scope":"admin"}],"members":[],"name":"studio","seen":[]}
 local POST /local/outbox/cancel {"key":"<key>"}
   -> 204
   Agents-Deck-Version: 0.6.0

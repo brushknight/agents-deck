@@ -63,6 +63,7 @@ func NewDevicesModule(r *runner, d DevicesDeps) (*DevicesModule, error) {
 		tlsConfig := d.Handlers.TLSConfig(cert)
 		nd := d.Node
 		nd.Announce = announceAddrs(d.DeviceAddr, host, d.LANIPs)
+		nd.DeviceAddr = d.DeviceAddr
 		if err := newNode(r, srv, nd, ca, port); err != nil { // node.go
 			return m, err
 		}
@@ -79,7 +80,8 @@ func (a *App) wireDevices() error {
 	m, err := NewDevicesModule(&a.runner, DevicesDeps{Server: a.web.Server, Handlers: a.web.Handlers, Hub: a.link.Hub,
 		DeviceAddr: c.DeviceAddr, Keystore: c.keystore(), Host: c.Host, LANIPs: c.LANIPs,
 		Node: NodeDeps{Demo: c.Demo, MachineName: c.MachineName, Host: c.Host, Version: c.Version,
-			OnAway: a.records.onAway(c.OnAway), Feed: a.records.Feed, HLC: a.records.HLC}})
+			OnAway: a.records.onAway(c.OnAway), Feed: a.records.Feed, HLC: a.records.HLC,
+			LANAnnounce: c.LANAnnounce, LANTransport: c.LANTransport}})
 	a.devices = m
 	return err
 }

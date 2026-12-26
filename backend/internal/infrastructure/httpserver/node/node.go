@@ -79,6 +79,7 @@ type Manager struct {
 	indexState     // index.go
 	workspaceState // members.go, introduce.go
 	feedState      // feed.go
+	lanState       // lan.go
 
 	mu      sync.Mutex
 	codes   map[string]time.Time  // join code secret → expiry
@@ -268,6 +269,7 @@ func (m *Manager) save(ms map[string]Machine) error {
 		return err
 	}
 	m.last, m.migratedOnLoad = copyMachines(ms), false
+	m.lanStale() // lan.go: the members' index is read again
 	return nil
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mdns"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
@@ -26,8 +27,14 @@ type NodeDeps struct {
 	Version     string
 	OnAway      func() string // the workspace's, as it is now
 	// Announce is where other machines can reach this one's device listener
-	// (announceAddrs); NewDevicesModule sets it.
-	Announce func() []string
+	// (announceAddrs); NewDevicesModule sets it, and DeviceAddr.
+	Announce   func() []string
+	DeviceAddr string
+	// LANAnnounce is config.json's "lanAnnounce" (nil: not set, on);
+	// LANTransport opens LAN discovery's sockets (nil: UDP multicast; tests
+	// pass memory). See lan.go.
+	LANAnnounce  *bool
+	LANTransport func() (mdns.Transport, error)
 	// Feed is the shared feed the records module opened, on HLC, this
 	// machine's clock (nil: none, as in a demo).
 	Feed *feed.Service
@@ -58,6 +65,7 @@ func newNode(r *runner, srv *server.Server, d NodeDeps, ca *pki.CA, port string)
 		}
 		srv.Node.WireFeed()
 		srv.WireNode()
+		startLAN(r, srv.Node, d, port) // lan.go
 		r.run("machines", func(ctx context.Context) { srv.RunNode(ctx); <-ctx.Done() })
 	}
 	return nil

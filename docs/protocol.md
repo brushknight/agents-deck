@@ -454,6 +454,12 @@ but then it can only pair (`POST /v1/pair`) or join a workspace with a join code
 `POST /node/v1/join`, see [Machines](#machines-multi-node)). With one, the certificate must chain to
 the deck's CA and belong to an active device in `devices.json`; a revoked device fails the handshake.
 
+**On the LAN, besides the listener,** a deck in a workspace announces itself over multicast DNS (UDP
+port 5353): its machine name, CA fingerprint, port and addresses, nothing else, only to its own link,
+and no request is served there. Nothing it finds is trusted; see "LAN discovery" under
+[Machines](#machines-multi-node). Off on demo and local-only decks; `"lanAnnounce": false` turns
+announcing off.
+
 **Revoking takes effect at once, on open connections too.** When you revoke or remove a device, or
 give it a lower scope:
 
@@ -905,6 +911,62 @@ closed, and a connection nobody used for a minute is closed too. An announced ad
 that isn't `0.0.0.0`, `::` or multicast. `machines.json` is written only when one of the three changes.
 A `machines.json` from 0.8.0 or older has only `address`: it becomes the first known address, and the
 file is saved that way once at start.
+
+**LAN discovery.** So that a machine that came back with another address is found without anyone
+typing it, each deck announces itself on the LAN over multicast DNS (DNS-SD, RFC 6762 and 6763) as
+`<machine>._agentsdeck._tcp.local` on its device port, and looks for the others there. The
+announcement is readable by anyone on the LAN and carries only what another machine needs to
+recognise this one: the machine name and the CA fingerprint (TXT `v=1`, `name=`, `ca=`), the port
+(SRV), and the addresses of the interface it goes out on (A and AAAA; no loopback or link-local
+ones). No secret, join code, certificate, agent, project or version is in it. What others on the LAN
+learn is that an agents deck with that name runs at that address, and which CA it uses (the same
+fingerprint any device sees when it connects to `:7341`). A deck announces only while it is in a
+workspace (it has other members) or has a join code out; a deck on its own announces nothing. It
+asks every minute, when its interfaces change, and at start; it answers questions for decks by
+multicast, and says goodbye (TTL 0) when it stops or leaves its last workspace.
+
+Only packets from the link count: a packet whose source isn't inside a prefix of the interface it
+came in on (unicast to port 5353 from elsewhere included) is dropped, and a question from a port
+other than 5353 (a legacy resolver) gets no answer, so a deck never answers to an address someone
+else names. Of an announcement's addresses, only those on the receiving interface's link, or the
+packet's source, are used.
+
+Finding never grants trust:
+
+- An announcement of a member, with the CA this machine pinned for it at the join, adds its addresses
+  to the ones the next dial tries (after `address` and `known`; at most 4, kept in memory for 10
+  minutes), and dials at once when the member is out of reach (at most once every 30 seconds per
+  member). The dial is the one described under "Addresses": the member's CA pinned, a server
+  certificate required. Only an address that answered that way is written to `machines.json`.
+- The CA fingerprint is public, so anyone on the link can announce a member's name with its real
+  fingerprint. Such a copycat can change where this machine dials that member, within the local
+  segment and the 4 addresses, and how often (one extra dial round every 30 seconds at most). An
+  address a member announces from that same address is kept ahead of the others, but a copycat on
+  the link that announces enough addresses can still crowd out a moved member's new address. That
+  only stops the member being found on the LAN; it is reached at its known and announced addresses
+  as before. A copycat can't get trust: its dial fails the pin, so nothing is sent to it and nothing
+  about it is kept.
+- An announcement of a member's name with another CA is ignored, and the log says so (once an hour
+  per name).
+- Any other deck (neither linked here nor in the member list) is only listed, by `agentctl machines`,
+  under "seen on this network, not in this workspace", to show which machines a join could start with. Nothing joins by itself; a join still
+  needs a code from `agentctl machines invite`. A deck on its own keeps looking, to list these.
+
+It runs only on a deck whose device listener is on the network: never on a demo deck, never when the
+listener is on `127.0.0.1` or `localhost`, or off. `"lanAnnounce": false` in `config.json` stops the
+deck announcing itself (it still looks for its workspace's machines). A listener on one address
+announces only that address. It uses port 5353 alongside the system's responder (mDNSResponder on a
+Mac, Avahi on Linux), on every interface that is up, multicast-capable, not loopback or
+point-to-point, and has an address other machines can use; interfaces with none get no packets. It
+follows interfaces as they come and go.
+
+Where the announcement goes, what it says goes: on café or hotel Wi-Fi, everyone on that network can
+read the machine name, the fingerprint and the address while the deck is in a workspace; on a
+virtual network that carries multicast, such as ZeroTier or a VM bridge (VirtualBox, Parallels,
+VMware, a Docker or libvirt bridge), every machine and VM on it can read them too. Turn announcing
+off (`"lanAnnounce": false`) on a laptop that joins networks you don't trust: members are still
+found at their known and announced addresses. Discovery covers the local segment only: a machine on
+another network (a VPN, say) is reached at its known and announced addresses.
 
 **Clocks.** No machine's clock is the right one, so each machine keeps a hybrid logical clock (HLC):
 its wall clock in milliseconds, a counter for events in the same millisecond, and its name to break

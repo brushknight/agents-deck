@@ -1196,6 +1196,10 @@ type fileConfig struct {
 	// OnAway: when a machine is out of reach, "ask" (default: one machine.ask
 	// event after node.AskAfter) or "nothing".
 	OnAway string `json:"onAway,omitempty"`
+	// LANAnnounce: false stops this deck announcing itself on the LAN
+	// (mDNS); it still looks for its workspace's machines there. Not set:
+	// on, when the device listener is on the network.
+	LANAnnounce *bool `json:"lanAnnounce,omitempty"`
 
 	// Broken: config.json is there but can't be read or doesn't parse. The
 	// rest is then closedConfig, never what was half read from the file.

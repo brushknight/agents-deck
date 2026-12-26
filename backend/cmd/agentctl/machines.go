@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -122,14 +123,17 @@ func machinesList() error {
 		Name     string
 		Machines []local.MachineRow
 		Members  []local.MemberRow
+		Seen     []node.SeenDeck
 	}
 	if err := call("GET", "/local/machines", nil, &r); err != nil {
 		return err
 	}
 	if len(r.Machines) == 0 && len(r.Members) == 0 {
 		fmt.Printf("%s is on its own: agentctl machines invite makes a code for another machine\n", r.Name)
+		printSeen(os.Stdout, r.Seen)
 		return nil
 	}
+	defer printSeen(os.Stdout, r.Seen)
 	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 3, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tSTATUS\tAGENTS\tWAITING\tADDRESS")
 	fmt.Fprintf(tw, "%s\tthis machine\t\t\t\n", r.Name)
@@ -156,6 +160,31 @@ func memberStatus(m local.MemberRow) string {
 		return "introduced by " + m.By + ", joins when it can reach this machine"
 	}
 	return "member, not linked here yet"
+}
+
+// printSeen lists the decks on the LAN that aren't in this workspace: to
+// show which machines a join could start with, never to join them.
+func printSeen(w io.Writer, seen []node.SeenDeck) {
+	if len(seen) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "\nseen on this network, not in this workspace (invite one with agentctl machines invite):")
+	tw := tabwriter.NewWriter(w, 0, 2, 3, ' ', 0)
+	fmt.Fprintln(tw, "  NAME\tCA\tADDRESS")
+	for _, d := range seen {
+		fmt.Fprintf(tw, "  %s\t%s\t%s\n", d.Name, caBrief(d.CA), strings.Join(d.Addresses, " "))
+	}
+	_ = tw.Flush()
+}
+
+// caBrief is the start of a CA fingerprint, as join codes carry it
+// (sha256:AB:CD:EF:01:23:45:67:89 → ABCDEF0123456789).
+func caBrief(fp string) string {
+	hex := strings.ReplaceAll(strings.TrimPrefix(fp, "sha256:"), ":", "")
+	if len(hex) > 16 {
+		hex = hex[:16]
+	}
+	return hex
 }
 
 // machineStatus is the STATUS column: "online · 38 ms", or the away word
