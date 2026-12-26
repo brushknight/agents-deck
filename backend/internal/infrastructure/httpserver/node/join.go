@@ -69,6 +69,9 @@ type Hello struct {
 	// clocks (0.8.0 and older), which ignores them too.
 	Clock clock.Timestamp `json:"clock,omitzero"`
 	Wall  int64           `json:"wall,omitempty"`
+	// Addresses is where it listens for other machines, "host:port" each
+	// (addresses.go). Absent from a machine from before.
+	Addresses []string `json:"addresses,omitempty"`
 }
 
 // ---- the member's side (served on the device listener only) -----------------------------------

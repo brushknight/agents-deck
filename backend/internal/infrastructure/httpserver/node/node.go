@@ -42,12 +42,16 @@ const JoinCodeTTL = 5 * time.Minute
 // (machines.json, 0600: it holds this machine's key for that machine).
 type Machine struct {
 	Name          string    `json:"name"`
-	Address       string    `json:"address"`       // host:port of its device listener
+	Address       string    `json:"address"`       // host:port of its device listener: where it answered last
 	CAFingerprint string    `json:"caFingerprint"` // its CA, pinned
 	CA            string    `json:"ca"`            // its CA certificate (PEM): verifies its listener
 	Cert          string    `json:"cert"`          // this machine's client certificate there (PEM, signed by its CA)
 	Key           string    `json:"key"`           // and its key (PEM)
 	Joined        time.Time `json:"joined"`
+	// Where else it may be (addresses.go): where it answered before, the
+	// latest first, and where it says it listens.
+	Known     []string `json:"known,omitempty"`
+	Announced []string `json:"announced,omitempty"`
 }
 
 // Manager is this machine's side of the workspace.
@@ -59,6 +63,9 @@ type Manager struct {
 	Audit      *devices.Audit
 	Path       string // machines.json
 	DevicePort string // the port other machines reach this one on, e.g. "7341"
+	// Announce is where other machines can reach this one, said in every
+	// hello (addresses.go); nil: nowhere but the address they have.
+	Announce func() []string
 
 	linkState  // link.go
 	outboxes   // outbox.go
@@ -69,6 +76,9 @@ type Manager struct {
 	pending map[string]pendingKey // a joining machine's name → the key this machine sent it a request for
 	last    map[string]Machine    // machines.json as last read or written (load)
 	now     func() time.Time
+	// migratedOnLoad: a load found an entry from before known addresses
+	// (migrated) and the file wasn't saved since; migrateFile saves it.
+	migratedOnLoad bool
 }
 
 type pendingKey struct {
@@ -208,6 +218,11 @@ func (m *Manager) load() (map[string]Machine, error) {
 	if ms == nil {
 		ms = map[string]Machine{} // a file holding null
 	}
+	for name, x := range ms {
+		if y, changed := migrated(x); changed {
+			ms[name], m.migratedOnLoad = y, true
+		}
+	}
 	m.last = copyMachines(ms)
 	return ms, nil
 }
@@ -242,7 +257,7 @@ func (m *Manager) save(ms map[string]Machine) error {
 	if err := filestore.Write(m.Path, b); err != nil {
 		return err
 	}
-	m.last = copyMachines(ms)
+	m.last, m.migratedOnLoad = copyMachines(ms), false
 	return nil
 }
 
@@ -253,7 +268,7 @@ func (m *Manager) put(x Machine) error {
 	if err != nil {
 		return err
 	}
-	ms[x.Name] = x
+	ms[x.Name], _ = migrated(x)
 	return m.save(ms)
 }
 
@@ -268,7 +283,9 @@ func (m *Manager) drop(name string) error {
 	return m.save(ms)
 }
 
-// SetAddress changes where a machine is reached (its address changed).
+// SetAddress changes where a machine is reached (its address changed): the
+// addresses it answered at before are forgotten; what it announces stays,
+// and its next hello says it again.
 func (m *Manager) SetAddress(name, address string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -280,7 +297,7 @@ func (m *Manager) SetAddress(name, address string) error {
 	if !ok {
 		return fmt.Errorf("no machine called %q", name)
 	}
-	x.Address = address
+	x.Address, x.Known = address, []string{address}
 	ms[name] = x
 	return m.save(ms)
 }

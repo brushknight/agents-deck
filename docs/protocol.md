@@ -713,8 +713,9 @@ on `127.0.0.1`, and `/admin/v1` and MCP are never on the network.
 3. signs the member's request with its own CA and adds the member as a node;
 4. hands it that certificate: `POST /node/v1/join/finish {"cert"}`, now with its own certificate.
 
-Each machine keeps the other in `machines.json` (0600): its address, its CA (the listener is checked
-against it, not against its host name) and the certificate and key this machine holds there. Machine
+Each machine keeps the other in `machines.json` (0600): its addresses (see "Addresses"), its CA (the
+listener is checked against it, not against its host name) and the certificate and key this machine
+holds there. Machine
 names are the host name, or `machineName` in `config.json` (lowercase letters, digits and dashes;
 not `local`, `web` or `telegram`, which a join refuses). A `machines.json`, `outbox-seen/` or
 `remote-agents/` file that doesn't parse is set aside (`.bad-<time>`) and the machine starts without
@@ -739,14 +740,14 @@ are in `audit.log` (`"action": "join"`, `"remove"`).
 | GET | `/node/v1/ca` | anyone | `{"name", "version", "ca"}`: the CA a join is checked against |
 | POST | `/node/v1/join` | anyone with a join code | see above; `401` for an expired, used or wrong code |
 | POST | `/node/v1/join/finish` | the machine that just joined | `{"cert"}`: this machine's certificate there |
-| GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint", "clock": {"wall", "logical", "node"}, "wall"}`: `clock` is the machine's hybrid logical clock, `wall` its wall clock (Unix milliseconds); both absent from a machine on 0.8.0 or older (see "Clocks") |
+| GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint", "clock": {"wall", "logical", "node"}, "wall", "addresses"}`: `clock` is the machine's hybrid logical clock, `wall` its wall clock (Unix milliseconds) (see "Clocks"); `addresses` where it listens for other machines, `"host:port"` each (see "Addresses"); all three absent from a machine on 0.8.0 or older |
 | POST | `/node/v1/leave` | nodes | the caller forgot this machine; it is forgotten here too |
 | POST | `/node/v1/index` | nodes | `{"epoch", "from", "seq", "full", "agents", "removed"}`: the sender's agents (see "Every agent, every machine"); answers `{"epoch", "seq"}`, the seq this machine has |
 | POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "scope", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs at most once however it came. `503` when this machine can't read or keep the keys now: the call didn't run, and the sender keeps it in its outbox; `403` when the sending machine was removed or revoked here |
 | POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch (and a batch still under way when the machine is removed or revoked is cut within a second, see Revoking) |
 
 **The link.** Every machine keeps a connection to every other one: it dials the other's listener
-(the address in `machines.json`, the other's CA pinned, its own node certificate), sends a heartbeat
+(at the addresses in `machines.json`, see "Addresses"; the other's CA pinned, its own node certificate), sends a heartbeat
 (`GET /node/v1/hello`) every 10 seconds and keeps the connection open. Each pair of machines has
 two connections, one per direction; each carries what its dialer sends. A machine is reachable while
 this machine's own heartbeat to it answered in the last 40 seconds (so this machine's calls for it can
@@ -754,6 +755,20 @@ go); after that it is "out of reach" (the one word every screen uses for it). If
 machine while this one can't reach it, `oneWay` is true: on a routed network, its port 7341 may be
 closed. Reconnecting waits 1 second, doubling up to 60. Nothing on
 a machine waits for the link: its own agents, screens and API go on as before.
+
+**Addresses.** A machine's address changes (a laptop moves between networks, DHCP hands out another
+one), so each machine keeps three things about each other one in `machines.json`: `address`, where it
+answered last; `known`, where it answered before, the latest first (at most 4); and `announced`, where
+it says it listens, from its last hello (at most 8). Each machine announces its own listener: the
+address it listens on, or, when it listens on every address (`"deviceAddr": ":7341"`), each of its LAN
+addresses and its `.local` name. While a machine is reachable, the heartbeat goes to `address` on the
+connection kept open; when it isn't, or that heartbeat fails, every address it may be at is dialled at
+once, and the first that answers becomes `address`. Every dial pins the machine's CA as before, so an
+address that leads elsewhere only fails: no address, announced or not, can make another host pass for
+the machine. An announced address is kept only when it is `host:port` with a port number and a host
+that isn't `0.0.0.0`, `::` or multicast. `machines.json` is written only when one of the three changes.
+A `machines.json` from 0.8.0 or older has only `address`: it becomes the first known address, and the
+file is saved that way once at start.
 
 **Clocks.** No machine's clock is the right one, so each machine keeps a hybrid logical clock (HLC):
 its wall clock in milliseconds, a counter for events in the same millisecond, and its name to break

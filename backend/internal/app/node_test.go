@@ -28,3 +28,27 @@ func TestCheckMachineName(t *testing.T) {
 		}
 	}
 }
+
+// A listener on one address announces that address; one on every address
+// announces each LAN address, read again each time, and the .local name.
+func TestAnnounceAddrs(t *testing.T) {
+	ips := []string{"192.0.2.10"}
+	lan := func() []string { return ips }
+	if got := announceAddrs("192.0.2.5:7341", "studio.local", lan)(); strings.Join(got, ",") != "192.0.2.5:7341" {
+		t.Errorf("one address: %v", got)
+	}
+	all := announceAddrs("0.0.0.0:7341", "studio.local", lan)
+	if got := strings.Join(all(), ","); got != "192.0.2.10:7341,studio.local:7341" {
+		t.Errorf("every address: %s", got)
+	}
+	ips = []string{"192.0.2.10", "192.0.2.77"} // a VPN came up
+	if got := strings.Join(all(), ","); got != "192.0.2.10:7341,192.0.2.77:7341,studio.local:7341" {
+		t.Errorf("after a change: %s", got)
+	}
+	if got := announceAddrs(":7341", "studio", nil)(); len(got) != 0 {
+		t.Errorf("no LAN address, no .local name: %v", got)
+	}
+	if announceAddrs("not an address", "studio.local", lan) != nil {
+		t.Error("a bad deviceAddr announces something")
+	}
+}
