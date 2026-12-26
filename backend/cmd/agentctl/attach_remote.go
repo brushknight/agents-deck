@@ -62,11 +62,12 @@ func attachRemote(a model.Agent, view bool) error {
 	if hello.Title != "" {
 		name = listName(hello.Title)
 	}
+	machine := rule.Clean(a.Machine, rule.MaxWords)
 	if why == wire.WhyDetached {
-		fmt.Printf("detached from %s on %s\n", name, a.Machine)
+		fmt.Printf("detached from %s on %s\n", name, machine)
 		return nil
 	}
-	fmt.Printf("%s on %s: %s\n", name, a.Machine, why)
+	fmt.Printf("%s on %s: %s\n", name, machine, why)
 	return nil
 }
 
@@ -113,7 +114,7 @@ func upgradeAttach(conn net.Conn, agent string, mode rule.Mode, cols, rows int) 
 	if e.Error == "" {
 		e.Error = resp.Status
 	}
-	return nil, &attachRefused{resp.StatusCode, e.Error}
+	return nil, &attachRefused{resp.StatusCode, rule.Clean(e.Error, 0)}
 }
 
 // viewStream draws a stream's screens on out and sends what is typed on in
@@ -130,6 +131,11 @@ func viewStream(stream io.Reader, conn io.Writer, in io.Reader, out io.Writer, m
 	if err != nil {
 		return "the stream didn't start", hello
 	}
+	// Words from the other machine end up on this terminal's main screen
+	// too, after the stream: no control characters, so no escape sequence.
+	hello.Machine = rule.Clean(hello.Machine, rule.MaxWords)
+	hello.Agent = rule.Clean(hello.Agent, rule.MaxWords)
+	hello.Title = rule.Clean(hello.Title, 0)
 	typing := mode == rule.Type && hello.Typing
 	var wmu sync.Mutex
 	send := func(f wire.Frame) error {
@@ -197,7 +203,7 @@ func viewStream(stream io.Reader, conn io.Writer, in io.Reader, out io.Writer, m
 				_, _ = out.Write(wire.Render(s))
 			}
 		case wire.End:
-			return string(f.Payload), hello
+			return rule.Clean(string(f.Payload), rule.MaxWords), hello
 		}
 	}
 }

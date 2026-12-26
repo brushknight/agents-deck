@@ -28,6 +28,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	rule "github.com/brushknight/agents-deck/backend/internal/domain/attach"
 	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
@@ -965,7 +966,8 @@ func ago(t time.Time) string {
 // listName is a title for one table cell: the name as it was set (with
 // /rename it can hold any punctuation, quotes too), only kept on one line.
 func listName(s string) string {
-	s = oneLine(s)
+	s = rule.Clean(oneLine(s), 0) // a title can come from another machine: no escape sequences
+
 	if s == "" {
 		return "-"
 	}
