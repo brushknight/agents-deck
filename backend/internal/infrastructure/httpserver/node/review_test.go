@@ -26,7 +26,7 @@ func TestLANImpostorFloodStaysBounded(t *testing.T) {
 	atticCA, addr := machineServer(t, "attic")
 	m := studioWith(t, atticCA, addr)
 	for i := range 5000 {
-		m.LANFound("attic", fingerprint(i), []string{"192.0.2.9:7341"}, false)
+		m.LANFound("attic", fingerprint(i), []string{"192.0.2.9:7341"}, "", false)
 	}
 	if n := len(m.strangers); n > maxStrangers {
 		t.Errorf("impostors' map has %d entries, want at most %d", n, maxStrangers)
@@ -44,7 +44,7 @@ func TestLANCopycatCantEvictTheAnsweredAddress(t *testing.T) {
 	out := logs(t)
 	atticCA, live := machineServer(t, "attic")
 	m := studioWith(t, atticCA, deadAddr(t))
-	m.LANFound("attic", atticCA.Fingerprint(), []string{live}, false)
+	m.LANFound("attic", atticCA.Fingerprint(), []string{live}, "", false)
 	if err := m.beat(t.Context(), "attic"); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestLANCopycatCantEvictTheAnsweredAddress(t *testing.T) {
 		t.Fatalf("attic answered at %s, want %s", x.Address, live)
 	}
 	for i := range 1000 {
-		m.LANFound("attic", atticCA.Fingerprint(), []string{fmt.Sprintf("192.0.2.%d:%d", 1+i%250, 1000+i)}, false)
+		m.LANFound("attic", atticCA.Fingerprint(), []string{fmt.Sprintf("192.0.2.%d:%d", 1+i%250, 1000+i)}, "", false)
 	}
 	got := m.lanFor("attic")
 	if !slices.Contains(got, live) || len(got) > maxLANAddrs {
@@ -69,7 +69,7 @@ func TestLANCopycatCantEvictTheAnsweredAddress(t *testing.T) {
 	m2.lmu.Unlock()
 	woken := 0
 	for i := range 200 {
-		m2.LANFound("attic", atticCA.Fingerprint(), []string{fmt.Sprintf("192.0.2.%d:7341", 1+i)}, false)
+		m2.LANFound("attic", atticCA.Fingerprint(), []string{fmt.Sprintf("192.0.2.%d:7341", 1+i)}, "", false)
 		select {
 		case <-wake:
 			woken++
@@ -90,16 +90,16 @@ func TestLANMembersFromMemory(t *testing.T) {
 	m := studioWith(t, atticCA, addr)
 	now := time.Now()
 	m.SetClock(func() time.Time { return now })
-	m.LANFound("attic", atticCA.Fingerprint(), []string{"192.0.2.5:7341"}, false)
+	m.LANFound("attic", atticCA.Fingerprint(), []string{"192.0.2.5:7341"}, "", false)
 	if err := os.Remove(m.Path); err != nil { // read now, attic would be gone
 		t.Fatal(err)
 	}
-	m.LANFound("attic", atticCA.Fingerprint(), []string{"192.0.2.6:7341"}, false)
+	m.LANFound("attic", atticCA.Fingerprint(), []string{"192.0.2.6:7341"}, "", false)
 	if got := m.lanFor("attic"); !slices.Contains(got, "192.0.2.6:7341") {
 		t.Fatalf("machines.json was read again for an announcement: %v", got)
 	}
 	m.SetClock(func() time.Time { return now.Add(lanIndexAge) })
-	m.LANFound("attic", atticCA.Fingerprint(), []string{"192.0.2.7:7341"}, false)
+	m.LANFound("attic", atticCA.Fingerprint(), []string{"192.0.2.7:7341"}, "", false)
 	if got := m.lanFor("attic"); slices.Contains(got, "192.0.2.7:7341") {
 		t.Fatalf("the members weren't read again after %s: %v", lanIndexAge, got)
 	}
@@ -108,9 +108,9 @@ func TestLANMembersFromMemory(t *testing.T) {
 	}
 
 	// The same announcement twice within lanRepeat counts once.
-	m.LANFound("renderer", fingerprint(1), []string{"192.0.2.8:7341"}, false)
-	m.LANFound("renderer", fingerprint(1), nil, true)
-	m.LANFound("renderer", fingerprint(1), []string{"192.0.2.8:7341"}, false) // a repeat: dropped
+	m.LANFound("renderer", fingerprint(1), []string{"192.0.2.8:7341"}, "", false)
+	m.LANFound("renderer", fingerprint(1), nil, "", true)
+	m.LANFound("renderer", fingerprint(1), []string{"192.0.2.8:7341"}, "", false) // a repeat: dropped
 	for _, d := range m.SeenOnLAN() {
 		if d.Name == "renderer" {
 			t.Fatal("a repeat within lanRepeat brought it back")
@@ -139,5 +139,31 @@ func TestInWorkspace(t *testing.T) {
 	alone.SetClock(func() time.Time { return time.Now().Add(JoinCodeTTL + time.Minute) })
 	if alone.InWorkspace() {
 		t.Fatal("the code expired: still in a workspace")
+	}
+}
+
+// From the P12 recheck: the case discovery exists for. Attic moved, so the
+// address machines.json protects is dead. A copycat spends the wake, then
+// announces other addresses; attic's new address, announced from that same
+// IP, stays, and the next dial reaches it.
+func TestLANMovedMemberKeepsItsOwnAnnouncement(t *testing.T) {
+	logs(t)
+	atticCA, live := machineServer(t, "attic")
+	m := studioWith(t, atticCA, deadAddr(t))
+	liveIP, _, _ := strings.Cut(live, ":")
+	m.LANFound("attic", atticCA.Fingerprint(), []string{"192.0.2.200:7341"}, "192.0.2.99", false) // the copycat spends the wake
+	m.LANFound("attic", atticCA.Fingerprint(), []string{live}, liveIP, false)                     // attic, from its new address
+	for i := range 4 {
+		m.LANFound("attic", atticCA.Fingerprint(), []string{fmt.Sprintf("192.0.2.%d:7341", 10+i)}, "192.0.2.99", false)
+	}
+	got := m.lanFor("attic")
+	if !slices.Contains(got, live) || len(got) > maxLANAddrs {
+		t.Fatalf("found: %v; want %s kept, at most %d", got, live, maxLANAddrs)
+	}
+	if err := m.beat(t.Context(), "attic"); err != nil {
+		t.Fatalf("the moved member wasn't reached: %v", err)
+	}
+	if x, _ := m.Get("attic"); x.Address != live {
+		t.Fatalf("attic answered at %s, want %s", x.Address, live)
 	}
 }

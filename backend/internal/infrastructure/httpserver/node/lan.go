@@ -20,14 +20,16 @@ package node
 // on the link can copy a member's. Such a copycat can add addresses to the
 // member's dial set (only addresses on the link: mdns.Run drops the rest)
 // and make it dial now rather than after the backoff, within the limits
-// here: a handful of addresses, one wake per lanWakeEvery, never pushing
-// out the address the member last answered at. It never gets trust: every
+// here: a handful of addresses, one wake per lanWakeEvery. By announcing
+// enough addresses from those addresses it can crowd out a moved member's
+// new one: that denies discovery, nothing more. It never gets trust: every
 // dial still pins the machine's CA and wants a server certificate
 // (Pinned), so a wrong address is a dial that fails. Nothing here is
 // written to disk.
 
 import (
 	"log"
+	"net"
 	"slices"
 	"sort"
 	"strings"
@@ -60,6 +62,7 @@ type lanMember struct{ ca, address string }
 type lanState struct {
 	lanMu     sync.Mutex
 	lanAddrs  map[string]map[string]time.Time // member → found address → last heard
+	lanOwn    map[string]map[string]bool      // member → found addresses announced from that same IP
 	seen      map[string]SeenDeck             // name + " " + CA → that deck
 	strangers map[string]time.Time            // member name → impostor last logged
 	lanLogged map[string]time.Time            // member → "is on the LAN" last logged
@@ -112,8 +115,9 @@ func (m *Manager) InWorkspace() bool {
 }
 
 // LANFound is what a deck on the LAN announced: its name, CA fingerprint
-// and addresses ("host:port"); gone: it said goodbye.
-func (m *Manager) LANFound(name, ca string, addrs []string, gone bool) {
+// and addresses ("host:port"), and the IP the packet came from (source, ""
+// unknown); gone: it said goodbye.
+func (m *Manager) LANFound(name, ca string, addrs []string, source string, gone bool) {
 	if name == m.Name && m.CA != nil && ca == m.CA.Fingerprint() {
 		return // this machine
 	}
@@ -126,7 +130,7 @@ func (m *Manager) LANFound(name, ca string, addrs []string, gone bool) {
 	m.lanMu.Lock()
 	switch {
 	case member && x.ca == ca:
-		added := m.lanAdd(name, x.address, addrs, gone, now)
+		added := m.lanAdd(name, x.address, source, addrs, gone, now)
 		logIt := len(added) > 0 && m.lanEvery(&m.lanLogged, name, lanFoundLog, now)
 		wake := len(added) > 0 && m.lanEvery(&m.lanWoke, name, lanWakeEvery, now)
 		m.lanMu.Unlock()
@@ -200,40 +204,54 @@ func (m *Manager) lanRepeated(name, ca string, addrs []string, gone bool, now ti
 }
 
 // lanAdd keeps addrs as where name was found (or drops them, gone), and
-// returns the new ones. When more than maxLANAddrs are kept, the least
-// recently heard go, but never answered, the address the member last
-// answered a pinned dial at. lanMu held.
-func (m *Manager) lanAdd(name, answered string, addrs []string, gone bool, now time.Time) []string {
+// returns the new ones. An address announced from its own IP (source) is
+// marked so. When more than maxLANAddrs are kept, the least recently heard
+// go: first those announced from elsewhere, then those announced from their
+// own IP; answered, the address the member last answered a pinned dial at,
+// never. So a member that moved, announcing its new address itself, isn't
+// pushed out by a copycat announcing other addresses, unless the copycat
+// sends from those addresses too. lanMu held.
+func (m *Manager) lanAdd(name, answered, source string, addrs []string, gone bool, now time.Time) []string {
 	if m.lanAddrs == nil {
-		m.lanAddrs = map[string]map[string]time.Time{}
+		m.lanAddrs, m.lanOwn = map[string]map[string]time.Time{}, map[string]map[string]bool{}
 	}
-	found := m.lanAddrs[name]
+	found, own := m.lanAddrs[name], m.lanOwn[name]
 	if found == nil {
-		found = map[string]time.Time{}
-		m.lanAddrs[name] = found
+		found, own = map[string]time.Time{}, map[string]bool{}
+		m.lanAddrs[name], m.lanOwn[name] = found, own
 	}
 	var added []string
 	for _, a := range addrs {
 		if gone {
 			delete(found, a)
+			delete(own, a)
 			continue
 		}
 		if _, ok := found[a]; !ok {
 			added = append(added, a)
 		}
 		found[a] = now
+		if host, _, err := net.SplitHostPort(a); err == nil && source != "" && host == source {
+			own[a] = true
+		}
 	}
 	for len(found) > maxLANAddrs {
 		oldest := ""
-		for a, at := range found {
-			if a != answered && (oldest == "" || at.Before(found[oldest])) {
-				oldest = a
+		for _, ownToo := range []bool{false, true} {
+			for a, at := range found {
+				if a != answered && own[a] == ownToo && (oldest == "" || at.Before(found[oldest])) {
+					oldest = a
+				}
+			}
+			if oldest != "" {
+				break
 			}
 		}
 		if oldest == "" {
 			break
 		}
 		delete(found, oldest)
+		delete(own, oldest)
 	}
 	return slices.DeleteFunc(added, func(a string) bool { _, ok := found[a]; return !ok })
 }
@@ -261,6 +279,7 @@ func (m *Manager) lanFor(name string) []string {
 	for a, at := range found {
 		if now.Sub(at) >= lanKeep {
 			delete(found, a)
+			delete(m.lanOwn[name], a)
 			continue
 		}
 		out = append(out, a)

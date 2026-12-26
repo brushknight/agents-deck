@@ -180,9 +180,7 @@ func (u *udpTransport) scan() {
 				continue
 			}
 			if err := multicastOwnInterfaceOnly(conn, v6); err != nil {
-				u.logOnceLocked(key, err)
-				_ = conn.Close()
-				continue
+				u.logOnceLocked(key, err) // kept: Run's on-link check drops what comes from another link
 			}
 			delete(u.failed, key)
 			s := &udpSock{conn: conn, v6: v6, local: local, prefixes: slices.Clone(it.prefixes)}

@@ -69,7 +69,11 @@ func startLAN(r *runner, n *node.Manager, d NodeDeps, port string) {
 			for _, a := range in.Addrs {
 				addrs = append(addrs, netip.AddrPortFrom(a, uint16(in.Port)).String())
 			}
-			n.LANFound(in.Name, in.CA, addrs, in.TTL == 0)
+			source := ""
+			if in.From.IsValid() {
+				source = in.From.WithZone("").String()
+			}
+			n.LANFound(in.Name, in.CA, addrs, source, in.TTL == 0)
 		}}
 	if announce {
 		log.Printf("lan discovery: on; %s is announced on the LAN (%s) while it is in a workspace or has an invite out; \"lanAnnounce\": false in config.json turns that off", n.Name, mdns.ServiceType)

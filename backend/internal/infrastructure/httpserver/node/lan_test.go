@@ -93,7 +93,7 @@ func TestLANFoundMemberAddressJoinsItsSet(t *testing.T) {
 		t.Fatal("reached attic at an address nothing listens on")
 	}
 
-	m.LANFound("attic", atticCA.Fingerprint(), []string{live}, false)
+	m.LANFound("attic", atticCA.Fingerprint(), []string{live}, "", false)
 	if got := m.lanFor("attic"); !slices.Equal(got, []string{live}) {
 		t.Fatalf("found addresses = %v", got)
 	}
@@ -110,13 +110,13 @@ func TestLANFoundMemberAddressJoinsItsSet(t *testing.T) {
 	}
 
 	// A goodbye takes the found address out; time takes it out too.
-	m.LANFound("attic", atticCA.Fingerprint(), []string{live}, true)
+	m.LANFound("attic", atticCA.Fingerprint(), []string{live}, "", true)
 	if got := m.lanFor("attic"); len(got) != 0 {
 		t.Fatalf("after the goodbye: %v", got)
 	}
 	now := time.Now()
 	m.SetClock(func() time.Time { return now })
-	m.LANFound("attic", atticCA.Fingerprint(), []string{"192.0.2.5:7341"}, false)
+	m.LANFound("attic", atticCA.Fingerprint(), []string{"192.0.2.5:7341"}, "", false)
 	m.SetClock(func() time.Time { return now.Add(lanKeep) })
 	if got := m.lanFor("attic"); len(got) != 0 {
 		t.Fatalf("kept past lanKeep: %v", got)
@@ -132,8 +132,8 @@ func TestLANStrangerWithAMembersNameIsIgnored(t *testing.T) {
 	impostorCA, impostorAddr := machineServer(t, "attic") // calls itself attic, its own CA
 	m := studioWith(t, atticCA, atticAddr)
 
-	m.LANFound("attic", impostorCA.Fingerprint(), []string{impostorAddr}, false)
-	m.LANFound("attic", impostorCA.Fingerprint(), []string{impostorAddr}, false)
+	m.LANFound("attic", impostorCA.Fingerprint(), []string{impostorAddr}, "", false)
+	m.LANFound("attic", impostorCA.Fingerprint(), []string{impostorAddr}, "", false)
 	if got := m.lanFor("attic"); len(got) != 0 {
 		t.Fatalf("a stranger's address joined attic's: %v", got)
 	}
@@ -146,7 +146,7 @@ func TestLANStrangerWithAMembersNameIsIgnored(t *testing.T) {
 
 	// It lies about the CA too: the address is tried, the TLS pin refuses it.
 	m2 := studioWith(t, atticCA, deadAddr(t))
-	m2.LANFound("attic", atticCA.Fingerprint(), []string{impostorAddr}, false)
+	m2.LANFound("attic", atticCA.Fingerprint(), []string{impostorAddr}, "", false)
 	err := m2.beat(context.Background(), "attic")
 	if err == nil {
 		t.Fatal("the impostor passed for attic")
@@ -166,9 +166,9 @@ func TestLANNonMembersAreOnlySeen(t *testing.T) {
 	now := time.Now()
 	m.SetClock(func() time.Time { return now })
 
-	m.LANFound("renderer", renderCA.Fingerprint(), []string{"192.0.2.7:7341"}, false)
-	m.LANFound("studio", "sha256:00", []string{"192.0.2.8:7341"}, false)              // this machine's name, not its CA: a stranger
-	m.LANFound("attic-old", atticCA.Fingerprint(), []string{"192.0.2.9:7341"}, false) // attic, renamed
+	m.LANFound("renderer", renderCA.Fingerprint(), []string{"192.0.2.7:7341"}, "", false)
+	m.LANFound("studio", "sha256:00", []string{"192.0.2.8:7341"}, "", false)              // this machine's name, not its CA: a stranger
+	m.LANFound("attic-old", atticCA.Fingerprint(), []string{"192.0.2.9:7341"}, "", false) // attic, renamed
 	seen := m.SeenOnLAN()
 	if len(seen) != 2 || seen[0].Name != "renderer" || seen[1].Name != "studio" ||
 		!slices.Equal(seen[0].Addresses, []string{"192.0.2.7:7341"}) || seen[0].CA != renderCA.Fingerprint() {
@@ -181,7 +181,7 @@ func TestLANNonMembersAreOnlySeen(t *testing.T) {
 		t.Fatalf("a seen deck has found addresses: %v", got)
 	}
 
-	m.LANFound("studio", "sha256:00", nil, true) // goodbye
+	m.LANFound("studio", "sha256:00", nil, "", true) // goodbye
 	if seen := m.SeenOnLAN(); len(seen) != 1 {
 		t.Fatalf("after a goodbye: %+v", seen)
 	}
@@ -193,7 +193,7 @@ func TestLANNonMembersAreOnlySeen(t *testing.T) {
 	// Many decks: the list stays bounded.
 	m.SetClock(nil)
 	for i := range maxSeen + 10 {
-		m.LANFound("deck-"+strings.Repeat("x", i%5)+string(rune('a'+i%26)), "sha256:"+strings.Repeat("0", i+1), nil, false)
+		m.LANFound("deck-"+strings.Repeat("x", i%5)+string(rune('a'+i%26)), "sha256:"+strings.Repeat("0", i+1), nil, "", false)
 	}
 	if n := len(m.SeenOnLAN()); n > maxSeen {
 		t.Fatalf("%d seen, want at most %d", n, maxSeen)
@@ -209,7 +209,7 @@ func TestLANSelfIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := &Manager{Name: "studio", CA: ca, Path: filepath.Join(dir, "machines.json")}
-	m.LANFound("studio", ca.Fingerprint(), []string{"192.0.2.5:7341"}, false)
+	m.LANFound("studio", ca.Fingerprint(), []string{"192.0.2.5:7341"}, "", false)
 	if seen := m.SeenOnLAN(); len(seen) != 0 {
 		t.Fatalf("seen itself: %+v", seen)
 	}

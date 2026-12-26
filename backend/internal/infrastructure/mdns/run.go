@@ -132,6 +132,7 @@ func Run(ctx context.Context, t Transport, c Config) {
 					continue // this deck, heard on another interface
 				}
 				in.Addrs = slices.DeleteFunc(in.Addrs, func(a netip.Addr) bool { return a != p.From.Addr() && !onLink(a, p.Prefixes) })
+				in.From = p.From.Addr()
 				if len(in.Addrs) == 0 && usable(p.From.Addr()) {
 					in.Addrs = []netip.Addr{p.From.Addr()}
 				}

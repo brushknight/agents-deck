@@ -806,9 +806,12 @@ Finding never grants trust:
   certificate required. Only an address that answered that way is written to `machines.json`.
 - The CA fingerprint is public, so anyone on the link can announce a member's name with its real
   fingerprint. Such a copycat can change where this machine dials that member, within the local
-  segment and the 4 addresses (never pushing out the address the member last answered at), and how
-  often (one extra dial round every 30 seconds at most). It can't get trust: its dial fails the pin,
-  so nothing is sent to it and nothing about it is kept.
+  segment and the 4 addresses, and how often (one extra dial round every 30 seconds at most). An
+  address a member announces from that same address is kept ahead of the others, but a copycat on
+  the link that announces enough addresses can still crowd out a moved member's new address. That
+  only stops the member being found on the LAN; it is reached at its known and announced addresses
+  as before. A copycat can't get trust: its dial fails the pin, so nothing is sent to it and nothing
+  about it is kept.
 - An announcement of a member's name with another CA is ignored, and the log says so (once an hour
   per name).
 - Any other deck is only listed, by `agentctl machines`, under "seen on this network, not in this

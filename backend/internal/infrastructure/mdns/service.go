@@ -39,6 +39,7 @@ type Instance struct {
 	Port  int
 	Addrs []netip.Addr
 	TTL   time.Duration
+	From  netip.Addr // the packet's source (set by Run)
 }
 
 var (
