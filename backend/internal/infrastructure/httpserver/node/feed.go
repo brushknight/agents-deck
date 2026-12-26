@@ -67,7 +67,11 @@ const maxFeedBody = 16 << 20
 type feedState struct {
 	// Feed is this machine's copy of the shared feed; nil: none (a demo
 	// deck, a test without one).
-	Feed        *feed.Service
+	Feed *feed.Service
+	// OnForget runs when a machine is taken out of the workspace here (it
+	// was removed, or left): the records that name it go (the placement
+	// rules that send agents to it). nil: none.
+	OnForget    func(name string)
 	lastCollect time.Time // lmu
 }
 

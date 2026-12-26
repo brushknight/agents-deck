@@ -392,7 +392,21 @@ func TestOnAway(t *testing.T) {
 }
 
 type placementFake struct {
-	r placement.Rules
+	r         placement.Rules
+	confirmed int
+}
+
+func (p *placementFake) ConfirmPlacement() (int, error) {
+	n := 0
+	for k, w := range p.r.Writers {
+		if !w.Trusted {
+			w.Trusted = true
+			p.r.Writers[k] = w
+			n++
+		}
+	}
+	p.confirmed += n
+	return n, nil
 }
 
 func (p *placementFake) Placement() placement.Rules { return p.r }
@@ -433,5 +447,42 @@ func TestPlacementSettings(t *testing.T) {
 	}
 	if s.Now().StartByTag == nil {
 		t.Error("startByTag is null, want {}")
+	}
+}
+
+// A PATCH that would leave more than 50 tag rules changes nothing; the
+// rules show who set them; confirm trusts another machine's.
+func TestPlacementSettingsWholeAndWriters(t *testing.T) {
+	s, _, _, _ := rig()
+	p := &placementFake{r: placement.Rules{Default: "attic", Tags: map[string]string{}, Writers: map[string]placement.Writer{
+		"": {Machine: "attic", At: time.UnixMilli(1_700_000_000_000)},
+	}}}
+	for i := 0; i < 49; i++ {
+		p.r.Tags[fmt.Sprintf("t%02d", i)] = "studio"
+	}
+	p.r.Tags["gone"] = "cellar" // a machine the workspace no longer has
+	s.Placement, s.Machines = p, func() []string { return []string{"studio", "attic"} }
+	if _, err := patch(s, `{"startOn":"studio","startByTag":{"x1":"attic"}}`); err == nil {
+		t.Fatal("51 tag rules passed")
+	}
+	if p.r.Default != "attic" || len(p.r.Tags) != 50 {
+		t.Fatalf("a refused PATCH changed something: %q, %d tags", p.r.Default, len(p.r.Tags))
+	}
+	if _, err := patch(s, `{"startByTag":{"x1":"attic","gone":null}}`); err != nil {
+		t.Fatalf("swapping one rule for another: %v", err)
+	}
+	rules := s.Now().StartRules
+	if len(rules) == 0 || rules[0].Tag != "" || rules[0].By != "attic" || rules[0].Confirmed || rules[0].At != 1_700_000_000_000 {
+		t.Fatalf("startOn rule %+v", rules)
+	}
+	res, err := patch(s, `{"confirmStartRules":true}`)
+	if err != nil || res["confirmed"] != 1 || !s.Now().StartRules[0].Confirmed {
+		t.Fatalf("confirm: %v %v %+v", err, res, s.Now().StartRules[0])
+	}
+	p.r.Tags["old"] = "cellar"
+	for _, r := range s.Now().StartRules {
+		if r.Tag == "old" && !r.Unknown {
+			t.Errorf("a rule for a machine the workspace lacks isn't flagged: %+v", r)
+		}
 	}
 }

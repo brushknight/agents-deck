@@ -12,13 +12,15 @@ type Renamed struct {
 	Folders int
 	Links   int
 	Spots   int
+	Rules   int // placement rules (startOn, startByTag/*) that named an old name
 }
 
 // Rename moves this machine's own records from the names it had (from)
 // to its new one, in one go: every project folder it added under an old
 // name (old:<folder>) is added again as new:<folder> and the old one
 // removed, every link with an end <id>@old gets <id>@new instead, and
-// every map tile spot/<id>@old becomes spot/<id>@new. Call it with the
+// every map tile spot/<id>@old becomes spot/<id>@new; a placement rule
+// that sends agents to an old name sends them to the new one. Call it with the
 // feed on the machine's new clock (stamps name the new name), before
 // anything else writes. Records other machines added under an old name
 // are left: they aren't this machine's. A name with nothing under it is
@@ -122,6 +124,14 @@ func Rename(f Feed, from []string, new string) (Renamed, error) {
 			out.Spots++
 		}
 	}
+
+	// Placement rules that send agents to an old name.
+	rules, n, err := placementRuleOps(f, olds, new)
+	if err != nil {
+		return out, err
+	}
+	ops = append(ops, rules...)
+	out.Rules = n
 	if len(ops) == 0 {
 		return out, nil
 	}

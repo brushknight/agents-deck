@@ -143,6 +143,7 @@ the project index), so a change made on another machine redraws the screens here
 | `setting` | `onAway` | `"ask"` or `"nothing"` | register |
 | `setting` | `startOn` | a machine's name: where new agents of a project start | register |
 | `setting` | `startByTag/<tag>` | a machine's name: where agents of projects with the tag start | register, one per tag |
+| `setting` | `startConfirm/<machine>/<rule>` | the stamp of the rule (`startOn`, `startByTag/<tag>`) as that machine confirmed it | register; counts only when its own stamp is that machine's |
 
 - **Map tiles rank before they are timed.** A spot placed by hand (`hand`) or laid out by Tidy up
   (`laid`), and a removed one, rank 2 (only the agent's own machine removes a spot: `save` and Tidy

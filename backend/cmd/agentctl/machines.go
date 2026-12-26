@@ -29,7 +29,10 @@ const machinesUsage = `usage: agentctl machines                      the machine
                                               where new agents of a project start (with a folder
                                               there); here: the machine you start them from
        agentctl machines start-on --tag <tag> <machine> | none
-                                              agents of projects with the tag start on the machine`
+                                              agents of projects with the tag start on the machine
+       agentctl machines start-on --confirm   trust the rules other machines set, as they are now:
+                                              until then they never move a start of a project
+                                              that has a folder on this machine`
 
 func machinesCmd(args []string) error {
 	if len(args) == 0 {
@@ -196,6 +199,8 @@ func startOnCmd(args []string) error {
 	var set map[string]any
 	switch {
 	case len(args) == 0:
+	case len(args) == 1 && (args[0] == "--confirm" || args[0] == "-confirm"):
+		set = map[string]any{"confirmStartRules": true}
 	case len(args) == 1 && !strings.HasPrefix(args[0], "-"):
 		m := args[0]
 		if m == "here" {
@@ -211,34 +216,106 @@ func startOnCmd(args []string) error {
 	default:
 		return errors.New(machinesUsage)
 	}
-	var st struct {
-		StartOn    string
-		StartByTag map[string]string
-	}
+	var st startRules
 	if set != nil {
-		var res struct{ Settings json.RawMessage }
+		var res struct {
+			Settings  json.RawMessage
+			Confirmed *int
+		}
 		if err := adminCall("PATCH", "/admin/v1/settings", set, &res); err != nil {
 			return err
 		}
+		if res.Confirmed != nil {
+			fmt.Printf("confirmed %d rules other machines set\n", *res.Confirmed)
+		}
 		if json.Unmarshal(res.Settings, &st) != nil {
-			return adminCall("GET", "/admin/v1/settings", nil, &st)
+			if err := adminCall("GET", "/admin/v1/settings", nil, &st); err != nil {
+				return err
+			}
 		}
 	} else if err := adminCall("GET", "/admin/v1/settings", nil, &st); err != nil {
 		return err
 	}
-	if st.StartOn == "" {
-		fmt.Println("new agents of a project start on the machine you start them from, when it has a folder of the project")
+	st.print(time.Now())
+	return nil
+}
+
+// startRules is the placement part of GET /admin/v1/settings.
+type startRules struct {
+	StartOn    string
+	StartByTag map[string]string
+	StartRules []struct {
+		Tag, Machine, By string
+		At               int64
+		Confirmed        bool
+		Unknown          bool
+	}
+}
+
+// print shows the rules, each with who set it and when, and the ones
+// that hold nothing: not confirmed here, or for a machine the workspace
+// doesn't have. Names come from other machines, so they are printed
+// clean.
+func (st startRules) print(now time.Time) {
+	unconfirmed := 0
+	note := func(by string, at int64, confirmed, unknown bool) string {
+		var parts []string
+		if by != "" {
+			w := "set by " + printable(by)
+			if at > 0 {
+				t := time.UnixMilli(at).Local()
+				layout := "15:04"
+				if y, m, d := t.Date(); y != now.Year() || m != now.Month() || d != now.Day() {
+					layout = "2 Jan 15:04"
+				}
+				w += " at " + t.Format(layout)
+			}
+			parts = append(parts, w)
+		}
+		if !confirmed {
+			unconfirmed++
+			parts = append(parts, "not confirmed here: never moves a start of a project with a folder on this machine")
+		}
+		if unknown {
+			parts = append(parts, "no such machine in the workspace: never matches")
+		}
+		if len(parts) == 0 {
+			return ""
+		}
+		return " (" + strings.Join(parts, "; ") + ")"
+	}
+	shown := false
+	for _, r := range st.StartRules {
+		if r.Tag == "" {
+			fmt.Printf("new agents of a project start on %s, when it has a folder of the project%s\n", printable(r.Machine), note(r.By, r.At, r.Confirmed, r.Unknown))
+			shown = true
+		}
+	}
+	if !shown {
+		if st.StartOn == "" {
+			fmt.Println("new agents of a project start on the machine you start them from, when it has a folder of the project")
+		} else { // an older service: no startRules
+			fmt.Printf("new agents of a project start on %s, when it has a folder of the project\n", printable(st.StartOn))
+		}
+	}
+	if len(st.StartRules) > 0 {
+		for _, r := range st.StartRules {
+			if r.Tag != "" {
+				fmt.Printf("projects tagged %s start on %s%s\n", printable(r.Tag), printable(r.Machine), note(r.By, r.At, r.Confirmed, r.Unknown))
+			}
+		}
 	} else {
-		fmt.Printf("new agents of a project start on %s, when it has a folder of the project\n", st.StartOn)
-	}
-	tags := make([]string, 0, len(st.StartByTag))
-	for t := range st.StartByTag {
-		tags = append(tags, t)
-	}
-	slices.Sort(tags)
-	for _, t := range tags {
-		fmt.Printf("projects tagged %s start on %s\n", t, st.StartByTag[t])
+		tags := make([]string, 0, len(st.StartByTag))
+		for t := range st.StartByTag {
+			tags = append(tags, t)
+		}
+		slices.Sort(tags)
+		for _, t := range tags {
+			fmt.Printf("projects tagged %s start on %s\n", printable(t), printable(st.StartByTag[t]))
+		}
 	}
 	fmt.Println("otherwise: the machine with a folder of the project and the fewest agents running")
-	return nil
+	if unconfirmed > 0 {
+		fmt.Println("agentctl machines start-on --confirm trusts the rules other machines set, as they are now")
+	}
 }

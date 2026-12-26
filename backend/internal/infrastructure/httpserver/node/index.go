@@ -278,6 +278,9 @@ func (m *Manager) forgetRemote(name string) {
 			log.Printf("node: the shared feed still counts %s as a member: %v", name, err)
 		}
 	}
+	if m.OnForget != nil {
+		m.OnForget(name)
+	}
 }
 
 // Tags gives every machine a short tag for its agents' ids: its first

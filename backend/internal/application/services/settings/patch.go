@@ -36,7 +36,10 @@ type Patch struct {
 	StartOn           *string  `json:"startOn"`
 	// StartByTag: the tags given change; a tag set to "" or null goes.
 	StartByTag map[string]*string `json:"startByTag"`
-	Magic      *devices.Magic     `json:"magic"` // the whole setting
+	// ConfirmStartRules: confirm the rules other machines set, as they are
+	// now (agentctl machines start-on --confirm).
+	ConfirmStartRules bool           `json:"confirmStartRules"`
+	Magic             *devices.Magic `json:"magic"` // the whole setting
 	// CPUGuard: the keys given change ({"hold": false}), the others stay.
 	CPUGuard json.RawMessage `json:"cpuGuard"`
 	Wifi     *struct {
@@ -79,7 +82,7 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 	case p.OnAway != nil && s.Workspace == nil && s.WorkspaceOff != "":
 		return nil, refuse(503, "onAway can't be changed now: "+s.WorkspaceOff)
 	}
-	if p.StartOn != nil || len(p.StartByTag) > 0 {
+	if p.StartOn != nil || len(p.StartByTag) > 0 || p.ConfirmStartRules {
 		if err := s.checkPlacement(p); err != nil {
 			return nil, err
 		}
@@ -210,6 +213,13 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 		}
 	}
 	res := map[string]any{}
+	if p.ConfirmStartRules {
+		n, err := s.Placement.ConfirmPlacement()
+		if err != nil {
+			return nil, refuse(500, err.Error())
+		}
+		res["confirmed"] = n
+	}
 	if p.UsageEverySession != nil {
 		if err := s.host.ReportUsage(*p.UsageEverySession); err != nil {
 			res["message"] = "Some Claude settings couldn't be changed: " + err.Error()
@@ -272,8 +282,24 @@ func (s *Service) checkPlacement(p Patch) error {
 	if p.StartOn != nil && *p.StartOn != "" && !known(*p.StartOn) {
 		return refuse(400, "no machine called "+*p.StartOn+" in this workspace: agentctl machines lists them")
 	}
-	if len(p.StartByTag) > placement.MaxTags {
-		return refuse(400, fmt.Sprintf("a workspace keeps at most %d tag rules", placement.MaxTags))
+	// The whole PATCH or nothing: the tag rules it would leave, counted
+	// before anything is written.
+	tags := map[string]bool{}
+	for t := range s.Placement.Placement().Tags {
+		tags[t] = true
+	}
+	for t, m := range p.StartByTag {
+		t = strings.ToLower(strings.TrimSpace(t))
+		tags[t] = m != nil && *m != ""
+	}
+	n := 0
+	for _, on := range tags {
+		if on {
+			n++
+		}
+	}
+	if n > placement.MaxTags {
+		return refuse(400, fmt.Sprintf("a workspace keeps at most %d tag rules, and this would leave %d: nothing was changed", placement.MaxTags, n))
 	}
 	for t, m := range p.StartByTag {
 		if !project.ValidTag(strings.ToLower(strings.TrimSpace(t))) {

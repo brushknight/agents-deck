@@ -172,6 +172,10 @@ func (c *HLC) Now() Timestamp {
 	return c.set(tick(c.last.Wall, c.last.Logical)) // wall clock behind or still: count instead
 }
 
+// Node is the machine this clock stamps for: the Node of every timestamp
+// it makes.
+func (c *HLC) Node() string { return c.node }
+
 // Restore takes in a timestamp this machine already keeps (an entry of the
 // shared feed read back after a restart), so every later reading is after
 // it. Unlike Observe there is no MaxAhead check: the timestamp was made here

@@ -15,6 +15,10 @@
 // every machine with a folder is out of reach, nothing starts (Refused).
 // A rule names machines only: the folder is always one the project has on
 // that machine, so a rule can't send an agent to a folder of its own.
+// That holds nothing against another machine of the workspace, which can
+// claim a folder of any project under its own name: so a rule this
+// machine doesn't trust (Writer) never moves a start away from a folder
+// here, and the reason names who set each rule.
 package placement
 
 import (
@@ -31,6 +35,43 @@ type Rules struct {
 	Default string `json:"startOn,omitempty"`
 	// Tags sends the agents of projects with a tag to a machine.
 	Tags map[string]string `json:"startByTag,omitempty"`
+	// Writers says who set each rule and when, by rule: "" for Default,
+	// the tag for a tag rule. A rule with no writer counts as set here.
+	Writers map[string]Writer `json:"-"`
+}
+
+// Writer is who set a rule, as the shared feed has it (the machine of its
+// stamp), when, and whether this machine trusts it: it set the rule
+// itself, or confirmed it (agentctl machines start-on --confirm). Any
+// machine of the workspace can write a rule, and can claim a folder of
+// any project under its own name, so a rule only this machine trusts may
+// move a start of a project that has a folder here.
+type Writer struct {
+	Machine string
+	At      time.Time
+	Trusted bool
+}
+
+// Words says who set the rule and when: "set by attic at 14:02", and
+// ", not confirmed here" for one this machine doesn't trust.
+func (w Writer) Words() string {
+	if w.Machine == "" {
+		return ""
+	}
+	s := "set by " + w.Machine
+	if !w.At.IsZero() {
+		s += " at " + w.At.Local().Format("15:04")
+	}
+	if !w.Trusted {
+		s += ", not confirmed here"
+	}
+	return s
+}
+
+// writer is the rule's writer; ok false when it has none (set here).
+func (r Rules) writer(rule string) (Writer, bool) {
+	w, ok := r.Writers[rule]
+	return w, ok && w.Machine != ""
 }
 
 // MaxTags is the most tag rules a workspace keeps.
@@ -60,8 +101,17 @@ func ValidMachine(s string) bool {
 // workspace writes: what is left can only name a machine.
 func (r Rules) Clean(validTag func(string) bool) Rules {
 	out := Rules{}
+	keep := func(rule string) {
+		if w, ok := r.Writers[rule]; ok {
+			if out.Writers == nil {
+				out.Writers = map[string]Writer{}
+			}
+			out.Writers[rule] = w
+		}
+	}
 	if ValidMachine(r.Default) {
 		out.Default = r.Default
+		keep("")
 	}
 	tags := make([]string, 0, len(r.Tags))
 	for t, m := range r.Tags {
@@ -78,6 +128,7 @@ func (r Rules) Clean(validTag func(string) bool) Rules {
 			out.Tags = map[string]string{}
 		}
 		out.Tags[t] = r.Tags[t]
+		keep(t)
 	}
 	return out
 }
@@ -138,32 +189,45 @@ func Choose(project string, tags []string, r Rules, ms []Machine) (Choice, error
 		}
 		return Choice{Machine: m.Name, Self: m.Self, Why: why}, nil
 	}
-	try := func(name, rule, why string) (Choice, bool) {
+	var ignored []string // rules another machine set that may not move a start away from a folder here
+	try := func(key, name, rule, why string) (Choice, bool) {
 		m, ok := byName[name]
 		if !ok || !m.Folder {
 			return Choice{}, false // no such machine, or no folder there: the rule doesn't apply
 		}
+		w, has := r.writer(key)
+		if has && !w.Trusted && self.Folder && !m.Self {
+			ignored = append(ignored, why+" ("+w.Words()+")")
+			return Choice{}, false
+		}
 		if !m.Reachable && !m.Self {
 			pass(m, rule)
 			return Choice{}, false
+		}
+		if has {
+			why += " (" + w.Words() + ")"
 		}
 		c, _ := pick(m, why)
 		return c, true
 	}
 	for _, t := range tags {
 		if name := r.Tags[t]; name != "" {
-			if c, ok := try(name, "where tag "+t+" goes", "tag "+t+" of "+project+" goes to "+name); ok {
+			if c, ok := try(t, name, "where tag "+t+" goes", "tag "+t+" of "+project+" goes to "+name); ok {
 				return c, nil
 			}
 		}
 	}
 	if r.Default != "" {
-		if c, ok := try(r.Default, "the workspace's default", "the workspace's new agents start on "+r.Default); ok {
+		if c, ok := try("", r.Default, "the workspace's default", "the workspace's new agents start on "+r.Default); ok {
 			return c, nil
 		}
 	}
 	if self.Folder {
-		return pick(self, project+" has a folder on this machine")
+		why := project + " has a folder on this machine"
+		if len(ignored) > 0 {
+			why += "; not moved by a rule another machine set, which this machine didn't confirm: " + strings.Join(ignored, "; ")
+		}
+		return pick(self, why)
 	}
 	var best *Machine
 	var away []string

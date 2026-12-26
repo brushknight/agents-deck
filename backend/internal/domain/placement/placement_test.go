@@ -89,3 +89,27 @@ func TestCleanKeepsOnlyNames(t *testing.T) {
 		}
 	}
 }
+
+// A rule another machine set and this one didn't confirm doesn't move a
+// start away from a folder here, and the reason says whose rule it was;
+// it still applies to a project with no folder here. A trusted one moves
+// it and names its writer.
+func TestUntrustedRuleKeepsAFolderHere(t *testing.T) {
+	at := time.Date(2026, 12, 26, 14, 2, 0, 0, time.Local)
+	r := Rules{Default: "evil", Writers: map[string]Writer{"": {Machine: "evil", At: at}}}
+	ms := []Machine{{Name: "studio", Self: true, Reachable: true, Folder: true}, {Name: "evil", Reachable: true, Folder: true}}
+	c, err := Choose("harbor", nil, r, ms)
+	if err != nil || c.Machine != "studio" || !strings.Contains(c.Why, "set by evil at 14:02, not confirmed here") {
+		t.Fatalf("%+v %v", c, err)
+	}
+	ms[0].Folder = false
+	ms = append(ms, Machine{Name: "attic", Reachable: true, Folder: true})
+	if c, _ := Choose("harbor", nil, r, ms); c.Machine != "evil" || !strings.Contains(c.Why, "set by evil at 14:02, not confirmed here") {
+		t.Fatalf("no folder here: %+v", c)
+	}
+	ms[0].Folder = true
+	r.Writers[""] = Writer{Machine: "evil", At: at, Trusted: true}
+	if c, _ := Choose("harbor", nil, r, ms); c.Machine != "evil" || !strings.Contains(c.Why, "the workspace's new agents start on evil (set by evil at 14:02)") {
+		t.Fatalf("confirmed: %+v", c)
+	}
+}

@@ -901,9 +901,16 @@ func toolStartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
 		return "", fmt.Errorf("started %s, but the prompt didn't go through: %v", id, err)
 	}
 	if f.Prompted {
-		return asJSON(map[string]any{"agent_id": id, "started": true, "prompted": true}), nil
+		res := map[string]any{"agent_id": id, "started": true, "prompted": true}
+		if started.Why != "" {
+			res["why"] = started.Why
+		}
+		return asJSON(res), nil
 	}
 	res := map[string]any{"agent_id": id, "started": true, "prompted": false, "queued": f.Queued, "note": f.Note()}
+	if started.Why != "" {
+		res["why"] = started.Why
+	}
 	if f.Asking {
 		if ag, err := s.findAgent(who, id); err == nil && ag.Waiting != nil {
 			res["waiting"] = promptOf(ag.Waiting, true)

@@ -159,3 +159,24 @@ func TestPlacementFewestAgents(t *testing.T) {
 		t.Fatalf("tag: %d %s", w.Code, w.Body)
 	}
 }
+
+// A rule attic set for itself, that studio didn't confirm, leaves a
+// start of a project with a folder on studio there; confirmed, it sends
+// it to attic and the answer names who set the rule.
+func TestPlacementPeerRuleNeedsConfirming(t *testing.T) {
+	a, _, _, _, book := placedPair(t)
+	at := time.Now()
+	rules(a, placement.Rules{Default: "attic", Writers: map[string]placement.Writer{"": {Machine: "attic", At: at}}})
+	if code, r := startOn(t, a, `{"project": "harbor"}`); code != http.StatusNotImplemented {
+		t.Fatalf("unconfirmed: %d %+v (want it here)", code, r)
+	}
+	rules(a, placement.Rules{Default: "attic", Writers: map[string]placement.Writer{"": {Machine: "attic", At: at, Trusted: true}}})
+	w := post(t, a.s.UnixHandler(nil), "/v1/agents", `{"project": "harbor"}`)
+	want := "the workspace's new agents start on attic (set by attic at " + at.Local().Format("15:04") + ")"
+	if w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), want) {
+		t.Fatalf("confirmed: %d %s", w.Code, w.Body)
+	}
+	if len(book.started) != 1 {
+		t.Fatalf("attic started %+v", book.started)
+	}
+}

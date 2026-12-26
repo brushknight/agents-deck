@@ -5,8 +5,10 @@ import (
 	"errors"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
+	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/domain/placement"
 	"github.com/brushknight/agents-deck/backend/internal/domain/project"
 )
@@ -64,33 +66,163 @@ func (s *Settings) SetOnAway(v string) error {
 // Placement is the workspace's placement rules, checked: what is on the
 // feed was written by any machine of the workspace, so a value that isn't
 // a machine's name or a valid tag is left out (placement.Rules.Clean).
+// Each rule says who wrote it and when (the stamp of its register), and
+// whether this machine trusts it: it wrote the rule itself, or confirmed
+// that very write (ConfirmPlacement).
 func (s *Settings) Placement() placement.Rules {
 	var r placement.Rules
-	if _, err := s.feed.Get(CollSettings, SettingStartOn, &r.Default); err != nil {
-		log.Printf("settings: reading the shared feed: %v", err)
-	}
-	all, err := s.feed.List(CollSettings)
+	all, err := s.feed.ListStamped(CollSettings)
 	if err != nil {
 		log.Printf("settings: reading the shared feed: %v", err)
 	}
-	for k, raw := range all {
+	self := s.self()
+	confirmed := s.confirmed(all, self)
+	writer := func(key string, st feed.Stamped) placement.Writer {
+		w := placement.Writer{Machine: st.Stamp.Node, Trusted: self != "" && st.Stamp.Node == self}
+		if st.Stamp.Wall > 0 {
+			w.At = time.UnixMilli(st.Stamp.Wall)
+		}
+		if c, ok := confirmed[key]; ok && c == st.Stamp {
+			w.Trusted = true
+		}
+		return w
+	}
+	put := func(rule string, w placement.Writer) {
+		if r.Writers == nil {
+			r.Writers = map[string]placement.Writer{}
+		}
+		r.Writers[rule] = w
+	}
+	for k, st := range all {
+		var m string
+		if json.Unmarshal(st.Value, &m) != nil || m == "" {
+			continue
+		}
+		if k == SettingStartOn {
+			r.Default = m
+			put("", writer(k, st))
+			continue
+		}
 		tag, ok := strings.CutPrefix(k, settingStartTag)
 		if !ok {
 			continue
 		}
-		var m string
-		if json.Unmarshal(raw, &m) == nil && m != "" {
-			if r.Tags == nil {
-				r.Tags = map[string]string{}
-			}
-			r.Tags[tag] = m
+		if r.Tags == nil {
+			r.Tags = map[string]string{}
 		}
+		r.Tags[tag] = m
+		put(tag, writer(k, st))
 	}
 	return r.Clean(project.ValidTag)
 }
 
+// settingConfirm + a machine + "/" + a rule's key: that machine confirmed
+// the rule as it was written then (the value is the rule's stamp). Only
+// the machine itself counts as confirming: the register's own stamp must
+// be its.
+const settingConfirm = "startConfirm/"
+
+// self is the machine this feed writes as; "" when it can't say (then no
+// rule counts as this machine's own).
+func (s *Settings) self() string {
+	if n, ok := s.feed.(interface{ Node() string }); ok {
+		return n.Node()
+	}
+	return ""
+}
+
+// confirmed is the rules self confirmed: each rule's key and the stamp it
+// had when confirmed.
+func (s *Settings) confirmed(all map[string]feed.Stamped, self string) map[string]clock.Timestamp {
+	out := map[string]clock.Timestamp{}
+	if self == "" {
+		return out
+	}
+	prefix := settingConfirm + self + "/"
+	for k, st := range all {
+		key, ok := strings.CutPrefix(k, prefix)
+		if !ok || st.Stamp.Node != self {
+			continue
+		}
+		var t clock.Timestamp
+		if json.Unmarshal(st.Value, &t) == nil {
+			out[key] = t
+		}
+	}
+	return out
+}
+
+// ConfirmPlacement confirms every rule another machine set, as it is now,
+// so it may move starts of projects that have a folder here too. A rule
+// written again later needs confirming again. It gives how many it
+// confirmed.
+func (s *Settings) ConfirmPlacement() (int, error) {
+	self := s.self()
+	if self == "" {
+		return 0, errors.New("this machine can't say its name on the shared feed, so it can't confirm rules")
+	}
+	all, err := s.feed.ListStamped(CollSettings)
+	if err != nil {
+		return 0, err
+	}
+	have := s.confirmed(all, self)
+	var ops []feed.Op
+	for k, st := range all {
+		if k != SettingStartOn && !strings.HasPrefix(k, settingStartTag) {
+			continue
+		}
+		if st.Stamp.Node == self || have[k] == st.Stamp {
+			continue
+		}
+		ops = append(ops, feed.PutOp(CollSettings, settingConfirm+self+"/"+k, st.Stamp))
+	}
+	if len(ops) == 0 {
+		return 0, nil
+	}
+	return len(ops), s.feed.Do(ops...)
+}
+
+// PlacementRuleOps are the writes that take machine out of the placement
+// rules (to "": the rule goes) or move them to another name: for a
+// rename (Rename) and a machine removed from the workspace.
+func placementRuleOps(f Feed, olds map[string]bool, to string) ([]feed.Op, int, error) {
+	all, err := f.List(CollSettings)
+	if err != nil {
+		return nil, 0, err
+	}
+	var ops []feed.Op
+	for k, raw := range all {
+		if k != SettingStartOn && !strings.HasPrefix(k, settingStartTag) {
+			continue
+		}
+		var m string
+		if json.Unmarshal(raw, &m) != nil || !olds[m] {
+			continue
+		}
+		if to == "" {
+			ops = append(ops, feed.DeleteOp(CollSettings, k))
+		} else {
+			ops = append(ops, feed.PutOp(CollSettings, k, to))
+		}
+	}
+	return ops, len(ops), nil
+}
+
+// ForgetMachineRules drops the placement rules that send agents to name,
+// a machine removed from the workspace. It gives how many it dropped.
+func ForgetMachineRules(f Feed, name string) (int, error) {
+	ops, n, err := placementRuleOps(f, map[string]bool{name: true}, "")
+	if err != nil || n == 0 {
+		return 0, err
+	}
+	return n, f.Do(ops...)
+}
+
 // ErrPlacement: a placement setting that isn't a machine's name or a tag.
 var ErrPlacement = errors.New("a placement rule names a machine (letters, digits, dots, dashes, underscores) and a tag of 1 to 32 letters, digits, dashes, dots or underscores")
+
+// ErrTooManyRules: a tag rule past placement.MaxTags.
+var ErrTooManyRules = errors.New("a workspace keeps at most 50 tag rules: remove one first")
 
 // SetStartOn sets the workspace's default machine for new agents; ""
 // puts it back to the machine they are started from.
@@ -118,7 +250,7 @@ func (s *Settings) SetStartTag(tag, machine string) error {
 		return ErrPlacement
 	}
 	if r := s.Placement(); len(r.Tags) >= placement.MaxTags && r.Tags[tag] == "" {
-		return errors.New("a workspace keeps at most 50 tag rules: remove one first")
+		return ErrTooManyRules
 	}
 	return s.feed.Do(feed.PutOp(CollSettings, settingStartTag+tag, machine))
 }
