@@ -38,8 +38,9 @@ package node
 //   - Only the machine itself announces its addresses, in its own hello over
 //     the pinned link. They are checked (cleanAddresses) before they are
 //     kept: host:port, a port number, no unspecified or multicast host, a
-//     length and count limit. Introductions by a third machine come later
-//     (membership PR) and go through the same check.
+//     length and count limit. The addresses an introduction carries
+//     (introduce.go) go through the same check, and are dialled pinned to
+//     the CA the introducer pins.
 //   - machines.json is written only when one of the three changes, not on
 //     every heartbeat.
 //
