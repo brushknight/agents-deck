@@ -4,10 +4,12 @@
 // (results.CleanPath), and a link that leads out of the folder, or to a
 // file that may hold a secret, is refused once it is resolved.
 //
-// git runs with everything that could run a program turned off (safeGit:
-// filters, diff drivers, fsmonitor, hooks, the repository's attributes),
-// without submodules and without taking the index lock, so reading results
-// runs nothing of the repository's and never changes the folder. The diff
+// git runs on a private git folder of this program's (safeGit): a config
+// with only a few plain keys copied from the repository's, its objects read
+// where they are, a copy of its index and HEAD as a commit id. No filter,
+// diff driver, hook, helper, remote or attribute of the repository's is
+// there to run, submodules are left out and no lock is taken, so reading
+// results runs nothing of the repository's and never changes the folder. The diff
 // leaves out files that may hold a secret. A folder that is the home folder
 // or the disk's root gives no files and no diff.
 package resultsfs
@@ -111,27 +113,26 @@ func (r Reader) Summary(ctx context.Context, dir string) (results.Summary, error
 		return results.Summary{}, err
 	}
 	s := results.Summary{Folder: dir, Changed: []results.Change{}}
-	prefix, err := r.exec(ctx, root, nil, 4096, "rev-parse", "--show-prefix")
-	if err != nil {
+	g, ok, err := r.safe(ctx, root)
+	if !ok {
 		return s, nil // not in a repository: nothing more to say
 	}
 	s.Git = true
-	g, err := r.safe(ctx, root)
 	if err != nil {
 		return s, err
 	}
-	pre := strings.TrimSpace(string(prefix))
-	if b, _, err := g.run(ctx, 512, "symbolic-ref", "--short", "-q", "HEAD"); err == nil {
-		s.Branch = strings.TrimSpace(string(b))
-	}
-	if h, _, err := g.run(ctx, 128, "rev-parse", "--short", "HEAD"); err == nil {
-		s.Head = strings.TrimSpace(string(h))
+	defer g.close()
+	s.Branch = g.branch
+	if g.head != "" {
+		if h, _, err := g.run(ctx, 128, "rev-parse", "--short", g.head); err == nil {
+			s.Head = strings.TrimSpace(string(h))
+		}
 	}
 	raw, _, err := g.run(ctx, 4<<20, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=all", "--", ".")
 	if err != nil {
 		return s, err
 	}
-	s.Changed, s.More = changes(raw, pre)
+	s.Changed, s.More = changes(raw, g.prefix)
 	return s, nil
 }
 
@@ -190,15 +191,16 @@ func (r Reader) Diff(ctx context.Context, dir string) (results.Diff, error) {
 	if err := r.notTooWide(root); err != nil {
 		return results.Diff{}, err
 	}
-	if _, err := r.exec(ctx, root, nil, 4096, "rev-parse", "--show-prefix"); err != nil {
+	g, ok, err := r.safe(ctx, root)
+	if !ok {
 		return results.Diff{}, port.ErrNoRepo
 	}
-	g, err := r.safe(ctx, root)
 	if err != nil {
 		return results.Diff{}, err
 	}
-	base := "HEAD"
-	if _, _, err := g.run(ctx, 128, "rev-parse", "-q", "--verify", "HEAD"); err != nil {
+	defer g.close()
+	base := g.head
+	if base == "" {
 		base = g.empty // no commit yet: against the empty tree
 	}
 	args := []string{"diff", "--no-ext-diff", "--no-textconv", "--no-color", "--ignore-submodules=all", "--relative", base, "--", "."}

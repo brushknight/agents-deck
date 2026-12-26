@@ -199,12 +199,16 @@ never through the outbox: a machine out of reach answers `503`. That machine:
   `.pypirc`, SSH keys, and `.pem`, `.key`, `.p12`, `.pfx`, `.keystore` and `.jks` files;
 - reads no files and no diff when the agent's folder is your home folder, a folder above it, or
   the disk's root (`409`);
-- runs git with every setting that could run a program turned off, the repository's own and any
-  it includes: filters (`filter.*.clean`, `smudge`, `process`), diff drivers and textconv,
-  fsmonitor, hooks, pagers and helpers; it takes no attributes from the folder (`--attr-source`
-  with the empty tree, so git 2.40 or later; with an older git the summary and diff answer `409`),
-  leaves submodules out, and takes no lock, so a read runs nothing of the repository's and
-  changes nothing;
+- runs git on a private git folder of its own, made for each read and removed after it: a config
+  with only a few plain keys copied from the repository's (its format, file mode, symlinks, case,
+  line endings), the repository's objects read where they are (they must be inside its folder; a
+  repository with alternates of its own answers `409`), a copy of its index, and HEAD as the commit
+  id it named. So no filter, diff driver, fsmonitor, hook, pager, helper, remote or include of the
+  repository's is there to run, even if the repository changes its `.git` during the read. git
+  runs with no system or global config, an empty home, no lazy fetch and no protocol allowed, and
+  takes no attributes from the folder (`--attr-source` with the empty tree). That needs git 2.44
+  or later; with an older git the summary and diff answer `409`. Submodules are left out and no
+  lock is taken, so a read runs nothing of the repository's and changes nothing;
 - leaves files that may hold secrets out of the diff, and replaces any part of it that still
   names one with "not shown: may hold a secret";
 - never sends the read on to a third machine;

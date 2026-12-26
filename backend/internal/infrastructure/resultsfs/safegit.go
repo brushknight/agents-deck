@@ -3,10 +3,12 @@ package resultsfs
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -15,72 +17,82 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 )
 
-// safeGit runs git in one folder with every setting that could run a
-// program turned off: the fixed ones below, and each program-valued key the
-// repository's configuration has (its own, an included file's, the user's
-// and the system's), read first with git config --list --includes and set
-// to nothing for this run (GIT_CONFIG_COUNT, which takes any key as it is).
-// Attributes come from the empty tree (--attr-source, git 2.40 and later)
-// and no attributes file, so the folder's .gitattributes picks no filter or
-// diff driver. A git older than 2.40 can't do that: it isn't run (ErrUnsafeRepo).
+// safeGit runs git on a repository with none of the repository's own git
+// files in play: each read gets a private git folder in this program's
+// temp space with
+//   - a config written here, holding only allowedConfig's keys copied from
+//     the repository's (read once, as plain values), so no filter, diff
+//     driver, hook, helper, remote or include of the repository's exists;
+//   - no hooks and no info/attributes; info/exclude copied (patterns only);
+//   - objects/info/alternates naming the repository's objects folder,
+//     checked to be inside the repository's own folder, so objects are
+//     only read;
+//   - HEAD as the commit id the repository's HEAD named when it was read;
+//   - a copy of the index.
+//
+// git runs with that folder as GIT_DIR and the repository's folder as the
+// work tree, no system or global config, an empty HOME, no lazy fetch, no
+// protocol allowed, attributes from the empty tree (so the folder's
+// .gitattributes picks nothing), and the fixed overrides below on top. The
+// repository can change its own .git while it is read: git never looks at
+// it. git 2.44 or later is needed (--no-lazy-fetch); an older one isn't
+// run (ErrUnsafeRepo). The folder is removed after the read.
 type safeGit struct {
-	r     Reader
-	dir   string
-	empty string   // the empty tree's id in this repository's hash
-	env   []string // GIT_CONFIG_COUNT and its keys
+	r       Reader
+	dir     string // where git runs: the agent's folder
+	tmp     string // the private folder, removed by close
+	head    string // the commit id HEAD named, "" with no commit yet
+	branch  string // HEAD's branch, "" when detached
+	prefix  string // dir inside the work tree, with a trailing slash ("" at its top)
+	empty   string // the empty tree's id in this repository's hash
+	env     []string
+	globals []string
 }
 
-// fixedConfig is set on every run, whatever the repository says.
+// fixedConfig is set on every run on top of the private config, as a
+// second guard.
 var fixedConfig = [][2]string{
 	{"core.fsmonitor", "false"},
 	{"core.hooksPath", os.DevNull},
 	{"core.attributesFile", os.DevNull},
+	{"core.excludesFile", os.DevNull},
 	{"core.quotePath", "false"},
 	{"core.pager", "cat"},
+	{"core.sshCommand", ""},
+	{"core.askPass", ""},
 	{"diff.external", ""},
 	{"color.ui", "false"},
 	{"submodule.recurse", "false"},
 	{"status.submoduleSummary", "false"},
 	{"diff.ignoreSubmodules", "all"},
+	{"credential.helper", ""},
+	{"protocol.allow", "never"},
+	{"fetch.recurseSubmodules", "false"},
 }
 
-// programKey: the value a program-valued key gets for a run, ok false for
-// a key that runs nothing. Keys come as git lists them: section and name
-// in lower case, the subsection as written.
-func programKey(key string) (value string, ok bool) {
-	sec, rest, _ := strings.Cut(key, ".")
-	name := rest
-	if i := strings.LastIndexByte(rest, '.'); i >= 0 {
-		name = rest[i+1:]
-	}
-	switch {
-	case sec == "filter" && name == "required":
-		return "false", true
-	case sec == "filter" && (name == "clean" || name == "smudge" || name == "process"):
-		return "", true
-	case sec == "diff" && (name == "command" || name == "textconv"):
-		return "", true
-	case sec == "core" && name == "fsmonitor":
-		return "false", true
-	case sec == "core" && name == "hookspath":
-		return os.DevNull, true
-	case sec == "core" && (name == "pager" || name == "editor" || name == "sshcommand" || name == "askpass" || name == "alternaterefscommand"):
-		return "", true
-	case sec == "pager", sec == "alias":
-		return "", true
-	case sec == "credential" && name == "helper":
-		return "", true
-	case sec == "gpg" && name == "program", sec == "merge" && name == "driver":
-		return "", true
-	case sec == "uploadpack" && name == "packobjectshook", sec == "sequence" && name == "editor":
-		return "", true
-	case name == "command" || name == "cmd" || name == "program" || name == "hook" || name == "helper":
-		return "", true // anything else named like a program
-	}
-	return "", false
+// allowedConfig: the keys copied from the repository's config, and the
+// values each may have (nil: a boolean). Nothing else is copied. They are
+// what status and diff need to read the folder as the repository does.
+var allowedConfig = map[string][]string{
+	"core.repositoryformatversion": {"0", "1"},
+	"extensions.objectformat":      {"sha1", "sha256"},
+	"core.filemode":                nil,
+	"core.symlinks":                nil,
+	"core.ignorecase":              nil,
+	"core.precomposeunicode":       nil,
+	"core.autocrlf":                {"true", "false", "input"},
+	"core.eol":                     {"lf", "crlf", "native"},
 }
 
-// gitVersionOK: git is 2.40 or later (--attr-source).
+// Caps on what is copied from the repository's git folder.
+const (
+	maxConfig = 1 << 20
+	maxSmall  = 64 << 10  // HEAD, a ref, info/exclude
+	maxPacked = 32 << 20  // packed-refs
+	maxIndex  = 256 << 20 // the index
+)
+
+// gitVersionOK: git is 2.44 or later (--no-lazy-fetch, --attr-source).
 func gitVersionOK(out string) bool {
 	f := strings.Fields(out) // "git version 2.54.0 (Apple Git-157)"
 	if len(f) < 3 {
@@ -92,51 +104,384 @@ func gitVersionOK(out string) bool {
 	}
 	major, err1 := strconv.Atoi(v[0])
 	minor, err2 := strconv.Atoi(v[1])
-	return err1 == nil && err2 == nil && (major > 2 || major == 2 && minor >= 40)
+	return err1 == nil && err2 == nil && (major > 2 || major == 2 && minor >= 44)
 }
 
-// safe readies git for dir, which is in a repository: ErrUnsafeRepo when
-// git is too old or a key can't be read.
-func (r Reader) safe(ctx context.Context, dir string) (*safeGit, error) {
-	g := &safeGit{r: r, dir: dir}
-	v, err := r.exec(ctx, "", nil, 256, "version")
-	if err != nil || !gitVersionOK(string(v)) {
-		return nil, port.ErrUnsafeRepo
+// repoOf finds the repository root is in without running git: the work
+// tree's top (the nearest folder up with a .git), its git folder and its
+// common git folder (they differ for a linked worktree). ok false: root
+// isn't in a repository.
+type repoDirs struct{ top, gitDir, common string }
+
+func repoOf(root string) (repoDirs, bool, error) {
+	for d := root; ; d = filepath.Dir(d) {
+		dot := filepath.Join(d, ".git")
+		st, err := os.Lstat(dot)
+		if err == nil {
+			rd := repoDirs{top: d}
+			switch {
+			case st.IsDir():
+				rd.gitDir = dot
+			case st.Mode().IsRegular():
+				// "gitdir: <path>": a linked worktree or a submodule.
+				b, err := readFile(d, ".git", maxSmall)
+				if err != nil {
+					return rd, true, port.ErrUnsafeRepo
+				}
+				p, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
+				if !ok || p == "" {
+					return rd, true, port.ErrUnsafeRepo
+				}
+				if !filepath.IsAbs(p) {
+					p = filepath.Join(d, p)
+				}
+				rd.gitDir = p
+			default:
+				return rd, true, port.ErrUnsafeRepo
+			}
+			if rd.gitDir, err = realDir(rd.gitDir); err != nil {
+				return rd, true, port.ErrUnsafeRepo
+			}
+			rd.common = rd.gitDir
+			if b, err := readFile(rd.gitDir, "commondir", maxSmall); err == nil {
+				p := strings.TrimSpace(string(b))
+				if !filepath.IsAbs(p) {
+					p = filepath.Join(rd.gitDir, p)
+				}
+				if rd.common, err = realDir(p); err != nil {
+					return rd, true, port.ErrUnsafeRepo
+				}
+			}
+			return rd, true, nil
+		}
+		if filepath.Dir(d) == d {
+			return repoDirs{}, false, nil
+		}
 	}
-	list, err := r.exec(ctx, dir, nil, 1<<20, "config", "--list", "--includes", "-z")
+}
+
+func realDir(p string) (string, error) {
+	p, err := filepath.EvalSymlinks(p)
 	if err != nil {
-		return nil, port.ErrUnsafeRepo
+		return "", err
 	}
-	pairs := append([][2]string{}, fixedConfig...)
+	if st, err := os.Stat(p); err != nil || !st.IsDir() {
+		return "", errors.New("not a folder")
+	}
+	return p, nil
+}
+
+// inside: p is base or below it.
+func inside(base, p string) bool {
+	rel, err := filepath.Rel(base, p)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// owner is the folder whose repository the common git folder is: the
+// parent of the nearest folder up named .git (a submodule's git folder is
+// in its superproject's .git/modules).
+func owner(common string) string {
+	for d := common; filepath.Dir(d) != d; d = filepath.Dir(d) {
+		if filepath.Base(d) == ".git" {
+			return filepath.Dir(d)
+		}
+	}
+	return ""
+}
+
+// readFile reads rel in dir: a regular file, no link followed (os.Root
+// and O_NOFOLLOW), at most max bytes (errTooLarge when over).
+var errTooLarge = errors.New("too large")
+
+func readFile(dir, rel string, max int64) ([]byte, error) {
+	b, _, err := readFileTime(dir, rel, max)
+	return b, err
+}
+
+// readFileTime is readFile with the file's modification time.
+func readFileTime(dir, rel string, max int64) ([]byte, time.Time, error) {
+	fr, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	defer fr.Close()
+	f, err := fr.OpenFile(rel, os.O_RDONLY|openFlags, 0)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		return nil, time.Time{}, errors.New("not a file")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if int64(len(b)) > max {
+		return nil, time.Time{}, errTooLarge
+	}
+	return b, st.ModTime(), nil
+}
+
+// copyConfig is the private config: allowedConfig's keys whose values the
+// repository's config (read once, then parsed by git as a plain file of
+// this program's, without includes) has and allows, and core.bare false.
+func (r Reader) copyConfig(ctx context.Context, rd repoDirs, tmp string) (string, error) {
+	b, err := readFile(rd.common, "config", maxConfig)
+	if err != nil {
+		return "", port.ErrUnsafeRepo
+	}
+	snap := filepath.Join(tmp, "repo-config")
+	if err := os.WriteFile(snap, b, 0o600); err != nil {
+		return "", err
+	}
+	env := append(r.bareEnv(tmp), "GIT_CEILING_DIRECTORIES="+filepath.Dir(tmp))
+	list, err := r.exec(ctx, tmp, env, maxConfig, "config", "--file", snap, "--no-includes", "--list", "-z")
+	if err != nil {
+		return "", port.ErrUnsafeRepo
+	}
+	got := map[string]string{}
 	for _, e := range strings.Split(string(list), "\x00") {
-		key, _, _ := strings.Cut(e, "\n")
-		if key == "" {
+		key, val, _ := strings.Cut(e, "\n")
+		key = strings.ToLower(key)
+		allowed, ok := allowedConfig[key]
+		if !ok {
 			continue
 		}
-		if val, ok := programKey(key); ok {
-			pairs = append(pairs, [2]string{key, val})
+		val = strings.ToLower(strings.TrimSpace(val))
+		if allowed == nil {
+			switch val {
+			case "true", "yes", "on", "1":
+				val = "true"
+			case "false", "no", "off", "0", "":
+				val = "false"
+			default:
+				continue
+			}
+		} else if !oneOf(val, allowed) {
+			continue
+		}
+		got[key] = val // the last one wins, as in git
+	}
+	var c strings.Builder
+	c.WriteString("[core]\n\tbare = false\n")
+	for _, k := range []string{"core.repositoryformatversion", "core.filemode", "core.symlinks", "core.ignorecase", "core.precomposeunicode", "core.autocrlf", "core.eol"} {
+		if v, ok := got[k]; ok {
+			fmt.Fprintf(&c, "\t%s = %s\n", strings.TrimPrefix(k, "core."), v)
 		}
 	}
-	g.env = []string{"GIT_CONFIG_COUNT=" + strconv.Itoa(len(pairs))}
-	for i, p := range pairs {
-		g.env = append(g.env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, p[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, p[1]))
+	if v, ok := got["extensions.objectformat"]; ok {
+		if got["core.repositoryformatversion"] != "1" {
+			return "", port.ErrUnsafeRepo
+		}
+		fmt.Fprintf(&c, "[extensions]\n\tobjectformat = %s\n", v)
 	}
-	empty, err := r.exec(ctx, dir, g.env, 256, "hash-object", "-t", "tree", os.DevNull)
-	if err != nil {
-		return nil, port.ErrUnsafeRepo
-	}
-	g.empty = strings.TrimSpace(string(empty))
-	return g, nil
+	return got["extensions.objectformat"], os.WriteFile(filepath.Join(tmp, "git", "config"), []byte(c.String()), 0o600)
 }
 
-// run runs git with the settings off and attributes from the empty tree.
+func oneOf(v string, l []string) bool {
+	for _, x := range l {
+		if v == x {
+			return true
+		}
+	}
+	return false
+}
+
+// isHash: a full object id in the repository's hash.
+func isHash(s, format string) bool {
+	n := 40
+	if format == "sha256" {
+		n = 64
+	}
+	if len(s) != n {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// resolveHead reads HEAD once: the commit id it names (through one branch,
+// loose or packed) and the branch. A branch with no commit gives no id.
+func resolveHead(rd repoDirs, format string) (id, branch string, err error) {
+	b, err := readFile(rd.gitDir, "HEAD", maxSmall)
+	if err != nil {
+		return "", "", port.ErrUnsafeRepo
+	}
+	h := strings.TrimSpace(string(b))
+	ref, sym := strings.CutPrefix(h, "ref: ")
+	if !sym {
+		if !isHash(h, format) {
+			return "", "", port.ErrUnsafeRepo
+		}
+		return h, "", nil
+	}
+	ref = strings.TrimSpace(ref)
+	if !strings.HasPrefix(ref, "refs/") || strings.Contains(ref, "..") || strings.ContainsAny(ref, "\\\x00") {
+		return "", "", port.ErrUnsafeRepo
+	}
+	branch = strings.TrimPrefix(ref, "refs/heads/")
+	if b, err := readFile(rd.common, filepath.FromSlash(ref), maxSmall); err == nil {
+		id = strings.TrimSpace(string(b))
+		if !isHash(id, format) {
+			return "", "", port.ErrUnsafeRepo // a ref naming a ref, or not an id
+		}
+		return id, branch, nil
+	}
+	if b, err := readFile(rd.common, "packed-refs", maxPacked); err == nil {
+		for _, l := range strings.Split(string(b), "\n") {
+			hash, name, ok := strings.Cut(strings.TrimSpace(l), " ")
+			if ok && name == ref {
+				if !isHash(hash, format) {
+					return "", "", port.ErrUnsafeRepo
+				}
+				return hash, branch, nil
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", "", port.ErrUnsafeRepo
+	}
+	return "", branch, nil // a branch with no commit yet
+}
+
+// safe readies a private git folder for root (resolved), or ok false when
+// root isn't in a repository. ErrUnsafeRepo when git is too old or the
+// repository's git folder can't be read as it is meant to.
+func (r Reader) safe(ctx context.Context, root string) (g *safeGit, ok bool, err error) {
+	rd, ok, err := repoOf(root)
+	if !ok || err != nil {
+		return nil, ok, err
+	}
+	v, err := r.exec(ctx, "", nil, 256, "version")
+	if err != nil || !gitVersionOK(string(v)) {
+		return nil, true, port.ErrUnsafeRepo
+	}
+	// The objects are read where they are, from inside the repository's
+	// own folder only, and without alternates of the repository's.
+	objects, err := realDir(filepath.Join(rd.common, "objects"))
+	if err != nil {
+		return nil, true, port.ErrUnsafeRepo
+	}
+	own := owner(rd.common)
+	if own == "" || !inside(own, objects) {
+		return nil, true, port.ErrUnsafeRepo
+	}
+	if _, err := os.Lstat(filepath.Join(objects, "info", "alternates")); !errors.Is(err, os.ErrNotExist) {
+		return nil, true, port.ErrUnsafeRepo
+	}
+	tmp, err := os.MkdirTemp("", "agents-deck-git-")
+	if err != nil {
+		return nil, true, err
+	}
+	g = &safeGit{r: r, dir: root, tmp: tmp}
+	defer func() {
+		if err != nil {
+			g.close()
+			g = nil
+		}
+	}()
+	gd := filepath.Join(tmp, "git")
+	for _, d := range []string{filepath.Join(gd, "objects", "info"), filepath.Join(gd, "refs"), filepath.Join(gd, "info"), filepath.Join(tmp, "home")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return g, true, err
+		}
+	}
+	format, err := r.copyConfig(ctx, rd, tmp)
+	if err != nil {
+		return g, true, err
+	}
+	if err := os.WriteFile(filepath.Join(gd, "objects", "info", "alternates"), []byte(objects+"\n"), 0o600); err != nil {
+		return g, true, err
+	}
+	if g.head, g.branch, err = resolveHead(rd, format); err != nil {
+		return g, true, err
+	}
+	head := "ref: refs/heads/none\n" // no commit yet
+	if g.head != "" {
+		head = g.head + "\n"
+	}
+	if err := os.WriteFile(filepath.Join(gd, "HEAD"), []byte(head), 0o600); err != nil {
+		return g, true, err
+	}
+	if b, err := readFile(rd.common, filepath.Join("info", "exclude"), maxSmall); err == nil {
+		_ = os.WriteFile(filepath.Join(gd, "info", "exclude"), b, 0o600)
+	}
+	index := filepath.Join(tmp, "index")
+	switch b, mod, err := readFileTime(rd.gitDir, "index", maxIndex); {
+	case err == nil:
+		// The copy keeps the index's time: git takes a file changed in
+		// the same moment as the index as maybe changed (racy git), and a
+		// newer index would hide such a change.
+		if err := os.WriteFile(index, b, 0o600); err != nil {
+			return g, true, err
+		}
+		if err := os.Chtimes(index, mod, mod); err != nil {
+			return g, true, err
+		}
+	case errors.Is(err, errTooLarge):
+		return g, true, port.ErrUnsafeRepo
+	case !errors.Is(err, os.ErrNotExist):
+		return g, true, port.ErrUnsafeRepo
+	}
+	g.prefix, _ = filepath.Rel(rd.top, root)
+	if g.prefix = filepath.ToSlash(g.prefix); g.prefix == "." {
+		g.prefix = ""
+	} else {
+		g.prefix += "/"
+	}
+	g.env = append(r.bareEnv(tmp), "GIT_DIR="+gd, "GIT_WORK_TREE="+rd.top, "GIT_INDEX_FILE="+index)
+	g.env = append(g.env, "GIT_CONFIG_COUNT="+strconv.Itoa(len(fixedConfig)))
+	for i, p := range fixedConfig {
+		g.env = append(g.env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, p[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, p[1]))
+	}
+	empty, err := r.exec(ctx, "", g.env, 256, "hash-object", "-t", "tree", os.DevNull)
+	if err != nil {
+		return g, true, port.ErrUnsafeRepo
+	}
+	g.empty = strings.TrimSpace(string(empty))
+	if !isHash(g.empty, format) {
+		return g, true, port.ErrUnsafeRepo
+	}
+	g.globals = []string{"--no-lazy-fetch", "--no-replace-objects", "-c", "protocol.allow=never", "--attr-source=" + g.empty}
+	return g, true, nil
+}
+
+// bareEnv: no system or global config, an empty HOME, no prompts, no lazy
+// fetch, no optional locks.
+func (r Reader) bareEnv(tmp string) []string {
+	home := filepath.Join(tmp, "home")
+	return []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "HOME=" + home, "XDG_CONFIG_HOME=" + home,
+		"GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_REPLACE_OBJECTS=1"}
+}
+
+func (g *safeGit) close() { _ = os.RemoveAll(g.tmp) }
+
+// run runs git in the agent's folder on the private git folder.
 func (g *safeGit) run(ctx context.Context, max int, args ...string) ([]byte, bool, error) {
-	return g.r.execCut(ctx, g.dir, g.env, max, append([]string{"--attr-source=" + g.empty}, args...)...)
+	return g.r.execCut(ctx, g.dir, g.env, max, append(append([]string{}, g.globals...), args...)...)
 }
 
 func (r Reader) exec(ctx context.Context, dir string, env []string, max int, args ...string) ([]byte, error) {
 	out, _, err := r.execCut(ctx, dir, env, max, args...)
 	return out, err
+}
+
+// baseEnv is this program's environment without any GIT_ variable (a
+// GIT_DIR, GIT_CONFIG_PARAMETERS or GIT_OBJECT_DIRECTORY of the daemon's
+// own would change what git reads).
+func baseEnv() []string {
+	var out []string
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(e), "GIT_") {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // execCut runs git (in dir, unless "") and gives at most max bytes of its
@@ -148,12 +493,9 @@ func (r Reader) execCut(ctx context.Context, dir string, env []string, max int, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, t)
 	defer cancel()
-	full := args
-	if dir != "" {
-		full = append([]string{"-C", dir}, args...)
-	}
-	cmd := exec.CommandContext(ctx, r.git(), full...)
-	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "GIT_CONFIG_COUNT=0", "GIT_EXTERNAL_DIFF=", "GIT_PAGER=cat")
+	cmd := exec.CommandContext(ctx, r.git(), args...)
+	cmd.Dir = dir
+	cmd.Env = append(baseEnv(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "GIT_CONFIG_COUNT=0", "GIT_EXTERNAL_DIFF=", "GIT_PAGER=cat")
 	cmd.Env = append(cmd.Env, env...)
 	proc.Tidy(cmd)
 	var errb bytes.Buffer
@@ -177,8 +519,11 @@ func (r Reader) execCut(ctx context.Context, dir string, env []string, max int, 
 	}
 	if err != nil {
 		name := ""
-		if len(args) > 0 {
-			name = args[0]
+		for _, a := range args {
+			if !strings.HasPrefix(a, "-") && !strings.Contains(a, "=") {
+				name = a
+				break
+			}
 		}
 		return out, cut, fmt.Errorf("git %s: %v: %s", name, err, strings.TrimSpace(errb.String()))
 	}

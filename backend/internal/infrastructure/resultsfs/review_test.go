@@ -187,7 +187,7 @@ func TestReviewHomeIsTooWide(t *testing.T) {
 }
 
 func TestGitVersion(t *testing.T) {
-	for v, ok := range map[string]bool{"git version 2.54.0 (Apple Git-157)": true, "git version 2.40.0": true, "git version 2.39.5": false, "git version 3.0": true, "nonsense": false} {
+	for v, ok := range map[string]bool{"git version 2.54.0 (Apple Git-157)": true, "git version 2.44.0": true, "git version 2.43.2": false, "git version 2.40.0": false, "git version 3.0": true, "nonsense": false} {
 		if gitVersionOK(v) != ok {
 			t.Errorf("%q: %v", v, !ok)
 		}

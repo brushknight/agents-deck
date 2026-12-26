@@ -24,7 +24,8 @@ var (
 	// (or above home): too much to read files or a diff from.
 	ErrTooWide = errors.New("the agent's folder is your home folder or the disk's root: its files and diff aren't read from there")
 	// ErrUnsafeRepo: git can't read this repository without running a
-	// program of its own (or git is older than 2.40), so it isn't read.
+	// program of its own, its git folder can't be read as it is (alternates of
+	// its own, objects outside its folder), or git is older than 2.44.
 	ErrUnsafeRepo = errors.New("this repository's git settings could run a program, so its changes aren't read here: look on its machine")
 	// ErrNoRepo: the folder isn't in a git repository, so there is no diff.
 	ErrNoRepo = errors.New("the agent's folder isn't in a git repository: there is no diff")
