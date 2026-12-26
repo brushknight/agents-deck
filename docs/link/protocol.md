@@ -165,7 +165,8 @@ the request's `seq`: `Result` (the web API's status code and error text) or a ty
 | `HatchPet {agent_id}` | `POST /v1/agents/{id}/pet/hatch` | act | `Result`: 204 when the agent's egg hatched; 409 if it isn't ready (`Pet.ready`). Frame field 70 |
 | `Dismiss`, `Resume` `{agent_id}` | `POST /v1/agents/{id}/dismiss`, `…/resume` | admin | `Result`; 409 when another action held the agent past the wait (10 s) |
 | `Handoff {agent_id, account}` | `POST /v1/agents/{id}/handoff` | admin | `Result` (200 when it started) |
-| `Restore {agent_ids}` | `POST /v1/restore` | admin | `RestoreResult`: the listed lost agents, or every lost agent when `agent_ids` is empty |
+| `Restore {agent_ids}` | `POST /v1/restore` | admin | `RestoreResult`: the listed lost agents, or every one of the deck's own lost agents when `agent_ids` is empty; another machine's agents come back there |
+| `StartAgent {project, folder, tool, account, title, prompt, machine}` | `POST /v1/agents` | admin | `Result`: 202 once it started (the agent then comes in an `AgentChanged`); 400 for no folder or project or a folder that isn't a full path; 404 for a machine the workspace doesn't have; 503 while that machine is out of reach (nothing is kept for later). `prompt` is at most 383 bytes, `folder` 127. Frame field 73 |
 | `ListLive` | `GET /v1/live` | admin | `LiveSessions` |
 | `AddLive {session_id, slot}` | `POST /v1/live/{session}/add` | admin | `Result` |
 

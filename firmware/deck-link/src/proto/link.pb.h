@@ -339,6 +339,21 @@ typedef struct _agentsdeck_link_v1_GetLinks {
     char dummy_field;
 } agentsdeck_link_v1_GetLinks;
 
+/* Start a new agent, in a folder or in one of a project's folders, on this
+ deck or on another machine of a multi-node workspace. Needs SCOPE_ADMIN.
+ The reply is a Result: 202 once it started (the agent then comes in an
+ AgentChanged; on another machine with that machine's tag), or why not
+ (503 while the machine is out of reach: nothing is kept for later). */
+typedef struct _agentsdeck_link_v1_StartAgent {
+    char project[48]; /* a project's name or id; "" for none */
+    char folder[128]; /* a full path on that machine; with project, one of its folders */
+    char tool[8]; /* claude | codex | shell; "" for the project's, or claude */
+    char account[16]; /* AccountList.accounts[].name; "" for the project's, or the default */
+    char title[64]; /* its name on the deck; "" for the project's or the folder's */
+    char prompt[384]; /* its first task, typed in once it is ready; "" for none */
+    char machine[33]; /* MachineInfo.name (or the agents' tag); "" for this deck, or a machine where the project has a folder */
+} agentsdeck_link_v1_StartAgent;
+
 typedef struct _agentsdeck_link_v1_Move {
     char agent_id[12];
     uint32_t slot; /* 0…255 */
@@ -804,6 +819,7 @@ typedef struct _agentsdeck_link_v1_Frame {
         agentsdeck_link_v1_HatchPet hatch_pet; /* POST /v1/agents/{id}/pet/hatch */
         agentsdeck_link_v1_ListMachines list_machines; /* GET /v1/machines */
         agentsdeck_link_v1_GetLinks get_links; /* GET /v1/links */
+        agentsdeck_link_v1_StartAgent start_agent; /* POST /v1/agents */
     } body;
 } agentsdeck_link_v1_Frame;
 
@@ -919,6 +935,7 @@ extern "C" {
 
 
 
+
 #define agentsdeck_link_v1_Magic_role_ENUMTYPE agentsdeck_link_v1_MagicRole
 #define agentsdeck_link_v1_Magic_arrive_ENUMTYPE agentsdeck_link_v1_Corner
 #define agentsdeck_link_v1_Magic_leave_ENUMTYPE agentsdeck_link_v1_Corner
@@ -1004,6 +1021,7 @@ extern "C" {
 #define agentsdeck_link_v1_HatchPet_init_default {""}
 #define agentsdeck_link_v1_ListMachines_init_default {0}
 #define agentsdeck_link_v1_GetLinks_init_default {0}
+#define agentsdeck_link_v1_StartAgent_init_default {"", "", "", "", "", "", ""}
 #define agentsdeck_link_v1_Move_init_default     {"", 0}
 #define agentsdeck_link_v1_Order_init_default    {0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}}
 #define agentsdeck_link_v1_Stash_init_default    {0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}, 0}
@@ -1078,6 +1096,7 @@ extern "C" {
 #define agentsdeck_link_v1_HatchPet_init_zero    {""}
 #define agentsdeck_link_v1_ListMachines_init_zero {0}
 #define agentsdeck_link_v1_GetLinks_init_zero    {0}
+#define agentsdeck_link_v1_StartAgent_init_zero  {"", "", "", "", "", "", ""}
 #define agentsdeck_link_v1_Move_init_zero        {"", 0}
 #define agentsdeck_link_v1_Order_init_zero       {0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}}
 #define agentsdeck_link_v1_Stash_init_zero       {0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}, 0}
@@ -1204,6 +1223,13 @@ extern "C" {
 #define agentsdeck_link_v1_Dismiss_agent_id_tag  1
 #define agentsdeck_link_v1_Resume_agent_id_tag   1
 #define agentsdeck_link_v1_HatchPet_agent_id_tag 1
+#define agentsdeck_link_v1_StartAgent_project_tag 1
+#define agentsdeck_link_v1_StartAgent_folder_tag 2
+#define agentsdeck_link_v1_StartAgent_tool_tag   3
+#define agentsdeck_link_v1_StartAgent_account_tag 4
+#define agentsdeck_link_v1_StartAgent_title_tag  5
+#define agentsdeck_link_v1_StartAgent_prompt_tag 6
+#define agentsdeck_link_v1_StartAgent_machine_tag 7
 #define agentsdeck_link_v1_Move_agent_id_tag     1
 #define agentsdeck_link_v1_Move_slot_tag         2
 #define agentsdeck_link_v1_Order_agent_ids_tag   1
@@ -1420,6 +1446,7 @@ extern "C" {
 #define agentsdeck_link_v1_Frame_hatch_pet_tag   70
 #define agentsdeck_link_v1_Frame_list_machines_tag 71
 #define agentsdeck_link_v1_Frame_get_links_tag   72
+#define agentsdeck_link_v1_Frame_start_agent_tag 73
 
 /* Struct field encoding specification for nanopb */
 #define agentsdeck_link_v1_Frame_FIELDLIST(X, a) \
@@ -1473,7 +1500,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,firmware_status,body.firmware_status), 
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,link_config,body.link_config),  66) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,hatch_pet,body.hatch_pet),  70) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,list_machines,body.list_machines),  71) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,get_links,body.get_links),  72)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,get_links,body.get_links),  72) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,start_agent,body.start_agent),  73)
 #define agentsdeck_link_v1_Frame_CALLBACK NULL
 #define agentsdeck_link_v1_Frame_DEFAULT NULL
 #define agentsdeck_link_v1_Frame_body_hello_MSGTYPE agentsdeck_link_v1_Hello
@@ -1526,6 +1554,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,get_links,body.get_links),  72)
 #define agentsdeck_link_v1_Frame_body_hatch_pet_MSGTYPE agentsdeck_link_v1_HatchPet
 #define agentsdeck_link_v1_Frame_body_list_machines_MSGTYPE agentsdeck_link_v1_ListMachines
 #define agentsdeck_link_v1_Frame_body_get_links_MSGTYPE agentsdeck_link_v1_GetLinks
+#define agentsdeck_link_v1_Frame_body_start_agent_MSGTYPE agentsdeck_link_v1_StartAgent
 
 #define agentsdeck_link_v1_Hello_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT32,   protocol,          1) \
@@ -1801,6 +1830,17 @@ X(a, STATIC,   SINGULAR, STRING,   agent_id,          1)
 
 #define agentsdeck_link_v1_GetLinks_CALLBACK NULL
 #define agentsdeck_link_v1_GetLinks_DEFAULT NULL
+
+#define agentsdeck_link_v1_StartAgent_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, STRING,   project,           1) \
+X(a, STATIC,   SINGULAR, STRING,   folder,            2) \
+X(a, STATIC,   SINGULAR, STRING,   tool,              3) \
+X(a, STATIC,   SINGULAR, STRING,   account,           4) \
+X(a, STATIC,   SINGULAR, STRING,   title,             5) \
+X(a, STATIC,   SINGULAR, STRING,   prompt,            6) \
+X(a, STATIC,   SINGULAR, STRING,   machine,           7)
+#define agentsdeck_link_v1_StartAgent_CALLBACK NULL
+#define agentsdeck_link_v1_StartAgent_DEFAULT NULL
 
 #define agentsdeck_link_v1_Move_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, STRING,   agent_id,          1) \
@@ -2129,6 +2169,7 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Resume_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_HatchPet_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_ListMachines_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_GetLinks_msg;
+extern const pb_msgdesc_t agentsdeck_link_v1_StartAgent_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_Move_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_Order_msg;
 extern const pb_msgdesc_t agentsdeck_link_v1_Stash_msg;
@@ -2205,6 +2246,7 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_HatchPet_fields &agentsdeck_link_v1_HatchPet_msg
 #define agentsdeck_link_v1_ListMachines_fields &agentsdeck_link_v1_ListMachines_msg
 #define agentsdeck_link_v1_GetLinks_fields &agentsdeck_link_v1_GetLinks_msg
+#define agentsdeck_link_v1_StartAgent_fields &agentsdeck_link_v1_StartAgent_msg
 #define agentsdeck_link_v1_Move_fields &agentsdeck_link_v1_Move_msg
 #define agentsdeck_link_v1_Order_fields &agentsdeck_link_v1_Order_msg
 #define agentsdeck_link_v1_Stash_fields &agentsdeck_link_v1_Stash_msg
@@ -2318,6 +2360,7 @@ extern const pb_msgdesc_t agentsdeck_link_v1_Project_msg;
 #define agentsdeck_link_v1_SetHat_size           175
 #define agentsdeck_link_v1_SnapshotBegin_size    104
 #define agentsdeck_link_v1_SnapshotEnd_size      0
+#define agentsdeck_link_v1_StartAgent_size       690
 #define agentsdeck_link_v1_Stash_size            210
 #define agentsdeck_link_v1_Subagent_size         128
 #define agentsdeck_link_v1_Subscribe_size        18

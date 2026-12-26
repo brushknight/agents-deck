@@ -25,6 +25,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentmove"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentresume"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/deckorder"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/hatset"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/magicview"
@@ -167,6 +168,17 @@ func (s deckCalls) call(d devices.Device, m bus.Message, body any) (int, []byte)
 				}
 				return nil
 			}, nil)
+	case agentstart.AgentStartCommand:
+		return boardSend(s, d, boardRoute{method: http.MethodPost, path: "/v1/agents", body: body,
+			limit: apperrors.StartBodyMax, tooLong: apperrors.StartBodyHelp}, m, nil,
+			func(r agentsvc.Started) (int, any, string) {
+				out := map[string]any{"id": r.ID, "tool": r.Tool, "folder": r.Folder, "prompted": r.Prompted}
+				note := "started " + r.ID
+				if r.Machine != "" {
+					out["machine"], note = r.Machine, note+" on "+r.Machine
+				}
+				return http.StatusAccepted, out, note
+			})
 	case sessionsrestore.SessionsRestoreCommand:
 		// The body is optional; one past the limit is refused, as the route
 		// refuses it, never read as none (every lost agent).

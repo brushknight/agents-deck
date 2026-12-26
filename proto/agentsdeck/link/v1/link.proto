@@ -86,6 +86,7 @@ message Frame {
     HatchPet hatch_pet = 70;      // POST /v1/agents/{id}/pet/hatch
     ListMachines list_machines = 71;  // GET /v1/machines
     GetLinks get_links = 72;          // GET /v1/links
+    StartAgent start_agent = 73;      // POST /v1/agents
   }
 }
 
@@ -393,6 +394,21 @@ message ListMachines {}
 // The links between agents (the reply is a LinkList). Changing them is on
 // the web API only: boards read them.
 message GetLinks {}
+
+// Start a new agent, in a folder or in one of a project's folders, on this
+// deck or on another machine of a multi-node workspace. Needs SCOPE_ADMIN.
+// The reply is a Result: 202 once it started (the agent then comes in an
+// AgentChanged; on another machine with that machine's tag), or why not
+// (503 while the machine is out of reach: nothing is kept for later).
+message StartAgent {
+  string project = 1;  // a project's name or id; "" for none
+  string folder = 2;   // a full path on that machine; with project, one of its folders
+  string tool = 3;     // claude | codex | shell; "" for the project's, or claude
+  string account = 4;  // AccountList.accounts[].name; "" for the project's, or the default
+  string title = 5;    // its name on the deck; "" for the project's or the folder's
+  string prompt = 6;   // its first task, typed in once it is ready; "" for none
+  string machine = 7;  // MachineInfo.name (or the agents' tag); "" for this deck, or a machine where the project has a folder
+}
 
 message Move {
   string agent_id = 1;

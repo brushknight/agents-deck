@@ -56,6 +56,52 @@ GET /v1/map -> 200 {"zoom":1,"center":{"x":0,"y":0},"nodes":[{"id":"k3f9a2","x":
   + hats.overrides./work/shop/checkout.shape: "cap"
 == add a live session -> 204
 == restore -> 200 {"results":[{"action":"relaunched","id":"l0st01"}]}
+== start an agent -> 202 {"folder":"/work/docs","id":"n3w0n3","prompted":false,"tool":"claude"}
+  + map.nodes[n3w0n3].id: "n3w0n3"
+  + map.nodes[n3w0n3].x: -276
+  + map.nodes[n3w0n3].y: 492
+  + state.agents[n3w0n3].account.color: "yellow"
+  + state.agents[n3w0n3].account.name: "personal"
+  + state.agents[n3w0n3].activity: null
+  + state.agents[n3w0n3].aiTitle: ""
+  + state.agents[n3w0n3].attached: false
+  + state.agents[n3w0n3].attentionSlot: 0
+  + state.agents[n3w0n3].branch: ""
+  + state.agents[n3w0n3].context.used: 0
+  + state.agents[n3w0n3].context.window: 0
+  + state.agents[n3w0n3].costUsd: 0
+  + state.agents[n3w0n3].cwd: "/work/docs"
+  + state.agents[n3w0n3].error: null
+  + state.agents[n3w0n3].external: false
+  + state.agents[n3w0n3].focused: false
+  + state.agents[n3w0n3].folder: ""
+  + state.agents[n3w0n3].id: "n3w0n3"
+  + state.agents[n3w0n3].lastAnswer: ""
+  + state.agents[n3w0n3].lastPrompt: ""
+  + state.agents[n3w0n3].machine: "golden-mac"
+  + state.agents[n3w0n3].model: ""
+  + state.agents[n3w0n3].modelLabel: ""
+  + state.agents[n3w0n3].queued: 0
+  + state.agents[n3w0n3].rank: 50
+  + state.agents[n3w0n3].reachable: true
+  + state.agents[n3w0n3].resumable: false
+  + state.agents[n3w0n3].slot: 7
+  + state.agents[n3w0n3].slowed: false
+  + state.agents[n3w0n3].slowedByYou: false
+  + state.agents[n3w0n3].startedAt: "<now>"
+  + state.agents[n3w0n3].status: "idle"
+  + state.agents[n3w0n3].statusSince: "<now>"
+  + state.agents[n3w0n3].stuck: false
+  + state.agents[n3w0n3].title: "new"
+  + state.agents[n3w0n3].tokens.cacheRead: 0
+  + state.agents[n3w0n3].tokens.cacheWrite: 0
+  + state.agents[n3w0n3].tokens.input: 0
+  + state.agents[n3w0n3].tokens.output: 0
+  + state.agents[n3w0n3].tool: "claude"
+  + state.agents[n3w0n3].turns: 0
+  + state.agents[n3w0n3].unseen: false
+  + state.agents[n3w0n3].updatedAt: "<now>"
+  + state.agents[n3w0n3].waiting: null
 == hatch a pet -> 204
 == handoff -> 200 {"id":"k3f9a2"}
 == link -> 204

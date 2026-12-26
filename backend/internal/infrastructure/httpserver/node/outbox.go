@@ -603,3 +603,31 @@ func writeJSONFile(path string, v any) error {
 	}
 	return filestore.Write(path, b)
 }
+
+// Act runs a call on another machine now, over this machine's dial, and
+// gives its answer; it never waits in the outbox. A machine out of reach,
+// or a live call that doesn't get through, is an error and nothing is
+// kept: the caller says so and may ask again. The key is fresh, so the
+// other machine runs it at most once.
+func (m *Manager) Act(ctx context.Context, machine string, call machines.Call) (machines.Answer, error) {
+	k := make([]byte, 8)
+	if _, err := rand.Read(k); err != nil {
+		return machines.Answer{}, err
+	}
+	call.Key = hex.EncodeToString(k)
+	if !m.reachable(machine) {
+		return machines.Answer{}, &machines.OutOfReach{Machine: machine, Since: m.awaySince(machine), Why: machinerule.Away}
+	}
+	// The same live call as Forward's (act), never the outbox: what
+	// happened (it never left, no answer came, it couldn't be kept) is in
+	// the error for the caller's words.
+	a, done, why := m.act(ctx, machine, call)
+	if !done {
+		since := time.Time{}
+		if why == machinerule.Away {
+			since = m.awaySince(machine)
+		}
+		return machines.Answer{}, &machines.OutOfReach{Machine: machine, Since: since, Why: why}
+	}
+	return a, nil
+}

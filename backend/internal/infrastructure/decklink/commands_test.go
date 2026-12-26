@@ -90,6 +90,7 @@ var commandFrames = map[string][]*linkpb.Frame{
 	"handoff":        {{Body: &linkpb.Frame_Handoff{Handoff: &linkpb.Handoff{AgentId: "a1", Account: "work"}}}},
 	"hatch_pet":      {{Body: &linkpb.Frame_HatchPet{HatchPet: &linkpb.HatchPet{AgentId: "a1"}}}},
 	"list_accounts":  {{Body: &linkpb.Frame_ListAccounts{ListAccounts: &linkpb.ListAccounts{}}}},
+	"start_agent":    {{Body: &linkpb.Frame_StartAgent{StartAgent: &linkpb.StartAgent{Folder: "/work/shop", Prompt: "fix the test"}}}},
 }
 
 // Every Deck Link command sends what Commands lists for it (or reads what

@@ -170,7 +170,7 @@ func TestOddCallsNeverRunOnTheReceiver(t *testing.T) {
 	}
 	paths = append(paths, "/v1/agents/k3f9a2@a/interrupt", "/v1/agents/k3f9a2@s/interrupt", "/v1/agents/k3f9a2/interrupt?x=1",
 		"/v1/agents/k3f9a2/dismiss%3F/interrupt", "/v1/agents/k3f9a2/queue/q1%2F..%2F..%2Fdismiss/cancel",
-		"/v1/agents/k3f9a2/queue/../../dismiss/cancel", "/v1/agents/k3f9a2/nothing", "/v1/restore", "/v1/live/s1/add",
+		"/v1/agents/k3f9a2/queue/../../dismiss/cancel", "/v1/agents/k3f9a2/nothing", "/v1/order", "/v1/restore/", "/v1/live/s1/add",
 		"/v1/links/k3f9a2/b7c1d0", "/v1/agents/k3f9a2", "/v1/agents/k3f9a2/", "/node/v1/leave", "")
 	for _, p := range paths {
 		for _, method := range []string{"POST", "PUT"} {

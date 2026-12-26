@@ -4,7 +4,6 @@
 package deck
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -15,7 +14,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/hatset"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/magicview"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionadd"
-	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/sessionsrestore"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/stashtake"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/deckstate"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/hatlist"
@@ -82,26 +80,6 @@ func Routes(mux *http.ServeMux, b func() *bus.Bus) {
 			slot = *body.Slot
 		}
 		httpapi.Send(b(), w, r, sessionadd.SessionAddCommand{SessionID: r.PathValue("session"), Slot: slot, Caller: httpapi.Caller(r)})
-	})
-	mux.HandleFunc("POST /v1/restore", func(w http.ResponseWriter, r *http.Request) {
-		body := struct {
-			IDs []string `json:"ids"`
-		}{}
-		// The body is optional, but one past the limit is refused: cut short,
-		// its list would read as none, and none restores every lost agent.
-		raw, _ := io.ReadAll(io.LimitReader(r.Body, apperrors.RestoreBodyMax+1))
-		if len(raw) > apperrors.RestoreBodyMax {
-			httpapi.WriteError(w, http.StatusBadRequest, apperrors.RestoreBodyHelp)
-			return
-		}
-		_ = json.NewDecoder(bytes.NewReader(raw)).Decode(&body) // optional
-		res, err := bus.Send[sessionsrestore.SessionsRestoreCommand, any](r.Context(), b(),
-			sessionsrestore.SessionsRestoreCommand{IDs: body.IDs, Caller: httpapi.Caller(r)})
-		if err != nil {
-			httpapi.Act(w, err)
-			return
-		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"results": res})
 	})
 	mux.HandleFunc("GET /v1/accounts", func(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"accounts": httpapi.AccountList()})

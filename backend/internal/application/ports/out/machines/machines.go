@@ -69,6 +69,16 @@ type Machines interface {
 	// line); when not, it fails with *OutOfReach and nothing is kept. The
 	// away rule (domain/machine.MayWait) decides wait.
 	Forward(ctx context.Context, machine string, c Call, wait bool) (a Answer, waiting *Call, position int, err error)
+	// Act sends c to machine now and gives its answer, or fails: it never
+	// waits in the outbox. A start or a restore goes this way (the away
+	// rule: never run a day later), and so does any call that must not
+	// wait.
+	Act(ctx context.Context, machine string, c Call) (Answer, error)
+	// Tag is the tag machine's agents have here (their ids are
+	// <id>@<tag>); "" for a machine this one doesn't know.
+	Tag(machine string) string
+	// SelfTags are the tags the other machines give this one's agents.
+	SelfTags() []string
 }
 
 // OutOfReach: a call that may not wait did not run, and was not kept.

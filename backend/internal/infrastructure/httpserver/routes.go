@@ -44,14 +44,14 @@ type Deps struct {
 	Topics   func() events.Topics
 }
 
-// AgentCalls are the API's calls for an agent (/v1/agents/{id}/<call>), by
-// route: the calls the forward rule (domain/machine) lets go between
-// machines. Their routes on the listeners and a call another machine sent
+// AgentCalls are the API's calls for an agent (/v1/agents/{id}/<call>),
+// and for a whole machine (start an agent, restore lost ones), by route:
+// the calls the forward rule (domain/machine) lets go between machines. Their routes on the listeners and a call another machine sent
 // both run them, so a body reads, a command goes on the bus and the answer
 // comes back alike, whoever sent it.
 var AgentCalls = func() map[string]httpapi.Call {
 	m := map[string]httpapi.Call{}
-	for _, calls := range []map[string]httpapi.Call{agent.Calls, queue.Calls} {
+	for _, calls := range []map[string]httpapi.Call{agent.Calls, agent.DeckCalls, queue.Calls} {
 		for route, c := range calls {
 			m[route] = c
 		}

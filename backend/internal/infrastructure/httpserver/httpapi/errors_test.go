@@ -114,3 +114,13 @@ func TestStatusOf(t *testing.T) {
 		}
 	}
 }
+
+// A refusal answers with its own status when it is an error status, else
+// 502: a status another machine sent is never written as it is.
+func TestRefusalStatus(t *testing.T) {
+	for code, want := range map[int]int{403: 403, 503: 503, 599: 599, 1000: 502, 0: 502, 200: 502, 399: 502, 600: 502} {
+		if got := StatusOf(fmt.Errorf("wrapped: %w", apperrors.Refuse(code, "no"))); got != want {
+			t.Errorf("%d: %d, want %d", code, got, want)
+		}
+	}
+}

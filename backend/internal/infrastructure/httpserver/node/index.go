@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -338,6 +339,38 @@ func (m *Manager) RemoteAgents() []model.Agent {
 			a.ID = id + "@" + tags[name]
 			a.Machine, a.MachineTag, a.Reachable = name, tags[name], reach[name]
 			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// Tag is the tag machine's agents have here (<id>@<tag>); "" for a
+// machine this one doesn't know.
+func (m *Manager) Tag(machine string) string {
+	names := []string{}
+	for _, x := range m.List() {
+		names = append(names, x.Name)
+	}
+	return Tags(m.Name, names)[machine]
+}
+
+// SelfTags are the tags the other machines give this one's agents: each
+// tags every machine but itself.
+func (m *Manager) SelfTags() []string {
+	all := []string{m.Name}
+	for _, x := range m.List() {
+		all = append(all, x.Name)
+	}
+	var out []string
+	for _, peer := range all[1:] {
+		var others []string
+		for _, n := range all {
+			if n != peer {
+				others = append(others, n)
+			}
+		}
+		if t := Tags(peer, others)[m.Name]; t != "" && !slices.Contains(out, t) {
+			out = append(out, t)
 		}
 	}
 	return out

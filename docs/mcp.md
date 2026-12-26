@@ -92,7 +92,7 @@ interrupt to stop it first".
 | `cancel_queued` | act | `agent_id`, `queue_id` | takes a queued prompt back before it is typed in |
 | `answer` | act | `agent_id`, `prompt_id`, `key` | picks an option of the question the agent waits on |
 | `interrupt` | act | `agent_id` | presses Esc: stops the current turn |
-| `start_agent` | admin | `project` (name or id) or `folder`, or both; `tool` (`claude`, `codex` or `shell`), `title`, `account`, `prompt` | starts an agent on the deck: in a project, in its first folder (or `folder`, one of its folders) with its tool and account unless you pick others; or in any folder; with `prompt`, waits (up to a minute) until it is ready and sends it (`"prompted": true`). If the agent asks something first (trusting a new folder), or isn't ready in a minute, the prompt waits in the agent's queue instead: the result has `"prompted": false`, `queued` (its queue id), a `note` and the question (`waiting`). Answer it, and the prompt goes in once the agent is idle; `cancel_queued` takes it back. While the agent starts, the prompt already waits in its queue, so a deck restart then doesn't lose it. A Home start sends its first prompt the same way |
+| `start_agent` | admin | `project` (name or id) or `folder`, or both; `tool` (`claude`, `codex` or `shell`), `title`, `account`, `prompt`, `machine` | starts an agent on the deck: in a project, in its first folder (or `folder`, one of its folders) with its tool and account unless you pick others; or in any folder (a full path); with `machine` (a machine's name or tag), on that machine of the workspace, and a project with no folder on this computer starts on a machine that has one (the result then has `machine`, an `agent_id` of `<id>@<tag>`, and that machine sends the first prompt once the agent is ready: `"prompted": true` says it will; `503` while the machine is out of reach, nothing kept for later); with `prompt`, waits (up to a minute) until it is ready and sends it (`"prompted": true`). If the agent asks something first (trusting a new folder), or isn't ready in a minute, the prompt waits in the agent's queue instead: the result has `"prompted": false`, `queued` (its queue id), a `note` and the question (`waiting`). Answer it, and the prompt goes in once the agent is idle; `cancel_queued` takes it back. While the agent starts, the prompt already waits in its queue, so a deck restart then doesn't lose it. A Home start sends its first prompt the same way |
 | `list_sessions` | admin | `project` (a project's name, any case, or its id: only sessions working in its folders) | Claude sessions started elsewhere on this computer (as `GET /v1/live`) |
 | `add_session` | admin | `session_id` | puts one of them on the deck, watched (read-only) |
 | `list_projects` | view | – | the projects: `id`, `name`, `folders` (full paths), `tool` and `account` their agents start with, and `agents` (how many on the deck work in them now) |
@@ -242,11 +242,12 @@ already and nothing is queued for it, the prompt goes in at once and the answer 
   prompt", "status": 204, "detail": "q7m2x0d to k3f9a2"}`. The prompt's text is not logged.
   A refusal is logged too: a call beyond the token's scope as its request
   (`"action": "GET /v1/live", "status": 403, "detail": "refused: act, needs admin"`), and a tool that
-  needs admin as `"action": "mcp start_agent"` (or `restart_agent`, `restart_idle_agents`,
-  `create_project`, `update_project`, `remove_project`).
+  needs admin as `"action": "mcp restart_agent"` (or `restart_idle_agents`, `create_project`,
+  `update_project`, `remove_project`); `start_agent` as the route it stands for, `"action": "POST
+  /v1/agents"`.
 - **What an orchestrator can do.** An `act` token can type anything into your agents, and they act on
   it with the permissions you gave them. Give `admin` only to an agent you would let start new
-  agents in any folder.
+  agents in any folder, on any machine of the workspace that trusts this one with `admin`.
 
 ## Protocol
 

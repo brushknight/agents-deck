@@ -46,6 +46,14 @@ func (f *fakeBook) StartInProject(project string, o controller.ProjectStartOpts)
 	f.started = append(f.started, o)
 	return controller.ProjectStartedAgent{ID: "new1", Project: "harbor", Folder: "/work/harbor", Tool: "codex"}, nil
 }
+func (f *fakeBook) FindProject(project string) (controller.ProjectInfo, bool) {
+	for _, p := range f.list {
+		if strings.EqualFold(p.Name, project) || p.ID == project {
+			return p, true
+		}
+	}
+	return controller.ProjectInfo{}, false
+}
 func (f *fakeBook) RemoveProject(project string) error {
 	f.removed = append(f.removed, project)
 	return nil

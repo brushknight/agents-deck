@@ -60,6 +60,7 @@ var routeCalls = map[string]call{
 	"GET /v1/live":                            {"", ""},
 	"POST /v1/live/{session}/add":             {"", `{}`},
 	"POST /v1/restore":                        {"", `{}`},
+	"POST /v1/agents":                         {"", `{"folder": "/work/docs"}`},
 	"POST /v1/agents/{id}/resume":             {"/v1/agents/" + exited + "/resume", ""},
 	"POST /v1/agents/{id}/pet/hatch":          {"", ""},
 	"GET /v1/accounts":                        {"", ""},

@@ -15,6 +15,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	machinerule "github.com/brushknight/agents-deck/backend/internal/domain/machine"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
@@ -207,9 +208,9 @@ var machineCalls = []machineCall{
 	{name: "no such scope", scope: "root", method: "POST", path: "/v1/agents/busy/interrupt",
 		code: 400, out: "{\"error\":\"bad scope\"}\n",
 		audit: []string{"attic|POST /v1/agents/busy/interrupt|400|not run: no such scope"}, traffic: nil},
-	{name: "a route that isn't an agent call", method: "POST", path: "/v1/restore",
+	{name: "a route that isn't an agent call", method: "POST", path: "/v1/order",
 		code: 400, out: "{\"error\":\"bad path\"}\n",
-		audit: []string{"attic|POST /v1/restore|400|not run: not a call for an agent"}, traffic: nil},
+		audit: []string{"attic|POST /v1/order|400|not run: not a call for an agent"}, traffic: nil},
 	{name: "a call that isn't one", method: "POST", path: "/v1/agents/a1/wipe",
 		code: 400, out: "{\"error\":\"bad path\"}\n",
 		audit: []string{"attic|POST /v1/agents/a1/wipe|400|not run: not a call for an agent"}, traffic: nil},
@@ -427,7 +428,8 @@ func TestEveryAgentCallHasItsHandler(t *testing.T) {
 	s, _ := newTestServer()
 	onBus := map[string]bool{}
 	for _, m := range s.Commands().Messages() {
-		if _, pattern, _ := strings.Cut(m.Name(), " "); strings.HasPrefix(pattern, "/v1/agents/{id}/") {
+		method, pattern, _ := strings.Cut(m.Name(), " ")
+		if strings.HasPrefix(pattern, "/v1/agents/{id}/") || machinerule.DeckCall(method, pattern) {
 			onBus[m.Name()] = true
 			if httpserver.AgentCalls[m.Name()] == nil {
 				t.Errorf("%s has no handler", m.Name())

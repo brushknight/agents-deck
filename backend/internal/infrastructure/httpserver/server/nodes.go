@@ -180,12 +180,15 @@ func (s *Server) runFromMachine(from devices.Device, c machines.Call) (int, []by
 			detail = "refused: " + string(refused.By.Scope) + ", needs " + string(refused.Need)
 		case errors.Is(err, machinesvc.ErrBadScope):
 			detail = "not run: no such scope"
+		case errors.Is(err, machinesvc.ErrGoesOn):
+			detail = "refused: never goes on to a third machine"
 		}
 		s.Audit.Log(devices.AuditEntry{Device: from.Name, Action: action, Status: httpapi.StatusOf(err), Detail: detail})
 		return httpapi.ErrorBody(httpapi.StatusOf(err), err.Error())
 	}
 	defer s.Devices.Seen(a.From.Name)
 	by := deviceCaller(a.From)
+	by.FromMachine = true // the services keep it here (never sent on)
 	// The call has no client to end it, so a command waits for a held agent
 	// no longer than dispatchWait.
 	ctx := bus.WithLockWait(context.Background(), dispatchWait)
@@ -196,7 +199,7 @@ func (s *Server) runFromMachine(from devices.Device, c machines.Call) (int, []by
 	// Every command Admit can name has its handler (TestEveryAgentCallHasItsHandler).
 	ans := httpapi.Answer{Code: http.StatusNotFound, Body: map[string]string{"error": "not found"}}
 	if call, ok := s.AgentCalls[a.Route]; ok {
-		ans = call(ctx, s.Commands(), by, a.AgentID, a.QueueID, bytes.NewReader(c.Body))
+		ans = call(ctx, s.Commands(), by, a.AgentID, a.QueueID, bytes.NewReader(a.Body))
 	}
 	if logged {
 		s.LogCall(by.String(), c.Method, c.Path, ans.Code, ans.Note)
@@ -249,6 +252,18 @@ func (s *Server) ForwardCall(ctx context.Context, by access.Caller, method, urlP
 		return a.Code, a.Body
 	}
 	return a.Code, nil
+}
+
+// auditForward is the forward line of a call for a whole machine sent to
+// machine (a start, a restore): who asked, and what came of it there.
+func auditForward(by access.Caller, method, path, machine string, code int, err error) devices.AuditEntry {
+	entry := devices.AuditEntry{Device: by.String(), Action: "forward " + method + " " + path + " to " + machine}
+	if err != nil {
+		entry.Status, entry.Detail = httpapi.StatusOf(err), "not run: "+err.Error()
+		return entry
+	}
+	entry.Status, entry.Detail = code, "ran on "+machine
+	return entry
 }
 
 // RemoteAgent is the agent a call is for when it is another machine's
