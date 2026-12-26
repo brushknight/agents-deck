@@ -795,27 +795,18 @@ fingerprint), addresses, who wrote the record and when (on that machine's hybrid
 "Clocks"), signed with the writer's CA key. A machine writes its own record when it first joins or is
 joined, and one for every machine it takes in. After a heartbeat, each machine sends its whole list to
 the other (`POST /node/v1/members`) when it changed since it last went there, or once a minute while
-<<<<<<< HEAD
-the other's copy differs. The receiver takes a record only when it can check the signature: written by
-itself or by a machine it is linked with, with that machine's pinned CA. A record from a machine it
-isn't linked with yet is skipped, and comes again. A record that names another CA for a machine it is
-linked with is refused, whoever signed it. For one name, the later record wins, except that a removal
-wins over every older record (see below). The list says who is a member; it gives no access: only a
-node certificate does, from a join with a code or a token. `agentctl machines` shows members this machine isn't linked with yet:
-=======
 the other's copy differs. Only a machine with `admin` scope may send it (`403` otherwise). The receiver
 takes a record only when the member itself wrote it, or the machine that introduced that member here,
 and only when it can check the signature (with its own CA, or the pinned CA of a machine it is linked
 with). A record from a machine it isn't linked with yet is skipped, and comes again. A record that
 names another CA for a machine it is linked with is refused, whoever signed it, and so is one dated
 more than 5 minutes ahead of this machine's clock. For one name, the member's own record wins over
-anyone else's, and otherwise the later record wins. The list holds at most 32 members; when it is full,
+anyone else's, and otherwise the later record wins; a removal wins over every older record (see
+"Removal and leaving"). The list holds at most 32 members; when it is full,
 the oldest record of a member not linked here makes room, so a full list never refuses an
 introduction. The list says who is a
-member; it gives no access: only a node certificate does, from a join with a code or a token. A machine
-removed here is dropped from the list here; until removal reaches every member (a later version),
-another member may still list it. `agentctl machines` shows members this machine isn't linked with yet:
->>>>>>> origin/mm-p3-membership
+member; it gives no access: only a node certificate does, from a join with a code or a token.
+`agentctl machines` shows members this machine isn't linked with yet:
 `joining (introduced by attic)` while it holds a token for one, `introduced by attic, joins when it can
 reach this machine` while one holds a token for it, and `member, not linked here yet` otherwise
 (`GET /local/machines` `"members"`).
