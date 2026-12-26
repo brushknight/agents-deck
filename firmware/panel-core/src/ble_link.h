@@ -30,8 +30,10 @@
 // so no Wi-Fi either) get PANEL_HAS_BLE 0 and none of this.
 #if defined(ARDUINO)
 #include <Arduino.h>
+#if defined(ARDUINO_ARCH_ESP32)
 #include <esp_idf_version.h>
 #include <sdkconfig.h>
+#endif
 
 #include "ble_model.h"
 #include "deck_ble.h"

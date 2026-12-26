@@ -22,6 +22,7 @@ them again.
 | <img src="images/devices/round-21-home.png" width="90" alt=""> | [Waveshare ESP32-S3-Touch-LCD-2.1](#waveshare-esp32-s3-touch-lcd-21-round-21) | 2.1″ round, 480×480 | the spring: 7 agents round the ring | yes | yes | yes | not yet | [`waveshare-touch-lcd-21`](../firmware/devices/waveshare-touch-lcd-21) |
 | <img src="images/devices/lcd4-home.png" width="90" alt=""> | [Waveshare ESP32-S3-Touch-LCD-4](#waveshare-esp32-s3-touch-lcd-4-square-4) | 4″ square, 480×480 | the deck's 4×4 grid, like the desk panel | yes | yes | yes | yes | [`waveshare-touch-lcd-4`](../firmware/devices/waveshare-touch-lcd-4) |
 | <img src="images/devices/amoled18-home.png" width="74" alt=""> | [Waveshare ESP32-S3-Touch-AMOLED-1.8](#waveshare-esp32-s3-touch-amoled-18) | 1.8″ AMOLED, 368×448 | 2×2 tiles in a scrolling list | yes | yes | yes | yes | [`waveshare-touch-amoled-18`](../firmware/devices/waveshare-touch-amoled-18) |
+| <img src="images/devices/amoled18-home.png" width="74" alt=""> | [Waveshare RP2350-Touch-AMOLED-1.8](#waveshare-rp2350-touch-amoled-18) | 1.8″ AMOLED, 368×448 | the same, up to 16 agents | yes | no, USB only | no | yes | [`waveshare-rp2350-amoled-18`](../firmware/devices/waveshare-rp2350-amoled-18) |
 | <img src="images/devices/t4s3-home.png" width="68" alt=""> | [LilyGO T4-S3](#lilygo-t4-s3-241-amoled) | 2.41″ AMOLED, 450×600 | 2×3 tiles in a scrolling list | yes | yes | yes | yes | [`lilygo-t4-s3`](../firmware/devices/lilygo-t4-s3) |
 | <img src="images/devices/lcd147-running.png" width="110" alt=""> | [Waveshare ESP32-S3-LCD-1.47B](#waveshare-esp32-s3-lcd-147b-strip) | 1.47″ strip, 320×172 | one agent in detail and a mini-board | no (one button) | no, USB only | no | yes, while you hold BOOT | [`waveshare-lcd-147`](../firmware/devices/waveshare-lcd-147) |
 | <img src="images/panel-board-v4.png" width="90" alt=""> | [Desk panel](#desk-panel-4-720720) | 4″ square, 720×720 | the full deck (Flutter app) | yes | yes (that's how it connects) | no | yes | [`clients/flutter`](../clients/flutter/agents_ui) |
@@ -158,6 +159,20 @@ A small, bright AMOLED: true black, 2×2 tiles in one continuous list you scroll
 - **Known issues:** the board's first revision (SH8601 panel, FT3168 touch) is detected but untested.
 - **Get one:** [Waveshare ESP32-S3-Touch-AMOLED-1.8](https://www.waveshare.com/esp32-s3-touch-amoled-1.8.htm)
   (about $28 without the battery in Waveshare's shop, October 2026). Details: [the board's README](../firmware/devices/waveshare-touch-amoled-18/README.md).
+
+## Waveshare RP2350-Touch-AMOLED-1.8
+
+The same screen and UI as the ESP32-S3 1.8″ board above, with a Raspberry Pi RP2350 in place of the
+ESP32-S3.
+
+- **What's different:** USB only (the board has no radio). It keeps up to 16 agents, the deck's first
+  page, because the RP2350 has no PSRAM. BOOT is the BOOTSEL button.
+- **Build:** `pio run -d firmware/devices/waveshare-rp2350-amoled-18 -t upload`. It isn't in the app's
+  installer, the web flasher or the releases yet.
+- **Known issues:** not yet run on the hardware. Both revisions of the board (SH8601 and CO5300
+  panels) are supported, following Waveshare's demo.
+- **Get one:** [Waveshare RP2350-Touch-AMOLED-1.8](https://www.waveshare.com/rp2350-touch-amoled-1.8.htm).
+  Details: [the board's README](../firmware/devices/waveshare-rp2350-amoled-18/README.md).
 
 ## LilyGO T4-S3 (2.41″ AMOLED)
 
