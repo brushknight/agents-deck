@@ -44,6 +44,10 @@ type System struct {
 	// ClockProblem: another machine's clock is more than clock.WarnSkew
 	// from this one's (multi-node; "": none is).
 	ClockProblem string `json:"clockProblem,omitempty"`
+	// FeedProblem: the shared feed (feed.db) can't be opened, after this
+	// machine's projects, links and map went onto it: they can't be
+	// changed until it opens ("": it opened).
+	FeedProblem string `json:"feedProblem,omitempty"`
 }
 
 // ClockProblemOf words what is wrong with the clocks between machines,
@@ -116,7 +120,7 @@ func RegisterStatus(b *bus.Bus, src deckfacts.StatusSource) {
 func StatusOf(st deckfacts.Status) System {
 	var s System
 	s.Version, s.Platform, s.Install, s.Started = st.Version, st.Platform, st.Install, st.Started.UTC().Truncate(time.Second)
-	s.ConfigProblem = st.ConfigProblem
+	s.ConfigProblem, s.FeedProblem = st.ConfigProblem, st.FeedProblem
 	for _, d := range st.Boards {
 		if d.State == boardRevoked {
 			continue

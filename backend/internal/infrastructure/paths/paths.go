@@ -54,6 +54,7 @@ func Positions() string       { return filepath.Join(Data(), "positions.json") }
 func MapViews() string        { return filepath.Join(Data(), "map-views.json") }   // the map's older positions, read once
 func Projects() string        { return filepath.Join(Data(), "projects.json") }    // projects, before the shared feed (kept as it was)
 func FeedImport() string      { return filepath.Join(Data(), "feed-import.json") } // when the files above went onto the shared feed
+func MachineName() string     { return filepath.Join(Data(), "machine.json") }     // this machine's name, kept from the first start with the shared feed
 func WebToken() string        { return filepath.Join(Data(), "web-session") }
 func CACert() string          { return filepath.Join(Data(), "ca.pem") }          // the deck's CA (public)
 func ServerCert() string      { return filepath.Join(Data(), "server-cert.pem") } // network listener, signed by the CA

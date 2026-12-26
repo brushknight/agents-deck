@@ -43,8 +43,11 @@ func (a *Admin) projectsPath() string { return filepath.Join(a.DataDir, "project
 func (a *Admin) projectBook() *projectsvc.Book {
 	a.projects.once.Do(func() {
 		var repo repository.ProjectRepository = projectFile{a}
-		if a.ProjectStore != nil {
+		switch {
+		case a.ProjectStore != nil:
 			repo = indexedProjects{a, a.ProjectStore}
+		case a.FeedProblem != "":
+			repo = frozenProjects{projectFile{a}, a.FeedProblem}
 		}
 		a.projects.book = projectsvc.NewBook(repo, projectMachine{}, func() projectsvc.Starter { return a.Starter })
 	})
@@ -82,6 +85,17 @@ func (r indexedProjects) Edit(fn func(list []project.Project) ([]project.Project
 	}
 	r.a.reindex(kept)
 	return nil
+}
+
+// frozenProjects is projects.json read, never written: the list is on the
+// shared feed, which can't be opened now (FeedProblem).
+type frozenProjects struct {
+	projectFile
+	why string
+}
+
+func (f frozenProjects) Edit(func(list []project.Project) ([]project.Project, error)) error {
+	return project.Refuse(project.CodeUnavailable, "projects can't be changed now: "+f.why)
 }
 
 // Projects is the stored list, in the order it was made, with each

@@ -2,16 +2,19 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
-	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
 	"github.com/brushknight/agents-deck/backend/internal/application/services/records"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
@@ -35,15 +38,20 @@ type RecordsDeps struct {
 
 // RecordsModule is the workspace's shared feed and the records on it
 // (services/records): projects, links, the map and workspace settings.
-// Feed is nil on a demo deck, and when feed.db can't be opened: the deck
-// then keeps them in its own files, as before the feed.
+// Feed is nil on a demo deck, and when feed.db can't be opened. Before the
+// records went onto the feed (no feed-import.json), the deck then keeps
+// them in its own files, as before the feed; after, those files are old,
+// so it shows them but refuses every change (Problem).
 type RecordsModule struct {
 	Feed     *feed.Service
 	HLC      *clock.HLC
-	Name     string // this machine's name in the workspace
+	Name     string // this machine's name in the workspace (pinName)
 	IDs      records.MachineIDs
 	Projects *records.Projects
 	Settings *records.Settings
+	// Problem: the feed can't be opened, though the records are on it
+	// ("": it opened, or they never went onto it).
+	Problem string
 
 	links     *records.Links
 	positions *records.Positions
@@ -58,18 +66,25 @@ func NewRecordsModule(d RecordsDeps) *RecordsModule {
 	if d.Demo {
 		return m
 	}
-	m.Name = machineName(d.MachineName, d.Host)
+	m.Name = pinName(d.MachineName, d.Host, paths.MachineName())
 	m.HLC = node.OpenHLC(m.Name, paths.Data(), time.Now)
-	db, err := feeddb.Open(filepath.Join(paths.Data(), feeddb.File))
-	if err != nil {
+	off := func(err error) *RecordsModule {
+		if _, serr := os.Stat(paths.FeedImport()); serr == nil {
+			m.Problem = fmt.Sprintf("the shared feed (%s) can't be opened: %v. Projects, links and the map are shown as they were before they went onto it, and can't be changed until it opens", feeddb.File, err)
+			log.Printf("%s", m.Problem)
+			return m
+		}
 		log.Printf("the shared feed is off, projects, links and the map stay in this machine's files: %v", err)
 		return m
+	}
+	db, err := feeddb.Open(filepath.Join(paths.Data(), feeddb.File))
+	if err != nil {
+		return off(err)
 	}
 	f, err := feed.New(db, m.HLC, time.Now)
 	if err != nil {
 		_ = db.Close()
-		log.Printf("the shared feed is off, projects, links and the map stay in this machine's files: %v", err)
-		return m
+		return off(err)
 	}
 	srv := d.Server
 	m.Feed = f
@@ -85,27 +100,89 @@ func NewRecordsModule(d RecordsDeps) *RecordsModule {
 		return node.Tags(srv.Node.Name, names)
 	}}
 	m.Projects = records.NewProjects(f, m.Name, time.Now)
+	m.Projects.IsDir = isDir
 	m.Settings = records.NewSettings(f)
 	return m
+}
+
+// isDir: path is a folder on this computer.
+func isDir(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && st.IsDir()
+}
+
+// pinName is this machine's name in the workspace: config.json's
+// machineName when set, else the name kept in machine.json (pin), else
+// one from the host name, kept there from now on. Every record on the
+// shared feed names the machine its folders, agents and tiles are on, so
+// the name mustn't follow the host name when it changes by itself (the
+// network renaming studio to studio-2). A name set in config.json is
+// kept there too: renaming the machine is a choice.
+func pinName(configured, host, pin string) string {
+	var kept struct {
+		Name string `json:"name"`
+	}
+	_ = filestore.ReadJSON(pin, &kept)
+	name := configured
+	switch {
+	case name != "":
+	case kept.Name != "":
+		return kept.Name
+	default:
+		name = machineName("", host)
+	}
+	if kept.Name != name {
+		if kept.Name != "" {
+			log.Printf("this machine's name in the workspace is %s now (it was %s): what the shared feed kept under %s is another machine's to this one", name, kept.Name, kept.Name)
+		}
+		kept.Name = name
+		if err := filestore.WriteJSON(pin, kept); err != nil {
+			log.Printf("this machine's name (%s) not kept in %s; it will follow the host name: %v", name, filepath.Base(pin), err)
+		}
+	}
+	return name
 }
 
 func (a *App) wireFeed() {
 	c := a.cfg
 	a.records = NewRecordsModule(RecordsDeps{Demo: c.Demo, MachineName: c.MachineName, Host: c.Host, Server: a.web.Server})
+	if a.records.Name != "" { // the node manager uses the same name
+		a.cfg.MachineName = a.records.Name
+	}
 }
 
 // admin has the management API keep the projects and the workspace
-// settings on the feed (Admin.ProjectStore, Admin.Workspace).
+// settings on the feed (Admin.ProjectStore, Admin.Workspace), or refuse
+// to change the projects while the feed can't be opened (Problem).
 func (m *RecordsModule) admin(adm *admin.Admin) {
-	if m == nil || m.Feed == nil {
+	if m == nil {
+		return
+	}
+	adm.FeedProblem = m.Problem
+	if m.Feed == nil {
 		return
 	}
 	adm.ProjectStore = m.Projects
 	adm.Workspace = m.Settings
 }
 
-// openLinks is the links book on the feed; nil when there is none.
+// errFrozen is the answer to a change of the links or the map while the
+// feed can't be opened (Problem).
+func (m *RecordsModule) errFrozen() error {
+	return errors.New("can't be changed now: " + m.Problem)
+}
+
+// openLinks is the links book on the feed; nil when there is none. While
+// the feed can't be opened after the records went onto it, links.json as
+// it was, every change refused.
 func (m *RecordsModule) openLinks() *links.Book {
+	if m != nil && m.Problem != "" {
+		var pairs []links.Pair
+		if raw, err := os.ReadFile(paths.Links()); err == nil {
+			pairs, _ = links.Parse(filepath.Base(paths.Links()), raw)
+		}
+		return links.New(pairs, func([]byte) error { return m.errFrozen() })
+	}
 	if m == nil || m.Feed == nil {
 		return nil
 	}
@@ -117,8 +194,18 @@ func (m *RecordsModule) openLinks() *links.Book {
 	return b
 }
 
-// openPositions is the map on the feed; nil when there is none.
+// openPositions is the map on the feed; nil when there is none. While
+// the feed can't be opened after the records went onto it, positions.json
+// as it was, every change refused (a new agent's tile shows, and isn't
+// kept).
 func (m *RecordsModule) openPositions() *agentmap.Positions {
+	if m != nil && m.Problem != "" {
+		p := agentmap.New(func([]byte) error { return m.errFrozen() })
+		if raw, err := os.ReadFile(paths.Positions()); err == nil {
+			_ = p.Restore(raw)
+		}
+		return p
+	}
 	if m == nil || m.Feed == nil {
 		return nil
 	}
@@ -194,13 +281,17 @@ type feedImport struct {
 	At       time.Time        `json:"at"`
 	Machine  string           `json:"machine"`
 	Imported records.Imported `json:"imported"`
+	// SetAside: a broken projects.json, moved here and not brought in.
+	SetAside string `json:"setAside,omitempty"`
 }
 
-// migrate brings projects.json, links.json, positions.json and
-// config.json's onAway onto the feed, once (feed-import.json says it was
-// done). A file that can't be read now stops it, and the next start tries
-// again; a broken one is set aside (filestore) and the rest come in. What
-// the feed has already stays: Migrate only adds.
+// migrate brings projects.json, links.json, positions.json (or the older
+// map-views.json) and config.json's onAway onto the feed, once
+// (feed-import.json says it was done). A file that can't be read now stops
+// it, and the next start tries again; a broken projects.json is set aside
+// (filestore), said loudly in the log and in feed-import.json, and the
+// rest come in. What the feed has already stays: Migrate only adds (and
+// puts back map tiles the map placed by itself).
 func (m *RecordsModule) migrate(configOnAway func() string) {
 	if _, err := os.Stat(paths.FeedImport()); err == nil {
 		return
@@ -209,13 +300,18 @@ func (m *RecordsModule) migrate(configOnAway func() string) {
 	var projectsFile struct {
 		Projects []project.Project `json:"projects"`
 	}
-	if err := readOld(paths.Projects(), &projectsFile); err != nil {
+	aside, err := readOld(paths.Projects(), &projectsFile)
+	if err != nil {
 		log.Printf("projects, links and the map stay off the shared feed until the next start: %v", err)
 		return
 	}
+	if aside != "" {
+		log.Printf("WARNING: projects.json is broken and none of its projects went onto the shared feed; it is kept as %s. Fix that file, put it back as projects.json and remove %s: the next start brings it in (nothing is added twice)",
+			aside, filepath.Base(paths.FeedImport()))
+	}
 	for _, p := range projectsFile.Projects {
 		if p.ID == "" { // kept by a version before ids
-			p.ID = projectsvc.NewID()
+			p.ID = legacyID(p.Name)
 		}
 		in.Projects = append(in.Projects, p)
 	}
@@ -233,6 +329,7 @@ func (m *RecordsModule) migrate(configOnAway func() string) {
 	raw, err = os.ReadFile(paths.Positions())
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
+		in.Positions = oldViews()
 	case err != nil:
 		log.Printf("projects, links and the map stay off the shared feed until the next start: %v", err)
 		return
@@ -252,7 +349,7 @@ func (m *RecordsModule) migrate(configOnAway func() string) {
 		log.Printf("projects, links and the map stay off the shared feed until the next start: %v", err)
 		return
 	}
-	if err := filestore.WriteJSON(paths.FeedImport(), feedImport{Version: 1, At: time.Now().UTC(), Machine: m.Name, Imported: out}); err != nil {
+	if err := filestore.WriteJSON(paths.FeedImport(), feedImport{Version: 1, At: time.Now().UTC(), Machine: m.Name, Imported: out, SetAside: aside}); err != nil {
 		log.Printf("the shared feed: %s not written, the files will be brought in again (nothing is added twice): %v", filepath.Base(paths.FeedImport()), err)
 	}
 	log.Printf("the shared feed: brought in %d projects (%d joined one of the same name), %d links, %d map spots; the old files stay as they were",
@@ -263,13 +360,42 @@ func (m *RecordsModule) migrate(configOnAway func() string) {
 }
 
 // readOld reads a JSON file kept before the feed: none is no error, nor
-// is a broken one (set aside, filestore says so in the log); one that
-// can't be read now is.
-func readOld(path string, v any) error {
-	err := filestore.ReadJSONKeep(path, v)
+// is a broken one (set aside: where it is now is aside); one that can't
+// be read now is.
+func readOld(path string, v any) (aside string, err error) {
+	err = filestore.ReadJSONKeep(path, v)
 	var bad *filestore.BadError
-	if err == nil || errors.Is(err, fs.ErrNotExist) || errors.As(err, &bad) {
+	switch {
+	case err == nil || errors.Is(err, fs.ErrNotExist):
+		return "", nil
+	case errors.As(err, &bad):
+		if bad.Aside == "" {
+			return path, nil
+		}
+		return bad.Aside, nil
+	}
+	return "", err
+}
+
+// legacyID is the id of a project kept by a version before ids: from its
+// name, so an import tried again, or the same project brought in on two
+// machines, gives the same id.
+func legacyID(name string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(name))))
+	return "p" + hex.EncodeToString(sum[:4])
+}
+
+// oldViews is map-views.json, the map's older file, in positions.json's
+// shape; nil when there is none or it can't be used.
+func oldViews() []byte {
+	raw, err := os.ReadFile(paths.MapViews())
+	if err != nil {
 		return nil
 	}
-	return err
+	doc, err := agentmap.ViewsAsPositions(raw, filepath.Base(paths.MapViews()))
+	if err != nil {
+		log.Printf("map-views.json isn't brought onto the shared feed (it stays as it is): %v", err)
+		return nil
+	}
+	return doc
 }

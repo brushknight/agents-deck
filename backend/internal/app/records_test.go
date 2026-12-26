@@ -3,10 +3,15 @@ package app
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/domain/links"
+	"github.com/brushknight/agents-deck/backend/internal/domain/project"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/feeddb"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/admin"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 )
 
@@ -19,8 +24,10 @@ func TestMigrateOnceKeepsTheFiles(t *testing.T) {
 	if err := paths.Ensure(); err != nil {
 		t.Fatal(err)
 	}
+	shop, blog := t.TempDir(), t.TempDir() // folders on this computer
+	q := func(s string) string { b, _ := json.Marshal(s); return string(b) }
 	old := map[string]string{
-		paths.Projects():  `{"projects": [{"id": "p00000001", "name": "shop", "folders": ["/src/shop"], "folder": "/src/shop"}, {"name": "blog", "folder": "/src/blog"}]}`,
+		paths.Projects():  `{"projects": [{"id": "p00000001", "name": "shop", "folders": [` + q(shop) + `], "folder": ` + q(shop) + `}, {"name": "blog", "folder": ` + q(blog) + `}]}`,
 		paths.Links():     `{"version": 1, "links": [["k3f9a2", "m7q2xd"]]}`,
 		paths.Positions(): `{"version": 1, "zoom": 1, "center": {"x": 0, "y": 0}, "agents": {"k3f9a2": {"x": 12, "y": 12}}}`,
 	}
@@ -42,7 +49,7 @@ func TestMigrateOnceKeepsTheFiles(t *testing.T) {
 	}
 	m := start()
 	list := m.Projects.List()
-	if len(list) != 2 || list[0].ID != "p00000001" || list[1].Name != "blog" || !slices.Equal(list[1].Folders, []string{"/src/blog"}) {
+	if len(list) != 2 || list[0].ID != "p00000001" || list[1].Name != "blog" || list[1].ID != legacyID("Blog ") || !slices.Equal(list[1].Folders, []string{blog}) {
 		t.Fatalf("projects on the feed: %+v", list)
 	}
 	if ps, _ := m.Feed.Members("link", "pairs"); !slices.Equal(ps, []string{"k3f9a2@studio m7q2xd@studio"}) {
@@ -102,5 +109,106 @@ func TestDemoHasNoFeed(t *testing.T) {
 	}
 	if _, err := os.Stat(paths.Data() + "/feed.db"); !os.IsNotExist(err) {
 		t.Fatalf("a demo deck made feed.db: %v", err)
+	}
+}
+
+// The machine's name is kept from its first start with the feed: a host
+// name that changes by itself (studio to studio-2) doesn't rename it; a
+// name set in config.json does.
+func TestMachineNameIsPinned(t *testing.T) {
+	pin := t.TempDir() + "/machine.json"
+	if got := pinName("", "studio.local", pin); got != "studio" {
+		t.Fatalf("first start: %q", got)
+	}
+	if got := pinName("", "studio-2.local", pin); got != "studio" {
+		t.Fatalf("after the host name changed: %q, want studio", got)
+	}
+	if got := pinName("attic", "studio-2.local", pin); got != "attic" {
+		t.Fatalf("set in config.json: %q", got)
+	}
+	if got := pinName("", "studio-2.local", pin); got != "attic" {
+		t.Fatalf("after config.json's name went: %q, want attic", got)
+	}
+}
+
+// When feed.db can't be opened after the records went onto it, the deck
+// shows the old files but changes none of them, and says why.
+func TestFeedThatWontOpenRefusesChanges(t *testing.T) {
+	t.Setenv("AGENTSTERM_HOME", t.TempDir())
+	if err := paths.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	links0 := `{"version": 1, "links": [["k3f9a2", "m7q2xd"]]}`
+	for path, body := range map[string]string{paths.Links(): links0, paths.FeedImport(): `{"version": 1}`} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(paths.Data(), feeddb.File), 0o700); err != nil { // not a database
+		t.Fatal(err)
+	}
+	m := NewRecordsModule(RecordsDeps{MachineName: "studio"})
+	if m.Feed != nil || m.Problem == "" {
+		t.Fatalf("feed %v, problem %q", m.Feed, m.Problem)
+	}
+	b := m.openLinks()
+	if got := b.All(); !slices.Equal(got, []links.Pair{{"k3f9a2", "m7q2xd"}}) {
+		t.Fatalf("links shown: %v", got)
+	}
+	if _, err := b.Link("k3f9a2", "z1"); err == nil {
+		t.Fatal("a link was made while the feed can't be opened")
+	}
+	if got, _ := os.ReadFile(paths.Links()); string(got) != links0 {
+		t.Errorf("links.json written: %s", got)
+	}
+	if err := m.openPositions().Apply(agentmap.Move{Nodes: map[string]agentmap.Point{"k3f9a2": {X: 10}}}, nil); err == nil {
+		t.Error("a tile was moved while the feed can't be opened")
+	}
+	if _, err := os.Stat(paths.Positions()); !os.IsNotExist(err) {
+		t.Errorf("positions.json written: %v", err)
+	}
+	adm := &admin.Admin{DataDir: paths.Data()}
+	m.admin(adm)
+	if adm.FeedProblem != m.Problem || adm.ProjectStore != nil {
+		t.Fatalf("admin: problem %q, store %v", adm.FeedProblem, adm.ProjectStore)
+	}
+	if _, err := adm.MCPProjects().Add(project.Project{Name: "shop", Folders: []string{t.TempDir()}}); err == nil {
+		t.Error("a project was added while the feed can't be opened")
+	}
+	if _, err := os.Stat(paths.Projects()); !os.IsNotExist(err) {
+		t.Errorf("projects.json written: %v", err)
+	}
+}
+
+// Without positions.json, map-views.json (the map's older file) comes in;
+// a broken projects.json is named in feed-import.json.
+func TestMigrateOlderMapAndBrokenProjects(t *testing.T) {
+	t.Setenv("AGENTSTERM_HOME", t.TempDir())
+	if err := paths.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	for path, body := range map[string]string{
+		paths.MapViews(): `{"views": {"Desk": {"zoom": 2, "center": {"x": 5, "y": 5}, "nodes": {"k3f9a2": {"x": 40, "y": 80, "hand": true}}}}}`,
+		paths.Projects(): `{"projects": [`,
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := NewRecordsModule(RecordsDeps{MachineName: "studio"})
+	t.Cleanup(m.close)
+	pos := m.openPositions()
+	m.openLinks()
+	m.migrate(nil)
+	if s := pos.Spots()["k3f9a2"]; s.X != 40 || !s.Hand {
+		t.Fatalf("spot from map-views.json: %+v", s)
+	}
+	var marker feedImport
+	raw, _ := os.ReadFile(paths.FeedImport())
+	if json.Unmarshal(raw, &marker) != nil || marker.SetAside == "" {
+		t.Fatalf("feed-import.json doesn't name the broken projects.json: %s", raw)
+	}
+	if _, err := os.Stat(marker.SetAside); err != nil {
+		t.Fatalf("set aside as %s: %v", marker.SetAside, err)
 	}
 }

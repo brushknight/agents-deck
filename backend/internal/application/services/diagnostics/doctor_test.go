@@ -261,3 +261,15 @@ func TestDoctorClockSkew(t *testing.T) {
 		t.Errorf("clocks agree, yet:\n%s", got)
 	}
 }
+
+func TestDoctorFeedProblem(t *testing.T) {
+	h := host()
+	h.FeedProblem = func() string { return "the shared feed (feed.db) can't be opened: made-up error" }
+	if got := check(t, h); !strings.Contains(got, "shared feed: the shared feed (feed.db) can't be opened: made-up error / fix: restart agentctl") {
+		t.Errorf("got:\n%s", got)
+	}
+	h.FeedProblem = func() string { return "" }
+	if got := check(t, h); strings.Contains(got, "shared feed:") {
+		t.Errorf("the feed opened, yet:\n%s", got)
+	}
+}

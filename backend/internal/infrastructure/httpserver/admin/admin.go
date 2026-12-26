@@ -155,6 +155,10 @@ type Admin struct {
 	// Workspace keeps the workspace settings on the shared feed; nil:
 	// config.json keeps them.
 	Workspace settingssvc.Workspace
+	// FeedProblem: the shared feed can't be opened after the records went
+	// onto it (feedProblem in GET /admin/v1/system). The project list is
+	// then read from projects.json, and every change to it refused.
+	FeedProblem string
 	// Prompts is the bus agents' prompts go in on (server.Commands): a
 	// project start's first prompt goes in there, as POST
 	// /v1/agents/{id}/prompt with "mode": "queue". nil: none is sent.
