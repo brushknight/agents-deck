@@ -34,6 +34,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/results"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
@@ -224,6 +225,7 @@ func (m *Manager) ServeIndex(w http.ResponseWriter, r *http.Request, from device
 			log.Printf("node: %s sent a record for %s, an agent of this machine: ignored", from.Name, a.ID)
 			continue
 		}
+		a.Results = keptLinks(a.Results) // a screen opens them: links only
 		set.Agents[a.ID] = a
 	}
 	for _, id := range p.Removed {
@@ -391,4 +393,16 @@ func (m *Manager) RemoteOwner(id string) (machine, localID string, ok bool) {
 		}
 	}
 	return "", "", false
+}
+
+// keptLinks is the result links another machine sent for one of its
+// agents that a screen may open (results.Link), at most results.MaxLinks.
+func keptLinks(in []string) []string {
+	var out []string
+	for _, l := range in {
+		if results.Link(l) && len(out) < results.MaxLinks {
+			out = append(out, l)
+		}
+	}
+	return out
 }

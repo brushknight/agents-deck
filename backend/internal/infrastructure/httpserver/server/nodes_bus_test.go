@@ -429,6 +429,9 @@ func TestEveryAgentCallHasItsHandler(t *testing.T) {
 	onBus := map[string]bool{}
 	for _, m := range s.Commands().Messages() {
 		method, pattern, _ := strings.Cut(m.Name(), " ")
+		if resultRoutes[strings.TrimPrefix(pattern, "/v1/agents/{id}/")] {
+			continue // read by the results service, never run as another machine's call
+		}
 		if strings.HasPrefix(pattern, "/v1/agents/{id}/") || machinerule.DeckCall(method, pattern) {
 			onBus[m.Name()] = true
 			if httpserver.AgentCalls[m.Name()] == nil {

@@ -33,6 +33,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+	resultsport "github.com/brushknight/agents-deck/backend/internal/application/ports/out/results"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
@@ -60,6 +61,10 @@ type outboxes struct {
 	// the machine service checks it with the scope of who asked there, and
 	// the API's route for it runs it. nil refuses.
 	Exec func(from devices.Device, c machines.Call) (int, []byte)
+	// ReadResults answers a read of one of this machine's agents' results
+	// that another machine (from: its device) sent (POST /node/v1/results):
+	// the status and JSON body. nil refuses.
+	ReadResults func(ctx context.Context, from devices.Device, r resultsport.Request) (int, []byte)
 }
 
 func (m *Manager) outboxDir(name string) string { return filepath.Join(m.Dir, "outbox", name) }

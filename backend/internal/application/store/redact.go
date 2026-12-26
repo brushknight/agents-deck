@@ -4,6 +4,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/redact"
+	"github.com/brushknight/agents-deck/backend/internal/domain/results"
 )
 
 // scrub takes secrets and local paths out of the agent text the deck shows
@@ -23,6 +24,15 @@ func (s *Store) scrub(e *sessions.Entry) {
 	a.LastPrompt = redact.String(model.PromptFileNames(s.Telegram, a.LastPrompt))
 	a.LastAnswer = redact.String(a.LastAnswer)
 	a.AITitle = redact.String(a.AITitle)
+	if len(a.Results) > 0 { // a new slice, never a write to the watcher's
+		var kept []string
+		for _, l := range a.Results {
+			if results.Link(l) && redact.String(l) == l && len(kept) < results.MaxLinks {
+				kept = append(kept, l)
+			}
+		}
+		a.Results = kept
+	}
 	// The activity and the error are pointers a watcher may still hold and
 	// read: a redacted one is a new value, never a write to theirs.
 	if a.Activity != nil {

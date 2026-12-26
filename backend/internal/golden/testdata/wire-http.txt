@@ -11,6 +11,24 @@ local GET /v1/agents/k3f9a2/queue
   Content-Length: the body's
   Content-Type: application/json
   body: {"queue":[]}
+local GET /v1/agents/k3f9a2/result
+  -> 501
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"this deck reads no agent folders"}
+local GET /v1/agents/k3f9a2/result/diff
+  -> 501
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"this deck reads no agent folders"}
+local GET /v1/agents/k3f9a2/result/file?path=notes.md
+  -> 501
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"error":"this deck reads no agent folders"}
 local GET /v1/hats
   -> 200
   Agents-Deck-Version: 0.0.0-golden
@@ -1085,6 +1103,38 @@ net:desk-viewer GET /v1/agents/k3f9a2/queue
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   body: {"queue":[]}
+net:desk-viewer GET /v1/agents/k3f9a2/result
+  -> 501
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this deck reads no agent folders"}
+net:desk-viewer GET /v1/agents/k3f9a2/result/diff
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  audit   {"device":"desk-viewer","action":"GET /v1/agents/k3f9a2/result/diff","status":403,"detail":"refused: view, needs act"}
+net:desk-viewer GET /v1/agents/k3f9a2/result/file?path=notes.md
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs act: agentctl devices scope desk-viewer act"}
+  audit   {"device":"desk-viewer","action":"GET /v1/agents/k3f9a2/result/file","status":403,"detail":"refused: view, needs act"}
 net:desk-viewer GET /v1/hats
   -> 200
   Cache-Control: no-store
@@ -2775,6 +2825,36 @@ net:desk-panel GET /v1/agents/k3f9a2/queue
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   body: {"queue":[]}
+net:desk-panel GET /v1/agents/k3f9a2/result
+  -> 501
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this deck reads no agent folders"}
+net:desk-panel GET /v1/agents/k3f9a2/result/diff
+  -> 501
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this deck reads no agent folders"}
+net:desk-panel GET /v1/agents/k3f9a2/result/file?path=notes.md
+  -> 501
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this deck reads no agent folders"}
 net:desk-panel GET /v1/hats
   -> 200
   Cache-Control: no-store
@@ -4433,6 +4513,36 @@ net:desk-boss GET /v1/agents/k3f9a2/queue
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   body: {"queue":[]}
+net:desk-boss GET /v1/agents/k3f9a2/result
+  -> 501
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this deck reads no agent folders"}
+net:desk-boss GET /v1/agents/k3f9a2/result/diff
+  -> 501
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this deck reads no agent folders"}
+net:desk-boss GET /v1/agents/k3f9a2/result/file?path=notes.md
+  -> 501
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this deck reads no agent folders"}
 net:desk-boss GET /v1/hats
   -> 200
   Cache-Control: no-store
@@ -6248,6 +6358,36 @@ web GET /v1/agents/k3f9a2/queue
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   body: {"queue":[]}
+web GET /v1/agents/k3f9a2/result
+  -> 501
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this deck reads no agent folders"}
+web GET /v1/agents/k3f9a2/result/diff
+  -> 501
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this deck reads no agent folders"}
+web GET /v1/agents/k3f9a2/result/file?path=notes.md
+  -> 501
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"this deck reads no agent folders"}
 web GET /v1/hats
   -> 200
   Cache-Control: no-store

@@ -55,6 +55,7 @@ var notRouted = map[string]string{
 	"list_queue":          "a read: GET /v1/agents/{id}/queue, no line (routed only for another machine's agent)",
 	"get_hierarchy":       "a read: the links, no line",
 	"list_projects":       "a read: the project book, no line",
+	"get_result":          "a read: the results queries; a diff or file read has the results service's line",
 	"start_agent":         "its own MCP line (C05)",
 	"restart_agent":       "its own MCP line (C05)",
 	"restart_idle_agents": "its own MCP line (C05)",
@@ -593,7 +594,8 @@ func TestForwardLineWhenTheMachineIsAway(t *testing.T) {
 }
 
 // Every call the API takes for an agent can go to another machine, and
-// nothing else can.
+// nothing else can. The results reads go there too, over their own route
+// (resultRoutes), not as calls.
 func TestAgentCallsAreTheRoutes(t *testing.T) {
 	s, _ := newTestServer()
 	n := 0
@@ -604,6 +606,12 @@ func TestAgentCallsAreTheRoutes(t *testing.T) {
 			continue
 		}
 		n++
+		if resultRoutes[rest] {
+			if agentCall(rest) {
+				t.Errorf("%s is forwarded as a call: the results service reads it", m.Name())
+			}
+			continue
+		}
 		if !agentCall(strings.ReplaceAll(rest, "{qid}", "qzzzzzz")) {
 			t.Errorf("%s doesn't go to another machine", m.Name())
 		}
