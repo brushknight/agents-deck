@@ -1,6 +1,8 @@
-// Machines, Invite a machine (pages/MachinesPage.js): when the service can't
-// make a code (a 500, a name kept for the deck), the page says why and
-// waits for New code; it asks once, not again on every redraw.
+// Machines, Invite a machine (pages/MachinesPage.js): a new code cancels
+// any made before (here, another tab, agentctl machines invite), so opening
+// the page makes none; only Make a code does. When the service can't make
+// one (a 500, a name kept for the deck), the page says why and asks again
+// only on another press, never on a redraw.
 //
 // A small stand-in for the DOM, and fetch answering every invite with an
 // error. Plain Node, no packages: node --test clients/web/unit/*.test.mjs
@@ -34,7 +36,7 @@ const texts = (el) => [el.textContent, ...el.children.flatMap((c) => texts(c))].
 const find = (el, fn) => (fn(el) ? el : el.children.map((c) => find(c, fn)).find(Boolean));
 const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test('Invite a machine: a code that can\'t be made is asked for once, then on New code', async () => {
+test('Invite a machine: opening the page makes no code; a press makes one, and a failure isn\'t retried', async () => {
   const el = new El('div');
   const page = MachinesPage({ el });
   const props = {
@@ -43,16 +45,24 @@ test('Invite a machine: a code that can\'t be made is asked for once, then on Ne
     redraw: (force) => page.update({ ...props, force }),
   };
   page.update(props);
-  await tick(200);
+  await tick(50);
+  page.leave();
+  page.update({ ...props, arg: '' });
+  page.update({ ...props, force: true });
+  await tick(50);
+  assert.equal(posts, 0, 'opening the page twice made a code');
+  assert.match(texts(el), /Make a code/);
+
+  const make = () => find(el, (x) => x.tagName === 'BUTTON' && x.attrs['data-k'] === 'mn-new');
+  make().on.click({ currentTarget: make() });
+  await tick(100);
   assert.equal(posts, 1);
   assert.match(texts(el), /No code made/);
   assert.match(texts(el), /kept for the deck itself/);
   page.update({ ...props, force: true });
   await tick(50);
-  assert.equal(posts, 1, 'a redraw asks again');
-  const again = find(el, (x) => x.tagName === 'BUTTON' && x.attrs['data-k'] === 'mn-new');
-  assert.ok(again, 'no New code button');
-  again.on.click({ currentTarget: again });
+  assert.equal(posts, 1, 'a redraw asked again');
+  make().on.click({ currentTarget: make() });
   await tick(50);
   assert.equal(posts, 2);
 });

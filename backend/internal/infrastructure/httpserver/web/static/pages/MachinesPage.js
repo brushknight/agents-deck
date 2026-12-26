@@ -1,8 +1,9 @@
 // MachinesPage: the workspace's machines (#machines): every machine with
 // its letter and colour (the service's), its version, how many agents and
 // which accounts they run in, and whether it can be reached; Invite a
-// machine (#machines/invite: a one-time code and the line to run on the
-// new machine); Join a workspace (#machines/join: the address and the code
+// machine (#machines/invite: a one-time code, made only when you ask, since
+// a new code cancels any made before, and the line to run on the new
+// machine; the page keeps its code while it is good); Join a workspace (#machines/join: the address and the code
 // are checked as you type, and Join turns on only once the other machine's
 // fingerprint matches the code); and what Home does when a machine is out
 // of reach. Without a network listener it says why.
@@ -49,8 +50,9 @@ export function MachinesPage({ el }) {
   let p = {};
   let invite = null; // the code made for Invite a machine: { code, expires, port, fingerprint }
   let inviting = false;
-  // inviteError: why the last code couldn't be made. The page makes one by
-  // itself only the first time; after a failure it waits for New code.
+  // inviteError: why the last code couldn't be made. The page never makes a
+  // code by itself: a new code cancels the one out there (made here, in
+  // another tab or with agentctl machines invite), so only a press does.
   let inviteError = '';
   let tick = 0; // the code's countdown
   // Join a workspace: what is typed, and the check of it.
@@ -145,30 +147,35 @@ export function MachinesPage({ el }) {
 
   const left = () => (invite ? Math.round((Date.parse(invite.expires) - Date.now()) / 1000) : 0);
   const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  let tickOn = false;
+  function stopTick() { clearInterval(tick); tickOn = false; }
   function countdown() {
-    clearInterval(tick);
+    stopTick();
+    tickOn = true;
     tick = setInterval(() => {
       const t = el.querySelector('[data-mn-left]');
-      if (!t || !t.isConnected) { clearInterval(tick); return; }
-      if (left() <= 0) { clearInterval(tick); p.redraw(true); return; }
+      if (!t || !t.isConnected) { stopTick(); return; }
+      if (left() <= 0) { stopTick(); p.redraw(true); return; }
       t.textContent = mmss(left());
     }, 1000);
   }
 
   function invitePart() {
-    if (!invite && !inviting && !inviteError) newCode(null);
+    const make = (text, cls = 'p') => btn(text, (e) => newCode(e.currentTarget), cls, { 'data-k': 'mn-new' });
+    const cancels = 'A code works once, for 5 minutes. Making one cancels any code made before it, here, in another window or with agentctl machines invite.';
     const parts = [];
-    if (!invite && inviteError && !inviting) {
-      parts.push(blk([row('No code made', inviteError, btn('New code', (e) => newCode(e.currentTarget), 'p', { 'data-k': 'mn-new' }), { cls: 'err' })]));
-    } else if (!invite) parts.push(blk([row('One-time code', 'Making one…', null)]));
-    else if (left() <= 0) {
-      parts.push(blk([row('This code has run out', 'A code works for 5 minutes, once. Make a new one.', btn('New code', (e) => newCode(e.currentTarget), 'p', { 'data-k': 'mn-new' }))]));
-    } else {
+    if (inviting) parts.push(blk([row('One-time code', 'Making one…', null)]));
+    else if (!invite && inviteError) parts.push(blk([row('No code made', inviteError, make('Make a code'), { cls: 'err' })]));
+    else if (!invite) parts.push(blk([row('One-time code', cancels, make('Make a code'))]));
+    else if (left() <= 0) parts.push(blk([row('This code has run out', cancels, make('Make a code'))]));
+    else {
+      if (!tickOn) queueMicrotask(countdown); // back on the page: its code still counts down
       parts.push(blk([row('One-time code', null,
-        [CopyButton({ onCopy: () => p.copy(invite.code), cls: '', attrs: { 'data-k': 'mn-copy' }, label: 'Copy the code' }).el, btn('New code', (e) => newCode(e.currentTarget), '', { 'data-k': 'mn-new' })],
+        [CopyButton({ onCopy: () => p.copy(invite.code), cls: '', attrs: { 'data-k': 'mn-copy' }, label: 'Copy the code' }).el,
+          btn('New code', (e) => newCode(e.currentTarget), '', { 'data-k': 'mn-new', title: 'Makes another code: this one stops working' })],
         { below: [h('span', { class: 'mncode mono' }, invite.code),
-          h('span', { class: 'txt dim' }, 'works once · a new code cancels this one · carries this machine\'s fingerprint, so the new machine can check it joins this one · ',
-            h('b', { class: 'mnwarn', 'data-mn-left': '' }, mmss(left())), ' left')] })]));
+          h('span', { class: 'txt dim' }, 'works once · carries this machine\'s fingerprint, so the new machine can check it joins this one · ',
+            h('b', { class: 'mnwarn', 'data-mn-left': '' }, mmss(left())), ' left · New code makes this one stop working')] })]));
       const line = `agentctl machines join <this machine's address>:${invite.port || '7341'} ${invite.code}`;
       parts.push(Terminal({ bar: 'On the new machine', lines: [prompt(line)], foot: [CopyButton({ onCopy: () => p.copy(line), label: 'Copy the line' }).el] }).el);
       parts.push(h('p', { class: 'txt dim' }, 'Or open Machines there, choose Join a workspace, and type this machine\'s address and the code.'));
@@ -271,15 +278,15 @@ export function MachinesPage({ el }) {
 
   function update(props) {
     p = props;
-    if (p.arg !== 'invite' && (invite || inviteError)) { invite = null; inviteError = ''; clearInterval(tick); } // a new code each time
+    if (p.arg !== 'invite') { inviteError = ''; stopTick(); } // the code stays while it is good
     swap(el, build, props.force);
   }
 
-  // leave: the page closed: its code and forms go (a new code next time).
+  // leave: the page closed: its forms go; its code stays while it is good
+  // (making another would cancel it).
   function leave() {
-    clearInterval(tick);
+    stopTick();
     clearTimeout(checkTimer);
-    invite = null;
     inviteError = '';
     join = { address: join.joined ? '' : join.address, code: '', check: null, error: '', joined: null };
     checkRow = null; joinBtn = null;
