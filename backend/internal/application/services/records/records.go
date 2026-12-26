@@ -42,8 +42,9 @@ type Feed interface {
 	Get(collection, key string, out any) (bool, error)
 	List(collection string) (map[string]json.RawMessage, error)
 	Members(collection, key string) ([]string, error)
+	MembersBy(collection, key string) ([]feed.Member, error)
 	OnChange(fn func(collections []string))
-	OnReset(fn func() (after func()))
+	OnReset(fn func(reason feed.ResetReason) (after func()))
 }
 
 // IDs turns agent ids between this machine's view and the workspace's.
@@ -73,6 +74,22 @@ func (m MachineIDs) tags() map[string]string {
 		return nil
 	}
 	return m.Tags()
+}
+
+// Fixed is m with the tags as they are now, so ids read or written in one
+// go are turned with one view of the machines, even while they change.
+func (m MachineIDs) Fixed() IDs {
+	tags := m.tags()
+	return MachineIDs{Me: m.Me, Tags: func() map[string]string { return tags }}
+}
+
+// fixed is ids with one view of the machines (MachineIDs.Fixed), for one
+// load or save.
+func fixed(ids IDs) IDs {
+	if f, ok := ids.(interface{ Fixed() IDs }); ok {
+		return f.Fixed()
+	}
+	return ids
 }
 
 // Global: k3f9a2 is k3f9a2@<Me>; k3f9a2@s is k3f9a2@<the machine tagged s>.
@@ -159,19 +176,28 @@ func (w *Watch) changed(collections []string) {
 }
 
 // carry keeps this machine's own part of the records across a reset of
-// the feed (it joins a workspace, leaves one or is removed from one): the
-// projects with a folder on this machine (with those folders, the name,
-// tool, account, hat and tags), and the links and map spots between its
-// own agents. Read before the reset, brought back after it (Migrate), so
-// in a workspace joined they meet its records and a project with the same
+// the feed when it leaves a workspace or is removed from one: the projects
+// with a folder on this machine (with those folders, the name, tool,
+// account, hat, tags and the ids that became the project, so agents set
+// to them keep it), and the links and map spots between its own agents.
+// Read before the reset, brought back after it (Migrate), so in a
+// workspace joined later they meet its records and a project with the same
 // name joins the one there. The rest (other machines' folders, workspace
 // settings) belongs to the workspace left, and goes with it.
-func (w *Watch) carry() func() {
+//
+// Nothing is carried across a stale copy (feed.ResetStale: the workspace
+// stopped taking it): what it holds may be what the others deleted since,
+// and carrying it would bring that back. The workspace's copy comes back
+// from the other machines instead.
+func (w *Watch) carry(reason feed.ResetReason) func() {
+	if reason != feed.ResetLeft && reason != feed.ResetRemoved {
+		return nil
+	}
 	var in Legacy
 	if w.projects != nil {
-		for _, q := range w.projects.List() {
+		for _, q := range w.projects.List() { // this machine's own folders only (see Projects)
 			if len(q.Folders) > 0 {
-				q.Elsewhere, q.Aliases = nil, nil
+				q.Elsewhere = nil
 				in.Projects = append(in.Projects, q)
 			}
 		}

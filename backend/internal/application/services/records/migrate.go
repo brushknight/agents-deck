@@ -72,8 +72,8 @@ func Migrate(p *Projects, l *Links, pos *Positions, s *Settings, in Legacy) (Imp
 	return out, nil
 }
 
-// Import adds projects kept before the feed (projects.json), with this
-// machine's folders:
+// Import adds projects kept before the feed (projects.json), or carried
+// across a reset (Watch), with this machine's folders:
 //
 //   - one whose id is on the feed already (imported before) gets the
 //     folders it lacks;
@@ -82,7 +82,9 @@ func Migrate(p *Projects, l *Links, pos *Positions, s *Settings, in Legacy) (Imp
 //     in that project;
 //   - any other is added with its id, after the projects there.
 //
-// A tool, account or hat the project on the feed lacks is taken. It says
+// A project's Aliases (ids that became it before a reset) become aliases
+// of the project it ends up as, so agents set to them stay in it. A tool,
+// account or hat the project on the feed lacks is taken. It says
 // how many projects it added and merged, and how many folders it added to
 // projects already there.
 func (p *Projects) Import(list []project.Project) (added, merged, folders int, err error) {
@@ -127,16 +129,18 @@ func (p *Projects) Import(list []project.Project) (added, merged, folders int, e
 			ops = append(ops, p.create(q, latest)...)
 			r := &rec{id: q.ID, name: q.Name, tool: q.Tool, account: q.Account, hat: q.Hat, made: latest, tags: q.Tags}
 			for _, f := range q.Folders {
-				r.folders = append(r.folders, folderElem(p.me, f))
+				r.folders = append(r.folders, feed.Member{Elem: folderElem(p.me, f), By: []string{p.me}})
 			}
 			st.recs[q.ID] = r
 			byName[strings.ToLower(q.Name)] = r
+			ops = append(ops, p.keepAliases(st, q, r)...)
 			added++
 			continue
 		}
+		ops = append(ops, p.keepAliases(st, q, target)...)
 		for _, f := range q.Folders {
-			if e := folderElem(p.me, f); !slices.Contains(target.folders, e) {
-				target.folders = append(target.folders, e)
+			if e := folderElem(p.me, f); !has(target.folders, e) {
+				target.folders = append(target.folders, feed.Member{Elem: e, By: []string{p.me}})
 				ops = append(ops, feed.AddOp(CollProjects, projectKey(target.id, "folders"), e))
 				folders++
 			}
@@ -166,4 +170,19 @@ func (p *Projects) Import(list []project.Project) (added, merged, folders int, e
 	}
 	p.invalidate()
 	return added, merged, folders, nil
+}
+
+// keepAliases is the alias registers that make q's aliases (and q's own
+// id, when it joined another project) lead to r: none for an id that is a
+// project itself, or leads to r already.
+func (p *Projects) keepAliases(st state, q project.Project, r *rec) []feed.Op {
+	var ops []feed.Op
+	for _, a := range q.Aliases {
+		if a == "" || a == r.id || strings.ContainsAny(a, "/:") || st.recs[a] != nil || st.resolve(a) == r.id {
+			continue
+		}
+		st.aliases[a] = r.id
+		ops = append(ops, feed.PutOp(CollProjects, "alias/"+a, r.id))
+	}
+	return ops
 }

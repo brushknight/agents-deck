@@ -24,6 +24,11 @@ type Links struct {
 	// base is the set as the book last read or wrote it, in workspace
 	// ids. Read and written under the book's lock (its save and Reload).
 	base []links.Pair
+	// shown is the ids the book was last loaded with (one view of the
+	// machines, MachineIDs.Fixed): a save turns the book's links back with
+	// the same view, so a machine met in between doesn't make its links
+	// look removed. Under the book's lock too.
+	shown IDs
 }
 
 // OpenLinks is a book of the links on f, its ids turned by ids. The book
@@ -37,9 +42,9 @@ func OpenLinks(f Feed, ids IDs) (*links.Book, *Links, error) {
 
 // globalPair is a link in workspace ids, the smaller first; false when an
 // end can't be turned.
-func (l *Links) globalPair(p links.Pair) (links.Pair, bool) {
-	a, ok1 := l.ids.Global(p[0])
-	b, ok2 := l.ids.Global(p[1])
+func globalPair(ids IDs, p links.Pair) (links.Pair, bool) {
+	a, ok1 := ids.Global(p[0])
+	b, ok2 := ids.Global(p[1])
 	if !ok1 || !ok2 || a == b {
 		return links.Pair{}, false
 	}
@@ -57,6 +62,8 @@ func (l *Links) load() ([]links.Pair, error) {
 		return nil, err
 	}
 	l.base = l.base[:0]
+	ids := fixed(l.ids)
+	l.shown = ids
 	var local []links.Pair
 	for _, e := range elems {
 		a, b, ok := strings.Cut(e, " ")
@@ -64,8 +71,8 @@ func (l *Links) load() ([]links.Pair, error) {
 			continue
 		}
 		l.base = append(l.base, links.Pair{a, b})
-		la, ok1 := l.ids.Local(a)
-		lb, ok2 := l.ids.Local(b)
+		la, ok1 := ids.Local(a)
+		lb, ok2 := ids.Local(b)
 		if ok1 && ok2 {
 			if p, err := links.NewPair(la, lb); err == nil {
 				local = append(local, p)
@@ -83,15 +90,19 @@ func (l *Links) save(raw []byte) error {
 	if err != nil {
 		return err
 	}
+	ids := l.shown
+	if ids == nil {
+		ids = fixed(l.ids)
+	}
 	var next []links.Pair
 	for _, p := range ps {
-		if g, ok := l.globalPair(p); ok && !slices.Contains(next, g) {
+		if g, ok := globalPair(ids, p); ok && !slices.Contains(next, g) {
 			next = append(next, g)
 		}
 	}
 	for _, b := range l.base {
-		_, ok1 := l.ids.Local(b[0])
-		_, ok2 := l.ids.Local(b[1])
+		_, ok1 := ids.Local(b[0])
+		_, ok2 := ids.Local(b[1])
 		if (!ok1 || !ok2) && !slices.Contains(next, b) { // not in the book: not removed from it either
 			next = append(next, b)
 		}
@@ -126,9 +137,10 @@ func (l *Links) Import(pairs []links.Pair) (added, skipped int, err error) {
 	if err != nil {
 		return 0, 0, err
 	}
+	ids := fixed(l.ids)
 	var ops []feed.Op
 	for _, p := range pairs {
-		g, ok := l.globalPair(p)
+		g, ok := globalPair(ids, p)
 		if !ok {
 			skipped++
 			continue

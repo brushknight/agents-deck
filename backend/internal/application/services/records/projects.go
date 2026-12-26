@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"log"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -37,10 +38,21 @@ import (
 // on every machine. The one made first (then the lower id) stays, the
 // other's id becomes its alias: its folders and tags count as the
 // project's, and an agent set to the old id is in the project.
+//
+// What another machine wrote is read with care, since agents start in a
+// project's folders: a folder counts only when the machine it is on added
+// it (`<me>:` elements another machine added are left out), this
+// machine's own only while it is a full path to a folder on this computer
+// (IsDir), and at most project.MaxFolders of each machine's and
+// project.MaxTags valid tags count; the rest stays on the feed, unseen.
 type Projects struct {
 	feed Feed
 	me   string
 	now  func() time.Time
+
+	// IsDir says whether a full path is a folder on this computer; nil:
+	// any full path counts. Set it before the list is used.
+	IsDir func(path string) bool
 
 	mu sync.Mutex // one edit at a time
 
@@ -63,8 +75,9 @@ type rec struct {
 	id, name, tool, account string
 	hat                     *project.Hat
 	made                    int64
-	folders, tags           []string // set elements, oldest first
-	aliases                 []string // ids that became this project, not live themselves
+	folders                 []feed.Member // set elements, oldest first, with who added them
+	tags                    []string      // set elements, oldest first
+	aliases                 []string      // ids that became this project, not live themselves
 }
 
 func folderElem(machine, folder string) string { return machine + ":" + folder }
@@ -143,7 +156,7 @@ func (p *Projects) read() (state, error) {
 	for _, r := range live {
 		slices.Sort(r.aliases)
 		for _, id := range append([]string{r.id}, r.aliases...) {
-			fs, err := p.feed.Members(CollProjects, projectKey(id, "folders"))
+			fs, err := p.feed.MembersBy(CollProjects, projectKey(id, "folders"))
 			if err != nil {
 				return state{}, err
 			}
@@ -151,7 +164,7 @@ func (p *Projects) read() (state, error) {
 			if err != nil {
 				return state{}, err
 			}
-			r.folders = appendNew(r.folders, fs...)
+			r.folders = appendMembers(r.folders, fs...)
 			r.tags = appendNew(r.tags, ts...)
 		}
 	}
@@ -172,6 +185,29 @@ func (st state) resolve(id string) string {
 		id = to
 	}
 	return ""
+}
+
+// appendMembers adds the elements not in list yet, and who added them to
+// those that are.
+func appendMembers(list []feed.Member, add ...feed.Member) []feed.Member {
+	for _, a := range add {
+		i := slices.IndexFunc(list, func(m feed.Member) bool { return m.Elem == a.Elem })
+		if i < 0 {
+			list = append(list, feed.Member{Elem: a.Elem, By: slices.Clone(a.By)})
+			continue
+		}
+		for _, by := range a.By {
+			if !slices.Contains(list[i].By, by) {
+				list[i].By = append(list[i].By, by)
+			}
+		}
+	}
+	return list
+}
+
+// has: elem is one of list's elements.
+func has(list []feed.Member, elem string) bool {
+	return slices.ContainsFunc(list, func(m feed.Member) bool { return m.Elem == elem })
 }
 
 func appendNew(list []string, add ...string) []string {
@@ -198,28 +234,65 @@ func (st state) sorted() []*rec {
 	return out
 }
 
-// view is the list as this machine shows it.
+// maxElsewhere bounds the other machines' folders a project shows.
+const maxElsewhere = 4 * project.MaxFolders
+
+// view is the list as this machine shows it: a folder only from the
+// machine it is on, this machine's only where they are folders here, and
+// no more folders and tags than an edit may keep (see Projects).
 func (p *Projects) view(st state) []project.Project {
 	out := []project.Project{}
 	for _, r := range st.sorted() {
 		q := project.Project{ID: r.id, Name: r.name, Tool: r.tool, Account: r.account, Hat: r.hat,
-			Tags: slices.Clone(r.tags), Aliases: slices.Clone(r.aliases), Folders: []string{}}
+			Tags: readTags(r.tags), Aliases: slices.Clone(r.aliases), Folders: []string{}}
+		perMachine := map[string]int{}
 		for _, e := range r.folders {
-			m, f, ok := strings.Cut(e, ":")
-			if !ok || f == "" {
+			m, f, ok := strings.Cut(e.Elem, ":")
+			if !ok || f == "" || !slices.Contains(e.By, m) {
+				continue // added by another machine than the one it is on
+			}
+			if perMachine[m] >= project.MaxFolders {
 				continue
 			}
 			if m == p.me {
+				if !p.isDir(f) {
+					continue
+				}
 				q.Folders = append(q.Folders, f)
 			} else {
+				if len(q.Elsewhere) >= maxElsewhere {
+					continue
+				}
 				q.Elsewhere = append(q.Elsewhere, project.Folder{Machine: m, Folder: f})
 			}
+			perMachine[m]++
 		}
 		slices.SortStableFunc(q.Elsewhere, func(a, b project.Folder) int { return cmp.Compare(a.Machine, b.Machine) })
 		if len(q.Folders) > 0 {
 			q.Folder = q.Folders[0]
 		}
 		out = append(out, q)
+	}
+	return out
+}
+
+// isDir: f is a full path to a folder on this computer.
+func (p *Projects) isDir(f string) bool {
+	return filepath.IsAbs(f) && (p.IsDir == nil || p.IsDir(f))
+}
+
+// readTags is the valid tags of a project, at most project.MaxTags: two
+// machines adding tags at once can add up to more, and an edit keeps no
+// more than that.
+func readTags(tags []string) []string {
+	out := []string{}
+	for _, t := range tags {
+		if len(out) == project.MaxTags {
+			break
+		}
+		if project.ValidTag(t) {
+			out = append(out, t)
+		}
 	}
 	return out
 }
@@ -435,7 +508,7 @@ func (p *Projects) remove(r *rec) []feed.Op {
 	}
 	for _, id := range append([]string{r.id}, r.aliases...) {
 		for _, e := range r.folders {
-			ops = append(ops, feed.RemoveOp(CollProjects, projectKey(id, "folders"), e))
+			ops = append(ops, feed.RemoveOp(CollProjects, projectKey(id, "folders"), e.Elem))
 		}
 		for _, t := range r.tags {
 			ops = append(ops, feed.RemoveOp(CollProjects, projectKey(id, "tags"), t))

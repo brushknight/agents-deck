@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -99,7 +100,7 @@ type Service struct {
 	mu        sync.Mutex // one change at a time: a write here, or a batch in
 	changed   []func(collections []string)
 	peerReset func(peer string)
-	resets    []func() (after func())
+	resets    []func(reason ResetReason) (after func())
 	reported  map[string]int64 // what each machine last said it has of this copy (Batch.Have)
 }
 
@@ -161,14 +162,33 @@ func (s *Service) OnPeerReset(fn func(peer string)) {
 // OnChange is told with no collections: everything may have changed.
 //
 // Each OnReset hook runs first, while the feed can still be read, and what
-// it returns runs once the feed is empty, before OnChange is told.
-func (s *Service) Reset() error {
+// it returns runs once the feed is empty, before OnChange is told. Reset is
+// ResetFor a copy that went stale, the most careful reason: nothing is
+// carried across it.
+func (s *Service) Reset() error { return s.ResetFor(ResetStale) }
+
+// ResetReason is why this machine's feed starts empty.
+type ResetReason string
+
+const (
+	// ResetLeft: this machine left the workspace.
+	ResetLeft ResetReason = "left"
+	// ResetRemoved: another machine removed this one from the workspace.
+	ResetRemoved ResetReason = "removed"
+	// ResetStale: this machine's copy is no longer taken (410: removed
+	// while out of reach, or a copy left from a workspace it left). What
+	// it holds may be what the others deleted since.
+	ResetStale ResetReason = "stale"
+)
+
+// ResetFor is Reset, saying why (OnReset hooks are told).
+func (s *Service) ResetFor(reason ResetReason) error {
 	s.mu.Lock()
 	hooks := s.resets
 	s.mu.Unlock()
 	var afters []func()
 	for _, h := range hooks {
-		if after := h(); after != nil {
+		if after := h(reason); after != nil {
 			afters = append(afters, after)
 		}
 	}
@@ -194,7 +214,7 @@ func (s *Service) Reset() error {
 // the feed is empty; it may write to it. The shared records carry this
 // machine's own part across a reset with it (services/records). Add hooks
 // before the feed is used.
-func (s *Service) OnReset(fn func() (after func())) {
+func (s *Service) OnReset(fn func(reason ResetReason) (after func())) {
 	s.mu.Lock()
 	s.resets = append(s.resets, fn)
 	s.mu.Unlock()
@@ -298,6 +318,35 @@ func (s *Service) Members(collection, key string) ([]string, error) {
 		return nil, err
 	}
 	return replica.Members(adds), nil
+}
+
+// Member is an element of a set with who added it: the machines (Node of
+// each live add's stamp) whose adds keep it in.
+type Member struct {
+	Elem string
+	By   []string
+}
+
+// MembersBy is Members with who added each element, in the same order. A
+// record that only one machine may write (a machine's own folder in a
+// project) counts an element only when that machine added it.
+func (s *Service) MembersBy(collection, key string) ([]Member, error) {
+	adds, err := s.repo.Adds(collection, key)
+	if err != nil {
+		return nil, err
+	}
+	by := map[string][]string{}
+	for _, a := range adds {
+		if a.Kind == replica.SetAdd && !a.Deleted && !slices.Contains(by[a.Elem], a.Stamp.Node) {
+			by[a.Elem] = append(by[a.Elem], a.Stamp.Node)
+		}
+	}
+	elems := replica.Members(adds)
+	out := make([]Member, len(elems))
+	for i, e := range elems {
+		out[i] = Member{Elem: e, By: by[e]}
+	}
+	return out, nil
 }
 
 // ---- several changes at once -------------------------------------------------------------------

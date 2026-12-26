@@ -43,6 +43,8 @@ type Positions struct {
 	// under the map's lock (its save and Reload).
 	base     map[string]agentmap.Spot
 	baseView *view
+	// shown is the ids the map was last loaded with (see Links.shown).
+	shown IDs
 }
 
 // OpenPositions is the map on f, its ids turned by ids. The map saves
@@ -63,6 +65,8 @@ func (p *Positions) load() ([]byte, error) {
 	}
 	d := positionsDoc{Version: agentmap.Version, Zoom: 1, Agents: map[string]agentmap.Spot{}}
 	p.base, p.baseView = map[string]agentmap.Spot{}, nil
+	ids := fixed(p.ids)
+	p.shown = ids
 	for key, raw := range regs {
 		if key == viewKey {
 			var v view
@@ -81,7 +85,7 @@ func (p *Positions) load() ([]byte, error) {
 			continue
 		}
 		p.base[g] = s
-		if id, ok := p.ids.Local(g); ok {
+		if id, ok := ids.Local(g); ok {
 			d.Agents[id] = s
 		}
 	}
@@ -97,9 +101,13 @@ func (p *Positions) save(raw []byte) error {
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return err
 	}
+	ids := p.shown
+	if ids == nil {
+		ids = fixed(p.ids)
+	}
 	next := map[string]agentmap.Spot{}
 	for id, s := range d.Agents {
-		if g, ok := p.ids.Global(id); ok {
+		if g, ok := ids.Global(id); ok {
 			next[g] = s
 		}
 	}
@@ -113,7 +121,7 @@ func (p *Positions) save(raw []byte) error {
 		if _, ok := next[g]; ok {
 			continue
 		}
-		if _, shown := p.ids.Local(g); !shown { // not on this machine's map: not removed from it either
+		if _, shown := ids.Local(g); !shown { // not on this machine's map: not removed from it either
 			next[g] = p.base[g]
 			continue
 		}
@@ -137,9 +145,11 @@ func (p *Positions) save(raw []byte) error {
 func (p *Positions) Reload() error { return p.pos.Reload(p.load) }
 
 // Import brings in a positions.json kept before the feed (raw, in this
-// machine's ids): each spot whose agent has none on the feed yet, and the
-// view when the feed has none. Importing twice adds nothing. It says how
-// many spots it added and how many it couldn't turn into workspace ids.
+// machine's ids): each spot whose agent has none on the feed yet, or one
+// placed by the map rather than by hand (an import tried again after the
+// map placed the agents keeps the old layout), and the view when the feed
+// has none. Importing twice adds nothing. It says how many spots it added
+// and how many it couldn't turn into workspace ids.
 func (p *Positions) Import(raw []byte) (added, skipped int, err error) {
 	var d positionsDoc
 	if err := json.Unmarshal(raw, &d); err != nil || d.Version != agentmap.Version {
@@ -149,14 +159,15 @@ func (p *Positions) Import(raw []byte) (added, skipped int, err error) {
 	if err != nil {
 		return 0, 0, err
 	}
+	ids := fixed(p.ids)
 	var ops []feed.Op
 	for id, s := range d.Agents {
-		g, ok := p.ids.Global(id)
+		g, ok := ids.Global(id)
 		if !ok {
 			skipped++
 			continue
 		}
-		if _, there := regs[spotPrefix+g]; !there {
+		if raw, there := regs[spotPrefix+g]; !there || replaceable(raw, s) {
 			ops = append(ops, feed.PutOp(CollMap, spotPrefix+g, s))
 			added++
 		}
@@ -165,4 +176,14 @@ func (p *Positions) Import(raw []byte) (added, skipped int, err error) {
 		ops = append(ops, feed.PutOp(CollMap, viewKey, view{Zoom: d.Zoom, Center: d.Center}))
 	}
 	return added, skipped, p.feed.Do(ops...)
+}
+
+// replaceable: the spot on the feed (raw) was placed by the map, not by
+// hand, and an imported spot s differs from it.
+func replaceable(raw json.RawMessage, s agentmap.Spot) bool {
+	var old agentmap.Spot
+	if json.Unmarshal(raw, &old) != nil {
+		return true
+	}
+	return !old.Hand && old != s
 }

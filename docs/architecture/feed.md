@@ -29,10 +29,11 @@ key. Names are at most 256 bytes; a value is any JSON up to 64 KiB.
 | `Add(coll, key, elem)` | puts an element in a set; wins over a remove made elsewhere at the same time |
 | `Remove(coll, key, elem)` | takes an element out of a set, as far as this machine has seen it |
 | `Members(coll, key)` | the elements of a set, each once, in the order they were first added |
+| `MembersBy(coll, key)` | `Members`, with the machines whose adds keep each element in |
 | `Do(ops...)` | several of the changes above (`PutOp`, `DeleteOp`, `AddOp`, `RemoveOp`) in one transaction, each stamped after the one before |
 | `OnChange(fn)` | adds a listener, told which collections changed, here or from another machine (none after `Reset`: everything); it must not wait or write |
-| `Reset()` | empties the feed and starts a new copy; see below |
-| `OnReset(fn)` | adds a hook: `fn` reads before a reset, the function it returns writes after it |
+| `ResetFor(reason)`, `Reset()` | empties the feed and starts a new copy, saying why (`ResetLeft`, `ResetRemoved`, `ResetStale`; `Reset` is stale); see below |
+| `OnReset(fn)` | adds a hook: `fn(reason)` reads before a reset, the function it returns writes after it |
 
 Pick the shape per field, not per record. A project's name and colour are two registers
 (`project`, `<id>/name` and `<id>/colour`), so renaming on one machine and recolouring on another both
@@ -41,16 +42,23 @@ machines adding a folder each keep both.
 
 ## Leaving and joining
 
+A machine that joins a workspace keeps its feed, and it merges into the workspace's: any machine may
+be the one that joins, so its state is wanted. The exception is a copy left from a workspace this
+machine has since left (`Feed.Orphaned()` is true and no machine is in its workspace now): `Join`
+empties it before the other machine is known, and refuses to join if it can't.
+
 A machine's feed starts empty when the machine itself leaves a workspace:
-`node.Manager.ResetFeed(why)` calls `Reset`. Today `Leave`, being told "removed" over
-`POST /node/v1/leave`, and a push answered `410` (removed while out of reach) call it. Code that adds
-another way for this machine to leave (the membership work) calls `ResetFeed` from that path too.
+`node.Manager.ResetFeed(reason, why)` calls `ResetFor(reason)`. Today `Leave` (`ResetLeft`), being
+told "removed" over `POST /node/v1/leave` (`ResetRemoved`), and a push answered `410` or a join with a
+copy left from an earlier workspace (`ResetStale`) call it. Code that adds another way for this
+machine to leave (the membership work) calls `ResetFeed` from that path too, with its reason.
 Another machine leaving is different: that is `Feed.Forget(name)` (through `node`'s `forget`), which
 stops it holding tombstones back and refuses its old copy if it ever sends it again.
 
-What else is on the feed goes with the reset, except what a hook added with `OnReset` puts back:
-it reads the feed before the reset and writes after it. The records keep this machine's own part
-that way (see "The records" below).
+What else is on the feed goes with the reset, except what a hook added with `OnReset` puts back: it
+is told the reason, reads the feed before the reset and writes after it. The records keep this
+machine's own part that way after a leave or a removal, never after a stale copy, whose records may
+be what the others deleted since (see "The records" below).
 
 ## What to keep in mind
 
@@ -90,6 +98,17 @@ the project index), so a change made on another machine redraws the screens here
   machines can make a project with the same name while apart: `Settle` makes them one, the same
   way on every machine (the one made first stays, then the lower id; the other's id becomes an
   alias whose folders and tags count as the project's, and an agent set to it is in the project).
+- **What another machine wrote.** Agents start in a project's folders, so a folder counts only when
+  the machine it is on added it (`Feed.MembersBy`: the `Node` of the add's stamp): another machine
+  can't give this one a folder. This machine's own count only while each is a full path to a folder
+  on this computer. At most 20 folders of each machine and 20 valid tags count (two machines adding
+  tags at once can add up to more); the rest stays on the feed, unseen, so an edit never fails on
+  what someone else added. The stamp is what the machine that made the add says: a machine of the
+  workspace (it holds a device certificate) is trusted not to forge one.
+- **The machine's name** is in every folder, link and tile. It is kept in `machine.json` in the data
+  folder from the first start with a feed, so a host name that changes by itself (the network
+  renaming `studio` to `studio-2`) doesn't leave them on a machine that is gone. `machineName` in
+  `config.json` still renames it, on purpose.
 - **Agent ids.** A machine shows its own agents as `k3f9a2` and another machine's as `k3f9a2@s`,
   a tag that depends on the machines it knows. The feed keeps `k3f9a2@<machine name>`, the same
   everywhere (`IDs`). A link or a tile of an agent on a machine this one doesn't know yet stays on
@@ -99,11 +118,24 @@ the project index), so a change made on another machine redraws the screens here
   `config.json`'s `onAway` come onto it (`Migrate`), adding only what isn't there: a project with
   the name of one already there joins it (its id becomes an alias). `feed-import.json` in the data
   folder says it was done; the files are left as they were, as a backup, and are no longer written.
-  A file that can't be read stops the import, and the next start tries again.
-- **Across a reset** (joining, leaving, removed): the projects with a folder on this machine, with
-  those folders, name, tool, account, hat and tags, and the links and spots between this machine's
-  own agents are read before and written again after (`Watch` hooks `OnReset`). In a workspace
-  joined, a project with the name of one there joins it. Other machines' folders, links and tiles
-  of other machines' agents, the view and workspace settings stay with the workspace left.
-- **Where the feed isn't.** A demo deck, or one whose `feed.db` can't be opened, keeps these in its
-  own files as before.
+  A file that can't be read stops the import, and the next start tries again. Without
+  `positions.json`, the older `map-views.json` comes in. A tile the map placed by itself (an import
+  tried again after the map placed the agents) gives way to the file's. A project kept without an id
+  gets one from its name, the same on every try and every machine. A broken `projects.json` is set
+  aside, named in the log and in `feed-import.json` (`setAside`); to bring it in, fix it, put it back
+  and remove `feed-import.json`.
+- **Across a reset** for leaving or being removed (`ResetLeft`, `ResetRemoved`): the projects with a
+  folder on this machine, with those folders, name, tool, account, hat, tags and aliases, and the
+  links and spots between this machine's own agents are read before and written again after
+  (`Watch` hooks `OnReset`). In a workspace joined later, a project with the name of one there joins
+  it. Other machines' folders, links and tiles of other machines' agents, the view and workspace
+  settings stay with the workspace left. Nothing is carried across a stale copy (`ResetStale`: a
+  `410`, or a copy left from a workspace left): it may hold what the others deleted since; the
+  workspace's records come back from them instead.
+- **Where the feed isn't.** A demo deck, or one whose `feed.db` can't be opened before the records
+  ever went onto it, keeps these in its own files as before. Once they went onto it
+  (`feed-import.json` is there), a `feed.db` that can't be opened doesn't send the deck back to the
+  old files: it shows them as they were and refuses every change to projects, links and the map,
+  with `feedProblem` in `GET /admin/v1/system` and a warning in `agentctl doctor`. The same goes for
+  a version from before the feed run on the same data folder: it reads and writes the old files,
+  which the feed no longer reads, so its changes don't show once the newer version runs again.

@@ -70,7 +70,7 @@ var Tools = []string{"claude", "codex", "shell"}
 const (
 	Max        = 200
 	maxName    = 40
-	maxFolders = 20
+	MaxFolders = 20
 	MaxTags    = 20
 	maxTag     = 32
 )
@@ -168,8 +168,8 @@ func Clean(p Project, m Machine) (Project, error) {
 		return p, errors.New("a project's name can't have a slash or a line break")
 	case len(p.Folders) == 0 && len(p.Elsewhere) == 0:
 		return p, errors.New("give the project's folder")
-	case len(p.Folders) > maxFolders:
-		return p, fmt.Errorf("a project has at most %d folders", maxFolders)
+	case len(p.Folders) > MaxFolders:
+		return p, fmt.Errorf("a project has at most %d folders", MaxFolders)
 	}
 	for _, f := range p.Folders {
 		dir := m.Expand(f)

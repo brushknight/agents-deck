@@ -176,6 +176,19 @@ func (p *Positions) ImportViews(raw []byte, name string) error {
 	return nil
 }
 
+// ViewsAsPositions is map-views.json's "Desk" view (ImportViews) in the
+// shape of positions.json, for a map kept elsewhere (the shared feed)
+// that brings in the older file where there is no positions.json.
+func ViewsAsPositions(raw []byte, name string) ([]byte, error) {
+	p := New(nil)
+	if err := p.ImportViews(raw, name); err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return json.Marshal(p.doc)
+}
+
 // Map is the map of agents, with a line for each of pairs between two of
 // them. It never changes or saves anything: an agent that Place hasn't
 // placed yet is shown where Place will put it (place on a copy), so it

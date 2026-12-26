@@ -1,6 +1,7 @@
 package records_test
 
 import (
+	"maps"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -453,11 +454,11 @@ func TestMachineIDs(t *testing.T) {
 	}
 }
 
-// When its feed starts empty (it joins a workspace, leaves one or is
-// removed), a machine keeps its own part: projects with a folder on it, and
-// the links and spots of its own agents. In the workspace it joins, a
+// When its feed starts empty because it left a workspace or was removed,
+// a machine keeps its own part: projects with a folder on it, and the
+// links and spots of its own agents. In the workspace it joins next, a
 // project with the same name joins the one there.
-func TestOwnRecordsCarriedAcrossAReset(t *testing.T) {
+func TestOwnRecordsCarriedAcrossALeave(t *testing.T) {
 	a, b := newMachine(t, "studio", "attic"), newMachine(t, "attic", "studio")
 	_, err := a.book.Add(project.Project{Name: "shop", Folders: []string{"/src/shop"}, Tags: []string{"web"}})
 	must(t, err)
@@ -473,7 +474,7 @@ func TestOwnRecordsCarriedAcrossAReset(t *testing.T) {
 		t.Fatalf("studio before: %+v", a.book.List())
 	}
 
-	must(t, a.f.Reset())
+	must(t, a.f.ResetFor(feed.ResetRemoved))
 	a.watch.Once()
 	list := a.book.List()
 	if len(list) != 1 || list[0].Name != "shop" || !slices.Equal(list[0].Tags, []string{"web"}) || !slices.Equal(list[0].Folders, []string{"/src/shop"}) {
@@ -495,5 +496,49 @@ func TestOwnRecordsCarriedAcrossAReset(t *testing.T) {
 		if l := m.book.List(); len(l) != 1 || len(l[0].Folders)+len(l[0].Elsewhere) != 2 {
 			t.Fatalf("%s: %+v", m.name, l)
 		}
+	}
+}
+
+// This machine's folders count only while they are folders here: one
+// that isn't (gone, or not a full path) isn't shown, so no agent starts
+// there, and stays on the feed for when it is back.
+func TestFolderNotOnThisComputerIsntShown(t *testing.T) {
+	a := newMachine(t, "studio", "attic")
+	_, err := a.book.Add(project.Project{Name: "shop", Folders: []string{"/src/shop", "/src/gone"}})
+	must(t, err)
+	must(t, a.f.Do(feed.AddOp(records.CollProjects, find(t, a, "shop").ID+"/folders", "studio:relative/dir")))
+	a.projects.IsDir = func(p string) bool { return p != "/src/gone" }
+	a.watch.Once()
+	if p := find(t, a, "shop"); !slices.Equal(p.Folders, []string{"/src/shop"}) {
+		t.Fatalf("folders shown: %v", p.Folders)
+	}
+	a.projects.IsDir = nil
+	_, err = a.book.Edit("shop", func(p *project.Project) error { p.Hat = nil; return nil })
+	must(t, err)
+	if p := find(t, a, "shop"); !slices.Equal(p.Folders, []string{"/src/shop", "/src/gone"}) {
+		t.Fatalf("folders once /src/gone is back: %v", p.Folders)
+	}
+}
+
+// A machine met between a load of the links and a save doesn't make its
+// links look removed: the save turns ids with the view the book was
+// loaded with.
+func TestLinksSavedWithTheMachinesTheyWereLoadedWith(t *testing.T) {
+	a := newMachine(t, "studio", "attic")
+	must(t, a.f.Do(feed.AddOp(records.CollLinks, "pairs", "k1@studio x9@cellar")))
+	tags := map[string]string{}
+	var mu sync.Mutex
+	ids := records.MachineIDs{Me: "studio", Tags: func() map[string]string { mu.Lock(); defer mu.Unlock(); return maps.Clone(tags) }}
+	book, _, err := records.OpenLinks(a.f, ids)
+	must(t, err)
+	mu.Lock()
+	tags["cellar"] = "c" // met now; the book hasn't reloaded yet
+	mu.Unlock()
+	_, err = book.Link("k1", "k2")
+	must(t, err)
+	elems, err := a.f.Members(records.CollLinks, "pairs")
+	must(t, err)
+	if !slices.Contains(elems, "k1@studio x9@cellar") {
+		t.Fatalf("cellar's link went: %v", elems)
 	}
 }
