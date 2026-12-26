@@ -202,3 +202,37 @@ func randomRun(t *testing.T, seed int64) {
 	}
 	_ = json.Valid
 }
+
+// The earlier build's placement at start, for an agent whose project it
+// could read: its own machine wrote the tile after the import, not by
+// hand, with the same project, somewhere else. Within StartWindow it is
+// put back; the same write half an hour later is a Re-arrange all and
+// stays.
+func TestRestoreHandAtStartWhateverTheProject(t *testing.T) {
+	for _, c := range []struct {
+		after time.Duration
+		back  bool
+	}{{time.Minute, true}, {30 * time.Minute, false}} {
+		a := newMachine(t, "studio", "attic")
+		hand := agentmap.Spot{X: -900, Y: 276, Hand: true, Project: "lens"}
+		old := oldPositions(t, 1, map[string]agentmap.Spot{"q7lens": hand})
+		since := a.w.now()
+		_, _, err := a.posRec.Import(old)
+		must(t, err)
+		a.w.step(c.after)
+		moved := agentmap.Spot{X: -1188, Y: 12, Project: "lens"}
+		oldMerge(func() { // the earlier build: before tiles were ranked
+			must(t, a.f.Do(feed.PutOp(records.CollMap, "spot/q7lens@studio", moved)))
+		})
+		n, err := a.posRec.RestoreHand(old, since)
+		must(t, err)
+		must(t, a.posRec.Reload())
+		want := moved
+		if c.back {
+			want = hand
+		}
+		if got := a.pos.Spots()["q7lens"]; got != want {
+			t.Errorf("written %v after the import: %+v (put back %d), want %+v", c.after, got, n, want)
+		}
+	}
+}
