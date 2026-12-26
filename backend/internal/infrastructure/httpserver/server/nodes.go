@@ -151,7 +151,7 @@ func (s *Server) WireNode() {
 // machineService is the workspace's service, over this server's node.
 func (s *Server) machineService() *machinesvc.Service {
 	return machinesvc.NewService(func() machinesvc.Parts {
-		p := machinesvc.Parts{Commands: func() []bus.Message { return s.Commands().Messages() }}
+		p := machinesvc.Parts{Commands: func() []bus.Message { return s.Commands().Messages() }, Now: time.Now, Zone: time.Local}
 		if s.Node != nil {
 			p.Machines = s.Node
 		}

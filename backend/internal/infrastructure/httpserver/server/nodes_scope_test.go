@@ -30,7 +30,7 @@ import (
 // a sender with a bug, or an older one, could send.
 func sendRaw(t *testing.T, a *deck, c machines.Call) machines.Answer {
 	t.Helper()
-	ans, waiting, _, err := a.s.Node.Forward(context.Background(), "attic", c)
+	ans, waiting, _, err := a.s.Node.Forward(context.Background(), "attic", c, true)
 	if err != nil || waiting != nil {
 		t.Fatalf("%s %s: not run now: %v %+v", c.Method, c.Path, err, waiting)
 	}

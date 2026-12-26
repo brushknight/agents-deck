@@ -926,7 +926,8 @@ and `clockProblem`: the other machines that they don't take its readings in, the
 its readings are ahead of its own clock.
 
 **The outbox.** A call for another machine waits on disk (`outbox/<machine>/` in the data folder, in
-order, a key each) until that machine is reachable, then goes out, oldest first, in batches of 50 over
+order, a key each) until that machine is reachable (24 hours at most, see "When that machine is out of
+reach"), then goes out, oldest first, in batches of 50 over
 `POST /node/v1/outbox`. Calls survive a restart; a call can be taken back until it goes. The other
 machine runs each call at most once: it keeps a call's key on disk before the call runs and its
 answer after (for 7 days), so a call sent again after a dropped connection gets its first answer. A
@@ -1012,7 +1013,7 @@ it. Agent ids on the feed name the machine (`k3f9a2@studio`); each machine shows
 tags. Ranks are not on the feed: an agent's rank is its machine's, sent with the agent.
 
 **Acting on another machine's agent.** Every `/v1/agents/<id>@<tag>/…` call (answer, prompt and the
-queue, interrupt, stop, rename; reading its queue too) is checked against the caller's scope on this
+queue, interrupt, dismiss, resume, focus, rank, project; reading its queue too) is checked against the caller's scope on this
 machine, then sent to the machine that runs the agent as the same call on its own id, over this
 machine's connection (`POST /node/v1/act`), with who asked and the scope they hold here. There it runs
 with that machine's normal checks, against the caller's scope (at most the scope this machine has
@@ -1022,13 +1023,33 @@ admin`). When the reason is the machine, not who asked, the `403` says so and wh
 older than 0.8.0 is told to update agents deck there, and a machine whose own scope is too low is told
 `agentctl devices scope <machine> admin`. The answer comes back as if the agent were here: the same status codes and errors (`409` for
 an answer to a question that has moved on). A rank or project change runs the edit rule here, where
-the calling agent is known, before it is sent. When that machine is
-out of reach, the call waits in this machine's outbox and the caller gets `202 {"waiting": "<machine>",
-"position": 2, "key": "…"}` (an MCP tool says `waiting: <machine> is out of reach, …`, never that it
-was done); it goes out in order when the machine is back, and its answer is kept
-under its key (`agentctl machines waiting` lists waiting calls and recent answers; `agentctl machines
-cancel <key>` takes one back before it goes). Reading (`GET`) never waits: `503` while the machine is
-out of reach. Both machines' audit logs record the call and who asked (`<caller>@<machine>`).
+the calling agent is known, before it is sent.
+
+**When that machine is out of reach.** A call that only makes sense now is refused at once: an
+answer (the question may be gone by the time the machine is back), an interrupt, a prompt in any mode
+but `queue`, a dismiss (it stops the agent), a resume, a focus and a handoff. The caller gets `503`
+and words that name the machine and since when, the same on the web, MCP and Deck Link:
+`{"error": "attic is out of reach since 14:02, so the prompt was not sent. Queue it instead (mode
+queue): it waits up to 24 h and goes in when attic is back"}` (the time is the deck's own clock time,
+with the date when it wasn't today; no time while the link hasn't decided yet; it is kept on disk,
+`away/<machine>`, so a restart of this deck doesn't reset it). When the machine looks reachable and
+the call still doesn't run, the words say what happened: it never left (out of reach, as above), it
+left and no answer came back in time (it may or may not have gone in: check the agent first), or the
+other machine answered `503` because it can't keep which calls ran right now (it was not run: try
+again in a moment). Any other answer from that machine, such as its `403` when this machine is no
+longer in its workspace, comes back as it is.
+
+Every other call (a queued prompt, a queue cancel, rank, project, hat, move, attention, pet/hatch)
+waits in this machine's outbox and the caller gets `202 {"waiting": "<machine>", "position": 2,
+"key": "…"}` (an MCP tool says `waiting: <machine> is out of reach, …`, never that it was done). While
+calls wait for a machine, a new one goes behind them even once the machine is reachable again, so
+they reach it in the order they were made. They go out in order when the machine is back, and each
+answer is kept under its key (`agentctl machines waiting` lists waiting calls and recent answers;
+`agentctl machines cancel <key>` takes one back before it goes). A call waits 24 hours at most, by
+this machine's clock: after that it is taken out unsent, and its answer is `504` `"<machine> was out
+of reach for 24 h, so this call was not sent"`. Reading (`GET`) never waits: `503` while the machine
+is out of reach. Both machines' audit logs record the call and who asked (`<caller>@<machine>`); a refused
+call is recorded here only (`"status": 503`).
 Only an id the deck makes and one of the API's calls for an agent are sent, without a query (no call
 for an agent reads one): a path with a `?`, `#`, `%`, `..` or an empty part in it, or any other route,
 gets `400 {"error": "bad path"}` and a forward line here (`"detail": "not sent: not a call for an

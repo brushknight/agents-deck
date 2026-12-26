@@ -269,6 +269,7 @@ func (m *Manager) forgetRemote(name string) {
 	delete(m.remote, name)
 	m.xmu.Unlock()
 	_ = os.Remove(m.remotePath(name))
+	m.clearAwaySince(name)
 	m.imu.Lock()
 	delete(m.acked, name)
 	m.imu.Unlock()

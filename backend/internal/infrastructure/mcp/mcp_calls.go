@@ -197,7 +197,7 @@ func mcpWaits(id string, remote *mcpAnswer) string {
 	if json.Unmarshal(remote.body, &w) != nil || w.Waiting == "" {
 		return ""
 	}
-	return fmt.Sprintf("waiting: %s is out of reach, so this call for %s waits in line (position %d) and goes when %s is back; "+
+	return fmt.Sprintf("waiting: %s is out of reach, so this call for %s waits in line (position %d) and goes when %s is back, if that is within 24 h; "+
 		"agentctl machines cancel %s takes it back before it goes", w.Waiting, id, w.Position, w.Waiting, w.Key)
 }
 
