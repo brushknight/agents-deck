@@ -62,6 +62,13 @@ var start = time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
 // other: its agents show here as <id>@<other's first letter>.
 func newMachine(t *testing.T, name, other string) *machine {
 	t.Helper()
+	return newMachineWith(t, name, other, nil)
+}
+
+// newMachineWith is newMachine, with first run on the feed before the
+// records are made on it (hooks that go before theirs).
+func newMachineWith(t *testing.T, name, other string, first func(*machine)) *machine {
+	t.Helper()
 	m := &machine{name: name, otherName: other, w: &wall{t: start}}
 	db, err := feeddb.Open(filepath.Join(t.TempDir(), feeddb.File))
 	if err != nil {
@@ -73,6 +80,9 @@ func newMachine(t *testing.T, name, other string) *machine {
 	}
 	t.Cleanup(func() { _ = f.Close() })
 	m.f = f
+	if first != nil {
+		first(m)
+	}
 	ids := records.MachineIDs{Me: name, Tags: func() map[string]string { return map[string]string{other: other[:1]} }}
 	m.projects = records.NewProjects(f, name, m.w.now)
 	m.book = projectsvc.NewBook(m.projects, dirs{}, nil)

@@ -33,7 +33,8 @@ key. Names are at most 256 bytes; a value is any JSON up to 64 KiB.
 | `Do(ops...)` | several of the changes above (`PutOp`, `DeleteOp`, `AddOp`, `RemoveOp`) in one transaction, each stamped after the one before |
 | `OnChange(fn)` | adds a listener, told which collections changed, here or from another machine (none after `Reset`: everything); it must not wait or write |
 | `Reset(why)` | empties the feed and starts a new copy; see below |
-| `OnReset(fn)` | adds a hook told why the feed was emptied (`func(why feed.ResetReason)`); every hook is told |
+| `OnBeforeReset(fn)` | adds a hook told why the feed is about to be emptied (`func(why feed.ResetReason)`), while writes wait: it reads what to carry |
+| `OnReset(fn)` | adds a hook told why the feed was emptied (`func(why feed.ResetReason)`), while readers wait: it writes back what it carries |
 
 Pick the shape per field, not per record. A project's name and colour are two registers
 (`project`, `<id>/name` and `<id>/colour`), so renaming on one machine and recolouring on another both
@@ -65,6 +66,17 @@ A hook that wants to keep this machine's own records (state only this machine wr
 into the new copy after `ResetLeft` or `ResetRemoved`, never after `ResetStale`: a stale copy may hold
 values the workspace deleted since.
 
+`Reset(why)` runs in this order:
+
+1. every `OnBeforeReset` hook, while writes to the feed wait (a write here, or a batch from another
+   machine). It reads (`Get`, `List`, `Members`) the feed exactly as it is emptied, and keeps what it
+   will carry. It must not write.
+2. the feed is emptied, with readers waiting too.
+3. writes go on again; every `OnReset` hook runs, readers still waiting, and writes back what it
+   carries (`Put`, `Add`). It must not read the feed (a read would wait for itself).
+4. readers go on: none ever sees the feed empty between steps 2 and 3. `OnChange` is told with no
+   collections.
+
 A `410` from any one member resets this machine's whole feed. The other members then send it their
 copies again, but its writes not yet delivered to any machine are lost. A later change can ask each
 member, in the hello, whether it retired this copy, and act only when all of them have.
@@ -74,9 +86,9 @@ that path too, with one of these reasons. Another machine leaving is different: 
 `Feed.Forget(name)` (through `node`'s `forget`), which stops it holding tombstones back and refuses
 its old copy if it ever sends it again.
 
-What else is on the feed goes with the reset, except what a hook added with `OnReset` puts back: it
-runs once the feed is empty, so it writes what it kept in memory. The records keep this machine's own
-part that way after a leave or a removal, never after a stale copy (see "The records" below).
+What else is on the feed goes with the reset, except what an `OnBeforeReset` hook keeps and its
+`OnReset` partner writes back. The records keep this machine's own part that way after a leave or a
+removal, never after a stale copy (see "The records" below).
 
 ## What to keep in mind
 
@@ -150,9 +162,9 @@ the project index), so a change made on another machine redraws the screens here
   and remove `feed-import.json`.
 - **Across a reset** for leaving or being removed (`ResetLeft`, `ResetRemoved`): the projects with a
   folder on this machine, with those folders, name, tool, account, hat, tags and aliases, and the
-  links and spots between this machine's own agents are written again after the reset (`Watch`
-  hooks `OnReset`), from what this machine last read: the project list it last showed and the links
-  and map books, which reload only after the hook. In a workspace joined later, a project with the name of one there joins
+  links and spots between this machine's own agents are read from the feed before it is emptied
+  (`Watch.keep`, an `OnBeforeReset` hook) and written back once it is (`Watch.putBack`, `OnReset`),
+  as they were: the same ids and the same place in the list. In a workspace joined later, a project with the name of one there joins
   it. Other machines' folders, links and tiles of other machines' agents, the view and workspace
   settings stay with the workspace left. Nothing is carried across a stale copy (`ResetStale`: a
   `410`): it may hold what the others deleted since; the

@@ -104,11 +104,15 @@ type Service struct {
 	// (replica.TombstoneTTL; tests shorten it).
 	TTL time.Duration
 
-	mu        sync.Mutex // one change at a time: a write here, or a batch in
-	changed   []func(collections []string)
-	peerReset func(peer string)
-	resets    []func(why ResetReason)
-	reported  map[string]int64 // what each machine last said it has of this copy (Batch.Have)
+	mu           sync.Mutex // one change at a time: a write here, or a batch in
+	changed      []func(collections []string)
+	peerReset    func(peer string)
+	reported     map[string]int64 // what each machine last said it has of this copy (Batch.Have)
+	resets       []func(why ResetReason)
+	beforeResets []func(why ResetReason)
+	// gate keeps readers out while Reset empties the feed and its OnReset
+	// hooks write back what they carry. Lock order: mu, then gate.
+	gate sync.RWMutex
 }
 
 // New opens the feed kept in repo, on this machine's clock clk, reading
@@ -177,9 +181,24 @@ const (
 	ResetStale ResetReason = "stale"
 )
 
-// OnReset adds a hook told, after Reset, why the feed was emptied. Every
-// hook added is told, in the order added. Add them before the feed is
-// used.
+// OnBeforeReset adds a hook told, before Reset empties the feed, why it
+// is about to. It runs while writes to the feed wait (a write here, or a
+// batch from another machine), so what it reads (Get, List, Members) is
+// the feed as it is emptied: the place to take what an OnReset hook
+// carries into the new copy. It must not write to the feed. Every hook
+// added is told, in the order added. Add them before the feed is used.
+func (s *Service) OnBeforeReset(fn func(why ResetReason)) {
+	s.mu.Lock()
+	s.beforeResets = append(s.beforeResets, fn)
+	s.mu.Unlock()
+}
+
+// OnReset adds a hook told, after Reset emptied the feed, why. It runs
+// while readers (Get, List, Members) wait, so none sees the empty feed
+// before every OnReset hook has written back what it carries (Put, Add);
+// writes don't wait. It must not read the feed: what it needs comes from
+// an OnBeforeReset hook. Every hook added is told, in the order added.
+// Add them before the feed is used.
 func (s *Service) OnReset(fn func(why ResetReason)) {
 	s.mu.Lock()
 	s.resets = append(s.resets, fn)
@@ -190,19 +209,33 @@ func (s *Service) OnReset(fn func(why ResetReason)) {
 // everything known of other machines goes. The hook for this machine
 // leaving a workspace (why says how), so nothing deleted in one workspace
 // comes back in it later, and nothing of one workspace leaks into another.
-// Every OnReset hook is told why, then OnChange with no collections:
-// everything may have changed.
+//
+// In order: the OnBeforeReset hooks, with writes waiting; then, with
+// readers waiting too, the feed is emptied; writes go on again and the
+// OnReset hooks run, readers still waiting; then readers go on, and
+// OnChange is told with no collections: everything may have changed.
 func (s *Service) Reset(why ResetReason) error {
 	s.mu.Lock()
+	before := append([]func(ResetReason){}, s.beforeResets...)
+	after := append([]func(ResetReason){}, s.resets...)
+	fns := s.changed
+	for _, h := range before {
+		h(why)
+	}
+	s.gate.Lock()
 	err := s.repo.Reset()
-	s.reported = nil
-	fns, hooks := s.changed, append([]func(ResetReason){}, s.resets...)
+	if err == nil {
+		s.reported = nil
+	}
 	s.mu.Unlock()
+	if err == nil {
+		for _, h := range after {
+			h(why)
+		}
+	}
+	s.gate.Unlock()
 	if err != nil {
 		return err
-	}
-	for _, h := range hooks {
-		h(why)
 	}
 	for _, fn := range fns {
 		fn(nil)
@@ -251,6 +284,8 @@ func (s *Service) Delete(collection, key string) error {
 // Get reads the register (collection, key) into out. found is false when
 // there is none, or it was deleted.
 func (s *Service) Get(collection, key string, out any) (found bool, err error) {
+	s.gate.RLock()
+	defer s.gate.RUnlock()
 	e, ok, err := s.repo.Register(collection, key)
 	if err != nil || !ok || e.Deleted {
 		return false, err
@@ -260,6 +295,8 @@ func (s *Service) Get(collection, key string, out any) (found bool, err error) {
 
 // List is every live register of a collection: key to value (JSON).
 func (s *Service) List(collection string) (map[string]json.RawMessage, error) {
+	s.gate.RLock()
+	defer s.gate.RUnlock()
 	es, err := s.repo.Registers(collection)
 	if err != nil {
 		return nil, err
@@ -303,6 +340,8 @@ func (s *Service) Remove(collection, key, elem string) error {
 
 // Members is the elements of the set (collection, key).
 func (s *Service) Members(collection, key string) ([]string, error) {
+	s.gate.RLock()
+	defer s.gate.RUnlock()
 	adds, err := s.repo.Adds(collection, key)
 	if err != nil {
 		return nil, err
@@ -321,6 +360,8 @@ type Member struct {
 // record that only one machine may write (a machine's own folder in a
 // project) counts an element only when that machine added it.
 func (s *Service) MembersBy(collection, key string) ([]Member, error) {
+	s.gate.RLock()
+	defer s.gate.RUnlock()
 	adds, err := s.repo.Adds(collection, key)
 	if err != nil {
 		return nil, err

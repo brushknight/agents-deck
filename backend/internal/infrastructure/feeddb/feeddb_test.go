@@ -1,6 +1,7 @@
 package feeddb_test
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -584,5 +585,63 @@ func TestNoResendForABatchOnItsWay(t *testing.T) {
 	}
 	if nb, _ := a.f.Next("attic"); nb.From != 0 {
 		t.Fatalf("less than attic said before didn't start it over: from %d", nb.From)
+	}
+}
+
+// A reader racing a Reset never sees the feed empty: an OnBeforeReset hook
+// takes the value, an OnReset hook writes it back, and readers wait across
+// both. The hooks are told why, before and after.
+func TestReaderNeverSeesTheFeedEmptyAcrossAReset(t *testing.T) {
+	a := newMachine(t, "studio")
+	must(t, a.f.Put("project", "p1/name", "web"))
+	var carried map[string]string
+	var order []string
+	a.f.OnBeforeReset(func(why feed.ResetReason) {
+		order = append(order, "before:"+string(why))
+		carried = list(t, a, "project") // reads, writes waiting
+	})
+	a.f.OnReset(func(why feed.ResetReason) {
+		order = append(order, "after:"+string(why))
+		for k, v := range carried {
+			var x any
+			_ = json.Unmarshal([]byte(v), &x)
+			must(t, a.f.Put("project", k, x))
+		}
+	})
+	stop := make(chan struct{})
+	empty := make(chan int, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		n := 0
+		for {
+			select {
+			case <-stop:
+				empty <- n
+				return
+			default:
+			}
+			if l, err := a.f.List("project"); err == nil && len(l) == 0 {
+				n++
+			}
+			var name string
+			if ok, err := a.f.Get("project", "p1/name", &name); err == nil && !ok {
+				n++
+			}
+		}
+	}()
+	for range 20 {
+		must(t, a.f.Reset(feed.ResetLeft))
+	}
+	close(stop)
+	<-done
+	if n := <-empty; n != 0 {
+		t.Fatalf("a reader saw the feed empty %d times during a Reset", n)
+	}
+	if len(order) != 40 || order[0] != "before:left" || order[1] != "after:left" {
+		t.Fatalf("hooks: %v, want before then after, each Reset", order[:min(4, len(order))])
+	}
+	if got := list(t, a, "project"); got["p1/name"] != `"web"` {
+		t.Fatalf("after the Resets: %v", got)
 	}
 }

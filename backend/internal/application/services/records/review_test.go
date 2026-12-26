@@ -9,6 +9,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/feeddb"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -180,5 +181,43 @@ func TestRenameKeepsOwnFolders(t *testing.T) {
 	}
 	if again, _ := records.Rename(f, "studio", "studio-mini"); again != (records.Renamed{}) {
 		t.Errorf("a second rename moved %+v", again)
+	}
+}
+
+// A reset doesn't lose this machine's own projects and links when the
+// Watch reloads in the middle of it (a batch had just come in, so the
+// records are dirty): what is carried is read before the feed is emptied
+// (OnBeforeReset), and no reader sees the empty feed before it is back
+// (OnReset). The Watch goroutine is played by a reload started from an
+// OnReset hook added before the Watch's, which waits until the hooks ran.
+func TestResetWindowKeepsOwnRecords(t *testing.T) {
+	var reloads sync.WaitGroup
+	a := newMachineWith(t, "studio", "attic", func(m *machine) {
+		m.f.OnReset(func(feed.ResetReason) {
+			reloads.Add(1)
+			go func() { defer reloads.Done(); m.watch.Once() }()
+		})
+	})
+	b := newMachine(t, "attic", "studio")
+	_, err := a.book.Add(project.Project{Name: "shop", Folders: []string{"/src/shop"}})
+	must(t, err)
+	_, err = a.links.Link("k1", "k2")
+	must(t, err)
+	sync2(t, a, b)
+	// attic changes something; studio takes it in, its Watch not run yet.
+	_, err = b.book.Add(project.Project{Name: "other", Folders: []string{"/srv/o"}})
+	must(t, err)
+	send(t, b, a)
+	must(t, a.f.Reset(feed.ResetRemoved))
+	reloads.Wait()
+	a.watch.Once()
+	if i := project.Find(a.book.List(), "shop"); i < 0 {
+		t.Errorf("studio's own project shop is gone after it was removed: %+v", a.book.List())
+	}
+	if i := project.Find(a.book.List(), "other"); i >= 0 {
+		t.Errorf("attic's project other came along: %+v", a.book.List())
+	}
+	if len(a.links.All()) == 0 {
+		t.Errorf("studio's own link k1-k2 is gone")
 	}
 }

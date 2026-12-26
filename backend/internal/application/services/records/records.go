@@ -25,7 +25,6 @@ import (
 	"sync"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
-	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
 )
 
 // The feed's collections for the records.
@@ -44,6 +43,7 @@ type Feed interface {
 	Members(collection, key string) ([]string, error)
 	MembersBy(collection, key string) ([]feed.Member, error)
 	OnChange(fn func(collections []string))
+	OnBeforeReset(fn func(why feed.ResetReason))
 	OnReset(fn func(why feed.ResetReason))
 }
 
@@ -137,16 +137,19 @@ type Watch struct {
 	links     *Links
 	positions *Positions
 
+	feed  Feed
 	mu    sync.Mutex
 	dirty map[string]bool
 	wake  chan struct{}
+	carry []feed.Op // what a reset writes back (keep, then putBack)
 }
 
 // NewWatch watches f for the records given (any may be nil).
 func NewWatch(f Feed, p *Projects, l *Links, pos *Positions) *Watch {
-	w := &Watch{projects: p, links: l, positions: pos, dirty: map[string]bool{}, wake: make(chan struct{}, 1)}
+	w := &Watch{feed: f, projects: p, links: l, positions: pos, dirty: map[string]bool{}, wake: make(chan struct{}, 1)}
 	f.OnChange(w.changed)
-	f.OnReset(w.carry)
+	f.OnBeforeReset(w.keep)
+	f.OnReset(w.putBack)
 	return w
 }
 
@@ -175,61 +178,110 @@ func (w *Watch) changed(collections []string) {
 	}
 }
 
-// carry keeps this machine's own part of the records across a reset of
-// the feed when it leaves a workspace or is removed from one: the projects
-// with a folder on this machine (with those folders, the name, tool,
-// account, hat, tags and the ids that became the project, so agents set
-// to them keep it), and the links and map spots between its own agents.
-// The feed is empty by now (feed.Service.OnReset hooks run after the
-// reset), so they are taken from what this machine last read of it (the
-// project list it last showed, the links and map books, which reload only
-// after this), and written again (Migrate): in a workspace joined later
-// they meet its records, and a project with the same name joins the one
-// there. The rest (other machines' folders, workspace settings) belongs to
-// the workspace left, and goes with it.
+// keep and putBack carry this machine's own part of the records across a
+// reset of the feed when it leaves a workspace or is removed from one: the
+// projects with a folder on this machine (with those folders, the name,
+// tool, account, hat, tags, when it was made and the ids that became the
+// project, so agents set to them keep it), and the links and map tiles
+// between its own agents. keep runs before the feed is emptied
+// (feed.Service.OnBeforeReset, writes waiting) and reads them from the
+// feed as it is; putBack runs once it is empty (OnReset, readers waiting,
+// so none sees it empty) and writes them, without reading. In a workspace
+// joined later they meet its records, and a project with the same name
+// joins the one there (Settle). The rest (other machines' folders,
+// workspace settings, the view) belongs to the workspace left, and goes
+// with it.
 //
 // Nothing is carried across a stale copy (feed.ResetStale: the workspace
 // stopped taking it): what it holds may be what the others deleted since,
 // and carrying it would bring that back. The workspace's copy comes back
 // from the other machines instead.
-func (w *Watch) carry(why feed.ResetReason) {
+//
+// keep runs under the feed's write lock: it reads the feed only, never a
+// book or the project list's edit lock, which a save waiting on that lock
+// may hold.
+func (w *Watch) keep(why feed.ResetReason) {
+	w.mu.Lock()
+	w.carry = nil
+	w.mu.Unlock()
 	if why != feed.ResetLeft && why != feed.ResetRemoved {
 		return
 	}
-	var in Legacy
+	var ops []feed.Op
+	var me string
 	if w.projects != nil {
-		for _, q := range w.projects.last() { // this machine's own folders only (see Projects)
-			if len(q.Folders) > 0 {
-				q.Elsewhere = nil
-				in.Projects = append(in.Projects, q)
+		me = w.projects.me
+		st, err := w.projects.read()
+		if err != nil {
+			log.Printf("the shared feed is emptied (%s), and this machine's projects couldn't be read to keep them: %v", why, err)
+		} else {
+			made := map[string]int64{}
+			for _, r := range st.recs {
+				made[r.id] = r.made
+			}
+			for _, q := range w.projects.view(st) { // this machine's own folders only (see Projects)
+				if len(q.Folders) == 0 {
+					continue
+				}
+				ops = append(ops, w.projects.create(q, made[q.ID])...)
+				for _, a := range q.Aliases {
+					ops = append(ops, feed.PutOp(CollProjects, "alias/"+a, q.ID))
+				}
 			}
 		}
 	}
-	own := func(id string) bool { return !strings.Contains(id, "@") }
+	if me == "" && w.links != nil {
+		if m, ok := w.links.ids.(MachineIDs); ok {
+			me = m.Me
+		}
+	}
+	if me == "" && w.positions != nil {
+		if m, ok := w.positions.ids.(MachineIDs); ok {
+			me = m.Me
+		}
+	}
+	own := func(g string) bool { return me != "" && strings.HasSuffix(g, "@"+me) }
 	if w.links != nil {
-		for _, p := range w.links.book.All() {
-			if own(p[0]) && own(p[1]) {
-				in.Links = append(in.Links, p)
+		elems, err := w.feed.Members(CollLinks, linksKey)
+		if err != nil {
+			log.Printf("the shared feed is emptied (%s), and this machine's links couldn't be read to keep them: %v", why, err)
+		}
+		for _, e := range elems {
+			if a, b, ok := strings.Cut(e, " "); ok && own(a) && own(b) {
+				ops = append(ops, feed.AddOp(CollLinks, linksKey, e))
 			}
 		}
 	}
 	if w.positions != nil {
-		d := positionsDoc{Version: agentmap.Version, Agents: map[string]agentmap.Spot{}} // zoom 0: the view isn't carried
-		for id, s := range w.positions.pos.Spots() {
-			if own(id) {
-				d.Agents[id] = s
+		regs, err := w.feed.List(CollMap)
+		if err != nil {
+			log.Printf("the shared feed is emptied (%s), and this machine's map tiles couldn't be read to keep them: %v", why, err)
+		}
+		for key, raw := range regs {
+			if g, ok := strings.CutPrefix(key, spotPrefix); ok && own(g) {
+				ops = append(ops, feed.PutOp(CollMap, key, raw))
 			}
 		}
-		if len(d.Agents) > 0 {
-			in.Positions, _ = json.Marshal(d)
-		}
 	}
-	out, err := Migrate(w.projects, w.links, w.positions, nil, in)
-	if err != nil {
-		log.Printf("the shared feed started empty (%s), and this machine's projects, links and map spots weren't all put back: %v", why, err)
+	w.mu.Lock()
+	w.carry = ops
+	w.mu.Unlock()
+}
+
+// putBack writes what keep took onto the emptied feed (see keep).
+func (w *Watch) putBack(why feed.ResetReason) {
+	w.mu.Lock()
+	ops := w.carry
+	w.carry = nil
+	w.mu.Unlock()
+	if len(ops) == 0 {
 		return
 	}
-	log.Printf("the shared feed started empty (%s): this machine's %d projects, %d links and %d map spots are on it again", why, out.Projects+out.Merged, out.Links, out.Spots)
+	if err := w.feed.Do(ops...); err != nil {
+		log.Printf("the shared feed started empty (%s), and this machine's projects, links and map tiles weren't put back: %v", why, err)
+		return
+	}
+	log.Printf("the shared feed started empty (%s): this machine's own projects, links and map tiles are on it again", why)
 }
 
 // Machines is told that the machines of the workspace changed: the tags of
@@ -258,7 +310,6 @@ func (w *Watch) Once() {
 		if err := w.projects.Settle(); err != nil {
 			log.Printf("projects: settling projects with the same name: %v", err)
 		}
-		w.projects.List() // read now: what a reset carries (last)
 		if w.OnProjects != nil {
 			w.OnProjects()
 		}
