@@ -56,6 +56,7 @@ var commandBodies = map[string]struct {
 	"GET /v1/live":                            {"", 200},
 	"POST /v1/live/{session}/add":             {"", 501},
 	"POST /v1/restore":                        {"", 501},
+	"POST /v1/agents":                         {`{"folder": "/work/new"}`, 501}, // the test server's controller can't start agents
 	"POST /v1/agents/{id}/handoff":            {`{"account": "work"}`, 501},
 	"POST /v1/agents/{id}/prompt":             {`{"text": "fix the failing test"}`, 501},
 	"GET /v1/agents/{id}/queue":               {"", 200},
@@ -83,13 +84,13 @@ func routePath(pattern string) string {
 }
 
 // The commands on the bus that only MCP sends: no route, so their name is
-// the tool's audit action ("mcp start_agent"), and the tool that sends
-// them, with arguments that get past the tool's own reading.
+// the tool's audit action ("mcp restart_agent"), and the tool that sends
+// them, with arguments that get past the tool's own reading. start_agent
+// sends POST /v1/agents's command.
 var toolCommands = map[string]struct {
 	tool string
 	args mcpArgs
 }{
-	"mcp start_agent":         {"start_agent", mcpArgs{"folder": "/work/new"}},
 	"mcp restart_agent":       {"restart_agent", mcpArgs{"agent_id": "a1"}},
 	"mcp restart_idle_agents": {"restart_idle_agents", mcpArgs{}},
 	"mcp create_project":      {"create_project", mcpArgs{"name": "garden", "folders": []any{"/work/garden"}}},
@@ -128,6 +129,7 @@ var routeNeeds = map[string]access.Scope{
 	"POST /v1/magic/view":                     access.Act,
 	"POST /v1/order":                          access.Act,
 	"POST /v1/restore":                        access.Admin,
+	"POST /v1/agents":                         access.Admin,
 	"POST /v1/stash":                          access.Act,
 	"PUT /v1/agents/{id}/project":             access.Admin,
 	"PUT /v1/agents/{id}/rank":                access.Admin,

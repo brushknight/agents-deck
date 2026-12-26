@@ -56,6 +56,8 @@
   audit   {"device":"<caller>","action":"POST /v1/live/5e551011-aaaa-4bbb-8ccc-dddddddddddd/add","status":204}
 == restore: POST /v1/restore {} -> 200
   audit   {"device":"<caller>","action":"POST /v1/restore","status":200}
+== start an agent: POST /v1/agents {"folder": "/work/docs", "title": "docs"} -> 202
+  audit   {"device":"<caller>","action":"POST /v1/agents","status":202,"detail":"started n3w0n3"}
 == hatch a pet: POST /v1/agents/k3f9a2/pet/hatch  -> 204
   audit   {"device":"<caller>","action":"POST /v1/agents/k3f9a2/pet/hatch","status":204}
 == handoff: POST /v1/agents/k3f9a2/handoff {"account": "personal"} -> 200

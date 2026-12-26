@@ -17,6 +17,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentmove"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentprompt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentresume"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/deckorder"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/hatset"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/magicview"
@@ -63,6 +64,7 @@ var Commands = map[string][]bus.Message{
 	"add_live":       {sessionadd.SessionAddCommand{}},
 	"handoff":        {agenthandoff.AgentHandoffCommand{}},
 	"hatch_pet":      {pethatch.PetHatchCommand{}},
+	"start_agent":    {agentstart.AgentStartCommand{}},
 }
 
 // Reads are the Deck Link commands whose web API route has no query on the
@@ -288,6 +290,12 @@ func (s *Session) command(f *linkpb.Frame) error {
 			hb["folder"] = h.Folder
 		}
 		body = hb
+	case *linkpb.Frame_StartAgent:
+		sa := b.StartAgent
+		m = agentstart.AgentStartCommand{Project: sa.Project, Folder: sa.Folder, Tool: sa.Tool, Account: sa.Account,
+			Title: sa.Title, Prompt: sa.Prompt, Machine: sa.Machine, SendFirst: true, Caller: by}
+		body = map[string]string{"project": sa.Project, "folder": sa.Folder, "tool": sa.Tool, "account": sa.Account,
+			"title": sa.Title, "prompt": sa.Prompt, "machine": sa.Machine}
 	case *linkpb.Frame_AddLive:
 		c := sessionadd.SessionAddCommand{SessionID: b.AddLive.SessionId, Slot: -1, Caller: by}
 		if b.AddLive.Slot >= 0 {

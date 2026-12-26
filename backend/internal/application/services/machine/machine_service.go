@@ -15,6 +15,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
@@ -79,6 +80,11 @@ func (e *AwayError) Unwrap() error { return e.Err }
 // is sent, nothing runs.
 var ErrBadPath = apperrors.With(apperrors.ErrInvalid, "bad path")
 
+// ErrGoesOn is a received call for a whole machine that names a third
+// machine (a start there, a restore of its agents): a call runs only on the
+// machine it reached, never goes on.
+var ErrGoesOn = apperrors.With(apperrors.ErrInvalid, "a call from another machine runs only here: it never goes on to a third machine")
+
 // ErrBadScope is a received call that names a scope that isn't one.
 var ErrBadScope = apperrors.With(apperrors.ErrInvalid, "bad scope")
 
@@ -122,6 +128,138 @@ func (s *Service) Forward(ctx context.Context, by access.Caller, method, urlPath
 	return Sent{Machine: name, Answer: a}, nil
 }
 
+// Target is another machine of the workspace a call for a whole machine
+// can go to: its name, the tag its agents have here, and whether it can be
+// reached now (since when not).
+type Target struct {
+	Name      string
+	Tag       string
+	Reachable bool
+	AwaySince time.Time
+}
+
+// Lookup is the machine of the workspace that name names: its name, or the
+// tag its agents have here, in any case. ok false for this machine itself,
+// for a name no machine has, and when this machine is in no workspace.
+func (s *Service) Lookup(name string) (Target, bool) {
+	p := s.parts()
+	if p.Machines == nil || name == "" {
+		return Target{}, false
+	}
+	for _, st := range p.Machines.States() {
+		tag := p.Machines.Tag(st.Name)
+		if strings.EqualFold(st.Name, name) || (tag != "" && strings.EqualFold(tag, name)) {
+			return Target{Name: st.Name, Tag: tag, Reachable: st.Reachable, AwaySince: st.AwaySince}, true
+		}
+	}
+	return Target{}, false
+}
+
+// IsSelf says whether name is this machine's: its name or a tag the other
+// machines give it, in any case.
+func (s *Service) IsSelf(name string) bool {
+	self := s.Self()
+	if self == "" || name == "" {
+		return false
+	}
+	if strings.EqualFold(name, self) {
+		return true
+	}
+	for _, t := range s.parts().Machines.SelfTags() {
+		if strings.EqualFold(name, t) {
+			return true
+		}
+	}
+	return false
+}
+
+// Self is this machine's name in the workspace; "" when it is in none.
+func (s *Service) Self() string {
+	p := s.parts()
+	if p.Machines == nil || len(p.Machines.States()) == 0 {
+		return ""
+	}
+	return p.Machines.Self()
+}
+
+// Send sends one of the API's calls for a whole machine (a start, a
+// restore: the forward rule's DeckCall) to another machine of the
+// workspace, for by, whose scope was checked here: now, never into the
+// outbox, since starting or bringing back an agent a day later would
+// surprise. The other machine runs it with by's scope. It gives that
+// machine's answer; a machine that isn't one of the workspace is
+// ErrMissing, one out of reach (or one that didn't answer) a 503 that
+// says since when, and a call the forward rule refuses ErrBadPath.
+func (s *Service) Send(ctx context.Context, by access.Caller, name, method, path string, body []byte) (machines.Answer, error) {
+	p := s.parts()
+	if !machine.DeckCall(method, path) {
+		return machines.Answer{}, ErrBadPath
+	}
+	t, ok := s.Lookup(name)
+	if !ok {
+		return machines.Answer{}, NoMachine(name)
+	}
+	if !t.Reachable {
+		return machines.Answer{}, apperrors.Refuse(503, OutOfReach(t, "it was not sent"))
+	}
+	c := machines.Call{
+		By:     by.String() + "@" + p.Machines.Self(),
+		Scope:  string(by.Scope),
+		Method: method,
+		Path:   path,
+		Body:   body,
+	}
+	a, err := p.Machines.Act(ctx, t.Name, c)
+	if err != nil {
+		if again, ok := s.Lookup(t.Name); ok && !again.Reachable {
+			return machines.Answer{}, apperrors.Refuse(503, OutOfReach(again, "it was not sent"))
+		}
+		return machines.Answer{}, apperrors.Refuse(503, t.Name+" didn't answer in time, so it may or may not have run there: "+
+			"check agentctl ls before you try again")
+	}
+	if a.Code == statusBadRequest && strings.TrimSpace(string(a.Body)) == `{"error":"bad path"}` {
+		// A machine older than this call: its forward rule has no such path.
+		return machines.Answer{}, apperrors.Refuse(statusBadGateway, OldPeer(t.Name))
+	}
+	if !PeerCode(a.Code) {
+		a.Code = statusBadGateway
+	}
+	return a, nil
+}
+
+// The statuses Send reads and gives (HTTP's, as the audit log keeps them).
+const (
+	statusBadRequest = 400
+	statusBadGateway = 502
+)
+
+// OldPeer says that machine runs an agents deck too old to start or bring
+// back agents for another machine.
+func OldPeer(name string) string {
+	return name + " runs an older agents deck that can't start or bring back agents for another machine: update it"
+}
+
+// PeerCode says whether a status another machine answered can be passed on
+// as it is: a success, or an error status (400 to 599). Anything else is a
+// machine with a bug, or a hostile one, and answers 502.
+func PeerCode(code int) bool { return (code >= 200 && code < 300) || (code >= 400 && code < 600) }
+
+// NoMachine is the error for a machine name no machine of the workspace
+// has.
+func NoMachine(name string) error {
+	return apperrors.With(apperrors.ErrMissing, "no machine called "+name+" in this workspace: agentctl machines lists them")
+}
+
+// OutOfReach says that t can't be reached, since when, and what became of
+// the call (what).
+func OutOfReach(t Target, what string) string {
+	since := ""
+	if !t.AwaySince.IsZero() {
+		since = " since " + t.AwaySince.Local().Format("15:04")
+	}
+	return t.Name + " is out of reach" + since + ", so " + what + ". Try again when " + t.Name + " is back"
+}
+
 // Admitted is a call another machine sent, once Admit let it run here:
 // who it runs as, the command or query it stands for (named by its route,
 // as the bus names it), and the agent and queued prompt it names.
@@ -130,6 +268,9 @@ type Admitted struct {
 	Route   string         // the command's name: "POST /v1/agents/{id}/prompt"
 	AgentID string
 	QueueID string // a queue cancel's {qid}; "" for every other call
+	// Body is the body to run the call with: a start pinned to this
+	// machine (machine.PinHere), else the body as it came.
+	Body []byte
 }
 
 // Admit checks a call another machine (from) sent before it runs here. It
@@ -142,8 +283,18 @@ func (s *Service) Admit(from devices.Device, c machines.Call) (Admitted, error) 
 	p := s.parts()
 	id, rest, ok := machine.Received(c.Path)
 	var cmd bus.Message
-	if ok {
+	switch {
+	case ok:
 		cmd = command(p, c.Method, machine.Pattern(rest))
+	case machine.DeckCall(c.Method, c.Path):
+		self := ""
+		if p.Machines != nil {
+			self = p.Machines.Self()
+		}
+		if machine.GoesOn(c.Path, c.Body, self) {
+			return Admitted{From: from}, ErrGoesOn
+		}
+		cmd = named(p, c.Method+" "+c.Path)
 	}
 	if cmd == nil {
 		return Admitted{From: from}, ErrBadPath
@@ -160,7 +311,11 @@ func (s *Service) Admit(from devices.Device, c machines.Call) (Admitted, error) 
 		return Admitted{From: from}, &bus.RefusedError{By: asker, Need: cmd.Need(), Why: whyRefused(from, c.Scope, cmd.Need())}
 	}
 	from.Scope = scope
-	return Admitted{From: from, Route: cmd.Name(), AgentID: id, QueueID: machine.QueueID(rest)}, nil
+	body := c.Body
+	if p.Machines != nil {
+		body = machine.PinHere(c.Path, body, p.Machines.Self())
+	}
+	return Admitted{From: from, Route: cmd.Name(), AgentID: id, QueueID: machine.QueueID(rest), Body: body}, nil
 }
 
 // whyRefused says why a call from machine from holds too little here, when
@@ -193,7 +348,14 @@ func command(p Parts, method, pattern string) bus.Message {
 	}
 	// The prefix and the pattern stay two strings: the golden route scan
 	// takes a whole "/v1/..." string for a route of its own.
-	name := method + " " + "/v1/agents/" + "{id}/" + pattern
+	return named(p, method+" "+"/v1/agents/"+"{id}/"+pattern)
+}
+
+// named is the bus's command named name, or nil.
+func named(p Parts, name string) bus.Message {
+	if p.Commands == nil {
+		return nil
+	}
 	for _, m := range p.Commands() {
 		if m.Name() == name {
 			return m

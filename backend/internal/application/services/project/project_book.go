@@ -257,7 +257,22 @@ func (b *Book) FirstPrompt(s Started, send agentsvc.FirstSend, q agentsvc.FirstQ
 // ---- MCP's view of the list (controller.ProjectBook) -------------------------------
 
 func info(p project.Project) controller.ProjectInfo {
-	return controller.ProjectInfo{ID: p.ID, Name: p.Name, Folders: p.Paths, Tool: p.Tool, Account: p.Account}
+	i := controller.ProjectInfo{ID: p.ID, Name: p.Name, Folders: p.Paths, Tool: p.Tool, Account: p.Account}
+	for _, f := range p.Elsewhere {
+		i.Elsewhere = append(i.Elsewhere, controller.MachineFolder{Machine: f.Machine, Folder: f.Folder})
+	}
+	return i
+}
+
+// FindProject is the project a name (any case), id or alias names, as MCP
+// shows it.
+func (b *Book) FindProject(name string) (controller.ProjectInfo, bool) {
+	list := b.List()
+	i := project.Find(list, name)
+	if i < 0 {
+		return controller.ProjectInfo{}, false
+	}
+	return info(list[i]), true
 }
 
 // ListProjects is the list as MCP shows it.

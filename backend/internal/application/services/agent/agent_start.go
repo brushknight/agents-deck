@@ -2,13 +2,20 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentrestart"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 )
@@ -20,6 +27,34 @@ type StartParts struct {
 	Starter   controller.Starter
 	Restarter controller.Restarter
 	Projects  controller.ProjectBook
+	// Machines is the workspace a start can go to another machine of
+	// (multi-node); nil: this machine is in no workspace.
+	Machines Machines
+	// First sends a new agent here its first prompt as by's, once it is
+	// ready, after the start answered (a start with SendFirst); nil: no
+	// prompts here, so such a start keeps none.
+	First func(id, text string, by access.Caller)
+}
+
+// Machines is what a start or a restore on another machine of the
+// workspace needs: the machine service, multi-node.
+type Machines interface {
+	// Self is this machine's name; "" when it is in no workspace.
+	Self() string
+	// Where is the machine of the workspace name names (its name or tag,
+	// any case); ok false for a name no other machine has.
+	Where(name string) (Machine, bool)
+	// Send sends one of the API's calls for a whole machine there for by,
+	// now, and gives its status and body; an error when it could not go
+	// (out of reach, no answer) or isn't one of those calls.
+	Send(ctx context.Context, by access.Caller, machine, method, path string, body []byte) (code int, out []byte, err error)
+}
+
+// Machine is another machine of the workspace as a start sees it.
+type Machine struct {
+	Name, Tag string
+	Reachable bool
+	AwaySince time.Time
 }
 
 // Starts runs start and restart. The bus has checked the caller; neither
@@ -46,14 +81,26 @@ const (
 	statusBadRequest = 400
 	statusConflict   = 409
 	statusFailed     = 422
+
+	statusBadGateway  = 502
+	statusUnavailable = 503
 )
 
 // Started is the agent a start started, and its audit line.
 type Started struct {
-	ID     string
-	Tool   string
-	Prompt string // the first prompt, checked; "" for none
-	lines  []bus.Line
+	ID      string // <id>@<tag> for an agent on another machine
+	Tool    string
+	Project string // the project's name; "" for none
+	Folder  string // where it works, as its machine names it
+	// Prompt is the first prompt, checked, for the transport to send; ""
+	// for none, or when the start sends it itself (Prompted).
+	Prompt string
+	// Prompted: the start sends the first prompt itself (SendFirst, or the
+	// other machine does).
+	Prompted bool
+	// Machine is the other machine it runs on; "" for this one.
+	Machine string
+	lines   []bus.Line
 }
 
 // Lines: one line once it tried to start an agent, none when it stopped
@@ -64,13 +111,19 @@ func (s Started) Lines() []bus.Line { return s.lines }
 // with the project's tool and account unless the command picks others. It
 // checks the first prompt before it starts anything; the transport types
 // it in once the agent is ready.
-func (s *Starts) Start(_ context.Context, c agentstart.AgentStartCommand) (Started, error) {
+func (s *Starts) Start(ctx context.Context, c agentstart.AgentStartCommand) (Started, error) {
 	p := s.parts()
-	if p.Starter == nil {
+	if p.Starter == nil && c.Machine == "" && p.Machines == nil {
 		return Started{}, apperrors.With(apperrors.ErrUnavailable, "starting agents is not available on this service (demo mode)")
 	}
 	if c.Project == "" && c.Folder == "" {
 		return Started{}, apperrors.With(apperrors.ErrInvalid, "give project (from list_projects) or folder")
+	}
+	// A full path for this machine's system, or one that starts at a root
+	// (/work/shop): another machine may run a different one.
+	if c.Project == "" && !filepath.IsAbs(c.Folder) && !strings.HasPrefix(c.Folder, "/") {
+		// A relative folder would be read from wherever the service runs.
+		return Started{}, apperrors.With(apperrors.ErrInvalid, "folder must be a full path, as the machine it runs on names it: "+c.Folder)
 	}
 	tool := c.Tool
 	switch tool {
@@ -86,19 +139,33 @@ func (s *Starts) Start(_ context.Context, c agentstart.AgentStartCommand) (Start
 		}
 		first = string(t)
 	}
-	var id string
-	var err error
+	on, err := where(p, c)
+	if err != nil {
+		return Started{}, err
+	}
+	if on.Name != "" && c.Caller.FromMachine {
+		// Sent by another machine: it runs here or not at all.
+		return Started{}, errGoesOn
+	}
+	if on.Name != "" {
+		return startOn(ctx, p, on, c, first)
+	}
+	if p.Starter == nil {
+		return Started{}, apperrors.With(apperrors.ErrUnavailable, "starting agents is not available on this service (demo mode)")
+	}
+	var id, folder, proj string
 	if c.Project != "" {
 		if p.Projects == nil {
 			return Started{}, errNoProjects
 		}
 		var started controller.ProjectStartedAgent
 		started, err = p.Projects.StartInProject(c.Project, controller.ProjectStartOpts{Folder: c.Folder, Tool: tool, Account: c.Account, Title: c.Title})
-		id, tool = started.ID, started.Tool
+		id, tool, folder, proj = started.ID, started.Tool, started.Folder, started.Project
 	} else {
 		if tool == "" {
 			tool = "claude"
 		}
+		folder = c.Folder
 		id, err = p.Starter.Create(controller.CreateOpts{Dir: c.Folder, Title: c.Title, Tool: tool, Account: c.Account})
 	}
 	line := bus.Line{Action: "start agent", Status: statusOK, Detail: tool + " " + id}
@@ -107,8 +174,137 @@ func (s *Starts) Start(_ context.Context, c agentstart.AgentStartCommand) (Start
 		return Started{lines: []bus.Line{line}}, err
 	}
 	line.To = id
-	return Started{ID: id, Tool: tool, Prompt: first, lines: []bus.Line{line}}, nil
+	out := Started{ID: id, Tool: tool, Project: proj, Folder: folder, Prompt: first, lines: []bus.Line{line}}
+	if c.SendFirst && first != "" && p.First != nil {
+		p.First(id, first, c.Caller)
+		out.Prompt, out.Prompted = "", true
+	}
+	return out, nil
 }
+
+// where is the other machine a start goes to: the one it names, else,
+// for a project with no folder here (or a folder it names on another
+// machine only), the first machine with one that can be reached now.
+// Zero: here. A project whose machines with a folder are all out of reach
+// is refused, naming them and since when.
+func where(p StartParts, c agentstart.AgentStartCommand) (Machine, error) {
+	if c.Machine != "" {
+		if p.Machines == nil || p.Machines.Self() == "" {
+			return Machine{}, apperrors.With(apperrors.ErrMissing, "no machine called "+c.Machine+": this machine is in no workspace")
+		}
+		if strings.EqualFold(c.Machine, p.Machines.Self()) {
+			return Machine{}, nil
+		}
+		m, ok := p.Machines.Where(c.Machine)
+		if !ok {
+			return Machine{}, apperrors.With(apperrors.ErrMissing, "no machine called "+c.Machine+" in this workspace: agentctl machines lists them")
+		}
+		if m.Name == p.Machines.Self() {
+			return Machine{}, nil // this machine, by a tag the others give it
+		}
+		return m, nil
+	}
+	if c.Project == "" || p.Projects == nil || p.Machines == nil || p.Machines.Self() == "" {
+		return Machine{}, nil
+	}
+	info, ok := p.Projects.FindProject(c.Project)
+	if !ok {
+		return Machine{}, nil // the start here says there is no such project
+	}
+	var on []string // the machines with the folder, or with any folder
+	if c.Folder != "" {
+		for _, f := range info.Folders {
+			if filepath.Clean(f) == filepath.Clean(c.Folder) {
+				return Machine{}, nil
+			}
+		}
+		for _, f := range info.Elsewhere {
+			if filepath.Clean(f.Folder) == filepath.Clean(c.Folder) && !slices.Contains(on, f.Machine) {
+				on = append(on, f.Machine)
+			}
+		}
+	} else if len(info.Folders) == 0 {
+		for _, f := range info.Elsewhere {
+			if !slices.Contains(on, f.Machine) {
+				on = append(on, f.Machine)
+			}
+		}
+	}
+	var away []string
+	for _, name := range on {
+		m, ok := p.Machines.Where(name)
+		switch {
+		case !ok:
+			continue // no longer in the workspace
+		case m.Reachable:
+			return m, nil
+		}
+		w := m.Name
+		if !m.AwaySince.IsZero() {
+			w += " since " + m.AwaySince.Local().Format("15:04")
+		}
+		away = append(away, w)
+	}
+	if len(away) > 0 {
+		return Machine{}, apperrors.Refuse(statusUnavailable, info.Name+" has no folder on this machine, and the machines with one are out of reach ("+
+			strings.Join(away, ", ")+"), so no agent was started. Start it again when one is back")
+	}
+	return Machine{}, nil
+}
+
+// startOn starts the agent on machine m: the same start, sent there with
+// who asked and their scope, never into the outbox. m types in the first
+// prompt itself once the agent is ready. The agent's id here is
+// <id>@<tag>.
+func startOn(ctx context.Context, p StartParts, m Machine, c agentstart.AgentStartCommand, first string) (Started, error) {
+	body, _ := json.Marshal(map[string]string{"project": c.Project, "folder": c.Folder, "tool": c.Tool,
+		"account": c.Account, "title": c.Title, "prompt": first})
+	line := bus.Line{Action: "start agent", Status: statusAccepted, Detail: "on " + m.Name}
+	code, out, err := p.Machines.Send(ctx, c.Caller, m.Name, "POST", "/v1/agents", body)
+	if err == nil && code >= 300 {
+		var e struct{ Error string }
+		_ = json.Unmarshal(out, &e)
+		if e.Error == "" {
+			e.Error = m.Name + " refused it (" + strconv.Itoa(code) + ")"
+		}
+		err = apperrors.Refuse(code, e.Error)
+	}
+	if err != nil {
+		line.Status = statusOf(err)
+		line.Detail += ": " + err.Error()
+		return Started{lines: []bus.Line{line}}, err
+	}
+	var r struct {
+		ID, Tool, Project, Folder string
+		Prompted                  bool
+	}
+	if json.Unmarshal(out, &r) != nil || r.ID == "" {
+		err := apperrors.Refuse(statusBadGateway, m.Name+" started something, but its answer doesn't say what: check agentctl ls")
+		line.Status, line.Detail = statusBadGateway, line.Detail+": no agent in the answer"
+		return Started{lines: []bus.Line{line}}, err
+	}
+	id := r.ID + "@" + m.Tag
+	line.Detail, line.To = r.Tool+" "+id+" on "+m.Name, id
+	return Started{ID: id, Tool: r.Tool, Project: r.Project, Folder: r.Folder, Prompted: r.Prompted, Machine: m.Name,
+		lines: []bus.Line{line}}, nil
+}
+
+// statusOf is an error's status for the audit line: a refusal's own, else
+// 400.
+func statusOf(err error) int {
+	var r *apperrors.Refusal
+	if errors.As(err, &r) {
+		return r.Status
+	}
+	if errors.Is(err, apperrors.ErrMissing) {
+		return 404
+	}
+	return statusBadRequest
+}
+
+// errGoesOn: a call another machine sent runs on this machine only, never
+// on a third one (the machine service's ErrGoesOn, in the same words).
+var errGoesOn = apperrors.With(apperrors.ErrInvalid, "a call from another machine runs only here: it never goes on to a third machine")
 
 var errNoProjects = apperrors.With(apperrors.ErrUnavailable, "projects are not available on this service")
 

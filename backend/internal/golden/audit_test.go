@@ -100,6 +100,8 @@ var actions = []action{
 		frame: fr(&linkpb.Frame{Body: &linkpb.Frame_AddLive{AddLive: &linkpb.AddLive{SessionId: "5e551011-aaaa-4bbb-8ccc-dddddddddddd", Slot: 14}}})},
 	{name: "restore", method: "POST", path: "/v1/restore", body: `{}`,
 		frame: fr(&linkpb.Frame{Body: &linkpb.Frame_Restore{Restore: &linkpb.Restore{}}})},
+	{name: "start an agent", method: "POST", path: "/v1/agents", body: `{"folder": "/work/docs", "title": "docs"}`,
+		frame: fr(&linkpb.Frame{Body: &linkpb.Frame_StartAgent{StartAgent: &linkpb.StartAgent{Folder: "/work/docs", Title: "docs"}}})},
 	{name: "hatch a pet", method: "POST", path: "/v1/agents/" + idle + "/pet/hatch",
 		frame: fr(&linkpb.Frame{Body: &linkpb.Frame_HatchPet{HatchPet: &linkpb.HatchPet{AgentId: idle}}})},
 	{name: "handoff", method: "POST", path: "/v1/agents/" + idle + "/handoff", body: `{"account": "personal"}`,

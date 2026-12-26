@@ -647,6 +647,15 @@ func (f fakeProjects) StartInProject(project string, o controller.ProjectStartOp
 	return controller.ProjectStartedAgent{ID: "n3w0n3", Project: project, Folder: "/work/shop", Tool: "claude"}, nil
 }
 
+func (f fakeProjects) FindProject(project string) (controller.ProjectInfo, bool) {
+	for _, p := range f.ListProjects() {
+		if strings.EqualFold(p.Name, project) || p.ID == project {
+			return p, true
+		}
+	}
+	return controller.ProjectInfo{}, false
+}
+
 // pathOf fills a route pattern's wildcards with the fixture's names.
 func pathOf(pattern string) string {
 	return strings.NewReplacer("{id}", idle, "{qid}", "q0none", "{session}", "5e551011-aaaa-4bbb-8ccc-dddddddddddd",

@@ -49,6 +49,11 @@ Agents
 
   agentctl new [dir] [-t title] [-c claude|codex|gemini|shell] [-a account] [-d]
                                  start an agent (dir defaults to .) and attach (-d: don't)
+  agentctl new [dir] -p <project> [--on <machine>]
+  agentctl new <dir> --on <machine>
+                                 start it in a project's folder (dir picks one of them), or on
+                                 another machine of the workspace (dir: a full path there). A
+                                 project with no folder here starts where it has one
   agentctl restart <agent>... [--force] [--dry-run] | --all-idle [--dry-run]
                                  restart agents on their own conversation (claude --resume), so their
                                  connectors and tools load again; idle ones only unless --force. It
@@ -367,7 +372,7 @@ func callTimeout(method, path string, in, out any, timeout time.Duration) error 
 		_ = json.NewDecoder(resp.Body).Decode(&e)
 		return &statusError{code: resp.StatusCode, msg: e.Error}
 	}
-	if out != nil {
+	if out != nil && resp.StatusCode != http.StatusNoContent {
 		return json.NewDecoder(resp.Body).Decode(out)
 	}
 	return nil
@@ -419,7 +424,17 @@ func newAgent(args []string) error {
 	tool := fs.String("c", "claude", "tool: claude, codex, gemini, shell")
 	account := fs.String("a", "", "Claude account (default: the default account)")
 	detached := fs.Bool("d", false, "don't attach")
-	_ = fs.Parse(reorder(args, map[string]bool{"-t": true, "-c": true, "-a": true}))
+	proj := fs.String("p", "", "start it in this project (its name or id)")
+	on := fs.String("on", "", "start it on this machine of the workspace (its name or tag)")
+	_ = fs.Parse(reorder(args, map[string]bool{"-t": true, "-c": true, "-a": true, "-p": true, "-on": true, "--on": true}))
+	if *proj != "" || *on != "" {
+		toolSet := false
+		fs.Visit(func(f *flag.Flag) { toolSet = toolSet || f.Name == "c" })
+		if !toolSet {
+			*tool = "" // the project's, or claude
+		}
+		return startVia(fs.Arg(0), *proj, *on, *title, *tool, *account, *detached)
+	}
 	dir := "."
 	if fs.NArg() > 0 {
 		dir = fs.Arg(0)
@@ -433,6 +448,45 @@ func newAgent(args []string) error {
 		return err
 	}
 	if *detached {
+		fmt.Println(res.ID)
+		return nil
+	}
+	return attach([]string{res.ID})
+}
+
+// startVia is `agentctl new` with a project (-p) or a machine (--on):
+// POST /v1/agents, which starts it here, or on the machine named, or on a
+// machine where the project has a folder. dir is a folder on that
+// machine; here, it is read from this terminal's folder. An agent on
+// another machine isn't attached: this terminal can't show it.
+func startVia(dir, proj, on, title, tool, account string, detached bool) error {
+	folder := dir
+	if dir != "" && on == "" {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			return err
+		}
+		folder = abs
+	}
+	if proj == "" && !filepath.IsAbs(folder) {
+		return fmt.Errorf("give the folder's full path on %s: agentctl new <folder> --on %s", on, on)
+	}
+	var res struct {
+		ID, Machine, Folder string
+		Prompted            bool
+	}
+	body := map[string]string{"project": proj, "folder": folder, "title": title, "tool": tool, "account": account, "machine": on}
+	if err := callTimeout("POST", "/v1/agents", body, &res, resumeTimeout); err != nil {
+		return err
+	}
+	if res.Machine != "" {
+		fmt.Printf("started %s on %s in %s\n", res.ID, res.Machine, res.Folder)
+		if !detached {
+			fmt.Printf("it runs on %s: open it there with agentctl attach, or follow it here with agentctl ls\n", res.Machine)
+		}
+		return nil
+	}
+	if detached {
 		fmt.Println(res.ID)
 		return nil
 	}
@@ -480,6 +534,9 @@ func attach(args []string) error {
 
 // attachTmux shows a running agent in this terminal.
 func attachTmux(a model.Agent) error {
+	if a.Machine != "" && strings.Contains(a.ID, "@") {
+		return fmt.Errorf("%s runs on %s: open it there with agentctl attach (this terminal can't show another machine's agents yet)", listName(a.Title), a.Machine)
+	}
 	if a.External {
 		app := a.App
 		if app == "" {

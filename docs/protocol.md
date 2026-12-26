@@ -63,7 +63,8 @@ written over: every edit is refused until you fix the file and restart.
 | GET | `/v1/hats` | – | `200` `{"shapes": […], "colors": […], "overrides": {"<folder>": {"shape", "color"}}}` |
 | POST | `/v1/hats` | `{"folder": "/Users/sam/dev/app", "shape", "color"}` or `{"folder", "auto": true}` | `204` — the same, by folder |
 | POST | `/v1/live/{session}/add` | `{"slot": 9}` (optional) | `204` — puts that session on the deck, watched (`external: true`, `tool: "claude"`): status, context, cost and subagents from its transcript; answer, interrupt and resume return an error; dismiss takes it off the deck. It stays added: it comes back whenever it runs |
-| POST | `/v1/restore` | `{"ids": ["k3f9a2"]}` (optional) | `200` `{"results": [{"id", "title", "action": "resumed\|relaunched\|removed\|failed", "error"}]}`: brings back the listed agents with `lost: true`, or every one when `ids` is missing or empty: Claude agents on their own conversation, other tools fresh in their folder, each in its old slot. A listed id that isn't lost comes back `failed` with the reason. A body over 16 KB is refused with `400` and restores nothing, from a board too |
+| POST | `/v1/restore` | `{"ids": ["k3f9a2"]}` (optional) | `200` `{"results": [{"id", "title", "action": "resumed\|relaunched\|removed\|failed", "error"}]}`: brings back the listed agents with `lost: true`, or every one of this machine's when `ids` is missing or empty: Claude agents on their own conversation, other tools fresh in their folder, each in its old slot. A listed id that isn't lost comes back `failed` with the reason. Another machine's agent (`<id>@<tag>`) is brought back there, by that machine (see [Machines](#machines-multi-node)); while it is out of reach the agent comes back `failed`, saying so, and nothing is kept for later. A body over 16 KB is refused with `400` and restores nothing, from a board too |
+| POST | `/v1/agents` | `{"folder": "/work/shop"}` or `{"project": "harbor"}`; optional `"folder"` (with a project: one of its folders), `"tool"` (`claude`, `codex` or `shell`), `"account"`, `"title"`, `"prompt"`, `"machine"` | `202` `{"id", "tool", "folder", "project", "prompted", "machine"}`: starts an agent, in a folder (a full path on the machine it runs on) or in a project's folder with the project's tool and account unless the body picks others, and sends `prompt` once it is ready (`prompted`: one will be sent; as a project start from Home sends it: kept in the agent's queue meanwhile, so a deck restart doesn't lose it). `machine` (a machine's name or its agents' tag) starts it on another machine of the workspace; a project with no folder on this machine, or a `folder` of the project's that only another machine has, starts on the first such machine that can be reached. The answer then names the machine, and `id` is `<id>@<tag>`. `400` for no folder or project, a folder that isn't a full path, a bad tool or prompt, and a project with no folder on the machine asked for (naming the machines that have one); `404` for a machine the workspace doesn't have; `503` while the machine is out of reach (also when every machine with the project's folder is), saying since when: a start never waits for a machine, nothing is kept for later; `501` where agents can't be started (demo). Admin scope. A body over 16 KB is refused with `400` |
 | POST | `/v1/stash` | `{"all": true}`, `{"ids": ["k3f9a2", …]}` or `{"ids": []}` | `204`: the magic trick ([features](features.md#magic-trick)), from its receiver: take the agents the giver shows (`all`, at most 16) or these, or give them back (`[]`; this computer, on the unix socket, may give them back too, whatever a device is called). While taken, the giver leaves them out of its state; every other screen is unchanged. Given back by itself 30 s after the receiver goes quiet (it repeats itself every 5 s). `409` when the trick is off, `403` from a device that isn't its receiver |
 | POST | `/v1/magic/view` | `{"ids": ["k3f9a2", …]}` | `204`: from the magic trick's giver, the agents it shows now, in order (at most 16): what the next take takes. From anyone else it is ignored |
 | POST | `/v1/order` | `{"ids": ["k3f9a2", "h0m3l4", …]}` | `204` — compacts: puts those agents in slots 0..n-1 in that order (others keep their order after them) |
@@ -531,13 +532,17 @@ in `agentctl sessions`.
 |---|---|
 | `view` | `GET /v1/state`, `/v1/events`, `/v1/hats`, `/v1/accounts`, `/v1/agents/{id}/queue` |
 | `act` | also answer, send and queue prompts (and cancel queued ones), focus, interrupt, move (on the deck and on the Needs you screen), order, map positions, hats, hatch a pet, the magic trick (take, view) |
-| `admin` | also dismiss, resume, hand over to another account, restore, `GET /v1/live`, add a live session, change links, ranks and projects |
+| `admin` | also start agents, dismiss, resume, hand over to another account, restore, `GET /v1/live`, add a live session, change links, ranks and projects |
 
 A change that isn't listed here (a new or unknown path) needs `admin`. Only `GET` is a read: `HEAD`,
 `OPTIONS` and any other method need `admin` too. A request beyond the device's
 scope gets `403` with the command that would raise it. The refusal is also written to the audit log,
 reads included, with the caller's name: on the network listener and for a request that comes through
 Deck Link, MCP, Telegram or another machine alike (`"status": 403, "detail": "refused: view, needs act"`).
+
+An `admin` board or device can start agents: `POST /v1/agents` on the network listener, `StartAgent`
+(Frame field 73) over Deck Link, in any folder and on any machine of the workspace that trusts this
+one with `admin`. Give `admin` only to a device you would let do that.
 
 **Boards on USB.** The daemon opens only the serial ports you registered (`agentctl link add`). A new
 board that says `Hello` on one of them is approved at once with scope `act`: plugging a board into
@@ -706,7 +711,7 @@ each board is connected right now (USB, Wi-Fi or Bluetooth);
 `web`, the unix socket `local`, an MCP token `mcp:<name>` (and `"action": "start agent"` for MCP's
 `start_agent`). Every refusal from a known caller is recorded too, reads included: a request beyond the caller's scope
 (`"status": 403, "detail": "refused: view, needs act"`), an MCP tool that needs admin called with a
-smaller token (`"action": "mcp start_agent"`), and a paired device that isn't a machine calling
+smaller token (`"action": "mcp restart_agent"`; `start_agent` as its route, `"POST /v1/agents"`), and a paired device that isn't a machine calling
 `/node/v1` (`"detail": "refused: only machines may call /node/v1"`). The device is named as in the
 caller's other lines: `mcp:<name>/<agent id>` for a token bound to an agent. Each of `device`, `action`
 and `detail` keeps at most 512 bytes; a longer one (a path a caller made up) is cut and ends with
@@ -916,6 +921,30 @@ agent"`), and nothing goes to the other machine. The other machine reads what it
 rule, for one of its own agents (no tag: a call never goes on to a third machine): anything else gets
 `400 {"error": "bad path"}` there, with a line (`"detail": "not run: not a call for an agent"`), and
 does not run.
+
+**Starting and restoring on another machine.** `POST /v1/agents` with `"machine"` (`agentctl new
+<folder> --on <machine>`, MCP `start_agent` with `machine`, Deck Link `StartAgent`), and `POST
+/v1/restore` for another machine's agents (`agentctl resume` and `restore` of an `<id>@<tag>`), are
+checked against the caller's scope here (both need `admin`), then sent to that machine as the same
+call, `POST /v1/agents` or `POST /v1/restore` (with that machine's own ids), over `POST /node/v1/act`
+with who asked and their scope. They never wait in the outbox: starting or bringing back an agent
+hours later would surprise, so while the machine is out of reach the caller gets `503` ("attic is out
+of reach since 14:02, so it was not sent. Try again when attic is back"), and when the call went but
+no answer came back in time, `503` saying it may or may not have run (check `agentctl ls`). There it
+runs as any call from another machine: with the caller's scope, at most the scope this machine has
+there (a machine whose own scope is `act` gets `403` and is told `agentctl devices scope <machine>
+admin`). A start runs on that machine only: it is pinned there (`"machine"` set to that machine's
+name), so a project with no folder there is refused, naming the machines that have one, and never
+sent on; a start or restore that names a third machine (a `"machine"` other than the receiver, or an
+id with a tag) is refused with `400`, and so is a body there that can't be read: the services there hold the same rule
+themselves. A machine with an agents deck too old to take these calls answers `bad path`, and the
+caller gets `502` saying to update it; a status from another machine that isn't a success or an error
+status (400 to 599) is passed on as `502`. The first prompt goes with the start, and that machine types it
+in once the agent is ready. The answer's id comes back as `<id>@<tag>`. Both audit logs have the
+call: here a `forward POST /v1/agents to attic` line with who asked, there the call under the machine's
+name and `asked by <caller>@<machine>`. Nothing else for a whole machine goes between machines: any
+other route is `400 {"error": "bad path"}` as above. Resuming an ended agent (`POST
+/v1/agents/<id>@<tag>/resume`) is a call for that agent, as above.
 
 **State and events.** `GET /v1/machines` says, per machine, whether it is `reachable` (with `rttMs`),
 since when it isn't (`awaySince`), its version and how many calls wait for it; `/v1/events` sends

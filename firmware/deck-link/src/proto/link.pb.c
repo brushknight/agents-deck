@@ -102,6 +102,9 @@ PB_BIND(agentsdeck_link_v1_ListMachines, agentsdeck_link_v1_ListMachines, AUTO)
 PB_BIND(agentsdeck_link_v1_GetLinks, agentsdeck_link_v1_GetLinks, AUTO)
 
 
+PB_BIND(agentsdeck_link_v1_StartAgent, agentsdeck_link_v1_StartAgent, 2)
+
+
 PB_BIND(agentsdeck_link_v1_Move, agentsdeck_link_v1_Move, AUTO)
 
 

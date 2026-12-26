@@ -103,7 +103,7 @@ func TestStarts_Messages(t *testing.T) {
 		_, unlocked := m.(bus.Unlocked)
 		got[m.Name()] = map[bool]string{true: "aimed", false: "not aimed"}[aimed] + map[bool]string{true: ", unlocked", false: ""}[unlocked]
 	}
-	want := map[string]string{"mcp start_agent": "not aimed", "mcp restart_agent": "aimed, unlocked", "mcp restart_idle_agents": "not aimed"}
+	want := map[string]string{"POST /v1/agents": "not aimed", "mcp restart_agent": "aimed, unlocked", "mcp restart_idle_agents": "not aimed"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("%v", got)
 	}
@@ -172,11 +172,11 @@ func TestStarts_Start(t *testing.T) {
 		err  string
 	}{
 		{agentstart.AgentStartCommand{Folder: "/work/new", Title: "docs", Account: "work"},
-			Started{ID: "n3w0n3", Tool: "claude"}, bus.Line{Action: "start agent", Status: 200, Detail: "claude n3w0n3", To: "n3w0n3"}, ""},
+			Started{ID: "n3w0n3", Tool: "claude", Folder: "/work/new"}, bus.Line{Action: "start agent", Status: 200, Detail: "claude n3w0n3", To: "n3w0n3"}, ""},
 		{agentstart.AgentStartCommand{Folder: "/work/new", Tool: "shell", Prompt: "  "},
-			Started{ID: "n3w0n3", Tool: "shell"}, bus.Line{Action: "start agent", Status: 200, Detail: "shell n3w0n3", To: "n3w0n3"}, ""},
+			Started{ID: "n3w0n3", Tool: "shell", Folder: "/work/new"}, bus.Line{Action: "start agent", Status: 200, Detail: "shell n3w0n3", To: "n3w0n3"}, ""},
 		{agentstart.AgentStartCommand{Project: "harbor", Prompt: "fix it\r\nthen test"},
-			Started{ID: "h4rb0r", Tool: "codex", Prompt: "fix it\nthen test"}, bus.Line{Action: "start agent", Status: 200, Detail: "codex h4rb0r", To: "h4rb0r"}, ""},
+			Started{ID: "h4rb0r", Tool: "codex", Project: "harbor", Folder: "/work/harbor", Prompt: "fix it\nthen test"}, bus.Line{Action: "start agent", Status: 200, Detail: "codex h4rb0r", To: "h4rb0r"}, ""},
 		{agentstart.AgentStartCommand{Project: "nowhere"},
 			Started{}, bus.Line{Action: "start agent", Status: 400, Detail: " "}, "no project called nowhere"},
 		{agentstart.AgentStartCommand{Folder: "/work/gone"},
