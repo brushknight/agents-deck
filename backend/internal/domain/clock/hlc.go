@@ -10,7 +10,8 @@
 // "Logical Physical Clocks", 2014):
 //
 //   - Wall is the largest wall time this machine has seen, its own or in a
-//     timestamp from another machine, so it never goes back.
+//     timestamp from another machine, so it never goes back (across
+//     restarts too, with Persist).
 //   - Logical counts events within the same Wall, so two events on one
 //     machine never share a timestamp.
 //   - Node is the machine's name: two machines can make the same Wall and
@@ -23,6 +24,7 @@ package clock
 import (
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 )
@@ -87,9 +89,17 @@ type HLC struct {
 	node string
 	wall func() time.Time // the machine's wall clock (tests: a stepped one)
 
-	mu   sync.Mutex
-	last Timestamp
+	mu      sync.Mutex
+	last    Timestamp
+	save    func(ceiling int64) error // Persist's; nil: not kept across restarts
+	ceiling int64                     // the last ceiling saved: every reading so far has a smaller Wall
 }
+
+// SaveAhead is how far ahead of the current reading the ceiling Persist
+// keeps is set. A larger one writes less often (once per SaveAhead while the
+// clock follows real time); after a restart the clock starts at the ceiling,
+// up to SaveAhead ahead of the wall clock until real time catches up.
+const SaveAhead = time.Minute
 
 // New is the clock of the machine called node, reading wall: the machine's
 // wall clock (time.Now on a deck; a stepped clock in tests).
@@ -97,19 +107,69 @@ func New(node string, wall func() time.Time) *HLC {
 	return &HLC{node: node, wall: wall}
 }
 
+// Persist keeps the clock from going back across restarts. The clock isn't
+// saved on every reading: a ceiling is, SaveAhead past the reading that
+// needed it, and save is called again only when a reading reaches it. So
+// every reading ever made has a Wall under the last saved ceiling, and a
+// clock started from it (saved, from the last run; 0 for none) makes only
+// later readings, even if the wall clock stepped back meanwhile or a clock
+// ahead of it had been taken in. save is called with the clock's lock held,
+// before the reading is returned; when it fails, the reading is still
+// returned and the next one tries again. Call it before the first reading.
+func (c *HLC) Persist(saved int64, save func(ceiling int64) error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if saved > c.last.Wall {
+		c.last = Timestamp{Wall: saved, Node: c.node}
+	}
+	c.ceiling, c.save = saved, save
+}
+
+// Ahead is how far the clock's readings are ahead of the wall clock now: 0
+// while it follows real time; more after it took in a clock ahead of this
+// one, or ran on a wall clock that was ahead and was put right since.
+func (c *HLC) Ahead() time.Duration {
+	pt := c.wall().UnixMilli()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return max(0, time.Duration(c.last.Wall-pt)*time.Millisecond)
+}
+
+// tick is the reading after (wall, logical) in the same millisecond, or the
+// next millisecond when the counter is full: a reading never wraps to an
+// earlier one, whatever counter another machine sent.
+func tick(wall int64, logical uint32) (int64, uint32) {
+	if logical == math.MaxUint32 {
+		return wall + 1, 0
+	}
+	return wall, logical + 1
+}
+
+// set makes t the last reading, saving a new ceiling first when t reached
+// the old one (Persist). c.mu held.
+func (c *HLC) set(wall int64, logical uint32) Timestamp {
+	c.last = Timestamp{Wall: wall, Logical: logical, Node: c.node}
+	if c.save != nil && wall >= c.ceiling {
+		next := wall + SaveAhead.Milliseconds()
+		if c.save(next) == nil {
+			c.ceiling = next
+		}
+	}
+	return c.last
+}
+
 // Now is a timestamp for an event on this machine (something written, or a
 // message sent). Each one is later than every timestamp this clock made or
-// took in before, even when the wall clock stepped back.
+// took in before, even when the wall clock stepped back (and across
+// restarts, with Persist).
 func (c *HLC) Now() Timestamp {
 	pt := c.wall().UnixMilli()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if pt > c.last.Wall {
-		c.last = Timestamp{Wall: pt, Node: c.node}
-	} else {
-		c.last.Logical++ // wall clock behind or still: count instead
+		return c.set(pt, 0)
 	}
-	return c.last
+	return c.set(tick(c.last.Wall, c.last.Logical)) // wall clock behind or still: count instead
 }
 
 // Observe takes in a timestamp from another machine (in a message it sent)
@@ -127,14 +187,12 @@ func (c *HLC) Observe(remote Timestamp) (Timestamp, error) {
 	l := c.last
 	switch wall := max(l.Wall, remote.Wall, pt); {
 	case wall == l.Wall && wall == remote.Wall:
-		c.last = Timestamp{Wall: wall, Logical: max(l.Logical, remote.Logical) + 1}
+		return c.set(tick(wall, max(l.Logical, remote.Logical))), nil
 	case wall == l.Wall:
-		c.last = Timestamp{Wall: wall, Logical: l.Logical + 1}
+		return c.set(tick(wall, l.Logical)), nil
 	case wall == remote.Wall:
-		c.last = Timestamp{Wall: wall, Logical: remote.Logical + 1}
+		return c.set(tick(wall, remote.Logical)), nil
 	default: // this machine's wall clock is ahead of both
-		c.last = Timestamp{Wall: wall}
+		return c.set(wall, 0), nil
 	}
-	c.last.Node = c.node
-	return c.last, nil
 }

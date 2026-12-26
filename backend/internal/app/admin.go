@@ -62,11 +62,11 @@ func NewAdminModule(d AdminDeps) *AdminModule {
 		adm.TmuxQuiet = dm.TmuxQuiet // how long tmux hasn't answered, for the status line
 	}
 	if srv := d.Server; srv != nil {
-		adm.Clocks = func() []deckfacts.PeerClock { // the node manager comes later, with the CA
+		adm.Clocks = func() deckfacts.ClockFacts { // the node manager comes later, with the CA
 			if srv.Node == nil {
-				return nil
+				return deckfacts.ClockFacts{}
 			}
-			return srv.Node.ClockSkews()
+			return srv.Node.ClockFacts()
 		}
 	}
 	wireRestart(adm, d.Ctl, d.Server)

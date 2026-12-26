@@ -2,6 +2,7 @@ package clock
 
 import (
 	"errors"
+	"math"
 	"sync"
 	"testing"
 	"time"
@@ -154,17 +155,106 @@ func TestSkew(t *testing.T) {
 func TestSkewed(t *testing.T) {
 	for _, tc := range []struct {
 		skew, rtt time.Duration
-		want      bool
+		was, want bool
 	}{
-		{10 * time.Second, 0, false},
-		{WarnSkew, 0, false},
-		{WarnSkew + time.Second, 0, true},
-		{-2 * time.Minute, 0, true},
-		{WarnSkew + time.Second, 4 * time.Second, false}, // within half the round trip
+		{10 * time.Second, 0, false, false},
+		{WarnSkew, 0, false, false},
+		{WarnSkew + time.Second, 0, false, true},
+		{-2 * time.Minute, 0, false, true},
+		{WarnSkew + time.Second, 4 * time.Second, false, false}, // within half the round trip
+		// Once on, it stays on down to ClearSkew: no flapping around 30 s.
+		{25 * time.Second, 0, true, true},
+		{-25 * time.Second, 0, true, true},
+		{ClearSkew, 0, true, false},
+		{25 * time.Second, 0, false, false},
 	} {
-		if got := Skewed(tc.skew, tc.rtt); got != tc.want {
-			t.Errorf("Skewed(%v, %v) = %v, want %v", tc.skew, tc.rtt, got, tc.want)
+		if got := Skewed(tc.skew, tc.rtt, tc.was); got != tc.want {
+			t.Errorf("Skewed(%v, %v, was %v) = %v, want %v", tc.skew, tc.rtt, tc.was, got, tc.want)
 		}
+	}
+}
+
+// A counter at its top never wraps to an earlier reading: the next one
+// moves Wall on a millisecond.
+func TestCounterFullMovesWallOn(t *testing.T) {
+	w := newStepped()
+	pt := w.now().UnixMilli()
+	full := Timestamp{Wall: pt, Logical: math.MaxUint32, Node: "attic"}
+
+	// Observe, same wall as ours and the remote's counter full.
+	c := New("studio", w.now)
+	got, err := c.Observe(full)
+	if err != nil || !full.Before(got) || got.Wall != pt+1 || got.Logical != 0 {
+		t.Fatalf("observe a full counter: %v %v, want %d+0", got, err, pt+1)
+	}
+	// Now, with our own counter full (the wall clock stands still).
+	c = New("studio", w.now)
+	last, err := c.Observe(Timestamp{Wall: pt + 50, Logical: math.MaxUint32 - 1, Node: "attic"})
+	if err != nil || last.Wall != pt+50 || last.Logical != math.MaxUint32 {
+		t.Fatalf("setup: %v", last)
+	}
+	next := c.Now()
+	if !last.Before(next) || next.Wall != pt+51 || next.Logical != 0 {
+		t.Fatalf("after a full counter: %v, want %d+0 after %v", next, pt+51, last)
+	}
+}
+
+// Persist: a clock started again from the saved ceiling is later than every
+// reading of the run before, though the wall clock stepped back and a clock
+// ahead had been taken in. The ceiling is saved rarely, not per reading.
+func TestPersistNeverGoesBackAcrossARestart(t *testing.T) {
+	w := newStepped()
+	var saved int64
+	saves := 0
+	save := func(c int64) error { saved = c; saves++; return nil }
+
+	c := New("studio", w.now)
+	c.Persist(0, save)
+	var last Timestamp
+	for range 100 { // 100 readings over 10 seconds: one save
+		w.step(100 * time.Millisecond)
+		last = c.Now()
+	}
+	if saves != 1 {
+		t.Fatalf("%d saves for 10 seconds of readings, want 1", saves)
+	}
+	// A clock 4 minutes ahead is taken in: past the ceiling, saved again.
+	far := Timestamp{Wall: w.now().Add(4 * time.Minute).UnixMilli(), Node: "attic"}
+	if last, _ = c.Observe(far); saves != 2 || saved <= last.Wall {
+		t.Fatalf("after a clock ahead: %d saves, ceiling %d, reading %v", saves, saved, last)
+	}
+
+	// Restart, with the wall clock stepped back an hour.
+	w.step(-time.Hour)
+	c2 := New("studio", w.now)
+	c2.Persist(saved, save)
+	if got := c2.Now(); !last.Before(got) {
+		t.Fatalf("after the restart %v isn't after %v", got, last)
+	}
+	if a := c2.Ahead(); a < time.Hour {
+		t.Fatalf("Ahead = %v after the wall clock stepped back an hour", a)
+	}
+}
+
+func TestPersistKeepsTryingWhenASaveFails(t *testing.T) {
+	w := newStepped()
+	fail := true
+	tries := 0
+	c := New("studio", w.now)
+	c.Persist(0, func(int64) error {
+		tries++
+		if fail {
+			return errors.New("disk full")
+		}
+		return nil
+	})
+	c.Now()
+	c.Now()
+	fail = false
+	c.Now()
+	c.Now()
+	if tries != 3 {
+		t.Fatalf("%d tries, want 3 (two failed, then one that worked)", tries)
 	}
 }
 

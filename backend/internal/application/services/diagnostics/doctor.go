@@ -158,7 +158,7 @@ func (d *Doctor) Checks(_ context.Context, _ doctorcheck.DoctorCheckQuery) ([]Ch
 	if up && e.ClockProblem != nil {
 		if p := e.ClockProblem(); p != "" {
 			add(Check{Name: "clock", Level: Warn, Detail: p,
-				Fix: "macOS: System Settings, General, Date & Time, Set time and date automatically; Linux: timedatectl set-ntp true"})
+				Fix: "keep automatic date and time on, on each machine (macOS: System Settings, General, Date & Time; Linux: timedatectl set-ntp true); readings ahead catch up by themselves"})
 		}
 	}
 
