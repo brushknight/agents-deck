@@ -133,6 +133,13 @@ type helloAnswer struct {
 	rtt            time.Duration
 }
 
+// dialResult is one of dialAll's dials: the address's place, its answer.
+type dialResult struct {
+	i   int
+	a   helloAnswer
+	err error
+}
+
 // helloAt sends one hello to addr.
 func (m *Manager) helloAt(ctx context.Context, c *http.Client, addr string, timeout time.Duration) (helloAnswer, error) {
 	cctx, cancel := context.WithTimeout(ctx, timeout)
@@ -148,23 +155,30 @@ func (m *Manager) helloAt(ctx context.Context, c *http.Client, addr string, time
 }
 
 // dialAll sends a hello to every address at once and returns the first that
-// answers; the others are cancelled. All failing: the first address's error.
+// answers; the others are cancelled. The dials go over a copy of c's
+// transport that closes each connection after its hello: a cancelled dial
+// can still finish its TLS handshake after the winner is picked, and in c's
+// pool that connection would stay open to an address nobody uses. The calls
+// after it open one connection on c, to the winner. All failing: the first
+// address's error.
 func (m *Manager) dialAll(ctx context.Context, c *http.Client, addrs []string, timeout time.Duration) (helloAnswer, error) {
 	if len(addrs) == 0 {
 		return helloAnswer{}, errors.New("no address to dial")
 	}
+	probe := c
+	if tr, ok := c.Transport.(*http.Transport); ok {
+		once := tr.Clone() // the same TLS config: the CA pin and this machine's certificate
+		once.DisableKeepAlives = true
+		defer once.CloseIdleConnections()
+		probe = &http.Client{Transport: once}
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // the losers stop here
-	type result struct {
-		i   int
-		a   helloAnswer
-		err error
-	}
-	results := make(chan result, len(addrs))
+	results := make(chan dialResult, len(addrs))
 	for i, addr := range addrs {
 		go func() {
-			a, err := m.helloAt(ctx, c, addr, timeout)
-			results <- result{i, a, err}
+			a, err := m.helloAt(ctx, probe, addr, timeout)
+			results <- dialResult{i, a, err}
 		}()
 	}
 	errs := make([]error, len(addrs))

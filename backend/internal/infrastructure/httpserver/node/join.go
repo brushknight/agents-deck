@@ -355,7 +355,10 @@ func (m *Manager) Client(x Machine) (*http.Client, error) {
 
 // Pinned is an HTTPS client that trusts only servers signed by ca.
 func Pinned(ca *x509.Certificate, certs []tls.Certificate) *http.Client {
-	return &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{
+	// A connection nobody used for a minute is closed (IdleConnTimeout). The
+	// link's heartbeat, every 10 s, keeps its own one open; this ends the
+	// rest (a machine forgotten, an address given up).
+	return &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{IdleConnTimeout: time.Minute, TLSClientConfig: &tls.Config{
 		MinVersion: tls.VersionTLS13, Certificates: certs,
 		InsecureSkipVerify: true, // replaced by the check against ca, below
 		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {

@@ -2,6 +2,8 @@ package node
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -140,5 +143,64 @@ func TestDialAllTakesTheFirstAnswer(t *testing.T) {
 	}
 	if _, err := m.dialAll(context.Background(), c, []string{closedAddr}, time.Second); err == nil {
 		t.Fatal("nothing answers, yet no error")
+	}
+}
+
+// Every address answers: no dial's connection is left open, the losers'
+// nor the winner's (the calls after it open their own on the client).
+func TestDialAllLeavesNoLoserOpen(t *testing.T) {
+	var mu sync.Mutex
+	open := 0
+	newLive := func() *httptest.Server {
+		ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(Hello{Name: "attic"})
+		}))
+		ts.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch s {
+			case http.StateNew:
+				open++
+			case http.StateClosed, http.StateHijacked:
+				open--
+			}
+		}
+		ts.StartTLS()
+		t.Cleanup(ts.Close)
+		return ts
+	}
+	a, b := newLive(), newLive()
+	pool := x509.NewCertPool()
+	pool.AddCert(a.Certificate())
+	pool.AddCert(b.Certificate())
+	c := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
+	m := &Manager{Name: "studio"}
+	addrs := []string{strings.TrimPrefix(a.URL, "https://"), strings.TrimPrefix(b.URL, "https://")}
+	for range 5 {
+		if _, err := m.dialAll(context.Background(), c, addrs, 5*time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	end := time.Now().Add(2 * time.Second)
+	for {
+		mu.Lock()
+		n := open
+		mu.Unlock()
+		if n == 0 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("%d connections still open after the dials", n)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// The pinned client closes connections nobody uses, after longer than the
+// heartbeat that keeps the link's own one in use.
+func TestPinnedClosesIdleConnections(t *testing.T) {
+	tr := Pinned(nil, nil).Transport.(*http.Transport)
+	if tr.IdleConnTimeout <= HeartbeatEvery {
+		t.Fatalf("IdleConnTimeout %s, want more than the heartbeat %s", tr.IdleConnTimeout, HeartbeatEvery)
 	}
 }
