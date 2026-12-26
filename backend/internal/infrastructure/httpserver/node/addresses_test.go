@@ -265,7 +265,14 @@ func TestSingleCallFallsBackWhileTheNameIsDown(t *testing.T) {
 	m := &Manager{Name: "studio", Path: filepath.Join(t.TempDir(), "machines.json")}
 	name := "attic.invalid:7341" // .invalid never resolves
 	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Cert.Raw})
-	if err := m.put(Machine{Name: "attic", Address: name, Known: []string{name, ip}, CA: string(caPEM), CAFingerprint: ca.Fingerprint()}); err != nil {
+	// studio's certificate at attic, as a join leaves it.
+	if _, err := ca.ServerCert(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"), []string{"127.0.0.1"}); err != nil {
+		t.Fatal(err)
+	}
+	cert, _ := os.ReadFile(filepath.Join(dir, "cert.pem"))
+	key, _ := os.ReadFile(filepath.Join(dir, "key.pem"))
+	if err := m.put(Machine{Name: "attic", Address: name, Known: []string{name, ip}, CA: string(caPEM), CAFingerprint: ca.Fingerprint(),
+		Cert: string(cert), Key: string(key)}); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
