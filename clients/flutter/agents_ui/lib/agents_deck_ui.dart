@@ -4,6 +4,7 @@ library;
 
 export 'src/art/critter_art.dart' hide CritterPainter;
 export 'src/art/hats.dart';
+export 'src/art/machine_colors.dart';
 export 'src/art/pet_art.dart'
     hide
         PetArtLook,
@@ -23,6 +24,7 @@ export 'src/atoms/deck_pixels.dart';
 export 'src/atoms/empty_tile.dart';
 export 'src/atoms/hud_clock.dart';
 export 'src/atoms/hungry_stripes.dart';
+export 'src/atoms/machine_letter.dart';
 export 'src/atoms/pet_hearts.dart';
 export 'src/atoms/pet_sprite.dart' hide petTraitsOf;
 export 'src/atoms/pressable.dart';
@@ -63,6 +65,7 @@ export 'src/rules/agent_look.dart';
 export 'src/rules/agent_words.dart' show openLabel, subagentCount;
 export 'src/rules/formats.dart';
 export 'src/rules/levels.dart';
+export 'src/rules/machines.dart';
 export 'src/rules/needs_you.dart';
 export 'src/rules/status_words.dart';
 export 'src/rules/usage.dart';

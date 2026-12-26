@@ -109,6 +109,54 @@ static void permissionCut() {
   }
 }
 
+// What a tile shows of its machine (testdata/ui/machines.json, which the web
+// and the Flutter deck check too): its letter, its colour, whether its
+// machine is out of reach, and its second line then.
+static void machines(const fixture::Json& agents, int64_t now) {
+  using fixture::Json;
+  Json want;
+  assert(fixture::parse(fixture::slurp(UI_DIR "/machines.json"), want));
+  if (strcmp(want["away"].str(), DECK_AWAY_WORD)) {
+    fprintf(stderr, "machines.json says \"%s\" for out of reach, the boards \"%s\"\n", want["away"].str(), DECK_AWAY_WORD);
+    failures++;
+  }
+  static Fleet f;
+  memset(&f, 0, sizeof f);
+  size_t seen = 0;
+  for (const Json& j : agents["agents"].a) {
+    static agentsdeck_link_v1_Agent link;
+    fixture::agentToLink(j, link);
+    Agent& a = f.agents[f.count < kMaxAgents ? f.count++ : kMaxAgents - 1];
+    agentFromLink(link, a);
+    const Json& w = want["agents"][j["id"].str()];
+    if (w.kind != Json::Obj) {
+      if (a.machineLetter) {
+        fprintf(stderr, "%s: a machine letter, not in machines.json\n", j["id"].str());
+        failures++;
+      }
+      continue;
+    }
+    seen++;
+    char tile[80], letter[2] = {a.machineLetter, 0};
+    tileLine(a, now, tile, sizeof tile);
+    expect(j["id"].str(), "machine letter", letter, w["letter"].str());
+    expect(j["id"].str(), "machine tile", tile, w["tile"].str());
+    if (a.machineColor != (uint8_t)w["color"].num() || a.gone != w["away"].truthy()) {
+      fprintf(stderr, "%s: colour %u gone %d, machines.json colour %d away %d\n", j["id"].str(), (unsigned)a.machineColor,
+              (int)a.gone, (int)w["color"].num(), (int)w["away"].truthy());
+      failures++;
+    }
+  }
+  if (seen != want["agents"].o.size()) {
+    fprintf(stderr, "machines.json: %zu agents, %zu in agents.json\n", want["agents"].o.size(), seen);
+    failures++;
+  }
+  if (multiMachine(f) != want["multiMachine"].truthy()) {
+    fprintf(stderr, "multiMachine: the board says %d\n", (int)multiMachine(f));
+    failures++;
+  }
+}
+
 int main() {
   using fixture::Json;
   Json agents, words;
@@ -150,6 +198,7 @@ int main() {
       failures++;
     }
   }
+  machines(agents, now);
   permissionCut();
   if (failures) {
     fprintf(stderr, "%d status word(s) differ\n", failures);

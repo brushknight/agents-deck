@@ -200,6 +200,24 @@
         "word": "waiting",
         "line": "Run this command? rsync -a quarry/ backup/"
       }
+    },
+    "running-machine-other": {
+      "tile": "bash · 15% ctx",
+      "pill": "running · 12m",
+      "mapTip": {
+        "state": "working",
+        "word": "working",
+        "line": "go test ./..."
+      }
+    },
+    "idle-machine-tie": {
+      "tile": "done · 7m ago",
+      "pill": "idle · 7m",
+      "mapTip": {
+        "state": "idle",
+        "word": "idle",
+        "line": ""
+      }
     }
   }
 }

@@ -160,7 +160,11 @@ void main() {
   group('the popover', () {
     late List<String> opened;
 
-    Future<FakeDeckService> pump(WidgetTester tester, ServiceStatus s) async {
+    Future<FakeDeckService> pump(
+      WidgetTester tester,
+      ServiceStatus s, {
+      FakeAgentsSource? source,
+    }) async {
       tester.view.physicalSize = const Size(880, 880 + 2 * statusLineHeight);
       tester.view.devicePixelRatio = 2;
       addTearDown(tester.view.reset);
@@ -168,7 +172,7 @@ void main() {
       final service = FakeDeckService(s);
       await tester.pumpWidget(
         MenuBarDeck(
-          source: FakeAgentsSource.demo(),
+          source: source ?? FakeAgentsSource.demo(),
           visible: ValueNotifier(true),
           service: service,
           onSettings: opened.add,
@@ -187,6 +191,21 @@ void main() {
       expect(opened, ['general']);
       await tester.tap(find.text('running'));
       expect(opened, ['general', 'troubleshoot']);
+    });
+
+    testWidgets('a machine out of reach: said after running, opens Machines', (
+      tester,
+    ) async {
+      const running = ServiceStatus(ServiceState.running, system: _system);
+      await pump(tester, running, source: FakeAgentsSource.twoMachines());
+      expect(find.textContaining(machineAwayWord), findsNothing);
+      await pump(
+        tester,
+        running,
+        source: FakeAgentsSource.twoMachines(away: true),
+      );
+      await tester.tap(find.text('· home-1 $machineAwayWord'));
+      expect(opened, ['machines']);
     });
 
     testWidgets('update ready opens Updates', (tester) async {

@@ -49,6 +49,11 @@ Name the folder after what the device is (`desk-strip`, `eink-badge`), lowercase
   ([protocol.md](protocol.md), "The Needs you grid").
 - Keep the serial port for Deck Link. Text prints are ignored by the deck but waste bandwidth; never
   print from an interrupt while a frame may be going out.
+- With more than one machine (some tile is `remote`), `deck_tiles` gives each tile its machine's letter
+  (`machine_letter`, 0 on a deck of one: then show nothing about machines), its colour
+  (`deck_machine_rgb(machine_color)`, the same as on every other screen) and `gone`: its machine is out of
+  reach and this is its last known state. Draw the letter small in a corner, and a gone tile grey with
+  "out of reach" where its status would be. A gone agent that asks you still counts in Needs you.
 - Stay inside the limits in `link.options`: the deck never sends longer strings or lists, so size your
   buffers from the generated `*_size` constants.
 

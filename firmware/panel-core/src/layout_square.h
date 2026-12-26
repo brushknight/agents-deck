@@ -959,11 +959,17 @@ static inline TileParts tileParts(const SquareSpec& S, const Rect& r, bool list)
   return p;
 }
 
+// With more than one machine (multi), its machine's letter in the top-left
+// corner (the subagent moves right of it); while that machine is out of
+// reach (a.gone), grey with a dashed edge and "out of reach".
 static inline void tile(Canvas& c, const SquareSpec& S, const Theme& T, const Agent& a, const Rect& r, uint32_t ms,
-                        int64_t now, bool list, bool pressed, int clipTop) {
+                        int64_t now, bool list, bool pressed, int clipTop, bool multi = false) {
   Look k = lookOf(T, a);
-  if (pressed) { k.fill = T.ink; k.body = k.label = k.meta = k.chip = T.bg; k.stripes = false; }
-  const TileParts p = tileParts(S, r, list);
+  if (pressed) { k.fill = T.ink; k.body = k.label = k.meta = k.chip = T.bg; k.stripes = false; k.gone = false; }
+  TileParts p = tileParts(S, r, list);
+  const bool letter = multi && a.machineLetter;
+  const int ls = 2 * S.tileMeta->cellW < 12 ? 12 : 2 * S.tileMeta->cellW;
+  if (letter) { p.sub.x += ls + 3; p.count.x += ls + 3; }
   SQ_T0(t0);
   if (list) square_detail::roundRect(c, r.x, r.y, r.w, r.h, 8, k.fill);
   else c.rect(r.x, r.y, r.w, r.h, k.fill);
@@ -981,12 +987,13 @@ static inline void tile(Canvas& c, const SquareSpec& S, const Theme& T, const Ag
     if (pc.top < r.y) pc.top = r.y;
     if (pc.h > r.y + r.h) pc.h = r.y + r.h;
     if (pc.top < pc.h) drawCritter(pc, p.critter.x, p.critter.y, p.scale, a, poseOf(a, now), k.body, k.fill, ms, true);
+    if (k.gone && pc.top < pc.h) greyOut(pc, r.x + 1, r.y + 1, r.w - 2, p.name.y - r.y - 1, k.fill);   // out of reach: in greys
   }
   // The status square, the subagent and its count go on top of the pet, on
   // their own patch of the tile's background, so a tall one never hides them.
   for (const Rect& b : {p.chip, p.sub, p.count})
     tileBg(c, r, b, k.fill, k.stripes, T.accent, ms, list ? 32 : 24, clipTop);
-  c.rect(p.chip.x, p.chip.y, p.chip.w, p.chip.h, k.chip);
+  if (!k.gone) c.rect(p.chip.x, p.chip.y, p.chip.w, p.chip.h, k.chip);   // none out of reach
   if (a.subagents) {
     const Pose sp = a.subTool[0] ? poseOfTool(a.subTool) : Pose::Think;
     drawSprite(c, p.sub.x + 2 - 0, p.sub.y + 2 - 4 * S.subScale + S.subScale, S.subScale, Species::Claude, sp, k.body,
@@ -997,15 +1004,24 @@ static inline void tile(Canvas& c, const SquareSpec& S, const Theme& T, const Ag
       c.text(*S.tileMeta, p.count.x, p.count.y, n, k.meta, p.count.w);
     }
   }
+  if (letter && !pressed) {
+    Canvas lc = c;                                   // inside the tile's rows, like the pet
+    if (lc.top < r.y) lc.top = r.y;
+    if (lc.top < clipTop) lc.top = clipTop;
+    if (lc.top < lc.h)
+      machineLetter(lc, *S.tileMeta, p.sub.x - ls - 3, p.sub.y, ls, a.machineLetter, a.machineColor, a.gone);
+  }
   SQ_ADD(sprite, t1);
   SQ_T0(t2);
   textCentered(c, *S.tileTitle, r.x + r.w / 2, p.name.y, a.title[0] ? a.title : a.id, k.label, p.name.w);
   char meta[80];
-  metaLine(a, now, meta, sizeof meta);
+  tileLine(a, now, meta, sizeof meta);
   textCentered(c, *S.tileMeta, r.x + r.w / 2, p.meta.y, meta, k.meta, p.meta.w);
   SQ_ADD(text, t2);
   const int pct = a.ctxWindow ? ctxPct(a) : 0;
-  if (list) {
+  if (k.gone) {                                      // out of reach: a dashed edge, no context
+    dashedFrame(c, r.x, r.y, r.w, r.h, kMachineGoneEdge);
+  } else if (list) {
     const bool waiting = a.status == Status::Waiting;
     c.rect(p.bar.x, p.bar.y, p.bar.w, p.bar.h, waiting ? blend565(T.accent, T.bg, 8) : T.ringTrack);
     c.rect(p.bar.x, p.bar.y, p.bar.w * pct / 100, p.bar.h, waiting ? T.bg : pressed ? T.bg : T.ink);
@@ -1101,14 +1117,11 @@ static inline void listHeader(Canvas& c, const SquareSpec& S, const Theme& T, co
   if (wifi) wifiMark(c, T, x0 + textW(hf, "agents") + 26, ty + hf.cellH * 3 / 4, ble);
   if (ui && ui->att) listMarks(c, S, T, *ui);
   char buf[48];
+  const Counts n = countReachable(f);
   if (link == LinkState::Lost) snprintf(buf, sizeof buf, "offline");
-  else {
-    const Counts n = countFleet(f);
-    snprintf(buf, sizeof buf, "%u wait" DECK_DOT "%u run", (unsigned)n.waiting, (unsigned)n.running);
-  }
+  else snprintf(buf, sizeof buf, "%u wait" DECK_DOT "%u run", (unsigned)n.waiting, (unsigned)n.running);
   const Font& rf = *S.hud;
   const int w = textW(rf, buf);
-  const Counts n = countFleet(f);
   c.text(rf, S.w - x0 - w, (S.headerH - rf.cellH) / 2 + 3, buf, link == LinkState::Lost || n.waiting ? T.accent : T.dim);
 }
 
@@ -1128,7 +1141,7 @@ static inline void listSpots(Canvas& c, const SquareSpec& S, const Theme& T, con
     r.x += dx;
     if (r.x + r.w <= 0 || r.x >= S.w) continue;
     const int i = attAgent(*ui.att, f, s);
-    if (i >= 0) tile(c, S, T, f.agents[i], r, in.ms, in.nowEpoch, true, ui.pressed.kind == Hit::Tile && ui.pressed.agent == i, S.headerH);
+    if (i >= 0) tile(c, S, T, f.agents[i], r, in.ms, in.nowEpoch, true, ui.pressed.kind == Hit::Tile && ui.pressed.agent == i, S.headerH, multiMachine(f));
     else listEmpty(c, T, r);
   }
 }
@@ -1142,7 +1155,7 @@ static inline void listTiles(Canvas& c, const SquareSpec& S, const Theme& T, con
     r.x += dx;
     if (r.y + r.h <= S.headerH || r.y >= S.h || r.x + r.w <= 0 || r.x >= S.w) continue;
     tile(c, S, T, f.agents[i], r, in.ms, in.nowEpoch, true, ui.pressed.kind == Hit::Tile && ui.pressed.agent == i,
-         S.headerH);
+         S.headerH, multiMachine(f));
   }
   // The position bar while the list moves, fading a second after it settles.
   const int alpha = posBarAlpha(ui, in.ms);
@@ -1265,7 +1278,7 @@ static inline void gridHome(Canvas& c, const SquareSpec& S, const Theme& T, cons
   for (int cell = 0; cell < perPage(S); cell++) {
     const Rect r = cellRect(S, g, cell);
     const int i = onNeedsYou(ui) ? attAgent(*ui.att, f, cell) : agentAt(S, f, page, cell);
-    if (i >= 0) tile(c, S, T, f.agents[i], r, in.ms, in.nowEpoch, false, ui.pressed.kind == Hit::Tile && ui.pressed.agent == i, 0);
+    if (i >= 0) tile(c, S, T, f.agents[i], r, in.ms, in.nowEpoch, false, ui.pressed.kind == Hit::Tile && ui.pressed.agent == i, 0, multiMachine(f));
     else emptyCell(c, T, r);
   }
   pageBars(c, S, T, f, page, pages, g, ui);
@@ -1909,7 +1922,7 @@ class SquarePanel : public PanelLayout {
         if (out) t = 1.f - t;
         if (t <= 0) continue;
         if (t >= 1 || !scratch) {
-          tile(c, S, T, in.fleet->agents[i], r, in.ms, in.nowEpoch, true, false, S.headerH);
+          tile(c, S, T, in.fleet->agents[i], r, in.ms, in.nowEpoch, true, false, S.headerH, multiMachine(*in.fleet));
           continue;
         }
         Canvas sc{scratch, tw, th};
@@ -1999,7 +2012,7 @@ class SquarePanel : public PanelLayout {
         const float t = funFlightT(f.backAt, k++, in.ms);
         if (t <= 0) continue;
         if (t >= 1 || !scratch) {
-          tile(c, S, T, in.fleet->agents[i], r, in.ms, in.nowEpoch, true, false, S.headerH);
+          tile(c, S, T, in.fleet->agents[i], r, in.ms, in.nowEpoch, true, false, S.headerH, multiMachine(*in.fleet));
           continue;
         }
         Canvas sc{scratch, tw, th};

@@ -11,6 +11,10 @@ export const multiMachine = (ms, agents) => (ms?.machines || []).length > 0 || (
 // letterOf: a machine's letter on screen, the first of its name.
 export const letterOf = (name) => (name || '?').slice(0, 1).toUpperCase();
 
+// colorOf: a machine's colour number as screens draw it: 0 to 7, anything
+// else colour 0 (the boards and the Flutter deck do the same).
+export const colorOf = (n) => (Number.isInteger(n) && n >= 0 && n < 8 ? n : 0);
+
 // awayOf: the agent's machine is out of reach: what it shows is its last
 // known state.
 export const awayOf = (a) => a.reachable === false;
@@ -39,7 +43,7 @@ export function machineInfo(ms, agents, name) {
   const m = machineList(ms).find((x) => x.name === name);
   if (m) return m;
   const a = (agents || []).find((x) => x.machine === name);
-  return { name, color: a?.machineColor || 0, reachable: !a || !awayOf(a), self: false };
+  return { name, color: colorOf(a?.machineColor), reachable: !a || !awayOf(a), self: false };
 }
 
 // machineGroups: Home by machine: the agents under the machine they run on,

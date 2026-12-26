@@ -63,6 +63,30 @@ class FakeAgentsSource implements AgentsSource {
     );
   }
 
+  /// The demo fleet on two machines, as the service sends it: this
+  /// machine "mac" (colour 1) runs the even slots, "home-1" (colour 0, tag
+  /// h, ids `<id>@h`) the odd ones. With [away], home-1 is out of reach:
+  /// its agents are their last known state.
+  factory FakeAgentsSource.twoMachines({bool away = false}) {
+    final json = FakeAgentsSource.demo().toJson();
+    for (final a in (json['agents'] as List).cast<Map<String, dynamic>>()) {
+      final here = (a['slot'] as num).toInt().isEven;
+      a['machine'] = here ? 'mac' : 'home-1';
+      a['machineColor'] = here ? 1 : 0;
+      a['reachable'] = here || !away;
+      if (!here) {
+        a['machineTag'] = 'h';
+        a['id'] = '${a['id']}@h';
+      }
+    }
+    return FakeAgentsSource._(
+      json,
+      animate: false,
+      liveClock: true,
+      attention: true,
+    );
+  }
+
   /// Any state (tests: empty fleets, more than 16 agents, …).
   factory FakeAgentsSource.fromState(
     Map<String, dynamic> json, {
