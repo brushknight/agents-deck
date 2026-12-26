@@ -152,7 +152,9 @@ func must(t *testing.T, err error) {
 	}
 }
 
-func adminHere() access.Caller { return access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local) }
+func adminHere() access.Caller {
+	return access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
+}
 
 // moveHere sends studio's management API's handover through a bus that
 // checks it as the API does.
