@@ -117,14 +117,16 @@ func isDir(path string) bool {
 	return err == nil && st.IsDir()
 }
 
-// pinFile is machine.json: this machine's name in the workspace, the
-// names it had before (its records were moved from them), and a rename
-// begun (its records may be under that name already, if the name wasn't
-// kept after the move).
+// pinFile is machine.json: this machine's name in the workspace and,
+// while a rename hasn't finished, the name it is renaming to and the
+// names its records may still be under (its records may be under any of
+// them, if the move worked and the new name wasn't kept). Once a rename
+// finished, only the name is kept: an old name may be another machine's
+// later, and a rename then must not take that machine's records.
 type pinFile struct {
 	Name     string   `json:"name"`
 	Renaming string   `json:"renaming,omitempty"`
-	Earlier  []string `json:"earlier,omitempty"`
+	From     []string `json:"from,omitempty"`
 }
 
 // pinName is this machine's name in the workspace: config.json's
@@ -136,8 +138,9 @@ type pinFile struct {
 //
 // A name that differs from the one kept is a rename, and so is a rename
 // begun and not finished: from is every name this machine's records may
-// still be under (the kept one, the one being renamed to, the earlier
-// ones), and the caller moves them (rename) before keeping the new name.
+// still be under (the kept one, and while a rename hasn't finished, the
+// one it was renaming to and the ones it was moving from), and the caller
+// moves them (rename) before keeping the new name.
 func pinName(configured, host, pin string) (name string, from []string, kept pinFile) {
 	_ = filestore.ReadJSON(pin, &kept)
 	switch {
@@ -155,7 +158,7 @@ func pinName(configured, host, pin string) (name string, from []string, kept pin
 	if name == kept.Name && kept.Renaming == "" {
 		return name, nil, kept
 	}
-	for _, n := range append([]string{kept.Name, kept.Renaming}, kept.Earlier...) {
+	for _, n := range append([]string{kept.Name, kept.Renaming}, kept.From...) {
 		if n != "" && n != name && !slices.Contains(from, n) {
 			from = append(from, n)
 		}
@@ -172,19 +175,19 @@ func keepName(pin string, f pinFile) {
 
 // rename moves this machine's records on the feed from every name they
 // may be under (from) to its new one (records.Rename). machine.json says
-// the rename began first, so a move done whose new name then wasn't kept
-// is finished from both names at the next start, whatever name it asks
-// for; the new name is kept once the move worked. When it fails, the next
-// start tries again.
+// the rename began first, with every name it moves from, so a move done
+// whose new name then wasn't kept is finished from all of them at the
+// next start, whatever name it asks for. Once the move worked, only the
+// new name is kept. When it fails, the next start tries again.
 func (m *RecordsModule) rename(from []string, kept pinFile) {
 	pin := paths.MachineName()
-	keepName(pin, pinFile{Name: kept.Name, Renaming: m.Name, Earlier: kept.Earlier})
+	keepName(pin, pinFile{Name: kept.Name, Renaming: m.Name, From: from})
 	out, err := records.Rename(m.Feed, from, m.Name)
 	if err != nil {
 		log.Printf("this machine is %s now (machineName in config.json), but its records on the shared feed are still under %s; the next start tries again: %v", m.Name, strings.Join(from, ", "), err)
 		return
 	}
-	keepName(pin, pinFile{Name: m.Name, Earlier: from})
+	keepName(pin, pinFile{Name: m.Name})
 	log.Printf("this machine is %s now (it was %s): its %d folders, %d links and %d map tiles moved to the new name", m.Name, kept.Name, out.Folders, out.Links, out.Spots)
 }
 

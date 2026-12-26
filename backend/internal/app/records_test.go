@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
 	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 	"github.com/brushknight/agents-deck/backend/internal/domain/project"
@@ -126,13 +127,13 @@ func TestMachineNameIsPinned(t *testing.T) {
 	if got, from, _ := pinName("attic", "studio-2.local", pin); got != "attic" || !slices.Equal(from, []string{"studio"}) {
 		t.Fatalf("set in config.json: %q, from %v", got, from)
 	}
-	keepName(pin, pinFile{Name: "attic", Earlier: []string{"studio"}})
+	keepName(pin, pinFile{Name: "attic"}) // the rename finished
 	if got, from, _ := pinName("", "studio-2.local", pin); got != "attic" || from != nil {
 		t.Fatalf("after config.json's name went: %q %v, want attic", got, from)
 	}
 	// A rename begun (the records moved) whose name wasn't kept, then
-	// another name asked for: the records may be under both.
-	keepName(pin, pinFile{Name: "attic", Renaming: "loft", Earlier: []string{"studio"}})
+	// another name asked for: the records may be under every one of them.
+	keepName(pin, pinFile{Name: "attic", Renaming: "loft", From: []string{"studio"}})
 	if got, from, _ := pinName("cellar", "", pin); got != "cellar" || !slices.Equal(from, []string{"attic", "loft", "studio"}) {
 		t.Fatalf("after a rename not finished: %q, from %v", got, from)
 	}
@@ -176,7 +177,7 @@ func TestRenameMovesOwnRecords(t *testing.T) {
 	// start asks for cellar.
 	m = NewRecordsModule(RecordsDeps{MachineName: "loft"})
 	m.close()
-	keepName(paths.MachineName(), pinFile{Name: "studio-mini", Renaming: "loft", Earlier: []string{"studio"}})
+	keepName(paths.MachineName(), pinFile{Name: "studio-mini", Renaming: "loft", From: []string{"studio"}})
 	m = NewRecordsModule(RecordsDeps{MachineName: "cellar"})
 	t.Cleanup(m.close)
 	if l := m.Projects.List(); len(l) != 1 || !slices.Equal(l[0].Folders, []string{shop}) {
@@ -270,5 +271,41 @@ func TestMigrateOlderMapAndBrokenProjects(t *testing.T) {
 	}
 	if _, err := os.Stat(marker.SetAside); err != nil {
 		t.Fatalf("set aside as %s: %v", marker.SetAside, err)
+	}
+}
+
+// Once a rename finished, machine.json keeps only the new name: another
+// machine that joins later under an old name keeps its folders, links and
+// tiles when this one is renamed again.
+func TestFinishedRenameForgetsOldNames(t *testing.T) {
+	t.Setenv("AGENTSTERM_HOME", t.TempDir())
+	if err := paths.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	m := NewRecordsModule(RecordsDeps{MachineName: "studio"})
+	m.close()
+	m = NewRecordsModule(RecordsDeps{MachineName: "attic"}) // studio -> attic
+	var kept pinFile
+	if raw, err := os.ReadFile(paths.MachineName()); err != nil || json.Unmarshal(raw, &kept) != nil ||
+		kept.Name != "attic" || kept.Renaming != "" || len(kept.From) != 0 {
+		t.Fatalf("machine.json after the rename: %s %v", raw, err)
+	}
+	// Another machine, called studio now, wrote its own folder and link.
+	shop := t.TempDir()
+	if err := m.Feed.Do(
+		feed.PutOp("project", "p1/name", "shop"),
+		feed.AddOp("project", "p1/folders", "studio:"+shop),
+		feed.AddOp("link", "pairs", "k1@studio k2@studio"),
+	); err != nil {
+		t.Fatal(err)
+	}
+	m.close()
+	m = NewRecordsModule(RecordsDeps{MachineName: "cellar"}) // attic -> cellar
+	t.Cleanup(m.close)
+	if ps, _ := m.Feed.Members("link", "pairs"); !slices.Equal(ps, []string{"k1@studio k2@studio"}) {
+		t.Fatalf("the other studio's link: %v", ps)
+	}
+	if fs, _ := m.Feed.Members("project", "p1/folders"); !slices.Equal(fs, []string{"studio:" + shop}) {
+		t.Fatalf("the other studio's folder: %v", fs)
 	}
 }
