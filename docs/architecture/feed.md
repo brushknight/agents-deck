@@ -28,12 +28,25 @@ key. Names are at most 256 bytes; a value is any JSON up to 64 KiB.
 | `Add(coll, key, elem)` | puts an element in a set; wins over a remove made elsewhere at the same time |
 | `Remove(coll, key, elem)` | takes an element out of a set, as far as this machine has seen it |
 | `Members(coll, key)` | the elements of a set, each once, in the order they were first added |
-| `OnChange(fn)` | told which collections changed, here or from another machine |
+| `OnChange(fn)` | told which collections changed, here or from another machine (none after `Reset`: everything) |
+| `Reset()` | empties the feed and starts a new copy; see below |
 
 Pick the shape per field, not per record. A project's name and colour are two registers
 (`project`, `<id>/name` and `<id>/colour`), so renaming on one machine and recolouring on another both
 survive. Its folders are a set (`project`, `<id>/folders`, elements `<machine>:<path>`), so two
 machines adding a folder each keep both.
+
+## Leaving and joining
+
+A machine's feed starts empty whenever the machine itself leaves a workspace or enters one:
+`node.Manager.ResetFeed(why)` calls `Reset`. Today `Join`, `Leave` and being told "removed" over
+`POST /node/v1/leave` call it. Code that adds another way for this machine to leave or join (the
+membership and introduction work) calls `ResetFeed` from that path too. Another machine leaving is
+different: that is `Feed.Forget(name)` (through `node`'s `forget`), which stops it holding tombstones
+back and refuses its old copy if it ever sends it again.
+
+State a machine had on its own before joining is dropped with the reset. Moving local state onto the
+feed (projects and the rest) has to import it after the join, not before.
 
 ## What to keep in mind
 

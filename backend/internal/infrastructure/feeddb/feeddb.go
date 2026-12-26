@@ -11,21 +11,32 @@
 //
 // Tables:
 //
-//	meta(k, v)       epoch, seq (the last change's number), schema
+//	meta(k, v)       epoch, seq (the last change's number), schema, horizon
+//	                 (the latest removal among collected tombstones, JSON)
 //	entries(...)     one row per entry (replica.Entry), seq indexed
 //	peers(name, ...) per other machine: what it confirmed (acked), and what
 //	                 this machine has of its copy (recv_epoch, recv_seq)
+//	retired(epoch)   copies of machines that were forgotten: never taken in again
+//
+// Writes are synchronous=FULL (and F_FULLFSYNC on macOS): a commit is on
+// disk when it returns, so a crash never takes back a change another
+// machine was already told about. A file that went back in time anyway (a
+// backup put back) is found by the other machines' answers and gets a new
+// epoch (services/feed).
 package feeddb
 
 import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 
 	_ "modernc.org/sqlite" // the database/sql driver "sqlite"
 
@@ -43,7 +54,9 @@ const schema = 1
 
 // DB is the feed's file. It implements repository.FeedRepository.
 type DB struct {
-	db    *sql.DB
+	db *sql.DB
+
+	mu    sync.Mutex
 	epoch string
 }
 
@@ -77,6 +90,7 @@ CREATE TABLE IF NOT EXISTS peers (
 	recv_epoch TEXT    NOT NULL DEFAULT '',
 	recv_seq   INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS retired (epoch TEXT PRIMARY KEY);
 `
 
 // Open opens the feed at path, making it (0600, a new epoch) when there is
@@ -92,7 +106,8 @@ func Open(path string) (*DB, error) {
 		return nil, err
 	}
 	f.Close()
-	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+	dsn := "file:" + uriPath(path) +
+		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=fullfsync(1)&_pragma=checkpoint_fullfsync(1)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -104,6 +119,12 @@ func Open(path string) (*DB, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return d, nil
+}
+
+// uriPath is path as the path of a file: URI: percent-escaped, so a "?",
+// "#" or "%" in a folder name stays part of the path (SQLite decodes it).
+func uriPath(path string) string {
+	return (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath()
 }
 
 func (d *DB) init() error {
@@ -129,9 +150,7 @@ func (d *DB) init() error {
 		return err
 	}
 	if !ok {
-		b := make([]byte, 8)
-		_, _ = rand.Read(b)
-		epoch = hex.EncodeToString(b)
+		epoch = newEpoch()
 		for k, v := range map[string]string{"epoch": epoch, "seq": "0", "schema": strconv.Itoa(schema)} {
 			if err := setMeta(tx, k, v); err != nil {
 				return err
@@ -161,6 +180,15 @@ func setMeta(q querier, k, v string) error {
 	return err
 }
 
+func horizonOf(q querier) (clock.Timestamp, error) {
+	var t clock.Timestamp
+	v, ok, err := getMeta(q, "horizon")
+	if err != nil || !ok {
+		return t, err
+	}
+	return t, json.Unmarshal([]byte(v), &t)
+}
+
 func seqOf(q querier) (int64, error) {
 	v, _, err := getMeta(q, "seq")
 	if err != nil {
@@ -174,7 +202,47 @@ func seqOf(q querier) (int64, error) {
 func (d *DB) Close() error { return d.db.Close() }
 
 // Epoch names this copy.
-func (d *DB) Epoch() string { return d.epoch }
+func (d *DB) Epoch() string { d.mu.Lock(); defer d.mu.Unlock(); return d.epoch }
+
+func newEpoch() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// NewEpoch names this copy anew and starts every other machine over.
+func (d *DB) NewEpoch() error {
+	return d.renew(`UPDATE peers SET acked = 0`)
+}
+
+// Reset drops every entry and everything known of other machines, and
+// names the copy anew. The change numbers go on from where they were.
+func (d *DB) Reset() error {
+	return d.renew(`DELETE FROM entries; DELETE FROM peers; DELETE FROM retired; DELETE FROM meta WHERE k = 'horizon'`)
+}
+
+// renew runs stmt and sets a new epoch, in one transaction.
+func (d *DB) renew(stmt string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(stmt); err != nil {
+		return err
+	}
+	epoch := newEpoch()
+	if err := setMeta(tx, "epoch", epoch); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	d.epoch = epoch
+	return nil
+}
 
 // Seq is the last change's number.
 func (d *DB) Seq() (int64, error) { return seqOf(d.db) }
@@ -265,6 +333,12 @@ func (d *DB) Merge(entries []replica.Entry, from *repository.FeedSource) (int, e
 	if err != nil {
 		return 0, err
 	}
+	var horizon clock.Timestamp
+	if from != nil {
+		if horizon, err = horizonOf(tx); err != nil {
+			return 0, err
+		}
+	}
 	changed := 0
 	for _, in := range entries {
 		id := in.ID()
@@ -277,6 +351,10 @@ func (d *DB) Merge(entries []replica.Entry, from *repository.FeedSource) (int, e
 			prev = &have
 		case !errors.Is(err, sql.ErrNoRows):
 			return 0, err
+		}
+		if from != nil && replica.Stale(prev, in, horizon) {
+			from.Skipped++
+			continue
 		}
 		out, ok := replica.Merge(prev, in)
 		if !ok {
@@ -319,40 +397,42 @@ func (d *DB) Merge(entries []replica.Entry, from *repository.FeedSource) (int, e
 
 // Since is the entries changed after seq after, in order, at most limit.
 // One transaction, so upto never claims a change the entries miss.
-func (d *DB) Since(after int64, limit int) ([]replica.Entry, int64, error) {
+func (d *DB) Since(after int64, limit int) ([]replica.Entry, []int64, int64, error) {
 	tx, err := d.db.Begin()
 	if err != nil {
-		return nil, after, err
+		return nil, nil, after, err
 	}
 	defer tx.Rollback()
 	rows, err := tx.Query(`SELECT `+columns+` FROM entries WHERE seq > ? ORDER BY seq LIMIT ?`, after, limit)
 	if err != nil {
-		return nil, after, err
+		return nil, nil, after, err
 	}
 	var out []replica.Entry
+	var seqs []int64
 	upto := after
 	for rows.Next() {
 		e, seq, err := scan(rows)
 		if err != nil {
 			rows.Close()
-			return nil, after, err
+			return nil, nil, after, err
 		}
 		out = append(out, e)
+		seqs = append(seqs, seq)
 		upto = seq
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return nil, after, err
+		return nil, nil, after, err
 	}
 	if len(out) < limit {
 		// The whole rest: up to the last change, even when the last
 		// numbers were tombstones collected since.
 		if upto, err = seqOf(tx); err != nil {
-			return nil, after, err
+			return nil, nil, after, err
 		}
 	}
-	return out, upto, nil
+	return out, seqs, upto, nil
 }
 
 // Received is what this machine has of peer's copy.
@@ -403,6 +483,7 @@ func (d *DB) Collect(seen int64, drop func(e replica.Entry) bool) (int, error) {
 		return 0, err
 	}
 	var ids []int64
+	var horizon clock.Timestamp
 	for rows.Next() {
 		var rowid int64
 		var e replica.Entry
@@ -415,6 +496,9 @@ func (d *DB) Collect(seen int64, drop func(e replica.Entry) bool) (int, error) {
 		}
 		if drop(e) {
 			ids = append(ids, rowid)
+			if horizon.Before(e.Last()) {
+				horizon = e.Last()
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -427,11 +511,41 @@ func (d *DB) Collect(seen int64, drop func(e replica.Entry) bool) (int, error) {
 			return 0, err
 		}
 	}
+	if len(ids) > 0 {
+		old, err := horizonOf(tx)
+		if err != nil {
+			return 0, err
+		}
+		if old.Before(horizon) {
+			b, _ := json.Marshal(horizon)
+			if err := setMeta(tx, "horizon", string(b)); err != nil {
+				return 0, err
+			}
+		}
+	}
 	return len(ids), tx.Commit()
 }
 
 // Forget drops what is known of peer.
+// The epoch of its copy is retired.
 func (d *DB) Forget(peer string) error {
-	_, err := d.db.Exec(`DELETE FROM peers WHERE name = ?`, peer)
-	return err
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO retired (epoch) SELECT recv_epoch FROM peers WHERE name = ? AND recv_epoch != ''`, peer); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM peers WHERE name = ?`, peer); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Retired says whether epoch belongs to a machine that was forgotten.
+func (d *DB) Retired(epoch string) (bool, error) {
+	var n int
+	err := d.db.QueryRow(`SELECT count(*) FROM retired WHERE epoch = ?`, epoch).Scan(&n)
+	return n > 0, err
 }

@@ -187,12 +187,32 @@ func (m *Manager) ServeHello(w http.ResponseWriter, r *http.Request, d devices.D
 	writeJSON(w, http.StatusOK, m.hello())
 }
 
+// leaveBody is POST /node/v1/leave: why the calling machine sends it.
+type leaveBody struct {
+	Why string `json:"why,omitempty"` // leaveRemoved, leaveLeft; empty from a machine on 0.8.0 or older
+}
+
+const (
+	leaveRemoved = "removed" // the caller removed this machine
+	leaveLeft    = "left"    // the caller left the workspace
+)
+
 // ServeLeave: POST /node/v1/leave: the calling machine removed this one, or
-// left; it is forgotten here too.
+// left; it is forgotten here too. Removed, this machine's shared feed
+// starts over (ResetFeed); when the caller left, it stays.
 func (m *Manager) ServeLeave(w http.ResponseWriter, r *http.Request, d devices.Device) {
-	if err := m.forget(d.Name, "left the workspace (told by "+d.Name+")"); err != nil {
+	var b leaveBody
+	_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b) // an older machine sends {}
+	why := "left the workspace (told by " + d.Name + ")"
+	if b.Why == leaveRemoved {
+		why = "removed this machine from the workspace"
+	}
+	if err := m.forget(d.Name, why); err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return
+	}
+	if b.Why == leaveRemoved {
+		m.ResetFeed(d.Name + " removed this machine from its workspace")
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -298,6 +318,7 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 		return Machine{}, fmt.Errorf("joining %s didn't finish: %w", x.Name, err)
 	}
 	m.audit(x.Name, "join", http.StatusOK, "joined its workspace, scope "+string(devices.NodeJoinScope))
+	m.ResetFeed("joined " + x.Name + "'s workspace, whose shared feed it takes")
 	log.Printf("node: joined %s at %s", x.Name, addr)
 	return x, nil
 }
@@ -305,13 +326,17 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 // Remove takes a machine out of the workspace here and tells it, when it can
 // be reached, so it forgets this one too.
 func (m *Manager) Remove(ctx context.Context, name string) (told bool, err error) {
+	return m.remove(ctx, name, leaveRemoved)
+}
+
+func (m *Manager) remove(ctx context.Context, name, why string) (told bool, err error) {
 	x, ok := m.Get(name)
 	if !ok {
 		return false, fmt.Errorf("no machine called %q: agentctl machines lists them", name)
 	}
 	if c, err := m.Client(x); err == nil {
 		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		_, err = post(cctx, c, "https://"+x.Address+"/node/v1/leave", struct{}{}, nil)
+		_, err = post(cctx, c, "https://"+x.Address+"/node/v1/leave", leaveBody{Why: why}, nil)
 		cancel()
 		told = err == nil
 	}
@@ -319,14 +344,16 @@ func (m *Manager) Remove(ctx context.Context, name string) (told bool, err error
 }
 
 // Leave takes this machine out of the workspace: every machine is told,
-// when it can be reached, and forgotten here.
+// when it can be reached, and forgotten here; then this machine's shared
+// feed starts over (ResetFeed).
 func (m *Manager) Leave(ctx context.Context) (names []string, err error) {
 	for _, x := range m.List() {
-		if _, err := m.Remove(ctx, x.Name); err != nil {
+		if _, err := m.remove(ctx, x.Name, leaveLeft); err != nil {
 			return names, err
 		}
 		names = append(names, x.Name)
 	}
+	m.ResetFeed("left the workspace")
 	return names, nil
 }
 

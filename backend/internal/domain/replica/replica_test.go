@@ -161,6 +161,7 @@ func TestCheck(t *testing.T) {
 		{Kind: Register, Collection: "c", Key: "k"},
 		{Kind: Register, Collection: "c", Key: "k", Stamp: ts(1, 0, "a"), Value: json.RawMessage(`{`)},
 		{Kind: Register, Collection: "c", Key: "k", Stamp: ts(1, 0, "a"), Value: json.RawMessage(`1`), Deleted: true},
+		{Kind: Register, Collection: "c", Key: "k", Stamp: ts(1, 0, "a")}, // live, with no value
 		{Kind: Register, Collection: "c", Key: "k", Elem: "e", Stamp: ts(1, 0, "a")},
 		{Kind: Register, Collection: "c", Key: strings.Repeat("k", MaxName+1), Stamp: ts(1, 0, "a")},
 		{Kind: Register, Collection: "c", Key: "k", Stamp: ts(1, 0, "a"), Value: json.RawMessage(`"` + strings.Repeat("v", MaxValue) + `"`)},
@@ -172,6 +173,27 @@ func TestCheck(t *testing.T) {
 		if err := Check(e); !errors.Is(err, ErrBadEntry) {
 			t.Errorf("%+v: %v, want ErrBadEntry", e, err)
 		}
+	}
+}
+
+// An entry this machine has nothing of, no later than the latest removal
+// it collected, is stale; anything later, or that it has, is not.
+func TestStale(t *testing.T) {
+	horizon := ts(100, 0, "studio")
+	old := reg("k", `1`, ts(90, 0, "attic"))
+	if !Stale(nil, old, horizon) {
+		t.Fatal("an entry older than the horizon, unknown here, isn't stale")
+	}
+	if Stale(&old, old, horizon) {
+		t.Fatal("an entry this machine has is stale")
+	}
+	if Stale(nil, reg("k", `1`, ts(101, 0, "attic")), horizon) || Stale(nil, old, clock.Timestamp{}) {
+		t.Fatal("a later entry, or one with no horizon, is stale")
+	}
+	removedLate := add("e", ts(50, 0, "attic"))
+	removedLate.Deleted, removedLate.Removed = true, ts(120, 0, "attic")
+	if Stale(nil, removedLate, horizon) {
+		t.Fatal("an old add removed after the horizon is stale")
 	}
 }
 

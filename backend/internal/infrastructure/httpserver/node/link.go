@@ -78,6 +78,12 @@ type peer struct {
 	// batches for the clock.
 	feedChecked  bool
 	feedPausedAt time.Time
+	// feedNone: it answered 404 (no feed), skipped until it is reachable
+	// again; feedHoldUntil: it refused a batch (4xx), held until then;
+	// feedRefusedAt: since when it refuses (logged once).
+	feedNone      bool
+	feedHoldUntil time.Time
+	feedRefusedAt time.Time
 }
 
 // timings is a copy of the settings above, taken when Run starts, so the
@@ -325,7 +331,7 @@ func (m *Manager) watch() {
 				p.awaySince, p.asked = time.Time{}, false
 				log.Printf("node: %s is reachable", name)
 			} else {
-				p.feedChecked = false // back later: check where it is first
+				p.feedChecked, p.feedNone = false, false // back later: check where it is first, and whether it has a feed
 				p.awaySince = last
 				if last.IsZero() {
 					p.awaySince = now
