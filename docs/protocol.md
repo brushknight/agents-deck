@@ -709,7 +709,7 @@ Machines of one workspace trust each other the way a phone trusts the Mac: each 
 opened: the same `:7341` listener, TLS 1.3, a device certificate on every request; the dashboards stay
 on `127.0.0.1`, and `/admin/v1` and MCP are never on the network.
 
-**Joining.** `agentctl machines invite` on a member prints a one-time code (5 minutes, single use),
+**Joining.** `agentctl machines invite` on a member prints a one-time code (5 minutes, single use; a new code cancels the one before it),
 `ABCDE-FGHIJ-3D1F9A0C55E2B7A1`: a secret, then the first 16 hex digits of the member's CA fingerprint.
 `agentctl machines join <address>[:7341] <code>` on the new machine then:
 

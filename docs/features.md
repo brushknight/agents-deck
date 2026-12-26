@@ -536,7 +536,7 @@ In a workspace of more than one machine, the dashboard shows which machine each 
 - Agents, Projects shows a project's folders on the other machines, by machine.
 
 **Machines** (in the menu under Hardware, where this machine can be in a workspace) lists the machines
-with their version, agents, accounts and how fast they answer. **Invite a machine** makes a one-time code
+with their version, agents, accounts and how fast they answer. **Invite a machine** makes a one-time code (a new one cancels the one before it)
 and the line to run on the new machine. **Join a workspace** checks the other machine as you type its
 address and code: Join turns on only once its fingerprint matches the code, so no one in the middle can
 pose as it.

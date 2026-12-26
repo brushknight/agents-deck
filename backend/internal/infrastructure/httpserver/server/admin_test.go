@@ -2,12 +2,14 @@ package server
 
 import (
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
 
 // adminProbe stands in for the management API and records every call that
@@ -26,6 +28,10 @@ func TestAdminNeverOnNetwork(t *testing.T) {
 	s, _ := newTestServer()
 	probe := &adminProbe{}
 	s.Admin = probe
+	// With a node, so the machines routes are there to find (they answer on
+	// this computer: checked at the end).
+	s.Node = &node.Manager{Name: "studio", Version: "0.6.0", CA: s.CA, Devices: s.Devices, Audit: s.Audit,
+		Path: filepath.Join(t.TempDir(), "machines.json"), DevicePort: "7341"}
 	h := s.DeviceHandler()
 	paths := []string{"/admin/v1/system", "/admin/v1/settings", "/admin/v1/ports/cu.x/flash", "/admin/v1/devices/panel/scope",
 		"/admin/v1/update/apply", "/admin/v1/events", "/admin/v1/diagnostics", "/v1/../admin/v1/system", "/v1/admin/v1/system",
@@ -57,6 +63,11 @@ func TestAdminNeverOnNetwork(t *testing.T) {
 	}
 	if len(probe.calls) != 0 {
 		t.Fatalf("the management API answered on the network listener: %v", probe.calls)
+	}
+	// The machines routes are real on this computer, so the refusals above
+	// came from the network listener, not from a route that isn't there.
+	if w := do(s.UnixHandler(nil), "GET", "/admin/v1/machines", "", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"enabled":true`) {
+		t.Errorf("GET /admin/v1/machines on the unix socket: %d %s", w.Code, w.Body)
 	}
 }
 

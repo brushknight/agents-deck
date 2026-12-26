@@ -63,7 +63,23 @@ func TestAdminMachines(t *testing.T) {
 	if w := post(t, hb, "/admin/v1/machines/check", `{"address":"`+a.addr+`"}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("check without a code: %d %s", w.Code, w.Body)
 	}
-	if w := post(t, hb, "/admin/v1/machines/join", `{"address":"`+a.addr+`","code":"`+inv.Code+`"}`); w.Code != http.StatusOK {
+	// A machine with a name kept for the deck can't join, so the check says so first.
+	b.s.Node.Name = "web"
+	if w := post(t, hb, "/admin/v1/machines/check", `{"address":"`+a.addr+`","code":"`+inv.Code+`"}`); w.Code != http.StatusBadGateway ||
+		!strings.Contains(w.Body.String(), "kept for the deck") {
+		t.Fatalf("check from a reserved name: %d %s", w.Code, w.Body)
+	}
+	b.s.Node.Name = "attic"
+	// A new code cancels the one before it.
+	w = post(t, ha, "/admin/v1/machines/invite", `{}`)
+	var inv2 struct{ Code string }
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &inv2) != nil || inv2.Code == "" || inv2.Code == inv.Code {
+		t.Fatalf("second invite: %d %s", w.Code, w.Body)
+	}
+	if w := post(t, hb, "/admin/v1/machines/join", `{"address":"`+a.addr+`","code":"`+inv.Code+`"}`); w.Code < 400 {
+		t.Fatalf("join with the code a newer one replaced: %d %s", w.Code, w.Body)
+	}
+	if w := post(t, hb, "/admin/v1/machines/join", `{"address":"`+a.addr+`","code":"`+inv2.Code+`"}`); w.Code != http.StatusOK {
 		t.Fatalf("join after the check: %d %s", w.Code, w.Body)
 	}
 

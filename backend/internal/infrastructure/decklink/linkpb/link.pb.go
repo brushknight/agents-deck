@@ -6608,7 +6608,7 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\fAgentChanged\x12/\n" +
 	"\x05agent\x18\x01 \x01(\v2\x19.agentsdeck.link.v1.AgentR\x05agent\"\x1e\n" +
 	"\fAgentRemoved\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xc7\r\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xcd\r\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slot\x18\x02 \x01(\rR\x04slot\x12\x14\n" +
@@ -6667,7 +6667,7 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\treachable\x181 \x01(\bR\treachable\x12#\n" +
 	"\rmachine_color\x187 \x01(\rR\fmachineColor\x12\x14\n" +
 	"\x05stuck\x185 \x01(\bR\x05stuck\x12\x12\n" +
-	"\x04rank\x186 \x01(\rR\x04rank\"6\n" +
+	"\x04rank\x186 \x01(\rR\x04rankJ\x04\b2\x105\"6\n" +
 	"\bActivity\x12\x12\n" +
 	"\x04tool\x18\x01 \x01(\tR\x04tool\x12\x16\n" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\"\xca\x01\n" +

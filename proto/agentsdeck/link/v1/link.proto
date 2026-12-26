@@ -208,6 +208,7 @@ enum Status {
 // Agent mirrors the JSON Agent of docs/protocol.md field for field (times as
 // Unix milliseconds); a CI test keeps them in step.
 message Agent {
+  reserved 50 to 52; // the team map's fields before 0.8.0
   string id = 1;
   uint32 slot = 2;
   string title = 3;

@@ -31,6 +31,9 @@ func (m *Manager) Check(ctx context.Context, address, code string) (Checked, err
 	if err != nil {
 		return Checked{}, err
 	}
+	if devices.Reserved(m.Name) {
+		return Checked{}, errorf("this machine is called %q, a name kept for the deck itself: set another machineName in config.json, restart and check again", m.Name)
+	}
 	addr := address
 	if _, _, err := net.SplitHostPort(addr); err != nil {
 		addr = net.JoinHostPort(strings.Trim(addr, "[]"), DefaultPort)
@@ -38,7 +41,8 @@ func (m *Manager) Check(ctx context.Context, address, code string) (Checked, err
 	var ca caAnswer
 	probe := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{
 		MinVersion: tls.VersionTLS13, InsecureSkipVerify: true, // checked below against the code
-	}}}
+	}, DisableKeepAlives: true}} // a check every few keys: no connection left open
+	defer probe.CloseIdleConnections()
 	resp, err := get(ctx, probe, "https://"+addr+"/node/v1/ca", &ca)
 	if err != nil {
 		return Checked{}, fmt.Errorf("can't reach %s: %w", addr, err)
