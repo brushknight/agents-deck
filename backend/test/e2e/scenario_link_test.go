@@ -183,6 +183,11 @@ func scenarioCrash(t *testing.T) {
 	if has(t, Tmux) {
 		b.StartShell("worker")
 		WaitAgentOn(t, a, "basement", "worker")
+		// The deck writes agents.json half a second after a change: an
+		// agent started just before a crash isn't kept.
+		Eventually(t, 10e9, "basement keeps worker on disk", func() (bool, string) {
+			return strings.Contains(readFile(b.Dir+"/agents.json"), `"worker"`), ""
+		})
 	}
 	b.Kill()
 	WaitReachable(t, a, "basement", false)

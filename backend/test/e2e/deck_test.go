@@ -39,8 +39,9 @@ type Deck struct {
 	// scenario starts it on an earlier build first.
 	Bin string
 
-	cmd    *exec.Cmd
-	exited chan struct{}
+	cmd     *exec.Cmd
+	exited  chan struct{}
+	retries int // starts again after a port was taken
 }
 
 var decks atomic.Int64
@@ -89,6 +90,21 @@ func NewDeck(t *testing.T, name string, cfg Config) *Deck {
 	return d
 }
 
+// newPorts gives the deck new ports in its config.json (the device port
+// only when it has a device listener).
+func (d *Deck) newPorts() {
+	c := Config{}
+	_ = json.Unmarshal([]byte(readFile(filepath.Join(d.Dir, "config.json"))), &c)
+	d.Local = freeAddr(d.t)
+	c["localAddr"] = d.Local
+	if d.Device != "" {
+		d.Device = freeAddr(d.t)
+		c["deviceAddr"] = d.Device
+	}
+	_ = os.Rename(filepath.Join(d.Dir, "e2e-serve.log"), filepath.Join(d.Dir, fmt.Sprintf("e2e-serve.log.%d", d.retries)))
+	d.writeConfig(c)
+}
+
 func (d *Deck) writeConfig(c Config) {
 	raw, _ := json.MarshalIndent(c, "", "  ")
 	if err := os.WriteFile(filepath.Join(d.Dir, "config.json"), raw, 0o600); err != nil {
@@ -96,15 +112,26 @@ func (d *Deck) writeConfig(c Config) {
 	}
 }
 
-// freeAddr is a free port on 127.0.0.1.
+// freeAddr is a free port on 127.0.0.1, from 20000 to 31999: below the
+// ports the system hands out for outgoing connections (from 32768 on
+// Linux, 49152 on macOS), so nothing else takes it before the deck binds
+// it. Start tries again with new ports if one was taken anyway.
 func freeAddr(t *testing.T) string {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range 12000 {
+		p := 20000 + int(nextPort.Add(1)%12000)
+		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
+		if err == nil {
+			l.Close()
+			return l.Addr().String()
+		}
 	}
-	defer l.Close()
-	return l.Addr().String()
+	t.Fatal("no free port from 20000 to 31999")
+	return ""
 }
+
+var nextPort atomic.Int64
+
+func init() { nextPort.Store(int64(os.Getpid() * 7 % 12000)) }
 
 // env is the environment of the deck's processes: nothing of the user's
 // deck, tmux or home goes through.
@@ -152,6 +179,15 @@ func (d *Deck) Start() {
 	Eventually(d.t, 30*time.Second, d.Name+" answers on its socket", func() (bool, string) {
 		select {
 		case <-d.exited:
+			d.cmd = nil
+			if strings.Contains(d.Log(), "address already in use") && d.retries < 3 {
+				// Another process took a port between freeAddr and the
+				// bind: new ports, and again.
+				d.retries++
+				d.newPorts()
+				d.Start()
+				return true, ""
+			}
 			d.t.Fatalf("%s stopped while starting:\n%s", d.Name, d.Log())
 		default:
 		}
