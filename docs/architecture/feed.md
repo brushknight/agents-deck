@@ -143,7 +143,8 @@ the project index), so a change made on another machine redraws the screens here
 | `setting` | `onAway` | `"ask"` or `"nothing"` | register |
 
 - **Map tiles rank before they are timed.** A spot placed by hand (`hand`) or laid out by Tidy up
-  (`laid`), and a removed one, rank 2; a spot the map placed by itself ranks 1 when the agent's own
+  (`laid`), and a removed one, rank 2 (only the agent's own machine removes a spot: `save` and Tidy
+  up leave other machines' agents' spots, and a renamed machine removes its old name's); a spot the map placed by itself ranks 1 when the agent's own
   machine wrote it, 0 when another machine did (or an earlier build brought it in from that
   machine's `positions.json`). The higher rank wins, then the later write (`replica.RankBy`,
   `records.spotRank`). So a placement the map made by itself never replaces one you made, from any
@@ -151,6 +152,14 @@ the project index), so a change made on another machine redraws the screens here
   write alone, so every machine ranks it the same and the copies still end up the same. Where the map
   opens (zoom and centre) is each machine's own, in `map-view.json`; an earlier build kept it on the
   feed as `view`, which a start takes as this machine's when it has none and removes.
+- **Copies merged under other rules.** Copies merged under different rules can each keep another
+  winner, both confirmed, and never send it again. Three things undo that: `feeddb.Merge` gives a
+  register that beats an incoming one, and isn't the same, a new Seq, so the sender gets it again;
+  `feed.New` on a file kept under older `replica.Rules` resets every machine's Acked and Received
+  (each side sends its whole copy again, once); and the link calls `Feed.Resend` when a machine's
+  hello shows another version (a restart on the same version doesn't). A map an earlier build
+  damaged (another machine's later placements over hand spots, everywhere) is put back from
+  `positions.json` once (`RestoreHand`, `handRepaired`).
 - **Projects.** A project is there while its name is. Its folders are kept with the machine they
   are on: the list here shows this machine's as `folders` and the others' as `elsewhere`, and an
   edit here changes only this machine's. A folder belongs to one project on its machine. Two

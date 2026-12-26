@@ -193,13 +193,17 @@ each message between two agents. The server keeps where the tiles sit; the page 
   start, before the project list is read, or after its project was removed). The map starts placing
   once the shared feed's projects are read. When a deck brings its old `positions.json` onto the feed,
   it brings only its own agents' tiles: each machine brings in its own. A start after a build that
-  moved dragged tiles puts them back from `positions.json` once: only a tile of this machine's that
-  the feed has with no project and not by hand, written after the import, where the file has it
-  dragged into a project; a tile removed, dragged or laid out since stays as it is (`handRestored` in
-  `feed-import.json`). Reading the map (`GET /v1/map`) never writes
+  replaced dragged tiles puts them back from `positions.json` once, for this machine's agents the
+  file has dragged: a tile the feed has with no project and not by hand, written after the import,
+  where the file has it in a project (a build placed the map before it read the projects), and a
+  tile another machine wrote, not by hand and not laid out, whatever its project (before tiles were
+  ranked, another machine's map placing them later replaced them everywhere). A tile removed, dragged
+  or laid out since stays as it is (`handRestored` and `handRepaired` in `feed-import.json`). Reading the map (`GET /v1/map`) never writes
   anything. An agent's spot goes when the agent is removed from the deck. Links and ranks
   never move a tile.
 - **Tidy up** puts every tile you didn't drag back in order; **Re-arrange all** moves every tile.
+  Both move only the tiles of the agents the deck lists: a tile of another machine's agent this deck
+  doesn't list yet stays where it is, and only an agent's own machine removes its tile.
 - **From the older map** (a deck without the shared feed): when `positions.json` doesn't exist yet, the `Desk` view of
   `map-views.json` comes in once, every tile where it was, and each takes its agent's project then.
   `map-views.json` itself is left as it is.
@@ -834,7 +838,11 @@ is noticed and sent everything again. A machine whose `feed.db` went back in tim
 back) is told by the others that they have changes it no longer has, if it reconnects before writing
 past where it was; its copy then gets a new epoch and every machine is sent everything again. A copy
 that wrote past that point first is not noticed: the others miss the changes whose numbers it gave
-again. Entries go as they are, and merging them is order-free
+again. A machine that takes in a value that loses to the one it holds, and isn't the same, sends the
+one it holds again: the sender doesn't have it. A build whose merge rules changed (the map tiles'
+ranks) sends its whole copy to every machine again on its first start, and has each send theirs
+again; a machine that comes back on another version is sent the whole copy again too, once. So two
+copies merged under different rules end up the same. Entries go as they are, and merging them is order-free
 and idempotent, so a machine passes on what it took in from a third one: two machines that can't
 reach each other still end up the same through a third. A tombstone is dropped once every machine of
 the workspace has confirmed it and it is at least 30 days old; a machine out of reach holds

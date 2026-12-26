@@ -26,7 +26,9 @@ const (
 // wins:
 //
 //   - 2: a tile placed by hand or laid out by Tidy up (what you asked for),
-//     and a removed one;
+//     and a removed one: only the agent's own machine removes a tile (its
+//     agent went, or the machine was renamed: save and Tidy up never
+//     remove another machine's agent's tile);
 //   - 1: a tile the map placed by itself, written by the machine whose
 //     agent it is;
 //   - 0: a tile the map placed by itself on another machine, or one an
@@ -198,7 +200,10 @@ func (p *Positions) save(raw []byte) error {
 		if _, ok := next[g]; ok {
 			continue
 		}
-		if _, shown := ids.Local(g); !shown { // not on this machine's map: not removed from it either
+		// Not on this machine's map, or another machine's agent: only the
+		// agent's own machine removes its tile (spotRank ranks a removal
+		// above any placement).
+		if l, shown := ids.Local(g); !shown || strings.Contains(l, "@") {
 			next[g] = p.base[g]
 			continue
 		}
@@ -257,17 +262,22 @@ func (p *Positions) Import(raw []byte) (added, skipped int, err error) {
 }
 
 // RestoreHand puts back the tiles positions.json (raw, in this machine's
-// ids) placed by hand that the map moved after the import at since: an
-// earlier build placed the map before it had read the project list, so
-// every hand-placed tile in a project went to the place for agents with
-// none, and was saved there, without hand and without a project. Only
-// that shape is put back: a spot on the feed for one of this machine's
-// agents, written at or after since, not placed by hand or laid out by
-// Tidy up, with no project, where positions.json has it by hand in a
-// project. A spot gone from the feed (its agent removed), a tile moved by
-// hand or laid out since, and one written before the import stay as they
-// are. The spot goes back by hand, so it ranks above any placement the map
-// made by itself (spotRank). It says how many spots it put back.
+// ids) placed by hand that earlier builds replaced, as placed by hand, so
+// they rank above any placement the map made by itself (spotRank). Two
+// shapes are put back, and only those, for this machine's own agents:
+//
+//   - one an earlier build wrote at or after the import at since: it placed
+//     the map before it had read the project list, so a tile placed by
+//     hand in a project went to the place for agents with none, saved
+//     without hand and without a project;
+//   - one another machine wrote, not by hand and not laid out by Tidy up,
+//     whatever its project and whenever: that machine's map placed this
+//     machine's agent by itself, and before tiles were ranked its later
+//     write replaced the one placed by hand everywhere.
+//
+// A spot gone from the feed (its agent removed), and one placed by hand
+// or laid out by Tidy up since, stay as they are. It says how many spots
+// it put back.
 func (p *Positions) RestoreHand(raw []byte, since time.Time) (int, error) {
 	var d positionsDoc
 	if err := json.Unmarshal(raw, &d); err != nil || d.Version != agentmap.Version {
@@ -280,7 +290,7 @@ func (p *Positions) RestoreHand(raw []byte, since time.Time) (int, error) {
 	ids := fixed(p.ids)
 	var ops []feed.Op
 	for id, s := range d.Agents {
-		if !s.Hand || s.Project == "" || strings.Contains(id, "@") {
+		if !s.Hand || strings.Contains(id, "@") {
 			continue
 		}
 		g, ok := ids.Global(id)
@@ -292,7 +302,12 @@ func (p *Positions) RestoreHand(raw []byte, since time.Time) (int, error) {
 			continue
 		}
 		var now agentmap.Spot
-		if json.Unmarshal(r.Value, &now) != nil || now == s || now.Hand || now.Laid || now.Project != "" || r.Stamp.Wall < since.UnixMilli() {
+		if json.Unmarshal(r.Value, &now) != nil || now == s || now.Hand || now.Laid {
+			continue
+		}
+		_, owner, _ := strings.Cut(g, "@")
+		movedHere := now.Project == "" && s.Project != "" && r.Stamp.Wall >= since.UnixMilli()
+		if !movedHere && r.Stamp.Node == owner {
 			continue
 		}
 		ops = append(ops, feed.PutOp(CollMap, spotPrefix+g, s))
