@@ -125,8 +125,10 @@ var FallbackDialTimeout = 2 * time.Second
 // goes through while the name is down and the machine answers at an IP
 // address. The connection is kept under the call's address, so the next
 // calls reuse it. Every connection is still pinned to the machine's CA
-// (Pinned): a known address that leads elsewhere only fails. A dial of
-// another address (the heartbeat's dialAll) is tried as it is.
+// (Pinned): a known address that leads elsewhere only fails. The
+// heartbeat's dialAll doesn't go through it: it dials every address at once
+// itself, each with its own timeout (link.go keeps the dial from before the
+// wrap for it).
 func (m *Manager) dialFallback(name string, next func(ctx context.Context, network, addr string) (net.Conn, error)) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	if next == nil {
 		next = (&net.Dialer{}).DialContext
@@ -240,9 +242,11 @@ func (m *Manager) helloAt(ctx context.Context, c *http.Client, addr string, time
 // transport that closes each connection after its hello: a cancelled dial
 // can still finish its TLS handshake after the winner is picked, and in c's
 // pool that connection would stay open to an address nobody uses. The calls
-// after it open one connection on c, to the winner. All failing: the first
-// address's error.
-func (m *Manager) dialAll(ctx context.Context, c *http.Client, addrs []string, timeout time.Duration) (helloAnswer, error) {
+// after it open one connection on c, to the winner. The copy dials with
+// direct, c's dial before dialFallback wrapped it (nil: the default), so
+// each address is dialled as it is, within timeout, without falling back
+// to the others. All failing: the first address's error.
+func (m *Manager) dialAll(ctx context.Context, c *http.Client, direct func(ctx context.Context, network, addr string) (net.Conn, error), addrs []string, timeout time.Duration) (helloAnswer, error) {
 	if len(addrs) == 0 {
 		return helloAnswer{}, errors.New("no address to dial")
 	}
@@ -250,6 +254,7 @@ func (m *Manager) dialAll(ctx context.Context, c *http.Client, addrs []string, t
 	if tr, ok := c.Transport.(*http.Transport); ok {
 		once := tr.Clone() // the same TLS config: the CA pin and this machine's certificate
 		once.DisableKeepAlives = true
+		once.DialContext = direct
 		defer once.CloseIdleConnections()
 		probe = &http.Client{Transport: once}
 	}
