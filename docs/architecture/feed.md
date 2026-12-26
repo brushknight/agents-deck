@@ -30,7 +30,8 @@ key. Names are at most 256 bytes; a value is any JSON up to 64 KiB.
 | `Members(coll, key)` | the elements of a set, each once, in the order they were first added |
 | `OnChange(fn)` | told which collections changed, here or from another machine (none after `Reset`: everything) |
 | `Reset(why)` | empties the feed and starts a new copy; see below |
-| `OnReset(fn)` | adds a hook told why the feed was emptied (`func(why feed.ResetReason)`); every hook is told |
+| `OnBeforeReset(fn)` | adds a hook told why the feed is about to be emptied (`func(why feed.ResetReason)`), while writes wait: it reads what to carry |
+| `OnReset(fn)` | adds a hook told why the feed was emptied (`func(why feed.ResetReason)`), while readers wait: it writes back what it carries |
 
 Pick the shape per field, not per record. A project's name and colour are two registers
 (`project`, `<id>/name` and `<id>/colour`), so renaming on one machine and recolouring on another both
@@ -61,6 +62,17 @@ A machine's feed starts empty when the machine itself leaves a workspace:
 A hook that wants to keep this machine's own records (state only this machine wrote) may carry them
 into the new copy after `ResetLeft` or `ResetRemoved`, never after `ResetStale`: a stale copy may hold
 values the workspace deleted since.
+
+`Reset(why)` runs in this order:
+
+1. every `OnBeforeReset` hook, while writes to the feed wait (a write here, or a batch from another
+   machine). It reads (`Get`, `List`, `Members`) the feed exactly as it is emptied, and keeps what it
+   will carry. It must not write.
+2. the feed is emptied, with readers waiting too.
+3. writes go on again; every `OnReset` hook runs, readers still waiting, and writes back what it
+   carries (`Put`, `Add`). It must not read the feed (a read would wait for itself).
+4. readers go on: none ever sees the feed empty between steps 2 and 3. `OnChange` is told with no
+   collections.
 
 A `410` from any one member resets this machine's whole feed. The other members then send it their
 copies again, but its writes not yet delivered to any machine are lost. A later change can ask each
