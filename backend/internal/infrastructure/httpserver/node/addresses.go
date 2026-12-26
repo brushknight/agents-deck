@@ -110,6 +110,54 @@ func answeredAt(x Machine, addr string) Machine {
 	return x
 }
 
+// FallbackDialTimeout bounds each dial of a machine's address, and of each
+// known address after it (dialFallback), so a name that is down costs a
+// call a few seconds, not one long timeout per address.
+var FallbackDialTimeout = 2 * time.Second
+
+// dialFallback is the link client's dial for machine name: a call goes to
+// the machine's Address (its host name, when it has one), and when that
+// dial fails (the name doesn't resolve, the connection is refused or times
+// out) to each of its known addresses in turn, as the heartbeat does. So a
+// single call (a live call, the outbox, the feed, the member list) still
+// goes through while the name is down and the machine answers at an IP
+// address. The connection is kept under the call's address, so the next
+// calls reuse it. Every connection is still pinned to the machine's CA
+// (Pinned): a known address that leads elsewhere only fails. A dial of
+// another address (the heartbeat's dialAll) is tried as it is.
+func (m *Manager) dialFallback(name string, next func(ctx context.Context, network, addr string) (net.Conn, error)) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	if next == nil {
+		next = (&net.Dialer{}).DialContext
+	}
+	try := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		cctx, cancel := context.WithTimeout(ctx, FallbackDialTimeout)
+		defer cancel() // an established connection outlives its dial's context
+		return next(cctx, network, addr)
+	}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := try(ctx, network, addr)
+		if err == nil || ctx.Err() != nil {
+			return conn, err
+		}
+		x, ok := m.Get(name)
+		if !ok || addr != x.Address {
+			return nil, err
+		}
+		for _, a := range x.Known {
+			if a == addr {
+				continue
+			}
+			if c, e := try(ctx, network, a); e == nil {
+				return c, nil
+			}
+			if ctx.Err() != nil {
+				break
+			}
+		}
+		return nil, err
+	}
+}
+
 // hostName: addr is "host:port" with a name for host (attic.lan,
 // studio.local), not an IP address.
 func hostName(addr string) bool {

@@ -768,7 +768,9 @@ connection kept open; when it isn't, or that heartbeat fails, every address it m
 once, and the first that answers becomes the first of `known`, and `address` too unless the machine
 has a name: a machine found at an IP address keeps its name as `address`, with the IP beside it, since
 DHCP may give that IP to another computer while the name follows the machine (and 0.8.0 reads
-`address` only). Every dial pins the machine's CA as before, and
+`address` only). A single call (a live call, the outbox) that can't reach `address` (the name doesn't
+resolve, the connection is refused or times out) goes to each known address in turn, each dial given 2
+seconds, so it still gets through while the name is down. Every dial pins the machine's CA as before, and
 the certificate that answers must be a server certificate (the CA also signs boards', phones' and other
 machines' client certificates, and none of those passes), so an address that leads elsewhere only
 fails: no address, announced or not, can make another host pass for the machine. Dials that lose are
