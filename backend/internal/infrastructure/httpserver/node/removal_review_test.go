@@ -146,3 +146,32 @@ func TestRemovedAnswersOnlyMachinesItLeft(t *testing.T) {
 }
 
 func jsonBody(t *testing.T, v any) *bytes.Reader { return bytes.NewReader(mustJSON(v)) }
+
+// A removed machine leaves once, even when the remover's POST
+// /node/v1/leave forgot the remover before the removal was applied (two
+// machines: nothing is linked any more when applyRemovals runs).
+func TestRemovedMachineLeavesOnceAfterTheLeaveCall(t *testing.T) {
+	m, studio := testManager(t, "attic"), testManager(t, "studio")
+	linkAs(t, m, studio, access.Admin)
+	m.ensureSelf()
+	var whys []string
+	m.OnLeft = func(why string) { whys = append(whys, why) }
+	r, err := studio.removal("attic", m.CA.Fingerprint())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ch, err := m.takeMember(r); !ch || err != nil {
+		t.Fatalf("removal: %v %v", ch, err)
+	}
+	if err := m.forget("studio", "left the workspace (told by studio)"); err != nil {
+		t.Fatal(err)
+	}
+	m.applyRemovals(context.Background())
+	m.applyRemovals(context.Background())
+	if len(whys) != 1 || whys[0] != "removed from the workspace by studio" {
+		t.Fatalf("onLeft: %q", whys)
+	}
+	if log, _ := os.ReadFile(m.Audit.Path); !bytes.Contains(log, []byte(`"action":"removed"`)) {
+		t.Errorf("no line in the audit log: %s", log)
+	}
+}

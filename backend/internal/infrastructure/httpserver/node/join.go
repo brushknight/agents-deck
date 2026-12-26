@@ -143,6 +143,11 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		// drop the new device before revive's record is in.
 		m.removing.Lock()
 		defer m.removing.Unlock()
+		if len(m.List()) == 0 {
+			// Linked with nobody: what is left of an earlier workspace (this
+			// machine's own removal) goes, as when it joins with a code.
+			m.wipeMembers()
+		}
 	}
 	cert, certPEM, err := m.CA.SignCSR(req.Name, []byte(req.CSR))
 	if err != nil {

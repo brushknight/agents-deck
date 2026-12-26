@@ -70,7 +70,8 @@ type workspaceState struct {
 	OnLeft func(why string)
 	// left: the CAs of the machines this one was linked with when it left
 	// (removal.go, left.json); nil: not read yet.
-	left []string
+	left     []string
+	leftDone bool // it left since it started (left.json may not be written)
 }
 
 // membersSent: the digest last sent to a machine, when, and the digest it

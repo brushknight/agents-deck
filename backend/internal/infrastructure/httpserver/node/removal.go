@@ -222,11 +222,9 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 	}
 	var mine *workspace.Member
 	var others []workspace.Member
-	members := false // records of members still kept
 	for _, r := range list {
 		switch {
 		case !r.Removed:
-			members = true
 		case r.Name == m.Name:
 			r := r
 			mine = &r
@@ -236,7 +234,7 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 	}
 	m.wmu.Unlock()
 	if mine != nil {
-		if members || len(m.List()) > 0 { // else it left already: only its removal is kept
+		if !m.hasLeft() { // left.json says it left already
 			m.removedHere(ctx, *mine)
 		}
 		return
@@ -448,7 +446,7 @@ func (m *Manager) keepLeftCAs(list []Machine) {
 	if len(cas) > 2*workspace.MaxMembers { // the latest are the ones left last
 		cas = cas[len(cas)-2*workspace.MaxMembers:]
 	}
-	m.left = cas
+	m.left, m.leftDone = cas, true
 	if err := os.MkdirAll(m.stateDir(), 0o700); err == nil {
 		_ = writeJSONFile(filepath.Join(m.stateDir(), leftFile), map[string][]string{"cas": cas})
 	}
@@ -466,13 +464,23 @@ func (m *Manager) loadLeftCAs() []string {
 	return m.left
 }
 
+// hasLeft: this machine left its workspace (or was removed) and hasn't
+// joined one since: left.json is there.
+func (m *Manager) hasLeft() bool {
+	m.wmu.Lock()
+	done := m.leftDone
+	m.wmu.Unlock()
+	_, err := os.Stat(filepath.Join(m.stateDir(), leftFile))
+	return done || err == nil
+}
+
 // leftCA: this machine was linked with a machine of that CA when it left.
 // wmu held.
 func (m *Manager) leftCA(fp string) bool { return slices.Contains(m.loadLeftCAs(), fp) }
 
 // forgetLeftCAs: this machine joins a workspace again.
 func (m *Manager) forgetLeftCAs() {
-	m.left = []string{}
+	m.left, m.leftDone = []string{}, false
 	_ = os.Remove(filepath.Join(m.stateDir(), leftFile))
 }
 
