@@ -63,6 +63,7 @@ type Manager struct {
 	linkState  // link.go
 	outboxes   // outbox.go
 	indexState // index.go
+	feedState  // feed.go
 
 	mu      sync.Mutex
 	codes   map[string]time.Time  // join code secret → expiry

@@ -1,0 +1,633 @@
+// Package feed is the workspace's shared feed: state that any machine of
+// the workspace may change, replicated to all of them, merged by HLC
+// timestamps (domain/clock) with the rules in domain/replica. Projects,
+// links between agents, the map and workspace settings move onto it in a
+// later PR; this one is the feed itself, with a generic API:
+//
+//   - registers, last writer wins: Put, Delete, Get, List;
+//   - add-wins sets: Add, Remove, Members.
+//
+// Every change, made here or taken in from another machine, gets the next
+// number (Seq) of this machine's copy. Each other machine is sent what it
+// hasn't confirmed (Next, then Ack with its answer), and takes in what it
+// is sent (Apply). Merging is order-free and idempotent, so a batch relayed
+// by a third machine, sent twice, or sent again from the start after a
+// partition does no harm: the copies end up the same.
+//
+// Tombstones (removed registers, removed adds) are kept until every member
+// has confirmed them and they are TombstoneTTL old (Collect). A member out
+// of reach holds them back; removing it from the workspace lets them go.
+package feed
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"sync"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
+	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
+	"github.com/brushknight/agents-deck/backend/internal/domain/replica"
+)
+
+// BatchMax is the most entries in one batch; a batch with more is
+// refused.
+const BatchMax = 200
+
+// BatchBytes is about the most a batch takes as JSON, counted with every
+// HTML escape json.Marshal may add ("<" as six bytes), so a batch stays
+// well under the 16 MiB a machine reads however it is encoded (the link
+// sends it without them). One entry always goes; it is at most 6 x
+// replica.MaxValue.
+const BatchBytes = 8 << 20
+
+// Clock is this machine's HLC (clock.HLC).
+type Clock interface {
+	Now() clock.Timestamp
+	Observe(remote clock.Timestamp) (clock.Timestamp, error)
+	Restore(kept clock.Timestamp)
+}
+
+// Errors from Apply.
+var (
+	// ErrBadBatch: an entry this version can't merge (replica.Check). The
+	// whole batch is refused, so nothing is skipped for good: the sender
+	// tries again, and an upgraded machine takes it in.
+	ErrBadBatch = errors.New("feed: a batch with an entry this machine can't read")
+	// ErrClockAhead: the batch carries a timestamp more than
+	// clock.MaxAhead ahead of this machine's clock. Taking it in would
+	// drag this machine's clock along for good, so the feed pauses for
+	// the sender until real time catches up.
+	ErrClockAhead = errors.New("feed: a batch with timestamps too far ahead of this machine's clock")
+	// ErrRetired: the batch is from a copy of the feed of a machine that
+	// was forgotten here (it left, or was removed). Its entries may bring
+	// back what was deleted since, so they are never taken in; it resets
+	// its feed when it joins again.
+	ErrRetired = errors.New("feed: a batch from a machine that left this workspace")
+)
+
+// Batch is what one machine sends another: the entries of its copy changed
+// after From, up to Upto. From is what the sender believes the receiver
+// has (0: everything, from the start); Epoch names the sender's copy. It
+// also says what the sender has of the receiver's copy (HaveEpoch, Have),
+// so a machine that lost its copy is noticed by the next batch it sends,
+// not only by the next one it gets. Its JSON is the body of POST
+// /node/v1/feed.
+type Batch struct {
+	Epoch     string          `json:"epoch"`
+	From      int64           `json:"from"`
+	Upto      int64           `json:"seq"`
+	HaveEpoch string          `json:"haveEpoch,omitempty"`
+	Have      int64           `json:"have,omitempty"`
+	Entries   []replica.Entry `json:"entries,omitempty"`
+}
+
+// Service is one machine's copy of the feed. Safe for use from any
+// goroutine.
+type Service struct {
+	repo repository.FeedRepository
+	clk  Clock
+	now  func() time.Time
+	// TTL is the least age of a tombstone before Collect drops it
+	// (replica.TombstoneTTL; tests shorten it).
+	TTL time.Duration
+
+	mu           sync.Mutex // one change at a time: a write here, or a batch in
+	changed      func(collections []string)
+	peerReset    func(peer string)
+	reported     map[string]int64 // what each machine last said it has of this copy (Batch.Have)
+	resets       []func(why ResetReason)
+	beforeResets []func(why ResetReason)
+	// gate keeps readers out while Reset empties the feed and its OnReset
+	// hooks write back what they carry. Lock order: mu, then gate.
+	gate sync.RWMutex
+	// resetMu lets one Reset run at a time: taken first, held until it
+	// returns. Lock order: resetMu, mu, gate. Writers and readers never
+	// take it.
+	resetMu sync.Mutex
+
+	// phaseMu guards phase and resetter: where a Reset is, and the
+	// goroutine running it (and its hooks). Taken alone, never held while
+	// taking another lock.
+	phaseMu  sync.Mutex
+	phase    resetPhase
+	resetter uint64
+}
+
+// New opens the feed kept in repo, on this machine's clock clk, reading
+// the wall clock now (for tombstone ages). The clock is moved past the
+// latest timestamp kept, so a write after a restart orders after every
+// entry already there, even if the wall clock stepped back meanwhile.
+func New(repo repository.FeedRepository, clk Clock, now func() time.Time) (*Service, error) {
+	latest, err := repo.Latest()
+	if err != nil {
+		return nil, err
+	}
+	if !latest.IsZero() {
+		clk.Restore(latest)
+	}
+	return &Service{repo: repo, clk: clk, now: now, TTL: replica.TombstoneTTL}, nil
+}
+
+// OnChange sets what is told, after a change was kept, which collections
+// it touched: a write here or entries taken in from another machine (none
+// after Reset: everything). The
+// link wakes on it to send the change on; screens will redraw on it. Set
+// it before the feed is used.
+func (s *Service) OnChange(fn func(collections []string)) {
+	s.mu.Lock()
+	s.changed = fn
+	s.mu.Unlock()
+}
+
+// OnPeerReset sets what is told when a machine turns out to have a new
+// copy of the feed (it lost its file, or reset it): it is sent everything
+// again, and the link should push to it now. Set it before the feed is
+// used.
+func (s *Service) OnPeerReset(fn func(peer string)) {
+	s.mu.Lock()
+	s.peerReset = fn
+	s.mu.Unlock()
+}
+
+// ResetReason is why this machine's feed was emptied (Reset). Hooks get
+// it (OnReset): a machine's own records that were only in the feed may be
+// carried into the new copy after ResetLeft or ResetRemoved, never after
+// ResetStale.
+type ResetReason string
+
+const (
+	// ResetLeft: this machine left the workspace.
+	ResetLeft ResetReason = "left"
+	// ResetRemoved: another machine removed this one from the workspace.
+	ResetRemoved ResetReason = "removed"
+	// ResetStale: the copy is one the workspace no longer takes: a machine
+	// refused it (410: this machine was removed while out of reach).
+	ResetStale ResetReason = "stale"
+)
+
+// OnBeforeReset adds a hook told, before Reset empties the feed, why it
+// is about to. It runs while writes to the feed wait (a write here, or a
+// batch from another machine), so what it reads (Get, List, Members) is
+// the feed as it is emptied: the place to take what an OnReset hook
+// carries into the new copy. It must not change the feed: a write, a
+// batch, Collect or Forget from it returns ErrInResetHook. Every hook
+// added is told, in the order added. Add them before the feed is used.
+func (s *Service) OnBeforeReset(fn func(why ResetReason)) {
+	s.mu.Lock()
+	s.beforeResets = append(s.beforeResets, fn)
+	s.mu.Unlock()
+}
+
+// OnReset adds a hook told, after Reset emptied the feed, why. It runs
+// while readers (Get, List, Members) wait, so none sees the empty feed
+// before every OnReset hook has written back what it carries (Put, Add);
+// writes don't wait, and don't tell OnChange (Reset does, once, after).
+// It must not read the feed: Get, List and Members from it return
+// ErrInResetHook; what it needs comes from an OnBeforeReset hook. Neither
+// hook may call Reset. Every hook added is told, in the order added.
+// Add them before the feed is used.
+func (s *Service) OnReset(fn func(why ResetReason)) {
+	s.mu.Lock()
+	s.resets = append(s.resets, fn)
+	s.mu.Unlock()
+}
+
+// Reset empties this machine's feed and names it anew: every entry and
+// everything known of other machines goes. The hook for this machine
+// leaving a workspace (why says how), so nothing deleted in one workspace
+// comes back in it later, and nothing of one workspace leaks into another.
+//
+// In order: the OnBeforeReset hooks, with writes waiting; then, with
+// readers waiting too, the feed is emptied; writes go on again and the
+// OnReset hooks run, readers still waiting and OnChange not told; then
+// readers go on, and OnChange is told once with no collections:
+// everything may have changed (also when emptying failed). One Reset runs
+// at a time; another waits for it.
+func (s *Service) Reset(why ResetReason) error {
+	_, err := s.reset("", why)
+	return err
+}
+
+// ResetEpoch is Reset, only if the feed's copy is still epoch: a refusal
+// of a copy that was already replaced (a second 410 for it) doesn't empty
+// the feed again, which would drop what was written since. reset says
+// whether it did.
+func (s *Service) ResetEpoch(epoch string, why ResetReason) (reset bool, err error) {
+	return s.reset(epoch, why)
+}
+
+func (s *Service) reset(epoch string, why ResetReason) (bool, error) {
+	if err := s.inHook(notResetting, resetInReset); err != nil {
+		return false, err
+	}
+	s.resetMu.Lock()
+	defer s.resetMu.Unlock()
+	if epoch != "" && s.repo.Epoch() != epoch {
+		return false, nil
+	}
+	s.mu.Lock()
+	before := append([]func(ResetReason){}, s.beforeResets...)
+	after := append([]func(ResetReason){}, s.resets...)
+	fn := s.changed
+	s.setPhase(beforeReset)
+	for _, h := range before {
+		h(why)
+	}
+	s.gate.Lock()
+	err := s.repo.Reset()
+	if err == nil {
+		s.reported = nil
+	}
+	s.setPhase(afterReset)
+	s.mu.Unlock()
+	if err == nil {
+		for _, h := range after {
+			h(why)
+		}
+	}
+	s.gate.Unlock()
+	s.setPhase(notResetting)
+	// The hooks' writes didn't tell OnChange (a listener that reads would
+	// have waited on the gate held for them): this covers them, and
+	// whatever a failed reset may have left half done.
+	if fn != nil {
+		fn(nil)
+	}
+	return err == nil, err
+}
+
+// Close closes the feed's file.
+func (s *Service) Close() error { return s.repo.Close() }
+
+// ---- registers ---------------------------------------------------------------------------------
+
+// Put sets the register (collection, key) to value (any JSON value) with a
+// fresh timestamp: it wins over every write this machine has seen.
+func (s *Service) Put(collection, key string, value any) error {
+	b, err := marshal(value)
+	if err != nil {
+		return err
+	}
+	return s.write(func() ([]replica.Entry, error) {
+		return []replica.Entry{{Kind: replica.Register, Collection: collection, Key: key, Stamp: s.clk.Now(), Value: b}}, nil
+	})
+}
+
+// marshal is v as JSON without HTML escaping ("<" stays one byte), so
+// replica.MaxValue counts what was written.
+func marshal(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
+
+// Delete removes the register (collection, key): a tombstone with a fresh
+// timestamp, so an older write arriving later doesn't bring it back. A
+// write made after it, anywhere, does.
+func (s *Service) Delete(collection, key string) error {
+	return s.write(func() ([]replica.Entry, error) {
+		return []replica.Entry{{Kind: replica.Register, Collection: collection, Key: key, Stamp: s.clk.Now(), Deleted: true}}, nil
+	})
+}
+
+// Get reads the register (collection, key) into out. found is false when
+// there is none, or it was deleted.
+func (s *Service) Get(collection, key string, out any) (found bool, err error) {
+	if err := s.inHook(afterReset, readInOnReset); err != nil {
+		return false, err
+	}
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	e, ok, err := s.repo.Register(collection, key)
+	if err != nil || !ok || e.Deleted {
+		return false, err
+	}
+	return true, json.Unmarshal(e.Value, out)
+}
+
+// List is every live register of a collection: key to value (JSON).
+func (s *Service) List(collection string) (map[string]json.RawMessage, error) {
+	if err := s.inHook(afterReset, readInOnReset); err != nil {
+		return nil, err
+	}
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	es, err := s.repo.Registers(collection)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]json.RawMessage{}
+	for _, e := range es {
+		if !e.Deleted {
+			out[e.Key] = e.Value
+		}
+	}
+	return out, nil
+}
+
+// ---- sets --------------------------------------------------------------------------------------
+
+// Add puts elem in the set (collection, key). Every add is its own entry
+// with its own tag, so a remove made elsewhere at the same time, which
+// can't have seen it, doesn't take it out: add wins.
+func (s *Service) Add(collection, key, elem string) error {
+	return s.write(func() ([]replica.Entry, error) {
+		return []replica.Entry{{Kind: replica.SetAdd, Collection: collection, Key: key, Elem: elem, Stamp: s.clk.Now()}}, nil
+	})
+}
+
+// Remove takes elem out of the set (collection, key): every add of it this
+// machine has seen is marked removed. Nothing to remove is no error.
+func (s *Service) Remove(collection, key, elem string) error {
+	return s.write(func() ([]replica.Entry, error) {
+		adds, err := s.repo.Adds(collection, key)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range adds {
+			if a.Elem == elem && !a.Deleted {
+				return replica.Remove(adds, elem, s.clk.Now()), nil
+			}
+		}
+		return nil, nil // no live add: nothing to do, no timestamp spent
+	})
+}
+
+// Members is the elements of the set (collection, key).
+func (s *Service) Members(collection, key string) ([]string, error) {
+	if err := s.inHook(afterReset, readInOnReset); err != nil {
+		return nil, err
+	}
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	adds, err := s.repo.Adds(collection, key)
+	if err != nil {
+		return nil, err
+	}
+	return replica.Members(adds), nil
+}
+
+// notify is OnChange, or nil while a Reset's OnReset hooks run: Reset
+// tells it once they are done. Call with mu held.
+func (s *Service) notify() func([]string) {
+	if p, _ := s.resetting(); p == afterReset {
+		return nil
+	}
+	return s.changed
+}
+
+// write keeps the entries build returns, under the lock, and tells
+// OnChange.
+func (s *Service) write(build func() ([]replica.Entry, error)) error {
+	if err := s.inHook(beforeReset, writeInBefore); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	es, err := build()
+	if err == nil {
+		for _, e := range es {
+			if err = replica.Check(e); err != nil {
+				break
+			}
+		}
+	}
+	n := 0
+	if err == nil && len(es) > 0 {
+		n, err = s.repo.Merge(es, nil)
+	}
+	fn := s.notify()
+	s.mu.Unlock()
+	if err == nil && n > 0 && fn != nil {
+		fn(collections(es))
+	}
+	return err
+}
+
+func collections(es []replica.Entry) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, e := range es {
+		if !seen[e.Collection] {
+			seen[e.Collection] = true
+			out = append(out, e.Collection)
+		}
+	}
+	return out
+}
+
+// ---- between machines --------------------------------------------------------------------------
+
+// Epoch names this machine's copy of the feed.
+func (s *Service) Epoch() string { return s.repo.Epoch() }
+
+// Seq is the number of the last change of this machine's copy.
+func (s *Service) Seq() (int64, error) { return s.repo.Seq() }
+
+// Next is the batch to send peer: what changed after the Seq it last
+// confirmed (Ack), at most BatchMax entries. A batch with no entries
+// (Upto == From) still tells peer where this machine believes it is, which
+// it checks: that is how a reconnect finds out a copy was lost.
+func (s *Service) Next(peer string) (Batch, error) {
+	// What this machine has of peer's copy, read first: a batch taken in
+	// meanwhile only makes it more than said, never less.
+	haveEpoch, have, err := s.repo.Received(peer)
+	if err != nil {
+		return Batch{}, err
+	}
+	acked, err := s.repo.Acked()
+	if err != nil {
+		return Batch{}, err
+	}
+	from := acked[peer]
+	es, seqs, upto, err := s.repo.Since(from, BatchMax)
+	if err != nil {
+		return Batch{}, err
+	}
+	size := 0
+	for i, e := range es {
+		b, _ := json.Marshal(e) // the most it can take: the link sends it without HTML escapes
+		if size += len(b); size > BatchBytes && i > 0 {
+			es, upto = es[:i], seqs[i-1]
+			break
+		}
+	}
+	return Batch{Epoch: s.repo.Epoch(), From: from, Upto: upto, HaveEpoch: haveEpoch, Have: have, Entries: es}, nil
+}
+
+// Ack records peer's answer to a batch: the epoch and Seq of this
+// machine's copy it has everything up to. Another epoch (it has nothing
+// of this copy) starts it over from the beginning.
+//
+// A Seq past this machine's own last change means this copy went back in
+// time (feed.db put back from a backup): its numbers since then were
+// given again to other changes, which the others would take as already
+// had. The copy gets a new epoch, and every machine is sent everything
+// again.
+func (s *Service) Ack(peer, epoch string, seq int64) error {
+	if epoch != s.repo.Epoch() {
+		return s.repo.SetAcked(peer, 0)
+	}
+	own, err := s.repo.Seq()
+	if err != nil {
+		return err
+	}
+	if seq > own {
+		log.Printf("feed: %s has changes %d of this machine's feed, which has only %d: this feed went back in time; every machine gets it all again", peer, seq, own)
+		return s.repo.NewEpoch()
+	}
+	return s.repo.SetAcked(peer, seq)
+}
+
+// Apply takes in a batch from peer and returns the Seq of peer's copy this
+// machine now has everything up to: b.Upto when it was taken in. When the
+// batch doesn't start where this machine is (b.From isn't what it has, or
+// it has another epoch of peer's copy), nothing is taken in and the answer
+// is what it has (0 for another epoch): the sender starts again from
+// there.
+//
+// The answer may be more than b.Upto: the sender's copy went back in time
+// (a backup put back) and this machine has changes it no longer has. The
+// sender sees that in Ack and starts a new epoch.
+//
+// A batch saying peer has less of this machine's copy than it confirmed
+// (it lost its file, or reset) has it sent everything again from what it
+// has (OnPeerReset). A batch from a forgotten machine's copy is refused
+// (ErrRetired).
+func (s *Service) Apply(peer string, b Batch) (have int64, err error) {
+	if len(b.Entries) > BatchMax {
+		return 0, fmt.Errorf("%w: %d entries, at most %d", ErrBadBatch, len(b.Entries), BatchMax)
+	}
+	if b.Upto < b.From {
+		return 0, fmt.Errorf("%w: up to %d, from %d", ErrBadBatch, b.Upto, b.From)
+	}
+	if err := s.inHook(beforeReset, writeInBefore); err != nil {
+		return 0, err
+	}
+	s.mu.Lock()
+	if retired, err := s.repo.Retired(b.Epoch); err != nil || retired {
+		s.mu.Unlock()
+		if err == nil {
+			err = ErrRetired
+		}
+		return 0, err
+	}
+	epoch, seq, err := s.repo.Received(peer)
+	if err != nil {
+		s.mu.Unlock()
+		return 0, err
+	}
+	var reset func(string) // told after the lock is let go, however Apply ends
+	defer func() {
+		if reset != nil {
+			reset(peer)
+		}
+	}()
+	// What peer has of this machine's copy (b.HaveEpoch, b.Have): another
+	// epoch means it has none of this copy (it lost its file, or this one
+	// is new); less than it last said means its copy went back. Either way
+	// it is sent everything again from what it has. Less than it
+	// confirmed, alone, is only a batch still on its way.
+	own := s.repo.Epoch()
+	acked, err := s.repo.Acked()
+	if err != nil {
+		s.mu.Unlock()
+		return 0, err
+	}
+	has := b.Have
+	if b.HaveEpoch != own {
+		has = 0
+	}
+	last, said := s.reported[peer]
+	if has < acked[peer] && (b.HaveEpoch != own || (said && has < last)) {
+		if err := s.repo.SetAcked(peer, has); err != nil {
+			s.mu.Unlock()
+			return 0, err
+		}
+		reset = s.peerReset
+	}
+	if s.reported == nil {
+		s.reported = map[string]int64{}
+	}
+	s.reported[peer] = has
+	if epoch != b.Epoch {
+		seq = 0
+	}
+	if b.From != 0 && b.From != seq {
+		s.mu.Unlock()
+		return seq, nil
+	}
+	var latest clock.Timestamp
+	for _, e := range b.Entries {
+		if err := replica.Check(e); err != nil {
+			s.mu.Unlock()
+			return seq, fmt.Errorf("%w: %v", ErrBadBatch, err)
+		}
+		if latest.Before(e.Last()) {
+			latest = e.Last()
+		}
+	}
+	if !latest.IsZero() {
+		if _, err := s.clk.Observe(latest); errors.Is(err, clock.ErrTooFarAhead) {
+			s.mu.Unlock()
+			return seq, ErrClockAhead
+		}
+	}
+	n, err := s.repo.Merge(b.Entries, &repository.FeedSource{Peer: peer, Epoch: b.Epoch, Seq: b.Upto})
+	fn := s.notify()
+	s.mu.Unlock()
+	if err != nil {
+		return seq, err
+	}
+	if n > 0 && fn != nil {
+		fn(collections(b.Entries))
+	}
+	return b.Upto, nil
+}
+
+// Collect drops the tombstones every member has confirmed (members: the
+// other machines of the workspace) that are at least TTL old. A member
+// that never confirmed anything holds every tombstone back. It returns how
+// many went.
+func (s *Service) Collect(members []string) (int, error) {
+	if err := s.inHook(beforeReset, writeInBefore); err != nil {
+		return 0, err
+	}
+	acked, err := s.repo.Acked()
+	if err != nil {
+		return 0, err
+	}
+	seen, err := s.repo.Seq()
+	if err != nil {
+		return 0, err
+	}
+	for _, m := range members {
+		seen = min(seen, acked[m])
+	}
+	if seen == 0 {
+		return 0, nil
+	}
+	now, ttl := s.now(), s.TTL
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.repo.Collect(seen, func(e replica.Entry) bool { return replica.Collectable(e, true, now, ttl) })
+}
+
+// Forget drops what is known of a machine that left the workspace, so it
+// no longer holds tombstones back.
+func (s *Service) Forget(peer string) error {
+	if err := s.inHook(beforeReset, writeInBefore); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	delete(s.reported, peer)
+	s.mu.Unlock()
+	return s.repo.Forget(peer)
+}

@@ -1,0 +1,315 @@
+package node
+
+// The shared feed between machines (services/feed): state any machine may
+// change, merged by HLC timestamps.
+//
+// Like the agent index, each machine pushes over its own dial: after the
+// heartbeat and the outbox, POST /node/v1/feed with what the other machine
+// hasn't confirmed, a batch at a time, until it is up to date. Its answer
+// (the epoch and Seq of this machine's copy it has everything up to) is
+// kept in feed.db, so a restart sends only what was missed, not the whole
+// feed again.
+//
+// Anti-entropy on reconnect: the first push after a machine came back (or
+// after this machine started) goes even when nothing changed here. It
+// tells the other machine where this one believes it is; when that is
+// wrong (its copy was lost, or it is a new one), it answers with what it
+// really has and the push starts again from there. Entries are sent as
+// they are now, not as the changes that made them, and merging them is
+// order-free and idempotent: so a machine also passes on what it took in
+// from a third one, and two machines that can't reach each other still
+// converge through a third.
+//
+// A machine whose clock readings are refused (more than clock.MaxAhead
+// ahead, clock.go) is paused both ways: nothing is pushed to it, and its
+// batches are answered 409 until real time catches up. Taking its
+// timestamps in would drag this machine's clock along for good.
+//
+// A machine that answers 404 keeps no feed (an older version): it is
+// skipped until it comes back from out of reach. Any other refusal (4xx)
+// holds the feed for that machine for BackoffMax, so a batch it can't take
+// doesn't turn the link loop into a 1-second retry. Each is logged once.
+//
+// Leaving a workspace resets the feed (ResetFeed): on Leave, when another
+// machine says it removed this one, and when a machine answers 410 (it
+// forgot this machine's copy: removed while out of reach). A copy kept
+// across a leave would bring back, on rejoining, what the others deleted
+// and collected meanwhile, and carry one workspace's state into another.
+// Joining keeps the feed and merges it into the workspace (any machine may
+// be the one that joins).
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
+)
+
+// CollectEvery is how often the feed's tombstones are looked at for
+// collection (feed.Service.Collect). Tunable: tests shorten it.
+var CollectEvery = time.Hour
+
+// maxFeedBody is the most a machine reads of one batch.
+const maxFeedBody = 16 << 20
+
+// feedState is the feed's part of the Manager.
+type feedState struct {
+	// Feed is this machine's copy of the shared feed; nil: none (a demo
+	// deck, a test without one).
+	Feed        *feed.Service
+	lastCollect time.Time // lmu
+}
+
+// feedAnswer is the answer to POST /node/v1/feed.
+type feedAnswer struct {
+	Epoch string `json:"epoch"`
+	Seq   int64  `json:"seq"`
+}
+
+// pushFeed sends a machine what it hasn't confirmed of this machine's
+// feed, a batch at a time. It returns how many entries went (tests).
+func (m *Manager) pushFeed(ctx context.Context, name string) (int, error) {
+	f := m.Feed
+	if f == nil {
+		return 0, nil
+	}
+	m.lmu.Lock()
+	p := m.peer(name)
+	paused, checked := p.refused > 0, p.feedChecked
+	held := p.feedNone || m.clock().Before(p.feedHoldUntil)
+	m.lmu.Unlock()
+	if paused || held {
+		return 0, nil
+	}
+	sent := 0
+	for range 10000 { // a bound, never reached: each round moves forward or starts over once
+		b, err := f.Next(name)
+		if err != nil {
+			return sent, err
+		}
+		if checked && b.Upto == b.From {
+			return sent, nil
+		}
+		c, x, err := m.linkClient(name)
+		if err != nil {
+			return sent, err
+		}
+		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		var ans feedAnswer
+		resp, err := post(cctx, c, "https://"+x.Address+"/node/v1/feed", b, &ans)
+		cancel()
+		if err != nil {
+			switch code := statusOf(resp); {
+			case code == http.StatusConflict:
+				m.feedPaused(name, err)
+				return sent, nil
+			case code == http.StatusGone:
+				// It forgot this machine's copy: this machine was removed
+				// while out of reach, and joined again. Start over; the
+				// others send everything back. Only if this copy is still
+				// the one refused: a second 410 for it (from another
+				// machine, or after Leave) must not empty the new copy.
+				m.resetStale(b.Epoch, name+" no longer takes this machine's copy (removed while out of reach)")
+				return sent, nil
+			case code >= 400 && code < 500:
+				m.feedRefused(name, code, err)
+				return sent, nil
+			}
+			return sent, err // no answer, or 5xx: soon again
+		}
+		if err := f.Ack(name, ans.Epoch, ans.Seq); err != nil {
+			return sent, err
+		}
+		sent += len(b.Entries)
+		if !checked {
+			checked = true
+			m.lmu.Lock()
+			p := m.peer(name)
+			p.feedChecked = true
+			if !p.feedPausedAt.IsZero() || !p.feedRefusedAt.IsZero() {
+				p.feedPausedAt, p.feedRefusedAt = time.Time{}, time.Time{}
+				log.Printf("node: the shared feed goes to %s again", name)
+			}
+			m.lmu.Unlock()
+		}
+	}
+	return sent, nil
+}
+
+// feedRefused notes a 4xx answer other than 409: 404 (no feed there) skips
+// the machine until it is reachable again; the rest hold it for
+// BackoffMax. Logged once until a push goes through again.
+func (m *Manager) feedRefused(name string, code int, err error) {
+	m.lmu.Lock()
+	p := m.peer(name)
+	first := p.feedRefusedAt.IsZero()
+	if first {
+		p.feedRefusedAt = m.clock()
+	}
+	if code == http.StatusNotFound {
+		p.feedNone = true
+	} else {
+		p.feedHoldUntil = m.clock().Add(m.tm.backoffMax)
+	}
+	p.feedChecked = false
+	m.lmu.Unlock()
+	switch {
+	case !first:
+	case code == http.StatusNotFound:
+		log.Printf("node: %s keeps no shared feed (an older version?): not sent until it reconnects", name)
+	default:
+		log.Printf("node: %s refused this machine's shared feed (%d: %v): tried again every %s", name, code, err, m.tm.backoffMax)
+	}
+}
+
+// ResetFeed empties this machine's shared feed and starts a new copy
+// (feed.Service.Reset), for why (feed.ResetLeft, ResetRemoved or
+// ResetStale), with detail for the log. The hook for every way this
+// machine itself leaves a workspace: Leave, being removed (POST
+// /node/v1/leave with "why": "removed") and a 410 to a push call it; the
+// membership PRs (introductions, removal reaching every member) call it
+// from their own paths when this machine leaves or is removed. Never for
+// another machine leaving: that is Feed.Forget, through forget.
+func (m *Manager) ResetFeed(why feed.ResetReason, detail string) error {
+	if m.Feed == nil {
+		return nil
+	}
+	if err := m.Feed.Reset(why); err != nil {
+		log.Printf("node: the shared feed was not emptied (%s: %s): %v", why, detail, err)
+		return err
+	}
+	log.Printf("node: the shared feed starts empty (%s): %s", why, detail)
+	return nil
+}
+
+// resetStale is ResetFeed(feed.ResetStale) for a 410 to a batch of copy
+// epoch, if the feed is still that copy.
+func (m *Manager) resetStale(epoch, detail string) {
+	why := feed.ResetStale
+	switch did, err := m.Feed.ResetEpoch(epoch, why); {
+	case err != nil:
+		log.Printf("node: the shared feed was not emptied (%s: %s): %v", why, detail, err)
+	case did:
+		log.Printf("node: the shared feed starts empty (%s): %s", why, detail)
+	}
+}
+
+// feedPaused logs, once per pause, that a machine refused this machine's
+// batches for its clock.
+func (m *Manager) feedPaused(name string, err error) {
+	m.lmu.Lock()
+	p := m.peer(name)
+	first := p.feedPausedAt.IsZero()
+	if first {
+		p.feedPausedAt = m.clock()
+	}
+	p.feedChecked = false
+	m.lmu.Unlock()
+	if first {
+		log.Printf("node: %s refused this machine's shared feed: %v", name, err)
+	}
+}
+
+// ServeFeed: POST /node/v1/feed from a machine: a batch of its feed.
+func (m *Manager) ServeFeed(w http.ResponseWriter, r *http.Request, from devices.Device) {
+	f := m.Feed
+	if f == nil {
+		writeErr(w, http.StatusNotFound, "this machine keeps no shared feed")
+		return
+	}
+	m.lmu.Lock()
+	paused := m.peer(from.Name).refused > 0
+	m.lmu.Unlock()
+	if paused {
+		writeErr(w, http.StatusConflict, "your clock readings are more than 5 minutes ahead of this machine's clock: the shared feed waits until real time catches up")
+		return
+	}
+	var b feed.Batch
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxFeedBody)).Decode(&b); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad json")
+		return
+	}
+	have, err := f.Apply(from.Name, b)
+	switch {
+	case errors.Is(err, feed.ErrClockAhead):
+		writeErr(w, http.StatusConflict, "the batch has timestamps more than 5 minutes ahead of this machine's clock: the shared feed waits until real time catches up")
+		return
+	case errors.Is(err, feed.ErrRetired):
+		writeErr(w, http.StatusGone, "this copy of your shared feed is from before you left this workspace: it is not taken in")
+		return
+	case errors.Is(err, feed.ErrBadBatch):
+		log.Printf("node: %s sent a shared feed batch this machine can't read: %v", from.Name, err)
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	case err != nil:
+		log.Printf("node: %s's shared feed batch not kept: %v", from.Name, err)
+		writeErr(w, http.StatusServiceUnavailable, "the shared feed couldn't be written here")
+		return
+	}
+	writeJSON(w, http.StatusOK, feedAnswer{Epoch: b.Epoch, Seq: have})
+}
+
+// collectFeed drops the feed's tombstones every machine of the workspace
+// confirmed (feed.Service.Collect), at most once per CollectEvery.
+func (m *Manager) collectFeed() {
+	f := m.Feed
+	if f == nil {
+		return
+	}
+	now := m.clock()
+	m.lmu.Lock()
+	due := now.Sub(m.lastCollect) >= CollectEvery
+	if due {
+		m.lastCollect = now
+	}
+	m.lmu.Unlock()
+	if !due {
+		return
+	}
+	var members []string
+	for _, x := range m.List() {
+		members = append(members, x.Name)
+	}
+	if n, err := f.Collect(members); err != nil {
+		log.Printf("node: shared feed tombstones not collected: %v", err)
+	} else if n > 0 {
+		log.Printf("node: %d shared feed tombstones collected (every machine has them)", n)
+	}
+}
+
+// wakeAll makes every machine's loop push now (the feed changed).
+func (m *Manager) wakeAll() {
+	for _, x := range m.List() {
+		m.Wake(x.Name)
+	}
+}
+
+// WireFeed has a change to the feed, here or taken in, wake the links, so
+// it goes on to every machine. Call it once, after setting Feed.
+func (m *Manager) WireFeed() {
+	if m.Feed == nil {
+		return
+	}
+	m.Feed.OnChange(func([]string) { m.wakeAll() })
+	// A machine with a new copy (it lost its file, or reset): push to it
+	// now, everything, without waiting for a change here.
+	m.Feed.OnPeerReset(func(name string) {
+		m.lmu.Lock()
+		m.peer(name).feedChecked = false
+		m.lmu.Unlock()
+		m.Wake(name)
+	})
+}
+
+func statusOf(resp *http.Response) int {
+	if resp == nil {
+		return 0
+	}
+	return resp.StatusCode
+}
