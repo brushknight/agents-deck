@@ -327,6 +327,9 @@ func (m *Manager) linkClient(name string) (*http.Client, Machine, error) {
 			return nil, x, err
 		}
 		c.Timeout = 0 // each call sets its own deadline
+		if t, ok := c.Transport.(*http.Transport); ok {
+			t.DialContext = m.dialFallback(name, t.DialContext) // addresses.go
+		}
 		p.client, p.clientCert = c, x.Cert
 	}
 	return p.client, x, nil

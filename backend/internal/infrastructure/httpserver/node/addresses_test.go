@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net"
@@ -15,12 +16,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
 func TestDialableOrder(t *testing.T) {
@@ -257,5 +260,67 @@ func TestStartBackfillsNodeCAs(t *testing.T) {
 	}
 	if err := reg.AddNode("attic", access.Admin, "02", "bb", "ca-other"); !errors.Is(err, devices.ErrOtherNode) {
 		t.Fatalf("another machine called attic: %v", err)
+	}
+}
+
+// While the machine's host name is down (it doesn't resolve), a single call
+// still goes through: the dial falls back to its known IP address, each
+// try bounded, and the connection is kept for the next call. The machine
+// keeps its name as its address.
+func TestSingleCallFallsBackWhileTheNameIsDown(t *testing.T) {
+	dir := t.TempDir()
+	ca, err := pki.LoadOrCreateCA(filepath.Join(dir, "ca.pem"), pki.FileKeystore{Dir: filepath.Join(dir, "keys")}, "attic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := ca.ServerCert(filepath.Join(dir, "server-cert.pem"), filepath.Join(dir, "server-key.pem"), []string{"127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int64
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		writeJSON(w, http.StatusOK, map[string]any{"key": "k1", "code": http.StatusAccepted})
+	}))
+	ts.TLS = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{server}}
+	ts.StartTLS()
+	t.Cleanup(ts.Close)
+	ip := ts.Listener.Addr().String()
+
+	m := &Manager{Name: "studio", Path: filepath.Join(t.TempDir(), "machines.json")}
+	name := "attic.invalid:7341" // .invalid never resolves
+	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Cert.Raw})
+	// studio's certificate at attic, as a join leaves it.
+	if _, err := ca.ServerCert(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"), []string{"127.0.0.1"}); err != nil {
+		t.Fatal(err)
+	}
+	cert, _ := os.ReadFile(filepath.Join(dir, "cert.pem"))
+	key, _ := os.ReadFile(filepath.Join(dir, "key.pem"))
+	if err := m.put(Machine{Name: "attic", Address: name, Known: []string{name, ip}, CA: string(caPEM), CAFingerprint: ca.Fingerprint(),
+		Cert: string(cert), Key: string(key)}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		c, x, err := m.linkClient("attic")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if x.Address != name {
+			t.Fatalf("the call goes to %s, want the name", x.Address)
+		}
+		start := time.Now()
+		var a struct{ Code int }
+		if _, err := post(context.Background(), c, "https://"+x.Address+"/node/v1/act", map[string]string{"key": "k1"}, &a); err != nil || a.Code != http.StatusAccepted {
+			t.Fatalf("a single call while the name is down: %v %+v", err, a)
+		}
+		if d := time.Since(start); d > 2*FallbackDialTimeout {
+			t.Errorf("the call took %v", d)
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("attic got %d calls, want 2", calls.Load())
+	}
+	if x, _ := m.Get("attic"); x.Address != name {
+		t.Fatalf("attic's address became %s", x.Address)
 	}
 }
