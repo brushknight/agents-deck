@@ -354,6 +354,9 @@ type feedImport struct {
 	// HandRestored: when the hand-placed tiles an earlier build moved
 	// were put back from positions.json (restoreSpots); once only.
 	HandRestored *time.Time `json:"handRestored,omitempty"`
+	// HandRepaired: when the same was done again for tiles another
+	// machine's map replaced before tiles were ranked; once only.
+	HandRepaired *time.Time `json:"handRepaired,omitempty"`
 }
 
 // migrate brings projects.json, links.json, positions.json (or the older
@@ -430,18 +433,20 @@ func (m *RecordsModule) migrate(configOnAway func() string) {
 	}
 }
 
-// restoreSpots puts back, once, the hand-placed tiles an earlier build
-// moved: it placed the map before it had read the project list, so every
-// tile placed by hand in a project went to the place for agents with none,
-// and was saved to the feed there with no project and not by hand. Only
-// that shape comes back, from positions.json (or map-views.json), which
-// stays as it was: a tile removed, dragged or laid out since the import
-// stays as it is (records.Positions.RestoreHand). feed-import.json says it
-// was done.
+// restoreSpots puts back, once, the hand-placed tiles earlier builds
+// replaced: one placed the map before it had read the project list, so a
+// tile placed by hand in a project went to the place for agents with none;
+// and before tiles were ranked, another machine's map placing this
+// machine's agents by itself replaced them everywhere. Only those shapes
+// come back, from positions.json (or map-views.json), which stays as it
+// was: a tile removed, dragged or laid out since stays as it is
+// (records.Positions.RestoreHand). feed-import.json says it was done
+// (handRestored for the first, handRepaired for both: a deck that did the
+// first runs again for the second).
 func (m *RecordsModule) restoreSpots() {
 	var mk feedImport
 	raw, err := os.ReadFile(paths.FeedImport())
-	if err != nil || json.Unmarshal(raw, &mk) != nil || mk.HandRestored != nil || m.positions == nil {
+	if err != nil || json.Unmarshal(raw, &mk) != nil || mk.HandRepaired != nil || m.positions == nil {
 		return
 	}
 	old, err := os.ReadFile(paths.Positions())
@@ -464,7 +469,10 @@ func (m *RecordsModule) restoreSpots() {
 		}
 	}
 	now := time.Now().UTC()
-	mk.HandRestored = &now
+	if mk.HandRestored == nil {
+		mk.HandRestored = &now
+	}
+	mk.HandRepaired = &now
 	if err := filestore.WriteJSON(paths.FeedImport(), mk); err != nil {
 		log.Printf("the shared feed: %s not written, the map tiles are checked again next start: %v", filepath.Base(paths.FeedImport()), err)
 	}

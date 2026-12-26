@@ -330,8 +330,12 @@ func (p *Positions) Apply(m Move, agents []Agent) error {
 	}
 	if m.Arrange {
 		arrange(p.doc.Agents, agents, m.All)
+		listed := make(map[string]bool, len(agents))
+		for _, a := range agents {
+			listed[a.ID] = true
+		}
 		for id, s := range p.doc.Agents { // laid out because you asked: see Spot.Laid
-			if !s.Hand {
+			if !s.Hand && listed[id] {
 				s.Laid = true
 				p.doc.Agents[id] = s
 			}
