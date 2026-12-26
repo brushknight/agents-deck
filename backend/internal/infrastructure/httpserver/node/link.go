@@ -67,8 +67,8 @@ type peer struct {
 	reachable, asked         bool
 	wake                     chan struct{}
 	client                   *http.Client
-	// direct is client\'s dial before dialFallback wrapped it (nil: the
-	// default): the heartbeat\'s dialAll dials each address with it as it is.
+	// direct is client's dial before dialFallback wrapped it (nil: the
+	// default): the heartbeat's dialAll dials each address with it as it is.
 	direct func(ctx context.Context, network, addr string) (net.Conn, error)
 	// Its wall clock against this machine's, from its last hello (clock.go):
 	// skew is how far ahead it is (negative: behind), known once a hello
