@@ -30,12 +30,27 @@ key. Names are at most 256 bytes; a value is any JSON up to 64 KiB.
 | `Remove(coll, key, elem)` | takes an element out of a set, as far as this machine has seen it |
 | `Members(coll, key)` | the elements of a set, each once, in the order they were first added |
 | `Do(ops...)` | several of the changes above (`PutOp`, `DeleteOp`, `AddOp`, `RemoveOp`) in one transaction, each stamped after the one before |
-| `OnChange(fn)` | adds a listener, told which collections changed, here or from another machine; it must not wait or write |
+| `OnChange(fn)` | adds a listener, told which collections changed, here or from another machine (none after `Reset`: everything); it must not wait or write |
+| `Reset()` | empties the feed and starts a new copy; see below |
+| `OnReset(fn)` | adds a hook: `fn` reads before a reset, the function it returns writes after it |
 
 Pick the shape per field, not per record. A project's name and colour are two registers
 (`project`, `<id>/name` and `<id>/colour`), so renaming on one machine and recolouring on another both
 survive. Its folders are a set (`project`, `<id>/folders`, elements `<machine>:<path>`), so two
 machines adding a folder each keep both.
+
+## Leaving and joining
+
+A machine's feed starts empty whenever the machine itself leaves a workspace or enters one:
+`node.Manager.ResetFeed(why)` calls `Reset`. Today `Join`, `Leave` and being told "removed" over
+`POST /node/v1/leave` call it. Code that adds another way for this machine to leave or join (the
+membership and introduction work) calls `ResetFeed` from that path too. Another machine leaving is
+different: that is `Feed.Forget(name)` (through `node`'s `forget`), which stops it holding tombstones
+back and refuses its old copy if it ever sends it again.
+
+What else is on the feed goes with the reset, except what a hook added with `OnReset` puts back:
+it reads the feed before the reset and writes after it. The records keep this machine's own part
+that way (see "The records" below).
 
 ## What to keep in mind
 
@@ -85,5 +100,10 @@ the project index), so a change made on another machine redraws the screens here
   the name of one already there joins it (its id becomes an alias). `feed-import.json` in the data
   folder says it was done; the files are left as they were, as a backup, and are no longer written.
   A file that can't be read stops the import, and the next start tries again.
+- **Across a reset** (joining, leaving, removed): the projects with a folder on this machine, with
+  those folders, name, tool, account, hat and tags, and the links and spots between this machine's
+  own agents are read before and written again after (`Watch` hooks `OnReset`). In a workspace
+  joined, a project with the name of one there joins it. Other machines' folders, links and tiles
+  of other machines' agents, the view and workspace settings stay with the workspace left.
 - **Where the feed isn't.** A demo deck, or one whose `feed.db` can't be opened, keeps these in its
   own files as before.

@@ -464,3 +464,87 @@ func TestDoKeepsChangesTogether(t *testing.T) {
 		t.Fatal("an empty Op passed")
 	}
 }
+
+// Reset empties the feed: entries, what is known of other machines and the
+// collected horizon go, and the copy has a new epoch.
+func TestResetStartsEmpty(t *testing.T) {
+	a, b := newMachine(t, "studio"), newMachine(t, "attic")
+	must(t, a.f.Put("project", "p1/name", "web"))
+	must(t, a.f.Add("tags", "p1", "ios"))
+	send(t, a, b)
+	send(t, b, a)
+	var told [][]string
+	b.f.OnChange(func(c []string) { told = append(told, c) })
+	epoch := b.f.Epoch()
+	must(t, b.f.Reset())
+	if b.f.Epoch() == epoch {
+		t.Fatal("same epoch after Reset")
+	}
+	if got := list(t, b, "project"); len(got) != 0 {
+		t.Fatalf("after Reset: %v", got)
+	}
+	if len(told) != 1 || told[0] != nil {
+		t.Fatalf("OnChange after Reset: %v, want once with no collections", told)
+	}
+	// studio notices from attic's next batch and sends everything again.
+	send(t, b, a)
+	send(t, a, b)
+	if got := list(t, b, "project"); got["p1/name"] != `"web"` {
+		t.Fatalf("attic after Reset and an exchange: %v", got)
+	}
+}
+
+// A forgotten machine's copy is never taken in again.
+func TestForgottenCopyRefused(t *testing.T) {
+	a, b := newMachine(t, "studio"), newMachine(t, "attic")
+	must(t, b.f.Put("project", "p1/name", "web"))
+	send(t, b, a)
+	must(t, a.f.Forget("attic"))
+	must(t, b.f.Put("project", "p2/name", "docs"))
+	batch, _ := b.f.Next("studio")
+	if _, err := a.f.Apply("attic", batch); !errors.Is(err, feed.ErrRetired) {
+		t.Fatalf("a batch from a forgotten copy: %v, want ErrRetired", err)
+	}
+	// Reset (as on joining again), it is taken in.
+	must(t, b.f.Reset())
+	must(t, b.f.Put("project", "p3/name", "site"))
+	send(t, b, a)
+	if got := list(t, a, "project"); got["p3/name"] != `"site"` {
+		t.Fatalf("a fresh copy after Reset: %v", got)
+	}
+}
+
+// Batches over BatchMax entries, or ending before they start, are refused.
+func TestMalformedBatchesRefused(t *testing.T) {
+	a := newMachine(t, "studio")
+	e := replica.Entry{Kind: replica.Register, Collection: "c", Key: "k", Stamp: clock.Timestamp{Wall: start.UnixMilli(), Node: "attic"}, Value: []byte(`1`)}
+	big := feed.Batch{Epoch: "e", Upto: feed.BatchMax + 1}
+	for range feed.BatchMax + 1 {
+		big.Entries = append(big.Entries, e)
+	}
+	if _, err := a.f.Apply("attic", big); !errors.Is(err, feed.ErrBadBatch) {
+		t.Fatalf("%d entries: %v, want ErrBadBatch", len(big.Entries), err)
+	}
+	if _, err := a.f.Apply("attic", feed.Batch{Epoch: "e", From: 5, Upto: 4}); !errors.Is(err, feed.ErrBadBatch) {
+		t.Fatalf("up to 4 from 5: %v, want ErrBadBatch", err)
+	}
+}
+
+// A path with "?", "#", "%" and a space opens the file at that path.
+func TestPathIsEscaped(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a ?b#c%20d")
+	path := filepath.Join(dir, feeddb.File)
+	db, err := feeddb.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	must(t, db.SetAcked("attic", 1))
+	must(t, db.Close())
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("not at the path asked for: %v", err)
+	}
+	entries, _ := os.ReadDir(filepath.Dir(dir))
+	if len(entries) != 1 {
+		t.Fatalf("files beside the folder: %v", entries)
+	}
+}

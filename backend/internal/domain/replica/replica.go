@@ -147,6 +147,9 @@ func Check(e Entry) error {
 		if e.Deleted && len(e.Value) > 0 {
 			return bad("a deleted register with a value")
 		}
+		if !e.Deleted && len(e.Value) == 0 {
+			return bad("a live register with no value")
+		}
 	case SetAdd:
 		if e.Elem == "" || len(e.Value) > 0 {
 			return bad("an add without an element, or with a value")
@@ -228,6 +231,19 @@ func Remove(adds []Entry, elem string, stamp clock.Timestamp) []Entry {
 		}
 	}
 	return out
+}
+
+// Stale says whether an entry from another machine comes too late to be
+// taken in: this machine has nothing under its ID (have is nil), and
+// nothing in it is later than horizon, the latest removal among the
+// tombstones this machine has collected. It may be a value deleted since,
+// whose tombstone is gone: taking it in would bring it back. A tombstone
+// is collected only once every member confirmed it and it is TombstoneTTL
+// old, so a stale entry comes from a copy that missed all of that: one
+// kept by a machine away for longer, or that left the workspace and came
+// back with its old file. Such a copy must start over (reset).
+func Stale(have *Entry, in Entry, horizon clock.Timestamp) bool {
+	return have == nil && !horizon.IsZero() && !horizon.Before(in.Last())
 }
 
 // Collectable says whether a tombstone may go for good: every member has

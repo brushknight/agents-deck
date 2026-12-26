@@ -452,3 +452,48 @@ func TestMachineIDs(t *testing.T) {
 		t.Error("an unknown machine turned")
 	}
 }
+
+// When its feed starts empty (it joins a workspace, leaves one or is
+// removed), a machine keeps its own part: projects with a folder on it, and
+// the links and spots of its own agents. In the workspace it joins, a
+// project with the same name joins the one there.
+func TestOwnRecordsCarriedAcrossAReset(t *testing.T) {
+	a, b := newMachine(t, "studio", "attic"), newMachine(t, "attic", "studio")
+	_, err := a.book.Add(project.Project{Name: "shop", Folders: []string{"/src/shop"}, Tags: []string{"web"}})
+	must(t, err)
+	_, err = b.book.Add(project.Project{Name: "attic only", Folders: []string{"/srv/x"}})
+	must(t, err)
+	_, err = a.links.Link("k1", "k2")
+	must(t, err)
+	_, err = a.links.Link("k1", "m9@a")
+	must(t, err)
+	must(t, a.pos.Apply(agentmap.Move{Nodes: map[string]agentmap.Point{"k1": {X: 120, Y: 0}, "m9@a": {X: 240, Y: 0}}}, nil))
+	sync2(t, a, b)
+	if len(a.book.List()) != 2 {
+		t.Fatalf("studio before: %+v", a.book.List())
+	}
+
+	must(t, a.f.Reset())
+	a.watch.Once()
+	list := a.book.List()
+	if len(list) != 1 || list[0].Name != "shop" || !slices.Equal(list[0].Tags, []string{"web"}) || !slices.Equal(list[0].Folders, []string{"/src/shop"}) {
+		t.Fatalf("studio after its feed started empty: %+v", list)
+	}
+	if got := a.links.All(); !slices.Equal(got, []links.Pair{{"k1", "k2"}}) {
+		t.Fatalf("studio's links: %v", got)
+	}
+	if s := a.pos.Spots(); len(s) != 1 || s["k1"].X == 0 {
+		t.Fatalf("studio's map: %v", s)
+	}
+
+	// It joins a workspace that has a project called shop too.
+	c := newMachine(t, "cellar", "studio")
+	_, err = c.book.Add(project.Project{Name: "Shop", Folders: []string{"/home/shop"}})
+	must(t, err)
+	sync2(t, a, c)
+	for _, m := range []*machine{a, c} {
+		if l := m.book.List(); len(l) != 1 || len(l[0].Folders)+len(l[0].Elsewhere) != 2 {
+			t.Fatalf("%s: %+v", m.name, l)
+		}
+	}
+}

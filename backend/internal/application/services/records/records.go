@@ -25,6 +25,7 @@ import (
 	"sync"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
+	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
 )
 
 // The feed's collections for the records.
@@ -42,6 +43,7 @@ type Feed interface {
 	List(collection string) (map[string]json.RawMessage, error)
 	Members(collection, key string) ([]string, error)
 	OnChange(fn func(collections []string))
+	OnReset(fn func() (after func()))
 }
 
 // IDs turns agent ids between this machine's view and the workspace's.
@@ -127,12 +129,17 @@ type Watch struct {
 func NewWatch(f Feed, p *Projects, l *Links, pos *Positions) *Watch {
 	w := &Watch{projects: p, links: l, positions: pos, dirty: map[string]bool{}, wake: make(chan struct{}, 1)}
 	f.OnChange(w.changed)
+	f.OnReset(w.carry)
 	return w
 }
 
 // changed runs on the writer's goroutine: it marks and wakes, nothing
-// more (feed.Service.OnChange).
+// more (feed.Service.OnChange). No collections (after a reset) is all of
+// them.
 func (w *Watch) changed(collections []string) {
+	if collections == nil {
+		collections = []string{CollProjects, CollLinks, CollMap, CollSettings}
+	}
 	w.mu.Lock()
 	for _, c := range collections {
 		w.dirty[c] = true
@@ -148,6 +155,53 @@ func (w *Watch) changed(collections []string) {
 	select {
 	case w.wake <- struct{}{}:
 	default:
+	}
+}
+
+// carry keeps this machine's own part of the records across a reset of
+// the feed (it joins a workspace, leaves one or is removed from one): the
+// projects with a folder on this machine (with those folders, the name,
+// tool, account, hat and tags), and the links and map spots between its
+// own agents. Read before the reset, brought back after it (Migrate), so
+// in a workspace joined they meet its records and a project with the same
+// name joins the one there. The rest (other machines' folders, workspace
+// settings) belongs to the workspace left, and goes with it.
+func (w *Watch) carry() func() {
+	var in Legacy
+	if w.projects != nil {
+		for _, q := range w.projects.List() {
+			if len(q.Folders) > 0 {
+				q.Elsewhere, q.Aliases = nil, nil
+				in.Projects = append(in.Projects, q)
+			}
+		}
+	}
+	own := func(id string) bool { return !strings.Contains(id, "@") }
+	if w.links != nil {
+		for _, p := range w.links.book.All() {
+			if own(p[0]) && own(p[1]) {
+				in.Links = append(in.Links, p)
+			}
+		}
+	}
+	if w.positions != nil {
+		d := positionsDoc{Version: agentmap.Version, Agents: map[string]agentmap.Spot{}} // zoom 0: the view isn't carried
+		for id, s := range w.positions.pos.Spots() {
+			if own(id) {
+				d.Agents[id] = s
+			}
+		}
+		if len(d.Agents) > 0 {
+			in.Positions, _ = json.Marshal(d)
+		}
+	}
+	return func() {
+		out, err := Migrate(w.projects, w.links, w.positions, nil, in)
+		if err != nil {
+			log.Printf("the shared feed started empty, and this machine's projects, links and map spots weren't all put back: %v", err)
+			return
+		}
+		log.Printf("the shared feed started empty: this machine's %d projects, %d links and %d map spots are on it again", out.Projects+out.Merged, out.Links, out.Spots)
 	}
 }
 

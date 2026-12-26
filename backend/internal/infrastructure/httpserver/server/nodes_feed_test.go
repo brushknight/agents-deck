@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"path/filepath"
@@ -113,5 +114,51 @@ func TestFeedRouteRefusesAndCorrects(t *testing.T) {
 	code, _ = postFeed(feed.Batch{Epoch: fb.Epoch(), Upto: 1, Entries: []replica.Entry{{Kind: "counter", Collection: "c", Key: "k"}}})
 	if code != http.StatusBadRequest {
 		t.Fatalf("a bad entry: %d, want 400", code)
+	}
+}
+
+// Joining a workspace, being removed from one and leaving one each start
+// this machine's feed empty; the machine that stays keeps its own.
+func TestFeedResetOnJoinRemoveLeave(t *testing.T) {
+	a, b := newDeck(t, "studio"), newDeck(t, "attic")
+	b.s.Node.Dir = b.dir
+	a.s.Node.Dir = a.dir
+	fa, fb := withFeed(t, a), withFeed(t, b)
+	_ = fa.Put("project", "p1/name", "web")
+	_ = fb.Put("project", "old/name", "from another workspace")
+	code, _, _ := a.s.Node.Invite()
+	if _, err := b.s.Node.Join(context.Background(), a.addr, code); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := fb.List("project"); len(l) != 0 {
+		t.Fatalf("attic kept its feed across a join: %v", l)
+	}
+	_ = fb.Put("project", "p2/name", "docs")
+
+	// studio removes attic: attic is told, and starts empty; studio keeps its own.
+	if told, err := a.s.Node.Remove(context.Background(), "attic"); err != nil || !told {
+		t.Fatalf("remove: told %v, %v", told, err)
+	}
+	if l, _ := fb.List("project"); len(l) != 0 {
+		t.Fatalf("attic kept its feed after being removed: %v", l)
+	}
+	if l, _ := fa.List("project"); len(l) != 1 {
+		t.Fatalf("studio's feed after removing attic: %v", l)
+	}
+
+	// attic joins again and leaves: it starts empty, studio keeps its own.
+	code, _, _ = a.s.Node.Invite()
+	if _, err := b.s.Node.Join(context.Background(), a.addr, code); err != nil {
+		t.Fatal(err)
+	}
+	_ = fb.Put("project", "p3/name", "site")
+	if _, err := b.s.Node.Leave(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := fb.List("project"); len(l) != 0 {
+		t.Fatalf("attic kept its feed after leaving: %v", l)
+	}
+	if l, _ := fa.List("project"); len(l) != 1 {
+		t.Fatalf("studio's feed after attic left: %v", l)
 	}
 }
