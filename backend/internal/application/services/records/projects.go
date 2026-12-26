@@ -54,6 +54,10 @@ type Projects struct {
 	// IsDir says whether a full path is a folder on this computer; nil:
 	// any full path counts. Set it before the list is used.
 	IsDir func(path string) bool
+	// Home is this computer's home folder: a folder this machine writes
+	// with a leading ~ is kept in full, with ~ as Home (own). "": kept as
+	// written, and shown as a folder that can't be used (Unusable).
+	Home string
 
 	mu sync.Mutex // one edit at a time
 
@@ -279,6 +283,35 @@ func (p *Projects) view(st state) []project.Project {
 	return out
 }
 
+// own is a folder of this machine as the feed keeps it: in full, with a
+// leading ~ ("~" alone, "~/…") turned into Home, and cleaned (no trailing
+// slash, no "..", no doubled separators). The machine a folder is on is
+// the only one that writes it, so the home is always the right one; a
+// folder another machine wrote is never expanded here. One that is still
+// not a full path is kept as written, and shown as one that can't be used.
+func (p *Projects) own(f string) string {
+	f = strings.TrimSpace(f)
+	if p.Home != "" && (f == "~" || strings.HasPrefix(f, "~/") || strings.HasPrefix(f, "~"+string(filepath.Separator))) {
+		f = filepath.Join(p.Home, f[1:])
+	}
+	if filepath.IsAbs(f) {
+		f = filepath.Clean(f)
+	}
+	return f
+}
+
+// ownFolders is fs as the feed keeps them (own), without empty ones and
+// without the same folder twice (written once with ~/ and once in full).
+func (p *Projects) ownFolders(fs []string) []string {
+	out := make([]string, 0, len(fs))
+	for _, f := range fs {
+		if f = p.own(f); f != "" && !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // isDir: f is a full path to a folder on this computer.
 func (p *Projects) isDir(f string) bool {
 	return filepath.IsAbs(f) && (p.IsDir == nil || p.IsDir(f))
@@ -361,6 +394,13 @@ func (p *Projects) Edit(fn func(list []project.Project) ([]project.Project, erro
 	next, err := fn(clone(old))
 	if err != nil {
 		return err
+	}
+	for i := range next { // as the feed keeps them: ~ expanded, cleaned
+		next[i].Folders = p.ownFolders(next[i].Folders)
+		next[i].Folder = ""
+		if len(next[i].Folders) > 0 {
+			next[i].Folder = next[i].Folders[0]
+		}
 	}
 	ops := p.diff(st, old, next)
 	if err := p.feed.Do(ops...); err != nil {

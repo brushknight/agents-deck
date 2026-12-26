@@ -35,9 +35,14 @@ type Spot struct {
 	X    float64 `json:"x"`
 	Y    float64 `json:"y"`
 	Hand bool    `json:"hand,omitempty"` // dragged there: Tidy up leaves it
+	// Laid: laid out by Tidy up, which you asked for. With Hand, it ranks
+	// above a spot the map placed by itself: on the shared feed a placement
+	// the map made by itself never replaces one of them, whenever it was
+	// made (services/records).
+	Laid bool `json:"laid,omitempty"`
 	// Project is the agent's project (lower case, "" for none) when the tile
-	// was placed. When the agent's project changes, the tile moves next to
-	// its new project's tiles.
+	// was placed. When the agent's project changes, a tile not placed by
+	// hand moves next to its new project's tiles.
 	Project string `json:"project,omitempty"`
 }
 
@@ -168,7 +173,7 @@ func (p *Positions) ImportViews(raw []byte, name string) error {
 	p.doc.Zoom, p.doc.Center = desk.Zoom, desk.Center
 	for id, s := range desk.Nodes {
 		if model.ValidID(id) && len(p.doc.Agents) < MaxSpots {
-			p.doc.Agents[id] = Spot{X: s.X, Y: s.Y, Hand: s.Hand, Project: s.Project}
+			p.doc.Agents[id] = Spot{X: s.X, Y: s.Y, Hand: s.Hand, Laid: s.Laid, Project: s.Project}
 			p.stamp[id] = true
 		}
 	}
@@ -247,12 +252,20 @@ func wouldPlace(spots map[string]Spot, agents []Agent) bool {
 	}
 	for _, a := range agents {
 		s, ok := spots[a.ID]
-		if ok && s.Project != strings.ToLower(a.Project) || !ok && len(spots) < MaxSpots {
+		if ok && s.Project != strings.ToLower(a.Project) && !s.Hand && !keepHand(s, a) || !ok && len(spots) < MaxSpots {
 			return true
 		}
 	}
 	return false
 }
+
+// keepHand: a tile placed by hand or laid out by Tidy up in a project stays
+// where it is while its agent shows no project. At start the agents may be read before the
+// project list is (the deck's index, the shared feed), and moving the tile
+// then would undo where it was put for nothing; a project that went away
+// leaves the tile where it was put too. Only a move to another project
+// re-places it.
+func keepHand(s Spot, a Agent) bool { return (s.Hand || s.Laid) && s.Project != "" && a.Project == "" }
 
 // Spots is a copy of every saved spot.
 func (p *Positions) Spots() map[string]Spot {
@@ -267,8 +280,11 @@ func (p *Positions) Spots() map[string]Spot {
 //   - With no spots at all, every agent is laid out by project (arrange).
 //   - Otherwise it only adds a spot for an agent that has none: the free
 //     cell nearest its project's tiles (nearProject). It changes a saved
-//     spot only when that agent's project changed, dragged or not. It never
-//     removes one: an agent's spot goes when the agent is removed (Remove).
+//     spot only when that agent's project changed, and never one placed
+//     by hand: only another drag moves that. A tile laid out by Tidy up
+//     moves to its new project and stays laid out, except while its agent
+//     shows no project (keepHand). It never removes one: an agent's spot
+//     goes when the agent is removed (Remove).
 func (p *Positions) place(agents []Agent) bool {
 	if len(agents) == 0 {
 		return false
@@ -287,12 +303,12 @@ func (p *Positions) place(agents []Agent) bool {
 			p.doc.Agents[a.ID] = s
 			changed = true
 		}
-		if (ok && s.Project == own) || (!ok && len(p.doc.Agents) >= MaxSpots) {
+		if (ok && (s.Project == own || s.Hand || keepHand(s, a))) || (!ok && len(p.doc.Agents) >= MaxSpots) {
 			continue
 		}
 		delete(p.doc.Agents, a.ID)
 		q := nearProject(p.doc.Agents, own)
-		p.doc.Agents[a.ID] = Spot{X: q.X, Y: q.Y, Project: own}
+		p.doc.Agents[a.ID] = Spot{X: q.X, Y: q.Y, Project: own, Laid: ok && s.Laid}
 		changed = true
 	}
 	return changed
@@ -314,6 +330,12 @@ func (p *Positions) Apply(m Move, agents []Agent) error {
 	}
 	if m.Arrange {
 		arrange(p.doc.Agents, agents, m.All)
+		for id, s := range p.doc.Agents { // laid out because you asked: see Spot.Laid
+			if !s.Hand {
+				s.Laid = true
+				p.doc.Agents[id] = s
+			}
+		}
 	}
 	project := make(map[string]string, len(agents))
 	for _, a := range agents {

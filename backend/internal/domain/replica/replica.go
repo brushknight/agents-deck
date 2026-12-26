@@ -189,14 +189,36 @@ func ValueSize(v []byte) int {
 	return n
 }
 
+// Ranker ranks the writes of a collection's registers: the higher rank
+// wins before the stamps are compared (RankBy).
+type Ranker func(Entry) int
+
+var rankers = map[string]Ranker{}
+
+// RankBy sets how the registers of collection rank (call it at init, before
+// any merge). A rank must come from the entry alone (its key, value, stamp
+// and Deleted), so every machine ranks a write the same and the copies
+// still end up the same: merging stays order-free and idempotent, since
+// (rank, stamp) is a total order. The agent map uses it so a spot the map
+// placed by itself never replaces one placed by hand (services/records).
+func RankBy(collection string, r Ranker) { rankers[collection] = r }
+
+func rank(e Entry) int {
+	if r := rankers[e.Collection]; r != nil {
+		return r(e)
+	}
+	return 0
+}
+
 // Merge is what a machine keeps of an entry it had (have; nil: none) and
 // the same entry from elsewhere (in). changed says whether that differs
 // from have. The two must share an ID.
 //
-// Registers: the later stamp wins (ties can't happen between different
-// writes: the stamp names the machine, and one machine never makes the
-// same stamp twice). Adds: deleted once either side saw a remove, with the
-// later removal time.
+// Registers: the higher rank wins (RankBy; 0 in a collection without one),
+// then the later stamp (ties can't happen between different writes: the
+// stamp names the machine, and one machine never makes the same stamp
+// twice). Adds: deleted once either side saw a remove, with the later
+// removal time.
 func Merge(have *Entry, in Entry) (out Entry, changed bool) {
 	if have == nil {
 		return in, true
@@ -212,6 +234,12 @@ func Merge(have *Entry, in Entry) (out Entry, changed bool) {
 		}
 		return out, out.Deleted != have.Deleted || out.Removed != have.Removed
 	default:
+		if rh, ri := rank(*have), rank(in); rh != ri {
+			if ri > rh {
+				return in, true
+			}
+			return *have, false
+		}
 		if have.Stamp.Before(in.Stamp) {
 			return in, true
 		}

@@ -159,6 +159,10 @@ type Admin struct {
 	// onto it (feedProblem in GET /admin/v1/system). The project list is
 	// then read from projects.json, and every change to it refused.
 	FeedProblem string
+	// FolderProblem words this machine's project folders the list leaves
+	// out (records.Projects.Unusable), for folderProblem in GET
+	// /admin/v1/system; nil: none are.
+	FolderProblem func() string
 	// Prompts is the bus agents' prompts go in on (server.Commands): a
 	// project start's first prompt goes in there, as POST
 	// /v1/agents/{id}/prompt with "mode": "queue". nil: none is sent.
