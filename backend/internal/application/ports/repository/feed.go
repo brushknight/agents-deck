@@ -47,8 +47,8 @@ type FeedRepository interface {
 	// SetAcked records what peer confirmed.
 	SetAcked(peer string, seq int64) error
 	// Collect drops the tombstones for which drop returns true, among
-	// those with a Seq up to seen (every member has them), and moves
-	// HorizonSeq past them. It returns how many went.
+	// those with a Seq up to seen (every member has them). It returns how
+	// many went.
 	Collect(seen int64, drop func(e replica.Entry) bool) (int, error)
 	// Forget drops what is known of a machine that left: its Received and
 	// Acked. The epoch of its copy this machine had is kept as retired: a
@@ -65,10 +65,6 @@ type FeedRepository interface {
 	// Reset drops every entry and everything known of other machines, and
 	// names the copy anew: this machine starts with an empty feed.
 	Reset() error
-	// HorizonSeq is the Seq the newest collected tombstone had here (0:
-	// none collected). A machine that has this copy up to it has every
-	// collected tombstone.
-	HorizonSeq() (int64, error)
 	// Close closes the file.
 	Close() error
 }

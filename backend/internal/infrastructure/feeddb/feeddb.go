@@ -11,8 +11,7 @@
 //
 // Tables:
 //
-//	meta(k, v)       epoch, seq (the last change's number), schema, and
-//	                 horizon_seq (the newest collected tombstone's seq)
+//	meta(k, v)       epoch, seq (the last change's number), schema
 //	entries(...)     one row per entry (replica.Entry), seq indexed
 //	peers(name, ...) per other machine: what it confirmed (acked), and what
 //	                 this machine has of its copy (recv_epoch, recv_seq)
@@ -190,9 +189,6 @@ func metaInt(q querier, k string) (int64, error) {
 	return n, nil
 }
 
-// HorizonSeq is the seq of the newest collected tombstone.
-func (d *DB) HorizonSeq() (int64, error) { return metaInt(d.db, "horizon_seq") }
-
 // Close closes the file.
 func (d *DB) Close() error { return d.db.Close() }
 
@@ -213,7 +209,7 @@ func (d *DB) NewEpoch() error {
 // Reset drops every entry and everything known of other machines, and
 // names the copy anew. The change numbers go on from where they were.
 func (d *DB) Reset() error {
-	return d.renew(`DELETE FROM entries; DELETE FROM peers; DELETE FROM retired; DELETE FROM meta WHERE k = 'horizon_seq'`)
+	return d.renew(`DELETE FROM entries; DELETE FROM peers; DELETE FROM retired`)
 }
 
 // renew runs stmt and sets a new epoch, in one transaction.
@@ -468,7 +464,6 @@ func (d *DB) Collect(seen int64, drop func(e replica.Entry) bool) (int, error) {
 		return 0, err
 	}
 	var ids []int64
-	var horizonSeq int64
 	for rows.Next() {
 		var rowid int64
 		var e replica.Entry
@@ -481,7 +476,6 @@ func (d *DB) Collect(seen int64, drop func(e replica.Entry) bool) (int, error) {
 		}
 		if drop(e) {
 			ids = append(ids, rowid)
-			horizonSeq = max(horizonSeq, seq)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -492,17 +486,6 @@ func (d *DB) Collect(seen int64, drop func(e replica.Entry) bool) (int, error) {
 	for _, id := range ids {
 		if _, err := tx.Exec(`DELETE FROM entries WHERE rowid = ?`, id); err != nil {
 			return 0, err
-		}
-	}
-	if len(ids) > 0 {
-		oldSeq, err := metaInt(tx, "horizon_seq")
-		if err != nil {
-			return 0, err
-		}
-		if horizonSeq > oldSeq {
-			if err := setMeta(tx, "horizon_seq", strconv.FormatInt(horizonSeq, 10)); err != nil {
-				return 0, err
-			}
 		}
 	}
 	return len(ids), tx.Commit()

@@ -36,9 +36,7 @@ package node
 // across a leave would bring back, on rejoining, what the others deleted
 // and collected meanwhile, and carry one workspace's state into another.
 // Joining keeps the feed and merges it into the workspace (any machine may
-// be the one that joins). A batch from a machine that doesn't yet have this
-// machine's copy past the newest collected tombstone is answered 425 and
-// sent again soon: this machine's own push brings it the copy first.
+// be the one that joins).
 
 import (
 	"context"
@@ -56,9 +54,6 @@ import (
 // CollectEvery is how often the feed's tombstones are looked at for
 // collection (feed.Service.Collect). Tunable: tests shorten it.
 var CollectEvery = time.Hour
-
-// errBehind: the other machine answered 425; the link tries again soon.
-var errBehind = errors.New("the other machine wants this machine's copy of the feed first")
 
 // maxFeedBody is the most a machine reads of one batch.
 const maxFeedBody = 16 << 20
@@ -114,10 +109,6 @@ func (m *Manager) pushFeed(ctx context.Context, name string) (int, error) {
 			case code == http.StatusConflict:
 				m.feedPaused(name, err)
 				return sent, nil
-			case code == http.StatusTooEarly:
-				// It wants this machine's copy first: its own push brings
-				// it. Soon again, not held, not reset.
-				return sent, errBehind
 			case code == http.StatusGone:
 				// It forgot this machine's copy: this machine was removed
 				// while out of reach, and joined again. Start over; the
@@ -234,9 +225,6 @@ func (m *Manager) ServeFeed(w http.ResponseWriter, r *http.Request, from devices
 	switch {
 	case errors.Is(err, feed.ErrClockAhead):
 		writeErr(w, http.StatusConflict, "the batch has timestamps more than 5 minutes ahead of this machine's clock: the shared feed waits until real time catches up")
-		return
-	case errors.Is(err, feed.ErrBehind):
-		writeErr(w, http.StatusTooEarly, "this machine has collected tombstones your copy hasn't seen: send again once you have this machine's copy")
 		return
 	case errors.Is(err, feed.ErrRetired):
 		writeErr(w, http.StatusGone, "this copy of your shared feed is from before you left this workspace: it is not taken in")

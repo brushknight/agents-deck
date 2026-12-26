@@ -44,14 +44,21 @@ machines adding a folder each keep both.
 ## Leaving and joining
 
 A machine that joins a workspace keeps its feed, and it merges into the workspace's: any machine may
-be the one that joins, so its state is wanted. Joining is not a reset. When the workspace has
-collected tombstones, the joiner's first batch may come before it has the workspace's copy: it is
-answered `425` (`feed.ErrBehind`), nothing of it is kept or counted as had, and it goes again once
-the member's own push has brought the joiner its copy; last writer wins settles the rest.
+be the one that joins, so its state is wanted. Joining is not a reset, and every batch is taken in
+as it comes, whatever tombstones either side has collected: two machines that both collected some
+just merge, and last writer wins settles the rest. There is no gate on "the sender doesn't have my
+copy yet": two such machines would each wait for the other's push for ever.
 
-A machine removed while out of reach still lists its old members. Joining a different workspace with
-that list is refused by the code join itself ("run agentctl machines leave first", in the membership PR, #353),
-so this branch doesn't check for it.
+A value deleted in a workspace doesn't come back after its tombstone is dropped, for three reasons:
+
+- a machine's feed starts empty when it leaves the workspace or is removed from it (below);
+- a copy from before a machine left is refused with `410` (`feed.ErrRetired`), and the machine that
+  gets it starts its feed empty;
+- members hold every tombstone back while any of them hasn't confirmed it (`Collect`).
+
+The one case left is a machine removed while out of reach that then joins a different workspace
+with its old feed. It still lists its old members, and the code join refuses it ("run agentctl
+machines leave first", in the membership PR, #353), so this branch doesn't check for it.
 
 A machine's feed starts empty when the machine itself leaves a workspace:
 `node.Manager.ResetFeed(why, detail)` calls `Reset(why)`, and every `OnReset` hook gets the reason:
@@ -70,12 +77,18 @@ values the workspace deleted since.
 
 1. every `OnBeforeReset` hook, while writes to the feed wait (a write here, or a batch from another
    machine). It reads (`Get`, `List`, `Members`) the feed exactly as it is emptied, and keeps what it
-   will carry. It must not write.
+   will carry. It must not change the feed: a write, a batch, `Collect` or `Forget` from it returns
+   `feed.ErrInResetHook`.
 2. the feed is emptied, with readers waiting too.
 3. writes go on again; every `OnReset` hook runs, readers still waiting, and writes back what it
-   carries (`Put`, `Add`). It must not read the feed (a read would wait for itself).
-4. readers go on: none ever sees the feed empty between steps 2 and 3. `OnChange` is told with no
-   collections.
+   carries (`Put`, `Add`). It must not read the feed: `Get`, `List` and `Members` from it return
+   `feed.ErrInResetHook` (they would wait for themselves). Its writes don't tell `OnChange`, so a
+   listener that reads doesn't wait on the readers held here.
+4. readers go on: none ever sees the feed empty between steps 2 and 3. `OnChange` is told once with
+   no collections, which covers the hooks' writes.
+
+Neither hook may call `Reset` (`feed.ErrInResetHook`). The checks only refuse calls made from the
+goroutine running `Reset`; other goroutines wait as usual.
 
 A `410` from any one member resets this machine's whole feed. The other members then send it their
 copies again, but its writes not yet delivered to any machine are lost. A later change can ask each
