@@ -20,6 +20,7 @@ package node
 import (
 	"context"
 	"log"
+	"net"
 	"net/http"
 	"sort"
 	"sync"
@@ -66,6 +67,9 @@ type peer struct {
 	reachable, asked         bool
 	wake                     chan struct{}
 	client                   *http.Client
+	// direct is client's dial before dialFallback wrapped it (nil: the
+	// default): the heartbeat's dialAll dials each address with it as it is.
+	direct func(ctx context.Context, network, addr string) (net.Conn, error)
 	// Its wall clock against this machine's, from its last hello (clock.go):
 	// skew is how far ahead it is (negative: behind), known once a hello
 	// carried a clock, skewed while that is worth a warning (clock.Skewed).
@@ -158,6 +162,7 @@ func (m *Manager) Run(ctx context.Context) {
 	m.tm = current()
 	tm := m.tm
 	m.lmu.Unlock()
+	m.migrateFile() // addresses.go
 	running := map[string]context.CancelFunc{}
 	t := time.NewTicker(tm.watch)
 	defer t.Stop()
@@ -241,28 +246,34 @@ func (m *Manager) Wake(name string) {
 	}
 }
 
-// beat sends one heartbeat: GET /node/v1/hello on the kept-open connection.
+// beat sends one heartbeat: GET /node/v1/hello. While the machine is
+// reachable it goes to the address that answered last, on the kept-open
+// connection; when it isn't, or that fails, to every address it may be at,
+// all at once (addresses.go).
 func (m *Manager) beat(ctx context.Context, name string) error {
 	c, x, err := m.linkClient(name)
 	if err != nil {
 		return err
 	}
 	m.lmu.Lock()
-	away := m.tm.away
+	away, direct := m.tm.away, m.peer(name).direct
 	m.lmu.Unlock()
-	cctx, cancel := context.WithTimeout(ctx, away/2)
-	defer cancel()
-	start, sent := time.Now(), m.clock()
-	var h Hello
-	if _, err := get(cctx, c, "https://"+x.Address+"/node/v1/hello", &h); err != nil {
-		return err
+	var a helloAnswer
+	reach := m.reachable(name)
+	if reach {
+		a, err = m.helloAt(ctx, c, x.Address, away/2)
 	}
-	received, rtt := m.clock(), time.Since(start)
+	if !reach || err != nil {
+		if a, err = m.dialAll(ctx, c, direct, x.dialable(), away/2); err != nil {
+			return err
+		}
+	}
 	m.lmu.Lock()
 	p := m.peer(name)
-	p.lastOK, p.rtt, p.version = received, rtt, h.Version
+	p.lastOK, p.rtt, p.version = a.received, a.rtt, a.hello.Version
 	m.lmu.Unlock()
-	m.noteClock(name, h, sent, received, rtt)
+	m.noteAddresses(name, a.addr, a.hello.Addresses)
+	m.noteClock(name, a.hello, a.sent, a.received, a.rtt)
 	m.watch()
 	return nil
 }
@@ -282,6 +293,10 @@ func (m *Manager) linkClient(name string) (*http.Client, Machine, error) {
 			return nil, x, err
 		}
 		c.Timeout = 0 // each call sets its own deadline
+		if t, ok := c.Transport.(*http.Transport); ok {
+			p.direct = t.DialContext
+			t.DialContext = m.dialFallback(name, t.DialContext) // addresses.go
+		}
 		p.client = c
 	}
 	return p.client, x, nil

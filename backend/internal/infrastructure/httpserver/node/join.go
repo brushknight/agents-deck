@@ -17,6 +17,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -69,6 +70,9 @@ type Hello struct {
 	// clocks (0.8.0 and older), which ignores them too.
 	Clock clock.Timestamp `json:"clock,omitzero"`
 	Wall  int64           `json:"wall,omitempty"`
+	// Addresses is where it listens for other machines, "host:port" each
+	// (addresses.go). Absent from a machine from before.
+	Addresses []string `json:"addresses,omitempty"`
 }
 
 // ---- the member's side (served on the device listener only) -----------------------------------
@@ -248,7 +252,7 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 	if caShort(theirCA.Raw) != fp {
 		return Machine{}, errorf("%s isn't the machine that made this code (its CA fingerprint differs): check the address", addr)
 	}
-	if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 || resp.TLS.PeerCertificates[0].CheckSignatureFrom(theirCA) != nil {
+	if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 || checkServer(resp.TLS.PeerCertificates[0], theirCA) != nil {
 		return Machine{}, errorf("%s answers with a certificate its CA didn't sign: not joining", addr)
 	}
 	if devices.Reserved(ca.Name) { // before the code is sent: it stays good, and nothing is added on either side
@@ -351,7 +355,10 @@ func (m *Manager) Client(x Machine) (*http.Client, error) {
 
 // Pinned is an HTTPS client that trusts only servers signed by ca.
 func Pinned(ca *x509.Certificate, certs []tls.Certificate) *http.Client {
-	return &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{
+	// A connection nobody used for a minute is closed (IdleConnTimeout). The
+	// link's heartbeat, every 10 s, keeps its own one open; this ends the
+	// rest (a machine forgotten, an address given up).
+	return &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{IdleConnTimeout: time.Minute, TLSClientConfig: &tls.Config{
 		MinVersion: tls.VersionTLS13, Certificates: certs,
 		InsecureSkipVerify: true, // replaced by the check against ca, below
 		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
@@ -362,15 +369,29 @@ func Pinned(ca *x509.Certificate, certs []tls.Certificate) *http.Client {
 			if err != nil {
 				return err
 			}
-			if err := leaf.CheckSignatureFrom(ca); err != nil {
-				return errors.New("the server's certificate isn't from the machine's CA")
-			}
-			if now := time.Now(); now.Before(leaf.NotBefore) || now.After(leaf.NotAfter) {
-				return errors.New("the server's certificate has expired")
-			}
-			return nil
+			return checkServer(leaf, ca)
 		},
 	}}}
+}
+
+// checkServer: leaf may answer as the machine whose CA is ca. Signed by
+// that CA, in date, and a server certificate: the CA also signs client
+// certificates (boards, phones, other machines' node certificates), and
+// none of those may pass for the machine's listener. The deck's own
+// listener certificate has always carried ExtKeyUsageServerAuth
+// (pki.CA.ServerCert), device and node certificates only ClientAuth
+// (pki.CA.SignDevice).
+func checkServer(leaf, ca *x509.Certificate) error {
+	if err := leaf.CheckSignatureFrom(ca); err != nil {
+		return errors.New("the server's certificate isn't from the machine's CA")
+	}
+	if now := time.Now(); now.Before(leaf.NotBefore) || now.After(leaf.NotAfter) {
+		return errors.New("the server's certificate has expired")
+	}
+	if !slices.Contains(leaf.ExtKeyUsage, x509.ExtKeyUsageServerAuth) {
+		return errors.New("the server's certificate isn't a server certificate (a device's?)")
+	}
+	return nil
 }
 
 // ---- helpers ------------------------------------------------------------------------------------

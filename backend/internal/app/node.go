@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
+	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
@@ -21,6 +23,9 @@ type NodeDeps struct {
 	Host        string
 	Version     string
 	OnAway      func() string // config.json's, as it is now
+	// Announce is where other machines can reach this one's device listener
+	// (announceAddrs); NewDevicesModule sets it.
+	Announce func() []string
 }
 
 // newNode lets other machines join this one's workspace, on the device
@@ -41,10 +46,40 @@ func newNode(r *runner, srv *server.Server, d NodeDeps, ca *pki.CA, port string)
 			Path: paths.Machines(), DevicePort: port}
 		srv.Node.Dir = paths.Data()
 		srv.Node.OnAway = d.OnAway
+		srv.Node.Announce = d.Announce
 		srv.WireNode()
 		r.run("machines", func(ctx context.Context) { srv.RunNode(ctx); <-ctx.Done() })
 	}
 	return nil
+}
+
+// announceAddrs is where other machines can reach the device listener on
+// deviceAddr, for the hello (node/addresses.go). A listener on one address
+// is reached there only. One on every address (":7341", "0.0.0.0:7341") is
+// reached on each LAN address, read again for every hello (Wi-Fi changes,
+// a VPN comes up), and on the computer's .local name.
+func announceAddrs(deviceAddr, host string, lanIPs func() []string) func() []string {
+	h, port, err := net.SplitHostPort(deviceAddr)
+	if err != nil {
+		return nil
+	}
+	if ip := net.ParseIP(h); h != "" && (ip == nil || !ip.IsUnspecified()) {
+		return func() []string { return []string{deviceAddr} }
+	}
+	return func() []string {
+		var out []string
+		var ips []string
+		if lanIPs != nil {
+			ips = lanIPs()
+		}
+		for _, ip := range ips {
+			out = append(out, net.JoinHostPort(ip, port))
+		}
+		if strings.HasSuffix(host, ".local") {
+			out = append(out, net.JoinHostPort(host, port))
+		}
+		return out
+	}
 }
 
 // checkMachineName: this machine's name must be a valid device name. One

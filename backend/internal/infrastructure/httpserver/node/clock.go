@@ -83,10 +83,14 @@ func (m *Manager) HLC() *clock.HLC {
 }
 
 // hello is what this machine says in GET /node/v1/hello: its name, version,
-// CA and a fresh reading of its clocks.
+// CA, a fresh reading of its clocks and where it listens (addresses.go).
 func (m *Manager) hello() Hello {
-	return Hello{Name: m.Name, Version: m.Version, Fingerprint: m.CA.Fingerprint(),
+	h := Hello{Name: m.Name, Version: m.Version, Fingerprint: m.CA.Fingerprint(),
 		Clock: m.HLC().Now(), Wall: m.clock().UnixMilli()}
+	if m.Announce != nil {
+		h.Addresses = cleanAddresses(m.Announce())
+	}
+	return h
 }
 
 // noteClock takes in the clocks a machine sent in its hello (h), answered

@@ -61,7 +61,9 @@ func NewDevicesModule(r *runner, d DevicesDeps) (*DevicesModule, error) {
 		srv.DeviceFirmware = decklink.FirmwareHandler(decklink.ServerDeck{S: srv}, hub) // images from the release catalog (wireAdmin)
 		srv.ServerFingerprint = pki.Fingerprint(cert.Certificate[0])
 		tlsConfig := d.Handlers.TLSConfig(cert)
-		if err := newNode(r, srv, d.Node, ca, port); err != nil { // node.go
+		nd := d.Node
+		nd.Announce = announceAddrs(d.DeviceAddr, host, d.LANIPs)
+		if err := newNode(r, srv, nd, ca, port); err != nil { // node.go
 			return m, err
 		}
 		for _, old := range []string{"device-token", "tls-cert.pem", "tls-key.pem"} { // before per-device certificates
